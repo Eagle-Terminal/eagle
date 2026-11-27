@@ -86,17 +86,35 @@ button, input { border-radius: 0; }
 .dashboard-row { display: flex; align-items: center; border-bottom: 1px solid #121212; }
 .dashboard-link { flex: 1; min-width: 0; padding: 4px 9px; border: 0; background: none; color: #fff; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font: 400 11px Arial, 'Segoe UI', system-ui, sans-serif; }
 .dashboard-row.is-current .dashboard-link { color: var(--gold); font-weight: 600; }
+.dashboard-more { display: grid; place-items: center; flex: none; width: 22px; height: 20px; padding: 0; border: 0; background: none; color: #aeaeae; }
+.dashboard-more svg { fill: currentColor; }
+.dashboard-more:hover, .dashboard-more[aria-expanded='true'] { color: var(--gold); }
+.dashboard-separator { margin: 4px 9px; border-top: 1px solid #514329; }
+@media (hover: hover) and (pointer: fine) {
+  .dashboard-row:not(:hover):not(:has(:focus-visible)) .pin-button:not(.is-pinned),
+  .dashboard-row:not(:hover):not(:has(:focus-visible)) .dashboard-more:not([aria-expanded='true']) {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
 .empty-list { margin: 0; padding: 1px; color: var(--muted); font-size: 11px; line-height: normal; }
 .dashboard-list > .empty-list { padding: 4px 9px; }
 .pin-menu { position: fixed; z-index: 110; width: 164px; padding: 3px; border: 1px solid #1f1f1f; border-radius: 2px; background: #000; box-shadow: 0 3px 10px #0000002e; font: 400 11px Arial, 'Segoe UI', system-ui, sans-serif; }
 .pin-menu button { display: flex; align-items: center; gap: 7px; width: 100%; padding: 5px 7px; border: 0; background: none; color: #fff; text-align: left; }
 .pin-menu button:hover, .pin-menu button:focus-visible { outline: none; background: var(--gold-dim); color: var(--gold); }
 .pin-menu svg { flex: none; color: var(--gold); }
+.dashboard-menu { max-height: calc(100dvh - 16px); overflow-y: auto; }
+.dashboard-menu .dashboard-delete-item { margin-top: 2px; border-top: 1px solid var(--line); }
+.dashboard-menu .dashboard-delete-item, .dashboard-menu .dashboard-delete-item svg, .dashboard-confirm-delete { color: #eea28f; }
 .create-form { padding: 6px 8px; border-bottom: 1px solid #1d1d1d; }
 .create-fields { display: flex; align-items: center; gap: 5px; }
 .create-fields input { min-width: 0; flex: 1; height: 24px; padding: 3px 6px; border: 1px solid #303030; background: #050505; color: #fff; font-size: 11px; }
+.dashboard-action-form select { min-width: 0; flex: 1; height: 24px; padding: 3px 6px; border: 1px solid #303030; background: #050505; color: #fff; font: inherit; }
+.dashboard-action-form p { margin: 0 0 5px; overflow-wrap: anywhere; }
+.dashboard-action-form .form-error { margin: 5px 0 0; }
 .create-submit { height: 24px; padding: 3px 7px; border: 1px solid #4b3e26; background: var(--gold-dim); color: var(--gold); font-size: 11px; }
 .form-error { margin: 5px 0 0; color: #eea28f; font-size: 11px; }
+.dashboard-confirm-delete { color: #eea28f; }
 .storage-warning { position: fixed; bottom: 12px; left: 12px; right: 12px; display: flex; align-items: center; gap: 8px; width: fit-content; max-width: calc(100vw - 24px); padding: 8px 12px; border: 1px solid #4b3e26; background: #12100b; color: var(--gold); font-size: 12px; line-height: 18px; }
 
 @media (max-width: 1450px) {

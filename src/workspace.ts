@@ -1,6 +1,6 @@
 export type StandardPage = 'home' | 'markets';
 export type View = { kind: 'standard'; id: StandardPage } | { kind: 'folder' | 'dashboard'; id: string };
-export type Dashboard = { id: string; name: string; bookmarked: boolean };
+export type Dashboard = { id: string; name: string; bookmarked: boolean; separatorAfter?: boolean };
 export type Folder = { id: string; name: string; dashboards: Dashboard[] };
 export type Workspace = {
   version: 1;
@@ -18,7 +18,11 @@ export type Action =
   | { type: 'select-dashboard'; folderId: string; id: string }
   | { type: 'toggle-dashboard'; folderId: string; id: string }
   | { type: 'create-folder'; id: string; name: string }
-  | { type: 'create-dashboard'; folderId: string; id: string; name: string };
+  | { type: 'create-dashboard'; folderId: string; id: string; name: string }
+  | { type: 'toggle-dashboard-separator'; folderId: string; id: string }
+  | { type: 'rename-dashboard'; folderId: string; id: string; name: string }
+  | { type: 'move-dashboard'; folderId: string; id: string; destinationId: string }
+  | { type: 'delete-dashboard'; folderId: string; id: string };
 
 export const STORAGE_KEY = 'eagle.workspace.v1';
 export const PAGE_NAMES: Record<StandardPage, string> = { home: 'Home', markets: 'Markets' };
@@ -38,6 +42,14 @@ export function pinnedDashboards(state: Workspace) {
 
 export function visibleStandardPages(state: Workspace): StandardPage[] {
   return STANDARD_PAGES.filter(id => state.bookmarks[id] || (state.view.kind === 'standard' && state.view.id === id));
+}
+
+export function hasDashboardName(folder: Folder, name: string, exceptId?: string) {
+  return folder.dashboards.some(item => item.id !== exceptId && item.name.toLocaleLowerCase() === name.toLocaleLowerCase());
+}
+
+function updateDashboards(state: Workspace, folderId: string, dashboards: Dashboard[]): Workspace {
+  return { ...state, folders: state.folders.map(folder => folder.id === folderId ? { ...folder, dashboards } : folder) };
 }
 
 export function workspaceReducer(state: Workspace, action: Action): Workspace {
@@ -74,10 +86,45 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
     case 'create-dashboard': {
       const folder = state.folders.find(item => item.id === action.folderId);
       const name = action.name.trim();
-      if (!folder || !name || name.length > 80 || state.folders.some(item => item.dashboards.some(dashboard => dashboard.id === action.id)) || folder.dashboards.some(item => item.name.toLocaleLowerCase() === name.toLocaleLowerCase())) return state;
+      if (!folder || !name || name.length > 80 || state.folders.some(item => item.dashboards.some(dashboard => dashboard.id === action.id)) || hasDashboardName(folder, name)) return state;
       return { ...state, activeFolderId: folder.id, view: { kind: 'dashboard', id: action.id }, folders: state.folders.map(item => item.id !== folder.id ? item : {
         ...item, dashboards: [...item.dashboards, { id: action.id, name, bookmarked: true }],
       }) };
+    }
+    case 'toggle-dashboard-separator':
+    case 'rename-dashboard':
+    case 'move-dashboard':
+    case 'delete-dashboard': {
+      const folder = state.folders.find(item => item.id === action.folderId);
+      const dashboard = folder?.dashboards.find(item => item.id === action.id);
+      if (!folder || !dashboard) return state;
+
+      if (action.type === 'toggle-dashboard-separator') {
+        const updated = { ...dashboard, separatorAfter: !dashboard.separatorAfter };
+        return updateDashboards(state, folder.id, folder.dashboards.map(item => item.id === dashboard.id ? updated : item));
+      }
+      if (action.type === 'rename-dashboard') {
+        const name = action.name.trim();
+        if (!name || name.length > 80 || hasDashboardName(folder, name, dashboard.id)) return state;
+        const updated = { ...dashboard, name };
+        return updateDashboards(state, folder.id, folder.dashboards.map(item => item.id === dashboard.id ? updated : item));
+      }
+
+      const remaining = folder.dashboards.filter(item => item.id !== dashboard.id);
+      const isCurrent = state.view.kind === 'dashboard' && state.view.id === dashboard.id;
+      if (action.type === 'move-dashboard') {
+        const destination = state.folders.find(item => item.id === action.destinationId);
+        if (!destination || destination.id === folder.id || hasDashboardName(destination, dashboard.name)) return state;
+        const sourceUpdated = updateDashboards(state, folder.id, remaining);
+        const moved = updateDashboards(sourceUpdated, destination.id, [...destination.dashboards, dashboard]);
+        return isCurrent ? { ...moved, activeFolderId: destination.id } : moved;
+      }
+
+      const updated = updateDashboards(state, folder.id, remaining);
+      if (!isCurrent) return updated;
+      const firstPinned = remaining.find(item => item.bookmarked);
+      const view: View = firstPinned ? { kind: 'dashboard', id: firstPinned.id } : { kind: 'folder', id: folder.id };
+      return { ...updated, view };
     }
   }
 }
@@ -95,7 +142,10 @@ export function parseWorkspace(value: string): Workspace | null {
     };
     for (const folder of state.folders) {
       if (!validIdentity(folder) || !Array.isArray(folder.dashboards)) return null;
-      for (const dashboard of folder.dashboards) if (!validIdentity(dashboard) || typeof dashboard.bookmarked !== 'boolean') return null;
+      for (const dashboard of folder.dashboards) {
+        if (!validIdentity(dashboard) || typeof dashboard.bookmarked !== 'boolean') return null;
+        if (dashboard.separatorAfter !== undefined && typeof dashboard.separatorAfter !== 'boolean') return null;
+      }
     }
     if (state.activeFolderId !== null && !state.folders.some(folder => folder.id === state.activeFolderId)) return null;
     if (state.lastStandardPage !== undefined && !STANDARD_PAGES.includes(state.lastStandardPage)) return null;

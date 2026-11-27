@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import type { CSSProperties, Dispatch, FormEvent, RefObject } from 'react';
+import { DashboardList, PinIcon } from './DashboardList.tsx';
 import { activeFolder, initialWorkspace, PAGE_NAMES, parseWorkspace, pinnedDashboards, STANDARD_PAGES, STORAGE_KEY, visibleStandardPages, workspaceReducer } from './workspace.ts';
 import type { Action, StandardPage, Workspace } from './workspace.ts';
 
@@ -12,17 +13,6 @@ function loadWorkspace(): { state: Workspace; warning: string } {
   } catch {
     return { state: initialWorkspace(), warning: 'O armazenamento deste navegador está indisponível. As alterações valerão nesta sessão.' };
   }
-}
-
-function PinIcon() {
-  return <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M8 3h8l-1 7 3 3v2H6v-2l3-3z" /><path className="pin-stem" d="M12 15v7" /></svg>;
-}
-
-function Pin({ name, selected, onClick }: { name: string; selected: boolean; onClick: () => void }) {
-  const label = `${selected ? 'Desafixar' : 'Fixar'} ${name} ${selected ? 'da' : 'na'} barra`;
-  return <button type="button" className={`pin-button${selected ? ' is-pinned' : ''}`} aria-label={label} aria-pressed={selected} title={label} onClick={onClick}>
-    <PinIcon />
-  </button>;
 }
 
 type OpenPinMenu = (id: StandardPage, anchor: HTMLButtonElement, point?: { x: number; y: number }) => void;
@@ -141,10 +131,7 @@ function Dropdown({ state, dispatch, panelRef, onClose, style, onPinMenu }: {
         </div>
         {editor?.kind === 'dashboard' && folder && <CreateForm kind="dashboard" existingNames={folder.dashboards.map(item => item.name)} onCreate={create} onCancel={cancelEditor} />}
         <div className="dashboard-list">
-          {folder && dashboards.map(item => <div className={`dashboard-row${state.view.kind === 'dashboard' && state.view.id === item.id ? ' is-current' : ''}`} key={item.id}>
-            <button type="button" className="dashboard-link" title={item.name} aria-current={state.view.kind === 'dashboard' && state.view.id === item.id ? 'page' : undefined} onClick={() => dispatch({ type: 'select-dashboard', folderId: folder.id, id: item.id })}>{item.name}</button>
-            <Pin name={item.name} selected={item.bookmarked} onClick={() => dispatch({ type: 'toggle-dashboard', folderId: folder.id, id: item.id })} />
-          </div>)}
+          {folder && <DashboardList key={folder.id} folder={folder} folders={state.folders} dashboards={dashboards} view={state.view} dispatch={dispatch} fallbackFocus={dashboardPlus} />}
           {!dashboards.length && <p className="empty-list">{!folder ? 'Selecione um folder.' : folder.dashboards.length ? 'Nenhum dashboard encontrado.' : 'Nenhum dashboard criado.'}</p>}
         </div>
       </section>
