@@ -33,9 +33,9 @@ test('pinning keeps a standard page visible when a dashboard is opened', () => {
   let state = { ...initialWorkspace(), bookmarks: { home: false, markets: false } };
   state = reduce(state, { type: 'toggle-standard', id: 'home' });
   state = reduce(state, { type: 'select-standard', id: 'markets' });
-  assert.deepEqual(visibleStandardPages(state), ['home', 'markets']);
+  assert.deepEqual(visibleStandardPages(state), ['markets']);
   state = reduce(state, { type: 'create-folder', id: 'screener', name: 'Screener' });
-  assert.deepEqual(visibleStandardPages(state), ['home', 'markets']);
+  assert.deepEqual(visibleStandardPages(state), ['home']);
   state = reduce(state, { type: 'create-dashboard', folderId: 'screener', id: 'tracker', name: 'Tracker' });
   assert.deepEqual(visibleStandardPages(state), ['home']);
   state = reduce(state, { type: 'toggle-standard', id: 'home' });
@@ -85,6 +85,26 @@ test('only the currently open unpinned dashboard appears alongside pinned dashbo
   state = reduce(state, { type: 'select-dashboard', id: 'd2' });
   assert.deepEqual(visibleDashboards(state).map(item => item.id), ['d1', 'd2']);
   state = reduce(state, { type: 'select-standard', id: 'home' });
+  assert.deepEqual(visibleDashboards(state), []);
+});
+
+test('Home or Markets shows only the selected page, and reopening a folder restores its pins', () => {
+  let state = screener();
+  state = reduce(state, { type: 'toggle-dashboard', scope: 'folder', folderId: 'screener', id: 'd1' });
+  state = reduce(state, { type: 'toggle-dashboard', scope: 'general', folderId: 'screener', id: 'd2' });
+
+  state = reduce(state, { type: 'select-standard', id: 'home' });
+  assert.equal(state.activeFolderId, null);
+  assert.deepEqual(visibleStandardPages(state), ['home']);
+  assert.deepEqual(visibleDashboards(state), []);
+
+  state = reduce(state, { type: 'select-standard', id: 'markets' });
+  assert.deepEqual(visibleStandardPages(state), ['markets']);
+  assert.deepEqual(visibleDashboards(state), []);
+
+  state = reduce(state, { type: 'toggle-standard', id: 'markets' });
+  state = reduce(state, { type: 'select-folder', id: 'screener' });
+  assert.deepEqual(visibleStandardPages(state), ['home']);
   assert.deepEqual(visibleDashboards(state).map(item => item.id), ['d1']);
 });
 

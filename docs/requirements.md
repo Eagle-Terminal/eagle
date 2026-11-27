@@ -17,7 +17,7 @@
 
 ## Navegação
 
-- Home e Markets são padrão e sempre estão disponíveis no dropdown. Aparecem na barra quando selecionados ou fixados. A página anterior sem pin sai da barra ao abrir outra página.
+- Home e Markets sempre estão disponíveis no dropdown. Ao clicar em uma dessas páginas, apenas ela aparece na barra. Suas versões fixadas aparecem junto com as abas de uma pasta ou de um dashboard.
 - O menu de botão direito em cada página padrão permite fixar ou desafixar, também pela barra superior. Todos os ícones de fixação usam pin.
 - Home e Markets, quando visíveis, ficam imediatamente após o `＋`, antes dos dashboards.
 - Uma pasta selecionada filtra a lista e só exibe seus dashboards com pin na barra. Um segundo clique ou o botão de sair da pasta volta à lista completa.
@@ -25,7 +25,7 @@
 - Search procura globalmente por pastas e por dashboards.
 - Folders usa links de texto com separadores, como Quick Lists, sem ícones de pasta.
 - O painel permanece aberto ao selecionar a pasta ou alterar pins.
-- Fora de uma pasta, a barra mostra o dashboard aberto e todos os dashboards fixados. O contorno do botão `＋` aparece ao passar o mouse.
+- Ao abrir um dashboard fora de uma pasta, a barra mostra o dashboard aberto e todos os dashboards fixados na lista geral. O contorno do botão `＋` aparece ao passar o mouse.
 - Atualizações em tempo real, sem recarregar a página nem desmontar o dropdown.
 - Clicar em qualquer área fora fecha o dropdown.
 

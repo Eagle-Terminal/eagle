@@ -52,7 +52,8 @@ export function visibleDashboards(state: Workspace, dashboards = allDashboards(s
     return dashboards.filter(item => item.folderId === state.activeFolderId && item.bookmarked);
   }
   const current = state.view;
-  return dashboards.filter(item => dashboardIsPinned(item, 'general') || (current.kind === 'dashboard' && item.id === current.id));
+  if (current.kind === 'standard') return [];
+  return dashboards.filter(item => dashboardIsPinned(item, 'general') || item.id === current.id);
 }
 
 export function dashboardIsPinned(dashboard: LocatedDashboard, scope: 'general' | 'folder') {
@@ -60,7 +61,8 @@ export function dashboardIsPinned(dashboard: LocatedDashboard, scope: 'general' 
 }
 
 export function visibleStandardPages(state: Workspace): StandardPage[] {
-  return STANDARD_PAGES.filter(id => state.bookmarks[id] || (state.view.kind === 'standard' && state.view.id === id));
+  if (state.activeFolderId === null && state.view.kind === 'standard') return [state.view.id];
+  return STANDARD_PAGES.filter(id => state.bookmarks[id]);
 }
 
 export function hasDashboardName(dashboards: Dashboard[], name: string, exceptId?: string) {
@@ -102,7 +104,7 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
     case 'toggle-standard':
       return { ...state, bookmarks: { ...state.bookmarks, [action.id]: !state.bookmarks[action.id] } };
     case 'select-standard':
-      return { ...state, view: { kind: 'standard', id: action.id }, lastStandardPage: action.id };
+      return { ...state, activeFolderId: null, view: { kind: 'standard', id: action.id }, lastStandardPage: action.id };
     case 'select-folder': {
       if (action.id !== null && !state.folders.some(item => item.id === action.id)) return state;
       const activeFolderId = state.activeFolderId === action.id ? null : action.id;
