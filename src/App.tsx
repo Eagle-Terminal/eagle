@@ -227,8 +227,9 @@ export function App() {
   const plus = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
-  const standardPages = visibleStandardPages(state);
   const allItems = allDashboards(state);
+  const dashboardTabs = visibleDashboards(state, allItems);
+  const standardPages = visibleStandardPages(state, dashboardTabs);
   const dashboard = allItems.find(item => state.view.kind === 'dashboard' && item.id === state.view.id);
   const title = state.view.kind === 'standard' ? PAGE_NAMES[state.view.id] : dashboard?.name ?? 'Eagle';
 
@@ -295,7 +296,7 @@ export function App() {
       }}><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M6 1v10M1 6h10" fill="none" stroke="currentColor" strokeWidth="2" /></svg></button>
       <nav className="topnav" aria-label="Navegação principal">
         {standardPages.map(id => <StandardPageButton key={id} id={id} className="topnav-item" current={state.view.kind === 'standard' && state.view.id === id} onSelect={() => dispatch({ type: 'select-standard', id })} onPinMenu={openPinMenu} />)}
-        {visibleDashboards(state, allItems).map(item => <button type="button" className="topnav-item topnav-dashboard" key={item.id} title={item.name} aria-current={dashboard?.id === item.id ? 'page' : undefined} onClick={() => dispatch({ type: 'select-dashboard', id: item.id })}>{item.name}</button>)}
+        {dashboardTabs.map(item => <button type="button" className="topnav-item topnav-dashboard" key={item.id} title={item.name} aria-current={dashboard?.id === item.id ? 'page' : undefined} onClick={() => dispatch({ type: 'select-dashboard', id: item.id })}>{item.name}</button>)}
       </nav>
     </header>
     <main className="workspace" aria-label={`Página ${title}`} />

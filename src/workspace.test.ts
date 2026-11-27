@@ -85,27 +85,48 @@ test('only the currently open unpinned dashboard appears alongside pinned dashbo
   state = reduce(state, { type: 'select-dashboard', id: 'd2' });
   assert.deepEqual(visibleDashboards(state).map(item => item.id), ['d1', 'd2']);
   state = reduce(state, { type: 'select-standard', id: 'home' });
-  assert.deepEqual(visibleDashboards(state), []);
+  assert.deepEqual(visibleDashboards(state).map(item => item.id), ['d1']);
+  assert.deepEqual(visibleStandardPages(state), ['home', 'markets']);
+  state = reduce(state, { type: 'select-standard', id: 'markets' });
+  assert.deepEqual(visibleDashboards(state).map(item => item.id), ['d1']);
+  state = reduce(state, { type: 'select-dashboard', id: 'd1' });
+  assert.deepEqual(state.view, { kind: 'dashboard', id: 'd1' });
 });
 
-test('Home or Markets shows only the selected page, and reopening a folder restores its pins', () => {
+test('switching to pinned Home or Markets keeps the selected folder and its tabs', () => {
   let state = screener();
   state = reduce(state, { type: 'toggle-dashboard', scope: 'folder', folderId: 'screener', id: 'd1' });
   state = reduce(state, { type: 'toggle-dashboard', scope: 'general', folderId: 'screener', id: 'd2' });
 
   state = reduce(state, { type: 'select-standard', id: 'home' });
-  assert.equal(state.activeFolderId, null);
-  assert.deepEqual(visibleStandardPages(state), ['home']);
-  assert.deepEqual(visibleDashboards(state), []);
+  assert.equal(state.activeFolderId, 'screener');
+  assert.deepEqual(visibleStandardPages(state), ['home', 'markets']);
+  assert.deepEqual(visibleDashboards(state).map(item => item.id), ['d1']);
 
   state = reduce(state, { type: 'select-standard', id: 'markets' });
+  assert.equal(state.activeFolderId, 'screener');
+  assert.deepEqual(visibleStandardPages(state), ['home', 'markets']);
+  assert.deepEqual(visibleDashboards(state).map(item => item.id), ['d1']);
+  state = reduce(state, { type: 'select-dashboard', id: 'd1' });
+  assert.deepEqual(state.view, { kind: 'dashboard', id: 'd1' });
+  assert.equal(state.activeFolderId, 'screener');
+
+  state = reduce(state, { type: 'toggle-standard', id: 'markets' });
+  state = reduce(state, { type: 'select-standard', id: 'markets' });
+  assert.equal(state.activeFolderId, null);
   assert.deepEqual(visibleStandardPages(state), ['markets']);
   assert.deepEqual(visibleDashboards(state), []);
 
-  state = reduce(state, { type: 'toggle-standard', id: 'markets' });
   state = reduce(state, { type: 'select-folder', id: 'screener' });
   assert.deepEqual(visibleStandardPages(state), ['home']);
   assert.deepEqual(visibleDashboards(state).map(item => item.id), ['d1']);
+});
+
+test('without pinned dashboard tabs, selecting Home or Markets shows just that page', () => {
+  let state = initialWorkspace();
+  assert.deepEqual(visibleStandardPages(state), ['home']);
+  state = reduce(state, { type: 'select-standard', id: 'markets' });
+  assert.deepEqual(visibleStandardPages(state), ['markets']);
 });
 
 test('deleting the selected folder releases its dashboards and preserves IDs, general pins and the open page', () => {

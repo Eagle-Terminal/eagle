@@ -22,7 +22,7 @@ npm run preview
 ## Comportamento
 
 - O `＋` após EAGLE abre o dropdown de organização.
-- Home e Markets dividem igualmente a linha abaixo de Search, sem ícones ao lado. Clicar em uma delas deixa apenas a página escolhida na barra.
+- Home e Markets dividem igualmente a linha abaixo de Search. Ao abrir uma dessas páginas fixada, as demais abas fixadas na pasta ou na lista geral continuam visíveis. Ao abrir uma página padrão sem pin ou sem dashboards fixados na visão atual, a barra exibe apenas a página escolhida.
 - O botão direito em Home ou Markets abre um menu com ícone de pin para fixar ou desafixar. Também funciona na barra e com Shift+F10. As páginas fixadas aparecem junto com as abas de uma pasta ou de um dashboard.
 - Folders fica acima de Dashboard. O `＋` abre o modo de edição com o campo para criar uma pasta. Nesse modo, clique no nome para renomear ou use o `×` para excluir.
 - O `＋` de Dashboard cria um dashboard solto ou o coloca na pasta selecionada. Ao excluir uma pasta, seus dashboards ficam soltos e mantêm os pins da lista geral. Em caso de nome repetido, o dashboard transferido recebe um número.

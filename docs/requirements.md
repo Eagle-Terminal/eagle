@@ -17,7 +17,7 @@
 
 ## Navegação
 
-- Home e Markets sempre estão disponíveis no dropdown. Ao clicar em uma dessas páginas, apenas ela aparece na barra. Suas versões fixadas aparecem junto com as abas de uma pasta ou de um dashboard.
+- Home e Markets sempre estão disponíveis no dropdown. Ao abrir uma delas fixada, as outras abas fixadas da visão atual permanecem na barra. Ao abrir uma página padrão sem pin ou sem dashboards fixados na visão atual, só a página escolhida aparece.
 - O menu de botão direito em cada página padrão permite fixar ou desafixar, também pela barra superior. Todos os ícones de fixação usam pin.
 - Home e Markets, quando visíveis, ficam imediatamente após o `＋`, antes dos dashboards.
 - Uma pasta selecionada filtra a lista e só exibe seus dashboards com pin na barra. Um segundo clique ou o botão de sair da pasta volta à lista completa.

@@ -52,16 +52,16 @@ export function visibleDashboards(state: Workspace, dashboards = allDashboards(s
     return dashboards.filter(item => item.folderId === state.activeFolderId && item.bookmarked);
   }
   const current = state.view;
-  if (current.kind === 'standard') return [];
-  return dashboards.filter(item => dashboardIsPinned(item, 'general') || item.id === current.id);
+  if (current.kind === 'standard' && !state.bookmarks[current.id]) return [];
+  return dashboards.filter(item => dashboardIsPinned(item, 'general') || (current.kind === 'dashboard' && item.id === current.id));
 }
 
 export function dashboardIsPinned(dashboard: LocatedDashboard, scope: 'general' | 'folder') {
   return scope === 'general' && dashboard.folderId !== null ? dashboard.generalBookmark === true : dashboard.bookmarked;
 }
 
-export function visibleStandardPages(state: Workspace): StandardPage[] {
-  if (state.activeFolderId === null && state.view.kind === 'standard') return [state.view.id];
+export function visibleStandardPages(state: Workspace, dashboardTabs = visibleDashboards(state)): StandardPage[] {
+  if (state.activeFolderId === null && state.view.kind === 'standard' && !dashboardTabs.length) return [state.view.id];
   return STANDARD_PAGES.filter(id => state.bookmarks[id]);
 }
 
@@ -103,8 +103,10 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
   switch (action.type) {
     case 'toggle-standard':
       return { ...state, bookmarks: { ...state.bookmarks, [action.id]: !state.bookmarks[action.id] } };
-    case 'select-standard':
-      return { ...state, activeFolderId: null, view: { kind: 'standard', id: action.id }, lastStandardPage: action.id };
+    case 'select-standard': {
+      const keepFolder = state.bookmarks[action.id] && activeFolder(state)?.dashboards.some(item => item.bookmarked);
+      return { ...state, activeFolderId: keepFolder ? state.activeFolderId : null, view: { kind: 'standard', id: action.id }, lastStandardPage: action.id };
+    }
     case 'select-folder': {
       if (action.id !== null && !state.folders.some(item => item.id === action.id)) return state;
       const activeFolderId = state.activeFolderId === action.id ? null : action.id;
