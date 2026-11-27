@@ -10,7 +10,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1",
-    "test": "node --test src/workspace.test.ts"
+    "test": "node --test \"src/*.test.ts\""
   },
   "dependencies": {
     "react": "19.3.1",

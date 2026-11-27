@@ -1,21 +1,55 @@
-export type StandardPage = 'home' | 'markets';
-export type View = { kind: 'standard'; id: StandardPage } | { kind: 'dashboard'; id: string };
-export type Dashboard = { id: string; name: string; bookmarked: boolean; generalBookmark?: boolean; separatorAfter?: boolean };
+export const CLASSIC_FOLDER_ID = 'eagle-classic';
+export const CLASSIC_FOLDER_NAME = 'Classic';
+
+const classicDashboards = ['Home', 'Markets', 'Journal', 'Themes', 'Research']
+  .map(name => ({ id: classicDashboardId(name), name }));
+
+function classicDashboardId(name: string) {
+  return `${CLASSIC_FOLDER_ID}:${name.toLowerCase()}`;
+}
+
+export function isClassicDashboard(id: string) {
+  return classicDashboards.some(item => item.id === id);
+}
+
+function classicFolder(): Folder {
+  return {
+    id: CLASSIC_FOLDER_ID,
+    name: CLASSIC_FOLDER_NAME,
+    dashboards: classicDashboards.map(item => ({ ...item, bookmarked: false })),
+  };
+}
+
+type DividerShape = 'line' | 'dot';
+type DashboardDivider = { dashboardId: string; side: 'left' | 'right'; shape?: DividerShape };
+export const BRAND_DIVIDER = { dashboardId: null, side: 'right' } as const;
+export type TopbarDivider = DashboardDivider | (typeof BRAND_DIVIDER & { shape?: DividerShape });
+export type Dashboard = {
+  id: string;
+  name: string;
+  bookmarked: boolean;
+  bookmarkOrder?: number;
+  generalBookmark?: boolean;
+  generalBookmarkOrder?: number;
+  separatorAfter?: boolean;
+};
 export type Folder = { id: string; name: string; dashboards: Dashboard[] };
-export type LocatedDashboard = Dashboard & { folderId: string | null };
+export type LocatedDashboard = Dashboard & { folderId: string | null; folderName?: string };
 export type Workspace = {
-  version: 1;
-  bookmarks: Record<StandardPage, boolean>;
+  version: 2;
   folders: Folder[];
   looseDashboards: Dashboard[];
   activeFolderId: string | null;
-  view: View;
-  lastStandardPage?: StandardPage;
+  activeDashboardId: string | null;
+  brandDivider?: boolean;
+  brandDividerShape?: DividerShape;
+  topbarDividers?: DashboardDivider[];
 };
 
 export type Action =
-  | { type: 'toggle-standard'; id: StandardPage }
-  | { type: 'select-standard'; id: StandardPage }
+  | { type: 'add-topbar-divider'; divider: TopbarDivider }
+  | { type: 'remove-topbar-divider'; dividers: TopbarDivider[] }
+  | { type: 'set-topbar-divider-shape'; dividers: TopbarDivider[]; shape: DividerShape }
   | { type: 'select-folder'; id: string | null }
   | { type: 'select-dashboard'; id: string }
   | { type: 'toggle-dashboard'; folderId: string | null; id: string; scope: 'general' | 'folder' }
@@ -28,12 +62,8 @@ export type Action =
   | { type: 'move-dashboard'; folderId: string | null; id: string; destinationId: string | null }
   | { type: 'delete-dashboard'; folderId: string | null; id: string };
 
-export const STORAGE_KEY = 'eagle.workspace.v1';
-export const PAGE_NAMES: Record<StandardPage, string> = { home: 'Home', markets: 'Markets' };
-export const STANDARD_PAGES: StandardPage[] = ['home', 'markets'];
-
 export function initialWorkspace(): Workspace {
-  return { version: 1, bookmarks: { home: true, markets: true }, folders: [], looseDashboards: [], activeFolderId: null, view: { kind: 'standard', id: 'home' }, lastStandardPage: 'home' };
+  return { version: 2, folders: [classicFolder()], looseDashboards: [], activeFolderId: null, activeDashboardId: null };
 }
 
 export function activeFolder(state: Workspace) {
@@ -43,30 +73,110 @@ export function activeFolder(state: Workspace) {
 export function allDashboards(state: Workspace): LocatedDashboard[] {
   return [
     ...state.looseDashboards.map(item => ({ ...item, folderId: null })),
-    ...state.folders.flatMap(folder => folder.dashboards.map(item => ({ ...item, folderId: folder.id }))),
+    ...state.folders.flatMap(folder => folder.dashboards.map(item => ({ ...item, folderId: folder.id, folderName: folder.name }))),
   ];
 }
 
+export function keepWorkspaceView(saved: Workspace, current: Workspace): Workspace {
+  const { activeFolderId, activeDashboardId } = current;
+  return {
+    ...saved,
+    activeFolderId: saved.folders.some(folder => folder.id === activeFolderId) ? activeFolderId : null,
+    activeDashboardId: activeDashboardId !== null && hasDashboardId(saved, activeDashboardId) ? activeDashboardId : null,
+  };
+}
+
 export function visibleDashboards(state: Workspace, dashboards = allDashboards(state)) {
-  if (state.activeFolderId !== null) {
-    return dashboards.filter(item => item.folderId === state.activeFolderId && item.bookmarked);
+  const folderId = state.activeFolderId;
+  const scope = folderId === null ? 'general' : 'folder';
+  const pinned = dashboards.filter(item => (folderId === null || item.folderId === folderId) && dashboardIsPinned(item, scope));
+  const order = (item: LocatedDashboard) => item[dashboardPinFields(item.folderId, scope).order] ?? 0;
+  // Pins saved before ordering keep their list order ahead of newly recorded pins.
+  pinned.sort((a, b) => order(a) - order(b));
+
+  if (scope === 'general' && state.activeDashboardId !== null) {
+    const open = dashboards.find(item => item.id === state.activeDashboardId);
+    if (open && !dashboardIsPinned(open, scope)) pinned.push(open);
   }
-  const current = state.view;
-  if (current.kind === 'standard' && !state.bookmarks[current.id]) return [];
-  return dashboards.filter(item => dashboardIsPinned(item, 'general') || (current.kind === 'dashboard' && item.id === current.id));
+  return pinned;
 }
 
 export function dashboardIsPinned(dashboard: LocatedDashboard, scope: 'general' | 'folder') {
-  return scope === 'general' && dashboard.folderId !== null ? dashboard.generalBookmark === true : dashboard.bookmarked;
+  return dashboard[dashboardPinFields(dashboard.folderId, scope).flag] === true;
 }
 
-export function visibleStandardPages(state: Workspace, dashboardTabs = visibleDashboards(state)): StandardPage[] {
-  if (state.activeFolderId === null && state.view.kind === 'standard' && !dashboardTabs.length) return [state.view.id];
-  return STANDARD_PAGES.filter(id => state.bookmarks[id]);
+function dashboardPinFields(folderId: string | null, scope: 'general' | 'folder') {
+  return scope === 'general' && folderId !== null
+    ? { flag: 'generalBookmark', order: 'generalBookmarkOrder' } as const
+    : { flag: 'bookmarked', order: 'bookmarkOrder' } as const;
 }
 
-export function hasDashboardName(dashboards: Dashboard[], name: string, exceptId?: string) {
-  return dashboards.some(item => item.id !== exceptId && item.name.toLocaleLowerCase() === name.toLocaleLowerCase());
+function nextPinOrder(state: Workspace) {
+  return allDashboards(state).reduce((max, item) => Math.max(max, item.bookmarkOrder ?? 0, item.generalBookmarkOrder ?? 0), 0) + 1;
+}
+
+export function topbarDividerGaps(dashboardIds: string[], state: Pick<Workspace, 'brandDivider' | 'brandDividerShape' | 'topbarDividers'>) {
+  const indexes = new Map(dashboardIds.map((id, index) => [id, index]));
+  const gaps = new Map<number, TopbarDivider[]>();
+  if (state.brandDivider !== false) {
+    const divider = state.brandDividerShape ? { ...BRAND_DIVIDER, shape: state.brandDividerShape } : BRAND_DIVIDER;
+    gaps.set(0, [divider]);
+  }
+  for (const divider of state.topbarDividers ?? []) {
+    const index = indexes.get(divider.dashboardId);
+    if (index === undefined) continue;
+    const gap = divider.side === 'left' ? index : index + 1;
+    const existing = gaps.get(gap);
+    if (existing) existing.push(divider);
+    else gaps.set(gap, [divider]);
+  }
+  return gaps;
+}
+
+function sameDivider(a: TopbarDivider, b: TopbarDivider) {
+  return a.side === b.side && a.dashboardId === b.dashboardId;
+}
+
+function removeDividers(state: Workspace, matches: (divider: TopbarDivider) => boolean): Workspace {
+  const remaining = state.topbarDividers?.filter(divider => !matches(divider));
+  return remaining?.length === state.topbarDividers?.length ? state : { ...state, topbarDividers: remaining };
+}
+
+export function dashboardTabQualifiers(dashboards: LocatedDashboard[]) {
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  const looseNames = new Set<string>();
+  for (const { name, folderId } of dashboards) {
+    const key = name.toLocaleLowerCase();
+    if (seen.has(key)) duplicates.add(key);
+    seen.add(key);
+    if (folderId === null) looseNames.add(key);
+  }
+  return dashboards.map(({ name, folderName }) => {
+    const key = name.toLocaleLowerCase();
+    if (!duplicates.has(key)) return undefined;
+    if (!folderName) return 'Sem pasta';
+    return looseNames.has(key) ? `Pasta ${folderName}` : folderName;
+  });
+}
+
+export const MAX_NAME_LENGTH = 80;
+
+export function hasName(items: { id: string; name: string }[], name: string, exceptId?: string) {
+  const key = name.toLocaleLowerCase();
+  return items.some(item => item.id !== exceptId && item.name.toLocaleLowerCase() === key);
+}
+
+function validName(name: string) {
+  return name.trim().length > 0 && name.length <= MAX_NAME_LENGTH;
+}
+
+function identityExists(state: Workspace, id: string) {
+  return state.folders.some(folder => folder.id === id) || hasDashboardId(state, id);
+}
+
+function hasDashboardId(state: Pick<Workspace, 'looseDashboards' | 'folders'>, id: string) {
+  return state.looseDashboards.some(item => item.id === id) || state.folders.some(folder => folder.dashboards.some(item => item.id === id));
 }
 
 function dashboardGroup(state: Workspace, folderId: string | null) {
@@ -79,8 +189,9 @@ function updateDashboards(state: Workspace, folderId: string | null, dashboards:
 }
 
 function dashboardWithoutFolder(dashboard: Dashboard): Dashboard {
-  const { generalBookmark, ...item } = dashboard;
-  return { ...item, bookmarked: generalBookmark === true };
+  const { generalBookmark, generalBookmarkOrder, bookmarkOrder: _, ...item } = dashboard;
+  const loose = { ...item, bookmarked: generalBookmark === true };
+  return loose.bookmarked && generalBookmarkOrder !== undefined ? { ...loose, bookmarkOrder: generalBookmarkOrder } : loose;
 }
 
 function releaseFolderDashboards(looseDashboards: Dashboard[], folderDashboards: Dashboard[]) {
@@ -91,7 +202,7 @@ function releaseFolderDashboards(looseDashboards: Dashboard[], folderDashboards:
     if (!looseNames.has(item.name.toLocaleLowerCase())) return item;
     for (let index = 2; ; index++) {
       const suffix = ` (${index})`;
-      const name = item.name.slice(0, 80 - suffix.length).trimEnd() + suffix;
+      const name = item.name.slice(0, MAX_NAME_LENGTH - suffix.length).trimEnd() + suffix;
       if (names.has(name.toLocaleLowerCase())) continue;
       names.add(name.toLocaleLowerCase());
       return { ...item, name };
@@ -101,35 +212,59 @@ function releaseFolderDashboards(looseDashboards: Dashboard[], folderDashboards:
 
 export function workspaceReducer(state: Workspace, action: Action): Workspace {
   switch (action.type) {
-    case 'toggle-standard':
-      return { ...state, bookmarks: { ...state.bookmarks, [action.id]: !state.bookmarks[action.id] } };
-    case 'select-standard': {
-      const keepFolder = state.bookmarks[action.id] && activeFolder(state)?.dashboards.some(item => item.bookmarked);
-      return { ...state, activeFolderId: keepFolder ? state.activeFolderId : null, view: { kind: 'standard', id: action.id }, lastStandardPage: action.id };
+    case 'add-topbar-divider': {
+      const { divider } = action;
+      if (divider.dashboardId === null) return state.brandDivider === false ? { ...state, brandDivider: true } : state;
+      const dividers = state.topbarDividers ?? [];
+      if (!hasDashboardId(state, divider.dashboardId)) return state;
+      if (dividers.some(item => sameDivider(item, divider))) return state;
+      return { ...state, topbarDividers: [...dividers, divider] };
+    }
+    case 'remove-topbar-divider':
+    case 'set-topbar-divider-shape': {
+      const matches = (item: TopbarDivider) => action.dividers.some(divider => sameDivider(item, divider));
+      const includesBrand = state.brandDivider !== false && matches(BRAND_DIVIDER);
+      if (action.type === 'remove-topbar-divider') {
+        const updated = removeDividers(state, matches);
+        return includesBrand ? { ...updated, brandDivider: false } : updated;
+      }
+
+      const { shape } = action;
+      const brandChanged = includesBrand && (state.brandDividerShape ?? 'line') !== shape;
+      const tabsChanged = state.topbarDividers?.some(item => matches(item) && (item.shape ?? 'line') !== shape);
+      if (!brandChanged && !tabsChanged) return state;
+      return {
+        ...state,
+        ...(brandChanged ? { brandDividerShape: shape } : {}),
+        ...(tabsChanged ? { topbarDividers: state.topbarDividers?.map(item => matches(item) ? { ...item, shape } : item) } : {}),
+      };
     }
     case 'select-folder': {
       if (action.id !== null && !state.folders.some(item => item.id === action.id)) return state;
       const activeFolderId = state.activeFolderId === action.id ? null : action.id;
+      if (state.activeFolderId === activeFolderId) return state;
       return { ...state, activeFolderId };
     }
     case 'select-dashboard': {
       const dashboard = allDashboards(state).find(item => item.id === action.id);
       if (!dashboard) return state;
       const activeFolderId = state.activeFolderId === dashboard.folderId ? state.activeFolderId : null;
-      return { ...state, activeFolderId, view: { kind: 'dashboard', id: action.id } };
+      if (state.activeFolderId === activeFolderId && state.activeDashboardId === action.id) return state;
+      return { ...state, activeFolderId, activeDashboardId: action.id };
     }
     case 'create-folder': {
       const name = action.name.trim();
-      if (!name || name.length > 80 || state.folders.some(item => item.id === action.id || item.name.toLocaleLowerCase() === name.toLocaleLowerCase()) || allDashboards(state).some(item => item.id === action.id)) return state;
+      if (!validName(name) || hasName(state.folders, name) || identityExists(state, action.id)) return state;
       return { ...state, folders: [...state.folders, { id: action.id, name, dashboards: [] }], activeFolderId: action.id };
     }
     case 'rename-folder': {
+      if (action.id === CLASSIC_FOLDER_ID) return state;
       const name = action.name.trim();
-      if (!name || name.length > 80 || !state.folders.some(folder => folder.id === action.id)) return state;
-      if (state.folders.some(folder => folder.id !== action.id && folder.name.toLocaleLowerCase() === name.toLocaleLowerCase())) return state;
+      if (!validName(name) || hasName(state.folders, name, action.id) || !state.folders.some(folder => folder.id === action.id)) return state;
       return { ...state, folders: state.folders.map(folder => folder.id === action.id ? { ...folder, name } : folder) };
     }
     case 'delete-folder': {
+      if (action.id === CLASSIC_FOLDER_ID) return state;
       const folder = state.folders.find(item => item.id === action.id);
       if (!folder) return state;
       return {
@@ -142,10 +277,9 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
     case 'create-dashboard': {
       const dashboards = dashboardGroup(state, action.folderId);
       const name = action.name.trim();
-      if (!dashboards || !name || name.length > 80 || hasDashboardName(dashboards, name)) return state;
-      if (allDashboards(state).some(item => item.id === action.id) || state.folders.some(folder => folder.id === action.id)) return state;
+      if (!dashboards || !validName(name) || hasName(dashboards, name) || identityExists(state, action.id)) return state;
       const updated = updateDashboards(state, action.folderId, [...dashboards, { id: action.id, name, bookmarked: false }]);
-      return { ...updated, view: { kind: 'dashboard', id: action.id } };
+      return { ...updated, activeDashboardId: action.id };
     }
     case 'toggle-dashboard':
     case 'toggle-dashboard-separator':
@@ -155,78 +289,112 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       const dashboards = dashboardGroup(state, action.folderId);
       const dashboard = dashboards?.find(item => item.id === action.id);
       if (!dashboards || !dashboard) return state;
+      const replace = (item: Dashboard) => updateDashboards(state, action.folderId, dashboards.map(candidate => candidate.id === item.id ? item : candidate));
 
       if (action.type === 'toggle-dashboard') {
         if (action.scope === 'folder' && action.folderId === null) return state;
-        const updated = action.scope === 'general' && action.folderId !== null
-          ? { ...dashboard, generalBookmark: !dashboard.generalBookmark }
-          : { ...dashboard, bookmarked: !dashboard.bookmarked };
-        return updateDashboards(state, action.folderId, dashboards.map(item => item.id === dashboard.id ? updated : item));
+        const { flag, order } = dashboardPinFields(action.folderId, action.scope);
+        if (dashboard[flag]) {
+          const { [order]: _, ...item } = dashboard;
+          return replace({ ...item, [flag]: false });
+        }
+        return replace({ ...dashboard, [flag]: true, [order]: nextPinOrder(state) });
       }
+      if (isClassicDashboard(dashboard.id)) return state;
       if (action.type === 'toggle-dashboard-separator') {
-        const updated = { ...dashboard, separatorAfter: !dashboard.separatorAfter };
-        return updateDashboards(state, action.folderId, dashboards.map(item => item.id === dashboard.id ? updated : item));
+        return replace({ ...dashboard, separatorAfter: !dashboard.separatorAfter });
       }
       if (action.type === 'rename-dashboard') {
         const name = action.name.trim();
-        if (!name || name.length > 80 || hasDashboardName(dashboards, name, dashboard.id)) return state;
-        const updated = { ...dashboard, name };
-        return updateDashboards(state, action.folderId, dashboards.map(item => item.id === dashboard.id ? updated : item));
+        if (!validName(name) || hasName(dashboards, name, dashboard.id)) return state;
+        return replace({ ...dashboard, name });
       }
 
       const remaining = dashboards.filter(item => item.id !== dashboard.id);
       if (action.type === 'move-dashboard') {
         const destination = dashboardGroup(state, action.destinationId);
-        if (!destination || action.destinationId === action.folderId || hasDashboardName(destination, dashboard.name)) return state;
+        if (!destination || action.destinationId === action.folderId || hasName(destination, dashboard.name)) return state;
         let moved = dashboard;
         if (action.destinationId === null) moved = dashboardWithoutFolder(dashboard);
-        else if (action.folderId === null) moved = { ...dashboard, generalBookmark: dashboard.bookmarked, bookmarked: false };
+        else if (action.folderId === null) {
+          const { bookmarkOrder, ...item } = dashboard;
+          moved = { ...item, generalBookmark: dashboard.bookmarked, bookmarked: false };
+          if (dashboard.bookmarked && bookmarkOrder !== undefined) moved.generalBookmarkOrder = bookmarkOrder;
+        } else if (dashboard.bookmarked) {
+          moved = { ...dashboard, bookmarkOrder: nextPinOrder(state) };
+        }
         const sourceUpdated = updateDashboards(state, action.folderId, remaining);
         return updateDashboards(sourceUpdated, action.destinationId, [...destination, moved]);
       }
 
-      const updated = updateDashboards(state, action.folderId, remaining);
-      if (state.view.kind !== 'dashboard' || state.view.id !== dashboard.id) return updated;
-      return { ...updated, view: { kind: 'standard', id: state.lastStandardPage ?? 'home' } };
+      const withoutDividers = removeDividers(state, item => item.dashboardId === dashboard.id);
+      const updated = updateDashboards(withoutDividers, action.folderId, remaining);
+      return state.activeDashboardId === dashboard.id ? { ...updated, activeDashboardId: null } : updated;
     }
   }
+}
+
+type LegacyWorkspace = {
+  version: 1;
+  folders: Folder[];
+  looseDashboards?: Dashboard[];
+  activeFolderId: string | null;
+  view: { kind: 'standard' | 'folder' | 'dashboard'; id: string };
+  topbarDividers?: { tab: { kind: 'standard' | 'dashboard'; id: string }; side: TopbarDivider['side'] }[];
+};
+
+function upgradeWorkspace(saved: LegacyWorkspace): Workspace | null {
+  const { view, activeFolderId } = saved;
+  if (!view || (view.kind !== 'dashboard' && view.kind !== 'standard' && view.kind !== 'folder')) return null;
+  if (view.kind === 'folder' && (view.id !== activeFolderId || !saved.folders.some(folder => folder.id === view.id))) return null;
+  if (view.kind === 'standard' && view.id !== 'home' && view.id !== 'markets') return null;
+
+  const topbarDividers = saved.topbarDividers?.map(({ tab, side }) => ({
+    dashboardId: tab.kind === 'standard' ? classicDashboardId(tab.id) : tab.id,
+    side,
+  }));
+  return {
+    version: 2,
+    folders: [...saved.folders, classicFolder()],
+    looseDashboards: saved.looseDashboards === undefined ? [] : saved.looseDashboards,
+    activeFolderId,
+    activeDashboardId: view.kind === 'dashboard' ? view.id : null,
+    ...(topbarDividers === undefined ? {} : { topbarDividers }),
+  };
 }
 
 // Validate persisted data before it can become navigation state.
 export function parseWorkspace(value: string): Workspace | null {
   try {
-    const state = JSON.parse(value) as Omit<Workspace, 'view' | 'looseDashboards'> & {
-      view: View | { kind: 'folder'; id: string }; looseDashboards?: Dashboard[];
-    };
-    if (state?.version !== 1 || typeof state.bookmarks?.home !== 'boolean' || typeof state.bookmarks?.markets !== 'boolean' || !Array.isArray(state.folders)) return null;
+    const saved = JSON.parse(value) as Workspace | LegacyWorkspace | null;
+    if (!Array.isArray(saved?.folders)) return null;
+    const state = saved.version === 1 ? upgradeWorkspace(saved) : saved;
+    if (state?.version !== 2 || !state.folders.some(folder => folder?.id === CLASSIC_FOLDER_ID && folder.name === CLASSIC_FOLDER_NAME)) return null;
     const ids = new Set<string>();
     const validIdentity = (item: { id: string; name: string }) => {
-      if (!item || typeof item.id !== 'string' || !item.id || ids.has(item.id) || typeof item.name !== 'string' || !item.name.trim() || item.name.length > 80) return false;
+      if (!item || typeof item.id !== 'string' || !item.id || ids.has(item.id) || typeof item.name !== 'string' || !validName(item.name)) return false;
       ids.add(item.id);
       return true;
     };
+    const validOrder = (order?: number) => order === undefined || (Number.isSafeInteger(order) && order > 0);
     const validDashboards = (items: Dashboard[]) => Array.isArray(items) && items.every(item =>
       validIdentity(item) && typeof item.bookmarked === 'boolean' &&
+      validOrder(item.bookmarkOrder) && validOrder(item.generalBookmarkOrder) &&
       (item.generalBookmark === undefined || typeof item.generalBookmark === 'boolean') &&
       (item.separatorAfter === undefined || typeof item.separatorAfter === 'boolean'),
     );
-    const looseDashboards = state.looseDashboards === undefined ? [] : state.looseDashboards;
-    if (!validDashboards(looseDashboards)) return null;
+    if (!validDashboards(state.looseDashboards)) return null;
     for (const folder of state.folders) {
       if (!validIdentity(folder) || !validDashboards(folder.dashboards)) return null;
     }
+    if (state.brandDivider !== undefined && typeof state.brandDivider !== 'boolean') return null;
+    const validShape = (shape?: DividerShape) => shape === undefined || shape === 'line' || shape === 'dot';
+    if (!validShape(state.brandDividerShape)) return null;
+    if (state.topbarDividers !== undefined && (!Array.isArray(state.topbarDividers) || !state.topbarDividers.every(divider =>
+      (divider?.side === 'left' || divider?.side === 'right') && validShape(divider.shape) && hasDashboardId(state, divider.dashboardId),
+    ))) return null;
     if (state.activeFolderId !== null && !state.folders.some(folder => folder.id === state.activeFolderId)) return null;
-    if (state.lastStandardPage !== undefined && !STANDARD_PAGES.includes(state.lastStandardPage)) return null;
-    const view = state.view;
-    if (!view) return null;
-    if (view.kind === 'standard') {
-      if (!STANDARD_PAGES.includes(view.id)) return null;
-    } else if (view.kind === 'folder') {
-      if (view.id !== state.activeFolderId || !state.folders.some(folder => folder.id === view.id)) return null;
-      return { ...state, looseDashboards, view: { kind: 'standard', id: state.lastStandardPage ?? 'home' } };
-    } else if (view.kind === 'dashboard') {
-      if (!allDashboards({ ...state, looseDashboards, view }).some(item => item.id === view.id)) return null;
-    } else return null;
-    return { ...state, looseDashboards, view };
+    if (state.activeDashboardId !== null && !hasDashboardId(state, state.activeDashboardId)) return null;
+    return state;
   } catch { return null; }
 }

@@ -1,0 +1,86 @@
+import { useEffect, useLayoutEffect, useRef } from 'react';
+import type { ButtonHTMLAttributes, KeyboardEvent, ReactNode, RefObject } from 'react';
+
+export type MenuAnchor = {
+  anchor: HTMLButtonElement;
+  point?: { x: number; y: number };
+};
+
+export function contextMenuHandlers(open: (anchor: MenuAnchor) => void): Pick<ButtonHTMLAttributes<HTMLButtonElement>, 'onContextMenu' | 'onKeyDown'> {
+  return {
+    onContextMenu(event) {
+      event.preventDefault();
+      const point = event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : undefined;
+      open({ anchor: event.currentTarget, point });
+    },
+    onKeyDown(event) {
+      if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+        event.preventDefault();
+        open({ anchor: event.currentTarget });
+      }
+    },
+  };
+}
+
+const menuButtons = 'button:not(:disabled)';
+
+export function ActionMenu({ anchor, point, alignEnd, menuRef, label, onClose, children }: MenuAnchor & {
+  alignEnd?: boolean;
+  menuRef?: RefObject<HTMLDivElement | null>;
+  label: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const ownRef = useRef<HTMLDivElement>(null);
+  const ref = menuRef ?? ownRef;
+
+  useLayoutEffect(() => {
+    const element = ref.current!;
+    const { width, height } = element.getBoundingClientRect();
+    const rect = anchor.getBoundingClientRect();
+    const left = point?.x ?? (alignEnd ? rect.right - width : rect.left);
+    const top = point?.y ?? (alignEnd && rect.bottom + height + 8 > innerHeight ? rect.top - height : rect.bottom);
+    element.style.left = `${Math.max(8, Math.min(left, innerWidth - width - 8))}px`;
+    element.style.top = `${Math.max(8, Math.min(top, innerHeight - height - 8))}px`;
+    (element.querySelector<HTMLButtonElement>(menuButtons) ?? element).focus({ preventScroll: true });
+  }, [alignEnd, anchor, point, ref]);
+
+  useEffect(() => {
+    function onPointerDown(event: PointerEvent) {
+      if (event.target instanceof Node && !ref.current?.contains(event.target) && !anchor.contains(event.target)) onClose();
+    }
+    function onScroll(event: Event) {
+      if (event.target instanceof Node && event.target.contains(anchor)) onClose();
+    }
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('scroll', onScroll, true);
+    window.addEventListener('resize', onClose);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', onClose);
+    };
+  }, [anchor, onClose, ref]);
+
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'Escape') {
+      event.stopPropagation();
+      onClose();
+      anchor.focus({ preventScroll: true });
+      return;
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>(menuButtons)];
+    if (!buttons.length) return;
+    const index = buttons.findIndex(button => button === event.target);
+    const step = event.key === 'ArrowDown' ? 1 : -1;
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (index + step + buttons.length) % buttons.length;
+    buttons[next]?.focus();
+  }
+
+  return <div ref={ref} className="action-menu" role="menu" aria-label={label} tabIndex={-1} onKeyDown={onKeyDown} onBlur={event => {
+    const next = event.relatedTarget;
+    if (next && !event.currentTarget.contains(next) && next !== anchor) onClose();
+  }}>{children}</div>;
+}
