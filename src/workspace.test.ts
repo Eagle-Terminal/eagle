@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { initialWorkspace, parseWorkspace, pinnedDashboards, workspaceReducer as reduce } from './workspace.ts';
+import { initialWorkspace, parseWorkspace, pinnedDashboards, visibleStandardPages, workspaceReducer as reduce } from './workspace.ts';
 import type { Workspace } from './workspace.ts';
 
 function screener(): Workspace {
@@ -17,6 +17,49 @@ test('Home and Markets can be unpinned without losing access or changing the pag
   state = reduce(state, { type: 'select-standard', id: 'markets' });
   assert.deepEqual(state.view, { kind: 'standard', id: 'markets' });
   assert.equal(state.bookmarks.markets, false);
+  assert.deepEqual(visibleStandardPages(state), ['markets']);
+});
+
+test('an unpinned standard page appears while active and is replaced by the next unpinned standard page', () => {
+  let state = { ...initialWorkspace(), bookmarks: { home: false, markets: false } };
+  state = reduce(state, { type: 'select-standard', id: 'home' });
+  assert.deepEqual(visibleStandardPages(state), ['home']);
+  state = reduce(state, { type: 'select-standard', id: 'markets' });
+  assert.deepEqual(visibleStandardPages(state), ['markets']);
+  assert.deepEqual(state.bookmarks, { home: false, markets: false });
+});
+
+test('pinning keeps a standard page visible when another page or a folder is opened', () => {
+  let state = { ...initialWorkspace(), bookmarks: { home: false, markets: false } };
+  state = reduce(state, { type: 'toggle-standard', id: 'home' });
+  state = reduce(state, { type: 'select-standard', id: 'markets' });
+  assert.deepEqual(visibleStandardPages(state), ['home', 'markets']);
+  state = reduce(state, { type: 'create-folder', id: 'screener', name: 'Screener' });
+  assert.deepEqual(visibleStandardPages(state), ['home']);
+  state = reduce(state, { type: 'toggle-standard', id: 'home' });
+  assert.deepEqual(visibleStandardPages(state), []);
+});
+
+test('a second click deselects the folder, removes its tabs and restores the last standard page', () => {
+  let state = reduce(initialWorkspace(), { type: 'select-standard', id: 'markets' });
+  state = reduce(state, { type: 'create-folder', id: 'screener', name: 'Screener' });
+  state = reduce(state, { type: 'create-dashboard', folderId: 'screener', id: 'tracker', name: 'Tracker' });
+  state = reduce(state, { type: 'select-folder', id: 'screener' });
+  assert.equal(state.activeFolderId, null);
+  assert.deepEqual(pinnedDashboards(state), []);
+  assert.deepEqual(state.view, { kind: 'standard', id: 'markets' });
+  assert.equal(state.folders[0].dashboards.length, 1);
+  state = reduce(state, { type: 'select-folder', id: 'screener' });
+  assert.deepEqual(state.view, { kind: 'dashboard', id: 'tracker' });
+  assert.deepEqual(pinnedDashboards(state).map(item => item.id), ['tracker']);
+});
+
+test('deselecting a folder does not change a standard page that is already in use', () => {
+  let state = screener();
+  state = reduce(state, { type: 'select-standard', id: 'markets' });
+  state = reduce(state, { type: 'select-folder', id: 'screener' });
+  assert.equal(state.activeFolderId, null);
+  assert.deepEqual(state.view, { kind: 'standard', id: 'markets' });
 });
 
 test('selecting another folder replaces its pinned dashboards and immediately selects the first pinned dashboard', () => {
@@ -72,6 +115,8 @@ test('names are trimmed, duplicate names are refused within their scope, and fol
 test('saved state restores folder selection, active dashboard and bookmarks exactly', () => {
   const state = reduce(screener(), { type: 'toggle-dashboard', folderId: 'screener', id: 'd1' });
   assert.deepEqual(parseWorkspace(JSON.stringify(state)), state);
+  const { lastStandardPage: _, ...oldState } = state;
+  assert.deepEqual(parseWorkspace(JSON.stringify(oldState)), oldState);
 });
 
 test('invalid saved data is rejected, including cross-folder page references', () => {

@@ -8,6 +8,7 @@ export type Workspace = {
   folders: Folder[];
   activeFolderId: string | null;
   view: View;
+  lastStandardPage?: StandardPage;
 };
 
 export type Action =
@@ -24,7 +25,7 @@ export const PAGE_NAMES: Record<StandardPage, string> = { home: 'Home', markets:
 export const STANDARD_PAGES: StandardPage[] = ['home', 'markets'];
 
 export function initialWorkspace(): Workspace {
-  return { version: 1, bookmarks: { home: true, markets: true }, folders: [], activeFolderId: null, view: { kind: 'standard', id: 'home' } };
+  return { version: 1, bookmarks: { home: true, markets: true }, folders: [], activeFolderId: null, view: { kind: 'standard', id: 'home' }, lastStandardPage: 'home' };
 }
 
 export function activeFolder(state: Workspace) {
@@ -35,15 +36,22 @@ export function pinnedDashboards(state: Workspace) {
   return activeFolder(state)?.dashboards.filter(dashboard => dashboard.bookmarked) ?? [];
 }
 
+export function visibleStandardPages(state: Workspace): StandardPage[] {
+  return STANDARD_PAGES.filter(id => state.bookmarks[id] || (state.view.kind === 'standard' && state.view.id === id));
+}
+
 export function workspaceReducer(state: Workspace, action: Action): Workspace {
   switch (action.type) {
     case 'toggle-standard':
       return { ...state, bookmarks: { ...state.bookmarks, [action.id]: !state.bookmarks[action.id] } };
     case 'select-standard':
-      return { ...state, view: { kind: 'standard', id: action.id } };
+      return { ...state, view: { kind: 'standard', id: action.id }, lastStandardPage: action.id };
     case 'select-folder': {
       const folder = state.folders.find(item => item.id === action.id);
       if (!folder) return state;
+      if (state.activeFolderId === folder.id) {
+        return { ...state, activeFolderId: null, view: state.view.kind === 'standard' ? state.view : { kind: 'standard', id: state.lastStandardPage ?? 'home' } };
+      }
       const current = state.view;
       const keepView = current.kind === 'dashboard' && folder.dashboards.some(item => item.id === current.id);
       const first = folder.dashboards.find(item => item.bookmarked);
@@ -90,6 +98,7 @@ export function parseWorkspace(value: string): Workspace | null {
       for (const dashboard of folder.dashboards) if (!validIdentity(dashboard) || typeof dashboard.bookmarked !== 'boolean') return null;
     }
     if (state.activeFolderId !== null && !state.folders.some(folder => folder.id === state.activeFolderId)) return null;
+    if (state.lastStandardPage !== undefined && !STANDARD_PAGES.includes(state.lastStandardPage)) return null;
     const view = state.view;
     if (!view) return null;
     if (view.kind === 'standard') {
