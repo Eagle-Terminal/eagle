@@ -224,7 +224,8 @@ export function App() {
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState({ left: 0, top: 44 });
   const [pinMenu, setPinMenu] = useState<{ id: StandardPage; anchor: HTMLButtonElement; point: { x: number; y: number } } | null>(null);
-  const plus = useRef<HTMLButtonElement>(null);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
+  const menuArrow = useRef<SVGSVGElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const allItems = allDashboards(state);
@@ -247,8 +248,9 @@ export function App() {
   useLayoutEffect(() => {
     if (!open) return;
     const reposition = () => {
-      const rect = plus.current?.getBoundingClientRect();
-      if (rect) setPosition({ left: Math.max(8, Math.min(rect.left - 4, window.innerWidth - 328)), top: rect.bottom + 10 });
+      const trigger = menuTrigger.current?.getBoundingClientRect();
+      const arrow = menuArrow.current?.getBoundingClientRect();
+      if (trigger && arrow) setPosition({ left: Math.max(8, Math.min(arrow.left - 4, window.innerWidth - 328)), top: trigger.bottom + 1 });
     };
     reposition();
     window.addEventListener('resize', reposition);
@@ -261,12 +263,12 @@ export function App() {
       if (!(event.target instanceof Node)) return;
       const insideMenu = menu.current?.contains(event.target);
       if (!insideMenu) setPinMenu(null);
-      if (!insideMenu && !panel.current?.contains(event.target) && !plus.current?.contains(event.target)) setOpen(false);
+      if (!insideMenu && !panel.current?.contains(event.target) && !menuTrigger.current?.contains(event.target)) setOpen(false);
     }
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape' && !event.defaultPrevented) {
-        if (pinMenu) { setPinMenu(null); pinMenu.anchor.isConnected ? pinMenu.anchor.focus() : plus.current?.focus(); }
-        else { setOpen(false); plus.current?.focus(); }
+        if (pinMenu) { setPinMenu(null); pinMenu.anchor.isConnected ? pinMenu.anchor.focus() : menuTrigger.current?.focus(); }
+        else { setOpen(false); menuTrigger.current?.focus(); }
       }
     }
     document.addEventListener('pointerdown', onPointerDown);
@@ -277,7 +279,7 @@ export function App() {
     };
   }, [open, pinMenu]);
 
-  function close() { setOpen(false); setPinMenu(null); plus.current?.focus(); }
+  function close() { setOpen(false); setPinMenu(null); menuTrigger.current?.focus(); }
   const openPinMenu: OpenPinMenu = (id, anchor, point) => {
     const rect = anchor.getBoundingClientRect();
     setPinMenu({ id, anchor, point: {
@@ -287,13 +289,16 @@ export function App() {
   };
   return <>
     <header className="topbar">
-      <button type="button" className="brand" aria-label="Eagle — Home" onClick={() => dispatch({ type: 'select-standard', id: 'home' })}>
+      <button ref={menuTrigger} type="button" className="brand" aria-label="Abrir páginas e dashboards" aria-expanded={open}
+        aria-controls="workspace-dropdown" aria-haspopup="dialog" title="Páginas e dashboards" onClick={() => setOpen(value => !value)} onKeyDown={event => {
+          if (event.key === 'ArrowDown') { event.preventDefault(); setOpen(true); }
+        }}>
         <img src="/assets/eagle.png" className="brand-eagle" alt="" aria-hidden="true" />
         <img src="/assets/eagle-wordmark.svg" className="brand-wordmark" alt="EAGLE" />
+        <svg ref={menuArrow} className="brand-arrow" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+          <path d="m2.5 4.5 3.5 3 3.5-3" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
       </button>
-      <button ref={plus} type="button" className="workspace-plus" aria-label="Abrir páginas e dashboards" aria-expanded={open} aria-controls="workspace-dropdown" aria-haspopup="dialog" title="Páginas e dashboards" onClick={() => setOpen(value => !value)} onKeyDown={event => {
-        if (event.key === 'ArrowDown') { event.preventDefault(); setOpen(true); }
-      }}><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M6 1v10M1 6h10" fill="none" stroke="currentColor" strokeWidth="2" /></svg></button>
       <nav className="topnav" aria-label="Navegação principal">
         {standardPages.map(id => <StandardPageButton key={id} id={id} className="topnav-item" current={state.view.kind === 'standard' && state.view.id === id} onSelect={() => dispatch({ type: 'select-standard', id })} onPinMenu={openPinMenu} />)}
         {dashboardTabs.map(item => <button type="button" className="topnav-item topnav-dashboard" key={item.id} title={item.name} aria-current={dashboard?.id === item.id ? 'page' : undefined} onClick={() => dispatch({ type: 'select-dashboard', id: item.id })}>{item.name}</button>)}
@@ -305,7 +310,7 @@ export function App() {
     {pinMenu && <PinMenu id={pinMenu.id} pinned={state.bookmarks[pinMenu.id]} menuRef={menu} point={pinMenu.point} onToggle={() => {
       dispatch({ type: 'toggle-standard', id: pinMenu.id });
       setPinMenu(null);
-      pinMenu.anchor.isConnected ? pinMenu.anchor.focus() : plus.current?.focus();
+      pinMenu.anchor.isConnected ? pinMenu.anchor.focus() : menuTrigger.current?.focus();
     }} />}
   </>;
 }
