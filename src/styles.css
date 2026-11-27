@@ -78,6 +78,9 @@ button, input { border-radius: 0; }
 .leave-folder:hover { background: #ffffff0c; }
 .section-plus { position: absolute; top: 0; right: 6px; display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; background: none; color: var(--gold); font: 700 14px/1 Arial, sans-serif; }
 .section-plus:not(:disabled):hover { background: #ffffff0c; }
+.folder-mode[aria-pressed='true'] { background: #ffffff10; box-shadow: inset 0 0 0 1px #ffffff20; }
+.folder-new { position: absolute; top: 0; right: 30px; height: 18px; padding: 0 4px; border: 0; background: none; color: var(--gold); font-size: 10.5px; }
+.folder-new:hover { text-decoration: underline; }
 .folder-list { display: flex; flex-wrap: wrap; align-items: baseline; padding: 6px 8px; }
 .folder-choice { display: inline-flex; align-items: baseline; max-width: 100%; white-space: nowrap; }
 .folder-link { max-width: 100%; padding: 1px; border: 0; background: none; color: var(--gold); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 11px Arial, 'Segoe UI', system-ui, sans-serif; }

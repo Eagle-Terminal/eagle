@@ -24,11 +24,12 @@ npm run preview
 - O `＋` após EAGLE abre o dropdown de organização.
 - Home e Markets dividem igualmente a linha abaixo de Search, sem ícones ao lado. Clicar abre a página e a mostra na barra, mesmo sem fixação. Ao abrir outra página, a anterior sem pin sai da barra.
 - O botão direito em Home ou Markets abre um menu com ícone de pin para fixar ou desafixar. Também funciona na barra e com Shift+F10. Páginas fixadas permanecem ao trocar de página.
-- Dashboard vem primeiro e o `＋` cria um dashboard solto ou o coloca na pasta selecionada.
-- Folders fica abaixo da lista de dashboards. O `＋` cria uma pasta e o `×` ao lado do nome abre a confirmação para excluí-la. Os dashboards dessa pasta ficam soltos e mantêm seus pins. Em caso de nome repetido, o dashboard transferido recebe um número.
+- Folders fica acima de Dashboard. O `＋` alterna o modo de edição. Nesse modo, use **Nova pasta** para criar, clique no nome para renomear ou use o `×` para excluir.
+- O `＋` de Dashboard cria um dashboard solto ou o coloca na pasta selecionada. Ao excluir uma pasta, seus dashboards ficam soltos e mantêm os pins da lista geral. Em caso de nome repetido, o dashboard transferido recebe um número.
 - Escolher uma pasta filtra a lista e a barra mostra os dashboards fixados nela. Para voltar à lista completa, clique na pasta novamente ou use o botão de sair da pasta ao lado do título Dashboard.
 - **Search** procura em todas as pastas e dashboards. Fora de uma pasta, a barra mostra Home e Markets conforme a seleção e os pins, além do dashboard aberto e de todos os dashboards fixados.
 - Os dashboards usam ícones de pin. Alterar a fixação atualiza a barra imediatamente, preservando o dropdown, sua posição de rolagem e a página em uso. Desafixar a página atual não a fecha.
+- Um dashboard em uma pasta pode ter um pin na pasta e outro na lista geral. As duas marcações são independentes.
 - Clicar fora, pressionar Escape ou clicar em `×` fecha o dropdown. Escape em um formulário cancela primeiro a criação. O botão `＋` também alterna o painel.
 - Novos dashboards abrem sem pin. Nomes vazios ou repetidos no mesmo grupo não são aceitos.
 - Pastas, dashboards, pins e a página ativa são salvos em `localStorage`, neste navegador e neste endereço. Não há sincronização com a conta original do Eagle.

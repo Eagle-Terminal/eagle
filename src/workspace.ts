@@ -1,6 +1,6 @@
 export type StandardPage = 'home' | 'markets';
 export type View = { kind: 'standard'; id: StandardPage } | { kind: 'dashboard'; id: string };
-export type Dashboard = { id: string; name: string; bookmarked: boolean; separatorAfter?: boolean };
+export type Dashboard = { id: string; name: string; bookmarked: boolean; generalBookmark?: boolean; separatorAfter?: boolean };
 export type Folder = { id: string; name: string; dashboards: Dashboard[] };
 export type LocatedDashboard = Dashboard & { folderId: string | null };
 export type Workspace = {
@@ -18,8 +18,9 @@ export type Action =
   | { type: 'select-standard'; id: StandardPage }
   | { type: 'select-folder'; id: string | null }
   | { type: 'select-dashboard'; id: string }
-  | { type: 'toggle-dashboard'; folderId: string | null; id: string }
+  | { type: 'toggle-dashboard'; folderId: string | null; id: string; scope: 'general' | 'folder' }
   | { type: 'create-folder'; id: string; name: string }
+  | { type: 'rename-folder'; id: string; name: string }
   | { type: 'delete-folder'; id: string }
   | { type: 'create-dashboard'; folderId: string | null; id: string; name: string }
   | { type: 'toggle-dashboard-separator'; folderId: string | null; id: string }
@@ -51,7 +52,11 @@ export function visibleDashboards(state: Workspace, dashboards = allDashboards(s
     return dashboards.filter(item => item.folderId === state.activeFolderId && item.bookmarked);
   }
   const current = state.view;
-  return dashboards.filter(item => item.bookmarked || (current.kind === 'dashboard' && item.id === current.id));
+  return dashboards.filter(item => dashboardIsPinned(item, 'general') || (current.kind === 'dashboard' && item.id === current.id));
+}
+
+export function dashboardIsPinned(dashboard: LocatedDashboard, scope: 'general' | 'folder') {
+  return scope === 'general' && dashboard.folderId !== null ? dashboard.generalBookmark === true : dashboard.bookmarked;
 }
 
 export function visibleStandardPages(state: Workspace): StandardPage[] {
@@ -71,10 +76,16 @@ function updateDashboards(state: Workspace, folderId: string | null, dashboards:
   return { ...state, folders: state.folders.map(folder => folder.id === folderId ? { ...folder, dashboards } : folder) };
 }
 
+function dashboardWithoutFolder(dashboard: Dashboard): Dashboard {
+  const { generalBookmark, ...item } = dashboard;
+  return { ...item, bookmarked: generalBookmark === true };
+}
+
 function releaseFolderDashboards(looseDashboards: Dashboard[], folderDashboards: Dashboard[]) {
   const names = new Set([...looseDashboards, ...folderDashboards].map(item => item.name.toLocaleLowerCase()));
   const looseNames = new Set(looseDashboards.map(item => item.name.toLocaleLowerCase()));
-  return folderDashboards.map(item => {
+  return folderDashboards.map(dashboard => {
+    const item = dashboardWithoutFolder(dashboard);
     if (!looseNames.has(item.name.toLocaleLowerCase())) return item;
     for (let index = 2; ; index++) {
       const suffix = ` (${index})`;
@@ -108,6 +119,12 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       if (!name || name.length > 80 || state.folders.some(item => item.id === action.id || item.name.toLocaleLowerCase() === name.toLocaleLowerCase()) || allDashboards(state).some(item => item.id === action.id)) return state;
       return { ...state, folders: [...state.folders, { id: action.id, name, dashboards: [] }], activeFolderId: action.id };
     }
+    case 'rename-folder': {
+      const name = action.name.trim();
+      if (!name || name.length > 80 || !state.folders.some(folder => folder.id === action.id)) return state;
+      if (state.folders.some(folder => folder.id !== action.id && folder.name.toLocaleLowerCase() === name.toLocaleLowerCase())) return state;
+      return { ...state, folders: state.folders.map(folder => folder.id === action.id ? { ...folder, name } : folder) };
+    }
     case 'delete-folder': {
       const folder = state.folders.find(item => item.id === action.id);
       if (!folder) return state;
@@ -136,7 +153,10 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       if (!dashboards || !dashboard) return state;
 
       if (action.type === 'toggle-dashboard') {
-        const updated = { ...dashboard, bookmarked: !dashboard.bookmarked };
+        if (action.scope === 'folder' && action.folderId === null) return state;
+        const updated = action.scope === 'general' && action.folderId !== null
+          ? { ...dashboard, generalBookmark: !dashboard.generalBookmark }
+          : { ...dashboard, bookmarked: !dashboard.bookmarked };
         return updateDashboards(state, action.folderId, dashboards.map(item => item.id === dashboard.id ? updated : item));
       }
       if (action.type === 'toggle-dashboard-separator') {
@@ -154,8 +174,11 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       if (action.type === 'move-dashboard') {
         const destination = dashboardGroup(state, action.destinationId);
         if (!destination || action.destinationId === action.folderId || hasDashboardName(destination, dashboard.name)) return state;
+        let moved = dashboard;
+        if (action.destinationId === null) moved = dashboardWithoutFolder(dashboard);
+        else if (action.folderId === null) moved = { ...dashboard, generalBookmark: dashboard.bookmarked, bookmarked: false };
         const sourceUpdated = updateDashboards(state, action.folderId, remaining);
-        return updateDashboards(sourceUpdated, action.destinationId, [...destination, dashboard]);
+        return updateDashboards(sourceUpdated, action.destinationId, [...destination, moved]);
       }
 
       const updated = updateDashboards(state, action.folderId, remaining);
@@ -180,6 +203,7 @@ export function parseWorkspace(value: string): Workspace | null {
     };
     const validDashboards = (items: Dashboard[]) => Array.isArray(items) && items.every(item =>
       validIdentity(item) && typeof item.bookmarked === 'boolean' &&
+      (item.generalBookmark === undefined || typeof item.generalBookmark === 'boolean') &&
       (item.separatorAfter === undefined || typeof item.separatorAfter === 'boolean'),
     );
     const looseDashboards = state.looseDashboards === undefined ? [] : state.looseDashboards;

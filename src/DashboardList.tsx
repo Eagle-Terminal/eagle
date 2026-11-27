@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Dispatch, FormEvent, KeyboardEvent, RefObject } from 'react';
-import { hasDashboardName } from './workspace.ts';
+import { dashboardIsPinned, hasDashboardName } from './workspace.ts';
 import type { Action, Dashboard, Folder, LocatedDashboard, View } from './workspace.ts';
 
 export function PinIcon() {
@@ -142,8 +142,8 @@ function DashboardActionForm({ operation, item, folders, looseDashboards, dispat
   </form>;
 }
 
-export function DashboardList({ folders, looseDashboards, dashboards, view, dispatch, fallbackFocus }: {
-  folders: Folder[]; looseDashboards: Dashboard[]; dashboards: LocatedDashboard[]; view: View; dispatch: Dispatch<Action>; fallbackFocus: RefObject<HTMLButtonElement | null>;
+export function DashboardList({ activeFolderId, folders, looseDashboards, dashboards, view, dispatch, fallbackFocus }: {
+  activeFolderId: string | null; folders: Folder[]; looseDashboards: Dashboard[]; dashboards: LocatedDashboard[]; view: View; dispatch: Dispatch<Action>; fallbackFocus: RefObject<HTMLButtonElement | null>;
 }) {
   const [menu, setMenu] = useState<{ id: string; anchor: HTMLButtonElement } | null>(null);
   const [editor, setEditor] = useState<{ id: string; operation: Operation; anchor: HTMLButtonElement } | null>(null);
@@ -153,12 +153,14 @@ export function DashboardList({ folders, looseDashboards, dashboards, view, disp
     const isCurrent = view.kind === 'dashboard' && view.id === item.id;
     const target = { folderId: item.folderId, id: item.id };
     const folderName = folders.find(folder => folder.id === item.folderId)?.name;
-    const pinLabel = item.bookmarked ? `Desafixar ${item.name} da barra` : `Fixar ${item.name} na barra`;
+    const scope = activeFolderId !== null && activeFolderId === item.folderId ? 'folder' : 'general';
+    const pinned = dashboardIsPinned(item, scope);
+    const pinLabel = pinned ? `Desafixar ${item.name} da barra` : `Fixar ${item.name} na barra`;
     const menuOpen = menu?.id === item.id;
     return <Fragment key={item.id}>
       <div className={`dashboard-row${isCurrent ? ' is-current' : ''}`}>
         <button type="button" className="dashboard-link" title={folderName ? `${item.name} · ${folderName}` : item.name} aria-current={isCurrent ? 'page' : undefined} onClick={() => dispatch({ type: 'select-dashboard', id: item.id })}>{item.name}</button>
-        <button type="button" className={`pin-button${item.bookmarked ? ' is-pinned' : ''}`} aria-label={pinLabel} aria-pressed={item.bookmarked} title={pinLabel} onClick={() => dispatch({ type: 'toggle-dashboard', ...target })}><PinIcon /></button>
+        <button type="button" className={`pin-button${pinned ? ' is-pinned' : ''}`} aria-label={pinLabel} aria-pressed={pinned} title={`${pinLabel} (${scope === 'folder' ? 'pasta' : 'lista geral'})`} onClick={() => dispatch({ type: 'toggle-dashboard', ...target, scope })}><PinIcon /></button>
         <button type="button" className="dashboard-more" aria-haspopup="menu" aria-expanded={menuOpen}
           aria-label={`Opções de ${item.name}`} title={`Opções de ${item.name}`} onClick={event => {
             setEditor(null);

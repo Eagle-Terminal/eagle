@@ -43,15 +43,18 @@ function PinMenu({ id, pinned, menuRef, point, onToggle }: {
   </div>;
 }
 
-type Editor = { kind: 'folder' } | { kind: 'dashboard'; folderId: string | null };
+type Editor = { kind: 'folder'; renameId?: string } | { kind: 'dashboard'; folderId: string | null };
 
-function CreateForm({ kind, existingNames, onCreate, onCancel }: {
-  kind: Editor['kind']; existingNames: string[]; onCreate: (name: string) => void; onCancel: () => void;
+function CreateForm({ kind, existingNames, initialName, onCreate, onCancel }: {
+  kind: Editor['kind']; existingNames: string[]; initialName?: string; onCreate: (name: string) => void; onCancel: () => void;
 }) {
-  const [name, setName] = useState('');
+  const [name, setName] = useState(initialName ?? '');
   const [error, setError] = useState('');
   const input = useRef<HTMLInputElement>(null);
-  useEffect(() => { input.current?.focus(); }, []);
+  useEffect(() => {
+    input.current?.focus();
+    if (initialName !== undefined) input.current?.select();
+  }, [initialName]);
   const noun = kind === 'folder' ? 'folder' : 'dashboard';
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -60,13 +63,13 @@ function CreateForm({ kind, existingNames, onCreate, onCancel }: {
     if (existingNames.some(item => item.toLocaleLowerCase() === value.toLocaleLowerCase())) { setError(`Já existe um ${noun} com esse nome.`); return; }
     onCreate(value);
   }
-  return <form className="create-form" aria-label={`Criar ${noun}`} onSubmit={submit} onKeyDown={event => {
+  return <form className="create-form" aria-label={`${initialName === undefined ? 'Criar' : 'Renomear'} ${noun}`} onSubmit={submit} onKeyDown={event => {
     if (event.key === 'Escape') { event.stopPropagation(); onCancel(); }
   }}>
     <div className="create-fields">
       <input ref={input} aria-label={`Nome do ${noun}`} placeholder={`Nome do ${noun}`} maxLength={80} value={name} onChange={event => { setName(event.target.value); setError(''); }} aria-invalid={!!error} aria-describedby={error ? 'create-error' : undefined} />
-      <button type="submit" className="create-submit">Criar</button>
-      <button type="button" className="close-button" aria-label="Cancelar criação" title="Cancelar" onClick={onCancel}>×</button>
+      <button type="submit" className="create-submit">{initialName === undefined ? 'Criar' : 'Salvar'}</button>
+      <button type="button" className="close-button" aria-label={initialName === undefined ? 'Cancelar criação' : 'Cancelar renomeação'} title="Cancelar" onClick={onCancel}>×</button>
     </div>
     {error && <p className="form-error" id="create-error" role="alert">{error}</p>}
   </form>;
@@ -97,6 +100,7 @@ function Dropdown({ state, allItems, dispatch, panelRef, onClose, style, onPinMe
   state: Workspace; allItems: LocatedDashboard[]; dispatch: Dispatch<Action>; panelRef: RefObject<HTMLDivElement | null>; onClose: () => void; style: CSSProperties; onPinMenu: OpenPinMenu;
 }) {
   const [search, setSearch] = useState('');
+  const [editingFolders, setEditingFolders] = useState(false);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [folderToDelete, setFolderToDelete] = useState<{ id: string; trigger: HTMLButtonElement } | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -104,6 +108,7 @@ function Dropdown({ state, allItems, dispatch, panelRef, onClose, style, onPinMe
   const dashboardPlus = useRef<HTMLButtonElement>(null);
   const folder = activeFolder(state);
   const deletingFolder = state.folders.find(item => item.id === folderToDelete?.id);
+  const renamingFolder = editor?.kind === 'folder' ? state.folders.find(item => item.id === editor.renameId) : undefined;
   const query = search.trim().toLocaleLowerCase();
   const matches = (name: string) => name.toLocaleLowerCase().includes(query);
   const folders = state.folders.filter(item => matches(item.name));
@@ -124,6 +129,12 @@ function Dropdown({ state, allItems, dispatch, panelRef, onClose, style, onPinMe
     setFolderToDelete(null);
     setEditor(current => current?.kind === next.kind ? null : next);
   }
+  function toggleFolderMode() {
+    setFolderToDelete(null);
+    setEditingFolders(!editingFolders);
+    setEditor(!editingFolders && !state.folders.length ? { kind: 'folder' } : null);
+    if (!editingFolders) setSearch('');
+  }
   function cancelFolderDeletion() {
     folderToDelete?.trigger.focus();
     setFolderToDelete(null);
@@ -133,9 +144,10 @@ function Dropdown({ state, allItems, dispatch, panelRef, onClose, style, onPinMe
     setEditor(null);
     ref.current?.focus();
   };
-  function create(name: string) {
+  function saveEditor(name: string) {
     if (!editor) return;
-    if (editor.kind === 'folder') dispatch({ type: 'create-folder', name, id: crypto.randomUUID() });
+    if (editor.kind === 'folder' && editor.renameId) dispatch({ type: 'rename-folder', name, id: editor.renameId });
+    else if (editor.kind === 'folder') dispatch({ type: 'create-folder', name, id: crypto.randomUUID() });
     else dispatch({ type: 'create-dashboard', folderId: editor.folderId, name, id: crypto.randomUUID() });
     setSearch('');
     cancelEditor();
@@ -156,43 +168,54 @@ function Dropdown({ state, allItems, dispatch, panelRef, onClose, style, onPinMe
       </div>)}
     </div>
     <div className="dropdown-content">
-      <section aria-labelledby="dashboards-heading">
-        <div className="section-heading">
-          <h2 id="dashboards-heading">Dashboard</h2>
-          {folder && <button type="button" className="leave-folder" aria-label={`Sair da pasta ${folder.name}`} title="Sair da pasta" onClick={() => {
-            selectFolder(null);
-            dashboardPlus.current?.focus();
-          }}>{folder.name}<span aria-hidden="true"> ×</span></button>}
-          <button ref={dashboardPlus} type="button" className="section-plus" aria-label="Criar dashboard" title="Criar dashboard" aria-expanded={editor?.kind === 'dashboard'} onClick={() => toggleEditor({ kind: 'dashboard', folderId: folder?.id ?? null })}>＋</button>
-        </div>
-        {editor?.kind === 'dashboard' && <CreateForm kind="dashboard" existingNames={creationGroup.map(item => item.name)} onCreate={create} onCancel={cancelEditor} />}
-        <div className="dashboard-list">
-          <DashboardList key={folder?.id ?? 'root'} folders={state.folders} looseDashboards={state.looseDashboards} dashboards={dashboards} view={state.view} dispatch={dispatch} fallbackFocus={dashboardPlus} />
-          {!dashboards.length && <p className="empty-list">{query ? 'Nenhum dashboard encontrado.' : 'Nenhum dashboard criado.'}</p>}
-        </div>
-      </section>
       <section aria-labelledby="folders-heading">
         <div className="section-heading">
           <h2 id="folders-heading">Folders</h2>
-          <button ref={folderPlus} type="button" className="section-plus" aria-label="Criar folder" title="Criar folder" aria-expanded={editor?.kind === 'folder'} onClick={() => toggleEditor({ kind: 'folder' })}>＋</button>
+          {editingFolders && <button type="button" className="folder-new" onClick={() => {
+            setFolderToDelete(null);
+            setEditor({ kind: 'folder' });
+          }}>Nova pasta</button>}
+          <button ref={folderPlus} type="button" className="section-plus folder-mode" aria-label="Modo de edição de pastas" title={editingFolders ? 'Sair da edição de pastas' : 'Editar ou criar pastas'} aria-pressed={editingFolders} onClick={toggleFolderMode}>＋</button>
         </div>
-        {editor?.kind === 'folder' && <CreateForm kind="folder" existingNames={state.folders.map(item => item.name)} onCreate={create} onCancel={cancelEditor} />}
         {folders.length > 0 && <div className="folder-list">
           {folders.map((item, index) => <span className="folder-choice" key={item.id}>
-            <button type="button" className={`folder-link${folder?.id === item.id ? ' is-selected' : ''}`} aria-pressed={folder?.id === item.id} title={item.name} onClick={() => selectFolder(item.id)}>{item.name}</button>
-            <button type="button" className="folder-remove" aria-label={`Excluir pasta ${item.name}`} title={`Excluir pasta ${item.name}`} aria-expanded={folderToDelete?.id === item.id} onClick={event => {
+            <button type="button" className={`folder-link${folder?.id === item.id ? ' is-selected' : ''}`} aria-pressed={editingFolders ? undefined : folder?.id === item.id} title={editingFolders ? `Renomear pasta ${item.name}` : item.name} onClick={() => {
+              if (editingFolders) {
+                setFolderToDelete(null);
+                setEditor({ kind: 'folder', renameId: item.id });
+              } else selectFolder(item.id);
+            }}>{item.name}</button>
+            {editingFolders && <button type="button" className="folder-remove" aria-label={`Excluir pasta ${item.name}`} title={`Excluir pasta ${item.name}`} aria-expanded={folderToDelete?.id === item.id} onClick={event => {
               setEditor(null);
               setFolderToDelete({ id: item.id, trigger: event.currentTarget });
-            }}>×</button>
+            }}>×</button>}
             {index < folders.length - 1 && <span className="folder-dot" aria-hidden="true">•</span>}
           </span>)}
         </div>}
+        {editingFolders && editor?.kind === 'folder' && <CreateForm key={editor.renameId ?? 'new-folder'} kind="folder"
+          initialName={renamingFolder?.name} existingNames={state.folders.filter(item => item.id !== editor.renameId).map(item => item.name)}
+          onCreate={saveEditor} onCancel={cancelEditor} />}
         {deletingFolder && <DeleteFolderForm key={deletingFolder.id} folder={deletingFolder} looseDashboards={state.looseDashboards} onCancel={cancelFolderDeletion} onConfirm={() => {
           dispatch({ type: 'delete-folder', id: deletingFolder.id });
           setFolderToDelete(null);
           setSearch('');
           folderPlus.current?.focus();
         }} />}
+      </section>
+      <section aria-labelledby="dashboards-heading">
+        <div className="section-heading">
+          <h2 id="dashboards-heading">Dashboard</h2>
+          {folder && <button type="button" className="leave-folder" aria-label={`Sair da pasta ${folder.name}`} title="Sair da pasta" onClick={() => {
+            selectFolder(null);
+            dashboardPlus.current?.focus();
+          }}>{folder.name}<span aria-hidden="true"> · Sair</span></button>}
+          <button ref={dashboardPlus} type="button" className="section-plus" aria-label="Criar dashboard" title="Criar dashboard" aria-expanded={editor?.kind === 'dashboard'} onClick={() => toggleEditor({ kind: 'dashboard', folderId: folder?.id ?? null })}>＋</button>
+        </div>
+        {editor?.kind === 'dashboard' && <CreateForm kind="dashboard" existingNames={creationGroup.map(item => item.name)} onCreate={saveEditor} onCancel={cancelEditor} />}
+        <div className="dashboard-list">
+          <DashboardList key={folder?.id ?? 'root'} activeFolderId={state.activeFolderId} folders={state.folders} looseDashboards={state.looseDashboards} dashboards={dashboards} view={state.view} dispatch={dispatch} fallbackFocus={dashboardPlus} />
+          {!dashboards.length && <p className="empty-list">{query ? 'Nenhum dashboard encontrado.' : 'Nenhum dashboard criado.'}</p>}
+        </div>
       </section>
     </div>
   </div>;
