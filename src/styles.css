@@ -74,6 +74,8 @@ button, input { border-radius: 0; }
 .dropdown-content { min-height: 0; max-height: 60vh; overflow-y: auto; scrollbar-color: #303030 #000; scrollbar-width: thin; }
 .section-heading { position: sticky; top: 0; z-index: 1; padding: 3px 8px; border-top: 1px solid #1f1f1f; border-bottom: 1px solid #1f1f1f; background: color-mix(in srgb, var(--gold) 16%, #000); color: var(--gold); }
 .section-heading h2 { margin: 0; font: 700 10.5px Arial, 'Segoe UI', system-ui, sans-serif; }
+.leave-folder { position: absolute; top: 0; right: 32px; max-width: calc(100% - 115px); height: 18px; padding: 0 3px; border: 0; background: none; color: var(--gold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; }
+.leave-folder:hover { background: #ffffff0c; }
 .section-plus { position: absolute; top: 0; right: 6px; display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; background: none; color: var(--gold); font: 700 14px/1 Arial, sans-serif; }
 .section-plus:not(:disabled):hover { background: #ffffff0c; }
 .folder-list { display: flex; flex-wrap: wrap; align-items: baseline; padding: 6px 8px; }
@@ -81,7 +83,8 @@ button, input { border-radius: 0; }
 .folder-link { max-width: 100%; padding: 1px; border: 0; background: none; color: var(--gold); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 11px Arial, 'Segoe UI', system-ui, sans-serif; }
 .folder-link.is-selected, .folder-link:hover { text-decoration: underline; }
 .folder-dot { flex: none; margin: 0 7px; color: #fff; font-size: 8px; }
-.folder-list .folder-empty { margin-left: 8px; }
+.folder-remove { flex: none; padding: 0 2px; border: 0; background: none; color: #888; font: 12px/12px Arial, sans-serif; }
+.folder-remove:hover, .folder-remove[aria-expanded='true'] { color: #eea28f; }
 .dashboard-list { padding: 0; }
 .dashboard-row { display: flex; align-items: center; border-bottom: 1px solid #121212; }
 .dashboard-link { flex: 1; min-width: 0; padding: 4px 9px; border: 0; background: none; color: #fff; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font: 400 11px Arial, 'Segoe UI', system-ui, sans-serif; }

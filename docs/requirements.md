@@ -12,19 +12,20 @@
 
 1. Search e botão de fechar.
 2. Home e Markets lado a lado, ocupando metade da largura cada, sem ícones visíveis. Fixação pelo menu do botão direito, com ícone de pin.
-3. Folders, filtro **All** e `＋` para criar pastas.
-4. Dashboard e `＋` para criar na pasta selecionada ou sem pasta em **All**.
+3. Dashboard e `＋` para criar na pasta selecionada ou sem pasta.
+4. Folders e `＋` para criar pastas. A lista começa sem pastas e é opcional.
 
 ## Navegação
 
 - Home e Markets são padrão e sempre estão disponíveis no dropdown. Aparecem na barra quando selecionados ou fixados. A página anterior sem pin sai da barra ao abrir outra página.
 - O menu de botão direito em cada página padrão permite fixar ou desafixar, também pela barra superior. Todos os ícones de fixação usam pin.
 - Home e Markets, quando visíveis, ficam imediatamente após o `＋`, antes dos dashboards.
-- Uma pasta selecionada funciona como filtro da lista. Um segundo clique volta para **All**, que reúne todos os dashboards, inclusive os que estão sem pasta.
+- Uma pasta selecionada filtra a lista e só exibe seus dashboards com pin na barra. Um segundo clique ou o botão de sair da pasta volta à lista completa.
+- Excluir uma pasta deixa seus dashboards soltos e preserva os pins. Se um nome já existe entre os dashboards soltos, o item transferido recebe um número.
 - Search procura globalmente por pastas e por dashboards.
 - Folders usa links de texto com separadores, como Quick Lists, sem ícones de pasta.
 - O painel permanece aberto ao selecionar a pasta ou alterar pins.
-- A barra mostra o dashboard aberto e todos os dashboards fixados, independentemente da pasta. O contorno do botão `＋` aparece ao passar o mouse.
+- Fora de uma pasta, a barra mostra o dashboard aberto e todos os dashboards fixados. O contorno do botão `＋` aparece ao passar o mouse.
 - Atualizações em tempo real, sem recarregar a página nem desmontar o dropdown.
 - Clicar em qualquer área fora fecha o dropdown.
 

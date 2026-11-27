@@ -20,6 +20,7 @@ export type Action =
   | { type: 'select-dashboard'; id: string }
   | { type: 'toggle-dashboard'; folderId: string | null; id: string }
   | { type: 'create-folder'; id: string; name: string }
+  | { type: 'delete-folder'; id: string }
   | { type: 'create-dashboard'; folderId: string | null; id: string; name: string }
   | { type: 'toggle-dashboard-separator'; folderId: string | null; id: string }
   | { type: 'rename-dashboard'; folderId: string | null; id: string; name: string }
@@ -46,6 +47,9 @@ export function allDashboards(state: Workspace): LocatedDashboard[] {
 }
 
 export function visibleDashboards(state: Workspace, dashboards = allDashboards(state)) {
+  if (state.activeFolderId !== null) {
+    return dashboards.filter(item => item.folderId === state.activeFolderId && item.bookmarked);
+  }
   const current = state.view;
   return dashboards.filter(item => item.bookmarked || (current.kind === 'dashboard' && item.id === current.id));
 }
@@ -67,6 +71,21 @@ function updateDashboards(state: Workspace, folderId: string | null, dashboards:
   return { ...state, folders: state.folders.map(folder => folder.id === folderId ? { ...folder, dashboards } : folder) };
 }
 
+function releaseFolderDashboards(looseDashboards: Dashboard[], folderDashboards: Dashboard[]) {
+  const names = new Set([...looseDashboards, ...folderDashboards].map(item => item.name.toLocaleLowerCase()));
+  const looseNames = new Set(looseDashboards.map(item => item.name.toLocaleLowerCase()));
+  return folderDashboards.map(item => {
+    if (!looseNames.has(item.name.toLocaleLowerCase())) return item;
+    for (let index = 2; ; index++) {
+      const suffix = ` (${index})`;
+      const name = item.name.slice(0, 80 - suffix.length).trimEnd() + suffix;
+      if (names.has(name.toLocaleLowerCase())) continue;
+      names.add(name.toLocaleLowerCase());
+      return { ...item, name };
+    }
+  });
+}
+
 export function workspaceReducer(state: Workspace, action: Action): Workspace {
   switch (action.type) {
     case 'toggle-standard':
@@ -79,13 +98,25 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       return { ...state, activeFolderId };
     }
     case 'select-dashboard': {
-      if (!allDashboards(state).some(item => item.id === action.id)) return state;
-      return { ...state, view: { kind: 'dashboard', id: action.id } };
+      const dashboard = allDashboards(state).find(item => item.id === action.id);
+      if (!dashboard) return state;
+      const activeFolderId = state.activeFolderId === dashboard.folderId ? state.activeFolderId : null;
+      return { ...state, activeFolderId, view: { kind: 'dashboard', id: action.id } };
     }
     case 'create-folder': {
       const name = action.name.trim();
       if (!name || name.length > 80 || state.folders.some(item => item.id === action.id || item.name.toLocaleLowerCase() === name.toLocaleLowerCase()) || allDashboards(state).some(item => item.id === action.id)) return state;
       return { ...state, folders: [...state.folders, { id: action.id, name, dashboards: [] }], activeFolderId: action.id };
+    }
+    case 'delete-folder': {
+      const folder = state.folders.find(item => item.id === action.id);
+      if (!folder) return state;
+      return {
+        ...state,
+        folders: state.folders.filter(item => item.id !== action.id),
+        looseDashboards: [...state.looseDashboards, ...releaseFolderDashboards(state.looseDashboards, folder.dashboards)],
+        activeFolderId: state.activeFolderId === action.id ? null : state.activeFolderId,
+      };
     }
     case 'create-dashboard': {
       const dashboards = dashboardGroup(state, action.folderId);
