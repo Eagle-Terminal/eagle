@@ -296,7 +296,7 @@ export function App() {
         <img src="/assets/eagle.png" className="brand-eagle" alt="" aria-hidden="true" />
         <img src="/assets/eagle-wordmark.svg" className="brand-wordmark" alt="EAGLE" />
         <svg ref={menuArrow} className="brand-arrow" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
-          <path d="M4 3.5 8.5 6 4 8.5" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
+          <path d="M3.6 3.75 6 7.85 8.4 3.75" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
         </svg>
       </button>
       <nav className="topnav" aria-label="Navegação principal">

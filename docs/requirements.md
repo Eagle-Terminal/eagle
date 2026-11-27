@@ -3,7 +3,7 @@
 ## Visual
 
 - Manter a águia e a marca EAGLE da referência.
-- Colocar uma seta pequena e cinza virada para a direita, junto ao último E e alinhada à base de EAGLE. A águia, a marca e a seta abrem o mesmo dropdown.
+- Colocar uma seta pequena e cinza apontada para baixo, junto ao último E, com a ponta dentro da linha de base de EAGLE. A águia, a marca e a seta abrem o mesmo dropdown.
 - Remover os demais itens e todos os controles do lado direito da barra original.
 - Manter o estilo do dropdown de watchlists: fundo preto, texto compacto, divisórias finas e cabeçalhos coloridos. Reduzir sua largura.
 - Substituir o laranja dos destaques pelo dourado da águia.
