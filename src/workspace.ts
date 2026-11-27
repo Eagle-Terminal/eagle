@@ -1,11 +1,13 @@
 export type StandardPage = 'home' | 'markets';
-export type View = { kind: 'standard'; id: StandardPage } | { kind: 'folder' | 'dashboard'; id: string };
+export type View = { kind: 'standard'; id: StandardPage } | { kind: 'dashboard'; id: string };
 export type Dashboard = { id: string; name: string; bookmarked: boolean; separatorAfter?: boolean };
 export type Folder = { id: string; name: string; dashboards: Dashboard[] };
+export type LocatedDashboard = Dashboard & { folderId: string | null };
 export type Workspace = {
   version: 1;
   bookmarks: Record<StandardPage, boolean>;
   folders: Folder[];
+  looseDashboards: Dashboard[];
   activeFolderId: string | null;
   view: View;
   lastStandardPage?: StandardPage;
@@ -14,41 +16,54 @@ export type Workspace = {
 export type Action =
   | { type: 'toggle-standard'; id: StandardPage }
   | { type: 'select-standard'; id: StandardPage }
-  | { type: 'select-folder'; id: string }
-  | { type: 'select-dashboard'; folderId: string; id: string }
-  | { type: 'toggle-dashboard'; folderId: string; id: string }
+  | { type: 'select-folder'; id: string | null }
+  | { type: 'select-dashboard'; id: string }
+  | { type: 'toggle-dashboard'; folderId: string | null; id: string }
   | { type: 'create-folder'; id: string; name: string }
-  | { type: 'create-dashboard'; folderId: string; id: string; name: string }
-  | { type: 'toggle-dashboard-separator'; folderId: string; id: string }
-  | { type: 'rename-dashboard'; folderId: string; id: string; name: string }
-  | { type: 'move-dashboard'; folderId: string; id: string; destinationId: string }
-  | { type: 'delete-dashboard'; folderId: string; id: string };
+  | { type: 'create-dashboard'; folderId: string | null; id: string; name: string }
+  | { type: 'toggle-dashboard-separator'; folderId: string | null; id: string }
+  | { type: 'rename-dashboard'; folderId: string | null; id: string; name: string }
+  | { type: 'move-dashboard'; folderId: string | null; id: string; destinationId: string | null }
+  | { type: 'delete-dashboard'; folderId: string | null; id: string };
 
 export const STORAGE_KEY = 'eagle.workspace.v1';
 export const PAGE_NAMES: Record<StandardPage, string> = { home: 'Home', markets: 'Markets' };
 export const STANDARD_PAGES: StandardPage[] = ['home', 'markets'];
 
 export function initialWorkspace(): Workspace {
-  return { version: 1, bookmarks: { home: true, markets: true }, folders: [], activeFolderId: null, view: { kind: 'standard', id: 'home' }, lastStandardPage: 'home' };
+  return { version: 1, bookmarks: { home: true, markets: true }, folders: [], looseDashboards: [], activeFolderId: null, view: { kind: 'standard', id: 'home' }, lastStandardPage: 'home' };
 }
 
 export function activeFolder(state: Workspace) {
   return state.folders.find(folder => folder.id === state.activeFolderId);
 }
 
-export function pinnedDashboards(state: Workspace) {
-  return activeFolder(state)?.dashboards.filter(dashboard => dashboard.bookmarked) ?? [];
+export function allDashboards(state: Workspace): LocatedDashboard[] {
+  return [
+    ...state.looseDashboards.map(item => ({ ...item, folderId: null })),
+    ...state.folders.flatMap(folder => folder.dashboards.map(item => ({ ...item, folderId: folder.id }))),
+  ];
+}
+
+export function visibleDashboards(state: Workspace, dashboards = allDashboards(state)) {
+  const current = state.view;
+  return dashboards.filter(item => item.bookmarked || (current.kind === 'dashboard' && item.id === current.id));
 }
 
 export function visibleStandardPages(state: Workspace): StandardPage[] {
   return STANDARD_PAGES.filter(id => state.bookmarks[id] || (state.view.kind === 'standard' && state.view.id === id));
 }
 
-export function hasDashboardName(folder: Folder, name: string, exceptId?: string) {
-  return folder.dashboards.some(item => item.id !== exceptId && item.name.toLocaleLowerCase() === name.toLocaleLowerCase());
+export function hasDashboardName(dashboards: Dashboard[], name: string, exceptId?: string) {
+  return dashboards.some(item => item.id !== exceptId && item.name.toLocaleLowerCase() === name.toLocaleLowerCase());
 }
 
-function updateDashboards(state: Workspace, folderId: string, dashboards: Dashboard[]): Workspace {
+function dashboardGroup(state: Workspace, folderId: string | null) {
+  return folderId === null ? state.looseDashboards : state.folders.find(folder => folder.id === folderId)?.dashboards;
+}
+
+function updateDashboards(state: Workspace, folderId: string | null, dashboards: Dashboard[]): Workspace {
+  if (folderId === null) return { ...state, looseDashboards: dashboards };
   return { ...state, folders: state.folders.map(folder => folder.id === folderId ? { ...folder, dashboards } : folder) };
 }
 
@@ -59,72 +74,62 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
     case 'select-standard':
       return { ...state, view: { kind: 'standard', id: action.id }, lastStandardPage: action.id };
     case 'select-folder': {
-      const folder = state.folders.find(item => item.id === action.id);
-      if (!folder) return state;
-      if (state.activeFolderId === folder.id) {
-        return { ...state, activeFolderId: null, view: state.view.kind === 'standard' ? state.view : { kind: 'standard', id: state.lastStandardPage ?? 'home' } };
-      }
-      const current = state.view;
-      const keepView = current.kind === 'dashboard' && folder.dashboards.some(item => item.id === current.id);
-      const first = folder.dashboards.find(item => item.bookmarked);
-      return { ...state, activeFolderId: folder.id, view: keepView ? current : first ? { kind: 'dashboard', id: first.id } : { kind: 'folder', id: folder.id } };
+      if (action.id !== null && !state.folders.some(item => item.id === action.id)) return state;
+      const activeFolderId = state.activeFolderId === action.id ? null : action.id;
+      return { ...state, activeFolderId };
     }
     case 'select-dashboard': {
-      const folder = state.folders.find(item => item.id === action.folderId);
-      if (!folder?.dashboards.some(item => item.id === action.id)) return state;
-      return { ...state, activeFolderId: folder.id, view: { kind: 'dashboard', id: action.id } };
+      if (!allDashboards(state).some(item => item.id === action.id)) return state;
+      return { ...state, view: { kind: 'dashboard', id: action.id } };
     }
-    case 'toggle-dashboard':
-      return { ...state, folders: state.folders.map(folder => folder.id !== action.folderId ? folder : {
-        ...folder, dashboards: folder.dashboards.map(item => item.id === action.id ? { ...item, bookmarked: !item.bookmarked } : item),
-      }) };
     case 'create-folder': {
       const name = action.name.trim();
-      if (!name || name.length > 80 || state.folders.some(item => item.id === action.id || item.name.toLocaleLowerCase() === name.toLocaleLowerCase())) return state;
-      return { ...state, folders: [...state.folders, { id: action.id, name, dashboards: [] }], activeFolderId: action.id, view: { kind: 'folder', id: action.id } };
+      if (!name || name.length > 80 || state.folders.some(item => item.id === action.id || item.name.toLocaleLowerCase() === name.toLocaleLowerCase()) || allDashboards(state).some(item => item.id === action.id)) return state;
+      return { ...state, folders: [...state.folders, { id: action.id, name, dashboards: [] }], activeFolderId: action.id };
     }
     case 'create-dashboard': {
-      const folder = state.folders.find(item => item.id === action.folderId);
+      const dashboards = dashboardGroup(state, action.folderId);
       const name = action.name.trim();
-      if (!folder || !name || name.length > 80 || state.folders.some(item => item.dashboards.some(dashboard => dashboard.id === action.id)) || hasDashboardName(folder, name)) return state;
-      return { ...state, activeFolderId: folder.id, view: { kind: 'dashboard', id: action.id }, folders: state.folders.map(item => item.id !== folder.id ? item : {
-        ...item, dashboards: [...item.dashboards, { id: action.id, name, bookmarked: true }],
-      }) };
+      if (!dashboards || !name || name.length > 80 || hasDashboardName(dashboards, name)) return state;
+      if (allDashboards(state).some(item => item.id === action.id) || state.folders.some(folder => folder.id === action.id)) return state;
+      const updated = updateDashboards(state, action.folderId, [...dashboards, { id: action.id, name, bookmarked: false }]);
+      return { ...updated, view: { kind: 'dashboard', id: action.id } };
     }
+    case 'toggle-dashboard':
     case 'toggle-dashboard-separator':
     case 'rename-dashboard':
     case 'move-dashboard':
     case 'delete-dashboard': {
-      const folder = state.folders.find(item => item.id === action.folderId);
-      const dashboard = folder?.dashboards.find(item => item.id === action.id);
-      if (!folder || !dashboard) return state;
+      const dashboards = dashboardGroup(state, action.folderId);
+      const dashboard = dashboards?.find(item => item.id === action.id);
+      if (!dashboards || !dashboard) return state;
 
+      if (action.type === 'toggle-dashboard') {
+        const updated = { ...dashboard, bookmarked: !dashboard.bookmarked };
+        return updateDashboards(state, action.folderId, dashboards.map(item => item.id === dashboard.id ? updated : item));
+      }
       if (action.type === 'toggle-dashboard-separator') {
         const updated = { ...dashboard, separatorAfter: !dashboard.separatorAfter };
-        return updateDashboards(state, folder.id, folder.dashboards.map(item => item.id === dashboard.id ? updated : item));
+        return updateDashboards(state, action.folderId, dashboards.map(item => item.id === dashboard.id ? updated : item));
       }
       if (action.type === 'rename-dashboard') {
         const name = action.name.trim();
-        if (!name || name.length > 80 || hasDashboardName(folder, name, dashboard.id)) return state;
+        if (!name || name.length > 80 || hasDashboardName(dashboards, name, dashboard.id)) return state;
         const updated = { ...dashboard, name };
-        return updateDashboards(state, folder.id, folder.dashboards.map(item => item.id === dashboard.id ? updated : item));
+        return updateDashboards(state, action.folderId, dashboards.map(item => item.id === dashboard.id ? updated : item));
       }
 
-      const remaining = folder.dashboards.filter(item => item.id !== dashboard.id);
-      const isCurrent = state.view.kind === 'dashboard' && state.view.id === dashboard.id;
+      const remaining = dashboards.filter(item => item.id !== dashboard.id);
       if (action.type === 'move-dashboard') {
-        const destination = state.folders.find(item => item.id === action.destinationId);
-        if (!destination || destination.id === folder.id || hasDashboardName(destination, dashboard.name)) return state;
-        const sourceUpdated = updateDashboards(state, folder.id, remaining);
-        const moved = updateDashboards(sourceUpdated, destination.id, [...destination.dashboards, dashboard]);
-        return isCurrent ? { ...moved, activeFolderId: destination.id } : moved;
+        const destination = dashboardGroup(state, action.destinationId);
+        if (!destination || action.destinationId === action.folderId || hasDashboardName(destination, dashboard.name)) return state;
+        const sourceUpdated = updateDashboards(state, action.folderId, remaining);
+        return updateDashboards(sourceUpdated, action.destinationId, [...destination, dashboard]);
       }
 
-      const updated = updateDashboards(state, folder.id, remaining);
-      if (!isCurrent) return updated;
-      const firstPinned = remaining.find(item => item.bookmarked);
-      const view: View = firstPinned ? { kind: 'dashboard', id: firstPinned.id } : { kind: 'folder', id: folder.id };
-      return { ...updated, view };
+      const updated = updateDashboards(state, action.folderId, remaining);
+      if (state.view.kind !== 'dashboard' || state.view.id !== dashboard.id) return updated;
+      return { ...updated, view: { kind: 'standard', id: state.lastStandardPage ?? 'home' } };
     }
   }
 }
@@ -132,7 +137,9 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
 // Validate persisted data before it can become navigation state.
 export function parseWorkspace(value: string): Workspace | null {
   try {
-    const state = JSON.parse(value) as Workspace;
+    const state = JSON.parse(value) as Omit<Workspace, 'view' | 'looseDashboards'> & {
+      view: View | { kind: 'folder'; id: string }; looseDashboards?: Dashboard[];
+    };
     if (state?.version !== 1 || typeof state.bookmarks?.home !== 'boolean' || typeof state.bookmarks?.markets !== 'boolean' || !Array.isArray(state.folders)) return null;
     const ids = new Set<string>();
     const validIdentity = (item: { id: string; name: string }) => {
@@ -140,12 +147,14 @@ export function parseWorkspace(value: string): Workspace | null {
       ids.add(item.id);
       return true;
     };
+    const validDashboards = (items: Dashboard[]) => Array.isArray(items) && items.every(item =>
+      validIdentity(item) && typeof item.bookmarked === 'boolean' &&
+      (item.separatorAfter === undefined || typeof item.separatorAfter === 'boolean'),
+    );
+    const looseDashboards = state.looseDashboards === undefined ? [] : state.looseDashboards;
+    if (!validDashboards(looseDashboards)) return null;
     for (const folder of state.folders) {
-      if (!validIdentity(folder) || !Array.isArray(folder.dashboards)) return null;
-      for (const dashboard of folder.dashboards) {
-        if (!validIdentity(dashboard) || typeof dashboard.bookmarked !== 'boolean') return null;
-        if (dashboard.separatorAfter !== undefined && typeof dashboard.separatorAfter !== 'boolean') return null;
-      }
+      if (!validIdentity(folder) || !validDashboards(folder.dashboards)) return null;
     }
     if (state.activeFolderId !== null && !state.folders.some(folder => folder.id === state.activeFolderId)) return null;
     if (state.lastStandardPage !== undefined && !STANDARD_PAGES.includes(state.lastStandardPage)) return null;
@@ -154,10 +163,11 @@ export function parseWorkspace(value: string): Workspace | null {
     if (view.kind === 'standard') {
       if (!STANDARD_PAGES.includes(view.id)) return null;
     } else if (view.kind === 'folder') {
-      if (view.id !== state.activeFolderId || !activeFolder(state)) return null;
+      if (view.id !== state.activeFolderId || !state.folders.some(folder => folder.id === view.id)) return null;
+      return { ...state, looseDashboards, view: { kind: 'standard', id: state.lastStandardPage ?? 'home' } };
     } else if (view.kind === 'dashboard') {
-      if (!activeFolder(state)?.dashboards.some(item => item.id === view.id)) return null;
+      if (!allDashboards({ ...state, looseDashboards, view }).some(item => item.id === view.id)) return null;
     } else return null;
-    return state;
+    return { ...state, looseDashboards, view };
   } catch { return null; }
 }

@@ -12,26 +12,25 @@
 
 1. Search e botão de fechar.
 2. Home e Markets lado a lado, ocupando metade da largura cada, sem ícones visíveis. Fixação pelo menu do botão direito, com ícone de pin.
-3. Folders e `＋` para criar pastas.
-4. Dashboard e `＋` para criar dashboards na pasta selecionada.
+3. Folders, filtro **All** e `＋` para criar pastas.
+4. Dashboard e `＋` para criar na pasta selecionada ou sem pasta em **All**.
 
 ## Navegação
 
 - Home e Markets são padrão e sempre estão disponíveis no dropdown. Aparecem na barra quando selecionados ou fixados. A página anterior sem pin sai da barra ao abrir outra página.
 - O menu de botão direito em cada página padrão permite fixar ou desafixar, também pela barra superior. Todos os ícones de fixação usam pin.
-- Os padrões marcados ficam imediatamente após o `＋`, antes da pasta ativa e dos dashboards.
-- Uma pasta ativa por vez. Clicar em uma pasta no dropdown já atualiza a barra e a página ao fundo.
-- Um segundo clique na pasta ativa a desseleciona e retira suas abas da barra, preservando todos os dados.
+- Home e Markets, quando visíveis, ficam imediatamente após o `＋`, antes dos dashboards.
+- Uma pasta selecionada funciona como filtro da lista. Um segundo clique volta para **All**, que reúne todos os dashboards, inclusive os que estão sem pasta.
+- Search procura globalmente por pastas e por dashboards.
 - Folders usa links de texto com separadores, como Quick Lists, sem ícones de pasta.
 - O painel permanece aberto ao selecionar a pasta ou alterar pins.
-- Todos os dashboards da pasta aparecem no dropdown. Só os que têm pin aparecem na barra.
+- A barra mostra o dashboard aberto e todos os dashboards fixados, independentemente da pasta. O contorno do botão `＋` aparece ao passar o mouse.
 - Atualizações em tempo real, sem recarregar a página nem desmontar o dropdown.
 - Clicar em qualquer área fora fecha o dropdown.
 
 ## Decisões iniciais de implementação
 
-- Home e Markets começam com pin; novos dashboards também.
-- Ao mudar de pasta, abrir o primeiro dashboard com pin. Se não houver, mostrar a pasta com a área de conteúdo vazia.
+- Home e Markets começam com pin. Novos dashboards abrem sem pin.
 - O pin controla a fixação na barra; removê-lo não fecha a página em uso.
 - Persistir a configuração no navegador. Autenticação e sincronização ficam para outra etapa.
 - Conteúdo interno das páginas e dashboards fica para etapas posteriores.

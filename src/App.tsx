@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import type { CSSProperties, Dispatch, FormEvent, RefObject } from 'react';
 import { DashboardList, PinIcon } from './DashboardList.tsx';
-import { activeFolder, initialWorkspace, PAGE_NAMES, parseWorkspace, pinnedDashboards, STANDARD_PAGES, STORAGE_KEY, visibleStandardPages, workspaceReducer } from './workspace.ts';
-import type { Action, StandardPage, Workspace } from './workspace.ts';
+import { activeFolder, allDashboards, initialWorkspace, PAGE_NAMES, parseWorkspace, STANDARD_PAGES, STORAGE_KEY, visibleDashboards, visibleStandardPages, workspaceReducer } from './workspace.ts';
+import type { Action, LocatedDashboard, StandardPage, Workspace } from './workspace.ts';
 
 function loadWorkspace(): { state: Workspace; warning: string } {
   try {
@@ -43,7 +43,7 @@ function PinMenu({ id, pinned, menuRef, point, onToggle }: {
   </div>;
 }
 
-type Editor = { kind: 'folder' } | { kind: 'dashboard'; folderId: string };
+type Editor = { kind: 'folder' } | { kind: 'dashboard'; folderId: string | null };
 
 function CreateForm({ kind, existingNames, onCreate, onCancel }: {
   kind: Editor['kind']; existingNames: string[]; onCreate: (name: string) => void; onCancel: () => void;
@@ -72,8 +72,8 @@ function CreateForm({ kind, existingNames, onCreate, onCancel }: {
   </form>;
 }
 
-function Dropdown({ state, dispatch, panelRef, onClose, style, onPinMenu }: {
-  state: Workspace; dispatch: Dispatch<Action>; panelRef: RefObject<HTMLDivElement | null>; onClose: () => void; style: CSSProperties; onPinMenu: OpenPinMenu;
+function Dropdown({ state, allItems, dispatch, panelRef, onClose, style, onPinMenu }: {
+  state: Workspace; allItems: LocatedDashboard[]; dispatch: Dispatch<Action>; panelRef: RefObject<HTMLDivElement | null>; onClose: () => void; style: CSSProperties; onPinMenu: OpenPinMenu;
 }) {
   const [search, setSearch] = useState('');
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -83,9 +83,19 @@ function Dropdown({ state, dispatch, panelRef, onClose, style, onPinMenu }: {
   const folder = activeFolder(state);
   const query = search.trim().toLocaleLowerCase();
   const matches = (name: string) => name.toLocaleLowerCase().includes(query);
-  const folders = state.folders.filter(item => matches(item.name) || item.dashboards.some(dashboard => matches(dashboard.name)));
-  const dashboards = folder?.dashboards.filter(item => matches(folder.name) || matches(item.name)) ?? [];
+  const folders = state.folders.filter(item => matches(item.name));
+  const matchingFolderIds = new Set(folders.map(item => item.id));
+  const dashboards = allItems.filter(item => {
+    if (query) return matches(item.name) || (item.folderId !== null && matchingFolderIds.has(item.folderId));
+    return !folder || item.folderId === folder.id;
+  });
+  const creationGroup = folder?.dashboards ?? state.looseDashboards;
   useEffect(() => { input.current?.focus(); }, []);
+  function selectFolder(id: string | null) {
+    setSearch('');
+    setEditor(null);
+    dispatch({ type: 'select-folder', id });
+  }
   const cancelEditor = () => {
     const ref = editor?.kind === 'folder' ? folderPlus : dashboardPlus;
     setEditor(null);
@@ -101,7 +111,14 @@ function Dropdown({ state, dispatch, panelRef, onClose, style, onPinMenu }: {
   return <div ref={panelRef} className="workspace-dropdown" id="workspace-dropdown" role="dialog" aria-label="Páginas e dashboards" style={style}>
     <div className="search-row">
       <label htmlFor="workspace-search">Search</label>
-      <input ref={input} id="workspace-search" type="search" autoComplete="off" value={search} onChange={event => setSearch(event.target.value)} />
+      <input ref={input} id="workspace-search" type="search" autoComplete="off" value={search} onChange={event => {
+        const value = event.target.value;
+        setSearch(value);
+        if (value.trim() && folder) {
+          setEditor(null);
+          dispatch({ type: 'select-folder', id: null });
+        }
+      }} />
       <button type="button" className="close-button" aria-label="Fechar dropdown" title="Fechar" onClick={onClose}>×</button>
     </div>
     <div className="standard-pages">
@@ -117,22 +134,23 @@ function Dropdown({ state, dispatch, panelRef, onClose, style, onPinMenu }: {
         </div>
         {editor?.kind === 'folder' && <CreateForm kind="folder" existingNames={state.folders.map(item => item.name)} onCreate={create} onCancel={cancelEditor} />}
         <div className="folder-list">
-          {folders.map((item, index) => <span className="folder-choice" key={item.id}><button type="button" className={`folder-link${folder?.id === item.id ? ' is-selected' : ''}`} aria-pressed={folder?.id === item.id} title={item.name} onClick={() => {
-            setEditor(null);
-            dispatch({ type: 'select-folder', id: item.id });
-          }}>{item.name}</button>{index < folders.length - 1 && <span className="folder-dot" aria-hidden="true">•</span>}</span>)}
-          {!folders.length && <p className="empty-list">{state.folders.length ? 'Nenhum folder encontrado.' : 'Nenhum folder criado.'}</p>}
+          <span className="folder-choice">
+            <button type="button" className={`folder-link${!folder ? ' is-selected' : ''}`} aria-pressed={!folder} aria-label="All dashboards" onClick={() => selectFolder(null)}>All</button>
+            {!!folders.length && <span className="folder-dot" aria-hidden="true">•</span>}
+          </span>
+          {folders.map((item, index) => <span className="folder-choice" key={item.id}><button type="button" className={`folder-link${folder?.id === item.id ? ' is-selected' : ''}`} aria-pressed={folder?.id === item.id} title={item.name} onClick={() => selectFolder(item.id)}>{item.name}</button>{index < folders.length - 1 && <span className="folder-dot" aria-hidden="true">•</span>}</span>)}
+          {query && !folders.length && <p className="empty-list folder-empty">Nenhum folder encontrado.</p>}
         </div>
       </section>
       <section aria-labelledby="dashboards-heading">
         <div className="section-heading">
           <h2 id="dashboards-heading">Dashboard</h2>
-          <button ref={dashboardPlus} type="button" className="section-plus" aria-label="Criar dashboard" title={folder ? 'Criar dashboard' : 'Crie ou selecione um folder primeiro'} disabled={!folder} aria-expanded={editor?.kind === 'dashboard'} onClick={() => folder && setEditor(editor?.kind === 'dashboard' ? null : { kind: 'dashboard', folderId: folder.id })}>＋</button>
+          <button ref={dashboardPlus} type="button" className="section-plus" aria-label="Criar dashboard" title="Criar dashboard" aria-expanded={editor?.kind === 'dashboard'} onClick={() => setEditor(editor?.kind === 'dashboard' ? null : { kind: 'dashboard', folderId: folder?.id ?? null })}>＋</button>
         </div>
-        {editor?.kind === 'dashboard' && folder && <CreateForm kind="dashboard" existingNames={folder.dashboards.map(item => item.name)} onCreate={create} onCancel={cancelEditor} />}
+        {editor?.kind === 'dashboard' && <CreateForm kind="dashboard" existingNames={creationGroup.map(item => item.name)} onCreate={create} onCancel={cancelEditor} />}
         <div className="dashboard-list">
-          {folder && <DashboardList key={folder.id} folder={folder} folders={state.folders} dashboards={dashboards} view={state.view} dispatch={dispatch} fallbackFocus={dashboardPlus} />}
-          {!dashboards.length && <p className="empty-list">{!folder ? 'Selecione um folder.' : folder.dashboards.length ? 'Nenhum dashboard encontrado.' : 'Nenhum dashboard criado.'}</p>}
+          <DashboardList key={folder?.id ?? 'all'} folders={state.folders} looseDashboards={state.looseDashboards} dashboards={dashboards} view={state.view} dispatch={dispatch} fallbackFocus={dashboardPlus} />
+          {!dashboards.length && <p className="empty-list">{query ? 'Nenhum dashboard encontrado.' : 'Nenhum dashboard criado.'}</p>}
         </div>
       </section>
     </div>
@@ -150,9 +168,10 @@ export function App() {
   const panel = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const standardPages = visibleStandardPages(state);
-  const folder = activeFolder(state);
-  const dashboard = folder?.dashboards.find(item => state.view.kind === 'dashboard' && item.id === state.view.id);
-  const title = state.view.kind === 'standard' ? PAGE_NAMES[state.view.id] : dashboard?.name ?? folder?.name ?? 'Eagle';
+  const allItems = allDashboards(state);
+  const dashboard = allItems.find(item => state.view.kind === 'dashboard' && item.id === state.view.id);
+  const dashboardFolder = state.folders.find(folder => folder.id === dashboard?.folderId);
+  const title = state.view.kind === 'standard' ? PAGE_NAMES[state.view.id] : dashboard?.name ?? 'Eagle';
 
   useEffect(() => {
     document.title = `${title} · Eagle`;
@@ -212,26 +231,22 @@ export function App() {
         <img src="/assets/eagle.png" className="brand-eagle" alt="" aria-hidden="true" />
         <img src="/assets/eagle-wordmark.svg" className="brand-wordmark" alt="EAGLE" />
       </button>
-      <button ref={plus} type="button" className={`workspace-plus${open ? ' is-open' : ''}`} aria-label="Abrir páginas e dashboards" aria-expanded={open} aria-controls="workspace-dropdown" aria-haspopup="dialog" title="Páginas e dashboards" onClick={() => setOpen(value => !value)} onKeyDown={event => {
+      <button ref={plus} type="button" className="workspace-plus" aria-label="Abrir páginas e dashboards" aria-expanded={open} aria-controls="workspace-dropdown" aria-haspopup="dialog" title="Páginas e dashboards" onClick={() => setOpen(value => !value)} onKeyDown={event => {
         if (event.key === 'ArrowDown') { event.preventDefault(); setOpen(true); }
-      }}>＋</button>
+      }}><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M6 1v10M1 6h10" fill="none" stroke="currentColor" strokeWidth="2" /></svg></button>
       <nav className="topnav" aria-label="Navegação principal">
         {standardPages.map(id => <StandardPageButton key={id} id={id} className="topnav-item" current={state.view.kind === 'standard' && state.view.id === id} onSelect={() => dispatch({ type: 'select-standard', id })} onPinMenu={openPinMenu} />)}
-        {folder && <>
-          {standardPages.length > 0 && <span className="nav-separator" aria-hidden="true" />}
-          <button type="button" className="topnav-folder" title={folder.name} onClick={() => dispatch({ type: 'select-folder', id: folder.id })}>{folder.name}</button>
-          {pinnedDashboards(state).map(item => <button type="button" className="topnav-item topnav-dashboard" key={item.id} title={item.name} aria-current={state.view.kind === 'dashboard' && state.view.id === item.id ? 'page' : undefined} onClick={() => dispatch({ type: 'select-dashboard', folderId: folder.id, id: item.id })}>{item.name}</button>)}
-        </>}
+        {visibleDashboards(state, allItems).map(item => <button type="button" className="topnav-item topnav-dashboard" key={item.id} title={item.name} aria-current={dashboard?.id === item.id ? 'page' : undefined} onClick={() => dispatch({ type: 'select-dashboard', id: item.id })}>{item.name}</button>)}
       </nav>
     </header>
     <main className="workspace" aria-label={`Página ${title}`}>
       <div className="workspace-location">
-        {state.view.kind === 'dashboard' && folder && <span className="workspace-folder">{folder.name}<span aria-hidden="true"> / </span></span>}
+        {dashboardFolder && <span className="workspace-folder">{dashboardFolder.name}<span aria-hidden="true"> / </span></span>}
         <h1>{title}</h1>
       </div>
     </main>
     {warning && <div className="storage-warning" role="alert"><span>{warning}</span><button type="button" className="close-button" aria-label="Fechar aviso" onClick={() => setWarning('')}>×</button></div>}
-    {open && <Dropdown state={state} dispatch={dispatch} panelRef={panel} onClose={close} style={{ left: position.left, top: position.top }} onPinMenu={openPinMenu} />}
+    {open && <Dropdown state={state} allItems={allItems} dispatch={dispatch} panelRef={panel} onClose={close} style={{ left: position.left, top: position.top }} onPinMenu={openPinMenu} />}
     {pinMenu && <PinMenu id={pinMenu.id} pinned={state.bookmarks[pinMenu.id]} menuRef={menu} point={pinMenu.point} onToggle={() => {
       dispatch({ type: 'toggle-standard', id: pinMenu.id });
       setPinMenu(null);

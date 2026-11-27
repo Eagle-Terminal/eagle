@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Dispatch, FormEvent, KeyboardEvent, RefObject } from 'react';
 import { hasDashboardName } from './workspace.ts';
-import type { Action, Dashboard, Folder, View } from './workspace.ts';
+import type { Action, Dashboard, Folder, LocatedDashboard, View } from './workspace.ts';
 
 export function PinIcon() {
   return <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M8 3h8l-1 7 3 3v2H6v-2l3-3z" /><path className="pin-stem" d="M12 15v7" /></svg>;
@@ -78,15 +78,23 @@ function Menu({ dashboard, anchor, onClose, onAction }: {
   </div>;
 }
 
-function DashboardActionForm({ operation, item, folder, folders, dispatch, close }: {
-  operation: Operation; item: Dashboard; folder: Folder; folders: Folder[]; dispatch: Dispatch<Action>; close: (focus: 'row' | 'section') => void;
+function DashboardActionForm({ operation, item, folders, looseDashboards, dispatch, close }: {
+  operation: Operation; item: LocatedDashboard; folders: Folder[]; looseDashboards: Dashboard[]; dispatch: Dispatch<Action>; close: (focus: 'row' | 'section') => void;
 }) {
   const [name, setName] = useState(item.name);
   const [destination, setDestination] = useState('');
   const [error, setError] = useState('');
   const form = useRef<HTMLFormElement>(null);
-  const destinations = folders.filter(candidate => candidate.id !== folder.id);
-  const canMove = destinations.some(candidate => !hasDashboardName(candidate, item.name));
+  const folder = folders.find(candidate => candidate.id === item.folderId);
+  const siblings = folder?.dashboards ?? looseDashboards;
+  const destinations = [{ id: null, name: 'Sem pasta', dashboards: looseDashboards }, ...folders]
+    .filter(candidate => candidate.id !== item.folderId)
+    .map(candidate => ({
+      ...candidate,
+      value: candidate.id === null ? 'loose' : `folder:${candidate.id}`,
+      duplicate: hasDashboardName(candidate.dashboards, item.name),
+    }));
+  const canMove = destinations.some(candidate => !candidate.duplicate);
 
   useEffect(() => {
     const field = form.current?.querySelector<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>('input, select:not(:disabled), [data-cancel]');
@@ -96,19 +104,19 @@ function DashboardActionForm({ operation, item, folder, folders, dispatch, close
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const target = { folderId: folder.id, id: item.id };
+    const target = { folderId: item.folderId, id: item.id };
     if (operation === 'edit') {
       const trimmed = name.trim();
       if (!trimmed) { setError('Informe um nome.'); return; }
-      if (hasDashboardName(folder, trimmed, item.id)) { setError('Já existe um dashboard com esse nome.'); return; }
+      if (hasDashboardName(siblings, trimmed, item.id)) { setError('Já existe um dashboard com esse nome.'); return; }
       dispatch({ type: 'rename-dashboard', ...target, name: trimmed });
       close('row');
       return;
     }
     if (operation === 'move') {
-      const selected = destinations.find(candidate => candidate.id === destination);
-      if (!selected || hasDashboardName(selected, item.name)) return;
-      dispatch({ type: 'move-dashboard', ...target, destinationId: destination });
+      const selected = destinations.find(candidate => candidate.value === destination);
+      if (!selected || selected.duplicate) return;
+      dispatch({ type: 'move-dashboard', ...target, destinationId: selected.id });
     } else {
       dispatch({ type: 'delete-dashboard', ...target });
     }
@@ -120,15 +128,12 @@ function DashboardActionForm({ operation, item, folder, folders, dispatch, close
     if (event.key === 'Escape') { event.stopPropagation(); close('row'); }
   }}>
     {operation === 'delete' && <p>Excluir “{item.name}”?</p>}
-    {operation === 'move' && !canMove && <p>{destinations.length ? 'As outras pastas já têm um dashboard com esse nome.' : 'Crie outro folder para mover este dashboard.'}</p>}
+    {operation === 'move' && !canMove && <p>{destinations.length ? 'Os destinos já têm um dashboard com esse nome.' : 'Crie um folder para mover este dashboard.'}</p>}
     <div className="create-fields">
       {operation === 'edit' && <input aria-label="Nome do dashboard" aria-invalid={!!error} maxLength={80} value={name} onChange={event => { setName(event.target.value); setError(''); }} />}
       {operation === 'move' && canMove && <select aria-label="Folder de destino" value={destination} onChange={event => setDestination(event.target.value)}>
-        <option value="" disabled>Escolher folder</option>
-        {destinations.map(candidate => {
-          const duplicate = hasDashboardName(candidate, item.name);
-          return <option key={candidate.id} value={candidate.id} disabled={duplicate}>{candidate.name}{duplicate ? ' (nome já existe)' : ''}</option>;
-        })}
+        <option value="" disabled>Escolher destino</option>
+        {destinations.map(candidate => <option key={candidate.value} value={candidate.value} disabled={candidate.duplicate}>{candidate.name}{candidate.duplicate ? ' (nome já existe)' : ''}</option>)}
       </select>}
       {(operation !== 'move' || canMove) && <button type="submit" className={`create-submit${operation === 'delete' ? ' dashboard-confirm-delete' : ''}`} disabled={operation === 'move' && !destination}>{operation === 'edit' ? 'Salvar' : label}</button>}
       <button type="button" className="create-submit" data-cancel onClick={() => close('row')}>Cancelar</button>
@@ -137,8 +142,8 @@ function DashboardActionForm({ operation, item, folder, folders, dispatch, close
   </form>;
 }
 
-export function DashboardList({ folder, folders, dashboards, view, dispatch, fallbackFocus }: {
-  folder: Folder; folders: Folder[]; dashboards: Dashboard[]; view: View; dispatch: Dispatch<Action>; fallbackFocus: RefObject<HTMLButtonElement | null>;
+export function DashboardList({ folders, looseDashboards, dashboards, view, dispatch, fallbackFocus }: {
+  folders: Folder[]; looseDashboards: Dashboard[]; dashboards: LocatedDashboard[]; view: View; dispatch: Dispatch<Action>; fallbackFocus: RefObject<HTMLButtonElement | null>;
 }) {
   const [menu, setMenu] = useState<{ id: string; anchor: HTMLButtonElement } | null>(null);
   const [editor, setEditor] = useState<{ id: string; operation: Operation; anchor: HTMLButtonElement } | null>(null);
@@ -146,12 +151,13 @@ export function DashboardList({ folder, folders, dashboards, view, dispatch, fal
 
   return dashboards.map(item => {
     const isCurrent = view.kind === 'dashboard' && view.id === item.id;
-    const target = { folderId: folder.id, id: item.id };
+    const target = { folderId: item.folderId, id: item.id };
+    const folderName = folders.find(folder => folder.id === item.folderId)?.name;
     const pinLabel = item.bookmarked ? `Desafixar ${item.name} da barra` : `Fixar ${item.name} na barra`;
     const menuOpen = menu?.id === item.id;
     return <Fragment key={item.id}>
       <div className={`dashboard-row${isCurrent ? ' is-current' : ''}`}>
-        <button type="button" className="dashboard-link" title={item.name} aria-current={isCurrent ? 'page' : undefined} onClick={() => dispatch({ type: 'select-dashboard', ...target })}>{item.name}</button>
+        <button type="button" className="dashboard-link" title={folderName ? `${item.name} · ${folderName}` : item.name} aria-current={isCurrent ? 'page' : undefined} onClick={() => dispatch({ type: 'select-dashboard', id: item.id })}>{item.name}</button>
         <button type="button" className={`pin-button${item.bookmarked ? ' is-pinned' : ''}`} aria-label={pinLabel} aria-pressed={item.bookmarked} title={pinLabel} onClick={() => dispatch({ type: 'toggle-dashboard', ...target })}><PinIcon /></button>
         <button type="button" className="dashboard-more" aria-haspopup="menu" aria-expanded={menuOpen}
           aria-label={`Opções de ${item.name}`} title={`Opções de ${item.name}`} onClick={event => {
@@ -168,7 +174,7 @@ export function DashboardList({ folder, folders, dashboards, view, dispatch, fal
           menu.anchor.focus();
         } else setEditor({ id: item.id, operation: action, anchor: menu.anchor });
       }} />}
-      {editor?.id === item.id && <DashboardActionForm operation={editor.operation} item={item} folder={folder} folders={folders} dispatch={dispatch} close={focus => {
+      {editor?.id === item.id && <DashboardActionForm operation={editor.operation} item={item} folders={folders} looseDashboards={looseDashboards} dispatch={dispatch} close={focus => {
         setEditor(null);
         if (focus === 'row' && editor.anchor.isConnected) editor.anchor.focus();
         else fallbackFocus.current?.focus();

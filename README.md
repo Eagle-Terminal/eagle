@@ -24,12 +24,12 @@ npm run preview
 - O `＋` após EAGLE abre o dropdown de organização.
 - Home e Markets dividem igualmente a linha abaixo de Search, sem ícones ao lado. Clicar abre a página e a mostra na barra, mesmo sem fixação. Ao abrir outra página, a anterior sem pin sai da barra.
 - O botão direito em Home ou Markets abre um menu com ícone de pin para fixar ou desafixar. Também funciona na barra e com Shift+F10. Páginas fixadas permanecem ao trocar de página.
-- Folders tem um `＋` para criar pastas. A seção Dashboard permite criar dashboards dentro da pasta selecionada.
-- Uma pasta fica ativa por vez. Selecionar outra substitui a pasta e seus dashboards na barra; a página muda imediatamente para o primeiro dashboard com pin, ou para a pasta quando nenhum estiver fixado. Clicar novamente na pasta ativa a desseleciona, remove suas abas da barra e volta à última página padrão utilizada.
-- O dropdown mostra todos os dashboards da pasta, inclusive os que não têm pin. Um dashboard sem pin pode ser aberto pelo dropdown.
+- Folders tem um `＋` para criar pastas. Escolher uma pasta filtra a lista. Um segundo clique volta para **All**, que reúne dashboards de todas as pastas e os dashboards soltos.
+- **Search** procura em todas as pastas e dashboards. O `＋` da seção Dashboard cria na pasta selecionada ou cria um dashboard solto em **All**.
+- A barra mostra Home, Markets e dashboards ativos ou fixados. O filtro escolhido no dropdown independe das abas na barra.
 - Os dashboards usam ícones de pin. Alterar a fixação atualiza a barra imediatamente, preservando o dropdown, sua posição de rolagem e a página em uso. Desafixar a página atual não a fecha.
 - Clicar fora, pressionar Escape ou clicar em `×` fecha o dropdown. Escape em um formulário cancela primeiro a criação. O botão `＋` também alterna o painel.
-- Novos dashboards começam com pin. Nomes vazios ou repetidos na mesma pasta não são aceitos.
+- Novos dashboards abrem sem pin. Nomes vazios ou repetidos no mesmo grupo não são aceitos.
 - Pastas, dashboards, pins e a página ativa são salvos em `localStorage`, neste navegador e neste endereço. Não há sincronização com a conta original do Eagle.
 
 ## Escopo desta etapa
