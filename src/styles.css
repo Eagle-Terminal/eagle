@@ -36,7 +36,7 @@ button, input { border-radius: 0; }
 .brand { --brand-gap: 14px; display: inline-flex; align-items: center; flex: none; gap: var(--brand-gap); height: 41px; padding: 0 4px; border: 0; background: none; }
 .brand-eagle { display: block; width: 27px; height: 27px; object-fit: contain; transform: scale(1.35); }
 .brand-wordmark { display: block; width: 138px; height: 27px; object-fit: contain; }
-.brand-arrow { display: block; flex: none; margin-inline-start: calc(3px - var(--brand-gap)); transform: translateY(9px); color: #808080; }
+.brand-arrow { display: block; flex: none; margin-inline-start: calc(3px - var(--brand-gap)); transform: translateY(5px); color: #808080; }
 .brand:hover .brand-arrow, .brand:focus-visible .brand-arrow { color: #b2b2b2; }
 .brand:focus-visible { outline-offset: -2px; }
 .topnav { display: flex; align-items: center; align-self: stretch; min-width: 0; overflow-x: auto; scrollbar-width: none; }
@@ -119,11 +119,13 @@ button, input { border-radius: 0; }
 
 @media (max-width: 1450px) {
   .brand-wordmark { width: 126px; height: 24px; }
+  .brand-arrow { transform: translateY(4.5px); }
 }
 @media (max-width: 600px) {
   .topbar { gap: 7px; padding-inline: 8px; }
   .brand { --brand-gap: 9px; padding-right: 2px; }
   .brand-wordmark { width: 92px; height: 22px; }
+  .brand-arrow { transform: translateY(2.5px); }
   .brand-eagle { width: 24px; height: 24px; }
   .topnav-item { margin-inline: 5px; }
 }
