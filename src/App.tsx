@@ -132,7 +132,7 @@ function Dropdown({ state, allItems, dispatch, panelRef, onClose, style, onPinMe
   function toggleFolderMode() {
     setFolderToDelete(null);
     setEditingFolders(!editingFolders);
-    setEditor(!editingFolders && !state.folders.length ? { kind: 'folder' } : null);
+    setEditor(editingFolders ? null : { kind: 'folder' });
     if (!editingFolders) setSearch('');
   }
   function cancelFolderDeletion() {
@@ -171,10 +171,6 @@ function Dropdown({ state, allItems, dispatch, panelRef, onClose, style, onPinMe
       <section aria-labelledby="folders-heading">
         <div className="section-heading">
           <h2 id="folders-heading">Folders</h2>
-          {editingFolders && <button type="button" className="folder-new" onClick={() => {
-            setFolderToDelete(null);
-            setEditor({ kind: 'folder' });
-          }}>Nova pasta</button>}
           <button ref={folderPlus} type="button" className="section-plus folder-mode" aria-label="Modo de edição de pastas" title={editingFolders ? 'Sair da edição de pastas' : 'Editar ou criar pastas'} aria-pressed={editingFolders} onClick={toggleFolderMode}>＋</button>
         </div>
         {folders.length > 0 && <div className="folder-list">
@@ -208,7 +204,7 @@ function Dropdown({ state, allItems, dispatch, panelRef, onClose, style, onPinMe
           {folder && <button type="button" className="leave-folder" aria-label={`Sair da pasta ${folder.name}`} title="Sair da pasta" onClick={() => {
             selectFolder(null);
             dashboardPlus.current?.focus();
-          }}>{folder.name}<span aria-hidden="true"> · Sair</span></button>}
+          }}>{folder.name}<span aria-hidden="true"> ×</span></button>}
           <button ref={dashboardPlus} type="button" className="section-plus" aria-label="Criar dashboard" title="Criar dashboard" aria-expanded={editor?.kind === 'dashboard'} onClick={() => toggleEditor({ kind: 'dashboard', folderId: folder?.id ?? null })}>＋</button>
         </div>
         {editor?.kind === 'dashboard' && <CreateForm kind="dashboard" existingNames={creationGroup.map(item => item.name)} onCreate={saveEditor} onCancel={cancelEditor} />}
@@ -234,7 +230,6 @@ export function App() {
   const standardPages = visibleStandardPages(state);
   const allItems = allDashboards(state);
   const dashboard = allItems.find(item => state.view.kind === 'dashboard' && item.id === state.view.id);
-  const dashboardFolder = state.folders.find(folder => folder.id === dashboard?.folderId);
   const title = state.view.kind === 'standard' ? PAGE_NAMES[state.view.id] : dashboard?.name ?? 'Eagle';
 
   useEffect(() => {
@@ -303,12 +298,7 @@ export function App() {
         {visibleDashboards(state, allItems).map(item => <button type="button" className="topnav-item topnav-dashboard" key={item.id} title={item.name} aria-current={dashboard?.id === item.id ? 'page' : undefined} onClick={() => dispatch({ type: 'select-dashboard', id: item.id })}>{item.name}</button>)}
       </nav>
     </header>
-    <main className="workspace" aria-label={`Página ${title}`}>
-      <div className="workspace-location">
-        {dashboardFolder && <span className="workspace-folder">{dashboardFolder.name}<span aria-hidden="true"> / </span></span>}
-        <h1>{title}</h1>
-      </div>
-    </main>
+    <main className="workspace" aria-label={`Página ${title}`} />
     {warning && <div className="storage-warning" role="alert"><span>{warning}</span><button type="button" className="close-button" aria-label="Fechar aviso" onClick={() => setWarning('')}>×</button></div>}
     {open && <Dropdown state={state} allItems={allItems} dispatch={dispatch} panelRef={panel} onClose={close} style={{ left: position.left, top: position.top }} onPinMenu={openPinMenu} />}
     {pinMenu && <PinMenu id={pinMenu.id} pinned={state.bookmarks[pinMenu.id]} menuRef={menu} point={pinMenu.point} onToggle={() => {
