@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1410 210" role="img" aria-label="EAGLE" preserveAspectRatio="xMidYMid meet">
+  <title>EAGLE</title>
+  <defs>
+    <linearGradient id="eagle-metal-v2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fbfbfc"/>
+      <stop offset="55%" stop-color="#f0f1f4"/>
+      <stop offset="100%" stop-color="#dadde2"/>
+    </linearGradient>
+  </defs>
+  <g fill="url(#eagle-metal-v2)">
+    <g>
+      <path d="M14 86 L14 192 L213 192 L235 163 L50 161 L52 115 L183 115 L197 86 Z"/>
+      <path d="M14 40 L213 40 L235 11 L14 11 Z"/>
+    </g>
+    <g transform="translate(272 0)">
+      <path d="M284 192 L155 13 L24 192 L66 192 L154 70 L242 192 Z"/>
+    </g>
+    <g transform="translate(571 0)">
+      <path d="M28 33 L21 47 L21 157 L30 174 L42 184 L66 192 L219 192 L245 183 L258 169 L263 156 L263 91 L143 91 L143 119 L226 119 L227 152 L216 162 L73 163 L63 158 L58 151 L58 52 L65 39 L75 33 L234 33 L255 4 L42 4 Z"/>
+    </g>
+    <g transform="translate(882 0)">
+      <path d="M30 12 L30 192 L221 192 L242 163 L68 163 L67 12 Z"/>
+    </g>
+    <g transform="translate(1157 0)">
+      <path d="M19 86 L18 192 L206 192 L228 164 L55 161 L57 115 L178 115 L191 86 Z"/>
+      <path d="M18 40 L207 40 L228 12 L23 11 L18 12 Z"/>
+    </g>
+  </g>
+</svg>
