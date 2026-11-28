@@ -72,6 +72,9 @@ describe('grade do dashboard no Eagle', () => {
     seed();
     let grid = await open();
     await click(allByLabel('Add Apps')[0]);
+    assert.ok([...catalog().querySelectorAll('.apps-section-heading button')].every(button =>
+      button.getAttribute('aria-expanded') === 'true'));
+    await click(category('CORE'));
     assert.equal(category('CORE').getAttribute('aria-expanded'), 'false');
     const search = document.getElementById('apps-search') as HTMLInputElement;
     const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
@@ -98,9 +101,9 @@ describe('grade do dashboard no Eagle', () => {
     assert.equal(panelsIn(grid)[0].getAttribute('aria-label'), 'Mapa do mercado');
 
     await click(allByLabel('Add Apps')[0]);
-    await click(category('CORE'));
+    await catalogItem('Watchlist');
     assert.equal(allByLabel('Opções de Watchlist').length, 0);
-    await click(category('RESEARCH'));
+    if (category('RESEARCH').getAttribute('aria-expanded') !== 'true') await click(category('RESEARCH'));
     const options = byLabel('Opções de Mapa do mercado');
     await click(options);
     const actions = () => byLabel('Ações de Mapa do mercado').querySelector('[role=menuitem]');
@@ -117,6 +120,57 @@ describe('grade do dashboard no Eagle', () => {
     assert.equal(panelsIn(grid).length, 0);
     assert.deepEqual(savedPanels(), []);
     assert.deepEqual((JSON.parse(localStorage.getItem(storageKey)!) as Workspace).catalogApps, []);
+  });
+
+  it('move caixas, salva atalhos em Favorites e restaura as seções abertas', async () => {
+    seed();
+    await open();
+    await click(allByLabel('Add Apps')[0]);
+    const sections = [...catalog().querySelectorAll('.apps-section-heading button')];
+    assert.deepEqual(sections.map(button => button.textContent), ['FAVORITES', 'CORE', 'VISUALIZATIONS', 'RESEARCH', 'JOURNAL', 'TOOLS']);
+    assert.ok(sections.every(button => button.getAttribute('aria-expanded') === 'true'));
+
+    const item = (section: string, name: string) => [...category(section).closest('section')!.querySelectorAll('.apps-catalog-item')]
+      .find(button => button.textContent === name);
+    async function move(from: string, to: string, name: string) {
+      const source = item(from, name)!;
+      const target = category(to);
+      const transfer = dataTransfer();
+      await dispatch(source, dragEvent('dragstart', transfer));
+      const over = dragEvent('dragover', transfer);
+      await dispatch(target, over);
+      assert.ok(over.defaultPrevented);
+      await dispatch(target, dragEvent('drop', transfer));
+      await dispatch(source, dragEvent('dragend', transfer));
+    }
+
+    await move('VISUALIZATIONS', 'RESEARCH', 'Chart');
+    assert.ok(item('RESEARCH', 'Chart'));
+    assert.equal(item('VISUALIZATIONS', 'Chart'), undefined);
+    await move('CORE', 'FAVORITES', 'Watchlist');
+    assert.ok(item('FAVORITES', 'Watchlist'));
+    assert.ok(item('CORE', 'Watchlist'));
+    assert.equal(savedPanels(), undefined);
+
+    await click(category('FAVORITES'));
+    await click(category('TOOLS'));
+    await click(allByLabel('Add Apps')[0]);
+    await click(allByLabel('Add Apps')[0]);
+    assert.equal(category('FAVORITES').getAttribute('aria-expanded'), 'false');
+    assert.equal(category('TOOLS').getAttribute('aria-expanded'), 'false');
+
+    await cleanup();
+    await open();
+    await click(allByLabel('Add Apps')[0]);
+    assert.equal(category('FAVORITES').getAttribute('aria-expanded'), 'false');
+    assert.equal(category('TOOLS').getAttribute('aria-expanded'), 'false');
+    assert.ok(item('RESEARCH', 'Chart'));
+    await click(category('FAVORITES'));
+    assert.ok(item('FAVORITES', 'Watchlist'));
+    await move('FAVORITES', 'JOURNAL', 'Watchlist');
+    assert.ok(item('JOURNAL', 'Watchlist'));
+    assert.equal(item('FAVORITES', 'Watchlist'), undefined);
+    assert.equal(item('CORE', 'Watchlist'), undefined);
   });
 
   it('Alertas e Perfil abrem caixas compactas independentes do Add Apps', async () => {

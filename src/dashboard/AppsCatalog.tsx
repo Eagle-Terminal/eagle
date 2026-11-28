@@ -3,23 +3,28 @@ import type { DragEvent, FormEvent } from 'react';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
 import { DeleteForm } from '../WorkspaceForms.tsx';
 import { MAX_NAME_LENGTH } from '../workspace.ts';
-import { APP_SECTIONS } from './catalog.ts';
-import type { AppSection, CatalogApp, CatalogEntry } from './catalog.ts';
+import { APP_SECTIONS, CATALOG_SECTIONS } from './catalog.ts';
+import type { AppSection, CatalogApp, CatalogEntry, CatalogPreferences, CatalogSection } from './catalog.ts';
 
-type CatalogControl = { kind: string; action: 'menu' | 'delete'; anchor: HTMLButtonElement };
+type CatalogPosition = { kind: string; section: CatalogSection };
+type CatalogControl = CatalogPosition & { action: 'menu' | 'delete'; anchor: HTMLButtonElement };
 
-export function AppsCatalog({ apps, dragging, onAdd, onCreate, onDelete, onDragStart, onDragEnd, onClose }: {
+export function AppsCatalog({ apps, preferences, onAdd, onCreate, onDelete, onMove, onSetExpanded, onDragStart, onDragEnd, onClose }: {
   apps: CatalogApp[];
-  dragging: boolean;
+  preferences?: CatalogPreferences;
   onAdd: (app: CatalogApp) => void;
   onCreate: (app: CatalogEntry) => Promise<boolean>;
   onDelete: (kind: string) => Promise<boolean>;
+  onMove: (kind: string, from: CatalogSection, to: CatalogSection) => Promise<boolean>;
+  onSetExpanded: (section: CatalogSection, expanded: boolean) => Promise<boolean>;
   onDragStart: (event: DragEvent<HTMLButtonElement>, app: CatalogApp) => void;
   onDragEnd: () => void;
   onClose: () => void;
 }) {
   const [query, setQuery] = useState('');
-  const [expanded, setExpanded] = useState<AppSection[]>([]);
+  const [searchClosed, setSearchClosed] = useState<CatalogSection[]>([]);
+  const [dragSource, setDragSource] = useState<CatalogPosition | null>(null);
+  const [dropTarget, setDropTarget] = useState<CatalogSection | null>(null);
   const [creating, setCreating] = useState(false);
   const [control, setControl] = useState<CatalogControl | null>(null);
   const closeMenu = useCallback(() => setControl(current => current?.action === 'menu' ? null : current), []);
@@ -42,34 +47,66 @@ export function AppsCatalog({ apps, dragging, onAdd, onCreate, onDelete, onDragS
     setCreating(false);
     if (section) {
       setQuery('');
-      setExpanded(current => current.includes(section) ? current : [...current, section]);
+      void onSetExpanded(section, true);
     }
     createButton.current?.focus();
   }
 
-  return <aside id="apps-catalog" className="workspace-dropdown apps-catalog" role="dialog" aria-label="Add Apps"
-    data-dragging={dragging || undefined}>
+  function canDrop(section: CatalogSection) {
+    return dragSource && dragSource.section !== section &&
+      (section !== 'FAVORITES' || !preferences?.favorites?.includes(dragSource.kind));
+  }
+
+  function endDrag() {
+    setDragSource(null);
+    setDropTarget(null);
+    onDragEnd();
+  }
+
+  return <aside id="apps-catalog" className="workspace-dropdown apps-catalog" role="dialog" aria-label="Add Apps">
     <div className="search-row">
       <label htmlFor="apps-search">Search</label>
       <input ref={search} id="apps-search" type="search" autoComplete="off" value={query} onChange={event => {
         setQuery(event.target.value);
         setControl(null);
-        if (event.target.value.trim()) setExpanded(APP_SECTIONS.slice());
+        setSearchClosed([]);
       }} />
     </div>
     <div className="dropdown-content apps-catalog-sections">
-      {APP_SECTIONS.map((section, index) => {
+      {CATALOG_SECTIONS.map((section, index) => {
         const categoryMatches = section.toLocaleLowerCase().includes(term);
-        const matches = apps.filter(app => app.section === section && (categoryMatches || app.name.toLocaleLowerCase().includes(term)));
-        const open = expanded.includes(section);
+        const matches = apps.filter(app => {
+          const belongs = section === 'FAVORITES'
+            ? preferences?.favorites?.includes(app.kind)
+            : (preferences?.sections?.[app.kind] ?? app.section) === section;
+          return belongs && (categoryMatches || app.name.toLocaleLowerCase().includes(term));
+        });
+        const open = term ? !searchClosed.includes(section) : !preferences?.closed?.includes(section);
         const itemsId = `apps-section-${index}`;
-        if (term && !categoryMatches && matches.length === 0) return null;
-        return <section key={section}>
+        if (term && !dragSource && !categoryMatches && matches.length === 0) return null;
+        return <section key={section} data-drop-target={dropTarget === section || undefined}
+          onDragOver={event => {
+            if (!canDrop(section)) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = section === 'FAVORITES' ? 'copy' : 'move';
+            setDropTarget(section);
+          }}
+          onDragLeave={event => {
+            if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+            setDropTarget(current => current === section ? null : current);
+          }}
+          onDrop={event => {
+            if (!dragSource || !canDrop(section)) return;
+            event.preventDefault();
+            void onMove(dragSource.kind, dragSource.section, section);
+            endDrag();
+          }}>
           <h2 className="section-heading apps-section-heading">
             <button type="button" aria-expanded={open} aria-controls={itemsId}
               onClick={() => {
                 setControl(null);
-                setExpanded(current => current.includes(section) ? current.filter(item => item !== section) : [...current, section]);
+                if (term) setSearchClosed(current => open ? [...current, section] : current.filter(item => item !== section));
+                void onSetExpanded(section, !open);
               }}>
               {section}
               <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
@@ -79,14 +116,18 @@ export function AppsCatalog({ apps, dragging, onAdd, onCreate, onDelete, onDragS
           </h2>
           <div id={itemsId} hidden={!open}>
             {open && matches.map(app => {
-              const active = control?.kind === app.kind ? control : null;
+              const active = control?.kind === app.kind && control.section === section ? control : null;
               const menuOpen = active?.action === 'menu';
               return <Fragment key={app.kind}>
                 <div className="dashboard-row">
                   <button type="button" className="dashboard-link apps-catalog-item" draggable
-                    onClick={() => onAdd(app)} onDragStart={event => onDragStart(event, app)} onDragEnd={onDragEnd}>{app.name}</button>
+                    onClick={() => onAdd(app)} onDragStart={event => {
+                      setDragSource({ kind: app.kind, section });
+                      setControl(null);
+                      onDragStart(event, app);
+                    }} onDragEnd={endDrag}>{app.name}</button>
                   {app.kind.startsWith('custom:') && <MoreActionsButton label={`Opções de ${app.name}`} expanded={menuOpen}
-                    onClick={event => setControl(menuOpen ? null : { kind: app.kind, action: 'menu', anchor: event.currentTarget })} />}
+                    onClick={event => setControl(menuOpen ? null : { kind: app.kind, section, action: 'menu', anchor: event.currentTarget })} />}
                 </div>
                 {menuOpen && <ActionMenu anchor={active.anchor} alignEnd label={`Ações de ${app.name}`} onClose={closeMenu}>
                   <button type="button" role="menuitem" tabIndex={-1} className="menu-delete" onClick={() => setControl({ ...active, action: 'delete' })}>
@@ -105,7 +146,7 @@ export function AppsCatalog({ apps, dragging, onAdd, onCreate, onDelete, onDragS
           </div>
         </section>;
       })}
-      {term && !APP_SECTIONS.some(section => section.toLocaleLowerCase().includes(term)) &&
+      {term && !CATALOG_SECTIONS.some(section => section.toLocaleLowerCase().includes(term)) &&
         !apps.some(app => app.name.toLocaleLowerCase().includes(term)) && <p className="empty-list">Nenhuma caixa encontrada.</p>}
     </div>
     <div className="apps-catalog-footer">

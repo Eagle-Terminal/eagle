@@ -1,5 +1,5 @@
-import { APP_CATALOG, APP_SECTIONS } from './dashboard/catalog.ts';
-import type { CatalogEntry } from './dashboard/catalog.ts';
+import { APP_CATALOG, APP_SECTIONS, CATALOG_SECTIONS } from './dashboard/catalog.ts';
+import type { CatalogEntry, CatalogPreferences, CatalogSection } from './dashboard/catalog.ts';
 import { DEFAULT_GRID } from './dashboard/engine/core.ts';
 
 const CLASSIC_FOLDER_ID = 'eagle-classic';
@@ -54,6 +54,7 @@ export type Workspace = {
   folders: Folder[];
   looseDashboards: Dashboard[];
   catalogApps?: CatalogEntry[];
+  catalogPreferences?: CatalogPreferences;
   activeFolderId: string | null;
   activeDashboardId: string | null;
   brandDivider?: boolean;
@@ -64,6 +65,8 @@ export type Workspace = {
 export type Action =
   | { type: 'create-catalog-app'; app: CatalogEntry }
   | { type: 'delete-catalog-app'; kind: string }
+  | { type: 'move-catalog-app'; kind: string; from: CatalogSection; to: CatalogSection }
+  | { type: 'set-catalog-section'; section: CatalogSection; expanded: boolean }
   | { type: 'add-topbar-divider'; divider: TopbarDivider }
   | { type: 'remove-topbar-divider'; dividers: TopbarDivider[] }
   | { type: 'set-topbar-divider-shape'; dividers: TopbarDivider[]; shape: DividerShape }
@@ -207,6 +210,17 @@ function validCatalogEntry(app: CatalogEntry) {
     typeof app.name === 'string' && validName(app.name) && APP_SECTIONS.includes(app.section);
 }
 
+function validCatalogPreferences(preferences: CatalogPreferences, apps: CatalogEntry[]) {
+  if (!preferences || typeof preferences !== 'object' || Array.isArray(preferences)) return false;
+  const { closed, favorites, sections } = preferences;
+  const kinds = new Set([...APP_CATALOG, ...apps].map(app => app.kind));
+  return (closed === undefined || (Array.isArray(closed) && closed.every(section => CATALOG_SECTIONS.includes(section)))) &&
+    (favorites === undefined || (Array.isArray(favorites) && favorites.every(kind => kinds.has(kind)) &&
+      new Set(favorites).size === favorites.length)) &&
+    (sections === undefined || (sections !== null && typeof sections === 'object' && !Array.isArray(sections) &&
+      Object.entries(sections).every(([kind, section]) => kinds.has(kind) && section !== undefined && APP_SECTIONS.includes(section))));
+}
+
 function validName(name: string) {
   return name.trim().length > 0 && name.length <= MAX_NAME_LENGTH;
 }
@@ -259,6 +273,45 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
         item.kind === app.kind || item.name.toLocaleLowerCase() === app.name.toLocaleLowerCase());
       return duplicate || !validCatalogEntry(app) ? state : { ...state, catalogApps: [...saved, app] };
     }
+    case 'set-catalog-section': {
+      if (!CATALOG_SECTIONS.includes(action.section)) return state;
+      const preferences = state.catalogPreferences ?? {};
+      const closed = preferences.closed ?? [];
+      if (action.expanded === !closed.includes(action.section)) return state;
+      return {
+        ...state,
+        catalogPreferences: {
+          ...preferences,
+          closed: action.expanded ? closed.filter(section => section !== action.section) : [...closed, action.section],
+        },
+      };
+    }
+    case 'move-catalog-app': {
+      const { kind, from, to } = action;
+      if (from === to || !CATALOG_SECTIONS.includes(to)) return state;
+      const app = [...APP_CATALOG, ...(state.catalogApps ?? [])].find(item => item.kind === kind);
+      if (!app) return state;
+      const preferences = state.catalogPreferences ?? {};
+      const favorites = preferences.favorites ?? [];
+      const currentSection = preferences.sections?.[kind] ?? app.section;
+      if (from === 'FAVORITES' ? !favorites.includes(kind) : from !== currentSection) return state;
+      if (to === 'FAVORITES') {
+        if (favorites.includes(kind)) return state;
+        return { ...state, catalogPreferences: { ...preferences, favorites: [...favorites, kind] } };
+      }
+
+      const sections = { ...preferences.sections };
+      if (to === app.section) delete sections[kind];
+      else sections[kind] = to;
+      return {
+        ...state,
+        catalogPreferences: {
+          ...preferences,
+          sections,
+          favorites: from === 'FAVORITES' ? favorites.filter(item => item !== kind) : favorites,
+        },
+      };
+    }
     case 'delete-catalog-app': {
       const { kind } = action;
       const apps = state.catalogApps;
@@ -270,6 +323,13 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       return {
         ...state,
         catalogApps: apps.filter(app => app.kind !== kind),
+        ...(state.catalogPreferences && {
+          catalogPreferences: {
+            ...state.catalogPreferences,
+            favorites: state.catalogPreferences.favorites?.filter(item => item !== kind),
+            sections: Object.fromEntries(Object.entries(state.catalogPreferences.sections ?? {}).filter(([item]) => item !== kind)),
+          },
+        }),
         looseDashboards: state.looseDashboards.map(removePanels),
         folders: state.folders.map(folder => ({ ...folder, dashboards: folder.dashboards.map(removePanels) })),
       };
@@ -498,6 +558,8 @@ export function parseWorkspace(value: string): Workspace | null {
     if (state.catalogApps !== undefined &&
       (!Array.isArray(state.catalogApps) || !state.catalogApps.every(validCatalogEntry) ||
         new Set(state.catalogApps.map(app => app.kind)).size !== state.catalogApps.length)) return null;
+    if (state.catalogPreferences !== undefined &&
+      !validCatalogPreferences(state.catalogPreferences, state.catalogApps ?? [])) return null;
     if (!validDashboards(state.looseDashboards)) return null;
     for (const folder of state.folders) {
       if (!validIdentity(folder) || !validDashboards(folder.dashboards)) return null;

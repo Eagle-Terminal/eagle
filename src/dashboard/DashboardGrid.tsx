@@ -4,7 +4,7 @@ import type { ApplyAction } from '../useWorkspace.ts';
 import type { DashboardPanel, LocatedDashboard } from '../workspace.ts';
 import { AppsCatalog } from './AppsCatalog.tsx';
 import { appsWithCustomEntries } from './catalog.ts';
-import type { CatalogApp, CatalogEntry } from './catalog.ts';
+import type { CatalogApp, CatalogEntry, CatalogPreferences } from './catalog.ts';
 import { addPanel, GRID_PANEL_DRAG, newPanelPlacement, RESIZE_EDGES, useGridGestures, type ResizeEdge } from './engine/index.ts';
 
 const NO_PANELS: DashboardPanel[] = [];
@@ -19,11 +19,12 @@ function PanelContent({ panel, app }: { panel: DashboardPanel; app?: CatalogApp 
 }
 
 /** Grade de painéis de um dashboard criado pelo usuário, com o catálogo de Add Apps. */
-export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onToggleCatalog, customApps }: {
+export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences }: {
   dashboard: LocatedDashboard;
   apply: ApplyAction;
   catalogAnchor: HTMLElement | null;
   customApps?: CatalogEntry[];
+  catalogPreferences?: CatalogPreferences;
   onCatalog: (anchor: HTMLElement | null) => void;
   onToggleCatalog: (event: MouseEvent<HTMLButtonElement>) => void;
 }) {
@@ -57,7 +58,7 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
   function startCatalogDrag(event: DragEvent<HTMLButtonElement>, app: CatalogApp) {
     const panel = { id: crypto.randomUUID(), kind: app.kind, x: 0, y: 0, w: app.w, h: app.h };
     event.dataTransfer.setData(GRID_PANEL_DRAG, panel.id);
-    event.dataTransfer.effectAllowed = 'copy';
+    event.dataTransfer.effectAllowed = 'copyMove';
     setInsertion(panel);
   }
 
@@ -92,9 +93,11 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
           aria-hidden="true">{appName(grid.preview.rect.kind)}</div>}
       </section>
     </div>
-    {catalogOpen && <AppsCatalog apps={apps} dragging={insertion !== undefined} onAdd={add}
+    {catalogOpen && <AppsCatalog apps={apps} preferences={catalogPreferences} onAdd={add}
       onCreate={app => apply({ type: 'create-catalog-app', app })}
       onDelete={kind => apply({ type: 'delete-catalog-app', kind })} onClose={closeCatalog}
+      onMove={(kind, from, to) => apply({ type: 'move-catalog-app', kind, from, to })}
+      onSetExpanded={(section, expanded) => apply({ type: 'set-catalog-section', section, expanded })}
       onDragStart={startCatalogDrag} onDragEnd={() => setInsertion(undefined)} />}
   </>;
 }

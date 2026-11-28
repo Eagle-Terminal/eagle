@@ -111,11 +111,12 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 :is(.topbar-alerts, .topbar-profile)[aria-expanded='true'] { color: var(--gold); }
 
 .apps-catalog { inset: var(--topbar-height) 0 0 auto; width: var(--apps-catalog-width); max-width: none; max-height: none; border-radius: 0; }
-.apps-catalog[data-dragging] { opacity: .4; pointer-events: none; }
 .apps-catalog .apps-catalog-sections { flex: 1; max-height: none; }
 .section-heading.apps-section-heading { margin: 0; padding: 0; }
 .apps-section-heading button { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 3px 8px; border: 0; background: none; text-align: left; font: 700 10.5px Arial, sans-serif; }
 .apps-section-heading button:focus-visible, .apps-create-button:focus-visible { outline-offset: -2px; }
+.apps-section-heading button[aria-expanded='false'] svg { transform: rotate(-90deg); }
+.apps-catalog-sections [data-drop-target] .apps-section-heading { box-shadow: inset 0 0 0 1px var(--gold); background: #302514; }
 .apps-catalog .apps-catalog-item { padding-inline-start: 15px; cursor: grab; }
 .apps-catalog-item:hover, .apps-catalog-item:focus-visible { outline: none; background: var(--gold-dim); color: var(--gold); }
 .apps-create-button { display: block; width: 100%; border-inline: 0; text-align: left; font: 700 10.5px Arial, sans-serif; }
