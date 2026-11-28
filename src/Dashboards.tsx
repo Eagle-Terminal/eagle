@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
-import { ActionMenu } from './ActionMenu.tsx';
+import { ActionMenu, MoreActionsButton } from './ActionMenu.tsx';
 import { DeleteForm, NameForm } from './WorkspaceForms.tsx';
 import { dashboardIsPinned, hasName, isFixedDashboard } from './workspace.ts';
 import type { Folder, LocatedDashboard, Workspace } from './workspace.ts';
@@ -96,11 +96,8 @@ function DashboardList({ state, dashboards, apply, sectionButton }: {
           aria-current={current ? 'page' : undefined} onClick={() => apply({ type: 'select-dashboard', id: item.id })}>{item.name}</button>
         <button type="button" className="pin-button" aria-label={pinLabel} aria-pressed={pinned}
           title={`${pinLabel} (${scope === 'folder' ? 'pasta' : 'lista geral'})`} onClick={() => apply({ type: 'toggle-dashboard', ...target, scope })}><PinIcon /></button>
-        {editable && <button type="button" className="dashboard-more" aria-haspopup="menu" aria-expanded={menuOpen}
-          aria-label={`Opções de ${item.name}`} title={`Opções de ${item.name}`}
-          onClick={event => setControl(menuOpen ? null : { id: item.id, action: 'menu', anchor: event.currentTarget })}>
-          <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><circle cx="3" cy="8" r="1.2" /><circle cx="8" cy="8" r="1.2" /><circle cx="13" cy="8" r="1.2" /></svg>
-        </button>}
+        {editable && <MoreActionsButton label={`Opções de ${item.name}`} expanded={menuOpen}
+          onClick={event => setControl(menuOpen ? null : { id: item.id, action: 'menu', anchor: event.currentTarget })} />}
       </div>
       {menuOpen && <DashboardMenu item={item} anchor={active.anchor} onClose={closeMenu} onAction={action => {
         if (action === 'separator') {

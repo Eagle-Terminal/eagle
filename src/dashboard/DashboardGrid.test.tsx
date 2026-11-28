@@ -68,7 +68,7 @@ describe('grade do dashboard no Eagle', () => {
     assert.partialDeepStrictEqual(savedPanels(), [{ kind: 'chart' }, { kind: 'watchlist', x: 8, y: 0, w: 6, h: 8 }]);
   });
 
-  it('a busca abre resultados e uma caixa nova fica na sua categoria após recarregar', async () => {
+  it('a busca abre resultados e caixas personalizadas podem ser excluídas pelo menu de ações', async () => {
     seed();
     let grid = await open();
     await click(allByLabel('Add Apps')[0]);
@@ -96,6 +96,27 @@ describe('grade do dashboard no Eagle', () => {
     await cleanup();
     grid = await open();
     assert.equal(panelsIn(grid)[0].getAttribute('aria-label'), 'Mapa do mercado');
+
+    await click(allByLabel('Add Apps')[0]);
+    await click(category('CORE'));
+    assert.equal(allByLabel('Opções de Watchlist').length, 0);
+    await click(category('RESEARCH'));
+    const options = byLabel('Opções de Mapa do mercado');
+    await click(options);
+    const actions = () => byLabel('Ações de Mapa do mercado').querySelector('[role=menuitem]');
+    await click(actions());
+    const confirmation = () => byLabel('Excluir Mapa do mercado');
+    await click(confirmation().querySelector('button[type=button]'));
+    assert.equal(document.activeElement, options);
+    assert.equal(panelsIn(grid).length, 1);
+
+    await click(options);
+    await click(actions());
+    await click(confirmation().querySelector('button[type=submit]'));
+    assert.equal(allByLabel('Opções de Mapa do mercado').length, 0);
+    assert.equal(panelsIn(grid).length, 0);
+    assert.deepEqual(savedPanels(), []);
+    assert.deepEqual((JSON.parse(localStorage.getItem(storageKey)!) as Workspace).catalogApps, []);
   });
 
   it('Alertas e Perfil abrem caixas compactas independentes do Add Apps', async () => {

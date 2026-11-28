@@ -63,6 +63,7 @@ export type Workspace = {
 
 export type Action =
   | { type: 'create-catalog-app'; app: CatalogEntry }
+  | { type: 'delete-catalog-app'; kind: string }
   | { type: 'add-topbar-divider'; divider: TopbarDivider }
   | { type: 'remove-topbar-divider'; dividers: TopbarDivider[] }
   | { type: 'set-topbar-divider-shape'; dividers: TopbarDivider[]; shape: DividerShape }
@@ -258,6 +259,21 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
         item.kind === app.kind || item.name.toLocaleLowerCase() === app.name.toLocaleLowerCase());
       return duplicate || !validCatalogEntry(app) ? state : { ...state, catalogApps: [...saved, app] };
     }
+    case 'delete-catalog-app': {
+      const { kind } = action;
+      const apps = state.catalogApps;
+      if (!apps?.some(app => app.kind === kind)) return state;
+      function removePanels(dashboard: Dashboard): Dashboard {
+        if (!dashboard.panels?.some(panel => panel.kind === kind)) return dashboard;
+        return { ...dashboard, panels: dashboard.panels.filter(panel => panel.kind !== kind) };
+      }
+      return {
+        ...state,
+        catalogApps: apps.filter(app => app.kind !== kind),
+        looseDashboards: state.looseDashboards.map(removePanels),
+        folders: state.folders.map(folder => ({ ...folder, dashboards: folder.dashboards.map(removePanels) })),
+      };
+    }
     case 'add-topbar-divider': {
       const { divider } = action;
       if (divider.dashboardId === null) return state.brandDivider === false ? { ...state, brandDivider: true } : state;
@@ -349,7 +365,10 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       }
       if (isFixedDashboard(dashboard.id)) return state;
       if (action.type === 'set-dashboard-panels') {
-        return validPanels(action.panels) ? replace({ ...dashboard, panels: action.panels }) : state;
+        if (!validPanels(action.panels)) return state;
+        const panels = action.panels.filter(panel =>
+          !panel.kind.startsWith('custom:') || state.catalogApps?.some(app => app.kind === panel.kind));
+        return replace({ ...dashboard, panels });
       }
       if (action.type === 'toggle-dashboard-separator') {
         return replace({ ...dashboard, separatorAfter: !dashboard.separatorAfter });

@@ -1,14 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { DragEvent, FormEvent } from 'react';
+import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
+import { DeleteForm } from '../WorkspaceForms.tsx';
 import { MAX_NAME_LENGTH } from '../workspace.ts';
 import { APP_SECTIONS } from './catalog.ts';
 import type { AppSection, CatalogApp, CatalogEntry } from './catalog.ts';
 
-export function AppsCatalog({ apps, dragging, onAdd, onCreate, onDragStart, onDragEnd, onClose }: {
+type CatalogControl = { kind: string; action: 'menu' | 'delete'; anchor: HTMLButtonElement };
+
+export function AppsCatalog({ apps, dragging, onAdd, onCreate, onDelete, onDragStart, onDragEnd, onClose }: {
   apps: CatalogApp[];
   dragging: boolean;
   onAdd: (app: CatalogApp) => void;
   onCreate: (app: CatalogEntry) => Promise<boolean>;
+  onDelete: (kind: string) => Promise<boolean>;
   onDragStart: (event: DragEvent<HTMLButtonElement>, app: CatalogApp) => void;
   onDragEnd: () => void;
   onClose: () => void;
@@ -16,6 +21,8 @@ export function AppsCatalog({ apps, dragging, onAdd, onCreate, onDragStart, onDr
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<AppSection[]>([]);
   const [creating, setCreating] = useState(false);
+  const [control, setControl] = useState<CatalogControl | null>(null);
+  const closeMenu = useCallback(() => setControl(current => current?.action === 'menu' ? null : current), []);
   const search = useRef<HTMLInputElement>(null);
   const createButton = useRef<HTMLButtonElement>(null);
   const term = query.trim().toLocaleLowerCase();
@@ -46,6 +53,7 @@ export function AppsCatalog({ apps, dragging, onAdd, onCreate, onDragStart, onDr
       <label htmlFor="apps-search">Search</label>
       <input ref={search} id="apps-search" type="search" autoComplete="off" value={query} onChange={event => {
         setQuery(event.target.value);
+        setControl(null);
         if (event.target.value.trim()) setExpanded(APP_SECTIONS.slice());
       }} />
     </div>
@@ -59,7 +67,10 @@ export function AppsCatalog({ apps, dragging, onAdd, onCreate, onDragStart, onDr
         return <section key={section}>
           <h2 className="section-heading apps-section-heading">
             <button type="button" aria-expanded={open} aria-controls={itemsId}
-              onClick={() => setExpanded(current => current.includes(section) ? current.filter(item => item !== section) : [...current, section])}>
+              onClick={() => {
+                setControl(null);
+                setExpanded(current => current.includes(section) ? current.filter(item => item !== section) : [...current, section]);
+              }}>
               {section}
               <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
                 <path d="m3.6 3.75 2.4 4.1 2.4-4.1" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
@@ -67,8 +78,30 @@ export function AppsCatalog({ apps, dragging, onAdd, onCreate, onDragStart, onDr
             </button>
           </h2>
           <div id={itemsId} hidden={!open}>
-            {matches.map(app => <button key={app.kind} type="button" className="dashboard-link apps-catalog-item" draggable
-              onClick={() => onAdd(app)} onDragStart={event => onDragStart(event, app)} onDragEnd={onDragEnd}>{app.name}</button>)}
+            {open && matches.map(app => {
+              const active = control?.kind === app.kind ? control : null;
+              const menuOpen = active?.action === 'menu';
+              return <Fragment key={app.kind}>
+                <div className="dashboard-row">
+                  <button type="button" className="dashboard-link apps-catalog-item" draggable
+                    onClick={() => onAdd(app)} onDragStart={event => onDragStart(event, app)} onDragEnd={onDragEnd}>{app.name}</button>
+                  {app.kind.startsWith('custom:') && <MoreActionsButton label={`Opções de ${app.name}`} expanded={menuOpen}
+                    onClick={event => setControl(menuOpen ? null : { kind: app.kind, action: 'menu', anchor: event.currentTarget })} />}
+                </div>
+                {menuOpen && <ActionMenu anchor={active.anchor} alignEnd label={`Ações de ${app.name}`} onClose={closeMenu}>
+                  <button type="button" role="menuitem" tabIndex={-1} className="menu-delete" onClick={() => setControl({ ...active, action: 'delete' })}>
+                    <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M3 5h12M6 5V3h6v2M4 5l1 10h8l1-10M7 8v4m4-4v4" /></svg>
+                    Excluir
+                  </button>
+                </ActionMenu>}
+                {active?.action === 'delete' && <DeleteForm label={`Excluir ${app.name}`} confirmLabel="Excluir"
+                  onCancel={() => { setControl(null); active.anchor.focus(); }}
+                  onConfirm={async () => { await onDelete(app.kind); setControl(null); search.current?.focus(); }}>
+                  <p>Excluir “{app.name}”?</p>
+                  <p>A caixa também será removida dos dashboards em que foi adicionada.</p>
+                </DeleteForm>}
+              </Fragment>;
+            })}
           </div>
         </section>;
       })}
