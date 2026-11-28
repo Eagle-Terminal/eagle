@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { App } from '../App.tsx';
 import { initialWorkspace } from '../workspace.ts';
+import { APP_CATALOG } from './catalog.ts';
 import type { DashboardPanel, Workspace } from '../workspace.ts';
 
 // Grade de 1080 px: 30 px por coluna. Sem medir a área visível (jsdom), o passo vertical é de 28 px.
@@ -29,8 +30,19 @@ async function open() {
   return grid;
 }
 
-const catalogItem = (name: string) => [...document.getElementById('apps-catalog')!.querySelectorAll<HTMLButtonElement>('.apps-catalog-item')]
-  .find(item => item.firstElementChild?.textContent === name)!;
+function catalog() {
+  return document.getElementById('apps-catalog')!;
+}
+
+function category(name: string) {
+  return [...catalog().querySelectorAll<HTMLButtonElement>('.apps-section-heading button')].find(button => button.textContent === name)!;
+}
+
+async function catalogItem(name: string) {
+  const section = category(APP_CATALOG.find(app => app.name === name)!.section);
+  if (section.getAttribute('aria-expanded') !== 'true') await click(section);
+  return [...catalog().querySelectorAll<HTMLButtonElement>('.apps-catalog-item')].find(item => item.textContent === name)!;
+}
 const panelsIn = (grid: Element) => grid.querySelectorAll('.grid-panel');
 
 beforeEach(() => localStorage.clear());
@@ -46,15 +58,59 @@ describe('grade do dashboard no Eagle', () => {
 
     await click(empty);
     assert.equal(empty.getAttribute('aria-expanded'), 'true');
-    await click(catalogItem('Chart'));
-    assert.equal(document.getElementById('apps-catalog'), null);
+    await click(await catalogItem('Chart'));
+    assert.ok(catalog());
     assert.equal(panelsIn(grid).length, 1);
     assert.partialDeepStrictEqual(savedPanels(), [{ kind: 'chart', x: 0, y: 0, w: 8, h: 8 }]);
 
-    await click(toolbar);
-    await click(catalogItem('Watchlist'));
+    await click(await catalogItem('Watchlist'));
     assert.equal(panelsIn(grid).length, 2);
     assert.partialDeepStrictEqual(savedPanels(), [{ kind: 'chart' }, { kind: 'watchlist', x: 8, y: 0, w: 6, h: 8 }]);
+  });
+
+  it('a busca abre resultados e uma caixa nova fica na sua categoria após recarregar', async () => {
+    seed();
+    let grid = await open();
+    await click(allByLabel('Add Apps')[0]);
+    assert.equal(category('CORE').getAttribute('aria-expanded'), 'false');
+    const search = document.getElementById('apps-search') as HTMLInputElement;
+    const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
+    setValue.call(search, 'watch');
+    await dispatch(search, new window.Event('input', { bubbles: true }));
+    assert.equal(category('CORE').getAttribute('aria-expanded'), 'true');
+    assert.equal(category('TOOLS'), undefined);
+
+    await click(catalog().querySelector('.apps-create-button'));
+    const name = byLabel('Nome da caixa') as HTMLInputElement;
+    setValue.call(name, 'Mapa do mercado');
+    await dispatch(name, new window.Event('input', { bubbles: true }));
+    const section = byLabel('Seção da caixa') as HTMLSelectElement;
+    section.value = 'RESEARCH';
+    await dispatch(section, new window.Event('change', { bubbles: true }));
+    await click(byLabel('Criar caixa').querySelector('button[type=submit]'));
+    assert.equal(category('RESEARCH').getAttribute('aria-expanded'), 'true');
+    const added = [...catalog().querySelectorAll<HTMLButtonElement>('.apps-catalog-item')].find(item => item.textContent === 'Mapa do mercado')!;
+    await click(added);
+    assert.equal(panelsIn(grid)[0].getAttribute('aria-label'), 'Mapa do mercado');
+
+    await cleanup();
+    grid = await open();
+    assert.equal(panelsIn(grid)[0].getAttribute('aria-label'), 'Mapa do mercado');
+  });
+
+  it('Alertas e Perfil abrem caixas compactas independentes do Add Apps', async () => {
+    seed();
+    await open();
+    await click(allByLabel('Add Apps')[0]);
+    await click(byLabel('Alertas'));
+    const dropdown = () => document.getElementById('topbar-dropdown');
+    assert.equal(dropdown()?.querySelector('h2')?.textContent, 'Alertas');
+    assert.ok(catalog());
+    await click(byLabel('Foto de perfil'));
+    assert.equal(dropdown()?.querySelector('h2')?.textContent, 'Perfil');
+    await key(dropdown(), 'Escape');
+    assert.equal(dropdown(), null);
+    assert.ok(catalog());
   });
 
   it('arrastar do catálogo mostra a prévia e cria um painel ao soltar num destino válido', async () => {
@@ -62,7 +118,7 @@ describe('grade do dashboard no Eagle', () => {
     const grid = await open();
     await click(allByLabel('Add Apps')[0]);
     const transfer = dataTransfer();
-    const item = catalogItem('Alerts');
+    const item = await catalogItem('Alerts');
     await dispatch(item, dragEvent('dragstart', transfer));
     await dispatch(grid, dragEvent('dragover', transfer, 540, 280));
     assert.equal(grid.getAttribute('data-gesture'), 'add');
@@ -74,7 +130,7 @@ describe('grade do dashboard no Eagle', () => {
     await dispatch(item, dragEvent('dragend', transfer));
     assert.equal(panelsIn(grid).length, 1);
     assert.partialDeepStrictEqual(savedPanels(), [{ kind: 'alerts', x: 15, y: 7, w: 6, h: 6 }]);
-    assert.equal(document.getElementById('apps-catalog'), null);
+    assert.ok(catalog());
   });
 
   it('soltar do catálogo num destino inválido não cria painel', async () => {
@@ -83,7 +139,7 @@ describe('grade do dashboard no Eagle', () => {
     const grid = await open();
     await click(allByLabel('Add Apps')[0]);
     const transfer = dataTransfer();
-    await dispatch(catalogItem('Chart'), dragEvent('dragstart', transfer));
+    await dispatch(await catalogItem('Chart'), dragEvent('dragstart', transfer));
     await dispatch(grid, dragEvent('dragover', transfer, 540, 280));
     assert.ok(grid.querySelector('.grid-preview[data-invalid]'));
     await dispatch(grid, dragEvent('drop', transfer, 540, 280));
@@ -146,9 +202,8 @@ describe('grade do dashboard no Eagle', () => {
     seed();
     let grid = await open();
     await click(allByLabel('Add Apps')[1]);
-    await click(catalogItem('Chart'));
-    await click(allByLabel('Add Apps')[0]);
-    await click(catalogItem('Alerts'));
+    await click(await catalogItem('Chart'));
+    await click(await catalogItem('Alerts'));
     const corner = byLabel('Redimensionar Chart pelo canto inferior direito');
     await pointer(corner, 'pointerdown', 230, 210);
     await pointer(corner, 'pointermove', 230 + 30 * 4, 210 + 28 * 2);

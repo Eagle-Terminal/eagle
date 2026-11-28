@@ -1,3 +1,5 @@
+import { APP_CATALOG, APP_SECTIONS } from './dashboard/catalog.ts';
+import type { CatalogEntry } from './dashboard/catalog.ts';
 import { DEFAULT_GRID } from './dashboard/engine/core.ts';
 
 const CLASSIC_FOLDER_ID = 'eagle-classic';
@@ -51,6 +53,7 @@ export type Workspace = {
   version: 4;
   folders: Folder[];
   looseDashboards: Dashboard[];
+  catalogApps?: CatalogEntry[];
   activeFolderId: string | null;
   activeDashboardId: string | null;
   brandDivider?: boolean;
@@ -59,6 +62,7 @@ export type Workspace = {
 };
 
 export type Action =
+  | { type: 'create-catalog-app'; app: CatalogEntry }
   | { type: 'add-topbar-divider'; divider: TopbarDivider }
   | { type: 'remove-topbar-divider'; dividers: TopbarDivider[] }
   | { type: 'set-topbar-divider-shape'; dividers: TopbarDivider[]; shape: DividerShape }
@@ -197,6 +201,11 @@ function validPanels(panels: DashboardPanel[]) {
   });
 }
 
+function validCatalogEntry(app: CatalogEntry) {
+  return app && typeof app.kind === 'string' && app.kind.startsWith('custom:') && app.kind.length > 'custom:'.length &&
+    typeof app.name === 'string' && validName(app.name) && APP_SECTIONS.includes(app.section);
+}
+
 function validName(name: string) {
   return name.trim().length > 0 && name.length <= MAX_NAME_LENGTH;
 }
@@ -242,6 +251,13 @@ function releaseFolderDashboards(looseDashboards: Dashboard[], folderDashboards:
 
 export function workspaceReducer(state: Workspace, action: Action): Workspace {
   switch (action.type) {
+    case 'create-catalog-app': {
+      const app = { ...action.app, name: action.app.name.trim() };
+      const saved = state.catalogApps ?? [];
+      const duplicate = [...APP_CATALOG, ...saved].some(item =>
+        item.kind === app.kind || item.name.toLocaleLowerCase() === app.name.toLocaleLowerCase());
+      return duplicate || !validCatalogEntry(app) ? state : { ...state, catalogApps: [...saved, app] };
+    }
     case 'add-topbar-divider': {
       const { divider } = action;
       if (divider.dashboardId === null) return state.brandDivider === false ? { ...state, brandDivider: true } : state;
@@ -460,6 +476,9 @@ export function parseWorkspace(value: string): Workspace | null {
       (item.separatorAfter === undefined || typeof item.separatorAfter === 'boolean') &&
       (item.panels === undefined || validPanels(item.panels)),
     );
+    if (state.catalogApps !== undefined &&
+      (!Array.isArray(state.catalogApps) || !state.catalogApps.every(validCatalogEntry) ||
+        new Set(state.catalogApps.map(app => app.kind)).size !== state.catalogApps.length)) return null;
     if (!validDashboards(state.looseDashboards)) return null;
     for (const folder of state.folders) {
       if (!validIdentity(folder) || !validDashboards(folder.dashboards)) return null;

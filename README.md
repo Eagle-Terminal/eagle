@@ -24,7 +24,7 @@ npm run preview
 - Clique na águia, na marca EAGLE ou na seta cinza para abrir o dropdown de organização.
 - Home aparece como dashboard fixo na lista geral e pode ser aberto ou fixado na barra.
 - A barra começa com uma divisória após EAGLE. Clique em uma divisória para alternar entre linha e bolinha ou excluí-la. Use o botão direito na marca EAGLE para recolocar a divisória inicial ou em uma aba para inserir uma à esquerda ou à direita.
-- Os nomes dos dashboards aparecem em maiúsculas na barra. Alertas e o espaço da foto de perfil ficam à direita como controles visuais.
+- Os nomes dos dashboards aparecem em maiúsculas na barra. Alertas e Perfil abrem caixas compactas no estilo do menu Eagle.
 - Em dashboards criados pelo usuário, ADD APPS aparece na barra e no centro da área vazia e abre o catálogo de apps (veja Grade de painéis).
 - Folders fica acima de Dashboard. O `＋` abre o modo de edição com o campo para criar uma pasta. Nesse modo, clique no nome para renomear ou use o `×` para excluir. As pastas Markets, Research, Calendars e Journal são protegidas contra renomeação e exclusão.
 - O `＋` de Dashboard cria um dashboard solto ou o coloca na pasta selecionada. Ao excluir uma pasta, seus dashboards ficam soltos e mantêm os pins da lista geral. Em caso de nome repetido, o dashboard transferido recebe um número.
@@ -42,7 +42,7 @@ Dashboards criados pelo usuário têm uma grade de 36 × 36 células, com o moto
 
 Para testar, rode `npm run dev`, abra o dropdown pela águia, crie um dashboard no `＋` de Dashboard e use ADD APPS.
 
-- **Add Apps** abre o catálogo. Clique em um app para colocá-lo no primeiro vão livre (sem vão, ele divide o maior painel) ou arraste o app até a grade para escolher o lugar. Um destino inválido aparece tracejado em vermelho e soltar ali não cria nada.
+- **Add Apps** abre o catálogo fixo na lateral direita, abaixo da barra superior. Busque pelo nome ou abra as categorias CORE, VISUALIZATIONS, RESEARCH, JOURNAL e TOOLS. Use Criar caixa no rodapé para salvar uma caixa no catálogo. Clique em um app para colocá-lo no primeiro vão livre (sem vão, ele divide o maior painel) ou arraste o app até a grade para escolher o lugar. Um destino inválido aparece tracejado em vermelho e soltar ali não cria nada.
 - **Mover** pela alça `⠿` do cabeçalho; os vizinhos cobertos saem do caminho e voltam quando a prévia se afasta. **Redimensionar** pelas quatro bordas e pelos quatro cantos. Com o foco numa alça, as setas movem ou redimensionam uma célula.
 - **Esc**, perda de foco da janela ou soltar fora da área visível cancelam o gesto sem gravar. O `×` do cabeçalho remove o painel.
 - A disposição completa é gravada no dashboard, junto ao restante do workspace (`eagle.workspace.v1`), ao concluir cada gesto válido. Recarregar restaura painéis, posições e tamanhos.
@@ -52,7 +52,6 @@ Para testar, rode `npm run dev`, abra o dropdown pela águia, crie um dashboard 
 
 - Conteúdo real dos painéis (watchlist, gráfico, alertas): hoje são espaços reservados.
 - Sugestão de destino ao passar o ponteiro sobre um item do catálogo (`suggestion` do motor) ainda não está ligada.
-- O catálogo é posicionado ao abrir e não acompanha o redimensionamento da janela enquanto está aberto.
 - Arrastar do catálogo usa o arrasto nativo do navegador, que não funciona em telas de toque. Em toque, use o clique.
 - Em larguras estreitas, cada coluna tem cerca de 10 px, e títulos de painéis pequenos aparecem truncados.
 
@@ -68,7 +67,7 @@ Os painéis da grade ainda não têm conteúdo. Esta versão não implementa gr�
 - `src/ActionMenu.tsx` e `src/WorkspaceForms.tsx`: menus e formulários usados pelo dropdown.
 - `src/useWorkspace.ts`: armazenamento local e atualização entre abas.
 - `src/useWorkspace.test.ts`: proteção dos dados salvos e falhas de gravação.
-- `src/dashboard/DashboardGrid.tsx`: grade dos dashboards, catálogo de Add Apps e gravação da disposição.
+- `src/dashboard/DashboardGrid.tsx`: grade dos dashboards e gravação da disposição.
 - `src/dashboard/catalog.ts`: apps disponíveis em Add Apps e o tamanho com que cada um entra.
 - `src/dashboard/engine/`: motor da grade vindo do Lab (veja o README da pasta).
 - `src/dashboard/*.test.tsx`: fluxo da grade no App, com o armazenamento do navegador.

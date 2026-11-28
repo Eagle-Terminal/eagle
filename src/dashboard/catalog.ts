@@ -1,23 +1,23 @@
 import type { ComponentType } from 'react';
 import type { DashboardPanel } from '../workspace.ts';
 
-export type CatalogApp = {
-  kind: string;
-  name: string;
-  /** Tamanho de entrada, em colunas × linhas (valores de referência do README do motor). */
+export const APP_SECTIONS = ['CORE', 'VISUALIZATIONS', 'RESEARCH', 'JOURNAL', 'TOOLS'] as const;
+export type AppSection = typeof APP_SECTIONS[number];
+export type CatalogEntry = { kind: string; name: string; section: AppSection };
+
+export type CatalogApp = CatalogEntry & {
+  /** Tamanho de entrada em colunas × linhas. */
   w: number;
   h: number;
-  /** Conteúdo do painel. Sem ele, o painel mostra um espaço reservado. */
   Content?: ComponentType<{ panel: DashboardPanel }>;
 };
 
-/** Catálogo de Add Apps. Para um painel novo, acrescente uma entrada aqui; `kind` é o que fica salvo. */
 export const APP_CATALOG: CatalogApp[] = [
-  { kind: 'chart', name: 'Chart', w: 8, h: 8 },
-  { kind: 'watchlist', name: 'Watchlist', w: 6, h: 8 },
-  { kind: 'alerts', name: 'Alerts', w: 6, h: 6 },
+  { kind: 'chart', name: 'Chart', section: 'VISUALIZATIONS', w: 8, h: 8 },
+  { kind: 'watchlist', name: 'Watchlist', section: 'CORE', w: 6, h: 8 },
+  { kind: 'alerts', name: 'Alerts', section: 'TOOLS', w: 6, h: 6 },
 ];
 
-export function catalogApp(kind: string) {
-  return APP_CATALOG.find(app => app.kind === kind);
+export function appsWithCustomEntries(custom: CatalogEntry[] = []): CatalogApp[] {
+  return [...APP_CATALOG, ...custom.map(app => ({ ...app, w: 8, h: 8 }))];
 }

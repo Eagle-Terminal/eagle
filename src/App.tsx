@@ -95,7 +95,7 @@ export function App() {
     </header>
     <main className="workspace" aria-label={dashboard ? `Página ${dashboard.name}` : 'Eagle'}>
       {customDashboard && <DashboardGrid key={dashboard.id} dashboard={dashboard} apply={apply}
-        catalogAnchor={catalogAnchor} onCatalog={setCatalogAnchor} onToggleCatalog={toggleCatalog} />}
+        catalogAnchor={catalogAnchor} customApps={state.catalogApps} onCatalog={setCatalogAnchor} onToggleCatalog={toggleCatalog} />}
     </main>
     {warning && <div className="storage-warning" role="alert">{warning}</div>}
     {open && <WorkspaceMenu state={state} allItems={allItems} apply={apply} panel={panel} brand={brand} arrow={arrow} />}

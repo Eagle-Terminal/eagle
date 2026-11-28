@@ -1,8 +1,10 @@
-import { startTransition, useEffect, useLayoutEffect, useMemo, useOptimistic, useRef, useState, type MouseEvent } from 'react';
+import { startTransition, useMemo, useOptimistic, useState, type DragEvent, type MouseEvent } from 'react';
 import { AddAppsButton } from '../AddAppsButton.tsx';
 import type { ApplyAction } from '../useWorkspace.ts';
 import type { DashboardPanel, LocatedDashboard } from '../workspace.ts';
-import { APP_CATALOG, catalogApp, type CatalogApp } from './catalog.ts';
+import { AppsCatalog } from './AppsCatalog.tsx';
+import { appsWithCustomEntries } from './catalog.ts';
+import type { CatalogApp, CatalogEntry } from './catalog.ts';
 import { addPanel, GRID_PANEL_DRAG, newPanelPlacement, RESIZE_EDGES, useGridGestures, type ResizeEdge } from './engine/index.ts';
 
 const NO_PANELS: DashboardPanel[] = [];
@@ -11,26 +13,26 @@ const EDGE_LABELS: Record<ResizeEdge, string> = {
   ne: 'pelo canto superior direito', nw: 'pelo canto superior esquerdo', se: 'pelo canto inferior direito', sw: 'pelo canto inferior esquerdo',
 };
 
-const appName = (kind: string) => catalogApp(kind)?.name ?? kind;
-
-function PanelContent({ panel }: { panel: DashboardPanel }) {
-  const app = catalogApp(panel.kind);
+function PanelContent({ panel, app }: { panel: DashboardPanel; app?: CatalogApp }) {
   if (app?.Content) return <app.Content panel={panel} />;
   return <p className="grid-panel-placeholder">{app ? `${app.name} em construção` : `App "${panel.kind}" indisponível`}</p>;
 }
 
 /** Grade de painéis de um dashboard criado pelo usuário, com o catálogo de Add Apps. */
-export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onToggleCatalog }: {
+export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onToggleCatalog, customApps }: {
   dashboard: LocatedDashboard;
   apply: ApplyAction;
   catalogAnchor: HTMLElement | null;
+  customApps?: CatalogEntry[];
   onCatalog: (anchor: HTMLElement | null) => void;
   onToggleCatalog: (event: MouseEvent<HTMLButtonElement>) => void;
 }) {
   // Shows the new layout while the save waits for the storage lock, so the panel never jumps back.
   const [panels, showPanels] = useOptimistic(dashboard.panels ?? NO_PANELS);
   const [insertion, setInsertion] = useState<DashboardPanel>();
-  const catalog = useRef<HTMLDivElement>(null);
+  const apps = useMemo(() => appsWithCustomEntries(customApps), [customApps]);
+  const byKind = useMemo(() => new Map(apps.map(app => [app.kind, app])), [apps]);
+  const appName = (kind: string) => byKind.get(kind)?.name ?? kind;
   const catalogOpen = catalogAnchor !== null;
 
   const save = (next: DashboardPanel[]) => startTransition(async () => {
@@ -39,54 +41,29 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
   });
   const grid = useGridGestures({ panels, onChange: save, insertion });
   // Gestures only move the containers; the content elements stay the same, so the panels stay mounted.
-  const contents = useMemo(() => new Map(panels.map(panel => [panel.id, <PanelContent panel={panel} />])), [panels]);
+  const contents = useMemo(() => new Map(panels.map(panel => [panel.id, <PanelContent panel={panel} app={byKind.get(panel.kind)} />])), [panels, byKind]);
 
   function closeCatalog() {
-    if (catalog.current?.contains(document.activeElement)) {
-      const opener = catalogAnchor?.isConnected ? catalogAnchor : document.querySelector<HTMLElement>('.topbar-add-apps');
-      opener?.focus();
-    }
+    const opener = catalogAnchor?.isConnected ? catalogAnchor : document.querySelector<HTMLElement>('.topbar-add-apps');
+    opener?.focus();
     onCatalog(null);
   }
 
   function add(app: CatalogApp) {
     const { rect, split } = newPanelPlacement(panels, app.w, app.h);
     save(addPanel(panels, { id: crypto.randomUUID(), kind: app.kind, ...rect }, split));
-    closeCatalog();
   }
 
-  useLayoutEffect(() => {
-    const element = catalog.current;
-    if (!element || !catalogAnchor) return;
-    const anchor = catalogAnchor.getBoundingClientRect();
-    const left = anchor.left + anchor.width / 2 - element.offsetWidth / 2;
-    element.style.left = `${Math.max(8, Math.min(left, window.innerWidth - element.offsetWidth - 8))}px`;
-    element.style.top = `${anchor.bottom + 4}px`;
-    element.querySelector<HTMLButtonElement>('.apps-catalog-item')?.focus({ preventScroll: true });
-  }, [catalogAnchor]);
-
-  useEffect(() => {
-    if (!catalogOpen) return;
-    function onPointerDown(event: PointerEvent) {
-      const target = event.target;
-      if (target instanceof Element && !catalog.current?.contains(target) && !target.closest('.add-apps')) onCatalog(null);
-    }
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      event.preventDefault();
-      closeCatalog();
-    }
-    document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  });
+  function startCatalogDrag(event: DragEvent<HTMLButtonElement>, app: CatalogApp) {
+    const panel = { id: crypto.randomUUID(), kind: app.kind, x: 0, y: 0, w: app.w, h: app.h };
+    event.dataTransfer.setData(GRID_PANEL_DRAG, panel.id);
+    event.dataTransfer.effectAllowed = 'copy';
+    setInsertion(panel);
+  }
 
   return <>
     {/* The scrollable viewport sets the row height; the grid container must be its direct child. */}
-    <div className="dashboard-grid-viewport">
+    <div className="dashboard-grid-viewport" data-catalog-open={catalogOpen || undefined}>
       <section ref={grid.containerRef} className="dashboard-grid" aria-label={`Painéis de ${dashboard.name}`}
         data-gesture={grid.gesture} style={grid.containerStyle} {...grid.containerProps}>
         {!panels.length && !grid.adding && <div className="dashboard-grid-empty">
@@ -115,25 +92,8 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
           aria-hidden="true">{appName(grid.preview.rect.kind)}</div>}
       </section>
     </div>
-    {catalogOpen && <div ref={catalog} id="apps-catalog" className="apps-catalog" role="dialog" aria-label="Add Apps"
-      data-dragging={insertion ? true : undefined}>
-      <div className="section-heading"><h2>Apps</h2></div>
-      {APP_CATALOG.map(app => <button key={app.kind} type="button" className="apps-catalog-item" draggable
-        onClick={() => add(app)}
-        onDragStart={event => {
-          const panel = { id: crypto.randomUUID(), kind: app.kind, x: 0, y: 0, w: app.w, h: app.h };
-          event.dataTransfer.setData(GRID_PANEL_DRAG, panel.id);
-          event.dataTransfer.effectAllowed = 'copy';
-          setInsertion(panel);
-        }}
-        onDragEnd={event => {
-          setInsertion(undefined);
-          if (event.dataTransfer.dropEffect !== 'none') closeCatalog();
-        }}>
-        <span>{app.name}</span>
-        <span className="apps-catalog-size">{app.w}×{app.h}</span>
-      </button>)}
-      <p className="apps-catalog-hint">Clique para adicionar ou arraste até a grade.</p>
-    </div>}
+    {catalogOpen && <AppsCatalog apps={apps} dragging={insertion !== undefined} onAdd={add}
+      onCreate={app => apply({ type: 'create-catalog-app', app })} onClose={closeCatalog}
+      onDragStart={startCatalogDrag} onDragEnd={() => setInsertion(undefined)} />}
   </>;
 }
