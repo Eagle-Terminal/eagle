@@ -1,5 +1,5 @@
 import { Fragment } from 'react';
-import type { RefObject } from 'react';
+import type { MouseEvent, RefObject } from 'react';
 import { AddAppsButton } from './AddAppsButton.tsx';
 import { ActionMenu, contextMenuHandlers } from './ActionMenu.tsx';
 import type { MenuAnchor } from './ActionMenu.tsx';
@@ -83,9 +83,11 @@ export function NavigationActionMenu({ request, menuRef, onClose, onAction }: {
   </ActionMenu>;
 }
 
-export function TopbarTools({ showAddApps }: { showAddApps: boolean }) {
+export function TopbarTools({ showAddApps, catalogOpen, onAddApps }: {
+  showAddApps: boolean; catalogOpen: boolean; onAddApps: (event: MouseEvent<HTMLButtonElement>) => void;
+}) {
   return <div className="topbar-tools" role="group" aria-label="Controles da barra">
-    {showAddApps && <AddAppsButton placement="toolbar" />}
+    {showAddApps && <AddAppsButton placement="toolbar" expanded={catalogOpen} onOpen={onAddApps} />}
     <button type="button" className="topbar-tool topbar-alerts" aria-label="Alertas" title="Alertas" disabled>
       <svg viewBox="2.45 2.5 15.1 15.1" aria-hidden="true">
         <path d="M10 2.5a1 1 0 0 1 1 1v.3a4.7 4.7 0 0 1 3.7 4.6v1.8c0 1.4.6 2.6 1.6 3.5.3.3.1.8-.3.8H4c-.4 0-.6-.5-.3-.8 1-.9 1.6-2.1 1.6-3.5V8.4A4.7 4.7 0 0 1 9 3.8v-.3a1 1 0 0 1 1-1Zm-1.8 13.3h3.6a1.8 1.8 0 0 1-3.6 0Z" />

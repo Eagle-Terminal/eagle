@@ -297,3 +297,22 @@ test('invalid saved data is rejected, including missing dashboard references', (
   assert.equal(parseWorkspace(JSON.stringify({ ...screener(), folders: [] })), null);
   assert.equal(parseWorkspace(JSON.stringify({ ...screener(), folders: [null] })), null);
 });
+
+test('dashboard panels are saved on user dashboards, follow moves and are validated when restored', () => {
+  const chart = { id: 'p1', kind: 'chart', x: 0, y: 0, w: 8, h: 8 };
+  let state = reduce(screener(), { type: 'set-dashboard-panels', folderId: 'screener', id: 'd1', panels: [chart] });
+  assert.deepEqual(state.folders.find(folder => folder.id === 'screener')?.dashboards[0].panels, [chart]);
+  const classic = initialWorkspace().folders[0].dashboards[0];
+  assert.equal(reduce(state, { type: 'set-dashboard-panels', folderId: CLASSIC_FOLDER_ID, id: classic.id, panels: [chart] }), state);
+  for (const panels of [[{ ...chart, w: 0 }], [{ ...chart, x: 30 }], [{ ...chart, y: -1 }], [{ ...chart, kind: '' }], [chart, chart], [{ ...chart, x: 1.5 }]]) {
+    assert.equal(reduce(state, { type: 'set-dashboard-panels', folderId: 'screener', id: 'd1', panels }), state);
+  }
+  state = reduce(state, { type: 'move-dashboard', folderId: 'screener', id: 'd1', destinationId: null });
+  assert.deepEqual(state.looseDashboards[0].panels, [chart]);
+  // A saved layout taller than the grid keeps its height.
+  const tall = reduce(state, { type: 'set-dashboard-panels', folderId: null, id: 'd1', panels: [{ ...chart, y: 40 }] });
+  assert.deepEqual(parseWorkspace(JSON.stringify(tall)), tall);
+  const saved = JSON.parse(JSON.stringify(state));
+  saved.looseDashboards[0].panels = [{ ...chart, w: 'wide' }];
+  assert.equal(parseWorkspace(JSON.stringify(saved)), null);
+});

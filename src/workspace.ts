@@ -1,3 +1,5 @@
+import { DEFAULT_GRID } from './dashboard/engine/core.ts';
+
 export const CLASSIC_FOLDER_ID = 'eagle-classic';
 export const CLASSIC_FOLDER_NAME = 'Classic';
 
@@ -24,6 +26,8 @@ type DividerShape = 'line' | 'dot';
 type DashboardDivider = { dashboardId: string; side: 'left' | 'right'; shape?: DividerShape };
 export const BRAND_DIVIDER = { dashboardId: null, side: 'right' } as const;
 export type TopbarDivider = DashboardDivider | (typeof BRAND_DIVIDER & { shape?: DividerShape });
+/** Painel da grade de um dashboard, em células. `kind` aponta para um app do catálogo de Add Apps. */
+export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number };
 export type Dashboard = {
   id: string;
   name: string;
@@ -32,6 +36,7 @@ export type Dashboard = {
   generalBookmark?: boolean;
   generalBookmarkOrder?: number;
   separatorAfter?: boolean;
+  panels?: DashboardPanel[];
 };
 export type Folder = { id: string; name: string; dashboards: Dashboard[] };
 export type LocatedDashboard = Dashboard & { folderId: string | null; folderName?: string };
@@ -60,7 +65,8 @@ export type Action =
   | { type: 'toggle-dashboard-separator'; folderId: string | null; id: string }
   | { type: 'rename-dashboard'; folderId: string | null; id: string; name: string }
   | { type: 'move-dashboard'; folderId: string | null; id: string; destinationId: string | null }
-  | { type: 'delete-dashboard'; folderId: string | null; id: string };
+  | { type: 'delete-dashboard'; folderId: string | null; id: string }
+  | { type: 'set-dashboard-panels'; folderId: string | null; id: string; panels: DashboardPanel[] };
 
 export function initialWorkspace(): Workspace {
   return { version: 2, folders: [classicFolder()], looseDashboards: [], activeFolderId: null, activeDashboardId: null };
@@ -165,6 +171,17 @@ export const MAX_NAME_LENGTH = 80;
 export function hasName(items: { id: string; name: string }[], name: string, exceptId?: string) {
   const key = name.toLocaleLowerCase();
   return items.some(item => item.id !== exceptId && item.name.toLocaleLowerCase() === key);
+}
+
+// Rows are not capped: a saved layout taller than the grid keeps its height (see the engine README).
+function validPanels(panels: DashboardPanel[]) {
+  const ids = new Set<string>();
+  const cell = (value: number, min: number) => Number.isSafeInteger(value) && value >= min;
+  return Array.isArray(panels) && panels.every(panel => {
+    if (!panel || typeof panel.id !== 'string' || !panel.id || ids.has(panel.id) || typeof panel.kind !== 'string' || !panel.kind) return false;
+    ids.add(panel.id);
+    return cell(panel.x, 0) && cell(panel.y, 0) && cell(panel.w, 1) && cell(panel.h, 1) && panel.x + panel.w <= DEFAULT_GRID.columns;
+  });
 }
 
 function validName(name: string) {
@@ -285,7 +302,8 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
     case 'toggle-dashboard-separator':
     case 'rename-dashboard':
     case 'move-dashboard':
-    case 'delete-dashboard': {
+    case 'delete-dashboard':
+    case 'set-dashboard-panels': {
       const dashboards = dashboardGroup(state, action.folderId);
       const dashboard = dashboards?.find(item => item.id === action.id);
       if (!dashboards || !dashboard) return state;
@@ -301,6 +319,9 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
         return replace({ ...dashboard, [flag]: true, [order]: nextPinOrder(state) });
       }
       if (isClassicDashboard(dashboard.id)) return state;
+      if (action.type === 'set-dashboard-panels') {
+        return validPanels(action.panels) ? replace({ ...dashboard, panels: action.panels }) : state;
+      }
       if (action.type === 'toggle-dashboard-separator') {
         return replace({ ...dashboard, separatorAfter: !dashboard.separatorAfter });
       }
@@ -381,7 +402,8 @@ export function parseWorkspace(value: string): Workspace | null {
       validIdentity(item) && typeof item.bookmarked === 'boolean' &&
       validOrder(item.bookmarkOrder) && validOrder(item.generalBookmarkOrder) &&
       (item.generalBookmark === undefined || typeof item.generalBookmark === 'boolean') &&
-      (item.separatorAfter === undefined || typeof item.separatorAfter === 'boolean'),
+      (item.separatorAfter === undefined || typeof item.separatorAfter === 'boolean') &&
+      (item.panels === undefined || validPanels(item.panels)),
     );
     if (!validDashboards(state.looseDashboards)) return null;
     for (const folder of state.folders) {
