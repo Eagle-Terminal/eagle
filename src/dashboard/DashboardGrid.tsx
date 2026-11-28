@@ -3,6 +3,7 @@ import { AddAppsButton } from '../AddAppsButton.tsx';
 import type { ApplyAction } from '../useWorkspace.ts';
 import type { DashboardPanel, LocatedDashboard } from '../workspace.ts';
 import { AppsCatalog } from './AppsCatalog.tsx';
+import { PanelHeader } from './PanelHeader.tsx';
 import { appsWithCustomEntries } from './catalog.ts';
 import type { CatalogApp, CatalogEntry, CatalogPreferences } from './catalog.ts';
 import { addPanel, GRID_PANEL_DRAG, newPanelPlacement, RESIZE_EDGES, useGridGestures, type ResizeEdge } from './engine/index.ts';
@@ -66,21 +67,19 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
         </div>}
         {grid.items.map(({ panel, rect, state }) => {
           const app = byKind.get(panel.kind);
-          const title = app?.name ?? panel.kind;
+          const name = app?.name ?? panel.kind;
+          const title = panel.title ?? name;
+          const content = app ? `${title} em construção` : `App "${panel.kind}" indisponível`;
           return <article key={panel.id} className="grid-panel" aria-label={title} data-state={state} style={grid.position(rect)}>
-            <header className="grid-panel-header">
-              <button type="button" className="grid-panel-grip" aria-label={`Mover ${title}`} title="Arraste para mover · setas do teclado"
-                {...grid.moveHandleProps(panel.id)}>
-                <svg viewBox="0 0 10 14" width="8" height="12" aria-hidden="true">
-                  {[2, 7, 12].flatMap(y => [2.5, 7.5].map(x => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.2" />))}
-                </svg>
-              </button>
-              <h2>{title}</h2>
-              <button type="button" className="close-button grid-panel-remove" aria-label={`Remover ${title}`} title="Remover"
-                onClick={() => save(panels.filter(item => item.id !== panel.id))}>×</button>
-            </header>
+            <PanelHeader title={title} appName={name} content={content} move={grid.moveHandleProps(panel.id)}
+              onDelete={() => save(panels.filter(item => item.id !== panel.id))}
+              onRename={title => save(panels.map(item => {
+                if (item.id !== panel.id) return item;
+                const { title: _, ...rest } = item;
+                return title ? { ...rest, title } : rest;
+              }))} />
             <div className="grid-panel-content">
-              <p className="grid-panel-placeholder">{app ? `${title} em construção` : `App "${panel.kind}" indisponível`}</p>
+              <p className="grid-panel-placeholder">{content}</p>
             </div>
             {RESIZE_EDGES.map(edge => <button key={edge} type="button" className={`grid-panel-resize grid-panel-resize-${edge}`}
               aria-label={`Redimensionar ${title} ${EDGE_LABELS[edge]}`} {...grid.resizeHandleProps(panel.id, edge)} />)}

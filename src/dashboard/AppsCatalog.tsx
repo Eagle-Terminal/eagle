@@ -30,11 +30,11 @@ export function AppsCatalog({ apps, preferences, onAdd, onCreate, onDelete, onMo
   const [searchClosed, setSearchClosed] = useState<CatalogSection[]>([]);
   const [dragSource, setDragSource] = useState<CatalogPosition | null>(null);
   const [dropTarget, setDropTarget] = useState<CatalogDropTarget | null>(null);
-  const [creating, setCreating] = useState(false);
+  const [settings, setSettings] = useState<{ anchor: HTMLButtonElement; mode: 'menu' | 'create' } | null>(null);
   const [control, setControl] = useState<CatalogControl | null>(null);
   const closeMenu = useCallback(() => setControl(current => current?.action === 'menu' ? null : current), []);
   const search = useRef<HTMLInputElement>(null);
-  const createButton = useRef<HTMLButtonElement>(null);
+  const closeSettings = useCallback(() => setSettings(current => current?.mode === 'menu' ? null : current), []);
   const term = normalizeSearch(query);
   const words = term ? term.split(/\s+/) : [];
   const matchesSearch = (label: string) => {
@@ -59,12 +59,12 @@ export function AppsCatalog({ apps, preferences, onAdd, onCreate, onDelete, onMo
   }, [onClose]);
 
   function finishCreate(section?: AppSection) {
-    setCreating(false);
+    setSettings(null);
     if (section) {
       setQuery('');
       void onSetExpanded(section, true);
     }
-    createButton.current?.focus();
+    settings?.anchor.focus({ preventScroll: true });
   }
 
   function canDrop(section: CatalogSection, insertion?: CatalogInsertion) {
@@ -113,7 +113,20 @@ export function AppsCatalog({ apps, preferences, onAdd, onCreate, onDelete, onMo
         setControl(null);
         setSearchClosed([]);
       }} />
+      <button type="button" className="apps-settings-button" aria-label="Settings" title="Settings"
+        aria-haspopup="menu" aria-expanded={settings?.mode === 'menu'}
+        onClick={event => setSettings(settings?.mode === 'menu' ? null : { anchor: event.currentTarget, mode: 'menu' })}>
+        <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+          <path d="M12.5 2h-1a2 2 0 0 0-2 2v.2a2 2 0 0 1-1 1.7l-.4.2a2 2 0 0 1-2 0l-.2-.1a2 2 0 0 0-2.7.7l-.5.9a2 2 0 0 0 .7 2.7l.2.1a2 2 0 0 1 1 1.7v.5a2 2 0 0 1-1 1.7l-.2.1a2 2 0 0 0-.7 2.7l.5.9a2 2 0 0 0 2.7.7l.2-.1a2 2 0 0 1 2 0l.4.2a2 2 0 0 1 1 1.7v.2a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-.2a2 2 0 0 1 1-1.7l.4-.2a2 2 0 0 1 2 0l.2.1a2 2 0 0 0 2.7-.7l.5-.9a2 2 0 0 0-.7-2.7l-.2-.1a2 2 0 0 1-1-1.7v-.5a2 2 0 0 1 1-1.7l.2-.1a2 2 0 0 0 .7-2.7l-.5-.9a2 2 0 0 0-2.7-.7l-.2.1a2 2 0 0 1-2 0l-.4-.2a2 2 0 0 1-1-1.7V4a2 2 0 0 0-2-2Z" />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+      </button>
     </div>
+    {settings?.mode === 'menu' && <ActionMenu anchor={settings.anchor} alignEnd label="Add Apps settings" onClose={closeSettings}>
+      <button type="button" role="menuitem" tabIndex={-1}
+        onClick={() => setSettings({ ...settings, mode: 'create' })}>Criar caixa</button>
+    </ActionMenu>}
+    {settings?.mode === 'create' && <CreateCatalogApp onCreate={onCreate} onFinish={finishCreate} />}
     <div className="dropdown-content apps-catalog-sections">
       {groups.map(({ section, categoryMatches, matches }, index) => {
         const open = term ? !searchClosed.includes(section) : !preferences?.closed?.includes(section);
@@ -176,11 +189,6 @@ export function AppsCatalog({ apps, preferences, onAdd, onCreate, onDelete, onMo
         </section>;
       })}
       {term && !groups.some(group => group.categoryMatches || group.matches.length) && <p className="empty-list">Nenhuma aba encontrada.</p>}
-    </div>
-    <div className="apps-catalog-footer">
-      {creating && <CreateCatalogApp onCreate={onCreate} onFinish={finishCreate} />}
-      <button ref={createButton} type="button" className="section-heading apps-create-button" aria-expanded={creating}
-        onClick={() => setCreating(value => !value)}>＋ Criar caixa</button>
     </div>
   </aside>;
 }
