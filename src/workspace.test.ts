@@ -284,13 +284,14 @@ test('a version 1 workspace gains Home and keeps user pins and dividers', () => 
 
 test('version 2 replaces Classic while preserving custom dashboards and folder contents', () => {
   const marketsId = 'eagle-classic:markets';
+  const chart = { id: 'p1', kind: 'chart', x: 0, y: 0, w: 8, h: 8 };
   const legacy = {
     version: 2,
     folders: [
       { id: 'eagle-classic', name: 'Classic', dashboards: [
         { id: HOME_DASHBOARD_ID, name: 'Home', bookmarked: false, generalBookmark: true, generalBookmarkOrder: 2 },
         { id: marketsId, name: 'Markets', bookmarked: false },
-        { id: 'custom', name: 'Overview', bookmarked: false, generalBookmark: true, generalBookmarkOrder: 3 },
+        { id: 'custom', name: 'Overview', bookmarked: false, generalBookmark: true, generalBookmarkOrder: 3, panels: [chart] },
       ] },
       { id: 'my-research', name: 'research', dashboards: [{ id: 'report', name: 'Report', bookmarked: true }] },
     ],
@@ -304,6 +305,7 @@ test('version 2 replaces Classic while preserving custom dashboards and folder c
   assert.equal(upgraded.folders.find(folder => folder.id === 'my-research')?.dashboards[0].id, 'report');
   assert.equal(reduce(upgraded, { type: 'delete-folder', id: 'my-research' }), upgraded);
   assert.deepEqual(visibleDashboards(upgraded).map(item => item.id), [HOME_DASHBOARD_ID, 'custom']);
+  assert.deepEqual(upgraded.looseDashboards.find(item => item.id === 'custom')?.panels, [chart]);
   assert.deepEqual(upgraded.topbarDividers, [{ dashboardId: HOME_DASHBOARD_ID, side: 'right' }]);
   assert.equal(upgraded.activeFolderId, null);
   assert.equal(upgraded.activeDashboardId, null);
@@ -339,4 +341,23 @@ test('invalid saved data is rejected, including missing dashboard references', (
   assert.equal(parseWorkspace(JSON.stringify({ ...screener(), activeDashboardId: 'missing' })), null);
   assert.equal(parseWorkspace(JSON.stringify({ ...screener(), folders: [] })), null);
   assert.equal(parseWorkspace(JSON.stringify({ ...screener(), folders: [null] })), null);
+});
+
+test('dashboard panels are saved on user dashboards, follow moves and are validated when restored', () => {
+  const chart = { id: 'p1', kind: 'chart', x: 0, y: 0, w: 8, h: 8 };
+  let state = reduce(screener(), { type: 'set-dashboard-panels', folderId: 'screener', id: 'd1', panels: [chart] });
+  assert.deepEqual(state.folders.find(folder => folder.id === 'screener')?.dashboards[0].panels, [chart]);
+  assert.equal(reduce(state, { type: 'set-dashboard-panels', folderId: null, id: HOME_DASHBOARD_ID, panels: [chart] }), state);
+  for (const panels of [[{ ...chart, w: 0 }], [{ ...chart, x: 30 }], [{ ...chart, y: -1 }], [{ ...chart, kind: '' }], [chart, chart], [{ ...chart, x: 1.5 }]]) {
+    assert.equal(reduce(state, { type: 'set-dashboard-panels', folderId: 'screener', id: 'd1', panels }), state);
+  }
+  state = reduce(state, { type: 'move-dashboard', folderId: 'screener', id: 'd1', destinationId: null });
+  assert.deepEqual(state.looseDashboards.find(item => item.id === 'd1')?.panels, [chart]);
+  // A saved layout taller than the grid keeps its height.
+  const tall = reduce(state, { type: 'set-dashboard-panels', folderId: null, id: 'd1', panels: [{ ...chart, y: 40 }] });
+  assert.deepEqual(parseWorkspace(JSON.stringify(tall)), tall);
+  const saved = JSON.parse(JSON.stringify(state));
+  const dashboardIndex = state.looseDashboards.findIndex(item => item.id === 'd1');
+  saved.looseDashboards[dashboardIndex].panels = [{ ...chart, w: 'wide' }];
+  assert.equal(parseWorkspace(JSON.stringify(saved)), null);
 });

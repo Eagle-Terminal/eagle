@@ -1,0 +1,38 @@
+export const APP_SECTIONS = ['CORE', 'VISUALIZATIONS', 'RESEARCH', 'JOURNAL', 'TOOLS'] as const;
+export type AppSection = typeof APP_SECTIONS[number];
+export const CATALOG_SECTIONS = ['FAVORITES', ...APP_SECTIONS] as const;
+export type CatalogSection = typeof CATALOG_SECTIONS[number];
+export type CatalogInsertion = { kind: string; side: 'before' | 'after' };
+export type CatalogPreferences = {
+  closed?: CatalogSection[];
+  favorites?: string[];
+  sections?: Partial<Record<string, AppSection>>;
+  order?: Partial<Record<CatalogSection, string[]>>;
+};
+export type CatalogEntry = { kind: string; name: string; section: AppSection };
+
+export type CatalogApp = CatalogEntry & {
+  /** Tamanho de entrada em colunas × linhas. */
+  w: number;
+  h: number;
+};
+
+export const APP_CATALOG: CatalogApp[] = [
+  { kind: 'chart', name: 'Chart', section: 'VISUALIZATIONS', w: 8, h: 8 },
+  { kind: 'watchlist', name: 'Watchlist', section: 'CORE', w: 6, h: 8 },
+  { kind: 'alerts', name: 'Alerts', section: 'TOOLS', w: 6, h: 6 },
+];
+
+export function appsWithCustomEntries(custom: CatalogEntry[] = []): CatalogApp[] {
+  return [...APP_CATALOG, ...custom.map(app => ({ ...app, w: 8, h: 8 }))];
+}
+
+export function catalogSectionApps<T extends CatalogEntry>(apps: T[], section: CatalogSection, preferences?: CatalogPreferences) {
+  const entries = apps.filter(app => section === 'FAVORITES'
+    ? preferences?.favorites?.includes(app.kind)
+    : (preferences?.sections?.[app.kind] ?? app.section) === section);
+  const order = preferences?.order?.[section];
+  if (!order) return entries;
+  const positions = new Map(order.map((kind, index) => [kind, index]));
+  return entries.sort((a, b) => (positions.get(a.kind) ?? order.length) - (positions.get(b.kind) ?? order.length));
+}

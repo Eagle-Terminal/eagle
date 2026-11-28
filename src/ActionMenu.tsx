@@ -22,6 +22,19 @@ export function contextMenuHandlers(open: (anchor: MenuAnchor) => void): Pick<Bu
   };
 }
 
+export function MoreActionsButton({ label, expanded, onClick }: {
+  label: string;
+  expanded: boolean;
+  onClick: ButtonHTMLAttributes<HTMLButtonElement>['onClick'];
+}) {
+  return <button type="button" className="dashboard-more" aria-haspopup="menu" aria-expanded={expanded}
+    aria-label={label} title={label} onClick={onClick}>
+    <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+      <circle cx="3" cy="8" r="1.2" /><circle cx="8" cy="8" r="1.2" /><circle cx="13" cy="8" r="1.2" />
+    </svg>
+  </button>;
+}
+
 const menuButtons = 'button:not(:disabled)';
 
 export function ActionMenu({ anchor, point, alignEnd, menuRef, label, onClose, children }: MenuAnchor & {

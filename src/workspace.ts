@@ -1,3 +1,7 @@
+import { APP_CATALOG, APP_SECTIONS, CATALOG_SECTIONS, catalogSectionApps } from './dashboard/catalog.ts';
+import type { CatalogEntry, CatalogInsertion, CatalogPreferences, CatalogSection } from './dashboard/catalog.ts';
+import { DEFAULT_GRID } from './dashboard/engine/core.ts';
+
 const CLASSIC_FOLDER_ID = 'eagle-classic';
 const CLASSIC_FOLDER_NAME = 'Classic';
 const classicDashboards = ['Home', 'Markets', 'Journal', 'Themes', 'Research'];
@@ -31,6 +35,8 @@ type DividerShape = 'line' | 'dot';
 type DashboardDivider = { dashboardId: string; side: 'left' | 'right'; shape?: DividerShape };
 export const BRAND_DIVIDER = { dashboardId: null, side: 'right' } as const;
 export type TopbarDivider = DashboardDivider | (typeof BRAND_DIVIDER & { shape?: DividerShape });
+/** Painel da grade de um dashboard, em células. `kind` aponta para um app do catálogo de Add Apps. */
+export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number };
 export type Dashboard = {
   id: string;
   name: string;
@@ -39,6 +45,7 @@ export type Dashboard = {
   generalBookmark?: boolean;
   generalBookmarkOrder?: number;
   separatorAfter?: boolean;
+  panels?: DashboardPanel[];
 };
 export type Folder = { id: string; name: string; dashboards: Dashboard[] };
 export type LocatedDashboard = Dashboard & { folderId: string | null; folderName?: string };
@@ -46,6 +53,8 @@ export type Workspace = {
   version: 4;
   folders: Folder[];
   looseDashboards: Dashboard[];
+  catalogApps?: CatalogEntry[];
+  catalogPreferences?: CatalogPreferences;
   activeFolderId: string | null;
   activeDashboardId: string | null;
   brandDivider?: boolean;
@@ -54,6 +63,10 @@ export type Workspace = {
 };
 
 export type Action =
+  | { type: 'create-catalog-app'; app: CatalogEntry }
+  | { type: 'delete-catalog-app'; kind: string }
+  | { type: 'move-catalog-app'; kind: string; from: CatalogSection; to: CatalogSection; insertion?: CatalogInsertion }
+  | { type: 'set-catalog-section'; section: CatalogSection; expanded: boolean }
   | { type: 'add-topbar-divider'; divider: TopbarDivider }
   | { type: 'remove-topbar-divider'; dividers: TopbarDivider[] }
   | { type: 'set-topbar-divider-shape'; dividers: TopbarDivider[]; shape: DividerShape }
@@ -67,7 +80,8 @@ export type Action =
   | { type: 'toggle-dashboard-separator'; folderId: string | null; id: string }
   | { type: 'rename-dashboard'; folderId: string | null; id: string; name: string }
   | { type: 'move-dashboard'; folderId: string | null; id: string; destinationId: string | null }
-  | { type: 'delete-dashboard'; folderId: string | null; id: string };
+  | { type: 'delete-dashboard'; folderId: string | null; id: string }
+  | { type: 'set-dashboard-panels'; folderId: string | null; id: string; panels: DashboardPanel[] };
 
 export function initialWorkspace(): Workspace {
   return {
@@ -180,6 +194,36 @@ export function hasName(items: { id: string; name: string }[], name: string, exc
   return items.some(item => item.id !== exceptId && item.name.toLocaleLowerCase() === key);
 }
 
+// Rows are not capped: a saved layout taller than the grid keeps its height (see the engine README).
+function validPanels(panels: DashboardPanel[]) {
+  const ids = new Set<string>();
+  const cell = (value: number, min: number) => Number.isSafeInteger(value) && value >= min;
+  return Array.isArray(panels) && panels.every(panel => {
+    if (!panel || typeof panel.id !== 'string' || !panel.id || ids.has(panel.id) || typeof panel.kind !== 'string' || !panel.kind) return false;
+    ids.add(panel.id);
+    return cell(panel.x, 0) && cell(panel.y, 0) && cell(panel.w, 1) && cell(panel.h, 1) && panel.x + panel.w <= DEFAULT_GRID.columns;
+  });
+}
+
+function validCatalogEntry(app: CatalogEntry) {
+  return app && typeof app.kind === 'string' && app.kind.startsWith('custom:') && app.kind.length > 'custom:'.length &&
+    typeof app.name === 'string' && validName(app.name) && APP_SECTIONS.includes(app.section);
+}
+
+function validCatalogPreferences(preferences: CatalogPreferences, apps: CatalogEntry[]) {
+  if (!preferences || typeof preferences !== 'object' || Array.isArray(preferences)) return false;
+  const { closed, favorites, sections, order } = preferences;
+  const kinds = new Set([...APP_CATALOG, ...apps].map(app => app.kind));
+  return (closed === undefined || (Array.isArray(closed) && closed.every(section => CATALOG_SECTIONS.includes(section)))) &&
+    (favorites === undefined || (Array.isArray(favorites) && favorites.every(kind => kinds.has(kind)) &&
+      new Set(favorites).size === favorites.length)) &&
+    (sections === undefined || (sections !== null && typeof sections === 'object' && !Array.isArray(sections) &&
+      Object.entries(sections).every(([kind, section]) => kinds.has(kind) && section !== undefined && APP_SECTIONS.includes(section)))) &&
+    (order === undefined || (order !== null && typeof order === 'object' && !Array.isArray(order) &&
+      Object.entries(order).every(([section, items]) => CATALOG_SECTIONS.includes(section as CatalogSection) &&
+        Array.isArray(items) && items.every(kind => kinds.has(kind)) && new Set(items).size === items.length)));
+}
+
 function validName(name: string) {
   return name.trim().length > 0 && name.length <= MAX_NAME_LENGTH;
 }
@@ -225,6 +269,82 @@ function releaseFolderDashboards(looseDashboards: Dashboard[], folderDashboards:
 
 export function workspaceReducer(state: Workspace, action: Action): Workspace {
   switch (action.type) {
+    case 'create-catalog-app': {
+      const app = { ...action.app, name: action.app.name.trim() };
+      const saved = state.catalogApps ?? [];
+      const duplicate = [...APP_CATALOG, ...saved].some(item =>
+        item.kind === app.kind || item.name.toLocaleLowerCase() === app.name.toLocaleLowerCase());
+      return duplicate || !validCatalogEntry(app) ? state : { ...state, catalogApps: [...saved, app] };
+    }
+    case 'set-catalog-section': {
+      if (!CATALOG_SECTIONS.includes(action.section)) return state;
+      const preferences = state.catalogPreferences ?? {};
+      const closed = preferences.closed ?? [];
+      if (action.expanded === !closed.includes(action.section)) return state;
+      return {
+        ...state,
+        catalogPreferences: {
+          ...preferences,
+          closed: action.expanded ? closed.filter(section => section !== action.section) : [...closed, action.section],
+        },
+      };
+    }
+    case 'move-catalog-app': {
+      const { kind, from, to, insertion } = action;
+      if (!CATALOG_SECTIONS.includes(to) || (from === to && !insertion)) return state;
+      const apps = [...APP_CATALOG, ...(state.catalogApps ?? [])];
+      const app = apps.find(item => item.kind === kind);
+      if (!app) return state;
+      const preferences = state.catalogPreferences ?? {};
+      const favorites = preferences.favorites ?? [];
+      const currentSection = preferences.sections?.[kind] ?? app.section;
+      if (from === 'FAVORITES' ? !favorites.includes(kind) : from !== currentSection) return state;
+      let next = preferences;
+      if (from !== to) {
+        if (to === 'FAVORITES') {
+          if (favorites.includes(kind)) return state;
+          next = { ...preferences, favorites: [...favorites, kind] };
+        } else {
+          const sections = { ...preferences.sections };
+          if (to === app.section) delete sections[kind];
+          else sections[kind] = to;
+          next = { ...preferences, sections, favorites: from === 'FAVORITES' ? favorites.filter(item => item !== kind) : favorites };
+        }
+      }
+
+      if (insertion) {
+        const order = catalogSectionApps(apps, to, next).map(entry => entry.kind).filter(item => item !== kind);
+        const index = order.indexOf(insertion.kind);
+        if (index === -1) return state;
+        order.splice(index + (insertion.side === 'after' ? 1 : 0), 0, kind);
+        next = { ...next, order: { ...next.order, [to]: order } };
+      }
+      return { ...state, catalogPreferences: next };
+    }
+    case 'delete-catalog-app': {
+      const { kind } = action;
+      const apps = state.catalogApps;
+      if (!apps?.some(app => app.kind === kind)) return state;
+      function removePanels(dashboard: Dashboard): Dashboard {
+        if (!dashboard.panels?.some(panel => panel.kind === kind)) return dashboard;
+        return { ...dashboard, panels: dashboard.panels.filter(panel => panel.kind !== kind) };
+      }
+      return {
+        ...state,
+        catalogApps: apps.filter(app => app.kind !== kind),
+        ...(state.catalogPreferences && {
+          catalogPreferences: {
+            ...state.catalogPreferences,
+            favorites: state.catalogPreferences.favorites?.filter(item => item !== kind),
+            sections: Object.fromEntries(Object.entries(state.catalogPreferences.sections ?? {}).filter(([item]) => item !== kind)),
+            order: Object.fromEntries(Object.entries(state.catalogPreferences.order ?? {}).map(([section, items]) =>
+              [section, items.filter(item => item !== kind)])),
+          },
+        }),
+        looseDashboards: state.looseDashboards.map(removePanels),
+        folders: state.folders.map(folder => ({ ...folder, dashboards: folder.dashboards.map(removePanels) })),
+      };
+    }
     case 'add-topbar-divider': {
       const { divider } = action;
       if (divider.dashboardId === null) return state.brandDivider === false ? { ...state, brandDivider: true } : state;
@@ -298,7 +418,8 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
     case 'toggle-dashboard-separator':
     case 'rename-dashboard':
     case 'move-dashboard':
-    case 'delete-dashboard': {
+    case 'delete-dashboard':
+    case 'set-dashboard-panels': {
       const dashboards = dashboardGroup(state, action.folderId);
       const dashboard = dashboards?.find(item => item.id === action.id);
       if (!dashboards || !dashboard) return state;
@@ -314,6 +435,12 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
         return replace({ ...dashboard, [flag]: true, [order]: nextPinOrder(state) });
       }
       if (isFixedDashboard(dashboard.id)) return state;
+      if (action.type === 'set-dashboard-panels') {
+        if (!validPanels(action.panels)) return state;
+        const panels = action.panels.filter(panel =>
+          !panel.kind.startsWith('custom:') || state.catalogApps?.some(app => app.kind === panel.kind));
+        return replace({ ...dashboard, panels });
+      }
       if (action.type === 'toggle-dashboard-separator') {
         return replace({ ...dashboard, separatorAfter: !dashboard.separatorAfter });
       }
@@ -436,8 +563,14 @@ export function parseWorkspace(value: string): Workspace | null {
       validIdentity(item) && typeof item.bookmarked === 'boolean' &&
       validOrder(item.bookmarkOrder) && validOrder(item.generalBookmarkOrder) &&
       (item.generalBookmark === undefined || typeof item.generalBookmark === 'boolean') &&
-      (item.separatorAfter === undefined || typeof item.separatorAfter === 'boolean'),
+      (item.separatorAfter === undefined || typeof item.separatorAfter === 'boolean') &&
+      (item.panels === undefined || validPanels(item.panels)),
     );
+    if (state.catalogApps !== undefined &&
+      (!Array.isArray(state.catalogApps) || !state.catalogApps.every(validCatalogEntry) ||
+        new Set(state.catalogApps.map(app => app.kind)).size !== state.catalogApps.length)) return null;
+    if (state.catalogPreferences !== undefined &&
+      !validCatalogPreferences(state.catalogPreferences, state.catalogApps ?? [])) return null;
     if (!validDashboards(state.looseDashboards)) return null;
     for (const folder of state.folders) {
       if (!validIdentity(folder) || !validDashboards(folder.dashboards)) return null;

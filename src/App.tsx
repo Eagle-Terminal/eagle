@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { MouseEvent } from 'react';
 import { contextMenuHandlers } from './ActionMenu.tsx';
-import { AddAppsButton } from './AddAppsButton.tsx';
+import { DashboardGrid } from './dashboard/DashboardGrid.tsx';
 import { NavigationActionMenu, TopbarTools, TopNavigation } from './TopNavigation.tsx';
 import type { NavigationMenuRequest } from './TopNavigation.tsx';
 import { WorkspaceMenu } from './WorkspaceMenu.tsx';
@@ -12,6 +13,7 @@ export function App() {
   const { state, apply, warning } = useWorkspace();
   const [open, setOpen] = useState(false);
   const [menuRequest, setMenuRequest] = useState<NavigationMenuRequest | null>(null);
+  const [catalogAnchor, setCatalogAnchor] = useState<HTMLElement | null>(null);
   const brand = useRef<HTMLButtonElement>(null);
   const arrow = useRef<SVGSVGElement>(null);
   const nav = useRef<HTMLElement>(null);
@@ -24,6 +26,12 @@ export function App() {
   const customDashboard = dashboard !== undefined && !isFixedDashboard(dashboard.id);
   const brandMenu = state.brandDivider === false ? contextMenuHandlers(anchor => setMenuRequest({ ...anchor, kind: 'brand' })) : undefined;
   useEffect(() => { document.title = dashboard ? `${dashboard.name} · Eagle` : 'Eagle'; }, [dashboard?.name]);
+  useEffect(() => setCatalogAnchor(null), [state.activeDashboardId]);
+
+  function toggleCatalog(event: MouseEvent<HTMLButtonElement>) {
+    const anchor = event.currentTarget;
+    setCatalogAnchor(current => current ? null : anchor);
+  }
 
   const closeActionMenu = useCallback(() => setMenuRequest(null), []);
   const closeWorkspaceMenu = useCallback(() => {
@@ -83,10 +91,12 @@ export function App() {
         </svg>
       </button>
       <TopNavigation state={state} dashboardTabs={dashboardTabs} navRef={nav} apply={apply} onMenu={setMenuRequest} />
-      <TopbarTools showAddApps={customDashboard} />
+      <TopbarTools showAddApps={customDashboard} catalogOpen={catalogAnchor !== null} onAddApps={toggleCatalog} />
     </header>
-    <main className={customDashboard ? 'workspace workspace-empty' : 'workspace'} aria-label={dashboard ? `Página ${dashboard.name}` : 'Eagle'}>
-      {customDashboard && <AddAppsButton placement="empty-dashboard" />}
+    <main className="workspace" aria-label={dashboard ? `Página ${dashboard.name}` : 'Eagle'}>
+      {customDashboard && <DashboardGrid key={dashboard.id} dashboard={dashboard} apply={apply}
+        catalogAnchor={catalogAnchor} customApps={state.catalogApps} catalogPreferences={state.catalogPreferences}
+        onCatalog={setCatalogAnchor} onToggleCatalog={toggleCatalog} />}
     </main>
     {warning && <div className="storage-warning" role="alert">{warning}</div>}
     {open && <WorkspaceMenu state={state} allItems={allItems} apply={apply} panel={panel} brand={brand} arrow={arrow} />}

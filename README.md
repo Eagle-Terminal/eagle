@@ -24,8 +24,8 @@ npm run preview
 - Clique na águia, na marca EAGLE ou na seta cinza para abrir o dropdown de organização.
 - Home aparece como dashboard fixo na lista geral e pode ser aberto ou fixado na barra.
 - A barra começa com uma divisória após EAGLE. Clique em uma divisória para alternar entre linha e bolinha ou excluí-la. Use o botão direito na marca EAGLE para recolocar a divisória inicial ou em uma aba para inserir uma à esquerda ou à direita.
-- Os nomes dos dashboards aparecem em maiúsculas na barra. Alertas e o espaço da foto de perfil ficam à direita como controles visuais.
-- Em dashboards criados pelo usuário, ADD APPS aparece na barra e no centro da área vazia. Os botões de ADD APPS são visuais nesta etapa.
+- Os nomes dos dashboards aparecem em maiúsculas na barra. Alertas e Perfil abrem caixas compactas no estilo do menu Eagle.
+- Em dashboards criados pelo usuário, ADD APPS aparece na barra e no centro da área vazia e abre o catálogo de apps (veja Grade de painéis).
 - Folders fica acima de Dashboard. O `＋` abre o modo de edição com o campo para criar uma pasta. Nesse modo, clique no nome para renomear ou use o `×` para excluir. As pastas Markets, Research, Calendars e Journal são protegidas contra renomeação e exclusão.
 - O `＋` de Dashboard cria um dashboard solto ou o coloca na pasta selecionada. Ao excluir uma pasta, seus dashboards ficam soltos e mantêm os pins da lista geral. Em caso de nome repetido, o dashboard transferido recebe um número.
 - Escolher uma pasta filtra a lista e a barra mostra os dashboards fixados nela. Para voltar à lista completa, clique na pasta novamente ou use o botão de sair da pasta ao lado do título Dashboard.
@@ -36,9 +36,27 @@ npm run preview
 - Novos dashboards abrem sem pin. Nomes vazios ou repetidos no mesmo grupo não são aceitos.
 - Pastas, dashboards e pins são compartilhados entre abas do mesmo navegador e endereço. Cada aba mantém sua navegação, e ao recarregar o Eagle restaura a última página salva. A gravação usa Web Locks para evitar perda de dados entre abas e requer HTTPS ou o endereço local de desenvolvimento.
 
+## Grade de painéis
+
+Dashboards criados pelo usuário têm uma grade de 36 × 36 células, com o motor de `src/dashboard/engine/` (revisão `c8e3f9c` do Lab). Home continua sem grade.
+
+Para testar, rode `npm run dev`, abra o dropdown pela águia, crie um dashboard no `＋` de Dashboard e use ADD APPS.
+
+- **Add Apps** abre o catálogo fixo na lateral direita, abaixo da barra superior. Busque pelo nome ou abra as seções FAVORITES, CORE, VISUALIZATIONS, RESEARCH, JOURNAL e TOOLS. O navegador lembra quais seções foram fechadas. Arraste abas para cima ou para baixo de outra para mudar a ordem. Você também pode arrastar entre seções ou para FAVORITES para guardar um atalho. Use Criar caixa no rodapé para salvar uma aba no catálogo. Clique em um app para colocá-lo no primeiro vão livre (sem vão, ele divide o maior painel) ou arraste o app até a grade para escolher o lugar. Um destino inválido aparece tracejado em vermelho e soltar ali não cria nada.
+- **Mover** pela alça `⠿` do cabeçalho; os vizinhos cobertos saem do caminho e voltam quando a prévia se afasta. **Redimensionar** pelas quatro bordas e pelos quatro cantos. Com o foco numa alça, as setas movem ou redimensionam uma célula.
+- **Esc**, perda de foco da janela ou soltar fora da área visível cancelam o gesto sem gravar. O `×` do cabeçalho remove o painel.
+- A disposição completa é gravada no dashboard, junto ao restante do workspace (`eagle.workspace.v1`), ao concluir cada gesto válido. Recarregar restaura painéis, posições e tamanhos.
+- O catálogo padrão fica em `src/dashboard/catalog.ts`. Chart, Watchlist e Alerts usam os tamanhos de referência do motor e exibem espaços reservados.
+
+### Pendências
+
+- Conteúdo real dos painéis (watchlist, gráfico, alertas): hoje são espaços reservados.
+- Arrastar do catálogo usa o arrasto nativo do navegador, que não funciona em telas de toque. Em toque, use o clique.
+- Em larguras estreitas, cada coluna tem cerca de 10 px, e títulos de painéis pequenos aparecem truncados.
+
 ## Escopo desta etapa
 
-Os dashboards possuem uma área de conteúdo vazia, pronta para as próximas etapas. Esta versão não implementa gráficos, dados financeiros, autenticação ou os demais módulos do Eagle original.
+Os painéis da grade ainda não têm conteúdo. Esta versão não implementa gráficos, dados financeiros, autenticação ou os demais módulos do Eagle original.
 
 ## Estrutura
 
@@ -48,6 +66,11 @@ Os dashboards possuem uma área de conteúdo vazia, pronta para as próximas eta
 - `src/ActionMenu.tsx` e `src/WorkspaceForms.tsx`: menus e formulários usados pelo dropdown.
 - `src/useWorkspace.ts`: armazenamento local e atualização entre abas.
 - `src/useWorkspace.test.ts`: proteção dos dados salvos e falhas de gravação.
+- `src/dashboard/DashboardGrid.tsx`: grade dos dashboards e gravação da disposição.
+- `src/dashboard/catalog.ts`: apps disponíveis em Add Apps e o tamanho com que cada um entra.
+- `src/dashboard/engine/`: motor da grade vindo do Lab (veja o README da pasta).
+- `src/dashboard/*.test.tsx`: fluxo da grade no App, com o armazenamento do navegador.
+- `test/`: carregador de `.tsx` e DOM (jsdom) usados por `npm test`.
 - `src/styles.css`: visual e adaptação a telas menores.
 - `src/workspace.test.ts`: cenários de navegação, isolamento de pastas e persistência.
 - `public/assets/`: águia, marca e fonte servidas localmente.

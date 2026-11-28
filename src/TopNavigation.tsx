@@ -1,5 +1,5 @@
-import { Fragment } from 'react';
-import type { RefObject } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
+import type { MouseEvent, RefObject } from 'react';
 import { AddAppsButton } from './AddAppsButton.tsx';
 import { ActionMenu, contextMenuHandlers } from './ActionMenu.tsx';
 import type { MenuAnchor } from './ActionMenu.tsx';
@@ -83,19 +83,67 @@ export function NavigationActionMenu({ request, menuRef, onClose, onAction }: {
   </ActionMenu>;
 }
 
-export function TopbarTools({ showAddApps }: { showAddApps: boolean }) {
+type TopbarDropdown = 'alerts' | 'profile';
+
+const topbarDropdowns = {
+  alerts: { label: 'Alertas', message: 'Nenhum alerta.' },
+  profile: { label: 'Perfil', message: 'Nenhum perfil conectado.' },
+};
+
+export function TopbarTools({ showAddApps, catalogOpen, onAddApps }: {
+  showAddApps: boolean; catalogOpen: boolean; onAddApps: (event: MouseEvent<HTMLButtonElement>) => void;
+}) {
+  const [active, setActive] = useState<{ kind: TopbarDropdown; anchor: HTMLButtonElement } | null>(null);
+  const panel = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!active) return;
+    panel.current?.focus({ preventScroll: true });
+
+    function pointerdown(event: PointerEvent) {
+      const target = event.target;
+      if (target instanceof Node && !panel.current?.contains(target) && !active?.anchor.contains(target)) setActive(null);
+    }
+    function keydown(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
+      active?.anchor.focus();
+      setActive(null);
+    }
+
+    document.addEventListener('pointerdown', pointerdown);
+    document.addEventListener('keydown', keydown, true);
+    return () => {
+      document.removeEventListener('pointerdown', pointerdown);
+      document.removeEventListener('keydown', keydown, true);
+    };
+  }, [active]);
+
+  function toggle(kind: TopbarDropdown, anchor: HTMLButtonElement) {
+    setActive(current => current?.kind === kind ? null : { kind, anchor });
+  }
+
   return <div className="topbar-tools" role="group" aria-label="Controles da barra">
-    {showAddApps && <AddAppsButton placement="toolbar" />}
-    <button type="button" className="topbar-tool topbar-alerts" aria-label="Alertas" title="Alertas" disabled>
+    {showAddApps && <AddAppsButton placement="toolbar" expanded={catalogOpen} onOpen={onAddApps} />}
+    <button type="button" className="topbar-tool topbar-alerts" aria-label="Alertas" title="Alertas"
+      aria-haspopup="dialog" aria-expanded={active?.kind === 'alerts'} aria-controls={active?.kind === 'alerts' ? 'topbar-dropdown' : undefined}
+      onClick={event => toggle('alerts', event.currentTarget)}>
       <svg viewBox="2.45 2.5 15.1 15.1" aria-hidden="true">
         <path d="M10 2.5a1 1 0 0 1 1 1v.3a4.7 4.7 0 0 1 3.7 4.6v1.8c0 1.4.6 2.6 1.6 3.5.3.3.1.8-.3.8H4c-.4 0-.6-.5-.3-.8 1-.9 1.6-2.1 1.6-3.5V8.4A4.7 4.7 0 0 1 9 3.8v-.3a1 1 0 0 1 1-1Zm-1.8 13.3h3.6a1.8 1.8 0 0 1-3.6 0Z" />
       </svg>
     </button>
-    <button type="button" className="topbar-tool topbar-profile" aria-label="Foto de perfil" title="Foto de perfil" disabled>
+    <button type="button" className="topbar-tool topbar-profile" aria-label="Foto de perfil" title="Foto de perfil"
+      aria-haspopup="dialog" aria-expanded={active?.kind === 'profile'} aria-controls={active?.kind === 'profile' ? 'topbar-dropdown' : undefined}
+      onClick={event => toggle('profile', event.currentTarget)}>
       <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
         <circle cx="10" cy="7" r="3" />
         <path d="M4.3 16a5.7 4.3 0 0 1 11.4 0" />
       </svg>
     </button>
+    {active && <div ref={panel} id="topbar-dropdown" className="workspace-dropdown topbar-dropdown" role="dialog"
+      aria-labelledby="topbar-dropdown-title" tabIndex={-1}>
+      <div className="section-heading"><h2 id="topbar-dropdown-title">{topbarDropdowns[active.kind].label}</h2></div>
+      <p className="empty-list">{topbarDropdowns[active.kind].message}</p>
+    </div>}
   </div>;
 }
