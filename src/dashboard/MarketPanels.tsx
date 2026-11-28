@@ -30,7 +30,7 @@ export function FundamentalsPanel({ symbol }: { symbol: string | null }) {
       })}</tbody>
     </table>
     <div className="market-metrics">{metrics.map((column, side) => <dl key={side}>
-      {column.map((label, index) => <div key={label}><dt>{label}</dt><dd>{values?.[side][index] ?? '—'}</dd></div>)}
+      {column.map((label, index) => <div key={label}><dt title={label}>{label}</dt><dd>{values?.[side][index] ?? '—'}</dd></div>)}
     </dl>)}</div>
     <footer>{symbol ? `${symbol} · Dados fictícios` : 'Selecione um ativo na Watchlist.'}</footer>
   </div>;
