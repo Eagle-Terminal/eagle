@@ -178,6 +178,49 @@ describe('grade do dashboard no Eagle', () => {
     assert.equal(item('CORE', 'Watchlist'), undefined);
   });
 
+  it('reordena abas acima ou abaixo de outra na mesma categoria e salva a ordem', async () => {
+    seed();
+    const workspace = JSON.parse(localStorage.getItem(storageKey)!) as Workspace;
+    workspace.catalogApps = [
+      { kind: 'custom:seasonality', name: 'Sazonalidade', section: 'CORE' },
+      { kind: 'custom:sentiment', name: 'Sentimento', section: 'CORE' },
+    ];
+    localStorage.setItem(storageKey, JSON.stringify(workspace));
+    await open();
+    await click(allByLabel('Add Apps')[0]);
+    const items = () => [...category('CORE').closest('section')!.querySelectorAll('.apps-catalog-item')];
+    const names = () => items().map(button => button.textContent);
+
+    async function moveSentiment(targetName: string, side: 'before' | 'after') {
+      const source = items().find(button => button.textContent === 'Sentimento')!;
+      const target = items().find(button => button.textContent === targetName)!.closest('.dashboard-row')!;
+      setBox(target, 200, 20);
+      const y = side === 'before' ? 3 : 16;
+      const transfer = dataTransfer();
+      await dispatch(source, dragEvent('dragstart', transfer));
+      const over = dragEvent('dragover', transfer, 5, y);
+      await dispatch(target, over);
+      assert.ok(over.defaultPrevented);
+      assert.equal(target.getAttribute('data-catalog-insertion'), side);
+      await dispatch(target, dragEvent('drop', transfer, 5, y));
+      assert.equal(target.getAttribute('data-catalog-insertion'), null);
+    }
+
+    assert.deepEqual(names(), ['Watchlist', 'Sazonalidade', 'Sentimento']);
+    await moveSentiment('Sazonalidade', 'before');
+    assert.deepEqual(names(), ['Watchlist', 'Sentimento', 'Sazonalidade']);
+    await moveSentiment('Watchlist', 'before');
+    assert.deepEqual(names(), ['Sentimento', 'Watchlist', 'Sazonalidade']);
+    await moveSentiment('Watchlist', 'after');
+    assert.deepEqual(names(), ['Watchlist', 'Sentimento', 'Sazonalidade']);
+    assert.equal(savedPanels(), undefined);
+
+    await cleanup();
+    await open();
+    await click(allByLabel('Add Apps')[0]);
+    assert.deepEqual(names(), ['Watchlist', 'Sentimento', 'Sazonalidade']);
+  });
+
   it('Alertas e Perfil abrem caixas compactas independentes do Add Apps', async () => {
     seed();
     await open();

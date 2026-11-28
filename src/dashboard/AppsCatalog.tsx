@@ -3,10 +3,11 @@ import type { DragEvent, FormEvent } from 'react';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
 import { DeleteForm } from '../WorkspaceForms.tsx';
 import { MAX_NAME_LENGTH } from '../workspace.ts';
-import { APP_SECTIONS, CATALOG_SECTIONS } from './catalog.ts';
-import type { AppSection, CatalogApp, CatalogEntry, CatalogPreferences, CatalogSection } from './catalog.ts';
+import { APP_SECTIONS, CATALOG_SECTIONS, catalogSectionApps } from './catalog.ts';
+import type { AppSection, CatalogApp, CatalogEntry, CatalogInsertion, CatalogPreferences, CatalogSection } from './catalog.ts';
 
 type CatalogPosition = { kind: string; section: CatalogSection };
+type CatalogDropTarget = { section: CatalogSection; insertion?: CatalogInsertion };
 type CatalogControl = CatalogPosition & { action: 'menu' | 'delete'; anchor: HTMLButtonElement };
 
 function normalizeSearch(value: string) {
@@ -19,7 +20,7 @@ export function AppsCatalog({ apps, preferences, onAdd, onCreate, onDelete, onMo
   onAdd: (app: CatalogApp) => void;
   onCreate: (app: CatalogEntry) => Promise<boolean>;
   onDelete: (kind: string) => Promise<boolean>;
-  onMove: (kind: string, from: CatalogSection, to: CatalogSection) => Promise<boolean>;
+  onMove: (kind: string, from: CatalogSection, to: CatalogSection, insertion?: CatalogInsertion) => Promise<boolean>;
   onSetExpanded: (section: CatalogSection, expanded: boolean) => Promise<boolean>;
   onDragStart: (event: DragEvent<HTMLButtonElement>, app: CatalogApp) => void;
   onDragEnd: () => void;
@@ -28,7 +29,7 @@ export function AppsCatalog({ apps, preferences, onAdd, onCreate, onDelete, onMo
   const [query, setQuery] = useState('');
   const [searchClosed, setSearchClosed] = useState<CatalogSection[]>([]);
   const [dragSource, setDragSource] = useState<CatalogPosition | null>(null);
-  const [dropTarget, setDropTarget] = useState<CatalogSection | null>(null);
+  const [dropTarget, setDropTarget] = useState<CatalogDropTarget | null>(null);
   const [creating, setCreating] = useState(false);
   const [control, setControl] = useState<CatalogControl | null>(null);
   const closeMenu = useCallback(() => setControl(current => current?.action === 'menu' ? null : current), []);
@@ -42,12 +43,7 @@ export function AppsCatalog({ apps, preferences, onAdd, onCreate, onDelete, onMo
   };
   const groups = CATALOG_SECTIONS.map(section => {
     const categoryMatches = matchesSearch(section);
-    const matches = apps.filter(app => {
-      const belongs = section === 'FAVORITES'
-        ? preferences?.favorites?.includes(app.kind)
-        : (preferences?.sections?.[app.kind] ?? app.section) === section;
-      return belongs && matchesSearch(`${section} ${app.name}`);
-    });
+    const matches = catalogSectionApps(apps, section, preferences).filter(app => matchesSearch(`${section} ${app.name}`));
     return { section, categoryMatches, matches };
   });
 
@@ -71,9 +67,36 @@ export function AppsCatalog({ apps, preferences, onAdd, onCreate, onDelete, onMo
     createButton.current?.focus();
   }
 
-  function canDrop(section: CatalogSection) {
-    return dragSource && dragSource.section !== section &&
-      (section !== 'FAVORITES' || !preferences?.favorites?.includes(dragSource.kind));
+  function canDrop(section: CatalogSection, insertion?: CatalogInsertion) {
+    if (!dragSource || insertion?.kind === dragSource.kind) return false;
+    if (dragSource.section === section) return insertion !== undefined;
+    return section !== 'FAVORITES' || !preferences?.favorites?.includes(dragSource.kind);
+  }
+
+  function rowInsertion(event: DragEvent<HTMLDivElement>, kind: string): CatalogInsertion {
+    const { top, height } = event.currentTarget.getBoundingClientRect();
+    return { kind, side: event.clientY < top + height / 2 ? 'before' : 'after' };
+  }
+
+  function previewDrop(event: DragEvent, section: CatalogSection, insertion?: CatalogInsertion) {
+    event.stopPropagation();
+    if (!canDrop(section, insertion)) {
+      if (dropTarget) setDropTarget(null);
+      return;
+    }
+    event.preventDefault();
+    event.dataTransfer.dropEffect = section === 'FAVORITES' && dragSource?.section !== section ? 'copy' : 'move';
+    if (dropTarget?.section !== section || dropTarget?.insertion?.kind !== insertion?.kind || dropTarget?.insertion?.side !== insertion?.side) {
+      setDropTarget({ section, insertion });
+    }
+  }
+
+  function completeDrop(event: DragEvent, section: CatalogSection, insertion?: CatalogInsertion) {
+    event.stopPropagation();
+    if (!dragSource || !canDrop(section, insertion)) return;
+    event.preventDefault();
+    void onMove(dragSource.kind, dragSource.section, section, insertion);
+    endDrag();
   }
 
   function endDrag() {
@@ -96,23 +119,14 @@ export function AppsCatalog({ apps, preferences, onAdd, onCreate, onDelete, onMo
         const open = term ? !searchClosed.includes(section) : !preferences?.closed?.includes(section);
         const itemsId = `apps-section-${index}`;
         if (term && !dragSource && !categoryMatches && matches.length === 0) return null;
-        return <section key={section} data-drop-target={dropTarget === section || undefined}
-          onDragOver={event => {
-            if (!canDrop(section)) return;
-            event.preventDefault();
-            event.dataTransfer.dropEffect = section === 'FAVORITES' ? 'copy' : 'move';
-            setDropTarget(section);
-          }}
+        const target = dropTarget?.section === section ? dropTarget : null;
+        return <section key={section} data-drop-target={target && !target.insertion ? true : undefined}
+          onDragOver={event => previewDrop(event, section)}
           onDragLeave={event => {
             if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
-            setDropTarget(current => current === section ? null : current);
+            setDropTarget(current => current?.section === section ? null : current);
           }}
-          onDrop={event => {
-            if (!dragSource || !canDrop(section)) return;
-            event.preventDefault();
-            void onMove(dragSource.kind, dragSource.section, section);
-            endDrag();
-          }}>
+          onDrop={event => completeDrop(event, section)}>
           <h2 className="section-heading apps-section-heading">
             <button type="button" aria-expanded={open} aria-controls={itemsId}
               onClick={() => {
@@ -131,7 +145,10 @@ export function AppsCatalog({ apps, preferences, onAdd, onCreate, onDelete, onMo
               const active = control?.kind === app.kind && control.section === section ? control : null;
               const menuOpen = active?.action === 'menu';
               return <Fragment key={app.kind}>
-                <div className="dashboard-row">
+                <div className="dashboard-row"
+                  data-catalog-insertion={target?.insertion?.kind === app.kind ? target.insertion.side : undefined}
+                  onDragOver={event => previewDrop(event, section, rowInsertion(event, app.kind))}
+                  onDrop={event => completeDrop(event, section, rowInsertion(event, app.kind))}>
                   <button type="button" className="dashboard-link apps-catalog-item" draggable
                     onClick={() => onAdd(app)} onDragStart={event => {
                       setDragSource({ kind: app.kind, section });

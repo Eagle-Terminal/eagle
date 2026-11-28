@@ -96,7 +96,7 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
     {catalogOpen && <AppsCatalog apps={apps} preferences={catalogPreferences} onAdd={add}
       onCreate={app => apply({ type: 'create-catalog-app', app })}
       onDelete={kind => apply({ type: 'delete-catalog-app', kind })} onClose={closeCatalog}
-      onMove={(kind, from, to) => apply({ type: 'move-catalog-app', kind, from, to })}
+      onMove={(kind, from, to, insertion) => apply({ type: 'move-catalog-app', kind, from, to, insertion })}
       onSetExpanded={(section, expanded) => apply({ type: 'set-catalog-section', section, expanded })}
       onDragStart={startCatalogDrag} onDragEnd={() => setInsertion(undefined)} />}
   </>;

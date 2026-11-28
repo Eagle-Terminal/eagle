@@ -117,7 +117,12 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .apps-section-heading button:focus-visible, .apps-create-button:focus-visible { outline-offset: -2px; }
 .apps-section-heading button[aria-expanded='false'] svg { transform: rotate(-90deg); }
 .apps-catalog-sections [data-drop-target] .apps-section-heading { box-shadow: inset 0 0 0 1px var(--gold); background: #302514; }
-.apps-catalog .apps-catalog-item { padding-inline-start: 15px; cursor: grab; }
+.apps-catalog :is(button, select) { cursor: default; }
+.apps-catalog .apps-catalog-item { padding-inline-start: 15px; }
+.apps-catalog [data-catalog-insertion] { position: relative; }
+.apps-catalog [data-catalog-insertion]::after { content: ''; position: absolute; z-index: 1; right: 0; left: 0; height: 1px; background: var(--gold); pointer-events: none; }
+.apps-catalog [data-catalog-insertion='before']::after { top: 0; }
+.apps-catalog [data-catalog-insertion='after']::after { bottom: 0; }
 .apps-catalog-item:hover, .apps-catalog-item:focus-visible { color: var(--gold); }
 .apps-catalog-item:focus-visible { outline-offset: -2px; }
 .apps-catalog .action-menu button:hover { background: none; }
