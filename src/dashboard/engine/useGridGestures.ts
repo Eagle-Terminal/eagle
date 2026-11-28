@@ -8,8 +8,6 @@ export const GRID_PANEL_DRAG = 'application/x-grid-panel'
 const FALLBACK_ROW_HEIGHT = 28
 /** Abaixo disso a grade deixa de caber na altura e passa a rolar. */
 const MIN_ROW_HEIGHT = 12
-/** Folga sob a última linha. */
-const END_GAP = 4
 /** Deslocamento mínimo, em px, para um toque na alça virar gesto. */
 const DRAG_THRESHOLD = 4
 
@@ -26,9 +24,9 @@ function edgeSpeed(pointer: number, start: number, end: number) {
   return Math.ceil((1 - distance / band) * 22) * (pointer - start < end - pointer ? -1 : 1)
 }
 
-type GridItemState = 'origin' | 'resize' | 'displaced'
+export type GridItemState = 'origin' | 'resize' | 'displaced'
 
-interface GridItem<T> {
+export interface GridItem<T> {
   panel: T
   /** Onde desenhar o painel agora (na prévia, a posição provisória). */
   rect: T
@@ -36,13 +34,15 @@ interface GridItem<T> {
   state?: GridItemState
 }
 
-interface UseGridGesturesOptions<T extends GridRect> {
+export interface UseGridGesturesOptions<T extends GridRect> {
   panels: T[]
   /** Recebe a disposição completa, uma vez, ao soltar um gesto válido (ou a cada passo de teclado). */
   onChange: (panels: T[]) => void
   disabled?: boolean
   /** Painel novo sendo arrastado do catálogo (arrasto nativo, `GRID_PANEL_DRAG`). */
   insertion?: T
+  /** Destino sugerido para um painel do catálogo (ponteiro ou foco sobre o item). */
+  suggestion?: T
   grid?: GridConfig
   /** Vão entre painéis, em px. */
   gap?: number
@@ -78,7 +78,7 @@ interface Preview<T> {
  * quando o ponteiro para perto da borda.
  */
 export function useGridGestures<T extends GridRect>({
-  panels, onChange, disabled = false, insertion, grid = DEFAULT_GRID, gap = 8, dragType = GRID_PANEL_DRAG,
+  panels, onChange, disabled = false, insertion, suggestion, grid = DEFAULT_GRID, gap = 8, dragType = GRID_PANEL_DRAG,
 }: UseGridGesturesOptions<T>) {
   const containerRef = useRef<HTMLElement>(null)
   const gesture = useRef<Gesture<T> | null>(null)
@@ -88,7 +88,7 @@ export function useGridGestures<T extends GridRect>({
   const [preview, setPreview] = useState<Preview<T> | null>(null)
   const [placement, setPlacement] = useState<{ id: string; target: T; layout: T[] | null } | null>(null)
   const rows = gridRows(panels, grid)
-  const rowHeight = viewportHeight ? Math.max(MIN_ROW_HEIGHT, (viewportHeight - END_GAP) / grid.rows) : FALLBACK_ROW_HEIGHT
+  const rowHeight = viewportHeight ? Math.max(MIN_ROW_HEIGHT, viewportHeight / grid.rows) : FALLBACK_ROW_HEIGHT
 
   useLayoutEffect(() => {
     const viewport = containerRef.current?.parentElement
@@ -205,7 +205,8 @@ export function useGridGestures<T extends GridRect>({
     const current = gesture.current
     if (!current || current.pointerId !== event.pointerId) return
     const viewport = containerRef.current?.parentElement?.getBoundingClientRect()
-    const outside = viewport && viewport.width > 0 && viewport.height > 0 && (
+    // Soltar fora da área visível descarta um movimento; o redimensionamento grava o tamanho já travado no limite.
+    const outside = current.kind === 'move' && viewport && viewport.width > 0 && viewport.height > 0 && (
       event.clientX < viewport.left || event.clientX > viewport.right || event.clientY < viewport.top || event.clientY > viewport.bottom
     )
     if (current.active && !outside) updatePreview(event.clientX, event.clientY)
@@ -249,7 +250,8 @@ export function useGridGestures<T extends GridRect>({
   const adding = insertion && placement?.id === insertion.id ? placement : null
   const displayed = preview?.layout ?? adding?.layout?.filter((box) => box.id !== adding.id) ?? panels
   const moving = preview?.kind === 'move'
-  const destination = moving ? preview.ghost ?? displayed.find((box) => box.id === preview.id) : adding?.target
+  const suggested = !disabled && !preview && !insertion ? suggestion : undefined
+  const destination = moving ? preview.ghost ?? displayed.find((box) => box.id === preview.id) : adding?.target ?? suggested
   const bottom = Math.max(rows, ...displayed.map((box) => box.y + box.h), destination ? destination.y + destination.h : 0)
 
   const items: GridItem<T>[] = displayed.map((box) => {
@@ -263,11 +265,11 @@ export function useGridGestures<T extends GridRect>({
     }
   })
 
-  /** Estilo absoluto de um retângulo da grade, com o vão entre painéis. */
+  /** Estilo absoluto de um retângulo da grade: metade do vão de cada lado, também no topo e no fim da grade. */
   const position = ({ x, y, w, h }: GridRect): CSSProperties => ({
     position: 'absolute',
     left: `calc(${x / grid.columns * 100}% + ${gap / 2}px)`,
-    top: y * rowHeight,
+    top: y * rowHeight + gap / 2,
     width: `calc(${w / grid.columns * 100}% - ${gap}px)`,
     height: h * rowHeight - gap,
   })
@@ -287,10 +289,10 @@ export function useGridGestures<T extends GridRect>({
       onDrop: (event: DragEvent<HTMLElement>) => drop(event, true),
     },
     /** Altura do contêiner e variáveis para desenhar a grade pontilhada (`--grid-columns`, `--grid-row`). */
-    containerStyle: { position: 'relative', height: bottom * rowHeight + END_GAP, '--grid-columns': grid.columns, '--grid-row': `${rowHeight}px` } as CSSProperties,
-    gesture: preview ? (moving ? 'move' : 'resize') : adding ? 'add' : undefined,
+    containerStyle: { position: 'relative', height: bottom * rowHeight, '--grid-columns': grid.columns, '--grid-row': `${rowHeight}px` } as CSSProperties,
+    gesture: preview ? (moving ? 'move' : 'resize') : adding ? 'add' : suggested ? 'suggest' : undefined,
     items,
-    /** Destino mostrado durante o gesto; `invalid` quando soltar não vai mudar nada. */
+    /** Destino mostrado durante o gesto ou a sugestão do catálogo; `invalid` quando soltar não vai mudar nada. */
     preview: destination ? { rect: destination, invalid: Boolean(preview?.ghost || (adding && !adding.layout)) } : undefined,
     /** Há um painel do catálogo sobre a grade. */
     adding: Boolean(adding),
@@ -311,3 +313,5 @@ export function useGridGestures<T extends GridRect>({
     }),
   }
 }
+
+export type GridGestures<T extends GridRect> = ReturnType<typeof useGridGestures<T>>
