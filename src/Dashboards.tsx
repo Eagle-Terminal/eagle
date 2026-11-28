@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { ActionMenu } from './ActionMenu.tsx';
 import { DeleteForm, NameForm } from './WorkspaceForms.tsx';
-import { CLASSIC_FOLDER_ID, CLASSIC_FOLDER_NAME, dashboardIsPinned, hasName, isClassicDashboard } from './workspace.ts';
+import { dashboardIsPinned, hasName, isFixedDashboard } from './workspace.ts';
 import type { Folder, LocatedDashboard, Workspace } from './workspace.ts';
 import type { ApplyAction } from './useWorkspace.ts';
 
@@ -81,7 +81,7 @@ function DashboardList({ state, dashboards, apply, sectionButton }: {
     const scope = state.activeFolderId !== null && state.activeFolderId === item.folderId ? 'folder' : 'general';
     const pinned = dashboardIsPinned(item, scope);
     const pinLabel = pinned ? `Desafixar ${item.name} da barra` : `Fixar ${item.name} na barra`;
-    const editable = !isClassicDashboard(item.id);
+    const editable = !isFixedDashboard(item.id);
     const active = editable && control?.id === item.id ? control : null;
     const menuOpen = active?.action === 'menu';
     function closeEditor(returnToRow: boolean) {
@@ -94,6 +94,7 @@ function DashboardList({ state, dashboards, apply, sectionButton }: {
       <div className="dashboard-row">
         <button type="button" className="dashboard-link" title={item.folderName ? `${item.name} · ${item.folderName}` : item.name}
           aria-current={current ? 'page' : undefined} onClick={() => apply({ type: 'select-dashboard', id: item.id })}>{item.name}</button>
+        {!editable && <span className="fixed-label">Fixo</span>}
         <button type="button" className="pin-button" aria-label={pinLabel} aria-pressed={pinned}
           title={`${pinLabel} (${scope === 'folder' ? 'pasta' : 'lista geral'})`} onClick={() => apply({ type: 'toggle-dashboard', ...target, scope })}><PinIcon /></button>
         {editable && <button type="button" className="dashboard-more" aria-haspopup="menu" aria-expanded={menuOpen}
@@ -122,33 +123,11 @@ function DashboardList({ state, dashboards, apply, sectionButton }: {
   });
 }
 
-function ClassicFolder({ state, dashboards, searching, apply }: {
-  state: Workspace; dashboards: LocatedDashboard[]; searching: boolean; apply: ApplyAction;
-}) {
-  const trigger = useRef<HTMLButtonElement>(null);
-  const [opened, setOpened] = useState(false);
-
-  return <div>
-    <button ref={trigger} type="button" className="classic-folder-button" id="classic-folder-button" aria-expanded={opened}
-      aria-controls="classic-dashboards" onClick={() => setOpened(value => !value)}>
-      {CLASSIC_FOLDER_NAME}<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
-        <path d="m4.5 3 3 3-3 3" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    </button>
-    <div id="classic-dashboards" className="classic-dashboards" role="group" aria-labelledby="classic-folder-button" hidden={!opened}>
-      <DashboardList state={state} dashboards={dashboards} apply={apply} sectionButton={trigger} />
-      {!dashboards.length && <p className="empty-list">{searching ? 'Nenhum dashboard encontrado.' : 'Nenhum dashboard criado.'}</p>}
-    </div>
-  </div>;
-}
-
-export function DashboardSection({ state, folder, dashboards, showClassic, searching, creating, apply, onToggleCreate, onFinishCreate, onLeaveFolder }: {
-  state: Workspace; folder: Folder | undefined; dashboards: LocatedDashboard[]; showClassic: boolean; searching: boolean; creating: boolean; apply: ApplyAction;
+export function DashboardSection({ state, folder, dashboards, searching, creating, apply, onToggleCreate, onFinishCreate, onLeaveFolder }: {
+  state: Workspace; folder: Folder | undefined; dashboards: LocatedDashboard[]; searching: boolean; creating: boolean; apply: ApplyAction;
   onToggleCreate: () => void; onFinishCreate: (saved: boolean) => void; onLeaveFolder: () => void;
 }) {
   const plus = useRef<HTMLButtonElement>(null);
-  const regularDashboards = dashboards.filter(item => item.folderId !== CLASSIC_FOLDER_ID);
-  const showEmptyList = !regularDashboards.length && !showClassic;
   return <section aria-labelledby="dashboards-heading">
     <div className="section-heading">
       <h2 id="dashboards-heading">Dashboard</h2>
@@ -158,11 +137,10 @@ export function DashboardSection({ state, folder, dashboards, showClassic, searc
       }}>{folder.name}<span aria-hidden="true"> ×</span></button>}
       <button ref={plus} type="button" className="section-plus" aria-label="Criar dashboard" title="Criar dashboard" aria-expanded={creating} onClick={onToggleCreate}>＋</button>
     </div>
-    {showClassic && <ClassicFolder state={state} dashboards={dashboards.filter(item => item.folderId === CLASSIC_FOLDER_ID)} searching={searching} apply={apply} />}
     {creating && <NameForm noun="dashboard" items={folder?.dashboards ?? state.looseDashboards}
       onSave={name => apply({ type: 'create-dashboard', folderId: folder?.id ?? null, name, id: crypto.randomUUID() })}
       onClose={saved => { onFinishCreate(saved); plus.current?.focus(); }} />}
-    <DashboardList key={folder ? `folder:${folder.id}` : 'root'} state={state} dashboards={regularDashboards} apply={apply} sectionButton={plus} />
-    {showEmptyList && <p className="empty-list">{searching ? 'Nenhum dashboard encontrado.' : 'Nenhum dashboard criado.'}</p>}
+    <DashboardList key={folder ? `folder:${folder.id}` : 'root'} state={state} dashboards={dashboards} apply={apply} sectionButton={plus} />
+    {!dashboards.length && <p className="empty-list">{searching ? 'Nenhum dashboard encontrado.' : 'Nenhum dashboard criado.'}</p>}
   </section>;
 }

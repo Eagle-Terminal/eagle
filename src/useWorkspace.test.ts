@@ -27,7 +27,7 @@ function mockStorage(t: TestContext, saved: string | null, blockWrites = false) 
 
 for (const [description, saved] of [
   ['malformed JSON', '{invalid'],
-  ['a newer format', JSON.stringify({ ...initialWorkspace(), version: 3 })],
+  ['a newer format', JSON.stringify({ ...initialWorkspace(), version: 4 })],
 ]) {
   test(`an edit preserves saved data with ${description}`, t => {
     const storage = mockStorage(t, saved);

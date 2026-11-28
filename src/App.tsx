@@ -5,7 +5,7 @@ import { NavigationActionMenu, TopbarTools, TopNavigation } from './TopNavigatio
 import type { NavigationMenuRequest } from './TopNavigation.tsx';
 import { WorkspaceMenu } from './WorkspaceMenu.tsx';
 import { useWorkspace } from './useWorkspace.ts';
-import { allDashboards, isClassicDashboard, visibleDashboards } from './workspace.ts';
+import { allDashboards, isFixedDashboard, visibleDashboards } from './workspace.ts';
 import type { Action } from './workspace.ts';
 
 export function App() {
@@ -21,7 +21,7 @@ export function App() {
   const allItems = allDashboards(state);
   const dashboardTabs = visibleDashboards(state, allItems);
   const dashboard = allItems.find(item => item.id === state.activeDashboardId);
-  const customDashboard = dashboard !== undefined && !isClassicDashboard(dashboard.id);
+  const customDashboard = dashboard !== undefined && !isFixedDashboard(dashboard.id);
   const brandMenu = state.brandDivider === false ? contextMenuHandlers(anchor => setMenuRequest({ ...anchor, kind: 'brand' })) : undefined;
   useEffect(() => { document.title = dashboard ? `${dashboard.name} · Eagle` : 'Eagle'; }, [dashboard?.name]);
 
