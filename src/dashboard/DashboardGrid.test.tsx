@@ -8,13 +8,19 @@ import type { DashboardPanel, Workspace } from '../workspace.ts';
 // Grade de 1080 px: 30 px por coluna. Sem medir a área visível (jsdom), o passo vertical é de 28 px.
 const storageKey = 'eagle.workspace.v1';
 
+const dashboardId = 'grid-test';
+
 function seed(panels?: DashboardPanel[]) {
-  const dashboard = { id: 'grid-test', name: 'Grid Test', bookmarked: false, ...(panels ? { panels } : {}) };
-  const state: Workspace = { ...initialWorkspace(), looseDashboards: [dashboard], activeDashboardId: dashboard.id };
+  const dashboard = { id: dashboardId, name: 'Grid Test', bookmarked: false, ...(panels ? { panels } : {}) };
+  const initial = initialWorkspace();
+  const state: Workspace = { ...initial, looseDashboards: [...initial.looseDashboards, dashboard], activeDashboardId: dashboard.id };
   localStorage.setItem(storageKey, JSON.stringify(state));
 }
 
-const savedPanels = () => (JSON.parse(localStorage.getItem(storageKey)!) as Workspace).looseDashboards[0].panels;
+function savedPanels() {
+  const state = JSON.parse(localStorage.getItem(storageKey)!) as Workspace;
+  return state.looseDashboards.find(dashboard => dashboard.id === dashboardId)!.panels;
+}
 
 async function open() {
   await render(<App />);

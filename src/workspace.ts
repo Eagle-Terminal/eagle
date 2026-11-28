@@ -1,25 +1,32 @@
 import { DEFAULT_GRID } from './dashboard/engine/core.ts';
 
-export const CLASSIC_FOLDER_ID = 'eagle-classic';
-export const CLASSIC_FOLDER_NAME = 'Classic';
+const CLASSIC_FOLDER_ID = 'eagle-classic';
+const CLASSIC_FOLDER_NAME = 'Classic';
+const classicDashboards = ['Home', 'Markets', 'Journal', 'Themes', 'Research'];
+export const HOME_DASHBOARD_ID = classicDashboardId('Home');
 
-const classicDashboards = ['Home', 'Markets', 'Journal', 'Themes', 'Research']
-  .map(name => ({ id: classicDashboardId(name), name }));
+const marketsFolder = { id: 'eagle-folder:chart', name: 'Markets' };
+const fixedFolders = [
+  marketsFolder,
+  { id: 'eagle-folder:research', name: 'Research' },
+  { id: 'eagle-folder:calendars', name: 'Calendars' },
+  { id: 'eagle-folder:journal', name: 'Journal' },
+];
 
 function classicDashboardId(name: string) {
   return `${CLASSIC_FOLDER_ID}:${name.toLowerCase()}`;
 }
 
-export function isClassicDashboard(id: string) {
-  return classicDashboards.some(item => item.id === id);
+export function isFixedFolder(folder: Folder) {
+  return fixedFolders.some(item => item.name === folder.name);
 }
 
-function classicFolder(): Folder {
-  return {
-    id: CLASSIC_FOLDER_ID,
-    name: CLASSIC_FOLDER_NAME,
-    dashboards: classicDashboards.map(item => ({ ...item, bookmarked: false })),
-  };
+export function isFixedDashboard(id: string) {
+  return id === HOME_DASHBOARD_ID;
+}
+
+function homeDashboard(): Dashboard {
+  return { id: HOME_DASHBOARD_ID, name: 'Home', bookmarked: false };
 }
 
 type DividerShape = 'line' | 'dot';
@@ -41,7 +48,7 @@ export type Dashboard = {
 export type Folder = { id: string; name: string; dashboards: Dashboard[] };
 export type LocatedDashboard = Dashboard & { folderId: string | null; folderName?: string };
 export type Workspace = {
-  version: 2;
+  version: 4;
   folders: Folder[];
   looseDashboards: Dashboard[];
   activeFolderId: string | null;
@@ -69,7 +76,13 @@ export type Action =
   | { type: 'set-dashboard-panels'; folderId: string | null; id: string; panels: DashboardPanel[] };
 
 export function initialWorkspace(): Workspace {
-  return { version: 2, folders: [classicFolder()], looseDashboards: [], activeFolderId: null, activeDashboardId: null };
+  return {
+    version: 4,
+    folders: fixedFolders.map(folder => ({ ...folder, dashboards: [] })),
+    looseDashboards: [homeDashboard()],
+    activeFolderId: null,
+    activeDashboardId: null,
+  };
 }
 
 export function activeFolder(state: Workspace) {
@@ -275,15 +288,15 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       return { ...state, folders: [...state.folders, { id: action.id, name, dashboards: [] }], activeFolderId: action.id };
     }
     case 'rename-folder': {
-      if (action.id === CLASSIC_FOLDER_ID) return state;
+      const folder = state.folders.find(item => item.id === action.id);
+      if (!folder || isFixedFolder(folder)) return state;
       const name = action.name.trim();
-      if (!validName(name) || hasName(state.folders, name, action.id) || !state.folders.some(folder => folder.id === action.id)) return state;
+      if (!validName(name) || hasName(state.folders, name, action.id)) return state;
       return { ...state, folders: state.folders.map(folder => folder.id === action.id ? { ...folder, name } : folder) };
     }
     case 'delete-folder': {
-      if (action.id === CLASSIC_FOLDER_ID) return state;
       const folder = state.folders.find(item => item.id === action.id);
-      if (!folder) return state;
+      if (!folder || isFixedFolder(folder)) return state;
       return {
         ...state,
         folders: state.folders.filter(item => item.id !== action.id),
@@ -318,7 +331,7 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
         }
         return replace({ ...dashboard, [flag]: true, [order]: nextPinOrder(state) });
       }
-      if (isClassicDashboard(dashboard.id)) return state;
+      if (isFixedDashboard(dashboard.id)) return state;
       if (action.type === 'set-dashboard-panels') {
         return validPanels(action.panels) ? replace({ ...dashboard, panels: action.panels }) : state;
       }
@@ -364,7 +377,9 @@ type LegacyWorkspace = {
   topbarDividers?: { tab: { kind: 'standard' | 'dashboard'; id: string }; side: TopbarDivider['side'] }[];
 };
 
-function upgradeWorkspace(saved: LegacyWorkspace): Workspace | null {
+type PreviousWorkspace = Omit<Workspace, 'version'> & { version: 2 | 3 };
+
+function upgradeLegacyWorkspace(saved: LegacyWorkspace): PreviousWorkspace | null {
   const { view, activeFolderId } = saved;
   if (!view || (view.kind !== 'dashboard' && view.kind !== 'standard' && view.kind !== 'folder')) return null;
   if (view.kind === 'folder' && (view.id !== activeFolderId || !saved.folders.some(folder => folder.id === view.id))) return null;
@@ -376,7 +391,11 @@ function upgradeWorkspace(saved: LegacyWorkspace): Workspace | null {
   }));
   return {
     version: 2,
-    folders: [...saved.folders, classicFolder()],
+    folders: [...saved.folders, {
+      id: CLASSIC_FOLDER_ID,
+      name: CLASSIC_FOLDER_NAME,
+      dashboards: classicDashboards.map(name => ({ id: classicDashboardId(name), name, bookmarked: false })),
+    }],
     looseDashboards: saved.looseDashboards === undefined ? [] : saved.looseDashboards,
     activeFolderId,
     activeDashboardId: view.kind === 'dashboard' ? view.id : null,
@@ -384,13 +403,49 @@ function upgradeWorkspace(saved: LegacyWorkspace): Workspace | null {
   };
 }
 
+function upgradeClassicWorkspace(state: PreviousWorkspace, classic: Folder): PreviousWorkspace {
+  const folders = state.folders.filter(folder => folder.id !== CLASSIC_FOLDER_ID);
+  const builtInFolders = fixedFolders.map(({ id, name }): Folder => {
+    const previousName = id === marketsFolder.id ? 'Gráfico' : name;
+    const existing = folders.find(folder => folder.name.toLocaleLowerCase() === previousName.toLocaleLowerCase());
+    return existing ? { ...existing, name: previousName } : { id, name: previousName, dashboards: [] };
+  });
+  const previousHome = classic.dashboards.find(item => isFixedDashboard(item.id));
+  const home = previousHome ? { ...dashboardWithoutFolder(previousHome), name: 'Home' } : homeDashboard();
+  const classicIds = new Set(classicDashboards.map(classicDashboardId));
+  const customDashboards = classic.dashboards.filter(item => !classicIds.has(item.id));
+  const removedIds = new Set([...classicIds].filter(id => !isFixedDashboard(id)));
+  return {
+    ...state,
+    version: 3,
+    folders: [...builtInFolders, ...folders.filter(folder => !builtInFolders.some(item => item.id === folder.id))],
+    looseDashboards: [home, ...state.looseDashboards, ...releaseFolderDashboards([home, ...state.looseDashboards], customDashboards)],
+    activeFolderId: state.activeFolderId === CLASSIC_FOLDER_ID ? null : state.activeFolderId,
+    activeDashboardId: state.activeDashboardId !== null && removedIds.has(state.activeDashboardId) ? null : state.activeDashboardId,
+    ...(state.topbarDividers && { topbarDividers: state.topbarDividers.filter(divider => !removedIds.has(divider.dashboardId)) }),
+  };
+}
+
+function renameChartFolder(state: PreviousWorkspace): Workspace {
+  const folders = state.folders.map(folder => {
+    if (folder.name === 'Gráfico') return { ...folder, name: marketsFolder.name };
+    if (folder.name.toLocaleLowerCase() !== marketsFolder.name.toLocaleLowerCase()) return folder;
+    // Preserve a custom folder with the same name, including its dashboards and saved references.
+    let suffix = 2;
+    let name = `${marketsFolder.name} (${suffix})`;
+    while (hasName(state.folders, name)) name = `${marketsFolder.name} (${++suffix})`;
+    return { ...folder, name };
+  });
+  return { ...state, version: 4, folders };
+}
+
 // Validate persisted data before it can become navigation state.
 export function parseWorkspace(value: string): Workspace | null {
   try {
-    const saved = JSON.parse(value) as Workspace | LegacyWorkspace | null;
+    const saved = JSON.parse(value) as Workspace | PreviousWorkspace | LegacyWorkspace | null;
     if (!Array.isArray(saved?.folders)) return null;
-    const state = saved.version === 1 ? upgradeWorkspace(saved) : saved;
-    if (state?.version !== 2 || !state.folders.some(folder => folder?.id === CLASSIC_FOLDER_ID && folder.name === CLASSIC_FOLDER_NAME)) return null;
+    const state = saved.version === 1 ? upgradeLegacyWorkspace(saved) : saved;
+    if (state?.version !== 2 && state?.version !== 3 && state?.version !== 4) return null;
     const ids = new Set<string>();
     const validIdentity = (item: { id: string; name: string }) => {
       if (!item || typeof item.id !== 'string' || !item.id || ids.has(item.id) || typeof item.name !== 'string' || !validName(item.name)) return false;
@@ -417,6 +472,13 @@ export function parseWorkspace(value: string): Workspace | null {
     ))) return null;
     if (state.activeFolderId !== null && !state.folders.some(folder => folder.id === state.activeFolderId)) return null;
     if (state.activeDashboardId !== null && !hasDashboardId(state, state.activeDashboardId)) return null;
-    return state;
+    const classic = state.version === 2
+      ? state.folders.find(folder => folder.id === CLASSIC_FOLDER_ID && folder.name === CLASSIC_FOLDER_NAME)
+      : undefined;
+    if (state.version === 2 && !classic) return null;
+    const workspace = state.version === 4 ? state : renameChartFolder(classic ? upgradeClassicWorkspace(state, classic) : state);
+    if (!workspace.looseDashboards.some(item => isFixedDashboard(item.id) && item.name === 'Home') ||
+      !fixedFolders.every(item => workspace.folders.some(folder => folder.name === item.name))) return null;
+    return workspace;
   } catch { return null; }
 }
