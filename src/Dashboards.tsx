@@ -94,7 +94,6 @@ function DashboardList({ state, dashboards, apply, sectionButton }: {
       <div className="dashboard-row">
         <button type="button" className="dashboard-link" title={item.folderName ? `${item.name} · ${item.folderName}` : item.name}
           aria-current={current ? 'page' : undefined} onClick={() => apply({ type: 'select-dashboard', id: item.id })}>{item.name}</button>
-        {!editable && <span className="fixed-label">Fixo</span>}
         <button type="button" className="pin-button" aria-label={pinLabel} aria-pressed={pinned}
           title={`${pinLabel} (${scope === 'folder' ? 'pasta' : 'lista geral'})`} onClick={() => apply({ type: 'toggle-dashboard', ...target, scope })}><PinIcon /></button>
         {editable && <button type="button" className="dashboard-more" aria-haspopup="menu" aria-expanded={menuOpen}

@@ -79,15 +79,13 @@ export function WorkspaceMenu({ state, allItems, apply, panel, brand, arrow }: {
         </div>
         {folders.length > 0 && <div className="folder-list">
           {folders.map((item, index) => {
-            const fixed = isFixedFolder(item);
-            const editable = editingFolders && !fixed;
+            const editable = editingFolders && !isFixedFolder(item);
             return <span className="folder-choice" key={item.id}>
               <button type="button" className={`folder-link${folder?.id === item.id ? ' is-selected' : ''}`} aria-pressed={editable ? undefined : folder?.id === item.id}
                 title={editable ? `Renomear pasta ${item.name}` : item.name} onClick={() => {
                   if (editable) setEditor({ kind: 'folder-name', id: item.id });
                   else selectFolder(item.id);
                 }}>{item.name}</button>
-              {fixed && <span className="fixed-label">Fixo</span>}
               {editable && <button type="button" className="folder-remove" aria-label={`Excluir pasta ${item.name}`} title={`Excluir pasta ${item.name}`}
                 aria-expanded={deletingFolder?.id === item.id}
                 onClick={event => setEditor({ kind: 'folder-delete', id: item.id, anchor: event.currentTarget })}>×</button>}

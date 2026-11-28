@@ -97,7 +97,6 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .folder-dot { flex: none; margin: 0 7px; color: #fff; font-size: 8px; }
 .folder-remove { flex: none; padding: 0 2px; border: 0; background: none; color: #888; font: 12px/12px Arial, sans-serif; }
 .folder-remove:hover, .folder-remove[aria-expanded='true'] { color: #eea28f; }
-.fixed-label { color: var(--muted); font-size: 10px; }
 .dashboard-row { display: flex; align-items: center; border-bottom: 1px solid #121212; }
 .dashboard-link { flex: 1; min-width: 0; padding: 4px 9px; border: 0; background: none; color: #fff; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font: 400 11px Arial, 'Segoe UI', system-ui, sans-serif; }
 .dashboard-link[aria-current='page'] { color: var(--gold); font-weight: 600; }

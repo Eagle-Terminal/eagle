@@ -26,7 +26,7 @@ npm run preview
 - A barra começa com uma divisória após EAGLE. Clique em uma divisória para alternar entre linha e bolinha ou excluí-la. Use o botão direito na marca EAGLE para recolocar a divisória inicial ou em uma aba para inserir uma à esquerda ou à direita.
 - Os nomes dos dashboards aparecem em maiúsculas na barra. Alertas e o espaço da foto de perfil ficam à direita como controles visuais.
 - Em dashboards criados pelo usuário, ADD APPS aparece na barra e no centro da área vazia. Os botões de ADD APPS são visuais nesta etapa.
-- Folders fica acima de Dashboard. O `＋` abre o modo de edição com o campo para criar uma pasta. Nesse modo, clique no nome para renomear ou use o `×` para excluir. As pastas Gráfico, Research, Calendars e Journal têm a marca Fixo e são protegidas contra renomeação e exclusão.
+- Folders fica acima de Dashboard. O `＋` abre o modo de edição com o campo para criar uma pasta. Nesse modo, clique no nome para renomear ou use o `×` para excluir. As pastas Markets, Research, Calendars e Journal são protegidas contra renomeação e exclusão.
 - O `＋` de Dashboard cria um dashboard solto ou o coloca na pasta selecionada. Ao excluir uma pasta, seus dashboards ficam soltos e mantêm os pins da lista geral. Em caso de nome repetido, o dashboard transferido recebe um número.
 - Escolher uma pasta filtra a lista e a barra mostra os dashboards fixados nela. Para voltar à lista completa, clique na pasta novamente ou use o botão de sair da pasta ao lado do título Dashboard.
 - **Search** procura por pastas e dashboards. Ao abrir um dashboard na lista geral, a barra mostra o dashboard aberto e os itens fixados nessa visão.

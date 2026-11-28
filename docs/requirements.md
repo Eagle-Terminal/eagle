@@ -16,7 +16,7 @@
 2. Folders e `＋` para entrar ou sair do modo de edição. A edição permite criar, renomear com um clique no nome e excluir com `×`.
 3. Dashboard e `＋` para criar na pasta selecionada ou sem pasta.
 4. Home aparece na lista geral como dashboard fixo.
-5. Gráfico, Research, Calendars e Journal aparecem como pastas fixas.
+5. Markets, Research, Calendars e Journal aparecem como pastas fixas.
 
 ## Navegação
 
