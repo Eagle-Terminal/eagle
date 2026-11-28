@@ -68,7 +68,7 @@ describe('grade do dashboard no Eagle', () => {
     assert.partialDeepStrictEqual(savedPanels(), [{ kind: 'chart' }, { kind: 'watchlist', x: 8, y: 0, w: 6, h: 8 }]);
   });
 
-  it('a busca abre resultados e caixas personalizadas podem ser excluídas pelo menu de ações', async () => {
+  it('a busca abre resultados e abas personalizadas podem ser excluídas pelo menu de ações', async () => {
     seed();
     let grid = await open();
     await click(allByLabel('Add Apps')[0]);
@@ -84,31 +84,36 @@ describe('grade do dashboard no Eagle', () => {
     assert.equal(category('TOOLS'), undefined);
 
     await click(catalog().querySelector('.apps-create-button'));
-    const name = byLabel('Nome da caixa') as HTMLInputElement;
-    setValue.call(name, 'Mapa do mercado');
+    const name = byLabel('Nome da aba') as HTMLInputElement;
+    setValue.call(name, 'Mapa de opções');
     await dispatch(name, new window.Event('input', { bubbles: true }));
-    const section = byLabel('Seção da caixa') as HTMLSelectElement;
+    const section = byLabel('Seção da aba') as HTMLSelectElement;
     section.value = 'RESEARCH';
     await dispatch(section, new window.Event('change', { bubbles: true }));
-    await click(byLabel('Criar caixa').querySelector('button[type=submit]'));
+    await click(byLabel('Criar aba').querySelector('button[type=submit]'));
     assert.equal(category('RESEARCH').getAttribute('aria-expanded'), 'true');
-    const added = [...catalog().querySelectorAll<HTMLButtonElement>('.apps-catalog-item')].find(item => item.textContent === 'Mapa do mercado')!;
+    const added = [...catalog().querySelectorAll<HTMLButtonElement>('.apps-catalog-item')].find(item => item.textContent === 'Mapa de opções')!;
     await click(added);
-    assert.equal(panelsIn(grid)[0].getAttribute('aria-label'), 'Mapa do mercado');
+    assert.equal(panelsIn(grid)[0].getAttribute('aria-label'), 'Mapa de opções');
 
     await cleanup();
     grid = await open();
-    assert.equal(panelsIn(grid)[0].getAttribute('aria-label'), 'Mapa do mercado');
+    assert.equal(panelsIn(grid)[0].getAttribute('aria-label'), 'Mapa de opções');
 
     await click(allByLabel('Add Apps')[0]);
     await catalogItem('Watchlist');
     assert.equal(allByLabel('Opções de Watchlist').length, 0);
-    if (category('RESEARCH').getAttribute('aria-expanded') !== 'true') await click(category('RESEARCH'));
-    const options = byLabel('Opções de Mapa do mercado');
+    if (category('RESEARCH').getAttribute('aria-expanded') === 'true') await click(category('RESEARCH'));
+    const freshSearch = document.getElementById('apps-search') as HTMLInputElement;
+    setValue.call(freshSearch, 'research opcoes');
+    await dispatch(freshSearch, new window.Event('input', { bubbles: true }));
+    assert.equal(category('RESEARCH').getAttribute('aria-expanded'), 'true');
+    assert.equal(category('CORE'), undefined);
+    const options = byLabel('Opções de Mapa de opções');
     await click(options);
-    const actions = () => byLabel('Ações de Mapa do mercado').querySelector('[role=menuitem]');
+    const actions = () => byLabel('Ações de Mapa de opções').querySelector('[role=menuitem]');
     await click(actions());
-    const confirmation = () => byLabel('Excluir Mapa do mercado');
+    const confirmation = () => byLabel('Excluir Mapa de opções');
     await click(confirmation().querySelector('button[type=button]'));
     assert.equal(document.activeElement, options);
     assert.equal(panelsIn(grid).length, 1);
@@ -116,13 +121,13 @@ describe('grade do dashboard no Eagle', () => {
     await click(options);
     await click(actions());
     await click(confirmation().querySelector('button[type=submit]'));
-    assert.equal(allByLabel('Opções de Mapa do mercado').length, 0);
+    assert.equal(allByLabel('Opções de Mapa de opções').length, 0);
     assert.equal(panelsIn(grid).length, 0);
     assert.deepEqual(savedPanels(), []);
     assert.deepEqual((JSON.parse(localStorage.getItem(storageKey)!) as Workspace).catalogApps, []);
   });
 
-  it('move caixas, salva atalhos em Favorites e restaura as seções abertas', async () => {
+  it('move abas, salva atalhos em Favorites e restaura as seções abertas', async () => {
     seed();
     await open();
     await click(allByLabel('Add Apps')[0]);

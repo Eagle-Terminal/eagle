@@ -9,6 +9,10 @@ import type { AppSection, CatalogApp, CatalogEntry, CatalogPreferences, CatalogS
 type CatalogPosition = { kind: string; section: CatalogSection };
 type CatalogControl = CatalogPosition & { action: 'menu' | 'delete'; anchor: HTMLButtonElement };
 
+function normalizeSearch(value: string) {
+  return value.normalize('NFD').replace(/\p{Diacritic}/gu, '').trim().toLocaleLowerCase();
+}
+
 export function AppsCatalog({ apps, preferences, onAdd, onCreate, onDelete, onMove, onSetExpanded, onDragStart, onDragEnd, onClose }: {
   apps: CatalogApp[];
   preferences?: CatalogPreferences;
@@ -30,7 +34,22 @@ export function AppsCatalog({ apps, preferences, onAdd, onCreate, onDelete, onMo
   const closeMenu = useCallback(() => setControl(current => current?.action === 'menu' ? null : current), []);
   const search = useRef<HTMLInputElement>(null);
   const createButton = useRef<HTMLButtonElement>(null);
-  const term = query.trim().toLocaleLowerCase();
+  const term = normalizeSearch(query);
+  const words = term ? term.split(/\s+/) : [];
+  const matchesSearch = (label: string) => {
+    const normalized = normalizeSearch(label);
+    return words.every(word => normalized.includes(word));
+  };
+  const groups = CATALOG_SECTIONS.map(section => {
+    const categoryMatches = matchesSearch(section);
+    const matches = apps.filter(app => {
+      const belongs = section === 'FAVORITES'
+        ? preferences?.favorites?.includes(app.kind)
+        : (preferences?.sections?.[app.kind] ?? app.section) === section;
+      return belongs && matchesSearch(`${section} ${app.name}`);
+    });
+    return { section, categoryMatches, matches };
+  });
 
   useEffect(() => { search.current?.focus({ preventScroll: true }); }, []);
   useEffect(() => {
@@ -73,14 +92,7 @@ export function AppsCatalog({ apps, preferences, onAdd, onCreate, onDelete, onMo
       }} />
     </div>
     <div className="dropdown-content apps-catalog-sections">
-      {CATALOG_SECTIONS.map((section, index) => {
-        const categoryMatches = section.toLocaleLowerCase().includes(term);
-        const matches = apps.filter(app => {
-          const belongs = section === 'FAVORITES'
-            ? preferences?.favorites?.includes(app.kind)
-            : (preferences?.sections?.[app.kind] ?? app.section) === section;
-          return belongs && (categoryMatches || app.name.toLocaleLowerCase().includes(term));
-        });
+      {groups.map(({ section, categoryMatches, matches }, index) => {
         const open = term ? !searchClosed.includes(section) : !preferences?.closed?.includes(section);
         const itemsId = `apps-section-${index}`;
         if (term && !dragSource && !categoryMatches && matches.length === 0) return null;
@@ -139,20 +151,19 @@ export function AppsCatalog({ apps, preferences, onAdd, onCreate, onDelete, onMo
                   onCancel={() => { setControl(null); active.anchor.focus(); }}
                   onConfirm={async () => { await onDelete(app.kind); setControl(null); search.current?.focus(); }}>
                   <p>Excluir “{app.name}”?</p>
-                  <p>A caixa também será removida dos dashboards em que foi adicionada.</p>
+                  <p>A aba também será removida dos dashboards em que foi adicionada.</p>
                 </DeleteForm>}
               </Fragment>;
             })}
           </div>
         </section>;
       })}
-      {term && !CATALOG_SECTIONS.some(section => section.toLocaleLowerCase().includes(term)) &&
-        !apps.some(app => app.name.toLocaleLowerCase().includes(term)) && <p className="empty-list">Nenhuma caixa encontrada.</p>}
+      {term && !groups.some(group => group.categoryMatches || group.matches.length) && <p className="empty-list">Nenhuma aba encontrada.</p>}
     </div>
     <div className="apps-catalog-footer">
       {creating && <CreateCatalogApp onCreate={onCreate} onFinish={finishCreate} />}
       <button ref={createButton} type="button" className="section-heading apps-create-button" aria-expanded={creating}
-        onClick={() => setCreating(value => !value)}>＋ Criar caixa</button>
+        onClick={() => setCreating(value => !value)}>＋ Criar aba</button>
     </div>
   </aside>;
 }
@@ -182,20 +193,20 @@ function CreateCatalogApp({ onCreate, onFinish }: {
     }
   }
 
-  return <form className="create-form" aria-label="Criar caixa" onSubmit={submit} onKeyDown={event => {
+  return <form className="create-form" aria-label="Criar aba" onSubmit={submit} onKeyDown={event => {
     if (event.key === 'Escape') {
       event.stopPropagation();
       onFinish();
     }
   }}>
     <div className="create-fields">
-      <input ref={input} aria-label="Nome da caixa" placeholder="Nome da caixa" maxLength={MAX_NAME_LENGTH} required value={name}
+      <input ref={input} aria-label="Nome da aba" placeholder="Nome da aba" maxLength={MAX_NAME_LENGTH} required value={name}
         onChange={event => { setName(event.target.value); setError(false); }} />
-      <select aria-label="Seção da caixa" value={section} onChange={event => setSection(event.target.value as AppSection)}>
+      <select aria-label="Seção da aba" value={section} onChange={event => setSection(event.target.value as AppSection)}>
         {APP_SECTIONS.map(item => <option key={item}>{item}</option>)}
       </select>
       <button type="submit" className="create-submit" disabled={saving || !name.trim()}>Criar</button>
     </div>
-    {error && <p className="form-error" role="alert">Já existe uma caixa com esse nome.</p>}
+    {error && <p className="form-error" role="alert">Já existe uma aba com esse nome.</p>}
   </form>;
 }
