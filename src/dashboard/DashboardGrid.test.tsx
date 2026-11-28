@@ -399,3 +399,58 @@ describe('grade do dashboard no Eagle', () => {
     assert.partialDeepStrictEqual(savedPanels(), [{ kind: 'chart', x: 0, y: 0, w: 12, h: 10 }, { kind: 'alerts', x: 12, y: 0, w: 6, h: 6 }]);
   });
 });
+
+describe('painéis de Markets', () => {
+  it('abre Markets com quatro caixas, lista apps e guarda pastas, ativos e notas', async () => {
+    const view = await render(<App />);
+    await click(byLabel('Abrir páginas e dashboards'));
+    const folder = document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!;
+    await click(folder);
+    const grid = byLabel('Painéis de Markets');
+    assert.deepEqual([...panelsIn(grid)].map(panel => panel.getAttribute('aria-label')), ['Fundamentos', 'Notes', 'Chart', 'Watchlist']);
+
+    await click(keylessButton('ORBX', grid));
+    assert.match(byLabel('Fundamentos', grid).textContent!, /ORBX · Dados fictícios/);
+    assert.match(byLabel('Chart', grid).textContent!, /ORBX · Gráfico em breve/);
+    await enterValue(byLabel('Anotações deste ativo', grid), 'Nota de teste');
+    await click(keylessButton('Salvar', byLabel('Notes', grid)));
+
+    await click(keylessButton('+ Novo', grid));
+    await enterValue(byLabel('Tipo', grid), 'folder');
+    await enterValue(byLabel('Nome', grid), 'Pesquisa');
+    await click(keylessButton('Salvar', byLabel('Configurar Watchlist', grid)));
+    await click(keylessButton('+ Novo', grid));
+    const destination = byLabel('Pasta da Watchlist', grid) as HTMLSelectElement;
+    assert.equal(destination.options[2].text, 'Pesquisa');
+    await enterValue(destination, destination.options[2].value);
+    await enterValue(byLabel('Nome', grid), 'Novas ideias');
+    await click(keylessButton('Salvar', byLabel('Configurar Watchlist', grid)));
+    await click(keylessButton('ADD', grid));
+    await enterValue(byLabel('Ticker', grid), 'ORBX');
+    await click(keylessButton('Adicionar', grid));
+
+    await click(byLabel('Add Apps', document.querySelector('.topbar')!));
+    for (const app of ['Fundamentos', 'Notes', 'Chart', 'Watchlist']) assert.ok(await catalogItem(app));
+    await view.unmount();
+
+    await render(<App />);
+    const restored = byLabel('Painéis de Markets');
+    assert.ok(keylessButton('Novas ideias', restored));
+    await click(keylessButton('Novas ideias', restored));
+    await click(keylessButton('ORBX', restored));
+    assert.equal((byLabel('Anotações deste ativo', restored) as HTMLTextAreaElement).value, 'Nota de teste');
+  });
+});
+
+function keylessButton(text: string, scope: Element) {
+  const button = [...scope.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent?.trim() === text ||
+    item.classList.contains('market-tree-name') && item.textContent?.slice(1).trim() === text);
+  assert.ok(button, `Botão não encontrado: ${text}`);
+  return button;
+}
+
+async function enterValue(element: Element, value: string) {
+  const prototype = Object.getPrototypeOf(element);
+  Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(element, value);
+  await dispatch(element, new window.Event(element.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+}

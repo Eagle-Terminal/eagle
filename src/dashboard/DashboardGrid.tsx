@@ -3,6 +3,10 @@ import { AddAppsButton } from '../AddAppsButton.tsx';
 import type { ApplyAction } from '../useWorkspace.ts';
 import type { DashboardPanel, LocatedDashboard } from '../workspace.ts';
 import { AppsCatalog } from './AppsCatalog.tsx';
+import { DEMO_MARKET } from './marketData.ts';
+import { FundamentalsPanel, NotesPanel } from './MarketPanels.tsx';
+import type { UpdateMarket } from './MarketPanels.tsx';
+import { WatchlistPanel } from './WatchlistPanel.tsx';
 import { PanelHeader } from './PanelHeader.tsx';
 import { appsWithCustomEntries } from './catalog.ts';
 import type { CatalogApp, CatalogEntry, CatalogPreferences } from './catalog.ts';
@@ -14,7 +18,7 @@ const EDGE_LABELS: Record<ResizeEdge, string> = {
   ne: 'pelo canto superior direito', nw: 'pelo canto superior esquerdo', se: 'pelo canto inferior direito', sw: 'pelo canto inferior esquerdo',
 };
 
-/** Grade de painéis de um dashboard criado pelo usuário, com o catálogo de Add Apps. */
+/** Grade de painéis e catálogo de Add Apps. */
 export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences }: {
   dashboard: LocatedDashboard;
   apply: ApplyAction;
@@ -26,6 +30,11 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
 }) {
   // Shows the new layout while the save waits for the storage lock, so the panel never jumps back.
   const [panels, showPanels] = useOptimistic(dashboard.panels ?? NO_PANELS);
+  const [symbol, setSymbol] = useState<string | null>(null);
+  const market = dashboard.marketData ?? DEMO_MARKET;
+  const updateMarket: UpdateMarket = update => apply({
+    type: 'update-market-data', folderId: dashboard.folderId, id: dashboard.id, update,
+  });
   const [insertion, setInsertion] = useState<DashboardPanel>();
   const apps = useMemo(() => appsWithCustomEntries(customApps), [customApps]);
   const byKind = useMemo(() => new Map(apps.map(app => [app.kind, app])), [apps]);
@@ -79,7 +88,10 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
                 return title ? { ...rest, title } : rest;
               }))} />
             <div className="grid-panel-content">
-              <p className="grid-panel-placeholder">{content}</p>
+              {panel.kind === 'fundamentals' ? <FundamentalsPanel symbol={symbol} />
+                : panel.kind === 'notes' ? <NotesPanel symbol={symbol} notes={market.notes} selectSymbol={setSymbol} update={updateMarket} />
+                : panel.kind === 'watchlist' ? <WatchlistPanel data={market} symbol={symbol} selectSymbol={setSymbol} update={updateMarket} />
+                : <p className="grid-panel-placeholder">{panel.kind === 'chart' && symbol ? `${symbol} · Gráfico em breve` : content}</p>}
             </div>
             {RESIZE_EDGES.map(edge => <button key={edge} type="button" className={`grid-panel-resize grid-panel-resize-${edge}`}
               aria-label={`Redimensionar ${title} ${EDGE_LABELS[edge]}`} {...grid.resizeHandleProps(panel.id, edge)} />)}
