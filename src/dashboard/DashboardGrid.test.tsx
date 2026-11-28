@@ -269,6 +269,57 @@ describe('grade do dashboard no Eagle', () => {
     assert.deepEqual(savedPanels(), [full]);
   });
 
+  it('abre as ações em inglês e movimenta apenas pelo espaço livre do cabeçalho', async t => {
+    const chart = { id: 'chart', kind: 'chart', x: 0, y: 0, w: 8, h: 8 };
+    seed([chart]);
+    let grid = await open();
+    const panel = byLabel('Chart', grid);
+    const title = panel.querySelector('h2')!;
+    const move = byLabel('Move Chart', panel);
+    assert.equal(move.textContent, '');
+    assert.equal(panel.querySelector('.grid-panel-grip, .grid-panel-remove'), null);
+
+    await pointer(title, 'pointerdown', 10, 10);
+    await pointer(title, 'pointermove', 80, 10);
+    await pointer(title, 'pointerup', 80, 10);
+    assert.deepEqual(savedPanels(), [chart]);
+
+    await pointer(move, 'pointerdown', 10, 10);
+    await pointer(move, 'pointermove', 70, 10);
+    await pointer(move, 'pointerup', 70, 10);
+    assert.deepEqual(savedPanels(), [{ ...chart, x: 2 }]);
+
+    async function action(title: string, label: string) {
+      await click(byLabel(`Options for ${title}`));
+      const items = [...byLabel(`Actions for ${title}`).querySelectorAll('[role=menuitem]')];
+      assert.deepEqual(items.map(item => item.textContent?.trim()), ['POP UP', 'Settings', 'Delete']);
+      return items.find(item => item.textContent?.trim() === label)!;
+    }
+
+    const popupDocument = document.implementation.createHTMLDocument();
+    const popUp = t.mock.method(window, 'open', () => ({ document: popupDocument, opener: window }));
+    await click(await action('Chart', 'POP UP'));
+    assert.equal(popUp.mock.callCount(), 1);
+    assert.equal(popupDocument.title, 'Chart');
+    assert.equal(popupDocument.querySelector('p')?.textContent, 'Chart em construção');
+
+    await click(await action('Chart', 'Settings'));
+    const name = byLabel('Panel name') as HTMLInputElement;
+    const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
+    setValue.call(name, 'Market Chart');
+    await dispatch(name, new window.Event('input', { bubbles: true }));
+    await click(byLabel('Settings').querySelector('button[type=submit]'));
+    assert.equal(savedPanels()?.[0].title, 'Market Chart');
+
+    await cleanup();
+    grid = await open();
+    assert.equal(byLabel('Market Chart', grid).querySelector('h2')?.textContent, 'Market Chart');
+
+    await click(await action('Market Chart', 'Delete'));
+    assert.equal(panelsIn(grid).length, 0);
+    assert.deepEqual(savedPanels(), []);
+  });
+
   it('move e redimensiona sem remontar o conteúdo; Esc preserva a disposição salva', async () => {
     const chart = { id: 'chart', kind: 'chart', x: 0, y: 0, w: 8, h: 8 };
     const list = { id: 'list', kind: 'watchlist', x: 8, y: 0, w: 6, h: 8 };
@@ -276,7 +327,7 @@ describe('grade do dashboard no Eagle', () => {
     const grid = await open();
     const saved = localStorage.getItem(storageKey);
     const content = byLabel('Chart', grid).querySelector('.grid-panel-placeholder');
-    const move = byLabel('Mover Chart');
+    const move = byLabel('Move Chart');
 
     await pointer(move, 'pointerdown', 10, 10);
     await pointer(move, 'pointermove', 10 + 30 * 8, 10);
@@ -311,7 +362,7 @@ describe('grade do dashboard no Eagle', () => {
       { id: 'alerts', kind: 'alerts', x: 14, y: 0, w: 22, h: 36 }]);
     const grid = await open();
     const saved = localStorage.getItem(storageKey);
-    const move = byLabel('Mover Chart');
+    const move = byLabel('Move Chart');
     await pointer(move, 'pointerdown', 10, 10);
     await pointer(move, 'pointermove', 10 + 30 * 3, 10);
     assert.ok(grid.querySelector('.grid-preview[data-invalid]'));

@@ -1,0 +1,128 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import type { KeyboardEvent, PointerEvent } from 'react';
+import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
+import { MAX_NAME_LENGTH } from '../workspace.ts';
+
+type PanelMove = {
+  onPointerDown: (event: PointerEvent<HTMLElement>) => void;
+  onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
+  'aria-disabled': boolean;
+};
+
+export function PanelHeader({ title, appName, content, move, onRename, onDelete }: {
+  title: string;
+  appName: string;
+  content: string;
+  move: PanelMove;
+  onRename: (title: string) => void;
+  onDelete: () => void;
+}) {
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const [settingsAnchor, setSettingsAnchor] = useState<HTMLButtonElement | null>(null);
+  const [popupBlocked, setPopupBlocked] = useState(false);
+
+  function openPopUp() {
+    const popup = window.open('', '_blank', 'popup,width=640,height=480');
+    setAnchor(null);
+    setPopupBlocked(!popup);
+    if (!popup) return;
+    popup.opener = null;
+    const { document } = popup;
+    document.title = title;
+    const heading = document.createElement('h1');
+    heading.textContent = title;
+    const body = document.createElement('p');
+    body.textContent = content;
+    document.body.style.cssText = 'margin:16px;background:#050505;color:#eaeaea;font:14px Arial,sans-serif';
+    document.body.replaceChildren(heading, body);
+  }
+
+  return <>
+    <header className="grid-panel-header" onPointerDown={event => {
+      if (event.target instanceof Element && !event.target.closest('h2, .dashboard-more')) move.onPointerDown(event);
+    }}>
+      <h2>{title}</h2>
+      <button type="button" className="grid-panel-move" aria-label={`Move ${title}`}
+        aria-disabled={move['aria-disabled']} onKeyDown={move.onKeyDown} />
+      <MoreActionsButton label={`Options for ${title}`} expanded={anchor !== null}
+        onClick={event => {
+          setPopupBlocked(false);
+          setAnchor(anchor ? null : event.currentTarget);
+        }} />
+    </header>
+    {anchor && <ActionMenu anchor={anchor} alignEnd label={`Actions for ${title}`} onClose={() => setAnchor(null)}>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={openPopUp}>
+        <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M9 3h6v6m0-6-7 7m5 1v4H3V5h4" /></svg>
+        POP UP
+      </button>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setSettingsAnchor(anchor); setAnchor(null); }}>
+        <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M3 5h12M3 9h12M3 13h12M6 3v4m6 0v4m-5 0v4" /></svg>
+        Settings
+      </button>
+      <button type="button" role="menuitem" tabIndex={-1} className="menu-delete" onClick={onDelete}>
+        <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M3 5h12M6 5V3h6v2M4 5l1 10h8l1-10M7 8v4m4-4v4" /></svg>
+        Delete
+      </button>
+    </ActionMenu>}
+    {settingsAnchor && <PanelSettings title={title} appName={appName} onSave={onRename} onClose={() => {
+      setSettingsAnchor(null);
+      settingsAnchor.focus({ preventScroll: true });
+    }} />}
+    {popupBlocked && <p className="panel-popup-warning" role="alert">Pop-up blocked by the browser.</p>}
+  </>;
+}
+
+function PanelSettings({ title, appName, onSave, onClose }: {
+  title: string;
+  appName: string;
+  onSave: (title: string) => void;
+  onClose: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const [name, setName] = useState(title);
+  const headingId = useId();
+
+  useEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    if (!element.open) {
+      if (typeof element.showModal === 'function') element.showModal();
+      else element.open = true;
+    }
+    input.current?.focus();
+  }, []);
+
+  function dismiss() {
+    const element = dialog.current;
+    if (element?.open) {
+      if (typeof element.close === 'function') element.close();
+      else element.open = false;
+    }
+    onClose();
+  }
+
+  return <dialog ref={dialog} className="panel-settings" aria-labelledby={headingId}
+    onCancel={event => { event.preventDefault(); dismiss(); }}>
+    <form className="create-form" aria-label="Settings" onSubmit={event => {
+      event.preventDefault();
+      const value = name.trim();
+      onSave(value === appName ? '' : value);
+      dismiss();
+    }} onKeyDown={event => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        dismiss();
+      }
+    }}>
+      <h2 id={headingId}>Settings</h2>
+      <div className="create-fields">
+        <input ref={input} aria-label="Panel name" placeholder={appName} maxLength={MAX_NAME_LENGTH} value={name}
+          onChange={event => setName(event.target.value)} />
+        <button type="submit" className="create-submit">Save</button>
+        <button type="button" className="create-submit" onClick={dismiss}>Cancel</button>
+      </div>
+    </form>
+  </dialog>;
+}

@@ -79,13 +79,15 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .grid-panel[data-state='origin'] { opacity: .35; border-style: dashed; border-color: #555; }
 .grid-panel[data-state='resize'] { border-color: var(--gold); }
 .grid-panel[data-state='displaced'] { border-color: #4b3e26; }
-.grid-panel-header { display: flex; flex: none; align-items: center; gap: 4px; height: 22px; padding: 0 3px 0 1px; border-bottom: 1px solid #1a1a1a; background: #0b0b0b; }
-.grid-panel-header h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; color: #eaeaeaeb; text-overflow: ellipsis; white-space: nowrap; font: 600 11.5px/1 'Roboto Condensed', 'Arial Narrow', sans-serif; letter-spacing: .045em; text-transform: uppercase; }
-.grid-panel-grip { display: grid; flex: none; place-items: center; width: 18px; height: 20px; padding: 0; border: 0; background: none; color: #6a6a6a; cursor: grab; touch-action: none; }
-.grid-panel-grip svg { fill: currentColor; }
-.grid-panel-grip:hover, .grid-panel-grip:focus-visible { color: var(--gold); }
-.grid-panel-grip:focus-visible, .grid-panel-remove:focus-visible { outline-offset: -2px; }
-.grid-panel-remove { width: 18px; height: 20px; color: #8a8a8a; }
+.grid-panel-header { display: flex; flex: none; align-items: center; gap: 4px; height: 22px; padding: 0 3px 0 6px; border-bottom: 1px solid #1a1a1a; background: #0b0b0b; cursor: grab; touch-action: none; user-select: none; }
+.grid-panel-header h2 { min-width: 0; margin: 0; overflow: hidden; color: #eaeaeaeb; text-overflow: ellipsis; white-space: nowrap; font: 600 11.5px/1 'Roboto Condensed', 'Arial Narrow', sans-serif; letter-spacing: .045em; text-transform: uppercase; cursor: default; }
+.grid-panel-move { flex: 1; min-width: 8px; height: 100%; padding: 0; border: 0; background: none; cursor: inherit; }
+.grid-panel-header .dashboard-more { cursor: default; }
+.grid-panel-move:focus-visible, .grid-panel-header .dashboard-more:focus-visible { outline-offset: -2px; }
+.panel-settings { width: 300px; max-width: calc(100vw - 24px); padding: 0; border: 1px solid #303030; border-radius: 2px; background: #050505; color: var(--text); font-size: 11px; }
+.panel-settings::backdrop { background: #0008; }
+.panel-settings h2 { margin: 0 0 8px; font-size: 12px; }
+.panel-popup-warning { position: absolute; bottom: 0; margin: 0; padding: 4px 6px; background: #12100b; color: var(--gold); font-size: 11px; }
 .grid-panel-content { flex: 1; min-height: 0; overflow: auto; }
 .grid-panel-placeholder { display: grid; place-items: center; height: 100%; margin: 0; padding: 6px; color: var(--muted); text-align: center; overflow-wrap: anywhere; font-size: 11px; }
 .grid-panel-resize { position: absolute; z-index: 1; padding: 0; border: 0; background: transparent; touch-action: none; }
