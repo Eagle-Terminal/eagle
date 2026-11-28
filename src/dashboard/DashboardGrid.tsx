@@ -13,11 +13,6 @@ const EDGE_LABELS: Record<ResizeEdge, string> = {
   ne: 'pelo canto superior direito', nw: 'pelo canto superior esquerdo', se: 'pelo canto inferior direito', sw: 'pelo canto inferior esquerdo',
 };
 
-function PanelContent({ panel, app }: { panel: DashboardPanel; app?: CatalogApp }) {
-  if (app?.Content) return <app.Content panel={panel} />;
-  return <p className="grid-panel-placeholder">{app ? `${app.name} em construção` : `App "${panel.kind}" indisponível`}</p>;
-}
-
 /** Grade de painéis de um dashboard criado pelo usuário, com o catálogo de Add Apps. */
 export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences }: {
   dashboard: LocatedDashboard;
@@ -41,8 +36,6 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
     await apply({ type: 'set-dashboard-panels', folderId: dashboard.folderId, id: dashboard.id, panels: next });
   });
   const grid = useGridGestures({ panels, onChange: save, insertion });
-  // Gestures only move the containers; the content elements stay the same, so the panels stay mounted.
-  const contents = useMemo(() => new Map(panels.map(panel => [panel.id, <PanelContent panel={panel} app={byKind.get(panel.kind)} />])), [panels, byKind]);
 
   function closeCatalog() {
     const opener = catalogAnchor?.isConnected ? catalogAnchor : document.querySelector<HTMLElement>('.topbar-add-apps');
@@ -71,7 +64,8 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
           <AddAppsButton placement="empty-dashboard" expanded={catalogOpen} onOpen={onToggleCatalog} />
         </div>}
         {grid.items.map(({ panel, rect, state }) => {
-          const title = appName(panel.kind);
+          const app = byKind.get(panel.kind);
+          const title = app?.name ?? panel.kind;
           return <article key={panel.id} className="grid-panel" aria-label={title} data-state={state} style={grid.position(rect)}>
             <header className="grid-panel-header">
               <button type="button" className="grid-panel-grip" aria-label={`Mover ${title}`} title="Arraste para mover · setas do teclado"
@@ -84,7 +78,9 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
               <button type="button" className="close-button grid-panel-remove" aria-label={`Remover ${title}`} title="Remover"
                 onClick={() => save(panels.filter(item => item.id !== panel.id))}>×</button>
             </header>
-            <div className="grid-panel-content">{contents.get(panel.id)}</div>
+            <div className="grid-panel-content">
+              <p className="grid-panel-placeholder">{app ? `${title} em construção` : `App "${panel.kind}" indisponível`}</p>
+            </div>
             {RESIZE_EDGES.map(edge => <button key={edge} type="button" className={`grid-panel-resize grid-panel-resize-${edge}`}
               aria-label={`Redimensionar ${title} ${EDGE_LABELS[edge]}`} {...grid.resizeHandleProps(panel.id, edge)} />)}
           </article>;

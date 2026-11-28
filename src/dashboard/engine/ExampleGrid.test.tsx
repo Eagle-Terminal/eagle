@@ -1,7 +1,39 @@
 import { byLabel, click, cleanup, key, pointer, render, setBox } from '../../../test/render.mjs';
 import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';
-import { ExampleGrid, type ExamplePanel } from './ExampleGrid.tsx';
+import { useState } from 'react';
+import { addPanel, newPanelPlacement } from './core.ts';
+import type { GridRect } from './core.ts';
+import { useGridGestures } from './useGridGestures.ts';
+
+type ExamplePanel = GridRect & { title: string };
+
+function GridFixture({ initial, onSave }: { initial: ExamplePanel[]; onSave: (panels: ExamplePanel[]) => void }) {
+  const [panels, setPanels] = useState(initial);
+  const save = (next: ExamplePanel[]) => {
+    setPanels(next);
+    onSave(next);
+  };
+  const grid = useGridGestures({ panels, onChange: save });
+
+  function add() {
+    const { rect, split } = newPanelPlacement(panels, 6, 6);
+    save(addPanel(panels, { id: crypto.randomUUID(), title: 'New app', ...rect }, split));
+  }
+
+  return <>
+    <button type="button" onClick={add}>Add app</button>
+    <div>
+      <section ref={grid.containerRef} aria-label="Grid" data-gesture={grid.gesture} style={grid.containerStyle} {...grid.containerProps}>
+        {grid.items.map(({ panel, state }) => <article key={panel.id} aria-label={panel.title} data-state={state}>
+          <button type="button" aria-label={`Move ${panel.title}`} {...grid.moveHandleProps(panel.id)} />
+          <button type="button" aria-label={`Resize ${panel.title} e`} {...grid.resizeHandleProps(panel.id, 'e')} />
+        </article>)}
+        {grid.preview && <div aria-hidden="true" data-invalid={grid.preview.invalid || undefined} />}
+      </section>
+    </div>
+  </>;
+}
 
 // Grade de 1080 px: 30 px por coluna. Sem medir a área visível, o passo vertical é de 28 px.
 const list: ExamplePanel = { id: 'list', title: 'List', x: 0, y: 0, w: 10, h: 36 };
@@ -9,7 +41,7 @@ const chart: ExamplePanel = { id: 'chart', title: 'Chart', x: 10, y: 0, w: 20, h
 
 async function setup(initial: ExamplePanel[]) {
   const onSave = mock.fn((_panels: ExamplePanel[]) => {});
-  const { container } = await render(<ExampleGrid initial={initial} onSave={onSave} />);
+  const { container } = await render(<GridFixture initial={initial} onSave={onSave} />);
   const grid = byLabel('Grid', container);
   setBox(grid, 1080, 1012);
   return { container, grid, onSave };
@@ -24,7 +56,7 @@ const addButton = (container: HTMLElement) => [...container.querySelectorAll('bu
 
 afterEach(cleanup);
 
-describe('motor da grade, pelo exemplo', () => {
+describe('gestos do motor da grade', () => {
   it('move pelo cabeçalho, mostra a prévia e grava uma vez ao soltar', async () => {
     const { grid, onSave } = await setup([list, chart]);
     const move = byLabel('Move Chart');

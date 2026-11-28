@@ -90,7 +90,7 @@ describe('grade do dashboard no Eagle', () => {
     const section = byLabel('Seção da aba') as HTMLSelectElement;
     section.value = 'RESEARCH';
     await dispatch(section, new window.Event('change', { bubbles: true }));
-    await click(byLabel('Criar aba').querySelector('button[type=submit]'));
+    await click(byLabel('Criar caixa').querySelector('button[type=submit]'));
     assert.equal(category('RESEARCH').getAttribute('aria-expanded'), 'true');
     const added = [...catalog().querySelectorAll<HTMLButtonElement>('.apps-catalog-item')].find(item => item.textContent === 'Mapa de opções')!;
     await click(added);

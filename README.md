@@ -42,16 +42,15 @@ Dashboards criados pelo usuário têm uma grade de 36 × 36 células, com o moto
 
 Para testar, rode `npm run dev`, abra o dropdown pela águia, crie um dashboard no `＋` de Dashboard e use ADD APPS.
 
-- **Add Apps** abre o catálogo fixo na lateral direita, abaixo da barra superior. Busque pelo nome ou abra as seções FAVORITES, CORE, VISUALIZATIONS, RESEARCH, JOURNAL e TOOLS. O navegador lembra quais seções foram fechadas. Arraste abas para cima ou para baixo de outra para mudar a ordem. Você também pode arrastar entre seções ou para FAVORITES para guardar um atalho. Use Criar aba no rodapé para salvar uma aba no catálogo. Clique em um app para colocá-lo no primeiro vão livre (sem vão, ele divide o maior painel) ou arraste o app até a grade para escolher o lugar. Um destino inválido aparece tracejado em vermelho e soltar ali não cria nada.
+- **Add Apps** abre o catálogo fixo na lateral direita, abaixo da barra superior. Busque pelo nome ou abra as seções FAVORITES, CORE, VISUALIZATIONS, RESEARCH, JOURNAL e TOOLS. O navegador lembra quais seções foram fechadas. Arraste abas para cima ou para baixo de outra para mudar a ordem. Você também pode arrastar entre seções ou para FAVORITES para guardar um atalho. Use Criar caixa no rodapé para salvar uma aba no catálogo. Clique em um app para colocá-lo no primeiro vão livre (sem vão, ele divide o maior painel) ou arraste o app até a grade para escolher o lugar. Um destino inválido aparece tracejado em vermelho e soltar ali não cria nada.
 - **Mover** pela alça `⠿` do cabeçalho; os vizinhos cobertos saem do caminho e voltam quando a prévia se afasta. **Redimensionar** pelas quatro bordas e pelos quatro cantos. Com o foco numa alça, as setas movem ou redimensionam uma célula.
 - **Esc**, perda de foco da janela ou soltar fora da área visível cancelam o gesto sem gravar. O `×` do cabeçalho remove o painel.
 - A disposição completa é gravada no dashboard, junto ao restante do workspace (`eagle.workspace.v1`), ao concluir cada gesto válido. Recarregar restaura painéis, posições e tamanhos.
-- O catálogo fica em `src/dashboard/catalog.ts`. Chart, Watchlist e Alerts entram com os tamanhos de referência do motor e ainda mostram um espaço reservado. Para dar conteúdo a um app, informe `Content` na entrada do catálogo; para um app novo, acrescente uma entrada.
+- O catálogo padrão fica em `src/dashboard/catalog.ts`. Chart, Watchlist e Alerts usam os tamanhos de referência do motor e exibem espaços reservados.
 
 ### Pendências
 
 - Conteúdo real dos painéis (watchlist, gráfico, alertas): hoje são espaços reservados.
-- Sugestão de destino ao passar o ponteiro sobre um item do catálogo (`suggestion` do motor) ainda não está ligada.
 - Arrastar do catálogo usa o arrasto nativo do navegador, que não funciona em telas de toque. Em toque, use o clique.
 - Em larguras estreitas, cada coluna tem cerca de 10 px, e títulos de painéis pequenos aparecem truncados.
 

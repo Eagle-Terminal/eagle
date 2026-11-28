@@ -180,7 +180,7 @@ export function AppsCatalog({ apps, preferences, onAdd, onCreate, onDelete, onMo
     <div className="apps-catalog-footer">
       {creating && <CreateCatalogApp onCreate={onCreate} onFinish={finishCreate} />}
       <button ref={createButton} type="button" className="section-heading apps-create-button" aria-expanded={creating}
-        onClick={() => setCreating(value => !value)}>＋ Criar aba</button>
+        onClick={() => setCreating(value => !value)}>＋ Criar caixa</button>
     </div>
   </aside>;
 }
@@ -210,7 +210,7 @@ function CreateCatalogApp({ onCreate, onFinish }: {
     }
   }
 
-  return <form className="create-form" aria-label="Criar aba" onSubmit={submit} onKeyDown={event => {
+  return <form className="create-form" aria-label="Criar caixa" onSubmit={submit} onKeyDown={event => {
     if (event.key === 'Escape') {
       event.stopPropagation();
       onFinish();

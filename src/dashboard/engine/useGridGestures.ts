@@ -26,9 +26,9 @@ function edgeSpeed(pointer: number, start: number, end: number) {
   return Math.ceil((1 - distance / band) * 22) * (pointer - start < end - pointer ? -1 : 1)
 }
 
-export type GridItemState = 'origin' | 'resize' | 'displaced'
+type GridItemState = 'origin' | 'resize' | 'displaced'
 
-export interface GridItem<T> {
+interface GridItem<T> {
   panel: T
   /** Onde desenhar o painel agora (na prévia, a posição provisória). */
   rect: T
@@ -36,15 +36,13 @@ export interface GridItem<T> {
   state?: GridItemState
 }
 
-export interface UseGridGesturesOptions<T extends GridRect> {
+interface UseGridGesturesOptions<T extends GridRect> {
   panels: T[]
   /** Recebe a disposição completa, uma vez, ao soltar um gesto válido (ou a cada passo de teclado). */
   onChange: (panels: T[]) => void
   disabled?: boolean
   /** Painel novo sendo arrastado do catálogo (arrasto nativo, `GRID_PANEL_DRAG`). */
   insertion?: T
-  /** Destino sugerido para um painel do catálogo (ponteiro ou foco sobre o item). */
-  suggestion?: T
   grid?: GridConfig
   /** Vão entre painéis, em px. */
   gap?: number
@@ -80,7 +78,7 @@ interface Preview<T> {
  * quando o ponteiro para perto da borda.
  */
 export function useGridGestures<T extends GridRect>({
-  panels, onChange, disabled = false, insertion, suggestion, grid = DEFAULT_GRID, gap = 8, dragType = GRID_PANEL_DRAG,
+  panels, onChange, disabled = false, insertion, grid = DEFAULT_GRID, gap = 8, dragType = GRID_PANEL_DRAG,
 }: UseGridGesturesOptions<T>) {
   const containerRef = useRef<HTMLElement>(null)
   const gesture = useRef<Gesture<T> | null>(null)
@@ -251,8 +249,7 @@ export function useGridGestures<T extends GridRect>({
   const adding = insertion && placement?.id === insertion.id ? placement : null
   const displayed = preview?.layout ?? adding?.layout?.filter((box) => box.id !== adding.id) ?? panels
   const moving = preview?.kind === 'move'
-  const suggested = !disabled && !preview && !insertion ? suggestion : undefined
-  const destination = moving ? preview.ghost ?? displayed.find((box) => box.id === preview.id) : adding?.target ?? suggested
+  const destination = moving ? preview.ghost ?? displayed.find((box) => box.id === preview.id) : adding?.target
   const bottom = Math.max(rows, ...displayed.map((box) => box.y + box.h), destination ? destination.y + destination.h : 0)
 
   const items: GridItem<T>[] = displayed.map((box) => {
@@ -291,9 +288,9 @@ export function useGridGestures<T extends GridRect>({
     },
     /** Altura do contêiner e variáveis para desenhar a grade pontilhada (`--grid-columns`, `--grid-row`). */
     containerStyle: { position: 'relative', height: bottom * rowHeight + END_GAP, '--grid-columns': grid.columns, '--grid-row': `${rowHeight}px` } as CSSProperties,
-    gesture: preview ? (moving ? 'move' : 'resize') : adding ? 'add' : suggested ? 'suggest' : undefined,
+    gesture: preview ? (moving ? 'move' : 'resize') : adding ? 'add' : undefined,
     items,
-    /** Destino mostrado durante o gesto ou a sugestão do catálogo; `invalid` quando soltar não vai mudar nada. */
+    /** Destino mostrado durante o gesto; `invalid` quando soltar não vai mudar nada. */
     preview: destination ? { rect: destination, invalid: Boolean(preview?.ghost || (adding && !adding.layout)) } : undefined,
     /** Há um painel do catálogo sobre a grade. */
     adding: Boolean(adding),
@@ -314,5 +311,3 @@ export function useGridGestures<T extends GridRect>({
     }),
   }
 }
-
-export type GridGestures<T extends GridRect> = ReturnType<typeof useGridGestures<T>>

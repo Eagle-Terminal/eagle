@@ -1,6 +1,3 @@
-import type { ComponentType } from 'react';
-import type { DashboardPanel } from '../workspace.ts';
-
 export const APP_SECTIONS = ['CORE', 'VISUALIZATIONS', 'RESEARCH', 'JOURNAL', 'TOOLS'] as const;
 export type AppSection = typeof APP_SECTIONS[number];
 export const CATALOG_SECTIONS = ['FAVORITES', ...APP_SECTIONS] as const;
@@ -18,7 +15,6 @@ export type CatalogApp = CatalogEntry & {
   /** Tamanho de entrada em colunas × linhas. */
   w: number;
   h: number;
-  Content?: ComponentType<{ panel: DashboardPanel }>;
 };
 
 export const APP_CATALOG: CatalogApp[] = [

@@ -7,8 +7,7 @@ Lógica e gestos de uma grade de painéis móveis, redimensionáveis e removíve
 | `core.ts` | Cálculo puro, sem DOM e sem dependências |
 | `useGridGestures.ts` | Hook React com os gestos: ponteiro, teclado, rolagem na borda, arrasto do catálogo |
 | `index.ts` | Exportações públicas |
-| `ExampleGrid.tsx` | Exemplo mínimo e sem estilo de como ligar tudo |
-| `*.test.ts(x)` | Testes do núcleo e dos gestos, pelo exemplo |
+| `*.test.ts(x)` | Testes do núcleo e dos gestos |
 
 Dependência de execução: React 18 ou mais recente. No Eagle, os testes rodam com `node --test` (`npm test`), com jsdom e o carregador de `.tsx` de `test/`.
 
@@ -17,7 +16,6 @@ Copiado da revisão `c8e3f9c` do Lab. Diferenças em relação a ela:
 - Importações com a extensão `.ts`, como pede o Node e o restante do Eagle.
 - `useRef(undefined)` em `useGridGestures.ts`, exigido pelos tipos do React 19.
 - Testes convertidos de Vitest para `node:test`, com os mesmos casos.
-- `DashboardCanvas.tsx`, citado abaixo, é do Lab. No Eagle, o equivalente é `src/dashboard/DashboardGrid.tsx`.
 
 ## Modelo
 
@@ -52,8 +50,6 @@ Cada app do catálogo declara o tamanho com que entra. Os valores de referência
 const { rect, split } = newPanelPlacement(panels, app.w, app.h)
 save(addPanel(panels, { id: crypto.randomUUID(), kind: app.kind, ...rect }, split))
 
-// Ponteiro ou foco sobre o item do catálogo: só mostra o destino, sem mexer em ninguém
-const grid = useGridGestures({ panels, onChange: save, suggestion: { id: 'preview', kind: app.kind, ...rect } })
 ```
 
 Para arrastar um item do catálogo até a grade, use o arrasto nativo do navegador. No `dragstart`, faça `event.dataTransfer.setData(GRID_PANEL_DRAG, panel.id)` e passe o painel em `insertion`. A grade mostra o destino sob o ponteiro e grava ao soltar.
@@ -61,20 +57,20 @@ Para arrastar um item do catálogo até a grade, use o arrasto nativo do navegad
 ## API do hook
 
 ```ts
-const grid = useGridGestures({ panels, onChange, disabled?, insertion?, suggestion?, grid?, gap?, dragType? })
+const grid = useGridGestures({ panels, onChange, disabled?, insertion?, grid?, gap?, dragType? })
 ```
 
 | Campo | Uso |
 | --- | --- |
 | `containerRef`, `containerProps`, `containerStyle` | No elemento da grade. Ele precisa ficar **dentro de um elemento rolável**, cuja altura visível define o passo vertical. `containerStyle` traz `position`, a altura e as variáveis `--grid-columns` e `--grid-row`, para desenhar a grade pontilhada durante o gesto. |
 | `items` | `{ panel, rect, state }` para cada painel. Desenhe em `position(rect)`. `state`: `origin` (painel sendo movido, ainda na partida), `resize` (sendo redimensionado) ou `displaced` (vizinho deslocado pela prévia). |
-| `preview` | `{ rect, invalid }`: destino do gesto ou sugestão do catálogo. |
-| `gesture` | `move`, `resize`, `add`, `suggest` ou `undefined`: útil para cursor e grade pontilhada. |
+| `preview` | `{ rect, invalid }`: destino do gesto. |
+| `gesture` | `move`, `resize`, `add` ou `undefined`: útil para cursor e grade pontilhada. |
 | `moveHandleProps(id)`, `resizeHandleProps(id, borda)` | Espalhe nos botões das alças. As bordas são `n s e w ne nw se sw`. |
 | `position(rect)` | Estilo absoluto do retângulo, com `gap` px entre painéis (padrão: 8). |
 | `adding`, `rowHeight`, `rows` | Estado auxiliar. |
 
-Os componentes de cada painel não são recriados durante a prévia: só a posição muda. Para manter gráficos e tabelas montados, memorize o conteúdo por `id`, como faz `DashboardCanvas.tsx`.
+O Eagle mantém cada painel montado durante a prévia usando seu `id` como chave em `DashboardGrid.tsx`.
 
 ## Aproximações e pontos em aberto
 
