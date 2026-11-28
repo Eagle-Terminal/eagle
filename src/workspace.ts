@@ -1,6 +1,6 @@
 import { APP_CATALOG, APP_SECTIONS, CATALOG_SECTIONS, catalogSectionApps } from './dashboard/catalog.ts';
 import type { CatalogEntry, CatalogInsertion, CatalogPreferences, CatalogSection } from './dashboard/catalog.ts';
-import { DEMO_MARKET, validMarketData } from './dashboard/marketData.ts';
+import { DEMO_MARKET, updateLegacyMarket, validMarketData } from './dashboard/marketData.ts';
 import type { MarketData } from './dashboard/marketData.ts';
 import { DEFAULT_GRID } from './dashboard/engine/core.ts';
 
@@ -623,7 +623,17 @@ export function parseWorkspace(value: string): Workspace | null {
       ? state.folders.find(folder => folder.id === CLASSIC_FOLDER_ID && folder.name === CLASSIC_FOLDER_NAME)
       : undefined;
     if (state.version === 2 && !classic) return null;
-    const workspace = state.version === 4 ? state : renameChartFolder(classic ? upgradeClassicWorkspace(state, classic) : state);
+    const restored = state.version === 4 ? state : renameChartFolder(classic ? upgradeClassicWorkspace(state, classic) : state);
+    const upgradeMarket = (item: Dashboard) => {
+      if (!item.marketData) return item;
+      const marketData = updateLegacyMarket(item.marketData);
+      return marketData === item.marketData ? item : { ...item, marketData };
+    };
+    const workspace: Workspace = {
+      ...restored,
+      looseDashboards: restored.looseDashboards.map(upgradeMarket),
+      folders: restored.folders.map(folder => ({ ...folder, dashboards: folder.dashboards.map(upgradeMarket) })),
+    };
     if (!workspace.looseDashboards.some(item => isFixedDashboard(item.id) && item.name === 'Home') ||
       !fixedFolders.every(item => workspace.folders.some(folder => folder.name === item.name))) return null;
     const markets = workspace.folders.find(folder => folder.name === marketsFolder.name)!;

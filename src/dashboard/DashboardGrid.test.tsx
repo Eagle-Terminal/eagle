@@ -413,21 +413,44 @@ describe('painéis de Markets', () => {
     assert.match(byLabel('Fundamentos', grid).textContent!, /ORBX · Dados fictícios/);
     assert.match(byLabel('Chart', grid).textContent!, /ORBX · Gráfico em breve/);
     await enterValue(byLabel('Anotações deste ativo', grid), 'Nota de teste');
-    await click(keylessButton('Salvar', byLabel('Notes', grid)));
 
-    await click(keylessButton('+ Novo', grid));
-    await enterValue(byLabel('Tipo', grid), 'folder');
+    assert.ok(keylessButton('Favorites', grid));
+    assert.ok(!grid.textContent?.includes('Minhas watchlists'));
+    assert.ok(!grid.textContent?.includes('ativos · Dados fictícios'));
+    await click(byLabel('Criar pasta ou watchlist', grid));
+    await click(keylessButton('Criar folder', grid));
     await enterValue(byLabel('Nome', grid), 'Pesquisa');
     await click(keylessButton('Salvar', byLabel('Configurar Watchlist', grid)));
-    await click(keylessButton('+ Novo', grid));
+    await click(byLabel('Criar pasta ou watchlist', grid));
+    await click(keylessButton('Criar watchlist', grid));
     const destination = byLabel('Pasta da Watchlist', grid) as HTMLSelectElement;
     assert.equal(destination.options[2].text, 'Pesquisa');
     await enterValue(destination, destination.options[2].value);
     await enterValue(byLabel('Nome', grid), 'Novas ideias');
     await click(keylessButton('Salvar', byLabel('Configurar Watchlist', grid)));
-    await click(keylessButton('ADD', grid));
+    await click(byLabel('Adicionar ativo', grid));
     await enterValue(byLabel('Ticker', grid), 'ORBX');
     await click(keylessButton('Adicionar', grid));
+    await enterValue(byLabel('Buscar ativos', grid), 'inexistente');
+    assert.ok(grid.textContent?.includes('Nenhum ativo encontrado.'));
+    await enterValue(byLabel('Buscar ativos', grid), '');
+    const favorites = keylessButton('Favorites', grid).closest('.market-tree-row')!;
+    const research = keylessButton('Pesquisa', grid).closest('.market-tree-row')!;
+    const universe = keylessButton('Universe', grid).closest('.market-tree-row')!;
+    await moveWatchElement(research, universe, -10, -10);
+    await moveWatchElement(favorites, research, 10, 10);
+    assert.deepEqual([...grid.querySelectorAll('.market-tree-name')].map(item => item.textContent?.slice(1)), [
+      'Pesquisa', 'Novas ideias', 'Favorites', 'Universe',
+    ]);
+    await click(keylessButton('Favorites', grid));
+    await click(byLabel('Adicionar coluna', grid));
+    await click(keylessButton('EPS', grid));
+    const table = byLabel('Ativos da Watchlist', grid);
+    const eps = table.querySelector('thead [data-column="EPS"]')!;
+    const ticker = table.querySelector('thead [data-column="Ticker"]')!;
+    await moveWatchElement(eps.querySelector('.market-column-label')!, ticker, -10, -10);
+    await key(byLabel('Redimensionar coluna EPS', grid), 'ArrowRight');
+    await moveWatchElement(keylessButton('NRTX', table).closest('tr')!, keylessButton('ORBX', table).closest('tr')!, -10, -10);
 
     await click(byLabel('Add Apps', document.querySelector('.topbar')!));
     for (const app of ['Fundamentos', 'Notes', 'Chart', 'Watchlist']) assert.ok(await catalogItem(app));
@@ -436,6 +459,15 @@ describe('painéis de Markets', () => {
     await render(<App />);
     const restored = byLabel('Painéis de Markets');
     assert.ok(keylessButton('Novas ideias', restored));
+    const restoredTable = byLabel('Ativos da Watchlist', restored);
+    assert.equal(restoredTable.querySelector('thead th')?.textContent, 'EPS');
+    assert.equal(restoredTable.querySelector('tbody th')?.textContent, 'NRTX');
+    assert.equal(restoredTable.querySelector('col')?.getAttribute('style'), 'width: 76px;');
+    await click(byLabel('Opções de Favorites', restored));
+    const actions = byLabel('Opções da Watchlist', restored);
+    assert.deepEqual([...actions.querySelectorAll('button')].map(item => item.textContent), ['Editar watchlist', 'Screener']);
+    await click(keylessButton('Screener', actions));
+    assert.match(restored.textContent!, /Screener/);
     await click(keylessButton('Novas ideias', restored));
     await click(keylessButton('ORBX', restored));
     assert.equal((byLabel('Anotações deste ativo', restored) as HTMLTextAreaElement).value, 'Nota de teste');
@@ -453,4 +485,11 @@ async function enterValue(element: Element, value: string) {
   const prototype = Object.getPrototypeOf(element);
   Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(element, value);
   await dispatch(element, new window.Event(element.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+}
+
+async function moveWatchElement(source: Element, target: Element, x: number, y: number) {
+  const transfer = dataTransfer();
+  await dispatch(source, dragEvent('dragstart', transfer));
+  await dispatch(target, dragEvent('dragover', transfer, x, y));
+  await dispatch(target, dragEvent('drop', transfer, x, y));
 }

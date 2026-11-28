@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { DragEvent, FormEvent } from 'react';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
+import { SearchField, normalizeSearch } from './SearchField.tsx';
 import { DeleteForm } from '../WorkspaceForms.tsx';
 import { MAX_NAME_LENGTH } from '../workspace.ts';
 import { APP_SECTIONS, CATALOG_SECTIONS, catalogSectionApps } from './catalog.ts';
@@ -9,10 +10,6 @@ import type { AppSection, CatalogApp, CatalogEntry, CatalogInsertion, CatalogPre
 type CatalogPosition = { kind: string; section: CatalogSection };
 type CatalogDropTarget = { section: CatalogSection; insertion?: CatalogInsertion };
 type CatalogControl = CatalogPosition & { action: 'menu' | 'delete'; anchor: HTMLButtonElement };
-
-function normalizeSearch(value: string) {
-  return value.normalize('NFD').replace(/\p{Diacritic}/gu, '').trim().toLocaleLowerCase();
-}
 
 export function AppsCatalog({ apps, preferences, onAdd, onCreate, onDelete, onMove, onSetExpanded, onDragStart, onDragEnd, onClose }: {
   apps: CatalogApp[];
@@ -106,13 +103,11 @@ export function AppsCatalog({ apps, preferences, onAdd, onCreate, onDelete, onMo
   }
 
   return <aside id="apps-catalog" className="workspace-dropdown apps-catalog" role="dialog" aria-label="Add Apps">
-    <div className="search-row">
-      <label htmlFor="apps-search">Search</label>
-      <input ref={search} id="apps-search" type="search" autoComplete="off" value={query} onChange={event => {
-        setQuery(event.target.value);
-        setControl(null);
-        setSearchClosed([]);
-      }} />
+    <SearchField id="apps-search" inputRef={search} value={query} onChange={value => {
+      setQuery(value);
+      setControl(null);
+      setSearchClosed([]);
+    }}>
       <button type="button" className="apps-settings-button" aria-label="Settings" title="Settings"
         aria-haspopup="menu" aria-expanded={settings?.mode === 'menu'}
         onClick={event => setSettings(settings?.mode === 'menu' ? null : { anchor: event.currentTarget, mode: 'menu' })}>
@@ -121,7 +116,7 @@ export function AppsCatalog({ apps, preferences, onAdd, onCreate, onDelete, onMo
           <circle cx="12" cy="12" r="3" />
         </svg>
       </button>
-    </div>
+    </SearchField>
     {settings?.mode === 'menu' && <ActionMenu anchor={settings.anchor} alignEnd label="Add Apps settings" onClose={closeSettings}>
       <button type="button" role="menuitem" tabIndex={-1}
         onClick={() => setSettings({ ...settings, mode: 'create' })}>Criar caixa</button>

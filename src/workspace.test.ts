@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { allDashboards, BRAND_DIVIDER, HOME_DASHBOARD_ID, MARKETS_DASHBOARD_ID, dashboardIsPinned, dashboardTabQualifiers, initialWorkspace, keepWorkspaceView, parseWorkspace, topbarDividerGaps, visibleDashboards, workspaceReducer as reduce } from './workspace.ts';
 import type { TopbarDivider, Workspace } from './workspace.ts';
+import { DEMO_MARKET, DEMO_STOCKS } from './dashboard/marketData.ts';
 
 function screener(): Workspace {
   let state = reduce(initialWorkspace(), { type: 'create-folder', id: 'screener', name: 'Screener' });
@@ -377,4 +378,24 @@ test('Markets opens its four-panel layout and restoration preserves changes to i
   ]);
   const changed = reduce(opened, { type: 'set-dashboard-panels', folderId: folder.id, id: MARKETS_DASHBOARD_ID, panels: [] });
   assert.deepEqual(parseWorkspace(JSON.stringify(changed)), changed);
+});
+
+test('the old untouched Watchlist starter set becomes Favorites and custom lists are preserved', () => {
+  const state = initialWorkspace();
+  const [folder] = state.folders;
+  const [dashboard] = folder.dashboards;
+  const [favorites] = DEMO_MARKET.lists;
+  const legacy = {
+    ...DEMO_MARKET, notes: { ORBX: 'Nota salva' }, lists: [
+      { id: 'screen', name: 'SCREENER', folderId: 'universe', symbols: DEMO_STOCKS.map(stock => stock.symbol) },
+      { ...favorites, name: 'Fav' },
+    ],
+  };
+  function restore(marketData: typeof legacy) {
+    const saved = { ...state, folders: [{ ...folder, dashboards: [{ ...dashboard, marketData }] }, ...state.folders.slice(1)] };
+    return parseWorkspace(JSON.stringify(saved))?.folders[0].dashboards[0].marketData;
+  }
+  assert.deepEqual(restore(legacy), { ...DEMO_MARKET, notes: legacy.notes });
+  const customized = { ...legacy, lists: [...legacy.lists, { ...favorites, id: 'new', name: 'Pesquisa' }] };
+  assert.deepEqual(restore(customized), customized);
 });

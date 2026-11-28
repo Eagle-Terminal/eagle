@@ -1,210 +1,223 @@
 import { Fragment, useId, useState } from 'react';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
-import { DEMO_STOCKS, marketStock } from './marketData.ts';
-import type { MarketData, WatchFolder, WatchList } from './marketData.ts';
+import { SearchField, normalizeSearch } from './SearchField.tsx';
+import { WatchlistTable } from './WatchlistTable.tsx';
+import { DEMO_STOCKS, marketStock, moveWatchItem, validTicker } from './marketData.ts';
+import type { DropSide, MarketData, Screener, WatchFolder, WatchList } from './marketData.ts';
 import type { UpdateMarket } from './MarketPanels.tsx';
+import { useWatchDrag } from './watchDrag.ts';
 
-type ExistingEditor = { type: 'folder'; item: WatchFolder } | { type: 'list'; item: WatchList };
-type Editor = { type: 'new' } | ExistingEditor;
-type Menu = { target: ExistingEditor; anchor: HTMLButtonElement };
-
-const percent = new Intl.NumberFormat('pt-BR', { style: 'percent', minimumFractionDigits: 2, signDisplay: 'exceptZero' });
-const columns = ['Ticker', 'Theme', 'Barras 1D', 'Barras 1W', '%D', '%WTD', 'RS Stocks 1D', 'RS Composite 1D', 'RS EPS 1D',
-  'ADR vs LOD', 'ATR21E', 'ATR50S'];
+type ExistingItem = { kind: 'folder'; item: WatchFolder } | { kind: 'list'; item: WatchList };
+type Editor = ExistingItem | { kind: 'folder' | 'list'; item?: undefined };
+type Menu = { type: 'new'; anchor: HTMLButtonElement } | { type: 'item'; target: ExistingItem; anchor: HTMLButtonElement };
 
 export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
   data: MarketData; symbol: string | null; selectSymbol: (symbol: string) => void; update: UpdateMarket;
 }) {
   const symbolOptionsId = useId();
-  const [query, setQuery] = useState('');
-  const [listId, setListId] = useState<string>();
+  const [treeQuery, setTreeQuery] = useState('');
+  const [assetQuery, setAssetQuery] = useState('');
   const [menu, setMenu] = useState<Menu | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [adding, setAdding] = useState(false);
   const [ticker, setTicker] = useState('');
-  const list = data.lists.find(item => item.id === listId) ?? data.lists[0];
-  const filter = query.trim().toLocaleLowerCase();
-  const matches = (name: string) => name.toLocaleLowerCase().includes(filter);
-  const symbols = list ? [...list.symbols].sort((left, right) =>
-    (marketStock(right)?.daily ?? -100) - (marketStock(left)?.daily ?? -100)) : [];
+  const treeDrag = useWatchDrag();
+  const list = data.lists.find(item => item.id === data.listId) ?? data.lists[0];
+  const screener = data.screener;
+  const filter = normalizeSearch(treeQuery);
+  const assetFilter = normalizeSearch(assetQuery);
+  const matches = (name: string) => normalizeSearch(name).includes(filter);
+  const screenedLists = screener?.kind === 'folder'
+    ? data.lists.filter(item => item.folderId === screener.id)
+    : data.lists.filter(item => item.id === screener?.id);
+  const candidates = screener ? [...new Set(screenedLists.flatMap(item => item.symbols))] : list?.symbols ?? [];
+  const symbols = candidates.filter(value => {
+    const stock = marketStock(value);
+    if (!normalizeSearch(`${value} ${stock?.theme ?? ''}`).includes(assetFilter)) return false;
+    if (!screener || screener.direction === 'all') return true;
+    return stock !== undefined && (screener.direction === 'up' ? stock.daily > 0 : stock.daily < 0);
+  });
   const index = symbol ? symbols.indexOf(symbol) : -1;
 
   function changeList(item: WatchList) {
-    setListId(item.id);
+    void update(current => ({ ...current, listId: item.id, screener: undefined }));
     setAdding(false);
     setTicker('');
+  }
+
+  function showScreener(target: ExistingItem) {
+    void update(current => ({
+      ...current, listId: target.kind === 'list' ? target.item.id : current.listId,
+      screener: { kind: target.kind, id: target.item.id, direction: 'all' },
+    }));
+    setAdding(false);
+    setMenu(null);
   }
 
   async function addTicker(value: string) {
-    if (!list || !/^[A-Z0-9.-]{1,12}$/.test(value)) return;
-    if (!list.symbols.includes(value)) {
-      await update(current => ({
-        ...current,
-        lists: current.lists.map(item => item.id === list.id && !item.symbols.includes(value)
-          ? { ...item, symbols: [...item.symbols, value] } : item),
-      }));
-    }
+    if (!list || !validTicker(value)) return;
+    await update(current => ({
+      ...current,
+      symbol: value,
+      lists: current.lists.map(item => item.id === list.id && !item.symbols.includes(value)
+        ? { ...item, symbols: [...item.symbols, value] } : item),
+    }));
     setTicker('');
     setAdding(false);
-    selectSymbol(value);
+    setAssetQuery('');
   }
 
-  function actions(target: ExistingEditor, name: string) {
-    const expanded = menu?.target.type === target.type && menu.target.item.id === target.item.id;
-    return <MoreActionsButton label={`Opções de ${name}`} expanded={expanded}
-      onClick={event => setMenu(expanded ? null : { target, anchor: event.currentTarget })} />;
+  function moveList(id: string, folderId: string | null, target?: string, side: DropSide = 'after') {
+    void update(current => {
+      const source = current.lists.find(item => item.id === id);
+      if (!source || (folderId !== null && !current.folders.some(item => item.id === folderId)) ||
+          (target && !current.lists.some(item => item.id === target && item.folderId === folderId))) return current;
+      if (current.lists.some(item => item.id !== id && item.folderId === folderId &&
+          normalizeSearch(item.name) === normalizeSearch(source.name))) return current;
+      const lists = current.lists.map(item => item.id === id ? { ...item, folderId } : item);
+      const folders = current.folders.map(item => item.id === folderId && item.closed ? { ...item, closed: false } : item);
+      return { ...current, folders, lists: moveWatchItem(lists, item => item.id, id, target, side) };
+    });
   }
 
-  function renderList(item: WatchList, nested: boolean) {
-    return <div key={item.id} className="market-tree-row" data-nested={nested || undefined}
-      data-active={list?.id === item.id || undefined}>
-      <button type="button" className="market-tree-name" aria-pressed={list?.id === item.id} onClick={() => changeList(item)}>
+  function actions(target: ExistingItem) {
+    const expanded = menu?.type === 'item' && menu.target.kind === target.kind && menu.target.item.id === target.item.id;
+    return <MoreActionsButton label={`Opções de ${target.item.name}`} expanded={expanded}
+      onClick={event => setMenu(expanded ? null : { type: 'item', target, anchor: event.currentTarget })} />;
+  }
+
+  function renderList(item: WatchList) {
+    return <div key={item.id} className="market-tree-row" data-nested={item.folderId !== null || undefined}
+      data-active={!screener && list?.id === item.id || undefined}
+      {...treeDrag.drag('list', item.id)}
+      {...treeDrag.drop(`list:${item.id}`, source => source.kind === 'list' && source.id !== item.id,
+        (source, side) => moveList(source.id, item.folderId, item.id, side === 'before' ? 'before' : 'after'))}>
+      <button type="button" className="market-tree-name" aria-pressed={!screener && list?.id === item.id} onClick={() => changeList(item)}>
         <span aria-hidden="true">≡</span>{item.name}
       </button>
       <button type="button" className="market-star" aria-label={`Marcar ${item.name} como favorita`} aria-pressed={!!item.favorite}
         onClick={() => void update(current => ({ ...current, lists: current.lists.map(other =>
           other.id === item.id ? { ...other, favorite: !other.favorite } : other) }))}>{item.favorite ? '★' : '☆'}</button>
-      {actions({ type: 'list', item }, item.name)}
+      {actions({ kind: 'list', item })}
     </div>;
   }
 
-  async function remove(target: Exclude<Editor, { type: 'new' }>) {
-    await update(current => target.type === 'folder' ? {
-      ...current,
-      folders: current.folders.filter(folder => folder.id !== target.item.id),
-      lists: current.lists.map(item => item.folderId === target.item.id ? { ...item, folderId: null } : item),
-    } : { ...current, lists: current.lists.filter(item => item.id !== target.item.id) });
-    setEditor(null);
+  function setDirection(direction: Screener['direction']) {
+    void update(current => current.screener ? { ...current, screener: { ...current.screener, direction } } : current);
   }
 
   return <div className="market-watchlist">
-    <aside className="market-watch-tree" aria-label="Minhas watchlists">
-      <div className="market-tools">
-        <input type="search" aria-label="Buscar watchlists" placeholder="Buscar" value={query} onChange={event => setQuery(event.target.value)} />
-        <button type="button" onClick={() => setEditor(editor?.type === 'new' ? null : { type: 'new' })}>+ Novo</button>
-      </div>
-      <div className="market-tree-heading">Minhas watchlists <span>{data.lists.length}</span></div>
-      {editor && <WatchEditor key={editor.type === 'new' ? 'new' : editor.item.id} editor={editor} data={data}
-        onClose={() => setEditor(null)} onRemove={remove} update={update} onSelect={setListId} />}
+    <aside className="market-watch-tree" aria-label="Pastas e watchlists">
+      <SearchField label="Buscar watchlists" value={treeQuery} onChange={setTreeQuery}>
+        <button className="market-compact-button" type="button" aria-label="Criar pasta ou watchlist" aria-haspopup="menu"
+          aria-expanded={menu?.type === 'new'} onClick={event => setMenu(menu?.type === 'new' ? null : { type: 'new', anchor: event.currentTarget })}>+</button>
+      </SearchField>
+      {editor && <WatchEditor key={editor.item?.id ?? editor.kind} editor={editor} data={data}
+        defaultFolder={list?.folderId ?? ''} onClose={() => setEditor(null)} update={update} />}
       {data.folders.map(folder => {
         const children = data.lists.filter(item => item.folderId === folder.id);
         const visible = matches(folder.name) ? children : children.filter(item => matches(item.name));
         if (filter && !matches(folder.name) && !visible.length) return null;
         const expanded = !folder.closed || !!filter;
         return <Fragment key={folder.id}>
-          <div className="market-tree-row">
+          <div className="market-tree-row" {...treeDrag.drag('folder', folder.id)}
+            {...treeDrag.drop(`folder:${folder.id}`, source => source.kind === 'list' || source.kind === 'folder' && source.id !== folder.id,
+              (source, side) => {
+                if (source.kind === 'list') moveList(source.id, folder.id);
+                else void update(current => ({ ...current, folders: moveWatchItem(current.folders, item => item.id, source.id,
+                  folder.id, side === 'before' ? 'before' : 'after') }));
+              }, 'vertical', source => source.kind === 'list')}>
             <button type="button" className="market-tree-name" aria-expanded={expanded} onClick={() => {
               if (!filter) void update(current => ({ ...current, folders: current.folders.map(item =>
                 item.id === folder.id ? { ...item, closed: !item.closed } : item) }));
             }}><span aria-hidden="true">{expanded ? '▾' : '▸'}</span>{folder.name}</button>
-            <span className="market-tree-count">{children.length}</span>
-            {actions({ type: 'folder', item: folder }, folder.name)}
+            {actions({ kind: 'folder', item: folder })}
           </div>
-          {expanded && visible.map(item => renderList(item, true))}
+          {expanded && visible.map(renderList)}
         </Fragment>;
       })}
-      {data.lists.filter(item => item.folderId === null && matches(item.name)).map(item => renderList(item, false))}
+      {data.lists.filter(item => item.folderId === null && matches(item.name)).map(renderList)}
+      {treeDrag.source?.kind === 'list' && <div className="market-tree-drop-root"
+        {...treeDrag.drop('root', source => source.kind === 'list', source => moveList(source.id, null), 'vertical', () => true)}>Sem pasta</div>}
       {menu && <ActionMenu anchor={menu.anchor} alignEnd label="Opções da Watchlist" onClose={() => setMenu(null)}>
-        <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setEditor(menu.target); setMenu(null); }}>
-          {menu.target.type === 'list' ? 'Editar ou mover lista' : 'Editar pasta'}
-        </button>
+        {menu.type === 'new' ? <>
+          <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setEditor({ kind: 'folder' }); setMenu(null); }}>Criar folder</button>
+          <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setEditor({ kind: 'list' }); setMenu(null); }}>Criar watchlist</button>
+        </> : <>
+          <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setEditor(menu.target); setMenu(null); }}>Editar watchlist</button>
+          <button type="button" role="menuitem" tabIndex={-1} onClick={() => showScreener(menu.target)}>Screener</button>
+        </>}
       </ActionMenu>}
     </aside>
     <div className="market-watch-content">
-      <div className="market-tools">
-        <button type="button" aria-label="Ativo anterior" disabled={index <= 0} onClick={() => selectSymbol(symbols[index - 1])}>←</button>
-        <button type="button" aria-label="Próximo ativo" disabled={index >= symbols.length - 1}
+      <SearchField label="Buscar ativos" value={assetQuery} onChange={setAssetQuery}>
+        <button className="market-compact-button" type="button" aria-label="Ativo anterior" disabled={index <= 0} onClick={() => selectSymbol(symbols[index - 1])}>←</button>
+        <button className="market-compact-button" type="button" aria-label="Próximo ativo" disabled={index >= symbols.length - 1}
           onClick={() => selectSymbol(symbols[index + 1])}>→</button>
-        <button type="button" aria-expanded={adding} disabled={!list} onClick={() => setAdding(!adding)}>ADD</button>
-        <span className="market-watch-count">{symbols.length} ativos · Dados fictícios</span>
-      </div>
-      {adding && <form className="market-tools market-ticker-form" onSubmit={event => { event.preventDefault(); void addTicker(ticker.trim().toUpperCase()); }}>
+        <button className="market-compact-button" type="button" aria-label="Adicionar ativo" aria-expanded={adding}
+          disabled={!list || !!screener} onClick={() => setAdding(!adding)}>+</button>
+      </SearchField>
+      {screener && <div className="market-tools">
+        <label>Screener <select value={screener.direction} onChange={event => setDirection(event.target.value as Screener['direction'])}>
+          <option value="all">Todos</option><option value="up">Em alta</option><option value="down">Em baixa</option>
+        </select></label>
+        <button type="button" onClick={() => void update(current => ({ ...current, screener: undefined }))}>Voltar</button>
+      </div>}
+      {adding && <form className="market-tools market-ticker-form" onSubmit={event => { event.preventDefault(); void addTicker(ticker.trim()); }}>
         <input autoFocus aria-label="Ticker" list={symbolOptionsId} placeholder="Ticker" value={ticker} maxLength={12}
           onChange={event => setTicker(event.target.value.toUpperCase())} />
         <datalist id={symbolOptionsId}>{DEMO_STOCKS.map(item => <option key={item.symbol} value={item.symbol} />)}</datalist>
-        <button type="submit" disabled={!/^[A-Z0-9.-]{1,12}$/.test(ticker.trim())}>Adicionar</button>
+        <button type="submit" disabled={!validTicker(ticker.trim())}>Adicionar</button>
       </form>}
-      <div className="market-watch-table">
-        <table aria-label="Ativos da Watchlist">
-          <thead><tr>{columns.map(column => <th key={column} scope="col" aria-sort={column === '%D' ? 'descending' : undefined}>
-            {column}{column === '%D' && <span aria-hidden="true"> ▾</span>}
-          </th>)}</tr></thead>
-          <tbody>{symbols.map(value => <StockRow key={value} symbol={value} selected={symbol === value} onSelect={() => selectSymbol(value)} />)}</tbody>
-        </table>
-        {!symbols.length && <p className="market-table-empty">{list ? 'Esta watchlist está vazia.' : 'Crie uma watchlist para adicionar ativos.'}</p>}
-      </div>
+      <WatchlistTable key={list?.id ?? 'empty'} list={list} symbols={symbols} selected={symbol} selectSymbol={selectSymbol}
+        update={update} rowDragEnabled={!screener} emptyMessage={assetFilter || screener ? 'Nenhum ativo encontrado.' :
+          list ? 'Esta watchlist está vazia.' : 'Crie uma watchlist para adicionar ativos.'} />
     </div>
   </div>;
 }
 
-function WatchEditor({ editor, data, onClose, onRemove, update, onSelect }: {
-  editor: Editor; data: MarketData; onClose: () => void; onRemove: (editor: Exclude<Editor, { type: 'new' }>) => Promise<void>;
-  update: UpdateMarket; onSelect: (id: string) => void;
+function WatchEditor({ editor, data, defaultFolder, onClose, update }: {
+  editor: Editor; data: MarketData; defaultFolder: string; onClose: () => void; update: UpdateMarket;
 }) {
-  const [kind, setKind] = useState<'folder' | 'list'>(editor.type === 'folder' ? 'folder' : 'list');
-  const [name, setName] = useState(editor.type === 'new' ? '' : editor.item.name);
-  const [folderId, setFolderId] = useState(editor.type === 'list' ? editor.item.folderId ?? '' : '');
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [name, setName] = useState(editor.item?.name ?? '');
+  const [folderId, setFolderId] = useState(defaultFolder);
   const [error, setError] = useState(false);
 
   async function save() {
     const value = name.trim();
     if (!value) return;
-    const id = editor.type === 'new' ? crypto.randomUUID() : editor.item.id;
+    const id = editor.item?.id ?? crypto.randomUUID();
     const saved = await update(current => {
-      const destination = current.folders.some(folder => folder.id === folderId) ? folderId : null;
-      const siblings = kind === 'folder' ? current.folders : current.lists.filter(item => item.folderId === destination);
-      if (siblings.some(item => item.id !== id && item.name.toLocaleLowerCase() === value.toLocaleLowerCase())) return current;
-      if (kind === 'folder') {
-        if (editor.type === 'new') return { ...current, folders: [...current.folders, { id, name: value }] };
+      const previousList = current.lists.find(list => list.id === id);
+      const destination = previousList ? previousList.folderId : current.folders.some(folder => folder.id === folderId) ? folderId : null;
+      const siblings = editor.kind === 'folder' ? current.folders : current.lists.filter(item => item.folderId === destination);
+      if (siblings.some(item => item.id !== id && normalizeSearch(item.name) === normalizeSearch(value))) return current;
+      if (editor.kind === 'folder') {
+        if (!editor.item) return { ...current, folders: [...current.folders, { id, name: value }] };
         return { ...current, folders: current.folders.map(item => item.id === id ? { ...item, name: value } : item) };
       }
-      if (editor.type === 'new') return { ...current, lists: [...current.lists, { id, name: value, folderId: destination, symbols: [] }] };
-      return { ...current, lists: current.lists.map(item => item.id === id ? { ...item, name: value, folderId: destination } : item) };
+      if (editor.item) return { ...current, lists: current.lists.map(item => item.id === id ? { ...item, name: value } : item) };
+      const folders = current.folders.map(item => item.id === destination && item.closed ? { ...item, closed: false } : item);
+      return { ...current, folders, listId: id, screener: undefined,
+        lists: [...current.lists, { id, name: value, folderId: destination, symbols: [] }] };
     });
     if (!saved) { setError(true); return; }
-    if (kind === 'list') onSelect(id);
     onClose();
   }
 
   return <form className="market-watch-editor" aria-label="Configurar Watchlist" onSubmit={event => { event.preventDefault(); void save(); }}
     onKeyDown={event => { if (event.key === 'Escape') onClose(); }}>
-    {editor.type === 'new' && <select aria-label="Tipo" value={kind} onChange={event => setKind(event.target.value === 'folder' ? 'folder' : 'list')}>
-      <option value="list">Watchlist</option><option value="folder">Pasta</option>
-    </select>}
     <input autoFocus aria-label="Nome" placeholder="Nome" value={name} maxLength={80}
       onChange={event => { setName(event.target.value); setError(false); }} />
-    {kind === 'list' && <select aria-label="Pasta da Watchlist" value={folderId}
+    {editor.kind === 'list' && !editor.item && <select aria-label="Pasta da Watchlist" value={folderId}
       onChange={event => { setFolderId(event.target.value); setError(false); }}>
       <option value="">Sem pasta</option>
       {data.folders.map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
     </select>}
     {error && <small role="alert">Esse nome já existe neste local.</small>}
-    {confirmDelete && <small>{kind === 'folder' ? 'As listas ficarão sem pasta.' : 'Excluir esta watchlist?'}</small>}
     <div className="market-tools">
-      <button type="submit" disabled={!name.trim() || confirmDelete}>Salvar</button>
-      {editor.type !== 'new' && <button type="button" onClick={() => {
-        if (confirmDelete) void onRemove(editor);
-        else setConfirmDelete(true);
-      }}>{confirmDelete ? 'Confirmar' : 'Excluir'}</button>}
+      <button type="submit" disabled={!name.trim()}>Salvar</button>
       <button type="button" onClick={onClose}>Cancelar</button>
     </div>
   </form>;
-}
-
-function StockRow({ symbol, selected, onSelect }: { symbol: string; selected: boolean; onSelect: () => void }) {
-  const item = marketStock(symbol);
-  const color = (change: number | undefined) => change === undefined ? undefined : change < 0 ? 'negative' : 'positive';
-  const variation = (change: number | undefined) => change === undefined ? '—' : percent.format(change / 100);
-  const rs = item ? [item.rating, item.rating - 8, item.rating + 6] : ['—', '—', '—'];
-  return <tr className="market-stock-row" data-selected={selected || undefined} onClick={onSelect}>
-    <th scope="row"><button type="button" aria-pressed={selected} onClick={event => { event.stopPropagation(); onSelect(); }}>{symbol}</button></th>
-    <td>{item?.theme ?? '—'}</td>
-    <td>{item ? '1' : '—'}</td><td>{item ? '2' : '—'}</td>
-    <td data-change={color(item?.daily)}>{variation(item?.daily)}</td>
-    <td data-change={color(item?.weekly)}>{variation(item?.weekly)}</td>
-    {rs.map((value, index) => <td key={index}>{typeof value === 'number'
-      ? <span className="market-score" data-score={value >= 70 ? 'high' : value < 50 ? 'low' : 'mid'}>{value}</span> : value}</td>)}
-    <td>{item ? '0,94×' : '—'}</td><td>{item ? '1,12×' : '—'}</td><td>{item ? '1,06×' : '—'}</td>
-  </tr>;
 }

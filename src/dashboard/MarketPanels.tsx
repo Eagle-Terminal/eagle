@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { MarketData } from './marketData.ts';
 import { marketStock } from './marketData.ts';
 
@@ -67,27 +67,29 @@ function NoteEditor({ symbol, saved, onAll, update }: {
   const [draft, setDraft] = useState<string>();
   const text = draft ?? saved;
 
+  const revision = useRef(0);
+
   async function save(value: string) {
     if (!symbol) return;
+    const pending = ++revision.current;
+    setDraft(value);
     await update(current => {
+      if ((current.notes[symbol] ?? '') === value) return current;
       const notes = { ...current.notes };
       if (value) notes[symbol] = value;
       else delete notes[symbol];
       return { ...current, notes };
     });
-    setDraft(current => current === draft ? undefined : current);
+    if (revision.current === pending) setDraft(undefined);
   }
 
   return <>
     <div className="market-tools">
       <button type="button" onClick={onAll}>Todas</button>
-      <button type="button" title="Reverter alterações" aria-label="Reverter alterações"
-        disabled={text === saved} onClick={() => setDraft(undefined)}>↺</button>
-      <button type="button" disabled={!symbol || !text.trim() || text === saved} onClick={() => void save(text.trim())}>Salvar</button>
-      <button type="button" disabled={!saved} onClick={() => void save('')}>Excluir</button>
+      <button type="button" disabled={!text} onClick={() => void save('')}>Excluir</button>
     </div>
     <textarea aria-label="Anotações deste ativo" placeholder="Anotações deste ativo…" value={text}
-      maxLength={5000} disabled={!symbol} onChange={event => setDraft(event.target.value)} />
+      maxLength={5000} disabled={!symbol} onChange={event => void save(event.target.value)} />
     <footer>{symbol ?? 'Selecione um ativo na Watchlist.'}</footer>
   </>;
 }

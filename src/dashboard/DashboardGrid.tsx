@@ -30,11 +30,12 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
 }) {
   // Shows the new layout while the save waits for the storage lock, so the panel never jumps back.
   const [panels, showPanels] = useOptimistic(dashboard.panels ?? NO_PANELS);
-  const [symbol, setSymbol] = useState<string | null>(null);
   const market = dashboard.marketData ?? DEMO_MARKET;
+  const symbol = market.symbol ?? null;
   const updateMarket: UpdateMarket = update => apply({
     type: 'update-market-data', folderId: dashboard.folderId, id: dashboard.id, update,
   });
+  const selectSymbol = (symbol: string) => void updateMarket(current => current.symbol === symbol ? current : { ...current, symbol });
   const [insertion, setInsertion] = useState<DashboardPanel>();
   const apps = useMemo(() => appsWithCustomEntries(customApps), [customApps]);
   const byKind = useMemo(() => new Map(apps.map(app => [app.kind, app])), [apps]);
@@ -89,8 +90,8 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
               }))} />
             <div className="grid-panel-content">
               {panel.kind === 'fundamentals' ? <FundamentalsPanel symbol={symbol} />
-                : panel.kind === 'notes' ? <NotesPanel symbol={symbol} notes={market.notes} selectSymbol={setSymbol} update={updateMarket} />
-                : panel.kind === 'watchlist' ? <WatchlistPanel data={market} symbol={symbol} selectSymbol={setSymbol} update={updateMarket} />
+                : panel.kind === 'notes' ? <NotesPanel symbol={symbol} notes={market.notes} selectSymbol={selectSymbol} update={updateMarket} />
+                : panel.kind === 'watchlist' ? <WatchlistPanel data={market} symbol={symbol} selectSymbol={selectSymbol} update={updateMarket} />
                 : <p className="grid-panel-placeholder">{panel.kind === 'chart' && symbol ? `${symbol} · Gráfico em breve` : content}</p>}
             </div>
             {RESIZE_EDGES.map(edge => <button key={edge} type="button" className={`grid-panel-resize grid-panel-resize-${edge}`}
