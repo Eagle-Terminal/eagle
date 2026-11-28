@@ -69,9 +69,10 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .workspace { --apps-catalog-width: min(320px, 60vw); min-height: calc(100dvh - var(--topbar-height)); }
 .dashboard-add-apps { min-height: 36px; padding-inline: 15px; gap: 8px; }
 
-.dashboard-grid-viewport { height: calc(100dvh - var(--topbar-height)); overflow: auto; padding: 4px 4px 0; scrollbar-color: #303030 #000; scrollbar-width: thin; }
+.dashboard-grid-viewport { height: calc(100dvh - var(--topbar-height)); overflow: auto; padding: 4px; scrollbar-color: #303030 #000; scrollbar-width: thin; }
 .dashboard-grid-viewport[data-catalog-open] { margin-right: var(--apps-catalog-width); }
-.dashboard-grid[data-gesture] { user-select: none; background-image: radial-gradient(circle, #2c2c2c 1px, transparent 1.3px); background-size: calc(100% / var(--grid-columns)) var(--grid-row); }
+/* Pontos nos cantos das células, inclusive nas bordas da grade, como no DeepVue: o deslocamento de meia célula leva o centro de cada ponto para a linha. */
+.dashboard-grid[data-gesture] { user-select: none; background-image: radial-gradient(circle, #2c2c2c 2px, transparent 2.5px); background-size: calc(100% / var(--grid-columns)) var(--grid-row); background-position: calc(-50% / (var(--grid-columns) - 1)) calc(var(--grid-row) / -2); }
 .dashboard-grid[data-gesture='move'], .dashboard-grid[data-gesture='move'] * { cursor: grabbing; }
 .dashboard-grid-empty { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
 .dashboard-grid-empty .add-apps { pointer-events: auto; }

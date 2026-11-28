@@ -35,7 +35,8 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
     showPanels(next);
     await apply({ type: 'set-dashboard-panels', folderId: dashboard.folderId, id: dashboard.id, panels: next });
   });
-  const grid = useGridGestures({ panels, onChange: save, insertion });
+  // Como no DeepVue: 6 px entre painéis e 3 px entre o painel e a borda da grade.
+  const grid = useGridGestures({ panels, onChange: save, insertion, gap: 6 });
 
   function closeCatalog() {
     const opener = catalogAnchor?.isConnected ? catalogAnchor : document.querySelector<HTMLElement>('.topbar-add-apps');
