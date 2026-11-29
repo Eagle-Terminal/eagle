@@ -1,0 +1,106 @@
+import { useId, useState } from 'react';
+import { ActionMenu } from '../ActionMenu.tsx';
+import type { UpdateMarket } from './marketData.ts';
+import { filterMetricGroups, METRIC_GROUPS, MetricGroup } from './MetricGroups.tsx';
+import { normalizeSearch, SearchField } from './SearchField.tsx';
+
+const metrics = [
+  ['Composite Rating', 'EPS Rating', 'RS Rating', '3 Month RS', '6 Month RS', 'Group RS Rating', 'Acc/Dis Rating', 'SMR Rating',
+    'U/D Vol Ratio', 'Alpha', 'Beta', 'Dividend Yield', 'Ex-Div Date', 'Shares in Float', 'Short Interest Float'],
+  ['EPS Growth Rate', 'Earnings Surprise', 'Earnings Stability', 'Sales Growth Rate', 'PreTax Margin', 'Return on Equity',
+    'Cash Flow', 'Debt', 'R&D', 'P/E', 'Forward P/E', 'Price Sales', 'Mutual Fund %', 'Short Interest'],
+];
+const resultsLabel = 'Quarterly results';
+const metricLabel = (label: string) => label === 'Resultados trimestrais' ? resultsLabel : label;
+const groupFields = [[resultsLabel], metrics[0].slice(0, 8), metrics[0].slice(8), metrics[1].slice(0, 7), metrics[1].slice(7)];
+const metricGroups = METRIC_GROUPS.map((name, index) => ({ name, fields: groupFields[index] }));
+export function MetricsPanel({ symbol, hidden, annual, closedGroups, update }: { symbol: string | null; hidden: string[]; annual: boolean; closedGroups: readonly string[]; update: UpdateMarket }) {
+  const [customize, setCustomize] = useState<{ anchor: HTMLButtonElement; maxHeight: number } | null>(null);
+  const [query, setQuery] = useState('');
+  const search = normalizeSearch(query);
+  const hiddenFields = hidden.map(metricLabel);
+  const [resultsOpen, setResultsOpen] = useState(false);
+  const lastYear = new Date().getFullYear() - 1;
+  const periods = annual ? Array.from({ length: 8 }, (_, index) => String(lastYear - index)) : Array.from({ length: 10 }, () => '—');
+  const shownGroups = filterMetricGroups(metricGroups, (label, group) =>
+    normalizeSearch(group).includes(search) ||
+    normalizeSearch(label === resultsLabel ? 'Results table ' + label : label).includes(search));
+  return <div className="market-fundamentals">
+    <div className="fundamentals-tools">
+      <button type="button" className="folder-link" aria-haspopup="menu" aria-expanded={Boolean(customize)}
+        onClick={event => {
+          const anchor = event.currentTarget;
+          const panelHeight = anchor.closest('.grid-panel')?.getBoundingClientRect().height || 320;
+          setQuery('');
+          setResultsOpen(false);
+          setCustomize(customize ? null : { anchor, maxHeight: Math.max(36, Math.round(panelHeight / 2)) });
+        }}>Customize</button>
+      <CompanyProfile key={symbol} symbol={symbol} />
+    </div>
+    {customize && <ActionMenu anchor={customize.anchor} maxHeight={customize.maxHeight} label="Customize Metrics" onClose={() => setCustomize(null)}
+      pinnedHeader={<SearchField label="Search metrics" value={query} onChange={setQuery} />}>
+      {!shownGroups.length && <p className="empty-list">No metrics found.</p>}
+      {shownGroups.map(({ name, fields }) => {
+        const expanded = Boolean(search) || !closedGroups.includes(name);
+        return <MetricGroup key={name} name={name} expanded={expanded} toggle={() => {
+          if (search) setQuery('');
+          else void update(current => {
+            const saved = current.closedMetricGroups ?? [];
+            return { ...current, closedMetricGroups: saved.includes(name) ? saved.filter(group => group !== name) : [...saved, name] };
+          });
+        }}>
+          {fields.map(label => label === resultsLabel
+            ? <button key={label} type="button" role="menuitem" tabIndex={-1} aria-expanded={resultsOpen}
+                onClick={() => setResultsOpen(open => !open)}>Results table</button>
+            : <button key={label} type="button" role="menuitemcheckbox" aria-checked={!hiddenFields.includes(label)}
+                tabIndex={-1} onClick={() => void update(current => {
+                  const saved = (current.hiddenFundamentals ?? []).map(metricLabel);
+                  return { ...current, hiddenFundamentals: saved.includes(label) ? saved.filter(item => item !== label) : [...saved, label] };
+                })}>{label}</button>)}
+          {resultsOpen && fields.includes(resultsLabel) && <div className="metric-result-options">
+            {[false, true].map(yearly => <button key={String(yearly)} type="button" role="menuitemradio" tabIndex={-1}
+              aria-checked={!hiddenFields.includes(resultsLabel) && annual === yearly} onClick={() => void update(current => ({
+                ...current, metricsAnnual: yearly,
+                hiddenFundamentals: current.hiddenFundamentals?.map(metricLabel).filter(label => label !== resultsLabel),
+              }))}>{yearly ? 'Annual' : 'Quarter'}</button>)}
+            {!hiddenFields.includes(resultsLabel) && <button type="button" role="menuitem" tabIndex={-1}
+              onClick={() => void update(current => ({
+                ...current, hiddenFundamentals: [...new Set([...(current.hiddenFundamentals ?? []).map(metricLabel), resultsLabel])],
+              }))}>Hide results table</button>}
+          </div>}
+        </MetricGroup>;
+      })}
+    </ActionMenu>}
+    {!hiddenFields.includes(resultsLabel) && <table className="market-quarterly" aria-label={annual ? 'Annual results' : resultsLabel}>
+      <thead><tr>{[annual ? 'Year' : 'Quarter', 'EPS', '% Chg', 'Sales (B)', '% Chg'].map((label, index) => <th key={index} scope="col">{label}</th>)}</tr></thead>
+      <tbody>{periods.map((period, index) => <tr key={index}>
+        <td>{period}</td><td>—</td><td>—</td><td>—</td><td>—</td>
+      </tr>)}</tbody>
+    </table>}
+    <div className="market-metrics">{metrics.map((column, side) => <dl key={side}>
+      {column.map(label => !hiddenFields.includes(label) && <div key={label}><dt title={label}>{label}</dt><dd>—</dd></div>)}
+    </dl>)}</div>
+  </div>;
+}
+
+const profileTabs = ['History', 'CEO', 'Partnerships'] as const;
+function CompanyProfile({ symbol }: { symbol: string | null }) {
+  const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState(0);
+  const id = useId();
+
+  return <div className="fundamentals-profile" onMouseEnter={() => { setTab(0); setOpen(true); }}
+    onMouseLeave={event => { if (!event.currentTarget.matches(':focus-within')) setOpen(false); }}
+    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
+    onKeyDown={event => { if (event.key === 'Escape') setOpen(false); }}>
+    <button type="button" className="fundamentals-profile-icon" aria-label="Company profile" aria-expanded={open} aria-controls={id}
+      onClick={() => { if (!open) setTab(0); setOpen(true); }}>👤</button>
+    {open && <div id={id} className="fundamentals-profile-popover" aria-label="Company information">
+      <div className="fundamentals-profile-tabs" role="group" aria-label="Profile sections">
+        {profileTabs.map((label, index) => <button key={label} type="button" aria-pressed={tab === index}
+          onClick={() => setTab(index)}>{label}</button>)}
+      </div>
+      <p>{symbol ? 'Profile unavailable for this asset.' : 'Select an asset in the Watchlist.'}</p>
+    </div>}
+  </div>;
+}

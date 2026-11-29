@@ -1,8 +1,13 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { DragEvent, FormEvent } from 'react';
-import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
+import { ActionMenu, MoreActionsButton, SettingsIcon } from '../ActionMenu.tsx';
+import { FlagIcon } from './MarketFlags.tsx';
+import { SearchField, normalizeSearch } from './SearchField.tsx';
 import { DeleteForm } from '../WorkspaceForms.tsx';
 import { MAX_NAME_LENGTH } from '../workspace.ts';
+import { DashboardPreferenceMenu } from './DashboardPreferenceMenu.tsx';
+import type { PreferenceMenu, SavePreference } from './DashboardPreferenceMenu.tsx';
+import { DEFAULT_PREFERENCES } from './preferences.ts';
 import { APP_SECTIONS, CATALOG_SECTIONS, catalogSectionApps } from './catalog.ts';
 import type { AppSection, CatalogApp, CatalogEntry, CatalogInsertion, CatalogPreferences, CatalogSection } from './catalog.ts';
 
@@ -10,13 +15,11 @@ type CatalogPosition = { kind: string; section: CatalogSection };
 type CatalogDropTarget = { section: CatalogSection; insertion?: CatalogInsertion };
 type CatalogControl = CatalogPosition & { action: 'menu' | 'delete'; anchor: HTMLButtonElement };
 
-function normalizeSearch(value: string) {
-  return value.normalize('NFD').replace(/\p{Diacritic}/gu, '').trim().toLocaleLowerCase();
-}
-
-export function AppsCatalog({ apps, preferences, onAdd, onCreate, onDelete, onMove, onSetExpanded, onDragStart, onDragEnd, onClose }: {
+export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, onPreference, onAdd, onCreate, onDelete, onMove, onSetExpanded, onDragStart, onDragEnd, onClose }: {
   apps: CatalogApp[];
   preferences?: CatalogPreferences;
+  layout?: typeof DEFAULT_PREFERENCES;
+  onPreference?: SavePreference;
   onAdd: (app: CatalogApp) => void;
   onCreate: (app: CatalogEntry) => Promise<boolean>;
   onDelete: (kind: string) => Promise<boolean>;
@@ -30,11 +33,11 @@ export function AppsCatalog({ apps, preferences, onAdd, onCreate, onDelete, onMo
   const [searchClosed, setSearchClosed] = useState<CatalogSection[]>([]);
   const [dragSource, setDragSource] = useState<CatalogPosition | null>(null);
   const [dropTarget, setDropTarget] = useState<CatalogDropTarget | null>(null);
-  const [settings, setSettings] = useState<{ anchor: HTMLButtonElement; mode: 'menu' | 'create' } | null>(null);
+  const [settings, setSettings] = useState<{ anchor: HTMLButtonElement; mode: 'menu' | 'create' | PreferenceMenu } | null>(null);
   const [control, setControl] = useState<CatalogControl | null>(null);
   const closeMenu = useCallback(() => setControl(current => current?.action === 'menu' ? null : current), []);
   const search = useRef<HTMLInputElement>(null);
-  const closeSettings = useCallback(() => setSettings(current => current?.mode === 'menu' ? null : current), []);
+  const closeSettings = useCallback(() => setSettings(null), []);
   const term = normalizeSearch(query);
   const words = term ? term.split(/\s+/) : [];
   const matchesSearch = (label: string) => {
@@ -106,26 +109,28 @@ export function AppsCatalog({ apps, preferences, onAdd, onCreate, onDelete, onMo
   }
 
   return <aside id="apps-catalog" className="workspace-dropdown apps-catalog" role="dialog" aria-label="Add Apps">
-    <div className="search-row">
-      <label htmlFor="apps-search">Search</label>
-      <input ref={search} id="apps-search" type="search" autoComplete="off" value={query} onChange={event => {
-        setQuery(event.target.value);
-        setControl(null);
-        setSearchClosed([]);
-      }} />
+    <SearchField id="apps-search" inputRef={search} value={query} onChange={value => {
+      setQuery(value);
+      setControl(null);
+      setSearchClosed([]);
+    }}>
       <button type="button" className="apps-settings-button" aria-label="Settings" title="Settings"
-        aria-haspopup="menu" aria-expanded={settings?.mode === 'menu'}
-        onClick={event => setSettings(settings?.mode === 'menu' ? null : { anchor: event.currentTarget, mode: 'menu' })}>
-        <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
-          <path d="M12.5 2h-1a2 2 0 0 0-2 2v.2a2 2 0 0 1-1 1.7l-.4.2a2 2 0 0 1-2 0l-.2-.1a2 2 0 0 0-2.7.7l-.5.9a2 2 0 0 0 .7 2.7l.2.1a2 2 0 0 1 1 1.7v.5a2 2 0 0 1-1 1.7l-.2.1a2 2 0 0 0-.7 2.7l.5.9a2 2 0 0 0 2.7.7l.2-.1a2 2 0 0 1 2 0l.4.2a2 2 0 0 1 1 1.7v.2a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-.2a2 2 0 0 1 1-1.7l.4-.2a2 2 0 0 1 2 0l.2.1a2 2 0 0 0 2.7-.7l.5-.9a2 2 0 0 0-.7-2.7l-.2-.1a2 2 0 0 1-1-1.7v-.5a2 2 0 0 1 1-1.7l.2-.1a2 2 0 0 0 .7-2.7l-.5-.9a2 2 0 0 0-2.7-.7l-.2.1a2 2 0 0 1-2 0l-.4-.2a2 2 0 0 1-1-1.7V4a2 2 0 0 0-2-2Z" />
-          <circle cx="12" cy="12" r="3" />
-        </svg>
+        aria-haspopup="menu" aria-expanded={Boolean(settings)}
+        onClick={event => setSettings(settings ? null : { anchor: event.currentTarget, mode: 'menu' })}>
+        <SettingsIcon />
       </button>
-    </div>
+    </SearchField>
     {settings?.mode === 'menu' && <ActionMenu anchor={settings.anchor} alignEnd label="Add Apps settings" onClose={closeSettings}>
       <button type="button" role="menuitem" tabIndex={-1}
-        onClick={() => setSettings({ ...settings, mode: 'create' })}>Criar caixa</button>
+        onClick={() => setSettings({ ...settings, mode: 'create' })}>Create panel</button>
+      {onPreference && <>
+        <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'joined' })}>Panels</button>
+        <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'verticalScroll' })}>Page overflow</button>
+        <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'widgets' })}>Widgets</button>
+      </>}
     </ActionMenu>}
+    {settings && settings.mode !== 'menu' && settings.mode !== 'create' && onPreference &&
+      <DashboardPreferenceMenu anchor={settings.anchor} mode={settings.mode} settings={layout} save={onPreference} onClose={closeSettings} />}
     {settings?.mode === 'create' && <CreateCatalogApp onCreate={onCreate} onFinish={finishCreate} />}
     <div className="dropdown-content apps-catalog-sections">
       {groups.map(({ section, categoryMatches, matches }, index) => {
@@ -157,38 +162,45 @@ export function AppsCatalog({ apps, preferences, onAdd, onCreate, onDelete, onMo
             {open && matches.map(app => {
               const active = control?.kind === app.kind && control.section === section ? control : null;
               const menuOpen = active?.action === 'menu';
+              const favorite = preferences?.favorites?.includes(app.kind) ?? false;
+              const originalSection = preferences?.sections?.[app.kind] ?? app.section;
               return <Fragment key={app.kind}>
                 <div className="dashboard-row"
                   data-catalog-insertion={target?.insertion?.kind === app.kind ? target.insertion.side : undefined}
                   onDragOver={event => previewDrop(event, section, rowInsertion(event, app.kind))}
                   onDrop={event => completeDrop(event, section, rowInsertion(event, app.kind))}>
-                  <button type="button" className="dashboard-link apps-catalog-item" draggable
+                  <button type="button" className="dashboard-link apps-catalog-item" aria-disabled={layout.joined || undefined} draggable
                     onClick={() => onAdd(app)} onDragStart={event => {
                       setDragSource({ kind: app.kind, section });
                       setControl(null);
                       onDragStart(event, app);
                     }} onDragEnd={endDrag}>{app.name}</button>
-                  {app.kind.startsWith('custom:') && <MoreActionsButton label={`Opções de ${app.name}`} expanded={menuOpen}
+                  <button type="button" className="market-flag-button dashboard-flag-button apps-favorite-flag"
+                    aria-label={favorite ? 'Remove ' + app.name + ' from Favorites' : 'Add ' + app.name + ' to Favorites'}
+                    aria-pressed={favorite} title={favorite ? 'Remove from Favorites' : 'Add to Favorites'}
+                    onClick={() => void onMove(app.kind, favorite ? 'FAVORITES' : originalSection,
+                      favorite ? originalSection : 'FAVORITES')}><FlagIcon /></button>
+                  {app.kind.startsWith('custom:') && <MoreActionsButton label={`Options for ${app.name}`} expanded={menuOpen}
                     onClick={event => setControl(menuOpen ? null : { kind: app.kind, section, action: 'menu', anchor: event.currentTarget })} />}
                 </div>
-                {menuOpen && <ActionMenu anchor={active.anchor} alignEnd label={`Ações de ${app.name}`} onClose={closeMenu}>
+                {menuOpen && <ActionMenu anchor={active.anchor} alignEnd label={`Actions for ${app.name}`} onClose={closeMenu}>
                   <button type="button" role="menuitem" tabIndex={-1} className="menu-delete" onClick={() => setControl({ ...active, action: 'delete' })}>
                     <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M3 5h12M6 5V3h6v2M4 5l1 10h8l1-10M7 8v4m4-4v4" /></svg>
-                    Excluir
+                    Delete
                   </button>
                 </ActionMenu>}
-                {active?.action === 'delete' && <DeleteForm label={`Excluir ${app.name}`} confirmLabel="Excluir"
+                {active?.action === 'delete' && <DeleteForm label={`Delete ${app.name}`} confirmLabel="Delete"
                   onCancel={() => { setControl(null); active.anchor.focus(); }}
                   onConfirm={async () => { await onDelete(app.kind); setControl(null); search.current?.focus(); }}>
-                  <p>Excluir “{app.name}”?</p>
-                  <p>A aba também será removida dos dashboards em que foi adicionada.</p>
+                  <p>Delete “{app.name}”?</p>
+                  <p>The app will also be removed from the dashboards that use it.</p>
                 </DeleteForm>}
               </Fragment>;
             })}
           </div>
         </section>;
       })}
-      {term && !groups.some(group => group.categoryMatches || group.matches.length) && <p className="empty-list">Nenhuma aba encontrada.</p>}
+      {term && !groups.some(group => group.categoryMatches || group.matches.length) && <p className="empty-list">No apps found.</p>}
     </div>
   </aside>;
 }
@@ -218,20 +230,20 @@ function CreateCatalogApp({ onCreate, onFinish }: {
     }
   }
 
-  return <form className="create-form" aria-label="Criar caixa" onSubmit={submit} onKeyDown={event => {
+  return <form className="create-form" aria-label="Create panel" onSubmit={submit} onKeyDown={event => {
     if (event.key === 'Escape') {
       event.stopPropagation();
       onFinish();
     }
   }}>
     <div className="create-fields">
-      <input ref={input} aria-label="Nome da aba" placeholder="Nome da aba" maxLength={MAX_NAME_LENGTH} required value={name}
+      <input ref={input} aria-label="App name" placeholder="App name" maxLength={MAX_NAME_LENGTH} required value={name}
         onChange={event => { setName(event.target.value); setError(false); }} />
-      <select aria-label="Seção da aba" value={section} onChange={event => setSection(event.target.value as AppSection)}>
+      <select aria-label="App category" value={section} onChange={event => setSection(event.target.value as AppSection)}>
         {APP_SECTIONS.map(item => <option key={item}>{item}</option>)}
       </select>
-      <button type="submit" className="create-submit" disabled={saving || !name.trim()}>Criar</button>
+      <button type="submit" className="create-submit" disabled={saving || !name.trim()}>Create</button>
     </div>
-    {error && <p className="form-error" role="alert">Já existe uma aba com esse nome.</p>}
+    {error && <p className="form-error" role="alert">An app with this name already exists.</p>}
   </form>;
 }
