@@ -185,10 +185,10 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-stock-row [data-column='Ticker'] button { margin-inline: auto; text-align: center; }
 .market-column-label { width: 100%; padding: 0 5px; border: 0; color: inherit; background: transparent; font: inherit; text-align: center; }
 .market-column-label:hover, .market-column-label[aria-expanded='true'] { color: var(--gold); }
-.action-menu:has(.market-column-editor) { width: 205px; }
-.market-column-editor { display: grid; gap: 8px; padding: 8px; }
-.market-column-editor > input { min-width: 0; padding: 3px 5px; border: 1px solid #373737; border-radius: 2px; background: #111; color: inherit; font: inherit; }
-.market-column-editor-actions { display: flex; gap: 4px; }
+.action-menu:has(.market-popup-editor) { width: 205px; }
+.market-popup-editor { display: grid; gap: 8px; padding: 8px; }
+.market-popup-editor > input { min-width: 0; padding: 3px 5px; border: 1px solid #373737; border-radius: 2px; background: #111; color: inherit; font: inherit; }
+.market-popup-editor-actions { display: flex; gap: 4px; }
 .market-column-option { display: inline-flex; flex: none; align-items: center; gap: 4px; white-space: nowrap; }
 .market-column-option input { width: auto; margin: 0; accent-color: var(--gold); }
 .market-column-boolean { display: block; max-width: 100%; margin: 2px auto 0; padding: 0 2px; border: 1px solid #373737; border-radius: 2px; background: #111; color: inherit; font: inherit; }
@@ -232,7 +232,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-watch-divider::before { content: ''; width: 8px; height: calc(100% - 8px); background: #545454; pointer-events: none; }
 .market-watch-divider:is(:hover, :focus-visible, :active)::before { background: var(--gold); }
 .market-watch-divider:focus-visible { outline: none; }
-.market-watch-divider-toggle { grid-column: 2; grid-row: 1; z-index: 2; place-self: center; display: grid; place-items: center; width: 18px; height: 24px; padding: 0; border: 1px solid var(--gold); border-radius: 3px; background: #111; color: var(--gold); }
+.market-watch-divider-toggle { grid-column: 2; grid-row: 1; z-index: 2; place-self: center; display: grid; place-items: center; width: 15px; height: 20px; padding: 0; border: 1px solid var(--gold); border-radius: 3px; background: #111; color: var(--gold); }
 .market-watch-divider-toggle[aria-expanded='false'] { justify-self: start; }
 .market-watch-divider-toggle:is(:hover, :focus-visible) { background: var(--gold-dim); }
 .market-watch-content { grid-column: 3; grid-row: 1; }

@@ -231,7 +231,7 @@ function ColumnEditor({ column, onSave, onClose }: { column: WatchColumn; onSave
   const [text, setText] = useState(coloredText(column));
   const [background, setBackground] = useState(coloredBackground(column));
   const [showBoolean, setShowBoolean] = useState(column.showBoolean ?? false);
-  return <form className="market-column-editor" aria-label="Editar coluna" onSubmit={event => {
+  return <form className="market-popup-editor" aria-label="Editar coluna" onSubmit={event => {
     event.preventDefault();
     const label = name.trim() === column.id ? undefined : name.trim() || undefined;
     const appearance = { label, showBoolean };
@@ -243,7 +243,7 @@ function ColumnEditor({ column, onSave, onClose }: { column: WatchColumn; onSave
       <label className="market-column-option"><input type="checkbox" checked={background} onChange={event => setBackground(event.target.checked)} />Fundo colorido</label>
     </>}
     <label className="market-column-option"><input type="checkbox" checked={showBoolean} onChange={event => setShowBoolean(event.target.checked)} />Add true/false</label>
-    <div className="market-column-editor-actions"><button type="submit">Salvar</button><button type="button" onClick={onClose}>Cancelar</button></div>
+    <div className="market-popup-editor-actions"><button type="submit">Salvar</button><button type="button" onClick={onClose}>Cancelar</button></div>
   </form>;
 }
 

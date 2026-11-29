@@ -13,7 +13,7 @@ import type { UpdateMarket } from './MarketPanels.tsx';
 import { useWatchDrag } from './watchDrag.ts';
 
 type ExistingItem = { kind: 'folder'; item: WatchFolder } | { kind: 'list'; item: WatchList };
-type Editor = ExistingItem | { kind: 'folder' | 'list'; item?: undefined };
+type Editor = (ExistingItem & { anchor: HTMLButtonElement }) | { kind: 'folder' | 'list'; item?: undefined; anchor?: undefined };
 type Menu = { type: 'new'; anchor: HTMLButtonElement } | { type: 'item'; target: ExistingItem; anchor: HTMLButtonElement };
 
 export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
@@ -145,7 +145,12 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
   function actions(target: ExistingItem) {
     const expanded = menu?.type === 'item' && menu.target.kind === target.kind && menu.target.item.id === target.item.id;
     return <MoreActionsButton label={`Opções de ${target.item.name}`} expanded={expanded}
-      onClick={event => setMenu(expanded ? null : { type: 'item', target, anchor: event.currentTarget })} />;
+      onClick={event => {
+        const anchor = event.currentTarget;
+        const editingHere = editor?.anchor === anchor;
+        if (editingHere) setEditor(null);
+        setMenu(expanded || editingHere ? null : { type: 'item', target, anchor });
+      }} />;
   }
 
   function renderList(item: WatchList) {
@@ -181,6 +186,12 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
     void update(current => current.screener ? { ...current, screener: { ...current.screener, direction } } : current);
   }
 
+  const editorForm = editor && <WatchEditor key={editor.item?.id ?? editor.kind} editor={editor} data={data}
+    defaultFolder={list?.folderId ?? ''} onClose={() => {
+      setEditor(null);
+      editor.anchor?.focus({ preventScroll: true });
+    }} update={update} onShare={target => { setSharing(target); setEditor(null); }} />;
+
   return <div className="market-watchlist" data-watch-drag={treeDrag.source ? true : undefined}
     style={width !== undefined ? { '--watch-sidebar-width': `${width}px` } as CSSProperties : undefined}>
     <aside id={sidebarId} className="market-watch-tree" aria-label="Pastas e watchlists" hidden={collapsed}>
@@ -200,9 +211,8 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
           <p>As bandeiras das listas de cor excluídas serão removidas.</p>}
       </DeleteForm>}
       {sharing && <WatchShare key={sharing.item.id} target={sharing} data={data} close={() => setSharing(null)} />}
-      {editor && <WatchEditor key={editor.item?.id ?? editor.kind} editor={editor} data={data}
-        defaultFolder={list?.folderId ?? ''} onClose={() => setEditor(null)} update={update}
-        onShare={target => { setSharing(target); setEditor(null); }} />}
+      {editor?.anchor ? <ActionMenu anchor={editor.anchor} alignEnd dialog label={editor.kind === 'folder' ? 'Editar folder' : 'Editar watchlist'}
+        onClose={() => setEditor(null)}>{editorForm}</ActionMenu> : editorForm}
       {data.folders.map(folder => {
         const children = data.lists.filter(item => item.folderId === folder.id);
         const visible = matches(folder.name) ? children : children.filter(item => matches(item.name));
@@ -232,7 +242,10 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
           <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setEditor({ kind: 'folder' }); setMenu(null); }}>Criar folder</button>
           <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setEditor({ kind: 'list' }); setMenu(null); }}>Criar watchlist</button>
         </> : <>
-          <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setEditor(menu.target); setMenu(null); }}>Editar watchlist</button>
+          <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+            setEditor({ ...menu.target, anchor: menu.anchor });
+            setMenu(null);
+          }}>{menu.target.kind === 'folder' ? 'Editar folder' : 'Editar watchlist'}</button>
           <button type="button" role="menuitem" tabIndex={-1} onClick={() => showScreener(menu.target)}>Screener</button>
           <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setSharing(menu.target); setMenu(null); }}>Share</button>
           <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
@@ -318,9 +331,10 @@ function WatchEditor({ editor, data, defaultFolder, onClose, update, onShare }: 
     onClose();
   }
 
-  return <form className="market-watch-editor" aria-label="Configurar Watchlist" onSubmit={event => { event.preventDefault(); void save(); }}
-    onKeyDown={event => { if (event.key === 'Escape') onClose(); }}>
-    <input autoFocus aria-label="Nome" placeholder="Nome" value={name} maxLength={80}
+  return <form className={editor.anchor ? 'market-popup-editor' : 'market-watch-editor'} aria-label="Configurar Watchlist"
+    onSubmit={event => { event.preventDefault(); void save(); }}
+    onKeyDown={event => { if (!editor.anchor && event.key === 'Escape') onClose(); }}>
+    <input autoFocus={!editor.anchor} aria-label="Nome" placeholder="Nome" value={name} maxLength={80}
       onChange={event => { setName(event.target.value); setError(false); }} />
     {editor.kind === 'list' && !editor.item && <select aria-label="Pasta da Watchlist" value={folderId}
       onChange={event => { setFolderId(event.target.value); setError(false); }}>
@@ -328,7 +342,7 @@ function WatchEditor({ editor, data, defaultFolder, onClose, update, onShare }: 
       {data.folders.map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
     </select>}
     {error && <small role="alert">Esse nome já existe neste local.</small>}
-    <div className="market-tools">
+    <div className={editor.anchor ? 'market-popup-editor-actions' : 'market-tools'}>
       <button type="submit" disabled={!name.trim()}>Salvar</button>
       <button type="button" onClick={onClose}>Cancelar</button>
       {editor.item && <button type="button" onClick={() => onShare(editor)}>Share</button>}
