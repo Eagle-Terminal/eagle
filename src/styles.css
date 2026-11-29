@@ -91,6 +91,8 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .panel-settings h2 { margin: 0 0 8px; font-size: 12px; }
 .panel-popup-warning { position: absolute; bottom: 0; margin: 0; padding: 4px 6px; background: #12100b; color: var(--gold); font-size: 11px; }
 .grid-panel-content { flex: 1; min-height: 0; overflow: auto; }
+/* Keep the native scrollbar above the panel's 10 px corner resize targets. */
+.grid-panel[data-kind='watchlist'] > .grid-panel-content { padding-bottom: 10px; }
 .grid-panel-placeholder { display: grid; place-items: center; height: 100%; margin: 0; padding: 6px; color: var(--muted); text-align: center; overflow-wrap: anywhere; font-size: 11px; }
 
 /* Markets uses the same grid and panel controls as the other dashboards. */
@@ -139,11 +141,11 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-watch-editor .market-tools { flex-wrap: wrap; padding: 0; border-bottom: 0; }
 
 .market-watch-table { flex: 1; min-height: 0; overflow: auto; scrollbar-color: auto; }
-.market-watch-table::-webkit-scrollbar { height: 6px; }
-.market-watch-table::-webkit-scrollbar-thumb:horizontal { border-radius: 3px; background: #373737; }
-.market-watch-table::-webkit-scrollbar-track:horizontal { background: #080808; }
+.market-watch-table::-webkit-scrollbar { height: 10px; }
+.market-watch-table::-webkit-scrollbar-thumb:horizontal { border-radius: 5px; background: #626262; }
+.market-watch-table::-webkit-scrollbar-track:horizontal { background: #151515; }
 @supports not selector(::-webkit-scrollbar) {
-  .market-watch-table { scrollbar-width: thin; }
+  .market-watch-table { scrollbar-color: #626262 #151515; }
 }
 .market-watch-table table { table-layout: fixed; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
 .market-watch-table th, .market-watch-table td { overflow: hidden; text-overflow: ellipsis; padding: 3px 7px; border-bottom: 1px solid #272727; white-space: nowrap; text-align: right; }
@@ -223,8 +225,8 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 
 .market-watch-tree { grid-column: 1; min-width: 0; overflow: auto; }
 .market-watch-divider { grid-column: 2; grid-row: 1; display: grid; place-items: center; cursor: default; touch-action: none; }
-.market-watch-divider::before { content: ''; width: 2px; height: calc(100% - 8px); background: #424242; pointer-events: none; }
-.market-watch-divider:is(:hover, :focus-visible, :active)::before { width: 3px; background: var(--gold); }
+.market-watch-divider::before { content: ''; width: 4px; height: calc(100% - 8px); background: #545454; pointer-events: none; }
+.market-watch-divider:is(:hover, :focus-visible, :active)::before { width: 5px; background: var(--gold); }
 .market-watch-divider:focus-visible { outline: none; }
 .market-watch-divider-toggle { grid-column: 2; grid-row: 1; z-index: 2; place-self: center; display: grid; place-items: center; width: 18px; height: 24px; padding: 0; border: 1px solid var(--gold); border-radius: 3px; background: #111; color: var(--gold); }
 .market-watch-divider-toggle[aria-expanded='false'] { justify-self: start; }
