@@ -126,7 +126,7 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
                 return title ? { ...rest, title } : rest;
               }))} />
             <div className="grid-panel-content">
-              {panel.kind === 'fundamentals' ? <MetricsPanel symbol={symbol} annual={market.metricsAnnual === true} closedGroups={market.closedMetricGroups ?? []} hidden={market.hiddenFundamentals ?? []} update={updateMarket} />
+              {panel.kind === 'fundamentals' ? <MetricsPanel symbol={symbol} company={symbol ? market.companies?.[symbol] : undefined} annual={market.metricsAnnual === true} closedGroups={market.closedMetricGroups ?? []} hidden={market.hiddenFundamentals ?? []} update={updateMarket} />
                 : panel.kind === 'notes' ? <NotesPanel symbol={symbol} data={market} selectSymbol={selectSymbol} update={updateMarket} />
                 : panel.kind === 'watchlist' ? <WatchlistPanel floating={popup?.mode === 'floating'} data={market} symbol={symbol} selectSymbol={selectSymbol} update={updateMarket} />
                 : <p className="grid-panel-placeholder">{panel.kind === 'chart' && symbol ? `${symbol} · Chart coming soon` : content}</p>}

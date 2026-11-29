@@ -6,12 +6,20 @@ export const WATCH_COLUMNS = {
   Ticker: 66, Theme: 126, 'Barras 1D': 72, 'Barras 1W': 72, '%D': 68, '%WTD': 68,
   'RS Stocks 1D': 92, 'RS Composite 1D': 110, 'RS EPS 1D': 80, 'ADR vs LOD': 85, ATR21E: 68, ATR50S: 68,
   EPS: 68, 'Dividend Yield': 96, 'Market Cap': 88,
+  Sector: 150, Industry: 160, 'Sub-Industry': 180,
 } as const;
 
 export type WatchColumnId = keyof typeof WATCH_COLUMNS;
 export type WatchColumn = { id: WatchColumnId; width?: number; label?: string; coloredText?: boolean; coloredBackground?: boolean; showBoolean?: boolean; booleanValues?: Record<string, boolean>; formula?: string; booleanFormula?: string; formulaMode?: 'calculation' | 'code' };
 export type WatchSort = { id: WatchColumnId; direction: 'ascending' | 'descending' | 'alphabetical' };
-export const isNumericWatchColumn = (id: WatchColumnId) => id !== 'Ticker' && id !== 'Theme';
+export const COMPANY_COLUMNS = { Theme: 'theme', Sector: 'sector', Industry: 'industry', 'Sub-Industry': 'subIndustry' } as const;
+export type CompanyGroupColumn = 'Sector' | 'Theme';
+export const isNumericWatchColumn = (id: WatchColumnId) => id !== 'Ticker' && !Object.hasOwn(COMPANY_COLUMNS, id);
+
+export type CompanyData = Partial<Record<typeof COMPANY_COLUMNS[keyof typeof COMPANY_COLUMNS] | 'history' | 'ceo' | 'partnerships', string>> & {
+  websites?: string[];
+  fundCounts?: Record<string, number>;
+};
 export const WATCH_FLAGS = {
   red: { label: 'Red', list: 'Redlist' },
   orange: { label: 'Orange', list: 'Orangelist' },
@@ -66,7 +74,12 @@ export type WatchScreen = { source?: WatchSource; condition: string };
 export type Screener = { kind: 'folder' | 'list'; id: string; direction: 'all' | 'up' | 'down' };
 export type WatchFolder = { id: string; name: string; closed?: boolean; screen?: WatchScreen };
 export type WatchList = { id: string; name: string; folderId: string | null; symbols: string[]; favorite?: boolean; pinned?: boolean; columns?: WatchColumn[]; sort?: WatchSort; flag?: WatchFlag; screen?: WatchScreen; history?: Record<string, string[]> };
+export const MAX_COLUMN_TEMPLATES = 50;
+export type ColumnTemplate = { name: string; columns: WatchColumn[] };
+
 export type MarketData = {
+  columnTemplates?: ColumnTemplate[];
+  companies?: Record<string, CompanyData>;
   folders: WatchFolder[];
   lists: WatchList[];
   notes: Record<string, string>;
@@ -200,9 +213,18 @@ function validColumns(columns: WatchColumn[]) {
     new Set(columns.map(column => column.id)).size === columns.length;
 }
 
+function validCompanyData(company: CompanyData) {
+  if (!company || typeof company !== 'object' || Array.isArray(company)) return false;
+  const { websites, fundCounts, ...fields } = company;
+  return Object.values(fields).every(value => typeof value === 'string') &&
+    (websites === undefined || Array.isArray(websites) && websites.every(value => typeof value === 'string')) &&
+    (fundCounts === undefined || !!fundCounts && typeof fundCounts === 'object' && !Array.isArray(fundCounts) &&
+      Object.entries(fundCounts).every(([date, count]) => validWatchDate(date) && Number.isInteger(count) && count >= 0));
+}
+
 export function validMarketData(value: unknown): value is MarketData {
   if (!value || typeof value !== 'object') return false;
-  const { folders, lists, customWatchMetrics, watchMetrics, notes, noteBook, favoriteNoteTools, hiddenFundamentals, metricsAnnual, closedMetricGroups, listId, symbol, screener, flags, pinnedWatchSymbols, hasWatchlistPages, hasUniverseDefaults, hasEmptyMarketDefaults, treeCollapsed, treeOnRight, searchAllAssets, watchDate } = value as MarketData;
+  const { folders, lists, columnTemplates, companies, customWatchMetrics, watchMetrics, notes, noteBook, favoriteNoteTools, hiddenFundamentals, metricsAnnual, closedMetricGroups, listId, symbol, screener, flags, pinnedWatchSymbols, hasWatchlistPages, hasUniverseDefaults, hasEmptyMarketDefaults, treeCollapsed, treeOnRight, searchAllAssets, watchDate } = value as MarketData;
   const validItem = (item: WatchFolder | WatchList) => item && typeof item.id === 'string' && item.id.length > 0 &&
     typeof item.name === 'string' && item.name.trim().length > 0 && item.name.length <= 80;
   if (!Array.isArray(folders) || !folders.every(folder =>
@@ -226,6 +248,12 @@ export function validMarketData(value: unknown): value is MarketData {
       (screener.kind === 'folder' || screener.kind === 'list') && ['all', 'up', 'down'].includes(screener.direction)) &&
     (flags === undefined || !!flags && typeof flags === 'object' && !Array.isArray(flags) &&
       Object.entries(flags).every(([ticker, flag]) => validTicker(ticker) && WATCH_FLAG_IDS.includes(flag))) &&
+    (columnTemplates === undefined || Array.isArray(columnTemplates) && columnTemplates.length <= MAX_COLUMN_TEMPLATES &&
+      columnTemplates.every(template => template && typeof template.name === 'string' && !!template.name.trim() &&
+        template.name.length <= 80 && validColumns(template.columns)) &&
+      new Set(columnTemplates.map(template => template.name.toLowerCase())).size === columnTemplates.length) &&
+    (companies === undefined || companies && typeof companies === 'object' && !Array.isArray(companies) &&
+      Object.entries(companies).every(([ticker, company]) => validTicker(ticker) && validCompanyData(company))) &&
     (watchMetrics === undefined || watchMetrics && typeof watchMetrics === 'object' && !Array.isArray(watchMetrics) &&
       Object.entries(watchMetrics).every(([ticker, values]) => validTicker(ticker) && values && typeof values === 'object' &&
         !Array.isArray(values) && Object.entries(values).every(([name, value]) => /^[A-Z_][A-Z_0-9]{0,31}$/.test(name) && Number.isFinite(value)))) &&
@@ -280,9 +308,16 @@ const watchMetricFields: Partial<Record<WatchColumnId, string>> = {
 
 export function watchValue(id: WatchColumnId, symbol: string, data?: MarketData): string | number | undefined {
   if (id === 'Ticker') return symbol;
+  if (!isNumericWatchColumn(id)) return data?.companies?.[symbol]?.[COMPANY_COLUMNS[id as keyof typeof COMPANY_COLUMNS]];
   const field = watchMetricFields[id] ?? id;
   const values = data?.watchMetrics?.[symbol];
   return values && Object.hasOwn(values, field) ? values[field] : undefined;
+}
+
+export function companyGroupSymbols(data: MarketData, column: CompanyGroupColumn, label: string) {
+  const field = COMPANY_COLUMNS[column];
+  return Object.entries(data.companies ?? {}).filter(([, company]) => company[field] === label).map(([ticker]) => ticker)
+    .sort((a, b) => (data.watchMetrics?.[b]?.MARKET_CAP ?? -1) - (data.watchMetrics?.[a]?.MARKET_CAP ?? -1) || a.localeCompare(b));
 }
 
 export function sortWatchSymbols(symbols: string[], sort?: WatchSort, valueOf = watchValue) {

@@ -14,7 +14,7 @@ test('fixed folders and Home are protected while supporting navigation', () => {
   let state = initialWorkspace();
   assert.deepEqual(state.folders.map(folder => folder.name), ['Markets', 'Research', 'Journal']);
   assert.deepEqual(allDashboards(state).map(item => item.name), ['Home', 'Markets']);
-  assert.deepEqual(visibleDashboards(state), []);
+  assert.deepEqual(visibleDashboards(state).map(item => item.id), [MARKETS_DASHBOARD_ID]);
   for (const { id } of state.folders) {
     assert.equal(reduce(state, { type: 'delete-folder', id }), state);
     assert.equal(reduce(state, { type: 'rename-folder', id, name: 'Renomeada' }), state);
@@ -28,7 +28,7 @@ test('fixed folders and Home are protected while supporting navigation', () => {
     { type: 'toggle-dashboard-separator', ...target },
   ] as const) assert.equal(reduce(state, action), state);
   state = reduce(state, { type: 'toggle-dashboard', ...target, scope: 'general' });
-  assert.deepEqual(visibleDashboards(state).map(item => item.name), ['Home']);
+  assert.deepEqual(visibleDashboards(state).map(item => item.name), ['Markets', 'Home']);
   assert.equal(reduce(state, { type: 'select-dashboard', id: HOME_DASHBOARD_ID }).activeDashboardId, HOME_DASHBOARD_ID);
   assert.deepEqual(parseWorkspace(JSON.stringify(state)), state);
 });
@@ -40,7 +40,7 @@ test('a dashboard can be created without a folder and listed alongside dashboard
   assert.equal(state.activeFolderId, null);
   assert.deepEqual(state.looseDashboards.slice(1), [{ id: 'tracker', name: 'Theme Tracker', bookmarked: false }]);
   assert.deepEqual(allDashboards(state).filter(item => item.id !== HOME_DASHBOARD_ID && item.id !== MARKETS_DASHBOARD_ID).map(item => item.id), ['tracker', 'd1', 'd2', 'd3']);
-  assert.deepEqual(visibleDashboards(state).map(item => item.id), ['tracker']);
+  assert.deepEqual(visibleDashboards(state).map(item => item.id), [MARKETS_DASHBOARD_ID, 'tracker']);
 });
 
 test('a folder and the general list show independent pinned tabs, even for the same dashboard', () => {
@@ -57,13 +57,13 @@ test('a folder and the general list show independent pinned tabs, even for the s
   assert.deepEqual(visibleDashboards(state).map(item => item.id), ['d1']);
   state = reduce(state, { type: 'select-folder', id: 'screener' });
   assert.equal(state.activeFolderId, null);
-  assert.deepEqual(visibleDashboards(state).map(item => item.id), ['tracker', 'd2']);
+  assert.deepEqual(visibleDashboards(state).map(item => item.id), [MARKETS_DASHBOARD_ID, 'tracker', 'd2']);
   const folderOnly = allDashboards(state).find(item => item.id === 'd1')!;
   assert.equal(dashboardIsPinned(folderOnly, 'general'), false);
   assert.equal(dashboardIsPinned(folderOnly, 'folder'), true);
   state = reduce(state, { type: 'toggle-dashboard', scope: 'general', folderId: 'screener', id: 'd1' });
   state = reduce(state, { type: 'toggle-dashboard', scope: 'folder', folderId: 'screener', id: 'd1' });
-  assert.deepEqual(visibleDashboards(state).map(item => item.id), ['tracker', 'd1', 'd2']);
+  assert.deepEqual(visibleDashboards(state).map(item => item.id), [MARKETS_DASHBOARD_ID, 'tracker', 'd1', 'd2']);
   state = reduce(state, { type: 'select-folder', id: 'screener' });
   assert.deepEqual(visibleDashboards(state), []);
 });
@@ -77,11 +77,11 @@ test('pin order is independent per view and re-pinning appends to that view', ()
   for (let count = 0; count < 2; count++) state = reduce(state, { type: 'toggle-dashboard', scope: 'folder', folderId: 'screener', id: 'd3' });
   assert.deepEqual(visibleDashboards(state).map(item => item.id), ['d1', 'd3']);
   state = reduce(state, { type: 'select-folder', id: null });
-  assert.deepEqual(visibleDashboards(state).map(item => item.id), ['d1', 'd3']);
+  assert.deepEqual(visibleDashboards(state).map(item => item.id), [MARKETS_DASHBOARD_ID, 'd1', 'd3']);
 
   for (let count = 0; count < 2; count++) state = reduce(state, { type: 'toggle-dashboard', scope: 'general', folderId: 'screener', id: 'd1' });
   const restored = parseWorkspace(JSON.stringify(state))!;
-  assert.deepEqual(visibleDashboards(restored).map(item => item.id), ['d3', 'd1']);
+  assert.deepEqual(visibleDashboards(restored).map(item => item.id), [MARKETS_DASHBOARD_ID, 'd3', 'd1']);
   assert.deepEqual(allDashboards(restored).filter(item => item.folderId === 'screener').map(item => item.id), ['d1', 'd2', 'd3']);
   state = reduce(restored, { type: 'select-folder', id: 'screener' });
   assert.deepEqual(visibleDashboards(state).map(item => item.id), ['d1', 'd3']);
@@ -93,20 +93,20 @@ test('legacy pins keep their existing order ahead of newly pinned dashboards', (
     looseDashboards: [...initialWorkspace().looseDashboards, ...['a', 'b', 'c'].map((id, index) => ({ id, name: id, bookmarked: index !== 0 }))],
   };
   let state = parseWorkspace(JSON.stringify(old))!;
-  assert.deepEqual(visibleDashboards(state).map(item => item.id), ['b', 'c']);
+  assert.deepEqual(visibleDashboards(state).map(item => item.id), ['b', 'c', MARKETS_DASHBOARD_ID]);
   state = reduce(state, { type: 'toggle-dashboard', scope: 'general', folderId: null, id: 'a' });
-  assert.deepEqual(visibleDashboards(state).map(item => item.id), ['b', 'c', 'a']);
+  assert.deepEqual(visibleDashboards(state).map(item => item.id), ['b', 'c', MARKETS_DASHBOARD_ID, 'a']);
 });
 
 test('only the currently open unpinned dashboard appears alongside pinned dashboards', () => {
   let state = screener();
   state = reduce(state, { type: 'select-folder', id: null });
   state = reduce(state, { type: 'toggle-dashboard', scope: 'general', folderId: 'screener', id: 'd1' });
-  assert.deepEqual(visibleDashboards(state).map(item => item.id), ['d1', 'd3']);
+  assert.deepEqual(visibleDashboards(state).map(item => item.id), [MARKETS_DASHBOARD_ID, 'd1', 'd3']);
   state = reduce(state, { type: 'select-dashboard', id: 'd2' });
-  assert.deepEqual(visibleDashboards(state).map(item => item.id), ['d1', 'd2']);
+  assert.deepEqual(visibleDashboards(state).map(item => item.id), [MARKETS_DASHBOARD_ID, 'd1', 'd2']);
   state = reduce(state, { type: 'select-dashboard', id: 'd1' });
-  assert.deepEqual(visibleDashboards(state).map(item => item.id), ['d1']);
+  assert.deepEqual(visibleDashboards(state).map(item => item.id), [MARKETS_DASHBOARD_ID, 'd1']);
   assert.equal(state.activeDashboardId, 'd1');
 });
 
@@ -271,7 +271,7 @@ test('a version 1 workspace gains Home and keeps user pins and dividers', () => 
   const upgraded = parseWorkspace(JSON.stringify(legacy))!;
   assert.deepEqual(upgraded.folders.find(folder => folder.id === 'screener'), folders[0]);
   assert.equal(upgraded.activeDashboardId, null);
-  assert.deepEqual(visibleDashboards(upgraded).map(item => item.id), ['d1']);
+  assert.deepEqual(visibleDashboards(upgraded).map(item => item.id), [MARKETS_DASHBOARD_ID, 'd1']);
   assert.deepEqual(upgraded.topbarDividers, [
     { dashboardId: HOME_DASHBOARD_ID, side: 'right' }, { dashboardId: 'd1', side: 'left' },
   ]);
@@ -305,7 +305,7 @@ test('version 2 replaces Classic while preserving custom dashboards and folder c
   assert.deepEqual(upgraded.folders.map(folder => folder.name), ['Markets', 'Research', 'Journal']);
   assert.equal(upgraded.folders.find(folder => folder.id === 'my-research')?.dashboards[0].id, 'report');
   assert.equal(reduce(upgraded, { type: 'delete-folder', id: 'my-research' }), upgraded);
-  assert.deepEqual(visibleDashboards(upgraded).map(item => item.id), [HOME_DASHBOARD_ID, 'custom']);
+  assert.deepEqual(visibleDashboards(upgraded).map(item => item.id), [MARKETS_DASHBOARD_ID, HOME_DASHBOARD_ID, 'custom']);
   assert.deepEqual(upgraded.looseDashboards.find(item => item.id === 'custom')?.panels, [chart]);
   assert.deepEqual(upgraded.topbarDividers, [{ dashboardId: HOME_DASHBOARD_ID, side: 'right' }]);
   assert.equal(upgraded.activeFolderId, null);
@@ -371,7 +371,11 @@ test('Markets opens its four-panel layout and restoration preserves changes to i
   const migrated = parseWorkspace(JSON.stringify(legacy))!;
   const opened = reduce(migrated, { type: 'select-folder', id: folder.id });
   assert.equal(opened.activeDashboardId, MARKETS_DASHBOARD_ID);
-  assert.equal(reduce(opened, { type: 'toggle-dashboard', folderId: folder.id, id: MARKETS_DASHBOARD_ID, scope: 'folder' }), opened);
+  const unpinned = reduce(opened, { type: 'toggle-dashboard', folderId: folder.id, id: MARKETS_DASHBOARD_ID, scope: 'folder' });
+  assert.deepEqual(visibleDashboards(unpinned).map(item => item.id), ['existing']);
+  const home = (state: Workspace) => reduce(state, { type: 'select-dashboard', id: HOME_DASHBOARD_ID });
+  assert.deepEqual(visibleDashboards(home(opened)).map(item => item.id), [MARKETS_DASHBOARD_ID, HOME_DASHBOARD_ID]);
+  assert.deepEqual(visibleDashboards(home(unpinned)).map(item => item.id), [HOME_DASHBOARD_ID]);
   const dashboards = allDashboards(opened).filter(item => item.folderId === folder.id);
   assert.deepEqual(dashboards.map(item => item.name), ['Markets (2)', 'Markets']);
   assert.deepEqual(dashboards[0].panels?.map(({ kind, x, y }) => [kind, x, y]), [

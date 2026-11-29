@@ -2,9 +2,9 @@ import { useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
 import { ActionMenu, contextMenuHandlers } from '../ActionMenu.tsx';
 import {
-  WATCH_FLAGS, setWatchFlag, watchColumnValue, watchFormulaValue, sortWatchSymbols, DEFAULT_WATCH_COLUMNS, MAX_WATCH_COLUMN_WIDTH, MIN_WATCH_COLUMN_WIDTH, WATCH_COLUMN_IDS, WATCH_COLUMNS, moveWatchItem, isNumericWatchColumn,
+  MAX_COLUMN_TEMPLATES, WATCH_FLAGS, setWatchFlag, watchColumnValue, watchFormulaValue, sortWatchSymbols, DEFAULT_WATCH_COLUMNS, MAX_WATCH_COLUMN_WIDTH, MIN_WATCH_COLUMN_WIDTH, WATCH_COLUMN_IDS, WATCH_COLUMNS, moveWatchItem, isNumericWatchColumn,
 } from './marketData.ts';
-import type { MarketData, WatchColumn, WatchColumnId, WatchList, WatchSort, UpdateMarket } from './marketData.ts';
+import type { CompanyGroupColumn, MarketData, WatchColumn, WatchColumnId, WatchList, WatchSort, UpdateMarket } from './marketData.ts';
 import { useWatchDrag } from './watchDrag.ts';
 import { filterMetricGroups, METRIC_GROUPS, MetricGroup } from './MetricGroups.tsx';
 import { normalizeSearch, SearchField } from './SearchField.tsx';
@@ -16,7 +16,7 @@ const percent = new Intl.NumberFormat('pt-BR', { style: 'percent', minimumFracti
 type ColumnAppearance = Pick<WatchColumn, 'label' | 'coloredText' | 'coloredBackground' | 'showBoolean' | 'formula' | 'booleanFormula' | 'formulaMode'>;
 type ColumnMenu = { mode: 'sort' | 'edit'; id: WatchColumnId; anchor: HTMLButtonElement; point?: { x: number; y: number } };
 const columnGroups: { name: string; fields: readonly WatchColumnId[] }[] = [
-  { name: 'Asset', fields: ['Ticker', 'Theme'] },
+  { name: 'Asset', fields: ['Ticker', 'Theme', 'Sector', 'Industry', 'Sub-Industry'] },
   { name: METRIC_GROUPS[0], fields: ['EPS'] },
   { name: METRIC_GROUPS[1], fields: ['RS Stocks 1D', 'RS Composite 1D', 'RS EPS 1D'] },
   { name: METRIC_GROUPS[2], fields: ['Dividend Yield'] },
@@ -26,7 +26,7 @@ const columnGroups: { name: string; fields: readonly WatchColumnId[] }[] = [
 const defaultColumnLabel = (id: WatchColumnId) => id.replace(/^Barras /, 'Bars ');
 const columnWidth = (width: number) => Math.min(MAX_WATCH_COLUMN_WIDTH, Math.max(MIN_WATCH_COLUMN_WIDTH, Math.round(width)));
 
-export function WatchlistTable({ list, data, symbols, flags, pinned, historical, selected, selectSymbol, update, rowDragEnabled, emptyMessage }: {
+export function WatchlistTable({ list, data, symbols, flags, pinned, historical, selected, selectSymbol, update, rowDragEnabled, emptyMessage, openGroup, readOnly = false }: {
   list: WatchList | undefined;
   data: MarketData;
   symbols: string[];
@@ -38,6 +38,8 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   update: UpdateMarket;
   rowDragEnabled: boolean;
   emptyMessage: string;
+  readOnly?: boolean;
+  openGroup?: (column: CompanyGroupColumn, label: string) => void;
 }) {
   const viewport = useRef<HTMLDivElement>(null);
   const drag = useWatchDrag();
@@ -45,23 +47,39 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   const [editing, setEditing] = useState<Pick<ColumnMenu, 'id' | 'anchor'> | null>(null);
   const [flagMenu, setFlagMenu] = useState<{ symbol: string; anchor: HTMLButtonElement } | null>(null);
   const [columnQuery, setColumnQuery] = useState('');
+  const [templateName, setTemplateName] = useState('');
   const [closedColumnGroups, setClosedColumnGroups] = useState<string[]>([]);
   const [chooseColumn, setChooseColumn] = useState<HTMLButtonElement | null>(null);
   const [preview, setPreview] = useState<{ id: WatchColumnId; width: number } | null>(null);
   const resizing = useRef<{ id: WatchColumnId; x: number; width: number } | null>(null);
+  const canEdit = Boolean(list) && !readOnly;
   const columns = list?.columns ?? DEFAULT_WATCH_COLUMNS;
   const widthOf = (id: WatchColumnId, saved?: number) => preview?.id === id ? preview.width : saved ?? WATCH_COLUMNS[id];
   const available = WATCH_COLUMN_IDS.filter(id => !columns.some(column => column.id === id));
   const columnSearch = normalizeSearch(columnQuery);
+  const templates = (data.columnTemplates ?? []).filter(template => normalizeSearch(template.name).includes(columnSearch));
   const columnResults = filterMetricGroups(columnGroups, (id, group) =>
     available.includes(id) && normalizeSearch(group + ' ' + defaultColumnLabel(id)).includes(columnSearch));
   const flagIndex = Math.max(0, columns.findIndex(column => column.id === 'Ticker'));
   const slots = [...columns.slice(0, flagIndex), { id: 'Flag' } as const, ...columns.slice(flagIndex)];
   const width = columns.reduce((sum, column) => sum + widthOf(column.id, column.width), 72);
   const sort = list?.sort;
-  const activeSort = historical && sort && isNumericWatchColumn(sort.id) ? undefined : sort;
+  const activeSort = readOnly || historical && sort && isNumericWatchColumn(sort.id) ? undefined : sort;
   const menuColumn = columns.find(column => column.id === columnMenu?.id);
   const editedColumn = columns.find(column => column.id === editing?.id);
+
+  function saveTemplate() {
+    const name = templateName.trim();
+    if (!list || !name) return;
+    void update(current => {
+      const source = current.lists.find(item => item.id === list.id);
+      const templates = current.columnTemplates ?? [];
+      if (!source || templates.length >= MAX_COLUMN_TEMPLATES || templates.some(template => template.name.toLowerCase() === name.toLowerCase())) return current;
+      const saved = (source.columns ?? DEFAULT_WATCH_COLUMNS).map(({ booleanValues, ...column }) => column);
+      return { ...current, columnTemplates: [...templates, { name, columns: saved }] };
+    });
+    setTemplateName('');
+  }
 
   function changeColumn(id: WatchColumnId, change: (column: WatchColumn) => WatchColumn) {
     changeList(item => ({ ...item, columns: (item.columns ?? DEFAULT_WATCH_COLUMNS).map(column => column.id === id ? change(column) : column) }));
@@ -119,17 +137,17 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
         return <th key={id} scope="col" data-column={id} aria-sort={sortDirection === 'alphabetical' ? 'ascending' : sortDirection}
           onContextMenu={event => {
             const anchor = event.currentTarget.querySelector<HTMLButtonElement>('.market-column-label');
-            if (!list || !anchor) return;
+            if (!canEdit || !anchor) return;
             event.preventDefault();
             setEditing(null);
             setColumnMenu({ mode: 'edit', id, anchor, point: event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : undefined });
           }}
-          {...drag.drop(`column:${id}`, source => source.kind === 'column' && source.id !== id, (source, side) =>
+          {...drag.drop(`column:${id}`, source => canEdit && source.kind === 'column' && source.id !== id, (source, side) =>
             changeList(item => ({ ...item, columns: moveWatchItem(item.columns ?? DEFAULT_WATCH_COLUMNS, value => value.id,
               source.id, id, side === 'before' ? 'before' : 'after') })), 'horizontal')}>
-          <button type="button" className="market-column-label" title={label ?? defaultColumnLabel(id)} disabled={!list} aria-haspopup={numeric ? undefined : 'menu'}
-            aria-expanded={numeric ? undefined : columnMenu?.id === id} {...(list ? drag.drag('column', id) : {})}
-            onKeyDown={list ? contextMenuHandlers(({ anchor }) => {
+          <button type="button" className="market-column-label" title={label ?? defaultColumnLabel(id)} disabled={!canEdit} aria-haspopup={numeric ? undefined : 'menu'}
+            aria-expanded={numeric ? undefined : columnMenu?.id === id} {...(canEdit ? drag.drag('column', id) : {})}
+            onKeyDown={canEdit ? contextMenuHandlers(({ anchor }) => {
               setEditing(null);
               setColumnMenu({ mode: 'edit', id, anchor });
             }).onKeyDown : undefined}
@@ -143,7 +161,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
             }}>
             {label ?? defaultColumnLabel(id)}{sortDirection && !(id === 'Ticker' && sortDirection === 'alphabetical') && <span className="market-column-sort-mark" data-descending={sortDirection === 'descending' || undefined} aria-hidden="true" />}
           </button>
-          {list && <button className="market-column-resize" type="button" aria-label={`Resize column ${defaultColumnLabel(id)}`}
+          {canEdit && <button className="market-column-resize" type="button" aria-label={`Resize column ${defaultColumnLabel(id)}`}
             title={`Resize column ${defaultColumnLabel(id)}`} onPointerDown={event => startResize(event, id, widthOf(id, saved))}
             onPointerMove={event => handleResize(event, 'move')} onPointerUp={event => handleResize(event, 'save')}
             onPointerCancel={event => handleResize(event, 'cancel')} onLostPointerCapture={event => handleResize(event, 'cancel')}
@@ -156,8 +174,8 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
       })}
         <th className="market-column-add" scope="col">
           <button type="button" className="market-compact-button market-plus" aria-label="Add column" title="Add column"
-            aria-haspopup="menu" aria-expanded={chooseColumn !== null} disabled={!list || !available.length}
-            onClick={event => { setColumnQuery(''); setChooseColumn(chooseColumn ? null : event.currentTarget); }}>+</button>
+            aria-haspopup="menu" aria-expanded={chooseColumn !== null} disabled={!canEdit}
+            onClick={event => { setColumnQuery(''); setTemplateName(''); setChooseColumn(chooseColumn ? null : event.currentTarget); }}>+</button>
         </th>
       </tr></thead>
       <tbody>{symbols.map(symbol => {
@@ -207,7 +225,9 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
               {booleanField}
             </th> : <td key={id} data-column={id} data-tone={tone}
               data-colored-background={tone && coloredBackground(column) ? true : undefined}>
-              <StockValue column={column} value={value} />
+              {openGroup && (id === 'Sector' || id === 'Theme') && typeof value === 'string' && value.trim()
+                ? <button className="market-group-link" type="button" onClick={event => { event.stopPropagation(); openGroup(id, value); }}>{value}</button>
+                : <StockValue column={column} value={value} />}
               {booleanField}
             </td>;
           })}
@@ -256,7 +276,22 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
     </ActionMenu>}
     {chooseColumn && <ActionMenu anchor={chooseColumn} alignEnd label="Add column" maxHeight={280}
       onClose={() => setChooseColumn(null)} pinnedHeader={<SearchField label="Search columns" value={columnQuery} onChange={setColumnQuery} />}>
-      {!columnResults.length && <p className="empty-list">No columns found.</p>}
+      {(!columnSearch || templates.length > 0) && <MetricGroup name="Templates" expanded={!closedColumnGroups.includes('Templates')} toggle={() => setClosedColumnGroups(current =>
+        current.includes('Templates') ? current.filter(group => group !== 'Templates') : [...current, 'Templates'])}>
+        {templates.map(template =>
+          <button key={template.name} type="button" role="menuitem" tabIndex={-1} onClick={() => {
+            changeList(item => ({ ...item, columns: template.columns.map(column => ({ ...column,
+              booleanValues: item.columns?.find(previous => previous.id === column.id)?.booleanValues,
+            })), sort: template.columns.some(column => column.id === item.sort?.id) ? item.sort : undefined }));
+            setChooseColumn(null);
+          }}>{template.name}</button>)}
+        {!columnSearch && <form className="market-template-form" onSubmit={event => { event.preventDefault(); saveTemplate(); }}>
+          <input aria-label="Template name" placeholder="Template name" maxLength={80} value={templateName} onChange={event => setTemplateName(event.target.value)} />
+          <button type="submit" disabled={!templateName.trim() || (data.columnTemplates?.length ?? 0) >= MAX_COLUMN_TEMPLATES ||
+            data.columnTemplates?.some(template => template.name.toLowerCase() === templateName.trim().toLowerCase())}>Save template</button>
+        </form>}
+      </MetricGroup>}
+      {!templates.length && !columnResults.length && <p className="empty-list">No columns found.</p>}
       {columnResults.map(({ name, fields }) => <MetricGroup key={name} name={name}
         expanded={Boolean(columnSearch) || !closedColumnGroups.includes(name)} toggle={() => {
           if (columnSearch) setColumnQuery('');

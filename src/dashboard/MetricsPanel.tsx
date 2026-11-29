@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { ActionMenu } from '../ActionMenu.tsx';
-import type { UpdateMarket } from './marketData.ts';
+import type { CompanyData, UpdateMarket } from './marketData.ts';
 import { filterMetricGroups, METRIC_GROUPS, MetricGroup } from './MetricGroups.tsx';
 import { normalizeSearch, SearchField } from './SearchField.tsx';
 
@@ -14,7 +14,7 @@ const resultsLabel = 'Quarterly results';
 const metricLabel = (label: string) => label === 'Resultados trimestrais' ? resultsLabel : label;
 const groupFields = [[resultsLabel], metrics[0].slice(0, 8), metrics[0].slice(8), metrics[1].slice(0, 7), metrics[1].slice(7)];
 const metricGroups = METRIC_GROUPS.map((name, index) => ({ name, fields: groupFields[index] }));
-export function MetricsPanel({ symbol, hidden, annual, closedGroups, update }: { symbol: string | null; hidden: string[]; annual: boolean; closedGroups: readonly string[]; update: UpdateMarket }) {
+export function MetricsPanel({ symbol, company, hidden, annual, closedGroups, update }: { symbol: string | null; company?: CompanyData; hidden: string[]; annual: boolean; closedGroups: readonly string[]; update: UpdateMarket }) {
   const [customize, setCustomize] = useState<{ anchor: HTMLButtonElement; maxHeight: number } | null>(null);
   const [query, setQuery] = useState('');
   const search = normalizeSearch(query);
@@ -35,7 +35,7 @@ export function MetricsPanel({ symbol, hidden, annual, closedGroups, update }: {
           setResultsOpen(false);
           setCustomize(customize ? null : { anchor, maxHeight: Math.max(36, Math.round(panelHeight / 2)) });
         }}>Customize</button>
-      <CompanyProfile key={symbol} symbol={symbol} />
+      <CompanyProfile key={symbol} symbol={symbol} company={company} />
     </div>
     {customize && <ActionMenu anchor={customize.anchor} maxHeight={customize.maxHeight} label="Customize Metrics" onClose={() => setCustomize(null)}
       pinnedHeader={<SearchField label="Search metrics" value={query} onChange={setQuery} />}>
@@ -83,11 +83,17 @@ export function MetricsPanel({ symbol, hidden, annual, closedGroups, update }: {
   </div>;
 }
 
-const profileTabs = ['History', 'CEO', 'Partnerships'] as const;
-function CompanyProfile({ symbol }: { symbol: string | null }) {
+const profileTabs = ['History', 'No. of Funds', 'Partnerships'] as const;
+function CompanyProfile({ symbol, company }: { symbol: string | null; company?: CompanyData }) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState(0);
   const id = useId();
+  const fundCounts = Object.entries(company?.fundCounts ?? {}).sort(([a], [b]) => b.localeCompare(a)).slice(0, 5);
+  const unavailable = symbol ? 'Profile unavailable for this asset.' : 'Select an asset in the Watchlist.';
+  const websites = company?.websites?.filter(site => {
+    const url = URL.parse(site);
+    return url?.protocol === 'https:' || url?.protocol === 'http:';
+  }) ?? [];
 
   return <div className="fundamentals-profile" onMouseEnter={() => { setTab(0); setOpen(true); }}
     onMouseLeave={event => { if (!event.currentTarget.matches(':focus-within')) setOpen(false); }}
@@ -100,7 +106,16 @@ function CompanyProfile({ symbol }: { symbol: string | null }) {
         {profileTabs.map((label, index) => <button key={label} type="button" aria-pressed={tab === index}
           onClick={() => setTab(index)}>{label}</button>)}
       </div>
-      <p>{symbol ? 'Profile unavailable for this asset.' : 'Select an asset in the Watchlist.'}</p>
+      {tab === 0 && (company?.history || company?.ceo || websites.length ? <>
+        {company?.history && <p>{company.history}</p>}
+        {company?.ceo && <p><strong>CEO</strong> {company.ceo}</p>}
+        {websites.length > 0 && <ul className="fundamentals-profile-websites">{websites.map(site =>
+          <li key={site}><a href={site} target="_blank" rel="noreferrer">{site}</a></li>)}</ul>}
+      </> : <p>{unavailable}</p>)}
+      {tab === 1 && (fundCounts.length ? <dl className="fundamentals-fund-counts">{fundCounts.map(([date, count]) =>
+        <div key={date}><dt><time dateTime={date}>{date}</time></dt><dd>{count.toLocaleString('en-US')}</dd></div>)}</dl>
+        : <p>{symbol ? 'No fund history available.' : unavailable}</p>)}
+      {tab === 2 && <p>{company?.partnerships || unavailable}</p>}
     </div>}
   </div>;
 }

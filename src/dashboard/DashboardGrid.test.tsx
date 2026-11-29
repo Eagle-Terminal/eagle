@@ -661,6 +661,53 @@ describe('grade do dashboard no Eagle', () => {
 
 describe('painéis de Markets', () => {
   beforeEach(seedMarkets);
+
+  it('salva templates independentes e abre os 50 maiores do setor com opção de ver todos', async () => {
+    const state: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
+    const market = state.folders[0].dashboards[0].marketData!;
+    market.companies = { ORBX: { sector: 'Industrials', ceo: 'Test executive', websites: ['https://example.com'],
+      fundCounts: Object.fromEntries(Array.from({ length: 6 }, (_, index) => ['2025-01-0' + (index + 1), index])) } };
+    for (let index = 1; index <= 50; index++) {
+      market.companies['TEST' + index] = { sector: 'Industrials' };
+      market.watchMetrics!['TEST' + index] = { MARKET_CAP: index };
+    }
+    localStorage.setItem(storageKey, JSON.stringify(state));
+    await render(<App />);
+    await click(byLabel('Open pages and dashboards'));
+    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    const grid = byLabel('Panels for Markets');
+    const add = byLabel('Add column', grid);
+    const table = byLabel('Watchlist assets', grid);
+    await click(add);
+    await click(keylessButton('Sector', grid));
+    await click(keylessButton('Industrials', table));
+    assert.equal(table.querySelectorAll('tbody tr').length, 50);
+    assert.equal(table.querySelector('tbody th')?.textContent, 'TEST50');
+    await click(keylessButton('Show all', grid));
+    assert.equal(table.querySelectorAll('tbody tr').length, 51);
+    await click(byLabel('Back to watchlist', grid));
+    assert.equal(table.querySelectorAll('tbody tr').length, 2);
+    await click(keylessButton('ORBX', table));
+    const metrics = byLabel('Metrics', grid);
+    await click(byLabel('Company profile', metrics));
+    assert.match(byLabel('Company information', metrics).textContent!, /Test executive/);
+    await click(keylessButton('No. of Funds', metrics));
+    assert.equal(metrics.querySelectorAll('time').length, 5);
+    assert.equal(metrics.querySelector('time')?.dateTime, '2025-01-06');
+    await click(add);
+    await enterValue(byLabel('Template name', grid), 'Layout A');
+    await dispatch(byLabel('Template name', grid).closest('form')!, new window.Event('submit', { bubbles: true, cancelable: true }));
+    await key(byLabel('Search columns', grid), 'Escape');
+    await click(keylessButton('Nasdaq', grid));
+    assert.equal(byLabel('Watchlist assets', grid).querySelector('th[data-column="Sector"]'), null);
+    await click(byLabel('Add column', grid));
+    await click(keylessButton('Layout A', grid));
+    assert.ok(byLabel('Watchlist assets', grid).querySelector('th[data-column="Sector"]'));
+    await click(byLabel('Add column', grid));
+    await click(keylessButton('Industry', grid));
+    await click(keylessButton('Favorites', byLabel('Watchlist', grid)));
+    assert.equal(byLabel('Watchlist assets', grid).querySelector('th[data-column="Industry"]'), null);
+  });
   it('abre Markets com quatro caixas, lista apps e guarda pastas, ativos e notas', async () => {
     const view = await render(<App />);
     await click(byLabel('Open pages and dashboards'));
@@ -751,8 +798,8 @@ describe('painéis de Markets', () => {
     const fundamentals = byLabel('Metrics', grid);
     await click(byLabel('Company profile', fundamentals));
     assert.match(byLabel('Company information', fundamentals).textContent!, /Profile unavailable for this asset/);
-    await click(keylessButton('CEO', fundamentals));
-    assert.match(byLabel('Company information', fundamentals).textContent!, /Profile unavailable for this asset/);
+    await click(keylessButton('No. of Funds', fundamentals));
+    assert.match(byLabel('Company information', fundamentals).textContent!, /No fund history available/);
     setBox(fundamentals, 220, 400);
     await click(keylessButton('Customize', fundamentals));
     const customizeMenu = byLabel('Customize Metrics', fundamentals) as HTMLDivElement;

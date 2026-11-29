@@ -4,12 +4,12 @@ import { normalizeSearch } from './SearchField.tsx';
 import { WatchSearch } from './WatchSearch.tsx';
 import type { WatchSearchResult } from './WatchSearch.tsx';
 import { WatchlistTable } from './WatchlistTable.tsx';
-import { moveWatchItem, validTicker, sortWatchSymbols, deleteWatchItem, duplicateWatchItem, watchLocalDate, isNumericWatchColumn, watchSymbolsFor, watchColumnValue, watchValue, canUseWatchSource, isFixedWatchlist, canDeleteWatchItem } from './marketData.ts';
+import { companyGroupSymbols, moveWatchItem, validTicker, sortWatchSymbols, deleteWatchItem, duplicateWatchItem, watchLocalDate, isNumericWatchColumn, watchSymbolsFor, watchColumnValue, watchValue, canUseWatchSource, isFixedWatchlist, canDeleteWatchItem } from './marketData.ts';
 import { DeleteForm } from '../WorkspaceForms.tsx';
 import { WatchScreener } from './WatchScreener.tsx';
 import { PinIcon } from './MarketFlags.tsx';
 import { WatchlistDivider } from './WatchlistDivider.tsx';
-import type { DropSide, MarketData, Screener, WatchScreen, WatchFolder, WatchList, UpdateMarket } from './marketData.ts';
+import type { CompanyGroupColumn, DropSide, MarketData, Screener, WatchScreen, WatchFolder, WatchList, UpdateMarket } from './marketData.ts';
 import { useWatchDrag } from './watchDrag.ts';
 
 type ExistingItem = { kind: 'folder'; item: WatchFolder } | { kind: 'list'; item: WatchList };
@@ -33,6 +33,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, floating = 
   const [screenEditor, setScreenEditor] = useState<{ target: ExistingItem; anchor: HTMLButtonElement; height: number }>();
   const [adding, setAdding] = useState(false);
   const [ticker, setTicker] = useState('');
+  const [groupView, setGroupView] = useState<{ column: CompanyGroupColumn; name: string; all: boolean } | null>(null);
   const treeDrag = useWatchDrag();
   const today = watchLocalDate();
   const date = data.watchDate && data.watchDate < today ? data.watchDate : today;
@@ -47,22 +48,23 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, floating = 
   const filter = normalizeSearch(treeQuery);
   const assetFilter = normalizeSearch(assetQuery);
   const matches = (name: string) => normalizeSearch(name).includes(filter);
-  const screenedView = Boolean(screener || !historical && list?.screen);
+  const screenedView = Boolean(groupView || screener || !historical && list?.screen);
   const datedSymbols = historical ? list?.history?.[date] : undefined;
-  const candidates = historical ? datedSymbols ?? [] :
+  const grouped = groupView ? companyGroupSymbols(data, groupView.column, groupView.name) : [];
+  const candidates = groupView ? (groupView.all ? grouped : grouped.slice(0, 50)) : historical ? datedSymbols ?? [] :
     screener ? watchSymbolsFor(data, screener) : list ? watchSymbolsFor(data, { kind: 'list', id: list.id }) : [];
-  const sort = list?.sort;
+  const sort = groupView ? undefined : list?.sort;
   const symbols = sortWatchSymbols(candidates, historical && sort && isNumericWatchColumn(sort.id) ? undefined : sort, (id, ticker) => {
     const column = list?.columns?.find(item => item.id === id);
     return column ? watchColumnValue(data, column, ticker) : watchValue(id, ticker, data);
   }).filter(value => {
     if (!normalizeSearch(value).includes(assetFilter)) return false;
-    if (!screener || screener.direction === 'all') return true;
+    if (groupView || !screener || screener.direction === 'all') return true;
     const daily = data.watchMetrics?.[value]?.PCT_D;
     return daily !== undefined && (screener.direction === 'up' ? daily > 0 : daily < 0);
   });
   const pinned = new Set(data.pinnedWatchSymbols);
-  const orderedSymbols = symbols.sort((a, b) => Number(pinned.has(b)) - Number(pinned.has(a)));
+  const orderedSymbols = groupView ? symbols : symbols.sort((a, b) => Number(pinned.has(b)) - Number(pinned.has(a)));
   const index = symbol ? orderedSymbols.indexOf(symbol) : -1;
 
   function toggleFolder(folder: WatchFolder, expand?: boolean) {
@@ -91,9 +93,9 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, floating = 
   ].filter(item => matches(item.title));
 
   const listSymbols = (item: WatchList) => historical ? item.history?.[date] ?? [] : watchSymbolsFor(data, { kind: 'list', id: item.id });
-  const searchAll = data.searchAllAssets === true;
+  const searchAll = !groupView && data.searchAllAssets === true;
   const searchableSymbols = searchAll ? [...new Set([
-    ...candidates, ...data.lists.flatMap(item => [...listSymbols(item), ...item.symbols]), ...Object.keys(data.watchMetrics ?? {}),
+    ...candidates, ...data.lists.flatMap(item => [...listSymbols(item), ...item.symbols]), ...Object.keys(data.watchMetrics ?? {}), ...Object.keys(data.companies ?? {}),
   ])] : symbols;
   const assetResults: WatchSearchResult[] = searchableSymbols.flatMap(ticker => {
     if (!normalizeSearch(ticker).includes(assetFilter)) return [];
@@ -109,6 +111,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, floating = 
   });
 
   function changeList(item: WatchList) {
+    setGroupView(null);
     void update(current => ({ ...current, listId: item.id, screener: undefined }));
     setAdding(false);
     setTicker('');
@@ -303,15 +306,20 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, floating = 
     </ActionMenu>}
     <WatchlistDivider sidebarId={sidebarId} collapsed={collapsed} onToggle={toggleSidebar} />
     <div className="market-watch-content">
+      {groupView && <div className="market-tools market-company-group">
+        <button className="market-compact-button" type="button" aria-label="Back to watchlist" onClick={() => { setGroupView(null); setAssetQuery(''); }}><WatchArrow direction="left" /></button>
+        <strong>{groupView.name}</strong>
+        <button type="button" aria-pressed={groupView.all} onClick={() => setGroupView({ ...groupView, all: !groupView.all })}>{groupView.all ? 'Show top 50' : 'Show all'}</button>
+      </div>}
       <WatchSearch label="Search assets" value={assetQuery} onChange={setAssetQuery} results={assetResults}
-        filters={<div className="market-search-scopes" role="group" aria-label="Search scope">
+        filters={groupView ? undefined : <div className="market-search-scopes" role="group" aria-label="Search scope">
           {[false, true].map(all => <button key={String(all)} type="button" aria-pressed={searchAll === all} onClick={() => {
             if (searchAll !== all) void update(current => ({ ...current, searchAllAssets: all }));
           }}>{all ? 'All assets' : 'Current watchlist'}</button>)}
         </div>}>
         <button className="market-compact-button market-plus" type="button" aria-label="Add asset" aria-expanded={adding}
           disabled={historical || !list || !!list.flag || screenedView} onClick={() => setAdding(!adding)}>+</button>
-        {!floating && <input className="market-watch-date" type="date" aria-label="Watchlist date"
+        {!floating && !groupView && <input className="market-watch-date" type="date" aria-label="Watchlist date"
           value={date} max={today} onChange={event => {
             const selectedDate = event.target.value;
             if (selectedDate && selectedDate > today) return;
@@ -323,7 +331,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, floating = 
         <button className="market-compact-button" type="button" aria-label="Next asset" disabled={index >= symbols.length - 1}
           onClick={() => selectSymbol(orderedSymbols[index + 1])}><WatchArrow direction="right" /></button>
       </WatchSearch>
-      {screener && <div className="market-tools">
+      {screener && !groupView && <div className="market-tools">
         <label>Screener <select value={screener.direction} onChange={event => setDirection(event.target.value as Screener['direction'])}>
           <option value="all">All</option><option value="up">Gainers</option><option value="down">Decliners</option>
         </select></label>
@@ -335,6 +343,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, floating = 
         <button type="submit" disabled={!validTicker(ticker.trim())}>Add</button>
       </form>}
       <WatchlistTable key={list?.id ?? 'empty'} list={list} data={data} symbols={orderedSymbols} pinned={pinned} historical={historical} flags={historical ? undefined : data.flags} selected={symbol} selectSymbol={selectSymbol}
+        readOnly={groupView !== null} openGroup={historical || groupView ? undefined : (column, name) => { setGroupView({ column, name, all: false }); setAssetQuery(''); setAdding(false); }}
         update={update} rowDragEnabled={!historical && !screenedView} emptyMessage={historical && list && !datedSymbols ? 'No history saved for this date.' :
           assetFilter || screenedView ? 'No assets found.' :
           list ? 'This watchlist is empty.' : 'Create a watchlist to add assets.'} />
