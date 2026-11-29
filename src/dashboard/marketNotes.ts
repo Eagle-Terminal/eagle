@@ -1,9 +1,14 @@
 import type { WatchFlag } from './marketData.ts';
 
 export const MAX_NOTE_HTML_LENGTH = 360_000;
-export const NOTE_TOOL_IDS = ['bold', 'italic', 'underline', 'smaller', 'larger', 'color', 'numbered', 'bullet', 'checklist',
-  'left', 'center', 'right', 'columns', 'photo', 'eagle'] as const;
-export type NoteToolId = typeof NOTE_TOOL_IDS[number];
+export const NOTE_TOOL_GROUPS = [
+  { label: 'Texto', tools: ['bold', 'italic', 'underline', 'smaller', 'larger', 'color'] },
+  { label: 'Listas', tools: ['numbered', 'bullet', 'checklist'] },
+  { label: 'Layout', tools: ['left', 'center', 'right', 'columns'] },
+  { label: 'Inserir', tools: ['photo', 'eagle'] },
+] as const;
+export type NoteToolId = typeof NOTE_TOOL_GROUPS[number]['tools'][number];
+export const NOTE_TOOL_IDS = NOTE_TOOL_GROUPS.flatMap<NoteToolId>(group => group.tools);
 export type MarketNote = {
   title: string; text: string; html?: string; favorite?: boolean; folderId?: string;
   createdOn?: string; flag?: WatchFlag; twoColumns?: boolean;

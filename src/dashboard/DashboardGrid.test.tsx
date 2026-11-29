@@ -808,7 +808,11 @@ describe('painéis de Markets', () => {
       '<img alt="Foto" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l1sAAAAASUVORK5CYII=">' +
       '<img src="https://example.com/external.png">';
     await dispatch(first, new window.Event('input', { bubbles: true }));
-    await click(keylessButton('Nova nota', notes));
+    assert.ok(![...notes.querySelectorAll('button')].some(button => button.textContent === 'Nova nota'));
+    await click(byLabel('Ferramentas da nota', toolsBar));
+    const toolsMenu = notes.querySelector('[role="menu"][aria-label="Ferramentas da nota"]')!;
+    assert.deepEqual([...toolsMenu.querySelectorAll('.section-heading')].map(heading => heading.textContent), ['Texto', 'Listas', 'Layout', 'Inserir']);
+    await click(keylessButton('Nova nota', toolsMenu));
     await enterValue(byLabel('Título da nota', notes), 'Abertura');
     await click(keylessButton('All', notes));
     assert.match(byLabel('Todas as notas', notes).textContent!, /Abertura/);

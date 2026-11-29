@@ -232,11 +232,9 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
           </div>)}
       </div>
     </>}
-    {activeView === 'new-general' && <div className="market-tools market-note-general-tools">
-      <button type="button" onClick={() => setGeneralId(`note-${crypto.randomUUID()}`)}>Nova nota</button>
-    </div>}
     {activeView === 'current' && !activeId && <p className="empty-list">Select an asset in the Watchlist.</p>}
     {activeId && <NoteEditor key={activeId} id={activeId} note={book.entries[activeId] ?? emptyNote} saved={Object.hasOwn(book.entries, activeId)}
+      onNewNote={activeView === 'new-general' ? () => setGeneralId(`note-${crypto.randomUUID()}`) : undefined}
       favorites={data.favoriteNoteTools ?? []} toggleFavorite={tool => void update(current => {
         const favorites = current.favoriteNoteTools ?? [];
         return { ...current, favoriteNoteTools: favorites.includes(tool) ? favorites.filter(id => id !== tool) : [...favorites, tool] };

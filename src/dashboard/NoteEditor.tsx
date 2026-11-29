@@ -2,15 +2,16 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
 import { validTicker, watchLocalDate } from './marketData.ts';
-import { MAX_NOTE_HTML_LENGTH, NOTE_TOOL_IDS } from './marketNotes.ts';
+import { MAX_NOTE_HTML_LENGTH, NOTE_TOOL_GROUPS } from './marketNotes.ts';
 import type { MarketNote, NoteToolId } from './marketNotes.ts';
 
 const MAX_IMAGE_URL_LENGTH = 120_000;
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
-export function NoteEditor({ id, note, saved, onEdit, favorites, toggleFavorite }: {
+export function NoteEditor({ id, note, saved, onEdit, favorites, toggleFavorite, onNewNote }: {
   id: string; note: MarketNote; saved: boolean; favorites: NoteToolId[]; toggleFavorite: (tool: NoteToolId) => void;
   onEdit: (fields: Partial<MarketNote>) => Promise<boolean>;
+  onNewNote?: () => void;
 }) {
   const editor = useRef<HTMLDivElement>(null);
   const photoInput = useRef<HTMLInputElement>(null);
@@ -167,19 +168,26 @@ export function NoteEditor({ id, note, saved, onEdit, favorites, toggleFavorite 
       }} />
     </div>
     {toolsAnchor && <ActionMenu anchor={toolsAnchor} label="Ferramentas da nota" maxHeight={320} onClose={() => setToolsAnchor(undefined)}>
-      {NOTE_TOOL_IDS.map(tool => {
-        const starred = favorites.includes(tool);
-        const { label, icon, run } = tools[tool];
-        return <div key={tool} className="market-note-tool-row">
-          <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
-            run(toolsAnchor);
-            setToolsAnchor(undefined);
-          }}><span className="market-note-tool-icon" aria-hidden="true">{icon}</span>{label}</button>
-          <button type="button" role="menuitemcheckbox" tabIndex={-1} className="market-note-tool-star"
-            aria-label={`Favoritar ${label}`} aria-checked={starred} title={starred ? `Desafixar ${label}` : `Favoritar ${label}`}
-            onClick={() => toggleFavorite(tool)}>{starred ? '★' : '☆'}</button>
-        </div>;
-      })}
+      {NOTE_TOOL_GROUPS.map(({ label, tools: groupTools }) => <div key={label} role="group" aria-label={label}>
+        <div className="section-heading" aria-hidden="true">{label}</div>
+        {label === 'Inserir' && onNewNote && <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+          setToolsAnchor(undefined);
+          onNewNote();
+        }}>Nova nota</button>}
+        {groupTools.map(tool => {
+          const starred = favorites.includes(tool);
+          const { label, icon, run } = tools[tool];
+          return <div key={tool} className="market-note-tool-row">
+            <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+              run(toolsAnchor);
+              setToolsAnchor(undefined);
+            }}><span className="market-note-tool-icon" aria-hidden="true">{icon}</span>{label}</button>
+            <button type="button" role="menuitemcheckbox" tabIndex={-1} className="market-note-tool-star"
+              aria-label={`Favoritar ${label}`} aria-checked={starred} title={starred ? `Desafixar ${label}` : `Favoritar ${label}`}
+              onClick={() => toggleFavorite(tool)}>{starred ? '★' : '☆'}</button>
+          </div>;
+        })}
+      </div>)}
     </ActionMenu>}
     {importAnchor && <ActionMenu anchor={importAnchor} alignEnd label="Importar dados do Eagle" onClose={() => setImportAnchor(undefined)}>
       <button type="button" role="menuitem" disabled>Métricas</button>
