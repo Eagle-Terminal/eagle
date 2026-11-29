@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { KeyboardEvent, PointerEvent } from 'react';
+import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
 import { MAX_NAME_LENGTH } from '../workspace.ts';
 
@@ -9,15 +9,19 @@ type PanelMove = {
   'aria-disabled': boolean;
 };
 
-export function PanelHeader({ title, appName, content, move, onRename, onDelete }: {
+export function PanelHeader({ title, appName, content, move, onRename, onDelete, settingsAction, large, onSize }: {
   title: string;
   appName: string;
   content: string;
-  move: PanelMove;
+  move?: PanelMove;
   onRename: (title: string) => void;
-  onDelete: () => void;
+  onDelete?: () => void;
+  settingsAction?: ReactNode;
+  large?: boolean;
+  onSize?: (large: boolean) => void;
 }) {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const [sizeAnchor, setSizeAnchor] = useState<HTMLButtonElement | null>(null);
   const [settingsAnchor, setSettingsAnchor] = useState<HTMLButtonElement | null>(null);
   const [popupBlocked, setPopupBlocked] = useState(false);
 
@@ -39,11 +43,11 @@ export function PanelHeader({ title, appName, content, move, onRename, onDelete 
 
   return <>
     <header className="grid-panel-header" onPointerDown={event => {
-      if (event.target instanceof Element && !event.target.closest('h2, .dashboard-more')) move.onPointerDown(event);
+      if (event.target instanceof Element && !event.target.closest('h2, .dashboard-more')) move?.onPointerDown(event);
     }}>
-      <h2>{title}</h2>
-      <button type="button" className="grid-panel-move" aria-label={`Move ${title}`}
-        aria-disabled={move['aria-disabled']} onKeyDown={move.onKeyDown} />
+      <h2><span>{title}</span></h2>
+      {move && <button type="button" className="grid-panel-move" aria-label={`Move ${title}`}
+        aria-disabled={move['aria-disabled']} onKeyDown={move.onKeyDown} />}
       <MoreActionsButton label={`Options for ${title}`} expanded={anchor !== null}
         onClick={event => {
           setPopupBlocked(false);
@@ -53,18 +57,28 @@ export function PanelHeader({ title, appName, content, move, onRename, onDelete 
     {anchor && <ActionMenu anchor={anchor} alignEnd label={`Actions for ${title}`} onClose={() => setAnchor(null)}>
       <button type="button" role="menuitem" tabIndex={-1} onClick={openPopUp}>
         <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M9 3h6v6m0-6-7 7m5 1v4H3V5h4" /></svg>
-        POP UP
+        Pop up
       </button>
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setSettingsAnchor(anchor); setAnchor(null); }}>
         <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M3 5h12M3 9h12M3 13h12M6 3v4m6 0v4m-5 0v4" /></svg>
         Settings
       </button>
-      <button type="button" role="menuitem" tabIndex={-1} className="menu-delete" onClick={onDelete}>
+      {onSize && <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setSizeAnchor(anchor); setAnchor(null); }}>
+        <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M3 8V3h5m2 0h5v5m0 2v5h-5m-2 0H3v-5M3 3l4 4m8 8-4-4" /></svg>
+        Size
+      </button>}
+      {onDelete && <button type="button" role="menuitem" tabIndex={-1} className="menu-delete" onClick={onDelete}>
         <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M3 5h12M6 5V3h6v2M4 5l1 10h8l1-10M7 8v4m4-4v4" /></svg>
         Delete
-      </button>
+      </button>}
     </ActionMenu>}
-    {settingsAnchor && <PanelSettings title={title} appName={appName} onSave={onRename} onClose={() => {
+    {sizeAnchor && onSize && <ActionMenu anchor={sizeAnchor} alignEnd label={`Size of ${title}`} onClose={() => setSizeAnchor(null)}>
+      {[false, true].map(next => <button key={String(next)} type="button" role="menuitemradio" tabIndex={-1}
+        aria-checked={Boolean(large) === next} onClick={() => {
+          onSize(next); setSizeAnchor(null); sizeAnchor.focus({ preventScroll: true });
+        }}>{next ? 'Large' : 'Normal'}</button>)}
+    </ActionMenu>}
+    {settingsAnchor && <PanelSettings title={title} appName={appName} onSave={onRename} action={settingsAction} onClose={() => {
       setSettingsAnchor(null);
       settingsAnchor.focus({ preventScroll: true });
     }} />}
@@ -72,11 +86,12 @@ export function PanelHeader({ title, appName, content, move, onRename, onDelete 
   </>;
 }
 
-function PanelSettings({ title, appName, onSave, onClose }: {
+function PanelSettings({ title, appName, onSave, onClose, action }: {
   title: string;
   appName: string;
   onSave: (title: string) => void;
   onClose: () => void;
+  action?: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -103,6 +118,7 @@ function PanelSettings({ title, appName, onSave, onClose }: {
   }
 
   return <dialog ref={dialog} className="panel-settings" aria-labelledby={headingId}
+    onClick={event => { if (event.target === event.currentTarget) dismiss(); }}
     onCancel={event => { event.preventDefault(); dismiss(); }}>
     <form className="create-form" aria-label="Settings" onSubmit={event => {
       event.preventDefault();
@@ -123,6 +139,7 @@ function PanelSettings({ title, appName, onSave, onClose }: {
         <button type="submit" className="create-submit">Save</button>
         <button type="button" className="create-submit" onClick={dismiss}>Cancel</button>
       </div>
+      {action && <div className="panel-settings-action">{action}</div>}
     </form>
   </dialog>;
 }

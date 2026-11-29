@@ -39,6 +39,7 @@ export interface UseGridGesturesOptions<T extends GridRect> {
   /** Recebe a disposição completa, uma vez, ao soltar um gesto válido (ou a cada passo de teclado). */
   onChange: (panels: T[]) => void
   disabled?: boolean
+  viewportMode?: 'fit' | 'scroll'
   /** Painel novo sendo arrastado do catálogo (arrasto nativo, `GRID_PANEL_DRAG`). */
   insertion?: T
   /** Destino sugerido para um painel do catálogo (ponteiro ou foco sobre o item). */
@@ -78,7 +79,7 @@ interface Preview<T> {
  * quando o ponteiro para perto da borda.
  */
 export function useGridGestures<T extends GridRect>({
-  panels, onChange, disabled = false, insertion, suggestion, grid = DEFAULT_GRID, gap = 8, dragType = GRID_PANEL_DRAG,
+  panels, onChange, disabled = false, viewportMode, insertion, suggestion, grid = DEFAULT_GRID, gap = 8, dragType = GRID_PANEL_DRAG,
 }: UseGridGesturesOptions<T>) {
   const containerRef = useRef<HTMLElement>(null)
   const gesture = useRef<Gesture<T> | null>(null)
@@ -87,8 +88,11 @@ export function useGridGestures<T extends GridRect>({
   const [viewportHeight, setViewportHeight] = useState(0)
   const [preview, setPreview] = useState<Preview<T> | null>(null)
   const [placement, setPlacement] = useState<{ id: string; target: T; layout: T[] | null } | null>(null)
-  const rows = gridRows(panels, grid)
-  const rowHeight = viewportHeight ? Math.max(MIN_ROW_HEIGHT, viewportHeight / grid.rows) : FALLBACK_ROW_HEIGHT
+  const occupiedRows = gridRows(panels, grid)
+  const rows = viewportMode === 'scroll' ? occupiedRows + Math.ceil(grid.rows / 2) : occupiedRows
+  const gestureGrid = rows === grid.rows ? grid : { ...grid, rows }
+  const rowHeight = !viewportHeight ? FALLBACK_ROW_HEIGHT : viewportMode === 'fit'
+    ? viewportHeight / rows : Math.max(MIN_ROW_HEIGHT, viewportHeight / grid.rows)
 
   useLayoutEffect(() => {
     const viewport = containerRef.current?.parentElement
@@ -154,12 +158,12 @@ export function useGridGestures<T extends GridRect>({
     let dx = Math.round(x / (bounds.width / grid.columns))
     let dy = Math.round(y / rowHeight)
     if (!current.active || dx !== current.dx || dy !== current.dy) {
-      let next = applyGesture(current.layout, current.id, current.kind, dx, dy, grid)
+      let next = applyGesture(current.layout, current.id, current.kind, dx, dy, gestureGrid)
       // Redimensionar além do possível trava no maior tamanho válido entre o último passo e o pedido.
       while (!next && current.kind !== 'move' && (dx !== current.dx || dy !== current.dy)) {
         dx -= Math.sign(dx - current.dx)
         dy -= Math.sign(dy - current.dy)
-        next = applyGesture(current.layout, current.id, current.kind, dx, dy, grid)
+        next = applyGesture(current.layout, current.id, current.kind, dx, dy, gestureGrid)
       }
       if (!next && current.kind !== 'move') return
       if (current.active && dx === current.dx && dy === current.dy) return
@@ -168,7 +172,7 @@ export function useGridGestures<T extends GridRect>({
       current.dy = dy
       current.candidate = next ?? current.layout
       const origin = current.layout.find((box) => box.id === current.id)!
-      const ghost = next ? undefined : gestureTarget(origin, 'move', dx, dy, gridRows(current.layout, grid), grid)
+      const ghost = next ? undefined : gestureTarget(origin, 'move', dx, dy, rows, gestureGrid)
       setPreview({ id: current.id, kind: current.kind, origin, layout: current.candidate, ghost })
     }
   }
@@ -223,7 +227,7 @@ export function useGridGestures<T extends GridRect>({
     if (!step || disabled || gesture.current) return
     if (kind !== 'move' && (step[0] ? !/[ew]/.test(kind) : !/[ns]/.test(kind))) return
     event.preventDefault()
-    const next = applyGesture(panels, id, kind, ...step, grid)
+    const next = applyGesture(panels, id, kind, ...step, gestureGrid)
     if (next && next !== panels) onChange(next)
   }
 
@@ -271,7 +275,7 @@ export function useGridGestures<T extends GridRect>({
     left: `calc(${x / grid.columns * 100}% + ${gap / 2}px)`,
     top: y * rowHeight + gap / 2,
     width: `calc(${w / grid.columns * 100}% - ${gap}px)`,
-    height: h * rowHeight - gap,
+    height: Math.max(0, h * rowHeight - gap),
   })
 
   return {
