@@ -42,7 +42,9 @@ type DashboardDivider = { dashboardId: string; side: 'left' | 'right'; shape?: D
 export const BRAND_DIVIDER = { dashboardId: null, side: 'right' } as const;
 export type TopbarDivider = DashboardDivider | (typeof BRAND_DIVIDER & { shape?: DividerShape });
 /** Painel da grade de um dashboard, em células. `kind` aponta para um app do catálogo de Add Apps. */
-export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; title?: string; large?: true };
+export const PANEL_SIZES = ['small', 'normal', 'large'] as const;
+export type PanelSize = typeof PANEL_SIZES[number];
+export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; title?: string; size?: PanelSize; large?: true };
 export type Dashboard = {
   id: string;
   name: string;
@@ -242,7 +244,8 @@ function validPanels(panels: DashboardPanel[]) {
   return Array.isArray(panels) && panels.every(panel => {
     if (!panel || typeof panel.id !== 'string' || !panel.id || ids.has(panel.id) || typeof panel.kind !== 'string' || !panel.kind) return false;
     ids.add(panel.id);
-    return (panel.large === undefined || panel.large === true) && (panel.title === undefined || (typeof panel.title === 'string' && validName(panel.title))) &&
+    return (panel.size === undefined || PANEL_SIZES.includes(panel.size)) &&
+      (panel.large === undefined || panel.large === true) && (panel.title === undefined || (typeof panel.title === 'string' && validName(panel.title))) &&
       cell(panel.x, 0) && cell(panel.y, 0) && cell(panel.w, 1) && cell(panel.h, 1) && panel.x + panel.w <= DEFAULT_GRID.columns;
   });
 }

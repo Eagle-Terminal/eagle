@@ -213,12 +213,12 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
           {!period && <input type="date" aria-label="Note date" title="Filter by note date" value={date}
             onChange={event => setDate(event.target.value)} />}
           <button type="button" aria-label="Note period" title="Note period" aria-haspopup="menu" aria-expanded={Boolean(periodAnchor)}
-            onClick={event => setPeriodAnchor(periodAnchor ? undefined : event.currentTarget)}>{periods.find(([id]) => id === period)?.[1]} ▾</button>
+            onClick={event => setPeriodAnchor(periodAnchor ? undefined : event.currentTarget)}>{periods.find(([id]) => id === period)?.[1]} <span aria-hidden="true">▾</span></button>
         </div>
         <button type="button" aria-label="Filter by flag color" aria-haspopup="menu" aria-expanded={Boolean(flagMenu && !flagMenu.id)}
-          className="market-flag-button market-note-flag-filter" data-flag={flagFilter}
+          className="market-note-flag-filter" data-flag={flagFilter}
           onClick={event => setFlagMenu(flagMenu && !flagMenu.id ? undefined : { anchor: event.currentTarget })}>
-          <FlagIcon />{flagFilter ? WATCH_FLAGS[flagFilter].label : scopes.find(([id]) => id === scope)?.[1]}
+          {flagFilter ? WATCH_FLAGS[flagFilter].label : scopes.find(([id]) => id === scope)?.[1]}
         </button>
         <button type="button" aria-haspopup="dialog" aria-expanded={Boolean(createFolderAnchor)}
           onClick={event => setCreateFolderAnchor(createFolderAnchor ? undefined : event.currentTarget)}>New folder</button>

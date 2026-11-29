@@ -97,9 +97,10 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
           const name = app?.name ?? panel.kind;
           const title = panel.title ?? name;
           const content = app ? `${title} under construction` : `App "${panel.kind}" unavailable`;
-          return <article key={panel.id} className="grid-panel" data-kind={panel.kind} data-large={panel.large} aria-label={title} data-state={state} style={grid.position(rect)}>
-            <PanelHeader title={title} appName={name} content={content} move={joined ? undefined : grid.moveHandleProps(panel.id)} large={panel.large}
-              onSize={joined ? undefined : large => save(panels.map(item => item.id === panel.id ? { ...item, large: large ? true : undefined } : item))}
+          const size = panel.size ?? (panel.large ? 'large' : 'normal');
+          return <article key={panel.id} className="grid-panel" data-kind={panel.kind} data-size={size} aria-label={title} data-state={state} style={grid.position(rect)}>
+            <PanelHeader title={title} appName={name} content={content} move={joined ? undefined : grid.moveHandleProps(panel.id)} size={size}
+              onSize={joined ? undefined : size => save(panels.map(item => item.id === panel.id ? { ...item, size, large: undefined } : item))}
               settingsAction={panel.kind === 'watchlist' ? <button type="button" className="create-submit" onClick={() => {
                 void updateMarket(current => ({ ...current, treeOnRight: !current.treeOnRight }));
               }}>Move sidebar to the {market.treeOnRight ? 'left' : 'right'}</button> : undefined}

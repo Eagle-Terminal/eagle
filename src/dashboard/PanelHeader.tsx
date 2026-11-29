@@ -1,7 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
-import { MAX_NAME_LENGTH } from '../workspace.ts';
+import { MAX_NAME_LENGTH, PANEL_SIZES } from '../workspace.ts';
+import type { PanelSize } from '../workspace.ts';
+
+const sizeLabels: Record<PanelSize, string> = { small: 'Small', normal: 'Normal', large: 'Large' };
 
 type PanelMove = {
   onPointerDown: (event: PointerEvent<HTMLElement>) => void;
@@ -9,7 +12,7 @@ type PanelMove = {
   'aria-disabled': boolean;
 };
 
-export function PanelHeader({ title, appName, content, move, onRename, onDelete, settingsAction, large, onSize }: {
+export function PanelHeader({ title, appName, content, move, onRename, onDelete, settingsAction, size, onSize }: {
   title: string;
   appName: string;
   content: string;
@@ -17,8 +20,8 @@ export function PanelHeader({ title, appName, content, move, onRename, onDelete,
   onRename: (title: string) => void;
   onDelete?: () => void;
   settingsAction?: ReactNode;
-  large?: boolean;
-  onSize?: (large: boolean) => void;
+  size: PanelSize;
+  onSize?: (size: PanelSize) => void;
 }) {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const [sizeAnchor, setSizeAnchor] = useState<HTMLButtonElement | null>(null);
@@ -73,10 +76,10 @@ export function PanelHeader({ title, appName, content, move, onRename, onDelete,
       </button>}
     </ActionMenu>}
     {sizeAnchor && onSize && <ActionMenu anchor={sizeAnchor} alignEnd label={`Size of ${title}`} onClose={() => setSizeAnchor(null)}>
-      {[false, true].map(next => <button key={String(next)} type="button" role="menuitemradio" tabIndex={-1}
-        aria-checked={Boolean(large) === next} onClick={() => {
+      {PANEL_SIZES.map(next => <button key={next} type="button" role="menuitemradio" tabIndex={-1}
+        aria-checked={size === next} onClick={() => {
           onSize(next); setSizeAnchor(null); sizeAnchor.focus({ preventScroll: true });
-        }}>{next ? 'Large' : 'Normal'}</button>)}
+        }}>{sizeLabels[next]}</button>)}
     </ActionMenu>}
     {settingsAnchor && <PanelSettings title={title} appName={appName} onSave={onRename} action={settingsAction} onClose={() => {
       setSettingsAnchor(null);

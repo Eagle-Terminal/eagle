@@ -1099,7 +1099,16 @@ describe('painéis de Markets', () => {
     await click(byLabel('Options for Notes', grid));
     await click(keylessButton('Size', byLabel('Actions for Notes', grid)));
     await click(keylessButton('Large', byLabel('Size of Notes', grid)));
-    assert.equal(notes.getAttribute('data-large'), 'true');
+    assert.equal(notes.getAttribute('data-size'), 'large');
+    await click(byLabel('Options for Notes', grid));
+    await click(keylessButton('Size', byLabel('Actions for Notes', grid)));
+    const sizes = byLabel('Size of Notes', grid);
+    assert.equal(keylessButton('Large', sizes).getAttribute('aria-checked'), 'true');
+    await click(keylessButton('Small', sizes));
+    assert.equal(notes.getAttribute('data-size'), 'small');
+    const saved: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
+    assert.equal(saved.folders.flatMap(folder => folder.dashboards).flatMap(dashboard => dashboard.panels ?? [])
+      .find(panel => panel.kind === 'notes')?.size, 'small');
   });
 
   it('configura um Screener com universo salvo e aplica fórmulas nas colunas', async () => {
