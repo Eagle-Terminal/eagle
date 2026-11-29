@@ -267,7 +267,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .grid-panel[data-kind='watchlist'] :is(.grid-panel-content, .grid-panel-header) :is(button, select) { cursor: default; }
 .grid-panel[data-kind='watchlist'] .market-column-resize { cursor: default; }
 .grid-panel:not([data-kind='watchlist']) > .grid-panel-content,
-.market-watchlist > [data-size] { zoom: calc(var(--panel-zoom, 1) * var(--dashboard-magnification, 1)); }
+.market-watchlist > [data-size] { zoom: var(--panel-zoom, 1); }
 .grid-panel[data-size='small'] > .grid-panel-content, .market-watchlist > [data-size='small'] { --panel-zoom: .85; }
 .grid-panel[data-size='large'] > .grid-panel-content, .market-watchlist > [data-size='large'] { --panel-zoom: 1.15; }
 .market-watchlist > [data-size='normal'] { --panel-zoom: 1; }
@@ -425,17 +425,22 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-status-button > span { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
 .market-status-button[data-state='open'] > span { background: #58d581; }
 .market-status-button[data-state='closed'] > span { background: #fa616a; }
-.market-status-tooltip { display: none; position: absolute; top: 100%; right: 0; z-index: 111; width: max-content; max-width: calc(100vw - 16px); padding: 7px 9px; border: 1px solid var(--line); background: #080808; color: var(--text); font: 11px/1.5 Inter, Arial, sans-serif; }
+.market-status-tooltip { display: none; position: absolute; top: 100%; right: 0; z-index: 109; width: max-content; max-width: calc(100vw - 16px); padding: 7px 9px; border: 1px solid var(--line); background: #080808; color: var(--text); font: 11px/1.5 Inter, Arial, sans-serif; }
 .market-status-widget:is(:hover, :focus-within) .market-status-tooltip { display: grid; }
 .topbar-tool:is(.widget-magnifier, .widget-full-screen) svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .topbar-tool:is(.widget-magnifier, .widget-full-screen)[aria-pressed='true'] { color: var(--gold); }
 .widget-menu-row { display: flex; align-items: center; }
-.widget-menu-row > .widget-menu-gear { flex: 0 0 24px; width: 24px; justify-content: center; padding: 4px; }
+.widget-menu-row > .dashboard-more { flex: 0 0 24px; width: 24px; justify-content: center; padding: 4px; }
+@media (hover: hover) {
+  .widget-menu-row:not(:hover):not(:focus-within) > .dashboard-more { opacity: 0; }
+}
+.widget-full-screen[aria-disabled='true'] { opacity: .35; }
+.magnifier-lens { position: fixed; width: 156px; height: 156px; z-index: 120; overflow: hidden; border: 2px solid var(--gold); border-radius: 50%; background: #000; box-shadow: 0 2px 12px #0009; pointer-events: none; }
+.magnifier-mirror { position: absolute; top: 0; left: 0; transform-origin: top left; pointer-events: none; }
 .widget-settings { display: grid; gap: 6px; padding: 4px; }
 .widget-settings label { display: grid; gap: 3px; }
 .widget-settings select { max-width: 100%; padding: 4px 2px; border: 1px solid var(--line); background: #111; color: var(--text); font: inherit; }
 .action-menu:has(.widget-settings) { width: 200px; }
-.topbar-widget { flex: none; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .settings-page { display: grid; grid-template-columns: minmax(105px, 175px) minmax(0, 1fr); min-height: calc(100dvh - var(--topbar-height)); background: #000; }
 .settings-sidebar { display: flex; flex-direction: column; align-items: stretch; padding-block: 6px; border-right: 1px solid var(--line); }
 .settings-sidebar .dashboard-link { display: flex; flex: none; align-items: center; gap: 7px; min-height: 26px; }

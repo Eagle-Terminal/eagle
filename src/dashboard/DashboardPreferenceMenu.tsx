@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { ActionMenu } from '../ActionMenu.tsx';
 import { WidgetMenu } from './ToolbarWidgets.tsx';
-import type { WidgetSettingsMode } from './ToolbarWidgets.tsx';
 import type { DashboardPreference, PreferenceScope } from './preferences.ts';
 
 const layoutOptions = {
@@ -20,7 +19,6 @@ export function DashboardPreferenceMenu({ anchor, mode, settings, save, onClose 
   onClose: () => void;
 }) {
   const [change, setChange] = useState<{ key: DashboardPreference; value: boolean }>();
-  const [widgetMode, setWidgetMode] = useState<WidgetSettingsMode>();
   function close() {
     onClose();
     anchor.focus({ preventScroll: true });
@@ -33,8 +31,7 @@ export function DashboardPreferenceMenu({ anchor, mode, settings, save, onClose 
       onClick={() => { save(change.key, change.value, 'all'); close(); }}>All pages</button>
   </ActionMenu>;
 
-  if (mode === 'widgets') return <WidgetMenu anchor={anchor} onClose={onClose} clock={settings.clock} date={settings.date}
-    toggleLegacy={key => setChange({ key, value: !settings[key] })} mode={widgetMode} openSettings={setWidgetMode} />;
+  if (mode === 'widgets') return <WidgetMenu anchor={anchor} onClose={onClose} />;
 
   const { title, off, on } = layoutOptions[mode];
   return <ActionMenu anchor={anchor} alignEnd label={title} onClose={onClose}>

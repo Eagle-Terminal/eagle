@@ -87,6 +87,9 @@ describe('grade do dashboard no Eagle', () => {
 
   it('adiciona e remove widgets e mantém os ajustes ao reabrir o Eagle', async () => {
     seed([{ id: 'chart', kind: 'chart', x: 0, y: 0, w: 8, h: 8 }]);
+    const previous = JSON.parse(localStorage.getItem(storageKey)!);
+    previous.dashboardDefaults = { clock: true, date: true };
+    localStorage.setItem(storageKey, JSON.stringify(previous));
     await open();
     const apps = allByLabel('Add Apps')[0];
     await click(apps);
@@ -101,22 +104,40 @@ describe('grade do dashboard no Eagle', () => {
     assert.ok(apps.previousElementSibling?.matches('.market-status-widget'));
     assert.ok(apps.nextElementSibling?.matches('.widget-magnifier'));
     assert.ok(toolbar.querySelector('.widget-full-screen'));
-    await click(byLabel('Magnifier settings', menu));
+    assert.doesNotMatch(menu.textContent!, /Clock|Date/);
+    assert.equal(toolbar.querySelector('time'), null);
+    await click(byLabel('Options for Magnifier', menu));
+    await click(keylessButton('Settings', byLabel('Magnifier actions', catalog())));
     const zoom = byLabel('Magnifier settings', catalog()).querySelector('select')!;
     assert.equal(zoom.options.length, 5);
     await enterValue(zoom, '1.75');
     await click(keylessButton('Back to widgets', catalog()));
-    await click(byLabel('Market status settings', byLabel('Widgets', catalog())));
+    await click(byLabel('Options for Market status', byLabel('Widgets', catalog())));
+    await click(keylessButton('Settings', byLabel('Market status actions', catalog())));
     const marketSettings = byLabel('Market status settings', catalog());
     const [market, location] = marketSettings.querySelectorAll('select');
     await enterValue(market, 'asia');
     await enterValue(location, 'Asia/Tokyo');
-    assert.match(toolbar.querySelector('.market-status-tooltip')?.textContent ?? '', /Tokyo Stock Exchange.*Japan/);
+    assert.match(toolbar.querySelector('.market-status-button')?.getAttribute('aria-label') ?? '', /Tokyo Stock Exchange/);
+    assert.match(toolbar.querySelector('.market-status-tooltip')?.textContent ?? '', /^Japan/);
     await click(keylessButton('Back to widgets', catalog()));
-    await click(keylessButton('Full screen', byLabel('Widgets', catalog())));
+    const widgets = byLabel('Widgets', catalog());
+    await click(keylessButton('Full screen', widgets));
+    assert.ok(toolbar.querySelector('.widget-full-screen'));
+    await click(byLabel('Options for Full screen', widgets));
+    await click(keylessButton('Remove', byLabel('Full screen actions', catalog())));
     assert.equal(toolbar.querySelector('.widget-full-screen'), null);
     await click(byLabel('Magnifier', toolbar));
-    assert.equal(document.querySelector('main')?.style.getPropertyValue('--dashboard-magnification'), '1.75');
+    const workspace = document.querySelector('main')!;
+    const lens = document.querySelector<HTMLDivElement>('.magnifier-lens')!;
+    assert.equal(lens.dataset.magnification, '1.75');
+    assert.ok(lens.hidden);
+    setBox(workspace, 900, 600);
+    await dispatch(workspace, new window.MouseEvent('pointermove', { bubbles: true, clientX: 220, clientY: 200 }));
+    await new Promise(resolve => window.requestAnimationFrame(resolve));
+    assert.equal(lens.hidden, false);
+    assert.match(lens.querySelector<HTMLElement>('.magnifier-mirror')?.style.transform ?? '', /scale\(1\.75\)/);
+    assert.equal(workspace.style.getPropertyValue('zoom'), '');
     const saved: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
     assert.equal(saved.toolbarWidgets?.magnifier, true);
     assert.equal(saved.toolbarWidgets?.marketStatus, true);
@@ -127,8 +148,11 @@ describe('grade do dashboard no Eagle', () => {
     await render(<App />);
     const restored = byLabel('Toolbar controls');
     assert.ok(restored.querySelector('.widget-magnifier'));
-    assert.match(restored.querySelector('.market-status-tooltip')?.textContent ?? '', /Tokyo Stock Exchange.*Japan/);
+    assert.match(restored.querySelector('.market-status-tooltip')?.textContent ?? '', /^Japan/);
     assert.equal(restored.querySelector('.widget-full-screen'), null);
+    await dispatch(byLabel('Magnifier', restored), new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    await click(keylessButton('Remove', byLabel('Magnifier actions', restored)));
+    assert.equal(restored.querySelector('.widget-magnifier'), null);
   });
 
   it('aplica preferências nessa página ou em todos os dashboards, sem regravar a geometria', async () => {
@@ -153,13 +177,11 @@ describe('grade do dashboard no Eagle', () => {
     assert.equal(panelsIn(grid).length, 1);
     await choose('Page overflow', 'Allow vertical scrolling', 'All pages');
     assert.equal(grid.parentElement?.getAttribute('data-scroll'), 'true');
-    await choose('Widgets', 'Clock', 'All pages');
-    assert.ok(byLabel('Clock'));
     await choose('Panels', 'Separate panels', 'All pages');
     assert.equal(grid.hasAttribute('data-joined'), false);
     assert.deepEqual(savedPanels(), original);
     const saved: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
-    assert.deepEqual(saved.dashboardDefaults, { verticalScroll: true, clock: true, joined: false });
+    assert.deepEqual(saved.dashboardDefaults, { verticalScroll: true, joined: false });
     assert.equal(saved.looseDashboards.find(dashboard => dashboard.id === dashboardId)?.preferences, undefined);
   });
 
