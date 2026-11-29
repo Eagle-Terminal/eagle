@@ -4,7 +4,6 @@ import type { CSSProperties, RefObject } from 'react';
 export function WatchlistScrollbar({ viewport, contentWidth }: {
   viewport: RefObject<HTMLDivElement | null>; contentWidth: number;
 }) {
-  const bar = useRef<HTMLDivElement>(null);
   const drag = useRef<{ pointer: number; x: number; scale: number } | null>(null);
   const [scroll, setScroll] = useState({ left: 0, max: 0, visibleRatio: 1 });
 
@@ -42,24 +41,22 @@ export function WatchlistScrollbar({ viewport, contentWidth }: {
   const hasOverflow = scroll.max > 0;
   useLayoutEffect(() => {
     const element = viewport.current;
-    const track = bar.current;
-    if (!element || !track) return;
+    const panel = element?.closest<HTMLElement>('.grid-panel');
+    if (!element || !panel || !hasOverflow) return;
+    const ViewElement = element.ownerDocument.defaultView?.Element ?? Element;
     function scrollWithWheel(event: WheelEvent) {
-      if (!element || event.ctrlKey || event.metaKey) return;
+      if (!element || event.ctrlKey || event.metaKey || !(event.target instanceof ViewElement)) return;
+      if (event.target.closest('.action-menu, textarea, dialog, .market-search-results')) return;
+      const horizontalGesture = Math.abs(event.deltaX) > Math.abs(event.deltaY);
+      if (event.target.closest('.market-stock-row') && !event.shiftKey && !horizontalGesture) return;
       const units = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientWidth : 1;
-      const overTrack = event.currentTarget === track;
-      if (!overTrack && !event.shiftKey && Math.abs(event.deltaY) >= Math.abs(event.deltaX)) return;
-      const delta = event.deltaX || event.deltaY;
+      const delta = horizontalGesture ? event.deltaX : event.deltaY || event.deltaX;
       if (!delta) return;
       event.preventDefault();
       scrollTo(element, element.scrollLeft + delta * units);
     }
-    track.addEventListener('wheel', scrollWithWheel, { passive: false });
-    element.addEventListener('wheel', scrollWithWheel, { passive: false });
-    return () => {
-      track.removeEventListener('wheel', scrollWithWheel);
-      element.removeEventListener('wheel', scrollWithWheel);
-    };
+    panel.addEventListener('wheel', scrollWithWheel, { passive: false });
+    return () => panel.removeEventListener('wheel', scrollWithWheel);
   }, [viewport, hasOverflow]);
 
   function step(direction: number) {
@@ -68,7 +65,7 @@ export function WatchlistScrollbar({ viewport, contentWidth }: {
   }
 
   if (!hasOverflow) return null;
-  return <div ref={bar} className="market-watch-scrollbar" style={{ '--watch-thumb-width': `${100 * scroll.visibleRatio}%` } as CSSProperties}>
+  return <div className="market-watch-scrollbar" style={{ '--watch-thumb-width': `${100 * scroll.visibleRatio}%` } as CSSProperties}>
     <button type="button" aria-label="Scroll columns left" disabled={scroll.left <= 0} onClick={() => step(-1)}>
       <svg width="5" height="6" viewBox="0 0 5 6" aria-hidden="true"><path d="M5 0 0 3l5 3Z" fill="currentColor" /></svg>
     </button>

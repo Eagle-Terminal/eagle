@@ -30,7 +30,7 @@ function marketFixture() {
 
 function seedMarkets() {
   const state = initialWorkspace();
-  state.folders[0].dashboards[0].marketData = marketFixture();
+  state.folders.find(folder => folder.name === 'Markets')!.dashboards[0].marketData = marketFixture();
   localStorage.setItem(storageKey, JSON.stringify(state));
 }
 
@@ -200,7 +200,10 @@ describe('grade do dashboard no Eagle', () => {
     const workspaceMenu = document.getElementById('workspace-dropdown')!;
     assert.ok(keylessButton('Settings', byLabel('Main navigation')));
     assert.equal([...workspaceMenu.querySelectorAll('button')].some(button => button.textContent === 'Settings'), false);
-    await click(keylessButton('Home', workspaceMenu));
+    const folders = workspaceMenu.querySelector('.folder-list')!;
+    assert.deepEqual([...folders.querySelectorAll('button')].slice(0, 2).map(item => item.textContent), ['Home', 'Markets']);
+    await click(keylessButton('Home', folders));
+    await click(keylessButton('Home', workspaceMenu.querySelector('.dashboard-row')!));
     assert.equal(document.querySelector('.settings-page'), null);
     await click(byLabel('Alerts'));
     await click(byLabel('Alert settings'));
@@ -662,9 +665,65 @@ describe('grade do dashboard no Eagle', () => {
 describe('painéis de Markets', () => {
   beforeEach(seedMarkets);
 
+  it('desloca as colunas fora das linhas e deixa a rolagem vertical sobre os ativos', async () => {
+    await render(<App />);
+    await click(byLabel('Open pages and dashboards'));
+    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    const grid = byLabel('Panels for Markets');
+    const table = byLabel('Watchlist assets', grid);
+    const viewport = table.parentElement!;
+    Object.defineProperties(viewport, { clientWidth: { value: 240 }, scrollWidth: { value: 800 } });
+    await dispatch(viewport, new window.Event('scroll'));
+    const wheel = () => new window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 80 });
+    const headerWheel = wheel();
+    await dispatch(table.querySelector('thead th')!, headerWheel);
+    assert.equal(viewport.scrollLeft, 80);
+    assert.equal(headerWheel.defaultPrevented, true);
+    await dispatch(byLabel('Search assets', grid), wheel());
+    assert.equal(viewport.scrollLeft, 160);
+    const rowWheel = wheel();
+    await dispatch(table.querySelector('tbody td')!, rowWheel);
+    assert.equal(viewport.scrollLeft, 160);
+    assert.equal(rowWheel.defaultPrevented, false);
+  });
+
+  it('ajusta e restaura os tamanhos da lateral e da tabela separadamente', async () => {
+    const state: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
+    const folder = state.folders.find(folder => folder.name === 'Markets')!;
+    const dashboard = folder.dashboards[0];
+    const watchlist = dashboard.panels!.find(panel => panel.kind === 'watchlist')!;
+    watchlist.large = true;
+    state.activeFolderId = folder.id;
+    state.activeDashboardId = dashboard.id;
+    localStorage.setItem(storageKey, JSON.stringify(state));
+    const view = await render(<App />);
+    const grid = byLabel('Panels for Markets');
+    const table = () => grid.querySelector('.market-watch-content')!;
+    const sidebar = () => grid.querySelector('.market-watch-tree')!;
+    async function openSize() {
+      await click(byLabel('Options for Watchlist', grid));
+      await click(keylessButton('Size', byLabel('Actions for Watchlist', grid)));
+      return byLabel('Size of Watchlist', grid);
+    }
+    assert.equal(sidebar().getAttribute('data-size'), 'large');
+    assert.equal(table().getAttribute('data-size'), 'large');
+    const sizes = await openSize();
+    await click(keylessButton('Medium', byLabel('Watchlist table', sizes)));
+    assert.equal(sidebar().getAttribute('data-size'), 'large');
+    assert.equal(table().getAttribute('data-size'), 'normal');
+    await click(keylessButton('Small', byLabel('Folders and watchlists', await openSize())));
+    assert.equal(sidebar().getAttribute('data-size'), 'small');
+    assert.equal(table().getAttribute('data-size'), 'normal');
+    await view.unmount();
+    await render(<App />);
+    const restored = byLabel('Panels for Markets');
+    assert.equal(restored.querySelector('.market-watch-tree')?.getAttribute('data-size'), 'small');
+    assert.equal(restored.querySelector('.market-watch-content')?.getAttribute('data-size'), 'normal');
+  });
+
   it('salva templates independentes e abre os 50 maiores do setor com opção de ver todos', async () => {
     const state: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
-    const market = state.folders[0].dashboards[0].marketData!;
+    const market = state.folders.find(folder => folder.name === 'Markets')!.dashboards[0].marketData!;
     market.companies = { ORBX: { sector: 'Industrials', ceo: 'Test executive', websites: ['https://example.com'],
       fundCounts: Object.fromEntries(Array.from({ length: 6 }, (_, index) => ['2025-01-0' + (index + 1), index])) } };
     for (let index = 1; index <= 50; index++) {
@@ -851,8 +910,9 @@ describe('painéis de Markets', () => {
     await enterValue(byLabel('Name', grid), 'Novas ideias');
     await click(keylessButton('Save', byLabel('Configure Watchlist', grid)));
     await click(byLabel('Add asset', grid));
-    await enterValue(byLabel('Ticker', grid), 'ORBX');
+    await enterValue(byLabel('Tickers', grid), 'Novas ideias\nORBX, TEST1\ntest2, TEST1');
     await click(keylessButton('Add', grid));
+    assert.equal(byLabel('3 assets in Novas ideias', grid).textContent, '3');
     await enterValue(byLabel('Search assets', grid), 'inexistente');
     assert.ok(grid.textContent?.includes('No assets found.'));
     await enterValue(byLabel('Search assets', grid), '');
@@ -1100,7 +1160,7 @@ describe('painéis de Markets', () => {
     const restored = byLabel('Panels for Markets');
     assert.ok(keylessButton('Universe (copy)', restored));
     const saved: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
-    const data = saved.folders[0].dashboards[0].marketData!;
+    const data = saved.folders.find(folder => folder.name === 'Markets')!.dashboards[0].marketData!;
     const original = data.folders.find(folder => folder.name === 'Universe')!;
     const copy = data.folders.find(folder => folder.name === 'Universe (copy)')!;
     const originals = data.lists.filter(list => list.folderId === original.id);
@@ -1134,7 +1194,7 @@ describe('painéis de Markets', () => {
     await click(byLabel('Open pages and dashboards'));
     await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
     const notes = byLabel('Notes', byLabel('Panels for Markets'));
-    assert.equal(byLabel('Note period', notes).textContent?.trim(), 'This year ▾');
+    assert.equal(byLabel('Note period', notes).querySelector('.market-note-period-label')?.textContent, 'This year');
     assert.match(byLabel('All notes', notes).textContent!, /Tale of tape/);
     assert.match(byLabel('All notes', notes).textContent!, /Checklist/);
     const periodButton = byLabel('Note period', notes);
@@ -1182,7 +1242,7 @@ describe('painéis de Markets', () => {
 
     await render(<App />);
     const restored = byLabel('Notes', byLabel('Panels for Markets'));
-    assert.equal(byLabel('Note period', restored).textContent?.trim(), 'This year ▾');
+    assert.equal(byLabel('Note period', restored).querySelector('.market-note-period-label')?.textContent, 'This year');
     await click(byLabel('Filter by flag color', restored));
     const scopeMenu = byLabel('Note type', restored);
     assert.equal(scopeMenu.querySelectorAll('button').length, 3);
@@ -1295,7 +1355,7 @@ describe('painéis de Markets', () => {
 
   it('consulta a composição da watchlist por data sem usar cotações atuais', async () => {
     const state = initialWorkspace();
-    const markets = state.folders[0];
+    const markets = state.folders.find(folder => folder.name === 'Markets')!;
     const dashboard = markets.dashboards[0];
     const past = '2000-01-03';
     const noHistory = '2000-01-04';
@@ -1331,7 +1391,7 @@ describe('painéis de Markets', () => {
     await enterValue(restoredDate, restoredDate.max);
     assert.equal(byLabel('2 assets in Favorites', restored).textContent, '2');
     const saved: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
-    assert.deepEqual(saved.folders[0].dashboards[0].marketData?.lists[0].history?.[restoredDate.max], ['ORBX', 'NRTX']);
+    assert.deepEqual(saved.folders.find(folder => folder.name === 'Markets')!.dashboards[0].marketData?.lists[0].history?.[restoredDate.max], ['ORBX', 'NRTX']);
   });
 });
 

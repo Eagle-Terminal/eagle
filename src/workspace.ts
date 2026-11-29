@@ -13,8 +13,10 @@ const classicDashboards = ['Home', 'Markets', 'Journal', 'Themes', 'Research'];
 export const HOME_DASHBOARD_ID = classicDashboardId('Home');
 
 export const MARKETS_DASHBOARD_ID = 'eagle-markets:dashboard';
+const homeFolder = { id: 'eagle-folder:home', name: 'Home' };
 const marketsFolder = { id: 'eagle-folder:chart', name: 'Markets' };
 const fixedFolders = [
+  homeFolder,
   marketsFolder,
   { id: 'eagle-folder:research', name: 'Research' },
   { id: 'eagle-folder:journal', name: 'Journal' },
@@ -43,7 +45,7 @@ export type TopbarDivider = DashboardDivider | (typeof BRAND_DIVIDER & { shape?:
 /** Painel da grade de um dashboard, em células. `kind` aponta para um app do catálogo de Add Apps. */
 export const PANEL_SIZES = ['small', 'normal', 'large'] as const;
 export type PanelSize = typeof PANEL_SIZES[number];
-export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; title?: string; size?: PanelSize; large?: true };
+export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; title?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; large?: true };
 export type Dashboard = {
   id: string;
   name: string;
@@ -101,6 +103,7 @@ export type Action =
   | { type: 'move-dashboard'; folderId: string | null; id: string; destinationId: string | null }
   | { type: 'delete-dashboard'; folderId: string | null; id: string }
   | { type: 'update-market-data'; folderId: string | null; id: string; update: (current: MarketData) => MarketData }
+  | { type: 'set-watchlist-size'; folderId: string | null; id: string; panelId: string; part: 'table' | 'sidebar'; size: PanelSize }
   | { type: 'resize-joined-divider'; folderId: string | null; id: string; dividerId: string; position: number; delta: number }
   | { type: 'set-dashboard-panels'; folderId: string | null; id: string; panels: DashboardPanel[] };
 
@@ -128,8 +131,8 @@ function withMarketsDashboard(folder: Folder): Folder {
 export function initialWorkspace(): Workspace {
   return {
     version: 4,
-    folders: fixedFolders.map(folder => withMarketsDashboard({ ...folder, dashboards: [] })),
-    looseDashboards: [homeDashboard()],
+    folders: fixedFolders.map(folder => withMarketsDashboard({ ...folder, dashboards: folder === homeFolder ? [homeDashboard()] : [] })),
+    looseDashboards: [],
     activeFolderId: null,
     activeDashboardId: null,
   };
@@ -158,14 +161,16 @@ export function keepWorkspaceView(saved: Workspace, current: Workspace): Workspa
 export function visibleDashboards(state: Workspace, dashboards = allDashboards(state)) {
   const folderId = state.activeFolderId;
   const scope = folderId === null ? 'general' : 'folder';
-  const pinned = dashboards.filter(item => (folderId === null || item.folderId === folderId) && dashboardIsPinned(item, scope));
+  const inHome = folderId === homeFolder.id;
+  const pinned = dashboards.filter(item => (folderId === null || item.folderId === folderId ||
+    inHome && item.id === MARKETS_DASHBOARD_ID) && dashboardIsPinned(item, scope));
   const order = (item: LocatedDashboard) => item[dashboardPinFields(item.folderId, scope, item.id).order] ?? 0;
   // Pins saved before ordering keep their list order ahead of newly recorded pins.
   pinned.sort((a, b) => order(a) - order(b));
 
-  if (scope === 'general' && state.activeDashboardId !== null) {
+  if ((scope === 'general' || inHome) && state.activeDashboardId !== null) {
     const open = dashboards.find(item => item.id === state.activeDashboardId);
-    if (open && !dashboardIsPinned(open, scope)) pinned.push(open);
+    if (open && (scope === 'general' || open.folderId === folderId) && !dashboardIsPinned(open, scope)) pinned.push(open);
   }
   return pinned;
 }
@@ -174,8 +179,8 @@ export function dashboardIsPinned(dashboard: LocatedDashboard, scope: 'general' 
   return dashboard[dashboardPinFields(dashboard.folderId, scope, dashboard.id).flag] === true;
 }
 
-function dashboardPinFields(folderId: string | null, scope: 'general' | 'folder', dashboardId?: string) {
-  return scope === 'general' && folderId !== null && dashboardId !== MARKETS_DASHBOARD_ID
+function dashboardPinFields(folderId: string | null, scope: 'general' | 'folder', dashboardId: string) {
+  return scope === 'general' && folderId !== null && !isFixedDashboard(dashboardId)
     ? { flag: 'generalBookmark', order: 'generalBookmarkOrder' } as const
     : { flag: 'bookmarked', order: 'bookmarkOrder' } as const;
 }
@@ -244,6 +249,7 @@ function validPanels(panels: DashboardPanel[]) {
     if (!panel || typeof panel.id !== 'string' || !panel.id || ids.has(panel.id) || typeof panel.kind !== 'string' || !panel.kind) return false;
     ids.add(panel.id);
     return (panel.size === undefined || PANEL_SIZES.includes(panel.size)) &&
+      (panel.watchlistSidebarSize === undefined || panel.kind === 'watchlist' && PANEL_SIZES.includes(panel.watchlistSidebarSize)) &&
       (panel.large === undefined || panel.large === true) && (panel.title === undefined || (typeof panel.title === 'string' && validName(panel.title))) &&
       cell(panel.x, 0) && cell(panel.y, 0) && cell(panel.w, 1) && cell(panel.h, 1) && panel.x + panel.w <= DEFAULT_GRID.columns;
   });
@@ -450,8 +456,10 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       if (action.id !== null && !state.folders.some(item => item.id === action.id)) return state;
       const activeFolderId = state.activeFolderId === action.id ? null : action.id;
       if (state.activeFolderId === activeFolderId) return state;
-      const enteringMarkets = state.folders.find(folder => folder.id === activeFolderId)?.name === marketsFolder.name;
-      return { ...state, activeFolderId, activeDashboardId: enteringMarkets ? MARKETS_DASHBOARD_ID : state.activeDashboardId };
+      const folder = state.folders.find(item => item.id === activeFolderId);
+      const activeDashboardId = folder?.id === homeFolder.id ? HOME_DASHBOARD_ID
+        : folder?.name === marketsFolder.name ? MARKETS_DASHBOARD_ID : state.activeDashboardId;
+      return { ...state, activeFolderId, activeDashboardId };
     }
     case 'select-dashboard': {
       const dashboard = allDashboards(state).find(item => item.id === action.id);
@@ -496,6 +504,7 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
     case 'move-dashboard':
     case 'delete-dashboard':
     case 'update-market-data':
+    case 'set-watchlist-size':
     case 'resize-joined-divider':
     case 'set-dashboard-panels': {
       const dashboards = dashboardGroup(state, action.folderId);
@@ -521,6 +530,16 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
         const current = dashboard.marketData ?? DEFAULT_MARKET;
         const marketData = action.update(current);
         return marketData === current || !validMarketData(marketData) ? state : replace({ ...dashboard, marketData });
+      }
+      if (action.type === 'set-watchlist-size') {
+        const panels = dashboard.panels;
+        if (!panels || !PANEL_SIZES.includes(action.size)) return state;
+        const panel = panels.find(item => item.id === action.panelId && item.kind === 'watchlist');
+        if (!panel) return state;
+        const previousSize = panel.size ?? (panel.large ? 'large' : 'normal');
+        const next = action.part === 'sidebar' ? { ...panel, watchlistSidebarSize: action.size }
+          : { ...panel, size: action.size, large: undefined, watchlistSidebarSize: panel.watchlistSidebarSize ?? previousSize };
+        return replace({ ...dashboard, panels: panels.map(item => item === panel ? next : item) });
       }
       if (action.type === 'resize-joined-divider') {
         const panels = dashboard.panels;
@@ -608,7 +627,7 @@ function upgradeLegacyWorkspace(saved: LegacyWorkspace): PreviousWorkspace | nul
 
 function upgradeClassicWorkspace(state: PreviousWorkspace, classic: Folder): PreviousWorkspace {
   const folders = state.folders.filter(folder => folder.id !== CLASSIC_FOLDER_ID);
-  const builtInFolders = fixedFolders.map(({ id, name }): Folder => {
+  const builtInFolders = fixedFolders.filter(folder => folder !== homeFolder).map(({ id, name }): Folder => {
     const previousName = id === marketsFolder.id ? 'Gráfico' : name;
     const existing = folders.find(folder => folder.name.toLocaleLowerCase() === previousName.toLocaleLowerCase());
     return existing ? { ...existing, name: previousName } : { id, name: previousName, dashboards: [] };
@@ -640,6 +659,27 @@ function renameChartFolder(state: PreviousWorkspace): Workspace {
     return { ...folder, name };
   });
   return { ...state, version: 4, folders };
+}
+
+function placeHomeDashboard(workspace: Workspace): Workspace | null {
+  const existing = workspace.folders.find(folder => folder.id === homeFolder.id);
+  const isHome = (dashboard: Dashboard) => dashboard.id === HOME_DASHBOARD_ID && dashboard.name === homeFolder.name;
+  if (existing) {
+    if (existing.name !== homeFolder.name || !existing.dashboards.some(isHome)) return null;
+    return existing === workspace.folders[0] ? workspace :
+      { ...workspace, folders: [existing, ...workspace.folders.filter(folder => folder !== existing)] };
+  }
+  const dashboard = workspace.looseDashboards.find(isHome);
+  if (!dashboard || hasDashboardId(workspace, homeFolder.id)) return null;
+  const folders = workspace.folders.map(folder => {
+    if (folder.name.toLocaleLowerCase() !== homeFolder.name.toLocaleLowerCase()) return folder;
+    let suffix = 2;
+    let name = homeFolder.name + ' (' + suffix + ')';
+    while (hasName(workspace.folders, name)) name = homeFolder.name + ' (' + (++suffix) + ')';
+    return { ...folder, name };
+  });
+  return { ...workspace, folders: [{ ...homeFolder, dashboards: [dashboard] }, ...folders],
+    looseDashboards: workspace.looseDashboards.filter(item => item !== dashboard) };
 }
 
 // Validate persisted data before it can become navigation state.
@@ -699,13 +739,13 @@ export function parseWorkspace(value: string): Workspace | null {
     };
     const calendars = restored.folders.find(folder => folder.name === 'Calendars');
     const looseDashboards = calendars ? [...restored.looseDashboards, ...releaseFolderDashboards(restored.looseDashboards, calendars.dashboards)] : restored.looseDashboards;
-    const workspace: Workspace = {
+    const workspace = placeHomeDashboard({
       ...restored,
       activeFolderId: calendars?.id === restored.activeFolderId ? null : restored.activeFolderId,
       looseDashboards: looseDashboards.map(upgradeMarket),
       folders: restored.folders.filter(folder => folder !== calendars).map(folder => ({ ...folder, dashboards: folder.dashboards.map(upgradeMarket) })),
-    };
-    if (!workspace.looseDashboards.some(item => isFixedDashboard(item.id) && item.name === 'Home') ||
+    });
+    if (!workspace ||
       !fixedFolders.every(item => workspace.folders.some(folder => folder.name === item.name))) return null;
     const markets = workspace.folders.find(folder => folder.name === marketsFolder.name)!;
     const existing = allDashboards(workspace).find(item => item.id === MARKETS_DASHBOARD_ID);
