@@ -494,6 +494,8 @@ describe('painéis de Markets', () => {
     assert.match(customizeMenu.style.maxHeight, /200px/);
     const searchMetrics = byLabel('Buscar métricas', customizeMenu);
     assert.equal(document.activeElement, searchMetrics);
+    assert.ok(customizeMenu.firstElementChild?.contains(searchMetrics));
+    assert.ok(customizeMenu.lastElementChild?.classList.contains('action-menu-scroll'));
     await enterValue(searchMetrics, ' eps rating ');
     assert.deepEqual([...customizeMenu.querySelectorAll('button')].map(button => button.textContent), ['EPS Rating']);
     await click(keylessButton('EPS Rating', customizeMenu));

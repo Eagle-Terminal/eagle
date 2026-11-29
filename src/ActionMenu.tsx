@@ -37,10 +37,11 @@ export function MoreActionsButton({ label, expanded, onClick }: {
 
 const menuButtons = 'button:not(:disabled)';
 
-export function ActionMenu({ anchor, point, alignEnd, menuRef, label, onClose, children, dialog = false, maxHeight }: MenuAnchor & {
+export function ActionMenu({ anchor, point, alignEnd, menuRef, label, onClose, children, dialog = false, maxHeight, pinnedHeader }: MenuAnchor & {
   alignEnd?: boolean;
   dialog?: boolean;
   maxHeight?: number;
+  pinnedHeader?: ReactNode;
   menuRef?: RefObject<HTMLDivElement | null>;
   label: string;
   onClose: () => void;
@@ -98,10 +99,10 @@ export function ActionMenu({ anchor, point, alignEnd, menuRef, label, onClose, c
     buttons[next]?.focus();
   }
 
-  return <div ref={ref} className="action-menu" style={maxHeight === undefined ? undefined : {
+  return <div ref={ref} className="action-menu" data-pinned-header={pinnedHeader ? true : undefined} style={maxHeight === undefined ? undefined : {
     maxHeight: `min(${maxHeight}px, calc(100dvh - 16px))`, scrollbarWidth: 'thin',
   }} role={dialog ? 'dialog' : 'menu'} aria-label={label} tabIndex={-1} onKeyDown={onKeyDown} onBlur={event => {
     const next = event.relatedTarget;
     if (next && !event.currentTarget.contains(next) && next !== anchor) onClose();
-  }}>{children}</div>;
+  }}>{pinnedHeader ? <>{pinnedHeader}<div className="action-menu-scroll">{children}</div></> : children}</div>;
 }

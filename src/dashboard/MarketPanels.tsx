@@ -38,8 +38,8 @@ export function FundamentalsPanel({ symbol, hidden, update }: { symbol: string |
         }}>Customize</button>
       <CompanyProfile key={symbol} symbol={symbol} />
     </div>
-    {customize && <ActionMenu anchor={customize.anchor} maxHeight={customize.maxHeight} label="Customize Metrics" onClose={() => setCustomize(null)}>
-      <SearchField label="Buscar métricas" value={query} onChange={setQuery} />
+    {customize && <ActionMenu anchor={customize.anchor} maxHeight={customize.maxHeight} label="Customize Metrics" onClose={() => setCustomize(null)}
+      pinnedHeader={<SearchField label="Buscar métricas" value={query} onChange={setQuery} />}>
       {!shownMetrics.length && <p className="empty-list">Nenhuma métrica encontrada.</p>}
       {shownMetrics.map(label => <button key={label} type="button" role="menuitemcheckbox"
         aria-checked={!hidden.includes(label)} tabIndex={-1} onClick={() => void update(current => {
