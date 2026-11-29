@@ -228,13 +228,9 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 
 
 .market-watch-tree { grid-column: 1; min-width: 0; overflow: auto; }
-.market-watch-divider { grid-column: 2; grid-row: 1; display: grid; place-items: center; cursor: default; touch-action: none; }
-.market-watch-divider::before { content: ''; width: 8px; height: calc(100% - 8px); background: #545454; pointer-events: none; }
-.market-watch-divider:is(:hover, :focus-visible, :active)::before { background: var(--gold); }
-.market-watch-divider:focus-visible { outline: none; }
-.market-watch-divider-toggle { grid-column: 2; grid-row: 1; z-index: 2; place-self: center; display: grid; place-items: center; width: 15px; height: 20px; padding: 0; border: 1px solid var(--gold); border-radius: 3px; background: #111; color: var(--gold); }
-.market-watch-divider-toggle[aria-expanded='false'] { justify-self: start; }
-.market-watch-divider-toggle:is(:hover, :focus-visible) { background: var(--gold-dim); }
+/* Keep the divider above the panel resize handles when the sidebar is collapsed. */
+.market-watch-divider { grid-column: 2; grid-row: 1; z-index: 3; width: 8px; justify-self: center; background: var(--gold); cursor: default; touch-action: none; }
+.market-watch-divider:focus-visible { outline: 1px solid var(--text); outline-offset: -2px; }
 .market-watch-content { grid-column: 3; grid-row: 1; }
 .market-watch-tree > .action-form .create-fields { flex-wrap: wrap; }
 .market-plus { display: inline-grid; place-items: center; font: 800 17px/1 Arial, sans-serif; }
