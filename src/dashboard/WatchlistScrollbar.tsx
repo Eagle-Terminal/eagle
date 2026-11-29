@@ -1,0 +1,68 @@
+import { useLayoutEffect, useRef, useState } from 'react';
+import type { CSSProperties, RefObject } from 'react';
+
+export function WatchlistScrollbar({ viewport, contentWidth }: {
+  viewport: RefObject<HTMLDivElement | null>; contentWidth: number;
+}) {
+  const bar = useRef<HTMLDivElement>(null);
+  const [scroll, setScroll] = useState({ left: 0, max: 0, visibleRatio: 1 });
+
+  useLayoutEffect(() => {
+    const element = viewport.current;
+    if (!element) return;
+
+    function sync() {
+      if (!element) return;
+      const { clientWidth, scrollWidth, scrollLeft } = element;
+      const max = Math.max(0, scrollWidth - clientWidth);
+      const visibleRatio = scrollWidth ? clientWidth / scrollWidth : 1;
+      setScroll(current => current.left === scrollLeft && current.max === max && current.visibleRatio === visibleRatio
+        ? current : { left: scrollLeft, max, visibleRatio });
+    }
+
+    sync();
+    element.addEventListener('scroll', sync);
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(sync) : undefined;
+    observer?.observe(element);
+    const table = element.firstElementChild;
+    if (table) observer?.observe(table);
+    return () => {
+      element.removeEventListener('scroll', sync);
+      observer?.disconnect();
+    };
+  }, [viewport, contentWidth]);
+
+  const hasOverflow = scroll.max > 0;
+  useLayoutEffect(() => {
+    const element = viewport.current;
+    const track = bar.current;
+    if (!element || !track) return;
+    function scrollWithWheel(event: WheelEvent) {
+      if (!element || event.ctrlKey || event.metaKey) return;
+      const delta = event.deltaX || event.deltaY;
+      if (!delta) return;
+      event.preventDefault();
+      const units = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientWidth : 1;
+      element.scrollLeft += delta * units;
+    }
+    track.addEventListener('wheel', scrollWithWheel, { passive: false });
+    return () => track.removeEventListener('wheel', scrollWithWheel);
+  }, [viewport, hasOverflow]);
+
+  function step(direction: number) {
+    const element = viewport.current;
+    if (element) element.scrollLeft += direction * 100;
+  }
+
+  if (!hasOverflow) return null;
+  return <div ref={bar} className="market-watch-scrollbar" style={{ '--watch-thumb-width': `${100 * scroll.visibleRatio}%` } as CSSProperties}>
+    <button type="button" aria-label="Rolar colunas para a esquerda" disabled={scroll.left <= 0} onClick={() => step(-1)}>
+      <svg width="5" height="6" viewBox="0 0 5 6" aria-hidden="true"><path d="M5 0 0 3l5 3Z" fill="currentColor" /></svg>
+    </button>
+    <input type="range" aria-label="Rolagem horizontal das colunas" min={0} max={scroll.max} value={scroll.left}
+      onChange={event => { if (viewport.current) viewport.current.scrollLeft = event.currentTarget.valueAsNumber; }} />
+    <button type="button" aria-label="Rolar colunas para a direita" disabled={scroll.left >= scroll.max - 0.5} onClick={() => step(1)}>
+      <svg width="5" height="6" viewBox="0 0 5 6" aria-hidden="true"><path d="M0 0l5 3-5 3Z" fill="currentColor" /></svg>
+    </button>
+  </div>;
+}

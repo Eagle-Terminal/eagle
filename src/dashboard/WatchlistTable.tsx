@@ -7,6 +7,7 @@ import {
 import type { MarketData, WatchColumn, WatchColumnId, WatchList, WatchSort } from './marketData.ts';
 import type { UpdateMarket } from './MarketPanels.tsx';
 import { useWatchDrag } from './watchDrag.ts';
+import { WatchlistScrollbar } from './WatchlistScrollbar.tsx';
 
 const percent = new Intl.NumberFormat('pt-BR', { style: 'percent', minimumFractionDigits: 2, signDisplay: 'exceptZero' });
 type ColumnAppearance = Pick<WatchColumn, 'label' | 'coloredText' | 'coloredBackground' | 'showBoolean'>;
@@ -24,6 +25,7 @@ export function WatchlistTable({ list, symbols, flags, historical, selected, sel
   rowDragEnabled: boolean;
   emptyMessage: string;
 }) {
+  const viewport = useRef<HTMLDivElement>(null);
   const drag = useWatchDrag();
   const [columnMenu, setColumnMenu] = useState<ColumnMenu | null>(null);
   const [editing, setEditing] = useState<Pick<ColumnMenu, 'id' | 'anchor'> | null>(null);
@@ -77,7 +79,8 @@ export function WatchlistTable({ list, symbols, flags, historical, selected, sel
     if (phase === 'save' && width !== start.width) setWidth(start.id, width);
   }
 
-  return <div className="market-watch-table" data-watch-drag={drag.source ? true : undefined}>
+  return <>
+    <div ref={viewport} className="market-watch-table" data-watch-drag={drag.source ? true : undefined}>
     <table aria-label="Ativos da Watchlist" style={{ width, minWidth: width }}>
       <colgroup>{slots.map(column => <col key={column.id} style={{ width: column.id === 'Flag' ? 26 : widthOf(column.id, column.width) }} />)}
         <col style={{ width: 28 }} />
@@ -219,7 +222,9 @@ export function WatchlistTable({ list, symbols, flags, historical, selected, sel
         setChooseColumn(null);
       }}>{id}</button>)}
     </ActionMenu>}
-  </div>;
+    </div>
+    <WatchlistScrollbar viewport={viewport} contentWidth={width} />
+  </>;
 }
 
 function FlagIcon() {

@@ -61,6 +61,7 @@ export type MarketData = {
   hasUniverseDefaults?: true;
   treeCollapsed?: boolean;
   treeOnRight?: boolean;
+  searchAllAssets?: boolean;
   watchDate?: string;
 };
 
@@ -152,7 +153,7 @@ function validColumns(columns: WatchColumn[]) {
 
 export function validMarketData(value: unknown): value is MarketData {
   if (!value || typeof value !== 'object') return false;
-  const { folders, lists, notes, listId, symbol, screener, flags, hasWatchlistPages, hasUniverseDefaults, treeCollapsed, treeOnRight, watchDate } = value as MarketData;
+  const { folders, lists, notes, listId, symbol, screener, flags, hasWatchlistPages, hasUniverseDefaults, treeCollapsed, treeOnRight, searchAllAssets, watchDate } = value as MarketData;
   const validItem = (item: WatchFolder | WatchList) => item && typeof item.id === 'string' && item.id.length > 0 &&
     typeof item.name === 'string' && item.name.trim().length > 0 && item.name.length <= 80;
   if (!Array.isArray(folders) || !folders.every(folder =>
@@ -179,6 +180,7 @@ export function validMarketData(value: unknown): value is MarketData {
     (watchDate === undefined || validWatchDate(watchDate)) &&
     (treeCollapsed === undefined || typeof treeCollapsed === 'boolean') &&
     (treeOnRight === undefined || typeof treeOnRight === 'boolean') &&
+    (searchAllAssets === undefined || typeof searchAllAssets === 'boolean') &&
     !!notes && typeof notes === 'object' && !Array.isArray(notes) &&
     Object.entries(notes).every(([symbol, note]) => validTicker(symbol) && typeof note === 'string' && note.length <= 5000);
 }

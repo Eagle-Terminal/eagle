@@ -543,7 +543,14 @@ describe('painéis de Markets', () => {
     assert.equal(byLabel('Ativos da Watchlist', grid).querySelectorAll('tbody tr').length, 0);
     await enterValue(byLabel('Buscar ativos', grid), 'NRTX');
     const assets = byLabel('Resultados de buscar ativos', grid);
+    assert.equal(keylessButton('Watchlist atual', assets).getAttribute('aria-pressed'), 'true');
+    assert.doesNotMatch(assets.textContent!, /NRTX/);
+    await click(keylessButton('Todos os ativos', assets));
     assert.match(assets.textContent!, /NRTX/);
+    await enterValue(byLabel('Buscar ativos', grid), 'VELX');
+    assert.match(assets.textContent!, /VELX/);
+    await click(assets.querySelector('button:has(strong)')!);
+    assert.equal(keylessButton('Redlist', grid).getAttribute('aria-pressed'), 'true');
     await enterValue(byLabel('Buscar watchlists', grid), 'uni');
     const lists = byLabel('Resultados de buscar watchlists', grid);
     assert.match(lists.textContent!, /Universe/);

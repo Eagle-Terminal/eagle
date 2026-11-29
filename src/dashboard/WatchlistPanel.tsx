@@ -84,14 +84,18 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
   ].filter(item => matches(item.title));
 
   const listSymbols = (item: WatchList) => historical ? item.history?.[date] ?? [] : item.symbols;
-  const assetResults: WatchSearchResult[] = [...new Set(data.lists.flatMap(listSymbols))].flatMap(ticker => {
+  const searchAll = data.searchAllAssets === true;
+  const searchableSymbols = searchAll ? [...new Set([
+    ...candidates, ...data.lists.flatMap(item => [...listSymbols(item), ...item.symbols]), ...DEMO_STOCKS.map(stock => stock.symbol),
+  ])] : symbols;
+  const assetResults: WatchSearchResult[] = searchableSymbols.flatMap(ticker => {
     const theme = marketStock(ticker)?.theme ?? '';
     if (!normalizeSearch(`${ticker} ${theme}`).includes(assetFilter)) return [];
     const owner = list && listSymbols(list).includes(ticker) ? list : data.lists.find(item => listSymbols(item).includes(ticker));
     return [{
-      key: ticker, title: ticker, detail: theme || owner?.name || 'Watchlist',
+      key: ticker, title: ticker, detail: theme || owner?.name || '',
       choose: () => {
-        if (owner) changeList(owner);
+        if (searchAll && owner && owner.id !== list?.id) changeList(owner);
         selectSymbol(ticker);
         setAssetQuery('');
       },
@@ -257,7 +261,12 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
     </aside>
     <WatchlistDivider sidebarId={sidebarId} collapsed={collapsed} onToggle={toggleSidebar} />
     <div className="market-watch-content">
-      <WatchSearch label="Buscar ativos" value={assetQuery} onChange={setAssetQuery} results={assetResults}>
+      <WatchSearch label="Buscar ativos" value={assetQuery} onChange={setAssetQuery} results={assetResults}
+        filters={<div className="market-search-scopes" role="group" aria-label="Escopo da busca">
+          {[false, true].map(all => <button key={String(all)} type="button" aria-pressed={searchAll === all} onClick={() => {
+            if (searchAll !== all) void update(current => ({ ...current, searchAllAssets: all }));
+          }}>{all ? 'Todos os ativos' : 'Watchlist atual'}</button>)}
+        </div>}>
         <button className="market-compact-button market-plus" type="button" aria-label="Adicionar ativo" aria-expanded={adding}
           disabled={historical || !list || !!list.flag || !!screener} onClick={() => setAdding(!adding)}>+</button>
         <input className="market-watch-date" type="date" aria-label="Data da Watchlist"

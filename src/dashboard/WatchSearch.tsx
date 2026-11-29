@@ -4,8 +4,8 @@ import { SearchField } from './SearchField.tsx';
 
 export type WatchSearchResult = { key: string; title: string; detail: string; choose: () => void };
 
-export function WatchSearch({ label, value, onChange, results, children }: {
-  label: string; value: string; onChange: (value: string) => void; results: WatchSearchResult[]; children?: ReactNode;
+export function WatchSearch({ label, value, onChange, results, filters, children }: {
+  label: string; value: string; onChange: (value: string) => void; results: WatchSearchResult[]; filters?: ReactNode; children?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const search = useRef<HTMLInputElement>(null);
@@ -33,6 +33,7 @@ export function WatchSearch({ label, value, onChange, results, children }: {
     <SearchField id={id} inputRef={search} label={label} value={value} onFocus={() => setOpen(true)}
       onChange={next => { onChange(next); setOpen(true); }}>{children}</SearchField>
     {open && <div ref={resultsBox} className="market-search-results" aria-label={`Resultados de ${label.toLowerCase()}`}>
+      {filters}
       {!results.length && <p>Nenhum resultado.</p>}
       {results.slice(0, 30).map(result => <button type="button" key={result.key} onClick={() => {
         result.choose();
