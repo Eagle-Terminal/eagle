@@ -32,6 +32,12 @@ export function WatchlistScrollbar({ viewport, contentWidth }: {
     };
   }, [viewport, contentWidth]);
 
+  function scrollTo(element: HTMLDivElement, left: number) {
+    element.scrollLeft = left;
+    const actual = element.scrollLeft;
+    setScroll(current => current.left === actual ? current : { ...current, left: actual });
+  }
+
   const hasOverflow = scroll.max > 0;
   useLayoutEffect(() => {
     const element = viewport.current;
@@ -45,7 +51,7 @@ export function WatchlistScrollbar({ viewport, contentWidth }: {
       const delta = event.deltaX || event.deltaY;
       if (!delta) return;
       event.preventDefault();
-      element.scrollLeft += delta * units;
+      scrollTo(element, element.scrollLeft + delta * units);
     }
     track.addEventListener('wheel', scrollWithWheel, { passive: false });
     element.addEventListener('wheel', scrollWithWheel, { passive: false });
@@ -57,7 +63,7 @@ export function WatchlistScrollbar({ viewport, contentWidth }: {
 
   function step(direction: number) {
     const element = viewport.current;
-    if (element) element.scrollLeft += direction * 100;
+    if (element) scrollTo(element, element.scrollLeft + direction * 100);
   }
 
   if (!hasOverflow) return null;
@@ -66,7 +72,10 @@ export function WatchlistScrollbar({ viewport, contentWidth }: {
       <svg width="5" height="6" viewBox="0 0 5 6" aria-hidden="true"><path d="M5 0 0 3l5 3Z" fill="currentColor" /></svg>
     </button>
     <input type="range" aria-label="Rolagem horizontal das colunas" min={0} max={scroll.max} value={scroll.left}
-      onChange={event => { if (viewport.current) viewport.current.scrollLeft = event.currentTarget.valueAsNumber; }} />
+      onChange={event => {
+        const element = viewport.current;
+        if (element) scrollTo(element, event.currentTarget.valueAsNumber);
+      }} />
     <button type="button" aria-label="Rolar colunas para a direita" disabled={scroll.left >= scroll.max - 0.5} onClick={() => step(1)}>
       <svg width="5" height="6" viewBox="0 0 5 6" aria-hidden="true"><path d="M0 0l5 3-5 3Z" fill="currentColor" /></svg>
     </button>

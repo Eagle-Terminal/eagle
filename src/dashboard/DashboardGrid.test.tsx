@@ -473,12 +473,14 @@ describe('painéis de Markets', () => {
     await click(keylessButton('Editar watchlist', actions));
     const watchlistEditor = byLabel('Editar watchlist', restored);
     assert.equal(watchlistEditor.getAttribute('role'), 'dialog');
+    assert.equal(byLabel('Opções de Favorites', restored).getAttribute('aria-expanded'), 'true');
     await enterValue(byLabel('Nome', watchlistEditor), 'Favoritas');
     await click(keylessButton('Salvar', watchlistEditor));
     await click(byLabel('Opções de Universe', restored));
     await click(keylessButton('Editar folder', byLabel('Opções da Watchlist', restored)));
     const folderEditor = byLabel('Editar folder', restored);
     assert.equal(folderEditor.getAttribute('role'), 'dialog');
+    assert.equal(byLabel('Opções de Universe', restored).getAttribute('aria-expanded'), 'true');
     await enterValue(byLabel('Nome', folderEditor), 'Universo');
     await click(keylessButton('Salvar', folderEditor));
     assert.ok(keylessButton('Universo', restored));

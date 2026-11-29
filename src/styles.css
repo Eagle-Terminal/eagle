@@ -92,8 +92,6 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .panel-settings-action { margin-top: 6px; }
 .panel-popup-warning { position: absolute; bottom: 0; margin: 0; padding: 4px 6px; background: #12100b; color: var(--gold); font-size: 11px; }
 .grid-panel-content { flex: 1; min-height: 0; overflow: auto; }
-/* Keep the scrollbar above the panel's 10 px corner resize targets. */
-.grid-panel[data-kind='watchlist'] > .grid-panel-content { padding-bottom: 10px; }
 .grid-panel-placeholder { display: grid; place-items: center; height: 100%; margin: 0; padding: 6px; color: var(--muted); text-align: center; overflow-wrap: anywhere; font-size: 11px; }
 
 /* Markets uses the same grid and panel controls as the other dashboards. */
@@ -146,7 +144,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-watch-editor .market-tools { flex-wrap: wrap; padding: 0; border-bottom: 0; }
 
 .market-watch-table { flex: 1; min-height: 0; overflow: hidden auto; }
-.market-watch-scrollbar { display: flex; flex: 0 0 8px; min-width: 0; align-items: stretch; background: #151515; }
+.market-watch-scrollbar { position: relative; z-index: 4; display: flex; flex: 0 0 8px; min-width: 0; align-items: stretch; background: #151515; }
 .market-watch-scrollbar button { display: grid; place-items: center; flex: 0 0 16px; padding: 0; border: 0; background: #1d1d1d; color: var(--text); }
 .market-watch-scrollbar button:disabled { color: #555; }
 .market-watch-scrollbar button:not(:disabled):hover { color: var(--gold); }
@@ -192,10 +190,11 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-stock-row [data-column='Ticker'] button { margin-inline: auto; text-align: center; }
 .market-column-label { width: 100%; padding: 0 5px; border: 0; color: inherit; background: transparent; font: inherit; text-align: center; }
 .market-column-label:hover, .market-column-label[aria-expanded='true'] { color: var(--gold); }
-.action-menu:has(.market-popup-editor) { width: 205px; }
+.action-menu:has(.market-column-editor) { width: 205px; }
 .market-popup-editor { display: grid; gap: 8px; padding: 8px; }
 .market-popup-editor > input { min-width: 0; padding: 3px 5px; border: 1px solid #373737; border-radius: 2px; background: #111; color: inherit; font: inherit; }
-.market-popup-editor-actions { display: flex; gap: 4px; }
+.market-popup-editor-actions { display: flex; gap: 4px; flex-wrap: wrap; }
+.action-menu .market-popup-editor-actions button { width: auto; padding-inline: 4px; }
 .market-column-option { display: inline-flex; flex: none; align-items: center; gap: 4px; white-space: nowrap; }
 .market-column-option input { width: auto; margin: 0; accent-color: var(--gold); }
 .market-column-boolean { display: block; max-width: 100%; margin: 2px auto 0; padding: 0 2px; border: 1px solid #373737; border-radius: 2px; background: #111; color: inherit; font: inherit; }
@@ -272,6 +271,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .grid-panel-resize-nw { top: 0; left: 0; cursor: nwse-resize; }
 .grid-panel-resize-se { bottom: 0; right: 0; cursor: nwse-resize; }
 .grid-panel-resize-sw { bottom: 0; left: 0; cursor: nesw-resize; }
+.grid-panel[data-kind='watchlist']:has(.market-watch-scrollbar) > :is(.grid-panel-resize-s, .grid-panel-resize-se, .grid-panel-resize-sw) { bottom: 8px; }
 .grid-preview { z-index: 2; display: grid; place-items: center; border: 1px solid var(--gold); border-radius: 2px; background: color-mix(in srgb, var(--gold) 9%, transparent); color: var(--gold); pointer-events: none; font: 600 11.5px 'Roboto Condensed', 'Arial Narrow', sans-serif; letter-spacing: .045em; text-transform: uppercase; }
 .grid-preview[data-invalid] { border: 1px dashed #eea28f; background: #eea28f14; color: #eea28f; }
 

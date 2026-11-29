@@ -144,13 +144,13 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
   }
 
   function actions(target: ExistingItem) {
-    const expanded = menu?.type === 'item' && menu.target.kind === target.kind && menu.target.item.id === target.item.id;
-    return <MoreActionsButton label={`Opções de ${target.item.name}`} expanded={expanded}
+    const menuOpen = menu?.type === 'item' && menu.target.kind === target.kind && menu.target.item.id === target.item.id;
+    const editorOpen = editor?.kind === target.kind && editor.item?.id === target.item.id;
+    return <MoreActionsButton label={`Opções de ${target.item.name}`} expanded={menuOpen || editorOpen}
       onClick={event => {
         const anchor = event.currentTarget;
-        const editingHere = editor?.anchor === anchor;
-        if (editingHere) setEditor(null);
-        setMenu(expanded || editingHere ? null : { type: 'item', target, anchor });
+        if (editorOpen) setEditor(null);
+        setMenu(menuOpen || editorOpen ? null : { type: 'item', target, anchor });
       }} />;
   }
 
@@ -207,8 +207,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
           <p>As bandeiras das listas de cor excluídas serão removidas.</p>}
       </DeleteForm>}
       {sharing && <WatchShare key={sharing.item.id} target={sharing} data={data} close={() => setSharing(null)} />}
-      {editor?.anchor ? <ActionMenu anchor={editor.anchor} alignEnd dialog label={editor.kind === 'folder' ? 'Editar folder' : 'Editar watchlist'}
-        onClose={() => setEditor(null)}>{editorForm}</ActionMenu> : editorForm}
+      {!editor?.anchor && editorForm}
       {data.folders.map(folder => {
         const children = data.lists.filter(item => item.folderId === folder.id);
         const visible = matches(folder.name) ? children : children.filter(item => matches(item.name));
@@ -233,6 +232,8 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
       {data.lists.filter(item => item.folderId === null && matches(item.name)).map(renderList)}
       {treeDrag.source?.kind === 'list' && <div className="market-tree-drop-root"
         {...treeDrag.drop('root', source => source.kind === 'list', source => moveList(source.id, null), 'vertical', () => true)}>Sem pasta</div>}
+      {editor?.anchor && <ActionMenu anchor={editor.anchor} alignEnd dialog label={editor.kind === 'folder' ? 'Editar folder' : 'Editar watchlist'}
+        onClose={() => setEditor(null)}>{editorForm}</ActionMenu>}
       {menu && <ActionMenu anchor={menu.anchor} alignEnd label="Opções da Watchlist" onClose={() => setMenu(null)}>
         {menu.type === 'new' ? <>
           <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setEditor({ kind: 'folder' }); setMenu(null); }}>Criar folder</button>

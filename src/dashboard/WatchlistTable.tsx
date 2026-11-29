@@ -236,7 +236,7 @@ function ColumnEditor({ column, onSave, onClose }: { column: WatchColumn; onSave
   const [text, setText] = useState(coloredText(column));
   const [background, setBackground] = useState(coloredBackground(column));
   const [showBoolean, setShowBoolean] = useState(column.showBoolean ?? false);
-  return <form className="market-popup-editor" aria-label="Editar coluna" onSubmit={event => {
+  return <form className="market-popup-editor market-column-editor" aria-label="Editar coluna" onSubmit={event => {
     event.preventDefault();
     const label = name.trim() === column.id ? undefined : name.trim() || undefined;
     const appearance = { label, showBoolean };
