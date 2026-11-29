@@ -38,8 +38,18 @@ export const WATCH_FLAGS = {
   yellow: { label: 'Yellow', list: 'Yellowlist' },
   green: { label: 'Green', list: 'Greenlist' },
   blue: { label: 'Blue', list: 'Bluelist' },
+  cyan: { label: 'Cyan', list: 'Cyanlist' },
+  teal: { label: 'Teal', list: 'Teallist' },
+  lime: { label: 'Lime', list: 'Limelist' },
+  purple: { label: 'Purple', list: 'Purplelist' },
+  lavender: { label: 'Lavender', list: 'Lavenderlist' },
+  pink: { label: 'Pink', list: 'Pinklist' },
+  magenta: { label: 'Magenta', list: 'Magentalist' },
+  white: { label: 'White', list: 'Whitelist' },
+  gray: { label: 'Gray', list: 'Graylist' },
 } as const;
 export type WatchFlag = keyof typeof WATCH_FLAGS;
+export const DEFAULT_FLAG_FAVORITES: readonly WatchFlag[] = ['red', 'orange', 'yellow', 'green', 'blue'];
 export const WATCH_FLAG_IDS = Object.keys(WATCH_FLAGS) as WatchFlag[];
 const UNIVERSE_ID = 'universe';
 const UNIVERSE_DEFAULTS: WatchList[] = [

@@ -59,15 +59,22 @@ export function ActionMenu({ anchor, point, alignEnd, menuRef, label, onClose, c
 
   useLayoutEffect(() => {
     const element = ref.current!;
-    const { width, height } = element.getBoundingClientRect();
-    const rect = anchor.getBoundingClientRect();
-    const left = point?.x ?? (alignEnd ? rect.right - width : rect.left);
-    const top = point?.y ?? (alignEnd && rect.bottom + height + 8 > innerHeight ? rect.top - height : rect.bottom);
-    element.style.left = `${Math.max(8, Math.min(left, innerWidth - width - 8))}px`;
-    element.style.top = `${Math.max(8, Math.min(top, innerHeight - height - 8))}px`;
+    function positionMenu() {
+      const { width, height } = element.getBoundingClientRect();
+      const rect = anchor.getBoundingClientRect();
+      const left = point?.x ?? (alignEnd ? rect.right - width : rect.left);
+      const top = point?.y ?? (alignEnd && rect.bottom + height + 8 > innerHeight ? rect.top - height : rect.bottom);
+      element.style.left = `${Math.max(8, Math.min(left, innerWidth - width - 8))}px`;
+      element.style.top = `${Math.max(8, Math.min(top, innerHeight - height - 8))}px`;
+    }
+    positionMenu();
     const first = element.querySelector<HTMLElement>(dialog ? 'input' : 'input[type="search"]') ??
       (dialog ? null : element.querySelector<HTMLElement>(menuButtons)) ?? element;
     first.focus({ preventScroll: true });
+    if (typeof ResizeObserver !== 'function') return;
+    const observer = new ResizeObserver(positionMenu);
+    observer.observe(element);
+    return () => observer.disconnect();
   }, [alignEnd, anchor, dialog, point, ref]);
 
   useEffect(() => {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
 import { contextMenuHandlers } from './ActionMenu.tsx';
+import { FlagPalettePreferences } from './dashboard/MarketFlags.tsx';
 import { DashboardGrid } from './dashboard/DashboardGrid.tsx';
 import { NavigationActionMenu, TopbarTools, TopNavigation } from './TopNavigation.tsx';
 import type { NavigationMenuRequest } from './TopNavigation.tsx';
@@ -98,7 +99,10 @@ export function App() {
     }
   }
 
-  return <>
+  return <FlagPalettePreferences.Provider value={{
+    favorites: state.favoriteFlags,
+    toggleFavorite: flag => void applyWorkspace({ type: 'toggle-favorite-flag', flag }),
+  }}>
     <header className="topbar">
       <button ref={brand} type="button" className="brand" aria-label="Open pages and dashboards" aria-expanded={open}
         aria-controls="workspace-dropdown" aria-haspopup="dialog" title="Pages and dashboards" onClick={() => setOpen(value => !value)}
@@ -123,8 +127,7 @@ export function App() {
         onCatalog={setCatalogAnchor} onToggleCatalog={toggleCatalog} />}
     </main>
     {warning && <div className="storage-warning" role="alert">{warning}</div>}
-    {open && <WorkspaceMenu state={state} allItems={allItems} apply={apply} panel={panel} brand={brand} arrow={arrow}
-      onSettings={settings ? closeWorkspaceMenu : undefined} />}
+    {open && <WorkspaceMenu state={state} allItems={allItems} apply={apply} panel={panel} brand={brand} arrow={arrow} />}
     {menuRequest && <NavigationActionMenu request={menuRequest} menuRef={menu} onClose={closeActionMenu} onAction={action => runMenuAction(menuRequest, action)} />}
-  </>;
+  </FlagPalettePreferences.Provider>;
 }

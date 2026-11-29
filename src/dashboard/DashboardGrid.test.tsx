@@ -82,7 +82,7 @@ describe('grade do dashboard no Eagle', () => {
     assert.equal(saved.looseDashboards.find(dashboard => dashboard.id === dashboardId)?.preferences, undefined);
   });
 
-  it('abre as quatro seções de Settings pelo perfil e mostra Settings no menu do Eagle durante a visita', async () => {
+  it('abre as quatro seções de Settings pelo perfil e mantém Settings apenas na navegação superior', async () => {
     seed();
     await open();
     await click(byLabel('Profile picture'));
@@ -98,7 +98,8 @@ describe('grade do dashboard no Eagle', () => {
     assert.equal(settings.querySelector('section')?.getAttribute('aria-label'), 'Profile');
     await click(byLabel('Open pages and dashboards'));
     const workspaceMenu = document.getElementById('workspace-dropdown')!;
-    assert.ok(keylessButton('Settings', workspaceMenu));
+    assert.ok(keylessButton('Settings', byLabel('Main navigation')));
+    assert.equal([...workspaceMenu.querySelectorAll('button')].some(button => button.textContent === 'Settings'), false);
     await click(keylessButton('Home', workspaceMenu));
     assert.equal(document.querySelector('.settings-page'), null);
     await click(byLabel('Alerts'));
@@ -133,6 +134,45 @@ describe('grade do dashboard no Eagle', () => {
     const saved: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
     assert.equal(saved.looseDashboards.find(dashboard => dashboard.id === dashboardId)?.flag, 'blue');
     assert.deepEqual(saved.catalogPreferences?.favorites, ['chart']);
+  });
+
+  it('compartilha as bandeiras favoritas entre Eagle, Notes e Watchlist e restaura as escolhas', async () => {
+    const view = await render(<App />);
+    await click(byLabel('Open pages and dashboards'));
+    const dropdown = document.getElementById('workspace-dropdown')!;
+    await click(byLabel('Flag Markets', dropdown));
+    const eaglePalette = byLabel('Flag colors', dropdown);
+    const more = byLabel('More flag colors', eaglePalette);
+    assert.equal(more.previousElementSibling?.getAttribute('aria-label'), 'Blue');
+    await click(more);
+    await click(byLabel('Remove Blue from favorites', eaglePalette));
+    await click(byLabel('Add Purple to favorites', eaglePalette));
+    assert.equal(more.previousElementSibling?.getAttribute('aria-label'), 'Purple');
+    await click(byLabel('Use Cyan', eaglePalette));
+    assert.equal(byLabel('Flag Markets', dropdown).getAttribute('data-flag'), 'cyan');
+    await click(dropdown.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    await click(byLabel('Open pages and dashboards'));
+
+    const grid = byLabel('Panels for Markets');
+    await click(byLabel('Note flag Checklist', grid));
+    const notesPalette = byLabel('Note flag color', grid);
+    assert.ok(byLabel('Purple', notesPalette));
+    assert.equal(allByLabel('Blue', notesPalette).length, 0);
+    await click(byLabel('Purple', notesPalette));
+    assert.equal(byLabel('Note flag Checklist', grid).getAttribute('data-flag'), 'purple');
+    await click(byLabel('Flag ORBX', grid));
+    const watchPalette = byLabel('Flag colors', grid);
+    assert.ok(byLabel('Purple', watchPalette));
+    await click(byLabel('More flag colors', watchPalette));
+    await click(byLabel('Use Teal', watchPalette));
+    assert.ok(keylessButton('Teallist', grid));
+    await view.unmount();
+
+    await render(<App />);
+    const restored = byLabel('Panels for Markets');
+    await click(byLabel('Flag ORBX, Teal', restored));
+    assert.ok(byLabel('Purple', byLabel('Flag colors', restored)));
+    assert.equal(allByLabel('Blue', byLabel('Flag colors', restored)).length, 0);
   });
 
   it('começa vazia e cada clique no catálogo cria exatamente um painel, gravado na hora', async () => {

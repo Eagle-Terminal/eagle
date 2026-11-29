@@ -2,7 +2,7 @@ import { DEFAULT_PREFERENCES, validDashboardPreferences } from './dashboard/pref
 import type { DashboardPreference, DashboardPreferences, PreferenceScope } from './dashboard/preferences.ts';
 import { APP_CATALOG, APP_SECTIONS, CATALOG_SECTIONS, catalogSectionApps } from './dashboard/catalog.ts';
 import type { CatalogEntry, CatalogInsertion, CatalogPreferences, CatalogSection } from './dashboard/catalog.ts';
-import { DEMO_MARKET, updateLegacyMarket, validMarketData, WATCH_FLAG_IDS } from './dashboard/marketData.ts';
+import { DEFAULT_FLAG_FAVORITES, DEMO_MARKET, updateLegacyMarket, validMarketData, WATCH_FLAG_IDS } from './dashboard/marketData.ts';
 import type { MarketData, WatchFlag } from './dashboard/marketData.ts';
 import { DEFAULT_GRID } from './dashboard/engine/core.ts';
 
@@ -64,6 +64,7 @@ export type Workspace = {
   catalogApps?: CatalogEntry[];
   catalogPreferences?: CatalogPreferences;
   dashboardDefaults?: DashboardPreferences;
+  favoriteFlags?: WatchFlag[];
   activeFolderId: string | null;
   activeDashboardId: string | null;
   brandDivider?: boolean;
@@ -86,6 +87,7 @@ export type Action =
   | { type: 'set-topbar-divider-shape'; dividers: TopbarDivider[]; shape: DividerShape }
   | { type: 'select-folder'; id: string | null }
   | { type: 'select-dashboard'; id: string }
+  | { type: 'toggle-favorite-flag'; flag: WatchFlag }
   | { type: 'set-dashboard-flag'; folderId: string | null; id: string; flag?: WatchFlag }
   | { type: 'toggle-dashboard'; folderId: string | null; id: string; scope: 'general' | 'folder' }
   | { type: 'create-folder'; id: string; name: string }
@@ -307,6 +309,13 @@ function releaseFolderDashboards(looseDashboards: Dashboard[], folderDashboards:
 
 export function workspaceReducer(state: Workspace, action: Action): Workspace {
   switch (action.type) {
+    case 'toggle-favorite-flag': {
+      if (!WATCH_FLAG_IDS.includes(action.flag)) return state;
+      const favorites = state.favoriteFlags ?? DEFAULT_FLAG_FAVORITES;
+      return { ...state, favoriteFlags: favorites.includes(action.flag)
+        ? favorites.filter(flag => flag !== action.flag)
+        : [...favorites, action.flag] };
+    }
     case 'set-dashboard-preference': {
       const { id, folderId, key, value, scope } = action;
       if (!validDashboardPreferences({ [key]: value })) return state;
@@ -643,6 +652,9 @@ export function parseWorkspace(value: string): Workspace | null {
       (item.flag === undefined || WATCH_FLAG_IDS.includes(item.flag)) &&
       (item.marketData === undefined || validMarketData(item.marketData)),
     );
+    if (state.favoriteFlags !== undefined && (!Array.isArray(state.favoriteFlags) ||
+      state.favoriteFlags.length !== new Set(state.favoriteFlags).size ||
+      !state.favoriteFlags.every(flag => WATCH_FLAG_IDS.includes(flag)))) return null;
     if (state.dashboardDefaults !== undefined && !validDashboardPreferences(state.dashboardDefaults)) return null;
     if (state.catalogApps !== undefined &&
       (!Array.isArray(state.catalogApps) || !state.catalogApps.every(validCatalogEntry) ||

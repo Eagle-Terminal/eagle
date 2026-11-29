@@ -1,4 +1,5 @@
-import { WATCH_FLAG_IDS, WATCH_FLAGS } from './marketData.ts';
+import { createContext, useContext, useId, useState } from 'react';
+import { DEFAULT_FLAG_FAVORITES, WATCH_FLAG_IDS, WATCH_FLAGS } from './marketData.ts';
 import type { WatchFlag } from './marketData.ts';
 
 export function PinIcon() {
@@ -9,10 +10,48 @@ export function FlagIcon() {
   return <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 14V2m0 1h9l-2 3 2 3H3" /></svg>;
 }
 
+export const FlagPalettePreferences = createContext<{
+  favorites?: readonly WatchFlag[];
+  toggleFavorite: (flag: WatchFlag) => void;
+}>({ toggleFavorite: () => {} });
+
 export function FlagPalette({ value, onSelect }: { value?: WatchFlag; onSelect: (flag: WatchFlag) => void }) {
+  const { favorites = DEFAULT_FLAG_FAVORITES, toggleFavorite } = useContext(FlagPalettePreferences);
+  const [expanded, setExpanded] = useState(false);
+  const optionsId = useId();
+
+  function swatch(flag: WatchFlag) {
+    const { label } = WATCH_FLAGS[flag];
+    return <button key={flag} type="button" role="menuitemradio" aria-label={label} aria-checked={value === flag}
+      title={label} data-flag={flag} tabIndex={-1} onClick={() => onSelect(flag)}><FlagIcon /></button>;
+  }
+
   return <div className="market-flag-palette">
-    {WATCH_FLAG_IDS.map(flag => <button type="button" key={flag} role="menuitemradio" aria-label={WATCH_FLAGS[flag].label}
-      aria-checked={value === flag} title={WATCH_FLAGS[flag].label} data-flag={flag} tabIndex={-1}
-      onClick={() => onSelect(flag)}><FlagIcon /></button>)}
+    <div className="market-flag-quick">
+      {favorites.slice(0, -1).map(swatch)}
+      <span className="market-flag-quick-end">
+        {!!favorites.length && swatch(favorites[favorites.length - 1])}
+        <button type="button" role="menuitem" tabIndex={-1} className="market-flag-more"
+          aria-label="More flag colors" title="More flag colors" aria-controls={optionsId} aria-expanded={expanded}
+          onClick={() => setExpanded(open => !open)}>+</button>
+      </span>
+    </div>
+    <div id={optionsId} className="market-flag-options" role="group" aria-label="All flag colors" hidden={!expanded}>
+      {expanded && WATCH_FLAG_IDS.map(flag => {
+        const { label } = WATCH_FLAGS[flag];
+        const favorite = favorites.includes(flag);
+        const favoriteLabel = (favorite ? 'Remove ' : 'Add ') + label + (favorite ? ' from favorites' : ' to favorites');
+        return <div key={flag} className="market-flag-option">
+          <button type="button" role="menuitemradio" aria-label={'Use ' + label} aria-checked={value === flag}
+            tabIndex={-1} onClick={() => onSelect(flag)}>
+            <span data-flag={flag}><FlagIcon /></span>{label}
+          </button>
+          <button type="button" role="menuitemcheckbox" aria-checked={favorite} aria-label={favoriteLabel}
+            title={favoriteLabel} tabIndex={-1} className="market-flag-star" onClick={() => toggleFavorite(flag)}>
+            {favorite ? '★' : '☆'}
+          </button>
+        </div>;
+      })}
+    </div>
   </div>;
 }
