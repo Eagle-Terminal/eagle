@@ -499,7 +499,7 @@ describe('painéis de Markets', () => {
     const day = table.querySelector('thead [data-column="%D"]')!;
     await dispatch(day, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     let menu = byLabel('Opções da coluna', grid);
-    assert.deepEqual([...menu.querySelectorAll('button')].map(item => item.textContent), ['Editar coluna', 'Excluir coluna']);
+    assert.deepEqual([...menu.querySelectorAll('button')].map(item => item.textContent), ['Editar coluna', 'Excluir coluna', 'Mover menu para a direita']);
     assert.doesNotMatch(menu.textContent!, /Número colorido|Fundo colorido/);
     await click(keylessButton('Editar coluna', menu));
     const colorEditor = byLabel('Editar coluna', grid);
@@ -579,8 +579,8 @@ describe('painéis de Markets', () => {
     await pointer(divider, 'pointerdown', 160, 90);
     await pointer(divider, 'pointermove', 240, 90);
     await pointer(divider, 'pointerup', 240, 90);
-    assert.equal(divider.getAttribute('aria-valuenow'), '240');
-    setBox(side, 240, 260);
+    assert.equal(divider.getAttribute('aria-valuenow'), '174');
+    setBox(side, 174, 260);
     await pointer(divider, 'pointerdown', 240, 90);
     await pointer(divider, 'pointermove', 12, 90);
     await pointer(divider, 'pointerup', 12, 90);
@@ -598,7 +598,7 @@ describe('painéis de Markets', () => {
     await pointer(restoredDivider, 'pointermove', 204, 255);
     await pointer(restoredDivider, 'pointerup', 204, 255);
     assert.equal(restoredSide.hidden, false);
-    assert.equal(restoredDivider.getAttribute('aria-valuenow'), '200');
+    assert.equal(restoredDivider.getAttribute('aria-valuenow'), '174');
     await pointer(restoredDivider, 'pointerdown', 204, 255);
     await pointer(restoredDivider, 'pointerup', 205, 255);
     assert.equal(restoredSide.hidden, true);
@@ -606,6 +606,19 @@ describe('painéis de Markets', () => {
     await pointer(restoredDivider, 'pointerup', 4, 255);
     assert.equal(restoredSide.hidden, false);
     assert.equal(restoredDivider.getAttribute('aria-valuenow'), '174');
+    await dispatch(byLabel('Ativos da Watchlist', restored), new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    await click(keylessButton('Mover menu para a direita', byLabel('Posição do menu de pastas e watchlists', restored)));
+    assert.ok(restoredDivider.parentElement?.hasAttribute('data-tree-right'));
+    await click(restoredDivider);
+    assert.equal(restoredSide.hidden, true);
+    await pointer(restoredDivider, 'pointerdown', 595, 100);
+    await pointer(restoredDivider, 'pointermove', 350, 100);
+    await pointer(restoredDivider, 'pointerup', 350, 100);
+    assert.equal(restoredDivider.getAttribute('aria-valuenow'), '174');
+    const watchlistHeader = restored.querySelector('[data-kind="watchlist"] .grid-panel-header')!;
+    await dispatch(watchlistHeader, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    assert.ok(keylessButton('Mover menu para a esquerda', byLabel('Posição do menu de pastas e watchlists', restored)));
+    await key(byLabel('Posição do menu de pastas e watchlists', restored), 'Escape');
     await click(byLabel('Opções de Universe', restored));
     await click(keylessButton('Excluir pasta', byLabel('Opções da Watchlist', restored)));
     await click(keylessButton('Excluir', byLabel('Confirmar exclusão de Universe', restored)));

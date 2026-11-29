@@ -7,7 +7,7 @@ import type { WatchSearchResult } from './WatchSearch.tsx';
 import { WatchlistTable } from './WatchlistTable.tsx';
 import { DEMO_STOCKS, marketStock, moveWatchItem, validTicker, sortWatchSymbols, deleteWatchItem, duplicateWatchItem, watchLocalDate } from './marketData.ts';
 import { DeleteForm } from '../WorkspaceForms.tsx';
-import { WatchlistDivider } from './WatchlistDivider.tsx';
+import { MAX_WATCH_TREE_WIDTH, WatchlistDivider } from './WatchlistDivider.tsx';
 import type { DropSide, MarketData, Screener, WatchFolder, WatchList } from './marketData.ts';
 import type { UpdateMarket } from './MarketPanels.tsx';
 import { useWatchDrag } from './watchDrag.ts';
@@ -22,7 +22,8 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
   const symbolOptionsId = useId();
   const sidebarId = useId();
   const [widthPreview, setWidthPreview] = useState<number>();
-  const width = widthPreview ?? (data.treeCollapsed ? 0 : data.treeWidth);
+  const width = widthPreview ?? (data.treeCollapsed ? 0 : Math.min(data.treeWidth ?? MAX_WATCH_TREE_WIDTH, MAX_WATCH_TREE_WIDTH));
+  const onRight = data.treeOnRight === true;
   const collapsed = width === 0;
   const [treeQuery, setTreeQuery] = useState('');
   const [assetQuery, setAssetQuery] = useState('');
@@ -193,7 +194,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
     }} update={update} onShare={target => { setSharing(target); setEditor(null); }} />;
 
   return <div className="market-watchlist" data-watch-drag={treeDrag.source ? true : undefined}
-    style={width !== undefined ? { '--watch-sidebar-width': `${width}px` } as CSSProperties : undefined}>
+    data-tree-right={onRight || undefined} style={{ '--watch-sidebar-width': `${width}px` } as CSSProperties}>
     <aside id={sidebarId} className="market-watch-tree" aria-label="Pastas e watchlists" hidden={collapsed}>
       <WatchSearch label="Buscar watchlists" value={treeQuery} onChange={setTreeQuery} results={treeResults}>
         <button className="market-compact-button market-plus" type="button" aria-label="Criar pasta ou watchlist" aria-haspopup="menu"
@@ -263,7 +264,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
         </>}
       </ActionMenu>}
     </aside>
-    <WatchlistDivider sidebarId={sidebarId} collapsed={collapsed} width={width || data.treeWidth}
+    <WatchlistDivider sidebarId={sidebarId} width={width} onRight={onRight}
       onPreview={setWidthPreview} onSave={saveSidebar} />
     <div className="market-watch-content">
       <WatchSearch label="Buscar ativos" value={assetQuery} onChange={setAssetQuery} results={assetResults}>
@@ -294,7 +295,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
         <button type="submit" disabled={!validTicker(ticker.trim())}>Adicionar</button>
       </form>}
       <WatchlistTable key={list?.id ?? 'empty'} list={list} symbols={symbols} historical={historical} flags={historical ? undefined : data.flags} selected={symbol} selectSymbol={selectSymbol}
-        update={update} rowDragEnabled={!historical && !screener} emptyMessage={historical && list && !datedSymbols ? 'Sem histórico salvo para esta data.' :
+        update={update} onRight={onRight} rowDragEnabled={!historical && !screener} emptyMessage={historical && list && !datedSymbols ? 'Sem histórico salvo para esta data.' :
           assetFilter || screener ? 'Nenhum ativo encontrado.' :
           list ? 'Esta watchlist está vazia.' : 'Crie uma watchlist para adicionar ativos.'} />
     </div>

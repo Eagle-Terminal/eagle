@@ -1,5 +1,7 @@
 import { useCallback, startTransition, useMemo, useOptimistic, useState, type DragEvent, type MouseEvent } from 'react';
 import { AddAppsButton } from '../AddAppsButton.tsx';
+import { ActionMenu } from '../ActionMenu.tsx';
+import type { MenuAnchor } from '../ActionMenu.tsx';
 import type { ApplyAction } from '../useWorkspace.ts';
 import type { DashboardPanel, LocatedDashboard } from '../workspace.ts';
 import { AppsCatalog } from './AppsCatalog.tsx';
@@ -7,6 +9,7 @@ import { DEMO_MARKET, recordWatchlistHistory, watchLocalDate } from './marketDat
 import { FundamentalsPanel, NotesPanel } from './MarketPanels.tsx';
 import type { UpdateMarket } from './MarketPanels.tsx';
 import { WatchlistPanel } from './WatchlistPanel.tsx';
+import { WatchlistSideAction } from './WatchlistDivider.tsx';
 import { PanelHeader } from './PanelHeader.tsx';
 import { appsWithCustomEntries } from './catalog.ts';
 import type { CatalogApp, CatalogEntry, CatalogPreferences } from './catalog.ts';
@@ -38,6 +41,7 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
   }), [apply, dashboard.folderId, dashboard.id]);
   const selectSymbol = (symbol: string) => void updateMarket(current => current.symbol === symbol ? current : { ...current, symbol });
   const [insertion, setInsertion] = useState<DashboardPanel>();
+  const [watchlistMenu, setWatchlistMenu] = useState<(MenuAnchor<HTMLElement> & { panelId: string }) | null>(null);
   const apps = useMemo(() => appsWithCustomEntries(customApps), [customApps]);
   const byKind = useMemo(() => new Map(apps.map(app => [app.kind, app])), [apps]);
   const appName = (kind: string) => byKind.get(kind)?.name ?? kind;
@@ -81,7 +85,17 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
           const name = app?.name ?? panel.kind;
           const title = panel.title ?? name;
           const content = app ? `${title} em construção` : `App "${panel.kind}" indisponível`;
-          return <article key={panel.id} className="grid-panel" data-kind={panel.kind} aria-label={title} data-state={state} style={grid.position(rect)}>
+          return <article key={panel.id} className="grid-panel" data-kind={panel.kind} aria-label={title} data-state={state} style={grid.position(rect)}
+            onContextMenu={panel.kind === 'watchlist' ? event => {
+              if (event.defaultPrevented) { setWatchlistMenu(null); return; }
+              if (!(event.target instanceof Element)) return;
+              event.preventDefault();
+              if (event.target.closest('.action-menu')) return;
+              const anchor = event.target.closest<HTMLElement>('button, input, [tabindex]') ??
+                (event.target instanceof HTMLElement ? event.target : event.currentTarget);
+              const point = event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : undefined;
+              setWatchlistMenu({ panelId: panel.id, anchor, point });
+            } : undefined}>
             <PanelHeader title={title} appName={name} content={content} move={grid.moveHandleProps(panel.id)}
               onDelete={() => save(panels.filter(item => item.id !== panel.id))}
               onRename={title => save(panels.map(item => {
@@ -95,6 +109,10 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
                 : panel.kind === 'watchlist' ? <WatchlistPanel data={market} symbol={symbol} selectSymbol={selectSymbol} update={updateMarket} />
                 : <p className="grid-panel-placeholder">{panel.kind === 'chart' && symbol ? `${symbol} · Gráfico em breve` : content}</p>}
             </div>
+            {panel.kind === 'watchlist' && watchlistMenu?.panelId === panel.id && <ActionMenu {...watchlistMenu} alignEnd
+              label="Posição do menu de pastas e watchlists" onClose={() => setWatchlistMenu(null)}>
+              <WatchlistSideAction onRight={market.treeOnRight === true} update={updateMarket} onClose={() => setWatchlistMenu(null)} />
+            </ActionMenu>}
             {RESIZE_EDGES.map(edge => <button key={edge} type="button" className={`grid-panel-resize grid-panel-resize-${edge}`}
               aria-label={`Redimensionar ${title} ${EDGE_LABELS[edge]}`} {...grid.resizeHandleProps(panel.id, edge)} />)}
           </article>;

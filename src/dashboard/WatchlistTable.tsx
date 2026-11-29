@@ -7,13 +7,14 @@ import {
 import type { MarketData, WatchColumn, WatchColumnId, WatchList, WatchSort } from './marketData.ts';
 import type { UpdateMarket } from './MarketPanels.tsx';
 import { useWatchDrag } from './watchDrag.ts';
+import { WatchlistSideAction } from './WatchlistDivider.tsx';
 
 const percent = new Intl.NumberFormat('pt-BR', { style: 'percent', minimumFractionDigits: 2, signDisplay: 'exceptZero' });
 type ColumnAppearance = Pick<WatchColumn, 'label' | 'coloredText' | 'coloredBackground' | 'showBoolean'>;
 type ColumnMenu = { mode: 'sort' | 'edit'; id: WatchColumnId; anchor: HTMLButtonElement; point?: { x: number; y: number } };
 const columnWidth = (width: number) => Math.min(MAX_WATCH_COLUMN_WIDTH, Math.max(MIN_WATCH_COLUMN_WIDTH, Math.round(width)));
 
-export function WatchlistTable({ list, symbols, flags, historical, selected, selectSymbol, update, rowDragEnabled, emptyMessage }: {
+export function WatchlistTable({ list, symbols, flags, historical, selected, selectSymbol, update, onRight, rowDragEnabled, emptyMessage }: {
   list: WatchList | undefined;
   symbols: string[];
   flags: MarketData['flags'];
@@ -21,6 +22,7 @@ export function WatchlistTable({ list, symbols, flags, historical, selected, sel
   selected: string | null;
   selectSymbol: (symbol: string) => void;
   update: UpdateMarket;
+  onRight: boolean;
   rowDragEnabled: boolean;
   emptyMessage: string;
 }) {
@@ -200,6 +202,7 @@ export function WatchlistTable({ list, symbols, flags, historical, selected, sel
           sort: item.sort?.id === menuColumn.id ? undefined : item.sort }));
         setColumnMenu(null);
       }}>Excluir coluna</button>
+      <WatchlistSideAction onRight={onRight} update={update} onClose={() => setColumnMenu(null)} />
     </ActionMenu>}
     {flagMenu && <ActionMenu anchor={flagMenu.anchor} alignEnd label="Cores da bandeira" onClose={() => setFlagMenu(null)}>
       <div className="market-flag-palette">
