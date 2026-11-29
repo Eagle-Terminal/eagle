@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { ActionMenu } from '../ActionMenu.tsx';
 import type { MarketData } from './marketData.ts';
 import { marketStock } from './marketData.ts';
+import { normalizeSearch, SearchField } from './SearchField.tsx';
 
 export type UpdateMarket = (update: (current: MarketData) => MarketData) => Promise<boolean>;
 
@@ -16,6 +17,9 @@ const number = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
 
 export function FundamentalsPanel({ symbol, hidden, update }: { symbol: string | null; hidden: string[]; update: UpdateMarket }) {
   const [customize, setCustomize] = useState<{ anchor: HTMLButtonElement; maxHeight: number } | null>(null);
+  const [query, setQuery] = useState('');
+  const search = normalizeSearch(query);
+  const shownMetrics = ['Resultados trimestrais', ...metrics.flat()].filter(label => normalizeSearch(label).includes(search));
   const stock = symbol ? marketStock(symbol) : undefined;
   const values = stock ? [
     [stock.rating, stock.rating - 4, stock.rating + 3, stock.rating - 6, stock.rating - 8, stock.rating + 1, 'B', 'A',
@@ -29,17 +33,20 @@ export function FundamentalsPanel({ symbol, hidden, update }: { symbol: string |
         onClick={event => {
           const anchor = event.currentTarget;
           const panelHeight = anchor.closest('.grid-panel')?.getBoundingClientRect().height || 320;
+          setQuery('');
           setCustomize(customize ? null : { anchor, maxHeight: Math.max(36, Math.round(panelHeight / 2)) });
         }}>Customize</button>
       <CompanyProfile key={symbol} symbol={symbol} />
     </div>
     {customize && <ActionMenu anchor={customize.anchor} maxHeight={customize.maxHeight} label="Customize Metrics" onClose={() => setCustomize(null)}>
-      {['Resultados trimestrais', ...metrics.flat()].map(label => <button key={label} type="button" role="menuitemcheckbox"
+      <SearchField label="Buscar métricas" value={query} onChange={setQuery} />
+      {!shownMetrics.length && <p className="empty-list">Nenhuma métrica encontrada.</p>}
+      {shownMetrics.map(label => <button key={label} type="button" role="menuitemcheckbox"
         aria-checked={!hidden.includes(label)} tabIndex={-1} onClick={() => void update(current => {
           const saved = current.hiddenFundamentals ?? [];
           const hiddenFundamentals = saved.includes(label) ? saved.filter(item => item !== label) : [...saved, label];
           return { ...current, hiddenFundamentals };
-        })}>{hidden.includes(label) ? '□' : '✓'} {label}</button>)}
+        })}>{label}</button>)}
     </ActionMenu>}
     {!hidden.includes('Resultados trimestrais') && <table className="market-quarterly" aria-label="Resultados trimestrais">
       <thead><tr>{['Quarter', 'EPS', '% Chg', 'Sales (B)', '% Chg'].map((label, index) => <th key={index} scope="col">{label}</th>)}</tr></thead>

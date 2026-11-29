@@ -489,9 +489,14 @@ describe('painéis de Markets', () => {
     await click(keylessButton('Customize', fundamentals));
     const customizeMenu = byLabel('Customize Metrics', fundamentals) as HTMLDivElement;
     assert.match(customizeMenu.style.maxHeight, /200px/);
-    await click(keylessButton('✓ EPS Rating', customizeMenu));
+    const searchMetrics = byLabel('Buscar métricas', customizeMenu);
+    assert.equal(document.activeElement, searchMetrics);
+    await enterValue(searchMetrics, ' eps rating ');
+    assert.deepEqual([...customizeMenu.querySelectorAll('button')].map(button => button.textContent), ['EPS Rating']);
+    await click(keylessButton('EPS Rating', customizeMenu));
     assert.ok(!fundamentals.querySelector('dt[title="EPS Rating"]'));
-    await key(keylessButton('□ EPS Rating', byLabel('Customize Metrics', fundamentals)), 'Escape');
+    assert.equal(keylessButton('EPS Rating', customizeMenu).getAttribute('aria-checked'), 'false');
+    await key(searchMetrics, 'Escape');
 
     assert.ok(keylessButton('Favorites', grid));
     for (const name of ['S&P500', 'Nasdaq', 'Dow Jones']) assert.equal(byLabel(`0 ativos em ${name}`, grid).textContent, '0');

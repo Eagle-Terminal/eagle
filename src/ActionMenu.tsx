@@ -57,7 +57,8 @@ export function ActionMenu({ anchor, point, alignEnd, menuRef, label, onClose, c
     const top = point?.y ?? (alignEnd && rect.bottom + height + 8 > innerHeight ? rect.top - height : rect.bottom);
     element.style.left = `${Math.max(8, Math.min(left, innerWidth - width - 8))}px`;
     element.style.top = `${Math.max(8, Math.min(top, innerHeight - height - 8))}px`;
-    const first = element.querySelector<HTMLElement>(dialog ? 'input' : menuButtons) ?? element;
+    const first = element.querySelector<HTMLElement>(dialog ? 'input' : 'input[type="search"]') ??
+      (dialog ? null : element.querySelector<HTMLElement>(menuButtons)) ?? element;
     first.focus({ preventScroll: true });
   }, [alignEnd, anchor, dialog, point, ref]);
 
@@ -86,12 +87,14 @@ export function ActionMenu({ anchor, point, alignEnd, menuRef, label, onClose, c
       return;
     }
     if (dialog || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    if (event.target instanceof HTMLInputElement && (event.key === 'Home' || event.key === 'End')) return;
     event.preventDefault();
     const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>(menuButtons)];
     if (!buttons.length) return;
     const index = buttons.findIndex(button => button === event.target);
     const step = event.key === 'ArrowDown' ? 1 : -1;
-    const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (index + step + buttons.length) % buttons.length;
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 :
+      index < 0 ? (step > 0 ? 0 : buttons.length - 1) : (index + step + buttons.length) % buttons.length;
     buttons[next]?.focus();
   }
 
