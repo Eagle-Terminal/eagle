@@ -56,6 +56,8 @@ export function ActionMenu({ anchor, point, alignEnd, menuRef, label, onClose, c
 }) {
   const ownRef = useRef<HTMLDivElement>(null);
   const ref = menuRef ?? ownRef;
+  const ownerDocument = anchor.ownerDocument;
+  const view = ownerDocument.defaultView ?? window;
 
   useLayoutEffect(() => {
     const element = ref.current!;
@@ -63,36 +65,36 @@ export function ActionMenu({ anchor, point, alignEnd, menuRef, label, onClose, c
       const { width, height } = element.getBoundingClientRect();
       const rect = anchor.getBoundingClientRect();
       const left = point?.x ?? (alignEnd ? rect.right - width : rect.left);
-      const top = point?.y ?? (alignEnd && rect.bottom + height + 8 > innerHeight ? rect.top - height : rect.bottom);
-      element.style.left = `${Math.max(8, Math.min(left, innerWidth - width - 8))}px`;
-      element.style.top = `${Math.max(8, Math.min(top, innerHeight - height - 8))}px`;
+      const top = point?.y ?? (alignEnd && rect.bottom + height + 8 > view.innerHeight ? rect.top - height : rect.bottom);
+      element.style.left = `${Math.max(8, Math.min(left, view.innerWidth - width - 8))}px`;
+      element.style.top = `${Math.max(8, Math.min(top, view.innerHeight - height - 8))}px`;
     }
     positionMenu();
     const first = element.querySelector<HTMLElement>(dialog ? 'input' : 'input[type="search"]') ??
       (dialog ? null : element.querySelector<HTMLElement>(menuButtons)) ?? element;
     first.focus({ preventScroll: true });
-    if (typeof ResizeObserver !== 'function') return;
-    const observer = new ResizeObserver(positionMenu);
+    if (typeof view.ResizeObserver !== 'function') return;
+    const observer = new view.ResizeObserver(positionMenu);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [alignEnd, anchor, dialog, point, ref]);
+  }, [alignEnd, anchor, dialog, point, ref, view]);
 
   useEffect(() => {
     function onPointerDown(event: PointerEvent) {
-      if (event.target instanceof Node && !ref.current?.contains(event.target) && !anchor.contains(event.target)) onClose();
+      if (event.target instanceof view.Node && !ref.current?.contains(event.target) && !anchor.contains(event.target)) onClose();
     }
     function onScroll(event: Event) {
-      if (event.target instanceof Node && event.target.contains(anchor)) onClose();
+      if (event.target instanceof view.Node && event.target.contains(anchor)) onClose();
     }
-    document.addEventListener('pointerdown', onPointerDown, true);
-    document.addEventListener('scroll', onScroll, true);
-    window.addEventListener('resize', onClose);
+    ownerDocument.addEventListener('pointerdown', onPointerDown, true);
+    ownerDocument.addEventListener('scroll', onScroll, true);
+    view.addEventListener('resize', onClose);
     return () => {
-      document.removeEventListener('pointerdown', onPointerDown, true);
-      document.removeEventListener('scroll', onScroll, true);
-      window.removeEventListener('resize', onClose);
+      ownerDocument.removeEventListener('pointerdown', onPointerDown, true);
+      ownerDocument.removeEventListener('scroll', onScroll, true);
+      view.removeEventListener('resize', onClose);
     };
-  }, [anchor, onClose, ref]);
+  }, [anchor, onClose, ownerDocument, ref, view]);
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key === 'Escape') {
@@ -102,7 +104,7 @@ export function ActionMenu({ anchor, point, alignEnd, menuRef, label, onClose, c
       return;
     }
     if (dialog || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-    if (event.target instanceof HTMLInputElement && (event.key === 'Home' || event.key === 'End')) return;
+    if (event.target instanceof view.HTMLInputElement && (event.key === 'Home' || event.key === 'End')) return;
     event.preventDefault();
     const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>(menuButtons)];
     if (!buttons.length) return;

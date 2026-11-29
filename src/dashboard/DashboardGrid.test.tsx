@@ -496,11 +496,26 @@ describe('grade do dashboard no Eagle', () => {
     }
 
     const popupDocument = document.implementation.createHTMLDocument();
-    const popUp = t.mock.method(window, 'open', () => ({ document: popupDocument, opener: window }));
+    const popup = Object.assign(new window.EventTarget(), { document: popupDocument, opener: window, close() {} });
+    const popUp = t.mock.method(window, 'open', () => popup);
     await click(await action('Chart', 'Pop up'));
+    await click(keylessButton('Float on dashboard', byLabel('Pop up Chart')));
+    const floating = byLabel('Chart', grid);
+    assert.equal(floating.getAttribute('data-popup'), 'floating');
+    const left = floating.style.left;
+    await key(byLabel('Move Chart', floating), 'ArrowRight');
+    assert.notEqual(floating.style.left, left);
+    await click(byLabel('Return Chart to dashboard', floating));
+    assert.equal(byLabel('Chart', grid).hasAttribute('data-popup'), false);
+
+    await click(await action('Chart', 'Pop up'));
+    await click(keylessButton('Open in separate window', byLabel('Pop up Chart')));
     assert.equal(popUp.mock.callCount(), 1);
     assert.equal(popupDocument.title, 'Chart');
     assert.equal(popupDocument.querySelector('p')?.textContent, 'Chart under construction');
+    assert.equal(panelsIn(grid).length, 0);
+    await dispatch(popup, new window.Event('pagehide'));
+    assert.equal(panelsIn(grid).length, 1);
 
     await click(await action('Chart', 'Settings'));
     const name = byLabel('Panel name') as HTMLInputElement;
@@ -517,6 +532,22 @@ describe('grade do dashboard no Eagle', () => {
     await click(await action('Market Chart', 'Delete'));
     assert.equal(panelsIn(grid).length, 0);
     assert.deepEqual(savedPanels(), []);
+  });
+
+  it('usa os controles reais de Notes na janela e mantém os dados ao encaixar de volta', async t => {
+    seed([{ id: 'notes', kind: 'notes', x: 0, y: 0, w: 8, h: 8 }]);
+    const grid = await open();
+    const popupDocument = document.implementation.createHTMLDocument();
+    const popup = Object.assign(new window.EventTarget(), { document: popupDocument, opener: window, close() {} });
+    t.mock.method(window, 'open', () => popup);
+    await click(byLabel('Options for Notes', grid));
+    await click(keylessButton('Pop up', byLabel('Actions for Notes', grid)));
+    await click(keylessButton('Open in separate window', byLabel('Pop up Notes', grid)));
+    const external = byLabel('Notes', popupDocument);
+    await click(keylessButton('General', external));
+    await enterValue(byLabel('Note title', external), 'Note from separate window');
+    await click(byLabel('Return Notes to dashboard', external));
+    assert.match(byLabel('All notes', byLabel('Notes', grid)).textContent!, /Note from separate window/);
   });
 
   it('move e redimensiona sem remontar o conteúdo; Esc preserva a disposição salva', async () => {

@@ -3,6 +3,7 @@ import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
 import { MAX_NAME_LENGTH, PANEL_SIZES } from '../workspace.ts';
 import type { PanelSize } from '../workspace.ts';
+import type { PanelPopupMode } from './usePanelPopups.ts';
 
 const sizeLabels: Record<PanelSize, string> = { small: 'Small', normal: 'Normal', large: 'Large' };
 
@@ -12,10 +13,11 @@ type PanelMove = {
   'aria-disabled': boolean;
 };
 
-export function PanelHeader({ title, appName, content, move, onRename, onDelete, settingsAction, size, onSize }: {
+export function PanelHeader({ title, appName, move, onRename, onDelete, settingsAction, size, onSize, onPopup, onDock }: {
   title: string;
   appName: string;
-  content: string;
+  onPopup: (mode: PanelPopupMode, anchor: HTMLElement) => boolean;
+  onDock?: () => void;
   move?: PanelMove;
   onRename: (title: string) => void;
   onDelete?: () => void;
@@ -24,33 +26,23 @@ export function PanelHeader({ title, appName, content, move, onRename, onDelete,
   onSize?: (size: PanelSize) => void;
 }) {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const [popupAnchor, setPopupAnchor] = useState<HTMLButtonElement | null>(null);
   const [sizeAnchor, setSizeAnchor] = useState<HTMLButtonElement | null>(null);
   const [settingsAnchor, setSettingsAnchor] = useState<HTMLButtonElement | null>(null);
   const [popupBlocked, setPopupBlocked] = useState(false);
 
-  function openPopUp() {
-    const popup = window.open('', '_blank', 'popup,width=640,height=480');
-    setAnchor(null);
-    setPopupBlocked(!popup);
-    if (!popup) return;
-    popup.opener = null;
-    const { document } = popup;
-    document.title = title;
-    const heading = document.createElement('h1');
-    heading.textContent = title;
-    const body = document.createElement('p');
-    body.textContent = content;
-    document.body.style.cssText = 'margin:16px;background:#050505;color:#eaeaea;font:14px Arial,sans-serif';
-    document.body.replaceChildren(heading, body);
-  }
-
   return <>
     <header className="grid-panel-header" onPointerDown={event => {
-      if (event.target instanceof Element && !event.target.closest('h2, .dashboard-more')) move?.onPointerDown(event);
+      const ViewElement = event.currentTarget.ownerDocument.defaultView?.Element ?? Element;
+      if (event.target instanceof ViewElement && !event.target.closest('h2, .dashboard-more, .panel-dock')) move?.onPointerDown(event);
     }}>
       <h2><span>{title}</span></h2>
       {move && <button type="button" className="grid-panel-move" aria-label={`Move ${title}`}
         aria-disabled={move['aria-disabled']} onKeyDown={move.onKeyDown} />}
+      {onDock && <button type="button" className="panel-dock" aria-label={'Return ' + title + ' to dashboard'}
+        title="Return to dashboard" onClick={onDock}>
+        <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M9 3H3v12h12V9m0-6L8 10m0-4v4h4" /></svg>
+      </button>}
       <MoreActionsButton label={`Options for ${title}`} expanded={anchor !== null}
         onClick={event => {
           setPopupBlocked(false);
@@ -58,7 +50,7 @@ export function PanelHeader({ title, appName, content, move, onRename, onDelete,
         }} />
     </header>
     {anchor && <ActionMenu anchor={anchor} alignEnd label={`Actions for ${title}`} onClose={() => setAnchor(null)}>
-      <button type="button" role="menuitem" tabIndex={-1} onClick={openPopUp}>
+      <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="menu" onClick={() => { setPopupAnchor(anchor); setAnchor(null); }}>
         <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M9 3h6v6m0-6-7 7m5 1v4H3V5h4" /></svg>
         Pop up
       </button>
@@ -74,6 +66,16 @@ export function PanelHeader({ title, appName, content, move, onRename, onDelete,
         <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M3 5h12M6 5V3h6v2M4 5l1 10h8l1-10M7 8v4m4-4v4" /></svg>
         Delete
       </button>}
+    </ActionMenu>}
+    {popupAnchor && <ActionMenu anchor={popupAnchor} alignEnd label={`Pop up ${title}`} onClose={() => setPopupAnchor(null)}>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+        setPopupAnchor(null);
+        setPopupBlocked(!onPopup('floating', popupAnchor));
+      }}>Float on dashboard</button>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+        setPopupAnchor(null);
+        setPopupBlocked(!onPopup('window', popupAnchor));
+      }}>Open in separate window</button>
     </ActionMenu>}
     {sizeAnchor && onSize && <ActionMenu anchor={sizeAnchor} alignEnd label={`Size of ${title}`} onClose={() => setSizeAnchor(null)}>
       {PANEL_SIZES.map(next => <button key={next} type="button" role="menuitemradio" tabIndex={-1}

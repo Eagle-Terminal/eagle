@@ -48,7 +48,8 @@ export function useWatchDrag() {
         if (target?.id !== id || target.side !== position) setTarget({ id, side: position });
       },
       onDragLeave(event: DragEvent) {
-        if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+        const ViewNode = event.currentTarget.ownerDocument.defaultView?.Node ?? Node;
+        if (event.relatedTarget instanceof ViewNode && event.currentTarget.contains(event.relatedTarget)) return;
         setTarget(current => current?.id === id ? null : current);
       },
       onDrop(event: DragEvent) {

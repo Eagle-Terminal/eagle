@@ -64,7 +64,7 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
     const element = editor.current;
     if (!element) return undefined;
     element.focus({ preventScroll: true });
-    const current = document.getSelection();
+    const current = element.ownerDocument.getSelection();
     if (selection.current && element.contains(selection.current.commonAncestorContainer)) {
       current?.removeAllRanges();
       current?.addRange(selection.current);
@@ -76,7 +76,7 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
   function format(command: string, value?: string) {
     const element = focusEditor();
     if (!element) return;
-    document.execCommand(command, false, value);
+    element.ownerDocument.execCommand(command, false, value);
     saveBody(element);
   }
 
@@ -84,14 +84,14 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
     const element = focusEditor();
     if (!element) return;
     const selectedList = () => {
-      const node = document.getSelection()?.anchorNode;
-      const list = (node instanceof Element ? node : node?.parentElement)?.closest('ul');
+      const node = element.ownerDocument.getSelection()?.anchorNode;
+      const list = (node?.nodeType === 1 ? node as Element : node?.parentElement)?.closest('ul');
       return list && element.contains(list) ? list : undefined;
     };
     const list = selectedList();
     if (list && list.hasAttribute('data-checklist') !== checklist) list.toggleAttribute('data-checklist', checklist);
     else {
-      document.execCommand('insertUnorderedList');
+      element.ownerDocument.execCommand('insertUnorderedList');
       if (checklist) selectedList()?.setAttribute('data-checklist', '');
     }
     saveBody(element);
@@ -110,7 +110,7 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
         setStatus('A nota atingiu o limite de fotos.');
         return;
       }
-      if (!document.execCommand('insertImage', false, source)) {
+      if (!element.ownerDocument.execCommand('insertImage', false, source)) {
         setStatus('Could not insert the photo.');
         return;
       }
@@ -214,13 +214,13 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
       data-two-columns={twoColumns || undefined} role="textbox" aria-multiline="true"
       aria-label={ticker ? 'Notes for this asset' : 'Note content'}
       data-placeholder="Escreva uma nota…" onInput={event => saveBody(event.currentTarget)} onBlur={event => {
-        const range = document.getSelection();
+        const range = event.currentTarget.ownerDocument.getSelection();
         selection.current = range?.rangeCount && event.currentTarget.contains(range.getRangeAt(0).commonAncestorContainer)
           ? range.getRangeAt(0).cloneRange() : null;
       }} onPaste={event => {
         event.preventDefault();
-        document.execCommand('insertText', false, event.clipboardData.getData('text/plain'));
-        if (editor.current) saveBody(editor.current);
+        event.currentTarget.ownerDocument.execCommand('insertText', false, event.clipboardData.getData('text/plain'));
+        saveBody(event.currentTarget);
       }} onDrop={event => event.preventDefault()} />
   </>;
 }

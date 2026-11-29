@@ -1,4 +1,5 @@
 import { useCallback, startTransition, useMemo, useOptimistic, useState, type DragEvent, type MouseEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { AddAppsButton } from '../AddAppsButton.tsx';
 import type { ApplyAction } from '../useWorkspace.ts';
 import type { DashboardPanel, LocatedDashboard } from '../workspace.ts';
@@ -8,6 +9,7 @@ import type { UpdateMarket } from './marketData.ts';
 import { MetricsPanel } from './MetricsPanel.tsx';
 import { NotesPanel } from './NotesPanel.tsx';
 import { WatchlistPanel } from './WatchlistPanel.tsx';
+import { usePanelPopups } from './usePanelPopups.ts';
 import { useJoinedResize } from './useJoinedResize.ts';
 import { PanelHeader } from './PanelHeader.tsx';
 import { DEFAULT_PREFERENCES } from './preferences.ts';
@@ -49,6 +51,7 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
   const appName = (kind: string) => byKind.get(kind)?.name ?? kind;
   const catalogOpen = catalogAnchor !== null;
   const { joined, verticalScroll } = layout;
+  const panelPopups = usePanelPopups(panels.map(panel => panel.id));
 
   const save = (next: DashboardPanel[]) => startTransition(async () => {
     showPanels(next);
@@ -98,13 +101,25 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
           const title = panel.title ?? name;
           const content = app ? `${title} under construction` : `App "${panel.kind}" unavailable`;
           const size = panel.size ?? (panel.large ? 'large' : 'normal');
-          return <article key={panel.id} className="grid-panel" data-kind={panel.kind} data-size={size} aria-label={title} data-state={state} style={grid.position(rect)}>
-            <PanelHeader title={title} appName={name} content={content} move={joined ? undefined : grid.moveHandleProps(panel.id)} size={size}
+          const popup = panelPopups.popups.get(panel.id);
+          const floating = popup?.mode === 'floating' ? panelPopups.floatingHandlers(panel.id, popup) : undefined;
+          const style = popup?.mode === 'window' ? undefined : popup?.mode === 'floating'
+            ? { left: popup.left, top: popup.top, width: popup.width, height: popup.height,
+                zIndex: 10 + [...panelPopups.popups.keys()].indexOf(panel.id) }
+            : grid.position(rect);
+          const article = <article key={panel.id} className="grid-panel" data-kind={panel.kind} data-size={size}
+            aria-label={title} data-state={state} data-popup={popup?.mode} style={style}
+            onPointerDownCapture={floating?.raise} onPointerMove={floating?.onPointerMove} onPointerUp={floating?.finish}
+            onLostPointerCapture={floating?.finish} onPointerCancel={floating?.finish}>
+            <PanelHeader title={title} appName={name}
+              onPopup={(mode, anchor) => panelPopups.open(panel.id, title, mode, anchor)}
+              onDock={popup ? () => panelPopups.dock(panel.id) : undefined}
+              move={floating?.move ?? (joined || popup ? undefined : grid.moveHandleProps(panel.id))} size={size}
               onSize={joined ? undefined : size => save(panels.map(item => item.id === panel.id ? { ...item, size, large: undefined } : item))}
               settingsAction={panel.kind === 'watchlist' ? <button type="button" className="create-submit" onClick={() => {
                 void updateMarket(current => ({ ...current, treeOnRight: !current.treeOnRight }));
               }}>Move sidebar to the {market.treeOnRight ? 'left' : 'right'}</button> : undefined}
-              onDelete={joined ? undefined : () => save(panels.filter(item => item.id !== panel.id))}
+              onDelete={joined ? undefined : () => { panelPopups.dock(panel.id); save(panels.filter(item => item.id !== panel.id)); }}
               onRename={title => save(panels.map(item => {
                 if (item.id !== panel.id) return item;
                 const { title: _, ...rest } = item;
@@ -116,11 +131,13 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
                 : panel.kind === 'watchlist' ? <WatchlistPanel data={market} symbol={symbol} selectSymbol={selectSymbol} update={updateMarket} />
                 : <p className="grid-panel-placeholder">{panel.kind === 'chart' && symbol ? `${symbol} · Chart coming soon` : content}</p>}
             </div>
-            {!joined && RESIZE_EDGES.map(edge => <button key={edge} type="button" className={`grid-panel-resize grid-panel-resize-${edge}`}
+            {!joined && !popup && RESIZE_EDGES.map(edge => <button key={edge} type="button" className={`grid-panel-resize grid-panel-resize-${edge}`}
               aria-label={`Resize ${title} ${EDGE_LABELS[edge]}`} {...grid.resizeHandleProps(panel.id, edge)} />)}
           </article>;
+          return popup?.mode === 'window' ? createPortal(article, popup.host, panel.id) : article;
         })}
         {joinedResize.dividers.map(divider => {
+          if (panelPopups.popups.has(divider.before) || panelPopups.popups.has(divider.after)) return null;
           const { id, axis, position, start, end } = divider;
           const vertical = axis === 'x';
           const rect = vertical ? { id, x: position, y: start, w: 0, h: end - start }

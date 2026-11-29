@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useState } from 'react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
 import { normalizeSearch } from './SearchField.tsx';
 import { WatchSearch } from './WatchSearch.tsx';
@@ -22,6 +22,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
 }) {
   const symbolOptionsId = useId();
   const sidebarId = useId();
+  const treeRef = useRef<HTMLElement>(null);
   const collapsed = data.treeCollapsed === true;
   const [treeQuery, setTreeQuery] = useState('');
   const [assetQuery, setAssetQuery] = useState('');
@@ -75,7 +76,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
       choose: () => {
         setTreeQuery('');
         toggleFolder(folder, true);
-        document.getElementById(`${symbolOptionsId}-folder-${folder.id}`)?.scrollIntoView?.({ block: 'nearest' });
+        treeRef.current?.ownerDocument.getElementById(`${symbolOptionsId}-folder-${folder.id}`)?.scrollIntoView?.({ block: 'nearest' });
       },
     })),
     ...data.lists.map(item => ({
@@ -213,7 +214,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
 
   return <div className="market-watchlist" data-watch-drag={treeDrag.source ? true : undefined}
     data-tree-right={data.treeOnRight || undefined} data-tree-collapsed={collapsed || undefined}>
-    <aside id={sidebarId} className="market-watch-tree" aria-label="Folders and watchlists" hidden={collapsed}>
+    <aside ref={treeRef} id={sidebarId} className="market-watch-tree" aria-label="Folders and watchlists" hidden={collapsed}>
       <WatchSearch label="Search watchlists" value={treeQuery} onChange={setTreeQuery} results={treeResults}>
         <button className="market-compact-button market-plus" type="button" aria-label="Create folder or watchlist" aria-haspopup="menu"
           aria-expanded={menu?.type === 'new'} onClick={event => setMenu(menu?.type === 'new' ? null : { type: 'new', anchor: event.currentTarget })}>+</button>
@@ -405,8 +406,9 @@ function WatchShare({ target, data, close }: { target: ExistingItem; data: Marke
   return <div className="market-watch-editor" aria-label="Share">
     <textarea aria-label="Share content" readOnly value={shareText} onFocus={event => event.currentTarget.select()} />
     <div className="market-tools">
-      <button type="button" onClick={async () => {
-        try { await navigator.clipboard.writeText(shareText); setCopied(true); }
+      <button type="button" onClick={async event => {
+        const view = event.currentTarget.ownerDocument.defaultView ?? window;
+        try { await view.navigator.clipboard.writeText(shareText); setCopied(true); }
         catch { setCopied(false); }
       }}>Copy</button>
       <button type="button" onClick={close}>Close</button>
