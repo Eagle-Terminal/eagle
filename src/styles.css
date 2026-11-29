@@ -203,18 +203,18 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 
 
 .market-watch-tree { grid-column: 1; min-width: 0; overflow: auto; }
-.market-watch-divider { position: relative; grid-column: 2; grid-row: 1; display: grid; place-items: center; border-inline: 1px solid #2a2a2a; background: #141414; cursor: col-resize; touch-action: none; }
-.market-watch-divider span { width: 2px; height: 20px; border-radius: 2px; background: #545454; }
-.market-watch-divider:is(:hover, :focus-visible, :active) span, .market-watchlist[data-sidebar-collapsed] .market-watch-divider span { background: var(--gold); }
-.market-watch-divider:focus-visible { outline-offset: -1px; }
+.market-watch-divider { grid-column: 2; grid-row: 1; display: grid; place-items: center; cursor: col-resize; touch-action: none; }
+.market-watch-divider::before { content: ''; width: 1px; height: calc(100% - 8px); background: #424242; pointer-events: none; }
+.market-watch-divider:is(:hover, :focus-visible, :active)::before { width: 2px; background: var(--gold); }
+.market-watch-divider:focus-visible { outline: none; }
 .market-watch-content { grid-column: 3; grid-row: 1; }
 .market-watch-tree > .action-form .create-fields { flex-wrap: wrap; }
 .market-watchlist .search-row > .market-plus { margin-inline-start: auto; }
 .market-plus { display: inline-grid; place-items: center; font: 800 17px/1 Arial, sans-serif; }
-.market-watchlist .search-row > .market-asset-count { margin-inline-start: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+.market-watchlist .search-row > .market-asset-count { margin-inline-start: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
 .market-watchlist .search-row > .market-asset-count + .market-plus { margin-inline-start: 0; }
 .market-column-plus { border-color: transparent; background: transparent; }
-.market-column-plus:is(:hover, :focus-visible, [aria-expanded='true']) { border-color: #404040; background: #090909; }
+.market-compact-button.market-column-plus:hover { border-color: #404040; background: #090909; }
 @media (hover: hover) {
   .market-tree-row:not(:hover):not(:has(:focus-visible)) > .dashboard-more:not([aria-expanded='true']) { opacity: 0; pointer-events: none; }
 }

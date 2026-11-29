@@ -60,5 +60,5 @@ export function WatchlistDivider({ sidebarId, collapsed, width, onPreview, onSav
       }
       event.preventDefault();
       onSave(limit(event.currentTarget, next));
-    }}><span aria-hidden="true" /></div>;
+    }} />;
 }

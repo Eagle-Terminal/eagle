@@ -168,7 +168,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
     void update(current => current.screener ? { ...current, screener: { ...current.screener, direction } } : current);
   }
 
-  return <div className="market-watchlist" data-sidebar-collapsed={collapsed || undefined}
+  return <div className="market-watchlist"
     style={width !== undefined ? { '--watch-sidebar-width': `${width}px` } as CSSProperties : undefined}>
     <aside id={sidebarId} className="market-watch-tree" aria-label="Pastas e watchlists" hidden={collapsed}>
       <WatchSearch label="Buscar watchlists" value={treeQuery} onChange={setTreeQuery} results={treeResults}>
