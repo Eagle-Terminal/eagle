@@ -26,7 +26,8 @@ export const WATCH_COLUMNS = {
 
 export type WatchColumnId = keyof typeof WATCH_COLUMNS;
 export type WatchColumn = { id: WatchColumnId; width?: number; label?: string; coloredText?: boolean; coloredBackground?: boolean; showBoolean?: boolean; booleanValues?: Record<string, boolean> };
-export type WatchSort = { id: WatchColumnId; direction: 'ascending' | 'descending' };
+export type WatchSort = { id: WatchColumnId; direction: 'ascending' | 'descending' | 'alphabetical' };
+export const isNumericWatchColumn = (id: WatchColumnId) => id !== 'Ticker' && id !== 'Theme';
 export const WATCH_FLAGS = {
   red: { label: 'Vermelho', list: 'Redlist' },
   orange: { label: 'Laranja', list: 'Orangelist' },
@@ -170,7 +171,8 @@ export function validMarketData(value: unknown): value is MarketData {
     (list.columns === undefined || validColumns(list.columns)) &&
     (list.flag === undefined || WATCH_FLAG_IDS.includes(list.flag) && list.folderId === UNIVERSE_ID) &&
     (list.sort === undefined || list.sort && (list.columns ?? DEFAULT_WATCH_COLUMNS).some(column => column.id === list.sort?.id) &&
-      (list.sort.direction === 'ascending' || list.sort.direction === 'descending')) &&
+      (list.sort.direction === 'ascending' || list.sort.direction === 'descending' ||
+        list.sort.direction === 'alphabetical' && !isNumericWatchColumn(list.sort.id))) &&
     validSymbols(list.symbols) && (list.history === undefined || !!list.history && typeof list.history === 'object' &&
       !Array.isArray(list.history) && Object.entries(list.history).every(([date, symbols]) => validWatchDate(date) && validSymbols(symbols)))) &&
     new Set(lists.map(list => list.id)).size === lists.length &&
@@ -240,8 +242,8 @@ export function sortWatchSymbols(symbols: string[], sort?: WatchSort) {
     if (left === undefined) return right === undefined ? 0 : 1;
     if (right === undefined) return -1;
     const order = typeof left === 'number' && typeof right === 'number' ? left - right :
-      String(left).localeCompare(String(right), undefined, { numeric: true });
-    return sort.direction === 'ascending' ? order : -order;
+      String(left).localeCompare(String(right), undefined, { numeric: sort.direction !== 'alphabetical' });
+    return sort.direction === 'descending' ? -order : order;
   });
 }
 

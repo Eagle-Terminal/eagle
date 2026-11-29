@@ -413,17 +413,27 @@ describe('painéis de Markets', () => {
     await click(keylessButton('ORBX', grid));
     assert.match(byLabel('Fundamentos', grid).textContent!, /ORBX · Dados fictícios/);
     assert.match(byLabel('Chart', grid).textContent!, /ORBX · Gráfico em breve/);
+    const notesPanel = byLabel('Notes', grid);
+    assert.equal(notesPanel.querySelector('[contenteditable]'), null);
+    await click(keylessButton('Current', notesPanel));
     const note = byLabel('Anotações deste ativo', grid);
     note.textContent = 'Nota de teste';
     await dispatch(note, new window.Event('input', { bubbles: true }));
-    const notesPanel = byLabel('Notes', grid);
-    for (const name of ['All', 'Tale of tape', 'Checklist']) assert.ok(keylessButton(name, notesPanel));
+    for (const name of ['All', 'Current', 'Tale of tape', 'Checklist']) assert.ok(keylessButton(name, notesPanel));
     await enterValue(byLabel('Título da nota', notesPanel), 'Nota de abertura');
-    await click(byLabel('Opções da nota Nota de abertura', notesPanel));
+    await click(keylessButton('All', notesPanel));
+    assert.equal(notesPanel.querySelector('[contenteditable]'), null);
+    await click(byLabel('Opções da nota ORBX · Nota de abertura', notesPanel));
+    await click(keylessButton('Adicionar aos Favorites', byLabel('Opções da nota', notesPanel)));
+    const noteFavorite = keylessButton('ORBX · Nota de abertura', byLabel('Favorites', notesPanel));
+    await dispatch(noteFavorite, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    await click(keylessButton('Excluir', byLabel('Opções do favorito', notesPanel)));
+    assert.doesNotMatch(byLabel('Favorites', notesPanel).textContent!, /Nota de abertura/);
+    await click(byLabel('Opções da nota ORBX · Nota de abertura', notesPanel));
     await click(keylessButton('Criar pasta', byLabel('Opções da nota', notesPanel)));
     await enterValue(byLabel('Nome da pasta de notas', notesPanel), 'Pesquisa de notas');
     await click(keylessButton('Salvar', byLabel('Criar pasta de notas', notesPanel)));
-    await click(byLabel('Opções da nota Nota de abertura', notesPanel));
+    await click(byLabel('Opções da nota ORBX · Nota de abertura', notesPanel));
     await click(keylessButton('Mover para pasta', byLabel('Opções da nota', notesPanel)));
     const noteFolder = byLabel('Pasta da nota', notesPanel) as HTMLSelectElement;
     await enterValue(noteFolder, noteFolder.options[1].value);
@@ -514,9 +524,18 @@ describe('painéis de Markets', () => {
     assert.match(restored.textContent!, /Screener/);
     await click(keylessButton('Novas ideias', restored));
     await click(keylessButton('ORBX', restored));
+    const restoredNotes = byLabel('Notes', restored);
+    await click(keylessButton('Favoritas', restored));
+    await click(keylessButton('NRTX', byLabel('Ativos da Watchlist', restored)));
+    const savedNote = [...byLabel('Todas as notas', restoredNotes).querySelectorAll<HTMLButtonElement>('.market-note-link')]
+      .find(item => item.querySelector('strong')?.textContent === 'ORBX · Nota de abertura')!;
+    await click(savedNote);
+    assert.equal(keylessButton('Current', restoredNotes).getAttribute('aria-pressed'), 'true');
+    assert.equal(keylessButton('ORBX', byLabel('Ativos da Watchlist', restored)).getAttribute('aria-pressed'), 'true');
     assert.equal(byLabel('Anotações deste ativo', restored).textContent, 'Nota de teste');
     assert.equal((byLabel('Título da nota', restored) as HTMLInputElement).value, 'Nota de abertura');
-    assert.ok(keylessButton('Pesquisa de notas', byLabel('Notes', restored)));
+    await click(keylessButton('All', restoredNotes));
+    assert.ok(keylessButton('Pesquisa de notas', restoredNotes));
     assert.ok(!byLabel('Fundamentos', restored).querySelector('dt[title="EPS Rating"]'));
   });
 
@@ -543,12 +562,21 @@ describe('painéis de Markets', () => {
     const mark = byLabel('%D: true/false para ORBX', grid) as HTMLSelectElement;
     await enterValue(mark, 'true');
     await enterValue(byLabel('%D: true/false para NRTX', grid), 'false');
-    await click(keylessButton('%D', day));
+    const tickerHeader = table.querySelector('thead [data-column="Ticker"]')!;
+    await click(keylessButton('Ticker', tickerHeader));
     const sortMenu = byLabel('Ordenar coluna', grid);
     assert.deepEqual([...sortMenu.querySelectorAll('button')].map(item => item.textContent), [
-      'Ordem crescente', 'Ordem decrescente', 'Ordem própria',
+      'Ordem crescente', 'Ordem decrescente', 'Ordem alfabética',
     ]);
-    await click(keylessButton('Ordem crescente', sortMenu));
+    await click(keylessButton('Ordem alfabética', sortMenu));
+    assert.equal(tickerHeader.getAttribute('aria-sort'), 'ascending');
+    await click(keylessButton('%D', day));
+    assert.equal(grid.querySelector('[aria-label="Ordenar coluna"]'), null);
+    assert.equal(day.getAttribute('aria-sort'), 'ascending');
+    await click(keylessButton('%D', day));
+    assert.equal(day.getAttribute('aria-sort'), 'descending');
+    assert.ok(day.querySelector('.market-column-sort-mark[data-descending]'));
+    await click(keylessButton('%D', day));
     assert.equal(table.querySelector('tbody th')?.textContent, 'NRTX');
     assert.equal(day.getAttribute('aria-sort'), 'ascending');
     assert.ok(table.querySelector('tbody [data-column="%D"][data-colored-background] .market-stock-value:not([data-colored-text])'));

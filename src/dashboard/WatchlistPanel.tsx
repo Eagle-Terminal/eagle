@@ -4,7 +4,7 @@ import { normalizeSearch } from './SearchField.tsx';
 import { WatchSearch } from './WatchSearch.tsx';
 import type { WatchSearchResult } from './WatchSearch.tsx';
 import { WatchlistTable } from './WatchlistTable.tsx';
-import { DEMO_STOCKS, marketStock, moveWatchItem, validTicker, sortWatchSymbols, deleteWatchItem, duplicateWatchItem, watchLocalDate } from './marketData.ts';
+import { DEMO_STOCKS, marketStock, moveWatchItem, validTicker, sortWatchSymbols, deleteWatchItem, duplicateWatchItem, watchLocalDate, isNumericWatchColumn } from './marketData.ts';
 import { DeleteForm } from '../WorkspaceForms.tsx';
 import { WatchlistDivider } from './WatchlistDivider.tsx';
 import type { DropSide, MarketData, Screener, WatchFolder, WatchList } from './marketData.ts';
@@ -50,7 +50,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
   const candidates = historical ? datedSymbols ?? [] :
     screener ? [...new Set(screenedLists.flatMap(item => item.symbols))] : list?.symbols ?? [];
   const sort = list?.sort;
-  const symbols = sortWatchSymbols(candidates, historical && sort?.id !== 'Ticker' && sort?.id !== 'Theme' ? undefined : sort).filter(value => {
+  const symbols = sortWatchSymbols(candidates, historical && sort && isNumericWatchColumn(sort.id) ? undefined : sort).filter(value => {
     const stock = marketStock(value);
     if (!normalizeSearch(`${value} ${stock?.theme ?? ''}`).includes(assetFilter)) return false;
     if (!screener || screener.direction === 'all') return true;

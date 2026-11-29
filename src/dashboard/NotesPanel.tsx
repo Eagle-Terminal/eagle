@@ -1,5 +1,6 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react';
-import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { ActionMenu, MoreActionsButton, contextMenuHandlers } from '../ActionMenu.tsx';
+import type { MenuAnchor } from '../ActionMenu.tsx';
 import type { MarketData } from './marketData.ts';
 import { validTicker } from './marketData.ts';
 import { normalizeSearch } from './SearchField.tsx';
@@ -8,22 +9,24 @@ import { readNoteBook } from './marketNotes.ts';
 import type { MarketNote, NoteBook } from './marketNotes.ts';
 
 const emptyNote: MarketNote = { title: '', text: '' };
-const nameOf = (id: string, note: MarketNote) => note.title || (validTicker(id) ? id : note.text.trim().slice(0, 45)) || 'Nota sem título';
+function nameOf(id: string, note: MarketNote) {
+  const title = note.title.trim();
+  if (validTicker(id)) return title ? `${id} · ${title}` : id;
+  return title || note.text.trim().slice(0, 45) || 'Nota sem título';
+}
 
 export function NotesPanel({ data, symbol, selectSymbol, update }: {
   data: MarketData; symbol: string | null; selectSymbol: (symbol: string) => void; update: UpdateMarket;
 }) {
   const book = readNoteBook(data.noteBook, data.notes);
-  const heading = useId();
   const [view, setView] = useState('all');
   const [folder, setFolder] = useState<string>();
-  const [standalone, setStandalone] = useState<{ id: string; forSymbol: string | null }>();
   const [menu, setMenu] = useState<{ id: string; anchor: HTMLButtonElement; mode: 'menu' | 'create' | 'move' }>();
+  const [favoriteMenu, setFavoriteMenu] = useState<(MenuAnchor & { id: string })>();
   const favorites = Object.entries(book.entries).filter(([, note]) => note.favorite);
-  const activeView = view !== 'all' && book.entries[view]?.favorite ? view : 'all';
-  const activeId = activeView !== 'all' ? activeView
-    : (standalone?.forSymbol === symbol ? standalone.id : undefined) ?? symbol ?? 'general';
-  const activeNote = book.entries[activeId] ?? emptyNote;
+  const activeView = view === 'current' || Object.hasOwn(book.entries, view) ? view : 'all';
+  const activeId = activeView === 'all' ? null : activeView === 'current' ? symbol : activeView;
+  const noteRows = Object.entries(book.entries).filter(([, note]) => !folder || note.folderId === folder);
 
   function changeBook(change: (current: NoteBook) => NoteBook) {
     return update(current => {
@@ -45,9 +48,11 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
     });
   }
 
-  function openNote(id: string) {
-    if (validTicker(id)) { setStandalone(undefined); selectSymbol(id); }
-    else setStandalone({ id, forSymbol: symbol });
+  function openNote(id: string, fromAll: boolean) {
+    if (validTicker(id)) {
+      selectSymbol(id);
+      setView(fromAll ? 'current' : id);
+    } else setView(id);
   }
 
   function closeMenu(restoreFocus = false) {
@@ -56,39 +61,50 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
   }
 
   return <div className="market-notes">
-    <section aria-labelledby={heading}>
-      <div className="section-heading"><h2 id={heading}>Favorites</h2></div>
-      <div className="folder-list">
-        {[['all', 'All'], ...favorites.map(([id, note]) => [id, nameOf(id, note)])].map(([id, name], index) =>
-          <span className="folder-choice" key={id}>
-            {index > 0 && <span className="folder-dot" aria-hidden="true">•</span>}
-            <button type="button" className={`folder-link${activeView === id ? ' is-selected' : ''}`}
-              aria-pressed={activeView === id} onClick={() => { setView(id); setFolder(undefined); setStandalone(undefined); }}>{name}</button>
-          </span>)}
-      </div>
-    </section>
+    <div className="folder-list" role="group" aria-label="Favorites">
+      {[['all', 'All'], ['current', 'Current'], ...favorites.map(([id, note]) => [id, nameOf(id, note)])].map(([id, name], index) =>
+        <span className="folder-choice" key={id}>
+          {index > 0 && <span className="folder-dot" aria-hidden="true">•</span>}
+          <button type="button" className={`folder-link${activeView === id ? ' is-selected' : ''}`}
+            title={id === 'current' ? 'Current asset' : name} aria-pressed={activeView === id}
+            {...(id === 'all' || id === 'current' ? {} : contextMenuHandlers(anchor => setFavoriteMenu({ ...anchor, id })))}
+            onClick={() => {
+              setFolder(undefined);
+              openNote(id, false);
+            }}>{name}</button>
+        </span>)}
+    </div>
     {activeView === 'all' && <>
       {!!book.folders.length && <div className="market-note-folders" aria-label="Pastas de notas">
         {book.folders.map(item => <button key={item.id} type="button" className="folder-link" aria-pressed={folder === item.id}
           onClick={() => setFolder(folder === item.id ? undefined : item.id)}>{item.name}</button>)}
       </div>}
       <div className="market-note-list" aria-label="Todas as notas">
-        {Object.entries(book.entries).filter(([, note]) => !folder || note.folderId === folder).map(([id, note]) =>
+        {!noteRows.length && <p className="empty-list">Nenhuma nota.</p>}
+        {noteRows.map(([id, note]) =>
           <div className="market-note-row" key={id}>
-            <button type="button" className="market-note-link" aria-pressed={activeId === id} onClick={() => openNote(id)}>
-              <strong>{nameOf(id, note)}</strong><span>{note.text}</span>
-            </button>
             <MoreActionsButton label={`Opções da nota ${nameOf(id, note)}`} expanded={menu?.id === id}
               onClick={event => setMenu(menu?.id === id ? undefined : { id, anchor: event.currentTarget, mode: 'menu' })} />
+            <button type="button" className="market-note-link" onClick={() => openNote(id, true)}>
+              <strong>{nameOf(id, note)}</strong><span>{note.text}</span>
+            </button>
           </div>)}
       </div>
     </>}
-    <NoteEditor key={activeId} id={activeId} note={activeNote} onEdit={fields => changeNote(activeId, fields)} />
+    {activeView === 'current' && !activeId && <p className="empty-list">Select an asset in the Watchlist.</p>}
+    {activeId && <NoteEditor key={activeId} id={activeId} note={book.entries[activeId] ?? emptyNote}
+      onEdit={fields => changeNote(activeId, fields)} />}
+    {favoriteMenu && <ActionMenu anchor={favoriteMenu.anchor} point={favoriteMenu.point} alignEnd label="Opções do favorito" onClose={() => setFavoriteMenu(undefined)}>
+      <button type="button" role="menuitem" className="menu-delete" tabIndex={-1} onClick={() => {
+        void changeNote(favoriteMenu.id, { favorite: false });
+        setFavoriteMenu(undefined);
+      }}>Excluir</button>
+    </ActionMenu>}
     {menu?.mode === 'menu' && <ActionMenu anchor={menu.anchor} alignEnd label="Opções da nota" onClose={() => closeMenu()}>
-      <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
-        void changeNote(menu.id, { favorite: !book.entries[menu.id]?.favorite });
+      {!book.entries[menu.id]?.favorite && <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+        void changeNote(menu.id, { favorite: true });
         closeMenu(true);
-      }}>{book.entries[menu.id]?.favorite ? 'Remover dos Favorites' : 'Adicionar aos Favorites'}</button>
+      }}>Adicionar aos Favorites</button>}
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMenu({ ...menu, mode: 'create' })}>Criar pasta</button>
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMenu({ ...menu, mode: 'move' })}>Mover para pasta</button>
       <button type="button" role="menuitem" tabIndex={-1} className="menu-delete" onClick={() => {
@@ -196,14 +212,17 @@ function NoteEditor({ id, note, onEdit }: { id: string; note: MarketNote; onEdit
       {formatting.map(({ label, text, command, value }) => <button key={label} type="button" aria-label={label} title={label}
         data-format={command} onPointerDown={event => event.preventDefault()} onClick={() => format(command, value)}>{text}</button>)}
     </div>
-    <input className="market-note-title" type="text" aria-label="Título da nota" placeholder="Título (opcional)" maxLength={120}
-      value={draftTitle ?? note.title} onChange={async event => {
-        const title = event.currentTarget.value;
-        const revision = ++titleRevision.current;
-        setDraftTitle(title);
-        await onEdit({ title });
-        if (titleRevision.current === revision) setDraftTitle(undefined);
-      }} />
+    <div className="market-note-heading">
+      {validTicker(id) && <strong>{id}</strong>}
+      <input className="market-note-title" type="text" aria-label="Título da nota" placeholder="Título (opcional)" maxLength={120}
+        value={draftTitle ?? note.title} onChange={async event => {
+          const title = event.currentTarget.value;
+          const revision = ++titleRevision.current;
+          setDraftTitle(title);
+          await onEdit({ title });
+          if (titleRevision.current === revision) setDraftTitle(undefined);
+        }} />
+    </div>
     <div ref={editor} className="market-note-editor" contentEditable suppressContentEditableWarning={true}
       role="textbox" aria-multiline="true" aria-label="Anotações deste ativo" data-placeholder="Escreva uma nota…"
       onInput={event => saveBody(event.currentTarget)} onBlur={event => {
@@ -215,7 +234,6 @@ function NoteEditor({ id, note, onEdit }: { id: string; note: MarketNote; onEdit
         document.execCommand('insertText', false, event.clipboardData.getData('text/plain'));
         if (editor.current) saveBody(editor.current);
       }} onDrop={event => event.preventDefault()} />
-    {validTicker(id) && <footer>{id}</footer>}
   </>;
 }
 
