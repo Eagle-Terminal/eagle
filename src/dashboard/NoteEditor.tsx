@@ -1,15 +1,15 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
-import { validTicker, watchLocalDate } from './marketData.ts';
+import { watchLocalDate } from './marketData.ts';
 import { MAX_NOTE_HTML_LENGTH, NOTE_TOOL_GROUPS } from './marketNotes.ts';
 import type { MarketNote, NoteToolId } from './marketNotes.ts';
 
 const MAX_IMAGE_URL_LENGTH = 120_000;
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
-export function NoteEditor({ id, note, saved, onEdit, favorites, toggleFavorite, onNewNote }: {
-  id: string; note: MarketNote; saved: boolean; favorites: NoteToolId[]; toggleFavorite: (tool: NoteToolId) => void;
+export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavorite, onNewNote }: {
+  ticker?: string; note: MarketNote; saved: boolean; favorites: NoteToolId[]; toggleFavorite: (tool: NoteToolId) => void;
   onEdit: (fields: Partial<MarketNote>) => Promise<boolean>;
   onNewNote?: () => void;
 }) {
@@ -173,7 +173,7 @@ export function NoteEditor({ id, note, saved, onEdit, favorites, toggleFavorite,
         {label === 'Inserir' && onNewNote && <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
           setToolsAnchor(undefined);
           onNewNote();
-        }}>Nova nota</button>}
+        }}>New</button>}
         {groupTools.map(tool => {
           const starred = favorites.includes(tool);
           const { label, icon, run } = tools[tool];
@@ -195,7 +195,7 @@ export function NoteEditor({ id, note, saved, onEdit, favorites, toggleFavorite,
       <p className="empty-list">Disponíveis após a integração dos dados.</p>
     </ActionMenu>}
     <div className="market-note-heading">
-      {validTicker(id) && <strong>{id}</strong>}
+      {ticker && <strong>{ticker}</strong>}
       <input className="market-note-title" type="text" aria-label="Título da nota" placeholder="Título" maxLength={120}
         value={draftTitle ?? note.title} onChange={async event => {
           const title = event.currentTarget.value;
@@ -215,7 +215,7 @@ export function NoteEditor({ id, note, saved, onEdit, favorites, toggleFavorite,
     {status && <p className="empty-list" role="status">{status}</p>}
     <div ref={editor} className="market-note-editor" contentEditable suppressContentEditableWarning
       data-two-columns={twoColumns || undefined} role="textbox" aria-multiline="true"
-      aria-label={validTicker(id) ? 'Anotações deste ativo' : 'Conteúdo da nota'}
+      aria-label={ticker ? 'Anotações deste ativo' : 'Conteúdo da nota'}
       data-placeholder="Escreva uma nota…" onInput={event => saveBody(event.currentTarget)} onBlur={event => {
         const range = document.getSelection();
         selection.current = range?.rangeCount && event.currentTarget.contains(range.getRangeAt(0).commonAncestorContainer)

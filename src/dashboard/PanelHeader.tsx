@@ -9,7 +9,7 @@ type PanelMove = {
   'aria-disabled': boolean;
 };
 
-export function PanelHeader({ title, appName, content, move, onRename, onDelete, settingsAction }: {
+export function PanelHeader({ title, appName, content, move, onRename, onDelete, settingsAction, large, onSize }: {
   title: string;
   appName: string;
   content: string;
@@ -17,8 +17,11 @@ export function PanelHeader({ title, appName, content, move, onRename, onDelete,
   onRename: (title: string) => void;
   onDelete: () => void;
   settingsAction?: ReactNode;
+  large?: boolean;
+  onSize: (large: boolean) => void;
 }) {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const [sizeAnchor, setSizeAnchor] = useState<HTMLButtonElement | null>(null);
   const [settingsAnchor, setSettingsAnchor] = useState<HTMLButtonElement | null>(null);
   const [popupBlocked, setPopupBlocked] = useState(false);
 
@@ -60,10 +63,17 @@ export function PanelHeader({ title, appName, content, move, onRename, onDelete,
         <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M3 5h12M3 9h12M3 13h12M6 3v4m6 0v4m-5 0v4" /></svg>
         Settings
       </button>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setSizeAnchor(anchor); setAnchor(null); }}>Tamanho</button>
       <button type="button" role="menuitem" tabIndex={-1} className="menu-delete" onClick={onDelete}>
         <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M3 5h12M6 5V3h6v2M4 5l1 10h8l1-10M7 8v4m4-4v4" /></svg>
         Delete
       </button>
+    </ActionMenu>}
+    {sizeAnchor && <ActionMenu anchor={sizeAnchor} alignEnd label={`Tamanho de ${title}`} onClose={() => setSizeAnchor(null)}>
+      {[false, true].map(next => <button key={String(next)} type="button" role="menuitemradio" tabIndex={-1}
+        aria-checked={Boolean(large) === next} onClick={() => {
+          onSize(next); setSizeAnchor(null); sizeAnchor.focus({ preventScroll: true });
+        }}>{next ? 'Maior' : 'Normal'}</button>)}
     </ActionMenu>}
     {settingsAnchor && <PanelSettings title={title} appName={appName} onSave={onRename} action={settingsAction} onClose={() => {
       setSettingsAnchor(null);
@@ -105,6 +115,7 @@ function PanelSettings({ title, appName, onSave, onClose, action }: {
   }
 
   return <dialog ref={dialog} className="panel-settings" aria-labelledby={headingId}
+    onClick={event => { if (event.target === event.currentTarget) dismiss(); }}
     onCancel={event => { event.preventDefault(); dismiss(); }}>
     <form className="create-form" aria-label="Settings" onSubmit={event => {
       event.preventDefault();

@@ -4,13 +4,13 @@ import { ActionMenu, MoreActionsButton, contextMenuHandlers } from '../ActionMen
 import type { MenuAnchor } from '../ActionMenu.tsx';
 import { DeleteForm } from '../WorkspaceForms.tsx';
 import type { DropSide, MarketData, WatchFlag } from './marketData.ts';
-import { moveWatchItem, validTicker, watchLocalDate, WATCH_FLAGS } from './marketData.ts';
+import { moveWatchItem, watchLocalDate, WATCH_FLAGS } from './marketData.ts';
 import { normalizeSearch } from './SearchField.tsx';
 import type { UpdateMarket } from './MarketPanels.tsx';
-import { canMoveNoteFolder, isExampleNote, readNoteBook } from './marketNotes.ts';
+import { canMoveNoteFolder, isExampleNote, noteTicker, readNoteBook } from './marketNotes.ts';
 import type { MarketNote, NoteBook, NoteFolder } from './marketNotes.ts';
 import { useWatchDrag } from './watchDrag.ts';
-import { FlagIcon, FlagPalette } from './MarketFlags.tsx';
+import { FlagIcon, FlagPalette, PinIcon } from './MarketFlags.tsx';
 import { NoteEditor } from './NoteEditor.tsx';
 
 const periods = [
@@ -34,12 +34,13 @@ function periodStart(period: typeof periods[number][0]) {
 
 const emptyNote: MarketNote = { title: '', text: '' };
 type ItemKind = 'note' | 'folder';
-type NotesMenu = MenuAnchor & { id: string; kind: ItemKind; mode: 'menu' | 'create' | 'move' | 'rename' | 'delete' };
+type NotesMenu = MenuAnchor & { id: string; kind: ItemKind; mode: 'menu' | 'move' | 'rename' | 'delete' };
 const FolderIcon = () => <span className="market-note-folder-icon" aria-hidden="true">📁</span>;
 
 function nameOf(id: string, note: MarketNote) {
   const title = note.title.trim();
-  if (validTicker(id)) return title ? `${id} · ${title}` : id;
+  const ticker = noteTicker(id, note);
+  if (ticker) return title ? `${ticker} · ${title}` : ticker;
   return title || note.text.trim().slice(0, 45) || 'Nota sem título';
 }
 
@@ -50,6 +51,9 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
   const [view, setView] = useState('all');
   const [folder, setFolder] = useState<string>();
   const [generalId, setGeneralId] = useState<string>();
+  const [currentNote, setCurrentNote] = useState<{ ticker: string; id: string }>();
+  const [openedSavedNote, setOpenedSavedNote] = useState(false);
+  const [createFolderAnchor, setCreateFolderAnchor] = useState<HTMLButtonElement>();
   const today = watchLocalDate();
   const [date, setDate] = useState(today);
   const [period, setPeriod] = useState<typeof periods[number][0]>();
@@ -61,15 +65,18 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
   const [favoriteMenu, setFavoriteMenu] = useState<MenuAnchor & { id: string; kind: ItemKind }>();
   const drag = useWatchDrag();
   const activeView = view === 'current' || view === 'new-general' || Object.hasOwn(book.entries, view) ? view : 'all';
-  const activeId = activeView === 'all' ? null : activeView === 'current' ? symbol : activeView === 'new-general' ? generalId : activeView;
   const entries = Object.entries(book.entries);
+  const currentId = currentNote?.ticker === symbol ? currentNote.id :
+    entries.findLast(([id, note]) => noteTicker(id, note) === symbol)?.[0];
+  const activeId = activeView === 'all' ? null : activeView === 'current' ? currentId ?? symbol : activeView === 'new-general' ? generalId : activeView;
+  const activeTicker = activeView === 'current' ? symbol ?? undefined : activeId ? noteTicker(activeId, book.entries[activeId]) : undefined;
   const rangeStart = period ? periodStart(period) : undefined;
   const noteRows = entries.filter(([id, note]) => {
     const day = note.createdOn ?? (isExampleNote(id) ? today : undefined);
     const matchesDate = rangeStart ? day !== undefined && day >= rangeStart && day <= today : !date || day === date;
     return matchesDate && (!folder || note.folderId === folder) && (!flagFilter || note.flag === flagFilter) &&
-      (scope === 'all' || validTicker(id) === (scope === 'asset'));
-  });
+      (scope === 'all' || Boolean(noteTicker(id, note)) === (scope === 'asset'));
+  }).sort(([, first], [, second]) => Number(Boolean(second.pinned)) - Number(Boolean(first.pinned)));
   const menuFlag = flagMenu?.id ? book.entries[flagMenu.id]?.flag : flagFilter;
   const menuFolder = menu?.kind === 'folder' ? book.folders.find(item => item.id === menu.id) : undefined;
 
@@ -135,8 +142,11 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
   }
 
   function openNote(id: string, fromAll: boolean) {
-    if (validTicker(id)) {
-      selectSymbol(id);
+    const ticker = noteTicker(id, book.entries[id]);
+    if (ticker) {
+      selectSymbol(ticker);
+      setCurrentNote({ ticker, id });
+      setOpenedSavedNote(true);
       setView(fromAll ? 'current' : id);
     } else setView(id);
   }
@@ -190,6 +200,7 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
             {...(kind ? contextMenuHandlers(anchor => setFavoriteMenu({ ...anchor, id, kind })) : {})}
             onClick={() => {
               if (id === 'new-general' && !generalId) setGeneralId(`note-${crypto.randomUUID()}`);
+              if (id === 'current') setOpenedSavedNote(false);
               setFolder(kind === 'folder' ? id : undefined);
               openNote(kind === 'folder' ? 'all' : id, false);
             }}>{kind === 'folder' && <FolderIcon />}{name}</button>
@@ -209,6 +220,8 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
           onClick={event => setFlagMenu(flagMenu && !flagMenu.id ? undefined : { anchor: event.currentTarget })}>
           <FlagIcon />{flagFilter ? WATCH_FLAGS[flagFilter].label : scopes.find(([id]) => id === scope)?.[1]}
         </button>
+        <button type="button" aria-haspopup="dialog" aria-expanded={Boolean(createFolderAnchor)}
+          onClick={event => setCreateFolderAnchor(createFolderAnchor ? undefined : event.currentTarget)}>Criar pasta</button>
       </div>
       {!!book.folders.length && <div className="market-note-folders" aria-label="Pastas de notas">{renderFolders()}</div>}
       {drag.source && <div className="market-note-drop-root"
@@ -228,17 +241,23 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
               aria-haspopup="menu" aria-expanded={flagMenu?.id === id} onClick={event => setFlagMenu(flagMenu?.id === id ? undefined : {
                 anchor: event.currentTarget, id,
               })}><FlagIcon /></button>
+            <button type="button" className="pin-button" aria-label={`Fixar nota ${nameOf(id, note)}`} aria-pressed={Boolean(note.pinned)}
+              onClick={() => void changeNote(id, { pinned: !note.pinned })}><PinIcon /></button>
             {options('note', id, nameOf(id, note))}
           </div>)}
       </div>
     </>}
     {activeView === 'current' && !activeId && <p className="empty-list">Select an asset in the Watchlist.</p>}
-    {activeId && <NoteEditor key={activeId} id={activeId} note={book.entries[activeId] ?? emptyNote} saved={Object.hasOwn(book.entries, activeId)}
-      onNewNote={activeView === 'new-general' ? () => setGeneralId(`note-${crypto.randomUUID()}`) : undefined}
+    {activeId && <NoteEditor key={activeId} ticker={activeTicker} note={book.entries[activeId] ?? emptyNote} saved={Object.hasOwn(book.entries, activeId)}
+      onNewNote={activeView === 'new-general' ? () => setGeneralId(`note-${crypto.randomUUID()}`) :
+        activeView === 'current' && symbol && (!openedSavedNote || currentNote?.ticker !== symbol) ? () => setCurrentNote({ ticker: symbol, id: `note-${crypto.randomUUID()}` }) : undefined}
       favorites={data.favoriteNoteTools ?? []} toggleFavorite={tool => void update(current => {
         const favorites = current.favoriteNoteTools ?? [];
         return { ...current, favoriteNoteTools: favorites.includes(tool) ? favorites.filter(id => id !== tool) : [...favorites, tool] };
-      })} onEdit={fields => changeNote(activeId, fields)} />}
+      })} onEdit={fields => changeNote(activeId, activeTicker ? { ...fields, ticker: activeTicker } : fields)} />}
+    {createFolderAnchor && <ActionMenu anchor={createFolderAnchor} alignEnd dialog label="Criar pasta de notas" onClose={() => setCreateFolderAnchor(undefined)}>
+      <NoteFolderForm label="Nome da pasta de notas" onCancel={() => setCreateFolderAnchor(undefined)} onSubmit={saveFolderName} />
+    </ActionMenu>}
     {periodAnchor && <ActionMenu anchor={periodAnchor} alignEnd label="Período das notas" onClose={() => setPeriodAnchor(undefined)}>
       <button type="button" role="menuitemradio" tabIndex={-1} aria-checked={!period} onClick={() => {
         setPeriod(undefined); setDate(today); setPeriodAnchor(undefined);
@@ -268,7 +287,7 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
               flagMenu.anchor.focus({ preventScroll: true });
               setFlagMenu(undefined);
             }
-          }}>{scope === id ? '✓' : '○'} {label}</button>)}
+          }}>{label}</button>)}
       </div>}
     </ActionMenu>}
     {favoriteMenu && <ActionMenu anchor={favoriteMenu.anchor} point={favoriteMenu.point} alignEnd label="Opções do favorito" onClose={() => setFavoriteMenu(undefined)}>
@@ -285,9 +304,7 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
         else void changeNote(menu.id, { favorite: true });
         closeMenu(true);
       }}>Adicionar aos Favorites</button>}
-      {menu.kind === 'folder'
-        ? <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMenu({ ...menu, mode: 'rename' })}>Renomear pasta</button>
-        : <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMenu({ ...menu, mode: 'create' })}>Criar pasta</button>}
+      {menu.kind === 'folder' && <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMenu({ ...menu, mode: 'rename' })}>Renomear pasta</button>}
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMenu({ ...menu, mode: 'move' })}>Mover para pasta</button>
       <button type="button" role="menuitem" tabIndex={-1} className="menu-delete" onClick={() => {
         if (menu.kind === 'folder') { setMenu({ ...menu, mode: 'delete' }); return; }
@@ -305,8 +322,8 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
         <p>As notas e subpastas serão movidas para a pasta acima.</p>
       </DeleteForm>
     </ActionMenu>}
-    {menu && (menu.mode === 'create' || menu.mode === 'rename' || menu.mode === 'move') && <ActionMenu anchor={menu.anchor} alignEnd dialog
-      label={menu.mode === 'create' ? 'Criar pasta de notas' : menu.mode === 'rename' ? 'Renomear pasta de notas'
+    {menu && (menu.mode === 'rename' || menu.mode === 'move') && <ActionMenu anchor={menu.anchor} alignEnd dialog
+      label={menu.mode === 'rename' ? 'Renomear pasta de notas'
         : menu.kind === 'folder' ? 'Mover pasta de notas' : 'Mover nota para pasta'} onClose={() => closeMenu()}>
       {menu.mode === 'move' ? <NoteFolderForm key="move"
         label={menu.kind === 'folder' ? 'Pasta de destino' : 'Pasta da nota'}
@@ -314,7 +331,7 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
         initial={menu.kind === 'folder' ? menuFolder?.parentId : book.entries[menu.id]?.folderId} onCancel={() => closeMenu(true)}
         onSubmit={value => menu.kind === 'folder' ? moveFolder(menu.id, value || undefined) : changeNote(menu.id, { folderId: value || undefined })} />
         : <NoteFolderForm key="name" label="Nome da pasta de notas" initial={menuFolder?.name} onCancel={() => closeMenu(true)}
-          onSubmit={value => saveFolderName(value, menu.mode === 'rename' ? menu.id : undefined)} />}
+          onSubmit={value => saveFolderName(value, menu.id)} />}
     </ActionMenu>}
   </div>;
 }

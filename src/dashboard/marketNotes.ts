@@ -11,7 +11,7 @@ export type NoteToolId = typeof NOTE_TOOL_GROUPS[number]['tools'][number];
 export const NOTE_TOOL_IDS = NOTE_TOOL_GROUPS.flatMap<NoteToolId>(group => group.tools);
 export type MarketNote = {
   title: string; text: string; html?: string; favorite?: boolean; folderId?: string;
-  createdOn?: string; flag?: WatchFlag; twoColumns?: boolean;
+  createdOn?: string; flag?: WatchFlag; twoColumns?: boolean; ticker?: string; pinned?: boolean;
 };
 export type NoteFolder = { id: string; name: string; parentId?: string; favorite?: boolean };
 export type NoteBook = { entries: Record<string, MarketNote>; folders: NoteFolder[] };
@@ -20,6 +20,10 @@ const exampleNotes: Record<string, MarketNote> = {
   'tale-of-tape': { title: 'Tale of tape', text: 'Tendência, volume e força relativa do ativo.', favorite: true },
   checklist: { title: 'Checklist', text: 'Revisar fundamentos, contexto técnico e risco.', favorite: true },
 };
+
+export function noteTicker(id: string, note?: MarketNote) {
+  return note?.ticker ?? (/^[A-Z0-9.-]{1,12}$/.test(id) ? id : undefined);
+}
 
 export const isExampleNote = (id: string) => Object.hasOwn(exampleNotes, id);
 
@@ -59,5 +63,7 @@ export function validNoteBook(value: unknown, validDate: (date: string) => boole
       (note.folderId === undefined || folderIds.has(note.folderId)) &&
       (note.createdOn === undefined || validDate(note.createdOn)) &&
       (note.flag === undefined || validFlag(note.flag)) &&
-      (note.twoColumns === undefined || typeof note.twoColumns === 'boolean'));
+      (note.twoColumns === undefined || typeof note.twoColumns === 'boolean') &&
+      (note.pinned === undefined || typeof note.pinned === 'boolean') &&
+      (note.ticker === undefined || typeof note.ticker === 'string' && /^[A-Z0-9.-]{1,12}$/.test(note.ticker)));
 }

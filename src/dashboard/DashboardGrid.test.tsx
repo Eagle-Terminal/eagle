@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { App } from '../App.tsx';
 import { initialWorkspace } from '../workspace.ts';
-import { DEMO_MARKET } from './marketData.ts';
+import { DEMO_MARKET, watchSymbolsFor } from './marketData.ts';
 import { APP_CATALOG } from './catalog.ts';
 import type { DashboardPanel, Workspace } from '../workspace.ts';
 
@@ -300,7 +300,7 @@ describe('grade do dashboard no Eagle', () => {
     async function action(title: string, label: string) {
       await click(byLabel(`Options for ${title}`));
       const items = [...byLabel(`Actions for ${title}`).querySelectorAll('[role=menuitem]')];
-      assert.deepEqual(items.map(item => item.textContent?.trim()), ['Pop up', 'Settings', 'Delete']);
+      assert.deepEqual(items.map(item => item.textContent?.trim()), ['Pop up', 'Settings', 'Tamanho', 'Delete']);
       return items.find(item => item.textContent?.trim() === label)!;
     }
 
@@ -429,8 +429,7 @@ describe('painéis de Markets', () => {
     await dispatch(noteFavorite, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     await click(keylessButton('Excluir', byLabel('Opções do favorito', notesPanel)));
     assert.doesNotMatch(byLabel('Favorites', notesPanel).textContent!, /Nota de abertura/);
-    await click(byLabel('Opções da nota ORBX · Nota de abertura', notesPanel));
-    await click(keylessButton('Criar pasta', byLabel('Opções da nota', notesPanel)));
+    await click(keylessButton('Criar pasta', notesPanel));
     await enterValue(byLabel('Nome da pasta de notas', notesPanel), 'Pesquisa de notas');
     await click(keylessButton('Salvar', byLabel('Criar pasta de notas', notesPanel)));
     await click(byLabel('Opções da nota ORBX · Nota de abertura', notesPanel));
@@ -461,7 +460,7 @@ describe('painéis de Markets', () => {
     await click(byLabel('Filtrar por cor da bandeira', notesPanel));
     const flagsMenu = byLabel('Filtro de cores das notas', notesPanel);
     assert.doesNotMatch(flagsMenu.textContent!, /Todas as cores/);
-    await click(keylessButton('✓ Todas as notas', flagsMenu));
+    await click(keylessButton('Todas as notas', flagsMenu));
     assert.equal(byLabel('Filtrar por cor da bandeira', notesPanel).getAttribute('data-flag'), null);
     await click(folderOptions);
     const folderMenu = byLabel('Opções da pasta', notesPanel);
@@ -471,8 +470,7 @@ describe('painéis de Markets', () => {
     await click(byLabel('Opções da pasta Pesquisa', notesPanel));
     await click(keylessButton('Adicionar aos Favorites', byLabel('Opções da pasta', notesPanel)));
     assert.match(byLabel('Favorites', notesPanel).textContent!, /📁Pesquisa/);
-    await click(byLabel('Opções da nota ORBX · Nota de abertura', notesPanel));
-    await click(keylessButton('Criar pasta', byLabel('Opções da nota', notesPanel)));
+    await click(keylessButton('Criar pasta', notesPanel));
     await enterValue(byLabel('Nome da pasta de notas', notesPanel), 'Arquivo');
     await click(keylessButton('Salvar', byLabel('Criar pasta de notas', notesPanel)));
     await click(byLabel('Opções da pasta Pesquisa', notesPanel));
@@ -497,11 +495,20 @@ describe('painéis de Markets', () => {
     assert.ok(customizeMenu.firstElementChild?.contains(searchMetrics));
     assert.ok(customizeMenu.lastElementChild?.classList.contains('action-menu-scroll'));
     await enterValue(searchMetrics, ' eps rating ');
-    assert.deepEqual([...customizeMenu.querySelectorAll('button')].map(button => button.textContent), ['EPS Rating']);
+    assert.deepEqual([...customizeMenu.querySelectorAll('[role="menuitemcheckbox"]')].map(button => button.textContent), ['EPS Rating']);
     await click(keylessButton('EPS Rating', customizeMenu));
     assert.ok(!fundamentals.querySelector('dt[title="EPS Rating"]'));
     assert.equal(keylessButton('EPS Rating', customizeMenu).getAttribute('aria-checked'), 'false');
     await key(searchMetrics, 'Escape');
+    await click(keylessButton('Customize', fundamentals));
+    const groups = byLabel('Customize Metrics', fundamentals);
+    const results = groups.querySelector('[role="group"][aria-label="Resultados"]')!;
+    await click(results.querySelector('button')!);
+    await click(keylessButton('Anual', results));
+    assert.ok(byLabel('Resultados anuais', fundamentals));
+    await click(keylessButton('Quarter', results));
+    assert.ok(byLabel('Resultados trimestrais', fundamentals));
+    await key(byLabel('Buscar métricas', groups), 'Escape');
 
     assert.ok(keylessButton('Favorites', grid));
     for (const name of ['S&P500', 'Nasdaq', 'Dow Jones']) assert.equal(byLabel(`0 ativos em ${name}`, grid).textContent, '0');
@@ -557,15 +564,15 @@ describe('painéis de Markets', () => {
     assert.equal(restoredTable.querySelector('col')?.getAttribute('style'), 'width: 76px;');
     await click(byLabel('Opções de Favorites', restored));
     const actions = byLabel('Opções da Watchlist', restored);
-    assert.deepEqual([...actions.querySelectorAll('button')].map(item => item.textContent), ['Editar watchlist', 'Screener', 'Share', 'Duplicate', 'Excluir watchlist']);
-    await click(keylessButton('Editar watchlist', actions));
+    assert.deepEqual([...actions.querySelectorAll('button')].map(item => item.textContent), ['Screener', 'Edit', 'Duplicate', 'Share', 'Excluir watchlist']);
+    await click(keylessButton('Edit', actions));
     const watchlistEditor = byLabel('Editar watchlist', restored);
     assert.equal(watchlistEditor.getAttribute('role'), 'dialog');
     assert.equal(byLabel('Opções de Favorites', restored).getAttribute('aria-expanded'), 'true');
     await enterValue(byLabel('Nome', watchlistEditor), 'Favoritas');
     await click(keylessButton('Salvar', watchlistEditor));
     await click(byLabel('Opções de Universe', restored));
-    await click(keylessButton('Editar folder', byLabel('Opções da Watchlist', restored)));
+    await click(keylessButton('Edit', byLabel('Opções da Watchlist', restored)));
     const folderEditor = byLabel('Editar folder', restored);
     assert.equal(folderEditor.getAttribute('role'), 'dialog');
     assert.equal(byLabel('Opções de Universe', restored).getAttribute('aria-expanded'), 'true');
@@ -574,7 +581,7 @@ describe('painéis de Markets', () => {
     assert.ok(keylessButton('Universo', restored));
     await click(byLabel('Opções de Favoritas', restored));
     await click(keylessButton('Screener', byLabel('Opções da Watchlist', restored)));
-    assert.match(restored.textContent!, /Screener/);
+    assert.equal(byLabel('Screener', restored).getAttribute('role'), 'dialog');
     await click(keylessButton('Novas ideias', restored));
     await click(keylessButton('ORBX', restored));
     const restoredNotes = byLabel('Notes', restored);
@@ -813,11 +820,11 @@ describe('painéis de Markets', () => {
       '<img alt="Foto" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l1sAAAAASUVORK5CYII=">' +
       '<img src="https://example.com/external.png">';
     await dispatch(first, new window.Event('input', { bubbles: true }));
-    assert.ok(![...notes.querySelectorAll('button')].some(button => button.textContent === 'Nova nota'));
+    assert.ok(![...notes.querySelectorAll('button')].some(button => button.textContent === 'New'));
     await click(byLabel('Ferramentas da nota', toolsBar));
     const toolsMenu = notes.querySelector('[role="menu"][aria-label="Ferramentas da nota"]')!;
     assert.deepEqual([...toolsMenu.querySelectorAll('.section-heading')].map(heading => heading.textContent), ['Texto', 'Listas', 'Layout', 'Inserir']);
-    await click(keylessButton('Nova nota', toolsMenu));
+    await click(keylessButton('New', toolsMenu));
     await enterValue(byLabel('Título da nota', notes), 'Abertura');
     await click(keylessButton('All', notes));
     assert.match(byLabel('Todas as notas', notes).textContent!, /Abertura/);
@@ -830,9 +837,9 @@ describe('painéis de Markets', () => {
     await click(byLabel('Filtrar por cor da bandeira', restored));
     const scopeMenu = byLabel('Tipo de nota', restored);
     assert.equal(scopeMenu.querySelectorAll('button').length, 3);
-    await click(keylessButton('○ Ativos individuais', scopeMenu));
+    await click(keylessButton('Ativos individuais', scopeMenu));
     assert.doesNotMatch(byLabel('Todas as notas', restored).textContent!, /Checklist/);
-    await click(keylessButton('○ Notas gerais', scopeMenu));
+    await click(keylessButton('Notas gerais', scopeMenu));
     assert.match(byLabel('Todas as notas', restored).textContent!, /Checklist/);
     await click(byLabel('Filtrar por cor da bandeira', restored));
     await enterValue(byLabel('Data da nota', restored), '2001-02-03');
@@ -848,6 +855,81 @@ describe('painéis de Markets', () => {
     assert.equal(saved.querySelectorAll('img').length, 1);
     assert.match(saved.querySelector('img')!.getAttribute('src')!, /^data:image\/png/);
     assert.equal((byLabel('Editar data da nota', restored) as HTMLInputElement).value, '2001-02-03');
+  });
+
+  it('grava várias notas do mesmo ativo, fixa notas e preserva a escolha de tamanho', async () => {
+    await render(<App />);
+    await click(byLabel('Abrir páginas e dashboards'));
+    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    const grid = byLabel('Painéis de Markets');
+    const notes = byLabel('Notes', grid);
+    await click(keylessButton('ORBX', byLabel('Ativos da Watchlist', grid)));
+    await click(keylessButton('Current', notes));
+    await enterValue(byLabel('Título da nota', notes), 'Primeira análise');
+    await click(byLabel('Ferramentas da nota', byLabel('Formatação da nota', notes)));
+    await click(keylessButton('New', notes));
+    await enterValue(byLabel('Título da nota', notes), 'Segunda análise');
+    await click(keylessButton('All', notes));
+    const list = byLabel('Todas as notas', notes);
+    assert.match(list.textContent!, /ORBX · Primeira análise/);
+    assert.match(list.textContent!, /ORBX · Segunda análise/);
+    await click(byLabel('Fixar nota ORBX · Segunda análise', list));
+    assert.equal(list.querySelector('strong')?.textContent, 'ORBX · Segunda análise');
+    await click(list.querySelector('.market-note-link')!);
+    assert.equal((byLabel('Título da nota', notes) as HTMLInputElement).value, 'Segunda análise');
+    await click(byLabel('Ferramentas da nota', byLabel('Formatação da nota', notes)));
+    assert.ok(![...notes.querySelectorAll('button')].some(button => button.textContent === 'New'));
+    await click(byLabel('Options for Notes', grid));
+    await click(keylessButton('Tamanho', byLabel('Actions for Notes', grid)));
+    await click(keylessButton('Maior', byLabel('Tamanho de Notes', grid)));
+    assert.equal(notes.getAttribute('data-large'), 'true');
+  });
+
+  it('configura um Screener com universo salvo e aplica fórmulas nas colunas', async () => {
+    await render(<App />);
+    await click(byLabel('Abrir páginas e dashboards'));
+    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    const grid = byLabel('Painéis de Markets');
+    await click(byLabel('Opções de S&P500', grid));
+    await click(keylessButton('Screener', byLabel('Opções da Watchlist', grid)));
+    await pointer(byLabel('Metrics', grid), 'pointerdown', 30, 30);
+    assert.equal(grid.querySelector('[aria-label="Configurar Screener"]'), null);
+    await click(byLabel('Opções de S&P500', grid));
+    await click(keylessButton('Screener', byLabel('Opções da Watchlist', grid)));
+    const reopened = byLabel('Configurar Screener', grid);
+    await enterValue(byLabel('Universo do screener', reopened), 'list:favorites');
+    await enterValue(byLabel('Nome da métrica própria', reopened), 'DISTANCIA');
+    await enterValue(byLabel('Fórmula da métrica própria', reopened), 'PRICE - MA200');
+    await click(keylessButton('Salvar métrica', reopened));
+    await enterValue(byLabel('Filtro do screener', reopened), 'DISTANCIA > 0 && ADR > 5');
+    await click(keylessButton('Aplicar', reopened));
+    const table = byLabel('Ativos da Watchlist', grid);
+    assert.deepEqual([...table.querySelectorAll('tbody th')].map(row => row.textContent), ['ORBX']);
+    const column = table.querySelector('thead [data-column="EPS"]');
+    if (!column) {
+      await click(byLabel('Adicionar coluna', grid));
+      await click(keylessButton('EPS', grid.querySelector('[role="menu"][aria-label="Adicionar coluna"]')!));
+    }
+    const eps = table.querySelector('thead [data-column="EPS"]')!;
+    await dispatch(eps, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    await click(keylessButton('Editar coluna', byLabel('Opções da coluna', grid)));
+    const editor = byLabel('Editar coluna', grid);
+    await enterValue(byLabel('Método da fórmula', editor), 'code');
+    await enterValue(byLabel('Fórmula da coluna', editor), 'return DISTANCIA;');
+    await click([...editor.querySelectorAll('label')].find(label => label.textContent === 'Add true/false')!.querySelector('input')!);
+    await enterValue(byLabel('Condição true/false', editor), 'ADR > 5');
+    await click(keylessButton('Salvar', editor));
+    assert.equal(table.querySelector('tbody [data-column="EPS"] .market-stock-value')?.textContent, '15,00');
+    assert.equal(table.querySelector('tbody [data-column="EPS"] [data-pass="true"]')?.textContent, '✓');
+
+    const target = { kind: 'list', id: 'universe-sp500' } as const;
+    const data = { ...DEMO_MARKET, customWatchMetrics: { DISTANCIA: 'PRICE - MA200' },
+      lists: DEMO_MARKET.lists.map(list => list.id === target.id ? { ...list,
+        screen: { source: { kind: 'list' as const, id: 'favorites' }, condition: 'DISTANCIA > 0 && ADR > 5' } } : list) };
+    assert.deepEqual(watchSymbolsFor(data, target), ['ORBX']);
+    assert.deepEqual(watchSymbolsFor({ ...data, watchMetrics: {
+      ORBX: { PRICE: 90, MA200: 100, ADR: 6 }, NRTX: { PRICE: 110, MA200: 100, ADR: 6 },
+    } }, target), ['NRTX']);
   });
 
   it('consulta a composição da watchlist por data sem usar cotações atuais', async () => {

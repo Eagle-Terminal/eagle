@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
+import { FlagIcon } from './dashboard/MarketFlags.tsx';
 import { ActionMenu, MoreActionsButton } from './ActionMenu.tsx';
 import { DeleteForm, NameForm } from './WorkspaceForms.tsx';
 import { dashboardIsPinned, hasName, isFixedDashboard } from './workspace.ts';
@@ -14,10 +15,6 @@ const dashboardActions = [
 ] as const;
 type MenuAction = typeof dashboardActions[number]['id'];
 type DashboardControl = { id: string; action: 'menu' | Exclude<MenuAction, 'separator'>; anchor: HTMLButtonElement };
-
-function PinIcon() {
-  return <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M8 3h8l-1 7 3 3v2H6v-2l3-3z" /><path className="pin-stem" d="M12 15v7" /></svg>;
-}
 
 function DashboardMenu({ item, anchor, onClose, onAction }: {
   item: LocatedDashboard; anchor: HTMLButtonElement; onClose: () => void; onAction: (action: MenuAction) => void;
@@ -94,8 +91,8 @@ function DashboardList({ state, dashboards, apply, sectionButton }: {
       <div className="dashboard-row">
         <button type="button" className="dashboard-link" title={item.folderName ? `${item.name} · ${item.folderName}` : item.name}
           aria-current={current ? 'page' : undefined} onClick={() => apply({ type: 'select-dashboard', id: item.id })}>{item.name}</button>
-        <button type="button" className="pin-button" aria-label={pinLabel} aria-pressed={pinned}
-          title={`${pinLabel} (${scope === 'folder' ? 'pasta' : 'lista geral'})`} onClick={() => apply({ type: 'toggle-dashboard', ...target, scope })}><PinIcon /></button>
+        <button type="button" className="pin-button dashboard-flag-button" aria-label={pinLabel} aria-pressed={pinned}
+          title={`${pinLabel} (${scope === 'folder' ? 'pasta' : 'lista geral'})`} onClick={() => apply({ type: 'toggle-dashboard', ...target, scope })}><FlagIcon /></button>
         {editable && <MoreActionsButton label={`Opções de ${item.name}`} expanded={menuOpen}
           onClick={event => setControl(menuOpen ? null : { id: item.id, action: 'menu', anchor: event.currentTarget })} />}
       </div>

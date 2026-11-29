@@ -82,8 +82,9 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
           const name = app?.name ?? panel.kind;
           const title = panel.title ?? name;
           const content = app ? `${title} em construção` : `App "${panel.kind}" indisponível`;
-          return <article key={panel.id} className="grid-panel" data-kind={panel.kind} aria-label={title} data-state={state} style={grid.position(rect)}>
-            <PanelHeader title={title} appName={name} content={content} move={grid.moveHandleProps(panel.id)}
+          return <article key={panel.id} className="grid-panel" data-kind={panel.kind} data-large={panel.large} aria-label={title} data-state={state} style={grid.position(rect)}>
+            <PanelHeader title={title} appName={name} content={content} move={grid.moveHandleProps(panel.id)} large={panel.large}
+              onSize={large => save(panels.map(item => item.id === panel.id ? { ...item, large: large ? true : undefined } : item))}
               settingsAction={panel.kind === 'watchlist' ? <button type="button" className="create-submit" onClick={() => {
                 void updateMarket(current => ({ ...current, treeOnRight: !current.treeOnRight }));
               }}>Mover menu para a {market.treeOnRight ? 'esquerda' : 'direita'}</button> : undefined}
@@ -94,7 +95,7 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
                 return title ? { ...rest, title } : rest;
               }))} />
             <div className="grid-panel-content">
-              {panel.kind === 'fundamentals' ? <FundamentalsPanel symbol={symbol} hidden={market.hiddenFundamentals ?? []} update={updateMarket} />
+              {panel.kind === 'fundamentals' ? <FundamentalsPanel symbol={symbol} annual={market.metricsAnnual === true} hidden={market.hiddenFundamentals ?? []} update={updateMarket} />
                 : panel.kind === 'notes' ? <NotesPanel symbol={symbol} data={market} selectSymbol={selectSymbol} update={updateMarket} />
                 : panel.kind === 'watchlist' ? <WatchlistPanel data={market} symbol={symbol} selectSymbol={selectSymbol} update={updateMarket} />
                 : <p className="grid-panel-placeholder">{panel.kind === 'chart' && symbol ? `${symbol} · Gráfico em breve` : content}</p>}

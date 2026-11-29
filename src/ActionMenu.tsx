@@ -70,11 +70,11 @@ export function ActionMenu({ anchor, point, alignEnd, menuRef, label, onClose, c
     function onScroll(event: Event) {
       if (event.target instanceof Node && event.target.contains(anchor)) onClose();
     }
-    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('scroll', onScroll, true);
     window.addEventListener('resize', onClose);
     return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('pointerdown', onPointerDown, true);
       document.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', onClose);
     };
