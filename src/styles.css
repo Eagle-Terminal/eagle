@@ -118,14 +118,18 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-metrics dt { min-width: 0; overflow: hidden; color: #b1b8c1; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .market-metrics dd { flex: none; font-size: 10px; margin: 0; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
 .market-fundamentals footer { margin-top: auto; padding: 5px 3px; border-top: 1px solid #262626; color: var(--muted); font-size: 10px; }
-.market-note-toolbar { justify-content: flex-start; }
+.market-note-toolbar { justify-content: flex-start; flex-wrap: wrap; }
+.market-note-toolbar input[type='color'] { width: 22px; height: 20px; padding: 1px 2px; }
+.market-note-toolbar svg { display: block; width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.4; }
+.market-note-toolbar button[aria-pressed='true'] { color: var(--gold); border-color: var(--gold); }
 .market-note-toolbar button { min-width: 22px; }
 .market-note-toolbar [data-format='bold'] { font-weight: 700; }
 .market-note-toolbar [data-format='italic'] { font-style: italic; }
 .market-note-toolbar [data-format='underline'] { text-decoration: underline; }
 .market-note-filters { flex-wrap: wrap; }
 .market-note-filters input[type='date'] { width: 105px; color-scheme: dark; }
-.market-note-filters select { min-width: 0; }
+.market-note-flag-filter { display: inline-flex; align-items: center; gap: 4px; }
+.market-note-flag { display: grid; flex: none; width: 22px; height: 20px; place-items: center; padding: 0; border: 0; color: #7e7e7e; background: transparent; }
 .market-note-folders { flex: none; border-bottom: 1px solid #242424; }
 .market-note-branch > .market-note-branch { padding-left: 9px; }
 .market-note-folder-icon { flex: none; margin-right: 4px; filter: grayscale(1); }
@@ -147,10 +151,15 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 }
 .market-note-heading { display: flex; align-items: center; gap: 6px; margin: 5px 7px 0; border-bottom: 1px solid #242424; }
 .market-note-heading strong { color: var(--gold); }
+.market-note-date { width: 104px; color-scheme: dark; color: var(--text); background: #111; border: 1px solid #373737; font: inherit; }
 .market-note-title { flex: 1; padding: 4px 2px; min-width: 0; border: 0; color: var(--text); background: transparent; font: 600 12px Inter, Arial, sans-serif; }
 .market-note-editor { flex: 1; min-height: 50px; padding: 6px 8px; white-space: pre-wrap; overflow-wrap: anywhere; outline: none; }
 .market-note-editor:empty::before { content: attr(data-placeholder); color: var(--muted); pointer-events: none; }
 .market-note-editor p { margin: 0; }
+.market-note-editor :is(ol, ul) { margin: 3px 0; padding-inline-start: 20px; }
+.market-note-editor ul[data-checklist] { list-style-type: '✓  '; }
+.market-note-editor img { max-width: 100%; height: auto; break-inside: avoid; }
+.market-note-editor[data-two-columns] { column-count: 2; column-gap: 14px; column-rule: 1px solid #242424; }
 .market-popup-editor select { min-width: 0; color: inherit; background: #111; border: 1px solid #373737; font: inherit; }
 .market-watchlist { --watch-tree-track: min(174px, max(0px, calc(100% - 164px))); display: grid; grid-template-columns: var(--watch-tree-track) 9px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: 100%; }
 .market-watchlist[data-tree-collapsed] { --watch-tree-track: 0px; }
@@ -244,6 +253,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-watchlist [data-flag='green'] { --flag-color: #60db9a; }
 .market-watchlist [data-flag='blue'] { --flag-color: #6daafb; }
 .market-flag-button[data-flag], .market-flag-palette button[data-flag] { color: var(--flag-color); }
+.market-note-filters .market-flag-button[data-flag] { color: var(--flag-color); }
 .market-flag-button[data-flag] svg, .market-flag-palette svg { fill: currentColor; }
 .market-flag-palette { display: flex; gap: 2px; justify-content: center; padding: 1px; }
 .market-flag-palette button[role] { display: grid; width: 25px; height: 25px; place-items: center; padding: 0; }

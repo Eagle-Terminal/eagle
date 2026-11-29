@@ -419,7 +419,7 @@ describe('painéis de Markets', () => {
     const note = byLabel('Anotações deste ativo', grid);
     note.textContent = 'Nota de teste';
     await dispatch(note, new window.Event('input', { bubbles: true }));
-    for (const name of ['All', 'Current', 'Tale of tape', 'Checklist']) assert.ok(keylessButton(name, notesPanel));
+    for (const name of ['All', 'Current', 'General', 'Tale of tape', 'Checklist']) assert.ok(keylessButton(name, notesPanel));
     await enterValue(byLabel('Título da nota', notesPanel), 'Nota de abertura');
     await click(keylessButton('All', notesPanel));
     assert.equal(notesPanel.querySelector('[contenteditable]'), null);
@@ -443,17 +443,23 @@ describe('painéis de Markets', () => {
     const noteList = byLabel('Todas as notas', notesPanel);
     assert.equal(noteList.querySelectorAll('.market-note-row').length, 1);
     const dateFilter = byLabel('Data da nota', notesPanel) as HTMLInputElement;
+    const todayForNotes = dateFilter.value;
+    assert.match(todayForNotes, /^\d{4}-\d{2}-\d{2}$/);
     await enterValue(dateFilter, '2000-01-01');
     assert.equal(noteList.querySelectorAll('.market-note-row').length, 0);
-    await enterValue(dateFilter, dateFilter.max);
+    await enterValue(dateFilter, todayForNotes);
     assert.equal(noteList.querySelectorAll('.market-note-row').length, 1);
     await enterValue(dateFilter, '');
     await click(keylessButton('All', notesPanel));
-    await enterValue(byLabel('Ativo da nota', notesPanel), 'ORBX');
+    await click(byLabel('Bandeira da nota ORBX · Nota de abertura', notesPanel));
+    await click(byLabel('Vermelho', byLabel('Cor da bandeira da nota', notesPanel)));
+    await click(byLabel('Filtrar por cor da bandeira', notesPanel));
+    await click(byLabel('Vermelho', byLabel('Filtro de cores das notas', notesPanel)));
     const row = noteList.querySelector('.market-note-row')!;
     assert.equal(noteList.querySelectorAll('.market-note-row').length, 1);
     assert.equal(row.lastElementChild?.getAttribute('aria-label'), 'Opções da nota ORBX · Nota de abertura');
-    await enterValue(byLabel('Ativo da nota', notesPanel), '');
+    await click(byLabel('Filtrar por cor da bandeira', notesPanel));
+    await click(keylessButton('Todas as cores', byLabel('Filtro de cores das notas', notesPanel)));
     await click(folderOptions);
     const folderMenu = byLabel('Opções da pasta', notesPanel);
     await click(keylessButton('Renomear pasta', folderMenu));
@@ -479,8 +485,11 @@ describe('painéis de Markets', () => {
     assert.match(byLabel('Informações da empresa', fundamentals).textContent!, /satélites/);
     await click(keylessButton('CEO', fundamentals));
     assert.match(byLabel('Informações da empresa', fundamentals).textContent!, /Clara Mendes/);
+    setBox(fundamentals, 220, 400);
     await click(keylessButton('Customize', fundamentals));
-    await click(keylessButton('✓ EPS Rating', byLabel('Customize fundamentos', fundamentals)));
+    const customizeMenu = byLabel('Customize fundamentos', fundamentals) as HTMLDivElement;
+    assert.match(customizeMenu.style.maxHeight, /200px/);
+    await click(keylessButton('✓ EPS Rating', customizeMenu));
     assert.ok(!fundamentals.querySelector('dt[title="EPS Rating"]'));
     await key(keylessButton('□ EPS Rating', byLabel('Customize fundamentos', fundamentals)), 'Escape');
 
@@ -754,6 +763,50 @@ describe('painéis de Markets', () => {
     const copies = data.lists.filter(list => list.folderId === copy.id);
     assert.deepEqual(copies.map(list => [list.name, list.symbols]), originals.map(list => [list.name, list.symbols]));
     assert.ok(copies.every(list => originals.every(original => list.id !== original.id)));
+  });
+
+  it('cria notas gerais independentes, guarda data e formatação e abre All no dia atual', async () => {
+    const view = await render(<App />);
+    await click(byLabel('Abrir páginas e dashboards'));
+    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    const notes = byLabel('Notes', byLabel('Painéis de Markets'));
+    const today = (byLabel('Data da nota', notes) as HTMLInputElement).value;
+    assert.notEqual(today, '');
+    await click(keylessButton('General', notes));
+    const title = byLabel('Título da nota', notes) as HTMLInputElement;
+    assert.equal(title.placeholder, 'Título');
+    assert.equal(notes.querySelector('.market-note-heading strong'), null);
+    await enterValue(byLabel('Editar data da nota', notes), '2001-02-03');
+    await click(byLabel('Duas colunas', notes));
+    await enterValue(title, 'Preparação');
+    const first = byLabel('Conteúdo da nota', notes);
+    first.innerHTML = '<ol><li style="color: rgb(255, 0, 0); text-align: center">Revisar</li></ol>' +
+      '<ul data-checklist><li>Abrir lista</li></ul>' +
+      '<img alt="Foto" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l1sAAAAASUVORK5CYII=">' +
+      '<img src="https://example.com/external.png">';
+    await dispatch(first, new window.Event('input', { bubbles: true }));
+    await click(keylessButton('Nova nota', notes));
+    await enterValue(byLabel('Título da nota', notes), 'Abertura');
+    await click(keylessButton('All', notes));
+    assert.match(byLabel('Todas as notas', notes).textContent!, /Abertura/);
+    assert.doesNotMatch(byLabel('Todas as notas', notes).textContent!, /Preparação/);
+    await view.unmount();
+
+    await render(<App />);
+    const restored = byLabel('Notes', byLabel('Painéis de Markets'));
+    assert.equal((byLabel('Data da nota', restored) as HTMLInputElement).value, today);
+    await enterValue(byLabel('Data da nota', restored), '2001-02-03');
+    const list = byLabel('Todas as notas', restored);
+    await click(list.querySelector('.market-note-link')!);
+    const saved = byLabel('Conteúdo da nota', restored);
+    assert.equal(saved.getAttribute('data-two-columns'), 'true');
+    const listItem = saved.querySelector('ol li') as HTMLElement;
+    assert.equal(listItem.style.color, 'rgb(255, 0, 0)');
+    assert.equal(listItem.style.textAlign, 'center');
+    assert.ok(saved.querySelector('ul[data-checklist] li'));
+    assert.equal(saved.querySelectorAll('img').length, 1);
+    assert.match(saved.querySelector('img')!.getAttribute('src')!, /^data:image\/png/);
+    assert.equal((byLabel('Editar data da nota', restored) as HTMLInputElement).value, '2001-02-03');
   });
 
   it('consulta a composição da watchlist por data sem usar cotações atuais', async () => {

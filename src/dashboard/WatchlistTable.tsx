@@ -2,11 +2,12 @@ import { useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
 import { ActionMenu, contextMenuHandlers } from '../ActionMenu.tsx';
 import {
-  WATCH_FLAGS, WATCH_FLAG_IDS, setWatchFlag, watchValue, sortWatchSymbols, DEFAULT_WATCH_COLUMNS, MAX_WATCH_COLUMN_WIDTH, MIN_WATCH_COLUMN_WIDTH, WATCH_COLUMN_IDS, WATCH_COLUMNS, moveWatchItem, isNumericWatchColumn,
+  WATCH_FLAGS, setWatchFlag, watchValue, sortWatchSymbols, DEFAULT_WATCH_COLUMNS, MAX_WATCH_COLUMN_WIDTH, MIN_WATCH_COLUMN_WIDTH, WATCH_COLUMN_IDS, WATCH_COLUMNS, moveWatchItem, isNumericWatchColumn,
 } from './marketData.ts';
 import type { MarketData, WatchColumn, WatchColumnId, WatchList, WatchSort } from './marketData.ts';
 import type { UpdateMarket } from './MarketPanels.tsx';
 import { useWatchDrag } from './watchDrag.ts';
+import { FlagIcon, FlagPalette } from './MarketFlags.tsx';
 import { WatchlistScrollbar } from './WatchlistScrollbar.tsx';
 
 const percent = new Intl.NumberFormat('pt-BR', { style: 'percent', minimumFractionDigits: 2, signDisplay: 'exceptZero' });
@@ -217,11 +218,10 @@ export function WatchlistTable({ list, symbols, flags, historical, selected, sel
       }}>Excluir coluna</button>
     </ActionMenu>}
     {flagMenu && <ActionMenu anchor={flagMenu.anchor} alignEnd label="Cores da bandeira" onClose={() => setFlagMenu(null)}>
-      <div className="market-flag-palette">
-        {WATCH_FLAG_IDS.map(flag => <button type="button" key={flag} role="menuitemradio" aria-label={WATCH_FLAGS[flag].label}
-          aria-checked={flags?.[flagMenu.symbol] === flag} title={WATCH_FLAGS[flag].label} data-flag={flag} tabIndex={-1}
-          onClick={() => { void update(current => setWatchFlag(current, flagMenu.symbol, flag)); setFlagMenu(null); }}><FlagIcon /></button>)}
-      </div>
+      <FlagPalette value={flags?.[flagMenu.symbol]} onSelect={flag => {
+        void update(current => setWatchFlag(current, flagMenu.symbol, flag));
+        setFlagMenu(null);
+      }} />
       {flags?.[flagMenu.symbol] && <button type="button" role="menuitem" tabIndex={-1}
         onClick={() => { void update(current => setWatchFlag(current, flagMenu.symbol, undefined)); setFlagMenu(null); }}>Remover cor</button>}
     </ActionMenu>}
@@ -237,10 +237,6 @@ export function WatchlistTable({ list, symbols, flags, historical, selected, sel
     </div>
     <WatchlistScrollbar viewport={viewport} contentWidth={width} />
   </>;
-}
-
-function FlagIcon() {
-  return <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 14V2m0 1h9l-2 3 2 3H3" /></svg>;
 }
 
 function ColumnEditor({ column, onSave, onClose }: { column: WatchColumn; onSave: (appearance: ColumnAppearance) => void; onClose: () => void }) {

@@ -15,7 +15,7 @@ const quarterly = ['Q3 2026', 'Q2 2026', 'Q1 2026', 'Q4 2025', 'Q3 2025', 'Q2 20
 const number = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
 
 export function FundamentalsPanel({ symbol, hidden, update }: { symbol: string | null; hidden: string[]; update: UpdateMarket }) {
-  const [customize, setCustomize] = useState<HTMLButtonElement | null>(null);
+  const [customize, setCustomize] = useState<{ anchor: HTMLButtonElement; maxHeight: number } | null>(null);
   const stock = symbol ? marketStock(symbol) : undefined;
   const values = stock ? [
     [stock.rating, stock.rating - 4, stock.rating + 3, stock.rating - 6, stock.rating - 8, stock.rating + 1, 'B', 'A',
@@ -26,10 +26,14 @@ export function FundamentalsPanel({ symbol, hidden, update }: { symbol: string |
   return <div className="market-fundamentals">
     <div className="fundamentals-tools">
       <button type="button" className="folder-link" aria-haspopup="menu" aria-expanded={Boolean(customize)}
-        onClick={event => setCustomize(customize ? null : event.currentTarget)}>Customize</button>
+        onClick={event => {
+          const anchor = event.currentTarget;
+          const panelHeight = anchor.closest('.grid-panel')?.getBoundingClientRect().height || 320;
+          setCustomize(customize ? null : { anchor, maxHeight: Math.max(36, Math.round(panelHeight / 2)) });
+        }}>Customize</button>
       <CompanyProfile key={symbol} symbol={symbol} />
     </div>
-    {customize && <ActionMenu anchor={customize} label="Customize fundamentos" onClose={() => setCustomize(null)}>
+    {customize && <ActionMenu anchor={customize.anchor} maxHeight={customize.maxHeight} label="Customize fundamentos" onClose={() => setCustomize(null)}>
       {['Resultados trimestrais', ...metrics.flat()].map(label => <button key={label} type="button" role="menuitemcheckbox"
         aria-checked={!hidden.includes(label)} tabIndex={-1} onClick={() => void update(current => {
           const saved = current.hiddenFundamentals ?? [];

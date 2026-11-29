@@ -1,4 +1,10 @@
-export type MarketNote = { title: string; text: string; html?: string; favorite?: boolean; folderId?: string; createdOn?: string };
+import type { WatchFlag } from './marketData.ts';
+
+export const MAX_NOTE_HTML_LENGTH = 360_000;
+export type MarketNote = {
+  title: string; text: string; html?: string; favorite?: boolean; folderId?: string;
+  createdOn?: string; flag?: WatchFlag; twoColumns?: boolean;
+};
 export type NoteFolder = { id: string; name: string; parentId?: string; favorite?: boolean };
 export type NoteBook = { entries: Record<string, MarketNote>; folders: NoteFolder[] };
 
@@ -26,7 +32,7 @@ export function canMoveNoteFolder(folders: NoteFolder[], id: string, parentId?: 
   return true;
 }
 
-export function validNoteBook(value: unknown, validDate: (date: string) => boolean): value is NoteBook {
+export function validNoteBook(value: unknown, validDate: (date: string) => boolean, validFlag: (flag: WatchFlag) => boolean): value is NoteBook {
   if (!value || typeof value !== 'object') return false;
   const { entries, folders } = value as NoteBook;
   if (!Array.isArray(folders) || folders.length > 100 || !folders.every(folder => folder &&
@@ -38,8 +44,10 @@ export function validNoteBook(value: unknown, validDate: (date: string) => boole
   return folders.length === folderIds.size && folders.every(folder => canMoveNoteFolder(folders, folder.id, folder.parentId)) && !!entries && typeof entries === 'object' && !Array.isArray(entries) &&
     Object.entries(entries).every(([id, note]) => /^[a-zA-Z0-9.-]{1,80}$/.test(id) && note &&
       typeof note.title === 'string' && note.title.length <= 120 && typeof note.text === 'string' && note.text.length <= 5000 &&
-      (note.html === undefined || typeof note.html === 'string' && note.html.length <= 40000) &&
+      (note.html === undefined || typeof note.html === 'string' && note.html.length <= MAX_NOTE_HTML_LENGTH) &&
       (note.favorite === undefined || typeof note.favorite === 'boolean') &&
       (note.folderId === undefined || folderIds.has(note.folderId)) &&
-      (note.createdOn === undefined || validDate(note.createdOn)));
+      (note.createdOn === undefined || validDate(note.createdOn)) &&
+      (note.flag === undefined || validFlag(note.flag)) &&
+      (note.twoColumns === undefined || typeof note.twoColumns === 'boolean'));
 }

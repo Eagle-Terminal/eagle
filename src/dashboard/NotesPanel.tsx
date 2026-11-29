@@ -1,15 +1,17 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { ActionMenu, MoreActionsButton, contextMenuHandlers } from '../ActionMenu.tsx';
 import type { MenuAnchor } from '../ActionMenu.tsx';
 import { DeleteForm } from '../WorkspaceForms.tsx';
-import type { DropSide, MarketData } from './marketData.ts';
-import { moveWatchItem, validTicker, watchLocalDate } from './marketData.ts';
+import type { DropSide, MarketData, WatchFlag } from './marketData.ts';
+import { moveWatchItem, validTicker, watchLocalDate, WATCH_FLAGS } from './marketData.ts';
 import { normalizeSearch } from './SearchField.tsx';
 import type { UpdateMarket } from './MarketPanels.tsx';
 import { canMoveNoteFolder, readNoteBook } from './marketNotes.ts';
 import type { MarketNote, NoteBook, NoteFolder } from './marketNotes.ts';
 import { useWatchDrag } from './watchDrag.ts';
+import { FlagIcon, FlagPalette } from './MarketFlags.tsx';
+import { NoteEditor } from './NoteEditor.tsx';
 
 const emptyNote: MarketNote = { title: '', text: '' };
 type ItemKind = 'note' | 'folder';
@@ -28,17 +30,19 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
   const book = readNoteBook(data.noteBook, data.notes);
   const [view, setView] = useState('all');
   const [folder, setFolder] = useState<string>();
-  const [date, setDate] = useState('');
-  const [ticker, setTicker] = useState('');
+  const [generalId, setGeneralId] = useState<string>();
+  const [date, setDate] = useState(watchLocalDate);
+  const [flagFilter, setFlagFilter] = useState<WatchFlag>();
+  const [flagMenu, setFlagMenu] = useState<{ anchor: HTMLButtonElement; id?: string }>();
   const [menu, setMenu] = useState<NotesMenu>();
   const [favoriteMenu, setFavoriteMenu] = useState<MenuAnchor & { id: string; kind: ItemKind }>();
   const drag = useWatchDrag();
-  const activeView = view === 'current' || Object.hasOwn(book.entries, view) ? view : 'all';
-  const activeId = activeView === 'all' ? null : activeView === 'current' ? symbol : activeView;
+  const activeView = view === 'current' || view === 'new-general' || Object.hasOwn(book.entries, view) ? view : 'all';
+  const activeId = activeView === 'all' ? null : activeView === 'current' ? symbol : activeView === 'new-general' ? generalId : activeView;
   const entries = Object.entries(book.entries);
-  const tickers = entries.map(([id]) => id).filter(validTicker).sort();
-  const noteRows = entries.filter(([id, note]) => (!folder || note.folderId === folder) &&
-    (!date || note.createdOn === date) && (!ticker || id === ticker));
+  const noteRows = entries.filter(([, note]) => (!folder || note.folderId === folder) &&
+    (!date || note.createdOn === date) && (!flagFilter || note.flag === flagFilter));
+  const menuFlag = flagMenu?.id ? book.entries[flagMenu.id]?.flag : flagFilter;
   const menuFolder = menu?.kind === 'folder' ? book.folders.find(item => item.id === menu.id) : undefined;
 
   function changeBook(change: (current: NoteBook) => NoteBook) {
@@ -56,7 +60,7 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
       if (Object.entries(fields).every(([key, value]) => previous[key as keyof MarketNote] === value)) return current;
       const next = { ...previous, ...fields };
       const entries = { ...current.entries };
-      if (next.title.trim() || next.text.trim() || next.favorite || next.folderId) entries[id] = next;
+      if (next.title.trim() || next.text.trim() || next.html || next.favorite || next.folderId || next.flag) entries[id] = next;
       else delete entries[id];
       return { ...current, entries };
     });
@@ -142,7 +146,7 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
   }
 
   const shortcuts: { id: string; name: string; kind?: ItemKind }[] = [
-    { id: 'all', name: 'All' }, { id: 'current', name: 'Current' },
+    { id: 'all', name: 'All' }, { id: 'current', name: 'Current' }, { id: 'new-general', name: 'General' },
     ...entries.filter(([, note]) => note.favorite).map(([id, note]) => ({ id, name: nameOf(id, note), kind: 'note' as const })),
     ...book.folders.filter(item => item.favorite).map(item => ({ id: item.id, name: item.name, kind: 'folder' as const })),
   ];
@@ -157,6 +161,7 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
             title={id === 'current' ? 'Current asset' : name} aria-pressed={selected}
             {...(kind ? contextMenuHandlers(anchor => setFavoriteMenu({ ...anchor, id, kind })) : {})}
             onClick={() => {
+              if (id === 'new-general' && !generalId) setGeneralId(`note-${crypto.randomUUID()}`);
               setFolder(kind === 'folder' ? id : undefined);
               openNote(kind === 'folder' ? 'all' : id, false);
             }}>{kind === 'folder' && <FolderIcon />}{name}</button>
@@ -165,12 +170,13 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
     </div>
     {activeView === 'all' && <>
       <div className="market-tools market-note-filters" role="group" aria-label="Filtros de notas">
-        <input type="date" aria-label="Data da nota" title="Filtrar pela data de criação" value={date} max={watchLocalDate()}
+        <input type="date" aria-label="Data da nota" title="Filtrar pela data da nota" value={date}
           onChange={event => setDate(event.target.value)} />
-        <select aria-label="Ativo da nota" value={ticker} onChange={event => setTicker(event.target.value)}>
-          <option value="">Todos os ativos</option>
-          {tickers.map(id => <option key={id} value={id}>{id}</option>)}
-        </select>
+        <button type="button" aria-label="Filtrar por cor da bandeira" aria-haspopup="menu" aria-expanded={Boolean(flagMenu && !flagMenu.id)}
+          className="market-flag-button market-note-flag-filter" data-flag={flagFilter}
+          onClick={event => setFlagMenu(flagMenu && !flagMenu.id ? undefined : { anchor: event.currentTarget })}>
+          <FlagIcon />{flagFilter ? WATCH_FLAGS[flagFilter].label : 'Todas as cores'}
+        </button>
       </div>
       {!!book.folders.length && <div className="market-note-folders" aria-label="Pastas de notas">{renderFolders()}</div>}
       {drag.source && <div className="market-note-drop-root"
@@ -185,13 +191,34 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
             <button type="button" className="market-note-link" onClick={() => openNote(id, true)}>
               <strong>{nameOf(id, note)}</strong><span>{note.text}</span>
             </button>
+            <button type="button" className="market-flag-button market-note-flag" data-flag={note.flag}
+              aria-label={`Bandeira da nota ${nameOf(id, note)}`} title={note.flag ? WATCH_FLAGS[note.flag].label : 'Bandeira da nota'}
+              aria-haspopup="menu" aria-expanded={flagMenu?.id === id} onClick={event => setFlagMenu(flagMenu?.id === id ? undefined : {
+                anchor: event.currentTarget, id,
+              })}><FlagIcon /></button>
             {options('note', id, nameOf(id, note))}
           </div>)}
       </div>
     </>}
+    {activeView === 'new-general' && <div className="market-tools market-note-general-tools">
+      <button type="button" onClick={() => setGeneralId(`note-${crypto.randomUUID()}`)}>Nova nota</button>
+    </div>}
     {activeView === 'current' && !activeId && <p className="empty-list">Select an asset in the Watchlist.</p>}
-    {activeId && <NoteEditor key={activeId} id={activeId} note={book.entries[activeId] ?? emptyNote}
+    {activeId && <NoteEditor key={activeId} id={activeId} note={book.entries[activeId] ?? emptyNote} saved={Object.hasOwn(book.entries, activeId)}
       onEdit={fields => changeNote(activeId, fields)} />}
+    {flagMenu && <ActionMenu anchor={flagMenu.anchor} alignEnd label={flagMenu.id ? 'Cor da bandeira da nota' : 'Filtro de cores das notas'}
+      onClose={() => setFlagMenu(undefined)}>
+      <FlagPalette value={menuFlag} onSelect={flag => {
+        if (flagMenu.id) void changeNote(flagMenu.id, { flag });
+        else setFlagFilter(flag);
+        setFlagMenu(undefined);
+      }} />
+      {menuFlag && <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+        if (flagMenu.id) void changeNote(flagMenu.id, { flag: undefined });
+        else setFlagFilter(undefined);
+        setFlagMenu(undefined);
+      }}>{flagMenu.id ? 'Remover cor' : 'Todas as cores'}</button>}
+    </ActionMenu>}
     {favoriteMenu && <ActionMenu anchor={favoriteMenu.anchor} point={favoriteMenu.point} alignEnd label="Opções do favorito" onClose={() => setFavoriteMenu(undefined)}>
       <button type="button" role="menuitem" className="menu-delete" tabIndex={-1} onClick={() => {
         if (favoriteMenu.kind === 'folder') void changeFolder(favoriteMenu.id, { favorite: false });
@@ -264,110 +291,4 @@ function NoteFolderForm({ label, folders, initial = '', onSubmit, onCancel }: {
       <button type="button" onClick={onCancel}>Cancelar</button>
     </div>
   </form>;
-}
-
-const formatting = [
-  { label: 'Negrito', text: 'B', command: 'bold' },
-  { label: 'Itálico', text: 'I', command: 'italic' },
-  { label: 'Sublinhado', text: 'U', command: 'underline' },
-  { label: 'Reduzir fonte', text: 'A−', command: 'fontSize', value: '2' },
-  { label: 'Aumentar fonte', text: 'A+', command: 'fontSize', value: '5' },
-];
-
-function NoteEditor({ id, note, onEdit }: { id: string; note: MarketNote; onEdit: (fields: Partial<MarketNote>) => Promise<boolean> }) {
-  const editor = useRef<HTMLDivElement>(null);
-  const lastInput = useRef<Partial<MarketNote>>(undefined);
-  const pendingBodySaves = useRef(0);
-  const [draftTitle, setDraftTitle] = useState<string>();
-  const titleRevision = useRef(0);
-  const selection = useRef<Range | null>(null);
-
-  useLayoutEffect(() => {
-    const element = editor.current;
-    if (!element || pendingBodySaves.current || (lastInput.current && note.text === lastInput.current.text && note.html === lastInput.current.html)) return;
-    lastInput.current = undefined;
-    if (note.html) element.innerHTML = cleanNoteHtml(note.html);
-    else element.textContent = note.text;
-  }, [note.html, note.text]);
-
-  function saveBody(element: HTMLDivElement) {
-    const text = element.innerText ?? element.textContent ?? '';
-    const html = cleanNoteHtml(element.innerHTML);
-    const body = text.trim() ? text.slice(0, 5000) : '';
-    const withinLimit = text.length <= 5000 && html.length <= 40000;
-    const fields = { text: body, html: body && withinLimit ? html : undefined };
-    if (!withinLimit) element.textContent = body;
-    if (lastInput.current?.text === fields.text && lastInput.current?.html === fields.html) return;
-    lastInput.current = fields;
-    pendingBodySaves.current++;
-    void onEdit(fields).finally(() => { pendingBodySaves.current--; });
-  }
-
-  function format(command: string, value?: string) {
-    const element = editor.current;
-    if (!element) return;
-    element.focus({ preventScroll: true });
-    const current = document.getSelection();
-    if (selection.current && element.contains(selection.current.commonAncestorContainer)) {
-      current?.removeAllRanges();
-      current?.addRange(selection.current);
-    }
-    document.execCommand(command, false, value);
-    saveBody(element);
-  }
-
-  return <>
-    <div className="market-tools market-note-toolbar" role="group" aria-label="Formatação da nota">
-      {formatting.map(({ label, text, command, value }) => <button key={label} type="button" aria-label={label} title={label}
-        data-format={command} onPointerDown={event => event.preventDefault()} onClick={() => format(command, value)}>{text}</button>)}
-    </div>
-    <div className="market-note-heading">
-      {validTicker(id) && <strong>{id}</strong>}
-      <input className="market-note-title" type="text" aria-label="Título da nota" placeholder="Título (opcional)" maxLength={120}
-        value={draftTitle ?? note.title} onChange={async event => {
-          const title = event.currentTarget.value;
-          const revision = ++titleRevision.current;
-          setDraftTitle(title);
-          await onEdit({ title });
-          if (titleRevision.current === revision) setDraftTitle(undefined);
-        }} />
-    </div>
-    <div ref={editor} className="market-note-editor" contentEditable suppressContentEditableWarning={true}
-      role="textbox" aria-multiline="true" aria-label="Anotações deste ativo" data-placeholder="Escreva uma nota…"
-      onInput={event => saveBody(event.currentTarget)} onBlur={event => {
-        const range = document.getSelection();
-        selection.current = range?.rangeCount && event.currentTarget.contains(range.getRangeAt(0).commonAncestorContainer)
-          ? range.getRangeAt(0).cloneRange() : null;
-      }} onPaste={event => {
-        event.preventDefault();
-        document.execCommand('insertText', false, event.clipboardData.getData('text/plain'));
-        if (editor.current) saveBody(editor.current);
-      }} onDrop={event => event.preventDefault()} />
-  </>;
-}
-
-const noteTags = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'DIV', 'P', 'BR', 'FONT']);
-
-function cleanNoteHtml(html: string) {
-  const input = document.createElement('template');
-  input.innerHTML = html;
-  const output = document.createElement('div');
-
-  function copy(node: Node, parent: HTMLElement, depth = 0) {
-    if (depth >= 60) { parent.append(node.textContent ?? ''); return; }
-    if (node.nodeType === Node.TEXT_NODE) { parent.append(node.textContent ?? ''); return; }
-    if (!(node instanceof Element)) return;
-    if (noteTags.has(node.tagName)) {
-      const child = document.createElement(node.tagName.toLowerCase());
-      const size = node.tagName === 'FONT' ? node.getAttribute('size') : null;
-      if (size && /^[1-7]$/.test(size)) child.setAttribute('size', size);
-      for (const entry of node.childNodes) copy(entry, child, depth + 1);
-      parent.append(child);
-    } else if (!['SCRIPT', 'STYLE'].includes(node.tagName)) {
-      for (const entry of node.childNodes) copy(entry, parent, depth + 1);
-    }
-  }
-
-  for (const child of input.content.childNodes) copy(child, output);
-  return output.innerHTML;
 }
