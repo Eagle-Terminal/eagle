@@ -300,13 +300,13 @@ describe('grade do dashboard no Eagle', () => {
     async function action(title: string, label: string) {
       await click(byLabel(`Options for ${title}`));
       const items = [...byLabel(`Actions for ${title}`).querySelectorAll('[role=menuitem]')];
-      assert.deepEqual(items.map(item => item.textContent?.trim()), ['POP UP', 'Settings', 'Delete']);
+      assert.deepEqual(items.map(item => item.textContent?.trim()), ['Pop up', 'Settings', 'Delete']);
       return items.find(item => item.textContent?.trim() === label)!;
     }
 
     const popupDocument = document.implementation.createHTMLDocument();
     const popUp = t.mock.method(window, 'open', () => ({ document: popupDocument, opener: window }));
-    await click(await action('Chart', 'POP UP'));
+    await click(await action('Chart', 'Pop up'));
     assert.equal(popUp.mock.callCount(), 1);
     assert.equal(popupDocument.title, 'Chart');
     assert.equal(popupDocument.querySelector('p')?.textContent, 'Chart em construção');
@@ -467,7 +467,7 @@ describe('painéis de Markets', () => {
     assert.equal(restoredTable.querySelector('col')?.getAttribute('style'), 'width: 76px;');
     await click(byLabel('Opções de Favorites', restored));
     const actions = byLabel('Opções da Watchlist', restored);
-    assert.deepEqual([...actions.querySelectorAll('button')].map(item => item.textContent), ['Editar watchlist', 'Screener', 'Share', 'Excluir watchlist']);
+    assert.deepEqual([...actions.querySelectorAll('button')].map(item => item.textContent), ['Editar watchlist', 'Screener', 'Share', 'Duplicate', 'Excluir watchlist']);
     await click(keylessButton('Screener', actions));
     assert.match(restored.textContent!, /Screener/);
     await click(keylessButton('Novas ideias', restored));
@@ -484,9 +484,16 @@ describe('painéis de Markets', () => {
     const day = table.querySelector('thead [data-column="%D"]')!;
     await dispatch(day, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     let menu = byLabel('Opções da coluna', grid);
-    await click(keylessButton('Fundo colorido', menu));
-    await click(keylessButton('Número colorido', menu));
-    await click(keylessButton('Ordem crescente', menu));
+    assert.doesNotMatch(menu.textContent!, /Número colorido|Fundo colorido/);
+    await click(keylessButton('Editar coluna', menu));
+    const colorEditor = byLabel('Editar coluna', grid);
+    const colorToggle = (label: string) => [...colorEditor.querySelectorAll('label')]
+      .find(item => item.textContent === label)!.querySelector('input')!;
+    await click(colorToggle('Fundo colorido'));
+    await click(colorToggle('Número colorido'));
+    await click(keylessButton('Salvar', colorEditor));
+    await dispatch(day, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    await click(keylessButton('Ordem crescente', byLabel('Opções da coluna', grid)));
     assert.equal(table.querySelector('tbody th')?.textContent, 'NRTX');
     assert.equal(day.getAttribute('aria-sort'), 'ascending');
     assert.ok(table.querySelector('tbody [data-column="%D"] [data-colored-background]:not([data-colored-text])'));
@@ -580,6 +587,31 @@ describe('painéis de Markets', () => {
     const prefs = saved.folders.find((item: { name: string }) => item.name === 'Markets').dashboards[0].marketData;
     assert.deepEqual(prefs.folders.map((item: { name: string }) => item.name), ['My watchlists']);
     assert.deepEqual(prefs.lists, []);
+  });
+
+  it('duplica listas e copia os filhos de uma pasta sem alterar os originais', async () => {
+    const view = await render(<App />);
+    await click(byLabel('Abrir páginas e dashboards'));
+    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    const grid = byLabel('Painéis de Markets');
+    for (const name of ['Favorites', 'Universe']) {
+      await click(byLabel('Opções de ' + name, grid));
+      await click(keylessButton('Duplicate', byLabel('Opções da Watchlist', grid)));
+    }
+    assert.ok(keylessButton('Favorites (cópia)', grid));
+    assert.ok(keylessButton('Universe (cópia)', grid));
+    await view.unmount();
+    await render(<App />);
+    const restored = byLabel('Painéis de Markets');
+    assert.ok(keylessButton('Universe (cópia)', restored));
+    const saved: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
+    const data = saved.folders[0].dashboards[0].marketData!;
+    const original = data.folders.find(folder => folder.name === 'Universe')!;
+    const copy = data.folders.find(folder => folder.name === 'Universe (cópia)')!;
+    const originals = data.lists.filter(list => list.folderId === original.id);
+    const copies = data.lists.filter(list => list.folderId === copy.id);
+    assert.deepEqual(copies.map(list => [list.name, list.symbols]), originals.map(list => [list.name, list.symbols]));
+    assert.ok(copies.every(list => originals.every(original => list.id !== original.id)));
   });
 
   it('consulta a composição da watchlist por data sem usar cotações atuais', async () => {

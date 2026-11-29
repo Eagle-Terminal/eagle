@@ -237,3 +237,37 @@ export function deleteWatchItem(data: MarketData, kind: 'folder' | 'list', id: s
       ? Object.fromEntries(Object.entries(data.flags).filter(([, flag]) => !removedFlags.has(flag))) : data.flags,
   };
 }
+
+function duplicateWatchName(name: string, siblings: (WatchFolder | WatchList)[]) {
+  const names = new Set(siblings.map(item => item.name.toLocaleLowerCase()));
+  for (let index = 1; ; index++) {
+    const suffix = index === 1 ? ' (cópia)' : ` (cópia ${index})`;
+    const candidate = name.slice(0, 80 - suffix.length).trimEnd() + suffix;
+    if (!names.has(candidate.toLocaleLowerCase())) return candidate;
+  }
+}
+
+export function duplicateWatchItem(data: MarketData, kind: 'folder' | 'list', id: string): MarketData {
+  const copyList = (list: WatchList, folderId: string | null, name: string): WatchList => ({
+    ...list, id: crypto.randomUUID(), folderId, name, flag: undefined, history: undefined,
+  });
+
+  if (kind === 'list') {
+    const source = data.lists.find(list => list.id === id);
+    if (!source) return data;
+    const siblings = data.lists.filter(list => list.folderId === source.folderId);
+    const copy = copyList(source, source.folderId, duplicateWatchName(source.name, siblings));
+    return {
+      ...data,
+      lists: data.lists.flatMap(list => list === source ? [list, copy] : [list]),
+      listId: copy.id,
+      screener: undefined,
+    };
+  }
+
+  const source = data.folders.find(folder => folder.id === id);
+  if (!source) return data;
+  const folder = { ...source, id: crypto.randomUUID(), name: duplicateWatchName(source.name, data.folders), closed: false };
+  const lists = data.lists.filter(list => list.folderId === id).map(list => copyList(list, folder.id, list.name));
+  return { ...data, folders: data.folders.flatMap(item => item === source ? [item, folder] : [item]), lists: [...data.lists, ...lists] };
+}

@@ -53,7 +53,7 @@ export function PanelHeader({ title, appName, content, move, onRename, onDelete 
     {anchor && <ActionMenu anchor={anchor} alignEnd label={`Actions for ${title}`} onClose={() => setAnchor(null)}>
       <button type="button" role="menuitem" tabIndex={-1} onClick={openPopUp}>
         <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M9 3h6v6m0-6-7 7m5 1v4H3V5h4" /></svg>
-        POP UP
+        Pop up
       </button>
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setSettingsAnchor(anchor); setAnchor(null); }}>
         <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M3 5h12M3 9h12M3 13h12M6 3v4m6 0v4m-5 0v4" /></svg>

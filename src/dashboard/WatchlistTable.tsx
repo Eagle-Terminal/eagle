@@ -9,6 +9,7 @@ import type { UpdateMarket } from './MarketPanels.tsx';
 import { useWatchDrag } from './watchDrag.ts';
 
 const percent = new Intl.NumberFormat('pt-BR', { style: 'percent', minimumFractionDigits: 2, signDisplay: 'exceptZero' });
+type ColumnAppearance = Pick<WatchColumn, 'label' | 'coloredText' | 'coloredBackground'>;
 type ColumnMenu = { id: WatchColumnId; anchor: HTMLButtonElement; point?: { x: number; y: number } };
 const columnWidth = (width: number) => Math.min(MAX_WATCH_COLUMN_WIDTH, Math.max(MIN_WATCH_COLUMN_WIDTH, Math.round(width)));
 
@@ -76,9 +77,9 @@ export function WatchlistTable({ list, symbols, flags, historical, selected, sel
     if (phase === 'save' && width !== start.width) setWidth(start.id, width);
   }
 
-  return <div className="market-watch-table">
+  return <div className="market-watch-table" data-watch-drag={drag.source ? true : undefined}>
     {editedColumn && <ColumnEditor key={editedColumn.id} column={editedColumn} onClose={() => setEditing(null)}
-      onSave={label => { changeColumn(editedColumn.id, column => ({ ...column, label: label || undefined })); setEditing(null); }} />}
+      onSave={appearance => { changeColumn(editedColumn.id, column => ({ ...column, ...appearance })); setEditing(null); }} />}
     <table aria-label="Ativos da Watchlist" style={{ width, minWidth: width }}>
       <colgroup>{slots.map(column => <col key={column.id} style={{ width: column.id === 'Flag' ? 26 : widthOf(column.id, column.width) }} />)}
         <col style={{ width: 28 }} />
@@ -150,12 +151,6 @@ export function WatchlistTable({ list, symbols, flags, historical, selected, sel
         tabIndex={-1} onClick={() => { setSort(menuColumn.id, 'descending'); setColumnMenu(null); }}>Ordem decrescente</button>
       <button type="button" role="menuitemradio" aria-checked={!list?.sort} tabIndex={-1}
         onClick={() => { setSort(menuColumn.id); setColumnMenu(null); }}>Ordem própria</button>
-      {isNumeric(menuColumn.id) && <>
-        <button type="button" role="menuitemcheckbox" aria-checked={coloredText(menuColumn)} tabIndex={-1} onClick={() =>
-          changeColumn(menuColumn.id, column => ({ ...column, coloredText: !coloredText(column) }))}>Número colorido</button>
-        <button type="button" role="menuitemcheckbox" aria-checked={coloredBackground(menuColumn)} tabIndex={-1} onClick={() =>
-          changeColumn(menuColumn.id, column => ({ ...column, coloredBackground: !coloredBackground(column) }))}>Fundo colorido</button>
-      </>}
       <button type="button" role="menuitem" tabIndex={-1}
         onClick={() => { setEditing(menuColumn.id); setColumnMenu(null); }}>Editar coluna</button>
       <button type="button" role="menuitem" tabIndex={-1} className="menu-delete" disabled={columns.length === 1} onClick={() => {
@@ -189,13 +184,20 @@ function FlagIcon() {
   return <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 14V2m0 1h9l-2 3 2 3H3" /></svg>;
 }
 
-function ColumnEditor({ column, onSave, onClose }: { column: WatchColumn; onSave: (label: string) => void; onClose: () => void }) {
+function ColumnEditor({ column, onSave, onClose }: { column: WatchColumn; onSave: (appearance: ColumnAppearance) => void; onClose: () => void }) {
   const [name, setName] = useState(column.label ?? column.id);
+  const [text, setText] = useState(coloredText(column));
+  const [background, setBackground] = useState(coloredBackground(column));
   return <form className="market-tools" aria-label="Editar coluna" onSubmit={event => {
     event.preventDefault();
-    onSave(name.trim() === column.id ? '' : name.trim());
+    const label = name.trim() === column.id ? undefined : name.trim() || undefined;
+    onSave(isNumeric(column.id) ? { label, coloredText: text, coloredBackground: background } : { label });
   }} onKeyDown={event => { if (event.key === 'Escape') onClose(); }}>
     <input autoFocus aria-label="Nome da coluna" value={name} maxLength={80} onChange={event => setName(event.target.value)} />
+    {isNumeric(column.id) && <>
+      <label className="market-column-option"><input type="checkbox" checked={text} onChange={event => setText(event.target.checked)} />Número colorido</label>
+      <label className="market-column-option"><input type="checkbox" checked={background} onChange={event => setBackground(event.target.checked)} />Fundo colorido</label>
+    </>}
     <button type="submit">Salvar</button><button type="button" onClick={onClose}>Cancelar</button>
   </form>;
 }

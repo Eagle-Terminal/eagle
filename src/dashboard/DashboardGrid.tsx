@@ -81,7 +81,7 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
           const name = app?.name ?? panel.kind;
           const title = panel.title ?? name;
           const content = app ? `${title} em construção` : `App "${panel.kind}" indisponível`;
-          return <article key={panel.id} className="grid-panel" aria-label={title} data-state={state} style={grid.position(rect)}>
+          return <article key={panel.id} className="grid-panel" data-kind={panel.kind} aria-label={title} data-state={state} style={grid.position(rect)}>
             <PanelHeader title={title} appName={name} content={content} move={grid.moveHandleProps(panel.id)}
               onDelete={() => save(panels.filter(item => item.id !== panel.id))}
               onRename={title => save(panels.map(item => {

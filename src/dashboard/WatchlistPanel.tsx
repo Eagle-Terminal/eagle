@@ -5,7 +5,7 @@ import { normalizeSearch } from './SearchField.tsx';
 import { WatchSearch } from './WatchSearch.tsx';
 import type { WatchSearchResult } from './WatchSearch.tsx';
 import { WatchlistTable } from './WatchlistTable.tsx';
-import { DEMO_STOCKS, marketStock, moveWatchItem, validTicker, sortWatchSymbols, deleteWatchItem, watchLocalDate } from './marketData.ts';
+import { DEMO_STOCKS, marketStock, moveWatchItem, validTicker, sortWatchSymbols, deleteWatchItem, duplicateWatchItem, watchLocalDate } from './marketData.ts';
 import { DeleteForm } from '../WorkspaceForms.tsx';
 import { WatchlistDivider } from './WatchlistDivider.tsx';
 import type { DropSide, MarketData, Screener, WatchFolder, WatchList } from './marketData.ts';
@@ -180,7 +180,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
     void update(current => current.screener ? { ...current, screener: { ...current.screener, direction } } : current);
   }
 
-  return <div className="market-watchlist"
+  return <div className="market-watchlist" data-watch-drag={treeDrag.source ? true : undefined}
     style={width !== undefined ? { '--watch-sidebar-width': `${width}px` } as CSSProperties : undefined}>
     <aside id={sidebarId} className="market-watch-tree" aria-label="Pastas e watchlists" hidden={collapsed}>
       <WatchSearch label="Buscar watchlists" value={treeQuery} onChange={setTreeQuery} results={treeResults}>
@@ -208,7 +208,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
         if (filter && !matches(folder.name) && !visible.length) return null;
         const expanded = !folder.closed || !!filter;
         return <Fragment key={folder.id}>
-          <div className="market-tree-row" id={`${symbolOptionsId}-folder-${folder.id}`} {...treeDrag.drag('folder', folder.id)}
+          <div className="market-tree-row market-tree-folder" id={`${symbolOptionsId}-folder-${folder.id}`} {...treeDrag.drag('folder', folder.id)}
             {...treeDrag.drop(`folder:${folder.id}`, source => source.kind === 'list' || source.kind === 'folder' && source.id !== folder.id,
               (source, side) => {
                 if (source.kind === 'list') moveList(source.id, folder.id);
@@ -234,6 +234,12 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
           <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setEditor(menu.target); setMenu(null); }}>Editar watchlist</button>
           <button type="button" role="menuitem" tabIndex={-1} onClick={() => showScreener(menu.target)}>Screener</button>
           <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setSharing(menu.target); setMenu(null); }}>Share</button>
+          <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+            const { kind, item } = menu.target;
+            void update(current => duplicateWatchItem(current, kind, item.id));
+            setTreeQuery('');
+            setMenu(null);
+          }}>Duplicate</button>
           <button type="button" role="menuitem" tabIndex={-1} className="menu-delete" onClick={() => {
             setEditor(null);
             setSharing(null);
