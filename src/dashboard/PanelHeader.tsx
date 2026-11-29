@@ -18,7 +18,7 @@ type PanelMove = {
   'aria-disabled': boolean;
 };
 
-export function PanelHeader({ title, appName, move, onRename, onDelete, settingsAction, size, onSize, onPopup, onDock }: {
+export function PanelHeader({ title, appName, move, onRename, onDelete, settingsAction, size, onSize, sidebarSize, onPopup, onDock }: {
   title: string;
   appName: string;
   onPopup: (mode: PanelPopupMode, anchor: HTMLElement) => boolean;
@@ -29,12 +29,22 @@ export function PanelHeader({ title, appName, move, onRename, onDelete, settings
   settingsAction?: ReactNode;
   size: PanelSize;
   onSize?: (size: PanelSize) => void;
+  sidebarSize?: { size: PanelSize; setSize: (size: PanelSize) => void };
 }) {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const [popupAnchor, setPopupAnchor] = useState<HTMLButtonElement | null>(null);
   const [sizeAnchor, setSizeAnchor] = useState<HTMLButtonElement | null>(null);
   const [settingsAnchor, setSettingsAnchor] = useState<HTMLButtonElement | null>(null);
   const [popupBlocked, setPopupBlocked] = useState(false);
+
+  function sizeOptions(current: PanelSize, setSize: (size: PanelSize) => void) {
+    return PANEL_SIZES.map(next => <button key={next} type="button" role="menuitemradio" tabIndex={-1}
+      aria-checked={current === next} onClick={() => {
+        setSize(next);
+        setSizeAnchor(null);
+        sizeAnchor?.focus({ preventScroll: true });
+      }}>{sidebarSize && next === 'normal' ? 'Medium' : sizeLabels[next]}</button>);
+  }
 
   return <>
     <header className="grid-panel-header" onPointerDown={event => {
@@ -79,10 +89,16 @@ export function PanelHeader({ title, appName, move, onRename, onDelete, settings
       }}>{label}</button>)}
     </ActionMenu>}
     {sizeAnchor && onSize && <ActionMenu anchor={sizeAnchor} alignEnd label={`Size of ${title}`} onClose={() => setSizeAnchor(null)}>
-      {PANEL_SIZES.map(next => <button key={next} type="button" role="menuitemradio" tabIndex={-1}
-        aria-checked={size === next} onClick={() => {
-          onSize(next); setSizeAnchor(null); sizeAnchor.focus({ preventScroll: true });
-        }}>{sizeLabels[next]}</button>)}
+      {sidebarSize ? <>
+        <div className="panel-size-group" role="group" aria-label="Folders and watchlists">
+          <span>Folders and watchlists</span>
+          {sizeOptions(sidebarSize.size, sidebarSize.setSize)}
+        </div>
+        <div className="panel-size-group" role="group" aria-label="Watchlist table">
+          <span>Watchlist table</span>
+          {sizeOptions(size, onSize)}
+        </div>
+      </> : sizeOptions(size, onSize)}
     </ActionMenu>}
     {settingsAnchor && <PanelSettings title={title} appName={appName} onSave={onRename} action={settingsAction} onClose={() => {
       setSettingsAnchor(null);

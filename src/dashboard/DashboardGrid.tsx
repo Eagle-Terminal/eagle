@@ -2,7 +2,7 @@ import { useCallback, startTransition, useMemo, useOptimistic, useState, type Dr
 import { createPortal } from 'react-dom';
 import { AddAppsButton } from '../AddAppsButton.tsx';
 import type { ApplyAction } from '../useWorkspace.ts';
-import type { DashboardPanel, LocatedDashboard } from '../workspace.ts';
+import type { DashboardPanel, LocatedDashboard, PanelSize } from '../workspace.ts';
 import { AppsCatalog } from './AppsCatalog.tsx';
 import { recordWatchlistHistory, watchLocalDate } from './marketData.ts';
 import { PREVIEW_MARKET, withPreviewData } from './marketPreview.ts';
@@ -102,6 +102,11 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
           const title = panel.title ?? name;
           const content = app ? `${title} under construction` : `App "${panel.kind}" unavailable`;
           const size = panel.size ?? (panel.large ? 'large' : 'normal');
+          const watchlist = panel.kind === 'watchlist';
+          const sidebarSize = panel.watchlistSidebarSize ?? size;
+          const setWatchlistSize = (part: 'table' | 'sidebar', size: PanelSize) => void apply({
+            type: 'set-watchlist-size', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, part, size,
+          });
           const popup = panelPopups.popups.get(panel.id);
           const floating = popup?.mode === 'floating' ? panelPopups.floatingHandlers(panel.id, popup) : undefined;
           const style = popup?.mode === 'window' ? undefined : popup?.mode === 'floating'
@@ -116,7 +121,9 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
               onPopup={(mode, anchor) => panelPopups.open(panel.id, title, mode, anchor)}
               onDock={popup ? () => panelPopups.dock(panel.id) : undefined}
               move={floating?.move ?? (joined || popup ? undefined : grid.moveHandleProps(panel.id))} size={size}
-              onSize={joined ? undefined : size => save(panels.map(item => item.id === panel.id ? { ...item, size, large: undefined } : item))}
+              onSize={watchlist ? size => setWatchlistSize('table', size) : joined ? undefined :
+                size => save(panels.map(item => item.id === panel.id ? { ...item, size, large: undefined } : item))}
+              sidebarSize={watchlist ? { size: sidebarSize, setSize: size => setWatchlistSize('sidebar', size) } : undefined}
               settingsAction={panel.kind === 'watchlist' ? <button type="button" className="create-submit" onClick={() => {
                 void updateMarket(current => ({ ...current, treeOnRight: !current.treeOnRight }));
               }}>Move sidebar to the {market.treeOnRight ? 'left' : 'right'}</button> : undefined}
@@ -129,7 +136,7 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
             <div className="grid-panel-content">
               {panel.kind === 'fundamentals' ? <MetricsPanel symbol={symbol} company={symbol ? market.companies?.[symbol] : undefined} annual={market.metricsAnnual === true} closedGroups={market.closedMetricGroups ?? []} hidden={market.hiddenFundamentals ?? []} update={updateMarket} />
                 : panel.kind === 'notes' ? <NotesPanel symbol={symbol} data={market} selectSymbol={selectSymbol} update={updateMarket} />
-                : panel.kind === 'watchlist' ? <WatchlistPanel floating={popup?.mode === 'floating'} data={market} symbol={symbol} selectSymbol={selectSymbol} update={updateMarket} />
+                : panel.kind === 'watchlist' ? <WatchlistPanel tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={market} symbol={symbol} selectSymbol={selectSymbol} update={updateMarket} />
                 : <p className="grid-panel-placeholder">{panel.kind === 'chart' && symbol ? `${symbol} · Chart coming soon` : content}</p>}
             </div>
             {!joined && !popup && RESIZE_EDGES.map(edge => <button key={edge} type="button" className={`grid-panel-resize grid-panel-resize-${edge}`}

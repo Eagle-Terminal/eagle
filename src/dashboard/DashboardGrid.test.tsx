@@ -663,6 +663,40 @@ describe('grade do dashboard no Eagle', () => {
 describe('painéis de Markets', () => {
   beforeEach(seedMarkets);
 
+  it('ajusta e restaura os tamanhos da lateral e da tabela separadamente', async () => {
+    const state: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
+    const folder = state.folders[0];
+    const dashboard = folder.dashboards[0];
+    const watchlist = dashboard.panels!.find(panel => panel.kind === 'watchlist')!;
+    watchlist.large = true;
+    state.activeFolderId = folder.id;
+    state.activeDashboardId = dashboard.id;
+    localStorage.setItem(storageKey, JSON.stringify(state));
+    const view = await render(<App />);
+    const grid = byLabel('Panels for Markets');
+    const table = () => grid.querySelector('.market-watch-content')!;
+    const sidebar = () => grid.querySelector('.market-watch-tree')!;
+    async function openSize() {
+      await click(byLabel('Options for Watchlist', grid));
+      await click(keylessButton('Size', byLabel('Actions for Watchlist', grid)));
+      return byLabel('Size of Watchlist', grid);
+    }
+    assert.equal(sidebar().getAttribute('data-size'), 'large');
+    assert.equal(table().getAttribute('data-size'), 'large');
+    const sizes = await openSize();
+    await click(keylessButton('Medium', byLabel('Watchlist table', sizes)));
+    assert.equal(sidebar().getAttribute('data-size'), 'large');
+    assert.equal(table().getAttribute('data-size'), 'normal');
+    await click(keylessButton('Small', byLabel('Folders and watchlists', await openSize())));
+    assert.equal(sidebar().getAttribute('data-size'), 'small');
+    assert.equal(table().getAttribute('data-size'), 'normal');
+    await view.unmount();
+    await render(<App />);
+    const restored = byLabel('Panels for Markets');
+    assert.equal(restored.querySelector('.market-watch-tree')?.getAttribute('data-size'), 'small');
+    assert.equal(restored.querySelector('.market-watch-content')?.getAttribute('data-size'), 'normal');
+  });
+
   it('salva templates independentes e abre os 50 maiores do setor com opção de ver todos', async () => {
     const state: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
     const market = state.folders[0].dashboards[0].marketData!;

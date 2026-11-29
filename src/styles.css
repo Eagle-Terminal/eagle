@@ -263,8 +263,12 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .dashboard-grid > .grid-panel[data-popup='floating'] > .grid-panel-header { cursor: grab; touch-action: none; }
 .grid-panel[data-kind='watchlist'] :is(button, select) { cursor: default; }
 .grid-panel[data-kind='watchlist'] .market-column-resize { cursor: default; }
-.grid-panel[data-size='small'] > .grid-panel-content { zoom: .85; }
-.grid-panel[data-size='large'] > .grid-panel-content { zoom: 1.15; }
+.grid-panel[data-size='small']:not([data-kind='watchlist']) > .grid-panel-content,
+.market-watchlist > [data-size='small'] { zoom: .85; }
+.grid-panel[data-size='large']:not([data-kind='watchlist']) > .grid-panel-content,
+.market-watchlist > [data-size='large'] { zoom: 1.15; }
+.panel-size-group + .panel-size-group { border-top: 1px solid var(--line); }
+.panel-size-group > span { display: block; padding: 4px 8px; color: var(--muted); }
 .grid-panel[data-kind='watchlist'] [data-watch-drag] *,
 .dashboard-grid[data-gesture='move'] .grid-panel[data-kind='watchlist'] :is(button, select) { cursor: grabbing; }
 .market-watchlist .market-column-resize:active { cursor: col-resize; }
@@ -284,6 +288,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-column-label { display: block; overflow: hidden; text-overflow: ellipsis; user-select: none; width: 100%; padding: 0 5px; border: 0; color: inherit; background: transparent; font: inherit; text-align: center; }
 .market-group-link { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; border: 0; background: none; color: inherit; font: inherit; }
 .market-group-link:is(:hover, :focus-visible) { color: var(--gold); text-decoration: underline; }
+.market-company-group .market-compact-button { display: grid; place-items: center; padding: 0; }
 .market-company-group strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .market-company-group button:last-child { margin-left: auto; }
 .market-template-form { display: grid; gap: 4px; padding: 3px 6px; }

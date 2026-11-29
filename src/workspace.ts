@@ -44,7 +44,7 @@ export type TopbarDivider = DashboardDivider | (typeof BRAND_DIVIDER & { shape?:
 /** Painel da grade de um dashboard, em células. `kind` aponta para um app do catálogo de Add Apps. */
 export const PANEL_SIZES = ['small', 'normal', 'large'] as const;
 export type PanelSize = typeof PANEL_SIZES[number];
-export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; title?: string; size?: PanelSize; large?: true };
+export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; title?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; large?: true };
 export type Dashboard = {
   id: string;
   name: string;
@@ -102,6 +102,7 @@ export type Action =
   | { type: 'move-dashboard'; folderId: string | null; id: string; destinationId: string | null }
   | { type: 'delete-dashboard'; folderId: string | null; id: string }
   | { type: 'update-market-data'; folderId: string | null; id: string; update: (current: MarketData) => MarketData }
+  | { type: 'set-watchlist-size'; folderId: string | null; id: string; panelId: string; part: 'table' | 'sidebar'; size: PanelSize }
   | { type: 'resize-joined-divider'; folderId: string | null; id: string; dividerId: string; position: number; delta: number }
   | { type: 'set-dashboard-panels'; folderId: string | null; id: string; panels: DashboardPanel[] };
 
@@ -245,6 +246,7 @@ function validPanels(panels: DashboardPanel[]) {
     if (!panel || typeof panel.id !== 'string' || !panel.id || ids.has(panel.id) || typeof panel.kind !== 'string' || !panel.kind) return false;
     ids.add(panel.id);
     return (panel.size === undefined || PANEL_SIZES.includes(panel.size)) &&
+      (panel.watchlistSidebarSize === undefined || panel.kind === 'watchlist' && PANEL_SIZES.includes(panel.watchlistSidebarSize)) &&
       (panel.large === undefined || panel.large === true) && (panel.title === undefined || (typeof panel.title === 'string' && validName(panel.title))) &&
       cell(panel.x, 0) && cell(panel.y, 0) && cell(panel.w, 1) && cell(panel.h, 1) && panel.x + panel.w <= DEFAULT_GRID.columns;
   });
@@ -497,6 +499,7 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
     case 'move-dashboard':
     case 'delete-dashboard':
     case 'update-market-data':
+    case 'set-watchlist-size':
     case 'resize-joined-divider':
     case 'set-dashboard-panels': {
       const dashboards = dashboardGroup(state, action.folderId);
@@ -522,6 +525,16 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
         const current = dashboard.marketData ?? PREVIEW_MARKET;
         const marketData = action.update(current);
         return marketData === current || !validMarketData(marketData) ? state : replace({ ...dashboard, marketData });
+      }
+      if (action.type === 'set-watchlist-size') {
+        const panels = dashboard.panels;
+        if (!panels || !PANEL_SIZES.includes(action.size)) return state;
+        const panel = panels.find(item => item.id === action.panelId && item.kind === 'watchlist');
+        if (!panel) return state;
+        const previousSize = panel.size ?? (panel.large ? 'large' : 'normal');
+        const next = action.part === 'sidebar' ? { ...panel, watchlistSidebarSize: action.size }
+          : { ...panel, size: action.size, large: undefined, watchlistSidebarSize: panel.watchlistSidebarSize ?? previousSize };
+        return replace({ ...dashboard, panels: panels.map(item => item === panel ? next : item) });
       }
       if (action.type === 'resize-joined-divider') {
         const panels = dashboard.panels;

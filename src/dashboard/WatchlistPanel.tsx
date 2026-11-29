@@ -1,3 +1,4 @@
+import type { PanelSize } from '../workspace.ts';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
 import { normalizeSearch } from './SearchField.tsx';
@@ -17,8 +18,9 @@ type AnchoredItem = ExistingItem & { anchor: HTMLButtonElement };
 type Editor = AnchoredItem | { kind: 'folder' | 'list'; item?: undefined; anchor: HTMLButtonElement };
 type Menu = { type: 'new'; anchor: HTMLButtonElement } | { type: 'item'; target: ExistingItem; anchor: HTMLButtonElement };
 
-export function WatchlistPanel({ data, symbol, selectSymbol, update, floating = false }: {
+export function WatchlistPanel({ data, symbol, selectSymbol, update, floating = false, tableSize, sidebarSize }: {
   data: MarketData; symbol: string | null; selectSymbol: (symbol: string) => void; update: UpdateMarket; floating?: boolean;
+  tableSize: PanelSize; sidebarSize: PanelSize;
 }) {
   const symbolOptionsId = useId();
   const sidebarId = useId();
@@ -217,7 +219,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, floating = 
 
   return <div className="market-watchlist" data-watch-drag={treeDrag.source ? true : undefined}
     data-tree-right={data.treeOnRight || undefined} data-tree-collapsed={collapsed || undefined}>
-    <aside ref={treeRef} id={sidebarId} className="market-watch-tree" aria-label="Folders and watchlists" hidden={collapsed}>
+    <aside ref={treeRef} id={sidebarId} className="market-watch-tree" data-size={sidebarSize} aria-label="Folders and watchlists" hidden={collapsed}>
       <WatchSearch label="Search watchlists" value={treeQuery} onChange={setTreeQuery} results={treeResults}>
         <button className="market-compact-button market-plus" type="button" aria-label="Create folder or watchlist" aria-haspopup="menu"
           aria-expanded={menu?.type === 'new'} onClick={event => setMenu(menu?.type === 'new' ? null : { type: 'new', anchor: event.currentTarget })}>+</button>
@@ -306,7 +308,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, floating = 
         update={update} onSave={screen => saveScreener(screenEditor.target, screen)} onClose={() => setScreenEditor(undefined)} />
     </ActionMenu>}
     <WatchlistDivider sidebarId={sidebarId} collapsed={collapsed} onToggle={toggleSidebar} />
-    <div className="market-watch-content">
+    <div className="market-watch-content" data-size={tableSize}>
       {groupView && <div className="market-tools market-company-group">
         <button className="market-compact-button" type="button" aria-label="Back to watchlist" onClick={() => { setGroupView(null); setAssetQuery(''); }}><WatchArrow direction="left" /></button>
         <strong>{groupView.name}</strong>
