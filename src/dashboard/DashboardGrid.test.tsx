@@ -424,8 +424,9 @@ describe('painéis de Markets', () => {
     await click(byLabel('Criar pasta ou watchlist', grid));
     await click(keylessButton('Criar watchlist', grid));
     const destination = byLabel('Pasta da Watchlist', grid) as HTMLSelectElement;
-    assert.equal(destination.options[2].text, 'Pesquisa');
-    await enterValue(destination, destination.options[2].value);
+    const researchOption = [...destination.options].find(item => item.text === 'Pesquisa')!;
+    assert.ok(researchOption);
+    await enterValue(destination, researchOption.value);
     await enterValue(byLabel('Nome', grid), 'Novas ideias');
     await click(keylessButton('Salvar', byLabel('Configurar Watchlist', grid)));
     await click(byLabel('Adicionar ativo', grid));
@@ -439,8 +440,8 @@ describe('painéis de Markets', () => {
     const universe = keylessButton('Universe', grid).closest('.market-tree-row')!;
     await moveWatchElement(research, universe, -10, -10);
     await moveWatchElement(favorites, research, 10, 10);
-    assert.deepEqual([...grid.querySelectorAll('.market-tree-name')].map(item => item.textContent?.replace(/^≡/, '')), [
-      'Pesquisa', 'Novas ideias', 'Favorites', 'Universe',
+    assert.deepEqual([...grid.querySelectorAll('.market-tree-name')].map(item => item.lastChild?.textContent), [
+      'Pesquisa', 'Novas ideias', 'Favorites', 'Universe', 'My watchlists',
     ]);
     await click(keylessButton('Favorites', grid));
     await click(byLabel('Adicionar coluna', grid));
@@ -465,7 +466,7 @@ describe('painéis de Markets', () => {
     assert.equal(restoredTable.querySelector('col')?.getAttribute('style'), 'width: 76px;');
     await click(byLabel('Opções de Favorites', restored));
     const actions = byLabel('Opções da Watchlist', restored);
-    assert.deepEqual([...actions.querySelectorAll('button')].map(item => item.textContent), ['Editar watchlist', 'Screener', 'Share']);
+    assert.deepEqual([...actions.querySelectorAll('button')].map(item => item.textContent), ['Editar watchlist', 'Screener', 'Share', 'Excluir watchlist']);
     await click(keylessButton('Screener', actions));
     assert.match(restored.textContent!, /Screener/);
     await click(keylessButton('Novas ideias', restored));
@@ -525,6 +526,51 @@ describe('painéis de Markets', () => {
     assert.equal(restoredTable.querySelector('thead [data-column="%D"]')?.getAttribute('aria-sort'), 'ascending');
     assert.equal(restoredTable.querySelector('thead [data-column="Theme"]'), null);
     assert.ok(byLabel('Bandeira de ORBX, Azul', restored));
+  });
+
+  it('redimensiona, recolhe e restaura a lateral e exclui pastas ou listas sob confirmação', async () => {
+    const view = await render(<App />);
+    await click(byLabel('Abrir páginas e dashboards'));
+    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    const grid = byLabel('Painéis de Markets');
+    const side = byLabel('Pastas e watchlists', grid) as HTMLElement;
+    const divider = byLabel('Divisão entre pastas e Watchlist', grid);
+    setBox(divider.parentElement!, 600, 260);
+    setBox(side, 160, 260);
+    assert.ok(keylessButton('My watchlists', side));
+    assert.equal(side.querySelector('.market-star'), null);
+    assert.equal(byLabel('2 ativos na watchlist', grid).textContent, '2');
+    await pointer(divider, 'pointerdown', 160, 90);
+    await pointer(divider, 'pointermove', 240, 90);
+    await pointer(divider, 'pointerup', 240, 90);
+    assert.equal(divider.getAttribute('aria-valuenow'), '240');
+    setBox(side, 240, 260);
+    await pointer(divider, 'pointerdown', 240, 90);
+    await pointer(divider, 'pointermove', 12, 90);
+    await pointer(divider, 'pointerup', 12, 90);
+    assert.equal(side.hidden, true);
+    await view.unmount();
+    await render(<App />);
+    const restored = byLabel('Painéis de Markets');
+    const restoredSide = byLabel('Pastas e watchlists', restored) as HTMLElement;
+    assert.equal(restoredSide.hidden, true);
+    const restoredDivider = byLabel('Divisão entre pastas e Watchlist', restored);
+    await key(restoredDivider, 'Enter');
+    assert.equal(restoredSide.hidden, false);
+    assert.equal(restoredDivider.getAttribute('aria-valuenow'), '240');
+    await click(byLabel('Opções de Universe', restored));
+    await click(keylessButton('Excluir pasta', byLabel('Opções da Watchlist', restored)));
+    await click(keylessButton('Excluir', byLabel('Confirmar exclusão de Universe', restored)));
+    assert.ok(!restoredSide.textContent?.includes('Universe'));
+    assert.ok(keylessButton('Favorites', restoredSide));
+    await click(byLabel('Opções de Favorites', restored));
+    await click(keylessButton('Excluir watchlist', byLabel('Opções da Watchlist', restored)));
+    await click(keylessButton('Excluir', byLabel('Confirmar exclusão de Favorites', restored)));
+    assert.equal(byLabel('0 ativos na watchlist', restored).textContent, '0');
+    const saved = JSON.parse(localStorage.getItem(storageKey)!);
+    const prefs = saved.folders.find((item: { name: string }) => item.name === 'Markets').dashboards[0].marketData;
+    assert.deepEqual(prefs.folders.map((item: { name: string }) => item.name), ['My watchlists']);
+    assert.deepEqual(prefs.lists, []);
   });
 });
 

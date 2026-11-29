@@ -41,7 +41,7 @@ export function PanelHeader({ title, appName, content, move, onRename, onDelete 
     <header className="grid-panel-header" onPointerDown={event => {
       if (event.target instanceof Element && !event.target.closest('h2, .dashboard-more')) move.onPointerDown(event);
     }}>
-      <h2>{title}</h2>
+      <h2><span>{title}</span></h2>
       <button type="button" className="grid-panel-move" aria-label={`Move ${title}`}
         aria-disabled={move['aria-disabled']} onKeyDown={move.onKeyDown} />
       <MoreActionsButton label={`Options for ${title}`} expanded={anchor !== null}

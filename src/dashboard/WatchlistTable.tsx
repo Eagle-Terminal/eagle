@@ -110,7 +110,7 @@ export function WatchlistTable({ list, symbols, flags, selected, selectSymbol, u
         </th>;
       })}
         <th className="market-column-add" scope="col">
-          <button type="button" className="market-compact-button" aria-label="Adicionar coluna" title="Adicionar coluna"
+          <button type="button" className="market-compact-button market-plus market-column-plus" aria-label="Adicionar coluna" title="Adicionar coluna"
             aria-haspopup="menu" aria-expanded={chooseColumn !== null} disabled={!list || !available.length}
             onClick={event => setChooseColumn(chooseColumn ? null : event.currentTarget)}>+</button>
         </th>

@@ -34,6 +34,7 @@ export const WATCH_FLAGS = {
 export type WatchFlag = keyof typeof WATCH_FLAGS;
 export const WATCH_FLAG_IDS = Object.keys(WATCH_FLAGS) as WatchFlag[];
 export const UNIVERSE_ID = 'universe';
+const MY_WATCHLISTS: WatchFolder = { id: 'my-watchlists', name: 'My watchlists' };
 export const WATCH_COLUMN_IDS = Object.keys(WATCH_COLUMNS) as WatchColumnId[];
 export const DEFAULT_WATCH_COLUMNS: WatchColumn[] = WATCH_COLUMN_IDS.slice(0, 12).map(id => ({ id }));
 export const MIN_WATCH_COLUMN_WIDTH = 44;
@@ -51,10 +52,14 @@ export type MarketData = {
   symbol?: string;
   screener?: Screener;
   flags?: Record<string, WatchFlag>;
+  hasWatchlistPages?: true;
+  treeWidth?: number;
+  treeCollapsed?: boolean;
 };
 
 export const DEMO_MARKET: MarketData = {
-  folders: [{ id: UNIVERSE_ID, name: 'Universe' }],
+  folders: [{ id: UNIVERSE_ID, name: 'Universe' }, MY_WATCHLISTS],
+  hasWatchlistPages: true,
   lists: [
     { id: 'favorites', name: 'Favorites', folderId: 'universe', symbols: ['ORBX', 'NRTX'], favorite: true },
   ],
@@ -62,6 +67,10 @@ export const DEMO_MARKET: MarketData = {
 };
 
 export function updateLegacyMarket(data: MarketData): MarketData {
+  if (!data.hasWatchlistPages) {
+    const exists = data.folders.some(folder => folder.id === MY_WATCHLISTS.id || folder.name.trim().toLowerCase() === 'my watchlists');
+    data = { ...data, hasWatchlistPages: true, folders: exists ? data.folders : [...data.folders, MY_WATCHLISTS] };
+  }
   const legacy = data.lists.find(list => list.id === 'screen');
   const favorites = data.lists.find(list => list.id === 'favorites');
   const defaultFolder = data.folders.some(folder => folder.id === 'universe' && folder.name === 'Universe');
@@ -98,7 +107,7 @@ function validColumns(columns: WatchColumn[]) {
 
 export function validMarketData(value: unknown): value is MarketData {
   if (!value || typeof value !== 'object') return false;
-  const { folders, lists, notes, listId, symbol, screener, flags } = value as MarketData;
+  const { folders, lists, notes, listId, symbol, screener, flags, hasWatchlistPages, treeWidth, treeCollapsed } = value as MarketData;
   const validItem = (item: WatchFolder | WatchList) => item && typeof item.id === 'string' && item.id.length > 0 &&
     typeof item.name === 'string' && item.name.trim().length > 0 && item.name.length <= 80;
   if (!Array.isArray(folders) || !folders.every(folder =>
@@ -120,6 +129,9 @@ export function validMarketData(value: unknown): value is MarketData {
       (screener.kind === 'folder' || screener.kind === 'list') && ['all', 'up', 'down'].includes(screener.direction)) &&
     (flags === undefined || !!flags && typeof flags === 'object' && !Array.isArray(flags) &&
       Object.entries(flags).every(([ticker, flag]) => validTicker(ticker) && WATCH_FLAG_IDS.includes(flag))) &&
+    (hasWatchlistPages === undefined || hasWatchlistPages === true) &&
+    (treeWidth === undefined || Number.isInteger(treeWidth) && treeWidth >= 125 && treeWidth <= 720) &&
+    (treeCollapsed === undefined || typeof treeCollapsed === 'boolean') &&
     !!notes && typeof notes === 'object' && !Array.isArray(notes) &&
     Object.entries(notes).every(([symbol, note]) => validTicker(symbol) && typeof note === 'string' && note.length <= 5000);
 }
@@ -174,4 +186,27 @@ export function sortWatchSymbols(symbols: string[], sort?: WatchSort) {
       String(left).localeCompare(String(right), undefined, { numeric: true });
     return sort.direction === 'ascending' ? order : -order;
   });
+}
+
+export function deleteWatchItem(data: MarketData, kind: 'folder' | 'list', id: string): MarketData {
+  const isFolder = kind === 'folder';
+  if (!(isFolder ? data.folders : data.lists).some(item => item.id === id)) return data;
+  // Ordinary lists outlive their folder. A color list and its flags form one collection.
+  const removed = data.lists.filter(list => isFolder ? list.folderId === id && list.flag !== undefined : list.id === id);
+  const removedIds = new Set(removed.map(list => list.id));
+  const removedFlags = new Set(removed.flatMap(list => list.flag ? [list.flag] : []));
+  const lists = data.lists.filter(list => !removedIds.has(list.id)).map(list =>
+    isFolder && list.folderId === id ? { ...list, folderId: null } : list);
+  const activeScreener = data.screener;
+  const closesScreener = activeScreener && (activeScreener.kind === 'folder'
+    ? isFolder && activeScreener.id === id : removedIds.has(activeScreener.id));
+  return {
+    ...data,
+    folders: isFolder ? data.folders.filter(folder => folder.id !== id) : data.folders,
+    lists,
+    listId: data.listId && removedIds.has(data.listId) ? undefined : data.listId,
+    screener: closesScreener ? undefined : activeScreener,
+    flags: data.flags && removedFlags.size
+      ? Object.fromEntries(Object.entries(data.flags).filter(([, flag]) => !removedFlags.has(flag))) : data.flags,
+  };
 }

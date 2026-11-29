@@ -1,10 +1,13 @@
 import { Fragment, useId, useState } from 'react';
+import type { CSSProperties } from 'react';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
 import { normalizeSearch } from './SearchField.tsx';
 import { WatchSearch } from './WatchSearch.tsx';
 import type { WatchSearchResult } from './WatchSearch.tsx';
 import { WatchlistTable } from './WatchlistTable.tsx';
-import { DEMO_STOCKS, marketStock, moveWatchItem, validTicker, sortWatchSymbols } from './marketData.ts';
+import { DEMO_STOCKS, marketStock, moveWatchItem, validTicker, sortWatchSymbols, deleteWatchItem } from './marketData.ts';
+import { DeleteForm } from '../WorkspaceForms.tsx';
+import { WatchlistDivider } from './WatchlistDivider.tsx';
 import type { DropSide, MarketData, Screener, WatchFolder, WatchList } from './marketData.ts';
 import type { UpdateMarket } from './MarketPanels.tsx';
 import { useWatchDrag } from './watchDrag.ts';
@@ -17,10 +20,15 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
   data: MarketData; symbol: string | null; selectSymbol: (symbol: string) => void; update: UpdateMarket;
 }) {
   const symbolOptionsId = useId();
+  const sidebarId = useId();
+  const [widthPreview, setWidthPreview] = useState<number>();
+  const width = widthPreview ?? (data.treeCollapsed ? 0 : data.treeWidth);
+  const collapsed = width === 0;
   const [treeQuery, setTreeQuery] = useState('');
   const [assetQuery, setAssetQuery] = useState('');
   const [menu, setMenu] = useState<Menu | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
+  const [deleting, setDeleting] = useState<ExistingItem | null>(null);
   const [sharing, setSharing] = useState<ExistingItem | null>(null);
   const [adding, setAdding] = useState(false);
   const [ticker, setTicker] = useState('');
@@ -137,23 +145,47 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
       <button type="button" className="market-tree-name" aria-pressed={!screener && list?.id === item.id} onClick={() => changeList(item)}>
         <span aria-hidden="true">≡</span>{item.name}
       </button>
-      <button type="button" className="market-star" aria-label={`Marcar ${item.name} como favorita`} aria-pressed={!!item.favorite}
-        onClick={() => void update(current => ({ ...current, lists: current.lists.map(other =>
-          other.id === item.id ? { ...other, favorite: !other.favorite } : other) }))}>{item.favorite ? '★' : '☆'}</button>
       {actions({ kind: 'list', item })}
     </div>;
+  }
+
+  function saveSidebar(next: number) {
+    setWidthPreview(next);
+    if (next === 0) {
+      setMenu(null);
+      setEditor(null);
+      setSharing(null);
+      setDeleting(null);
+    }
+    void update(current => ({
+      ...current,
+      treeCollapsed: next === 0,
+      treeWidth: next || current.treeWidth,
+    })).finally(() => setWidthPreview(preview => preview === next ? undefined : preview));
   }
 
   function setDirection(direction: Screener['direction']) {
     void update(current => current.screener ? { ...current, screener: { ...current.screener, direction } } : current);
   }
 
-  return <div className="market-watchlist">
-    <aside className="market-watch-tree" aria-label="Pastas e watchlists">
+  return <div className="market-watchlist" data-sidebar-collapsed={collapsed || undefined}
+    style={width !== undefined ? { '--watch-sidebar-width': `${width}px` } as CSSProperties : undefined}>
+    <aside id={sidebarId} className="market-watch-tree" aria-label="Pastas e watchlists" hidden={collapsed}>
       <WatchSearch label="Buscar watchlists" value={treeQuery} onChange={setTreeQuery} results={treeResults}>
-        <button className="market-compact-button" type="button" aria-label="Criar pasta ou watchlist" aria-haspopup="menu"
+        <button className="market-compact-button market-plus" type="button" aria-label="Criar pasta ou watchlist" aria-haspopup="menu"
           aria-expanded={menu?.type === 'new'} onClick={event => setMenu(menu?.type === 'new' ? null : { type: 'new', anchor: event.currentTarget })}>+</button>
       </WatchSearch>
+      {deleting && <DeleteForm label={`Confirmar exclusão de ${deleting.item.name}`} confirmLabel="Excluir"
+        onCancel={() => setDeleting(null)} onConfirm={() => {
+          void update(current => deleteWatchItem(current, deleting.kind, deleting.item.id));
+          setDeleting(null);
+        }}>
+        <p>Excluir “{deleting.item.name}”?</p>
+        {deleting.kind === 'folder' && data.lists.some(item => item.folderId === deleting.item.id && !item.flag) &&
+          <p>As watchlists da pasta ficarão sem pasta.</p>}
+        {data.lists.some(item => item.flag && (deleting.kind === 'folder' ? item.folderId === deleting.item.id : item.id === deleting.item.id)) &&
+          <p>As bandeiras das listas de cor excluídas serão removidas.</p>}
+      </DeleteForm>}
       {sharing && <WatchShare key={sharing.item.id} target={sharing} data={data} close={() => setSharing(null)} />}
       {editor && <WatchEditor key={editor.item?.id ?? editor.kind} editor={editor} data={data}
         defaultFolder={list?.folderId ?? ''} onClose={() => setEditor(null)} update={update}
@@ -173,7 +205,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
               }, 'vertical', source => source.kind === 'list')}>
             <button type="button" className="market-tree-name" aria-expanded={expanded} onClick={() => {
               if (!filter) toggleFolder(folder);
-            }}><span aria-hidden="true"><WatchArrow direction={expanded ? 'down' : 'right'} /></span>{folder.name}</button>
+            }}><span aria-hidden="true">{expanded ? '▾' : '▸'}</span>{folder.name}</button>
             {actions({ kind: 'folder', item: folder })}
           </div>
           {expanded && visible.map(renderList)}
@@ -190,15 +222,24 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
           <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setEditor(menu.target); setMenu(null); }}>Editar watchlist</button>
           <button type="button" role="menuitem" tabIndex={-1} onClick={() => showScreener(menu.target)}>Screener</button>
           <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setSharing(menu.target); setMenu(null); }}>Share</button>
+          <button type="button" role="menuitem" tabIndex={-1} className="menu-delete" onClick={() => {
+            setEditor(null);
+            setSharing(null);
+            setDeleting(menu.target);
+            setMenu(null);
+          }}>{menu.target.kind === 'folder' ? 'Excluir pasta' : 'Excluir watchlist'}</button>
         </>}
       </ActionMenu>}
     </aside>
+    <WatchlistDivider sidebarId={sidebarId} collapsed={collapsed} width={width || data.treeWidth}
+      onPreview={setWidthPreview} onSave={saveSidebar} />
     <div className="market-watch-content">
       <WatchSearch label="Buscar ativos" value={assetQuery} onChange={setAssetQuery} results={assetResults}>
         <button className="market-compact-button" type="button" aria-label="Ativo anterior" disabled={index <= 0} onClick={() => selectSymbol(symbols[index - 1])}><WatchArrow direction="left" /></button>
         <button className="market-compact-button" type="button" aria-label="Próximo ativo" disabled={index >= symbols.length - 1}
           onClick={() => selectSymbol(symbols[index + 1])}><WatchArrow direction="right" /></button>
-        <button className="market-compact-button" type="button" aria-label="Adicionar ativo" aria-expanded={adding}
+        <span className="market-asset-count" aria-label={`${candidates.length} ativos na watchlist`}>{candidates.length}</span>
+        <button className="market-compact-button market-plus" type="button" aria-label="Adicionar ativo" aria-expanded={adding}
           disabled={!list || !!list.flag || !!screener} onClick={() => setAdding(!adding)}>+</button>
       </WatchSearch>
       {screener && <div className="market-tools">
@@ -268,7 +309,7 @@ function WatchEditor({ editor, data, defaultFolder, onClose, update, onShare }: 
   </form>;
 }
 
-function WatchArrow({ direction }: { direction: 'left' | 'right' | 'down' }) {
+function WatchArrow({ direction }: { direction: 'left' | 'right' }) {
   return <svg className="market-watch-arrow" data-direction={direction} viewBox="0 0 16 16" aria-hidden="true">
     <path d="M3.5 8h8m-4-4 4 4-4 4" />
   </svg>;
