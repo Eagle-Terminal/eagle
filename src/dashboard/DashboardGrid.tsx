@@ -4,7 +4,8 @@ import { AddAppsButton } from '../AddAppsButton.tsx';
 import type { ApplyAction } from '../useWorkspace.ts';
 import type { DashboardPanel, LocatedDashboard } from '../workspace.ts';
 import { AppsCatalog } from './AppsCatalog.tsx';
-import { DEFAULT_MARKET, recordWatchlistHistory, watchLocalDate } from './marketData.ts';
+import { recordWatchlistHistory, watchLocalDate } from './marketData.ts';
+import { PREVIEW_MARKET, withPreviewData } from './marketPreview.ts';
 import type { UpdateMarket } from './marketData.ts';
 import { MetricsPanel } from './MetricsPanel.tsx';
 import { NotesPanel } from './NotesPanel.tsx';
@@ -38,11 +39,11 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
 }) {
   // Shows the new layout while the save waits for the storage lock, so the panel never jumps back.
   const [panels, showPanels] = useOptimistic(dashboard.panels ?? NO_PANELS);
-  const market = dashboard.marketData ?? DEFAULT_MARKET;
+  const market = useMemo(() => dashboard.marketData ? withPreviewData(dashboard.marketData) : PREVIEW_MARKET, [dashboard.marketData]);
   const symbol = market.symbol ?? null;
   const updateMarket: UpdateMarket = useCallback(update => apply({
     type: 'update-market-data', folderId: dashboard.folderId, id: dashboard.id,
-    update: current => recordWatchlistHistory(update(current), watchLocalDate()),
+    update: current => recordWatchlistHistory(update(withPreviewData(current)), watchLocalDate()),
   }), [apply, dashboard.folderId, dashboard.id]);
   const selectSymbol = (symbol: string) => void updateMarket(current => current.symbol === symbol ? current : { ...current, symbol });
   const [insertion, setInsertion] = useState<DashboardPanel>();

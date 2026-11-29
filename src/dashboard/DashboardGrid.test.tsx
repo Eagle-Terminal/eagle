@@ -72,15 +72,16 @@ beforeEach(() => localStorage.clear());
 afterEach(cleanup);
 
 describe('grade do dashboard no Eagle', () => {
-  it('abre Markets com as listas oficiais vazias e sem conteúdo de demonstração', async () => {
+  it('abre Markets com exemplos apenas nos dados de demonstração', async () => {
     await render(<App />);
     await click(byLabel('Open pages and dashboards'));
     assert.equal(document.querySelector('.folder-link[title="Calendars"]'), null);
     await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
     const grid = byLabel('Panels for Markets');
-    for (const name of DEFAULT_MARKET.lists.map(list => list.name)) assert.ok(byLabel('0 assets in ' + name, grid));
+    assert.ok(byLabel('2 assets in Favorites', grid));
+    for (const name of DEFAULT_MARKET.lists.slice(1).map(list => list.name)) assert.ok(byLabel('0 assets in ' + name, grid));
     const notes = byLabel('Favorites', byLabel('Notes', grid));
-    assert.deepEqual([...notes.querySelectorAll('button')].map(button => button.textContent), ['All', 'Current']);
+    assert.deepEqual([...notes.querySelectorAll('button')].map(button => button.textContent), ['All', 'Current', 'Tale of tape', 'Checklist']);
     assert.ok([...byLabel('Quarterly results', grid).querySelectorAll('tbody td')].every(cell => cell.textContent === '—'));
   });
 
@@ -797,9 +798,9 @@ describe('painéis de Markets', () => {
     assert.equal(movedFolder.parentElement?.querySelector('button')?.textContent, '📁Arquivo');
     const fundamentals = byLabel('Metrics', grid);
     await click(byLabel('Company profile', fundamentals));
-    assert.match(byLabel('Company information', fundamentals).textContent!, /Profile unavailable for this asset/);
+    assert.match(byLabel('Company information', fundamentals).textContent!, /Clara Mendes/);
     await click(keylessButton('No. of Funds', fundamentals));
-    assert.match(byLabel('Company information', fundamentals).textContent!, /No fund history available/);
+    assert.equal(fundamentals.querySelectorAll('time').length, 5);
     setBox(fundamentals, 220, 400);
     await click(keylessButton('Customize', fundamentals));
     const customizeMenu = byLabel('Customize Metrics', fundamentals) as HTMLDivElement;
@@ -830,7 +831,9 @@ describe('painéis de Markets', () => {
     assert.equal(byLabel('Annual results', fundamentals).querySelectorAll('tbody tr').length, 8);
     await click(keylessButton('Quarter', results));
     const quarterlyResults = byLabel('Quarterly results', fundamentals);
-    assert.ok([...quarterlyResults.querySelectorAll('tbody td')].every(cell => cell.textContent === '—'));
+    assert.equal(quarterlyResults.querySelectorAll('tr[data-estimated]').length, 2);
+    assert.ok(quarterlyResults.querySelector('td[data-trend="up"]'));
+    assert.ok(quarterlyResults.querySelector('td[data-trend="down"]'));
     await key(byLabel('Search metrics', fundamentals), 'Escape');
 
     assert.ok(keylessButton('Favorites', grid));

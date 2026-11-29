@@ -21,15 +21,7 @@ const exampleNotes: Record<string, MarketNote> = {
   checklist: { title: 'Checklist', text: 'Review fundamentals, technical context, and risk.', favorite: true },
 };
 
-export function removeUnchangedExampleNotes(book: NoteBook | undefined) {
-  if (!book) return undefined;
-  const entries = Object.entries(book.entries).filter(([id, note]) => {
-    const sample = Object.hasOwn(exampleNotes, id) ? exampleNotes[id] : undefined;
-    return !sample || note.title !== sample.title || note.text !== sample.text ||
-      Object.keys(note).some(key => !Object.hasOwn(sample, key));
-  });
-  return entries.length === Object.keys(book.entries).length ? book : { ...book, entries: Object.fromEntries(entries) };
-}
+export const isExampleNote = (id: string) => Object.hasOwn(exampleNotes, id);
 
 export function noteTicker(id: string, note?: MarketNote) {
   return note?.ticker ?? (/^[A-Z0-9.-]{1,12}$/.test(id) ? id : undefined);
@@ -37,6 +29,7 @@ export function noteTicker(id: string, note?: MarketNote) {
 
 export function readNoteBook(book: NoteBook | undefined, legacy: Record<string, string>): NoteBook {
   return book ?? { folders: [], entries: {
+    ...exampleNotes,
     ...Object.fromEntries(Object.entries(legacy).map(([ticker, text]) => [ticker, { title: '', text }])),
   } };
 }

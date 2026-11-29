@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { ActionMenu } from '../ActionMenu.tsx';
 import type { CompanyData, UpdateMarket } from './marketData.ts';
+import { previewFundamentals, previewQuarters, previewStock } from './marketPreview.ts';
 import { filterMetricGroups, METRIC_GROUPS, MetricGroup } from './MetricGroups.tsx';
 import { normalizeSearch, SearchField } from './SearchField.tsx';
 
@@ -14,6 +15,14 @@ const resultsLabel = 'Quarterly results';
 const metricLabel = (label: string) => label === 'Resultados trimestrais' ? resultsLabel : label;
 const groupFields = [[resultsLabel], metrics[0].slice(0, 8), metrics[0].slice(8), metrics[1].slice(0, 7), metrics[1].slice(7)];
 const metricGroups = METRIC_GROUPS.map((name, index) => ({ name, fields: groupFields[index] }));
+const number = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const growth = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1, signDisplay: 'exceptZero' });
+
+function GrowthCell({ change }: { change?: number }) {
+  const trend = change === undefined || change === 0 ? undefined : change > 0 ? 'up' : 'down';
+  return <td data-trend={trend}>{change === undefined ? '—' : growth.format(change / 100)}</td>;
+}
+
 export function MetricsPanel({ symbol, company, hidden, annual, closedGroups, update }: { symbol: string | null; company?: CompanyData; hidden: string[]; annual: boolean; closedGroups: readonly string[]; update: UpdateMarket }) {
   const [customize, setCustomize] = useState<{ anchor: HTMLButtonElement; maxHeight: number } | null>(null);
   const [query, setQuery] = useState('');
@@ -21,7 +30,9 @@ export function MetricsPanel({ symbol, company, hidden, annual, closedGroups, up
   const hiddenFields = hidden.map(metricLabel);
   const [resultsOpen, setResultsOpen] = useState(false);
   const lastYear = new Date().getFullYear() - 1;
-  const periods = annual ? Array.from({ length: 8 }, (_, index) => String(lastYear - index)) : Array.from({ length: 10 }, () => '—');
+  const annually = Array.from({ length: 8 }, (_, index) => ({ period: String(lastYear - index), epsChange: 13 - index, salesChange: 9 - index }));
+  const stock = previewStock(symbol);
+  const values = stock ? previewFundamentals(stock) : undefined;
   const shownGroups = filterMetricGroups(metricGroups, (label, group) =>
     normalizeSearch(group).includes(search) ||
     normalizeSearch(label === resultsLabel ? 'Results table ' + label : label).includes(search));
@@ -73,12 +84,20 @@ export function MetricsPanel({ symbol, company, hidden, annual, closedGroups, up
     </ActionMenu>}
     {!hiddenFields.includes(resultsLabel) && <table className="market-quarterly" aria-label={annual ? 'Annual results' : resultsLabel}>
       <thead><tr>{[annual ? 'Year' : 'Quarter', 'EPS', '% Chg', 'Sales (B)', '% Chg'].map((label, index) => <th key={index} scope="col">{label}</th>)}</tr></thead>
-      <tbody>{periods.map((period, index) => <tr key={index}>
-        <td>{period}</td><td>—</td><td>—</td><td>—</td><td>—</td>
-      </tr>)}</tbody>
+      <tbody>{(annual ? annually : previewQuarters).map(({ period, epsChange, salesChange, ...result }, index) => {
+        const estimated = stock !== undefined && 'estimated' in result && result.estimated === true;
+        const factor = annual ? 4 : 1;
+        return <tr key={period} data-estimated={estimated || undefined}>
+          <td>{stock || annual ? <>{period}{estimated && <> <abbr title="Estimate">E</abbr></>}</> : '—'}</td>
+          <td>{stock ? number.format((stock.rating / 30 - index * 0.16) * factor) : '—'}</td>
+          <GrowthCell change={stock ? epsChange : undefined} />
+          <td>{stock ? number.format((4.5 - index * 0.18) * factor) : '—'}</td>
+          <GrowthCell change={stock ? salesChange : undefined} />
+        </tr>;
+      })}</tbody>
     </table>}
     <div className="market-metrics">{metrics.map((column, side) => <dl key={side}>
-      {column.map(label => !hiddenFields.includes(label) && <div key={label}><dt title={label}>{label}</dt><dd>—</dd></div>)}
+      {column.map((label, index) => !hiddenFields.includes(label) && <div key={label}><dt title={label}>{label}</dt><dd>{values?.[side][index] ?? '—'}</dd></div>)}
     </dl>)}</div>
   </div>;
 }
@@ -116,6 +135,7 @@ function CompanyProfile({ symbol, company }: { symbol: string | null; company?: 
         <div key={date}><dt><time dateTime={date}>{date}</time></dt><dd>{count.toLocaleString('en-US')}</dd></div>)}</dl>
         : <p>{symbol ? 'No fund history available.' : unavailable}</p>)}
       {tab === 2 && <p>{company?.partnerships || unavailable}</p>}
+      {previewStock(symbol) && <small>{symbol} · Sample data</small>}
     </div>}
   </div>;
 }

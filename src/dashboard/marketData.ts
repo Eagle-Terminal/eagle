@@ -1,4 +1,4 @@
-import { NOTE_TOOL_IDS, removeUnchangedExampleNotes, validNoteBook } from './marketNotes.ts';
+import { NOTE_TOOL_IDS, validNoteBook } from './marketNotes.ts';
 import type { NoteBook, NoteToolId } from './marketNotes.ts';
 import { compileWatchFormula } from './watchFormula.ts';
 
@@ -132,20 +132,6 @@ export function updateLegacyMarket(data: MarketData): MarketData {
   if (defaultFolder && data.lists.length === 2 && untouchedFavorites && legacy?.name === 'SCREENER' &&
       legacy.folderId === UNIVERSE_ID && !legacy.favorite && legacy.symbols.join(',') === 'ORBX,NRTX,LUMA,VYRA,QORA,VELX') {
     data = { ...data, lists: [{ ...favorites, name: 'Favorites' }] };
-  }
-
-  if (!data.hasEmptyMarketDefaults) {
-    const exampleSymbols = new Set(['ORBX', 'NRTX']);
-    const clean = (symbols: string[]) => symbols.filter(symbol => !exampleSymbols.has(symbol));
-    const lists = data.lists.map(list => {
-      if (list.id !== 'favorites') return list;
-      const history = list.history && Object.fromEntries(Object.entries(list.history).map(([day, symbols]) => [day, clean(symbols)]));
-      return { ...list, symbols: clean(list.symbols), ...(history && { history }) };
-    });
-    const noteBook = removeUnchangedExampleNotes(data.noteBook);
-    const selected = data.symbol;
-    const removeSelection = selected && exampleSymbols.has(selected) && !lists.some(list => list.symbols.includes(selected));
-    data = { ...data, hasEmptyMarketDefaults: true, lists, ...(noteBook && { noteBook }), ...(removeSelection && { symbol: undefined }) };
   }
 
   const folders = data.folders.some(folder => folder.id === UNIVERSE_ID)
@@ -304,6 +290,7 @@ export function setWatchFlag(data: MarketData, symbol: string, flag: WatchFlag |
 
 const watchMetricFields: Partial<Record<WatchColumnId, string>> = {
   '%D': 'PCT_D', '%WTD': 'PCT_WTD', 'RS Stocks 1D': 'RS', 'Dividend Yield': 'DIVIDEND_YIELD', 'Market Cap': 'MARKET_CAP',
+  'Barras 1D': 'BARS_D', 'Barras 1W': 'BARS_W', 'RS Composite 1D': 'RS_COMPOSITE', 'RS EPS 1D': 'RS_EPS', 'ADR vs LOD': 'ADR_VS_LOD',
 };
 
 export function watchValue(id: WatchColumnId, symbol: string, data?: MarketData): string | number | undefined {

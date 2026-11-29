@@ -6,7 +6,7 @@ import { DeleteForm } from '../WorkspaceForms.tsx';
 import type { DropSide, MarketData, WatchFlag, UpdateMarket } from './marketData.ts';
 import { moveWatchItem, watchLocalDate, WATCH_FLAGS } from './marketData.ts';
 import { normalizeSearch, SearchField } from './SearchField.tsx';
-import { canMoveNoteFolder, noteTicker, readNoteBook } from './marketNotes.ts';
+import { canMoveNoteFolder, isExampleNote, noteTicker, readNoteBook } from './marketNotes.ts';
 import type { MarketNote, NoteBook, NoteFolder } from './marketNotes.ts';
 import { useWatchDrag } from './watchDrag.ts';
 import { FlagIcon, FlagPalette, PinIcon } from './MarketFlags.tsx';
@@ -74,7 +74,7 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
   const rangeStart = period ? periodStart(period) : undefined;
   const titleQuery = normalizeSearch(query);
   const noteRows = entries.filter(([id, note]) => {
-    const day = note.createdOn;
+    const day = note.createdOn ?? (isExampleNote(id) ? today : undefined);
     const matchesDate = rangeStart ? day !== undefined && day >= rangeStart && day <= today : !date || day === date;
     return normalizeSearch(nameOf(id, note)).includes(titleQuery) && matchesDate && (!folder || note.folderId === folder) && (!flagFilter || note.flag === flagFilter) &&
       (scope === 'all' || Boolean(noteTicker(id, note)) === (scope === 'asset'));

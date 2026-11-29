@@ -2,7 +2,8 @@ import { DEFAULT_PREFERENCES, validDashboardPreferences } from './dashboard/pref
 import type { DashboardPreference, DashboardPreferences, PreferenceScope } from './dashboard/preferences.ts';
 import { APP_CATALOG, APP_SECTIONS, CATALOG_SECTIONS, catalogSectionApps } from './dashboard/catalog.ts';
 import type { CatalogEntry, CatalogInsertion, CatalogPreferences, CatalogSection } from './dashboard/catalog.ts';
-import { DEFAULT_FLAG_FAVORITES, DEFAULT_MARKET, updateLegacyMarket, validMarketData, WATCH_FLAG_IDS } from './dashboard/marketData.ts';
+import { DEFAULT_FLAG_FAVORITES, updateLegacyMarket, validMarketData, WATCH_FLAG_IDS } from './dashboard/marketData.ts';
+import { PREVIEW_MARKET } from './dashboard/marketPreview.ts';
 import type { MarketData, WatchFlag } from './dashboard/marketData.ts';
 import { DEFAULT_GRID } from './dashboard/engine/core.ts';
 import { joinedDividers, resizeJoinedDivider } from './dashboard/engine/joinedDividers.ts';
@@ -518,7 +519,7 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       }
       if (dashboard.id === HOME_DASHBOARD_ID) return state;
       if (action.type === 'update-market-data') {
-        const current = dashboard.marketData ?? DEFAULT_MARKET;
+        const current = dashboard.marketData ?? PREVIEW_MARKET;
         const marketData = action.update(current);
         return marketData === current || !validMarketData(marketData) ? state : replace({ ...dashboard, marketData });
       }

@@ -58,7 +58,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, floating = 
     const column = list?.columns?.find(item => item.id === id);
     return column ? watchColumnValue(data, column, ticker) : watchValue(id, ticker, data);
   }).filter(value => {
-    if (!normalizeSearch(value).includes(assetFilter)) return false;
+    if (!normalizeSearch(value + ' ' + (data.companies?.[value]?.theme ?? '')).includes(assetFilter)) return false;
     if (groupView || !screener || screener.direction === 'all') return true;
     const daily = data.watchMetrics?.[value]?.PCT_D;
     return daily !== undefined && (screener.direction === 'up' ? daily > 0 : daily < 0);
@@ -98,10 +98,11 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, floating = 
     ...candidates, ...data.lists.flatMap(item => [...listSymbols(item), ...item.symbols]), ...Object.keys(data.watchMetrics ?? {}), ...Object.keys(data.companies ?? {}),
   ])] : symbols;
   const assetResults: WatchSearchResult[] = searchableSymbols.flatMap(ticker => {
-    if (!normalizeSearch(ticker).includes(assetFilter)) return [];
+    const theme = data.companies?.[ticker]?.theme;
+    if (!normalizeSearch(ticker + ' ' + (theme ?? '')).includes(assetFilter)) return [];
     const owner = list && listSymbols(list).includes(ticker) ? list : data.lists.find(item => listSymbols(item).includes(ticker));
     return [{
-      key: ticker, title: ticker, detail: owner?.name ?? '',
+      key: ticker, title: ticker, detail: theme ?? owner?.name ?? '',
       choose: () => {
         if (searchAll && owner && owner.id !== list?.id) changeList(owner);
         selectSymbol(ticker);

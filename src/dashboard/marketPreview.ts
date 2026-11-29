@@ -1,0 +1,97 @@
+import { DEFAULT_MARKET } from './marketData.ts';
+import type { CompanyData, MarketData } from './marketData.ts';
+
+// Test fixtures for the preview branch.
+type SampleStock = {
+  symbol: string;
+  theme: string;
+  daily: number;
+  weekly: number;
+  rating: number;
+  price: number;
+  movingAverage200: number;
+  adr: number;
+};
+
+const demoStocks: SampleStock[] = [
+  { symbol: 'ORBX', theme: 'Aerospace', daily: 3.42, weekly: 5.18, rating: 78, price: 108, movingAverage200: 93, adr: 5.8 },
+  { symbol: 'NRTX', theme: 'Semiconductors', daily: 2.16, weekly: 4.09, rating: 92, price: 72, movingAverage200: 78, adr: 4.1 },
+  { symbol: 'LUMA', theme: 'Clean energy', daily: 1.78, weekly: -0.82, rating: 61, price: 41, movingAverage200: 34, adr: 6.2 },
+  { symbol: 'VYRA', theme: 'Infrastructure', daily: -0.64, weekly: 2.73, rating: 49, price: 85, movingAverage200: 81, adr: 2.4 },
+  { symbol: 'QORA', theme: 'Software', daily: -1.12, weekly: -2.19, rating: 35, price: 35, movingAverage200: 39, adr: 4.9 },
+  { symbol: 'VELX', theme: 'Robotics', daily: 0.85, weekly: 1.56, rating: 67, price: 62, movingAverage200: 57, adr: 5.2 },
+];
+
+const profiles: Record<string, [string, string, string]> = {
+  ORBX: ['The company started by developing satellite components and now supplies systems for orbital missions.', 'Clara Mendes leads the aerospace expansion strategy.', 'Atlas Orbital and Vega Systems work together on satellite integration projects.'],
+  NRTX: ['The company began as a circuit lab and now designs chips for industrial equipment.', 'Rafael Monteiro leads product development and industrial expansion.', 'Silica Labs and Delta Foundry develop circuits together.'],
+  LUMA: ['The company began with commercial solar projects and expanded into energy storage systems.', 'Luiza Vieira leads its clean energy expansion projects.', 'Sol Norte and Atlas Grid develop storage systems together.'],
+  VYRA: ['The company began by building local networks and now maintains regional infrastructure corridors.', 'Miguel Dias leads deployment and operations projects.', 'Rota Nova and Atlas Grid participate in expansion projects.'],
+  QORA: ['The company built tools for operations teams and expanded into enterprise software.', 'Isabela Reis leads platform development.', 'Delta Cloud and Nexo Data collaborate on integrations.'],
+  VELX: ['The company started by automating assembly lines and now develops robots for factories and logistics centers.', 'Pedro Lopes leads industrial robotics.', 'Nexo Automation and Rota Nova collaborate on logistics projects.'],
+};
+
+export const previewQuarters = [
+  { period: 'Q4 2024', epsChange: 24, salesChange: 17.6 },
+  { period: 'Q1 2025', epsChange: 16.8, salesChange: 15.4 },
+  { period: 'Q2 2025', epsChange: 18.9, salesChange: 10.4 },
+  { period: 'Q3 2025', epsChange: 11.5, salesChange: 10 },
+  { period: 'Q4 2025', epsChange: 2.6, salesChange: 5 },
+  { period: 'Q1 2026', epsChange: -7, salesChange: -2.2 },
+  { period: 'Q2 2026', epsChange: -20.2, salesChange: -4 },
+  { period: 'Q3 2026', epsChange: -27.7, salesChange: -7.3 },
+  { period: 'Q4 2026', epsChange: -35.3, salesChange: -11.7, estimated: true },
+  { period: 'Q1 2027', epsChange: -14.1, salesChange: 4.7, estimated: true },
+];
+
+const classifications: Record<string, [string, string, string]> = {
+  ORBX: ['Industrials', 'Aerospace & Defense', 'Aerospace & Defense'],
+  NRTX: ['Information Technology', 'Semiconductors & Semiconductor Equipment', 'Semiconductors'],
+  LUMA: ['Utilities', 'Independent Power and Renewable Electricity Producers', 'Renewable Electricity'],
+  VYRA: ['Industrials', 'Construction & Engineering', 'Construction & Engineering'],
+  QORA: ['Information Technology', 'Software', 'Application Software'],
+  VELX: ['Industrials', 'Machinery', 'Industrial Machinery & Supplies & Components'],
+};
+const fundDates = ['2026-09-30', '2026-06-30', '2026-03-31', '2025-12-31', '2025-09-30'];
+
+const companies: Record<string, CompanyData> = Object.fromEntries(demoStocks.map((stock, index) => {
+  const { symbol, theme } = stock;
+  const [history, ceo, partnerships] = profiles[symbol];
+  const [sector, industry, subIndustry] = classifications[symbol];
+  return [symbol, { history, ceo, partnerships, theme, sector, industry, subIndustry,
+    websites: ['https://example.com/' + symbol.toLowerCase()],
+    fundCounts: Object.fromEntries(fundDates.map((date, quarter) => [date, 42 + index * 7 - quarter * 2])),
+  }];
+}));
+
+const watchMetrics: NonNullable<MarketData['watchMetrics']> = Object.fromEntries(demoStocks.map(stock => [stock.symbol, {
+  PRICE: stock.price, MA200: stock.movingAverage200, ADR: stock.adr,
+  ATR: 1.12, EPS: 2.7, RS: stock.rating, PCT_D: stock.daily, PCT_WTD: stock.weekly,
+  DIVIDEND_YIELD: 1.5, MARKET_CAP: stock.price / 8.7,
+  BARS_D: 1, BARS_W: 2, RS_COMPOSITE: stock.rating - 8, RS_EPS: stock.rating + 6,
+  ADR_VS_LOD: 0.94, ATR21E: 1.12, ATR50S: 1.06,
+}]));
+
+export const PREVIEW_MARKET: MarketData = {
+  ...DEFAULT_MARKET,
+  lists: DEFAULT_MARKET.lists.map(list => list.id === 'favorites' ? { ...list, symbols: ['ORBX', 'NRTX'] } : list),
+  companies,
+  watchMetrics,
+};
+
+export function withPreviewData(data: MarketData) {
+  if (data.companies && data.watchMetrics) return data;
+  return { ...data, companies: data.companies ?? companies, watchMetrics: data.watchMetrics ?? watchMetrics };
+}
+
+export function previewStock(symbol: string | null) {
+  return demoStocks.find(stock => stock.symbol === symbol);
+}
+
+export function previewFundamentals(stock: SampleStock) {
+  return [
+    [stock.rating, stock.rating - 4, stock.rating + 3, stock.rating - 6, stock.rating - 8, stock.rating + 1, 'B', 'A',
+      '1,14', '0,8', '1,2', '1,5%', '—', '52 M', '3,2%'],
+    ['12,4%', '4,6%', 'B', '8,2%', '16,8%', '14,2%', '0,42 B', '1,7 B', '0,12 B', '24,6', '22,4', '3,2', '18,1%', '2,1 M'],
+  ];
+}

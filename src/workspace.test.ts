@@ -389,9 +389,10 @@ test('the old untouched Watchlist starter set becomes Favorites and custom lists
   const state = initialWorkspace();
   const [folder] = state.folders;
   const [dashboard] = folder.dashboards;
-  const [favorites] = DEFAULT_MARKET.lists;
+  const { hasEmptyMarketDefaults, ...previousDefaults } = DEFAULT_MARKET;
+  const [favorites] = previousDefaults.lists;
   const legacy = {
-    ...DEFAULT_MARKET, hasUniverseDefaults: undefined, hasEmptyMarketDefaults: undefined, notes: { ORBX: 'Nota salva' }, lists: [
+    ...previousDefaults, hasUniverseDefaults: undefined, notes: { ORBX: 'Nota salva' }, lists: [
       { id: 'screen', name: 'SCREENER', folderId: 'universe', symbols: ['ORBX', 'NRTX', 'LUMA', 'VYRA', 'QORA', 'VELX'] },
       { ...favorites, name: 'Fav', symbols: ['ORBX', 'NRTX'] },
     ],
@@ -400,9 +401,9 @@ test('the old untouched Watchlist starter set becomes Favorites and custom lists
     const saved = { ...state, folders: [{ ...folder, dashboards: [{ ...dashboard, marketData }] }, ...state.folders.slice(1)] };
     return parseWorkspace(JSON.stringify(saved))?.folders[0].dashboards[0].marketData;
   }
-  assert.deepEqual(restore(legacy), { ...DEFAULT_MARKET, notes: legacy.notes });
+  assert.deepEqual(restore(legacy), { ...previousDefaults, notes: legacy.notes, lists: [{ ...favorites, symbols: ['ORBX', 'NRTX'] }, ...DEFAULT_MARKET.lists.slice(1)] });
   const customized = { ...legacy, lists: [...legacy.lists, { ...favorites, id: 'new', name: 'Pesquisa' }] };
-  assert.deepEqual(restore(customized), { ...customized, hasEmptyMarketDefaults: true, hasUniverseDefaults: true, lists: [customized.lists[0], { ...customized.lists[1], symbols: [] }, customized.lists[2], ...DEFAULT_MARKET.lists.slice(1)] });
+  assert.deepEqual(restore(customized), { ...customized, hasUniverseDefaults: true, lists: [...customized.lists, ...DEFAULT_MARKET.lists.slice(1)] });
   const removed = { ...DEFAULT_MARKET, lists: DEFAULT_MARKET.lists.filter(item => item.name !== 'Nasdaq') };
   const restored = restore(removed)!;
   assert.equal(restored.lists.at(-1)?.name, 'Nasdaq');
