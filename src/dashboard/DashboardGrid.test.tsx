@@ -142,15 +142,20 @@ describe('grade do dashboard no Eagle', () => {
     assert.ok(keylessButton('Checklist', favorites));
   });
 
-  it('abre as quatro seções de Settings pelo perfil e mantém Settings apenas na navegação superior', async () => {
+  it('abre as seções de Settings pelo perfil e mantém Settings apenas na navegação superior', async () => {
     seed();
     await open();
     await click(byLabel('Profile picture'));
     const profile = document.getElementById('topbar-dropdown')!;
-    assert.deepEqual([...profile.querySelectorAll('button')].map(item => item.textContent), ['Profile', 'Subscription', 'Tell a friend', 'Themes']);
-    await click(keylessButton('Themes', profile));
+    assert.deepEqual([...profile.querySelectorAll('button')].map(item => item.textContent), ['Profile', 'Subscription', 'Tell a friend', 'Themes', 'Help center', 'Sign out']);
+    await click(keylessButton('Help center', profile));
     const settings = document.querySelector('.settings-page')!;
-    assert.equal(settings.querySelector('section')?.getAttribute('aria-label'), 'Themes');
+    assert.equal(settings.querySelector('section')?.getAttribute('aria-label'), 'Help center');
+    assert.equal(settings.querySelector('section')?.textContent, '');
+    const signOut = keylessButton('Sign out', settings);
+    assert.ok(signOut.querySelector('svg'));
+    await click(signOut);
+    assert.equal(settings.querySelector('section')?.getAttribute('aria-label'), 'Sign out');
     assert.equal(profile.querySelector('h2'), null);
     await enterValue(byLabel('Search settings', settings), 'Pro');
     assert.deepEqual([...settings.querySelectorAll('nav button')].map(item => item.textContent?.trim()), ['Profile']);
