@@ -115,7 +115,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 7px; padding-top: 6px; border-top: 1px solid #262626; }
 .market-metrics dl { margin: 0 0 6px; }
 .market-metrics dl > div { display: flex; gap: 4px; justify-content: space-between; padding: 1px 3px; }
-.market-metrics dt { min-width: 0; overflow: hidden; color: #b1b8c1; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.market-metrics dt { min-width: 0; overflow: hidden; color: var(--muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .market-metrics dd { flex: none; font-size: 10px; margin: 0; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
 .market-note-toolbar { position: relative; justify-content: flex-start; flex-wrap: wrap; gap: 3px; padding-block: 2px; }
 .market-tools.market-note-toolbar button { min-width: 16px; height: 16px; padding: 0 3px; font-size: 10px; }
