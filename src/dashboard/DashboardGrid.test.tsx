@@ -459,7 +459,10 @@ describe('painéis de Markets', () => {
     assert.equal(noteList.querySelectorAll('.market-note-row').length, 1);
     assert.equal(row.lastElementChild?.getAttribute('aria-label'), 'Opções da nota ORBX · Nota de abertura');
     await click(byLabel('Filtrar por cor da bandeira', notesPanel));
-    await click(keylessButton('Todas as cores', byLabel('Filtro de cores das notas', notesPanel)));
+    const flagsMenu = byLabel('Filtro de cores das notas', notesPanel);
+    assert.doesNotMatch(flagsMenu.textContent!, /Todas as cores/);
+    await click(keylessButton('✓ Todas as notas', flagsMenu));
+    assert.equal(byLabel('Filtrar por cor da bandeira', notesPanel).getAttribute('data-flag'), null);
     await click(folderOptions);
     const folderMenu = byLabel('Opções da pasta', notesPanel);
     await click(keylessButton('Renomear pasta', folderMenu));

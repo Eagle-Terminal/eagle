@@ -207,7 +207,7 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
         <button type="button" aria-label="Filtrar por cor da bandeira" aria-haspopup="menu" aria-expanded={Boolean(flagMenu && !flagMenu.id)}
           className="market-flag-button market-note-flag-filter" data-flag={flagFilter}
           onClick={event => setFlagMenu(flagMenu && !flagMenu.id ? undefined : { anchor: event.currentTarget })}>
-          <FlagIcon />{flagFilter ? WATCH_FLAGS[flagFilter].label : 'Todas as cores'}
+          <FlagIcon />{flagFilter ? WATCH_FLAGS[flagFilter].label : scopes.find(([id]) => id === scope)?.[1]}
         </button>
       </div>
       {!!book.folders.length && <div className="market-note-folders" aria-label="Pastas de notas">{renderFolders()}</div>}
@@ -254,15 +254,21 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
         flagMenu.anchor.focus({ preventScroll: true });
         setFlagMenu(undefined);
       }} />
-      {(menuFlag || !flagMenu.id) && <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
-        if (flagMenu.id) void changeNote(flagMenu.id, { flag: undefined });
-        else setFlagFilter(undefined);
+      {flagMenu.id && menuFlag && <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+        void changeNote(flagMenu.id!, { flag: undefined });
         flagMenu.anchor.focus({ preventScroll: true });
         setFlagMenu(undefined);
-      }}>{flagMenu.id ? 'Remover cor' : 'Todas as cores'}</button>}
+      }}>Remover cor</button>}
       {!flagMenu.id && <div className="market-note-scope-options" role="group" aria-label="Tipo de nota">
         {scopes.map(([id, label]) => <button type="button" role="menuitemradio" tabIndex={-1} key={id} aria-checked={scope === id}
-          onClick={() => setScope(id)}>{scope === id ? '✓' : '○'} {label}</button>)}
+          onClick={() => {
+            setScope(id);
+            if (id === 'all') {
+              setFlagFilter(undefined);
+              flagMenu.anchor.focus({ preventScroll: true });
+              setFlagMenu(undefined);
+            }
+          }}>{scope === id ? '✓' : '○'} {label}</button>)}
       </div>}
     </ActionMenu>}
     {favoriteMenu && <ActionMenu anchor={favoriteMenu.anchor} point={favoriteMenu.point} alignEnd label="Opções do favorito" onClose={() => setFavoriteMenu(undefined)}>
