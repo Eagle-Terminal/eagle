@@ -138,7 +138,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-watch-editor input, .market-watch-editor select { width: 100%; min-width: 0; }
 .market-watch-editor .market-tools { flex-wrap: wrap; padding: 0; border-bottom: 0; }
 
-.market-watch-table { flex: 1; min-height: 0; overflow: auto; }
+.market-watch-table { flex: 1; min-height: 0; overflow: auto; scrollbar-color: auto; }
 .market-watch-table::-webkit-scrollbar { height: 3px; }
 .market-watch-table::-webkit-scrollbar-thumb:horizontal { border-radius: 3px; background: #373737; }
 .market-watch-table::-webkit-scrollbar-track:horizontal { background: #080808; }
