@@ -1,0 +1,29 @@
+export type MarketNote = { title: string; text: string; html?: string; favorite?: boolean; folderId?: string };
+export type NoteBook = { entries: Record<string, MarketNote>; folders: { id: string; name: string }[] };
+
+const exampleNotes: Record<string, MarketNote> = {
+  'tale-of-tape': { title: 'Tale of tape', text: 'Tendência, volume e força relativa do ativo.', favorite: true },
+  checklist: { title: 'Checklist', text: 'Revisar fundamentos, contexto técnico e risco.', favorite: true },
+};
+
+export function readNoteBook(book: NoteBook | undefined, legacy: Record<string, string>): NoteBook {
+  return book ?? { folders: [], entries: {
+    ...exampleNotes,
+    ...Object.fromEntries(Object.entries(legacy).map(([ticker, text]) => [ticker, { title: '', text }])),
+  } };
+}
+
+export function validNoteBook(value: unknown): value is NoteBook {
+  if (!value || typeof value !== 'object') return false;
+  const { entries, folders } = value as NoteBook;
+  if (!Array.isArray(folders) || folders.length > 100 || !folders.every(folder => folder &&
+    typeof folder.id === 'string' && folder.id.length <= 80 && typeof folder.name === 'string' &&
+    folder.name.trim().length > 0 && folder.name.length <= 80)) return false;
+  const folderIds = new Set(folders.map(folder => folder.id));
+  return folders.length === folderIds.size && !!entries && typeof entries === 'object' && !Array.isArray(entries) &&
+    Object.entries(entries).every(([id, note]) => /^[a-zA-Z0-9.-]{1,80}$/.test(id) && note &&
+      typeof note.title === 'string' && note.title.length <= 120 && typeof note.text === 'string' && note.text.length <= 5000 &&
+      (note.html === undefined || typeof note.html === 'string' && note.html.length <= 40000) &&
+      (note.favorite === undefined || typeof note.favorite === 'boolean') &&
+      (note.folderId === undefined || folderIds.has(note.folderId)));
+}

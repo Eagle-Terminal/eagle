@@ -4,7 +4,8 @@ import type { ApplyAction } from '../useWorkspace.ts';
 import type { DashboardPanel, LocatedDashboard } from '../workspace.ts';
 import { AppsCatalog } from './AppsCatalog.tsx';
 import { DEMO_MARKET, recordWatchlistHistory, watchLocalDate } from './marketData.ts';
-import { FundamentalsPanel, NotesPanel } from './MarketPanels.tsx';
+import { FundamentalsPanel } from './MarketPanels.tsx';
+import { NotesPanel } from './NotesPanel.tsx';
 import type { UpdateMarket } from './MarketPanels.tsx';
 import { WatchlistPanel } from './WatchlistPanel.tsx';
 import { PanelHeader } from './PanelHeader.tsx';
@@ -93,8 +94,8 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
                 return title ? { ...rest, title } : rest;
               }))} />
             <div className="grid-panel-content">
-              {panel.kind === 'fundamentals' ? <FundamentalsPanel symbol={symbol} />
-                : panel.kind === 'notes' ? <NotesPanel symbol={symbol} notes={market.notes} selectSymbol={selectSymbol} update={updateMarket} />
+              {panel.kind === 'fundamentals' ? <FundamentalsPanel symbol={symbol} hidden={market.hiddenFundamentals ?? []} update={updateMarket} />
+                : panel.kind === 'notes' ? <NotesPanel symbol={symbol} data={market} selectSymbol={selectSymbol} update={updateMarket} />
                 : panel.kind === 'watchlist' ? <WatchlistPanel data={market} symbol={symbol} selectSymbol={selectSymbol} update={updateMarket} />
                 : <p className="grid-panel-placeholder">{panel.kind === 'chart' && symbol ? `${symbol} · Gráfico em breve` : content}</p>}
             </div>

@@ -413,7 +413,32 @@ describe('painéis de Markets', () => {
     await click(keylessButton('ORBX', grid));
     assert.match(byLabel('Fundamentos', grid).textContent!, /ORBX · Dados fictícios/);
     assert.match(byLabel('Chart', grid).textContent!, /ORBX · Gráfico em breve/);
-    await enterValue(byLabel('Anotações deste ativo', grid), 'Nota de teste');
+    const note = byLabel('Anotações deste ativo', grid);
+    note.textContent = 'Nota de teste';
+    await dispatch(note, new window.Event('input', { bubbles: true }));
+    const notesPanel = byLabel('Notes', grid);
+    for (const name of ['All', 'Tale of tape', 'Checklist']) assert.ok(keylessButton(name, notesPanel));
+    await enterValue(byLabel('Título da nota', notesPanel), 'Nota de abertura');
+    await click(byLabel('Opções da nota Nota de abertura', notesPanel));
+    await click(keylessButton('Criar pasta', byLabel('Opções da nota', notesPanel)));
+    await enterValue(byLabel('Nome da pasta de notas', notesPanel), 'Pesquisa de notas');
+    await click(keylessButton('Salvar', byLabel('Criar pasta de notas', notesPanel)));
+    await click(byLabel('Opções da nota Nota de abertura', notesPanel));
+    await click(keylessButton('Mover para pasta', byLabel('Opções da nota', notesPanel)));
+    const noteFolder = byLabel('Pasta da nota', notesPanel) as HTMLSelectElement;
+    await enterValue(noteFolder, noteFolder.options[1].value);
+    await click(keylessButton('Salvar', byLabel('Mover nota para pasta', notesPanel)));
+    await click(keylessButton('Pesquisa de notas', notesPanel));
+    assert.equal(byLabel('Todas as notas', notesPanel).querySelectorAll('.market-note-row').length, 1);
+    const fundamentals = byLabel('Fundamentos', grid);
+    await click(byLabel('Perfil da empresa', fundamentals));
+    assert.match(byLabel('Informações da empresa', fundamentals).textContent!, /satélites/);
+    await click(keylessButton('CEO', fundamentals));
+    assert.match(byLabel('Informações da empresa', fundamentals).textContent!, /Clara Mendes/);
+    await click(keylessButton('Customize', fundamentals));
+    await click(keylessButton('✓ EPS Rating', byLabel('Customize fundamentos', fundamentals)));
+    assert.ok(!fundamentals.querySelector('dt[title="EPS Rating"]'));
+    await key(keylessButton('□ EPS Rating', byLabel('Customize fundamentos', fundamentals)), 'Escape');
 
     assert.ok(keylessButton('Favorites', grid));
     for (const name of ['S&P500', 'Nasdaq', 'Dow Jones']) assert.equal(byLabel(`0 ativos em ${name}`, grid).textContent, '0');
@@ -489,7 +514,10 @@ describe('painéis de Markets', () => {
     assert.match(restored.textContent!, /Screener/);
     await click(keylessButton('Novas ideias', restored));
     await click(keylessButton('ORBX', restored));
-    assert.equal((byLabel('Anotações deste ativo', restored) as HTMLTextAreaElement).value, 'Nota de teste');
+    assert.equal(byLabel('Anotações deste ativo', restored).textContent, 'Nota de teste');
+    assert.equal((byLabel('Título da nota', restored) as HTMLInputElement).value, 'Nota de abertura');
+    assert.ok(keylessButton('Pesquisa de notas', byLabel('Notes', restored)));
+    assert.ok(!byLabel('Fundamentos', restored).querySelector('dt[title="EPS Rating"]'));
   });
 
   it('ordena, edita e remove colunas e mantém as listas de bandeira em sincronia', async () => {

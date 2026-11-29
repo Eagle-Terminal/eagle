@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react';
+import { useId, useState } from 'react';
+import { ActionMenu } from '../ActionMenu.tsx';
 import type { MarketData } from './marketData.ts';
 import { marketStock } from './marketData.ts';
 
@@ -13,7 +14,8 @@ const metrics = [
 const quarterly = ['Q3 2026', 'Q2 2026', 'Q1 2026', 'Q4 2025', 'Q3 2025', 'Q2 2025', 'Q1 2025', 'Q4 2024'];
 const number = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
 
-export function FundamentalsPanel({ symbol }: { symbol: string | null }) {
+export function FundamentalsPanel({ symbol, hidden, update }: { symbol: string | null; hidden: string[]; update: UpdateMarket }) {
+  const [customize, setCustomize] = useState<HTMLButtonElement | null>(null);
   const stock = symbol ? marketStock(symbol) : undefined;
   const values = stock ? [
     [stock.rating, stock.rating - 4, stock.rating + 3, stock.rating - 6, stock.rating - 8, stock.rating + 1, 'B', 'A',
@@ -22,74 +24,62 @@ export function FundamentalsPanel({ symbol }: { symbol: string | null }) {
   ] : undefined;
 
   return <div className="market-fundamentals">
-    <table className="market-quarterly" aria-label="Resultados trimestrais">
+    <div className="fundamentals-tools">
+      <button type="button" className="folder-link" aria-haspopup="menu" aria-expanded={Boolean(customize)}
+        onClick={event => setCustomize(customize ? null : event.currentTarget)}>Customize</button>
+      <CompanyProfile key={symbol} symbol={symbol} />
+    </div>
+    {customize && <ActionMenu anchor={customize} label="Customize fundamentos" onClose={() => setCustomize(null)}>
+      {['Resultados trimestrais', ...metrics.flat()].map(label => <button key={label} type="button" role="menuitemcheckbox"
+        aria-checked={!hidden.includes(label)} tabIndex={-1} onClick={() => void update(current => {
+          const saved = current.hiddenFundamentals ?? [];
+          const hiddenFundamentals = saved.includes(label) ? saved.filter(item => item !== label) : [...saved, label];
+          return { ...current, hiddenFundamentals };
+        })}>{hidden.includes(label) ? '□' : '✓'} {label}</button>)}
+    </ActionMenu>}
+    {!hidden.includes('Resultados trimestrais') && <table className="market-quarterly" aria-label="Resultados trimestrais">
       <thead><tr>{['Quarter', 'EPS', '% Chg', 'Sales (B)', '% Chg'].map((label, index) => <th key={index} scope="col">{label}</th>)}</tr></thead>
       <tbody>{quarterly.map((quarter, index) => {
         const cells = [quarter, number.format((stock?.rating ?? 0) / 30 - index * 0.16), `${13 - index}%`, number.format(4.5 - index * 0.18), `${9 - index}%`];
         return <tr key={quarter}>{cells.map((value, cell) => <td key={cell}>{stock ? value : '—'}</td>)}</tr>;
       })}</tbody>
-    </table>
+    </table>}
     <div className="market-metrics">{metrics.map((column, side) => <dl key={side}>
-      {column.map((label, index) => <div key={label}><dt title={label}>{label}</dt><dd>{values?.[side][index] ?? '—'}</dd></div>)}
+      {column.map((label, index) => !hidden.includes(label) && <div key={label}><dt title={label}>{label}</dt><dd>{values?.[side][index] ?? '—'}</dd></div>)}
     </dl>)}</div>
     <footer>{symbol ? `${symbol} · Dados fictícios` : 'Selecione um ativo na Watchlist.'}</footer>
   </div>;
 }
 
-export function NotesPanel({ symbol, notes, selectSymbol, update }: {
-  symbol: string | null;
-  notes: MarketData['notes'];
-  selectSymbol: (symbol: string) => void;
-  update: UpdateMarket;
-}) {
-  const [all, setAll] = useState(false);
+const profileTabs = ['História', 'CEO', 'Parcerias'] as const;
+const profiles: Record<string, [string, string, string]> = {
+  ORBX: ['Começou desenvolvendo componentes de satélites e hoje fornece sistemas para missões orbitais.', 'Clara Mendes lidera a estratégia de expansão aeroespacial.', 'Atlas Orbital e Vega Systems cooperam em projetos de integração de satélites.'],
+  NRTX: ['Nasceu como um laboratório de circuitos e hoje projeta chips para equipamentos industriais.', 'Rafael Monteiro lidera a área de produtos e a expansão industrial.', 'Silica Labs e Delta Foundry colaboram no desenvolvimento de circuitos.'],
+  LUMA: ['Começou com projetos solares comerciais e passou a desenvolver sistemas de armazenamento de energia.', 'Luiza Vieira dirige os projetos de expansão em energia limpa.', 'Sol Norte e Atlas Grid desenvolvem sistemas de armazenamento em conjunto.'],
+  VYRA: ['Começou construindo redes locais e hoje mantém corredores de infraestrutura regional.', 'Miguel Dias lidera os projetos de implantação e operação.', 'Rota Nova e Atlas Grid participam dos projetos de expansão.'],
+  QORA: ['Criou ferramentas para equipes de operações e expandiu para software empresarial.', 'Isabela Reis lidera o desenvolvimento da plataforma.', 'Delta Cloud e Nexo Data colaboram nas integrações.'],
+  VELX: ['Começou automatizando linhas de montagem e hoje desenvolve robôs para fábricas e centros logísticos.', 'Pedro Lopes lidera a área de robótica industrial.', 'Nexo Automation e Rota Nova colaboram em projetos logísticos.'],
+};
 
-  return <div className="market-notes">
-    {all ? <>
-      <div className="market-tools">
-        <button type="button" onClick={() => setAll(false)}>Voltar</button>
+function CompanyProfile({ symbol }: { symbol: string | null }) {
+  const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState(0);
+  const id = useId();
+  const profile = symbol ? profiles[symbol] : undefined;
+
+  return <div className="fundamentals-profile" onMouseEnter={() => { setTab(0); setOpen(true); }}
+    onMouseLeave={event => { if (!event.currentTarget.matches(':focus-within')) setOpen(false); }}
+    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
+    onKeyDown={event => { if (event.key === 'Escape') setOpen(false); }}>
+    <button type="button" className="fundamentals-profile-icon" aria-label="Perfil da empresa" aria-expanded={open} aria-controls={id}
+      onClick={() => { if (!open) setTab(0); setOpen(true); }}>👤</button>
+    {open && <div id={id} className="fundamentals-profile-popover" aria-label="Informações da empresa">
+      <div className="fundamentals-profile-tabs" role="group" aria-label="Seções do perfil">
+        {profileTabs.map((label, index) => <button key={label} type="button" aria-pressed={tab === index}
+          onClick={() => setTab(index)}>{label}</button>)}
       </div>
-      <div className="market-note-list">
-        {!Object.keys(notes).length && <p>Nenhuma nota salva.</p>}
-        {Object.entries(notes).sort(([left], [right]) => left.localeCompare(right)).map(([ticker, note]) =>
-          <button type="button" key={ticker} onClick={() => { selectSymbol(ticker); setAll(false); }}>
-            <strong>{ticker}</strong><span>{note}</span>
-          </button>)}
-      </div>
-    </> : <NoteEditor key={symbol} symbol={symbol} saved={symbol ? notes[symbol] ?? '' : ''}
-      onAll={() => setAll(true)} update={update} />}
+      <p>{profile?.[tab] ?? (symbol ? 'Perfil indisponível para este ativo.' : 'Selecione um ativo na Watchlist.')}</p>
+      {profile && <small>{symbol} · Dados fictícios</small>}
+    </div>}
   </div>;
-}
-
-function NoteEditor({ symbol, saved, onAll, update }: {
-  symbol: string | null; saved: string; onAll: () => void; update: UpdateMarket;
-}) {
-  const [draft, setDraft] = useState<string>();
-  const text = draft ?? saved;
-
-  const revision = useRef(0);
-
-  async function save(value: string) {
-    if (!symbol) return;
-    const pending = ++revision.current;
-    setDraft(value);
-    await update(current => {
-      if ((current.notes[symbol] ?? '') === value) return current;
-      const notes = { ...current.notes };
-      if (value) notes[symbol] = value;
-      else delete notes[symbol];
-      return { ...current, notes };
-    });
-    if (revision.current === pending) setDraft(undefined);
-  }
-
-  return <>
-    <div className="market-tools">
-      <button type="button" onClick={onAll}>Todas</button>
-      <button type="button" disabled={!text} onClick={() => void save('')}>Excluir</button>
-    </div>
-    <textarea aria-label="Anotações deste ativo" placeholder="Anotações deste ativo…" value={text}
-      maxLength={5000} disabled={!symbol} onChange={event => void save(event.target.value)} />
-    <footer>{symbol ?? 'Selecione um ativo na Watchlist.'}</footer>
-  </>;
 }
