@@ -85,6 +85,52 @@ describe('grade do dashboard no Eagle', () => {
     assert.ok([...byLabel('Quarterly results', grid).querySelectorAll('tbody td')].every(cell => cell.textContent === '—'));
   });
 
+  it('adiciona e remove widgets e mantém os ajustes ao reabrir o Eagle', async () => {
+    seed([{ id: 'chart', kind: 'chart', x: 0, y: 0, w: 8, h: 8 }]);
+    await open();
+    const apps = allByLabel('Add Apps')[0];
+    await click(apps);
+    await click(byLabel('Settings', catalog()));
+    await click(keylessButton('Widgets', byLabel('Add Apps settings', catalog())));
+    const menu = byLabel('Widgets', catalog());
+    assert.equal((keylessButton('Alerts', menu) as HTMLButtonElement).disabled, true);
+    await click(keylessButton('Magnifier', menu));
+    await click(keylessButton('Market status', menu));
+    await click(keylessButton('Full screen', menu));
+    const toolbar = byLabel('Toolbar controls');
+    assert.ok(apps.previousElementSibling?.matches('.market-status-widget'));
+    assert.ok(apps.nextElementSibling?.matches('.widget-magnifier'));
+    assert.ok(toolbar.querySelector('.widget-full-screen'));
+    await click(byLabel('Magnifier settings', menu));
+    const zoom = byLabel('Magnifier settings', catalog()).querySelector('select')!;
+    assert.equal(zoom.options.length, 5);
+    await enterValue(zoom, '1.75');
+    await click(keylessButton('Back to widgets', catalog()));
+    await click(byLabel('Market status settings', byLabel('Widgets', catalog())));
+    const marketSettings = byLabel('Market status settings', catalog());
+    const [market, location] = marketSettings.querySelectorAll('select');
+    await enterValue(market, 'asia');
+    await enterValue(location, 'Asia/Tokyo');
+    assert.match(toolbar.querySelector('.market-status-tooltip')?.textContent ?? '', /Tokyo Stock Exchange.*Japan/);
+    await click(keylessButton('Back to widgets', catalog()));
+    await click(keylessButton('Full screen', byLabel('Widgets', catalog())));
+    assert.equal(toolbar.querySelector('.widget-full-screen'), null);
+    await click(byLabel('Magnifier', toolbar));
+    assert.equal(document.querySelector('main')?.style.getPropertyValue('--dashboard-magnification'), '1.75');
+    const saved: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
+    assert.equal(saved.toolbarWidgets?.magnifier, true);
+    assert.equal(saved.toolbarWidgets?.marketStatus, true);
+    assert.equal(saved.toolbarWidgets?.fullScreen, false);
+    assert.equal(saved.toolbarWidgets?.zoom, 1.75);
+    assert.equal(saved.toolbarWidgets?.timeZone, 'Asia/Tokyo');
+    await cleanup();
+    await render(<App />);
+    const restored = byLabel('Toolbar controls');
+    assert.ok(restored.querySelector('.widget-magnifier'));
+    assert.match(restored.querySelector('.market-status-tooltip')?.textContent ?? '', /Tokyo Stock Exchange.*Japan/);
+    assert.equal(restored.querySelector('.widget-full-screen'), null);
+  });
+
   it('aplica preferências nessa página ou em todos os dashboards, sem regravar a geometria', async () => {
     const original = [{ id: 'chart', kind: 'chart', x: 1, y: 1, w: 8, h: 8 }];
     seed(original);

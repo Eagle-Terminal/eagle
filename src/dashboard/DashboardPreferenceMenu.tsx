@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ActionMenu } from '../ActionMenu.tsx';
-import { DASHBOARD_WIDGETS } from './preferences.ts';
+import { WidgetMenu } from './ToolbarWidgets.tsx';
+import type { WidgetSettingsMode } from './ToolbarWidgets.tsx';
 import type { DashboardPreference, PreferenceScope } from './preferences.ts';
 
 const layoutOptions = {
@@ -19,6 +20,7 @@ export function DashboardPreferenceMenu({ anchor, mode, settings, save, onClose 
   onClose: () => void;
 }) {
   const [change, setChange] = useState<{ key: DashboardPreference; value: boolean }>();
+  const [widgetMode, setWidgetMode] = useState<WidgetSettingsMode>();
   function close() {
     onClose();
     anchor.focus({ preventScroll: true });
@@ -31,11 +33,8 @@ export function DashboardPreferenceMenu({ anchor, mode, settings, save, onClose 
       onClick={() => { save(change.key, change.value, 'all'); close(); }}>All pages</button>
   </ActionMenu>;
 
-  if (mode === 'widgets') return <ActionMenu anchor={anchor} alignEnd label="Widgets" onClose={onClose}>
-    <button type="button" role="menuitemcheckbox" aria-checked="true" disabled>Alerts</button>
-    {DASHBOARD_WIDGETS.map(({ key, label }) => <button key={key} type="button" role="menuitemcheckbox" tabIndex={-1}
-      aria-checked={settings[key]} onClick={() => setChange({ key, value: !settings[key] })}>{label}</button>)}
-  </ActionMenu>;
+  if (mode === 'widgets') return <WidgetMenu anchor={anchor} onClose={onClose} clock={settings.clock} date={settings.date}
+    toggleLegacy={key => setChange({ key, value: !settings[key] })} mode={widgetMode} openSettings={setWidgetMode} />;
 
   const { title, off, on } = layoutOptions[mode];
   return <ActionMenu anchor={anchor} alignEnd label={title} onClose={onClose}>

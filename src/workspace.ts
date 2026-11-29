@@ -4,6 +4,8 @@ import { APP_CATALOG, APP_SECTIONS, CATALOG_SECTIONS, catalogSectionApps } from 
 import type { CatalogEntry, CatalogInsertion, CatalogPreferences, CatalogSection } from './dashboard/catalog.ts';
 import { DEFAULT_FLAG_FAVORITES, updateLegacyMarket, validMarketData, WATCH_FLAG_IDS } from './dashboard/marketData.ts';
 import { PREVIEW_MARKET } from './dashboard/marketPreview.ts';
+import { DEFAULT_WIDGETS, validWidgetPreferences } from './dashboard/widgetPreferences.ts';
+import type { WidgetPreferences } from './dashboard/widgetPreferences.ts';
 import type { MarketData, WatchFlag } from './dashboard/marketData.ts';
 import { DEFAULT_GRID } from './dashboard/engine/core.ts';
 import { joinedDividers, resizeJoinedDivider } from './dashboard/engine/joinedDividers.ts';
@@ -72,6 +74,7 @@ export type Workspace = {
   favoriteFlags?: WatchFlag[];
   activeFolderId: string | null;
   activeDashboardId: string | null;
+  toolbarWidgets?: WidgetPreferences;
   brandDivider?: boolean;
   brandDividerShape?: DividerShape;
   topbarDividers?: DashboardDivider[];
@@ -82,6 +85,7 @@ export function dashboardPreferences(state: Workspace, dashboard?: Dashboard) {
 }
 
 export type Action =
+  | { type: 'set-toolbar-widgets'; changes: Partial<WidgetPreferences> }
   | { type: 'set-dashboard-preference'; id: string; folderId: string | null; key: DashboardPreference; value: boolean; scope: PreferenceScope }
   | { type: 'create-catalog-app'; app: CatalogEntry }
   | { type: 'delete-catalog-app'; kind: string }
@@ -319,6 +323,10 @@ function releaseFolderDashboards(looseDashboards: Dashboard[], folderDashboards:
 
 export function workspaceReducer(state: Workspace, action: Action): Workspace {
   switch (action.type) {
+    case 'set-toolbar-widgets': {
+      const toolbarWidgets = { ...(state.toolbarWidgets ?? DEFAULT_WIDGETS), ...action.changes };
+      return validWidgetPreferences(toolbarWidgets) ? { ...state, toolbarWidgets } : state;
+    }
     case 'toggle-favorite-flag': {
       if (!WATCH_FLAG_IDS.includes(action.flag)) return state;
       const favorites = state.favoriteFlags ?? DEFAULT_FLAG_FAVORITES;
@@ -718,6 +726,7 @@ export function parseWorkspace(value: string): Workspace | null {
     for (const folder of state.folders) {
       if (!validIdentity(folder) || !validDashboards(folder.dashboards)) return null;
     }
+    if (state.toolbarWidgets !== undefined && !validWidgetPreferences(state.toolbarWidgets)) return null;
     if (state.brandDivider !== undefined && typeof state.brandDivider !== 'boolean') return null;
     const validShape = (shape?: DividerShape) => shape === undefined || shape === 'line' || shape === 'dot';
     if (!validShape(state.brandDividerShape)) return null;

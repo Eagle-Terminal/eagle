@@ -220,7 +220,7 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
           {!period && <input type="date" aria-label="Note date" title="Filter by note date" value={date}
             onChange={event => setDate(event.target.value)} />}
           <button type="button" aria-label="Note period" title="Note period" aria-haspopup="menu" aria-expanded={Boolean(periodAnchor)}
-            onClick={event => setPeriodAnchor(periodAnchor ? undefined : event.currentTarget)}><span className="market-note-period-label">{periods.find(([id]) => id === period)?.[1]}</span><span className="market-note-period-arrow" aria-hidden="true">▾</span></button>
+            onClick={event => setPeriodAnchor(periodAnchor ? undefined : event.currentTarget)}><span className="market-note-period-label">{periods.find(([id]) => id === period)?.[1]}</span>{!period && <span aria-hidden="true">▾</span>}</button>
         </div>
         <button type="button" aria-label="Filter by flag color" aria-haspopup="menu" aria-expanded={Boolean(flagMenu && !flagMenu.id)}
           className="market-note-flag-filter" data-flag={flagFilter}

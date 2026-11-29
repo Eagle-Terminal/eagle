@@ -1,7 +1,8 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useContext, useEffect, useRef, useState } from 'react';
 import type { MouseEvent, RefObject } from 'react';
 import { settingsSections } from './SettingsPage.tsx';
 import type { SettingsSection } from './SettingsPage.tsx';
+import { MarketStatusWidget, ToolbarFullScreen, ToolbarMagnifier, ToolbarWidgetContext } from './dashboard/ToolbarWidgets.tsx';
 import { DashboardPreferenceMenu } from './dashboard/DashboardPreferenceMenu.tsx';
 import type { SavePreference } from './dashboard/DashboardPreferenceMenu.tsx';
 import type { DEFAULT_PREFERENCES } from './dashboard/preferences.ts';
@@ -97,17 +98,18 @@ export function TopbarTools({ showAddApps, catalogOpen, onAddApps, layout, onPre
   onPreference: SavePreference;
   onSettings: (section: SettingsSection) => void;
 }) {
+  const { settings: widgets } = useContext(ToolbarWidgetContext);
   const [widgetSettings, setWidgetSettings] = useState<HTMLButtonElement>();
   const [now, setNow] = useState(() => new Date());
   const [active, setActive] = useState<{ kind: TopbarDropdown; anchor: HTMLButtonElement } | null>(null);
   const panel = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!layout.clock && !layout.date) return;
+    if (!layout.clock && !layout.date && !widgets.marketStatus) return;
     setNow(new Date());
     const interval = window.setInterval(() => setNow(new Date()), 5_000);
     return () => window.clearInterval(interval);
-  }, [layout.clock, layout.date]);
+  }, [layout.clock, layout.date, widgets.marketStatus]);
 
   useEffect(() => {
     if (!active) return;
@@ -141,7 +143,12 @@ export function TopbarTools({ showAddApps, catalogOpen, onAddApps, layout, onPre
   }
 
   return <div className="topbar-tools" role="group" aria-label="Toolbar controls">
+    {widgets.marketStatus && <MarketStatusWidget now={now} />}
     {showAddApps && <AddAppsButton placement="toolbar" expanded={catalogOpen} onOpen={onAddApps} />}
+    {widgets.magnifier && <ToolbarMagnifier />}
+    {widgets.fullScreen && <ToolbarFullScreen />}
+    {layout.clock && <time className="topbar-widget" aria-label="Clock">{now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: !widgets.clock24 })}</time>}
+    {layout.date && <time className="topbar-widget" aria-label="Date">{now.toLocaleDateString(widgets.dateDayFirst ? 'en-GB' : 'en-US')}</time>}
     <button type="button" className="topbar-tool topbar-alerts" aria-label="Alerts" title="Alerts"
       aria-haspopup="dialog" aria-expanded={active?.kind === 'alerts'} aria-controls={active?.kind === 'alerts' ? 'topbar-dropdown' : undefined}
       onClick={event => toggle('alerts', event.currentTarget)}>
@@ -149,8 +156,6 @@ export function TopbarTools({ showAddApps, catalogOpen, onAddApps, layout, onPre
         <path d="M10 2.5a1 1 0 0 1 1 1v.3a4.7 4.7 0 0 1 3.7 4.6v1.8c0 1.4.6 2.6 1.6 3.5.3.3.1.8-.3.8H4c-.4 0-.6-.5-.3-.8 1-.9 1.6-2.1 1.6-3.5V8.4A4.7 4.7 0 0 1 9 3.8v-.3a1 1 0 0 1 1-1Zm-1.8 13.3h3.6a1.8 1.8 0 0 1-3.6 0Z" />
       </svg>
     </button>
-    {layout.clock && <time className="topbar-widget" aria-label="Clock">{now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</time>}
-    {layout.date && <time className="topbar-widget" aria-label="Date">{now.toLocaleDateString('pt-BR')}</time>}
     <button type="button" className="topbar-tool topbar-profile" aria-label="Profile picture" title="Profile picture"
       aria-haspopup="dialog" aria-expanded={active?.kind === 'profile'} aria-controls={active?.kind === 'profile' ? 'topbar-dropdown' : undefined}
       onClick={event => toggle('profile', event.currentTarget)}>
