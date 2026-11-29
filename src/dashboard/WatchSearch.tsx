@@ -13,7 +13,7 @@ export function WatchSearch({ label, value, onChange, results, children }: {
   const id = useId();
 
   return <div className="market-search" onBlur={event => {
-    if (!event.relatedTarget || !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+    if (event.relatedTarget !== search.current && !resultsBox.current?.contains(event.relatedTarget)) setOpen(false);
   }} onKeyDown={event => {
     if (!open) return;
     if (event.key === 'Escape') {

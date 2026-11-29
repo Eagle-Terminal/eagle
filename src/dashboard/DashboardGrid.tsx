@@ -1,9 +1,9 @@
-import { startTransition, useMemo, useOptimistic, useState, type DragEvent, type MouseEvent } from 'react';
+import { useCallback, startTransition, useMemo, useOptimistic, useState, type DragEvent, type MouseEvent } from 'react';
 import { AddAppsButton } from '../AddAppsButton.tsx';
 import type { ApplyAction } from '../useWorkspace.ts';
 import type { DashboardPanel, LocatedDashboard } from '../workspace.ts';
 import { AppsCatalog } from './AppsCatalog.tsx';
-import { DEMO_MARKET } from './marketData.ts';
+import { DEMO_MARKET, recordWatchlistHistory, watchLocalDate } from './marketData.ts';
 import { FundamentalsPanel, NotesPanel } from './MarketPanels.tsx';
 import type { UpdateMarket } from './MarketPanels.tsx';
 import { WatchlistPanel } from './WatchlistPanel.tsx';
@@ -32,9 +32,10 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
   const [panels, showPanels] = useOptimistic(dashboard.panels ?? NO_PANELS);
   const market = dashboard.marketData ?? DEMO_MARKET;
   const symbol = market.symbol ?? null;
-  const updateMarket: UpdateMarket = update => apply({
-    type: 'update-market-data', folderId: dashboard.folderId, id: dashboard.id, update,
-  });
+  const updateMarket: UpdateMarket = useCallback(update => apply({
+    type: 'update-market-data', folderId: dashboard.folderId, id: dashboard.id,
+    update: current => recordWatchlistHistory(update(current), watchLocalDate()),
+  }), [apply, dashboard.folderId, dashboard.id]);
   const selectSymbol = (symbol: string) => void updateMarket(current => current.symbol === symbol ? current : { ...current, symbol });
   const [insertion, setInsertion] = useState<DashboardPanel>();
   const apps = useMemo(() => appsWithCustomEntries(customApps), [customApps]);

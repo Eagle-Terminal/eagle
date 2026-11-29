@@ -1,11 +1,11 @@
-import { Fragment, useId, useState } from 'react';
+import { Fragment, useEffect, useId, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
 import { normalizeSearch } from './SearchField.tsx';
 import { WatchSearch } from './WatchSearch.tsx';
 import type { WatchSearchResult } from './WatchSearch.tsx';
 import { WatchlistTable } from './WatchlistTable.tsx';
-import { DEMO_STOCKS, marketStock, moveWatchItem, validTicker, sortWatchSymbols, deleteWatchItem } from './marketData.ts';
+import { DEMO_STOCKS, marketStock, moveWatchItem, validTicker, sortWatchSymbols, deleteWatchItem, watchLocalDate } from './marketData.ts';
 import { DeleteForm } from '../WorkspaceForms.tsx';
 import { WatchlistDivider } from './WatchlistDivider.tsx';
 import type { DropSide, MarketData, Screener, WatchFolder, WatchList } from './marketData.ts';
@@ -33,16 +33,27 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
   const [adding, setAdding] = useState(false);
   const [ticker, setTicker] = useState('');
   const treeDrag = useWatchDrag();
+  const today = watchLocalDate();
+  const date = data.watchDate && data.watchDate < today ? data.watchDate : today;
+  const historical = date !== today;
+  const missingToday = data.lists.some(list => list.history?.[today] === undefined);
+  useEffect(() => {
+    if (missingToday) void update(current => current);
+  }, [missingToday, today, update]);
+
   const list = data.lists.find(item => item.id === data.listId) ?? data.lists[0];
-  const screener = data.screener;
+  const screener = historical ? undefined : data.screener;
   const filter = normalizeSearch(treeQuery);
   const assetFilter = normalizeSearch(assetQuery);
   const matches = (name: string) => normalizeSearch(name).includes(filter);
   const screenedLists = screener?.kind === 'folder'
     ? data.lists.filter(item => item.folderId === screener.id)
     : data.lists.filter(item => item.id === screener?.id);
-  const candidates = screener ? [...new Set(screenedLists.flatMap(item => item.symbols))] : list?.symbols ?? [];
-  const symbols = sortWatchSymbols(candidates, list?.sort).filter(value => {
+  const datedSymbols = historical ? list?.history?.[date] : undefined;
+  const candidates = historical ? datedSymbols ?? [] :
+    screener ? [...new Set(screenedLists.flatMap(item => item.symbols))] : list?.symbols ?? [];
+  const sort = list?.sort;
+  const symbols = sortWatchSymbols(candidates, historical && sort?.id !== 'Ticker' && sort?.id !== 'Theme' ? undefined : sort).filter(value => {
     const stock = marketStock(value);
     if (!normalizeSearch(`${value} ${stock?.theme ?? ''}`).includes(assetFilter)) return false;
     if (!screener || screener.direction === 'all') return true;
@@ -75,10 +86,11 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
     })),
   ].filter(item => matches(item.title));
 
-  const assetResults: WatchSearchResult[] = [...new Set(data.lists.flatMap(item => item.symbols))].flatMap(ticker => {
+  const listSymbols = (item: WatchList) => historical ? item.history?.[date] ?? [] : item.symbols;
+  const assetResults: WatchSearchResult[] = [...new Set(data.lists.flatMap(listSymbols))].flatMap(ticker => {
     const theme = marketStock(ticker)?.theme ?? '';
     if (!normalizeSearch(`${ticker} ${theme}`).includes(assetFilter)) return [];
-    const owner = list?.symbols.includes(ticker) ? list : data.lists.find(item => item.symbols.includes(ticker));
+    const owner = list && listSymbols(list).includes(ticker) ? list : data.lists.find(item => listSymbols(item).includes(ticker));
     return [{
       key: ticker, title: ticker, detail: theme || owner?.name || 'Watchlist',
       choose: () => {
@@ -235,12 +247,20 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
       onPreview={setWidthPreview} onSave={saveSidebar} />
     <div className="market-watch-content">
       <WatchSearch label="Buscar ativos" value={assetQuery} onChange={setAssetQuery} results={assetResults}>
+        <input className="market-watch-date" type="date" aria-label="Data da Watchlist"
+          value={date} max={today} onChange={event => {
+            const selectedDate = event.target.value;
+            if (selectedDate && selectedDate > today) return;
+            setAdding(false);
+            setAssetQuery('');
+            void update(current => ({ ...current, watchDate: selectedDate && selectedDate !== today ? selectedDate : undefined }));
+          }} />
         <button className="market-compact-button" type="button" aria-label="Ativo anterior" disabled={index <= 0} onClick={() => selectSymbol(symbols[index - 1])}><WatchArrow direction="left" /></button>
         <button className="market-compact-button" type="button" aria-label="Próximo ativo" disabled={index >= symbols.length - 1}
           onClick={() => selectSymbol(symbols[index + 1])}><WatchArrow direction="right" /></button>
         <span className="market-asset-count" aria-label={`${candidates.length} ativos na watchlist`}>{candidates.length}</span>
         <button className="market-compact-button market-plus" type="button" aria-label="Adicionar ativo" aria-expanded={adding}
-          disabled={!list || !!list.flag || !!screener} onClick={() => setAdding(!adding)}>+</button>
+          disabled={historical || !list || !!list.flag || !!screener} onClick={() => setAdding(!adding)}>+</button>
       </WatchSearch>
       {screener && <div className="market-tools">
         <label>Screener <select value={screener.direction} onChange={event => setDirection(event.target.value as Screener['direction'])}>
@@ -248,14 +268,15 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
         </select></label>
         <button type="button" onClick={() => void update(current => ({ ...current, screener: undefined }))}>Voltar</button>
       </div>}
-      {adding && <form className="market-tools market-ticker-form" onSubmit={event => { event.preventDefault(); void addTicker(ticker.trim()); }}>
+      {adding && !historical && <form className="market-tools market-ticker-form" onSubmit={event => { event.preventDefault(); void addTicker(ticker.trim()); }}>
         <input autoFocus aria-label="Ticker" list={symbolOptionsId} placeholder="Ticker" value={ticker} maxLength={12}
           onChange={event => setTicker(event.target.value.toUpperCase())} />
         <datalist id={symbolOptionsId}>{DEMO_STOCKS.map(item => <option key={item.symbol} value={item.symbol} />)}</datalist>
         <button type="submit" disabled={!validTicker(ticker.trim())}>Adicionar</button>
       </form>}
-      <WatchlistTable key={list?.id ?? 'empty'} list={list} symbols={symbols} flags={data.flags} selected={symbol} selectSymbol={selectSymbol}
-        update={update} rowDragEnabled={!screener} emptyMessage={assetFilter || screener ? 'Nenhum ativo encontrado.' :
+      <WatchlistTable key={list?.id ?? 'empty'} list={list} symbols={symbols} historical={historical} flags={historical ? undefined : data.flags} selected={symbol} selectSymbol={selectSymbol}
+        update={update} rowDragEnabled={!historical && !screener} emptyMessage={historical && list && !datedSymbols ? 'Sem histórico salvo para esta data.' :
+          assetFilter || screener ? 'Nenhum ativo encontrado.' :
           list ? 'Esta watchlist está vazia.' : 'Crie uma watchlist para adicionar ativos.'} />
     </div>
   </div>;

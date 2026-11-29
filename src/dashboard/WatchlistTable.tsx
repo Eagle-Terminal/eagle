@@ -12,10 +12,11 @@ const percent = new Intl.NumberFormat('pt-BR', { style: 'percent', minimumFracti
 type ColumnMenu = { id: WatchColumnId; anchor: HTMLButtonElement; point?: { x: number; y: number } };
 const columnWidth = (width: number) => Math.min(MAX_WATCH_COLUMN_WIDTH, Math.max(MIN_WATCH_COLUMN_WIDTH, Math.round(width)));
 
-export function WatchlistTable({ list, symbols, flags, selected, selectSymbol, update, rowDragEnabled, emptyMessage }: {
+export function WatchlistTable({ list, symbols, flags, historical, selected, selectSymbol, update, rowDragEnabled, emptyMessage }: {
   list: WatchList | undefined;
   symbols: string[];
   flags: MarketData['flags'];
+  historical: boolean;
   selected: string | null;
   selectSymbol: (symbol: string) => void;
   update: UpdateMarket;
@@ -35,6 +36,8 @@ export function WatchlistTable({ list, symbols, flags, selected, selectSymbol, u
   const flagIndex = Math.max(0, columns.findIndex(column => column.id === 'Ticker'));
   const slots = [...columns.slice(0, flagIndex), { id: 'Flag' } as const, ...columns.slice(flagIndex)];
   const width = columns.reduce((sum, column) => sum + widthOf(column.id, column.width), 54);
+  const sort = list?.sort;
+  const activeSort = historical && sort && isNumeric(sort.id) ? undefined : sort;
   const menuColumn = columns.find(column => column.id === columnMenu?.id);
   const editedColumn = columns.find(column => column.id === editing);
 
@@ -83,7 +86,7 @@ export function WatchlistTable({ list, symbols, flags, selected, selectSymbol, u
       <thead><tr>{slots.map(column => {
         if (column.id === 'Flag') return <th key="flag" scope="col" aria-label="Bandeira" />;
         const { id, width: saved, label } = column;
-        return <th key={id} scope="col" data-column={id} aria-sort={list?.sort?.id === id ? list.sort.direction : undefined}
+        return <th key={id} scope="col" data-column={id} aria-sort={activeSort?.id === id ? activeSort.direction : undefined}
           onContextMenu={event => {
             const anchor = event.currentTarget.querySelector<HTMLButtonElement>('.market-column-label');
             if (!list || !anchor) return;
@@ -96,7 +99,7 @@ export function WatchlistTable({ list, symbols, flags, selected, selectSymbol, u
           <button type="button" className="market-column-label" title={label ?? id} disabled={!list} aria-haspopup="menu"
             aria-expanded={columnMenu?.id === id} {...(list ? drag.drag('column', id) : {})}
             onClick={event => setColumnMenu(columnMenu?.id === id ? null : { id, anchor: event.currentTarget })}>
-            {label ?? id}{list?.sort?.id === id && <span aria-hidden="true"> {list.sort.direction === 'ascending' ? '↑' : '↓'}</span>}
+            {label ?? id}{activeSort?.id === id && <span aria-hidden="true"> {activeSort.direction === 'ascending' ? '↑' : '↓'}</span>}
           </button>
           {list && <button className="market-column-resize" type="button" aria-label={`Redimensionar coluna ${id}`}
             title={`Redimensionar coluna ${id}`} onPointerDown={event => startResize(event, id, widthOf(id, saved))}
@@ -110,7 +113,7 @@ export function WatchlistTable({ list, symbols, flags, selected, selectSymbol, u
         </th>;
       })}
         <th className="market-column-add" scope="col">
-          <button type="button" className="market-compact-button market-plus market-column-plus" aria-label="Adicionar coluna" title="Adicionar coluna"
+          <button type="button" className="market-compact-button market-plus" aria-label="Adicionar coluna" title="Adicionar coluna"
             aria-haspopup="menu" aria-expanded={chooseColumn !== null} disabled={!list || !available.length}
             onClick={event => setChooseColumn(chooseColumn ? null : event.currentTarget)}>+</button>
         </th>
@@ -125,14 +128,14 @@ export function WatchlistTable({ list, symbols, flags, selected, selectSymbol, u
           {slots.map(column => {
             const { id } = column;
             if (id === 'Flag') return <td key="flag" className="market-flag-cell"><button type="button"
-              className="market-flag-button" data-flag={flags?.[symbol]} aria-haspopup="menu" aria-expanded={flagMenu?.symbol === symbol}
+              className="market-flag-button" disabled={historical} data-flag={flags?.[symbol]} aria-haspopup="menu" aria-expanded={flagMenu?.symbol === symbol}
               aria-label={`Bandeira de ${symbol}${flags?.[symbol] ? `, ${WATCH_FLAGS[flags[symbol]].label}` : ''}`}
               onClick={event => { event.stopPropagation(); setFlagMenu(flagMenu?.symbol === symbol ? null : { symbol, anchor: event.currentTarget }); }}>
               <FlagIcon />
             </button></td>;
             return id === 'Ticker' ? <th key={id} scope="row" data-column={id}>
             <button type="button" aria-pressed={selected === symbol} onClick={event => { event.stopPropagation(); selectSymbol(symbol); }}>{symbol}</button>
-          </th> : <td key={id} data-column={id}><StockValue column={column} symbol={symbol} /></td>;
+          </th> : <td key={id} data-column={id}>{historical && isNumeric(id) ? '—' : <StockValue column={column} symbol={symbol} />}</td>;
           })}
           <td />
         </tr>;
@@ -141,9 +144,9 @@ export function WatchlistTable({ list, symbols, flags, selected, selectSymbol, u
     {!symbols.length && <p className="market-table-empty">{emptyMessage}</p>}
     {columnMenu && menuColumn && <ActionMenu anchor={columnMenu.anchor} point={columnMenu.point} alignEnd label="Opções da coluna"
       onClose={() => setColumnMenu(null)}>
-      <button type="button" role="menuitemradio" aria-checked={list?.sort?.id === menuColumn.id && list.sort.direction === 'ascending'}
+      <button type="button" role="menuitemradio" disabled={historical && isNumeric(menuColumn.id)} aria-checked={activeSort?.id === menuColumn.id && activeSort.direction === 'ascending'}
         tabIndex={-1} onClick={() => { setSort(menuColumn.id, 'ascending'); setColumnMenu(null); }}>Ordem crescente</button>
-      <button type="button" role="menuitemradio" aria-checked={list?.sort?.id === menuColumn.id && list.sort.direction === 'descending'}
+      <button type="button" role="menuitemradio" disabled={historical && isNumeric(menuColumn.id)} aria-checked={activeSort?.id === menuColumn.id && activeSort.direction === 'descending'}
         tabIndex={-1} onClick={() => { setSort(menuColumn.id, 'descending'); setColumnMenu(null); }}>Ordem decrescente</button>
       <button type="button" role="menuitemradio" aria-checked={!list?.sort} tabIndex={-1}
         onClick={() => { setSort(menuColumn.id); setColumnMenu(null); }}>Ordem própria</button>

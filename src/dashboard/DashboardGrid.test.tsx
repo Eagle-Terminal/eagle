@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { App } from '../App.tsx';
 import { initialWorkspace } from '../workspace.ts';
+import { DEMO_MARKET } from './marketData.ts';
 import { APP_CATALOG } from './catalog.ts';
 import type { DashboardPanel, Workspace } from '../workspace.ts';
 
@@ -571,6 +572,45 @@ describe('painéis de Markets', () => {
     const prefs = saved.folders.find((item: { name: string }) => item.name === 'Markets').dashboards[0].marketData;
     assert.deepEqual(prefs.folders.map((item: { name: string }) => item.name), ['My watchlists']);
     assert.deepEqual(prefs.lists, []);
+  });
+
+  it('consulta a composição da watchlist por data sem usar cotações atuais', async () => {
+    const state = initialWorkspace();
+    const markets = state.folders[0];
+    const dashboard = markets.dashboards[0];
+    const past = '2000-01-03';
+    const noHistory = '2000-01-04';
+    dashboard.marketData = { ...DEMO_MARKET, lists: DEMO_MARKET.lists.map(list => ({
+      ...list, history: { [past]: ['VELX'] },
+    })) };
+    state.activeFolderId = markets.id;
+    state.activeDashboardId = dashboard.id;
+    localStorage.setItem(storageKey, JSON.stringify(state));
+    const view = await render(<App />);
+    const grid = byLabel('Painéis de Markets');
+    const date = byLabel('Data da Watchlist', grid) as HTMLInputElement;
+    const table = byLabel('Ativos da Watchlist', grid);
+    const add = byLabel('Adicionar ativo', grid) as HTMLButtonElement;
+    assert.equal(date.value, date.max);
+    assert.equal(date.nextElementSibling, byLabel('Ativo anterior', grid));
+    assert.equal(byLabel('Criar pasta ou watchlist', grid).className, byLabel('Adicionar coluna', grid).className);
+    assert.equal(add.className, byLabel('Adicionar coluna', grid).className);
+    await enterValue(date, past);
+    assert.equal(table.querySelector('tbody th')?.textContent, 'VELX');
+    assert.equal(table.querySelector('tbody [data-column="%D"]')?.textContent, '—');
+    assert.equal(add.disabled, true);
+    await enterValue(date, noHistory);
+    assert.match(grid.textContent!, /Sem histórico salvo para esta data/);
+    await enterValue(date, past);
+    await view.unmount();
+    await render(<App />);
+    const restored = byLabel('Painéis de Markets');
+    const restoredDate = byLabel('Data da Watchlist', restored) as HTMLInputElement;
+    assert.equal(restoredDate.value, past);
+    await enterValue(restoredDate, restoredDate.max);
+    assert.equal(byLabel('2 ativos na watchlist', restored).textContent, '2');
+    const saved: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
+    assert.deepEqual(saved.folders[0].dashboards[0].marketData?.lists[0].history?.[restoredDate.max], ['ORBX', 'NRTX']);
   });
 });
 

@@ -43,7 +43,7 @@ export const validTicker = (symbol: string) => /^[A-Z0-9.-]{1,12}$/.test(symbol)
 
 export type Screener = { kind: 'folder' | 'list'; id: string; direction: 'all' | 'up' | 'down' };
 export type WatchFolder = { id: string; name: string; closed?: boolean };
-export type WatchList = { id: string; name: string; folderId: string | null; symbols: string[]; favorite?: boolean; columns?: WatchColumn[]; sort?: WatchSort; flag?: WatchFlag };
+export type WatchList = { id: string; name: string; folderId: string | null; symbols: string[]; favorite?: boolean; columns?: WatchColumn[]; sort?: WatchSort; flag?: WatchFlag; history?: Record<string, string[]> };
 export type MarketData = {
   folders: WatchFolder[];
   lists: WatchList[];
@@ -55,6 +55,7 @@ export type MarketData = {
   hasWatchlistPages?: true;
   treeWidth?: number;
   treeCollapsed?: boolean;
+  watchDate?: string;
 };
 
 export const DEMO_MARKET: MarketData = {
@@ -95,6 +96,31 @@ export function moveWatchItem<T>(items: T[], key: (item: T) => string, source: s
   return remaining;
 }
 
+export function watchLocalDate(date = new Date()) {
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 10);
+}
+
+function validWatchDate(date: string) {
+  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const parsed = new Date(date + 'T00:00:00Z');
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
+}
+
+function validSymbols(symbols: unknown): symbols is string[] {
+  return Array.isArray(symbols) && symbols.every(symbol => typeof symbol === 'string' && validTicker(symbol)) &&
+    new Set(symbols).size === symbols.length;
+}
+
+export function recordWatchlistHistory(data: MarketData, date: string): MarketData {
+  const lists = data.lists.map(list => {
+    const saved = list.history?.[date];
+    if (saved?.length === list.symbols.length && saved.every((symbol, index) => symbol === list.symbols[index])) return list;
+    return { ...list, history: { ...list.history, [date]: list.symbols } };
+  });
+  return lists.every((list, index) => list === data.lists[index]) ? data : { ...data, lists };
+}
+
 function validColumns(columns: WatchColumn[]) {
   return Array.isArray(columns) && columns.length > 0 && columns.every(column =>
     column && WATCH_COLUMN_IDS.includes(column.id) &&
@@ -107,7 +133,7 @@ function validColumns(columns: WatchColumn[]) {
 
 export function validMarketData(value: unknown): value is MarketData {
   if (!value || typeof value !== 'object') return false;
-  const { folders, lists, notes, listId, symbol, screener, flags, hasWatchlistPages, treeWidth, treeCollapsed } = value as MarketData;
+  const { folders, lists, notes, listId, symbol, screener, flags, hasWatchlistPages, treeWidth, treeCollapsed, watchDate } = value as MarketData;
   const validItem = (item: WatchFolder | WatchList) => item && typeof item.id === 'string' && item.id.length > 0 &&
     typeof item.name === 'string' && item.name.trim().length > 0 && item.name.length <= 80;
   if (!Array.isArray(folders) || !folders.every(folder =>
@@ -120,8 +146,8 @@ export function validMarketData(value: unknown): value is MarketData {
     (list.flag === undefined || WATCH_FLAG_IDS.includes(list.flag) && list.folderId === UNIVERSE_ID) &&
     (list.sort === undefined || list.sort && (list.columns ?? DEFAULT_WATCH_COLUMNS).some(column => column.id === list.sort?.id) &&
       (list.sort.direction === 'ascending' || list.sort.direction === 'descending')) &&
-    Array.isArray(list.symbols) && list.symbols.every(symbol => typeof symbol === 'string' && validTicker(symbol)) &&
-    new Set(list.symbols).size === list.symbols.length) &&
+    validSymbols(list.symbols) && (list.history === undefined || !!list.history && typeof list.history === 'object' &&
+      !Array.isArray(list.history) && Object.entries(list.history).every(([date, symbols]) => validWatchDate(date) && validSymbols(symbols)))) &&
     new Set(lists.map(list => list.id)).size === lists.length &&
     (listId === undefined || typeof listId === 'string') &&
     (symbol === undefined || typeof symbol === 'string' && validTicker(symbol)) &&
@@ -131,6 +157,7 @@ export function validMarketData(value: unknown): value is MarketData {
       Object.entries(flags).every(([ticker, flag]) => validTicker(ticker) && WATCH_FLAG_IDS.includes(flag))) &&
     (hasWatchlistPages === undefined || hasWatchlistPages === true) &&
     (treeWidth === undefined || Number.isInteger(treeWidth) && treeWidth >= 125 && treeWidth <= 720) &&
+    (watchDate === undefined || validWatchDate(watchDate)) &&
     (treeCollapsed === undefined || typeof treeCollapsed === 'boolean') &&
     !!notes && typeof notes === 'object' && !Array.isArray(notes) &&
     Object.entries(notes).every(([symbol, note]) => validTicker(symbol) && typeof note === 'string' && note.length <= 5000);
