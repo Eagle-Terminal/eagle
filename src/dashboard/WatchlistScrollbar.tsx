@@ -39,14 +39,20 @@ export function WatchlistScrollbar({ viewport, contentWidth }: {
     if (!element || !track) return;
     function scrollWithWheel(event: WheelEvent) {
       if (!element || event.ctrlKey || event.metaKey) return;
+      const units = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientWidth : 1;
+      const overTrack = event.currentTarget === track;
+      if (!overTrack && !event.shiftKey && Math.abs(event.deltaY) >= Math.abs(event.deltaX)) return;
       const delta = event.deltaX || event.deltaY;
       if (!delta) return;
       event.preventDefault();
-      const units = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientWidth : 1;
       element.scrollLeft += delta * units;
     }
     track.addEventListener('wheel', scrollWithWheel, { passive: false });
-    return () => track.removeEventListener('wheel', scrollWithWheel);
+    element.addEventListener('wheel', scrollWithWheel, { passive: false });
+    return () => {
+      track.removeEventListener('wheel', scrollWithWheel);
+      element.removeEventListener('wheel', scrollWithWheel);
+    };
   }, [viewport, hasOverflow]);
 
   function step(direction: number) {
