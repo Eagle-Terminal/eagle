@@ -149,7 +149,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
   }
 
   function renderList(item: WatchList) {
-    return <div key={item.id} className="market-tree-row" data-nested={item.folderId !== null || undefined}
+    return <div key={item.id} className="market-tree-row market-list-row" data-nested={item.folderId !== null || undefined}
       data-active={!screener && list?.id === item.id || undefined}
       {...treeDrag.drag('list', item.id)}
       {...treeDrag.drop(`list:${item.id}`, source => source.kind === 'list' && source.id !== item.id,
@@ -157,6 +157,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
       <button type="button" className="market-tree-name" aria-pressed={!screener && list?.id === item.id} onClick={() => changeList(item)}>
         <span aria-hidden="true">≡</span>{item.name}
       </button>
+      <span className="market-asset-count" aria-label={`${listSymbols(item).length} ativos em ${item.name}`}>{listSymbols(item).length}</span>
       {actions({ kind: 'list', item })}
     </div>;
   }
@@ -253,6 +254,8 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
       onPreview={setWidthPreview} onSave={saveSidebar} />
     <div className="market-watch-content">
       <WatchSearch label="Buscar ativos" value={assetQuery} onChange={setAssetQuery} results={assetResults}>
+        <button className="market-compact-button market-plus" type="button" aria-label="Adicionar ativo" aria-expanded={adding}
+          disabled={historical || !list || !!list.flag || !!screener} onClick={() => setAdding(!adding)}>+</button>
         <input className="market-watch-date" type="date" aria-label="Data da Watchlist"
           value={date} max={today} onChange={event => {
             const selectedDate = event.target.value;
@@ -264,9 +267,6 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
         <button className="market-compact-button" type="button" aria-label="Ativo anterior" disabled={index <= 0} onClick={() => selectSymbol(symbols[index - 1])}><WatchArrow direction="left" /></button>
         <button className="market-compact-button" type="button" aria-label="Próximo ativo" disabled={index >= symbols.length - 1}
           onClick={() => selectSymbol(symbols[index + 1])}><WatchArrow direction="right" /></button>
-        <span className="market-asset-count" aria-label={`${candidates.length} ativos na watchlist`}>{candidates.length}</span>
-        <button className="market-compact-button market-plus" type="button" aria-label="Adicionar ativo" aria-expanded={adding}
-          disabled={historical || !list || !!list.flag || !!screener} onClick={() => setAdding(!adding)}>+</button>
       </WatchSearch>
       {screener && <div className="market-tools">
         <label>Screener <select value={screener.direction} onChange={event => setDirection(event.target.value as Screener['direction'])}>

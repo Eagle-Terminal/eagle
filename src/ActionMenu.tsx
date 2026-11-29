@@ -37,8 +37,9 @@ export function MoreActionsButton({ label, expanded, onClick }: {
 
 const menuButtons = 'button:not(:disabled)';
 
-export function ActionMenu({ anchor, point, alignEnd, menuRef, label, onClose, children }: MenuAnchor & {
+export function ActionMenu({ anchor, point, alignEnd, menuRef, label, onClose, children, dialog = false }: MenuAnchor & {
   alignEnd?: boolean;
+  dialog?: boolean;
   menuRef?: RefObject<HTMLDivElement | null>;
   label: string;
   onClose: () => void;
@@ -55,8 +56,9 @@ export function ActionMenu({ anchor, point, alignEnd, menuRef, label, onClose, c
     const top = point?.y ?? (alignEnd && rect.bottom + height + 8 > innerHeight ? rect.top - height : rect.bottom);
     element.style.left = `${Math.max(8, Math.min(left, innerWidth - width - 8))}px`;
     element.style.top = `${Math.max(8, Math.min(top, innerHeight - height - 8))}px`;
-    (element.querySelector<HTMLButtonElement>(menuButtons) ?? element).focus({ preventScroll: true });
-  }, [alignEnd, anchor, point, ref]);
+    const first = element.querySelector<HTMLElement>(dialog ? 'input' : menuButtons) ?? element;
+    first.focus({ preventScroll: true });
+  }, [alignEnd, anchor, dialog, point, ref]);
 
   useEffect(() => {
     function onPointerDown(event: PointerEvent) {
@@ -82,7 +84,7 @@ export function ActionMenu({ anchor, point, alignEnd, menuRef, label, onClose, c
       anchor.focus({ preventScroll: true });
       return;
     }
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    if (dialog || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
     const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>(menuButtons)];
     if (!buttons.length) return;
@@ -92,7 +94,7 @@ export function ActionMenu({ anchor, point, alignEnd, menuRef, label, onClose, c
     buttons[next]?.focus();
   }
 
-  return <div ref={ref} className="action-menu" role="menu" aria-label={label} tabIndex={-1} onKeyDown={onKeyDown} onBlur={event => {
+  return <div ref={ref} className="action-menu" role={dialog ? 'dialog' : 'menu'} aria-label={label} tabIndex={-1} onKeyDown={onKeyDown} onBlur={event => {
     const next = event.relatedTarget;
     if (next && !event.currentTarget.contains(next) && next !== anchor) onClose();
   }}>{children}</div>;

@@ -11,6 +11,6 @@ export function AddAppsButton({ placement, expanded, onOpen }: {
     <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
       <path d="M3.5 3.5h5v5h-5zm8 0h5v5h-5zm-8 8h5v5h-5zM14 11.5v5m-2.5-2.5h5" />
     </svg>
-    <span>Add Apps</span>
+    <span>{placement === 'toolbar' ? 'Apps' : 'Add Apps'}</span>
   </button>;
 }

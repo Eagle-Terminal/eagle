@@ -416,6 +416,8 @@ describe('painéis de Markets', () => {
     await enterValue(byLabel('Anotações deste ativo', grid), 'Nota de teste');
 
     assert.ok(keylessButton('Favorites', grid));
+    for (const name of ['S&P500', 'Nasdaq', 'Dow Jones']) assert.equal(byLabel(`0 ativos em ${name}`, grid).textContent, '0');
+    assert.equal(document.querySelector('.topbar-add-apps span')?.textContent, 'Apps');
     assert.ok(!grid.textContent?.includes('Minhas watchlists'));
     assert.ok(!grid.textContent?.includes('ativos · Dados fictícios'));
     await click(byLabel('Criar pasta ou watchlist', grid));
@@ -442,7 +444,7 @@ describe('painéis de Markets', () => {
     await moveWatchElement(research, universe, -10, -10);
     await moveWatchElement(favorites, research, 10, 10);
     assert.deepEqual([...grid.querySelectorAll('.market-tree-name')].map(item => item.lastChild?.textContent), [
-      'Pesquisa', 'Novas ideias', 'Favorites', 'Universe', 'My watchlists',
+      'Pesquisa', 'Novas ideias', 'Favorites', 'Universe', 'S&P500', 'Nasdaq', 'Dow Jones', 'My watchlists',
     ]);
     await click(keylessButton('Favorites', grid));
     await click(byLabel('Adicionar coluna', grid));
@@ -488,6 +490,7 @@ describe('painéis de Markets', () => {
     assert.doesNotMatch(menu.textContent!, /Número colorido|Fundo colorido/);
     await click(keylessButton('Editar coluna', menu));
     const colorEditor = byLabel('Editar coluna', grid);
+    assert.equal(colorEditor.parentElement?.getAttribute('role'), 'dialog');
     const colorToggle = (label: string) => [...colorEditor.querySelectorAll('label')]
       .find(item => item.textContent === label)!.querySelector('input')!;
     await click(colorToggle('Fundo colorido'));
@@ -505,7 +508,7 @@ describe('painéis de Markets', () => {
     await click(keylessButton('Ordem crescente', sortMenu));
     assert.equal(table.querySelector('tbody th')?.textContent, 'NRTX');
     assert.equal(day.getAttribute('aria-sort'), 'ascending');
-    assert.ok(table.querySelector('tbody [data-column="%D"] [data-colored-background]:not([data-colored-text])'));
+    assert.ok(table.querySelector('tbody [data-column="%D"][data-colored-background] .market-stock-value:not([data-colored-text])'));
     const theme = table.querySelector('thead [data-column="Theme"]')!;
     await dispatch(theme, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     menu = byLabel('Opções da coluna', grid);
@@ -559,7 +562,7 @@ describe('painéis de Markets', () => {
     setBox(side, 160, 260);
     assert.ok(keylessButton('My watchlists', side));
     assert.equal(side.querySelector('.market-star'), null);
-    assert.equal(byLabel('2 ativos na watchlist', grid).textContent, '2');
+    assert.equal(byLabel('2 ativos em Favorites', grid).textContent, '2');
     await pointer(divider, 'pointerdown', 160, 90);
     await pointer(divider, 'pointermove', 240, 90);
     await pointer(divider, 'pointerup', 240, 90);
@@ -594,11 +597,12 @@ describe('painéis de Markets', () => {
     await click(byLabel('Opções de Favorites', restored));
     await click(keylessButton('Excluir watchlist', byLabel('Opções da Watchlist', restored)));
     await click(keylessButton('Excluir', byLabel('Confirmar exclusão de Favorites', restored)));
-    assert.equal(byLabel('0 ativos na watchlist', restored).textContent, '0');
+    assert.equal(byLabel('0 ativos em S&P500', restored).textContent, '0');
     const saved = JSON.parse(localStorage.getItem(storageKey)!);
     const prefs = saved.folders.find((item: { name: string }) => item.name === 'Markets').dashboards[0].marketData;
     assert.deepEqual(prefs.folders.map((item: { name: string }) => item.name), ['My watchlists']);
-    assert.deepEqual(prefs.lists, []);
+    assert.deepEqual(prefs.lists.map((list: { name: string; folderId: string | null }) => [list.name, list.folderId]),
+      [['S&P500', null], ['Nasdaq', null], ['Dow Jones', null]]);
   });
 
   it('duplica listas e copia os filhos de uma pasta sem alterar os originais', async () => {
@@ -644,6 +648,8 @@ describe('painéis de Markets', () => {
     const table = byLabel('Ativos da Watchlist', grid);
     const add = byLabel('Adicionar ativo', grid) as HTMLButtonElement;
     assert.equal(date.value, date.max);
+    assert.equal(date.previousElementSibling, add);
+    assert.equal(add.previousElementSibling, byLabel('Buscar ativos', grid));
     assert.equal(date.nextElementSibling, byLabel('Ativo anterior', grid));
     assert.equal(byLabel('Criar pasta ou watchlist', grid).className, byLabel('Adicionar coluna', grid).className);
     assert.equal(add.className, byLabel('Adicionar coluna', grid).className);
@@ -660,7 +666,7 @@ describe('painéis de Markets', () => {
     const restoredDate = byLabel('Data da Watchlist', restored) as HTMLInputElement;
     assert.equal(restoredDate.value, past);
     await enterValue(restoredDate, restoredDate.max);
-    assert.equal(byLabel('2 ativos na watchlist', restored).textContent, '2');
+    assert.equal(byLabel('2 ativos em Favorites', restored).textContent, '2');
     const saved: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
     assert.deepEqual(saved.folders[0].dashboards[0].marketData?.lists[0].history?.[restoredDate.max], ['ORBX', 'NRTX']);
   });

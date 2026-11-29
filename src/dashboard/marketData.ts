@@ -34,6 +34,11 @@ export const WATCH_FLAGS = {
 export type WatchFlag = keyof typeof WATCH_FLAGS;
 export const WATCH_FLAG_IDS = Object.keys(WATCH_FLAGS) as WatchFlag[];
 export const UNIVERSE_ID = 'universe';
+const UNIVERSE_DEFAULTS: WatchList[] = [
+  { id: 'universe-sp500', name: 'S&P500', folderId: UNIVERSE_ID, symbols: [] },
+  { id: 'universe-nasdaq', name: 'Nasdaq', folderId: UNIVERSE_ID, symbols: [] },
+  { id: 'universe-dow-jones', name: 'Dow Jones', folderId: UNIVERSE_ID, symbols: [] },
+];
 const MY_WATCHLISTS: WatchFolder = { id: 'my-watchlists', name: 'My watchlists' };
 export const WATCH_COLUMN_IDS = Object.keys(WATCH_COLUMNS) as WatchColumnId[];
 export const DEFAULT_WATCH_COLUMNS: WatchColumn[] = WATCH_COLUMN_IDS.slice(0, 12).map(id => ({ id }));
@@ -53,6 +58,7 @@ export type MarketData = {
   screener?: Screener;
   flags?: Record<string, WatchFlag>;
   hasWatchlistPages?: true;
+  hasUniverseDefaults?: true;
   treeWidth?: number;
   treeCollapsed?: boolean;
   watchDate?: string;
@@ -61,8 +67,10 @@ export type MarketData = {
 export const DEMO_MARKET: MarketData = {
   folders: [{ id: UNIVERSE_ID, name: 'Universe' }, MY_WATCHLISTS],
   hasWatchlistPages: true,
+  hasUniverseDefaults: true,
   lists: [
     { id: 'favorites', name: 'Favorites', folderId: 'universe', symbols: ['ORBX', 'NRTX'], favorite: true },
+    ...UNIVERSE_DEFAULTS,
   ],
   notes: {},
 };
@@ -78,9 +86,16 @@ export function updateLegacyMarket(data: MarketData): MarketData {
   const untouchedFavorites = favorites?.name === 'Fav' && favorites.folderId === 'universe' &&
     favorites.favorite === true && favorites.symbols.join(',') === 'ORBX,NRTX';
   // Convert only the untouched starter set. A customized list may be intentional.
-  if (!defaultFolder || data.lists.length !== 2 || !untouchedFavorites || legacy?.name !== 'SCREENER' ||
-      legacy.folderId !== 'universe' || legacy.favorite || legacy.symbols.join(',') !== DEMO_STOCKS.map(stock => stock.symbol).join(',')) return data;
-  return { ...data, lists: [{ ...favorites, name: 'Favorites' }] };
+  if (defaultFolder && data.lists.length === 2 && untouchedFavorites && legacy?.name === 'SCREENER' &&
+      legacy.folderId === UNIVERSE_ID && !legacy.favorite && legacy.symbols.join(',') === DEMO_STOCKS.map(stock => stock.symbol).join(',')) {
+    data = { ...data, lists: [{ ...favorites, name: 'Favorites' }] };
+  }
+
+  if (data.hasUniverseDefaults) return data;
+  const defaults = data.folders.some(folder => folder.id === UNIVERSE_ID) ? UNIVERSE_DEFAULTS.filter(candidate =>
+    !data.lists.some(list => list.id === candidate.id || list.folderId === UNIVERSE_ID &&
+      list.name.trim().toLowerCase() === candidate.name.toLowerCase())) : [];
+  return { ...data, hasUniverseDefaults: true, lists: [...data.lists, ...defaults] };
 }
 
 export type DropSide = 'before' | 'after';
@@ -137,7 +152,7 @@ function validColumns(columns: WatchColumn[]) {
 
 export function validMarketData(value: unknown): value is MarketData {
   if (!value || typeof value !== 'object') return false;
-  const { folders, lists, notes, listId, symbol, screener, flags, hasWatchlistPages, treeWidth, treeCollapsed, watchDate } = value as MarketData;
+  const { folders, lists, notes, listId, symbol, screener, flags, hasWatchlistPages, hasUniverseDefaults, treeWidth, treeCollapsed, watchDate } = value as MarketData;
   const validItem = (item: WatchFolder | WatchList) => item && typeof item.id === 'string' && item.id.length > 0 &&
     typeof item.name === 'string' && item.name.trim().length > 0 && item.name.length <= 80;
   if (!Array.isArray(folders) || !folders.every(folder =>
@@ -160,6 +175,7 @@ export function validMarketData(value: unknown): value is MarketData {
     (flags === undefined || !!flags && typeof flags === 'object' && !Array.isArray(flags) &&
       Object.entries(flags).every(([ticker, flag]) => validTicker(ticker) && WATCH_FLAG_IDS.includes(flag))) &&
     (hasWatchlistPages === undefined || hasWatchlistPages === true) &&
+    (hasUniverseDefaults === undefined || hasUniverseDefaults === true) &&
     (treeWidth === undefined || Number.isInteger(treeWidth) && treeWidth >= 125 && treeWidth <= 720) &&
     (watchDate === undefined || validWatchDate(watchDate)) &&
     (treeCollapsed === undefined || typeof treeCollapsed === 'boolean') &&

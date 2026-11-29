@@ -386,16 +386,18 @@ test('the old untouched Watchlist starter set becomes Favorites and custom lists
   const [dashboard] = folder.dashboards;
   const [favorites] = DEMO_MARKET.lists;
   const legacy = {
-    ...DEMO_MARKET, notes: { ORBX: 'Nota salva' }, lists: [
+    ...DEMO_MARKET, hasUniverseDefaults: undefined, notes: { ORBX: 'Nota salva' }, lists: [
       { id: 'screen', name: 'SCREENER', folderId: 'universe', symbols: DEMO_STOCKS.map(stock => stock.symbol) },
       { ...favorites, name: 'Fav' },
     ],
   };
-  function restore(marketData: typeof legacy) {
+  function restore(marketData: NonNullable<Workspace['looseDashboards'][number]['marketData']>) {
     const saved = { ...state, folders: [{ ...folder, dashboards: [{ ...dashboard, marketData }] }, ...state.folders.slice(1)] };
     return parseWorkspace(JSON.stringify(saved))?.folders[0].dashboards[0].marketData;
   }
   assert.deepEqual(restore(legacy), { ...DEMO_MARKET, notes: legacy.notes });
   const customized = { ...legacy, lists: [...legacy.lists, { ...favorites, id: 'new', name: 'Pesquisa' }] };
-  assert.deepEqual(restore(customized), customized);
+  assert.deepEqual(restore(customized), { ...customized, hasUniverseDefaults: true, lists: [...customized.lists, ...DEMO_MARKET.lists.slice(1)] });
+  const removed = { ...DEMO_MARKET, lists: DEMO_MARKET.lists.filter(item => item.name !== 'Nasdaq') };
+  assert.deepEqual(restore(removed), removed);
 });
