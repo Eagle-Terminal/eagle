@@ -2,18 +2,20 @@ import { useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
 import { ActionMenu } from '../ActionMenu.tsx';
 import {
-  DEFAULT_WATCH_COLUMNS, MAX_WATCH_COLUMN_WIDTH, MIN_WATCH_COLUMN_WIDTH, WATCH_COLUMN_IDS, WATCH_COLUMNS, marketStock, moveWatchItem,
+  WATCH_FLAGS, WATCH_FLAG_IDS, setWatchFlag, watchValue, sortWatchSymbols, DEFAULT_WATCH_COLUMNS, MAX_WATCH_COLUMN_WIDTH, MIN_WATCH_COLUMN_WIDTH, WATCH_COLUMN_IDS, WATCH_COLUMNS, moveWatchItem,
 } from './marketData.ts';
-import type { Stock, WatchColumnId, WatchList } from './marketData.ts';
+import type { MarketData, WatchColumn, WatchColumnId, WatchList, WatchSort } from './marketData.ts';
 import type { UpdateMarket } from './MarketPanels.tsx';
 import { useWatchDrag } from './watchDrag.ts';
 
 const percent = new Intl.NumberFormat('pt-BR', { style: 'percent', minimumFractionDigits: 2, signDisplay: 'exceptZero' });
+type ColumnMenu = { id: WatchColumnId; anchor: HTMLButtonElement; point?: { x: number; y: number } };
 const columnWidth = (width: number) => Math.min(MAX_WATCH_COLUMN_WIDTH, Math.max(MIN_WATCH_COLUMN_WIDTH, Math.round(width)));
 
-export function WatchlistTable({ list, symbols, selected, selectSymbol, update, rowDragEnabled, emptyMessage }: {
+export function WatchlistTable({ list, symbols, flags, selected, selectSymbol, update, rowDragEnabled, emptyMessage }: {
   list: WatchList | undefined;
   symbols: string[];
+  flags: MarketData['flags'];
   selected: string | null;
   selectSymbol: (symbol: string) => void;
   update: UpdateMarket;
@@ -21,13 +23,28 @@ export function WatchlistTable({ list, symbols, selected, selectSymbol, update, 
   emptyMessage: string;
 }) {
   const drag = useWatchDrag();
+  const [columnMenu, setColumnMenu] = useState<ColumnMenu | null>(null);
+  const [editing, setEditing] = useState<WatchColumnId | null>(null);
+  const [flagMenu, setFlagMenu] = useState<{ symbol: string; anchor: HTMLButtonElement } | null>(null);
   const [chooseColumn, setChooseColumn] = useState<HTMLButtonElement | null>(null);
   const [preview, setPreview] = useState<{ id: WatchColumnId; width: number } | null>(null);
   const resizing = useRef<{ id: WatchColumnId; x: number; width: number } | null>(null);
   const columns = list?.columns ?? DEFAULT_WATCH_COLUMNS;
   const widthOf = (id: WatchColumnId, saved?: number) => preview?.id === id ? preview.width : saved ?? WATCH_COLUMNS[id];
   const available = WATCH_COLUMN_IDS.filter(id => !columns.some(column => column.id === id));
-  const width = columns.reduce((sum, column) => sum + widthOf(column.id, column.width), 28);
+  const flagIndex = Math.max(0, columns.findIndex(column => column.id === 'Ticker'));
+  const slots = [...columns.slice(0, flagIndex), { id: 'Flag' } as const, ...columns.slice(flagIndex)];
+  const width = columns.reduce((sum, column) => sum + widthOf(column.id, column.width), 54);
+  const menuColumn = columns.find(column => column.id === columnMenu?.id);
+  const editedColumn = columns.find(column => column.id === editing);
+
+  function changeColumn(id: WatchColumnId, change: (column: WatchColumn) => WatchColumn) {
+    changeList(item => ({ ...item, columns: (item.columns ?? DEFAULT_WATCH_COLUMNS).map(column => column.id === id ? change(column) : column) }));
+  }
+
+  function setSort(id: WatchColumnId, direction?: WatchSort['direction']) {
+    changeList(item => ({ ...item, sort: direction ? { id, direction } : undefined }));
+  }
 
   function changeList(change: (current: WatchList) => WatchList) {
     if (list) void update(current => ({ ...current, lists: current.lists.map(item => item.id === list.id ? change(item) : item) }));
@@ -57,16 +74,30 @@ export function WatchlistTable({ list, symbols, selected, selectSymbol, update, 
   }
 
   return <div className="market-watch-table">
+    {editedColumn && <ColumnEditor key={editedColumn.id} column={editedColumn} onClose={() => setEditing(null)}
+      onSave={label => { changeColumn(editedColumn.id, column => ({ ...column, label: label || undefined })); setEditing(null); }} />}
     <table aria-label="Ativos da Watchlist" style={{ width, minWidth: width }}>
-      <colgroup>{columns.map(column => <col key={column.id} style={{ width: widthOf(column.id, column.width) }} />)}
+      <colgroup>{slots.map(column => <col key={column.id} style={{ width: column.id === 'Flag' ? 26 : widthOf(column.id, column.width) }} />)}
         <col style={{ width: 28 }} />
       </colgroup>
-      <thead><tr>{columns.map(({ id, width: saved }) =>
-        <th key={id} scope="col" data-column={id}
+      <thead><tr>{slots.map(column => {
+        if (column.id === 'Flag') return <th key="flag" scope="col" aria-label="Bandeira" />;
+        const { id, width: saved, label } = column;
+        return <th key={id} scope="col" data-column={id} aria-sort={list?.sort?.id === id ? list.sort.direction : undefined}
+          onContextMenu={event => {
+            const anchor = event.currentTarget.querySelector<HTMLButtonElement>('.market-column-label');
+            if (!list || !anchor) return;
+            event.preventDefault();
+            setColumnMenu({ id, anchor, point: event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : undefined });
+          }}
           {...drag.drop(`column:${id}`, source => source.kind === 'column' && source.id !== id, (source, side) =>
             changeList(item => ({ ...item, columns: moveWatchItem(item.columns ?? DEFAULT_WATCH_COLUMNS, value => value.id,
               source.id, id, side === 'before' ? 'before' : 'after') })), 'horizontal')}>
-          <span className="market-column-label" title={id} {...(list ? drag.drag('column', id) : {})}>{id}</span>
+          <button type="button" className="market-column-label" title={label ?? id} disabled={!list} aria-haspopup="menu"
+            aria-expanded={columnMenu?.id === id} {...(list ? drag.drag('column', id) : {})}
+            onClick={event => setColumnMenu(columnMenu?.id === id ? null : { id, anchor: event.currentTarget })}>
+            {label ?? id}{list?.sort?.id === id && <span aria-hidden="true"> {list.sort.direction === 'ascending' ? '↑' : '↓'}</span>}
+          </button>
           {list && <button className="market-column-resize" type="button" aria-label={`Redimensionar coluna ${id}`}
             title={`Redimensionar coluna ${id}`} onPointerDown={event => startResize(event, id, widthOf(id, saved))}
             onPointerMove={event => handleResize(event, 'move')} onPointerUp={event => handleResize(event, 'save')}
@@ -76,7 +107,8 @@ export function WatchlistTable({ list, symbols, selected, selectSymbol, update, 
               event.preventDefault();
               setWidth(id, columnWidth(widthOf(id, saved) + (event.key === 'ArrowRight' ? 8 : -8)));
             }} />}
-        </th>)}
+        </th>;
+      })}
         <th className="market-column-add" scope="col">
           <button type="button" className="market-compact-button" aria-label="Adicionar coluna" title="Adicionar coluna"
             aria-haspopup="menu" aria-expanded={chooseColumn !== null} disabled={!list || !available.length}
@@ -84,21 +116,60 @@ export function WatchlistTable({ list, symbols, selected, selectSymbol, update, 
         </th>
       </tr></thead>
       <tbody>{symbols.map(symbol => {
-        const stock = marketStock(symbol);
         const rowDrag = rowDragEnabled && list;
         return <tr key={symbol} className="market-stock-row" data-selected={selected === symbol || undefined} onClick={() => selectSymbol(symbol)}
           {...(rowDrag ? drag.drag('symbol', symbol) : {})}
           {...(rowDrag ? drag.drop(`symbol:${symbol}`, source => source.kind === 'symbol' && source.id !== symbol, (source, side) =>
-            changeList(item => ({ ...item, symbols: moveWatchItem(item.symbols, value => value, source.id, symbol,
+            changeList(item => ({ ...item, sort: undefined, symbols: moveWatchItem(sortWatchSymbols(item.symbols, item.sort), value => value, source.id, symbol,
               side === 'before' ? 'before' : 'after') }))) : {})}>
-          {columns.map(({ id }) => id === 'Ticker' ? <th key={id} scope="row" data-column={id}>
+          {slots.map(column => {
+            const { id } = column;
+            if (id === 'Flag') return <td key="flag" className="market-flag-cell"><button type="button"
+              className="market-flag-button" data-flag={flags?.[symbol]} aria-haspopup="menu" aria-expanded={flagMenu?.symbol === symbol}
+              aria-label={`Bandeira de ${symbol}${flags?.[symbol] ? `, ${WATCH_FLAGS[flags[symbol]].label}` : ''}`}
+              onClick={event => { event.stopPropagation(); setFlagMenu(flagMenu?.symbol === symbol ? null : { symbol, anchor: event.currentTarget }); }}>
+              <FlagIcon />
+            </button></td>;
+            return id === 'Ticker' ? <th key={id} scope="row" data-column={id}>
             <button type="button" aria-pressed={selected === symbol} onClick={event => { event.stopPropagation(); selectSymbol(symbol); }}>{symbol}</button>
-          </th> : <td key={id} data-column={id}><StockValue id={id} stock={stock} /></td>)}
+          </th> : <td key={id} data-column={id}><StockValue column={column} symbol={symbol} /></td>;
+          })}
           <td />
         </tr>;
       })}</tbody>
     </table>
     {!symbols.length && <p className="market-table-empty">{emptyMessage}</p>}
+    {columnMenu && menuColumn && <ActionMenu anchor={columnMenu.anchor} point={columnMenu.point} alignEnd label="Opções da coluna"
+      onClose={() => setColumnMenu(null)}>
+      <button type="button" role="menuitemradio" aria-checked={list?.sort?.id === menuColumn.id && list.sort.direction === 'ascending'}
+        tabIndex={-1} onClick={() => { setSort(menuColumn.id, 'ascending'); setColumnMenu(null); }}>Ordem crescente</button>
+      <button type="button" role="menuitemradio" aria-checked={list?.sort?.id === menuColumn.id && list.sort.direction === 'descending'}
+        tabIndex={-1} onClick={() => { setSort(menuColumn.id, 'descending'); setColumnMenu(null); }}>Ordem decrescente</button>
+      <button type="button" role="menuitemradio" aria-checked={!list?.sort} tabIndex={-1}
+        onClick={() => { setSort(menuColumn.id); setColumnMenu(null); }}>Ordem própria</button>
+      {isNumeric(menuColumn.id) && <>
+        <button type="button" role="menuitemcheckbox" aria-checked={coloredText(menuColumn)} tabIndex={-1} onClick={() =>
+          changeColumn(menuColumn.id, column => ({ ...column, coloredText: !coloredText(column) }))}>Número colorido</button>
+        <button type="button" role="menuitemcheckbox" aria-checked={coloredBackground(menuColumn)} tabIndex={-1} onClick={() =>
+          changeColumn(menuColumn.id, column => ({ ...column, coloredBackground: !coloredBackground(column) }))}>Fundo colorido</button>
+      </>}
+      <button type="button" role="menuitem" tabIndex={-1}
+        onClick={() => { setEditing(menuColumn.id); setColumnMenu(null); }}>Editar coluna</button>
+      <button type="button" role="menuitem" tabIndex={-1} className="menu-delete" disabled={columns.length === 1} onClick={() => {
+        changeList(item => ({ ...item, columns: (item.columns ?? DEFAULT_WATCH_COLUMNS).filter(column => column.id !== menuColumn.id),
+          sort: item.sort?.id === menuColumn.id ? undefined : item.sort }));
+        setColumnMenu(null);
+      }}>Excluir coluna</button>
+    </ActionMenu>}
+    {flagMenu && <ActionMenu anchor={flagMenu.anchor} alignEnd label="Cores da bandeira" onClose={() => setFlagMenu(null)}>
+      <div className="market-flag-palette">
+        {WATCH_FLAG_IDS.map(flag => <button type="button" key={flag} role="menuitemradio" aria-label={WATCH_FLAGS[flag].label}
+          aria-checked={flags?.[flagMenu.symbol] === flag} title={WATCH_FLAGS[flag].label} data-flag={flag} tabIndex={-1}
+          onClick={() => { void update(current => setWatchFlag(current, flagMenu.symbol, flag)); setFlagMenu(null); }}><FlagIcon /></button>)}
+      </div>
+      {flags?.[flagMenu.symbol] && <button type="button" role="menuitem" tabIndex={-1}
+        onClick={() => { void update(current => setWatchFlag(current, flagMenu.symbol, undefined)); setFlagMenu(null); }}>Remover cor</button>}
+    </ActionMenu>}
     {chooseColumn && <ActionMenu anchor={chooseColumn} alignEnd label="Adicionar coluna" onClose={() => setChooseColumn(null)}>
       {available.map(id => <button key={id} type="button" role="menuitem" tabIndex={-1} onClick={() => {
         changeList(item => {
@@ -111,19 +182,36 @@ export function WatchlistTable({ list, symbols, selected, selectSymbol, update, 
   </div>;
 }
 
-function StockValue({ id, stock }: { id: Exclude<WatchColumnId, 'Ticker'>; stock?: Stock }) {
-  if (!stock) return '—';
-  if (id === '%D' || id === '%WTD') {
-    const value = id === '%D' ? stock.daily : stock.weekly;
-    return <span data-change={value < 0 ? 'negative' : 'positive'}>{percent.format(value / 100)}</span>;
-  }
-  if (id === 'RS Stocks 1D' || id === 'RS Composite 1D' || id === 'RS EPS 1D') {
-    const value = stock.rating + (id === 'RS Composite 1D' ? -8 : id === 'RS EPS 1D' ? 6 : 0);
-    return <span className="market-score" data-score={value >= 70 ? 'high' : value < 50 ? 'low' : 'mid'}>{value}</span>;
-  }
-  const values = {
-    Theme: stock.theme, 'Barras 1D': '1', 'Barras 1W': '2', 'ADR vs LOD': '0,94×', ATR21E: '1,12×', ATR50S: '1,06×',
-    EPS: '2,70', 'Dividend Yield': '1,50%', 'Market Cap': '12,4 B',
-  };
-  return values[id];
+function FlagIcon() {
+  return <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 14V2m0 1h9l-2 3 2 3H3" /></svg>;
+}
+
+function ColumnEditor({ column, onSave, onClose }: { column: WatchColumn; onSave: (label: string) => void; onClose: () => void }) {
+  const [name, setName] = useState(column.label ?? column.id);
+  return <form className="market-tools" aria-label="Editar coluna" onSubmit={event => {
+    event.preventDefault();
+    onSave(name.trim() === column.id ? '' : name.trim());
+  }} onKeyDown={event => { if (event.key === 'Escape') onClose(); }}>
+    <input autoFocus aria-label="Nome da coluna" value={name} maxLength={80} onChange={event => setName(event.target.value)} />
+    <button type="submit">Salvar</button><button type="button" onClick={onClose}>Cancelar</button>
+  </form>;
+}
+
+const isNumeric = (id: WatchColumnId) => id !== 'Ticker' && id !== 'Theme';
+const coloredText = (column: WatchColumn) => column.coloredText ?? (column.id === '%D' || column.id === '%WTD');
+const coloredBackground = (column: WatchColumn) => column.coloredBackground ?? column.id.startsWith('RS ');
+const number = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2, minimumFractionDigits: 2 });
+
+function StockValue({ column, symbol }: { column: WatchColumn; symbol: string }) {
+  const { id } = column;
+  const value = watchValue(id, symbol);
+  if (typeof value !== 'number') return value ?? '—';
+  const change = id === '%D' || id === '%WTD';
+  const tone = change ? value < 0 ? 'negative' : value > 0 ? 'positive' : 'neutral' :
+    id.startsWith('RS ') ? value >= 70 ? 'positive' : value < 50 ? 'negative' : 'mid' : 'neutral';
+  const formatted = change ? percent.format(value / 100) : id.startsWith('RS ') || id.startsWith('Barras ') ? String(value) :
+    id === 'Market Cap' ? `${number.format(value)} B` : id === 'Dividend Yield' ? `${number.format(value)}%` :
+    id === 'EPS' ? number.format(value) : `${number.format(value)}×`;
+  return <span className="market-stock-value" data-tone={tone} data-colored-text={coloredText(column) || undefined}
+    data-colored-background={coloredBackground(column) || undefined}>{formatted}</span>;
 }

@@ -1,0 +1,43 @@
+import { useId, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { SearchField } from './SearchField.tsx';
+
+export type WatchSearchResult = { key: string; title: string; detail: string; choose: () => void };
+
+export function WatchSearch({ label, value, onChange, results, children }: {
+  label: string; value: string; onChange: (value: string) => void; results: WatchSearchResult[]; children?: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const search = useRef<HTMLInputElement>(null);
+  const resultsBox = useRef<HTMLDivElement>(null);
+  const id = useId();
+
+  return <div className="market-search" onBlur={event => {
+    if (!event.relatedTarget || !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+  }} onKeyDown={event => {
+    if (!open) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      search.current?.focus();
+      setOpen(false);
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      const items = [...resultsBox.current?.querySelectorAll('button') ?? []];
+      if (!items.length) return;
+      event.preventDefault();
+      const index = items.findIndex(item => item === event.target);
+      const delta = event.key === 'ArrowDown' ? 1 : -1;
+      items[index < 0 ? (delta === 1 ? 0 : items.length - 1) : (index + delta + items.length) % items.length]?.focus();
+    }
+  }}>
+    <SearchField id={id} inputRef={search} label={label} value={value} onFocus={() => setOpen(true)}
+      onChange={next => { onChange(next); setOpen(true); }}>{children}</SearchField>
+    {open && <div ref={resultsBox} className="market-search-results" aria-label={`Resultados de ${label.toLowerCase()}`}>
+      {!results.length && <p>Nenhum resultado.</p>}
+      {results.slice(0, 30).map(result => <button type="button" key={result.key} onClick={() => {
+        result.choose();
+        setOpen(false);
+      }}><strong>{result.title}</strong><span>{result.detail}</span></button>)}
+    </div>}
+  </div>;
+}

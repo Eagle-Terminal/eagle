@@ -439,7 +439,7 @@ describe('painéis de Markets', () => {
     const universe = keylessButton('Universe', grid).closest('.market-tree-row')!;
     await moveWatchElement(research, universe, -10, -10);
     await moveWatchElement(favorites, research, 10, 10);
-    assert.deepEqual([...grid.querySelectorAll('.market-tree-name')].map(item => item.textContent?.slice(1)), [
+    assert.deepEqual([...grid.querySelectorAll('.market-tree-name')].map(item => item.textContent?.replace(/^≡/, '')), [
       'Pesquisa', 'Novas ideias', 'Favorites', 'Universe',
     ]);
     await click(keylessButton('Favorites', grid));
@@ -465,12 +465,66 @@ describe('painéis de Markets', () => {
     assert.equal(restoredTable.querySelector('col')?.getAttribute('style'), 'width: 76px;');
     await click(byLabel('Opções de Favorites', restored));
     const actions = byLabel('Opções da Watchlist', restored);
-    assert.deepEqual([...actions.querySelectorAll('button')].map(item => item.textContent), ['Editar watchlist', 'Screener']);
+    assert.deepEqual([...actions.querySelectorAll('button')].map(item => item.textContent), ['Editar watchlist', 'Screener', 'Share']);
     await click(keylessButton('Screener', actions));
     assert.match(restored.textContent!, /Screener/);
     await click(keylessButton('Novas ideias', restored));
     await click(keylessButton('ORBX', restored));
     assert.equal((byLabel('Anotações deste ativo', restored) as HTMLTextAreaElement).value, 'Nota de teste');
+  });
+
+  it('ordena, edita e remove colunas e mantém as listas de bandeira em sincronia', async () => {
+    const view = await render(<App />);
+    await click(byLabel('Abrir páginas e dashboards'));
+    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    const grid = byLabel('Painéis de Markets');
+    const table = byLabel('Ativos da Watchlist', grid);
+    const day = table.querySelector('thead [data-column="%D"]')!;
+    await dispatch(day, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    let menu = byLabel('Opções da coluna', grid);
+    await click(keylessButton('Fundo colorido', menu));
+    await click(keylessButton('Número colorido', menu));
+    await click(keylessButton('Ordem crescente', menu));
+    assert.equal(table.querySelector('tbody th')?.textContent, 'NRTX');
+    assert.equal(day.getAttribute('aria-sort'), 'ascending');
+    assert.ok(table.querySelector('tbody [data-column="%D"] [data-colored-background]:not([data-colored-text])'));
+    await click(keylessButton('Theme', table));
+    menu = byLabel('Opções da coluna', grid);
+    await click(keylessButton('Editar coluna', menu));
+    await enterValue(byLabel('Nome da coluna', grid), 'Setor');
+    await click(keylessButton('Salvar', byLabel('Editar coluna', grid)));
+    await click(keylessButton('Setor', table));
+    await click(keylessButton('Excluir coluna', byLabel('Opções da coluna', grid)));
+    assert.equal(table.querySelector('thead [data-column="Theme"]'), null);
+    await click(byLabel('Bandeira de ORBX', grid));
+    await click(byLabel('Vermelho', byLabel('Cores da bandeira', grid)));
+    assert.ok(keylessButton('Redlist', grid));
+    await click(keylessButton('Redlist', grid));
+    assert.equal(byLabel('Ativos da Watchlist', grid).querySelectorAll('tbody tr').length, 1);
+    assert.ok(byLabel('Bandeira de ORBX, Vermelho', grid));
+    await click(byLabel('Bandeira de ORBX, Vermelho', grid));
+    await click(byLabel('Azul', byLabel('Cores da bandeira', grid)));
+    assert.ok(keylessButton('Bluelist', grid));
+    assert.equal(byLabel('Ativos da Watchlist', grid).querySelectorAll('tbody tr').length, 0);
+    await enterValue(byLabel('Buscar ativos', grid), 'NRTX');
+    const assets = byLabel('Resultados de buscar ativos', grid);
+    assert.match(assets.textContent!, /NRTX/);
+    await enterValue(byLabel('Buscar watchlists', grid), 'uni');
+    const lists = byLabel('Resultados de buscar watchlists', grid);
+    assert.match(lists.textContent!, /Universe/);
+    assert.doesNotMatch(lists.textContent!, /NRTX/);
+    await enterValue(byLabel('Buscar watchlists', grid), '');
+    await click(byLabel('Opções de Universe', grid));
+    await click(keylessButton('Share', byLabel('Opções da Watchlist', grid)));
+    assert.match((byLabel('Conteúdo para compartilhar', grid) as HTMLTextAreaElement).value, /Bluelist\nORBX/);
+    await view.unmount();
+    await render(<App />);
+    const restored = byLabel('Painéis de Markets');
+    await click(keylessButton('Favorites', restored));
+    const restoredTable = byLabel('Ativos da Watchlist', restored);
+    assert.equal(restoredTable.querySelector('thead [data-column="%D"]')?.getAttribute('aria-sort'), 'ascending');
+    assert.equal(restoredTable.querySelector('thead [data-column="Theme"]'), null);
+    assert.ok(byLabel('Bandeira de ORBX, Azul', restored));
   });
 });
 

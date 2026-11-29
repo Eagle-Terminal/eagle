@@ -1,8 +1,10 @@
 import { Fragment, useId, useState } from 'react';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
-import { SearchField, normalizeSearch } from './SearchField.tsx';
+import { normalizeSearch } from './SearchField.tsx';
+import { WatchSearch } from './WatchSearch.tsx';
+import type { WatchSearchResult } from './WatchSearch.tsx';
 import { WatchlistTable } from './WatchlistTable.tsx';
-import { DEMO_STOCKS, marketStock, moveWatchItem, validTicker } from './marketData.ts';
+import { DEMO_STOCKS, marketStock, moveWatchItem, validTicker, sortWatchSymbols } from './marketData.ts';
 import type { DropSide, MarketData, Screener, WatchFolder, WatchList } from './marketData.ts';
 import type { UpdateMarket } from './MarketPanels.tsx';
 import { useWatchDrag } from './watchDrag.ts';
@@ -19,6 +21,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
   const [assetQuery, setAssetQuery] = useState('');
   const [menu, setMenu] = useState<Menu | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
+  const [sharing, setSharing] = useState<ExistingItem | null>(null);
   const [adding, setAdding] = useState(false);
   const [ticker, setTicker] = useState('');
   const treeDrag = useWatchDrag();
@@ -31,13 +34,52 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
     ? data.lists.filter(item => item.folderId === screener.id)
     : data.lists.filter(item => item.id === screener?.id);
   const candidates = screener ? [...new Set(screenedLists.flatMap(item => item.symbols))] : list?.symbols ?? [];
-  const symbols = candidates.filter(value => {
+  const symbols = sortWatchSymbols(candidates, list?.sort).filter(value => {
     const stock = marketStock(value);
     if (!normalizeSearch(`${value} ${stock?.theme ?? ''}`).includes(assetFilter)) return false;
     if (!screener || screener.direction === 'all') return true;
     return stock !== undefined && (screener.direction === 'up' ? stock.daily > 0 : stock.daily < 0);
   });
   const index = symbol ? symbols.indexOf(symbol) : -1;
+
+  function toggleFolder(folder: WatchFolder, expand?: boolean) {
+    void update(current => ({ ...current, folders: current.folders.map(item =>
+      item.id === folder.id ? { ...item, closed: expand ? false : !item.closed } : item) }));
+  }
+
+  const treeResults: WatchSearchResult[] = [
+    ...data.folders.map(folder => ({
+      key: `folder:${folder.id}`, title: folder.name, detail: 'Folder',
+      choose: () => {
+        setTreeQuery('');
+        toggleFolder(folder, true);
+        document.getElementById(`${symbolOptionsId}-folder-${folder.id}`)?.scrollIntoView?.({ block: 'nearest' });
+      },
+    })),
+    ...data.lists.map(item => ({
+      key: `list:${item.id}`, title: item.name, detail: data.folders.find(folder => folder.id === item.folderId)?.name ?? 'Watchlist',
+      choose: () => {
+        const folder = data.folders.find(folder => folder.id === item.folderId);
+        if (folder?.closed) toggleFolder(folder, true);
+        setTreeQuery('');
+        changeList(item);
+      },
+    })),
+  ].filter(item => matches(item.title));
+
+  const assetResults: WatchSearchResult[] = [...new Set(data.lists.flatMap(item => item.symbols))].flatMap(ticker => {
+    const theme = marketStock(ticker)?.theme ?? '';
+    if (!normalizeSearch(`${ticker} ${theme}`).includes(assetFilter)) return [];
+    const owner = list?.symbols.includes(ticker) ? list : data.lists.find(item => item.symbols.includes(ticker));
+    return [{
+      key: ticker, title: ticker, detail: theme || owner?.name || 'Watchlist',
+      choose: () => {
+        if (owner) changeList(owner);
+        selectSymbol(ticker);
+        setAssetQuery('');
+      },
+    }];
+  });
 
   function changeList(item: WatchList) {
     void update(current => ({ ...current, listId: item.id, screener: undefined }));
@@ -70,7 +112,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
   function moveList(id: string, folderId: string | null, target?: string, side: DropSide = 'after') {
     void update(current => {
       const source = current.lists.find(item => item.id === id);
-      if (!source || (folderId !== null && !current.folders.some(item => item.id === folderId)) ||
+      if (!source || (source.flag && folderId !== source.folderId) || (folderId !== null && !current.folders.some(item => item.id === folderId)) ||
           (target && !current.lists.some(item => item.id === target && item.folderId === folderId))) return current;
       if (current.lists.some(item => item.id !== id && item.folderId === folderId &&
           normalizeSearch(item.name) === normalizeSearch(source.name))) return current;
@@ -108,19 +150,21 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
 
   return <div className="market-watchlist">
     <aside className="market-watch-tree" aria-label="Pastas e watchlists">
-      <SearchField label="Buscar watchlists" value={treeQuery} onChange={setTreeQuery}>
+      <WatchSearch label="Buscar watchlists" value={treeQuery} onChange={setTreeQuery} results={treeResults}>
         <button className="market-compact-button" type="button" aria-label="Criar pasta ou watchlist" aria-haspopup="menu"
           aria-expanded={menu?.type === 'new'} onClick={event => setMenu(menu?.type === 'new' ? null : { type: 'new', anchor: event.currentTarget })}>+</button>
-      </SearchField>
+      </WatchSearch>
+      {sharing && <WatchShare key={sharing.item.id} target={sharing} data={data} close={() => setSharing(null)} />}
       {editor && <WatchEditor key={editor.item?.id ?? editor.kind} editor={editor} data={data}
-        defaultFolder={list?.folderId ?? ''} onClose={() => setEditor(null)} update={update} />}
+        defaultFolder={list?.folderId ?? ''} onClose={() => setEditor(null)} update={update}
+        onShare={target => { setSharing(target); setEditor(null); }} />}
       {data.folders.map(folder => {
         const children = data.lists.filter(item => item.folderId === folder.id);
         const visible = matches(folder.name) ? children : children.filter(item => matches(item.name));
         if (filter && !matches(folder.name) && !visible.length) return null;
         const expanded = !folder.closed || !!filter;
         return <Fragment key={folder.id}>
-          <div className="market-tree-row" {...treeDrag.drag('folder', folder.id)}
+          <div className="market-tree-row" id={`${symbolOptionsId}-folder-${folder.id}`} {...treeDrag.drag('folder', folder.id)}
             {...treeDrag.drop(`folder:${folder.id}`, source => source.kind === 'list' || source.kind === 'folder' && source.id !== folder.id,
               (source, side) => {
                 if (source.kind === 'list') moveList(source.id, folder.id);
@@ -128,9 +172,8 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
                   folder.id, side === 'before' ? 'before' : 'after') }));
               }, 'vertical', source => source.kind === 'list')}>
             <button type="button" className="market-tree-name" aria-expanded={expanded} onClick={() => {
-              if (!filter) void update(current => ({ ...current, folders: current.folders.map(item =>
-                item.id === folder.id ? { ...item, closed: !item.closed } : item) }));
-            }}><span aria-hidden="true">{expanded ? '▾' : '▸'}</span>{folder.name}</button>
+              if (!filter) toggleFolder(folder);
+            }}><span aria-hidden="true"><WatchArrow direction={expanded ? 'down' : 'right'} /></span>{folder.name}</button>
             {actions({ kind: 'folder', item: folder })}
           </div>
           {expanded && visible.map(renderList)}
@@ -146,17 +189,18 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
         </> : <>
           <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setEditor(menu.target); setMenu(null); }}>Editar watchlist</button>
           <button type="button" role="menuitem" tabIndex={-1} onClick={() => showScreener(menu.target)}>Screener</button>
+          <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setSharing(menu.target); setMenu(null); }}>Share</button>
         </>}
       </ActionMenu>}
     </aside>
     <div className="market-watch-content">
-      <SearchField label="Buscar ativos" value={assetQuery} onChange={setAssetQuery}>
-        <button className="market-compact-button" type="button" aria-label="Ativo anterior" disabled={index <= 0} onClick={() => selectSymbol(symbols[index - 1])}>←</button>
+      <WatchSearch label="Buscar ativos" value={assetQuery} onChange={setAssetQuery} results={assetResults}>
+        <button className="market-compact-button" type="button" aria-label="Ativo anterior" disabled={index <= 0} onClick={() => selectSymbol(symbols[index - 1])}><WatchArrow direction="left" /></button>
         <button className="market-compact-button" type="button" aria-label="Próximo ativo" disabled={index >= symbols.length - 1}
-          onClick={() => selectSymbol(symbols[index + 1])}>→</button>
+          onClick={() => selectSymbol(symbols[index + 1])}><WatchArrow direction="right" /></button>
         <button className="market-compact-button" type="button" aria-label="Adicionar ativo" aria-expanded={adding}
-          disabled={!list || !!screener} onClick={() => setAdding(!adding)}>+</button>
-      </SearchField>
+          disabled={!list || !!list.flag || !!screener} onClick={() => setAdding(!adding)}>+</button>
+      </WatchSearch>
       {screener && <div className="market-tools">
         <label>Screener <select value={screener.direction} onChange={event => setDirection(event.target.value as Screener['direction'])}>
           <option value="all">Todos</option><option value="up">Em alta</option><option value="down">Em baixa</option>
@@ -169,15 +213,16 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
         <datalist id={symbolOptionsId}>{DEMO_STOCKS.map(item => <option key={item.symbol} value={item.symbol} />)}</datalist>
         <button type="submit" disabled={!validTicker(ticker.trim())}>Adicionar</button>
       </form>}
-      <WatchlistTable key={list?.id ?? 'empty'} list={list} symbols={symbols} selected={symbol} selectSymbol={selectSymbol}
+      <WatchlistTable key={list?.id ?? 'empty'} list={list} symbols={symbols} flags={data.flags} selected={symbol} selectSymbol={selectSymbol}
         update={update} rowDragEnabled={!screener} emptyMessage={assetFilter || screener ? 'Nenhum ativo encontrado.' :
           list ? 'Esta watchlist está vazia.' : 'Crie uma watchlist para adicionar ativos.'} />
     </div>
   </div>;
 }
 
-function WatchEditor({ editor, data, defaultFolder, onClose, update }: {
+function WatchEditor({ editor, data, defaultFolder, onClose, update, onShare }: {
   editor: Editor; data: MarketData; defaultFolder: string; onClose: () => void; update: UpdateMarket;
+  onShare: (target: ExistingItem) => void;
 }) {
   const [name, setName] = useState(editor.item?.name ?? '');
   const [folderId, setFolderId] = useState(defaultFolder);
@@ -218,6 +263,32 @@ function WatchEditor({ editor, data, defaultFolder, onClose, update }: {
     <div className="market-tools">
       <button type="submit" disabled={!name.trim()}>Salvar</button>
       <button type="button" onClick={onClose}>Cancelar</button>
+      {editor.item && <button type="button" onClick={() => onShare(editor)}>Share</button>}
     </div>
   </form>;
+}
+
+function WatchArrow({ direction }: { direction: 'left' | 'right' | 'down' }) {
+  return <svg className="market-watch-arrow" data-direction={direction} viewBox="0 0 16 16" aria-hidden="true">
+    <path d="M3.5 8h8m-4-4 4 4-4 4" />
+  </svg>;
+}
+
+function WatchShare({ target, data, close }: { target: ExistingItem; data: MarketData; close: () => void }) {
+  const [copied, setCopied] = useState(false);
+  const lists = target.kind === 'folder' ? data.lists.filter(list => list.folderId === target.item.id) :
+    data.lists.filter(list => list.id === target.item.id);
+  const shareText = (target.kind === 'folder' ? [target.item.name, ''] : []).concat(lists.map(list =>
+    `${list.name}\n${list.symbols.join(', ')}`)).join('\n');
+  return <div className="market-watch-editor" aria-label="Share">
+    <textarea aria-label="Conteúdo para compartilhar" readOnly value={shareText} onFocus={event => event.currentTarget.select()} />
+    <div className="market-tools">
+      <button type="button" onClick={async () => {
+        try { await navigator.clipboard.writeText(shareText); setCopied(true); }
+        catch { setCopied(false); }
+      }}>Copiar</button>
+      <button type="button" onClick={close}>Fechar</button>
+    </div>
+    {copied && <small role="status">Copiado</small>}
+  </div>;
 }

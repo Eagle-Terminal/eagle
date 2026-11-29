@@ -22,7 +22,18 @@ export const WATCH_COLUMNS = {
 } as const;
 
 export type WatchColumnId = keyof typeof WATCH_COLUMNS;
-export type WatchColumn = { id: WatchColumnId; width?: number };
+export type WatchColumn = { id: WatchColumnId; width?: number; label?: string; coloredText?: boolean; coloredBackground?: boolean };
+export type WatchSort = { id: WatchColumnId; direction: 'ascending' | 'descending' };
+export const WATCH_FLAGS = {
+  red: { label: 'Vermelho', list: 'Redlist' },
+  orange: { label: 'Laranja', list: 'Orangelist' },
+  yellow: { label: 'Amarelo', list: 'Yellowlist' },
+  green: { label: 'Verde', list: 'Greenlist' },
+  blue: { label: 'Azul', list: 'Bluelist' },
+} as const;
+export type WatchFlag = keyof typeof WATCH_FLAGS;
+export const WATCH_FLAG_IDS = Object.keys(WATCH_FLAGS) as WatchFlag[];
+export const UNIVERSE_ID = 'universe';
 export const WATCH_COLUMN_IDS = Object.keys(WATCH_COLUMNS) as WatchColumnId[];
 export const DEFAULT_WATCH_COLUMNS: WatchColumn[] = WATCH_COLUMN_IDS.slice(0, 12).map(id => ({ id }));
 export const MIN_WATCH_COLUMN_WIDTH = 44;
@@ -31,7 +42,7 @@ export const validTicker = (symbol: string) => /^[A-Z0-9.-]{1,12}$/.test(symbol)
 
 export type Screener = { kind: 'folder' | 'list'; id: string; direction: 'all' | 'up' | 'down' };
 export type WatchFolder = { id: string; name: string; closed?: boolean };
-export type WatchList = { id: string; name: string; folderId: string | null; symbols: string[]; favorite?: boolean; columns?: WatchColumn[] };
+export type WatchList = { id: string; name: string; folderId: string | null; symbols: string[]; favorite?: boolean; columns?: WatchColumn[]; sort?: WatchSort; flag?: WatchFlag };
 export type MarketData = {
   folders: WatchFolder[];
   lists: WatchList[];
@@ -39,10 +50,11 @@ export type MarketData = {
   listId?: string;
   symbol?: string;
   screener?: Screener;
+  flags?: Record<string, WatchFlag>;
 };
 
 export const DEMO_MARKET: MarketData = {
-  folders: [{ id: 'universe', name: 'Universe' }],
+  folders: [{ id: UNIVERSE_ID, name: 'Universe' }],
   lists: [
     { id: 'favorites', name: 'Favorites', folderId: 'universe', symbols: ['ORBX', 'NRTX'], favorite: true },
   ],
@@ -76,14 +88,17 @@ export function moveWatchItem<T>(items: T[], key: (item: T) => string, source: s
 
 function validColumns(columns: WatchColumn[]) {
   return Array.isArray(columns) && columns.length > 0 && columns.every(column =>
-    column && WATCH_COLUMN_IDS.includes(column.id) && (column.width === undefined ||
+    column && WATCH_COLUMN_IDS.includes(column.id) &&
+    (column.label === undefined || typeof column.label === 'string' && !!column.label.trim() && column.label.length <= 80) &&
+    (column.coloredText === undefined || typeof column.coloredText === 'boolean') &&
+    (column.coloredBackground === undefined || typeof column.coloredBackground === 'boolean') && (column.width === undefined ||
       Number.isInteger(column.width) && column.width >= MIN_WATCH_COLUMN_WIDTH && column.width <= MAX_WATCH_COLUMN_WIDTH)) &&
     new Set(columns.map(column => column.id)).size === columns.length;
 }
 
 export function validMarketData(value: unknown): value is MarketData {
   if (!value || typeof value !== 'object') return false;
-  const { folders, lists, notes, listId, symbol, screener } = value as MarketData;
+  const { folders, lists, notes, listId, symbol, screener, flags } = value as MarketData;
   const validItem = (item: WatchFolder | WatchList) => item && typeof item.id === 'string' && item.id.length > 0 &&
     typeof item.name === 'string' && item.name.trim().length > 0 && item.name.length <= 80;
   if (!Array.isArray(folders) || !folders.every(folder =>
@@ -93,6 +108,9 @@ export function validMarketData(value: unknown): value is MarketData {
     validItem(list) && (list.folderId === null || folderIds.has(list.folderId)) &&
     (list.favorite === undefined || typeof list.favorite === 'boolean') &&
     (list.columns === undefined || validColumns(list.columns)) &&
+    (list.flag === undefined || WATCH_FLAG_IDS.includes(list.flag) && list.folderId === UNIVERSE_ID) &&
+    (list.sort === undefined || list.sort && (list.columns ?? DEFAULT_WATCH_COLUMNS).some(column => column.id === list.sort?.id) &&
+      (list.sort.direction === 'ascending' || list.sort.direction === 'descending')) &&
     Array.isArray(list.symbols) && list.symbols.every(symbol => typeof symbol === 'string' && validTicker(symbol)) &&
     new Set(list.symbols).size === list.symbols.length) &&
     new Set(lists.map(list => list.id)).size === lists.length &&
@@ -100,10 +118,60 @@ export function validMarketData(value: unknown): value is MarketData {
     (symbol === undefined || typeof symbol === 'string' && validTicker(symbol)) &&
     (screener === undefined || !!screener && typeof screener.id === 'string' &&
       (screener.kind === 'folder' || screener.kind === 'list') && ['all', 'up', 'down'].includes(screener.direction)) &&
+    (flags === undefined || !!flags && typeof flags === 'object' && !Array.isArray(flags) &&
+      Object.entries(flags).every(([ticker, flag]) => validTicker(ticker) && WATCH_FLAG_IDS.includes(flag))) &&
     !!notes && typeof notes === 'object' && !Array.isArray(notes) &&
     Object.entries(notes).every(([symbol, note]) => validTicker(symbol) && typeof note === 'string' && note.length <= 5000);
 }
 
 export function marketStock(symbol: string) {
   return DEMO_STOCKS.find(stock => stock.symbol === symbol);
+}
+
+// Flag lists keep their own column settings and manual order while following the dashboard's flags.
+export function setWatchFlag(data: MarketData, symbol: string, flag: WatchFlag | undefined): MarketData {
+  const previous = data.flags?.[symbol];
+  if (previous === flag) return data;
+  const flags = { ...data.flags };
+  if (flag) flags[symbol] = flag;
+  else delete flags[symbol];
+  const lists = data.lists.map(list => {
+    if (list.flag === previous && previous) return { ...list, symbols: list.symbols.filter(ticker => ticker !== symbol) };
+    if (list.flag === flag && flag) return { ...list, symbols: [...list.symbols.filter(ticker => ticker !== symbol), symbol] };
+    return list;
+  });
+  if (!flag || lists.some(list => list.flag === flag)) return { ...data, flags, lists };
+  const folders = data.folders.some(folder => folder.id === UNIVERSE_ID) ?
+    data.folders.map(folder => folder.id === UNIVERSE_ID && folder.closed ? { ...folder, closed: false } : folder) :
+    [{ id: UNIVERSE_ID, name: 'Universe' }, ...data.folders];
+  let name: string = WATCH_FLAGS[flag].list;
+  for (let suffix = 2; lists.some(list => list.folderId === UNIVERSE_ID && list.name.toLowerCase() === name.toLowerCase()); suffix++) {
+    name = `${WATCH_FLAGS[flag].list} (${suffix})`;
+  }
+  lists.push({ id: `flag:${flag}`, name, folderId: UNIVERSE_ID, flag, symbols: [symbol] });
+  return { ...data, flags, folders, lists };
+}
+
+export function watchValue(id: WatchColumnId, symbol: string): string | number | undefined {
+  if (id === 'Ticker') return symbol;
+  const stock = marketStock(symbol);
+  if (!stock) return undefined;
+  const values = {
+    Theme: stock.theme, 'Barras 1D': 1, 'Barras 1W': 2, '%D': stock.daily, '%WTD': stock.weekly,
+    'RS Stocks 1D': stock.rating, 'RS Composite 1D': stock.rating - 8, 'RS EPS 1D': stock.rating + 6,
+    'ADR vs LOD': 0.94, ATR21E: 1.12, ATR50S: 1.06, EPS: 2.7, 'Dividend Yield': 1.5, 'Market Cap': 12.4,
+  };
+  return values[id];
+}
+
+export function sortWatchSymbols(symbols: string[], sort?: WatchSort) {
+  if (!sort) return symbols;
+  return [...symbols].sort((a, b) => {
+    const left = watchValue(sort.id, a), right = watchValue(sort.id, b);
+    if (left === undefined) return right === undefined ? 0 : 1;
+    if (right === undefined) return -1;
+    const order = typeof left === 'number' && typeof right === 'number' ? left - right :
+      String(left).localeCompare(String(right), undefined, { numeric: true });
+    return sort.direction === 'ascending' ? order : -order;
+  });
 }
