@@ -1,29 +1,17 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
 import { contextMenuHandlers } from './ActionMenu.tsx';
-import { FlagPalettePreferences } from './dashboard/MarketFlags.tsx';
 import { DashboardGrid } from './dashboard/DashboardGrid.tsx';
 import { NavigationActionMenu, TopbarTools, TopNavigation } from './TopNavigation.tsx';
 import type { NavigationMenuRequest } from './TopNavigation.tsx';
 import { WorkspaceMenu } from './WorkspaceMenu.tsx';
-import { SettingsPage } from './SettingsPage.tsx';
-import type { SettingsSection } from './SettingsPage.tsx';
-import type { SavePreference } from './dashboard/DashboardPreferenceMenu.tsx';
 import { useWorkspace } from './useWorkspace.ts';
-import { allDashboards, dashboardPreferences, HOME_DASHBOARD_ID, visibleDashboards } from './workspace.ts';
+import { allDashboards, isFixedDashboard, visibleDashboards } from './workspace.ts';
 import type { Action } from './workspace.ts';
 
 export function App() {
-  const { state, apply: applyWorkspace, warning } = useWorkspace();
-  const [settings, setSettings] = useState<SettingsSection>();
+  const { state, apply, warning } = useWorkspace();
   const [open, setOpen] = useState(false);
-  const apply = useCallback((action: Action) => {
-    if (settings && action.type === 'select-dashboard') {
-      setSettings(undefined);
-      setOpen(false);
-    }
-    return applyWorkspace(action);
-  }, [applyWorkspace, settings]);
   const [menuRequest, setMenuRequest] = useState<NavigationMenuRequest | null>(null);
   const [catalogAnchor, setCatalogAnchor] = useState<HTMLElement | null>(null);
   const brand = useRef<HTMLButtonElement>(null);
@@ -35,21 +23,10 @@ export function App() {
   const allItems = allDashboards(state);
   const dashboardTabs = visibleDashboards(state, allItems);
   const dashboard = allItems.find(item => item.id === state.activeDashboardId);
-  const layout = dashboardPreferences(state, dashboard);
-  const hasPanelGrid = !settings && dashboard !== undefined && dashboard.id !== HOME_DASHBOARD_ID;
+  const customDashboard = dashboard !== undefined && !isFixedDashboard(dashboard.id);
   const brandMenu = state.brandDivider === false ? contextMenuHandlers(anchor => setMenuRequest({ ...anchor, kind: 'brand' })) : undefined;
-  useEffect(() => { document.title = settings ? 'Settings · Eagle' : dashboard ? `${dashboard.name} · Eagle` : 'Eagle'; }, [dashboard?.name, settings]);
+  useEffect(() => { document.title = dashboard ? `${dashboard.name} · Eagle` : 'Eagle'; }, [dashboard?.name]);
   useEffect(() => setCatalogAnchor(null), [state.activeDashboardId]);
-
-  const savePreference: SavePreference = (key, value, scope) => {
-    if (dashboard) void applyWorkspace({ type: 'set-dashboard-preference', id: dashboard.id, folderId: dashboard.folderId, key, value, scope });
-  };
-
-  function showSettings(section: SettingsSection) {
-    setSettings(section);
-    setOpen(false);
-    setCatalogAnchor(null);
-  }
 
   function toggleCatalog(event: MouseEvent<HTMLButtonElement>) {
     const anchor = event.currentTarget;
@@ -99,13 +76,10 @@ export function App() {
     }
   }
 
-  return <FlagPalettePreferences.Provider value={{
-    favorites: state.favoriteFlags,
-    toggleFavorite: flag => void applyWorkspace({ type: 'toggle-favorite-flag', flag }),
-  }}>
+  return <>
     <header className="topbar">
-      <button ref={brand} type="button" className="brand" aria-label="Open pages and dashboards" aria-expanded={open}
-        aria-controls="workspace-dropdown" aria-haspopup="dialog" title="Pages and dashboards" onClick={() => setOpen(value => !value)}
+      <button ref={brand} type="button" className="brand" aria-label="Abrir páginas e dashboards" aria-expanded={open}
+        aria-controls="workspace-dropdown" aria-haspopup="dialog" title="Páginas e dashboards" onClick={() => setOpen(value => !value)}
         onContextMenu={brandMenu?.onContextMenu} onKeyDown={event => {
           if (event.key === 'ArrowDown') { event.preventDefault(); setOpen(true); }
           else brandMenu?.onKeyDown?.(event);
@@ -116,18 +90,16 @@ export function App() {
           <path d="M3.6 3.75 6 7.85 8.4 3.75" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
         </svg>
       </button>
-      <TopNavigation state={state} dashboardTabs={dashboardTabs} navRef={nav} apply={apply} settingsOpen={Boolean(settings)} onMenu={setMenuRequest} />
-      <TopbarTools showAddApps={hasPanelGrid} catalogOpen={catalogAnchor !== null} onAddApps={toggleCatalog}
-        layout={layout} onPreference={savePreference} onSettings={showSettings} />
+      <TopNavigation state={state} dashboardTabs={dashboardTabs} navRef={nav} apply={apply} onMenu={setMenuRequest} />
+      <TopbarTools showAddApps={customDashboard} catalogOpen={catalogAnchor !== null} onAddApps={toggleCatalog} />
     </header>
-    <main className="workspace" aria-label={settings ? 'Settings' : dashboard ? `Page ${dashboard.name}` : 'Eagle'}>
-      {settings && <SettingsPage section={settings} select={showSettings} />}
-      {hasPanelGrid && <DashboardGrid key={dashboard.id} dashboard={dashboard} apply={apply}
-        catalogAnchor={catalogAnchor} customApps={state.catalogApps} catalogPreferences={state.catalogPreferences} layout={layout} onPreference={savePreference}
+    <main className="workspace" aria-label={dashboard ? `Página ${dashboard.name}` : 'Eagle'}>
+      {customDashboard && <DashboardGrid key={dashboard.id} dashboard={dashboard} apply={apply}
+        catalogAnchor={catalogAnchor} customApps={state.catalogApps} catalogPreferences={state.catalogPreferences}
         onCatalog={setCatalogAnchor} onToggleCatalog={toggleCatalog} />}
     </main>
     {warning && <div className="storage-warning" role="alert">{warning}</div>}
     {open && <WorkspaceMenu state={state} allItems={allItems} apply={apply} panel={panel} brand={brand} arrow={arrow} />}
     {menuRequest && <NavigationActionMenu request={menuRequest} menuRef={menu} onClose={closeActionMenu} onAction={action => runMenuAction(menuRequest, action)} />}
-  </FlagPalettePreferences.Provider>;
+  </>;
 }

@@ -62,7 +62,7 @@ export function WorkspaceMenu({ state, allItems, apply, panel, brand, arrow }: {
     folderPlus.current?.focus();
   }
 
-  return <div ref={panel} className="workspace-dropdown" id="workspace-dropdown" role="dialog" aria-label="Pages and dashboards">
+  return <div ref={panel} className="workspace-dropdown" id="workspace-dropdown" role="dialog" aria-label="Páginas e dashboards">
     <div className="search-row">
       <label htmlFor="workspace-search">Search</label>
       <input ref={input} id="workspace-search" type="search" autoComplete="off" value={search} onChange={event => {
@@ -74,19 +74,19 @@ export function WorkspaceMenu({ state, allItems, apply, panel, brand, arrow }: {
       <section aria-labelledby="folders-heading">
         <div className="section-heading">
           <h2 id="folders-heading">Folders</h2>
-          <button ref={folderPlus} type="button" className="section-plus" aria-label="Edit folders"
-            title={editingFolders ? 'Exit folder editing' : 'Edit or create folders'} aria-pressed={editingFolders} onClick={toggleFolderMode}>＋</button>
+          <button ref={folderPlus} type="button" className="section-plus" aria-label="Modo de edição de pastas"
+            title={editingFolders ? 'Sair da edição de pastas' : 'Editar ou criar pastas'} aria-pressed={editingFolders} onClick={toggleFolderMode}>＋</button>
         </div>
         {folders.length > 0 && <div className="folder-list">
           {folders.map((item, index) => {
             const editable = editingFolders && !isFixedFolder(item);
             return <span className="folder-choice" key={item.id}>
               <button type="button" className={`folder-link${folder?.id === item.id ? ' is-selected' : ''}`} aria-pressed={editable ? undefined : folder?.id === item.id}
-                title={editable ? `Rename folder ${item.name}` : item.name} onClick={() => {
+                title={editable ? `Renomear pasta ${item.name}` : item.name} onClick={() => {
                   if (editable) setEditor({ kind: 'folder-name', id: item.id });
                   else selectFolder(item.id);
                 }}>{item.name}</button>
-              {editable && <button type="button" className="folder-remove" aria-label={`Delete folder ${item.name}`} title={`Delete folder ${item.name}`}
+              {editable && <button type="button" className="folder-remove" aria-label={`Excluir pasta ${item.name}`} title={`Excluir pasta ${item.name}`}
                 aria-expanded={deletingFolder?.id === item.id}
                 onClick={event => setEditor({ kind: 'folder-delete', id: item.id, anchor: event.currentTarget })}>×</button>}
               {index < folders.length - 1 && <span className="folder-dot" aria-hidden="true">•</span>}
@@ -96,16 +96,16 @@ export function WorkspaceMenu({ state, allItems, apply, panel, brand, arrow }: {
         {editor?.kind === 'folder-name' && (renamingFolder || editor.id === undefined) && <NameForm key={renamingFolder ? `rename:${renamingFolder.id}` : 'create'}
           noun="folder" item={renamingFolder} items={state.folders} onClose={closeFolderEditor}
           onSave={name => apply(renamingFolder ? { type: 'rename-folder', name, id: renamingFolder.id } : { type: 'create-folder', name, id: crypto.randomUUID() })} />}
-        {editor?.kind === 'folder-delete' && deletingFolder && <DeleteForm key={deletingFolder.id} label={`Confirm deletion of ${deletingFolder.name}`} confirmLabel="Delete folder" onCancel={() => {
+        {editor?.kind === 'folder-delete' && deletingFolder && <DeleteForm key={deletingFolder.id} label={`Confirmar exclusão de ${deletingFolder.name}`} confirmLabel="Excluir pasta" onCancel={() => {
           editor.anchor.focus();
           setEditor(null);
         }} onConfirm={async () => {
           await apply({ type: 'delete-folder', id: deletingFolder.id });
           closeFolderEditor(true);
         }}>
-          <p>Delete folder “{deletingFolder.name}”?</p>
-          {deletingFolder.dashboards.length > 0 && <p>The dashboards will move out of this folder.</p>}
-          {deletingFolder.dashboards.some(item => hasName(state.looseDashboards, item.name)) && <p>Duplicate names will receive a number.</p>}
+          <p>Excluir a pasta “{deletingFolder.name}”?</p>
+          {deletingFolder.dashboards.length > 0 && <p>Os dashboards vão ficar sem pasta.</p>}
+          {deletingFolder.dashboards.some(item => hasName(state.looseDashboards, item.name)) && <p>Nomes repetidos receberão um número.</p>}
         </DeleteForm>}
       </section>
       <DashboardSection state={state} folder={folder} dashboards={dashboards} searching={!!query} creating={editor?.kind === 'dashboard'} apply={apply}

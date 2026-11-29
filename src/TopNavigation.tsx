@@ -1,12 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import type { MouseEvent, RefObject } from 'react';
-import { settingsSections } from './SettingsPage.tsx';
-import type { SettingsSection } from './SettingsPage.tsx';
-import { DashboardPreferenceMenu } from './dashboard/DashboardPreferenceMenu.tsx';
-import type { SavePreference } from './dashboard/DashboardPreferenceMenu.tsx';
-import type { DEFAULT_PREFERENCES } from './dashboard/preferences.ts';
 import { AddAppsButton } from './AddAppsButton.tsx';
-import { ActionMenu, contextMenuHandlers, SettingsIcon } from './ActionMenu.tsx';
+import { ActionMenu, contextMenuHandlers } from './ActionMenu.tsx';
 import type { MenuAnchor } from './ActionMenu.tsx';
 import { BRAND_DIVIDER, dashboardTabQualifiers, topbarDividerGaps } from './workspace.ts';
 import type { Action, LocatedDashboard, TopbarDivider, Workspace } from './workspace.ts';
@@ -18,9 +13,9 @@ export type NavigationMenuRequest = MenuAnchor & (
   | { kind: 'divider'; dividers: TopbarDivider[] }
 );
 
-export function TopNavigation({ state, dashboardTabs, navRef, apply, onMenu, settingsOpen = false }: {
+export function TopNavigation({ state, dashboardTabs, navRef, apply, onMenu }: {
   state: Workspace; dashboardTabs: LocatedDashboard[]; navRef: RefObject<HTMLElement | null>;
-  settingsOpen?: boolean; apply: ApplyAction; onMenu: (request: NavigationMenuRequest) => void;
+  apply: ApplyAction; onMenu: (request: NavigationMenuRequest) => void;
 }) {
   const qualifiers = dashboardTabQualifiers(dashboardTabs);
   const gaps = topbarDividerGaps(dashboardTabs.map(tab => tab.id), state);
@@ -32,13 +27,13 @@ export function TopNavigation({ state, dashboardTabs, navRef, apply, onMenu, set
     const open = (anchor: MenuAnchor) => onMenu({ ...anchor, kind: 'divider', dividers });
     const afterBrand = index === 0 && showBrandDivider;
     return <button type="button" className="topnav-divider" data-shape={dividers[0].shape}
-      aria-label={afterBrand ? 'Divider after EAGLE' : 'Toolbar divider'} aria-haspopup="menu"
-      title="Divider options" onClick={event => open({ anchor: event.currentTarget })} {...contextMenuHandlers(open)} />;
+      aria-label={afterBrand ? 'Divisória após EAGLE' : 'Divisória da barra'} aria-haspopup="menu"
+      title="Opções da divisória" onClick={event => open({ anchor: event.currentTarget })} {...contextMenuHandlers(open)} />;
   }
 
   return <>
     {showBrandDivider && renderDivider(0)}
-    <nav ref={navRef} className="topnav" aria-label="Main navigation">
+    <nav ref={navRef} className="topnav" aria-label="Navegação principal">
       {dashboardTabs.map(({ id, name, folderName }, index) => {
         const qualifier = qualifiers[index];
         const context = qualifier ?? folderName;
@@ -46,7 +41,7 @@ export function TopNavigation({ state, dashboardTabs, navRef, apply, onMenu, set
         return <Fragment key={id}>
           {(index > 0 || !showBrandDivider) && renderDivider(index)}
           <button type="button" className="topnav-item" aria-haspopup="menu" title={label}
-            aria-current={!settingsOpen && id === state.activeDashboardId ? 'page' : undefined}
+            aria-current={id === state.activeDashboardId ? 'page' : undefined}
             onClick={() => apply({ type: 'select-dashboard', id })}
             {...contextMenuHandlers(anchor => onMenu({ ...anchor, kind: 'tab', dashboardId: id, label, hasLeft: gaps.has(index), hasRight: gaps.has(index + 1) }))}>
             {qualifier ? <><span>{name}</span><span> · {qualifier}</span></> : name}
@@ -54,21 +49,20 @@ export function TopNavigation({ state, dashboardTabs, navRef, apply, onMenu, set
         </Fragment>;
       })}
       {(dashboardTabs.length > 0 || !showBrandDivider) && renderDivider(dashboardTabs.length)}
-      {settingsOpen && <button type="button" className="topnav-item" aria-current="page">Settings</button>}
     </nav>
   </>;
 }
 
 const dividerOptions = [
-  { side: 'left', label: 'Insert divider on the left', path: 'M10 2v14M7 5 3 9l4 4' },
-  { side: 'right', label: 'Insert divider on the right', path: 'M8 2v14m3-11 4 4-4 4' },
+  { side: 'left', label: 'Inserir divisória à esquerda', path: 'M10 2v14M7 5 3 9l4 4' },
+  { side: 'right', label: 'Inserir divisória à direita', path: 'M8 2v14m3-11 4 4-4 4' },
 ] as const;
 
 export function NavigationActionMenu({ request, menuRef, onClose, onAction }: {
   request: NavigationMenuRequest; menuRef: RefObject<HTMLDivElement | null>;
   onClose: () => void; onAction: (action: Action) => void;
 }) {
-  const label = request.kind === 'tab' ? `Options for ${request.label}` : request.kind === 'brand' ? 'EAGLE options' : 'Divider options';
+  const label = request.kind === 'tab' ? `Opções de ${request.label}` : request.kind === 'brand' ? 'Opções do EAGLE' : 'Opções da divisória';
   const options = request.kind === 'tab' ? dividerOptions : request.kind === 'brand' ? [dividerOptions[1]] : [];
   return <ActionMenu anchor={request.anchor} point={request.point} menuRef={menuRef} label={label} onClose={onClose}>
     {options.map(({ side, label: optionLabel, path }) => {
@@ -82,46 +76,36 @@ export function NavigationActionMenu({ request, menuRef, onClose, onAction }: {
     {request.kind === 'divider' && <>
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => onAction({
         type: 'set-topbar-divider-shape', dividers: request.dividers, shape: request.dividers[0].shape === 'dot' ? 'line' : 'dot',
-      })}>{request.dividers[0].shape === 'dot' ? 'Use line' : 'Use dot'}</button>
+      })}>{request.dividers[0].shape === 'dot' ? 'Usar linha' : 'Usar bolinha'}</button>
       <button type="button" role="menuitem" tabIndex={-1} className="menu-remove"
-        onClick={() => onAction({ type: 'remove-topbar-divider', dividers: request.dividers })}>Delete divider</button>
+        onClick={() => onAction({ type: 'remove-topbar-divider', dividers: request.dividers })}>Excluir divisória</button>
     </>}
   </ActionMenu>;
 }
 
 type TopbarDropdown = 'alerts' | 'profile';
 
-export function TopbarTools({ showAddApps, catalogOpen, onAddApps, layout, onPreference, onSettings }: {
+const topbarDropdowns = {
+  alerts: { label: 'Alertas', message: 'Nenhum alerta.' },
+  profile: { label: 'Perfil', message: 'Nenhum perfil conectado.' },
+};
+
+export function TopbarTools({ showAddApps, catalogOpen, onAddApps }: {
   showAddApps: boolean; catalogOpen: boolean; onAddApps: (event: MouseEvent<HTMLButtonElement>) => void;
-  layout: typeof DEFAULT_PREFERENCES;
-  onPreference: SavePreference;
-  onSettings: (section: SettingsSection) => void;
 }) {
-  const [widgetSettings, setWidgetSettings] = useState<HTMLButtonElement>();
-  const [now, setNow] = useState(() => new Date());
   const [active, setActive] = useState<{ kind: TopbarDropdown; anchor: HTMLButtonElement } | null>(null);
   const panel = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!layout.clock && !layout.date) return;
-    setNow(new Date());
-    const interval = window.setInterval(() => setNow(new Date()), 5_000);
-    return () => window.clearInterval(interval);
-  }, [layout.clock, layout.date]);
-
-  useEffect(() => {
     if (!active) return;
-    if (!widgetSettings) panel.current?.focus({ preventScroll: true });
+    panel.current?.focus({ preventScroll: true });
 
     function pointerdown(event: PointerEvent) {
       const target = event.target;
-      if (target instanceof Node && !panel.current?.contains(target) && !active?.anchor.contains(target)) {
-        setWidgetSettings(undefined);
-        setActive(null);
-      }
+      if (target instanceof Node && !panel.current?.contains(target) && !active?.anchor.contains(target)) setActive(null);
     }
     function keydown(event: KeyboardEvent) {
-      if (event.key !== 'Escape' || event.defaultPrevented || widgetSettings) return;
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
       event.preventDefault();
       active?.anchor.focus();
       setActive(null);
@@ -133,25 +117,22 @@ export function TopbarTools({ showAddApps, catalogOpen, onAddApps, layout, onPre
       document.removeEventListener('pointerdown', pointerdown);
       document.removeEventListener('keydown', keydown, true);
     };
-  }, [active, widgetSettings]);
+  }, [active]);
 
   function toggle(kind: TopbarDropdown, anchor: HTMLButtonElement) {
-    setWidgetSettings(undefined);
     setActive(current => current?.kind === kind ? null : { kind, anchor });
   }
 
-  return <div className="topbar-tools" role="group" aria-label="Toolbar controls">
+  return <div className="topbar-tools" role="group" aria-label="Controles da barra">
     {showAddApps && <AddAppsButton placement="toolbar" expanded={catalogOpen} onOpen={onAddApps} />}
-    <button type="button" className="topbar-tool topbar-alerts" aria-label="Alerts" title="Alerts"
+    <button type="button" className="topbar-tool topbar-alerts" aria-label="Alertas" title="Alertas"
       aria-haspopup="dialog" aria-expanded={active?.kind === 'alerts'} aria-controls={active?.kind === 'alerts' ? 'topbar-dropdown' : undefined}
       onClick={event => toggle('alerts', event.currentTarget)}>
       <svg viewBox="2.45 2.5 15.1 15.1" aria-hidden="true">
         <path d="M10 2.5a1 1 0 0 1 1 1v.3a4.7 4.7 0 0 1 3.7 4.6v1.8c0 1.4.6 2.6 1.6 3.5.3.3.1.8-.3.8H4c-.4 0-.6-.5-.3-.8 1-.9 1.6-2.1 1.6-3.5V8.4A4.7 4.7 0 0 1 9 3.8v-.3a1 1 0 0 1 1-1Zm-1.8 13.3h3.6a1.8 1.8 0 0 1-3.6 0Z" />
       </svg>
     </button>
-    {layout.clock && <time className="topbar-widget" aria-label="Clock">{now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</time>}
-    {layout.date && <time className="topbar-widget" aria-label="Date">{now.toLocaleDateString('pt-BR')}</time>}
-    <button type="button" className="topbar-tool topbar-profile" aria-label="Profile picture" title="Profile picture"
+    <button type="button" className="topbar-tool topbar-profile" aria-label="Foto de perfil" title="Foto de perfil"
       aria-haspopup="dialog" aria-expanded={active?.kind === 'profile'} aria-controls={active?.kind === 'profile' ? 'topbar-dropdown' : undefined}
       onClick={event => toggle('profile', event.currentTarget)}>
       <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
@@ -160,18 +141,9 @@ export function TopbarTools({ showAddApps, catalogOpen, onAddApps, layout, onPre
       </svg>
     </button>
     {active && <div ref={panel} id="topbar-dropdown" className="workspace-dropdown topbar-dropdown" role="dialog"
-      aria-label={active.kind === 'alerts' ? 'Alerts' : 'Account menu'} tabIndex={-1}>
-      {active.kind === 'alerts' && <div className="section-heading topbar-dropdown-heading">
-        <h2>Alerts</h2>
-        <button type="button" className="apps-settings-button" aria-label="Alert settings"
-          title="Alert settings" aria-haspopup="menu" aria-expanded={Boolean(widgetSettings)}
-          onClick={event => setWidgetSettings(widgetSettings ? undefined : event.currentTarget)}><SettingsIcon /></button>
-      </div>}
-      {active.kind === 'alerts' ? <p className="empty-list">No alerts.</p>
-        : settingsSections.map(({ id, label }) => <button type="button" className="dashboard-link topbar-profile-link" key={id}
-          onClick={() => { setActive(null); onSettings(id); }}>{label}</button>)}
-      {active.kind === 'alerts' && widgetSettings && <DashboardPreferenceMenu anchor={widgetSettings} mode="widgets" settings={layout}
-        save={onPreference} onClose={() => setWidgetSettings(undefined)} />}
+      aria-labelledby="topbar-dropdown-title" tabIndex={-1}>
+      <div className="section-heading"><h2 id="topbar-dropdown-title">{topbarDropdowns[active.kind].label}</h2></div>
+      <p className="empty-list">{topbarDropdowns[active.kind].message}</p>
     </div>}
   </div>;
 }
