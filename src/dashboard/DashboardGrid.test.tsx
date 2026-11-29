@@ -556,7 +556,15 @@ describe('painéis de Markets', () => {
     const restoredSide = byLabel('Pastas e watchlists', restored) as HTMLElement;
     assert.equal(restoredSide.hidden, true);
     const restoredDivider = byLabel('Divisão entre pastas e Watchlist', restored);
-    await key(restoredDivider, 'Enter');
+    const openSidebar = byLabel('Abrir menu da Watchlist', restored);
+    assert.equal(openSidebar.getAttribute('aria-expanded'), 'false');
+    await click(openSidebar);
+    const closeSidebar = byLabel('Fechar menu da Watchlist', restored);
+    assert.equal(closeSidebar.getAttribute('aria-expanded'), 'true');
+    assert.equal(closeSidebar.querySelectorAll('circle').length, 6);
+    await click(closeSidebar);
+    assert.equal(restoredSide.hidden, true);
+    await click(byLabel('Abrir menu da Watchlist', restored));
     assert.equal(restoredSide.hidden, false);
     assert.equal(restoredDivider.getAttribute('aria-valuenow'), '240');
     await click(byLabel('Opções de Universe', restored));

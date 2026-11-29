@@ -217,6 +217,9 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-watch-divider::before { content: ''; width: 1px; height: calc(100% - 8px); background: #424242; pointer-events: none; }
 .market-watch-divider:is(:hover, :focus-visible, :active)::before { width: 2px; background: var(--gold); }
 .market-watch-divider:focus-visible { outline: none; }
+.market-watch-divider-toggle { grid-column: 2; grid-row: 1; z-index: 2; place-self: center; display: grid; place-items: center; width: 18px; height: 24px; padding: 0; border: 1px solid #333; border-radius: 3px; background: #111; color: #aaa; cursor: pointer; }
+.market-watch-divider-toggle[aria-expanded='false'] { justify-self: start; }
+.market-watch-divider-toggle:is(:hover, :focus-visible) { border-color: var(--gold); color: var(--gold); }
 .market-watch-content { grid-column: 3; grid-row: 1; }
 .market-watch-tree > .action-form .create-fields { flex-wrap: wrap; }
 .market-watchlist .search-row > .market-plus { margin-inline-start: auto; }
