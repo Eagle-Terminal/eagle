@@ -8,6 +8,7 @@ import type { UpdateMarket } from './marketData.ts';
 import { MetricsPanel } from './MetricsPanel.tsx';
 import { NotesPanel } from './NotesPanel.tsx';
 import { WatchlistPanel } from './WatchlistPanel.tsx';
+import { useJoinedResize } from './useJoinedResize.ts';
 import { PanelHeader } from './PanelHeader.tsx';
 import { DEFAULT_PREFERENCES } from './preferences.ts';
 import type { DashboardPreference, PreferenceScope } from './preferences.ts';
@@ -53,8 +54,13 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
     showPanels(next);
     await apply({ type: 'set-dashboard-panels', folderId: dashboard.folderId, id: dashboard.id, panels: next });
   });
+  const joinedResize = useJoinedResize(joined ? panels : NO_PANELS, (divider, delta, next) => startTransition(async () => {
+    showPanels(next);
+    await apply({ type: 'resize-joined-divider', folderId: dashboard.folderId, id: dashboard.id,
+      dividerId: divider.id, position: divider.position, delta });
+  }));
   const grid = useGridGestures({
-    panels, onChange: save, insertion, gap: joined ? 0 : 6, disabled: joined,
+    panels: joined ? joinedResize.panels : panels, onChange: save, insertion, gap: joined ? 0 : 6, disabled: joined,
     viewportMode: verticalScroll ? 'scroll' : 'fit',
   });
 
@@ -112,6 +118,17 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
             {!joined && RESIZE_EDGES.map(edge => <button key={edge} type="button" className={`grid-panel-resize grid-panel-resize-${edge}`}
               aria-label={`Resize ${title} ${EDGE_LABELS[edge]}`} {...grid.resizeHandleProps(panel.id, edge)} />)}
           </article>;
+        })}
+        {joinedResize.dividers.map(divider => {
+          const { id, axis, position, start, end } = divider;
+          const vertical = axis === 'x';
+          const rect = vertical ? { id, x: position, y: start, w: 0, h: end - start }
+            : { id, x: start, y: position, w: end - start, h: 0 };
+          const before = panels.find(panel => panel.id === divider.before)!;
+          const after = panels.find(panel => panel.id === divider.after)!;
+          return <button key={id} type="button" className="joined-panel-divider" data-axis={axis}
+            aria-label={`Resize divider between ${before.title ?? appName(before.kind)} and ${after.title ?? appName(after.kind)}`}
+            style={{ ...grid.position(rect), ...(vertical ? { width: 10 } : { height: 10 }) }} {...joinedResize.handleProps(divider, grid.rowHeight)} />;
         })}
         {grid.preview && <div className="grid-preview" data-invalid={grid.preview.invalid || undefined} style={grid.position(grid.preview.rect)}
           aria-hidden="true">{appName(grid.preview.rect.kind)}</div>}

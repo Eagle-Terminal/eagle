@@ -5,6 +5,7 @@ import type { CatalogEntry, CatalogInsertion, CatalogPreferences, CatalogSection
 import { DEFAULT_FLAG_FAVORITES, DEMO_MARKET, updateLegacyMarket, validMarketData, WATCH_FLAG_IDS } from './dashboard/marketData.ts';
 import type { MarketData, WatchFlag } from './dashboard/marketData.ts';
 import { DEFAULT_GRID } from './dashboard/engine/core.ts';
+import { joinedDividers, resizeJoinedDivider } from './dashboard/engine/joinedDividers.ts';
 
 const CLASSIC_FOLDER_ID = 'eagle-classic';
 const CLASSIC_FOLDER_NAME = 'Classic';
@@ -99,6 +100,7 @@ export type Action =
   | { type: 'move-dashboard'; folderId: string | null; id: string; destinationId: string | null }
   | { type: 'delete-dashboard'; folderId: string | null; id: string }
   | { type: 'update-market-data'; folderId: string | null; id: string; update: (current: MarketData) => MarketData }
+  | { type: 'resize-joined-divider'; folderId: string | null; id: string; dividerId: string; position: number; delta: number }
   | { type: 'set-dashboard-panels'; folderId: string | null; id: string; panels: DashboardPanel[] };
 
 function marketsDashboard(dashboards: Dashboard[]): Dashboard {
@@ -492,6 +494,7 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
     case 'move-dashboard':
     case 'delete-dashboard':
     case 'update-market-data':
+    case 'resize-joined-divider':
     case 'set-dashboard-panels': {
       const dashboards = dashboardGroup(state, action.folderId);
       const dashboard = dashboards?.find(item => item.id === action.id);
@@ -516,6 +519,15 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
         const current = dashboard.marketData ?? DEMO_MARKET;
         const marketData = action.update(current);
         return marketData === current || !validMarketData(marketData) ? state : replace({ ...dashboard, marketData });
+      }
+      if (action.type === 'resize-joined-divider') {
+        const panels = dashboard.panels;
+        if (!panels || !dashboardPreferences(state, dashboard).joined) return state;
+        const dividers = joinedDividers(panels);
+        const divider = dividers.find(item => item.id === action.dividerId && item.position === action.position);
+        if (!divider) return state;
+        const next = resizeJoinedDivider(panels, dividers, divider, action.delta);
+        return next === panels || !validPanels(next) ? state : replace({ ...dashboard, panels: next });
       }
       if (action.type === 'set-dashboard-panels') {
         if (dashboardPreferences(state, dashboard).joined || !validPanels(action.panels)) return state;

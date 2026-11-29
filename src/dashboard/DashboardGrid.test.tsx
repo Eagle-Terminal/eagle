@@ -82,6 +82,66 @@ describe('grade do dashboard no Eagle', () => {
     assert.equal(saved.looseDashboards.find(dashboard => dashboard.id === dashboardId)?.preferences, undefined);
   });
 
+  it('redimensiona divisórias unidas em ambos os eixos e mantém vizinhos em um encontro em T', async () => {
+    const original = [
+      { id: 'left', kind: 'chart', title: 'Left', x: 0, y: 0, w: 8, h: 16 },
+      { id: 'top', kind: 'chart', title: 'Top', x: 8, y: 0, w: 12, h: 8 },
+      { id: 'bottom', kind: 'chart', title: 'Bottom', x: 8, y: 8, w: 12, h: 8 },
+    ];
+    seed(original);
+    const saved: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
+    saved.dashboardDefaults = { joined: true };
+    localStorage.setItem(storageKey, JSON.stringify(saved));
+    const grid = await open();
+    assert.equal(grid.querySelectorAll('.joined-panel-divider').length, 3);
+    assert.equal(grid.querySelectorAll('.grid-panel-resize').length, 0);
+    const vertical = byLabel('Resize divider between Left and Top', grid);
+    await pointer(vertical, 'pointerdown', 240, 40);
+    await pointer(vertical, 'pointermove', 330, 40);
+    assert.match((byLabel('Top', grid) as HTMLElement).style.left, /30.5/);
+    assert.deepEqual(savedPanels(), original);
+    await pointer(vertical, 'pointerup', 330, 40);
+    assert.deepEqual(savedPanels(), [
+      { ...original[0], w: 11 },
+      { ...original[1], x: 11, w: 9 },
+      { ...original[2], x: 11, w: 9 },
+    ]);
+
+    const horizontal = byLabel('Resize divider between Top and Bottom', grid);
+    await pointer(horizontal, 'pointerdown', 400, 224);
+    await pointer(horizontal, 'pointermove', 400, 140);
+    await key(horizontal, 'Escape');
+    assert.equal(savedPanels()![1].h, 8);
+    await pointer(horizontal, 'pointerdown', 400, 224);
+    await pointer(horizontal, 'pointerup', 400, 280);
+    assert.equal(savedPanels()![1].h, 10);
+    assert.equal(savedPanels()![2].y, 10);
+    assert.equal(savedPanels()![2].h, 6);
+
+    await pointer(vertical, 'pointerdown', 330, 40);
+    await pointer(vertical, 'pointerup', 1080, 40);
+    assert.equal(savedPanels()![1].w, 3);
+    assert.equal(savedPanels()![2].w, 3);
+    assert.equal(savedPanels()![0].w, 17);
+  });
+
+  it('permite favoritar e desfavoritar uma nota do All pelo mesmo menu', async () => {
+    await render(<App />);
+    await click(byLabel('Open pages and dashboards'));
+    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    const notes = byLabel('Notes', byLabel('Panels for Markets'));
+    const favorites = byLabel('Favorites', notes);
+    const actions = byLabel('Note options Checklist', notes);
+    assert.ok(keylessButton('Checklist', favorites));
+    await click(actions);
+    await click(keylessButton('Remove from Favorites', byLabel('Note options', notes)));
+    assert.doesNotMatch(favorites.textContent!, /Checklist/);
+    assert.ok(byLabel('Note options Checklist', notes));
+    await click(actions);
+    await click(keylessButton('Add to Favorites', byLabel('Note options', notes)));
+    assert.ok(keylessButton('Checklist', favorites));
+  });
+
   it('abre as quatro seções de Settings pelo perfil e mantém Settings apenas na navegação superior', async () => {
     seed();
     await open();

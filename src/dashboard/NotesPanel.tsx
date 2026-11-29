@@ -78,6 +78,7 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
   }).sort(([, first], [, second]) => Number(Boolean(second.pinned)) - Number(Boolean(first.pinned)));
   const menuFlag = flagMenu?.id ? book.entries[flagMenu.id]?.flag : flagFilter;
   const menuFolder = menu?.kind === 'folder' ? book.folders.find(item => item.id === menu.id) : undefined;
+  const menuFavorite = menu?.kind === 'folder' ? menuFolder?.favorite : menu && book.entries[menu.id]?.favorite;
 
   function changeBook(change: (current: NoteBook) => NoteBook) {
     return update(current => {
@@ -298,11 +299,11 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
     </ActionMenu>}
     {menu?.mode === 'menu' && <ActionMenu anchor={menu.anchor} alignEnd label={menu.kind === 'folder' ? 'Folder options' : 'Note options'}
       onClose={() => closeMenu()}>
-      {!(menuFolder?.favorite ?? book.entries[menu.id]?.favorite) && <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
-        if (menu.kind === 'folder') void changeFolder(menu.id, { favorite: true });
-        else void changeNote(menu.id, { favorite: true });
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+        if (menu.kind === 'folder') void changeFolder(menu.id, { favorite: !menuFavorite });
+        else void changeNote(menu.id, { favorite: !menuFavorite });
         closeMenu(true);
-      }}>Add to Favorites</button>}
+      }}>{menuFavorite ? 'Remove from Favorites' : 'Add to Favorites'}</button>
       {menu.kind === 'folder' && <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMenu({ ...menu, mode: 'rename' })}>Rename folder</button>}
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMenu({ ...menu, mode: 'move' })}>Move to folder</button>
       <button type="button" role="menuitem" tabIndex={-1} className="menu-delete" onClick={() => {
