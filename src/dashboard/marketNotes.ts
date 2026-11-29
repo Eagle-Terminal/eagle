@@ -1,6 +1,9 @@
 import type { WatchFlag } from './marketData.ts';
 
 export const MAX_NOTE_HTML_LENGTH = 360_000;
+export const NOTE_TOOL_IDS = ['bold', 'italic', 'underline', 'smaller', 'larger', 'color', 'numbered', 'bullet', 'checklist',
+  'left', 'center', 'right', 'columns', 'photo', 'eagle'] as const;
+export type NoteToolId = typeof NOTE_TOOL_IDS[number];
 export type MarketNote = {
   title: string; text: string; html?: string; favorite?: boolean; folderId?: string;
   createdOn?: string; flag?: WatchFlag; twoColumns?: boolean;
@@ -12,6 +15,8 @@ const exampleNotes: Record<string, MarketNote> = {
   'tale-of-tape': { title: 'Tale of tape', text: 'Tendência, volume e força relativa do ativo.', favorite: true },
   checklist: { title: 'Checklist', text: 'Revisar fundamentos, contexto técnico e risco.', favorite: true },
 };
+
+export const isExampleNote = (id: string) => Object.hasOwn(exampleNotes, id);
 
 export function readNoteBook(book: NoteBook | undefined, legacy: Record<string, string>): NoteBook {
   return book ?? { folders: [], entries: {

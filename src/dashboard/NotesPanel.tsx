@@ -7,11 +7,30 @@ import type { DropSide, MarketData, WatchFlag } from './marketData.ts';
 import { moveWatchItem, validTicker, watchLocalDate, WATCH_FLAGS } from './marketData.ts';
 import { normalizeSearch } from './SearchField.tsx';
 import type { UpdateMarket } from './MarketPanels.tsx';
-import { canMoveNoteFolder, readNoteBook } from './marketNotes.ts';
+import { canMoveNoteFolder, isExampleNote, readNoteBook } from './marketNotes.ts';
 import type { MarketNote, NoteBook, NoteFolder } from './marketNotes.ts';
 import { useWatchDrag } from './watchDrag.ts';
 import { FlagIcon, FlagPalette } from './MarketFlags.tsx';
 import { NoteEditor } from './NoteEditor.tsx';
+
+const periods = [
+  ['week', 'Esta semana'], ['month', 'Este mês'], ['quarter', 'Este trimestre'], ['year', 'Este ano'],
+] as const;
+const scopes = [
+  ['all', 'Todas as notas'], ['asset', 'Ativos individuais'], ['general', 'Notas gerais'],
+] as const;
+
+function periodStart(period: typeof periods[number][0]) {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = now.getMonth();
+  if (period === 'week') {
+    now.setDate(now.getDate() - (now.getDay() + 6) % 7);
+    return watchLocalDate(now);
+  }
+  const startMonth = period === 'year' ? 0 : period === 'quarter' ? Math.floor(month / 3) * 3 : month;
+  return watchLocalDate(new Date(year, startMonth, 1));
+}
 
 const emptyNote: MarketNote = { title: '', text: '' };
 type ItemKind = 'note' | 'folder';
@@ -31,7 +50,11 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
   const [view, setView] = useState('all');
   const [folder, setFolder] = useState<string>();
   const [generalId, setGeneralId] = useState<string>();
-  const [date, setDate] = useState(watchLocalDate);
+  const today = watchLocalDate();
+  const [date, setDate] = useState(today);
+  const [period, setPeriod] = useState<typeof periods[number][0]>();
+  const [periodAnchor, setPeriodAnchor] = useState<HTMLButtonElement>();
+  const [scope, setScope] = useState<typeof scopes[number][0]>('all');
   const [flagFilter, setFlagFilter] = useState<WatchFlag>();
   const [flagMenu, setFlagMenu] = useState<{ anchor: HTMLButtonElement; id?: string }>();
   const [menu, setMenu] = useState<NotesMenu>();
@@ -40,8 +63,13 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
   const activeView = view === 'current' || view === 'new-general' || Object.hasOwn(book.entries, view) ? view : 'all';
   const activeId = activeView === 'all' ? null : activeView === 'current' ? symbol : activeView === 'new-general' ? generalId : activeView;
   const entries = Object.entries(book.entries);
-  const noteRows = entries.filter(([, note]) => (!folder || note.folderId === folder) &&
-    (!date || note.createdOn === date) && (!flagFilter || note.flag === flagFilter));
+  const rangeStart = period ? periodStart(period) : undefined;
+  const noteRows = entries.filter(([id, note]) => {
+    const day = note.createdOn ?? (isExampleNote(id) ? today : undefined);
+    const matchesDate = rangeStart ? day !== undefined && day >= rangeStart && day <= today : !date || day === date;
+    return matchesDate && (!folder || note.folderId === folder) && (!flagFilter || note.flag === flagFilter) &&
+      (scope === 'all' || validTicker(id) === (scope === 'asset'));
+  });
   const menuFlag = flagMenu?.id ? book.entries[flagMenu.id]?.flag : flagFilter;
   const menuFolder = menu?.kind === 'folder' ? book.folders.find(item => item.id === menu.id) : undefined;
 
@@ -170,8 +198,12 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
     </div>
     {activeView === 'all' && <>
       <div className="market-tools market-note-filters" role="group" aria-label="Filtros de notas">
-        <input type="date" aria-label="Data da nota" title="Filtrar pela data da nota" value={date}
-          onChange={event => setDate(event.target.value)} />
+        <div className="market-note-period">
+          {!period && <input type="date" aria-label="Data da nota" title="Filtrar pela data da nota" value={date}
+            onChange={event => setDate(event.target.value)} />}
+          <button type="button" aria-label="Período das notas" title="Período das notas" aria-haspopup="menu" aria-expanded={Boolean(periodAnchor)}
+            onClick={event => setPeriodAnchor(periodAnchor ? undefined : event.currentTarget)}>{periods.find(([id]) => id === period)?.[1]} ▾</button>
+        </div>
         <button type="button" aria-label="Filtrar por cor da bandeira" aria-haspopup="menu" aria-expanded={Boolean(flagMenu && !flagMenu.id)}
           className="market-flag-button market-note-flag-filter" data-flag={flagFilter}
           onClick={event => setFlagMenu(flagMenu && !flagMenu.id ? undefined : { anchor: event.currentTarget })}>
@@ -205,19 +237,35 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
     </div>}
     {activeView === 'current' && !activeId && <p className="empty-list">Select an asset in the Watchlist.</p>}
     {activeId && <NoteEditor key={activeId} id={activeId} note={book.entries[activeId] ?? emptyNote} saved={Object.hasOwn(book.entries, activeId)}
-      onEdit={fields => changeNote(activeId, fields)} />}
+      favorites={data.favoriteNoteTools ?? []} toggleFavorite={tool => void update(current => {
+        const favorites = current.favoriteNoteTools ?? [];
+        return { ...current, favoriteNoteTools: favorites.includes(tool) ? favorites.filter(id => id !== tool) : [...favorites, tool] };
+      })} onEdit={fields => changeNote(activeId, fields)} />}
+    {periodAnchor && <ActionMenu anchor={periodAnchor} alignEnd label="Período das notas" onClose={() => setPeriodAnchor(undefined)}>
+      <button type="button" role="menuitemradio" tabIndex={-1} aria-checked={!period} onClick={() => {
+        setPeriod(undefined); setDate(today); setPeriodAnchor(undefined);
+      }}>Data específica</button>
+      {periods.map(([id, name]) => <button key={id} type="button" role="menuitemradio" tabIndex={-1} aria-checked={period === id}
+        onClick={() => { setPeriod(id); setPeriodAnchor(undefined); }}>{name}</button>)}
+    </ActionMenu>}
     {flagMenu && <ActionMenu anchor={flagMenu.anchor} alignEnd label={flagMenu.id ? 'Cor da bandeira da nota' : 'Filtro de cores das notas'}
       onClose={() => setFlagMenu(undefined)}>
       <FlagPalette value={menuFlag} onSelect={flag => {
         if (flagMenu.id) void changeNote(flagMenu.id, { flag });
         else setFlagFilter(flag);
+        flagMenu.anchor.focus({ preventScroll: true });
         setFlagMenu(undefined);
       }} />
-      {menuFlag && <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+      {(menuFlag || !flagMenu.id) && <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
         if (flagMenu.id) void changeNote(flagMenu.id, { flag: undefined });
         else setFlagFilter(undefined);
+        flagMenu.anchor.focus({ preventScroll: true });
         setFlagMenu(undefined);
       }}>{flagMenu.id ? 'Remover cor' : 'Todas as cores'}</button>}
+      {!flagMenu.id && <div className="market-note-scope-options" role="group" aria-label="Tipo de nota">
+        {scopes.map(([id, label]) => <button type="button" role="menuitemradio" tabIndex={-1} key={id} aria-checked={scope === id}
+          onClick={() => setScope(id)}>{scope === id ? '✓' : '○'} {label}</button>)}
+      </div>}
     </ActionMenu>}
     {favoriteMenu && <ActionMenu anchor={favoriteMenu.anchor} point={favoriteMenu.point} alignEnd label="Opções do favorito" onClose={() => setFavoriteMenu(undefined)}>
       <button type="button" role="menuitem" className="menu-delete" tabIndex={-1} onClick={() => {

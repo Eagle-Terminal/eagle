@@ -1,5 +1,5 @@
-import { validNoteBook } from './marketNotes.ts';
-import type { NoteBook } from './marketNotes.ts';
+import { NOTE_TOOL_IDS, validNoteBook } from './marketNotes.ts';
+import type { NoteBook, NoteToolId } from './marketNotes.ts';
 
 export type Stock = {
   symbol: string;
@@ -58,6 +58,7 @@ export type MarketData = {
   lists: WatchList[];
   notes: Record<string, string>;
   noteBook?: NoteBook;
+  favoriteNoteTools?: NoteToolId[];
   hiddenFundamentals?: string[];
   listId?: string;
   symbol?: string;
@@ -159,7 +160,7 @@ function validColumns(columns: WatchColumn[]) {
 
 export function validMarketData(value: unknown): value is MarketData {
   if (!value || typeof value !== 'object') return false;
-  const { folders, lists, notes, noteBook, hiddenFundamentals, listId, symbol, screener, flags, hasWatchlistPages, hasUniverseDefaults, treeCollapsed, treeOnRight, searchAllAssets, watchDate } = value as MarketData;
+  const { folders, lists, notes, noteBook, favoriteNoteTools, hiddenFundamentals, listId, symbol, screener, flags, hasWatchlistPages, hasUniverseDefaults, treeCollapsed, treeOnRight, searchAllAssets, watchDate } = value as MarketData;
   const validItem = (item: WatchFolder | WatchList) => item && typeof item.id === 'string' && item.id.length > 0 &&
     typeof item.name === 'string' && item.name.trim().length > 0 && item.name.length <= 80;
   if (!Array.isArray(folders) || !folders.every(folder =>
@@ -189,6 +190,8 @@ export function validMarketData(value: unknown): value is MarketData {
     (treeOnRight === undefined || typeof treeOnRight === 'boolean') &&
     (searchAllAssets === undefined || typeof searchAllAssets === 'boolean') &&
     (noteBook === undefined || validNoteBook(noteBook, validWatchDate, flag => WATCH_FLAG_IDS.includes(flag))) &&
+    (favoriteNoteTools === undefined || Array.isArray(favoriteNoteTools) && favoriteNoteTools.length <= NOTE_TOOL_IDS.length &&
+      favoriteNoteTools.every(id => NOTE_TOOL_IDS.includes(id)) && new Set(favoriteNoteTools).size === favoriteNoteTools.length) &&
     (hiddenFundamentals === undefined || Array.isArray(hiddenFundamentals) && hiddenFundamentals.length <= 30 &&
       hiddenFundamentals.every(label => typeof label === 'string' && label.length <= 80)) &&
     !!notes && typeof notes === 'object' && !Array.isArray(notes) &&

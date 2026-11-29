@@ -33,7 +33,7 @@ export function FundamentalsPanel({ symbol, hidden, update }: { symbol: string |
         }}>Customize</button>
       <CompanyProfile key={symbol} symbol={symbol} />
     </div>
-    {customize && <ActionMenu anchor={customize.anchor} maxHeight={customize.maxHeight} label="Customize fundamentos" onClose={() => setCustomize(null)}>
+    {customize && <ActionMenu anchor={customize.anchor} maxHeight={customize.maxHeight} label="Customize Metrics" onClose={() => setCustomize(null)}>
       {['Resultados trimestrais', ...metrics.flat()].map(label => <button key={label} type="button" role="menuitemcheckbox"
         aria-checked={!hidden.includes(label)} tabIndex={-1} onClick={() => void update(current => {
           const saved = current.hiddenFundamentals ?? [];
@@ -51,7 +51,6 @@ export function FundamentalsPanel({ symbol, hidden, update }: { symbol: string |
     <div className="market-metrics">{metrics.map((column, side) => <dl key={side}>
       {column.map((label, index) => !hidden.includes(label) && <div key={label}><dt title={label}>{label}</dt><dd>{values?.[side][index] ?? '—'}</dd></div>)}
     </dl>)}</div>
-    <footer>{symbol ? `${symbol} · Dados fictícios` : 'Selecione um ativo na Watchlist.'}</footer>
   </div>;
 }
 

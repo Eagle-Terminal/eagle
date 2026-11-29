@@ -1,30 +1,27 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { ActionMenu } from '../ActionMenu.tsx';
+import type { ReactNode } from 'react';
+import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
 import { validTicker, watchLocalDate } from './marketData.ts';
-import { MAX_NOTE_HTML_LENGTH } from './marketNotes.ts';
-import type { MarketNote } from './marketNotes.ts';
+import { MAX_NOTE_HTML_LENGTH, NOTE_TOOL_IDS } from './marketNotes.ts';
+import type { MarketNote, NoteToolId } from './marketNotes.ts';
 
-const formatting = [
-  { label: 'Negrito', text: 'B', command: 'bold' },
-  { label: 'Itálico', text: 'I', command: 'italic' },
-  { label: 'Sublinhado', text: 'U', command: 'underline' },
-  { label: 'Reduzir fonte', text: 'A−', command: 'fontSize', value: '2' },
-  { label: 'Aumentar fonte', text: 'A+', command: 'fontSize', value: '5' },
-];
 const MAX_IMAGE_URL_LENGTH = 120_000;
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
-export function NoteEditor({ id, note, saved, onEdit }: {
-  id: string; note: MarketNote; saved: boolean; onEdit: (fields: Partial<MarketNote>) => Promise<boolean>;
+export function NoteEditor({ id, note, saved, onEdit, favorites, toggleFavorite }: {
+  id: string; note: MarketNote; saved: boolean; favorites: NoteToolId[]; toggleFavorite: (tool: NoteToolId) => void;
+  onEdit: (fields: Partial<MarketNote>) => Promise<boolean>;
 }) {
   const editor = useRef<HTMLDivElement>(null);
   const photoInput = useRef<HTMLInputElement>(null);
+  const colorInput = useRef<HTMLInputElement>(null);
   const lastInput = useRef<Partial<MarketNote>>(undefined);
   const pendingBodySaves = useRef(0);
   const [draftTitle, setDraftTitle] = useState<string>();
   const [draftDate, setDraftDate] = useState<string>();
   const [draftColumns, setDraftColumns] = useState<boolean>();
   const [fontColor, setFontColor] = useState('#eaeaea');
+  const [toolsAnchor, setToolsAnchor] = useState<HTMLButtonElement>();
   const [importAnchor, setImportAnchor] = useState<HTMLButtonElement>();
   const [status, setStatus] = useState('');
   const titleRevision = useRef(0);
@@ -122,45 +119,68 @@ export function NoteEditor({ id, note, saved, onEdit }: {
     }
   }
 
+  const tools: Record<NoteToolId, { label: string; icon: ReactNode; run: (anchor: HTMLButtonElement) => void }> = {
+    bold: { label: 'Negrito', icon: <strong>B</strong>, run: () => format('bold') },
+    italic: { label: 'Itálico', icon: <i>I</i>, run: () => format('italic') },
+    underline: { label: 'Sublinhado', icon: <u>U</u>, run: () => format('underline') },
+    smaller: { label: 'Reduzir fonte', icon: 'A−', run: () => format('fontSize', '2') },
+    larger: { label: 'Aumentar fonte', icon: 'A+', run: () => format('fontSize', '5') },
+    color: { label: 'Cor da letra', icon: <span style={{ color: fontColor }}>●</span>, run: () => {
+      const input = colorInput.current;
+      if (input && typeof input.showPicker === 'function') input.showPicker();
+      else input?.click();
+    } },
+    numbered: { label: 'Lista numerada', icon: '1.', run: () => format('insertOrderedList') },
+    bullet: { label: 'Lista com marcadores', icon: '•', run: () => bulletList(false) },
+    checklist: { label: 'Lista com certinhos', icon: '✓', run: () => bulletList(true) },
+    left: { label: 'Alinhar à esquerda', icon: <AlignmentIcon start={2} />, run: () => format('justifyLeft') },
+    center: { label: 'Centralizar', icon: <AlignmentIcon start={4} />, run: () => format('justifyCenter') },
+    right: { label: 'Alinhar à direita', icon: <AlignmentIcon start={6} />, run: () => format('justifyRight') },
+    columns: { label: 'Duas colunas', icon: '▥', run: () => {
+      const next = !twoColumns;
+      setDraftColumns(next);
+      if (saved) void onEdit({ twoColumns: next });
+    } },
+    photo: { label: 'Importar foto', icon: <svg viewBox="0 0 16 16" aria-hidden="true">
+      <rect x="2" y="3" width="12" height="10" rx="1" /><path d="m3 11 3-3 2 2 2-3 3 4" />
+    </svg>, run: () => photoInput.current?.click() },
+    eagle: { label: 'Importar dados do Eagle', icon: 'E', run: anchor => setImportAnchor(importAnchor ? undefined : anchor) },
+  };
+
   return <>
     <div className="market-tools market-note-toolbar" role="group" aria-label="Formatação da nota">
-      {formatting.map(({ label, text, command, value }) => <button key={label} type="button" aria-label={label} title={label}
-        data-format={command} onPointerDown={event => event.preventDefault()} onClick={() => format(command, value)}>{text}</button>)}
-      <input type="color" aria-label="Cor da letra" title="Cor da letra" value={fontColor} onChange={event => {
-        const color = event.currentTarget.value;
-        setFontColor(color);
-        format('foreColor', color);
-      }} />
-      <button type="button" title="Lista numerada" aria-label="Lista numerada"
-        onPointerDown={event => event.preventDefault()} onClick={() => format('insertOrderedList')}>1.</button>
-      <button type="button" title="Lista com marcadores" aria-label="Lista com marcadores"
-        onPointerDown={event => event.preventDefault()} onClick={() => bulletList(false)}>•</button>
-      <button type="button" title="Lista com certinhos" aria-label="Lista com certinhos"
-        onPointerDown={event => event.preventDefault()} onClick={() => bulletList(true)}>✓</button>
-      {(['Left', 'Center', 'Right'] as const).map((side, index) => {
-        const label = ['Alinhar à esquerda', 'Centralizar', 'Alinhar à direita'][index];
-        const start = [2, 4, 6][index];
-        return <button key={side} type="button" title={label} aria-label={label}
-          onPointerDown={event => event.preventDefault()} onClick={() => format(`justify${side}`)}>
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d={`M2 4h12M${start} 8h8M2 12h12`} /></svg>
-        </button>;
-      })}
-      <button type="button" title="Duas colunas" aria-label="Duas colunas" aria-pressed={twoColumns} onClick={() => {
-        const next = !twoColumns;
-        setDraftColumns(next);
-        if (saved) void onEdit({ twoColumns: next });
-      }}>▥</button>
-      <button type="button" title="Importar foto" aria-label="Importar foto" onClick={() => photoInput.current?.click()}>
-        <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1" /><path d="m3 11 3-3 2 2 2-3 3 4" /></svg>
-      </button>
+      {favorites.map(tool => <button key={tool} type="button" className="market-note-tool-icon" aria-label={tools[tool].label} title={tools[tool].label}
+        aria-pressed={tool === 'columns' ? twoColumns : undefined} onPointerDown={event => event.preventDefault()}
+        onClick={event => tools[tool].run(event.currentTarget)}>{tools[tool].icon}</button>)}
+      <MoreActionsButton label="Ferramentas da nota" expanded={Boolean(toolsAnchor)}
+        onClick={event => setToolsAnchor(toolsAnchor ? undefined : event.currentTarget)} />
+      <input ref={colorInput} type="color" tabIndex={-1} aria-label="Seletor de cor da letra" value={fontColor}
+        onChange={event => {
+          const color = event.currentTarget.value;
+          setFontColor(color);
+          format('foreColor', color);
+        }} />
       <input ref={photoInput} type="file" hidden accept={IMAGE_TYPES.join(',')} onChange={event => {
         const file = event.currentTarget.files?.[0];
         event.currentTarget.value = '';
         if (file) void insertPhoto(file);
       }} />
-      <button type="button" title="Importar dados do Eagle" aria-label="Importar dados do Eagle"
-        aria-haspopup="menu" aria-expanded={Boolean(importAnchor)} onClick={event => setImportAnchor(importAnchor ? undefined : event.currentTarget)}>Eagle</button>
     </div>
+    {toolsAnchor && <ActionMenu anchor={toolsAnchor} label="Ferramentas da nota" maxHeight={320} onClose={() => setToolsAnchor(undefined)}>
+      {NOTE_TOOL_IDS.map(tool => {
+        const starred = favorites.includes(tool);
+        const { label, icon, run } = tools[tool];
+        return <div key={tool} className="market-note-tool-row">
+          <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+            run(toolsAnchor);
+            setToolsAnchor(undefined);
+          }}><span className="market-note-tool-icon" aria-hidden="true">{icon}</span>{label}</button>
+          <button type="button" role="menuitemcheckbox" tabIndex={-1} className="market-note-tool-star"
+            aria-label={`Favoritar ${label}`} aria-checked={starred} title={starred ? `Desafixar ${label}` : `Favoritar ${label}`}
+            onClick={() => toggleFavorite(tool)}>{starred ? '★' : '☆'}</button>
+        </div>;
+      })}
+    </ActionMenu>}
     {importAnchor && <ActionMenu anchor={importAnchor} alignEnd label="Importar dados do Eagle" onClose={() => setImportAnchor(undefined)}>
       <button type="button" role="menuitem" disabled>Métricas</button>
       <button type="button" role="menuitem" disabled>Fundamentos</button>
@@ -198,6 +218,10 @@ export function NoteEditor({ id, note, saved, onEdit }: {
         if (editor.current) saveBody(editor.current);
       }} onDrop={event => event.preventDefault()} />
   </>;
+}
+
+function AlignmentIcon({ start }: { start: number }) {
+  return <svg viewBox="0 0 16 16" aria-hidden="true"><path d={`M2 4h12M${start} 8h8M2 12h12`} /></svg>;
 }
 
 async function preparePhoto(file: File) {

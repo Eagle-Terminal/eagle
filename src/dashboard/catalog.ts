@@ -20,7 +20,7 @@ export type CatalogApp = CatalogEntry & {
 export const APP_CATALOG: CatalogApp[] = [
   { kind: 'chart', name: 'Chart', section: 'VISUALIZATIONS', w: 8, h: 8 },
   { kind: 'watchlist', name: 'Watchlist', section: 'CORE', w: 6, h: 8 },
-  { kind: 'fundamentals', name: 'Fundamentos', section: 'RESEARCH', w: 8, h: 16 },
+  { kind: 'fundamentals', name: 'Metrics', section: 'RESEARCH', w: 8, h: 16 },
   { kind: 'notes', name: 'Notes', section: 'JOURNAL', w: 8, h: 10 },
   { kind: 'alerts', name: 'Alerts', section: 'TOOLS', w: 6, h: 6 },
 ];
