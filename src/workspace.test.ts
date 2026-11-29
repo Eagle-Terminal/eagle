@@ -12,7 +12,7 @@ function screener(): Workspace {
 
 test('fixed folders and Home are protected while supporting navigation', () => {
   let state = initialWorkspace();
-  assert.deepEqual(state.folders.map(folder => folder.name), ['Markets', 'Research', 'Journal']);
+  assert.deepEqual(state.folders.map(folder => folder.name), ['Home', 'Markets', 'Research', 'Journal']);
   assert.deepEqual(allDashboards(state).map(item => item.name), ['Home', 'Markets']);
   assert.deepEqual(visibleDashboards(state).map(item => item.id), [MARKETS_DASHBOARD_ID]);
   for (const { id } of state.folders) {
@@ -20,10 +20,12 @@ test('fixed folders and Home are protected while supporting navigation', () => {
     assert.equal(reduce(state, { type: 'rename-folder', id, name: 'Renomeada' }), state);
     assert.equal(reduce(state, { type: 'select-folder', id }).activeFolderId, id);
   }
-  const target = { folderId: null, id: HOME_DASHBOARD_ID };
+  const target = { folderId: state.folders[0].id, id: HOME_DASHBOARD_ID };
+  assert.equal(state.folders[0].dashboards[0].id, HOME_DASHBOARD_ID);
+  assert.deepEqual(state.looseDashboards, []);
   for (const action of [
     { type: 'rename-dashboard', ...target, name: 'New Home' },
-    { type: 'move-dashboard', ...target, destinationId: state.folders[0].id },
+    { type: 'move-dashboard', ...target, destinationId: null },
     { type: 'delete-dashboard', ...target },
     { type: 'toggle-dashboard-separator', ...target },
   ] as const) assert.equal(reduce(state, action), state);
@@ -38,7 +40,7 @@ test('a dashboard can be created without a folder and listed alongside dashboard
   state = reduce(state, { type: 'select-folder', id: null });
   state = reduce(state, { type: 'create-dashboard', folderId: null, id: 'tracker', name: 'Theme Tracker' });
   assert.equal(state.activeFolderId, null);
-  assert.deepEqual(state.looseDashboards.slice(1), [{ id: 'tracker', name: 'Theme Tracker', bookmarked: false }]);
+  assert.deepEqual(state.looseDashboards, [{ id: 'tracker', name: 'Theme Tracker', bookmarked: false }]);
   assert.deepEqual(allDashboards(state).filter(item => item.id !== HOME_DASHBOARD_ID && item.id !== MARKETS_DASHBOARD_ID).map(item => item.id), ['tracker', 'd1', 'd2', 'd3']);
   assert.deepEqual(visibleDashboards(state).map(item => item.id), [MARKETS_DASHBOARD_ID, 'tracker']);
 });
@@ -122,7 +124,7 @@ test('deleting the selected folder releases its dashboards and preserves IDs, ge
   assert.equal(state.activeFolderId, null);
   assert.deepEqual(state.folders.map(folder => folder.id), initialWorkspace().folders.map(folder => folder.id));
   assert.equal(state.activeDashboardId, 'd3');
-  assert.deepEqual(state.looseDashboards.map(item => item.id), [HOME_DASHBOARD_ID, 'loose', 'd1', 'd2', 'd3']);
+  assert.deepEqual(state.looseDashboards.map(item => item.id), ['loose', 'd1', 'd2', 'd3']);
   assert.deepEqual(state.looseDashboards.find(item => item.id === 'd3'), { id: 'd3', name: 'Dashboard 3 (2)', bookmarked: true, bookmarkOrder, separatorAfter: true });
   assert.equal(state.looseDashboards.find(item => item.id === 'd2')?.bookmarked, false);
   assert.deepEqual(parseWorkspace(JSON.stringify(state)), state);
@@ -135,7 +137,7 @@ test('moving the open dashboard out of its folder preserves its general pin, sep
   const bookmarkOrder = allDashboards(state).find(item => item.id === 'd3')?.generalBookmarkOrder;
   state = reduce(state, { type: 'move-dashboard', folderId: 'screener', destinationId: null, id: 'd3' });
   assert.equal(state.activeDashboardId, 'd3');
-  assert.deepEqual(state.looseDashboards.slice(1), [{ id: 'd3', name: 'Dashboard 3', bookmarked: true, bookmarkOrder, separatorAfter: true }]);
+  assert.deepEqual(state.looseDashboards, [{ id: 'd3', name: 'Dashboard 3', bookmarked: true, bookmarkOrder, separatorAfter: true }]);
   assert.equal(state.folders.find(folder => folder.id === 'screener')?.dashboards.length, 2);
   assert.deepEqual(parseWorkspace(JSON.stringify(state)), state);
 });
@@ -302,7 +304,7 @@ test('version 2 replaces Classic while preserving custom dashboards and folder c
     topbarDividers: [{ dashboardId: marketsId, side: 'left' }, { dashboardId: HOME_DASHBOARD_ID, side: 'right' }],
   };
   const upgraded = parseWorkspace(JSON.stringify(legacy))!;
-  assert.deepEqual(upgraded.folders.map(folder => folder.name), ['Markets', 'Research', 'Journal']);
+  assert.deepEqual(upgraded.folders.map(folder => folder.name), ['Home', 'Markets', 'Research', 'Journal']);
   assert.equal(upgraded.folders.find(folder => folder.id === 'my-research')?.dashboards[0].id, 'report');
   assert.equal(reduce(upgraded, { type: 'delete-folder', id: 'my-research' }), upgraded);
   assert.deepEqual(visibleDashboards(upgraded).map(item => item.id), [MARKETS_DASHBOARD_ID, HOME_DASHBOARD_ID, 'custom']);
@@ -315,19 +317,34 @@ test('version 2 replaces Classic while preserving custom dashboards and folder c
   assert.deepEqual(parseWorkspace(JSON.stringify(upgraded)), upgraded);
 });
 
+test('moves a loose Home into the fixed folder and keeps its pin and divider', () => {
+  const state = initialWorkspace();
+  const [home, ...folders] = state.folders;
+  const divider = { dashboardId: HOME_DASHBOARD_ID, side: 'right' } as const;
+  const dashboard = { ...home.dashboards[0], bookmarked: true, bookmarkOrder: 3 };
+  const old = { ...state, folders, looseDashboards: [dashboard], activeDashboardId: HOME_DASHBOARD_ID, topbarDividers: [divider] };
+  const saved = parseWorkspace(JSON.stringify(old))!;
+  assert.deepEqual(saved.folders[0], { ...home, dashboards: [dashboard] });
+  assert.deepEqual(saved.looseDashboards, []);
+  assert.deepEqual(saved.topbarDividers, [divider]);
+  const opened = reduce(saved, { type: 'select-folder', id: home.id });
+  assert.equal(opened.activeDashboardId, HOME_DASHBOARD_ID);
+  assert.deepEqual(visibleDashboards(opened).map(item => item.id), [MARKETS_DASHBOARD_ID, HOME_DASHBOARD_ID]);
+});
+
 test('saved Gráfico becomes Markets and retains its identity and dashboards', () => {
   const state = initialWorkspace();
-  const [markets, ...otherFolders] = state.folders;
+  const [home, markets, ...otherFolders] = state.folders;
   const chart = { ...markets, id: 'previous-chart', name: 'Gráfico', dashboards: [{ id: 'chart-dashboard', name: 'Chart', bookmarked: true }] };
   const custom = { id: 'custom-markets', name: 'markets', dashboards: [] };
   const upgraded = parseWorkspace(JSON.stringify({
     ...state,
     version: 3,
-    folders: [chart, ...otherFolders, custom],
+    folders: [home, chart, ...otherFolders, custom],
     activeFolderId: chart.id,
     activeDashboardId: 'chart-dashboard',
   }))!;
-  assert.deepEqual(upgraded.folders[0], { ...chart, name: 'Markets', dashboards: [markets.dashboards[0], ...chart.dashboards] });
+  assert.deepEqual(upgraded.folders[1], { ...chart, name: 'Markets', dashboards: [markets.dashboards[0], ...chart.dashboards] });
   assert.deepEqual(upgraded.folders.at(-1), { ...custom, name: 'Markets (2)' });
   assert.equal(upgraded.activeFolderId, chart.id);
   assert.equal(upgraded.activeDashboardId, 'chart-dashboard');
@@ -348,7 +365,7 @@ test('dashboard panels are saved on user dashboards, follow moves and are valida
   const chart = { id: 'p1', kind: 'chart', x: 0, y: 0, w: 8, h: 8 };
   let state = reduce(screener(), { type: 'set-dashboard-panels', folderId: 'screener', id: 'd1', panels: [chart] });
   assert.deepEqual(state.folders.find(folder => folder.id === 'screener')?.dashboards[0].panels, [chart]);
-  assert.equal(reduce(state, { type: 'set-dashboard-panels', folderId: null, id: HOME_DASHBOARD_ID, panels: [chart] }), state);
+  assert.equal(reduce(state, { type: 'set-dashboard-panels', folderId: state.folders[0].id, id: HOME_DASHBOARD_ID, panels: [chart] }), state);
   for (const panels of [[{ ...chart, w: 0 }], [{ ...chart, x: 30 }], [{ ...chart, y: -1 }], [{ ...chart, kind: '' }], [chart, chart], [{ ...chart, x: 1.5 }]]) {
     assert.equal(reduce(state, { type: 'set-dashboard-panels', folderId: 'screener', id: 'd1', panels }), state);
   }
@@ -387,7 +404,7 @@ test('Markets opens its four-panel layout and restoration preserves changes to i
 
 test('the old untouched Watchlist starter set becomes Favorites and custom lists are preserved', () => {
   const state = initialWorkspace();
-  const [folder] = state.folders;
+  const [home, folder] = state.folders;
   const [dashboard] = folder.dashboards;
   const { hasEmptyMarketDefaults, ...previousDefaults } = DEFAULT_MARKET;
   const [favorites] = previousDefaults.lists;
@@ -398,8 +415,8 @@ test('the old untouched Watchlist starter set becomes Favorites and custom lists
     ],
   };
   function restore(marketData: NonNullable<Workspace['looseDashboards'][number]['marketData']>) {
-    const saved = { ...state, folders: [{ ...folder, dashboards: [{ ...dashboard, marketData }] }, ...state.folders.slice(1)] };
-    return parseWorkspace(JSON.stringify(saved))?.folders[0].dashboards[0].marketData;
+    const saved = { ...state, folders: [home, { ...folder, dashboards: [{ ...dashboard, marketData }] }, ...state.folders.slice(2)] };
+    return parseWorkspace(JSON.stringify(saved))?.folders[1].dashboards[0].marketData;
   }
   assert.deepEqual(restore(legacy), { ...previousDefaults, notes: legacy.notes, lists: [{ ...favorites, symbols: ['ORBX', 'NRTX'] }, ...DEFAULT_MARKET.lists.slice(1)] });
   const customized = { ...legacy, lists: [...legacy.lists, { ...favorites, id: 'new', name: 'Pesquisa' }] };

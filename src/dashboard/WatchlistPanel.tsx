@@ -34,7 +34,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, floating = 
   const [sharing, setSharing] = useState<AnchoredItem | null>(null);
   const [screenEditor, setScreenEditor] = useState<{ target: ExistingItem; anchor: HTMLButtonElement; height: number }>();
   const [adding, setAdding] = useState(false);
-  const [ticker, setTicker] = useState('');
+  const [tickerText, setTickerText] = useState('');
   const [groupView, setGroupView] = useState<{ column: CompanyGroupColumn; name: string; all: boolean } | null>(null);
   const treeDrag = useWatchDrag();
   const today = watchLocalDate();
@@ -55,6 +55,12 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, floating = 
   const grouped = groupView ? companyGroupSymbols(data, groupView.column, groupView.name) : [];
   const candidates = groupView ? (groupView.all ? grouped : grouped.slice(0, 50)) : historical ? datedSymbols ?? [] :
     screener ? watchSymbolsFor(data, screener) : list ? watchSymbolsFor(data, { kind: 'list', id: list.id }) : [];
+  const tickerLines = tickerText.trim().split(/\r?\n/);
+  const firstLine = tickerLines[0].trim();
+  const hasShareHeader = tickerLines.length > 1 && !validTicker(firstLine) && data.lists.some(item => item.name === firstLine);
+  const tickerValues = hasShareHeader ? tickerLines.slice(1).join(' ') : tickerText;
+  const tickers = [...new Set(tickerValues.toUpperCase().split(/[,;\s]+/).filter(Boolean))];
+  const invalidTicker = tickers.find(value => !validTicker(value));
   const sort = groupView ? undefined : list?.sort;
   const symbols = sortWatchSymbols(candidates, historical && sort && isNumericWatchColumn(sort.id) ? undefined : sort, (id, ticker) => {
     const column = list?.columns?.find(item => item.id === id);
@@ -117,7 +123,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, floating = 
     setGroupView(null);
     void update(current => ({ ...current, listId: item.id, screener: undefined }));
     setAdding(false);
-    setTicker('');
+    setTickerText('');
   }
 
   function saveScreener(target: ExistingItem, screen?: WatchScreen) {
@@ -137,15 +143,20 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, floating = 
     setScreenEditor(undefined);
   }
 
-  async function addTicker(value: string) {
-    if (!list || !validTicker(value)) return;
-    await update(current => ({
-      ...current,
-      symbol: value,
-      lists: current.lists.map(item => item.id === list.id && !item.symbols.includes(value)
-        ? { ...item, symbols: [...item.symbols, value] } : item),
-    }));
-    setTicker('');
+  async function addTickers() {
+    if (!list || historical || list.flag || screenedView || !tickers.length || invalidTicker) return;
+    const saved = await update(current => {
+      const target = current.lists.find(item => item.id === list.id);
+      if (!target || target.flag || target.screen) return current;
+      return {
+        ...current,
+        symbol: tickers[0],
+        lists: current.lists.map(item => item === target
+          ? { ...item, symbols: [...new Set([...item.symbols, ...tickers])] } : item),
+      };
+    });
+    if (!saved) return;
+    setTickerText('');
     setAdding(false);
     setAssetQuery('');
   }
@@ -340,10 +351,14 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, floating = 
         </select></label>
         <button type="button" onClick={() => void update(current => ({ ...current, screener: undefined }))}>Back</button>
       </div>}
-      {adding && !historical && <form className="market-tools market-ticker-form" onSubmit={event => { event.preventDefault(); void addTicker(ticker.trim()); }}>
-        <input autoFocus aria-label="Ticker" placeholder="Ticker" value={ticker} maxLength={12}
-          onChange={event => setTicker(event.target.value.toUpperCase())} />
-        <button type="submit" disabled={!validTicker(ticker.trim())}>Add</button>
+      {adding && !historical && <form className="market-watch-editor market-ticker-form" onSubmit={event => { event.preventDefault(); void addTickers(); }}>
+        <textarea autoFocus aria-label="Tickers" placeholder="Paste tickers from Share" value={tickerText}
+          aria-invalid={Boolean(invalidTicker)} onChange={event => setTickerText(event.target.value)} />
+        {invalidTicker && <small role="status">Invalid ticker: {invalidTicker}</small>}
+        <div className="market-tools">
+          <button type="submit" disabled={!tickers.length || Boolean(invalidTicker)}>Add</button>
+          <button type="button" onClick={() => { setAdding(false); setTickerText(''); }}>Close</button>
+        </div>
       </form>}
       <WatchlistTable key={list?.id ?? 'empty'} list={list} data={data} symbols={orderedSymbols} pinned={pinned} historical={historical} flags={historical ? undefined : data.flags} selected={symbol} selectSymbol={selectSymbol}
         readOnly={groupView !== null} openGroup={historical || groupView ? undefined : (column, name) => { setGroupView({ column, name, all: false }); setAssetQuery(''); setAdding(false); }}

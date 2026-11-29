@@ -158,14 +158,19 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .action-menu .market-note-tool-star[aria-checked='true'] { color: var(--gold); }
 .market-note-tool-row .market-note-tool-icon { display: grid; place-items: center; width: 16px; flex: none; }
 .market-tools.market-note-filters { display: grid; grid-template-columns: 22px repeat(3, minmax(0, 1fr)); }
-.market-note-search-button svg { fill: none; stroke: currentColor; stroke-width: 1.5; }
+.market-note-filters > .market-note-search-button { padding: 0; }
+.market-note-search-button svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.5; }
 .market-note-search-button[aria-pressed="true"] { color: var(--gold); }
 .market-note-filters input[type='date'] { width: 100%; color-scheme: dark; }
 .market-note-filters :is(button, input) { height: 22px; }
 .market-note-filters button { display: grid; place-items: center; min-width: 0; overflow: hidden; line-height: 1; }
 .market-note-period { display: flex; min-width: 0; align-items: center; gap: 2px; }
-.market-note-period > button:only-child { position: relative; width: 100%; padding-inline: 12px; }
-.market-note-period > button:only-child span { position: absolute; inset-inline-end: 4px; }
+.market-note-period > button:only-child { width: 100%; grid-template-columns: 8px minmax(0, 1fr) 8px; padding-inline: 2px; }
+.market-note-period > button:only-child .market-note-period-label { grid-column: 2; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; text-align: center; }
+.market-note-period > button:only-child .market-note-period-arrow { grid-column: 3; }
+.market-note-period > button:not(:only-child) .market-note-period-label { display: none; }
+.action-menu[aria-label="Note period"] button[role="menuitemradio"] { position: relative; justify-content: center; padding-inline: 16px; }
+.action-menu[aria-label="Note period"] button[aria-checked="true"]::after { position: absolute; inset-inline-end: 5px; }
 .market-note-period > button:not(:only-child) { flex: none; padding-inline: 2px; }
 .market-note-scope-options { margin-top: 2px; border-top: 1px solid var(--line); }
 .action-menu .market-flag-palette button[data-flag]:is(:hover, :focus-visible) { color: var(--flag-color); }
@@ -224,7 +229,6 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-tools button:not(:disabled):hover, .market-note-link:hover { background: #202020; }
 .market-tools.market-note-filters :is(button, input):hover { background: var(--gold); border-color: var(--gold); color: #151109; }
 .market-tools input { width: 100%; min-width: 0; }
-.market-ticker-form input { width: 96px; }
 .market-tree-row { display: flex; align-items: center; min-height: 22px; gap: 3px; padding: 0 4px; background: #111; border-bottom: 1px solid #1c1c1c; }
 .market-tree-row[data-nested] { padding-left: 17px; background: transparent; }
 .market-tree-row[data-active] { background: #202020; box-shadow: inset 2px 0 #777; }
@@ -317,7 +321,8 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-column-boolean { display: block; max-width: 100%; margin: 2px auto 0; padding: 0 2px; border: 1px solid #373737; border-radius: 2px; background: #111; color: inherit; font: inherit; }
 .market-watch-row-actions { display: flex; align-items: center; justify-content: center; }
 .market-watch-row-actions .pin-button { display: grid; place-items: center; width: 19px; height: 21px; }
-.market-list-row > .pin-button { align-self: center; }
+.market-list-row > .pin-button { align-self: center; width: 16px; }
+.market-list-row > .pin-button + .dashboard-more { width: 16px; margin-inline-start: -2px; }
 .market-watch-table .market-flag-cell { padding: 0; text-align: center; vertical-align: middle; }
 .market-watch-table .market-flag-button { display: inline-grid; width: 22px; height: 21px; place-items: center; color: #7e7e7e; }
 .market-flag-button svg, .market-flag-palette svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
@@ -371,6 +376,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-search-results strong, .market-search-results span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .market-search-results span, .market-search-results p { color: var(--muted); }
 .market-search-results p { margin: 6px 8px; }
+.market-watch-editor.market-ticker-form { flex: none; padding: 4px 6px; }
 .market-watch-editor textarea { width: 100%; min-height: 62px; padding: 5px; resize: vertical; background: #111; color: inherit; font: inherit; }
 
 
