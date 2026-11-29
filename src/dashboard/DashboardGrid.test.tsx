@@ -605,7 +605,7 @@ describe('painéis de Markets', () => {
     await pointer(restoredDivider, 'pointerdown', 4, 255);
     await pointer(restoredDivider, 'pointerup', 4, 255);
     assert.equal(restoredSide.hidden, false);
-    assert.equal(restoredDivider.getAttribute('aria-valuenow'), '136');
+    assert.equal(restoredDivider.getAttribute('aria-valuenow'), '174');
     await click(byLabel('Opções de Universe', restored));
     await click(keylessButton('Excluir pasta', byLabel('Opções da Watchlist', restored)));
     await click(keylessButton('Excluir', byLabel('Confirmar exclusão de Universe', restored)));

@@ -2,7 +2,7 @@ import { useRef } from 'react';
 import type { PointerEvent } from 'react';
 
 const MIN_WIDTH = 125;
-const COMPACT_WIDTH = 136;
+const COMPACT_WIDTH = 174;
 const DRAG_THRESHOLD = 4;
 export const MAX_WATCH_TREE_WIDTH = 720;
 const COLLAPSE_AT = 58;
