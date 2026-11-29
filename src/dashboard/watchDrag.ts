@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { DragEvent } from 'react';
 import type { DropSide } from './marketData.ts';
 
-type DragKind = 'folder' | 'list' | 'symbol' | 'column';
+type DragKind = 'folder' | 'list' | 'symbol' | 'column' | 'note';
 type Source = { kind: DragKind; id: string };
 type Target = { id: string; side: DropSide | 'inside' };
 const WATCH_DRAG = 'application/x-eagle-watchlist';
@@ -30,9 +30,9 @@ export function useWatchDrag() {
   }
 
   function drop(id: string, accepts: (source: Source) => boolean, onMove: (source: Source, side: Target['side']) => void,
-    axis: 'horizontal' | 'vertical' = 'vertical', isInside?: (source: Source) => boolean) {
+    axis: 'horizontal' | 'vertical' = 'vertical', isInside?: (source: Source, event: DragEvent) => boolean) {
     function side(event: DragEvent): Target['side'] {
-      if (source && isInside?.(source)) return 'inside';
+      if (source && isInside?.(source, event)) return 'inside';
       const box = event.currentTarget.getBoundingClientRect();
       return (axis === 'horizontal' ? event.clientX < box.left + box.width / 2 : event.clientY < box.top + box.height / 2)
         ? 'before' : 'after';

@@ -122,7 +122,7 @@ export function WatchlistTable({ list, symbols, flags, historical, selected, sel
               } else setColumnMenu(columnMenu?.id === id && columnMenu.mode === 'sort' ? null :
                 { mode: 'sort', id, anchor: event.currentTarget });
             }}>
-            {label ?? id}{sortDirection && <span className="market-column-sort-mark" data-descending={sortDirection === 'descending' || undefined} aria-hidden="true" />}
+            {label ?? id}{sortDirection && !(id === 'Ticker' && sortDirection === 'alphabetical') && <span className="market-column-sort-mark" data-descending={sortDirection === 'descending' || undefined} aria-hidden="true" />}
           </button>
           {list && <button className="market-column-resize" type="button" aria-label={`Redimensionar coluna ${id}`}
             title={`Redimensionar coluna ${id}`} onPointerDown={event => startResize(event, id, widthOf(id, saved))}

@@ -1,14 +1,21 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { ActionMenu, MoreActionsButton, contextMenuHandlers } from '../ActionMenu.tsx';
 import type { MenuAnchor } from '../ActionMenu.tsx';
-import type { MarketData } from './marketData.ts';
-import { validTicker } from './marketData.ts';
+import { DeleteForm } from '../WorkspaceForms.tsx';
+import type { DropSide, MarketData } from './marketData.ts';
+import { moveWatchItem, validTicker, watchLocalDate } from './marketData.ts';
 import { normalizeSearch } from './SearchField.tsx';
 import type { UpdateMarket } from './MarketPanels.tsx';
-import { readNoteBook } from './marketNotes.ts';
-import type { MarketNote, NoteBook } from './marketNotes.ts';
+import { canMoveNoteFolder, readNoteBook } from './marketNotes.ts';
+import type { MarketNote, NoteBook, NoteFolder } from './marketNotes.ts';
+import { useWatchDrag } from './watchDrag.ts';
 
 const emptyNote: MarketNote = { title: '', text: '' };
+type ItemKind = 'note' | 'folder';
+type NotesMenu = MenuAnchor & { id: string; kind: ItemKind; mode: 'menu' | 'create' | 'move' | 'rename' | 'delete' };
+const FolderIcon = () => <span className="market-note-folder-icon" aria-hidden="true">📁</span>;
+
 function nameOf(id: string, note: MarketNote) {
   const title = note.title.trim();
   if (validTicker(id)) return title ? `${id} · ${title}` : id;
@@ -21,12 +28,18 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
   const book = readNoteBook(data.noteBook, data.notes);
   const [view, setView] = useState('all');
   const [folder, setFolder] = useState<string>();
-  const [menu, setMenu] = useState<{ id: string; anchor: HTMLButtonElement; mode: 'menu' | 'create' | 'move' }>();
-  const [favoriteMenu, setFavoriteMenu] = useState<(MenuAnchor & { id: string })>();
-  const favorites = Object.entries(book.entries).filter(([, note]) => note.favorite);
+  const [date, setDate] = useState('');
+  const [ticker, setTicker] = useState('');
+  const [menu, setMenu] = useState<NotesMenu>();
+  const [favoriteMenu, setFavoriteMenu] = useState<MenuAnchor & { id: string; kind: ItemKind }>();
+  const drag = useWatchDrag();
   const activeView = view === 'current' || Object.hasOwn(book.entries, view) ? view : 'all';
   const activeId = activeView === 'all' ? null : activeView === 'current' ? symbol : activeView;
-  const noteRows = Object.entries(book.entries).filter(([, note]) => !folder || note.folderId === folder);
+  const entries = Object.entries(book.entries);
+  const tickers = entries.map(([id]) => id).filter(validTicker).sort();
+  const noteRows = entries.filter(([id, note]) => (!folder || note.folderId === folder) &&
+    (!date || note.createdOn === date) && (!ticker || id === ticker));
+  const menuFolder = menu?.kind === 'folder' ? book.folders.find(item => item.id === menu.id) : undefined;
 
   function changeBook(change: (current: NoteBook) => NoteBook) {
     return update(current => {
@@ -37,8 +50,9 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
   }
 
   function changeNote(id: string, fields: Partial<MarketNote>) {
+    const createdOn = watchLocalDate();
     return changeBook(current => {
-      const previous = current.entries[id] ?? emptyNote;
+      const previous = current.entries[id] ?? { ...emptyNote, createdOn };
       if (Object.entries(fields).every(([key, value]) => previous[key as keyof MarketNote] === value)) return current;
       const next = { ...previous, ...fields };
       const entries = { ...current.entries };
@@ -46,6 +60,46 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
       else delete entries[id];
       return { ...current, entries };
     });
+  }
+
+  function changeFolder(id: string, fields: Partial<Omit<NoteFolder, 'id'>>) {
+    return changeBook(current => ({
+      ...current, folders: current.folders.map(item => item.id === id ? { ...item, ...fields } : item),
+    }));
+  }
+
+  function moveFolder(id: string, parentId?: string, targetId?: string, side: DropSide = 'after') {
+    return changeBook(current => {
+      const item = current.folders.find(candidate => candidate.id === id);
+      if (!item || !canMoveNoteFolder(current.folders, id, parentId)) return current;
+      if (!targetId && item.parentId === parentId) return current;
+      const moved = current.folders.map(folder => folder.id === id ? { ...folder, parentId } : folder);
+      return { ...current, folders: moveWatchItem(moved, folder => folder.id, id, targetId, side) };
+    });
+  }
+
+  function saveFolderName(name: string, id?: string) {
+    return changeBook(current => {
+      if (current.folders.some(item => item.id !== id && normalizeSearch(item.name) === normalizeSearch(name))) return current;
+      const folders = id ? current.folders.map(item => item.id === id ? { ...item, name } : item)
+        : [...current.folders, { id: crypto.randomUUID(), name }];
+      return { ...current, folders };
+    });
+  }
+
+  function deleteFolder(id: string) {
+    void changeBook(current => {
+      const removed = current.folders.find(item => item.id === id);
+      if (!removed) return current;
+      return {
+        folders: current.folders.filter(item => item.id !== id).map(item =>
+          item.parentId === id ? { ...item, parentId: removed.parentId } : item),
+        entries: Object.fromEntries(Object.entries(current.entries).map(([id, note]) =>
+          [id, note.folderId === removed.id ? { ...note, folderId: removed.parentId } : note])),
+      };
+    });
+    if (folder === id) setFolder(menuFolder?.parentId);
+    closeMenu();
   }
 
   function openNote(id: string, fromAll: boolean) {
@@ -60,34 +114,78 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
     setMenu(undefined);
   }
 
-  return <div className="market-notes">
+  function options(kind: ItemKind, id: string, name: string) {
+    const expanded = menu?.kind === kind && menu.id === id;
+    return <MoreActionsButton label={kind === 'folder' ? `Opções da pasta ${name}` : `Opções da nota ${name}`} expanded={expanded}
+      onClick={event => setMenu(expanded ? undefined : { id, kind, anchor: event.currentTarget, mode: 'menu' })} />;
+  }
+
+  function renderFolders(parentId?: string): ReactNode {
+    return book.folders.filter(item => item.parentId === parentId).map(item => <div key={item.id} className="market-note-branch">
+      <div className="market-note-row market-note-folder-row" {...drag.drag('folder', item.id)}
+        {...drag.drop(`folder:${item.id}`, source => source.kind === 'note' ||
+          source.kind === 'folder' && canMoveNoteFolder(book.folders, source.id, item.id), (source, side) => {
+          if (source.kind === 'note') void changeNote(source.id, { folderId: item.id });
+          else if (side === 'inside') void moveFolder(source.id, item.id);
+          else void moveFolder(source.id, item.parentId, item.id, side);
+        }, 'vertical', (source, event) => {
+          const bounds = event.currentTarget.getBoundingClientRect();
+          const offset = (event.clientY - bounds.top) / bounds.height;
+          return source.kind === 'note' || (offset >= .25 && offset <= .75);
+        })}>
+        <button type="button" className="market-note-link market-note-folder-link" aria-pressed={folder === item.id}
+          onClick={() => setFolder(folder === item.id ? undefined : item.id)}><FolderIcon /><span>{item.name}</span></button>
+        {options('folder', item.id, item.name)}
+      </div>
+      {renderFolders(item.id)}
+    </div>);
+  }
+
+  const shortcuts: { id: string; name: string; kind?: ItemKind }[] = [
+    { id: 'all', name: 'All' }, { id: 'current', name: 'Current' },
+    ...entries.filter(([, note]) => note.favorite).map(([id, note]) => ({ id, name: nameOf(id, note), kind: 'note' as const })),
+    ...book.folders.filter(item => item.favorite).map(item => ({ id: item.id, name: item.name, kind: 'folder' as const })),
+  ];
+
+  return <div className="market-notes" data-watch-drag={drag.source ? true : undefined}>
     <div className="folder-list" role="group" aria-label="Favorites">
-      {[['all', 'All'], ['current', 'Current'], ...favorites.map(([id, note]) => [id, nameOf(id, note)])].map(([id, name], index) =>
-        <span className="folder-choice" key={id}>
+      {shortcuts.map(({ id, name, kind }, index) => {
+        const selected = kind === 'folder' ? activeView === 'all' && folder === id : activeView === id && (id !== 'all' || !folder);
+        return <span className="folder-choice" key={`${kind ?? 'fixed'}:${id}`}>
           {index > 0 && <span className="folder-dot" aria-hidden="true">•</span>}
-          <button type="button" className={`folder-link${activeView === id ? ' is-selected' : ''}`}
-            title={id === 'current' ? 'Current asset' : name} aria-pressed={activeView === id}
-            {...(id === 'all' || id === 'current' ? {} : contextMenuHandlers(anchor => setFavoriteMenu({ ...anchor, id })))}
+          <button type="button" className={`folder-link${selected ? ' is-selected' : ''}${kind === 'folder' ? ' market-note-folder-link' : ''}`}
+            title={id === 'current' ? 'Current asset' : name} aria-pressed={selected}
+            {...(kind ? contextMenuHandlers(anchor => setFavoriteMenu({ ...anchor, id, kind })) : {})}
             onClick={() => {
-              setFolder(undefined);
-              openNote(id, false);
-            }}>{name}</button>
-        </span>)}
+              setFolder(kind === 'folder' ? id : undefined);
+              openNote(kind === 'folder' ? 'all' : id, false);
+            }}>{kind === 'folder' && <FolderIcon />}{name}</button>
+        </span>;
+      })}
     </div>
     {activeView === 'all' && <>
-      {!!book.folders.length && <div className="market-note-folders" aria-label="Pastas de notas">
-        {book.folders.map(item => <button key={item.id} type="button" className="folder-link" aria-pressed={folder === item.id}
-          onClick={() => setFolder(folder === item.id ? undefined : item.id)}>{item.name}</button>)}
-      </div>}
+      <div className="market-tools market-note-filters" role="group" aria-label="Filtros de notas">
+        <input type="date" aria-label="Data da nota" title="Filtrar pela data de criação" value={date} max={watchLocalDate()}
+          onChange={event => setDate(event.target.value)} />
+        <select aria-label="Ativo da nota" value={ticker} onChange={event => setTicker(event.target.value)}>
+          <option value="">Todos os ativos</option>
+          {tickers.map(id => <option key={id} value={id}>{id}</option>)}
+        </select>
+      </div>
+      {!!book.folders.length && <div className="market-note-folders" aria-label="Pastas de notas">{renderFolders()}</div>}
+      {drag.source && <div className="market-note-drop-root"
+        {...drag.drop('note-root', source => source.kind === 'note' || source.kind === 'folder', source => {
+          if (source.kind === 'folder') void moveFolder(source.id);
+          else void changeNote(source.id, { folderId: undefined });
+        }, 'vertical', () => true)}>Sem pasta</div>}
       <div className="market-note-list" aria-label="Todas as notas">
         {!noteRows.length && <p className="empty-list">Nenhuma nota.</p>}
         {noteRows.map(([id, note]) =>
-          <div className="market-note-row" key={id}>
-            <MoreActionsButton label={`Opções da nota ${nameOf(id, note)}`} expanded={menu?.id === id}
-              onClick={event => setMenu(menu?.id === id ? undefined : { id, anchor: event.currentTarget, mode: 'menu' })} />
+          <div className="market-note-row" key={id} {...drag.drag('note', id)}>
             <button type="button" className="market-note-link" onClick={() => openNote(id, true)}>
               <strong>{nameOf(id, note)}</strong><span>{note.text}</span>
             </button>
+            {options('note', id, nameOf(id, note))}
           </div>)}
       </div>
     </>}
@@ -96,62 +194,73 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
       onEdit={fields => changeNote(activeId, fields)} />}
     {favoriteMenu && <ActionMenu anchor={favoriteMenu.anchor} point={favoriteMenu.point} alignEnd label="Opções do favorito" onClose={() => setFavoriteMenu(undefined)}>
       <button type="button" role="menuitem" className="menu-delete" tabIndex={-1} onClick={() => {
-        void changeNote(favoriteMenu.id, { favorite: false });
+        if (favoriteMenu.kind === 'folder') void changeFolder(favoriteMenu.id, { favorite: false });
+        else void changeNote(favoriteMenu.id, { favorite: false });
         setFavoriteMenu(undefined);
       }}>Excluir</button>
     </ActionMenu>}
-    {menu?.mode === 'menu' && <ActionMenu anchor={menu.anchor} alignEnd label="Opções da nota" onClose={() => closeMenu()}>
-      {!book.entries[menu.id]?.favorite && <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
-        void changeNote(menu.id, { favorite: true });
+    {menu?.mode === 'menu' && <ActionMenu anchor={menu.anchor} alignEnd label={menu.kind === 'folder' ? 'Opções da pasta' : 'Opções da nota'}
+      onClose={() => closeMenu()}>
+      {!(menuFolder?.favorite ?? book.entries[menu.id]?.favorite) && <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+        if (menu.kind === 'folder') void changeFolder(menu.id, { favorite: true });
+        else void changeNote(menu.id, { favorite: true });
         closeMenu(true);
       }}>Adicionar aos Favorites</button>}
-      <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMenu({ ...menu, mode: 'create' })}>Criar pasta</button>
+      {menu.kind === 'folder'
+        ? <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMenu({ ...menu, mode: 'rename' })}>Renomear pasta</button>
+        : <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMenu({ ...menu, mode: 'create' })}>Criar pasta</button>}
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMenu({ ...menu, mode: 'move' })}>Mover para pasta</button>
       <button type="button" role="menuitem" tabIndex={-1} className="menu-delete" onClick={() => {
+        if (menu.kind === 'folder') { setMenu({ ...menu, mode: 'delete' }); return; }
         void changeBook(current => {
           const entries = { ...current.entries };
           delete entries[menu.id];
           return { ...current, entries };
         });
         closeMenu(true);
-      }}>Excluir nota</button>
+      }}>{menu.kind === 'folder' ? 'Excluir pasta' : 'Excluir nota'}</button>
     </ActionMenu>}
-    {menu && menu.mode !== 'menu' && <ActionMenu anchor={menu.anchor} alignEnd dialog
-      label={menu.mode === 'create' ? 'Criar pasta de notas' : 'Mover nota para pasta'} onClose={() => closeMenu()}>
-      <NoteFolderForm mode={menu.mode} book={book} note={book.entries[menu.id]} onCancel={() => closeMenu(true)}
-        onSubmit={async value => {
-          if (menu.mode === 'move') return changeNote(menu.id, { folderId: value || undefined });
-          return changeBook(current => {
-            if (current.folders.some(item => normalizeSearch(item.name) === normalizeSearch(value))) return current;
-            return { ...current, folders: [...current.folders, { id: crypto.randomUUID(), name: value }] };
-          });
-        }} />
+    {menu?.mode === 'delete' && menuFolder && <ActionMenu anchor={menu.anchor} alignEnd dialog label="Excluir pasta de notas" onClose={() => closeMenu()}>
+      <DeleteForm label="Confirmar exclusão da pasta de notas" confirmLabel="Excluir" onCancel={() => closeMenu(true)} onConfirm={() => deleteFolder(menu.id)}>
+        <p>Excluir “{menuFolder.name}”?</p>
+        <p>As notas e subpastas serão movidas para a pasta acima.</p>
+      </DeleteForm>
+    </ActionMenu>}
+    {menu && (menu.mode === 'create' || menu.mode === 'rename' || menu.mode === 'move') && <ActionMenu anchor={menu.anchor} alignEnd dialog
+      label={menu.mode === 'create' ? 'Criar pasta de notas' : menu.mode === 'rename' ? 'Renomear pasta de notas'
+        : menu.kind === 'folder' ? 'Mover pasta de notas' : 'Mover nota para pasta'} onClose={() => closeMenu()}>
+      {menu.mode === 'move' ? <NoteFolderForm key="move"
+        label={menu.kind === 'folder' ? 'Pasta de destino' : 'Pasta da nota'}
+        folders={menu.kind === 'folder' ? book.folders.filter(item => canMoveNoteFolder(book.folders, menu.id, item.id)) : book.folders}
+        initial={menu.kind === 'folder' ? menuFolder?.parentId : book.entries[menu.id]?.folderId} onCancel={() => closeMenu(true)}
+        onSubmit={value => menu.kind === 'folder' ? moveFolder(menu.id, value || undefined) : changeNote(menu.id, { folderId: value || undefined })} />
+        : <NoteFolderForm key="name" label="Nome da pasta de notas" initial={menuFolder?.name} onCancel={() => closeMenu(true)}
+          onSubmit={value => saveFolderName(value, menu.mode === 'rename' ? menu.id : undefined)} />}
     </ActionMenu>}
   </div>;
 }
 
-function NoteFolderForm({ mode, book, note, onSubmit, onCancel }: {
-  mode: 'create' | 'move'; book: NoteBook; note: MarketNote | undefined;
+function NoteFolderForm({ label, folders, initial = '', onSubmit, onCancel }: {
+  label: string; folders?: NoteFolder[]; initial?: string;
   onSubmit: (value: string) => Promise<boolean>; onCancel: () => void;
 }) {
-  const [value, setValue] = useState(mode === 'create' ? '' : note?.folderId ?? '');
+  const [value, setValue] = useState(initial);
   const [error, setError] = useState(false);
 
   return <form className="market-popup-editor" onSubmit={async event => {
     event.preventDefault();
-    if (mode === 'move' && value === (note?.folderId ?? '')) { onCancel(); return; }
-    if (await onSubmit(value.trim())) onCancel();
+    const next = value.trim();
+    if (initial === next || await onSubmit(next)) onCancel();
     else setError(true);
   }}>
-    {mode === 'create' ? <input aria-label="Nome da pasta de notas" placeholder="Nome da pasta" maxLength={80} value={value}
-      onChange={event => { setValue(event.target.value); setError(false); }} />
-      : <select aria-label="Pasta da nota" value={value} onChange={event => setValue(event.target.value)}>
-        <option value="">Sem pasta</option>
-        {book.folders.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-      </select>}
+    {folders ? <select aria-label={label} value={value} onChange={event => { setValue(event.target.value); setError(false); }}>
+      <option value="">Sem pasta</option>
+      {folders.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+    </select> : <input aria-label={label} placeholder="Nome da pasta" maxLength={80} value={value}
+      onChange={event => { setValue(event.target.value); setError(false); }} />}
     {error && <small role="alert">Não foi possível salvar a pasta.</small>}
     <div className="market-popup-editor-actions">
-      <button type="submit" disabled={mode === 'create' && !value.trim()}>Salvar</button>
+      <button type="submit" disabled={!folders && !value.trim()}>Salvar</button>
       <button type="button" onClick={onCancel}>Cancelar</button>
     </div>
   </form>;

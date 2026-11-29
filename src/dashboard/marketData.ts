@@ -188,7 +188,7 @@ export function validMarketData(value: unknown): value is MarketData {
     (treeCollapsed === undefined || typeof treeCollapsed === 'boolean') &&
     (treeOnRight === undefined || typeof treeOnRight === 'boolean') &&
     (searchAllAssets === undefined || typeof searchAllAssets === 'boolean') &&
-    (noteBook === undefined || validNoteBook(noteBook)) &&
+    (noteBook === undefined || validNoteBook(noteBook, validWatchDate)) &&
     (hiddenFundamentals === undefined || Array.isArray(hiddenFundamentals) && hiddenFundamentals.length <= 30 &&
       hiddenFundamentals.every(label => typeof label === 'string' && label.length <= 80)) &&
     !!notes && typeof notes === 'object' && !Array.isArray(notes) &&
