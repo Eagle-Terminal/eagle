@@ -3,8 +3,8 @@ import { initialWorkspace, keepWorkspaceView, parseWorkspace, workspaceReducer }
 import type { Action, Workspace } from './workspace.ts';
 
 const storageKey = 'eagle.workspace.v1'; // Keep the original key so saved workspaces can be upgraded.
-const invalidWarning = 'Não foi possível restaurar as configurações salvas. Elas foram preservadas e as alterações valerão nesta aba.';
-const sessionWarning = 'Não foi possível salvar com segurança neste navegador. As alterações valerão nesta aba.';
+const invalidWarning = 'Saved settings could not be restored. They are still in storage, and changes will apply in this tab.';
+const sessionWarning = 'Changes could not be saved in this browser. They will apply in this tab.';
 
 type Snapshot = { state: Workspace; saved: string | null; warning: string };
 export type ApplyAction = (action: Action) => Promise<boolean>;

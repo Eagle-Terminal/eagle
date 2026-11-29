@@ -32,7 +32,7 @@ for (const [description, saved] of [
   test(`an edit preserves saved data with ${description}`, t => {
     const storage = mockStorage(t, saved);
     const loaded = readWorkspace();
-    assert.match(loaded.warning, /foram preservadas/);
+    assert.match(loaded.warning, /still in storage/);
 
     const result = applyWorkspaceAction(loaded, createFolder);
 
@@ -57,7 +57,7 @@ test('a write failure keeps the warning and the saved data while edits continue 
   const saved = JSON.stringify(initialWorkspace());
   const storage = mockStorage(t, saved, true);
   const result = applyWorkspaceAction(readWorkspace(), createFolder);
-  assert.match(result.warning, /salvar com segurança/);
+  assert.match(result.warning, /could not be saved/);
   assert.equal(result.state.activeFolderId, 'ideas');
 
   const next = applyWorkspaceAction(result, { type: 'rename-folder', id: 'ideas', name: 'Radar' });

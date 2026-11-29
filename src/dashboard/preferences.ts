@@ -1,6 +1,6 @@
 export const DASHBOARD_WIDGETS = [
-  { key: 'clock', label: 'Relógio' },
-  { key: 'date', label: 'Data' },
+  { key: 'clock', label: 'Clock' },
+  { key: 'date', label: 'Date' },
 ] as const;
 
 export type DashboardWidget = typeof DASHBOARD_WIDGETS[number]['key'];

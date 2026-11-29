@@ -21,8 +21,30 @@ const metricGroups = [
   { name: 'Growth and profitability', fields: metrics[1].slice(0, 7) },
   { name: 'Balance sheet and valuation', fields: metrics[1].slice(7) },
 ];
-const quarterly = ['Q3 2026', 'Q2 2026', 'Q1 2026', 'Q4 2025', 'Q3 2025', 'Q2 2025', 'Q1 2025', 'Q4 2024'];
-const number = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
+const quarterly = [
+  { period: 'Q4 2024', epsChange: 24, salesChange: 17.6 },
+  { period: 'Q1 2025', epsChange: 16.8, salesChange: 15.4 },
+  { period: 'Q2 2025', epsChange: 18.9, salesChange: 10.4 },
+  { period: 'Q3 2025', epsChange: 11.5, salesChange: 10 },
+  { period: 'Q4 2025', epsChange: 2.6, salesChange: 5 },
+  { period: 'Q1 2026', epsChange: -7, salesChange: -2.2 },
+  { period: 'Q2 2026', epsChange: -20.2, salesChange: -4 },
+  { period: 'Q3 2026', epsChange: -27.7, salesChange: -7.3 },
+  { period: 'Q4 2026', epsChange: -35.3, salesChange: -11.7, estimated: true },
+  { period: 'Q1 2027', epsChange: -14.1, salesChange: 4.7, estimated: true },
+];
+const annually = [
+  { period: '2025', epsChange: 13, salesChange: 9 },
+  { period: '2024', epsChange: 12, salesChange: 8 },
+  { period: '2023', epsChange: 11, salesChange: 7 },
+];
+const number = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const growth = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1, signDisplay: 'exceptZero' });
+
+function GrowthCell({ change }: { change?: number }) {
+  const trend = change === undefined || change === 0 ? undefined : change > 0 ? 'up' : 'down';
+  return <td data-trend={trend}>{change === undefined ? '—' : growth.format(change / 100)}</td>;
+}
 
 export function FundamentalsPanel({ symbol, hidden, annual, update }: { symbol: string | null; hidden: string[]; annual: boolean; update: UpdateMarket }) {
   const [customize, setCustomize] = useState<{ anchor: HTMLButtonElement; maxHeight: number } | null>(null);
@@ -77,10 +99,16 @@ export function FundamentalsPanel({ symbol, hidden, annual, update }: { symbol: 
     </ActionMenu>}
     {!hiddenFields.includes(resultsLabel) && <table className="market-quarterly" aria-label={annual ? 'Annual results' : resultsLabel}>
       <thead><tr>{[annual ? 'Year' : 'Quarter', 'EPS', '% Chg', 'Sales (B)', '% Chg'].map((label, index) => <th key={index} scope="col">{label}</th>)}</tr></thead>
-      <tbody>{(annual ? ['2025', '2024', '2023'] : quarterly).map((quarter, index) => {
+      <tbody>{(annual ? annually : quarterly).map(({ period, epsChange, salesChange, ...result }, index) => {
+        const estimated = 'estimated' in result && result.estimated === true;
         const factor = annual ? 4 : 1;
-        const cells = [quarter, number.format(((stock?.rating ?? 0) / 30 - index * 0.16) * factor), `${13 - index}%`, number.format((4.5 - index * 0.18) * factor), `${9 - index}%`];
-        return <tr key={quarter}>{cells.map((value, cell) => <td key={cell}>{stock ? value : '—'}</td>)}</tr>;
+        return <tr key={period} data-estimated={estimated || undefined}>
+          <td>{stock ? <>{period}{estimated && <> <abbr title="Estimate">E</abbr></>}</> : '—'}</td>
+          <td>{stock ? number.format((stock.rating / 30 - index * 0.16) * factor) : '—'}</td>
+          <GrowthCell change={stock ? epsChange : undefined} />
+          <td>{stock ? number.format((4.5 - index * 0.18) * factor) : '—'}</td>
+          <GrowthCell change={stock ? salesChange : undefined} />
+        </tr>;
       })}</tbody>
     </table>}
     <div className="market-metrics">{metrics.map((column, side) => <dl key={side}>

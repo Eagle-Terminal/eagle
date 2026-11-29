@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { normalizeSearch, SearchField } from './dashboard/SearchField.tsx';
 
 export const settingsSections = [
-  { id: 'profile', label: 'Perfil', icon: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2' },
-  { id: 'subscription', label: 'Assinatura', icon: 'M3 6h18v12H3zM3 10h18m-15 5h4' },
+  { id: 'profile', label: 'Profile', icon: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2' },
+  { id: 'subscription', label: 'Subscription', icon: 'M3 6h18v12H3zM3 10h18m-15 5h4' },
   { id: 'tell-a-friend', label: 'Tell a friend', icon: 'M3 5h18v14H3zM3 6l9 7 9-7' },
   { id: 'themes', label: 'Themes', icon: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 0v18' },
 ] as const;

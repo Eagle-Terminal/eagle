@@ -4,8 +4,8 @@ import { DASHBOARD_WIDGETS } from './preferences.ts';
 import type { DashboardPreference, PreferenceScope } from './preferences.ts';
 
 const layoutOptions = {
-  joined: { title: 'Caixas', off: 'Caixas separadas', on: 'Caixas unidas' },
-  verticalScroll: { title: 'Limite da página', off: 'Limitar à tela', on: 'Permitir rolagem vertical' },
+  joined: { title: 'Panels', off: 'Separate panels', on: 'Joined panels' },
+  verticalScroll: { title: 'Page overflow', off: 'Fit to screen', on: 'Allow vertical scrolling' },
 };
 
 export type PreferenceMenu = keyof typeof layoutOptions | 'widgets';
@@ -23,16 +23,16 @@ export function DashboardPreferenceMenu({ anchor, mode, settings, save, onClose 
     onClose();
     anchor.focus({ preventScroll: true });
   }
-  if (change) return <ActionMenu key="scope" anchor={anchor} alignEnd label="Aplicar configuração" onClose={onClose}>
-    <div className="section-heading">Aplicar configuração</div>
+  if (change) return <ActionMenu key="scope" anchor={anchor} alignEnd label="Apply setting" onClose={onClose}>
+    <div className="section-heading">Apply setting</div>
     <button type="button" role="menuitem" tabIndex={-1}
-      onClick={() => { save(change.key, change.value, 'page'); close(); }}>Somente nesta página</button>
+      onClick={() => { save(change.key, change.value, 'page'); close(); }}>This page only</button>
     <button type="button" role="menuitem" tabIndex={-1}
-      onClick={() => { save(change.key, change.value, 'all'); close(); }}>Todas as páginas</button>
+      onClick={() => { save(change.key, change.value, 'all'); close(); }}>All pages</button>
   </ActionMenu>;
 
   if (mode === 'widgets') return <ActionMenu anchor={anchor} alignEnd label="Widgets" onClose={onClose}>
-    <button type="button" role="menuitemcheckbox" aria-checked="true" disabled>Alertas</button>
+    <button type="button" role="menuitemcheckbox" aria-checked="true" disabled>Alerts</button>
     {DASHBOARD_WIDGETS.map(({ key, label }) => <button key={key} type="button" role="menuitemcheckbox" tabIndex={-1}
       aria-checked={settings[key]} onClick={() => setChange({ key, value: !settings[key] })}>{label}</button>)}
   </ActionMenu>;

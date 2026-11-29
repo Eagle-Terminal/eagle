@@ -100,8 +100,8 @@ export function App() {
 
   return <>
     <header className="topbar">
-      <button ref={brand} type="button" className="brand" aria-label="Abrir páginas e dashboards" aria-expanded={open}
-        aria-controls="workspace-dropdown" aria-haspopup="dialog" title="Páginas e dashboards" onClick={() => setOpen(value => !value)}
+      <button ref={brand} type="button" className="brand" aria-label="Open pages and dashboards" aria-expanded={open}
+        aria-controls="workspace-dropdown" aria-haspopup="dialog" title="Pages and dashboards" onClick={() => setOpen(value => !value)}
         onContextMenu={brandMenu?.onContextMenu} onKeyDown={event => {
           if (event.key === 'ArrowDown') { event.preventDefault(); setOpen(true); }
           else brandMenu?.onKeyDown?.(event);
@@ -116,7 +116,7 @@ export function App() {
       <TopbarTools showAddApps={hasPanelGrid} catalogOpen={catalogAnchor !== null} onAddApps={toggleCatalog}
         layout={layout} onPreference={savePreference} onSettings={showSettings} />
     </header>
-    <main className="workspace" aria-label={settings ? 'Settings' : dashboard ? `Página ${dashboard.name}` : 'Eagle'}>
+    <main className="workspace" aria-label={settings ? 'Settings' : dashboard ? `Page ${dashboard.name}` : 'Eagle'}>
       {settings && <SettingsPage section={settings} select={showSettings} />}
       {hasPanelGrid && <DashboardGrid key={dashboard.id} dashboard={dashboard} apply={apply}
         catalogAnchor={catalogAnchor} customApps={state.catalogApps} catalogPreferences={state.catalogPreferences} layout={layout} onPreference={savePreference}

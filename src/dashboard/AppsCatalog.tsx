@@ -122,10 +122,10 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
     </SearchField>
     {settings?.mode === 'menu' && <ActionMenu anchor={settings.anchor} alignEnd label="Add Apps settings" onClose={closeSettings}>
       <button type="button" role="menuitem" tabIndex={-1}
-        onClick={() => setSettings({ ...settings, mode: 'create' })}>Criar caixa</button>
+        onClick={() => setSettings({ ...settings, mode: 'create' })}>Create panel</button>
       {onPreference && <>
-        <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'joined' })}>Caixas</button>
-        <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'verticalScroll' })}>Limite da página</button>
+        <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'joined' })}>Panels</button>
+        <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'verticalScroll' })}>Page overflow</button>
         <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'widgets' })}>Widgets</button>
       </>}
     </ActionMenu>}
@@ -180,27 +180,27 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
                     aria-pressed={favorite} title={favorite ? 'Remove from Favorites' : 'Add to Favorites'}
                     onClick={() => void onMove(app.kind, favorite ? 'FAVORITES' : originalSection,
                       favorite ? originalSection : 'FAVORITES')}><FlagIcon /></button>
-                  {app.kind.startsWith('custom:') && <MoreActionsButton label={`Opções de ${app.name}`} expanded={menuOpen}
+                  {app.kind.startsWith('custom:') && <MoreActionsButton label={`Options for ${app.name}`} expanded={menuOpen}
                     onClick={event => setControl(menuOpen ? null : { kind: app.kind, section, action: 'menu', anchor: event.currentTarget })} />}
                 </div>
-                {menuOpen && <ActionMenu anchor={active.anchor} alignEnd label={`Ações de ${app.name}`} onClose={closeMenu}>
+                {menuOpen && <ActionMenu anchor={active.anchor} alignEnd label={`Actions for ${app.name}`} onClose={closeMenu}>
                   <button type="button" role="menuitem" tabIndex={-1} className="menu-delete" onClick={() => setControl({ ...active, action: 'delete' })}>
                     <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M3 5h12M6 5V3h6v2M4 5l1 10h8l1-10M7 8v4m4-4v4" /></svg>
-                    Excluir
+                    Delete
                   </button>
                 </ActionMenu>}
-                {active?.action === 'delete' && <DeleteForm label={`Excluir ${app.name}`} confirmLabel="Excluir"
+                {active?.action === 'delete' && <DeleteForm label={`Delete ${app.name}`} confirmLabel="Delete"
                   onCancel={() => { setControl(null); active.anchor.focus(); }}
                   onConfirm={async () => { await onDelete(app.kind); setControl(null); search.current?.focus(); }}>
-                  <p>Excluir “{app.name}”?</p>
-                  <p>A aba também será removida dos dashboards em que foi adicionada.</p>
+                  <p>Delete “{app.name}”?</p>
+                  <p>The app will also be removed from the dashboards that use it.</p>
                 </DeleteForm>}
               </Fragment>;
             })}
           </div>
         </section>;
       })}
-      {term && !groups.some(group => group.categoryMatches || group.matches.length) && <p className="empty-list">Nenhuma aba encontrada.</p>}
+      {term && !groups.some(group => group.categoryMatches || group.matches.length) && <p className="empty-list">No apps found.</p>}
     </div>
   </aside>;
 }
@@ -230,20 +230,20 @@ function CreateCatalogApp({ onCreate, onFinish }: {
     }
   }
 
-  return <form className="create-form" aria-label="Criar caixa" onSubmit={submit} onKeyDown={event => {
+  return <form className="create-form" aria-label="Create panel" onSubmit={submit} onKeyDown={event => {
     if (event.key === 'Escape') {
       event.stopPropagation();
       onFinish();
     }
   }}>
     <div className="create-fields">
-      <input ref={input} aria-label="Nome da aba" placeholder="Nome da aba" maxLength={MAX_NAME_LENGTH} required value={name}
+      <input ref={input} aria-label="App name" placeholder="App name" maxLength={MAX_NAME_LENGTH} required value={name}
         onChange={event => { setName(event.target.value); setError(false); }} />
-      <select aria-label="Seção da aba" value={section} onChange={event => setSection(event.target.value as AppSection)}>
+      <select aria-label="App category" value={section} onChange={event => setSection(event.target.value as AppSection)}>
         {APP_SECTIONS.map(item => <option key={item}>{item}</option>)}
       </select>
-      <button type="submit" className="create-submit" disabled={saving || !name.trim()}>Criar</button>
+      <button type="submit" className="create-submit" disabled={saving || !name.trim()}>Create</button>
     </div>
-    {error && <p className="form-error" role="alert">Já existe uma aba com esse nome.</p>}
+    {error && <p className="form-error" role="alert">An app with this name already exists.</p>}
   </form>;
 }

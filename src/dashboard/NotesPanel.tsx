@@ -317,7 +317,7 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
       }}>{menu.kind === 'folder' ? 'Delete folder' : 'Delete note'}</button>
     </ActionMenu>}
     {menu?.mode === 'delete' && menuFolder && <ActionMenu anchor={menu.anchor} alignEnd dialog label="Delete note folder" onClose={() => closeMenu()}>
-      <DeleteForm label="Confirm note folder deletion" confirmLabel="Delete" cancelLabel="Cancel" onCancel={() => closeMenu(true)} onConfirm={() => deleteFolder(menu.id)}>
+      <DeleteForm label="Confirm note folder deletion" confirmLabel="Delete" onCancel={() => closeMenu(true)} onConfirm={() => deleteFolder(menu.id)}>
         <p>Delete “{menuFolder.name}”?</p>
         <p>Notes and subfolders will move to the parent folder.</p>
       </DeleteForm>

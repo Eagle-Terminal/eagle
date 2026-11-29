@@ -115,6 +115,10 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-quarterly th:first-child, .market-quarterly td:first-child { text-align: left; }
 .market-quarterly th { color: var(--muted); border-bottom: 1px solid #313131; text-transform: uppercase; font-size: 9px; }
 .market-quarterly tbody tr:nth-child(even), .market-metrics dl > div:nth-child(odd) { background: #151515; }
+.market-quarterly tr[data-estimated] { color: #81868e; font-style: italic; }
+.market-quarterly abbr { text-decoration: none; }
+.market-quarterly td[data-trend='up'] { color: #42b7a4; }
+.market-quarterly td[data-trend='down'] { color: #e05c62; }
 .market-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 7px; padding-top: 6px; border-top: 1px solid #262626; }
 .market-metrics dl { margin: 0 0 6px; }
 .market-metrics dl > div { display: flex; gap: 4px; justify-content: space-between; padding: 1px 3px; }
@@ -168,9 +172,9 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-note-link span { color: var(--muted); }
 @media (hover: hover) and (pointer: fine) {
   :is(.market-note-row, .market-tree-row):not(:hover):not(:has(:focus-visible)) > .dashboard-more:not([aria-expanded='true']),
-  .market-note-row:not(:hover):not(:has(:focus-visible)) > .pin-button,
-  .market-tree-row:not(:hover):not(:has(:focus-visible)) > .pin-button,
-  .market-stock-row:not(:hover):not(:has(:focus-visible)) .pin-button {
+  .market-note-row:not(:hover):not(:has(:focus-visible)) > .pin-button:not([aria-pressed='true']),
+  .market-tree-row:not(:hover):not(:has(:focus-visible)) > .pin-button:not([aria-pressed='true']),
+  .market-stock-row:not(:hover):not(:has(:focus-visible)) .pin-button:not([aria-pressed='true']) {
     position: absolute;
     opacity: 0;
     pointer-events: none;
@@ -439,7 +443,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .dashboard-more:hover, .dashboard-more[aria-expanded='true'] { color: var(--gold); }
 .dashboard-separator { margin: 4px 9px; border-top: 1px solid #514329; }
 @media (hover: hover) and (pointer: fine) {
-  .dashboard-row:not(:hover):not(:has(:focus-visible)) > :is(.dashboard-pin, .apps-favorite-flag) {
+  .dashboard-row:not(:hover):not(:has(:focus-visible)) > :is(.dashboard-pin:not([aria-pressed='true']), .apps-favorite-flag) {
     position: absolute;
     opacity: 0;
     pointer-events: none;

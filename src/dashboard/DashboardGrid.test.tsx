@@ -26,7 +26,7 @@ function savedPanels() {
 
 async function open() {
   await render(<App />);
-  const grid = byLabel('Painéis de Grid Test');
+  const grid = byLabel('Panels for Grid Test');
   setBox(grid, 1080, 1012);
   return grid;
 }
@@ -60,9 +60,9 @@ describe('grade do dashboard no Eagle', () => {
       await click(gear);
       await click(keylessButton(group, byLabel('Add Apps settings', catalog())));
       await click(keylessButton(option, byLabel(group, catalog())));
-      await click(keylessButton(scope, byLabel('Aplicar configuração', catalog())));
+      await click(keylessButton(scope, byLabel('Apply setting', catalog())));
     }
-    await choose('Caixas', 'Caixas unidas', 'Somente nesta página');
+    await choose('Panels', 'Joined panels', 'This page only');
     assert.equal(grid.getAttribute('data-joined'), 'true');
     assert.equal(grid.querySelector('.grid-panel-resize'), null);
     await click(byLabel('Options for Chart', grid));
@@ -70,11 +70,11 @@ describe('grade do dashboard no Eagle', () => {
     await click(byLabel('Options for Chart', grid));
     await click(await catalogItem('Watchlist'));
     assert.equal(panelsIn(grid).length, 1);
-    await choose('Limite da página', 'Permitir rolagem vertical', 'Todas as páginas');
+    await choose('Page overflow', 'Allow vertical scrolling', 'All pages');
     assert.equal(grid.parentElement?.getAttribute('data-scroll'), 'true');
-    await choose('Widgets', 'Relógio', 'Todas as páginas');
-    assert.ok(byLabel('Relógio'));
-    await choose('Caixas', 'Caixas separadas', 'Todas as páginas');
+    await choose('Widgets', 'Clock', 'All pages');
+    assert.ok(byLabel('Clock'));
+    await choose('Panels', 'Separate panels', 'All pages');
     assert.equal(grid.hasAttribute('data-joined'), false);
     assert.deepEqual(savedPanels(), original);
     const saved: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
@@ -85,31 +85,31 @@ describe('grade do dashboard no Eagle', () => {
   it('abre as quatro seções de Settings pelo perfil e mostra Settings no menu do Eagle durante a visita', async () => {
     seed();
     await open();
-    await click(byLabel('Foto de perfil'));
+    await click(byLabel('Profile picture'));
     const profile = document.getElementById('topbar-dropdown')!;
-    assert.deepEqual([...profile.querySelectorAll('button')].map(item => item.textContent), ['Perfil', 'Assinatura', 'Tell a friend', 'Themes']);
+    assert.deepEqual([...profile.querySelectorAll('button')].map(item => item.textContent), ['Profile', 'Subscription', 'Tell a friend', 'Themes']);
     await click(keylessButton('Themes', profile));
     const settings = document.querySelector('.settings-page')!;
     assert.equal(settings.querySelector('section')?.getAttribute('aria-label'), 'Themes');
     assert.equal(profile.querySelector('h2'), null);
-    await enterValue(byLabel('Search settings', settings), 'Per');
-    assert.deepEqual([...settings.querySelectorAll('nav button')].map(item => item.textContent?.trim()), ['Perfil']);
-    await click(keylessButton('Perfil', settings));
-    assert.equal(settings.querySelector('section')?.getAttribute('aria-label'), 'Perfil');
-    await click(byLabel('Abrir páginas e dashboards'));
+    await enterValue(byLabel('Search settings', settings), 'Pro');
+    assert.deepEqual([...settings.querySelectorAll('nav button')].map(item => item.textContent?.trim()), ['Profile']);
+    await click(keylessButton('Profile', settings));
+    assert.equal(settings.querySelector('section')?.getAttribute('aria-label'), 'Profile');
+    await click(byLabel('Open pages and dashboards'));
     const workspaceMenu = document.getElementById('workspace-dropdown')!;
     assert.ok(keylessButton('Settings', workspaceMenu));
     await click(keylessButton('Home', workspaceMenu));
     assert.equal(document.querySelector('.settings-page'), null);
-    await click(byLabel('Alertas'));
-    await click(byLabel('Configurações de alertas'));
+    await click(byLabel('Alerts'));
+    await click(byLabel('Alert settings'));
     assert.ok(byLabel('Widgets'));
   });
 
   it('salva a bandeira do dashboard separadamente do pin e favorita apps pelo ícone', async () => {
     seed([{ id: 'chart', kind: 'chart', x: 0, y: 0, w: 8, h: 8 }]);
     const grid = await open();
-    await click(byLabel('Abrir páginas e dashboards'));
+    await click(byLabel('Open pages and dashboards'));
     const dropdown = document.getElementById('workspace-dropdown')!;
     const flag = byLabel('Flag Grid Test', dropdown);
     await click(flag);
@@ -117,13 +117,13 @@ describe('grade do dashboard no Eagle', () => {
     assert.deepEqual([...palette.querySelectorAll('[role=menuitemradio]')].map(button => button.getAttribute('aria-label')),
       ['Red', 'Orange', 'Yellow', 'Green', 'Blue']);
     await click(byLabel('Blue', palette));
-    const pin = byLabel('Fixar Grid Test na barra', dropdown);
+    const pin = byLabel('Pin Grid Test to the toolbar', dropdown);
     assert.equal(flag.getAttribute('data-flag'), 'blue');
     assert.equal(flag.nextElementSibling, pin);
     assert.equal(pin.getAttribute('aria-pressed'), 'false');
     await click(pin);
     assert.equal(dropdown.querySelector('.dashboard-row .dashboard-link')?.textContent, 'Grid Test');
-    await click(byLabel('Abrir páginas e dashboards'));
+    await click(byLabel('Open pages and dashboards'));
     await click(allByLabel('Add Apps')[0]);
     const original = (await catalogItem('Chart')).parentElement!;
     await click(byLabel('Add Chart to Favorites', original));
@@ -172,18 +172,18 @@ describe('grade do dashboard no Eagle', () => {
     const settings = byLabel('Settings', catalog());
     assert.equal(settings.parentElement?.className, 'search-row');
     assert.equal(catalog().querySelector('.apps-create-button'), null);
-    assert.equal(allByLabel('Criar caixa', catalog()).length, 0);
+    assert.equal(allByLabel('Create panel', catalog()).length, 0);
     await click(settings);
     await click(byLabel('Add Apps settings', catalog()).querySelector('[role=menuitem]'));
     assert.equal(allByLabel('Add Apps settings', catalog()).length, 0);
-    assert.equal(byLabel('Criar caixa', catalog()).previousElementSibling?.className, 'search-row');
-    const name = byLabel('Nome da aba') as HTMLInputElement;
+    assert.equal(byLabel('Create panel', catalog()).previousElementSibling?.className, 'search-row');
+    const name = byLabel('App name') as HTMLInputElement;
     setValue.call(name, 'Mapa de opções');
     await dispatch(name, new window.Event('input', { bubbles: true }));
-    const section = byLabel('Seção da aba') as HTMLSelectElement;
+    const section = byLabel('App category') as HTMLSelectElement;
     section.value = 'RESEARCH';
     await dispatch(section, new window.Event('change', { bubbles: true }));
-    await click(byLabel('Criar caixa').querySelector('button[type=submit]'));
+    await click(byLabel('Create panel').querySelector('button[type=submit]'));
     assert.equal(category('RESEARCH').getAttribute('aria-expanded'), 'true');
     const added = [...catalog().querySelectorAll<HTMLButtonElement>('.apps-catalog-item')].find(item => item.textContent === 'Mapa de opções')!;
     await click(added);
@@ -195,18 +195,18 @@ describe('grade do dashboard no Eagle', () => {
 
     await click(allByLabel('Add Apps')[0]);
     await catalogItem('Watchlist');
-    assert.equal(allByLabel('Opções de Watchlist').length, 0);
+    assert.equal(allByLabel('Options for Watchlist').length, 0);
     if (category('RESEARCH').getAttribute('aria-expanded') === 'true') await click(category('RESEARCH'));
     const freshSearch = document.getElementById('apps-search') as HTMLInputElement;
     setValue.call(freshSearch, 'research opcoes');
     await dispatch(freshSearch, new window.Event('input', { bubbles: true }));
     assert.equal(category('RESEARCH').getAttribute('aria-expanded'), 'true');
     assert.equal(category('CORE'), undefined);
-    const options = byLabel('Opções de Mapa de opções');
+    const options = byLabel('Options for Mapa de opções', catalog());
     await click(options);
-    const actions = () => byLabel('Ações de Mapa de opções').querySelector('[role=menuitem]');
+    const actions = () => byLabel('Actions for Mapa de opções', catalog()).querySelector('[role=menuitem]');
     await click(actions());
-    const confirmation = () => byLabel('Excluir Mapa de opções');
+    const confirmation = () => byLabel('Delete Mapa de opções', catalog());
     await click(confirmation().querySelector('button[type=button]'));
     assert.equal(document.activeElement, options);
     assert.equal(panelsIn(grid).length, 1);
@@ -214,7 +214,7 @@ describe('grade do dashboard no Eagle', () => {
     await click(options);
     await click(actions());
     await click(confirmation().querySelector('button[type=submit]'));
-    assert.equal(allByLabel('Opções de Mapa de opções').length, 0);
+    assert.equal(allByLabel('Options for Mapa de opções').length, 0);
     assert.equal(panelsIn(grid).length, 0);
     assert.deepEqual(savedPanels(), []);
     assert.deepEqual((JSON.parse(localStorage.getItem(storageKey)!) as Workspace).catalogApps, []);
@@ -314,17 +314,17 @@ describe('grade do dashboard no Eagle', () => {
     assert.deepEqual(names(), ['Watchlist', 'Sentimento', 'Sazonalidade']);
   });
 
-  it('Alertas e Perfil abrem caixas compactas independentes do Add Apps', async () => {
+  it('Alerts e Profile abrem caixas compactas independentes do Add Apps', async () => {
     seed();
     await open();
     await click(allByLabel('Add Apps')[0]);
-    await click(byLabel('Alertas'));
+    await click(byLabel('Alerts'));
     const dropdown = () => document.getElementById('topbar-dropdown');
-    assert.equal(dropdown()?.querySelector('h2')?.textContent, 'Alertas');
+    assert.equal(dropdown()?.querySelector('h2')?.textContent, 'Alerts');
     assert.ok(catalog());
-    await click(byLabel('Foto de perfil'));
+    await click(byLabel('Profile picture'));
     assert.equal(dropdown()?.querySelector('h2'), null);
-    assert.ok(keylessButton('Perfil', dropdown()!));
+    assert.ok(keylessButton('Profile', dropdown()!));
     await key(dropdown(), 'Escape');
     assert.equal(dropdown(), null);
     assert.ok(catalog());
@@ -490,15 +490,15 @@ describe('grade do dashboard no Eagle', () => {
 describe('painéis de Markets', () => {
   it('abre Markets com quatro caixas, lista apps e guarda pastas, ativos e notas', async () => {
     const view = await render(<App />);
-    await click(byLabel('Abrir páginas e dashboards'));
+    await click(byLabel('Open pages and dashboards'));
     const folder = document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!;
     await click(folder);
-    const grid = byLabel('Painéis de Markets');
+    const grid = byLabel('Panels for Markets');
     assert.deepEqual([...panelsIn(grid)].map(panel => panel.getAttribute('aria-label')), ['Metrics', 'Notes', 'Chart', 'Watchlist']);
 
     await click(keylessButton('ORBX', grid));
     assert.equal(byLabel('Metrics', grid).querySelector('footer'), null);
-    assert.match(byLabel('Chart', grid).textContent!, /ORBX · Gráfico em breve/);
+    assert.match(byLabel('Chart', grid).textContent!, /ORBX · Chart coming soon/);
     const notesPanel = byLabel('Notes', grid);
     assert.equal(notesPanel.querySelector('[contenteditable]'), null);
     await click(keylessButton('Current', notesPanel));
@@ -594,7 +594,12 @@ describe('painéis de Markets', () => {
     await click(keylessButton('Annual', results));
     assert.ok(byLabel('Annual results', fundamentals));
     await click(keylessButton('Quarter', results));
-    assert.ok(byLabel('Quarterly results', fundamentals));
+    const quarterlyResults = byLabel('Quarterly results', fundamentals);
+    const estimates = quarterlyResults.querySelectorAll('tr[data-estimated]');
+    assert.equal(estimates.length, 2);
+    assert.equal(estimates[0].querySelector('abbr')?.textContent, 'E');
+    assert.ok(quarterlyResults.querySelector('td[data-trend="up"]'));
+    assert.ok(estimates[0].querySelector('td[data-trend="down"]'));
     await key(byLabel('Search metrics', groups), 'Escape');
 
     assert.ok(keylessButton('Favorites', grid));
@@ -643,7 +648,7 @@ describe('painéis de Markets', () => {
     await view.unmount();
 
     await render(<App />);
-    const restored = byLabel('Painéis de Markets');
+    const restored = byLabel('Panels for Markets');
     assert.ok(keylessButton('Novas ideias', restored));
     const restoredTable = byLabel('Watchlist assets', restored);
     assert.equal(restoredTable.querySelector('thead th')?.textContent, 'EPS');
@@ -699,9 +704,9 @@ describe('painéis de Markets', () => {
 
   it('ordena, edita e remove colunas e mantém as listas de bandeira em sincronia', async () => {
     const view = await render(<App />);
-    await click(byLabel('Abrir páginas e dashboards'));
+    await click(byLabel('Open pages and dashboards'));
     await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
-    const grid = byLabel('Painéis de Markets');
+    const grid = byLabel('Panels for Markets');
     const table = byLabel('Watchlist assets', grid);
     const day = table.querySelector('thead [data-column="%D"]')!;
     await dispatch(day, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
@@ -778,7 +783,7 @@ describe('painéis de Markets', () => {
     assert.match((byLabel('Share content', grid) as HTMLTextAreaElement).value, /Bluelist\nORBX/);
     await view.unmount();
     await render(<App />);
-    const restored = byLabel('Painéis de Markets');
+    const restored = byLabel('Panels for Markets');
     await click(keylessButton('Favorites', restored));
     const restoredTable = byLabel('Watchlist assets', restored);
     assert.equal(restoredTable.querySelector('thead [data-column="%D"]')?.getAttribute('aria-sort'), 'ascending');
@@ -790,9 +795,9 @@ describe('painéis de Markets', () => {
 
   it('alterna a lateral por clique, muda o lado em Settings e exclui pastas ou listas sob confirmação', async () => {
     const view = await render(<App />);
-    await click(byLabel('Abrir páginas e dashboards'));
+    await click(byLabel('Open pages and dashboards'));
     await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
-    const grid = byLabel('Painéis de Markets');
+    const grid = byLabel('Panels for Markets');
     const side = byLabel('Folders and watchlists', grid) as HTMLElement;
     const divider = byLabel('Folders and Watchlist divider', grid);
     assert.ok(keylessButton('My watchlists', side));
@@ -807,7 +812,7 @@ describe('painéis de Markets', () => {
     assert.equal(side.hidden, true);
     await view.unmount();
     await render(<App />);
-    const restored = byLabel('Painéis de Markets');
+    const restored = byLabel('Panels for Markets');
     const restoredSide = byLabel('Folders and watchlists', restored) as HTMLElement;
     assert.equal(restoredSide.hidden, true);
     const restoredDivider = byLabel('Folders and Watchlist divider', restored);
@@ -846,9 +851,9 @@ describe('painéis de Markets', () => {
 
   it('duplica listas e copia os filhos de uma pasta sem alterar os originais', async () => {
     const view = await render(<App />);
-    await click(byLabel('Abrir páginas e dashboards'));
+    await click(byLabel('Open pages and dashboards'));
     await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
-    const grid = byLabel('Painéis de Markets');
+    const grid = byLabel('Panels for Markets');
     for (const name of ['Favorites', 'Universe']) {
       await click(byLabel('Options for ' + name, grid));
       await click(keylessButton('Duplicate', byLabel('Watchlist options', grid)));
@@ -857,7 +862,7 @@ describe('painéis de Markets', () => {
     assert.ok(keylessButton('Universe (copy)', grid));
     await view.unmount();
     await render(<App />);
-    const restored = byLabel('Painéis de Markets');
+    const restored = byLabel('Panels for Markets');
     assert.ok(keylessButton('Universe (copy)', restored));
     const saved: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
     const data = saved.folders[0].dashboards[0].marketData!;
@@ -871,7 +876,7 @@ describe('painéis de Markets', () => {
 
   it('fixa uma watchlist no início de sua pasta e guarda a escolha', async () => {
     const view = await render(<App />);
-    await click(byLabel('Abrir páginas e dashboards'));
+    await click(byLabel('Open pages and dashboards'));
     await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
     const tree = byLabel('Folders and watchlists');
     const names = () => [...tree.querySelectorAll('.market-list-row .market-tree-name')].map(item => item.textContent);
@@ -891,9 +896,9 @@ describe('painéis de Markets', () => {
 
   it('cria notas gerais independentes, guarda data e formatação e abre All no ano atual', async () => {
     const view = await render(<App />);
-    await click(byLabel('Abrir páginas e dashboards'));
+    await click(byLabel('Open pages and dashboards'));
     await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
-    const notes = byLabel('Notes', byLabel('Painéis de Markets'));
+    const notes = byLabel('Notes', byLabel('Panels for Markets'));
     assert.equal(byLabel('Note period', notes).textContent?.trim(), 'This year ▾');
     assert.match(byLabel('All notes', notes).textContent!, /Tale of tape/);
     assert.match(byLabel('All notes', notes).textContent!, /Checklist/);
@@ -941,7 +946,7 @@ describe('painéis de Markets', () => {
     await view.unmount();
 
     await render(<App />);
-    const restored = byLabel('Notes', byLabel('Painéis de Markets'));
+    const restored = byLabel('Notes', byLabel('Panels for Markets'));
     assert.equal(byLabel('Note period', restored).textContent?.trim(), 'This year ▾');
     await click(byLabel('Filter by flag color', restored));
     const scopeMenu = byLabel('Note type', restored);
@@ -971,9 +976,9 @@ describe('painéis de Markets', () => {
 
   it('grava várias notas do mesmo ativo, fixa notas e preserva a escolha de tamanho', async () => {
     await render(<App />);
-    await click(byLabel('Abrir páginas e dashboards'));
+    await click(byLabel('Open pages and dashboards'));
     await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
-    const grid = byLabel('Painéis de Markets');
+    const grid = byLabel('Panels for Markets');
     const notes = byLabel('Notes', grid);
     await click(keylessButton('ORBX', byLabel('Watchlist assets', grid)));
     await click(keylessButton('Current', notes));
@@ -999,9 +1004,9 @@ describe('painéis de Markets', () => {
 
   it('configura um Screener com universo salvo e aplica fórmulas nas colunas', async () => {
     await render(<App />);
-    await click(byLabel('Abrir páginas e dashboards'));
+    await click(byLabel('Open pages and dashboards'));
     await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
-    const grid = byLabel('Painéis de Markets');
+    const grid = byLabel('Panels for Markets');
     await click(byLabel('Options for S&P500', grid));
     await click(keylessButton('Screener', byLabel('Watchlist options', grid)));
     await pointer(byLabel('Metrics', grid), 'pointerdown', 30, 30);
@@ -1057,7 +1062,7 @@ describe('painéis de Markets', () => {
     state.activeDashboardId = dashboard.id;
     localStorage.setItem(storageKey, JSON.stringify(state));
     const view = await render(<App />);
-    const grid = byLabel('Painéis de Markets');
+    const grid = byLabel('Panels for Markets');
     const date = byLabel('Watchlist date', grid) as HTMLInputElement;
     const table = byLabel('Watchlist assets', grid);
     const add = byLabel('Add asset', grid) as HTMLButtonElement;
@@ -1076,7 +1081,7 @@ describe('painéis de Markets', () => {
     await enterValue(date, past);
     await view.unmount();
     await render(<App />);
-    const restored = byLabel('Painéis de Markets');
+    const restored = byLabel('Panels for Markets');
     const restoredDate = byLabel('Watchlist date', restored) as HTMLInputElement;
     assert.equal(restoredDate.value, past);
     await enterValue(restoredDate, restoredDate.max);

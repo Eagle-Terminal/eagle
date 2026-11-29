@@ -220,7 +220,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
           aria-expanded={menu?.type === 'new'} onClick={event => setMenu(menu?.type === 'new' ? null : { type: 'new', anchor: event.currentTarget })}>+</button>
       </WatchSearch>
       {deleting && <ActionMenu anchor={deleting.anchor} alignEnd dialog label="Delete from Watchlist" onClose={() => setDeleting(null)}>
-        <DeleteForm label={`Confirm deletion of ${deleting.item.name}`} confirmLabel="Delete" cancelLabel="Cancel"
+        <DeleteForm label={`Confirm deletion of ${deleting.item.name}`} confirmLabel="Delete"
         onCancel={() => setDeleting(null)} onConfirm={() => {
           void update(current => deleteWatchItem(current, deleting.kind, deleting.item.id));
           setDeleting(null);

@@ -81,7 +81,7 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
   return <>
     {/* The scrollable viewport sets the row height; the grid container must be its direct child. */}
     <div className="dashboard-grid-viewport" data-catalog-open={catalogOpen || undefined} data-scroll={verticalScroll || undefined}>
-      <section ref={grid.containerRef} className="dashboard-grid" aria-label={`Painéis de ${dashboard.name}`}
+      <section ref={grid.containerRef} className="dashboard-grid" aria-label={`Panels for ${dashboard.name}`}
         data-gesture={grid.gesture} data-joined={joined || undefined} style={grid.containerStyle} {...grid.containerProps}>
         {!panels.length && !grid.adding && <div className="dashboard-grid-empty">
           <AddAppsButton placement="empty-dashboard" expanded={catalogOpen} onOpen={onToggleCatalog} />
@@ -107,7 +107,7 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
               {panel.kind === 'fundamentals' ? <FundamentalsPanel symbol={symbol} annual={market.metricsAnnual === true} hidden={market.hiddenFundamentals ?? []} update={updateMarket} />
                 : panel.kind === 'notes' ? <NotesPanel symbol={symbol} data={market} selectSymbol={selectSymbol} update={updateMarket} />
                 : panel.kind === 'watchlist' ? <WatchlistPanel data={market} symbol={symbol} selectSymbol={selectSymbol} update={updateMarket} />
-                : <p className="grid-panel-placeholder">{panel.kind === 'chart' && symbol ? `${symbol} · Gráfico em breve` : content}</p>}
+                : <p className="grid-panel-placeholder">{panel.kind === 'chart' && symbol ? `${symbol} · Chart coming soon` : content}</p>}
             </div>
             {!joined && RESIZE_EDGES.map(edge => <button key={edge} type="button" className={`grid-panel-resize grid-panel-resize-${edge}`}
               aria-label={`Resize ${title} ${EDGE_LABELS[edge]}`} {...grid.resizeHandleProps(panel.id, edge)} />)}
