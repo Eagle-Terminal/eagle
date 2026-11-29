@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
-import { ActionMenu } from '../ActionMenu.tsx';
+import { ActionMenu, contextMenuHandlers } from '../ActionMenu.tsx';
 import {
   WATCH_FLAGS, WATCH_FLAG_IDS, setWatchFlag, watchValue, sortWatchSymbols, DEFAULT_WATCH_COLUMNS, MAX_WATCH_COLUMN_WIDTH, MIN_WATCH_COLUMN_WIDTH, WATCH_COLUMN_IDS, WATCH_COLUMNS, moveWatchItem,
 } from './marketData.ts';
@@ -9,8 +9,8 @@ import type { UpdateMarket } from './MarketPanels.tsx';
 import { useWatchDrag } from './watchDrag.ts';
 
 const percent = new Intl.NumberFormat('pt-BR', { style: 'percent', minimumFractionDigits: 2, signDisplay: 'exceptZero' });
-type ColumnAppearance = Pick<WatchColumn, 'label' | 'coloredText' | 'coloredBackground'>;
-type ColumnMenu = { id: WatchColumnId; anchor: HTMLButtonElement; point?: { x: number; y: number } };
+type ColumnAppearance = Pick<WatchColumn, 'label' | 'coloredText' | 'coloredBackground' | 'showBoolean'>;
+type ColumnMenu = { mode: 'sort' | 'edit'; id: WatchColumnId; anchor: HTMLButtonElement; point?: { x: number; y: number } };
 const columnWidth = (width: number) => Math.min(MAX_WATCH_COLUMN_WIDTH, Math.max(MIN_WATCH_COLUMN_WIDTH, Math.round(width)));
 
 export function WatchlistTable({ list, symbols, flags, historical, selected, selectSymbol, update, rowDragEnabled, emptyMessage }: {
@@ -92,14 +92,16 @@ export function WatchlistTable({ list, symbols, flags, historical, selected, sel
             const anchor = event.currentTarget.querySelector<HTMLButtonElement>('.market-column-label');
             if (!list || !anchor) return;
             event.preventDefault();
-            setColumnMenu({ id, anchor, point: event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : undefined });
+            setColumnMenu({ mode: 'edit', id, anchor, point: event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : undefined });
           }}
           {...drag.drop(`column:${id}`, source => source.kind === 'column' && source.id !== id, (source, side) =>
             changeList(item => ({ ...item, columns: moveWatchItem(item.columns ?? DEFAULT_WATCH_COLUMNS, value => value.id,
               source.id, id, side === 'before' ? 'before' : 'after') })), 'horizontal')}>
           <button type="button" className="market-column-label" title={label ?? id} disabled={!list} aria-haspopup="menu"
             aria-expanded={columnMenu?.id === id} {...(list ? drag.drag('column', id) : {})}
-            onClick={event => setColumnMenu(columnMenu?.id === id ? null : { id, anchor: event.currentTarget })}>
+            onKeyDown={list ? contextMenuHandlers(({ anchor }) => setColumnMenu({ mode: 'edit', id, anchor })).onKeyDown : undefined}
+            onClick={event => setColumnMenu(columnMenu?.id === id && columnMenu.mode === 'sort' ? null :
+              { mode: 'sort', id, anchor: event.currentTarget })}>
             {label ?? id}{activeSort?.id === id && <span aria-hidden="true"> {activeSort.direction === 'ascending' ? '↑' : '↓'}</span>}
           </button>
           {list && <button className="market-column-resize" type="button" aria-label={`Redimensionar coluna ${id}`}
@@ -134,23 +136,44 @@ export function WatchlistTable({ list, symbols, flags, historical, selected, sel
               onClick={event => { event.stopPropagation(); setFlagMenu(flagMenu?.symbol === symbol ? null : { symbol, anchor: event.currentTarget }); }}>
               <FlagIcon />
             </button></td>;
+            const booleanField = !historical && rowDragEnabled && column.showBoolean && <select className="market-column-boolean" draggable={false}
+              aria-label={`${column.label ?? id}: true/false para ${symbol}`}
+              value={column.booleanValues?.[symbol] === undefined ? '' : String(column.booleanValues[symbol])}
+              onClick={event => event.stopPropagation()} onChange={event => {
+                const value = event.target.value;
+                changeColumn(id, current => {
+                  const values = { ...current.booleanValues };
+                  if (value === '') delete values[symbol];
+                  else values[symbol] = value === 'true';
+                  return { ...current, booleanValues: values };
+                });
+              }}>
+              <option value="">—</option><option value="true">true</option><option value="false">false</option>
+            </select>;
             return id === 'Ticker' ? <th key={id} scope="row" data-column={id}>
-            <button type="button" aria-pressed={selected === symbol} onClick={event => { event.stopPropagation(); selectSymbol(symbol); }}>{symbol}</button>
-          </th> : <td key={id} data-column={id}>{historical && isNumeric(id) ? '—' : <StockValue column={column} symbol={symbol} />}</td>;
+              <button type="button" aria-pressed={selected === symbol} onClick={event => { event.stopPropagation(); selectSymbol(symbol); }}>{symbol}</button>
+              {booleanField}
+            </th> : <td key={id} data-column={id}>
+              {historical && isNumeric(id) ? '—' : <StockValue column={column} symbol={symbol} />}
+              {booleanField}
+            </td>;
           })}
           <td />
         </tr>;
       })}</tbody>
     </table>
     {!symbols.length && <p className="market-table-empty">{emptyMessage}</p>}
-    {columnMenu && menuColumn && <ActionMenu anchor={columnMenu.anchor} point={columnMenu.point} alignEnd label="Opções da coluna"
-      onClose={() => setColumnMenu(null)}>
+    {columnMenu?.mode === 'sort' && menuColumn && <ActionMenu key="sort" anchor={columnMenu.anchor} alignEnd
+      label="Ordenar coluna" onClose={() => setColumnMenu(null)}>
       <button type="button" role="menuitemradio" disabled={historical && isNumeric(menuColumn.id)} aria-checked={activeSort?.id === menuColumn.id && activeSort.direction === 'ascending'}
         tabIndex={-1} onClick={() => { setSort(menuColumn.id, 'ascending'); setColumnMenu(null); }}>Ordem crescente</button>
       <button type="button" role="menuitemradio" disabled={historical && isNumeric(menuColumn.id)} aria-checked={activeSort?.id === menuColumn.id && activeSort.direction === 'descending'}
         tabIndex={-1} onClick={() => { setSort(menuColumn.id, 'descending'); setColumnMenu(null); }}>Ordem decrescente</button>
       <button type="button" role="menuitemradio" aria-checked={!list?.sort} tabIndex={-1}
         onClick={() => { setSort(menuColumn.id); setColumnMenu(null); }}>Ordem própria</button>
+    </ActionMenu>}
+    {columnMenu?.mode === 'edit' && menuColumn && <ActionMenu key="edit" anchor={columnMenu.anchor} point={columnMenu.point} alignEnd
+      label="Opções da coluna" onClose={() => setColumnMenu(null)}>
       <button type="button" role="menuitem" tabIndex={-1}
         onClick={() => { setEditing(menuColumn.id); setColumnMenu(null); }}>Editar coluna</button>
       <button type="button" role="menuitem" tabIndex={-1} className="menu-delete" disabled={columns.length === 1} onClick={() => {
@@ -188,16 +211,19 @@ function ColumnEditor({ column, onSave, onClose }: { column: WatchColumn; onSave
   const [name, setName] = useState(column.label ?? column.id);
   const [text, setText] = useState(coloredText(column));
   const [background, setBackground] = useState(coloredBackground(column));
+  const [showBoolean, setShowBoolean] = useState(column.showBoolean ?? false);
   return <form className="market-tools" aria-label="Editar coluna" onSubmit={event => {
     event.preventDefault();
     const label = name.trim() === column.id ? undefined : name.trim() || undefined;
-    onSave(isNumeric(column.id) ? { label, coloredText: text, coloredBackground: background } : { label });
+    const appearance = { label, showBoolean };
+    onSave(isNumeric(column.id) ? { ...appearance, coloredText: text, coloredBackground: background } : appearance);
   }} onKeyDown={event => { if (event.key === 'Escape') onClose(); }}>
     <input autoFocus aria-label="Nome da coluna" value={name} maxLength={80} onChange={event => setName(event.target.value)} />
     {isNumeric(column.id) && <>
       <label className="market-column-option"><input type="checkbox" checked={text} onChange={event => setText(event.target.checked)} />Número colorido</label>
       <label className="market-column-option"><input type="checkbox" checked={background} onChange={event => setBackground(event.target.checked)} />Fundo colorido</label>
     </>}
+    <label className="market-column-option"><input type="checkbox" checked={showBoolean} onChange={event => setShowBoolean(event.target.checked)} />Add true/false</label>
     <button type="submit">Salvar</button><button type="button" onClick={onClose}>Cancelar</button>
   </form>;
 }

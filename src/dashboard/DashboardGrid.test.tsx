@@ -484,6 +484,7 @@ describe('painéis de Markets', () => {
     const day = table.querySelector('thead [data-column="%D"]')!;
     await dispatch(day, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     let menu = byLabel('Opções da coluna', grid);
+    assert.deepEqual([...menu.querySelectorAll('button')].map(item => item.textContent), ['Editar coluna', 'Excluir coluna']);
     assert.doesNotMatch(menu.textContent!, /Número colorido|Fundo colorido/);
     await click(keylessButton('Editar coluna', menu));
     const colorEditor = byLabel('Editar coluna', grid);
@@ -491,18 +492,27 @@ describe('painéis de Markets', () => {
       .find(item => item.textContent === label)!.querySelector('input')!;
     await click(colorToggle('Fundo colorido'));
     await click(colorToggle('Número colorido'));
+    await click(colorToggle('Add true/false'));
     await click(keylessButton('Salvar', colorEditor));
-    await dispatch(day, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
-    await click(keylessButton('Ordem crescente', byLabel('Opções da coluna', grid)));
+    const mark = byLabel('%D: true/false para ORBX', grid) as HTMLSelectElement;
+    await enterValue(mark, 'true');
+    await enterValue(byLabel('%D: true/false para NRTX', grid), 'false');
+    await click(keylessButton('%D', day));
+    const sortMenu = byLabel('Ordenar coluna', grid);
+    assert.deepEqual([...sortMenu.querySelectorAll('button')].map(item => item.textContent), [
+      'Ordem crescente', 'Ordem decrescente', 'Ordem própria',
+    ]);
+    await click(keylessButton('Ordem crescente', sortMenu));
     assert.equal(table.querySelector('tbody th')?.textContent, 'NRTX');
     assert.equal(day.getAttribute('aria-sort'), 'ascending');
     assert.ok(table.querySelector('tbody [data-column="%D"] [data-colored-background]:not([data-colored-text])'));
-    await click(keylessButton('Theme', table));
+    const theme = table.querySelector('thead [data-column="Theme"]')!;
+    await dispatch(theme, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     menu = byLabel('Opções da coluna', grid);
     await click(keylessButton('Editar coluna', menu));
     await enterValue(byLabel('Nome da coluna', grid), 'Setor');
     await click(keylessButton('Salvar', byLabel('Editar coluna', grid)));
-    await click(keylessButton('Setor', table));
+    await dispatch(theme, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     await click(keylessButton('Excluir coluna', byLabel('Opções da coluna', grid)));
     assert.equal(table.querySelector('thead [data-column="Theme"]'), null);
     await click(byLabel('Bandeira de ORBX', grid));
@@ -534,6 +544,8 @@ describe('painéis de Markets', () => {
     assert.equal(restoredTable.querySelector('thead [data-column="%D"]')?.getAttribute('aria-sort'), 'ascending');
     assert.equal(restoredTable.querySelector('thead [data-column="Theme"]'), null);
     assert.ok(byLabel('Bandeira de ORBX, Azul', restored));
+    assert.equal((byLabel('%D: true/false para ORBX', restored) as HTMLSelectElement).value, 'true');
+    assert.equal((byLabel('%D: true/false para NRTX', restored) as HTMLSelectElement).value, 'false');
   });
 
   it('redimensiona, recolhe e restaura a lateral e exclui pastas ou listas sob confirmação', async () => {

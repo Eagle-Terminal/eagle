@@ -22,7 +22,7 @@ export const WATCH_COLUMNS = {
 } as const;
 
 export type WatchColumnId = keyof typeof WATCH_COLUMNS;
-export type WatchColumn = { id: WatchColumnId; width?: number; label?: string; coloredText?: boolean; coloredBackground?: boolean };
+export type WatchColumn = { id: WatchColumnId; width?: number; label?: string; coloredText?: boolean; coloredBackground?: boolean; showBoolean?: boolean; booleanValues?: Record<string, boolean> };
 export type WatchSort = { id: WatchColumnId; direction: 'ascending' | 'descending' };
 export const WATCH_FLAGS = {
   red: { label: 'Vermelho', list: 'Redlist' },
@@ -125,6 +125,10 @@ function validColumns(columns: WatchColumn[]) {
   return Array.isArray(columns) && columns.length > 0 && columns.every(column =>
     column && WATCH_COLUMN_IDS.includes(column.id) &&
     (column.label === undefined || typeof column.label === 'string' && !!column.label.trim() && column.label.length <= 80) &&
+    (column.showBoolean === undefined || typeof column.showBoolean === 'boolean') &&
+    (column.booleanValues === undefined || !!column.booleanValues && typeof column.booleanValues === 'object' &&
+      !Array.isArray(column.booleanValues) && Object.entries(column.booleanValues).every(([symbol, value]) =>
+        validTicker(symbol) && typeof value === 'boolean')) &&
     (column.coloredText === undefined || typeof column.coloredText === 'boolean') &&
     (column.coloredBackground === undefined || typeof column.coloredBackground === 'boolean') && (column.width === undefined ||
       Number.isInteger(column.width) && column.width >= MIN_WATCH_COLUMN_WIDTH && column.width <= MAX_WATCH_COLUMN_WIDTH)) &&

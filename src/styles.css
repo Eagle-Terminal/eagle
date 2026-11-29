@@ -139,7 +139,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-watch-editor .market-tools { flex-wrap: wrap; padding: 0; border-bottom: 0; }
 
 .market-watch-table { flex: 1; min-height: 0; overflow: auto; scrollbar-color: auto; }
-.market-watch-table::-webkit-scrollbar { height: 3px; }
+.market-watch-table::-webkit-scrollbar { height: 6px; }
 .market-watch-table::-webkit-scrollbar-thumb:horizontal { border-radius: 3px; background: #373737; }
 .market-watch-table::-webkit-scrollbar-track:horizontal { background: #080808; }
 @supports not selector(::-webkit-scrollbar) {
@@ -185,6 +185,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-column-label:hover, .market-column-label[aria-expanded='true'] { color: var(--gold); }
 .market-column-option { display: inline-flex; flex: none; align-items: center; gap: 4px; white-space: nowrap; }
 .market-column-option input { width: auto; margin: 0; accent-color: var(--gold); }
+.market-column-boolean { display: block; max-width: 100%; margin: 2px auto 0; padding: 0 2px; border: 1px solid #373737; border-radius: 2px; background: #111; color: inherit; font: inherit; }
 .market-watch-table .market-flag-cell { padding: 0; text-align: center; }
 .market-watch-table .market-flag-button { display: inline-grid; width: 22px; height: 21px; place-items: center; color: #7e7e7e; }
 .market-flag-button svg, .market-flag-palette svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
