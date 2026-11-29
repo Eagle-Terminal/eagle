@@ -56,7 +56,7 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
   const [createFolderAnchor, setCreateFolderAnchor] = useState<HTMLButtonElement>();
   const today = watchLocalDate();
   const [date, setDate] = useState(today);
-  const [period, setPeriod] = useState<typeof periods[number][0]>();
+  const [period, setPeriod] = useState<typeof periods[number][0] | undefined>('year');
   const [periodAnchor, setPeriodAnchor] = useState<HTMLButtonElement>();
   const [scope, setScope] = useState<typeof scopes[number][0]>('all');
   const [flagFilter, setFlagFilter] = useState<WatchFlag>();
@@ -221,7 +221,7 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
           <FlagIcon />{flagFilter ? WATCH_FLAGS[flagFilter].label : scopes.find(([id]) => id === scope)?.[1]}
         </button>
         <button type="button" aria-haspopup="dialog" aria-expanded={Boolean(createFolderAnchor)}
-          onClick={event => setCreateFolderAnchor(createFolderAnchor ? undefined : event.currentTarget)}>Criar pasta</button>
+          onClick={event => setCreateFolderAnchor(createFolderAnchor ? undefined : event.currentTarget)}>New folder</button>
       </div>
       {!!book.folders.length && <div className="market-note-folders" aria-label="Pastas de notas">{renderFolders()}</div>}
       {drag.source && <div className="market-note-drop-root"

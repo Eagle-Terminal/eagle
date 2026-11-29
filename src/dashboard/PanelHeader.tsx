@@ -13,12 +13,12 @@ export function PanelHeader({ title, appName, content, move, onRename, onDelete,
   title: string;
   appName: string;
   content: string;
-  move: PanelMove;
+  move?: PanelMove;
   onRename: (title: string) => void;
-  onDelete: () => void;
+  onDelete?: () => void;
   settingsAction?: ReactNode;
   large?: boolean;
-  onSize: (large: boolean) => void;
+  onSize?: (large: boolean) => void;
 }) {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const [sizeAnchor, setSizeAnchor] = useState<HTMLButtonElement | null>(null);
@@ -43,11 +43,11 @@ export function PanelHeader({ title, appName, content, move, onRename, onDelete,
 
   return <>
     <header className="grid-panel-header" onPointerDown={event => {
-      if (event.target instanceof Element && !event.target.closest('h2, .dashboard-more')) move.onPointerDown(event);
+      if (event.target instanceof Element && !event.target.closest('h2, .dashboard-more')) move?.onPointerDown(event);
     }}>
       <h2><span>{title}</span></h2>
-      <button type="button" className="grid-panel-move" aria-label={`Move ${title}`}
-        aria-disabled={move['aria-disabled']} onKeyDown={move.onKeyDown} />
+      {move && <button type="button" className="grid-panel-move" aria-label={`Move ${title}`}
+        aria-disabled={move['aria-disabled']} onKeyDown={move.onKeyDown} />}
       <MoreActionsButton label={`Options for ${title}`} expanded={anchor !== null}
         onClick={event => {
           setPopupBlocked(false);
@@ -63,13 +63,13 @@ export function PanelHeader({ title, appName, content, move, onRename, onDelete,
         <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M3 5h12M3 9h12M3 13h12M6 3v4m6 0v4m-5 0v4" /></svg>
         Settings
       </button>
-      <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setSizeAnchor(anchor); setAnchor(null); }}>Tamanho</button>
-      <button type="button" role="menuitem" tabIndex={-1} className="menu-delete" onClick={onDelete}>
+      {onSize && <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setSizeAnchor(anchor); setAnchor(null); }}>Tamanho</button>}
+      {onDelete && <button type="button" role="menuitem" tabIndex={-1} className="menu-delete" onClick={onDelete}>
         <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M3 5h12M6 5V3h6v2M4 5l1 10h8l1-10M7 8v4m4-4v4" /></svg>
         Delete
-      </button>
+      </button>}
     </ActionMenu>}
-    {sizeAnchor && <ActionMenu anchor={sizeAnchor} alignEnd label={`Tamanho de ${title}`} onClose={() => setSizeAnchor(null)}>
+    {sizeAnchor && onSize && <ActionMenu anchor={sizeAnchor} alignEnd label={`Tamanho de ${title}`} onClose={() => setSizeAnchor(null)}>
       {[false, true].map(next => <button key={String(next)} type="button" role="menuitemradio" tabIndex={-1}
         aria-checked={Boolean(large) === next} onClick={() => {
           onSize(next); setSizeAnchor(null); sizeAnchor.focus({ preventScroll: true });

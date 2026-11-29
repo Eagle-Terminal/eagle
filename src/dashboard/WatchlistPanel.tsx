@@ -7,6 +7,7 @@ import { WatchlistTable } from './WatchlistTable.tsx';
 import { DEMO_STOCKS, marketStock, moveWatchItem, validTicker, sortWatchSymbols, deleteWatchItem, duplicateWatchItem, watchLocalDate, isNumericWatchColumn, watchSymbolsFor, watchColumnValue, watchValue, canUseWatchSource } from './marketData.ts';
 import { DeleteForm } from '../WorkspaceForms.tsx';
 import { WatchScreener } from './WatchScreener.tsx';
+import { PinIcon } from './MarketFlags.tsx';
 import { WatchlistDivider } from './WatchlistDivider.tsx';
 import type { DropSide, MarketData, Screener, WatchScreen, WatchFolder, WatchList } from './marketData.ts';
 import type { UpdateMarket } from './MarketPanels.tsx';
@@ -151,7 +152,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
           (target && !current.lists.some(item => item.id === target && item.folderId === folderId))) return current;
       if (current.lists.some(item => item.id !== id && item.folderId === folderId &&
           normalizeSearch(item.name) === normalizeSearch(source.name))) return current;
-      const lists = current.lists.map(item => item.id === id ? { ...item, folderId } : item);
+      const lists = current.lists.map(item => item.id === id ? { ...item, folderId, pinned: item.folderId === folderId ? item.pinned : undefined } : item);
       const folders = current.folders.map(item => item.id === folderId && item.closed ? { ...item, closed: false } : item);
       return { ...current, folders, lists: moveWatchItem(lists, item => item.id, id, target, side) };
     });
@@ -180,6 +181,12 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
         <span aria-hidden="true">≡</span>{item.name}
       </button>
       <span className="market-asset-count" aria-label={`${listSymbols(item).length} ativos em ${item.name}`}>{listSymbols(item).length}</span>
+      {item.folderId !== null && <button type="button" className="pin-button"
+        aria-label={`Fixar ${item.name} na pasta`} aria-pressed={Boolean(item.pinned)}
+        onClick={() => void update(current => ({
+          ...current, lists: current.lists.map(candidate => candidate.id === item.id
+            ? { ...candidate, pinned: !candidate.pinned } : candidate),
+        }))}><PinIcon /></button>}
       {actions({ kind: 'list', item })}
     </div>;
   }
@@ -229,7 +236,8 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
         <WatchShare key={sharing.item.id} target={sharing} data={data} close={() => setSharing(null)} />
       </ActionMenu>}
       {data.folders.map(folder => {
-        const children = data.lists.filter(item => item.folderId === folder.id);
+        const children = data.lists.filter(item => item.folderId === folder.id)
+          .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
         const visible = matches(folder.name) ? children : children.filter(item => matches(item.name));
         if (filter && !matches(folder.name) && !visible.length) return null;
         const expanded = !folder.closed || !!filter;

@@ -5,13 +5,24 @@ import { DashboardGrid } from './dashboard/DashboardGrid.tsx';
 import { NavigationActionMenu, TopbarTools, TopNavigation } from './TopNavigation.tsx';
 import type { NavigationMenuRequest } from './TopNavigation.tsx';
 import { WorkspaceMenu } from './WorkspaceMenu.tsx';
+import { SettingsPage } from './SettingsPage.tsx';
+import type { SettingsSection } from './SettingsPage.tsx';
+import type { SavePreference } from './dashboard/DashboardPreferenceMenu.tsx';
 import { useWorkspace } from './useWorkspace.ts';
-import { allDashboards, HOME_DASHBOARD_ID, visibleDashboards } from './workspace.ts';
+import { allDashboards, dashboardPreferences, HOME_DASHBOARD_ID, visibleDashboards } from './workspace.ts';
 import type { Action } from './workspace.ts';
 
 export function App() {
-  const { state, apply, warning } = useWorkspace();
+  const { state, apply: applyWorkspace, warning } = useWorkspace();
+  const [settings, setSettings] = useState<SettingsSection>();
   const [open, setOpen] = useState(false);
+  const apply = useCallback((action: Action) => {
+    if (settings && action.type === 'select-dashboard') {
+      setSettings(undefined);
+      setOpen(false);
+    }
+    return applyWorkspace(action);
+  }, [applyWorkspace, settings]);
   const [menuRequest, setMenuRequest] = useState<NavigationMenuRequest | null>(null);
   const [catalogAnchor, setCatalogAnchor] = useState<HTMLElement | null>(null);
   const brand = useRef<HTMLButtonElement>(null);
@@ -23,10 +34,21 @@ export function App() {
   const allItems = allDashboards(state);
   const dashboardTabs = visibleDashboards(state, allItems);
   const dashboard = allItems.find(item => item.id === state.activeDashboardId);
-  const hasPanelGrid = dashboard !== undefined && dashboard.id !== HOME_DASHBOARD_ID;
+  const layout = dashboardPreferences(state, dashboard);
+  const hasPanelGrid = !settings && dashboard !== undefined && dashboard.id !== HOME_DASHBOARD_ID;
   const brandMenu = state.brandDivider === false ? contextMenuHandlers(anchor => setMenuRequest({ ...anchor, kind: 'brand' })) : undefined;
-  useEffect(() => { document.title = dashboard ? `${dashboard.name} · Eagle` : 'Eagle'; }, [dashboard?.name]);
+  useEffect(() => { document.title = settings ? 'Settings · Eagle' : dashboard ? `${dashboard.name} · Eagle` : 'Eagle'; }, [dashboard?.name, settings]);
   useEffect(() => setCatalogAnchor(null), [state.activeDashboardId]);
+
+  const savePreference: SavePreference = (key, value, scope) => {
+    if (dashboard) void applyWorkspace({ type: 'set-dashboard-preference', id: dashboard.id, folderId: dashboard.folderId, key, value, scope });
+  };
+
+  function showSettings(section: SettingsSection) {
+    setSettings(section);
+    setOpen(false);
+    setCatalogAnchor(null);
+  }
 
   function toggleCatalog(event: MouseEvent<HTMLButtonElement>) {
     const anchor = event.currentTarget;
@@ -90,16 +112,19 @@ export function App() {
           <path d="M3.6 3.75 6 7.85 8.4 3.75" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
         </svg>
       </button>
-      <TopNavigation state={state} dashboardTabs={dashboardTabs} navRef={nav} apply={apply} onMenu={setMenuRequest} />
-      <TopbarTools showAddApps={hasPanelGrid} catalogOpen={catalogAnchor !== null} onAddApps={toggleCatalog} />
+      <TopNavigation state={state} dashboardTabs={dashboardTabs} navRef={nav} apply={apply} settingsOpen={Boolean(settings)} onMenu={setMenuRequest} />
+      <TopbarTools showAddApps={hasPanelGrid} catalogOpen={catalogAnchor !== null} onAddApps={toggleCatalog}
+        layout={layout} onPreference={savePreference} onSettings={showSettings} />
     </header>
-    <main className="workspace" aria-label={dashboard ? `Página ${dashboard.name}` : 'Eagle'}>
+    <main className="workspace" aria-label={settings ? 'Settings' : dashboard ? `Página ${dashboard.name}` : 'Eagle'}>
+      {settings && <SettingsPage section={settings} select={showSettings} />}
       {hasPanelGrid && <DashboardGrid key={dashboard.id} dashboard={dashboard} apply={apply}
-        catalogAnchor={catalogAnchor} customApps={state.catalogApps} catalogPreferences={state.catalogPreferences}
+        catalogAnchor={catalogAnchor} customApps={state.catalogApps} catalogPreferences={state.catalogPreferences} layout={layout} onPreference={savePreference}
         onCatalog={setCatalogAnchor} onToggleCatalog={toggleCatalog} />}
     </main>
     {warning && <div className="storage-warning" role="alert">{warning}</div>}
-    {open && <WorkspaceMenu state={state} allItems={allItems} apply={apply} panel={panel} brand={brand} arrow={arrow} />}
+    {open && <WorkspaceMenu state={state} allItems={allItems} apply={apply} panel={panel} brand={brand} arrow={arrow}
+      onSettings={settings ? closeWorkspaceMenu : undefined} />}
     {menuRequest && <NavigationActionMenu request={menuRequest} menuRef={menu} onClose={closeActionMenu} onAction={action => runMenuAction(menuRequest, action)} />}
   </>;
 }

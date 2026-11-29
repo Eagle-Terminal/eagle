@@ -9,9 +9,11 @@ import { NotesPanel } from './NotesPanel.tsx';
 import type { UpdateMarket } from './MarketPanels.tsx';
 import { WatchlistPanel } from './WatchlistPanel.tsx';
 import { PanelHeader } from './PanelHeader.tsx';
+import { DEFAULT_PREFERENCES } from './preferences.ts';
+import type { DashboardPreference, PreferenceScope } from './preferences.ts';
 import { appsWithCustomEntries } from './catalog.ts';
 import type { CatalogApp, CatalogEntry, CatalogPreferences } from './catalog.ts';
-import { addPanel, GRID_PANEL_DRAG, newPanelPlacement, RESIZE_EDGES, useGridGestures, type ResizeEdge } from './engine/index.ts';
+import { addPanel, DEFAULT_GRID, GRID_PANEL_DRAG, newPanelPlacement, RESIZE_EDGES, useGridGestures, type ResizeEdge } from './engine/index.ts';
 
 const NO_PANELS: DashboardPanel[] = [];
 const EDGE_LABELS: Record<ResizeEdge, string> = {
@@ -20,12 +22,14 @@ const EDGE_LABELS: Record<ResizeEdge, string> = {
 };
 
 /** Grade de painéis e catálogo de Add Apps. */
-export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences }: {
+export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, layout = DEFAULT_PREFERENCES, onPreference }: {
   dashboard: LocatedDashboard;
   apply: ApplyAction;
   catalogAnchor: HTMLElement | null;
   customApps?: CatalogEntry[];
   catalogPreferences?: CatalogPreferences;
+  layout?: typeof DEFAULT_PREFERENCES;
+  onPreference?: (key: DashboardPreference, value: boolean, scope: PreferenceScope) => void;
   onCatalog: (anchor: HTMLElement | null) => void;
   onToggleCatalog: (event: MouseEvent<HTMLButtonElement>) => void;
 }) {
@@ -43,13 +47,16 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
   const byKind = useMemo(() => new Map(apps.map(app => [app.kind, app])), [apps]);
   const appName = (kind: string) => byKind.get(kind)?.name ?? kind;
   const catalogOpen = catalogAnchor !== null;
+  const { joined, verticalScroll } = layout;
 
   const save = (next: DashboardPanel[]) => startTransition(async () => {
     showPanels(next);
     await apply({ type: 'set-dashboard-panels', folderId: dashboard.folderId, id: dashboard.id, panels: next });
   });
-  // Como no DeepVue: 6 px entre painéis e 3 px entre o painel e a borda da grade.
-  const grid = useGridGestures({ panels, onChange: save, insertion, gap: 6 });
+  const grid = useGridGestures({
+    panels, onChange: save, insertion, gap: joined ? 0 : 6, disabled: joined,
+    viewportMode: verticalScroll ? 'scroll' : 'fit',
+  });
 
   function closeCatalog() {
     const opener = catalogAnchor?.isConnected ? catalogAnchor : document.querySelector<HTMLElement>('.topbar-add-apps');
@@ -58,12 +65,14 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
   }
 
   function add(app: CatalogApp) {
-    const { rect, split } = newPanelPlacement(panels, app.w, app.h);
+    if (joined) return;
+    const { rect, split } = newPanelPlacement(panels, app.w, app.h, verticalScroll ? { ...DEFAULT_GRID, rows: grid.rows } : DEFAULT_GRID);
     save(addPanel(panels, { id: crypto.randomUUID(), kind: app.kind, ...rect }, split));
   }
 
   function startCatalogDrag(event: DragEvent<HTMLButtonElement>, app: CatalogApp) {
     const panel = { id: crypto.randomUUID(), kind: app.kind, x: 0, y: 0, w: app.w, h: app.h };
+    if (joined) return;
     event.dataTransfer.setData(GRID_PANEL_DRAG, panel.id);
     event.dataTransfer.effectAllowed = 'copyMove';
     setInsertion(panel);
@@ -71,9 +80,9 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
 
   return <>
     {/* The scrollable viewport sets the row height; the grid container must be its direct child. */}
-    <div className="dashboard-grid-viewport" data-catalog-open={catalogOpen || undefined}>
+    <div className="dashboard-grid-viewport" data-catalog-open={catalogOpen || undefined} data-scroll={verticalScroll || undefined}>
       <section ref={grid.containerRef} className="dashboard-grid" aria-label={`Painéis de ${dashboard.name}`}
-        data-gesture={grid.gesture} style={grid.containerStyle} {...grid.containerProps}>
+        data-gesture={grid.gesture} data-joined={joined || undefined} style={grid.containerStyle} {...grid.containerProps}>
         {!panels.length && !grid.adding && <div className="dashboard-grid-empty">
           <AddAppsButton placement="empty-dashboard" expanded={catalogOpen} onOpen={onToggleCatalog} />
         </div>}
@@ -83,12 +92,12 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
           const title = panel.title ?? name;
           const content = app ? `${title} em construção` : `App "${panel.kind}" indisponível`;
           return <article key={panel.id} className="grid-panel" data-kind={panel.kind} data-large={panel.large} aria-label={title} data-state={state} style={grid.position(rect)}>
-            <PanelHeader title={title} appName={name} content={content} move={grid.moveHandleProps(panel.id)} large={panel.large}
-              onSize={large => save(panels.map(item => item.id === panel.id ? { ...item, large: large ? true : undefined } : item))}
+            <PanelHeader title={title} appName={name} content={content} move={joined ? undefined : grid.moveHandleProps(panel.id)} large={panel.large}
+              onSize={joined ? undefined : large => save(panels.map(item => item.id === panel.id ? { ...item, large: large ? true : undefined } : item))}
               settingsAction={panel.kind === 'watchlist' ? <button type="button" className="create-submit" onClick={() => {
                 void updateMarket(current => ({ ...current, treeOnRight: !current.treeOnRight }));
               }}>Mover menu para a {market.treeOnRight ? 'esquerda' : 'direita'}</button> : undefined}
-              onDelete={() => save(panels.filter(item => item.id !== panel.id))}
+              onDelete={joined ? undefined : () => save(panels.filter(item => item.id !== panel.id))}
               onRename={title => save(panels.map(item => {
                 if (item.id !== panel.id) return item;
                 const { title: _, ...rest } = item;
@@ -100,7 +109,7 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
                 : panel.kind === 'watchlist' ? <WatchlistPanel data={market} symbol={symbol} selectSymbol={selectSymbol} update={updateMarket} />
                 : <p className="grid-panel-placeholder">{panel.kind === 'chart' && symbol ? `${symbol} · Gráfico em breve` : content}</p>}
             </div>
-            {RESIZE_EDGES.map(edge => <button key={edge} type="button" className={`grid-panel-resize grid-panel-resize-${edge}`}
+            {!joined && RESIZE_EDGES.map(edge => <button key={edge} type="button" className={`grid-panel-resize grid-panel-resize-${edge}`}
               aria-label={`Redimensionar ${title} ${EDGE_LABELS[edge]}`} {...grid.resizeHandleProps(panel.id, edge)} />)}
           </article>;
         })}
@@ -108,7 +117,7 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
           aria-hidden="true">{appName(grid.preview.rect.kind)}</div>}
       </section>
     </div>
-    {catalogOpen && <AppsCatalog apps={apps} preferences={catalogPreferences} onAdd={add}
+    {catalogOpen && <AppsCatalog apps={apps} preferences={catalogPreferences} layout={layout} onPreference={onPreference} onAdd={add}
       onCreate={app => apply({ type: 'create-catalog-app', app })}
       onDelete={kind => apply({ type: 'delete-catalog-app', kind })} onClose={closeCatalog}
       onMove={(kind, from, to, insertion) => apply({ type: 'move-catalog-app', kind, from, to, insertion })}

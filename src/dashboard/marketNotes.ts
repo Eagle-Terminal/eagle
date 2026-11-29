@@ -5,7 +5,7 @@ export const NOTE_TOOL_GROUPS = [
   { label: 'Texto', tools: ['bold', 'italic', 'underline', 'smaller', 'larger', 'color'] },
   { label: 'Listas', tools: ['numbered', 'bullet', 'checklist'] },
   { label: 'Layout', tools: ['left', 'center', 'right', 'columns'] },
-  { label: 'Inserir', tools: ['photo', 'eagle'] },
+  { label: 'Inserir', tools: ['new', 'photo', 'eagle'] },
 ] as const;
 export type NoteToolId = typeof NOTE_TOOL_GROUPS[number]['tools'][number];
 export const NOTE_TOOL_IDS = NOTE_TOOL_GROUPS.flatMap<NoteToolId>(group => group.tools);

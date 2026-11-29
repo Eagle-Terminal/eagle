@@ -50,6 +50,59 @@ beforeEach(() => localStorage.clear());
 afterEach(cleanup);
 
 describe('grade do dashboard no Eagle', () => {
+  it('aplica preferências nessa página ou em todos os dashboards, sem regravar a geometria', async () => {
+    const original = [{ id: 'chart', kind: 'chart', x: 1, y: 1, w: 8, h: 8 }];
+    seed(original);
+    const grid = await open();
+    await click(allByLabel('Add Apps')[0]);
+    const gear = byLabel('Settings', catalog());
+    async function choose(group: string, option: string, scope: string) {
+      await click(gear);
+      await click(keylessButton(group, byLabel('Add Apps settings', catalog())));
+      await click(keylessButton(option, byLabel(group, catalog())));
+      await click(keylessButton(scope, byLabel('Aplicar configuração', catalog())));
+    }
+    await choose('Caixas', 'Caixas unidas', 'Somente nesta página');
+    assert.equal(grid.getAttribute('data-joined'), 'true');
+    assert.equal(grid.querySelector('.grid-panel-resize'), null);
+    await click(byLabel('Options for Chart', grid));
+    assert.doesNotMatch(byLabel('Actions for Chart', grid).textContent!, /Delete/);
+    await click(byLabel('Options for Chart', grid));
+    await click(await catalogItem('Watchlist'));
+    assert.equal(panelsIn(grid).length, 1);
+    await choose('Limite da página', 'Permitir rolagem vertical', 'Todas as páginas');
+    assert.equal(grid.parentElement?.getAttribute('data-scroll'), 'true');
+    await choose('Widgets', 'Relógio', 'Todas as páginas');
+    assert.ok(byLabel('Relógio'));
+    await choose('Caixas', 'Caixas separadas', 'Todas as páginas');
+    assert.equal(grid.hasAttribute('data-joined'), false);
+    assert.deepEqual(savedPanels(), original);
+    const saved: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
+    assert.deepEqual(saved.dashboardDefaults, { verticalScroll: true, clock: true, joined: false });
+    assert.equal(saved.looseDashboards.find(dashboard => dashboard.id === dashboardId)?.preferences, undefined);
+  });
+
+  it('abre as quatro seções de Settings pelo perfil e mostra Settings no menu do Eagle durante a visita', async () => {
+    seed();
+    await open();
+    await click(byLabel('Foto de perfil'));
+    const profile = document.getElementById('topbar-dropdown')!;
+    assert.deepEqual([...profile.querySelectorAll('button')].map(item => item.textContent), ['Perfil', 'Assinatura', 'Tell a friend', 'Themes']);
+    await click(keylessButton('Themes', profile));
+    const settings = document.querySelector('.settings-page')!;
+    assert.equal(settings.querySelector('section')?.getAttribute('aria-label'), 'Themes');
+    await click(keylessButton('Perfil', settings));
+    assert.equal(settings.querySelector('section')?.getAttribute('aria-label'), 'Perfil');
+    await click(byLabel('Abrir páginas e dashboards'));
+    const workspaceMenu = document.getElementById('workspace-dropdown')!;
+    assert.ok(keylessButton('Settings', workspaceMenu));
+    await click(keylessButton('Home', workspaceMenu));
+    assert.equal(document.querySelector('.settings-page'), null);
+    await click(byLabel('Alertas'));
+    await click(byLabel('Configurações de alertas'));
+    assert.ok(byLabel('Widgets'));
+  });
+
   it('começa vazia e cada clique no catálogo cria exatamente um painel, gravado na hora', async () => {
     seed();
     const grid = await open();
@@ -429,7 +482,7 @@ describe('painéis de Markets', () => {
     await dispatch(noteFavorite, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     await click(keylessButton('Excluir', byLabel('Opções do favorito', notesPanel)));
     assert.doesNotMatch(byLabel('Favorites', notesPanel).textContent!, /Nota de abertura/);
-    await click(keylessButton('Criar pasta', notesPanel));
+    await click(keylessButton('New folder', notesPanel));
     await enterValue(byLabel('Nome da pasta de notas', notesPanel), 'Pesquisa de notas');
     await click(keylessButton('Salvar', byLabel('Criar pasta de notas', notesPanel)));
     await click(byLabel('Opções da nota ORBX · Nota de abertura', notesPanel));
@@ -441,6 +494,7 @@ describe('painéis de Markets', () => {
     await click(folderOptions.previousElementSibling!);
     const noteList = byLabel('Todas as notas', notesPanel);
     assert.equal(noteList.querySelectorAll('.market-note-row').length, 1);
+    await chooseNoteDate(notesPanel);
     const dateFilter = byLabel('Data da nota', notesPanel) as HTMLInputElement;
     const todayForNotes = dateFilter.value;
     assert.match(todayForNotes, /^\d{4}-\d{2}-\d{2}$/);
@@ -470,7 +524,7 @@ describe('painéis de Markets', () => {
     await click(byLabel('Opções da pasta Pesquisa', notesPanel));
     await click(keylessButton('Adicionar aos Favorites', byLabel('Opções da pasta', notesPanel)));
     assert.match(byLabel('Favorites', notesPanel).textContent!, /📁Pesquisa/);
-    await click(keylessButton('Criar pasta', notesPanel));
+    await click(keylessButton('New folder', notesPanel));
     await enterValue(byLabel('Nome da pasta de notas', notesPanel), 'Arquivo');
     await click(keylessButton('Salvar', byLabel('Criar pasta de notas', notesPanel)));
     await click(byLabel('Opções da pasta Pesquisa', notesPanel));
@@ -782,13 +836,32 @@ describe('painéis de Markets', () => {
     assert.ok(copies.every(list => originals.every(original => list.id !== original.id)));
   });
 
-  it('cria notas gerais independentes, guarda data e formatação e abre All no dia atual', async () => {
+  it('fixa uma watchlist no início de sua pasta e guarda a escolha', async () => {
+    const view = await render(<App />);
+    await click(byLabel('Abrir páginas e dashboards'));
+    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    const tree = byLabel('Pastas e watchlists');
+    const names = () => [...tree.querySelectorAll('.market-list-row .market-tree-name')].map(item => item.textContent);
+    const original = names();
+    const pin = byLabel('Fixar Nasdaq na pasta', tree);
+    assert.equal(pin.previousElementSibling?.getAttribute('aria-label'), '0 ativos em Nasdaq');
+    assert.equal(pin.nextElementSibling?.getAttribute('aria-label'), 'Opções de Nasdaq');
+    await click(pin);
+    assert.equal(names()[0], '≡Nasdaq');
+    await view.unmount();
+    await render(<App />);
+    const restored = byLabel('Pastas e watchlists');
+    assert.match(restored.querySelector('.market-list-row')!.textContent!, /Nasdaq/);
+    await click(byLabel('Fixar Nasdaq na pasta', restored));
+    assert.deepEqual([...restored.querySelectorAll('.market-list-row .market-tree-name')].map(item => item.textContent), original);
+  });
+
+  it('cria notas gerais independentes, guarda data e formatação e abre All no ano atual', async () => {
     const view = await render(<App />);
     await click(byLabel('Abrir páginas e dashboards'));
     await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
     const notes = byLabel('Notes', byLabel('Painéis de Markets'));
-    const today = (byLabel('Data da nota', notes) as HTMLInputElement).value;
-    assert.notEqual(today, '');
+    assert.equal(byLabel('Período das notas', notes).textContent?.trim(), 'Este ano ▾');
     assert.match(byLabel('Todas as notas', notes).textContent!, /Tale of tape/);
     assert.match(byLabel('Todas as notas', notes).textContent!, /Checklist/);
     const periodButton = byLabel('Período das notas', notes);
@@ -800,6 +873,8 @@ describe('painéis de Markets', () => {
     assert.match(byLabel('Todas as notas', notes).textContent!, /Checklist/);
     await click(periodButton);
     await click(keylessButton('Data específica', notes.querySelector('[role="menu"][aria-label="Período das notas"]')!));
+    const today = (byLabel('Data da nota', notes) as HTMLInputElement).value;
+    assert.notEqual(today, '');
     await click(keylessButton('General', notes));
     const title = byLabel('Título da nota', notes) as HTMLInputElement;
     assert.equal(title.placeholder, 'Título');
@@ -824,7 +899,8 @@ describe('painéis de Markets', () => {
     await click(byLabel('Ferramentas da nota', toolsBar));
     const toolsMenu = notes.querySelector('[role="menu"][aria-label="Ferramentas da nota"]')!;
     assert.deepEqual([...toolsMenu.querySelectorAll('.section-heading')].map(heading => heading.textContent), ['Texto', 'Listas', 'Layout', 'Inserir']);
-    await click(keylessButton('New', toolsMenu));
+    await click(byLabel('Favoritar New', toolsMenu));
+    await click(byLabel('New', toolsBar));
     await enterValue(byLabel('Título da nota', notes), 'Abertura');
     await click(keylessButton('All', notes));
     assert.match(byLabel('Todas as notas', notes).textContent!, /Abertura/);
@@ -833,7 +909,7 @@ describe('painéis de Markets', () => {
 
     await render(<App />);
     const restored = byLabel('Notes', byLabel('Painéis de Markets'));
-    assert.equal((byLabel('Data da nota', restored) as HTMLInputElement).value, today);
+    assert.equal(byLabel('Período das notas', restored).textContent?.trim(), 'Este ano ▾');
     await click(byLabel('Filtrar por cor da bandeira', restored));
     const scopeMenu = byLabel('Tipo de nota', restored);
     assert.equal(scopeMenu.querySelectorAll('button').length, 3);
@@ -842,12 +918,15 @@ describe('painéis de Markets', () => {
     await click(keylessButton('Notas gerais', scopeMenu));
     assert.match(byLabel('Todas as notas', restored).textContent!, /Checklist/);
     await click(byLabel('Filtrar por cor da bandeira', restored));
+    await chooseNoteDate(restored);
+    assert.equal((byLabel('Data da nota', restored) as HTMLInputElement).value, today);
     await enterValue(byLabel('Data da nota', restored), '2001-02-03');
     const list = byLabel('Todas as notas', restored);
     await click(list.querySelector('.market-note-link')!);
     const saved = byLabel('Conteúdo da nota', restored);
     assert.equal(saved.getAttribute('data-two-columns'), 'true');
     assert.ok(byLabel('Duas colunas', byLabel('Formatação da nota', restored)));
+    assert.equal(allByLabel('New', byLabel('Formatação da nota', restored)).length, 0);
     const listItem = saved.querySelector('ol li') as HTMLElement;
     assert.equal(listItem.style.color, 'rgb(255, 0, 0)');
     assert.equal(listItem.style.textAlign, 'center');
@@ -992,4 +1071,9 @@ async function moveWatchElement(source: Element, target: Element, x: number, y: 
   await dispatch(source, dragEvent('dragstart', transfer));
   await dispatch(target, dragEvent('dragover', transfer, x, y));
   await dispatch(target, dragEvent('drop', transfer, x, y));
+}
+
+async function chooseNoteDate(notes: Element) {
+  await click(byLabel('Período das notas', notes));
+  await click(keylessButton('Data específica', notes.querySelector('[role="menu"][aria-label="Período das notas"]')!));
 }

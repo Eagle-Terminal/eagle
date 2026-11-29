@@ -1,3 +1,5 @@
+import { DEFAULT_PREFERENCES, validDashboardPreferences } from './dashboard/preferences.ts';
+import type { DashboardPreference, DashboardPreferences, PreferenceScope } from './dashboard/preferences.ts';
 import { APP_CATALOG, APP_SECTIONS, CATALOG_SECTIONS, catalogSectionApps } from './dashboard/catalog.ts';
 import type { CatalogEntry, CatalogInsertion, CatalogPreferences, CatalogSection } from './dashboard/catalog.ts';
 import { DEMO_MARKET, updateLegacyMarket, validMarketData } from './dashboard/marketData.ts';
@@ -50,6 +52,7 @@ export type Dashboard = {
   separatorAfter?: boolean;
   panels?: DashboardPanel[];
   marketData?: MarketData;
+  preferences?: DashboardPreferences;
 };
 export type Folder = { id: string; name: string; dashboards: Dashboard[] };
 export type LocatedDashboard = Dashboard & { folderId: string | null; folderName?: string };
@@ -59,6 +62,7 @@ export type Workspace = {
   looseDashboards: Dashboard[];
   catalogApps?: CatalogEntry[];
   catalogPreferences?: CatalogPreferences;
+  dashboardDefaults?: DashboardPreferences;
   activeFolderId: string | null;
   activeDashboardId: string | null;
   brandDivider?: boolean;
@@ -66,7 +70,12 @@ export type Workspace = {
   topbarDividers?: DashboardDivider[];
 };
 
+export function dashboardPreferences(state: Workspace, dashboard?: Dashboard) {
+  return { ...DEFAULT_PREFERENCES, ...state.dashboardDefaults, ...dashboard?.preferences };
+}
+
 export type Action =
+  | { type: 'set-dashboard-preference'; id: string; folderId: string | null; key: DashboardPreference; value: boolean; scope: PreferenceScope }
   | { type: 'create-catalog-app'; app: CatalogEntry }
   | { type: 'delete-catalog-app'; kind: string }
   | { type: 'move-catalog-app'; kind: string; from: CatalogSection; to: CatalogSection; insertion?: CatalogInsertion }
@@ -296,6 +305,29 @@ function releaseFolderDashboards(looseDashboards: Dashboard[], folderDashboards:
 
 export function workspaceReducer(state: Workspace, action: Action): Workspace {
   switch (action.type) {
+    case 'set-dashboard-preference': {
+      const { id, folderId, key, value, scope } = action;
+      if (!validDashboardPreferences({ [key]: value })) return state;
+      if (scope === 'page') {
+        const dashboards = dashboardGroup(state, folderId);
+        if (!dashboards?.some(dashboard => dashboard.id === id)) return state;
+        return updateDashboards(state, folderId, dashboards.map(dashboard => dashboard.id === id
+          ? { ...dashboard, preferences: { ...dashboard.preferences, [key]: value } }
+          : dashboard));
+      }
+
+      const clearOverride = (dashboard: Dashboard) => {
+        if (dashboard.preferences?.[key] === undefined) return dashboard;
+        const { [key]: _, ...otherPreferences } = dashboard.preferences;
+        return { ...dashboard, preferences: Object.keys(otherPreferences).length ? otherPreferences : undefined };
+      };
+      return {
+        ...state,
+        dashboardDefaults: { ...state.dashboardDefaults, [key]: value },
+        looseDashboards: state.looseDashboards.map(clearOverride),
+        folders: state.folders.map(folder => ({ ...folder, dashboards: folder.dashboards.map(clearOverride) })),
+      };
+    }
     case 'create-catalog-app': {
       const app = { ...action.app, name: action.app.name.trim() };
       const saved = state.catalogApps ?? [];
@@ -470,7 +502,7 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
         return marketData === current || !validMarketData(marketData) ? state : replace({ ...dashboard, marketData });
       }
       if (action.type === 'set-dashboard-panels') {
-        if (!validPanels(action.panels)) return state;
+        if (dashboardPreferences(state, dashboard).joined || !validPanels(action.panels)) return state;
         const panels = action.panels.filter(panel =>
           !panel.kind.startsWith('custom:') || state.catalogApps?.some(app => app.kind === panel.kind));
         return replace({ ...dashboard, panels });
@@ -600,8 +632,10 @@ export function parseWorkspace(value: string): Workspace | null {
       (item.generalBookmark === undefined || typeof item.generalBookmark === 'boolean') &&
       (item.separatorAfter === undefined || typeof item.separatorAfter === 'boolean') &&
       (item.panels === undefined || validPanels(item.panels)) &&
+      (item.preferences === undefined || validDashboardPreferences(item.preferences)) &&
       (item.marketData === undefined || validMarketData(item.marketData)),
     );
+    if (state.dashboardDefaults !== undefined && !validDashboardPreferences(state.dashboardDefaults)) return null;
     if (state.catalogApps !== undefined &&
       (!Array.isArray(state.catalogApps) || !state.catalogApps.every(validCatalogEntry) ||
         new Set(state.catalogApps.map(app => app.kind)).size !== state.catalogApps.length)) return null;

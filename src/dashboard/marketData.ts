@@ -55,7 +55,7 @@ export type WatchSource = { kind: 'folder' | 'list'; id: string };
 export type WatchScreen = { source?: WatchSource; condition: string };
 export type Screener = { kind: 'folder' | 'list'; id: string; direction: 'all' | 'up' | 'down' };
 export type WatchFolder = { id: string; name: string; closed?: boolean; screen?: WatchScreen };
-export type WatchList = { id: string; name: string; folderId: string | null; symbols: string[]; favorite?: boolean; columns?: WatchColumn[]; sort?: WatchSort; flag?: WatchFlag; screen?: WatchScreen; history?: Record<string, string[]> };
+export type WatchList = { id: string; name: string; folderId: string | null; symbols: string[]; favorite?: boolean; pinned?: boolean; columns?: WatchColumn[]; sort?: WatchSort; flag?: WatchFlag; screen?: WatchScreen; history?: Record<string, string[]> };
 export type MarketData = {
   folders: WatchFolder[];
   lists: WatchList[];
@@ -180,6 +180,7 @@ export function validMarketData(value: unknown): value is MarketData {
   return folderIds.size === folders.length && Array.isArray(lists) && lists.every(list =>
     validItem(list) && (list.folderId === null || folderIds.has(list.folderId)) &&
     validWatchScreen(list.screen) && (list.favorite === undefined || typeof list.favorite === 'boolean') &&
+    (list.pinned === undefined || typeof list.pinned === 'boolean') &&
     (list.columns === undefined || validColumns(list.columns)) &&
     (list.flag === undefined || WATCH_FLAG_IDS.includes(list.flag) && list.folderId === UNIVERSE_ID) &&
     (list.sort === undefined || list.sort && (list.columns ?? DEFAULT_WATCH_COLUMNS).some(column => column.id === list.sort?.id) &&
@@ -276,7 +277,7 @@ export function deleteWatchItem(data: MarketData, kind: 'folder' | 'list', id: s
   const removedIds = new Set(removed.map(list => list.id));
   const removedFlags = new Set(removed.flatMap(list => list.flag ? [list.flag] : []));
   const lists = data.lists.filter(list => !removedIds.has(list.id)).map(list =>
-    isFolder && list.folderId === id ? { ...list, folderId: null } : list);
+    isFolder && list.folderId === id ? { ...list, folderId: null, pinned: undefined } : list);
   const activeScreener = data.screener;
   const closesScreener = activeScreener && (activeScreener.kind === 'folder'
     ? isFolder && activeScreener.id === id : removedIds.has(activeScreener.id));

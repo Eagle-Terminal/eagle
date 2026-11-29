@@ -142,6 +142,7 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
       setDraftColumns(next);
       if (saved) void onEdit({ twoColumns: next });
     } },
+    new: { label: 'New', icon: '+', run: () => onNewNote?.() },
     photo: { label: 'Importar foto', icon: <svg viewBox="0 0 16 16" aria-hidden="true">
       <rect x="2" y="3" width="12" height="10" rx="1" /><path d="m3 11 3-3 2 2 2-3 3 4" />
     </svg>, run: () => photoInput.current?.click() },
@@ -150,7 +151,7 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
 
   return <>
     <div className="market-tools market-note-toolbar" role="group" aria-label="Formatação da nota">
-      {favorites.map(tool => <button key={tool} type="button" className="market-note-tool-icon" aria-label={tools[tool].label} title={tools[tool].label}
+      {favorites.filter(tool => tool !== 'new' || onNewNote).map(tool => <button key={tool} type="button" className="market-note-tool-icon" aria-label={tools[tool].label} title={tools[tool].label}
         aria-pressed={tool === 'columns' ? twoColumns : undefined} onPointerDown={event => event.preventDefault()}
         onClick={event => tools[tool].run(event.currentTarget)}>{tools[tool].icon}</button>)}
       <MoreActionsButton label="Ferramentas da nota" expanded={Boolean(toolsAnchor)}
@@ -170,18 +171,14 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
     {toolsAnchor && <ActionMenu anchor={toolsAnchor} label="Ferramentas da nota" maxHeight={320} onClose={() => setToolsAnchor(undefined)}>
       {NOTE_TOOL_GROUPS.map(({ label, tools: groupTools }) => <div key={label} role="group" aria-label={label}>
         <div className="section-heading" aria-hidden="true">{label}</div>
-        {label === 'Inserir' && onNewNote && <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
-          setToolsAnchor(undefined);
-          onNewNote();
-        }}>New</button>}
-        {groupTools.map(tool => {
+        {groupTools.filter(tool => tool !== 'new' || onNewNote).map(tool => {
           const starred = favorites.includes(tool);
           const { label, icon, run } = tools[tool];
           return <div key={tool} className="market-note-tool-row">
             <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
               run(toolsAnchor);
               setToolsAnchor(undefined);
-            }}><span className="market-note-tool-icon" aria-hidden="true">{icon}</span>{label}</button>
+            }}><span className="market-note-tool-icon" aria-hidden="true">{tool === 'new' ? undefined : icon}</span>{label}</button>
             <button type="button" role="menuitemcheckbox" tabIndex={-1} className="market-note-tool-star"
               aria-label={`Favoritar ${label}`} aria-checked={starred} title={starred ? `Desafixar ${label}` : `Favoritar ${label}`}
               onClick={() => toggleFavorite(tool)}>{starred ? '★' : '☆'}</button>
