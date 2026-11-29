@@ -227,9 +227,9 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-watch-editor textarea { width: 100%; min-height: 62px; padding: 5px; resize: vertical; background: #111; color: inherit; font: inherit; }
 
 
-.market-watch-tree { grid-column: 1; min-width: 0; overflow: auto; }
+.market-watch-tree { grid-column: 1; min-width: 0; overflow: auto; scrollbar-width: thin; }
 /* Keep the divider above the panel resize handles when the sidebar is collapsed. */
-.market-watch-divider { grid-column: 2; grid-row: 1; z-index: 3; width: 8px; justify-self: center; background: var(--gold); cursor: default; touch-action: none; }
+.market-watch-divider { grid-column: 2; grid-row: 1; z-index: 3; padding-inline: 2.5px; background: var(--gold); background-clip: content-box; cursor: default; touch-action: none; }
 .market-watch-divider:focus-visible { outline: 1px solid var(--text); outline-offset: -2px; }
 .market-watch-content { grid-column: 3; grid-row: 1; }
 .market-watch-tree > .action-form .create-fields { flex-wrap: wrap; }
