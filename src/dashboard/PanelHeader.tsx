@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { KeyboardEvent, PointerEvent } from 'react';
+import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
 import { MAX_NAME_LENGTH } from '../workspace.ts';
 
@@ -9,13 +9,14 @@ type PanelMove = {
   'aria-disabled': boolean;
 };
 
-export function PanelHeader({ title, appName, content, move, onRename, onDelete }: {
+export function PanelHeader({ title, appName, content, move, onRename, onDelete, settingsAction }: {
   title: string;
   appName: string;
   content: string;
   move: PanelMove;
   onRename: (title: string) => void;
   onDelete: () => void;
+  settingsAction?: ReactNode;
 }) {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const [settingsAnchor, setSettingsAnchor] = useState<HTMLButtonElement | null>(null);
@@ -64,7 +65,7 @@ export function PanelHeader({ title, appName, content, move, onRename, onDelete 
         Delete
       </button>
     </ActionMenu>}
-    {settingsAnchor && <PanelSettings title={title} appName={appName} onSave={onRename} onClose={() => {
+    {settingsAnchor && <PanelSettings title={title} appName={appName} onSave={onRename} action={settingsAction} onClose={() => {
       setSettingsAnchor(null);
       settingsAnchor.focus({ preventScroll: true });
     }} />}
@@ -72,11 +73,12 @@ export function PanelHeader({ title, appName, content, move, onRename, onDelete 
   </>;
 }
 
-function PanelSettings({ title, appName, onSave, onClose }: {
+function PanelSettings({ title, appName, onSave, onClose, action }: {
   title: string;
   appName: string;
   onSave: (title: string) => void;
   onClose: () => void;
+  action?: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -123,6 +125,7 @@ function PanelSettings({ title, appName, onSave, onClose }: {
         <button type="submit" className="create-submit">Save</button>
         <button type="button" className="create-submit" onClick={dismiss}>Cancel</button>
       </div>
+      {action && <div className="panel-settings-action">{action}</div>}
     </form>
   </dialog>;
 }

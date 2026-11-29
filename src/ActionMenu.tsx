@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { ButtonHTMLAttributes, KeyboardEvent, ReactNode, RefObject } from 'react';
 
-export type MenuAnchor<T extends HTMLElement = HTMLButtonElement> = {
-  anchor: T;
+export type MenuAnchor = {
+  anchor: HTMLButtonElement;
   point?: { x: number; y: number };
 };
 
@@ -37,7 +37,7 @@ export function MoreActionsButton({ label, expanded, onClick }: {
 
 const menuButtons = 'button:not(:disabled)';
 
-export function ActionMenu({ anchor, point, alignEnd, menuRef, label, onClose, children, dialog = false }: MenuAnchor<HTMLElement> & {
+export function ActionMenu({ anchor, point, alignEnd, menuRef, label, onClose, children, dialog = false }: MenuAnchor & {
   alignEnd?: boolean;
   dialog?: boolean;
   menuRef?: RefObject<HTMLDivElement | null>;

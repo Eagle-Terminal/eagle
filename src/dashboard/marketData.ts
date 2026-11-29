@@ -59,7 +59,6 @@ export type MarketData = {
   flags?: Record<string, WatchFlag>;
   hasWatchlistPages?: true;
   hasUniverseDefaults?: true;
-  treeWidth?: number;
   treeCollapsed?: boolean;
   treeOnRight?: boolean;
   watchDate?: string;
@@ -153,7 +152,7 @@ function validColumns(columns: WatchColumn[]) {
 
 export function validMarketData(value: unknown): value is MarketData {
   if (!value || typeof value !== 'object') return false;
-  const { folders, lists, notes, listId, symbol, screener, flags, hasWatchlistPages, hasUniverseDefaults, treeWidth, treeCollapsed, treeOnRight, watchDate } = value as MarketData;
+  const { folders, lists, notes, listId, symbol, screener, flags, hasWatchlistPages, hasUniverseDefaults, treeCollapsed, treeOnRight, watchDate } = value as MarketData;
   const validItem = (item: WatchFolder | WatchList) => item && typeof item.id === 'string' && item.id.length > 0 &&
     typeof item.name === 'string' && item.name.trim().length > 0 && item.name.length <= 80;
   if (!Array.isArray(folders) || !folders.every(folder =>
@@ -177,7 +176,6 @@ export function validMarketData(value: unknown): value is MarketData {
       Object.entries(flags).every(([ticker, flag]) => validTicker(ticker) && WATCH_FLAG_IDS.includes(flag))) &&
     (hasWatchlistPages === undefined || hasWatchlistPages === true) &&
     (hasUniverseDefaults === undefined || hasUniverseDefaults === true) &&
-    (treeWidth === undefined || Number.isInteger(treeWidth) && treeWidth >= 125 && treeWidth <= 720) &&
     (watchDate === undefined || validWatchDate(watchDate)) &&
     (treeCollapsed === undefined || typeof treeCollapsed === 'boolean') &&
     (treeOnRight === undefined || typeof treeOnRight === 'boolean') &&

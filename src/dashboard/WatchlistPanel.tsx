@@ -1,5 +1,4 @@
 import { Fragment, useEffect, useId, useState } from 'react';
-import type { CSSProperties } from 'react';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
 import { normalizeSearch } from './SearchField.tsx';
 import { WatchSearch } from './WatchSearch.tsx';
@@ -7,7 +6,7 @@ import type { WatchSearchResult } from './WatchSearch.tsx';
 import { WatchlistTable } from './WatchlistTable.tsx';
 import { DEMO_STOCKS, marketStock, moveWatchItem, validTicker, sortWatchSymbols, deleteWatchItem, duplicateWatchItem, watchLocalDate } from './marketData.ts';
 import { DeleteForm } from '../WorkspaceForms.tsx';
-import { MAX_WATCH_TREE_WIDTH, WatchlistDivider } from './WatchlistDivider.tsx';
+import { WatchlistDivider } from './WatchlistDivider.tsx';
 import type { DropSide, MarketData, Screener, WatchFolder, WatchList } from './marketData.ts';
 import type { UpdateMarket } from './MarketPanels.tsx';
 import { useWatchDrag } from './watchDrag.ts';
@@ -21,10 +20,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
 }) {
   const symbolOptionsId = useId();
   const sidebarId = useId();
-  const [widthPreview, setWidthPreview] = useState<number>();
-  const width = widthPreview ?? (data.treeCollapsed ? 0 : Math.min(data.treeWidth ?? MAX_WATCH_TREE_WIDTH, MAX_WATCH_TREE_WIDTH));
-  const onRight = data.treeOnRight === true;
-  const collapsed = width === 0;
+  const collapsed = data.treeCollapsed === true;
   const [treeQuery, setTreeQuery] = useState('');
   const [assetQuery, setAssetQuery] = useState('');
   const [menu, setMenu] = useState<Menu | null>(null);
@@ -168,19 +164,14 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
     </div>;
   }
 
-  function saveSidebar(next: number) {
-    setWidthPreview(next);
-    if (next === 0) {
+  function toggleSidebar() {
+    if (!collapsed) {
       setMenu(null);
       setEditor(null);
       setSharing(null);
       setDeleting(null);
     }
-    void update(current => ({
-      ...current,
-      treeCollapsed: next === 0,
-      treeWidth: next || current.treeWidth,
-    })).finally(() => setWidthPreview(preview => preview === next ? undefined : preview));
+    void update(current => ({ ...current, treeCollapsed: !current.treeCollapsed }));
   }
 
   function setDirection(direction: Screener['direction']) {
@@ -194,7 +185,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
     }} update={update} onShare={target => { setSharing(target); setEditor(null); }} />;
 
   return <div className="market-watchlist" data-watch-drag={treeDrag.source ? true : undefined}
-    data-tree-right={onRight || undefined} style={{ '--watch-sidebar-width': `${width}px` } as CSSProperties}>
+    data-tree-right={data.treeOnRight || undefined} data-tree-collapsed={collapsed || undefined}>
     <aside id={sidebarId} className="market-watch-tree" aria-label="Pastas e watchlists" hidden={collapsed}>
       <WatchSearch label="Buscar watchlists" value={treeQuery} onChange={setTreeQuery} results={treeResults}>
         <button className="market-compact-button market-plus" type="button" aria-label="Criar pasta ou watchlist" aria-haspopup="menu"
@@ -264,8 +255,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
         </>}
       </ActionMenu>}
     </aside>
-    <WatchlistDivider sidebarId={sidebarId} width={width} onRight={onRight}
-      onPreview={setWidthPreview} onSave={saveSidebar} />
+    <WatchlistDivider sidebarId={sidebarId} collapsed={collapsed} onToggle={toggleSidebar} />
     <div className="market-watch-content">
       <WatchSearch label="Buscar ativos" value={assetQuery} onChange={setAssetQuery} results={assetResults}>
         <button className="market-compact-button market-plus" type="button" aria-label="Adicionar ativo" aria-expanded={adding}
@@ -295,7 +285,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
         <button type="submit" disabled={!validTicker(ticker.trim())}>Adicionar</button>
       </form>}
       <WatchlistTable key={list?.id ?? 'empty'} list={list} symbols={symbols} historical={historical} flags={historical ? undefined : data.flags} selected={symbol} selectSymbol={selectSymbol}
-        update={update} onRight={onRight} rowDragEnabled={!historical && !screener} emptyMessage={historical && list && !datedSymbols ? 'Sem histórico salvo para esta data.' :
+        update={update} rowDragEnabled={!historical && !screener} emptyMessage={historical && list && !datedSymbols ? 'Sem histórico salvo para esta data.' :
           assetFilter || screener ? 'Nenhum ativo encontrado.' :
           list ? 'Esta watchlist está vazia.' : 'Crie uma watchlist para adicionar ativos.'} />
     </div>
