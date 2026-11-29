@@ -371,6 +371,7 @@ test('Markets opens its four-panel layout and restoration preserves changes to i
   const migrated = parseWorkspace(JSON.stringify(legacy))!;
   const opened = reduce(migrated, { type: 'select-folder', id: folder.id });
   assert.equal(opened.activeDashboardId, MARKETS_DASHBOARD_ID);
+  assert.equal(reduce(opened, { type: 'toggle-dashboard', folderId: folder.id, id: MARKETS_DASHBOARD_ID, scope: 'folder' }), opened);
   const dashboards = allDashboards(opened).filter(item => item.folderId === folder.id);
   assert.deepEqual(dashboards.map(item => item.name), ['Markets (2)', 'Markets']);
   assert.deepEqual(dashboards[0].panels?.map(({ kind, x, y }) => [kind, x, y]), [
@@ -399,5 +400,7 @@ test('the old untouched Watchlist starter set becomes Favorites and custom lists
   const customized = { ...legacy, lists: [...legacy.lists, { ...favorites, id: 'new', name: 'Pesquisa' }] };
   assert.deepEqual(restore(customized), { ...customized, hasUniverseDefaults: true, lists: [...customized.lists, ...DEMO_MARKET.lists.slice(1)] });
   const removed = { ...DEMO_MARKET, lists: DEMO_MARKET.lists.filter(item => item.name !== 'Nasdaq') };
-  assert.deepEqual(restore(removed), removed);
+  const restored = restore(removed)!;
+  assert.equal(restored.lists.at(-1)?.name, 'Nasdaq');
+  assert.deepEqual(restored.lists.slice(0, -1), removed.lists);
 });

@@ -159,7 +159,7 @@ export function keepWorkspaceView(saved: Workspace, current: Workspace): Workspa
 export function visibleDashboards(state: Workspace, dashboards = allDashboards(state)) {
   const folderId = state.activeFolderId;
   const scope = folderId === null ? 'general' : 'folder';
-  const pinned = dashboards.filter(item => (folderId === null || item.folderId === folderId) && (dashboardIsPinned(item, scope) || (folderId !== null && item.id === MARKETS_DASHBOARD_ID && item.id === state.activeDashboardId)));
+  const pinned = dashboards.filter(item => (folderId === null || item.folderId === folderId) && dashboardIsPinned(item, scope));
   const order = (item: LocatedDashboard) => item[dashboardPinFields(item.folderId, scope).order] ?? 0;
   // Pins saved before ordering keep their list order ahead of newly recorded pins.
   pinned.sort((a, b) => order(a) - order(b));
@@ -172,7 +172,7 @@ export function visibleDashboards(state: Workspace, dashboards = allDashboards(s
 }
 
 export function dashboardIsPinned(dashboard: LocatedDashboard, scope: 'general' | 'folder') {
-  return dashboard[dashboardPinFields(dashboard.folderId, scope).flag] === true;
+  return (dashboard.id === MARKETS_DASHBOARD_ID && scope === 'folder') || dashboard[dashboardPinFields(dashboard.folderId, scope).flag] === true;
 }
 
 function dashboardPinFields(folderId: string | null, scope: 'general' | 'folder') {
@@ -509,6 +509,7 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
         return replace({ ...dashboard, flag: action.flag });
       }
       if (action.type === 'toggle-dashboard') {
+        if (dashboard.id === MARKETS_DASHBOARD_ID) return state;
         if (action.scope === 'folder' && action.folderId === null) return state;
         const { flag, order } = dashboardPinFields(action.folderId, action.scope);
         if (dashboard[flag]) {

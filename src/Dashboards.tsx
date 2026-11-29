@@ -3,7 +3,7 @@ import type { RefObject } from 'react';
 import { FlagIcon, FlagPalette, PinIcon } from './dashboard/MarketFlags.tsx';
 import { ActionMenu, MoreActionsButton } from './ActionMenu.tsx';
 import { DeleteForm, NameForm } from './WorkspaceForms.tsx';
-import { dashboardIsPinned, hasName, isFixedDashboard } from './workspace.ts';
+import { dashboardIsPinned, hasName, isFixedDashboard, MARKETS_DASHBOARD_ID } from './workspace.ts';
 import type { Folder, LocatedDashboard, Workspace } from './workspace.ts';
 import type { ApplyAction } from './useWorkspace.ts';
 
@@ -79,8 +79,9 @@ function DashboardList({ state, dashboards, apply, sectionButton }: {
     const current = state.activeDashboardId === item.id;
     const target = { folderId: item.folderId, id: item.id };
     const scope = scopeFor(item);
-    const pinned = dashboardIsPinned(item, scope);
-    const pinLabel = pinned ? `Unpin ${item.name} from the toolbar` : `Pin ${item.name} to the toolbar`;
+    const fixedPin = item.id === MARKETS_DASHBOARD_ID;
+    const pinned = fixedPin || dashboardIsPinned(item, scope);
+    const pinLabel = fixedPin ? item.name + ' is always pinned' : pinned ? `Unpin ${item.name} from the toolbar` : `Pin ${item.name} to the toolbar`;
     const editable = !isFixedDashboard(item.id);
     const active = editable && control?.id === item.id ? control : null;
     const menuOpen = active?.action === 'menu';
@@ -98,7 +99,7 @@ function DashboardList({ state, dashboards, apply, sectionButton }: {
         <button type="button" className="market-flag-button dashboard-flag-button" data-flag={item.flag}
           aria-label={'Flag ' + item.name} aria-haspopup="menu" aria-expanded={flagOpen}
           onClick={event => setFlagMenu(flagOpen ? undefined : { id: item.id, anchor: event.currentTarget })}><FlagIcon /></button>
-        <button type="button" className="pin-button dashboard-pin" aria-label={pinLabel} aria-pressed={pinned}
+        <button type="button" className="pin-button dashboard-pin" aria-label={pinLabel} aria-pressed={pinned} aria-disabled={fixedPin || undefined}
           title={`${pinLabel} (${scope === 'folder' ? 'folder' : 'all dashboards'})`} onClick={() => apply({ type: 'toggle-dashboard', ...target, scope })}><PinIcon /></button>
         {editable && <MoreActionsButton label={`Options for ${item.name}`} expanded={menuOpen}
           onClick={event => setControl(menuOpen ? null : { id: item.id, action: 'menu', anchor: event.currentTarget })} />}

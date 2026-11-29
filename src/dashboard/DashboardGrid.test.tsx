@@ -544,7 +544,7 @@ describe('grade do dashboard no Eagle', () => {
     await click(keylessButton('Pop up', byLabel('Actions for Notes', grid)));
     await click(keylessButton('Open in separate window', byLabel('Pop up Notes', grid)));
     const external = byLabel('Notes', popupDocument);
-    await click(keylessButton('General', external));
+    await createNoteItem(external, 'New general');
     await enterValue(byLabel('Note title', external), 'Note from separate window');
     await click(byLabel('Return Notes to dashboard', external));
     assert.match(byLabel('All notes', byLabel('Notes', grid)).textContent!, /Note from separate window/);
@@ -636,12 +636,19 @@ describe('painéis de Markets', () => {
     assert.equal(byLabel('Metrics', grid).querySelector('footer'), null);
     assert.match(byLabel('Chart', grid).textContent!, /ORBX · Chart coming soon/);
     const notesPanel = byLabel('Notes', grid);
+    await click(byLabel('Search notes', notesPanel));
+    const noteSearch = byLabel('Note title search', notesPanel);
+    await enterValue(noteSearch, 'check');
+    assert.match(byLabel('All notes', notesPanel).textContent!, /Checklist/);
+    assert.doesNotMatch(byLabel('All notes', notesPanel).textContent!, /Tale of tape/);
+    await enterValue(noteSearch, '');
+    await key(noteSearch, 'Escape');
     assert.equal(notesPanel.querySelector('[contenteditable]'), null);
     await click(keylessButton('Current', notesPanel));
     const note = byLabel('Notes for this asset', grid);
     note.textContent = 'Nota de teste';
     await dispatch(note, new window.Event('input', { bubbles: true }));
-    for (const name of ['All', 'Current', 'General', 'Tale of tape', 'Checklist']) assert.ok(keylessButton(name, notesPanel));
+    for (const name of ['All', 'Current', 'Tale of tape', 'Checklist']) assert.ok(keylessButton(name, notesPanel));
     await enterValue(byLabel('Note title', notesPanel), 'Nota de abertura');
     await click(keylessButton('All', notesPanel));
     assert.equal(notesPanel.querySelector('[contenteditable]'), null);
@@ -651,7 +658,7 @@ describe('painéis de Markets', () => {
     await dispatch(noteFavorite, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     await click(keylessButton('Delete', byLabel('Favorite options', notesPanel)));
     assert.doesNotMatch(byLabel('Favorites', notesPanel).textContent!, /Nota de abertura/);
-    await click(keylessButton('New folder', notesPanel));
+    await createNoteItem(notesPanel, 'New folder');
     await enterValue(byLabel('Note folder name', notesPanel), 'Pesquisa de notas');
     await click(keylessButton('Save', byLabel('New note folder', notesPanel)));
     await click(byLabel('Note options ORBX · Nota de abertura', notesPanel));
@@ -693,7 +700,7 @@ describe('painéis de Markets', () => {
     await click(byLabel('Folder options Pesquisa', notesPanel));
     await click(keylessButton('Add to Favorites', byLabel('Folder options', notesPanel)));
     assert.match(byLabel('Favorites', notesPanel).textContent!, /📁Pesquisa/);
-    await click(keylessButton('New folder', notesPanel));
+    await createNoteItem(notesPanel, 'New folder');
     await enterValue(byLabel('Note folder name', notesPanel), 'Arquivo');
     await click(keylessButton('Save', byLabel('New note folder', notesPanel)));
     await click(byLabel('Folder options Pesquisa', notesPanel));
@@ -725,10 +732,18 @@ describe('painéis de Markets', () => {
     await key(searchMetrics, 'Escape');
     await click(keylessButton('Customize', fundamentals));
     const groups = byLabel('Customize Metrics', fundamentals);
-    const results = groups.querySelector('[role="group"][aria-label="Results"]')!;
-    await click(results.querySelector('button')!);
+    const growth = byLabel('Growth and profitability', groups).querySelector('button')!;
+    assert.equal(growth.getAttribute('aria-expanded'), 'true');
+    await click(growth);
+    await key(byLabel('Search metrics', groups), 'Escape');
+    await click(keylessButton('Customize', fundamentals));
+    assert.equal(byLabel('Growth and profitability', fundamentals).querySelector('button')?.getAttribute('aria-expanded'), 'false');
+    const results = byLabel('Customize Metrics', fundamentals).querySelector('[role="group"][aria-label="Results"]')!;
+    assert.equal(results.querySelector('button')?.getAttribute('aria-expanded'), 'true');
+    assert.equal([...results.querySelectorAll('button')].some(button => button.textContent === 'Annual'), false);
+    await click(keylessButton('Results table', results));
     await click(keylessButton('Annual', results));
-    assert.ok(byLabel('Annual results', fundamentals));
+    assert.equal(byLabel('Annual results', fundamentals).querySelectorAll('tbody tr').length, 8);
     await click(keylessButton('Quarter', results));
     const quarterlyResults = byLabel('Quarterly results', fundamentals);
     const estimates = quarterlyResults.querySelectorAll('tr[data-estimated]');
@@ -736,7 +751,7 @@ describe('painéis de Markets', () => {
     assert.equal(estimates[0].querySelector('abbr')?.textContent, 'E');
     assert.ok(quarterlyResults.querySelector('td[data-trend="up"]'));
     assert.ok(estimates[0].querySelector('td[data-trend="down"]'));
-    await key(byLabel('Search metrics', groups), 'Escape');
+    await key(byLabel('Search metrics', fundamentals), 'Escape');
 
     assert.ok(keylessButton('Favorites', grid));
     for (const name of ['S&P500', 'Nasdaq', 'Dow Jones']) assert.equal(byLabel(`0 assets in ${name}`, grid).textContent, '0');
@@ -767,11 +782,15 @@ describe('painéis de Markets', () => {
     await moveWatchElement(research, universe, -10, -10);
     await moveWatchElement(favorites, research, 10, 10);
     assert.deepEqual([...grid.querySelectorAll('.market-tree-name')].map(item => item.lastChild?.textContent), [
-      'Pesquisa', 'Novas ideias', 'Favorites', 'Universe', 'S&P500', 'Nasdaq', 'Dow Jones', 'My watchlists',
+      'Pesquisa', 'Novas ideias', 'Favorites', 'Universe', 'S&P500', 'Nasdaq', 'Dow Jones', 'Sectors', 'Indices', 'After hours', 'Dividendos', 'Fundamentos', 'My watchlists',
     ]);
     await click(keylessButton('Favorites', grid));
     await click(byLabel('Add column', grid));
-    await click(keylessButton('EPS', grid));
+    const columnMenu = grid.querySelector('[role=menu][aria-label="Add column"]')!;
+    const columnSearch = byLabel('Search columns', columnMenu);
+    await enterValue(columnSearch, 'EPS');
+    assert.equal(columnMenu.querySelectorAll('[role="group"]').length, 1);
+    await click(keylessButton('EPS', columnMenu));
     const table = byLabel('Watchlist assets', grid);
     const eps = table.querySelector('thead [data-column="EPS"]')!;
     const ticker = table.querySelector('thead [data-column="Ticker"]')!;
@@ -969,9 +988,9 @@ describe('painéis de Markets', () => {
     await click(restoredDivider);
     assert.equal(restoredSide.hidden, false);
     await click(byLabel('Options for Universe', restored));
-    await click(keylessButton('Delete folder', byLabel('Watchlist options', restored)));
-    await click(keylessButton('Delete', byLabel('Confirm deletion of Universe', restored)));
-    assert.ok(!restoredSide.textContent?.includes('Universe'));
+    assert.doesNotMatch(byLabel('Watchlist options', restored).textContent!, /Delete folder/);
+    await click(byLabel('Options for Universe', restored));
+    assert.ok(keylessButton('Universe', restoredSide));
     assert.ok(keylessButton('Favorites', restoredSide));
     await click(byLabel('Options for Favorites', restored));
     await click(keylessButton('Delete watchlist', byLabel('Watchlist options', restored)));
@@ -980,9 +999,9 @@ describe('painéis de Markets', () => {
     const saved = JSON.parse(localStorage.getItem(storageKey)!);
     const prefs = saved.folders.find((item: { name: string }) => item.name === 'Markets').dashboards[0].marketData;
     assert.equal(prefs.treeOnRight, true);
-    assert.deepEqual(prefs.folders.map((item: { name: string }) => item.name), ['My watchlists']);
+    assert.deepEqual(prefs.folders.map((item: { name: string }) => item.name), ['Universe', 'My watchlists']);
     assert.deepEqual(prefs.lists.map((list: { name: string; folderId: string | null }) => [list.name, list.folderId]),
-      [['S&P500', null], ['Nasdaq', null], ['Dow Jones', null]]);
+      DEMO_MARKET.lists.slice(1).map(list => [list.name, list.folderId]));
   });
 
   it('duplica listas e copia os filhos de uma pasta sem alterar os originais', async () => {
@@ -1049,7 +1068,7 @@ describe('painéis de Markets', () => {
     await click(keylessButton('Specific date', notes.querySelector('[role="menu"][aria-label="Note period"]')!));
     const today = (byLabel('Note date', notes) as HTMLInputElement).value;
     assert.notEqual(today, '');
-    await click(keylessButton('General', notes));
+    await createNoteItem(notes, 'New general');
     const title = byLabel('Note title', notes) as HTMLInputElement;
     assert.equal(title.placeholder, 'Title');
     assert.equal(notes.querySelector('.market-note-heading strong'), null);
@@ -1259,4 +1278,9 @@ async function moveWatchElement(source: Element, target: Element, x: number, y: 
 async function chooseNoteDate(notes: Element) {
   await click(byLabel('Note period', notes));
   await click(keylessButton('Specific date', notes.querySelector('[role="menu"][aria-label="Note period"]')!));
+}
+
+async function createNoteItem(notes: Element, label: 'New folder' | 'New general') {
+  await click(keylessButton('New', byLabel('Note filters', notes)));
+  await click(keylessButton(label, byLabel('New note or folder', notes)));
 }

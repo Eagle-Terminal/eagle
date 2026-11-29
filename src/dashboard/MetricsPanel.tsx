@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { ActionMenu } from '../ActionMenu.tsx';
 import type { UpdateMarket } from './marketData.ts';
 import { marketStock } from './marketData.ts';
+import { METRIC_GROUPS, MetricGroup } from './MetricGroups.tsx';
 import { normalizeSearch, SearchField } from './SearchField.tsx';
 
 const metrics = [
@@ -12,13 +13,8 @@ const metrics = [
 ];
 const resultsLabel = 'Quarterly results';
 const metricLabel = (label: string) => label === 'Resultados trimestrais' ? resultsLabel : label;
-const metricGroups = [
-  { name: 'Results', fields: [resultsLabel] },
-  { name: 'Ratings and relative strength', fields: metrics[0].slice(0, 8) },
-  { name: 'Shares and dividends', fields: metrics[0].slice(8) },
-  { name: 'Growth and profitability', fields: metrics[1].slice(0, 7) },
-  { name: 'Balance sheet and valuation', fields: metrics[1].slice(7) },
-];
+const groupFields = [[resultsLabel], metrics[0].slice(0, 8), metrics[0].slice(8), metrics[1].slice(0, 7), metrics[1].slice(7)];
+const metricGroups = METRIC_GROUPS.map((name, index) => ({ name, fields: groupFields[index] }));
 const quarterly = [
   { period: 'Q4 2024', epsChange: 24, salesChange: 17.6 },
   { period: 'Q1 2025', epsChange: 16.8, salesChange: 15.4 },
@@ -31,11 +27,7 @@ const quarterly = [
   { period: 'Q4 2026', epsChange: -35.3, salesChange: -11.7, estimated: true },
   { period: 'Q1 2027', epsChange: -14.1, salesChange: 4.7, estimated: true },
 ];
-const annually = [
-  { period: '2025', epsChange: 13, salesChange: 9 },
-  { period: '2024', epsChange: 12, salesChange: 8 },
-  { period: '2023', epsChange: 11, salesChange: 7 },
-];
+
 const number = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const growth = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1, signDisplay: 'exceptZero' });
 
@@ -44,14 +36,16 @@ function GrowthCell({ change }: { change?: number }) {
   return <td data-trend={trend}>{change === undefined ? '—' : growth.format(change / 100)}</td>;
 }
 
-export function MetricsPanel({ symbol, hidden, annual, update }: { symbol: string | null; hidden: string[]; annual: boolean; update: UpdateMarket }) {
+export function MetricsPanel({ symbol, hidden, annual, closedGroups, update }: { symbol: string | null; hidden: string[]; annual: boolean; closedGroups: readonly string[]; update: UpdateMarket }) {
   const [customize, setCustomize] = useState<{ anchor: HTMLButtonElement; maxHeight: number } | null>(null);
   const [query, setQuery] = useState('');
   const search = normalizeSearch(query);
   const hiddenFields = hidden.map(metricLabel);
-  const [openGroups, setOpenGroups] = useState<string[]>([]);
+  const [resultsOpen, setResultsOpen] = useState(false);
+  const lastYear = new Date().getFullYear() - 1;
+  const annually = Array.from({ length: 8 }, (_, index) => ({ period: String(lastYear - index), epsChange: 13 - index, salesChange: 9 - index }));
   const shownGroups = metricGroups.map(group => ({ ...group, fields: normalizeSearch(group.name).includes(search)
-    ? group.fields : group.fields.filter(label => normalizeSearch(label).includes(search)) })).filter(group => group.fields.length);
+    ? group.fields : group.fields.filter(label => normalizeSearch(label === resultsLabel ? 'Results table ' + label : label).includes(search)) })).filter(group => group.fields.length);
   const stock = symbol ? marketStock(symbol) : undefined;
   const values = stock ? [
     [stock.rating, stock.rating - 4, stock.rating + 3, stock.rating - 6, stock.rating - 8, stock.rating + 1, 'B', 'A',
@@ -66,7 +60,7 @@ export function MetricsPanel({ symbol, hidden, annual, update }: { symbol: strin
           const anchor = event.currentTarget;
           const panelHeight = anchor.closest('.grid-panel')?.getBoundingClientRect().height || 320;
           setQuery('');
-          setOpenGroups([]);
+          setResultsOpen(false);
           setCustomize(customize ? null : { anchor, maxHeight: Math.max(36, Math.round(panelHeight / 2)) });
         }}>Customize</button>
       <CompanyProfile key={symbol} symbol={symbol} />
@@ -75,24 +69,34 @@ export function MetricsPanel({ symbol, hidden, annual, update }: { symbol: strin
       pinnedHeader={<SearchField label="Search metrics" value={query} onChange={setQuery} />}>
       {!shownGroups.length && <p className="empty-list">No metrics found.</p>}
       {shownGroups.map(({ name, fields }) => {
-        const expanded = Boolean(search) || openGroups.includes(name);
-        return <div key={name} role="group" aria-label={name}>
-          <div className="section-heading apps-section-heading"><button type="button" role="menuitem" tabIndex={-1} aria-expanded={expanded}
-            onClick={() => {
-              if (search) { setQuery(''); setOpenGroups([name]); }
-              else setOpenGroups(current => expanded ? current.filter(id => id !== name) : [...current, name]);
-            }}>{name}<span aria-hidden="true">{expanded ? '▾' : '▸'}</span></button></div>
-          {expanded && fields.map(label => <button key={label} type="button" role="menuitemcheckbox"
-            aria-checked={!hiddenFields.includes(label)} tabIndex={-1} onClick={() => void update(current => {
-              const saved = (current.hiddenFundamentals ?? []).map(metricLabel);
-              const hiddenFundamentals = saved.includes(label) ? saved.filter(item => item !== label) : [...saved, label];
-              return { ...current, hiddenFundamentals };
-            })}>{label === resultsLabel ? 'Results table' : label}</button>)}
-          {expanded && name === 'Results' && [false, true].map(yearly => <button key={String(yearly)} type="button" role="menuitemradio"
-            aria-checked={annual === yearly} tabIndex={-1} onClick={() => void update(current => ({ ...current, metricsAnnual: yearly }))}>
-            {yearly ? 'Annual' : 'Quarter'}
-          </button>)}
-        </div>;
+        const expanded = Boolean(search) || !closedGroups.includes(name);
+        return <MetricGroup key={name} name={name} expanded={expanded} toggle={() => {
+          if (search) setQuery('');
+          else void update(current => {
+            const saved = current.closedMetricGroups ?? [];
+            return { ...current, closedMetricGroups: saved.includes(name) ? saved.filter(group => group !== name) : [...saved, name] };
+          });
+        }}>
+          {fields.map(label => label === resultsLabel
+            ? <button key={label} type="button" role="menuitem" tabIndex={-1} aria-expanded={resultsOpen}
+                onClick={() => setResultsOpen(open => !open)}>Results table</button>
+            : <button key={label} type="button" role="menuitemcheckbox" aria-checked={!hiddenFields.includes(label)}
+                tabIndex={-1} onClick={() => void update(current => {
+                  const saved = (current.hiddenFundamentals ?? []).map(metricLabel);
+                  return { ...current, hiddenFundamentals: saved.includes(label) ? saved.filter(item => item !== label) : [...saved, label] };
+                })}>{label}</button>)}
+          {resultsOpen && fields.includes(resultsLabel) && <div className="metric-result-options">
+            {[false, true].map(yearly => <button key={String(yearly)} type="button" role="menuitemradio" tabIndex={-1}
+              aria-checked={!hiddenFields.includes(resultsLabel) && annual === yearly} onClick={() => void update(current => ({
+                ...current, metricsAnnual: yearly,
+                hiddenFundamentals: current.hiddenFundamentals?.map(metricLabel).filter(label => label !== resultsLabel),
+              }))}>{yearly ? 'Annual' : 'Quarter'}</button>)}
+            {!hiddenFields.includes(resultsLabel) && <button type="button" role="menuitem" tabIndex={-1}
+              onClick={() => void update(current => ({
+                ...current, hiddenFundamentals: [...new Set([...(current.hiddenFundamentals ?? []).map(metricLabel), resultsLabel])],
+              }))}>Hide results table</button>}
+          </div>}
+        </MetricGroup>;
       })}
     </ActionMenu>}
     {!hiddenFields.includes(resultsLabel) && <table className="market-quarterly" aria-label={annual ? 'Annual results' : resultsLabel}>
@@ -101,7 +105,7 @@ export function MetricsPanel({ symbol, hidden, annual, update }: { symbol: strin
         const estimated = 'estimated' in result && result.estimated === true;
         const factor = annual ? 4 : 1;
         return <tr key={period} data-estimated={estimated || undefined}>
-          <td>{stock ? <>{period}{estimated && <> <abbr title="Estimate">E</abbr></>}</> : '—'}</td>
+          <td>{stock || annual ? <>{period}{estimated && <> <abbr title="Estimate">E</abbr></>}</> : '—'}</td>
           <td>{stock ? number.format((stock.rating / 30 - index * 0.16) * factor) : '—'}</td>
           <GrowthCell change={stock ? epsChange : undefined} />
           <td>{stock ? number.format((4.5 - index * 0.18) * factor) : '—'}</td>

@@ -56,7 +56,21 @@ const UNIVERSE_DEFAULTS: WatchList[] = [
   { id: 'universe-sp500', name: 'S&P500', folderId: UNIVERSE_ID, symbols: [] },
   { id: 'universe-nasdaq', name: 'Nasdaq', folderId: UNIVERSE_ID, symbols: [] },
   { id: 'universe-dow-jones', name: 'Dow Jones', folderId: UNIVERSE_ID, symbols: [] },
+  { id: 'universe-sectors', name: 'Sectors', folderId: UNIVERSE_ID, symbols: [] },
+  { id: 'universe-indices', name: 'Indices', folderId: UNIVERSE_ID, symbols: [] },
+  { id: 'universe-after-hours', name: 'After hours', folderId: UNIVERSE_ID, symbols: [] },
+  { id: 'universe-dividends', name: 'Dividendos', folderId: UNIVERSE_ID, symbols: [] },
+  { id: 'universe-fundamentals', name: 'Fundamentos', folderId: UNIVERSE_ID, symbols: [] },
 ];
+export function isFixedWatchlist(list: WatchList) {
+  return UNIVERSE_DEFAULTS.some(item => item.id === list.id ||
+    list.folderId === UNIVERSE_ID && item.name.toLowerCase() === list.name.trim().toLowerCase());
+}
+
+export function canDeleteWatchItem(data: MarketData, kind: 'folder' | 'list', id: string) {
+  return kind === 'folder' ? id !== UNIVERSE_ID : !data.lists.some(list => list.id === id && isFixedWatchlist(list));
+}
+
 const MY_WATCHLISTS: WatchFolder = { id: 'my-watchlists', name: 'My watchlists' };
 export const WATCH_COLUMN_IDS = Object.keys(WATCH_COLUMNS) as WatchColumnId[];
 export const DEFAULT_WATCH_COLUMNS: WatchColumn[] = WATCH_COLUMN_IDS.slice(0, 12).map(id => ({ id }));
@@ -77,6 +91,7 @@ export type MarketData = {
   favoriteNoteTools?: NoteToolId[];
   hiddenFundamentals?: string[];
   metricsAnnual?: boolean;
+  closedMetricGroups?: string[];
   listId?: string;
   symbol?: string;
   screener?: Screener;
@@ -121,11 +136,14 @@ export function updateLegacyMarket(data: MarketData): MarketData {
     data = { ...data, lists: [{ ...favorites, name: 'Favorites' }] };
   }
 
-  if (data.hasUniverseDefaults) return data;
-  const defaults = data.folders.some(folder => folder.id === UNIVERSE_ID) ? UNIVERSE_DEFAULTS.filter(candidate =>
-    !data.lists.some(list => list.id === candidate.id || list.folderId === UNIVERSE_ID &&
-      list.name.trim().toLowerCase() === candidate.name.toLowerCase())) : [];
-  return { ...data, hasUniverseDefaults: true, lists: [...data.lists, ...defaults] };
+  const folders = data.folders.some(folder => folder.id === UNIVERSE_ID)
+    ? data.folders : [{ id: UNIVERSE_ID, name: 'Universe' }, ...data.folders];
+  const lists = data.lists.map(list => UNIVERSE_DEFAULTS.some(item => item.id === list.id) && list.folderId !== UNIVERSE_ID
+    ? { ...list, folderId: UNIVERSE_ID } : list);
+  const defaults = UNIVERSE_DEFAULTS.filter(candidate => !lists.some(list => list.id === candidate.id ||
+    list.folderId === UNIVERSE_ID && list.name.trim().toLowerCase() === candidate.name.toLowerCase()));
+  if (data.hasUniverseDefaults && folders === data.folders && !defaults.length && lists.every((list, index) => list === data.lists[index])) return data;
+  return { ...data, folders, hasUniverseDefaults: true, lists: [...lists, ...defaults] };
 }
 
 export type DropSide = 'before' | 'after';
@@ -186,7 +204,7 @@ function validColumns(columns: WatchColumn[]) {
 
 export function validMarketData(value: unknown): value is MarketData {
   if (!value || typeof value !== 'object') return false;
-  const { folders, lists, customWatchMetrics, watchMetrics, notes, noteBook, favoriteNoteTools, hiddenFundamentals, metricsAnnual, listId, symbol, screener, flags, pinnedWatchSymbols, hasWatchlistPages, hasUniverseDefaults, treeCollapsed, treeOnRight, searchAllAssets, watchDate } = value as MarketData;
+  const { folders, lists, customWatchMetrics, watchMetrics, notes, noteBook, favoriteNoteTools, hiddenFundamentals, metricsAnnual, closedMetricGroups, listId, symbol, screener, flags, pinnedWatchSymbols, hasWatchlistPages, hasUniverseDefaults, treeCollapsed, treeOnRight, searchAllAssets, watchDate } = value as MarketData;
   const validItem = (item: WatchFolder | WatchList) => item && typeof item.id === 'string' && item.id.length > 0 &&
     typeof item.name === 'string' && item.name.trim().length > 0 && item.name.length <= 80;
   if (!Array.isArray(folders) || !folders.every(folder =>
@@ -225,6 +243,7 @@ export function validMarketData(value: unknown): value is MarketData {
     (noteBook === undefined || validNoteBook(noteBook, validWatchDate, flag => WATCH_FLAG_IDS.includes(flag))) &&
     (favoriteNoteTools === undefined || Array.isArray(favoriteNoteTools) && favoriteNoteTools.length <= NOTE_TOOL_IDS.length &&
       favoriteNoteTools.every(id => NOTE_TOOL_IDS.includes(id)) && new Set(favoriteNoteTools).size === favoriteNoteTools.length) &&
+    (closedMetricGroups === undefined || Array.isArray(closedMetricGroups) && closedMetricGroups.length <= 5 && closedMetricGroups.every(group => typeof group === 'string')) &&
     (metricsAnnual === undefined || typeof metricsAnnual === 'boolean') &&
     (hiddenFundamentals === undefined || Array.isArray(hiddenFundamentals) && hiddenFundamentals.length <= 30 &&
       hiddenFundamentals.every(label => typeof label === 'string' && label.length <= 80)) &&
@@ -285,6 +304,7 @@ export function sortWatchSymbols(symbols: string[], sort?: WatchSort, valueOf = 
 }
 
 export function deleteWatchItem(data: MarketData, kind: 'folder' | 'list', id: string): MarketData {
+  if (!canDeleteWatchItem(data, kind, id)) return data;
   const isFolder = kind === 'folder';
   if (!(isFolder ? data.folders : data.lists).some(item => item.id === id)) return data;
   // Ordinary lists outlive their folder. A color list and its flags form one collection.

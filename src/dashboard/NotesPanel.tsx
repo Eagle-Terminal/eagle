@@ -5,7 +5,7 @@ import type { MenuAnchor } from '../ActionMenu.tsx';
 import { DeleteForm } from '../WorkspaceForms.tsx';
 import type { DropSide, MarketData, WatchFlag, UpdateMarket } from './marketData.ts';
 import { moveWatchItem, watchLocalDate, WATCH_FLAGS } from './marketData.ts';
-import { normalizeSearch } from './SearchField.tsx';
+import { normalizeSearch, SearchField } from './SearchField.tsx';
 import { canMoveNoteFolder, isExampleNote, noteTicker, readNoteBook } from './marketNotes.ts';
 import type { MarketNote, NoteBook, NoteFolder } from './marketNotes.ts';
 import { useWatchDrag } from './watchDrag.ts';
@@ -52,6 +52,9 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
   const [generalId, setGeneralId] = useState<string>();
   const [currentNote, setCurrentNote] = useState<{ ticker: string; id: string }>();
   const [openedSavedNote, setOpenedSavedNote] = useState(false);
+  const [newAnchor, setNewAnchor] = useState<HTMLButtonElement>();
+  const [searchAnchor, setSearchAnchor] = useState<HTMLButtonElement>();
+  const [query, setQuery] = useState('');
   const [createFolderAnchor, setCreateFolderAnchor] = useState<HTMLButtonElement>();
   const today = watchLocalDate();
   const [date, setDate] = useState(today);
@@ -70,10 +73,11 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
   const activeId = activeView === 'all' ? null : activeView === 'current' ? currentId ?? symbol : activeView === 'new-general' ? generalId : activeView;
   const activeTicker = activeView === 'current' ? symbol ?? undefined : activeId ? noteTicker(activeId, book.entries[activeId]) : undefined;
   const rangeStart = period ? periodStart(period) : undefined;
+  const titleQuery = normalizeSearch(query);
   const noteRows = entries.filter(([id, note]) => {
     const day = note.createdOn ?? (isExampleNote(id) ? today : undefined);
     const matchesDate = rangeStart ? day !== undefined && day >= rangeStart && day <= today : !date || day === date;
-    return matchesDate && (!folder || note.folderId === folder) && (!flagFilter || note.flag === flagFilter) &&
+    return normalizeSearch(nameOf(id, note)).includes(titleQuery) && matchesDate && (!folder || note.folderId === folder) && (!flagFilter || note.flag === flagFilter) &&
       (scope === 'all' || Boolean(noteTicker(id, note)) === (scope === 'asset'));
   }).sort(([, first], [, second]) => Number(Boolean(second.pinned)) - Number(Boolean(first.pinned)));
   const menuFlag = flagMenu?.id ? book.entries[flagMenu.id]?.flag : flagFilter;
@@ -184,7 +188,7 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
   }
 
   const shortcuts: { id: string; name: string; kind?: ItemKind }[] = [
-    { id: 'all', name: 'All' }, { id: 'current', name: 'Current' }, { id: 'new-general', name: 'General' },
+    { id: 'all', name: 'All' }, { id: 'current', name: 'Current' },
     ...entries.filter(([, note]) => note.favorite).map(([id, note]) => ({ id, name: nameOf(id, note), kind: 'note' as const })),
     ...book.folders.filter(item => item.favorite).map(item => ({ id: item.id, name: item.name, kind: 'folder' as const })),
   ];
@@ -199,7 +203,6 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
             title={id === 'current' ? 'Current asset' : name} aria-pressed={selected}
             {...(kind ? contextMenuHandlers(anchor => setFavoriteMenu({ ...anchor, id, kind })) : {})}
             onClick={() => {
-              if (id === 'new-general' && !generalId) setGeneralId(`note-${crypto.randomUUID()}`);
               if (id === 'current') setOpenedSavedNote(false);
               setFolder(kind === 'folder' ? id : undefined);
               openNote(kind === 'folder' ? 'all' : id, false);
@@ -209,6 +212,11 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
     </div>
     {activeView === 'all' && <>
       <div className="market-tools market-note-filters" role="group" aria-label="Note filters">
+        <button type="button" className="market-note-search-button" aria-label="Search notes" title="Search notes"
+          aria-pressed={Boolean(query)} aria-haspopup="dialog" aria-expanded={Boolean(searchAnchor)}
+          onClick={event => setSearchAnchor(searchAnchor ? undefined : event.currentTarget)}>
+          <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><circle cx="7" cy="7" r="4" /><path d="m10 10 4 4" /></svg>
+        </button>
         <div className="market-note-period">
           {!period && <input type="date" aria-label="Note date" title="Filter by note date" value={date}
             onChange={event => setDate(event.target.value)} />}
@@ -220,8 +228,8 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
           onClick={event => setFlagMenu(flagMenu && !flagMenu.id ? undefined : { anchor: event.currentTarget })}>
           {flagFilter ? WATCH_FLAGS[flagFilter].label : scopes.find(([id]) => id === scope)?.[1]}
         </button>
-        <button type="button" aria-haspopup="dialog" aria-expanded={Boolean(createFolderAnchor)}
-          onClick={event => setCreateFolderAnchor(createFolderAnchor ? undefined : event.currentTarget)}>New folder</button>
+        <button type="button" aria-haspopup="menu" aria-expanded={Boolean(newAnchor || createFolderAnchor)}
+          onClick={event => { setCreateFolderAnchor(undefined); setNewAnchor(newAnchor ? undefined : event.currentTarget); }}>New</button>
       </div>
       {!!book.folders.length && <div className="market-note-folders" aria-label="Note folders">{renderFolders()}</div>}
       {drag.source && <div className="market-note-drop-root"
@@ -255,6 +263,20 @@ export function NotesPanel({ data, symbol, selectSymbol, update }: {
         const favorites = current.favoriteNoteTools ?? [];
         return { ...current, favoriteNoteTools: favorites.includes(tool) ? favorites.filter(id => id !== tool) : [...favorites, tool] };
       })} onEdit={fields => changeNote(activeId, activeTicker ? { ...fields, ticker: activeTicker } : fields)} />}
+    {searchAnchor && <ActionMenu anchor={searchAnchor} label="Search note titles" dialog onClose={() => setSearchAnchor(undefined)}>
+      <SearchField label="Note title search" value={query} onChange={setQuery} />
+    </ActionMenu>}
+    {newAnchor && <ActionMenu anchor={newAnchor} alignEnd label="New note or folder" onClose={() => setNewAnchor(undefined)}>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+        setCreateFolderAnchor(newAnchor);
+        setNewAnchor(undefined);
+      }}>New folder</button>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+        setGeneralId('note-' + crypto.randomUUID());
+        setView('new-general');
+        setNewAnchor(undefined);
+      }}>New general</button>
+    </ActionMenu>}
     {createFolderAnchor && <ActionMenu anchor={createFolderAnchor} alignEnd dialog label="New note folder" onClose={() => setCreateFolderAnchor(undefined)}>
       <NoteFolderForm label="Note folder name" onCancel={() => setCreateFolderAnchor(undefined)} onSubmit={saveFolderName} />
     </ActionMenu>}

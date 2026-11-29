@@ -6,6 +6,8 @@ import {
 } from './marketData.ts';
 import type { MarketData, WatchColumn, WatchColumnId, WatchList, WatchSort, UpdateMarket } from './marketData.ts';
 import { useWatchDrag } from './watchDrag.ts';
+import { METRIC_GROUPS, MetricGroup } from './MetricGroups.tsx';
+import { normalizeSearch, SearchField } from './SearchField.tsx';
 import { FlagIcon, FlagPalette, PinIcon } from './MarketFlags.tsx';
 import { compileWatchFormula } from './watchFormula.ts';
 import { WatchlistScrollbar } from './WatchlistScrollbar.tsx';
@@ -13,6 +15,14 @@ import { WatchlistScrollbar } from './WatchlistScrollbar.tsx';
 const percent = new Intl.NumberFormat('pt-BR', { style: 'percent', minimumFractionDigits: 2, signDisplay: 'exceptZero' });
 type ColumnAppearance = Pick<WatchColumn, 'label' | 'coloredText' | 'coloredBackground' | 'showBoolean' | 'formula' | 'booleanFormula' | 'formulaMode'>;
 type ColumnMenu = { mode: 'sort' | 'edit'; id: WatchColumnId; anchor: HTMLButtonElement; point?: { x: number; y: number } };
+const columnGroups: { name: string; ids: readonly WatchColumnId[] }[] = [
+  { name: 'Asset', ids: ['Ticker', 'Theme'] },
+  { name: METRIC_GROUPS[0], ids: ['EPS'] },
+  { name: METRIC_GROUPS[1], ids: ['RS Stocks 1D', 'RS Composite 1D', 'RS EPS 1D'] },
+  { name: METRIC_GROUPS[2], ids: ['Dividend Yield'] },
+  { name: METRIC_GROUPS[4], ids: ['Market Cap'] },
+  { name: 'Price and volume', ids: ['Barras 1D', 'Barras 1W', '%D', '%WTD', 'ADR vs LOD', 'ATR21E', 'ATR50S'] },
+];
 const defaultColumnLabel = (id: WatchColumnId) => id.replace(/^Barras /, 'Bars ');
 const columnWidth = (width: number) => Math.min(MAX_WATCH_COLUMN_WIDTH, Math.max(MIN_WATCH_COLUMN_WIDTH, Math.round(width)));
 
@@ -34,12 +44,17 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   const [columnMenu, setColumnMenu] = useState<ColumnMenu | null>(null);
   const [editing, setEditing] = useState<Pick<ColumnMenu, 'id' | 'anchor'> | null>(null);
   const [flagMenu, setFlagMenu] = useState<{ symbol: string; anchor: HTMLButtonElement } | null>(null);
+  const [columnQuery, setColumnQuery] = useState('');
+  const [closedColumnGroups, setClosedColumnGroups] = useState<string[]>([]);
   const [chooseColumn, setChooseColumn] = useState<HTMLButtonElement | null>(null);
   const [preview, setPreview] = useState<{ id: WatchColumnId; width: number } | null>(null);
   const resizing = useRef<{ id: WatchColumnId; x: number; width: number } | null>(null);
   const columns = list?.columns ?? DEFAULT_WATCH_COLUMNS;
   const widthOf = (id: WatchColumnId, saved?: number) => preview?.id === id ? preview.width : saved ?? WATCH_COLUMNS[id];
   const available = WATCH_COLUMN_IDS.filter(id => !columns.some(column => column.id === id));
+  const columnSearch = normalizeSearch(columnQuery);
+  const columnResults = columnGroups.map(({ name, ids }) => ({ name, ids: ids.filter(id => available.includes(id) &&
+    normalizeSearch(name + ' ' + defaultColumnLabel(id)).includes(columnSearch)) })).filter(group => group.ids.length);
   const flagIndex = Math.max(0, columns.findIndex(column => column.id === 'Ticker'));
   const slots = [...columns.slice(0, flagIndex), { id: 'Flag' } as const, ...columns.slice(flagIndex)];
   const width = columns.reduce((sum, column) => sum + widthOf(column.id, column.width), 72);
@@ -142,7 +157,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
         <th className="market-column-add" scope="col">
           <button type="button" className="market-compact-button market-plus" aria-label="Add column" title="Add column"
             aria-haspopup="menu" aria-expanded={chooseColumn !== null} disabled={!list || !available.length}
-            onClick={event => setChooseColumn(chooseColumn ? null : event.currentTarget)}>+</button>
+            onClick={event => { setColumnQuery(''); setChooseColumn(chooseColumn ? null : event.currentTarget); }}>+</button>
         </th>
       </tr></thead>
       <tbody>{symbols.map(symbol => {
@@ -239,14 +254,22 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
       {flags?.[flagMenu.symbol] && <button type="button" role="menuitem" tabIndex={-1}
         onClick={() => { void update(current => setWatchFlag(current, flagMenu.symbol, undefined)); setFlagMenu(null); }}>Clear color</button>}
     </ActionMenu>}
-    {chooseColumn && <ActionMenu anchor={chooseColumn} alignEnd label="Add column" onClose={() => setChooseColumn(null)}>
-      {available.map(id => <button key={id} type="button" role="menuitem" tabIndex={-1} onClick={() => {
-        changeList(item => {
-          const columns = item.columns ?? DEFAULT_WATCH_COLUMNS;
-          return columns.some(column => column.id === id) ? item : { ...item, columns: [...columns, { id }] };
-        });
-        setChooseColumn(null);
-      }}>{defaultColumnLabel(id)}</button>)}
+    {chooseColumn && <ActionMenu anchor={chooseColumn} alignEnd label="Add column" maxHeight={280}
+      onClose={() => setChooseColumn(null)} pinnedHeader={<SearchField label="Search columns" value={columnQuery} onChange={setColumnQuery} />}>
+      {!columnResults.length && <p className="empty-list">No columns found.</p>}
+      {columnResults.map(({ name, ids }) => <MetricGroup key={name} name={name}
+        expanded={Boolean(columnSearch) || !closedColumnGroups.includes(name)} toggle={() => {
+          if (columnSearch) setColumnQuery('');
+          else setClosedColumnGroups(current => current.includes(name) ? current.filter(group => group !== name) : [...current, name]);
+        }}>
+        {ids.map(id => <button key={id} type="button" role="menuitem" tabIndex={-1} onClick={() => {
+          changeList(item => {
+            const saved = item.columns ?? DEFAULT_WATCH_COLUMNS;
+            return saved.some(column => column.id === id) ? item : { ...item, columns: [...saved, { id }] };
+          });
+          setChooseColumn(null);
+        }}>{defaultColumnLabel(id)}</button>)}
+      </MetricGroup>)}
     </ActionMenu>}
     </div>
     <WatchlistScrollbar viewport={viewport} contentWidth={width} />

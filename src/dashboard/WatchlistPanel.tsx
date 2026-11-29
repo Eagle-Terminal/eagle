@@ -4,7 +4,7 @@ import { normalizeSearch } from './SearchField.tsx';
 import { WatchSearch } from './WatchSearch.tsx';
 import type { WatchSearchResult } from './WatchSearch.tsx';
 import { WatchlistTable } from './WatchlistTable.tsx';
-import { DEMO_STOCKS, marketStock, moveWatchItem, validTicker, sortWatchSymbols, deleteWatchItem, duplicateWatchItem, watchLocalDate, isNumericWatchColumn, watchSymbolsFor, watchColumnValue, watchValue, canUseWatchSource } from './marketData.ts';
+import { DEMO_STOCKS, marketStock, moveWatchItem, validTicker, sortWatchSymbols, deleteWatchItem, duplicateWatchItem, watchLocalDate, isNumericWatchColumn, watchSymbolsFor, watchColumnValue, watchValue, canUseWatchSource, isFixedWatchlist, canDeleteWatchItem } from './marketData.ts';
 import { DeleteForm } from '../WorkspaceForms.tsx';
 import { WatchScreener } from './WatchScreener.tsx';
 import { PinIcon } from './MarketFlags.tsx';
@@ -17,8 +17,8 @@ type AnchoredItem = ExistingItem & { anchor: HTMLButtonElement };
 type Editor = AnchoredItem | { kind: 'folder' | 'list'; item?: undefined; anchor: HTMLButtonElement };
 type Menu = { type: 'new'; anchor: HTMLButtonElement } | { type: 'item'; target: ExistingItem; anchor: HTMLButtonElement };
 
-export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
-  data: MarketData; symbol: string | null; selectSymbol: (symbol: string) => void; update: UpdateMarket;
+export function WatchlistPanel({ data, symbol, selectSymbol, update, floating = false }: {
+  data: MarketData; symbol: string | null; selectSymbol: (symbol: string) => void; update: UpdateMarket; floating?: boolean;
 }) {
   const symbolOptionsId = useId();
   const sidebarId = useId();
@@ -148,7 +148,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
   function moveList(id: string, folderId: string | null, target?: string, side: DropSide = 'after') {
     void update(current => {
       const source = current.lists.find(item => item.id === id);
-      if (!source || (source.flag && folderId !== source.folderId) || (folderId !== null && !current.folders.some(item => item.id === folderId)) ||
+      if (!source || ((source.flag || isFixedWatchlist(source)) && folderId !== source.folderId) || (folderId !== null && !current.folders.some(item => item.id === folderId)) ||
           (target && !current.lists.some(item => item.id === target && item.folderId === folderId))) return current;
       if (current.lists.some(item => item.id !== id && item.folderId === folderId &&
           normalizeSearch(item.name) === normalizeSearch(source.name))) return current;
@@ -276,10 +276,11 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
             setMenu(null);
           }}>Screener</button>
           <div role="separator" className="watch-menu-separator" />
-          <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
-            setEditor({ ...menu.target, anchor: menu.anchor });
-            setMenu(null);
-          }}>Edit</button>
+          {(menu.target.kind === 'folder' || !isFixedWatchlist(menu.target.item)) &&
+            <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+              setEditor({ ...menu.target, anchor: menu.anchor });
+              setMenu(null);
+            }}>Edit</button>}
           <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
             const { kind, item } = menu.target;
             void update(current => duplicateWatchItem(current, kind, item.id));
@@ -287,12 +288,12 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
             setMenu(null);
           }}>Duplicate</button>
           <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setSharing({ ...menu.target, anchor: menu.anchor }); setMenu(null); }}>Share</button>
-          <button type="button" role="menuitem" tabIndex={-1} className="menu-delete" onClick={() => {
+          {canDeleteWatchItem(data, menu.target.kind, menu.target.item.id) && <button type="button" role="menuitem" tabIndex={-1} className="menu-delete" onClick={() => {
             setEditor(null);
             setSharing(null);
             setDeleting({ ...menu.target, anchor: menu.anchor });
             setMenu(null);
-          }}>{menu.target.kind === 'folder' ? 'Delete folder' : 'Delete watchlist'}</button>
+          }}>{menu.target.kind === 'folder' ? 'Delete folder' : 'Delete watchlist'}</button>}
         </>}
       </ActionMenu>}
     </aside>
@@ -311,14 +312,14 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
         </div>}>
         <button className="market-compact-button market-plus" type="button" aria-label="Add asset" aria-expanded={adding}
           disabled={historical || !list || !!list.flag || screenedView} onClick={() => setAdding(!adding)}>+</button>
-        <input className="market-watch-date" type="date" aria-label="Watchlist date"
+        {!floating && <input className="market-watch-date" type="date" aria-label="Watchlist date"
           value={date} max={today} onChange={event => {
             const selectedDate = event.target.value;
             if (selectedDate && selectedDate > today) return;
             setAdding(false);
             setAssetQuery('');
             void update(current => ({ ...current, watchDate: selectedDate && selectedDate !== today ? selectedDate : undefined }));
-          }} />
+          }} />}
         <button className="market-compact-button" type="button" aria-label="Previous asset" disabled={index <= 0} onClick={() => selectSymbol(orderedSymbols[index - 1])}><WatchArrow direction="left" /></button>
         <button className="market-compact-button" type="button" aria-label="Next asset" disabled={index >= symbols.length - 1}
           onClick={() => selectSymbol(orderedSymbols[index + 1])}><WatchArrow direction="right" /></button>
