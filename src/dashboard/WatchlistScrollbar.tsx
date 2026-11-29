@@ -69,10 +69,10 @@ export function WatchlistScrollbar({ viewport, contentWidth }: {
 
   if (!hasOverflow) return null;
   return <div ref={bar} className="market-watch-scrollbar" style={{ '--watch-thumb-width': `${100 * scroll.visibleRatio}%` } as CSSProperties}>
-    <button type="button" aria-label="Rolar colunas para a esquerda" disabled={scroll.left <= 0} onClick={() => step(-1)}>
+    <button type="button" aria-label="Scroll columns left" disabled={scroll.left <= 0} onClick={() => step(-1)}>
       <svg width="5" height="6" viewBox="0 0 5 6" aria-hidden="true"><path d="M5 0 0 3l5 3Z" fill="currentColor" /></svg>
     </button>
-    <input type="range" aria-label="Rolagem horizontal das colunas" min={0} max={scroll.max} value={scroll.left}
+    <input type="range" aria-label="Horizontal column scroll" min={0} max={scroll.max} value={scroll.left}
       onPointerDown={event => {
         const element = viewport.current;
         if (!element || event.button !== 0) return;
@@ -100,7 +100,7 @@ export function WatchlistScrollbar({ viewport, contentWidth }: {
         const element = viewport.current;
         if (element) scrollTo(element, event.currentTarget.valueAsNumber);
       }} />
-    <button type="button" aria-label="Rolar colunas para a direita" disabled={scroll.left >= scroll.max - 0.5} onClick={() => step(1)}>
+    <button type="button" aria-label="Scroll columns right" disabled={scroll.left >= scroll.max - 0.5} onClick={() => step(1)}>
       <svg width="5" height="6" viewBox="0 0 5 6" aria-hidden="true"><path d="M0 0l5 3-5 3Z" fill="currentColor" /></svg>
     </button>
   </div>;

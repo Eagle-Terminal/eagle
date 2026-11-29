@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { DragEvent, FormEvent } from 'react';
 import { ActionMenu, MoreActionsButton, SettingsIcon } from '../ActionMenu.tsx';
+import { FlagIcon } from './MarketFlags.tsx';
 import { SearchField, normalizeSearch } from './SearchField.tsx';
 import { DeleteForm } from '../WorkspaceForms.tsx';
 import { MAX_NAME_LENGTH } from '../workspace.ts';
@@ -161,6 +162,8 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
             {open && matches.map(app => {
               const active = control?.kind === app.kind && control.section === section ? control : null;
               const menuOpen = active?.action === 'menu';
+              const favorite = preferences?.favorites?.includes(app.kind) ?? false;
+              const originalSection = preferences?.sections?.[app.kind] ?? app.section;
               return <Fragment key={app.kind}>
                 <div className="dashboard-row"
                   data-catalog-insertion={target?.insertion?.kind === app.kind ? target.insertion.side : undefined}
@@ -172,6 +175,11 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
                       setControl(null);
                       onDragStart(event, app);
                     }} onDragEnd={endDrag}>{app.name}</button>
+                  <button type="button" className="market-flag-button dashboard-flag-button apps-favorite-flag"
+                    aria-label={favorite ? 'Remove ' + app.name + ' from Favorites' : 'Add ' + app.name + ' to Favorites'}
+                    aria-pressed={favorite} title={favorite ? 'Remove from Favorites' : 'Add to Favorites'}
+                    onClick={() => void onMove(app.kind, favorite ? 'FAVORITES' : originalSection,
+                      favorite ? originalSection : 'FAVORITES')}><FlagIcon /></button>
                   {app.kind.startsWith('custom:') && <MoreActionsButton label={`Opções de ${app.name}`} expanded={menuOpen}
                     onClick={event => setControl(menuOpen ? null : { kind: app.kind, section, action: 'menu', anchor: event.currentTarget })} />}
                 </div>

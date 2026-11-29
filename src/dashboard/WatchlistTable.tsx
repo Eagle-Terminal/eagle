@@ -14,6 +14,7 @@ import { WatchlistScrollbar } from './WatchlistScrollbar.tsx';
 const percent = new Intl.NumberFormat('pt-BR', { style: 'percent', minimumFractionDigits: 2, signDisplay: 'exceptZero' });
 type ColumnAppearance = Pick<WatchColumn, 'label' | 'coloredText' | 'coloredBackground' | 'showBoolean' | 'formula' | 'booleanFormula' | 'formulaMode'>;
 type ColumnMenu = { mode: 'sort' | 'edit'; id: WatchColumnId; anchor: HTMLButtonElement; point?: { x: number; y: number } };
+const defaultColumnLabel = (id: WatchColumnId) => id.replace(/^Barras /, 'Bars ');
 const columnWidth = (width: number) => Math.min(MAX_WATCH_COLUMN_WIDTH, Math.max(MIN_WATCH_COLUMN_WIDTH, Math.round(width)));
 
 export function WatchlistTable({ list, data, symbols, flags, pinned, historical, selected, selectSymbol, update, rowDragEnabled, emptyMessage }: {
@@ -92,12 +93,12 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
 
   return <>
     <div ref={viewport} className="market-watch-table" data-watch-drag={drag.source ? true : undefined}>
-    <table aria-label="Ativos da Watchlist" style={{ width, minWidth: width }}>
+    <table aria-label="Watchlist assets" style={{ width, minWidth: width }}>
       <colgroup>{slots.map(column => <col key={column.id} style={{ width: column.id === 'Flag' ? 44 : widthOf(column.id, column.width) }} />)}
         <col style={{ width: 28 }} />
       </colgroup>
       <thead><tr>{slots.map(column => {
-        if (column.id === 'Flag') return <th key="flag" scope="col" aria-label="Pin e bandeira" />;
+        if (column.id === 'Flag') return <th key="flag" scope="col" aria-label="Pin and flag" />;
         const { id, width: saved, label } = column;
         const numeric = isNumericWatchColumn(id);
         const sortDirection = activeSort?.id === id ? activeSort.direction : undefined;
@@ -112,7 +113,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
           {...drag.drop(`column:${id}`, source => source.kind === 'column' && source.id !== id, (source, side) =>
             changeList(item => ({ ...item, columns: moveWatchItem(item.columns ?? DEFAULT_WATCH_COLUMNS, value => value.id,
               source.id, id, side === 'before' ? 'before' : 'after') })), 'horizontal')}>
-          <button type="button" className="market-column-label" title={label ?? id} disabled={!list} aria-haspopup={numeric ? undefined : 'menu'}
+          <button type="button" className="market-column-label" title={label ?? defaultColumnLabel(id)} disabled={!list} aria-haspopup={numeric ? undefined : 'menu'}
             aria-expanded={numeric ? undefined : columnMenu?.id === id} {...(list ? drag.drag('column', id) : {})}
             onKeyDown={list ? contextMenuHandlers(({ anchor }) => {
               setEditing(null);
@@ -126,10 +127,10 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
               } else setColumnMenu(columnMenu?.id === id && columnMenu.mode === 'sort' ? null :
                 { mode: 'sort', id, anchor: event.currentTarget });
             }}>
-            {label ?? id}{sortDirection && !(id === 'Ticker' && sortDirection === 'alphabetical') && <span className="market-column-sort-mark" data-descending={sortDirection === 'descending' || undefined} aria-hidden="true" />}
+            {label ?? defaultColumnLabel(id)}{sortDirection && !(id === 'Ticker' && sortDirection === 'alphabetical') && <span className="market-column-sort-mark" data-descending={sortDirection === 'descending' || undefined} aria-hidden="true" />}
           </button>
-          {list && <button className="market-column-resize" type="button" aria-label={`Redimensionar coluna ${id}`}
-            title={`Redimensionar coluna ${id}`} onPointerDown={event => startResize(event, id, widthOf(id, saved))}
+          {list && <button className="market-column-resize" type="button" aria-label={`Resize column ${defaultColumnLabel(id)}`}
+            title={`Resize column ${defaultColumnLabel(id)}`} onPointerDown={event => startResize(event, id, widthOf(id, saved))}
             onPointerMove={event => handleResize(event, 'move')} onPointerUp={event => handleResize(event, 'save')}
             onPointerCancel={event => handleResize(event, 'cancel')} onLostPointerCapture={event => handleResize(event, 'cancel')}
             onKeyDown={event => {
@@ -140,7 +141,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
         </th>;
       })}
         <th className="market-column-add" scope="col">
-          <button type="button" className="market-compact-button market-plus" aria-label="Adicionar coluna" title="Adicionar coluna"
+          <button type="button" className="market-compact-button market-plus" aria-label="Add column" title="Add column"
             aria-haspopup="menu" aria-expanded={chooseColumn !== null} disabled={!list || !available.length}
             onClick={event => setChooseColumn(chooseColumn ? null : event.currentTarget)}>+</button>
         </th>
@@ -155,7 +156,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
           {slots.map(column => {
             const { id } = column;
             if (id === 'Flag') return <td key="flag" className="market-flag-cell"><div className="market-watch-row-actions">
-              <button type="button" className="pin-button" aria-label={`Fixar ${symbol}`} aria-pressed={pinned.has(symbol)} onClick={event => {
+              <button type="button" className="pin-button" aria-label={`Pin ${symbol}`} aria-pressed={pinned.has(symbol)} onClick={event => {
                 event.stopPropagation();
                 void update(current => {
                   const saved = current.pinnedWatchSymbols ?? [];
@@ -163,16 +164,16 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
                 });
               }}><PinIcon /></button><button type="button"
               className="market-flag-button" disabled={historical} data-flag={flags?.[symbol]} aria-haspopup="menu" aria-expanded={flagMenu?.symbol === symbol}
-              aria-label={`Bandeira de ${symbol}${flags?.[symbol] ? `, ${WATCH_FLAGS[flags[symbol]].label}` : ''}`}
+              aria-label={`Flag ${symbol}${flags?.[symbol] ? `, ${WATCH_FLAGS[flags[symbol]].label}` : ''}`}
               onClick={event => { event.stopPropagation(); setFlagMenu(flagMenu?.symbol === symbol ? null : { symbol, anchor: event.currentTarget }); }}>
               <FlagIcon />
             </button></div></td>;
             const rule = !historical && column.showBoolean && column.booleanFormula;
             const outcome = rule ? watchFormulaValue(data, symbol, rule) : undefined;
             const booleanField = rule ? <strong className="market-boolean-mark" data-pass={typeof outcome === 'boolean' ? outcome : undefined}
-              aria-label={outcome === true ? 'Passou' : outcome === false ? 'Não passou' : 'Sem dados'}>{outcome === true ? '✓' : outcome === false ? '✕' : '—'}</strong>
+              aria-label={outcome === true ? 'Passed' : outcome === false ? 'Failed' : 'No data'}>{outcome === true ? '✓' : outcome === false ? '✕' : '—'}</strong>
               : !historical && rowDragEnabled && column.showBoolean && <select className="market-column-boolean" draggable={false}
-              aria-label={`${column.label ?? id}: true/false para ${symbol}`}
+              aria-label={`${column.label ?? defaultColumnLabel(id)}: true/false for ${symbol}`}
               value={column.booleanValues?.[symbol] === undefined ? '' : String(column.booleanValues[symbol])}
               onClick={event => event.stopPropagation()} onChange={event => {
                 const value = event.target.value;
@@ -201,7 +202,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
       })}</tbody>
     </table>
     {!symbols.length && <p className="market-table-empty">{emptyMessage}</p>}
-    {editing && editedColumn && <ActionMenu anchor={editing.anchor} alignEnd dialog label="Configurações da coluna"
+    {editing && editedColumn && <ActionMenu anchor={editing.anchor} alignEnd dialog label="Column settings"
       onClose={() => setEditing(null)}>
       <ColumnEditor key={editedColumn.id} column={editedColumn} onClose={() => {
         setEditing(null);
@@ -213,40 +214,40 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
       }} />
     </ActionMenu>}
     {columnMenu?.mode === 'sort' && menuColumn && <ActionMenu key="sort" anchor={columnMenu.anchor} alignEnd
-      label="Ordenar coluna" onClose={() => setColumnMenu(null)}>
+      label="Sort column" onClose={() => setColumnMenu(null)}>
       <button type="button" role="menuitemradio" aria-checked={activeSort?.id === menuColumn.id && activeSort.direction === 'ascending'}
-        tabIndex={-1} onClick={() => { setSort(menuColumn.id, 'ascending'); setColumnMenu(null); }}>Ordem crescente</button>
+        tabIndex={-1} onClick={() => { setSort(menuColumn.id, 'ascending'); setColumnMenu(null); }}>Ascending</button>
       <button type="button" role="menuitemradio" aria-checked={activeSort?.id === menuColumn.id && activeSort.direction === 'descending'}
-        tabIndex={-1} onClick={() => { setSort(menuColumn.id, 'descending'); setColumnMenu(null); }}>Ordem decrescente</button>
+        tabIndex={-1} onClick={() => { setSort(menuColumn.id, 'descending'); setColumnMenu(null); }}>Descending</button>
       <button type="button" role="menuitemradio" aria-checked={activeSort?.id === menuColumn.id && activeSort.direction === 'alphabetical'} tabIndex={-1}
-        onClick={() => { setSort(menuColumn.id, 'alphabetical'); setColumnMenu(null); }}>Ordem alfabética</button>
+        onClick={() => { setSort(menuColumn.id, 'alphabetical'); setColumnMenu(null); }}>Alphabetical</button>
     </ActionMenu>}
     {columnMenu?.mode === 'edit' && menuColumn && <ActionMenu key="edit" anchor={columnMenu.anchor} point={columnMenu.point} alignEnd
-      label="Opções da coluna" onClose={() => setColumnMenu(null)}>
+      label="Column options" onClose={() => setColumnMenu(null)}>
       <button type="button" role="menuitem" tabIndex={-1}
-        onClick={() => { setEditing({ id: menuColumn.id, anchor: columnMenu.anchor }); setColumnMenu(null); }}>Editar coluna</button>
+        onClick={() => { setEditing({ id: menuColumn.id, anchor: columnMenu.anchor }); setColumnMenu(null); }}>Edit column</button>
       <button type="button" role="menuitem" tabIndex={-1} className="menu-delete" disabled={columns.length === 1} onClick={() => {
         changeList(item => ({ ...item, columns: (item.columns ?? DEFAULT_WATCH_COLUMNS).filter(column => column.id !== menuColumn.id),
           sort: item.sort?.id === menuColumn.id ? undefined : item.sort }));
         setColumnMenu(null);
-      }}>Excluir coluna</button>
+      }}>Delete column</button>
     </ActionMenu>}
-    {flagMenu && <ActionMenu anchor={flagMenu.anchor} alignEnd label="Cores da bandeira" onClose={() => setFlagMenu(null)}>
+    {flagMenu && <ActionMenu anchor={flagMenu.anchor} alignEnd label="Flag colors" onClose={() => setFlagMenu(null)}>
       <FlagPalette value={flags?.[flagMenu.symbol]} onSelect={flag => {
         void update(current => setWatchFlag(current, flagMenu.symbol, flag));
         setFlagMenu(null);
       }} />
       {flags?.[flagMenu.symbol] && <button type="button" role="menuitem" tabIndex={-1}
-        onClick={() => { void update(current => setWatchFlag(current, flagMenu.symbol, undefined)); setFlagMenu(null); }}>Remover cor</button>}
+        onClick={() => { void update(current => setWatchFlag(current, flagMenu.symbol, undefined)); setFlagMenu(null); }}>Clear color</button>}
     </ActionMenu>}
-    {chooseColumn && <ActionMenu anchor={chooseColumn} alignEnd label="Adicionar coluna" onClose={() => setChooseColumn(null)}>
+    {chooseColumn && <ActionMenu anchor={chooseColumn} alignEnd label="Add column" onClose={() => setChooseColumn(null)}>
       {available.map(id => <button key={id} type="button" role="menuitem" tabIndex={-1} onClick={() => {
         changeList(item => {
           const columns = item.columns ?? DEFAULT_WATCH_COLUMNS;
           return columns.some(column => column.id === id) ? item : { ...item, columns: [...columns, { id }] };
         });
         setChooseColumn(null);
-      }}>{id}</button>)}
+      }}>{defaultColumnLabel(id)}</button>)}
     </ActionMenu>}
     </div>
     <WatchlistScrollbar viewport={viewport} contentWidth={width} />
@@ -254,7 +255,8 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
 }
 
 function ColumnEditor({ column, onSave, onClose }: { column: WatchColumn; onSave: (appearance: ColumnAppearance) => void; onClose: () => void }) {
-  const [name, setName] = useState(column.label ?? column.id);
+  const defaultName = defaultColumnLabel(column.id);
+  const [name, setName] = useState(column.label ?? defaultName);
   const [text, setText] = useState(coloredText(column));
   const [background, setBackground] = useState(coloredBackground(column));
   const [showBoolean, setShowBoolean] = useState(column.showBoolean ?? false);
@@ -262,32 +264,32 @@ function ColumnEditor({ column, onSave, onClose }: { column: WatchColumn; onSave
   const [formulaMode, setFormulaMode] = useState(column.formulaMode ?? 'calculation');
   const [booleanFormula, setBooleanFormula] = useState(column.booleanFormula ?? '');
   const invalid = [formula, showBoolean ? booleanFormula : ''].some(value => value.trim() && !compileWatchFormula(value));
-  return <form className="market-popup-editor market-column-editor" aria-label="Editar coluna" onSubmit={event => {
+  return <form className="market-popup-editor market-column-editor" aria-label="Edit column" onSubmit={event => {
     event.preventDefault();
-    const label = name.trim() === column.id ? undefined : name.trim() || undefined;
+    const label = name.trim() === defaultName ? undefined : name.trim() || undefined;
     if (invalid) return;
     const appearance = { label, showBoolean, formula: formula.trim() || undefined, formulaMode,
       booleanFormula: showBoolean ? booleanFormula.trim() || undefined : column.booleanFormula };
     onSave(isNumericWatchColumn(column.id) ? { ...appearance, coloredText: text, coloredBackground: background } : appearance);
   }}>
-    <input aria-label="Nome da coluna" value={name} maxLength={80} onChange={event => setName(event.target.value)} />
+    <input aria-label="Column name" value={name} maxLength={80} onChange={event => setName(event.target.value)} />
     {isNumericWatchColumn(column.id) && <>
-      <label className="market-column-option"><input type="checkbox" checked={text} onChange={event => setText(event.target.checked)} />Número colorido</label>
-      <label className="market-column-option"><input type="checkbox" checked={background} onChange={event => setBackground(event.target.checked)} />Fundo colorido</label>
-      <label>Editar com <select aria-label="Método da fórmula" value={formulaMode}
+      <label className="market-column-option"><input type="checkbox" checked={text} onChange={event => setText(event.target.checked)} />Colored number</label>
+      <label className="market-column-option"><input type="checkbox" checked={background} onChange={event => setBackground(event.target.checked)} />Colored background</label>
+      <label>Edit with <select aria-label="Formula method" value={formulaMode}
         onChange={event => setFormulaMode(event.target.value === 'code' ? 'code' : 'calculation')}>
-        <option value="calculation">Cálculo</option><option value="code">Código</option>
+        <option value="calculation">Calculation</option><option value="code">Code</option>
       </select></label>
-      {formulaMode === 'code' ? <textarea aria-label="Fórmula da coluna" rows={2} value={formula} maxLength={240}
+      {formulaMode === 'code' ? <textarea aria-label="Column formula" rows={2} value={formula} maxLength={240}
         placeholder="return PRICE / MA200;" onChange={event => setFormula(event.target.value)} />
-        : <input aria-label="Fórmula da coluna" value={formula} maxLength={240} placeholder="PRICE / MA200"
+        : <input aria-label="Column formula" value={formula} maxLength={240} placeholder="PRICE / MA200"
           onChange={event => setFormula(event.target.value)} />}
     </>}
     <label className="market-column-option"><input type="checkbox" checked={showBoolean} onChange={event => setShowBoolean(event.target.checked)} />Add true/false</label>
-    {showBoolean && <label>Condição true/false<input aria-label="Condição true/false" value={booleanFormula} maxLength={240} placeholder="ADR > 5"
+    {showBoolean && <label>True/false condition<input aria-label="True/false condition" value={booleanFormula} maxLength={240} placeholder="ADR > 5"
       onChange={event => setBooleanFormula(event.target.value)} /></label>}
-    {invalid && <small role="alert">Fórmula inválida.</small>}
-    <div className="market-popup-editor-actions"><button type="submit" disabled={invalid}>Salvar</button><button type="button" onClick={onClose}>Cancelar</button></div>
+    {invalid && <small role="alert">Invalid formula.</small>}
+    <div className="market-popup-editor-actions"><button type="submit" disabled={invalid}>Save</button><button type="button" onClick={onClose}>Cancel</button></div>
   </form>;
 }
 

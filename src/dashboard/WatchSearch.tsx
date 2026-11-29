@@ -32,9 +32,9 @@ export function WatchSearch({ label, value, onChange, results, filters, children
   }}>
     <SearchField id={id} inputRef={search} label={label} value={value} onFocus={() => setOpen(true)}
       onChange={next => { onChange(next); setOpen(true); }}>{children}</SearchField>
-    {open && <div ref={resultsBox} className="market-search-results" aria-label={`Resultados de ${label.toLowerCase()}`}>
+    {open && <div ref={resultsBox} className="market-search-results" aria-label={`Results for ${label.toLowerCase()}`}>
       {filters}
-      {!results.length && <p>Nenhum resultado.</p>}
+      {!results.length && <p>No results.</p>}
       {results.slice(0, 30).map(result => <button type="button" key={result.key} onClick={() => {
         result.choose();
         setOpen(false);

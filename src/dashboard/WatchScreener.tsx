@@ -25,51 +25,51 @@ export function WatchScreener({ data, target, screen, update, onSave, onClose }:
     const metricName = name.trim().toUpperCase();
     const expression = formula.trim();
     if (!validWatchMetricName(metricName) || !compileWatchFormula(expression)) {
-      setMetricError('Use um nome válido e uma fórmula com números, operadores e métricas.');
+      setMetricError('Use a valid name and a formula with numbers, operators, and metrics.');
       return;
     }
     const saved = await update(current => ({
       ...current,
       customWatchMetrics: { ...current.customWatchMetrics, [metricName]: expression },
     }));
-    if (!saved) { setMetricError('Não foi possível salvar a métrica.'); return; }
+    if (!saved) { setMetricError('Could not save the metric.'); return; }
     setName('');
     setFormula('');
     setMetricError('');
   }
 
-  return <form className="market-popup-editor market-screener-form" aria-label="Configurar Screener" onSubmit={event => {
+  return <form className="market-popup-editor market-screener-form" aria-label="Configure Screener" onSubmit={event => {
     event.preventDefault();
     if (!validCondition || (source && !selectedSource)) return;
     onSave({ source: selectedSource && { kind: selectedSource.kind, id: selectedSource.id }, condition: condition.trim() });
   }}>
-    <label>Universo
-      <select aria-label="Universo do screener" value={source} onChange={event => setSource(event.target.value)}>
-        <option value="">Ativos atuais</option>
-        {source && !selectedSource && <option value={source} disabled>Universo indisponível</option>}
+    <label>Universe
+      <select aria-label="Screener universe" value={source} onChange={event => setSource(event.target.value)}>
+        <option value="">Current assets</option>
+        {source && !selectedSource && <option value={source} disabled>Universe unavailable</option>}
         {options.map(item => <option key={watchSourceKey(item)} value={watchSourceKey(item)}>{item.label}</option>)}
       </select>
     </label>
-    <label>Filtro
-      <input aria-label="Filtro do screener" value={condition} maxLength={240} placeholder="PRICE > MA200"
+    <label>Filter
+      <input aria-label="Screener filter" value={condition} maxLength={240} placeholder="PRICE > MA200"
         onChange={event => setCondition(event.target.value)} />
     </label>
-    <small>Combine condições com && e ||. Ex.: PRICE &gt; MA200 && ADR &gt; 5.</small>
-    <small>Métricas: {WATCH_FORMULA_FIELDS}{userMetrics.length ? `, ${userMetrics.join(', ')}` : ''}.</small>
-    {!validCondition && <small role="alert">Fórmula inválida.</small>}
+    <small>Combine conditions with && and ||. Example: PRICE &gt; MA200 && ADR &gt; 5.</small>
+    <small>Metrics: {WATCH_FORMULA_FIELDS}{userMetrics.length ? `, ${userMetrics.join(', ')}` : ''}.</small>
+    {!validCondition && <small role="alert">Invalid formula.</small>}
     <details>
-      <summary>Métrica própria</summary>
-      <label>Nome <input aria-label="Nome da métrica própria" value={name} maxLength={32} placeholder="FORCA"
+      <summary>Custom metric</summary>
+      <label>Name <input aria-label="Custom metric name" value={name} maxLength={32} placeholder="STRENGTH"
         onChange={event => { setName(event.target.value); setMetricError(''); }} /></label>
-      <label>Cálculo / código <input aria-label="Fórmula da métrica própria" value={formula} maxLength={240} placeholder="PRICE / MA200"
+      <label>Calculation / code <input aria-label="Custom metric formula" value={formula} maxLength={240} placeholder="PRICE / MA200"
         onChange={event => { setFormula(event.target.value); setMetricError(''); }} /></label>
-      <button type="button" disabled={!name.trim() || !formula.trim()} onClick={() => void saveMetric()}>Salvar métrica</button>
+      <button type="button" disabled={!name.trim() || !formula.trim()} onClick={() => void saveMetric()}>Save metric</button>
       {metricError && <small role="alert">{metricError}</small>}
     </details>
     <div className="market-popup-editor-actions">
-      <button type="submit" disabled={!validCondition || Boolean(source && !selectedSource)}>Aplicar</button>
-      {screen && <button type="button" onClick={() => onSave()}>Limpar</button>}
-      <button type="button" onClick={onClose}>Cancelar</button>
+      <button type="submit" disabled={!validCondition || Boolean(source && !selectedSource)}>Apply</button>
+      {screen && <button type="button" onClick={() => onSave()}>Clear</button>}
+      <button type="button" onClick={onClose}>Cancel</button>
     </div>
   </form>;
 }

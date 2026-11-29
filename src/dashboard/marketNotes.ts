@@ -2,10 +2,10 @@ import type { WatchFlag } from './marketData.ts';
 
 export const MAX_NOTE_HTML_LENGTH = 360_000;
 export const NOTE_TOOL_GROUPS = [
-  { label: 'Texto', tools: ['bold', 'italic', 'underline', 'smaller', 'larger', 'color'] },
-  { label: 'Listas', tools: ['numbered', 'bullet', 'checklist'] },
+  { label: 'Text', tools: ['bold', 'italic', 'underline', 'smaller', 'larger', 'color'] },
+  { label: 'Lists', tools: ['numbered', 'bullet', 'checklist'] },
   { label: 'Layout', tools: ['left', 'center', 'right', 'columns'] },
-  { label: 'Inserir', tools: ['new', 'photo', 'eagle'] },
+  { label: 'Insert', tools: ['new', 'photo', 'eagle'] },
 ] as const;
 export type NoteToolId = typeof NOTE_TOOL_GROUPS[number]['tools'][number];
 export const NOTE_TOOL_IDS = NOTE_TOOL_GROUPS.flatMap<NoteToolId>(group => group.tools);
@@ -17,8 +17,8 @@ export type NoteFolder = { id: string; name: string; parentId?: string; favorite
 export type NoteBook = { entries: Record<string, MarketNote>; folders: NoteFolder[] };
 
 const exampleNotes: Record<string, MarketNote> = {
-  'tale-of-tape': { title: 'Tale of tape', text: 'Tendência, volume e força relativa do ativo.', favorite: true },
-  checklist: { title: 'Checklist', text: 'Revisar fundamentos, contexto técnico e risco.', favorite: true },
+  'tale-of-tape': { title: 'Tale of tape', text: 'Review the asset’s trend, volume, and relative strength.', favorite: true },
+  checklist: { title: 'Checklist', text: 'Review fundamentals, technical context, and risk.', favorite: true },
 };
 
 export function noteTicker(id: string, note?: MarketNote) {

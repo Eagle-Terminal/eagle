@@ -11,12 +11,12 @@ export type Stock = {
 };
 
 export const DEMO_STOCKS: Stock[] = [
-  { symbol: 'ORBX', theme: 'Aeroespacial', daily: 3.42, weekly: 5.18, rating: 78 },
-  { symbol: 'NRTX', theme: 'Semicondutores', daily: 2.16, weekly: 4.09, rating: 92 },
-  { symbol: 'LUMA', theme: 'Energia limpa', daily: 1.78, weekly: -0.82, rating: 61 },
-  { symbol: 'VYRA', theme: 'Infraestrutura', daily: -0.64, weekly: 2.73, rating: 49 },
+  { symbol: 'ORBX', theme: 'Aerospace', daily: 3.42, weekly: 5.18, rating: 78 },
+  { symbol: 'NRTX', theme: 'Semiconductors', daily: 2.16, weekly: 4.09, rating: 92 },
+  { symbol: 'LUMA', theme: 'Clean energy', daily: 1.78, weekly: -0.82, rating: 61 },
+  { symbol: 'VYRA', theme: 'Infrastructure', daily: -0.64, weekly: 2.73, rating: 49 },
   { symbol: 'QORA', theme: 'Software', daily: -1.12, weekly: -2.19, rating: 35 },
-  { symbol: 'VELX', theme: 'Robótica', daily: 0.85, weekly: 1.56, rating: 67 },
+  { symbol: 'VELX', theme: 'Robotics', daily: 0.85, weekly: 1.56, rating: 67 },
 ];
 
 export const WATCH_COLUMNS = {
@@ -30,11 +30,11 @@ export type WatchColumn = { id: WatchColumnId; width?: number; label?: string; c
 export type WatchSort = { id: WatchColumnId; direction: 'ascending' | 'descending' | 'alphabetical' };
 export const isNumericWatchColumn = (id: WatchColumnId) => id !== 'Ticker' && id !== 'Theme';
 export const WATCH_FLAGS = {
-  red: { label: 'Vermelho', list: 'Redlist' },
-  orange: { label: 'Laranja', list: 'Orangelist' },
-  yellow: { label: 'Amarelo', list: 'Yellowlist' },
-  green: { label: 'Verde', list: 'Greenlist' },
-  blue: { label: 'Azul', list: 'Bluelist' },
+  red: { label: 'Red', list: 'Redlist' },
+  orange: { label: 'Orange', list: 'Orangelist' },
+  yellow: { label: 'Yellow', list: 'Yellowlist' },
+  green: { label: 'Green', list: 'Greenlist' },
+  blue: { label: 'Blue', list: 'Bluelist' },
 } as const;
 export type WatchFlag = keyof typeof WATCH_FLAGS;
 export const WATCH_FLAG_IDS = Object.keys(WATCH_FLAGS) as WatchFlag[];
@@ -295,7 +295,7 @@ export function deleteWatchItem(data: MarketData, kind: 'folder' | 'list', id: s
 function duplicateWatchName(name: string, siblings: (WatchFolder | WatchList)[]) {
   const names = new Set(siblings.map(item => item.name.toLocaleLowerCase()));
   for (let index = 1; ; index++) {
-    const suffix = index === 1 ? ' (cópia)' : ` (cópia ${index})`;
+    const suffix = index === 1 ? ' (copy)' : ` (copy ${index})`;
     const candidate = name.slice(0, 80 - suffix.length).trimEnd() + suffix;
     if (!names.has(candidate.toLocaleLowerCase())) return candidate;
   }

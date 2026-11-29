@@ -2,8 +2,8 @@ import { DEFAULT_PREFERENCES, validDashboardPreferences } from './dashboard/pref
 import type { DashboardPreference, DashboardPreferences, PreferenceScope } from './dashboard/preferences.ts';
 import { APP_CATALOG, APP_SECTIONS, CATALOG_SECTIONS, catalogSectionApps } from './dashboard/catalog.ts';
 import type { CatalogEntry, CatalogInsertion, CatalogPreferences, CatalogSection } from './dashboard/catalog.ts';
-import { DEMO_MARKET, updateLegacyMarket, validMarketData } from './dashboard/marketData.ts';
-import type { MarketData } from './dashboard/marketData.ts';
+import { DEMO_MARKET, updateLegacyMarket, validMarketData, WATCH_FLAG_IDS } from './dashboard/marketData.ts';
+import type { MarketData, WatchFlag } from './dashboard/marketData.ts';
 import { DEFAULT_GRID } from './dashboard/engine/core.ts';
 
 const CLASSIC_FOLDER_ID = 'eagle-classic';
@@ -52,6 +52,7 @@ export type Dashboard = {
   separatorAfter?: boolean;
   panels?: DashboardPanel[];
   marketData?: MarketData;
+  flag?: WatchFlag;
   preferences?: DashboardPreferences;
 };
 export type Folder = { id: string; name: string; dashboards: Dashboard[] };
@@ -85,6 +86,7 @@ export type Action =
   | { type: 'set-topbar-divider-shape'; dividers: TopbarDivider[]; shape: DividerShape }
   | { type: 'select-folder'; id: string | null }
   | { type: 'select-dashboard'; id: string }
+  | { type: 'set-dashboard-flag'; folderId: string | null; id: string; flag?: WatchFlag }
   | { type: 'toggle-dashboard'; folderId: string | null; id: string; scope: 'general' | 'folder' }
   | { type: 'create-folder'; id: string; name: string }
   | { type: 'rename-folder'; id: string; name: string }
@@ -474,6 +476,7 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       const updated = updateDashboards(state, action.folderId, [...dashboards, { id: action.id, name, bookmarked: false }]);
       return { ...updated, activeDashboardId: action.id };
     }
+    case 'set-dashboard-flag':
     case 'toggle-dashboard':
     case 'toggle-dashboard-separator':
     case 'rename-dashboard':
@@ -486,6 +489,10 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       if (!dashboards || !dashboard) return state;
       const replace = (item: Dashboard) => updateDashboards(state, action.folderId, dashboards.map(candidate => candidate.id === item.id ? item : candidate));
 
+      if (action.type === 'set-dashboard-flag') {
+        if (action.flag !== undefined && !WATCH_FLAG_IDS.includes(action.flag)) return state;
+        return replace({ ...dashboard, flag: action.flag });
+      }
       if (action.type === 'toggle-dashboard') {
         if (action.scope === 'folder' && action.folderId === null) return state;
         const { flag, order } = dashboardPinFields(action.folderId, action.scope);
@@ -633,6 +640,7 @@ export function parseWorkspace(value: string): Workspace | null {
       (item.separatorAfter === undefined || typeof item.separatorAfter === 'boolean') &&
       (item.panels === undefined || validPanels(item.panels)) &&
       (item.preferences === undefined || validDashboardPreferences(item.preferences)) &&
+      (item.flag === undefined || WATCH_FLAG_IDS.includes(item.flag)) &&
       (item.marketData === undefined || validMarketData(item.marketData)),
     );
     if (state.dashboardDefaults !== undefined && !validDashboardPreferences(state.dashboardDefaults)) return null;

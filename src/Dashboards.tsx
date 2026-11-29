@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
-import { FlagIcon } from './dashboard/MarketFlags.tsx';
+import { FlagIcon, FlagPalette, PinIcon } from './dashboard/MarketFlags.tsx';
 import { ActionMenu, MoreActionsButton } from './ActionMenu.tsx';
 import { DeleteForm, NameForm } from './WorkspaceForms.tsx';
 import { dashboardIsPinned, hasName, isFixedDashboard } from './workspace.ts';
@@ -70,17 +70,21 @@ function DashboardList({ state, dashboards, apply, sectionButton }: {
   state: Workspace; dashboards: LocatedDashboard[]; apply: ApplyAction; sectionButton: RefObject<HTMLButtonElement | null>;
 }) {
   const [control, setControl] = useState<DashboardControl | null>(null);
+  const [flagMenu, setFlagMenu] = useState<{ id: string; anchor: HTMLButtonElement }>();
   const closeMenu = useCallback(() => setControl(current => current?.action === 'menu' ? null : current), []);
 
-  return dashboards.map(item => {
+  const scopeFor = (item: LocatedDashboard) => state.activeFolderId !== null && state.activeFolderId === item.folderId ? 'folder' : 'general';
+  const ordered = [...dashboards].sort((a, b) => Number(dashboardIsPinned(b, scopeFor(b))) - Number(dashboardIsPinned(a, scopeFor(a))));
+  return ordered.map(item => {
     const current = state.activeDashboardId === item.id;
     const target = { folderId: item.folderId, id: item.id };
-    const scope = state.activeFolderId !== null && state.activeFolderId === item.folderId ? 'folder' : 'general';
+    const scope = scopeFor(item);
     const pinned = dashboardIsPinned(item, scope);
     const pinLabel = pinned ? `Desafixar ${item.name} da barra` : `Fixar ${item.name} na barra`;
     const editable = !isFixedDashboard(item.id);
     const active = editable && control?.id === item.id ? control : null;
     const menuOpen = active?.action === 'menu';
+    const flagOpen = flagMenu?.id === item.id;
     function closeEditor(returnToRow: boolean) {
       setControl(null);
       if (returnToRow && active?.anchor.isConnected) active.anchor.focus();
@@ -91,11 +95,26 @@ function DashboardList({ state, dashboards, apply, sectionButton }: {
       <div className="dashboard-row">
         <button type="button" className="dashboard-link" title={item.folderName ? `${item.name} · ${item.folderName}` : item.name}
           aria-current={current ? 'page' : undefined} onClick={() => apply({ type: 'select-dashboard', id: item.id })}>{item.name}</button>
-        <button type="button" className="pin-button dashboard-flag-button" aria-label={pinLabel} aria-pressed={pinned}
-          title={`${pinLabel} (${scope === 'folder' ? 'pasta' : 'lista geral'})`} onClick={() => apply({ type: 'toggle-dashboard', ...target, scope })}><FlagIcon /></button>
+        <button type="button" className="market-flag-button dashboard-flag-button" data-flag={item.flag}
+          aria-label={'Flag ' + item.name} aria-haspopup="menu" aria-expanded={flagOpen}
+          onClick={event => setFlagMenu(flagOpen ? undefined : { id: item.id, anchor: event.currentTarget })}><FlagIcon /></button>
+        <button type="button" className="pin-button dashboard-pin" aria-label={pinLabel} aria-pressed={pinned}
+          title={`${pinLabel} (${scope === 'folder' ? 'pasta' : 'lista geral'})`} onClick={() => apply({ type: 'toggle-dashboard', ...target, scope })}><PinIcon /></button>
         {editable && <MoreActionsButton label={`Opções de ${item.name}`} expanded={menuOpen}
           onClick={event => setControl(menuOpen ? null : { id: item.id, action: 'menu', anchor: event.currentTarget })} />}
       </div>
+      {flagOpen && <ActionMenu anchor={flagMenu.anchor} alignEnd label="Flag colors" onClose={() => setFlagMenu(undefined)}>
+        <FlagPalette value={item.flag} onSelect={flag => {
+          void apply({ type: 'set-dashboard-flag', ...target, flag });
+          setFlagMenu(undefined);
+          flagMenu.anchor.focus({ preventScroll: true });
+        }} />
+        {item.flag && <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+          void apply({ type: 'set-dashboard-flag', ...target });
+          setFlagMenu(undefined);
+          flagMenu.anchor.focus({ preventScroll: true });
+        }}>Clear color</button>}
+      </ActionMenu>}
       {menuOpen && <DashboardMenu item={item} anchor={active.anchor} onClose={closeMenu} onAction={action => {
         if (action === 'separator') {
           closeMenu();

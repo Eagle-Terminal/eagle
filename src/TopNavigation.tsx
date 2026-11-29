@@ -160,13 +160,13 @@ export function TopbarTools({ showAddApps, catalogOpen, onAddApps, layout, onPre
       </svg>
     </button>
     {active && <div ref={panel} id="topbar-dropdown" className="workspace-dropdown topbar-dropdown" role="dialog"
-      aria-labelledby="topbar-dropdown-title" tabIndex={-1}>
-      <div className="section-heading topbar-dropdown-heading">
-        <h2 id="topbar-dropdown-title">{active.kind === 'alerts' ? 'Alertas' : 'Perfil'}</h2>
-        {active.kind === 'alerts' && <button type="button" className="apps-settings-button" aria-label="Configurações de alertas"
+      aria-label={active.kind === 'alerts' ? 'Alertas' : 'Menu da conta'} tabIndex={-1}>
+      {active.kind === 'alerts' && <div className="section-heading topbar-dropdown-heading">
+        <h2>Alertas</h2>
+        <button type="button" className="apps-settings-button" aria-label="Configurações de alertas"
           title="Configurações de alertas" aria-haspopup="menu" aria-expanded={Boolean(widgetSettings)}
-          onClick={event => setWidgetSettings(widgetSettings ? undefined : event.currentTarget)}><SettingsIcon /></button>}
-      </div>
+          onClick={event => setWidgetSettings(widgetSettings ? undefined : event.currentTarget)}><SettingsIcon /></button>
+      </div>}
       {active.kind === 'alerts' ? <p className="empty-list">Nenhum alerta.</p>
         : settingsSections.map(({ id, label }) => <button type="button" className="dashboard-link topbar-profile-link" key={id}
           onClick={() => { setActive(null); onSettings(id); }}>{label}</button>)}

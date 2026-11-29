@@ -284,8 +284,9 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-boolean-mark[data-pass='false'] { color: #ff696e; }
 .market-column-boolean { display: block; max-width: 100%; margin: 2px auto 0; padding: 0 2px; border: 1px solid #373737; border-radius: 2px; background: #111; color: inherit; font: inherit; }
 .market-watch-row-actions { display: flex; align-items: center; justify-content: center; }
-.market-watch-row-actions .pin-button { width: 19px; }
-.market-watch-table .market-flag-cell { padding: 0; text-align: center; }
+.market-watch-row-actions .pin-button { display: grid; place-items: center; width: 19px; height: 21px; }
+.market-list-row > .pin-button { align-self: center; }
+.market-watch-table .market-flag-cell { padding: 0; text-align: center; vertical-align: middle; }
 .market-watch-table .market-flag-button { display: inline-grid; width: 22px; height: 21px; place-items: center; color: #7e7e7e; }
 .market-flag-button svg, .market-flag-palette svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 [data-flag='red'] { --flag-color: #fa616a; }
@@ -371,7 +372,8 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .topbar-widget { flex: none; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .settings-page { display: grid; grid-template-columns: minmax(105px, 175px) minmax(0, 1fr); min-height: calc(100dvh - var(--topbar-height)); background: #000; }
 .settings-sidebar { display: flex; flex-direction: column; align-items: stretch; padding-block: 6px; border-right: 1px solid var(--line); }
-.settings-sidebar .dashboard-link { flex: none; min-height: 26px; }
+.settings-sidebar .dashboard-link { display: flex; flex: none; align-items: center; gap: 7px; min-height: 26px; }
+.settings-sidebar .dashboard-link svg { flex: none; fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .settings-sidebar .dashboard-link[aria-current='page'], .dashboard-row .dashboard-link[aria-current='page'] { color: var(--gold); }
 :is(.topbar-alerts, .topbar-profile)[aria-expanded='true'] { color: var(--gold); }
 
@@ -406,7 +408,10 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .close-button { display: inline-flex; align-items: center; justify-content: center; flex: none; padding: 0 2px; border: 0; background: none; color: #fff; font: 400 15px/1 Arial, sans-serif; }
 .close-button:hover { color: var(--gold); }
 .pin-button { display: grid; place-items: center; flex: none; width: 22px; height: 20px; padding: 0; border: 0; background: none; color: #747474; }
+.dashboard-flag-button { display: grid; place-items: center; flex: none; width: 22px; height: 20px; padding: 0; border: 0; background: none; color: #747474; }
 .dashboard-flag-button svg { width: 13px; height: 13px; }
+.apps-favorite-flag[aria-pressed='true'], .dashboard-flag-button:hover, .dashboard-flag-button[aria-expanded='true'] { color: var(--gold); }
+.apps-favorite-flag[aria-pressed='true'] svg { fill: currentColor; }
 .pin-button svg, .action-menu svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .pin-button[aria-pressed='true'], .pin-button:hover { color: var(--gold); }
 .pin-button[aria-pressed='true'] svg { fill: currentColor; }
@@ -434,6 +439,11 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .dashboard-more:hover, .dashboard-more[aria-expanded='true'] { color: var(--gold); }
 .dashboard-separator { margin: 4px 9px; border-top: 1px solid #514329; }
 @media (hover: hover) and (pointer: fine) {
+  .dashboard-row:not(:hover):not(:has(:focus-visible)) > :is(.dashboard-pin, .apps-favorite-flag) {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
   .dashboard-row:not(:hover):not(:has(:focus-visible)) .dashboard-more:not([aria-expanded='true']) {
     width: 0;
     opacity: 0;

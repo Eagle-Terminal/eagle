@@ -99,7 +99,7 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
 
   async function insertPhoto(file: File) {
     if (!IMAGE_TYPES.includes(file.type) || file.size > 12_000_000) {
-      setStatus('Escolha uma imagem JPG, PNG ou WebP de até 12 MB.');
+      setStatus('Choose a JPG, PNG, or WebP image up to 12 MB.');
       return;
     }
     try {
@@ -111,52 +111,52 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
         return;
       }
       if (!document.execCommand('insertImage', false, source)) {
-        setStatus('Não foi possível inserir a foto.');
+        setStatus('Could not insert the photo.');
         return;
       }
       saveBody(element);
     } catch {
-      setStatus('Não foi possível importar essa foto.');
+      setStatus('Could not import the photo.');
     }
   }
 
   const tools: Record<NoteToolId, { label: string; icon: ReactNode; run: (anchor: HTMLButtonElement) => void }> = {
-    bold: { label: 'Negrito', icon: <strong>B</strong>, run: () => format('bold') },
-    italic: { label: 'Itálico', icon: <i>I</i>, run: () => format('italic') },
-    underline: { label: 'Sublinhado', icon: <u>U</u>, run: () => format('underline') },
-    smaller: { label: 'Reduzir fonte', icon: 'A−', run: () => format('fontSize', '2') },
-    larger: { label: 'Aumentar fonte', icon: 'A+', run: () => format('fontSize', '5') },
-    color: { label: 'Cor da letra', icon: <span style={{ color: fontColor }}>●</span>, run: () => {
+    bold: { label: 'Bold', icon: <strong>B</strong>, run: () => format('bold') },
+    italic: { label: 'Italic', icon: <i>I</i>, run: () => format('italic') },
+    underline: { label: 'Underline', icon: <u>U</u>, run: () => format('underline') },
+    smaller: { label: 'Decrease font size', icon: 'A−', run: () => format('fontSize', '2') },
+    larger: { label: 'Increase font size', icon: 'A+', run: () => format('fontSize', '5') },
+    color: { label: 'Text color', icon: <span style={{ color: fontColor }}>●</span>, run: () => {
       const input = colorInput.current;
       if (input && typeof input.showPicker === 'function') input.showPicker();
       else input?.click();
     } },
-    numbered: { label: 'Lista numerada', icon: '1.', run: () => format('insertOrderedList') },
-    bullet: { label: 'Lista com marcadores', icon: '•', run: () => bulletList(false) },
-    checklist: { label: 'Lista com certinhos', icon: '✓', run: () => bulletList(true) },
-    left: { label: 'Alinhar à esquerda', icon: <AlignmentIcon start={2} />, run: () => format('justifyLeft') },
-    center: { label: 'Centralizar', icon: <AlignmentIcon start={4} />, run: () => format('justifyCenter') },
-    right: { label: 'Alinhar à direita', icon: <AlignmentIcon start={6} />, run: () => format('justifyRight') },
-    columns: { label: 'Duas colunas', icon: '▥', run: () => {
+    numbered: { label: 'Numbered list', icon: '1.', run: () => format('insertOrderedList') },
+    bullet: { label: 'Bulleted list', icon: '•', run: () => bulletList(false) },
+    checklist: { label: 'Checklist', icon: '✓', run: () => bulletList(true) },
+    left: { label: 'Align left', icon: <AlignmentIcon start={2} />, run: () => format('justifyLeft') },
+    center: { label: 'Center', icon: <AlignmentIcon start={4} />, run: () => format('justifyCenter') },
+    right: { label: 'Align right', icon: <AlignmentIcon start={6} />, run: () => format('justifyRight') },
+    columns: { label: 'Two columns', icon: '▥', run: () => {
       const next = !twoColumns;
       setDraftColumns(next);
       if (saved) void onEdit({ twoColumns: next });
     } },
     new: { label: 'New', icon: '+', run: () => onNewNote?.() },
-    photo: { label: 'Importar foto', icon: <svg viewBox="0 0 16 16" aria-hidden="true">
+    photo: { label: 'Import photo', icon: <svg viewBox="0 0 16 16" aria-hidden="true">
       <rect x="2" y="3" width="12" height="10" rx="1" /><path d="m3 11 3-3 2 2 2-3 3 4" />
     </svg>, run: () => photoInput.current?.click() },
-    eagle: { label: 'Importar dados do Eagle', icon: 'E', run: anchor => setImportAnchor(importAnchor ? undefined : anchor) },
+    eagle: { label: 'Import Eagle data', icon: 'E', run: anchor => setImportAnchor(importAnchor ? undefined : anchor) },
   };
 
   return <>
-    <div className="market-tools market-note-toolbar" role="group" aria-label="Formatação da nota">
+    <div className="market-tools market-note-toolbar" role="group" aria-label="Note formatting">
       {favorites.filter(tool => tool !== 'new' || onNewNote).map(tool => <button key={tool} type="button" className="market-note-tool-icon" aria-label={tools[tool].label} title={tools[tool].label}
         aria-pressed={tool === 'columns' ? twoColumns : undefined} onPointerDown={event => event.preventDefault()}
         onClick={event => tools[tool].run(event.currentTarget)}>{tools[tool].icon}</button>)}
-      <MoreActionsButton label="Ferramentas da nota" expanded={Boolean(toolsAnchor)}
+      <MoreActionsButton label="Note tools" expanded={Boolean(toolsAnchor)}
         onClick={event => setToolsAnchor(toolsAnchor ? undefined : event.currentTarget)} />
-      <input ref={colorInput} type="color" tabIndex={-1} aria-label="Seletor de cor da letra" value={fontColor}
+      <input ref={colorInput} type="color" tabIndex={-1} aria-label="Text color picker" value={fontColor}
         onChange={event => {
           const color = event.currentTarget.value;
           setFontColor(color);
@@ -168,7 +168,7 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
         if (file) void insertPhoto(file);
       }} />
     </div>
-    {toolsAnchor && <ActionMenu anchor={toolsAnchor} label="Ferramentas da nota" maxHeight={320} onClose={() => setToolsAnchor(undefined)}>
+    {toolsAnchor && <ActionMenu anchor={toolsAnchor} label="Note tools" maxHeight={320} onClose={() => setToolsAnchor(undefined)}>
       {NOTE_TOOL_GROUPS.map(({ label, tools: groupTools }) => <div key={label} role="group" aria-label={label}>
         <div className="section-heading" aria-hidden="true">{label}</div>
         {groupTools.filter(tool => tool !== 'new' || onNewNote).map(tool => {
@@ -180,20 +180,20 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
               setToolsAnchor(undefined);
             }}><span className="market-note-tool-icon" aria-hidden="true">{tool === 'new' ? undefined : icon}</span>{label}</button>
             <button type="button" role="menuitemcheckbox" tabIndex={-1} className="market-note-tool-star"
-              aria-label={`Favoritar ${label}`} aria-checked={starred} title={starred ? `Desafixar ${label}` : `Favoritar ${label}`}
+              aria-label={`Favorite ${label}`} aria-checked={starred} title={starred ? `Unfavorite ${label}` : `Favorite ${label}`}
               onClick={() => toggleFavorite(tool)}>{starred ? '★' : '☆'}</button>
           </div>;
         })}
       </div>)}
     </ActionMenu>}
-    {importAnchor && <ActionMenu anchor={importAnchor} alignEnd label="Importar dados do Eagle" onClose={() => setImportAnchor(undefined)}>
-      <button type="button" role="menuitem" disabled>Métricas</button>
-      <button type="button" role="menuitem" disabled>Fundamentos</button>
-      <p className="empty-list">Disponíveis após a integração dos dados.</p>
+    {importAnchor && <ActionMenu anchor={importAnchor} alignEnd label="Import Eagle data" onClose={() => setImportAnchor(undefined)}>
+      <button type="button" role="menuitem" disabled>Metrics</button>
+      <button type="button" role="menuitem" disabled>Fundamentals</button>
+      <p className="empty-list">Available once data is connected.</p>
     </ActionMenu>}
     <div className="market-note-heading">
       {ticker && <strong>{ticker}</strong>}
-      <input className="market-note-title" type="text" aria-label="Título da nota" placeholder="Título" maxLength={120}
+      <input className="market-note-title" type="text" aria-label="Note title" placeholder="Title" maxLength={120}
         value={draftTitle ?? note.title} onChange={async event => {
           const title = event.currentTarget.value;
           const revision = ++titleRevision.current;
@@ -201,7 +201,7 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
           await editContent({ title });
           if (titleRevision.current === revision) setDraftTitle(undefined);
         }} />
-      <input type="date" className="market-note-date" aria-label="Editar data da nota"
+      <input type="date" className="market-note-date" aria-label="Edit note date"
         value={draftDate ?? note.createdOn ?? watchLocalDate()} onChange={event => {
           const date = event.currentTarget.value;
           if (!date) return;
@@ -212,7 +212,7 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
     {status && <p className="empty-list" role="status">{status}</p>}
     <div ref={editor} className="market-note-editor" contentEditable suppressContentEditableWarning
       data-two-columns={twoColumns || undefined} role="textbox" aria-multiline="true"
-      aria-label={ticker ? 'Anotações deste ativo' : 'Conteúdo da nota'}
+      aria-label={ticker ? 'Notes for this asset' : 'Note content'}
       data-placeholder="Escreva uma nota…" onInput={event => saveBody(event.currentTarget)} onBlur={event => {
         const range = document.getSelection();
         selection.current = range?.rangeCount && event.currentTarget.contains(range.getRangeAt(0).commonAncestorContainer)
@@ -234,7 +234,7 @@ async function preparePhoto(file: File) {
   try {
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d');
-    if (!context) throw new Error('Canvas indisponível');
+    if (!context) throw new Error('Canvas unavailable');
     let scale = Math.min(1, 1000 / Math.max(bitmap.width, bitmap.height));
     for (let attempt = 0; attempt < 4; attempt++) {
       canvas.width = Math.max(1, Math.round(bitmap.width * scale));

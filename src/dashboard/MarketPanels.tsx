@@ -12,13 +12,14 @@ const metrics = [
   ['EPS Growth Rate', 'Earnings Surprise', 'Earnings Stability', 'Sales Growth Rate', 'PreTax Margin', 'Return on Equity',
     'Cash Flow', 'Debt', 'R&D', 'P/E', 'Forward P/E', 'Price Sales', 'Mutual Fund %', 'Short Interest'],
 ];
-const resultsLabel = 'Resultados trimestrais';
+const legacyResults = 'Resultados trimestrais';
+const resultsLabel = 'Quarterly results';
 const metricGroups = [
-  { name: 'Resultados', fields: [resultsLabel] },
-  { name: 'Ratings e força relativa', fields: metrics[0].slice(0, 8) },
-  { name: 'Ações e dividendos', fields: metrics[0].slice(8) },
-  { name: 'Crescimento e rentabilidade', fields: metrics[1].slice(0, 7) },
-  { name: 'Balanço e valuation', fields: metrics[1].slice(7) },
+  { name: 'Results', fields: [resultsLabel] },
+  { name: 'Ratings and relative strength', fields: metrics[0].slice(0, 8) },
+  { name: 'Shares and dividends', fields: metrics[0].slice(8) },
+  { name: 'Growth and profitability', fields: metrics[1].slice(0, 7) },
+  { name: 'Balance sheet and valuation', fields: metrics[1].slice(7) },
 ];
 const quarterly = ['Q3 2026', 'Q2 2026', 'Q1 2026', 'Q4 2025', 'Q3 2025', 'Q2 2025', 'Q1 2025', 'Q4 2024'];
 const number = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
@@ -27,6 +28,7 @@ export function FundamentalsPanel({ symbol, hidden, annual, update }: { symbol: 
   const [customize, setCustomize] = useState<{ anchor: HTMLButtonElement; maxHeight: number } | null>(null);
   const [query, setQuery] = useState('');
   const search = normalizeSearch(query);
+  const hiddenFields = hidden.map(label => label === legacyResults ? resultsLabel : label);
   const [openGroups, setOpenGroups] = useState<string[]>([]);
   const shownGroups = metricGroups.map(group => ({ ...group, fields: normalizeSearch(group.name).includes(search)
     ? group.fields : group.fields.filter(label => normalizeSearch(label).includes(search)) })).filter(group => group.fields.length);
@@ -50,8 +52,8 @@ export function FundamentalsPanel({ symbol, hidden, annual, update }: { symbol: 
       <CompanyProfile key={symbol} symbol={symbol} />
     </div>
     {customize && <ActionMenu anchor={customize.anchor} maxHeight={customize.maxHeight} label="Customize Metrics" onClose={() => setCustomize(null)}
-      pinnedHeader={<SearchField label="Buscar métricas" value={query} onChange={setQuery} />}>
-      {!shownGroups.length && <p className="empty-list">Nenhuma métrica encontrada.</p>}
+      pinnedHeader={<SearchField label="Search metrics" value={query} onChange={setQuery} />}>
+      {!shownGroups.length && <p className="empty-list">No metrics found.</p>}
       {shownGroups.map(({ name, fields }) => {
         const expanded = Boolean(search) || openGroups.includes(name);
         return <div key={name} role="group" aria-label={name}>
@@ -61,19 +63,19 @@ export function FundamentalsPanel({ symbol, hidden, annual, update }: { symbol: 
               else setOpenGroups(current => expanded ? current.filter(id => id !== name) : [...current, name]);
             }}>{name}<span aria-hidden="true">{expanded ? '▾' : '▸'}</span></button></div>
           {expanded && fields.map(label => <button key={label} type="button" role="menuitemcheckbox"
-            aria-checked={!hidden.includes(label)} tabIndex={-1} onClick={() => void update(current => {
-              const saved = current.hiddenFundamentals ?? [];
+            aria-checked={!hiddenFields.includes(label)} tabIndex={-1} onClick={() => void update(current => {
+              const saved = (current.hiddenFundamentals ?? []).map(item => item === legacyResults ? resultsLabel : item);
               const hiddenFundamentals = saved.includes(label) ? saved.filter(item => item !== label) : [...saved, label];
               return { ...current, hiddenFundamentals };
-            })}>{label === resultsLabel ? 'Tabela de resultados' : label}</button>)}
-          {expanded && name === 'Resultados' && [false, true].map(yearly => <button key={String(yearly)} type="button" role="menuitemradio"
+            })}>{label === resultsLabel ? 'Results table' : label}</button>)}
+          {expanded && name === 'Results' && [false, true].map(yearly => <button key={String(yearly)} type="button" role="menuitemradio"
             aria-checked={annual === yearly} tabIndex={-1} onClick={() => void update(current => ({ ...current, metricsAnnual: yearly }))}>
-            {yearly ? 'Anual' : 'Quarter'}
+            {yearly ? 'Annual' : 'Quarter'}
           </button>)}
         </div>;
       })}
     </ActionMenu>}
-    {!hidden.includes(resultsLabel) && <table className="market-quarterly" aria-label={annual ? 'Resultados anuais' : resultsLabel}>
+    {!hiddenFields.includes(resultsLabel) && <table className="market-quarterly" aria-label={annual ? 'Annual results' : resultsLabel}>
       <thead><tr>{[annual ? 'Year' : 'Quarter', 'EPS', '% Chg', 'Sales (B)', '% Chg'].map((label, index) => <th key={index} scope="col">{label}</th>)}</tr></thead>
       <tbody>{(annual ? ['2025', '2024', '2023'] : quarterly).map((quarter, index) => {
         const factor = annual ? 4 : 1;
@@ -82,19 +84,19 @@ export function FundamentalsPanel({ symbol, hidden, annual, update }: { symbol: 
       })}</tbody>
     </table>}
     <div className="market-metrics">{metrics.map((column, side) => <dl key={side}>
-      {column.map((label, index) => !hidden.includes(label) && <div key={label}><dt title={label}>{label}</dt><dd>{values?.[side][index] ?? '—'}</dd></div>)}
+      {column.map((label, index) => !hiddenFields.includes(label) && <div key={label}><dt title={label}>{label}</dt><dd>{values?.[side][index] ?? '—'}</dd></div>)}
     </dl>)}</div>
   </div>;
 }
 
-const profileTabs = ['História', 'CEO', 'Parcerias'] as const;
+const profileTabs = ['History', 'CEO', 'Partnerships'] as const;
 const profiles: Record<string, [string, string, string]> = {
-  ORBX: ['Começou desenvolvendo componentes de satélites e hoje fornece sistemas para missões orbitais.', 'Clara Mendes lidera a estratégia de expansão aeroespacial.', 'Atlas Orbital e Vega Systems cooperam em projetos de integração de satélites.'],
-  NRTX: ['Nasceu como um laboratório de circuitos e hoje projeta chips para equipamentos industriais.', 'Rafael Monteiro lidera a área de produtos e a expansão industrial.', 'Silica Labs e Delta Foundry colaboram no desenvolvimento de circuitos.'],
-  LUMA: ['Começou com projetos solares comerciais e passou a desenvolver sistemas de armazenamento de energia.', 'Luiza Vieira dirige os projetos de expansão em energia limpa.', 'Sol Norte e Atlas Grid desenvolvem sistemas de armazenamento em conjunto.'],
-  VYRA: ['Começou construindo redes locais e hoje mantém corredores de infraestrutura regional.', 'Miguel Dias lidera os projetos de implantação e operação.', 'Rota Nova e Atlas Grid participam dos projetos de expansão.'],
-  QORA: ['Criou ferramentas para equipes de operações e expandiu para software empresarial.', 'Isabela Reis lidera o desenvolvimento da plataforma.', 'Delta Cloud e Nexo Data colaboram nas integrações.'],
-  VELX: ['Começou automatizando linhas de montagem e hoje desenvolve robôs para fábricas e centros logísticos.', 'Pedro Lopes lidera a área de robótica industrial.', 'Nexo Automation e Rota Nova colaboram em projetos logísticos.'],
+  ORBX: ['The company started by developing satellite components and now supplies systems for orbital missions.', 'Clara Mendes leads the aerospace expansion strategy.', 'Atlas Orbital and Vega Systems work together on satellite integration projects.'],
+  NRTX: ['The company began as a circuit lab and now designs chips for industrial equipment.', 'Rafael Monteiro leads product development and industrial expansion.', 'Silica Labs and Delta Foundry develop circuits together.'],
+  LUMA: ['The company began with commercial solar projects and expanded into energy storage systems.', 'Luiza Vieira leads its clean energy expansion projects.', 'Sol Norte and Atlas Grid develop storage systems together.'],
+  VYRA: ['The company began by building local networks and now maintains regional infrastructure corridors.', 'Miguel Dias leads deployment and operations projects.', 'Rota Nova and Atlas Grid participate in expansion projects.'],
+  QORA: ['The company built tools for operations teams and expanded into enterprise software.', 'Isabela Reis leads platform development.', 'Delta Cloud and Nexo Data collaborate on integrations.'],
+  VELX: ['The company started by automating assembly lines and now develops robots for factories and logistics centers.', 'Pedro Lopes leads industrial robotics.', 'Nexo Automation and Rota Nova collaborate on logistics projects.'],
 };
 
 function CompanyProfile({ symbol }: { symbol: string | null }) {
@@ -107,15 +109,15 @@ function CompanyProfile({ symbol }: { symbol: string | null }) {
     onMouseLeave={event => { if (!event.currentTarget.matches(':focus-within')) setOpen(false); }}
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
     onKeyDown={event => { if (event.key === 'Escape') setOpen(false); }}>
-    <button type="button" className="fundamentals-profile-icon" aria-label="Perfil da empresa" aria-expanded={open} aria-controls={id}
+    <button type="button" className="fundamentals-profile-icon" aria-label="Company profile" aria-expanded={open} aria-controls={id}
       onClick={() => { if (!open) setTab(0); setOpen(true); }}>👤</button>
-    {open && <div id={id} className="fundamentals-profile-popover" aria-label="Informações da empresa">
-      <div className="fundamentals-profile-tabs" role="group" aria-label="Seções do perfil">
+    {open && <div id={id} className="fundamentals-profile-popover" aria-label="Company information">
+      <div className="fundamentals-profile-tabs" role="group" aria-label="Profile sections">
         {profileTabs.map((label, index) => <button key={label} type="button" aria-pressed={tab === index}
           onClick={() => setTab(index)}>{label}</button>)}
       </div>
-      <p>{profile?.[tab] ?? (symbol ? 'Perfil indisponível para este ativo.' : 'Selecione um ativo na Watchlist.')}</p>
-      {profile && <small>{symbol} · Dados fictícios</small>}
+      <p>{profile?.[tab] ?? (symbol ? 'Profile unavailable for this asset.' : 'Select an asset in the Watchlist.')}</p>
+      {profile && <small>{symbol} · Sample data</small>}
     </div>}
   </div>;
 }

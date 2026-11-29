@@ -162,7 +162,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
     const menuOpen = menu?.type === 'item' && menu.target.kind === target.kind && menu.target.item.id === target.item.id;
     const editorOpen = editor?.kind === target.kind && editor.item?.id === target.item.id;
     const screenOpen = screenEditor?.target.kind === target.kind && screenEditor.target.item.id === target.item.id;
-    return <MoreActionsButton label={`Opções de ${target.item.name}`} expanded={menuOpen || editorOpen || screenOpen}
+    return <MoreActionsButton label={`Options for ${target.item.name}`} expanded={menuOpen || editorOpen || screenOpen}
       onClick={event => {
         const anchor = event.currentTarget;
         if (editorOpen) setEditor(null);
@@ -180,9 +180,9 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
       <button type="button" className="market-tree-name" aria-pressed={!screener && list?.id === item.id} onClick={() => changeList(item)}>
         <span aria-hidden="true">≡</span>{item.name}
       </button>
-      <span className="market-asset-count" aria-label={`${listSymbols(item).length} ativos em ${item.name}`}>{listSymbols(item).length}</span>
+      <span className="market-asset-count" aria-label={`${listSymbols(item).length} assets in ${item.name}`}>{listSymbols(item).length}</span>
       {item.folderId !== null && <button type="button" className="pin-button"
-        aria-label={`Fixar ${item.name} na pasta`} aria-pressed={Boolean(item.pinned)}
+        aria-label={`Pin ${item.name} in folder`} aria-pressed={Boolean(item.pinned)}
         onClick={() => void update(current => ({
           ...current, lists: current.lists.map(candidate => candidate.id === item.id
             ? { ...candidate, pinned: !candidate.pinned } : candidate),
@@ -214,25 +214,25 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
 
   return <div className="market-watchlist" data-watch-drag={treeDrag.source ? true : undefined}
     data-tree-right={data.treeOnRight || undefined} data-tree-collapsed={collapsed || undefined}>
-    <aside id={sidebarId} className="market-watch-tree" aria-label="Pastas e watchlists" hidden={collapsed}>
-      <WatchSearch label="Buscar watchlists" value={treeQuery} onChange={setTreeQuery} results={treeResults}>
-        <button className="market-compact-button market-plus" type="button" aria-label="Criar pasta ou watchlist" aria-haspopup="menu"
+    <aside id={sidebarId} className="market-watch-tree" aria-label="Folders and watchlists" hidden={collapsed}>
+      <WatchSearch label="Search watchlists" value={treeQuery} onChange={setTreeQuery} results={treeResults}>
+        <button className="market-compact-button market-plus" type="button" aria-label="Create folder or watchlist" aria-haspopup="menu"
           aria-expanded={menu?.type === 'new'} onClick={event => setMenu(menu?.type === 'new' ? null : { type: 'new', anchor: event.currentTarget })}>+</button>
       </WatchSearch>
-      {deleting && <ActionMenu anchor={deleting.anchor} alignEnd dialog label="Excluir da Watchlist" onClose={() => setDeleting(null)}>
-        <DeleteForm label={`Confirmar exclusão de ${deleting.item.name}`} confirmLabel="Excluir"
+      {deleting && <ActionMenu anchor={deleting.anchor} alignEnd dialog label="Delete from Watchlist" onClose={() => setDeleting(null)}>
+        <DeleteForm label={`Confirm deletion of ${deleting.item.name}`} confirmLabel="Delete" cancelLabel="Cancel"
         onCancel={() => setDeleting(null)} onConfirm={() => {
           void update(current => deleteWatchItem(current, deleting.kind, deleting.item.id));
           setDeleting(null);
         }}>
-        <p>Excluir “{deleting.item.name}”?</p>
+        <p>Delete “{deleting.item.name}”?</p>
         {deleting.kind === 'folder' && data.lists.some(item => item.folderId === deleting.item.id && !item.flag) &&
-          <p>As watchlists da pasta ficarão sem pasta.</p>}
+          <p>Watchlists in this folder will move out of it.</p>}
         {data.lists.some(item => item.flag && (deleting.kind === 'folder' ? item.folderId === deleting.item.id : item.id === deleting.item.id)) &&
-          <p>As bandeiras das listas de cor excluídas serão removidas.</p>}
+          <p>Flags for deleted color lists will be cleared.</p>}
         </DeleteForm>
       </ActionMenu>}
-      {sharing && <ActionMenu anchor={sharing.anchor} alignEnd dialog label="Compartilhar Watchlist" onClose={() => setSharing(null)}>
+      {sharing && <ActionMenu anchor={sharing.anchor} alignEnd dialog label="Share Watchlist" onClose={() => setSharing(null)}>
         <WatchShare key={sharing.item.id} target={sharing} data={data} close={() => setSharing(null)} />
       </ActionMenu>}
       {data.folders.map(folder => {
@@ -259,15 +259,15 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
       })}
       {data.lists.filter(item => item.folderId === null && matches(item.name)).map(renderList)}
       {treeDrag.source?.kind === 'list' && <div className="market-tree-drop-root"
-        {...treeDrag.drop('root', source => source.kind === 'list', source => moveList(source.id, null), 'vertical', () => true)}>Sem pasta</div>}
+        {...treeDrag.drop('root', source => source.kind === 'list', source => moveList(source.id, null), 'vertical', () => true)}>No folder</div>}
       {editor && <ActionMenu anchor={editor.anchor} alignEnd dialog label={editor.item
-        ? editor.kind === 'folder' ? 'Editar folder' : 'Editar watchlist'
-        : editor.kind === 'folder' ? 'Criar folder' : 'Criar watchlist'}
+        ? editor.kind === 'folder' ? 'Edit folder' : 'Edit watchlist'
+        : editor.kind === 'folder' ? 'Create folder' : 'Create watchlist'}
         onClose={() => setEditor(null)}>{editorForm}</ActionMenu>}
-      {menu && <ActionMenu anchor={menu.anchor} alignEnd label="Opções da Watchlist" onClose={() => setMenu(null)}>
+      {menu && <ActionMenu anchor={menu.anchor} alignEnd label="Watchlist options" onClose={() => setMenu(null)}>
         {menu.type === 'new' ? <>
-          <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setEditor({ kind: 'folder', anchor: menu.anchor }); setMenu(null); }}>Criar folder</button>
-          <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setEditor({ kind: 'list', anchor: menu.anchor }); setMenu(null); }}>Criar watchlist</button>
+          <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setEditor({ kind: 'folder', anchor: menu.anchor }); setMenu(null); }}>Create folder</button>
+          <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setEditor({ kind: 'list', anchor: menu.anchor }); setMenu(null); }}>Create watchlist</button>
         </> : <>
           <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
             const metrics = menu.anchor.closest('.dashboard-grid')?.querySelector('[data-kind="fundamentals"]');
@@ -292,7 +292,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
             setSharing(null);
             setDeleting({ ...menu.target, anchor: menu.anchor });
             setMenu(null);
-          }}>{menu.target.kind === 'folder' ? 'Excluir pasta' : 'Excluir watchlist'}</button>
+          }}>{menu.target.kind === 'folder' ? 'Delete folder' : 'Delete watchlist'}</button>
         </>}
       </ActionMenu>}
     </aside>
@@ -303,15 +303,15 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
     </ActionMenu>}
     <WatchlistDivider sidebarId={sidebarId} collapsed={collapsed} onToggle={toggleSidebar} />
     <div className="market-watch-content">
-      <WatchSearch label="Buscar ativos" value={assetQuery} onChange={setAssetQuery} results={assetResults}
-        filters={<div className="market-search-scopes" role="group" aria-label="Escopo da busca">
+      <WatchSearch label="Search assets" value={assetQuery} onChange={setAssetQuery} results={assetResults}
+        filters={<div className="market-search-scopes" role="group" aria-label="Search scope">
           {[false, true].map(all => <button key={String(all)} type="button" aria-pressed={searchAll === all} onClick={() => {
             if (searchAll !== all) void update(current => ({ ...current, searchAllAssets: all }));
-          }}>{all ? 'Todos os ativos' : 'Watchlist atual'}</button>)}
+          }}>{all ? 'All assets' : 'Current watchlist'}</button>)}
         </div>}>
-        <button className="market-compact-button market-plus" type="button" aria-label="Adicionar ativo" aria-expanded={adding}
+        <button className="market-compact-button market-plus" type="button" aria-label="Add asset" aria-expanded={adding}
           disabled={historical || !list || !!list.flag || screenedView} onClick={() => setAdding(!adding)}>+</button>
-        <input className="market-watch-date" type="date" aria-label="Data da Watchlist"
+        <input className="market-watch-date" type="date" aria-label="Watchlist date"
           value={date} max={today} onChange={event => {
             const selectedDate = event.target.value;
             if (selectedDate && selectedDate > today) return;
@@ -319,26 +319,26 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update }: {
             setAssetQuery('');
             void update(current => ({ ...current, watchDate: selectedDate && selectedDate !== today ? selectedDate : undefined }));
           }} />
-        <button className="market-compact-button" type="button" aria-label="Ativo anterior" disabled={index <= 0} onClick={() => selectSymbol(orderedSymbols[index - 1])}><WatchArrow direction="left" /></button>
-        <button className="market-compact-button" type="button" aria-label="Próximo ativo" disabled={index >= symbols.length - 1}
+        <button className="market-compact-button" type="button" aria-label="Previous asset" disabled={index <= 0} onClick={() => selectSymbol(orderedSymbols[index - 1])}><WatchArrow direction="left" /></button>
+        <button className="market-compact-button" type="button" aria-label="Next asset" disabled={index >= symbols.length - 1}
           onClick={() => selectSymbol(orderedSymbols[index + 1])}><WatchArrow direction="right" /></button>
       </WatchSearch>
       {screener && <div className="market-tools">
         <label>Screener <select value={screener.direction} onChange={event => setDirection(event.target.value as Screener['direction'])}>
-          <option value="all">Todos</option><option value="up">Em alta</option><option value="down">Em baixa</option>
+          <option value="all">All</option><option value="up">Gainers</option><option value="down">Decliners</option>
         </select></label>
-        <button type="button" onClick={() => void update(current => ({ ...current, screener: undefined }))}>Voltar</button>
+        <button type="button" onClick={() => void update(current => ({ ...current, screener: undefined }))}>Back</button>
       </div>}
       {adding && !historical && <form className="market-tools market-ticker-form" onSubmit={event => { event.preventDefault(); void addTicker(ticker.trim()); }}>
         <input autoFocus aria-label="Ticker" list={symbolOptionsId} placeholder="Ticker" value={ticker} maxLength={12}
           onChange={event => setTicker(event.target.value.toUpperCase())} />
         <datalist id={symbolOptionsId}>{DEMO_STOCKS.map(item => <option key={item.symbol} value={item.symbol} />)}</datalist>
-        <button type="submit" disabled={!validTicker(ticker.trim())}>Adicionar</button>
+        <button type="submit" disabled={!validTicker(ticker.trim())}>Add</button>
       </form>}
       <WatchlistTable key={list?.id ?? 'empty'} list={list} data={data} symbols={orderedSymbols} pinned={pinned} historical={historical} flags={historical ? undefined : data.flags} selected={symbol} selectSymbol={selectSymbol}
-        update={update} rowDragEnabled={!historical && !screenedView} emptyMessage={historical && list && !datedSymbols ? 'Sem histórico salvo para esta data.' :
-          assetFilter || screenedView ? 'Nenhum ativo encontrado.' :
-          list ? 'Esta watchlist está vazia.' : 'Crie uma watchlist para adicionar ativos.'} />
+        update={update} rowDragEnabled={!historical && !screenedView} emptyMessage={historical && list && !datedSymbols ? 'No history saved for this date.' :
+          assetFilter || screenedView ? 'No assets found.' :
+          list ? 'This watchlist is empty.' : 'Create a watchlist to add assets.'} />
     </div>
   </div>;
 }
@@ -373,19 +373,19 @@ function WatchEditor({ editor, data, defaultFolder, onClose, update, onShare }: 
     onClose();
   }
 
-  return <form className="market-popup-editor" aria-label="Configurar Watchlist"
+  return <form className="market-popup-editor" aria-label="Configure Watchlist"
     onSubmit={event => { event.preventDefault(); void save(); }}>
-    <input aria-label="Nome" placeholder="Nome" value={name} maxLength={80}
+    <input aria-label="Name" placeholder="Name" value={name} maxLength={80}
       onChange={event => { setName(event.target.value); setError(false); }} />
-    {editor.kind === 'list' && !editor.item && <select aria-label="Pasta da Watchlist" value={folderId}
+    {editor.kind === 'list' && !editor.item && <select aria-label="Watchlist folder" value={folderId}
       onChange={event => { setFolderId(event.target.value); setError(false); }}>
-      <option value="">Sem pasta</option>
+      <option value="">No folder</option>
       {data.folders.map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
     </select>}
-    {error && <small role="alert">Esse nome já existe neste local.</small>}
+    {error && <small role="alert">That name already exists here.</small>}
     <div className="market-popup-editor-actions">
-      <button type="submit" disabled={!name.trim()}>Salvar</button>
-      <button type="button" onClick={onClose}>Cancelar</button>
+      <button type="submit" disabled={!name.trim()}>Save</button>
+      <button type="button" onClick={onClose}>Cancel</button>
       {editor.item && <button type="button" onClick={() => onShare(editor)}>Share</button>}
     </div>
   </form>;
@@ -404,14 +404,14 @@ function WatchShare({ target, data, close }: { target: ExistingItem; data: Marke
   const shareText = (target.kind === 'folder' ? [target.item.name, ''] : []).concat(lists.map(list =>
     `${list.name}\n${list.symbols.join(', ')}`)).join('\n');
   return <div className="market-watch-editor" aria-label="Share">
-    <textarea aria-label="Conteúdo para compartilhar" readOnly value={shareText} onFocus={event => event.currentTarget.select()} />
+    <textarea aria-label="Share content" readOnly value={shareText} onFocus={event => event.currentTarget.select()} />
     <div className="market-tools">
       <button type="button" onClick={async () => {
         try { await navigator.clipboard.writeText(shareText); setCopied(true); }
         catch { setCopied(false); }
-      }}>Copiar</button>
-      <button type="button" onClick={close}>Fechar</button>
+      }}>Copy</button>
+      <button type="button" onClick={close}>Close</button>
     </div>
-    {copied && <small role="status">Copiado</small>}
+    {copied && <small role="status">Copied</small>}
   </div>;
 }

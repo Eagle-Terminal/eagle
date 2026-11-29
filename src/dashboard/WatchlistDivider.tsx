@@ -7,8 +7,8 @@ export function WatchlistDivider({ sidebarId, collapsed, onToggle }: {
 }) {
   const press = useRef<{ x: number; y: number; moved: boolean } | null>(null);
 
-  return <button type="button" className="market-watch-divider" aria-label="Divisão entre pastas e Watchlist"
-    aria-controls={sidebarId} aria-expanded={!collapsed} title={collapsed ? 'Abrir menu da Watchlist' : 'Fechar menu da Watchlist'}
+  return <button type="button" className="market-watch-divider" aria-label="Folders and Watchlist divider"
+    aria-controls={sidebarId} aria-expanded={!collapsed} title={collapsed ? 'Open Watchlist sidebar' : 'Close Watchlist sidebar'}
     onPointerDown={event => {
       press.current = { x: event.clientX, y: event.clientY, moved: false };
     }}

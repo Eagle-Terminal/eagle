@@ -17,8 +17,8 @@ import { addPanel, DEFAULT_GRID, GRID_PANEL_DRAG, newPanelPlacement, RESIZE_EDGE
 
 const NO_PANELS: DashboardPanel[] = [];
 const EDGE_LABELS: Record<ResizeEdge, string> = {
-  n: 'pela borda de cima', s: 'pela borda de baixo', e: 'pela borda direita', w: 'pela borda esquerda',
-  ne: 'pelo canto superior direito', nw: 'pelo canto superior esquerdo', se: 'pelo canto inferior direito', sw: 'pelo canto inferior esquerdo',
+  n: 'from the top edge', s: 'from the bottom edge', e: 'from the right edge', w: 'from the left edge',
+  ne: 'from the top-right corner', nw: 'from the top-left corner', se: 'from the bottom-right corner', sw: 'from the bottom-left corner',
 };
 
 /** Grade de painéis e catálogo de Add Apps. */
@@ -90,13 +90,13 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
           const app = byKind.get(panel.kind);
           const name = app?.name ?? panel.kind;
           const title = panel.title ?? name;
-          const content = app ? `${title} em construção` : `App "${panel.kind}" indisponível`;
+          const content = app ? `${title} under construction` : `App "${panel.kind}" unavailable`;
           return <article key={panel.id} className="grid-panel" data-kind={panel.kind} data-large={panel.large} aria-label={title} data-state={state} style={grid.position(rect)}>
             <PanelHeader title={title} appName={name} content={content} move={joined ? undefined : grid.moveHandleProps(panel.id)} large={panel.large}
               onSize={joined ? undefined : large => save(panels.map(item => item.id === panel.id ? { ...item, large: large ? true : undefined } : item))}
               settingsAction={panel.kind === 'watchlist' ? <button type="button" className="create-submit" onClick={() => {
                 void updateMarket(current => ({ ...current, treeOnRight: !current.treeOnRight }));
-              }}>Mover menu para a {market.treeOnRight ? 'esquerda' : 'direita'}</button> : undefined}
+              }}>Move sidebar to the {market.treeOnRight ? 'left' : 'right'}</button> : undefined}
               onDelete={joined ? undefined : () => save(panels.filter(item => item.id !== panel.id))}
               onRename={title => save(panels.map(item => {
                 if (item.id !== panel.id) return item;
@@ -110,7 +110,7 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
                 : <p className="grid-panel-placeholder">{panel.kind === 'chart' && symbol ? `${symbol} · Gráfico em breve` : content}</p>}
             </div>
             {!joined && RESIZE_EDGES.map(edge => <button key={edge} type="button" className={`grid-panel-resize grid-panel-resize-${edge}`}
-              aria-label={`Redimensionar ${title} ${EDGE_LABELS[edge]}`} {...grid.resizeHandleProps(panel.id, edge)} />)}
+              aria-label={`Resize ${title} ${EDGE_LABELS[edge]}`} {...grid.resizeHandleProps(panel.id, edge)} />)}
           </article>;
         })}
         {grid.preview && <div className="grid-preview" data-invalid={grid.preview.invalid || undefined} style={grid.position(grid.preview.rect)}

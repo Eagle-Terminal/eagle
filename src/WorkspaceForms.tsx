@@ -62,9 +62,10 @@ export function NameForm({ noun, items, item, onSave, onClose }: {
   </form>;
 }
 
-export function DeleteForm({ label, confirmLabel, onConfirm, onCancel, children }: {
+export function DeleteForm({ label, confirmLabel, cancelLabel = 'Cancelar', onConfirm, onCancel, children }: {
   label: string;
   confirmLabel: string;
+  cancelLabel?: string;
   onConfirm: () => void;
   onCancel: () => void;
   children: ReactNode;
@@ -81,7 +82,7 @@ export function DeleteForm({ label, confirmLabel, onConfirm, onCancel, children 
     {children}
     <div className="create-fields">
       <button type="submit" className="create-submit confirm-delete">{confirmLabel}</button>
-      <button ref={cancel} type="button" className="create-submit" onClick={onCancel}>Cancelar</button>
+      <button ref={cancel} type="button" className="create-submit" onClick={onCancel}>{cancelLabel}</button>
     </div>
   </form>;
 }
