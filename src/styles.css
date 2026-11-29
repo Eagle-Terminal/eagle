@@ -13,6 +13,8 @@
   --gold-dim: color-mix(in srgb, var(--gold) 15%, black);
   --text: #eaeaea;
   --muted: #858585;
+  --market-positive: #86edaa;
+  --market-negative: #ff989c;
   --line: #202020;
   --topbar-height: 42px;
   font-family: Arial, 'Segoe UI', system-ui, sans-serif;
@@ -117,8 +119,8 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-quarterly tbody tr:nth-child(even), .market-metrics dl > div:nth-child(odd) { background: #151515; }
 .market-quarterly tr[data-estimated] { color: #81868e; font-style: italic; }
 .market-quarterly abbr { text-decoration: none; }
-.market-quarterly td[data-trend='up'] { color: #42b7a4; }
-.market-quarterly td[data-trend='down'] { color: #e05c62; }
+.market-quarterly td[data-trend='up'] { color: var(--market-positive); }
+.market-quarterly td[data-trend='down'] { color: var(--market-negative); }
 .market-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 7px; padding-top: 6px; border-top: 1px solid #262626; }
 .market-metrics dl { margin: 0 0 6px; }
 .market-metrics dl > div { display: flex; gap: 4px; justify-content: space-between; padding: 1px 3px; }
@@ -308,8 +310,8 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .action-menu button:is([role='menuitemradio'], [role='menuitemcheckbox'])[aria-checked='true']::after { margin-left: auto; content: '✓'; color: var(--gold); }
 .market-flag-palette button[role]::after { content: none; }
 .market-watch-table td[data-tone] { --value-color: #c9a76b; --value-background: #5a4326; }
-.market-watch-table td[data-tone='positive'] { --value-color: #86edaa; --value-background: #294d36; }
-.market-watch-table td[data-tone='negative'] { --value-color: #ff989c; --value-background: #632f36; }
+.market-watch-table td[data-tone='positive'] { --value-color: var(--market-positive); --value-background: #294d36; }
+.market-watch-table td[data-tone='negative'] { --value-color: var(--market-negative); --value-background: #632f36; }
 .market-watch-table td[data-tone='mid'] { --value-color: #ffe696; --value-background: #5e4c26; }
 .market-stock-value[data-colored-text] { color: var(--value-color); }
 .market-watch-table td[data-colored-background] { background: var(--value-background); }
