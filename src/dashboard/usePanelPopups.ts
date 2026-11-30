@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { dashboardScale } from '../appearance.ts';
 import type { KeyboardEvent, PointerEvent } from 'react';
 
 export type PanelPopupMode = 'floating' | 'window';
@@ -9,7 +10,7 @@ type PanelPopup = FloatingPanel | WindowPanel;
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
 function position(panel: FloatingPanel, left: number, top: number): FloatingPanel {
-  const topbar = document.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0;
+  const topbar = document.querySelector('.site-header')?.getBoundingClientRect().bottom ?? 0;
   const width = Math.min(panel.width, innerWidth);
   const height = Math.min(panel.height, Math.max(0, innerHeight - topbar));
   return { mode: 'floating', width, height,
@@ -24,6 +25,17 @@ function createWindow(title: string): WindowPanel | undefined {
   const target = popup.document;
   target.title = title;
   target.documentElement.lang = document.documentElement.lang;
+  function syncTheme() {
+    const source = document.documentElement;
+    target.documentElement.dataset.theme = source.dataset.theme ?? 'dark';
+    for (const key of ['--market-positive', '--market-negative', '--dashboard-scale']) {
+      target.documentElement.style.setProperty(key, source.style.getPropertyValue(key));
+    }
+  }
+  syncTheme();
+  const themeObserver = new MutationObserver(syncTheme);
+  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style'] });
+  popup.addEventListener('pagehide', () => themeObserver.disconnect(), { once: true });
   const base = target.createElement('base');
   base.href = document.baseURI;
   target.head.append(base);

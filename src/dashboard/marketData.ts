@@ -2,6 +2,7 @@ import { NOTE_TOOL_IDS, validNoteBook } from './marketNotes.ts';
 import type { NoteBook, NoteToolId } from './marketNotes.ts';
 import { validMetricsPreferences, validMetricsProfiles } from './metricsProfilePreferences.ts';
 import type { MetricsPreferences, MetricsProfile } from './metricsProfilePreferences.ts';
+import { normalizeSearch } from './SearchField.tsx';
 import { compileWatchFormula } from './watchFormula.ts';
 
 export const WATCH_COLUMNS = {
@@ -76,7 +77,7 @@ export const validTicker = (symbol: string) => /^[A-Z0-9.-]{1,12}$/.test(symbol)
 export type WatchSource = { kind: 'folder' | 'list'; id: string };
 export type WatchScreen = { source?: WatchSource; condition: string };
 export type Screener = { kind: 'folder' | 'list'; id: string; direction: 'all' | 'up' | 'down' };
-export type WatchFolder = { id: string; name: string; closed?: boolean; screen?: WatchScreen };
+export type WatchFolder = { id: string; name: string; parentId?: string; closed?: boolean; screen?: WatchScreen };
 export type WatchList = { id: string; name: string; folderId: string | null; symbols: string[]; favorite?: boolean; pinned?: boolean; columns?: WatchColumn[]; sort?: WatchSort; flag?: WatchFlag; screen?: WatchScreen; history?: Record<string, string[]> };
 export const MAX_COLUMN_TEMPLATES = 50;
 export type ColumnTemplate = { name: string; columns: WatchColumn[] };
@@ -232,7 +233,9 @@ export function validMarketData(value: unknown): value is MarketData {
   if (!Array.isArray(folders) || !folders.every(folder =>
     validItem(folder) && validWatchScreen(folder.screen) && (folder.closed === undefined || typeof folder.closed === 'boolean'))) return false;
   const folderIds = new Set(folders.map(folder => folder.id));
-  return folderIds.size === folders.length && Array.isArray(lists) && lists.every(list =>
+  if (folderIds.size !== folders.length || folders.some(folder => folder.parentId !== undefined &&
+    (!folderIds.has(folder.parentId) || watchFolderPath(folders, folder.parentId).some(parent => parent.id === folder.id)))) return false;
+  return Array.isArray(lists) && lists.every(list =>
     validItem(list) && (list.folderId === null || folderIds.has(list.folderId)) &&
     validWatchScreen(list.screen) && (list.favorite === undefined || typeof list.favorite === 'boolean') &&
     (list.pinned === undefined || typeof list.pinned === 'boolean') &&
@@ -347,7 +350,8 @@ export function deleteWatchItem(data: MarketData, kind: 'folder' | 'list', id: s
     ? isFolder && activeScreener.id === id : removedIds.has(activeScreener.id));
   return {
     ...data,
-    folders: isFolder ? data.folders.filter(folder => folder.id !== id) : data.folders,
+    folders: isFolder ? data.folders.filter(folder => folder.id !== id).map(folder =>
+      folder.parentId === id ? { ...folder, parentId: data.folders.find(parent => parent.id === id)?.parentId } : folder) : data.folders,
     lists,
     listId: data.listId && removedIds.has(data.listId) ? undefined : data.listId,
     screener: closesScreener ? undefined : activeScreener,
@@ -356,38 +360,99 @@ export function deleteWatchItem(data: MarketData, kind: 'folder' | 'list', id: s
   };
 }
 
+export function watchFolderPath(folders: WatchFolder[], id?: string | null) {
+  const path: WatchFolder[] = [];
+  const visited = new Set<string>();
+  while (id && !visited.has(id)) {
+    const folder = folders.find(item => item.id === id);
+    if (!folder) break;
+    visited.add(id);
+    path.unshift(folder);
+    id = folder.parentId;
+  }
+  return path;
+}
+
+export function openWatchFolderPath(folders: WatchFolder[], id?: string | null) {
+  const open = new Set(watchFolderPath(folders, id).map(folder => folder.id));
+  return folders.map(folder => folder.closed && open.has(folder.id) ? { ...folder, closed: false } : folder);
+}
+
 function duplicateWatchName(name: string, siblings: (WatchFolder | WatchList)[]) {
-  const names = new Set(siblings.map(item => item.name.toLocaleLowerCase()));
+  const names = new Set(siblings.map(item => normalizeSearch(item.name)));
   for (let index = 1; ; index++) {
-    const suffix = index === 1 ? ' (copy)' : ` (copy ${index})`;
+    const suffix = index === 1 ? ' (copy)' : ' (copy ' + index + ')';
     const candidate = name.slice(0, 80 - suffix.length).trimEnd() + suffix;
-    if (!names.has(candidate.toLocaleLowerCase())) return candidate;
+    if (!names.has(normalizeSearch(candidate))) return candidate;
   }
 }
 
-export function duplicateWatchItem(data: MarketData, kind: 'folder' | 'list', id: string): MarketData {
-  const copyList = (list: WatchList, folderId: string | null, name: string): WatchList => ({
-    ...list, id: crypto.randomUUID(), folderId, name, flag: undefined, history: undefined,
-  });
+export type WatchTransfer = 'move' | 'copy';
 
+export function canTransferWatchItem(data: MarketData, source: WatchSource, destination: string | null, mode: WatchTransfer) {
+  if (destination !== null && !data.folders.some(folder => folder.id === destination)) return false;
+  const item = watchSourceItem(data, source);
+  if (!item) return false;
+  if ('symbols' in item) {
+    if (mode === 'copy') return true;
+    return !item.flag && !isFixedWatchlist(item) && item.folderId !== destination &&
+      !data.lists.some(list => list.folderId === destination && normalizeSearch(list.name) === normalizeSearch(item.name));
+  }
+  if (watchFolderPath(data.folders, destination).some(folder => folder.id === source.id)) return false;
+  if (mode === 'copy') return true;
+  return canDeleteWatchItem(data, 'folder', item.id) && (item.parentId ?? null) !== destination &&
+    !data.folders.some(folder => (folder.parentId ?? null) === destination && normalizeSearch(folder.name) === normalizeSearch(item.name));
+}
+
+export function transferWatchItem(data: MarketData, source: WatchSource, destination: string | null, mode: WatchTransfer): MarketData {
+  if (!canTransferWatchItem(data, source, destination, mode)) return data;
+  if (mode === 'copy') return duplicateWatchItem(data, source.kind, source.id, destination);
+  const folders = openWatchFolderPath(data.folders, destination);
+  return source.kind === 'folder'
+    ? { ...data, folders: folders.map(folder => folder.id === source.id ? { ...folder, parentId: destination ?? undefined } : folder) }
+    : { ...data, folders, lists: data.lists.map(list => list.id === source.id ? { ...list, folderId: destination, pinned: undefined } : list) };
+}
+
+export function duplicateWatchItem(data: MarketData, kind: 'folder' | 'list', id: string, destination?: string | null): MarketData {
   if (kind === 'list') {
     const source = data.lists.find(list => list.id === id);
     if (!source) return data;
-    const siblings = data.lists.filter(list => list.folderId === source.folderId);
-    const copy = copyList(source, source.folderId, duplicateWatchName(source.name, siblings));
-    return {
-      ...data,
-      lists: data.lists.flatMap(list => list === source ? [list, copy] : [list]),
-      listId: copy.id,
-      screener: undefined,
-    };
+    const folderId = destination === undefined ? source.folderId : destination;
+    const siblings = data.lists.filter(list => list.folderId === folderId);
+    const name = siblings.some(list => normalizeSearch(list.name) === normalizeSearch(source.name))
+      ? duplicateWatchName(source.name, siblings) : source.name;
+    const symbols = source.flag ? watchSymbolsFor(data, { kind, id }) : source.symbols;
+    const copy = { ...source, id: crypto.randomUUID(), folderId, name, symbols, flag: undefined, history: undefined,
+      pinned: source.folderId === folderId ? source.pinned : undefined };
+    return { ...data, folders: openWatchFolderPath(data.folders, folderId),
+      lists: data.lists.flatMap(list => list === source ? [list, copy] : [list]), listId: copy.id, screener: undefined };
   }
 
   const source = data.folders.find(folder => folder.id === id);
   if (!source) return data;
-  const folder = { ...source, id: crypto.randomUUID(), name: duplicateWatchName(source.name, data.folders), closed: false };
-  const lists = data.lists.filter(list => list.folderId === id).map(list => copyList(list, folder.id, list.name));
-  return { ...data, folders: data.folders.flatMap(item => item === source ? [item, folder] : [item]), lists: [...data.lists, ...lists] };
+  const parentId = destination === undefined ? source.parentId : destination ?? undefined;
+  const siblings = data.folders.filter(folder => folder.parentId === parentId);
+  const name = siblings.some(folder => normalizeSearch(folder.name) === normalizeSearch(source.name))
+    ? duplicateWatchName(source.name, siblings) : source.name;
+  const copiedFolders = data.folders.filter(folder => watchFolderPath(data.folders, folder.id).some(parent => parent.id === id));
+  const folderIds = new Map(copiedFolders.map(folder => [folder.id, crypto.randomUUID()]));
+  const copiedLists = data.lists.filter(list => list.folderId !== null && folderIds.has(list.folderId));
+  const listIds = new Map(copiedLists.map(list => [list.id, crypto.randomUUID()]));
+  const remapScreen = (screen?: WatchScreen) => {
+    if (!screen?.source) return screen;
+    const ids = screen.source.kind === 'folder' ? folderIds : listIds;
+    return { ...screen, source: { ...screen.source, id: ids.get(screen.source.id) ?? screen.source.id } };
+  };
+  const folders = copiedFolders.map(folder => ({ ...folder, id: folderIds.get(folder.id)!, screen: remapScreen(folder.screen),
+    ...(folder.id === id ? { parentId, name, closed: false } : { parentId: folderIds.get(folder.parentId!) }),
+  }));
+  const lists = copiedLists.map(list => ({ ...list, id: listIds.get(list.id)!, folderId: folderIds.get(list.folderId!)!,
+    screen: remapScreen(list.screen), symbols: list.flag ? watchSymbolsFor(data, { kind: 'list', id: list.id }) : list.symbols,
+    flag: undefined, history: undefined,
+  }));
+  const existing = openWatchFolderPath(data.folders, parentId);
+  const insertAt = destination === undefined ? existing.findIndex(folder => folder.id === id) + 1 : existing.length;
+  return { ...data, folders: [...existing.slice(0, insertAt), ...folders, ...existing.slice(insertAt)], lists: [...data.lists, ...lists] };
 }
 
 const baseWatchMetrics = ['PRICE', 'MA200', 'ADR', 'ATR', 'EPS', 'RS', 'MARKET_CAP', 'PCT_D', 'PCT_WTD', 'DIVIDEND_YIELD'] as const;
@@ -467,7 +532,8 @@ export function watchSymbolsFor(data: MarketData, target: WatchSource): string[]
       source = item.screen.source;
       continue;
     }
-    const own = 'symbols' in item ? item.symbols : data.lists.filter(list => list.folderId === item.id).flatMap(list => list.symbols);
+    const own = 'symbols' in item ? item.symbols : data.lists.filter(list =>
+      watchFolderPath(data.folders, list.folderId).some(folder => folder.id === item.id)).flatMap(list => list.symbols);
     return [...new Set(own)].filter(symbol => conditions.every(condition => watchFormulaValue(data, symbol, condition) === true));
   }
 }

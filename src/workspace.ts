@@ -1,3 +1,5 @@
+import { defaultAppearance, isTheme, validAppearance, validProfile, validTickerSettings } from './appearance.ts';
+import type { Appearance, Profile, Theme, TickerSettings } from './appearance.ts';
 import { DEFAULT_PREFERENCES, validDashboardPreferences } from './dashboard/preferences.ts';
 import type { DashboardPreference, DashboardPreferences, PreferenceScope } from './dashboard/preferences.ts';
 import { APP_CATALOG, APP_SECTIONS, CATALOG_SECTIONS, catalogSectionApps } from './dashboard/catalog.ts';
@@ -61,6 +63,8 @@ export type Dashboard = {
   marketData?: MarketData;
   flag?: WatchFlag;
   preferences?: DashboardPreferences;
+  theme?: Theme;
+  ticker?: TickerSettings;
 };
 export type Folder = { id: string; name: string; dashboards: Dashboard[] };
 export type LocatedDashboard = Dashboard & { folderId: string | null; folderName?: string };
@@ -82,6 +86,8 @@ export type Workspace = {
   activeFolderId: string | null;
   activeDashboardId: string | null;
   toolbarWidgets?: WidgetPreferences;
+  appearance?: Appearance;
+  profile?: Profile;
   assetAlerts?: AssetAlert[];
   brandDivider?: boolean;
   brandDividerShape?: DividerShape;
@@ -93,6 +99,11 @@ export function dashboardPreferences(state: Workspace, dashboard?: Dashboard) {
 }
 
 export type Action =
+  | { type: 'update-appearance'; changes: Partial<Appearance> }
+  | { type: 'update-profile'; changes: Profile }
+  | { type: 'set-dashboard-theme'; id: string; folderId: string | null; theme?: Theme }
+  | { type: 'set-dashboard-ticker'; id: string; folderId: string | null; changes: Partial<TickerSettings> }
+  | { type: 'copy-dashboard'; id: string; folderId: string | null; destinationId: string | null; copyId: string }
   | { type: 'add-asset-alert'; alert: AssetAlert }
   | { type: 'set-toolbar-widgets'; changes: Partial<WidgetPreferences> }
   | { type: 'set-dashboard-preference'; id: string; folderId: string | null; key: DashboardPreference; value: boolean; scope: PreferenceScope }
@@ -332,6 +343,15 @@ function releaseFolderDashboards(looseDashboards: Dashboard[], folderDashboards:
 
 export function workspaceReducer(state: Workspace, action: Action): Workspace {
   switch (action.type) {
+    case 'update-appearance': {
+      const appearance = { ...(state.appearance ?? defaultAppearance), ...action.changes };
+      return validAppearance(appearance) ? { ...state, appearance } : state;
+    }
+    case 'update-profile': {
+      const profile = { ...state.profile, ...action.changes };
+      if (profile.photo === undefined) delete profile.photo;
+      return validProfile(profile) ? { ...state, profile } : state;
+    }
     case 'add-asset-alert': {
       const alerts = state.assetAlerts ?? [];
       if (!validAssetAlert(action.alert) || alerts.some(alert => alert.id === action.alert.id)) return state;
@@ -519,6 +539,9 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       const updated = updateDashboards(state, action.folderId, [...dashboards, { id: action.id, name, bookmarked: false }]);
       return { ...updated, activeDashboardId: action.id };
     }
+    case 'set-dashboard-theme':
+    case 'set-dashboard-ticker':
+    case 'copy-dashboard':
     case 'set-dashboard-flag':
     case 'toggle-dashboard':
     case 'toggle-dashboard-separator':
@@ -534,6 +557,27 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       if (!dashboards || !dashboard) return state;
       const replace = (item: Dashboard) => updateDashboards(state, action.folderId, dashboards.map(candidate => candidate.id === item.id ? item : candidate));
 
+      if (action.type === 'set-dashboard-theme') {
+        return action.theme === undefined || isTheme(action.theme) ? replace({ ...dashboard, theme: action.theme }) : state;
+      }
+      if (action.type === 'set-dashboard-ticker') {
+        const ticker = { enabled: false, ...dashboard.ticker, ...action.changes };
+        return validTickerSettings(ticker) ? replace({ ...dashboard, ticker }) : state;
+      }
+      if (action.type === 'copy-dashboard') {
+        const destination = dashboardGroup(state, action.destinationId);
+        if (!destination || !action.copyId || identityExists(state, action.copyId)) return state;
+        let name = dashboard.name;
+        for (let index = 1; hasName(destination, name); index++) {
+          const suffix = index === 1 ? ' (copy)' : ' (copy ' + index + ')';
+          name = dashboard.name.slice(0, MAX_NAME_LENGTH - suffix.length).trimEnd() + suffix;
+        }
+        const { bookmarkOrder, generalBookmark, generalBookmarkOrder, ...source } = dashboard;
+        const ticker = source.ticker && { ...source.ticker, source: source.ticker.source?.dashboardId === dashboard.id
+          ? { ...source.ticker.source, dashboardId: action.copyId } : source.ticker.source };
+        const copy = { ...source, name, ticker, id: action.copyId, bookmarked: false };
+        return updateDashboards(state, action.destinationId, [...destination, copy]);
+      }
       if (action.type === 'set-dashboard-flag') {
         if (action.flag !== undefined && !WATCH_FLAG_IDS.includes(action.flag)) return state;
         return replace({ ...dashboard, flag: action.flag });
@@ -725,6 +769,7 @@ export function parseWorkspace(value: string): Workspace | null {
       (item.panels === undefined || validPanels(item.panels)) &&
       (item.preferences === undefined || validDashboardPreferences(item.preferences)) &&
       (item.flag === undefined || WATCH_FLAG_IDS.includes(item.flag)) &&
+      (item.theme === undefined || isTheme(item.theme)) && (item.ticker === undefined || validTickerSettings(item.ticker)) &&
       (item.marketData === undefined || validMarketData(item.marketData)),
     );
     if (state.favoriteFlags !== undefined && (!Array.isArray(state.favoriteFlags) ||
@@ -742,6 +787,8 @@ export function parseWorkspace(value: string): Workspace | null {
     }
     if (state.assetAlerts !== undefined && (!Array.isArray(state.assetAlerts) || !state.assetAlerts.every(validAssetAlert) ||
       new Set(state.assetAlerts.map(alert => alert.id)).size !== state.assetAlerts.length)) return null;
+    if (state.appearance !== undefined && !validAppearance(state.appearance)) return null;
+    if (state.profile !== undefined && !validProfile(state.profile)) return null;
     if (state.toolbarWidgets !== undefined && !validWidgetPreferences(state.toolbarWidgets)) return null;
     if (state.brandDivider !== undefined && typeof state.brandDivider !== 'boolean') return null;
     const validShape = (shape?: DividerShape) => shape === undefined || shape === 'line' || shape === 'dot';

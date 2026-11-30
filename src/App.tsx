@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
+import { defaultAppearance } from './appearance.ts';
+import type { DirectionColor, Theme } from './appearance.ts';
+import { MarketTicker } from './MarketTicker.tsx';
 import { contextMenuHandlers } from './ActionMenu.tsx';
 import { FlagPalettePreferences } from './dashboard/MarketFlags.tsx';
 import { DashboardGrid } from './dashboard/DashboardGrid.tsx';
@@ -16,6 +19,11 @@ import type { SavePreference } from './dashboard/DashboardPreferenceMenu.tsx';
 import { useWorkspace } from './useWorkspace.ts';
 import { allDashboards, dashboardPreferences, HOME_DASHBOARD_ID, visibleDashboards } from './workspace.ts';
 import type { Action } from './workspace.ts';
+
+function movementColor({ color, bright }: DirectionColor, theme: Theme) {
+  if (theme === 'light') return 'color-mix(in srgb, ' + color + ', black ' + (bright ? '54%' : '40%') + ')';
+  return bright ? 'color-mix(in srgb, ' + color + ', white 18%)' : color;
+}
 
 export function App() {
   const { state, apply: applyWorkspace, warning } = useWorkspace();
@@ -65,6 +73,22 @@ export function App() {
   const dashboardTabs = visibleDashboards(state, allItems);
   const dashboard = allItems.find(item => item.id === state.activeDashboardId);
   const layout = dashboardPreferences(state, dashboard);
+  const appearance = state.appearance ?? defaultAppearance;
+  const theme = (!settings ? dashboard?.theme : undefined) ?? appearance.theme;
+  const showTicker = !settings && dashboard?.ticker?.enabled === true;
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.dataset.theme = theme;
+    root.style.setProperty('--dashboard-scale', String(appearance.scale));
+    root.style.setProperty('--market-positive', movementColor(appearance.positive, theme));
+    root.style.setProperty('--market-negative', movementColor(appearance.negative, theme));
+    root.classList.toggle('has-market-ticker', showTicker);
+    return () => {
+      delete root.dataset.theme;
+      for (const property of ['--dashboard-scale', '--market-positive', '--market-negative']) root.style.removeProperty(property);
+      root.classList.remove('has-market-ticker');
+    };
+  }, [appearance, theme, showTicker]);
   const hasPanelGrid = !settings && dashboard !== undefined && dashboard.id !== HOME_DASHBOARD_ID;
   const brandMenu = state.brandDivider === false ? contextMenuHandlers(anchor => setMenuRequest({ ...anchor, kind: 'brand' })) : undefined;
   useEffect(() => { document.title = settings ? 'Settings · Eagle' : dashboard ? `${dashboard.name} · Eagle` : 'Eagle'; }, [dashboard?.name, settings]);
@@ -134,25 +158,30 @@ export function App() {
     favorites: state.favoriteFlags,
     toggleFavorite: flag => void applyWorkspace({ type: 'toggle-favorite-flag', flag }),
   }}>
-    <header className="topbar">
-      <button ref={brand} type="button" className="brand" aria-label="Open pages and dashboards" aria-expanded={open}
-        aria-controls="workspace-dropdown" aria-haspopup="dialog" title="Pages and dashboards" onClick={() => setOpen(value => !value)}
-        onContextMenu={brandMenu?.onContextMenu} onKeyDown={event => {
-          if (event.key === 'ArrowDown') { event.preventDefault(); setOpen(true); }
-          else brandMenu?.onKeyDown?.(event);
-        }}>
-        <img src="/assets/eagle.png" className="brand-eagle" alt="" />
-        <img src="/assets/eagle-wordmark.svg" className="brand-wordmark" alt="EAGLE" />
-        <svg ref={arrow} className="brand-arrow" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
-          <path d="M3.6 3.75 6 7.85 8.4 3.75" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
-        </svg>
-      </button>
-      <TopNavigation state={state} dashboardTabs={dashboardTabs} navRef={nav} apply={apply} settingsOpen={Boolean(settings)} onMenu={setMenuRequest} />
-      <TopbarTools showAddApps={hasPanelGrid} catalogOpen={catalogAnchor !== null} onAddApps={toggleCatalog}
-        onSettings={showSettings} alerts={state.assetAlerts} />
+    <header className="site-header">
+      <div className="topbar">
+        <button ref={brand} type="button" className="brand" aria-label="Open pages and dashboards" aria-expanded={open}
+          aria-controls="workspace-dropdown" aria-haspopup="dialog" title="Pages and dashboards" onClick={() => setOpen(value => !value)}
+          onContextMenu={brandMenu?.onContextMenu} onKeyDown={event => {
+            if (event.key === 'ArrowDown') { event.preventDefault(); setOpen(true); }
+            else brandMenu?.onKeyDown?.(event);
+          }}>
+          <img src="/assets/eagle.png" className="brand-eagle" alt="" />
+          <img src="/assets/eagle-wordmark.svg" className="brand-wordmark" alt="EAGLE" />
+          <svg ref={arrow} className="brand-arrow" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+            <path d="M3.6 3.75 6 7.85 8.4 3.75" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
+          </svg>
+        </button>
+        <TopNavigation state={state} dashboardTabs={dashboardTabs} navRef={nav} apply={apply} settingsOpen={Boolean(settings)} onMenu={setMenuRequest} />
+        <TopbarTools showAddApps={hasPanelGrid} catalogOpen={catalogAnchor !== null} onAddApps={toggleCatalog}
+          onSettings={showSettings} alerts={state.assetAlerts} photo={state.profile?.photo} />
+      </div>
+      {showTicker && <MarketTicker key={dashboard.id} dashboard={dashboard} dashboards={allItems}
+        onChange={changes => void apply({ type: 'set-dashboard-ticker', id: dashboard.id, folderId: dashboard.folderId, changes })} />}
     </header>
     <main ref={workspace} className="workspace" aria-label={settings ? 'Settings' : dashboard ? `Page ${dashboard.name}` : 'Eagle'}>
-      {settings && <SettingsPage section={settings} select={showSettings} />}
+      {settings && <SettingsPage section={settings} select={showSettings} apply={apply} profile={state.profile}
+        appearance={appearance} dashboard={dashboard} dashboards={allItems} />}
       {hasPanelGrid && <DashboardGrid key={dashboard.id} dashboard={dashboard} apply={apply}
         catalogAnchor={catalogAnchor} customApps={state.catalogApps} catalogPreferences={state.catalogPreferences} layout={layout} onPreference={savePreference}
         onCatalog={setCatalogAnchor} onToggleCatalog={toggleCatalog} />}

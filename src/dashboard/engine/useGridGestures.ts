@@ -1,3 +1,4 @@
+import { dashboardScale } from '../../appearance.ts'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type PointerEvent } from 'react'
 import { applyGesture, DEFAULT_GRID, gestureTarget, gridRows, placePanel, type GridConfig, type GridGesture, type GridRect, type ResizeEdge } from './core.ts'
 
@@ -156,7 +157,7 @@ export function useGridGestures<T extends GridRect>({
     if (!current.active && Math.hypot(x, y) < DRAG_THRESHOLD) return
 
     let dx = Math.round(x / (bounds.width / grid.columns))
-    let dy = Math.round(y / rowHeight)
+    let dy = Math.round(y / (rowHeight * dashboardScale(containerRef.current.ownerDocument)))
     if (!current.active || dx !== current.dx || dy !== current.dy) {
       let next = applyGesture(current.layout, current.id, current.kind, dx, dy, gestureGrid)
       // Redimensionar além do possível trava no maior tamanho válido entre o último passo e o pedido.
@@ -239,7 +240,7 @@ export function useGridGestures<T extends GridRect>({
     if (!bounds.width || (commit && event.dataTransfer.getData(dragType) !== insertion.id)) return
     const cell = bounds.width / grid.columns
     const x = Math.max(0, Math.min(grid.columns - insertion.w, Math.round((event.clientX - bounds.left) / cell - insertion.w / 2)))
-    const y = Math.max(0, Math.min(rows - insertion.h, Math.round((event.clientY - bounds.top) / rowHeight - insertion.h / 2)))
+    const y = Math.max(0, Math.min(rows - insertion.h, Math.round((event.clientY - bounds.top) / (rowHeight * dashboardScale(event.currentTarget.ownerDocument)) - insertion.h / 2)))
     if (!commit && placement?.id === insertion.id && placement.target.x === x && placement.target.y === y) return
     const target = { ...insertion, x, y }
     const layout = placePanel([...panels, target], target, grid, rows)

@@ -11,6 +11,7 @@ const dashboardActions = [
   { id: 'separator', label: 'Add separator', icon: 'M3 5h12M3 9h8M3 13h5m4-1h4m-2-2v4' },
   { id: 'edit', label: 'Edit', icon: 'm3 11-1 4 4-1L15 5l-3-3zM10.5 3.5l3 3' },
   { id: 'move', label: 'Move to…', icon: 'M2 4h5l2 2h7v8H2zM6 10h6m-2-2 2 2-2 2' },
+  { id: 'copy', label: 'Copy to…', icon: 'M6 3h8v9H6zM4 6H2v9h9v-1' },
   { id: 'delete', label: 'Delete', icon: 'M3 5h12M6 5V3h6v2M4 5l1 10h8l1-10M7 8v4m4-4v4' },
 ] as const;
 type MenuAction = typeof dashboardActions[number]['id'];
@@ -20,7 +21,7 @@ function DashboardMenu({ item, anchor, onClose, onAction }: {
   item: LocatedDashboard; anchor: HTMLButtonElement; onClose: () => void; onAction: (action: MenuAction) => void;
 }) {
   return <ActionMenu anchor={anchor} alignEnd label={`Actions for ${item.name}`} onClose={onClose}>
-    {dashboardActions.map(({ id, label, icon }) => <button key={id} type="button" role="menuitem" tabIndex={-1}
+    {dashboardActions.filter(action => action.id === 'copy' || !isFixedDashboard(item.id)).map(({ id, label, icon }) => <button key={id} type="button" role="menuitem" tabIndex={-1}
       className={id === 'delete' ? 'menu-delete' : undefined} onClick={() => onAction(id)}>
       <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d={icon} /></svg>
       {id === 'separator' && item.separatorAfter ? 'Remove separator' : label}
@@ -28,25 +29,28 @@ function DashboardMenu({ item, anchor, onClose, onAction }: {
   </ActionMenu>;
 }
 
-function MoveDashboardForm({ item, state, apply, onClose }: {
-  item: LocatedDashboard; state: Workspace; apply: ApplyAction; onClose: (returnToRow: boolean) => void;
+function TransferDashboardForm({ item, state, apply, onClose, action }: {
+  item: LocatedDashboard; state: Workspace; apply: ApplyAction; onClose: (returnToRow: boolean) => void; action: 'move' | 'copy';
 }) {
   const [destination, setDestination] = useState('');
   const [failed, setFailed] = useState(false);
   const field = useRef<HTMLSelectElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
+  const copying = action === 'copy';
+  const verb = copying ? 'Copy' : 'Move';
   const destinations = [{ id: null, name: 'No folder', dashboards: state.looseDashboards }, ...state.folders]
-    .filter(folder => folder.id !== item.folderId)
-    .map(folder => ({ ...folder, value: folder.id === null ? 'loose' : `folder:${folder.id}`, duplicate: hasName(folder.dashboards, item.name) }));
+    .filter(folder => copying || folder.id !== item.folderId)
+    .map(folder => ({ ...folder, value: folder.id === null ? 'loose' : `folder:${folder.id}`, duplicate: !copying && hasName(folder.dashboards, item.name) }));
   const selected = destinations.find(folder => folder.value === destination && !folder.duplicate);
   const canMove = destinations.some(folder => !folder.duplicate);
 
   useEffect(() => { (field.current ?? cancel.current)?.focus(); }, []);
 
-  return <form className="create-form action-form" aria-label={`Move ${item.name}`} onSubmit={async event => {
+  return <form className="create-form action-form" aria-label={verb + ' ' + item.name} onSubmit={async event => {
     event.preventDefault();
     if (!selected) return;
-    if (await apply({ type: 'move-dashboard', folderId: item.folderId, id: item.id, destinationId: selected.id })) onClose(false);
+    const target = { folderId: item.folderId, id: item.id, destinationId: selected.id };
+    if (await apply(copying ? { type: 'copy-dashboard', ...target, copyId: crypto.randomUUID() } : { type: 'move-dashboard', ...target })) onClose(copying);
     else setFailed(true);
   }} onKeyDown={event => {
     if (event.key === 'Escape') { event.stopPropagation(); onClose(true); }
@@ -58,7 +62,7 @@ function MoveDashboardForm({ item, state, apply, onClose }: {
           <option value="" disabled>Choose a destination</option>
           {destinations.map(folder => <option key={folder.value} value={folder.value} disabled={folder.duplicate}>{folder.name}{folder.duplicate ? ' (name already exists)' : ''}</option>)}
         </select>
-        <button type="submit" className="create-submit" disabled={!selected}>Move</button>
+        <button type="submit" className="create-submit" disabled={!selected}>{verb}</button>
       </>}
       <button ref={cancel} type="button" className="create-submit" onClick={() => onClose(true)}>Cancel</button>
     </div>
@@ -81,8 +85,7 @@ function DashboardList({ state, dashboards, apply, sectionButton }: {
     const scope = scopeFor(item);
     const pinned = dashboardIsPinned(item, scope);
     const pinLabel = pinned ? `Unpin ${item.name} from the toolbar` : `Pin ${item.name} to the toolbar`;
-    const editable = !isFixedDashboard(item.id);
-    const active = editable && control?.id === item.id ? control : null;
+    const active = control?.id === item.id ? control : null;
     const menuOpen = active?.action === 'menu';
     const flagOpen = flagMenu?.id === item.id;
     function closeEditor(returnToRow: boolean) {
@@ -100,8 +103,8 @@ function DashboardList({ state, dashboards, apply, sectionButton }: {
           onClick={event => setFlagMenu(flagOpen ? undefined : { id: item.id, anchor: event.currentTarget })}><FlagIcon /></button>
         <button type="button" className="pin-button dashboard-pin" aria-label={pinLabel} aria-pressed={pinned}
           title={`${pinLabel} (${scope === 'folder' ? 'folder' : 'all dashboards'})`} onClick={() => apply({ type: 'toggle-dashboard', ...target, scope })}><PinIcon /></button>
-        {editable && <MoreActionsButton label={`Options for ${item.name}`} expanded={menuOpen}
-          onClick={event => setControl(menuOpen ? null : { id: item.id, action: 'menu', anchor: event.currentTarget })} />}
+        <MoreActionsButton label={`Options for ${item.name}`} expanded={menuOpen}
+          onClick={event => setControl(menuOpen ? null : { id: item.id, action: 'menu', anchor: event.currentTarget })} />
       </div>
       {flagOpen && <ActionMenu anchor={flagMenu.anchor} alignEnd label="Flag colors" onClose={() => setFlagMenu(undefined)}>
         <FlagPalette value={item.flag} onSelect={flag => {
@@ -125,7 +128,8 @@ function DashboardList({ state, dashboards, apply, sectionButton }: {
       {active?.action === 'edit' && <NameForm noun="dashboard" item={item}
         items={state.folders.find(folder => folder.id === item.folderId)?.dashboards ?? state.looseDashboards}
         onSave={name => apply({ type: 'rename-dashboard', ...target, name })} onClose={() => closeEditor(true)} />}
-      {active?.action === 'move' && <MoveDashboardForm item={item} state={state} apply={apply} onClose={closeEditor} />}
+      {(active?.action === 'move' || active?.action === 'copy') && <TransferDashboardForm key={active.action}
+        item={item} state={state} apply={apply} action={active.action} onClose={closeEditor} />}
       {active?.action === 'delete' && <DeleteForm label={`Delete ${item.name}`} confirmLabel="Delete" onCancel={() => closeEditor(true)}
         onConfirm={async () => { await apply({ type: 'delete-dashboard', ...target }); closeEditor(false); }}>
         <p>Delete “{item.name}”?</p>

@@ -72,6 +72,86 @@ beforeEach(() => localStorage.clear());
 afterEach(cleanup);
 
 describe('grade do dashboard no Eagle', () => {
+  it('copia um dashboard pelo menu do Eagle preservando a origem', async () => {
+    await render(<App />);
+    await click(byLabel('Open pages and dashboards'));
+    const eagle = byLabel('Pages and dashboards');
+    await click(keylessButton('Markets', eagle.querySelector('.folder-list')!));
+    await click(byLabel('Options for Markets', eagle));
+    await click(keylessButton('Copy to…', byLabel('Actions for Markets', eagle)));
+    const copy = byLabel('Copy Markets', eagle);
+    await enterValue(byLabel('Destination folder', copy), 'loose');
+    await click(keylessButton('Copy', copy));
+    const saved = JSON.parse(localStorage.getItem(storageKey)!) as Workspace;
+    const original = saved.folders.find(folder => folder.name === 'Markets')!.dashboards[0];
+    const duplicate = saved.looseDashboards.find(item => item.name === original.name)!;
+    assert.notEqual(duplicate.id, original.id);
+    assert.deepEqual(duplicate.panels, original.panels);
+    assert.equal(duplicate.bookmarked, false);
+  });
+
+  it('configura a faixa de ativos pelo dashboard e lembra a watchlist, velocidade e pausa', async () => {
+    seedMarkets();
+    const view = await render(<App />);
+    await click(byLabel('Open pages and dashboards'));
+    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    const openTickerOption = async (label: string) => {
+      const tab = keylessButton('Markets', byLabel('Main navigation'));
+      await dispatch(tab, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+      await click(keylessButton(label, document.querySelector('.action-menu')!));
+    };
+    await openTickerOption('Add ticker');
+    const ticker = byLabel('Market ticker');
+    assert.match(ticker.textContent!, /ORBX/);
+    assert.equal(ticker.parentElement?.className, 'site-header');
+    await dispatch(ticker, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    const settings = byLabel('Ticker settings');
+    await enterValue(byLabel('Ticker speed', settings), 'fast');
+    const source = byLabel('Ticker watchlist', settings) as HTMLSelectElement;
+    await enterValue(source, [...source.options].find(option => option.textContent?.endsWith(' · Sectors'))!.value);
+    await click(settings.querySelector('input[type="checkbox"]')!);
+    await key(settings, 'Escape');
+    assert.equal(ticker.hasAttribute('data-paused'), true);
+    assert.match(ticker.textContent!, /No assets/);
+    await view.unmount();
+    await render(<App />);
+    assert.equal(byLabel('Market ticker').hasAttribute('data-paused'), true);
+    assert.match(byLabel('Market ticker').textContent!, /No assets/);
+    await openTickerOption('Remove ticker');
+    assert.equal(document.querySelector('.market-ticker'), null);
+  });
+
+  it('salva tema global, tema por dashboard, cores, tamanho e perfil local', async () => {
+    seed();
+    const view = await render(<App />);
+    const openSection = async (section: string) => {
+      await click(byLabel('Profile picture'));
+      await click(keylessButton(section, byLabel('Account menu')));
+      return document.querySelector('section[aria-label="' + section + '"]')!;
+    };
+    const theme = await openSection('Themes');
+    assert.equal(byLabel('Search settings').getAttribute('placeholder'), 'Search');
+    const controls = theme.querySelectorAll('select');
+    await enterValue(controls[0], 'light');
+    await enterValue(controls[2], 'dark');
+    await enterValue(controls[3], '1.15');
+    await click(byLabel('Gains · Blue · shade 2', theme));
+    assert.equal(document.documentElement.dataset.theme, 'light');
+    assert.equal(document.documentElement.style.getPropertyValue('--dashboard-scale'), '1.15');
+    assert.match(document.documentElement.style.getPropertyValue('--market-positive'), /#438cf1/);
+    const profile = await openSection('Profile');
+    await enterValue(profile.querySelector('input[type="text"]')!, 'Jane Doe');
+    await enterValue(profile.querySelector('input[type="email"]')!, 'jane@example.com');
+    await click(keylessButton('Save profile', profile));
+    await click(keylessButton('Grid Test', byLabel('Main navigation')));
+    assert.equal(document.documentElement.dataset.theme, 'dark');
+    await view.unmount();
+    await render(<App />);
+    assert.equal(document.documentElement.dataset.theme, 'dark');
+    const restored = await openSection('Profile');
+    assert.equal(restored.querySelector<HTMLInputElement>('input[type="email"]')?.value, 'jane@example.com');
+    assert.equal(restored.querySelector<HTMLInputElement>('input[type="text"]')?.value, 'Jane Doe');
+  });
   it('abre Markets com exemplos apenas nos dados de demonstração', async () => {
     await render(<App />);
     await click(byLabel('Open pages and dashboards'));
@@ -734,6 +814,37 @@ describe('grade do dashboard no Eagle', () => {
 });
 
 describe('painéis de Markets', () => {
+  it('move watchlists e copia pastas com suas listas pelo seletor de destino', async () => {
+    seedMarkets();
+    const saved = JSON.parse(localStorage.getItem(storageKey)!) as Workspace;
+    const data = saved.folders.find(folder => folder.name === 'Markets')!.dashboards[0].marketData!;
+    data.folders.push({ id: 'testing-folder', name: 'Testing folder' });
+    data.lists.push({ id: 'testing-list', name: 'Testing list', folderId: 'testing-folder', symbols: ['ORBX'] });
+    localStorage.setItem(storageKey, JSON.stringify(saved));
+    await render(<App />);
+    await click(byLabel('Open pages and dashboards'));
+    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    const sidebar = byLabel('Folders and watchlists');
+    const transfer = async (name: string, operation: 'Copy' | 'Move', destination: string) => {
+      await click(allByLabel('Options for ' + name, sidebar).at(-1)!);
+      await click(keylessButton(operation + ' to', byLabel('Watchlist options', sidebar)));
+      const dialog = byLabel(operation + ' ' + name, sidebar);
+      await enterValue(byLabel('Destination folder', dialog), destination);
+      await click(keylessButton(operation, dialog));
+    };
+    await transfer('Testing folder', 'Copy', 'folder:favorite-watchlists');
+    await transfer('Testing list', 'Copy', 'folder:universe');
+    await transfer('Testing list', 'Move', 'folder:my-watchlists');
+    await transfer('Testing folder', 'Move', 'folder:my-watchlists');
+    const result = JSON.parse(localStorage.getItem(storageKey)!) as Workspace;
+    const updated = result.folders.find(folder => folder.name === 'Markets')!.dashboards[0].marketData!;
+    const copy = updated.folders.find(folder => folder.name === 'Testing folder' && folder.id !== 'testing-folder')!;
+    assert.equal(copy.parentId, 'favorite-watchlists');
+    assert.deepEqual(updated.lists.find(item => item.folderId === copy.id)?.symbols, ['ORBX']);
+    assert.deepEqual(updated.lists.find(item => item.name === 'Testing list' && item.folderId === 'universe')?.symbols, ['ORBX']);
+    assert.equal(updated.lists.find(item => item.id === 'testing-list')?.folderId, 'my-watchlists');
+    assert.equal(updated.folders.find(item => item.id === 'testing-folder')?.parentId, 'my-watchlists');
+  });
   beforeEach(seedMarkets);
 
   it('abre o menu do ativo e deixa o botão direito padrão no fundo do dashboard', async () => {
@@ -1136,7 +1247,7 @@ describe('painéis de Markets', () => {
     assert.equal(restoredTable.querySelector('col')?.getAttribute('style'), 'width: 76px;');
     await click(byLabel('Options for Novas ideias', restored));
     const actions = byLabel('Watchlist options', restored);
-    assert.deepEqual([...actions.querySelectorAll('button')].map(item => item.textContent), ['Screener', 'Edit', 'Duplicate', 'Share', 'Delete watchlist']);
+    assert.deepEqual([...actions.querySelectorAll('button')].map(item => item.textContent), ['Screener', 'Edit', 'Duplicate', 'Move to', 'Copy to', 'Share', 'Delete watchlist']);
     await click(keylessButton('Edit', actions));
     const watchlistEditor = byLabel('Edit watchlist', restored);
     assert.equal(watchlistEditor.getAttribute('role'), 'dialog');

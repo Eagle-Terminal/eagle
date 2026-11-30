@@ -1,4 +1,8 @@
 import { useState } from 'react';
+import { ProfileSettings, ThemeSettings } from './AccountSettings.tsx';
+import type { Appearance, Profile } from './appearance.ts';
+import type { ApplyAction } from './useWorkspace.ts';
+import type { LocatedDashboard } from './workspace.ts';
 import { normalizeSearch, SearchField } from './dashboard/SearchField.tsx';
 
 export const settingsSections = [
@@ -12,21 +16,25 @@ export const settingsSections = [
 
 export type SettingsSection = typeof settingsSections[number]['id'];
 
-export function SettingsPage({ section, select }: {
+export function SettingsPage({ section, select, appearance, dashboard, dashboards, profile, apply }: {
   section: SettingsSection;
   select: (section: SettingsSection) => void;
+  appearance: Appearance; dashboard?: LocatedDashboard; dashboards: LocatedDashboard[]; profile?: Profile; apply: ApplyAction;
 }) {
   const [query, setQuery] = useState('');
   const search = normalizeSearch(query);
   const matches = settingsSections.filter(({ label }) => normalizeSearch(label).includes(search));
   return <div className="settings-page">
     <nav aria-label="Settings" className="settings-sidebar">
-      <SearchField label="Search settings" value={query} onChange={setQuery} />
+      <SearchField label="Search settings" placeholder="Search" value={query} onChange={setQuery} />
       {matches.map(({ id, label, icon }) => <button className="dashboard-link" key={id} type="button"
         aria-current={section === id ? 'page' : undefined} onClick={() => select(id)}>
         <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d={icon} /></svg>{label}
       </button>)}
     </nav>
-    <section aria-label={settingsSections.find(({ id }) => id === section)?.label} />
+    <section aria-label={settingsSections.find(({ id }) => id === section)?.label}>
+      {section === 'themes' && <ThemeSettings appearance={appearance} dashboard={dashboard} dashboards={dashboards} apply={apply} />}
+      {section === 'profile' && <ProfileSettings profile={profile} apply={apply} />}
+    </section>
   </div>;
 }

@@ -36,9 +36,11 @@ export function WorkspaceMenu({ state, allItems, apply, panel, brand, arrow }: {
     function reposition() {
       const dropdown = panel.current;
       if (!dropdown || !brand.current || !arrow.current) return;
-      const left = Math.max(8, Math.min(arrow.current.getBoundingClientRect().left - 4, innerWidth - dropdown.offsetWidth - 8));
-      dropdown.style.left = `${left}px`;
-      dropdown.style.top = `${brand.current.getBoundingClientRect().bottom + 1}px`;
+      const scale = dropdown.offsetWidth ? dropdown.getBoundingClientRect().width / dropdown.offsetWidth : 1;
+      const left = Math.max(8, Math.min(arrow.current.getBoundingClientRect().left - 4, innerWidth - dropdown.getBoundingClientRect().width - 8));
+      dropdown.style.left = left / scale + 'px';
+      const header = brand.current.closest('.site-header') ?? brand.current;
+      dropdown.style.top = (header.getBoundingClientRect().bottom + 1) / scale + 'px';
     }
     reposition();
     window.addEventListener('resize', reposition);

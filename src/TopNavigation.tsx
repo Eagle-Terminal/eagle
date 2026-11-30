@@ -13,7 +13,7 @@ import type { ApplyAction } from './useWorkspace.ts';
 
 export type NavigationMenuRequest = MenuAnchor & (
   | { kind: 'brand' }
-  | { kind: 'tab'; dashboardId: string; label: string; hasLeft: boolean; hasRight: boolean }
+  | { kind: 'tab'; dashboardId: string; folderId: string | null; tickerEnabled: boolean; label: string; hasLeft: boolean; hasRight: boolean }
   | { kind: 'divider'; dividers: TopbarDivider[] }
 );
 
@@ -38,7 +38,7 @@ export function TopNavigation({ state, dashboardTabs, navRef, apply, onMenu, set
   return <>
     {showBrandDivider && renderDivider(0)}
     <nav ref={navRef} className="topnav" aria-label="Main navigation">
-      {dashboardTabs.map(({ id, name, folderName }, index) => {
+      {dashboardTabs.map(({ id, name, folderName, folderId, ticker }, index) => {
         const qualifier = qualifiers[index];
         const context = qualifier ?? folderName;
         const label = context ? `${name} · ${context}` : name;
@@ -47,7 +47,7 @@ export function TopNavigation({ state, dashboardTabs, navRef, apply, onMenu, set
           <button type="button" className="topnav-item" aria-haspopup="menu" title={label}
             aria-current={!settingsOpen && id === state.activeDashboardId ? 'page' : undefined}
             onClick={() => apply({ type: 'select-dashboard', id })}
-            {...contextMenuHandlers(anchor => onMenu({ ...anchor, kind: 'tab', dashboardId: id, label, hasLeft: gaps.has(index), hasRight: gaps.has(index + 1) }))}>
+            {...contextMenuHandlers(anchor => onMenu({ ...anchor, kind: 'tab', dashboardId: id, folderId, tickerEnabled: ticker?.enabled === true, label, hasLeft: gaps.has(index), hasRight: gaps.has(index + 1) }))}>
             {qualifier ? <><span>{name}</span><span> · {qualifier}</span></> : name}
           </button>
         </Fragment>;
@@ -78,6 +78,9 @@ export function NavigationActionMenu({ request, menuRef, onClose, onAction }: {
         <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d={path} /></svg>{optionLabel}
       </button>;
     })}
+    {request.kind === 'tab' && <button type="button" role="menuitem" tabIndex={-1} onClick={() => onAction({
+      type: 'set-dashboard-ticker', id: request.dashboardId, folderId: request.folderId, changes: { enabled: !request.tickerEnabled },
+    })}>{request.tickerEnabled ? 'Remove ticker' : 'Add ticker'}</button>}
     {request.kind === 'divider' && <>
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => onAction({
         type: 'set-topbar-divider-shape', dividers: request.dividers, shape: request.dividers[0].shape === 'dot' ? 'line' : 'dot',
@@ -90,10 +93,11 @@ export function NavigationActionMenu({ request, menuRef, onClose, onAction }: {
 
 type TopbarDropdown = 'alerts' | 'profile';
 
-export function TopbarTools({ showAddApps, catalogOpen, onAddApps, onSettings, alerts = [] }: {
+export function TopbarTools({ showAddApps, catalogOpen, onAddApps, onSettings, alerts = [], photo }: {
   showAddApps: boolean; catalogOpen: boolean; onAddApps: (event: MouseEvent<HTMLButtonElement>) => void;
   onSettings: (section: SettingsSection) => void;
   alerts?: AssetAlert[];
+  photo?: string;
 }) {
   const [widgetAction, setWidgetAction] = useState<(MenuAnchor & { widget: ToolbarWidget })>();
   const openWidgetMenu: OpenWidgetMenu = (widget, anchor) => {
@@ -161,10 +165,10 @@ export function TopbarTools({ showAddApps, catalogOpen, onAddApps, onSettings, a
     <button type="button" className="topbar-tool topbar-profile" aria-label="Profile picture" title="Profile picture"
       aria-haspopup="dialog" aria-expanded={active?.kind === 'profile'} aria-controls={active?.kind === 'profile' ? 'topbar-dropdown' : undefined}
       onClick={event => toggle('profile', event.currentTarget)}>
-      <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+      {photo ? <img src={photo} alt="" /> : <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
         <circle cx="10" cy="7" r="3" />
         <path d="M4.3 16a5.7 4.3 0 0 1 11.4 0" />
-      </svg>
+      </svg>}
     </button>
     {active && <div ref={panel} id="topbar-dropdown" className={'workspace-dropdown topbar-dropdown topbar-dropdown-' + active.kind} role="dialog"
       aria-label={active.kind === 'alerts' ? 'Alerts' : 'Account menu'} tabIndex={-1}>

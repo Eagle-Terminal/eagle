@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
+import { dashboardScale } from '../appearance.ts';
 import type { RefObject } from 'react';
 import type { ZoomLevel } from './widgetPreferences.ts';
 
@@ -41,15 +42,16 @@ export function MagnifierLens({ workspace, zoom }: { workspace: RefObject<HTMLEl
       }
 
       glass.hidden = false;
+      const scale = dashboardScale(source.ownerDocument);
       const size = glass.clientWidth;
-      const diameter = glass.offsetWidth;
+      const diameter = glass.offsetWidth * scale;
       const left = pointer.x + diameter <= view.innerWidth ? pointer.x : pointer.x - diameter;
       const top = Math.min(view.innerHeight - diameter, pointer.y - diameter / 2);
-      glass.style.left = Math.max(0, left) + 'px';
-      glass.style.top = Math.max(0, top) + 'px';
-      mirror.style.width = bounds.width + 'px';
-      const x = size / 2 - (pointer.x - bounds.left) * zoom;
-      const y = size / 2 - (pointer.y - bounds.top) * zoom;
+      glass.style.left = Math.max(0, left) / scale + 'px';
+      glass.style.top = Math.max(0, top) / scale + 'px';
+      mirror.style.width = bounds.width / scale + 'px';
+      const x = size / 2 - (pointer.x - bounds.left) * zoom / scale;
+      const y = size / 2 - (pointer.y - bounds.top) * zoom / scale;
       mirror.style.transform = 'translate(' + x + 'px, ' + y + 'px) scale(' + zoom + ')';
 
       if (scrollChanged) {

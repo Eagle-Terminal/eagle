@@ -1,3 +1,4 @@
+import { dashboardScale } from '../appearance.ts';
 import { useCallback, startTransition, useMemo, useOptimistic, useState, type DragEvent, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { AddAppsButton } from '../AddAppsButton.tsx';
@@ -109,8 +110,9 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
           });
           const popup = panelPopups.popups.get(panel.id);
           const floating = popup?.mode === 'floating' ? panelPopups.floatingHandlers(panel.id, popup) : undefined;
+          const scale = dashboardScale(document);
           const style = popup?.mode === 'window' ? undefined : popup?.mode === 'floating'
-            ? { left: popup.left, top: popup.top, width: popup.width, height: popup.height,
+            ? { left: popup.left / scale, top: popup.top / scale, width: popup.width / scale, height: popup.height / scale,
                 zIndex: 10 + [...panelPopups.popups.keys()].indexOf(panel.id) }
             : grid.position(rect);
           const article = <article key={panel.id} className="grid-panel" data-kind={panel.kind} data-size={size}
