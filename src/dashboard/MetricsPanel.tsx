@@ -59,7 +59,7 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
       <CompanyProfile key={symbol} symbol={symbol} company={company} />
     </div>
     {customize && <ActionMenu anchor={customize.anchor} maxHeight={customize.maxHeight} label="Customize Metrics" onClose={() => setCustomize(null)}
-      pinnedHeader={<SearchField label="Search metrics" value={query} onChange={setQuery} />}>
+      pinnedHeader={<SearchField label="Search metrics" placeholder="Search" value={query} onChange={setQuery} />}>
       {!search && <MetricsProfiles data={data} update={update} metricLabels={allMetricLabels} />}
       {!shownGroups.length && <p className="empty-list">No metrics found.</p>}
       {shownGroups.map(({ name, fields }) => {

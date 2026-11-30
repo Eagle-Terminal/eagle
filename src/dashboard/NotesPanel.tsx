@@ -263,7 +263,7 @@ export function NotesPanel({ data, symbol, selectSymbol, update, draftId }: {
         return { ...current, favoriteNoteTools: favorites.includes(tool) ? favorites.filter(id => id !== tool) : [...favorites, tool] };
       })} onEdit={fields => changeNote(activeId, activeTicker ? { ...fields, ticker: activeTicker } : fields)} />}
     {searchAnchor && <ActionMenu anchor={searchAnchor} label="Search note titles" dialog onClose={() => setSearchAnchor(undefined)}>
-      <SearchField label="Note title search" value={query} onChange={setQuery} />
+      <SearchField label="Note title search" placeholder="Search" value={query} onChange={setQuery} />
     </ActionMenu>}
     {creation?.mode === 'menu' && <ActionMenu anchor={creation.anchor} alignEnd label="New note or folder" onClose={() => setCreation(undefined)}>
       <button type="button" role="menuitem" tabIndex={-1}

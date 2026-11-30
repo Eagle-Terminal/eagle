@@ -273,7 +273,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
         onClick={() => { void update(current => setWatchFlag(current, flagMenu.symbol, undefined)); setFlagMenu(null); }}>Clear color</button>}
     </ActionMenu>}
     {chooseColumn && list && <ActionMenu anchor={chooseColumn} alignEnd label="Add column" maxHeight={280}
-      onClose={() => setChooseColumn(null)} pinnedHeader={<SearchField label="Search columns" value={columnQuery} onChange={setColumnQuery} />}>
+      onClose={() => setChooseColumn(null)} pinnedHeader={<SearchField label="Search columns" placeholder="Search" value={columnQuery} onChange={setColumnQuery} />}>
       {(!columnSearch || templates.length > 0) && <MetricGroup name="Templates" expanded={!closedColumnGroups.includes('Templates')} toggle={() => setClosedColumnGroups(current =>
         current.includes('Templates') ? current.filter(group => group !== 'Templates') : [...current, 'Templates'])}>
         <WatchlistColumnTemplates data={data} listId={list.id} templates={templates} showAdd={!columnSearch} update={update} onApply={template => {
