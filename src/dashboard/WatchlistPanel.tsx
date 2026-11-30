@@ -7,7 +7,6 @@ import { TickerSuggestions } from './TickerSuggestions.tsx';
 import { WatchSearch } from './WatchSearch.tsx';
 import type { WatchSearchResult } from './WatchSearch.tsx';
 import { WatchlistTable } from './WatchlistTable.tsx';
-import { WatchlistAddButton } from './WatchlistAddButton.tsx';
 import { UNIVERSE_WATCHLIST_ID, companyGroupSymbols, moveWatchItem, validTicker, sortWatchSymbols, deleteWatchItem, duplicateWatchItem, watchLocalDate, isNumericWatchColumn, watchSymbolsFor, watchColumnValue, watchValue, canUseWatchSource, isFixedWatchlist, canDeleteWatchItem } from './marketData.ts';
 import { DeleteForm } from '../WorkspaceForms.tsx';
 import { WatchScreener } from './WatchScreener.tsx';
@@ -245,8 +244,8 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
     data-tree-right={data.treeOnRight || undefined} data-tree-collapsed={collapsed || undefined}>
     <aside ref={treeRef} id={sidebarId} className="market-watch-tree" data-size={sidebarSize} aria-label="Folders and watchlists" hidden={collapsed}>
       <WatchSearch label="Search watchlists" value={treeQuery} onChange={setTreeQuery} results={treeResults}>
-        <WatchlistAddButton aria-label="Create folder or watchlist" aria-haspopup="menu"
-          aria-expanded={menu?.type === 'new'} onClick={event => setMenu(menu?.type === 'new' ? null : { type: 'new', anchor: event.currentTarget })} />
+        <button className="market-compact-button market-plus" type="button" aria-label="Create folder or watchlist" aria-haspopup="menu"
+          aria-expanded={menu?.type === 'new'} onClick={event => setMenu(menu?.type === 'new' ? null : { type: 'new', anchor: event.currentTarget })}>+</button>
       </WatchSearch>
       {deleting && <ActionMenu anchor={deleting.anchor} alignEnd dialog label="Delete from Watchlist" onClose={() => setDeleting(null)}>
         <DeleteForm label={`Confirm deletion of ${deleting.item.name}`} confirmLabel="Delete"
@@ -344,8 +343,8 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
             if (searchAll !== all) void update(current => ({ ...current, searchAllAssets: all }));
           }}>{all ? 'All assets' : 'Current watchlist'}</button>)}
         </div>}>
-        <WatchlistAddButton aria-label="Add asset" aria-haspopup="dialog" aria-expanded={Boolean(addAnchor)}
-          disabled={historical || !list || !!list.flag || screenedView} onClick={event => addAnchor ? closeAddAssets() : setAddAnchor(event.currentTarget)} />
+        <button className="market-compact-button market-plus" type="button" aria-label="Add asset" aria-haspopup="dialog" aria-expanded={Boolean(addAnchor)}
+          disabled={historical || !list || !!list.flag || screenedView} onClick={event => addAnchor ? closeAddAssets() : setAddAnchor(event.currentTarget)}>+</button>
         {!floating && !groupView && <input className="market-watch-date" type="date" aria-label="Watchlist date"
           value={date} max={today} onChange={event => {
             const selectedDate = event.target.value;
