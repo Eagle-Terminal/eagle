@@ -7,7 +7,7 @@ import { TickerSuggestions } from './TickerSuggestions.tsx';
 import { WatchSearch } from './WatchSearch.tsx';
 import type { WatchSearchResult } from './WatchSearch.tsx';
 import { WatchlistTable } from './WatchlistTable.tsx';
-import { companyGroupSymbols, moveWatchItem, validTicker, sortWatchSymbols, deleteWatchItem, duplicateWatchItem, watchLocalDate, isNumericWatchColumn, watchSymbolsFor, watchColumnValue, watchValue, canUseWatchSource, isFixedWatchlist, canDeleteWatchItem } from './marketData.ts';
+import { UNIVERSE_WATCHLIST_ID, companyGroupSymbols, moveWatchItem, validTicker, sortWatchSymbols, deleteWatchItem, duplicateWatchItem, watchLocalDate, isNumericWatchColumn, watchSymbolsFor, watchColumnValue, watchValue, canUseWatchSource, isFixedWatchlist, canDeleteWatchItem } from './marketData.ts';
 import { DeleteForm } from '../WorkspaceForms.tsx';
 import { WatchScreener } from './WatchScreener.tsx';
 import { PinIcon } from './MarketFlags.tsx';
@@ -47,7 +47,8 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
     if (missingToday) void update(current => current);
   }, [missingToday, today, update]);
 
-  const list = data.lists.find(item => item.id === data.listId) ?? data.lists[0];
+  const list = data.lists.find(item => item.id === (data.listId ?? UNIVERSE_WATCHLIST_ID)) ??
+    data.lists.find(item => item.id === UNIVERSE_WATCHLIST_ID) ?? data.lists[0];
   const screener = historical ? undefined : data.screener;
   const filter = normalizeSearch(treeQuery);
   const assetFilter = normalizeSearch(assetQuery);

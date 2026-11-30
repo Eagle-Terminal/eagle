@@ -42,10 +42,12 @@ export type WatchFlag = keyof typeof WATCH_FLAGS;
 export const DEFAULT_FLAG_FAVORITES: readonly WatchFlag[] = ['red', 'orange', 'yellow', 'green', 'blue'];
 export const WATCH_FLAG_IDS = Object.keys(WATCH_FLAGS) as WatchFlag[];
 const UNIVERSE_ID = 'universe';
+// Keep the old list ID so screener references and user settings survive the rename.
+export const UNIVERSE_WATCHLIST_ID = 'favorites';
+const FAVORITES_FOLDER: WatchFolder = { id: 'favorite-watchlists', name: 'Favorites' };
+const RETIRED_INDEX_LISTS = new Map([['universe-sp500', 'S&P500'], ['universe-nasdaq', 'Nasdaq'], ['universe-dow-jones', 'Dow Jones']]);
 const UNIVERSE_DEFAULTS: WatchList[] = [
-  { id: 'universe-sp500', name: 'S&P500', folderId: UNIVERSE_ID, symbols: [] },
-  { id: 'universe-nasdaq', name: 'Nasdaq', folderId: UNIVERSE_ID, symbols: [] },
-  { id: 'universe-dow-jones', name: 'Dow Jones', folderId: UNIVERSE_ID, symbols: [] },
+  { id: UNIVERSE_WATCHLIST_ID, name: 'Universe', folderId: UNIVERSE_ID, symbols: [] },
   { id: 'universe-sectors', name: 'Sectors', folderId: UNIVERSE_ID, symbols: [] },
   { id: 'universe-indices', name: 'Indices', folderId: UNIVERSE_ID, symbols: [] },
   { id: 'universe-after-hours', name: 'After hours', folderId: UNIVERSE_ID, symbols: [] },
@@ -53,7 +55,7 @@ const UNIVERSE_DEFAULTS: WatchList[] = [
   { id: 'universe-fundamentals', name: 'Fundamentos', folderId: UNIVERSE_ID, symbols: [] },
 ];
 function matchesUniverseDefault(list: WatchList, preset: WatchList) {
-  return preset.id === list.id || (list.folderId === UNIVERSE_ID && list.name.trim().toLowerCase() === preset.name.toLowerCase());
+  return preset.id === list.id || (preset.id !== UNIVERSE_WATCHLIST_ID && list.folderId === UNIVERSE_ID && list.name.trim().toLowerCase() === preset.name.toLowerCase());
 }
 
 export function isFixedWatchlist(list: WatchList) {
@@ -61,7 +63,7 @@ export function isFixedWatchlist(list: WatchList) {
 }
 
 export function canDeleteWatchItem(data: MarketData, kind: 'folder' | 'list', id: string) {
-  return kind === 'folder' ? id !== UNIVERSE_ID : !data.lists.some(list => list.id === id && isFixedWatchlist(list));
+  return kind === 'folder' ? id !== UNIVERSE_ID && id !== FAVORITES_FOLDER.id : !data.lists.some(list => list.id === id && isFixedWatchlist(list));
 }
 
 const MY_WATCHLISTS: WatchFolder = { id: 'my-watchlists', name: 'My watchlists' };
@@ -108,14 +110,11 @@ export type MarketData = MetricsPreferences & {
 export type UpdateMarket = (update: (current: MarketData) => MarketData) => Promise<boolean>;
 
 export const DEFAULT_MARKET: MarketData = {
-  folders: [{ id: UNIVERSE_ID, name: 'Universe' }, MY_WATCHLISTS],
+  folders: [FAVORITES_FOLDER, { id: UNIVERSE_ID, name: 'Universe' }, MY_WATCHLISTS],
   hasWatchlistPages: true,
   hasUniverseDefaults: true,
   hasEmptyMarketDefaults: true,
-  lists: [
-    { id: 'favorites', name: 'Favorites', folderId: UNIVERSE_ID, symbols: [], favorite: true },
-    ...UNIVERSE_DEFAULTS,
-  ],
+  lists: UNIVERSE_DEFAULTS,
   notes: {},
 };
 
@@ -135,10 +134,26 @@ export function updateLegacyMarket(data: MarketData): MarketData {
     data = { ...data, lists: [{ ...favorites, name: 'Favorites' }] };
   }
 
-  const folders = data.folders.some(folder => folder.id === UNIVERSE_ID)
+  for (const list of data.lists) {
+    if (RETIRED_INDEX_LISTS.get(list.id) !== list.name || list.symbols.length || list.screen || list.columns || list.sort || list.pinned ||
+      Object.values(list.history ?? {}).some(symbols => symbols.length) ||
+      [...data.lists, ...data.folders].some(item => item.screen?.source?.kind === 'list' && item.screen.source.id === list.id)) continue;
+    data = deleteWatchItem(data, 'list', list.id);
+  }
+
+  let folders = data.folders.some(folder => folder.id === UNIVERSE_ID)
     ? data.folders : [{ id: UNIVERSE_ID, name: 'Universe' }, ...data.folders];
-  const lists = data.lists.map(list => UNIVERSE_DEFAULTS.some(item => item.id === list.id) && list.folderId !== UNIVERSE_ID
-    ? { ...list, folderId: UNIVERSE_ID } : list);
+  if (!folders.some(folder => folder.id === FAVORITES_FOLDER.id || folder.name.trim().toLowerCase() === 'favorites')) {
+    folders = [FAVORITES_FOLDER, ...folders];
+  }
+  const lists = data.lists.map(list => {
+    if (list.id === UNIVERSE_WATCHLIST_ID && (list.name !== 'Universe' || list.folderId !== UNIVERSE_ID)) {
+      const { favorite, ...saved } = list;
+      return { ...saved, name: 'Universe', folderId: UNIVERSE_ID };
+    }
+    return UNIVERSE_DEFAULTS.some(item => item.id === list.id) && list.folderId !== UNIVERSE_ID
+      ? { ...list, folderId: UNIVERSE_ID } : list;
+  });
   const defaults = UNIVERSE_DEFAULTS.filter(preset => !lists.some(list => matchesUniverseDefault(list, preset)));
   if (data.hasUniverseDefaults && folders === data.folders && !defaults.length && lists.every((list, index) => list === data.lists[index])) return data;
   return { ...data, folders, hasUniverseDefaults: true, lists: [...lists, ...defaults] };
