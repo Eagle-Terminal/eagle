@@ -40,7 +40,7 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
   const hiddenFields = hiddenFundamentals.map(metricLabel);
   const [resultsOpen, setResultsOpen] = useState(false);
   const lastYear = new Date().getFullYear() - 1;
-  const annually = Array.from({ length: 8 }, (_, index) => ({ period: String(lastYear - index), epsChange: 13 - index, salesChange: 9 - index }));
+  const annually = Array.from({ length: 7 }, (_, index) => ({ period: String(lastYear - index), epsChange: 13 - index, salesChange: 9 - index }));
   const stock = previewStock(symbol);
   const values = stock ? previewFundamentals(stock) : undefined;
   const shownGroups = filterMetricGroups(metricGroups, (label, group) =>
@@ -96,10 +96,10 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
     {!hiddenFields.includes(resultsLabel) && <table className="market-quarterly" aria-label={annual ? 'Annual results' : resultsLabel}>
       <thead><tr>{[annual ? 'Year' : 'Quarter', 'EPS', '% Chg', 'Sales (B)', '% Chg'].map((label, index) => <th key={index} scope="col">{label}</th>)}</tr></thead>
       <tbody>{(annual ? annually : previewQuarters).map(({ period, epsChange, salesChange, ...result }, index) => {
-        const estimated = stock !== undefined && 'estimated' in result && result.estimated === true;
+        const estimated = 'estimated' in result && result.estimated === true;
         const factor = annual ? 4 : 1;
         return <tr key={period} data-estimated={estimated || undefined}>
-          <td>{stock || annual ? <>{period}{estimated && <> <abbr title="Estimate">E</abbr></>}</> : '—'}</td>
+          <td>{stock || annual ? period : '—'}{estimated && <> <abbr title="Estimate">E</abbr></>}</td>
           <td>{stock ? number.format((stock.rating / 30 - index * 0.16) * factor) : '—'}</td>
           <GrowthCell change={stock ? epsChange : undefined} />
           <td>{stock ? number.format((4.5 - index * 0.18) * factor) : '—'}</td>

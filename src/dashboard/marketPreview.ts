@@ -32,7 +32,6 @@ const profiles: Record<string, [string, string, string]> = {
 };
 
 export const previewQuarters = [
-  { period: 'Q4 2024', epsChange: 24, salesChange: 17.6 },
   { period: 'Q1 2025', epsChange: 16.8, salesChange: 15.4 },
   { period: 'Q2 2025', epsChange: 18.9, salesChange: 10.4 },
   { period: 'Q3 2025', epsChange: 11.5, salesChange: 10 },

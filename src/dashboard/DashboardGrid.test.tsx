@@ -82,7 +82,7 @@ describe('grade do dashboard no Eagle', () => {
     for (const name of DEFAULT_MARKET.lists.slice(1).map(list => list.name)) assert.ok(byLabel('0 assets in ' + name, grid));
     const notes = byLabel('Favorites', byLabel('Notes', grid));
     assert.deepEqual([...notes.querySelectorAll('button')].map(button => button.textContent), ['All', 'Current', 'Tale of tape', 'Checklist']);
-    assert.ok([...byLabel('Quarterly results', grid).querySelectorAll('tbody td')].every(cell => cell.textContent === '—'));
+    assert.ok([...byLabel('Quarterly results', grid).querySelectorAll('tbody td:not(:first-child)')].every(cell => cell.textContent === '—'));
   });
 
   it('adiciona e remove widgets e mantém os ajustes ao reabrir o Eagle', async () => {
@@ -1056,10 +1056,13 @@ describe('painéis de Markets', () => {
     assert.equal([...results.querySelectorAll('button')].some(button => button.textContent === 'Annual'), false);
     await click(keylessButton('Results table', results));
     await click(keylessButton('Annual', results));
-    assert.equal(byLabel('Annual results', fundamentals).querySelectorAll('tbody tr').length, 8);
+    assert.equal(byLabel('Annual results', fundamentals).querySelectorAll('tbody tr').length, 7);
     await click(keylessButton('Quarter', results));
     const quarterlyResults = byLabel('Quarterly results', fundamentals);
-    assert.equal(quarterlyResults.querySelectorAll('tr[data-estimated]').length, 2);
+    const quarters = [...quarterlyResults.querySelectorAll('tbody tr')];
+    assert.equal(quarters.length, 9);
+    assert.deepEqual(quarters.filter(row => row.hasAttribute('data-estimated')), quarters.slice(-2));
+    assert.deepEqual([...quarterlyResults.querySelectorAll('abbr[title="Estimate"]')].map(marker => marker.textContent), ['E', 'E']);
     assert.ok(quarterlyResults.querySelector('td[data-trend="up"]'));
     assert.ok(quarterlyResults.querySelector('td[data-trend="down"]'));
     await key(byLabel('Search metrics', fundamentals), 'Escape');
