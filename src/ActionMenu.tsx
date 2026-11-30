@@ -110,9 +110,7 @@ export function ActionMenu({ anchor, point, alignEnd, menuRef, label, onClose, c
 
   useEffect(() => {
     function onPointerDown(event: PointerEvent) {
-      if (!(event.target instanceof view.Node) || ref.current?.contains(event.target)) return;
-      const onAnchor = point ? anchor.tagName === 'BUTTON' && event.target === anchor : anchor.contains(event.target);
-      if (!onAnchor) onClose();
+      if (event.target instanceof view.Node && !ref.current?.contains(event.target) && !anchor.contains(event.target)) onClose();
     }
     function onScroll(event: Event) {
       if (event.target instanceof view.Node && event.target.contains(anchor)) onClose();
@@ -125,7 +123,7 @@ export function ActionMenu({ anchor, point, alignEnd, menuRef, label, onClose, c
       ownerDocument.removeEventListener('scroll', onScroll, true);
       view.removeEventListener('resize', onClose);
     };
-  }, [anchor, onClose, ownerDocument, point, ref, view]);
+  }, [anchor, onClose, ownerDocument, ref, view]);
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.defaultPrevented) return;

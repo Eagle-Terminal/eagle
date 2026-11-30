@@ -734,7 +734,7 @@ describe('grade do dashboard no Eagle', () => {
 describe('painéis de Markets', () => {
   beforeEach(seedMarkets);
 
-  it('abre ações distintas no ativo e no fundo do dashboard', async () => {
+  it('abre o menu do ativo e deixa o botão direito padrão no fundo do dashboard', async () => {
     await render(<App />);
     await click(byLabel('Open pages and dashboards'));
     await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
@@ -768,13 +768,10 @@ describe('painéis de Markets', () => {
     await click(keylessButton('Delete', byLabel('Actions for ORBX', grid)));
     await click(keylessButton('Delete', byLabel('Remove ORBX from Dow Jones', grid)));
     assert.ok(byLabel('0 assets in Dow Jones', grid));
-    await context(grid);
-    const background = byLabel('Dashboard actions');
-    assert.equal(keylessButton('Create note', background).hasAttribute('disabled'), true);
-    assert.equal(keylessButton('Create alert', background).hasAttribute('disabled'), true);
-    assert.ok(keylessButton('Save photo', background));
-    await click(keylessButton('Settings', background));
-    assert.ok(byLabel('Themes'));
+    const background = new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    await dispatch(grid, background);
+    assert.equal(background.defaultPrevented, false);
+    assert.equal(document.querySelector('[aria-label="Dashboard actions"]'), null);
   });
 
   it('desloca as colunas fora das linhas e deixa a rolagem vertical sobre os ativos', async () => {
