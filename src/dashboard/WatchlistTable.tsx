@@ -5,7 +5,7 @@ import type { AssetMenuRequest } from './AssetContextMenu.tsx';
 import type { ApplyAction } from '../useWorkspace.ts';
 import { ActionMenu, contextMenuHandlers } from '../ActionMenu.tsx';
 import {
-  MAX_COLUMN_TEMPLATES, WATCH_FLAGS, setWatchFlag, watchColumnValue, watchFormulaValue, sortWatchSymbols, DEFAULT_WATCH_COLUMNS, MAX_WATCH_COLUMN_WIDTH, MIN_WATCH_COLUMN_WIDTH, WATCH_COLUMN_IDS, WATCH_COLUMNS, moveWatchItem, isNumericWatchColumn,
+  WATCH_FLAGS, setWatchFlag, watchColumnValue, watchFormulaValue, sortWatchSymbols, DEFAULT_WATCH_COLUMNS, MAX_WATCH_COLUMN_WIDTH, MIN_WATCH_COLUMN_WIDTH, WATCH_COLUMN_IDS, WATCH_COLUMNS, moveWatchItem, isNumericWatchColumn,
 } from './marketData.ts';
 import type { CompanyGroupColumn, MarketData, WatchColumn, WatchColumnId, WatchList, WatchSort, UpdateMarket } from './marketData.ts';
 import { useWatchDrag } from './watchDrag.ts';
@@ -14,6 +14,7 @@ import { normalizeSearch, SearchField } from './SearchField.tsx';
 import { FlagIcon, FlagPalette, PinIcon } from './MarketFlags.tsx';
 import { compileWatchFormula } from './watchFormula.ts';
 import { WatchlistScrollbar } from './WatchlistScrollbar.tsx';
+import { WatchlistColumnTemplates } from './WatchlistColumnTemplates.tsx';
 
 const percent = new Intl.NumberFormat('pt-BR', { style: 'percent', minimumFractionDigits: 2, signDisplay: 'exceptZero' });
 type ColumnAppearance = Pick<WatchColumn, 'label' | 'coloredText' | 'coloredBackground' | 'showBoolean' | 'formula' | 'booleanFormula' | 'formulaMode'>;
@@ -52,7 +53,6 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   const [editing, setEditing] = useState<Pick<ColumnMenu, 'id' | 'anchor'> | null>(null);
   const [flagMenu, setFlagMenu] = useState<{ symbol: string; anchor: HTMLButtonElement } | null>(null);
   const [columnQuery, setColumnQuery] = useState('');
-  const [templateName, setTemplateName] = useState('');
   const [closedColumnGroups, setClosedColumnGroups] = useState<string[]>([]);
   const [chooseColumn, setChooseColumn] = useState<HTMLButtonElement | null>(null);
   const [preview, setPreview] = useState<{ id: WatchColumnId; width: number } | null>(null);
@@ -72,19 +72,6 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   const activeSort = readOnly || historical && sort && isNumericWatchColumn(sort.id) ? undefined : sort;
   const menuColumn = columns.find(column => column.id === columnMenu?.id);
   const editedColumn = columns.find(column => column.id === editing?.id);
-
-  function saveTemplate() {
-    const name = templateName.trim();
-    if (!list || !name) return;
-    void update(current => {
-      const source = current.lists.find(item => item.id === list.id);
-      const templates = current.columnTemplates ?? [];
-      if (!source || templates.length >= MAX_COLUMN_TEMPLATES || templates.some(template => template.name.toLowerCase() === name.toLowerCase())) return current;
-      const saved = (source.columns ?? DEFAULT_WATCH_COLUMNS).map(({ booleanValues, ...column }) => column);
-      return { ...current, columnTemplates: [...templates, { name, columns: saved }] };
-    });
-    setTemplateName('');
-  }
 
   function changeColumn(id: WatchColumnId, change: (column: WatchColumn) => WatchColumn) {
     changeList(item => ({ ...item, columns: (item.columns ?? DEFAULT_WATCH_COLUMNS).map(column => column.id === id ? change(column) : column) }));
@@ -180,7 +167,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
         <th className="market-column-add" scope="col">
           <button type="button" className="market-compact-button market-plus" aria-label="Add column" title="Add column"
             aria-haspopup="menu" aria-expanded={chooseColumn !== null} disabled={!canEdit}
-            onClick={event => { setColumnQuery(''); setTemplateName(''); setChooseColumn(chooseColumn ? null : event.currentTarget); }}>+</button>
+            onClick={event => { setColumnQuery(''); setChooseColumn(chooseColumn ? null : event.currentTarget); }}>+</button>
         </th>
       </tr></thead>
       <tbody>{symbols.map(symbol => {
@@ -285,22 +272,16 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
       {flags?.[flagMenu.symbol] && <button type="button" role="menuitem" tabIndex={-1}
         onClick={() => { void update(current => setWatchFlag(current, flagMenu.symbol, undefined)); setFlagMenu(null); }}>Clear color</button>}
     </ActionMenu>}
-    {chooseColumn && <ActionMenu anchor={chooseColumn} alignEnd label="Add column" maxHeight={280}
-      onClose={() => setChooseColumn(null)} pinnedHeader={<SearchField label="Search columns" value={columnQuery} onChange={setColumnQuery} />}>
+    {chooseColumn && list && <ActionMenu anchor={chooseColumn} alignEnd label="Add column" maxHeight={280}
+      onClose={() => setChooseColumn(null)} pinnedHeader={<SearchField label="Search columns" placeholder="Search" value={columnQuery} onChange={setColumnQuery} />}>
       {(!columnSearch || templates.length > 0) && <MetricGroup name="Templates" expanded={!closedColumnGroups.includes('Templates')} toggle={() => setClosedColumnGroups(current =>
         current.includes('Templates') ? current.filter(group => group !== 'Templates') : [...current, 'Templates'])}>
-        {templates.map(template =>
-          <button key={template.name} type="button" role="menuitem" tabIndex={-1} onClick={() => {
+        <WatchlistColumnTemplates data={data} listId={list.id} templates={templates} showAdd={!columnSearch} update={update} onApply={template => {
             changeList(item => ({ ...item, columns: template.columns.map(column => ({ ...column,
               booleanValues: item.columns?.find(previous => previous.id === column.id)?.booleanValues,
             })), sort: template.columns.some(column => column.id === item.sort?.id) ? item.sort : undefined }));
             setChooseColumn(null);
-          }}>{template.name}</button>)}
-        {!columnSearch && <form className="market-template-form" onSubmit={event => { event.preventDefault(); saveTemplate(); }}>
-          <input aria-label="Template name" placeholder="Template name" maxLength={80} value={templateName} onChange={event => setTemplateName(event.target.value)} />
-          <button type="submit" disabled={!templateName.trim() || (data.columnTemplates?.length ?? 0) >= MAX_COLUMN_TEMPLATES ||
-            data.columnTemplates?.some(template => template.name.toLowerCase() === templateName.trim().toLowerCase())}>Save template</button>
-        </form>}
+        }} />
       </MetricGroup>}
       {!templates.length && !columnResults.length && <p className="empty-list">No columns found.</p>}
       {columnResults.map(({ name, fields }) => <MetricGroup key={name} name={name}

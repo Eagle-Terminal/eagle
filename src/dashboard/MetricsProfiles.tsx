@@ -48,7 +48,7 @@ export function MetricsProfiles({ data, update, metricLabels }: { data: MarketDa
 
   return <div className="metrics-profile-settings" role="group" aria-label="Metrics templates">
     <div className="section-heading">Templates</div>
-    {creating ? <form className="metrics-profile-form" onSubmit={event => { event.preventDefault(); void createProfile(); }}>
+    {creating ? <form className="market-template-form" onSubmit={event => { event.preventDefault(); void createProfile(); }}>
       <input autoFocus aria-label="Profile name" placeholder="Profile name" value={name} maxLength={METRICS_PROFILE_NAME_LIMIT}
         onChange={event => setName(event.target.value)} />
       <button type="submit" disabled={!canCreateMetricsProfile(name, profiles)}>Save</button>
@@ -56,8 +56,8 @@ export function MetricsProfiles({ data, update, metricLabels }: { data: MarketDa
       onClick={() => setCreating(true)}>New profile</button>}
     {ordered.map(profile => {
       const label = profile?.name ?? 'Default';
-      return <div key={profile?.id ?? 'default'} className="metrics-template-row">
-        <button type="button" className="metrics-template-name" title={label} role="menuitemradio" tabIndex={-1}
+      return <div key={profile?.id ?? 'default'} className="market-template-row">
+        <button type="button" className="market-template-name" title={label} role="menuitemradio" tabIndex={-1}
           aria-checked={selected === profile?.id} onClick={() => choose(profile?.id)}>{label}</button>
         {profile && <>
           <button type="button" className="pin-button" tabIndex={-1} aria-pressed={Boolean(profile.pinned)}

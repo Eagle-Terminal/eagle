@@ -275,7 +275,9 @@ describe('grade do dashboard no Eagle', () => {
     assert.equal(document.querySelector('.settings-page'), null);
     await click(byLabel('Alerts'));
     await click(byLabel('Alert settings'));
-    assert.ok(byLabel('Widgets'));
+    const alertSettings = document.querySelector('[role="dialog"][aria-label="Alert settings"]');
+    assert.ok(alertSettings);
+    assert.equal(alertSettings.childElementCount, 0);
   });
 
   it('salva a bandeira do dashboard separadamente do pin e favorita apps pelo ícone', async () => {
@@ -742,9 +744,13 @@ describe('painéis de Markets', () => {
     const context = (element: Element) => dispatch(element, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 150, clientY: 120 }));
     const assetMenu = async () => { await context(keylessButton('ORBX', table)); return byLabel('Actions for ORBX', grid); };
     const menu = await assetMenu();
-    assert.deepEqual([...menu.querySelectorAll('button')].map(button => button.textContent), ['Add alert', 'Create note', 'Show news', 'Show fundamentals', 'Add to', 'Move to', 'Copy', 'Delete']);
+    assert.deepEqual([...menu.querySelectorAll('button')].map(button => button.textContent), ['Add alert', 'Create note', 'Show news', 'Show fundamentals', 'Show seasonality', 'Add to', 'Move to', 'Copy', 'Delete']);
     assert.equal(document.querySelector('[aria-label="Dashboard actions"]'), null);
-    await click(keylessButton('Create note', menu));
+    await click(keylessButton('Show seasonality', menu));
+    const seasonality = byLabel('Seasonality for ORBX', grid);
+    assert.match(seasonality.textContent!, /No seasonality data available for ORBX/);
+    await key(seasonality, 'Escape');
+    await click(keylessButton('Create note', await assetMenu()));
     const note = byLabel('Create note for ORBX', grid);
     await enterValue(byLabel('Note title', note), 'Nota criada pelo ativo');
     await key(byLabel('Note title', note), 'Escape');
@@ -910,6 +916,8 @@ describe('painéis de Markets', () => {
     assert.equal(metrics.querySelectorAll('time').length, 5);
     assert.equal(metrics.querySelector('time')?.dateTime, '2025-01-06');
     await click(add);
+    assert.equal(grid.querySelector('[aria-label="Template name"]'), null);
+    await click(keylessButton('Add template', grid.querySelector('[role="menu"][aria-label="Add column"]')!));
     await enterValue(byLabel('Template name', grid), 'Layout A');
     await dispatch(byLabel('Template name', grid).closest('form')!, new window.Event('submit', { bubbles: true, cancelable: true }));
     await key(byLabel('Search columns', grid), 'Escape');
@@ -919,6 +927,11 @@ describe('painéis de Markets', () => {
     await click(keylessButton('Layout A', grid));
     assert.ok(byLabel('Watchlist assets', grid).querySelector('th[data-column="Sector"]'));
     await click(byLabel('Add column', grid));
+    await click(byLabel('Options for Layout A', grid));
+    await click(keylessButton('Delete template', byLabel('Watchlist template options', grid)));
+    await click(keylessButton('Delete', byLabel('Confirm deletion of Layout A', grid)));
+    assert.equal(grid.querySelector('[aria-label="Options for Layout A"]'), null);
+    assert.ok(byLabel('Watchlist assets', grid).querySelector('th[data-column="Sector"]'));
     await click(keylessButton('Industry', grid));
     await click(keylessButton('Universe', watchlistRow('Universe', grid)));
     assert.equal(byLabel('Watchlist assets', grid).querySelector('th[data-column="Industry"]'), null);
@@ -1066,11 +1079,17 @@ describe('painéis de Markets', () => {
     await enterValue(byLabel('Name', grid), 'Novas ideias');
     await click(keylessButton('Save', byLabel('Configure Watchlist', grid)));
     await click(byLabel('Add asset', grid));
-    const tickerInput = byLabel('Tickers', grid) as HTMLTextAreaElement;
+    assert.equal(grid.querySelectorAll('.market-search input[placeholder="Search"]').length, 2);
+    const tickerInput = byLabel('Tickers', grid) as HTMLInputElement;
+    assert.equal(tickerInput.tagName, 'INPUT');
     await enterValue(tickerInput, 'NRT');
     await click(keylessButton('NRTX', byLabel('Ticker suggestions', grid)));
     assert.equal(tickerInput.value, 'NRTX, ');
-    await enterValue(tickerInput, 'Novas ideias\n' + tickerInput.value + 'ORBX, TEST1\ntest2, TEST1');
+    const pasted = new window.Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(pasted, 'clipboardData', { value: { getData: () => 'Novas ideias\nNRTX, ORBX, TEST1\ntest2, TEST1' } });
+    tickerInput.select();
+    await dispatch(tickerInput, pasted);
+    assert.equal(tickerInput.value, 'NRTX, ORBX, TEST1 test2, TEST1');
     await click(keylessButton('Add', grid));
     assert.equal(byLabel('4 assets in Novas ideias', grid).textContent, '4');
     await enterValue(byLabel('Search assets', grid), 'inexistente');
@@ -1345,7 +1364,7 @@ describe('painéis de Markets', () => {
     assert.equal(pin.previousElementSibling?.getAttribute('aria-label'), '0 assets in Sectors');
     assert.equal(pin.nextElementSibling?.getAttribute('aria-label'), 'Options for Sectors');
     await click(pin);
-    assert.equal(names()[0], '≡Sectors');
+    assert.equal(names()[0], 'Sectors');
     await view.unmount();
     await render(<App />);
     const restored = byLabel('Folders and watchlists');

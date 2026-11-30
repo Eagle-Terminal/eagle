@@ -8,8 +8,8 @@ import { NotesPanel } from './NotesPanel.tsx';
 import type { MarketData, UpdateMarket, WatchList } from './marketData.ts';
 
 export type AssetMenuRequest = Omit<MenuAnchor, 'anchor'> & { id: string; anchor: HTMLElement; symbol: string };
-type Mode = 'menu' | 'add' | 'move' | 'delete' | 'alert' | 'note' | 'news' | 'fundamentals';
-const dialogs = { delete: 'Delete asset', alert: 'Add alert', note: 'Create note', news: 'News', fundamentals: 'Fundamentals' };
+type Mode = 'menu' | 'add' | 'move' | 'delete' | 'alert' | 'note' | 'news' | 'fundamentals' | 'seasonality';
+const dialogs = { delete: 'Delete asset', alert: 'Add alert', note: 'Create note', news: 'News', fundamentals: 'Fundamentals', seasonality: 'Seasonality' };
 const canEdit = (item: WatchList | undefined): item is WatchList => !!item && !item.flag && !item.screen;
 
 export function AssetContextMenu({ request, data, list, editableSource, update, apply, selectSymbol, onClose }: {
@@ -59,6 +59,7 @@ export function AssetContextMenu({ request, data, list, editableSource, update, 
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMode('note')}>Create note</button>
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMode('news')}>Show news</button>
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => { selectSymbol(symbol); setMode('fundamentals'); }}>Show fundamentals</button>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMode('seasonality')}>Show seasonality</button>
       <hr className="action-menu-divider" />
       <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="menu" disabled={!destinations.length} onClick={() => setMode('add')}>Add to</button>
       <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="menu" disabled={!sourceId || !destinations.length} onClick={() => setMode('move')}>Move to</button>
@@ -90,6 +91,7 @@ export function AssetContextMenu({ request, data, list, editableSource, update, 
       <NotesPanel data={data} symbol={symbol} selectSymbol={selectSymbol} update={update} draftId={'note-' + request.id} />
     </div>}
     {mode === 'news' && <p className="empty-list">No news feed connected for {symbol}.</p>}
+    {mode === 'seasonality' && <p className="empty-list">No seasonality data available for {symbol}.</p>}
     {mode === 'fundamentals' && <div className="asset-panel-preview"><MetricsPanel symbol={symbol} data={data} update={update} /></div>}
   </ActionMenu>;
 }

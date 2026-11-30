@@ -29,7 +29,7 @@ export function WatchSearch({ label, value, onChange, results, filters, children
       items[index < 0 ? (delta === 1 ? 0 : items.length - 1) : (index + delta + items.length) % items.length]?.focus();
     }
   }}>
-    <SearchField inputRef={search} label={label} value={value} onFocus={() => setOpen(true)}
+    <SearchField inputRef={search} label={label} placeholder="Search" value={value} onFocus={() => setOpen(true)}
       onChange={next => { onChange(next); setOpen(true); }}>{children}</SearchField>
     {open && <div ref={resultsBox} className="market-search-results" aria-label={`Results for ${label.toLowerCase()}`}>
       {filters}

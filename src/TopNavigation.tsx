@@ -2,7 +2,7 @@ import { Fragment, useContext, useEffect, useRef, useState } from 'react';
 import type { MouseEvent, RefObject } from 'react';
 import { settingsSections } from './SettingsPage.tsx';
 import type { SettingsSection } from './SettingsPage.tsx';
-import { MarketStatusWidget, ToolbarFullScreen, ToolbarMagnifier, ToolbarWidgetContext, WidgetActions, WidgetMenu } from './dashboard/ToolbarWidgets.tsx';
+import { MarketStatusWidget, ToolbarFullScreen, ToolbarMagnifier, ToolbarWidgetContext, WidgetActions } from './dashboard/ToolbarWidgets.tsx';
 import type { OpenWidgetMenu, ToolbarWidget } from './dashboard/ToolbarWidgets.tsx';
 import { AddAppsButton } from './AddAppsButton.tsx';
 import { ActionMenu, contextMenuHandlers, SettingsIcon } from './ActionMenu.tsx';
@@ -98,11 +98,11 @@ export function TopbarTools({ showAddApps, catalogOpen, onAddApps, onSettings, a
   const [widgetAction, setWidgetAction] = useState<(MenuAnchor & { widget: ToolbarWidget })>();
   const openWidgetMenu: OpenWidgetMenu = (widget, anchor) => {
     setWidgetAction({ ...anchor, widget });
-    setWidgetSettings(undefined);
+    setAlertSettings(undefined);
     setActive(null);
   };
   const { settings: widgets } = useContext(ToolbarWidgetContext);
-  const [widgetSettings, setWidgetSettings] = useState<HTMLButtonElement>();
+  const [alertSettings, setAlertSettings] = useState<HTMLButtonElement>();
   const [now, setNow] = useState(() => new Date());
   const [active, setActive] = useState<{ kind: TopbarDropdown; anchor: HTMLButtonElement } | null>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -116,17 +116,17 @@ export function TopbarTools({ showAddApps, catalogOpen, onAddApps, onSettings, a
 
   useEffect(() => {
     if (!active) return;
-    if (!widgetSettings) panel.current?.focus({ preventScroll: true });
+    if (!alertSettings) panel.current?.focus({ preventScroll: true });
 
     function pointerdown(event: PointerEvent) {
       const target = event.target;
       if (target instanceof Node && !panel.current?.contains(target) && !active?.anchor.contains(target)) {
-        setWidgetSettings(undefined);
+        setAlertSettings(undefined);
         setActive(null);
       }
     }
     function keydown(event: KeyboardEvent) {
-      if (event.key !== 'Escape' || event.defaultPrevented || widgetSettings) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || alertSettings) return;
       event.preventDefault();
       active?.anchor.focus();
       setActive(null);
@@ -138,11 +138,11 @@ export function TopbarTools({ showAddApps, catalogOpen, onAddApps, onSettings, a
       document.removeEventListener('pointerdown', pointerdown);
       document.removeEventListener('keydown', keydown, true);
     };
-  }, [active, widgetSettings]);
+  }, [active, alertSettings]);
 
   function toggle(kind: TopbarDropdown, anchor: HTMLButtonElement) {
     setWidgetAction(undefined);
-    setWidgetSettings(undefined);
+    setAlertSettings(undefined);
     setActive(current => current?.kind === kind ? null : { kind, anchor });
   }
 
@@ -166,20 +166,20 @@ export function TopbarTools({ showAddApps, catalogOpen, onAddApps, onSettings, a
         <path d="M4.3 16a5.7 4.3 0 0 1 11.4 0" />
       </svg>
     </button>
-    {active && <div ref={panel} id="topbar-dropdown" className="workspace-dropdown topbar-dropdown" role="dialog"
+    {active && <div ref={panel} id="topbar-dropdown" className={'workspace-dropdown topbar-dropdown topbar-dropdown-' + active.kind} role="dialog"
       aria-label={active.kind === 'alerts' ? 'Alerts' : 'Account menu'} tabIndex={-1}>
       {active.kind === 'alerts' && <div className="section-heading topbar-dropdown-heading">
         <h2>Alerts</h2>
         <button type="button" className="apps-settings-button" aria-label="Alert settings"
-          title="Alert settings" aria-haspopup="menu" aria-expanded={Boolean(widgetSettings)}
-          onClick={event => setWidgetSettings(widgetSettings ? undefined : event.currentTarget)}><SettingsIcon /></button>
+          title="Alert settings" aria-haspopup="dialog" aria-expanded={Boolean(alertSettings)}
+          onClick={event => setAlertSettings(alertSettings ? undefined : event.currentTarget)}><SettingsIcon /></button>
       </div>}
       {active.kind === 'alerts' ? (alerts.length ? <ul className="saved-asset-alerts">{alerts.map(alert =>
         <li key={alert.id}><strong>{alert.symbol}</strong> · Price {alert.direction} {alert.price.toLocaleString('en-US')}</li>)}</ul>
         : <p className="empty-list">No alerts.</p>)
         : settingsSections.map(({ id, label }) => <button type="button" className="dashboard-link topbar-profile-link" key={id}
           onClick={() => { setActive(null); onSettings(id); }}>{label}</button>)}
-      {active.kind === 'alerts' && widgetSettings && <WidgetMenu anchor={widgetSettings} onClose={() => setWidgetSettings(undefined)} />}
+      {active.kind === 'alerts' && alertSettings && <ActionMenu anchor={alertSettings} alignEnd dialog label="Alert settings" onClose={() => setAlertSettings(undefined)}>{null}</ActionMenu>}
     </div>}
     {widgetAction && <WidgetActions key={widgetAction.widget} {...widgetAction} onClose={() => setWidgetAction(undefined)} />}
   </div>;
