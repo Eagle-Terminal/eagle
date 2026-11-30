@@ -2,7 +2,7 @@ import { Fragment, useContext, useEffect, useRef, useState } from 'react';
 import type { MouseEvent, RefObject } from 'react';
 import { settingsSections } from './SettingsPage.tsx';
 import type { SettingsSection } from './SettingsPage.tsx';
-import { MarketStatusWidget, ToolbarFullScreen, ToolbarMagnifier, ToolbarWidgetContext, WidgetActions, WidgetMenu } from './dashboard/ToolbarWidgets.tsx';
+import { MarketStatusWidget, ToolbarFullScreen, ToolbarMagnifier, ToolbarWidgetContext, WidgetActions } from './dashboard/ToolbarWidgets.tsx';
 import type { OpenWidgetMenu, ToolbarWidget } from './dashboard/ToolbarWidgets.tsx';
 import { AddAppsButton } from './AddAppsButton.tsx';
 import { ActionMenu, contextMenuHandlers, SettingsIcon } from './ActionMenu.tsx';
@@ -166,12 +166,12 @@ export function TopbarTools({ showAddApps, catalogOpen, onAddApps, onSettings, a
         <path d="M4.3 16a5.7 4.3 0 0 1 11.4 0" />
       </svg>
     </button>
-    {active && <div ref={panel} id="topbar-dropdown" className="workspace-dropdown topbar-dropdown" role="dialog"
+    {active && <div ref={panel} id="topbar-dropdown" className={'workspace-dropdown topbar-dropdown topbar-dropdown-' + active.kind} role="dialog"
       aria-label={active.kind === 'alerts' ? 'Alerts' : 'Account menu'} tabIndex={-1}>
       {active.kind === 'alerts' && <div className="section-heading topbar-dropdown-heading">
         <h2>Alerts</h2>
         <button type="button" className="apps-settings-button" aria-label="Alert settings"
-          title="Alert settings" aria-haspopup="menu" aria-expanded={Boolean(widgetSettings)}
+          title="Alert settings" aria-haspopup="dialog" aria-expanded={Boolean(widgetSettings)}
           onClick={event => setWidgetSettings(widgetSettings ? undefined : event.currentTarget)}><SettingsIcon /></button>
       </div>}
       {active.kind === 'alerts' ? (alerts.length ? <ul className="saved-asset-alerts">{alerts.map(alert =>
@@ -179,7 +179,7 @@ export function TopbarTools({ showAddApps, catalogOpen, onAddApps, onSettings, a
         : <p className="empty-list">No alerts.</p>)
         : settingsSections.map(({ id, label }) => <button type="button" className="dashboard-link topbar-profile-link" key={id}
           onClick={() => { setActive(null); onSettings(id); }}>{label}</button>)}
-      {active.kind === 'alerts' && widgetSettings && <WidgetMenu anchor={widgetSettings} onClose={() => setWidgetSettings(undefined)} />}
+      {active.kind === 'alerts' && widgetSettings && <ActionMenu anchor={widgetSettings} alignEnd dialog label="Alert settings" onClose={() => setWidgetSettings(undefined)}>{null}</ActionMenu>}
     </div>}
     {widgetAction && <WidgetActions key={widgetAction.widget} {...widgetAction} onClose={() => setWidgetAction(undefined)} />}
   </div>;

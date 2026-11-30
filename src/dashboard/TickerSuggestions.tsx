@@ -1,11 +1,12 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { CompanyData } from './marketData.ts';
 
-export function TickerSuggestions({ value, onChange, symbols, companies, invalid }: {
+export function TickerSuggestions({ value, onChange, symbols, companies, invalid, normalizePaste }: {
   value: string; onChange: (value: string) => void; symbols: readonly string[];
   companies?: Record<string, CompanyData>; invalid: boolean;
+  normalizePaste: (text: string) => string;
 }) {
-  const field = useRef<HTMLTextAreaElement>(null);
+  const field = useRef<HTMLInputElement>(null);
   const nextCaret = useRef<number | null>(null);
   const [caret, setCaret] = useState(value.length);
   const [open, setOpen] = useState(true);
@@ -21,23 +22,36 @@ export function TickerSuggestions({ value, onChange, symbols, companies, invalid
     nextCaret.current = null;
   }, [value]);
 
+  function replaceValue(value: string, caret: number) {
+    nextCaret.current = caret;
+    setCaret(caret);
+    onChange(value);
+  }
+
   function choose(symbol: string) {
     const before = prefix.slice(0, prefix.length - token.length);
     const after = value.slice(caret).replace(/^[^,;\s]+/, '');
     const separator = after ? '' : ', ';
     const next = before + symbol + separator;
-    nextCaret.current = next.length;
-    setCaret(next.length);
-    onChange(next + after);
+    replaceValue(next + after, next.length);
   }
 
   return <div className="market-ticker-input" onBlur={event => {
     if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
   }}>
-    <textarea ref={field} autoFocus aria-label="Tickers" placeholder="Type or paste tickers from Share" value={value}
-      aria-invalid={invalid} onFocus={() => setOpen(true)} onSelect={event => setCaret(event.currentTarget.selectionStart)}
-      onChange={event => {
-        setCaret(event.target.selectionStart);
+    <input ref={field} aria-label="Tickers" placeholder="Type or paste tickers" value={value}
+      aria-invalid={invalid} onFocus={() => setOpen(true)} onSelect={event => setCaret(event.currentTarget.selectionStart ?? event.currentTarget.value.length)}
+      onPaste={event => {
+        const text = event.clipboardData.getData('text/plain');
+        const pasted = normalizePaste(text);
+        if (pasted === text) return;
+        event.preventDefault();
+        const { selectionStart, selectionEnd } = event.currentTarget;
+        const before = value.slice(0, selectionStart ?? value.length) + pasted;
+        setOpen(true);
+        replaceValue(before + value.slice(selectionEnd ?? value.length), before.length);
+      }} onChange={event => {
+        setCaret(event.target.selectionStart ?? event.target.value.length);
         setOpen(true);
         onChange(event.target.value);
       }} onKeyDown={event => {
