@@ -17,6 +17,7 @@ const metrics = [
 const resultsLabel = 'Quarterly results';
 const metricLabel = (label: string) => label === 'Resultados trimestrais' ? resultsLabel : label;
 const groupFields = [[resultsLabel], metrics[0].slice(0, 8), metrics[0].slice(8), metrics[1].slice(0, 7), metrics[1].slice(7)];
+const allMetricLabels = groupFields.flat();
 const metricGroups = METRIC_GROUPS.map((name, index) => ({ name, fields: groupFields[index] }));
 const number = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const growth = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1, signDisplay: 'exceptZero' });
@@ -59,7 +60,7 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
     </div>
     {customize && <ActionMenu anchor={customize.anchor} maxHeight={customize.maxHeight} label="Customize Metrics" onClose={() => setCustomize(null)}
       pinnedHeader={<SearchField label="Search metrics" value={query} onChange={setQuery} />}>
-      {!search && <MetricsProfiles data={data} update={update} />}
+      {!search && <MetricsProfiles data={data} update={update} metricLabels={allMetricLabels} />}
       {!shownGroups.length && <p className="empty-list">No metrics found.</p>}
       {shownGroups.map(({ name, fields }) => {
         const expanded = Boolean(search) || !closedMetricGroups.includes(name);
@@ -106,9 +107,9 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
         </tr>;
       })}</tbody>
     </table>}
-    <div className="market-metrics">{metrics.map((column, side) => <dl key={side}>
+    {metrics.some(column => column.some(label => !hiddenFields.includes(label))) && <div className="market-metrics">{metrics.map((column, side) => <dl key={side}>
       {column.map((label, index) => !hiddenFields.includes(label) && <div key={label}><dt title={label}>{label}</dt><dd>{values?.[side][index] ?? '—'}</dd></div>)}
-    </dl>)}</div>
+    </dl>)}</div>}
   </div>;
 }
 

@@ -125,6 +125,7 @@ export function ActionMenu({ anchor, point, alignEnd, menuRef, label, onClose, c
   }, [anchor, onClose, ownerDocument, ref, view]);
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.defaultPrevented) return;
     if (event.key === 'Escape') {
       event.stopPropagation();
       onClose();

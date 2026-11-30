@@ -7,7 +7,7 @@ export type MetricsPreferences = {
   metricsAnnual?: boolean;
   closedMetricGroups?: string[];
 };
-export type MetricsProfile = MetricsPreferences & { id: string; name: string };
+export type MetricsProfile = MetricsPreferences & { id: string; name: string; pinned?: boolean };
 
 export function metricsPreferences(data: MarketData, id: string | undefined): MetricsPreferences {
   return data.metricsProfiles?.find(profile => profile.id === id) ?? data;
@@ -37,7 +37,8 @@ export function validMetricsProfiles(profiles: MetricsProfile[] | undefined, act
   if (profiles === undefined) return activeId === undefined;
   if (!Array.isArray(profiles) || profiles.length > METRICS_PROFILE_LIMIT ||
     !profiles.every(profile => profile && typeof profile.id === 'string' && !!profile.id && profile.id.length <= 80 &&
-      typeof profile.name === 'string' && canCreateMetricsProfile(profile.name, []) && validMetricsPreferences(profile))) return false;
+      typeof profile.name === 'string' && canCreateMetricsProfile(profile.name, []) &&
+      (profile.pinned === undefined || typeof profile.pinned === 'boolean') && validMetricsPreferences(profile))) return false;
   return new Set(profiles.map(profile => profile.id)).size === profiles.length &&
     new Set(profiles.map(profile => profile.name.trim().toLowerCase())).size === profiles.length &&
     (activeId === undefined || profiles.some(profile => profile.id === activeId));

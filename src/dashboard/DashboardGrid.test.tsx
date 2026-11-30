@@ -810,11 +810,15 @@ describe('painéis de Markets', () => {
     await enterValue(byLabel('Profile name', profiles), 'Deep research');
     await click(keylessButton('Save', profiles));
     assert.equal(keylessButton('Deep research', profiles).getAttribute('aria-checked'), 'true');
+    assert.equal(metrics.querySelector('.market-metrics, .market-quarterly'), null);
+    await click(byLabel('Pin Deep research', profiles));
+    assert.equal(byLabel('Unpin Deep research', profiles).getAttribute('aria-pressed'), 'true');
+    assert.equal(profiles.querySelector('[role="menuitemradio"]')?.textContent, 'Deep research');
     await click(keylessButton('Composite Rating', customize));
+    assert.deepEqual([...metrics.querySelectorAll('.market-metrics dt')].map(item => item.textContent), ['Composite Rating']);
     await click(keylessButton('Results table', customize));
     await click(keylessButton('Annual', customize));
     assert.ok(byLabel('Annual results', metrics));
-    assert.doesNotMatch(metrics.querySelector('.market-metrics')!.textContent!, /Composite Rating/);
     await click(keylessButton('Default', profiles));
     assert.ok(byLabel('Quarterly results', metrics));
     assert.match(metrics.querySelector('.market-metrics')!.textContent!, /Composite Rating/);
@@ -823,7 +827,15 @@ describe('painéis de Markets', () => {
     await render(<App />);
     const restored = byLabel('Metrics', byLabel('Panels for Markets'));
     assert.ok(byLabel('Annual results', restored));
-    assert.doesNotMatch(restored.querySelector('.market-metrics')!.textContent!, /Composite Rating/);
+    assert.deepEqual([...restored.querySelectorAll('.market-metrics dt')].map(item => item.textContent), ['Composite Rating']);
+    await click(keylessButton('Customize', restored));
+    const restoredProfiles = byLabel('Metrics templates', restored);
+    assert.equal(byLabel('Unpin Deep research', restoredProfiles).getAttribute('aria-pressed'), 'true');
+    await click(byLabel('Options for Deep research', restoredProfiles));
+    await click(keylessButton('Delete template', byLabel('Metrics template options', restoredProfiles)));
+    await click(keylessButton('Delete', byLabel('Confirm deletion of Deep research', restoredProfiles)));
+    assert.doesNotMatch(restoredProfiles.textContent!, /Deep research/);
+    assert.ok(byLabel('Quarterly results', restored));
   });
 
   it('salva templates independentes e abre os 50 maiores do setor com opção de ver todos', async () => {

@@ -131,7 +131,11 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .fundamentals-fund-counts > div { display: flex; justify-content: space-between; padding: 2px 4px; }
 .metrics-profile-settings { border-bottom: 1px solid var(--line); }
 .metrics-profile-settings > .section-heading { position: static; }
-.metrics-profile-settings > button { min-width: 0; overflow-wrap: anywhere; }
+.metrics-template-row { display: flex; align-items: center; }
+.action-menu .metrics-template-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.action-menu .metrics-template-row > :is(.pin-button, .dashboard-more) { display: grid; place-items: center; flex: none; width: 20px; padding: 0; color: var(--muted); }
+.action-menu .metrics-template-row > :is(.pin-button[aria-pressed='true'], .dashboard-more[aria-expanded='true']) { color: var(--gold); }
+.action-menu .metrics-template-row svg { color: currentColor; }
 .action-menu[aria-label='Customize Metrics'] { width: 224px; }
 .metrics-profile-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; padding: 5px; }
 .metrics-profile-form input { width: 100%; min-width: 0; min-height: 24px; padding: 4px 6px; border: 1px solid var(--line); background: #111; color: inherit; font: inherit; }
@@ -200,8 +204,8 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-note-link strong, .market-note-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .market-note-link span { color: var(--muted); }
 @media (hover: hover) and (pointer: fine) {
-  :is(.market-note-row, .market-tree-row):not(:hover):not(:has(:focus-visible)) > .dashboard-more:not([aria-expanded='true']),
-  :is(.market-note-row, .market-tree-row):not(:hover):not(:has(:focus-visible)) > .pin-button:not([aria-pressed='true']),
+  :is(.market-note-row, .market-tree-row, .metrics-template-row):not(:hover):not(:has(:focus-visible)) > .dashboard-more:not([aria-expanded='true']),
+  :is(.market-note-row, .market-tree-row, .metrics-template-row):not(:hover):not(:has(:focus-visible)) > .pin-button:not([aria-pressed='true']),
   .market-stock-row:not(:hover):not(:has(:focus-visible)) .pin-button:not([aria-pressed='true']) {
     position: absolute;
     opacity: 0;
@@ -272,9 +276,8 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-compact-button { flex: none; width: 22px; height: 20px; padding: 0; border: 1px solid #303030; border-radius: 2px; background: #090909; color: inherit; font: inherit; }
 .market-compact-button:not(:disabled):hover { border-color: var(--gold); color: var(--gold); }
 .market-compact-button:disabled { opacity: .4; }
-.dashboard-grid:not([data-gesture='move']) > .grid-panel[data-kind='watchlist'] > .grid-panel-header { cursor: default; }
 .dashboard-grid > .grid-panel[data-popup='floating'] > .grid-panel-header { cursor: grab; touch-action: none; }
-.grid-panel[data-kind='watchlist'] :is(.grid-panel-content, .grid-panel-header) :is(button, select) { cursor: default; }
+.grid-panel[data-kind='watchlist'] .grid-panel-content :is(button, select) { cursor: default; }
 .grid-panel[data-kind='watchlist'] .market-column-resize { cursor: default; }
 .grid-panel:not([data-kind='watchlist']) > .grid-panel-content,
 .market-watchlist > [data-size] { zoom: var(--panel-zoom, 1); }
