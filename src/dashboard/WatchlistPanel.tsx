@@ -2,6 +2,7 @@ import type { PanelSize } from '../workspace.ts';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
 import { normalizeSearch } from './SearchField.tsx';
+import { TickerSuggestions } from './TickerSuggestions.tsx';
 import { WatchSearch } from './WatchSearch.tsx';
 import type { WatchSearchResult } from './WatchSearch.tsx';
 import { WatchlistTable } from './WatchlistTable.tsx';
@@ -102,10 +103,10 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, floating = 
 
   const listSymbols = (item: WatchList) => historical ? item.history?.[date] ?? [] : watchSymbolsFor(data, { kind: 'list', id: item.id });
   const searchAll = !groupView && data.searchAllAssets === true;
-  const searchableSymbols = searchAll ? [...new Set([
+  const searchableSymbols = searchAll || adding ? [...new Set([
     ...candidates, ...data.lists.flatMap(item => [...listSymbols(item), ...item.symbols]), ...Object.keys(data.watchMetrics ?? {}), ...Object.keys(data.companies ?? {}),
-  ])] : symbols;
-  const assetResults: WatchSearchResult[] = searchableSymbols.flatMap(ticker => {
+  ])] : [];
+  const assetResults: WatchSearchResult[] = (searchAll ? searchableSymbols : symbols).flatMap(ticker => {
     const theme = data.companies?.[ticker]?.theme;
     if (!normalizeSearch(ticker + ' ' + (theme ?? '')).includes(assetFilter)) return [];
     const owner = list && listSymbols(list).includes(ticker) ? list : data.lists.find(item => listSymbols(item).includes(ticker));
@@ -352,8 +353,8 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, floating = 
         <button type="button" onClick={() => void update(current => ({ ...current, screener: undefined }))}>Back</button>
       </div>}
       {adding && !historical && <form className="market-watch-editor market-ticker-form" onSubmit={event => { event.preventDefault(); void addTickers(); }}>
-        <textarea autoFocus aria-label="Tickers" placeholder="Paste tickers from Share" value={tickerText}
-          aria-invalid={Boolean(invalidTicker)} onChange={event => setTickerText(event.target.value)} />
+        <TickerSuggestions value={tickerText} onChange={setTickerText} symbols={searchableSymbols}
+          companies={data.companies} invalid={Boolean(invalidTicker)} />
         {invalidTicker && <small role="status">Invalid ticker: {invalidTicker}</small>}
         <div className="market-tools">
           <button type="submit" disabled={!tickers.length || Boolean(invalidTicker)}>Add</button>

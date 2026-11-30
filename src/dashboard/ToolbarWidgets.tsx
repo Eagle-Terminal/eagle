@@ -103,7 +103,7 @@ export function ToolbarMagnifier({ openMenu }: { openMenu: OpenWidgetMenu }) {
   return <button type="button" className="topbar-tool widget-magnifier" aria-label="Magnifier" aria-pressed={magnified}
     title={'Magnifier · ' + settings.zoom + '×'} onClick={toggleMagnifier}
     {...contextMenuHandlers(anchor => openMenu('magnifier', anchor))}>
-    <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.5" cy="8.5" r="4.5" /><path d="m12 12 4 4M6.5 8.5h4m-2-2v4" /></svg>
+    <svg viewBox="2.5 2.5 15 15" width="21" height="21" aria-hidden="true"><circle cx="8.5" cy="8.5" r="4.5" /><path d="m12 12 4 4M6.5 8.5h4m-2-2v4" /></svg>
   </button>;
 }
 

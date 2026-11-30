@@ -1,16 +1,11 @@
 import type { MarketData } from './marketData.ts';
 
-export const METRICS_TEXT_STYLES = {
-  standard: 'Standard', compact: 'Compact', large: 'Large', mono: 'Monospace',
-} as const;
 export const METRICS_PROFILE_LIMIT = 30;
 export const METRICS_PROFILE_NAME_LIMIT = 80;
-export type MetricsTextStyle = keyof typeof METRICS_TEXT_STYLES;
 export type MetricsPreferences = {
   hiddenFundamentals?: string[];
   metricsAnnual?: boolean;
   closedMetricGroups?: string[];
-  metricsTextStyle?: MetricsTextStyle;
 };
 export type MetricsProfile = MetricsPreferences & { id: string; name: string };
 
@@ -30,13 +25,12 @@ export function canCreateMetricsProfile(name: string, profiles: readonly Metrics
 }
 
 export function validMetricsPreferences(preferences: MetricsPreferences) {
-  const { closedMetricGroups, hiddenFundamentals, metricsAnnual, metricsTextStyle } = preferences;
+  const { closedMetricGroups, hiddenFundamentals, metricsAnnual } = preferences;
   return (closedMetricGroups === undefined || Array.isArray(closedMetricGroups) && closedMetricGroups.length <= 5 &&
       closedMetricGroups.every(group => typeof group === 'string')) &&
     (hiddenFundamentals === undefined || Array.isArray(hiddenFundamentals) && hiddenFundamentals.length <= 30 &&
       hiddenFundamentals.every(label => typeof label === 'string' && label.length <= 80)) &&
-    (metricsAnnual === undefined || typeof metricsAnnual === 'boolean') &&
-    (metricsTextStyle === undefined || typeof metricsTextStyle === 'string' && Object.hasOwn(METRICS_TEXT_STYLES, metricsTextStyle));
+    (metricsAnnual === undefined || typeof metricsAnnual === 'boolean');
 }
 
 export function validMetricsProfiles(profiles: MetricsProfile[] | undefined, activeId: string | undefined) {

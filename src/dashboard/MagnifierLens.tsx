@@ -42,9 +42,9 @@ export function MagnifierLens({ workspace, zoom }: { workspace: RefObject<HTMLEl
 
       glass.hidden = false;
       const size = glass.clientWidth;
-      const offset = 14;
-      const left = pointer.x + size + offset < view.innerWidth ? pointer.x + offset : pointer.x - size - offset;
-      const top = pointer.y + size + offset < view.innerHeight ? pointer.y + offset : pointer.y - size - offset;
+      const diameter = glass.offsetWidth;
+      const left = pointer.x + diameter <= view.innerWidth ? pointer.x : pointer.x - diameter;
+      const top = Math.min(view.innerHeight - diameter, pointer.y - diameter / 2);
       glass.style.left = Math.max(0, left) + 'px';
       glass.style.top = Math.max(0, top) + 'px';
       mirror.style.width = bounds.width + 'px';

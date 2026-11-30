@@ -750,6 +750,11 @@ describe('painéis de Markets', () => {
     assert.equal(headerWheel.defaultPrevented, true);
     await dispatch(byLabel('Search assets', grid), wheel());
     assert.equal(viewport.scrollLeft, 160);
+    const sidebarWheel = wheel();
+    const sidebar = byLabel('Folders and watchlists', grid);
+    await dispatch(keylessButton('Favorites', sidebar), sidebarWheel);
+    assert.equal(viewport.scrollLeft, 160);
+    assert.equal(sidebarWheel.defaultPrevented, false);
     const rowWheel = wheel();
     await dispatch(table.querySelector('tbody td')!, rowWheel);
     assert.equal(viewport.scrollLeft, 160);
@@ -790,40 +795,35 @@ describe('painéis de Markets', () => {
     assert.equal(restored.querySelector('.market-watch-content')?.getAttribute('data-size'), 'normal');
   });
 
-  it('salva e alterna perfis independentes de Metrics pelo menu ao passar o mouse', async () => {
+  it('salva e alterna os templates de Metrics no topo de Customize', async () => {
     await render(<App />);
     await click(byLabel('Open pages and dashboards'));
     await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
     const metrics = byLabel('Metrics', byLabel('Panels for Markets'));
-    const trigger = byLabel('Metrics profiles', metrics);
-    await dispatch(trigger, new window.MouseEvent('mouseover', { bubbles: true }));
-    let profiles = byLabel('Saved Metrics profiles', metrics);
+    const trigger = keylessButton('Customize', metrics);
+    await click(trigger);
+    const customize = byLabel('Customize Metrics', metrics);
+    const profiles = byLabel('Metrics templates', customize);
+    assert.equal(customize.querySelector('.action-menu-scroll')?.firstElementChild, profiles);
+    assert.doesNotMatch(customize.textContent!, /Text style/);
     await click(keylessButton('New profile', profiles));
     await enterValue(byLabel('Profile name', profiles), 'Deep research');
     await click(keylessButton('Save', profiles));
-    assert.equal(keylessButton('Deep research', profiles).getAttribute('aria-pressed'), 'true');
-    await enterValue(profiles.querySelector('select')!, 'mono');
-    await click(keylessButton('Customize', metrics));
-    const customize = byLabel('Customize Metrics', metrics);
+    assert.equal(keylessButton('Deep research', profiles).getAttribute('aria-checked'), 'true');
     await click(keylessButton('Composite Rating', customize));
     await click(keylessButton('Results table', customize));
     await click(keylessButton('Annual', customize));
-    await key(byLabel('Search metrics', metrics), 'Escape');
     assert.ok(byLabel('Annual results', metrics));
-    assert.equal(metrics.querySelector('.market-fundamentals')?.getAttribute('data-text-style'), 'mono');
     assert.doesNotMatch(metrics.querySelector('.market-metrics')!.textContent!, /Composite Rating/);
-    await click(trigger);
-    profiles = byLabel('Saved Metrics profiles', metrics);
     await click(keylessButton('Default', profiles));
     assert.ok(byLabel('Quarterly results', metrics));
     assert.match(metrics.querySelector('.market-metrics')!.textContent!, /Composite Rating/);
-    await click(trigger);
-    await click(keylessButton('Deep research', byLabel('Saved Metrics profiles', metrics)));
+    await click(keylessButton('Deep research', profiles));
     await cleanup();
     await render(<App />);
     const restored = byLabel('Metrics', byLabel('Panels for Markets'));
     assert.ok(byLabel('Annual results', restored));
-    assert.equal(restored.querySelector('.market-fundamentals')?.getAttribute('data-text-style'), 'mono');
+    assert.doesNotMatch(restored.querySelector('.market-metrics')!.textContent!, /Composite Rating/);
   });
 
   it('salva templates independentes e abre os 50 maiores do setor com opção de ver todos', async () => {
@@ -1017,9 +1017,13 @@ describe('painéis de Markets', () => {
     await enterValue(byLabel('Name', grid), 'Novas ideias');
     await click(keylessButton('Save', byLabel('Configure Watchlist', grid)));
     await click(byLabel('Add asset', grid));
-    await enterValue(byLabel('Tickers', grid), 'Novas ideias\nORBX, TEST1\ntest2, TEST1');
+    const tickerInput = byLabel('Tickers', grid) as HTMLTextAreaElement;
+    await enterValue(tickerInput, 'NRT');
+    await click(keylessButton('NRTXSemiconductors', byLabel('Ticker suggestions', grid)));
+    assert.equal(tickerInput.value, 'NRTX, ');
+    await enterValue(tickerInput, 'Novas ideias\n' + tickerInput.value + 'ORBX, TEST1\ntest2, TEST1');
     await click(keylessButton('Add', grid));
-    assert.equal(byLabel('3 assets in Novas ideias', grid).textContent, '3');
+    assert.equal(byLabel('4 assets in Novas ideias', grid).textContent, '4');
     await enterValue(byLabel('Search assets', grid), 'inexistente');
     assert.ok(grid.textContent?.includes('No assets found.'));
     await enterValue(byLabel('Search assets', grid), '');

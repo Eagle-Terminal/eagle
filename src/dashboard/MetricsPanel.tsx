@@ -28,7 +28,7 @@ function GrowthCell({ change }: { change?: number }) {
 
 export function MetricsPanel({ symbol, data, update }: { symbol: string | null; data: MarketData; update: UpdateMarket }) {
   const selected = data.activeMetricsProfile;
-  const { hiddenFundamentals = [], closedMetricGroups = [], metricsAnnual: annual = false, metricsTextStyle = 'standard' } = metricsPreferences(data, selected);
+  const { hiddenFundamentals = [], closedMetricGroups = [], metricsAnnual: annual = false } = metricsPreferences(data, selected);
   const company = symbol ? data.companies?.[symbol] : undefined;
   function editPreferences(change: (preferences: MetricsPreferences) => MetricsPreferences) {
     return update(current => changeMetricsPreferences(current, selected, change));
@@ -45,7 +45,7 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
   const shownGroups = filterMetricGroups(metricGroups, (label, group) =>
     normalizeSearch(group).includes(search) ||
     normalizeSearch(label === resultsLabel ? 'Results table ' + label : label).includes(search));
-  return <div className="market-fundamentals" data-text-style={metricsTextStyle}>
+  return <div className="market-fundamentals">
     <div className="fundamentals-tools">
       <button type="button" className="folder-link" aria-haspopup="menu" aria-expanded={Boolean(customize)}
         onClick={event => {
@@ -55,13 +55,11 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
           setResultsOpen(false);
           setCustomize(customize ? null : { anchor, maxHeight: Math.max(36, Math.round(panelHeight / 2)) });
         }}>Customize</button>
-      <div className="fundamentals-tools-right">
-        <CompanyProfile key={symbol} symbol={symbol} company={company} />
-        <MetricsProfiles data={data} update={update} />
-      </div>
+      <CompanyProfile key={symbol} symbol={symbol} company={company} />
     </div>
     {customize && <ActionMenu anchor={customize.anchor} maxHeight={customize.maxHeight} label="Customize Metrics" onClose={() => setCustomize(null)}
       pinnedHeader={<SearchField label="Search metrics" value={query} onChange={setQuery} />}>
+      {!search && <MetricsProfiles data={data} update={update} />}
       {!shownGroups.length && <p className="empty-list">No metrics found.</p>}
       {shownGroups.map(({ name, fields }) => {
         const expanded = Boolean(search) || !closedMetricGroups.includes(name);
