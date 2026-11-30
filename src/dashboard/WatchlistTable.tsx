@@ -14,6 +14,7 @@ import { normalizeSearch, SearchField } from './SearchField.tsx';
 import { FlagIcon, FlagPalette, PinIcon } from './MarketFlags.tsx';
 import { compileWatchFormula } from './watchFormula.ts';
 import { WatchlistScrollbar } from './WatchlistScrollbar.tsx';
+import { WatchlistAddButton } from './WatchlistAddButton.tsx';
 import { WatchlistColumnTemplates } from './WatchlistColumnTemplates.tsx';
 
 const percent = new Intl.NumberFormat('pt-BR', { style: 'percent', minimumFractionDigits: 2, signDisplay: 'exceptZero' });
@@ -165,9 +166,9 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
         </th>;
       })}
         <th className="market-column-add" scope="col">
-          <button type="button" className="market-compact-button market-plus" aria-label="Add column" title="Add column"
+          <WatchlistAddButton aria-label="Add column" title="Add column"
             aria-haspopup="menu" aria-expanded={chooseColumn !== null} disabled={!canEdit}
-            onClick={event => { setColumnQuery(''); setChooseColumn(chooseColumn ? null : event.currentTarget); }}>+</button>
+            onClick={event => { setColumnQuery(''); setChooseColumn(chooseColumn ? null : event.currentTarget); }} />
         </th>
       </tr></thead>
       <tbody>{symbols.map(symbol => {
