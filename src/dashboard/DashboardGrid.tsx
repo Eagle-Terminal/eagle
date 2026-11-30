@@ -136,7 +136,7 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
             <div className="grid-panel-content">
               {panel.kind === 'fundamentals' ? <MetricsPanel symbol={symbol} data={market} update={updateMarket} />
                 : panel.kind === 'notes' ? <NotesPanel symbol={symbol} data={market} selectSymbol={selectSymbol} update={updateMarket} />
-                : panel.kind === 'watchlist' ? <WatchlistPanel tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={market} symbol={symbol} selectSymbol={selectSymbol} update={updateMarket} />
+                : panel.kind === 'watchlist' ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={market} symbol={symbol} selectSymbol={selectSymbol} update={updateMarket} />
                 : <p className="grid-panel-placeholder">{panel.kind === 'chart' && symbol ? `${symbol} · Chart coming soon` : content}</p>}
             </div>
             {!joined && !popup && RESIZE_EDGES.map(edge => <button key={edge} type="button" className={`grid-panel-resize grid-panel-resize-${edge}`}

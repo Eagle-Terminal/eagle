@@ -44,7 +44,8 @@ export function SettingsIcon() {
 
 const menuButtons = 'button:not(:disabled)';
 
-export function ActionMenu({ anchor, point, alignEnd, menuRef, label, onClose, children, dialog = false, maxHeight, pinnedHeader }: MenuAnchor & {
+export function ActionMenu({ anchor, point, alignEnd, menuRef, label, onClose, children, dialog = false, maxHeight, pinnedHeader }: Omit<MenuAnchor, 'anchor'> & {
+  anchor: HTMLElement;
   alignEnd?: boolean;
   dialog?: boolean;
   maxHeight?: number;
@@ -109,7 +110,9 @@ export function ActionMenu({ anchor, point, alignEnd, menuRef, label, onClose, c
 
   useEffect(() => {
     function onPointerDown(event: PointerEvent) {
-      if (event.target instanceof view.Node && !ref.current?.contains(event.target) && !anchor.contains(event.target)) onClose();
+      if (!(event.target instanceof view.Node) || ref.current?.contains(event.target)) return;
+      const onAnchor = point ? anchor.tagName === 'BUTTON' && event.target === anchor : anchor.contains(event.target);
+      if (!onAnchor) onClose();
     }
     function onScroll(event: Event) {
       if (event.target instanceof view.Node && event.target.contains(anchor)) onClose();
@@ -122,7 +125,7 @@ export function ActionMenu({ anchor, point, alignEnd, menuRef, label, onClose, c
       ownerDocument.removeEventListener('scroll', onScroll, true);
       view.removeEventListener('resize', onClose);
     };
-  }, [anchor, onClose, ownerDocument, ref, view]);
+  }, [anchor, onClose, ownerDocument, point, ref, view]);
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.defaultPrevented) return;

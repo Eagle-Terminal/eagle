@@ -734,6 +734,49 @@ describe('grade do dashboard no Eagle', () => {
 describe('painéis de Markets', () => {
   beforeEach(seedMarkets);
 
+  it('abre ações distintas no ativo e no fundo do dashboard', async () => {
+    await render(<App />);
+    await click(byLabel('Open pages and dashboards'));
+    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    const grid = byLabel('Panels for Markets');
+    const table = byLabel('Watchlist assets', grid);
+    const context = (element: Element) => dispatch(element, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 150, clientY: 120 }));
+    const assetMenu = async () => { await context(keylessButton('ORBX', table)); return byLabel('Actions for ORBX', grid); };
+    const menu = await assetMenu();
+    assert.deepEqual([...menu.querySelectorAll('button')].map(button => button.textContent), ['Add alert', 'Create note', 'Show news', 'Show fundamentals', 'Add to', 'Move to', 'Copy', 'Delete']);
+    assert.equal(document.querySelector('[aria-label="Dashboard actions"]'), null);
+    await click(keylessButton('Create note', menu));
+    const note = byLabel('Create note for ORBX', grid);
+    await enterValue(byLabel('Note title', note), 'Nota criada pelo ativo');
+    await key(byLabel('Note title', note), 'Escape');
+    await click(keylessButton('Add alert', await assetMenu()));
+    const alert = byLabel('Add alert for ORBX', grid);
+    await enterValue(byLabel('Target price', alert), '125');
+    await click(keylessButton('Save alert', alert));
+    await click(byLabel('Alerts'));
+    assert.match(document.getElementById('topbar-dropdown')!.textContent!, /ORBX.+125/);
+    await click(byLabel('Alerts'));
+    await click(keylessButton('Add to', await assetMenu()));
+    await click(keylessButton('Nasdaq', byLabel('Add to watchlist', grid)));
+    assert.ok(byLabel('1 assets in Nasdaq', grid));
+    await click(keylessButton('Move to', await assetMenu()));
+    await click(keylessButton('Dow Jones', byLabel('Move to watchlist', grid)));
+    assert.ok(byLabel('1 assets in Favorites', grid));
+    assert.ok(byLabel('1 assets in Dow Jones', grid));
+    await click(keylessButton('Dow Jones', byLabel('Folders and watchlists', grid)));
+    await context(keylessButton('ORBX', byLabel('Watchlist assets', grid)));
+    await click(keylessButton('Delete', byLabel('Actions for ORBX', grid)));
+    await click(keylessButton('Delete', byLabel('Remove ORBX from Dow Jones', grid)));
+    assert.ok(byLabel('0 assets in Dow Jones', grid));
+    await context(grid);
+    const background = byLabel('Dashboard actions');
+    assert.equal(keylessButton('Create note', background).hasAttribute('disabled'), true);
+    assert.equal(keylessButton('Create alert', background).hasAttribute('disabled'), true);
+    assert.ok(keylessButton('Save photo', background));
+    await click(keylessButton('Settings', background));
+    assert.ok(byLabel('Themes'));
+  });
+
   it('desloca as colunas fora das linhas e deixa a rolagem vertical sobre os ativos', async () => {
     await render(<App />);
     await click(byLabel('Open pages and dashboards'));

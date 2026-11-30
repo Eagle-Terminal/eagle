@@ -1,4 +1,5 @@
 import type { PanelSize } from '../workspace.ts';
+import type { ApplyAction } from '../useWorkspace.ts';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
 import { normalizeSearch } from './SearchField.tsx';
@@ -19,8 +20,8 @@ type AnchoredItem = ExistingItem & { anchor: HTMLButtonElement };
 type Editor = AnchoredItem | { kind: 'folder' | 'list'; item?: undefined; anchor: HTMLButtonElement };
 type Menu = { type: 'new'; anchor: HTMLButtonElement } | { type: 'item'; target: ExistingItem; anchor: HTMLButtonElement };
 
-export function WatchlistPanel({ data, symbol, selectSymbol, update, floating = false, tableSize, sidebarSize }: {
-  data: MarketData; symbol: string | null; selectSymbol: (symbol: string) => void; update: UpdateMarket; floating?: boolean;
+export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floating = false, tableSize, sidebarSize }: {
+  data: MarketData; symbol: string | null; selectSymbol: (symbol: string) => void; update: UpdateMarket; apply: ApplyAction; floating?: boolean;
   tableSize: PanelSize; sidebarSize: PanelSize;
 }) {
   const symbolOptionsId = useId();
@@ -363,7 +364,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, floating = 
       </form>}
       <WatchlistTable key={list?.id ?? 'empty'} list={list} data={data} symbols={orderedSymbols} pinned={pinned} historical={historical} flags={historical ? undefined : data.flags} selected={symbol} selectSymbol={selectSymbol}
         readOnly={groupView !== null} openGroup={historical || groupView ? undefined : (column, name) => { setGroupView({ column, name, all: false }); setAssetQuery(''); setAdding(false); }}
-        update={update} rowDragEnabled={!historical && !screenedView} emptyMessage={historical && list && !datedSymbols ? 'No history saved for this date.' :
+        update={update} apply={apply} rowDragEnabled={!historical && !screenedView} emptyMessage={historical && list && !datedSymbols ? 'No history saved for this date.' :
           assetFilter || screenedView ? 'No assets found.' :
           list ? 'This watchlist is empty.' : 'Create a watchlist to add assets.'} />
     </div>

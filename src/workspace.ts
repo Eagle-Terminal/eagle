@@ -2,7 +2,7 @@ import { DEFAULT_PREFERENCES, validDashboardPreferences } from './dashboard/pref
 import type { DashboardPreference, DashboardPreferences, PreferenceScope } from './dashboard/preferences.ts';
 import { APP_CATALOG, APP_SECTIONS, CATALOG_SECTIONS, catalogSectionApps } from './dashboard/catalog.ts';
 import type { CatalogEntry, CatalogInsertion, CatalogPreferences, CatalogSection } from './dashboard/catalog.ts';
-import { DEFAULT_FLAG_FAVORITES, updateLegacyMarket, validMarketData, WATCH_FLAG_IDS } from './dashboard/marketData.ts';
+import { DEFAULT_FLAG_FAVORITES, updateLegacyMarket, validMarketData, validTicker, WATCH_FLAG_IDS } from './dashboard/marketData.ts';
 import { PREVIEW_MARKET } from './dashboard/marketPreview.ts';
 import { DEFAULT_WIDGETS, validWidgetPreferences } from './dashboard/widgetPreferences.ts';
 import type { WidgetPreferences } from './dashboard/widgetPreferences.ts';
@@ -64,6 +64,13 @@ export type Dashboard = {
 };
 export type Folder = { id: string; name: string; dashboards: Dashboard[] };
 export type LocatedDashboard = Dashboard & { folderId: string | null; folderName?: string };
+export type AssetAlert = { id: string; symbol: string; direction: 'above' | 'below'; price: number };
+
+function validAssetAlert(alert: AssetAlert) {
+  return !!alert && typeof alert.id === 'string' && !!alert.id && typeof alert.symbol === 'string' && validTicker(alert.symbol) &&
+    (alert.direction === 'above' || alert.direction === 'below') && Number.isFinite(alert.price) && alert.price > 0;
+}
+
 export type Workspace = {
   version: 4;
   folders: Folder[];
@@ -75,6 +82,7 @@ export type Workspace = {
   activeFolderId: string | null;
   activeDashboardId: string | null;
   toolbarWidgets?: WidgetPreferences;
+  assetAlerts?: AssetAlert[];
   brandDivider?: boolean;
   brandDividerShape?: DividerShape;
   topbarDividers?: DashboardDivider[];
@@ -85,6 +93,7 @@ export function dashboardPreferences(state: Workspace, dashboard?: Dashboard) {
 }
 
 export type Action =
+  | { type: 'add-asset-alert'; alert: AssetAlert }
   | { type: 'set-toolbar-widgets'; changes: Partial<WidgetPreferences> }
   | { type: 'set-dashboard-preference'; id: string; folderId: string | null; key: DashboardPreference; value: boolean; scope: PreferenceScope }
   | { type: 'create-catalog-app'; app: CatalogEntry }
@@ -323,6 +332,11 @@ function releaseFolderDashboards(looseDashboards: Dashboard[], folderDashboards:
 
 export function workspaceReducer(state: Workspace, action: Action): Workspace {
   switch (action.type) {
+    case 'add-asset-alert': {
+      const alerts = state.assetAlerts ?? [];
+      if (!validAssetAlert(action.alert) || alerts.some(alert => alert.id === action.alert.id)) return state;
+      return { ...state, assetAlerts: [...alerts, action.alert] };
+    }
     case 'set-toolbar-widgets': {
       const toolbarWidgets = { ...(state.toolbarWidgets ?? DEFAULT_WIDGETS), ...action.changes };
       return validWidgetPreferences(toolbarWidgets) ? { ...state, toolbarWidgets } : state;
@@ -726,6 +740,8 @@ export function parseWorkspace(value: string): Workspace | null {
     for (const folder of state.folders) {
       if (!validIdentity(folder) || !validDashboards(folder.dashboards)) return null;
     }
+    if (state.assetAlerts !== undefined && (!Array.isArray(state.assetAlerts) || !state.assetAlerts.every(validAssetAlert) ||
+      new Set(state.assetAlerts.map(alert => alert.id)).size !== state.assetAlerts.length)) return null;
     if (state.toolbarWidgets !== undefined && !validWidgetPreferences(state.toolbarWidgets)) return null;
     if (state.brandDivider !== undefined && typeof state.brandDivider !== 'boolean') return null;
     const validShape = (shape?: DividerShape) => shape === undefined || shape === 'line' || shape === 'dot';

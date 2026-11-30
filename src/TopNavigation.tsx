@@ -8,7 +8,7 @@ import { AddAppsButton } from './AddAppsButton.tsx';
 import { ActionMenu, contextMenuHandlers, SettingsIcon } from './ActionMenu.tsx';
 import type { MenuAnchor } from './ActionMenu.tsx';
 import { BRAND_DIVIDER, dashboardTabQualifiers, topbarDividerGaps } from './workspace.ts';
-import type { Action, LocatedDashboard, TopbarDivider, Workspace } from './workspace.ts';
+import type { Action, AssetAlert, LocatedDashboard, TopbarDivider, Workspace } from './workspace.ts';
 import type { ApplyAction } from './useWorkspace.ts';
 
 export type NavigationMenuRequest = MenuAnchor & (
@@ -90,9 +90,10 @@ export function NavigationActionMenu({ request, menuRef, onClose, onAction }: {
 
 type TopbarDropdown = 'alerts' | 'profile';
 
-export function TopbarTools({ showAddApps, catalogOpen, onAddApps, onSettings }: {
+export function TopbarTools({ showAddApps, catalogOpen, onAddApps, onSettings, alerts = [] }: {
   showAddApps: boolean; catalogOpen: boolean; onAddApps: (event: MouseEvent<HTMLButtonElement>) => void;
   onSettings: (section: SettingsSection) => void;
+  alerts?: AssetAlert[];
 }) {
   const [widgetAction, setWidgetAction] = useState<(MenuAnchor & { widget: ToolbarWidget })>();
   const openWidgetMenu: OpenWidgetMenu = (widget, anchor) => {
@@ -173,7 +174,9 @@ export function TopbarTools({ showAddApps, catalogOpen, onAddApps, onSettings }:
           title="Alert settings" aria-haspopup="menu" aria-expanded={Boolean(widgetSettings)}
           onClick={event => setWidgetSettings(widgetSettings ? undefined : event.currentTarget)}><SettingsIcon /></button>
       </div>}
-      {active.kind === 'alerts' ? <p className="empty-list">No alerts.</p>
+      {active.kind === 'alerts' ? (alerts.length ? <ul className="saved-asset-alerts">{alerts.map(alert =>
+        <li key={alert.id}><strong>{alert.symbol}</strong> · Price {alert.direction} {alert.price.toLocaleString('en-US')}</li>)}</ul>
+        : <p className="empty-list">No alerts.</p>)
         : settingsSections.map(({ id, label }) => <button type="button" className="dashboard-link topbar-profile-link" key={id}
           onClick={() => { setActive(null); onSettings(id); }}>{label}</button>)}
       {active.kind === 'alerts' && widgetSettings && <WidgetMenu anchor={widgetSettings} onClose={() => setWidgetSettings(undefined)} />}

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
-import { contextMenuHandlers } from './ActionMenu.tsx';
+import { ActionMenu, contextMenuHandlers } from './ActionMenu.tsx';
 import { FlagPalettePreferences } from './dashboard/MarketFlags.tsx';
 import { DashboardGrid } from './dashboard/DashboardGrid.tsx';
+import { saveDashboardPhoto } from './dashboard/saveDashboardPhoto.ts';
 import { MagnifierLens } from './dashboard/MagnifierLens.tsx';
 import { ToolbarWidgetContext } from './dashboard/ToolbarWidgets.tsx';
 import { DEFAULT_WIDGETS } from './dashboard/widgetPreferences.ts';
@@ -53,6 +54,8 @@ export function App() {
     }
     return applyWorkspace(action);
   }, [applyWorkspace, settings]);
+  const [dashboardMenu, setDashboardMenu] = useState<{ anchor: HTMLElement; point: { x: number; y: number } }>();
+  const [photoError, setPhotoError] = useState(false);
   const [menuRequest, setMenuRequest] = useState<NavigationMenuRequest | null>(null);
   const [catalogAnchor, setCatalogAnchor] = useState<HTMLElement | null>(null);
   const brand = useRef<HTMLButtonElement>(null);
@@ -68,7 +71,7 @@ export function App() {
   const hasPanelGrid = !settings && dashboard !== undefined && dashboard.id !== HOME_DASHBOARD_ID;
   const brandMenu = state.brandDivider === false ? contextMenuHandlers(anchor => setMenuRequest({ ...anchor, kind: 'brand' })) : undefined;
   useEffect(() => { document.title = settings ? 'Settings · Eagle' : dashboard ? `${dashboard.name} · Eagle` : 'Eagle'; }, [dashboard?.name, settings]);
-  useEffect(() => setCatalogAnchor(null), [state.activeDashboardId]);
+  useEffect(() => { setCatalogAnchor(null); setDashboardMenu(undefined); setPhotoError(false); }, [state.activeDashboardId]);
 
   const savePreference: SavePreference = (key, value, scope) => {
     if (dashboard) void applyWorkspace({ type: 'set-dashboard-preference', id: dashboard.id, folderId: dashboard.folderId, key, value, scope });
@@ -149,14 +152,30 @@ export function App() {
       </button>
       <TopNavigation state={state} dashboardTabs={dashboardTabs} navRef={nav} apply={apply} settingsOpen={Boolean(settings)} onMenu={setMenuRequest} />
       <TopbarTools showAddApps={hasPanelGrid} catalogOpen={catalogAnchor !== null} onAddApps={toggleCatalog}
-        onSettings={showSettings} />
+        onSettings={showSettings} alerts={state.assetAlerts} />
     </header>
-    <main ref={workspace} className="workspace" aria-label={settings ? 'Settings' : dashboard ? `Page ${dashboard.name}` : 'Eagle'}>
+    <main ref={workspace} className="workspace" tabIndex={-1} onContextMenu={event => {
+      if (!dashboard || settings || event.defaultPrevented || !(event.target instanceof Element) ||
+        event.target.closest('.grid-panel, .action-menu, .apps-catalog, .joined-panel-divider')) return;
+      event.preventDefault();
+      setDashboardMenu({ anchor: event.currentTarget, point: { x: event.clientX, y: event.clientY } });
+    }} aria-label={settings ? 'Settings' : dashboard ? `Page ${dashboard.name}` : 'Eagle'}>
       {settings && <SettingsPage section={settings} select={showSettings} />}
       {hasPanelGrid && <DashboardGrid key={dashboard.id} dashboard={dashboard} apply={apply}
         catalogAnchor={catalogAnchor} customApps={state.catalogApps} catalogPreferences={state.catalogPreferences} layout={layout} onPreference={savePreference}
         onCatalog={setCatalogAnchor} onToggleCatalog={toggleCatalog} />}
     </main>
+    {dashboardMenu && <ActionMenu {...dashboardMenu} label="Dashboard actions" onClose={() => setDashboardMenu(undefined)}>
+      <button type="button" role="menuitem" tabIndex={-1} disabled>Create note</button>
+      <button type="button" role="menuitem" tabIndex={-1} disabled>Create alert</button>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+        setDashboardMenu(undefined);
+        setPhotoError(false);
+        if (workspace.current && dashboard) void saveDashboardPhoto(workspace.current, dashboard.name).catch(() => setPhotoError(true));
+      }}>Save photo</button>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setDashboardMenu(undefined); showSettings('themes'); }}>Settings</button>
+    </ActionMenu>}
+    {photoError && <div role="alert" className="storage-warning">Could not save the dashboard photo.</div>}
     {widgets.magnifier && magnified && <MagnifierLens workspace={workspace} zoom={widgets.zoom} />}
     {fullScreenError && <div className="storage-warning" role="alert">The browser could not enter or exit full screen.</div>}
     {warning && <div className="storage-warning" role="alert">{warning}</div>}

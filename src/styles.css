@@ -572,3 +572,12 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
   .topbar-add-apps { width: var(--topbar-tool-size); padding-inline: 0; }
   .topbar-add-apps span { display: none; }
 }
+
+.action-menu-divider { margin: 3px 2px; border: 0; border-top: 1px solid var(--line); }
+.action-menu:has(.asset-panel-preview) { width: 340px; }
+.asset-panel-preview { padding: 6px 2px; font: 11px/1.35 Inter, Arial, sans-serif; }
+.asset-alert-form { display: grid; gap: 6px; padding: 5px; }
+.asset-alert-form label { display: grid; gap: 3px; }
+.asset-alert-form :is(select, input) { width: 100%; min-width: 0; padding: 4px; border: 1px solid var(--line); background: #111; color: var(--text); font: inherit; }
+.saved-asset-alerts { margin: 0; padding: 4px 8px; list-style: none; }
+.saved-asset-alerts li { padding: 4px 0; border-bottom: 1px solid var(--line); }

@@ -43,14 +43,14 @@ function nameOf(id: string, note: MarketNote) {
   return title || note.text.trim().slice(0, 45) || 'Untitled note';
 }
 
-export function NotesPanel({ data, symbol, selectSymbol, update }: {
-  data: MarketData; symbol: string | null; selectSymbol: (symbol: string) => void; update: UpdateMarket;
+export function NotesPanel({ data, symbol, selectSymbol, update, draftId }: {
+  data: MarketData; symbol: string | null; selectSymbol: (symbol: string) => void; update: UpdateMarket; draftId?: string;
 }) {
   const book = readNoteBook(data.noteBook, data.notes);
-  const [view, setView] = useState('all');
+  const [view, setView] = useState(draftId && symbol ? 'current' : 'all');
   const [folder, setFolder] = useState<string>();
   const [generalId, setGeneralId] = useState<string>();
-  const [currentNote, setCurrentNote] = useState<{ ticker: string; id: string }>();
+  const [currentNote, setCurrentNote] = useState<{ ticker: string; id: string } | undefined>(() => draftId && symbol ? { ticker: symbol, id: draftId } : undefined);
   const [openedSavedNote, setOpenedSavedNote] = useState(false);
   const [creation, setCreation] = useState<{ mode: 'menu' | 'folder'; anchor: HTMLButtonElement }>();
   const [searchAnchor, setSearchAnchor] = useState<HTMLButtonElement>();
