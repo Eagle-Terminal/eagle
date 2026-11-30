@@ -61,23 +61,51 @@ export function ActionMenu({ anchor, point, alignEnd, menuRef, label, onClose, c
 
   useLayoutEffect(() => {
     const element = ref.current!;
+    const inTopLayer = typeof element.showPopover === 'function';
+    if (inTopLayer) {
+      element.setAttribute('popover', 'manual');
+      element.showPopover();
+    }
     function positionMenu() {
+      const margin = 8;
+      const anchorRect = anchor.getBoundingClientRect();
+      // Viewport rectangles are already scaled by CSS zoom, while style offsets are not.
+      const initialWidth = element.getBoundingClientRect().width;
+      const scale = initialWidth && element.offsetWidth ? initialWidth / element.offsetWidth : 1;
+      const viewportWidth = view.innerWidth - 2 * margin;
+      element.style.maxWidth = Math.max(0, viewportWidth) / scale + 'px';
+
+      const scrolling = element.querySelector('.action-menu-scroll') ?? element;
+      const contentHeight = (element.offsetHeight + Math.max(0, scrolling.scrollHeight - scrolling.clientHeight)) * scale;
+      const desiredHeight = Math.min(maxHeight ?? Infinity, contentHeight);
+      const bottomEdge = point?.y ?? anchorRect.bottom;
+      const topEdge = point?.y ?? anchorRect.top;
+      const below = Math.max(0, view.innerHeight - bottomEdge - margin);
+      const above = Math.max(0, topEdge - margin);
+      const opensAbove = desiredHeight > below && above > below;
+      const available = opensAbove ? above : below;
+      element.style.maxHeight = Math.max(0, Math.min(maxHeight ?? Infinity, available)) / scale + 'px';
+
       const { width, height } = element.getBoundingClientRect();
-      const rect = anchor.getBoundingClientRect();
-      const left = point?.x ?? (alignEnd ? rect.right - width : rect.left);
-      const top = point?.y ?? (alignEnd && rect.bottom + height + 8 > view.innerHeight ? rect.top - height : rect.bottom);
-      element.style.left = `${Math.max(8, Math.min(left, view.innerWidth - width - 8))}px`;
-      element.style.top = `${Math.max(8, Math.min(top, view.innerHeight - height - 8))}px`;
+      const left = point?.x ?? (alignEnd ? anchorRect.right - width : anchorRect.left);
+      const top = opensAbove ? topEdge - height : bottomEdge;
+      element.style.left = Math.max(margin, Math.min(left, view.innerWidth - width - margin)) / scale + 'px';
+      element.style.top = Math.max(margin, Math.min(top, view.innerHeight - height - margin)) / scale + 'px';
     }
     positionMenu();
     const first = element.querySelector<HTMLElement>(dialog ? 'input' : 'input[type="search"]') ??
       (dialog ? null : element.querySelector<HTMLElement>(menuButtons)) ?? element;
     first.focus({ preventScroll: true });
-    if (typeof view.ResizeObserver !== 'function') return;
-    const observer = new view.ResizeObserver(positionMenu);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [alignEnd, anchor, dialog, point, ref, view]);
+    const observer = typeof view.ResizeObserver === 'function' ? new view.ResizeObserver(positionMenu) : undefined;
+    observer?.observe(element);
+    const mutations = new view.MutationObserver(positionMenu);
+    mutations.observe(element, { childList: true, subtree: true, characterData: true });
+    return () => {
+      observer?.disconnect();
+      mutations.disconnect();
+      if (inTopLayer) element.removeAttribute('popover');
+    };
+  }, [alignEnd, anchor, dialog, maxHeight, point, ref, view]);
 
   useEffect(() => {
     function onPointerDown(event: PointerEvent) {
@@ -115,9 +143,7 @@ export function ActionMenu({ anchor, point, alignEnd, menuRef, label, onClose, c
     buttons[next]?.focus();
   }
 
-  return <div ref={ref} className="action-menu" data-pinned-header={pinnedHeader ? true : undefined} style={maxHeight === undefined ? undefined : {
-    maxHeight: `min(${maxHeight}px, calc(100dvh - 16px))`, scrollbarWidth: 'thin',
-  }} role={dialog ? 'dialog' : 'menu'} aria-label={label} tabIndex={-1} onKeyDown={onKeyDown} onBlur={event => {
+  return <div ref={ref} className="action-menu" data-pinned-header={pinnedHeader ? true : undefined} style={maxHeight === undefined ? undefined : { scrollbarWidth: 'thin' }} role={dialog ? 'dialog' : 'menu'} aria-label={label} tabIndex={-1} onKeyDown={onKeyDown} onBlur={event => {
     const next = event.relatedTarget;
     if (next && !event.currentTarget.contains(next) && next !== anchor) onClose();
   }}>{pinnedHeader ? <>{pinnedHeader}<div className="action-menu-scroll">{children}</div></> : children}</div>;
