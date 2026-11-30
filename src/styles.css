@@ -242,7 +242,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-tools.market-note-filters :is(button, input):hover { background: var(--gold); border-color: var(--gold); color: #151109; }
 .market-tools input { width: 100%; min-width: 0; }
 .market-tree-row { display: flex; align-items: center; min-height: 22px; gap: 3px; padding: 0 4px; background: #111; border-bottom: 1px solid #1c1c1c; }
-.market-tree-row[data-nested] { padding-left: 17px; background: transparent; }
+.market-tree-row[data-nested] { background: transparent; }
 .market-tree-row[data-active] { background: #202020; box-shadow: inset 2px 0 #777; }
 .market-tree-row .dashboard-more { flex: none; padding: 0; }
 .market-tree-name { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }

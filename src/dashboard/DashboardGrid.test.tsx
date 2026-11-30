@@ -1367,7 +1367,7 @@ describe('painéis de Markets', () => {
     assert.equal(pin.previousElementSibling?.getAttribute('aria-label'), '0 assets in Sectors');
     assert.equal(pin.nextElementSibling?.getAttribute('aria-label'), 'Options for Sectors');
     await click(pin);
-    assert.equal(names()[0], '≡Sectors');
+    assert.equal(names()[0], 'Sectors');
     await view.unmount();
     await render(<App />);
     const restored = byLabel('Folders and watchlists');

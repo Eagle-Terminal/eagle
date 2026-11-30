@@ -205,9 +205,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
       {...treeDrag.drag('list', item.id)}
       {...treeDrag.drop(`list:${item.id}`, source => source.kind === 'list' && source.id !== item.id,
         (source, side) => moveList(source.id, item.folderId, item.id, side === 'before' ? 'before' : 'after'))}>
-      <button type="button" className="market-tree-name" aria-pressed={!screener && list?.id === item.id} onClick={() => changeList(item)}>
-        <span aria-hidden="true">≡</span>{item.name}
-      </button>
+      <button type="button" className="market-tree-name" aria-pressed={!screener && list?.id === item.id} onClick={() => changeList(item)}>{item.name}</button>
       <span className="market-asset-count" aria-label={`${listSymbols(item).length} assets in ${item.name}`}>{listSymbols(item).length}</span>
       {item.folderId !== null && <button type="button" className="pin-button"
         aria-label={`Pin ${item.name} in folder`} aria-pressed={Boolean(item.pinned)}
