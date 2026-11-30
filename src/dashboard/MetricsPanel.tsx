@@ -14,6 +14,7 @@ const metrics = [
     'Cash Flow', 'Debt', 'R&D', 'P/E', 'Forward P/E', 'Price Sales', 'Mutual Fund %', 'Short Interest'],
 ];
 const resultsLabel = 'Quarterly results';
+const historicalPeriodCount = 7;
 const metricLabel = (label: string) => label === 'Resultados trimestrais' ? resultsLabel : label;
 const groupFields = [[resultsLabel], metrics[0].slice(0, 8), metrics[0].slice(8), metrics[1].slice(0, 7), metrics[1].slice(7)];
 const allMetricLabels = groupFields.flat();
@@ -33,7 +34,10 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
   const hiddenFields = hiddenFundamentals.map(metricLabel);
   const [resultsOpen, setResultsOpen] = useState(false);
   const lastYear = new Date().getFullYear() - 1;
-  const periods = annual ? Array.from({ length: 8 }, (_, index) => String(lastYear - index)) : Array.from({ length: 10 }, () => '—');
+  const periods = Array.from({ length: historicalPeriodCount + (annual ? 0 : 2) }, (_, index) => ({
+    label: annual ? String(lastYear - index) : '—',
+    estimated: !annual && index >= historicalPeriodCount,
+  }));
   const shownGroups = filterMetricGroups(metricGroups, (label, group) =>
     normalizeSearch(group).includes(search) ||
     normalizeSearch(label === resultsLabel ? 'Results table ' + label : label).includes(search));
@@ -86,8 +90,8 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
     </ActionMenu>}
     {!hiddenFields.includes(resultsLabel) && <table className="market-quarterly" aria-label={annual ? 'Annual results' : resultsLabel}>
       <thead><tr>{[annual ? 'Year' : 'Quarter', 'EPS', '% Chg', 'Sales (B)', '% Chg'].map((label, index) => <th key={index} scope="col">{label}</th>)}</tr></thead>
-      <tbody>{periods.map((period, index) => <tr key={index}>
-        <td>{period}</td><td>—</td><td>—</td><td>—</td><td>—</td>
+      <tbody>{periods.map(({ label, estimated }, index) => <tr key={index} data-estimated={estimated || undefined}>
+        <td>{label}{estimated && <> <abbr title="Estimate">E</abbr></>}</td><td>—</td><td>—</td><td>—</td><td>—</td>
       </tr>)}</tbody>
     </table>}
     {metrics.some(column => column.some(label => !hiddenFields.includes(label))) && <div className="market-metrics">{metrics.map((column, side) => <dl key={side}>
