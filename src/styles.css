@@ -271,7 +271,6 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-watch-tree .search-row { gap: 4px; }
 .market-watchlist .search-row input[type='search'] { flex: none; width: 86px; }
 .market-watch-tree .search-row input[type='search'] { flex: 0 1 86px; }
-.market-watchlist .search-row input::placeholder { color: var(--muted); opacity: 1; }
 .market-watch-content .search-row .market-watch-date { flex: 0 0 108px; width: 108px; color-scheme: dark; }
 .market-watch-date::-webkit-calendar-picker-indicator { cursor: default; }
 .market-compact-button { flex: none; width: 22px; height: 20px; padding: 0; border: 1px solid #303030; border-radius: 2px; background: #090909; color: inherit; font: inherit; }
@@ -493,6 +492,8 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .search-row label { flex: none; }
 .search-row input { flex: 1; min-width: 0; height: 20px; padding: 3px 6px; border: 1px solid #1f1f1f; border-radius: 2px; outline: none; background: #000; color: #fff; font: 400 11px Arial, sans-serif; }
 .search-row input:focus { border-color: var(--gold); outline: none; }
+.search-row input[type='search']:placeholder-shown { text-align: center; }
+.search-row input[type='search']::placeholder { color: #fff; opacity: 1; }
 .search-row input::-webkit-search-cancel-button { display: none; }
 .close-button { display: inline-flex; align-items: center; justify-content: center; flex: none; padding: 0 2px; border: 0; background: none; color: #fff; font: 400 15px/1 Arial, sans-serif; }
 .close-button:hover { color: var(--gold); }

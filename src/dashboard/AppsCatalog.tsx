@@ -109,7 +109,7 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
   }
 
   return <aside id="apps-catalog" className="workspace-dropdown apps-catalog" role="dialog" aria-label="Add Apps">
-    <SearchField id="apps-search" inputRef={search} value={query} onChange={value => {
+    <SearchField id="apps-search" inputRef={search} placeholder="Search" value={query} onChange={value => {
       setQuery(value);
       setControl(null);
       setSearchClosed([]);

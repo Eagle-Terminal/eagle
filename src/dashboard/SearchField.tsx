@@ -15,7 +15,7 @@ export function SearchField({ id, inputRef, label, placeholder, value, onChange,
   const inputId = id ?? generatedId;
   return <div className="search-row">
     {!placeholder && <label htmlFor={inputId}>Search</label>}
-    <input ref={inputRef} id={inputId} aria-label={label} placeholder={placeholder} type="search" autoComplete="off" value={value}
+    <input ref={inputRef} id={inputId} aria-label={label ?? placeholder} placeholder={placeholder} type="search" autoComplete="off" value={value}
       onFocus={onFocus} onClick={onFocus} onChange={event => onChange(event.target.value)} />
     {children}
   </div>;

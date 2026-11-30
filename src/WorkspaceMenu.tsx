@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { DashboardSection } from './Dashboards.tsx';
+import { SearchField } from './dashboard/SearchField.tsx';
 import { DeleteForm, NameForm } from './WorkspaceForms.tsx';
 import { activeFolder, hasName, isFixedFolder } from './workspace.ts';
 import type { LocatedDashboard, Workspace } from './workspace.ts';
@@ -63,13 +64,10 @@ export function WorkspaceMenu({ state, allItems, apply, panel, brand, arrow }: {
   }
 
   return <div ref={panel} className="workspace-dropdown" id="workspace-dropdown" role="dialog" aria-label="Pages and dashboards">
-    <div className="search-row">
-      <label htmlFor="workspace-search">Search</label>
-      <input ref={input} id="workspace-search" type="search" autoComplete="off" value={search} onChange={event => {
-        setSearch(event.target.value);
-        setEditor(null);
-      }} />
-    </div>
+    <SearchField id="workspace-search" inputRef={input} placeholder="Search" value={search} onChange={value => {
+      setSearch(value);
+      setEditor(null);
+    }} />
     <div className="dropdown-content">
       <section aria-labelledby="folders-heading">
         <div className="section-heading">
