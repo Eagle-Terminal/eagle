@@ -1,5 +1,8 @@
 import { useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
+import { AssetContextMenu } from './AssetContextMenu.tsx';
+import type { AssetMenuRequest } from './AssetContextMenu.tsx';
+import type { ApplyAction } from '../useWorkspace.ts';
 import { ActionMenu, contextMenuHandlers } from '../ActionMenu.tsx';
 import {
   MAX_COLUMN_TEMPLATES, WATCH_FLAGS, setWatchFlag, watchColumnValue, watchFormulaValue, sortWatchSymbols, DEFAULT_WATCH_COLUMNS, MAX_WATCH_COLUMN_WIDTH, MIN_WATCH_COLUMN_WIDTH, WATCH_COLUMN_IDS, WATCH_COLUMNS, moveWatchItem, isNumericWatchColumn,
@@ -26,7 +29,7 @@ const columnGroups: { name: string; fields: readonly WatchColumnId[] }[] = [
 const defaultColumnLabel = (id: WatchColumnId) => id.replace(/^Barras /, 'Bars ');
 const columnWidth = (width: number) => Math.min(MAX_WATCH_COLUMN_WIDTH, Math.max(MIN_WATCH_COLUMN_WIDTH, Math.round(width)));
 
-export function WatchlistTable({ list, data, symbols, flags, pinned, historical, selected, selectSymbol, update, rowDragEnabled, emptyMessage, openGroup, readOnly = false }: {
+export function WatchlistTable({ list, data, symbols, flags, pinned, historical, selected, selectSymbol, update, rowDragEnabled, emptyMessage, openGroup, apply, readOnly = false }: {
   list: WatchList | undefined;
   data: MarketData;
   symbols: string[];
@@ -37,10 +40,12 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   selectSymbol: (symbol: string) => void;
   update: UpdateMarket;
   rowDragEnabled: boolean;
+  apply: ApplyAction;
   emptyMessage: string;
   readOnly?: boolean;
   openGroup?: (column: CompanyGroupColumn, label: string) => void;
 }) {
+  const [assetMenu, setAssetMenu] = useState<AssetMenuRequest>();
   const viewport = useRef<HTMLDivElement>(null);
   const drag = useWatchDrag();
   const [columnMenu, setColumnMenu] = useState<ColumnMenu | null>(null);
@@ -180,7 +185,11 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
       </tr></thead>
       <tbody>{symbols.map(symbol => {
         const rowDrag = rowDragEnabled && list;
-        return <tr key={symbol} className="market-stock-row" data-selected={selected === symbol || undefined} onClick={() => selectSymbol(symbol)}
+        return <tr key={symbol} className="market-stock-row" data-selected={selected === symbol || undefined} onClick={() => selectSymbol(symbol)} onContextMenu={event => {
+          const anchor = event.currentTarget.querySelector<HTMLButtonElement>('[scope="row"] button') ?? event.currentTarget;
+          event.preventDefault();
+          setAssetMenu({ id: crypto.randomUUID(), symbol, anchor, point: { x: event.clientX, y: event.clientY } });
+        }}
           {...(rowDrag ? drag.drag('symbol', symbol) : {})}
           {...(rowDrag ? drag.drop(`symbol:${symbol}`, source => source.kind === 'symbol' && source.id !== symbol, (source, side) =>
             changeList(item => ({ ...item, sort: undefined, symbols: moveWatchItem(sortWatchSymbols(item.symbols, item.sort, (id, ticker) => watchColumnValue(data, columns.find(column => column.id === id) ?? { id }, ticker)), value => value, source.id, symbol,
@@ -235,6 +244,8 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
         </tr>;
       })}</tbody>
     </table>
+    {assetMenu && <AssetContextMenu key={assetMenu.id} request={assetMenu} data={data} list={list} editableSource={rowDragEnabled}
+      apply={apply} update={update} selectSymbol={selectSymbol} onClose={() => setAssetMenu(undefined)} />}
     {!symbols.length && <p className="market-table-empty">{emptyMessage}</p>}
     {editing && editedColumn && <ActionMenu anchor={editing.anchor} alignEnd dialog label="Column settings"
       onClose={() => setEditing(null)}>

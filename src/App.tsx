@@ -3,6 +3,10 @@ import type { MouseEvent } from 'react';
 import { contextMenuHandlers } from './ActionMenu.tsx';
 import { FlagPalettePreferences } from './dashboard/MarketFlags.tsx';
 import { DashboardGrid } from './dashboard/DashboardGrid.tsx';
+import { MagnifierLens } from './dashboard/MagnifierLens.tsx';
+import { ToolbarWidgetContext } from './dashboard/ToolbarWidgets.tsx';
+import { DEFAULT_WIDGETS } from './dashboard/widgetPreferences.ts';
+import type { WidgetPreferences } from './dashboard/widgetPreferences.ts';
 import { NavigationActionMenu, TopbarTools, TopNavigation } from './TopNavigation.tsx';
 import type { NavigationMenuRequest } from './TopNavigation.tsx';
 import { WorkspaceMenu } from './WorkspaceMenu.tsx';
@@ -15,6 +19,31 @@ import type { Action } from './workspace.ts';
 
 export function App() {
   const { state, apply: applyWorkspace, warning } = useWorkspace();
+  const [magnified, setMagnified] = useState(false);
+  const workspace = useRef<HTMLElement>(null);
+  const [fullScreen, setFullScreen] = useState(() => Boolean(document.fullscreenElement));
+  const [fullScreenError, setFullScreenError] = useState(false);
+  const widgets = state.toolbarWidgets ?? DEFAULT_WIDGETS;
+  const fullScreenAvailable = document.fullscreenEnabled === true;
+
+  useEffect(() => {
+    const sync = () => { setFullScreen(Boolean(document.fullscreenElement)); setFullScreenError(false); };
+    document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
+  }, []);
+
+  function toggleFullScreen() {
+    if (!fullScreenAvailable) return;
+    setFullScreenError(false);
+    const operation = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+    void operation.catch(() => setFullScreenError(true));
+  }
+
+  function saveWidgets(changes: Partial<WidgetPreferences>) {
+    if (changes.magnifier === false) setMagnified(false);
+    if (changes.fullScreen === false && document.fullscreenElement) toggleFullScreen();
+    void applyWorkspace({ type: 'set-toolbar-widgets', changes });
+  }
   const [settings, setSettings] = useState<SettingsSection>();
   const [open, setOpen] = useState(false);
   const apply = useCallback((action: Action) => {
@@ -99,7 +128,9 @@ export function App() {
     }
   }
 
-  return <FlagPalettePreferences.Provider value={{
+  return <ToolbarWidgetContext.Provider value={{ settings: widgets, save: saveWidgets,
+    magnified: widgets.magnifier && magnified, toggleMagnifier: () => setMagnified(active => !active),
+    fullScreen, toggleFullScreen, fullScreenAvailable }}><FlagPalettePreferences.Provider value={{
     favorites: state.favoriteFlags,
     toggleFavorite: flag => void applyWorkspace({ type: 'toggle-favorite-flag', flag }),
   }}>
@@ -118,16 +149,18 @@ export function App() {
       </button>
       <TopNavigation state={state} dashboardTabs={dashboardTabs} navRef={nav} apply={apply} settingsOpen={Boolean(settings)} onMenu={setMenuRequest} />
       <TopbarTools showAddApps={hasPanelGrid} catalogOpen={catalogAnchor !== null} onAddApps={toggleCatalog}
-        layout={layout} onPreference={savePreference} onSettings={showSettings} />
+        onSettings={showSettings} alerts={state.assetAlerts} />
     </header>
-    <main className="workspace" aria-label={settings ? 'Settings' : dashboard ? `Page ${dashboard.name}` : 'Eagle'}>
+    <main ref={workspace} className="workspace" aria-label={settings ? 'Settings' : dashboard ? `Page ${dashboard.name}` : 'Eagle'}>
       {settings && <SettingsPage section={settings} select={showSettings} />}
       {hasPanelGrid && <DashboardGrid key={dashboard.id} dashboard={dashboard} apply={apply}
         catalogAnchor={catalogAnchor} customApps={state.catalogApps} catalogPreferences={state.catalogPreferences} layout={layout} onPreference={savePreference}
         onCatalog={setCatalogAnchor} onToggleCatalog={toggleCatalog} />}
     </main>
+    {widgets.magnifier && magnified && <MagnifierLens workspace={workspace} zoom={widgets.zoom} />}
+    {fullScreenError && <div className="storage-warning" role="alert">The browser could not enter or exit full screen.</div>}
     {warning && <div className="storage-warning" role="alert">{warning}</div>}
     {open && <WorkspaceMenu state={state} allItems={allItems} apply={apply} panel={panel} brand={brand} arrow={arrow} />}
     {menuRequest && <NavigationActionMenu request={menuRequest} menuRef={menu} onClose={closeActionMenu} onAction={action => runMenuAction(menuRequest, action)} />}
-  </FlagPalettePreferences.Provider>;
+  </FlagPalettePreferences.Provider></ToolbarWidgetContext.Provider>;
 }

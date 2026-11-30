@@ -134,9 +134,9 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
                 return title ? { ...rest, title } : rest;
               }))} />
             <div className="grid-panel-content">
-              {panel.kind === 'fundamentals' ? <MetricsPanel symbol={symbol} company={symbol ? market.companies?.[symbol] : undefined} annual={market.metricsAnnual === true} closedGroups={market.closedMetricGroups ?? []} hidden={market.hiddenFundamentals ?? []} update={updateMarket} />
+              {panel.kind === 'fundamentals' ? <MetricsPanel symbol={symbol} data={market} update={updateMarket} />
                 : panel.kind === 'notes' ? <NotesPanel symbol={symbol} data={market} selectSymbol={selectSymbol} update={updateMarket} />
-                : watchlist ? <WatchlistPanel tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={market} symbol={symbol} selectSymbol={selectSymbol} update={updateMarket} />
+                : watchlist ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={market} symbol={symbol} selectSymbol={selectSymbol} update={updateMarket} />
                 : <p className="grid-panel-placeholder">{panel.kind === 'chart' && symbol ? `${symbol} · Chart coming soon` : content}</p>}
             </div>
             {!joined && !popup && RESIZE_EDGES.map(edge => <button key={edge} type="button" className={`grid-panel-resize grid-panel-resize-${edge}`}

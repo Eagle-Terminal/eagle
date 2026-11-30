@@ -1,7 +1,10 @@
 import { useId, useState } from 'react';
 import { ActionMenu } from '../ActionMenu.tsx';
-import type { CompanyData, UpdateMarket } from './marketData.ts';
+import type { CompanyData, MarketData, UpdateMarket } from './marketData.ts';
 import { filterMetricGroups, METRIC_GROUPS, MetricGroup } from './MetricGroups.tsx';
+import { MetricsProfiles } from './MetricsProfiles.tsx';
+import { changeMetricsPreferences, metricsPreferences } from './metricsProfilePreferences.ts';
+import type { MetricsPreferences } from './metricsProfilePreferences.ts';
 import { normalizeSearch, SearchField } from './SearchField.tsx';
 
 const metrics = [
@@ -13,12 +16,21 @@ const metrics = [
 const resultsLabel = 'Quarterly results';
 const metricLabel = (label: string) => label === 'Resultados trimestrais' ? resultsLabel : label;
 const groupFields = [[resultsLabel], metrics[0].slice(0, 8), metrics[0].slice(8), metrics[1].slice(0, 7), metrics[1].slice(7)];
+const allMetricLabels = groupFields.flat();
 const metricGroups = METRIC_GROUPS.map((name, index) => ({ name, fields: groupFields[index] }));
-export function MetricsPanel({ symbol, company, hidden, annual, closedGroups, update }: { symbol: string | null; company?: CompanyData; hidden: string[]; annual: boolean; closedGroups: readonly string[]; update: UpdateMarket }) {
+export function MetricsPanel({ symbol, data, update }: { symbol: string | null; data: MarketData; update: UpdateMarket }) {
+  const selected = data.activeMetricsProfile;
+  const { hiddenFundamentals = [], closedMetricGroups = [], metricsAnnual: annual = false } = metricsPreferences(data, selected);
+  const company = symbol ? data.companies?.[symbol] : undefined;
+
+  function editPreferences(change: (preferences: MetricsPreferences) => MetricsPreferences) {
+    return update(current => changeMetricsPreferences(current, selected, change));
+  }
+
   const [customize, setCustomize] = useState<{ anchor: HTMLButtonElement; maxHeight: number } | null>(null);
   const [query, setQuery] = useState('');
   const search = normalizeSearch(query);
-  const hiddenFields = hidden.map(metricLabel);
+  const hiddenFields = hiddenFundamentals.map(metricLabel);
   const [resultsOpen, setResultsOpen] = useState(false);
   const lastYear = new Date().getFullYear() - 1;
   const periods = annual ? Array.from({ length: 8 }, (_, index) => String(lastYear - index)) : Array.from({ length: 10 }, () => '—');
@@ -39,33 +51,34 @@ export function MetricsPanel({ symbol, company, hidden, annual, closedGroups, up
     </div>
     {customize && <ActionMenu anchor={customize.anchor} maxHeight={customize.maxHeight} label="Customize Metrics" onClose={() => setCustomize(null)}
       pinnedHeader={<SearchField label="Search metrics" value={query} onChange={setQuery} />}>
+      {!search && <MetricsProfiles data={data} update={update} metricLabels={allMetricLabels} />}
       {!shownGroups.length && <p className="empty-list">No metrics found.</p>}
       {shownGroups.map(({ name, fields }) => {
-        const expanded = Boolean(search) || !closedGroups.includes(name);
+        const expanded = Boolean(search) || !closedMetricGroups.includes(name);
         return <MetricGroup key={name} name={name} expanded={expanded} toggle={() => {
           if (search) setQuery('');
-          else void update(current => {
+          else void editPreferences(current => {
             const saved = current.closedMetricGroups ?? [];
-            return { ...current, closedMetricGroups: saved.includes(name) ? saved.filter(group => group !== name) : [...saved, name] };
+            return { closedMetricGroups: saved.includes(name) ? saved.filter(group => group !== name) : [...saved, name] };
           });
         }}>
           {fields.map(label => label === resultsLabel
             ? <button key={label} type="button" role="menuitem" tabIndex={-1} aria-expanded={resultsOpen}
                 onClick={() => setResultsOpen(open => !open)}>Results table</button>
             : <button key={label} type="button" role="menuitemcheckbox" aria-checked={!hiddenFields.includes(label)}
-                tabIndex={-1} onClick={() => void update(current => {
+                tabIndex={-1} onClick={() => void editPreferences(current => {
                   const saved = (current.hiddenFundamentals ?? []).map(metricLabel);
-                  return { ...current, hiddenFundamentals: saved.includes(label) ? saved.filter(item => item !== label) : [...saved, label] };
+                  return { hiddenFundamentals: saved.includes(label) ? saved.filter(item => item !== label) : [...saved, label] };
                 })}>{label}</button>)}
           {resultsOpen && fields.includes(resultsLabel) && <div className="metric-result-options">
             {[false, true].map(yearly => <button key={String(yearly)} type="button" role="menuitemradio" tabIndex={-1}
-              aria-checked={!hiddenFields.includes(resultsLabel) && annual === yearly} onClick={() => void update(current => ({
-                ...current, metricsAnnual: yearly,
+              aria-checked={!hiddenFields.includes(resultsLabel) && annual === yearly} onClick={() => void editPreferences(current => ({
+                metricsAnnual: yearly,
                 hiddenFundamentals: current.hiddenFundamentals?.map(metricLabel).filter(label => label !== resultsLabel),
               }))}>{yearly ? 'Annual' : 'Quarter'}</button>)}
             {!hiddenFields.includes(resultsLabel) && <button type="button" role="menuitem" tabIndex={-1}
-              onClick={() => void update(current => ({
-                ...current, hiddenFundamentals: [...new Set([...(current.hiddenFundamentals ?? []).map(metricLabel), resultsLabel])],
+              onClick={() => void editPreferences(current => ({
+                hiddenFundamentals: [...new Set([...(current.hiddenFundamentals ?? []).map(metricLabel), resultsLabel])],
               }))}>Hide results table</button>}
           </div>}
         </MetricGroup>;
@@ -77,9 +90,9 @@ export function MetricsPanel({ symbol, company, hidden, annual, closedGroups, up
         <td>{period}</td><td>—</td><td>—</td><td>—</td><td>—</td>
       </tr>)}</tbody>
     </table>}
-    <div className="market-metrics">{metrics.map((column, side) => <dl key={side}>
+    {metrics.some(column => column.some(label => !hiddenFields.includes(label))) && <div className="market-metrics">{metrics.map((column, side) => <dl key={side}>
       {column.map(label => !hiddenFields.includes(label) && <div key={label}><dt title={label}>{label}</dt><dd>—</dd></div>)}
-    </dl>)}</div>
+    </dl>)}</div>}
   </div>;
 }
 

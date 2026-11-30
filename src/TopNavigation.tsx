@@ -1,15 +1,14 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useContext, useEffect, useRef, useState } from 'react';
 import type { MouseEvent, RefObject } from 'react';
 import { settingsSections } from './SettingsPage.tsx';
 import type { SettingsSection } from './SettingsPage.tsx';
-import { DashboardPreferenceMenu } from './dashboard/DashboardPreferenceMenu.tsx';
-import type { SavePreference } from './dashboard/DashboardPreferenceMenu.tsx';
-import type { DEFAULT_PREFERENCES } from './dashboard/preferences.ts';
+import { MarketStatusWidget, ToolbarFullScreen, ToolbarMagnifier, ToolbarWidgetContext, WidgetActions, WidgetMenu } from './dashboard/ToolbarWidgets.tsx';
+import type { OpenWidgetMenu, ToolbarWidget } from './dashboard/ToolbarWidgets.tsx';
 import { AddAppsButton } from './AddAppsButton.tsx';
 import { ActionMenu, contextMenuHandlers, SettingsIcon } from './ActionMenu.tsx';
 import type { MenuAnchor } from './ActionMenu.tsx';
 import { BRAND_DIVIDER, dashboardTabQualifiers, topbarDividerGaps } from './workspace.ts';
-import type { Action, LocatedDashboard, TopbarDivider, Workspace } from './workspace.ts';
+import type { Action, AssetAlert, LocatedDashboard, TopbarDivider, Workspace } from './workspace.ts';
 import type { ApplyAction } from './useWorkspace.ts';
 
 export type NavigationMenuRequest = MenuAnchor & (
@@ -91,23 +90,29 @@ export function NavigationActionMenu({ request, menuRef, onClose, onAction }: {
 
 type TopbarDropdown = 'alerts' | 'profile';
 
-export function TopbarTools({ showAddApps, catalogOpen, onAddApps, layout, onPreference, onSettings }: {
+export function TopbarTools({ showAddApps, catalogOpen, onAddApps, onSettings, alerts = [] }: {
   showAddApps: boolean; catalogOpen: boolean; onAddApps: (event: MouseEvent<HTMLButtonElement>) => void;
-  layout: typeof DEFAULT_PREFERENCES;
-  onPreference: SavePreference;
   onSettings: (section: SettingsSection) => void;
+  alerts?: AssetAlert[];
 }) {
+  const [widgetAction, setWidgetAction] = useState<(MenuAnchor & { widget: ToolbarWidget })>();
+  const openWidgetMenu: OpenWidgetMenu = (widget, anchor) => {
+    setWidgetAction({ ...anchor, widget });
+    setWidgetSettings(undefined);
+    setActive(null);
+  };
+  const { settings: widgets } = useContext(ToolbarWidgetContext);
   const [widgetSettings, setWidgetSettings] = useState<HTMLButtonElement>();
   const [now, setNow] = useState(() => new Date());
   const [active, setActive] = useState<{ kind: TopbarDropdown; anchor: HTMLButtonElement } | null>(null);
   const panel = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!layout.clock && !layout.date) return;
+    if (!widgets.marketStatus) return;
     setNow(new Date());
     const interval = window.setInterval(() => setNow(new Date()), 5_000);
     return () => window.clearInterval(interval);
-  }, [layout.clock, layout.date]);
+  }, [widgets.marketStatus]);
 
   useEffect(() => {
     if (!active) return;
@@ -136,12 +141,16 @@ export function TopbarTools({ showAddApps, catalogOpen, onAddApps, layout, onPre
   }, [active, widgetSettings]);
 
   function toggle(kind: TopbarDropdown, anchor: HTMLButtonElement) {
+    setWidgetAction(undefined);
     setWidgetSettings(undefined);
     setActive(current => current?.kind === kind ? null : { kind, anchor });
   }
 
   return <div className="topbar-tools" role="group" aria-label="Toolbar controls">
+    {widgets.marketStatus && <MarketStatusWidget now={now} openMenu={openWidgetMenu} />}
     {showAddApps && <AddAppsButton placement="toolbar" expanded={catalogOpen} onOpen={onAddApps} />}
+    {widgets.magnifier && <ToolbarMagnifier openMenu={openWidgetMenu} />}
+    {widgets.fullScreen && <ToolbarFullScreen openMenu={openWidgetMenu} />}
     <button type="button" className="topbar-tool topbar-alerts" aria-label="Alerts" title="Alerts"
       aria-haspopup="dialog" aria-expanded={active?.kind === 'alerts'} aria-controls={active?.kind === 'alerts' ? 'topbar-dropdown' : undefined}
       onClick={event => toggle('alerts', event.currentTarget)}>
@@ -149,8 +158,6 @@ export function TopbarTools({ showAddApps, catalogOpen, onAddApps, layout, onPre
         <path d="M10 2.5a1 1 0 0 1 1 1v.3a4.7 4.7 0 0 1 3.7 4.6v1.8c0 1.4.6 2.6 1.6 3.5.3.3.1.8-.3.8H4c-.4 0-.6-.5-.3-.8 1-.9 1.6-2.1 1.6-3.5V8.4A4.7 4.7 0 0 1 9 3.8v-.3a1 1 0 0 1 1-1Zm-1.8 13.3h3.6a1.8 1.8 0 0 1-3.6 0Z" />
       </svg>
     </button>
-    {layout.clock && <time className="topbar-widget" aria-label="Clock">{now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</time>}
-    {layout.date && <time className="topbar-widget" aria-label="Date">{now.toLocaleDateString('pt-BR')}</time>}
     <button type="button" className="topbar-tool topbar-profile" aria-label="Profile picture" title="Profile picture"
       aria-haspopup="dialog" aria-expanded={active?.kind === 'profile'} aria-controls={active?.kind === 'profile' ? 'topbar-dropdown' : undefined}
       onClick={event => toggle('profile', event.currentTarget)}>
@@ -167,11 +174,13 @@ export function TopbarTools({ showAddApps, catalogOpen, onAddApps, layout, onPre
           title="Alert settings" aria-haspopup="menu" aria-expanded={Boolean(widgetSettings)}
           onClick={event => setWidgetSettings(widgetSettings ? undefined : event.currentTarget)}><SettingsIcon /></button>
       </div>}
-      {active.kind === 'alerts' ? <p className="empty-list">No alerts.</p>
+      {active.kind === 'alerts' ? (alerts.length ? <ul className="saved-asset-alerts">{alerts.map(alert =>
+        <li key={alert.id}><strong>{alert.symbol}</strong> · Price {alert.direction} {alert.price.toLocaleString('en-US')}</li>)}</ul>
+        : <p className="empty-list">No alerts.</p>)
         : settingsSections.map(({ id, label }) => <button type="button" className="dashboard-link topbar-profile-link" key={id}
           onClick={() => { setActive(null); onSettings(id); }}>{label}</button>)}
-      {active.kind === 'alerts' && widgetSettings && <DashboardPreferenceMenu anchor={widgetSettings} mode="widgets" settings={layout}
-        save={onPreference} onClose={() => setWidgetSettings(undefined)} />}
+      {active.kind === 'alerts' && widgetSettings && <WidgetMenu anchor={widgetSettings} onClose={() => setWidgetSettings(undefined)} />}
     </div>}
+    {widgetAction && <WidgetActions key={widgetAction.widget} {...widgetAction} onClose={() => setWidgetAction(undefined)} />}
   </div>;
 }

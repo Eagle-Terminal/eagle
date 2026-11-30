@@ -1,11 +1,13 @@
+import type { ApplyAction } from '../useWorkspace.ts';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import type { PanelSize } from '../workspace.ts';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
 import { normalizeSearch } from './SearchField.tsx';
+import { TickerSuggestions } from './TickerSuggestions.tsx';
 import { WatchSearch } from './WatchSearch.tsx';
 import type { WatchSearchResult } from './WatchSearch.tsx';
 import { WatchlistTable } from './WatchlistTable.tsx';
-import { companyGroupSymbols, moveWatchItem, validTicker, sortWatchSymbols, deleteWatchItem, duplicateWatchItem, watchLocalDate, isNumericWatchColumn, watchSymbolsFor, watchColumnValue, watchValue, canUseWatchSource, isFixedWatchlist, canDeleteWatchItem } from './marketData.ts';
+import { UNIVERSE_WATCHLIST_ID, companyGroupSymbols, moveWatchItem, validTicker, sortWatchSymbols, deleteWatchItem, duplicateWatchItem, watchLocalDate, isNumericWatchColumn, watchSymbolsFor, watchColumnValue, watchValue, canUseWatchSource, isFixedWatchlist, canDeleteWatchItem } from './marketData.ts';
 import { DeleteForm } from '../WorkspaceForms.tsx';
 import { WatchScreener } from './WatchScreener.tsx';
 import { PinIcon } from './MarketFlags.tsx';
@@ -18,8 +20,8 @@ type AnchoredItem = ExistingItem & { anchor: HTMLButtonElement };
 type Editor = AnchoredItem | { kind: 'folder' | 'list'; item?: undefined; anchor: HTMLButtonElement };
 type Menu = { type: 'new'; anchor: HTMLButtonElement } | { type: 'item'; target: ExistingItem; anchor: HTMLButtonElement };
 
-export function WatchlistPanel({ data, symbol, selectSymbol, update, floating = false, tableSize, sidebarSize }: {
-  data: MarketData; symbol: string | null; selectSymbol: (symbol: string) => void; update: UpdateMarket; floating?: boolean;
+export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floating = false, tableSize, sidebarSize }: {
+  data: MarketData; symbol: string | null; selectSymbol: (symbol: string) => void; update: UpdateMarket; apply: ApplyAction; floating?: boolean;
   tableSize: PanelSize; sidebarSize: PanelSize;
 }) {
   const symbolOptionsId = useId();
@@ -45,7 +47,8 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, floating = 
     if (missingToday) void update(current => current);
   }, [missingToday, today, update]);
 
-  const list = data.lists.find(item => item.id === data.listId) ?? data.lists[0];
+  const list = data.lists.find(item => item.id === (data.listId ?? UNIVERSE_WATCHLIST_ID)) ??
+    data.lists.find(item => item.id === UNIVERSE_WATCHLIST_ID) ?? data.lists[0];
   const screener = historical ? undefined : data.screener;
   const filter = normalizeSearch(treeQuery);
   const assetFilter = normalizeSearch(assetQuery);
@@ -65,7 +68,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, floating = 
     const column = list?.columns?.find(item => item.id === id);
     return column ? watchColumnValue(data, column, ticker) : watchValue(id, ticker, data);
   }).filter(value => {
-    if (!normalizeSearch(value).includes(assetFilter)) return false;
+    if (!normalizeSearch(value + ' ' + (data.companies?.[value]?.theme ?? '')).includes(assetFilter)) return false;
     if (groupView || !screener || screener.direction === 'all') return true;
     const daily = data.watchMetrics?.[value]?.PCT_D;
     return daily !== undefined && (screener.direction === 'up' ? daily > 0 : daily < 0);
@@ -101,14 +104,15 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, floating = 
 
   const listSymbols = (item: WatchList) => historical ? item.history?.[date] ?? [] : watchSymbolsFor(data, { kind: 'list', id: item.id });
   const searchAll = !groupView && data.searchAllAssets === true;
-  const searchableSymbols = searchAll ? [...new Set([
+  const searchableSymbols = searchAll || adding ? [...new Set([
     ...candidates, ...data.lists.flatMap(item => [...listSymbols(item), ...item.symbols]), ...Object.keys(data.watchMetrics ?? {}), ...Object.keys(data.companies ?? {}),
-  ])] : symbols;
-  const assetResults: WatchSearchResult[] = searchableSymbols.flatMap(ticker => {
-    if (!normalizeSearch(ticker).includes(assetFilter)) return [];
+  ])] : [];
+  const assetResults: WatchSearchResult[] = (searchAll ? searchableSymbols : symbols).flatMap(ticker => {
+    const theme = data.companies?.[ticker]?.theme;
+    if (!normalizeSearch(ticker + ' ' + (theme ?? '')).includes(assetFilter)) return [];
     const owner = list && listSymbols(list).includes(ticker) ? list : data.lists.find(item => listSymbols(item).includes(ticker));
     return [{
-      key: ticker, title: ticker, detail: owner?.name ?? '',
+      key: ticker, title: ticker, detail: theme ?? owner?.name ?? '',
       choose: () => {
         if (searchAll && owner && owner.id !== list?.id) changeList(owner);
         selectSymbol(ticker);
@@ -350,8 +354,8 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, floating = 
         <button type="button" onClick={() => void update(current => ({ ...current, screener: undefined }))}>Back</button>
       </div>}
       {adding && !historical && <form className="market-watch-editor market-ticker-form" onSubmit={event => { event.preventDefault(); void addTickers(); }}>
-        <textarea autoFocus aria-label="Tickers" placeholder="Paste tickers from Share" value={tickerText}
-          aria-invalid={Boolean(invalidTicker)} onChange={event => setTickerText(event.target.value)} />
+        <TickerSuggestions value={tickerText} onChange={setTickerText} symbols={searchableSymbols}
+          companies={data.companies} invalid={Boolean(invalidTicker)} />
         {invalidTicker && <small role="status">Invalid ticker: {invalidTicker}</small>}
         <div className="market-tools">
           <button type="submit" disabled={!tickers.length || Boolean(invalidTicker)}>Add</button>
@@ -360,7 +364,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, floating = 
       </form>}
       <WatchlistTable key={list?.id ?? 'empty'} list={list} data={data} symbols={orderedSymbols} pinned={pinned} historical={historical} flags={historical ? undefined : data.flags} selected={symbol} selectSymbol={selectSymbol}
         readOnly={groupView !== null} openGroup={historical || groupView ? undefined : (column, name) => { setGroupView({ column, name, all: false }); setAssetQuery(''); setAdding(false); }}
-        update={update} rowDragEnabled={!historical && !screenedView} emptyMessage={historical && list && !datedSymbols ? 'No history saved for this date.' :
+        update={update} apply={apply} rowDragEnabled={!historical && !screenedView} emptyMessage={historical && list && !datedSymbols ? 'No history saved for this date.' :
           assetFilter || screenedView ? 'No assets found.' :
           list ? 'This watchlist is empty.' : 'Create a watchlist to add assets.'} />
     </div>

@@ -402,26 +402,37 @@ test('Markets opens its four-panel layout and restoration preserves changes to i
   assert.deepEqual(parseWorkspace(JSON.stringify(changed)), changed);
 });
 
-test('the old untouched Watchlist starter set becomes Favorites and custom lists are preserved', () => {
+test('migrates legacy watchlists to Universe and Favorites without discarding user settings', () => {
   const state = initialWorkspace();
   const [home, folder] = state.folders;
   const [dashboard] = folder.dashboards;
-  const [favorites] = DEFAULT_MARKET.lists;
+  const universe = DEFAULT_MARKET.lists[0];
   const legacy = {
-    ...DEFAULT_MARKET, hasUniverseDefaults: undefined, hasEmptyMarketDefaults: undefined, notes: { ORBX: 'Nota salva' }, lists: [
+    ...DEFAULT_MARKET, hasUniverseDefaults: undefined, hasEmptyMarketDefaults: undefined, notes: { ORBX: 'Nota salva' },
+    folders: DEFAULT_MARKET.folders.filter(item => item.name !== 'Favorites'),
+    lists: [
       { id: 'screen', name: 'SCREENER', folderId: 'universe', symbols: ['ORBX', 'NRTX', 'LUMA', 'VYRA', 'QORA', 'VELX'] },
-      { ...favorites, name: 'Fav', symbols: ['ORBX', 'NRTX'] },
+      { ...universe, name: 'Fav', favorite: true, symbols: ['ORBX', 'NRTX'] },
     ],
   };
   function restore(marketData: NonNullable<Workspace['looseDashboards'][number]['marketData']>) {
     const saved = { ...state, folders: [home, { ...folder, dashboards: [{ ...dashboard, marketData }] }, ...state.folders.slice(2)] };
-    return parseWorkspace(JSON.stringify(saved))?.folders[1].dashboards[0].marketData;
+    return parseWorkspace(JSON.stringify(saved))!.folders[1].dashboards[0].marketData!;
   }
-  assert.deepEqual(restore(legacy), { ...DEFAULT_MARKET, notes: legacy.notes });
-  const customized = { ...legacy, lists: [...legacy.lists, { ...favorites, id: 'new', name: 'Pesquisa' }] };
-  assert.deepEqual(restore(customized), { ...customized, hasEmptyMarketDefaults: true, hasUniverseDefaults: true, lists: [customized.lists[0], { ...customized.lists[1], symbols: [] }, customized.lists[2], ...DEFAULT_MARKET.lists.slice(1)] });
-  const removed = { ...DEFAULT_MARKET, lists: DEFAULT_MARKET.lists.filter(item => item.name !== 'Nasdaq') };
-  const restored = restore(removed)!;
-  assert.equal(restored.lists.at(-1)?.name, 'Nasdaq');
-  assert.deepEqual(restored.lists.slice(0, -1), removed.lists);
+  const migrated = restore(legacy);
+  assert.deepEqual(migrated.folders.map(item => item.name), ['Favorites', 'Universe', 'My watchlists']);
+  assert.deepEqual(migrated.lists.map(item => item.name), DEFAULT_MARKET.lists.map(item => item.name));
+  assert.deepEqual(migrated.lists[0].symbols, []);
+  assert.deepEqual(migrated.notes, legacy.notes);
+  const customized = { ...legacy, hasEmptyMarketDefaults: true as const, lists: [
+    { ...universe, name: 'Favorites', symbols: ['AAPL'] },
+    { id: 'universe-sp500', name: 'S&P500', folderId: 'universe', symbols: [] },
+    { id: 'universe-nasdaq', name: 'Nasdaq', folderId: 'universe', symbols: ['MSFT'] },
+    { id: 'universe-dow-jones', name: 'Dow Jones', folderId: 'universe', symbols: [] },
+  ] };
+  const restored = restore(customized);
+  assert.deepEqual(restored.lists[0], { ...universe, symbols: ['AAPL'] });
+  assert.deepEqual(restored.lists.find(item => item.name === 'Nasdaq')?.symbols, ['MSFT']);
+  assert.ok(!restored.lists.some(item => item.name === 'S&P500' || item.name === 'Dow Jones'));
+  assert.equal(JSON.stringify(restore(restored)), JSON.stringify(restored));
 });

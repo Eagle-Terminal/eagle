@@ -41,12 +41,13 @@ export function WatchlistScrollbar({ viewport, contentWidth }: {
   const hasOverflow = scroll.max > 0;
   useLayoutEffect(() => {
     const element = viewport.current;
-    const panel = element?.closest<HTMLElement>('.grid-panel');
-    if (!element || !panel || !hasOverflow) return;
+    const watchlist = element?.closest<HTMLElement>('.market-watchlist');
+    if (!element || !watchlist || !hasOverflow) return;
     const ViewElement = element.ownerDocument.defaultView?.Element ?? Element;
     function scrollWithWheel(event: WheelEvent) {
       if (!element || event.ctrlKey || event.metaKey || !(event.target instanceof ViewElement)) return;
-      if (event.target.closest('.action-menu, textarea, dialog, .market-search-results')) return;
+      if (!event.target.closest('.market-watch-content, .market-watch-divider') ||
+        event.target.closest('.action-menu, textarea, dialog, .market-search-results')) return;
       const horizontalGesture = Math.abs(event.deltaX) > Math.abs(event.deltaY);
       if (event.target.closest('.market-stock-row') && !event.shiftKey && !horizontalGesture) return;
       const units = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientWidth : 1;
@@ -55,8 +56,8 @@ export function WatchlistScrollbar({ viewport, contentWidth }: {
       event.preventDefault();
       scrollTo(element, element.scrollLeft + delta * units);
     }
-    panel.addEventListener('wheel', scrollWithWheel, { passive: false });
-    return () => panel.removeEventListener('wheel', scrollWithWheel);
+    watchlist.addEventListener('wheel', scrollWithWheel, { passive: false });
+    return () => watchlist.removeEventListener('wheel', scrollWithWheel);
   }, [viewport, hasOverflow]);
 
   function step(direction: number) {

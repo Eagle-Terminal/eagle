@@ -122,11 +122,11 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
     </SearchField>
     {settings?.mode === 'menu' && <ActionMenu anchor={settings.anchor} alignEnd label="Add Apps settings" onClose={closeSettings}>
       <button type="button" role="menuitem" tabIndex={-1}
-        onClick={() => setSettings({ ...settings, mode: 'create' })}>Create panel</button>
+        onClick={() => setSettings({ ...settings, mode: 'create' })}><AppsPreferenceIcon kind="create" />Create panel</button>
       {onPreference && <>
-        <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'joined' })}>Panels</button>
-        <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'verticalScroll' })}>Page overflow</button>
-        <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'widgets' })}>Widgets</button>
+        <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'joined' })}><AppsPreferenceIcon kind="joined" />Panels</button>
+        <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'verticalScroll' })}><AppsPreferenceIcon kind="verticalScroll" />Page overflow</button>
+        <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'widgets' })}><AppsPreferenceIcon kind="widgets" />Widgets</button>
       </>}
     </ActionMenu>}
     {settings && settings.mode !== 'menu' && settings.mode !== 'create' && onPreference &&
@@ -246,4 +246,15 @@ function CreateCatalogApp({ onCreate, onFinish }: {
     </div>
     {error && <p className="form-error" role="alert">An app with this name already exists.</p>}
   </form>;
+}
+
+const preferenceGlyphs = {
+  create: 'M2.5 3h11v10h-11zM8 5v6m-3-3h6',
+  joined: 'M2.5 3h11v10h-11zM7 3v10m0-5h6.5',
+  verticalScroll: 'm5 5 3-3 3 3m-3-3v12m-3-3 3 3 3-3',
+  widgets: 'M3 3h4v4H3zM9 3h4v4H9zM3 9h4v4H3zM9 9h4v4H9z',
+};
+
+function AppsPreferenceIcon({ kind }: { kind: keyof typeof preferenceGlyphs }) {
+  return <svg className="apps-preference-icon" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d={preferenceGlyphs[kind]} /></svg>;
 }
