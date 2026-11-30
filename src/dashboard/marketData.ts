@@ -1,5 +1,7 @@
 import { NOTE_TOOL_IDS, validNoteBook } from './marketNotes.ts';
 import type { NoteBook, NoteToolId } from './marketNotes.ts';
+import { validMetricsPreferences, validMetricsProfiles } from './metricsProfilePreferences.ts';
+import type { MetricsPreferences, MetricsProfile } from './metricsProfilePreferences.ts';
 import { compileWatchFormula } from './watchFormula.ts';
 
 export const WATCH_COLUMNS = {
@@ -77,7 +79,9 @@ export type WatchList = { id: string; name: string; folderId: string | null; sym
 export const MAX_COLUMN_TEMPLATES = 50;
 export type ColumnTemplate = { name: string; columns: WatchColumn[] };
 
-export type MarketData = {
+export type MarketData = MetricsPreferences & {
+  metricsProfiles?: MetricsProfile[];
+  activeMetricsProfile?: string;
   columnTemplates?: ColumnTemplate[];
   companies?: Record<string, CompanyData>;
   folders: WatchFolder[];
@@ -85,9 +89,6 @@ export type MarketData = {
   notes: Record<string, string>;
   noteBook?: NoteBook;
   favoriteNoteTools?: NoteToolId[];
-  hiddenFundamentals?: string[];
-  metricsAnnual?: boolean;
-  closedMetricGroups?: string[];
   listId?: string;
   symbol?: string;
   screener?: Screener;
@@ -210,7 +211,7 @@ function validCompanyData(company: CompanyData) {
 
 export function validMarketData(value: unknown): value is MarketData {
   if (!value || typeof value !== 'object') return false;
-  const { folders, lists, columnTemplates, companies, customWatchMetrics, watchMetrics, notes, noteBook, favoriteNoteTools, hiddenFundamentals, metricsAnnual, closedMetricGroups, listId, symbol, screener, flags, pinnedWatchSymbols, hasWatchlistPages, hasUniverseDefaults, hasEmptyMarketDefaults, treeCollapsed, treeOnRight, searchAllAssets, watchDate } = value as MarketData;
+  const { folders, lists, columnTemplates, companies, customWatchMetrics, watchMetrics, notes, noteBook, favoriteNoteTools, metricsProfiles, activeMetricsProfile, listId, symbol, screener, flags, pinnedWatchSymbols, hasWatchlistPages, hasUniverseDefaults, hasEmptyMarketDefaults, treeCollapsed, treeOnRight, searchAllAssets, watchDate } = value as MarketData;
   const validItem = (item: WatchFolder | WatchList) => item && typeof item.id === 'string' && item.id.length > 0 &&
     typeof item.name === 'string' && item.name.trim().length > 0 && item.name.length <= 80;
   if (!Array.isArray(folders) || !folders.every(folder =>
@@ -256,10 +257,7 @@ export function validMarketData(value: unknown): value is MarketData {
     (noteBook === undefined || validNoteBook(noteBook, validWatchDate, flag => WATCH_FLAG_IDS.includes(flag))) &&
     (favoriteNoteTools === undefined || Array.isArray(favoriteNoteTools) && favoriteNoteTools.length <= NOTE_TOOL_IDS.length &&
       favoriteNoteTools.every(id => NOTE_TOOL_IDS.includes(id)) && new Set(favoriteNoteTools).size === favoriteNoteTools.length) &&
-    (closedMetricGroups === undefined || Array.isArray(closedMetricGroups) && closedMetricGroups.length <= 5 && closedMetricGroups.every(group => typeof group === 'string')) &&
-    (metricsAnnual === undefined || typeof metricsAnnual === 'boolean') &&
-    (hiddenFundamentals === undefined || Array.isArray(hiddenFundamentals) && hiddenFundamentals.length <= 30 &&
-      hiddenFundamentals.every(label => typeof label === 'string' && label.length <= 80)) &&
+    validMetricsPreferences(value as MarketData) && validMetricsProfiles(metricsProfiles, activeMetricsProfile) &&
     !!notes && typeof notes === 'object' && !Array.isArray(notes) &&
     Object.entries(notes).every(([symbol, note]) => validTicker(symbol) && typeof note === 'string' && note.length <= 5000);
 }

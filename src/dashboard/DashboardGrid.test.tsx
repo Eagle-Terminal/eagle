@@ -790,6 +790,42 @@ describe('painéis de Markets', () => {
     assert.equal(restored.querySelector('.market-watch-content')?.getAttribute('data-size'), 'normal');
   });
 
+  it('salva e alterna perfis independentes de Metrics pelo menu ao passar o mouse', async () => {
+    await render(<App />);
+    await click(byLabel('Open pages and dashboards'));
+    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    const metrics = byLabel('Metrics', byLabel('Panels for Markets'));
+    const trigger = byLabel('Metrics profiles', metrics);
+    await dispatch(trigger, new window.MouseEvent('mouseover', { bubbles: true }));
+    let profiles = byLabel('Saved Metrics profiles', metrics);
+    await click(keylessButton('New profile', profiles));
+    await enterValue(byLabel('Profile name', profiles), 'Deep research');
+    await click(keylessButton('Save', profiles));
+    assert.equal(keylessButton('Deep research', profiles).getAttribute('aria-pressed'), 'true');
+    await enterValue(profiles.querySelector('select')!, 'mono');
+    await click(keylessButton('Customize', metrics));
+    const customize = byLabel('Customize Metrics', metrics);
+    await click(keylessButton('Composite Rating', customize));
+    await click(keylessButton('Results table', customize));
+    await click(keylessButton('Annual', customize));
+    await key(byLabel('Search metrics', metrics), 'Escape');
+    assert.ok(byLabel('Annual results', metrics));
+    assert.equal(metrics.querySelector('.market-fundamentals')?.getAttribute('data-text-style'), 'mono');
+    assert.doesNotMatch(metrics.querySelector('.market-metrics')!.textContent!, /Composite Rating/);
+    await click(trigger);
+    profiles = byLabel('Saved Metrics profiles', metrics);
+    await click(keylessButton('Default', profiles));
+    assert.ok(byLabel('Quarterly results', metrics));
+    assert.match(metrics.querySelector('.market-metrics')!.textContent!, /Composite Rating/);
+    await click(trigger);
+    await click(keylessButton('Deep research', byLabel('Saved Metrics profiles', metrics)));
+    await cleanup();
+    await render(<App />);
+    const restored = byLabel('Metrics', byLabel('Panels for Markets'));
+    assert.ok(byLabel('Annual results', restored));
+    assert.equal(restored.querySelector('.market-fundamentals')?.getAttribute('data-text-style'), 'mono');
+  });
+
   it('salva templates independentes e abre os 50 maiores do setor com opção de ver todos', async () => {
     const state: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
     const market = state.folders.find(folder => folder.name === 'Markets')!.dashboards[0].marketData!;

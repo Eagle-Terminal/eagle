@@ -1,8 +1,11 @@
 import { useId, useState } from 'react';
 import { ActionMenu } from '../ActionMenu.tsx';
-import type { CompanyData, UpdateMarket } from './marketData.ts';
+import type { CompanyData, MarketData, UpdateMarket } from './marketData.ts';
 import { previewFundamentals, previewQuarters, previewStock } from './marketPreview.ts';
 import { filterMetricGroups, METRIC_GROUPS, MetricGroup } from './MetricGroups.tsx';
+import { MetricsProfiles } from './MetricsProfiles.tsx';
+import { changeMetricsPreferences, metricsPreferences } from './metricsProfilePreferences.ts';
+import type { MetricsPreferences } from './metricsProfilePreferences.ts';
 import { normalizeSearch, SearchField } from './SearchField.tsx';
 
 const metrics = [
@@ -23,11 +26,17 @@ function GrowthCell({ change }: { change?: number }) {
   return <td data-trend={trend}>{change === undefined ? '—' : growth.format(change / 100)}</td>;
 }
 
-export function MetricsPanel({ symbol, company, hidden, annual, closedGroups, update }: { symbol: string | null; company?: CompanyData; hidden: string[]; annual: boolean; closedGroups: readonly string[]; update: UpdateMarket }) {
+export function MetricsPanel({ symbol, data, update }: { symbol: string | null; data: MarketData; update: UpdateMarket }) {
+  const selected = data.activeMetricsProfile;
+  const { hiddenFundamentals = [], closedMetricGroups = [], metricsAnnual: annual = false, metricsTextStyle = 'standard' } = metricsPreferences(data, selected);
+  const company = symbol ? data.companies?.[symbol] : undefined;
+  function editPreferences(change: (preferences: MetricsPreferences) => MetricsPreferences) {
+    return update(current => changeMetricsPreferences(current, selected, change));
+  }
   const [customize, setCustomize] = useState<{ anchor: HTMLButtonElement; maxHeight: number } | null>(null);
   const [query, setQuery] = useState('');
   const search = normalizeSearch(query);
-  const hiddenFields = hidden.map(metricLabel);
+  const hiddenFields = hiddenFundamentals.map(metricLabel);
   const [resultsOpen, setResultsOpen] = useState(false);
   const lastYear = new Date().getFullYear() - 1;
   const annually = Array.from({ length: 8 }, (_, index) => ({ period: String(lastYear - index), epsChange: 13 - index, salesChange: 9 - index }));
@@ -36,7 +45,7 @@ export function MetricsPanel({ symbol, company, hidden, annual, closedGroups, up
   const shownGroups = filterMetricGroups(metricGroups, (label, group) =>
     normalizeSearch(group).includes(search) ||
     normalizeSearch(label === resultsLabel ? 'Results table ' + label : label).includes(search));
-  return <div className="market-fundamentals">
+  return <div className="market-fundamentals" data-text-style={metricsTextStyle}>
     <div className="fundamentals-tools">
       <button type="button" className="folder-link" aria-haspopup="menu" aria-expanded={Boolean(customize)}
         onClick={event => {
@@ -46,37 +55,40 @@ export function MetricsPanel({ symbol, company, hidden, annual, closedGroups, up
           setResultsOpen(false);
           setCustomize(customize ? null : { anchor, maxHeight: Math.max(36, Math.round(panelHeight / 2)) });
         }}>Customize</button>
-      <CompanyProfile key={symbol} symbol={symbol} company={company} />
+      <div className="fundamentals-tools-right">
+        <CompanyProfile key={symbol} symbol={symbol} company={company} />
+        <MetricsProfiles data={data} update={update} />
+      </div>
     </div>
     {customize && <ActionMenu anchor={customize.anchor} maxHeight={customize.maxHeight} label="Customize Metrics" onClose={() => setCustomize(null)}
       pinnedHeader={<SearchField label="Search metrics" value={query} onChange={setQuery} />}>
       {!shownGroups.length && <p className="empty-list">No metrics found.</p>}
       {shownGroups.map(({ name, fields }) => {
-        const expanded = Boolean(search) || !closedGroups.includes(name);
+        const expanded = Boolean(search) || !closedMetricGroups.includes(name);
         return <MetricGroup key={name} name={name} expanded={expanded} toggle={() => {
           if (search) setQuery('');
-          else void update(current => {
+          else void editPreferences(current => {
             const saved = current.closedMetricGroups ?? [];
-            return { ...current, closedMetricGroups: saved.includes(name) ? saved.filter(group => group !== name) : [...saved, name] };
+            return { closedMetricGroups: saved.includes(name) ? saved.filter(group => group !== name) : [...saved, name] };
           });
         }}>
           {fields.map(label => label === resultsLabel
             ? <button key={label} type="button" role="menuitem" tabIndex={-1} aria-expanded={resultsOpen}
                 onClick={() => setResultsOpen(open => !open)}>Results table</button>
             : <button key={label} type="button" role="menuitemcheckbox" aria-checked={!hiddenFields.includes(label)}
-                tabIndex={-1} onClick={() => void update(current => {
+                tabIndex={-1} onClick={() => void editPreferences(current => {
                   const saved = (current.hiddenFundamentals ?? []).map(metricLabel);
-                  return { ...current, hiddenFundamentals: saved.includes(label) ? saved.filter(item => item !== label) : [...saved, label] };
+                  return { hiddenFundamentals: saved.includes(label) ? saved.filter(item => item !== label) : [...saved, label] };
                 })}>{label}</button>)}
           {resultsOpen && fields.includes(resultsLabel) && <div className="metric-result-options">
             {[false, true].map(yearly => <button key={String(yearly)} type="button" role="menuitemradio" tabIndex={-1}
-              aria-checked={!hiddenFields.includes(resultsLabel) && annual === yearly} onClick={() => void update(current => ({
-                ...current, metricsAnnual: yearly,
+              aria-checked={!hiddenFields.includes(resultsLabel) && annual === yearly} onClick={() => void editPreferences(current => ({
+                metricsAnnual: yearly,
                 hiddenFundamentals: current.hiddenFundamentals?.map(metricLabel).filter(label => label !== resultsLabel),
               }))}>{yearly ? 'Annual' : 'Quarter'}</button>)}
             {!hiddenFields.includes(resultsLabel) && <button type="button" role="menuitem" tabIndex={-1}
-              onClick={() => void update(current => ({
-                ...current, hiddenFundamentals: [...new Set([...(current.hiddenFundamentals ?? []).map(metricLabel), resultsLabel])],
+              onClick={() => void editPreferences(current => ({
+                hiddenFundamentals: [...new Set([...(current.hiddenFundamentals ?? []).map(metricLabel), resultsLabel])],
               }))}>Hide results table</button>}
           </div>}
         </MetricGroup>;
