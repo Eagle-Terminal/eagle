@@ -101,7 +101,7 @@ export function dashboardPreferences(state: Workspace, dashboard?: Dashboard) {
 export type Action =
   | { type: 'update-appearance'; changes: Partial<Appearance> }
   | { type: 'update-profile'; changes: Profile }
-  | { type: 'set-dashboard-theme'; id: string; folderId: string | null; theme?: Theme }
+  | { type: 'set-dashboard-themes'; ids: string[]; theme?: Theme }
   | { type: 'set-dashboard-ticker'; id: string; folderId: string | null; changes: Partial<TickerSettings> }
   | { type: 'copy-dashboard'; id: string; folderId: string | null; destinationId: string | null; copyId: string }
   | { type: 'add-asset-alert'; alert: AssetAlert }
@@ -347,6 +347,16 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       const appearance = { ...(state.appearance ?? defaultAppearance), ...action.changes };
       return validAppearance(appearance) ? { ...state, appearance } : state;
     }
+    case 'set-dashboard-themes': {
+      const { ids, theme } = action;
+      if (theme !== undefined && !isTheme(theme)) return state;
+      const selected = new Set(ids);
+      if (!allDashboards(state).some(item => selected.has(item.id) && item.theme !== theme)) return state;
+      const setTheme = (item: Dashboard) => selected.has(item.id) && item.theme !== theme ? { ...item, theme } : item;
+      return { ...state, looseDashboards: state.looseDashboards.map(setTheme), folders: state.folders.map(folder => ({
+        ...folder, dashboards: folder.dashboards.map(setTheme),
+      })) };
+    }
     case 'update-profile': {
       const profile = { ...state.profile, ...action.changes };
       if (profile.photo === undefined) delete profile.photo;
@@ -539,7 +549,6 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       const updated = updateDashboards(state, action.folderId, [...dashboards, { id: action.id, name, bookmarked: false }]);
       return { ...updated, activeDashboardId: action.id };
     }
-    case 'set-dashboard-theme':
     case 'set-dashboard-ticker':
     case 'copy-dashboard':
     case 'set-dashboard-flag':
@@ -557,9 +566,6 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       if (!dashboards || !dashboard) return state;
       const replace = (item: Dashboard) => updateDashboards(state, action.folderId, dashboards.map(candidate => candidate.id === item.id ? item : candidate));
 
-      if (action.type === 'set-dashboard-theme') {
-        return action.theme === undefined || isTheme(action.theme) ? replace({ ...dashboard, theme: action.theme }) : state;
-      }
       if (action.type === 'set-dashboard-ticker') {
         const ticker = { enabled: false, ...dashboard.ticker, ...action.changes };
         return validTickerSettings(ticker) ? replace({ ...dashboard, ticker }) : state;

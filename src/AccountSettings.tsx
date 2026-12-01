@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ActionMenu } from './ActionMenu.tsx';
 import { dashboardScales, defaultAppearance, marketPalettes, profileFields, themes } from './appearance.ts';
 import type { Appearance, DirectionColor, Profile, Theme } from './appearance.ts';
 import type { ApplyAction } from './useWorkspace.ts';
@@ -10,61 +11,110 @@ const themeNames: Record<Theme, string> = { dark: 'Black', light: 'White', 'gold
 export function ThemeSettings({ appearance = defaultAppearance, dashboard, dashboards, apply, onPreview }: {
   appearance?: Appearance; dashboard?: LocatedDashboard; dashboards: LocatedDashboard[]; apply: ApplyAction; onPreview: (id?: string) => void;
 }) {
-  const [selected, setSelected] = useState(dashboard?.id ?? dashboards.find(item => item.id === MARKETS_DASHBOARD_ID)?.id ?? dashboards[0]?.id ?? '');
-  const target = dashboards.find(item => item.id === selected);
+  const [selectedIds, setSelectedIds] = useState(() => {
+    const current = dashboard ?? dashboards.find(item => item.id === MARKETS_DASHBOARD_ID) ?? dashboards[0];
+    return current ? [current.id] : [];
+  });
+  const [draftTheme, setDraftTheme] = useState<Theme | ''>();
+  const selected = dashboards.filter(item => selectedIds.includes(item.id));
+  const savedTheme = selected[0]?.theme ?? '';
+  const theme = draftTheme ?? (selected.every(item => (item.theme ?? '') === savedTheme) ? savedTheme : 'mixed');
   const update = (changes: Partial<Appearance>) => void apply({ type: 'update-appearance', changes });
 
-  return <div className="settings-content">
+  return <div className="settings-content theme-settings">
     <fieldset className="settings-card">
       <legend>Dashboard theme</legend>
       <label>Default theme<select value={appearance.theme} onChange={event => {
         onPreview();
         update({ theme: event.target.value as Theme });
       }}>
-        {themes.map(theme => <option key={theme} value={theme}>{themeNames[theme]}</option>)}
+        {themes.map(option => <option key={option} value={option}>{themeNames[option]}</option>)}
       </select></label>
-      <label>Dashboard<select value={selected} onChange={event => {
-        setSelected(event.target.value);
-        onPreview(event.target.value);
-      }} disabled={!dashboards.length}>
-        {dashboards.map(item => <option key={item.id} value={item.id}>{item.folderName ? item.folderName + ' · ' : ''}{item.name}</option>)}
-      </select></label>
-      <label>{target ? 'Theme for ' + target.name : 'Dashboard theme'}<select value={target?.theme ?? ''} disabled={!target}
-        onChange={event => {
-          if (!target) return;
-          const theme = (event.target.value || undefined) as Theme | undefined;
-          onPreview(target.id);
-          void apply({ type: 'set-dashboard-theme', id: target.id, folderId: target.folderId, theme });
-        }}>
-        <option value="">Use default ({themeNames[appearance.theme]})</option>
-        {themes.map(theme => <option key={theme} value={theme}>{themeNames[theme]}</option>)}
-      </select></label>
+    </fieldset>
+
+    <fieldset className="settings-card">
+      <legend>Size</legend>
       <label>Dashboard size<select value={appearance.scale}
         onChange={event => update({ scale: Number(event.target.value) as Appearance['scale'] })}>
         {dashboardScales.map((scale, index) => <option key={scale} value={scale}>{['Small', 'Normal', 'Large'][index]} ({scale * 100}%)</option>)}
       </select></label>
     </fieldset>
-    <div className="market-color-settings">
-      <MarketColor title="Gains" value={appearance.positive} onChange={positive => update({ positive })} />
-      <MarketColor title="Losses" value={appearance.negative} onChange={negative => update({ negative })} />
-    </div>
+
+    <fieldset className="settings-card theme-pages">
+      <legend>Theme by page</legend>
+      <form className="theme-pages-form" onSubmit={async event => {
+        event.preventDefault();
+        if (!selected.length || theme === 'mixed') return;
+        await apply({ type: 'set-dashboard-themes', ids: selected.map(item => item.id), theme: theme || undefined });
+        setDraftTheme(undefined);
+        onPreview(selected[0].id);
+      }}>
+        <div className="theme-pages-list" role="group" aria-label="Pages">
+          {dashboards.map(item => <label key={item.id}>
+            <input type="checkbox" checked={selectedIds.includes(item.id)} onChange={event => {
+              const checked = event.target.checked;
+              setSelectedIds(current => checked ? [...current, item.id] : current.filter(id => id !== item.id));
+              setDraftTheme(undefined);
+            }} />
+            <span>{item.name}{item.folderName && item.folderName !== item.name ? ' · ' + item.folderName : ''}</span>
+            <small>{item.theme ? themeNames[item.theme] : 'Default'}</small>
+          </label>)}
+          {!dashboards.length && <p>No dashboards yet.</p>}
+        </div>
+        <div className="theme-pages-controls">
+          <label>Page theme<select value={theme} disabled={!selected.length}
+            onChange={event => setDraftTheme(event.target.value as Theme | '')}>
+            <option value="mixed" disabled>Choose a theme</option>
+            <option value="">Use default ({themeNames[appearance.theme]})</option>
+            {themes.map(option => <option key={option} value={option}>{themeNames[option]}</option>)}
+          </select></label>
+          <button type="submit" className="settings-button" disabled={!selected.length || theme === 'mixed'}>Apply theme</button>
+        </div>
+      </form>
+    </fieldset>
+
+    <MarketColor title="Gains" value={appearance.positive} onChange={positive => update({ positive })} />
+    <MarketColor title="Losses" value={appearance.negative} onChange={negative => update({ negative })} />
   </div>;
 }
 
+type ColorFamily = keyof typeof marketPalettes;
+
 function MarketColor({ title, value, onChange }: { title: string; value: DirectionColor; onChange: (value: DirectionColor) => void }) {
+  const families = Object.keys(marketPalettes) as ColorFamily[];
+  const currentFamily = families.find(name => (marketPalettes[name] as readonly string[]).includes(value.color)) ?? 'Green';
+  const [family, setFamily] = useState<ColorFamily>(currentFamily);
+  const [anchor, setAnchor] = useState<HTMLButtonElement>();
   return <fieldset className="settings-card">
     <legend>{title}</legend>
-    {Object.entries(marketPalettes).map(([name, shades]) => <div className="settings-swatches" role="group" aria-label={name} key={name}>
-      <span>{name}</span>
-      {shades.map((color, index) => <button key={color} type="button" className="settings-swatch"
-        aria-label={title + ' · ' + name + ' · shade ' + (index + 1)} title={color}
-        aria-pressed={value.color === color} style={{ backgroundColor: color }}
-        onClick={() => onChange({ ...value, color })} />)}
-    </div>)}
-    <label>Intensity<select value={value.bright ? 'bright' : 'normal'}
-      onChange={event => onChange({ ...value, bright: event.target.value === 'bright' })}>
-      <option value="normal">Normal</option><option value="bright">Bright</option>
-    </select></label>
+    <button type="button" className="settings-button settings-color-picker" aria-label={'Choose ' + title.toLowerCase() + ' color'}
+      aria-haspopup="dialog" aria-expanded={Boolean(anchor)} onClick={event => {
+        setFamily(currentFamily);
+        setAnchor(anchor ? undefined : event.currentTarget);
+      }}>
+      <span className="settings-swatch" aria-hidden="true" style={{ backgroundColor: value.color }} />
+      <span>{currentFamily}</span>
+    </button>
+    {anchor && <ActionMenu anchor={anchor} dialog label={title + ' palette'} onClose={() => setAnchor(undefined)}>
+      <div className="settings-palette">
+        <label>Color<select aria-label={title + ' color family'} value={family} onChange={event => setFamily(event.target.value as ColorFamily)}>
+          {families.map(name => <option key={name}>{name}</option>)}
+        </select></label>
+        <div className="settings-swatches" role="group" aria-label={family}>
+          {marketPalettes[family].map((color, index) => <button key={color} type="button" className="settings-swatch"
+            aria-label={title + ' · ' + family + ' · shade ' + (index + 1)} title={color}
+            aria-pressed={value.color === color} style={{ backgroundColor: color }} onClick={() => {
+              onChange({ ...value, color });
+              setAnchor(undefined);
+              anchor.focus({ preventScroll: true });
+            }} />)}
+        </div>
+        <label>Intensity<select value={value.bright ? 'bright' : 'normal'}
+          onChange={event => onChange({ ...value, bright: event.target.value === 'bright' })}>
+          <option value="normal">Normal</option><option value="bright">Bright</option>
+        </select></label>
+      </div>
+    </ActionMenu>}
   </fieldset>;
 }
 
