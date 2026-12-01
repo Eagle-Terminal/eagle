@@ -234,6 +234,12 @@ describe('grade do dashboard no Eagle', () => {
     const profile = await openSection('Profile');
     await enterValue(profile.querySelector('input[type="text"]')!, 'Jane Doe');
     await enterValue(profile.querySelector('input[type="email"]')!, 'jane@example.com');
+    await enterValue(profile.querySelector('input[autocomplete="country-name"]')!, 'Brazil');
+    const languages = byLabel('Profile language', profile);
+    assert.equal(keylessButton('English', languages).getAttribute('aria-pressed'), 'true');
+    assert.equal(keylessButton('Spanish', languages).disabled, true);
+    assert.equal(keylessButton('Portuguese', languages).disabled, true);
+    assert.match(profile.querySelector('.current-plan-label')?.textContent ?? '', /Stone/);
     await click(keylessButton('Save profile', profile));
     await click(keylessButton('Markets', byLabel('Main navigation')));
     assert.ok(byLabel('Panels for Markets'));
@@ -243,6 +249,8 @@ describe('grade do dashboard no Eagle', () => {
     assert.equal(document.documentElement.dataset.theme, 'golden-hour');
     assert.equal(document.documentElement.style.getPropertyValue('--market-positive'), '#abbc69');
     assert.equal(document.documentElement.style.getPropertyValue('--market-negative'), '#e86c4d');
+    const restoredProfile = await openSection('Profile');
+    assert.equal(restoredProfile.querySelector<HTMLInputElement>('input[autocomplete="country-name"]')?.value, 'Brazil');
     const restoredThemes = await openSection('Themes');
     const restoredPageTheme = restoredThemes.querySelector<HTMLSelectElement>('.theme-pages select')!;
     await enterValue(restoredPageTheme, 'dark');
@@ -451,6 +459,59 @@ describe('grade do dashboard no Eagle', () => {
     assert.ok(keylessButton('Checklist', favorites));
   });
 
+  it('enquadra a foto e usa o recorte salvo no botão do perfil', async t => {
+    seed();
+    await render(<App />);
+    const profileButton = byLabel('Profile picture');
+    await click(profileButton);
+    await click(keylessButton('Profile', byLabel('Account menu')));
+    const input = byLabel('Profile').querySelector<HTMLInputElement>('input[type="file"]')!;
+    const sample = 'data:image/jpeg;base64,AAAA';
+    const canvas = window.HTMLCanvasElement.prototype;
+    const drawImage = t.mock.fn();
+    t.mock.method(canvas, 'getContext', () => ({ clearRect() {}, drawImage }));
+    t.mock.method(canvas, 'toDataURL', () => sample);
+    const previous = Object.getOwnPropertyDescriptor(globalThis, 'createImageBitmap');
+    const bitmap = { width: 640, height: 480, close: t.mock.fn() };
+    Object.defineProperty(globalThis, 'createImageBitmap', { configurable: true, value: async () => bitmap });
+    try {
+      Object.defineProperty(input, 'files', { value: [new window.File(['photo'], 'photo.jpg', { type: 'image/jpeg' })] });
+      await dispatch(input, new window.Event('change', { bubbles: true }));
+      const crop = byLabel('Frame your photo');
+      assert.deepEqual(drawImage.mock.calls[0].arguments, [bitmap, 80, 0, 480, 480, 0, 0, 256, 256]);
+      await click(keylessButton('Save photo', crop));
+      assert.equal(bitmap.close.mock.callCount(), 1);
+      assert.equal(profileButton.querySelector('img')?.getAttribute('src'), sample);
+      assert.equal(byLabel('Profile').querySelector('.profile-photo-preview img')?.getAttribute('src'), sample);
+    } finally {
+      if (previous) Object.defineProperty(globalThis, 'createImageBitmap', previous);
+      else Reflect.deleteProperty(globalThis, 'createImageBitmap');
+    }
+  });
+
+  it('confirma a saída, abre a página inicial e retoma o workspace após recarregar', async () => {
+    seed();
+    const view = await render(<App />);
+    await click(byLabel('Profile picture'));
+    await click(keylessButton('Subscription', byLabel('Account menu')));
+    const subscription = byLabel('Subscription');
+    assert.match(subscription.textContent ?? '', /Silver.*\$10\/month.*\$60\/year/);
+    assert.match(subscription.textContent ?? '', /Gold.*\$150\/month/);
+    await click(keylessButton('Tell a friend', document.querySelector('.settings-sidebar')!));
+    assert.match(byLabel('Tell a friend').textContent ?? '', /20%.*third, fourth, and fifth/);
+    await click(byLabel('Profile picture'));
+    await click(keylessButton('Sign out', byLabel('Account menu')));
+    await click(keylessButton('Sign out', byLabel('Sign out of Eagle')));
+    assert.equal(document.querySelector('main h1')?.textContent, 'Eagle Terminal');
+    assert.equal(document.querySelector('.site-header'), null);
+    await view.unmount();
+    await render(<App />);
+    const start = document.querySelector('main')!;
+    await click(keylessButton('Open Terminal', start));
+    assert.ok(byLabel('Main navigation'));
+    assert.ok(JSON.parse(localStorage.getItem(storageKey)!).looseDashboards.some(item => item.id === dashboardId));
+  });
+
   it('abre as seções de Settings pelo perfil e mantém Settings apenas na navegação superior', async () => {
     seed();
     await open();
@@ -460,11 +521,22 @@ describe('grade do dashboard no Eagle', () => {
     await click(keylessButton('Help center', profile));
     const settings = document.querySelector('.settings-page')!;
     assert.equal(settings.querySelector('section')?.getAttribute('aria-label'), 'Help center');
-    assert.equal(settings.querySelector('section')?.textContent, '');
+    assert.match(settings.querySelector('section')?.textContent ?? '', /up to 3 hours/);
+    await click(keylessButton('Restart dashboard tour', settings));
+    const tour = byLabel('Dashboard tour');
+    assert.match(tour.querySelector('h3')?.textContent ?? '', /Pages and dashboards/);
+    await click(keylessButton('Next', tour));
+    assert.match(tour.querySelector('h3')?.textContent ?? '', /Build your workspace/);
+    await click(keylessButton('Back', tour));
+    assert.match(tour.querySelector('h3')?.textContent ?? '', /Pages and dashboards/);
+    await click(keylessButton('Close', tour));
     const signOut = keylessButton('Sign out', settings);
     assert.ok(signOut.querySelector('svg'));
     await click(signOut);
-    assert.equal(settings.querySelector('section')?.getAttribute('aria-label'), 'Sign out');
+    const exit = byLabel('Sign out of Eagle');
+    assert.match(exit.textContent ?? '', /Are you sure you want to sign out/);
+    await click(keylessButton('Cancel', exit));
+    assert.equal(settings.querySelector('section')?.getAttribute('aria-label'), 'Help center');
     assert.equal(profile.querySelector('h2'), null);
     await enterValue(byLabel('Search settings', settings), 'Pro');
     assert.deepEqual([...settings.querySelectorAll('nav button')].map(item => item.textContent?.trim()), ['Profile']);

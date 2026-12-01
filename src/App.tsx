@@ -14,11 +14,12 @@ import type { WidgetPreferences } from './dashboard/widgetPreferences.ts';
 import { NavigationActionMenu, TopbarTools, TopNavigation } from './TopNavigation.tsx';
 import type { NavigationMenuRequest } from './TopNavigation.tsx';
 import { WorkspaceMenu } from './WorkspaceMenu.tsx';
+import { AccountDialog, DashboardTour } from './AccountPages.tsx';
 import { SettingsPage } from './SettingsPage.tsx';
 import type { SettingsSection } from './SettingsPage.tsx';
 import type { SavePreference } from './dashboard/DashboardPreferenceMenu.tsx';
 import { useWorkspace } from './useWorkspace.ts';
-import { allDashboards, dashboardPreferences, HOME_DASHBOARD_ID, visibleDashboards } from './workspace.ts';
+import { allDashboards, dashboardPreferences, HOME_DASHBOARD_ID, MARKETS_DASHBOARD_ID, visibleDashboards } from './workspace.ts';
 import type { Action } from './workspace.ts';
 
 function movementColor({ color, bright }: DirectionColor, theme: Theme) {
@@ -26,7 +27,45 @@ function movementColor({ color, bright }: DirectionColor, theme: Theme) {
   return bright ? 'color-mix(in srgb, ' + color + ', white 18%)' : color;
 }
 
+const signedOutKey = 'eagle.signed-out';
+
 export function App() {
+  const [signedOut, setSignedOut] = useState(() => {
+    try { return localStorage.getItem(signedOutKey) === '1'; }
+    catch { return false; }
+  });
+  useEffect(() => {
+    function sync(event: StorageEvent) {
+      if (event.key === signedOutKey || event.key === null) setSignedOut(event.newValue === '1');
+    }
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
+  }, []);
+  useEffect(() => {
+    if (signedOut) document.title = 'Eagle Terminal';
+  }, [signedOut]);
+
+  function changeSession(signedOut: boolean) {
+    try {
+      if (signedOut) localStorage.setItem(signedOutKey, '1');
+      else localStorage.removeItem(signedOutKey);
+    } catch { /* Keep the exit state in this tab when storage is unavailable. */ }
+    setSignedOut(signedOut);
+  }
+
+  if (signedOut) return <main className="eagle-start">
+    <div>
+      <img src="/assets/eagle.png" alt="" />
+      <h1>Eagle Terminal</h1>
+      <p>Follow your watchlists, research markets, and keep your notes in one workspace.</p>
+      <button type="button" className="settings-button account-primary" onClick={() => changeSession(false)}>Open Terminal</button>
+    </div>
+  </main>;
+
+  return <Terminal onSignOut={() => changeSession(true)} />;
+}
+
+function Terminal({ onSignOut }: { onSignOut: () => void }) {
   const { state, apply: applyWorkspace, warning } = useWorkspace();
   const [magnifierOrigin, setMagnifierOrigin] = useState<MagnifierPoint>();
   const [fullScreen, setFullScreen] = useState(() => Boolean(document.fullscreenElement));
@@ -54,6 +93,7 @@ export function App() {
   }
   const [openedDashboards, setOpenedDashboards] = useState<string[]>([]);
   const [settings, setSettings] = useState<SettingsSection>();
+  const [accountDialog, setAccountDialog] = useState<'sign-out' | 'tour'>();
   const [themePreviewId, setThemePreviewId] = useState<string>();
   const [open, setOpen] = useState(false);
   const [navigationLoading, setNavigationLoading] = useState(false);
@@ -125,8 +165,11 @@ export function App() {
   };
 
   function showSettings(section: SettingsSection) {
-    setSettings(section);
-    setThemePreviewId(section === 'themes' ? dashboard?.id : undefined);
+    if (section === 'sign-out') setAccountDialog('sign-out');
+    else {
+      setSettings(section);
+      setThemePreviewId(section === 'themes' ? dashboard?.id : undefined);
+    }
     setOpen(false);
     setCatalogAnchor(null);
   }
@@ -210,11 +253,23 @@ export function App() {
     </header>
     <main className="workspace" aria-busy={navigationLoading || undefined} aria-label={settings ? 'Settings' : dashboard ? `Page ${dashboard.name}` : 'Eagle'}>
       {settings && <SettingsPage section={settings} select={showSettings} apply={apply} profile={state.profile}
-        appearance={appearance} dashboard={dashboard} dashboards={allItems} onThemePreview={setThemePreviewId} />}
+        appearance={appearance} dashboard={dashboard} dashboards={allItems} onThemePreview={setThemePreviewId}
+        onStartTour={() => setAccountDialog('tour')} />}
       {hasPanelGrid && <DashboardGrid key={dashboard.id} dashboard={dashboard} apply={apply}
         catalogAnchor={catalogAnchor} customApps={state.catalogApps} catalogPreferences={state.catalogPreferences} layout={layout} onPreference={savePreference}
         onCatalog={setCatalogAnchor} onToggleCatalog={toggleCatalog} />}
     </main>
+    {accountDialog === 'sign-out' && <AccountDialog title="Sign out of Eagle" onCancel={() => setAccountDialog(undefined)}>
+      <p>Are you sure you want to sign out of Eagle Terminal?</p>
+      <div className="account-actions">
+        <button type="button" className="settings-button" autoFocus onClick={() => setAccountDialog(undefined)}>Cancel</button>
+        <button type="button" className="settings-button account-primary" onClick={onSignOut}>Sign out</button>
+      </div>
+    </AccountDialog>}
+    {accountDialog === 'tour' && <DashboardTour onClose={() => setAccountDialog(undefined)} openMarkets={() => {
+      setAccountDialog(undefined);
+      void apply({ type: 'select-dashboard', id: MARKETS_DASHBOARD_ID });
+    }} />}
     {navigationLoading && <div className="eagle-loading" role="status" aria-label="Loading Eagle">
       <img src="/assets/eagle.png" alt="" />
     </div>}

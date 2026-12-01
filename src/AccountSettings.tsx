@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { AccountDialog, currentPlan } from './AccountPages.tsx';
 import { ActionMenu } from './ActionMenu.tsx';
 import { dashboardScales, defaultAppearance, marketPalettes, profileFields, themes } from './appearance.ts';
 import type { Appearance, DirectionColor, Profile, Theme } from './appearance.ts';
@@ -124,49 +125,25 @@ const fields = [
   ['username', 'Username', 'text', 'username'],
   ['email', 'Email', 'email', 'email'],
   ['phone', 'Phone number', 'tel', 'tel'],
+  ['country', 'Country', 'text', 'country-name'],
 ] as const;
 
 export function ProfileSettings({ profile, apply }: { profile?: Profile; apply: ApplyAction }) {
   const [draft, setDraft] = useState<Profile>(profile ?? {});
   const [message, setMessage] = useState('');
-  const [photoError, setPhotoError] = useState('');
-  const [uploading, setUploading] = useState(false);
-
-  async function upload(file: File) {
-    setUploading(true);
-    setPhotoError('');
-    try {
-      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) throw Error();
-      const image = await createImageBitmap(file);
-      try {
-        const canvas = document.createElement('canvas');
-        canvas.width = canvas.height = 192;
-        const context = canvas.getContext('2d');
-        if (!context) throw Error();
-        const size = Math.min(image.width, image.height);
-        context.drawImage(image, (image.width - size) / 2, (image.height - size) / 2, size, size, 0, 0, 192, 192);
-        const photo = canvas.toDataURL('image/jpeg', 0.85);
-        if (await apply({ type: 'update-profile', changes: { photo } })) setDraft(current => ({ ...current, photo }));
-        else throw Error();
-      } finally { image.close(); }
-    } catch { setPhotoError('Choose a JPEG, PNG or WebP image up to 10 MB.'); }
-    finally { setUploading(false); }
-  }
-
   return <div className="settings-content">
+    <ProfilePhoto photo={profile?.photo} apply={apply} />
     <fieldset className="settings-card">
-      <legend>Profile photo</legend>
-      <div className="profile-photo-row">
-        {profile?.photo && <img className="profile-photo-preview" src={profile.photo} alt="Profile photo" />}
-        <label>Upload photo<input disabled={uploading} type="file" accept="image/jpeg,image/png,image/webp" onChange={event => {
-          const file = event.currentTarget.files?.[0];
-          if (file) void upload(file);
-          event.currentTarget.value = '';
-        }} /></label>
-        {profile?.photo && <button className="settings-button" type="button" disabled={uploading}
-          onClick={() => void apply({ type: 'update-profile', changes: { photo: undefined } })}>Remove photo</button>}
+      <legend>Subscription</legend>
+      <p>Current plan <strong className="current-plan-label">{currentPlan}</strong></p>
+    </fieldset>
+    <fieldset className="settings-card">
+      <legend>Language</legend>
+      <div className="account-actions" role="group" aria-label="Profile language">
+        <button type="button" className="settings-button account-primary" aria-pressed="true">English</button>
+        <button type="button" className="settings-button" disabled>Spanish</button>
+        <button type="button" className="settings-button" disabled>Portuguese</button>
       </div>
-      {photoError && <p role="alert">{photoError}</p>}
     </fieldset>
     <form onSubmit={async event => {
       event.preventDefault();
@@ -192,4 +169,93 @@ export function ProfileSettings({ profile, apply }: { profile?: Profile; apply: 
       <p>Available when account sign-in is connected.</p>
     </fieldset>
   </div>;
+}
+
+function ProfilePhoto({ photo, apply }: { photo?: string; apply: ApplyAction }) {
+  const [file, setFile] = useState<File>();
+  const [error, setError] = useState('');
+  return <fieldset className="settings-card">
+    <legend>Profile photo</legend>
+    <div className="profile-photo-row">
+      <div className="profile-photo-preview">
+        {photo ? <img src={photo} alt="Profile photo" /> : <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor">
+          <circle cx="10" cy="7" r="3" /><path d="M4.3 16a5.7 4.3 0 0 1 11.4 0" />
+        </svg>}
+      </div>
+      <div className="profile-photo-controls">
+        <label>Upload photo<input type="file" accept="image/jpeg,image/png,image/webp" onChange={event => {
+          const image = event.currentTarget.files?.[0];
+          event.currentTarget.value = '';
+          if (!image) return;
+          if (!['image/jpeg', 'image/png', 'image/webp'].includes(image.type) || image.size > 10 * 1024 * 1024) {
+            setError('Choose a JPEG, PNG or WebP image up to 10 MB.');
+            return;
+          }
+          setError('');
+          setFile(image);
+        }} /></label>
+        {photo && <button className="settings-button" type="button"
+          onClick={() => void apply({ type: 'update-profile', changes: { photo: undefined } })}>Remove photo</button>}
+      </div>
+    </div>
+    {error && <p role="alert">{error}</p>}
+    {file && <PhotoCrop file={file} onClose={() => setFile(undefined)}
+      save={photo => apply({ type: 'update-profile', changes: { photo } })} />}
+  </fieldset>;
+}
+
+const cropSize = 256;
+
+function PhotoCrop({ file, onClose, save }: { file: File; onClose: () => void; save: (photo: string) => Promise<boolean> }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [image, setImage] = useState<ImageBitmap>();
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [crop, setCrop] = useState({ zoom: 1, horizontal: 50, vertical: 50 });
+  useEffect(() => {
+    let closed = false;
+    let bitmap: ImageBitmap | undefined;
+    void (async () => {
+      try {
+        bitmap = await createImageBitmap(file);
+        if (closed) bitmap.close();
+        else setImage(bitmap);
+      } catch {
+        if (!closed) setError('The selected photo could not be opened.');
+      }
+    })();
+    return () => { closed = true; bitmap?.close(); };
+  }, [file]);
+  useEffect(() => {
+    if (!image) return;
+    const context = canvas.current?.getContext('2d');
+    if (!context) { setError('The photo could not be prepared.'); return; }
+    const size = Math.min(image.width, image.height) / crop.zoom;
+    context.clearRect(0, 0, cropSize, cropSize);
+    context.drawImage(image, (image.width - size) * crop.horizontal / 100, (image.height - size) * crop.vertical / 100,
+      size, size, 0, 0, cropSize, cropSize);
+  }, [crop, image]);
+
+  return <AccountDialog title="Frame your photo" onCancel={() => { if (!saving) onClose(); }}>
+    <canvas ref={canvas} className="profile-photo-preview" width={cropSize} height={cropSize} aria-label="Cropped photo preview" />
+    {image && <div className="photo-crop-controls">
+      {([['zoom', 'Zoom', 1, 3, 0.05], ['horizontal', 'Horizontal position', 0, 100, 1],
+        ['vertical', 'Vertical position', 0, 100, 1]] as const).map(([field, label, min, max, step]) =>
+        <label key={field}>{label}<input type="range" min={min} max={max} step={step} disabled={saving} value={crop[field]}
+          onChange={event => setCrop({ ...crop, [field]: event.currentTarget.valueAsNumber })} /></label>)}
+    </div>}
+    {error && <p role="alert">{error}</p>}
+    <div className="account-actions">
+      <button type="button" className="settings-button" disabled={saving} onClick={onClose}>Cancel</button>
+      <button type="button" className="settings-button account-primary" disabled={!image || Boolean(error) || saving} onClick={async () => {
+        if (!canvas.current) return;
+        setSaving(true);
+        try {
+          if (await save(canvas.current.toDataURL('image/jpeg', 0.85))) { onClose(); return; }
+          setError('The profile photo could not be saved.');
+        } catch { setError('The profile photo could not be saved.'); }
+        setSaving(false);
+      }}>Save photo</button>
+    </div>
+  </AccountDialog>;
 }

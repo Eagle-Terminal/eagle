@@ -47,7 +47,7 @@ export function validAppearance(value: Appearance) {
     [value.positive, value.negative].every(entry => entry && paletteColors.has(entry.color) && typeof entry.bright === 'boolean');
 }
 
-export const profileFields = { name: 80, username: 40, email: 254, phone: 40 } as const;
+export const profileFields = { name: 80, username: 40, email: 254, phone: 40, country: 80 } as const;
 export type Profile = Partial<Record<keyof typeof profileFields, string>> & { photo?: string };
 export function validProfile(profile: Profile) {
   return !!profile && typeof profile === 'object' && !Array.isArray(profile) &&
