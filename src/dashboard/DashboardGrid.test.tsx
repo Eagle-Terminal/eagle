@@ -508,8 +508,32 @@ describe('grade do dashboard no Eagle', () => {
     await render(<App />);
     const start = document.querySelector('main')!;
     await click(keylessButton('Open Terminal', start));
-    assert.ok(byLabel('Main navigation'));
+    assert.ok(byLabel('Page Home'));
     assert.ok(JSON.parse(localStorage.getItem(storageKey)!).looseDashboards.some(item => item.id === dashboardId));
+  });
+
+  it('restaura a última seção de Settings e o dashboard aberto após recarregar', async () => {
+    seed();
+    const first = await render(<App />);
+    await click(byLabel('Profile picture'));
+    await click(keylessButton('Help center', byLabel('Account menu')));
+    await click(keylessButton('Tell a friend', document.querySelector('.settings-sidebar')!));
+    await first.unmount();
+
+    const second = await render(<App />);
+    assert.match(byLabel('Tell a friend').textContent ?? '', /Referral rewards/);
+    await click(keylessButton('Grid Test', byLabel('Main navigation')));
+    assert.ok(byLabel('Page Grid Test'));
+    await second.unmount();
+
+    await render(<App />);
+    assert.ok(byLabel('Page Grid Test'));
+    assert.equal(document.querySelector('.settings-page'), null);
+  });
+
+  it('inicia um workspace novo em Home', async () => {
+    await render(<App />);
+    assert.ok(byLabel('Page Home'));
   });
 
   it('abre as seções de Settings pelo perfil e mantém Settings apenas na navegação superior', async () => {

@@ -1,3 +1,5 @@
+import { isSettingsPageId } from './settingsNavigation.ts';
+import type { SettingsPageId } from './settingsNavigation.ts';
 import { defaultAppearance, isTheme, validAppearance, validProfile, validTickerSettings } from './appearance.ts';
 import type { Appearance, Profile, Theme, TickerSettings } from './appearance.ts';
 import { DEFAULT_PREFERENCES, validDashboardPreferences } from './dashboard/preferences.ts';
@@ -85,6 +87,7 @@ export type Workspace = {
   favoriteFlags?: WatchFlag[];
   activeFolderId: string | null;
   activeDashboardId: string | null;
+  settingsSection?: SettingsPageId;
   toolbarWidgets?: WidgetPreferences;
   appearance?: Appearance;
   profile?: Profile;
@@ -117,6 +120,8 @@ export type Action =
   | { type: 'set-topbar-divider-shape'; dividers: TopbarDivider[]; shape: DividerShape }
   | { type: 'select-folder'; id: string | null }
   | { type: 'select-dashboard'; id: string }
+  | { type: 'open-settings'; section: SettingsPageId }
+  | { type: 'reset-view' }
   | { type: 'toggle-favorite-flag'; flag: WatchFlag }
   | { type: 'set-dashboard-flag'; folderId: string | null; id: string; flag?: WatchFlag }
   | { type: 'toggle-dashboard'; folderId: string | null; id: string; scope: 'general' | 'folder' }
@@ -160,7 +165,7 @@ export function initialWorkspace(): Workspace {
     folders: fixedFolders.map(folder => withMarketsDashboard({ ...folder, dashboards: folder === homeFolder ? [homeDashboard()] : [] })),
     looseDashboards: [],
     activeFolderId: null,
-    activeDashboardId: null,
+    activeDashboardId: HOME_DASHBOARD_ID,
   };
 }
 
@@ -175,10 +180,21 @@ export function allDashboards(state: Workspace): LocatedDashboard[] {
   ];
 }
 
-export function keepWorkspaceView(saved: Workspace, current: Workspace): Workspace {
-  const { activeFolderId, activeDashboardId } = current;
+function closeSettings(state: Workspace): Workspace {
+  if (!state.settingsSection) return state;
+  const { settingsSection, ...dashboardView } = state;
+  return dashboardView;
+}
+
+export function workspaceView({ activeFolderId, activeDashboardId, settingsSection }: Workspace) {
+  return { activeFolderId, activeDashboardId, settingsSection };
+}
+
+export function keepWorkspaceView(saved: Workspace, current: ReturnType<typeof workspaceView>): Workspace {
+  const { activeFolderId, activeDashboardId, settingsSection } = current;
   return {
-    ...saved,
+    ...closeSettings(saved),
+    ...(settingsSection ? { settingsSection } : {}),
     activeFolderId: saved.folders.some(folder => folder.id === activeFolderId) ? activeFolderId : null,
     activeDashboardId: activeDashboardId !== null && hasDashboardId(saved, activeDashboardId) ? activeDashboardId : null,
   };
@@ -345,6 +361,10 @@ function releaseFolderDashboards(looseDashboards: Dashboard[], folderDashboards:
 export function workspaceReducer(state: Workspace, action: Action): Workspace {
   switch (action.type) {
     case 'batch-dashboards': return action.actions.reduce(workspaceReducer, state);
+    case 'open-settings':
+      return state.settingsSection === action.section ? state : { ...state, settingsSection: action.section };
+    case 'reset-view':
+      return { ...closeSettings(state), activeFolderId: null, activeDashboardId: HOME_DASHBOARD_ID };
     case 'update-appearance': {
       const appearance = { ...(state.appearance ?? defaultAppearance), ...action.changes };
       return validAppearance(appearance) ? { ...state, appearance } : state;
@@ -513,14 +533,15 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       const folder = state.folders.find(item => item.id === activeFolderId);
       const activeDashboardId = folder?.id === homeFolder.id ? HOME_DASHBOARD_ID
         : folder?.name === marketsFolder.name ? MARKETS_DASHBOARD_ID : state.activeDashboardId;
-      return { ...state, activeFolderId, activeDashboardId };
+      const view = folder?.id === homeFolder.id || folder?.name === marketsFolder.name ? closeSettings(state) : state;
+      return { ...view, activeFolderId, activeDashboardId };
     }
     case 'select-dashboard': {
       const dashboard = allDashboards(state).find(item => item.id === action.id);
       if (!dashboard) return state;
       const activeFolderId = state.activeFolderId === dashboard.folderId ? state.activeFolderId : null;
-      if (state.activeFolderId === activeFolderId && state.activeDashboardId === action.id) return state;
-      return { ...state, activeFolderId, activeDashboardId: action.id };
+      if (!state.settingsSection && state.activeFolderId === activeFolderId && state.activeDashboardId === action.id) return state;
+      return { ...closeSettings(state), activeFolderId, activeDashboardId: action.id };
     }
     case 'create-folder': {
       const name = action.name.trim();
@@ -549,7 +570,7 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       const name = action.name.trim();
       if (!dashboards || !validName(name) || hasName(dashboards, name) || identityExists(state, action.id)) return state;
       const updated = updateDashboards(state, action.folderId, [...dashboards, { id: action.id, name, bookmarked: false }]);
-      return { ...updated, activeDashboardId: action.id };
+      return { ...closeSettings(updated), activeDashboardId: action.id };
     }
     case 'set-dashboard-ticker':
     case 'copy-dashboard':
@@ -797,6 +818,7 @@ export function parseWorkspace(value: string): Workspace | null {
       new Set(state.assetAlerts.map(alert => alert.id)).size !== state.assetAlerts.length)) return null;
     if (state.appearance !== undefined && !validAppearance(state.appearance)) return null;
     if (state.profile !== undefined && !validProfile(state.profile)) return null;
+    if (state.settingsSection !== undefined && !isSettingsPageId(state.settingsSection)) return null;
     if (state.toolbarWidgets !== undefined && !validWidgetPreferences(state.toolbarWidgets)) return null;
     if (state.brandDivider !== undefined && typeof state.brandDivider !== 'boolean') return null;
     const validShape = (shape?: DividerShape) => shape === undefined || shape === 'line' || shape === 'dot';

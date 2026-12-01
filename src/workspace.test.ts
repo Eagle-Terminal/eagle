@@ -14,7 +14,8 @@ test('fixed folders and Home are protected while supporting navigation', () => {
   let state = initialWorkspace();
   assert.deepEqual(state.folders.map(folder => folder.name), ['Home', 'Markets', 'Research', 'Journal']);
   assert.deepEqual(allDashboards(state).map(item => item.name), ['Home', 'Markets']);
-  assert.deepEqual(visibleDashboards(state).map(item => item.id), [MARKETS_DASHBOARD_ID]);
+  assert.equal(state.activeDashboardId, HOME_DASHBOARD_ID);
+  assert.deepEqual(visibleDashboards(state).map(item => item.id), [MARKETS_DASHBOARD_ID, HOME_DASHBOARD_ID]);
   for (const { id } of state.folders) {
     assert.equal(reduce(state, { type: 'delete-folder', id }), state);
     assert.equal(reduce(state, { type: 'rename-folder', id, name: 'Renomeada' }), state);
@@ -92,6 +93,7 @@ test('pin order is independent per view and re-pinning appends to that view', ()
 test('legacy pins keep their existing order ahead of newly pinned dashboards', () => {
   const old: Workspace = {
     ...initialWorkspace(),
+    activeDashboardId: null,
     looseDashboards: [...initialWorkspace().looseDashboards, ...['a', 'b', 'c'].map((id, index) => ({ id, name: id, bookmarked: index !== 0 }))],
   };
   let state = parseWorkspace(JSON.stringify(old))!;

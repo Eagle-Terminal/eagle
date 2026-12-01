@@ -1,7 +1,7 @@
 import { Fragment, useContext, useEffect, useRef, useState } from 'react';
 import type { MouseEvent, RefObject } from 'react';
-import { settingsSections } from './SettingsPage.tsx';
-import type { SettingsSection } from './SettingsPage.tsx';
+import { settingsSections } from './settingsNavigation.ts';
+import type { SettingsSection } from './settingsNavigation.ts';
 import { MarketStatusWidget, ToolbarFullScreen, ToolbarMagnifier, ToolbarWidgetContext, WidgetActions } from './dashboard/ToolbarWidgets.tsx';
 import type { OpenWidgetMenu, ToolbarWidget } from './dashboard/ToolbarWidgets.tsx';
 import { AddAppsButton } from './AddAppsButton.tsx';

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { initialWorkspace, keepWorkspaceView, parseWorkspace, workspaceReducer } from './workspace.ts';
+import { initialWorkspace, keepWorkspaceView, parseWorkspace, workspaceReducer, workspaceView } from './workspace.ts';
 import type { Action, Workspace } from './workspace.ts';
 
 const storageKey = 'eagle.workspace.v1'; // Keep the original key so saved workspaces can be upgraded.
 const invalidWarning = 'Saved settings could not be restored. They are still in storage, and changes will apply in this tab.';
 const sessionWarning = 'Changes could not be saved in this browser. They will apply in this tab.';
 
-type Snapshot = { state: Workspace; saved: string | null; warning: string };
+type Snapshot = { state: Workspace; saved: string | null; warning: string; savedView?: ReturnType<typeof workspaceView> };
 export type ApplyAction = (action: Action) => Promise<boolean>;
 
 export function readWorkspace(previous?: Snapshot): Snapshot {
@@ -16,7 +16,7 @@ export function readWorkspace(previous?: Snapshot): Snapshot {
     if (saved === current.saved) return current;
     const state = saved === null ? initialWorkspace() : parseWorkspace(saved);
     if (!state) return { ...current, warning: invalidWarning };
-    return { state: previous ? keepWorkspaceView(state, previous.state) : state, saved, warning: '' };
+    return { state: previous ? keepWorkspaceView(state, workspaceView(previous.state)) : state, saved, warning: '', savedView: workspaceView(state) };
   } catch {
     return { ...current, warning: sessionWarning };
   }
@@ -28,9 +28,13 @@ export function applyWorkspaceAction(current: Snapshot, action: Action): Snapsho
   if (current.warning) return { ...current, state };
 
   try {
-    const saved = JSON.stringify(state);
+    // A background tab can save changes without replacing the last page opened in another tab.
+    const changedView = action.type === 'reset-view' || state.activeDashboardId !== current.state.activeDashboardId ||
+      state.activeFolderId !== current.state.activeFolderId || state.settingsSection !== current.state.settingsSection;
+    const persisted = changedView || !current.savedView ? state : keepWorkspaceView(state, current.savedView);
+    const saved = JSON.stringify(persisted);
     localStorage.setItem(storageKey, saved);
-    return { state, saved, warning: '' };
+    return { state, saved, warning: '', savedView: workspaceView(persisted) };
   } catch {
     return { ...current, state, warning: sessionWarning };
   }

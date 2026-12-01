@@ -16,7 +16,7 @@ import type { NavigationMenuRequest } from './TopNavigation.tsx';
 import { WorkspaceMenu } from './WorkspaceMenu.tsx';
 import { AccountDialog, DashboardTour } from './AccountPages.tsx';
 import { SettingsPage } from './SettingsPage.tsx';
-import type { SettingsSection } from './SettingsPage.tsx';
+import type { SettingsSection } from './settingsNavigation.ts';
 import type { SavePreference } from './dashboard/DashboardPreferenceMenu.tsx';
 import { useWorkspace } from './useWorkspace.ts';
 import { allDashboards, dashboardPreferences, HOME_DASHBOARD_ID, MARKETS_DASHBOARD_ID, visibleDashboards } from './workspace.ts';
@@ -30,6 +30,8 @@ function movementColor({ color, bright }: DirectionColor, theme: Theme) {
 const signedOutKey = 'eagle.signed-out';
 
 export function App() {
+  const workspace = useWorkspace();
+  const [entering, setEntering] = useState(false);
   const [signedOut, setSignedOut] = useState(() => {
     try { return localStorage.getItem(signedOutKey) === '1'; }
     catch { return false; }
@@ -58,15 +60,21 @@ export function App() {
       <img src="/assets/eagle.png" alt="" />
       <h1>Eagle Terminal</h1>
       <p>Follow your watchlists, research markets, and keep your notes in one workspace.</p>
-      <button type="button" className="settings-button account-primary" onClick={() => changeSession(false)}>Open Terminal</button>
+      <button type="button" className="settings-button account-primary" disabled={entering} onClick={async () => {
+        setEntering(true);
+        await workspace.apply({ type: 'reset-view' });
+        changeSession(false);
+        setEntering(false);
+      }}>Open Terminal</button>
     </div>
   </main>;
 
-  return <Terminal onSignOut={() => changeSession(true)} />;
+  return <Terminal workspace={workspace} onSignOut={() => changeSession(true)} />;
 }
 
-function Terminal({ onSignOut }: { onSignOut: () => void }) {
-  const { state, apply: applyWorkspace, warning } = useWorkspace();
+function Terminal({ workspace: { state, apply: applyWorkspace, warning }, onSignOut }: {
+  workspace: ReturnType<typeof useWorkspace>; onSignOut: () => void;
+}) {
   const [magnifierOrigin, setMagnifierOrigin] = useState<MagnifierPoint>();
   const [fullScreen, setFullScreen] = useState(() => Boolean(document.fullscreenElement));
   const [fullScreenError, setFullScreenError] = useState(false);
@@ -92,9 +100,9 @@ function Terminal({ onSignOut }: { onSignOut: () => void }) {
     void applyWorkspace({ type: 'set-toolbar-widgets', changes });
   }
   const [openedDashboards, setOpenedDashboards] = useState<string[]>([]);
-  const [settings, setSettings] = useState<SettingsSection>();
+  const settings = state.settingsSection;
   const [accountDialog, setAccountDialog] = useState<'sign-out' | 'tour'>();
-  const [themePreviewId, setThemePreviewId] = useState<string>();
+  const [themePreviewId, setThemePreviewId] = useState(() => settings === 'themes' ? state.activeDashboardId ?? undefined : undefined);
   const [open, setOpen] = useState(false);
   const [navigationLoading, setNavigationLoading] = useState(false);
   const navigationTimer = useRef<number | undefined>(undefined);
@@ -103,10 +111,7 @@ function Terminal({ onSignOut }: { onSignOut: () => void }) {
     navigationTimer.current = undefined;
   }, []);
   const apply = useCallback(async (action: Action) => {
-    if (settings && action.type === 'select-dashboard') {
-      setSettings(undefined);
-      setOpen(false);
-    }
+    if (settings && action.type === 'select-dashboard') setOpen(false);
     const changesPage = action.type === 'select-dashboard' || action.type === 'select-folder' ||
       action.type === 'create-dashboard' || (action.type === 'delete-dashboard' && action.id === state.activeDashboardId);
     if (!changesPage) return applyWorkspace(action);
@@ -167,7 +172,7 @@ function Terminal({ onSignOut }: { onSignOut: () => void }) {
   function showSettings(section: SettingsSection) {
     if (section === 'sign-out') setAccountDialog('sign-out');
     else {
-      setSettings(section);
+      void applyWorkspace({ type: 'open-settings', section });
       setThemePreviewId(section === 'themes' ? dashboard?.id : undefined);
     }
     setOpen(false);
