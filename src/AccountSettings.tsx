@@ -2,31 +2,41 @@ import { useState } from 'react';
 import { dashboardScales, defaultAppearance, marketPalettes, profileFields, themes } from './appearance.ts';
 import type { Appearance, DirectionColor, Profile, Theme } from './appearance.ts';
 import type { ApplyAction } from './useWorkspace.ts';
+import { MARKETS_DASHBOARD_ID } from './workspace.ts';
 import type { LocatedDashboard } from './workspace.ts';
 
 const themeNames: Record<Theme, string> = { dark: 'Black', light: 'White', 'golden-hour': 'Golden Hour' };
 
-export function ThemeSettings({ appearance = defaultAppearance, dashboard, dashboards, apply }: {
-  appearance?: Appearance; dashboard?: LocatedDashboard; dashboards: LocatedDashboard[]; apply: ApplyAction;
+export function ThemeSettings({ appearance = defaultAppearance, dashboard, dashboards, apply, onPreview }: {
+  appearance?: Appearance; dashboard?: LocatedDashboard; dashboards: LocatedDashboard[]; apply: ApplyAction; onPreview: (id?: string) => void;
 }) {
-  const [selected, setSelected] = useState(dashboard?.id ?? dashboards[0]?.id ?? '');
+  const [selected, setSelected] = useState(dashboard?.id ?? dashboards.find(item => item.id === MARKETS_DASHBOARD_ID)?.id ?? dashboards[0]?.id ?? '');
   const target = dashboards.find(item => item.id === selected);
   const update = (changes: Partial<Appearance>) => void apply({ type: 'update-appearance', changes });
 
   return <div className="settings-content">
     <fieldset className="settings-card">
       <legend>Dashboard theme</legend>
-      <label>Default theme<select value={appearance.theme} onChange={event => update({ theme: event.target.value as Theme })}>
+      <label>Default theme<select value={appearance.theme} onChange={event => {
+        onPreview();
+        update({ theme: event.target.value as Theme });
+      }}>
         {themes.map(theme => <option key={theme} value={theme}>{themeNames[theme]}</option>)}
       </select></label>
-      <label>Dashboard<select value={selected} onChange={event => setSelected(event.target.value)} disabled={!dashboards.length}>
+      <label>Dashboard<select value={selected} onChange={event => {
+        setSelected(event.target.value);
+        onPreview(event.target.value);
+      }} disabled={!dashboards.length}>
         {dashboards.map(item => <option key={item.id} value={item.id}>{item.folderName ? item.folderName + ' · ' : ''}{item.name}</option>)}
       </select></label>
-      <label>Theme for selected dashboard<select value={target?.theme ?? ''} disabled={!target}
+      <label>{target ? 'Theme for ' + target.name : 'Dashboard theme'}<select value={target?.theme ?? ''} disabled={!target}
         onChange={event => {
-          if (target) void apply({ type: 'set-dashboard-theme', id: target.id, folderId: target.folderId, theme: event.target.value as Theme || undefined });
+          if (!target) return;
+          const theme = (event.target.value || undefined) as Theme | undefined;
+          onPreview(target.id);
+          void apply({ type: 'set-dashboard-theme', id: target.id, folderId: target.folderId, theme });
         }}>
-        <option value="">Use default theme</option>
+        <option value="">Use default ({themeNames[appearance.theme]})</option>
         {themes.map(theme => <option key={theme} value={theme}>{themeNames[theme]}</option>)}
       </select></label>
       <label>Dashboard size<select value={appearance.scale}

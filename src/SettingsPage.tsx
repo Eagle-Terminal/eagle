@@ -16,10 +16,11 @@ export const settingsSections = [
 
 export type SettingsSection = typeof settingsSections[number]['id'];
 
-export function SettingsPage({ section, select, appearance, dashboard, dashboards, profile, apply }: {
+export function SettingsPage({ section, select, appearance, dashboard, dashboards, profile, apply, onThemePreview }: {
   section: SettingsSection;
   select: (section: SettingsSection) => void;
   appearance: Appearance; dashboard?: LocatedDashboard; dashboards: LocatedDashboard[]; profile?: Profile; apply: ApplyAction;
+  onThemePreview: (id?: string) => void;
 }) {
   const [query, setQuery] = useState('');
   const search = normalizeSearch(query);
@@ -33,7 +34,7 @@ export function SettingsPage({ section, select, appearance, dashboard, dashboard
       </button>)}
     </nav>
     <section aria-label={settingsSections.find(({ id }) => id === section)?.label}>
-      {section === 'themes' && <ThemeSettings appearance={appearance} dashboard={dashboard} dashboards={dashboards} apply={apply} />}
+      {section === 'themes' && <ThemeSettings appearance={appearance} dashboard={dashboard} dashboards={dashboards} apply={apply} onPreview={onThemePreview} />}
       {section === 'profile' && <ProfileSettings profile={profile} apply={apply} />}
     </section>
   </div>;

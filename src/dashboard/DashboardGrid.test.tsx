@@ -165,9 +165,11 @@ describe('grade do dashboard no Eagle', () => {
     assert.equal(document.querySelector('.market-ticker'), null);
   });
 
-  it('salva tema global, tema por dashboard, cores, tamanho e perfil local', async () => {
-    seed();
+  it('salva tema global, temas de Markets, cores, tamanho e perfil local', async () => {
+    seedMarkets();
     const view = await render(<App />);
+    await click(byLabel('Open pages and dashboards'));
+    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
     const openSection = async (section: string) => {
       await click(byLabel('Profile picture'));
       await click(keylessButton(section, byLabel('Account menu')));
@@ -179,10 +181,20 @@ describe('grade do dashboard no Eagle', () => {
     await enterValue(controls[0], 'golden-hour');
     assert.equal(document.documentElement.dataset.theme, 'golden-hour');
     assert.ok(document.querySelector('.brand-wordmark-sunset'));
-    await enterValue(controls[0], 'light');
-    await enterValue(controls[2], 'golden-hour');
-    await enterValue(controls[3], '1.15');
-    await click(byLabel('Gains · Blue · shade 2', theme));
+    await enterValue(controls[0], 'dark');
+    await enterValue(controls[2], 'light');
+    assert.equal(document.documentElement.dataset.theme, 'light');
+    assert.ok(document.querySelector('.brand-wordmark-sunset'));
+    await click(keylessButton('Markets', byLabel('Main navigation')));
+    assert.ok(byLabel('Panels for Markets'));
+    assert.equal(document.documentElement.dataset.theme, 'light');
+    const options = (await openSection('Themes')).querySelectorAll('select');
+    await enterValue(options[2], 'golden-hour');
+    assert.equal(document.documentElement.dataset.theme, 'golden-hour');
+    await enterValue(options[0], 'light');
+    assert.equal(options[2].value, 'golden-hour');
+    await enterValue(options[3], '1.15');
+    await click(byLabel('Gains · Blue · shade 2', document.querySelector('section[aria-label="Themes"]')!));
     assert.equal(document.documentElement.dataset.theme, 'light');
     assert.equal(document.documentElement.style.getPropertyValue('--dashboard-scale'), '1.15');
     assert.match(document.documentElement.style.getPropertyValue('--market-positive'), /#438cf1/);
@@ -190,7 +202,8 @@ describe('grade do dashboard no Eagle', () => {
     await enterValue(profile.querySelector('input[type="text"]')!, 'Jane Doe');
     await enterValue(profile.querySelector('input[type="email"]')!, 'jane@example.com');
     await click(keylessButton('Save profile', profile));
-    await click(keylessButton('Grid Test', byLabel('Main navigation')));
+    await click(keylessButton('Markets', byLabel('Main navigation')));
+    assert.ok(byLabel('Panels for Markets'));
     assert.equal(document.documentElement.dataset.theme, 'golden-hour');
     await view.unmount();
     await render(<App />);

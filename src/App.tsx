@@ -53,6 +53,7 @@ export function App() {
     void applyWorkspace({ type: 'set-toolbar-widgets', changes });
   }
   const [settings, setSettings] = useState<SettingsSection>();
+  const [themePreviewId, setThemePreviewId] = useState<string>();
   const [open, setOpen] = useState(false);
   const [navigationLoading, setNavigationLoading] = useState(false);
   const navigationTimer = useRef<number | undefined>(undefined);
@@ -95,7 +96,8 @@ export function App() {
   const dashboard = allItems.find(item => item.id === state.activeDashboardId);
   const layout = dashboardPreferences(state, dashboard);
   const appearance = state.appearance ?? defaultAppearance;
-  const theme = (!settings ? dashboard?.theme : undefined) ?? appearance.theme;
+  const themedDashboard = settings === 'themes' ? allItems.find(item => item.id === themePreviewId) : settings ? undefined : dashboard;
+  const theme = themedDashboard?.theme ?? appearance.theme;
   const showTicker = !settings && dashboard?.ticker?.enabled === true;
   useLayoutEffect(() => {
     const root = document.documentElement;
@@ -121,6 +123,7 @@ export function App() {
 
   function showSettings(section: SettingsSection) {
     setSettings(section);
+    setThemePreviewId(undefined);
     setOpen(false);
     setCatalogAnchor(null);
   }
@@ -188,7 +191,7 @@ export function App() {
             else brandMenu?.onKeyDown?.(event);
           }}>
           <img src="/assets/eagle.png" className="brand-eagle" alt="" />
-          {theme === 'golden-hour' ? <span className="brand-wordmark brand-wordmark-sunset" role="img" aria-label="EAGLE" />
+          {theme !== 'dark' ? <span className="brand-wordmark brand-wordmark-sunset" role="img" aria-label="EAGLE" />
             : <img src="/assets/eagle-wordmark.svg" className="brand-wordmark" alt="EAGLE" />}
           <svg ref={arrow} className="brand-arrow" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
             <path d="M3.6 3.75 6 7.85 8.4 3.75" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
@@ -203,7 +206,7 @@ export function App() {
     </header>
     <main ref={workspace} className="workspace" aria-busy={navigationLoading || undefined} aria-label={settings ? 'Settings' : dashboard ? `Page ${dashboard.name}` : 'Eagle'}>
       {settings && <SettingsPage section={settings} select={showSettings} apply={apply} profile={state.profile}
-        appearance={appearance} dashboard={dashboard} dashboards={allItems} />}
+        appearance={appearance} dashboard={dashboard} dashboards={allItems} onThemePreview={setThemePreviewId} />}
       {hasPanelGrid && <DashboardGrid key={dashboard.id} dashboard={dashboard} apply={apply}
         catalogAnchor={catalogAnchor} customApps={state.catalogApps} catalogPreferences={state.catalogPreferences} layout={layout} onPreference={savePreference}
         onCatalog={setCatalogAnchor} onToggleCatalog={toggleCatalog} />}
