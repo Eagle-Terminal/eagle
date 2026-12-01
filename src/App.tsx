@@ -54,13 +54,34 @@ export function App() {
   }
   const [settings, setSettings] = useState<SettingsSection>();
   const [open, setOpen] = useState(false);
-  const apply = useCallback((action: Action) => {
+  const [navigationLoading, setNavigationLoading] = useState(false);
+  const navigationTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => {
+    window.clearTimeout(navigationTimer.current);
+    navigationTimer.current = undefined;
+  }, []);
+  const apply = useCallback(async (action: Action) => {
     if (settings && action.type === 'select-dashboard') {
       setSettings(undefined);
       setOpen(false);
     }
-    return applyWorkspace(action);
-  }, [applyWorkspace, settings]);
+    const changesPage = action.type === 'select-dashboard' || action.type === 'select-folder' ||
+      action.type === 'create-dashboard' || (action.type === 'delete-dashboard' && action.id === state.activeDashboardId);
+    if (!changesPage) return applyWorkspace(action);
+
+    window.clearTimeout(navigationTimer.current);
+    const timer = window.setTimeout(() => setNavigationLoading(true), 650);
+    navigationTimer.current = timer;
+    try {
+      return await applyWorkspace(action);
+    } finally {
+      if (navigationTimer.current === timer) {
+        window.clearTimeout(timer);
+        navigationTimer.current = undefined;
+        setNavigationLoading(false);
+      }
+    }
+  }, [applyWorkspace, settings, state.activeDashboardId]);
   const [menuRequest, setMenuRequest] = useState<NavigationMenuRequest | null>(null);
   const [catalogAnchor, setCatalogAnchor] = useState<HTMLElement | null>(null);
   const brand = useRef<HTMLButtonElement>(null);
@@ -179,13 +200,16 @@ export function App() {
       {showTicker && <MarketTicker key={dashboard.id} dashboard={dashboard} dashboards={allItems}
         onChange={changes => void apply({ type: 'set-dashboard-ticker', id: dashboard.id, folderId: dashboard.folderId, changes })} />}
     </header>
-    <main ref={workspace} className="workspace" aria-label={settings ? 'Settings' : dashboard ? `Page ${dashboard.name}` : 'Eagle'}>
+    <main ref={workspace} className="workspace" aria-busy={navigationLoading || undefined} aria-label={settings ? 'Settings' : dashboard ? `Page ${dashboard.name}` : 'Eagle'}>
       {settings && <SettingsPage section={settings} select={showSettings} apply={apply} profile={state.profile}
         appearance={appearance} dashboard={dashboard} dashboards={allItems} />}
       {hasPanelGrid && <DashboardGrid key={dashboard.id} dashboard={dashboard} apply={apply}
         catalogAnchor={catalogAnchor} customApps={state.catalogApps} catalogPreferences={state.catalogPreferences} layout={layout} onPreference={savePreference}
         onCatalog={setCatalogAnchor} onToggleCatalog={toggleCatalog} />}
     </main>
+    {navigationLoading && <div className="eagle-loading" role="status" aria-label="Loading Eagle">
+      <img src="/assets/eagle.png" alt="" />
+    </div>}
     {widgets.magnifier && magnified && <MagnifierLens workspace={workspace} zoom={widgets.zoom} />}
     {fullScreenError && <div className="storage-warning" role="alert">The browser could not enter or exit full screen.</div>}
     {warning && <div className="storage-warning" role="alert">{warning}</div>}

@@ -139,12 +139,14 @@ function DashboardList({ state, dashboards, apply, sectionButton }: {
   });
 }
 
+const visibleDashboardRows = 15;
+
 export function DashboardSection({ state, folder, dashboards, searching, creating, apply, onToggleCreate, onFinishCreate, onLeaveFolder }: {
   state: Workspace; folder: Folder | undefined; dashboards: LocatedDashboard[]; searching: boolean; creating: boolean; apply: ApplyAction;
   onToggleCreate: () => void; onFinishCreate: (saved: boolean) => void; onLeaveFolder: () => void;
 }) {
   const plus = useRef<HTMLButtonElement>(null);
-  return <section aria-labelledby="dashboards-heading">
+  return <section className="workspace-dashboard-section" aria-labelledby="dashboards-heading">
     <div className="section-heading">
       <h2 id="dashboards-heading">Dashboard</h2>
       {folder && <button type="button" className="leave-folder" aria-label={`Leave folder ${folder.name}`} title="Leave folder" onClick={() => {
@@ -156,7 +158,9 @@ export function DashboardSection({ state, folder, dashboards, searching, creatin
     {creating && <NameForm noun="dashboard" items={folder?.dashboards ?? state.looseDashboards}
       onSave={name => apply({ type: 'create-dashboard', folderId: folder?.id ?? null, name, id: crypto.randomUUID() })}
       onClose={saved => { onFinishCreate(saved); plus.current?.focus(); }} />}
-    <DashboardList key={folder ? `folder:${folder.id}` : 'root'} state={state} dashboards={dashboards} apply={apply} sectionButton={plus} />
+    <div key={folder?.id ?? 'root'} className="workspace-dashboard-list" data-overflow={dashboards.length > visibleDashboardRows || undefined}>
+      <DashboardList state={state} dashboards={dashboards} apply={apply} sectionButton={plus} />
+    </div>
     {!dashboards.length && <p className="empty-list">{searching ? 'No dashboards found.' : 'No dashboards yet.'}</p>}
   </section>;
 }

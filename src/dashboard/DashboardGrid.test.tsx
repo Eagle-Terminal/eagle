@@ -1,5 +1,6 @@
 import { allByLabel, byLabel, click, cleanup, dataTransfer, dispatch, dragEvent, key, pointer, render, setBox } from '../../test/render.mjs';
 import assert from 'node:assert/strict';
+import { act } from 'react';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { App } from '../App.tsx';
 import { initialWorkspace } from '../workspace.ts';
@@ -72,6 +73,49 @@ beforeEach(() => localStorage.clear());
 afterEach(cleanup);
 
 describe('grade do dashboard no Eagle', () => {
+  it('limita a lista de dashboards quando há mais de quinze resultados', async () => {
+    const state = initialWorkspace();
+    state.looseDashboards = Array.from({ length: 16 }, (_, index) => ({
+      id: 'list-dash-' + index, name: 'Board ' + String(index + 1).padStart(2, '0'), bookmarked: false,
+    }));
+    localStorage.setItem(storageKey, JSON.stringify(state));
+    await render(<App />);
+    await click(byLabel('Open pages and dashboards'));
+    const list = document.querySelector('.workspace-dashboard-list')!;
+    assert.ok(list.hasAttribute('data-overflow'));
+    assert.ok(keylessButton('Board 16', list));
+    await enterValue(document.getElementById('workspace-search')!, 'Board 01');
+    assert.equal(list.hasAttribute('data-overflow'), false);
+    assert.equal(list.querySelectorAll('.dashboard-row').length, 1);
+  });
+
+  it('mostra a águia apenas enquanto uma navegação está demorada', async () => {
+    await render(<App />);
+    await click(byLabel('Open pages and dashboards'));
+    const folders = document.querySelector('.folder-list')!;
+    await click(keylessButton('Home', folders));
+    assert.equal(allByLabel('Loading Eagle').length, 0);
+
+    const original = Object.getOwnPropertyDescriptor(navigator, 'locks')!;
+    let finish!: () => void;
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: {
+      request: (_name: string, callback: () => boolean) => new Promise(resolve => {
+        finish = () => resolve(callback());
+      }),
+    }});
+    try {
+      await click(keylessButton('Markets', folders));
+      assert.equal(allByLabel('Loading Eagle').length, 0);
+      await act(async () => { await new Promise(resolve => window.setTimeout(resolve, 680)); });
+      assert.equal(byLabel('Loading Eagle').getAttribute('role'), 'status');
+      await act(async () => finish());
+      assert.equal(allByLabel('Loading Eagle').length, 0);
+      assert.ok(byLabel('Panels for Markets'));
+    } finally {
+      Object.defineProperty(navigator, 'locks', original);
+    }
+  });
+
   it('copia um dashboard pelo menu do Eagle preservando a origem', async () => {
     await render(<App />);
     await click(byLabel('Open pages and dashboards'));
