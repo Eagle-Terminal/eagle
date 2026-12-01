@@ -188,7 +188,8 @@ export function App() {
             else brandMenu?.onKeyDown?.(event);
           }}>
           <img src="/assets/eagle.png" className="brand-eagle" alt="" />
-          <img src="/assets/eagle-wordmark.svg" className="brand-wordmark" alt="EAGLE" />
+          {theme === 'golden-hour' ? <span className="brand-wordmark brand-wordmark-sunset" role="img" aria-label="EAGLE" />
+            : <img src="/assets/eagle-wordmark.svg" className="brand-wordmark" alt="EAGLE" />}
           <svg ref={arrow} className="brand-arrow" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
             <path d="M3.6 3.75 6 7.85 8.4 3.75" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
           </svg>

@@ -4,7 +4,7 @@ import type { Appearance, DirectionColor, Profile, Theme } from './appearance.ts
 import type { ApplyAction } from './useWorkspace.ts';
 import type { LocatedDashboard } from './workspace.ts';
 
-const themeNames = { dark: 'Black', light: 'White' };
+const themeNames: Record<Theme, string> = { dark: 'Black', light: 'White', 'golden-hour': 'Golden Hour' };
 
 export function ThemeSettings({ appearance = defaultAppearance, dashboard, dashboards, apply }: {
   appearance?: Appearance; dashboard?: LocatedDashboard; dashboards: LocatedDashboard[]; apply: ApplyAction;

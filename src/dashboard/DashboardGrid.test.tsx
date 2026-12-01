@@ -176,8 +176,11 @@ describe('grade do dashboard no Eagle', () => {
     const theme = await openSection('Themes');
     assert.equal(byLabel('Search settings').getAttribute('placeholder'), 'Search');
     const controls = theme.querySelectorAll('select');
+    await enterValue(controls[0], 'golden-hour');
+    assert.equal(document.documentElement.dataset.theme, 'golden-hour');
+    assert.ok(document.querySelector('.brand-wordmark-sunset'));
     await enterValue(controls[0], 'light');
-    await enterValue(controls[2], 'dark');
+    await enterValue(controls[2], 'golden-hour');
     await enterValue(controls[3], '1.15');
     await click(byLabel('Gains · Blue · shade 2', theme));
     assert.equal(document.documentElement.dataset.theme, 'light');
@@ -188,10 +191,10 @@ describe('grade do dashboard no Eagle', () => {
     await enterValue(profile.querySelector('input[type="email"]')!, 'jane@example.com');
     await click(keylessButton('Save profile', profile));
     await click(keylessButton('Grid Test', byLabel('Main navigation')));
-    assert.equal(document.documentElement.dataset.theme, 'dark');
+    assert.equal(document.documentElement.dataset.theme, 'golden-hour');
     await view.unmount();
     await render(<App />);
-    assert.equal(document.documentElement.dataset.theme, 'dark');
+    assert.equal(document.documentElement.dataset.theme, 'golden-hour');
     const restored = await openSection('Profile');
     assert.equal(restored.querySelector<HTMLInputElement>('input[type="email"]')?.value, 'jane@example.com');
     assert.equal(restored.querySelector<HTMLInputElement>('input[type="text"]')?.value, 'Jane Doe');

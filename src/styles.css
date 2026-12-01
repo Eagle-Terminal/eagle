@@ -43,6 +43,18 @@
   --gold: #8b5a15;
   background: var(--surface-base);
 }
+:root[data-theme='golden-hour'] {
+  --surface-base: #16110f;
+  --surface-panel: #211813;
+  --surface-raised: #2a1e17;
+  --surface-hover: #3a281e;
+  --text-strong: #fff0dc;
+  --text: #f1e5d5;
+  --muted: #b7a08a;
+  --line: #4a3125;
+  --gold: #e5b45f;
+  background: var(--surface-base);
+}
 :root.has-market-ticker { --ticker-height: 28px; }
 
 * { box-sizing: border-box; }
@@ -57,6 +69,16 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .brand { --brand-gap: 14px; display: inline-flex; align-items: center; flex: none; gap: var(--brand-gap); height: 41px; padding: 0 4px; border: 0; background: none; }
 .brand-eagle { display: block; width: 27px; height: 27px; object-fit: contain; transform: scale(1.35); }
 .brand-wordmark { display: block; width: 138px; height: 27px; object-fit: contain; transform: translateY(1px); }
+:root[data-theme='golden-hour'] .topbar {
+  border-bottom-color: transparent;
+  background: linear-gradient(100deg, #211411, #322015 68%, #241810) padding-box,
+    linear-gradient(90deg, #a64c3e, var(--gold) 61%, #754437) border-box;
+}
+.brand-wordmark-sunset {
+  background: linear-gradient(180deg, #ff9a68, #e86c4d 52%, #cb503b);
+  mask: url('/assets/eagle-wordmark.svg') center / contain no-repeat;
+}
+:root[data-theme='golden-hour'] :is(.brand-eagle, .eagle-loading img) { filter: brightness(1.12) saturate(1.38) hue-rotate(6deg); }
 .brand-arrow { display: block; flex: none; margin-inline-start: calc(3px - var(--brand-gap)); transform: translateY(5px); color: #808080; }
 .brand:hover .brand-arrow, .brand:focus-visible .brand-arrow { color: #b2b2b2; }
 .brand:focus-visible { outline-offset: -2px; }

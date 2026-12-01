@@ -1,4 +1,4 @@
-export const themes = ['dark', 'light'] as const;
+export const themes = ['dark', 'light', 'golden-hour'] as const;
 export type Theme = typeof themes[number];
 export const dashboardScales = [0.85, 1, 1.15] as const;
 export const marketPalettes = {
