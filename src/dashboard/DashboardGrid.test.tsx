@@ -1394,7 +1394,8 @@ describe('painéis de Markets', () => {
     const folderOptions = byLabel('Folder options Pesquisa de notas', notesPanel);
     await click(folderOptions.parentElement!.querySelector('.market-note-folder-link')!);
     const noteList = byLabel('All notes', notesPanel);
-    assert.equal(noteList.querySelectorAll('.market-note-row:not(.market-note-folder-row)').length, 1);
+    assert.equal(noteList.querySelectorAll('.market-note-row').length, 1);
+    assert.ok(byLabel('Note options ORBX · Nota de abertura', noteList));
     await chooseNoteDate(notesPanel);
     const dateFilter = byLabel('Note date', notesPanel) as HTMLInputElement;
     const todayForNotes = dateFilter.value;
@@ -1417,7 +1418,7 @@ describe('painéis de Markets', () => {
     assert.doesNotMatch(flagsMenu.textContent!, /All colors/);
     await click(keylessButton('All notes', flagsMenu));
     assert.equal(byLabel('Filter by flag color', notesPanel).getAttribute('data-flag'), null);
-    await click(folderOptions);
+    await click(byLabel('Folder options Pesquisa de notas', notesPanel));
     const folderMenu = byLabel('Folder options', notesPanel);
     await click(keylessButton('Rename folder', folderMenu));
     await enterValue(byLabel('Note folder name', notesPanel), 'Pesquisa');
@@ -1438,6 +1439,12 @@ describe('painéis de Markets', () => {
     const movedFolder = byLabel('Folder options Pesquisa', notesPanel).closest<HTMLElement>('.market-note-folder-row')!;
     assert.equal(movedFolder.previousElementSibling?.querySelector('.market-note-folder-link')?.textContent, '📁Arquivo');
     assert.equal(movedFolder.style.paddingInlineStart, '9px');
+    const noteShortcuts = byLabel('Favorites', notesPanel);
+    await click(keylessButton('Pesquisa', noteShortcuts));
+    assert.deepEqual([...noteList.querySelectorAll('.market-note-link strong')].map(item => item.textContent), ['ORBX · Nota de abertura']);
+    assert.equal(noteList.querySelector('.market-note-folder-row'), null);
+    await click(keylessButton('All', noteShortcuts));
+    assert.equal(noteList.querySelectorAll('.market-note-folder-row').length, 2);
     const fundamentals = byLabel('Metrics', grid);
     await click(byLabel('Company profile', fundamentals));
     assert.match(byLabel('Company information', fundamentals).textContent!, /Clara Mendes/);
@@ -1586,8 +1593,9 @@ describe('painéis de Markets', () => {
     setBox(archiveRow, 220, 24);
     await moveWatchElement(restoredRow, archiveRow, 30, 12);
     await click(archiveRow.querySelector('.market-note-folder-link')!);
-    assert.equal(byLabel('All notes', restoredNotes).querySelectorAll('.market-note-row:not(.market-note-folder-row)').length, 1);
-    await click(archiveOptions);
+    assert.equal(byLabel('All notes', restoredNotes).querySelectorAll('.market-note-row').length, 1);
+    await click(keylessButton('All', restoredNotes));
+    await click(byLabel('Folder options Arquivo', restoredNotes));
     await click(keylessButton('Delete folder', byLabel('Folder options', restoredNotes)));
     await click(keylessButton('Delete', byLabel('Confirm note folder deletion', restoredNotes)));
     assert.equal(restoredNotes.querySelector('[aria-label="Folder options Arquivo"]'), null);

@@ -48,7 +48,7 @@ export function NotesPanel({ data, symbol, selectSymbol, update, draftId }: {
 }) {
   const book = readNoteBook(data.noteBook, data.notes);
   const [view, setView] = useState(draftId && symbol ? 'current' : 'all');
-  const [folder, setFolder] = useState<string>();
+  const [selectedFolderId, setFolder] = useState<string>();
   const [generalId, setGeneralId] = useState<string>();
   const [currentNote, setCurrentNote] = useState<{ ticker: string; id: string } | undefined>(() => draftId && symbol ? { ticker: symbol, id: draftId } : undefined);
   const [openedSavedNote, setOpenedSavedNote] = useState(false);
@@ -75,17 +75,18 @@ export function NotesPanel({ data, symbol, selectSymbol, update, draftId }: {
   const activeTicker = activeView === 'current' ? symbol ?? undefined : activeId ? noteTicker(activeId, book.entries[activeId]) : undefined;
   const rangeStart = period ? periodStart(period) : undefined;
   const titleQuery = normalizeSearch(query);
+  const foldersById = new Map(book.folders.map(item => [item.id, item]));
+  const folder = selectedFolderId && foldersById.get(selectedFolderId)?.id;
   const noteRows = new Map(entries.filter(([id, note]) => {
     const day = note.updatedOn ?? note.createdOn ?? (isExampleNote(id) ? today : undefined);
     const matchesDate = rangeStart ? day !== undefined && day >= rangeStart && day <= today : !date || day === date;
     return normalizeSearch(nameOf(id, note)).includes(titleQuery) && matchesDate && (!folder || note.folderId === folder) && (!flagFilter || note.flag === flagFilter) &&
       (scope === 'all' || Boolean(noteTicker(id, note)) === (scope === 'asset'));
   }));
-  const foldersById = new Map(book.folders.map(item => [item.id, item]));
   const rows = noteItemOrder(book).flatMap(key => {
     const isFolder = key.startsWith('folder:');
     const id = key.slice(isFolder ? 7 : 5);
-    const item = isFolder ? foldersById.get(id) : noteRows.get(id);
+    const item = isFolder ? (folder ? undefined : foldersById.get(id)) : noteRows.get(id);
     return item ? [{ key, id, item }] : [];
   }).sort((first, second) => Number(Boolean(second.item.pinned)) - Number(Boolean(first.item.pinned)));
   const menuFlag = flagMenu?.id ? book.entries[flagMenu.id]?.flag : flagFilter;
@@ -205,8 +206,7 @@ export function NotesPanel({ data, symbol, selectSymbol, update, draftId }: {
     return <div key={key} className="market-note-row market-note-folder-row"
       style={depth ? { paddingInlineStart: 9 * depth } : undefined} {...drag.drag('folder', item.id)} {...dropOnRow('folder', item.id)}>
       {selection.active && <SelectItem label={item.name} checked={selection.ids.has(key)} onChange={() => selection.toggle(key)} />}
-      <button type="button" className="market-note-link market-note-folder-link" aria-pressed={folder === item.id}
-        onClick={() => selection.active ? selection.toggle(key) : setFolder(folder === item.id ? undefined : item.id)}><FolderIcon /><span>{item.name}</span></button>
+      <button type="button" className="market-note-link market-note-folder-link" onClick={() => selection.active ? selection.toggle(key) : setFolder(item.id)}><FolderIcon /><span>{item.name}</span></button>
       <button type="button" className="pin-button" aria-label={'Pin folder ' + item.name} aria-pressed={Boolean(item.pinned)}
         onClick={() => void changeFolder(item.id, { pinned: !item.pinned })}><PinIcon /></button>
       {options('folder', item.id, item.name)}
@@ -303,6 +303,7 @@ export function NotesPanel({ data, symbol, selectSymbol, update, draftId }: {
             {...(kind ? contextMenuHandlers(anchor => setFavoriteMenu({ ...anchor, id, kind })) : {})}
             onClick={() => {
               if (id === 'current') setOpenedSavedNote(false);
+              selection.exit();
               setFolder(kind === 'folder' ? id : undefined);
               openNote(kind === 'folder' ? 'all' : id, false);
             }}>{name}</button>
