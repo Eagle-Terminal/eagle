@@ -1296,25 +1296,25 @@ describe('painéis de Markets', () => {
     await enterValue(noteFolder, noteFolder.options[1].value);
     await click(keylessButton('Save', byLabel('Move note to folder', notesPanel)));
     const folderOptions = byLabel('Folder options Pesquisa de notas', notesPanel);
-    await click(folderOptions.previousElementSibling!);
+    await click(folderOptions.parentElement!.querySelector('.market-note-folder-link')!);
     const noteList = byLabel('All notes', notesPanel);
-    assert.equal(noteList.querySelectorAll('.market-note-row').length, 1);
+    assert.equal(noteList.querySelectorAll('.market-note-row:not(.market-note-folder-row)').length, 1);
     await chooseNoteDate(notesPanel);
     const dateFilter = byLabel('Note date', notesPanel) as HTMLInputElement;
     const todayForNotes = dateFilter.value;
     assert.match(todayForNotes, /^\d{4}-\d{2}-\d{2}$/);
     await enterValue(dateFilter, '2000-01-01');
-    assert.equal(noteList.querySelectorAll('.market-note-row').length, 0);
+    assert.equal(noteList.querySelectorAll('.market-note-row:not(.market-note-folder-row)').length, 0);
     await enterValue(dateFilter, todayForNotes);
-    assert.equal(noteList.querySelectorAll('.market-note-row').length, 1);
+    assert.equal(noteList.querySelectorAll('.market-note-row:not(.market-note-folder-row)').length, 1);
     await enterValue(dateFilter, '');
     await click(keylessButton('All', notesPanel));
     await click(byLabel('Note flag ORBX · Nota de abertura', notesPanel));
     await click(byLabel('Red', byLabel('Note flag color', notesPanel)));
     await click(byLabel('Filter by flag color', notesPanel));
     await click(byLabel('Red', byLabel('Note color filter', notesPanel)));
-    const row = noteList.querySelector('.market-note-row')!;
-    assert.equal(noteList.querySelectorAll('.market-note-row').length, 1);
+    const row = noteList.querySelector('.market-note-row:not(.market-note-folder-row)')!;
+    assert.equal(noteList.querySelectorAll('.market-note-row:not(.market-note-folder-row)').length, 1);
     assert.equal(row.lastElementChild?.getAttribute('aria-label'), 'Note options ORBX · Nota de abertura');
     await click(byLabel('Filter by flag color', notesPanel));
     const flagsMenu = byLabel('Note color filter', notesPanel);
@@ -1329,7 +1329,7 @@ describe('painéis de Markets', () => {
     await click(byLabel('Folder options Pesquisa', notesPanel));
     await click(keylessButton('Add to Favorites', byLabel('Folder options', notesPanel)));
     assert.ok(keylessButton('Pesquisa', byLabel('Favorites', notesPanel)));
-    assert.match(byLabel('Note folders', notesPanel).textContent!, /📁Pesquisa/);
+    assert.ok(keylessButton('📁Pesquisa', noteList));
     await createNoteItem(notesPanel, 'New folder');
     await enterValue(byLabel('Note folder name', notesPanel), 'Arquivo');
     await click(keylessButton('Save', byLabel('New note folder', notesPanel)));
@@ -1339,8 +1339,9 @@ describe('painéis de Markets', () => {
     assert.deepEqual([...parent.options].map(item => item.text), ['No folder', 'Arquivo']);
     await enterValue(parent, parent.options[1].value);
     await click(keylessButton('Save', byLabel('Move note folder', notesPanel)));
-    const movedFolder = byLabel('Folder options Pesquisa', notesPanel).closest('.market-note-branch')!;
-    assert.equal(movedFolder.parentElement?.querySelector('button')?.textContent, '📁Arquivo');
+    const movedFolder = byLabel('Folder options Pesquisa', notesPanel).closest<HTMLElement>('.market-note-folder-row')!;
+    assert.equal(movedFolder.previousElementSibling?.querySelector('.market-note-folder-link')?.textContent, '📁Arquivo');
+    assert.equal(movedFolder.style.paddingInlineStart, '9px');
     const fundamentals = byLabel('Metrics', grid);
     await click(byLabel('Company profile', fundamentals));
     assert.match(byLabel('Company information', fundamentals).textContent!, /Clara Mendes/);
@@ -1485,9 +1486,11 @@ describe('painéis de Markets', () => {
     assert.ok(byLabel('Folder options Pesquisa', restoredNotes));
     const archiveOptions = byLabel('Folder options Arquivo', restoredNotes);
     const restoredRow = byLabel('Note options ORBX · Nota de abertura', restoredNotes).closest('.market-note-row')!;
-    await moveWatchElement(restoredRow, archiveOptions.closest('.market-note-row')!, 0, 0);
-    await click(archiveOptions.previousElementSibling!);
-    assert.equal(byLabel('All notes', restoredNotes).querySelectorAll('.market-note-row').length, 1);
+    const archiveRow = archiveOptions.closest('.market-note-folder-row')!;
+    setBox(archiveRow, 220, 24);
+    await moveWatchElement(restoredRow, archiveRow, 30, 12);
+    await click(archiveRow.querySelector('.market-note-folder-link')!);
+    assert.equal(byLabel('All notes', restoredNotes).querySelectorAll('.market-note-row:not(.market-note-folder-row)').length, 1);
     await click(archiveOptions);
     await click(keylessButton('Delete folder', byLabel('Folder options', restoredNotes)));
     await click(keylessButton('Delete', byLabel('Confirm note folder deletion', restoredNotes)));
@@ -1781,6 +1784,47 @@ describe('painéis de Markets', () => {
     assert.equal(saved.querySelectorAll('img').length, 1);
     assert.match(saved.querySelector('img')!.getAttribute('src')!, /^data:image\/png/);
     assert.equal((byLabel('Edit note date', restored) as HTMLInputElement).value, '2001-02-03');
+  });
+
+  it('intercala pastas e notas por criação, salva a ordem manual e mantém itens fixados no topo', async () => {
+    const view = await render(<App />);
+    await click(byLabel('Open pages and dashboards'));
+    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    const notes = byLabel('Notes', byLabel('Panels for Markets'));
+    await createNoteItem(notes, 'New folder');
+    await enterValue(byLabel('Note folder name', notes), 'Research');
+    await click(keylessButton('Save', byLabel('New note folder', notes)));
+    await createNoteItem(notes, 'New general');
+    await enterValue(byLabel('Note title', notes), 'Market recap');
+    await click(keylessButton('All', notes));
+
+    function order(scope: Element) {
+      return [...byLabel('All notes', scope).querySelectorAll('.market-note-link')].map(link => link.querySelector('strong, span:last-child')?.textContent);
+    }
+
+    assert.deepEqual(order(notes), ['Tale of tape', 'Checklist', 'Research', 'Market recap']);
+    const folderPin = byLabel('Pin folder Research', notes);
+    const folder = folderPin.closest('.market-note-row')!;
+    const checklist = byLabel('Note options Checklist', notes).closest('.market-note-row')!;
+    const recap = byLabel('Note options Market recap', notes).closest('.market-note-row')!;
+    setBox(checklist, 220, 32);
+    setBox(folder, 220, 24);
+    await moveWatchElement(folder, checklist, 30, 2);
+    assert.equal(order(notes)[1], 'Research');
+    await moveWatchElement(recap, folder, 30, 2);
+    assert.deepEqual(order(notes).slice(1, 3), ['Market recap', 'Research']);
+    await click(folderPin);
+    await click(byLabel('Pin note Market recap', notes));
+    assert.deepEqual(order(notes).slice(0, 2), ['Market recap', 'Research']);
+
+    await view.unmount();
+    await render(<App />);
+    const restored = byLabel('Notes', byLabel('Panels for Markets'));
+    assert.equal(byLabel('Pin folder Research', restored).getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(order(restored).slice(0, 2), ['Market recap', 'Research']);
+    await click(byLabel('Pin note Market recap', restored));
+    await click(byLabel('Pin folder Research', restored));
+    assert.deepEqual(order(restored).slice(1, 3), ['Market recap', 'Research']);
   });
 
   it('grava várias notas do mesmo ativo, fixa notas e preserva a escolha de tamanho', async () => {

@@ -13,8 +13,17 @@ export type MarketNote = {
   title: string; text: string; html?: string; rightText?: string; rightHtml?: string; favorite?: boolean; folderId?: string;
   createdOn?: string; updatedOn?: string; manualDate?: true; dividerBefore?: boolean; dividerAfter?: boolean; flag?: WatchFlag; twoColumns?: boolean; ticker?: string; pinned?: boolean;
 };
-export type NoteFolder = { id: string; name: string; parentId?: string; favorite?: boolean };
-export type NoteBook = { entries: Record<string, MarketNote>; folders: NoteFolder[] };
+export type NoteFolder = { id: string; name: string; parentId?: string; favorite?: boolean; pinned?: boolean };
+export type NoteItemKey = `note:${string}` | `folder:${string}`;
+export type NoteBook = { entries: Record<string, MarketNote>; folders: NoteFolder[]; order?: NoteItemKey[] };
+
+export function noteItemOrder({ entries, folders, order }: NoteBook): NoteItemKey[] {
+  const keys = new Set<NoteItemKey>([
+    ...Object.keys(entries).map(id => `note:${id}` as const),
+    ...folders.map(({ id }) => `folder:${id}` as const),
+  ]);
+  return [...(order ?? []).filter(key => keys.delete(key)), ...keys];
+}
 
 const exampleNotes: Record<string, MarketNote> = {
   'tale-of-tape': { title: 'Tale of tape', text: 'Review the asset’s trend, volume, and relative strength.', favorite: true },
@@ -48,14 +57,18 @@ export function canMoveNoteFolder(folders: NoteFolder[], id: string, parentId?: 
 
 export function validNoteBook(value: unknown, validDate: (date: string) => boolean, validFlag: (flag: WatchFlag) => boolean): value is NoteBook {
   if (!value || typeof value !== 'object') return false;
-  const { entries, folders } = value as NoteBook;
+  const { entries, folders, order } = value as NoteBook;
   if (!Array.isArray(folders) || folders.length > 100 || !folders.every(folder => folder &&
     typeof folder.id === 'string' && folder.id.length <= 80 && typeof folder.name === 'string' &&
     folder.name.trim().length > 0 && folder.name.length <= 80 &&
     (folder.favorite === undefined || typeof folder.favorite === 'boolean') &&
+    (folder.pinned === undefined || typeof folder.pinned === 'boolean') &&
     (folder.parentId === undefined || typeof folder.parentId === 'string'))) return false;
   const folderIds = new Set(folders.map(folder => folder.id));
-  return folders.length === folderIds.size && folders.every(folder => canMoveNoteFolder(folders, folder.id, folder.parentId)) && !!entries && typeof entries === 'object' && !Array.isArray(entries) &&
+  const validOrder = order === undefined || Array.isArray(order) && order.every(key => typeof key === 'string' &&
+    (key.startsWith('note:') && !!entries && Object.hasOwn(entries, key.slice(5)) || key.startsWith('folder:') && folderIds.has(key.slice(7)))) &&
+    new Set(order).size === order.length;
+  return validOrder && folders.length === folderIds.size && folders.every(folder => canMoveNoteFolder(folders, folder.id, folder.parentId)) && !!entries && typeof entries === 'object' && !Array.isArray(entries) &&
     Object.entries(entries).every(([id, note]) => /^[a-zA-Z0-9.-]{1,80}$/.test(id) && note &&
       typeof note.title === 'string' && note.title.length <= 120 && typeof note.text === 'string' && note.text.length <= 5000 &&
       (note.html === undefined || typeof note.html === 'string' && note.html.length <= MAX_NOTE_HTML_LENGTH) &&

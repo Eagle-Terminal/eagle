@@ -1,13 +1,12 @@
 import { useState } from 'react';
-import type { ReactNode } from 'react';
 import { ActionMenu, MoreActionsButton, contextMenuHandlers } from '../ActionMenu.tsx';
 import type { MenuAnchor } from '../ActionMenu.tsx';
 import { DeleteForm } from '../WorkspaceForms.tsx';
-import type { DropSide, MarketData, WatchFlag, UpdateMarket } from './marketData.ts';
+import type { MarketData, WatchFlag, UpdateMarket } from './marketData.ts';
 import { moveWatchItem, watchLocalDate, WATCH_FLAGS } from './marketData.ts';
 import { normalizeSearch, SearchField } from './SearchField.tsx';
-import { canMoveNoteFolder, isExampleNote, noteTicker, readNoteBook } from './marketNotes.ts';
-import type { MarketNote, NoteBook, NoteFolder } from './marketNotes.ts';
+import { canMoveNoteFolder, isExampleNote, noteItemOrder, noteTicker, readNoteBook } from './marketNotes.ts';
+import type { MarketNote, NoteBook, NoteFolder, NoteItemKey } from './marketNotes.ts';
 import { useWatchDrag } from './watchDrag.ts';
 import { FlagIcon, FlagPalette, PinIcon } from './MarketFlags.tsx';
 import { BulkActions, SelectItem, useMultiSelect } from '../MultiSelect.tsx';
@@ -76,12 +75,19 @@ export function NotesPanel({ data, symbol, selectSymbol, update, draftId }: {
   const activeTicker = activeView === 'current' ? symbol ?? undefined : activeId ? noteTicker(activeId, book.entries[activeId]) : undefined;
   const rangeStart = period ? periodStart(period) : undefined;
   const titleQuery = normalizeSearch(query);
-  const noteRows = entries.filter(([id, note]) => {
+  const noteRows = new Map(entries.filter(([id, note]) => {
     const day = note.updatedOn ?? note.createdOn ?? (isExampleNote(id) ? today : undefined);
     const matchesDate = rangeStart ? day !== undefined && day >= rangeStart && day <= today : !date || day === date;
     return normalizeSearch(nameOf(id, note)).includes(titleQuery) && matchesDate && (!folder || note.folderId === folder) && (!flagFilter || note.flag === flagFilter) &&
       (scope === 'all' || Boolean(noteTicker(id, note)) === (scope === 'asset'));
-  }).sort(([, first], [, second]) => Number(Boolean(second.pinned)) - Number(Boolean(first.pinned)));
+  }));
+  const foldersById = new Map(book.folders.map(item => [item.id, item]));
+  const rows = noteItemOrder(book).flatMap(key => {
+    const isFolder = key.startsWith('folder:');
+    const id = key.slice(isFolder ? 7 : 5);
+    const item = isFolder ? foldersById.get(id) : noteRows.get(id);
+    return item ? [{ key, id, item }] : [];
+  }).sort((first, second) => Number(Boolean(second.item.pinned)) - Number(Boolean(first.item.pinned)));
   const menuFlag = flagMenu?.id ? book.entries[flagMenu.id]?.flag : flagFilter;
   const menuFolder = menu?.kind === 'folder' ? book.folders.find(item => item.id === menu.id) : undefined;
   const menuFavorite = menu?.kind === 'folder' ? menuFolder?.favorite : menu && book.entries[menu.id]?.favorite;
@@ -90,7 +96,9 @@ export function NotesPanel({ data, symbol, selectSymbol, update, draftId }: {
     return update(current => {
       const saved = readNoteBook(current.noteBook, current.notes);
       const next = change(saved);
-      return next === saved ? current : { ...current, notes: {}, noteBook: next };
+      if (next === saved) return current;
+      const order = noteItemOrder({ ...next, order: next.order ?? noteItemOrder(saved) });
+      return { ...current, notes: {}, noteBook: { ...next, order } };
     });
   }
 
@@ -115,13 +123,14 @@ export function NotesPanel({ data, symbol, selectSymbol, update, draftId }: {
     }));
   }
 
-  function moveFolder(id: string, parentId?: string, targetId?: string, side: DropSide = 'after') {
+  function moveFolder(id: string, parentId?: string) {
     return changeBook(current => {
       const item = current.folders.find(candidate => candidate.id === id);
       if (!item || !canMoveNoteFolder(current.folders, id, parentId)) return current;
-      if (!targetId && item.parentId === parentId) return current;
-      const moved = current.folders.map(folder => folder.id === id ? { ...folder, parentId } : folder);
-      return { ...current, folders: moveWatchItem(moved, folder => folder.id, id, targetId, side) };
+      if (item.parentId === parentId) return current;
+      const folders = current.folders.map(folder => folder.id === id ? { ...folder, parentId } : folder);
+      const order = parentId ? moveWatchItem(noteItemOrder(current), key => key, 'folder:' + id, 'folder:' + parentId, 'after') : current.order;
+      return { ...current, folders, order };
     });
   }
 
@@ -170,26 +179,38 @@ export function NotesPanel({ data, symbol, selectSymbol, update, draftId }: {
       onClick={event => setMenu(expanded ? undefined : { id, kind, anchor: event.currentTarget, mode: 'menu' })} />;
   }
 
-  function renderFolders(parentId?: string): ReactNode {
-    return book.folders.filter(item => item.parentId === parentId).map(item => <div key={item.id} className="market-note-branch">
-      <div className="market-note-row market-note-folder-row" {...drag.drag('folder', item.id)}
-        {...drag.drop(`folder:${item.id}`, source => source.kind === 'note' ||
-          source.kind === 'folder' && canMoveNoteFolder(book.folders, source.id, item.id), (source, side) => {
-          if (source.kind === 'note') void changeNote(source.id, { folderId: item.id });
-          else if (side === 'inside') void moveFolder(source.id, item.id);
-          else void moveFolder(source.id, item.parentId, item.id, side);
-        }, 'vertical', (source, event) => {
-          const bounds = event.currentTarget.getBoundingClientRect();
-          const offset = (event.clientY - bounds.top) / bounds.height;
-          return source.kind === 'note' || (offset >= .25 && offset <= .75);
-        })}>
-        {selection.active && <SelectItem label={item.name} checked={selection.ids.has('folder:' + item.id)} onChange={() => selection.toggle('folder:' + item.id)} />}
-        <button type="button" className="market-note-link market-note-folder-link" aria-pressed={folder === item.id}
-          onClick={() => selection.active ? selection.toggle('folder:' + item.id) : setFolder(folder === item.id ? undefined : item.id)}><FolderIcon /><span>{item.name}</span></button>
-        {options('folder', item.id, item.name)}
-      </div>
-      {renderFolders(item.id)}
-    </div>);
+  function dropOnRow(kind: ItemKind, id: string) {
+    const target = kind + ':' + id;
+    return drag.drop(target, source => (source.kind === 'note' || source.kind === 'folder') &&
+      source.kind + ':' + source.id !== target, (source, side) => {
+      if (side === 'inside') {
+        if (source.kind === 'folder') void moveFolder(source.id, id);
+        else void changeNote(source.id, { folderId: id });
+        return;
+      }
+      void changeBook(current => ({
+        ...current, order: moveWatchItem(noteItemOrder(current), key => key, source.kind + ':' + source.id, target, side),
+      }));
+    }, 'vertical', kind === 'folder' ? (source, event) => {
+      if (source.kind === 'folder' && !canMoveNoteFolder(book.folders, source.id, id)) return false;
+      const bounds = event.currentTarget.getBoundingClientRect();
+      const offset = (event.clientY - bounds.top) / bounds.height;
+      return offset >= .25 && offset <= .75;
+    } : undefined);
+  }
+
+  function renderFolder(key: NoteItemKey, item: NoteFolder) {
+    let depth = 0;
+    for (let parent = item.parentId; parent; parent = foldersById.get(parent)?.parentId) depth++;
+    return <div key={key} className="market-note-row market-note-folder-row"
+      style={depth ? { paddingInlineStart: 9 * depth } : undefined} {...drag.drag('folder', item.id)} {...dropOnRow('folder', item.id)}>
+      {selection.active && <SelectItem label={item.name} checked={selection.ids.has(key)} onChange={() => selection.toggle(key)} />}
+      <button type="button" className="market-note-link market-note-folder-link" aria-pressed={folder === item.id}
+        onClick={() => selection.active ? selection.toggle(key) : setFolder(folder === item.id ? undefined : item.id)}><FolderIcon /><span>{item.name}</span></button>
+      <button type="button" className="pin-button" aria-label={'Pin folder ' + item.name} aria-pressed={Boolean(item.pinned)}
+        onClick={() => void changeFolder(item.id, { pinned: !item.pinned })}><PinIcon /></button>
+      {options('folder', item.id, item.name)}
+    </div>;
   }
 
   const selectedNoteIds = entries.filter(([id]) => selection.ids.has('note:' + id)).map(([id]) => id);
@@ -310,17 +331,17 @@ export function NotesPanel({ data, symbol, selectSymbol, update, draftId }: {
         <button type="button" aria-haspopup="menu" aria-expanded={Boolean(creation)}
           onClick={event => setCreation(creation?.mode === 'menu' ? undefined : { mode: 'menu', anchor: event.currentTarget })}>New</button>
       </div>
-      {!!book.folders.length && <div className="market-note-folders" aria-label="Note folders">{renderFolders()}</div>}
       {drag.source && <div className="market-note-drop-root"
         {...drag.drop('note-root', source => source.kind === 'note' || source.kind === 'folder', source => {
           if (source.kind === 'folder') void moveFolder(source.id);
           else void changeNote(source.id, { folderId: undefined });
         }, 'vertical', () => true)}>No folder</div>}
       <div className="market-note-list" aria-label="All notes">
-        {!noteRows.length && <p className="empty-list">No notes.</p>}
-        {noteRows.map(([id, note]) =>
-          <div className="market-note-row" key={id} data-divider-before={note.dividerBefore || undefined}
-            data-divider-after={note.dividerAfter || undefined} {...drag.drag('note', id)}>
+        {rows.map(({ key, id, item }) => {
+          if ('name' in item) return renderFolder(key, item);
+          const note = item;
+          return <div className="market-note-row" key={key} data-divider-before={note.dividerBefore || undefined}
+            data-divider-after={note.dividerAfter || undefined} {...drag.drag('note', id)} {...dropOnRow('note', id)}>
             {selection.active && <SelectItem label={nameOf(id, note)} checked={selection.ids.has('note:' + id)} onChange={() => selection.toggle('note:' + id)} />}
             <button type="button" className="market-note-link" onClick={() => selection.active ? selection.toggle('note:' + id) : openNote(id, true)}>
               <strong>{nameOf(id, note)}</strong><span>{note.text || note.rightText}</span>
@@ -333,7 +354,9 @@ export function NotesPanel({ data, symbol, selectSymbol, update, draftId }: {
             <button type="button" className="pin-button" aria-label={`Pin note ${nameOf(id, note)}`} aria-pressed={Boolean(note.pinned)}
               onClick={() => void changeNote(id, { pinned: !note.pinned })}><PinIcon /></button>
             {options('note', id, nameOf(id, note))}
-          </div>)}
+          </div>;
+        })}
+        {!noteRows.size && <p className="empty-list">No notes.</p>}
       </div>
     </>}
     {activeView === 'current' && !activeId && <p className="empty-list">Select an asset in the Watchlist.</p>}

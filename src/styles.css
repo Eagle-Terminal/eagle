@@ -239,8 +239,6 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-note-scope-options { margin-top: 2px; border-top: 1px solid var(--line); }
 .action-menu .market-flag-palette button[data-flag]:is(:hover, :focus-visible) { color: var(--flag-color); }
 .market-note-flag { display: grid; flex: none; width: 22px; height: 20px; place-items: center; padding: 0; border: 0; color: #7e7e7e; background: transparent; }
-.market-note-folders { flex: none; border-bottom: 1px solid #242424; }
-.market-note-branch > .market-note-branch { padding-left: 9px; }
 .market-note-folder-icon { flex: none; margin-right: 4px; filter: grayscale(1); }
 .market-notes .market-note-folder-link, .market-notes .market-note-folder-link span { color: var(--text-strong, #fff); }
 .market-note-folder-link { align-items: center; gap: 0; }
@@ -250,7 +248,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-notes [data-watch-drop='inside'] { background: var(--gold-dim); }
 .market-note-drop-root { padding: 3px 8px; color: var(--muted); }
 .market-note-list { flex: 1; overflow: hidden auto; scrollbar-width: thin; }
-.market-note-list .market-note-link { flex-direction: column; align-items: flex-start; gap: 1px; }
+.market-note-list .market-note-link:not(.market-note-folder-link) { flex-direction: column; align-items: flex-start; gap: 1px; }
 .market-note-list .market-note-link strong { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .market-note-list .market-note-link span { max-width: 100%; }
 .market-note-row { display: flex; align-items: center; border-bottom: 1px solid #242424; }
