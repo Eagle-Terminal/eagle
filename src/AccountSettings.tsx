@@ -15,11 +15,16 @@ export function ThemeSettings({ appearance = defaultAppearance, dashboard, dashb
     const current = dashboard ?? dashboards.find(item => item.id === MARKETS_DASHBOARD_ID) ?? dashboards[0];
     return current ? [current.id] : [];
   });
-  const [draftTheme, setDraftTheme] = useState<Theme | ''>();
   const selected = dashboards.filter(item => selectedIds.includes(item.id));
   const savedTheme = selected[0]?.theme ?? '';
-  const theme = draftTheme ?? (selected.every(item => (item.theme ?? '') === savedTheme) ? savedTheme : 'mixed');
+  const theme = selected.every(item => (item.theme ?? '') === savedTheme) ? savedTheme : 'mixed';
+  const activePage = dashboard ?? selected[0];
   const update = (changes: Partial<Appearance>) => void apply({ type: 'update-appearance', changes });
+  function applyPageTheme(ids: string[], theme?: Theme) {
+    if (!ids.length) return;
+    onPreview(dashboard && ids.includes(dashboard.id) ? dashboard.id : ids[0]);
+    void apply({ type: 'set-dashboard-themes', ids, theme });
+  }
 
   return <div className="settings-content theme-settings">
     <fieldset className="settings-card">
@@ -30,6 +35,12 @@ export function ThemeSettings({ appearance = defaultAppearance, dashboard, dashb
       }}>
         {themes.map(option => <option key={option} value={option}>{themeNames[option]}</option>)}
       </select></label>
+      {activePage?.theme && <>
+        <p>{activePage.name} uses {themeNames[activePage.theme]}.</p>
+        <button type="button" className="settings-button" onClick={() => applyPageTheme([activePage.id])}>
+          Use default for {activePage.name}
+        </button>
+      </>}
     </fieldset>
 
     <fieldset className="settings-card">
@@ -42,35 +53,25 @@ export function ThemeSettings({ appearance = defaultAppearance, dashboard, dashb
 
     <fieldset className="settings-card theme-pages">
       <legend>Theme by page</legend>
-      <form className="theme-pages-form" onSubmit={async event => {
-        event.preventDefault();
-        if (!selected.length || theme === 'mixed') return;
-        await apply({ type: 'set-dashboard-themes', ids: selected.map(item => item.id), theme: theme || undefined });
-        setDraftTheme(undefined);
-        onPreview(selected[0].id);
-      }}>
+      <div className="theme-pages-form">
         <div className="theme-pages-list" role="group" aria-label="Pages">
           {dashboards.map(item => <label key={item.id}>
             <input type="checkbox" checked={selectedIds.includes(item.id)} onChange={event => {
               const checked = event.target.checked;
               setSelectedIds(current => checked ? [...current, item.id] : current.filter(id => id !== item.id));
-              setDraftTheme(undefined);
             }} />
             <span>{item.name}{item.folderName && item.folderName !== item.name ? ' · ' + item.folderName : ''}</span>
-            <small>{item.theme ? themeNames[item.theme] : 'Default'}</small>
+            <small>{item.theme ? themeNames[item.theme] : 'Default (' + themeNames[appearance.theme] + ')'}</small>
           </label>)}
           {!dashboards.length && <p>No dashboards yet.</p>}
         </div>
-        <div className="theme-pages-controls">
-          <label>Page theme<select value={theme} disabled={!selected.length}
-            onChange={event => setDraftTheme(event.target.value as Theme | '')}>
+        <label>Page theme<select value={theme} disabled={!selected.length}
+            onChange={event => applyPageTheme(selected.map(item => item.id), (event.target.value || undefined) as Theme | undefined)}>
             <option value="mixed" disabled>Choose a theme</option>
             <option value="">Use default ({themeNames[appearance.theme]})</option>
             {themes.map(option => <option key={option} value={option}>{themeNames[option]}</option>)}
-          </select></label>
-          <button type="submit" className="settings-button" disabled={!selected.length || theme === 'mixed'}>Apply theme</button>
-        </div>
-      </form>
+        </select></label>
+      </div>
     </fieldset>
 
     <MarketColor title="Gains" value={appearance.positive} onChange={positive => update({ positive })} />

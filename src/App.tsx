@@ -123,7 +123,7 @@ export function App() {
 
   function showSettings(section: SettingsSection) {
     setSettings(section);
-    setThemePreviewId(undefined);
+    setThemePreviewId(section === 'themes' ? dashboard?.id : undefined);
     setOpen(false);
     setCatalogAnchor(null);
   }

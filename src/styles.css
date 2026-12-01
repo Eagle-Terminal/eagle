@@ -666,8 +666,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .theme-pages-list label { display: flex; align-items: center; gap: 7px; padding: 5px 7px; }
 .theme-pages-list label + label { border-top: 1px solid var(--line); }
 .theme-pages-list label span { min-width: 0; overflow-wrap: anywhere; }
-.theme-pages-list small { flex: none; margin-inline-start: auto; color: var(--muted); }
-.theme-pages-controls { display: grid; gap: 8px; }
+.theme-pages-list small { flex: 0 1 auto; margin-inline-start: auto; color: var(--muted); text-align: right; }
 .settings-color-picker { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; }
 .action-menu:has(.settings-palette) { width: 252px; }
 .settings-palette { display: grid; gap: 10px; padding: 7px; }

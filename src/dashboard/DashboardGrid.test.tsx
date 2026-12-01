@@ -184,7 +184,6 @@ describe('grade do dashboard no Eagle', () => {
     await enterValue(defaultTheme, 'dark');
     const pages = theme.querySelector('.theme-pages')!;
     await enterValue(pages.querySelector('select')!, 'light');
-    await click(keylessButton('Apply theme', pages));
     assert.equal(document.documentElement.dataset.theme, 'light');
     assert.ok(document.querySelector('.brand-wordmark-sunset'));
     await click(keylessButton('Markets', byLabel('Main navigation')));
@@ -195,7 +194,6 @@ describe('grade do dashboard no Eagle', () => {
     const homeChoice = [...byLabel('Pages', colors).querySelectorAll('label')].find(label => label.textContent?.startsWith('Home'))!;
     await click(homeChoice.querySelector('input')!);
     await enterValue(pageTheme, 'golden-hour');
-    await click(keylessButton('Apply theme', colors));
     assert.equal(document.documentElement.dataset.theme, 'golden-hour');
     const saved = JSON.parse(localStorage.getItem(storageKey)!) as Workspace;
     assert.equal(saved.folders.find(folder => folder.name === 'Home')?.dashboards[0].theme, 'golden-hour');
@@ -230,6 +228,17 @@ describe('grade do dashboard no Eagle', () => {
     assert.equal(document.documentElement.dataset.theme, 'golden-hour');
     assert.equal(document.documentElement.style.getPropertyValue('--market-positive'), '#abbc69');
     assert.equal(document.documentElement.style.getPropertyValue('--market-negative'), '#e86c4d');
+    const restoredThemes = await openSection('Themes');
+    const restoredPageTheme = restoredThemes.querySelector<HTMLSelectElement>('.theme-pages select')!;
+    await enterValue(restoredPageTheme, 'dark');
+    assert.equal(document.documentElement.dataset.theme, 'dark');
+    await enterValue(restoredPageTheme, 'golden-hour');
+    await enterValue(restoredThemes.querySelector('select')!, 'dark');
+    assert.equal(restoredPageTheme.value, 'golden-hour');
+    await click(keylessButton('Use default for Markets', restoredThemes));
+    assert.equal(restoredPageTheme.value, '');
+    await click(keylessButton('Markets', byLabel('Main navigation')));
+    assert.equal(document.documentElement.dataset.theme, 'dark');
     const restored = await openSection('Profile');
     assert.equal(restored.querySelector<HTMLInputElement>('input[type="email"]')?.value, 'jane@example.com');
     assert.equal(restored.querySelector<HTMLInputElement>('input[type="text"]')?.value, 'Jane Doe');
