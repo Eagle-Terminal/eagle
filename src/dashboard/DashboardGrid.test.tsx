@@ -194,10 +194,13 @@ describe('grade do dashboard no Eagle', () => {
     await enterValue(options[0], 'light');
     assert.equal(options[2].value, 'golden-hour');
     await enterValue(options[3], '1.15');
-    await click(byLabel('Gains · Blue · shade 2', document.querySelector('section[aria-label="Themes"]')!));
+    const colors = document.querySelector('section[aria-label="Themes"]')!;
+    await click(byLabel('Gains · Golden Hour Green · shade 2', colors));
+    await click(byLabel('Losses · Golden Hour Red · shade 2', colors));
     assert.equal(document.documentElement.dataset.theme, 'light');
     assert.equal(document.documentElement.style.getPropertyValue('--dashboard-scale'), '1.15');
-    assert.match(document.documentElement.style.getPropertyValue('--market-positive'), /#438cf1/);
+    assert.match(document.documentElement.style.getPropertyValue('--market-positive'), /#abbc69/);
+    assert.match(document.documentElement.style.getPropertyValue('--market-negative'), /#e86c4d/);
     const profile = await openSection('Profile');
     await enterValue(profile.querySelector('input[type="text"]')!, 'Jane Doe');
     await enterValue(profile.querySelector('input[type="email"]')!, 'jane@example.com');
@@ -208,6 +211,8 @@ describe('grade do dashboard no Eagle', () => {
     await view.unmount();
     await render(<App />);
     assert.equal(document.documentElement.dataset.theme, 'golden-hour');
+    assert.equal(document.documentElement.style.getPropertyValue('--market-positive'), '#abbc69');
+    assert.equal(document.documentElement.style.getPropertyValue('--market-negative'), '#e86c4d');
     const restored = await openSection('Profile');
     assert.equal(restored.querySelector<HTMLInputElement>('input[type="email"]')?.value, 'jane@example.com');
     assert.equal(restored.querySelector<HTMLInputElement>('input[type="text"]')?.value, 'Jane Doe');

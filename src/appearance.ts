@@ -7,6 +7,8 @@ export const marketPalettes = {
   Blue: ['#8bbaff', '#438cf1', '#245cb2'],
   Purple: ['#c5a5ff', '#a573ec', '#7746b2'],
   Orange: ['#ffc57d', '#ed8b2e', '#a85b1a'],
+  'Golden Hour Green': ['#cbd98c', '#abbc69', '#8c9f49'],
+  'Golden Hour Red': ['#f48a70', '#e86c4d', '#cb503b'],
 } as const;
 export type DirectionColor = { color: string; bright: boolean };
 export type Appearance = {
