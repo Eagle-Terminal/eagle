@@ -7,6 +7,7 @@ import { contextMenuHandlers } from './ActionMenu.tsx';
 import { FlagPalettePreferences } from './dashboard/MarketFlags.tsx';
 import { DashboardGrid } from './dashboard/DashboardGrid.tsx';
 import { MagnifierLens } from './dashboard/MagnifierLens.tsx';
+import type { MagnifierPoint } from './dashboard/MagnifierLens.tsx';
 import { ToolbarWidgetContext } from './dashboard/ToolbarWidgets.tsx';
 import { DEFAULT_WIDGETS } from './dashboard/widgetPreferences.ts';
 import type { WidgetPreferences } from './dashboard/widgetPreferences.ts';
@@ -27,8 +28,7 @@ function movementColor({ color, bright }: DirectionColor, theme: Theme) {
 
 export function App() {
   const { state, apply: applyWorkspace, warning } = useWorkspace();
-  const [magnified, setMagnified] = useState(false);
-  const workspace = useRef<HTMLElement>(null);
+  const [magnifierOrigin, setMagnifierOrigin] = useState<MagnifierPoint>();
   const [fullScreen, setFullScreen] = useState(() => Boolean(document.fullscreenElement));
   const [fullScreenError, setFullScreenError] = useState(false);
   const widgets = state.toolbarWidgets ?? DEFAULT_WIDGETS;
@@ -48,7 +48,7 @@ export function App() {
   }
 
   function saveWidgets(changes: Partial<WidgetPreferences>) {
-    if (changes.magnifier === false) setMagnified(false);
+    if (changes.magnifier === false) setMagnifierOrigin(undefined);
     if (changes.fullScreen === false && document.fullscreenElement) toggleFullScreen();
     void applyWorkspace({ type: 'set-toolbar-widgets', changes });
   }
@@ -180,7 +180,8 @@ export function App() {
   }
 
   return <ToolbarWidgetContext.Provider value={{ settings: widgets, save: saveWidgets,
-    magnified: widgets.magnifier && magnified, toggleMagnifier: () => setMagnified(active => !active),
+    magnified: widgets.magnifier && magnifierOrigin !== undefined,
+    toggleMagnifier: origin => setMagnifierOrigin(active => active ? undefined : origin),
     fullScreen, toggleFullScreen, fullScreenAvailable }}><FlagPalettePreferences.Provider value={{
     favorites: state.favoriteFlags,
     toggleFavorite: flag => void applyWorkspace({ type: 'toggle-favorite-flag', flag }),
@@ -194,7 +195,7 @@ export function App() {
             else brandMenu?.onKeyDown?.(event);
           }}>
           <img src="/assets/eagle.png" className="brand-eagle" alt="" />
-          {theme !== 'dark' ? <span className="brand-wordmark brand-wordmark-sunset" role="img" aria-label="EAGLE" />
+          {theme === 'golden-hour' ? <span className="brand-wordmark brand-wordmark-sunset" role="img" aria-label="EAGLE" />
             : <img src="/assets/eagle-wordmark.svg" className="brand-wordmark" alt="EAGLE" />}
           <svg ref={arrow} className="brand-arrow" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
             <path d="M3.6 3.75 6 7.85 8.4 3.75" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
@@ -207,7 +208,7 @@ export function App() {
       {showTicker && <MarketTicker key={dashboard.id} dashboard={dashboard} dashboards={allItems}
         onChange={changes => void apply({ type: 'set-dashboard-ticker', id: dashboard.id, folderId: dashboard.folderId, changes })} />}
     </header>
-    <main ref={workspace} className="workspace" aria-busy={navigationLoading || undefined} aria-label={settings ? 'Settings' : dashboard ? `Page ${dashboard.name}` : 'Eagle'}>
+    <main className="workspace" aria-busy={navigationLoading || undefined} aria-label={settings ? 'Settings' : dashboard ? `Page ${dashboard.name}` : 'Eagle'}>
       {settings && <SettingsPage section={settings} select={showSettings} apply={apply} profile={state.profile}
         appearance={appearance} dashboard={dashboard} dashboards={allItems} onThemePreview={setThemePreviewId} />}
       {hasPanelGrid && <DashboardGrid key={dashboard.id} dashboard={dashboard} apply={apply}
@@ -217,7 +218,6 @@ export function App() {
     {navigationLoading && <div className="eagle-loading" role="status" aria-label="Loading Eagle">
       <img src="/assets/eagle.png" alt="" />
     </div>}
-    {widgets.magnifier && magnified && <MagnifierLens workspace={workspace} zoom={widgets.zoom} />}
     {fullScreenError && <div className="storage-warning" role="alert">The browser could not enter or exit full screen.</div>}
     {warning && <div className="storage-warning" role="alert">{warning}</div>}
     {open && <WorkspaceMenu state={state} allItems={allItems} apply={apply} panel={panel} brand={brand} arrow={arrow} onOpenDashboards={ids => {
@@ -226,5 +226,6 @@ export function App() {
       if (ids[0]) void apply({ type: 'select-dashboard', id: ids[0] });
     }} />}
     {menuRequest && <NavigationActionMenu request={menuRequest} menuRef={menu} onClose={closeActionMenu} onAction={action => runMenuAction(menuRequest, action)} />}
+    {widgets.magnifier && magnifierOrigin && <MagnifierLens origin={magnifierOrigin} zoom={widgets.zoom} />}
   </FlagPalettePreferences.Provider></ToolbarWidgetContext.Provider>;
 }

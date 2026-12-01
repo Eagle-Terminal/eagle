@@ -199,7 +199,8 @@ describe('grade do dashboard no Eagle', () => {
     const pages = theme.querySelector('.theme-pages')!;
     await enterValue(pages.querySelector('select')!, 'light');
     assert.equal(document.documentElement.dataset.theme, 'light');
-    assert.ok(document.querySelector('.brand-wordmark-sunset'));
+    assert.ok(document.querySelector('img.brand-wordmark'));
+    assert.equal(document.querySelector('.brand-wordmark-sunset'), null);
     await click(keylessButton('Markets', byLabel('Main navigation')));
     assert.ok(byLabel('Panels for Markets'));
     assert.equal(document.documentElement.dataset.theme, 'light');
@@ -316,12 +317,26 @@ describe('grade do dashboard no Eagle', () => {
     const workspace = document.querySelector('main')!;
     const lens = document.querySelector<HTMLDivElement>('.magnifier-lens')!;
     assert.equal(lens.dataset.magnification, '1.75');
-    assert.ok(lens.hidden);
-    setBox(workspace, 900, 600);
+    assert.equal(lens.hidden, false);
+    setBox(lens.parentElement!, 900, 600);
+    Object.defineProperties(lens, {
+      clientWidth: { value: 152 }, clientHeight: { value: 152 },
+      offsetWidth: { value: 156 }, offsetHeight: { value: 156 },
+    });
     await dispatch(workspace, new window.MouseEvent('pointermove', { bubbles: true, clientX: 220, clientY: 200 }));
     await new Promise(resolve => window.requestAnimationFrame(resolve));
     assert.equal(lens.hidden, false);
-    assert.match(lens.querySelector<HTMLElement>('.magnifier-mirror')?.style.transform ?? '', /scale\(1\.75\)/);
+    const mirror = lens.querySelector<HTMLElement>('.magnifier-mirror')!;
+    assert.equal(lens.style.left, '142px');
+    assert.equal(lens.style.top, '122px');
+    assert.equal(mirror.style.transform, 'translate(-309px, -274px) scale(1.75)');
+    const header = toolbar.closest('header')!;
+    await dispatch(header, new window.MouseEvent('pointermove', { bubbles: true, clientX: 40, clientY: 19 }));
+    await new Promise(resolve => window.requestAnimationFrame(resolve));
+    assert.equal(lens.style.left, '-38px');
+    assert.equal(lens.style.top, '-59px');
+    assert.equal(lens.hidden, false);
+    assert.ok(mirror.querySelector('.site-header'));
     assert.equal(workspace.style.getPropertyValue('zoom'), '');
     const saved: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
     assert.equal(saved.toolbarWidgets?.magnifier, true);

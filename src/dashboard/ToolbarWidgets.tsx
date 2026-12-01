@@ -1,3 +1,4 @@
+import type { MagnifierPoint } from './MagnifierLens.tsx';
 import { createContext, useContext, useId, useState } from 'react';
 import { ActionMenu, MoreActionsButton, SettingsIcon, contextMenuHandlers } from '../ActionMenu.tsx';
 import type { MenuAnchor } from '../ActionMenu.tsx';
@@ -8,7 +9,7 @@ import type { WidgetPreferences } from './widgetPreferences.ts';
 export const ToolbarWidgetContext = createContext({
   settings: DEFAULT_WIDGETS,
   save: (_changes: Partial<WidgetPreferences>) => {},
-  magnified: false, toggleMagnifier: () => {},
+  magnified: false, toggleMagnifier: (_origin: MagnifierPoint) => {},
   fullScreen: false, toggleFullScreen: () => {},
   fullScreenAvailable: false,
 });
@@ -101,7 +102,11 @@ export function MarketStatusWidget({ now, openMenu }: { now: Date; openMenu: Ope
 export function ToolbarMagnifier({ openMenu }: { openMenu: OpenWidgetMenu }) {
   const { settings, magnified, toggleMagnifier } = useContext(ToolbarWidgetContext);
   return <button type="button" className="topbar-tool widget-magnifier" aria-label="Magnifier" aria-pressed={magnified}
-    title={'Magnifier · ' + settings.zoom + '×'} onClick={toggleMagnifier}
+    title={'Magnifier · ' + settings.zoom + '×'} onClick={event => {
+      const bounds = event.currentTarget.getBoundingClientRect();
+      toggleMagnifier(event.detail ? { x: event.clientX, y: event.clientY } :
+        { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 });
+    }}
     {...contextMenuHandlers(anchor => openMenu('magnifier', anchor))}>
     <svg viewBox="2.5 2.5 15 15" width="21" height="21" aria-hidden="true"><circle cx="8.5" cy="8.5" r="4.5" /><path d="m12 12 4 4M6.5 8.5h4m-2-2v4" /></svg>
   </button>;
