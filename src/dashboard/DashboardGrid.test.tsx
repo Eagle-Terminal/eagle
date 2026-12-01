@@ -951,13 +951,13 @@ describe('painéis de Markets', () => {
     await click(keylessButton('Customize', metrics));
     const customize = byLabel('Customize Metrics', metrics);
     const options = byLabel('Metrics selection options', customize);
-    await click(options);
-    const optionsMenu = customize.querySelector('[role="menu"][aria-label="Metrics selection options"]')!;
-    await click(keylessButton('Templates by asset class', optionsMenu));
+    const classes = keylessButton('By asset class ▸', byLabel('Metrics templates', customize));
+    await click(classes);
     const classMenu = byLabel('Templates by asset class', customize);
     assert.equal((byLabel('Template asset class', classMenu) as HTMLSelectElement).value, 'Currencies');
-    await enterValue(byLabel('Default template for asset class', classMenu), 'fx-template');
-    await key(classMenu, 'Escape');
+    await enterValue(byLabel('Default template for asset class', classMenu), 'profile:fx-template');
+    assert.equal(classMenu.querySelector('[aria-label="Current asset class"]'), null);
+    await click(classes);
     assert.doesNotMatch(metrics.querySelector('.market-metrics')!.textContent!, /Composite Rating/);
     await click(options);
     await click(keylessButton('Select', customize.querySelector('[role="menu"][aria-label="Metrics selection options"]')!));

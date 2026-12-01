@@ -5,8 +5,8 @@ import type { CompanyData, MarketData, UpdateMarket } from './marketData.ts';
 import { previewFundamentals, previewQuarters, previewStock } from './marketPreview.ts';
 import { filterMetricGroups, METRIC_GROUPS, MetricGroup } from './MetricGroups.tsx';
 import { MetricsProfiles } from './MetricsProfiles.tsx';
-import { activeMetricsTemplate, assetClasses, changeMetricsPreferences, metricsAssetClass, metricsPreferences } from './metricsProfilePreferences.ts';
-import type { AssetClass, MetricsPreferences } from './metricsProfilePreferences.ts';
+import { activeMetricsTemplate, changeMetricsPreferences, metricsPreferences } from './metricsProfilePreferences.ts';
+import type { MetricsPreferences } from './metricsProfilePreferences.ts';
 import { normalizeSearch, SearchField } from './SearchField.tsx';
 
 const metrics = [
@@ -29,13 +29,11 @@ function GrowthCell({ change }: { change?: number }) {
 }
 
 export function MetricsPanel({ symbol, data, update }: { symbol: string | null; data: MarketData; update: UpdateMarket }) {
-  const category = metricsAssetClass(data, symbol);
   const [manualTemplate, setManualTemplate] = useState<{ symbol: string | null; id?: string }>();
   const selected = manualTemplate?.symbol === symbol && (manualTemplate.id === undefined || data.metricsProfiles?.some(item => item.id === manualTemplate.id))
     ? manualTemplate.id : activeMetricsTemplate(data, symbol);
   const selection = useMultiSelect();
-  const [options, setOptions] = useState<{ anchor: HTMLButtonElement; templates?: boolean }>();
-  const [templateClass, setTemplateClass] = useState<AssetClass>('Stocks');
+  const [options, setOptions] = useState<HTMLButtonElement>();
   const { hiddenFundamentals = [], closedMetricGroups = [], metricsAnnual: annual = false } = metricsPreferences(data, selected);
   const company = symbol ? data.companies?.[symbol] : undefined;
   function editPreferences(change: (preferences: MetricsPreferences) => MetricsPreferences) {
@@ -62,6 +60,7 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
           setQuery('');
           setResultsOpen(false);
           selection.exit();
+          setOptions(undefined);
           setCustomize(customize ? null : { anchor, maxHeight: Math.max(36, Math.round(panelHeight / 2)) });
         }}>Customize</button>
       <CompanyProfile key={symbol} symbol={symbol} company={company} />
@@ -69,42 +68,10 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
     {customize && <ActionMenu anchor={customize.anchor} maxHeight={customize.maxHeight} label="Customize Metrics" onClose={() => setCustomize(null)}
       pinnedHeader={<SearchField label="Search metrics" placeholder="Search" value={query} onChange={setQuery}>
         <MoreActionsButton label="Metrics selection options" expanded={Boolean(options)} onClick={event =>
-          setOptions(options ? undefined : { anchor: event.currentTarget })} />
+          setOptions(options ? undefined : event.currentTarget)} />
       </SearchField>}>
-      {options && <ActionMenu anchor={options.anchor} alignEnd dialog={options.templates} label={options.templates ? 'Templates by asset class' : 'Metrics selection options'} onClose={() => setOptions(undefined)}>
-        {!options.templates ? <>
-          <button type="button" role="menuitem" tabIndex={-1} onClick={() => { selection.start(); setOptions(undefined); }}>Select</button>
-          <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setTemplateClass(category ?? 'Stocks'); setOptions({ ...options, templates: true }); }}>Templates by asset class</button>
-        </> : <div className="market-popup-editor">
-          {symbol && <label>Asset class · {symbol}<select aria-label="Current asset class" value={category ?? ''} onChange={event => {
-            const value = event.target.value as AssetClass | '';
-            setManualTemplate(undefined);
-            if (value) setTemplateClass(value);
-            void update(current => {
-              const assetClasses = { ...current.assetClasses };
-              if (value) assetClasses[symbol] = value;
-              else delete assetClasses[symbol];
-              return { ...current, assetClasses };
-            });
-          }}><option value="">Unclassified</option>{assetClasses.map(item => <option key={item}>{item}</option>)}</select></label>}
-          <label>Market<select aria-label="Template asset class" value={templateClass} onChange={event => setTemplateClass(event.target.value as AssetClass)}>
-            {assetClasses.map(item => <option key={item}>{item}</option>)}
-          </select></label>
-          <label>Template<select aria-label="Default template for asset class"
-            value={data.metricsClassTemplates?.[templateClass] === null ? 'default' : data.metricsClassTemplates?.[templateClass] ?? ''}
-            onChange={event => {
-              const value = event.target.value;
-              setManualTemplate(undefined);
-              void update(current => {
-                const metricsClassTemplates = { ...current.metricsClassTemplates };
-                if (value) metricsClassTemplates[templateClass] = value === 'default' ? null : value;
-                else delete metricsClassTemplates[templateClass];
-                return { ...current, metricsClassTemplates };
-              });
-            }}><option value="">Use active template</option><option value="default">Default</option>
-            {data.metricsProfiles?.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select></label>
-        </div>}
+      {options && <ActionMenu anchor={options} alignEnd label="Metrics selection options" onClose={() => setOptions(undefined)}>
+        <button type="button" role="menuitem" tabIndex={-1} onClick={() => { selection.start(); setOptions(undefined); }}>Select</button>
       </ActionMenu>}
       {selection.active && <BulkActions count={selection.ids.size} onExit={selection.exit} actions={(['Show', 'Hide'] as const).map(label => ({
         label, run: () => {
@@ -116,8 +83,8 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
           selection.exit();
         },
       }))} />}
-      {!search && !selection.active && <MetricsProfiles data={data} update={update} metricLabels={allMetricLabels} selected={selected}
-        onChoose={id => setManualTemplate({ symbol, id })} />}
+      {!search && !selection.active && <MetricsProfiles data={data} update={update} metricLabels={allMetricLabels} selected={selected} symbol={symbol}
+        onChoose={id => setManualTemplate({ symbol, id })} onClassChange={() => setManualTemplate(undefined)} />}
       {!shownGroups.length && <p className="empty-list">No metrics found.</p>}
       {shownGroups.map(({ name, fields }) => {
         const expanded = Boolean(search) || !closedMetricGroups.includes(name);

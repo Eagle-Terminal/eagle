@@ -135,6 +135,7 @@ export function ActionMenu({ anchor, point, alignEnd, menuRef, label, onClose, c
       return;
     }
     if (dialog || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    if (event.target instanceof view.HTMLSelectElement) return;
     if (event.target instanceof view.HTMLInputElement && (event.key === 'Home' || event.key === 'End')) return;
     event.preventDefault();
     const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>(menuButtons)];
