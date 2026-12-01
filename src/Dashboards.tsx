@@ -1,13 +1,16 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
+import { BulkActions, SelectItem, useMultiSelect } from './MultiSelect.tsx';
+import type { BulkAction } from './MultiSelect.tsx';
 import { FlagIcon, FlagPalette, PinIcon } from './dashboard/MarketFlags.tsx';
 import { ActionMenu, MoreActionsButton } from './ActionMenu.tsx';
 import { DeleteForm, NameForm } from './WorkspaceForms.tsx';
-import { dashboardIsPinned, hasName, isFixedDashboard } from './workspace.ts';
+import { allDashboards, dashboardIsPinned, hasName, isFixedDashboard } from './workspace.ts';
 import type { Folder, LocatedDashboard, Workspace } from './workspace.ts';
 import type { ApplyAction } from './useWorkspace.ts';
 
 const dashboardActions = [
+  { id: 'select', label: 'Select', icon: 'M3 3h12v12H3zm2 6 2 2 5-5' },
   { id: 'separator', label: 'Add separator', icon: 'M3 5h12M3 9h8M3 13h5m4-1h4m-2-2v4' },
   { id: 'edit', label: 'Edit', icon: 'm3 11-1 4 4-1L15 5l-3-3zM10.5 3.5l3 3' },
   { id: 'move', label: 'Move to…', icon: 'M2 4h5l2 2h7v8H2zM6 10h6m-2-2 2 2-2 2' },
@@ -15,13 +18,13 @@ const dashboardActions = [
   { id: 'delete', label: 'Delete', icon: 'M3 5h12M6 5V3h6v2M4 5l1 10h8l1-10M7 8v4m4-4v4' },
 ] as const;
 type MenuAction = typeof dashboardActions[number]['id'];
-type DashboardControl = { id: string; action: 'menu' | Exclude<MenuAction, 'separator'>; anchor: HTMLButtonElement };
+type DashboardControl = { id: string; action: 'menu' | Exclude<MenuAction, 'select' | 'separator'>; anchor: HTMLButtonElement };
 
 function DashboardMenu({ item, anchor, onClose, onAction }: {
   item: LocatedDashboard; anchor: HTMLButtonElement; onClose: () => void; onAction: (action: MenuAction) => void;
 }) {
   return <ActionMenu anchor={anchor} alignEnd label={`Actions for ${item.name}`} onClose={onClose}>
-    {dashboardActions.filter(action => action.id === 'copy' || !isFixedDashboard(item.id)).map(({ id, label, icon }) => <button key={id} type="button" role="menuitem" tabIndex={-1}
+    {dashboardActions.filter(action => action.id === 'copy' || action.id === 'select' || !isFixedDashboard(item.id)).map(({ id, label, icon }) => <button key={id} type="button" role="menuitem" tabIndex={-1}
       className={id === 'delete' ? 'menu-delete' : undefined} onClick={() => onAction(id)}>
       <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d={icon} /></svg>
       {id === 'separator' && item.separatorAfter ? 'Remove separator' : label}
@@ -70,16 +73,44 @@ function TransferDashboardForm({ item, state, apply, onClose, action }: {
   </form>;
 }
 
-function DashboardList({ state, dashboards, apply, sectionButton }: {
+function DashboardList({ state, dashboards, apply, sectionButton, onOpenDashboards }: {
   state: Workspace; dashboards: LocatedDashboard[]; apply: ApplyAction; sectionButton: RefObject<HTMLButtonElement | null>;
+  onOpenDashboards: (ids: string[]) => void;
 }) {
+  const selection = useMultiSelect();
   const [control, setControl] = useState<DashboardControl | null>(null);
   const [flagMenu, setFlagMenu] = useState<{ id: string; anchor: HTMLButtonElement }>();
   const closeMenu = useCallback(() => setControl(current => current?.action === 'menu' ? null : current), []);
 
   const scopeFor = (item: LocatedDashboard) => state.activeFolderId !== null && state.activeFolderId === item.folderId ? 'folder' : 'general';
   const ordered = [...dashboards].sort((a, b) => Number(dashboardIsPinned(b, scopeFor(b))) - Number(dashboardIsPinned(a, scopeFor(a))));
-  return ordered.map(item => {
+  const picked = allDashboards(state).filter(item => selection.ids.has(item.id));
+  const editable = picked.filter(item => !isFixedDashboard(item.id));
+  const destinations = [{ id: null, name: 'No folder', dashboards: state.looseDashboards }, ...state.folders];
+  const moveDestinations = destinations.filter(destination => editable.length > 0 && editable.every(item =>
+    item.folderId !== destination.id && !hasName(destination.dashboards, item.name)) &&
+    new Set(editable.map(item => item.name.toLowerCase())).size === editable.length);
+  const bulkActions: BulkAction[] = [
+    { label: 'Open', run: () => { onOpenDashboards(picked.map(item => item.id)); selection.exit(); } },
+    { label: 'Copy to', destinations: destinations.map(item => ({ id: item.id, label: item.name })), run: id => {
+      void apply({ type: 'batch-dashboards', actions: picked.map(item => ({
+        type: 'copy-dashboard', id: item.id, folderId: item.folderId, destinationId: id ?? null, copyId: crypto.randomUUID(),
+      })) }); selection.exit();
+    } },
+    { label: 'Move to', destinations: moveDestinations.map(item => ({ id: item.id, label: item.name })), run: id => {
+      void apply({ type: 'batch-dashboards', actions: editable.map(item => ({
+        type: 'move-dashboard', id: item.id, folderId: item.folderId, destinationId: id ?? null,
+      })) }); selection.exit();
+    } },
+    ...(editable.length ? [{ label: 'Delete', confirm: true, run: () => {
+      void apply({ type: 'batch-dashboards', actions: editable.map(item => ({ type: 'delete-dashboard', id: item.id, folderId: item.folderId })) });
+      selection.exit();
+    } }] : []),
+  ];
+  return <>
+    {selection.active && <BulkActions count={picked.length} actions={bulkActions} onExit={selection.exit}
+      share={JSON.stringify(picked.map(({ name, folderName, panels, preferences, theme }) => ({ name, folderName, panels, preferences, theme })), null, 2)} />}
+    {ordered.map(item => {
     const current = state.activeDashboardId === item.id;
     const target = { folderId: item.folderId, id: item.id };
     const scope = scopeFor(item);
@@ -96,8 +127,9 @@ function DashboardList({ state, dashboards, apply, sectionButton }: {
 
     return <Fragment key={item.id}>
       <div className="dashboard-row">
+        {selection.active && <SelectItem label={item.name} checked={selection.ids.has(item.id)} onChange={() => selection.toggle(item.id)} />}
         <button type="button" className="dashboard-link" title={item.folderName ? `${item.name} · ${item.folderName}` : item.name}
-          aria-current={current ? 'page' : undefined} onClick={() => apply({ type: 'select-dashboard', id: item.id })}>{item.name}</button>
+          aria-current={current ? 'page' : undefined} onClick={() => selection.active ? selection.toggle(item.id) : apply({ type: 'select-dashboard', id: item.id })}>{item.name}</button>
         <button type="button" className="market-flag-button dashboard-flag-button" data-flag={item.flag}
           aria-label={'Flag ' + item.name} aria-haspopup="menu" aria-expanded={flagOpen}
           onClick={event => setFlagMenu(flagOpen ? undefined : { id: item.id, anchor: event.currentTarget })}><FlagIcon /></button>
@@ -119,7 +151,10 @@ function DashboardList({ state, dashboards, apply, sectionButton }: {
         }}>Clear color</button>}
       </ActionMenu>}
       {menuOpen && <DashboardMenu item={item} anchor={active.anchor} onClose={closeMenu} onAction={action => {
-        if (action === 'separator') {
+        if (action === 'select') {
+          selection.start(item.id);
+          closeMenu();
+        } else if (action === 'separator') {
           closeMenu();
           void apply({ type: 'toggle-dashboard-separator', ...target });
           active.anchor.focus();
@@ -136,13 +171,15 @@ function DashboardList({ state, dashboards, apply, sectionButton }: {
       </DeleteForm>}
       {item.separatorAfter && <div className="dashboard-separator" role="separator" />}
     </Fragment>;
-  });
+    })}
+  </>;
 }
 
 const visibleDashboardRows = 15;
 
-export function DashboardSection({ state, folder, dashboards, searching, creating, apply, onToggleCreate, onFinishCreate, onLeaveFolder }: {
+export function DashboardSection({ state, folder, dashboards, searching, creating, apply, onToggleCreate, onFinishCreate, onLeaveFolder, onOpenDashboards }: {
   state: Workspace; folder: Folder | undefined; dashboards: LocatedDashboard[]; searching: boolean; creating: boolean; apply: ApplyAction;
+  onOpenDashboards: (ids: string[]) => void;
   onToggleCreate: () => void; onFinishCreate: (saved: boolean) => void; onLeaveFolder: () => void;
 }) {
   const plus = useRef<HTMLButtonElement>(null);
@@ -159,7 +196,7 @@ export function DashboardSection({ state, folder, dashboards, searching, creatin
       onSave={name => apply({ type: 'create-dashboard', folderId: folder?.id ?? null, name, id: crypto.randomUUID() })}
       onClose={saved => { onFinishCreate(saved); plus.current?.focus(); }} />}
     <div key={folder?.id ?? 'root'} className="workspace-dashboard-list" data-overflow={dashboards.length > visibleDashboardRows || undefined}>
-      <DashboardList state={state} dashboards={dashboards} apply={apply} sectionButton={plus} />
+      <DashboardList state={state} dashboards={dashboards} apply={apply} sectionButton={plus} onOpenDashboards={onOpenDashboards} />
     </div>
     {!dashboards.length && <p className="empty-list">{searching ? 'No dashboards found.' : 'No dashboards yet.'}</p>}
   </section>;

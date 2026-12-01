@@ -99,6 +99,7 @@ export function dashboardPreferences(state: Workspace, dashboard?: Dashboard) {
 }
 
 export type Action =
+  | { type: 'batch-dashboards'; actions: Extract<Action, { type: 'copy-dashboard' | 'move-dashboard' | 'delete-dashboard' }>[] }
   | { type: 'update-appearance'; changes: Partial<Appearance> }
   | { type: 'update-profile'; changes: Profile }
   | { type: 'set-dashboard-themes'; ids: string[]; theme?: Theme }
@@ -343,6 +344,7 @@ function releaseFolderDashboards(looseDashboards: Dashboard[], folderDashboards:
 
 export function workspaceReducer(state: Workspace, action: Action): Workspace {
   switch (action.type) {
+    case 'batch-dashboards': return action.actions.reduce(workspaceReducer, state);
     case 'update-appearance': {
       const appearance = { ...(state.appearance ?? defaultAppearance), ...action.changes };
       return validAppearance(appearance) ? { ...state, appearance } : state;

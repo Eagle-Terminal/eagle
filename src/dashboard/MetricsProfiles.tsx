@@ -5,16 +5,18 @@ import { PinIcon } from './MarketFlags.tsx';
 import type { MarketData, UpdateMarket } from './marketData.ts';
 import { canCreateMetricsProfile, METRICS_PROFILE_LIMIT, METRICS_PROFILE_NAME_LIMIT } from './metricsProfilePreferences.ts';
 
-export function MetricsProfiles({ data, update, metricLabels }: { data: MarketData; update: UpdateMarket; metricLabels: string[] }) {
+export function MetricsProfiles({ data, update, metricLabels, selected, onChoose }: {
+  data: MarketData; update: UpdateMarket; metricLabels: string[]; selected?: string; onChoose: (id?: string) => void;
+}) {
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
   const [menu, setMenu] = useState<{ id: string; anchor: HTMLButtonElement; confirm?: true }>();
   const profiles = data.metricsProfiles ?? [];
   const ordered = [...profiles.filter(profile => profile.pinned), undefined, ...profiles.filter(profile => !profile.pinned)];
   const menuProfile = profiles.find(profile => profile.id === menu?.id);
-  const selected = data.activeMetricsProfile;
 
   function choose(profileId: string | undefined) {
+    onChoose(profileId);
     void update(current => profileId === current.activeMetricsProfile ||
       (profileId !== undefined && !current.metricsProfiles?.some(profile => profile.id === profileId))
       ? current : { ...current, activeMetricsProfile: profileId });
@@ -30,6 +32,7 @@ export function MetricsProfiles({ data, update, metricLabels }: { data: MarketDa
       return { ...current, metricsProfiles: [...profiles, profile], activeMetricsProfile: profileId };
     });
     if (saved) {
+      onChoose(profileId);
       setCreating(false);
       setName('');
     }
@@ -42,7 +45,9 @@ export function MetricsProfiles({ data, update, metricLabels }: { data: MarketDa
 
   function removeProfile(profileId: string) {
     void update(current => ({ ...current, metricsProfiles: current.metricsProfiles?.filter(profile => profile.id !== profileId),
-      activeMetricsProfile: current.activeMetricsProfile === profileId ? undefined : current.activeMetricsProfile }));
+      activeMetricsProfile: current.activeMetricsProfile === profileId ? undefined : current.activeMetricsProfile,
+      metricsClassTemplates: current.metricsClassTemplates && Object.fromEntries(Object.entries(current.metricsClassTemplates).filter(([, id]) => id !== profileId)),
+    }));
     setMenu(undefined);
   }
 

@@ -3,7 +3,8 @@ import type { PointerEvent } from 'react';
 import { AssetContextMenu } from './AssetContextMenu.tsx';
 import type { AssetMenuRequest } from './AssetContextMenu.tsx';
 import type { ApplyAction } from '../useWorkspace.ts';
-import { ActionMenu, contextMenuHandlers } from '../ActionMenu.tsx';
+import { BulkActions, SelectItem, useMultiSelect } from '../MultiSelect.tsx';
+import { ActionMenu, MoreActionsButton, contextMenuHandlers } from '../ActionMenu.tsx';
 import {
   WATCH_FLAGS, setWatchFlag, watchColumnValue, watchFormulaValue, sortWatchSymbols, DEFAULT_WATCH_COLUMNS, MAX_WATCH_COLUMN_WIDTH, MIN_WATCH_COLUMN_WIDTH, WATCH_COLUMN_IDS, WATCH_COLUMNS, moveWatchItem, isNumericWatchColumn,
 } from './marketData.ts';
@@ -46,6 +47,10 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   readOnly?: boolean;
   openGroup?: (column: CompanyGroupColumn, label: string) => void;
 }) {
+  const assets = useMultiSelect();
+  const columnSelection = useMultiSelect();
+  const [openedAssets, setOpenedAssets] = useState<string[]>([]);
+  const [columnOptions, setColumnOptions] = useState<HTMLButtonElement>();
   const [assetMenu, setAssetMenu] = useState<AssetMenuRequest>();
   const viewport = useRef<HTMLDivElement>(null);
   const drag = useWatchDrag();
@@ -60,6 +65,25 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   const canEdit = Boolean(list) && !readOnly;
   const columns = list?.columns ?? DEFAULT_WATCH_COLUMNS;
   const widthOf = (id: WatchColumnId, saved?: number) => preview?.id === id ? preview.width : saved ?? WATCH_COLUMNS[id];
+  const selectedAssets = [...assets.ids];
+  const assetDestinations = data.lists.filter(item => item.id !== list?.id && !item.flag && !item.screen).map(item => ({
+    id: item.id, label: item.name,
+  }));
+  function updateSelectedAssets(mode: 'copy' | 'move' | 'delete', destination?: string | null) {
+    void update(current => {
+      const target = current.lists.find(item => item.id === destination);
+      const source = current.lists.find(item => item.id === list?.id);
+      if (mode !== 'delete' && (!target || target.flag || target.screen || target === source)) return current;
+      if (mode !== 'copy' && (!rowDragEnabled || !source || source.flag || source.screen)) return current;
+      const picked = new Set(mode === 'copy' ? selectedAssets : selectedAssets.filter(symbol => source?.symbols.includes(symbol)));
+      return { ...current, lists: current.lists.map(item => {
+        if (item === source && mode !== 'copy') return { ...item, symbols: item.symbols.filter(symbol => !picked.has(symbol)) };
+        if (item === target) return { ...item, symbols: [...new Set([...item.symbols, ...picked])] };
+        return item;
+      }) };
+    });
+    assets.exit();
+  }
   const available = WATCH_COLUMN_IDS.filter(id => !columns.some(column => column.id === id));
   const columnSearch = normalizeSearch(columnQuery);
   const templates = (data.columnTemplates ?? []).filter(template => normalizeSearch(template.name).includes(columnSearch));
@@ -116,6 +140,18 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   }
 
   return <>
+    {assets.active && <BulkActions count={selectedAssets.length} onExit={assets.exit} share={selectedAssets.join(', ')} actions={[
+      { label: 'Open', run: () => { setOpenedAssets(selectedAssets); if (selectedAssets[0]) selectSymbol(selectedAssets[0]); assets.exit(); } },
+      { label: 'Copy to', destinations: assetDestinations, run: id => updateSelectedAssets('copy', id) },
+      ...(rowDragEnabled ? [
+        { label: 'Move to', destinations: assetDestinations, run: (id?: string | null) => updateSelectedAssets('move', id) },
+        { label: 'Delete', confirm: true, run: () => updateSelectedAssets('delete') },
+      ] : []),
+    ]} />}
+    {openedAssets.length > 1 && <div className="multi-select-tools" role="group" aria-label="Open assets">
+      {openedAssets.map(symbol => <button key={symbol} type="button" aria-pressed={symbol === selected} onClick={() => selectSymbol(symbol)}>{symbol}</button>)}
+      <button type="button" onClick={() => setOpenedAssets([])}>Close tabs</button>
+    </div>}
     <div ref={viewport} className="market-watch-table" data-watch-drag={drag.source ? true : undefined}>
     <table aria-label="Watchlist assets" style={{ width, minWidth: width }}>
       <colgroup>{slots.map(column => <col key={column.id} style={{ width: column.id === 'Flag' ? 44 : widthOf(column.id, column.width) }} />)}
@@ -167,12 +203,12 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
         <th className="market-column-add" scope="col">
           <button type="button" className="market-compact-button market-plus" aria-label="Add column" title="Add column"
             aria-haspopup="menu" aria-expanded={chooseColumn !== null} disabled={!canEdit}
-            onClick={event => { setColumnQuery(''); setChooseColumn(chooseColumn ? null : event.currentTarget); }}>+</button>
+            onClick={event => { setColumnQuery(''); columnSelection.exit(); setColumnOptions(undefined); setChooseColumn(chooseColumn ? null : event.currentTarget); }}>+</button>
         </th>
       </tr></thead>
       <tbody>{symbols.map(symbol => {
-        const rowDrag = rowDragEnabled && list;
-        return <tr key={symbol} className="market-stock-row" data-selected={selected === symbol || undefined} onClick={() => selectSymbol(symbol)} onContextMenu={event => {
+        const rowDrag = !assets.active && rowDragEnabled && list;
+        return <tr key={symbol} className="market-stock-row" data-selected={selected === symbol || undefined} onClick={() => assets.active ? assets.toggle(symbol) : selectSymbol(symbol)} onContextMenu={event => {
           const anchor = event.currentTarget.querySelector<HTMLButtonElement>('[scope="row"] button') ?? event.currentTarget;
           event.preventDefault();
           setAssetMenu({ id: crypto.randomUUID(), symbol, anchor, point: { x: event.clientX, y: event.clientY } });
@@ -183,7 +219,9 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
               side === 'before' ? 'before' : 'after') }))) : {})}>
           {slots.map(column => {
             const { id } = column;
-            if (id === 'Flag') return <td key="flag" className="market-flag-cell"><div className="market-watch-row-actions">
+            if (id === 'Flag') return <td key="flag" className="market-flag-cell">{assets.active
+              ? <span onClick={event => event.stopPropagation()}><SelectItem label={symbol} checked={assets.ids.has(symbol)} onChange={() => assets.toggle(symbol)} /></span>
+              : <div className="market-watch-row-actions">
               <button type="button" className="pin-button" aria-label={`Pin ${symbol}`} aria-pressed={pinned.has(symbol)} onClick={event => {
                 event.stopPropagation();
                 void update(current => {
@@ -195,7 +233,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
               aria-label={`Flag ${symbol}${flags?.[symbol] ? `, ${WATCH_FLAGS[flags[symbol]].label}` : ''}`}
               onClick={event => { event.stopPropagation(); setFlagMenu(flagMenu?.symbol === symbol ? null : { symbol, anchor: event.currentTarget }); }}>
               <FlagIcon />
-            </button></div></td>;
+            </button></div>}</td>;
             const rule = !historical && column.showBoolean && column.booleanFormula;
             const outcome = rule ? watchFormulaValue(data, symbol, rule) : undefined;
             const booleanField = rule ? <strong className="market-boolean-mark" data-pass={typeof outcome === 'boolean' ? outcome : undefined}
@@ -217,7 +255,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
             const value = historical && isNumericWatchColumn(id) ? undefined : watchColumnValue(data, column, symbol);
             const tone = typeof value === 'number' ? stockTone(id, value) : undefined;
             return id === 'Ticker' ? <th key={id} scope="row" data-column={id}>
-              <button type="button" aria-pressed={selected === symbol} onClick={event => { event.stopPropagation(); selectSymbol(symbol); }}>{symbol}</button>
+              <button type="button" aria-pressed={selected === symbol} onClick={event => { event.stopPropagation(); if (assets.active) assets.toggle(symbol); else selectSymbol(symbol); }}>{symbol}</button>
               {booleanField}
             </th> : <td key={id} data-column={id} data-tone={tone}
               data-colored-background={tone && coloredBackground(column) ? true : undefined}>
@@ -232,7 +270,9 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
       })}</tbody>
     </table>
     {assetMenu && <AssetContextMenu key={assetMenu.id} request={assetMenu} data={data} list={list} editableSource={rowDragEnabled}
-      apply={apply} update={update} selectSymbol={selectSymbol} onClose={() => setAssetMenu(undefined)} />}
+      apply={apply} update={update} selectSymbol={selectSymbol} onClose={() => setAssetMenu(undefined)} onSelect={() => {
+        assets.start(assetMenu.symbol); setAssetMenu(undefined);
+      }} />}
     {!symbols.length && <p className="market-table-empty">{emptyMessage}</p>}
     {editing && editedColumn && <ActionMenu anchor={editing.anchor} alignEnd dialog label="Column settings"
       onClose={() => setEditing(null)}>
@@ -273,8 +313,24 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
         onClick={() => { void update(current => setWatchFlag(current, flagMenu.symbol, undefined)); setFlagMenu(null); }}>Clear color</button>}
     </ActionMenu>}
     {chooseColumn && list && <ActionMenu anchor={chooseColumn} alignEnd label="Add column" maxHeight={280}
-      onClose={() => setChooseColumn(null)} pinnedHeader={<SearchField label="Search columns" placeholder="Search" value={columnQuery} onChange={setColumnQuery} />}>
-      {(!columnSearch || templates.length > 0) && <MetricGroup name="Templates" expanded={!closedColumnGroups.includes('Templates')} toggle={() => setClosedColumnGroups(current =>
+      onClose={() => { setChooseColumn(null); setColumnOptions(undefined); columnSelection.exit(); }}
+      pinnedHeader={<SearchField label="Search columns" placeholder="Search" value={columnQuery} onChange={setColumnQuery}>
+        <MoreActionsButton label="Column selection options" expanded={Boolean(columnOptions)} onClick={event =>
+          setColumnOptions(columnOptions ? undefined : event.currentTarget)} />
+      </SearchField>}>
+      {columnOptions && <ActionMenu anchor={columnOptions} label="Column selection options" onClose={() => setColumnOptions(undefined)}>
+        <button type="button" role="menuitem" tabIndex={-1} onClick={() => { columnSelection.start(); setColumnOptions(undefined); }}>Select</button>
+      </ActionMenu>}
+      {columnSelection.active && <BulkActions count={columnSelection.ids.size} onExit={columnSelection.exit} actions={[{ label: 'Add columns', run: () => {
+        changeList(item => {
+          const saved = item.columns ?? DEFAULT_WATCH_COLUMNS;
+          return { ...item, columns: [...saved, ...WATCH_COLUMN_IDS.filter(id => columnSelection.ids.has(id) &&
+            !saved.some(column => column.id === id)).map(id => ({ id }))] };
+        });
+        columnSelection.exit();
+        setChooseColumn(null);
+      } }]} />}
+      {!columnSelection.active && (!columnSearch || templates.length > 0) && <MetricGroup name="Templates" expanded={!closedColumnGroups.includes('Templates')} toggle={() => setClosedColumnGroups(current =>
         current.includes('Templates') ? current.filter(group => group !== 'Templates') : [...current, 'Templates'])}>
         <WatchlistColumnTemplates data={data} listId={list.id} templates={templates} showAdd={!columnSearch} update={update} onApply={template => {
             changeList(item => ({ ...item, columns: template.columns.map(column => ({ ...column,
@@ -289,7 +345,9 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
           if (columnSearch) setColumnQuery('');
           else setClosedColumnGroups(current => current.includes(name) ? current.filter(group => group !== name) : [...current, name]);
         }}>
-        {fields.map(id => <button key={id} type="button" role="menuitem" tabIndex={-1} onClick={() => {
+        {fields.map(id => <button key={id} type="button" role={columnSelection.active ? 'menuitemcheckbox' : 'menuitem'}
+          aria-checked={columnSelection.active ? columnSelection.ids.has(id) : undefined} tabIndex={-1} onClick={() => {
+          if (columnSelection.active) { columnSelection.toggle(id); return; }
           changeList(item => {
             const saved = item.columns ?? DEFAULT_WATCH_COLUMNS;
             return saved.some(column => column.id === id) ? item : { ...item, columns: [...saved, { id }] };

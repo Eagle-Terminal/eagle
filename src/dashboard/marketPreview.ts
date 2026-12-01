@@ -57,7 +57,7 @@ const companies: Record<string, CompanyData> = Object.fromEntries(demoStocks.map
   const { symbol, theme } = stock;
   const [history, ceo, partnerships] = profiles[symbol];
   const [sector, industry, subIndustry] = classifications[symbol];
-  return [symbol, { history, ceo, partnerships, theme, sector, industry, subIndustry,
+  return [symbol, { assetClass: 'Stocks', history, ceo, partnerships, theme, sector, industry, subIndustry,
     websites: ['https://example.com/' + symbol.toLowerCase()],
     fundCounts: Object.fromEntries(fundDates.map((date, quarter) => [date, 42 + index * 7 - quarter * 2])),
   }];

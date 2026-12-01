@@ -1,5 +1,8 @@
 import type { MarketData } from './marketData.ts';
 
+export const assetClasses = ['Stocks', 'Currencies', 'ETFs', 'Commodities', 'Indices', 'Futures', 'CFDs', 'Options', 'Bonds', 'Crypto', 'Funds', 'Other'] as const;
+export type AssetClass = typeof assetClasses[number];
+
 export const METRICS_PROFILE_LIMIT = 30;
 export const METRICS_PROFILE_NAME_LIMIT = 80;
 export type MetricsPreferences = {
@@ -8,6 +11,27 @@ export type MetricsPreferences = {
   closedMetricGroups?: string[];
 };
 export type MetricsProfile = MetricsPreferences & { id: string; name: string; pinned?: boolean };
+
+export function metricsAssetClass(data: MarketData, symbol: string | null) {
+  if (!symbol) return undefined;
+  return data.assetClasses?.[symbol] ?? data.companies?.[symbol]?.assetClass;
+}
+
+export function activeMetricsTemplate(data: MarketData, symbol: string | null) {
+  const category = metricsAssetClass(data, symbol);
+  const template = category ? data.metricsClassTemplates?.[category] : undefined;
+  return template === null ? undefined : template ?? data.activeMetricsProfile;
+}
+
+export function validAssetPreferences(data: MarketData, validTicker: (symbol: string) => boolean) {
+  const classes = data.assetClasses;
+  const templates = data.metricsClassTemplates;
+  return (classes === undefined || !!classes && typeof classes === 'object' && !Array.isArray(classes) &&
+    Object.entries(classes).every(([symbol, category]) => validTicker(symbol) && assetClasses.includes(category))) &&
+    (templates === undefined || !!templates && typeof templates === 'object' && !Array.isArray(templates) &&
+      Object.entries(templates).every(([category, id]) => assetClasses.includes(category as AssetClass) &&
+        (id === null || data.metricsProfiles?.some(profile => profile.id === id))));
+}
 
 export function metricsPreferences(data: MarketData, id: string | undefined): MetricsPreferences {
   return data.metricsProfiles?.find(profile => profile.id === id) ?? data;

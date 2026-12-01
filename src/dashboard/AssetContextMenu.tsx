@@ -12,9 +12,9 @@ type Mode = 'menu' | 'add' | 'move' | 'delete' | 'alert' | 'note' | 'news' | 'fu
 const dialogs = { delete: 'Delete asset', alert: 'Add alert', note: 'Create note', news: 'News', fundamentals: 'Fundamentals', seasonality: 'Seasonality' };
 const canEdit = (item: WatchList | undefined): item is WatchList => !!item && !item.flag && !item.screen;
 
-export function AssetContextMenu({ request, data, list, editableSource, update, apply, selectSymbol, onClose }: {
+export function AssetContextMenu({ request, data, list, editableSource, update, apply, selectSymbol, onClose, onSelect }: {
   request: AssetMenuRequest; data: MarketData; list?: WatchList; editableSource: boolean; update: UpdateMarket;
-  apply: ApplyAction; selectSymbol: (symbol: string) => void; onClose: () => void;
+  apply: ApplyAction; selectSymbol: (symbol: string) => void; onClose: () => void; onSelect: () => void;
 }) {
   const [mode, setMode] = useState<Mode>('menu');
   const [noteId, setNoteId] = useState<string>();
@@ -56,6 +56,7 @@ export function AssetContextMenu({ request, data, list, editableSource, update, 
   return <ActionMenu key={mode} anchor={anchor} point={point} dialog={dialog} label={dialog ? dialogs[mode] + ' for ' + symbol :
     mode === 'menu' ? 'Actions for ' + symbol : mode === 'add' ? 'Add to watchlist' : 'Move to watchlist'} onClose={onClose}>
     {mode === 'menu' && <>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={onSelect}>Select</button>
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMode('alert')}>Add alert</button>
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
         setNoteId('note-' + crypto.randomUUID());

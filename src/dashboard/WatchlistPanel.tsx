@@ -7,6 +7,7 @@ import { normalizeSearch } from './SearchField.tsx';
 import { TickerSuggestions } from './TickerSuggestions.tsx';
 import { WatchSearch } from './WatchSearch.tsx';
 import type { WatchSearchResult } from './WatchSearch.tsx';
+import { BulkActions, SelectItem, useMultiSelect } from '../MultiSelect.tsx';
 import { WatchlistTable } from './WatchlistTable.tsx';
 import { UNIVERSE_WATCHLIST_ID, companyGroupSymbols, moveWatchItem, validTicker, sortWatchSymbols, deleteWatchItem, duplicateWatchItem, watchLocalDate, isNumericWatchColumn, watchSymbolsFor, watchColumnValue, watchValue, canUseWatchSource, isFixedWatchlist, canDeleteWatchItem, canTransferWatchItem, transferWatchItem, watchFolderPath, openWatchFolderPath } from './marketData.ts';
 import { DeleteForm } from '../WorkspaceForms.tsx';
@@ -41,6 +42,8 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
   const [tickerText, setTickerText] = useState('');
   const [groupView, setGroupView] = useState<{ column: CompanyGroupColumn; name: string; all: boolean } | null>(null);
   const treeDrag = useWatchDrag();
+  const selection = useMultiSelect();
+  const [openedLists, setOpenedLists] = useState<string[]>([]);
   const today = watchLocalDate();
   const date = data.watchDate && data.watchDate < today ? data.watchDate : today;
   const historical = date !== today;
@@ -209,7 +212,9 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
       {...treeDrag.drag('list', item.id)}
       {...treeDrag.drop(`list:${item.id}`, source => source.kind === 'list' && source.id !== item.id,
         (source, side) => moveList(source.id, item.folderId, item.id, side === 'before' ? 'before' : 'after'))}>
-      <button type="button" className="market-tree-name" aria-pressed={!screener && list?.id === item.id} onClick={() => changeList(item)}>{item.name}</button>
+      {selection.active && <SelectItem label={item.name} checked={selection.ids.has('list:' + item.id)} onChange={() => selection.toggle('list:' + item.id)} />}
+      <button type="button" className="market-tree-name" aria-pressed={!screener && list?.id === item.id} onClick={() =>
+        selection.active ? selection.toggle('list:' + item.id) : changeList(item)}>{item.name}</button>
       <span className="market-asset-count" aria-label={`${listSymbols(item).length} assets in ${item.name}`}>{listSymbols(item).length}</span>
       {item.folderId !== null && <button type="button" className="pin-button"
         aria-label={`Pin ${item.name} in folder`} aria-pressed={Boolean(item.pinned)}
@@ -257,8 +262,11 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
           else void update(current => ({ ...current, folders: moveWatchItem(current.folders, item => item.id, source.id,
             folder.id, side === 'before' ? 'before' : 'after') }));
         }, 'vertical', source => source.kind === 'list')}>
+        {selection.active && <SelectItem label={folder.name} checked={selection.ids.has('folder:' + folder.id)}
+          onChange={() => selection.toggle('folder:' + folder.id)} />}
         <button type="button" className="market-tree-name" aria-expanded={expanded} onClick={() => {
-          if (!filter) toggleFolder(folder);
+          if (selection.active) selection.toggle('folder:' + folder.id);
+          else if (!filter) toggleFolder(folder);
         }}><span aria-hidden="true">{expanded ? '▾' : '▸'}</span>{folder.name}</button>
         {actions({ kind: 'folder', item: folder })}
       </div>
@@ -266,6 +274,26 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
     </Fragment>;
   }
 
+  const picked = [
+    ...data.folders.filter(item => selection.ids.has('folder:' + item.id)).map(item => ({ kind: 'folder' as const, item })),
+    ...data.lists.filter(item => selection.ids.has('list:' + item.id)).map(item => ({ kind: 'list' as const, item })),
+  ];
+  const availableDestinations = [{ id: null, label: 'No folder' }, ...data.folders.map(item => ({
+    id: item.id, label: watchFolderPath(data.folders, item.id).map(folder => folder.name).join(' / '),
+  }))];
+  const removable = picked.filter(({ kind, item }) => canDeleteWatchItem(data, kind, item.id));
+  const transfers = (['move', 'copy'] as const).map(mode => ({
+    label: mode === 'move' ? 'Move to' : 'Copy to',
+    destinations: availableDestinations.filter(destination => picked.every(({ kind, item }) =>
+      canTransferWatchItem(data, { kind, id: item.id }, destination.id, mode))),
+    run: (destination?: string | null) => {
+      void update(current => picked.reduce((next, { kind, item }) =>
+        transferWatchItem(next, { kind, id: item.id }, destination ?? null, mode), current));
+      selection.exit();
+    },
+  }));
+  const shareSelection = picked.map(({ kind, item }) => item.name + '\n' +
+    watchSymbolsFor(data, { kind, id: item.id }).join(', ')).join('\n\n');
   const editorForm = editor && <WatchEditor key={editor.item?.id ?? editor.kind} editor={editor} data={data}
     defaultFolder={list?.folderId ?? ''} onClose={() => {
       setEditor(null);
@@ -279,6 +307,26 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
         <button className="market-compact-button market-plus" type="button" aria-label="Create folder or watchlist" aria-haspopup="menu"
           aria-expanded={menu?.type === 'new'} onClick={event => setMenu(menu?.type === 'new' ? null : { type: 'new', anchor: event.currentTarget })}>+</button>
       </WatchSearch>
+      {selection.active && <BulkActions count={picked.length} share={shareSelection} onExit={selection.exit} actions={[
+        { label: 'Open', run: () => {
+          const lists = picked.flatMap(target => target.kind === 'list' ? [target.item.id] : []);
+          setOpenedLists(lists);
+          void update(current => ({ ...current, folders: picked.filter(target => target.kind === 'folder')
+            .reduce((folders, target) => openWatchFolderPath(folders, target.item.id), current.folders) }));
+          const first = data.lists.find(item => item.id === lists[0]);
+          if (first) changeList(first);
+          selection.exit();
+        } },
+        ...transfers,
+        ...(removable.length ? [{ label: 'Delete', confirm: true, run: () => {
+          void update(current => removable.reduce((next, { kind, item }) => deleteWatchItem(next, kind, item.id), current));
+          selection.exit();
+        } }] : []),
+      ]} />}
+      {openedLists.length > 1 && <div className="multi-select-tools" role="group" aria-label="Open watchlists">
+        {data.lists.filter(item => openedLists.includes(item.id)).map(item => <button key={item.id} type="button" onClick={() => changeList(item)}>{item.name}</button>)}
+        <button type="button" onClick={() => setOpenedLists([])}>Close tabs</button>
+      </div>}
       {deleting && <ActionMenu anchor={deleting.anchor} alignEnd dialog label="Delete from Watchlist" onClose={() => setDeleting(null)}>
         <DeleteForm label={`Confirm deletion of ${deleting.item.name}`} confirmLabel="Delete"
         onCancel={() => setDeleting(null)} onConfirm={() => {
@@ -319,6 +367,9 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
             setMenu(null);
           }}>Screener</button>
           <div role="separator" className="watch-menu-separator" />
+          <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+            selection.start(menu.target.kind + ':' + menu.target.item.id); setMenu(null);
+          }}>Select</button>
           {(menu.target.kind === 'folder' || !isFixedWatchlist(menu.target.item)) &&
             <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
               setEditor({ ...menu.target, anchor: menu.anchor });

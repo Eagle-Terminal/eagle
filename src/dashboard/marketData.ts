@@ -1,7 +1,7 @@
 import { NOTE_TOOL_IDS, validNoteBook } from './marketNotes.ts';
 import type { NoteBook, NoteToolId } from './marketNotes.ts';
-import { validMetricsPreferences, validMetricsProfiles } from './metricsProfilePreferences.ts';
-import type { MetricsPreferences, MetricsProfile } from './metricsProfilePreferences.ts';
+import { assetClasses, validAssetPreferences, validMetricsPreferences, validMetricsProfiles } from './metricsProfilePreferences.ts';
+import type { AssetClass, MetricsPreferences, MetricsProfile } from './metricsProfilePreferences.ts';
 import { normalizeSearch } from './SearchField.tsx';
 import { compileWatchFormula } from './watchFormula.ts';
 
@@ -19,7 +19,7 @@ export const COMPANY_COLUMNS = { Theme: 'theme', Sector: 'sector', Industry: 'in
 export type CompanyGroupColumn = 'Sector' | 'Theme';
 export const isNumericWatchColumn = (id: WatchColumnId) => id !== 'Ticker' && !Object.hasOwn(COMPANY_COLUMNS, id);
 
-export type CompanyData = Partial<Record<typeof COMPANY_COLUMNS[keyof typeof COMPANY_COLUMNS] | 'history' | 'ceo' | 'partnerships', string>> & {
+export type CompanyData = { assetClass?: AssetClass } & Partial<Record<typeof COMPANY_COLUMNS[keyof typeof COMPANY_COLUMNS] | 'history' | 'ceo' | 'partnerships', string>> & {
   websites?: string[];
   fundCounts?: Record<string, number>;
 };
@@ -85,6 +85,8 @@ export type ColumnTemplate = { name: string; columns: WatchColumn[] };
 export type MarketData = MetricsPreferences & {
   metricsProfiles?: MetricsProfile[];
   activeMetricsProfile?: string;
+  assetClasses?: Record<string, AssetClass>;
+  metricsClassTemplates?: Partial<Record<AssetClass, string | null>>;
   columnTemplates?: ColumnTemplate[];
   companies?: Record<string, CompanyData>;
   folders: WatchFolder[];
@@ -218,7 +220,8 @@ function validColumns(columns: WatchColumn[]) {
 
 function validCompanyData(company: CompanyData) {
   if (!company || typeof company !== 'object' || Array.isArray(company)) return false;
-  const { websites, fundCounts, ...fields } = company;
+  const { websites, fundCounts, assetClass, ...fields } = company;
+  if (assetClass !== undefined && !assetClasses.includes(assetClass)) return false;
   return Object.values(fields).every(value => typeof value === 'string') &&
     (websites === undefined || Array.isArray(websites) && websites.every(value => typeof value === 'string')) &&
     (fundCounts === undefined || !!fundCounts && typeof fundCounts === 'object' && !Array.isArray(fundCounts) &&
@@ -275,7 +278,7 @@ export function validMarketData(value: unknown): value is MarketData {
     (noteBook === undefined || validNoteBook(noteBook, validWatchDate, flag => WATCH_FLAG_IDS.includes(flag))) &&
     (favoriteNoteTools === undefined || Array.isArray(favoriteNoteTools) && favoriteNoteTools.length <= NOTE_TOOL_IDS.length &&
       favoriteNoteTools.every(id => NOTE_TOOL_IDS.includes(id)) && new Set(favoriteNoteTools).size === favoriteNoteTools.length) &&
-    validMetricsPreferences(value as MarketData) && validMetricsProfiles(metricsProfiles, activeMetricsProfile) &&
+    validMetricsPreferences(value as MarketData) && validMetricsProfiles(metricsProfiles, activeMetricsProfile) && validAssetPreferences(value as MarketData, validTicker) &&
     !!notes && typeof notes === 'object' && !Array.isArray(notes) &&
     Object.entries(notes).every(([symbol, note]) => validTicker(symbol) && typeof note === 'string' && note.length <= 5000);
 }

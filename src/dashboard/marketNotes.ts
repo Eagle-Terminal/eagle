@@ -10,8 +10,8 @@ export const NOTE_TOOL_GROUPS = [
 export type NoteToolId = typeof NOTE_TOOL_GROUPS[number]['tools'][number];
 export const NOTE_TOOL_IDS = NOTE_TOOL_GROUPS.flatMap<NoteToolId>(group => group.tools);
 export type MarketNote = {
-  title: string; text: string; html?: string; favorite?: boolean; folderId?: string;
-  createdOn?: string; flag?: WatchFlag; twoColumns?: boolean; ticker?: string; pinned?: boolean;
+  title: string; text: string; html?: string; rightText?: string; rightHtml?: string; favorite?: boolean; folderId?: string;
+  createdOn?: string; updatedOn?: string; manualDate?: true; dividerBefore?: boolean; dividerAfter?: boolean; flag?: WatchFlag; twoColumns?: boolean; ticker?: string; pinned?: boolean;
 };
 export type NoteFolder = { id: string; name: string; parentId?: string; favorite?: boolean };
 export type NoteBook = { entries: Record<string, MarketNote>; folders: NoteFolder[] };
@@ -59,9 +59,14 @@ export function validNoteBook(value: unknown, validDate: (date: string) => boole
     Object.entries(entries).every(([id, note]) => /^[a-zA-Z0-9.-]{1,80}$/.test(id) && note &&
       typeof note.title === 'string' && note.title.length <= 120 && typeof note.text === 'string' && note.text.length <= 5000 &&
       (note.html === undefined || typeof note.html === 'string' && note.html.length <= MAX_NOTE_HTML_LENGTH) &&
+      (note.rightText === undefined || typeof note.rightText === 'string' && note.rightText.length <= 5000) &&
+      (note.rightHtml === undefined || typeof note.rightHtml === 'string' && note.rightHtml.length <= MAX_NOTE_HTML_LENGTH) &&
       (note.favorite === undefined || typeof note.favorite === 'boolean') &&
       (note.folderId === undefined || folderIds.has(note.folderId)) &&
       (note.createdOn === undefined || validDate(note.createdOn)) &&
+      (note.updatedOn === undefined || validDate(note.updatedOn)) && (note.manualDate === undefined || note.manualDate === true) &&
+      (note.dividerBefore === undefined || typeof note.dividerBefore === 'boolean') &&
+      (note.dividerAfter === undefined || typeof note.dividerAfter === 'boolean') &&
       (note.flag === undefined || validFlag(note.flag)) &&
       (note.twoColumns === undefined || typeof note.twoColumns === 'boolean') &&
       (note.pinned === undefined || typeof note.pinned === 'boolean') &&

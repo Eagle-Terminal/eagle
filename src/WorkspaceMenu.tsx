@@ -12,8 +12,8 @@ type Editor =
   | { kind: 'folder-delete'; id: string; anchor: HTMLButtonElement }
   | { kind: 'dashboard' };
 
-export function WorkspaceMenu({ state, allItems, apply, panel, brand, arrow }: {
-  state: Workspace; allItems: LocatedDashboard[]; apply: ApplyAction;
+export function WorkspaceMenu({ state, allItems, apply, panel, brand, arrow, onOpenDashboards }: {
+  state: Workspace; allItems: LocatedDashboard[]; apply: ApplyAction; onOpenDashboards: (ids: string[]) => void;
   panel: RefObject<HTMLDivElement | null>; brand: RefObject<HTMLButtonElement | null>; arrow: RefObject<SVGSVGElement | null>;
 }) {
   const [search, setSearch] = useState('');
@@ -108,7 +108,7 @@ export function WorkspaceMenu({ state, allItems, apply, panel, brand, arrow }: {
           {deletingFolder.dashboards.some(item => hasName(state.looseDashboards, item.name)) && <p>Duplicate names will receive a number.</p>}
         </DeleteForm>}
       </section>
-      <DashboardSection state={state} folder={folder} dashboards={dashboards} searching={!!query} creating={editor?.kind === 'dashboard'} apply={apply}
+      <DashboardSection state={state} folder={folder} dashboards={dashboards} searching={!!query} creating={editor?.kind === 'dashboard'} apply={apply} onOpenDashboards={onOpenDashboards}
         onToggleCreate={() => setEditor(editor?.kind === 'dashboard' ? null : { kind: 'dashboard' })}
         onFinishCreate={saved => { setEditor(null); if (saved) setSearch(''); }} onLeaveFolder={() => selectFolder(null)} />
     </div>

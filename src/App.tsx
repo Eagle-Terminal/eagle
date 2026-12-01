@@ -52,6 +52,7 @@ export function App() {
     if (changes.fullScreen === false && document.fullscreenElement) toggleFullScreen();
     void applyWorkspace({ type: 'set-toolbar-widgets', changes });
   }
+  const [openedDashboards, setOpenedDashboards] = useState<string[]>([]);
   const [settings, setSettings] = useState<SettingsSection>();
   const [themePreviewId, setThemePreviewId] = useState<string>();
   const [open, setOpen] = useState(false);
@@ -93,6 +94,8 @@ export function App() {
   const returnFocus = useRef<HTMLButtonElement | null>(null);
   const allItems = allDashboards(state);
   const dashboardTabs = visibleDashboards(state, allItems);
+  const visibleIds = new Set(dashboardTabs.map(item => item.id));
+  dashboardTabs.push(...allItems.filter(item => openedDashboards.includes(item.id) && !visibleIds.has(item.id)));
   const dashboard = allItems.find(item => item.id === state.activeDashboardId);
   const layout = dashboardPreferences(state, dashboard);
   const appearance = state.appearance ?? defaultAppearance;
@@ -217,7 +220,11 @@ export function App() {
     {widgets.magnifier && magnified && <MagnifierLens workspace={workspace} zoom={widgets.zoom} />}
     {fullScreenError && <div className="storage-warning" role="alert">The browser could not enter or exit full screen.</div>}
     {warning && <div className="storage-warning" role="alert">{warning}</div>}
-    {open && <WorkspaceMenu state={state} allItems={allItems} apply={apply} panel={panel} brand={brand} arrow={arrow} />}
+    {open && <WorkspaceMenu state={state} allItems={allItems} apply={apply} panel={panel} brand={brand} arrow={arrow} onOpenDashboards={ids => {
+      setOpenedDashboards(ids);
+      setOpen(false);
+      if (ids[0]) void apply({ type: 'select-dashboard', id: ids[0] });
+    }} />}
     {menuRequest && <NavigationActionMenu request={menuRequest} menuRef={menu} onClose={closeActionMenu} onAction={action => runMenuAction(menuRequest, action)} />}
   </FlagPalettePreferences.Provider></ToolbarWidgetContext.Provider>;
 }
