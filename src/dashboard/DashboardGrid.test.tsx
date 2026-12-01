@@ -302,6 +302,10 @@ describe('grade do dashboard no Eagle', () => {
     await click(keylessButton('Settings', byLabel('Market status actions', catalog())));
     const marketSettings = byLabel('Market status settings', catalog());
     const [market, location] = marketSettings.querySelectorAll('select');
+    const sound = marketSettings.querySelector<HTMLInputElement>('.market-sound-toggle input')!;
+    assert.equal(sound.checked, true);
+    await click(sound);
+    assert.equal(sound.checked, false);
     await enterValue(market, 'asia');
     await enterValue(location, 'Asia/Tokyo');
     assert.match(toolbar.querySelector('.market-status-button')?.getAttribute('aria-label') ?? '', /Tokyo Stock Exchange/);
@@ -341,6 +345,7 @@ describe('grade do dashboard no Eagle', () => {
     const saved: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
     assert.equal(saved.toolbarWidgets?.magnifier, true);
     assert.equal(saved.toolbarWidgets?.marketStatus, true);
+    assert.equal(saved.toolbarWidgets?.marketSound, false);
     assert.equal(saved.toolbarWidgets?.fullScreen, false);
     assert.equal(saved.toolbarWidgets?.zoom, 1.75);
     assert.equal(saved.toolbarWidgets?.timeZone, 'Asia/Tokyo');

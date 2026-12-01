@@ -3,6 +3,7 @@ import { createContext, useContext, useId, useState } from 'react';
 import { ActionMenu, MoreActionsButton, SettingsIcon, contextMenuHandlers } from '../ActionMenu.tsx';
 import type { MenuAnchor } from '../ActionMenu.tsx';
 import { CLOCK_ZONES, MARKETS, marketStatus } from './marketSessions.ts';
+import { useMarketStatusSound } from './useMarketStatusSound.ts';
 import { DEFAULT_WIDGETS, ZOOM_LEVELS } from './widgetPreferences.ts';
 import type { WidgetPreferences } from './widgetPreferences.ts';
 
@@ -55,6 +56,8 @@ export function WidgetActions({ widget, anchor, point, onClose, onBack }: MenuAn
         <label>Clock location<select value={settings.timeZone} onChange={event => save({ timeZone: event.target.value as WidgetPreferences['timeZone'] })}>
           {Object.entries(CLOCK_ZONES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </select></label>
+        <label className="market-sound-toggle"><input type="checkbox" checked={settings.marketSound !== false}
+          onChange={event => save({ marketSound: event.target.checked })} />Opening and closing sound</label>
       </>}
       {mode === 'magnifier' && <label>Magnification<select value={settings.zoom} onChange={event => save({ zoom: Number(event.target.value) as WidgetPreferences['zoom'] })}>
         {ZOOM_LEVELS.map(level => <option key={level} value={level}>{level}×</option>)}
@@ -80,6 +83,7 @@ export function MarketStatusWidget({ now, openMenu }: { now: Date; openMenu: Ope
   const { settings } = useContext(ToolbarWidgetContext);
   const tooltip = useId();
   const state = marketStatus(settings.market, now);
+  useMarketStatusSound(settings.market, state?.open, settings.marketSound !== false);
   const market = MARKETS[settings.market];
   const timeZone = settings.timeZone === 'local' ? undefined : settings.timeZone;
   const minutes = state?.changesAt === undefined ? undefined : Math.ceil((state.changesAt - now.getTime()) / 60_000);

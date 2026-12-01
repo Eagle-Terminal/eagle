@@ -514,6 +514,8 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .magnifier-mirror { position: absolute; top: 0; left: 0; transform-origin: top left; pointer-events: none; }
 .widget-settings { display: grid; gap: 6px; padding: 4px; }
 .widget-settings label { display: grid; gap: 3px; }
+.widget-settings .market-sound-toggle { display: flex; align-items: center; gap: 6px; }
+.market-sound-toggle input { margin: 0; accent-color: var(--gold); }
 .widget-settings select { max-width: 100%; padding: 4px 2px; border: 1px solid var(--line); background: var(--surface-raised, #111); color: var(--text); font: inherit; }
 .action-menu:has(.widget-settings) { width: 200px; }
 .settings-page { display: grid; grid-template-columns: minmax(105px, 175px) minmax(0, 1fr); min-height: calc(var(--layout-height) - var(--header-height)); background: var(--surface-base, #000); }
