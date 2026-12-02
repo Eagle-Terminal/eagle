@@ -11,7 +11,8 @@ import { WatchSearch } from './WatchSearch.tsx';
 import type { WatchSearchResult } from './WatchSearch.tsx';
 import { BulkActions, SelectItem, useMultiSelect } from '../MultiSelect.tsx';
 import { AssetContextMenu } from './AssetContextMenu.tsx';
-import { WatchlistCharts } from './WatchlistCharts.tsx';
+import { WatchlistChartControls, WatchlistCharts } from './WatchlistCharts.tsx';
+import type { WatchCharts } from './watchChartSettings.ts';
 import { WatchlistTable } from './WatchlistTable.tsx';
 import { UNIVERSE_WATCHLIST_ID, companyGroupSymbols, moveWatchItem, validTicker, sortWatchSymbols, deleteWatchItem, duplicateWatchItem, watchLocalDate, isNumericWatchColumn, watchSymbolsFor, watchColumnValue, watchValue, canUseWatchSource, isFixedWatchlist, canDeleteWatchItem, canTransferWatchItem, transferWatchItem, watchFolderPath, openWatchFolderPath } from './marketData.ts';
 import { DeleteForm } from '../WorkspaceForms.tsx';
@@ -73,7 +74,6 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
   const [openedLists, setOpenedLists] = useState<string[]>([]);
   const today = watchLocalDate();
   const date = data.watchDate && data.watchDate < today ? data.watchDate : today;
-  const historical = date !== today;
   const missingToday = data.lists.some(list => list.history?.[today] === undefined);
   useEffect(() => {
     if (missingToday) void update(current => current);
@@ -82,6 +82,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
   const list = data.lists.find(item => item.id === (data.listId ?? UNIVERSE_WATCHLIST_ID)) ??
     data.lists.find(item => item.id === UNIVERSE_WATCHLIST_ID) ?? data.lists[0];
   const showCharts = groupView?.charts ?? (list?.view === 'charts');
+  const historical = !showCharts && date !== today;
   const screener = historical ? undefined : data.screener;
   const filter = normalizeSearch(treeQuery);
   const assetFilter = normalizeSearch(assetQuery);
@@ -185,6 +186,13 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
     const sharedList = data.lists.find(item => item.name === header);
     const hasHeader = sharedList && (!validTicker(header) || (remaining.length === 1 && remaining[0] === sharedList.symbols.join(', ')));
     return (hasHeader ? remaining : lines).join(' ');
+  }
+
+  function changeChartSettings(changes: Partial<WatchCharts>) {
+    if (!list) return;
+    void update(current => ({
+      ...current, lists: current.lists.map(item => item.id === list.id ? { ...item, charts: { ...item.charts, ...changes } } : item),
+    }));
   }
 
   function changeList(item: WatchList, charts = false) {
@@ -541,17 +549,19 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
         </div>}>
         <button className="market-compact-button market-plus" type="button" aria-label="Add asset" aria-haspopup="dialog" aria-expanded={Boolean(addAnchor)}
           disabled={historical || !list || !!list.flag || screenedView} onClick={event => addAnchor ? closeAddAssets() : setAddAnchor(event.currentTarget)}>+</button>
-        {!floating && !groupView && <input className="market-watch-date" type="date" aria-label="Watchlist date"
-          value={date} max={today} onChange={event => {
-            const selectedDate = event.target.value;
-            if (selectedDate && selectedDate > today) return;
-            closeAddAssets();
-            setAssetQuery('');
-            void update(current => ({ ...current, watchDate: selectedDate && selectedDate !== today ? selectedDate : undefined }));
-          }} />}
-        <button className="market-compact-button" type="button" aria-label="Previous asset" disabled={index <= 0} onClick={() => selectSymbol(orderedSymbols[index - 1])}><WatchArrow direction="left" /></button>
-        <button className="market-compact-button" type="button" aria-label="Next asset" disabled={index >= symbols.length - 1}
-          onClick={() => selectSymbol(orderedSymbols[index + 1])}><WatchArrow direction="right" /></button>
+        {showCharts ? list && <WatchlistChartControls settings={list.charts} change={changeChartSettings} /> : <>
+          {!floating && !groupView && <input className="market-watch-date" type="date" aria-label="Watchlist date"
+            value={date} max={today} onChange={event => {
+              const selectedDate = event.target.value;
+              if (selectedDate && selectedDate > today) return;
+              closeAddAssets();
+              setAssetQuery('');
+              void update(current => ({ ...current, watchDate: selectedDate && selectedDate !== today ? selectedDate : undefined }));
+            }} />}
+          <button className="market-compact-button" type="button" aria-label="Previous asset" disabled={index <= 0} onClick={() => selectSymbol(orderedSymbols[index - 1])}><WatchArrow direction="left" /></button>
+          <button className="market-compact-button" type="button" aria-label="Next asset" disabled={index >= symbols.length - 1}
+            onClick={() => selectSymbol(orderedSymbols[index + 1])}><WatchArrow direction="right" /></button>
+        </>}
       </WatchSearch>
       {screener && !groupView && <div className="market-tools">
         <label>Screener <select value={screener.direction} onChange={event => setDirection(event.target.value as Screener['direction'])}>
@@ -567,9 +577,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
           {invalidTicker && <small role="status">Invalid ticker: {invalidTicker}</small>}
         </form>
       </ActionMenu>}
-      {showCharts && list ? <WatchlistCharts symbols={orderedSymbols} selected={symbol} select={selectSymbol} settings={list.charts}
-        change={changes => void update(current => ({ ...current, lists: current.lists.map(item => item.id === list.id
-          ? { ...item, charts: { ...item.charts, ...changes } } : item) }))} />
+      {showCharts && list ? <WatchlistCharts symbols={orderedSymbols} selected={symbol} select={selectSymbol} settings={list.charts} />
         : <WatchlistTable key={list?.id ?? 'empty'} list={list} data={data} symbols={orderedSymbols} pinned={pinned} historical={historical} flags={historical ? undefined : data.flags} selected={symbol} selectSymbol={selectSymbol}
         readOnly={groupView !== null} openGroup={historical || groupView ? undefined : (column, name) => { setGroupView({ column, name, all: false }); setAssetQuery(''); closeAddAssets(); }}
         update={update} apply={apply} rowDragEnabled={!historical && !screenedView} emptyMessage={historical && list && !datedSymbols ? 'No history saved for this date.' :

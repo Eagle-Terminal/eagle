@@ -832,8 +832,8 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .note-sheet th { color: var(--muted); background: var(--surface-raised, #111); }
 .note-sheet input { width: 100%; padding: 3px; border: 0; background: transparent; color: inherit; }
 .note-sheet input:focus-visible { outline-offset: -1px; }
-.watch-charts { display: flex; flex: 1; min-height: 0; flex-direction: column; }
-.watch-chart-tools { flex-wrap: wrap; }
+.market-watch-content .search-row:has(> .watch-chart-tools) { flex-wrap: wrap; }
+.watch-chart-tools { flex: 1 1 110px; min-width: 0; flex-wrap: wrap; padding: 0; border: 0; }
 .watch-chart-tools label { display: grid; gap: 2px; }
 .watch-chart-field { display: flex; align-items: flex-end; gap: 2px; }
 .watch-chart-tools .pin-button { padding: 0; border: 0; background: none; }
@@ -841,7 +841,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .watch-chart-favorites { display: flex; flex-wrap: wrap; align-self: flex-end; gap: 4px; }
 .watch-chart-favorites .folder-link { color: var(--gold); }
 .watch-chart-tools .folder-link[aria-pressed='true'] { color: var(--gold); }
-.watch-chart-grid { --chart-card-width: 180px; --chart-card-height: 114px; display: grid; flex: 1; align-content: start; gap: 4px; overflow: auto; padding: 4px; grid-template-columns: repeat(var(--chart-tracks), minmax(var(--chart-card-width), 1fr)); }
+.watch-chart-grid { --chart-card-width: 180px; --chart-card-height: 114px; display: grid; flex: 1; min-height: 0; align-content: start; gap: 4px; overflow: auto; padding: 4px; grid-template-columns: repeat(var(--chart-tracks), minmax(var(--chart-card-width), 1fr)); }
 .watch-chart-grid[data-sideways] { grid-template-columns: none; grid-template-rows: repeat(var(--chart-tracks), var(--chart-card-height)); grid-auto-columns: var(--chart-card-width); grid-auto-flow: column; }
 .watch-chart-grid[data-size='Small'] { --chart-card-width: 138px; --chart-card-height: 88px; }
 .watch-chart-grid[data-size='Large'] { --chart-card-width: 230px; --chart-card-height: 160px; }

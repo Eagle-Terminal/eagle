@@ -2065,7 +2065,13 @@ describe('painéis de Markets', () => {
     const company = source.folders.find(folder => folder.name === 'Markets')?.dashboards[0].marketData?.companies?.ORBX;
     assert.ok(company?.theme);
     const chartSearch = byLabel('Search watchlists, sectors and themes', grid);
+    const add = byLabel('Add asset', grid);
     assert.equal(chartSearch.getAttribute('placeholder'), 'Search');
+    assert.equal(chartSearch.nextElementSibling, add);
+    assert.ok(add.nextElementSibling === byLabel('Chart controls', grid));
+    assert.equal(allByLabel('Watchlist date', grid).length, 0);
+    assert.equal(allByLabel('Previous asset', grid).length, 0);
+    assert.equal(allByLabel('Next asset', grid).length, 0);
     await enterValue(chartSearch, 'ORBX');
     const results = () => byLabel('Results for search watchlists, sectors and themes', grid);
     assert.match(results().textContent ?? '', /No results/);
@@ -2422,10 +2428,21 @@ describe('painéis de Markets', () => {
     const restored = byLabel('Panels for Markets');
     const restoredDate = byLabel('Watchlist date', restored) as HTMLInputElement;
     assert.equal(restoredDate.value, past);
-    await enterValue(restoredDate, restoredDate.max);
+    const tree = byLabel('Folders and watchlists', restored);
+    const universe = watchlistRow('Universe', tree);
+    await click(byLabel('Options for Universe', universe));
+    await click(keylessButton('Lot of Charts', byLabel('Watchlist options', tree)));
+    assert.ok(byLabel('Chart for ORBX', restored));
+    assert.equal(allByLabel('Chart for VELX', restored).length, 0);
+    assert.equal((byLabel('Add asset', restored) as HTMLButtonElement).disabled, false);
+    await click(byLabel('Options for Universe', universe));
+    await click(keylessButton('Columns', byLabel('Watchlist options', tree)));
+    const columnsDate = byLabel('Watchlist date', restored) as HTMLInputElement;
+    assert.equal(columnsDate.value, past);
+    await enterValue(columnsDate, columnsDate.max);
     assert.equal(byLabel('2 assets in Universe', restored).textContent, '2');
     const saved: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
-    assert.deepEqual(saved.folders.find(folder => folder.name === 'Markets')!.dashboards[0].marketData?.lists[0].history?.[restoredDate.max], ['ORBX', 'NRTX']);
+    assert.deepEqual(saved.folders.find(folder => folder.name === 'Markets')!.dashboards[0].marketData?.lists[0].history?.[columnsDate.max], ['ORBX', 'NRTX']);
   });
 });
 
