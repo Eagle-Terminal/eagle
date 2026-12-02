@@ -204,15 +204,14 @@ export function keepWorkspaceView(saved: Workspace, current: ReturnType<typeof w
 export function visibleDashboards(state: Workspace, dashboards = allDashboards(state)) {
   const folderId = state.activeFolderId;
   const scope = folderId === null ? 'general' : 'folder';
-  const pinned = dashboards.filter(item => (folderId === null || item.folderId === folderId ||
-    folderId === homeFolder.id && item.id === MARKETS_DASHBOARD_ID) && dashboardIsPinned(item, scope));
+  const pinned = dashboards.filter(item => (folderId === null || item.folderId === folderId) && dashboardIsPinned(item, scope));
   const order = (item: LocatedDashboard) => dashboardPinOrder(item, scope);
   // Pins saved before ordering keep their list order ahead of newly recorded pins.
   pinned.sort((a, b) => order(a) - order(b));
 
-  if ((scope === 'general' || folderId === homeFolder.id) && state.activeDashboardId !== null) {
+  if (scope === 'general' && state.activeDashboardId !== null) {
     const open = dashboards.find(item => item.id === state.activeDashboardId);
-    if (open && (scope === 'general' || open.folderId === folderId) && !dashboardIsPinned(open, scope)) pinned.push(open);
+    if (open && !dashboardIsPinned(open, scope)) pinned.push(open);
   }
   return pinned;
 }
@@ -546,11 +545,7 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       if (action.id !== null && !state.folders.some(item => item.id === action.id)) return state;
       const activeFolderId = state.activeFolderId === action.id ? null : action.id;
       if (state.activeFolderId === activeFolderId) return state;
-      const folder = state.folders.find(item => item.id === activeFolderId);
-      const activeDashboardId = folder?.id === homeFolder.id ? HOME_DASHBOARD_ID
-        : folder?.name === marketsFolder.name ? MARKETS_DASHBOARD_ID : state.activeDashboardId;
-      const view = folder?.id === homeFolder.id || folder?.name === marketsFolder.name ? closeSettings(state) : state;
-      return { ...view, activeFolderId, activeDashboardId };
+      return { ...state, activeFolderId };
     }
     case 'select-dashboard': {
       const dashboard = allDashboards(state).find(item => item.id === action.id);
@@ -872,8 +867,6 @@ export function parseWorkspace(value: string): Workspace | null {
     return {
       ...workspace,
       folders: workspace.folders.map(withMarketsDashboard),
-      activeDashboardId: workspace.activeFolderId === markets.id && workspace.activeDashboardId === null
-        ? MARKETS_DASHBOARD_ID : workspace.activeDashboardId,
     };
   } catch { return null; }
 }

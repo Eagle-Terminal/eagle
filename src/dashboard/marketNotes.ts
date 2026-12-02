@@ -11,6 +11,26 @@ export const NOTE_TOOL_GROUPS = [
 ] as const;
 export type NoteToolId = typeof NOTE_TOOL_GROUPS[number]['tools'][number];
 export const NOTE_TOOL_IDS = NOTE_TOOL_GROUPS.flatMap<NoteToolId>(group => group.tools);
+export const NOTE_SHEET_MAX_ROWS = 256;
+export const NOTE_SHEET_MAX_COLUMNS = 128;
+
+export function noteSheetColumn(index: number) {
+  let label = '';
+  for (let column = index + 1; column > 0; column = Math.floor((column - 1) / 26)) {
+    label = String.fromCharCode(65 + (column - 1) % 26) + label;
+  }
+  return label;
+}
+
+export function noteSheetCoordinates(cell: string) {
+  const match = /^([A-Z]{1,2})([1-9][0-9]{0,2})$/.exec(cell);
+  if (!match) return undefined;
+  const row = Number(match[2]);
+  let column = 0;
+  for (const letter of match[1]) column = column * 26 + letter.charCodeAt(0) - 64;
+  return row <= NOTE_SHEET_MAX_ROWS && column <= NOTE_SHEET_MAX_COLUMNS ? { row, column } : undefined;
+}
+
 export type MarketNote = Pin & {
   title: string; text: string; sheet?: Record<string, string>; html?: string; rightText?: string; rightHtml?: string; favorite?: boolean; folderId?: string;
   createdOn?: string; updatedOn?: string; manualDate?: true; dividerBefore?: boolean; dividerAfter?: boolean; flag?: WatchFlag; twoColumns?: boolean; ticker?: string;
@@ -75,7 +95,7 @@ export function validNoteBook(value: unknown, validDate: (date: string) => boole
     Object.entries(entries).every(([id, note]) => /^[a-zA-Z0-9.-]{1,80}$/.test(id) && note &&
       typeof note.title === 'string' && note.title.length <= 120 && typeof note.text === 'string' && note.text.length <= 5000 &&
       (note.sheet === undefined || !!note.sheet && typeof note.sheet === 'object' && !Array.isArray(note.sheet) &&
-        Object.entries(note.sheet).every(([cell, value]) => /^[A-F](?:[1-9]|1[0-2])$/.test(cell) && typeof value === 'string' && value.length <= 500)) &&
+        Object.entries(note.sheet).every(([cell, value]) => noteSheetCoordinates(cell) !== undefined && typeof value === 'string' && value.length <= 500)) &&
       (note.html === undefined || typeof note.html === 'string' && note.html.length <= MAX_NOTE_HTML_LENGTH) &&
       (note.rightText === undefined || typeof note.rightText === 'string' && note.rightText.length <= 5000) &&
       (note.rightHtml === undefined || typeof note.rightHtml === 'string' && note.rightHtml.length <= MAX_NOTE_HTML_LENGTH) &&

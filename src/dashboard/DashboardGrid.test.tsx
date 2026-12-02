@@ -54,6 +54,12 @@ async function open() {
   return grid;
 }
 
+async function openMarketsDashboard() {
+  const menu = byLabel('Pages and dashboards');
+  await click(keylessButton('Markets', menu.querySelector('.folder-list')!));
+  await click(keylessButton('Markets', menu.querySelector('.workspace-dashboard-list')!));
+}
+
 function catalog() {
   return document.getElementById('apps-catalog')!;
 }
@@ -87,6 +93,27 @@ describe('grade do dashboard no Eagle', () => {
     assert.ok(byLabel('Panels for Markets'));
   });
 
+  it('filtra os pins de Markets sem trocar a tela até o dashboard ser escolhido', async () => {
+    const state = initialWorkspace();
+    const markets = state.folders.find(folder => folder.name === 'Markets')!;
+    markets.dashboards[0].bookmarked = false;
+    markets.dashboards.push({ id: 'alternate', name: 'Research Board', bookmarked: false });
+    localStorage.setItem(storageKey, JSON.stringify(state));
+    await render(<App />);
+    await click(byLabel('Open pages and dashboards'));
+    const menu = byLabel('Pages and dashboards');
+    await click(keylessButton('Markets', menu.querySelector('.folder-list')!));
+    const nav = byLabel('Main navigation');
+    assert.ok(byLabel('Page Home'));
+    assert.equal(nav.querySelectorAll('.topnav-item').length, 0);
+    await click(byLabel('Pin Research Board to the toolbar', menu));
+    await click(byLabel('Pin Markets to the toolbar', menu));
+    assert.deepEqual([...nav.querySelectorAll('.topnav-item')].map(tab => tab.textContent), ['Research Board', 'Markets']);
+    assert.ok(byLabel('Page Home'));
+    await click(keylessButton('Markets', menu.querySelector('.workspace-dashboard-list')!));
+    assert.ok(byLabel('Panels for Markets'));
+  });
+
   it('limita a lista de dashboards quando há mais de quinze resultados', async () => {
     const state = initialWorkspace();
     state.looseDashboards = Array.from({ length: 16 }, (_, index) => ({
@@ -110,6 +137,7 @@ describe('grade do dashboard no Eagle', () => {
     await click(keylessButton('Home', folders));
     assert.equal(allByLabel('Loading Eagle').length, 0);
 
+    await click(keylessButton('Markets', folders));
     const original = Object.getOwnPropertyDescriptor(navigator, 'locks')!;
     let finish!: () => void;
     Object.defineProperty(navigator, 'locks', { configurable: true, value: {
@@ -118,7 +146,7 @@ describe('grade do dashboard no Eagle', () => {
       }),
     }});
     try {
-      await click(keylessButton('Markets', folders));
+      await click(keylessButton('Markets', document.querySelector('.workspace-dashboard-list')!));
       assert.equal(allByLabel('Loading Eagle').length, 0);
       await act(async () => { await new Promise(resolve => window.setTimeout(resolve, 680)); });
       assert.equal(byLabel('Loading Eagle').getAttribute('role'), 'status');
@@ -152,7 +180,7 @@ describe('grade do dashboard no Eagle', () => {
     seedMarkets();
     const view = await render(<App />);
     await click(byLabel('Open pages and dashboards'));
-    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    await openMarketsDashboard();
     const openTickerOption = async (label: string) => {
       const tab = keylessButton('Markets', byLabel('Main navigation'));
       await dispatch(tab, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
@@ -183,7 +211,7 @@ describe('grade do dashboard no Eagle', () => {
     seedMarkets();
     const view = await render(<App />);
     await click(byLabel('Open pages and dashboards'));
-    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    await openMarketsDashboard();
     const openSection = async (section: string) => {
       const sidebar = document.querySelector('.settings-sidebar');
       if (section === 'Themes' && sidebar) await click(keylessButton(section, sidebar));
@@ -278,7 +306,7 @@ describe('grade do dashboard no Eagle', () => {
     await render(<App />);
     await click(byLabel('Open pages and dashboards'));
     assert.equal(document.querySelector('.folder-link[title="Calendars"]'), null);
-    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    await openMarketsDashboard();
     const grid = byLabel('Panels for Markets');
     assert.ok(byLabel('2 assets in Universe', grid));
     for (const name of DEFAULT_MARKET.lists.slice(1).map(list => list.name)) assert.ok(byLabel('0 assets in ' + name, grid));
@@ -488,7 +516,7 @@ describe('grade do dashboard no Eagle', () => {
     seedMarkets();
     await render(<App />);
     await click(byLabel('Open pages and dashboards'));
-    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    await openMarketsDashboard();
     const notes = byLabel('Notes', byLabel('Panels for Markets'));
     const favorites = byLabel('Favorites', notes);
     const actions = byLabel('Note options Checklist', notes);
@@ -676,7 +704,7 @@ describe('grade do dashboard no Eagle', () => {
     assert.equal(more.previousElementSibling?.getAttribute('aria-label'), 'Purple');
     await click(byLabel('Use Cyan', eaglePalette));
     assert.equal(byLabel('Flag Markets', dropdown).getAttribute('data-flag'), 'cyan');
-    await click(dropdown.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    await openMarketsDashboard();
     await click(byLabel('Open pages and dashboards'));
 
     const grid = byLabel('Panels for Markets');
@@ -1106,7 +1134,7 @@ describe('painéis de Markets', () => {
     localStorage.setItem(storageKey, JSON.stringify(state));
     await render(<App />);
     await click(byLabel('Open pages and dashboards'));
-    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    await openMarketsDashboard();
     const grid = byLabel('Panels for Markets');
     const table = byLabel('Watchlist assets', grid);
     const metrics = byLabel('Metrics', grid);
@@ -1138,7 +1166,7 @@ describe('painéis de Markets', () => {
     seedMarkets();
     await render(<App />);
     await click(byLabel('Open pages and dashboards'));
-    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    await openMarketsDashboard();
     const grid = byLabel('Panels for Markets');
     const watch = byLabel('Watchlist', grid);
     const table = byLabel('Watchlist assets', watch);
@@ -1186,7 +1214,7 @@ describe('painéis de Markets', () => {
     localStorage.setItem(storageKey, JSON.stringify(saved));
     await render(<App />);
     await click(byLabel('Open pages and dashboards'));
-    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    await openMarketsDashboard();
     const sidebar = byLabel('Folders and watchlists');
     const transfer = async (name: string, operation: 'Copy' | 'Move', destination: string) => {
       await click(allByLabel('Options for ' + name, sidebar).at(-1)!);
@@ -1213,7 +1241,7 @@ describe('painéis de Markets', () => {
   it('abre o menu do ativo e deixa o botão direito padrão no fundo do dashboard', async () => {
     await render(<App />);
     await click(byLabel('Open pages and dashboards'));
-    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    await openMarketsDashboard();
     const grid = byLabel('Panels for Markets');
     const table = byLabel('Watchlist assets', grid);
     const context = (element: Element) => dispatch(element, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 150, clientY: 120 }));
@@ -1257,7 +1285,7 @@ describe('painéis de Markets', () => {
   it('desloca as colunas fora das linhas e deixa a rolagem vertical sobre os ativos', async () => {
     await render(<App />);
     await click(byLabel('Open pages and dashboards'));
-    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    await openMarketsDashboard();
     const grid = byLabel('Panels for Markets');
     const table = byLabel('Watchlist assets', grid);
     const viewport = table.parentElement!;
@@ -1318,7 +1346,7 @@ describe('painéis de Markets', () => {
   it('salva e alterna os templates de Metrics no topo de Customize', async () => {
     await render(<App />);
     await click(byLabel('Open pages and dashboards'));
-    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    await openMarketsDashboard();
     const metrics = byLabel('Metrics', byLabel('Panels for Markets'));
     const trigger = keylessButton('Customize', metrics);
     await click(trigger);
@@ -1404,7 +1432,7 @@ describe('painéis de Markets', () => {
     localStorage.setItem(storageKey, JSON.stringify(state));
     await render(<App />);
     await click(byLabel('Open pages and dashboards'));
-    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    await openMarketsDashboard();
     const grid = byLabel('Panels for Markets');
     const add = byLabel('Add column', grid);
     const table = byLabel('Watchlist assets', grid);
@@ -1459,8 +1487,7 @@ describe('painéis de Markets', () => {
   it('abre Markets com quatro caixas, lista apps e guarda pastas, ativos e notas', async () => {
     const view = await render(<App />);
     await click(byLabel('Open pages and dashboards'));
-    const folder = document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!;
-    await click(folder);
+    await openMarketsDashboard();
     const grid = byLabel('Panels for Markets');
     assert.deepEqual([...panelsIn(grid)].map(panel => panel.getAttribute('aria-label')), ['Metrics', 'Notes', 'Chart', 'Watchlist']);
 
@@ -1716,7 +1743,7 @@ describe('painéis de Markets', () => {
   it('ordena, edita e remove colunas e mantém as listas de bandeira em sincronia', async () => {
     const view = await render(<App />);
     await click(byLabel('Open pages and dashboards'));
-    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    await openMarketsDashboard();
     const grid = byLabel('Panels for Markets');
     const table = byLabel('Watchlist assets', grid);
     const day = table.querySelector('thead [data-column="%D"]')!;
@@ -1807,7 +1834,7 @@ describe('painéis de Markets', () => {
   it('alterna a lateral por clique, muda o lado em Settings e exclui pastas ou listas sob confirmação', async () => {
     const view = await render(<App />);
     await click(byLabel('Open pages and dashboards'));
-    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    await openMarketsDashboard();
     const grid = byLabel('Panels for Markets');
     const side = byLabel('Folders and watchlists', grid) as HTMLElement;
     const divider = byLabel('Folders and Watchlist divider', grid);
@@ -1870,7 +1897,7 @@ describe('painéis de Markets', () => {
   it('duplica listas e copia os filhos de uma pasta sem alterar os originais', async () => {
     const view = await render(<App />);
     await click(byLabel('Open pages and dashboards'));
-    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    await openMarketsDashboard();
     const grid = byLabel('Panels for Markets');
     await click(byLabel('Options for Universe', watchlistRow('Universe', grid)));
     await click(keylessButton('Duplicate', byLabel('Watchlist options', grid)));
@@ -1895,7 +1922,7 @@ describe('painéis de Markets', () => {
   it('fixa uma watchlist no início de sua pasta e guarda a escolha', async () => {
     const view = await render(<App />);
     await click(byLabel('Open pages and dashboards'));
-    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    await openMarketsDashboard();
     const tree = byLabel('Folders and watchlists');
     const names = () => [...tree.querySelectorAll('.market-list-row .market-tree-name')].map(item => item.textContent);
     const original = names();
@@ -1915,7 +1942,7 @@ describe('painéis de Markets', () => {
   it('abre o mesmo menu do ativo pelos três pontos e alterna o modo da watchlist', async () => {
     await render(<App />);
     await click(byLabel('Open pages and dashboards'));
-    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    await openMarketsDashboard();
     const grid = byLabel('Panels for Markets');
     await click(byLabel('Options for ORBX', grid));
     const actions = byLabel('Actions for ORBX', grid);
@@ -1959,13 +1986,18 @@ describe('painéis de Markets', () => {
   it('salva a planilha de uma nota geral e mantém seu formato ao reabrir', async () => {
     const view = await render(<App />);
     await click(byLabel('Open pages and dashboards'));
-    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    await openMarketsDashboard();
     const notes = byLabel('Notes', byLabel('Panels for Markets'));
     await createNoteItem(notes, 'New general');
     await enterValue(byLabel('Note title', notes), 'Trading journal');
     await click(byLabel('Spreadsheet format', notes));
     await enterValue(byLabel('A1', notes), 'Ticker');
     await enterValue(byLabel('B1', notes), 'Entry');
+    const viewport = notes.querySelector<HTMLElement>('.note-sheet-scroll')!;
+    Object.defineProperties(viewport, { clientWidth: { value: 1840 }, clientHeight: { value: 572 } });
+    await dispatch(window, new window.Event('resize'));
+    assert.equal(byLabel('Note spreadsheet', notes).querySelectorAll('tbody tr').length, 25);
+    await enterValue(byLabel('AA25', notes), 'Expanded cell');
     await click(keylessButton('All', notes));
     await view.unmount();
 
@@ -1974,13 +2006,14 @@ describe('painéis de Markets', () => {
     await click(keylessButton('Trading journal', restored));
     assert.equal((byLabel('A1', restored) as HTMLInputElement).value, 'Ticker');
     assert.equal((byLabel('B1', restored) as HTMLInputElement).value, 'Entry');
+    assert.equal((byLabel('AA25', restored) as HTMLInputElement).value, 'Expanded cell');
     assert.equal(restored.querySelector('[aria-label="Spreadsheet format"]'), null);
   });
 
   it('cria notas gerais independentes, guarda data e formatação e abre All no ano atual', async () => {
     const view = await render(<App />);
     await click(byLabel('Open pages and dashboards'));
-    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    await openMarketsDashboard();
     const notes = byLabel('Notes', byLabel('Panels for Markets'));
     assert.equal(byLabel('Note period', notes).querySelector('.market-note-period-label')?.textContent, 'This year');
     assert.match(byLabel('All notes', notes).textContent!, /Tale of tape/);
@@ -2067,7 +2100,7 @@ describe('painéis de Markets', () => {
   it('intercala pastas e notas por criação, salva a ordem manual e mantém itens fixados no topo', async () => {
     const view = await render(<App />);
     await click(byLabel('Open pages and dashboards'));
-    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    await openMarketsDashboard();
     const notes = byLabel('Notes', byLabel('Panels for Markets'));
     await createNoteItem(notes, 'New folder');
     await enterValue(byLabel('Note folder name', notes), 'Research');
@@ -2111,7 +2144,7 @@ describe('painéis de Markets', () => {
   it('ordena pastas, watchlists e ativos por ordem de fixação', async () => {
     await render(<App />);
     await click(byLabel('Open pages and dashboards'));
-    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    await openMarketsDashboard();
     const grid = byLabel('Panels for Markets');
     const tree = byLabel('Folders and watchlists', grid);
     const names = (selector: string) => [...tree.querySelectorAll(selector)].map(row => row.querySelector('.market-tree-name')!.lastChild?.textContent);
@@ -2134,7 +2167,7 @@ describe('painéis de Markets', () => {
   it('grava várias notas do mesmo ativo, fixa notas e preserva a escolha de tamanho', async () => {
     await render(<App />);
     await click(byLabel('Open pages and dashboards'));
-    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    await openMarketsDashboard();
     const grid = byLabel('Panels for Markets');
     const notes = byLabel('Notes', grid);
     await click(keylessButton('ORBX', byLabel('Watchlist assets', grid)));
@@ -2171,7 +2204,7 @@ describe('painéis de Markets', () => {
   it('configura um Screener com universo salvo e aplica fórmulas nas colunas', async () => {
     await render(<App />);
     await click(byLabel('Open pages and dashboards'));
-    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    await openMarketsDashboard();
     const grid = byLabel('Panels for Markets');
     await click(byLabel('Options for Indices', grid));
     await click(keylessButton('Screener', byLabel('Watchlist options', grid)));

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
+import { NoteSpreadsheet } from './NoteSpreadsheet.tsx';
 import { watchLocalDate } from './marketData.ts';
 import { MAX_NOTE_HTML_LENGTH, NOTE_TOOL_GROUPS } from './marketNotes.ts';
 import type { MarketNote, NoteToolId } from './marketNotes.ts';
@@ -246,19 +247,7 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
         }} />
     </div>
     {status && <p className="empty-list" role="status">{status}</p>}
-    {note.sheet ? <div className="note-sheet-scroll">
-      <table className="note-sheet" aria-label="Note spreadsheet">
-        <thead><tr><th scope="col" aria-label="Row" />{Array.from('ABCDEF', column => <th scope="col" key={column}>{column}</th>)}</tr></thead>
-        <tbody>{Array.from({ length: 12 }, (_, index) => {
-          const row = index + 1;
-          return <tr key={row}><th scope="row">{row}</th>{Array.from('ABCDEF', column => {
-            const cell = column + row;
-            return <td key={cell}><input aria-label={cell} maxLength={500} defaultValue={note.sheet?.[cell] ?? ''}
-              onChange={event => void onSheetCellChange(cell, event.currentTarget.value)} /></td>;
-          })}</tr>;
-        })}</tbody>
-      </table>
-    </div> : <div className="market-note-editors" data-two-columns={twoColumns || undefined}>
+    {note.sheet ? <NoteSpreadsheet cells={note.sheet} onChange={onSheetCellChange} /> : <div className="market-note-editors" data-two-columns={twoColumns || undefined}>
       {renderEditor('left', ticker ? 'Notes for this asset' : 'Note content')}
       {twoColumns && renderEditor('right', 'Right note column')}
     </div>}

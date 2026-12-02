@@ -116,7 +116,7 @@ function Terminal({ workspace: { state, apply: applyWorkspace, warning }, onSign
   }, []);
   const apply = useCallback(async (action: Action) => {
     if (settings && action.type === 'select-dashboard') setOpen(false);
-    const changesPage = action.type === 'select-dashboard' || action.type === 'select-folder' ||
+    const changesPage = action.type === 'select-dashboard' ||
       action.type === 'create-dashboard' || (action.type === 'delete-dashboard' && action.id === state.activeDashboardId);
     if (!changesPage) return applyWorkspace(action);
 
@@ -144,7 +144,7 @@ function Terminal({ workspace: { state, apply: applyWorkspace, warning }, onSign
   const allItems = allDashboards(state);
   const dashboardTabs = visibleDashboards(state, allItems);
   const visibleIds = new Set(dashboardTabs.map(item => item.id));
-  dashboardTabs.push(...allItems.filter(item => openedDashboards.includes(item.id) && !visibleIds.has(item.id)));
+  if (state.activeFolderId === null) dashboardTabs.push(...allItems.filter(item => openedDashboards.includes(item.id) && !visibleIds.has(item.id)));
   const dashboard = allItems.find(item => item.id === state.activeDashboardId);
   const layout = dashboardPreferences(state, dashboard);
   const appearance = state.appearance ?? defaultAppearance;

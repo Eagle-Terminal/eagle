@@ -331,7 +331,7 @@ test('moves a loose Home into the fixed folder and keeps its pin and divider', (
   assert.deepEqual(saved.topbarDividers, [divider]);
   const opened = reduce(saved, { type: 'select-folder', id: home.id });
   assert.equal(opened.activeDashboardId, HOME_DASHBOARD_ID);
-  assert.deepEqual(visibleDashboards(opened).map(item => item.id), [MARKETS_DASHBOARD_ID, HOME_DASHBOARD_ID]);
+  assert.deepEqual(visibleDashboards(opened).map(item => item.id), [HOME_DASHBOARD_ID]);
 });
 
 test('saved Gráfico becomes Markets and retains its identity and dashboards', () => {
@@ -389,7 +389,9 @@ test('Markets opens its four-panel layout and restoration preserves changes to i
   const legacy = { ...initial, folders: initial.folders.map(item => item === folder
     ? { ...item, dashboards: [{ id: 'existing', name: 'Markets', bookmarked: true }] } : item) };
   const migrated = parseWorkspace(JSON.stringify(legacy))!;
-  const opened = reduce(migrated, { type: 'select-folder', id: folder.id });
+  const filtered = reduce(migrated, { type: 'select-folder', id: folder.id });
+  assert.equal(filtered.activeDashboardId, HOME_DASHBOARD_ID);
+  const opened = reduce(filtered, { type: 'select-dashboard', id: MARKETS_DASHBOARD_ID });
   assert.equal(opened.activeDashboardId, MARKETS_DASHBOARD_ID);
   const unpinned = reduce(opened, { type: 'toggle-dashboard', folderId: folder.id, id: MARKETS_DASHBOARD_ID, scope: 'folder' });
   assert.deepEqual(visibleDashboards(unpinned).map(item => item.id), ['existing']);
