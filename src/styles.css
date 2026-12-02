@@ -333,7 +333,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-popup-editor select { min-width: 0; color: inherit; background: var(--surface-raised, #111); border: 1px solid var(--control-line, #373737); font: inherit; }
 
 /* Watchlist layout, sidebar, and table */
-.market-watchlist { --watch-sidebar-scale: 1; --watch-tree-track: min(var(--watch-tree-preview, var(--watch-tree-width, calc(178px * var(--watch-sidebar-scale)))), max(0px, calc(100% - 56px))); display: grid; grid-template-columns: var(--watch-tree-track) 9px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: 100%; }
+.market-watchlist { --watch-sidebar-scale: 1; --watch-tree-track: min(var(--watch-tree-preview, var(--watch-tree-width, calc(132px * var(--watch-sidebar-scale)))), max(0px, calc(100% - 56px))); display: grid; grid-template-columns: var(--watch-tree-track) 9px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: 100%; }
 .market-watchlist:has(> .market-watch-tree[data-size='small']) { --watch-sidebar-scale: .85; }
 .market-watchlist:has(> .market-watch-tree[data-size='normal']) { --watch-sidebar-scale: 1.15; }
 .market-watchlist:has(> .market-watch-tree[data-size='large']) { --watch-sidebar-scale: 1.3; }

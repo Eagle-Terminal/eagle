@@ -501,7 +501,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
         const frame = node?.parentElement;
         if (!frame) return;
         const scale = frame.getBoundingClientRect().width / frame.offsetWidth || 1;
-        const start = resizeStart.current ??= node.getBoundingClientRect().width / scale || data.treeWidth || 178;
+        const start = resizeStart.current ??= node.getBoundingClientRect().width / scale || data.treeWidth || 132;
         const next = Math.max(100, Math.min(1200, frame.clientWidth - 56, start + delta / scale));
         if (final) {
           resizeStart.current = undefined;
