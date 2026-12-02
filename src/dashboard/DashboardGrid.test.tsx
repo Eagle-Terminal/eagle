@@ -1418,7 +1418,18 @@ describe('painéis de Markets', () => {
     const restoredLine = byLabel('Metric separator', restored) as HTMLElement;
     assert.equal(restoredLine.style.getPropertyValue('--metric-divider-length'), '392px');
     assert.equal(restoredLine.style.getPropertyValue('--metric-divider-thickness'), '2px');
-    await dispatch(restoredLine, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+
+    const transfer = dataTransfer();
+    await dispatch(restoredLine, dragEvent('dragstart', transfer));
+    const gap = byLabel('Between results tables', restored);
+    await dispatch(gap, dragEvent('dragover', transfer));
+    await dispatch(gap, dragEvent('drop', transfer));
+    const betweenTables = byLabel('Metric separator', gap);
+    assert.equal((betweenTables as HTMLElement).style.getPropertyValue('--metric-divider-thickness'), '2px');
+    assert.equal(gap.previousElementSibling, byLabel('Quarterly results', restored));
+    assert.equal(gap.nextElementSibling, byLabel('Annual results', restored));
+
+    await dispatch(betweenTables, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     await click(keylessButton('Delete separator', byLabel('Metric separator actions', restored)));
     assert.equal(restored.querySelectorAll('hr.metric-divider').length, 1);
     await click(keylessButton('Customize', restored));

@@ -58,7 +58,7 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
   const [templateEditor, setTemplateEditor] = useState<'create' | 'class'>();
   const drag = useWatchDrag();
   const preferences = metricsPreferences(data, selected);
-  const { metricLayout, metricDividerStyles, hiddenFundamentals = [], closedMetricGroups = [] } = preferences;
+  const { metricLayout, metricDividerStyles, metricResultSeparators = [], hiddenFundamentals = [], closedMetricGroups = [] } = preferences;
   const resultTables = activeMetricResultTables(preferences);
   const company = symbol ? data.companies?.[symbol] : undefined;
   function chooseTemplate(id?: string) {
@@ -83,7 +83,9 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
   const visibleLayout = layout.map(column => column.filter(id => !hiddenFundamentals.includes(instanceLabel(id))));
   const canAddColumn = !!drag.source && layout.length < METRIC_COLUMN_LIMIT;
   const displayedColumns = canAddColumn ? [...visibleLayout, []] : visibleLayout;
-  const showMetrics = visibleLayout.some(column => column.length > 0);
+  const showMetrics = Boolean(drag.source) || visibleLayout.some(column => column.length > 0);
+  const acceptsSeparator = ({ kind, id }: NonNullable<typeof drag.source>) => kind === 'column' && id.startsWith('separator:');
+  const draggingSeparator = drag.source !== null && acceptsSeparator(drag.source);
 
   function toggleResultTable(table: MetricResultTable) {
     void editPreferences(current => {
@@ -116,13 +118,27 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
   function moveMetric(id: string, side: number, target?: string, after = false) {
     void editPreferences(current => {
       const saved = savedLayout(current);
-      if (!saved.some(column => column.includes(id)) || side > saved.length || side >= METRIC_COLUMN_LIMIT) return {};
+      const fromResults = current.metricResultSeparators?.includes(id);
+      if ((!fromResults && !saved.some(column => column.includes(id))) || side > saved.length || side >= METRIC_COLUMN_LIMIT) return {};
       const next = saved.map(column => column.filter(item => item !== id));
       const column = next[side] ?? (next[side] = []);
       if (column.length >= METRIC_COLUMN_ROW_LIMIT) return {};
       const index = target ? column.indexOf(target) : -1;
       column.splice(index < 0 ? column.length : index + Number(after), 0, id);
-      return { metricLayout: compactLayout(next) };
+      return { metricLayout: compactLayout(next), metricResultSeparators: current.metricResultSeparators?.filter(item => item !== id) };
+    });
+  }
+
+  function moveBetweenResults(id: string) {
+    void editPreferences(current => {
+      const layout = savedLayout(current);
+      const separators = current.metricResultSeparators ?? [];
+      if (activeMetricResultTables(current).length < 2 || separators.length >= METRIC_COLUMN_ROW_LIMIT ||
+        !layout.some(column => column.includes(id))) return {};
+      return {
+        metricLayout: compactLayout(layout.map(column => column.filter(item => item !== id))),
+        metricResultSeparators: [...separators, id],
+      };
     });
   }
 
@@ -130,9 +146,21 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
     void editPreferences(current => {
       const metricDividerStyles = { ...current.metricDividerStyles };
       delete metricDividerStyles[id];
-      return { metricLayout: compactLayout(savedLayout(current).map(column => column.filter(item => item !== id))), metricDividerStyles };
+      return {
+        metricLayout: compactLayout(savedLayout(current).map(column => column.filter(item => item !== id))),
+        metricResultSeparators: current.metricResultSeparators?.filter(item => item !== id),
+        metricDividerStyles,
+      };
     });
   }
+  function renderSeparator(id: string, side: number, lastColumn: boolean) {
+    return <MetricSeparator style={metricDividerStyles?.[id]} column={side} lastColumn={lastColumn}
+      save={style => editPreferences(current => ({
+        metricDividerStyles: { ...current.metricDividerStyles, [id]: style },
+      }))}
+      remove={() => removeMetric(id)} />;
+  }
+
   const shownGroups = filterMetricGroups(metricGroups, (label, group) =>
     normalizeSearch(group).includes(search) ||
     normalizeSearch(isMetricResultTable(label) ? `Results table ${label} ${resultTableNames[label]}` : label).includes(search));
@@ -205,8 +233,17 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
         </MetricGroup>;
       })}
     </ActionMenu>}
-    {METRIC_RESULT_TABLES.filter(table => resultTables.includes(table)).map(table =>
-      <ResultsTable key={table} table={table} stock={stock} />)}
+    {resultTables.includes('Quarterly results') && <ResultsTable table="Quarterly results" stock={stock} />}
+    {resultTables.length === 2 && (draggingSeparator || metricResultSeparators.length > 0) &&
+      <div className="metric-result-divider" role="group" aria-label="Between results tables"
+        {...drag.drop('between-results', source => acceptsSeparator(source) && !metricResultSeparators.includes(source.id),
+          source => moveBetweenResults(source.id))}>
+        {metricResultSeparators.map(id => <div key={id} className="metric-divider-row" {...drag.drag('column', id)}>
+          {renderSeparator(id, 0, false)}
+        </div>)}
+        {draggingSeparator && !metricResultSeparators.length && <span className="metric-drop-target">Drop separator here</span>}
+      </div>}
+    {resultTables.includes('Annual results') && <ResultsTable table="Annual results" stock={stock} />}
     {showMetrics && <>
       {resultTables.length > 0 && <hr className="metric-divider" />}
       <div className="market-metrics-scroll">
@@ -221,11 +258,7 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
                 {...drag.drag('column', id)}
                 {...drag.drop(id, source => source.kind === 'column' && source.id !== id,
                   (source, position) => moveMetric(source.id, side, id, position === 'after'))}>
-                {divider ? <MetricSeparator style={metricDividerStyles?.[id]} column={side} lastColumn={side === layout.length - 1}
-                  save={style => editPreferences(current => ({
-                    metricDividerStyles: { ...current.metricDividerStyles, [id]: style },
-                  }))}
-                  remove={() => removeMetric(id)} />
+                {divider ? renderSeparator(id, side, side === layout.length - 1)
                   : <><dt title={label}>{label}</dt><dd>{metricValues.get(label) ?? '—'}</dd></>}
               </div>;
             })}

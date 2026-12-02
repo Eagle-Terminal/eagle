@@ -24,7 +24,7 @@ export function MetricSeparator({ style, column, lastColumn, save, remove }: {
     const displayedLength = vertical ? bounds.height : bounds.width;
     const layoutLength = vertical ? element.offsetHeight : element.offsetWidth;
     const scale = displayedLength && layoutLength ? displayedLength / layoutLength : 1;
-    const gridRight = element.closest('.market-metrics')?.getBoundingClientRect().right ?? 0;
+    const gridRight = element.closest('.market-metrics, .metric-result-divider')?.getBoundingClientRect().right ?? 0;
     const viewportRight = element.closest('.market-metrics-scroll')?.getBoundingClientRect().right ?? 0;
     const rightEdge = Math.max(gridRight, viewportRight);
     return {
