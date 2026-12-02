@@ -539,6 +539,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 }
 .market-compact-button.market-plus { border-color: transparent; background: transparent; }
 .market-compact-button.market-plus:hover { border-color: var(--separator, #404040); background: var(--surface-panel, #090909); }
+.fundamentals-tools > .market-plus { width: 18px; height: 16px; font-size: 15px; }
 
 .grid-panel-resize { position: absolute; z-index: 1; padding: 0; border: 0; background: transparent; touch-action: none; }
 .grid-panel-resize:focus-visible { outline: none; background: color-mix(in srgb, var(--gold) 45%, transparent); }
