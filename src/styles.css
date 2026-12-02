@@ -218,8 +218,8 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-quarterly td[data-trend='down'] { color: var(--market-negative); }
 .market-metrics-scroll { overflow-x: auto; scrollbar-width: thin; }
 .market-metrics {
-  --metric-column-width: 280px;
   --metric-column-gap: 8px;
+  --metric-column-width: calc((var(--results-width) - var(--metric-column-gap)) / 2);
   display: grid;
   grid-template-columns: repeat(var(--metric-columns), minmax(0, 1fr));
   max-width: calc(var(--metric-columns) * var(--metric-column-width) + (var(--metric-columns) - 1) * var(--metric-column-gap));
