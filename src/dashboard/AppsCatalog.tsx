@@ -130,8 +130,10 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
       {onPreference && <>
         <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'joined' })}><AppsPreferenceIcon kind="joined" />Panels</button>
         <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'verticalScroll' })}><AppsPreferenceIcon kind="verticalScroll" />Page overflow</button>
-        <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'widgets' })}><AppsPreferenceIcon kind="widgets" />Widgets</button>
       </>}
+      <hr className="action-menu-divider" />
+      {onPreference && <button type="button" role="menuitem" tabIndex={-1}
+        onClick={() => setSettings({ ...settings, mode: 'widgets' })}><AppsPreferenceIcon kind="widgets" />Widgets</button>}
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'shortcuts' })}>
         <AppsPreferenceIcon kind="shortcuts" />Shortcuts
       </button>

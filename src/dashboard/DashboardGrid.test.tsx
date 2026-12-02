@@ -775,7 +775,7 @@ describe('grade do dashboard no Eagle', () => {
     await click(settings);
     const settingsMenu = byLabel('Add Apps settings', catalog());
     assert.deepEqual([...settingsMenu.querySelectorAll('button, hr')].map(item => item.matches('hr') ? '—' : item.textContent),
-      ['Public Library', 'Builder', 'Separator', '—', 'Themes', 'Panels', 'Page overflow', 'Widgets', 'Shortcuts']);
+      ['Public Library', 'Builder', 'Separator', '—', 'Themes', 'Panels', 'Page overflow', '—', 'Widgets', 'Shortcuts']);
     const shortcutsEntry = keylessButton('Shortcuts', settingsMenu);
     assert.ok(shortcutsEntry.querySelector('.apps-preference-icon'));
     await click(shortcutsEntry);
