@@ -142,6 +142,22 @@ export function indicatorFields(kind: string) {
   return technicalDefinition(kind)?.fields ?? auxiliaryFields[kind] ?? [];
 }
 
+const styleFields: Readonly<Record<string, readonly string[]>> = {
+  volume: ['customColors'],
+  bb: ['fill'],
+  rsi: ['upper', 'lower'],
+  stochastic: ['upper', 'lower'],
+  guppy: ['badges'],
+  keltner: ['fill'],
+  ichimoku: ['fill'],
+  atrMultiple: ['position', 'textSize', 'signals', 'shape', 'location', 'size'],
+  priceLabels: ['textSize'],
+};
+
+export function studyFieldTab(kind: string, field: StudyField) {
+  return field.type === 'color' || styleFields[kind]?.includes(field.key) ? 'Style' : 'Inputs';
+}
+
 export function validTechnicalValues(kind: string, values: StudyValues | undefined) {
   const fields = indicatorFields(kind);
   if (values === undefined) return true;

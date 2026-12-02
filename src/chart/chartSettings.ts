@@ -31,8 +31,8 @@ export const availableIndicator = (id: string) => INDICATORS.some(item => item.i
 export type ChartType = typeof CHART_TYPES[number]['id'];
 export type Timeframe = typeof TIMEFRAMES[number]['id'];
 export type IndicatorKind = typeof INDICATORS[number]['id'] | TechnicalStudyId;
-export type IndicatorOutput = { legendValues?: boolean; dataBox?: boolean; hideInputs?: boolean; lineStyle?: LineStyle | 'default'; precision?: number };
-export type Indicator = { id: string; kind: IndicatorKind; period: number; color: string; width: number; behindPrice: boolean; colorByBar: boolean; kma?: KmaSettings; rs?: RsSettings; study?: StudyValues; outputs?: IndicatorOutput };
+export type IndicatorOutput = { legendValues?: boolean; dataBox?: boolean; hideInputs?: boolean; lineStyle?: LineStyle | 'default'; precision?: number; axisBadges?: boolean };
+export type Indicator = { id: string; kind: IndicatorKind; period: number; color: string; width: number; behindPrice: boolean; colorByBar: boolean; kma?: KmaSettings; rs?: RsSettings; study?: StudyValues; outputs?: IndicatorOutput; visibleOn?: Timeframe[] };
 export type Appearance = {
   background: string; up: string; down: string; grid: boolean; crosshair: boolean; scale: PriceMode;
   showLegend: boolean; showOhlc: boolean; showVolume: boolean; advanced?: AdvancedAppearance; dataBox?: DataBoxSettings;
@@ -44,7 +44,8 @@ export type ChartSettings = TemplateSettings & {
   drawings: { magnet: MagnetMode; quickDraw: boolean; lockAll: boolean; hideAll: boolean; hideAnnotations?: boolean };
 };
 export type ChartTemplate = { id: string; name: string; settings: TemplateSettings };
-export type ChartLibrary = { favorites: string[]; templates: ChartTemplate[]; favoriteSlots?: Record<string, number>; drawingDefaults?: DrawingLibrary };
+export type IndicatorDefaults = Omit<Indicator, 'id' | 'kind'>;
+export type ChartLibrary = { favorites: string[]; templates: ChartTemplate[]; favoriteSlots?: Record<string, number>; drawingDefaults?: DrawingLibrary; indicatorDefaults?: Partial<Record<IndicatorKind, IndicatorDefaults>> };
 
 export const DEFAULT_APPEARANCE: Appearance = {
   background: '#080808', up: '#86edaa', down: '#ff989c', grid: true, crosshair: true, scale: 'linear',
@@ -80,11 +81,39 @@ const flag = (value: boolean) => typeof value === 'boolean';
 
 function validIndicatorOutput(value?: IndicatorOutput) {
   return value === undefined || !!value && typeof value === 'object' && !Array.isArray(value) && Object.entries(value).every(([key, setting]) => {
-    if (key === 'legendValues' || key === 'dataBox' || key === 'hideInputs') return flag(setting as boolean);
+    if (key === 'axisBadges' || key === 'legendValues' || key === 'dataBox' || key === 'hideInputs') return flag(setting as boolean);
     if (key === 'lineStyle') return setting === 'default' || setting === 'solid' || setting === 'dashed' || setting === 'dotted';
     if (key === 'precision') return typeof setting === 'number' && Number.isInteger(setting) && setting >= -1 && setting <= 4;
     return false;
   });
+}
+
+export function studyIntervals(kind: IndicatorKind): Timeframe[] {
+  if (technicalDefinition(kind)?.intradayOnly) return ['5m'];
+  if (kind === 'breakouts') return ['1D'];
+  return TIMEFRAMES.map(item => item.id);
+}
+
+export function indicatorVisible(indicator: Indicator, timeframe: Timeframe) {
+  return studyIntervals(indicator.kind).includes(timeframe) && (!indicator.visibleOn || indicator.visibleOn.includes(timeframe));
+}
+
+function validIndicator(indicator: Indicator) {
+  return indicator && typeof indicator.id === 'string' && !!indicator.id &&
+      (availableIndicator(indicator.kind) || !!technicalDefinition(indicator.kind)) && Number.isSafeInteger(indicator.period) && indicator.period > 0 &&
+      color(indicator.color) && Number.isInteger(indicator.width) && indicator.width >= 1 && indicator.width <= 5 &&
+      flag(indicator.behindPrice) && flag(indicator.colorByBar) && validIndicatorOutput(indicator.outputs) &&
+      (indicator.kind === 'kma' ? validKma(indicator.kma) : indicator.kma === undefined) &&
+      (indicator.kind === 'rsline' ? validRs(indicator.rs) : indicator.rs === undefined) && validTechnicalValues(indicator.kind, indicator.study) &&
+    (indicator.visibleOn === undefined || Array.isArray(indicator.visibleOn) &&
+      indicator.visibleOn.every(tf => studyIntervals(indicator.kind).includes(tf)) &&
+      new Set(indicator.visibleOn).size === indicator.visibleOn.length);
+}
+
+function validIndicatorDefaults(defaults?: ChartLibrary['indicatorDefaults']) {
+  return defaults === undefined || !!defaults && typeof defaults === 'object' && !Array.isArray(defaults) &&
+    Object.entries(defaults).every(([kind, value]) => !!value && typeof value === 'object' && !Array.isArray(value) &&
+      validIndicator({ ...value, id: 'default', kind: kind as IndicatorKind }));
 }
 
 function validTemplateSettings(value: TemplateSettings) {
@@ -93,12 +122,7 @@ function validTemplateSettings(value: TemplateSettings) {
     [appearance.background, appearance.up, appearance.down].every(color) &&
     [appearance.grid, appearance.crosshair, appearance.showLegend, appearance.showOhlc, appearance.showVolume].every(flag) &&
     ['linear', 'log', 'percent'].includes(appearance.scale) &&
-    Array.isArray(value.indicators) && value.indicators.every(indicator => indicator && typeof indicator.id === 'string' && !!indicator.id &&
-      (availableIndicator(indicator.kind) || !!technicalDefinition(indicator.kind)) && Number.isSafeInteger(indicator.period) && indicator.period > 0 &&
-      color(indicator.color) && Number.isInteger(indicator.width) && indicator.width >= 1 && indicator.width <= 5 &&
-      flag(indicator.behindPrice) && flag(indicator.colorByBar) && validIndicatorOutput(indicator.outputs) &&
-      (indicator.kind === 'kma' ? validKma(indicator.kma) : indicator.kma === undefined) &&
-      (indicator.kind === 'rsline' ? validRs(indicator.rs) : indicator.rs === undefined) && validTechnicalValues(indicator.kind, indicator.study)) &&
+    Array.isArray(value.indicators) && value.indicators.every(validIndicator) &&
     new Set(value.indicators.map(indicator => indicator.id)).size === value.indicators.length &&
     value.indicators.filter(indicator => indicator.kind === 'volume').length <= 1;
 }
@@ -147,7 +171,7 @@ function validFavoriteSlots(favorites: string[], slots?: Record<string, number>)
 }
 
 export function validChartLibrary(value: ChartLibrary) {
-  return !!value && validDrawingLibrary(value.drawingDefaults) && Array.isArray(value.favorites) && value.favorites.every(id => typeof id === 'string' && !!id) &&
+  return !!value && validIndicatorDefaults(value.indicatorDefaults) && validDrawingLibrary(value.drawingDefaults) && Array.isArray(value.favorites) && value.favorites.every(id => typeof id === 'string' && !!id) &&
     new Set(value.favorites).size === value.favorites.length && validFavoriteSlots(value.favorites, value.favoriteSlots) &&
     Array.isArray(value.templates) && value.templates.every(template => template && typeof template.id === 'string' && !!template.id &&
       typeof template.name === 'string' && !!template.name.trim() && validTemplateSettings(template.settings)) &&

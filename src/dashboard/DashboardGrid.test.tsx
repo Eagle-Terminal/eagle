@@ -392,6 +392,7 @@ describe('grade do dashboard no Eagle', () => {
 
     await click(keylessButton('SMA 50', chart));
     const sma = byLabel('SMA 50 settings', panel);
+    await click(keylessButton('Style', sma));
     const behind = [...sma.querySelectorAll('label')].find(label => label.textContent?.includes('Behind Price'))!.querySelector('input')!;
     await click(behind);
     const averages = savedPanels()?.[0].chartSettings?.indicators;
@@ -590,6 +591,49 @@ describe('grade do dashboard no Eagle', () => {
     assert.doesNotMatch(panel.textContent!, /RMV|Measured Volatility/);
     assert.deepEqual(savedPanels()?.[0].chartSettings?.indicators, [rmv]);
     assert.deepEqual(JSON.parse(localStorage.getItem(storageKey)!).chartLibrary.favorites, ['indicator:rmv']);
+  });
+
+  it('guarda defaults e permite reabrir um indicador oculto por intervalo', async () => {
+    seed([{ id: 'chart', kind: 'chart', x: 0, y: 0, w: 8, h: 8 }]);
+    const grid = await open();
+    const chart = byLabel('Interactive chart', grid);
+    await click(byLabel('SMA 50', chart));
+    const editor = byLabel('SMA 50 settings', grid);
+    const input = editor.querySelector('input[type="number"]') as HTMLInputElement;
+    input.value = '32';
+    await dispatch(input, new window.FocusEvent('focusout', { bubbles: true }));
+    await click(keylessButton('Style', editor));
+    const legend = [...editor.querySelectorAll('label')].find(label => label.textContent?.startsWith('Legend values'))!.querySelector('input')!;
+    await click(legend);
+    assert.match(byLabel('SMA 32', chart).textContent!, /SMA 32 [0-9]/);
+
+    await click(keylessButton('Visibility', editor));
+    const daily = [...editor.querySelectorAll('label')].find(label => label.textContent?.trim() === 'Daily')!.querySelector('input')!;
+    await click(daily);
+    const hidden = byLabel('SMA 32', chart);
+    assert.equal(hidden.hasAttribute('data-off-timeframe'), true);
+    assert.equal(hidden.textContent, 'SMA 32');
+    await click(keylessButton('Defaults', editor));
+    await click(keylessButton('Save as default', editor));
+    await key(editor, 'Escape');
+
+    await click(byLabel('Options for Chart', grid));
+    await click(keylessButton('Add', byLabel('Actions for Chart', grid)));
+    const picker = byLabel('Chart tools', grid);
+    await click(keylessButton('Indicators', picker));
+    await click(keylessButton('Simple Moving Average', picker));
+    const instances = savedPanels()![0].chartSettings!.indicators.filter(item => item.kind === 'sma');
+    assert.equal(instances.length, 2);
+    assert.notEqual(instances[0].id, instances[1].id);
+    assert.deepEqual(instances.map(item => [item.period, item.visibleOn]), [[32, ['5m', '1W', '1M']], [32, ['5m', '1W', '1M']]]);
+    assert.ok(instances.every(item => item.outputs?.legendValues));
+
+    await click(hidden);
+    const reopened = byLabel('SMA 32 settings', grid);
+    await click(keylessButton('Visibility', reopened));
+    const restoredDaily = [...reopened.querySelectorAll('label')].find(label => label.textContent?.trim() === 'Daily')!.querySelector('input')!;
+    await click(restoredDaily);
+    assert.equal(hidden.hasAttribute('data-off-timeframe'), false);
   });
 
   it('adiciona os estudos do Lab e preserva as configurações individuais no Chart', async () => {

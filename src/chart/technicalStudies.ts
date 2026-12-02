@@ -19,8 +19,9 @@ import type { Band, LineStyle, Marker, Pane, PriceBox, PriceLine, Segment, Serie
 
 export type StudyLine = { key: string; type: SeriesType; data: ValueDatum[]; options: Partial<SeriesOptions> };
 type StudyFill = { upper: string; lower: string; color: string; colorBelow?: string };
+export type StudyReadout = (index: number) => readonly { label: string; value: number }[];
 export type StudyOutput = {
-  lines: StudyLine[]; references: PriceLine[]; fills: StudyFill[]; tables: Table[]; markers: Marker[]; texts: TextLabel[]; segments: Segment[]; bands: Band[]; boxes: PriceBox[]; barColors?: (string | undefined)[];
+  lines: StudyLine[]; references: PriceLine[]; fills: StudyFill[]; tables: Table[]; markers: Marker[]; texts: TextLabel[]; segments: Segment[]; bands: Band[]; boxes: PriceBox[]; readout?: StudyReadout; barColors?: (string | undefined)[];
 };
 
 export function calculateTechnical(indicator: Indicator, bars: Bar[], timeframe: Timeframe, daily = bars, extended = false): StudyOutput {
@@ -53,8 +54,10 @@ export function calculateTechnical(indicator: Indicator, bars: Bar[], timeframe:
     case 'vwap':
       if (timeframe === '5m') series('main', vwap(bars));
       break;
-    case 'sessionProfile':
+    case 'sessionProfile': {
       if (timeframe !== '5m') break;
+      const byIndex: ReturnType<StudyReadout>[] = Array(bars.length);
+      out.readout = index => byIndex[index] ?? [];
       for (const profile of sessionVolumeProfiles(bars, n('rows'), n('area'), c('session'))) {
         const peak = profile.bins[profile.poc];
         const from = profile.from - 0.5;
@@ -66,14 +69,18 @@ export function calculateTechnical(indicator: Indicator, bars: Bar[], timeframe:
           if (bin.up) out.boxes.push({ from, to: split, low: bin.low, high: bin.high, color: c('up') + opacity });
           if (bin.down) out.boxes.push({ from: split, to: split + bin.down * scale, low: bin.low, high: bin.high, color: c('down') + opacity });
         });
-        const levels = [
-          { price: (peak.high + peak.low) / 2, color: c('poc') },
-          { price: profile.bins[profile.valueHigh].high, color: c('value') },
-          { price: profile.bins[profile.valueLow].low, color: c('value') },
+        const readout = [
+          { label: 'VAH', value: profile.bins[profile.valueHigh].high },
+          { label: 'VAL', value: profile.bins[profile.valueLow].low },
+          { label: 'POC', value: (peak.high + peak.low) / 2 },
         ];
-        for (const level of levels) out.segments.push({ ...level, from, to, width: 1, style: 'solid', autoscale: false });
+        byIndex.fill(readout, profile.from, profile.to + 1);
+        for (const { label, value } of readout) out.segments.push({
+          price: value, color: c(label === 'POC' ? 'poc' : 'value'), from, to, width: 1, style: 'solid', autoscale: false,
+        });
       }
       break;
+    }
     case 'wma':
       series('main', wma(price(), n('length')));
       break;

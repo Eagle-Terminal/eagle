@@ -11,9 +11,9 @@ export function PeriodInput({ period, onChange }: { period: number; onChange: (p
   }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} />;
 }
 
-function AverageEditor({ name, value, change, layer, allowLowerTf }: {
+function AverageEditor({ name, value, change, layer, allowLowerTf, hideColor }: {
   name: string; value: AverageLine; change: (value: Partial<AverageLine>) => void;
-  layer?: boolean; allowLowerTf?: boolean;
+  layer?: boolean; allowLowerTf?: boolean; hideColor?: boolean;
 }) {
   return <fieldset className="chart-average-editor">
     <legend>{name}</legend>
@@ -28,7 +28,7 @@ function AverageEditor({ name, value, change, layer, allowLowerTf }: {
         const source = MA_SOURCES.find(item => item === event.target.value);
         if (source) change({ source });
       }}>{MA_SOURCES.map(item => <option key={item}>{item}</option>)}</select></label>}
-      <label>Color<input type="color" value={value.color} onChange={event => change({ color: event.target.value })} /></label>
+      {!hideColor && <label>Color<input type="color" value={value.color} onChange={event => change({ color: event.target.value })} /></label>}
     </div>
     {(allowLowerTf || (layer && value.type !== 'WMA')) && <div className="chart-average-fields">
       {layer && value.type !== 'WMA' && <label><input type="checkbox" checked={value.behindPrice}
@@ -45,8 +45,6 @@ export function KmaFields({ settings, change }: { settings: KmaSettings; change:
   const [tier, setTier] = useState<keyof KmaSettings['lines']>('1D');
   const lines = kmaLines(settings, tier);
   return <div className="chart-study-settings">
-    <label className="chart-field">Price axis badges<input type="checkbox" checked={settings.axisBadges}
-      onChange={event => change({ ...settings, axisBadges: event.target.checked })} /></label>
     <nav className="chart-menu-tabs" aria-label="Average timeframes">
       {KMA_TABS.map(([id, name]) => <button key={id} type="button" aria-pressed={tier === id} onClick={() => setTier(id)}>{name}</button>)}
     </nav>
@@ -70,7 +68,7 @@ export function RsFields({ settings, change }: { settings: RsSettings; change: (
     }}>{RS_PERIODS.map(item => <option key={item} value={item}>{item}M</option>)}</select></label>
     <StudySettingField field={{ key: 'offset', label: 'Vertical offset (px)', type: 'number', initial: 30, min: 0, max: 200, step: 1 }}
       value={settings.offset} change={offset => change({ ...settings, offset: Number(offset) })} />
-    {settings.averages.map((line, index) => <AverageEditor key={index} name={`MA ${index + 1}`} value={line} change={patch => {
+    {settings.averages.map((line, index) => <AverageEditor key={index} name={`MA ${index + 1}`} value={line} hideColor change={patch => {
       const averages: RsSettings['averages'] = [...settings.averages];
       averages[index] = { ...line, ...patch };
       change({ ...settings, averages });
@@ -78,6 +76,18 @@ export function RsFields({ settings, change }: { settings: RsSettings; change: (
     {([['newHigh', 'RS New High dot'], ['newHighBeforePrice', 'RS New High before price'], ['crossovers', 'MA crossover']] as const).map(([key, label]) =>
       <label key={key} className="chart-field">{label}<input type="checkbox" checked={settings[key]}
         onChange={event => change({ ...settings, [key]: event.target.checked })} /></label>)}
+  </div>;
+}
+
+export function RsStyleFields({ settings, change }: { settings: RsSettings; change: (value: RsSettings) => void }) {
+  return <div className="chart-study-settings">
+    {settings.averages.map((line, index) => <label key={index} className="chart-field">MA {index + 1} color
+      <input type="color" value={line.color} onChange={event => {
+        const averages: RsSettings['averages'] = [...settings.averages];
+        averages[index] = { ...line, color: event.target.value };
+        change({ ...settings, averages });
+      }} />
+    </label>)}
     {([['down', 'Below MA 1'], ['newHighColor', 'RS New High color'], ['newHighBeforePriceColor', 'RS New High before price color']] as const).map(([key, label]) =>
       <label key={key} className="chart-field">{label}<input type="color" value={settings[key]}
         onChange={event => change({ ...settings, [key]: event.target.value })} /></label>)}

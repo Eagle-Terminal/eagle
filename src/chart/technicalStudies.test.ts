@@ -33,6 +33,10 @@ test('session VWAP restarts on each day and the volume profile uses the selected
   const volumeStudy = calculateTechnical(profile, bars, '5m');
   assert.ok(volumeStudy.boxes.length > 0);
   assert.equal(volumeStudy.segments[0].from, 66 - 0.5);
+  assert.deepEqual(volumeStudy.readout?.(0), []);
+  const labels = volumeStudy.readout?.(66);
+  assert.deepEqual(labels?.map(item => item.label), ['VAH', 'VAL', 'POC']);
+  assert.ok(labels && labels[1].value <= labels[2].value && labels[2].value <= labels[0].value);
   assert.equal(calculateTechnical(profile, daily, '1D').boxes.length, 0);
   assert.equal(validChartSettings({ ...DEFAULT_CHART, indicators: [vwap, profile] }), true);
 });

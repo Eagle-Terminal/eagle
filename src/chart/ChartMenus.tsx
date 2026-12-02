@@ -2,10 +2,9 @@ import { CHART_APPEARANCE_GROUPS, defaultDataBox, resetAppearanceTab } from './c
 import { useState } from 'react';
 import { PinIcon } from '../dashboard/MarketFlags.tsx';
 import { ActionMenu } from '../ActionMenu.tsx';
-import { indicatorFields, technicalDefinition } from './technicalCatalog.ts';
-import { KmaFields, PeriodInput, RsFields, StudySettingField } from './StudyFields.tsx';
-import { CHART_TYPES, DEFAULT_APPEARANCE, INDICATORS, TIMEFRAMES, indicatorLabel } from './chartSettings.ts';
-import type { Appearance, ChartLibrary, ChartSettings, Indicator, IndicatorOutput } from './chartSettings.ts';
+import { StudySettingField } from './StudyFields.tsx';
+import { CHART_TYPES, DEFAULT_APPEARANCE, TIMEFRAMES } from './chartSettings.ts';
+import type { Appearance, ChartLibrary, ChartSettings } from './chartSettings.ts';
 import { TOOLS, TOOL_IDS } from './engine/index.ts';
 import type { ToolId } from './engine/index.ts';
 
@@ -182,61 +181,6 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change }: MenuAnc
         <button type="button" onClick={resetTab}>Confirm reset</button>
         <button type="button" onClick={() => setReset(false)}>Cancel</button>
       </div> : <button type="button" onClick={() => setReset(true)}>Reset {tab} to defaults</button>)}
-    </div>
-  </ActionMenu>;
-}
-
-export function IndicatorMenu({ anchor, onClose, indicator, change, remove }: MenuAnchor & {
-  indicator: Indicator; change: (changes: Partial<Indicator>) => void; remove: () => void;
-}) {
-  const study = technicalDefinition(indicator.kind);
-  const output = indicator.outputs ?? {};
-  const hasSeries = !['atrMultiple', 'priceLabels', 'sessionProfile', 'candlePatterns', 'breakouts'].includes(indicator.kind);
-  const setOutput = (value: Partial<IndicatorOutput>) => change({ outputs: { ...output, ...value } });
-  const singleAverage = indicator.kind === 'sma' || indicator.kind === 'ema';
-  return <ActionMenu anchor={anchor} label={`${indicatorLabel(indicator)} settings`} dialog onClose={onClose} maxHeight={460}>
-    <div className="chart-menu-body">
-      <h3>{INDICATORS.find(item => item.id === indicator.kind)?.name}</h3>
-      {singleAverage && <label className="chart-field">Period
-        <PeriodInput period={indicator.period} onChange={period => change({ period })} />
-      </label>}
-      {indicator.kind !== 'kma' && <label className="chart-field">{indicator.rs ? 'Above MA 1' : 'Color'}
-        <input type="color" value={indicator.color} onChange={event => change({ color: event.target.value })} />
-      </label>}
-      {indicator.kind !== 'volume' && <label className="chart-field">Line width<select value={indicator.width} onChange={event => change({ width: Number(event.target.value) })}>
-        {[1, 2, 3, 4, 5].map(width => <option key={width}>{width}</option>)}
-      </select></label>}
-      {indicator.kind === 'volume' && <label className="chart-field">Color by bar
-        <input type="checkbox" checked={indicator.colorByBar} onChange={event => change({ colorByBar: event.target.checked })} />
-      </label>}
-      {singleAverage && <label className="chart-field">Behind Price
-        <input type="checkbox" checked={indicator.behindPrice} onChange={event => change({ behindPrice: event.target.checked })} />
-      </label>}
-      {study?.intradayOnly && <p className="chart-menu-empty">Available on the 5-minute chart.</p>}
-      {indicatorFields(indicator.kind).map(field => <StudySettingField key={field.key} field={field}
-        value={indicator.study?.[field.key]} change={value => change({ study: { ...indicator.study, [field.key]: value } })} />)}
-      {indicator.kma && <KmaFields settings={indicator.kma} change={kma => change({ kma })} />}
-      {indicator.rs && <RsFields settings={indicator.rs} change={rs => change({ rs })} />}
-      {hasSeries && <section aria-label="Indicator outputs">
-        <h3>Outputs</h3>
-        <label className="chart-field">Legend values<input type="checkbox" checked={output.legendValues ?? false}
-          onChange={event => setOutput({ legendValues: event.target.checked })} /></label>
-        <label className="chart-field">Data Box<input type="checkbox" checked={output.dataBox ?? false}
-          onChange={event => setOutput({ dataBox: event.target.checked })} /></label>
-        <label className="chart-field">Hide inputs in legend<input type="checkbox" checked={output.hideInputs ?? !singleAverage}
-          onChange={event => setOutput({ hideInputs: event.target.checked })} /></label>
-        <label className="chart-field">Precision<select value={output.precision ?? -1}
-          onChange={event => setOutput({ precision: Number(event.target.value) })}>
-          <option value={-1}>Default</option>
-          {[0, 1, 2, 3, 4].map(precision => <option key={precision}>{precision}</option>)}
-        </select></label>
-        <label className="chart-field">Line style<select value={output.lineStyle ?? 'default'}
-          onChange={event => setOutput({ lineStyle: event.target.value as IndicatorOutput['lineStyle'] })}>
-          <option value="default">Default</option>
-          {['solid', 'dashed', 'dotted'].map(lineStyle => <option key={lineStyle}>{lineStyle}</option>)}
-        </select></label>
-      </section>}
-      <button type="button" className="menu-delete" onClick={remove}>Remove indicator</button>
     </div>
   </ActionMenu>;
 }

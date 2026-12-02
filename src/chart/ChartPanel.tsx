@@ -6,10 +6,11 @@ import { useChartDrawings } from './useChartDrawings.ts';
 import { defaultDataBox } from './chartAppearance.ts';
 import { sourcePrice } from './calc/indicators.ts';
 import { ema, sma } from './calc/ma.ts';
-import { CHART_TYPES, INDICATORS, TIMEFRAMES, availableIndicator, favoritePositions, indicatorLabel, moveChartFavorite, newIndicator, toggleChartFavorite } from './chartSettings.ts';
+import { CHART_TYPES, INDICATORS, TIMEFRAMES, availableIndicator, favoritePositions, indicatorLabel, indicatorVisible, moveChartFavorite, newIndicator, toggleChartFavorite } from './chartSettings.ts';
 import type { Appearance, ChartLibrary, ChartSettings, IndicatorKind, TemplateSettings, Timeframe } from './chartSettings.ts';
 import { ChartShortcuts, useShortcutCapacity } from './ChartShortcuts.tsx';
-import { ChartPicker, ChartSettingsMenu, IndicatorMenu, drawingShortcuts } from './ChartMenus.tsx';
+import { ChartPicker, ChartSettingsMenu, drawingShortcuts } from './ChartMenus.tsx';
+import { IndicatorMenu } from './IndicatorMenu.tsx';
 import type { Shortcut } from './ChartMenus.tsx';
 import { LIGHT_THEME_COLORS, toolDefaults, type Chart, type Badge, type ChartColors, type CrosshairStyle, type GridMode, type IndicatorLabelMode, type LineStyle, type Pane, type PriceLine, type Series, type ToolId } from './engine/index.ts';
 import { ChartView } from './engine/react/ChartView.tsx';
@@ -18,7 +19,7 @@ import { kmaSeries, updateRsSeries } from './studies.ts';
 import type { RsSeries } from './studies.ts';
 import { technicalDefinition } from './technicalCatalog.ts';
 import { calculateTechnical, resolveStudyFills, updateStudyLines } from './technicalStudies.ts';
-import type { StudyOutput } from './technicalStudies.ts';
+import type { StudyOutput, StudyReadout } from './technicalStudies.ts';
 
 const THEME: ChartColors = {
   background: '#080808', grid: '#222222', separator: '#202020', separatorAxis: '#202020',
@@ -38,6 +39,8 @@ export type ChartHeaderControls = {
 type Update<T> = (update: (current: T) => T) => void;
 type OpenMenu = { kind: 'picker' | 'settings' | 'indicator' | 'drawingList'; anchor: HTMLButtonElement; id?: string };
 
+type StudySeries = { series: Series[]; readout?: StudyReadout };
+
 type ChartSeries = {
   pane: Pane;
   volumePane?: Pane;
@@ -45,7 +48,7 @@ type ChartSeries = {
   hasStudyBarColors?: boolean;
   averages: Map<string, Series>;
   relativeStrength: Map<string, RsSeries>;
-  technical: Map<string, { pane: Pane; lines: Map<string, Series> }>;
+  technical: Map<string, { pane: Pane; lines: Map<string, Series>; readout?: StudyReadout }>;
 };
 
 function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: ReturnType<typeof demoBars>, daily: ReturnType<typeof demoBars>, symbol: string) {
@@ -53,7 +56,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
   const { appearance, type, indicators, timeframe } = settings;
   const advanced = appearance.advanced;
   const extended = advanced?.session === 'Extended';
-  const [studySeries, setStudySeries] = useState(new Map<string, Series[]>());
+  const [studySeries, setStudySeries] = useState(new Map<string, StudySeries>());
   const lastData = useRef<{ bars: typeof bars; daily: typeof daily } | null>(null);
 
   useEffect(() => {
@@ -289,6 +292,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
         current.technical.set(indicator.id, study);
       }
       const output = calculateTechnical(indicator, bars, timeframe, daily, extended);
+      study.readout = output.readout;
       updateStudyLines(study.pane, study.lines, output.lines.map(line => ({
         ...line, options: { ...line.options, ...studyLineOptions(indicator, line.options.lineStyle) },
       })));
@@ -325,18 +329,18 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
   useEffect(() => {
     const current = view.current;
     if (!chart || !current) return;
-    const seriesByStudy = new Map<string, Series[]>();
+    const seriesByStudy = new Map<string, StudySeries>();
     for (const indicator of indicators) {
       const { id, kind } = indicator;
       const rs = current.relativeStrength.get(id);
       const technical = current.technical.get(id);
-      if (rs) seriesByStudy.set(id, [rs.line, rs.first, rs.second]);
-      else if (technical) seriesByStudy.set(id, [...technical.lines.values()]);
-      else if (kind === 'volume') seriesByStudy.set(id, [...(current.volumePane?.series ?? [])]);
-      else if (kind === 'kma') seriesByStudy.set(id, [...current.averages].filter(([key]) => key.startsWith(id + ':')).map(([, series]) => series));
+      if (rs) seriesByStudy.set(id, { series: [rs.line, rs.first, rs.second] });
+      else if (technical) seriesByStudy.set(id, { series: [...technical.lines.values()], readout: technical.readout });
+      else if (kind === 'volume') seriesByStudy.set(id, { series: [...(current.volumePane?.series ?? [])] });
+      else if (kind === 'kma') seriesByStudy.set(id, { series: [...current.averages].filter(([key]) => key.startsWith(id + ':')).map(([, series]) => series) });
       else {
         const series = current.averages.get(id);
-        if (series) seriesByStudy.set(id, [series]);
+        if (series) seriesByStudy.set(id, { series: [series] });
       }
     }
     setStudySeries(seriesByStudy);
@@ -348,13 +352,14 @@ function studyLineOptions(indicator: ChartSettings['indicators'][number], defaul
   const { lineStyle, precision } = indicator.outputs ?? {};
   return {
     lineStyle: lineStyle && lineStyle !== 'default' ? lineStyle : defaultStyle,
+    ...(indicator.outputs?.axisBadges !== undefined && { lastValueBadge: indicator.outputs.axisBadges }),
     badgeText: precision !== undefined && precision >= 0 ? (value: number) => value.toFixed(precision) : undefined,
   };
 }
 
 function ChartDataLine({ chart, bars, timeframe, appearance, indicators, seriesByStudy, selectedId, open }: {
   chart: Chart | null; bars: ReturnType<typeof demoBars>; timeframe: Timeframe; appearance: Appearance;
-  indicators: ChartSettings['indicators']; seriesByStudy: Map<string, Series[]>;
+  indicators: ChartSettings['indicators']; seriesByStudy: Map<string, StudySeries>;
   selectedId?: string; open: (anchor: HTMLButtonElement, id: string) => void;
 }) {
   const [index, setIndex] = useState<number | null>(null);
@@ -371,15 +376,18 @@ function ChartDataLine({ chart, bars, timeframe, appearance, indicators, seriesB
   const change = activeBar && previous ? activeBar.close - previous.close : undefined;
   const studies = indicators.map(indicator => {
     const { outputs } = indicator;
+    const shown = indicatorVisible(indicator, timeframe);
     const label = indicatorLabel(indicator);
-    const series = outputs?.legendValues || outputs?.dataBox ? seriesByStudy.get(indicator.id) ?? [] : [];
-    const readout = series.filter(item => item.options.visible).map(item => item.valueAt(current)).filter(Number.isFinite)
-      .map(value => outputs?.precision !== undefined && outputs.precision >= 0 ? value.toFixed(outputs.precision) :
-        indicator.kind === 'volume' || indicator.kind === 'evol' ? volumeFormat.format(value) : value.toFixed(2)).join(' / ');
+    const showValues = outputs?.legendValues ?? indicator.kind === 'sessionProfile';
+    const source = shown && (showValues || outputs?.dataBox) ? seriesByStudy.get(indicator.id) : undefined;
+    const format = (value: number) => outputs?.precision !== undefined && outputs.precision >= 0 ? value.toFixed(outputs.precision) :
+      indicator.kind === 'volume' || indicator.kind === 'evol' ? volumeFormat.format(value) : value.toFixed(2);
+    const readout = source?.readout ? source.readout(current).map(({ label, value }) => `${label} ${format(value)}`).join(' / ') :
+      source?.series.filter(item => item.options.visible).map(item => item.valueAt(current)).filter(Number.isFinite).map(format).join(' / ');
     const inputs = outputs?.hideInputs === false ? Object.entries(indicator.study ?? {})
       .filter(([, value]) => typeof value === 'number' || typeof value === 'string' && !value.startsWith('#'))
       .map(([, value]) => value).join(', ') : '';
-    return { indicator, label, readout, inputs };
+    return { indicator, label, readout, inputs, shown, showValues };
   });
   const studyData = studies.filter(item => item.indicator.outputs?.dataBox && item.readout);
   const showDataBox = options?.dataBox === true && index !== null && bars[index];
@@ -402,12 +410,13 @@ function ChartDataLine({ chart, bars, timeframe, appearance, indicators, seriesB
       {change !== undefined && previous.close !== 0 && options?.dataChangePct && <span>Chg {(100 * change / previous.close).toFixed(2)}%</span>}
     </div>
     {appearance.showLegend && <div className="chart-panel-legend" aria-label="Indicators">
-      {studies.map(({ indicator, label, readout, inputs }) =>
+      {studies.map(({ indicator, label, readout, inputs, shown, showValues }) =>
         <button key={indicator.id} type="button" style={{ color: indicator.color }} aria-haspopup="dialog" aria-label={label}
-          aria-expanded={selectedId === indicator.id} title={`Edit ${label}`}
+          aria-expanded={selectedId === indicator.id} data-off-timeframe={!shown || undefined}
+          title={shown ? `Edit ${label}` : `${label} is hidden on this timeframe`}
           onClick={event => open(event.currentTarget, indicator.id)}>{label}
           {inputs && <span> ({inputs})</span>}
-          {indicator.outputs?.legendValues && readout && <span> {readout}</span>}
+          {showValues && readout && <span> {readout}</span>}
         </button>)}
     </div>}
     {dataBox && (dataBox.length > 0 || studyData.length > 0) && <dl className="chart-data-box" aria-label="Candle data">
@@ -426,9 +435,9 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
   const toolbar = useRef<HTMLDivElement>(null);
   const capacity = useShortcutCapacity(toolbar);
   const dailyBars = useMemo(() => demoBars(symbol ?? 'DEMO'), [symbol]);
-  const activeSettings = useMemo(() => ({
-    ...settings, indicators: settings.indicators.filter(indicator => availableIndicator(indicator.kind)),
-  }), [settings]);
+  const availableIndicators = useMemo(() => settings.indicators.filter(indicator => availableIndicator(indicator.kind)), [settings.indicators]);
+  const activeIndicators = useMemo(() => availableIndicators.filter(indicator => indicatorVisible(indicator, settings.timeframe)), [availableIndicators, settings.timeframe]);
+  const activeSettings = { ...settings, indicators: activeIndicators };
   const extended = settings.appearance.advanced?.session === 'Extended';
   const bars = useMemo(() => barsForTimeframe(dailyBars, settings.timeframe, extended), [dailyBars, settings.timeframe, extended]);
   const studySeries = useChartSeries(chart, activeSettings, bars, dailyBars, symbol ?? 'DEMO');
@@ -453,7 +462,8 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
     close(true);
   }
   function addIndicator(kind: IndicatorKind) {
-    const indicator = newIndicator(kind);
+    const defaults = library.indicatorDefaults?.[kind];
+    const indicator = defaults ? { ...structuredClone(defaults), kind, id: crypto.randomUUID() } : newIndicator(kind);
     choose(current => kind === 'volume' && current.indicators.some(item => item.kind === kind) ? current :
       { ...current, indicators: [...current.indicators, indicator] });
   }
@@ -488,7 +498,15 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
     item.key.startsWith('type:') ? item.key === 'type:' + settings.type :
     item.key.startsWith('timeframe:') ? item.key === 'timeframe:' + settings.timeframe : undefined;
 
-  const selectedIndicator = menu?.kind === 'indicator' ? activeSettings.indicators.find(item => item.id === menu.id) : undefined;
+  const selectedIndicator = menu?.kind === 'indicator' ? availableIndicators.find(item => item.id === menu.id) : undefined;
+
+  function editIndicator(change: (item: ChartSettings['indicators'][number]) => ChartSettings['indicators'][number]) {
+    if (!selectedIndicator) return;
+    void update(current => ({
+      ...current, indicators: current.indicators.map(item => item.id === selectedIndicator.id ?
+        change(item) : item),
+    }));
+  }
   const appearance = settings.appearance;
   return <>
     {header({
@@ -503,7 +521,7 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
           aria-label={`${symbol ?? 'DEMO'} chart with simulated data`} />
         <div className="chart-overlay">
           <ChartDataLine chart={chart} bars={bars} timeframe={settings.timeframe} appearance={appearance}
-            indicators={activeSettings.indicators} seriesByStudy={studySeries} selectedId={selectedIndicator?.id}
+            indicators={availableIndicators} seriesByStudy={studySeries} selectedId={selectedIndicator?.id}
             open={(anchor, id) => toggle('indicator', anchor, id)} />
         </div>
       </section>
@@ -517,11 +535,20 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
       openEditor(id);
     }} />}
     {menu?.kind === 'settings' && <ChartSettingsMenu anchor={menu.anchor} settings={settings} change={update} onClose={() => close()} />}
-    {menu && selectedIndicator && <IndicatorMenu anchor={menu.anchor} indicator={selectedIndicator} onClose={() => close()}
-      change={changes => update(current => ({
-        ...current, indicators: current.indicators.map(item => item.id === selectedIndicator.id ? { ...item, ...changes } : item),
-      }))} remove={() => {
-        update(current => ({ ...current, indicators: current.indicators.filter(item => item.id !== selectedIndicator.id) }));
+    {menu && selectedIndicator && <IndicatorMenu key={selectedIndicator.id} anchor={menu.anchor} indicator={selectedIndicator}
+      defaults={library.indicatorDefaults?.[selectedIndicator.kind]}
+      onClose={() => close()} change={changes => editIndicator(item => ({ ...item, ...changes }))} replace={value => editIndicator(() => value)}
+      save={() => {
+        const { id: _, kind, ...value } = selectedIndicator;
+        updateLibrary(current => ({ ...current, indicatorDefaults: { ...current.indicatorDefaults, [kind]: value } }));
+      }}
+      clear={() => updateLibrary(current => {
+        const indicatorDefaults = { ...current.indicatorDefaults };
+        delete indicatorDefaults[selectedIndicator.kind];
+        return { ...current, indicatorDefaults };
+      })}
+      remove={() => {
+        void update(current => ({ ...current, indicators: current.indicators.filter(item => item.id !== selectedIndicator.id) }));
         close();
       }} />}
     {drawing && drawingView && controller && <DrawingDialog key={drawing.id} drawing={drawing} view={drawingView}
