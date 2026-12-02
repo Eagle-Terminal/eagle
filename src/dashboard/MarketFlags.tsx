@@ -11,15 +11,19 @@ export function FlagIcon() {
   return <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 14V2m0 1h9l-2 3 2 3H3" /></svg>;
 }
 
+export function FolderIcon() {
+  return <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M1.5 4h5l1.5 2h6.5v7h-13z" /></svg>;
+}
+
 export function FolderColor({ name, color, onChange }: { name: string; color?: WatchFlag; onChange: (color?: WatchFlag) => void }) {
   const [anchor, setAnchor] = useState<HTMLButtonElement>();
   return <>
     <button type="button" className="folder-color-button" aria-label={'Color for ' + name} title={'Color for ' + name}
       aria-haspopup="menu" aria-expanded={Boolean(anchor)} data-flag={color} onClick={event => {
         setAnchor(anchor ? undefined : event.currentTarget);
-      }}><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M1.5 4h5l1.5 2h6.5v7h-13z" /></svg></button>
+      }}><FolderIcon /></button>
     {anchor && <ActionMenu anchor={anchor} label="Folder colors" onClose={() => setAnchor(undefined)}>
-      <FlagPalette value={color} onSelect={value => { onChange(value); setAnchor(undefined); }} />
+      <FlagPalette icon={FolderIcon} value={color} onSelect={value => { onChange(value); setAnchor(undefined); }} />
       {color && <button type="button" role="menuitem" onClick={() => { onChange(); setAnchor(undefined); }}>Clear color</button>}
     </ActionMenu>}
   </>;
@@ -30,7 +34,7 @@ export const FlagPalettePreferences = createContext<{
   toggleFavorite: (flag: WatchFlag) => void;
 }>({ toggleFavorite: () => {} });
 
-export function FlagPalette({ value, onSelect }: { value?: WatchFlag; onSelect: (flag: WatchFlag) => void }) {
+export function FlagPalette({ value, onSelect, icon: Icon = FlagIcon }: { value?: WatchFlag; onSelect: (flag: WatchFlag) => void; icon?: typeof FlagIcon }) {
   const { favorites = DEFAULT_FLAG_FAVORITES, toggleFavorite } = useContext(FlagPalettePreferences);
   const [expanded, setExpanded] = useState(false);
   const optionsId = useId();
@@ -38,7 +42,7 @@ export function FlagPalette({ value, onSelect }: { value?: WatchFlag; onSelect: 
   function swatch(flag: WatchFlag) {
     const { label } = WATCH_FLAGS[flag];
     return <button key={flag} type="button" role="menuitemradio" aria-label={label} aria-checked={value === flag}
-      title={label} data-flag={flag} tabIndex={-1} onClick={() => onSelect(flag)}><FlagIcon /></button>;
+      title={label} data-flag={flag} tabIndex={-1} onClick={() => onSelect(flag)}><Icon /></button>;
   }
 
   return <div className="market-flag-palette">
@@ -59,7 +63,7 @@ export function FlagPalette({ value, onSelect }: { value?: WatchFlag; onSelect: 
         return <div key={flag} className="market-flag-option">
           <button type="button" role="menuitemradio" aria-label={'Use ' + label} aria-checked={value === flag}
             tabIndex={-1} onClick={() => onSelect(flag)}>
-            <span data-flag={flag}><FlagIcon /></span>{label}
+            <span data-flag={flag}><Icon /></span>{label}
           </button>
           <button type="button" role="menuitemcheckbox" aria-checked={favorite} aria-label={favoriteLabel}
             title={favoriteLabel} tabIndex={-1} className="market-flag-star" onClick={() => toggleFavorite(flag)}>

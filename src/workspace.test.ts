@@ -367,7 +367,8 @@ test('dashboard panels are saved on user dashboards, follow moves and are valida
   const chart = { id: 'p1', kind: 'chart', x: 0, y: 0, w: 8, h: 8 };
   let state = reduce(screener(), { type: 'set-dashboard-panels', folderId: 'screener', id: 'd1', panels: [chart] });
   assert.deepEqual(state.folders.find(folder => folder.id === 'screener')?.dashboards[0].panels, [chart]);
-  assert.equal(reduce(state, { type: 'set-dashboard-panels', folderId: state.folders[0].id, id: HOME_DASHBOARD_ID, panels: [chart] }), state);
+  const withHomePanel = reduce(state, { type: 'set-dashboard-panels', folderId: state.folders[0].id, id: HOME_DASHBOARD_ID, panels: [chart] });
+  assert.deepEqual(parseWorkspace(JSON.stringify(withHomePanel))?.folders[0].dashboards[0].panels, [chart]);
   for (const panels of [[{ ...chart, w: 0 }], [{ ...chart, x: 30 }], [{ ...chart, y: -1 }], [{ ...chart, kind: '' }], [chart, chart], [{ ...chart, x: 1.5 }]]) {
     assert.equal(reduce(state, { type: 'set-dashboard-panels', folderId: 'screener', id: 'd1', panels }), state);
   }

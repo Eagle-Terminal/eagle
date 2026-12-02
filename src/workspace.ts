@@ -627,7 +627,6 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
         }
         return replace({ ...dashboard, [flag]: true, [order]: nextPinOrder(state) });
       }
-      if (dashboard.id === HOME_DASHBOARD_ID) return state;
       if (action.type === 'update-market-data') {
         const current = dashboard.marketData ?? PREVIEW_MARKET;
         const marketData = action.update(current);

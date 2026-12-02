@@ -34,10 +34,6 @@ export function WatchlistColumnTemplates({ data, listId, templates, showAdd, onA
 
   const favorites = templates.filter(template => template.favorite);
   return <>
-    {!!favorites.length && <div className="folder-list market-template-favorites" aria-label="Favorite Watchlist templates">
-      {favorites.map(template => <button key={template.name} type="button" className="folder-link"
-        onClick={() => onApply(template)}>{template.name}</button>)}
-    </div>}
     {showAdd && (creating ? <form className="market-template-form" onSubmit={event => { event.preventDefault(); void saveTemplate(); }}>
       <input autoFocus aria-label="Template name" placeholder="Template name" maxLength={80} value={name}
         onChange={event => setName(event.target.value)} />

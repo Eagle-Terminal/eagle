@@ -27,7 +27,7 @@ const EDGE_LABELS: Record<ResizeEdge, string> = {
 };
 
 /** Grade de painéis e catálogo de Add Apps. */
-export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage }: {
+export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, onThemes }: {
   dashboard: LocatedDashboard;
   apply: ApplyAction;
   catalogAnchor: HTMLElement | null;
@@ -36,6 +36,7 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
   layout?: typeof DEFAULT_PREFERENCES;
   onPreference?: (key: DashboardPreference, value: boolean, scope: PreferenceScope) => void;
   onCatalog: (anchor: HTMLElement | null) => void;
+  onThemes: () => void;
   onOpenAppPage: (page: 'builder' | 'public-library') => void;
   onToggleCatalog: (event: MouseEvent<HTMLButtonElement>) => void;
 }) {
@@ -165,7 +166,7 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
           aria-hidden="true">{appName(grid.preview.rect.kind)}</div>}
       </section>
     </div>
-    {catalogOpen && <AppsCatalog onOpenAppPage={onOpenAppPage} apps={apps} preferences={catalogPreferences} layout={layout} onPreference={onPreference} onAdd={add}
+    {catalogOpen && <AppsCatalog onThemes={onThemes} onOpenAppPage={onOpenAppPage} apps={apps} preferences={catalogPreferences} layout={layout} onPreference={onPreference} onAdd={add}
       onDelete={kind => apply({ type: 'delete-catalog-app', kind })} onClose={closeCatalog}
       onMove={(kind, from, to, insertion) => apply({ type: 'move-catalog-app', kind, from, to, insertion })}
       onSetExpanded={(section, expanded) => apply({ type: 'set-catalog-section', section, expanded })}

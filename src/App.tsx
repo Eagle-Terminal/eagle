@@ -21,7 +21,7 @@ import { SettingsPage } from './SettingsPage.tsx';
 import type { SettingsSection } from './settingsNavigation.ts';
 import type { SavePreference } from './dashboard/DashboardPreferenceMenu.tsx';
 import { useWorkspace } from './useWorkspace.ts';
-import { allDashboards, dashboardPreferences, HOME_DASHBOARD_ID, MARKETS_DASHBOARD_ID, visibleDashboards } from './workspace.ts';
+import { allDashboards, dashboardPreferences, MARKETS_DASHBOARD_ID, visibleDashboards } from './workspace.ts';
 import type { Action } from './workspace.ts';
 
 function movementColor({ color, bright }: DirectionColor, theme: Theme) {
@@ -164,7 +164,7 @@ function Terminal({ workspace: { state, apply: applyWorkspace, warning }, onSign
       root.classList.remove('has-market-ticker');
     };
   }, [appearance, theme, showTicker]);
-  const hasPanelGrid = !auxiliaryPage && dashboard !== undefined && dashboard.id !== HOME_DASHBOARD_ID;
+  const hasPanelGrid = !auxiliaryPage && dashboard !== undefined;
   const brandMenu = state.brandDivider === false ? contextMenuHandlers(anchor => setMenuRequest({ ...anchor, kind: 'brand' })) : undefined;
   useEffect(() => { document.title = auxiliaryPage ? auxiliaryPage + ' · Eagle' : dashboard ? `${dashboard.name} · Eagle` : 'Eagle'; }, [dashboard?.name, auxiliaryPage]);
   useEffect(() => setCatalogAnchor(null), [state.activeDashboardId]);
@@ -267,7 +267,7 @@ function Terminal({ workspace: { state, apply: applyWorkspace, warning }, onSign
       {appPage && <AppStudio key={appPage} page={appPage} dashboard={dashboard} apps={state.catalogApps ?? []} apply={apply} />}
       {hasPanelGrid && <DashboardGrid key={dashboard.id} dashboard={dashboard} apply={apply}
         catalogAnchor={catalogAnchor} customApps={state.catalogApps} catalogPreferences={state.catalogPreferences} layout={layout} onPreference={savePreference}
-        onCatalog={setCatalogAnchor} onToggleCatalog={toggleCatalog} onOpenAppPage={page => {
+        onCatalog={setCatalogAnchor} onToggleCatalog={toggleCatalog} onThemes={() => showSettings('themes')} onOpenAppPage={page => {
           setCatalogAnchor(null);
           void applyWorkspace({ type: 'open-settings', section: page });
         }} />}

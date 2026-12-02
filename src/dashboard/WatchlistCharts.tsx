@@ -1,3 +1,4 @@
+import { PinIcon } from './MarketFlags.tsx';
 import type { CSSProperties } from 'react';
 
 import { watchChartOptions as options } from './watchChartSettings.ts';
@@ -15,22 +16,39 @@ export function WatchlistCharts({ symbols, selected, select, settings = {}, chan
 }) {
   const sideways = settings.direction === 'Rows';
   const count = settings.count ?? 2;
-  const favoriteFields = [['interval', 'favoriteInterval', '1 day'], ['range', 'favoriteRange', '3 months']] as const;
+  const interval = settings.interval ?? '1 day';
+  const range = settings.range ?? '3 months';
+  const favoriteIntervals = settings.favoriteIntervals ?? (settings.favoriteInterval ? [interval] : []);
+  const favoriteRanges = settings.favoriteRanges ?? (settings.favoriteRange ? [range] : []);
+  function save(changes: Partial<WatchCharts>) {
+    change({ favoriteInterval: undefined, favoriteRange: undefined, favoriteIntervals, favoriteRanges, ...changes });
+  }
+  function toggle<T>(values: readonly T[], value: T): T[] {
+    return values.includes(value) ? values.filter(item => item !== value) : [...values, value];
+  }
   return <div className="watch-charts">
     <div className="market-tools watch-chart-tools" aria-label="Chart controls">
-      {fieldNames.map(field => <label key={field}>{fields[field]}
+      {fieldNames.map(field => <div key={field} className="watch-chart-field"><label>{fields[field]}
         <select value={settings[field] ?? defaults[field] ?? options[field][0]}
           onChange={event => {
             const value = event.currentTarget.value;
-            change(field === 'direction' ? { direction: value as WatchCharts['direction'], count: Math.min(count, value === 'Rows' ? 3 : 6) } : { [field]: value });
+            save(field === 'direction' ? { direction: value as WatchCharts['direction'], count: Math.min(count, value === 'Rows' ? 3 : 6) } : { [field]: value });
           }}>{options[field].map(value => <option key={value}>{value}</option>)}</select>
-      </label>)}
-      <label>{sideways ? 'Rows' : 'Columns'}<select value={count} onChange={event => change({ count: Number(event.currentTarget.value) })}>
+      </label>
+      {field === 'interval' && <button type="button" className="pin-button" aria-label="Favorite Candle interval" aria-pressed={favoriteIntervals.includes(interval)}
+        onClick={() => save({ favoriteIntervals: toggle(favoriteIntervals, interval) })}><PinIcon /></button>}
+      {field === 'range' && <button type="button" className="pin-button" aria-label="Favorite Time range" aria-pressed={favoriteRanges.includes(range)}
+        onClick={() => save({ favoriteRanges: toggle(favoriteRanges, range) })}><PinIcon /></button>}
+      </div>)}
+      <label>{sideways ? 'Rows' : 'Columns'}<select value={count} onChange={event => save({ count: Number(event.currentTarget.value) })}>
         {Array.from({ length: sideways ? 3 : 6 }, (_, index) => <option key={index}>{index + 1}</option>)}
       </select></label>
-      {favoriteFields.map(([field, favorite, fallback]) => <button key={field} type="button" className="folder-link"
-        aria-label={'Favorite ' + fields[field]} aria-pressed={Boolean(settings[favorite])}
-        onClick={() => change({ [favorite]: !settings[favorite] })}>{settings[favorite] ? '★ ' + (settings[field] ?? fallback) : '☆ ' + fields[field]}</button>)}
+      {(favoriteIntervals.length > 0 || favoriteRanges.length > 0) && <div className="watch-chart-favorites" role="group" aria-label="Favorite chart periods">
+        {favoriteIntervals.map(value => <button type="button" className="folder-link" key={'interval:' + value}
+          aria-pressed={interval === value} onClick={() => save({ interval: value })}>{value}</button>)}
+        {favoriteRanges.map(value => <button type="button" className="folder-link" key={'range:' + value}
+          aria-pressed={range === value} onClick={() => save({ range: value })}>{value}</button>)}
+      </div>}
     </div>
     <div className="watch-chart-grid" data-sideways={sideways || undefined} data-size={settings.size ?? 'Medium'}
       style={{ '--chart-tracks': count } as CSSProperties}>

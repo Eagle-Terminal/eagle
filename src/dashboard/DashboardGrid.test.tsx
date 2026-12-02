@@ -185,8 +185,16 @@ describe('grade do dashboard no Eagle', () => {
     await click(byLabel('Open pages and dashboards'));
     await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
     const openSection = async (section: string) => {
-      await click(byLabel('Profile picture'));
-      await click(keylessButton(section, byLabel('Account menu')));
+      const sidebar = document.querySelector('.settings-sidebar');
+      if (section === 'Themes' && sidebar) await click(keylessButton(section, sidebar));
+      else if (section === 'Themes') {
+        await click(byLabel('Add Apps', byLabel('Toolbar controls')));
+        await click(byLabel('Settings', catalog()));
+        await click(keylessButton('Themes', byLabel('Add Apps settings', catalog())));
+      } else {
+        await click(byLabel('Profile picture'));
+        await click(keylessButton(section, byLabel('Account menu')));
+      }
       return document.querySelector('section[aria-label="' + section + '"]')!;
     };
     const theme = await openSection('Themes');
@@ -531,9 +539,12 @@ describe('grade do dashboard no Eagle', () => {
     assert.equal(document.querySelector('.settings-page'), null);
   });
 
-  it('inicia um workspace novo em Home', async () => {
+  it('inicia um workspace novo em Home e permite adicionar apps', async () => {
     await render(<App />);
     assert.ok(byLabel('Page Home'));
+    await click(byLabel('Add Apps', byLabel('Toolbar controls')));
+    await click(keylessButton('Notes', catalog()));
+    assert.ok(byLabel('Notes', byLabel('Panels for Home')));
   });
 
   it('abre as seções de Settings pelo perfil e mantém Settings apenas na navegação superior', async () => {
@@ -541,7 +552,7 @@ describe('grade do dashboard no Eagle', () => {
     await open();
     await click(byLabel('Profile picture'));
     const profile = document.getElementById('topbar-dropdown')!;
-    assert.deepEqual([...profile.querySelectorAll('button')].map(item => item.textContent), ['Profile', 'Subscription', 'Tell a friend', 'Themes', 'Help center', 'Sign out']);
+    assert.deepEqual([...profile.querySelectorAll('button')].map(item => item.textContent), ['Profile', 'Subscription', 'Tell a friend', 'Help center', 'Sign out']);
     await click(keylessButton('Help center', profile));
     const settings = document.querySelector('.settings-page')!;
     assert.equal(settings.querySelector('section')?.getAttribute('aria-label'), 'Help center');
@@ -1284,11 +1295,16 @@ describe('painéis de Markets', () => {
     await click(byLabel('Pin Deep research', profiles));
     assert.equal(byLabel('Unpin Deep research', profiles).getAttribute('aria-pressed'), 'true');
     assert.equal(profiles.querySelector('[role="menuitemradio"]')?.textContent, 'Deep research');
+    assert.ok(keylessButton('Deep research', byLabel('Favorite Metrics templates', customize)));
     await click(keylessButton('Composite Rating', customize));
     assert.deepEqual([...metrics.querySelectorAll('.market-metrics dt')].map(item => item.textContent), ['Composite Rating']);
     await click(keylessButton('Results table', customize));
     await click(keylessButton('Annual', customize));
     assert.ok(byLabel('Annual results', metrics));
+    await click(byLabel('Metrics selection options', customize));
+    await click(keylessButton('Add separator', metrics.querySelector('[role="menu"][aria-label="Metrics selection options"]')!));
+    assert.equal(metrics.querySelectorAll('hr.metric-divider').length, 2);
+    assert.deepEqual([...metrics.querySelectorAll('.market-metrics dt')].map(item => item.textContent), ['Composite Rating']);
     await click(keylessButton('Default', profiles));
     assert.ok(byLabel('Quarterly results', metrics));
     assert.match(metrics.querySelector('.market-metrics')!.textContent!, /Composite Rating/);
@@ -1331,20 +1347,31 @@ describe('painéis de Markets', () => {
     assert.equal(table.querySelector('tbody th')?.textContent, 'TEST50');
     await click(keylessButton('Show all', grid));
     assert.equal(table.querySelectorAll('tbody tr').length, 51);
+    await click(keylessButton('Lot of Charts', grid.querySelector('.market-company-group')!));
+    assert.ok(byLabel('Chart for TEST50', grid));
+    await click(keylessButton('Columns', grid.querySelector('.market-company-group')!));
     await click(byLabel('Back to watchlist', grid));
-    assert.equal(table.querySelectorAll('tbody tr').length, 2);
-    await click(keylessButton('ORBX', table));
+    const originTable = byLabel('Watchlist assets', grid);
+    assert.equal(originTable.querySelectorAll('tbody tr').length, 2);
+    await click(keylessButton('ORBX', originTable));
     const metrics = byLabel('Metrics', grid);
     await click(byLabel('Company profile', metrics));
     assert.match(byLabel('Company information', metrics).textContent!, /Test executive/);
     await click(keylessButton('No. of Funds', metrics));
     assert.equal(metrics.querySelectorAll('time').length, 5);
     assert.equal(metrics.querySelector('time')?.dateTime, '2025-01-06');
-    await click(add);
+    await click(byLabel('Add column', grid));
     assert.equal(grid.querySelector('[aria-label="Template name"]'), null);
     await click(keylessButton('Add template', grid.querySelector('[role="menu"][aria-label="Add column"]')!));
     await enterValue(byLabel('Template name', grid), 'Layout A');
     await dispatch(byLabel('Template name', grid).closest('form')!, new window.Event('submit', { bubbles: true, cancelable: true }));
+    await click(byLabel('Options for Layout A', grid));
+    await click(keylessButton('Add to Favorites', byLabel('Watchlist template options', grid)));
+    const shortcuts = byLabel('Favorite Watchlist templates', grid);
+    assert.ok(keylessButton('Layout A', shortcuts));
+    await click(keylessButton('Templates▾', grid));
+    assert.ok(keylessButton('Layout A', shortcuts));
+    await click(keylessButton('Templates▸', grid));
     await key(byLabel('Search columns', grid), 'Escape');
     await click(keylessButton('Sectors', grid));
     assert.equal(byLabel('Watchlist assets', grid).querySelector('th[data-column="Sector"]'), null);
@@ -1831,6 +1858,18 @@ describe('painéis de Markets', () => {
     assert.ok(byLabel('Chart for ORBX', grid));
     await click(byLabel('Favorite Candle interval', grid));
     assert.equal(byLabel('Favorite Candle interval', grid).getAttribute('aria-pressed'), 'true');
+    assert.ok(keylessButton('1 day', byLabel('Favorite chart periods', grid)));
+    const source = JSON.parse(localStorage.getItem(storageKey)!) as Workspace;
+    const company = source.folders.find(folder => folder.name === 'Markets')?.dashboards[0].marketData?.companies?.ORBX;
+    assert.ok(company?.theme);
+    await enterValue(byLabel('Search assets', grid), company.theme);
+    const groupResult = [...byLabel('Results for search assets', grid).querySelectorAll('button')]
+      .find(button => button.querySelector('strong')?.textContent === company.theme && button.querySelector('span')?.textContent === 'Theme');
+    assert.ok(groupResult);
+    await click(groupResult);
+    assert.ok(byLabel('Chart for ORBX', grid));
+    await click(byLabel('Back to watchlist', grid));
+    assert.ok(byLabel('Chart for ORBX', grid));
     await click(byLabel('Options for Universe', universe));
     await click(keylessButton('Columns', byLabel('Watchlist options', tree)));
     assert.ok(byLabel('Watchlist assets', grid));

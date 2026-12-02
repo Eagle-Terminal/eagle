@@ -17,13 +17,6 @@ export function MetricsProfiles({ data, update, metricLabels, selected, symbol, 
   const ordered = [...profiles.filter(profile => profile.pinned), undefined, ...profiles.filter(profile => !profile.pinned)];
   const menuProfile = profiles.find(profile => profile.id === menu?.id);
 
-  function choose(profileId: string | undefined) {
-    onChoose(profileId);
-    void update(current => profileId === current.activeMetricsProfile ||
-      (profileId !== undefined && !current.metricsProfiles?.some(profile => profile.id === profileId))
-      ? current : { ...current, activeMetricsProfile: profileId });
-  }
-
   async function createProfile() {
     const profileName = name.trim();
     const profileId = crypto.randomUUID();
@@ -54,10 +47,6 @@ export function MetricsProfiles({ data, update, metricLabels, selected, symbol, 
   }
 
   return <div className="metrics-profile-settings" role="group" aria-label="Metrics templates">
-    {profiles.some(profile => profile.pinned) && <div className="folder-list market-template-favorites" aria-label="Favorite Metrics templates">
-      {profiles.filter(profile => profile.pinned).map(profile => <button key={profile.id} type="button" className="folder-link"
-        aria-pressed={selected === profile.id} onClick={() => choose(profile.id)}>{profile.name}</button>)}
-    </div>}
     <div className="section-heading">Templates</div>
     <AssetClassTemplates key={symbol ?? ''} symbol={symbol} data={data} update={update} onChange={onClassChange} />
     {creating ? <form className="market-template-form" onSubmit={event => { event.preventDefault(); void createProfile(); }}>
@@ -70,7 +59,7 @@ export function MetricsProfiles({ data, update, metricLabels, selected, symbol, 
       const label = profile?.name ?? 'Default';
       return <div key={profile?.id ?? 'default'} className="market-template-row">
         <button type="button" className="market-template-name" title={label} role="menuitemradio" tabIndex={-1}
-          aria-checked={selected === profile?.id} onClick={() => choose(profile?.id)}>{label}</button>
+          aria-checked={selected === profile?.id} onClick={() => onChoose(profile?.id)}>{label}</button>
         {profile && <>
           <button type="button" className="pin-button" tabIndex={-1} aria-pressed={Boolean(profile.pinned)}
             aria-label={(profile.pinned ? 'Unpin ' : 'Pin ') + label} onClick={() => togglePin(profile.id)}><PinIcon /></button>

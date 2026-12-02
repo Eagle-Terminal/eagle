@@ -14,7 +14,7 @@ type CatalogPosition = { kind: string; section: CatalogSection };
 type CatalogDropTarget = { section: CatalogSection; insertion?: CatalogInsertion };
 type CatalogControl = CatalogPosition & { action: 'menu' | 'delete'; anchor: HTMLButtonElement };
 
-export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, onPreference, onAdd, onDelete, onMove, onSetExpanded, onDragStart, onDragEnd, onClose, onOpenAppPage }: {
+export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, onPreference, onAdd, onDelete, onMove, onSetExpanded, onDragStart, onDragEnd, onClose, onOpenAppPage, onThemes }: {
   apps: CatalogApp[];
   preferences?: CatalogPreferences;
   layout?: typeof DEFAULT_PREFERENCES;
@@ -26,6 +26,7 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
   onDragStart: (event: DragEvent<HTMLButtonElement>, app: CatalogApp) => void;
   onDragEnd: () => void;
   onClose: () => void;
+  onThemes: () => void;
   onOpenAppPage: (page: 'builder' | 'public-library') => void;
 }) {
   const [query, setQuery] = useState('');
@@ -120,13 +121,14 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
         setCreateAnchor(undefined);
         onOpenAppPage('public-library');
-      }}>Public Library</button>
+      }}><AppsPreferenceIcon kind="library" />Public Library</button>
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
         setCreateAnchor(undefined);
         onOpenAppPage('builder');
-      }}>Builder</button>
+      }}><AppsPreferenceIcon kind="builder" />Builder</button>
     </ActionMenu>}
     {settings?.mode === 'menu' && <ActionMenu anchor={settings.anchor} alignEnd label="Add Apps settings" onClose={closeSettings}>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={onThemes}><AppsPreferenceIcon kind="themes" />Themes</button>
       {onPreference && <>
         <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'joined' })}><AppsPreferenceIcon kind="joined" />Panels</button>
         <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'verticalScroll' })}><AppsPreferenceIcon kind="verticalScroll" />Page overflow</button>
@@ -209,6 +211,9 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
 }
 
 const preferenceGlyphs = {
+  themes: 'M8 14a6 6 0 1 1 0-12 6 6 0 0 1 0 12Zm0-12v12',
+  library: 'M2 3h3v10H2zm4 0h3v10H6zm4 1 2.5-1 3 9-2.5 1z',
+  builder: 'm5 4-4 4 4 4m6-8 4 4-4 4M9 2 7 14',
   joined: 'M2.5 3h11v10h-11zM7 3v10m0-5h6.5',
   verticalScroll: 'm5 5 3-3 3 3m-3-3v12m-3-3 3 3 3-3',
   widgets: 'M3 3h4v4H3zM9 3h4v4H9zM3 9h4v4H3zM9 9h4v4H9z',

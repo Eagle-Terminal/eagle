@@ -15,7 +15,7 @@ import { WatchlistTable } from './WatchlistTable.tsx';
 import { UNIVERSE_WATCHLIST_ID, companyGroupSymbols, moveWatchItem, validTicker, sortWatchSymbols, deleteWatchItem, duplicateWatchItem, watchLocalDate, isNumericWatchColumn, watchSymbolsFor, watchColumnValue, watchValue, canUseWatchSource, isFixedWatchlist, canDeleteWatchItem, canTransferWatchItem, transferWatchItem, watchFolderPath, openWatchFolderPath } from './marketData.ts';
 import { DeleteForm } from '../WorkspaceForms.tsx';
 import { WatchScreener } from './WatchScreener.tsx';
-import { FolderColor, PinIcon } from './MarketFlags.tsx';
+import { FolderColor, FolderIcon, PinIcon } from './MarketFlags.tsx';
 import { WatchlistDivider } from './WatchlistDivider.tsx';
 import type { CompanyGroupColumn, DropSide, MarketData, Screener, WatchScreen, WatchFolder, WatchList, UpdateMarket, WatchTransfer } from './marketData.ts';
 import { useWatchDrag } from './watchDrag.ts';
@@ -45,7 +45,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
   const [addAnchor, setAddAnchor] = useState<HTMLButtonElement>();
   const [tickerText, setTickerText] = useState('');
   const [assetDialog, setAssetDialog] = useState<{ mode: 'alert' | 'seasonality'; symbol: string; anchor: HTMLButtonElement }>();
-  const [groupView, setGroupView] = useState<{ column: CompanyGroupColumn; name: string; all: boolean } | null>(null);
+  const [groupView, setGroupView] = useState<{ column: CompanyGroupColumn; name: string; all: boolean; charts?: boolean } | null>(null);
   const treeDrag = useWatchDrag();
   const selection = useMultiSelect();
   const [openedLists, setOpenedLists] = useState<string[]>([]);
@@ -59,7 +59,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
 
   const list = data.lists.find(item => item.id === (data.listId ?? UNIVERSE_WATCHLIST_ID)) ??
     data.lists.find(item => item.id === UNIVERSE_WATCHLIST_ID) ?? data.lists[0];
-  const showCharts = list?.view === 'charts';
+  const showCharts = groupView?.charts ?? (list?.view === 'charts');
   const screener = historical ? undefined : data.screener;
   const filter = normalizeSearch(treeQuery);
   const assetFilter = normalizeSearch(assetQuery);
@@ -130,15 +130,17 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
   });
 
   if (showCharts && !groupView && assetFilter) {
+    const groupResults: WatchSearchResult[] = [];
     for (const column of ['Sector', 'Theme'] as const) {
       const groups = new Set(Object.keys(data.companies ?? {}).map(ticker => watchValue(column, ticker, data)));
       for (const name of groups) if (typeof name === 'string' && name && normalizeSearch(name).includes(assetFilter)) {
-        assetResults.push({ key: column + ':' + name, title: name, detail: column, choose: () => {
-          setGroupView({ column, name, all: false });
+        groupResults.push({ key: column + ':' + name, title: name, detail: column, choose: () => {
+          setGroupView({ column, name, all: false, charts: true });
           setAssetQuery('');
         } });
       }
     }
+    assetResults.unshift(...groupResults);
   }
 
   function closeAddAssets() {
@@ -240,7 +242,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
         (source, side) => moveList(source.id, item.folderId, item.id, side === 'before' ? 'before' : 'after'))}>
       {selection.active && <SelectItem label={item.name} checked={selection.ids.has('list:' + item.id)} onChange={() => selection.toggle('list:' + item.id)} />}
       <button type="button" className="market-tree-name" aria-pressed={!screener && list?.id === item.id} onClick={() =>
-        selection.active ? selection.toggle('list:' + item.id) : changeList(item)}>{item.name}</button>
+        selection.active ? selection.toggle('list:' + item.id) : changeList(item)}><FolderIcon />{item.name}</button>
       <span className="market-asset-count" aria-label={`${listSymbols(item).length} assets in ${item.name}`}>{listSymbols(item).length}</span>
       {item.folderId !== null && <button type="button" className="pin-button"
         aria-label={`Pin ${item.name} in folder`} aria-pressed={Boolean(item.pinned)}
@@ -290,11 +292,11 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
         }, 'vertical', source => source.kind === 'list')}>
         {selection.active && <SelectItem label={folder.name} checked={selection.ids.has('folder:' + folder.id)}
           onChange={() => selection.toggle('folder:' + folder.id)} />}
+        <FolderColor name={folder.name} color={folder.color} onChange={color => void update(current => ({ ...current, folders: current.folders.map(item => item.id === folder.id ? { ...item, color } : item) }))} />
         <button type="button" className="market-tree-name" data-flag={folder.color} aria-expanded={expanded} onClick={() => {
           if (selection.active) selection.toggle('folder:' + folder.id);
           else if (!filter) toggleFolder(folder);
         }}><span aria-hidden="true">{expanded ? '▾' : '▸'}</span>{folder.name}</button>
-        <FolderColor name={folder.name} color={folder.color} onChange={color => void update(current => ({ ...current, folders: current.folders.map(item => item.id === folder.id ? { ...item, color } : item) }))} />
         {actions({ kind: 'folder', item: folder })}
       </div>
       {expanded && <>{subfolders}{children.map(item => renderList(item, depth))}</>}
@@ -472,9 +474,10 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
       {groupView && <div className="market-tools market-company-group">
         <button className="market-compact-button" type="button" aria-label="Back to watchlist" onClick={() => { setGroupView(null); setAssetQuery(''); }}><WatchArrow direction="left" /></button>
         <strong>{groupView.name}</strong>
+        <button type="button" onClick={() => setGroupView({ ...groupView, charts: !showCharts })}>{showCharts ? 'Columns' : 'Lot of Charts'}</button>
         <button type="button" aria-pressed={groupView.all} onClick={() => setGroupView({ ...groupView, all: !groupView.all })}>{groupView.all ? 'Show top 50' : 'Show all'}</button>
       </div>}
-      <WatchSearch label="Search assets" value={assetQuery} onChange={setAssetQuery} results={assetResults}
+      <WatchSearch label="Search assets" placeholder={showCharts ? 'Search assets, sectors or themes' : 'Search'} value={assetQuery} onChange={setAssetQuery} results={assetResults}
         filters={groupView ? undefined : <div className="market-search-scopes" role="group" aria-label="Search scope">
           {[false, true].map(all => <button key={String(all)} type="button" aria-pressed={searchAll === all} onClick={() => {
             if (searchAll !== all) void update(current => ({ ...current, searchAllAssets: all }));

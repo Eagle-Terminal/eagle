@@ -1,14 +1,15 @@
 import { useWatchDrag } from './watchDrag.ts';
 import { useId, useState } from 'react';
 import { BulkActions, useMultiSelect } from '../MultiSelect.tsx';
-import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
+import { ActionMenu } from '../ActionMenu.tsx';
 import type { CompanyData, MarketData, UpdateMarket } from './marketData.ts';
 import { previewFundamentals, previewQuarters, previewStock } from './marketPreview.ts';
 import { filterMetricGroups, METRIC_GROUPS, MetricGroup } from './MetricGroups.tsx';
 import { MetricsProfiles } from './MetricsProfiles.tsx';
 import { activeMetricsTemplate, changeMetricsPreferences, metricsPreferences } from './metricsProfilePreferences.ts';
 import type { MetricsPreferences } from './metricsProfilePreferences.ts';
-import { normalizeSearch, SearchField } from './SearchField.tsx';
+import { PickerHeader } from './PickerHeader.tsx';
+import { normalizeSearch } from './SearchField.tsx';
 
 const metrics = [
   ['Composite Rating', 'EPS Rating', 'RS Rating', '3 Month RS', '6 Month RS', 'Group RS Rating', 'Acc/Dis Rating', 'SMR Rating',
@@ -38,6 +39,13 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
   const drag = useWatchDrag();
   const { metricLayout, hiddenFundamentals = [], closedMetricGroups = [], metricsAnnual: annual = false } = metricsPreferences(data, selected);
   const company = symbol ? data.companies?.[symbol] : undefined;
+  function chooseTemplate(id?: string) {
+    setManualTemplate({ symbol, id });
+    void update(current => {
+      if (id === current.activeMetricsProfile || (id && !current.metricsProfiles?.some(profile => profile.id === id))) return current;
+      return { ...current, activeMetricsProfile: id };
+    });
+  }
   function editPreferences(change: (preferences: MetricsPreferences) => MetricsPreferences) {
     return update(current => changeMetricsPreferences(current, selected, change));
   }
@@ -80,10 +88,10 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
       <CompanyProfile key={symbol} symbol={symbol} company={company} />
     </div>
     {customize && <ActionMenu anchor={customize.anchor} maxHeight={customize.maxHeight} label="Customize Metrics" onClose={() => setCustomize(null)}
-      pinnedHeader={<SearchField label="Search metrics" placeholder="Search" value={query} onChange={setQuery}>
-        <MoreActionsButton label="Metrics selection options" expanded={Boolean(options)} onClick={event =>
-          setOptions(options ? undefined : event.currentTarget)} />
-      </SearchField>}>
+      pinnedHeader={<PickerHeader searchLabel="Search metrics" query={query} onSearch={setQuery}
+        optionsLabel="Metrics selection options" options={options} openOptions={setOptions} favoriteLabel="Favorite Metrics templates"
+        shortcuts={(search || selection.active ? [] : data.metricsProfiles ?? []).filter(profile => profile.pinned)
+          .map(profile => ({ name: profile.name, selected: selected === profile.id, open: () => chooseTemplate(profile.id) }))} />}>
       {options && <ActionMenu anchor={options} alignEnd label="Metrics selection options" onClose={() => setOptions(undefined)}>
         <button type="button" role="menuitem" tabIndex={-1} onClick={() => { selection.start(); setOptions(undefined); }}>Select</button>
         <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
@@ -102,7 +110,7 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
         },
       }))} />}
       {!search && !selection.active && <MetricsProfiles data={data} update={update} metricLabels={allMetricLabels} selected={selected} symbol={symbol}
-        onChoose={id => setManualTemplate({ symbol, id })} onClassChange={() => setManualTemplate(undefined)} />}
+        onChoose={chooseTemplate} onClassChange={() => setManualTemplate(undefined)} />}
       {!shownGroups.length && <p className="empty-list">No metrics found.</p>}
       {shownGroups.map(({ name, fields }) => {
         const expanded = Boolean(search) || !closedMetricGroups.includes(name);

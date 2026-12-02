@@ -8,10 +8,11 @@ import { ActionMenu, MoreActionsButton, contextMenuHandlers } from '../ActionMen
 import {
   WATCH_FLAGS, setWatchFlag, watchColumnValue, watchFormulaValue, sortWatchSymbols, DEFAULT_WATCH_COLUMNS, MAX_WATCH_COLUMN_WIDTH, MIN_WATCH_COLUMN_WIDTH, WATCH_COLUMN_IDS, WATCH_COLUMNS, moveWatchItem, isNumericWatchColumn,
 } from './marketData.ts';
-import type { CompanyGroupColumn, MarketData, WatchColumn, WatchColumnId, WatchList, WatchSort, UpdateMarket } from './marketData.ts';
+import type { ColumnTemplate, CompanyGroupColumn, MarketData, WatchColumn, WatchColumnId, WatchList, WatchSort, UpdateMarket } from './marketData.ts';
 import { useWatchDrag } from './watchDrag.ts';
 import { filterMetricGroups, METRIC_GROUPS, MetricGroup } from './MetricGroups.tsx';
-import { normalizeSearch, SearchField } from './SearchField.tsx';
+import { PickerHeader } from './PickerHeader.tsx';
+import { normalizeSearch } from './SearchField.tsx';
 import { FlagIcon, FlagPalette, PinIcon } from './MarketFlags.tsx';
 import { compileWatchFormula } from './watchFormula.ts';
 import { WatchlistScrollbar } from './WatchlistScrollbar.tsx';
@@ -114,6 +115,13 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
 
   function changeList(change: (current: WatchList) => WatchList) {
     if (list) void update(current => ({ ...current, lists: current.lists.map(item => item.id === list.id ? change(item) : item) }));
+  }
+
+  function applyTemplate(template: ColumnTemplate) {
+    changeList(item => ({ ...item, columns: template.columns.map(column => ({ ...column,
+      booleanValues: item.columns?.find(previous => previous.id === column.id)?.booleanValues,
+    })), sort: template.columns.some(column => column.id === item.sort?.id) ? item.sort : undefined }));
+    setChooseColumn(null);
   }
 
   function setWidth(id: WatchColumnId, width: number) {
@@ -324,10 +332,10 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
     </ActionMenu>}
     {chooseColumn && list && <ActionMenu anchor={chooseColumn} alignEnd label="Add column" maxHeight={280}
       onClose={() => { setChooseColumn(null); setColumnOptions(undefined); columnSelection.exit(); }}
-      pinnedHeader={<SearchField label="Search columns" placeholder="Search" value={columnQuery} onChange={setColumnQuery}>
-        <MoreActionsButton label="Column selection options" expanded={Boolean(columnOptions)} onClick={event =>
-          setColumnOptions(columnOptions ? undefined : event.currentTarget)} />
-      </SearchField>}>
+      pinnedHeader={<PickerHeader searchLabel="Search columns" query={columnQuery} onSearch={setColumnQuery}
+        optionsLabel="Column selection options" options={columnOptions} openOptions={setColumnOptions} favoriteLabel="Favorite Watchlist templates"
+        shortcuts={(columnSearch || columnSelection.active ? [] : templates).filter(template => template.favorite)
+          .map(template => ({ name: template.name, open: () => applyTemplate(template) }))} />}>
       {columnOptions && <ActionMenu anchor={columnOptions} label="Column selection options" onClose={() => setColumnOptions(undefined)}>
         <button type="button" role="menuitem" tabIndex={-1} onClick={() => { columnSelection.start(); setColumnOptions(undefined); }}>Select</button>
       </ActionMenu>}
@@ -342,12 +350,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
       } }]} />}
       {!columnSelection.active && (!columnSearch || templates.length > 0) && <MetricGroup name="Templates" expanded={!closedColumnGroups.includes('Templates')} toggle={() => setClosedColumnGroups(current =>
         current.includes('Templates') ? current.filter(group => group !== 'Templates') : [...current, 'Templates'])}>
-        <WatchlistColumnTemplates data={data} listId={list.id} templates={templates} showAdd={!columnSearch} update={update} onApply={template => {
-            changeList(item => ({ ...item, columns: template.columns.map(column => ({ ...column,
-              booleanValues: item.columns?.find(previous => previous.id === column.id)?.booleanValues,
-            })), sort: template.columns.some(column => column.id === item.sort?.id) ? item.sort : undefined }));
-            setChooseColumn(null);
-        }} />
+        <WatchlistColumnTemplates data={data} listId={list.id} templates={templates} showAdd={!columnSearch} update={update} onApply={applyTemplate} />
       </MetricGroup>}
       {!templates.length && !columnResults.length && <p className="empty-list">No columns found.</p>}
       {columnResults.map(({ name, fields }) => <MetricGroup key={name} name={name}

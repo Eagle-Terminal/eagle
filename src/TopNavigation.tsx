@@ -181,7 +181,7 @@ export function TopbarTools({ showAddApps, catalogOpen, onAddApps, onSettings, a
       {active.kind === 'alerts' ? (alerts.length ? <ul className="saved-asset-alerts">{alerts.map(alert =>
         <li key={alert.id}><strong>{alert.symbol}</strong> · Price {alert.direction} {alert.price.toLocaleString('en-US')}</li>)}</ul>
         : <p className="empty-list">No alerts.</p>)
-        : settingsSections.map(({ id, label, icon }) => <button type="button" className="dashboard-link topbar-profile-link" key={id}
+        : settingsSections.filter(({ id }) => id !== 'themes').map(({ id, label, icon }) => <button type="button" className="dashboard-link topbar-profile-link" key={id}
           onClick={() => {
             if (id === 'sign-out') active.anchor.focus({ preventScroll: true });
             setActive(null);
