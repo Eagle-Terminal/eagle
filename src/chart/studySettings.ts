@@ -14,7 +14,7 @@ export type KmaSettings = {
 export type RsSettings = {
   benchmark: typeof RS_BENCHMARKS[number]; months: typeof RS_PERIODS[number];
   averages: [AverageLine, AverageLine]; newHigh: boolean; newHighBeforePrice: boolean; crossovers: boolean;
-  down: string; newHighColor: string; newHighBeforePriceColor: string;
+  offset?: number; down: string; newHighColor: string; newHighBeforePriceColor: string;
 };
 
 function line(period: number, type: AverageType, color: string, on = true): AverageLine {
@@ -65,6 +65,7 @@ export function validKma(value: KmaSettings | undefined) {
 
 export function validRs(value: RsSettings | undefined) {
   return !!value && RS_BENCHMARKS.includes(value.benchmark) && RS_PERIODS.includes(value.months) &&
+    (value.offset === undefined || Number.isInteger(value.offset) && value.offset >= 0 && value.offset <= 200) &&
     Array.isArray(value.averages) && value.averages.length === 2 && value.averages.every(validLine) &&
     [value.newHigh, value.newHighBeforePrice, value.crossovers].every(flag) &&
     [value.down, value.newHighColor, value.newHighBeforePriceColor].every(color);

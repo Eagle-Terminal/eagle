@@ -78,18 +78,24 @@ function intradayBars(days: Bar[], extended: boolean) {
 const marketClock = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', timeZoneName: 'shortOffset' });
 const displayClocks = new Map<string, Intl.DateTimeFormat>();
 
+function exchangeOffset(time: number) {
+  const offset = marketClock.formatToParts(time * 1000).find(part => part.type === 'timeZoneName')?.value;
+  return (Number(offset?.replace('GMT', '')) || 0) * 3600;
+}
+
+export const exchangeChartTime = (time: number) => time + exchangeOffset(time);
+
 // Convert a fixture's exchange wall time for display while preserving the original session buckets.
 export function displayChartTime(time: number, zone: string) {
   if (zone === 'America/New_York') return time;
-  const offsetText = marketClock.formatToParts(time * 1000).find(part => part.type === 'timeZoneName')?.value;
-  const offset = Number(offsetText?.replace('GMT', '')) || 0;
+  const offset = exchangeOffset(time);
   let clock = displayClocks.get(zone);
   if (!clock) {
     clock = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
       hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
     displayClocks.set(zone, clock);
   }
-  const parts = Object.fromEntries(clock.formatToParts((time - offset * 3600) * 1000).map(part => [part.type, Number(part.value)]));
+  const parts = Object.fromEntries(clock.formatToParts((time - offset) * 1000).map(part => [part.type, Number(part.value)]));
   return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute) / 1000;
 }
 

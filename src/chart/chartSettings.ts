@@ -3,8 +3,8 @@ import type { AdvancedAppearance, DataBoxSettings } from './chartAppearance.ts';
 import { defaultKma, defaultRs, validKma, validRs } from './studySettings.ts';
 import type { KmaSettings, RsSettings } from './studySettings.ts';
 import { TECHNICAL_STUDIES, technicalDefinition, validTechnicalValues } from './technicalCatalog.ts';
-import type { StudyValues } from './technicalCatalog.ts';
-import type { MagnetMode, PriceMode, SeriesType } from './engine/index.ts';
+import type { StudyValues, TechnicalStudyId } from './technicalCatalog.ts';
+import type { LineStyle, MagnetMode, PriceMode, SeriesType } from './engine/index.ts';
 
 export const CHART_TYPES = [
   { id: 'classicHlc', name: 'Classic HLC', short: 'HLC' },
@@ -24,11 +24,13 @@ export const INDICATORS = [
   { id: 'rsline', name: 'Relative Strength Line', short: 'RS' },
   ...TECHNICAL_STUDIES,
 ] as const;
+export const availableIndicator = (id: string) => INDICATORS.some(item => item.id === id);
 
 export type ChartType = typeof CHART_TYPES[number]['id'];
 export type Timeframe = typeof TIMEFRAMES[number]['id'];
-export type IndicatorKind = typeof INDICATORS[number]['id'];
-export type Indicator = { id: string; kind: IndicatorKind; period: number; color: string; width: number; behindPrice: boolean; colorByBar: boolean; kma?: KmaSettings; rs?: RsSettings; study?: StudyValues };
+export type IndicatorKind = typeof INDICATORS[number]['id'] | TechnicalStudyId;
+export type IndicatorOutput = { legendValues?: boolean; dataBox?: boolean; hideInputs?: boolean; lineStyle?: LineStyle | 'default'; precision?: number };
+export type Indicator = { id: string; kind: IndicatorKind; period: number; color: string; width: number; behindPrice: boolean; colorByBar: boolean; kma?: KmaSettings; rs?: RsSettings; study?: StudyValues; outputs?: IndicatorOutput };
 export type Appearance = {
   background: string; up: string; down: string; grid: boolean; crosshair: boolean; scale: PriceMode;
   showLegend: boolean; showOhlc: boolean; showVolume: boolean; advanced?: AdvancedAppearance; dataBox?: DataBoxSettings;
@@ -66,11 +68,21 @@ export function indicatorLabel(indicator: Indicator) {
   if (indicator.kind === 'volume') return 'Volume';
   if (indicator.kind === 'kma') return 'Key Moving Averages';
   if (indicator.kind === 'rsline') return `RS Line · ${indicator.rs?.benchmark ?? 'SPY'}`;
-  return technicalDefinition(indicator.kind)?.name ?? `${indicator.kind.toUpperCase()} ${indicator.period}`;
+  return technicalDefinition(indicator.kind)?.name ?? (indicator.outputs?.hideInputs ? indicator.kind.toUpperCase() :
+    `${indicator.kind.toUpperCase()} ${indicator.period}`);
 }
 
 const color = (value: string) => typeof value === 'string' && /^#[\da-f]{6}$/i.test(value);
 const flag = (value: boolean) => typeof value === 'boolean';
+
+function validIndicatorOutput(value?: IndicatorOutput) {
+  return value === undefined || !!value && typeof value === 'object' && !Array.isArray(value) && Object.entries(value).every(([key, setting]) => {
+    if (key === 'legendValues' || key === 'dataBox' || key === 'hideInputs') return flag(setting as boolean);
+    if (key === 'lineStyle') return setting === 'default' || setting === 'solid' || setting === 'dashed' || setting === 'dotted';
+    if (key === 'precision') return typeof setting === 'number' && Number.isInteger(setting) && setting >= -1 && setting <= 4;
+    return false;
+  });
+}
 
 function validTemplateSettings(value: TemplateSettings) {
   const appearance = value?.appearance;
@@ -79,9 +91,9 @@ function validTemplateSettings(value: TemplateSettings) {
     [appearance.grid, appearance.crosshair, appearance.showLegend, appearance.showOhlc, appearance.showVolume].every(flag) &&
     ['linear', 'log', 'percent'].includes(appearance.scale) &&
     Array.isArray(value.indicators) && value.indicators.every(indicator => indicator && typeof indicator.id === 'string' && !!indicator.id &&
-      INDICATORS.some(item => item.id === indicator.kind) && Number.isSafeInteger(indicator.period) && indicator.period > 0 &&
+      (availableIndicator(indicator.kind) || !!technicalDefinition(indicator.kind)) && Number.isSafeInteger(indicator.period) && indicator.period > 0 &&
       color(indicator.color) && Number.isInteger(indicator.width) && indicator.width >= 1 && indicator.width <= 5 &&
-      flag(indicator.behindPrice) && flag(indicator.colorByBar) &&
+      flag(indicator.behindPrice) && flag(indicator.colorByBar) && validIndicatorOutput(indicator.outputs) &&
       (indicator.kind === 'kma' ? validKma(indicator.kma) : indicator.kma === undefined) &&
       (indicator.kind === 'rsline' ? validRs(indicator.rs) : indicator.rs === undefined) && validTechnicalValues(indicator.kind, indicator.study)) &&
     new Set(value.indicators.map(indicator => indicator.id)).size === value.indicators.length &&

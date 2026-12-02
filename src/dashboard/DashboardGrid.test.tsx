@@ -206,7 +206,7 @@ describe('grade do dashboard no Eagle', () => {
     const vertical = byLabel('Resize divider between Left and Top', grid);
     await pointer(vertical, 'pointerdown', 240, 40);
     await pointer(vertical, 'pointermove', 330, 40);
-    assert.match((byLabel('Top', grid) as HTMLElement).style.left, /30.5/);
+    assert.match((panelsIn(grid)[1] as HTMLElement).style.left, /30.5/);
     assert.deepEqual(savedPanels(), original);
     await pointer(vertical, 'pointerup', 330, 40);
     assert.deepEqual(savedPanels(), [
@@ -372,12 +372,16 @@ describe('grade do dashboard no Eagle', () => {
     assert.equal(chart.querySelectorAll('canvas').length, 3);
     const panel = byLabel('Chart', grid);
     const header = panel.querySelector('header')!;
-    const clock = byLabel('Open chart tools', header);
-    assert.equal(clock.previousElementSibling?.textContent, 'Chart');
-    assert.equal(byLabel('Chart settings', header).nextElementSibling, byLabel('Options for Chart', header));
+    const options = byLabel('Options for Chart', header);
+    const openChartAction = async (label: 'Add' | 'Settings') => {
+      await click(options);
+      await click(keylessButton(label, byLabel('Actions for Chart', panel)));
+    };
+    assert.equal(header.querySelector('h2'), null);
+    assert.deepEqual([...header.querySelectorAll('button')].map(button => button.getAttribute('aria-label')), ['Move Chart', 'Options for Chart']);
     assert.match(chart.textContent!, /Simulated data/);
 
-    await click(clock);
+    await openChartAction('Add');
     const picker = byLabel('Chart tools', panel);
     await click(keylessButton('Chart Types', picker));
     await click(byLabel('Pin Candles', picker));
@@ -395,19 +399,26 @@ describe('grade do dashboard no Eagle', () => {
     assert.equal(averages?.find(item => item.kind === 'ema')?.behindPrice, true);
     await key(sma, 'Escape');
 
-    await click(byLabel('Chart settings', header));
+    await openChartAction('Settings');
     const gearMenu = panel.querySelector<HTMLElement>('.action-menu[aria-label="Chart settings"]')!;
     assert.equal(gearMenu.textContent?.includes('Right-click menu'), false);
-    await click(keylessButton('Drawings', gearMenu));
-    await click(byLabel('Pin Trendline', gearMenu));
-    assert.equal(byLabel('Unpin Trendline', gearMenu).getAttribute('aria-pressed'), 'true');
+    assert.equal(gearMenu.querySelector('[aria-label="Panel name"]'), null);
+    assert.equal(gearMenu.textContent?.includes('Drawings'), false);
     await key(gearMenu, 'Escape');
-    await click(byLabel('More chart shortcuts', header));
-    const shortcuts = panel.querySelector<HTMLElement>('.action-menu[aria-label="More chart shortcuts"]')!;
+    await openChartAction('Add');
+    const drawingTools = byLabel('Chart tools', panel);
+    await click(keylessButton('Drawings', drawingTools));
+    await click(byLabel('Pin Trendline', drawingTools));
+    const pin = byLabel('Unpin Trendline', drawingTools);
+    assert.equal(pin.getAttribute('aria-pressed'), 'true');
+    assert.ok(pin.querySelector('svg .pin-stem'));
+    await key(drawingTools, 'Escape');
+    await click(options);
+    const shortcuts = byLabel('Pinned shortcuts', panel);
     assert.match(shortcuts.textContent!, /Candles.*Trendline/);
-    await key(shortcuts, 'Escape');
+    await key(byLabel('Actions for Chart', panel), 'Escape');
 
-    await click(clock);
+    await openChartAction('Add');
     const tools = byLabel('Chart tools', panel);
     await click(keylessButton('Templates', tools));
     await enterValue(byLabel('Template name', tools), 'Momentum');
@@ -417,13 +428,13 @@ describe('grade do dashboard no Eagle', () => {
     await click(keylessButton('Weekly', tools));
     assert.equal(savedPanels()?.[0].chartSettings?.timeframe, '1W');
 
-    await click(clock);
+    await openChartAction('Add');
     const alternate = byLabel('Chart tools', panel);
     await click(keylessButton('Chart Types', alternate));
     await click(keylessButton('Classic HLC', alternate));
     assert.equal(savedPanels()?.[0].chartSettings?.type, 'classicHlc');
 
-    await click(clock);
+    await openChartAction('Add');
     const applyTemplate = byLabel('Chart tools', panel);
     await click(keylessButton('Templates', applyTemplate));
     await click(keylessButton('Momentum', applyTemplate));
@@ -436,13 +447,37 @@ describe('grade do dashboard no Eagle', () => {
     assert.partialDeepStrictEqual(savedPanels(), [{ kind: 'chart' }, { kind: 'watchlist', x: 8, y: 0, w: 6, h: 8 }]);
   });
 
+  it('oculta estudos em revisão ao restaurar o gráfico e os templates existentes', async () => {
+    const { DEFAULT_CHART, newIndicator } = await import('../chart/chartSettings.ts');
+    const rmv = newIndicator('rmv', 'rmv');
+    const chartSettings = { ...DEFAULT_CHART, indicators: [rmv] };
+    seed([{ id: 'chart', title: 'Old name', kind: 'chart', x: 0, y: 0, w: 8, h: 8, chartSettings }]);
+    const state: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
+    state.chartLibrary = { favorites: ['indicator:rmv'], templates: [{ id: 'legacy', name: 'Legacy', settings: chartSettings }] };
+    localStorage.setItem(storageKey, JSON.stringify(state));
+    const grid = await open();
+    const panel = byLabel('Chart', grid);
+    assert.equal(panel.querySelector('header h2'), null);
+    assert.doesNotMatch(panel.textContent!, /RMV|Measured Volatility/);
+    await click(byLabel('Options for Chart', panel));
+    await click(keylessButton('Add', byLabel('Actions for Chart', panel)));
+    const tools = byLabel('Chart tools', panel);
+    await click(keylessButton('Indicators', tools));
+    assert.doesNotMatch(tools.textContent!, /RMV|Measured Volatility/);
+    await click(keylessButton('Templates', tools));
+    await click(keylessButton('Legacy', tools));
+    assert.doesNotMatch(panel.textContent!, /RMV|Measured Volatility/);
+    assert.deepEqual(savedPanels()?.[0].chartSettings?.indicators, [rmv]);
+    assert.deepEqual(JSON.parse(localStorage.getItem(storageKey)!).chartLibrary.favorites, ['indicator:rmv']);
+  });
+
   it('adiciona os estudos do Lab e preserva as configurações individuais no Chart', async () => {
     seed([{ id: 'chart', kind: 'chart', x: 0, y: 0, w: 8, h: 8 }]);
     const grid = await open();
     const panel = byLabel('Chart', grid);
-    const clock = byLabel('Open chart tools', panel);
     const add = async (name: string) => {
-      await click(clock);
+      await click(byLabel('Options for Chart', panel));
+      await click(keylessButton('Add', byLabel('Actions for Chart', panel)));
       const picker = byLabel('Chart tools', panel);
       await click(keylessButton('Indicators', picker));
       await click(keylessButton(name, picker));
@@ -689,14 +724,14 @@ describe('grade do dashboard no Eagle', () => {
     seed([chart]);
     let grid = await open();
     const panel = byLabel('Chart', grid);
-    const title = panel.querySelector('h2')!;
+    const options = byLabel('Options for Chart', panel);
     const move = byLabel('Move Chart', panel);
     assert.equal(move.textContent, '');
     assert.equal(panel.querySelector('.grid-panel-grip, .grid-panel-remove'), null);
 
-    await pointer(title, 'pointerdown', 10, 10);
-    await pointer(title, 'pointermove', 80, 10);
-    await pointer(title, 'pointerup', 80, 10);
+    await pointer(options, 'pointerdown', 10, 10);
+    await pointer(options, 'pointermove', 80, 10);
+    await pointer(options, 'pointerup', 80, 10);
     assert.deepEqual(savedPanels(), [chart]);
 
     await pointer(move, 'pointerdown', 10, 10);
@@ -707,7 +742,7 @@ describe('grade do dashboard no Eagle', () => {
     async function action(title: string, label: string) {
       await click(byLabel(`Options for ${title}`));
       const items = [...byLabel(`Actions for ${title}`).querySelectorAll('[role=menuitem]')];
-      assert.deepEqual(items.map(item => item.textContent?.trim()), ['Pop up', 'Settings', 'Size', 'Delete']);
+      assert.deepEqual(items.map(item => item.textContent?.trim()), ['Add', 'Pop up', 'Settings', 'Size', 'Delete']);
       return items.find(item => item.textContent?.trim() === label)!;
     }
 
@@ -721,7 +756,8 @@ describe('grade do dashboard no Eagle', () => {
     const left = floating.style.left;
     await key(byLabel('Move Chart', floating), 'ArrowRight');
     assert.notEqual(floating.style.left, left);
-    await click(byLabel('Return Chart to dashboard', floating));
+    await click(byLabel('Options for Chart', floating));
+    await click(keylessButton('Return to dashboard', byLabel('Actions for Chart', floating)));
     assert.equal(byLabel('Chart', grid).hasAttribute('data-popup'), false);
 
     await click(await action('Chart', 'Pop up'));
@@ -736,18 +772,14 @@ describe('grade do dashboard no Eagle', () => {
     assert.ok(canvases.every(canvas => !canvas.isConnected && canvas.width === 0));
 
     await click(await action('Chart', 'Settings'));
-    const name = byLabel('Panel name') as HTMLInputElement;
-    const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
-    setValue.call(name, 'Market Chart');
-    await dispatch(name, new window.Event('input', { bubbles: true }));
-    await click(byLabel('Settings').querySelector('button[type=submit]'));
-    assert.equal(savedPanels()?.[0].title, 'Market Chart');
-
+    const settings = byLabel('Chart settings', grid);
+    assert.equal(settings.querySelector('[aria-label="Panel name"]'), null);
+    await key(settings, 'Escape');
     await cleanup();
     grid = await open();
-    assert.equal(byLabel('Market Chart', grid).querySelector('h2')?.textContent, 'Market Chart');
+    assert.equal(byLabel('Chart', grid).querySelector('h2'), null);
 
-    await click(await action('Market Chart', 'Delete'));
+    await click(await action('Chart', 'Delete'));
     assert.equal(panelsIn(grid).length, 0);
     assert.deepEqual(savedPanels(), []);
   });

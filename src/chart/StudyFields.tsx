@@ -68,6 +68,8 @@ export function RsFields({ settings, change }: { settings: RsSettings; change: (
       const months = RS_PERIODS.find(item => item === Number(event.target.value));
       if (months) change({ ...settings, months });
     }}>{RS_PERIODS.map(item => <option key={item} value={item}>{item}M</option>)}</select></label>
+    <StudySettingField field={{ key: 'offset', label: 'Vertical offset (px)', type: 'number', initial: 30, min: 0, max: 200, step: 1 }}
+      value={settings.offset} change={offset => change({ ...settings, offset: Number(offset) })} />
     {settings.averages.map((line, index) => <AverageEditor key={index} name={`MA ${index + 1}`} value={line} change={patch => {
       const averages: RsSettings['averages'] = [...settings.averages];
       averages[index] = { ...line, ...patch };
@@ -99,8 +101,8 @@ export function StudySettingField({ field, value, change }: {
         {field.options.map(option => <option key={option}>{option}</option>)}
       </select>;
       break;
-    case 'date':
-      input = <input type="date" value={String(resolved)} onChange={event => change(event.target.value)} />;
+    case 'datetime':
+      input = <input type="datetime-local" value={String(resolved)} onChange={event => change(event.target.value)} />;
       break;
     case 'number':
       input = <input type="number" key={String(resolved)} min={field.min} max={field.max} step={field.step}

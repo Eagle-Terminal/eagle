@@ -114,7 +114,8 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .chart-panel { position: relative; display: flex; flex-direction: column; height: 100%; min-width: 0; background: #080808; }
 .grid-panel-header-tools { display: flex; align-items: center; flex: none; gap: 3px; margin-left: auto; }
 .grid-panel-header-tools .dashboard-more { margin-left: 0; }
-.grid-panel[data-kind='chart'] .grid-panel-header h2 { max-width: 84px; }
+.chart-shortcuts { display: flex; flex: 1 1 0; min-width: 0; align-items: center; gap: 4px; overflow: hidden; }
+.grid-panel[data-kind='chart'] .grid-panel-move { flex: 0 0 1px; min-width: 1px; }
 .chart-head-button { display: grid; place-items: center; flex: none; height: 18px; width: 21px; padding: 0; border: 1px solid transparent; background: none; color: #b6b6b6; font-size: 11px; cursor: pointer; }
 .chart-head-button svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .chart-head-button:is(:hover, [aria-expanded='true'], [aria-pressed='true']) { color: var(--gold); border-color: #3a3020; }
@@ -608,7 +609,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .action-menu:has(.chart-menu-body):not([data-pinned-header]) { min-width: 215px; }
 .action-menu .chart-menu-head { padding: 3px 4px; background: #080808; border-bottom: 1px solid #252525; }
 .chart-menu-head > input { width: 100%; }
-.chart-menu-head input, .chart-template-create input, .chart-field :is(input[type='number'], input[type='date'], select), .chart-text-form textarea { border: 1px solid #2c2c2c; padding: 4px; background: #080808; color: var(--text); font: inherit; }
+.chart-menu-head input, .chart-template-create input, .chart-field :is(input[type='number'], input[type='datetime-local'], select), .chart-text-form textarea { border: 1px solid #2c2c2c; padding: 4px; background: #080808; color: var(--text); font: inherit; }
 .chart-menu-tabs { display: flex; gap: 2px; flex-wrap: wrap; }
 .action-menu .chart-menu-tabs button { width: auto; padding: 5px 6px; color: var(--muted); white-space: nowrap; }
 .action-menu .chart-menu-tabs button[aria-pressed='true'] { color: var(--gold); box-shadow: inset 0 -1px var(--gold); }
@@ -616,8 +617,11 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .chart-menu-body h3 { margin: 4px 0; padding: 4px 6px; background: var(--gold-dim); color: var(--gold); font-size: 10px; font-weight: 600; }
 .chart-menu-item { display: flex; align-items: stretch; border-bottom: 1px solid #191919; }
 .chart-menu-item > button:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.action-menu .chart-menu-star { flex: 0 0 26px; padding: 0; justify-content: center; color: var(--muted); font-size: 13px; }
-.action-menu .chart-menu-star[aria-pressed='true'] { color: var(--gold); }
+.action-menu .chart-menu-pin { flex: 0 0 26px; padding: 0; justify-content: center; color: var(--muted); }
+.action-menu .chart-menu-pin:is(:hover, [aria-pressed='true']) { color: var(--gold); }
+@media (hover: hover) {
+  .chart-menu-item:not(:hover):not(:focus-within) > .chart-menu-pin[aria-pressed='false'] { opacity: 0; }
+}
 .chart-menu-empty { margin: 4px; padding: 3px; color: var(--muted); }
 .chart-field { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px; min-height: 27px; border-bottom: 1px solid #191919; }
 .chart-field input[type='number'] { width: 68px; }

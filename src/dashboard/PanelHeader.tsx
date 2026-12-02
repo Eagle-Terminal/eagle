@@ -18,17 +18,20 @@ type PanelMove = {
   'aria-disabled': boolean;
 };
 
-export function PanelHeader({ title, appName, move, onRename, onDelete, settingsAction, size, onSize, sidebarSize, onPopup, onDock, afterTitle, beforeOptions }: {
+export function PanelHeader({ title, appName, move, onRename, onDelete, settingsAction, size, onSize, sidebarSize, onPopup, onDock, chartTools }: {
   title: string;
   appName: string;
   onPopup: (mode: PanelPopupMode, anchor: HTMLElement) => boolean;
   onDock?: () => void;
   move?: PanelMove;
-  onRename: (title: string) => void;
+  onRename?: (title: string) => void;
   onDelete?: () => void;
   settingsAction?: ReactNode;
-  afterTitle?: ReactNode;
-  beforeOptions?: ReactNode;
+  chartTools?: {
+    shortcuts: ReactNode;
+    additionalShortcuts: { key: string; label: string; activate: () => void }[];
+    open: (menu: 'picker' | 'settings', anchor: HTMLButtonElement) => void;
+  };
   size: PanelSize;
   onSize?: (size: PanelSize) => void;
   sidebarSize?: { size: PanelSize; setSize: (size: PanelSize) => void };
@@ -53,16 +56,14 @@ export function PanelHeader({ title, appName, move, onRename, onDelete, settings
       const ViewElement = event.currentTarget.ownerDocument.defaultView?.Element ?? Element;
       if (event.target instanceof ViewElement && !event.target.closest('h2, .dashboard-more, .panel-dock, .chart-head-button')) move?.onPointerDown(event);
     }}>
-      <h2><span>{title}</span></h2>
-      {afterTitle}
+      {chartTools ? chartTools.shortcuts : onRename && <h2><span>{title}</span></h2>}
       {move && <button type="button" className="grid-panel-move" aria-label={`Move ${title}`}
         aria-disabled={move['aria-disabled']} onKeyDown={move.onKeyDown} />}
-      {onDock && <button type="button" className="panel-dock" aria-label={'Return ' + title + ' to dashboard'}
+      {onDock && !chartTools && <button type="button" className="panel-dock" aria-label={'Return ' + title + ' to dashboard'}
         title="Return to dashboard" onClick={onDock}>
         <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M9 3H3v12h12V9m0-6L8 10m0-4v4h4" /></svg>
       </button>}
       <div className="grid-panel-header-tools">
-        {beforeOptions}
         <MoreActionsButton label={`Options for ${title}`} expanded={anchor !== null}
           onClick={event => {
             setPopupBlocked(false);
@@ -71,14 +72,28 @@ export function PanelHeader({ title, appName, move, onRename, onDelete, settings
       </div>
     </header>
     {anchor && <ActionMenu anchor={anchor} alignEnd label={`Actions for ${title}`} onClose={() => setAnchor(null)}>
+      {chartTools && <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="dialog" onClick={() => {
+        setAnchor(null);
+        chartTools.open('picker', anchor);
+      }}>Add</button>}
       <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="menu" onClick={() => { setPopupAnchor(anchor); setAnchor(null); }}>
         <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M9 3h6v6m0-6-7 7m5 1v4H3V5h4" /></svg>
         Pop up
       </button>
-      <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setSettingsAnchor(anchor); setAnchor(null); }}>
-        <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M3 5h12M3 9h12M3 13h12M6 3v4m6 0v4m-5 0v4" /></svg>
+      {(chartTools || onRename) && <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="dialog" onClick={() => {
+        setAnchor(null);
+        if (chartTools) chartTools.open('settings', anchor);
+        else setSettingsAnchor(anchor);
+      }}>{!chartTools && <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M3 5h12M3 9h12M3 13h12M6 3v4m6 0v4m-5 0v4" /></svg>}
         Settings
-      </button>
+      </button>}
+      {chartTools && onDock && <button type="button" role="menuitem" tabIndex={-1}
+        onClick={() => { setAnchor(null); onDock(); }}>Return to dashboard</button>}
+      {!!chartTools?.additionalShortcuts.length && <div className="panel-size-group" role="group" aria-label="Pinned shortcuts">
+        <span>Pinned shortcuts</span>
+        {chartTools.additionalShortcuts.map(item => <button key={item.key} type="button" role="menuitem" tabIndex={-1}
+          onClick={() => { setAnchor(null); item.activate(); }}>{item.label}</button>)}
+      </div>}
       {onSize && <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setSizeAnchor(anchor); setAnchor(null); }}>
         <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M3 8V3h5m2 0h5v5m0 2v5h-5m-2 0H3v-5M3 3l4 4m8 8-4-4" /></svg>
         Size
@@ -106,7 +121,7 @@ export function PanelHeader({ title, appName, move, onRename, onDelete, settings
         </div>
       </> : sizeOptions(size, onSize)}
     </ActionMenu>}
-    {settingsAnchor && <PanelSettings title={title} appName={appName} onSave={onRename} action={settingsAction} onClose={() => {
+    {onRename && settingsAnchor && <PanelSettings title={title} appName={appName} onSave={onRename} action={settingsAction} onClose={() => {
       setSettingsAnchor(null);
       settingsAnchor.focus({ preventScroll: true });
     }} />}

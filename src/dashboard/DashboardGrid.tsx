@@ -104,7 +104,7 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
         {grid.items.map(({ panel, rect, state }) => {
           const app = byKind.get(panel.kind);
           const name = app?.name ?? panel.kind;
-          const title = panel.title ?? name;
+          const title = panel.kind === 'chart' ? name : panel.title ?? name;
           const content = app ? `${title} under construction` : `App "${panel.kind}" unavailable`;
           const size = panel.size ?? (panel.large ? 'large' : 'normal');
           const watchlist = panel.kind === 'watchlist';
@@ -120,7 +120,7 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
             ? { left: popup.left, top: popup.top, width: popup.width, height: popup.height,
                 zIndex: 10 + [...panelPopups.popups.keys()].indexOf(panel.id) }
             : grid.position(rect);
-          const header = (controls?: ChartHeaderControls) => <PanelHeader title={title} appName={name} {...controls}
+          const header = (controls?: ChartHeaderControls) => <PanelHeader title={title} appName={name} chartTools={controls}
               onPopup={(mode, anchor) => panelPopups.open(panel.id, title, mode, anchor)}
               onDock={popup ? () => panelPopups.dock(panel.id) : undefined}
               move={floating?.move ?? (joined || popup ? undefined : grid.moveHandleProps(panel.id))} size={size}
@@ -130,7 +130,7 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
                 void updateMarket(current => ({ ...current, treeOnRight: !current.treeOnRight }));
               }}>Move sidebar to the {market.treeOnRight ? 'left' : 'right'}</button> : undefined}
               onDelete={joined ? undefined : () => { panelPopups.dock(panel.id); save(panels.filter(item => item.id !== panel.id)); }}
-              onRename={title => save(panels.map(item => {
+              onRename={panel.kind === 'chart' ? undefined : title => save(panels.map(item => {
                 if (item.id !== panel.id) return item;
                 const { title: _, ...rest } = item;
                 return title ? { ...rest, title } : rest;

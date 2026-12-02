@@ -53,7 +53,7 @@ const IPO_WEEK: Record<Exclude<VolumeUnit, 'intraday'>, number> = { D: 5, W: 1, 
  */
 export function highVolumeLabels(
   bars: Bar[],
-  o: { unit: VolumeUnit; fullHistory: boolean; lastEarnings?: number | null },
+  o: { unit: VolumeUnit; fullHistory: boolean; lastEarnings?: number | null; hve?: boolean; hv1?: boolean },
 ): (HighVolumeLabel | null)[] {
   const out: (HighVolumeLabel | null)[] = bars.map(() => null)
   if (o.unit === 'intraday') return out
@@ -76,8 +76,8 @@ export function highVolumeLabels(
     let label: HighVolumeLabel | null = null
     if (o.fullHistory && i > 0 && x > maxAll) label = 'HVIPO'
     else if (o.fullHistory && i > ipoW && x > maxIpoW) label = 'HVIPOW'
-    else if (x > windowMax(i, HVE[o.unit])) label = 'HVE'
-    else if (x > windowMax(i, HV1[o.unit])) label = 'HV1'
+    else if (o.hve !== false && x > windowMax(i, HVE[o.unit])) label = 'HVE'
+    else if (o.hv1 !== false && x > windowMax(i, HV1[o.unit])) label = 'HV1'
     else if (leStart >= 0 && i > leStart && x > maxLe) label = 'HVLE'
     out[i] = label
     maxAll = Math.max(maxAll, x)

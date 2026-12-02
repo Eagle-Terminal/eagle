@@ -3,7 +3,7 @@ import type { StudyField } from './technicalCatalog.ts';
 const color = (key: string, label: string, initial: string) => ({ key, label, initial, type: 'color' as const });
 const flag = (key: string, label: string, initial: boolean) => ({ key, label, initial, type: 'checkbox' as const });
 const select = (key: string, label: string, initial: string, options: readonly string[]) => ({ key, label, initial, options, type: 'select' as const });
-const number = (key: string, label: string, initial: number, min: number, max: number): Exclude<StudyField, { type: 'date' }> =>
+const number = (key: string, label: string, initial: number, min: number, max: number): Exclude<StudyField, { type: 'datetime' }> =>
   ({ key, label, initial, min, max, step: 1, type: 'number' });
 const lineStyles = ['solid', 'dashed', 'dotted'] as const;
 

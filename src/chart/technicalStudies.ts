@@ -9,12 +9,12 @@ import { CANDLE_PATTERNS, candlePatterns } from './calc/candlePatterns.ts';
 import { breakouts, rmvPivots } from './calc/favoriteLab.ts';
 import { navigatorSignals } from './calc/navigator.ts';
 import { trendTemplate } from './calc/trend.ts';
-import { barsForTimeframe, demoBars } from './demoBars.ts';
+import { barsForTimeframe, demoBars, exchangeChartTime } from './demoBars.ts';
 import { rmv } from './calc/rmv.ts';
 import { accumulation, avgDollarVolume, distribution, highVolumeLabels, pocketPivot, dryUp, udRatio, volumeColors, volumePeaks } from './calc/volume.ts';
-import type { Indicator, Timeframe } from './chartSettings.ts';
+import { availableIndicator, type Indicator, type Timeframe } from './chartSettings.ts';
 import type { Bar } from './demoBars.ts';
-import { technicalDefinition } from './technicalCatalog.ts';
+import { guppyGroups, technicalDefinition } from './technicalCatalog.ts';
 import type { Band, LineStyle, Marker, Pane, PriceBox, PriceLine, Segment, Series, SeriesOptions, SeriesType, Table, TextLabel, ValueDatum } from './engine/index.ts';
 
 export type StudyLine = { key: string; type: SeriesType; data: ValueDatum[]; options: Partial<SeriesOptions> };
@@ -30,6 +30,7 @@ export function calculateTechnical(indicator: Indicator, bars: Bar[], timeframe:
   const on = (key: string) => values[key] === true;
   const price = (key = 'source') => bars.map(bar => sourcePrice(bar, c(key).toLowerCase()));
   const out: StudyOutput = { lines: [], references: [], fills: [], tables: [], markers: [], texts: [], segments: [], bands: [], boxes: [] };
+  if (!availableIndicator(indicator.kind)) return out;
   const series = (key: string, data: number[], color = indicator.color, options: Partial<SeriesOptions> = {},
     type: SeriesType = 'line', colors?: string[]) => {
     out.lines.push({ key, type, data: data.map((value, i) => ({ value, color: colors?.[i] })),
@@ -108,14 +109,18 @@ export function calculateTechnical(indicator: Indicator, bars: Bar[], timeframe:
       const { k, d } = stochastic(bars, n('length'), n('smooth'), n('signal'));
       series('k', k);
       series('d', d, c('signalColor'), { lineStyle: 'dotted' });
-      levels(n('upper'), n('lower'));
+      out.references.push(
+        { price: n('upper'), color: c('upperColor'), style: 'dashed' },
+        { price: n('lower'), color: c('lowerColor'), style: 'dashed' },
+      );
       break;
     }
     case 'guppy': {
       const source = price();
-      for (const period of [3, 5, 8, 10, 12, 15, 30, 35, 40, 45, 50, 60]) {
-        series(String(period), ema(source, period), c(period < 30 ? 'short' : 'long'), { lastValueBadge: on('badges') });
-      }
+      for (const group of guppyGroups) group.periods.forEach((_, i) => {
+        const color = indicator.study?.[group.key + 'Color' + i] ?? values[group.key];
+        series(group.key + i, ema(source, n(group.key + 'Length' + i)), String(color), { lastValueBadge: on('badges') });
+      });
       break;
     }
     case 'roc':
@@ -123,8 +128,8 @@ export function calculateTechnical(indicator: Indicator, bars: Bar[], timeframe:
       levels(0);
       break;
     case 'keltner': {
-      const { upper, middle, lower } = keltner(bars, n('length'), n('atr'), n('mult'), c('source').toLowerCase());
-      bands(upper, middle, lower);
+      const { upper, middle, lower } = keltner(bars, n('length'), n('atr') || n('length'), n('mult'), c('source').toLowerCase());
+      bands(upper, middle, lower, c('middleColor'));
       break;
     }
     case 'supertrend': {
@@ -149,29 +154,34 @@ export function calculateTechnical(indicator: Indicator, bars: Bar[], timeframe:
       series('base', calculated.base, c('baseColor'));
       series('leadingA', calculated.leadingA, c('up'), { projected: true, lastValueBadge: false });
       series('leadingB', calculated.leadingB, c('down'), { projected: true, lastValueBadge: false });
-      series('lagging', calculated.lagging, '#9ca3af', { lastValueBadge: false });
+      series('lagging', calculated.lagging, c('lagColor'), { lastValueBadge: false });
       if (on('fill')) out.fills.push({ upper: 'leadingA', lower: 'leadingB', color: c('up') + '35', colorBelow: c('down') + '35' });
       break;
     }
     case 'avwap': {
-      const explicit = Date.parse(c('anchor')) / 1000;
-      const fallback = bars[Math.max(0, bars.length - n('lookback'))]?.time;
+      const anchor = c('anchor');
+      const utc = Date.parse(anchor.includes('T') ? anchor + 'Z' : anchor) / 1000;
+      const explicit = timeframe === '5m' && Number.isFinite(utc) ? exchangeChartTime(utc) : utc;
+      const fallback = bars[n('lookback') ? Math.max(0, bars.length - n('lookback')) : 0]?.time;
       series('main', anchoredVwap(bars, Number.isFinite(explicit) ? explicit : fallback, c('source').toLowerCase()));
       break;
     }
     case 'offHigh':
-      series('main', off52WeekHigh(bars, timeframe === '5m'));
+      series('main', off52WeekHigh(bars, timeframe === '5m').map(value => on('cutoff') ? Math.max(-25, value) : value));
       break;
-    case 'udVolume':
-      series('main', upDownVolumeRatio(bars, n('length')));
-      levels(1);
+    case 'udVolume': {
+      const ratio = upDownVolumeRatio(bars, n('length'));
+      series('main', ratio);
+      ratio.forEach((value, i) => { if (value > n('highlight')) shade(i, c('background') + '38'); });
+      levels(n('highlight'), 2);
       break;
+    }
     case 'evol': {
       const intraday = timeframe === '5m';
       const direction = volumeColors(bars, on('previousClose'));
       const pivot = on('pivots') ? pocketPivot(bars, n('pivotLength')) : [];
       const dry = on('dryup') ? dryUp(bars, n('average'), n('dryRatio')) : [];
-      const record = on('record') && timeframe !== '5m' ? highVolumeLabels(bars, { unit: timeframe === '1D' ? 'D' : timeframe === '1W' ? 'W' : 'M', fullHistory: false }) : [];
+      const record = on('record') && timeframe !== '5m' ? highVolumeLabels(bars, { unit: timeframe === '1D' ? 'D' : timeframe === '1W' ? 'W' : 'M', fullHistory: false, hve: on('recordHve'), hv1: on('recordHv1') }) : [];
       const dist = !intraday && (on('distribution') || on('labelDistribution')) ? distribution(bars, n('average')) : [];
       const acc = !intraday && (on('accumulation') || on('labelAccumulation')) ? accumulation(bars, n('average')) : [];
       const volume = bars.map(bar => bar.volume);
@@ -187,15 +197,15 @@ export function calculateTechnical(indicator: Indicator, bars: Bar[], timeframe:
           on('labelRecords') && record[i], peaks[i] && format.format(value),
           on('labelDistribution') && dist[i] && 'D', on('labelAccumulation') && acc[i] && 'A',
         ].filter(Boolean).join(' ');
-        if (text) out.texts.push({ index: i, price: value, text, color: c('recordColor'), size: 9, align: 'center', baseline: 'bottom' });
+        if (text) out.texts.push({ index: i, price: value, text, color: c('labelColor'), size: 9, align: 'center', baseline: 'bottom' });
       });
       if (on('stats')) {
         const ratio = udRatio(bars, n('udLength')).at(-1);
         const dollars = avgDollarVolume(bars, n('dollarLength')).at(-1);
-        const rows = [
-          ['Avg Vol', average.at(-1), ''], ['Avg $ Vol', dollars, '$'], ['U/D Vol', ratio, ''],
-        ] as const;
-        out.tables.push({ corner: 'top-right', rows: rows.map(([label, value, prefix]) => [
+        const rows = ([
+          ['statAvgVol', 'Avg Vol', average.at(-1), ''], ['statAvgDollar', 'Avg $ Vol', dollars, '$'], ['statUd', 'U/D Vol', ratio, ''],
+        ] as const).filter(([setting]) => on(setting));
+        if (rows.length) out.tables.push({ corner: 'top-right', rows: rows.map(([, label, value, prefix]) => [
           { text: label, color: '#b8b8b8' },
           { text: value !== undefined && Number.isFinite(value) ? prefix + format.format(value) : '-', color: indicator.color },
         ]), fontSize: 10, padding: 3 });
@@ -204,16 +214,22 @@ export function calculateTechnical(indicator: Indicator, bars: Bar[], timeframe:
     }
     case 'atrMultiple': {
       const data = atrMultiple(bars, { atrLength: n('atr'), maLength: n('ma'), threshold: n('threshold') });
-      const row = (label: string, value: number, suffix = '') => [
-        { text: label, color: '#d8d8d8' },
-        { text: Number.isFinite(value) ? value.toFixed(2) + suffix : '—', color: indicator.color },
+      const row = (label: string, value: number, suffix = '', color = c('textColor')) => [
+        { text: label, color: c('textColor') },
+        { text: Number.isFinite(value) ? value.toFixed(2) + suffix : '-', color },
       ];
-      if (on('readout') && timeframe === '1D') out.tables.push({ corner: 'bottom-right', rows: [
-        row('ATR% Multiple', data.multiple.at(-1) ?? NaN), row('% from MA', data.gainPct.at(-1) ?? NaN, '%'),
-        row('ATR', data.atr.at(-1) ?? NaN), row('ATR %', data.atrPct.at(-1) ?? NaN, '%'),
-      ], borderColor: indicator.color, fontSize: 10, padding: 4 });
+      const multiple = data.multiple.at(-1) ?? NaN;
+      const rows = [
+        on('rowMultiple') && row('ATR% Multiple', multiple, '', multiple >= n('threshold') ? c('highlight') : c('textColor')),
+        on('rowGain') && row('% from MA', data.gainPct.at(-1) ?? NaN, '%'),
+        on('rowAtr') && row('ATR', data.atr.at(-1) ?? NaN),
+        on('rowAtrPct') && row('ATR %', data.atrPct.at(-1) ?? NaN, '%'),
+      ].filter(item => item !== false);
+      if (on('readout') && rows.length && (timeframe === '1D' || timeframe === '5m')) out.tables.push({
+        corner: c('position') as Table['corner'], rows, borderColor: indicator.color, fontSize: n('textSize'), padding: 4,
+      });
       if (on('signals')) data.signal.forEach((value, index) => {
-        if (value) out.markers.push({ index, position: 'above', shape: 'cross', color: indicator.color, size: 7 });
+        if (value) out.markers.push({ index, position: c('location') as Marker['position'], shape: c('shape') as Marker['shape'], color: c('markerColor'), size: n('size') });
       });
       break;
     }
@@ -225,7 +241,7 @@ export function calculateTechnical(indicator: Indicator, bars: Bar[], timeframe:
         else {
           const change = on('change') && point.changePct !== null ? ` (${point.changePct.toFixed(1)}%)` : '';
           out.texts.push({ index: point.index, price: point.price, text: point.price.toFixed(2) + change, color,
-            align: 'center', fitHorizontally: true, baseline: point.kind === 'high' ? 'bottom' : 'top', size: 10 });
+            align: 'center', fitHorizontally: true, baseline: point.kind === 'high' ? 'bottom' : 'top', size: n('textSize') });
         }
       }
       if (on('support')) for (const line of supportResistance(bars, points, n('maxLines'))) {

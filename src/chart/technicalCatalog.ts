@@ -6,7 +6,7 @@ export type StudyField =
   { key: string; label: string; type: 'color'; initial: string } |
   { key: string; label: string; type: 'select'; initial: string; options: readonly string[] } |
   { key: string; label: string; type: 'checkbox'; initial: boolean } |
-  { key: string; label: string; type: 'date'; initial: string };
+  { key: string; label: string; type: 'datetime'; initial: string };
 
 type StudyDefinition = { id: string; name: string; short: string; placement: 'price' | 'panel'; intradayOnly?: boolean; fields: StudyField[] };
 export type StudyValues = Record<string, boolean | string | number>;
@@ -16,12 +16,24 @@ const number = (key: string, label: string, initial: number, min = 1, max = 500,
 const color = (key: string, label: string, initial: string): StudyField => ({ key, label, initial, type: 'color' });
 const flag = (key: string, label: string, initial = true): StudyField => ({ key, label, initial, type: 'checkbox' });
 const select = (key: string, label: string, initial: string, options: readonly string[]): StudyField => ({ key, label, initial, options, type: 'select' });
-const source = select('source', 'Price source', 'Close', MA_SOURCES);
+export const averageSourceField = select('source', 'Price source', 'Close', MA_SOURCES);
+const volumeFields = [
+  flag('averageOn', 'Volume average', false), number('average', 'Volume average period', 20),
+  color('averageColor', 'Average color', '#2563eb'), flag('previousClose', 'Color by previous close', false),
+  flag('customColors', 'Use custom up/down colors', false), color('up', 'Up volume', '#22c55e'), color('down', 'Down volume', '#ef4444'),
+];
+const auxiliaryFields: Record<string, StudyField[]> = { sma: [averageSourceField], ema: [averageSourceField], volume: volumeFields };
+const source = averageSourceField;
 const index = select('benchmark', 'Benchmark', 'SPY', RS_BENCHMARKS);
 const length = (value: number) => number('length', 'Period', value);
+export const guppyGroups = [
+  { key: 'short', label: 'Short', periods: [3, 5, 8, 10, 12, 15] },
+  { key: 'long', label: 'Long', periods: [30, 35, 40, 45, 50, 60] },
+];
 const blue = '#7aa8f8', gold = '#e0b669', green = '#86edaa', red = '#ff989c', gray = '#888888';
 
-export const TECHNICAL_STUDIES = [
+// The definitions also validate saved charts and templates from builds that exposed these studies.
+const studyDefinitions = [
   { id: 'vwap', name: 'Session VWAP', short: 'VWAP', placement: 'price', intradayOnly: true, fields: [] },
   { id: 'sessionProfile', name: 'Session Volume Profile', short: 'SVP', placement: 'price', intradayOnly: true, fields: [
     number('rows', 'Rows', 24, 2, 80), number('area', 'Value area (%)', 70, 1, 100),
@@ -39,36 +51,48 @@ export const TECHNICAL_STUDIES = [
   { id: 'atr', name: 'Average True Range', short: 'ATR', placement: 'panel', fields: [length(14)] },
   { id: 'adr', name: 'Average Daily Range %', short: 'ADR', placement: 'panel', fields: [length(20)] },
   { id: 'stochastic', name: 'Stochastic Oscillator', short: 'STO', placement: 'panel', fields: [length(14), number('smooth', 'K smoothing', 3), number('signal', 'D period', 3),
-    color('signalColor', 'D color', gold), number('upper', 'Upper level', 80, 0, 100), number('lower', 'Lower level', 20, 0, 100)] },
-  { id: 'guppy', name: 'Guppy Multiple Moving Average', short: 'GMMA', placement: 'price', fields: [source, color('short', 'Short-term group', blue), color('long', 'Long-term group', gold), flag('badges', 'Price axis badges', false)] },
+    color('signalColor', 'D color', gold), color('upperColor', 'Overbought line', red), color('lowerColor', 'Oversold line', green), number('upper', 'Upper level', 80, 0, 100), number('lower', 'Lower level', 20, 0, 100)] },
+  { id: 'guppy', name: 'Guppy Multiple Moving Average', short: 'GMMA', placement: 'price', fields: [source, color('short', 'Short-term group', blue), color('long', 'Long-term group', gold), flag('badges', 'Price axis badges', false),
+    ...guppyGroups.flatMap(group => group.periods.flatMap((period, i) => [
+      number(group.key + 'Length' + i, `${group.label} EMA ${i + 1} period`, period),
+      color(group.key + 'Color' + i, `${group.label} EMA ${i + 1} color`, group.key === 'short' ? blue : gold),
+    ])),
+  ] },
   { id: 'roc', name: 'Rate of Change', short: 'ROC', placement: 'panel', fields: [length(9)] },
-  { id: 'keltner', name: 'Keltner Channels', short: 'KC', placement: 'price', fields: [length(20), number('atr', 'ATR period', 10), number('mult', 'ATR multiplier', 2, 0.1, 20, 0.1), source, flag('fill', 'Fill bands')] },
-  { id: 'supertrend', name: 'SuperTrend', short: 'ST', placement: 'price', fields: [length(10), number('mult', 'ATR multiplier', 3, 0.1, 20, 0.1), color('up', 'Up color', green), color('down', 'Down color', red)] },
+  { id: 'keltner', name: 'Keltner Channels', short: 'KC', placement: 'price', fields: [length(20), number('atr', 'ATR period (0 = match EMA)', 0, 0), number('mult', 'ATR multiplier', 1.5, 0.1, 30, 0.1), source, color('middleColor', 'Middle line', blue), flag('fill', 'Fill bands')] },
+  { id: 'supertrend', name: 'SuperTrend', short: 'ST', placement: 'price', fields: [length(10), number('mult', 'ATR multiplier', 3, 0.1, 30, 0.1), color('up', 'Up color', green), color('down', 'Down color', red)] },
   { id: 'sar', name: 'Parabolic SAR', short: 'SAR', placement: 'price', fields: [number('start', 'Start', 0.02, 0.01, 1, 0.01), number('increment', 'Increment', 0.02, 0.01, 1, 0.01), number('max', 'Maximum', 0.2, 0.01, 1, 0.01)] },
   { id: 'dmi', name: 'Directional Movement Index', short: 'DMI', placement: 'panel', fields: [length(14), number('smooth', 'ADX smoothing', 14), color('plus', '+DI color', green), color('minus', '−DI color', red)] },
   { id: 'ichimoku', name: 'Ichimoku Cloud', short: 'ICH', placement: 'price', fields: [number('conversion', 'Conversion period', 9), number('base', 'Base period', 26),
-    number('span', 'Leading span B period', 52), number('displacement', 'Displacement', 26), number('lagging', 'Lagging period', 26), color('baseColor', 'Base color', gold),
+    number('span', 'Leading span B period', 52), number('displacement', 'Displacement', 26), number('lagging', 'Lagging period', 26), color('baseColor', 'Base color', gold), color('lagColor', 'Lagging span color', '#047857'),
     color('up', 'Bullish cloud', green), color('down', 'Bearish cloud', red), flag('fill', 'Fill cloud')] },
   { id: 'avwap', name: 'Anchored VWAP', short: 'AVW', placement: 'price', fields: [
-    { key: 'anchor', label: 'Anchor date', type: 'date', initial: '' }, number('lookback', 'Default bars back', 63), source,
+    { key: 'anchor', label: 'Anchor date and time (UTC)', type: 'datetime', initial: '' }, number('lookback', 'Default bars back (0 = all)', 0, 0), select('source', 'Price source', 'OHLC4', MA_SOURCES),
   ] },
-  { id: 'offHigh', name: 'Off 52-Week High', short: 'OFF', placement: 'panel', fields: [] },
-  { id: 'udVolume', name: 'Up/Down Volume Ratio', short: 'U/D', placement: 'panel', fields: [length(50)] },
+  { id: 'offHigh', name: 'Off 52-Week High', short: 'OFF', placement: 'panel', fields: [flag('cutoff', 'Cut off at 25% below high')] },
+  { id: 'udVolume', name: 'Up/Down Volume Ratio', short: 'U/D', placement: 'panel', fields: [length(50), number('highlight', 'Background highlight', 1, 0, 100, 0.1), color('background', 'Highlight color', green)] },
   { id: 'evol', name: 'Enhanced Volume', short: 'EVOL', placement: 'panel', fields: [number('average', 'Volume average period', 50), flag('previousClose', 'Color by previous close'),
     flag('pivots', 'Pocket pivots'), number('pivotLength', 'Pocket pivot period', 10), flag('dryup', 'Dry-ups'), number('dryRatio', 'Dry-up ratio', 0.5, 0.05, 2, 0.05),
-    flag('record', 'Record volume'), flag('averageOn', 'Volume average'),
+    flag('record', 'Record volume'), flag('recordHve', 'Highest volume in the long window'), flag('recordHv1', 'Highest volume in a year'),
+    flag('averageOn', 'Volume average'),
     flag('distribution', 'Distribution bars', false), flag('accumulation', 'Accumulation bars', false),
     flag('labelDistribution', 'Label distribution', false), flag('labelAccumulation', 'Label accumulation', false),
     flag('labelRecords', 'Label record volume', true), flag('labelPeaks', 'Label volume peaks', false),
     flag('smartLog', 'Logarithmic volume scale', false), flag('stats', 'Show volume statistics', false),
-    number('udLength', 'Up/down period', 50), number('dollarLength', 'Dollar volume period', 20),
+    flag('statAvgVol', 'Average volume in statistics'), flag('statAvgDollar', 'Average dollar volume in statistics'), flag('statUd', 'Up/down volume in statistics'),
+    color('labelColor', 'Volume label color', gold), number('udLength', 'Up/down period', 50), number('dollarLength', 'Dollar volume period', 20),
     color('distributionColor', 'Distribution color', '#7f1d1d'), color('accumulationColor', 'Accumulation color', '#14532d'),
     color('averageColor', 'Average color', '#e040fb'), color('up', 'Up color', green), color('down', 'Down color', red),
     color('pivot', 'Pocket pivot color', blue), color('dry', 'Dry-up color', gray), color('recordColor', 'Record volume color', gold)] },
   { id: 'atrMultiple', name: 'ATR% Multiple from MA', short: 'ATR×', placement: 'price', fields: [number('atr', 'ATR period', 14), number('ma', 'MA period', 50),
-    number('threshold', 'Highlight threshold', 10, 0, 30, 0.5), flag('readout', 'Show table'), flag('signals', 'Show signals')] },
-  { id: 'priceLabels', name: 'Price Labels', short: 'PL', placement: 'price', fields: [length(10), flag('high', 'Show highs'), flag('low', 'Show lows'),
-    flag('change', 'Show percent change'), flag('dots', 'Dots only', false), flag('support', 'Support and resistance', false), number('maxLines', 'Maximum open lines', 5, 1, 30),
+    number('threshold', 'Highlight threshold', 10, 0, 100, 0.5), flag('readout', 'Show table'),
+    flag('rowMultiple', 'Show ATR% multiple'), flag('rowGain', 'Show gain from MA'), flag('rowAtr', 'Show ATR'), flag('rowAtrPct', 'Show ATR %'),
+    select('position', 'Table position', 'bottom-right', ['top-left', 'top-right', 'bottom-left', 'bottom-right']),
+    number('textSize', 'Table text size', 11, 9, 14), color('textColor', 'Table text color', '#ffa500'), color('highlight', 'Threshold color', '#ff0000'),
+    flag('signals', 'Show signals'), select('shape', 'Marker shape', 'cross', ['cross', 'circle', 'diamond', 'square', 'triangleUp', 'triangleDown']),
+    select('location', 'Marker position', 'above', ['above', 'below']), number('size', 'Marker size', 6, 2, 16), color('markerColor', 'Marker color', '#ff8c00')] },
+  { id: 'priceLabels', name: 'Price Labels', short: 'PL', placement: 'price', fields: [number('length', 'Period', 9, 1, 100), flag('high', 'Show highs'), flag('low', 'Show lows'),
+    flag('change', 'Show percent change'), flag('dots', 'Dots only', false), flag('support', 'Support and resistance', false), number('maxLines', 'Maximum open lines', 20, 1, 100), number('textSize', 'Label text size', 14, 8, 24),
     color('highColor', 'High color', green), color('lowColor', 'Low color', red)] },
   { id: 'rmv', name: 'Relative Measured Volatility (approx.)', short: 'RMV', placement: 'panel', fields: [length(15), number('tight', 'Tight level', 15, 0, 100), number('volatile', 'Volatile level', 60, 0, 100)] },
   { id: 'marketTrend', name: 'Market Trend (approx.)', short: 'MT', placement: 'price', fields: [index, length(21), select('type', 'Average', 'EMA', ['SMA', 'EMA']),
@@ -109,16 +133,21 @@ export const TECHNICAL_STUDIES = [
   ]},
 ] as const satisfies readonly StudyDefinition[];
 
-export type TechnicalStudyId = typeof TECHNICAL_STUDIES[number]['id'];
-export const technicalDefinition = (id: string): StudyDefinition | undefined => TECHNICAL_STUDIES.find(item => item.id === id);
+export type TechnicalStudyId = typeof studyDefinitions[number]['id'];
+const underReview = new Set<TechnicalStudyId>(['rmv', 'rmvPivots', 'basePivots', 'marketTrend', 'marketCycle', 'navigator', 'trendTemplate']);
+export const TECHNICAL_STUDIES = studyDefinitions.filter(item => !underReview.has(item.id));
+export const technicalDefinition = (id: string): StudyDefinition | undefined => studyDefinitions.find(item => item.id === id);
+
+export function indicatorFields(kind: string) {
+  return technicalDefinition(kind)?.fields ?? auxiliaryFields[kind] ?? [];
+}
 
 export function validTechnicalValues(kind: string, values: StudyValues | undefined) {
-  const definition = technicalDefinition(kind);
-  if (!definition) return values === undefined;
+  const fields = indicatorFields(kind);
   if (values === undefined) return true;
   if (Array.isArray(values) || typeof values !== 'object') return false;
   return !!values && Object.entries(values).every(([key, value]) => {
-    const field = definition.fields.find(item => item.key === key);
+    const field = fields.find(item => item.key === key);
     if (!field) return false;
     switch (field.type) {
       case 'number': return typeof value === 'number' && Number.isFinite(value) && value >= field.min && value <= field.max &&
@@ -126,7 +155,7 @@ export function validTechnicalValues(kind: string, values: StudyValues | undefin
       case 'color': return typeof value === 'string' && /^#[\da-f]{6}$/i.test(value);
       case 'select': return typeof value === 'string' && field.options.includes(value);
       case 'checkbox': return typeof value === 'boolean';
-      case 'date': return typeof value === 'string' && (value === '' || /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)));
+      case 'datetime': return typeof value === 'string' && (value === '' || /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(value) && Number.isFinite(Date.parse(value)));
     }
   });
 }
