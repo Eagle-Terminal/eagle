@@ -2141,6 +2141,40 @@ describe('painéis de Markets', () => {
     assert.deepEqual(order(restored).slice(1, 3), ['Market recap', 'Research']);
   });
 
+  it('mantém a sequência dos pins de notas e pastas separada da ordem manual', async () => {
+    const state = initialWorkspace();
+    const markets = state.folders.find(folder => folder.name === 'Markets')!;
+    const dashboard = markets.dashboards[0];
+    const data = marketFixture();
+    dashboard.marketData = { ...data, noteBook: {
+      entries: { ...data.noteBook.entries, checklist: { ...data.noteBook.entries.checklist, pinned: true } },
+      folders: [{ id: 'research', name: 'Research', pinned: true }, { id: 'archive', name: 'Archive' }],
+      order: ['note:checklist', 'folder:research', 'folder:archive', 'note:tale-of-tape'],
+    } };
+    state.activeFolderId = markets.id;
+    state.activeDashboardId = dashboard.id;
+    localStorage.setItem(storageKey, JSON.stringify(state));
+    const view = await render(<App />);
+    const notes = byLabel('Notes', byLabel('Panels for Markets'));
+    const order = (panel: Element) => [...byLabel('All notes', panel).querySelectorAll('.market-note-link')].map(link =>
+      link.querySelector('strong, span:last-child')?.textContent);
+
+    const checklist = byLabel('Pin note Checklist', notes).closest('.market-note-row')!;
+    const research = byLabel('Pin folder Research', notes).closest('.market-note-row')!;
+    setBox(checklist, 220, 32);
+    await moveWatchElement(research, checklist, 30, 2);
+    assert.deepEqual(order(notes), ['Checklist', 'Research', 'Archive', 'Tale of tape']);
+    await click(byLabel('Pin note Tale of tape', notes));
+    await click(byLabel('Pin folder Archive', notes));
+    assert.deepEqual(order(notes), ['Checklist', 'Research', 'Tale of tape', 'Archive']);
+    await click(byLabel('Pin note Checklist', notes));
+    await click(byLabel('Pin note Checklist', notes));
+
+    await view.unmount();
+    await render(<App />);
+    assert.deepEqual(order(byLabel('Notes', byLabel('Panels for Markets'))), ['Research', 'Tale of tape', 'Archive', 'Checklist']);
+  });
+
   it('ordena pastas, watchlists e ativos por ordem de fixação', async () => {
     await render(<App />);
     await click(byLabel('Open pages and dashboards'));

@@ -1,4 +1,4 @@
-import { validPinOrder } from '../pinOrder.ts';
+import { comparePins, validPinOrder } from '../pinOrder.ts';
 import type { Pin } from '../pinOrder.ts';
 import type { WatchFlag } from './marketData.ts';
 
@@ -59,10 +59,28 @@ export function noteTicker(id: string, note?: MarketNote) {
 }
 
 export function readNoteBook(book: NoteBook | undefined, legacy: Record<string, string>): NoteBook {
-  return book ?? { folders: [], entries: {
+  if (!book) return { folders: [], entries: {
     ...exampleNotes,
     ...Object.fromEntries(Object.entries(legacy).map(([ticker, text]) => [ticker, { title: '', text }])),
   } };
+  const needsPinOrder = (item: Pin) => item.pinned && item.pinOrder === undefined;
+  if (!Object.values(book.entries).some(needsPinOrder) && !book.folders.some(needsPinOrder)) return book;
+
+  const items = new Map<NoteItemKey, Pin>([
+    ...Object.entries(book.entries).map(([id, note]) => [`note:${id}`, note] as const),
+    ...book.folders.map(folder => [`folder:${folder.id}`, folder] as const),
+  ]);
+  // Older saves have no recorded sequence. Keep their visible order when upgrading.
+  const pinned = noteItemOrder(book).filter(key => items.get(key)?.pinned)
+    .sort((first, second) => comparePins(items.get(first)!, items.get(second)!));
+  const orderByKey = new Map(pinned.map((key, index) => [key, index + 1]));
+  return {
+    ...book,
+    entries: Object.fromEntries(Object.entries(book.entries).map(([id, note]) =>
+      [id, note.pinned ? { ...note, pinOrder: orderByKey.get(`note:${id}`) } : note])),
+    folders: book.folders.map(folder =>
+      folder.pinned ? { ...folder, pinOrder: orderByKey.get(`folder:${folder.id}`) } : folder),
+  };
 }
 
 export function canMoveNoteFolder(folders: NoteFolder[], id: string, parentId?: string) {
