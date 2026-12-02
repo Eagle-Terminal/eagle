@@ -166,7 +166,8 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
     normalizeSearch(isMetricResultTable(label) ? `Results table ${label} ${resultTableNames[label]}` : label).includes(search));
   return <div className="market-fundamentals">
     <div className="fundamentals-tools">
-      <button type="button" className="folder-link" aria-haspopup="menu" aria-expanded={Boolean(customize)}
+      <button type="button" className="market-compact-button market-plus" aria-label="Customize" title="Customize"
+        aria-haspopup="menu" aria-expanded={Boolean(customize)}
         onClick={event => {
           const anchor = event.currentTarget;
           const panelHeight = anchor.closest('.grid-panel')?.getBoundingClientRect().height || 320;
@@ -176,7 +177,7 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
           selection.exit();
           setOptions(undefined);
           setCustomize(customize ? null : { anchor, maxHeight: Math.max(36, Math.round(panelHeight / 2)) });
-        }}>Customize</button>
+        }}>+</button>
       <CompanyProfile key={symbol} symbol={symbol} company={company} />
     </div>
     {customize && <ActionMenu anchor={customize.anchor} maxHeight={customize.maxHeight} label="Customize Metrics" onClose={() => setCustomize(null)}

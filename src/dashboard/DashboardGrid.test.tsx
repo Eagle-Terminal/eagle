@@ -1141,7 +1141,7 @@ describe('painéis de Markets', () => {
     const table = byLabel('Watchlist assets', grid);
     const metrics = byLabel('Metrics', grid);
     await click(keylessButton('NRTX', table));
-    await click(keylessButton('Customize', metrics));
+    await click(byLabel('Customize', metrics));
     const customize = byLabel('Customize Metrics', metrics);
     const options = byLabel('Metrics selection options', customize);
     const classes = keylessButton('By asset class', byLabel('Favorite Metrics templates', customize));
@@ -1350,7 +1350,9 @@ describe('painéis de Markets', () => {
     await click(byLabel('Open pages and dashboards'));
     await openMarketsDashboard();
     const metrics = byLabel('Metrics', byLabel('Panels for Markets'));
-    const trigger = keylessButton('Customize', metrics);
+    const trigger = byLabel('Customize', metrics);
+    assert.equal(trigger.textContent, '+');
+    assert.equal(trigger.className, byLabel('Add column', byLabel('Panels for Markets')).className);
     await click(trigger);
     const customize = byLabel('Customize Metrics', metrics);
     const profiles = byLabel('Metrics templates', customize);
@@ -1432,7 +1434,7 @@ describe('painéis de Markets', () => {
     await dispatch(betweenTables, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     await click(keylessButton('Delete separator', byLabel('Metric separator actions', restored)));
     assert.equal(restored.querySelectorAll('hr.metric-divider').length, 1);
-    await click(keylessButton('Customize', restored));
+    await click(byLabel('Customize', restored));
     const restoredCustomize = byLabel('Customize Metrics', restored);
     await click(keylessButton('Results table', restoredCustomize));
     await click(keylessButton('Quarter', restoredCustomize));
@@ -1452,7 +1454,7 @@ describe('painéis de Markets', () => {
     await click(byLabel('Open pages and dashboards'));
     await openMarketsDashboard();
     const metrics = byLabel('Metrics', byLabel('Panels for Markets'));
-    await click(keylessButton('Customize', metrics));
+    await click(byLabel('Customize', metrics));
     const customize = byLabel('Customize Metrics', metrics);
     await enterValue(byLabel('Search metrics', customize), 'EPS Rating');
     const eps = keylessButton('EPS Rating', customize);
@@ -1653,7 +1655,7 @@ describe('painéis de Markets', () => {
     await click(keylessButton('No. of Funds', fundamentals));
     assert.equal(fundamentals.querySelectorAll('time').length, 5);
     setBox(fundamentals, 220, 400);
-    await click(keylessButton('Customize', fundamentals));
+    await click(byLabel('Customize', fundamentals));
     const customizeMenu = byLabel('Customize Metrics', fundamentals) as HTMLDivElement;
     assert.match(customizeMenu.style.maxHeight, /200px/);
     const searchMetrics = byLabel('Search metrics', customizeMenu);
@@ -1667,13 +1669,13 @@ describe('painéis de Markets', () => {
     await click(metric);
     assert.equal(fundamentals.querySelectorAll('dt[title="EPS Rating"]').length, 2);
     await key(searchMetrics, 'Escape');
-    await click(keylessButton('Customize', fundamentals));
+    await click(byLabel('Customize', fundamentals));
     const groups = byLabel('Customize Metrics', fundamentals);
     const growth = byLabel('Growth and profitability', groups).querySelector('button')!;
     assert.equal(growth.getAttribute('aria-expanded'), 'true');
     await click(growth);
     await key(byLabel('Search metrics', groups), 'Escape');
-    await click(keylessButton('Customize', fundamentals));
+    await click(byLabel('Customize', fundamentals));
     assert.equal(byLabel('Growth and profitability', fundamentals).querySelector('button')?.getAttribute('aria-expanded'), 'false');
     const results = byLabel('Customize Metrics', fundamentals).querySelector('[role="group"][aria-label="Results"]')!;
     assert.equal(results.querySelector('button')?.getAttribute('aria-expanded'), 'true');
