@@ -3,12 +3,12 @@ import type { MenuAnchor } from '../ActionMenu.tsx';
 
 export type SeparatorOrientation = 'horizontal' | 'vertical';
 
-export function SeparatorActions({ anchor, point, label, orientation, onRotate, onDelete, onClose }: MenuAnchor<HTMLElement> & {
-  label: string; orientation: SeparatorOrientation; onRotate: (next: SeparatorOrientation) => void; onDelete: () => void; onClose: () => void;
+export function SeparatorActions({ anchor, point, label, orientation, canRotate = () => true, onRotate, onDelete, onClose }: MenuAnchor<HTMLElement> & {
+  label: string; orientation: SeparatorOrientation; canRotate?: (next: SeparatorOrientation) => boolean; onRotate: (next: SeparatorOrientation) => void; onDelete: () => void; onClose: () => void;
 }) {
   return <ActionMenu anchor={anchor} point={point} alignEnd label={label} onClose={onClose}>
     {(['horizontal', 'vertical'] as const).map(direction => <button key={direction} type="button" role="menuitemradio"
-      tabIndex={-1} aria-checked={orientation === direction} onClick={() => {
+      tabIndex={-1} disabled={orientation !== direction && !canRotate(direction)} aria-checked={orientation === direction} onClick={() => {
         if (direction !== orientation) onRotate(direction);
         onClose();
         anchor.focus({ preventScroll: true });

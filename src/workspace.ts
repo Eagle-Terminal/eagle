@@ -53,7 +53,7 @@ export type TopbarDivider = DashboardDivider | (typeof BRAND_DIVIDER & { shape?:
 /** Painel da grade de um dashboard, em células. `kind` aponta para um app do catálogo de Add Apps. */
 export const PANEL_SIZES = ['small', 'normal', 'large'] as const;
 export type PanelSize = typeof PANEL_SIZES[number];
-export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; overlay?: true; separatorOrientation?: SeparatorOrientation; title?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; large?: true };
+export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; overlay?: true; separatorOrientation?: SeparatorOrientation; separatorBetween?: string; title?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; large?: true };
 export type Dashboard = {
   id: string;
   name: string;
@@ -206,7 +206,7 @@ export function visibleDashboards(state: Workspace, dashboards = allDashboards(s
   const scope = folderId === null ? 'general' : 'folder';
   const pinned = dashboards.filter(item => (folderId === null || item.folderId === folderId ||
     folderId === homeFolder.id && item.id === MARKETS_DASHBOARD_ID) && dashboardIsPinned(item, scope));
-  const order = (item: LocatedDashboard) => item[dashboardPinFields(item.folderId, scope, item.id).order] ?? 0;
+  const order = (item: LocatedDashboard) => dashboardPinOrder(item, scope);
   // Pins saved before ordering keep their list order ahead of newly recorded pins.
   pinned.sort((a, b) => order(a) - order(b));
 
@@ -219,6 +219,10 @@ export function visibleDashboards(state: Workspace, dashboards = allDashboards(s
 
 export function dashboardIsPinned(dashboard: LocatedDashboard, scope: 'general' | 'folder') {
   return dashboard[dashboardPinFields(dashboard.folderId, scope, dashboard.id).flag] === true;
+}
+
+export function dashboardPinOrder(dashboard: LocatedDashboard, scope: 'general' | 'folder') {
+  return dashboard[dashboardPinFields(dashboard.folderId, scope, dashboard.id).order] ?? 0;
 }
 
 function dashboardPinFields(folderId: string | null, scope: 'general' | 'folder', dashboardId: string) {
@@ -291,8 +295,9 @@ function validPanels(panels: DashboardPanel[]) {
     if (!panel || typeof panel.id !== 'string' || !panel.id || ids.has(panel.id) || typeof panel.kind !== 'string' || !panel.kind) return false;
     ids.add(panel.id);
     return (panel.kind === 'separator' ? panel.overlay === true &&
-      (panel.separatorOrientation === undefined || panel.separatorOrientation === 'horizontal' || panel.separatorOrientation === 'vertical')
-      : panel.overlay === undefined && panel.separatorOrientation === undefined) &&
+      (panel.separatorOrientation === undefined || panel.separatorOrientation === 'horizontal' || panel.separatorOrientation === 'vertical') &&
+      (panel.separatorBetween === undefined || typeof panel.separatorBetween === 'string')
+      : panel.overlay === undefined && panel.separatorOrientation === undefined && panel.separatorBetween === undefined) &&
       (panel.size === undefined || PANEL_SIZES.includes(panel.size)) &&
       (panel.watchlistSidebarSize === undefined || panel.kind === 'watchlist' && PANEL_SIZES.includes(panel.watchlistSidebarSize)) &&
       (panel.large === undefined || panel.large === true) && (panel.title === undefined || (typeof panel.title === 'string' && validName(panel.title))) &&

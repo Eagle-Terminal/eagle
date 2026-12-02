@@ -406,41 +406,39 @@ describe('grade do dashboard no Eagle', () => {
     assert.equal(saved.looseDashboards.find(dashboard => dashboard.id === dashboardId)?.preferences, undefined);
   });
 
-  it('adiciona um separador pelo mais de Apps, move, redimensiona e muda a orientação', async () => {
-    const chart = { id: 'existing', kind: 'chart', x: 0, y: 38, w: 25, h: 8 };
-    seed([chart]);
+  it('encaixa o Separator no vão e usa a mesma linha para redimensionar em Joined Panels', async () => {
+    const charts = [
+      { id: 'left', kind: 'chart', title: 'Left', x: 0, y: 38, w: 12, h: 8 },
+      { id: 'right', kind: 'chart', title: 'Right', x: 12, y: 38, w: 12, h: 8 },
+    ];
+    seed(charts);
     const workspace = JSON.parse(localStorage.getItem(storageKey)!) as Workspace;
-    workspace.dashboardDefaults = { verticalScroll: true, joined: true };
+    workspace.dashboardDefaults = { verticalScroll: true };
     localStorage.setItem(storageKey, JSON.stringify(workspace));
     const grid = await open();
-    grid.parentElement!.scrollTop = 1064;
     await click(allByLabel('Add Apps')[0]);
-    assert.ok(![...catalog().querySelectorAll('.apps-catalog-item')].some(item => item.textContent === 'Separator'));
     await click(byLabel('Create or browse apps', catalog()));
     const creation = catalog().querySelector('[role="menu"][aria-label="Create or browse apps"]')!;
     await click(keylessButton('Separator', creation));
-    const original = savedPanels()![1];
-    assert.equal(original.kind, 'separator');
-    assert.ok(original.y >= 36);
-    assert.equal(original.h, 3);
-    await key(byLabel('Move separator', grid), 'ArrowRight');
-    await key(byLabel('Resize separator from the right edge', grid), 'ArrowRight');
-    assert.deepEqual(savedPanels()![0], chart);
-    assert.equal(savedPanels()![1].x, original.x + 1);
-    assert.equal(savedPanels()![1].w, original.w + 1);
-    await click(byLabel('Separator options', grid));
-    await click(keylessButton('Vertical', byLabel('Separator actions')));
-    assert.equal(savedPanels()![1].h, original.w + 1);
-    const vertical = savedPanels()![1];
-    await key(byLabel('Resize separator from the bottom edge', grid), 'ArrowDown');
-    assert.equal(savedPanels()![1].h, vertical.h + 1);
+    assert.deepEqual(savedPanels()?.slice(0, 2), charts);
+    assert.equal(byLabel('Dashboard separator', grid).getAttribute('aria-orientation'), 'vertical');
+    assert.equal(grid.querySelector<HTMLElement>('.dashboard-grid-separator')!.style.left, '33.33333333333333%');
+    await key(byLabel('Resize separator from the bottom edge', grid), 'ArrowUp');
+    assert.equal(savedPanels()![2].h, 7);
+
+    await click(byLabel('Settings', catalog()));
+    await click(keylessButton('Panels', byLabel('Add Apps settings', catalog())));
+    await click(keylessButton('Joined panels', byLabel('Panels', catalog())));
+    await click(keylessButton('This page only', byLabel('Apply setting', catalog())));
+    assert.equal(grid.querySelector('.dashboard-grid-separator'), null);
+    const divider = byLabel('Resize divider between Left and Right', grid);
+    assert.equal(divider.getAttribute('data-highlighted'), 'true');
+    await key(divider, 'ArrowRight');
+    assert.equal(savedPanels()![0].w, 13);
+    assert.equal(savedPanels()![1].x, 13);
     await cleanup();
     const restored = await open();
-    assert.equal(byLabel('Dashboard separator', restored).getAttribute('aria-orientation'), 'vertical');
-    assert.deepEqual(savedPanels()![0], chart);
-    await click(byLabel('Separator options', restored));
-    await click(keylessButton('Delete separator', byLabel('Separator actions')));
-    assert.deepEqual(savedPanels(), [chart]);
+    assert.equal(byLabel('Resize divider between Left and Right', restored).getAttribute('data-highlighted'), 'true');
   });
 
   it('redimensiona divisórias unidas em ambos os eixos e mantém vizinhos em um encontro em T', async () => {
@@ -646,7 +644,11 @@ describe('grade do dashboard no Eagle', () => {
     assert.equal(flag.nextElementSibling, pin);
     assert.equal(pin.getAttribute('aria-pressed'), 'false');
     await click(pin);
-    assert.equal(dropdown.querySelector('.dashboard-row .dashboard-link')?.textContent, 'Grid Test');
+    const dashboardOrder = () => [...dropdown.querySelectorAll('.dashboard-row .dashboard-link')].map(button => button.textContent);
+    assert.deepEqual(dashboardOrder().slice(0, 2), ['Markets', 'Grid Test']);
+    await click(byLabel('Unpin Markets from the toolbar', dropdown));
+    await click(byLabel('Pin Markets to the toolbar', dropdown));
+    assert.deepEqual(dashboardOrder().slice(0, 2), ['Grid Test', 'Markets']);
     await click(byLabel('Open pages and dashboards'));
     await click(allByLabel('Add Apps')[0]);
     const original = (await catalogItem('Chart')).parentElement!;
@@ -1360,6 +1362,8 @@ describe('painéis de Markets', () => {
     await pointer(resize, 'pointermove', 7, 390);
     await pointer(resize, 'pointerup', 7, 390);
     assert.equal(line.style.getPropertyValue('--metric-divider-length'), '392px');
+    await key(byLabel('Adjust metric separator thickness', metrics), 'ArrowRight');
+    assert.equal(line.style.getPropertyValue('--metric-divider-thickness'), '2px');
     await click(trigger);
     assert.deepEqual([...metrics.querySelectorAll('.market-metrics dt')].map(item => item.textContent), ['Composite Rating']);
     const reopenedProfiles = byLabel('Metrics templates', metrics);
@@ -1374,6 +1378,7 @@ describe('painéis de Markets', () => {
     assert.deepEqual([...restored.querySelectorAll('.market-metrics dt')].map(item => item.textContent), ['Composite Rating']);
     const restoredLine = byLabel('Metric separator', restored) as HTMLElement;
     assert.equal(restoredLine.style.getPropertyValue('--metric-divider-length'), '392px');
+    assert.equal(restoredLine.style.getPropertyValue('--metric-divider-thickness'), '2px');
     await dispatch(restoredLine, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     await click(keylessButton('Delete separator', byLabel('Metric separator actions', restored)));
     assert.equal(restored.querySelectorAll('hr.metric-divider').length, 1);
@@ -2088,16 +2093,42 @@ describe('painéis de Markets', () => {
     assert.deepEqual(order(notes).slice(1, 3), ['Market recap', 'Research']);
     await click(folderPin);
     await click(byLabel('Pin note Market recap', notes));
-    assert.deepEqual(order(notes).slice(0, 2), ['Market recap', 'Research']);
+    assert.deepEqual(order(notes).slice(0, 2), ['Research', 'Market recap']);
 
     await view.unmount();
     await render(<App />);
     const restored = byLabel('Notes', byLabel('Panels for Markets'));
     assert.equal(byLabel('Pin folder Research', restored).getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(order(restored).slice(0, 2), ['Research', 'Market recap']);
+    await click(byLabel('Pin folder Research', restored));
+    await click(byLabel('Pin folder Research', restored));
     assert.deepEqual(order(restored).slice(0, 2), ['Market recap', 'Research']);
     await click(byLabel('Pin note Market recap', restored));
     await click(byLabel('Pin folder Research', restored));
     assert.deepEqual(order(restored).slice(1, 3), ['Market recap', 'Research']);
+  });
+
+  it('ordena pastas, watchlists e ativos por ordem de fixação', async () => {
+    await render(<App />);
+    await click(byLabel('Open pages and dashboards'));
+    await click(document.querySelector<HTMLButtonElement>('.folder-link[title="Markets"]')!);
+    const grid = byLabel('Panels for Markets');
+    const tree = byLabel('Folders and watchlists', grid);
+    const names = (selector: string) => [...tree.querySelectorAll(selector)].map(row => row.querySelector('.market-tree-name')!.lastChild?.textContent);
+    await click(byLabel('Pin Sectors in folder', tree));
+    await click(byLabel('Pin Universe in folder', tree));
+    assert.deepEqual(names('.market-list-row').slice(0, 2), ['Sectors', 'Universe']);
+    await click(byLabel('Pin My watchlists', tree));
+    await click(byLabel('Pin Universe', tree));
+    assert.deepEqual(names('.market-tree-folder').slice(0, 2), ['My watchlists', 'Universe']);
+    const table = byLabel('Watchlist assets', grid);
+    const tickers = () => [...table.querySelectorAll('tbody th')].map(cell => cell.textContent);
+    await click(byLabel('Pin NRTX', table));
+    await click(byLabel('Pin ORBX', table));
+    assert.deepEqual(tickers(), ['NRTX', 'ORBX']);
+    await click(byLabel('Pin NRTX', table));
+    await click(byLabel('Pin NRTX', table));
+    assert.deepEqual(tickers(), ['ORBX', 'NRTX']);
   });
 
   it('grava várias notas do mesmo ativo, fixa notas e preserva a escolha de tamanho', async () => {

@@ -1,3 +1,5 @@
+import { validPinOrder } from '../pinOrder.ts';
+import type { Pin } from '../pinOrder.ts';
 import type { WatchFlag } from './marketData.ts';
 
 export const MAX_NOTE_HTML_LENGTH = 360_000;
@@ -9,11 +11,11 @@ export const NOTE_TOOL_GROUPS = [
 ] as const;
 export type NoteToolId = typeof NOTE_TOOL_GROUPS[number]['tools'][number];
 export const NOTE_TOOL_IDS = NOTE_TOOL_GROUPS.flatMap<NoteToolId>(group => group.tools);
-export type MarketNote = {
+export type MarketNote = Pin & {
   title: string; text: string; sheet?: Record<string, string>; html?: string; rightText?: string; rightHtml?: string; favorite?: boolean; folderId?: string;
-  createdOn?: string; updatedOn?: string; manualDate?: true; dividerBefore?: boolean; dividerAfter?: boolean; flag?: WatchFlag; twoColumns?: boolean; ticker?: string; pinned?: boolean;
+  createdOn?: string; updatedOn?: string; manualDate?: true; dividerBefore?: boolean; dividerAfter?: boolean; flag?: WatchFlag; twoColumns?: boolean; ticker?: string;
 };
-export type NoteFolder = { id: string; name: string; parentId?: string; favorite?: boolean; pinned?: boolean; color?: WatchFlag };
+export type NoteFolder = Pin & { id: string; name: string; parentId?: string; favorite?: boolean; color?: WatchFlag };
 export type NoteItemKey = `note:${string}` | `folder:${string}`;
 export type NoteBook = { entries: Record<string, MarketNote>; folders: NoteFolder[]; order?: NoteItemKey[] };
 
@@ -62,7 +64,7 @@ export function validNoteBook(value: unknown, validDate: (date: string) => boole
     typeof folder.id === 'string' && folder.id.length <= 80 && typeof folder.name === 'string' &&
     folder.name.trim().length > 0 && folder.name.length <= 80 &&
     (folder.favorite === undefined || typeof folder.favorite === 'boolean') &&
-    (folder.pinned === undefined || typeof folder.pinned === 'boolean') &&
+    validPinOrder(folder) && (folder.pinned === undefined || typeof folder.pinned === 'boolean') &&
     (folder.color === undefined || validFlag(folder.color)) &&
     (folder.parentId === undefined || typeof folder.parentId === 'string'))) return false;
   const folderIds = new Set(folders.map(folder => folder.id));
@@ -85,6 +87,6 @@ export function validNoteBook(value: unknown, validDate: (date: string) => boole
       (note.dividerAfter === undefined || typeof note.dividerAfter === 'boolean') &&
       (note.flag === undefined || validFlag(note.flag)) &&
       (note.twoColumns === undefined || typeof note.twoColumns === 'boolean') &&
-      (note.pinned === undefined || typeof note.pinned === 'boolean') &&
+      validPinOrder(note) && (note.pinned === undefined || typeof note.pinned === 'boolean') &&
       (note.ticker === undefined || typeof note.ticker === 'string' && /^[A-Z0-9.-]{1,12}$/.test(note.ticker)));
 }

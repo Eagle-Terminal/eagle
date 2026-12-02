@@ -259,7 +259,7 @@ export function useGridGestures<T extends GridRect>({
   const moving = preview?.kind === 'move'
   const suggested = !disabled && !preview && !insertion ? suggestion : undefined
   const destination = moving ? preview.ghost ?? displayed.find((box) => box.id === preview.id) : adding?.target ?? suggested
-  const bottom = Math.max(rows, ...displayed.map((box) => box.y + box.h), destination ? destination.y + destination.h : 0)
+  const bottom = Math.max(rows, ...displayed.filter(box => !box.overlay).map(box => box.y + box.h), destination && !destination.overlay ? destination.y + destination.h : 0)
 
   const items: GridItem<T>[] = displayed.map((box) => {
     const isTarget = preview?.id === box.id

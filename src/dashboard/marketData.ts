@@ -1,3 +1,5 @@
+import { validPinOrder } from '../pinOrder.ts';
+import type { Pin } from '../pinOrder.ts';
 import type { WatchCharts } from './watchChartSettings.ts';
 import { validWatchCharts } from './watchChartSettings.ts';
 import { NOTE_TOOL_IDS, validNoteBook } from './marketNotes.ts';
@@ -79,8 +81,8 @@ export const validTicker = (symbol: string) => /^[A-Z0-9.-]{1,12}$/.test(symbol)
 export type WatchSource = { kind: 'folder' | 'list'; id: string };
 export type WatchScreen = { source?: WatchSource; condition: string };
 export type Screener = { kind: 'folder' | 'list'; id: string; direction: 'all' | 'up' | 'down' };
-export type WatchFolder = { id: string; name: string; parentId?: string; closed?: boolean; screen?: WatchScreen; color?: WatchFlag };
-export type WatchList = { charts?: WatchCharts; view?: 'charts' | 'columns'; id: string; name: string; folderId: string | null; symbols: string[]; favorite?: boolean; pinned?: boolean; columns?: WatchColumn[]; sort?: WatchSort; flag?: WatchFlag; screen?: WatchScreen; history?: Record<string, string[]> };
+export type WatchFolder = Pin & { id: string; name: string; parentId?: string; closed?: boolean; screen?: WatchScreen; color?: WatchFlag };
+export type WatchList = Pin & { charts?: WatchCharts; view?: 'charts' | 'columns'; id: string; name: string; folderId: string | null; symbols: string[]; favorite?: boolean; columns?: WatchColumn[]; sort?: WatchSort; flag?: WatchFlag; screen?: WatchScreen; history?: Record<string, string[]> };
 export const MAX_COLUMN_TEMPLATES = 50;
 export type ColumnTemplate = { name: string; columns: WatchColumn[]; favorite?: boolean };
 
@@ -239,7 +241,7 @@ export function validMarketData(value: unknown): value is MarketData {
   const validItem = (item: WatchFolder | WatchList) => item && typeof item.id === 'string' && item.id.length > 0 &&
     typeof item.name === 'string' && item.name.trim().length > 0 && item.name.length <= 80;
   if (!Array.isArray(folders) || !folders.every(folder =>
-    validItem(folder) && (folder.color === undefined || WATCH_FLAG_IDS.includes(folder.color)) && validWatchScreen(folder.screen) && (folder.closed === undefined || typeof folder.closed === 'boolean'))) return false;
+    validItem(folder) && validPinOrder(folder) && (folder.pinned === undefined || typeof folder.pinned === 'boolean') && (folder.color === undefined || WATCH_FLAG_IDS.includes(folder.color)) && validWatchScreen(folder.screen) && (folder.closed === undefined || typeof folder.closed === 'boolean'))) return false;
   const folderIds = new Set(folders.map(folder => folder.id));
   if (folderIds.size !== folders.length || folders.some(folder => folder.parentId !== undefined &&
     (!folderIds.has(folder.parentId) || watchFolderPath(folders, folder.parentId).some(parent => parent.id === folder.id)))) return false;
@@ -247,7 +249,7 @@ export function validMarketData(value: unknown): value is MarketData {
     validItem(list) && (list.folderId === null || folderIds.has(list.folderId)) &&
     (list.view === undefined || list.view === 'charts' || list.view === 'columns') &&
     (list.charts === undefined || validWatchCharts(list.charts)) && validWatchScreen(list.screen) && (list.favorite === undefined || typeof list.favorite === 'boolean') &&
-    (list.pinned === undefined || typeof list.pinned === 'boolean') &&
+    validPinOrder(list) && (list.pinned === undefined || typeof list.pinned === 'boolean') &&
     (list.columns === undefined || validColumns(list.columns)) &&
     (list.flag === undefined || WATCH_FLAG_IDS.includes(list.flag) && list.folderId === UNIVERSE_ID) &&
     (list.sort === undefined || list.sort && (list.columns ?? DEFAULT_WATCH_COLUMNS).some(column => column.id === list.sort?.id) &&
@@ -355,7 +357,7 @@ export function deleteWatchItem(data: MarketData, kind: 'folder' | 'list', id: s
   const removedIds = new Set(removed.map(list => list.id));
   const removedFlags = new Set(removed.flatMap(list => list.flag ? [list.flag] : []));
   const lists = data.lists.filter(list => !removedIds.has(list.id)).map(list =>
-    isFolder && list.folderId === id ? { ...list, folderId: null, pinned: undefined } : list);
+    isFolder && list.folderId === id ? { ...list, folderId: null, pinned: undefined, pinOrder: undefined } : list);
   const activeScreener = data.screener;
   const closesScreener = activeScreener && (activeScreener.kind === 'folder'
     ? isFolder && activeScreener.id === id : removedIds.has(activeScreener.id));
@@ -421,7 +423,7 @@ export function transferWatchItem(data: MarketData, source: WatchSource, destina
   const folders = openWatchFolderPath(data.folders, destination);
   return source.kind === 'folder'
     ? { ...data, folders: folders.map(folder => folder.id === source.id ? { ...folder, parentId: destination ?? undefined } : folder) }
-    : { ...data, folders, lists: data.lists.map(list => list.id === source.id ? { ...list, folderId: destination, pinned: undefined } : list) };
+    : { ...data, folders, lists: data.lists.map(list => list.id === source.id ? { ...list, folderId: destination, pinned: undefined, pinOrder: undefined } : list) };
 }
 
 export function duplicateWatchItem(data: MarketData, kind: 'folder' | 'list', id: string, destination?: string | null): MarketData {
@@ -434,7 +436,7 @@ export function duplicateWatchItem(data: MarketData, kind: 'folder' | 'list', id
       ? duplicateWatchName(source.name, siblings) : source.name;
     const symbols = source.flag ? watchSymbolsFor(data, { kind, id }) : source.symbols;
     const copy = { ...source, id: crypto.randomUUID(), folderId, name, symbols, flag: undefined, history: undefined,
-      pinned: source.folderId === folderId ? source.pinned : undefined };
+      pinned: undefined, pinOrder: undefined };
     return { ...data, folders: openWatchFolderPath(data.folders, folderId),
       lists: data.lists.flatMap(list => list === source ? [list, copy] : [list]), listId: copy.id, screener: undefined };
   }
@@ -454,12 +456,12 @@ export function duplicateWatchItem(data: MarketData, kind: 'folder' | 'list', id
     const ids = screen.source.kind === 'folder' ? folderIds : listIds;
     return { ...screen, source: { ...screen.source, id: ids.get(screen.source.id) ?? screen.source.id } };
   };
-  const folders = copiedFolders.map(folder => ({ ...folder, id: folderIds.get(folder.id)!, screen: remapScreen(folder.screen),
+  const folders = copiedFolders.map(folder => ({ ...folder, id: folderIds.get(folder.id)!, screen: remapScreen(folder.screen), pinned: undefined, pinOrder: undefined,
     ...(folder.id === id ? { parentId, name, closed: false } : { parentId: folderIds.get(folder.parentId!) }),
   }));
   const lists = copiedLists.map(list => ({ ...list, id: listIds.get(list.id)!, folderId: folderIds.get(list.folderId!)!,
     screen: remapScreen(list.screen), symbols: list.flag ? watchSymbolsFor(data, { kind: 'list', id: list.id }) : list.symbols,
-    flag: undefined, history: undefined,
+    flag: undefined, history: undefined, pinned: undefined, pinOrder: undefined,
   }));
   const existing = openWatchFolderPath(data.folders, parentId);
   const insertAt = destination === undefined ? existing.findIndex(folder => folder.id === id) + 1 : existing.length;

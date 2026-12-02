@@ -1,3 +1,4 @@
+import { comparePins, togglePin } from '../pinOrder.ts';
 import type { CSSProperties } from 'react';
 import type { PanelSize } from '../workspace.ts';
 import type { ApplyAction } from '../useWorkspace.ts';
@@ -102,8 +103,9 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
     const daily = data.watchMetrics?.[value]?.PCT_D;
     return daily !== undefined && (screener.direction === 'up' ? daily > 0 : daily < 0);
   });
-  const pinned = new Set(data.pinnedWatchSymbols);
-  const orderedSymbols = groupView ? symbols : symbols.sort((a, b) => Number(pinned.has(b)) - Number(pinned.has(a)));
+  const pinPositions = new Map((data.pinnedWatchSymbols ?? []).map((ticker, index) => [ticker, index]));
+  const pinned = new Set(pinPositions.keys());
+  const orderedSymbols = symbols.sort((a, b) => (pinPositions.get(a) ?? pinPositions.size) - (pinPositions.get(b) ?? pinPositions.size));
   const index = symbol ? orderedSymbols.indexOf(symbol) : -1;
 
   function toggleFolder(folder: WatchFolder, expand?: boolean) {
@@ -233,7 +235,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
           (target && !current.lists.some(item => item.id === target && item.folderId === folderId))) return current;
       if (current.lists.some(item => item.id !== id && item.folderId === folderId &&
           normalizeSearch(item.name) === normalizeSearch(source.name))) return current;
-      const lists = current.lists.map(item => item.id === id ? { ...item, folderId, pinned: item.folderId === folderId ? item.pinned : undefined } : item);
+      const lists = current.lists.map(item => item.id === id ? { ...item, folderId, pinned: item.folderId === folderId ? item.pinned : undefined, pinOrder: item.folderId === folderId ? item.pinOrder : undefined } : item);
       const folders = openWatchFolderPath(current.folders, folderId);
       return { ...current, folders, lists: moveWatchItem(lists, item => item.id, id, target, side) };
     });
@@ -261,6 +263,16 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
       }} />;
   }
 
+  function pinButton(target: ExistingItem) {
+    return <button type="button" className="pin-button" aria-label={'Pin ' + target.item.name + (target.kind === 'list' && target.item.folderId !== null ? ' in folder' : '')}
+      aria-pressed={Boolean(target.item.pinned)} onClick={() => void update(current => {
+        const items = [...current.folders, ...current.lists];
+        return target.kind === 'folder'
+          ? { ...current, folders: current.folders.map(item => item.id === target.item.id ? { ...item, ...togglePin(item, items) } : item) }
+          : { ...current, lists: current.lists.map(item => item.id === target.item.id ? { ...item, ...togglePin(item, items) } : item) };
+      })}><PinIcon /></button>;
+  }
+
   function renderList(item: WatchList, depth = 0) {
     return <div key={item.id} className="market-tree-row market-list-row" style={treeIndent(depth)} data-nested={item.folderId !== null || undefined}
       data-active={!screener && list?.id === item.id || undefined}
@@ -272,12 +284,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
       <button type="button" className="market-tree-name" aria-pressed={!screener && list?.id === item.id} onClick={() =>
         selection.active ? selection.toggle('list:' + item.id) : changeList(item)}><FolderIcon />{item.name}</button>
       <span className="market-asset-count" aria-label={`${listSymbols(item).length} assets in ${item.name}`}>{listSymbols(item).length}</span>
-      {item.folderId !== null && <button type="button" className="pin-button"
-        aria-label={`Pin ${item.name} in folder`} aria-pressed={Boolean(item.pinned)}
-        onClick={() => void update(current => ({
-          ...current, lists: current.lists.map(candidate => candidate.id === item.id
-            ? { ...candidate, pinned: !candidate.pinned } : candidate),
-        }))}><PinIcon /></button>}
+      {pinButton({ kind: 'list', item })}
       {actions({ kind: 'list', item })}
     </div>;
   }
@@ -302,11 +309,8 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
 
   function renderFolder(folder: WatchFolder, depth: number, includeAll: boolean) {
     const matchingFolder = includeAll || matches(folder.name);
-    const children = data.lists.filter(item => item.folderId === folder.id && (matchingFolder || matches(item.name)))
-      .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
-    const subfolders = data.folders.filter(item => item.parentId === folder.id)
-      .map(item => renderFolder(item, depth + 1, matchingFolder)).filter(Boolean);
-    if (!matchingFolder && !children.length && !subfolders.length) return null;
+    const children = renderChildren(folder.id, depth + 1, matchingFolder);
+    if (!matchingFolder && !children.some(Boolean)) return null;
     const expanded = !folder.closed || !!filter;
     return <Fragment key={folder.id}>
       <div className="market-tree-row market-tree-folder" style={treeIndent(depth)} id={symbolOptionsId + '-folder-' + folder.id}
@@ -324,10 +328,20 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
           if (selection.active) selection.toggle('folder:' + folder.id);
           else if (!filter) toggleFolder(folder);
         }}><span aria-hidden="true">{expanded ? '▾' : '▸'}</span>{folder.name}</button>
+        {pinButton({ kind: 'folder', item: folder })}
         {actions({ kind: 'folder', item: folder })}
       </div>
-      {expanded && <>{subfolders}{children.map(item => renderList(item, depth))}</>}
+      {expanded && children}
     </Fragment>;
+  }
+
+  function renderChildren(parentId: string | null, depth: number, includeAll: boolean): React.ReactNode[] {
+    const children: ExistingItem[] = [
+      ...data.folders.filter(item => (item.parentId ?? null) === parentId).map(item => ({ kind: 'folder' as const, item })),
+      ...data.lists.filter(item => item.folderId === parentId && (includeAll || matches(item.name))).map(item => ({ kind: 'list' as const, item })),
+    ];
+    return children.sort((a, b) => comparePins(a.item, b.item)).map(child => child.kind === 'folder'
+      ? renderFolder(child.item, depth, includeAll) : renderList(child.item, Math.max(0, depth - 1)));
   }
 
   const picked = [
@@ -400,8 +414,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
       {sharing && <ActionMenu anchor={sharing.anchor} alignEnd dialog label="Share Watchlist" onClose={() => setSharing(null)}>
         <WatchShare key={sharing.item.id} target={sharing} data={data} close={() => setSharing(null)} />
       </ActionMenu>}
-      {data.folders.filter(folder => folder.parentId === undefined).map(folder => renderFolder(folder, 0, false))}
-      {data.lists.filter(item => item.folderId === null && matches(item.name)).map(item => renderList(item))}
+      {renderChildren(null, 0, false)}
       {treeDrag.source?.kind === 'list' && <div className="market-tree-drop-root"
         {...treeDrag.drop('root', source => source.kind === 'list', source => moveList(source.id, null), 'vertical', () => true)}>No folder</div>}
       {transfer && <ActionMenu anchor={transfer.anchor} alignEnd dialog

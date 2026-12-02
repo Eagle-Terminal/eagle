@@ -5,18 +5,18 @@ import type { MenuAnchor } from '../ActionMenu.tsx';
 import type { MetricDividerStyle } from './metricsProfilePreferences.ts';
 import { SeparatorActions } from './SeparatorActions.tsx';
 
-type Resize = { pointerId: number; pointerStart: number; length: number; scale: number; limit: number };
+type Resize = { mode: 'length' | 'thickness'; pointerId: number; pointerStart: number; value: number; scale: number; min: number; max: number };
 
 export function MetricSeparator({ style, columnsAhead, save, remove }: {
   style?: MetricDividerStyle; columnsAhead: number; save: (style: MetricDividerStyle) => Promise<boolean>; remove: () => void;
 }) {
   const line = useRef<HTMLDivElement>(null);
   const resize = useRef<Resize>(null);
-  const [preview, setPreview] = useState<number>();
+  const [preview, setPreview] = useState<{ mode: Resize['mode']; value: number }>();
   const [menu, setMenu] = useState<MenuAnchor<HTMLDivElement>>();
   const orientation = style?.orientation ?? 'horizontal';
   const vertical = orientation === 'vertical';
-  const length = preview !== undefined ? preview + 'px' : style?.unit === 'px' || vertical ? (style?.length ?? 65) + 'px' : (style?.length ?? 65) + '%';
+  const length = preview?.mode === 'length' ? preview.value + 'px' : style?.unit === 'px' || vertical ? (style?.length ?? 65) + 'px' : (style?.length ?? 65) + '%';
 
   function measure() {
     const element = line.current!;
@@ -32,9 +32,19 @@ export function MetricSeparator({ style, columnsAhead, save, remove }: {
     };
   }
 
-  function pointerLength(event: PointerEvent<HTMLButtonElement>, start: Resize) {
-    const pointer = vertical ? event.clientY : event.clientX;
-    return Math.max(10, Math.min(start.limit, Math.round(start.length + (pointer - start.pointerStart) / start.scale)));
+  const thickness = style?.thickness ?? 1;
+
+  function pointerPosition(event: PointerEvent<HTMLButtonElement>, mode: Resize['mode']) {
+    return vertical === (mode === 'length') ? event.clientY : event.clientX;
+  }
+
+  function pointerValue(event: PointerEvent<HTMLButtonElement>, start: Resize) {
+    return Math.max(start.min, Math.min(start.max, Math.round(start.value + (pointerPosition(event, start.mode) - start.pointerStart) / start.scale)));
+  }
+
+  function saveValue(mode: Resize['mode'], value: number) {
+    return mode === 'length' ? save({ ...style, orientation, length: value, unit: 'px' })
+      : save({ orientation, length: style?.length ?? 65, unit: style?.unit, thickness: value });
   }
 
   function cancelResize() {
@@ -42,46 +52,60 @@ export function MetricSeparator({ style, columnsAhead, save, remove }: {
     setPreview(undefined);
   }
 
-  return <>
-    <div ref={line} className="metric-separator" data-orientation={orientation} tabIndex={0} aria-label="Metric separator"
-      style={{ '--metric-divider-length': length, '--metric-divider-columns': columnsAhead } as CSSProperties}
-      {...contextMenuHandlers<HTMLDivElement>(setMenu)}>
-      <hr className="metric-divider" aria-orientation={orientation} />
-      <button type="button" className="metric-divider-resize" aria-label="Resize metric separator" onDragStart={event => event.preventDefault()}
+  function resizeHandle(mode: Resize['mode']) {
+    return <button type="button" className={mode === 'length' ? 'metric-divider-resize' : 'metric-divider-thickness'}
+      aria-label={mode === 'length' ? 'Resize metric separator' : 'Adjust metric separator thickness'} onDragStart={event => event.preventDefault()}
         onPointerDown={event => {
           if (event.button !== 0) return;
           event.preventDefault();
           event.currentTarget.setPointerCapture?.(event.pointerId);
-          resize.current = { ...measure(), pointerId: event.pointerId, pointerStart: vertical ? event.clientY : event.clientX };
+          const measured = measure();
+          resize.current = { mode, pointerId: event.pointerId, pointerStart: pointerPosition(event, mode),
+            value: mode === 'length' ? measured.length : thickness, scale: measured.scale,
+            min: mode === 'length' ? 10 : 1, max: mode === 'length' ? measured.limit : 8 };
         }}
         onPointerMove={event => {
           const start = resize.current;
-          if (start?.pointerId === event.pointerId) setPreview(pointerLength(event, start));
+          if (start?.pointerId === event.pointerId) setPreview({ mode: start.mode, value: pointerValue(event, start) });
         }}
         onPointerUp={event => {
           const start = resize.current;
           if (start?.pointerId !== event.pointerId) return;
-          const next = pointerLength(event, start);
+          const next = pointerValue(event, start);
           resize.current = null;
-          if (next === start.length) setPreview(undefined);
+          if (next === start.value) setPreview(undefined);
           else {
-            setPreview(next);
-            void save({ orientation, length: next, unit: 'px' }).finally(() => {
+            setPreview({ mode: start.mode, value: next });
+            void saveValue(start.mode, next).finally(() => {
               if (!resize.current) setPreview(undefined);
             });
           }
         }}
         onPointerCancel={cancelResize} onLostPointerCapture={() => { if (resize.current) cancelResize(); }}
         onKeyDown={event => {
-          const negative = vertical ? 'ArrowUp' : 'ArrowLeft';
-          const positive = vertical ? 'ArrowDown' : 'ArrowRight';
+          const useY = vertical === (mode === 'length');
+          const negative = useY ? 'ArrowUp' : 'ArrowLeft';
+          const positive = useY ? 'ArrowDown' : 'ArrowRight';
           if (event.key !== negative && event.key !== positive) return;
           event.preventDefault();
           const measured = measure();
-          void save({ orientation, length: Math.max(10, Math.min(measured.limit, measured.length + (event.key === positive ? 8 : -8))), unit: 'px' });
-        }} />
+          const sign = event.key === positive ? 1 : -1;
+          const value = mode === 'length' ? Math.max(10, Math.min(measured.limit, measured.length + sign * 8))
+            : Math.max(1, Math.min(8, thickness + sign));
+          void saveValue(mode, value);
+        }} />;
+  }
+
+  return <>
+    <div ref={line} className="metric-separator" data-orientation={orientation} data-last-column={columnsAhead === 1 || undefined}
+      tabIndex={0} aria-label="Metric separator" style={{ '--metric-divider-length': length, '--metric-divider-columns': columnsAhead,
+        '--metric-divider-thickness': (preview?.mode === 'thickness' ? preview.value : thickness) + 'px' } as CSSProperties}
+      {...contextMenuHandlers<HTMLDivElement>(setMenu)}>
+      <hr className="metric-divider" aria-orientation={orientation} />
+      {resizeHandle('length')}
+      {resizeHandle('thickness')}
     </div>
     {menu && <SeparatorActions {...menu} label="Metric separator actions" orientation={orientation}
-      onClose={() => setMenu(undefined)} onDelete={remove} onRotate={next => void save({ orientation: next, length: measure().length, unit: 'px' })} />}
+      onClose={() => setMenu(undefined)} onDelete={remove} onRotate={next => void save({ ...style, orientation: next, length: measure().length, unit: 'px' })} />}
   </>;
 }

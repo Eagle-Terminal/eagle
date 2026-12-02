@@ -42,7 +42,7 @@ export function overlaps(a: GridRect, b: GridRect): boolean {
 
 /** Linhas da grade para esta disposição: `grid.rows`, ou a altura de uma disposição salva que já passava disso. */
 export function gridRows(layout: GridRect[], grid: GridConfig = DEFAULT_GRID): number {
-  return Math.max(grid.rows, ...layout.map((box) => box.y + box.h))
+  return Math.max(grid.rows, ...layout.filter(box => !box.overlay).map(box => box.y + box.h))
 }
 
 /** Retângulo pedido pelo gesto (`dx`, `dy` em células), já preso à grade e aos mínimos. */

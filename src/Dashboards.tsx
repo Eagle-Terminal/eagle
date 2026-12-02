@@ -6,7 +6,7 @@ import { FlagIcon, FlagPalette, PinIcon } from './dashboard/MarketFlags.tsx';
 import { ActionMenu, contextMenuHandlers, MoreActionsButton } from './ActionMenu.tsx';
 import type { MenuAnchor } from './ActionMenu.tsx';
 import { DeleteForm, NameForm } from './WorkspaceForms.tsx';
-import { allDashboards, dashboardIsPinned, hasName, isFixedDashboard } from './workspace.ts';
+import { allDashboards, dashboardIsPinned, dashboardPinOrder, hasName, isFixedDashboard } from './workspace.ts';
 import type { Folder, LocatedDashboard, Workspace } from './workspace.ts';
 import type { ApplyAction } from './useWorkspace.ts';
 
@@ -87,7 +87,8 @@ function DashboardList({ state, dashboards, apply, sectionButton, onOpenDashboar
   const closeMenu = useCallback(() => setControl(current => current?.action === 'menu' ? null : current), []);
 
   const scopeFor = (item: LocatedDashboard) => state.activeFolderId !== null && state.activeFolderId === item.folderId ? 'folder' : 'general';
-  const ordered = [...dashboards].sort((a, b) => Number(dashboardIsPinned(b, scopeFor(b))) - Number(dashboardIsPinned(a, scopeFor(a))));
+  const ordered = [...dashboards].sort((a, b) => Number(dashboardIsPinned(b, scopeFor(b))) - Number(dashboardIsPinned(a, scopeFor(a))) ||
+    (dashboardIsPinned(a, scopeFor(a)) ? dashboardPinOrder(a, scopeFor(a)) - dashboardPinOrder(b, scopeFor(b)) : 0));
   const picked = allDashboards(state).filter(item => selection.ids.has(item.id));
   const editable = picked.filter(item => !isFixedDashboard(item.id));
   const destinations = [{ id: null, name: 'No folder', dashboards: state.looseDashboards }, ...state.folders];

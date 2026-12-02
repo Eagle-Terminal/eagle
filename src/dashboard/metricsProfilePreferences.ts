@@ -5,7 +5,7 @@ export type AssetClass = typeof assetClasses[number];
 
 export const METRICS_PROFILE_LIMIT = 30;
 export const METRICS_PROFILE_NAME_LIMIT = 80;
-export type MetricDividerStyle = { orientation: 'horizontal' | 'vertical'; length: number; unit?: 'px' };
+export type MetricDividerStyle = { orientation: 'horizontal' | 'vertical'; length: number; unit?: 'px'; thickness?: number };
 export type MetricsPreferences = {
   hiddenFundamentals?: string[];
   metricsAnnual?: boolean;
@@ -64,7 +64,8 @@ export function validMetricsPreferences(preferences: MetricsPreferences) {
     (metricDividerStyles === undefined || metricDividerStyles && typeof metricDividerStyles === 'object' && !Array.isArray(metricDividerStyles) &&
       Object.entries(metricDividerStyles).every(([id, style]) => id.startsWith('separator:') && metricLayout?.some(column => column.includes(id)) &&
         style && (style.orientation === 'horizontal' || style.orientation === 'vertical') &&
-        (style.unit === undefined || style.unit === 'px') && Number.isSafeInteger(style.length) && style.length >= 10)) &&
+        (style.unit === undefined || style.unit === 'px') && Number.isSafeInteger(style.length) && style.length >= 10 &&
+        (style.thickness === undefined || Number.isInteger(style.thickness) && style.thickness >= 1 && style.thickness <= 8))) &&
     (metricsAnnual === undefined || typeof metricsAnnual === 'boolean');
 }
 

@@ -1,3 +1,4 @@
+import { comparePins, togglePin } from '../pinOrder.ts';
 import { useState } from 'react';
 import { ActionMenu, MoreActionsButton, contextMenuHandlers } from '../ActionMenu.tsx';
 import type { MenuAnchor } from '../ActionMenu.tsx';
@@ -87,7 +88,7 @@ export function NotesPanel({ data, symbol, selectSymbol, update, draftId }: {
     const id = key.slice(isFolder ? 7 : 5);
     const item = isFolder ? (folder ? undefined : foldersById.get(id)) : noteRows.get(id);
     return item ? [{ key, id, item }] : [];
-  }).sort((first, second) => Number(Boolean(second.item.pinned)) - Number(Boolean(first.item.pinned)));
+  }).sort((first, second) => comparePins(first.item, second.item));
   const menuFlag = flagMenu?.id ? book.entries[flagMenu.id]?.flag : flagFilter;
   const menuFolder = menu?.kind === 'folder' ? book.folders.find(item => item.id === menu.id) : undefined;
   const menuFavorite = menu?.kind === 'folder' ? menuFolder?.favorite : menu && book.entries[menu.id]?.favorite;
@@ -115,6 +116,15 @@ export function NotesPanel({ data, symbol, selectSymbol, update, draftId }: {
       if (next.title.trim() || next.text.trim() || next.html || next.rightText?.trim() || next.rightHtml || next.sheet || next.favorite || next.folderId || next.flag) entries[id] = next;
       else delete entries[id];
       return { ...current, entries };
+    });
+  }
+
+  function pinItem(kind: ItemKind, id: string) {
+    return changeBook(current => {
+      const items = [...Object.values(current.entries), ...current.folders];
+      if (kind === 'folder') return { ...current, folders: current.folders.map(item => item.id === id ? { ...item, ...togglePin(item, items) } : item) };
+      const item = current.entries[id];
+      return item ? { ...current, entries: { ...current.entries, [id]: { ...item, ...togglePin(item, items) } } } : current;
     });
   }
 
@@ -216,7 +226,7 @@ export function NotesPanel({ data, symbol, selectSymbol, update, draftId }: {
       <FolderColor name={item.name} color={item.color} onChange={color => void changeFolder(item.id, { color })} />
       <button type="button" className="market-note-link market-note-folder-link" data-flag={item.color} onClick={() => selection.active ? selection.toggle(key) : setFolder(item.id)}><span>{item.name}</span></button>
       <button type="button" className="pin-button" aria-label={'Pin folder ' + item.name} aria-pressed={Boolean(item.pinned)}
-        onClick={() => void changeFolder(item.id, { pinned: !item.pinned })}><PinIcon /></button>
+        onClick={() => void pinItem('folder', item.id)}><PinIcon /></button>
       {options('folder', item.id, item.name)}
     </div>;
   }
@@ -268,13 +278,13 @@ export function NotesPanel({ data, symbol, selectSymbol, update, draftId }: {
       }
       const copiedFolders = folders.filter(item => copies.has(item.id)).map(item => ({
         ...item, id: copies.get(item.id)!, parentId: copies.get(item.parentId ?? '') ?? parentId,
-        name: (item.name.slice(0, 73) + ' (copy)'), favorite: undefined,
+        name: (item.name.slice(0, 73) + ' (copy)'), favorite: undefined, pinned: undefined, pinOrder: undefined,
       }));
       for (const [id, note] of Object.entries(notes)) {
         const clonedFolder = copies.get(note.folderId ?? '');
         if (!selectedNoteIds.includes(id) && !clonedFolder) continue;
         notes['note-' + crypto.randomUUID()] = { ...note, ticker: noteTicker(id, note), folderId: clonedFolder ?? parentId,
-          favorite: undefined, pinned: undefined };
+          favorite: undefined, pinned: undefined, pinOrder: undefined };
       }
       return { entries: notes, folders: [...folders, ...copiedFolders] };
     });
@@ -361,7 +371,7 @@ export function NotesPanel({ data, symbol, selectSymbol, update, draftId }: {
                 anchor: event.currentTarget, id,
               })}><FlagIcon /></button>
             <button type="button" className="pin-button" aria-label={`Pin note ${nameOf(id, note)}`} aria-pressed={Boolean(note.pinned)}
-              onClick={() => void changeNote(id, { pinned: !note.pinned })}><PinIcon /></button>
+              onClick={() => void pinItem('note', id)}><PinIcon /></button>
             {options('note', id, nameOf(id, note))}
           </div>;
         })}

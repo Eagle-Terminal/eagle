@@ -27,7 +27,7 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
   onDragEnd: () => void;
   onClose: () => void;
   onThemes: () => void;
-  onAddSeparator: () => void;
+  onAddSeparator?: () => void;
   onOpenAppPage: (page: 'builder' | 'public-library') => void;
 }) {
   const [query, setQuery] = useState('');
@@ -127,9 +127,9 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
         setCreateAnchor(undefined);
         onOpenAppPage('builder');
       }}><AppsPreferenceIcon kind="builder" />Builder</button>
-      <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+      <button type="button" role="menuitem" tabIndex={-1} disabled={!onAddSeparator} title={!onAddSeparator ? 'Place two panels next to each other' : undefined} onClick={() => {
         setCreateAnchor(undefined);
-        onAddSeparator();
+        onAddSeparator?.();
       }}><AppsPreferenceIcon kind="separator" />Separator</button>
     </ActionMenu>}
     {settings?.mode === 'menu' && <ActionMenu anchor={settings.anchor} alignEnd label="Add Apps settings" onClose={closeSettings}>
