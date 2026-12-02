@@ -20,6 +20,26 @@ import { WatchlistDivider } from './WatchlistDivider.tsx';
 import type { CompanyGroupColumn, DropSide, MarketData, Screener, WatchScreen, WatchFolder, WatchList, UpdateMarket, WatchTransfer } from './marketData.ts';
 import { useWatchDrag } from './watchDrag.ts';
 
+const actionIcons = {
+  screener: 'M2 3h12l-4.5 5v4l-3 1V8z',
+  columns: 'M2 3h12v10H2zM6 3v10m4-10v10',
+  charts: 'M2 12V3m0 9h12M4 10l3-4 3 2 4-5',
+  seasonality: 'M2 8c2.4-6 4.6-6 7 0s4.6 6 7 0',
+  alert: 'M4 11h8l-1-2V6a3 3 0 0 0-6 0v3zm3 2h2',
+  color: 'M2 5h4l2 2h6v6H2zM11 3h3',
+  select: 'M2 3h12v10H2zm3 5 2 2 4-4',
+  edit: 'm3 10-1 4 4-1 8-8-3-3zm6-6 3 3',
+  duplicate: 'M5 2h9v10H5zM2 5v9h9',
+  move: 'M2 4h4l2 2h6v7H2zm3 5h6m-2-2 2 2-2 2',
+  copy: 'M5 2h9v10H5zM2 5v9h9',
+  share: 'M8 11V2m-3 3 3-3 3 3M5 7H2v7h12V7h-3',
+  delete: 'M2 5h12M5 5V2h6v3M4 5l1 9h6l1-9M7 7v5m2-5v5',
+} as const;
+
+function WatchActionIcon({ kind }: { kind: keyof typeof actionIcons }) {
+  return <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d={actionIcons[kind]} /></svg>;
+}
+
 type ExistingItem = { kind: 'folder'; item: WatchFolder } | { kind: 'list'; item: WatchList };
 type AnchoredItem = ExistingItem & { anchor: HTMLButtonElement };
 type Editor = AnchoredItem | { kind: 'folder' | 'list'; item?: undefined; anchor: HTMLButtonElement };
@@ -402,7 +422,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
             const height = Math.max(100, Math.round((metrics?.getBoundingClientRect().height || 360) / 2));
             setScreenEditor({ target: menu.target, anchor: menu.anchor, height });
             setMenu(null);
-          }}>Screener</button>
+          }}><WatchActionIcon kind="screener" />Screener</button>
           {menu.target.kind === 'list' && <>
             {(['columns', 'charts'] as const).map(view => <button type="button" key={view} role="menuitemradio" tabIndex={-1}
               aria-checked={((menu.target.item as WatchList).view ?? 'columns') === view}
@@ -411,48 +431,49 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
                 changeList(item);
                 void update(current => ({ ...current, lists: current.lists.map(candidate => candidate.id === item.id ? { ...candidate, view } : candidate) }));
                 setMenu(null);
-              }}>{view === 'charts' ? 'Lot of Charts' : 'Columns'}</button>)}
+              }}><WatchActionIcon kind={view} />{view === 'charts' ? 'Lot of Charts' : 'Columns'}</button>)}
             {(['seasonality', 'alert'] as const).map(mode => {
               const tickers = listSymbols(menu.target.item as WatchList);
               const ticker = symbol && tickers.includes(symbol) ? symbol : tickers[0];
               return <button type="button" key={mode} role="menuitem" tabIndex={-1} disabled={!ticker} onClick={() => {
                 setAssetDialog({ mode, symbol: ticker, anchor: menu.anchor });
                 setMenu(null);
-              }}>{mode === 'alert' ? 'Add alert' : 'Seasonality'}</button>;
+              }}><WatchActionIcon kind={mode} />{mode === 'alert' ? 'Add alert' : 'Seasonality'}</button>;
             })}
           </>}
           {menu.target.kind === 'folder' && <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
             setFolderColors({ id: menu.target.item.id, anchor: menu.anchor });
             setMenu(null);
-          }}>Folder color</button>}
-          <div role="separator" className="watch-menu-separator" />
+          }}><WatchActionIcon kind="color" />Folder color</button>}
+          <hr className="action-menu-divider" />
           <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
             selection.start(menu.target.kind + ':' + menu.target.item.id); setMenu(null);
-          }}>Select</button>
+          }}><WatchActionIcon kind="select" />Select</button>
           {(menu.target.kind === 'folder' || !isFixedWatchlist(menu.target.item)) &&
             <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
               setEditor({ ...menu.target, anchor: menu.anchor });
               setMenu(null);
-            }}>Edit</button>}
+            }}><WatchActionIcon kind="edit" />Edit</button>}
           <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
             const { kind, item } = menu.target;
             void update(current => duplicateWatchItem(current, kind, item.id));
             setTreeQuery('');
             setMenu(null);
-          }}>Duplicate</button>
+          }}><WatchActionIcon kind="duplicate" />Duplicate</button>
+          <hr className="action-menu-divider" />
           {(['move', 'copy'] as const).map(mode => <button key={mode} type="button" role="menuitem" tabIndex={-1}
             disabled={!([null, ...data.folders.map(folder => folder.id)]).some(destination =>
               canTransferWatchItem(data, { kind: menu.target.kind, id: menu.target.item.id }, destination, mode))}
             onClick={() => { setTransfer({ ...menu.target, anchor: menu.anchor, mode }); setMenu(null); }}>
-            {mode === 'move' ? 'Move to' : 'Copy to'}
+            <WatchActionIcon kind={mode} />{mode === 'move' ? 'Move to' : 'Copy to'}
           </button>)}
-          <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setSharing({ ...menu.target, anchor: menu.anchor }); setMenu(null); }}>Share</button>
-          {canDeleteWatchItem(data, menu.target.kind, menu.target.item.id) && <button type="button" role="menuitem" tabIndex={-1} className="menu-delete" onClick={() => {
+          <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setSharing({ ...menu.target, anchor: menu.anchor }); setMenu(null); }}><WatchActionIcon kind="share" />Share</button>
+          {canDeleteWatchItem(data, menu.target.kind, menu.target.item.id) && <><hr className="action-menu-divider" /><button type="button" role="menuitem" tabIndex={-1} className="menu-delete" onClick={() => {
             setEditor(null);
             setSharing(null);
             setDeleting({ ...menu.target, anchor: menu.anchor });
             setMenu(null);
-          }}>{menu.target.kind === 'folder' ? 'Delete folder' : 'Delete watchlist'}</button>}
+          }}><WatchActionIcon kind="delete" />{menu.target.kind === 'folder' ? 'Delete folder' : 'Delete watchlist'}</button></>}
         </>}
       </ActionMenu>}
     </aside>

@@ -1,7 +1,7 @@
 import { dashboardScale } from '../appearance.ts';
 import { useCallback, startTransition, useMemo, useOptimistic, useState, type DragEvent, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
+import { MoreActionsButton } from '../ActionMenu.tsx';
 import { AddAppsButton } from '../AddAppsButton.tsx';
 import type { ApplyAction } from '../useWorkspace.ts';
 import type { DashboardPanel, LocatedDashboard, PanelSize } from '../workspace.ts';
@@ -14,6 +14,8 @@ import { NotesPanel } from './NotesPanel.tsx';
 import { WatchlistPanel } from './WatchlistPanel.tsx';
 import { usePanelPopups } from './usePanelPopups.ts';
 import { useJoinedResize } from './useJoinedResize.ts';
+import { SeparatorActions } from './SeparatorActions.tsx';
+import type { SeparatorOrientation } from './SeparatorActions.tsx';
 import { PanelHeader } from './PanelHeader.tsx';
 import { DEFAULT_PREFERENCES } from './preferences.ts';
 import type { DashboardPreference, PreferenceScope } from './preferences.ts';
@@ -79,11 +81,24 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
     onCatalog(null);
   }
 
+  const selectedSeparator = separatorMenu && panels.find(panel => panel.id === separatorMenu.id);
+
+  function rotateSeparator(panel: DashboardPanel, orientation: SeparatorOrientation) {
+    const w = Math.min(DEFAULT_GRID.columns, panel.h);
+    const h = Math.min(grid.rows, panel.w);
+    save(panels.map(item => item.id === panel.id ? { ...item, separatorOrientation: orientation, w, h,
+      x: Math.min(item.x, DEFAULT_GRID.columns - w), y: Math.min(item.y, grid.rows - h) } : item));
+  }
+
   function add(app: CatalogApp) {
     if (app.kind === 'separator') {
-      const bottom = Math.max(0, ...panels.map(panel => panel.y + panel.h));
+      const viewport = grid.containerRef.current?.parentElement;
+      const scrollRow = Math.round((viewport?.scrollTop ?? 0) / grid.rowHeight);
+      const visibleRows = Math.max(1, Math.floor((viewport?.clientHeight || grid.rowHeight * DEFAULT_GRID.rows) / grid.rowHeight));
+      const bottom = Math.max(scrollRow, ...panels.map(panel => panel.y + panel.h));
+      const y = bottom + app.h <= scrollRow + visibleRows ? bottom : scrollRow;
       save([...panels, { id: crypto.randomUUID(), kind: app.kind, overlay: true, x: 0,
-        y: Math.min(grid.rows - 1, bottom), w: app.w, h: 1 }]);
+        y: Math.max(0, Math.min(grid.rows - app.h, y)), w: app.w, h: app.h }]);
       return;
     }
     if (joined) return;
@@ -92,10 +107,8 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
   }
 
   function startCatalogDrag(event: DragEvent<HTMLButtonElement>, app: CatalogApp) {
-    const separator = app.kind === 'separator';
-    if (joined && !separator) return;
-    const panel: DashboardPanel = { id: crypto.randomUUID(), kind: app.kind, x: 0, y: 0, w: app.w, h: app.h,
-      ...(separator ? { overlay: true } : {}) };
+    if (joined) return;
+    const panel = { id: crypto.randomUUID(), kind: app.kind, x: 0, y: 0, w: app.w, h: app.h };
     event.dataTransfer.setData(GRID_PANEL_DRAG, panel.id);
     event.dataTransfer.effectAllowed = 'copyMove';
     setInsertion(panel);
@@ -112,16 +125,18 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
         {grid.items.map(({ panel, rect, state }) => {
           if (panel.kind === 'separator') {
             const active = separatorMenu?.id === panel.id;
-            return <div key={panel.id} className="dashboard-grid-separator" style={grid.position(rect)} data-state={state}>
-              <hr aria-label="Dashboard separator" />
+            const orientation = panel.separatorOrientation ?? 'horizontal';
+            return <article key={panel.id} className="grid-panel dashboard-grid-separator" style={grid.position(rect)} data-state={state} data-orientation={orientation}
+              aria-label="Separator" data-kind="separator">
+              <hr aria-label="Dashboard separator" aria-orientation={orientation} />
               <button type="button" className="separator-move" aria-label="Move separator" {...grid.moveHandleProps(panel.id)} />
-              {(['w', 'e'] as const).map(edge => <button key={edge} type="button"
+              {RESIZE_EDGES.map(edge => <button key={edge} type="button"
                 className={`grid-panel-resize grid-panel-resize-${edge}`} aria-label={`Resize separator ${EDGE_LABELS[edge]}`}
                 {...grid.resizeHandleProps(panel.id, edge)} />)}
               <MoreActionsButton label="Separator options" expanded={active} onClick={event => {
                 setSeparatorMenu(active ? undefined : { id: panel.id, anchor: event.currentTarget });
               }} />
-            </div>;
+            </article>;
           }
           const app = byKind.get(panel.kind);
           const name = app?.name ?? panel.kind;
@@ -189,13 +204,10 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
           aria-hidden="true">{appName(grid.preview.rect.kind)}</div>}
       </section>
     </div>
-    {separatorMenu && <ActionMenu anchor={separatorMenu.anchor} label="Separator actions" onClose={() => setSeparatorMenu(undefined)}>
-      <button type="button" role="menuitem" className="menu-delete" onClick={() => {
-        save(panels.filter(panel => panel.id !== separatorMenu.id));
-        setSeparatorMenu(undefined);
-      }}>Delete separator</button>
-    </ActionMenu>}
-    {catalogOpen && <AppsCatalog onThemes={onThemes} onOpenAppPage={onOpenAppPage} apps={apps} preferences={catalogPreferences} layout={layout} onPreference={onPreference} onAdd={add}
+    {separatorMenu && selectedSeparator && <SeparatorActions anchor={separatorMenu.anchor} label="Separator actions"
+      orientation={selectedSeparator.separatorOrientation ?? 'horizontal'} onRotate={direction => rotateSeparator(selectedSeparator, direction)}
+      onDelete={() => save(panels.filter(panel => panel.id !== selectedSeparator.id))} onClose={() => setSeparatorMenu(undefined)} />}
+    {catalogOpen && <AppsCatalog onAddSeparator={() => add(byKind.get('separator')!)} onThemes={onThemes} onOpenAppPage={onOpenAppPage} apps={apps} preferences={catalogPreferences} layout={layout} onPreference={onPreference} onAdd={add}
       onDelete={kind => apply({ type: 'delete-catalog-app', kind })} onClose={closeCatalog}
       onMove={(kind, from, to, insertion) => apply({ type: 'move-catalog-app', kind, from, to, insertion })}
       onSetExpanded={(section, expanded) => apply({ type: 'set-catalog-section', section, expanded })}

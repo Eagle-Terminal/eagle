@@ -447,6 +447,7 @@ export function NotesPanel({ data, symbol, selectSymbol, update, draftId }: {
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
         selection.start(menu.kind + ':' + menu.id); closeMenu(true);
       }}>Select</button>
+      {menu.kind === 'folder' && <hr className="action-menu-divider" />}
       {menu.kind === 'folder' && <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMenu({ ...menu, mode: 'rename' })}>Rename folder</button>}
       {menu.kind === 'note' && (['Before', 'After'] as const).map(side => {
         const field = side === 'Before' ? 'dividerBefore' : 'dividerAfter';
@@ -456,6 +457,7 @@ export function NotesPanel({ data, symbol, selectSymbol, update, draftId }: {
         }}>{present ? 'Remove' : 'Add'} divider {side === 'Before' ? 'above' : 'below'}</button>;
       })}
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMenu({ ...menu, mode: 'move' })}>Move to folder</button>
+      {menu.kind === 'folder' && <hr className="action-menu-divider" />}
       <button type="button" role="menuitem" tabIndex={-1} className="menu-delete" onClick={() => {
         if (menu.kind === 'folder') { setMenu({ ...menu, mode: 'delete' }); return; }
         void changeBook(current => {

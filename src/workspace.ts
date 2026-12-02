@@ -1,3 +1,4 @@
+import type { SeparatorOrientation } from './dashboard/SeparatorActions.tsx';
 import { isAppPage, isSettingsPageId } from './settingsNavigation.ts';
 import type { AppPage, SettingsPageId } from './settingsNavigation.ts';
 import { defaultAppearance, isTheme, validAppearance, validProfile, validTickerSettings } from './appearance.ts';
@@ -52,7 +53,7 @@ export type TopbarDivider = DashboardDivider | (typeof BRAND_DIVIDER & { shape?:
 /** Painel da grade de um dashboard, em células. `kind` aponta para um app do catálogo de Add Apps. */
 export const PANEL_SIZES = ['small', 'normal', 'large'] as const;
 export type PanelSize = typeof PANEL_SIZES[number];
-export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; overlay?: true; title?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; large?: true };
+export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; overlay?: true; separatorOrientation?: SeparatorOrientation; title?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; large?: true };
 export type Dashboard = {
   id: string;
   name: string;
@@ -289,7 +290,9 @@ function validPanels(panels: DashboardPanel[]) {
   return Array.isArray(panels) && panels.every(panel => {
     if (!panel || typeof panel.id !== 'string' || !panel.id || ids.has(panel.id) || typeof panel.kind !== 'string' || !panel.kind) return false;
     ids.add(panel.id);
-    return (panel.kind === 'separator' ? panel.overlay === true && panel.h === 1 : panel.overlay === undefined) &&
+    return (panel.kind === 'separator' ? panel.overlay === true &&
+      (panel.separatorOrientation === undefined || panel.separatorOrientation === 'horizontal' || panel.separatorOrientation === 'vertical')
+      : panel.overlay === undefined && panel.separatorOrientation === undefined) &&
       (panel.size === undefined || PANEL_SIZES.includes(panel.size)) &&
       (panel.watchlistSidebarSize === undefined || panel.kind === 'watchlist' && PANEL_SIZES.includes(panel.watchlistSidebarSize)) &&
       (panel.large === undefined || panel.large === true) && (panel.title === undefined || (typeof panel.title === 'string' && validName(panel.title))) &&

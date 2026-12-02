@@ -14,7 +14,7 @@ type CatalogPosition = { kind: string; section: CatalogSection };
 type CatalogDropTarget = { section: CatalogSection; insertion?: CatalogInsertion };
 type CatalogControl = CatalogPosition & { action: 'menu' | 'delete'; anchor: HTMLButtonElement };
 
-export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, onPreference, onAdd, onDelete, onMove, onSetExpanded, onDragStart, onDragEnd, onClose, onOpenAppPage, onThemes }: {
+export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, onPreference, onAdd, onDelete, onMove, onSetExpanded, onDragStart, onDragEnd, onClose, onOpenAppPage, onThemes, onAddSeparator }: {
   apps: CatalogApp[];
   preferences?: CatalogPreferences;
   layout?: typeof DEFAULT_PREFERENCES;
@@ -27,6 +27,7 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
   onDragEnd: () => void;
   onClose: () => void;
   onThemes: () => void;
+  onAddSeparator: () => void;
   onOpenAppPage: (page: 'builder' | 'public-library') => void;
 }) {
   const [query, setQuery] = useState('');
@@ -47,7 +48,7 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
   };
   const groups = CATALOG_SECTIONS.map(section => {
     const categoryMatches = matchesSearch(section);
-    const matches = catalogSectionApps(apps, section, preferences).filter(app => matchesSearch(`${section} ${app.name}`));
+    const matches = catalogSectionApps(apps, section, preferences).filter(app => app.kind !== 'separator' && matchesSearch(`${section} ${app.name}`));
     return { section, categoryMatches, matches };
   });
 
@@ -126,6 +127,10 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
         setCreateAnchor(undefined);
         onOpenAppPage('builder');
       }}><AppsPreferenceIcon kind="builder" />Builder</button>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+        setCreateAnchor(undefined);
+        onAddSeparator();
+      }}><AppsPreferenceIcon kind="separator" />Separator</button>
     </ActionMenu>}
     {settings?.mode === 'menu' && <ActionMenu anchor={settings.anchor} alignEnd label="Add Apps settings" onClose={closeSettings}>
       <button type="button" role="menuitem" tabIndex={-1} onClick={onThemes}><AppsPreferenceIcon kind="themes" />Themes</button>
@@ -211,6 +216,7 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
 }
 
 const preferenceGlyphs = {
+  separator: 'M2 8h12',
   themes: 'M8 14a6 6 0 1 1 0-12 6 6 0 0 1 0 12Zm0-12v12',
   library: 'M2 3h3v10H2zm4 0h3v10H6zm4 1 2.5-1 3 9-2.5 1z',
   builder: 'm5 4-4 4 4 4m6-8 4 4-4 4M9 2 7 14',

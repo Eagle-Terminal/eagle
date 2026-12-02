@@ -1,14 +1,14 @@
 import { useWatchDrag } from './watchDrag.ts';
-import type { CSSProperties } from 'react';
+import { MetricSeparator } from './MetricSeparator.tsx';
 import { useId, useState } from 'react';
 import { BulkActions, useMultiSelect } from '../MultiSelect.tsx';
-import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
+import { ActionMenu } from '../ActionMenu.tsx';
 import type { CompanyData, MarketData, UpdateMarket } from './marketData.ts';
 import { previewFundamentals, previewQuarters, previewStock } from './marketPreview.ts';
 import { filterMetricGroups, METRIC_GROUPS, MetricGroup } from './MetricGroups.tsx';
 import { MetricsProfiles } from './MetricsProfiles.tsx';
 import { activeMetricsTemplate, changeMetricsPreferences, METRICS_PROFILE_LIMIT, metricsPreferences } from './metricsProfilePreferences.ts';
-import type { MetricDividerStyle, MetricsPreferences } from './metricsProfilePreferences.ts';
+import type { MetricsPreferences } from './metricsProfilePreferences.ts';
 import { PickerHeader } from './PickerHeader.tsx';
 import { normalizeSearch } from './SearchField.tsx';
 
@@ -38,7 +38,6 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
   const selection = useMultiSelect();
   const [options, setOptions] = useState<HTMLButtonElement>();
   const [templateEditor, setTemplateEditor] = useState<'create' | 'class'>();
-  const [dividerMenu, setDividerMenu] = useState<{ id: string; anchor: HTMLButtonElement }>();
   const drag = useWatchDrag();
   const { metricLayout, metricDividerStyles, hiddenFundamentals = [], closedMetricGroups = [], metricsAnnual: annual = false } = metricsPreferences(data, selected);
   const company = symbol ? data.companies?.[symbol] : undefined;
@@ -175,15 +174,18 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
           {...drag.drop('metrics-column:' + side, source => source.kind === 'column', source => moveMetric(source.id, side))}>
           {column.filter(label => !hiddenFields.includes(label)).map(label => {
             const divider = label.startsWith('separator:');
-            const style = divider ? metricDividerStyles?.[label] : undefined;
-            return <div key={label} className={divider ? 'metric-divider-row' : undefined}
-              data-orientation={style?.orientation} style={style ? { '--metric-divider-length': style.length } as CSSProperties : undefined} {...drag.drag('column', label)}
+            return <div key={label} className={divider ? 'metric-divider-row' : undefined} {...drag.drag('column', label)}
               {...drag.drop(label, source => source.kind === 'column' && source.id !== label,
                 (source, position) => moveMetric(source.id, side, label, position === 'after'))}>
-              {divider ? <><hr className="metric-divider" /><MoreActionsButton label="Metric separator options" expanded={dividerMenu?.id === label}
-                onClick={event => {
-                  setDividerMenu(dividerMenu?.id === label ? undefined : { id: label, anchor: event.currentTarget });
-                }} /></>
+              {divider ? <MetricSeparator style={metricDividerStyles?.[label]} columnsAhead={layout.length - side}
+                save={style => editPreferences(current => ({
+                  metricDividerStyles: { ...current.metricDividerStyles, [label]: style },
+                }))}
+                remove={() => void editPreferences(current => {
+                  const metricDividerStyles = { ...current.metricDividerStyles };
+                  delete metricDividerStyles[label];
+                  return { metricLayout: layout.map(group => group.filter(item => item !== label)), metricDividerStyles };
+                })} />
                 : <><dt title={label}>{label}</dt><dd>{metricValues.get(label) ?? '—'}</dd></>}
             </div>;
           })}
@@ -191,31 +193,6 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
         </dl>)}
       </div>
     </>}
-    {dividerMenu && <ActionMenu anchor={dividerMenu.anchor} dialog label="Metric separator settings" onClose={() => setDividerMenu(undefined)}>
-      <MetricDividerSettings style={metricDividerStyles?.[dividerMenu.id]} save={style => void editPreferences(current => ({
-        metricDividerStyles: { ...current.metricDividerStyles, [dividerMenu.id]: style },
-      }))} remove={() => {
-        void editPreferences(current => {
-          const metricDividerStyles = { ...current.metricDividerStyles };
-          delete metricDividerStyles[dividerMenu.id];
-          return { metricLayout: layout.map(group => group.filter(item => item !== dividerMenu.id)), metricDividerStyles };
-        });
-        setDividerMenu(undefined);
-      }} />
-    </ActionMenu>}
-  </div>;
-}
-
-function MetricDividerSettings({ style = { orientation: 'horizontal', length: 65 }, save, remove }: {
-  style?: MetricDividerStyle; save: (style: MetricDividerStyle) => void; remove: () => void;
-}) {
-  return <div className="metric-divider-settings">
-    <label>Orientation<select value={style.orientation} onChange={event => save({
-      orientation: event.target.value === 'vertical' ? 'vertical' : 'horizontal', length: Math.min(100, style.length),
-    })}><option value="horizontal">Horizontal</option><option value="vertical">Vertical</option></select></label>
-    <label>Length<input type="range" min={10} max={style.orientation === 'vertical' ? 300 : 100} value={style.length}
-      onChange={event => save({ ...style, length: Number(event.target.value) })} /></label>
-    <button type="button" className="menu-delete" onClick={remove}>Delete separator</button>
   </div>;
 }
 

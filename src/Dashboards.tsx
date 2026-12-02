@@ -25,11 +25,14 @@ function DashboardMenu({ item, anchor, point, onClose, onAction }: MenuAnchor & 
   item: LocatedDashboard; onClose: () => void; onAction: (action: MenuAction) => void;
 }) {
   return <ActionMenu anchor={anchor} point={point} alignEnd label={`Actions for ${item.name}`} onClose={onClose}>
-    {dashboardActions.filter(action => action.id === 'copy' || action.id === 'select' || !isFixedDashboard(item.id)).map(({ id, label, icon }) => <button key={id} type="button" role="menuitem" tabIndex={-1}
+    {dashboardActions.filter(action => action.id === 'copy' || action.id === 'select' || !isFixedDashboard(item.id)).map(({ id, label, icon }) => <Fragment key={id}>
+      {(id === 'edit' || id === 'move' || id === 'delete' || id === 'copy' && isFixedDashboard(item.id)) && <hr className="action-menu-divider" />}
+      <button type="button" role="menuitem" tabIndex={-1}
       className={id === 'delete' ? 'menu-delete' : undefined} onClick={() => onAction(id)}>
       <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d={icon} /></svg>
       {id === 'separator' && item.separatorAfter ? 'Remove separator' : label}
-    </button>)}
+      </button>
+    </Fragment>)}
   </ActionMenu>;
 }
 
