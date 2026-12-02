@@ -114,12 +114,19 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .chart-panel { position: relative; display: flex; flex-direction: column; height: 100%; min-width: 0; background: #080808; }
 .grid-panel-header-tools { display: flex; align-items: center; flex: none; gap: 3px; margin-left: auto; }
 .grid-panel-header-tools .dashboard-more { margin-left: 0; }
-.chart-shortcuts { display: flex; flex: 1 1 0; min-width: 0; align-items: center; gap: 4px; overflow: hidden; }
+.chart-shortcuts { display: grid; flex: 1 1 0; min-width: 0; height: 100%; grid-auto-columns: var(--shortcut-width); align-items: center; overflow: hidden; }
+.chart-shortcut-slot { display: grid; place-items: center; align-self: stretch; pointer-events: none; }
+.chart-shortcut-slot::before { content: ''; width: 3px; height: 3px; border-radius: 50%; background: #858585; }
+.chart-shortcut-slot[data-target] { background: var(--gold-dim); box-shadow: inset 0 0 0 1px var(--gold); }
+.chart-shortcut-slot[data-target]::before { background: var(--gold); }
+.chart-shortcuts[data-rearranging], .chart-shortcuts[data-rearranging] .chart-shortcut { cursor: grabbing; }
+.chart-shortcuts[data-rearranging] .chart-shortcut { background: #0b0b0b; }
+.chart-shortcuts[data-rearranging] .chart-shortcut[data-source] { color: #777; }
 .grid-panel[data-kind='chart'] .grid-panel-move { flex: 0 0 1px; min-width: 1px; }
 .chart-head-button { display: grid; place-items: center; flex: none; height: 18px; width: 21px; padding: 0; border: 1px solid transparent; background: none; color: #b6b6b6; font-size: 11px; cursor: pointer; }
 .chart-head-button svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .chart-head-button:is(:hover, [aria-expanded='true'], [aria-pressed='true']) { color: var(--gold); border-color: #3a3020; }
-.chart-shortcut { width: 23px; font-size: 9px; white-space: nowrap; overflow: hidden; }
+.chart-shortcut { touch-action: none; justify-self: center; width: calc(var(--shortcut-width) - 4px); font-size: 9px; white-space: nowrap; overflow: hidden; }
 .chart-overlay { position: absolute; z-index: 1; inset: 5px 62px auto 6px; pointer-events: none; zoom: var(--panel-zoom, 1); }
 .chart-data-line, .chart-panel-legend { display: flex; align-items: center; gap: 7px; color: #aaa; font-size: 10px; white-space: nowrap; }
 .chart-data-line { overflow: hidden; min-height: 15px; }

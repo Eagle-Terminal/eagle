@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode, RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { defaultDataBox } from './chartAppearance.ts';
 import { sourcePrice } from './calc/indicators.ts';
 import { ema, sma } from './calc/ma.ts';
-import { CHART_TYPES, INDICATORS, TIMEFRAMES, availableIndicator, indicatorLabel, newIndicator } from './chartSettings.ts';
+import { CHART_TYPES, INDICATORS, TIMEFRAMES, availableIndicator, favoritePositions, indicatorLabel, moveChartFavorite, newIndicator, toggleChartFavorite } from './chartSettings.ts';
 import type { Appearance, ChartLibrary, ChartSettings, IndicatorKind, TemplateSettings, Timeframe } from './chartSettings.ts';
+import { ChartShortcuts, useShortcutCapacity } from './ChartShortcuts.tsx';
 import { ChartPicker, ChartSettingsMenu, IndicatorMenu, drawingShortcuts } from './ChartMenus.tsx';
 import type { Shortcut } from './ChartMenus.tsx';
 import { LIGHT_THEME_COLORS, type Chart, type Badge, type ChartColors, type CrosshairStyle, type GridMode, type IndicatorLabelMode, type LineStyle, type Pane, type PriceLine, type Series, type ToolId } from './engine/index.ts';
@@ -349,22 +350,6 @@ function studyLineOptions(indicator: ChartSettings['indicators'][number], defaul
   };
 }
 
-function useShortcutCapacity(toolbar: RefObject<HTMLDivElement | null>) {
-  const [capacity, setCapacity] = useState(0);
-  useLayoutEffect(() => {
-    const element = toolbar.current;
-    if (!element) return;
-    const resize = () => setCapacity(Math.max(0, Math.floor(element.clientWidth / 27)));
-    const Observer = element.ownerDocument.defaultView?.ResizeObserver;
-    if (!Observer) { resize(); return; }
-    const observer = new Observer(resize);
-    observer.observe(element);
-    resize();
-    return () => observer.disconnect();
-  }, [toolbar]);
-  return capacity;
-}
-
 function TextDialog({ drawing, onSave, onClose }: { drawing: DrawingText; onSave: (text: string) => void; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [value, setValue] = useState(drawing.text);
@@ -489,9 +474,7 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
     setMenu(current => current?.anchor === anchor ? undefined : { kind, anchor, id });
   }
   function toggleFavorite(key: string) {
-    updateLibrary(current => ({
-      ...current, favorites: current.favorites.includes(key) ? current.favorites.filter(item => item !== key) : [...current.favorites, key],
-    }));
+    updateLibrary(current => toggleChartFavorite(current, key));
   }
   function choose(action: (current: ChartSettings) => ChartSettings) {
     update(action);
@@ -523,21 +506,22 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
     ...drawingShortcuts(setDrawing),
   ];
   const byKey = new Map(shortcuts.map(item => [item.key, item]));
-  const favorites = library.favorites.flatMap(key => byKey.get(key) ?? []);
-  const shown = favorites.slice(0, capacity);
-  const overflow = favorites.slice(shown.length);
-  const favoriteButton = (item: Shortcut) => <button key={item.key} type="button" className="chart-head-button chart-shortcut"
-    title={item.label} aria-label={item.label}
-    aria-pressed={item.key.startsWith('drawing:') ? item.key === 'drawing:' + tool :
-      item.key.startsWith('type:') ? item.key === 'type:' + settings.type :
-      item.key.startsWith('timeframe:') ? item.key === 'timeframe:' + settings.timeframe : undefined}
-    onClick={item.activate}>{item.short}</button>;
+  const favorites = [...favoritePositions(library)].flatMap(([key, slot]) => {
+    const item = byKey.get(key);
+    return item ? [{ item, slot }] : [];
+  }).sort((a, b) => a.slot - b.slot);
+  const shown = favorites.filter(({ slot }) => slot < capacity);
+  const overflow = favorites.filter(({ slot }) => slot >= capacity).map(({ item }) => item);
+  const activeShortcut = (item: Shortcut) => item.key.startsWith('drawing:') ? item.key === 'drawing:' + tool :
+    item.key.startsWith('type:') ? item.key === 'type:' + settings.type :
+    item.key.startsWith('timeframe:') ? item.key === 'timeframe:' + settings.timeframe : undefined;
 
   const selectedIndicator = menu?.kind === 'indicator' ? activeSettings.indicators.find(item => item.id === menu.id) : undefined;
   const appearance = settings.appearance;
   return <>
     {header({
-      shortcuts: <div className="chart-shortcuts" ref={toolbar}>{shown.map(favoriteButton)}</div>,
+      shortcuts: <ChartShortcuts toolbar={toolbar} capacity={capacity} shortcuts={shown} isActive={activeShortcut}
+        move={(key, slot) => updateLibrary(current => moveChartFavorite(current, key, slot))} />,
       additionalShortcuts: overflow,
       open: (kind, anchor) => setMenu({ kind, anchor }),
     })}

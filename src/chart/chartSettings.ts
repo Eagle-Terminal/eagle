@@ -41,7 +41,7 @@ export type ChartSettings = TemplateSettings & {
   drawings: { magnet: MagnetMode; quickDraw: boolean; lockAll: boolean; hideAll: boolean; hideAnnotations?: boolean };
 };
 export type ChartTemplate = { id: string; name: string; settings: TemplateSettings };
-export type ChartLibrary = { favorites: string[]; templates: ChartTemplate[] };
+export type ChartLibrary = { favorites: string[]; templates: ChartTemplate[]; favoriteSlots?: Record<string, number> };
 
 export const DEFAULT_APPEARANCE: Appearance = {
   background: '#080808', up: '#86edaa', down: '#ff989c', grid: true, crosshair: true, scale: 'linear',
@@ -107,9 +107,45 @@ export function validChartSettings(value: ChartSettings) {
     (value.drawings.hideAnnotations === undefined || flag(value.drawings.hideAnnotations));
 }
 
+export function favoritePositions(library: ChartLibrary): Map<string, number> {
+  const { favorites, favoriteSlots } = library;
+  return new Map(favorites.map((key, index) => [key, favoriteSlots?.[key] ?? index]));
+}
+
+export function toggleChartFavorite(library: ChartLibrary, key: string): ChartLibrary {
+  const slots = favoritePositions(library);
+  if (!slots.delete(key)) {
+    const taken = new Set(slots.values());
+    let position = 0;
+    while (taken.has(position)) position++;
+    slots.set(key, position);
+  }
+  return { ...library, favorites: [...slots.keys()], favoriteSlots: Object.fromEntries(slots) };
+}
+
+export function moveChartFavorite(library: ChartLibrary, key: string, destination: number): ChartLibrary {
+  const slots = favoritePositions(library);
+  const original = slots.get(key);
+  if (original === undefined || original === destination || !Number.isSafeInteger(destination) || destination < 0) return library;
+
+  for (const [other, position] of slots) {
+    if (position === destination) slots.set(other, original);
+  }
+  slots.set(key, destination);
+  return { ...library, favoriteSlots: Object.fromEntries(slots) };
+}
+
+function validFavoriteSlots(favorites: string[], slots?: Record<string, number>) {
+  if (slots === undefined) return true;
+  return !!slots && typeof slots === 'object' && !Array.isArray(slots) &&
+    Object.keys(slots).length === favorites.length && favorites.every(key =>
+      Object.hasOwn(slots, key) && Number.isSafeInteger(slots[key]) && slots[key] >= 0) &&
+    new Set(Object.values(slots)).size === favorites.length;
+}
+
 export function validChartLibrary(value: ChartLibrary) {
   return !!value && Array.isArray(value.favorites) && value.favorites.every(id => typeof id === 'string' && !!id) &&
-    new Set(value.favorites).size === value.favorites.length &&
+    new Set(value.favorites).size === value.favorites.length && validFavoriteSlots(value.favorites, value.favoriteSlots) &&
     Array.isArray(value.templates) && value.templates.every(template => template && typeof template.id === 'string' && !!template.id &&
       typeof template.name === 'string' && !!template.name.trim() && validTemplateSettings(template.settings)) &&
     new Set(value.templates.map(template => template.id)).size === value.templates.length;

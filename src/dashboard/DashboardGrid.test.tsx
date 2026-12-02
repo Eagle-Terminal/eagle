@@ -447,6 +447,77 @@ describe('grade do dashboard no Eagle', () => {
     assert.partialDeepStrictEqual(savedPanels(), [{ kind: 'chart' }, { kind: 'watchlist', x: 8, y: 0, w: 6, h: 8 }]);
   });
 
+  it('salva as posições dos atalhos do Chart e mantém as vagas entre eles', async t => {
+    seed([{ id: 'chart', kind: 'chart', x: 0, y: 0, w: 8, h: 8 }]);
+    const state: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
+    state.chartLibrary = { favorites: ['type:candlestick', 'timeframe:1W'], templates: [] };
+    localStorage.setItem(storageKey, JSON.stringify(state));
+    const readWidth = Object.getOwnPropertyDescriptor(window.Element.prototype, 'clientWidth')!.get!;
+    let toolbarWidth = 162;
+    t.mock.getter(window.Element.prototype, 'clientWidth', function (this: Element) {
+      return this.classList.contains('chart-shortcuts') ? toolbarWidth : readWidth.call(this);
+    });
+    let grid = await open();
+    const toolbar = grid.querySelector<HTMLElement>('.chart-shortcuts')!;
+    setBox(toolbar, 162, 21);
+    const candles = byLabel('Candles', toolbar) as HTMLButtonElement;
+    const weekly = byLabel('Weekly', toolbar) as HTMLButtonElement;
+    assert.equal(candles.style.gridColumn, '1');
+    assert.equal(weekly.style.gridColumn, '2');
+    assert.equal(toolbar.querySelectorAll('.chart-shortcut-slot').length, 0);
+
+    await pointer(candles, 'pointerdown', 13, 10);
+    await pointer(candles, 'pointermove', 121, 10);
+    assert.equal(toolbar.querySelectorAll('.chart-shortcut-slot').length, 6);
+    assert.equal(toolbar.querySelector<HTMLElement>('[data-target]')?.style.gridColumn, '5');
+    await pointer(candles, 'pointerup', 121, 10);
+    await dispatch(candles, new window.MouseEvent('click', { bubbles: true, detail: 1 }));
+    assert.equal(toolbar.querySelectorAll('.chart-shortcut-slot').length, 0);
+    assert.equal(candles.style.gridColumn, '5');
+    assert.equal(savedPanels()?.[0].chartSettings?.type, undefined);
+
+    await pointer(candles, 'pointerdown', 121, 10);
+    await pointer(candles, 'pointermove', 41, 10);
+    await pointer(candles, 'pointerup', 41, 10);
+    assert.equal(candles.style.gridColumn, '2');
+    assert.equal(weekly.style.gridColumn, '5');
+
+    await pointer(weekly, 'pointerdown', 121, 10);
+    await pointer(weekly, 'pointermove', 67, 10);
+    await pointer(weekly, 'pointercancel', 67, 10);
+    assert.equal(weekly.style.gridColumn, '5');
+    assert.equal(toolbar.querySelectorAll('.chart-shortcut-slot').length, 0);
+
+    await click(byLabel('Options for Chart', grid));
+    await click(keylessButton('Add', byLabel('Actions for Chart', grid)));
+    const picker = byLabel('Chart tools', grid);
+    await click(keylessButton('Chart Types', picker));
+    await click(byLabel('Pin Line', picker));
+    assert.deepEqual(JSON.parse(localStorage.getItem(storageKey)!).chartLibrary.favoriteSlots, {
+      'type:candlestick': 1, 'timeframe:1W': 4, 'type:line': 0,
+    });
+    await cleanup();
+    grid = await open();
+    const restored = grid.querySelector<HTMLElement>('.chart-shortcuts')!;
+    assert.equal((byLabel('Weekly', restored) as HTMLButtonElement).style.gridColumn, '5');
+    await click(byLabel('Candles', restored));
+    assert.equal(savedPanels()?.[0].chartSettings?.type, 'candlestick');
+
+    await cleanup();
+    toolbarWidth = 81;
+    grid = await open();
+    const narrow = grid.querySelector<HTMLElement>('.chart-shortcuts')!;
+    assert.equal(allByLabel('Weekly', narrow).length, 0);
+    await click(byLabel('Options for Chart', grid));
+    assert.ok(keylessButton('Weekly', byLabel('Pinned shortcuts', grid)));
+
+    await cleanup();
+    toolbarWidth = 162;
+    grid = await open();
+    const wide = grid.querySelector<HTMLElement>('.chart-shortcuts')!;
+    assert.equal((byLabel('Weekly', wide) as HTMLButtonElement).style.gridColumn, '5');
+  });
+
   it('oculta estudos em revisão ao restaurar o gráfico e os templates existentes', async () => {
     const { DEFAULT_CHART, newIndicator } = await import('../chart/chartSettings.ts');
     const rmv = newIndicator('rmv', 'rmv');
