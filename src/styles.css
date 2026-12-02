@@ -443,6 +443,11 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .action-menu .market-popup-editor-actions button { width: auto; padding-inline: 4px; }
 .market-column-option { display: inline-flex; flex: none; align-items: center; gap: 4px; white-space: nowrap; }
 .market-column-option input { width: auto; margin: 0; accent-color: var(--gold); }
+.market-column-rules { display: grid; gap: 4px; }
+.market-column-rule { display: grid; grid-template-columns: minmax(0, 1fr) 54px 25px 20px; align-items: center; gap: 3px; }
+.market-column-rule input { width: 100%; min-width: 0; color: inherit; background: var(--surface-raised, #111); border: 1px solid var(--control-line, #373737); }
+.market-column-rule input[type='color'] { height: 22px; padding: 1px; }
+.action-menu .market-column-rule button { justify-content: center; padding: 3px 0; }
 .market-column-editor label:has(input:not([type]), select) { display: grid; gap: 3px; }
 .market-column-editor :is(label input:not([type]), textarea) { min-width: 0; padding: 3px 5px; border: 1px solid var(--control-line, #373737); border-radius: 2px; background: var(--surface-raised, #111); color: inherit; font: inherit; }
 .market-boolean-mark { display: block; font-size: 15px; font-weight: 900; line-height: 1; color: var(--muted); }
@@ -501,7 +506,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-watch-table td[data-tone='negative'] { --value-color: var(--market-negative); --value-background: color-mix(in srgb, var(--market-negative) 34%, var(--surface-panel, #050505)); }
 .market-watch-table td[data-tone='mid'] { --value-color: var(--metric-neutral, #ffe696); --value-background: var(--accent-fill, #5e4c26); }
 .market-stock-value[data-colored-text] { color: var(--value-color); }
-.market-watch-table td[data-colored-background] { background: var(--value-background); }
+.market-watch-table td[data-colored-background] { background: var(--background-rule-color, var(--value-background)); }
 .market-watch-arrow { display: block; width: 16px; height: 16px; margin: auto; fill: none; stroke: currentColor; stroke-width: 2.9; stroke-linecap: round; stroke-linejoin: round; }
 .market-watch-arrow[data-direction='left'] { transform: rotate(180deg); }
 .market-search { position: relative; flex: none; }

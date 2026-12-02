@@ -1,4 +1,7 @@
 const actionIcons = {
+  ascending: 'M6 13V3m-3 3 3-3 3 3m1 4h3m-3 3h4',
+  descending: 'M6 3v10m-3-3 3 3 3-3m1-4h3m-3-3h4',
+  alphabetical: 'm2 8 2-5 2 5M3 6h2m4 3h4l-4 4h4',
   screener: 'M2 3h12l-4.5 5v4l-3 1V8z',
   columns: 'M2 3h12v10H2zM6 3v10m4-10v10',
   charts: 'M2 12V3m0 9h12M4 10l3-4 3 2 4-5',

@@ -1883,18 +1883,31 @@ describe('painéis de Markets', () => {
     const colorToggle = (label: string) => [...colorEditor.querySelectorAll('label')]
       .find(item => item.textContent === label)!.querySelector('input')!;
     await click(colorToggle('Colored background'));
-    await click(colorToggle('Colored number'));
+    await click(keylessButton('Add background rule', colorEditor));
+    await enterValue(byLabel('Background threshold 1', colorEditor), '3.4');
+    await enterValue(byLabel('Background color 1', colorEditor), '#315820');
+    await click(keylessButton('Add number rule', colorEditor));
+    await enterValue(byLabel('Number condition 1', colorEditor), 'lt');
+    await enterValue(byLabel('Number threshold 1', colorEditor), '3');
+    await enterValue(byLabel('Number color 1', colorEditor), '#4a7be4');
     await click(colorToggle('Add true/false'));
     await click(keylessButton('Save', colorEditor));
-    const mark = byLabel('%D: true/false for ORBX', grid) as HTMLSelectElement;
+    const mark = byLabel('%D (2): true/false for ORBX', grid) as HTMLSelectElement;
     await enterValue(mark, 'true');
-    await enterValue(byLabel('%D: true/false for NRTX', grid), 'false');
+    await enterValue(byLabel('%D (2): true/false for NRTX', grid), 'false');
+    const customCells = [...table.querySelectorAll<HTMLElement>('tbody td[data-column^="custom:"]')];
+    assert.equal(customCells[0].style.getPropertyValue('--background-rule-color'), '#315820');
+    assert.equal(customCells[0].querySelector('[data-colored-text]'), null);
+    assert.equal(customCells[1].hasAttribute('data-colored-background'), false);
+    assert.equal(customCells[1].querySelector<HTMLElement>('[data-colored-text]')?.style.color, 'rgb(74, 123, 228)');
+    assert.equal(table.querySelectorAll('tbody td[data-column="%D"][data-colored-background]').length, 0);
     const tickerHeader = table.querySelector('thead [data-column="Ticker"]')!;
     await click(keylessButton('Ticker', tickerHeader));
     const sortMenu = byLabel('Sort column', grid);
     assert.deepEqual([...sortMenu.querySelectorAll('button')].map(item => item.textContent), [
       'Ascending', 'Descending', 'Alphabetical',
     ]);
+    assert.ok([...sortMenu.querySelectorAll('button')].every(button => button.querySelector('svg[aria-hidden="true"]')));
     await click(keylessButton('Alphabetical', sortMenu));
     assert.equal(tickerHeader.getAttribute('aria-sort'), 'ascending');
     assert.equal(tickerHeader.querySelector('.market-column-sort-mark'), null);
@@ -1906,14 +1919,16 @@ describe('painéis de Markets', () => {
     assert.ok(day.querySelector('.market-column-sort-mark[data-descending]'));
     await click(keylessButton('%D', day));
     assert.equal(table.querySelector('tbody th')?.textContent, 'NRTX');
-    assert.equal(day.getAttribute('aria-sort'), 'ascending');
-    assert.ok(table.querySelector('tbody [data-column="%D"][data-colored-background] .market-stock-value:not([data-colored-text])'));
+    assert.equal(day.hasAttribute('aria-sort'), false);
+    assert.equal(tickerHeader.getAttribute('aria-sort'), 'ascending');
     const theme = table.querySelector('thead [data-column="Theme"]')!;
     await dispatch(theme, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     menu = byLabel('Column options', grid);
     await click(keylessButton('Edit column', menu));
     await enterValue(byLabel('Column name', grid), 'Setor');
     await click(keylessButton('Save', byLabel('Edit column', grid)));
+    assert.ok(keylessButton('Setor', table));
+    assert.ok(keylessButton('Theme', theme));
     await dispatch(theme, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     await click(keylessButton('Delete column', byLabel('Column options', grid)));
     assert.equal(table.querySelector('thead [data-column="Theme"]'), null);
@@ -1950,11 +1965,13 @@ describe('painéis de Markets', () => {
     const restored = byLabel('Panels for Markets');
     await click(keylessButton('Universe', watchlistRow('Universe', restored)));
     const restoredTable = byLabel('Watchlist assets', restored);
-    assert.equal(restoredTable.querySelector('thead [data-column="%D"]')?.getAttribute('aria-sort'), 'ascending');
+    assert.equal(restoredTable.querySelector('thead [data-column="Ticker"]')?.getAttribute('aria-sort'), 'ascending');
     assert.equal(restoredTable.querySelector('thead [data-column="Theme"]'), null);
     assert.ok(byLabel('Flag ORBX, Blue', restored));
-    assert.equal((byLabel('%D: true/false for ORBX', restored) as HTMLSelectElement).value, 'true');
-    assert.equal((byLabel('%D: true/false for NRTX', restored) as HTMLSelectElement).value, 'false');
+    assert.equal((byLabel('%D (2): true/false for ORBX', restored) as HTMLSelectElement).value, 'true');
+    assert.equal((byLabel('%D (2): true/false for NRTX', restored) as HTMLSelectElement).value, 'false');
+    assert.equal(restoredTable.querySelector<HTMLElement>('tbody td[data-column^="custom:"][data-colored-background]')?.style
+      .getPropertyValue('--background-rule-color'), '#315820');
   });
 
   it('alterna a lateral por clique, muda o lado em Settings e exclui pastas ou listas sob confirmação', async () => {
@@ -2410,8 +2427,26 @@ describe('painéis de Markets', () => {
     await click([...editor.querySelectorAll('label')].find(label => label.textContent === 'Add true/false')!.querySelector('input')!);
     await enterValue(byLabel('True/false condition', editor), 'ADR > 5');
     await click(keylessButton('Save', editor));
-    assert.equal(table.querySelector('tbody [data-column="EPS"] .market-stock-value')?.textContent, '15,00');
-    assert.equal(table.querySelector('tbody [data-column="EPS"] [data-pass="true"]')?.textContent, '✓');
+    assert.equal(table.querySelector('tbody [data-column="EPS"] .market-stock-value')?.textContent, '2,70');
+    assert.ok(keylessButton('EPS (2)', table));
+    assert.equal(table.querySelector('tbody [data-column^="custom:EPS:"] .market-stock-value')?.textContent, '15,00');
+    assert.equal(table.querySelector('tbody [data-column^="custom:EPS:"] [data-pass="true"]')?.textContent, '✓');
+
+    const firstCopy = keylessButton('EPS (2)', table).closest('th')!;
+    async function editCopy() {
+      await dispatch(firstCopy, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+      await click(keylessButton('Edit column', byLabel('Column options', grid)));
+      return byLabel('Edit column', grid);
+    }
+    await click(keylessButton('Save', await editCopy()));
+    assert.equal(table.querySelectorAll('thead [data-column^="custom:EPS:"]').length, 1);
+    const calculation = await editCopy();
+    await enterValue(byLabel('Column name', calculation), 'Double distance');
+    await enterValue(byLabel('Formula method', calculation), 'calculation');
+    await enterValue(byLabel('Column formula', calculation), 'DISTANCIA * 2');
+    await click(keylessButton('Save', calculation));
+    const values = [...table.querySelectorAll('tbody [data-column^="custom:EPS:"] .market-stock-value')].map(cell => cell.textContent);
+    assert.deepEqual(values, ['15,00', '30,00']);
 
     const target = { kind: 'list', id: 'universe-indices' } as const;
     const data = { ...marketFixture(), customWatchMetrics: { DISTANCIA: 'PRICE - MA200' },
