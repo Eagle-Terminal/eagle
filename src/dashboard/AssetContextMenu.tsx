@@ -5,6 +5,7 @@ import type { ApplyAction } from '../useWorkspace.ts';
 import { DeleteForm } from '../WorkspaceForms.tsx';
 import { MetricsPanel } from './MetricsPanel.tsx';
 import { NotesPanel } from './NotesPanel.tsx';
+import { WatchActionIcon } from './WatchActionIcon.tsx';
 import type { MarketData, UpdateMarket, WatchList } from './marketData.ts';
 
 export type AssetMenuRequest = Omit<MenuAnchor, 'anchor'> & { id: string; anchor: HTMLElement; symbol: string };
@@ -56,20 +57,20 @@ export function AssetContextMenu({ request, data, list, editableSource, update, 
   return <ActionMenu key={mode} anchor={anchor} point={point} dialog={dialog} label={dialog ? dialogs[mode] + ' for ' + symbol :
     mode === 'menu' ? 'Actions for ' + symbol : mode === 'add' ? 'Add to watchlist' : 'Move to watchlist'} onClose={onClose}>
     {mode === 'menu' && <>
-      <button type="button" role="menuitem" tabIndex={-1} onClick={onSelect}>Select</button>
-      <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMode('alert')}>Add alert</button>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={onSelect}><WatchActionIcon kind="select" />Select</button>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMode('alert')}><WatchActionIcon kind="alert" />Add alert</button>
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
         setNoteId('note-' + crypto.randomUUID());
         setMode('note');
-      }}>Create note</button>
-      <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMode('news')}>Show news</button>
-      <button type="button" role="menuitem" tabIndex={-1} onClick={() => { selectSymbol(symbol); setMode('fundamentals'); }}>Show fundamentals</button>
-      <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMode('seasonality')}>Show seasonality</button>
+      }}><WatchActionIcon kind="note" />Create note</button>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMode('news')}><WatchActionIcon kind="news" />Show news</button>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => { selectSymbol(symbol); setMode('fundamentals'); }}><WatchActionIcon kind="fundamentals" />Show fundamentals</button>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMode('seasonality')}><WatchActionIcon kind="seasonality" />Show seasonality</button>
       <hr className="action-menu-divider" />
-      <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="menu" disabled={!destinations.length} onClick={() => setMode('add')}>Add to</button>
-      <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="menu" disabled={!sourceId || !destinations.length} onClick={() => setMode('move')}>Move to</button>
-      <button type="button" role="menuitem" tabIndex={-1} onClick={() => void copyTicker()}>Copy</button>
-      <button type="button" role="menuitem" tabIndex={-1} disabled={!sourceId} className="menu-remove" onClick={() => setMode('delete')}>Delete</button>
+      <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="menu" disabled={!destinations.length} onClick={() => setMode('add')}><WatchActionIcon kind="add" />Add to</button>
+      <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="menu" disabled={!sourceId || !destinations.length} onClick={() => setMode('move')}><WatchActionIcon kind="move" />Move to</button>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => void copyTicker()}><WatchActionIcon kind="copy" />Copy</button>
+      <button type="button" role="menuitem" tabIndex={-1} disabled={!sourceId} className="menu-remove" onClick={() => setMode('delete')}><WatchActionIcon kind="delete" />Delete</button>
       {status && <p className="empty-list" role="status">{status}</p>}
     </>}
     {(mode === 'add' || mode === 'move') && <>
