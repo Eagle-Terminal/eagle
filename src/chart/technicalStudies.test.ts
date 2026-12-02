@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { barsForTimeframe, demoBars, displayChartTime } from './demoBars.ts';
-import { newIndicator, validChartSettings, DEFAULT_CHART, TIMEFRAMES } from './chartSettings.ts';
+import { newIndicator, validChartSettings, indicatorVisible, DEFAULT_CHART, TIMEFRAMES } from './chartSettings.ts';
+import { resolveIndicatorVisibility } from './indicatorVisibility.ts';
 import { calculateTechnical } from './technicalStudies.ts';
 import { TECHNICAL_STUDIES } from './technicalCatalog.ts';
 
@@ -27,6 +28,9 @@ test('session VWAP restarts on each day and the volume profile uses the selected
   const profile = { ...newIndicator('sessionProfile', 'profile'), study: { session: 'Market' } };
   const study = calculateTechnical(vwap, bars, '5m');
   assert.equal(study.lines[0].data.length, bars.length);
+  assert.equal(indicatorVisible(vwap, '1D'), true);
+  const dailyVwap = calculateTechnical(vwap, daily, '1D').lines[0].data;
+  assert.ok(dailyVwap.every(({ value }, i) => Math.abs(value - (daily[i].high + daily[i].low + daily[i].close) / 3) < 1e-10));
   const nextSession = bars.findIndex(bar => Math.floor(bar.time / 86400) !== Math.floor(bars[0].time / 86400));
   const first = bars[nextSession];
   assert.ok(Math.abs(study.lines[0].data[nextSession].value - (first.high + first.low + first.close) / 3) < 1e-10);
@@ -53,4 +57,16 @@ test('every migrated technical study can be recalculated as chart intervals chan
       assert.ok(output.markers.every(marker => marker.index >= 0 && marker.index < bars.length), definition.name);
     }
   }
+});
+
+test('indicator visibility honors the numeric range and keeps legacy timeframe settings', () => {
+  const indicator = newIndicator('rsi', 'rsi');
+  const visibility = resolveIndicatorVisibility();
+  visibility.Minutes.to = 3;
+  visibility.Months.on = false;
+  assert.equal(indicatorVisible({ ...indicator, visibility }, '5m'), false);
+  assert.equal(indicatorVisible({ ...indicator, visibility }, '1M'), false);
+  assert.equal(indicatorVisible({ ...indicator, visibility }, '1D'), true);
+  assert.equal(indicatorVisible({ ...indicator, visibleOn: ['1M'] }, '1M'), true);
+  assert.equal(indicatorVisible({ ...indicator, visibleOn: ['1M'] }, '1D'), false);
 });

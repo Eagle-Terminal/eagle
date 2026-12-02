@@ -18,8 +18,8 @@ const flag = (key: string, label: string, initial = true): StudyField => ({ key,
 const select = (key: string, label: string, initial: string, options: readonly string[]): StudyField => ({ key, label, initial, options, type: 'select' });
 export const averageSourceField = select('source', 'Price source', 'Close', MA_SOURCES);
 const volumeFields = [
-  flag('averageOn', 'Volume average', false), number('average', 'Volume average period', 20),
-  color('averageColor', 'Average color', '#2563eb'), flag('previousClose', 'Color by previous close', false),
+  flag('averageOn', 'Volume average'), number('average', 'MA Length', 20),
+  color('averageColor', 'Average color', '#2563eb'), flag('previousClose', 'Color by previous close'),
   flag('customColors', 'Use custom up/down colors', false), color('up', 'Up volume', '#22c55e'), color('down', 'Down volume', '#ef4444'),
 ];
 const auxiliaryFields: Record<string, StudyField[]> = { sma: [averageSourceField], ema: [averageSourceField], volume: volumeFields };
@@ -34,10 +34,10 @@ const blue = '#7aa8f8', gold = '#e0b669', green = '#86edaa', red = '#ff989c', gr
 
 // The definitions also validate saved charts and templates from builds that exposed these studies.
 const studyDefinitions = [
-  { id: 'vwap', name: 'Session VWAP', short: 'VWAP', placement: 'price', intradayOnly: true, fields: [] },
+  { id: 'vwap', name: 'Volume Weighted Average Price', short: 'VWAP', placement: 'price', fields: [] },
   { id: 'sessionProfile', name: 'Session Volume Profile', short: 'SVP', placement: 'price', intradayOnly: true, fields: [
-    number('rows', 'Rows', 24, 2, 80), number('area', 'Value area (%)', 70, 1, 100),
-    select('session', 'Session', 'All', ['All', 'Each', 'Pre-market', 'Market', 'Post-market']),
+    select('session', 'Session Type', 'All', ['All', 'Each', 'Pre-market', 'Market', 'Post-market']),
+    number('rows', 'Price Rows', 24, 2, 80), number('area', 'Value Area %', 70, 1, 100),
     color('up', 'Up volume', green), color('down', 'Down volume', red),
     color('poc', 'Point of control', gold), color('value', 'Value area levels', blue),
   ]},

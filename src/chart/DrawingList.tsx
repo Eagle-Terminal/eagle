@@ -7,6 +7,7 @@ export function DrawingList({ chart, anchor, close, edit }: {
 }) {
   const controller = chart.drawings;
   const drawings = controller.drawings();
+  const removable = controller.lockAll ? [] : drawings.filter(drawing => !drawing.locked).map(drawing => drawing.id);
   return <ActionMenu anchor={anchor} label="Drawings on this chart" dialog alignEnd maxHeight={460} onClose={close}>
     <div className="chart-menu-body">
       <h3>Drawings on this chart</h3>
@@ -15,8 +16,13 @@ export function DrawingList({ chart, anchor, close, edit }: {
         const name = drawing.text.trim() || TOOLS[drawing.type].name;
         const toggle = (field: 'hidden' | 'locked') => controller.update([drawing.id], item => { item[field] = !item[field]; });
         return <div key={drawing.id} className="chart-drawing-row">
-          <button type="button" className="chart-drawing-name" title={name} aria-pressed={drawing.selected}
-            onClick={() => controller.selectIds(drawing.selected ? [] : [drawing.id])}>{name}</button>
+          <label className="chart-drawing-name" title={name}>
+            <input type="checkbox" aria-label={'Select ' + name} checked={drawing.selected} onChange={event => {
+              const selected = controller.selected().map(item => item.id);
+              controller.selectIds(event.target.checked ? [...selected, drawing.id] : selected.filter(id => id !== drawing.id));
+            }} />
+            {name}
+          </label>
           <div className="chart-drawing-actions">
             <button type="button" aria-label={'Edit ' + name} disabled={drawing.locked || controller.lockAll} onClick={() => edit(drawing.id)}>Edit</button>
             <button type="button" aria-label={(drawing.hidden ? 'Show ' : 'Hide ') + name} onClick={() => toggle('hidden')}>{drawing.hidden ? 'Show' : 'Hide'}</button>
@@ -26,6 +32,13 @@ export function DrawingList({ chart, anchor, close, edit }: {
           </div>
         </div>;
       })}
+      <div className="chart-drawing-actions chart-drawing-footer">
+        <button type="button" disabled={!controller.canUndo} onClick={() => controller.undo()}>Undo</button>
+        <button type="button" disabled={!controller.canRedo} onClick={() => controller.redo()}>Redo</button>
+        <button type="button" className="menu-delete" disabled={!removable.length}
+          onClick={() => controller.remove(removable)}>Clear all ({removable.length})</button>
+        <button type="button" onClick={close}>Close</button>
+      </div>
     </div>
   </ActionMenu>;
 }

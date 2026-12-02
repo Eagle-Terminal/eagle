@@ -1,15 +1,23 @@
 import { useState } from 'react';
 import { ActionMenu } from '../ActionMenu.tsx';
-import { INDICATORS, TIMEFRAMES, indicatorLabel, newIndicator, studyIntervals } from './chartSettings.ts';
+import { INDICATORS, indicatorLabel, indicatorShowsLegendValues, newIndicator, studyIntervals } from './chartSettings.ts';
 import type { Indicator, IndicatorDefaults, IndicatorOutput, Timeframe } from './chartSettings.ts';
+import { hasIntervalInUnit, resolveIndicatorVisibility, visibilityLimits, visibilityUnits } from './indicatorVisibility.ts';
+import type { VisibilityRange, VisibilityUnit } from './indicatorVisibility.ts';
 import { KmaFields, PeriodInput, RsFields, RsStyleFields, StudySettingField } from './StudyFields.tsx';
 import { guppyGroups, indicatorFields, studyFieldTab, technicalDefinition } from './technicalCatalog.ts';
 
+const calculationControls = new Set([
+  'sma', 'ema', 'wma', 'yearhl', 'rsi', 'macd', 'bb', 'atr', 'vwap', 'volume', 'guppy',
+  'stochastic', 'adr', 'evol', 'rsline', 'atrMultiple', 'priceLabels',
+]);
+
 const tabs = ['Inputs', 'Style', 'Visibility'] as const;
 
-export function IndicatorMenu({ anchor, indicator, defaults, onClose, change, replace, save, clear, remove }: {
+export function IndicatorMenu({ anchor, indicator, timeframe, defaults, onClose, change, replace, save, clear, remove }: {
   anchor: HTMLElement;
   indicator: Indicator;
+  timeframe: Timeframe;
   defaults?: IndicatorDefaults;
   onClose: () => void;
   change: (changes: Partial<Indicator>) => void;
@@ -24,7 +32,8 @@ export function IndicatorMenu({ anchor, indicator, defaults, onClose, change, re
   const study = technicalDefinition(kind);
   const output = indicator.outputs ?? {};
   const intervals = studyIntervals(kind);
-  const visible = indicator.visibleOn ?? intervals;
+  const visibility = resolveIndicatorVisibility(indicator.visibility, indicator.visibleOn);
+  const showsCalculation = calculationControls.has(kind);
   const singleAverage = kind === 'sma' || kind === 'ema';
   const hasSeries = !['atrMultiple', 'priceLabels', 'sessionProfile', 'candlePatterns', 'breakouts'].includes(kind);
   const hasValues = hasSeries || kind === 'sessionProfile';
@@ -39,8 +48,13 @@ export function IndicatorMenu({ anchor, indicator, defaults, onClose, change, re
       change={next => change({ study: { ...indicator.study, [field.key]: next } })} />;
   });
 
-  function setVisibility(next: Timeframe[]) {
-    change({ visibleOn: next.length === intervals.length ? undefined : next });
+  function setVisibility(unit: VisibilityUnit, patch: Partial<VisibilityRange>) {
+    const next = { ...visibility[unit], ...patch };
+    if (next.from > next.to) {
+      if (patch.from !== undefined) next.to = next.from;
+      else next.from = next.to;
+    }
+    change({ visibleOn: undefined, visibility: { ...visibility, [unit]: next } });
   }
 
   return <ActionMenu anchor={anchor} label={`${indicatorLabel(indicator)} settings`} dialog onClose={onClose} maxHeight={460}
@@ -59,7 +73,15 @@ export function IndicatorMenu({ anchor, indicator, defaults, onClose, change, re
         {genericFields}
         {indicator.kma && <KmaFields settings={indicator.kma} change={kma => change({ kma })} />}
         {indicator.rs && <RsFields settings={indicator.rs} change={rs => change({ rs })} />}
-        {!fields.length && !singleAverage && !indicator.kma && !indicator.rs &&
+        {showsCalculation && <section aria-label="Calculation">
+          <h3>Calculation</h3>
+          <label className="chart-field">Timeframe<select value="Chart" disabled><option>Chart</option></select></label>
+          <label className="chart-field">Wait for timeframe closes<input type="checkbox" checked={false} disabled /></label>
+        </section>}
+        {kind === 'vwap' && timeframe !== '5m' && <p className="chart-menu-empty">
+          Uses chart bars. With one bar per day or longer, the value is the bar's typical price.
+        </p>}
+        {!showsCalculation && !fields.length && !singleAverage && !indicator.kma && !indicator.rs &&
           <p className="chart-menu-empty">This indicator uses the current chart interval.</p>}
       </>}
       {tab === 'Style' && <>
@@ -80,7 +102,7 @@ export function IndicatorMenu({ anchor, indicator, defaults, onClose, change, re
         <section aria-label="Indicator outputs">
           <h3>Outputs</h3>
           {hasValues && <>
-            <label className="chart-field">Legend values<input type="checkbox" checked={output.legendValues ?? kind === 'sessionProfile'}
+            <label className="chart-field">Legend values<input type="checkbox" checked={indicatorShowsLegendValues(indicator)}
               onChange={event => setOutput({ legendValues: event.target.checked })} /></label>
             <label className="chart-field">Data Box<input type="checkbox" checked={output.dataBox ?? false}
               onChange={event => setOutput({ dataBox: event.target.checked })} /></label>
@@ -111,15 +133,23 @@ export function IndicatorMenu({ anchor, indicator, defaults, onClose, change, re
           </select></label>}
         </section>
       </>}
-      {tab === 'Visibility' && <>
-        <label className="chart-field">All supported timeframes
-          <input type="checkbox" checked={visible.length === intervals.length} onChange={event => setVisibility(event.target.checked ? intervals : [])} />
-        </label>
-        {TIMEFRAMES.map(({ id, name }) => <label key={id} className="chart-field">{name}
-          <input type="checkbox" disabled={!intervals.includes(id)} checked={visible.includes(id)}
-            onChange={event => setVisibility(event.target.checked ? [...visible, id] : visible.filter(item => item !== id))} />
-        </label>)}
-      </>}
+      {tab === 'Visibility' && <section className="indicator-visibility" aria-label="Visible timeframe ranges">
+        <div className="indicator-visibility-head" aria-hidden="true"><span>Timeframe</span><span>From</span><span>To</span></div>
+        {visibilityUnits.map(unit => {
+          const range = visibility[unit];
+          const supported = hasIntervalInUnit(intervals, unit);
+          const [min, max] = visibilityLimits(unit);
+          return <div key={unit} className="indicator-visibility-row">
+            <label><input type="checkbox" checked={supported && range.on} disabled={!supported}
+              onChange={event => setVisibility(unit, { on: event.target.checked })} />{unit}</label>
+            <fieldset disabled={!supported || !range.on}>
+              {(['from', 'to'] as const).map(bound => <StudySettingField key={bound}
+                field={{ key: bound, label: `${unit} ${bound}`, initial: range[bound], type: 'number', min, max, step: 1 }}
+                value={range[bound]} change={value => setVisibility(unit, { [bound]: Number(value) })} />)}
+            </fieldset>
+          </div>;
+        })}
+      </section>}
       <div className="indicator-settings-footer">
         <button type="button" aria-expanded={showDefaults} onClick={() => setShowDefaults(current => !current)}>Defaults</button>
         {showDefaults && <div role="group" aria-label="Indicator defaults" className="indicator-defaults">
@@ -132,6 +162,7 @@ export function IndicatorMenu({ anchor, indicator, defaults, onClose, change, re
           <button type="button" disabled={!defaults} onClick={() => { clear(); setShowDefaults(false); }}>Clear saved default</button>
         </div>}
         <button type="button" className="menu-delete" onClick={remove}>Remove indicator</button>
+        <button type="button" onClick={onClose}>Close</button>
       </div>
     </div>
   </ActionMenu>;

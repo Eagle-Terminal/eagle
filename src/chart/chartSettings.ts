@@ -1,3 +1,5 @@
+import { validIndicatorVisibility, visibleInRange } from './indicatorVisibility.ts';
+import type { IndicatorVisibility } from './indicatorVisibility.ts';
 import { validDrawingBook, validDrawingLibrary } from './drawingStorage.ts';
 import type { DrawingBook, DrawingLibrary } from './drawingStorage.ts';
 import { validAdvancedAppearance, validDataBox } from './chartAppearance.ts';
@@ -32,7 +34,9 @@ export type ChartType = typeof CHART_TYPES[number]['id'];
 export type Timeframe = typeof TIMEFRAMES[number]['id'];
 export type IndicatorKind = typeof INDICATORS[number]['id'] | TechnicalStudyId;
 export type IndicatorOutput = { legendValues?: boolean; dataBox?: boolean; hideInputs?: boolean; lineStyle?: LineStyle | 'default'; precision?: number; axisBadges?: boolean };
-export type Indicator = { id: string; kind: IndicatorKind; period: number; color: string; width: number; behindPrice: boolean; colorByBar: boolean; kma?: KmaSettings; rs?: RsSettings; study?: StudyValues; outputs?: IndicatorOutput; visibleOn?: Timeframe[] };
+export type Indicator = { id: string; kind: IndicatorKind; period: number; color: string; width: number; behindPrice: boolean; colorByBar: boolean; kma?: KmaSettings; rs?: RsSettings; study?: StudyValues; outputs?: IndicatorOutput; visibleOn?: Timeframe[]; visibility?: IndicatorVisibility };
+export const indicatorShowsLegendValues = ({ kind, outputs }: Indicator) =>
+  outputs?.legendValues ?? (kind === 'sessionProfile' || kind === 'vwap' || kind === 'offHigh' || kind === 'roc');
 export type Appearance = {
   background: string; up: string; down: string; grid: boolean; crosshair: boolean; scale: PriceMode;
   showLegend: boolean; showOhlc: boolean; showVolume: boolean; advanced?: AdvancedAppearance; dataBox?: DataBoxSettings;
@@ -54,7 +58,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
 
 export function newIndicator(kind: IndicatorKind, id: string = crypto.randomUUID()): Indicator {
   return {
-    id, kind, period: kind === 'sma' ? 50 : 21,
+    id, kind, period: kind === 'sma' || kind === 'ema' ? 20 : 21,
     color: kind === 'sma' ? '#e0b669' : kind === 'ema' ? '#7aa8f8' : kind === 'rsline' ? '#22c55e' : kind === 'volume' ? '#858585' : '#7aa8f8',
     width: 1, behindPrice: true, colorByBar: true,
     ...(kind === 'kma' ? { kma: defaultKma() } : kind === 'rsline' ? { rs: defaultRs() } : {}),
@@ -63,7 +67,11 @@ export function newIndicator(kind: IndicatorKind, id: string = crypto.randomUUID
 
 export const DEFAULT_CHART: ChartSettings = {
   type: 'classicHlc', timeframe: '1D', appearance: DEFAULT_APPEARANCE,
-  indicators: [newIndicator('sma', 'sma-50'), newIndicator('ema', 'ema-21'), newIndicator('volume', 'volume')],
+  indicators: [
+    { ...newIndicator('sma', 'sma-50'), period: 50 },
+    { ...newIndicator('ema', 'ema-21'), period: 21 },
+    newIndicator('volume', 'volume'),
+  ],
   drawings: { magnet: 'off', quickDraw: false, lockAll: false, hideAll: false },
 };
 export const DEFAULT_CHART_LIBRARY: ChartLibrary = { favorites: [], templates: [] };
@@ -95,7 +103,9 @@ export function studyIntervals(kind: IndicatorKind): Timeframe[] {
 }
 
 export function indicatorVisible(indicator: Indicator, timeframe: Timeframe) {
-  return studyIntervals(indicator.kind).includes(timeframe) && (!indicator.visibleOn || indicator.visibleOn.includes(timeframe));
+  if (!studyIntervals(indicator.kind).includes(timeframe)) return false;
+  return indicator.visibility ? visibleInRange(indicator.visibility, timeframe) :
+    !indicator.visibleOn || indicator.visibleOn.includes(timeframe);
 }
 
 function validIndicator(indicator: Indicator) {
@@ -105,6 +115,7 @@ function validIndicator(indicator: Indicator) {
       flag(indicator.behindPrice) && flag(indicator.colorByBar) && validIndicatorOutput(indicator.outputs) &&
       (indicator.kind === 'kma' ? validKma(indicator.kma) : indicator.kma === undefined) &&
       (indicator.kind === 'rsline' ? validRs(indicator.rs) : indicator.rs === undefined) && validTechnicalValues(indicator.kind, indicator.study) &&
+    validIndicatorVisibility(indicator.visibility) &&
     (indicator.visibleOn === undefined || Array.isArray(indicator.visibleOn) &&
       indicator.visibleOn.every(tf => studyIntervals(indicator.kind).includes(tf)) &&
       new Set(indicator.visibleOn).size === indicator.visibleOn.length);

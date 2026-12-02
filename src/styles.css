@@ -687,8 +687,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .drawing-settings__foot { justify-content: flex-start; padding: 7px 10px; border-top: 1px solid #252525; }
 .drawing-settings__foot button:last-child { margin-left: auto; }
 .chart-drawing-row { display: grid; padding: 3px 0; border-bottom: 1px solid #252525; }
-.chart-drawing-name { min-width: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
-.chart-drawing-name[aria-pressed='true'] { color: var(--gold); }
+.chart-drawing-name { display: flex; align-items: center; gap: 4px; padding: 3px 5px; min-width: 0; overflow: hidden; white-space: nowrap; }
 .chart-drawing-actions { display: flex; align-items: center; padding-inline: 5px; }
 .action-menu .chart-drawing-actions button { padding: 3px 5px; white-space: nowrap; }
 
@@ -698,3 +697,16 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .indicator-defaults { padding-left: 6px; }
 .chart-panel-legend button[data-off-timeframe] { opacity: .48; }
 .chart-panel-legend button[data-off-timeframe]:is(:focus-visible, :hover, [aria-expanded='true']) { opacity: 1; }
+
+.indicator-visibility-head, .indicator-visibility-row { display: grid; grid-template-columns: minmax(74px, 1fr) repeat(2, 60px); align-items: center; gap: 4px; padding: 3px 4px; }
+.indicator-visibility-head { color: var(--muted); }
+.indicator-visibility-row { border-bottom: 1px solid #252525; }
+.indicator-visibility-row > label { display: flex; align-items: center; gap: 4px; }
+.indicator-visibility-row > label input { accent-color: var(--gold); }
+.indicator-visibility-row fieldset { display: contents; }
+.indicator-visibility-row fieldset .chart-field { border: 0; min-height: 0; padding: 0; font-size: 0; }
+.indicator-visibility-row fieldset input { min-width: 0; max-width: 100%; font-size: 11px; }
+.indicator-visibility-row :disabled { opacity: .46; }
+.chart-drawing-name input { accent-color: var(--gold); }
+.chart-drawing-name:has(input:checked) { color: var(--gold); }
+.chart-drawing-footer { margin-top: 5px; padding-top: 4px; border-top: 1px solid #252525; }

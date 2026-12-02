@@ -19,7 +19,7 @@ import type { Band, LineStyle, Marker, Pane, PriceBox, PriceLine, Segment, Serie
 
 export type StudyLine = { key: string; type: SeriesType; data: ValueDatum[]; options: Partial<SeriesOptions> };
 type StudyFill = { upper: string; lower: string; color: string; colorBelow?: string };
-export type StudyReadout = (index: number) => readonly { label: string; value: number }[];
+export type StudyReadout = (index: number) => readonly { label?: string; value: number; suffix?: string }[];
 export type StudyOutput = {
   lines: StudyLine[]; references: PriceLine[]; fills: StudyFill[]; tables: Table[]; markers: Marker[]; texts: TextLabel[]; segments: Segment[]; bands: Band[]; boxes: PriceBox[]; readout?: StudyReadout; barColors?: (string | undefined)[];
 };
@@ -52,7 +52,7 @@ export function calculateTechnical(indicator: Indicator, bars: Bar[], timeframe:
 
   switch (indicator.kind) {
     case 'vwap':
-      if (timeframe === '5m') series('main', vwap(bars));
+      series('main', vwap(bars));
       break;
     case 'sessionProfile': {
       if (timeframe !== '5m') break;
@@ -130,10 +130,13 @@ export function calculateTechnical(indicator: Indicator, bars: Bar[], timeframe:
       });
       break;
     }
-    case 'roc':
-      series('main', rateOfChange(bars, n('length')));
+    case 'roc': {
+      const values = rateOfChange(bars, n('length'));
+      series('main', values);
+      out.readout = index => [{ value: values[index], suffix: '%' }];
       levels(0);
       break;
+    }
     case 'keltner': {
       const { upper, middle, lower } = keltner(bars, n('length'), n('atr') || n('length'), n('mult'), c('source').toLowerCase());
       bands(upper, middle, lower, c('middleColor'));
@@ -173,9 +176,12 @@ export function calculateTechnical(indicator: Indicator, bars: Bar[], timeframe:
       series('main', anchoredVwap(bars, Number.isFinite(explicit) ? explicit : fallback, c('source').toLowerCase()));
       break;
     }
-    case 'offHigh':
-      series('main', off52WeekHigh(bars, timeframe === '5m').map(value => on('cutoff') ? Math.max(-25, value) : value));
+    case 'offHigh': {
+      const values = off52WeekHigh(bars, timeframe === '5m');
+      series('main', on('cutoff') ? values.map(value => Math.max(-25, value)) : values);
+      out.readout = index => [{ value: values[index], suffix: '%' }];
       break;
+    }
     case 'udVolume': {
       const ratio = upDownVolumeRatio(bars, n('length'));
       series('main', ratio);

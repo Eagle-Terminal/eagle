@@ -6,7 +6,7 @@ import { useChartDrawings } from './useChartDrawings.ts';
 import { defaultDataBox } from './chartAppearance.ts';
 import { sourcePrice } from './calc/indicators.ts';
 import { ema, sma } from './calc/ma.ts';
-import { CHART_TYPES, INDICATORS, TIMEFRAMES, availableIndicator, favoritePositions, indicatorLabel, indicatorVisible, moveChartFavorite, newIndicator, toggleChartFavorite } from './chartSettings.ts';
+import { CHART_TYPES, INDICATORS, TIMEFRAMES, availableIndicator, favoritePositions, indicatorLabel, indicatorShowsLegendValues, indicatorVisible, moveChartFavorite, newIndicator, toggleChartFavorite } from './chartSettings.ts';
 import type { Appearance, ChartLibrary, ChartSettings, IndicatorKind, TemplateSettings, Timeframe } from './chartSettings.ts';
 import { ChartShortcuts, useShortcutCapacity } from './ChartShortcuts.tsx';
 import { ChartPicker, ChartSettingsMenu, drawingShortcuts } from './ChartMenus.tsx';
@@ -257,14 +257,14 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
     columns.applyOptions(studyLineOptions(volume));
     columns.setData(bars.map((bar, i) => ({
       value: bar.volume,
-      color: volume.colorByBar ? (bar.close >= (inputs?.previousClose ? bars[i - 1]?.close ?? bar.open : bar.open) ? up : down) : volume.color,
+      color: volume.colorByBar ? (bar.close >= (inputs?.previousClose !== false ? bars[i - 1]?.close ?? bar.open : bar.open) ? up : down) : volume.color,
     })));
     const existing = current.volumePane.series[1];
-    if (inputs?.averageOn) {
-      const color = String(inputs.averageColor ?? '#2563eb');
+    if (inputs?.averageOn !== false) {
+      const color = String(inputs?.averageColor ?? '#2563eb');
       const average = existing ?? current.volumePane.addSeries('line', { color });
       average.applyOptions({ color, lineWidth: volume.width, ...studyLineOptions(volume) });
-      average.setData(sma(values, Number(inputs.average ?? 20)).map(value => ({ value })));
+      average.setData(sma(values, Number(inputs?.average ?? 20)).map(value => ({ value })));
     } else if (existing) current.volumePane.removeSeries(existing);
   }, [chart, bars, daily, timeframe, extended, indicators, appearance.up, appearance.down]);
   useEffect(() => {
@@ -378,11 +378,12 @@ function ChartDataLine({ chart, bars, timeframe, appearance, indicators, seriesB
     const { outputs } = indicator;
     const shown = indicatorVisible(indicator, timeframe);
     const label = indicatorLabel(indicator);
-    const showValues = outputs?.legendValues ?? indicator.kind === 'sessionProfile';
+    const showValues = indicatorShowsLegendValues(indicator);
     const source = shown && (showValues || outputs?.dataBox) ? seriesByStudy.get(indicator.id) : undefined;
     const format = (value: number) => outputs?.precision !== undefined && outputs.precision >= 0 ? value.toFixed(outputs.precision) :
       indicator.kind === 'volume' || indicator.kind === 'evol' ? volumeFormat.format(value) : value.toFixed(2);
-    const readout = source?.readout ? source.readout(current).map(({ label, value }) => `${label} ${format(value)}`).join(' / ') :
+    const readout = source?.readout ? source.readout(current).filter(({ value }) => Number.isFinite(value))
+      .map(({ label, value, suffix }) => `${label ? label + ' ' : ''}${format(value)}${suffix ?? ''}`).join(' / ') :
       source?.series.filter(item => item.options.visible).map(item => item.valueAt(current)).filter(Number.isFinite).map(format).join(' / ');
     const inputs = outputs?.hideInputs === false ? Object.entries(indicator.study ?? {})
       .filter(([, value]) => typeof value === 'number' || typeof value === 'string' && !value.startsWith('#'))
@@ -535,7 +536,7 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
       openEditor(id);
     }} />}
     {menu?.kind === 'settings' && <ChartSettingsMenu anchor={menu.anchor} settings={settings} change={update} onClose={() => close()} />}
-    {menu && selectedIndicator && <IndicatorMenu key={selectedIndicator.id} anchor={menu.anchor} indicator={selectedIndicator}
+    {menu && selectedIndicator && <IndicatorMenu key={selectedIndicator.id} anchor={menu.anchor} indicator={selectedIndicator} timeframe={settings.timeframe}
       defaults={library.indicatorDefaults?.[selectedIndicator.kind]}
       onClose={() => close()} change={changes => editIndicator(item => ({ ...item, ...changes }))} replace={value => editIndicator(() => value)}
       save={() => {
@@ -556,7 +557,7 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
       applyDefaults={() => controller.update([drawing.id], item => {
         const { style, options } = toolDefaults(item.type);
         item.style = style;
-        item.options = options;
+        item.options = { ...options, visibleOn: item.options.visibleOn };
       })}
       saveDefaults={() => {
         const { style, options } = drawing.toSpec();

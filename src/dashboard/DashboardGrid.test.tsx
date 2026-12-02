@@ -556,7 +556,14 @@ describe('grade do dashboard no Eagle', () => {
     await click(byLabel('Lock Horizontal Line', list));
     assert.equal((byLabel('Remove Horizontal Line', list) as HTMLButtonElement).disabled, true);
     await click(byLabel('Hide Horizontal Line', list));
-    await click(byLabel('Remove Fibonacci Retracement', list));
+    await click(byLabel('Select Horizontal Line', list));
+    await click(byLabel('Select Fibonacci Retracement', list));
+    assert.equal(list.querySelectorAll('input:checked').length, 2);
+    await click(keylessButton('Clear all (1)', list));
+    assert.equal(savedPanels()?.[0].chartSettings?.drawingBook?.demo.length, 1);
+    await click(keylessButton('Undo', list));
+    assert.equal(savedPanels()?.[0].chartSettings?.drawingBook?.demo.length, 2);
+    await click(keylessButton('Redo', list));
     const saved = savedPanels()?.[0].chartSettings?.drawingBook?.demo;
     assert.deepEqual(saved?.map(item => [item.type, item.hidden, item.locked, item.points[0].price]), [['horizontalLine', true, true, 145.5]]);
     assert.equal(JSON.parse(localStorage.getItem(storageKey)!).chartLibrary.drawingDefaults.horizontalLine.options.visibleOn.includes('1D'), false);
@@ -608,7 +615,7 @@ describe('grade do dashboard no Eagle', () => {
     assert.match(byLabel('SMA 32', chart).textContent!, /SMA 32 [0-9]/);
 
     await click(keylessButton('Visibility', editor));
-    const daily = [...editor.querySelectorAll('label')].find(label => label.textContent?.trim() === 'Daily')!.querySelector('input')!;
+    const daily = [...editor.querySelectorAll('label')].find(label => label.textContent?.trim() === 'Days')!.querySelector('input')!;
     await click(daily);
     const hidden = byLabel('SMA 32', chart);
     assert.equal(hidden.hasAttribute('data-off-timeframe'), true);
@@ -625,13 +632,13 @@ describe('grade do dashboard no Eagle', () => {
     const instances = savedPanels()![0].chartSettings!.indicators.filter(item => item.kind === 'sma');
     assert.equal(instances.length, 2);
     assert.notEqual(instances[0].id, instances[1].id);
-    assert.deepEqual(instances.map(item => [item.period, item.visibleOn]), [[32, ['5m', '1W', '1M']], [32, ['5m', '1W', '1M']]]);
+    assert.deepEqual(instances.map(item => [item.period, item.visibility?.Days.on]), [[32, false], [32, false]]);
     assert.ok(instances.every(item => item.outputs?.legendValues));
 
     await click(hidden);
     const reopened = byLabel('SMA 32 settings', grid);
     await click(keylessButton('Visibility', reopened));
-    const restoredDaily = [...reopened.querySelectorAll('label')].find(label => label.textContent?.trim() === 'Daily')!.querySelector('input')!;
+    const restoredDaily = [...reopened.querySelectorAll('label')].find(label => label.textContent?.trim() === 'Days')!.querySelector('input')!;
     await click(restoredDaily);
     assert.equal(hidden.hasAttribute('data-off-timeframe'), false);
   });
