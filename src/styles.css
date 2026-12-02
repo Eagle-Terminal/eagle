@@ -608,7 +608,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .action-menu:has(.chart-menu-body):not([data-pinned-header]) { min-width: 215px; }
 .action-menu .chart-menu-head { padding: 3px 4px; background: #080808; border-bottom: 1px solid #252525; }
 .chart-menu-head > input { width: 100%; }
-.chart-menu-head input, .chart-template-create input, .chart-field :is(input[type='number'], select), .chart-text-form textarea { border: 1px solid #2c2c2c; padding: 4px; background: #080808; color: var(--text); font: inherit; }
+.chart-menu-head input, .chart-template-create input, .chart-field :is(input[type='number'], input[type='date'], select), .chart-text-form textarea { border: 1px solid #2c2c2c; padding: 4px; background: #080808; color: var(--text); font: inherit; }
 .chart-menu-tabs { display: flex; gap: 2px; flex-wrap: wrap; }
 .action-menu .chart-menu-tabs button { width: auto; padding: 5px 6px; color: var(--muted); white-space: nowrap; }
 .action-menu .chart-menu-tabs button[aria-pressed='true'] { color: var(--gold); box-shadow: inset 0 -1px var(--gold); }
@@ -638,3 +638,17 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .chart-average-fields :is(input[type='number'], select) { background: #080808; color: var(--text); border: 1px solid #2c2c2c; padding: 3px; }
 .chart-average-fields input[type='number'] { width: 52px; }
 .chart-average-fields input[type='color'] { width: 21px; height: 17px; padding: 0; background: none; border: 0; }
+.chart-panel[data-light] .chart-data-line { color: #363636; }
+.chart-panel[data-light] .chart-panel-source { color: #87591c; }
+.chart-panel[data-light] .chart-panel-legend button { background: #e8e8e8; }
+
+.chart-panel[data-size='S'] :is(.chart-data-line, .chart-panel-legend) { font-size: 9px; }
+.chart-panel[data-size='L'] :is(.chart-data-line, .chart-panel-legend) { font-size: 12px; }
+.chart-panel[data-size='XL'] :is(.chart-data-line, .chart-panel-legend) { font-size: 14px; }
+.chart-data-box { position: absolute; top: 31px; left: 4px; padding: 5px 7px; margin: 0; min-width: 100px; background: #101010ed; color: #ddd; border: 1px solid #303030; font-size: 10px; }
+.chart-data-box > div { display: flex; justify-content: space-between; gap: 12px; }
+.chart-data-box dd { margin: 0; font-variant-numeric: tabular-nums; }
+.chart-panel[data-light] .chart-data-box { background: #ffffffed; color: #222; border-color: #b7b7b7; }
+.chart-data-box-field { display: flex; align-items: center; padding-inline: 5px; gap: 2px; }
+.chart-data-box-field label { flex: 1; display: flex; align-items: center; gap: 4px; }
+.action-menu .chart-data-box-field button { width: auto; padding: 2px 6px; }

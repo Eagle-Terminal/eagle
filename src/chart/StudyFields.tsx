@@ -1,5 +1,6 @@
+import type { StudyField } from './technicalCatalog.ts';
 import { useState } from 'react';
-import { MA_SOURCES, MA_TYPES, RS_BENCHMARKS, RS_PERIODS } from './studySettings.ts';
+import { kmaLines, MA_SOURCES, MA_TYPES, RS_BENCHMARKS, RS_PERIODS } from './studySettings.ts';
 import type { AverageLine, KmaSettings, RsSettings } from './studySettings.ts';
 
 export function PeriodInput({ period, onChange }: { period: number; onChange: (period: number) => void }) {
@@ -38,19 +39,20 @@ function AverageEditor({ name, value, change, layer, allowLowerTf }: {
   </fieldset>;
 }
 
-const KMA_TABS = [['1D', 'Daily'], ['1W', 'Weekly'], ['1M', 'Monthly']] as const;
+const KMA_TABS = [['5m', 'Intraday'], ['1D', 'Daily'], ['1W', 'Weekly'], ['1M', 'Monthly']] as const;
 
 export function KmaFields({ settings, change }: { settings: KmaSettings; change: (value: KmaSettings) => void }) {
   const [tier, setTier] = useState<keyof KmaSettings['lines']>('1D');
+  const lines = kmaLines(settings, tier);
   return <div className="chart-study-settings">
     <label className="chart-field">Price axis badges<input type="checkbox" checked={settings.axisBadges}
       onChange={event => change({ ...settings, axisBadges: event.target.checked })} /></label>
     <nav className="chart-menu-tabs" aria-label="Average timeframes">
       {KMA_TABS.map(([id, name]) => <button key={id} type="button" aria-pressed={tier === id} onClick={() => setTier(id)}>{name}</button>)}
     </nav>
-    {settings.lines[tier].map((line, index) => <AverageEditor key={tier + index} name={`MA ${index + 1}`}
-      value={line} layer allowLowerTf={tier !== '1D'} change={patch => change({
-        ...settings, lines: { ...settings.lines, [tier]: settings.lines[tier].map((item, i) => i === index ? { ...item, ...patch } : item) },
+    {lines.map((line, index) => <AverageEditor key={tier + index} name={`MA ${index + 1}`}
+      value={line} layer allowLowerTf={tier !== '5m'} change={patch => change({
+        ...settings, lines: { ...settings.lines, [tier]: lines.map((item, i) => i === index ? { ...item, ...patch } : item) },
       })} />)}
   </div>;
 }
@@ -78,4 +80,38 @@ export function RsFields({ settings, change }: { settings: RsSettings; change: (
       <label key={key} className="chart-field">{label}<input type="color" value={settings[key]}
         onChange={event => change({ ...settings, [key]: event.target.value })} /></label>)}
   </div>;
+}
+
+export function StudySettingField({ field, value, change }: {
+  field: StudyField; value?: string | number | boolean; change: (value: string | number | boolean) => void;
+}) {
+  const resolved = value ?? field.initial;
+  let input;
+  switch (field.type) {
+    case 'checkbox':
+      input = <input type="checkbox" checked={resolved === true} onChange={event => change(event.target.checked)} />;
+      break;
+    case 'color':
+      input = <input type="color" value={String(resolved)} onChange={event => change(event.target.value)} />;
+      break;
+    case 'select':
+      input = <select value={String(resolved)} onChange={event => change(event.target.value)}>
+        {field.options.map(option => <option key={option}>{option}</option>)}
+      </select>;
+      break;
+    case 'date':
+      input = <input type="date" value={String(resolved)} onChange={event => change(event.target.value)} />;
+      break;
+    case 'number':
+      input = <input type="number" key={String(resolved)} min={field.min} max={field.max} step={field.step}
+        defaultValue={Number(resolved)} onBlur={event => {
+          const value = event.currentTarget.valueAsNumber;
+          if (!Number.isFinite(value)) { event.currentTarget.value = String(resolved); return; }
+          const clamped = Math.min(field.max, Math.max(field.min, value));
+          change(field.step === 1 ? Math.round(clamped) : clamped);
+          event.currentTarget.value = String(field.step === 1 ? Math.round(clamped) : clamped);
+        }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} />;
+      break;
+  }
+  return <label className="chart-field">{field.label}{input}</label>;
 }

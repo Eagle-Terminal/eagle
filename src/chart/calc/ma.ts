@@ -53,6 +53,9 @@ function smoothed(values: Series, n: number, alpha: number): Series {
 
 export const ema = (values: Series, n: number): Series => smoothed(values, n, 2 / (n + 1))
 
+/** Média de Wilder (RSI, ATR): alfa 1/n. */
+export const rma = (values: Series, n: number): Series => smoothed(values, n, 1 / n)
+
 /** Média ponderada linear (peso 1…n, o mais recente pesa n). */
 export function wma(values: Series, n: number): Series {
   const out = nans(values.length)
@@ -64,3 +67,46 @@ export function wma(values: Series, n: number): Series {
   }
   return out
 }
+
+export function movingAverage(type: MaType, values: Series, n: number): Series {
+  switch (type) {
+    case 'EMA':
+      return ema(values, n)
+    case 'WMA':
+      return wma(values, n)
+    case 'RMA':
+      return rma(values, n)
+    default:
+      return sma(values, n)
+  }
+}
+
+/** Desvio padrão populacional da janela (como nas Bollinger Bands). */
+export function stdev(values: Series, n: number): Series {
+  const mean = sma(values, n)
+  const out = nans(values.length)
+  for (let i = n - 1; i < values.length; i++) {
+    if (Number.isNaN(mean[i])) continue
+    let s = 0
+    for (let k = 0; k < n; k++) s += (values[i - k] - mean[i]) ** 2
+    out[i] = Math.sqrt(s / n)
+  }
+  return out
+}
+
+function extreme(values: Series, n: number, better: (a: number, b: number) => boolean, allowPartial = false): Series {
+  const out = nans(values.length)
+  const dq: number[] = [] // índices com valores monotônicos
+  for (let i = 0; i < values.length; i++) {
+    while (dq.length && !better(values[dq[dq.length - 1]], values[i])) dq.pop()
+    dq.push(i)
+    if (dq[0] <= i - n) dq.shift()
+    if (allowPartial || i >= n - 1) out[i] = values[dq[0]]
+  }
+  return out
+}
+
+/** Mínima das últimas `n` barras (inclui a atual). */
+export const lowest = (values: Series, n: number): Series => extreme(values, n, (a, b) => a < b)
+export const highest = (values: Series, n: number, allowPartial = false): Series =>
+  extreme(values, n, (a, b) => a > b, allowPartial)

@@ -1,14 +1,13 @@
-import { ema, sma, wma } from './calc/ma.ts';
+import { movingAverage } from './calc/ma.ts';
 import { alignBenchmark, crossovers, rsLine, rsNewHighs } from './calc/rs.ts';
 import { barsForTimeframe, demoBars, timeframeStart } from './demoBars.ts';
 import { TIMEFRAMES } from './chartSettings.ts';
 import type { Timeframe } from './chartSettings.ts';
-import type { AverageLine, AverageType, KmaSettings, RsSettings } from './studySettings.ts';
+import { kmaLines } from './studySettings.ts';
+import type { AverageLine, KmaSettings, RsSettings } from './studySettings.ts';
 import type { Marker, Pane, Series } from './engine/index.ts';
 
 type Bars = ReturnType<typeof demoBars>;
-
-const average = { SMA: sma, EMA: ema, WMA: wma } satisfies Record<AverageType, typeof sma>;
 
 function source(bar: Bars[number], field: AverageLine['source']) {
   switch (field) {
@@ -25,9 +24,9 @@ function source(bar: Bars[number], field: AverageLine['source']) {
 export function kmaSeries(settings: KmaSettings, bars: Bars, daily: Bars, timeframe: Timeframe) {
   return TIMEFRAMES.slice(TIMEFRAMES.findIndex(item => item.id === timeframe)).flatMap(({ id: tier }) => {
     const sourceBars = tier === timeframe ? bars : barsForTimeframe(daily, tier);
-    return settings.lines[tier].flatMap((line, index) => {
+    return kmaLines(settings, tier).flatMap((line, index) => {
       if (!line.on || (tier !== timeframe && !line.lowerTf)) return [];
-      const values = average[line.type](sourceBars.map(bar => source(bar, line.source)), line.period);
+      const values = movingAverage(line.type, sourceBars.map(bar => source(bar, line.source)), line.period);
       const byBucket = tier === timeframe ? null : new Map(sourceBars.map((bar, i) => [bar.time, values[i]]));
       return [{
         key: `${tier}:${index}`, line,
@@ -50,8 +49,8 @@ export type RsSeries = { pane: Pane; line: Series; first: Series; second: Series
 export function updateRsSeries({ pane, line, first, second }: RsSeries, settings: RsSettings, bars: Bars, benchmark: Bars, color: string, width: number) {
   const values = rsLine(bars, alignBenchmark(bars, benchmark), barsBack(bars, settings.months));
   const [ma1, ma2] = settings.averages;
-  const a = ma1.on ? average[ma1.type](values, ma1.period) : [];
-  const b = ma2.on ? average[ma2.type](values, ma2.period) : [];
+  const a = ma1.on ? movingAverage(ma1.type, values, ma1.period) : [];
+  const b = ma2.on ? movingAverage(ma2.type, values, ma2.period) : [];
   line.applyOptions({ color, lineWidth: width });
   line.setData(values.map((value, i) => ({ value, color: ma1.on && value < a[i] ? settings.down : color })));
   first.applyOptions({ color: ma1.color, visible: ma1.on });

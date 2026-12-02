@@ -9,7 +9,7 @@ export type AverageLine = {
   on: boolean; period: number; type: AverageType; source: AverageSource; color: string; lowerTf: boolean; behindPrice: boolean;
 };
 export type KmaSettings = {
-  lines: Record<'1D' | '1W' | '1M', AverageLine[]>; axisBadges: boolean;
+  lines: Record<'1D' | '1W' | '1M', AverageLine[]> & { '5m'?: AverageLine[] }; axisBadges: boolean;
 };
 export type RsSettings = {
   benchmark: typeof RS_BENCHMARKS[number]; months: typeof RS_PERIODS[number];
@@ -23,8 +23,17 @@ function line(period: number, type: AverageType, color: string, on = true): Aver
 
 const cyan = '#67e8f9', gold = '#facc15', red = '#ef4444', orange = '#f97316', green = '#16a34a', purple = '#a78bfa';
 
+function intradayLines() {
+  return [line(8, 'SMA', cyan), line(21, 'EMA', gold), line(50, 'SMA', red), line(150, 'SMA', orange), line(200, 'SMA', green)];
+}
+
+export function kmaLines(settings: KmaSettings, timeframe: keyof KmaSettings['lines']) {
+  return settings.lines[timeframe] ?? intradayLines();
+}
+
 export function defaultKma(): KmaSettings {
   return { axisBadges: true, lines: {
+    '5m': intradayLines(),
     '1D': [line(8, 'SMA', cyan), line(10, 'SMA', purple, false), line(20, 'EMA', gold), line(23, 'SMA', purple, false),
       line(50, 'SMA', red), line(150, 'SMA', orange), line(200, 'SMA', green)],
     '1W': [line(10, 'SMA', cyan), line(20, 'EMA', gold), line(50, 'SMA', red), line(150, 'SMA', orange), line(200, 'SMA', green)],
@@ -50,6 +59,7 @@ function validLine(value: AverageLine) {
 
 export function validKma(value: KmaSettings | undefined) {
   if (!value?.lines || !flag(value.axisBadges)) return false;
+  if (value.lines['5m'] !== undefined && (!Array.isArray(value.lines['5m']) || !value.lines['5m'].every(validLine))) return false;
   return (['1D', '1W', '1M'] as const).every(tf => Array.isArray(value.lines[tf]) && value.lines[tf].every(validLine));
 }
 

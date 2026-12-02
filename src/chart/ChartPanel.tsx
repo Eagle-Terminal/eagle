@@ -1,16 +1,20 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { ActionMenu, SettingsIcon } from '../ActionMenu.tsx';
+import { defaultDataBox } from './chartAppearance.ts';
 import { ema, sma } from './calc/ma.ts';
 import { CHART_TYPES, INDICATORS, TIMEFRAMES, indicatorLabel, newIndicator } from './chartSettings.ts';
 import type { Appearance, ChartLibrary, ChartSettings, IndicatorKind, TemplateSettings, Timeframe } from './chartSettings.ts';
 import { ChartPicker, ChartSettingsMenu, IndicatorMenu, drawingShortcuts } from './ChartMenus.tsx';
 import type { Shortcut } from './ChartMenus.tsx';
-import { type Chart, type ChartColors, type Pane, type Series, type ToolId } from './engine/index.ts';
+import { LIGHT_THEME_COLORS, type Chart, type Badge, type ChartColors, type CrosshairStyle, type GridMode, type IndicatorLabelMode, type LineStyle, type Pane, type PriceLine, type Series, type ToolId } from './engine/index.ts';
 import { ChartView } from './engine/react/ChartView.tsx';
-import { barsForTimeframe, demoBars } from './demoBars.ts';
+import { barsForTimeframe, demoBars, displayChartTime, extendedSessionBands } from './demoBars.ts';
 import { kmaSeries, updateRsSeries } from './studies.ts';
 import type { RsSeries } from './studies.ts';
+import { technicalDefinition } from './technicalCatalog.ts';
+import { calculateTechnical, resolveStudyFills, updateStudyLines } from './technicalStudies.ts';
+import type { StudyOutput } from './technicalStudies.ts';
 
 const THEME: ChartColors = {
   background: '#080808', grid: '#222222', separator: '#202020', separatorAxis: '#202020',
@@ -18,6 +22,7 @@ const THEME: ChartColors = {
   timeAxisBorder: '#202020', timeAxisText: '#a2a2a2', crosshairLabelBackground: '#303030',
   crosshairTimeText: '#eaeaea',
 };
+const translucency = (color: string, percent: number) => color + Math.round(255 * percent / 100).toString(16).padStart(2, '0');
 const CHART_OPTIONS = { fontFamily: 'Arial, sans-serif' };
 const volumeFormat = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 });
 
@@ -30,52 +35,149 @@ type ChartSeries = {
   pane: Pane;
   volumePane?: Pane;
   price?: Series;
+  hasStudyBarColors?: boolean;
   averages: Map<string, Series>;
   relativeStrength: Map<string, RsSeries>;
+  technical: Map<string, { pane: Pane; lines: Map<string, Series> }>;
 };
 
-function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: ReturnType<typeof demoBars>, daily: ReturnType<typeof demoBars>) {
+function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: ReturnType<typeof demoBars>, daily: ReturnType<typeof demoBars>, symbol: string) {
   const view = useRef<ChartSeries | null>(null);
   const { appearance, type, indicators, timeframe } = settings;
+  const advanced = appearance.advanced;
+  const extended = advanced?.session === 'Extended';
+  const lastData = useRef<{ bars: typeof bars; daily: typeof daily } | null>(null);
 
   useEffect(() => {
     if (!chart) return;
     const pane = chart.addPane({ ratio: 4, minHeight: 0.3, marginTop: 0.14 });
-    view.current = { pane, averages: new Map(), relativeStrength: new Map() };
+    view.current = { pane, averages: new Map(), relativeStrength: new Map(), technical: new Map() };
     return () => {
       if (view.current?.volumePane) chart.removePane(view.current.volumePane);
       for (const study of view.current?.relativeStrength.values() ?? []) chart.removePane(study.pane);
+      for (const study of view.current?.technical.values() ?? []) {
+        if (study.pane !== pane) chart.removePane(study.pane);
+      }
       chart.removePane(pane);
       view.current = null;
+      lastData.current = null;
     };
   }, [chart]);
 
   useEffect(() => {
-    if (!chart) return;
+    if (!chart || lastData.current?.bars === bars) return;
+    const keep = advanced?.keepOffset && lastData.current && lastData.current.daily !== daily;
+    const viewport = keep ? chart.viewport() : null;
+    lastData.current = { bars, daily };
     chart.setTimes(bars.map(bar => bar.time));
     chart.setBarSource(index => bars[index] ?? null);
-    chart.resetView();
-  }, [chart, bars]);
+    if (viewport) chart.setViewport(viewport);
+    else chart.resetView();
+  }, [chart, bars, daily, advanced?.keepOffset]);
 
   useEffect(() => {
     if (!chart) return;
-    chart.setTheme({ ...THEME, background: appearance.background });
-    chart.setGrid(appearance.grid ? 'grid' : 'none');
-    chart.setCrosshairStyle({ mode: appearance.crosshair ? 'normal' : 'hidden' });
-    view.current?.pane.setMode(appearance.scale);
-  }, [chart, appearance.background, appearance.crosshair, appearance.grid, appearance.scale]);
+    const light = advanced?.theme === 'Light';
+    const colors = light ? LIGHT_THEME_COLORS : THEME;
+    chart.setTheme({ ...colors, background: light ? colors.background : appearance.background });
+    chart.setGrid((advanced?.gridMode ?? (appearance.grid ? 'grid' : 'none')) as GridMode, {
+      color: typeof advanced?.gridColor === 'string' ? advanced.gridColor : colors.grid,
+      horizontalStyle: advanced?.horizontalStyle as LineStyle | undefined,
+      verticalStyle: advanced?.verticalStyle as LineStyle | undefined,
+      calendar: advanced?.gridMode === 'calendar' ? {
+        verticalColor: translucency(String(advanced.calendarVerticalColor ?? '#676767'), Number(advanced.calendarVerticalOpacity ?? 50)),
+        horizontalColor: translucency(String(advanced.calendarHorizontalColor ?? '#676767'), Number(advanced.calendarHorizontalOpacity ?? 40)),
+        quarterColor: translucency(String(advanced.calendarQuarterColor ?? '#676767'), Number(advanced.calendarQuarterOpacity ?? 65)),
+        style: (advanced.calendarStyle ?? 'default') as LineStyle | 'default',
+      } : undefined,
+    });
+    chart.setCrosshairStyle({
+      mode: (advanced?.crosshairMode ?? (appearance.crosshair ? 'normal' : 'hidden')) as CrosshairStyle['mode'],
+      color: advanced?.crosshairColor as string | undefined, style: advanced?.crosshairStyle as LineStyle | undefined,
+    });
+    chart.setMeasurementStyle({
+      background: String(advanced?.measurementBackground ?? '#333333'), text: String(advanced?.measurementText ?? '#eaeaea'),
+    });
+    chart.setScaleStyle({
+      fontSize: Number(advanced?.scaleFont ?? 11), textColor: advanced?.scaleColor as string | undefined,
+      indicatorLabels: advanced?.indicatorLabels as IndicatorLabelMode | undefined, allowOverlap: advanced?.allowOverlap === true,
+    });
+    chart.setWatermark(advanced?.watermark ? {
+      lines: [{ text: 'Simulated data', weight: 600, size: Number(advanced.watermarkSize ?? 26) }],
+      color: String(advanced.watermarkColor ?? '#858585'), alignment: (advanced.watermarkAlign ?? 'center') as 'left' | 'center' | 'right',
+      x: Number(advanced.watermarkX ?? 50), y: Number(advanced.watermarkY ?? 38),
+    } : null);
+    const pane = view.current?.pane;
+    pane?.setMode(appearance.scale);
+    pane?.setMargins(Number(advanced?.topMargin ?? 14) / 100, Number(advanced?.bottomMargin ?? 10) / 100);
+  }, [chart, appearance.background, appearance.crosshair, appearance.grid, appearance.scale, advanced]);
+
+  useEffect(() => {
+    if (!chart) return;
+    chart.setSessionBreaks(timeframe === '5m' && advanced?.sessionBreaks === true);
+    chart.setBands(timeframe === '5m' && extended && advanced?.shadeExtended !== false ? extendedSessionBands(
+      bars, String(advanced?.preMarket ?? '#495e85') + '45', String(advanced?.postMarket ?? '#896144') + '45',
+    ) : []);
+  }, [chart, bars, timeframe, extended, advanced?.sessionBreaks, advanced?.shadeExtended, advanced?.preMarket, advanced?.postMarket]);
+
+  useEffect(() => {
+    if (!chart) return;
+    const zone = String(advanced?.timezone ?? 'America/New_York');
+    const cache = new Map<number, number>();
+    const displayTime = zone === 'America/New_York' ? undefined : (time: number) => {
+      const known = cache.get(time);
+      if (known !== undefined) return known;
+      const translated = displayChartTime(time, zone);
+      if (cache.size >= 4096) cache.clear();
+      cache.set(time, translated);
+      return translated;
+    };
+    chart.setTimeLanguage({ displayTime, clock24: advanced?.hourFormat === '24h' });
+  }, [chart, bars, advanced?.timezone, advanced?.hourFormat]);
+
+  useEffect(() => {
+    chart?.setRightMargin(Number(advanced?.rightMargin ?? 3));
+  }, [chart, advanced?.rightMargin]);
 
   useEffect(() => {
     const current = view.current;
     if (!chart || !current) return;
-    const priceOptions = { upColor: appearance.up, downColor: appearance.down, color: appearance.up };
+    const priceOptions = { upColor: appearance.up, downColor: appearance.down, color: appearance.up,
+      previousClose: advanced?.previousClose === true, bodyVisible: advanced?.body !== false,
+      borderVisible: advanced?.border !== false, wickVisible: advanced?.wick !== false,
+      borderUpColor: (advanced?.borderUp as string | undefined) ?? null,
+      borderDownColor: (advanced?.borderDown as string | undefined) ?? null,
+      wickUpColor: (advanced?.wickUp as string | undefined) ?? null,
+      wickDownColor: (advanced?.wickDown as string | undefined) ?? null };
     if (current.price?.type !== type) {
       if (current.price) current.pane.removeSeries(current.price);
       current.price = current.pane.addSeries(type, priceOptions, 0);
     } else current.price.applyOptions(priceOptions);
-    current.price.setData(type === 'line' ? bars.map(bar => ({ value: bar.close })) : bars);
+    if (!current.hasStudyBarColors || current.price.data.length !== bars.length) {
+      current.price.setData(type === 'line' ? bars.map(bar => ({ value: bar.close })) : bars);
+    }
     chart.drawings.hlcMagnet = type === 'classicHlc' || type === 'hlc';
-  }, [chart, bars, type, appearance.up, appearance.down]);
+    const bar = bars.at(-1), previous = bars.at(-2);
+    const direction = bar && bar.close >= (advanced?.previousClose ? previous?.close ?? bar.open : bar.open) ? appearance.up : appearance.down;
+    const color = advanced?.customSymbolColor ? String(advanced.symbolColor ?? '#858585') : direction;
+    const badges: Badge[] = [];
+    const lines: PriceLine[] = [];
+    if (bar && (advanced?.symbolValue || advanced?.symbolName)) badges.push({ price: bar.close, color,
+      prefix: advanced.symbolName ? symbol : undefined, prefixOnly: !advanced.symbolValue });
+    if (bar && advanced?.symbolLine) lines.push({ price: bar.close, color,
+      style: (advanced.symbolStyle ?? 'dotted') as LineStyle, width: Number(advanced.symbolWidth ?? 1) });
+    if (bar && timeframe === '5m' && extended && advanced?.extendedLabels && advanced.extendedLabels !== 'Off') {
+      const clock = bar.time % 86400;
+      if (clock < 9.5 * 3600 || clock >= 16 * 3600) {
+        const pre = clock < 9.5 * 3600;
+        const color = String(pre ? advanced.preMarket ?? '#495e85' : advanced.postMarket ?? '#896144');
+        badges.push({ price: bar.close, color, prefix: pre ? 'Pre' : 'Post' });
+        if (advanced.extendedLabels === 'Value and line') lines.push({ price: bar.close, color, style: 'dotted' });
+      }
+    }
+    current.pane.setBadges(badges);
+    current.pane.setPriceLines(lines);
+  }, [chart, bars, type, timeframe, symbol, extended, appearance.up, appearance.down, advanced]);
 
   useEffect(() => {
     const current = view.current;
@@ -122,7 +224,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
           first: pane.addSeries('line', { lastValueBadge: true }), second: pane.addSeries('line', { lastValueBadge: true }) };
         current.relativeStrength.set(id, study);
       }
-      const benchmark = barsForTimeframe(demoBars(rs.benchmark), timeframe);
+      const benchmark = barsForTimeframe(demoBars(rs.benchmark), timeframe, extended);
       updateRsSeries(study, rs, bars, benchmark, color, width);
     }
     const volume = indicators.find(indicator => indicator.kind === 'volume');
@@ -137,7 +239,62 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
       value: bar.volume,
       color: volume.colorByBar ? (bar.close >= bar.open ? appearance.up : appearance.down) : volume.color,
     })));
-  }, [chart, bars, daily, timeframe, indicators, appearance.up, appearance.down]);
+  }, [chart, bars, daily, timeframe, extended, indicators, appearance.up, appearance.down]);
+  useEffect(() => {
+    const current = view.current;
+    if (!chart || !current) return;
+    const active = new Set(indicators.filter(item => technicalDefinition(item.kind)).map(item => item.id));
+    for (const [id, study] of current.technical) {
+      if (active.has(id)) continue;
+      if (study.pane === current.pane) {
+        for (const series of study.lines.values()) current.pane.removeSeries(series);
+      } else chart.removePane(study.pane);
+      current.technical.delete(id);
+    }
+    const overlays: StudyOutput[] = [];
+    const priceFills: ReturnType<typeof resolveStudyFills> = [];
+    for (const indicator of indicators) {
+      const definition = technicalDefinition(indicator.kind);
+      if (!definition) continue;
+      let study = current.technical.get(indicator.id);
+      if (!study) {
+        const pane = definition.placement === 'price' ? current.pane : chart.addPane({
+          ratio: 1.15, minHeight: 0.1, format: indicator.kind === 'evol' ? 'volume' : 'price',
+        });
+        study = { pane, lines: new Map() };
+        current.technical.set(indicator.id, study);
+      }
+      const output = calculateTechnical(indicator, bars, timeframe, daily, extended);
+      updateStudyLines(study.pane, study.lines, output.lines);
+      const fills = resolveStudyFills(study.lines, output.fills);
+      if (study.pane === current.pane) {
+        overlays.push(output);
+        priceFills.push(...fills);
+      } else {
+        study.pane.setFills(fills);
+        study.pane.setPriceLines(output.references);
+        study.pane.setTables(output.tables);
+        study.pane.setTexts(output.texts);
+        if (indicator.kind === 'evol') study.pane.setMode(indicator.study?.smartLog ? 'log' : 'linear');
+        study.pane.setBands(output.bands);
+      }
+    }
+    current.pane.setFills(priceFills);
+    current.pane.setBands(overlays.flatMap(output => output.bands));
+    current.pane.setPriceBoxes(overlays.flatMap(output => output.boxes));
+    current.pane.setTables(overlays.flatMap(output => output.tables));
+    current.pane.setTexts(overlays.flatMap(output => output.texts));
+    current.pane.setSegments(overlays.flatMap(output => output.segments));
+    current.price?.setMarkers(overlays.flatMap(output => output.markers));
+    const coloring = overlays.flatMap(output => output.barColors ? [output.barColors] : []);
+    if (current.price && (coloring.length || current.hasStudyBarColors)) {
+      const data = (type === 'line' ? bars.map(bar => ({ value: bar.close })) : bars).map((item, index) => ({
+        ...item, color: coloring.findLast(colors => colors[index] !== undefined)?.[index],
+      }));
+      current.price.setData(data);
+      current.hasStudyBarColors = coloring.length > 0;
+    }
+  }, [chart, bars, daily, indicators, timeframe, extended, type]);
 }
 
 function useShortcutCapacity(clock: RefObject<HTMLButtonElement | null>) {
@@ -181,14 +338,36 @@ function ChartDataLine({ chart, bars, timeframe, appearance }: {
     setIndex(null);
     return chart?.on('crosshair', event => setIndex(event.index));
   }, [chart, bars]);
-  const activeBar = bars[index ?? -1] ?? bars.at(-1);
-  return <div className="chart-data-line">
-    <span className="chart-panel-source">Simulated data</span>
-    <span>{timeframe}</span>
-    {activeBar && appearance.showOhlc && (['open', 'high', 'low', 'close'] as const).map(field =>
-      <span key={field}>{field[0].toUpperCase()} {activeBar[field].toFixed(2)}</span>)}
-    {activeBar && appearance.showVolume && <span>Vol {volumeFormat.format(activeBar.volume)}</span>}
-  </div>;
+  const current = index !== null && bars[index] ? index : bars.length - 1;
+  const activeBar = bars[current], previous = bars[current - 1];
+  const options = appearance.advanced;
+  const fields = [['open', 'Open'], ['high', 'High'], ['low', 'Low'], ['close', 'Close']] as const;
+  const shownTime = activeBar && timeframe === '5m' && options?.dataDate
+    ? displayChartTime(activeBar.time, String(options.timezone ?? 'America/New_York')) : activeBar?.time;
+  const change = activeBar && previous ? activeBar.close - previous.close : undefined;
+  const showDataBox = options?.dataBox === true && index !== null && bars[index];
+  const dataBox = showDataBox && (appearance.dataBox ?? defaultDataBox()).filter(item => item.show);
+  const values = {
+    Open: activeBar?.open.toFixed(2), High: activeBar?.high.toFixed(2), Low: activeBar?.low.toFixed(2),
+    Close: activeBar?.close.toFixed(2), Volume: activeBar && volumeFormat.format(activeBar.volume),
+    Change: change?.toFixed(2), 'Change %': change !== undefined && previous.close !== 0 ? (change / previous.close * 100).toFixed(2) + '%' : undefined,
+  };
+  return <>
+    <div className="chart-data-line">
+      {options?.dataSymbol !== false && <span className="chart-panel-source">Simulated data</span>}
+      {options?.dataTimeframe !== false && <span>{timeframe}</span>}
+      {shownTime !== undefined && options?.dataDate && <span>{new Date(shownTime * 1000).toISOString().slice(0, timeframe === '5m' ? 16 : 10).replace('T', ' ')}</span>}
+      {activeBar && fields.map(([field, name]) => (options?.['data' + name] ?? appearance.showOhlc) &&
+        <span key={field}>{name[0]} {activeBar[field].toFixed(2)}</span>)}
+      {activeBar && (options?.dataVolume ?? appearance.showVolume) && <span>Vol {volumeFormat.format(activeBar.volume)}</span>}
+      {activeBar && options?.dataDollarVolume && <span>$Vol {volumeFormat.format(activeBar.close * activeBar.volume)}</span>}
+      {change !== undefined && options?.dataChange && <span>Chg {change.toFixed(2)}</span>}
+      {change !== undefined && previous.close !== 0 && options?.dataChangePct && <span>Chg {(100 * change / previous.close).toFixed(2)}%</span>}
+    </div>
+    {dataBox && dataBox.length > 0 && <dl className="chart-data-box" aria-label="Candle data">
+      {dataBox.map(({ field }) => <div key={field}><dt>{field}</dt><dd>{values[field] ?? '-'}</dd></div>)}
+    </dl>}
+  </>;
 }
 
 export default function ChartPanel({ symbol, header, settings, library, update, updateLibrary }: {
@@ -202,8 +381,9 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
   const clock = useRef<HTMLButtonElement>(null);
   const capacity = useShortcutCapacity(clock);
   const dailyBars = useMemo(() => demoBars(symbol ?? 'DEMO'), [symbol]);
-  const bars = useMemo(() => barsForTimeframe(dailyBars, settings.timeframe), [dailyBars, settings.timeframe]);
-  useChartSeries(chart, settings, bars, dailyBars);
+  const extended = settings.appearance.advanced?.session === 'Extended';
+  const bars = useMemo(() => barsForTimeframe(dailyBars, settings.timeframe, extended), [dailyBars, settings.timeframe, extended]);
+  useChartSeries(chart, settings, bars, dailyBars, symbol ?? 'DEMO');
 
   useEffect(() => {
     if (!chart) return;
@@ -295,7 +475,7 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
       </>,
     })}
     <div className="grid-panel-content">
-      <section className="chart-panel" aria-label="Interactive chart">
+      <section className="chart-panel" data-size={appearance.advanced?.displaySize} data-light={appearance.advanced?.theme === 'Light' || undefined} aria-label="Interactive chart">
         <ChartView className="chart-panel-canvas" options={CHART_OPTIONS} onChart={setChart}
           aria-label={`${symbol ?? 'DEMO'} chart with simulated data`} />
         <div className="chart-overlay">

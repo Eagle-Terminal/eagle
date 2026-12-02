@@ -119,6 +119,7 @@ export class Chart implements Host {
   private highlighted: Series | null = null
   private fontsReady = false
   private intraday = false
+  private timeLanguage: { displayTime?: (time: number) => number; clock24?: boolean } = {}
   private timeTicksCache: TimeTick[] = []
   protected cross: { x: number; y: number } | null = null
   /** crosshair vindo de `crosshairAt` (outra célula): barra e preço, reposicionados a cada desenho */
@@ -226,6 +227,15 @@ export class Chart implements Host {
   }
 
   /** Session breaks: só aparecem no intraday. */
+  private localizedTime(time: number): number {
+    return this.intraday && this.timeLanguage.displayTime ? this.timeLanguage.displayTime(time) : time
+  }
+
+  setTimeLanguage(settings: { displayTime?: (time: number) => number; clock24?: boolean }): void {
+    this.timeLanguage = settings
+    this.invalidate('all')
+  }
+
   setSessionBreaks(on: boolean): void {
     this.sessionBreaks = on
     this.invalidate('all')
@@ -809,7 +819,10 @@ export class Chart implements Host {
     this.drawWatermark()
     this.bg.css()
     const vr = ts.visibleRange()
-    this.timeTicksCache = timeTicks({ from: vr.from, to: vr.to, timeAt: (i) => this.timeAt(i), xAt: (i) => ts.indexToX(i) })
+    this.timeTicksCache = timeTicks({ from: vr.from, to: vr.to, timeAt: (i) => {
+      const time = this.timeAt(i)
+      return time === undefined ? undefined : this.localizedTime(time)
+    }, xAt: (i) => ts.indexToX(i), clock24: this.timeLanguage.clock24 })
     const dev = this.bg.device()!
     if (this.gridMode !== 'none') {
       const grid = this.gridMode === 'calendar' ? gridIndices(this.times, vr.from, vr.to, ts.spacing) : null
@@ -1016,7 +1029,7 @@ export class Chart implements Host {
         x,
         y: pane && inPlot ? y : null,
         pane: inPlot ? pane : null,
-        timeLabel: t === undefined ? '' : (this.crosshairStyle.timeLabel ?? formatCrosshairTime)(t, this.intraday),
+        timeLabel: t === undefined ? '' : (this.crosshairStyle.timeLabel ?? formatCrosshairTime)(this.localizedTime(t), this.intraday, this.timeLanguage.clock24),
         priceLabel: pane && price !== null ? pane.scale.formatValue(price) : null,
         echo: this.crossEcho !== null,
         // o preço de cada coluna da esquerda na mesma altura do cursor (observado em 07/11/2026)

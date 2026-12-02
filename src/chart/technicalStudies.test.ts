@@ -1,0 +1,52 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { barsForTimeframe, demoBars, displayChartTime } from './demoBars.ts';
+import { newIndicator, validChartSettings, DEFAULT_CHART, TIMEFRAMES } from './chartSettings.ts';
+import { calculateTechnical } from './technicalStudies.ts';
+import { TECHNICAL_STUDIES } from './technicalCatalog.ts';
+
+test('simulated intraday rolls up to the daily OHLCV and localizes the exchange time across DST', () => {
+  const daily = demoBars('EAGLE');
+  const day = daily.at(-1)!;
+  const regular = barsForTimeframe(daily, '5m').filter(bar => bar.time >= day.time);
+  assert.equal(regular.length, 78);
+  assert.equal(regular[0].open, day.open);
+  assert.equal(regular.at(-1)!.close, day.close);
+  assert.equal(Math.max(...regular.map(bar => bar.high)), day.high);
+  assert.equal(Math.min(...regular.map(bar => bar.low)), day.low);
+  assert.equal(regular.reduce((sum, bar) => sum + bar.volume, 0), day.volume);
+  assert.equal(displayChartTime(regular[0].time, 'UTC') - regular[0].time, 5 * 3600);
+  const summer = Date.parse('2026-07-07T09:30:00Z') / 1000;
+  assert.equal(displayChartTime(summer, 'UTC') - summer, 4 * 3600);
+});
+
+test('session VWAP restarts on each day and the volume profile uses the selected session', () => {
+  const daily = demoBars('EAGLE');
+  const bars = barsForTimeframe(daily, '5m', true);
+  const vwap = newIndicator('vwap', 'vwap');
+  const profile = { ...newIndicator('sessionProfile', 'profile'), study: { session: 'Market' } };
+  const study = calculateTechnical(vwap, bars, '5m');
+  assert.equal(study.lines[0].data.length, bars.length);
+  const nextSession = bars.findIndex(bar => Math.floor(bar.time / 86400) !== Math.floor(bars[0].time / 86400));
+  const first = bars[nextSession];
+  assert.ok(Math.abs(study.lines[0].data[nextSession].value - (first.high + first.low + first.close) / 3) < 1e-10);
+  const volumeStudy = calculateTechnical(profile, bars, '5m');
+  assert.ok(volumeStudy.boxes.length > 0);
+  assert.equal(volumeStudy.segments[0].from, 66 - 0.5);
+  assert.equal(calculateTechnical(profile, daily, '1D').boxes.length, 0);
+  assert.equal(validChartSettings({ ...DEFAULT_CHART, indicators: [vwap, profile] }), true);
+});
+
+test('every migrated technical study can be recalculated as chart intervals change', () => {
+  const daily = demoBars('EAGLE');
+  for (const timeframe of TIMEFRAMES) {
+    const bars = barsForTimeframe(daily, timeframe.id);
+    for (const definition of TECHNICAL_STUDIES) {
+      const indicator = newIndicator(definition.id, definition.id);
+      const output = calculateTechnical(indicator, bars, timeframe.id, daily);
+      assert.ok(output.lines.every(line => line.data.length >= bars.length), definition.name);
+      assert.ok(output.boxes.every(box => box.to > box.from && box.high >= box.low), definition.name);
+      assert.ok(output.markers.every(marker => marker.index >= 0 && marker.index < bars.length), definition.name);
+    }
+  }
+});

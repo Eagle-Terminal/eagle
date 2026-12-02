@@ -1,0 +1,132 @@
+import { CANDLE_PATTERNS, CANDLE_PATTERN_DEFAULTS } from './calc/candlePatterns.ts';
+import { MA_SOURCES, RS_BENCHMARKS } from './studySettings.ts';
+
+export type StudyField =
+  { key: string; label: string; type: 'number'; initial: number; min: number; max: number; step: number } |
+  { key: string; label: string; type: 'color'; initial: string } |
+  { key: string; label: string; type: 'select'; initial: string; options: readonly string[] } |
+  { key: string; label: string; type: 'checkbox'; initial: boolean } |
+  { key: string; label: string; type: 'date'; initial: string };
+
+type StudyDefinition = { id: string; name: string; short: string; placement: 'price' | 'panel'; intradayOnly?: boolean; fields: StudyField[] };
+export type StudyValues = Record<string, boolean | string | number>;
+
+const number = (key: string, label: string, initial: number, min = 1, max = 500, step = 1): StudyField =>
+  ({ key, label, initial, min, max, step, type: 'number' });
+const color = (key: string, label: string, initial: string): StudyField => ({ key, label, initial, type: 'color' });
+const flag = (key: string, label: string, initial = true): StudyField => ({ key, label, initial, type: 'checkbox' });
+const select = (key: string, label: string, initial: string, options: readonly string[]): StudyField => ({ key, label, initial, options, type: 'select' });
+const source = select('source', 'Price source', 'Close', MA_SOURCES);
+const index = select('benchmark', 'Benchmark', 'SPY', RS_BENCHMARKS);
+const length = (value: number) => number('length', 'Period', value);
+const blue = '#7aa8f8', gold = '#e0b669', green = '#86edaa', red = '#ff989c', gray = '#888888';
+
+export const TECHNICAL_STUDIES = [
+  { id: 'vwap', name: 'Session VWAP', short: 'VWAP', placement: 'price', intradayOnly: true, fields: [] },
+  { id: 'sessionProfile', name: 'Session Volume Profile', short: 'SVP', placement: 'price', intradayOnly: true, fields: [
+    number('rows', 'Rows', 24, 2, 80), number('area', 'Value area (%)', 70, 1, 100),
+    select('session', 'Session', 'All', ['All', 'Each', 'Pre-market', 'Market', 'Post-market']),
+    color('up', 'Up volume', green), color('down', 'Down volume', red),
+    color('poc', 'Point of control', gold), color('value', 'Value area levels', blue),
+  ]},
+  { id: 'wma', name: 'Weighted Moving Average', short: 'WMA', placement: 'price', fields: [length(20), source] },
+  { id: 'yearhl', name: '52 Week High/Low', short: '52W', placement: 'price', fields: [color('high', 'High color', green), color('low', 'Low color', red)] },
+  { id: 'rsi', name: 'Relative Strength Index', short: 'RSI', placement: 'panel', fields: [length(14), source, number('upper', 'Upper level', 70, 0, 100), number('lower', 'Lower level', 30, 0, 100)] },
+  { id: 'macd', name: 'MACD', short: 'MACD', placement: 'panel', fields: [number('fast', 'Fast EMA', 12), number('slow', 'Slow EMA', 26), number('signal', 'Signal EMA', 9), source,
+    color('signalColor', 'Signal color', gold), color('up', 'Positive histogram', green), color('down', 'Negative histogram', red)] },
+  { id: 'bb', name: 'Bollinger Bands', short: 'BB', placement: 'price', fields: [length(20), number('mult', 'Standard deviations', 2, 0.1, 10, 0.1), source,
+    color('mid', 'Basis color', gold), flag('fill', 'Fill bands')] },
+  { id: 'atr', name: 'Average True Range', short: 'ATR', placement: 'panel', fields: [length(14)] },
+  { id: 'adr', name: 'Average Daily Range %', short: 'ADR', placement: 'panel', fields: [length(20)] },
+  { id: 'stochastic', name: 'Stochastic Oscillator', short: 'STO', placement: 'panel', fields: [length(14), number('smooth', 'K smoothing', 3), number('signal', 'D period', 3),
+    color('signalColor', 'D color', gold), number('upper', 'Upper level', 80, 0, 100), number('lower', 'Lower level', 20, 0, 100)] },
+  { id: 'guppy', name: 'Guppy Multiple Moving Average', short: 'GMMA', placement: 'price', fields: [source, color('short', 'Short-term group', blue), color('long', 'Long-term group', gold), flag('badges', 'Price axis badges', false)] },
+  { id: 'roc', name: 'Rate of Change', short: 'ROC', placement: 'panel', fields: [length(9)] },
+  { id: 'keltner', name: 'Keltner Channels', short: 'KC', placement: 'price', fields: [length(20), number('atr', 'ATR period', 10), number('mult', 'ATR multiplier', 2, 0.1, 20, 0.1), source, flag('fill', 'Fill bands')] },
+  { id: 'supertrend', name: 'SuperTrend', short: 'ST', placement: 'price', fields: [length(10), number('mult', 'ATR multiplier', 3, 0.1, 20, 0.1), color('up', 'Up color', green), color('down', 'Down color', red)] },
+  { id: 'sar', name: 'Parabolic SAR', short: 'SAR', placement: 'price', fields: [number('start', 'Start', 0.02, 0.01, 1, 0.01), number('increment', 'Increment', 0.02, 0.01, 1, 0.01), number('max', 'Maximum', 0.2, 0.01, 1, 0.01)] },
+  { id: 'dmi', name: 'Directional Movement Index', short: 'DMI', placement: 'panel', fields: [length(14), number('smooth', 'ADX smoothing', 14), color('plus', '+DI color', green), color('minus', '−DI color', red)] },
+  { id: 'ichimoku', name: 'Ichimoku Cloud', short: 'ICH', placement: 'price', fields: [number('conversion', 'Conversion period', 9), number('base', 'Base period', 26),
+    number('span', 'Leading span B period', 52), number('displacement', 'Displacement', 26), number('lagging', 'Lagging period', 26), color('baseColor', 'Base color', gold),
+    color('up', 'Bullish cloud', green), color('down', 'Bearish cloud', red), flag('fill', 'Fill cloud')] },
+  { id: 'avwap', name: 'Anchored VWAP', short: 'AVW', placement: 'price', fields: [
+    { key: 'anchor', label: 'Anchor date', type: 'date', initial: '' }, number('lookback', 'Default bars back', 63), source,
+  ] },
+  { id: 'offHigh', name: 'Off 52-Week High', short: 'OFF', placement: 'panel', fields: [] },
+  { id: 'udVolume', name: 'Up/Down Volume Ratio', short: 'U/D', placement: 'panel', fields: [length(50)] },
+  { id: 'evol', name: 'Enhanced Volume', short: 'EVOL', placement: 'panel', fields: [number('average', 'Volume average period', 50), flag('previousClose', 'Color by previous close'),
+    flag('pivots', 'Pocket pivots'), number('pivotLength', 'Pocket pivot period', 10), flag('dryup', 'Dry-ups'), number('dryRatio', 'Dry-up ratio', 0.5, 0.05, 2, 0.05),
+    flag('record', 'Record volume'), flag('averageOn', 'Volume average'),
+    flag('distribution', 'Distribution bars', false), flag('accumulation', 'Accumulation bars', false),
+    flag('labelDistribution', 'Label distribution', false), flag('labelAccumulation', 'Label accumulation', false),
+    flag('labelRecords', 'Label record volume', true), flag('labelPeaks', 'Label volume peaks', false),
+    flag('smartLog', 'Logarithmic volume scale', false), flag('stats', 'Show volume statistics', false),
+    number('udLength', 'Up/down period', 50), number('dollarLength', 'Dollar volume period', 20),
+    color('distributionColor', 'Distribution color', '#7f1d1d'), color('accumulationColor', 'Accumulation color', '#14532d'),
+    color('averageColor', 'Average color', '#e040fb'), color('up', 'Up color', green), color('down', 'Down color', red),
+    color('pivot', 'Pocket pivot color', blue), color('dry', 'Dry-up color', gray), color('recordColor', 'Record volume color', gold)] },
+  { id: 'atrMultiple', name: 'ATR% Multiple from MA', short: 'ATR×', placement: 'price', fields: [number('atr', 'ATR period', 14), number('ma', 'MA period', 50),
+    number('threshold', 'Highlight threshold', 10, 0, 30, 0.5), flag('readout', 'Show table'), flag('signals', 'Show signals')] },
+  { id: 'priceLabels', name: 'Price Labels', short: 'PL', placement: 'price', fields: [length(10), flag('high', 'Show highs'), flag('low', 'Show lows'),
+    flag('change', 'Show percent change'), flag('dots', 'Dots only', false), flag('support', 'Support and resistance', false), number('maxLines', 'Maximum open lines', 5, 1, 30),
+    color('highColor', 'High color', green), color('lowColor', 'Low color', red)] },
+  { id: 'rmv', name: 'Relative Measured Volatility (approx.)', short: 'RMV', placement: 'panel', fields: [length(15), number('tight', 'Tight level', 15, 0, 100), number('volatile', 'Volatile level', 60, 0, 100)] },
+  { id: 'marketTrend', name: 'Market Trend (approx.)', short: 'MT', placement: 'price', fields: [index, length(21), select('type', 'Average', 'EMA', ['SMA', 'EMA']),
+    color('aboveRising', 'Above rising average', green), color('belowRising', 'Below rising average', gold),
+    color('aboveDeclining', 'Above declining average', blue), color('belowDeclining', 'Below declining average', red)] },
+  { id: 'marketCycle', name: 'Market Cycle (approx.)', short: 'MC', placement: 'panel', fields: [index, length(21), select('type', 'Average', 'EMA', ['SMA', 'EMA']),
+    color('up', 'Positive color', green), color('down', 'Negative color', red), flag('background', 'Show background', false)] },
+  { id: 'trendTemplate', name: 'Trend Template (approx.)', short: 'TT', placement: 'price', fields: [flag('table', 'Show table'),
+    select('position', 'Table position', 'top-right', ['top-left', 'top-right', 'bottom-left', 'bottom-right'])] },
+  { id: 'candlePatterns', name: 'Candle Patterns', short: 'PAT', placement: 'price', fields: [
+    flag('requireTrend', 'Require prior trend', CANDLE_PATTERN_DEFAULTS.requireTrend),
+    flag('extraShapes', 'Spinning tops and marubozu', CANDLE_PATTERN_DEFAULTS.extraShapes),
+    number('dojiSize', 'Doji size', CANDLE_PATTERN_DEFAULTS.dojiSize, 0, 1, 0.01),
+    number('trendLookback', 'Trend lookback', CANDLE_PATTERN_DEFAULTS.trendLookback),
+    number('minTrendMove', 'Minimum move (%)', CANDLE_PATTERN_DEFAULTS.minTrendMove, 0, 100, 0.1),
+    number('maxPatterns', 'Maximum labels (0 = all)', 0, 0, 1000), color('up', 'Bullish color', green),
+    color('down', 'Bearish color', red), color('neutral', 'Neutral color', gray),
+    ...Object.entries(CANDLE_PATTERNS).map(([key, [name]]) => flag(key, name)),
+  ]},
+  { id: 'breakouts', name: '4% Breakouts', short: '4%', placement: 'price', fields: [flag('colorBars', 'Color price bars'), color('up', 'Breakout color', green), color('down', 'Breakdown color', red)] },
+  { id: 'navigator', name: 'Market Navigator (approx.)', short: 'NAV', placement: 'price', fields: [
+    select('mode', 'Signal mode', 'Combined', ['Combined', 'Individual Signals']), number('buyCount', 'Buy signal threshold', 3, 1, 10),
+    number('sellCount', 'Sell signal threshold', 3, 1, 10), flag('buy', 'Show buy markers'), flag('sell', 'Show sell markers'),
+    color('buyColor', 'Buy color', green), color('sellColor', 'Sell color', red),
+    ...(['buy', 'sell'] as const).flatMap(side => Array.from({ length: 10 }, (_, i) => flag(side + (i + 1), `${side === 'buy' ? 'Buy' : 'Sell'} condition ${i + 1}`))),
+  ]},
+  { id: 'basePivots', name: 'Base Pivots (approx.)', short: 'BASE', placement: 'price', fields: [
+    number('lookback', 'Lookback', 15), number('maxPivots', 'Maximum pivots (0 = all)', 0, 0, 100),
+    number('merge', 'Merge (%)', 3, 0, 50, 0.1), select('mode', 'Breakout mode', 'Percent', ['Percent', 'ADR']),
+    number('breakout', 'Breakout (%)', 2, 0.1, 50, 0.1), number('adr', 'ADR period', 20), number('mult', 'ADR multiplier', 1, 0.1, 20, 0.1),
+    flag('price', 'Show price level'), flag('stats', 'Show pivot statistics'), select('style', 'Line style', 'dotted', ['solid', 'dashed', 'dotted']),
+  ]},
+  { id: 'rmvPivots', name: 'RMV Pivots (approx.)', short: 'RMVP', placement: 'price', fields: [
+    number('lookback', 'RMV lookback', 15, 1, 150), number('tight', 'Tight level', 10, 0, 100, 0.1), number('maxPivots', 'Maximum pivots (0 = all)', 2, 0, 100),
+    number('merge', 'Merge (%)', 0.3, 0, 50, 0.1), select('mode', 'Breakout mode', 'ADR', ['Percent', 'ADR']),
+    number('breakout', 'Breakout (%)', 2, 0.1, 50, 0.1), number('adr', 'ADR period', 20), number('mult', 'ADR multiplier', 1.5, 0.1, 20, 0.1),
+    flag('price', 'Show price level', false), select('style', 'Line style', 'solid', ['solid', 'dashed', 'dotted']),
+  ]},
+] as const satisfies readonly StudyDefinition[];
+
+export type TechnicalStudyId = typeof TECHNICAL_STUDIES[number]['id'];
+export const technicalDefinition = (id: string): StudyDefinition | undefined => TECHNICAL_STUDIES.find(item => item.id === id);
+
+export function validTechnicalValues(kind: string, values: StudyValues | undefined) {
+  const definition = technicalDefinition(kind);
+  if (!definition) return values === undefined;
+  if (values === undefined) return true;
+  if (Array.isArray(values) || typeof values !== 'object') return false;
+  return !!values && Object.entries(values).every(([key, value]) => {
+    const field = definition.fields.find(item => item.key === key);
+    if (!field) return false;
+    switch (field.type) {
+      case 'number': return typeof value === 'number' && Number.isFinite(value) && value >= field.min && value <= field.max &&
+        (field.step !== 1 || Number.isInteger(value));
+      case 'color': return typeof value === 'string' && /^#[\da-f]{6}$/i.test(value);
+      case 'select': return typeof value === 'string' && field.options.includes(value);
+      case 'checkbox': return typeof value === 'boolean';
+      case 'date': return typeof value === 'string' && (value === '' || /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)));
+    }
+  });
+}

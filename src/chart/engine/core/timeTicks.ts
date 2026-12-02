@@ -34,6 +34,7 @@ export interface TimeTickInput {
   timeAt: (i: number) => number | undefined
   xAt: (i: number) => number
   minDistance?: number
+  clock24?: boolean
 }
 
 export function tickWeight(prev: number | undefined, t: number): number {
@@ -53,12 +54,12 @@ export function tickWeight(prev: number | undefined, t: number): number {
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
-export function tickLabel(t: number, weight: number): string {
+export function tickLabel(t: number, weight: number, clock24 = false): string {
   const d = new Date(t * 1000)
   if (weight === Weight.Year) return String(d.getUTCFullYear())
   if (weight === Weight.Month) return MONTHS[d.getUTCMonth()]
   if (weight === Weight.Day) return String(d.getUTCDate())
-  return clock(d, false)
+  return clock24 ? `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}` : clock(d, false)
 }
 
 /** 12 h: "3pm" na hora cheia e "2:10" com minutos (eixo); "5:50 PM" no crosshair. */
@@ -70,7 +71,7 @@ function clock(d: Date, crosshair: boolean): string {
   return m === 0 ? `${h12}${h < 12 ? 'am' : 'pm'}` : `${h12}:${pad(m)}`
 }
 
-export function timeTicks({ from, to, timeAt, xAt, minDistance = TICK_MIN_DISTANCE }: TimeTickInput): TimeTick[] {
+export function timeTicks({ from, to, timeAt, xAt, minDistance = TICK_MIN_DISTANCE, clock24 = false }: TimeTickInput): TimeTick[] {
   const cands: { index: number; x: number; t: number; weight: number }[] = []
   let prev = timeAt(from - 1)
   for (let i = from; i <= to; i++) {
@@ -104,17 +105,17 @@ export function timeTicks({ from, to, timeAt, xAt, minDistance = TICK_MIN_DISTAN
   for (const [w, n] of count) if (n > best || (n === best && w < dominant)) [dominant, best] = [w, n]
   return picked
     .sort((a, b) => a.x - b.x)
-    .map((p) => ({ index: p.index, x: p.x, label: tickLabel(p.t, p.weight), weight: p.weight, bold: level(p.weight) > dominant }))
+    .map((p) => ({ index: p.index, x: p.x, label: tickLabel(p.t, p.weight, clock24), weight: p.weight, bold: level(p.weight) > dominant }))
 }
 
 /**
  * "Mon, Jul 6, 2026" no diário; no intraday "Tue, Oct 27 5:50 PM", sem o ano (medido no original; só
  * visto com datas do ano corrente).
  */
-export function formatCrosshairTime(t: number, intraday: boolean): string {
+export function formatCrosshairTime(t: number, intraday: boolean, clock24 = false): string {
   const d = new Date(t * 1000)
   const day = `${WEEKDAYS[d.getUTCDay()]}, ${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`
-  return intraday ? `${day} ${clock(d, true)}` : `${day}, ${d.getUTCFullYear()}`
+  return intraday ? `${day} ${(clock24 ? `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}` : clock(d, true))}` : `${day}, ${d.getUTCFullYear()}`
 }
 
 /**
