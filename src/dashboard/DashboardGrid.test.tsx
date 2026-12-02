@@ -1370,6 +1370,9 @@ describe('painéis de Markets', () => {
     await click(keylessButton('Results table', customize));
     await click(keylessButton('Annual', customize));
     assert.ok(byLabel('Annual results', metrics));
+    await click(keylessButton('Quarter', customize));
+    assert.equal(byLabel('Quarterly results', metrics).querySelectorAll('tbody tr').length, 9);
+    assert.equal(byLabel('Annual results', metrics).querySelectorAll('tbody tr').length, 7);
     await click(byLabel('Metrics selection options', customize));
     await click(keylessButton('Add separator', metrics.querySelector('[role="menu"][aria-label="Metrics selection options"]')!));
     assert.equal(metrics.querySelectorAll('hr.metric-divider').length, 2);
@@ -1378,6 +1381,11 @@ describe('painéis de Markets', () => {
     setBox(line, 100, 14);
     setBox(metrics.querySelector('.market-metrics')!, 300, 240);
     const resize = byLabel('Resize metric separator', metrics);
+    setBox(metrics.querySelector('.market-metrics-scroll')!, 1000, 240);
+    await pointer(resize, 'pointerdown', 98, 7);
+    await pointer(resize, 'pointermove', 1200, 7);
+    assert.equal(line.style.getPropertyValue('--metric-divider-length'), '1000px');
+    await pointer(resize, 'pointercancel', 1200, 7);
     await pointer(resize, 'pointerdown', 98, 7);
     await pointer(resize, 'pointermove', 178, 7);
     assert.equal(line.style.getPropertyValue('--metric-divider-length'), '180px');
@@ -1405,6 +1413,7 @@ describe('painéis de Markets', () => {
     await render(<App />);
     const restored = byLabel('Metrics', byLabel('Panels for Markets'));
     assert.ok(byLabel('Annual results', restored));
+    assert.ok(byLabel('Quarterly results', restored));
     assert.deepEqual([...restored.querySelectorAll('.market-metrics dt')].map(item => item.textContent), ['Composite Rating']);
     const restoredLine = byLabel('Metric separator', restored) as HTMLElement;
     assert.equal(restoredLine.style.getPropertyValue('--metric-divider-length'), '392px');
@@ -1413,6 +1422,11 @@ describe('painéis de Markets', () => {
     await click(keylessButton('Delete separator', byLabel('Metric separator actions', restored)));
     assert.equal(restored.querySelectorAll('hr.metric-divider').length, 1);
     await click(keylessButton('Customize', restored));
+    const restoredCustomize = byLabel('Customize Metrics', restored);
+    await click(keylessButton('Results table', restoredCustomize));
+    await click(keylessButton('Quarter', restoredCustomize));
+    assert.equal(allByLabel('Quarterly results', restored).length, 0);
+    assert.ok(byLabel('Annual results', restored));
     const restoredProfiles = byLabel('Metrics templates', restored);
     assert.equal(byLabel('Unpin Deep research', restoredProfiles).getAttribute('aria-pressed'), 'true');
     await click(byLabel('Options for Deep research', restoredProfiles));
@@ -1656,7 +1670,6 @@ describe('painéis de Markets', () => {
     await click(keylessButton('Results table', results));
     await click(keylessButton('Annual', results));
     assert.equal(byLabel('Annual results', fundamentals).querySelectorAll('tbody tr').length, 7);
-    await click(keylessButton('Quarter', results));
     const quarterlyResults = byLabel('Quarterly results', fundamentals);
     const quarters = [...quarterlyResults.querySelectorAll('tbody tr')];
     assert.equal(quarters.length, 9);

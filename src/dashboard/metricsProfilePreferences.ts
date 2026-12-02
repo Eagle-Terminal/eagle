@@ -5,12 +5,19 @@ export type AssetClass = typeof assetClasses[number];
 
 export const METRICS_PROFILE_LIMIT = 30;
 export const METRIC_COLUMN_LIMIT = 8;
+export const METRIC_RESULT_TABLES = ['Quarterly results', 'Annual results'] as const;
+export type MetricResultTable = typeof METRIC_RESULT_TABLES[number];
+
+export function isMetricResultTable(label: string): label is MetricResultTable {
+  return METRIC_RESULT_TABLES.some(table => table === label);
+}
 export const METRIC_COLUMN_ROW_LIMIT = 60;
 export const METRICS_PROFILE_NAME_LIMIT = 80;
 export type MetricDividerStyle = { orientation: 'horizontal' | 'vertical'; length: number; unit?: 'px'; thickness?: number };
 export type MetricsPreferences = {
   hiddenFundamentals?: string[];
   metricsAnnual?: boolean;
+  metricsResultTables?: MetricResultTable[];
   closedMetricGroups?: string[];
   metricLayout?: string[][];
   metricDividerStyles?: Record<string, MetricDividerStyle>;
@@ -47,6 +54,12 @@ export function changeMetricsPreferences(data: MarketData, id: string | undefine
   return { ...data, metricsProfiles: data.metricsProfiles?.map(profile => profile.id === id ? { ...profile, ...change(profile) } : profile) };
 }
 
+export function activeMetricResultTables(preferences: MetricsPreferences): readonly MetricResultTable[] {
+  if (preferences.metricsResultTables) return preferences.metricsResultTables;
+  if (preferences.hiddenFundamentals?.some(label => label === 'Quarterly results' || label === 'Resultados trimestrais')) return [];
+  return [preferences.metricsAnnual ? 'Annual results' : 'Quarterly results'];
+}
+
 export function canCreateMetricsProfile(name: string, profiles: readonly MetricsProfile[]) {
   const key = name.trim().toLowerCase();
   return !!key && key !== 'default' && name.trim().length <= METRICS_PROFILE_NAME_LIMIT &&
@@ -54,7 +67,7 @@ export function canCreateMetricsProfile(name: string, profiles: readonly Metrics
 }
 
 export function validMetricsPreferences(preferences: MetricsPreferences) {
-  const { closedMetricGroups, hiddenFundamentals, metricsAnnual, metricLayout, metricDividerStyles } = preferences;
+  const { closedMetricGroups, hiddenFundamentals, metricsAnnual, metricsResultTables, metricLayout, metricDividerStyles } = preferences;
   return (closedMetricGroups === undefined || Array.isArray(closedMetricGroups) && closedMetricGroups.length <= 5 &&
       closedMetricGroups.every(group => typeof group === 'string')) &&
     (hiddenFundamentals === undefined || Array.isArray(hiddenFundamentals) && hiddenFundamentals.length <= 30 &&
@@ -68,7 +81,10 @@ export function validMetricsPreferences(preferences: MetricsPreferences) {
         style && (style.orientation === 'horizontal' || style.orientation === 'vertical') &&
         (style.unit === undefined || style.unit === 'px') && Number.isSafeInteger(style.length) && style.length >= 10 &&
         (style.thickness === undefined || Number.isInteger(style.thickness) && style.thickness >= 1 && style.thickness <= 8))) &&
-    (metricsAnnual === undefined || typeof metricsAnnual === 'boolean');
+    (metricsAnnual === undefined || typeof metricsAnnual === 'boolean') &&
+    (metricsResultTables === undefined || Array.isArray(metricsResultTables) &&
+      metricsResultTables.length <= METRIC_RESULT_TABLES.length && metricsResultTables.every(isMetricResultTable) &&
+      new Set(metricsResultTables).size === metricsResultTables.length);
 }
 
 export function validMetricsProfiles(profiles: MetricsProfile[] | undefined, activeId: string | undefined) {

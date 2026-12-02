@@ -7,8 +7,8 @@ import { SeparatorActions } from './SeparatorActions.tsx';
 
 type Resize = { mode: 'length' | 'thickness'; pointerId: number; pointerStart: number; value: number; scale: number; min: number; max: number };
 
-export function MetricSeparator({ style, columnsAhead, save, remove }: {
-  style?: MetricDividerStyle; columnsAhead: number; save: (style: MetricDividerStyle) => Promise<boolean>; remove: () => void;
+export function MetricSeparator({ style, column, lastColumn, save, remove }: {
+  style?: MetricDividerStyle; column: number; lastColumn: boolean; save: (style: MetricDividerStyle) => Promise<boolean>; remove: () => void;
 }) {
   const line = useRef<HTMLDivElement>(null);
   const resize = useRef<Resize>(null);
@@ -24,11 +24,13 @@ export function MetricSeparator({ style, columnsAhead, save, remove }: {
     const displayedLength = vertical ? bounds.height : bounds.width;
     const layoutLength = vertical ? element.offsetHeight : element.offsetWidth;
     const scale = displayedLength && layoutLength ? displayedLength / layoutLength : 1;
-    const panelWidth = element.closest('.market-metrics')?.getBoundingClientRect().right ?? 0;
+    const gridRight = element.closest('.market-metrics')?.getBoundingClientRect().right ?? 0;
+    const viewportRight = element.closest('.market-metrics-scroll')?.getBoundingClientRect().right ?? 0;
+    const rightEdge = Math.max(gridRight, viewportRight);
     return {
       scale,
       length: Math.round(displayedLength / scale) || style?.length || 65,
-      limit: vertical || panelWidth <= bounds.left ? Infinity : Math.max(10, Math.floor((panelWidth - bounds.left) / scale)),
+      limit: vertical || rightEdge <= bounds.left ? Infinity : Math.max(10, Math.floor((rightEdge - bounds.left) / scale)),
     };
   }
 
@@ -97,8 +99,8 @@ export function MetricSeparator({ style, columnsAhead, save, remove }: {
   }
 
   return <>
-    <div ref={line} className="metric-separator" data-orientation={orientation} data-last-column={columnsAhead === 1 || undefined}
-      tabIndex={0} aria-label="Metric separator" style={{ '--metric-divider-length': length, '--metric-divider-columns': columnsAhead,
+    <div ref={line} className="metric-separator" data-orientation={orientation} data-last-column={lastColumn || undefined}
+      tabIndex={0} aria-label="Metric separator" style={{ '--metric-divider-length': length, '--metric-divider-column': column,
         '--metric-divider-thickness': (preview?.mode === 'thickness' ? preview.value : thickness) + 'px' } as CSSProperties}
       {...contextMenuHandlers<HTMLDivElement>(setMenu)}>
       <hr className="metric-divider" aria-orientation={orientation} />

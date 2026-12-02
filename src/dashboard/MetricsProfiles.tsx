@@ -23,7 +23,7 @@ export function MetricsProfiles({ data, update, metricLabels, selected, symbol, 
     const saved = await update(current => {
       const profiles = current.metricsProfiles ?? [];
       if (!canCreateMetricsProfile(profileName, profiles)) return current;
-      const profile = { id: profileId, name: profileName, hiddenFundamentals: [...metricLabels] };
+      const profile = { id: profileId, name: profileName, hiddenFundamentals: [...metricLabels], metricsResultTables: [] };
       return { ...current, metricsProfiles: [...profiles, profile], activeMetricsProfile: profileId };
     });
     if (saved) {

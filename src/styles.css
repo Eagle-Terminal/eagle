@@ -207,7 +207,10 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-template-form input { width: 100%; min-width: 0; min-height: 24px; padding: 4px 6px; border: 1px solid var(--line); background: var(--surface-raised, #111); color: inherit; font: inherit; }
 .action-menu .market-template-form button { width: auto; }
 .metric-result-options { padding-inline-start: 8px; }
+.action-menu .metric-result-options button[aria-checked='true'] { color: var(--gold); }
+.action-menu .metric-result-options button[aria-checked='true']::after { content: none; }
 .market-quarterly { width: min(100%, var(--results-width)); border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.market-quarterly + .market-quarterly { margin-top: 6px; }
 .market-quarterly th, .market-quarterly td { padding: 1px 3px; text-align: right; white-space: nowrap; }
 .market-quarterly th:first-child, .market-quarterly td:first-child { text-align: left; }
 .market-quarterly th { color: var(--muted); border-bottom: 1px solid #313131; text-transform: uppercase; font-size: 9px; }
@@ -220,9 +223,10 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-metrics {
   --metric-column-gap: 8px;
   --metric-column-width: calc((var(--results-width) - var(--metric-column-gap)) / 2);
+  --metric-row-padding: 3px;
+  container-type: inline-size;
   display: grid;
-  grid-template-columns: repeat(var(--metric-columns), minmax(0, 1fr));
-  max-width: calc(var(--metric-columns) * var(--metric-column-width) + (var(--metric-columns) - 1) * var(--metric-column-gap));
+  grid-template-columns: repeat(var(--metric-columns), minmax(0, var(--metric-column-width)));
   gap: var(--metric-column-gap);
   margin-top: 4px;
 }
@@ -231,7 +235,8 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-fundamentals > .metric-divider { width: min(100%, var(--results-width)); margin-top: 4px; }
 .market-metrics .metric-divider-row { position: relative; align-items: center; min-height: 14px; gap: 4px; background: transparent; }
 .metric-separator { position: relative; z-index: 1; flex: none; width: var(--metric-divider-length); height: 14px; display: grid; align-items: center;
-  max-width: calc((100% + 8px) * var(--metric-divider-columns) - 8px); }
+  /* 100% is the row's content width. Include the padding and gap to locate its column within the full grid. */
+  max-width: calc(100cqw - (100% + 2 * var(--metric-row-padding) + var(--metric-column-gap)) * var(--metric-divider-column) - var(--metric-row-padding)); }
 .metric-separator .metric-divider { width: 100%; border-top-width: var(--metric-divider-thickness, 1px); }
 .metric-separator[data-orientation='vertical'] { position: absolute; inset: 0 -11px auto auto; width: 14px; height: var(--metric-divider-length); justify-items: center; }
 .metric-separator[data-orientation='vertical'][data-last-column] { inset-inline: -11px auto; }
@@ -247,7 +252,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-metrics [data-watch-drop='after'] { box-shadow: inset 0 -2px var(--gold); }
 .metric-drop-target { display: block; min-height: 34px; padding: 4px; border: 1px dashed var(--gold); color: var(--muted); }
 .market-metrics dl { margin: 0 0 6px; }
-.market-metrics dl > div { display: flex; gap: 4px; justify-content: space-between; padding: 1px 3px; }
+.market-metrics dl > div { display: flex; gap: 4px; justify-content: space-between; padding: 1px var(--metric-row-padding); }
 .market-metrics dt { min-width: 0; overflow: hidden; color: var(--muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .market-metrics dd { flex: none; font-size: 10px; margin: 0; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
 

@@ -9,8 +9,9 @@ import type { CompanyData, MarketData, UpdateMarket } from './marketData.ts';
 import { previewFundamentals, previewQuarters, previewStock } from './marketPreview.ts';
 import { filterMetricGroups, METRIC_GROUPS, MetricGroup } from './MetricGroups.tsx';
 import { MetricsProfiles } from './MetricsProfiles.tsx';
-import { activeMetricsTemplate, changeMetricsPreferences, METRIC_COLUMN_LIMIT, METRIC_COLUMN_ROW_LIMIT, METRICS_PROFILE_LIMIT, metricsPreferences } from './metricsProfilePreferences.ts';
-import type { MetricsPreferences } from './metricsProfilePreferences.ts';
+import { activeMetricResultTables, activeMetricsTemplate, changeMetricsPreferences, isMetricResultTable,
+  METRIC_COLUMN_LIMIT, METRIC_COLUMN_ROW_LIMIT, METRIC_RESULT_TABLES, METRICS_PROFILE_LIMIT, metricsPreferences } from './metricsProfilePreferences.ts';
+import type { MetricResultTable, MetricsPreferences } from './metricsProfilePreferences.ts';
 import { PickerHeader } from './PickerHeader.tsx';
 import { normalizeSearch } from './SearchField.tsx';
 
@@ -20,7 +21,7 @@ const metrics = [
   ['EPS Growth Rate', 'Earnings Surprise', 'Earnings Stability', 'Sales Growth Rate', 'PreTax Margin', 'Return on Equity',
     'Cash Flow', 'Debt', 'R&D', 'P/E', 'Forward P/E', 'Price Sales', 'Mutual Fund %', 'Short Interest'],
 ];
-const resultsLabel = 'Quarterly results';
+const resultTableNames = { 'Quarterly results': 'Quarter', 'Annual results': 'Annual' } as const;
 const instanceLabel = (id: string) => id.startsWith('metric:') ? id.slice(7, id.lastIndexOf(':')) : id;
 
 function savedLayout({ metricLayout }: MetricsPreferences) {
@@ -37,9 +38,8 @@ function addMetric(layout: string[][], id: string) {
   if (!column && layout.length < METRIC_COLUMN_LIMIT) layout.push(column = []);
   column?.push(id);
 }
-const metricLabel = (label: string) => label === 'Resultados trimestrais' ? resultsLabel : label;
-const groupFields = [[resultsLabel], metrics[0].slice(0, 8), metrics[0].slice(8), metrics[1].slice(0, 7), metrics[1].slice(7)];
-const allMetricLabels = groupFields.flat();
+const groupFields = [METRIC_RESULT_TABLES, metrics[0].slice(0, 8), metrics[0].slice(8), metrics[1].slice(0, 7), metrics[1].slice(7)];
+const allMetricLabels = metrics.flat();
 const metricGroups = METRIC_GROUPS.map((name, index) => ({ name, fields: groupFields[index] }));
 const number = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const growth = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1, signDisplay: 'exceptZero' });
@@ -57,7 +57,9 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
   const [options, setOptions] = useState<HTMLButtonElement>();
   const [templateEditor, setTemplateEditor] = useState<'create' | 'class'>();
   const drag = useWatchDrag();
-  const { metricLayout, metricDividerStyles, hiddenFundamentals = [], closedMetricGroups = [], metricsAnnual: annual = false } = metricsPreferences(data, selected);
+  const preferences = metricsPreferences(data, selected);
+  const { metricLayout, metricDividerStyles, hiddenFundamentals = [], closedMetricGroups = [] } = preferences;
+  const resultTables = activeMetricResultTables(preferences);
   const company = symbol ? data.companies?.[symbol] : undefined;
   function chooseTemplate(id?: string) {
     setManualTemplate({ symbol, id });
@@ -72,33 +74,42 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
   const [customize, setCustomize] = useState<{ anchor: HTMLButtonElement; maxHeight: number } | null>(null);
   const [query, setQuery] = useState('');
   const search = normalizeSearch(query);
-  const hiddenFields = hiddenFundamentals.map(metricLabel);
   const [resultsOpen, setResultsOpen] = useState(false);
   const [metricMenu, setMetricMenu] = useState<(MenuAnchor<HTMLDivElement> & { id: string })>();
-  const lastYear = new Date().getFullYear() - 1;
-  const annually = Array.from({ length: 7 }, (_, index) => ({ period: String(lastYear - index), epsChange: 13 - index, salesChange: 9 - index }));
   const stock = previewStock(symbol);
   const values = stock ? previewFundamentals(stock) : undefined;
   const metricValues = new Map(metrics.flatMap((column, side) => column.map((label, index) => [label, values?.[side][index]] as const)));
   const layout = savedLayout({ metricLayout });
-  const visibleLayout = layout.map(column => column.filter(id => !hiddenFields.includes(instanceLabel(id))));
+  const visibleLayout = layout.map(column => column.filter(id => !hiddenFundamentals.includes(instanceLabel(id))));
   const canAddColumn = !!drag.source && layout.length < METRIC_COLUMN_LIMIT;
   const displayedColumns = canAddColumn ? [...visibleLayout, []] : visibleLayout;
-  const showResults = !hiddenFields.includes(resultsLabel);
   const showMetrics = visibleLayout.some(column => column.length > 0);
 
-  function addOrShow(labels: Iterable<string>, repeat = false) {
+  function toggleResultTable(table: MetricResultTable) {
+    void editPreferences(current => {
+      const saved = activeMetricResultTables(current);
+      return { metricsResultTables: saved.includes(table) ? saved.filter(item => item !== table) : [...saved, table] };
+    });
+  }
+
+  function updateVisibility(labels: Iterable<string>, show: boolean, repeat = false) {
     void editPreferences(current => {
       const next = savedLayout(current);
-      const hidden = new Set((current.hiddenFundamentals ?? []).map(metricLabel));
+      const tables = new Set(activeMetricResultTables(current));
+      const hidden = new Set(current.hiddenFundamentals);
       const placed = new Set(next.flat().map(instanceLabel));
       for (const label of labels) {
-        const wasHidden = hidden.delete(label);
-        if (label !== resultsLabel && (!placed.has(label) || repeat && !wasHidden)) {
-          addMetric(next, `metric:${label}:${crypto.randomUUID()}`);
+        if (isMetricResultTable(label)) {
+          if (show) tables.add(label);
+          else tables.delete(label);
+        } else if (show) {
+          const wasHidden = hidden.delete(label);
+          if (!placed.has(label) || repeat && !wasHidden) addMetric(next, `metric:${label}:${crypto.randomUUID()}`);
+        } else {
+          hidden.add(label);
         }
       }
-      return { metricLayout: next, hiddenFundamentals: [...hidden] };
+      return { metricLayout: next, hiddenFundamentals: [...hidden], metricsResultTables: [...tables] };
     });
   }
 
@@ -124,7 +135,7 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
   }
   const shownGroups = filterMetricGroups(metricGroups, (label, group) =>
     normalizeSearch(group).includes(search) ||
-    normalizeSearch(label === resultsLabel ? 'Results table ' + label : label).includes(search));
+    normalizeSearch(isMetricResultTable(label) ? `Results table ${label} ${resultTableNames[label]}` : label).includes(search));
   return <div className="market-fundamentals">
     <div className="fundamentals-tools">
       <button type="button" className="folder-link" aria-haspopup="menu" aria-expanded={Boolean(customize)}
@@ -164,10 +175,7 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
       </ActionMenu>}
       {selection.active && <BulkActions count={selection.ids.size} onExit={selection.exit} actions={(['Show', 'Hide'] as const).map(label => ({
         label, run: () => {
-          if (label === 'Show') addOrShow(selection.ids);
-          else void editPreferences(current => ({
-            hiddenFundamentals: [...new Set([...(current.hiddenFundamentals ?? []).map(metricLabel), ...selection.ids])],
-          }));
+          updateVisibility(selection.ids, label === 'Show');
           selection.exit();
         },
       }))} />}
@@ -183,42 +191,24 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
             return { closedMetricGroups: saved.includes(name) ? saved.filter(group => group !== name) : [...saved, name] };
           });
         }}>
-          {fields.map(label => selection.active ? <button key={label} type="button" role="menuitemcheckbox" aria-checked={selection.ids.has(label)}
-            tabIndex={-1} onClick={() => selection.toggle(label)}>{label === resultsLabel ? 'Results table' : label}</button> : label === resultsLabel
-            ? <button key={label} type="button" role="menuitem" tabIndex={-1} aria-expanded={resultsOpen}
-                onClick={() => setResultsOpen(open => !open)}>Results table</button>
-            : <button key={label} type="button" role="menuitem"
-                tabIndex={-1} onClick={() => addOrShow([label], true)}>{label}</button>)}
-          {!selection.active && resultsOpen && fields.includes(resultsLabel) && <div className="metric-result-options">
-            {[false, true].map(yearly => <button key={String(yearly)} type="button" role="menuitemradio" tabIndex={-1}
-              aria-checked={!hiddenFields.includes(resultsLabel) && annual === yearly} onClick={() => void editPreferences(current => ({
-                metricsAnnual: yearly,
-                hiddenFundamentals: current.hiddenFundamentals?.map(metricLabel).filter(label => label !== resultsLabel),
-              }))}>{yearly ? 'Annual' : 'Quarter'}</button>)}
-            {!hiddenFields.includes(resultsLabel) && <button type="button" role="menuitem" tabIndex={-1}
-              onClick={() => void editPreferences(current => ({
-                hiddenFundamentals: [...new Set([...(current.hiddenFundamentals ?? []).map(metricLabel), resultsLabel])],
-              }))}>Hide results table</button>}
-          </div>}
+          {selection.active ? fields.map(label => <button key={label} type="button" role="menuitemcheckbox"
+            aria-checked={selection.ids.has(label)} tabIndex={-1} onClick={() => selection.toggle(label)}>{label}</button>)
+            : name === 'Results' ? <>
+              {!search && <button type="button" role="menuitem" tabIndex={-1} aria-expanded={resultsOpen}
+                onClick={() => setResultsOpen(open => !open)}>Results table</button>}
+              {(search || resultsOpen) && <div className="metric-result-options">
+                {fields.filter(isMetricResultTable).map(table => <button key={table} type="button" role="menuitemcheckbox" tabIndex={-1}
+                  aria-checked={resultTables.includes(table)} onClick={() => toggleResultTable(table)}>{resultTableNames[table]}</button>)}
+              </div>}
+            </> : fields.map(label => <button key={label} type="button" role="menuitem" tabIndex={-1}
+              onClick={() => updateVisibility([label], true, true)}>{label}</button>)}
         </MetricGroup>;
       })}
     </ActionMenu>}
-    {showResults && <table className="market-quarterly" aria-label={annual ? 'Annual results' : resultsLabel}>
-      <thead><tr>{[annual ? 'Year' : 'Quarter', 'EPS', '% Chg', 'Sales (B)', '% Chg'].map((label, index) => <th key={index} scope="col">{label}</th>)}</tr></thead>
-      <tbody>{(annual ? annually : previewQuarters).map(({ period, epsChange, salesChange, ...result }, index) => {
-        const estimated = 'estimated' in result && result.estimated === true;
-        const factor = annual ? 4 : 1;
-        return <tr key={period} data-estimated={estimated || undefined}>
-          <td>{stock || annual ? period : '—'}{estimated && <> <abbr title="Estimate">E</abbr></>}</td>
-          <td>{stock ? number.format((stock.rating / 30 - index * 0.16) * factor) : '—'}</td>
-          <GrowthCell change={stock ? epsChange : undefined} />
-          <td>{stock ? number.format((4.5 - index * 0.18) * factor) : '—'}</td>
-          <GrowthCell change={stock ? salesChange : undefined} />
-        </tr>;
-      })}</tbody>
-    </table>}
+    {METRIC_RESULT_TABLES.filter(table => resultTables.includes(table)).map(table =>
+      <ResultsTable key={table} table={table} stock={stock} />)}
     {showMetrics && <>
-      {showResults && <hr className="metric-divider" />}
+      {resultTables.length > 0 && <hr className="metric-divider" />}
       <div className="market-metrics-scroll">
         <div className="market-metrics" style={{ '--metric-columns': displayedColumns.length } as CSSProperties}>
           {displayedColumns.map((column, side) => <dl key={side}
@@ -231,7 +221,7 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
                 {...drag.drag('column', id)}
                 {...drag.drop(id, source => source.kind === 'column' && source.id !== id,
                   (source, position) => moveMetric(source.id, side, id, position === 'after'))}>
-                {divider ? <MetricSeparator style={metricDividerStyles?.[id]} columnsAhead={layout.length - side}
+                {divider ? <MetricSeparator style={metricDividerStyles?.[id]} column={side} lastColumn={side === layout.length - 1}
                   save={style => editPreferences(current => ({
                     metricDividerStyles: { ...current.metricDividerStyles, [id]: style },
                   }))}
@@ -251,6 +241,28 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
       }}>Remove metric</button>
     </ActionMenu>}
   </div>;
+}
+
+function ResultsTable({ table, stock }: { table: MetricResultTable; stock: ReturnType<typeof previewStock> }) {
+  const annual = table === 'Annual results';
+  const lastYear = new Date().getFullYear() - 1;
+  const rows = annual
+    ? Array.from({ length: 7 }, (_, index) => ({ period: String(lastYear - index), epsChange: 13 - index, salesChange: 9 - index }))
+    : previewQuarters;
+  const factor = annual ? 4 : 1;
+  return <table className="market-quarterly" aria-label={table}>
+    <thead><tr>{[annual ? 'Year' : 'Quarter', 'EPS', '% Chg', 'Sales (B)', '% Chg'].map((label, index) => <th key={index} scope="col">{label}</th>)}</tr></thead>
+    <tbody>{rows.map(({ period, epsChange, salesChange, ...result }, index) => {
+      const estimated = 'estimated' in result && result.estimated === true;
+      return <tr key={period} data-estimated={estimated || undefined}>
+        <td>{stock || annual ? period : '—'}{estimated && <> <abbr title="Estimate">E</abbr></>}</td>
+        <td>{stock ? number.format((stock.rating / 30 - index * 0.16) * factor) : '—'}</td>
+        <GrowthCell change={stock ? epsChange : undefined} />
+        <td>{stock ? number.format((4.5 - index * 0.18) * factor) : '—'}</td>
+        <GrowthCell change={stock ? salesChange : undefined} />
+      </tr>;
+    })}</tbody>
+  </table>;
 }
 
 const profileTabs = ['History', 'No. of Funds', 'Partnerships'] as const;
