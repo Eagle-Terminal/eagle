@@ -126,7 +126,8 @@ export function renderDrawing(ctx: CanvasRenderingContext2D, d: Drawing, sh: Sha
 export function drawTimeBadge(ctx: CanvasRenderingContext2D, x: number, top: number, text: string, color: string, family: string): void {
   ctx.font = font(500, 12, family)
   const w = ctx.measureText(text).width + 2 * 10
-  const r: Rect = { left: x - w / 2, right: x + w / 2, top: top + 3, bottom: top + 3 + THEME.crosshairTimeHeight }
+  const badgeTop = top + (THEME.timeAxisHeight - THEME.crosshairTimeHeight) / 2
+  const r: Rect = { left: x - w / 2, right: x + w / 2, top: badgeTop, bottom: badgeTop + THEME.crosshairTimeHeight }
   ctx.fillStyle = color
   roundRect(ctx, r, THEME.labelRadius)
   ctx.fill()

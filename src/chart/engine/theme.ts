@@ -12,7 +12,7 @@ export const THEME = {
   separatorAxis: '#dfe3ea',
   timeAxisBackground: '#18191c',
   timeAxisBorder: '#28292d',
-  timeAxisHeight: 28,
+  timeAxisHeight: 22,
   timeAxisText: '#9a9ba1',
   priceAxisText: '#9d9ea4',
   /** largura mínima da escala de preço (59 px no original com "135.00") */
@@ -25,7 +25,7 @@ export const THEME = {
   crosshairTimeText: '#d1d2d6',
   crosshairPriceText: '#ffffff',
   crosshairTimeFontSize: 12,
-  crosshairTimeHeight: 22,
+  crosshairTimeHeight: 20,
   crosshairTimePadding: 26,
   crosshairPriceHeight: 20,
   badgeHeight: 21,

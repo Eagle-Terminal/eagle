@@ -277,13 +277,14 @@ export function drawCrosshair(
     const f = font(500, THEME.crosshairTimeFontSize, family)
     const w = textWidth(ctx, f, c.timeLabel) + 2 * THEME.crosshairTimePadding
     const left = Math.max(0, Math.min(plotWidth + axisWidth - w, c.x - w / 2))
-    roundRect(ctx, left, plotHeight + 1, w, THEME.crosshairTimeHeight, THEME.labelRadius)
+    const top = plotHeight + (THEME.timeAxisHeight - THEME.crosshairTimeHeight) / 2
+    roundRect(ctx, left, top, w, THEME.crosshairTimeHeight, THEME.labelRadius)
     ctx.fillStyle = colors.crosshairLabelBackground
     ctx.fill()
     ctx.font = f
     ctx.fillStyle = colors.crosshairTimeText
     ctx.textAlign = 'center'
-    ctx.fillText(c.timeLabel, left + w / 2, plotHeight + 1 + THEME.crosshairTimeHeight / 2 + 0.5)
+    ctx.fillText(c.timeLabel, left + w / 2, top + THEME.crosshairTimeHeight / 2 + 0.5)
   }
   if (c.y !== null && c.pane && c.priceLabel) {
     if (c.echo) ctx.globalAlpha = 0.5
