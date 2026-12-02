@@ -5,11 +5,13 @@ export type AssetClass = typeof assetClasses[number];
 
 export const METRICS_PROFILE_LIMIT = 30;
 export const METRICS_PROFILE_NAME_LIMIT = 80;
+export type MetricDividerStyle = { orientation: 'horizontal' | 'vertical'; length: number };
 export type MetricsPreferences = {
   hiddenFundamentals?: string[];
   metricsAnnual?: boolean;
   closedMetricGroups?: string[];
   metricLayout?: string[][];
+  metricDividerStyles?: Record<string, MetricDividerStyle>;
 };
 export type MetricsProfile = MetricsPreferences & { id: string; name: string; pinned?: boolean };
 
@@ -50,7 +52,7 @@ export function canCreateMetricsProfile(name: string, profiles: readonly Metrics
 }
 
 export function validMetricsPreferences(preferences: MetricsPreferences) {
-  const { closedMetricGroups, hiddenFundamentals, metricsAnnual, metricLayout } = preferences;
+  const { closedMetricGroups, hiddenFundamentals, metricsAnnual, metricLayout, metricDividerStyles } = preferences;
   return (closedMetricGroups === undefined || Array.isArray(closedMetricGroups) && closedMetricGroups.length <= 5 &&
       closedMetricGroups.every(group => typeof group === 'string')) &&
     (hiddenFundamentals === undefined || Array.isArray(hiddenFundamentals) && hiddenFundamentals.length <= 30 &&
@@ -59,6 +61,10 @@ export function validMetricsPreferences(preferences: MetricsPreferences) {
       metricLayout.every(column => Array.isArray(column) && column.length <= 60 &&
         column.every(label => typeof label === 'string' && label.length <= 80)) &&
       new Set(metricLayout.flat()).size === metricLayout.flat().length) &&
+    (metricDividerStyles === undefined || metricDividerStyles && typeof metricDividerStyles === 'object' && !Array.isArray(metricDividerStyles) &&
+      Object.entries(metricDividerStyles).every(([id, style]) => id.startsWith('separator:') && metricLayout?.some(column => column.includes(id)) &&
+        style && (style.orientation === 'horizontal' || style.orientation === 'vertical') &&
+        Number.isInteger(style.length) && style.length >= 10 && style.length <= (style.orientation === 'vertical' ? 300 : 100))) &&
     (metricsAnnual === undefined || typeof metricsAnnual === 'boolean');
 }
 

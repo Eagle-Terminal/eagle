@@ -1,13 +1,14 @@
 import { useWatchDrag } from './watchDrag.ts';
+import type { CSSProperties } from 'react';
 import { useId, useState } from 'react';
 import { BulkActions, useMultiSelect } from '../MultiSelect.tsx';
-import { ActionMenu } from '../ActionMenu.tsx';
+import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
 import type { CompanyData, MarketData, UpdateMarket } from './marketData.ts';
 import { previewFundamentals, previewQuarters, previewStock } from './marketPreview.ts';
 import { filterMetricGroups, METRIC_GROUPS, MetricGroup } from './MetricGroups.tsx';
 import { MetricsProfiles } from './MetricsProfiles.tsx';
-import { activeMetricsTemplate, changeMetricsPreferences, metricsPreferences } from './metricsProfilePreferences.ts';
-import type { MetricsPreferences } from './metricsProfilePreferences.ts';
+import { activeMetricsTemplate, changeMetricsPreferences, METRICS_PROFILE_LIMIT, metricsPreferences } from './metricsProfilePreferences.ts';
+import type { MetricDividerStyle, MetricsPreferences } from './metricsProfilePreferences.ts';
 import { PickerHeader } from './PickerHeader.tsx';
 import { normalizeSearch } from './SearchField.tsx';
 
@@ -36,8 +37,10 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
     ? manualTemplate.id : activeMetricsTemplate(data, symbol);
   const selection = useMultiSelect();
   const [options, setOptions] = useState<HTMLButtonElement>();
+  const [templateEditor, setTemplateEditor] = useState<'create' | 'class'>();
+  const [dividerMenu, setDividerMenu] = useState<{ id: string; anchor: HTMLButtonElement }>();
   const drag = useWatchDrag();
-  const { metricLayout, hiddenFundamentals = [], closedMetricGroups = [], metricsAnnual: annual = false } = metricsPreferences(data, selected);
+  const { metricLayout, metricDividerStyles, hiddenFundamentals = [], closedMetricGroups = [], metricsAnnual: annual = false } = metricsPreferences(data, selected);
   const company = symbol ? data.companies?.[symbol] : undefined;
   function chooseTemplate(id?: string) {
     setManualTemplate({ symbol, id });
@@ -80,6 +83,7 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
           const anchor = event.currentTarget;
           const panelHeight = anchor.closest('.grid-panel')?.getBoundingClientRect().height || 320;
           setQuery('');
+          setTemplateEditor(undefined);
           setResultsOpen(false);
           selection.exit();
           setOptions(undefined);
@@ -90,6 +94,12 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
     {customize && <ActionMenu anchor={customize.anchor} maxHeight={customize.maxHeight} label="Customize Metrics" onClose={() => setCustomize(null)}
       pinnedHeader={<PickerHeader searchLabel="Search metrics" query={query} onSearch={setQuery}
         optionsLabel="Metrics selection options" options={options} openOptions={setOptions} favoriteLabel="Favorite Metrics templates"
+        actions={search || selection.active ? [] : [
+          { name: 'New template', expanded: templateEditor === 'create', disabled: (data.metricsProfiles?.length ?? 0) >= METRICS_PROFILE_LIMIT,
+            open: () => setTemplateEditor(templateEditor === 'create' ? undefined : 'create') },
+          { name: 'By asset class', expanded: templateEditor === 'class',
+            open: () => setTemplateEditor(templateEditor === 'class' ? undefined : 'class') },
+        ]}
         shortcuts={(search || selection.active ? [] : data.metricsProfiles ?? []).filter(profile => profile.pinned)
           .map(profile => ({ name: profile.name, selected: selected === profile.id, open: () => chooseTemplate(profile.id) }))} />}>
       {options && <ActionMenu anchor={options} alignEnd label="Metrics selection options" onClose={() => setOptions(undefined)}>
@@ -110,7 +120,7 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
         },
       }))} />}
       {!search && !selection.active && <MetricsProfiles data={data} update={update} metricLabels={allMetricLabels} selected={selected} symbol={symbol}
-        onChoose={chooseTemplate} onClassChange={() => setManualTemplate(undefined)} />}
+        onChoose={chooseTemplate} editor={templateEditor} closeEditor={() => setTemplateEditor(undefined)} onClassChange={() => setManualTemplate(undefined)} />}
       {!shownGroups.length && <p className="empty-list">No metrics found.</p>}
       {shownGroups.map(({ name, fields }) => {
         const expanded = Boolean(search) || !closedMetricGroups.includes(name);
@@ -165,11 +175,15 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
           {...drag.drop('metrics-column:' + side, source => source.kind === 'column', source => moveMetric(source.id, side))}>
           {column.filter(label => !hiddenFields.includes(label)).map(label => {
             const divider = label.startsWith('separator:');
-            return <div key={label} className={divider ? 'metric-divider-row' : undefined} {...drag.drag('column', label)}
+            const style = divider ? metricDividerStyles?.[label] : undefined;
+            return <div key={label} className={divider ? 'metric-divider-row' : undefined}
+              data-orientation={style?.orientation} style={style ? { '--metric-divider-length': style.length } as CSSProperties : undefined} {...drag.drag('column', label)}
               {...drag.drop(label, source => source.kind === 'column' && source.id !== label,
                 (source, position) => moveMetric(source.id, side, label, position === 'after'))}>
-              {divider ? <><hr className="metric-divider" /><button type="button" aria-label="Remove metric separator"
-                onClick={() => void editPreferences(() => ({ metricLayout: layout.map(group => group.filter(item => item !== label)) }))}>×</button></>
+              {divider ? <><hr className="metric-divider" /><MoreActionsButton label="Metric separator options" expanded={dividerMenu?.id === label}
+                onClick={event => {
+                  setDividerMenu(dividerMenu?.id === label ? undefined : { id: label, anchor: event.currentTarget });
+                }} /></>
                 : <><dt title={label}>{label}</dt><dd>{metricValues.get(label) ?? '—'}</dd></>}
             </div>;
           })}
@@ -177,6 +191,31 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
         </dl>)}
       </div>
     </>}
+    {dividerMenu && <ActionMenu anchor={dividerMenu.anchor} dialog label="Metric separator settings" onClose={() => setDividerMenu(undefined)}>
+      <MetricDividerSettings style={metricDividerStyles?.[dividerMenu.id]} save={style => void editPreferences(current => ({
+        metricDividerStyles: { ...current.metricDividerStyles, [dividerMenu.id]: style },
+      }))} remove={() => {
+        void editPreferences(current => {
+          const metricDividerStyles = { ...current.metricDividerStyles };
+          delete metricDividerStyles[dividerMenu.id];
+          return { metricLayout: layout.map(group => group.filter(item => item !== dividerMenu.id)), metricDividerStyles };
+        });
+        setDividerMenu(undefined);
+      }} />
+    </ActionMenu>}
+  </div>;
+}
+
+function MetricDividerSettings({ style = { orientation: 'horizontal', length: 65 }, save, remove }: {
+  style?: MetricDividerStyle; save: (style: MetricDividerStyle) => void; remove: () => void;
+}) {
+  return <div className="metric-divider-settings">
+    <label>Orientation<select value={style.orientation} onChange={event => save({
+      orientation: event.target.value === 'vertical' ? 'vertical' : 'horizontal', length: Math.min(100, style.length),
+    })}><option value="horizontal">Horizontal</option><option value="vertical">Vertical</option></select></label>
+    <label>Length<input type="range" min={10} max={style.orientation === 'vertical' ? 300 : 100} value={style.length}
+      onChange={event => save({ ...style, length: Number(event.target.value) })} /></label>
+    <button type="button" className="menu-delete" onClick={remove}>Delete separator</button>
   </div>;
 }
 

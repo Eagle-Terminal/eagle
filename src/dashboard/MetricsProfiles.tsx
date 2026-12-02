@@ -4,13 +4,13 @@ import { DeleteForm } from '../WorkspaceForms.tsx';
 import { PinIcon } from './MarketFlags.tsx';
 import type { MarketData, UpdateMarket } from './marketData.ts';
 import type { AssetClass } from './metricsProfilePreferences.ts';
-import { assetClasses, metricsAssetClass, canCreateMetricsProfile, METRICS_PROFILE_LIMIT, METRICS_PROFILE_NAME_LIMIT } from './metricsProfilePreferences.ts';
+import { assetClasses, metricsAssetClass, canCreateMetricsProfile, METRICS_PROFILE_NAME_LIMIT } from './metricsProfilePreferences.ts';
 
-export function MetricsProfiles({ data, update, metricLabels, selected, symbol, onChoose, onClassChange }: {
+export function MetricsProfiles({ data, update, metricLabels, selected, symbol, onChoose, onClassChange, editor, closeEditor }: {
   data: MarketData; update: UpdateMarket; metricLabels: string[]; selected?: string; symbol: string | null;
   onChoose: (id?: string) => void; onClassChange: () => void;
+  editor?: 'create' | 'class'; closeEditor: () => void;
 }) {
-  const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
   const [menu, setMenu] = useState<{ id: string; anchor: HTMLButtonElement; confirm?: true }>();
   const profiles = data.metricsProfiles ?? [];
@@ -28,7 +28,7 @@ export function MetricsProfiles({ data, update, metricLabels, selected, symbol, 
     });
     if (saved) {
       onChoose(profileId);
-      setCreating(false);
+      closeEditor();
       setName('');
     }
   }
@@ -47,14 +47,13 @@ export function MetricsProfiles({ data, update, metricLabels, selected, symbol, 
   }
 
   return <div className="metrics-profile-settings" role="group" aria-label="Metrics templates">
-    <div className="section-heading">Templates</div>
-    <AssetClassTemplates key={symbol ?? ''} symbol={symbol} data={data} update={update} onChange={onClassChange} />
-    {creating ? <form className="market-template-form" onSubmit={event => { event.preventDefault(); void createProfile(); }}>
+    {editor === 'class' && <AssetClassTemplates key={symbol ?? ''} symbol={symbol} data={data} update={update} onChange={onClassChange} />}
+    {editor === 'create' && <form className="market-template-form" onSubmit={event => { event.preventDefault(); void createProfile(); }}>
       <input autoFocus aria-label="Profile name" placeholder="Profile name" value={name} maxLength={METRICS_PROFILE_NAME_LIMIT}
         onChange={event => setName(event.target.value)} />
       <button type="submit" disabled={!canCreateMetricsProfile(name, profiles)}>Save</button>
-    </form> : <button type="button" role="menuitem" tabIndex={-1} disabled={profiles.length >= METRICS_PROFILE_LIMIT}
-      onClick={() => setCreating(true)}>New profile</button>}
+    </form>}
+    <div className="section-heading">Templates</div>
     {ordered.map(profile => {
       const label = profile?.name ?? 'Default';
       return <div key={profile?.id ?? 'default'} className="market-template-row">
@@ -84,18 +83,12 @@ function AssetClassTemplates({ data, symbol, update, onChange }: {
   data: MarketData; symbol: string | null; update: UpdateMarket; onChange: () => void;
 }) {
   const category = metricsAssetClass(data, symbol);
-  const [expanded, setExpanded] = useState(false);
   const [editingAsset, setEditingAsset] = useState(false);
   const [selectedClass, setSelectedClass] = useState<AssetClass>();
   const assetClass = selectedClass ?? category ?? 'Stocks';
   const assigned = data.metricsClassTemplates?.[assetClass];
 
-  return <>
-    <button type="button" className="metrics-class-toggle" role="menuitem" tabIndex={-1}
-      aria-expanded={expanded} onClick={() => setExpanded(current => !current)}>
-      By asset class <span aria-hidden="true">{expanded ? '▾' : '▸'}</span>
-    </button>
-    {expanded && <div className="metrics-class-settings" role="group" aria-label="Templates by asset class">
+  return <div className="metrics-class-settings" role="group" aria-label="Templates by asset class">
       <label>Asset class<select aria-label="Template asset class" value={assetClass}
         onChange={event => setSelectedClass(event.target.value as AssetClass)}>
         {assetClasses.map(item => <option key={item}>{item}</option>)}
@@ -137,6 +130,5 @@ function AssetClassTemplates({ data, symbol, update, onChange }: {
           {assetClasses.map(item => <option key={item}>{item}</option>)}
         </select></label>}
       </>}
-    </div>}
-  </>;
+    </div>;
 }

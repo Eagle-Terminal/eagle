@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
+import { PinIcon } from './MarketFlags.tsx';
 import { DeleteForm } from '../WorkspaceForms.tsx';
 import { DEFAULT_WATCH_COLUMNS, MAX_COLUMN_TEMPLATES } from './marketData.ts';
 import type { ColumnTemplate, MarketData, UpdateMarket } from './marketData.ts';
@@ -9,11 +10,10 @@ function canSaveTemplate(name: string, templates: ColumnTemplate[]) {
   return Boolean(key) && templates.length < MAX_COLUMN_TEMPLATES && !templates.some(template => template.name.toLowerCase() === key);
 }
 
-export function WatchlistColumnTemplates({ data, listId, templates, showAdd, onApply, update }: {
-  data: MarketData; listId: string; templates: ColumnTemplate[]; showAdd: boolean;
+export function WatchlistColumnTemplates({ data, listId, templates, creating, closeCreate, onApply, update }: {
+  data: MarketData; listId: string; templates: ColumnTemplate[]; creating: boolean; closeCreate: () => void;
   onApply: (template: ColumnTemplate) => void; update: UpdateMarket;
 }) {
-  const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
   const [menu, setMenu] = useState<{ name: string; anchor: HTMLButtonElement; confirm?: true }>();
 
@@ -28,21 +28,25 @@ export function WatchlistColumnTemplates({ data, listId, templates, showAdd, onA
     });
     if (saved) {
       setName('');
-      setCreating(false);
+      closeCreate();
     }
   }
 
-  const favorites = templates.filter(template => template.favorite);
+  function toggleFavorite(name: string) {
+    void update(current => ({ ...current, columnTemplates: current.columnTemplates?.map(template => template.name === name
+      ? { ...template, favorite: !template.favorite } : template) }));
+  }
   return <>
-    {showAdd && (creating ? <form className="market-template-form" onSubmit={event => { event.preventDefault(); void saveTemplate(); }}>
+    {creating && <form className="market-template-form" onSubmit={event => { event.preventDefault(); void saveTemplate(); }}>
       <input autoFocus aria-label="Template name" placeholder="Template name" maxLength={80} value={name}
         onChange={event => setName(event.target.value)} />
       <button type="submit" disabled={!canSaveTemplate(name, data.columnTemplates ?? [])}>Save</button>
-    </form> : <button type="button" role="menuitem" tabIndex={-1} disabled={(data.columnTemplates?.length ?? 0) >= MAX_COLUMN_TEMPLATES}
-      onClick={() => setCreating(true)}>Add template</button>)}
+    </form>}
     {templates.map(template => <div className="market-template-row" key={template.name}>
       <button type="button" role="menuitem" tabIndex={-1} className="market-template-name" title={template.name}
         onClick={() => onApply(template)}>{template.name}</button>
+      <button type="button" className="pin-button" tabIndex={-1} aria-pressed={Boolean(template.favorite)}
+        aria-label={(template.favorite ? 'Unpin ' : 'Pin ') + template.name} onClick={() => toggleFavorite(template.name)}><PinIcon /></button>
       <MoreActionsButton label={'Options for ' + template.name} expanded={menu?.name === template.name} onClick={event =>
         setMenu(menu?.name === template.name ? undefined : { name: template.name, anchor: event.currentTarget })} />
     </div>)}
@@ -55,10 +59,9 @@ export function WatchlistColumnTemplates({ data, listId, templates, showAdd, onA
         }}><p>Delete “{menu.name}”?</p></DeleteForm>
       : <>
         <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
-          void update(current => ({ ...current, columnTemplates: current.columnTemplates?.map(template => template.name === menu.name
-            ? { ...template, favorite: !template.favorite } : template) }));
+          toggleFavorite(menu.name);
           setMenu(undefined);
-        }}>{favorites.some(template => template.name === menu.name) ? 'Remove from Favorites' : 'Add to Favorites'}</button>
+        }}>{templates.some(template => template.name === menu.name && template.favorite) ? 'Remove from Favorites' : 'Add to Favorites'}</button>
         <button type="button" role="menuitem" tabIndex={-1} className="menu-delete"
           onClick={() => setMenu({ ...menu, confirm: true })}>Delete template</button>
       </>}

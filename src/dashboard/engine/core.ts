@@ -22,6 +22,7 @@ export interface GridConfig {
 export const DEFAULT_GRID: GridConfig = { columns: 36, rows: 36, minWidth: 3, minHeight: 3, searchLimit: 4000 }
 
 export interface GridRect {
+  overlay?: true
   id: string
   x: number
   y: number
@@ -36,7 +37,7 @@ export const RESIZE_EDGES: readonly ResizeEdge[] = ['n', 's', 'e', 'w', 'ne', 'n
 const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(n, max))
 
 export function overlaps(a: GridRect, b: GridRect): boolean {
-  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
+  return !a.overlay && !b.overlay && a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
 }
 
 /** Linhas da grade para esta disposição: `grid.rows`, ou a altura de uma disposição salva que já passava disso. */

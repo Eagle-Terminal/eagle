@@ -406,6 +406,32 @@ describe('grade do dashboard no Eagle', () => {
     assert.equal(saved.looseDashboards.find(dashboard => dashboard.id === dashboardId)?.preferences, undefined);
   });
 
+  it('arrasta um separador de Apps para além da área visível e salva a largura', async () => {
+    const chart = { id: 'existing', kind: 'chart', x: 0, y: 38, w: 25, h: 8 };
+    seed([chart]);
+    const workspace = JSON.parse(localStorage.getItem(storageKey)!) as Workspace;
+    workspace.dashboardDefaults = { verticalScroll: true, joined: true };
+    localStorage.setItem(storageKey, JSON.stringify(workspace));
+    const grid = await open();
+    await click(allByLabel('Add Apps')[0]);
+    const transfer = dataTransfer();
+    await dispatch(await catalogItem('Separator'), dragEvent('dragstart', transfer));
+    await dispatch(grid, dragEvent('dragover', transfer, 390, 1150));
+    await dispatch(grid, dragEvent('drop', transfer, 390, 1150));
+    const original = savedPanels()![1];
+    assert.equal(original.kind, 'separator');
+    assert.ok(original.y >= 36);
+    assert.equal(original.h, 1);
+    await key(byLabel('Move separator', grid), 'ArrowRight');
+    await key(byLabel('Resize separator from the right edge', grid), 'ArrowRight');
+    assert.deepEqual(savedPanels()![0], chart);
+    assert.equal(savedPanels()![1].x, original.x + 1);
+    assert.equal(savedPanels()![1].w, original.w + 1);
+    await cleanup();
+    const restored = await open();
+    assert.ok(byLabel('Dashboard separator', restored));
+  });
+
   it('redimensiona divisórias unidas em ambos os eixos e mantém vizinhos em um encontro em T', async () => {
     const original = [
       { id: 'left', kind: 'chart', title: 'Left', x: 0, y: 0, w: 8, h: 16 },
@@ -1075,7 +1101,7 @@ describe('painéis de Markets', () => {
     await click(keylessButton('Customize', metrics));
     const customize = byLabel('Customize Metrics', metrics);
     const options = byLabel('Metrics selection options', customize);
-    const classes = keylessButton('By asset class ▸', byLabel('Metrics templates', customize));
+    const classes = keylessButton('By asset class', byLabel('Favorite Metrics templates', customize));
     await click(classes);
     const classMenu = byLabel('Templates by asset class', customize);
     assert.equal((byLabel('Template asset class', classMenu) as HTMLSelectElement).value, 'Currencies');
@@ -1287,7 +1313,7 @@ describe('painéis de Markets', () => {
     const profiles = byLabel('Metrics templates', customize);
     assert.equal(customize.querySelector('.action-menu-scroll')?.firstElementChild, profiles);
     assert.doesNotMatch(customize.textContent!, /Text style/);
-    await click(keylessButton('New profile', profiles));
+    await click(keylessButton('New template', byLabel('Favorite Metrics templates', customize)));
     await enterValue(byLabel('Profile name', profiles), 'Deep research');
     await click(keylessButton('Save', profiles));
     assert.equal(keylessButton('Deep research', profiles).getAttribute('aria-checked'), 'true');
@@ -1304,11 +1330,21 @@ describe('painéis de Markets', () => {
     await click(byLabel('Metrics selection options', customize));
     await click(keylessButton('Add separator', metrics.querySelector('[role="menu"][aria-label="Metrics selection options"]')!));
     assert.equal(metrics.querySelectorAll('hr.metric-divider').length, 2);
+    await key(byLabel('Search metrics', customize), 'Escape');
+    await click(byLabel('Metric separator options', metrics));
+    const dividerSettings = byLabel('Metric separator settings', metrics);
+    await enterValue(dividerSettings.querySelector('select')!, 'vertical');
+    await enterValue(dividerSettings.querySelector('input')!, '60');
+    assert.equal(metrics.querySelector('.metric-divider-row')?.getAttribute('data-orientation'), 'vertical');
+    assert.equal(metrics.querySelector<HTMLElement>('.metric-divider-row')?.style.getPropertyValue('--metric-divider-length'), '60');
+    await key(dividerSettings, 'Escape');
+    await click(trigger);
     assert.deepEqual([...metrics.querySelectorAll('.market-metrics dt')].map(item => item.textContent), ['Composite Rating']);
-    await click(keylessButton('Default', profiles));
+    const reopenedProfiles = byLabel('Metrics templates', metrics);
+    await click(keylessButton('Default', reopenedProfiles));
     assert.ok(byLabel('Quarterly results', metrics));
     assert.match(metrics.querySelector('.market-metrics')!.textContent!, /Composite Rating/);
-    await click(keylessButton('Deep research', profiles));
+    await click(keylessButton('Deep research', reopenedProfiles));
     await cleanup();
     await render(<App />);
     const restored = byLabel('Metrics', byLabel('Panels for Markets'));
@@ -1862,14 +1898,25 @@ describe('painéis de Markets', () => {
     const source = JSON.parse(localStorage.getItem(storageKey)!) as Workspace;
     const company = source.folders.find(folder => folder.name === 'Markets')?.dashboards[0].marketData?.companies?.ORBX;
     assert.ok(company?.theme);
-    await enterValue(byLabel('Search assets', grid), company.theme);
-    const groupResult = [...byLabel('Results for search assets', grid).querySelectorAll('button')]
+    const chartSearch = byLabel('Search watchlists, sectors and themes', grid);
+    assert.equal(chartSearch.getAttribute('placeholder'), 'Search');
+    await enterValue(chartSearch, 'ORBX');
+    const results = () => byLabel('Results for search watchlists, sectors and themes', grid);
+    assert.match(results().textContent ?? '', /No results/);
+    await enterValue(chartSearch, company.theme);
+    const groupResult = [...results().querySelectorAll('button')]
       .find(button => button.querySelector('strong')?.textContent === company.theme && button.querySelector('span')?.textContent === 'Theme');
     assert.ok(groupResult);
     await click(groupResult);
     assert.ok(byLabel('Chart for ORBX', grid));
     await click(byLabel('Back to watchlist', grid));
     assert.ok(byLabel('Chart for ORBX', grid));
+    await enterValue(chartSearch, 'Sectors');
+    await click(results().querySelector('button')!);
+    const sectors = watchlistRow('Sectors', tree);
+    assert.equal(sectors.querySelector('.market-tree-name')?.getAttribute('aria-pressed'), 'true');
+    assert.ok(byLabel('Search watchlists, sectors and themes', grid));
+    await click(keylessButton('Universe', universe));
     await click(byLabel('Options for Universe', universe));
     await click(keylessButton('Columns', byLabel('Watchlist options', tree)));
     assert.ok(byLabel('Watchlist assets', grid));

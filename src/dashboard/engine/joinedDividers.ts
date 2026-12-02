@@ -17,7 +17,8 @@ function edges(panel: GridRect, axis: JoinedDivider['axis']) {
     : { from: panel.y, size: panel.h, start: panel.x, end: panel.x + panel.w };
 }
 
-export function joinedDividers(panels: readonly GridRect[]): JoinedDivider[] {
+export function joinedDividers(layout: readonly GridRect[]): JoinedDivider[] {
+  const panels = layout.filter(panel => !panel.overlay);
   const dividers: JoinedDivider[] = [];
   for (const axis of ['x', 'y'] as const) {
     for (const before of panels) {
@@ -57,7 +58,7 @@ export function resizeJoinedDivider<T extends GridRect>(
   }
 
   const minimum = axis === 'x' ? DEFAULT_GRID.minWidth : DEFAULT_GRID.minHeight;
-  const stationary = panels.filter(panel => !before.has(panel.id) && !after.has(panel.id)).map(panel => edges(panel, axis));
+  const stationary = panels.filter(panel => !panel.overlay && !before.has(panel.id) && !after.has(panel.id)).map(panel => edges(panel, axis));
   let lower = -Infinity;
   let upper = Infinity;
   for (const panel of panels) {

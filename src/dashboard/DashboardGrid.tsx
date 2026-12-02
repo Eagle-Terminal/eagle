@@ -1,6 +1,7 @@
 import { dashboardScale } from '../appearance.ts';
 import { useCallback, startTransition, useMemo, useOptimistic, useState, type DragEvent, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
 import { AddAppsButton } from '../AddAppsButton.tsx';
 import type { ApplyAction } from '../useWorkspace.ts';
 import type { DashboardPanel, LocatedDashboard, PanelSize } from '../workspace.ts';
@@ -50,6 +51,7 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
   }), [apply, dashboard.folderId, dashboard.id]);
   const selectSymbol = (symbol: string) => void updateMarket(current => current.symbol === symbol ? current : { ...current, symbol });
   const [insertion, setInsertion] = useState<DashboardPanel>();
+  const [separatorMenu, setSeparatorMenu] = useState<{ id: string; anchor: HTMLButtonElement }>();
   const apps = useMemo(() => appsWithCustomEntries(customApps), [customApps]);
   const byKind = useMemo(() => new Map(apps.map(app => [app.kind, app])), [apps]);
   const appName = (kind: string) => byKind.get(kind)?.name ?? kind;
@@ -78,14 +80,22 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
   }
 
   function add(app: CatalogApp) {
+    if (app.kind === 'separator') {
+      const bottom = Math.max(0, ...panels.map(panel => panel.y + panel.h));
+      save([...panels, { id: crypto.randomUUID(), kind: app.kind, overlay: true, x: 0,
+        y: Math.min(grid.rows - 1, bottom), w: app.w, h: 1 }]);
+      return;
+    }
     if (joined) return;
     const { rect, split } = newPanelPlacement(panels, app.w, app.h, verticalScroll ? { ...DEFAULT_GRID, rows: grid.rows } : DEFAULT_GRID);
     save(addPanel(panels, { id: crypto.randomUUID(), kind: app.kind, ...rect }, split));
   }
 
   function startCatalogDrag(event: DragEvent<HTMLButtonElement>, app: CatalogApp) {
-    const panel = { id: crypto.randomUUID(), kind: app.kind, x: 0, y: 0, w: app.w, h: app.h };
-    if (joined) return;
+    const separator = app.kind === 'separator';
+    if (joined && !separator) return;
+    const panel: DashboardPanel = { id: crypto.randomUUID(), kind: app.kind, x: 0, y: 0, w: app.w, h: app.h,
+      ...(separator ? { overlay: true } : {}) };
     event.dataTransfer.setData(GRID_PANEL_DRAG, panel.id);
     event.dataTransfer.effectAllowed = 'copyMove';
     setInsertion(panel);
@@ -100,6 +110,19 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
           <AddAppsButton placement="empty-dashboard" expanded={catalogOpen} onOpen={onToggleCatalog} />
         </div>}
         {grid.items.map(({ panel, rect, state }) => {
+          if (panel.kind === 'separator') {
+            const active = separatorMenu?.id === panel.id;
+            return <div key={panel.id} className="dashboard-grid-separator" style={grid.position(rect)} data-state={state}>
+              <hr aria-label="Dashboard separator" />
+              <button type="button" className="separator-move" aria-label="Move separator" {...grid.moveHandleProps(panel.id)} />
+              {(['w', 'e'] as const).map(edge => <button key={edge} type="button"
+                className={`grid-panel-resize grid-panel-resize-${edge}`} aria-label={`Resize separator ${EDGE_LABELS[edge]}`}
+                {...grid.resizeHandleProps(panel.id, edge)} />)}
+              <MoreActionsButton label="Separator options" expanded={active} onClick={event => {
+                setSeparatorMenu(active ? undefined : { id: panel.id, anchor: event.currentTarget });
+              }} />
+            </div>;
+          }
           const app = byKind.get(panel.kind);
           const name = app?.name ?? panel.kind;
           const title = panel.title ?? name;
@@ -166,6 +189,12 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
           aria-hidden="true">{appName(grid.preview.rect.kind)}</div>}
       </section>
     </div>
+    {separatorMenu && <ActionMenu anchor={separatorMenu.anchor} label="Separator actions" onClose={() => setSeparatorMenu(undefined)}>
+      <button type="button" role="menuitem" className="menu-delete" onClick={() => {
+        save(panels.filter(panel => panel.id !== separatorMenu.id));
+        setSeparatorMenu(undefined);
+      }}>Delete separator</button>
+    </ActionMenu>}
     {catalogOpen && <AppsCatalog onThemes={onThemes} onOpenAppPage={onOpenAppPage} apps={apps} preferences={catalogPreferences} layout={layout} onPreference={onPreference} onAdd={add}
       onDelete={kind => apply({ type: 'delete-catalog-app', kind })} onClose={closeCatalog}
       onMove={(kind, from, to, insertion) => apply({ type: 'move-catalog-app', kind, from, to, insertion })}

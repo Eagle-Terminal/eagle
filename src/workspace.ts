@@ -52,7 +52,7 @@ export type TopbarDivider = DashboardDivider | (typeof BRAND_DIVIDER & { shape?:
 /** Painel da grade de um dashboard, em células. `kind` aponta para um app do catálogo de Add Apps. */
 export const PANEL_SIZES = ['small', 'normal', 'large'] as const;
 export type PanelSize = typeof PANEL_SIZES[number];
-export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; title?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; large?: true };
+export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; overlay?: true; title?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; large?: true };
 export type Dashboard = {
   id: string;
   name: string;
@@ -289,7 +289,8 @@ function validPanels(panels: DashboardPanel[]) {
   return Array.isArray(panels) && panels.every(panel => {
     if (!panel || typeof panel.id !== 'string' || !panel.id || ids.has(panel.id) || typeof panel.kind !== 'string' || !panel.kind) return false;
     ids.add(panel.id);
-    return (panel.size === undefined || PANEL_SIZES.includes(panel.size)) &&
+    return (panel.kind === 'separator' ? panel.overlay === true && panel.h === 1 : panel.overlay === undefined) &&
+      (panel.size === undefined || PANEL_SIZES.includes(panel.size)) &&
       (panel.watchlistSidebarSize === undefined || panel.kind === 'watchlist' && PANEL_SIZES.includes(panel.watchlistSidebarSize)) &&
       (panel.large === undefined || panel.large === true) && (panel.title === undefined || (typeof panel.title === 'string' && validName(panel.title))) &&
       cell(panel.x, 0) && cell(panel.y, 0) && cell(panel.w, 1) && cell(panel.h, 1) && panel.x + panel.w <= DEFAULT_GRID.columns;
@@ -652,7 +653,9 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
         return next === panels || !validPanels(next) ? state : replace({ ...dashboard, panels: next });
       }
       if (action.type === 'set-dashboard-panels') {
-        if (dashboardPreferences(state, dashboard).joined || !validPanels(action.panels)) return state;
+        if (!validPanels(action.panels)) return state;
+        if (dashboardPreferences(state, dashboard).joined &&
+          JSON.stringify(action.panels.filter(panel => !panel.overlay)) !== JSON.stringify((dashboard.panels ?? []).filter(panel => !panel.overlay))) return state;
         const panels = action.panels.filter(panel =>
           !panel.kind.startsWith('custom:') || state.catalogApps?.some(app => app.kind === panel.kind));
         return replace({ ...dashboard, panels });

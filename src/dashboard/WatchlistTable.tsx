@@ -6,7 +6,7 @@ import type { ApplyAction } from '../useWorkspace.ts';
 import { BulkActions, SelectItem, useMultiSelect } from '../MultiSelect.tsx';
 import { ActionMenu, MoreActionsButton, contextMenuHandlers } from '../ActionMenu.tsx';
 import {
-  WATCH_FLAGS, setWatchFlag, watchColumnValue, watchFormulaValue, sortWatchSymbols, DEFAULT_WATCH_COLUMNS, MAX_WATCH_COLUMN_WIDTH, MIN_WATCH_COLUMN_WIDTH, WATCH_COLUMN_IDS, WATCH_COLUMNS, moveWatchItem, isNumericWatchColumn,
+  MAX_COLUMN_TEMPLATES, WATCH_FLAGS, setWatchFlag, watchColumnValue, watchFormulaValue, sortWatchSymbols, DEFAULT_WATCH_COLUMNS, MAX_WATCH_COLUMN_WIDTH, MIN_WATCH_COLUMN_WIDTH, WATCH_COLUMN_IDS, WATCH_COLUMNS, moveWatchItem, isNumericWatchColumn,
 } from './marketData.ts';
 import type { ColumnTemplate, CompanyGroupColumn, MarketData, WatchColumn, WatchColumnId, WatchList, WatchSort, UpdateMarket } from './marketData.ts';
 import { useWatchDrag } from './watchDrag.ts';
@@ -60,6 +60,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   const [flagMenu, setFlagMenu] = useState<{ symbol: string; anchor: HTMLButtonElement } | null>(null);
   const [columnQuery, setColumnQuery] = useState('');
   const [closedColumnGroups, setClosedColumnGroups] = useState<string[]>([]);
+  const [creatingTemplate, setCreatingTemplate] = useState(false);
   const [chooseColumn, setChooseColumn] = useState<HTMLButtonElement | null>(null);
   const [preview, setPreview] = useState<{ id: WatchColumnId; width: number } | null>(null);
   const resizing = useRef<{ id: WatchColumnId; x: number; width: number } | null>(null);
@@ -211,7 +212,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
         <th className="market-column-add" scope="col">
           <button type="button" className="market-compact-button market-plus" aria-label="Add column" title="Add column"
             aria-haspopup="menu" aria-expanded={chooseColumn !== null} disabled={!canEdit}
-            onClick={event => { setColumnQuery(''); columnSelection.exit(); setColumnOptions(undefined); setChooseColumn(chooseColumn ? null : event.currentTarget); }}>+</button>
+            onClick={event => { setColumnQuery(''); setCreatingTemplate(false); columnSelection.exit(); setColumnOptions(undefined); setChooseColumn(chooseColumn ? null : event.currentTarget); }}>+</button>
         </th>
       </tr></thead>
       <tbody>{symbols.map(symbol => {
@@ -335,7 +336,10 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
       pinnedHeader={<PickerHeader searchLabel="Search columns" query={columnQuery} onSearch={setColumnQuery}
         optionsLabel="Column selection options" options={columnOptions} openOptions={setColumnOptions} favoriteLabel="Favorite Watchlist templates"
         shortcuts={(columnSearch || columnSelection.active ? [] : templates).filter(template => template.favorite)
-          .map(template => ({ name: template.name, open: () => applyTemplate(template) }))} />}>
+          .map(template => ({ name: template.name, open: () => applyTemplate(template) }))}
+        actions={columnSearch || columnSelection.active ? [] : [{ name: 'Add template', expanded: creatingTemplate,
+          disabled: (data.columnTemplates?.length ?? 0) >= MAX_COLUMN_TEMPLATES,
+          open: () => setCreatingTemplate(!creatingTemplate) }]} />}>
       {columnOptions && <ActionMenu anchor={columnOptions} label="Column selection options" onClose={() => setColumnOptions(undefined)}>
         <button type="button" role="menuitem" tabIndex={-1} onClick={() => { columnSelection.start(); setColumnOptions(undefined); }}>Select</button>
       </ActionMenu>}
@@ -348,9 +352,9 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
         columnSelection.exit();
         setChooseColumn(null);
       } }]} />}
-      {!columnSelection.active && (!columnSearch || templates.length > 0) && <MetricGroup name="Templates" expanded={!closedColumnGroups.includes('Templates')} toggle={() => setClosedColumnGroups(current =>
+      {!columnSelection.active && (!columnSearch || templates.length > 0) && <MetricGroup name="Templates" expanded={creatingTemplate || !closedColumnGroups.includes('Templates')} toggle={() => setClosedColumnGroups(current =>
         current.includes('Templates') ? current.filter(group => group !== 'Templates') : [...current, 'Templates'])}>
-        <WatchlistColumnTemplates data={data} listId={list.id} templates={templates} showAdd={!columnSearch} update={update} onApply={applyTemplate} />
+        <WatchlistColumnTemplates data={data} listId={list.id} templates={templates} creating={!columnSearch && creatingTemplate} closeCreate={() => setCreatingTemplate(false)} update={update} onApply={applyTemplate} />
       </MetricGroup>}
       {!templates.length && !columnResults.length && <p className="empty-list">No columns found.</p>}
       {columnResults.map(({ name, fields }) => <MetricGroup key={name} name={name}
