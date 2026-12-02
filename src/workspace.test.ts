@@ -57,7 +57,7 @@ test('a folder and the general list show independent pinned tabs, even for the s
   assert.equal(state.activeDashboardId, 'tracker');
   assert.deepEqual(visibleDashboards(state).map(item => item.id), ['d1']);
   state = reduce(state, { type: 'select-dashboard', id: 'd2' });
-  assert.deepEqual(visibleDashboards(state).map(item => item.id), ['d1']);
+  assert.deepEqual(visibleDashboards(state).map(item => item.id), ['d1', 'd2']);
   state = reduce(state, { type: 'select-folder', id: 'screener' });
   assert.equal(state.activeFolderId, null);
   assert.deepEqual(visibleDashboards(state).map(item => item.id), [MARKETS_DASHBOARD_ID, 'tracker', 'd2']);
@@ -68,7 +68,7 @@ test('a folder and the general list show independent pinned tabs, even for the s
   state = reduce(state, { type: 'toggle-dashboard', scope: 'folder', folderId: 'screener', id: 'd1' });
   assert.deepEqual(visibleDashboards(state).map(item => item.id), [MARKETS_DASHBOARD_ID, 'tracker', 'd1', 'd2']);
   state = reduce(state, { type: 'select-folder', id: 'screener' });
-  assert.deepEqual(visibleDashboards(state), []);
+  assert.deepEqual(visibleDashboards(state).map(item => item.id), ['d2']);
 });
 
 test('pin order is independent per view and re-pinning appends to that view', () => {
@@ -394,7 +394,7 @@ test('Markets opens its four-panel layout and restoration preserves changes to i
   const opened = reduce(filtered, { type: 'select-dashboard', id: MARKETS_DASHBOARD_ID });
   assert.equal(opened.activeDashboardId, MARKETS_DASHBOARD_ID);
   const unpinned = reduce(opened, { type: 'toggle-dashboard', folderId: folder.id, id: MARKETS_DASHBOARD_ID, scope: 'folder' });
-  assert.deepEqual(visibleDashboards(unpinned).map(item => item.id), ['existing']);
+  assert.deepEqual(visibleDashboards(unpinned).map(item => item.id), ['existing', MARKETS_DASHBOARD_ID]);
   const home = (state: Workspace) => reduce(state, { type: 'select-dashboard', id: HOME_DASHBOARD_ID });
   assert.deepEqual(visibleDashboards(home(opened)).map(item => item.id), [MARKETS_DASHBOARD_ID, HOME_DASHBOARD_ID]);
   assert.deepEqual(visibleDashboards(home(unpinned)).map(item => item.id), [HOME_DASHBOARD_ID]);

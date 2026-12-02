@@ -4,6 +4,8 @@ export const assetClasses = ['Stocks', 'Currencies', 'ETFs', 'Commodities', 'Ind
 export type AssetClass = typeof assetClasses[number];
 
 export const METRICS_PROFILE_LIMIT = 30;
+export const METRIC_COLUMN_LIMIT = 8;
+export const METRIC_COLUMN_ROW_LIMIT = 60;
 export const METRICS_PROFILE_NAME_LIMIT = 80;
 export type MetricDividerStyle = { orientation: 'horizontal' | 'vertical'; length: number; unit?: 'px'; thickness?: number };
 export type MetricsPreferences = {
@@ -57,8 +59,8 @@ export function validMetricsPreferences(preferences: MetricsPreferences) {
       closedMetricGroups.every(group => typeof group === 'string')) &&
     (hiddenFundamentals === undefined || Array.isArray(hiddenFundamentals) && hiddenFundamentals.length <= 30 &&
       hiddenFundamentals.every(label => typeof label === 'string' && label.length <= 80)) &&
-    (metricLayout === undefined || Array.isArray(metricLayout) && metricLayout.length >= 2 && metricLayout.length <= 3 &&
-      metricLayout.every(column => Array.isArray(column) && column.length <= 60 &&
+    (metricLayout === undefined || Array.isArray(metricLayout) && metricLayout.length >= 2 && metricLayout.length <= METRIC_COLUMN_LIMIT &&
+      metricLayout.every(column => Array.isArray(column) && column.length <= METRIC_COLUMN_ROW_LIMIT &&
         column.every(label => typeof label === 'string' && label.length <= 80)) &&
       new Set(metricLayout.flat()).size === metricLayout.flat().length) &&
     (metricDividerStyles === undefined || metricDividerStyles && typeof metricDividerStyles === 'object' && !Array.isArray(metricDividerStyles) &&

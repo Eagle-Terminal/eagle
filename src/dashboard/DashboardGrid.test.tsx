@@ -110,8 +110,10 @@ describe('grade do dashboard no Eagle', () => {
     await click(byLabel('Pin Markets to the toolbar', menu));
     assert.deepEqual([...nav.querySelectorAll('.topnav-item')].map(tab => tab.textContent), ['Research Board', 'Markets']);
     assert.ok(byLabel('Page Home'));
+    await click(byLabel('Unpin Markets from the toolbar', menu));
     await click(keylessButton('Markets', menu.querySelector('.workspace-dashboard-list')!));
     assert.ok(byLabel('Panels for Markets'));
+    assert.equal(keylessButton('Markets', nav).getAttribute('aria-current'), 'page');
   });
 
   it('limita a lista de dashboards quando há mais de quinze resultados', async () => {
@@ -1420,6 +1422,47 @@ describe('painéis de Markets', () => {
     assert.ok(byLabel('Quarterly results', restored));
   });
 
+  it('salva métricas repetidas e permite arrastá-las até a oitava coluna', async () => {
+    const view = await render(<App />);
+    await click(byLabel('Open pages and dashboards'));
+    await openMarketsDashboard();
+    const metrics = byLabel('Metrics', byLabel('Panels for Markets'));
+    await click(keylessButton('Customize', metrics));
+    const customize = byLabel('Customize Metrics', metrics);
+    await enterValue(byLabel('Search metrics', customize), 'EPS Rating');
+    const eps = keylessButton('EPS Rating', customize);
+    await click(eps);
+    await click(eps);
+    assert.equal(metrics.querySelectorAll('dt[title="EPS Rating"]').length, 3);
+    await key(byLabel('Search metrics', customize), 'Escape');
+
+    const columns = (panel: Element) => panel.querySelectorAll('.market-metrics dl');
+    for (let side = 2; side < 8; side++) {
+      const row = columns(metrics)[0].querySelector('dt[title]')!.parentElement!;
+      const transfer = dataTransfer();
+      await dispatch(row, dragEvent('dragstart', transfer, 0, 0));
+      assert.equal(columns(metrics).length, side + 1);
+      const target = columns(metrics)[side];
+      await dispatch(target, dragEvent('dragover', transfer, 0, 0));
+      await dispatch(target, dragEvent('drop', transfer, 0, 0));
+      assert.ok(target.querySelector('dt'));
+    }
+    const row = columns(metrics)[0].querySelector('dt[title="EPS Rating"]')!.parentElement!;
+    const transfer = dataTransfer();
+    await dispatch(row, dragEvent('dragstart', transfer, 0, 0));
+    assert.equal(columns(metrics).length, 8);
+    await dispatch(row, dragEvent('dragend', transfer, 0, 0));
+    await view.unmount();
+    await render(<App />);
+    const restored = byLabel('Metrics', byLabel('Panels for Markets'));
+    assert.equal(columns(restored).length, 8);
+    assert.equal(restored.querySelectorAll('dt[title="EPS Rating"]').length, 3);
+    const duplicate = restored.querySelector('dt[title="EPS Rating"]')!;
+    await dispatch(duplicate, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    await click(keylessButton('Remove metric', byLabel('Metric actions', restored)));
+    assert.equal(restored.querySelectorAll('dt[title="EPS Rating"]').length, 2);
+  });
+
   it('salva templates independentes e abre os 50 maiores do setor com opção de ver todos', async () => {
     const state: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
     const market = state.folders.find(folder => folder.name === 'Markets')!.dashboards[0].marketData!;
@@ -1593,10 +1636,11 @@ describe('painéis de Markets', () => {
     assert.ok(customizeMenu.firstElementChild?.contains(searchMetrics));
     assert.ok(customizeMenu.lastElementChild?.classList.contains('action-menu-scroll'));
     await enterValue(searchMetrics, ' eps rating ');
-    assert.deepEqual([...customizeMenu.querySelectorAll('[role="menuitemcheckbox"]')].map(button => button.textContent), ['EPS Rating']);
-    await click(keylessButton('EPS Rating', customizeMenu));
-    assert.ok(!fundamentals.querySelector('dt[title="EPS Rating"]'));
-    assert.equal(keylessButton('EPS Rating', customizeMenu).getAttribute('aria-checked'), 'false');
+    const metric = keylessButton('EPS Rating', customizeMenu);
+    assert.equal(metric.getAttribute('role'), 'menuitem');
+    assert.equal(metric.hasAttribute('aria-checked'), false);
+    await click(metric);
+    assert.equal(fundamentals.querySelectorAll('dt[title="EPS Rating"]').length, 2);
     await key(searchMetrics, 'Escape');
     await click(keylessButton('Customize', fundamentals));
     const groups = byLabel('Customize Metrics', fundamentals);
@@ -1737,7 +1781,7 @@ describe('painéis de Markets', () => {
     assert.equal(restoredNotes.querySelector('[aria-label="Folder options Arquivo"]'), null);
     assert.ok(byLabel('Folder options Pesquisa', restoredNotes));
     assert.ok(byLabel('Note options ORBX · Nota de abertura', restoredNotes));
-    assert.ok(!byLabel('Metrics', restored).querySelector('dt[title="EPS Rating"]'));
+    assert.equal(byLabel('Metrics', restored).querySelectorAll('dt[title="EPS Rating"]').length, 2);
   });
 
   it('ordena, edita e remove colunas e mantém as listas de bandeira em sincronia', async () => {

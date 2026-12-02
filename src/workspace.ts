@@ -209,10 +209,8 @@ export function visibleDashboards(state: Workspace, dashboards = allDashboards(s
   // Pins saved before ordering keep their list order ahead of newly recorded pins.
   pinned.sort((a, b) => order(a) - order(b));
 
-  if (scope === 'general' && state.activeDashboardId !== null) {
-    const open = dashboards.find(item => item.id === state.activeDashboardId);
-    if (open && !dashboardIsPinned(open, scope)) pinned.push(open);
-  }
+  const open = dashboards.find(item => item.id === state.activeDashboardId);
+  if (open && (folderId === null || open.folderId === folderId) && !dashboardIsPinned(open, scope)) pinned.push(open);
   return pinned;
 }
 

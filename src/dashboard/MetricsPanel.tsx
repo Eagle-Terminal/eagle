@@ -2,12 +2,14 @@ import { useWatchDrag } from './watchDrag.ts';
 import { MetricSeparator } from './MetricSeparator.tsx';
 import { useId, useState } from 'react';
 import { BulkActions, useMultiSelect } from '../MultiSelect.tsx';
-import { ActionMenu } from '../ActionMenu.tsx';
+import { ActionMenu, contextMenuHandlers } from '../ActionMenu.tsx';
+import type { MenuAnchor } from '../ActionMenu.tsx';
+import type { CSSProperties } from 'react';
 import type { CompanyData, MarketData, UpdateMarket } from './marketData.ts';
 import { previewFundamentals, previewQuarters, previewStock } from './marketPreview.ts';
 import { filterMetricGroups, METRIC_GROUPS, MetricGroup } from './MetricGroups.tsx';
 import { MetricsProfiles } from './MetricsProfiles.tsx';
-import { activeMetricsTemplate, changeMetricsPreferences, METRICS_PROFILE_LIMIT, metricsPreferences } from './metricsProfilePreferences.ts';
+import { activeMetricsTemplate, changeMetricsPreferences, METRIC_COLUMN_LIMIT, METRIC_COLUMN_ROW_LIMIT, METRICS_PROFILE_LIMIT, metricsPreferences } from './metricsProfilePreferences.ts';
 import type { MetricsPreferences } from './metricsProfilePreferences.ts';
 import { PickerHeader } from './PickerHeader.tsx';
 import { normalizeSearch } from './SearchField.tsx';
@@ -19,6 +21,22 @@ const metrics = [
     'Cash Flow', 'Debt', 'R&D', 'P/E', 'Forward P/E', 'Price Sales', 'Mutual Fund %', 'Short Interest'],
 ];
 const resultsLabel = 'Quarterly results';
+const instanceLabel = (id: string) => id.startsWith('metric:') ? id.slice(7, id.lastIndexOf(':')) : id;
+
+function savedLayout({ metricLayout }: MetricsPreferences) {
+  return (metricLayout ?? metrics).map(column => [...column]);
+}
+
+function compactLayout(layout: string[][]) {
+  while (layout.length > 2 && !layout.at(-1)?.length) layout.pop();
+  return layout;
+}
+
+function addMetric(layout: string[][], id: string) {
+  let column = layout.find(items => items.length < METRIC_COLUMN_ROW_LIMIT);
+  if (!column && layout.length < METRIC_COLUMN_LIMIT) layout.push(column = []);
+  column?.push(id);
+}
 const metricLabel = (label: string) => label === 'Resultados trimestrais' ? resultsLabel : label;
 const groupFields = [[resultsLabel], metrics[0].slice(0, 8), metrics[0].slice(8), metrics[1].slice(0, 7), metrics[1].slice(7)];
 const allMetricLabels = groupFields.flat();
@@ -56,21 +74,53 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
   const search = normalizeSearch(query);
   const hiddenFields = hiddenFundamentals.map(metricLabel);
   const [resultsOpen, setResultsOpen] = useState(false);
+  const [metricMenu, setMetricMenu] = useState<(MenuAnchor<HTMLDivElement> & { id: string })>();
   const lastYear = new Date().getFullYear() - 1;
   const annually = Array.from({ length: 7 }, (_, index) => ({ period: String(lastYear - index), epsChange: 13 - index, salesChange: 9 - index }));
   const stock = previewStock(symbol);
   const values = stock ? previewFundamentals(stock) : undefined;
   const metricValues = new Map(metrics.flatMap((column, side) => column.map((label, index) => [label, values?.[side][index]] as const)));
-  const layout = metricLayout?.map(column => [...column]) ?? metrics.map(column => [...column]);
-  const placed = new Set(layout.flat());
-  for (const [index, column] of metrics.entries()) layout[index].push(...column.filter(label => !placed.has(label)));
+  const layout = savedLayout({ metricLayout });
+  const visibleLayout = layout.map(column => column.filter(id => !hiddenFields.includes(instanceLabel(id))));
+  const canAddColumn = !!drag.source && layout.length < METRIC_COLUMN_LIMIT;
+  const displayedColumns = canAddColumn ? [...visibleLayout, []] : visibleLayout;
+  const showResults = !hiddenFields.includes(resultsLabel);
+  const showMetrics = visibleLayout.some(column => column.length > 0);
+
+  function addOrShow(labels: Iterable<string>, repeat = false) {
+    void editPreferences(current => {
+      const next = savedLayout(current);
+      const hidden = new Set((current.hiddenFundamentals ?? []).map(metricLabel));
+      const placed = new Set(next.flat().map(instanceLabel));
+      for (const label of labels) {
+        const wasHidden = hidden.delete(label);
+        if (label !== resultsLabel && (!placed.has(label) || repeat && !wasHidden)) {
+          addMetric(next, `metric:${label}:${crypto.randomUUID()}`);
+        }
+      }
+      return { metricLayout: next, hiddenFundamentals: [...hidden] };
+    });
+  }
+
   function moveMetric(id: string, side: number, target?: string, after = false) {
-    const next = layout.map(column => column.filter(label => label !== id));
-    const column = next[side] ?? (next[side] = []);
-    const index = target ? column.indexOf(target) : -1;
-    column.splice(index < 0 ? column.length : index + Number(after), 0, id);
-    if (next.length === 3 && !next[2].length) next.pop();
-    void editPreferences(() => ({ metricLayout: next }));
+    void editPreferences(current => {
+      const saved = savedLayout(current);
+      if (!saved.some(column => column.includes(id)) || side > saved.length || side >= METRIC_COLUMN_LIMIT) return {};
+      const next = saved.map(column => column.filter(item => item !== id));
+      const column = next[side] ?? (next[side] = []);
+      if (column.length >= METRIC_COLUMN_ROW_LIMIT) return {};
+      const index = target ? column.indexOf(target) : -1;
+      column.splice(index < 0 ? column.length : index + Number(after), 0, id);
+      return { metricLayout: compactLayout(next) };
+    });
+  }
+
+  function removeMetric(id: string) {
+    void editPreferences(current => {
+      const metricDividerStyles = { ...current.metricDividerStyles };
+      delete metricDividerStyles[id];
+      return { metricLayout: compactLayout(savedLayout(current).map(column => column.filter(item => item !== id))), metricDividerStyles };
+    });
   }
   const shownGroups = filterMetricGroups(metricGroups, (label, group) =>
     normalizeSearch(group).includes(search) ||
@@ -104,17 +154,20 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
       {options && <ActionMenu anchor={options} alignEnd label="Metrics selection options" onClose={() => setOptions(undefined)}>
         <button type="button" role="menuitem" tabIndex={-1} onClick={() => { selection.start(); setOptions(undefined); }}>Select</button>
         <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
-          moveMetric('separator:' + crypto.randomUUID(), 0);
+          void editPreferences(current => {
+            const next = savedLayout(current);
+            addMetric(next, 'separator:' + crypto.randomUUID());
+            return { metricLayout: next };
+          });
           setOptions(undefined);
         }}>Add separator</button>
       </ActionMenu>}
       {selection.active && <BulkActions count={selection.ids.size} onExit={selection.exit} actions={(['Show', 'Hide'] as const).map(label => ({
         label, run: () => {
-          void editPreferences(current => {
-            const hidden = new Set((current.hiddenFundamentals ?? []).map(metricLabel));
-            for (const id of selection.ids) if (label === 'Show') hidden.delete(id); else hidden.add(id);
-            return { hiddenFundamentals: [...hidden] };
-          });
+          if (label === 'Show') addOrShow(selection.ids);
+          else void editPreferences(current => ({
+            hiddenFundamentals: [...new Set([...(current.hiddenFundamentals ?? []).map(metricLabel), ...selection.ids])],
+          }));
           selection.exit();
         },
       }))} />}
@@ -134,11 +187,8 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
             tabIndex={-1} onClick={() => selection.toggle(label)}>{label === resultsLabel ? 'Results table' : label}</button> : label === resultsLabel
             ? <button key={label} type="button" role="menuitem" tabIndex={-1} aria-expanded={resultsOpen}
                 onClick={() => setResultsOpen(open => !open)}>Results table</button>
-            : <button key={label} type="button" role="menuitemcheckbox" aria-checked={!hiddenFields.includes(label)}
-                tabIndex={-1} onClick={() => void editPreferences(current => {
-                  const saved = (current.hiddenFundamentals ?? []).map(metricLabel);
-                  return { hiddenFundamentals: saved.includes(label) ? saved.filter(item => item !== label) : [...saved, label] };
-                })}>{label}</button>)}
+            : <button key={label} type="button" role="menuitem"
+                tabIndex={-1} onClick={() => addOrShow([label], true)}>{label}</button>)}
           {!selection.active && resultsOpen && fields.includes(resultsLabel) && <div className="metric-result-options">
             {[false, true].map(yearly => <button key={String(yearly)} type="button" role="menuitemradio" tabIndex={-1}
               aria-checked={!hiddenFields.includes(resultsLabel) && annual === yearly} onClick={() => void editPreferences(current => ({
@@ -153,7 +203,7 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
         </MetricGroup>;
       })}
     </ActionMenu>}
-    {!hiddenFields.includes(resultsLabel) && <table className="market-quarterly" aria-label={annual ? 'Annual results' : resultsLabel}>
+    {showResults && <table className="market-quarterly" aria-label={annual ? 'Annual results' : resultsLabel}>
       <thead><tr>{[annual ? 'Year' : 'Quarter', 'EPS', '% Chg', 'Sales (B)', '% Chg'].map((label, index) => <th key={index} scope="col">{label}</th>)}</tr></thead>
       <tbody>{(annual ? annually : previewQuarters).map(({ period, epsChange, salesChange, ...result }, index) => {
         const estimated = 'estimated' in result && result.estimated === true;
@@ -167,32 +217,39 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
         </tr>;
       })}</tbody>
     </table>}
-    {layout.some(column => column.some(label => !hiddenFields.includes(label))) && <>
-      {!hiddenFields.includes(resultsLabel) && <hr className="metric-divider" />}
-      <div className="market-metrics" data-three-columns={layout.length === 3 || !!drag.source || undefined}>
-        {(drag.source && layout.length === 2 ? [...layout, []] : layout).map((column, side) => <dl key={side}
-          {...drag.drop('metrics-column:' + side, source => source.kind === 'column', source => moveMetric(source.id, side))}>
-          {column.filter(label => !hiddenFields.includes(label)).map(label => {
-            const divider = label.startsWith('separator:');
-            return <div key={label} className={divider ? 'metric-divider-row' : undefined} {...drag.drag('column', label)}
-              {...drag.drop(label, source => source.kind === 'column' && source.id !== label,
-                (source, position) => moveMetric(source.id, side, label, position === 'after'))}>
-              {divider ? <MetricSeparator style={metricDividerStyles?.[label]} columnsAhead={layout.length - side}
-                save={style => editPreferences(current => ({
-                  metricDividerStyles: { ...current.metricDividerStyles, [label]: style },
-                }))}
-                remove={() => void editPreferences(current => {
-                  const metricDividerStyles = { ...current.metricDividerStyles };
-                  delete metricDividerStyles[label];
-                  return { metricLayout: layout.map(group => group.filter(item => item !== label)), metricDividerStyles };
-                })} />
-                : <><dt title={label}>{label}</dt><dd>{metricValues.get(label) ?? '—'}</dd></>}
-            </div>;
-          })}
-          {drag.source && !column.length && <span className="metric-drop-target">Drop metric here</span>}
-        </dl>)}
+    {showMetrics && <>
+      {showResults && <hr className="metric-divider" />}
+      <div className="market-metrics-scroll">
+        <div className="market-metrics" style={{ '--metric-columns': displayedColumns.length } as CSSProperties}>
+          {displayedColumns.map((column, side) => <dl key={side}
+            {...drag.drop('metrics-column:' + side, source => source.kind === 'column', source => moveMetric(source.id, side))}>
+            {column.map(id => {
+              const divider = id.startsWith('separator:');
+              const label = instanceLabel(id);
+              return <div key={id} className={divider ? 'metric-divider-row' : undefined}
+                {...(!divider && contextMenuHandlers<HTMLDivElement>(anchor => setMetricMenu({ ...anchor, id })))}
+                {...drag.drag('column', id)}
+                {...drag.drop(id, source => source.kind === 'column' && source.id !== id,
+                  (source, position) => moveMetric(source.id, side, id, position === 'after'))}>
+                {divider ? <MetricSeparator style={metricDividerStyles?.[id]} columnsAhead={layout.length - side}
+                  save={style => editPreferences(current => ({
+                    metricDividerStyles: { ...current.metricDividerStyles, [id]: style },
+                  }))}
+                  remove={() => removeMetric(id)} />
+                  : <><dt title={label}>{label}</dt><dd>{metricValues.get(label) ?? '—'}</dd></>}
+              </div>;
+            })}
+            {drag.source && !column.length && <span className="metric-drop-target">Drop metric here</span>}
+          </dl>)}
+        </div>
       </div>
     </>}
+    {metricMenu && <ActionMenu {...metricMenu} label="Metric actions" onClose={() => setMetricMenu(undefined)}>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+        removeMetric(metricMenu.id);
+        setMetricMenu(undefined);
+      }}>Remove metric</button>
+    </ActionMenu>}
   </div>;
 }
 
