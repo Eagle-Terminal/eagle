@@ -32,9 +32,9 @@ const groups: Record<Exclude<PickerSection, 'All'>, string> = {
   Templates: 'template:', Indicators: 'indicator:', 'Chart Types': 'type:', Timeframes: 'timeframe:', Drawings: 'drawing:',
 };
 
-export function ChartPicker({ anchor, onClose, shortcuts, library, toggleFavorite, saveTemplate, settings, changeDrawings, cursor }: MenuAnchor & {
+export function ChartPicker({ anchor, onClose, shortcuts, library, toggleFavorite, saveTemplate, settings, changeDrawings, cursor, manageDrawings }: MenuAnchor & {
   shortcuts: Shortcut[]; library: ChartLibrary; toggleFavorite: (key: string) => void; saveTemplate: (name: string) => void;
-  settings: ChartSettings['drawings']; changeDrawings: (value: Partial<ChartSettings['drawings']>) => void; cursor: () => void;
+  settings: ChartSettings['drawings']; changeDrawings: (value: Partial<ChartSettings['drawings']>) => void; cursor: () => void; manageDrawings: () => void;
 }) {
   const [section, setSection] = useState<PickerSection>('All');
   const [query, setQuery] = useState('');
@@ -71,6 +71,7 @@ export function ChartPicker({ anchor, onClose, shortcuts, library, toggleFavorit
           <label key={key} className="chart-field">{label}<input type="checkbox" checked={settings[key] ?? false}
             onChange={event => changeDrawings({ [key]: event.target.checked })} /></label>)}
         <button type="button" onClick={cursor}>Cursor</button>
+        <button type="button" onClick={manageDrawings}>Drawings on this chart</button>
       </>}
       {SECTIONS.filter(tab => tab !== 'All' && (section === 'All' || tab === section)).map(tab => {
         const items = results.filter(item => item.key.startsWith(groups[tab as Exclude<PickerSection, 'All'>]));

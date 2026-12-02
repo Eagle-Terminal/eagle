@@ -141,7 +141,7 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
             onLostPointerCapture={floating?.finish} onPointerCancel={floating?.finish}>
             {panel.kind === 'chart' ? <Suspense fallback={<>{header()}<p className="grid-panel-placeholder" role="status">Loading chart…</p></>}>
               <ChartPanel symbol={symbol} header={header} settings={panel.chartSettings ?? DEFAULT_CHART} library={chartLibrary}
-                update={update => void apply({ type: 'update-chart-settings', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, update })}
+                update={update => apply({ type: 'update-chart-settings', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, update })}
                 updateLibrary={update => void apply({ type: 'update-chart-library', update })} />
             </Suspense> : <>
               {header()}

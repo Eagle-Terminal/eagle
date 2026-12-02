@@ -30,6 +30,7 @@ export type DrawingEvent =
   | { type: 'reorder'; drawing: Drawing; to: 'front' | 'back' }
   | { type: 'select'; ids: string[] }
   | { type: 'tool'; tool: ToolId | null }
+  | { type: 'edit'; drawing: Drawing }
   | { type: 'editText'; drawing: Drawing; isNew: boolean }
   | { type: 'ruler'; active: boolean }
 
@@ -644,12 +645,12 @@ export class DrawingController {
     return prim instanceof Drawing && prim.type === 'text' ? 'move' : 'grab'
   }
 
-  /** Duplo clique: edita o texto do Text (com o Cursor). */
+  /** Double-click opens the properties for the drawing under the pointer. */
   doubleClick(x: number, y: number): boolean {
     const hit = this.chart.hitPrimitive(x, y)
-    if (!(hit?.primitive instanceof Drawing) || hit.primitive.type !== 'text' || hit.primitive.locked) return false
+    if (!(hit?.primitive instanceof Drawing) || hit.primitive.locked || this.lockAll) return false
     this.select([hit.primitive])
-    this.emit({ type: 'editText', drawing: hit.primitive, isNew: false })
+    this.emit({ type: 'edit', drawing: hit.primitive })
     return true
   }
 

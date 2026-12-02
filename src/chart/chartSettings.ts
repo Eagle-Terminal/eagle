@@ -1,3 +1,5 @@
+import { validDrawingBook, validDrawingLibrary } from './drawingStorage.ts';
+import type { DrawingBook, DrawingLibrary } from './drawingStorage.ts';
 import { validAdvancedAppearance, validDataBox } from './chartAppearance.ts';
 import type { AdvancedAppearance, DataBoxSettings } from './chartAppearance.ts';
 import { defaultKma, defaultRs, validKma, validRs } from './studySettings.ts';
@@ -38,10 +40,11 @@ export type Appearance = {
 export type TemplateSettings = { type: ChartType; indicators: Indicator[]; appearance: Appearance };
 export type ChartSettings = TemplateSettings & {
   timeframe: Timeframe;
+  drawingBook?: DrawingBook;
   drawings: { magnet: MagnetMode; quickDraw: boolean; lockAll: boolean; hideAll: boolean; hideAnnotations?: boolean };
 };
 export type ChartTemplate = { id: string; name: string; settings: TemplateSettings };
-export type ChartLibrary = { favorites: string[]; templates: ChartTemplate[]; favoriteSlots?: Record<string, number> };
+export type ChartLibrary = { favorites: string[]; templates: ChartTemplate[]; favoriteSlots?: Record<string, number>; drawingDefaults?: DrawingLibrary };
 
 export const DEFAULT_APPEARANCE: Appearance = {
   background: '#080808', up: '#86edaa', down: '#ff989c', grid: true, crosshair: true, scale: 'linear',
@@ -102,7 +105,7 @@ function validTemplateSettings(value: TemplateSettings) {
 
 export function validChartSettings(value: ChartSettings) {
   return validTemplateSettings(value) && TIMEFRAMES.some(timeframe => timeframe.id === value.timeframe) &&
-    !!value.drawings && ['off', 'weak', 'strong'].includes(value.drawings.magnet) &&
+    validDrawingBook(value.drawingBook) && !!value.drawings && ['off', 'weak', 'strong'].includes(value.drawings.magnet) &&
     [value.drawings.quickDraw, value.drawings.hideAll, value.drawings.lockAll].every(flag) &&
     (value.drawings.hideAnnotations === undefined || flag(value.drawings.hideAnnotations));
 }
@@ -144,7 +147,7 @@ function validFavoriteSlots(favorites: string[], slots?: Record<string, number>)
 }
 
 export function validChartLibrary(value: ChartLibrary) {
-  return !!value && Array.isArray(value.favorites) && value.favorites.every(id => typeof id === 'string' && !!id) &&
+  return !!value && validDrawingLibrary(value.drawingDefaults) && Array.isArray(value.favorites) && value.favorites.every(id => typeof id === 'string' && !!id) &&
     new Set(value.favorites).size === value.favorites.length && validFavoriteSlots(value.favorites, value.favoriteSlots) &&
     Array.isArray(value.templates) && value.templates.every(template => template && typeof template.id === 'string' && !!template.id &&
       typeof template.name === 'string' && !!template.name.trim() && validTemplateSettings(template.settings)) &&

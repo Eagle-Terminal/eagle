@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { DrawingDialog } from './DrawingDialog.tsx';
+import { DrawingList } from './DrawingList.tsx';
+import { useChartDrawings } from './useChartDrawings.ts';
 import { defaultDataBox } from './chartAppearance.ts';
 import { sourcePrice } from './calc/indicators.ts';
 import { ema, sma } from './calc/ma.ts';
@@ -8,7 +11,7 @@ import type { Appearance, ChartLibrary, ChartSettings, IndicatorKind, TemplateSe
 import { ChartShortcuts, useShortcutCapacity } from './ChartShortcuts.tsx';
 import { ChartPicker, ChartSettingsMenu, IndicatorMenu, drawingShortcuts } from './ChartMenus.tsx';
 import type { Shortcut } from './ChartMenus.tsx';
-import { LIGHT_THEME_COLORS, type Chart, type Badge, type ChartColors, type CrosshairStyle, type GridMode, type IndicatorLabelMode, type LineStyle, type Pane, type PriceLine, type Series, type ToolId } from './engine/index.ts';
+import { LIGHT_THEME_COLORS, toolDefaults, type Chart, type Badge, type ChartColors, type CrosshairStyle, type GridMode, type IndicatorLabelMode, type LineStyle, type Pane, type PriceLine, type Series, type ToolId } from './engine/index.ts';
 import { ChartView } from './engine/react/ChartView.tsx';
 import { barsForTimeframe, demoBars, displayChartTime, extendedSessionBands } from './demoBars.ts';
 import { kmaSeries, updateRsSeries } from './studies.ts';
@@ -33,8 +36,7 @@ export type ChartHeaderControls = {
   open: (menu: 'picker' | 'settings', anchor: HTMLButtonElement) => void;
 };
 type Update<T> = (update: (current: T) => T) => void;
-type OpenMenu = { kind: 'picker' | 'settings' | 'indicator'; anchor: HTMLButtonElement; id?: string };
-type DrawingText = { id: string; text: string; isNew: boolean };
+type OpenMenu = { kind: 'picker' | 'settings' | 'indicator' | 'drawingList'; anchor: HTMLButtonElement; id?: string };
 
 type ChartSeries = {
   pane: Pane;
@@ -350,23 +352,6 @@ function studyLineOptions(indicator: ChartSettings['indicators'][number], defaul
   };
 }
 
-function TextDialog({ drawing, onSave, onClose }: { drawing: DrawingText; onSave: (text: string) => void; onClose: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const [value, setValue] = useState(drawing.text);
-  useEffect(() => {
-    const dialog = ref.current;
-    if (dialog && typeof dialog.showModal === 'function') dialog.showModal();
-    else if (dialog) dialog.open = true;
-  }, []);
-  return <dialog ref={ref} className="panel-settings" aria-label="Drawing text" onCancel={event => { event.preventDefault(); onClose(); }}>
-    <form className="create-form chart-text-form" onSubmit={event => { event.preventDefault(); onSave(value); }}>
-      <label>Drawing text<textarea autoFocus value={value} onChange={event => setValue(event.target.value)} /></label>
-      <button type="submit" className="create-submit">Save</button>
-      <button type="button" className="create-submit" onClick={onClose}>Cancel</button>
-    </form>
-  </dialog>;
-}
-
 function ChartDataLine({ chart, bars, timeframe, appearance, indicators, seriesByStudy, selectedId, open }: {
   chart: Chart | null; bars: ReturnType<typeof demoBars>; timeframe: Timeframe; appearance: Appearance;
   indicators: ChartSettings['indicators']; seriesByStudy: Map<string, Series[]>;
@@ -434,12 +419,10 @@ function ChartDataLine({ chart, bars, timeframe, appearance, indicators, seriesB
 
 export default function ChartPanel({ symbol, header, settings, library, update, updateLibrary }: {
   symbol: string | null; header: (controls: ChartHeaderControls) => ReactNode;
-  settings: ChartSettings; library: ChartLibrary; update: Update<ChartSettings>; updateLibrary: Update<ChartLibrary>;
+  settings: ChartSettings; library: ChartLibrary; update: (patch: (current: ChartSettings) => ChartSettings) => Promise<boolean>; updateLibrary: Update<ChartLibrary>;
 }) {
   const [chart, setChart] = useState<Chart | null>(null);
   const [menu, setMenu] = useState<OpenMenu>();
-  const [tool, setTool] = useState<ToolId | null>(null);
-  const [drawingText, setDrawingText] = useState<DrawingText>();
   const toolbar = useRef<HTMLDivElement>(null);
   const capacity = useShortcutCapacity(toolbar);
   const dailyBars = useMemo(() => demoBars(symbol ?? 'DEMO'), [symbol]);
@@ -450,21 +433,10 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
   const bars = useMemo(() => barsForTimeframe(dailyBars, settings.timeframe, extended), [dailyBars, settings.timeframe, extended]);
   const studySeries = useChartSeries(chart, activeSettings, bars, dailyBars, symbol ?? 'DEMO');
 
-  useEffect(() => {
-    if (!chart) return;
-    const stopDrawing = chart.drawings.on(event => {
-      if (event.type === 'tool') setTool(event.tool);
-      if (event.type === 'editText') setDrawingText({ id: event.drawing.id, text: event.drawing.text, isNew: event.isNew });
-    });
-    return stopDrawing;
-  }, [chart]);
-  useEffect(() => {
-    chart?.drawings.setTool(null);
-    chart?.drawings.load([]);
-    setDrawingText(undefined);
-  }, [chart, symbol]);
-  useEffect(() => { chart?.drawings.setFlags(settings.drawings); }, [chart, settings.drawings]);
-  useEffect(() => { chart?.drawings.setTimeframe(settings.timeframe); }, [chart, settings.timeframe]);
+  const { tool, drawing, closeEditor, openEditor } = useChartDrawings(chart, symbol, settings, library.drawingDefaults, update);
+  const controller = chart?.drawings;
+  const drawingView = controller?.pane && chart?.view(controller.pane);
+  const savedDrawing = drawing && library.drawingDefaults?.[drawing.type];
 
   function close(restoreFocus = false) {
     if (restoreFocus) menu?.anchor.focus({ preventScroll: true });
@@ -539,7 +511,11 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
     {menu?.kind === 'picker' && <ChartPicker anchor={menu.anchor} shortcuts={shortcuts} library={library}
       toggleFavorite={toggleFavorite} saveTemplate={saveTemplate} settings={settings.drawings}
       changeDrawings={drawings => update(current => ({ ...current, drawings: { ...current.drawings, ...drawings } }))}
-      cursor={() => setDrawing(null)} onClose={() => close()} />}
+      cursor={() => setDrawing(null)} manageDrawings={() => setMenu({ kind: 'drawingList', anchor: menu.anchor })} onClose={() => close()} />}
+    {menu?.kind === 'drawingList' && chart && <DrawingList chart={chart} anchor={menu.anchor} close={() => close(true)} edit={id => {
+      close();
+      openEditor(id);
+    }} />}
     {menu?.kind === 'settings' && <ChartSettingsMenu anchor={menu.anchor} settings={settings} change={update} onClose={() => close()} />}
     {menu && selectedIndicator && <IndicatorMenu anchor={menu.anchor} indicator={selectedIndicator} onClose={() => close()}
       change={changes => update(current => ({
@@ -548,15 +524,26 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
         update(current => ({ ...current, indicators: current.indicators.filter(item => item.id !== selectedIndicator.id) }));
         close();
       }} />}
-    {drawingText && <TextDialog key={drawingText.id} drawing={drawingText} onSave={text => {
-      if (text.trim()) chart?.drawings.update([drawingText.id], drawing => { drawing.text = text; });
-      else if (drawingText.isNew) chart?.drawings.remove([drawingText.id]);
-      setDrawingText(undefined);
-      chart?.el.focus({ preventScroll: true });
-    }} onClose={() => {
-      if (drawingText.isNew) chart?.drawings.remove([drawingText.id]);
-      setDrawingText(undefined);
-      chart?.el.focus({ preventScroll: true });
-    }} />}
+    {drawing && drawingView && controller && <DrawingDialog key={drawing.id} drawing={drawing} view={drawingView}
+      update={patch => controller.update([drawing.id], patch)}
+      applyDefaults={() => controller.update([drawing.id], item => {
+        const { style, options } = toolDefaults(item.type);
+        item.style = style;
+        item.options = options;
+      })}
+      saveDefaults={() => {
+        const { style, options } = drawing.toSpec();
+        updateLibrary(current => ({ ...current, drawingDefaults: { ...current.drawingDefaults, [drawing.type]: { style, options } } }));
+      }}
+      loadDefaults={savedDrawing ? () => controller.update([drawing.id], item => {
+        item.style = structuredClone(savedDrawing.style);
+        item.options = structuredClone(savedDrawing.options);
+      }) : null}
+      clearDefaults={() => updateLibrary(current => {
+        const drawingDefaults = { ...current.drawingDefaults };
+        delete drawingDefaults[drawing.type];
+        return { ...current, drawingDefaults };
+      })}
+      onClose={closeEditor} />}
   </>;
 }

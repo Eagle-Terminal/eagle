@@ -518,6 +518,56 @@ describe('grade do dashboard no Eagle', () => {
     assert.equal((byLabel('Weekly', wide) as HTMLButtonElement).style.gridColumn, '5');
   });
 
+  it('restaura desenhos e guarda as propriedades e os padrões do Chart', async () => {
+    const { DEFAULT_CHART } = await import('../chart/chartSettings.ts');
+    const { Drawing } = await import('../chart/engine/drawings/drawing.ts');
+    const horizontal = Drawing.create('horizontalLine', [{ time: Date.UTC(2026, 10, 26) / 1000, price: 120 }]).toSpec();
+    const fib = Drawing.create('fibRetracement', [
+      { time: Date.UTC(2026, 10, 20) / 1000, price: 108 }, { time: Date.UTC(2026, 10, 26) / 1000, price: 120 },
+    ]).toSpec();
+    seed([{ id: 'chart', kind: 'chart', x: 0, y: 0, w: 8, h: 8,
+      chartSettings: { ...DEFAULT_CHART, drawingBook: { demo: [horizontal, fib] } } }]);
+    let grid = await open();
+
+    async function drawingList() {
+      await click(byLabel('Options for Chart', grid));
+      await click(keylessButton('Add', byLabel('Actions for Chart', grid)));
+      const picker = byLabel('Chart tools', grid);
+      await click(keylessButton('Drawings', picker));
+      await click(keylessButton('Drawings on this chart', picker));
+      return byLabel('Drawings on this chart', grid);
+    }
+
+    let list = await drawingList();
+    await click(byLabel('Edit Horizontal Line', list));
+    const editor = byLabel('Drawing settings', grid);
+    await click(keylessButton('Coordinates', editor));
+    const price = byLabel('#1 price', editor) as HTMLInputElement;
+    price.value = '145.50';
+    await dispatch(price, new window.FocusEvent('focusout', { bubbles: true }));
+    await click(keylessButton('Visibility', editor));
+    const daily = [...editor.querySelectorAll('label')].find(label => label.textContent?.trim() === '1D')!.querySelector('input')!;
+    await click(daily);
+    await click(keylessButton('Save as default', editor));
+    await click(keylessButton('Close', editor));
+
+    list = await drawingList();
+    await click(byLabel('Lock Horizontal Line', list));
+    assert.equal((byLabel('Remove Horizontal Line', list) as HTMLButtonElement).disabled, true);
+    await click(byLabel('Hide Horizontal Line', list));
+    await click(byLabel('Remove Fibonacci Retracement', list));
+    const saved = savedPanels()?.[0].chartSettings?.drawingBook?.demo;
+    assert.deepEqual(saved?.map(item => [item.type, item.hidden, item.locked, item.points[0].price]), [['horizontalLine', true, true, 145.5]]);
+    assert.equal(JSON.parse(localStorage.getItem(storageKey)!).chartLibrary.drawingDefaults.horizontalLine.options.visibleOn.includes('1D'), false);
+
+    await cleanup();
+    grid = await open();
+    list = await drawingList();
+    assert.ok(byLabel('Show Horizontal Line', list));
+    assert.ok(byLabel('Unlock Horizontal Line', list));
+    assert.doesNotMatch(list.textContent!, /Fibonacci/);
+  });
+
   it('oculta estudos em revisão ao restaurar o gráfico e os templates existentes', async () => {
     const { DEFAULT_CHART, newIndicator } = await import('../chart/chartSettings.ts');
     const rmv = newIndicator('rmv', 'rmv');
