@@ -1,4 +1,4 @@
-import { useCallback, startTransition, useMemo, useOptimistic, useState, type DragEvent, type MouseEvent } from 'react';
+import { lazy, Suspense, useCallback, startTransition, useMemo, useOptimistic, useState, type DragEvent, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { AddAppsButton } from '../AddAppsButton.tsx';
 import type { ApplyAction } from '../useWorkspace.ts';
@@ -17,6 +17,8 @@ import type { DashboardPreference, PreferenceScope } from './preferences.ts';
 import { appsWithCustomEntries } from './catalog.ts';
 import type { CatalogApp, CatalogEntry, CatalogPreferences } from './catalog.ts';
 import { addPanel, DEFAULT_GRID, GRID_PANEL_DRAG, newPanelPlacement, RESIZE_EDGES, useGridGestures, type ResizeEdge } from './engine/index.ts';
+
+const ChartPanel = lazy(() => import('../chart/ChartPanel.tsx'));
 
 const NO_PANELS: DashboardPanel[] = [];
 const EDGE_LABELS: Record<ResizeEdge, string> = {
@@ -137,7 +139,10 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
               {panel.kind === 'fundamentals' ? <MetricsPanel symbol={symbol} data={market} update={updateMarket} />
                 : panel.kind === 'notes' ? <NotesPanel symbol={symbol} data={market} selectSymbol={selectSymbol} update={updateMarket} />
                 : watchlist ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={market} symbol={symbol} selectSymbol={selectSymbol} update={updateMarket} />
-                : <p className="grid-panel-placeholder">{panel.kind === 'chart' && symbol ? `${symbol} · Chart coming soon` : content}</p>}
+                : panel.kind === 'chart' ? <Suspense fallback={<p className="grid-panel-placeholder" role="status">Loading chart…</p>}>
+                  <ChartPanel symbol={symbol} />
+                </Suspense>
+                : <p className="grid-panel-placeholder">{content}</p>}
             </div>
             {!joined && !popup && RESIZE_EDGES.map(edge => <button key={edge} type="button" className={`grid-panel-resize grid-panel-resize-${edge}`}
               aria-label={`Resize ${title} ${EDGE_LABELS[edge]}`} {...grid.resizeHandleProps(panel.id, edge)} />)}

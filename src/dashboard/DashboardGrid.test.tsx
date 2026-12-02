@@ -1,6 +1,6 @@
 import { allByLabel, byLabel, click, cleanup, dataTransfer, dispatch, dragEvent, key, pointer, render, setBox } from '../../test/render.mjs';
 import assert from 'node:assert/strict';
-import { afterEach, beforeEach, describe, it } from 'node:test';
+import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import { App } from '../App.tsx';
 import { initialWorkspace } from '../workspace.ts';
 import { DEFAULT_MARKET, watchLocalDate, watchSymbolsFor } from './marketData.ts';
@@ -68,8 +68,14 @@ async function catalogItem(name: string) {
 }
 const panelsIn = (grid: Element) => grid.querySelectorAll('.grid-panel');
 
-beforeEach(() => localStorage.clear());
-afterEach(cleanup);
+beforeEach(() => {
+  localStorage.clear();
+  mock.method(HTMLCanvasElement.prototype, 'getContext', () => null);
+});
+afterEach(async () => {
+  await cleanup();
+  mock.restoreAll();
+});
 
 describe('grade do dashboard no Eagle', () => {
   it('abre Markets com as listas oficiais vazias e sem conteúdo de demonstração', async () => {
@@ -362,6 +368,12 @@ describe('grade do dashboard no Eagle', () => {
     assert.ok(catalog());
     assert.equal(panelsIn(grid).length, 1);
     assert.partialDeepStrictEqual(savedPanels(), [{ kind: 'chart', x: 0, y: 0, w: 8, h: 8 }]);
+    const chart = byLabel('Interactive chart', grid);
+    assert.equal(chart.querySelectorAll('canvas').length, 3);
+    const candles = keylessButton('Candles', chart);
+    await click(candles);
+    assert.equal(candles.getAttribute('aria-pressed'), 'true');
+    assert.equal(keylessButton('HLC', chart).getAttribute('aria-pressed'), 'false');
 
     await click(await catalogItem('Watchlist'));
     assert.equal(panelsIn(grid).length, 2);
@@ -621,10 +633,12 @@ describe('grade do dashboard no Eagle', () => {
     await click(keylessButton('Open in separate window', byLabel('Pop up Chart')));
     assert.equal(popUp.mock.callCount(), 1);
     assert.equal(popupDocument.title, 'Chart');
-    assert.equal(popupDocument.querySelector('p')?.textContent, 'Chart under construction');
+    assert.equal(popupDocument.querySelectorAll('.chart-panel-canvas canvas').length, 3);
+    const canvases = [...popupDocument.querySelectorAll('canvas')];
     assert.equal(panelsIn(grid).length, 0);
     await dispatch(popup, new window.Event('pagehide'));
     assert.equal(panelsIn(grid).length, 1);
+    assert.ok(canvases.every(canvas => !canvas.isConnected && canvas.width === 0));
 
     await click(await action('Chart', 'Settings'));
     const name = byLabel('Panel name') as HTMLInputElement;
@@ -946,7 +960,7 @@ describe('painéis de Markets', () => {
 
     await click(keylessButton('ORBX', grid));
     assert.equal(byLabel('Metrics', grid).querySelector('footer'), null);
-    assert.match(byLabel('Chart', grid).textContent!, /ORBX · Chart coming soon/);
+    assert.ok(byLabel('ORBX chart with simulated data', byLabel('Chart', grid)));
     const notesPanel = byLabel('Notes', grid);
     await click(byLabel('Search notes', notesPanel));
     const noteSearch = byLabel('Note title search', notesPanel);
