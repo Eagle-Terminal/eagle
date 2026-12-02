@@ -1449,6 +1449,41 @@ describe('painéis de Markets', () => {
     assert.ok(byLabel('Quarterly results', restored));
   });
 
+  it('salva a visibilidade e as abas do widget de perfil da empresa em Metrics', async () => {
+    const view = await render(<App />);
+    await click(byLabel('Open pages and dashboards'));
+    await openMarketsDashboard();
+    const metrics = () => byLabel('Metrics', byLabel('Panels for Markets'));
+    async function openWidgets() {
+      const panel = metrics();
+      await click(byLabel('Customize', panel));
+      await click(byLabel('Metrics selection options', panel));
+      await click(keylessButton('Widgets', panel));
+      return byLabel('Metrics widgets', panel);
+    }
+
+    assert.ok(byLabel('Company profile', metrics()));
+    const widgets = await openWidgets();
+    await click(keylessButton('History', widgets));
+    await click(keylessButton('Partnerships', widgets));
+    await click(keylessButton('Company profile', widgets));
+    assert.equal(allByLabel('Company profile', metrics()).length, 0);
+
+    await view.unmount();
+    await render(<App />);
+    assert.equal(allByLabel('Company profile', metrics()).length, 0);
+    const restoredWidgets = await openWidgets();
+    assert.equal(keylessButton('History', restoredWidgets).getAttribute('aria-checked'), 'false');
+    assert.equal(keylessButton('No. of Funds', restoredWidgets).getAttribute('aria-checked'), 'true');
+    await click(keylessButton('Company profile', restoredWidgets));
+    await key(keylessButton('Company profile', restoredWidgets), 'Escape');
+    await key(byLabel('Search metrics', metrics()), 'Escape');
+    await click(byLabel('Company profile', metrics()));
+    const tabs = byLabel('Profile sections', metrics());
+    assert.deepEqual([...tabs.querySelectorAll('button')].map(tab => tab.textContent), ['No. of Funds']);
+    assert.equal(keylessButton('No. of Funds', tabs).getAttribute('aria-pressed'), 'true');
+  });
+
   it('salva métricas repetidas e permite arrastá-las até a oitava coluna', async () => {
     const view = await render(<App />);
     await click(byLabel('Open pages and dashboards'));

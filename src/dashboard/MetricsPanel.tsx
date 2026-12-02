@@ -10,8 +10,8 @@ import { previewFundamentals, previewQuarters, previewStock } from './marketPrev
 import { filterMetricGroups, METRIC_GROUPS, MetricGroup } from './MetricGroups.tsx';
 import { MetricsProfiles } from './MetricsProfiles.tsx';
 import { activeMetricResultTables, activeMetricsTemplate, changeMetricsPreferences, isMetricResultTable,
-  METRIC_COLUMN_LIMIT, METRIC_COLUMN_ROW_LIMIT, METRIC_RESULT_TABLES, METRICS_PROFILE_LIMIT, metricsPreferences } from './metricsProfilePreferences.ts';
-import type { MetricResultTable, MetricsPreferences } from './metricsProfilePreferences.ts';
+  COMPANY_PROFILE_TABS, DEFAULT_COMPANY_PROFILE, METRIC_COLUMN_LIMIT, METRIC_COLUMN_ROW_LIMIT, METRIC_RESULT_TABLES, METRICS_PROFILE_LIMIT, metricsPreferences } from './metricsProfilePreferences.ts';
+import type { CompanyProfileTab, MetricResultTable, MetricsCompanyProfile, MetricsPreferences } from './metricsProfilePreferences.ts';
 import { PickerHeader } from './PickerHeader.tsx';
 import { normalizeSearch } from './SearchField.tsx';
 
@@ -55,12 +55,21 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
     ? manualTemplate.id : activeMetricsTemplate(data, symbol);
   const selection = useMultiSelect();
   const [options, setOptions] = useState<HTMLButtonElement>();
+  const [widgetOptions, setWidgetOptions] = useState(false);
   const [templateEditor, setTemplateEditor] = useState<'create' | 'class'>();
   const drag = useWatchDrag();
   const preferences = metricsPreferences(data, selected);
   const { metricLayout, metricDividerStyles, metricResultSeparators = [], hiddenFundamentals = [], closedMetricGroups = [] } = preferences;
   const resultTables = activeMetricResultTables(preferences);
   const company = symbol ? data.companies?.[symbol] : undefined;
+  const profileWidget = data.metricsCompanyProfile ?? DEFAULT_COMPANY_PROFILE;
+  const profileTabs = COMPANY_PROFILE_TABS.filter(tab => profileWidget.tabs.includes(tab));
+
+  function changeProfileWidget(change: (profile: MetricsCompanyProfile) => MetricsCompanyProfile) {
+    void update(current => ({
+      ...current, metricsCompanyProfile: change(current.metricsCompanyProfile ?? DEFAULT_COMPANY_PROFILE),
+    }));
+  }
   function chooseTemplate(id?: string) {
     setManualTemplate({ symbol, id });
     void update(current => {
@@ -178,11 +187,14 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
           setOptions(undefined);
           setCustomize(customize ? null : { anchor, maxHeight: Math.max(36, Math.round(panelHeight / 2)) });
         }}>+</button>
-      <CompanyProfile key={symbol} symbol={symbol} company={company} />
+      {profileWidget.visible && <CompanyProfile key={symbol} symbol={symbol} company={company} tabs={profileTabs} />}
     </div>
     {customize && <ActionMenu anchor={customize.anchor} maxHeight={customize.maxHeight} label="Customize Metrics" onClose={() => setCustomize(null)}
       pinnedHeader={<PickerHeader searchLabel="Search metrics" query={query} onSearch={setQuery}
-        optionsLabel="Metrics selection options" options={options} openOptions={setOptions} favoriteLabel="Favorite Metrics templates"
+        optionsLabel="Metrics selection options" options={options} openOptions={anchor => {
+          setWidgetOptions(false);
+          setOptions(anchor);
+        }} favoriteLabel="Favorite Metrics templates"
         actions={search || selection.active ? [] : [
           { name: 'New template', expanded: templateEditor === 'create', disabled: (data.metricsProfiles?.length ?? 0) >= METRICS_PROFILE_LIMIT,
             open: () => setTemplateEditor(templateEditor === 'create' ? undefined : 'create') },
@@ -191,16 +203,32 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
         ]}
         shortcuts={(search || selection.active ? [] : data.metricsProfiles ?? []).filter(profile => profile.pinned)
           .map(profile => ({ name: profile.name, selected: selected === profile.id, open: () => chooseTemplate(profile.id) }))} />}>
-      {options && <ActionMenu anchor={options} alignEnd label="Metrics selection options" onClose={() => setOptions(undefined)}>
-        <button type="button" role="menuitem" tabIndex={-1} onClick={() => { selection.start(); setOptions(undefined); }}>Select</button>
-        <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
-          void editPreferences(current => {
-            const next = savedLayout(current);
-            addMetric(next, 'separator:' + crypto.randomUUID());
-            return { metricLayout: next };
-          });
-          setOptions(undefined);
-        }}>Add separator</button>
+      {options && <ActionMenu key={widgetOptions ? 'widgets' : 'options'} anchor={options} alignEnd
+        label={widgetOptions ? 'Metrics widgets' : 'Metrics selection options'} onClose={() => setOptions(undefined)}>
+        {widgetOptions ? <>
+          <button type="button" role="menuitem" tabIndex={-1} onClick={() => setWidgetOptions(false)}>Back</button>
+          <hr />
+          <button type="button" role="menuitemcheckbox" tabIndex={-1} aria-checked={profileWidget.visible}
+            onClick={() => changeProfileWidget(current => ({ ...current, visible: !current.visible }))}>Company profile</button>
+          <hr />
+          <div role="group" aria-label="Profile tabs">
+            {COMPANY_PROFILE_TABS.map(tab => <button key={tab} type="button" role="menuitemcheckbox" tabIndex={-1}
+              aria-checked={profileWidget.tabs.includes(tab)} onClick={() => changeProfileWidget(current => ({
+                ...current, tabs: current.tabs.includes(tab) ? current.tabs.filter(item => item !== tab) : [...current.tabs, tab],
+              }))}>{tab}</button>)}
+          </div>
+        </> : <>
+          <button type="button" role="menuitem" tabIndex={-1} onClick={() => { selection.start(); setOptions(undefined); }}>Select</button>
+          <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+            void editPreferences(current => {
+              const next = savedLayout(current);
+              addMetric(next, 'separator:' + crypto.randomUUID());
+              return { metricLayout: next };
+            });
+            setOptions(undefined);
+          }}>Add separator</button>
+          <button type="button" role="menuitem" tabIndex={-1} onClick={() => setWidgetOptions(true)}>Widgets</button>
+        </>}
       </ActionMenu>}
       {selection.active && <BulkActions count={selection.ids.size} onExit={selection.exit} actions={(['Show', 'Hide'] as const).map(label => ({
         label, run: () => {
@@ -299,10 +327,10 @@ function ResultsTable({ table, stock }: { table: MetricResultTable; stock: Retur
   </table>;
 }
 
-const profileTabs = ['History', 'No. of Funds', 'Partnerships'] as const;
-function CompanyProfile({ symbol, company }: { symbol: string | null; company?: CompanyData }) {
+function CompanyProfile({ symbol, company, tabs }: { symbol: string | null; company?: CompanyData; tabs: readonly CompanyProfileTab[] }) {
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState(0);
+  const [selectedTab, setSelectedTab] = useState<CompanyProfileTab>();
+  const tab = selectedTab && tabs.includes(selectedTab) ? selectedTab : tabs[0];
   const id = useId();
   const fundCounts = Object.entries(company?.fundCounts ?? {}).sort(([a], [b]) => b.localeCompare(a)).slice(0, 5);
   const unavailable = symbol ? 'Profile unavailable for this asset.' : 'Select an asset in the Watchlist.';
@@ -311,27 +339,27 @@ function CompanyProfile({ symbol, company }: { symbol: string | null; company?: 
     return url?.protocol === 'https:' || url?.protocol === 'http:';
   }) ?? [];
 
-  return <div className="fundamentals-profile" onMouseEnter={() => { setTab(0); setOpen(true); }}
+  return <div className="fundamentals-profile" onMouseEnter={() => { setSelectedTab(undefined); setOpen(true); }}
     onMouseLeave={event => { if (!event.currentTarget.matches(':focus-within')) setOpen(false); }}
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
     onKeyDown={event => { if (event.key === 'Escape') setOpen(false); }}>
     <button type="button" className="fundamentals-profile-icon" aria-label="Company profile" aria-expanded={open} aria-controls={id}
-      onClick={() => { if (!open) setTab(0); setOpen(true); }}>👤</button>
+      onClick={() => { if (!open) setSelectedTab(undefined); setOpen(true); }}>👤</button>
     {open && <div id={id} className="fundamentals-profile-popover" aria-label="Company information">
-      <div className="fundamentals-profile-tabs" role="group" aria-label="Profile sections">
-        {profileTabs.map((label, index) => <button key={label} type="button" aria-pressed={tab === index}
-          onClick={() => setTab(index)}>{label}</button>)}
-      </div>
-      {tab === 0 && (company?.history || company?.ceo || websites.length ? <>
+      {tabs.length ? <div className="fundamentals-profile-tabs" role="group" aria-label="Profile sections">
+        {tabs.map(label => <button key={label} type="button" aria-pressed={tab === label}
+          onClick={() => setSelectedTab(label)}>{label}</button>)}
+      </div> : <p>No profile tabs enabled.</p>}
+      {tab === 'History' && (company?.history || company?.ceo || websites.length ? <>
         {company?.history && <p>{company.history}</p>}
         {company?.ceo && <p><strong>CEO</strong> {company.ceo}</p>}
         {websites.length > 0 && <ul className="fundamentals-profile-websites">{websites.map(site =>
           <li key={site}><a href={site} target="_blank" rel="noreferrer">{site}</a></li>)}</ul>}
       </> : <p>{unavailable}</p>)}
-      {tab === 1 && (fundCounts.length ? <dl className="fundamentals-fund-counts">{fundCounts.map(([date, count]) =>
+      {tab === 'No. of Funds' && (fundCounts.length ? <dl className="fundamentals-fund-counts">{fundCounts.map(([date, count]) =>
         <div key={date}><dt><time dateTime={date}>{date}</time></dt><dd>{count.toLocaleString('en-US')}</dd></div>)}</dl>
         : <p>{symbol ? 'No fund history available.' : unavailable}</p>)}
-      {tab === 2 && <p>{company?.partnerships || unavailable}</p>}
+      {tab === 'Partnerships' && <p>{company?.partnerships || unavailable}</p>}
       {previewStock(symbol) && <small>{symbol} · Sample data</small>}
     </div>}
   </div>;

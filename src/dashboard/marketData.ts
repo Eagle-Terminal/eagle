@@ -4,8 +4,8 @@ import type { WatchCharts } from './watchChartSettings.ts';
 import { validWatchCharts } from './watchChartSettings.ts';
 import { NOTE_TOOL_IDS, validNoteBook } from './marketNotes.ts';
 import type { NoteBook, NoteToolId } from './marketNotes.ts';
-import { assetClasses, validAssetPreferences, validMetricsPreferences, validMetricsProfiles } from './metricsProfilePreferences.ts';
-import type { AssetClass, MetricsPreferences, MetricsProfile } from './metricsProfilePreferences.ts';
+import { assetClasses, validAssetPreferences, validMetricsCompanyProfile, validMetricsPreferences, validMetricsProfiles } from './metricsProfilePreferences.ts';
+import type { AssetClass, MetricsCompanyProfile, MetricsPreferences, MetricsProfile } from './metricsProfilePreferences.ts';
 import { normalizeSearch } from './SearchField.tsx';
 import { compileWatchFormula } from './watchFormula.ts';
 
@@ -87,6 +87,7 @@ export const MAX_COLUMN_TEMPLATES = 50;
 export type ColumnTemplate = { name: string; columns: WatchColumn[]; favorite?: boolean };
 
 export type MarketData = MetricsPreferences & {
+  metricsCompanyProfile?: MetricsCompanyProfile;
   metricsProfiles?: MetricsProfile[];
   activeMetricsProfile?: string;
   assetClasses?: Record<string, AssetClass>;
@@ -237,7 +238,7 @@ function validCompanyData(company: CompanyData) {
 
 export function validMarketData(value: unknown): value is MarketData {
   if (!value || typeof value !== 'object') return false;
-  const { folders, lists, columnTemplates, companies, customWatchMetrics, watchMetrics, notes, noteBook, favoriteNoteTools, metricsProfiles, activeMetricsProfile, listId, symbol, screener, flags, pinnedWatchSymbols, hasWatchlistPages, hasUniverseDefaults, hasEmptyMarketDefaults, treeCollapsed, treeOnRight, treeResizable, treeWidth, searchAllAssets, watchDate } = value as MarketData;
+  const { folders, lists, columnTemplates, companies, customWatchMetrics, watchMetrics, notes, noteBook, favoriteNoteTools, metricsProfiles, activeMetricsProfile, metricsCompanyProfile, listId, symbol, screener, flags, pinnedWatchSymbols, hasWatchlistPages, hasUniverseDefaults, hasEmptyMarketDefaults, treeCollapsed, treeOnRight, treeResizable, treeWidth, searchAllAssets, watchDate } = value as MarketData;
   const validItem = (item: WatchFolder | WatchList) => item && typeof item.id === 'string' && item.id.length > 0 &&
     typeof item.name === 'string' && item.name.trim().length > 0 && item.name.length <= 80;
   if (!Array.isArray(folders) || !folders.every(folder =>
@@ -288,6 +289,7 @@ export function validMarketData(value: unknown): value is MarketData {
     (noteBook === undefined || validNoteBook(noteBook, validWatchDate, flag => WATCH_FLAG_IDS.includes(flag))) &&
     (favoriteNoteTools === undefined || Array.isArray(favoriteNoteTools) && favoriteNoteTools.length <= NOTE_TOOL_IDS.length &&
       favoriteNoteTools.every(id => NOTE_TOOL_IDS.includes(id)) && new Set(favoriteNoteTools).size === favoriteNoteTools.length) &&
+    (metricsCompanyProfile === undefined || validMetricsCompanyProfile(metricsCompanyProfile)) &&
     validMetricsPreferences(value as MarketData) && validMetricsProfiles(metricsProfiles, activeMetricsProfile) && validAssetPreferences(value as MarketData, validTicker) &&
     !!notes && typeof notes === 'object' && !Array.isArray(notes) &&
     Object.entries(notes).every(([symbol, note]) => validTicker(symbol) && typeof note === 'string' && note.length <= 5000);

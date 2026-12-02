@@ -5,6 +5,18 @@ export type AssetClass = typeof assetClasses[number];
 
 export const METRICS_PROFILE_LIMIT = 30;
 export const METRIC_COLUMN_LIMIT = 8;
+export const COMPANY_PROFILE_TABS = ['History', 'No. of Funds', 'Partnerships'] as const;
+export type CompanyProfileTab = typeof COMPANY_PROFILE_TABS[number];
+export type MetricsCompanyProfile = { visible: boolean; tabs: readonly CompanyProfileTab[] };
+export const DEFAULT_COMPANY_PROFILE: MetricsCompanyProfile = { visible: true, tabs: COMPANY_PROFILE_TABS };
+
+export function validMetricsCompanyProfile(value: unknown): value is MetricsCompanyProfile {
+  if (!value || typeof value !== 'object') return false;
+  const { visible, tabs } = value as MetricsCompanyProfile;
+  return typeof visible === 'boolean' && Array.isArray(tabs) && tabs.length <= COMPANY_PROFILE_TABS.length &&
+    tabs.every(tab => COMPANY_PROFILE_TABS.includes(tab)) && new Set(tabs).size === tabs.length;
+}
+
 export const METRIC_RESULT_TABLES = ['Quarterly results', 'Annual results'] as const;
 export type MetricResultTable = typeof METRIC_RESULT_TABLES[number];
 
