@@ -1,5 +1,5 @@
 import { dashboardScale } from '../appearance.ts';
-import { useCallback, startTransition, useMemo, useOptimistic, useState, type DragEvent, type MouseEvent } from 'react';
+import { useCallback, startTransition, useMemo, useOptimistic, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { MoreActionsButton } from '../ActionMenu.tsx';
 import { AddAppsButton } from '../AddAppsButton.tsx';
@@ -39,7 +39,7 @@ const EDGE_LABELS: Record<ResizeEdge, string> = {
 };
 
 /** Grade de painéis e catálogo de Add Apps. */
-export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, onThemes }: {
+export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings }: {
   dashboard: LocatedDashboard;
   apply: ApplyAction;
   catalogAnchor: HTMLElement | null;
@@ -48,7 +48,7 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
   layout?: typeof DEFAULT_PREFERENCES;
   onPreference?: (key: DashboardPreference, value: boolean, scope: PreferenceScope) => void;
   onCatalog: (anchor: HTMLElement | null) => void;
-  onThemes: () => void;
+  themeSettings: ReactNode;
   onOpenAppPage: (page: 'builder' | 'public-library') => void;
   onToggleCatalog: (event: MouseEvent<HTMLButtonElement>) => void;
 }) {
@@ -257,7 +257,7 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
       orientation={selectedSeparator.separatorOrientation ?? 'horizontal'} canRotate={direction => gaps.some(gap => gap.axis === (direction === 'vertical' ? 'x' : 'y'))}
       onRotate={direction => rotateSeparator(selectedSeparator, direction)}
       onDelete={() => save(panels.filter(panel => panel.id !== selectedSeparator.id))} onClose={() => setSeparatorMenu(undefined)} />}
-    {catalogOpen && <AppsCatalog onAddSeparator={selectableGaps.length ? () => add(byKind.get('separator')!) : undefined} onThemes={onThemes} onOpenAppPage={onOpenAppPage} apps={apps} preferences={catalogPreferences} layout={layout} onPreference={onPreference} onAdd={add}
+    {catalogOpen && <AppsCatalog onAddSeparator={selectableGaps.length ? () => add(byKind.get('separator')!) : undefined} themeSettings={themeSettings} onOpenAppPage={onOpenAppPage} apps={apps} preferences={catalogPreferences} layout={layout} onPreference={onPreference} onAdd={add}
       onDelete={kind => apply({ type: 'delete-catalog-app', kind })} onClose={closeCatalog}
       onMove={(kind, from, to, insertion) => apply({ type: 'move-catalog-app', kind, from, to, insertion })}
       onSetExpanded={(section, expanded) => apply({ type: 'set-catalog-section', section, expanded })}

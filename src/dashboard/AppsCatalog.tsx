@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
-import type { DragEvent } from 'react';
+import type { DragEvent, ReactNode } from 'react';
 import { ActionMenu, MoreActionsButton, SettingsIcon } from '../ActionMenu.tsx';
 import { FlagIcon } from './MarketFlags.tsx';
 import { SearchField, normalizeSearch } from './SearchField.tsx';
@@ -14,7 +14,7 @@ type CatalogPosition = { kind: string; section: CatalogSection };
 type CatalogDropTarget = { section: CatalogSection; insertion?: CatalogInsertion };
 type CatalogControl = CatalogPosition & { action: 'menu' | 'delete'; anchor: HTMLButtonElement };
 
-export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, onPreference, onAdd, onDelete, onMove, onSetExpanded, onDragStart, onDragEnd, onClose, onOpenAppPage, onThemes, onAddSeparator }: {
+export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, onPreference, onAdd, onDelete, onMove, onSetExpanded, onDragStart, onDragEnd, onClose, onOpenAppPage, themeSettings, onAddSeparator }: {
   apps: CatalogApp[];
   preferences?: CatalogPreferences;
   layout?: typeof DEFAULT_PREFERENCES;
@@ -26,7 +26,7 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
   onDragStart: (event: DragEvent<HTMLButtonElement>, app: CatalogApp) => void;
   onDragEnd: () => void;
   onClose: () => void;
-  onThemes: () => void;
+  themeSettings: ReactNode;
   onAddSeparator?: () => void;
   onOpenAppPage: (page: 'builder' | 'public-library') => void;
 }) {
@@ -34,7 +34,7 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
   const [searchClosed, setSearchClosed] = useState<CatalogSection[]>([]);
   const [dragSource, setDragSource] = useState<CatalogPosition | null>(null);
   const [dropTarget, setDropTarget] = useState<CatalogDropTarget | null>(null);
-  const [settings, setSettings] = useState<{ anchor: HTMLButtonElement; mode: 'menu' | PreferenceMenu } | null>(null);
+  const [settings, setSettings] = useState<{ anchor: HTMLButtonElement; mode: 'menu' | 'themes' | PreferenceMenu } | null>(null);
   const [control, setControl] = useState<CatalogControl | null>(null);
   const closeMenu = useCallback(() => setControl(current => current?.action === 'menu' ? null : current), []);
   const search = useRef<HTMLInputElement>(null);
@@ -126,14 +126,17 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
         onAddSeparator?.();
       }}><AppsPreferenceIcon kind="separator" />Separator</button>
       <hr className="action-menu-divider" />
-      <button type="button" role="menuitem" tabIndex={-1} onClick={onThemes}><AppsPreferenceIcon kind="themes" />Themes</button>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'themes' })}><AppsPreferenceIcon kind="themes" />Themes</button>
       {onPreference && <>
         <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'joined' })}><AppsPreferenceIcon kind="joined" />Panels</button>
         <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'verticalScroll' })}><AppsPreferenceIcon kind="verticalScroll" />Page overflow</button>
         <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'widgets' })}><AppsPreferenceIcon kind="widgets" />Widgets</button>
       </>}
     </ActionMenu>}
-    {settings && settings.mode !== 'menu' && onPreference &&
+    {settings?.mode === 'themes' && <ActionMenu anchor={settings.anchor} alignEnd dialog label="Themes" onClose={closeSettings}>
+      {themeSettings}
+    </ActionMenu>}
+    {settings && settings.mode !== 'menu' && settings.mode !== 'themes' && onPreference &&
       <DashboardPreferenceMenu anchor={settings.anchor} mode={settings.mode} settings={layout} save={onPreference} onClose={closeSettings} />}
     <div className="dropdown-content apps-catalog-sections">
       {groups.map(({ section, categoryMatches, matches }, index) => {

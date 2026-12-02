@@ -10,6 +10,15 @@ function screener(): Workspace {
   return state;
 }
 
+test('restores legacy Themes views on the dashboard and retains appearance without custom movement colors', () => {
+  const legacy = { ...initialWorkspace(), settingsSection: 'themes',
+    appearance: { theme: 'golden-hour', scale: 1.15, positive: { color: '#abbc69', bright: false }, negative: { color: '#e86c4d', bright: true } } };
+  const restored = parseWorkspace(JSON.stringify(legacy))!;
+  assert.equal(restored.activeDashboardId, HOME_DASHBOARD_ID);
+  assert.equal(restored.settingsSection, undefined);
+  assert.deepEqual(restored.appearance, { theme: 'golden-hour', scale: 1.15 });
+});
+
 test('fixed folders and Home are protected while supporting navigation', () => {
   let state = initialWorkspace();
   assert.deepEqual(state.folders.map(folder => folder.name), ['Home', 'Markets', 'Research', 'Journal']);

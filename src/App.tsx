@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
 import { defaultAppearance } from './appearance.ts';
-import type { DirectionColor, Theme } from './appearance.ts';
 import { MarketTicker } from './MarketTicker.tsx';
 import { contextMenuHandlers } from './ActionMenu.tsx';
 import { FlagPalettePreferences } from './dashboard/MarketFlags.tsx';
 import { AppStudio } from './dashboard/AppStudio.tsx';
 import { appPages, isAppPage, isSettingsPageId } from './settingsNavigation.ts';
 import { DashboardGrid } from './dashboard/DashboardGrid.tsx';
+import { ThemeSettings } from './dashboard/ThemeSettings.tsx';
 import { MagnifierLens } from './dashboard/MagnifierLens.tsx';
 import type { MagnifierPoint } from './dashboard/MagnifierLens.tsx';
 import { ToolbarWidgetContext } from './dashboard/ToolbarWidgets.tsx';
@@ -23,11 +23,6 @@ import type { SavePreference } from './dashboard/DashboardPreferenceMenu.tsx';
 import { useWorkspace } from './useWorkspace.ts';
 import { allDashboards, dashboardPreferences, MARKETS_DASHBOARD_ID, visibleDashboards } from './workspace.ts';
 import type { Action } from './workspace.ts';
-
-function movementColor({ color, bright }: DirectionColor, theme: Theme) {
-  if (theme === 'light') return 'color-mix(in srgb, ' + color + ', black ' + (bright ? '54%' : '40%') + ')';
-  return bright ? 'color-mix(in srgb, ' + color + ', white 18%)' : color;
-}
 
 const signedOutKey = 'eagle.signed-out';
 
@@ -106,7 +101,6 @@ function Terminal({ workspace: { state, apply: applyWorkspace, warning }, onSign
   const settings = isSettingsPageId(state.settingsSection) ? state.settingsSection : undefined;
   const auxiliaryPage = appPage ? appPages[appPage] : settings ? 'Settings' : undefined;
   const [accountDialog, setAccountDialog] = useState<'sign-out' | 'tour'>();
-  const [themePreviewId, setThemePreviewId] = useState(() => settings === 'themes' ? state.activeDashboardId ?? undefined : undefined);
   const [open, setOpen] = useState(false);
   const [navigationLoading, setNavigationLoading] = useState(false);
   const navigationTimer = useRef<number | undefined>(undefined);
@@ -148,19 +142,16 @@ function Terminal({ workspace: { state, apply: applyWorkspace, warning }, onSign
   const dashboard = allItems.find(item => item.id === state.activeDashboardId);
   const layout = dashboardPreferences(state, dashboard);
   const appearance = state.appearance ?? defaultAppearance;
-  const themedDashboard = settings === 'themes' ? allItems.find(item => item.id === themePreviewId) : settings ? undefined : dashboard;
-  const theme = themedDashboard?.theme ?? appearance.theme;
+  const theme = (settings ? undefined : dashboard?.theme) ?? appearance.theme;
   const showTicker = !auxiliaryPage && dashboard?.ticker?.enabled === true;
   useLayoutEffect(() => {
     const root = document.documentElement;
     root.dataset.theme = theme;
     root.style.setProperty('--dashboard-scale', String(appearance.scale));
-    root.style.setProperty('--market-positive', movementColor(appearance.positive, theme));
-    root.style.setProperty('--market-negative', movementColor(appearance.negative, theme));
     root.classList.toggle('has-market-ticker', showTicker);
     return () => {
       delete root.dataset.theme;
-      for (const property of ['--dashboard-scale', '--market-positive', '--market-negative']) root.style.removeProperty(property);
+      root.style.removeProperty('--dashboard-scale');
       root.classList.remove('has-market-ticker');
     };
   }, [appearance, theme, showTicker]);
@@ -175,10 +166,7 @@ function Terminal({ workspace: { state, apply: applyWorkspace, warning }, onSign
 
   function showSettings(section: SettingsSection) {
     if (section === 'sign-out') setAccountDialog('sign-out');
-    else {
-      void applyWorkspace({ type: 'open-settings', section });
-      setThemePreviewId(section === 'themes' ? dashboard?.id : undefined);
-    }
+    else void applyWorkspace({ type: 'open-settings', section });
     setOpen(false);
     setCatalogAnchor(null);
   }
@@ -261,13 +249,13 @@ function Terminal({ workspace: { state, apply: applyWorkspace, warning }, onSign
         onChange={changes => void apply({ type: 'set-dashboard-ticker', id: dashboard.id, folderId: dashboard.folderId, changes })} />}
     </header>
     <main className="workspace" aria-busy={navigationLoading || undefined} aria-label={auxiliaryPage ?? (dashboard ? `Page ${dashboard.name}` : 'Eagle')}>
-      {settings && <SettingsPage section={settings} select={showSettings} apply={apply} profile={state.profile}
-        appearance={appearance} dashboard={dashboard} dashboards={allItems} onThemePreview={setThemePreviewId}
+      {settings && <SettingsPage section={settings} select={showSettings} apply={apply} profile={state.profile} supportHistory={state.supportHistory}
         onStartTour={() => setAccountDialog('tour')} />}
       {appPage && <AppStudio key={appPage} page={appPage} dashboard={dashboard} apps={state.catalogApps ?? []} apply={apply} />}
       {hasPanelGrid && <DashboardGrid key={dashboard.id} dashboard={dashboard} apply={apply}
         catalogAnchor={catalogAnchor} customApps={state.catalogApps} catalogPreferences={state.catalogPreferences} layout={layout} onPreference={savePreference}
-        onCatalog={setCatalogAnchor} onToggleCatalog={toggleCatalog} onThemes={() => showSettings('themes')} onOpenAppPage={page => {
+        themeSettings={<ThemeSettings appearance={appearance} dashboardId={dashboard.id} dashboards={allItems} apply={applyWorkspace} />}
+        onCatalog={setCatalogAnchor} onToggleCatalog={toggleCatalog} onOpenAppPage={page => {
           setCatalogAnchor(null);
           void applyWorkspace({ type: 'open-settings', section: page });
         }} />}

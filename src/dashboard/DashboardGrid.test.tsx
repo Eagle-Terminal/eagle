@@ -209,100 +209,82 @@ describe('grade do dashboard no Eagle', () => {
     assert.equal(document.querySelector('.market-ticker'), null);
   });
 
-  it('salva tema global, temas de Markets, cores, tamanho e perfil local', async () => {
+  it('ajusta temas pela engrenagem de Apps e salva cada dado do perfil pelo seu botão Edit', async () => {
     seedMarkets();
     const view = await render(<App />);
     await click(byLabel('Open pages and dashboards'));
     await openMarketsDashboard();
-    const openSection = async (section: string) => {
-      const sidebar = document.querySelector('.settings-sidebar');
-      if (section === 'Themes' && sidebar) await click(keylessButton(section, sidebar));
-      else if (section === 'Themes') {
-        await click(byLabel('Add Apps', byLabel('Toolbar controls')));
-        await click(byLabel('Settings', catalog()));
-        await click(keylessButton('Themes', byLabel('Add Apps settings', catalog())));
-      } else {
-        await click(byLabel('Profile picture'));
-        await click(keylessButton(section, byLabel('Account menu')));
-      }
-      return document.querySelector('section[aria-label="' + section + '"]')!;
-    };
-    const theme = await openSection('Themes');
-    assert.equal(byLabel('Search settings').getAttribute('placeholder'), 'Search');
-    const defaultTheme = theme.querySelector('select')!;
-    await enterValue(defaultTheme, 'golden-hour');
+
+    async function openThemes() {
+      if (!document.getElementById('apps-catalog')) await click(byLabel('Add Apps', byLabel('Toolbar controls')));
+      await click(byLabel('Settings', catalog()));
+      await click(keylessButton('Themes', byLabel('Add Apps settings', catalog())));
+      return byLabel('Themes', catalog());
+    }
+
+    const theme = await openThemes();
+    assert.equal(theme.getAttribute('role'), 'dialog');
+    assert.ok(byLabel('Panels for Markets'));
+    assert.equal(document.querySelector('.settings-page'), null);
+    assert.doesNotMatch(theme.textContent!, /Gains|Losses/);
+    const [globalTheme, scale, pageTheme] = theme.querySelectorAll('select');
+    await enterValue(globalTheme, 'golden-hour');
     assert.equal(document.documentElement.dataset.theme, 'golden-hour');
     assert.ok(document.querySelector('.brand-wordmark-sunset'));
-    await enterValue(defaultTheme, 'dark');
-    const pages = theme.querySelector('.theme-pages')!;
-    await enterValue(pages.querySelector('select')!, 'light');
+    await enterValue(globalTheme, 'dark');
+    await enterValue(pageTheme, 'light');
     assert.equal(document.documentElement.dataset.theme, 'light');
     assert.ok(document.querySelector('img.brand-wordmark'));
-    assert.equal(document.querySelector('.brand-wordmark-sunset'), null);
-    await click(keylessButton('Markets', byLabel('Main navigation')));
-    assert.ok(byLabel('Panels for Markets'));
-    assert.equal(document.documentElement.dataset.theme, 'light');
-    const colors = await openSection('Themes');
-    const [globalTheme, scale, pageTheme] = colors.querySelectorAll('select');
-    const homeChoice = [...byLabel('Pages', colors).querySelectorAll('label')].find(label => label.textContent?.startsWith('Home'))!;
+    const homeChoice = [...byLabel('Pages', theme).querySelectorAll('label')].find(label => label.textContent?.startsWith('Home'))!;
     await click(homeChoice.querySelector('input')!);
     await enterValue(pageTheme, 'golden-hour');
+    await enterValue(globalTheme, 'light');
     assert.equal(document.documentElement.dataset.theme, 'golden-hour');
+    assert.equal(pageTheme.value, 'golden-hour');
+    await enterValue(scale, '1.15');
+    assert.equal(document.documentElement.style.getPropertyValue('--dashboard-scale'), '1.15');
     const saved = JSON.parse(localStorage.getItem(storageKey)!) as Workspace;
     assert.equal(saved.folders.find(folder => folder.name === 'Home')?.dashboards[0].theme, 'golden-hour');
     assert.equal(saved.folders.find(folder => folder.name === 'Markets')?.dashboards[0].theme, 'golden-hour');
-    await enterValue(globalTheme, 'light');
-    assert.equal(pageTheme.value, 'golden-hour');
-    await enterValue(scale, '1.15');
-    assert.equal(colors.querySelectorAll('.settings-color-picker .settings-swatch').length, 2);
-    await click(byLabel('Choose gains color', colors));
-    const gains = byLabel('Gains palette', colors);
-    await enterValue(byLabel('Gains color family', gains), 'Golden Hour Green');
-    assert.equal(gains.querySelectorAll('button.settings-swatch').length, 12);
-    await click(byLabel('Gains · Golden Hour Green · shade 6', gains));
-    await click(byLabel('Choose losses color', colors));
-    const losses = byLabel('Losses palette', colors);
-    await enterValue(byLabel('Losses color family', losses), 'Golden Hour Red');
-    assert.equal(losses.querySelectorAll('button.settings-swatch').length, 12);
-    await click(byLabel('Losses · Golden Hour Red · shade 6', losses));
-    assert.equal(document.documentElement.dataset.theme, 'light');
-    assert.equal(document.documentElement.style.getPropertyValue('--dashboard-scale'), '1.15');
-    assert.match(document.documentElement.style.getPropertyValue('--market-positive'), /#abbc69/);
-    assert.match(document.documentElement.style.getPropertyValue('--market-negative'), /#e86c4d/);
-    const profile = await openSection('Profile');
-    await enterValue(profile.querySelector('input[type="text"]')!, 'Jane Doe');
-    await enterValue(profile.querySelector('input[type="email"]')!, 'jane@example.com');
-    await enterValue(profile.querySelector('input[autocomplete="country-name"]')!, 'Brazil');
+    await key(theme, 'Escape');
+
+    async function openProfile() {
+      await click(byLabel('Profile picture'));
+      await click(keylessButton('Profile', byLabel('Account menu')));
+      return byLabel('Profile');
+    }
+    const profile = await openProfile();
+    assert.equal(byLabel('Search settings').getAttribute('placeholder'), 'Search');
+    assert.doesNotMatch(byLabel('Settings').textContent!, /Themes/);
+    assert.equal(profile.querySelector('input:not([type="file"])'), null);
+    for (const [field, value] of [['Name', 'Jane Doe'], ['Email', 'jane@example.com'], ['Country', 'Brazil']]) {
+      await click(byLabel('Edit ' + field, profile));
+      const input = byLabel(field, profile);
+      await enterValue(input, value);
+      await click(keylessButton('Save', input.closest('form')!));
+      assert.equal(allByLabel(field, profile).length, 0);
+      assert.ok(profile.textContent!.includes(value));
+    }
     const languages = byLabel('Profile language', profile);
     assert.equal(keylessButton('English', languages).getAttribute('aria-pressed'), 'true');
     assert.equal(keylessButton('Spanish', languages).disabled, true);
     assert.equal(keylessButton('Portuguese', languages).disabled, true);
     assert.match(profile.querySelector('.current-plan-label')?.textContent ?? '', /Stone/);
-    await click(keylessButton('Save profile', profile));
     await click(keylessButton('Markets', byLabel('Main navigation')));
-    assert.ok(byLabel('Panels for Markets'));
-    assert.equal(document.documentElement.dataset.theme, 'golden-hour');
     await view.unmount();
     await render(<App />);
     assert.equal(document.documentElement.dataset.theme, 'golden-hour');
-    assert.equal(document.documentElement.style.getPropertyValue('--market-positive'), '#abbc69');
-    assert.equal(document.documentElement.style.getPropertyValue('--market-negative'), '#e86c4d');
-    const restoredProfile = await openSection('Profile');
-    assert.equal(restoredProfile.querySelector<HTMLInputElement>('input[autocomplete="country-name"]')?.value, 'Brazil');
-    const restoredThemes = await openSection('Themes');
+    assert.equal(document.documentElement.style.getPropertyValue('--dashboard-scale'), '1.15');
+    const restoredThemes = await openThemes();
     const restoredPageTheme = restoredThemes.querySelector<HTMLSelectElement>('.theme-pages select')!;
-    await enterValue(restoredPageTheme, 'dark');
-    assert.equal(document.documentElement.dataset.theme, 'dark');
-    await enterValue(restoredPageTheme, 'golden-hour');
-    await enterValue(restoredThemes.querySelector('select')!, 'dark');
     assert.equal(restoredPageTheme.value, 'golden-hour');
-    await click(keylessButton('Use default for Markets', restoredThemes));
-    assert.equal(restoredPageTheme.value, '');
-    await click(keylessButton('Markets', byLabel('Main navigation')));
-    assert.equal(document.documentElement.dataset.theme, 'dark');
-    const restored = await openSection('Profile');
-    assert.equal(restored.querySelector<HTMLInputElement>('input[type="email"]')?.value, 'jane@example.com');
-    assert.equal(restored.querySelector<HTMLInputElement>('input[type="text"]')?.value, 'Jane Doe');
+    await enterValue(restoredPageTheme, '');
+    assert.equal(document.documentElement.dataset.theme, 'light');
+    await key(restoredThemes, 'Escape');
+    const restoredProfile = await openProfile();
+    assert.match(restoredProfile.textContent!, /Jane Doe/);
+    assert.match(restoredProfile.textContent!, /jane@example\.com/);
+    assert.match(restoredProfile.textContent!, /Brazil/);
   });
   it('abre Markets com exemplos apenas nos dados de demonstração', async () => {
     await render(<App />);
@@ -583,6 +565,27 @@ describe('grade do dashboard no Eagle', () => {
     await click(keylessButton('Open Terminal', start));
     assert.ok(byLabel('Page Home'));
     assert.ok(JSON.parse(localStorage.getItem(storageKey)!).looseDashboards.some(item => item.id === dashboardId));
+  });
+
+  it('salva separadamente as mensagens de AI assistant e Human support ao recarregar', async () => {
+    seed();
+    const view = await render(<App />);
+    await click(byLabel('Profile picture'));
+    await click(keylessButton('Help center', byLabel('Account menu')));
+    const help = byLabel('Help center');
+    for (const [channel, message] of [['AI assistant', 'How do I open Markets?'], ['Human support', 'I need help with my profile.']]) {
+      const field = byLabel('Message for ' + channel, help);
+      const send = keylessButton('Send', field.closest('form')!);
+      assert.equal(send.disabled, true);
+      await enterValue(field, message);
+      await click(send);
+      assert.equal((field as HTMLTextAreaElement).value, '');
+      assert.equal(byLabel(channel + ' history', help).querySelector('li p')?.textContent, message);
+    }
+    await view.unmount();
+    await render(<App />);
+    assert.equal(byLabel('AI assistant history').querySelector('li p')?.textContent, 'How do I open Markets?');
+    assert.equal(byLabel('Human support history').querySelector('li p')?.textContent, 'I need help with my profile.');
   });
 
   it('restaura a última seção de Settings e o dashboard aberto após recarregar', async () => {

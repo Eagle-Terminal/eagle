@@ -3,6 +3,8 @@ import { isAppPage, isSettingsPageId } from './settingsNavigation.ts';
 import type { AppPage, SettingsPageId } from './settingsNavigation.ts';
 import { defaultAppearance, isTheme, validAppearance, validProfile, validTickerSettings } from './appearance.ts';
 import type { Appearance, Profile, Theme, TickerSettings } from './appearance.ts';
+import { isSupportChannel, validSupportHistory, validSupportMessage } from './supportHistory.ts';
+import type { SupportChannel, SupportHistory, SupportMessage } from './supportHistory.ts';
 import { DEFAULT_PREFERENCES, validDashboardPreferences } from './dashboard/preferences.ts';
 import type { DashboardPreference, DashboardPreferences, PreferenceScope } from './dashboard/preferences.ts';
 import { APP_CATALOG, APP_SECTIONS, CATALOG_SECTIONS, catalogSectionApps } from './dashboard/catalog.ts';
@@ -92,6 +94,7 @@ export type Workspace = {
   toolbarWidgets?: WidgetPreferences;
   appearance?: Appearance;
   profile?: Profile;
+  supportHistory?: SupportHistory;
   assetAlerts?: AssetAlert[];
   brandDivider?: boolean;
   brandDividerShape?: DividerShape;
@@ -106,6 +109,7 @@ export type Action =
   | { type: 'batch-dashboards'; actions: Extract<Action, { type: 'copy-dashboard' | 'move-dashboard' | 'delete-dashboard' }>[] }
   | { type: 'update-appearance'; changes: Partial<Appearance> }
   | { type: 'update-profile'; changes: Profile }
+  | { type: 'add-support-message'; channel: SupportChannel; message: SupportMessage }
   | { type: 'set-dashboard-themes'; ids: string[]; theme?: Theme }
   | { type: 'set-dashboard-ticker'; id: string; folderId: string | null; changes: Partial<TickerSettings> }
   | { type: 'copy-dashboard'; id: string; folderId: string | null; destinationId: string | null; copyId: string }
@@ -389,6 +393,13 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       const profile = { ...state.profile, ...action.changes };
       if (profile.photo === undefined) delete profile.photo;
       return validProfile(profile) ? { ...state, profile } : state;
+    }
+    case 'add-support-message': {
+      const { channel, message } = action;
+      if (!isSupportChannel(channel) || !validSupportMessage(message)) return state;
+      const history = state.supportHistory?.[channel] ?? [];
+      if (history.some(item => item.id === message.id)) return state;
+      return { ...state, supportHistory: { ...state.supportHistory, [channel]: [...history, message] } };
     }
     case 'add-asset-alert': {
       const alerts = state.assetAlerts ?? [];
@@ -826,9 +837,16 @@ export function parseWorkspace(value: string): Workspace | null {
     }
     if (state.assetAlerts !== undefined && (!Array.isArray(state.assetAlerts) || !state.assetAlerts.every(validAssetAlert) ||
       new Set(state.assetAlerts.map(alert => alert.id)).size !== state.assetAlerts.length)) return null;
-    if (state.appearance !== undefined && !validAppearance(state.appearance)) return null;
+    if (state.appearance !== undefined) {
+      if (!validAppearance(state.appearance)) return null;
+      const { theme, scale } = state.appearance;
+      state.appearance = { theme, scale };
+    }
     if (state.profile !== undefined && !validProfile(state.profile)) return null;
-    if (state.settingsSection !== undefined && !isSettingsPageId(state.settingsSection) && !isAppPage(state.settingsSection)) return null;
+    if (state.supportHistory !== undefined && !validSupportHistory(state.supportHistory)) return null;
+    const savedSection: unknown = state.settingsSection;
+    if (savedSection === 'themes') delete state.settingsSection;
+    else if (savedSection !== undefined && !isSettingsPageId(savedSection) && !isAppPage(savedSection)) return null;
     if (state.toolbarWidgets !== undefined && !validWidgetPreferences(state.toolbarWidgets)) return null;
     if (state.brandDivider !== undefined && typeof state.brandDivider !== 'boolean') return null;
     const validShape = (shape?: DividerShape) => shape === undefined || shape === 'line' || shape === 'dot';

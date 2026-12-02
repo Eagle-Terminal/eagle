@@ -1,5 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { SUPPORT_MESSAGE_LENGTH, supportChannels } from './supportHistory.ts';
+import type { SupportChannel, SupportHistory, SupportMessage } from './supportHistory.ts';
+import type { ApplyAction } from './useWorkspace.ts';
 
 const plans = [
   { name: 'Stone', price: 'Free', details: 'Freemium access with limited features.' },
@@ -35,24 +38,61 @@ export function ReferralSettings() {
   </div>;
 }
 
-export function HelpCenter({ startTour }: { startTour: () => void }) {
+export function HelpCenter({ startTour, history, apply }: {
+  startTour: () => void; history?: SupportHistory; apply: ApplyAction;
+}) {
   return <div className="settings-content">
     <h1>Help center</h1>
     <fieldset className="settings-card">
       <legend>Dashboard tour</legend>
       <button className="settings-button" type="button" onClick={startTour}>Restart dashboard tour</button>
     </fieldset>
-    <fieldset className="settings-card">
-      <legend>AI assistant</legend>
-      <p>Instant answers. This channel is awaiting setup.</p>
-      <button className="settings-button" type="button" disabled>Chat with AI</button>
-    </fieldset>
-    <fieldset className="settings-card">
-      <legend>Human support</legend>
-      <p>Target response time of up to 3 hours. This channel is awaiting setup.</p>
-      <button className="settings-button" type="button" disabled>Contact human support</button>
-    </fieldset>
+    <p className="account-status">Messages stay in this browser while support is being set up.</p>
+    <SupportConversation channel="ai" messages={history?.ai ?? []} apply={apply} />
+    <SupportConversation channel="human" messages={history?.human ?? []} apply={apply} />
   </div>;
+}
+
+const supportMessageTime = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' });
+
+function SupportConversation({ channel, messages, apply }: {
+  channel: SupportChannel; messages: SupportMessage[]; apply: ApplyAction;
+}) {
+  const name = supportChannels[channel];
+  const [draft, setDraft] = useState('');
+  const [sending, setSending] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const log = useRef<HTMLOListElement>(null);
+
+  useLayoutEffect(() => {
+    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [messages.length]);
+
+  return <fieldset className="settings-card support-conversation">
+    <legend>{name}</legend>
+    <p className="account-status">{channel === 'ai' ? 'Instant answers once connected.' : 'Target response time of up to 3 hours once connected.'}</p>
+    {messages.length > 0 && <ol ref={log} role="log" className="support-history" aria-label={name + ' history'}>
+      {messages.map(({ id, text, createdAt }) => <li key={id}>
+        <p>{text}</p>
+        <time dateTime={new Date(createdAt).toISOString()}>{supportMessageTime.format(createdAt)}</time>
+      </li>)}
+    </ol>}
+    <form onSubmit={async event => {
+      event.preventDefault();
+      const text = draft.trim();
+      if (!text || sending) return;
+      setSending(true);
+      const saved = await apply({ type: 'add-support-message', channel, message: { id: crypto.randomUUID(), text, createdAt: Date.now() } });
+      setSending(false);
+      setFailed(!saved);
+      if (saved) setDraft('');
+    }}>
+      <textarea aria-label={'Message for ' + name} placeholder="Write a message" rows={2} maxLength={SUPPORT_MESSAGE_LENGTH}
+        value={draft} disabled={sending} onChange={event => { setDraft(event.target.value); setFailed(false); }} />
+      <button type="submit" className="settings-button" disabled={sending || !draft.trim()}>Send</button>
+      {failed && <p role="alert">The message could not be saved.</p>}
+    </form>
+  </fieldset>;
 }
 
 export function AccountDialog({ title, children, onCancel }: { title: string; children: ReactNode; onCancel: () => void }) {
