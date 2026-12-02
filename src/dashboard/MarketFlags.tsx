@@ -1,3 +1,4 @@
+import { ActionMenu } from '../ActionMenu.tsx';
 import { createContext, useContext, useId, useState } from 'react';
 import { DEFAULT_FLAG_FAVORITES, WATCH_FLAG_IDS, WATCH_FLAGS } from './marketData.ts';
 import type { WatchFlag } from './marketData.ts';
@@ -8,6 +9,20 @@ export function PinIcon() {
 
 export function FlagIcon() {
   return <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 14V2m0 1h9l-2 3 2 3H3" /></svg>;
+}
+
+export function FolderColor({ name, color, onChange }: { name: string; color?: WatchFlag; onChange: (color?: WatchFlag) => void }) {
+  const [anchor, setAnchor] = useState<HTMLButtonElement>();
+  return <>
+    <button type="button" className="folder-color-button" aria-label={'Color for ' + name} title={'Color for ' + name}
+      aria-haspopup="menu" aria-expanded={Boolean(anchor)} data-flag={color} onClick={event => {
+        setAnchor(anchor ? undefined : event.currentTarget);
+      }}><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M1.5 4h5l1.5 2h6.5v7h-13z" /></svg></button>
+    {anchor && <ActionMenu anchor={anchor} label="Folder colors" onClose={() => setAnchor(undefined)}>
+      <FlagPalette value={color} onSelect={value => { onChange(value); setAnchor(undefined); }} />
+      {color && <button type="button" role="menuitem" onClick={() => { onChange(); setAnchor(undefined); }}>Clear color</button>}
+    </ActionMenu>}
+  </>;
 }
 
 export const FlagPalettePreferences = createContext<{

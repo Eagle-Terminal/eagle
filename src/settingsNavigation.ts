@@ -9,6 +9,12 @@ export const settingsSections = [
 
 export type SettingsSection = typeof settingsSections[number]['id'];
 
+export const appPages = { builder: 'Builder', 'public-library': 'Public Library' } as const;
+export type AppPage = keyof typeof appPages;
+export function isAppPage(value: unknown): value is AppPage {
+  return typeof value === 'string' && Object.hasOwn(appPages, value);
+}
+
 export type SettingsPageId = Exclude<SettingsSection, 'sign-out'>;
 
 export function isSettingsPageId(value: unknown): value is SettingsPageId {

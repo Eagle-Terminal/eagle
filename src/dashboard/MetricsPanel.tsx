@@ -1,3 +1,4 @@
+import { useWatchDrag } from './watchDrag.ts';
 import { useId, useState } from 'react';
 import { BulkActions, useMultiSelect } from '../MultiSelect.tsx';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
@@ -34,7 +35,8 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
     ? manualTemplate.id : activeMetricsTemplate(data, symbol);
   const selection = useMultiSelect();
   const [options, setOptions] = useState<HTMLButtonElement>();
-  const { hiddenFundamentals = [], closedMetricGroups = [], metricsAnnual: annual = false } = metricsPreferences(data, selected);
+  const drag = useWatchDrag();
+  const { metricLayout, hiddenFundamentals = [], closedMetricGroups = [], metricsAnnual: annual = false } = metricsPreferences(data, selected);
   const company = symbol ? data.companies?.[symbol] : undefined;
   function editPreferences(change: (preferences: MetricsPreferences) => MetricsPreferences) {
     return update(current => changeMetricsPreferences(current, selected, change));
@@ -48,6 +50,18 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
   const annually = Array.from({ length: 7 }, (_, index) => ({ period: String(lastYear - index), epsChange: 13 - index, salesChange: 9 - index }));
   const stock = previewStock(symbol);
   const values = stock ? previewFundamentals(stock) : undefined;
+  const metricValues = new Map(metrics.flatMap((column, side) => column.map((label, index) => [label, values?.[side][index]] as const)));
+  const layout = metricLayout?.map(column => [...column]) ?? metrics.map(column => [...column]);
+  const placed = new Set(layout.flat());
+  for (const [index, column] of metrics.entries()) layout[index].push(...column.filter(label => !placed.has(label)));
+  function moveMetric(id: string, side: number, target?: string, after = false) {
+    const next = layout.map(column => column.filter(label => label !== id));
+    const column = next[side] ?? (next[side] = []);
+    const index = target ? column.indexOf(target) : -1;
+    column.splice(index < 0 ? column.length : index + Number(after), 0, id);
+    if (next.length === 3 && !next[2].length) next.pop();
+    void editPreferences(() => ({ metricLayout: next }));
+  }
   const shownGroups = filterMetricGroups(metricGroups, (label, group) =>
     normalizeSearch(group).includes(search) ||
     normalizeSearch(label === resultsLabel ? 'Results table ' + label : label).includes(search));
@@ -72,6 +86,10 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
       </SearchField>}>
       {options && <ActionMenu anchor={options} alignEnd label="Metrics selection options" onClose={() => setOptions(undefined)}>
         <button type="button" role="menuitem" tabIndex={-1} onClick={() => { selection.start(); setOptions(undefined); }}>Select</button>
+        <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+          moveMetric('separator:' + crypto.randomUUID(), 0);
+          setOptions(undefined);
+        }}>Add separator</button>
       </ActionMenu>}
       {selection.active && <BulkActions count={selection.ids.size} onExit={selection.exit} actions={(['Show', 'Hide'] as const).map(label => ({
         label, run: () => {
@@ -132,9 +150,25 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
         </tr>;
       })}</tbody>
     </table>}
-    {metrics.some(column => column.some(label => !hiddenFields.includes(label))) && <div className="market-metrics">{metrics.map((column, side) => <dl key={side}>
-      {column.map((label, index) => !hiddenFields.includes(label) && <div key={label}><dt title={label}>{label}</dt><dd>{values?.[side][index] ?? '—'}</dd></div>)}
-    </dl>)}</div>}
+    {layout.some(column => column.some(label => !hiddenFields.includes(label))) && <>
+      {!hiddenFields.includes(resultsLabel) && <hr className="metric-divider" />}
+      <div className="market-metrics" data-three-columns={layout.length === 3 || !!drag.source || undefined}>
+        {(drag.source && layout.length === 2 ? [...layout, []] : layout).map((column, side) => <dl key={side}
+          {...drag.drop('metrics-column:' + side, source => source.kind === 'column', source => moveMetric(source.id, side))}>
+          {column.filter(label => !hiddenFields.includes(label)).map(label => {
+            const divider = label.startsWith('separator:');
+            return <div key={label} className={divider ? 'metric-divider-row' : undefined} {...drag.drag('column', label)}
+              {...drag.drop(label, source => source.kind === 'column' && source.id !== label,
+                (source, position) => moveMetric(source.id, side, label, position === 'after'))}>
+              {divider ? <><hr className="metric-divider" /><button type="button" aria-label="Remove metric separator"
+                onClick={() => void editPreferences(() => ({ metricLayout: layout.map(group => group.filter(item => item !== label)) }))}>×</button></>
+                : <><dt title={label}>{label}</dt><dd>{metricValues.get(label) ?? '—'}</dd></>}
+            </div>;
+          })}
+          {drag.source && !column.length && <span className="metric-drop-target">Drop metric here</span>}
+        </dl>)}
+      </div>
+    </>}
   </div>;
 }
 

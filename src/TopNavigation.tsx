@@ -17,9 +17,9 @@ export type NavigationMenuRequest = MenuAnchor & (
   | { kind: 'divider'; dividers: TopbarDivider[] }
 );
 
-export function TopNavigation({ state, dashboardTabs, navRef, apply, onMenu, settingsOpen = false }: {
+export function TopNavigation({ state, dashboardTabs, navRef, apply, onMenu, auxiliaryPage }: {
   state: Workspace; dashboardTabs: LocatedDashboard[]; navRef: RefObject<HTMLElement | null>;
-  settingsOpen?: boolean; apply: ApplyAction; onMenu: (request: NavigationMenuRequest) => void;
+  auxiliaryPage?: string; apply: ApplyAction; onMenu: (request: NavigationMenuRequest) => void;
 }) {
   const qualifiers = dashboardTabQualifiers(dashboardTabs);
   const gaps = topbarDividerGaps(dashboardTabs.map(tab => tab.id), state);
@@ -45,7 +45,7 @@ export function TopNavigation({ state, dashboardTabs, navRef, apply, onMenu, set
         return <Fragment key={id}>
           {(index > 0 || !showBrandDivider) && renderDivider(index)}
           <button type="button" className="topnav-item" aria-haspopup="menu" title={label}
-            aria-current={!settingsOpen && id === state.activeDashboardId ? 'page' : undefined}
+            aria-current={!auxiliaryPage && id === state.activeDashboardId ? 'page' : undefined}
             onClick={() => apply({ type: 'select-dashboard', id })}
             {...contextMenuHandlers(anchor => onMenu({ ...anchor, kind: 'tab', dashboardId: id, folderId, tickerEnabled: ticker?.enabled === true, label, hasLeft: gaps.has(index), hasRight: gaps.has(index + 1) }))}>
             {qualifier ? <><span>{name}</span><span> · {qualifier}</span></> : name}
@@ -53,7 +53,7 @@ export function TopNavigation({ state, dashboardTabs, navRef, apply, onMenu, set
         </Fragment>;
       })}
       {(dashboardTabs.length > 0 || !showBrandDivider) && renderDivider(dashboardTabs.length)}
-      {settingsOpen && <button type="button" className="topnav-item" aria-current="page">Settings</button>}
+      {auxiliaryPage && <button type="button" className="topnav-item" aria-current="page">{auxiliaryPage}</button>}
     </nav>
   </>;
 }
@@ -181,12 +181,12 @@ export function TopbarTools({ showAddApps, catalogOpen, onAddApps, onSettings, a
       {active.kind === 'alerts' ? (alerts.length ? <ul className="saved-asset-alerts">{alerts.map(alert =>
         <li key={alert.id}><strong>{alert.symbol}</strong> · Price {alert.direction} {alert.price.toLocaleString('en-US')}</li>)}</ul>
         : <p className="empty-list">No alerts.</p>)
-        : settingsSections.map(({ id, label }) => <button type="button" className="dashboard-link topbar-profile-link" key={id}
+        : settingsSections.map(({ id, label, icon }) => <button type="button" className="dashboard-link topbar-profile-link" key={id}
           onClick={() => {
             if (id === 'sign-out') active.anchor.focus({ preventScroll: true });
             setActive(null);
             onSettings(id);
-          }}>{label}</button>)}
+          }}><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d={icon} /></svg>{label}</button>)}
       {active.kind === 'alerts' && widgetSettings && <ActionMenu anchor={widgetSettings} alignEnd dialog label="Alert settings" onClose={() => setWidgetSettings(undefined)}>{null}</ActionMenu>}
     </div>}
     {widgetAction && <WidgetActions key={widgetAction.widget} {...widgetAction} onClose={() => setWidgetAction(undefined)} />}

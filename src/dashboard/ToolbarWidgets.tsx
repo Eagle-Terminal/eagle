@@ -59,9 +59,12 @@ export function WidgetActions({ widget, anchor, point, onClose, onBack }: MenuAn
         <label className="market-sound-toggle"><input type="checkbox" checked={settings.marketSound !== false}
           onChange={event => save({ marketSound: event.target.checked })} />Opening and closing sound</label>
       </>}
-      {mode === 'magnifier' && <label>Magnification<select value={settings.zoom} onChange={event => save({ zoom: Number(event.target.value) as WidgetPreferences['zoom'] })}>
+      {mode === 'magnifier' && <><label>Magnification<select value={settings.zoom} onChange={event => save({ zoom: Number(event.target.value) as WidgetPreferences['zoom'] })}>
         {ZOOM_LEVELS.map(level => <option key={level} value={level}>{level}×</option>)}
-      </select></label>}
+      </select></label>
+        <label>Lens size<select value={settings.lensSize ?? 156} onChange={event => save({ lensSize: Number(event.target.value) as WidgetPreferences['lensSize'] })}>
+          <option value="156">Standard</option><option value="200">Large</option><option value="240">Extra large</option>
+        </select></label></>}
       {mode === 'fullScreen' && <button type="button" disabled={!fullScreenAvailable} onClick={toggleFullScreen}>{fullScreen ? 'Exit full screen' : 'Enter full screen'}</button>}
       <button type="button" onClick={onBack ?? (() => setMode(undefined))}>{onBack ? 'Back to widgets' : 'Back to actions'}</button>
     </div>

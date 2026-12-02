@@ -10,10 +10,10 @@ export const NOTE_TOOL_GROUPS = [
 export type NoteToolId = typeof NOTE_TOOL_GROUPS[number]['tools'][number];
 export const NOTE_TOOL_IDS = NOTE_TOOL_GROUPS.flatMap<NoteToolId>(group => group.tools);
 export type MarketNote = {
-  title: string; text: string; html?: string; rightText?: string; rightHtml?: string; favorite?: boolean; folderId?: string;
+  title: string; text: string; sheet?: Record<string, string>; html?: string; rightText?: string; rightHtml?: string; favorite?: boolean; folderId?: string;
   createdOn?: string; updatedOn?: string; manualDate?: true; dividerBefore?: boolean; dividerAfter?: boolean; flag?: WatchFlag; twoColumns?: boolean; ticker?: string; pinned?: boolean;
 };
-export type NoteFolder = { id: string; name: string; parentId?: string; favorite?: boolean; pinned?: boolean };
+export type NoteFolder = { id: string; name: string; parentId?: string; favorite?: boolean; pinned?: boolean; color?: WatchFlag };
 export type NoteItemKey = `note:${string}` | `folder:${string}`;
 export type NoteBook = { entries: Record<string, MarketNote>; folders: NoteFolder[]; order?: NoteItemKey[] };
 
@@ -63,6 +63,7 @@ export function validNoteBook(value: unknown, validDate: (date: string) => boole
     folder.name.trim().length > 0 && folder.name.length <= 80 &&
     (folder.favorite === undefined || typeof folder.favorite === 'boolean') &&
     (folder.pinned === undefined || typeof folder.pinned === 'boolean') &&
+    (folder.color === undefined || validFlag(folder.color)) &&
     (folder.parentId === undefined || typeof folder.parentId === 'string'))) return false;
   const folderIds = new Set(folders.map(folder => folder.id));
   const validOrder = order === undefined || Array.isArray(order) && order.every(key => typeof key === 'string' &&
@@ -71,6 +72,8 @@ export function validNoteBook(value: unknown, validDate: (date: string) => boole
   return validOrder && folders.length === folderIds.size && folders.every(folder => canMoveNoteFolder(folders, folder.id, folder.parentId)) && !!entries && typeof entries === 'object' && !Array.isArray(entries) &&
     Object.entries(entries).every(([id, note]) => /^[a-zA-Z0-9.-]{1,80}$/.test(id) && note &&
       typeof note.title === 'string' && note.title.length <= 120 && typeof note.text === 'string' && note.text.length <= 5000 &&
+      (note.sheet === undefined || !!note.sheet && typeof note.sheet === 'object' && !Array.isArray(note.sheet) &&
+        Object.entries(note.sheet).every(([cell, value]) => /^[A-F](?:[1-9]|1[0-2])$/.test(cell) && typeof value === 'string' && value.length <= 500)) &&
       (note.html === undefined || typeof note.html === 'string' && note.html.length <= MAX_NOTE_HTML_LENGTH) &&
       (note.rightText === undefined || typeof note.rightText === 'string' && note.rightText.length <= 5000) &&
       (note.rightHtml === undefined || typeof note.rightHtml === 'string' && note.rightHtml.length <= MAX_NOTE_HTML_LENGTH) &&

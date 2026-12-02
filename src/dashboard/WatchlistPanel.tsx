@@ -2,17 +2,20 @@ import type { CSSProperties } from 'react';
 import type { PanelSize } from '../workspace.ts';
 import type { ApplyAction } from '../useWorkspace.ts';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
-import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
+import { ActionMenu, contextMenuHandlers, MoreActionsButton } from '../ActionMenu.tsx';
+import type { MenuAnchor } from '../ActionMenu.tsx';
 import { normalizeSearch } from './SearchField.tsx';
 import { TickerSuggestions } from './TickerSuggestions.tsx';
 import { WatchSearch } from './WatchSearch.tsx';
 import type { WatchSearchResult } from './WatchSearch.tsx';
 import { BulkActions, SelectItem, useMultiSelect } from '../MultiSelect.tsx';
+import { AssetContextMenu } from './AssetContextMenu.tsx';
+import { WatchlistCharts } from './WatchlistCharts.tsx';
 import { WatchlistTable } from './WatchlistTable.tsx';
 import { UNIVERSE_WATCHLIST_ID, companyGroupSymbols, moveWatchItem, validTicker, sortWatchSymbols, deleteWatchItem, duplicateWatchItem, watchLocalDate, isNumericWatchColumn, watchSymbolsFor, watchColumnValue, watchValue, canUseWatchSource, isFixedWatchlist, canDeleteWatchItem, canTransferWatchItem, transferWatchItem, watchFolderPath, openWatchFolderPath } from './marketData.ts';
 import { DeleteForm } from '../WorkspaceForms.tsx';
 import { WatchScreener } from './WatchScreener.tsx';
-import { PinIcon } from './MarketFlags.tsx';
+import { FolderColor, PinIcon } from './MarketFlags.tsx';
 import { WatchlistDivider } from './WatchlistDivider.tsx';
 import type { CompanyGroupColumn, DropSide, MarketData, Screener, WatchScreen, WatchFolder, WatchList, UpdateMarket, WatchTransfer } from './marketData.ts';
 import { useWatchDrag } from './watchDrag.ts';
@@ -20,7 +23,7 @@ import { useWatchDrag } from './watchDrag.ts';
 type ExistingItem = { kind: 'folder'; item: WatchFolder } | { kind: 'list'; item: WatchList };
 type AnchoredItem = ExistingItem & { anchor: HTMLButtonElement };
 type Editor = AnchoredItem | { kind: 'folder' | 'list'; item?: undefined; anchor: HTMLButtonElement };
-type Menu = { type: 'new'; anchor: HTMLButtonElement } | { type: 'item'; target: ExistingItem; anchor: HTMLButtonElement };
+type Menu = { type: 'new'; anchor: HTMLButtonElement } | (MenuAnchor & { type: 'item'; target: ExistingItem });
 
 export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floating = false, tableSize, sidebarSize }: {
   data: MarketData; symbol: string | null; selectSymbol: (symbol: string) => void; update: UpdateMarket; apply: ApplyAction; floating?: boolean;
@@ -29,6 +32,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
   const symbolOptionsId = useId();
   const sidebarId = useId();
   const treeRef = useRef<HTMLElement>(null);
+  const resizeStart = useRef<number | undefined>(undefined);
   const collapsed = data.treeCollapsed === true;
   const [treeQuery, setTreeQuery] = useState('');
   const [assetQuery, setAssetQuery] = useState('');
@@ -40,6 +44,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
   const [screenEditor, setScreenEditor] = useState<{ target: ExistingItem; anchor: HTMLButtonElement; height: number }>();
   const [addAnchor, setAddAnchor] = useState<HTMLButtonElement>();
   const [tickerText, setTickerText] = useState('');
+  const [assetDialog, setAssetDialog] = useState<{ mode: 'alert' | 'seasonality'; symbol: string; anchor: HTMLButtonElement }>();
   const [groupView, setGroupView] = useState<{ column: CompanyGroupColumn; name: string; all: boolean } | null>(null);
   const treeDrag = useWatchDrag();
   const selection = useMultiSelect();
@@ -54,6 +59,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
 
   const list = data.lists.find(item => item.id === (data.listId ?? UNIVERSE_WATCHLIST_ID)) ??
     data.lists.find(item => item.id === UNIVERSE_WATCHLIST_ID) ?? data.lists[0];
+  const showCharts = list?.view === 'charts';
   const screener = historical ? undefined : data.screener;
   const filter = normalizeSearch(treeQuery);
   const assetFilter = normalizeSearch(assetQuery);
@@ -123,6 +129,18 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
     }];
   });
 
+  if (showCharts && !groupView && assetFilter) {
+    for (const column of ['Sector', 'Theme'] as const) {
+      const groups = new Set(Object.keys(data.companies ?? {}).map(ticker => watchValue(column, ticker, data)));
+      for (const name of groups) if (typeof name === 'string' && name && normalizeSearch(name).includes(assetFilter)) {
+        assetResults.push({ key: column + ':' + name, title: name, detail: column, choose: () => {
+          setGroupView({ column, name, all: false });
+          setAssetQuery('');
+        } });
+      }
+    }
+  }
+
   function closeAddAssets() {
     setAddAnchor(undefined);
     setTickerText('');
@@ -191,6 +209,13 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
     });
   }
 
+  function rowMenu(target: ExistingItem) {
+    return contextMenuHandlers<HTMLDivElement>(({ anchor, point }) => {
+      const button = anchor.querySelector<HTMLButtonElement>('.dashboard-more');
+      if (button) setMenu({ type: 'item', target, anchor: button, point });
+    });
+  }
+
   function actions(target: ExistingItem) {
     const menuOpen = menu?.type === 'item' && menu.target.kind === target.kind && menu.target.item.id === target.item.id;
     const editorOpen = editor?.kind === target.kind && editor.item?.id === target.item.id;
@@ -209,6 +234,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
   function renderList(item: WatchList, depth = 0) {
     return <div key={item.id} className="market-tree-row market-list-row" style={treeIndent(depth)} data-nested={item.folderId !== null || undefined}
       data-active={!screener && list?.id === item.id || undefined}
+      data-screened={Boolean(item.screen?.condition.trim()) || undefined} {...rowMenu({ kind: 'list', item })}
       {...treeDrag.drag('list', item.id)}
       {...treeDrag.drop(`list:${item.id}`, source => source.kind === 'list' && source.id !== item.id,
         (source, side) => moveList(source.id, item.folderId, item.id, side === 'before' ? 'before' : 'after'))}>
@@ -254,7 +280,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
     const expanded = !folder.closed || !!filter;
     return <Fragment key={folder.id}>
       <div className="market-tree-row market-tree-folder" style={treeIndent(depth)} id={symbolOptionsId + '-folder-' + folder.id}
-        {...treeDrag.drag('folder', folder.id)}
+        {...rowMenu({ kind: 'folder', item: folder })} {...treeDrag.drag('folder', folder.id)}
         {...treeDrag.drop('folder:' + folder.id, source => source.kind === 'list' || source.kind === 'folder' &&
           source.id !== folder.id && data.folders.find(item => item.id === source.id)?.parentId === folder.parentId,
         (source, side) => {
@@ -264,10 +290,11 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
         }, 'vertical', source => source.kind === 'list')}>
         {selection.active && <SelectItem label={folder.name} checked={selection.ids.has('folder:' + folder.id)}
           onChange={() => selection.toggle('folder:' + folder.id)} />}
-        <button type="button" className="market-tree-name" aria-expanded={expanded} onClick={() => {
+        <button type="button" className="market-tree-name" data-flag={folder.color} aria-expanded={expanded} onClick={() => {
           if (selection.active) selection.toggle('folder:' + folder.id);
           else if (!filter) toggleFolder(folder);
         }}><span aria-hidden="true">{expanded ? '▾' : '▸'}</span>{folder.name}</button>
+        <FolderColor name={folder.name} color={folder.color} onChange={color => void update(current => ({ ...current, folders: current.folders.map(item => item.id === folder.id ? { ...item, color } : item) }))} />
         {actions({ kind: 'folder', item: folder })}
       </div>
       {expanded && <>{subfolders}{children.map(item => renderList(item, depth))}</>}
@@ -301,6 +328,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
     }} update={update} onShare={target => { setSharing({ ...target, anchor: editor.anchor }); setEditor(null); }} />;
 
   return <div className="market-watchlist" data-watch-drag={treeDrag.source ? true : undefined}
+    style={data.treeResizable && data.treeWidth !== undefined ? { '--watch-tree-width': data.treeWidth + 'px' } as CSSProperties : undefined}
     data-tree-right={data.treeOnRight || undefined} data-tree-collapsed={collapsed || undefined}>
     <aside ref={treeRef} id={sidebarId} className="market-watch-tree" data-size={sidebarSize} aria-label="Folders and watchlists" hidden={collapsed}>
       <WatchSearch label="Search watchlists" value={treeQuery} onChange={setTreeQuery} results={treeResults}>
@@ -355,7 +383,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
         ? editor.kind === 'folder' ? 'Edit folder' : 'Edit watchlist'
         : editor.kind === 'folder' ? 'Create folder' : 'Create watchlist'}
         onClose={() => setEditor(null)}>{editorForm}</ActionMenu>}
-      {menu && <ActionMenu anchor={menu.anchor} alignEnd label="Watchlist options" onClose={() => setMenu(null)}>
+      {menu && <ActionMenu anchor={menu.anchor} point={menu.type === 'item' ? menu.point : undefined} alignEnd label="Watchlist options" onClose={() => setMenu(null)}>
         {menu.type === 'new' ? <>
           <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setEditor({ kind: 'folder', anchor: menu.anchor }); setMenu(null); }}>Create folder</button>
           <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setEditor({ kind: 'list', anchor: menu.anchor }); setMenu(null); }}>Create watchlist</button>
@@ -366,6 +394,24 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
             setScreenEditor({ target: menu.target, anchor: menu.anchor, height });
             setMenu(null);
           }}>Screener</button>
+          {menu.target.kind === 'list' && <>
+            {(['columns', 'charts'] as const).map(view => <button type="button" key={view} role="menuitemradio" tabIndex={-1}
+              aria-checked={((menu.target.item as WatchList).view ?? 'columns') === view}
+              onClick={() => {
+                const item = menu.target.item as WatchList;
+                changeList(item);
+                void update(current => ({ ...current, lists: current.lists.map(candidate => candidate.id === item.id ? { ...candidate, view } : candidate) }));
+                setMenu(null);
+              }}>{view === 'charts' ? 'Lot of Charts' : 'Columns'}</button>)}
+            {(['seasonality', 'alert'] as const).map(mode => {
+              const tickers = listSymbols(menu.target.item as WatchList);
+              const ticker = symbol && tickers.includes(symbol) ? symbol : tickers[0];
+              return <button type="button" key={mode} role="menuitem" tabIndex={-1} disabled={!ticker} onClick={() => {
+                setAssetDialog({ mode, symbol: ticker, anchor: menu.anchor });
+                setMenu(null);
+              }}>{mode === 'alert' ? 'Add alert' : 'Seasonality'}</button>;
+            })}
+          </>}
           <div role="separator" className="watch-menu-separator" />
           <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
             selection.start(menu.target.kind + ':' + menu.target.item.id); setMenu(null);
@@ -402,7 +448,26 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
       <WatchScreener data={data} target={{ kind: screenEditor.target.kind, id: screenEditor.target.item.id }} screen={screenEditor.target.item.screen}
         update={update} onSave={screen => saveScreener(screenEditor.target, screen)} onClose={() => setScreenEditor(undefined)} />
     </ActionMenu>}
-    <WatchlistDivider sidebarId={sidebarId} collapsed={collapsed} onToggle={toggleSidebar} />
+    {assetDialog && <AssetContextMenu request={{ ...assetDialog, id: assetDialog.symbol }} initialMode={assetDialog.mode}
+      data={data} list={list} editableSource={false} selectSymbol={selectSymbol} update={update} apply={apply}
+      onClose={() => setAssetDialog(undefined)} onSelect={() => setAssetDialog(undefined)} />}
+    <WatchlistDivider sidebarId={sidebarId} collapsed={collapsed} onToggle={toggleSidebar}
+      right={data.treeOnRight} resize={data.treeResizable ? (delta, final) => {
+        const node = treeRef.current;
+        const frame = node?.parentElement;
+        if (!frame) return;
+        const scale = frame.getBoundingClientRect().width / frame.offsetWidth || 1;
+        const start = resizeStart.current ??= node.getBoundingClientRect().width / scale || data.treeWidth || 178;
+        const next = Math.max(100, Math.min(1200, frame.clientWidth - 56, start + delta / scale));
+        if (final) {
+          resizeStart.current = undefined;
+          frame.style.removeProperty('--watch-tree-preview');
+          void update(current => ({ ...current, treeWidth: next, treeCollapsed: undefined }));
+        } else frame.style.setProperty('--watch-tree-preview', next + 'px');
+      } : undefined} onCancelResize={() => {
+        resizeStart.current = undefined;
+        treeRef.current?.parentElement?.style.removeProperty('--watch-tree-preview');
+      }} />
     <div className="market-watch-content" data-size={tableSize}>
       {groupView && <div className="market-tools market-company-group">
         <button className="market-compact-button" type="button" aria-label="Back to watchlist" onClick={() => { setGroupView(null); setAssetQuery(''); }}><WatchArrow direction="left" /></button>
@@ -443,11 +508,14 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
           {invalidTicker && <small role="status">Invalid ticker: {invalidTicker}</small>}
         </form>
       </ActionMenu>}
-      <WatchlistTable key={list?.id ?? 'empty'} list={list} data={data} symbols={orderedSymbols} pinned={pinned} historical={historical} flags={historical ? undefined : data.flags} selected={symbol} selectSymbol={selectSymbol}
+      {showCharts && list ? <WatchlistCharts symbols={orderedSymbols} selected={symbol} select={selectSymbol} settings={list.charts}
+        change={changes => void update(current => ({ ...current, lists: current.lists.map(item => item.id === list.id
+          ? { ...item, charts: { ...item.charts, ...changes } } : item) }))} />
+        : <WatchlistTable key={list?.id ?? 'empty'} list={list} data={data} symbols={orderedSymbols} pinned={pinned} historical={historical} flags={historical ? undefined : data.flags} selected={symbol} selectSymbol={selectSymbol}
         readOnly={groupView !== null} openGroup={historical || groupView ? undefined : (column, name) => { setGroupView({ column, name, all: false }); setAssetQuery(''); closeAddAssets(); }}
         update={update} apply={apply} rowDragEnabled={!historical && !screenedView} emptyMessage={historical && list && !datedSymbols ? 'No history saved for this date.' :
           assetFilter || screenedView ? 'No assets found.' :
-          list ? 'This watchlist is empty.' : 'Create a watchlist to add assets.'} />
+          list ? 'This watchlist is empty.' : 'Create a watchlist to add assets.'} />}
     </div>
   </div>;
 }

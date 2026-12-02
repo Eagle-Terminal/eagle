@@ -11,6 +11,7 @@ export type WidgetPreferences = {
   market: MarketId;
   timeZone: ClockZone;
   zoom: ZoomLevel;
+  lensSize?: 156 | 200 | 240;
 };
 export const DEFAULT_WIDGETS: WidgetPreferences = {
   magnifier: false, fullScreen: false, marketStatus: false, marketSound: true, market: 'us', timeZone: 'local', zoom: 1.5,
@@ -21,5 +22,5 @@ export function validWidgetPreferences(prefs: unknown): prefs is WidgetPreferenc
   return typeof value.magnifier === 'boolean' && typeof value.fullScreen === 'boolean' && typeof value.marketStatus === 'boolean' &&
     (value.marketSound === undefined || typeof value.marketSound === 'boolean') &&
     Object.hasOwn(MARKETS, value.market) && Object.hasOwn(CLOCK_ZONES, value.timeZone) &&
-    ZOOM_LEVELS.includes(value.zoom);
+    ZOOM_LEVELS.includes(value.zoom) && (value.lensSize === undefined || [156, 200, 240].includes(value.lensSize));
 }

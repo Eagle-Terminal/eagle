@@ -1,5 +1,5 @@
-import { isSettingsPageId } from './settingsNavigation.ts';
-import type { SettingsPageId } from './settingsNavigation.ts';
+import { isAppPage, isSettingsPageId } from './settingsNavigation.ts';
+import type { AppPage, SettingsPageId } from './settingsNavigation.ts';
 import { defaultAppearance, isTheme, validAppearance, validProfile, validTickerSettings } from './appearance.ts';
 import type { Appearance, Profile, Theme, TickerSettings } from './appearance.ts';
 import { DEFAULT_PREFERENCES, validDashboardPreferences } from './dashboard/preferences.ts';
@@ -87,7 +87,7 @@ export type Workspace = {
   favoriteFlags?: WatchFlag[];
   activeFolderId: string | null;
   activeDashboardId: string | null;
-  settingsSection?: SettingsPageId;
+  settingsSection?: SettingsPageId | AppPage;
   toolbarWidgets?: WidgetPreferences;
   appearance?: Appearance;
   profile?: Profile;
@@ -111,7 +111,7 @@ export type Action =
   | { type: 'add-asset-alert'; alert: AssetAlert }
   | { type: 'set-toolbar-widgets'; changes: Partial<WidgetPreferences> }
   | { type: 'set-dashboard-preference'; id: string; folderId: string | null; key: DashboardPreference; value: boolean; scope: PreferenceScope }
-  | { type: 'create-catalog-app'; app: CatalogEntry }
+  | { type: 'create-catalog-app' | 'edit-catalog-app'; app: CatalogEntry }
   | { type: 'delete-catalog-app'; kind: string }
   | { type: 'move-catalog-app'; kind: string; from: CatalogSection; to: CatalogSection; insertion?: CatalogInsertion }
   | { type: 'set-catalog-section'; section: CatalogSection; expanded: boolean }
@@ -120,7 +120,7 @@ export type Action =
   | { type: 'set-topbar-divider-shape'; dividers: TopbarDivider[]; shape: DividerShape }
   | { type: 'select-folder'; id: string | null }
   | { type: 'select-dashboard'; id: string }
-  | { type: 'open-settings'; section: SettingsPageId }
+  | { type: 'open-settings'; section: SettingsPageId | AppPage }
   | { type: 'reset-view' }
   | { type: 'toggle-favorite-flag'; flag: WatchFlag }
   | { type: 'set-dashboard-flag'; folderId: string | null; id: string; flag?: WatchFlag }
@@ -297,7 +297,7 @@ function validPanels(panels: DashboardPanel[]) {
 }
 
 function validCatalogEntry(app: CatalogEntry) {
-  return app && typeof app.kind === 'string' && app.kind.startsWith('custom:') && app.kind.length > 'custom:'.length &&
+  return app && (app.source === undefined || typeof app.source === 'string' && app.source.length <= 10000) && typeof app.kind === 'string' && app.kind.startsWith('custom:') && app.kind.length > 'custom:'.length &&
     typeof app.name === 'string' && validName(app.name) && APP_SECTIONS.includes(app.section);
 }
 
@@ -422,6 +422,13 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
         looseDashboards: state.looseDashboards.map(clearOverride),
         folders: state.folders.map(folder => ({ ...folder, dashboards: folder.dashboards.map(clearOverride) })),
       };
+    }
+    case 'edit-catalog-app': {
+      const { app } = action;
+      const saved = state.catalogApps ?? [];
+      if (!validCatalogEntry(app) || !saved.some(item => item.kind === app.kind) ||
+        [...APP_CATALOG, ...saved].some(item => item.kind !== app.kind && item.name.toLowerCase() === app.name.toLowerCase())) return state;
+      return { ...state, catalogApps: saved.map(item => item.kind === app.kind ? app : item) };
     }
     case 'create-catalog-app': {
       const app = { ...action.app, name: action.app.name.trim() };
@@ -818,7 +825,7 @@ export function parseWorkspace(value: string): Workspace | null {
       new Set(state.assetAlerts.map(alert => alert.id)).size !== state.assetAlerts.length)) return null;
     if (state.appearance !== undefined && !validAppearance(state.appearance)) return null;
     if (state.profile !== undefined && !validProfile(state.profile)) return null;
-    if (state.settingsSection !== undefined && !isSettingsPageId(state.settingsSection)) return null;
+    if (state.settingsSection !== undefined && !isSettingsPageId(state.settingsSection) && !isAppPage(state.settingsSection)) return null;
     if (state.toolbarWidgets !== undefined && !validWidgetPreferences(state.toolbarWidgets)) return null;
     if (state.brandDivider !== undefined && typeof state.brandDivider !== 'boolean') return null;
     const validShape = (shape?: DividerShape) => shape === undefined || shape === 'line' || shape === 'dot';

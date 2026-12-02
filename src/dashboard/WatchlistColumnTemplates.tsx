@@ -32,7 +32,12 @@ export function WatchlistColumnTemplates({ data, listId, templates, showAdd, onA
     }
   }
 
+  const favorites = templates.filter(template => template.favorite);
   return <>
+    {!!favorites.length && <div className="folder-list market-template-favorites" aria-label="Favorite Watchlist templates">
+      {favorites.map(template => <button key={template.name} type="button" className="folder-link"
+        onClick={() => onApply(template)}>{template.name}</button>)}
+    </div>}
     {showAdd && (creating ? <form className="market-template-form" onSubmit={event => { event.preventDefault(); void saveTemplate(); }}>
       <input autoFocus aria-label="Template name" placeholder="Template name" maxLength={80} value={name}
         onChange={event => setName(event.target.value)} />
@@ -52,8 +57,15 @@ export function WatchlistColumnTemplates({ data, listId, templates, showAdd, onA
           void update(current => ({ ...current, columnTemplates: current.columnTemplates?.filter(template => template.name !== menu.name) }));
           setMenu(undefined);
         }}><p>Delete “{menu.name}”?</p></DeleteForm>
-      : <button type="button" role="menuitem" tabIndex={-1} className="menu-delete"
-        onClick={() => setMenu({ ...menu, confirm: true })}>Delete template</button>}
+      : <>
+        <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+          void update(current => ({ ...current, columnTemplates: current.columnTemplates?.map(template => template.name === menu.name
+            ? { ...template, favorite: !template.favorite } : template) }));
+          setMenu(undefined);
+        }}>{favorites.some(template => template.name === menu.name) ? 'Remove from Favorites' : 'Add to Favorites'}</button>
+        <button type="button" role="menuitem" tabIndex={-1} className="menu-delete"
+          onClick={() => setMenu({ ...menu, confirm: true })}>Delete template</button>
+      </>}
     </ActionMenu>}
   </>;
 }

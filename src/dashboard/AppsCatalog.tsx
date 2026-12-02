@@ -1,39 +1,39 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
-import type { DragEvent, FormEvent } from 'react';
+import type { DragEvent } from 'react';
 import { ActionMenu, MoreActionsButton, SettingsIcon } from '../ActionMenu.tsx';
 import { FlagIcon } from './MarketFlags.tsx';
 import { SearchField, normalizeSearch } from './SearchField.tsx';
 import { DeleteForm } from '../WorkspaceForms.tsx';
-import { MAX_NAME_LENGTH } from '../workspace.ts';
 import { DashboardPreferenceMenu } from './DashboardPreferenceMenu.tsx';
 import type { PreferenceMenu, SavePreference } from './DashboardPreferenceMenu.tsx';
 import { DEFAULT_PREFERENCES } from './preferences.ts';
-import { APP_SECTIONS, CATALOG_SECTIONS, catalogSectionApps } from './catalog.ts';
-import type { AppSection, CatalogApp, CatalogEntry, CatalogInsertion, CatalogPreferences, CatalogSection } from './catalog.ts';
+import { CATALOG_SECTIONS, catalogSectionApps } from './catalog.ts';
+import type { CatalogApp, CatalogInsertion, CatalogPreferences, CatalogSection } from './catalog.ts';
 
 type CatalogPosition = { kind: string; section: CatalogSection };
 type CatalogDropTarget = { section: CatalogSection; insertion?: CatalogInsertion };
 type CatalogControl = CatalogPosition & { action: 'menu' | 'delete'; anchor: HTMLButtonElement };
 
-export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, onPreference, onAdd, onCreate, onDelete, onMove, onSetExpanded, onDragStart, onDragEnd, onClose }: {
+export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, onPreference, onAdd, onDelete, onMove, onSetExpanded, onDragStart, onDragEnd, onClose, onOpenAppPage }: {
   apps: CatalogApp[];
   preferences?: CatalogPreferences;
   layout?: typeof DEFAULT_PREFERENCES;
   onPreference?: SavePreference;
   onAdd: (app: CatalogApp) => void;
-  onCreate: (app: CatalogEntry) => Promise<boolean>;
   onDelete: (kind: string) => Promise<boolean>;
   onMove: (kind: string, from: CatalogSection, to: CatalogSection, insertion?: CatalogInsertion) => Promise<boolean>;
   onSetExpanded: (section: CatalogSection, expanded: boolean) => Promise<boolean>;
   onDragStart: (event: DragEvent<HTMLButtonElement>, app: CatalogApp) => void;
   onDragEnd: () => void;
   onClose: () => void;
+  onOpenAppPage: (page: 'builder' | 'public-library') => void;
 }) {
   const [query, setQuery] = useState('');
   const [searchClosed, setSearchClosed] = useState<CatalogSection[]>([]);
   const [dragSource, setDragSource] = useState<CatalogPosition | null>(null);
   const [dropTarget, setDropTarget] = useState<CatalogDropTarget | null>(null);
-  const [settings, setSettings] = useState<{ anchor: HTMLButtonElement; mode: 'menu' | 'create' | PreferenceMenu } | null>(null);
+  const [createAnchor, setCreateAnchor] = useState<HTMLButtonElement>();
+  const [settings, setSettings] = useState<{ anchor: HTMLButtonElement; mode: 'menu' | PreferenceMenu } | null>(null);
   const [control, setControl] = useState<CatalogControl | null>(null);
   const closeMenu = useCallback(() => setControl(current => current?.action === 'menu' ? null : current), []);
   const search = useRef<HTMLInputElement>(null);
@@ -60,15 +60,6 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
     document.addEventListener('keydown', keydown);
     return () => document.removeEventListener('keydown', keydown);
   }, [onClose]);
-
-  function finishCreate(section?: AppSection) {
-    setSettings(null);
-    if (section) {
-      setQuery('');
-      void onSetExpanded(section, true);
-    }
-    settings?.anchor.focus({ preventScroll: true });
-  }
 
   function canDrop(section: CatalogSection, insertion?: CatalogInsertion) {
     if (!dragSource || insertion?.kind === dragSource.kind) return false;
@@ -114,24 +105,36 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
       setControl(null);
       setSearchClosed([]);
     }}>
+      <button type="button" className="market-compact-button market-plus" aria-label="Create or browse apps"
+        aria-haspopup="menu" aria-expanded={Boolean(createAnchor)} onClick={event => {
+          setSettings(null);
+          setCreateAnchor(createAnchor ? undefined : event.currentTarget);
+        }}>+</button>
       <button type="button" className="apps-settings-button" aria-label="Settings" title="Settings"
         aria-haspopup="menu" aria-expanded={Boolean(settings)}
         onClick={event => setSettings(settings ? null : { anchor: event.currentTarget, mode: 'menu' })}>
         <SettingsIcon />
       </button>
     </SearchField>
+    {createAnchor && <ActionMenu anchor={createAnchor} alignEnd label="Create or browse apps" onClose={() => setCreateAnchor(undefined)}>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+        setCreateAnchor(undefined);
+        onOpenAppPage('public-library');
+      }}>Public Library</button>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+        setCreateAnchor(undefined);
+        onOpenAppPage('builder');
+      }}>Builder</button>
+    </ActionMenu>}
     {settings?.mode === 'menu' && <ActionMenu anchor={settings.anchor} alignEnd label="Add Apps settings" onClose={closeSettings}>
-      <button type="button" role="menuitem" tabIndex={-1}
-        onClick={() => setSettings({ ...settings, mode: 'create' })}><AppsPreferenceIcon kind="create" />Create panel</button>
       {onPreference && <>
         <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'joined' })}><AppsPreferenceIcon kind="joined" />Panels</button>
         <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'verticalScroll' })}><AppsPreferenceIcon kind="verticalScroll" />Page overflow</button>
         <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'widgets' })}><AppsPreferenceIcon kind="widgets" />Widgets</button>
       </>}
     </ActionMenu>}
-    {settings && settings.mode !== 'menu' && settings.mode !== 'create' && onPreference &&
+    {settings && settings.mode !== 'menu' && onPreference &&
       <DashboardPreferenceMenu anchor={settings.anchor} mode={settings.mode} settings={layout} save={onPreference} onClose={closeSettings} />}
-    {settings?.mode === 'create' && <CreateCatalogApp onCreate={onCreate} onFinish={finishCreate} />}
     <div className="dropdown-content apps-catalog-sections">
       {groups.map(({ section, categoryMatches, matches }, index) => {
         const open = term ? !searchClosed.includes(section) : !preferences?.closed?.includes(section);
@@ -205,51 +208,7 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
   </aside>;
 }
 
-function CreateCatalogApp({ onCreate, onFinish }: {
-  onCreate: (app: CatalogEntry) => Promise<boolean>;
-  onFinish: (section?: AppSection) => void;
-}) {
-  const [section, setSection] = useState<AppSection>('CORE');
-  const [name, setName] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
-
-  useEffect(() => { input.current?.focus(); }, []);
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const value = name.trim();
-    if (saving || !value) return;
-    setSaving(true);
-    const saved = await onCreate({ kind: `custom:${crypto.randomUUID()}`, name: value, section });
-    if (saved && input.current?.isConnected) onFinish(section);
-    else {
-      setSaving(false);
-      setError(!saved);
-    }
-  }
-
-  return <form className="create-form" aria-label="Create panel" onSubmit={submit} onKeyDown={event => {
-    if (event.key === 'Escape') {
-      event.stopPropagation();
-      onFinish();
-    }
-  }}>
-    <div className="create-fields">
-      <input ref={input} aria-label="App name" placeholder="App name" maxLength={MAX_NAME_LENGTH} required value={name}
-        onChange={event => { setName(event.target.value); setError(false); }} />
-      <select aria-label="App category" value={section} onChange={event => setSection(event.target.value as AppSection)}>
-        {APP_SECTIONS.map(item => <option key={item}>{item}</option>)}
-      </select>
-      <button type="submit" className="create-submit" disabled={saving || !name.trim()}>Create</button>
-    </div>
-    {error && <p className="form-error" role="alert">An app with this name already exists.</p>}
-  </form>;
-}
-
 const preferenceGlyphs = {
-  create: 'M2.5 3h11v10h-11zM8 5v6m-3-3h6',
   joined: 'M2.5 3h11v10h-11zM7 3v10m0-5h6.5',
   verticalScroll: 'm5 5 3-3 3 3m-3-3v12m-3-3 3 3 3-3',
   widgets: 'M3 3h4v4H3zM9 3h4v4H9zM3 9h4v4H3zM9 9h4v4H9z',

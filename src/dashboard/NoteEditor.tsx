@@ -10,7 +10,9 @@ type NoteSide = 'left' | 'right';
 type EditorBody = { text: string; html?: string };
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
-export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavorite, onNewNote }: {
+export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavorite, onNewNote, chooseFormat, onSheetCellChange }: {
+  chooseFormat?: boolean;
+  onSheetCellChange: (cell: string, value: string) => Promise<boolean>;
   ticker?: string; note: MarketNote; saved: boolean; favorites: NoteToolId[]; toggleFavorite: (tool: NoteToolId) => void;
   onEdit: (fields: Partial<MarketNote>) => Promise<boolean>;
   onNewNote?: () => void;
@@ -34,6 +36,7 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
   const twoColumns = draftColumns ?? note.twoColumns ?? false;
 
   useLayoutEffect(() => {
+    if (note.sheet) { lastInput.current = {}; return; }
     const editors = [
       { side: 'left', element: leftEditor.current, text: note.text, html: note.html },
       { side: 'right', element: rightEditor.current, text: note.rightText ?? '', html: note.rightHtml },
@@ -46,7 +49,7 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
       else element.textContent = text;
     }
     if (!twoColumns) delete lastInput.current.right;
-  }, [note.html, note.text, note.rightHtml, note.rightText, twoColumns]);
+  }, [note.html, note.text, note.rightHtml, note.rightText, note.sheet, twoColumns]);
 
   function editContent(fields: Partial<MarketNote>) {
     return onEdit({
@@ -231,6 +234,9 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
           await editContent({ title });
           if (titleRevision.current === revision) setDraftTitle(undefined);
         }} />
+      {chooseFormat && <button type="button" className="market-compact-button" aria-label="Spreadsheet format"
+        title={note.sheet ? 'Switch to text' : 'Switch to spreadsheet'} aria-pressed={Boolean(note.sheet)}
+        onClick={() => void editContent({ sheet: note.sheet ? undefined : {} })}>▦</button>}
       <input type="date" className="market-note-date" aria-label="Edit note date"
         value={draftDate ?? note.updatedOn ?? note.createdOn ?? watchLocalDate()} onChange={event => {
           const date = event.currentTarget.value;
@@ -240,10 +246,22 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
         }} />
     </div>
     {status && <p className="empty-list" role="status">{status}</p>}
-    <div className="market-note-editors" data-two-columns={twoColumns || undefined}>
+    {note.sheet ? <div className="note-sheet-scroll">
+      <table className="note-sheet" aria-label="Note spreadsheet">
+        <thead><tr><th scope="col" aria-label="Row" />{Array.from('ABCDEF', column => <th scope="col" key={column}>{column}</th>)}</tr></thead>
+        <tbody>{Array.from({ length: 12 }, (_, index) => {
+          const row = index + 1;
+          return <tr key={row}><th scope="row">{row}</th>{Array.from('ABCDEF', column => {
+            const cell = column + row;
+            return <td key={cell}><input aria-label={cell} maxLength={500} defaultValue={note.sheet?.[cell] ?? ''}
+              onChange={event => void onSheetCellChange(cell, event.currentTarget.value)} /></td>;
+          })}</tr>;
+        })}</tbody>
+      </table>
+    </div> : <div className="market-note-editors" data-two-columns={twoColumns || undefined}>
       {renderEditor('left', ticker ? 'Notes for this asset' : 'Note content')}
       {twoColumns && renderEditor('right', 'Right note column')}
-    </div>
+    </div>}
   </>;
 }
 

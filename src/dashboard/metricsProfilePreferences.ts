@@ -9,6 +9,7 @@ export type MetricsPreferences = {
   hiddenFundamentals?: string[];
   metricsAnnual?: boolean;
   closedMetricGroups?: string[];
+  metricLayout?: string[][];
 };
 export type MetricsProfile = MetricsPreferences & { id: string; name: string; pinned?: boolean };
 
@@ -49,11 +50,15 @@ export function canCreateMetricsProfile(name: string, profiles: readonly Metrics
 }
 
 export function validMetricsPreferences(preferences: MetricsPreferences) {
-  const { closedMetricGroups, hiddenFundamentals, metricsAnnual } = preferences;
+  const { closedMetricGroups, hiddenFundamentals, metricsAnnual, metricLayout } = preferences;
   return (closedMetricGroups === undefined || Array.isArray(closedMetricGroups) && closedMetricGroups.length <= 5 &&
       closedMetricGroups.every(group => typeof group === 'string')) &&
     (hiddenFundamentals === undefined || Array.isArray(hiddenFundamentals) && hiddenFundamentals.length <= 30 &&
       hiddenFundamentals.every(label => typeof label === 'string' && label.length <= 80)) &&
+    (metricLayout === undefined || Array.isArray(metricLayout) && metricLayout.length >= 2 && metricLayout.length <= 3 &&
+      metricLayout.every(column => Array.isArray(column) && column.length <= 60 &&
+        column.every(label => typeof label === 'string' && label.length <= 80)) &&
+      new Set(metricLayout.flat()).size === metricLayout.flat().length) &&
     (metricsAnnual === undefined || typeof metricsAnnual === 'boolean');
 }
 

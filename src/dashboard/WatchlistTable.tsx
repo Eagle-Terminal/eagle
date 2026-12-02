@@ -162,7 +162,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
         const { id, width: saved, label } = column;
         const numeric = isNumericWatchColumn(id);
         const sortDirection = activeSort?.id === id ? activeSort.direction : undefined;
-        return <th key={id} scope="col" data-column={id} aria-sort={sortDirection === 'alphabetical' ? 'ascending' : sortDirection}
+        return <th key={id} scope="col" data-column={id} data-divider={column.divider} aria-sort={sortDirection === 'alphabetical' ? 'ascending' : sortDirection}
           onContextMenu={event => {
             const anchor = event.currentTarget.querySelector<HTMLButtonElement>('.market-column-label');
             if (!canEdit || !anchor) return;
@@ -254,10 +254,10 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
             </select>;
             const value = historical && isNumericWatchColumn(id) ? undefined : watchColumnValue(data, column, symbol);
             const tone = typeof value === 'number' ? stockTone(id, value) : undefined;
-            return id === 'Ticker' ? <th key={id} scope="row" data-column={id}>
+            return id === 'Ticker' ? <th key={id} scope="row" data-column={id} data-divider={column.divider}>
               <button type="button" aria-pressed={selected === symbol} onClick={event => { event.stopPropagation(); if (assets.active) assets.toggle(symbol); else selectSymbol(symbol); }}>{symbol}</button>
               {booleanField}
-            </th> : <td key={id} data-column={id} data-tone={tone}
+            </th> : <td key={id} data-column={id} data-divider={column.divider} data-tone={tone}
               data-colored-background={tone && coloredBackground(column) ? true : undefined}>
               {openGroup && (id === 'Sector' || id === 'Theme') && typeof value === 'string' && value.trim()
                 ? <button className="market-group-link" type="button" onClick={event => { event.stopPropagation(); openGroup(id, value); }}>{value}</button>
@@ -265,7 +265,12 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
               {booleanField}
             </td>;
           })}
-          <td />
+          <td className="market-stock-actions">
+            {!assets.active && <MoreActionsButton label={'Options for ' + symbol} expanded={assetMenu?.symbol === symbol} onClick={event => {
+              event.stopPropagation();
+              setAssetMenu(assetMenu?.symbol === symbol ? undefined : { id: crypto.randomUUID(), symbol, anchor: event.currentTarget });
+            }} />}
+          </td>
         </tr>;
       })}</tbody>
     </table>
@@ -298,6 +303,11 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
       label="Column options" onClose={() => setColumnMenu(null)}>
       <button type="button" role="menuitem" tabIndex={-1}
         onClick={() => { setEditing({ id: menuColumn.id, anchor: columnMenu.anchor }); setColumnMenu(null); }}>Edit column</button>
+      {(['left', 'right'] as const).map(side => <button key={side} type="button" role="menuitem" tabIndex={-1}
+        onClick={() => {
+          changeColumn(menuColumn.id, column => ({ ...column, divider: column.divider === side ? undefined : side }));
+          setColumnMenu(null);
+        }}>{menuColumn.divider === side ? 'Remove' : 'Add'} separator on the {side}</button>)}
       <button type="button" role="menuitem" tabIndex={-1} className="menu-delete" disabled={columns.length === 1} onClick={() => {
         changeList(item => ({ ...item, columns: (item.columns ?? DEFAULT_WATCH_COLUMNS).filter(column => column.id !== menuColumn.id),
           sort: item.sort?.id === menuColumn.id ? undefined : item.sort }));

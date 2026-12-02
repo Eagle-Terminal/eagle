@@ -9,7 +9,7 @@ export type CatalogPreferences = {
   sections?: Partial<Record<string, AppSection>>;
   order?: Partial<Record<CatalogSection, string[]>>;
 };
-export type CatalogEntry = { kind: string; name: string; section: AppSection };
+export type CatalogEntry = { kind: string; name: string; section: AppSection; source?: string };
 
 export type CatalogApp = CatalogEntry & {
   /** Tamanho de entrada em colunas × linhas. */

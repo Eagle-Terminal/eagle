@@ -12,11 +12,11 @@ type Mode = 'menu' | 'add' | 'move' | 'delete' | 'alert' | 'note' | 'news' | 'fu
 const dialogs = { delete: 'Delete asset', alert: 'Add alert', note: 'Create note', news: 'News', fundamentals: 'Fundamentals', seasonality: 'Seasonality' };
 const canEdit = (item: WatchList | undefined): item is WatchList => !!item && !item.flag && !item.screen;
 
-export function AssetContextMenu({ request, data, list, editableSource, update, apply, selectSymbol, onClose, onSelect }: {
-  request: AssetMenuRequest; data: MarketData; list?: WatchList; editableSource: boolean; update: UpdateMarket;
+export function AssetContextMenu({ request, data, list, editableSource, update, apply, selectSymbol, onClose, onSelect, initialMode = 'menu' }: {
+  initialMode?: 'menu' | 'alert' | 'seasonality'; request: AssetMenuRequest; data: MarketData; list?: WatchList; editableSource: boolean; update: UpdateMarket;
   apply: ApplyAction; selectSymbol: (symbol: string) => void; onClose: () => void; onSelect: () => void;
 }) {
-  const [mode, setMode] = useState<Mode>('menu');
+  const [mode, setMode] = useState<Mode>(initialMode);
   const [noteId, setNoteId] = useState<string>();
   const [price, setPrice] = useState('');
   const [direction, setDirection] = useState<'above' | 'below'>('above');

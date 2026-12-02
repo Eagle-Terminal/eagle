@@ -8,7 +8,7 @@ import { normalizeSearch, SearchField } from './SearchField.tsx';
 import { canMoveNoteFolder, isExampleNote, noteItemOrder, noteTicker, readNoteBook } from './marketNotes.ts';
 import type { MarketNote, NoteBook, NoteFolder, NoteItemKey } from './marketNotes.ts';
 import { useWatchDrag } from './watchDrag.ts';
-import { FlagIcon, FlagPalette, PinIcon } from './MarketFlags.tsx';
+import { FlagIcon, FlagPalette, FolderColor, PinIcon } from './MarketFlags.tsx';
 import { BulkActions, SelectItem, useMultiSelect } from '../MultiSelect.tsx';
 import { NoteEditor } from './NoteEditor.tsx';
 
@@ -34,7 +34,6 @@ function periodStart(period: typeof periods[number][0]) {
 const emptyNote: MarketNote = { title: '', text: '' };
 type ItemKind = 'note' | 'folder';
 type NotesMenu = MenuAnchor & { id: string; kind: ItemKind; mode: 'menu' | 'move' | 'rename' | 'delete' };
-const FolderIcon = () => <span className="market-note-folder-icon" aria-hidden="true">📁</span>;
 
 function nameOf(id: string, note: MarketNote) {
   const title = note.title.trim();
@@ -103,16 +102,17 @@ export function NotesPanel({ data, symbol, selectSymbol, update, draftId }: {
     });
   }
 
-  function changeNote(id: string, fields: Partial<MarketNote>) {
+  function changeNote(id: string, change: Partial<MarketNote> | ((note: MarketNote) => Partial<MarketNote>)) {
     const createdOn = watchLocalDate();
     return changeBook(current => {
       const previous = current.entries[id] ?? { ...emptyNote, createdOn };
+      const fields = typeof change === 'function' ? change(previous) : change;
       if (Object.entries(fields).every(([key, value]) => previous[key as keyof MarketNote] === value)) return current;
-      const editsContent = ['title', 'text', 'html', 'rightText', 'rightHtml', 'twoColumns'].some(key =>
+      const editsContent = ['title', 'text', 'html', 'rightText', 'rightHtml', 'twoColumns', 'sheet'].some(key =>
         Object.hasOwn(fields, key) && previous[key as keyof MarketNote] !== fields[key as keyof MarketNote]);
       const next = { ...previous, ...(editsContent && !previous.manualDate && { updatedOn: createdOn }), ...fields };
       const entries = { ...current.entries };
-      if (next.title.trim() || next.text.trim() || next.html || next.rightText?.trim() || next.rightHtml || next.favorite || next.folderId || next.flag) entries[id] = next;
+      if (next.title.trim() || next.text.trim() || next.html || next.rightText?.trim() || next.rightHtml || next.sheet || next.favorite || next.folderId || next.flag) entries[id] = next;
       else delete entries[id];
       return { ...current, entries };
     });
@@ -174,6 +174,13 @@ export function NotesPanel({ data, symbol, selectSymbol, update, draftId }: {
     setMenu(undefined);
   }
 
+  function rowMenu(kind: ItemKind, id: string) {
+    return contextMenuHandlers<HTMLDivElement>(({ anchor, point }) => {
+      const button = anchor.querySelector<HTMLButtonElement>('.dashboard-more');
+      if (button) setMenu({ id, kind, anchor: button, point, mode: 'menu' });
+    });
+  }
+
   function options(kind: ItemKind, id: string, name: string) {
     const expanded = menu?.kind === kind && menu.id === id;
     return <MoreActionsButton label={kind === 'folder' ? `Folder options ${name}` : `Note options ${name}`} expanded={expanded}
@@ -204,9 +211,10 @@ export function NotesPanel({ data, symbol, selectSymbol, update, draftId }: {
     let depth = 0;
     for (let parent = item.parentId; parent; parent = foldersById.get(parent)?.parentId) depth++;
     return <div key={key} className="market-note-row market-note-folder-row"
-      style={depth ? { paddingInlineStart: 9 * depth } : undefined} {...drag.drag('folder', item.id)} {...dropOnRow('folder', item.id)}>
+      style={depth ? { paddingInlineStart: 9 * depth } : undefined} {...rowMenu('folder', item.id)} {...drag.drag('folder', item.id)} {...dropOnRow('folder', item.id)}>
       {selection.active && <SelectItem label={item.name} checked={selection.ids.has(key)} onChange={() => selection.toggle(key)} />}
-      <button type="button" className="market-note-link market-note-folder-link" onClick={() => selection.active ? selection.toggle(key) : setFolder(item.id)}><FolderIcon /><span>{item.name}</span></button>
+      <FolderColor name={item.name} color={item.color} onChange={color => void changeFolder(item.id, { color })} />
+      <button type="button" className="market-note-link market-note-folder-link" data-flag={item.color} onClick={() => selection.active ? selection.toggle(key) : setFolder(item.id)}><span>{item.name}</span></button>
       <button type="button" className="pin-button" aria-label={'Pin folder ' + item.name} aria-pressed={Boolean(item.pinned)}
         onClick={() => void changeFolder(item.id, { pinned: !item.pinned })}><PinIcon /></button>
       {options('folder', item.id, item.name)}
@@ -342,7 +350,7 @@ export function NotesPanel({ data, symbol, selectSymbol, update, draftId }: {
           if ('name' in item) return renderFolder(key, item);
           const note = item;
           return <div className="market-note-row" key={key} data-divider-before={note.dividerBefore || undefined}
-            data-divider-after={note.dividerAfter || undefined} {...drag.drag('note', id)} {...dropOnRow('note', id)}>
+            data-divider-after={note.dividerAfter || undefined} {...rowMenu('note', id)} {...drag.drag('note', id)} {...dropOnRow('note', id)}>
             {selection.active && <SelectItem label={nameOf(id, note)} checked={selection.ids.has('note:' + id)} onChange={() => selection.toggle('note:' + id)} />}
             <button type="button" className="market-note-link" onClick={() => selection.active ? selection.toggle('note:' + id) : openNote(id, true)}>
               <strong>{nameOf(id, note)}</strong><span>{note.text || note.rightText}</span>
@@ -361,9 +369,16 @@ export function NotesPanel({ data, symbol, selectSymbol, update, draftId }: {
       </div>
     </>}
     {activeView === 'current' && !activeId && <p className="empty-list">Select an asset in the Watchlist.</p>}
-    {activeId && <NoteEditor key={activeId} ticker={activeTicker} note={book.entries[activeId] ?? emptyNote} saved={Object.hasOwn(book.entries, activeId)}
+    {activeId && <NoteEditor key={activeId} chooseFormat={activeView === 'new-general'} ticker={activeTicker} note={book.entries[activeId] ?? emptyNote} saved={Object.hasOwn(book.entries, activeId)}
       onNewNote={activeView === 'new-general' ? () => setGeneralId(`note-${crypto.randomUUID()}`) :
         activeView === 'current' && symbol && (!openedSavedNote || currentNote?.ticker !== symbol) ? () => setCurrentNote({ ticker: symbol, id: `note-${crypto.randomUUID()}` }) : undefined}
+      onSheetCellChange={(cell, value) => changeNote(activeId, note => {
+        if (!note.sheet) return {};
+        const sheet = { ...note.sheet };
+        if (value) sheet[cell] = value;
+        else delete sheet[cell];
+        return { sheet };
+      })}
       favorites={data.favoriteNoteTools ?? []} toggleFavorite={tool => void update(current => {
         const favorites = current.favoriteNoteTools ?? [];
         return { ...current, favoriteNoteTools: favorites.includes(tool) ? favorites.filter(id => id !== tool) : [...favorites, tool] };
@@ -422,7 +437,7 @@ export function NotesPanel({ data, symbol, selectSymbol, update, draftId }: {
         setFavoriteMenu(undefined);
       }}>Delete</button>
     </ActionMenu>}
-    {menu?.mode === 'menu' && <ActionMenu anchor={menu.anchor} alignEnd label={menu.kind === 'folder' ? 'Folder options' : 'Note options'}
+    {menu?.mode === 'menu' && <ActionMenu anchor={menu.anchor} point={menu.point} alignEnd label={menu.kind === 'folder' ? 'Folder options' : 'Note options'}
       onClose={() => closeMenu()}>
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
         if (menu.kind === 'folder') void changeFolder(menu.id, { favorite: !menuFavorite });

@@ -27,7 +27,7 @@ const EDGE_LABELS: Record<ResizeEdge, string> = {
 };
 
 /** Grade de painéis e catálogo de Add Apps. */
-export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, layout = DEFAULT_PREFERENCES, onPreference }: {
+export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage }: {
   dashboard: LocatedDashboard;
   apply: ApplyAction;
   catalogAnchor: HTMLElement | null;
@@ -36,6 +36,7 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
   layout?: typeof DEFAULT_PREFERENCES;
   onPreference?: (key: DashboardPreference, value: boolean, scope: PreferenceScope) => void;
   onCatalog: (anchor: HTMLElement | null) => void;
+  onOpenAppPage: (page: 'builder' | 'public-library') => void;
   onToggleCatalog: (event: MouseEvent<HTMLButtonElement>) => void;
 }) {
   // Shows the new layout while the save waits for the storage lock, so the panel never jumps back.
@@ -126,9 +127,11 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
               onSize={watchlist ? size => setWatchlistSize('table', size) : joined ? undefined :
                 size => save(panels.map(item => item.id === panel.id ? { ...item, size, large: undefined } : item))}
               sidebarSize={watchlist ? { size: sidebarSize, setSize: size => setWatchlistSize('sidebar', size) } : undefined}
-              settingsAction={panel.kind === 'watchlist' ? <button type="button" className="create-submit" onClick={() => {
+              settingsAction={watchlist ? <><button type="button" role="menuitem" tabIndex={-1} onClick={() => {
                 void updateMarket(current => ({ ...current, treeOnRight: !current.treeOnRight }));
-              }}>Move sidebar to the {market.treeOnRight ? 'left' : 'right'}</button> : undefined}
+              }}>Move sidebar to the {market.treeOnRight ? 'left' : 'right'}</button>
+              <button type="button" role="menuitemcheckbox" aria-checked={Boolean(market.treeResizable)} tabIndex={-1}
+                onClick={() => void updateMarket(current => ({ ...current, treeResizable: !current.treeResizable }))}>Resize sidebar by dragging</button></> : undefined}
               onDelete={joined ? undefined : () => { panelPopups.dock(panel.id); save(panels.filter(item => item.id !== panel.id)); }}
               onRename={title => save(panels.map(item => {
                 if (item.id !== panel.id) return item;
@@ -162,8 +165,7 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
           aria-hidden="true">{appName(grid.preview.rect.kind)}</div>}
       </section>
     </div>
-    {catalogOpen && <AppsCatalog apps={apps} preferences={catalogPreferences} layout={layout} onPreference={onPreference} onAdd={add}
-      onCreate={app => apply({ type: 'create-catalog-app', app })}
+    {catalogOpen && <AppsCatalog onOpenAppPage={onOpenAppPage} apps={apps} preferences={catalogPreferences} layout={layout} onPreference={onPreference} onAdd={add}
       onDelete={kind => apply({ type: 'delete-catalog-app', kind })} onClose={closeCatalog}
       onMove={(kind, from, to, insertion) => apply({ type: 'move-catalog-app', kind, from, to, insertion })}
       onSetExpanded={(section, expanded) => apply({ type: 'set-catalog-section', section, expanded })}

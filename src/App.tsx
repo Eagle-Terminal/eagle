@@ -5,6 +5,8 @@ import type { DirectionColor, Theme } from './appearance.ts';
 import { MarketTicker } from './MarketTicker.tsx';
 import { contextMenuHandlers } from './ActionMenu.tsx';
 import { FlagPalettePreferences } from './dashboard/MarketFlags.tsx';
+import { AppStudio } from './dashboard/AppStudio.tsx';
+import { appPages, isAppPage, isSettingsPageId } from './settingsNavigation.ts';
 import { DashboardGrid } from './dashboard/DashboardGrid.tsx';
 import { MagnifierLens } from './dashboard/MagnifierLens.tsx';
 import type { MagnifierPoint } from './dashboard/MagnifierLens.tsx';
@@ -100,7 +102,9 @@ function Terminal({ workspace: { state, apply: applyWorkspace, warning }, onSign
     void applyWorkspace({ type: 'set-toolbar-widgets', changes });
   }
   const [openedDashboards, setOpenedDashboards] = useState<string[]>([]);
-  const settings = state.settingsSection;
+  const appPage = isAppPage(state.settingsSection) ? state.settingsSection : undefined;
+  const settings = isSettingsPageId(state.settingsSection) ? state.settingsSection : undefined;
+  const auxiliaryPage = appPage ? appPages[appPage] : settings ? 'Settings' : undefined;
   const [accountDialog, setAccountDialog] = useState<'sign-out' | 'tour'>();
   const [themePreviewId, setThemePreviewId] = useState(() => settings === 'themes' ? state.activeDashboardId ?? undefined : undefined);
   const [open, setOpen] = useState(false);
@@ -146,7 +150,7 @@ function Terminal({ workspace: { state, apply: applyWorkspace, warning }, onSign
   const appearance = state.appearance ?? defaultAppearance;
   const themedDashboard = settings === 'themes' ? allItems.find(item => item.id === themePreviewId) : settings ? undefined : dashboard;
   const theme = themedDashboard?.theme ?? appearance.theme;
-  const showTicker = !settings && dashboard?.ticker?.enabled === true;
+  const showTicker = !auxiliaryPage && dashboard?.ticker?.enabled === true;
   useLayoutEffect(() => {
     const root = document.documentElement;
     root.dataset.theme = theme;
@@ -160,9 +164,9 @@ function Terminal({ workspace: { state, apply: applyWorkspace, warning }, onSign
       root.classList.remove('has-market-ticker');
     };
   }, [appearance, theme, showTicker]);
-  const hasPanelGrid = !settings && dashboard !== undefined && dashboard.id !== HOME_DASHBOARD_ID;
+  const hasPanelGrid = !auxiliaryPage && dashboard !== undefined && dashboard.id !== HOME_DASHBOARD_ID;
   const brandMenu = state.brandDivider === false ? contextMenuHandlers(anchor => setMenuRequest({ ...anchor, kind: 'brand' })) : undefined;
-  useEffect(() => { document.title = settings ? 'Settings · Eagle' : dashboard ? `${dashboard.name} · Eagle` : 'Eagle'; }, [dashboard?.name, settings]);
+  useEffect(() => { document.title = auxiliaryPage ? auxiliaryPage + ' · Eagle' : dashboard ? `${dashboard.name} · Eagle` : 'Eagle'; }, [dashboard?.name, auxiliaryPage]);
   useEffect(() => setCatalogAnchor(null), [state.activeDashboardId]);
 
   const savePreference: SavePreference = (key, value, scope) => {
@@ -249,20 +253,24 @@ function Terminal({ workspace: { state, apply: applyWorkspace, warning }, onSign
             <path d="M3.6 3.75 6 7.85 8.4 3.75" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
           </svg>
         </button>
-        <TopNavigation state={state} dashboardTabs={dashboardTabs} navRef={nav} apply={apply} settingsOpen={Boolean(settings)} onMenu={setMenuRequest} />
+        <TopNavigation state={state} dashboardTabs={dashboardTabs} navRef={nav} apply={apply} auxiliaryPage={auxiliaryPage} onMenu={setMenuRequest} />
         <TopbarTools showAddApps={hasPanelGrid} catalogOpen={catalogAnchor !== null} onAddApps={toggleCatalog}
           onSettings={showSettings} alerts={state.assetAlerts} photo={state.profile?.photo} />
       </div>
       {showTicker && <MarketTicker key={dashboard.id} dashboard={dashboard} dashboards={allItems}
         onChange={changes => void apply({ type: 'set-dashboard-ticker', id: dashboard.id, folderId: dashboard.folderId, changes })} />}
     </header>
-    <main className="workspace" aria-busy={navigationLoading || undefined} aria-label={settings ? 'Settings' : dashboard ? `Page ${dashboard.name}` : 'Eagle'}>
+    <main className="workspace" aria-busy={navigationLoading || undefined} aria-label={auxiliaryPage ?? (dashboard ? `Page ${dashboard.name}` : 'Eagle')}>
       {settings && <SettingsPage section={settings} select={showSettings} apply={apply} profile={state.profile}
         appearance={appearance} dashboard={dashboard} dashboards={allItems} onThemePreview={setThemePreviewId}
         onStartTour={() => setAccountDialog('tour')} />}
+      {appPage && <AppStudio key={appPage} page={appPage} dashboard={dashboard} apps={state.catalogApps ?? []} apply={apply} />}
       {hasPanelGrid && <DashboardGrid key={dashboard.id} dashboard={dashboard} apply={apply}
         catalogAnchor={catalogAnchor} customApps={state.catalogApps} catalogPreferences={state.catalogPreferences} layout={layout} onPreference={savePreference}
-        onCatalog={setCatalogAnchor} onToggleCatalog={toggleCatalog} />}
+        onCatalog={setCatalogAnchor} onToggleCatalog={toggleCatalog} onOpenAppPage={page => {
+          setCatalogAnchor(null);
+          void applyWorkspace({ type: 'open-settings', section: page });
+        }} />}
     </main>
     {accountDialog === 'sign-out' && <AccountDialog title="Sign out of Eagle" onCancel={() => setAccountDialog(undefined)}>
       <p>Are you sure you want to sign out of Eagle Terminal?</p>
@@ -286,6 +294,6 @@ function Terminal({ workspace: { state, apply: applyWorkspace, warning }, onSign
       if (ids[0]) void apply({ type: 'select-dashboard', id: ids[0] });
     }} />}
     {menuRequest && <NavigationActionMenu request={menuRequest} menuRef={menu} onClose={closeActionMenu} onAction={action => runMenuAction(menuRequest, action)} />}
-    {widgets.magnifier && magnifierOrigin && <MagnifierLens origin={magnifierOrigin} zoom={widgets.zoom} />}
+    {widgets.magnifier && magnifierOrigin && <MagnifierLens origin={magnifierOrigin} zoom={widgets.zoom} size={widgets.lensSize} />}
   </FlagPalettePreferences.Provider></ToolbarWidgetContext.Provider>;
 }

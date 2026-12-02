@@ -54,6 +54,10 @@ export function MetricsProfiles({ data, update, metricLabels, selected, symbol, 
   }
 
   return <div className="metrics-profile-settings" role="group" aria-label="Metrics templates">
+    {profiles.some(profile => profile.pinned) && <div className="folder-list market-template-favorites" aria-label="Favorite Metrics templates">
+      {profiles.filter(profile => profile.pinned).map(profile => <button key={profile.id} type="button" className="folder-link"
+        aria-pressed={selected === profile.id} onClick={() => choose(profile.id)}>{profile.name}</button>)}
+    </div>}
     <div className="section-heading">Templates</div>
     <AssetClassTemplates key={symbol ?? ''} symbol={symbol} data={data} update={update} onChange={onClassChange} />
     {creating ? <form className="market-template-form" onSubmit={event => { event.preventDefault(); void createProfile(); }}>

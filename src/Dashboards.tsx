@@ -3,7 +3,8 @@ import type { RefObject } from 'react';
 import { BulkActions, SelectItem, useMultiSelect } from './MultiSelect.tsx';
 import type { BulkAction } from './MultiSelect.tsx';
 import { FlagIcon, FlagPalette, PinIcon } from './dashboard/MarketFlags.tsx';
-import { ActionMenu, MoreActionsButton } from './ActionMenu.tsx';
+import { ActionMenu, contextMenuHandlers, MoreActionsButton } from './ActionMenu.tsx';
+import type { MenuAnchor } from './ActionMenu.tsx';
 import { DeleteForm, NameForm } from './WorkspaceForms.tsx';
 import { allDashboards, dashboardIsPinned, hasName, isFixedDashboard } from './workspace.ts';
 import type { Folder, LocatedDashboard, Workspace } from './workspace.ts';
@@ -18,12 +19,12 @@ const dashboardActions = [
   { id: 'delete', label: 'Delete', icon: 'M3 5h12M6 5V3h6v2M4 5l1 10h8l1-10M7 8v4m4-4v4' },
 ] as const;
 type MenuAction = typeof dashboardActions[number]['id'];
-type DashboardControl = { id: string; action: 'menu' | Exclude<MenuAction, 'select' | 'separator'>; anchor: HTMLButtonElement };
+type DashboardControl = MenuAnchor & { id: string; action: 'menu' | Exclude<MenuAction, 'select' | 'separator'> };
 
-function DashboardMenu({ item, anchor, onClose, onAction }: {
-  item: LocatedDashboard; anchor: HTMLButtonElement; onClose: () => void; onAction: (action: MenuAction) => void;
+function DashboardMenu({ item, anchor, point, onClose, onAction }: MenuAnchor & {
+  item: LocatedDashboard; onClose: () => void; onAction: (action: MenuAction) => void;
 }) {
-  return <ActionMenu anchor={anchor} alignEnd label={`Actions for ${item.name}`} onClose={onClose}>
+  return <ActionMenu anchor={anchor} point={point} alignEnd label={`Actions for ${item.name}`} onClose={onClose}>
     {dashboardActions.filter(action => action.id === 'copy' || action.id === 'select' || !isFixedDashboard(item.id)).map(({ id, label, icon }) => <button key={id} type="button" role="menuitem" tabIndex={-1}
       className={id === 'delete' ? 'menu-delete' : undefined} onClick={() => onAction(id)}>
       <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d={icon} /></svg>
@@ -126,7 +127,10 @@ function DashboardList({ state, dashboards, apply, sectionButton, onOpenDashboar
     }
 
     return <Fragment key={item.id}>
-      <div className="dashboard-row">
+      <div className="dashboard-row" {...contextMenuHandlers<HTMLDivElement>(({ anchor, point }) => {
+        const button = anchor.querySelector<HTMLButtonElement>('.dashboard-more');
+        if (button) setControl({ id: item.id, action: 'menu', anchor: button, point });
+      })}>
         {selection.active && <SelectItem label={item.name} checked={selection.ids.has(item.id)} onChange={() => selection.toggle(item.id)} />}
         <button type="button" className="dashboard-link" title={item.folderName ? `${item.name} · ${item.folderName}` : item.name}
           aria-current={current ? 'page' : undefined} onClick={() => selection.active ? selection.toggle(item.id) : apply({ type: 'select-dashboard', id: item.id })}>{item.name}</button>
@@ -150,7 +154,7 @@ function DashboardList({ state, dashboards, apply, sectionButton, onOpenDashboar
           flagMenu.anchor.focus({ preventScroll: true });
         }}>Clear color</button>}
       </ActionMenu>}
-      {menuOpen && <DashboardMenu item={item} anchor={active.anchor} onClose={closeMenu} onAction={action => {
+      {menuOpen && <DashboardMenu item={item} anchor={active.anchor} point={active.point} onClose={closeMenu} onAction={action => {
         if (action === 'select') {
           selection.start(item.id);
           closeMenu();

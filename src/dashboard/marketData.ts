@@ -1,3 +1,5 @@
+import type { WatchCharts } from './watchChartSettings.ts';
+import { validWatchCharts } from './watchChartSettings.ts';
 import { NOTE_TOOL_IDS, validNoteBook } from './marketNotes.ts';
 import type { NoteBook, NoteToolId } from './marketNotes.ts';
 import { assetClasses, validAssetPreferences, validMetricsPreferences, validMetricsProfiles } from './metricsProfilePreferences.ts';
@@ -13,7 +15,7 @@ export const WATCH_COLUMNS = {
 } as const;
 
 export type WatchColumnId = keyof typeof WATCH_COLUMNS;
-export type WatchColumn = { id: WatchColumnId; width?: number; label?: string; coloredText?: boolean; coloredBackground?: boolean; showBoolean?: boolean; booleanValues?: Record<string, boolean>; formula?: string; booleanFormula?: string; formulaMode?: 'calculation' | 'code' };
+export type WatchColumn = { id: WatchColumnId; width?: number; label?: string; coloredText?: boolean; coloredBackground?: boolean; showBoolean?: boolean; booleanValues?: Record<string, boolean>; formula?: string; booleanFormula?: string; formulaMode?: 'calculation' | 'code'; divider?: 'left' | 'right' };
 export type WatchSort = { id: WatchColumnId; direction: 'ascending' | 'descending' | 'alphabetical' };
 export const COMPANY_COLUMNS = { Theme: 'theme', Sector: 'sector', Industry: 'industry', 'Sub-Industry': 'subIndustry' } as const;
 export type CompanyGroupColumn = 'Sector' | 'Theme';
@@ -77,10 +79,10 @@ export const validTicker = (symbol: string) => /^[A-Z0-9.-]{1,12}$/.test(symbol)
 export type WatchSource = { kind: 'folder' | 'list'; id: string };
 export type WatchScreen = { source?: WatchSource; condition: string };
 export type Screener = { kind: 'folder' | 'list'; id: string; direction: 'all' | 'up' | 'down' };
-export type WatchFolder = { id: string; name: string; parentId?: string; closed?: boolean; screen?: WatchScreen };
-export type WatchList = { id: string; name: string; folderId: string | null; symbols: string[]; favorite?: boolean; pinned?: boolean; columns?: WatchColumn[]; sort?: WatchSort; flag?: WatchFlag; screen?: WatchScreen; history?: Record<string, string[]> };
+export type WatchFolder = { id: string; name: string; parentId?: string; closed?: boolean; screen?: WatchScreen; color?: WatchFlag };
+export type WatchList = { charts?: WatchCharts; view?: 'charts' | 'columns'; id: string; name: string; folderId: string | null; symbols: string[]; favorite?: boolean; pinned?: boolean; columns?: WatchColumn[]; sort?: WatchSort; flag?: WatchFlag; screen?: WatchScreen; history?: Record<string, string[]> };
 export const MAX_COLUMN_TEMPLATES = 50;
-export type ColumnTemplate = { name: string; columns: WatchColumn[] };
+export type ColumnTemplate = { name: string; columns: WatchColumn[]; favorite?: boolean };
 
 export type MarketData = MetricsPreferences & {
   metricsProfiles?: MetricsProfile[];
@@ -106,6 +108,8 @@ export type MarketData = MetricsPreferences & {
   hasEmptyMarketDefaults?: true;
   treeCollapsed?: boolean;
   treeOnRight?: boolean;
+  treeResizable?: boolean;
+  treeWidth?: number;
   searchAllAssets?: boolean;
   watchDate?: string;
 };
@@ -209,6 +213,7 @@ function validColumns(columns: WatchColumn[]) {
     (column.booleanValues === undefined || !!column.booleanValues && typeof column.booleanValues === 'object' &&
       !Array.isArray(column.booleanValues) && Object.entries(column.booleanValues).every(([symbol, value]) =>
         validTicker(symbol) && typeof value === 'boolean')) &&
+    (column.divider === undefined || column.divider === 'left' || column.divider === 'right') &&
     (column.formulaMode === undefined || column.formulaMode === 'calculation' || column.formulaMode === 'code') &&
     (column.formula === undefined || validFormula(column.formula)) &&
     (column.booleanFormula === undefined || validFormula(column.booleanFormula)) &&
@@ -230,17 +235,18 @@ function validCompanyData(company: CompanyData) {
 
 export function validMarketData(value: unknown): value is MarketData {
   if (!value || typeof value !== 'object') return false;
-  const { folders, lists, columnTemplates, companies, customWatchMetrics, watchMetrics, notes, noteBook, favoriteNoteTools, metricsProfiles, activeMetricsProfile, listId, symbol, screener, flags, pinnedWatchSymbols, hasWatchlistPages, hasUniverseDefaults, hasEmptyMarketDefaults, treeCollapsed, treeOnRight, searchAllAssets, watchDate } = value as MarketData;
+  const { folders, lists, columnTemplates, companies, customWatchMetrics, watchMetrics, notes, noteBook, favoriteNoteTools, metricsProfiles, activeMetricsProfile, listId, symbol, screener, flags, pinnedWatchSymbols, hasWatchlistPages, hasUniverseDefaults, hasEmptyMarketDefaults, treeCollapsed, treeOnRight, treeResizable, treeWidth, searchAllAssets, watchDate } = value as MarketData;
   const validItem = (item: WatchFolder | WatchList) => item && typeof item.id === 'string' && item.id.length > 0 &&
     typeof item.name === 'string' && item.name.trim().length > 0 && item.name.length <= 80;
   if (!Array.isArray(folders) || !folders.every(folder =>
-    validItem(folder) && validWatchScreen(folder.screen) && (folder.closed === undefined || typeof folder.closed === 'boolean'))) return false;
+    validItem(folder) && (folder.color === undefined || WATCH_FLAG_IDS.includes(folder.color)) && validWatchScreen(folder.screen) && (folder.closed === undefined || typeof folder.closed === 'boolean'))) return false;
   const folderIds = new Set(folders.map(folder => folder.id));
   if (folderIds.size !== folders.length || folders.some(folder => folder.parentId !== undefined &&
     (!folderIds.has(folder.parentId) || watchFolderPath(folders, folder.parentId).some(parent => parent.id === folder.id)))) return false;
   return Array.isArray(lists) && lists.every(list =>
     validItem(list) && (list.folderId === null || folderIds.has(list.folderId)) &&
-    validWatchScreen(list.screen) && (list.favorite === undefined || typeof list.favorite === 'boolean') &&
+    (list.view === undefined || list.view === 'charts' || list.view === 'columns') &&
+    (list.charts === undefined || validWatchCharts(list.charts)) && validWatchScreen(list.screen) && (list.favorite === undefined || typeof list.favorite === 'boolean') &&
     (list.pinned === undefined || typeof list.pinned === 'boolean') &&
     (list.columns === undefined || validColumns(list.columns)) &&
     (list.flag === undefined || WATCH_FLAG_IDS.includes(list.flag) && list.folderId === UNIVERSE_ID) &&
@@ -258,7 +264,7 @@ export function validMarketData(value: unknown): value is MarketData {
       Object.entries(flags).every(([ticker, flag]) => validTicker(ticker) && WATCH_FLAG_IDS.includes(flag))) &&
     (columnTemplates === undefined || Array.isArray(columnTemplates) && columnTemplates.length <= MAX_COLUMN_TEMPLATES &&
       columnTemplates.every(template => template && typeof template.name === 'string' && !!template.name.trim() &&
-        template.name.length <= 80 && validColumns(template.columns)) &&
+        template.name.length <= 80 && (template.favorite === undefined || typeof template.favorite === 'boolean') && validColumns(template.columns)) &&
       new Set(columnTemplates.map(template => template.name.toLowerCase())).size === columnTemplates.length) &&
     (companies === undefined || companies && typeof companies === 'object' && !Array.isArray(companies) &&
       Object.entries(companies).every(([ticker, company]) => validTicker(ticker) && validCompanyData(company))) &&
@@ -274,6 +280,8 @@ export function validMarketData(value: unknown): value is MarketData {
     (watchDate === undefined || validWatchDate(watchDate)) &&
     (treeCollapsed === undefined || typeof treeCollapsed === 'boolean') &&
     (treeOnRight === undefined || typeof treeOnRight === 'boolean') &&
+    (treeResizable === undefined || typeof treeResizable === 'boolean') &&
+    (treeWidth === undefined || Number.isFinite(treeWidth) && treeWidth >= 0 && treeWidth <= 1200) &&
     (searchAllAssets === undefined || typeof searchAllAssets === 'boolean') &&
     (noteBook === undefined || validNoteBook(noteBook, validWatchDate, flag => WATCH_FLAG_IDS.includes(flag))) &&
     (favoriteNoteTools === undefined || Array.isArray(favoriteNoteTools) && favoriteNoteTools.length <= NOTE_TOOL_IDS.length &&

@@ -4,7 +4,7 @@ import type { ZoomLevel } from './widgetPreferences.ts';
 
 export type MagnifierPoint = { x: number; y: number };
 
-export function MagnifierLens({ origin, zoom }: { origin: MagnifierPoint; zoom: ZoomLevel }) {
+export function MagnifierLens({ origin, zoom, size }: { origin: MagnifierPoint; zoom: ZoomLevel; size?: number }) {
   const lens = useRef<HTMLDivElement>(null);
   const pointer = useRef(origin);
 
@@ -114,7 +114,7 @@ export function MagnifierLens({ origin, zoom }: { origin: MagnifierPoint; zoom: 
       glass.removeAttribute('popover');
       glass.replaceChildren();
     };
-  }, [zoom]);
+  }, [zoom, size]);
 
-  return <div ref={lens} className="magnifier-lens" data-magnification={zoom} aria-hidden="true" inert />;
+  return <div ref={lens} className="magnifier-lens" data-magnification={zoom} style={{ width: size, height: size }} aria-hidden="true" inert />;
 }
