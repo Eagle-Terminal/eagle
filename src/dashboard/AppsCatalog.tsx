@@ -34,7 +34,7 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
   const [searchClosed, setSearchClosed] = useState<CatalogSection[]>([]);
   const [dragSource, setDragSource] = useState<CatalogPosition | null>(null);
   const [dropTarget, setDropTarget] = useState<CatalogDropTarget | null>(null);
-  const [settings, setSettings] = useState<{ anchor: HTMLButtonElement; mode: 'menu' | 'themes' | PreferenceMenu } | null>(null);
+  const [settings, setSettings] = useState<{ anchor: HTMLButtonElement; mode: 'menu' | 'themes' | 'shortcuts' | PreferenceMenu } | null>(null);
   const [control, setControl] = useState<CatalogControl | null>(null);
   const closeMenu = useCallback(() => setControl(current => current?.action === 'menu' ? null : current), []);
   const search = useRef<HTMLInputElement>(null);
@@ -132,11 +132,20 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
         <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'verticalScroll' })}><AppsPreferenceIcon kind="verticalScroll" />Page overflow</button>
         <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'widgets' })}><AppsPreferenceIcon kind="widgets" />Widgets</button>
       </>}
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'shortcuts' })}>
+        <AppsPreferenceIcon kind="shortcuts" />Shortcuts
+      </button>
     </ActionMenu>}
     {settings?.mode === 'themes' && <ActionMenu anchor={settings.anchor} alignEnd dialog label="Themes" onClose={closeSettings}>
       {themeSettings}
     </ActionMenu>}
-    {settings && settings.mode !== 'menu' && settings.mode !== 'themes' && onPreference &&
+    {settings?.mode === 'shortcuts' && <ActionMenu anchor={settings.anchor} alignEnd dialog label="Shortcuts" onClose={closeSettings}>
+      <table className="apps-shortcuts">
+        <thead><tr><th scope="col">Action</th><th scope="col">Keyboard</th><th scope="col">Mouse</th></tr></thead>
+        <tbody />
+      </table>
+    </ActionMenu>}
+    {settings && settings.mode !== 'menu' && settings.mode !== 'themes' && settings.mode !== 'shortcuts' && onPreference &&
       <DashboardPreferenceMenu anchor={settings.anchor} mode={settings.mode} settings={layout} save={onPreference} onClose={closeSettings} />}
     <div className="dropdown-content apps-catalog-sections">
       {groups.map(({ section, categoryMatches, matches }, index) => {
@@ -219,6 +228,7 @@ const preferenceGlyphs = {
   joined: 'M2.5 3h11v10h-11zM7 3v10m0-5h6.5',
   verticalScroll: 'm5 5 3-3 3 3m-3-3v12m-3-3 3 3 3-3',
   widgets: 'M3 3h4v4H3zM9 3h4v4H9zM3 9h4v4H3zM9 9h4v4H9z',
+  shortcuts: 'M1.5 4h13v8h-13zM4 6.5h.2m2.5 0h.2m2.5 0h.2m2.4 0h.2M5 9.5h6',
 };
 
 function AppsPreferenceIcon({ kind }: { kind: keyof typeof preferenceGlyphs }) {

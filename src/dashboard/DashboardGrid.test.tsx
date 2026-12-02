@@ -775,8 +775,17 @@ describe('grade do dashboard no Eagle', () => {
     await click(settings);
     const settingsMenu = byLabel('Add Apps settings', catalog());
     assert.deepEqual([...settingsMenu.querySelectorAll('button, hr')].map(item => item.matches('hr') ? '—' : item.textContent),
-      ['Public Library', 'Builder', 'Separator', '—', 'Themes', 'Panels', 'Page overflow', 'Widgets']);
-    await click(keylessButton('Builder', settingsMenu));
+      ['Public Library', 'Builder', 'Separator', '—', 'Themes', 'Panels', 'Page overflow', 'Widgets', 'Shortcuts']);
+    const shortcutsEntry = keylessButton('Shortcuts', settingsMenu);
+    assert.ok(shortcutsEntry.querySelector('.apps-preference-icon'));
+    await click(shortcutsEntry);
+    const shortcuts = byLabel('Shortcuts', catalog());
+    assert.equal(shortcuts.getAttribute('role'), 'dialog');
+    assert.deepEqual([...shortcuts.querySelectorAll('th')].map(cell => cell.textContent), ['Action', 'Keyboard', 'Mouse']);
+    assert.equal(shortcuts.querySelectorAll('tbody tr').length, 0);
+    await key(shortcuts, 'Escape');
+    await click(settings);
+    await click(keylessButton('Builder', byLabel('Add Apps settings', catalog())));
     assert.ok(keylessButton('Builder', byLabel('Main navigation')));
     const name = byLabel('App name') as HTMLInputElement;
     setValue.call(name, 'Mapa de opções');
