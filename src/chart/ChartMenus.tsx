@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ActionMenu } from '../ActionMenu.tsx';
+import { KmaFields, PeriodInput, RsFields } from './StudyFields.tsx';
 import { CHART_TYPES, INDICATORS, TIMEFRAMES, indicatorLabel } from './chartSettings.ts';
 import type { Appearance, ChartLibrary, ChartSettings, Indicator } from './chartSettings.ts';
 import { TOOLS, TOOL_IDS } from './engine/index.ts';
@@ -134,27 +135,27 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, drawings,
 export function IndicatorMenu({ anchor, onClose, indicator, change, remove }: MenuAnchor & {
   indicator: Indicator; change: (changes: Partial<Indicator>) => void; remove: () => void;
 }) {
-  return <ActionMenu anchor={anchor} label={`${indicatorLabel(indicator)} settings`} dialog onClose={onClose}>
+  const singleAverage = indicator.kind === 'sma' || indicator.kind === 'ema';
+  return <ActionMenu anchor={anchor} label={`${indicatorLabel(indicator)} settings`} dialog onClose={onClose} maxHeight={460}>
     <div className="chart-menu-body">
       <h3>{INDICATORS.find(item => item.id === indicator.kind)?.name}</h3>
-      {indicator.kind !== 'volume' && <label className="chart-field">Period
-        <input type="number" min="1" step="1" key={indicator.period} defaultValue={indicator.period} onBlur={event => {
-          const period = event.currentTarget.valueAsNumber;
-          if (Number.isSafeInteger(period) && period > 0) change({ period });
-          else event.currentTarget.value = String(indicator.period);
-        }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} />
+      {singleAverage && <label className="chart-field">Period
+        <PeriodInput period={indicator.period} onChange={period => change({ period })} />
       </label>}
-      <label className="chart-field">Color<input type="color" value={indicator.color} onChange={event => change({ color: event.target.value })} /></label>
-      {indicator.kind === 'volume' ? <label className="chart-field">Color by bar
+      {indicator.kind !== 'kma' && <label className="chart-field">{indicator.rs ? 'Above MA 1' : 'Color'}
+        <input type="color" value={indicator.color} onChange={event => change({ color: event.target.value })} />
+      </label>}
+      {indicator.kind !== 'volume' && <label className="chart-field">Line width<select value={indicator.width} onChange={event => change({ width: Number(event.target.value) })}>
+        {[1, 2, 3, 4, 5].map(width => <option key={width}>{width}</option>)}
+      </select></label>}
+      {indicator.kind === 'volume' && <label className="chart-field">Color by bar
         <input type="checkbox" checked={indicator.colorByBar} onChange={event => change({ colorByBar: event.target.checked })} />
-      </label> : <>
-        <label className="chart-field">Line width<select value={indicator.width} onChange={event => change({ width: Number(event.target.value) })}>
-          {[1, 2, 3, 4, 5].map(width => <option key={width}>{width}</option>)}
-        </select></label>
-        <label className="chart-field">Behind Price
-          <input type="checkbox" checked={indicator.behindPrice} onChange={event => change({ behindPrice: event.target.checked })} />
-        </label>
-      </>}
+      </label>}
+      {singleAverage && <label className="chart-field">Behind Price
+        <input type="checkbox" checked={indicator.behindPrice} onChange={event => change({ behindPrice: event.target.checked })} />
+      </label>}
+      {indicator.kma && <KmaFields settings={indicator.kma} change={kma => change({ kma })} />}
+      {indicator.rs && <RsFields settings={indicator.rs} change={rs => change({ rs })} />}
       <button type="button" className="menu-delete" onClick={remove}>Remove indicator</button>
     </div>
   </ActionMenu>;

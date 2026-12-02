@@ -34,13 +34,19 @@ export function demoBars(symbol: string) {
   });
 }
 
+export function timeframeStart(time: number, timeframe: Timeframe) {
+  const day = Math.floor(time / ONE_DAY) * ONE_DAY;
+  if (timeframe === '1D') return day;
+  const date = new Date(day * 1000);
+  return timeframe === '1W' ? day - ((date.getUTCDay() + 6) % 7) * ONE_DAY :
+    Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1) / 1000;
+}
+
 export function barsForTimeframe(bars: ReturnType<typeof demoBars>, timeframe: Timeframe) {
   if (timeframe === '1D') return bars;
   const output: typeof bars = [];
   for (const bar of bars) {
-    const date = new Date(bar.time * 1000);
-    const time = timeframe === '1W' ? bar.time - ((date.getUTCDay() + 6) % 7) * ONE_DAY :
-      Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1) / 1000;
+    const time = timeframeStart(bar.time, timeframe);
     const previous = output.at(-1);
     if (previous?.time !== time) {
       output.push({ ...bar, time });

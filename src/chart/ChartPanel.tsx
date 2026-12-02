@@ -9,6 +9,8 @@ import type { Shortcut } from './ChartMenus.tsx';
 import { type Chart, type ChartColors, type Pane, type Series, type ToolId } from './engine/index.ts';
 import { ChartView } from './engine/react/ChartView.tsx';
 import { barsForTimeframe, demoBars } from './demoBars.ts';
+import { kmaSeries, updateRsSeries } from './studies.ts';
+import type { RsSeries } from './studies.ts';
 
 const THEME: ChartColors = {
   background: '#080808', grid: '#222222', separator: '#202020', separatorAxis: '#202020',
@@ -29,18 +31,20 @@ type ChartSeries = {
   volumePane?: Pane;
   price?: Series;
   averages: Map<string, Series>;
+  relativeStrength: Map<string, RsSeries>;
 };
 
-function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: ReturnType<typeof demoBars>) {
+function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: ReturnType<typeof demoBars>, daily: ReturnType<typeof demoBars>) {
   const view = useRef<ChartSeries | null>(null);
-  const { appearance, type, indicators } = settings;
+  const { appearance, type, indicators, timeframe } = settings;
 
   useEffect(() => {
     if (!chart) return;
     const pane = chart.addPane({ ratio: 4, minHeight: 0.3, marginTop: 0.14 });
-    view.current = { pane, averages: new Map() };
+    view.current = { pane, averages: new Map(), relativeStrength: new Map() };
     return () => {
       if (view.current?.volumePane) chart.removePane(view.current.volumePane);
+      for (const study of view.current?.relativeStrength.values() ?? []) chart.removePane(study.pane);
       chart.removePane(pane);
       view.current = null;
     };
@@ -76,22 +80,50 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
   useEffect(() => {
     const current = view.current;
     if (!chart || !current) return;
-    const averages = indicators.filter(indicator => indicator.kind !== 'volume');
+    const closes = bars.map(bar => bar.close);
+    const averages = indicators.flatMap(indicator => {
+      const { kma } = indicator;
+      if (kma) return kmaSeries(kma, bars, daily, timeframe).map(({ key, line, data }) => ({
+        id: `${indicator.id}:${key}`, data,
+        options: { color: line.color, lineWidth: indicator.width, lastValueBadge: kma.axisBadges,
+          hoverHighlight: line.type !== 'WMA', behindPrice: line.type !== 'WMA' && line.behindPrice },
+      }));
+      if (indicator.kind !== 'sma' && indicator.kind !== 'ema') return [];
+      const data = (indicator.kind === 'sma' ? sma : ema)(closes, indicator.period).map(value => ({ value }));
+      return [{ id: indicator.id, data, options: { color: indicator.color, lineWidth: indicator.width,
+        lastValueBadge: false, hoverHighlight: true, behindPrice: indicator.behindPrice } }];
+    });
     const active = new Set(averages.map(indicator => indicator.id));
     for (const [id, series] of current.averages) {
       if (active.has(id)) continue;
       current.pane.removeSeries(series);
       current.averages.delete(id);
     }
-    const closes = bars.map(bar => bar.close);
-    for (const indicator of averages) {
-      let series = current.averages.get(indicator.id);
+    for (const { id, data, options } of averages) {
+      let series = current.averages.get(id);
       if (!series) {
-        series = current.pane.addSeries('line', { hoverHighlight: true });
-        current.averages.set(indicator.id, series);
+        series = current.pane.addSeries('line', options);
+        current.averages.set(id, series);
+      } else series.applyOptions(options);
+      series.setData(data);
+    }
+    const activeRs = new Set(indicators.filter(item => item.rs).map(item => item.id));
+    for (const [id, existing] of current.relativeStrength) {
+      if (activeRs.has(id)) continue;
+      chart.removePane(existing.pane);
+      current.relativeStrength.delete(id);
+    }
+    for (const { id, rs, color, width } of indicators) {
+      if (!rs) continue;
+      let study = current.relativeStrength.get(id);
+      if (!study) {
+        const pane = chart.addPane({ ratio: 1.25, minHeight: 0.1, marginTop: 0.13, marginBottom: 0.13 });
+        study = { pane, line: pane.addSeries('line', { hoverHighlight: true, lastValueBadge: true }),
+          first: pane.addSeries('line', { lastValueBadge: true }), second: pane.addSeries('line', { lastValueBadge: true }) };
+        current.relativeStrength.set(id, study);
       }
-      series.applyOptions({ color: indicator.color, lineWidth: indicator.width, behindPrice: indicator.behindPrice });
-      series.setData((indicator.kind === 'sma' ? sma : ema)(closes, indicator.period).map(value => ({ value })));
+      const benchmark = barsForTimeframe(demoBars(rs.benchmark), timeframe);
+      updateRsSeries(study, rs, bars, benchmark, color, width);
     }
     const volume = indicators.find(indicator => indicator.kind === 'volume');
     if (!volume) {
@@ -105,7 +137,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
       value: bar.volume,
       color: volume.colorByBar ? (bar.close >= bar.open ? appearance.up : appearance.down) : volume.color,
     })));
-  }, [chart, bars, indicators, appearance.up, appearance.down]);
+  }, [chart, bars, daily, timeframe, indicators, appearance.up, appearance.down]);
 }
 
 function useShortcutCapacity(clock: RefObject<HTMLButtonElement | null>) {
@@ -171,7 +203,7 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
   const capacity = useShortcutCapacity(clock);
   const dailyBars = useMemo(() => demoBars(symbol ?? 'DEMO'), [symbol]);
   const bars = useMemo(() => barsForTimeframe(dailyBars, settings.timeframe), [dailyBars, settings.timeframe]);
-  useChartSeries(chart, settings, bars);
+  useChartSeries(chart, settings, bars, dailyBars);
 
   useEffect(() => {
     if (!chart) return;

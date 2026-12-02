@@ -1,3 +1,5 @@
+import { defaultKma, defaultRs, validKma, validRs } from './studySettings.ts';
+import type { KmaSettings, RsSettings } from './studySettings.ts';
 import type { MagnetMode, PriceMode, SeriesType } from './engine/index.ts';
 
 export const CHART_TYPES = [
@@ -14,12 +16,14 @@ export const INDICATORS = [
   { id: 'sma', name: 'Simple Moving Average', short: 'SMA' },
   { id: 'ema', name: 'Exponential Moving Average', short: 'EMA' },
   { id: 'volume', name: 'Volume', short: 'VOL' },
+  { id: 'kma', name: 'Key Moving Averages', short: 'KMA' },
+  { id: 'rsline', name: 'Relative Strength Line', short: 'RS' },
 ] as const;
 
 export type ChartType = typeof CHART_TYPES[number]['id'];
 export type Timeframe = typeof TIMEFRAMES[number]['id'];
 export type IndicatorKind = typeof INDICATORS[number]['id'];
-export type Indicator = { id: string; kind: IndicatorKind; period: number; color: string; width: number; behindPrice: boolean; colorByBar: boolean };
+export type Indicator = { id: string; kind: IndicatorKind; period: number; color: string; width: number; behindPrice: boolean; colorByBar: boolean; kma?: KmaSettings; rs?: RsSettings };
 export type Appearance = {
   background: string; up: string; down: string; grid: boolean; crosshair: boolean; scale: PriceMode;
   showLegend: boolean; showOhlc: boolean; showVolume: boolean;
@@ -40,8 +44,9 @@ export const DEFAULT_APPEARANCE: Appearance = {
 export function newIndicator(kind: IndicatorKind, id: string = crypto.randomUUID()): Indicator {
   return {
     id, kind, period: kind === 'sma' ? 50 : 21,
-    color: kind === 'sma' ? '#e0b669' : kind === 'ema' ? '#7aa8f8' : '#858585',
+    color: kind === 'sma' ? '#e0b669' : kind === 'ema' ? '#7aa8f8' : kind === 'rsline' ? '#22c55e' : '#858585',
     width: 1, behindPrice: true, colorByBar: true,
+    ...(kind === 'kma' ? { kma: defaultKma() } : kind === 'rsline' ? { rs: defaultRs() } : {}),
   };
 }
 
@@ -53,7 +58,10 @@ export const DEFAULT_CHART: ChartSettings = {
 export const DEFAULT_CHART_LIBRARY: ChartLibrary = { favorites: [], templates: [] };
 
 export function indicatorLabel(indicator: Indicator) {
-  return indicator.kind === 'volume' ? 'Volume' : `${indicator.kind.toUpperCase()} ${indicator.period}`;
+  if (indicator.kind === 'volume') return 'Volume';
+  if (indicator.kind === 'kma') return 'Key Moving Averages';
+  if (indicator.kind === 'rsline') return `RS Line · ${indicator.rs?.benchmark ?? 'SPY'}`;
+  return `${indicator.kind.toUpperCase()} ${indicator.period}`;
 }
 
 const color = (value: string) => typeof value === 'string' && /^#[\da-f]{6}$/i.test(value);
@@ -68,7 +76,9 @@ function validTemplateSettings(value: TemplateSettings) {
     Array.isArray(value.indicators) && value.indicators.every(indicator => indicator && typeof indicator.id === 'string' && !!indicator.id &&
       INDICATORS.some(item => item.id === indicator.kind) && Number.isSafeInteger(indicator.period) && indicator.period > 0 &&
       color(indicator.color) && Number.isInteger(indicator.width) && indicator.width >= 1 && indicator.width <= 5 &&
-      flag(indicator.behindPrice) && flag(indicator.colorByBar)) &&
+      flag(indicator.behindPrice) && flag(indicator.colorByBar) &&
+      (indicator.kind === 'kma' ? validKma(indicator.kma) : indicator.kma === undefined) &&
+      (indicator.kind === 'rsline' ? validRs(indicator.rs) : indicator.rs === undefined)) &&
     new Set(value.indicators.map(indicator => indicator.id)).size === value.indicators.length &&
     value.indicators.filter(indicator => indicator.kind === 'volume').length <= 1;
 }

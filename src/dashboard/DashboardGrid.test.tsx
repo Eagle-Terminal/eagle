@@ -436,6 +436,45 @@ describe('grade do dashboard no Eagle', () => {
     assert.partialDeepStrictEqual(savedPanels(), [{ kind: 'chart' }, { kind: 'watchlist', x: 8, y: 0, w: 6, h: 8 }]);
   });
 
+  it('adiciona os estudos do Lab e preserva as configurações individuais no Chart', async () => {
+    seed([{ id: 'chart', kind: 'chart', x: 0, y: 0, w: 8, h: 8 }]);
+    const grid = await open();
+    const panel = byLabel('Chart', grid);
+    const clock = byLabel('Open chart tools', panel);
+    const add = async (name: string) => {
+      await click(clock);
+      const picker = byLabel('Chart tools', panel);
+      await click(keylessButton('Indicators', picker));
+      await click(keylessButton(name, picker));
+    };
+
+    await add('Key Moving Averages');
+    const chart = byLabel('Interactive chart', panel);
+    await click(keylessButton('Key Moving Averages', chart));
+    const kma = byLabel('Key Moving Averages settings', panel);
+    await click(keylessButton('Weekly', kma));
+    const row = kma.querySelector('fieldset')!;
+    const lower = [...row.querySelectorAll('label')].find(label => label.textContent?.includes('Lower TF'))!.querySelector('input')!;
+    await click(lower);
+    assert.equal(savedPanels()?.[0].chartSettings?.indicators.find(item => item.kind === 'kma')?.kma?.lines['1W'][0].lowerTf, true);
+    await key(kma, 'Escape');
+
+    await add('Relative Strength Line');
+    await click(keylessButton('RS Line · SPY', chart));
+    const rs = byLabel('RS Line · SPY settings', panel);
+    assert.equal(rs.textContent?.includes('Behind Price'), false);
+    assert.match(rs.textContent!, /Simulated benchmark data/);
+    const benchmark = [...rs.querySelectorAll('label')].find(label => label.textContent?.startsWith('Benchmark'))!.querySelector('select')!;
+    benchmark.value = 'QQQ';
+    await dispatch(benchmark, new window.Event('change', { bubbles: true }));
+    assert.equal(savedPanels()?.[0].chartSettings?.indicators.find(item => item.kind === 'rsline')?.rs?.benchmark, 'QQQ');
+
+    await cleanup();
+    const reopened = await open();
+    assert.ok(keylessButton('RS Line · QQQ', reopened));
+    assert.ok(keylessButton('Key Moving Averages', reopened));
+  });
+
   it('a busca abre resultados e abas personalizadas podem ser excluídas pelo menu de ações', async () => {
     seed();
     let grid = await open();

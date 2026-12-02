@@ -52,3 +52,15 @@ function smoothed(values: Series, n: number, alpha: number): Series {
 }
 
 export const ema = (values: Series, n: number): Series => smoothed(values, n, 2 / (n + 1))
+
+/** Média ponderada linear (peso 1…n, o mais recente pesa n). */
+export function wma(values: Series, n: number): Series {
+  const out = nans(values.length)
+  const div = (n * (n + 1)) / 2
+  for (let i = n - 1; i < values.length; i++) {
+    let s = 0
+    for (let k = 0; k < n; k++) s += values[i - k] * (n - k)
+    out[i] = s / div
+  }
+  return out
+}
