@@ -81,8 +81,8 @@ export const validTicker = (symbol: string) => /^[A-Z0-9.-]{1,12}$/.test(symbol)
 export type WatchSource = { kind: 'folder' | 'list'; id: string };
 export type WatchScreen = { source?: WatchSource; condition: string };
 export type Screener = { kind: 'folder' | 'list'; id: string; direction: 'all' | 'up' | 'down' };
-export type WatchFolder = Pin & { id: string; name: string; parentId?: string; closed?: boolean; screen?: WatchScreen; color?: WatchFlag };
-export type WatchList = Pin & { charts?: WatchCharts; view?: 'charts' | 'columns'; id: string; name: string; folderId: string | null; symbols: string[]; favorite?: boolean; columns?: WatchColumn[]; sort?: WatchSort; flag?: WatchFlag; screen?: WatchScreen; history?: Record<string, string[]> };
+export type WatchFolder = Pin & { id: string; name: string; parentId?: string; closed?: boolean; screen?: WatchScreen };
+export type WatchList = Pin & { charts?: WatchCharts; view?: 'charts' | 'columns'; id: string; name: string; folderId: string | null; symbols: string[]; favorite?: boolean; columns?: WatchColumn[]; sort?: WatchSort; flag?: WatchFlag; color?: WatchFlag; screen?: WatchScreen; history?: Record<string, string[]> };
 export const MAX_COLUMN_TEMPLATES = 50;
 export type ColumnTemplate = { name: string; columns: WatchColumn[]; favorite?: boolean };
 
@@ -242,7 +242,7 @@ export function validMarketData(value: unknown): value is MarketData {
   const validItem = (item: WatchFolder | WatchList) => item && typeof item.id === 'string' && item.id.length > 0 &&
     typeof item.name === 'string' && item.name.trim().length > 0 && item.name.length <= 80;
   if (!Array.isArray(folders) || !folders.every(folder =>
-    validItem(folder) && validPinOrder(folder) && (folder.pinned === undefined || typeof folder.pinned === 'boolean') && (folder.color === undefined || WATCH_FLAG_IDS.includes(folder.color)) && validWatchScreen(folder.screen) && (folder.closed === undefined || typeof folder.closed === 'boolean'))) return false;
+    validItem(folder) && validPinOrder(folder) && (folder.pinned === undefined || typeof folder.pinned === 'boolean') && validWatchScreen(folder.screen) && (folder.closed === undefined || typeof folder.closed === 'boolean'))) return false;
   const folderIds = new Set(folders.map(folder => folder.id));
   if (folderIds.size !== folders.length || folders.some(folder => folder.parentId !== undefined &&
     (!folderIds.has(folder.parentId) || watchFolderPath(folders, folder.parentId).some(parent => parent.id === folder.id)))) return false;
@@ -253,6 +253,7 @@ export function validMarketData(value: unknown): value is MarketData {
     validPinOrder(list) && (list.pinned === undefined || typeof list.pinned === 'boolean') &&
     (list.columns === undefined || validColumns(list.columns)) &&
     (list.flag === undefined || WATCH_FLAG_IDS.includes(list.flag) && list.folderId === UNIVERSE_ID) &&
+    (list.color === undefined || WATCH_FLAG_IDS.includes(list.color)) &&
     (list.sort === undefined || list.sort && (list.columns ?? DEFAULT_WATCH_COLUMNS).some(column => column.id === list.sort?.id) &&
       (list.sort.direction === 'ascending' || list.sort.direction === 'descending' ||
         list.sort.direction === 'alphabetical' && !isNumericWatchColumn(list.sort.id))) &&

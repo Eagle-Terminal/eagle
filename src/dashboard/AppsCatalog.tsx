@@ -34,7 +34,6 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
   const [searchClosed, setSearchClosed] = useState<CatalogSection[]>([]);
   const [dragSource, setDragSource] = useState<CatalogPosition | null>(null);
   const [dropTarget, setDropTarget] = useState<CatalogDropTarget | null>(null);
-  const [createAnchor, setCreateAnchor] = useState<HTMLButtonElement>();
   const [settings, setSettings] = useState<{ anchor: HTMLButtonElement; mode: 'menu' | PreferenceMenu } | null>(null);
   const [control, setControl] = useState<CatalogControl | null>(null);
   const closeMenu = useCallback(() => setControl(current => current?.action === 'menu' ? null : current), []);
@@ -107,32 +106,26 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
       setControl(null);
       setSearchClosed([]);
     }}>
-      <button type="button" className="market-compact-button market-plus" aria-label="Create or browse apps"
-        aria-haspopup="menu" aria-expanded={Boolean(createAnchor)} onClick={event => {
-          setSettings(null);
-          setCreateAnchor(createAnchor ? undefined : event.currentTarget);
-        }}>+</button>
       <button type="button" className="apps-settings-button" aria-label="Settings" title="Settings"
         aria-haspopup="menu" aria-expanded={Boolean(settings)}
         onClick={event => setSettings(settings ? null : { anchor: event.currentTarget, mode: 'menu' })}>
         <SettingsIcon />
       </button>
     </SearchField>
-    {createAnchor && <ActionMenu anchor={createAnchor} alignEnd label="Create or browse apps" onClose={() => setCreateAnchor(undefined)}>
+    {settings?.mode === 'menu' && <ActionMenu anchor={settings.anchor} alignEnd label="Add Apps settings" onClose={closeSettings}>
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
-        setCreateAnchor(undefined);
+        closeSettings();
         onOpenAppPage('public-library');
       }}><AppsPreferenceIcon kind="library" />Public Library</button>
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
-        setCreateAnchor(undefined);
+        closeSettings();
         onOpenAppPage('builder');
       }}><AppsPreferenceIcon kind="builder" />Builder</button>
       <button type="button" role="menuitem" tabIndex={-1} disabled={!onAddSeparator} title={!onAddSeparator ? 'Place two panels next to each other' : undefined} onClick={() => {
-        setCreateAnchor(undefined);
+        closeSettings();
         onAddSeparator?.();
       }}><AppsPreferenceIcon kind="separator" />Separator</button>
-    </ActionMenu>}
-    {settings?.mode === 'menu' && <ActionMenu anchor={settings.anchor} alignEnd label="Add Apps settings" onClose={closeSettings}>
+      <hr className="action-menu-divider" />
       <button type="button" role="menuitem" tabIndex={-1} onClick={onThemes}><AppsPreferenceIcon kind="themes" />Themes</button>
       {onPreference && <>
         <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'joined' })}><AppsPreferenceIcon kind="joined" />Panels</button>

@@ -17,7 +17,7 @@ import { WatchlistTable } from './WatchlistTable.tsx';
 import { UNIVERSE_WATCHLIST_ID, companyGroupSymbols, moveWatchItem, validTicker, sortWatchSymbols, deleteWatchItem, duplicateWatchItem, watchLocalDate, isNumericWatchColumn, watchSymbolsFor, watchColumnValue, watchValue, canUseWatchSource, isFixedWatchlist, canDeleteWatchItem, canTransferWatchItem, transferWatchItem, watchFolderPath, openWatchFolderPath } from './marketData.ts';
 import { DeleteForm } from '../WorkspaceForms.tsx';
 import { WatchScreener } from './WatchScreener.tsx';
-import { FolderColor, FolderIcon, PinIcon } from './MarketFlags.tsx';
+import { FolderColor, PinIcon } from './MarketFlags.tsx';
 import { WatchlistDivider } from './WatchlistDivider.tsx';
 import type { CompanyGroupColumn, DropSide, MarketData, Screener, WatchScreen, WatchFolder, WatchList, UpdateMarket, WatchTransfer } from './marketData.ts';
 import { useWatchDrag } from './watchDrag.ts';
@@ -117,6 +117,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
 
   const listSymbols = (item: WatchList) => historical ? item.history?.[date] ?? [] : watchSymbolsFor(data, { kind: 'list', id: item.id });
   const menuTarget = menu?.type === 'item' ? menu.target : undefined;
+  const canDeleteMenuTarget = menuTarget !== undefined && canDeleteWatchItem(data, menuTarget.kind, menuTarget.item.id);
   const menuTickers = menuTarget?.kind === 'folder' ? watchSymbolsFor(data, { kind: 'folder', id: menuTarget.item.id })
     : menuTarget ? listSymbols(menuTarget.item) : [];
   const menuTicker = symbol && menuTickers.includes(symbol) ? symbol : menuTickers[0];
@@ -280,8 +281,11 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
       {...treeDrag.drop(`list:${item.id}`, source => source.kind === 'list' && source.id !== item.id,
         (source, side) => moveList(source.id, item.folderId, item.id, side === 'before' ? 'before' : 'after'))}>
       {selection.active && <SelectItem label={item.name} checked={selection.ids.has('list:' + item.id)} onChange={() => selection.toggle('list:' + item.id)} />}
+      <FolderColor name={item.name} color={item.color} onChange={color => void update(current => ({
+        ...current, lists: current.lists.map(candidate => candidate.id === item.id ? { ...candidate, color } : candidate),
+      }))} />
       <button type="button" className="market-tree-name" aria-pressed={!screener && list?.id === item.id} onClick={() =>
-        selection.active ? selection.toggle('list:' + item.id) : changeList(item)}><FolderIcon />{item.name}</button>
+        selection.active ? selection.toggle('list:' + item.id) : changeList(item)}>{item.name}</button>
       <span className="market-asset-count" aria-label={`${listSymbols(item).length} assets in ${item.name}`}>{listSymbols(item).length}</span>
       {pinButton({ kind: 'list', item })}
       {actions({ kind: 'list', item })}
@@ -323,10 +327,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
         }, 'vertical', source => source.kind === 'list')}>
         {selection.active && <SelectItem label={folder.name} checked={selection.ids.has('folder:' + folder.id)}
           onChange={() => selection.toggle('folder:' + folder.id)} />}
-        <FolderColor name={folder.name} color={folder.color} onChange={color => void update(current => ({
-          ...current, folders: current.folders.map(item => item.id === folder.id ? { ...item, color } : item),
-        }))} />
-        <button type="button" className="market-tree-name" data-flag={folder.color} aria-expanded={expanded} onClick={() => {
+        <button type="button" className="market-tree-name" aria-expanded={expanded} onClick={() => {
           if (selection.active) selection.toggle('folder:' + folder.id);
           else if (!filter) toggleFolder(folder);
         }}><span aria-hidden="true">{expanded ? '▾' : '▸'}</span>{folder.name}</button>
@@ -476,12 +477,13 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
             <WatchActionIcon kind={mode} />{mode === 'move' ? 'Move to' : 'Copy to'}
           </button>)}
           <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setSharing({ ...menu.target, anchor: menu.anchor }); setMenu(null); }}><WatchActionIcon kind="share" />Share</button>
-          {canDeleteWatchItem(data, menu.target.kind, menu.target.item.id) && <button type="button" role="menuitem" tabIndex={-1} className="menu-remove" onClick={() => {
-            setEditor(null);
-            setSharing(null);
-            setDeleting({ ...menu.target, anchor: menu.anchor });
-            setMenu(null);
-          }}><WatchActionIcon kind="delete" />{menu.target.kind === 'folder' ? 'Delete folder' : 'Delete watchlist'}</button>}
+          <button type="button" role="menuitem" tabIndex={-1} className="menu-remove" disabled={!canDeleteMenuTarget}
+            title={!canDeleteMenuTarget ? 'This item is fixed' : undefined} onClick={() => {
+              setEditor(null);
+              setSharing(null);
+              setDeleting({ ...menu.target, anchor: menu.anchor });
+              setMenu(null);
+            }}><WatchActionIcon kind="delete" />{menu.target.kind === 'folder' ? 'Delete folder' : 'Delete watchlist'}</button>
         </>}
       </ActionMenu>}
     </aside>
