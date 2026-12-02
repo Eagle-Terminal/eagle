@@ -171,9 +171,9 @@ export class Pane {
     this.scale = new PriceScale({ marginTop, marginBottom, marginTopPx, format, precision })
   }
 
-  addSeries(type: SeriesType, options: Partial<SeriesOptions> = {}): Series {
+  addSeries(type: SeriesType, options: Partial<SeriesOptions> = {}, index = this.series.length): Series {
     const s = new Series(this.host, type, options)
-    this.series.push(s)
+    this.series.splice(index, 0, s)
     this.host.invalidate('all')
     return s
   }

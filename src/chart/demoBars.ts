@@ -1,3 +1,5 @@
+import type { Timeframe } from './chartSettings.ts';
+
 const ONE_DAY = 86400;
 const BAR_COUNT = 360;
 const LAST_DAY = Date.UTC(2026, 10, 27) / 1000;
@@ -30,4 +32,24 @@ export function demoBars(symbol: string) {
       volume: Math.round(300000 + random() * 900000 + Math.abs(change) * 35000000),
     };
   });
+}
+
+export function barsForTimeframe(bars: ReturnType<typeof demoBars>, timeframe: Timeframe) {
+  if (timeframe === '1D') return bars;
+  const output: typeof bars = [];
+  for (const bar of bars) {
+    const date = new Date(bar.time * 1000);
+    const time = timeframe === '1W' ? bar.time - ((date.getUTCDay() + 6) % 7) * ONE_DAY :
+      Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1) / 1000;
+    const previous = output.at(-1);
+    if (previous?.time !== time) {
+      output.push({ ...bar, time });
+      continue;
+    }
+    previous.high = Math.max(previous.high, bar.high);
+    previous.low = Math.min(previous.low, bar.low);
+    previous.close = bar.close;
+    previous.volume += bar.volume;
+  }
+  return output;
 }

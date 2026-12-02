@@ -1,0 +1,88 @@
+import type { MagnetMode, PriceMode, SeriesType } from './engine/index.ts';
+
+export const CHART_TYPES = [
+  { id: 'classicHlc', name: 'Classic HLC', short: 'HLC' },
+  { id: 'candlestick', name: 'Candles', short: 'CND' },
+  { id: 'hollowCandles', name: 'Hollow Candles', short: 'HLCN' },
+  { id: 'ohlc', name: 'OHLC', short: 'OHLC' },
+  { id: 'hlc', name: 'HLC Bars', short: 'BAR' },
+  { id: 'line', name: 'Line', short: 'LINE' },
+] as const satisfies readonly { id: SeriesType; name: string; short: string }[];
+
+export const TIMEFRAMES = [ { id: '1D', name: 'Daily' }, { id: '1W', name: 'Weekly' }, { id: '1M', name: 'Monthly' } ] as const;
+export const INDICATORS = [
+  { id: 'sma', name: 'Simple Moving Average', short: 'SMA' },
+  { id: 'ema', name: 'Exponential Moving Average', short: 'EMA' },
+  { id: 'volume', name: 'Volume', short: 'VOL' },
+] as const;
+
+export type ChartType = typeof CHART_TYPES[number]['id'];
+export type Timeframe = typeof TIMEFRAMES[number]['id'];
+export type IndicatorKind = typeof INDICATORS[number]['id'];
+export type Indicator = { id: string; kind: IndicatorKind; period: number; color: string; width: number; behindPrice: boolean; colorByBar: boolean };
+export type Appearance = {
+  background: string; up: string; down: string; grid: boolean; crosshair: boolean; scale: PriceMode;
+  showLegend: boolean; showOhlc: boolean; showVolume: boolean;
+};
+export type TemplateSettings = { type: ChartType; indicators: Indicator[]; appearance: Appearance };
+export type ChartSettings = TemplateSettings & {
+  timeframe: Timeframe;
+  drawings: { magnet: MagnetMode; quickDraw: boolean; lockAll: boolean; hideAll: boolean };
+};
+export type ChartTemplate = { id: string; name: string; settings: TemplateSettings };
+export type ChartLibrary = { favorites: string[]; templates: ChartTemplate[] };
+
+export const DEFAULT_APPEARANCE: Appearance = {
+  background: '#080808', up: '#86edaa', down: '#ff989c', grid: true, crosshair: true, scale: 'linear',
+  showLegend: true, showOhlc: true, showVolume: true,
+};
+
+export function newIndicator(kind: IndicatorKind, id: string = crypto.randomUUID()): Indicator {
+  return {
+    id, kind, period: kind === 'sma' ? 50 : 21,
+    color: kind === 'sma' ? '#e0b669' : kind === 'ema' ? '#7aa8f8' : '#858585',
+    width: 1, behindPrice: true, colorByBar: true,
+  };
+}
+
+export const DEFAULT_CHART: ChartSettings = {
+  type: 'classicHlc', timeframe: '1D', appearance: DEFAULT_APPEARANCE,
+  indicators: [newIndicator('sma', 'sma-50'), newIndicator('ema', 'ema-21'), newIndicator('volume', 'volume')],
+  drawings: { magnet: 'off', quickDraw: false, lockAll: false, hideAll: false },
+};
+export const DEFAULT_CHART_LIBRARY: ChartLibrary = { favorites: [], templates: [] };
+
+export function indicatorLabel(indicator: Indicator) {
+  return indicator.kind === 'volume' ? 'Volume' : `${indicator.kind.toUpperCase()} ${indicator.period}`;
+}
+
+const color = (value: string) => typeof value === 'string' && /^#[\da-f]{6}$/i.test(value);
+const flag = (value: boolean) => typeof value === 'boolean';
+
+function validTemplateSettings(value: TemplateSettings) {
+  const appearance = value?.appearance;
+  return !!appearance && CHART_TYPES.some(type => type.id === value.type) &&
+    [appearance.background, appearance.up, appearance.down].every(color) &&
+    [appearance.grid, appearance.crosshair, appearance.showLegend, appearance.showOhlc, appearance.showVolume].every(flag) &&
+    ['linear', 'log', 'percent'].includes(appearance.scale) &&
+    Array.isArray(value.indicators) && value.indicators.every(indicator => indicator && typeof indicator.id === 'string' && !!indicator.id &&
+      INDICATORS.some(item => item.id === indicator.kind) && Number.isSafeInteger(indicator.period) && indicator.period > 0 &&
+      color(indicator.color) && Number.isInteger(indicator.width) && indicator.width >= 1 && indicator.width <= 5 &&
+      flag(indicator.behindPrice) && flag(indicator.colorByBar)) &&
+    new Set(value.indicators.map(indicator => indicator.id)).size === value.indicators.length &&
+    value.indicators.filter(indicator => indicator.kind === 'volume').length <= 1;
+}
+
+export function validChartSettings(value: ChartSettings) {
+  return validTemplateSettings(value) && TIMEFRAMES.some(timeframe => timeframe.id === value.timeframe) &&
+    !!value.drawings && ['off', 'weak', 'strong'].includes(value.drawings.magnet) &&
+    [value.drawings.quickDraw, value.drawings.hideAll, value.drawings.lockAll].every(flag);
+}
+
+export function validChartLibrary(value: ChartLibrary) {
+  return !!value && Array.isArray(value.favorites) && value.favorites.every(id => typeof id === 'string' && !!id) &&
+    new Set(value.favorites).size === value.favorites.length &&
+    Array.isArray(value.templates) && value.templates.every(template => template && typeof template.id === 'string' && !!template.id &&
+      typeof template.name === 'string' && !!template.name.trim() && validTemplateSettings(template.settings)) &&
+    new Set(value.templates.map(template => template.id)).size === value.templates.length;
+}

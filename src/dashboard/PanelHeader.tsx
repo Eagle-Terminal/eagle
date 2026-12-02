@@ -18,7 +18,7 @@ type PanelMove = {
   'aria-disabled': boolean;
 };
 
-export function PanelHeader({ title, appName, move, onRename, onDelete, settingsAction, size, onSize, sidebarSize, onPopup, onDock }: {
+export function PanelHeader({ title, appName, move, onRename, onDelete, settingsAction, size, onSize, sidebarSize, onPopup, onDock, afterTitle, beforeOptions }: {
   title: string;
   appName: string;
   onPopup: (mode: PanelPopupMode, anchor: HTMLElement) => boolean;
@@ -27,6 +27,8 @@ export function PanelHeader({ title, appName, move, onRename, onDelete, settings
   onRename: (title: string) => void;
   onDelete?: () => void;
   settingsAction?: ReactNode;
+  afterTitle?: ReactNode;
+  beforeOptions?: ReactNode;
   size: PanelSize;
   onSize?: (size: PanelSize) => void;
   sidebarSize?: { size: PanelSize; setSize: (size: PanelSize) => void };
@@ -49,20 +51,24 @@ export function PanelHeader({ title, appName, move, onRename, onDelete, settings
   return <>
     <header className="grid-panel-header" onPointerDown={event => {
       const ViewElement = event.currentTarget.ownerDocument.defaultView?.Element ?? Element;
-      if (event.target instanceof ViewElement && !event.target.closest('h2, .dashboard-more, .panel-dock')) move?.onPointerDown(event);
+      if (event.target instanceof ViewElement && !event.target.closest('h2, .dashboard-more, .panel-dock, .chart-head-button')) move?.onPointerDown(event);
     }}>
       <h2><span>{title}</span></h2>
+      {afterTitle}
       {move && <button type="button" className="grid-panel-move" aria-label={`Move ${title}`}
         aria-disabled={move['aria-disabled']} onKeyDown={move.onKeyDown} />}
       {onDock && <button type="button" className="panel-dock" aria-label={'Return ' + title + ' to dashboard'}
         title="Return to dashboard" onClick={onDock}>
         <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M9 3H3v12h12V9m0-6L8 10m0-4v4h4" /></svg>
       </button>}
-      <MoreActionsButton label={`Options for ${title}`} expanded={anchor !== null}
-        onClick={event => {
-          setPopupBlocked(false);
-          setAnchor(anchor ? null : event.currentTarget);
-        }} />
+      <div className="grid-panel-header-tools">
+        {beforeOptions}
+        <MoreActionsButton label={`Options for ${title}`} expanded={anchor !== null}
+          onClick={event => {
+            setPopupBlocked(false);
+            setAnchor(anchor ? null : event.currentTarget);
+          }} />
+      </div>
     </header>
     {anchor && <ActionMenu anchor={anchor} alignEnd label={`Actions for ${title}`} onClose={() => setAnchor(null)}>
       <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="menu" onClick={() => { setPopupAnchor(anchor); setAnchor(null); }}>

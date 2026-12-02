@@ -1,3 +1,5 @@
+import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, validChartLibrary, validChartSettings } from './chart/chartSettings.ts';
+import type { ChartLibrary, ChartSettings } from './chart/chartSettings.ts';
 import { DEFAULT_PREFERENCES, validDashboardPreferences } from './dashboard/preferences.ts';
 import type { DashboardPreference, DashboardPreferences, PreferenceScope } from './dashboard/preferences.ts';
 import { APP_CATALOG, APP_SECTIONS, CATALOG_SECTIONS, catalogSectionApps } from './dashboard/catalog.ts';
@@ -47,7 +49,7 @@ export type TopbarDivider = DashboardDivider | (typeof BRAND_DIVIDER & { shape?:
 /** Painel da grade de um dashboard, em células. `kind` aponta para um app do catálogo de Add Apps. */
 export const PANEL_SIZES = ['small', 'normal', 'large'] as const;
 export type PanelSize = typeof PANEL_SIZES[number];
-export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; title?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; large?: true };
+export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; title?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; large?: true; chartSettings?: ChartSettings };
 export type Dashboard = {
   id: string;
   name: string;
@@ -74,6 +76,7 @@ export type Workspace = {
   version: 4;
   folders: Folder[];
   looseDashboards: Dashboard[];
+  chartLibrary?: ChartLibrary;
   catalogApps?: CatalogEntry[];
   catalogPreferences?: CatalogPreferences;
   dashboardDefaults?: DashboardPreferences;
@@ -92,6 +95,8 @@ export function dashboardPreferences(state: Workspace, dashboard?: Dashboard) {
 }
 
 export type Action =
+  | { type: 'update-chart-library'; update: (library: ChartLibrary) => ChartLibrary }
+  | { type: 'update-chart-settings'; folderId: string | null; id: string; panelId: string; update: (settings: ChartSettings) => ChartSettings }
   | { type: 'add-asset-alert'; alert: AssetAlert }
   | { type: 'set-toolbar-widgets'; changes: Partial<WidgetPreferences> }
   | { type: 'set-dashboard-preference'; id: string; folderId: string | null; key: DashboardPreference; value: boolean; scope: PreferenceScope }
@@ -262,6 +267,7 @@ function validPanels(panels: DashboardPanel[]) {
     if (!panel || typeof panel.id !== 'string' || !panel.id || ids.has(panel.id) || typeof panel.kind !== 'string' || !panel.kind) return false;
     ids.add(panel.id);
     return (panel.size === undefined || PANEL_SIZES.includes(panel.size)) &&
+      (panel.chartSettings === undefined || panel.kind === 'chart' && validChartSettings(panel.chartSettings)) &&
       (panel.watchlistSidebarSize === undefined || panel.kind === 'watchlist' && PANEL_SIZES.includes(panel.watchlistSidebarSize)) &&
       (panel.large === undefined || panel.large === true) && (panel.title === undefined || (typeof panel.title === 'string' && validName(panel.title))) &&
       cell(panel.x, 0) && cell(panel.y, 0) && cell(panel.w, 1) && cell(panel.h, 1) && panel.x + panel.w <= DEFAULT_GRID.columns;
@@ -332,6 +338,11 @@ function releaseFolderDashboards(looseDashboards: Dashboard[], folderDashboards:
 
 export function workspaceReducer(state: Workspace, action: Action): Workspace {
   switch (action.type) {
+    case 'update-chart-library': {
+      const current = state.chartLibrary ?? DEFAULT_CHART_LIBRARY;
+      const chartLibrary = action.update(current);
+      return chartLibrary === current || !validChartLibrary(chartLibrary) ? state : { ...state, chartLibrary };
+    }
     case 'add-asset-alert': {
       const alerts = state.assetAlerts ?? [];
       if (!validAssetAlert(action.alert) || alerts.some(alert => alert.id === action.alert.id)) return state;
@@ -526,6 +537,7 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
     case 'move-dashboard':
     case 'delete-dashboard':
     case 'update-market-data':
+    case 'update-chart-settings':
     case 'set-watchlist-size':
     case 'resize-joined-divider':
     case 'set-dashboard-panels': {
@@ -553,6 +565,15 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
         const marketData = action.update(current);
         return marketData === current || !validMarketData(marketData) ? state : replace({ ...dashboard, marketData });
       }
+      if (action.type === 'update-chart-settings') {
+        const panel = dashboard.panels?.find(item => item.id === action.panelId && item.kind === 'chart');
+        const panels = dashboard.panels;
+        if (!panels || !panel) return state;
+        const current = panel.chartSettings ?? DEFAULT_CHART;
+        const chartSettings = action.update(current);
+        return chartSettings === current || !validChartSettings(chartSettings) ? state :
+          replace({ ...dashboard, panels: dashboard.panels!.map(item => item === panel ? { ...panel, chartSettings } : item) });
+      }
       if (action.type === 'set-watchlist-size') {
         const panels = dashboard.panels;
         if (!panels || !PANEL_SIZES.includes(action.size)) return state;
@@ -574,8 +595,12 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       }
       if (action.type === 'set-dashboard-panels') {
         if (dashboardPreferences(state, dashboard).joined || !validPanels(action.panels)) return state;
+        const settings = new Map(dashboard.panels?.map(panel => [panel.id, panel.chartSettings]));
         const panels = action.panels.filter(panel =>
-          !panel.kind.startsWith('custom:') || state.catalogApps?.some(app => app.kind === panel.kind));
+          !panel.kind.startsWith('custom:') || state.catalogApps?.some(app => app.kind === panel.kind)).map(panel => {
+          const chartSettings = panel.kind === 'chart' ? settings.get(panel.id) : undefined;
+          return chartSettings === panel.chartSettings ? panel : { ...panel, chartSettings };
+        });
         return replace({ ...dashboard, panels });
       }
       if (isFixedDashboard(dashboard.id)) return state;
@@ -731,6 +756,7 @@ export function parseWorkspace(value: string): Workspace | null {
     if (state.favoriteFlags !== undefined && (!Array.isArray(state.favoriteFlags) ||
       state.favoriteFlags.length !== new Set(state.favoriteFlags).size ||
       !state.favoriteFlags.every(flag => WATCH_FLAG_IDS.includes(flag)))) return null;
+    if (state.chartLibrary !== undefined && !validChartLibrary(state.chartLibrary)) return null;
     if (state.dashboardDefaults !== undefined && !validDashboardPreferences(state.dashboardDefaults)) return null;
     if (state.catalogApps !== undefined &&
       (!Array.isArray(state.catalogApps) || !state.catalogApps.every(validCatalogEntry) ||

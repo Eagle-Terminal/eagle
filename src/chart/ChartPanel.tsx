@@ -1,13 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode, RefObject } from 'react';
+import { ActionMenu, SettingsIcon } from '../ActionMenu.tsx';
 import { ema, sma } from './calc/ma.ts';
-import { type Chart, type ChartColors, type Series } from './engine/index.ts';
+import { CHART_TYPES, INDICATORS, TIMEFRAMES, indicatorLabel, newIndicator } from './chartSettings.ts';
+import type { Appearance, ChartLibrary, ChartSettings, IndicatorKind, TemplateSettings, Timeframe } from './chartSettings.ts';
+import { ChartPicker, ChartSettingsMenu, IndicatorMenu, drawingShortcuts } from './ChartMenus.tsx';
+import type { Shortcut } from './ChartMenus.tsx';
+import { type Chart, type ChartColors, type Pane, type Series, type ToolId } from './engine/index.ts';
 import { ChartView } from './engine/react/ChartView.tsx';
-import { demoBars } from './demoBars.ts';
+import { barsForTimeframe, demoBars } from './demoBars.ts';
 
-const UP = '#86edaa';
-const DOWN = '#ff989c';
-const SMA = '#e0b669';
-const EMA = '#7aa8f8';
 const THEME: ChartColors = {
   background: '#080808', grid: '#222222', separator: '#202020', separatorAxis: '#202020',
   priceAxisText: '#a2a2a2', sessionBreak: '#303030', timeAxisBackground: '#0b0b0b',
@@ -15,77 +17,289 @@ const THEME: ChartColors = {
   crosshairTimeText: '#eaeaea',
 };
 const CHART_OPTIONS = { fontFamily: 'Arial, sans-serif' };
+const volumeFormat = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 });
 
-type PriceStyle = 'classicHlc' | 'candlestick';
+export type ChartHeaderControls = { afterTitle: ReactNode; beforeOptions: ReactNode };
+type Update<T> = (update: (current: T) => T) => void;
+type OpenMenu = { kind: 'picker' | 'settings' | 'overflow' | 'indicator'; anchor: HTMLButtonElement; id?: string };
+type DrawingText = { id: string; text: string; isNew: boolean };
 
-export default function ChartPanel({ symbol }: { symbol: string | null }) {
-  const [chart, setChart] = useState<Chart | null>(null);
-  const [priceStyle, setPriceStyle] = useState<PriceStyle>('classicHlc');
-  const [behindPrice, setBehindPrice] = useState(true);
-  const ticker = symbol ?? 'DEMO';
-  const bars = useMemo(() => demoBars(ticker), [ticker]);
-  const series = useRef<{ hlc: Series; candles: Series; sma50: Series; ema21: Series; volume: Series } | null>(null);
+type ChartSeries = {
+  pane: Pane;
+  volumePane?: Pane;
+  price?: Series;
+  averages: Map<string, Series>;
+};
+
+function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: ReturnType<typeof demoBars>) {
+  const view = useRef<ChartSeries | null>(null);
+  const { appearance, type, indicators } = settings;
 
   useEffect(() => {
     if (!chart) return;
-    chart.setTheme(THEME);
-    chart.setGrid('grid');
-    const pricePane = chart.addPane({ ratio: 4, minHeight: 0.3 });
-    const volumePane = chart.addPane({ ratio: 1, minHeight: 0.1, format: 'volume' });
-    const priceOptions = { upColor: UP, downColor: DOWN };
-    series.current = {
-      hlc: pricePane.addSeries('classicHlc', priceOptions),
-      candles: pricePane.addSeries('candlestick', { ...priceOptions, visible: false }),
-      sma50: pricePane.addSeries('line', { color: SMA, hoverHighlight: true }),
-      ema21: pricePane.addSeries('line', { color: EMA, hoverHighlight: true }),
-      volume: volumePane.addSeries('columns', { maxColumnWidth: 5 }),
-    };
+    const pane = chart.addPane({ ratio: 4, minHeight: 0.3, marginTop: 0.14 });
+    view.current = { pane, averages: new Map() };
     return () => {
-      chart.removePane(volumePane);
-      chart.removePane(pricePane);
-      series.current = null;
+      if (view.current?.volumePane) chart.removePane(view.current.volumePane);
+      chart.removePane(pane);
+      view.current = null;
     };
   }, [chart]);
 
   useEffect(() => {
-    const current = series.current;
-    if (!chart || !current) return;
+    if (!chart) return;
     chart.setTimes(bars.map(bar => bar.time));
-    chart.setBarSource(index => {
-      const bar = bars[index];
-      return bar ?? null;
-    });
-    current.hlc.setData(bars);
-    current.candles.setData(bars);
-    current.volume.setData(bars.map(bar => ({ value: bar.volume, color: bar.close >= bar.open ? UP : DOWN })));
-    const closes = bars.map(bar => bar.close);
-    current.sma50.setData(sma(closes, 50).map(value => ({ value })));
-    current.ema21.setData(ema(closes, 21).map(value => ({ value })));
+    chart.setBarSource(index => bars[index] ?? null);
+    chart.resetView();
   }, [chart, bars]);
 
   useEffect(() => {
-    const current = series.current;
-    if (!current) return;
-    current.hlc.applyOptions({ visible: priceStyle === 'classicHlc' });
-    current.candles.applyOptions({ visible: priceStyle === 'candlestick' });
-    current.sma50.applyOptions({ behindPrice });
-    current.ema21.applyOptions({ behindPrice });
-  }, [chart, priceStyle, behindPrice]);
+    if (!chart) return;
+    chart.setTheme({ ...THEME, background: appearance.background });
+    chart.setGrid(appearance.grid ? 'grid' : 'none');
+    chart.setCrosshairStyle({ mode: appearance.crosshair ? 'normal' : 'hidden' });
+    view.current?.pane.setMode(appearance.scale);
+  }, [chart, appearance.background, appearance.crosshair, appearance.grid, appearance.scale]);
 
-  return <section className="chart-panel" aria-label="Interactive chart">
-    <div className="chart-panel-toolbar">
-      <span className="chart-panel-symbol" title={ticker}>{ticker}</span>
-      <span className="chart-panel-source">1D · Simulated data</span>
-      <div className="chart-panel-actions" role="group" aria-label="Chart display">
-        <button type="button" aria-pressed={priceStyle === 'classicHlc'} onClick={() => setPriceStyle('classicHlc')}>HLC</button>
-        <button type="button" aria-pressed={priceStyle === 'candlestick'} onClick={() => setPriceStyle('candlestick')}>Candles</button>
-        <button type="button" aria-pressed={behindPrice} onClick={() => setBehindPrice(value => !value)}>Behind price</button>
-      </div>
+  useEffect(() => {
+    const current = view.current;
+    if (!chart || !current) return;
+    const priceOptions = { upColor: appearance.up, downColor: appearance.down, color: appearance.up };
+    if (current.price?.type !== type) {
+      if (current.price) current.pane.removeSeries(current.price);
+      current.price = current.pane.addSeries(type, priceOptions, 0);
+    } else current.price.applyOptions(priceOptions);
+    current.price.setData(type === 'line' ? bars.map(bar => ({ value: bar.close })) : bars);
+    chart.drawings.hlcMagnet = type === 'classicHlc' || type === 'hlc';
+  }, [chart, bars, type, appearance.up, appearance.down]);
+
+  useEffect(() => {
+    const current = view.current;
+    if (!chart || !current) return;
+    const averages = indicators.filter(indicator => indicator.kind !== 'volume');
+    const active = new Set(averages.map(indicator => indicator.id));
+    for (const [id, series] of current.averages) {
+      if (active.has(id)) continue;
+      current.pane.removeSeries(series);
+      current.averages.delete(id);
+    }
+    const closes = bars.map(bar => bar.close);
+    for (const indicator of averages) {
+      let series = current.averages.get(indicator.id);
+      if (!series) {
+        series = current.pane.addSeries('line', { hoverHighlight: true });
+        current.averages.set(indicator.id, series);
+      }
+      series.applyOptions({ color: indicator.color, lineWidth: indicator.width, behindPrice: indicator.behindPrice });
+      series.setData((indicator.kind === 'sma' ? sma : ema)(closes, indicator.period).map(value => ({ value })));
+    }
+    const volume = indicators.find(indicator => indicator.kind === 'volume');
+    if (!volume) {
+      if (current.volumePane) chart.removePane(current.volumePane);
+      current.volumePane = undefined;
+      return;
+    }
+    current.volumePane ??= chart.addPane({ ratio: 1, minHeight: 0.1, format: 'volume' });
+    const columns = current.volumePane.series[0] ?? current.volumePane.addSeries('columns', { maxColumnWidth: 5 });
+    columns.setData(bars.map(bar => ({
+      value: bar.volume,
+      color: volume.colorByBar ? (bar.close >= bar.open ? appearance.up : appearance.down) : volume.color,
+    })));
+  }, [chart, bars, indicators, appearance.up, appearance.down]);
+}
+
+function useShortcutCapacity(clock: RefObject<HTMLButtonElement | null>) {
+  const [capacity, setCapacity] = useState(0);
+  useLayoutEffect(() => {
+    const header = clock.current?.closest('header');
+    if (!header) return;
+    const resize = () => setCapacity(Math.max(0, Math.floor((header.getBoundingClientRect().width - 166) / 26)));
+    const Observer = header.ownerDocument.defaultView?.ResizeObserver;
+    if (!Observer) { resize(); return; }
+    const observer = new Observer(resize);
+    observer.observe(header);
+    resize();
+    return () => observer.disconnect();
+  }, [clock]);
+  return capacity;
+}
+
+function TextDialog({ drawing, onSave, onClose }: { drawing: DrawingText; onSave: (text: string) => void; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [value, setValue] = useState(drawing.text);
+  useEffect(() => {
+    const dialog = ref.current;
+    if (dialog && typeof dialog.showModal === 'function') dialog.showModal();
+    else if (dialog) dialog.open = true;
+  }, []);
+  return <dialog ref={ref} className="panel-settings" aria-label="Drawing text" onCancel={event => { event.preventDefault(); onClose(); }}>
+    <form className="create-form chart-text-form" onSubmit={event => { event.preventDefault(); onSave(value); }}>
+      <label>Drawing text<textarea autoFocus value={value} onChange={event => setValue(event.target.value)} /></label>
+      <button type="submit" className="create-submit">Save</button>
+      <button type="button" className="create-submit" onClick={onClose}>Cancel</button>
+    </form>
+  </dialog>;
+}
+
+function ChartDataLine({ chart, bars, timeframe, appearance }: {
+  chart: Chart | null; bars: ReturnType<typeof demoBars>; timeframe: Timeframe; appearance: Appearance;
+}) {
+  const [index, setIndex] = useState<number | null>(null);
+  useEffect(() => {
+    setIndex(null);
+    return chart?.on('crosshair', event => setIndex(event.index));
+  }, [chart, bars]);
+  const activeBar = bars[index ?? -1] ?? bars.at(-1);
+  return <div className="chart-data-line">
+    <span className="chart-panel-source">Simulated data</span>
+    <span>{timeframe}</span>
+    {activeBar && appearance.showOhlc && (['open', 'high', 'low', 'close'] as const).map(field =>
+      <span key={field}>{field[0].toUpperCase()} {activeBar[field].toFixed(2)}</span>)}
+    {activeBar && appearance.showVolume && <span>Vol {volumeFormat.format(activeBar.volume)}</span>}
+  </div>;
+}
+
+export default function ChartPanel({ symbol, header, settings, library, update, updateLibrary }: {
+  symbol: string | null; header: (controls: ChartHeaderControls) => ReactNode;
+  settings: ChartSettings; library: ChartLibrary; update: Update<ChartSettings>; updateLibrary: Update<ChartLibrary>;
+}) {
+  const [chart, setChart] = useState<Chart | null>(null);
+  const [menu, setMenu] = useState<OpenMenu>();
+  const [tool, setTool] = useState<ToolId | null>(null);
+  const [drawingText, setDrawingText] = useState<DrawingText>();
+  const clock = useRef<HTMLButtonElement>(null);
+  const capacity = useShortcutCapacity(clock);
+  const dailyBars = useMemo(() => demoBars(symbol ?? 'DEMO'), [symbol]);
+  const bars = useMemo(() => barsForTimeframe(dailyBars, settings.timeframe), [dailyBars, settings.timeframe]);
+  useChartSeries(chart, settings, bars);
+
+  useEffect(() => {
+    if (!chart) return;
+    const stopDrawing = chart.drawings.on(event => {
+      if (event.type === 'tool') setTool(event.tool);
+      if (event.type === 'editText') setDrawingText({ id: event.drawing.id, text: event.drawing.text, isNew: event.isNew });
+    });
+    return stopDrawing;
+  }, [chart]);
+  useEffect(() => {
+    chart?.drawings.setTool(null);
+    chart?.drawings.load([]);
+    setDrawingText(undefined);
+  }, [chart, symbol]);
+  useEffect(() => { chart?.drawings.setFlags(settings.drawings); }, [chart, settings.drawings]);
+  useEffect(() => { chart?.drawings.setTimeframe(settings.timeframe); }, [chart, settings.timeframe]);
+
+  function close(restoreFocus = false) {
+    if (restoreFocus) menu?.anchor.focus({ preventScroll: true });
+    setMenu(undefined);
+  }
+  function toggle(kind: OpenMenu['kind'], anchor: HTMLButtonElement, id?: string) {
+    setMenu(current => current?.anchor === anchor ? undefined : { kind, anchor, id });
+  }
+  function toggleFavorite(key: string) {
+    updateLibrary(current => ({
+      ...current, favorites: current.favorites.includes(key) ? current.favorites.filter(item => item !== key) : [...current.favorites, key],
+    }));
+  }
+  function choose(action: (current: ChartSettings) => ChartSettings) {
+    update(action);
+    close(true);
+  }
+  function addIndicator(kind: IndicatorKind) {
+    const indicator = newIndicator(kind);
+    choose(current => kind === 'volume' && current.indicators.some(item => item.kind === kind) ? current :
+      { ...current, indicators: [...current.indicators, indicator] });
+  }
+  function setDrawing(next: ToolId | null) {
+    close();
+    if (!chart) return;
+    chart.drawings.setTool(chart.drawings.tool === next ? null : next);
+    chart.el.focus({ preventScroll: true });
+  }
+  function saveTemplate(name: string) {
+    const { type, indicators, appearance } = settings;
+    const template = { id: crypto.randomUUID(), name, settings: { type, indicators, appearance } satisfies TemplateSettings };
+    updateLibrary(current => current.templates.some(item => item.name.toLowerCase() === name.toLowerCase()) ? current :
+      { ...current, templates: [...current.templates, template] });
+  }
+
+  const shortcuts: Shortcut[] = [
+    ...library.templates.map(item => ({ key: 'template:' + item.id, label: item.name, short: item.name.slice(0, 3).toUpperCase(), activate: () => choose(current => ({ ...current, ...item.settings })) })),
+    ...INDICATORS.map(item => ({ key: 'indicator:' + item.id, label: item.name, short: item.short, activate: () => addIndicator(item.id) })),
+    ...CHART_TYPES.map(item => ({ key: 'type:' + item.id, label: item.name, short: item.short, activate: () => choose(current => ({ ...current, type: item.id })) })),
+    ...TIMEFRAMES.map(item => ({ key: 'timeframe:' + item.id, label: item.name, short: item.id, activate: () => choose(current => ({ ...current, timeframe: item.id })) })),
+  ];
+  const drawings = drawingShortcuts(setDrawing);
+  const byKey = new Map([...shortcuts, ...drawings].map(item => [item.key, item]));
+  const favorites = library.favorites.flatMap(key => byKey.get(key) ?? []);
+  const shown = favorites.slice(0, favorites.length > capacity ? Math.max(0, capacity - 1) : capacity);
+  const overflow = favorites.slice(shown.length);
+  const favoriteButton = (item: Shortcut) => <button key={item.key} type="button" className="chart-head-button chart-shortcut"
+    title={item.label} aria-label={item.label}
+    aria-pressed={item.key.startsWith('drawing:') ? item.key === 'drawing:' + tool :
+      item.key.startsWith('type:') ? item.key === 'type:' + settings.type :
+      item.key.startsWith('timeframe:') ? item.key === 'timeframe:' + settings.timeframe : undefined}
+    onClick={item.activate}>{item.short}</button>;
+
+  const selectedIndicator = menu?.kind === 'indicator' ? settings.indicators.find(item => item.id === menu.id) : undefined;
+  const appearance = settings.appearance;
+  return <>
+    {header({
+      afterTitle: <>
+        <button ref={clock} type="button" className="chart-head-button" aria-label="Open chart tools" title="Chart tools"
+          aria-haspopup="dialog" aria-expanded={menu?.kind === 'picker'} onClick={event => toggle('picker', event.currentTarget)}>
+          <svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7" /><path d="M10 6v4l3 2" /></svg>
+        </button>
+        {shown.filter(item => !item.key.startsWith('drawing:')).map(favoriteButton)}
+      </>,
+      beforeOptions: <>
+        {overflow.length > 0 && <button type="button" className="chart-head-button" aria-label="More chart shortcuts" title="More chart shortcuts"
+          aria-haspopup="menu" aria-expanded={menu?.kind === 'overflow'} onClick={event => toggle('overflow', event.currentTarget)}>»</button>}
+        {shown.filter(item => item.key.startsWith('drawing:')).map(favoriteButton)}
+        <button type="button" className="chart-head-button" aria-label="Chart settings" title="Chart settings"
+          aria-haspopup="dialog" aria-expanded={menu?.kind === 'settings'} onClick={event => toggle('settings', event.currentTarget)}>
+          <SettingsIcon />
+        </button>
+      </>,
+    })}
+    <div className="grid-panel-content">
+      <section className="chart-panel" aria-label="Interactive chart">
+        <ChartView className="chart-panel-canvas" options={CHART_OPTIONS} onChart={setChart}
+          aria-label={`${symbol ?? 'DEMO'} chart with simulated data`} />
+        <div className="chart-overlay">
+          <ChartDataLine chart={chart} bars={bars} timeframe={settings.timeframe} appearance={appearance} />
+          {appearance.showLegend && <div className="chart-panel-legend" aria-label="Indicators">
+            {settings.indicators.map(indicator =>
+              <button key={indicator.id} type="button" style={{ color: indicator.color }} aria-haspopup="dialog"
+                aria-expanded={selectedIndicator?.id === indicator.id} title={`Edit ${indicatorLabel(indicator)}`}
+                onClick={event => toggle('indicator', event.currentTarget, indicator.id)}>{indicatorLabel(indicator)}</button>)}
+          </div>}
+        </div>
+      </section>
     </div>
-    <div className="chart-panel-legend" aria-label="Indicators">
-      <span>SMA 50</span><span>EMA 21</span><span>Volume</span>
-    </div>
-    <ChartView className="chart-panel-canvas" options={CHART_OPTIONS} onChart={setChart}
-      aria-label={`${ticker} chart with simulated data`} />
-  </section>;
+    {menu?.kind === 'picker' && <ChartPicker anchor={menu.anchor} shortcuts={shortcuts} library={library}
+      toggleFavorite={toggleFavorite} saveTemplate={saveTemplate} onClose={() => close()} />}
+    {menu?.kind === 'settings' && <ChartSettingsMenu anchor={menu.anchor} settings={settings} change={update} drawings={drawings}
+      library={library} toggleFavorite={toggleFavorite} cursor={() => setDrawing(null)} onClose={() => close()} />}
+    {menu?.kind === 'overflow' && <ActionMenu anchor={menu.anchor} label="More chart shortcuts" alignEnd onClose={() => close()}>
+      {overflow.map(item => <button key={item.key} type="button" role="menuitem" onClick={item.activate}>{item.label}</button>)}
+    </ActionMenu>}
+    {menu && selectedIndicator && <IndicatorMenu anchor={menu.anchor} indicator={selectedIndicator} onClose={() => close()}
+      change={changes => update(current => ({
+        ...current, indicators: current.indicators.map(item => item.id === selectedIndicator.id ? { ...item, ...changes } : item),
+      }))} remove={() => {
+        update(current => ({ ...current, indicators: current.indicators.filter(item => item.id !== selectedIndicator.id) }));
+        close();
+      }} />}
+    {drawingText && <TextDialog key={drawingText.id} drawing={drawingText} onSave={text => {
+      if (text.trim()) chart?.drawings.update([drawingText.id], drawing => { drawing.text = text; });
+      else if (drawingText.isNew) chart?.drawings.remove([drawingText.id]);
+      setDrawingText(undefined);
+      chart?.el.focus({ preventScroll: true });
+    }} onClose={() => {
+      if (drawingText.isNew) chart?.drawings.remove([drawingText.id]);
+      setDrawingText(undefined);
+      chart?.el.focus({ preventScroll: true });
+    }} />}
+  </>;
 }

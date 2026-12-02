@@ -1,5 +1,8 @@
 import { lazy, Suspense, useCallback, startTransition, useMemo, useOptimistic, useState, type DragEvent, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY } from '../chart/chartSettings.ts';
+import type { ChartLibrary } from '../chart/chartSettings.ts';
+import type { ChartHeaderControls } from '../chart/ChartPanel.tsx';
 import { AddAppsButton } from '../AddAppsButton.tsx';
 import type { ApplyAction } from '../useWorkspace.ts';
 import type { DashboardPanel, LocatedDashboard, PanelSize } from '../workspace.ts';
@@ -27,12 +30,13 @@ const EDGE_LABELS: Record<ResizeEdge, string> = {
 };
 
 /** Grade de painéis e catálogo de Add Apps. */
-export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, layout = DEFAULT_PREFERENCES, onPreference }: {
+export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, chartLibrary = DEFAULT_CHART_LIBRARY, layout = DEFAULT_PREFERENCES, onPreference }: {
   dashboard: LocatedDashboard;
   apply: ApplyAction;
   catalogAnchor: HTMLElement | null;
   customApps?: CatalogEntry[];
   catalogPreferences?: CatalogPreferences;
+  chartLibrary?: ChartLibrary;
   layout?: typeof DEFAULT_PREFERENCES;
   onPreference?: (key: DashboardPreference, value: boolean, scope: PreferenceScope) => void;
   onCatalog: (anchor: HTMLElement | null) => void;
@@ -116,11 +120,7 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
             ? { left: popup.left, top: popup.top, width: popup.width, height: popup.height,
                 zIndex: 10 + [...panelPopups.popups.keys()].indexOf(panel.id) }
             : grid.position(rect);
-          const article = <article key={panel.id} className="grid-panel" data-kind={panel.kind} data-size={size}
-            aria-label={title} data-state={state} data-popup={popup?.mode} style={style}
-            onPointerDownCapture={floating?.raise} onPointerMove={floating?.onPointerMove} onPointerUp={floating?.finish}
-            onLostPointerCapture={floating?.finish} onPointerCancel={floating?.finish}>
-            <PanelHeader title={title} appName={name}
+          const header = (controls?: ChartHeaderControls) => <PanelHeader title={title} appName={name} {...controls}
               onPopup={(mode, anchor) => panelPopups.open(panel.id, title, mode, anchor)}
               onDock={popup ? () => panelPopups.dock(panel.id) : undefined}
               move={floating?.move ?? (joined || popup ? undefined : grid.moveHandleProps(panel.id))} size={size}
@@ -134,16 +134,25 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
                 if (item.id !== panel.id) return item;
                 const { title: _, ...rest } = item;
                 return title ? { ...rest, title } : rest;
-              }))} />
-            <div className="grid-panel-content">
-              {panel.kind === 'fundamentals' ? <MetricsPanel symbol={symbol} data={market} update={updateMarket} />
-                : panel.kind === 'notes' ? <NotesPanel symbol={symbol} data={market} selectSymbol={selectSymbol} update={updateMarket} />
-                : watchlist ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={market} symbol={symbol} selectSymbol={selectSymbol} update={updateMarket} />
-                : panel.kind === 'chart' ? <Suspense fallback={<p className="grid-panel-placeholder" role="status">Loading chart…</p>}>
-                  <ChartPanel symbol={symbol} />
-                </Suspense>
-                : <p className="grid-panel-placeholder">{content}</p>}
-            </div>
+              }))} />;
+          const article = <article key={panel.id} className="grid-panel" data-kind={panel.kind} data-size={size}
+            aria-label={title} data-state={state} data-popup={popup?.mode} style={style}
+            onPointerDownCapture={floating?.raise} onPointerMove={floating?.onPointerMove} onPointerUp={floating?.finish}
+            onLostPointerCapture={floating?.finish} onPointerCancel={floating?.finish}>
+            {panel.kind === 'chart' ? <Suspense fallback={<>{header()}<p className="grid-panel-placeholder" role="status">Loading chart…</p></>}>
+              <ChartPanel symbol={symbol} header={header} settings={panel.chartSettings ?? DEFAULT_CHART} library={chartLibrary}
+                update={update => void apply({ type: 'update-chart-settings', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, update })}
+                updateLibrary={update => void apply({ type: 'update-chart-library', update })} />
+            </Suspense> : <>
+              {header()}
+              <div className="grid-panel-content">
+                {panel.kind === 'fundamentals' ? <MetricsPanel symbol={symbol} data={market} update={updateMarket} />
+                  : panel.kind === 'notes' ? <NotesPanel symbol={symbol} data={market} selectSymbol={selectSymbol} update={updateMarket} />
+                  : watchlist ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize}
+                    floating={popup?.mode === 'floating'} data={market} symbol={symbol} selectSymbol={selectSymbol} update={updateMarket} />
+                  : <p className="grid-panel-placeholder">{content}</p>}
+              </div>
+            </>}
             {!joined && !popup && RESIZE_EDGES.map(edge => <button key={edge} type="button" className={`grid-panel-resize grid-panel-resize-${edge}`}
               aria-label={`Resize ${title} ${EDGE_LABELS[edge]}`} {...grid.resizeHandleProps(panel.id, edge)} />)}
           </article>;

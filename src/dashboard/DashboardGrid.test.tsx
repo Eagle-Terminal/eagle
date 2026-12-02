@@ -370,10 +370,66 @@ describe('grade do dashboard no Eagle', () => {
     assert.partialDeepStrictEqual(savedPanels(), [{ kind: 'chart', x: 0, y: 0, w: 8, h: 8 }]);
     const chart = byLabel('Interactive chart', grid);
     assert.equal(chart.querySelectorAll('canvas').length, 3);
-    const candles = keylessButton('Candles', chart);
-    await click(candles);
-    assert.equal(candles.getAttribute('aria-pressed'), 'true');
-    assert.equal(keylessButton('HLC', chart).getAttribute('aria-pressed'), 'false');
+    const panel = byLabel('Chart', grid);
+    const header = panel.querySelector('header')!;
+    const clock = byLabel('Open chart tools', header);
+    assert.equal(clock.previousElementSibling?.textContent, 'Chart');
+    assert.equal(byLabel('Chart settings', header).nextElementSibling, byLabel('Options for Chart', header));
+    assert.match(chart.textContent!, /Simulated data/);
+
+    await click(clock);
+    const picker = byLabel('Chart tools', panel);
+    await click(keylessButton('Chart Types', picker));
+    await click(byLabel('Pin Candles', picker));
+    assert.equal(byLabel('Unpin Candles', picker).getAttribute('aria-pressed'), 'true');
+    await click(keylessButton('Candles', picker));
+    assert.equal(panel.querySelector('[aria-label="Chart tools"]'), null);
+    assert.equal(savedPanels()?.[0].chartSettings?.type, 'candlestick');
+
+    await click(keylessButton('SMA 50', chart));
+    const sma = byLabel('SMA 50 settings', panel);
+    const behind = [...sma.querySelectorAll('label')].find(label => label.textContent?.includes('Behind Price'))!.querySelector('input')!;
+    await click(behind);
+    const averages = savedPanels()?.[0].chartSettings?.indicators;
+    assert.equal(averages?.find(item => item.kind === 'sma')?.behindPrice, false);
+    assert.equal(averages?.find(item => item.kind === 'ema')?.behindPrice, true);
+    await key(sma, 'Escape');
+
+    await click(byLabel('Chart settings', header));
+    const gearMenu = panel.querySelector<HTMLElement>('.action-menu[aria-label="Chart settings"]')!;
+    assert.equal(gearMenu.textContent?.includes('Right-click menu'), false);
+    await click(keylessButton('Drawings', gearMenu));
+    await click(byLabel('Pin Trendline', gearMenu));
+    assert.equal(byLabel('Unpin Trendline', gearMenu).getAttribute('aria-pressed'), 'true');
+    await key(gearMenu, 'Escape');
+    await click(byLabel('More chart shortcuts', header));
+    const shortcuts = panel.querySelector<HTMLElement>('.action-menu[aria-label="More chart shortcuts"]')!;
+    assert.match(shortcuts.textContent!, /Candles.*Trendline/);
+    await key(shortcuts, 'Escape');
+
+    await click(clock);
+    const tools = byLabel('Chart tools', panel);
+    await click(keylessButton('Templates', tools));
+    await enterValue(byLabel('Template name', tools), 'Momentum');
+    await click(keylessButton('Save template', tools));
+    await click(byLabel('Pin Momentum', tools));
+    await click(keylessButton('Timeframes', tools));
+    await click(keylessButton('Weekly', tools));
+    assert.equal(savedPanels()?.[0].chartSettings?.timeframe, '1W');
+
+    await click(clock);
+    const alternate = byLabel('Chart tools', panel);
+    await click(keylessButton('Chart Types', alternate));
+    await click(keylessButton('Classic HLC', alternate));
+    assert.equal(savedPanels()?.[0].chartSettings?.type, 'classicHlc');
+
+    await click(clock);
+    const applyTemplate = byLabel('Chart tools', panel);
+    await click(keylessButton('Templates', applyTemplate));
+    await click(keylessButton('Momentum', applyTemplate));
+    assert.equal(savedPanels()?.[0].chartSettings?.type, 'candlestick');
+    assert.equal(savedPanels()?.[0].chartSettings?.timeframe, '1W');
+    assert.deepEqual(JSON.parse(localStorage.getItem(storageKey)!).chartLibrary.templates.map((item: { name: string }) => item.name), ['Momentum']);
 
     await click(await catalogItem('Watchlist'));
     assert.equal(panelsIn(grid).length, 2);
