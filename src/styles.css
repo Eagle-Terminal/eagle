@@ -217,8 +217,16 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-quarterly td[data-trend='up'] { color: var(--market-positive); }
 .market-quarterly td[data-trend='down'] { color: var(--market-negative); }
 .market-metrics-scroll { overflow-x: auto; scrollbar-width: thin; }
-.market-metrics { display: grid; grid-template-columns: repeat(var(--metric-columns), minmax(0, 1fr)); gap: 8px; margin-top: 4px; }
-.market-metrics:has(> dl:nth-child(3)) { min-width: calc(120px * var(--metric-columns) - 8px); }
+.market-metrics {
+  --metric-column-width: 280px;
+  --metric-column-gap: 8px;
+  display: grid;
+  grid-template-columns: repeat(var(--metric-columns), minmax(0, 1fr));
+  max-width: calc(var(--metric-columns) * var(--metric-column-width) + (var(--metric-columns) - 1) * var(--metric-column-gap));
+  gap: var(--metric-column-gap);
+  margin-top: 4px;
+}
+.market-metrics:has(> dl:nth-child(3)) { min-width: calc(120px * var(--metric-columns) - var(--metric-column-gap)); }
 .metric-divider { width: auto; margin: 0; border: 0; border-top: 1px solid var(--gold); }
 .market-fundamentals > .metric-divider { width: min(100%, var(--results-width)); margin-top: 4px; }
 .market-metrics .metric-divider-row { position: relative; align-items: center; min-height: 14px; gap: 4px; background: transparent; }
