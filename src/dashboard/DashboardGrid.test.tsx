@@ -4,7 +4,7 @@ import { act } from 'react';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { App } from '../App.tsx';
 import { initialWorkspace } from '../workspace.ts';
-import { DEFAULT_MARKET, watchLocalDate, watchSymbolsFor } from './marketData.ts';
+import { DEFAULT_MARKET, WATCH_COLUMN_IDS, watchLocalDate, watchSymbolsFor } from './marketData.ts';
 import { APP_CATALOG } from './catalog.ts';
 import type { DashboardPanel, Workspace } from '../workspace.ts';
 
@@ -16,7 +16,11 @@ const dashboardId = 'grid-test';
 function marketFixture() {
   return {
     ...DEFAULT_MARKET,
-    lists: DEFAULT_MARKET.lists.map(list => list.id === 'favorites' ? { ...list, symbols: ['ORBX', 'NRTX'] } : list),
+    lists: DEFAULT_MARKET.lists.map(list => ({
+      ...list,
+      columns: WATCH_COLUMN_IDS.slice(0, 12).map(id => ({ id })),
+      symbols: list.id === 'favorites' ? ['ORBX', 'NRTX'] : list.symbols,
+    })),
     watchMetrics: {
       ORBX: { PRICE: 108, MA200: 93, ADR: 5.8, PCT_D: 3.42, PCT_WTD: 5.18, EPS: 2.7, RS: 78 },
       NRTX: { PRICE: 72, MA200: 78, ADR: 4.1, PCT_D: 2.16, PCT_WTD: 4.09, EPS: 2.7, RS: 92 },
@@ -310,7 +314,9 @@ describe('grade do dashboard no Eagle', () => {
     const notes = byLabel('Favorites', byLabel('Notes', grid));
     assert.deepEqual([...notes.querySelectorAll('button')].map(button => button.textContent), ['All', 'Current']);
     assert.equal(allByLabel('Quarterly results', grid).length, 0);
-    assert.equal(byLabel('Watchlist assets', grid).querySelectorAll('tbody tr').length, 0);
+    const assets = byLabel('Watchlist assets', grid);
+    assert.equal(assets.querySelectorAll('tbody tr').length, 0);
+    assert.deepEqual([...assets.querySelectorAll('thead th[data-column]')].map(column => column.getAttribute('data-column')), ['Ticker']);
     assert.equal(byLabel('Metrics', grid).querySelector('.market-metrics'), null);
   });
 

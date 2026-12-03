@@ -444,6 +444,14 @@ test('migrates legacy watchlists to Universe and Favorites without discarding us
   assert.deepEqual(migrated.notes, legacy.notes);
   assert.deepEqual(migrated.noteBook?.entries, { 'saved-note': legacy.noteBook.entries['saved-note'] });
   assert.deepEqual(migrated.noteBook?.order, ['note:saved-note']);
+  const oldSort = { id: '%D', direction: 'descending' } as const;
+  const sortOnly = restore({ ...legacy, hasEmptyMarketDefaults: true, lists: [{ ...universe, sort: oldSort }] });
+  assert.equal(sortOnly.lists[0].sort, undefined);
+  const explicitColumns = [{ id: 'Ticker' }, { id: '%D', width: 120 }] as const;
+  const explicit = restore({ ...legacy, hasEmptyMarketDefaults: true,
+    lists: [{ ...universe, columns: [...explicitColumns], sort: oldSort }] });
+  assert.deepEqual(explicit.lists[0].columns, explicitColumns);
+  assert.deepEqual(explicit.lists[0].sort, oldSort);
   const customized = { ...legacy, hasEmptyMarketDefaults: true as const, lists: [
     { ...universe, name: 'Favorites', symbols: ['AAPL'] },
     { id: 'universe-sp500', name: 'S&P500', folderId: 'universe', symbols: [] },

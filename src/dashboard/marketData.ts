@@ -92,7 +92,8 @@ export function canDeleteWatchItem(data: MarketData, kind: 'folder' | 'list', id
 
 const MY_WATCHLISTS: WatchFolder = { id: 'my-watchlists', name: 'My watchlists' };
 export const WATCH_COLUMN_IDS = Object.keys(WATCH_COLUMNS) as WatchFieldId[];
-export const DEFAULT_WATCH_COLUMNS: WatchColumn[] = WATCH_COLUMN_IDS.slice(0, 12).map(id => ({ id }));
+export const DEFAULT_WATCH_COLUMNS: WatchColumn[] = [{ id: 'Ticker' }];
+const legacyDefaultWatchFields: readonly WatchColumnId[] = WATCH_COLUMN_IDS.slice(0, 12);
 export const MIN_WATCH_COLUMN_WIDTH = 44;
 export const MAX_WATCH_COLUMN_WIDTH = 480;
 export const validTicker = (symbol: string) => /^[A-Z0-9.-]{1,12}$/.test(symbol);
@@ -177,7 +178,8 @@ export function updateLegacyMarket(data: MarketData): MarketData {
   if (!folders.some(folder => folder.id === FAVORITES_FOLDER.id || folder.name.trim().toLowerCase() === 'favorites')) {
     folders = [FAVORITES_FOLDER, ...folders];
   }
-  const lists = data.lists.map(list => {
+  const lists = data.lists.map(item => {
+    const list = !item.columns && item.sort && item.sort.id !== 'Ticker' ? { ...item, sort: undefined } : item;
     if (list.id === UNIVERSE_WATCHLIST_ID && (list.name !== 'Universe' || list.folderId !== UNIVERSE_ID)) {
       const { favorite, ...saved } = list;
       return { ...saved, name: 'Universe', folderId: UNIVERSE_ID };
@@ -282,7 +284,8 @@ export function validMarketData(value: unknown): value is MarketData {
     (list.columns === undefined || validColumns(list.columns)) &&
     (list.flag === undefined || WATCH_FLAG_IDS.includes(list.flag) && list.folderId === UNIVERSE_ID) &&
     (list.color === undefined || WATCH_FLAG_IDS.includes(list.color)) &&
-    (list.sort === undefined || validWatchSort(list.sort) && (list.columns ?? DEFAULT_WATCH_COLUMNS).some(column => column.id === list.sort?.id) &&
+    (list.sort === undefined || validWatchSort(list.sort) &&
+      (list.columns ? list.columns.some(column => column.id === list.sort?.id) : legacyDefaultWatchFields.includes(list.sort.id)) &&
       (list.sort.previous === undefined || validWatchSort(list.sort.previous))) &&
     validSymbols(list.symbols) && (list.history === undefined || !!list.history && typeof list.history === 'object' &&
       !Array.isArray(list.history) && Object.entries(list.history).every(([date, symbols]) => validWatchDate(date) && validSymbols(symbols)))) &&
