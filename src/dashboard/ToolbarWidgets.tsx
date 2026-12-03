@@ -1,14 +1,16 @@
+import type { MagnifierPoint } from './MagnifierLens.tsx';
 import { createContext, useContext, useId, useState } from 'react';
 import { ActionMenu, MoreActionsButton, SettingsIcon, contextMenuHandlers } from '../ActionMenu.tsx';
 import type { MenuAnchor } from '../ActionMenu.tsx';
 import { CLOCK_ZONES, MARKETS, marketStatus } from './marketSessions.ts';
+import { useMarketStatusSound } from './useMarketStatusSound.ts';
 import { DEFAULT_WIDGETS, ZOOM_LEVELS } from './widgetPreferences.ts';
 import type { WidgetPreferences } from './widgetPreferences.ts';
 
 export const ToolbarWidgetContext = createContext({
   settings: DEFAULT_WIDGETS,
   save: (_changes: Partial<WidgetPreferences>) => {},
-  magnified: false, toggleMagnifier: () => {},
+  magnified: false, toggleMagnifier: (_origin: MagnifierPoint) => {},
   fullScreen: false, toggleFullScreen: () => {},
   fullScreenAvailable: false,
 });
@@ -54,10 +56,15 @@ export function WidgetActions({ widget, anchor, point, onClose, onBack }: MenuAn
         <label>Clock location<select value={settings.timeZone} onChange={event => save({ timeZone: event.target.value as WidgetPreferences['timeZone'] })}>
           {Object.entries(CLOCK_ZONES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </select></label>
+        <label className="market-sound-toggle"><input type="checkbox" checked={settings.marketSound !== false}
+          onChange={event => save({ marketSound: event.target.checked })} />Opening and closing sound</label>
       </>}
-      {mode === 'magnifier' && <label>Magnification<select value={settings.zoom} onChange={event => save({ zoom: Number(event.target.value) as WidgetPreferences['zoom'] })}>
+      {mode === 'magnifier' && <><label>Magnification<select value={settings.zoom} onChange={event => save({ zoom: Number(event.target.value) as WidgetPreferences['zoom'] })}>
         {ZOOM_LEVELS.map(level => <option key={level} value={level}>{level}×</option>)}
-      </select></label>}
+      </select></label>
+        <label>Lens size<select value={settings.lensSize ?? 156} onChange={event => save({ lensSize: Number(event.target.value) as WidgetPreferences['lensSize'] })}>
+          <option value="156">Standard</option><option value="200">Large</option><option value="240">Extra large</option>
+        </select></label></>}
       {mode === 'fullScreen' && <button type="button" disabled={!fullScreenAvailable} onClick={toggleFullScreen}>{fullScreen ? 'Exit full screen' : 'Enter full screen'}</button>}
       <button type="button" onClick={onBack ?? (() => setMode(undefined))}>{onBack ? 'Back to widgets' : 'Back to actions'}</button>
     </div>
@@ -79,6 +86,7 @@ export function MarketStatusWidget({ now, openMenu }: { now: Date; openMenu: Ope
   const { settings } = useContext(ToolbarWidgetContext);
   const tooltip = useId();
   const state = marketStatus(settings.market, now);
+  useMarketStatusSound(settings.market, state?.open, settings.marketSound !== false);
   const market = MARKETS[settings.market];
   const timeZone = settings.timeZone === 'local' ? undefined : settings.timeZone;
   const minutes = state?.changesAt === undefined ? undefined : Math.ceil((state.changesAt - now.getTime()) / 60_000);
@@ -101,7 +109,11 @@ export function MarketStatusWidget({ now, openMenu }: { now: Date; openMenu: Ope
 export function ToolbarMagnifier({ openMenu }: { openMenu: OpenWidgetMenu }) {
   const { settings, magnified, toggleMagnifier } = useContext(ToolbarWidgetContext);
   return <button type="button" className="topbar-tool widget-magnifier" aria-label="Magnifier" aria-pressed={magnified}
-    title={'Magnifier · ' + settings.zoom + '×'} onClick={toggleMagnifier}
+    title={'Magnifier · ' + settings.zoom + '×'} onClick={event => {
+      const bounds = event.currentTarget.getBoundingClientRect();
+      toggleMagnifier(event.detail ? { x: event.clientX, y: event.clientY } :
+        { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 });
+    }}
     {...contextMenuHandlers(anchor => openMenu('magnifier', anchor))}>
     <svg viewBox="2.5 2.5 15 15" width="21" height="21" aria-hidden="true"><circle cx="8.5" cy="8.5" r="4.5" /><path d="m12 12 4 4M6.5 8.5h4m-2-2v4" /></svg>
   </button>;

@@ -1,8 +1,18 @@
-import { NOTE_TOOL_IDS, removeUnchangedExampleNotes, validNoteBook } from './marketNotes.ts';
+import { matchesRetiredSymbols, removeRetiredSamples } from './retiredMarketSamples.ts';
+import { validMarketHistory } from './marketHistory.ts';
+import type { MarketHistory } from './marketHistory.ts';
+import { validPinOrder } from '../pinOrder.ts';
+import type { Pin } from '../pinOrder.ts';
+import type { WatchCharts } from './watchChartSettings.ts';
+import { validWatchCharts } from './watchChartSettings.ts';
+import { NOTE_TOOL_IDS, validNoteBook } from './marketNotes.ts';
 import type { NoteBook, NoteToolId } from './marketNotes.ts';
-import { validMetricsPreferences, validMetricsProfiles } from './metricsProfilePreferences.ts';
-import type { MetricsPreferences, MetricsProfile } from './metricsProfilePreferences.ts';
+import { assetClasses, validAssetPreferences, validMetricsCompanyProfile, validMetricsPreferences, validMetricsProfiles } from './metricsProfilePreferences.ts';
+import type { AssetClass, MetricsCompanyProfile, MetricsPreferences, MetricsProfile } from './metricsProfilePreferences.ts';
+import { normalizeSearch } from './SearchField.tsx';
 import { compileWatchFormula } from './watchFormula.ts';
+import { validWatchColorRules } from './watchColumnColors.ts';
+import type { WatchColorRule } from './watchColumnColors.ts';
 
 export const WATCH_COLUMNS = {
   Ticker: 66, Theme: 126, 'Barras 1D': 72, 'Barras 1W': 72, '%D': 68, '%WTD': 68,
@@ -11,14 +21,28 @@ export const WATCH_COLUMNS = {
   Sector: 150, Industry: 160, 'Sub-Industry': 180,
 } as const;
 
-export type WatchColumnId = keyof typeof WATCH_COLUMNS;
-export type WatchColumn = { id: WatchColumnId; width?: number; label?: string; coloredText?: boolean; coloredBackground?: boolean; showBoolean?: boolean; booleanValues?: Record<string, boolean>; formula?: string; booleanFormula?: string; formulaMode?: 'calculation' | 'code' };
-export type WatchSort = { id: WatchColumnId; direction: 'ascending' | 'descending' | 'alphabetical' };
+export type WatchFieldId = keyof typeof WATCH_COLUMNS;
+export type WatchColumnId = WatchFieldId | `custom:${WatchFieldId}:${string}`;
+
+export function watchColumnField(id: WatchColumnId): WatchFieldId {
+  return (id.startsWith('custom:') ? id.slice(7, id.lastIndexOf(':')) : id) as WatchFieldId;
+}
+
+function validWatchColumnId(id: WatchColumnId) {
+  return typeof id === 'string' && WATCH_COLUMN_IDS.includes(watchColumnField(id)) &&
+    (!id.startsWith('custom:') || /^custom:[^:]+:[0-9a-f-]{36}$/.test(id));
+}
+export type WatchColumn = { id: WatchColumnId; width?: number; label?: string; coloredText?: boolean; coloredBackground?: boolean; textRules?: WatchColorRule[]; backgroundRules?: WatchColorRule[]; showBoolean?: boolean; booleanValues?: Record<string, boolean>; formula?: string; booleanFormula?: string; formulaMode?: 'calculation' | 'code'; divider?: 'left' | 'right' };
+type WatchSortOrder = { id: WatchColumnId; direction: 'ascending' | 'descending' | 'alphabetical' };
+export type WatchSort = WatchSortOrder & { previous?: WatchSortOrder };
 export const COMPANY_COLUMNS = { Theme: 'theme', Sector: 'sector', Industry: 'industry', 'Sub-Industry': 'subIndustry' } as const;
 export type CompanyGroupColumn = 'Sector' | 'Theme';
-export const isNumericWatchColumn = (id: WatchColumnId) => id !== 'Ticker' && !Object.hasOwn(COMPANY_COLUMNS, id);
+export const isNumericWatchColumn = (id: WatchColumnId) => {
+  const field = watchColumnField(id);
+  return field !== 'Ticker' && !Object.hasOwn(COMPANY_COLUMNS, field);
+};
 
-export type CompanyData = Partial<Record<typeof COMPANY_COLUMNS[keyof typeof COMPANY_COLUMNS] | 'history' | 'ceo' | 'partnerships', string>> & {
+export type CompanyData = { assetClass?: AssetClass } & Partial<Record<typeof COMPANY_COLUMNS[keyof typeof COMPANY_COLUMNS] | 'history' | 'ceo' | 'partnerships', string>> & {
   websites?: string[];
   fundCounts?: Record<string, number>;
 };
@@ -67,7 +91,7 @@ export function canDeleteWatchItem(data: MarketData, kind: 'folder' | 'list', id
 }
 
 const MY_WATCHLISTS: WatchFolder = { id: 'my-watchlists', name: 'My watchlists' };
-export const WATCH_COLUMN_IDS = Object.keys(WATCH_COLUMNS) as WatchColumnId[];
+export const WATCH_COLUMN_IDS = Object.keys(WATCH_COLUMNS) as WatchFieldId[];
 export const DEFAULT_WATCH_COLUMNS: WatchColumn[] = WATCH_COLUMN_IDS.slice(0, 12).map(id => ({ id }));
 export const MIN_WATCH_COLUMN_WIDTH = 44;
 export const MAX_WATCH_COLUMN_WIDTH = 480;
@@ -76,14 +100,17 @@ export const validTicker = (symbol: string) => /^[A-Z0-9.-]{1,12}$/.test(symbol)
 export type WatchSource = { kind: 'folder' | 'list'; id: string };
 export type WatchScreen = { source?: WatchSource; condition: string };
 export type Screener = { kind: 'folder' | 'list'; id: string; direction: 'all' | 'up' | 'down' };
-export type WatchFolder = { id: string; name: string; closed?: boolean; screen?: WatchScreen };
-export type WatchList = { id: string; name: string; folderId: string | null; symbols: string[]; favorite?: boolean; pinned?: boolean; columns?: WatchColumn[]; sort?: WatchSort; flag?: WatchFlag; screen?: WatchScreen; history?: Record<string, string[]> };
+export type WatchFolder = Pin & { id: string; name: string; parentId?: string; closed?: boolean; screen?: WatchScreen };
+export type WatchList = Pin & { charts?: WatchCharts; view?: 'charts' | 'columns'; id: string; name: string; folderId: string | null; symbols: string[]; favorite?: boolean; columns?: WatchColumn[]; sort?: WatchSort; flag?: WatchFlag; color?: WatchFlag; screen?: WatchScreen; history?: Record<string, string[]> };
 export const MAX_COLUMN_TEMPLATES = 50;
-export type ColumnTemplate = { name: string; columns: WatchColumn[] };
+export type ColumnTemplate = { name: string; columns: WatchColumn[]; favorite?: boolean };
 
-export type MarketData = MetricsPreferences & {
+export type MarketData = MarketHistory & MetricsPreferences & {
+  metricsCompanyProfile?: MetricsCompanyProfile;
   metricsProfiles?: MetricsProfile[];
   activeMetricsProfile?: string;
+  assetClasses?: Record<string, AssetClass>;
+  metricsClassTemplates?: Partial<Record<AssetClass, string | null>>;
   columnTemplates?: ColumnTemplate[];
   companies?: Record<string, CompanyData>;
   folders: WatchFolder[];
@@ -103,6 +130,8 @@ export type MarketData = MetricsPreferences & {
   hasEmptyMarketDefaults?: true;
   treeCollapsed?: boolean;
   treeOnRight?: boolean;
+  treeResizable?: boolean;
+  treeWidth?: number;
   searchAllAssets?: boolean;
   watchDate?: string;
 };
@@ -127,26 +156,14 @@ export function updateLegacyMarket(data: MarketData): MarketData {
   const favorites = data.lists.find(list => list.id === 'favorites');
   const defaultFolder = data.folders.some(folder => folder.id === UNIVERSE_ID && folder.name === 'Universe');
   const untouchedFavorites = favorites?.name === 'Fav' && favorites.folderId === UNIVERSE_ID &&
-    favorites.favorite === true && favorites.symbols.join(',') === 'ORBX,NRTX';
+    favorites.favorite === true && matchesRetiredSymbols(favorites.symbols, 'favorites');
   // Convert only the untouched starter set. A customized list may be intentional.
   if (defaultFolder && data.lists.length === 2 && untouchedFavorites && legacy?.name === 'SCREENER' &&
-      legacy.folderId === UNIVERSE_ID && !legacy.favorite && legacy.symbols.join(',') === 'ORBX,NRTX,LUMA,VYRA,QORA,VELX') {
+      legacy.folderId === UNIVERSE_ID && !legacy.favorite && matchesRetiredSymbols(legacy.symbols, 'screener')) {
     data = { ...data, lists: [{ ...favorites, name: 'Favorites' }] };
   }
 
-  if (!data.hasEmptyMarketDefaults) {
-    const exampleSymbols = new Set(['ORBX', 'NRTX']);
-    const clean = (symbols: string[]) => symbols.filter(symbol => !exampleSymbols.has(symbol));
-    const lists = data.lists.map(list => {
-      if (list.id !== UNIVERSE_WATCHLIST_ID) return list;
-      const history = list.history && Object.fromEntries(Object.entries(list.history).map(([day, symbols]) => [day, clean(symbols)]));
-      return { ...list, symbols: clean(list.symbols), ...(history && { history }) };
-    });
-    const noteBook = removeUnchangedExampleNotes(data.noteBook);
-    const selected = data.symbol;
-    const removeSelection = selected && exampleSymbols.has(selected) && !lists.some(list => list.symbols.includes(selected));
-    data = { ...data, hasEmptyMarketDefaults: true, lists, ...(noteBook && { noteBook }), ...(removeSelection && { symbol: undefined }) };
-  }
+  if (!data.hasEmptyMarketDefaults) data = removeRetiredSamples(data, UNIVERSE_WATCHLIST_ID);
 
   for (const list of data.lists) {
     if (RETIRED_INDEX_LISTS.get(list.id) !== list.name || list.symbols.length || list.screen || list.columns || list.sort || list.pinned ||
@@ -214,24 +231,33 @@ export function recordWatchlistHistory(data: MarketData, date: string): MarketDa
 
 function validColumns(columns: WatchColumn[]) {
   return Array.isArray(columns) && columns.length > 0 && columns.every(column =>
-    column && WATCH_COLUMN_IDS.includes(column.id) &&
+    column && validWatchColumnId(column.id) &&
     (column.label === undefined || typeof column.label === 'string' && !!column.label.trim() && column.label.length <= 80) &&
     (column.showBoolean === undefined || typeof column.showBoolean === 'boolean') &&
     (column.booleanValues === undefined || !!column.booleanValues && typeof column.booleanValues === 'object' &&
       !Array.isArray(column.booleanValues) && Object.entries(column.booleanValues).every(([symbol, value]) =>
         validTicker(symbol) && typeof value === 'boolean')) &&
+    (column.divider === undefined || column.divider === 'left' || column.divider === 'right') &&
     (column.formulaMode === undefined || column.formulaMode === 'calculation' || column.formulaMode === 'code') &&
     (column.formula === undefined || validFormula(column.formula)) &&
     (column.booleanFormula === undefined || validFormula(column.booleanFormula)) &&
+    (column.textRules === undefined || validWatchColorRules(column.textRules)) &&
+    (column.backgroundRules === undefined || validWatchColorRules(column.backgroundRules)) &&
     (column.coloredText === undefined || typeof column.coloredText === 'boolean') &&
     (column.coloredBackground === undefined || typeof column.coloredBackground === 'boolean') && (column.width === undefined ||
       Number.isInteger(column.width) && column.width >= MIN_WATCH_COLUMN_WIDTH && column.width <= MAX_WATCH_COLUMN_WIDTH)) &&
     new Set(columns.map(column => column.id)).size === columns.length;
 }
 
+function validWatchSort(sort: WatchSortOrder) {
+  return sort && validWatchColumnId(sort.id) && (sort.direction === 'ascending' || sort.direction === 'descending' ||
+    sort.direction === 'alphabetical' && !isNumericWatchColumn(sort.id));
+}
+
 function validCompanyData(company: CompanyData) {
   if (!company || typeof company !== 'object' || Array.isArray(company)) return false;
-  const { websites, fundCounts, ...fields } = company;
+  const { websites, fundCounts, assetClass, ...fields } = company;
+  if (assetClass !== undefined && !assetClasses.includes(assetClass)) return false;
   return Object.values(fields).every(value => typeof value === 'string') &&
     (websites === undefined || Array.isArray(websites) && websites.every(value => typeof value === 'string')) &&
     (fundCounts === undefined || !!fundCounts && typeof fundCounts === 'object' && !Array.isArray(fundCounts) &&
@@ -240,21 +266,24 @@ function validCompanyData(company: CompanyData) {
 
 export function validMarketData(value: unknown): value is MarketData {
   if (!value || typeof value !== 'object') return false;
-  const { folders, lists, columnTemplates, companies, customWatchMetrics, watchMetrics, notes, noteBook, favoriteNoteTools, metricsProfiles, activeMetricsProfile, listId, symbol, screener, flags, pinnedWatchSymbols, hasWatchlistPages, hasUniverseDefaults, hasEmptyMarketDefaults, treeCollapsed, treeOnRight, searchAllAssets, watchDate } = value as MarketData;
+  const { folders, lists, columnTemplates, companies, customWatchMetrics, watchMetrics, notes, noteBook, favoriteNoteTools, metricsProfiles, activeMetricsProfile, metricsCompanyProfile, listId, symbol, screener, flags, pinnedWatchSymbols, hasWatchlistPages, hasUniverseDefaults, hasEmptyMarketDefaults, treeCollapsed, treeOnRight, treeResizable, treeWidth, searchAllAssets, watchDate } = value as MarketData;
   const validItem = (item: WatchFolder | WatchList) => item && typeof item.id === 'string' && item.id.length > 0 &&
     typeof item.name === 'string' && item.name.trim().length > 0 && item.name.length <= 80;
   if (!Array.isArray(folders) || !folders.every(folder =>
-    validItem(folder) && validWatchScreen(folder.screen) && (folder.closed === undefined || typeof folder.closed === 'boolean'))) return false;
+    validItem(folder) && validPinOrder(folder) && (folder.pinned === undefined || typeof folder.pinned === 'boolean') && validWatchScreen(folder.screen) && (folder.closed === undefined || typeof folder.closed === 'boolean'))) return false;
   const folderIds = new Set(folders.map(folder => folder.id));
-  return folderIds.size === folders.length && Array.isArray(lists) && lists.every(list =>
+  if (folderIds.size !== folders.length || folders.some(folder => folder.parentId !== undefined &&
+    (!folderIds.has(folder.parentId) || watchFolderPath(folders, folder.parentId).some(parent => parent.id === folder.id)))) return false;
+  return validMarketHistory(value as MarketData, validSymbols, validTicker, validWatchDate) && Array.isArray(lists) && lists.every(list =>
     validItem(list) && (list.folderId === null || folderIds.has(list.folderId)) &&
-    validWatchScreen(list.screen) && (list.favorite === undefined || typeof list.favorite === 'boolean') &&
-    (list.pinned === undefined || typeof list.pinned === 'boolean') &&
+    (list.view === undefined || list.view === 'charts' || list.view === 'columns') &&
+    (list.charts === undefined || validWatchCharts(list.charts)) && validWatchScreen(list.screen) && (list.favorite === undefined || typeof list.favorite === 'boolean') &&
+    validPinOrder(list) && (list.pinned === undefined || typeof list.pinned === 'boolean') &&
     (list.columns === undefined || validColumns(list.columns)) &&
     (list.flag === undefined || WATCH_FLAG_IDS.includes(list.flag) && list.folderId === UNIVERSE_ID) &&
-    (list.sort === undefined || list.sort && (list.columns ?? DEFAULT_WATCH_COLUMNS).some(column => column.id === list.sort?.id) &&
-      (list.sort.direction === 'ascending' || list.sort.direction === 'descending' ||
-        list.sort.direction === 'alphabetical' && !isNumericWatchColumn(list.sort.id))) &&
+    (list.color === undefined || WATCH_FLAG_IDS.includes(list.color)) &&
+    (list.sort === undefined || validWatchSort(list.sort) && (list.columns ?? DEFAULT_WATCH_COLUMNS).some(column => column.id === list.sort?.id) &&
+      (list.sort.previous === undefined || validWatchSort(list.sort.previous))) &&
     validSymbols(list.symbols) && (list.history === undefined || !!list.history && typeof list.history === 'object' &&
       !Array.isArray(list.history) && Object.entries(list.history).every(([date, symbols]) => validWatchDate(date) && validSymbols(symbols)))) &&
     new Set(lists.map(list => list.id)).size === lists.length &&
@@ -266,7 +295,7 @@ export function validMarketData(value: unknown): value is MarketData {
       Object.entries(flags).every(([ticker, flag]) => validTicker(ticker) && WATCH_FLAG_IDS.includes(flag))) &&
     (columnTemplates === undefined || Array.isArray(columnTemplates) && columnTemplates.length <= MAX_COLUMN_TEMPLATES &&
       columnTemplates.every(template => template && typeof template.name === 'string' && !!template.name.trim() &&
-        template.name.length <= 80 && validColumns(template.columns)) &&
+        template.name.length <= 80 && (template.favorite === undefined || typeof template.favorite === 'boolean') && validColumns(template.columns)) &&
       new Set(columnTemplates.map(template => template.name.toLowerCase())).size === columnTemplates.length) &&
     (companies === undefined || companies && typeof companies === 'object' && !Array.isArray(companies) &&
       Object.entries(companies).every(([ticker, company]) => validTicker(ticker) && validCompanyData(company))) &&
@@ -282,11 +311,14 @@ export function validMarketData(value: unknown): value is MarketData {
     (watchDate === undefined || validWatchDate(watchDate)) &&
     (treeCollapsed === undefined || typeof treeCollapsed === 'boolean') &&
     (treeOnRight === undefined || typeof treeOnRight === 'boolean') &&
+    (treeResizable === undefined || typeof treeResizable === 'boolean') &&
+    (treeWidth === undefined || Number.isFinite(treeWidth) && treeWidth >= 0 && treeWidth <= 1200) &&
     (searchAllAssets === undefined || typeof searchAllAssets === 'boolean') &&
     (noteBook === undefined || validNoteBook(noteBook, validWatchDate, flag => WATCH_FLAG_IDS.includes(flag))) &&
     (favoriteNoteTools === undefined || Array.isArray(favoriteNoteTools) && favoriteNoteTools.length <= NOTE_TOOL_IDS.length &&
       favoriteNoteTools.every(id => NOTE_TOOL_IDS.includes(id)) && new Set(favoriteNoteTools).size === favoriteNoteTools.length) &&
-    validMetricsPreferences(value as MarketData) && validMetricsProfiles(metricsProfiles, activeMetricsProfile) &&
+    (metricsCompanyProfile === undefined || validMetricsCompanyProfile(metricsCompanyProfile)) &&
+    validMetricsPreferences(value as MarketData) && validMetricsProfiles(metricsProfiles, activeMetricsProfile) && validAssetPreferences(value as MarketData, validTicker) &&
     !!notes && typeof notes === 'object' && !Array.isArray(notes) &&
     Object.entries(notes).every(([symbol, note]) => validTicker(symbol) && typeof note === 'string' && note.length <= 5000);
 }
@@ -315,16 +347,18 @@ export function setWatchFlag(data: MarketData, symbol: string, flag: WatchFlag |
   return { ...data, flags, folders, lists };
 }
 
-const watchMetricFields: Partial<Record<WatchColumnId, string>> = {
+const watchMetricFields: Partial<Record<WatchFieldId, string>> = {
   '%D': 'PCT_D', '%WTD': 'PCT_WTD', 'RS Stocks 1D': 'RS', 'Dividend Yield': 'DIVIDEND_YIELD', 'Market Cap': 'MARKET_CAP',
+  'Barras 1D': 'BARS_D', 'Barras 1W': 'BARS_W', 'RS Composite 1D': 'RS_COMPOSITE', 'RS EPS 1D': 'RS_EPS', 'ADR vs LOD': 'ADR_VS_LOD',
 };
 
 export function watchValue(id: WatchColumnId, symbol: string, data?: MarketData): string | number | undefined {
-  if (id === 'Ticker') return symbol;
-  if (!isNumericWatchColumn(id)) return data?.companies?.[symbol]?.[COMPANY_COLUMNS[id as keyof typeof COMPANY_COLUMNS]];
-  const field = watchMetricFields[id] ?? id;
+  const field = watchColumnField(id);
+  if (field === 'Ticker') return symbol;
+  if (Object.hasOwn(COMPANY_COLUMNS, field)) return data?.companies?.[symbol]?.[COMPANY_COLUMNS[field as keyof typeof COMPANY_COLUMNS]];
+  const metric = watchMetricFields[field] ?? field;
   const values = data?.watchMetrics?.[symbol];
-  return values && Object.hasOwn(values, field) ? values[field] : undefined;
+  return values && Object.hasOwn(values, metric) ? values[metric] : undefined;
 }
 
 export function companyGroupSymbols(data: MarketData, column: CompanyGroupColumn, label: string) {
@@ -354,13 +388,14 @@ export function deleteWatchItem(data: MarketData, kind: 'folder' | 'list', id: s
   const removedIds = new Set(removed.map(list => list.id));
   const removedFlags = new Set(removed.flatMap(list => list.flag ? [list.flag] : []));
   const lists = data.lists.filter(list => !removedIds.has(list.id)).map(list =>
-    isFolder && list.folderId === id ? { ...list, folderId: null, pinned: undefined } : list);
+    isFolder && list.folderId === id ? { ...list, folderId: null, pinned: undefined, pinOrder: undefined } : list);
   const activeScreener = data.screener;
   const closesScreener = activeScreener && (activeScreener.kind === 'folder'
     ? isFolder && activeScreener.id === id : removedIds.has(activeScreener.id));
   return {
     ...data,
-    folders: isFolder ? data.folders.filter(folder => folder.id !== id) : data.folders,
+    folders: isFolder ? data.folders.filter(folder => folder.id !== id).map(folder =>
+      folder.parentId === id ? { ...folder, parentId: data.folders.find(parent => parent.id === id)?.parentId } : folder) : data.folders,
     lists,
     listId: data.listId && removedIds.has(data.listId) ? undefined : data.listId,
     screener: closesScreener ? undefined : activeScreener,
@@ -369,38 +404,99 @@ export function deleteWatchItem(data: MarketData, kind: 'folder' | 'list', id: s
   };
 }
 
+export function watchFolderPath(folders: WatchFolder[], id?: string | null) {
+  const path: WatchFolder[] = [];
+  const visited = new Set<string>();
+  while (id && !visited.has(id)) {
+    const folder = folders.find(item => item.id === id);
+    if (!folder) break;
+    visited.add(id);
+    path.unshift(folder);
+    id = folder.parentId;
+  }
+  return path;
+}
+
+export function openWatchFolderPath(folders: WatchFolder[], id?: string | null) {
+  const open = new Set(watchFolderPath(folders, id).map(folder => folder.id));
+  return folders.map(folder => folder.closed && open.has(folder.id) ? { ...folder, closed: false } : folder);
+}
+
 function duplicateWatchName(name: string, siblings: (WatchFolder | WatchList)[]) {
-  const names = new Set(siblings.map(item => item.name.toLocaleLowerCase()));
+  const names = new Set(siblings.map(item => normalizeSearch(item.name)));
   for (let index = 1; ; index++) {
-    const suffix = index === 1 ? ' (copy)' : ` (copy ${index})`;
+    const suffix = index === 1 ? ' (copy)' : ' (copy ' + index + ')';
     const candidate = name.slice(0, 80 - suffix.length).trimEnd() + suffix;
-    if (!names.has(candidate.toLocaleLowerCase())) return candidate;
+    if (!names.has(normalizeSearch(candidate))) return candidate;
   }
 }
 
-export function duplicateWatchItem(data: MarketData, kind: 'folder' | 'list', id: string): MarketData {
-  const copyList = (list: WatchList, folderId: string | null, name: string): WatchList => ({
-    ...list, id: crypto.randomUUID(), folderId, name, flag: undefined, history: undefined,
-  });
+export type WatchTransfer = 'move' | 'copy';
 
+export function canTransferWatchItem(data: MarketData, source: WatchSource, destination: string | null, mode: WatchTransfer) {
+  if (destination !== null && !data.folders.some(folder => folder.id === destination)) return false;
+  const item = watchSourceItem(data, source);
+  if (!item) return false;
+  if ('symbols' in item) {
+    if (mode === 'copy') return true;
+    return !item.flag && !isFixedWatchlist(item) && item.folderId !== destination &&
+      !data.lists.some(list => list.folderId === destination && normalizeSearch(list.name) === normalizeSearch(item.name));
+  }
+  if (watchFolderPath(data.folders, destination).some(folder => folder.id === source.id)) return false;
+  if (mode === 'copy') return true;
+  return canDeleteWatchItem(data, 'folder', item.id) && (item.parentId ?? null) !== destination &&
+    !data.folders.some(folder => (folder.parentId ?? null) === destination && normalizeSearch(folder.name) === normalizeSearch(item.name));
+}
+
+export function transferWatchItem(data: MarketData, source: WatchSource, destination: string | null, mode: WatchTransfer): MarketData {
+  if (!canTransferWatchItem(data, source, destination, mode)) return data;
+  if (mode === 'copy') return duplicateWatchItem(data, source.kind, source.id, destination);
+  const folders = openWatchFolderPath(data.folders, destination);
+  return source.kind === 'folder'
+    ? { ...data, folders: folders.map(folder => folder.id === source.id ? { ...folder, parentId: destination ?? undefined } : folder) }
+    : { ...data, folders, lists: data.lists.map(list => list.id === source.id ? { ...list, folderId: destination, pinned: undefined, pinOrder: undefined } : list) };
+}
+
+export function duplicateWatchItem(data: MarketData, kind: 'folder' | 'list', id: string, destination?: string | null): MarketData {
   if (kind === 'list') {
     const source = data.lists.find(list => list.id === id);
     if (!source) return data;
-    const siblings = data.lists.filter(list => list.folderId === source.folderId);
-    const copy = copyList(source, source.folderId, duplicateWatchName(source.name, siblings));
-    return {
-      ...data,
-      lists: data.lists.flatMap(list => list === source ? [list, copy] : [list]),
-      listId: copy.id,
-      screener: undefined,
-    };
+    const folderId = destination === undefined ? source.folderId : destination;
+    const siblings = data.lists.filter(list => list.folderId === folderId);
+    const name = siblings.some(list => normalizeSearch(list.name) === normalizeSearch(source.name))
+      ? duplicateWatchName(source.name, siblings) : source.name;
+    const symbols = source.flag ? watchSymbolsFor(data, { kind, id }) : source.symbols;
+    const copy = { ...source, id: crypto.randomUUID(), folderId, name, symbols, flag: undefined, history: undefined,
+      pinned: undefined, pinOrder: undefined };
+    return { ...data, folders: openWatchFolderPath(data.folders, folderId),
+      lists: data.lists.flatMap(list => list === source ? [list, copy] : [list]), listId: copy.id, screener: undefined };
   }
 
   const source = data.folders.find(folder => folder.id === id);
   if (!source) return data;
-  const folder = { ...source, id: crypto.randomUUID(), name: duplicateWatchName(source.name, data.folders), closed: false };
-  const lists = data.lists.filter(list => list.folderId === id).map(list => copyList(list, folder.id, list.name));
-  return { ...data, folders: data.folders.flatMap(item => item === source ? [item, folder] : [item]), lists: [...data.lists, ...lists] };
+  const parentId = destination === undefined ? source.parentId : destination ?? undefined;
+  const siblings = data.folders.filter(folder => folder.parentId === parentId);
+  const name = siblings.some(folder => normalizeSearch(folder.name) === normalizeSearch(source.name))
+    ? duplicateWatchName(source.name, siblings) : source.name;
+  const copiedFolders = data.folders.filter(folder => watchFolderPath(data.folders, folder.id).some(parent => parent.id === id));
+  const folderIds = new Map(copiedFolders.map(folder => [folder.id, crypto.randomUUID()]));
+  const copiedLists = data.lists.filter(list => list.folderId !== null && folderIds.has(list.folderId));
+  const listIds = new Map(copiedLists.map(list => [list.id, crypto.randomUUID()]));
+  const remapScreen = (screen?: WatchScreen) => {
+    if (!screen?.source) return screen;
+    const ids = screen.source.kind === 'folder' ? folderIds : listIds;
+    return { ...screen, source: { ...screen.source, id: ids.get(screen.source.id) ?? screen.source.id } };
+  };
+  const folders = copiedFolders.map(folder => ({ ...folder, id: folderIds.get(folder.id)!, screen: remapScreen(folder.screen), pinned: undefined, pinOrder: undefined,
+    ...(folder.id === id ? { parentId, name, closed: false } : { parentId: folderIds.get(folder.parentId!) }),
+  }));
+  const lists = copiedLists.map(list => ({ ...list, id: listIds.get(list.id)!, folderId: folderIds.get(list.folderId!)!,
+    screen: remapScreen(list.screen), symbols: list.flag ? watchSymbolsFor(data, { kind: 'list', id: list.id }) : list.symbols,
+    flag: undefined, history: undefined, pinned: undefined, pinOrder: undefined,
+  }));
+  const existing = openWatchFolderPath(data.folders, parentId);
+  const insertAt = destination === undefined ? existing.findIndex(folder => folder.id === id) + 1 : existing.length;
+  return { ...data, folders: [...existing.slice(0, insertAt), ...folders, ...existing.slice(insertAt)], lists: [...data.lists, ...lists] };
 }
 
 const baseWatchMetrics = ['PRICE', 'MA200', 'ADR', 'ATR', 'EPS', 'RS', 'MARKET_CAP', 'PCT_D', 'PCT_WTD', 'DIVIDEND_YIELD'] as const;
@@ -480,7 +576,8 @@ export function watchSymbolsFor(data: MarketData, target: WatchSource): string[]
       source = item.screen.source;
       continue;
     }
-    const own = 'symbols' in item ? item.symbols : data.lists.filter(list => list.folderId === item.id).flatMap(list => list.symbols);
+    const own = 'symbols' in item ? item.symbols : data.lists.filter(list =>
+      watchFolderPath(data.folders, list.folderId).some(folder => folder.id === item.id)).flatMap(list => list.symbols);
     return [...new Set(own)].filter(symbol => conditions.every(condition => watchFormulaValue(data, symbol, condition) === true));
   }
 }

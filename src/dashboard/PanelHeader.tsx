@@ -100,7 +100,8 @@ export function PanelHeader({ title, appName, move, onRename, onDelete, settings
         </div>
       </> : sizeOptions(size, onSize)}
     </ActionMenu>}
-    {settingsAnchor && <PanelSettings title={title} appName={appName} onSave={onRename} action={settingsAction} onClose={() => {
+    {settingsAnchor && sidebarSize && <ActionMenu anchor={settingsAnchor} alignEnd label={title + ' settings'} onClose={() => setSettingsAnchor(null)}>{settingsAction}</ActionMenu>}
+    {settingsAnchor && !sidebarSize && <PanelSettings title={title} appName={appName} onSave={onRename} action={settingsAction} onClose={() => {
       setSettingsAnchor(null);
       settingsAnchor.focus({ preventScroll: true });
     }} />}

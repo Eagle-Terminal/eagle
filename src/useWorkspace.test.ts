@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 import { applyWorkspaceAction, readWorkspace } from './useWorkspace.ts';
-import { initialWorkspace } from './workspace.ts';
+import { initialWorkspace, MARKETS_DASHBOARD_ID } from './workspace.ts';
 
 const storageKey = 'eagle.workspace.v1';
 const createFolder = { type: 'create-folder', id: 'ideas', name: 'Ideias' } as const;
@@ -51,6 +51,19 @@ test('an edit is saved when storage is available', t => {
   assert.equal(storage.setItem.mock.callCount(), 1);
   assert.equal(storage.getItem(storageKey), JSON.stringify(result.state));
   assert.deepEqual(readWorkspace().state, result.state);
+});
+
+test('saving from another tab keeps its open page and preserves the last page opened for reload', t => {
+  mockStorage(t, null);
+  const background = applyWorkspaceAction(readWorkspace(), { type: 'select-dashboard', id: MARKETS_DASHBOARD_ID });
+  applyWorkspaceAction(readWorkspace(), { type: 'open-settings', section: 'profile' });
+
+  const refreshed = readWorkspace(background);
+  assert.equal(refreshed.state.settingsSection, undefined);
+  const edited = applyWorkspaceAction(refreshed, { type: 'update-profile', changes: { name: 'Jane Doe' } });
+  assert.equal(edited.state.settingsSection, undefined);
+  assert.equal(readWorkspace().state.settingsSection, 'profile');
+  assert.equal(readWorkspace().state.profile?.name, 'Jane Doe');
 });
 
 test('a write failure keeps the warning and the saved data while edits continue in the tab', t => {

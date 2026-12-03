@@ -7,9 +7,22 @@
     <meta name="description" content="Eagle workspace, folders, and dashboards." />
     <link rel="icon" type="image/png" href="/assets/eagle.png" />
     <title>Eagle</title>
+    <style>
+      .eagle-loading { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; pointer-events: none; background: color-mix(in srgb, var(--surface-base, #000) 90%, transparent); }
+      .eagle-loading img { width: 96px; height: 96px; object-fit: contain; }
+    </style>
   </head>
   <body>
     <div id="root"></div>
+    <template id="startup-loading">
+      <div class="eagle-loading" role="status" aria-label="Loading Eagle"><img src="/assets/eagle.png" alt="" /></div>
+    </template>
+    <script>
+      window.setTimeout(() => {
+        const root = document.getElementById("root");
+        if (!root.hasChildNodes()) root.append(document.getElementById("startup-loading").content.cloneNode(true));
+      }, 650);
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

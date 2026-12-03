@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { ButtonHTMLAttributes, KeyboardEvent, ReactNode, RefObject } from 'react';
 
-export type MenuAnchor = {
-  anchor: HTMLButtonElement;
+export type MenuAnchor<Element extends HTMLElement = HTMLButtonElement> = {
+  anchor: Element;
   point?: { x: number; y: number };
 };
 
-export function contextMenuHandlers(open: (anchor: MenuAnchor) => void): Pick<ButtonHTMLAttributes<HTMLButtonElement>, 'onContextMenu' | 'onKeyDown'> {
+export function contextMenuHandlers<Element extends HTMLElement = HTMLButtonElement>(open: (anchor: MenuAnchor<Element>) => void):
+  Pick<ButtonHTMLAttributes<Element>, 'onContextMenu' | 'onKeyDown'> {
   return {
     onContextMenu(event) {
       event.preventDefault();
@@ -134,6 +135,7 @@ export function ActionMenu({ anchor, point, alignEnd, menuRef, label, onClose, c
       return;
     }
     if (dialog || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    if (event.target instanceof view.HTMLSelectElement) return;
     if (event.target instanceof view.HTMLInputElement && (event.key === 'Home' || event.key === 'End')) return;
     event.preventDefault();
     const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>(menuButtons)];

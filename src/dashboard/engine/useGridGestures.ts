@@ -1,3 +1,4 @@
+import { dashboardScale } from '../../appearance.ts'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type PointerEvent } from 'react'
 import { applyGesture, DEFAULT_GRID, gestureTarget, gridRows, placePanel, type GridConfig, type GridGesture, type GridRect, type ResizeEdge } from './core.ts'
 
@@ -133,8 +134,10 @@ export function useGridGestures<T extends GridRect>({
     }
   }, [])
 
+  const locked = (id: string) => disabled && !panels.find(panel => panel.id === id)?.overlay
+
   const begin = (event: PointerEvent<HTMLElement>, id: string, kind: GridGesture) => {
-    if (disabled || event.button !== 0 || gesture.current || !containerRef.current) return
+    if (locked(id) || event.button !== 0 || gesture.current || !containerRef.current) return
     const bounds = containerRef.current.getBoundingClientRect()
     if (!bounds.width) return
     event.preventDefault()
@@ -148,7 +151,7 @@ export function useGridGestures<T extends GridRect>({
   const updatePreview = (clientX: number, clientY: number) => {
     const current = gesture.current
     if (!current || !containerRef.current) return
-    if (current.layout !== panels || disabled) return clearGesture()
+    if (current.layout !== panels || locked(current.id)) return clearGesture()
     const bounds = containerRef.current.getBoundingClientRect()
     if (!bounds.width) return clearGesture()
     const x = clientX - bounds.left - current.startX
@@ -156,7 +159,7 @@ export function useGridGestures<T extends GridRect>({
     if (!current.active && Math.hypot(x, y) < DRAG_THRESHOLD) return
 
     let dx = Math.round(x / (bounds.width / grid.columns))
-    let dy = Math.round(y / rowHeight)
+    let dy = Math.round(y / (rowHeight * dashboardScale(containerRef.current.ownerDocument)))
     if (!current.active || dx !== current.dx || dy !== current.dy) {
       let next = applyGesture(current.layout, current.id, current.kind, dx, dy, gestureGrid)
       // Redimensionar além do possível trava no maior tamanho válido entre o último passo e o pedido.
@@ -215,7 +218,7 @@ export function useGridGestures<T extends GridRect>({
     )
     if (current.active && !outside) updatePreview(event.clientX, event.clientY)
     clearGesture()
-    if (!outside && !disabled && current.layout === panels && current.candidate !== panels) onChange(current.candidate)
+    if (!outside && !locked(current.id) && current.layout === panels && current.candidate !== panels) onChange(current.candidate)
   }
 
   const cancelPointer = (event: PointerEvent) => {
@@ -224,7 +227,7 @@ export function useGridGestures<T extends GridRect>({
 
   const nudge = (event: KeyboardEvent<HTMLElement>, id: string, kind: GridGesture) => {
     const step = ARROW_STEP[event.key]
-    if (!step || disabled || gesture.current) return
+    if (!step || locked(id) || gesture.current) return
     if (kind !== 'move' && (step[0] ? !/[ew]/.test(kind) : !/[ns]/.test(kind))) return
     event.preventDefault()
     const next = applyGesture(panels, id, kind, ...step, gestureGrid)
@@ -232,14 +235,14 @@ export function useGridGestures<T extends GridRect>({
   }
 
   const drop = (event: DragEvent<HTMLElement>, commit: boolean) => {
-    if (!insertion || disabled || gesture.current || !event.dataTransfer.types.includes(dragType)) return
+    if (!insertion || (disabled && !insertion.overlay) || gesture.current || !event.dataTransfer.types.includes(dragType)) return
     event.preventDefault()
     event.dataTransfer.dropEffect = 'copy'
     const bounds = event.currentTarget.getBoundingClientRect()
     if (!bounds.width || (commit && event.dataTransfer.getData(dragType) !== insertion.id)) return
     const cell = bounds.width / grid.columns
     const x = Math.max(0, Math.min(grid.columns - insertion.w, Math.round((event.clientX - bounds.left) / cell - insertion.w / 2)))
-    const y = Math.max(0, Math.min(rows - insertion.h, Math.round((event.clientY - bounds.top) / rowHeight - insertion.h / 2)))
+    const y = Math.max(0, Math.min(rows - insertion.h, Math.round((event.clientY - bounds.top) / (rowHeight * dashboardScale(event.currentTarget.ownerDocument)) - insertion.h / 2)))
     if (!commit && placement?.id === insertion.id && placement.target.x === x && placement.target.y === y) return
     const target = { ...insertion, x, y }
     const layout = placePanel([...panels, target], target, grid, rows)
@@ -256,7 +259,7 @@ export function useGridGestures<T extends GridRect>({
   const moving = preview?.kind === 'move'
   const suggested = !disabled && !preview && !insertion ? suggestion : undefined
   const destination = moving ? preview.ghost ?? displayed.find((box) => box.id === preview.id) : adding?.target ?? suggested
-  const bottom = Math.max(rows, ...displayed.map((box) => box.y + box.h), destination ? destination.y + destination.h : 0)
+  const bottom = Math.max(rows, ...displayed.filter(box => !box.overlay).map(box => box.y + box.h), destination && !destination.overlay ? destination.y + destination.h : 0)
 
   const items: GridItem<T>[] = displayed.map((box) => {
     const isTarget = preview?.id === box.id
@@ -306,14 +309,14 @@ export function useGridGestures<T extends GridRect>({
     moveHandleProps: (id: string) => ({
       onPointerDown: (event: PointerEvent<HTMLElement>) => begin(event, id, 'move'),
       onKeyDown: (event: KeyboardEvent<HTMLElement>) => nudge(event, id, 'move'),
-      'aria-disabled': disabled,
+      'aria-disabled': locked(id),
     }),
     resizeHandleProps: (id: string, edge: ResizeEdge) => ({
       onPointerDown: (event: PointerEvent<HTMLElement>) => begin(event, id, edge),
       onKeyDown: (event: KeyboardEvent<HTMLElement>) => nudge(event, id, edge),
-      'aria-disabled': disabled,
+      'aria-disabled': locked(id),
       // Os cantos ficam fora da ordem de tabulação; as bordas já cobrem os dois eixos pelo teclado.
-      tabIndex: disabled || edge.length > 1 ? -1 : 0,
+      tabIndex: locked(id) || edge.length > 1 ? -1 : 0,
     }),
   }
 }

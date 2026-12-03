@@ -1,39 +1,40 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
-import type { DragEvent, FormEvent } from 'react';
+import type { DragEvent, ReactNode } from 'react';
 import { ActionMenu, MoreActionsButton, SettingsIcon } from '../ActionMenu.tsx';
 import { FlagIcon } from './MarketFlags.tsx';
 import { SearchField, normalizeSearch } from './SearchField.tsx';
 import { DeleteForm } from '../WorkspaceForms.tsx';
-import { MAX_NAME_LENGTH } from '../workspace.ts';
 import { DashboardPreferenceMenu } from './DashboardPreferenceMenu.tsx';
 import type { PreferenceMenu, SavePreference } from './DashboardPreferenceMenu.tsx';
 import { DEFAULT_PREFERENCES } from './preferences.ts';
-import { APP_SECTIONS, CATALOG_SECTIONS, catalogSectionApps } from './catalog.ts';
-import type { AppSection, CatalogApp, CatalogEntry, CatalogInsertion, CatalogPreferences, CatalogSection } from './catalog.ts';
+import { CATALOG_SECTIONS, catalogSectionApps } from './catalog.ts';
+import type { CatalogApp, CatalogInsertion, CatalogPreferences, CatalogSection } from './catalog.ts';
 
 type CatalogPosition = { kind: string; section: CatalogSection };
 type CatalogDropTarget = { section: CatalogSection; insertion?: CatalogInsertion };
 type CatalogControl = CatalogPosition & { action: 'menu' | 'delete'; anchor: HTMLButtonElement };
 
-export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, onPreference, onAdd, onCreate, onDelete, onMove, onSetExpanded, onDragStart, onDragEnd, onClose }: {
+export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, onPreference, onAdd, onDelete, onMove, onSetExpanded, onDragStart, onDragEnd, onClose, onOpenAppPage, themeSettings, onAddSeparator }: {
   apps: CatalogApp[];
   preferences?: CatalogPreferences;
   layout?: typeof DEFAULT_PREFERENCES;
   onPreference?: SavePreference;
   onAdd: (app: CatalogApp) => void;
-  onCreate: (app: CatalogEntry) => Promise<boolean>;
   onDelete: (kind: string) => Promise<boolean>;
   onMove: (kind: string, from: CatalogSection, to: CatalogSection, insertion?: CatalogInsertion) => Promise<boolean>;
   onSetExpanded: (section: CatalogSection, expanded: boolean) => Promise<boolean>;
   onDragStart: (event: DragEvent<HTMLButtonElement>, app: CatalogApp) => void;
   onDragEnd: () => void;
   onClose: () => void;
+  themeSettings: ReactNode;
+  onAddSeparator?: () => void;
+  onOpenAppPage: (page: 'builder' | 'public-library') => void;
 }) {
   const [query, setQuery] = useState('');
   const [searchClosed, setSearchClosed] = useState<CatalogSection[]>([]);
   const [dragSource, setDragSource] = useState<CatalogPosition | null>(null);
   const [dropTarget, setDropTarget] = useState<CatalogDropTarget | null>(null);
-  const [settings, setSettings] = useState<{ anchor: HTMLButtonElement; mode: 'menu' | 'create' | PreferenceMenu } | null>(null);
+  const [settings, setSettings] = useState<{ anchor: HTMLButtonElement; mode: 'menu' | 'themes' | 'shortcuts' | PreferenceMenu } | null>(null);
   const [control, setControl] = useState<CatalogControl | null>(null);
   const closeMenu = useCallback(() => setControl(current => current?.action === 'menu' ? null : current), []);
   const search = useRef<HTMLInputElement>(null);
@@ -46,7 +47,7 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
   };
   const groups = CATALOG_SECTIONS.map(section => {
     const categoryMatches = matchesSearch(section);
-    const matches = catalogSectionApps(apps, section, preferences).filter(app => matchesSearch(`${section} ${app.name}`));
+    const matches = catalogSectionApps(apps, section, preferences).filter(app => app.kind !== 'separator' && matchesSearch(`${section} ${app.name}`));
     return { section, categoryMatches, matches };
   });
 
@@ -60,15 +61,6 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
     document.addEventListener('keydown', keydown);
     return () => document.removeEventListener('keydown', keydown);
   }, [onClose]);
-
-  function finishCreate(section?: AppSection) {
-    setSettings(null);
-    if (section) {
-      setQuery('');
-      void onSetExpanded(section, true);
-    }
-    settings?.anchor.focus({ preventScroll: true });
-  }
 
   function canDrop(section: CatalogSection, insertion?: CatalogInsertion) {
     if (!dragSource || insertion?.kind === dragSource.kind) return false;
@@ -121,17 +113,42 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
       </button>
     </SearchField>
     {settings?.mode === 'menu' && <ActionMenu anchor={settings.anchor} alignEnd label="Add Apps settings" onClose={closeSettings}>
-      <button type="button" role="menuitem" tabIndex={-1}
-        onClick={() => setSettings({ ...settings, mode: 'create' })}><AppsPreferenceIcon kind="create" />Create panel</button>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+        closeSettings();
+        onOpenAppPage('public-library');
+      }}><AppsPreferenceIcon kind="library" />Public Library</button>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+        closeSettings();
+        onOpenAppPage('builder');
+      }}><AppsPreferenceIcon kind="builder" />Builder</button>
+      <button type="button" role="menuitem" tabIndex={-1} disabled={!onAddSeparator} title={!onAddSeparator ? 'Place two panels next to each other' : undefined} onClick={() => {
+        closeSettings();
+        onAddSeparator?.();
+      }}><AppsPreferenceIcon kind="separator" />Separator</button>
+      <hr className="action-menu-divider" />
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'themes' })}><AppsPreferenceIcon kind="themes" />Themes</button>
       {onPreference && <>
         <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'joined' })}><AppsPreferenceIcon kind="joined" />Panels</button>
         <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'verticalScroll' })}><AppsPreferenceIcon kind="verticalScroll" />Page overflow</button>
-        <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'widgets' })}><AppsPreferenceIcon kind="widgets" />Widgets</button>
       </>}
+      <hr className="action-menu-divider" />
+      {onPreference && <button type="button" role="menuitem" tabIndex={-1}
+        onClick={() => setSettings({ ...settings, mode: 'widgets' })}><AppsPreferenceIcon kind="widgets" />Widgets</button>}
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'shortcuts' })}>
+        <AppsPreferenceIcon kind="shortcuts" />Shortcuts
+      </button>
     </ActionMenu>}
-    {settings && settings.mode !== 'menu' && settings.mode !== 'create' && onPreference &&
+    {settings?.mode === 'themes' && <ActionMenu anchor={settings.anchor} alignEnd dialog label="Themes" onClose={closeSettings}>
+      {themeSettings}
+    </ActionMenu>}
+    {settings?.mode === 'shortcuts' && <ActionMenu anchor={settings.anchor} alignEnd dialog label="Shortcuts" onClose={closeSettings}>
+      <table className="apps-shortcuts">
+        <thead><tr><th scope="col">Action</th><th scope="col">Keyboard</th><th scope="col">Mouse</th></tr></thead>
+        <tbody />
+      </table>
+    </ActionMenu>}
+    {settings && settings.mode !== 'menu' && settings.mode !== 'themes' && settings.mode !== 'shortcuts' && onPreference &&
       <DashboardPreferenceMenu anchor={settings.anchor} mode={settings.mode} settings={layout} save={onPreference} onClose={closeSettings} />}
-    {settings?.mode === 'create' && <CreateCatalogApp onCreate={onCreate} onFinish={finishCreate} />}
     <div className="dropdown-content apps-catalog-sections">
       {groups.map(({ section, categoryMatches, matches }, index) => {
         const open = term ? !searchClosed.includes(section) : !preferences?.closed?.includes(section);
@@ -205,54 +222,15 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
   </aside>;
 }
 
-function CreateCatalogApp({ onCreate, onFinish }: {
-  onCreate: (app: CatalogEntry) => Promise<boolean>;
-  onFinish: (section?: AppSection) => void;
-}) {
-  const [section, setSection] = useState<AppSection>('CORE');
-  const [name, setName] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
-
-  useEffect(() => { input.current?.focus(); }, []);
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const value = name.trim();
-    if (saving || !value) return;
-    setSaving(true);
-    const saved = await onCreate({ kind: `custom:${crypto.randomUUID()}`, name: value, section });
-    if (saved && input.current?.isConnected) onFinish(section);
-    else {
-      setSaving(false);
-      setError(!saved);
-    }
-  }
-
-  return <form className="create-form" aria-label="Create panel" onSubmit={submit} onKeyDown={event => {
-    if (event.key === 'Escape') {
-      event.stopPropagation();
-      onFinish();
-    }
-  }}>
-    <div className="create-fields">
-      <input ref={input} aria-label="App name" placeholder="App name" maxLength={MAX_NAME_LENGTH} required value={name}
-        onChange={event => { setName(event.target.value); setError(false); }} />
-      <select aria-label="App category" value={section} onChange={event => setSection(event.target.value as AppSection)}>
-        {APP_SECTIONS.map(item => <option key={item}>{item}</option>)}
-      </select>
-      <button type="submit" className="create-submit" disabled={saving || !name.trim()}>Create</button>
-    </div>
-    {error && <p className="form-error" role="alert">An app with this name already exists.</p>}
-  </form>;
-}
-
 const preferenceGlyphs = {
-  create: 'M2.5 3h11v10h-11zM8 5v6m-3-3h6',
+  separator: 'M2 8h12',
+  themes: 'M8 14a6 6 0 1 1 0-12 6 6 0 0 1 0 12Zm0-12v12',
+  library: 'M2 3h3v10H2zm4 0h3v10H6zm4 1 2.5-1 3 9-2.5 1z',
+  builder: 'm5 4-4 4 4 4m6-8 4 4-4 4M9 2 7 14',
   joined: 'M2.5 3h11v10h-11zM7 3v10m0-5h6.5',
   verticalScroll: 'm5 5 3-3 3 3m-3-3v12m-3-3 3 3 3-3',
   widgets: 'M3 3h4v4H3zM9 3h4v4H9zM3 9h4v4H3zM9 9h4v4H9z',
+  shortcuts: 'M1.5 4h13v8h-13zM4 6.5h.2m2.5 0h.2m2.5 0h.2m2.4 0h.2M5 9.5h6',
 };
 
 function AppsPreferenceIcon({ kind }: { kind: keyof typeof preferenceGlyphs }) {
