@@ -9,7 +9,7 @@ export type CatalogPreferences = {
   sections?: Partial<Record<string, AppSection>>;
   order?: Partial<Record<CatalogSection, string[]>>;
 };
-export type CatalogEntry = { kind: string; name: string; section: AppSection };
+export type CatalogEntry = { kind: string; name: string; section: AppSection; source?: string };
 
 export type CatalogApp = CatalogEntry & {
   /** Tamanho de entrada em colunas × linhas. */
@@ -23,6 +23,7 @@ export const APP_CATALOG: CatalogApp[] = [
   { kind: 'fundamentals', name: 'Metrics', section: 'RESEARCH', w: 8, h: 16 },
   { kind: 'notes', name: 'Notes', section: 'JOURNAL', w: 8, h: 10 },
   { kind: 'alerts', name: 'Alerts', section: 'TOOLS', w: 6, h: 6 },
+  { kind: 'separator', name: 'Separator', section: 'TOOLS', w: 12, h: 3 },
 ];
 
 export function appsWithCustomEntries(custom: CatalogEntry[] = []): CatalogApp[] {

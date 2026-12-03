@@ -1,5 +1,7 @@
-import { useCallback, startTransition, useMemo, useOptimistic, useState, type DragEvent, type MouseEvent } from 'react';
+import { dashboardScale } from '../appearance.ts';
+import { useCallback, startTransition, useMemo, useOptimistic, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { MoreActionsButton } from '../ActionMenu.tsx';
 import { AddAppsButton } from '../AddAppsButton.tsx';
 import type { ApplyAction } from '../useWorkspace.ts';
 import type { DashboardPanel, LocatedDashboard, PanelSize } from '../workspace.ts';
@@ -7,16 +9,28 @@ import { AppsCatalog } from './AppsCatalog.tsx';
 import { DEFAULT_MARKET, recordWatchlistHistory, watchLocalDate } from './marketData.ts';
 import type { UpdateMarket } from './marketData.ts';
 import { MetricsPanel } from './MetricsPanel.tsx';
+import { ChartComparison } from './MarketChart.tsx';
 import { NotesPanel } from './NotesPanel.tsx';
 import { WatchlistPanel } from './WatchlistPanel.tsx';
 import { usePanelPopups } from './usePanelPopups.ts';
+import { closestGap, panelGaps } from './engine/joinedDividers.ts';
+import type { JoinedDivider } from './engine/joinedDividers.ts';
 import { useJoinedResize } from './useJoinedResize.ts';
+import { SeparatorActions } from './SeparatorActions.tsx';
+import type { SeparatorOrientation } from './SeparatorActions.tsx';
 import { PanelHeader } from './PanelHeader.tsx';
 import { DEFAULT_PREFERENCES } from './preferences.ts';
 import type { DashboardPreference, PreferenceScope } from './preferences.ts';
 import { appsWithCustomEntries } from './catalog.ts';
 import type { CatalogApp, CatalogEntry, CatalogPreferences } from './catalog.ts';
 import { addPanel, DEFAULT_GRID, GRID_PANEL_DRAG, newPanelPlacement, RESIZE_EDGES, useGridGestures, type ResizeEdge } from './engine/index.ts';
+
+const separatorAxis = (panel: DashboardPanel) => panel.separatorOrientation === 'vertical' ? 'x' : 'y';
+
+function separatorGap(panel: DashboardPanel, gaps: readonly JoinedDivider[]) {
+  const axis = separatorAxis(panel);
+  return gaps.find(gap => gap.axis === axis && gap.id === panel.separatorBetween) ?? closestGap(panel, axis, gaps);
+}
 
 const NO_PANELS: DashboardPanel[] = [];
 const EDGE_LABELS: Record<ResizeEdge, string> = {
@@ -25,7 +39,7 @@ const EDGE_LABELS: Record<ResizeEdge, string> = {
 };
 
 /** Grade de painéis e catálogo de Add Apps. */
-export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, layout = DEFAULT_PREFERENCES, onPreference }: {
+export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings }: {
   dashboard: LocatedDashboard;
   apply: ApplyAction;
   catalogAnchor: HTMLElement | null;
@@ -34,6 +48,8 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
   layout?: typeof DEFAULT_PREFERENCES;
   onPreference?: (key: DashboardPreference, value: boolean, scope: PreferenceScope) => void;
   onCatalog: (anchor: HTMLElement | null) => void;
+  themeSettings: ReactNode;
+  onOpenAppPage: (page: 'builder' | 'public-library') => void;
   onToggleCatalog: (event: MouseEvent<HTMLButtonElement>) => void;
 }) {
   // Shows the new layout while the save waits for the storage lock, so the panel never jumps back.
@@ -46,6 +62,7 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
   }), [apply, dashboard.folderId, dashboard.id]);
   const selectSymbol = (symbol: string) => void updateMarket(current => current.symbol === symbol ? current : { ...current, symbol });
   const [insertion, setInsertion] = useState<DashboardPanel>();
+  const [separatorMenu, setSeparatorMenu] = useState<{ id: string; anchor: HTMLButtonElement }>();
   const apps = useMemo(() => appsWithCustomEntries(customApps), [customApps]);
   const byKind = useMemo(() => new Map(apps.map(app => [app.kind, app])), [apps]);
   const appName = (kind: string) => byKind.get(kind)?.name ?? kind;
@@ -53,7 +70,17 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
   const { joined, verticalScroll } = layout;
   const panelPopups = usePanelPopups(panels.map(panel => panel.id));
 
+  const gaps = useMemo(() => panelGaps(panels.filter(panel => !panelPopups.popups.has(panel.id))), [panels, panelPopups.popups]);
   const save = (next: DashboardPanel[]) => startTransition(async () => {
+    const nextGaps = panelGaps(next);
+    next = next.map(panel => {
+      if (panel.kind !== 'separator') return panel;
+      const previous = panels.find(item => item.id === panel.id);
+      if (!previous || previous === panel ||
+        (previous.x === panel.x && previous.y === panel.y && previous.w === panel.w && previous.h === panel.h &&
+          previous.separatorOrientation === panel.separatorOrientation)) return panel;
+      return { ...panel, separatorBetween: closestGap(panel, separatorAxis(panel), nextGaps)?.id };
+    });
     showPanels(next);
     await apply({ type: 'set-dashboard-panels', folderId: dashboard.folderId, id: dashboard.id, panels: next });
   });
@@ -73,18 +100,56 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
     onCatalog(null);
   }
 
+  const selectableGaps = joined ? joinedResize.dividers : gaps;
+  const joinedHighlights = new Set(joined ? panels.filter(panel => panel.kind === 'separator')
+    .map(panel => separatorGap(panel, joinedResize.dividers)?.id) : []);
+  const selectedSeparator = separatorMenu && panels.find(panel => panel.id === separatorMenu.id);
+
+  function rotateSeparator(panel: DashboardPanel, orientation: SeparatorOrientation) {
+    const w = Math.min(DEFAULT_GRID.columns, panel.h);
+    const h = Math.min(grid.rows, panel.w);
+    if (!gaps.some(gap => gap.axis === (orientation === 'vertical' ? 'x' : 'y'))) return;
+    save(panels.map(item => item.id === panel.id ? { ...item, separatorOrientation: orientation, w, h,
+      x: Math.min(item.x, DEFAULT_GRID.columns - w), y: Math.min(item.y, grid.rows - h) } : item));
+  }
+
   function add(app: CatalogApp) {
+    if (app.kind === 'separator') {
+      const gap = selectableGaps.find(candidate => !panels.some(panel => panel.kind === 'separator' && separatorGap(panel, selectableGaps)?.id === candidate.id))
+        ?? selectableGaps[0];
+      if (!gap) return;
+      const vertical = gap.axis === 'x';
+      const w = vertical ? 1 : Math.max(1, gap.end - gap.start);
+      const h = vertical ? Math.max(1, gap.end - gap.start) : 1;
+      const x = vertical ? Math.min(DEFAULT_GRID.columns - 1, Math.floor(gap.position)) : gap.start;
+      const y = vertical ? gap.start : Math.min(grid.rows - 1, Math.floor(gap.position));
+      save([...panels, { id: crypto.randomUUID(), kind: app.kind, overlay: true, separatorBetween: gap.id,
+        separatorOrientation: vertical ? 'vertical' : 'horizontal', x, y, w, h }]);
+      return;
+    }
     if (joined) return;
     const { rect, split } = newPanelPlacement(panels, app.w, app.h, verticalScroll ? { ...DEFAULT_GRID, rows: grid.rows } : DEFAULT_GRID);
     save(addPanel(panels, { id: crypto.randomUUID(), kind: app.kind, ...rect }, split));
   }
 
   function startCatalogDrag(event: DragEvent<HTMLButtonElement>, app: CatalogApp) {
-    const panel = { id: crypto.randomUUID(), kind: app.kind, x: 0, y: 0, w: app.w, h: app.h };
     if (joined) return;
+    const panel = { id: crypto.randomUUID(), kind: app.kind, x: 0, y: 0, w: app.w, h: app.h };
     event.dataTransfer.setData(GRID_PANEL_DRAG, panel.id);
     event.dataTransfer.effectAllowed = 'copyMove';
     setInsertion(panel);
+  }
+
+  function linePosition(panel: DashboardPanel, gap: JoinedDivider) {
+    const vertical = gap.axis === 'x';
+    const length = Math.min(vertical ? panel.h : panel.w, gap.end - gap.start);
+    const start = Math.max(gap.start, Math.min(gap.end - length, vertical ? panel.y : panel.x));
+    const percent = (columns: number) => columns / DEFAULT_GRID.columns * 100 + '%';
+    return vertical ? {
+      left: percent(gap.position), top: start * grid.rowHeight, width: 6, height: length * grid.rowHeight,
+    } : {
+      left: percent(start), top: gap.position * grid.rowHeight, width: percent(length), height: 6,
+    };
   }
 
   return <>
@@ -96,6 +161,25 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
           <AddAppsButton placement="empty-dashboard" expanded={catalogOpen} onOpen={onToggleCatalog} />
         </div>}
         {grid.items.map(({ panel, rect, state }) => {
+          if (panel.kind === 'separator') {
+            if (joined) return null;
+            const current = state === 'resize' ? { ...panel, separatorBetween: undefined } : { ...panel, ...rect };
+            const gap = separatorGap(current, gaps);
+            if (!gap) return null;
+            const active = separatorMenu?.id === panel.id;
+            const orientation = panel.separatorOrientation ?? 'horizontal';
+            return <article key={panel.id} className="dashboard-grid-separator" style={linePosition(current, gap)} data-state={state} data-orientation={orientation}
+              aria-label="Separator" data-kind="separator">
+              <hr aria-label="Dashboard separator" aria-orientation={orientation} />
+              <button type="button" className="separator-move" aria-label="Move separator" {...grid.moveHandleProps(panel.id)} />
+              {(orientation === 'vertical' ? ['n', 's'] as const : ['w', 'e'] as const).map(edge => <button key={edge} type="button"
+                className={`grid-panel-resize grid-panel-resize-${edge}`} aria-label={`Resize separator ${EDGE_LABELS[edge]}`}
+                {...grid.resizeHandleProps(panel.id, edge)} />)}
+              <MoreActionsButton label="Separator options" expanded={active} onClick={event => {
+                setSeparatorMenu(active ? undefined : { id: panel.id, anchor: event.currentTarget });
+              }} />
+            </article>;
+          }
           const app = byKind.get(panel.kind);
           const name = app?.name ?? panel.kind;
           const title = panel.title ?? name;
@@ -106,12 +190,11 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
           const setWatchlistSize = (part: 'table' | 'sidebar', size: PanelSize) => void apply({
             type: 'set-watchlist-size', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, part, size,
           });
-          const changeSize = watchlist ? (size: PanelSize) => setWatchlistSize('table', size) : joined ? undefined :
-            (size: PanelSize) => save(panels.map(item => item.id === panel.id ? { ...item, size, large: undefined } : item));
           const popup = panelPopups.popups.get(panel.id);
           const floating = popup?.mode === 'floating' ? panelPopups.floatingHandlers(panel.id, popup) : undefined;
+          const scale = dashboardScale(document);
           const style = popup?.mode === 'window' ? undefined : popup?.mode === 'floating'
-            ? { left: popup.left, top: popup.top, width: popup.width, height: popup.height,
+            ? { left: popup.left / scale, top: popup.top / scale, width: popup.width / scale, height: popup.height / scale,
                 zIndex: 10 + [...panelPopups.popups.keys()].indexOf(panel.id) }
             : grid.position(rect);
           const article = <article key={panel.id} className="grid-panel" data-kind={panel.kind} data-size={size}
@@ -122,11 +205,14 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
               onPopup={(mode, anchor) => panelPopups.open(panel.id, title, mode, anchor)}
               onDock={popup ? () => panelPopups.dock(panel.id) : undefined}
               move={floating?.move ?? (joined || popup ? undefined : grid.moveHandleProps(panel.id))} size={size}
-              onSize={changeSize}
+              onSize={watchlist ? size => setWatchlistSize('table', size) : joined ? undefined :
+                size => save(panels.map(item => item.id === panel.id ? { ...item, size, large: undefined } : item))}
               sidebarSize={watchlist ? { size: sidebarSize, setSize: size => setWatchlistSize('sidebar', size) } : undefined}
-              settingsAction={watchlist ? <button type="button" className="create-submit" onClick={() => {
+              settingsAction={watchlist ? <><button type="button" role="menuitem" tabIndex={-1} onClick={() => {
                 void updateMarket(current => ({ ...current, treeOnRight: !current.treeOnRight }));
-              }}>Move sidebar to the {market.treeOnRight ? 'left' : 'right'}</button> : undefined}
+              }}>Move sidebar to the {market.treeOnRight ? 'left' : 'right'}</button>
+              <button type="button" role="menuitemcheckbox" aria-checked={Boolean(market.treeResizable)} tabIndex={-1}
+                onClick={() => void updateMarket(current => ({ ...current, treeResizable: !current.treeResizable }))}>Resize sidebar by dragging</button></> : undefined}
               onDelete={joined ? undefined : () => { panelPopups.dock(panel.id); save(panels.filter(item => item.id !== panel.id)); }}
               onRename={title => save(panels.map(item => {
                 if (item.id !== panel.id) return item;
@@ -136,8 +222,12 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
             <div className="grid-panel-content">
               {panel.kind === 'fundamentals' ? <MetricsPanel symbol={symbol} data={market} update={updateMarket} />
                 : panel.kind === 'notes' ? <NotesPanel symbol={symbol} data={market} selectSymbol={selectSymbol} update={updateMarket} />
-                : watchlist ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={market} symbol={symbol} selectSymbol={selectSymbol} update={updateMarket} />
-                : <p className="grid-panel-placeholder">{panel.kind === 'chart' && symbol ? `${symbol} · Chart coming soon` : content}</p>}
+                : panel.kind === 'watchlist' ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={market} symbol={symbol} selectSymbol={selectSymbol} update={updateMarket} />
+                : panel.kind === 'chart' ? <div className="market-chart-content">
+                  <p className="grid-panel-placeholder">{symbol ? `${symbol} · Chart coming soon` : content}</p>
+                  {symbol && market.comparisonSymbols?.some(ticker => ticker !== symbol) &&
+                    <ChartComparison data={market} primary={symbol} />}
+                </div> : <p className="grid-panel-placeholder">{content}</p>}
             </div>
             {!joined && !popup && RESIZE_EDGES.map(edge => <button key={edge} type="button" className={`grid-panel-resize grid-panel-resize-${edge}`}
               aria-label={`Resize ${title} ${EDGE_LABELS[edge]}`} {...grid.resizeHandleProps(panel.id, edge)} />)}
@@ -153,15 +243,25 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
           const before = panels.find(panel => panel.id === divider.before)!;
           const after = panels.find(panel => panel.id === divider.after)!;
           return <button key={id} type="button" className="joined-panel-divider" data-axis={axis}
+            data-highlighted={joinedHighlights.has(id) || undefined}
             aria-label={`Resize divider between ${before.title ?? appName(before.kind)} and ${after.title ?? appName(after.kind)}`}
             style={{ ...grid.position(rect), ...(vertical ? { width: 10 } : { height: 10 }) }} {...joinedResize.handleProps(divider, grid.rowHeight)} />;
         })}
-        {grid.preview && <div className="grid-preview" data-invalid={grid.preview.invalid || undefined} style={grid.position(grid.preview.rect)}
+        {grid.preview?.rect.kind === 'separator' && !joined && (() => {
+          const candidate = grid.preview.rect;
+          const gap = closestGap(candidate, separatorAxis(candidate), gaps);
+          return gap && <div className="dashboard-grid-separator" data-orientation={candidate.separatorOrientation ?? 'horizontal'}
+            style={linePosition(candidate, gap)} aria-hidden="true"><hr /></div>;
+        })()}
+        {grid.preview && grid.preview.rect.kind !== 'separator' && <div className="grid-preview" data-invalid={grid.preview.invalid || undefined} style={grid.position(grid.preview.rect)}
           aria-hidden="true">{appName(grid.preview.rect.kind)}</div>}
       </section>
     </div>
-    {catalogOpen && <AppsCatalog apps={apps} preferences={catalogPreferences} layout={layout} onPreference={onPreference} onAdd={add}
-      onCreate={app => apply({ type: 'create-catalog-app', app })}
+    {separatorMenu && selectedSeparator && <SeparatorActions anchor={separatorMenu.anchor} label="Separator actions"
+      orientation={selectedSeparator.separatorOrientation ?? 'horizontal'} canRotate={direction => gaps.some(gap => gap.axis === (direction === 'vertical' ? 'x' : 'y'))}
+      onRotate={direction => rotateSeparator(selectedSeparator, direction)}
+      onDelete={() => save(panels.filter(panel => panel.id !== selectedSeparator.id))} onClose={() => setSeparatorMenu(undefined)} />}
+    {catalogOpen && <AppsCatalog onAddSeparator={selectableGaps.length ? () => add(byKind.get('separator')!) : undefined} themeSettings={themeSettings} onOpenAppPage={onOpenAppPage} apps={apps} preferences={catalogPreferences} layout={layout} onPreference={onPreference} onAdd={add}
       onDelete={kind => apply({ type: 'delete-catalog-app', kind })} onClose={closeCatalog}
       onMove={(kind, from, to, insertion) => apply({ type: 'move-catalog-app', kind, from, to, insertion })}
       onSetExpanded={(section, expanded) => apply({ type: 'set-catalog-section', section, expanded })}

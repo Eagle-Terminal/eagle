@@ -17,7 +17,8 @@ function edges(panel: GridRect, axis: JoinedDivider['axis']) {
     : { from: panel.y, size: panel.h, start: panel.x, end: panel.x + panel.w };
 }
 
-export function joinedDividers(panels: readonly GridRect[]): JoinedDivider[] {
+export function joinedDividers(layout: readonly GridRect[]): JoinedDivider[] {
+  const panels = layout.filter(panel => !panel.overlay);
   const dividers: JoinedDivider[] = [];
   for (const axis of ['x', 'y'] as const) {
     for (const before of panels) {
@@ -33,6 +34,45 @@ export function joinedDividers(panels: readonly GridRect[]): JoinedDivider[] {
     }
   }
   return dividers;
+}
+
+export function panelGaps(layout: readonly GridRect[]): JoinedDivider[] {
+  const panels = layout.filter(panel => !panel.overlay);
+  const gaps: JoinedDivider[] = [];
+  for (const axis of ['x', 'y'] as const) {
+    for (const before of panels) {
+      const first = edges(before, axis);
+      const boundary = first.from + first.size;
+      for (const after of panels) {
+        const second = edges(after, axis);
+        const start = Math.max(first.start, second.start);
+        const end = Math.min(first.end, second.end);
+        if (boundary > second.from || start >= end) continue;
+        const position = (boundary + second.from) / 2;
+        if (panels.some(panel => {
+          const blocker = edges(panel, axis);
+          return blocker.from < position && blocker.from + blocker.size > position && blocker.start < end && blocker.end > start;
+        })) continue;
+        gaps.push({ id: JSON.stringify([axis, before.id, after.id]), axis, position, start, end, before: before.id, after: after.id });
+      }
+    }
+  }
+  return gaps;
+}
+
+export function closestGap(rect: GridRect, axis: JoinedDivider['axis'], gaps: readonly JoinedDivider[]) {
+  const x = rect.x + rect.w / 2;
+  const y = rect.y + rect.h / 2;
+  let best: JoinedDivider | undefined;
+  let bestDistance = Infinity;
+  for (const gap of gaps) {
+    if (gap.axis !== axis) continue;
+    const cross = axis === 'x' ? y : x;
+    const along = axis === 'x' ? x : y;
+    const distance = Math.hypot(gap.position - along, Math.max(gap.start - cross, cross - gap.end, 0));
+    if (distance < bestDistance) { best = gap; bestDistance = distance; }
+  }
+  return best;
 }
 
 export function resizeJoinedDivider<T extends GridRect>(
@@ -57,7 +97,7 @@ export function resizeJoinedDivider<T extends GridRect>(
   }
 
   const minimum = axis === 'x' ? DEFAULT_GRID.minWidth : DEFAULT_GRID.minHeight;
-  const stationary = panels.filter(panel => !before.has(panel.id) && !after.has(panel.id)).map(panel => edges(panel, axis));
+  const stationary = panels.filter(panel => !panel.overlay && !before.has(panel.id) && !after.has(panel.id)).map(panel => edges(panel, axis));
   let lower = -Infinity;
   let upper = Infinity;
   for (const panel of panels) {

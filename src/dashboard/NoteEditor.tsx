@@ -1,23 +1,30 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
+import { NoteSpreadsheet } from './NoteSpreadsheet.tsx';
 import { watchLocalDate } from './marketData.ts';
 import { MAX_NOTE_HTML_LENGTH, NOTE_TOOL_GROUPS } from './marketNotes.ts';
 import type { MarketNote, NoteToolId } from './marketNotes.ts';
 
 const MAX_IMAGE_URL_LENGTH = 120_000;
+type NoteSide = 'left' | 'right';
+type EditorBody = { text: string; html?: string };
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
-export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavorite, onNewNote }: {
+export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavorite, onNewNote, chooseFormat, onSheetCellChange }: {
+  chooseFormat?: boolean;
+  onSheetCellChange: (cell: string, value: string) => Promise<boolean>;
   ticker?: string; note: MarketNote; saved: boolean; favorites: NoteToolId[]; toggleFavorite: (tool: NoteToolId) => void;
   onEdit: (fields: Partial<MarketNote>) => Promise<boolean>;
   onNewNote?: () => void;
 }) {
-  const editor = useRef<HTMLDivElement>(null);
+  const leftEditor = useRef<HTMLDivElement>(null);
+  const rightEditor = useRef<HTMLDivElement>(null);
+  const activeSide = useRef<NoteSide>('left');
   const photoInput = useRef<HTMLInputElement>(null);
   const colorInput = useRef<HTMLInputElement>(null);
-  const lastInput = useRef<Partial<MarketNote>>(undefined);
-  const pendingBodySaves = useRef(0);
+  const lastInput = useRef<Partial<Record<NoteSide, EditorBody>>>({});
+  const pendingBodySaves = useRef({ left: 0, right: 0 });
   const [draftTitle, setDraftTitle] = useState<string>();
   const [draftDate, setDraftDate] = useState<string>();
   const [draftColumns, setDraftColumns] = useState<boolean>();
@@ -30,16 +37,24 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
   const twoColumns = draftColumns ?? note.twoColumns ?? false;
 
   useLayoutEffect(() => {
-    const element = editor.current;
-    if (!element || pendingBodySaves.current || (lastInput.current && note.text === lastInput.current.text && note.html === lastInput.current.html)) return;
-    lastInput.current = undefined;
-    if (note.html) element.innerHTML = cleanNoteHtml(note.html);
-    else element.textContent = note.text;
-  }, [note.html, note.text]);
+    if (note.sheet) { lastInput.current = {}; return; }
+    const editors = [
+      { side: 'left', element: leftEditor.current, text: note.text, html: note.html },
+      { side: 'right', element: rightEditor.current, text: note.rightText ?? '', html: note.rightHtml },
+    ] as const;
+    for (const { side, element, text, html } of editors) {
+      const last = lastInput.current[side];
+      if (!element || pendingBodySaves.current[side] || (last && last.text === text && last.html === html)) continue;
+      lastInput.current[side] = { text, html };
+      if (html) element.innerHTML = cleanNoteHtml(html);
+      else element.textContent = text;
+    }
+    if (!twoColumns) delete lastInput.current.right;
+  }, [note.html, note.text, note.rightHtml, note.rightText, note.sheet, twoColumns]);
 
   function editContent(fields: Partial<MarketNote>) {
     return onEdit({
-      ...(!saved && draftDate ? { createdOn: draftDate } : {}),
+      ...(!saved && draftDate ? { updatedOn: draftDate, manualDate: true as const } : {}),
       ...(!saved && draftColumns !== undefined ? { twoColumns: draftColumns } : {}),
       ...fields,
     });
@@ -52,16 +67,19 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
       setStatus('A nota atingiu o limite de texto ou fotos.');
       return;
     }
+    const side = element === rightEditor.current ? 'right' : 'left';
     const fields = { text: text.trim() ? text : '', html: text.trim() || html.includes('<img ') ? html : undefined };
-    if (lastInput.current?.text === fields.text && lastInput.current?.html === fields.html) return;
-    lastInput.current = fields;
-    pendingBodySaves.current++;
+    const previous = lastInput.current[side];
+    if (previous?.text === fields.text && previous?.html === fields.html) return;
+    lastInput.current[side] = fields;
+    pendingBodySaves.current[side]++;
     setStatus('');
-    void editContent(fields).finally(() => { pendingBodySaves.current--; });
+    void editContent(side === 'right' ? { rightText: fields.text, rightHtml: fields.html } : fields)
+      .finally(() => { pendingBodySaves.current[side]--; });
   }
 
   function focusEditor() {
-    const element = editor.current;
+    const element = activeSide.current === 'right' ? rightEditor.current ?? leftEditor.current : leftEditor.current;
     if (!element) return undefined;
     element.focus({ preventScroll: true });
     const current = element.ownerDocument.getSelection();
@@ -140,6 +158,8 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
     columns: { label: 'Two columns', icon: '▥', run: () => {
       const next = !twoColumns;
       setDraftColumns(next);
+      activeSide.current = 'left';
+      focusEditor();
       if (saved) void onEdit({ twoColumns: next });
     } },
     new: { label: 'New', icon: '+', run: () => onNewNote?.() },
@@ -148,6 +168,20 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
     </svg>, run: () => photoInput.current?.click() },
     eagle: { label: 'Import Eagle data', icon: 'E', run: anchor => setImportAnchor(importAnchor ? undefined : anchor) },
   };
+
+  function renderEditor(side: NoteSide, label: string) {
+    return <div ref={side === 'left' ? leftEditor : rightEditor} className="market-note-editor" contentEditable suppressContentEditableWarning
+      role="textbox" aria-multiline="true" aria-label={label} data-placeholder="Write a note…"
+      onFocus={() => { activeSide.current = side; }} onInput={event => saveBody(event.currentTarget)} onBlur={event => {
+        const range = event.currentTarget.ownerDocument.getSelection();
+        selection.current = range?.rangeCount && event.currentTarget.contains(range.getRangeAt(0).commonAncestorContainer)
+          ? range.getRangeAt(0).cloneRange() : null;
+      }} onPaste={event => {
+        event.preventDefault();
+        event.currentTarget.ownerDocument.execCommand('insertText', false, event.clipboardData.getData('text/plain'));
+        saveBody(event.currentTarget);
+      }} onDrop={event => event.preventDefault()} />;
+  }
 
   return <>
     <div className="market-tools market-note-toolbar" role="group" aria-label="Note formatting">
@@ -201,27 +235,22 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
           await editContent({ title });
           if (titleRevision.current === revision) setDraftTitle(undefined);
         }} />
+      {chooseFormat && <button type="button" className="market-compact-button" aria-label="Spreadsheet format"
+        title={note.sheet ? 'Switch to text' : 'Switch to spreadsheet'} aria-pressed={Boolean(note.sheet)}
+        onClick={() => void editContent({ sheet: note.sheet ? undefined : {} })}>▦</button>}
       <input type="date" className="market-note-date" aria-label="Edit note date"
-        value={draftDate ?? note.createdOn ?? watchLocalDate()} onChange={event => {
+        value={draftDate ?? note.updatedOn ?? note.createdOn ?? watchLocalDate()} onChange={event => {
           const date = event.currentTarget.value;
           if (!date) return;
           setDraftDate(date);
-          if (saved) void onEdit({ createdOn: date });
+          if (saved) void onEdit({ updatedOn: date, manualDate: true }).finally(() => setDraftDate(current => current === date ? undefined : current));
         }} />
     </div>
     {status && <p className="empty-list" role="status">{status}</p>}
-    <div ref={editor} className="market-note-editor" contentEditable suppressContentEditableWarning
-      data-two-columns={twoColumns || undefined} role="textbox" aria-multiline="true"
-      aria-label={ticker ? 'Notes for this asset' : 'Note content'}
-      data-placeholder="Escreva uma nota…" onInput={event => saveBody(event.currentTarget)} onBlur={event => {
-        const range = event.currentTarget.ownerDocument.getSelection();
-        selection.current = range?.rangeCount && event.currentTarget.contains(range.getRangeAt(0).commonAncestorContainer)
-          ? range.getRangeAt(0).cloneRange() : null;
-      }} onPaste={event => {
-        event.preventDefault();
-        event.currentTarget.ownerDocument.execCommand('insertText', false, event.clipboardData.getData('text/plain'));
-        saveBody(event.currentTarget);
-      }} onDrop={event => event.preventDefault()} />
+    {note.sheet ? <NoteSpreadsheet cells={note.sheet} onChange={onSheetCellChange} /> : <div className="market-note-editors" data-two-columns={twoColumns || undefined}>
+      {renderEditor('left', ticker ? 'Notes for this asset' : 'Note content')}
+      {twoColumns && renderEditor('right', 'Right note column')}
+    </div>}
   </>;
 }
 

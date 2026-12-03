@@ -1,3 +1,10 @@
+import type { SeparatorOrientation } from './dashboard/SeparatorActions.tsx';
+import { isAppPage, isSettingsPageId } from './settingsNavigation.ts';
+import type { AppPage, SettingsPageId } from './settingsNavigation.ts';
+import { defaultAppearance, isTheme, validAppearance, validProfile, validTickerSettings } from './appearance.ts';
+import type { Appearance, Profile, Theme, TickerSettings } from './appearance.ts';
+import { isSupportChannel, validSupportHistory, validSupportMessage } from './supportHistory.ts';
+import type { SupportChannel, SupportHistory, SupportMessage } from './supportHistory.ts';
 import { DEFAULT_PREFERENCES, validDashboardPreferences } from './dashboard/preferences.ts';
 import type { DashboardPreference, DashboardPreferences, PreferenceScope } from './dashboard/preferences.ts';
 import { APP_CATALOG, APP_SECTIONS, CATALOG_SECTIONS, catalogSectionApps } from './dashboard/catalog.ts';
@@ -47,7 +54,7 @@ export type TopbarDivider = DashboardDivider | (typeof BRAND_DIVIDER & { shape?:
 /** Painel da grade de um dashboard, em células. `kind` aponta para um app do catálogo de Add Apps. */
 export const PANEL_SIZES = ['small', 'normal', 'large'] as const;
 export type PanelSize = typeof PANEL_SIZES[number];
-export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; title?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; large?: true };
+export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; overlay?: true; separatorOrientation?: SeparatorOrientation; separatorBetween?: string; title?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; large?: true };
 export type Dashboard = {
   id: string;
   name: string;
@@ -60,6 +67,8 @@ export type Dashboard = {
   marketData?: MarketData;
   flag?: WatchFlag;
   preferences?: DashboardPreferences;
+  theme?: Theme;
+  ticker?: TickerSettings;
 };
 export type Folder = { id: string; name: string; dashboards: Dashboard[] };
 export type LocatedDashboard = Dashboard & { folderId: string | null; folderName?: string };
@@ -80,7 +89,11 @@ export type Workspace = {
   favoriteFlags?: WatchFlag[];
   activeFolderId: string | null;
   activeDashboardId: string | null;
+  settingsSection?: SettingsPageId | AppPage;
   toolbarWidgets?: WidgetPreferences;
+  appearance?: Appearance;
+  profile?: Profile;
+  supportHistory?: SupportHistory;
   assetAlerts?: AssetAlert[];
   brandDivider?: boolean;
   brandDividerShape?: DividerShape;
@@ -92,10 +105,17 @@ export function dashboardPreferences(state: Workspace, dashboard?: Dashboard) {
 }
 
 export type Action =
+  | { type: 'batch-dashboards'; actions: Extract<Action, { type: 'copy-dashboard' | 'move-dashboard' | 'delete-dashboard' }>[] }
+  | { type: 'update-appearance'; changes: Partial<Appearance> }
+  | { type: 'update-profile'; changes: Profile }
+  | { type: 'add-support-message'; channel: SupportChannel; message: SupportMessage }
+  | { type: 'set-dashboard-themes'; ids: string[]; theme?: Theme }
+  | { type: 'set-dashboard-ticker'; id: string; folderId: string | null; changes: Partial<TickerSettings> }
+  | { type: 'copy-dashboard'; id: string; folderId: string | null; destinationId: string | null; copyId: string }
   | { type: 'add-asset-alert'; alert: AssetAlert }
   | { type: 'set-toolbar-widgets'; changes: Partial<WidgetPreferences> }
   | { type: 'set-dashboard-preference'; id: string; folderId: string | null; key: DashboardPreference; value: boolean; scope: PreferenceScope }
-  | { type: 'create-catalog-app'; app: CatalogEntry }
+  | { type: 'create-catalog-app' | 'edit-catalog-app'; app: CatalogEntry }
   | { type: 'delete-catalog-app'; kind: string }
   | { type: 'move-catalog-app'; kind: string; from: CatalogSection; to: CatalogSection; insertion?: CatalogInsertion }
   | { type: 'set-catalog-section'; section: CatalogSection; expanded: boolean }
@@ -104,6 +124,8 @@ export type Action =
   | { type: 'set-topbar-divider-shape'; dividers: TopbarDivider[]; shape: DividerShape }
   | { type: 'select-folder'; id: string | null }
   | { type: 'select-dashboard'; id: string }
+  | { type: 'open-settings'; section: SettingsPageId | AppPage }
+  | { type: 'reset-view' }
   | { type: 'toggle-favorite-flag'; flag: WatchFlag }
   | { type: 'set-dashboard-flag'; folderId: string | null; id: string; flag?: WatchFlag }
   | { type: 'toggle-dashboard'; folderId: string | null; id: string; scope: 'general' | 'folder' }
@@ -147,7 +169,7 @@ export function initialWorkspace(): Workspace {
     folders: fixedFolders.map(folder => withMarketsDashboard({ ...folder, dashboards: folder === homeFolder ? [homeDashboard()] : [] })),
     looseDashboards: [],
     activeFolderId: null,
-    activeDashboardId: null,
+    activeDashboardId: HOME_DASHBOARD_ID,
   };
 }
 
@@ -162,10 +184,21 @@ export function allDashboards(state: Workspace): LocatedDashboard[] {
   ];
 }
 
-export function keepWorkspaceView(saved: Workspace, current: Workspace): Workspace {
-  const { activeFolderId, activeDashboardId } = current;
+function closeSettings(state: Workspace): Workspace {
+  if (!state.settingsSection) return state;
+  const { settingsSection, ...dashboardView } = state;
+  return dashboardView;
+}
+
+export function workspaceView({ activeFolderId, activeDashboardId, settingsSection }: Workspace) {
+  return { activeFolderId, activeDashboardId, settingsSection };
+}
+
+export function keepWorkspaceView(saved: Workspace, current: ReturnType<typeof workspaceView>): Workspace {
+  const { activeFolderId, activeDashboardId, settingsSection } = current;
   return {
-    ...saved,
+    ...closeSettings(saved),
+    ...(settingsSection ? { settingsSection } : {}),
     activeFolderId: saved.folders.some(folder => folder.id === activeFolderId) ? activeFolderId : null,
     activeDashboardId: activeDashboardId !== null && hasDashboardId(saved, activeDashboardId) ? activeDashboardId : null,
   };
@@ -174,22 +207,22 @@ export function keepWorkspaceView(saved: Workspace, current: Workspace): Workspa
 export function visibleDashboards(state: Workspace, dashboards = allDashboards(state)) {
   const folderId = state.activeFolderId;
   const scope = folderId === null ? 'general' : 'folder';
-  const inHome = folderId === homeFolder.id;
-  const pinned = dashboards.filter(item => (folderId === null || item.folderId === folderId ||
-    inHome && item.id === MARKETS_DASHBOARD_ID) && dashboardIsPinned(item, scope));
-  const order = (item: LocatedDashboard) => item[dashboardPinFields(item.folderId, scope, item.id).order] ?? 0;
+  const pinned = dashboards.filter(item => (folderId === null || item.folderId === folderId) && dashboardIsPinned(item, scope));
+  const order = (item: LocatedDashboard) => dashboardPinOrder(item, scope);
   // Pins saved before ordering keep their list order ahead of newly recorded pins.
   pinned.sort((a, b) => order(a) - order(b));
 
-  if ((scope === 'general' || inHome) && state.activeDashboardId !== null) {
-    const open = dashboards.find(item => item.id === state.activeDashboardId);
-    if (open && (scope === 'general' || open.folderId === folderId) && !dashboardIsPinned(open, scope)) pinned.push(open);
-  }
+  const open = dashboards.find(item => item.id === state.activeDashboardId);
+  if (open && (folderId === null || open.folderId === folderId) && !dashboardIsPinned(open, scope)) pinned.push(open);
   return pinned;
 }
 
 export function dashboardIsPinned(dashboard: LocatedDashboard, scope: 'general' | 'folder') {
   return dashboard[dashboardPinFields(dashboard.folderId, scope, dashboard.id).flag] === true;
+}
+
+export function dashboardPinOrder(dashboard: LocatedDashboard, scope: 'general' | 'folder') {
+  return dashboard[dashboardPinFields(dashboard.folderId, scope, dashboard.id).order] ?? 0;
 }
 
 function dashboardPinFields(folderId: string | null, scope: 'general' | 'folder', dashboardId: string) {
@@ -261,7 +294,11 @@ function validPanels(panels: DashboardPanel[]) {
   return Array.isArray(panels) && panels.every(panel => {
     if (!panel || typeof panel.id !== 'string' || !panel.id || ids.has(panel.id) || typeof panel.kind !== 'string' || !panel.kind) return false;
     ids.add(panel.id);
-    return (panel.size === undefined || PANEL_SIZES.includes(panel.size)) &&
+    return (panel.kind === 'separator' ? panel.overlay === true &&
+      (panel.separatorOrientation === undefined || panel.separatorOrientation === 'horizontal' || panel.separatorOrientation === 'vertical') &&
+      (panel.separatorBetween === undefined || typeof panel.separatorBetween === 'string')
+      : panel.overlay === undefined && panel.separatorOrientation === undefined && panel.separatorBetween === undefined) &&
+      (panel.size === undefined || PANEL_SIZES.includes(panel.size)) &&
       (panel.watchlistSidebarSize === undefined || panel.kind === 'watchlist' && PANEL_SIZES.includes(panel.watchlistSidebarSize)) &&
       (panel.large === undefined || panel.large === true) && (panel.title === undefined || (typeof panel.title === 'string' && validName(panel.title))) &&
       cell(panel.x, 0) && cell(panel.y, 0) && cell(panel.w, 1) && cell(panel.h, 1) && panel.x + panel.w <= DEFAULT_GRID.columns;
@@ -269,7 +306,7 @@ function validPanels(panels: DashboardPanel[]) {
 }
 
 function validCatalogEntry(app: CatalogEntry) {
-  return app && typeof app.kind === 'string' && app.kind.startsWith('custom:') && app.kind.length > 'custom:'.length &&
+  return app && (app.source === undefined || typeof app.source === 'string' && app.source.length <= 10000) && typeof app.kind === 'string' && app.kind.startsWith('custom:') && app.kind.length > 'custom:'.length &&
     typeof app.name === 'string' && validName(app.name) && APP_SECTIONS.includes(app.section);
 }
 
@@ -332,6 +369,37 @@ function releaseFolderDashboards(looseDashboards: Dashboard[], folderDashboards:
 
 export function workspaceReducer(state: Workspace, action: Action): Workspace {
   switch (action.type) {
+    case 'batch-dashboards': return action.actions.reduce(workspaceReducer, state);
+    case 'open-settings':
+      return state.settingsSection === action.section ? state : { ...state, settingsSection: action.section };
+    case 'reset-view':
+      return { ...closeSettings(state), activeFolderId: null, activeDashboardId: HOME_DASHBOARD_ID };
+    case 'update-appearance': {
+      const appearance = { ...(state.appearance ?? defaultAppearance), ...action.changes };
+      return validAppearance(appearance) ? { ...state, appearance } : state;
+    }
+    case 'set-dashboard-themes': {
+      const { ids, theme } = action;
+      if (theme !== undefined && !isTheme(theme)) return state;
+      const selected = new Set(ids);
+      if (!allDashboards(state).some(item => selected.has(item.id) && item.theme !== theme)) return state;
+      const setTheme = (item: Dashboard) => selected.has(item.id) && item.theme !== theme ? { ...item, theme } : item;
+      return { ...state, looseDashboards: state.looseDashboards.map(setTheme), folders: state.folders.map(folder => ({
+        ...folder, dashboards: folder.dashboards.map(setTheme),
+      })) };
+    }
+    case 'update-profile': {
+      const profile = { ...state.profile, ...action.changes };
+      if (profile.photo === undefined) delete profile.photo;
+      return validProfile(profile) ? { ...state, profile } : state;
+    }
+    case 'add-support-message': {
+      const { channel, message } = action;
+      if (!isSupportChannel(channel) || !validSupportMessage(message)) return state;
+      const history = state.supportHistory?.[channel] ?? [];
+      if (history.some(item => item.id === message.id)) return state;
+      return { ...state, supportHistory: { ...state.supportHistory, [channel]: [...history, message] } };
+    }
     case 'add-asset-alert': {
       const alerts = state.assetAlerts ?? [];
       if (!validAssetAlert(action.alert) || alerts.some(alert => alert.id === action.alert.id)) return state;
@@ -370,6 +438,13 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
         looseDashboards: state.looseDashboards.map(clearOverride),
         folders: state.folders.map(folder => ({ ...folder, dashboards: folder.dashboards.map(clearOverride) })),
       };
+    }
+    case 'edit-catalog-app': {
+      const { app } = action;
+      const saved = state.catalogApps ?? [];
+      if (!validCatalogEntry(app) || !saved.some(item => item.kind === app.kind) ||
+        [...APP_CATALOG, ...saved].some(item => item.kind !== app.kind && item.name.toLowerCase() === app.name.toLowerCase())) return state;
+      return { ...state, catalogApps: saved.map(item => item.kind === app.kind ? app : item) };
     }
     case 'create-catalog-app': {
       const app = { ...action.app, name: action.app.name.trim() };
@@ -478,17 +553,14 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       if (action.id !== null && !state.folders.some(item => item.id === action.id)) return state;
       const activeFolderId = state.activeFolderId === action.id ? null : action.id;
       if (state.activeFolderId === activeFolderId) return state;
-      const folder = state.folders.find(item => item.id === activeFolderId);
-      const activeDashboardId = folder?.id === homeFolder.id ? HOME_DASHBOARD_ID
-        : folder?.name === marketsFolder.name ? MARKETS_DASHBOARD_ID : state.activeDashboardId;
-      return { ...state, activeFolderId, activeDashboardId };
+      return { ...state, activeFolderId };
     }
     case 'select-dashboard': {
       const dashboard = allDashboards(state).find(item => item.id === action.id);
       if (!dashboard) return state;
       const activeFolderId = state.activeFolderId === dashboard.folderId ? state.activeFolderId : null;
-      if (state.activeFolderId === activeFolderId && state.activeDashboardId === action.id) return state;
-      return { ...state, activeFolderId, activeDashboardId: action.id };
+      if (!state.settingsSection && state.activeFolderId === activeFolderId && state.activeDashboardId === action.id) return state;
+      return { ...closeSettings(state), activeFolderId, activeDashboardId: action.id };
     }
     case 'create-folder': {
       const name = action.name.trim();
@@ -517,8 +589,10 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       const name = action.name.trim();
       if (!dashboards || !validName(name) || hasName(dashboards, name) || identityExists(state, action.id)) return state;
       const updated = updateDashboards(state, action.folderId, [...dashboards, { id: action.id, name, bookmarked: false }]);
-      return { ...updated, activeDashboardId: action.id };
+      return { ...closeSettings(updated), activeDashboardId: action.id };
     }
+    case 'set-dashboard-ticker':
+    case 'copy-dashboard':
     case 'set-dashboard-flag':
     case 'toggle-dashboard':
     case 'toggle-dashboard-separator':
@@ -534,6 +608,24 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       if (!dashboards || !dashboard) return state;
       const replace = (item: Dashboard) => updateDashboards(state, action.folderId, dashboards.map(candidate => candidate.id === item.id ? item : candidate));
 
+      if (action.type === 'set-dashboard-ticker') {
+        const ticker = { enabled: false, ...dashboard.ticker, ...action.changes };
+        return validTickerSettings(ticker) ? replace({ ...dashboard, ticker }) : state;
+      }
+      if (action.type === 'copy-dashboard') {
+        const destination = dashboardGroup(state, action.destinationId);
+        if (!destination || !action.copyId || identityExists(state, action.copyId)) return state;
+        let name = dashboard.name;
+        for (let index = 1; hasName(destination, name); index++) {
+          const suffix = index === 1 ? ' (copy)' : ' (copy ' + index + ')';
+          name = dashboard.name.slice(0, MAX_NAME_LENGTH - suffix.length).trimEnd() + suffix;
+        }
+        const { bookmarkOrder, generalBookmark, generalBookmarkOrder, ...source } = dashboard;
+        const ticker = source.ticker && { ...source.ticker, source: source.ticker.source?.dashboardId === dashboard.id
+          ? { ...source.ticker.source, dashboardId: action.copyId } : source.ticker.source };
+        const copy = { ...source, name, ticker, id: action.copyId, bookmarked: false };
+        return updateDashboards(state, action.destinationId, [...destination, copy]);
+      }
       if (action.type === 'set-dashboard-flag') {
         if (action.flag !== undefined && !WATCH_FLAG_IDS.includes(action.flag)) return state;
         return replace({ ...dashboard, flag: action.flag });
@@ -547,7 +639,6 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
         }
         return replace({ ...dashboard, [flag]: true, [order]: nextPinOrder(state) });
       }
-      if (dashboard.id === HOME_DASHBOARD_ID) return state;
       if (action.type === 'update-market-data') {
         const current = dashboard.marketData ?? DEFAULT_MARKET;
         const marketData = action.update(current);
@@ -573,7 +664,9 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
         return next === panels || !validPanels(next) ? state : replace({ ...dashboard, panels: next });
       }
       if (action.type === 'set-dashboard-panels') {
-        if (dashboardPreferences(state, dashboard).joined || !validPanels(action.panels)) return state;
+        if (!validPanels(action.panels)) return state;
+        if (dashboardPreferences(state, dashboard).joined &&
+          JSON.stringify(action.panels.filter(panel => !panel.overlay)) !== JSON.stringify((dashboard.panels ?? []).filter(panel => !panel.overlay))) return state;
         const panels = action.panels.filter(panel =>
           !panel.kind.startsWith('custom:') || state.catalogApps?.some(app => app.kind === panel.kind));
         return replace({ ...dashboard, panels });
@@ -688,8 +781,7 @@ function placeHomeDashboard(workspace: Workspace): Workspace | null {
   const isHome = (dashboard: Dashboard) => dashboard.id === HOME_DASHBOARD_ID && dashboard.name === homeFolder.name;
   if (existing) {
     if (existing.name !== homeFolder.name || !existing.dashboards.some(isHome)) return null;
-    return existing === workspace.folders[0] ? workspace :
-      { ...workspace, folders: [existing, ...workspace.folders.filter(folder => folder !== existing)] };
+    return { ...workspace, folders: [existing, ...workspace.folders.filter(folder => folder !== existing)] };
   }
   const dashboard = workspace.looseDashboards.find(isHome);
   if (!dashboard || hasDashboardId(workspace, homeFolder.id)) return null;
@@ -726,6 +818,7 @@ export function parseWorkspace(value: string): Workspace | null {
       (item.panels === undefined || validPanels(item.panels)) &&
       (item.preferences === undefined || validDashboardPreferences(item.preferences)) &&
       (item.flag === undefined || WATCH_FLAG_IDS.includes(item.flag)) &&
+      (item.theme === undefined || isTheme(item.theme)) && (item.ticker === undefined || validTickerSettings(item.ticker)) &&
       (item.marketData === undefined || validMarketData(item.marketData)),
     );
     if (state.favoriteFlags !== undefined && (!Array.isArray(state.favoriteFlags) ||
@@ -743,6 +836,16 @@ export function parseWorkspace(value: string): Workspace | null {
     }
     if (state.assetAlerts !== undefined && (!Array.isArray(state.assetAlerts) || !state.assetAlerts.every(validAssetAlert) ||
       new Set(state.assetAlerts.map(alert => alert.id)).size !== state.assetAlerts.length)) return null;
+    if (state.appearance !== undefined) {
+      if (!validAppearance(state.appearance)) return null;
+      const { theme, scale } = state.appearance;
+      state.appearance = { theme, scale };
+    }
+    if (state.profile !== undefined && !validProfile(state.profile)) return null;
+    if (state.supportHistory !== undefined && !validSupportHistory(state.supportHistory)) return null;
+    const savedSection: unknown = state.settingsSection;
+    if (savedSection === 'themes') delete state.settingsSection;
+    else if (savedSection !== undefined && !isSettingsPageId(savedSection) && !isAppPage(savedSection)) return null;
     if (state.toolbarWidgets !== undefined && !validWidgetPreferences(state.toolbarWidgets)) return null;
     if (state.brandDivider !== undefined && typeof state.brandDivider !== 'boolean') return null;
     const validShape = (shape?: DividerShape) => shape === undefined || shape === 'line' || shape === 'dot';
@@ -779,8 +882,6 @@ export function parseWorkspace(value: string): Workspace | null {
     return {
       ...workspace,
       folders: workspace.folders.map(withMarketsDashboard),
-      activeDashboardId: workspace.activeFolderId === markets.id && workspace.activeDashboardId === null
-        ? MARKETS_DASHBOARD_ID : workspace.activeDashboardId,
     };
   } catch { return null; }
 }

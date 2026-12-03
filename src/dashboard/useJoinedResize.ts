@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
+import { dashboardScale } from '../appearance.ts';
 import type { DashboardPanel } from '../workspace.ts';
 import { DEFAULT_GRID } from './engine/core.ts';
 import { joinedDividers, resizeJoinedDivider } from './engine/joinedDividers.ts';
@@ -68,7 +69,7 @@ export function useJoinedResize(
         const handle = event.currentTarget;
         const bounds = handle.parentElement?.getBoundingClientRect();
         if (!bounds || drag.current || event.button !== 0) return;
-        const step = divider.axis === 'x' ? bounds.width / DEFAULT_GRID.columns : rowHeight;
+        const step = divider.axis === 'x' ? bounds.width / DEFAULT_GRID.columns : rowHeight * dashboardScale(handle.ownerDocument);
         if (!step) return;
         event.preventDefault();
         handle.setPointerCapture?.(event.pointerId);
