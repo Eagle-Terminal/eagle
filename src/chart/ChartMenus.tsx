@@ -1,4 +1,5 @@
 import { isIntraday } from './timeframes.ts';
+import { historyPilot } from './historyPilot.ts';
 import { CHART_APPEARANCE_GROUPS, defaultDataBox, resetAppearanceTab, resolveDataBox, watermarkPlacements } from './chartAppearance.ts';
 import { useRef, useState } from 'react';
 import { PinIcon } from '../dashboard/MarketFlags.tsx';
@@ -235,6 +236,7 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
           if (group.title === 'Bar styling' && !isBarChart(settings.type) && settings.type !== 'columns') return false;
           if (group.title === 'Line styling' && (candles || isBarChart(settings.type) || settings.type === 'columns')) return false;
           if (group.title === 'Sessions' && !isIntraday(settings.timeframe)) return false;
+          if (group.title === 'Sessions' && historyPilot && field.key !== 'sessionBreaks') return false;
           if (group.title === 'Calendar grid' && gridMode !== 'calendar') return false;
           if ((field.key === 'horizontalStyle' || field.key === 'verticalStyle') && gridMode === 'calendar') return false;
           return !looking || `${group.title} ${field.label}`.toLowerCase().includes(looking);

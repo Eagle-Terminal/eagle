@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { DrawingDialog } from './DrawingDialog.tsx';
 import { DrawingList } from './DrawingList.tsx';
@@ -19,6 +19,8 @@ import type { Shortcut } from './ChartMenus.tsx';
 import { LIGHT_THEME_COLORS, toolDefaults, type Chart, type Badge, type ChartColors, type CrosshairStyle, type Drawing, type DrawingStyle, type GridMode, type IndicatorLabelMode, type LineStyle, type Pane, type PriceLine, type Series, type ToolId } from './engine/index.ts';
 import { ChartView } from './engine/react/ChartView.tsx';
 import { barsForTimeframe, demoBars, displayChartTime, extendedSessionBands } from './demoBars.ts';
+import { emptyBars, historyIntervals, historyPilot, historySymbols, useChartHistory } from './historyPilot.ts';
+import type { HistoryBatch, HistoryInterval } from './historyPilot.ts';
 import { isIntraday } from './timeframes.ts';
 import { engineSeriesType, isBarChart, isCandleChart, priceData } from './priceSeries.ts';
 import { kmaSeries, updateRsSeries } from './studies.ts';
@@ -62,7 +64,7 @@ type ChartSeries = {
   technical: Map<string, { pane: Pane; lines: Map<string, Series>; readout?: StudyReadout }>;
 };
 
-function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: ReturnType<typeof demoBars>, daily: ReturnType<typeof demoBars>, symbol: string) {
+function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: ReturnType<typeof demoBars>, daily: ReturnType<typeof demoBars>, symbol: string, history?: HistoryBatch) {
   const view = useRef<ChartSeries | null>(null);
   const { appearance, type, indicators, timeframe } = settings;
   const advanced = appearance.advanced;
@@ -92,7 +94,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
     };
   }, [chart]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!chart || lastData.current?.bars === bars) return;
     const keep = advanced?.keepOffset && lastData.current && lastData.current.daily !== daily;
     const viewport = keep ? chart.viewport() : null;
@@ -144,7 +146,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
   useEffect(() => {
     if (!chart) return;
     chart.setSessionBreaks(isIntraday(timeframe) && advanced?.sessionBreaks === true);
-    chart.setBands(isIntraday(timeframe) && extended && advanced?.shadeExtended !== false ? extendedSessionBands(
+    chart.setBands(!historyPilot && isIntraday(timeframe) && extended && advanced?.shadeExtended !== false ? extendedSessionBands(
       bars, String(advanced?.preMarket ?? '#495e85') + '45', String(advanced?.postMarket ?? '#896144') + '45',
     ) : []);
   }, [chart, bars, timeframe, extended, advanced?.sessionBreaks, advanced?.shadeExtended, advanced?.preMarket, advanced?.postMarket]);
@@ -199,7 +201,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
       prefix: advanced.symbolName ? symbol : undefined, prefixOnly: !advanced.symbolValue });
     if (bar && advanced?.symbolLine) lines.push({ price: bar.close, color,
       style: (advanced.symbolStyle ?? 'dotted') as LineStyle, width: Number(advanced.symbolWidth ?? 1) });
-    if (bar && isIntraday(timeframe) && extended && advanced?.extendedLabels && advanced.extendedLabels !== 'Off') {
+    if (!historyPilot && bar && isIntraday(timeframe) && extended && advanced?.extendedLabels && advanced.extendedLabels !== 'Off') {
       const clock = bar.time % 86400;
       if (clock < 9.5 * 3600 || clock >= 16 * 3600) {
         const pre = clock < 9.5 * 3600;
@@ -242,7 +244,9 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
       } else series.applyOptions(options);
       series.setData(data);
     }
-    const activeRs = new Set(indicators.filter(item => item.rs).map(item => item.id));
+    const benchmarkSymbol = (symbol: string) => historySymbols.find(item => item === symbol);
+    const activeRs = new Set(indicators.filter(item => item.rs &&
+      (!historyPilot || history && benchmarkSymbol(item.rs.benchmark))).map(item => item.id));
     for (const [id, existing] of current.relativeStrength) {
       if (activeRs.has(id)) continue;
       chart.removePane(existing.pane);
@@ -250,7 +254,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
     }
     for (const indicator of indicators) {
       const { id, rs, color, width } = indicator;
-      if (!rs) continue;
+      if (!rs || !activeRs.has(id)) continue;
       let study = current.relativeStrength.get(id);
       if (!study) {
         const pane = chart.addPane({ ratio: 1.25, minHeight: 0.1, marginTop: 0.13, marginBottom: 0.13 });
@@ -258,7 +262,9 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
           first: pane.addSeries('line', { lastValueBadge: true }), second: pane.addSeries('line', { lastValueBadge: true }) };
         current.relativeStrength.set(id, study);
       }
-      const benchmark = barsForTimeframe(demoBars(rs.benchmark), timeframe, extended);
+      const ticker = benchmarkSymbol(rs.benchmark);
+      const benchmark = historyPilot ? (ticker ? history?.[ticker] ?? emptyBars : emptyBars) :
+        barsForTimeframe(demoBars(rs.benchmark), timeframe, extended);
       updateRsSeries(study, rs, bars, benchmark, color, width);
       const offset = Math.min(0.35, (rs.offset ?? 30) / Math.max(100, chart.el.clientHeight * 0.2));
       study.pane.setMargins(offset, offset);
@@ -288,7 +294,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
       average.applyOptions({ color, lineWidth: volume.width, ...studyLineOptions(volume) });
       average.setData(sma(values, Number(inputs?.average ?? 20)).map(value => ({ value })));
     } else if (existing) current.volumePane.removeSeries(existing);
-  }, [chart, bars, daily, timeframe, extended, indicators, appearance.up, appearance.down]);
+  }, [chart, bars, daily, timeframe, extended, indicators, appearance.up, appearance.down, history]);
   useEffect(() => {
     const current = view.current;
     if (!chart || !current) return;
@@ -398,10 +404,11 @@ function studyLineOptions(indicator: ChartSettings['indicators'][number], defaul
   };
 }
 
-function ChartDataLine({ chart, bars, dailyBars, timeframe, appearance, indicators, seriesByStudy, selectedId, open }: {
+function ChartDataLine({ chart, bars, dailyBars, timeframe, appearance, indicators, seriesByStudy, selectedId, open, pilotControls }: {
   chart: Chart | null; bars: ReturnType<typeof demoBars>; dailyBars: ReturnType<typeof demoBars>; timeframe: Timeframe; appearance: Appearance;
   indicators: ChartSettings['indicators']; seriesByStudy: Map<string, StudySeries>;
   selectedId?: string; open: (anchor: HTMLButtonElement, id: string) => void;
+  pilotControls?: ReactNode;
 }) {
   const [index, setIndex] = useState<number | null>(null);
   const [, refreshProfiles] = useState(0);
@@ -466,8 +473,10 @@ function ChartDataLine({ chart, bars, dailyBars, timeframe, appearance, indicato
       })}
     </div>}
     <div className="chart-data-line">
-      {options?.dataSymbol !== false && <span className="chart-panel-source">Simulated data</span>}
-      {options?.dataTimeframe !== false && <span>{timeframe}</span>}
+      {pilotControls ?? <>
+        {options?.dataSymbol !== false && <span className="chart-panel-source">Simulated data</span>}
+        {options?.dataTimeframe !== false && <span>{timeframe}</span>}
+      </>}
       {shownTime !== undefined && options?.dataDate && <span>{formatCrosshairTime(shownTime, isIntraday(timeframe), chartClock24(options.hourFormat))}</span>}
       {activeBar && fields.map(([field, name]) => (options?.['data' + name] ?? appearance.showOhlc) &&
         <span key={field}>{name[0]} {activeBar[field].toFixed(2)}</span>)}
@@ -506,13 +515,24 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
   const [rangeSelection, setRangeSelection] = useState<{ id: string; first?: number }>();
   const toolbar = useRef<HTMLDivElement>(null);
   const capacity = useShortcutCapacity(toolbar);
-  const dailyBars = useMemo(() => demoBars(symbol ?? 'DEMO'), [symbol]);
+  const pilotSymbol = historyPilot ? historySymbols.find(item => item === symbol) : undefined;
+  const pilotInterval = pilotSymbol ? historyIntervals.find(item => item === settings.timeframe) : undefined;
+  const history = useChartHistory(pilotInterval);
+  const studyDaily = useChartHistory(pilotInterval === '1h' ? '1D' : undefined);
+  const demo = useMemo(() => historyPilot ? emptyBars : demoBars(symbol ?? 'DEMO'), [symbol]);
+  const dailyBars = historyPilot ? (pilotSymbol && pilotInterval ?
+    (pilotInterval === '1D' ? history.bars : studyDaily.bars)?.[pilotSymbol] ?? emptyBars : emptyBars) : demo;
   const availableIndicators = useMemo(() => settings.indicators.filter(indicator => availableIndicator(indicator.kind)), [settings.indicators]);
-  const activeIndicators = useMemo(() => availableIndicators.filter(indicator => indicatorVisible(indicator, settings.timeframe)), [availableIndicators, settings.timeframe]);
-  const activeSettings = { ...settings, indicators: activeIndicators };
+  const activeIndicators = useMemo(() => availableIndicators.filter(indicator => indicatorVisible(indicator, settings.timeframe) &&
+    (!historyPilot || settings.timeframe !== '1h' || !['openingRange', 'sessionProfile'].includes(indicator.kind))),
+  [availableIndicators, settings.timeframe]);
+  const activeSettings = historyPilot ? { ...settings, indicators: activeIndicators, appearance: {
+    ...settings.appearance, advanced: { ...settings.appearance.advanced, session: 'Extended' },
+  } } satisfies ChartSettings : { ...settings, indicators: activeIndicators };
   const extended = settings.appearance.advanced?.session === 'Extended';
-  const bars = useMemo(() => barsForTimeframe(dailyBars, settings.timeframe, extended), [dailyBars, settings.timeframe, extended]);
-  const studySeries = useChartSeries(chart, activeSettings, bars, dailyBars, symbol ?? 'DEMO');
+  const simulatedBars = useMemo(() => historyPilot ? emptyBars : barsForTimeframe(demo, settings.timeframe, extended), [demo, settings.timeframe, extended]);
+  const bars = historyPilot ? (pilotSymbol ? history.bars?.[pilotSymbol] ?? emptyBars : emptyBars) : simulatedBars;
+  const studySeries = useChartSeries(chart, activeSettings, bars, dailyBars, symbol ?? 'DEMO', history.bars);
   useEffect(() => { setRangeSelection(undefined); }, [bars]);
   useEffect(() => {
     if (!chart || !rangeSelection) return;
@@ -675,12 +695,34 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
     <div className="grid-panel-content">
       <section className="chart-panel" data-choosing-range={!!rangeSelection || undefined} data-size={appearance.advanced?.displaySize} data-light={appearance.advanced?.theme === 'Light' || undefined} aria-label="Interactive chart">
         <ChartView className="chart-panel-canvas" options={CHART_OPTIONS} onChart={setChart}
-          aria-label={`${symbol ?? 'DEMO'} chart with simulated data`} />
+          aria-label={historyPilot ? `${symbol ?? 'Historical'} chart` : `${symbol ?? 'DEMO'} chart with simulated data`} />
         <div className="chart-overlay">
           <ChartDataLine chart={chart} bars={bars} dailyBars={dailyBars} timeframe={settings.timeframe} appearance={appearance}
-            indicators={availableIndicators} seriesByStudy={studySeries} selectedId={selectedIndicator?.id}
+            indicators={historyPilot ? activeIndicators : availableIndicators} seriesByStudy={studySeries} selectedId={selectedIndicator?.id}
+            pilotControls={historyPilot ? <>
+              <select className="chart-history-select" aria-label="Chart symbol" value={pilotSymbol ?? ''}
+                onChange={event => void update(current => current, event.currentTarget.value)}>
+                <option value="" disabled>{symbol ? `${symbol} unavailable` : 'Select symbol'}</option>
+                {historySymbols.map(ticker => <option key={ticker}>{ticker}</option>)}
+              </select>
+              <select className="chart-history-select" aria-label="History interval" value={pilotInterval ?? settings.timeframe}
+                onChange={event => {
+                  const timeframe = event.currentTarget.value as HistoryInterval;
+                  void update(current => ({ ...current, timeframe }));
+                }}>
+                {!historyIntervals.some(value => value === settings.timeframe) &&
+                  <option value={settings.timeframe} disabled>{settings.timeframe}</option>}
+                {historyIntervals.map(interval => <option key={interval}>{interval}</option>)}
+              </select>
+              <span className="chart-panel-source">{settings.timeframe === '1h' ? 'Alpaca SIP · all sessions' : 'Alpaca SIP'}</span>
+            </> : undefined}
             open={(anchor, id) => toggle('indicator', anchor, id)} />
         </div>
+        {historyPilot && !bars.length && <div className="chart-history-status">
+          <span role="status">{!pilotSymbol ? 'Choose AAPL or MSFT' : !pilotInterval ? 'Historical data is available for 1D and 1h' :
+            history.error ? 'Could not load historical bars' : 'Loading historical bars…'}</span>
+          {history.error && <button type="button" onClick={history.retry}>Retry</button>}
+        </div>}
         {rangeSelection && <div className="chart-range-prompt">
           <span role="status">{rangeSelection.first === undefined ? 'Select the first bar' : 'Select the second bar'}</span>
           <button type="button" onClick={() => setRangeSelection(undefined)}>Cancel</button>

@@ -36,3 +36,30 @@
 - O pin controla a fixação na barra; removê-lo não fecha a página em uso.
 - Persistir a configuração no navegador. Autenticação e sincronização ficam para outra etapa.
 - Conteúdo interno das páginas e dashboards fica para etapas posteriores.
+
+# Gráfico — restauração da visão e carga de velas
+
+Requisito para a futura integração entre o salvamento automático da visão do painel e a carga de histórico.
+
+## Visão ao abrir
+
+- Um painel novo usa a faixa padrão definida pelo Eagle. Se o usuário abrir pelo template, usa a faixa definida no template, quando disponível.
+- O Eagle salva automaticamente a visão por painel, incluindo o símbolo, o intervalo, a faixa visível e se o gráfico acompanha a última vela.
+- Se a visão salva acompanhava a última vela, o Eagle mantém a extensão da janela e a posiciona na última vela disponível. Uma visão que exibia dois anos no diário volta a mostrar os dois anos mais recentes.
+- Se a visão salva estava em um trecho antigo, o Eagle restaura o intervalo de datas salvo mesmo quando existem velas mais recentes.
+- O zoom de um painel existente fica associado a ele. Painéis novos continuam usando o padrão do Eagle ou do template.
+
+## Quantidade de histórico
+
+- Calcular a necessidade de histórico a partir da visão que será aberta e do intervalo do gráfico. A carga inicial varia conforme a faixa padrão ou salva.
+- Somar as velas anteriores necessárias para aquecer os indicadores ativos até a primeira vela visível. Dois anos no diário representam cerca de 500 velas para ações dos EUA. Uma SMA de 200 precisa de mais 199 velas anteriores para ter valor desde a primeira vela visível, quando o histórico existe.
+- Consultar as faixas já carregadas no cache e buscar apenas as lacunas. Quando houver paginação, continuar até cobrir a visão e o histórico necessário aos indicadores, respeitando os limites do serviço e do provedor.
+- Manter o zoom e a faixa escolhida ao carregar blocos parciais. Exibir o estado de carregamento enquanto ainda faltarem dados. Se a faixa exceder o histórico disponível, sinalizar a limitação e manter a visão escolhida.
+
+## Critérios de aceite
+
+- Um painel novo abre na faixa padrão, ainda que outro painel tenha sido salvo com um zoom diferente.
+- Uma visão de dois anos salva junto à última vela é reaberta na mesma extensão depois da chegada de um novo pregão.
+- Uma visão de um período antigo é reaberta nas mesmas datas.
+- Uma primeira resposta de 300 velas para uma visão de cerca de 500 preserva a escala salva e carrega o complemento. Se houver uma SMA de 200, também solicita o histórico anterior que estiver faltando.
+- Reabrir uma visão já coberta pelo cache reaproveita as velas. Uma sobreposição parcial gera pedidos apenas para as faixas ausentes.
