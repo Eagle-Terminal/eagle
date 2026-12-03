@@ -367,15 +367,16 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-tools input { width: 100%; min-width: 0; }
 .market-tree-row { display: flex; align-items: center; min-height: 22px; gap: 3px; padding: 0 4px; background: var(--surface-raised, #111); border-bottom: 1px solid var(--row-line, #1c1c1c); }
 .market-tree-row[data-nested] { background: transparent; }
-.market-tree-row[data-active] { background: var(--surface-hover, #202020); box-shadow: inset 2px 0 var(--separator, #777); }
+.market-list-row[data-active] { background: transparent; }
 .market-tree-row .dashboard-more { flex: none; padding: 0; }
 .market-tree-name { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .market-list-row .folder-color-button { padding: 0; }
 .market-tree-name > span { display: inline-block; margin-right: 5px; color: var(--muted); }
 .market-tree-row.market-tree-folder { background: var(--section-heading-bg); }
 .market-tree-folder .market-tree-name, .market-list-row[data-active] .market-tree-name { color: var(--gold); }
+.market-tree-folder .market-tree-name { font-weight: 700; }
 .market-tree-folder .market-tree-name > span { color: var(--gold); }
-.market-list-row:hover { background: var(--surface-hover, #202020); }
+.market-list-row:not([data-active]):hover { background: var(--surface-hover, #202020); }
 .market-list-row:is(:hover, [data-screened]) .market-tree-name,
 .market-note-row:hover .market-note-link strong,
 .market-notes .market-note-folder-row:hover .market-note-folder-link span,
@@ -690,7 +691,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
   background: var(--gold-dim);
   box-shadow: inset 0 0 0 1px var(--gold);
 }
-:root[data-theme='light'] :is(.folder-link, .section-heading, .market-tree-folder .market-tree-name, .market-list-row[data-active] .market-tree-name) { font-weight: 700; }
+:root[data-theme='light'] :is(.folder-link, .section-heading, .market-list-row[data-active] .market-tree-name) { font-weight: 700; }
 :root[data-theme='light'] :is(.dashboard-more, .pin-button, .market-flag-button):hover { box-shadow: inset 0 0 0 2px var(--gold); }
 #workspace-dropdown { max-height: calc(var(--layout-height) - var(--header-height) - 8px); }
 .dropdown-content > section { flex: none; }
@@ -709,6 +710,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .folder-list { display: flex; flex-wrap: wrap; align-items: baseline; padding: 6px 8px; }
 .folder-choice { display: inline-flex; align-items: baseline; max-width: 100%; white-space: nowrap; }
 .folder-link { max-width: 100%; padding: 1px; border: 0; background: none; color: var(--gold); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 11px Arial, 'Segoe UI', system-ui, sans-serif; }
+#workspace-dropdown .folder-list .folder-link, .market-notes .folder-link[data-note-favorite] { font-weight: 700; }
 .folder-link.is-selected, .folder-link:hover { text-decoration: underline; }
 .folder-dot { flex: none; margin: 0 7px; color: var(--text-strong, #fff); font-size: 8px; }
 .folder-remove { flex: none; padding: 0 2px; border: 0; background: none; color: #888; font: 12px/12px Arial, sans-serif; }

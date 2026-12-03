@@ -305,20 +305,20 @@ export function NotesPanel({ data, symbol, selectSymbol, update, draftId }: {
     { label: 'Delete', confirm: true, run: () => runBulk('delete') },
   ];
 
-  const shortcuts: { id: string; name: string; kind?: ItemKind }[] = [
+  const shortcuts: { id: string; name: string; kind?: ItemKind; favorite?: boolean }[] = [
     { id: 'all', name: 'All' }, { id: 'current', name: 'Current' },
-    ...entries.filter(([id, note]) => note.favorite || openedNotes.includes(id)).map(([id, note]) => ({ id, name: nameOf(id, note), kind: 'note' as const })),
-    ...book.folders.filter(item => item.favorite).map(item => ({ id: item.id, name: item.name, kind: 'folder' as const })),
+    ...entries.filter(([id, note]) => note.favorite || openedNotes.includes(id)).map(([id, note]) => ({ id, name: nameOf(id, note), kind: 'note' as const, favorite: note.favorite })),
+    ...book.folders.filter(item => item.favorite).map(item => ({ id: item.id, name: item.name, kind: 'folder' as const, favorite: true })),
   ];
 
   return <div className="market-notes" data-watch-drag={drag.source ? true : undefined}>
     <div className="folder-list" role="group" aria-label="Favorites">
-      {shortcuts.map(({ id, name, kind }, index) => {
+      {shortcuts.map(({ id, name, kind, favorite }, index) => {
         const selected = kind === 'folder' ? activeView === 'all' && folder === id : activeView === id && (id !== 'all' || !folder);
         return <span className="folder-choice" key={`${kind ?? 'fixed'}:${id}`}>
           {index > 0 && <span className="folder-dot" aria-hidden="true">•</span>}
           <button type="button" className={`folder-link${selected ? ' is-selected' : ''}`}
-            title={id === 'current' ? 'Current asset' : name} aria-pressed={selected}
+            title={id === 'current' ? 'Current asset' : name} aria-pressed={selected} data-note-favorite={favorite || undefined}
             {...(kind ? contextMenuHandlers(anchor => setFavoriteMenu({ ...anchor, id, kind })) : {})}
             onClick={() => {
               if (id === 'current') setOpenedSavedNote(false);
