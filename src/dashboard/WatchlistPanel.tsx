@@ -52,6 +52,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
   const [groupView, setGroupView] = useState<{ column: CompanyGroupColumn; name: string; all: boolean; charts?: boolean } | null>(null);
   const treeDrag = useWatchDrag();
   const selection = useMultiSelect();
+  const [compareMode, setCompareMode] = useState(false);
   const [openedLists, setOpenedLists] = useState<string[]>([]);
   const today = watchLocalDate();
   const date = data.watchDate && data.watchDate < today ? data.watchDate : today;
@@ -188,6 +189,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
   }
 
   function changeList(item: WatchList, charts = false) {
+    setCompareMode(false);
     setGroupView(null);
     void update(current => ({ ...current, listId: item.id, screener: undefined, lists: charts
       ? current.lists.map(list => list.id === item.id ? { ...list, view: 'charts' } : list) : current.lists }));
@@ -513,12 +515,17 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
         treeRef.current?.parentElement?.style.removeProperty('--watch-tree-preview');
       }} />
     <div className="market-watch-content" data-size={tableSize}>
-      {groupView && <div className="market-tools market-company-group">
-        <button className="market-compact-button" type="button" aria-label="Back to watchlist" onClick={() => { setGroupView(null); setAssetQuery(''); }}><WatchArrow direction="left" /></button>
-        <strong>{groupView.name}</strong>
-        <button type="button" aria-pressed={groupView.all} title={groupView.all ? 'Show top 20' : 'Show all'}
-          onClick={() => setGroupView({ ...groupView, all: !groupView.all })}>{groupView.all ? 'All' : 'Top 20'}</button>
-        <button type="button" onClick={() => setGroupView({ ...groupView, charts: !showCharts })}>{showCharts ? 'Columns' : 'Lot of Charts'}</button>
+      {(groupView || compareMode) && <div className="market-tools market-company-group">
+        <button className="market-compact-button" type="button" aria-label="Back to watchlist" onClick={() => {
+          setCompareMode(false);
+          if (groupView) { setGroupView(null); setAssetQuery(''); }
+        }}><WatchArrow direction="left" /></button>
+        {compareMode ? <strong>Compare assets</strong> : groupView && <>
+          <strong>{groupView.name}</strong>
+          <button type="button" aria-pressed={groupView.all} title={groupView.all ? 'Show top 20' : 'Show all'}
+            onClick={() => setGroupView({ ...groupView, all: !groupView.all })}>{groupView.all ? 'All' : 'Top 20'}</button>
+          <button type="button" onClick={() => setGroupView({ ...groupView, charts: !showCharts })}>{showCharts ? 'Columns' : 'Lot of Charts'}</button>
+        </>}
       </div>}
       <WatchSearch label={showCharts ? 'Search watchlists, sectors and themes' : 'Search assets'} value={assetQuery} onChange={setAssetQuery} results={assetResults}
         filters={showCharts || groupView ? undefined : <div className="market-search-scopes" role="group" aria-label="Search scope">
@@ -558,7 +565,13 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
       </ActionMenu>}
       {showCharts && list ? <WatchlistCharts symbols={orderedSymbols} selected={symbol} select={selectSymbol} settings={list.charts} />
         : <WatchlistTable key={list?.id ?? 'empty'} list={list} data={data} symbols={orderedSymbols} pinned={pinned} historical={historical} flags={historical ? undefined : data.flags} selected={symbol} selectSymbol={selectSymbol}
-        readOnly={groupView !== null} openGroup={historical || groupView ? undefined : (column, name) => { setGroupView({ column, name, all: false }); setAssetQuery(''); closeAddAssets(); }}
+        showCompare={compareMode} onCompare={() => setCompareMode(true)}
+        readOnly={groupView !== null} openGroup={historical || groupView ? undefined : (column, name) => {
+          setCompareMode(false);
+          setGroupView({ column, name, all: false });
+          setAssetQuery('');
+          closeAddAssets();
+        }}
         update={update} apply={apply} rowDragEnabled={!historical && !screenedView} emptyMessage={historical && list && !datedSymbols ? 'No history saved for this date.' :
           assetFilter || screenedView ? 'No assets found.' :
           list ? 'This watchlist is empty.' : 'Create a watchlist to add assets.'} />}

@@ -35,7 +35,7 @@ const columnGroups: { name: string; fields: readonly WatchFieldId[] }[] = [
 const defaultColumnLabel = (id: WatchColumnId) => watchColumnField(id).replace(/^Barras /, 'Bars ');
 const columnWidth = (width: number) => Math.min(MAX_WATCH_COLUMN_WIDTH, Math.max(MIN_WATCH_COLUMN_WIDTH, Math.round(width)));
 
-export function WatchlistTable({ list, data, symbols, flags, pinned, historical, selected, selectSymbol, update, rowDragEnabled, emptyMessage, openGroup, apply, readOnly = false }: {
+export function WatchlistTable({ list, data, symbols, flags, pinned, historical, selected, selectSymbol, update, rowDragEnabled, emptyMessage, openGroup, apply, showCompare, onCompare, readOnly = false }: {
   list: WatchList | undefined;
   data: MarketData;
   symbols: string[];
@@ -49,6 +49,8 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   apply: ApplyAction;
   emptyMessage: string;
   readOnly?: boolean;
+  showCompare: boolean;
+  onCompare: () => void;
   openGroup?: (column: CompanyGroupColumn, label: string) => void;
 }) {
   const assets = useMultiSelect();
@@ -56,9 +58,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   const [openedAssets, setOpenedAssets] = useState<string[]>([]);
   const [columnOptions, setColumnOptions] = useState<HTMLButtonElement>();
   const [assetMenu, setAssetMenu] = useState<AssetMenuRequest>();
-  const [compareMode, setCompareMode] = useState(false);
   const compared = new Set(data.comparisonSymbols);
-  const showCompare = compareMode || compared.size > 0;
   const viewport = useRef<HTMLDivElement>(null);
   const drag = useWatchDrag();
   const [columnMenu, setColumnMenu] = useState<ColumnMenu | null>(null);
@@ -339,7 +339,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
         assets.start(assetMenu.symbol); setAssetMenu(undefined);
       }} onCompare={() => {
         if (!selected) selectSymbol(assetMenu.symbol);
-        setCompareMode(true);
+        onCompare();
         setAssetMenu(undefined);
       }} />}
     {!symbols.length && <p className="market-table-empty">{emptyMessage}</p>}
