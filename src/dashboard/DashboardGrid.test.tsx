@@ -296,7 +296,8 @@ describe('grade do dashboard no Eagle', () => {
     for (const name of DEFAULT_MARKET.lists.slice(1).map(list => list.name)) assert.ok(byLabel('0 assets in ' + name, grid));
     const notes = byLabel('Favorites', byLabel('Notes', grid));
     assert.deepEqual([...notes.querySelectorAll('button')].map(button => button.textContent), ['All', 'Current', 'Tale of tape', 'Checklist']);
-    assert.ok([...byLabel('Quarterly results', grid).querySelectorAll('tbody td:not(:first-child)')].every(cell => cell.textContent === '—'));
+    assert.equal(allByLabel('Quarterly results', grid).length, 0);
+    assert.equal(byLabel('Metrics', grid).querySelector('.market-metrics'), null);
   });
 
   it('adiciona e remove widgets e mantém os ajustes ao reabrir o Eagle', async () => {
@@ -1265,9 +1266,20 @@ describe('painéis de Markets', () => {
     const assetMenu = async () => { await context(keylessButton('ORBX', table)); return byLabel('Actions for ORBX', grid); };
     const menu = await assetMenu();
     assert.ok([...menu.querySelectorAll('[role="menuitem"]')].every(item => item.querySelector('svg[aria-hidden="true"]')));
-    assert.deepEqual([...menu.querySelectorAll('button')].map(button => button.textContent), ['Select', 'Add alert', 'Create note', 'Show news', 'Show fundamentals', 'Show seasonality', 'Add to', 'Move to', 'Copy', 'Delete']);
+    assert.deepEqual([...menu.querySelectorAll('button')].map(button => button.textContent), ['Select', 'Add alert', 'Create note', 'Show news', 'Show fundamentals', 'Show seasonality', 'Compare assets', 'Add to', 'Move to', 'Copy', 'Delete']);
     assert.equal(document.querySelector('[aria-label="Dashboard actions"]'), null);
-    await click(keylessButton('Show seasonality', menu));
+    await click(keylessButton('Compare assets', menu));
+    const comparison = byLabel('Compare assets', grid);
+    const nrtx = [...comparison.querySelectorAll('button')].find(button => button.textContent === 'NRTX')!;
+    assert.equal(nrtx.getAttribute('aria-checked'), 'false');
+    await click(nrtx);
+    assert.equal(nrtx.getAttribute('aria-checked'), 'true');
+    assert.equal(byLabel('Price comparison, indexed to 100', grid).querySelectorAll('polyline').length, 2);
+    assert.deepEqual([...byLabel('Metrics comparison', grid).querySelectorAll('thead th')].map(cell => cell.textContent), ['Metric', 'ORBX', 'NRTX']);
+    await click(nrtx);
+    assert.equal(allByLabel('Metrics comparison', grid).length, 0);
+    await key(comparison, 'Escape');
+    await click(keylessButton('Show seasonality', await assetMenu()));
     const seasonality = byLabel('Seasonality for ORBX', grid);
     assert.match(seasonality.textContent!, /No seasonality data available for ORBX/);
     await key(seasonality, 'Escape');
@@ -1366,6 +1378,7 @@ describe('painéis de Markets', () => {
     await click(byLabel('Open pages and dashboards'));
     await openMarketsDashboard();
     const metrics = byLabel('Metrics', byLabel('Panels for Markets'));
+    await click(keylessButton('ORBX', byLabel('Watchlist assets')));
     const trigger = byLabel('Customize', metrics);
     assert.equal(trigger.textContent, '+');
     assert.equal(trigger.className, byLabel('Add column', byLabel('Panels for Markets')).className);
@@ -1470,6 +1483,7 @@ describe('painéis de Markets', () => {
     await click(byLabel('Open pages and dashboards'));
     await openMarketsDashboard();
     const metrics = () => byLabel('Metrics', byLabel('Panels for Markets'));
+    await click(keylessButton('ORBX', byLabel('Watchlist assets')));
     async function openWidgets() {
       const panel = metrics();
       await click(byLabel('Customize', panel));
@@ -1505,6 +1519,7 @@ describe('painéis de Markets', () => {
     await click(byLabel('Open pages and dashboards'));
     await openMarketsDashboard();
     const metrics = byLabel('Metrics', byLabel('Panels for Markets'));
+    await click(keylessButton('ORBX', byLabel('Watchlist assets')));
     await click(byLabel('Customize', metrics));
     const customize = byLabel('Customize Metrics', metrics);
     await enterValue(byLabel('Search metrics', customize), 'EPS Rating');
@@ -1541,7 +1556,7 @@ describe('painéis de Markets', () => {
     assert.equal(restored.querySelectorAll('dt[title="EPS Rating"]').length, 2);
   });
 
-  it('salva templates independentes e abre os 50 maiores do setor com opção de ver todos', async () => {
+  it('salva templates independentes e abre os 20 maiores do setor com opção de ver todos', async () => {
     const state: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
     const market = state.folders.find(folder => folder.name === 'Markets')!.dashboards[0].marketData!;
     market.companies = { ORBX: { sector: 'Industrials', ceo: 'Test executive', websites: ['https://example.com'],
@@ -1560,9 +1575,10 @@ describe('painéis de Markets', () => {
     await click(add);
     await click(keylessButton('Sector', grid));
     await click(keylessButton('Industrials', table));
-    assert.equal(table.querySelectorAll('tbody tr').length, 50);
+    assert.equal(table.querySelectorAll('tbody tr').length, 20);
     assert.equal(table.querySelector('tbody th')?.textContent, 'TEST50');
-    await click(keylessButton('Show all', grid));
+    await click(keylessButton('Top 20', grid));
+    assert.ok(keylessButton('All', grid.querySelector('.market-company-group')!));
     assert.equal(table.querySelectorAll('tbody tr').length, 51);
     await click(keylessButton('Lot of Charts', grid.querySelector('.market-company-group')!));
     assert.ok(byLabel('Chart for TEST50', grid));
@@ -1614,7 +1630,7 @@ describe('painéis de Markets', () => {
 
     await click(keylessButton('ORBX', grid));
     assert.equal(byLabel('Metrics', grid).querySelector('footer'), null);
-    assert.match(byLabel('Chart', grid).textContent!, /ORBX · Chart coming soon/);
+    assert.match(byLabel('Chart', grid).textContent!, /ORBX/);
     const notesPanel = byLabel('Notes', grid);
     await click(byLabel('Search notes', notesPanel));
     const noteSearch = byLabel('Note title search', notesPanel);
@@ -2284,6 +2300,16 @@ describe('painéis de Markets', () => {
     }
 
     assert.deepEqual(order(notes), ['Tale of tape', 'Checklist', 'Research', 'Market recap']);
+    const colorPicker = byLabel('Color for Research', notes);
+    await click(colorPicker);
+    await click(byLabel('Red', byLabel('Folder colors', notes)));
+    assert.equal(colorPicker.getAttribute('data-flag'), 'red');
+    assert.equal(colorPicker.nextElementSibling?.hasAttribute('data-flag'), false);
+    await click(colorPicker);
+    const folderPalette = byLabel('Folder colors', notes);
+    await click(keylessButton('Apply color to title', folderPalette));
+    assert.equal(colorPicker.parentElement?.querySelector('.market-note-folder-link')?.getAttribute('data-flag'), 'red');
+    await key(folderPalette, 'Escape');
     const folderPin = byLabel('Pin folder Research', notes);
     const folder = folderPin.closest('.market-note-row')!;
     const checklist = byLabel('Note options Checklist', notes).closest('.market-note-row')!;

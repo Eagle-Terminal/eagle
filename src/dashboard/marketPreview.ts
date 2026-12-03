@@ -1,5 +1,6 @@
 import { DEFAULT_MARKET } from './marketData.ts';
 import type { CompanyData, MarketData } from './marketData.ts';
+import { fundamentalColumns } from './marketHistory.ts';
 
 // Test fixtures for the preview branch.
 type SampleStock = {
@@ -31,7 +32,7 @@ const profiles: Record<string, [string, string, string]> = {
   VELX: ['The company started by automating assembly lines and now develops robots for factories and logistics centers.', 'Pedro Lopes leads industrial robotics.', 'Nexo Automation and Rota Nova collaborate on logistics projects.'],
 };
 
-export const previewQuarters = [
+const previewQuarters = [
   { period: 'Q1 2025', epsChange: 16.8, salesChange: 15.4 },
   { period: 'Q2 2025', epsChange: 18.9, salesChange: 10.4 },
   { period: 'Q3 2025', epsChange: 11.5, salesChange: 10 },
@@ -71,23 +72,45 @@ const watchMetrics: NonNullable<MarketData['watchMetrics']> = Object.fromEntries
   ADR_VS_LOD: 0.94, ATR21E: 1.12, ATR50S: 1.06,
 }]));
 
+const fundamentals = Object.fromEntries(demoStocks.map(stock => [stock.symbol,
+  Object.fromEntries(previewFundamentals(stock).flatMap((column, group) =>
+    column.map((value, index) => [fundamentalColumns[group][index], value]))),
+]));
+const year = new Date().getFullYear() - 1;
+const financialResults = Object.fromEntries(demoStocks.map(stock => {
+  const results = (count: number, factor: number) => ({
+    eps: (stock.rating / 30 - count * 0.16) * factor,
+    sales: (4.5 - count * 0.18) * factor,
+  });
+  return [stock.symbol, {
+    quarter: previewQuarters.map((period, index) => ({ ...period, ...results(index, 1) })),
+    annual: Array.from({ length: 7 }, (_, index) => ({ period: String(year - index), ...results(index, 4), epsChange: 13 - index, salesChange: 9 - index })),
+  }];
+}));
+const priceHistory = Object.fromEntries(demoStocks.map((stock, index) => [stock.symbol,
+  Object.fromEntries(Array.from({ length: 24 }, (_, day) => [
+    `2026-10-${String(day + 1).padStart(2, '0')}`,
+    stock.price * (0.9 + day / 250 + Math.sin(day / (2 + index) + index) * 0.065),
+  ])),
+]));
+
 export const PREVIEW_MARKET: MarketData = {
   ...DEFAULT_MARKET,
   lists: DEFAULT_MARKET.lists.map(list => list.id === 'favorites' ? { ...list, symbols: ['ORBX', 'NRTX'] } : list),
   companies,
   watchMetrics,
+  fundamentals,
+  financialResults,
+  priceHistory,
 };
 
 export function withPreviewData(data: MarketData) {
-  if (data.companies && data.watchMetrics) return data;
-  return { ...data, companies: data.companies ?? companies, watchMetrics: data.watchMetrics ?? watchMetrics };
+  if (data.companies && data.watchMetrics && data.fundamentals && data.financialResults && data.priceHistory) return data;
+  return { ...data, companies: data.companies ?? companies, watchMetrics: data.watchMetrics ?? watchMetrics,
+    fundamentals: data.fundamentals ?? fundamentals, financialResults: data.financialResults ?? financialResults, priceHistory: data.priceHistory ?? priceHistory };
 }
 
-export function previewStock(symbol: string | null) {
-  return demoStocks.find(stock => stock.symbol === symbol);
-}
-
-export function previewFundamentals(stock: SampleStock) {
+function previewFundamentals(stock: SampleStock) {
   return [
     [stock.rating, stock.rating - 4, stock.rating + 3, stock.rating - 6, stock.rating - 8, stock.rating + 1, 'B', 'A',
       '1,14', '0,8', '1,2', '1,5%', '—', '52 M', '3,2%'],

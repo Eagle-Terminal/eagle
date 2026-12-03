@@ -35,7 +35,7 @@ export type MarketNote = Pin & {
   title: string; text: string; sheet?: Record<string, string>; html?: string; rightText?: string; rightHtml?: string; favorite?: boolean; folderId?: string;
   createdOn?: string; updatedOn?: string; manualDate?: true; dividerBefore?: boolean; dividerAfter?: boolean; flag?: WatchFlag; twoColumns?: boolean; ticker?: string;
 };
-export type NoteFolder = Pin & { id: string; name: string; parentId?: string; favorite?: boolean; color?: WatchFlag };
+export type NoteFolder = Pin & { id: string; name: string; parentId?: string; favorite?: boolean; color?: WatchFlag; colorTitle?: boolean };
 export type NoteItemKey = `note:${string}` | `folder:${string}`;
 export type NoteBook = { entries: Record<string, MarketNote>; folders: NoteFolder[]; order?: NoteItemKey[] };
 
@@ -103,7 +103,7 @@ export function validNoteBook(value: unknown, validDate: (date: string) => boole
     folder.name.trim().length > 0 && folder.name.length <= 80 &&
     (folder.favorite === undefined || typeof folder.favorite === 'boolean') &&
     validPinOrder(folder) && (folder.pinned === undefined || typeof folder.pinned === 'boolean') &&
-    (folder.color === undefined || validFlag(folder.color)) &&
+    (folder.color === undefined || validFlag(folder.color)) && (folder.colorTitle === undefined || typeof folder.colorTitle === 'boolean') &&
     (folder.parentId === undefined || typeof folder.parentId === 'string'))) return false;
   const folderIds = new Set(folders.map(folder => folder.id));
   const validOrder = order === undefined || Array.isArray(order) && order.every(key => typeof key === 'string' &&

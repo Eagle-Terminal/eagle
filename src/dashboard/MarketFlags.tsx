@@ -15,7 +15,10 @@ export function FolderIcon() {
   return <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M1.5 4h5l1.5 2h6.5v7h-13z" /></svg>;
 }
 
-export function FolderColor({ name, color, onChange }: { name: string; color?: WatchFlag; onChange: (color?: WatchFlag) => void }) {
+export function FolderColor({ name, color, onChange, colorTitle, onColorTitle }: {
+  name: string; color?: WatchFlag; onChange: (color?: WatchFlag) => void;
+  colorTitle?: boolean; onColorTitle?: (value: boolean) => void;
+}) {
   const [anchor, setAnchor] = useState<HTMLButtonElement>();
   return <>
     <button type="button" className="folder-color-button" aria-label={'Color for ' + name} title={'Color for ' + name}
@@ -24,6 +27,8 @@ export function FolderColor({ name, color, onChange }: { name: string; color?: W
       }}><FolderIcon /></button>
     {anchor && <ActionMenu anchor={anchor} label="Folder colors" onClose={() => setAnchor(undefined)}>
       <FlagPalette icon={FolderIcon} value={color} onSelect={value => { onChange(value); setAnchor(undefined); }} />
+      {onColorTitle && <button type="button" role="menuitemcheckbox" tabIndex={-1} aria-checked={colorTitle === true}
+        onClick={() => onColorTitle(!colorTitle)}>Apply color to title</button>}
       {color && <button type="button" role="menuitem" onClick={() => { onChange(); setAnchor(undefined); }}>Clear color</button>}
     </ActionMenu>}
   </>;

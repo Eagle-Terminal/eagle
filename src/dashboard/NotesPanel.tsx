@@ -223,8 +223,9 @@ export function NotesPanel({ data, symbol, selectSymbol, update, draftId }: {
     return <div key={key} className="market-note-row market-note-folder-row"
       style={depth ? { paddingInlineStart: 9 * depth } : undefined} {...rowMenu('folder', item.id)} {...drag.drag('folder', item.id)} {...dropOnRow('folder', item.id)}>
       {selection.active && <SelectItem label={item.name} checked={selection.ids.has(key)} onChange={() => selection.toggle(key)} />}
-      <FolderColor name={item.name} color={item.color} onChange={color => void changeFolder(item.id, { color })} />
-      <button type="button" className="market-note-link market-note-folder-link" data-flag={item.color} onClick={() => selection.active ? selection.toggle(key) : setFolder(item.id)}><span>{item.name}</span></button>
+      <FolderColor name={item.name} color={item.color} colorTitle={item.colorTitle}
+        onChange={color => void changeFolder(item.id, { color })} onColorTitle={colorTitle => void changeFolder(item.id, { colorTitle })} />
+      <button type="button" className="market-note-link market-note-folder-link" data-flag={item.colorTitle ? item.color : undefined} onClick={() => selection.active ? selection.toggle(key) : setFolder(item.id)}><span>{item.name}</span></button>
       <button type="button" className="pin-button" aria-label={'Pin folder ' + item.name} aria-pressed={Boolean(item.pinned)}
         onClick={() => void pinItem('folder', item.id)}><PinIcon /></button>
       {options('folder', item.id, item.name)}

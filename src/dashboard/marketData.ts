@@ -1,3 +1,5 @@
+import { validMarketHistory } from './marketHistory.ts';
+import type { MarketHistory } from './marketHistory.ts';
 import { validPinOrder } from '../pinOrder.ts';
 import type { Pin } from '../pinOrder.ts';
 import type { WatchCharts } from './watchChartSettings.ts';
@@ -102,7 +104,7 @@ export type WatchList = Pin & { charts?: WatchCharts; view?: 'charts' | 'columns
 export const MAX_COLUMN_TEMPLATES = 50;
 export type ColumnTemplate = { name: string; columns: WatchColumn[]; favorite?: boolean };
 
-export type MarketData = MetricsPreferences & {
+export type MarketData = MarketHistory & MetricsPreferences & {
   metricsCompanyProfile?: MetricsCompanyProfile;
   metricsProfiles?: MetricsProfile[];
   activeMetricsProfile?: string;
@@ -269,7 +271,7 @@ export function validMarketData(value: unknown): value is MarketData {
   const folderIds = new Set(folders.map(folder => folder.id));
   if (folderIds.size !== folders.length || folders.some(folder => folder.parentId !== undefined &&
     (!folderIds.has(folder.parentId) || watchFolderPath(folders, folder.parentId).some(parent => parent.id === folder.id)))) return false;
-  return Array.isArray(lists) && lists.every(list =>
+  return validMarketHistory(value as MarketData, validSymbols, validTicker, validWatchDate) && Array.isArray(lists) && lists.every(list =>
     validItem(list) && (list.folderId === null || folderIds.has(list.folderId)) &&
     (list.view === undefined || list.view === 'charts' || list.view === 'columns') &&
     (list.charts === undefined || validWatchCharts(list.charts)) && validWatchScreen(list.screen) && (list.favorite === undefined || typeof list.favorite === 'boolean') &&

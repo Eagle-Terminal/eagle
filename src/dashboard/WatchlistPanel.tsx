@@ -71,7 +71,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
   const screenedView = Boolean(groupView || screener || !historical && list?.screen);
   const datedSymbols = historical ? list?.history?.[date] : undefined;
   const grouped = groupView ? companyGroupSymbols(data, groupView.column, groupView.name) : [];
-  const candidates = groupView ? (groupView.all ? grouped : grouped.slice(0, 50)) : historical ? datedSymbols ?? [] :
+  const candidates = groupView ? (groupView.all ? grouped : grouped.slice(0, 20)) : historical ? datedSymbols ?? [] :
     screener ? watchSymbolsFor(data, screener) : list ? watchSymbolsFor(data, { kind: 'list', id: list.id }) : [];
   const tickers = [...new Set(tickerText.toUpperCase().split(/[,;\s]+/).filter(Boolean))];
   const invalidTicker = tickers.find(value => !validTicker(value));
@@ -516,8 +516,9 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
       {groupView && <div className="market-tools market-company-group">
         <button className="market-compact-button" type="button" aria-label="Back to watchlist" onClick={() => { setGroupView(null); setAssetQuery(''); }}><WatchArrow direction="left" /></button>
         <strong>{groupView.name}</strong>
+        <button type="button" aria-pressed={groupView.all} title={groupView.all ? 'Show top 20' : 'Show all'}
+          onClick={() => setGroupView({ ...groupView, all: !groupView.all })}>{groupView.all ? 'All' : 'Top 20'}</button>
         <button type="button" onClick={() => setGroupView({ ...groupView, charts: !showCharts })}>{showCharts ? 'Columns' : 'Lot of Charts'}</button>
-        <button type="button" aria-pressed={groupView.all} onClick={() => setGroupView({ ...groupView, all: !groupView.all })}>{groupView.all ? 'Show top 50' : 'Show all'}</button>
       </div>}
       <WatchSearch label={showCharts ? 'Search watchlists, sectors and themes' : 'Search assets'} value={assetQuery} onChange={setAssetQuery} results={assetResults}
         filters={showCharts || groupView ? undefined : <div className="market-search-scopes" role="group" aria-label="Search scope">

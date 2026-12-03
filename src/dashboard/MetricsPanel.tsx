@@ -6,7 +6,8 @@ import { ActionMenu, contextMenuHandlers } from '../ActionMenu.tsx';
 import type { MenuAnchor } from '../ActionMenu.tsx';
 import type { CSSProperties } from 'react';
 import type { CompanyData, MarketData, UpdateMarket } from './marketData.ts';
-import { previewFundamentals, previewQuarters, previewStock } from './marketPreview.ts';
+import { comparedSymbols, fundamentalColumns as metrics } from './marketHistory.ts';
+import type { FinancialResult } from './marketHistory.ts';
 import { filterMetricGroups, METRIC_GROUPS, MetricGroup } from './MetricGroups.tsx';
 import { MetricsProfiles } from './MetricsProfiles.tsx';
 import { activeMetricResultTables, activeMetricsTemplate, changeMetricsPreferences, isMetricResultTable,
@@ -15,12 +16,6 @@ import type { CompanyProfileTab, MetricResultTable, MetricsCompanyProfile, Metri
 import { PickerHeader } from './PickerHeader.tsx';
 import { normalizeSearch } from './SearchField.tsx';
 
-const metrics = [
-  ['Composite Rating', 'EPS Rating', 'RS Rating', '3 Month RS', '6 Month RS', 'Group RS Rating', 'Acc/Dis Rating', 'SMR Rating',
-    'U/D Vol Ratio', 'Alpha', 'Beta', 'Dividend Yield', 'Ex-Div Date', 'Shares in Float', 'Short Interest Float'],
-  ['EPS Growth Rate', 'Earnings Surprise', 'Earnings Stability', 'Sales Growth Rate', 'PreTax Margin', 'Return on Equity',
-    'Cash Flow', 'Debt', 'R&D', 'P/E', 'Forward P/E', 'Price Sales', 'Mutual Fund %', 'Short Interest'],
-];
 const resultTableNames = { 'Quarterly results': 'Quarter', 'Annual results': 'Annual' } as const;
 const instanceLabel = (id: string) => id.startsWith('metric:') ? id.slice(7, id.lastIndexOf(':')) : id;
 
@@ -85,14 +80,14 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
   const search = normalizeSearch(query);
   const [resultsOpen, setResultsOpen] = useState(false);
   const [metricMenu, setMetricMenu] = useState<(MenuAnchor<HTMLDivElement> & { id: string })>();
-  const stock = previewStock(symbol);
-  const values = stock ? previewFundamentals(stock) : undefined;
-  const metricValues = new Map(metrics.flatMap((column, side) => column.map((label, index) => [label, values?.[side][index]] as const)));
+  const metricValues = symbol ? data.fundamentals?.[symbol] : undefined;
+  const comparisons = symbol ? comparedSymbols(symbol, data) : [];
+  const results = symbol ? data.financialResults?.[symbol] : undefined;
   const layout = savedLayout({ metricLayout });
   const visibleLayout = layout.map(column => column.filter(id => !hiddenFundamentals.includes(instanceLabel(id))));
   const canAddColumn = !!drag.source && layout.length < METRIC_COLUMN_LIMIT;
   const displayedColumns = canAddColumn ? [...visibleLayout, []] : visibleLayout;
-  const showMetrics = Boolean(drag.source) || visibleLayout.some(column => column.length > 0);
+  const showMetrics = Boolean(symbol) && (Boolean(drag.source) || visibleLayout.some(column => column.length > 0));
   const acceptsSeparator = ({ kind, id }: NonNullable<typeof drag.source>) => kind === 'column' && id.startsWith('separator:');
   const draggingSeparator = drag.source !== null && acceptsSeparator(drag.source);
 
@@ -187,7 +182,7 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
           setOptions(undefined);
           setCustomize(customize ? null : { anchor, maxHeight: Math.max(36, Math.round(panelHeight / 2)) });
         }}>+</button>
-      {profileWidget.visible && <CompanyProfile key={symbol} symbol={symbol} company={company} tabs={profileTabs} />}
+      {symbol && profileWidget.visible && <CompanyProfile key={symbol} symbol={symbol} company={company} tabs={profileTabs} />}
     </div>
     {customize && <ActionMenu anchor={customize.anchor} maxHeight={customize.maxHeight} label="Customize Metrics" onClose={() => setCustomize(null)}
       pinnedHeader={<PickerHeader searchLabel="Search metrics" query={query} onSearch={setQuery}
@@ -262,8 +257,8 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
         </MetricGroup>;
       })}
     </ActionMenu>}
-    {resultTables.includes('Quarterly results') && <ResultsTable table="Quarterly results" stock={stock} />}
-    {resultTables.length === 2 && (draggingSeparator || metricResultSeparators.length > 0) &&
+    {symbol && resultTables.includes('Quarterly results') && <ResultsTable table="Quarterly results" results={results?.quarter} />}
+    {symbol && resultTables.length === 2 && (draggingSeparator || metricResultSeparators.length > 0) &&
       <div className="metric-result-divider" role="group" aria-label="Between results tables"
         {...drag.drop('between-results', source => acceptsSeparator(source) && !metricResultSeparators.includes(source.id),
           source => moveBetweenResults(source.id))}>
@@ -272,7 +267,7 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
         </div>)}
         {draggingSeparator && !metricResultSeparators.length && <span className="metric-drop-target">Drop separator here</span>}
       </div>}
-    {resultTables.includes('Annual results') && <ResultsTable table="Annual results" stock={stock} />}
+    {symbol && resultTables.includes('Annual results') && <ResultsTable table="Annual results" results={results?.annual} />}
     {showMetrics && <>
       {resultTables.length > 0 && <hr className="metric-divider" />}
       <div className="market-metrics-scroll">
@@ -288,7 +283,7 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
                 {...drag.drop(id, source => source.kind === 'column' && source.id !== id,
                   (source, position) => moveMetric(source.id, side, id, position === 'after'))}>
                 {divider ? renderSeparator(id, side, side === layout.length - 1)
-                  : <><dt title={label}>{label}</dt><dd>{metricValues.get(label) ?? '—'}</dd></>}
+                  : <><dt title={label}>{label}</dt><dd>{metricValues?.[label] ?? '—'}</dd></>}
               </div>;
             })}
             {drag.source && !column.length && <span className="metric-drop-target">Drop metric here</span>}
@@ -296,6 +291,14 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
         </div>
       </div>
     </>}
+    {comparisons.length > 1 && <div className="market-metrics-scroll">
+      <table className="metrics-comparison" aria-label="Metrics comparison">
+        <thead><tr><th scope="col">Metric</th>{comparisons.map(ticker => <th scope="col" key={ticker}>{ticker}</th>)}</tr></thead>
+        <tbody>{[...new Set(visibleLayout.flat().filter(id => !id.startsWith('separator:')).map(instanceLabel))].map(label =>
+          <tr key={label}><th scope="row">{label}</th>{comparisons.map(ticker =>
+            <td key={ticker}>{data.fundamentals?.[ticker]?.[label] ?? '—'}</td>)}</tr>)}</tbody>
+      </table>
+    </div>}
     {metricMenu && <ActionMenu {...metricMenu} label="Metric actions" onClose={() => setMetricMenu(undefined)}>
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
         removeMetric(metricMenu.id);
@@ -305,23 +308,21 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
   </div>;
 }
 
-function ResultsTable({ table, stock }: { table: MetricResultTable; stock: ReturnType<typeof previewStock> }) {
+function ResultsTable({ table, results }: { table: MetricResultTable; results?: FinancialResult[] }) {
   const annual = table === 'Annual results';
   const lastYear = new Date().getFullYear() - 1;
-  const rows = annual
-    ? Array.from({ length: 7 }, (_, index) => ({ period: String(lastYear - index), epsChange: 13 - index, salesChange: 9 - index }))
-    : previewQuarters;
-  const factor = annual ? 4 : 1;
+  const limit = annual ? 7 : 9;
   return <table className="market-quarterly" aria-label={table}>
     <thead><tr>{[annual ? 'Year' : 'Quarter', 'EPS', '% Chg', 'Sales (B)', '% Chg'].map((label, index) => <th key={index} scope="col">{label}</th>)}</tr></thead>
-    <tbody>{rows.map(({ period, epsChange, salesChange, ...result }, index) => {
-      const estimated = 'estimated' in result && result.estimated === true;
-      return <tr key={period} data-estimated={estimated || undefined}>
-        <td>{stock || annual ? period : '—'}{estimated && <> <abbr title="Estimate">E</abbr></>}</td>
-        <td>{stock ? number.format((stock.rating / 30 - index * 0.16) * factor) : '—'}</td>
-        <GrowthCell change={stock ? epsChange : undefined} />
-        <td>{stock ? number.format((4.5 - index * 0.18) * factor) : '—'}</td>
-        <GrowthCell change={stock ? salesChange : undefined} />
+    <tbody>{Array.from({ length: limit }, (_, index) => {
+      const row = results?.[index];
+      const estimate = row?.estimated ?? (!annual && index >= 7);
+      return <tr key={index} data-estimated={estimate || undefined}>
+        <td>{row?.period ?? (annual ? String(lastYear - index) : '—')}{estimate && <> <abbr title="Estimate">E</abbr></>}</td>
+        <td>{row?.eps === undefined ? '—' : number.format(row.eps)}</td>
+        <GrowthCell change={row?.epsChange} />
+        <td>{row?.sales === undefined ? '—' : number.format(row.sales)}</td>
+        <GrowthCell change={row?.salesChange} />
       </tr>;
     })}</tbody>
   </table>;
@@ -360,7 +361,6 @@ function CompanyProfile({ symbol, company, tabs }: { symbol: string | null; comp
         <div key={date}><dt><time dateTime={date}>{date}</time></dt><dd>{count.toLocaleString('en-US')}</dd></div>)}</dl>
         : <p>{symbol ? 'No fund history available.' : unavailable}</p>)}
       {tab === 'Partnerships' && <p>{company?.partnerships || unavailable}</p>}
-      {previewStock(symbol) && <small>{symbol} · Sample data</small>}
     </div>}
   </div>;
 }

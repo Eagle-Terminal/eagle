@@ -9,7 +9,7 @@ import { WatchActionIcon } from './WatchActionIcon.tsx';
 import type { MarketData, UpdateMarket, WatchList } from './marketData.ts';
 
 export type AssetMenuRequest = Omit<MenuAnchor, 'anchor'> & { id: string; anchor: HTMLElement; symbol: string };
-type Mode = 'menu' | 'add' | 'move' | 'delete' | 'alert' | 'note' | 'news' | 'fundamentals' | 'seasonality';
+type Mode = 'menu' | 'compare' | 'add' | 'move' | 'delete' | 'alert' | 'note' | 'news' | 'fundamentals' | 'seasonality';
 const dialogs = { delete: 'Delete asset', alert: 'Add alert', note: 'Create note', news: 'News', fundamentals: 'Fundamentals', seasonality: 'Seasonality' };
 const canEdit = (item: WatchList | undefined): item is WatchList => !!item && !item.flag && !item.screen;
 
@@ -25,7 +25,9 @@ export function AssetContextMenu({ request, data, list, editableSource, update, 
   const { symbol, anchor, point } = request;
   const sourceId = editableSource && canEdit(list) && list.symbols.includes(symbol) ? list.id : undefined;
   const destinations = data.lists.filter(item => item.id !== sourceId && canEdit(item));
-  const dialog = mode !== 'menu' && mode !== 'add' && mode !== 'move';
+  const dialog = mode !== 'menu' && mode !== 'add' && mode !== 'move' && mode !== 'compare';
+  const comparison = new Set(data.comparisonSymbols);
+  const candidates = [...new Set([symbol, ...(list?.symbols ?? []), ...comparison])].filter(ticker => ticker !== (data.symbol ?? symbol));
 
   function transfer(destinationId?: string) {
     const remove = mode === 'move' || mode === 'delete';
@@ -55,7 +57,7 @@ export function AssetContextMenu({ request, data, list, editableSource, update, 
   }
 
   return <ActionMenu key={mode} anchor={anchor} point={point} dialog={dialog} label={dialog ? dialogs[mode] + ' for ' + symbol :
-    mode === 'menu' ? 'Actions for ' + symbol : mode === 'add' ? 'Add to watchlist' : 'Move to watchlist'} onClose={onClose}>
+    mode === 'menu' ? 'Actions for ' + symbol : mode === 'compare' ? 'Compare assets' : mode === 'add' ? 'Add to watchlist' : 'Move to watchlist'} onClose={onClose}>
     {mode === 'menu' && <>
       <button type="button" role="menuitem" tabIndex={-1} onClick={onSelect}><WatchActionIcon kind="select" />Select</button>
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMode('alert')}><WatchActionIcon kind="alert" />Add alert</button>
@@ -66,12 +68,28 @@ export function AssetContextMenu({ request, data, list, editableSource, update, 
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMode('news')}><WatchActionIcon kind="news" />Show news</button>
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => { selectSymbol(symbol); setMode('fundamentals'); }}><WatchActionIcon kind="fundamentals" />Show fundamentals</button>
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMode('seasonality')}><WatchActionIcon kind="seasonality" />Show seasonality</button>
+      <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="menu" onClick={() => setMode('compare')}>
+        <WatchActionIcon kind="charts" />Compare assets
+      </button>
       <hr className="action-menu-divider" />
       <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="menu" disabled={!destinations.length} onClick={() => setMode('add')}><WatchActionIcon kind="add" />Add to</button>
       <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="menu" disabled={!sourceId || !destinations.length} onClick={() => setMode('move')}><WatchActionIcon kind="move" />Move to</button>
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => void copyTicker()}><WatchActionIcon kind="copy" />Copy</button>
       <button type="button" role="menuitem" tabIndex={-1} disabled={!sourceId} className="menu-remove" onClick={() => setMode('delete')}><WatchActionIcon kind="delete" />Delete</button>
       {status && <p className="empty-list" role="status">{status}</p>}
+    </>}
+    {mode === 'compare' && <>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMode('menu')}>Back</button>
+      {candidates.map(ticker => <button key={ticker} type="button" role="menuitemcheckbox" tabIndex={-1}
+        aria-checked={comparison.has(ticker)} onClick={() => {
+          void update(current => {
+            const saved = current.comparisonSymbols ?? [];
+            return { ...current, symbol: current.symbol ?? symbol,
+              comparisonSymbols: saved.includes(ticker) ? saved.filter(item => item !== ticker) : [...saved, ticker] };
+          });
+        }}>{ticker}<span className="compare-check" data-checked={comparison.has(ticker)} aria-hidden="true">
+          {comparison.has(ticker) ? '✓' : ''}
+        </span></button>)}
     </>}
     {(mode === 'add' || mode === 'move') && <>
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMode('menu')}>Back</button>
