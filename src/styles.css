@@ -136,6 +136,10 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .chart-panel-legend button:is(:hover, [aria-expanded='true']) { border-color: #3a3020; background: #18140d; }
 .chart-panel-canvas { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 .chart-panel-canvas:focus-visible { box-shadow: inset 0 0 0 1px var(--gold); }
+.chart-panel[data-choosing-range] .chart-panel-canvas { cursor: crosshair !important; }
+.chart-range-prompt { position: absolute; z-index: 4; left: 50%; top: 8px; transform: translateX(-50%); display: flex;
+  align-items: center; gap: 8px; padding: 4px 7px; color: var(--gold); background: #101010; border: 1px solid #453c2c; font-size: 11px; }
+.chart-range-prompt button { color: var(--text); background: none; border: 1px solid #39332a; }
 .grid-panel-placeholder { display: grid; place-items: center; height: 100%; margin: 0; padding: 6px; color: var(--muted); text-align: center; overflow-wrap: anywhere; font-size: 11px; }
 
 /* Markets panels */
@@ -661,7 +665,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .chart-template-create input { flex: 1; min-width: 0; }
 .action-menu .chart-template-create button { width: auto; color: var(--gold); }
 .chart-text-form textarea { display: block; width: 100%; min-height: 68px; margin: 6px 0; }
-.action-menu:has(.chart-study-settings) { width: min(390px, calc(100vw - 16px)); }
+.action-menu:has(.indicator-settings-head) { width: min(390px, calc(100vw - 16px)); }
 .chart-study-settings nav { margin: 4px 0; }
 .chart-average-editor { border: 1px solid #252525; min-width: 0; margin: 7px 0; padding: 3px 6px 6px; }
 .chart-average-editor legend { color: var(--gold); padding: 0 3px; }

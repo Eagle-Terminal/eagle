@@ -23,7 +23,7 @@ import { isIntraday } from './timeframes.ts';
 import { engineSeriesType, isBarChart, isCandleChart, priceData } from './priceSeries.ts';
 import { kmaSeries, updateRsSeries } from './studies.ts';
 import type { RsSeries } from './studies.ts';
-import { technicalDefinition } from './technicalCatalog.ts';
+import { seriesOverlayHasLayer, technicalDefinition } from './technicalCatalog.ts';
 import { calculateTechnical, resolveStudyFills, updateStudyLines } from './technicalStudies.ts';
 import type { StudyOutput, StudyReadout } from './technicalStudies.ts';
 
@@ -301,6 +301,8 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
       current.technical.delete(id);
     }
     const overlays: StudyOutput[] = [];
+    const visibleProfiles: typeof indicators = [];
+    const profileReadouts = new Map<string, StudyReadout | undefined>();
     const priceFills: ReturnType<typeof resolveStudyFills> = [];
     for (const indicator of indicators) {
       const definition = technicalDefinition(indicator.kind);
@@ -308,15 +310,21 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
       let study = current.technical.get(indicator.id);
       if (!study) {
         const pane = definition.placement === 'price' ? current.pane : chart.addPane({
-          ratio: 1.15, minHeight: 0.1, format: indicator.kind === 'evol' ? 'volume' : 'price',
+          ratio: 1.15, minHeight: 0.1, format: ['evol', 'obv', 'chaikin'].includes(indicator.kind) ? 'volume' : 'price',
         });
         study = { pane, lines: new Map() };
         current.technical.set(indicator.id, study);
       }
+      if (indicator.kind === 'visibleProfile') {
+        visibleProfiles.push(indicator);
+        study.readout = index => profileReadouts.get(indicator.id)?.(index) ?? [];
+        continue;
+      }
       const output = calculateTechnical(indicator, bars, timeframe, daily, extended);
       study.readout = output.readout;
       updateStudyLines(study.pane, study.lines, output.lines.map(line => ({
-        ...line, options: { ...line.options, ...studyLineOptions(indicator, line.options.lineStyle) },
+        ...line, options: { ...line.options, ...studyLineOptions(indicator, line.options.lineStyle),
+          ...(definition.placement === 'price' && seriesOverlayHasLayer(indicator.kind) && { behindPrice: indicator.behindPrice }) },
       })));
       const fills = resolveStudyFills(study.lines, output.fills);
       if (study.pane === current.pane) {
@@ -333,10 +341,20 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
     }
     current.pane.setFills(priceFills);
     current.pane.setBands(overlays.flatMap(output => output.bands));
-    current.pane.setPriceBoxes(overlays.flatMap(output => output.boxes));
     current.pane.setTables(overlays.flatMap(output => output.tables));
     current.pane.setTexts(overlays.flatMap(output => output.texts));
-    current.pane.setSegments(overlays.flatMap(output => output.segments));
+    const priceBoxes = overlays.flatMap(output => output.boxes);
+    const segments = overlays.flatMap(output => output.segments);
+    const refreshProfiles = (range: { from: number; to: number }) => {
+      const rendered = visibleProfiles.map(indicator => {
+        const output = calculateTechnical(indicator, bars, timeframe, daily, extended, range);
+        profileReadouts.set(indicator.id, output.readout);
+        return output;
+      });
+      current.pane.setPriceBoxes([...priceBoxes, ...rendered.flatMap(output => output.boxes)]);
+      current.pane.setSegments([...segments, ...rendered.flatMap(output => output.segments)]);
+    };
+    refreshProfiles(chart.visibleRange());
     current.price?.setMarkers(overlays.flatMap(output => output.markers));
     const coloring = overlays.flatMap(output => output.barColors ? [output.barColors] : []);
     if (current.price && (coloring.length || current.hasStudyBarColors)) {
@@ -346,6 +364,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
       current.price.setData(data);
       current.hasStudyBarColors = coloring.length > 0;
     }
+    if (visibleProfiles.length) return chart.on('range', refreshProfiles);
   }, [chart, bars, daily, indicators, timeframe, extended, prices]);
 
   useEffect(() => {
@@ -385,6 +404,11 @@ function ChartDataLine({ chart, bars, dailyBars, timeframe, appearance, indicato
   selectedId?: string; open: (anchor: HTMLButtonElement, id: string) => void;
 }) {
   const [index, setIndex] = useState<number | null>(null);
+  const [, refreshProfiles] = useState(0);
+  const hasVisibleProfile = indicators.some(item => item.kind === 'visibleProfile' && indicatorVisible(item, timeframe));
+  useEffect(() => {
+    if (hasVisibleProfile) return chart?.on('range', () => refreshProfiles(version => version + 1));
+  }, [chart, hasVisibleProfile]);
   useEffect(() => {
     setIndex(null);
     return chart?.on('crosshair', event => setIndex(event.index));
@@ -408,7 +432,8 @@ function ChartDataLine({ chart, bars, dailyBars, timeframe, appearance, indicato
     const showValues = indicatorShowsLegendValues(indicator);
     const source = shown && (showValues || outputs?.dataBox) ? seriesByStudy.get(indicator.id) : undefined;
     const format = (value: number) => outputs?.precision !== undefined && outputs.precision >= 0 ? value.toFixed(outputs.precision) :
-      indicator.kind === 'volume' || indicator.kind === 'evol' ? volumeFormat.format(value) : value.toFixed(2);
+      ['volume', 'evol', 'obv', 'chaikin'].includes(indicator.kind) ? volumeFormat.format(value) :
+        indicator.kind === 'baseCount' ? String(value) : value.toFixed(2);
     const readout = source?.readout ? source.readout(current).filter(({ value }) => Number.isFinite(value))
       .map(({ label, value, suffix }) => `${label ? label + ' ' : ''}${format(value)}${suffix ?? ''}`).join(' / ') :
       source?.series.filter(item => item.options.visible).map(item => item.valueAt(current)).filter(Number.isFinite).map(format).join(' / ');
@@ -478,6 +503,7 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
 }) {
   const [chart, setChart] = useState<Chart | null>(null);
   const [menu, setMenu] = useState<OpenMenu>();
+  const [rangeSelection, setRangeSelection] = useState<{ id: string; first?: number }>();
   const toolbar = useRef<HTMLDivElement>(null);
   const capacity = useShortcutCapacity(toolbar);
   const dailyBars = useMemo(() => demoBars(symbol ?? 'DEMO'), [symbol]);
@@ -487,6 +513,40 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
   const extended = settings.appearance.advanced?.session === 'Extended';
   const bars = useMemo(() => barsForTimeframe(dailyBars, settings.timeframe, extended), [dailyBars, settings.timeframe, extended]);
   const studySeries = useChartSeries(chart, activeSettings, bars, dailyBars, symbol ?? 'DEMO');
+  useEffect(() => { setRangeSelection(undefined); }, [bars]);
+  useEffect(() => {
+    if (!chart || !rangeSelection) return;
+    const element = chart.el;
+    const choose = (event: PointerEvent) => {
+      if (event.button !== 0) return;
+      const index = chart.barAtClientPoint(event.clientX, event.clientY);
+      if (index === null || !bars[index]) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const time = bars[index].time;
+      if (rangeSelection.first === undefined) {
+        setRangeSelection({ id: rangeSelection.id, first: time });
+        return;
+      }
+      const first = Math.min(rangeSelection.first, time);
+      const last = Math.max(rangeSelection.first, time);
+      const clock = (value: number) => new Date(value * 1000).toISOString().slice(0, 16);
+      void update(current => ({ ...current, indicators: current.indicators.map(indicator => indicator.id === rangeSelection.id ?
+        { ...indicator, study: { ...indicator.study, start: clock(first), end: clock(last) } } : indicator) }));
+      setRangeSelection(undefined);
+    };
+    const cancel = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      setRangeSelection(undefined);
+    };
+    element.addEventListener('pointerdown', choose, true);
+    element.addEventListener('keydown', cancel, true);
+    return () => {
+      element.removeEventListener('pointerdown', choose, true);
+      element.removeEventListener('keydown', cancel, true);
+    };
+  }, [chart, bars, rangeSelection, update]);
   useEffect(() => {
     if (chart && (syncSettings?.crosshair || syncSettings?.time || syncSettings?.panZoom || syncSettings?.dateRange)) {
       return syncGroup.add(panelId, chart, syncSettings);
@@ -613,7 +673,7 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
       open: (kind, anchor) => setMenu({ kind, anchor }),
     })}
     <div className="grid-panel-content">
-      <section className="chart-panel" data-size={appearance.advanced?.displaySize} data-light={appearance.advanced?.theme === 'Light' || undefined} aria-label="Interactive chart">
+      <section className="chart-panel" data-choosing-range={!!rangeSelection || undefined} data-size={appearance.advanced?.displaySize} data-light={appearance.advanced?.theme === 'Light' || undefined} aria-label="Interactive chart">
         <ChartView className="chart-panel-canvas" options={CHART_OPTIONS} onChart={setChart}
           aria-label={`${symbol ?? 'DEMO'} chart with simulated data`} />
         <div className="chart-overlay">
@@ -621,6 +681,10 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
             indicators={availableIndicators} seriesByStudy={studySeries} selectedId={selectedIndicator?.id}
             open={(anchor, id) => toggle('indicator', anchor, id)} />
         </div>
+        {rangeSelection && <div className="chart-range-prompt">
+          <span role="status">{rangeSelection.first === undefined ? 'Select the first bar' : 'Select the second bar'}</span>
+          <button type="button" onClick={() => setRangeSelection(undefined)}>Cancel</button>
+        </div>}
         {controller && <DrawingToolbar key={symbol} drawings={selectedDrawings} lockAll={!!settings.drawings.lockAll}
           update={applyDrawingStyle} settings={() => selectedDrawing && openEditor(selectedDrawing.id)}
           lock={() => selectedDrawing && controller.update([selectedDrawing.id], item => { item.locked = !item.locked; })}
@@ -656,6 +720,11 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
     {menu?.kind === 'settings' && <ChartSettingsMenu anchor={menu.anchor} settings={settings} change={update}
       applyToDashboard={applyToDashboard} syncSettings={syncSettings} setSync={setSync} onClose={() => close(true)} />}
     {menu && selectedIndicator && <IndicatorMenu key={selectedIndicator.id} anchor={menu.anchor} indicator={selectedIndicator} timeframe={settings.timeframe}
+      chooseRange={selectedIndicator.kind === 'fixedProfile' && chart ? () => {
+        setRangeSelection({ id: selectedIndicator.id });
+        close();
+        chart.el.focus({ preventScroll: true });
+      } : undefined}
       defaults={library.indicatorDefaults?.[selectedIndicator.kind]}
       onClose={() => close()} change={changes => editIndicator(item => ({ ...item, ...changes }))} replace={value => editIndicator(() => value)}
       save={() => {

@@ -1,8 +1,11 @@
-import { isIntraday } from './timeframes.ts';
+import { isIntraday, timeframeCount } from './timeframes.ts';
 import { adrPercent, bollinger, macd, marketCycle, marketTrend, rsi, sourcePrice, stochastic, vwap, yearHighLow } from './calc/indicators.ts';
 import { atr, atrMultiple } from './calc/atr.ts';
 import { dmi, ichimoku, keltner, parabolicSar, rateOfChange, superTrend } from './calc/favoriteTrend.ts';
-import { anchoredVwap, off52WeekHigh, sessionVolumeProfiles, upDownVolumeRatio } from './calc/favoriteVolume.ts';
+import { anchoredVwap, off52WeekHigh, sessionVolumeProfiles, upDownVolumeRatio, volumeProfile } from './calc/favoriteVolume.ts';
+import type { SessionVolumeProfile } from './calc/favoriteVolume.ts';
+import { arnaudLegoux, chaikinMoneyFlow, chaikinOscillator, commodityChannel, connorsRsi, donchian, hullAverage, multiEma, onBalanceVolume, stochasticRsi, trueStrength, volumeWeightedAverage, williamsR } from './calc/standardStudies.ts';
+import { atrReferenceLevels, baseCount, openingRanges, periodLevels, pivotPeriods, pivotTimeframes, standardPivots } from './calc/referenceStudies.ts';
 import { ema, sma, wma } from './calc/ma.ts';
 import { pivots, supportResistance } from './calc/pivots.ts';
 import { basePivots } from './calc/basePivots.ts';
@@ -25,7 +28,8 @@ export type StudyOutput = {
   lines: StudyLine[]; references: PriceLine[]; fills: StudyFill[]; tables: Table[]; markers: Marker[]; texts: TextLabel[]; segments: Segment[]; bands: Band[]; boxes: PriceBox[]; readout?: StudyReadout; barColors?: (string | undefined)[];
 };
 
-export function calculateTechnical(indicator: Indicator, bars: Bar[], timeframe: Timeframe, daily = bars, extended = false): StudyOutput {
+export type BarRange = { from: number; to: number };
+export function calculateTechnical(indicator: Indicator, bars: Bar[], timeframe: Timeframe, daily = bars, extended = false, range?: BarRange): StudyOutput {
   const values = Object.fromEntries(technicalDefinition(indicator.kind)?.fields.map(field => [field.key, indicator.study?.[field.key] ?? field.initial]) ?? []);
   const n = (key: string) => Number(values[key]);
   const c = (key: string) => String(values[key]);
@@ -50,8 +54,179 @@ export function calculateTechnical(indicator: Indicator, bars: Bar[], timeframe:
     series('lower', lower);
     if (on('fill')) out.fills.push({ upper: 'upper', lower: 'lower', color: indicator.color + '24' });
   };
+  const profileReadout = (profile: SessionVolumeProfile, size: number, anchorRight: boolean, histogram: boolean, showPoc: boolean, showVa: boolean) => {
+    const peak = profile.bins[profile.poc];
+    const from = profile.from - 0.5;
+    const to = profile.to + 0.5;
+    const scale = (to - from) * size / (peak.up + peak.down);
+    if (histogram) profile.bins.forEach((bin, i) => {
+      const opacity = i >= profile.valueLow && i <= profile.valueHigh ? '66' : '2e';
+      const point = anchorRight ? to : from;
+      const split = point + (anchorRight ? -1 : 1) * bin.up * scale;
+      const end = split + (anchorRight ? -1 : 1) * bin.down * scale;
+      const halfTick = Math.max(Math.abs(bin.high) * 1e-5, 1e-6);
+      const low = bin.low === bin.high ? bin.low - halfTick : bin.low;
+      const high = bin.low === bin.high ? bin.high + halfTick : bin.high;
+      if (bin.up) out.boxes.push({ from: Math.min(point, split), to: Math.max(point, split), low, high, color: c('up') + opacity });
+      if (bin.down) out.boxes.push({ from: Math.min(split, end), to: Math.max(split, end), low, high, color: c('down') + opacity });
+    });
+    const readout = [
+      { label: 'VAH', value: profile.bins[profile.valueHigh].high },
+      { label: 'VAL', value: profile.bins[profile.valueLow].low },
+      { label: 'POC', value: (peak.high + peak.low) / 2 },
+    ];
+    for (const { label, value } of readout) if (label === 'POC' ? showPoc : showVa) out.segments.push({
+      price: value, color: c(label === 'POC' ? 'poc' : 'value'), from, to, width: 1, style: 'solid', autoscale: false,
+    });
+    return readout;
+  };
+  const addReference = (name: string, value: number, from: number, to: number, color: string, label = false) => {
+    if (!Number.isFinite(value)) return;
+    out.segments.push({ price: value, color, from: from - 0.5, to: to + 0.5, width: indicator.width,
+      style: indicator.outputs?.lineStyle && indicator.outputs.lineStyle !== 'default' ? indicator.outputs.lineStyle : 'solid', autoscale: false });
+    if (label) out.texts.push({ text: name, index: from, price: value, color, align: 'left', baseline: 'bottom', fitHorizontally: true });
+  };
 
   switch (indicator.kind) {
+    case 'vwma':
+      series('main', volumeWeightedAverage(price(), bars.map(bar => bar.volume), n('length')));
+      break;
+    case 'dema':
+    case 'tema':
+      series('main', multiEma(price(), n('length'), indicator.kind === 'tema'));
+      break;
+    case 'hma':
+      series('main', hullAverage(price(), n('length')));
+      break;
+    case 'alma':
+      series('main', arnaudLegoux(price(), n('length'), n('offset'), n('sigma'), on('floor')));
+      break;
+    case 'stochRsi': {
+      const { k, d } = stochasticRsi(price(), n('rsiLength'), n('length'), n('smooth'), n('signal'));
+      series('k', k);
+      series('d', d, c('signalColor'));
+      levels(n('upper'), n('lower'));
+      break;
+    }
+    case 'cci':
+      series('main', commodityChannel(price(), n('length')));
+      levels(n('upper'), 0, n('lower'));
+      break;
+    case 'tsi': {
+      const { main, signal } = trueStrength(price(), n('long'), n('short'), n('signal'));
+      series('main', main);
+      if (on('showSignal')) series('signal', signal, c('signalColor'));
+      levels(0);
+      break;
+    }
+    case 'connorsRsi':
+      series('main', connorsRsi(bars.map(bar => bar.close), n('rsiLength'), n('streak'), n('rank')));
+      levels(n('upper'), n('lower'));
+      break;
+    case 'williamsR':
+      series('main', williamsR(bars, n('length')));
+      levels(n('upper'), n('lower'));
+      break;
+    case 'bbWidth':
+    case 'bbPercent': {
+      const source = price();
+      const { upper, mid, lower } = bollinger(source, n('length'), n('mult'));
+      const width = indicator.kind === 'bbWidth';
+      series('main', source.map((value, i) => {
+        const span = upper[i] - lower[i];
+        return width ? mid[i] ? 100 * span / mid[i] : NaN : span ? (value - lower[i]) / span : NaN;
+      }));
+      if (!width) levels(0, 1, ...(on('showMid') ? [0.5] : []));
+      break;
+    }
+    case 'donchian': {
+      const { upper, lower, middle } = donchian(bars, n('length'));
+      bands(upper, middle, lower, c('mid'));
+      break;
+    }
+    case 'obv':
+      series('main', onBalanceVolume(bars));
+      break;
+    case 'cmf':
+      series('main', chaikinMoneyFlow(bars, n('length')));
+      levels(0);
+      break;
+    case 'chaikin':
+      series('main', chaikinOscillator(bars, n('fast'), n('slow')));
+      levels(0);
+      break;
+    case 'standardPivots':
+    case 'levels': {
+      const pivots = indicator.kind === 'standardPivots';
+      const period = pivots ? pivotTimeframes[pivotPeriods.findIndex(item => item === c('period'))] :
+        c('period') === 'Weekly' ? '1W' : '1D';
+      const rank = (tf: Timeframe) => isIntraday(tf) ? 0 : tf === '1D' ? 1 : tf === '1W' ? 2 : 2 + timeframeCount(tf);
+      if (!period || rank(timeframe) > rank(period) || !pivots && c('period') === 'Session' && !isIntraday(timeframe)) break;
+      const groups = pivots ? periodLevels(bars, daily, period,
+        (prev, current) => standardPivots(c('method'), prev, current.open), n('history'), c('method') === 'Woodie' && isIntraday(timeframe)) :
+        atrReferenceLevels(bars, daily, period, n('length'), n('mult'), n('history'), isIntraday(timeframe));
+      for (const group of groups) for (const [name, value] of Object.entries(group.levels)) {
+        if (pivots) {
+          if (!on(name === 'P' ? 'showPivot' : name.startsWith('R') ? 'showResistance' : 'showSupport')) continue;
+        } else if (name === 'Open' && !on('showOpen')) continue;
+        const color = pivots ? name === 'P' ? indicator.color : c(name.startsWith('R') ? 'resistance' : 'support') :
+          name === 'Open' ? indicator.color : c(name === 'Upper' ? 'upperColor' : 'lowerColor');
+        addReference(name, value, group.from, group.to, color, on('showLabels'));
+      }
+      break;
+    }
+    case 'openingRange': {
+      if (!isIntraday(timeframe)) break;
+      for (const group of openingRanges(bars, barsForTimeframe(daily, '1m'), n('duration'), n('history'))) {
+        const { High, Low, Mid } = group.levels;
+        addReference('High', High, group.from, group.to, c('upperColor'));
+        addReference('Low', Low, group.from, group.to, c('lowerColor'));
+        if (on('showMid')) addReference('Mid', Mid, group.from, group.to, c('midColor'));
+        if (!on('showBreakout')) continue;
+        let markedUp = false, markedDown = false;
+        for (let index = group.from; index <= group.to && (!markedUp || !markedDown); index++) {
+          if (!markedUp && bars[index].close > High) {
+            markedUp = true;
+            out.markers.push({ index, position: 'below', shape: 'triangleUp', color: c('upperColor') });
+          }
+          if (!markedDown && bars[index].close < Low) {
+            markedDown = true;
+            out.markers.push({ index, position: 'above', shape: 'triangleDown', color: c('lowerColor') });
+          }
+        }
+      }
+      break;
+    }
+    case 'baseCount': {
+      const values = baseCount(bars, n('length'), n('minDepth'), n('maxDepth'), n('reset'));
+      out.readout = index => values[index] ? [{ label: 'Base', value: values[index].total }] : [];
+      values.forEach((value, index) => {
+        if (!value.breakout) return;
+        out.markers.push({ index, position: 'above', shape: 'none', color: indicator.color, text: 'Base ' + value.total });
+        if (on('showPivot')) addReference('Pivot', value.ceiling, Math.max(0, index - n('length')), index, indicator.color);
+      });
+      break;
+    }
+    case 'visibleProfile':
+    case 'fixedProfile': {
+      if (!bars.length) break;
+      const date = (key: string) => Date.parse(c(key) ? c(key).replace(/Z$/, '') + 'Z' : '') / 1000;
+      let from = range?.from ?? Math.max(0, bars.length - 100);
+      let to = range?.to ?? bars.length - 1;
+      if (indicator.kind === 'fixedProfile') {
+        const start = date('start'), end = date('end');
+        if (!Number.isFinite(start) || !Number.isFinite(end) || end < start || end < bars[0]?.time) break;
+        from = Math.max(0, bars.findLastIndex(bar => bar.time <= start));
+        to = bars.findLastIndex(bar => bar.time <= end);
+        if (start > bars.at(-1)!.time) break;
+      }
+      const profile = volumeProfile(bars, from, to, n('rows'), n('area'));
+      if (profile) {
+        const readout = profileReadout(profile, n('width') / 100, c('placement') === 'Right', on('histogram'), on('showPoc'), on('showVa'));
+        out.readout = () => readout;
+      }
+      break;
+    }
     case 'vwap':
       series('main', vwap(bars));
       break;
@@ -60,25 +235,8 @@ export function calculateTechnical(indicator: Indicator, bars: Bar[], timeframe:
       const byIndex: ReturnType<StudyReadout>[] = Array(bars.length);
       out.readout = index => byIndex[index] ?? [];
       for (const profile of sessionVolumeProfiles(bars, n('rows'), n('area'), c('session'))) {
-        const peak = profile.bins[profile.poc];
-        const from = profile.from - 0.5;
-        const to = profile.to + 0.5;
-        const scale = (to - from) * 0.7 / (peak.up + peak.down);
-        profile.bins.forEach((bin, i) => {
-          const opacity = i >= profile.valueLow && i <= profile.valueHigh ? '66' : '2e';
-          const split = from + bin.up * scale;
-          if (bin.up) out.boxes.push({ from, to: split, low: bin.low, high: bin.high, color: c('up') + opacity });
-          if (bin.down) out.boxes.push({ from: split, to: split + bin.down * scale, low: bin.low, high: bin.high, color: c('down') + opacity });
-        });
-        const readout = [
-          { label: 'VAH', value: profile.bins[profile.valueHigh].high },
-          { label: 'VAL', value: profile.bins[profile.valueLow].low },
-          { label: 'POC', value: (peak.high + peak.low) / 2 },
-        ];
+        const readout = profileReadout(profile, 0.7, false, true, true, true);
         byIndex.fill(readout, profile.from, profile.to + 1);
-        for (const { label, value } of readout) out.segments.push({
-          price: value, color: c(label === 'POC' ? 'poc' : 'value'), from, to, width: 1, style: 'solid', autoscale: false,
-        });
       }
       break;
     }

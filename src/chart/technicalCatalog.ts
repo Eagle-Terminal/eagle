@@ -1,5 +1,6 @@
 import { CANDLE_PATTERNS, CANDLE_PATTERN_DEFAULTS } from './calc/candlePatterns.ts';
 import { MA_SOURCES, RS_BENCHMARKS } from './studySettings.ts';
+import { pivotMethods, pivotPeriods } from './calc/referenceStudies.ts';
 
 export type StudyField =
   { key: string; label: string; type: 'number'; initial: number; min: number; max: number; step: number } |
@@ -31,9 +32,85 @@ export const guppyGroups = [
   { key: 'long', label: 'Long', periods: [30, 35, 40, 45, 50, 60] },
 ];
 const blue = '#7aa8f8', gold = '#e0b669', green = '#86edaa', red = '#ff989c', gray = '#888888';
+const profileFields = [
+  number('rows', 'Price Rows', 24, 2, 80), number('area', 'Value Area %', 70, 1, 100),
+  number('width', 'Profile width (%)', 32, 5, 100), select('placement', 'Placement', 'Right', ['Right', 'Left']),
+  flag('histogram', 'Show histogram'), flag('showPoc', 'Show POC'), flag('showVa', 'Show VAH and VAL'),
+  color('up', 'Up volume', green), color('down', 'Down volume', red),
+  color('poc', 'Point of control', gold), color('value', 'Value area levels', blue),
+];
+const oscillatorStyle = [number('upper', 'Upper level', 80, 0, 100), number('lower', 'Lower level', 20, 0, 100), color('signalColor', 'Signal color', gold)];
 
 // The definitions also validate saved charts and templates from builds that exposed these studies.
 const studyDefinitions = [
+  { id: 'vwma', name: 'Volume Weighted Moving Average', short: 'VWMA', placement: 'price', fields: [length(20), source] },
+  { id: 'dema', name: 'Double Exponential Moving Average', short: 'DEMA', placement: 'price', fields: [length(20), source] },
+  { id: 'tema', name: 'Triple Exponential Moving Average', short: 'TEMA', placement: 'price', fields: [length(20), source] },
+  { id: 'hma', name: 'Hull Moving Average', short: 'HMA', placement: 'price', fields: [length(9), source] },
+  { id: 'alma', name: 'Arnaud Legoux Moving Average', short: 'ALMA', placement: 'price', fields: [
+    length(9), source, number('offset', 'Offset', 0.85, 0, 1, 0.01), number('sigma', 'Sigma', 6, 0.1, 30, 0.1), flag('floor', 'Floor Gaussian center', false),
+  ] },
+  { id: 'standardPivots', name: 'Pivot Points Standard', short: 'PIV', placement: 'price', fields: [
+    select('method', 'Type', 'Traditional', pivotMethods), select('period', 'Pivot timeframe', 'Daily', pivotPeriods),
+    number('history', 'Periods to show', 15, 1, 100), flag('showLabels', 'Show labels'),
+    flag('showPivot', 'Pivot'), flag('showSupport', 'Support'), flag('showResistance', 'Resistance'),
+    color('support', 'Support color', green), color('resistance', 'Resistance color', red),
+  ] },
+  { id: 'openingRange', name: 'Opening Range Breakout', short: 'ORB', placement: 'price', intradayOnly: true, fields: [
+    number('duration', 'Opening range (minutes)', 15, 1, 390), number('history', 'Sessions to show', 5, 1, 15),
+    flag('showMid', 'Show midpoint', false), flag('showBreakout', 'Mark first breaks'),
+    color('upperColor', 'High color', green), color('lowerColor', 'Low color', red), color('midColor', 'Midpoint color', gold),
+  ] },
+  { id: 'stochRsi', name: 'Stochastic RSI', short: 'SRSI', placement: 'panel', fields: [
+    number('rsiLength', 'RSI period', 14), length(14), number('smooth', 'K smoothing', 3), number('signal', 'D period', 3), source, ...oscillatorStyle,
+  ] },
+  { id: 'cci', name: 'Commodity Channel Index', short: 'CCI', placement: 'panel', fields: [
+    length(20), select('source', 'Price source', 'HLC3', MA_SOURCES),
+    number('upper', 'Upper level', 100, 0, 500), number('lower', 'Lower level', -100, -500, 0),
+  ] },
+  { id: 'tsi', name: 'True Strength Index', short: 'TSI', placement: 'panel', fields: [
+    number('long', 'Long period', 25), number('short', 'Short period', 13), number('signal', 'Signal period', 13), source,
+    flag('showSignal', 'Show signal'), color('signalColor', 'Signal color', gold),
+  ] },
+  { id: 'connorsRsi', name: 'Connors RSI', short: 'CRSI', placement: 'panel', fields: [
+    number('rsiLength', 'Price RSI period', 3), number('streak', 'Streak RSI period', 2),
+    number('rank', 'Percent rank period', 100, 2, 500), number('upper', 'Upper level', 90, 0, 100),
+    number('lower', 'Lower level', 10, 0, 100),
+  ] },
+  { id: 'williamsR', name: 'Williams %R', short: '%R', placement: 'panel', fields: [
+    length(14), number('upper', 'Upper level', -20, -100, 0), number('lower', 'Lower level', -80, -100, 0),
+  ] },
+  { id: 'bbWidth', name: 'Bollinger BandWidth', short: 'BBW', placement: 'panel', fields: [
+    length(20), number('mult', 'Standard deviations', 2, 0.1, 10, 0.1), source,
+  ] },
+  { id: 'bbPercent', name: 'Bollinger Bands %B', short: '%B', placement: 'panel', fields: [
+    length(20), number('mult', 'Standard deviations', 2, 0.1, 10, 0.1), source, flag('showMid', 'Show 0.5 reference'),
+  ] },
+  { id: 'donchian', name: 'Donchian Channel', short: 'DC', placement: 'price', fields: [
+    length(20), color('mid', 'Basis color', gold), flag('fill', 'Fill channel'),
+  ] },
+  { id: 'obv', name: 'On Balance Volume', short: 'OBV', placement: 'panel', fields: [] },
+  { id: 'cmf', name: 'Chaikin Money Flow', short: 'CMF', placement: 'panel', fields: [length(20)] },
+  { id: 'chaikin', name: 'Chaikin Oscillator', short: 'CHO', placement: 'panel', fields: [
+    number('fast', 'Fast EMA', 3), number('slow', 'Slow EMA', 10),
+  ] },
+  { id: 'visibleProfile', name: 'Volume Profile Visible Range', short: 'VPVR', placement: 'price', fields: profileFields },
+  { id: 'fixedProfile', name: 'Volume Profile Fixed Range', short: 'VPFR', placement: 'price', fields: [
+    { key: 'start', label: 'Range start (exchange time)', type: 'datetime', initial: '' },
+    { key: 'end', label: 'Range end (exchange time)', type: 'datetime', initial: '' },
+    ...profileFields,
+  ] },
+  { id: 'levels', name: 'Levels', short: 'LVL', placement: 'price', fields: [
+    select('period', 'Reference timeframe', 'Daily', ['Session', 'Daily', 'Weekly']),
+    number('length', 'ATR period', 14), number('mult', 'ATR multiplier', 1, 0.1, 10, 0.1),
+    number('history', 'Periods to show', 5, 1, 100), flag('showLabels', 'Show labels'), flag('showOpen', 'Show open'),
+    color('upperColor', 'Upper color', green), color('lowerColor', 'Lower color', red),
+  ] },
+  { id: 'baseCount', name: 'Base Count', short: 'BC', placement: 'price', fields: [
+    number('length', 'Consolidation bars', 20, 2, 250), number('minDepth', 'Minimum depth (%)', 5, 0, 50, 0.1),
+    number('maxDepth', 'Maximum depth (%)', 30, 1, 80, 0.1), number('reset', 'Reset drawdown (%)', 20, 1, 80, 0.1),
+    flag('showPivot', 'Show breakout pivot'),
+  ] },
   { id: 'vwap', name: 'Volume Weighted Average Price', short: 'VWAP', placement: 'price', fields: [] },
   { id: 'sessionProfile', name: 'Session Volume Profile', short: 'SVP', placement: 'price', intradayOnly: true, fields: [
     select('session', 'Session Type', 'All', ['All', 'Each', 'Pre-market', 'Market', 'Post-market']),
@@ -137,12 +214,20 @@ export type TechnicalStudyId = typeof studyDefinitions[number]['id'];
 const underReview = new Set<TechnicalStudyId>(['rmv', 'rmvPivots', 'basePivots', 'marketTrend', 'marketCycle', 'navigator', 'trendTemplate']);
 export const TECHNICAL_STUDIES = studyDefinitions.filter(item => !underReview.has(item.id));
 export const technicalDefinition = (id: string): StudyDefinition | undefined => studyDefinitions.find(item => item.id === id);
+export const seriesOverlayHasLayer = (kind: string) =>
+  ['wma', 'vwma', 'dema', 'tema', 'hma', 'alma', 'bb', 'keltner', 'donchian', 'guppy', 'vwap', 'avwap', 'supertrend', 'sar', 'ichimoku', 'yearhl'].includes(kind);
 
 export function indicatorFields(kind: string) {
   return technicalDefinition(kind)?.fields ?? auxiliaryFields[kind] ?? [];
 }
 
 const styleFields: Readonly<Record<string, readonly string[]>> = {
+  standardPivots: ['showLabels', 'showPivot', 'showSupport', 'showResistance'],
+  openingRange: ['showMid', 'showBreakout'], levels: ['showLabels', 'showOpen'], baseCount: ['showPivot'],
+  stochRsi: ['upper', 'lower'], cci: ['upper', 'lower'], connorsRsi: ['upper', 'lower'], williamsR: ['upper', 'lower'],
+  tsi: ['showSignal'], bbPercent: ['showMid'], donchian: ['fill'],
+  fixedProfile: ['width', 'placement', 'histogram', 'showPoc', 'showVa'],
+  visibleProfile: ['width', 'placement', 'histogram', 'showPoc', 'showVa'],
   volume: ['customColors'],
   bb: ['fill'],
   rsi: ['upper', 'lower'],

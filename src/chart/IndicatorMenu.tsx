@@ -6,7 +6,7 @@ import type { Indicator, IndicatorDefaults, IndicatorOutput, Timeframe } from '.
 import { hasIntervalInUnit, resolveIndicatorVisibility, visibilityLimits, visibilityUnits } from './indicatorVisibility.ts';
 import type { VisibilityRange, VisibilityUnit } from './indicatorVisibility.ts';
 import { KmaFields, PeriodInput, RsFields, RsStyleFields, StudySettingField } from './StudyFields.tsx';
-import { guppyGroups, indicatorFields, studyFieldTab, technicalDefinition } from './technicalCatalog.ts';
+import { guppyGroups, indicatorFields, seriesOverlayHasLayer, studyFieldTab, technicalDefinition } from './technicalCatalog.ts';
 
 const calculationControls = new Set([
   'sma', 'ema', 'wma', 'yearhl', 'rsi', 'macd', 'bb', 'atr', 'vwap', 'volume', 'guppy',
@@ -15,7 +15,7 @@ const calculationControls = new Set([
 
 const tabs = ['Inputs', 'Style', 'Visibility'] as const;
 
-export function IndicatorMenu({ anchor, indicator, timeframe, defaults, onClose, change, replace, save, clear, remove }: {
+export function IndicatorMenu({ anchor, indicator, timeframe, defaults, onClose, change, replace, save, clear, remove, chooseRange }: {
   anchor: HTMLElement;
   indicator: Indicator;
   timeframe: Timeframe;
@@ -26,6 +26,7 @@ export function IndicatorMenu({ anchor, indicator, timeframe, defaults, onClose,
   save: () => void;
   clear: () => void;
   remove: () => void;
+  chooseRange?: () => void;
 }) {
   const [tab, setTab] = useState<typeof tabs[number]>('Inputs');
   const [showDefaults, setShowDefaults] = useState(false);
@@ -36,10 +37,12 @@ export function IndicatorMenu({ anchor, indicator, timeframe, defaults, onClose,
   const visibility = resolveIndicatorVisibility(indicator.visibility, indicator.visibleOn);
   const showsCalculation = calculationControls.has(kind);
   const singleAverage = kind === 'sma' || kind === 'ema';
-  const hasSeries = !['atrMultiple', 'priceLabels', 'sessionProfile', 'candlePatterns', 'breakouts'].includes(kind);
-  const hasValues = hasSeries || kind === 'sessionProfile';
-  const hasColor = !['kma', 'yearhl', 'guppy', 'supertrend', 'sessionProfile', 'priceLabels', 'candlePatterns', 'breakouts'].includes(kind);
-  const hasWidth = hasSeries;
+  const profile = ['sessionProfile', 'visibleProfile', 'fixedProfile'].includes(kind);
+  const referenceLines = ['standardPivots', 'openingRange', 'levels', 'baseCount'].includes(kind);
+  const hasSeries = !profile && !referenceLines && !['atrMultiple', 'priceLabels', 'candlePatterns', 'breakouts'].includes(kind);
+  const hasValues = hasSeries || profile || kind === 'baseCount';
+  const hasColor = !profile && !['kma', 'yearhl', 'guppy', 'supertrend', 'priceLabels', 'candlePatterns', 'breakouts', 'openingRange'].includes(kind);
+  const hasWidth = hasSeries || referenceLines;
   const setOutput = (value: Partial<IndicatorOutput>) => change({ outputs: { ...output, ...value } });
   const fields = indicatorFields(kind).filter(field => studyFieldTab(kind, field) === tab);
   const genericFields = fields.map(field => {
@@ -68,6 +71,15 @@ export function IndicatorMenu({ anchor, indicator, timeframe, defaults, onClose,
     <div className="chart-menu-body" role="tabpanel" aria-label={tab}>
       {tab === 'Inputs' && <>
         {study?.intradayOnly && <p className="chart-menu-empty">Available on intraday charts.</p>}
+        {chooseRange && <button type="button" onClick={chooseRange}>Select range on chart</button>}
+        {profile && kind !== 'sessionProfile' && <p className="chart-menu-empty">Estimated from the OHLCV bars in the selected range.</p>}
+        {kind === 'fixedProfile' && (!indicator.study?.start || !indicator.study.end) &&
+          <p className="chart-menu-empty">Choose two bars on the chart or fill in both dates.</p>}
+        {kind === 'fixedProfile' && typeof indicator.study?.start === 'string' && typeof indicator.study.end === 'string' &&
+          indicator.study.start > indicator.study.end && <p className="chart-menu-empty" role="status">The end must be on or after the start.</p>}
+        {kind === 'levels' && <p className="chart-menu-empty">Eagle method: opening price plus or minus ATR from the prior completed period. Use a chart period no larger than the reference.</p>}
+        {kind === 'baseCount' && <p className="chart-menu-empty">Eagle method: count closes above separate consolidation ranges. Reset after the chosen drawdown from the peak close.</p>}
+        {kind === 'standardPivots' && <p className="chart-menu-empty">Use a chart period no larger than the pivot timeframe.</p>}
         {singleAverage && <label className="chart-field">Period
           <PeriodInput period={indicator.period} onChange={period => change({ period })} />
         </label>}
@@ -95,7 +107,7 @@ export function IndicatorMenu({ anchor, indicator, timeframe, defaults, onClose,
         {kind === 'volume' && <label className="chart-field">Color by bar
           <input type="checkbox" checked={indicator.colorByBar} onChange={event => change({ colorByBar: event.target.checked })} />
         </label>}
-        {singleAverage && <label className="chart-field">Behind Price
+        {(singleAverage || seriesOverlayHasLayer(kind)) && <label className="chart-field">Behind Price
           <input type="checkbox" checked={indicator.behindPrice} onChange={event => change({ behindPrice: event.target.checked })} />
         </label>}
         {genericFields}
@@ -127,7 +139,7 @@ export function IndicatorMenu({ anchor, indicator, timeframe, defaults, onClose,
                   } else setOutput({ axisBadges: value === 'on' });
                 }}><option value="default">Default</option><option value="on">On</option><option value="off">Off</option></select>
             </label>}
-          {hasSeries && <label className="chart-field">Line style<select value={output.lineStyle ?? 'default'}
+          {hasWidth && <label className="chart-field">Line style<select value={output.lineStyle ?? 'default'}
             onChange={event => setOutput({ lineStyle: event.target.value as IndicatorOutput['lineStyle'] })}>
             <option value="default">Default</option>
             {['solid', 'dashed', 'dotted'].map(lineStyle => <option key={lineStyle}>{lineStyle}</option>)}

@@ -41,10 +41,11 @@ const groups: Record<Exclude<PickerSection, 'All'>, string> = {
 
 const indicatorGroups = {
   Lab: ['adr', 'evol', 'udVolume', 'kma', 'priceLabels', 'offHigh', 'atrMultiple', 'rsline', 'candlePatterns', 'breakouts'],
-  Trend: ['sma', 'ema', 'wma', 'guppy', 'supertrend', 'sar', 'yearhl', 'ichimoku'],
-  Momentum: ['rsi', 'macd', 'stochastic', 'dmi', 'roc'],
-  Volatility: ['bb', 'keltner', 'atr'],
-  Volume: ['vwap', 'avwap', 'volume', 'sessionProfile'],
+  Trend: ['sma', 'ema', 'wma', 'vwma', 'dema', 'tema', 'hma', 'alma', 'guppy', 'supertrend', 'sar', 'yearhl', 'ichimoku', 'standardPivots', 'openingRange'],
+  Momentum: ['rsi', 'macd', 'stochastic', 'stochRsi', 'cci', 'dmi', 'tsi', 'roc', 'connorsRsi', 'williamsR'],
+  Volatility: ['bb', 'bbWidth', 'bbPercent', 'keltner', 'atr', 'donchian'],
+  Volume: ['vwap', 'avwap', 'volume', 'visibleProfile', 'sessionProfile', 'obv', 'cmf', 'chaikin', 'fixedProfile'],
+  Reference: ['levels', 'baseCount'],
 } as const;
 
 export function ChartPicker({ anchor, onClose, shortcuts, library, toggleFavorite, active, templates, settings,

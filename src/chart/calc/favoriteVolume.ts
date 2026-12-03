@@ -54,7 +54,8 @@ export interface SessionVolumeProfile {
 
 const total = (b: Bin) => b.up + b.down
 
-function profile(bars: Bar[], from: number, to: number, rows: number, percent: number): SessionVolumeProfile | null {
+export function volumeProfile(bars: Bar[], from: number, to: number, rows: number, percent: number): SessionVolumeProfile | null {
+  if (from < 0 || from > to || to >= bars.length) return null
   let low = Infinity
   let high = -Infinity
   for (let i = from; i <= to; i++) {
@@ -125,7 +126,7 @@ export function sessionVolumeProfiles(bars: Bar[], rows: number, percent: number
     if (next && Math.floor(next.time / DAY) === Math.floor(start / DAY) &&
         (session === 'All' || sessionPart(next.time) === part)) continue
     if (session === 'All' || session === 'Each' || part === session) {
-      const result = profile(bars, from, i - 1, rowCount, percent)
+      const result = volumeProfile(bars, from, i - 1, rowCount, percent)
       if (result) out.push(result)
     }
     from = i

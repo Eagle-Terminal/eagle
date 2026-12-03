@@ -46,7 +46,7 @@ export type IndicatorKind = typeof INDICATORS[number]['id'] | TechnicalStudyId;
 export type IndicatorOutput = { legendValues?: boolean; dataBox?: boolean; hideInputs?: boolean; lineStyle?: LineStyle | 'default'; precision?: number; axisBadges?: boolean };
 export type Indicator = { id: string; kind: IndicatorKind; period: number; color: string; width: number; behindPrice: boolean; colorByBar: boolean; kma?: KmaSettings; rs?: RsSettings; study?: StudyValues; outputs?: IndicatorOutput; visibleOn?: Timeframe[]; visibility?: IndicatorVisibility };
 export const indicatorShowsLegendValues = ({ kind, outputs }: Indicator) =>
-  outputs?.legendValues ?? (kind === 'sessionProfile' || kind === 'vwap' || kind === 'offHigh' || kind === 'roc');
+  outputs?.legendValues ?? ['sessionProfile', 'visibleProfile', 'fixedProfile', 'baseCount', 'vwap', 'offHigh', 'roc'].includes(kind);
 export type Appearance = {
   background: string; up: string; down: string; grid: boolean; crosshair: boolean; scale: PriceMode;
   showLegend: boolean; showOhlc: boolean; showVolume: boolean; advanced?: AdvancedAppearance; dataBox?: DataBoxSettings; dataBar?: ChartDataBar;
