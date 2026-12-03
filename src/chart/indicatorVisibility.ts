@@ -1,4 +1,5 @@
 import type { Timeframe } from './chartSettings.ts';
+import { timeframeCount } from './timeframes.ts';
 
 const limits = {
   Minutes: [1, 1440],
@@ -14,32 +15,29 @@ export type IndicatorVisibility = Record<VisibilityUnit, VisibilityRange>;
 export const visibilityUnits = Object.keys(limits) as VisibilityUnit[];
 export const visibilityLimits = (unit: VisibilityUnit) => limits[unit];
 
-const intervalParts = {
-  '5m': { unit: 'Minutes', count: 5 },
-  '1D': { unit: 'Days', count: 1 },
-  '1W': { unit: 'Weeks', count: 1 },
-  '1M': { unit: 'Months', count: 1 },
-} as const satisfies Record<Timeframe, { unit: VisibilityUnit; count: number }>;
+const unitsBySuffix = { m: 'Minutes', h: 'Hours', D: 'Days', W: 'Weeks', M: 'Months' } as const;
+const intervalUnit = (tf: Timeframe) => unitsBySuffix[tf.slice(-1) as keyof typeof unitsBySuffix];
 
 export function resolveIndicatorVisibility(visibility?: IndicatorVisibility, legacy?: Timeframe[]): IndicatorVisibility {
   if (visibility) return visibility;
-  const enabled = legacy && new Set<VisibilityUnit>(legacy.map(tf => intervalParts[tf].unit));
   const result = {} as IndicatorVisibility;
   for (const unit of visibilityUnits) {
     const [from, to] = limits[unit];
-    result[unit] = { on: !enabled || enabled.has(unit), from, to };
+    const saved = legacy?.filter(tf => intervalUnit(tf) === unit).map(timeframeCount);
+    result[unit] = saved?.length ? { on: true, from: Math.min(...saved), to: Math.max(...saved) } : { on: !legacy, from, to };
   }
   return result;
 }
 
 export function visibleInRange(visibility: IndicatorVisibility, timeframe: Timeframe) {
-  const { unit, count } = intervalParts[timeframe];
+  const unit = intervalUnit(timeframe);
+  const count = timeframeCount(timeframe);
   const { on, from, to } = visibility[unit];
   return on && count >= from && count <= to;
 }
 
 export const hasIntervalInUnit = (intervals: readonly Timeframe[], unit: VisibilityUnit) =>
-  intervals.some(timeframe => intervalParts[timeframe].unit === unit);
+  intervals.some(timeframe => intervalUnit(timeframe) === unit);
 
 export function validIndicatorVisibility(value?: IndicatorVisibility) {
   return value === undefined || !!value && typeof value === 'object' && !Array.isArray(value) &&

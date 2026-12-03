@@ -2,19 +2,25 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { DrawingDialog } from './DrawingDialog.tsx';
 import { DrawingList } from './DrawingList.tsx';
+import { DrawingToolbar } from './DrawingToolbar.tsx';
 import { useChartDrawings } from './useChartDrawings.ts';
-import { defaultDataBox } from './chartAppearance.ts';
+import { chartClock24, chartTimezone, DEFAULT_CHART_TIMEZONE, resolveDataBox } from './chartAppearance.ts';
+import { formatCrosshairTime } from './engine/core/timeTicks.ts';
+import { calculateDataBarATR, DATA_POINTS, dataBarValues, matchingRule } from './chartDataBar.ts';
+import type { ChartSyncGroup, ChartSyncKey, ChartSyncSettings } from './chartSync.ts';
 import { sourcePrice } from './calc/indicators.ts';
 import { ema, sma } from './calc/ma.ts';
 import { CHART_TYPES, INDICATORS, TIMEFRAMES, availableIndicator, favoritePositions, indicatorLabel, indicatorShowsLegendValues, indicatorVisible, moveChartFavorite, newIndicator, toggleChartFavorite } from './chartSettings.ts';
-import type { Appearance, ChartLibrary, ChartSettings, IndicatorKind, TemplateSettings, Timeframe } from './chartSettings.ts';
+import type { Appearance, ChartLibrary, ChartSettings, ChartTemplate, ChartTemplateOptions, IndicatorKind, TemplateSettings, Timeframe } from './chartSettings.ts';
 import { ChartShortcuts, useShortcutCapacity } from './ChartShortcuts.tsx';
 import { ChartPicker, ChartSettingsMenu, drawingShortcuts } from './ChartMenus.tsx';
 import { IndicatorMenu } from './IndicatorMenu.tsx';
 import type { Shortcut } from './ChartMenus.tsx';
-import { LIGHT_THEME_COLORS, toolDefaults, type Chart, type Badge, type ChartColors, type CrosshairStyle, type GridMode, type IndicatorLabelMode, type LineStyle, type Pane, type PriceLine, type Series, type ToolId } from './engine/index.ts';
+import { LIGHT_THEME_COLORS, toolDefaults, type Chart, type Badge, type ChartColors, type CrosshairStyle, type Drawing, type DrawingStyle, type GridMode, type IndicatorLabelMode, type LineStyle, type Pane, type PriceLine, type Series, type ToolId } from './engine/index.ts';
 import { ChartView } from './engine/react/ChartView.tsx';
 import { barsForTimeframe, demoBars, displayChartTime, extendedSessionBands } from './demoBars.ts';
+import { isIntraday } from './timeframes.ts';
+import { engineSeriesType, isBarChart, isCandleChart, priceData } from './priceSeries.ts';
 import { kmaSeries, updateRsSeries } from './studies.ts';
 import type { RsSeries } from './studies.ts';
 import { technicalDefinition } from './technicalCatalog.ts';
@@ -31,9 +37,14 @@ const translucency = (color: string, percent: number) => color + Math.round(255 
 const CHART_OPTIONS = { fontFamily: 'Arial, sans-serif' };
 const volumeFormat = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 });
 
+function resetDrawing(drawing: Drawing) {
+  const { style, options } = toolDefaults(drawing.type);
+  drawing.style = style;
+  drawing.options = { ...options, visibleOn: drawing.options.visibleOn };
+}
+
 export type ChartHeaderControls = {
   shortcuts: ReactNode;
-  additionalShortcuts: Shortcut[];
   open: (menu: 'picker' | 'settings', anchor: HTMLButtonElement) => void;
 };
 type Update<T> = (update: (current: T) => T) => void;
@@ -56,6 +67,12 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
   const { appearance, type, indicators, timeframe } = settings;
   const advanced = appearance.advanced;
   const extended = advanced?.session === 'Extended';
+  const barType = isBarChart(type);
+  const usesBarColors = barType || type === 'columns';
+  const upColor = String((usesBarColors ? advanced?.barUp : undefined) ?? appearance.up);
+  const downColor = String((usesBarColors ? advanced?.barDown : undefined) ?? appearance.down);
+  const prices = useMemo(() => priceData(type, bars, upColor, downColor, advanced?.previousClose !== false),
+    [type, bars, upColor, downColor, advanced?.previousClose]);
   const [studySeries, setStudySeries] = useState(new Map<string, StudySeries>());
   const lastData = useRef<{ bars: typeof bars; daily: typeof daily } | null>(null);
 
@@ -114,28 +131,29 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
       indicatorLabels: advanced?.indicatorLabels as IndicatorLabelMode | undefined, allowOverlap: advanced?.allowOverlap === true,
     });
     chart.setWatermark(advanced?.watermark ? {
-      lines: [{ text: 'Simulated data', weight: 600, size: Number(advanced.watermarkSize ?? 26) }],
+      lines: [{ text: [advanced.watermarkSymbol !== false ? (symbol === 'DEMO' ? 'Simulated data' : symbol) : '',
+        advanced.watermarkTimeframe ? timeframe : ''].filter(Boolean).join(' · '), weight: 600, size: Number(advanced.watermarkSize ?? 26) }],
       color: String(advanced.watermarkColor ?? '#858585'), alignment: (advanced.watermarkAlign ?? 'center') as 'left' | 'center' | 'right',
       x: Number(advanced.watermarkX ?? 50), y: Number(advanced.watermarkY ?? 38),
     } : null);
     const pane = view.current?.pane;
     pane?.setMode(appearance.scale);
     pane?.setMargins(Number(advanced?.topMargin ?? 14) / 100, Number(advanced?.bottomMargin ?? 10) / 100);
-  }, [chart, appearance.background, appearance.crosshair, appearance.grid, appearance.scale, advanced]);
+  }, [chart, appearance.background, appearance.crosshair, appearance.grid, appearance.scale, advanced, symbol, timeframe]);
 
   useEffect(() => {
     if (!chart) return;
-    chart.setSessionBreaks(timeframe === '5m' && advanced?.sessionBreaks === true);
-    chart.setBands(timeframe === '5m' && extended && advanced?.shadeExtended !== false ? extendedSessionBands(
+    chart.setSessionBreaks(isIntraday(timeframe) && advanced?.sessionBreaks === true);
+    chart.setBands(isIntraday(timeframe) && extended && advanced?.shadeExtended !== false ? extendedSessionBands(
       bars, String(advanced?.preMarket ?? '#495e85') + '45', String(advanced?.postMarket ?? '#896144') + '45',
     ) : []);
   }, [chart, bars, timeframe, extended, advanced?.sessionBreaks, advanced?.shadeExtended, advanced?.preMarket, advanced?.postMarket]);
 
   useEffect(() => {
     if (!chart) return;
-    const zone = String(advanced?.timezone ?? 'America/New_York');
+    const zone = chartTimezone(advanced?.timezone);
     const cache = new Map<number, number>();
-    const displayTime = zone === 'America/New_York' ? undefined : (time: number) => {
+    const displayTime = zone === DEFAULT_CHART_TIMEZONE ? undefined : (time: number) => {
       const known = cache.get(time);
       if (known !== undefined) return known;
       const translated = displayChartTime(time, zone);
@@ -143,8 +161,8 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
       cache.set(time, translated);
       return translated;
     };
-    chart.setTimeLanguage({ displayTime, clock24: advanced?.hourFormat === '24h' });
-  }, [chart, bars, advanced?.timezone, advanced?.hourFormat]);
+    chart.setTimeLanguage({ displayTime, clock24: chartClock24(advanced?.hourFormat) });
+  }, [chart, advanced?.timezone, advanced?.hourFormat]);
 
   useEffect(() => {
     chart?.setRightMargin(Number(advanced?.rightMargin ?? 3));
@@ -153,23 +171,27 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
   useEffect(() => {
     const current = view.current;
     if (!chart || !current) return;
-    const priceOptions = { upColor: appearance.up, downColor: appearance.down, color: appearance.up,
+    const priceOptions = { upColor, downColor, color: String(advanced?.priceStrokeColor ?? appearance.up),
+      ...(!barType && !isCandleChart(type) && type !== 'columns' ? { lineWidth: Number(advanced?.priceStrokeWidth ?? 2),
+        lineStyle: (advanced?.priceStrokeStyle ?? 'solid') as LineStyle } : {}),
+      ...(type === 'area' ? { topColor: translucency(upColor, 28), bottomColor: translucency(upColor, 2) } : {}),
+      ...(type === 'baseline' ? { baseValue: 'firstVisible' as const, topColor: translucency(upColor, 15), bottomColor: translucency(downColor, 15) } : {}),
+      ...(type === 'columns' ? { includeZero: false, opacity: 0.6 } : {}),
       previousClose: advanced?.previousClose === true, bodyVisible: advanced?.body !== false,
       borderVisible: advanced?.border !== false, wickVisible: advanced?.wick !== false,
       borderUpColor: (advanced?.borderUp as string | undefined) ?? null,
       borderDownColor: (advanced?.borderDown as string | undefined) ?? null,
       wickUpColor: (advanced?.wickUp as string | undefined) ?? null,
       wickDownColor: (advanced?.wickDown as string | undefined) ?? null };
-    if (current.price?.type !== type) {
+    const seriesType = engineSeriesType(type);
+    if (current.price?.type !== seriesType) {
       if (current.price) current.pane.removeSeries(current.price);
-      current.price = current.pane.addSeries(type, priceOptions, 0);
+      current.price = current.pane.addSeries(seriesType, priceOptions, 0);
     } else current.price.applyOptions(priceOptions);
-    if (!current.hasStudyBarColors || current.price.data.length !== bars.length) {
-      current.price.setData(type === 'line' ? bars.map(bar => ({ value: bar.close })) : bars);
-    }
+    if (!current.hasStudyBarColors || current.price.data.length !== bars.length) current.price.setData(prices);
     chart.drawings.hlcMagnet = type === 'classicHlc' || type === 'hlc';
     const bar = bars.at(-1), previous = bars.at(-2);
-    const direction = bar && bar.close >= (advanced?.previousClose ? previous?.close ?? bar.open : bar.open) ? appearance.up : appearance.down;
+    const direction = bar && bar.close >= (advanced?.previousClose ? previous?.close ?? bar.open : bar.open) ? upColor : downColor;
     const color = advanced?.customSymbolColor ? String(advanced.symbolColor ?? '#858585') : direction;
     const badges: Badge[] = [];
     const lines: PriceLine[] = [];
@@ -177,7 +199,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
       prefix: advanced.symbolName ? symbol : undefined, prefixOnly: !advanced.symbolValue });
     if (bar && advanced?.symbolLine) lines.push({ price: bar.close, color,
       style: (advanced.symbolStyle ?? 'dotted') as LineStyle, width: Number(advanced.symbolWidth ?? 1) });
-    if (bar && timeframe === '5m' && extended && advanced?.extendedLabels && advanced.extendedLabels !== 'Off') {
+    if (bar && isIntraday(timeframe) && extended && advanced?.extendedLabels && advanced.extendedLabels !== 'Off') {
       const clock = bar.time % 86400;
       if (clock < 9.5 * 3600 || clock >= 16 * 3600) {
         const pre = clock < 9.5 * 3600;
@@ -188,7 +210,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
     }
     current.pane.setBadges(badges);
     current.pane.setPriceLines(lines);
-  }, [chart, bars, type, timeframe, symbol, extended, appearance.up, appearance.down, advanced]);
+  }, [chart, bars, type, timeframe, symbol, extended, appearance.up, advanced, prices, barType, upColor, downColor]);
 
   useEffect(() => {
     const current = view.current;
@@ -318,13 +340,13 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
     current.price?.setMarkers(overlays.flatMap(output => output.markers));
     const coloring = overlays.flatMap(output => output.barColors ? [output.barColors] : []);
     if (current.price && (coloring.length || current.hasStudyBarColors)) {
-      const data = (type === 'line' ? bars.map(bar => ({ value: bar.close })) : bars).map((item, index) => ({
-        ...item, color: coloring.findLast(colors => colors[index] !== undefined)?.[index],
+      const data = prices.map((item, index) => ({
+        ...item, color: coloring.findLast(colors => colors[index] !== undefined)?.[index] ?? item.color,
       }));
       current.price.setData(data);
       current.hasStudyBarColors = coloring.length > 0;
     }
-  }, [chart, bars, daily, indicators, timeframe, extended, type]);
+  }, [chart, bars, daily, indicators, timeframe, extended, prices]);
 
   useEffect(() => {
     const current = view.current;
@@ -357,8 +379,8 @@ function studyLineOptions(indicator: ChartSettings['indicators'][number], defaul
   };
 }
 
-function ChartDataLine({ chart, bars, timeframe, appearance, indicators, seriesByStudy, selectedId, open }: {
-  chart: Chart | null; bars: ReturnType<typeof demoBars>; timeframe: Timeframe; appearance: Appearance;
+function ChartDataLine({ chart, bars, dailyBars, timeframe, appearance, indicators, seriesByStudy, selectedId, open }: {
+  chart: Chart | null; bars: ReturnType<typeof demoBars>; dailyBars: ReturnType<typeof demoBars>; timeframe: Timeframe; appearance: Appearance;
   indicators: ChartSettings['indicators']; seriesByStudy: Map<string, StudySeries>;
   selectedId?: string; open: (anchor: HTMLButtonElement, id: string) => void;
 }) {
@@ -369,10 +391,15 @@ function ChartDataLine({ chart, bars, timeframe, appearance, indicators, seriesB
   }, [chart, bars]);
   const current = index !== null && bars[index] ? index : bars.length - 1;
   const activeBar = bars[current], previous = bars[current - 1];
+  const dataBar = appearance.dataBar;
+  const needsAtr = dataBar?.show && dataBar.selected.includes('atrMultiple');
+  const dataBarAtr = useMemo(() => needsAtr ? calculateDataBarATR(dailyBars) : [], [dailyBars, needsAtr]);
+  const latest = dailyBars.at(-1);
+  const dataValues = latest && dataBar?.show && dataBar.selected.length ? dataBarValues(latest, dailyBars.at(-2), dataBarAtr.at(-1)) : null;
   const options = appearance.advanced;
   const fields = [['open', 'Open'], ['high', 'High'], ['low', 'Low'], ['close', 'Close']] as const;
-  const shownTime = activeBar && timeframe === '5m' && options?.dataDate
-    ? displayChartTime(activeBar.time, String(options.timezone ?? 'America/New_York')) : activeBar?.time;
+  const shownTime = activeBar && isIntraday(timeframe) && options?.dataDate
+    ? displayChartTime(activeBar.time, chartTimezone(options.timezone)) : activeBar?.time;
   const change = activeBar && previous ? activeBar.close - previous.close : undefined;
   const studies = indicators.map(indicator => {
     const { outputs } = indicator;
@@ -392,17 +419,31 @@ function ChartDataLine({ chart, bars, timeframe, appearance, indicators, seriesB
   });
   const studyData = studies.filter(item => item.indicator.outputs?.dataBox && item.readout);
   const showDataBox = options?.dataBox === true && index !== null && bars[index];
-  const dataBox = showDataBox && (appearance.dataBox ?? defaultDataBox()).filter(item => item.show);
+  const dataBox = showDataBox && resolveDataBox(appearance.dataBox).filter(item => item.show);
   const values = {
     Open: activeBar?.open.toFixed(2), High: activeBar?.high.toFixed(2), Low: activeBar?.low.toFixed(2),
     Close: activeBar?.close.toFixed(2), Volume: activeBar && volumeFormat.format(activeBar.volume),
     Change: change?.toFixed(2), 'Change %': change !== undefined && previous.close !== 0 ? (change / previous.close * 100).toFixed(2) + '%' : undefined,
+    'Close Range': activeBar && activeBar.high > activeBar.low ?
+      Math.round((activeBar.close - activeBar.low) / (activeBar.high - activeBar.low) * 100) + '%' : undefined,
   };
   return <>
+    {dataBar && dataValues && <div className="chart-data-bar" role="group" aria-label="Chart data bar">
+      {dataBar.selected.map(id => {
+        const style = dataBar.styles?.[id];
+        const value = dataValues[id];
+        const rule = matchingRule(value, style?.rules);
+        const text = !Number.isFinite(value) ? '—' : id === 'volume' || id === 'dollarVolume' ? volumeFormat.format(value) :
+          value.toFixed(2) + (id === 'changePct' ? '%' : '');
+        return <span key={id} style={{ color: rule?.text ?? style?.text, backgroundColor: rule?.background ?? style?.background }}>
+          {style?.label || DATA_POINTS[id].label} <strong>{text}</strong>
+        </span>;
+      })}
+    </div>}
     <div className="chart-data-line">
       {options?.dataSymbol !== false && <span className="chart-panel-source">Simulated data</span>}
       {options?.dataTimeframe !== false && <span>{timeframe}</span>}
-      {shownTime !== undefined && options?.dataDate && <span>{new Date(shownTime * 1000).toISOString().slice(0, timeframe === '5m' ? 16 : 10).replace('T', ' ')}</span>}
+      {shownTime !== undefined && options?.dataDate && <span>{formatCrosshairTime(shownTime, isIntraday(timeframe), chartClock24(options.hourFormat))}</span>}
       {activeBar && fields.map(([field, name]) => (options?.['data' + name] ?? appearance.showOhlc) &&
         <span key={field}>{name[0]} {activeBar[field].toFixed(2)}</span>)}
       {activeBar && (options?.dataVolume ?? appearance.showVolume) && <span>Vol {volumeFormat.format(activeBar.volume)}</span>}
@@ -427,9 +468,13 @@ function ChartDataLine({ chart, bars, timeframe, appearance, indicators, seriesB
   </>;
 }
 
-export default function ChartPanel({ symbol, header, settings, library, update, updateLibrary }: {
+export default function ChartPanel({ symbol, header, settings, library, update, updateLibrary,
+  panelId, syncGroup, syncSettings, setSync, applyToDashboard }: {
   symbol: string | null; header: (controls: ChartHeaderControls) => ReactNode;
-  settings: ChartSettings; library: ChartLibrary; update: (patch: (current: ChartSettings) => ChartSettings) => Promise<boolean>; updateLibrary: Update<ChartLibrary>;
+  settings: ChartSettings; library: ChartLibrary; update: (patch: (current: ChartSettings) => ChartSettings, symbol?: string) => Promise<boolean>; updateLibrary: Update<ChartLibrary>;
+  applyToDashboard?: () => void;
+  panelId: string; syncGroup: ChartSyncGroup; syncSettings?: ChartSyncSettings;
+  setSync?: (key: ChartSyncKey, enabled: boolean) => void;
 }) {
   const [chart, setChart] = useState<Chart | null>(null);
   const [menu, setMenu] = useState<OpenMenu>();
@@ -442,11 +487,38 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
   const extended = settings.appearance.advanced?.session === 'Extended';
   const bars = useMemo(() => barsForTimeframe(dailyBars, settings.timeframe, extended), [dailyBars, settings.timeframe, extended]);
   const studySeries = useChartSeries(chart, activeSettings, bars, dailyBars, symbol ?? 'DEMO');
+  useEffect(() => {
+    if (chart && (syncSettings?.crosshair || syncSettings?.time || syncSettings?.panZoom || syncSettings?.dateRange)) {
+      return syncGroup.add(panelId, chart, syncSettings);
+    }
+  }, [chart, panelId, syncGroup, syncSettings]);
 
   const { tool, drawing, closeEditor, openEditor } = useChartDrawings(chart, symbol, settings, library.drawingDefaults, update);
   const controller = chart?.drawings;
   const drawingView = controller?.pane && chart?.view(controller.pane);
   const savedDrawing = drawing && library.drawingDefaults?.[drawing.type];
+  const selectedDrawings = drawing || menu || settings.drawings.hideAll ? [] :
+    controller?.selected().filter(item => !item.invisible) ?? [];
+  const [selectedDrawing] = selectedDrawings;
+  const editableDrawings = settings.drawings.lockAll ? [] : selectedDrawings.filter(item => !item.locked);
+  const editableIds = editableDrawings.map(item => item.id);
+
+  function applyDrawingStyle(patch: (item: Drawing) => void, remember?: boolean) {
+    const [item] = editableDrawings;
+    if (!controller || !item) return;
+    const before = { ...item.style };
+    controller.update(editableIds, patch);
+    if (!remember) return;
+    const style = item.toSpec().style;
+    const changes = Object.fromEntries((Object.keys(before) as (keyof DrawingStyle)[])
+      .filter(field => before[field] !== item.style[field]).map(field => [field, style[field]]));
+    if (!Object.keys(changes).length) return;
+    updateLibrary(current => {
+      const defaults = current.drawingDefaults?.[item.type] ?? toolDefaults(item.type);
+      return { ...current, drawingDefaults: { ...current.drawingDefaults,
+        [item.type]: { ...defaults, style: { ...defaults.style, ...changes } } } };
+    });
+  }
 
   function close(restoreFocus = false) {
     if (restoreFocus) menu?.anchor.focus({ preventScroll: true });
@@ -474,15 +546,41 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
     chart.drawings.setTool(chart.drawings.tool === next ? null : next);
     chart.el.focus({ preventScroll: true });
   }
-  function saveTemplate(name: string) {
+  function templateSnapshot(): TemplateSettings {
     const { type, indicators, appearance } = settings;
-    const template = { id: crypto.randomUUID(), name, settings: { type, indicators, appearance } satisfies TemplateSettings };
-    updateLibrary(current => current.templates.some(item => item.name.toLowerCase() === name.toLowerCase()) ? current :
+    return { type, indicators, appearance };
+  }
+  function saveTemplate(options: ChartTemplateOptions) {
+    const template = { ...options, id: crypto.randomUUID(), settings: templateSnapshot() };
+    updateLibrary(current => current.templates.some(item => item.name.toLowerCase() === template.name.toLowerCase()) ? current :
       { ...current, templates: [...current.templates, template] });
+  }
+  function updateTemplate(id: string, patch: (template: ChartTemplate) => ChartTemplate) {
+    updateLibrary(current => {
+      const item = current.templates.find(template => template.id === id);
+      if (!item) return current;
+      const next = patch(item);
+      if (current.templates.some(template => template.id !== id && template.name.toLowerCase() === next.name.toLowerCase())) return current;
+      return { ...current, templates: current.templates.map(template => template.id === id ? next : template) };
+    });
+  }
+  function removeTemplate(id: string) {
+    updateLibrary(current => {
+      const key = 'template:' + id;
+      const remaining = current.favorites.includes(key) ? toggleChartFavorite(current, key) : current;
+      return { ...remaining, templates: current.templates.filter(template => template.id !== id) };
+    });
+  }
+  function applyTemplate(template: ChartTemplate) {
+    void update(current => ({ ...current, ...template.settings, timeframe: template.timeframe ?? current.timeframe }), template.symbol);
+    close(true);
+  }
+  function removeIndicator(id: string) {
+    void update(current => ({ ...current, indicators: current.indicators.filter(item => item.id !== id) }));
   }
 
   const shortcuts: Shortcut[] = [
-    ...library.templates.map(item => ({ key: 'template:' + item.id, label: item.name, short: item.name.slice(0, 3).toUpperCase(), activate: () => choose(current => ({ ...current, ...item.settings })) })),
+    ...library.templates.map(item => ({ key: 'template:' + item.id, label: item.name, short: item.icon || item.name.slice(0, 3).toUpperCase(), activate: () => applyTemplate(item) })),
     ...INDICATORS.map(item => ({ key: 'indicator:' + item.id, label: item.name, short: item.short, activate: () => addIndicator(item.id) })),
     ...CHART_TYPES.map(item => ({ key: 'type:' + item.id, label: item.name, short: item.short, activate: () => choose(current => ({ ...current, type: item.id })) })),
     ...TIMEFRAMES.map(item => ({ key: 'timeframe:' + item.id, label: item.name, short: item.id, activate: () => choose(current => ({ ...current, timeframe: item.id })) })),
@@ -494,7 +592,6 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
     return item ? [{ item, slot }] : [];
   }).sort((a, b) => a.slot - b.slot);
   const shown = favorites.filter(({ slot }) => slot < capacity);
-  const overflow = favorites.filter(({ slot }) => slot >= capacity).map(({ item }) => item);
   const activeShortcut = (item: Shortcut) => item.key.startsWith('drawing:') ? item.key === 'drawing:' + tool :
     item.key.startsWith('type:') ? item.key === 'type:' + settings.type :
     item.key.startsWith('timeframe:') ? item.key === 'timeframe:' + settings.timeframe : undefined;
@@ -513,7 +610,6 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
     {header({
       shortcuts: <ChartShortcuts toolbar={toolbar} capacity={capacity} shortcuts={shown} isActive={activeShortcut}
         move={(key, slot) => updateLibrary(current => moveChartFavorite(current, key, slot))} />,
-      additionalShortcuts: overflow,
       open: (kind, anchor) => setMenu({ kind, anchor }),
     })}
     <div className="grid-panel-content">
@@ -521,21 +617,44 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
         <ChartView className="chart-panel-canvas" options={CHART_OPTIONS} onChart={setChart}
           aria-label={`${symbol ?? 'DEMO'} chart with simulated data`} />
         <div className="chart-overlay">
-          <ChartDataLine chart={chart} bars={bars} timeframe={settings.timeframe} appearance={appearance}
+          <ChartDataLine chart={chart} bars={bars} dailyBars={dailyBars} timeframe={settings.timeframe} appearance={appearance}
             indicators={availableIndicators} seriesByStudy={studySeries} selectedId={selectedIndicator?.id}
             open={(anchor, id) => toggle('indicator', anchor, id)} />
         </div>
+        {controller && <DrawingToolbar key={symbol} drawings={selectedDrawings} lockAll={!!settings.drawings.lockAll}
+          update={applyDrawingStyle} settings={() => selectedDrawing && openEditor(selectedDrawing.id)}
+          lock={() => selectedDrawing && controller.update([selectedDrawing.id], item => { item.locked = !item.locked; })}
+          duplicate={() => controller.duplicate(editableIds)}
+          hide={() => selectedDrawing && controller.update([selectedDrawing.id], item => { item.hidden = true; })}
+          reorder={direction => { if (editableIds[0]) controller.reorder(editableIds[0], direction); }}
+          remove={() => controller.remove(editableIds)}
+          templates={selectedDrawing ? library.drawingTemplates?.[selectedDrawing.type] ?? [] : []}
+          saveTemplate={name => {
+            if (!selectedDrawing) return;
+            const { type, style, options } = selectedDrawing.toSpec();
+            updateLibrary(current => ({ ...current, drawingTemplates: { ...current.drawingTemplates, [type]: [
+              ...(current.drawingTemplates?.[type] ?? []).filter(template => template.name !== name), { name, style, options },
+            ] } }));
+          }}
+          applyTemplate={template => controller.update(editableIds, item => {
+            item.style = structuredClone(template.style);
+            item.options = structuredClone(template.options);
+          })}
+          reset={() => controller.update(editableIds, resetDrawing)} />}
       </section>
     </div>
     {menu?.kind === 'picker' && <ChartPicker anchor={menu.anchor} shortcuts={shortcuts} library={library}
-      toggleFavorite={toggleFavorite} saveTemplate={saveTemplate} settings={settings.drawings}
+      toggleFavorite={toggleFavorite} active={activeShortcut} settings={settings} symbol={symbol} removeIndicator={removeIndicator}
+      templates={{ save: saveTemplate, update: (id, options) => updateTemplate(id, item => ({ ...item, ...options })),
+        overwrite: id => updateTemplate(id, item => ({ ...item, settings: templateSnapshot() })), remove: removeTemplate, apply: applyTemplate }}
       changeDrawings={drawings => update(current => ({ ...current, drawings: { ...current.drawings, ...drawings } }))}
       cursor={() => setDrawing(null)} manageDrawings={() => setMenu({ kind: 'drawingList', anchor: menu.anchor })} onClose={() => close()} />}
     {menu?.kind === 'drawingList' && chart && <DrawingList chart={chart} anchor={menu.anchor} close={() => close(true)} edit={id => {
       close();
       openEditor(id);
     }} />}
-    {menu?.kind === 'settings' && <ChartSettingsMenu anchor={menu.anchor} settings={settings} change={update} onClose={() => close()} />}
+    {menu?.kind === 'settings' && <ChartSettingsMenu anchor={menu.anchor} settings={settings} change={update}
+      applyToDashboard={applyToDashboard} syncSettings={syncSettings} setSync={setSync} onClose={() => close(true)} />}
     {menu && selectedIndicator && <IndicatorMenu key={selectedIndicator.id} anchor={menu.anchor} indicator={selectedIndicator} timeframe={settings.timeframe}
       defaults={library.indicatorDefaults?.[selectedIndicator.kind]}
       onClose={() => close()} change={changes => editIndicator(item => ({ ...item, ...changes }))} replace={value => editIndicator(() => value)}
@@ -549,16 +668,12 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
         return { ...current, indicatorDefaults };
       })}
       remove={() => {
-        void update(current => ({ ...current, indicators: current.indicators.filter(item => item.id !== selectedIndicator.id) }));
+        removeIndicator(selectedIndicator.id);
         close();
       }} />}
     {drawing && drawingView && controller && <DrawingDialog key={drawing.id} drawing={drawing} view={drawingView}
       update={patch => controller.update([drawing.id], patch)}
-      applyDefaults={() => controller.update([drawing.id], item => {
-        const { style, options } = toolDefaults(item.type);
-        item.style = style;
-        item.options = { ...options, visibleOn: item.options.visibleOn };
-      })}
+      applyDefaults={() => controller.update([drawing.id], resetDrawing)}
       saveDefaults={() => {
         const { style, options } = drawing.toSpec();
         updateLibrary(current => ({ ...current, drawingDefaults: { ...current.drawingDefaults, [drawing.type]: { style, options } } }));

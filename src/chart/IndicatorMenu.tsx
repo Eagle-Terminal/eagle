@@ -1,3 +1,4 @@
+import { isIntraday } from './timeframes.ts';
 import { useState } from 'react';
 import { ActionMenu } from '../ActionMenu.tsx';
 import { INDICATORS, indicatorLabel, indicatorShowsLegendValues, newIndicator, studyIntervals } from './chartSettings.ts';
@@ -66,7 +67,7 @@ export function IndicatorMenu({ anchor, indicator, timeframe, defaults, onClose,
     </div>}>
     <div className="chart-menu-body" role="tabpanel" aria-label={tab}>
       {tab === 'Inputs' && <>
-        {study?.intradayOnly && <p className="chart-menu-empty">Available on the 5-minute chart.</p>}
+        {study?.intradayOnly && <p className="chart-menu-empty">Available on intraday charts.</p>}
         {singleAverage && <label className="chart-field">Period
           <PeriodInput period={indicator.period} onChange={period => change({ period })} />
         </label>}
@@ -78,7 +79,7 @@ export function IndicatorMenu({ anchor, indicator, timeframe, defaults, onClose,
           <label className="chart-field">Timeframe<select value="Chart" disabled><option>Chart</option></select></label>
           <label className="chart-field">Wait for timeframe closes<input type="checkbox" checked={false} disabled /></label>
         </section>}
-        {kind === 'vwap' && timeframe !== '5m' && <p className="chart-menu-empty">
+        {kind === 'vwap' && !isIntraday(timeframe) && <p className="chart-menu-empty">
           Uses chart bars. With one bar per day or longer, the value is the bar's typical price.
         </p>}
         {!showsCalculation && !fields.length && !singleAverage && !indicator.kma && !indicator.rs &&

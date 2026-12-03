@@ -1,9 +1,11 @@
-import type { Timeframe } from './chartSettings.ts';
+import { isIntraday, timeframeCount, timeframeSeconds } from './timeframes.ts';
+import type { Timeframe } from './timeframes.ts';
 
 export type Bar = { time: number; open: number; high: number; low: number; close: number; volume: number };
 
 const ONE_DAY = 86400;
-const BAR_COUNT = 360;
+const RECENT_BARS = 360;
+const HISTORY_BARS = 3200;
 const LAST_DAY = Date.UTC(2026, 10, 27) / 1000;
 
 /** Bounded, repeatable OHLCV for the chart migration preview. */
@@ -16,24 +18,36 @@ export function demoBars(symbol: string): Bar[] {
   };
 
   const days: number[] = [];
-  for (let time = LAST_DAY; days.length < BAR_COUNT; time -= ONE_DAY) {
+  for (let time = LAST_DAY; days.length < HISTORY_BARS; time -= ONE_DAY) {
     const weekday = new Date(time * 1000).getUTCDay();
     if (weekday !== 0 && weekday !== 6) days.push(time);
   }
 
-  let previous = 45 + random() * 65;
-  return days.reverse().map((time, index) => {
-    const open = previous * (1 + (random() - 0.5) * 0.016);
-    const change = (random() - 0.48) * 0.043 + Math.sin(index / 18) * 0.0045;
-    const close = open * (1 + change);
-    previous = close;
-    return {
-      time, open, close,
-      high: Math.max(open, close) * (1 + random() * 0.017),
-      low: Math.min(open, close) * (1 - random() * 0.017),
-      volume: Math.round(300000 + random() * 900000 + Math.abs(change) * 35000000),
-    };
-  });
+  function generate(dates: number[]): Bar[] {
+    let previous = 45 + random() * 65;
+    return dates.reverse().map((time, index) => {
+      const open = previous * (1 + (random() - 0.5) * 0.016);
+      const change = (random() - 0.48) * 0.043 + Math.sin(index / 18) * 0.0045;
+      const close = open * (1 + change);
+      previous = close;
+      return {
+        time, open, close,
+        high: Math.max(open, close) * (1 + random() * 0.017),
+        low: Math.min(open, close) * (1 - random() * 0.017),
+        volume: Math.round(300000 + random() * 900000 + Math.abs(change) * 35000000),
+      };
+    });
+  }
+  const recent = generate(days.slice(0, RECENT_BARS));
+  const history = generate(days.slice(RECENT_BARS));
+  const scale = recent[0].open / history.at(-1)!.close;
+  for (const bar of history) {
+    bar.open *= scale;
+    bar.high *= scale;
+    bar.low *= scale;
+    bar.close *= scale;
+  }
+  return [...history, ...recent];
 }
 
 const FIVE_MINUTES = 300;
@@ -115,18 +129,40 @@ export function extendedSessionBands(bars: Bar[], pre: string, post: string) {
 
 export function timeframeStart(time: number, timeframe: Timeframe) {
   const day = Math.floor(time / ONE_DAY) * ONE_DAY;
-  if (timeframe === '5m') return Math.floor(time / FIVE_MINUTES) * FIVE_MINUTES;
+  if (isIntraday(timeframe)) {
+    const clock = time - day;
+    const start = clock < MARKET_OPEN ? 4 * 3600 : clock < MARKET_CLOSE ? MARKET_OPEN : MARKET_CLOSE;
+    const step = timeframeSeconds(timeframe);
+    return day + start + Math.floor((clock - start) / step) * step;
+  }
   if (timeframe === '1D') return day;
   const date = new Date(day * 1000);
   return timeframe === '1W' ? day - ((date.getUTCDay() + 6) % 7) * ONE_DAY :
-    Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1) / 1000;
+    Date.UTC(date.getUTCFullYear(), Math.floor(date.getUTCMonth() / timeframeCount(timeframe)) * timeframeCount(timeframe), 1) / 1000;
+}
+
+// Subdivide the existing simulated bars when the requested interval cuts across a five-minute boundary.
+function minuteBars(bars: Bar[]) {
+  return bars.flatMap(bar => {
+    const portion = Math.floor(bar.volume / 5);
+    return Array.from({ length: 5 }, (_, i) => {
+      const open = i === 0 ? bar.open : bar.open + (bar.close - bar.open) * i / 5;
+      const close = i === 4 ? bar.close : bar.open + (bar.close - bar.open) * (i + 1) / 5;
+      return { time: bar.time + i * 60, open, close,
+        high: i === 1 ? bar.high : Math.max(open, close), low: i === 3 ? bar.low : Math.min(open, close),
+        volume: i === 4 ? bar.volume - portion * 4 : portion };
+    });
+  });
 }
 
 export function barsForTimeframe(bars: ReturnType<typeof demoBars>, timeframe: Timeframe, extended = false) {
-  if (timeframe === '5m') return intradayBars(bars, extended);
   if (timeframe === '1D') return bars;
+  const intraday = isIntraday(timeframe);
+  const inputs = intraday ? intradayBars(bars, extended) : bars;
+  if (timeframe === '5m') return inputs;
+  const source = intraday && timeframeSeconds(timeframe) % FIVE_MINUTES !== 0 ? minuteBars(inputs) : inputs;
   const output: typeof bars = [];
-  for (const bar of bars) {
+  for (const bar of source) {
     const time = timeframeStart(bar.time, timeframe);
     const previous = output.at(-1);
     if (previous?.time !== time) {

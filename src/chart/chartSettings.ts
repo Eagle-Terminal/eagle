@@ -1,14 +1,21 @@
 import { validIndicatorVisibility, visibleInRange } from './indicatorVisibility.ts';
 import type { IndicatorVisibility } from './indicatorVisibility.ts';
-import { validDrawingBook, validDrawingLibrary } from './drawingStorage.ts';
-import type { DrawingBook, DrawingLibrary } from './drawingStorage.ts';
+import { validDrawingBook, validDrawingLibrary, validDrawingTemplates } from './drawingStorage.ts';
+import type { DrawingBook, DrawingLibrary, DrawingTemplates } from './drawingStorage.ts';
 import { validAdvancedAppearance, validDataBox } from './chartAppearance.ts';
+import { validChartDataBar } from './chartDataBar.ts';
+import type { ChartDataBar } from './chartDataBar.ts';
 import type { AdvancedAppearance, DataBoxSettings } from './chartAppearance.ts';
 import { defaultKma, defaultRs, validKma, validRs } from './studySettings.ts';
 import type { KmaSettings, RsSettings } from './studySettings.ts';
 import { TECHNICAL_STUDIES, technicalDefinition, validTechnicalValues } from './technicalCatalog.ts';
 import type { StudyValues, TechnicalStudyId } from './technicalCatalog.ts';
 import type { LineStyle, MagnetMode, PriceMode, SeriesType } from './engine/index.ts';
+import { isIntraday, TIMEFRAMES, validTimeframe } from './timeframes.ts';
+import { validTicker } from '../dashboard/marketData.ts';
+import type { Timeframe } from './timeframes.ts';
+export { TIMEFRAMES } from './timeframes.ts';
+export type { Timeframe } from './timeframes.ts';
 
 export const CHART_TYPES = [
   { id: 'classicHlc', name: 'Classic HLC', short: 'HLC' },
@@ -17,9 +24,13 @@ export const CHART_TYPES = [
   { id: 'ohlc', name: 'OHLC', short: 'OHLC' },
   { id: 'hlc', name: 'HLC Bars', short: 'BAR' },
   { id: 'line', name: 'Line', short: 'LINE' },
-] as const satisfies readonly { id: SeriesType; name: string; short: string }[];
-
-export const TIMEFRAMES = [ { id: '5m', name: '5 minutes' }, { id: '1D', name: 'Daily' }, { id: '1W', name: 'Weekly' }, { id: '1M', name: 'Monthly' } ] as const;
+  { id: 'lineMarkers', name: 'Line with markers', short: 'L•' },
+  { id: 'step', name: 'Step line', short: 'STEP' },
+  { id: 'area', name: 'Area', short: 'AREA' },
+  { id: 'columns', name: 'Columns', short: 'COL' },
+  { id: 'heikinAshi', name: 'Heikin-Ashi', short: 'HA' },
+  { id: 'baseline', name: 'Baseline', short: 'BASE' },
+] as const satisfies readonly { id: SeriesType | 'heikinAshi'; name: string; short: string }[];
 export const INDICATORS = [
   { id: 'sma', name: 'Simple Moving Average', short: 'SMA' },
   { id: 'ema', name: 'Exponential Moving Average', short: 'EMA' },
@@ -31,7 +42,6 @@ export const INDICATORS = [
 export const availableIndicator = (id: string) => INDICATORS.some(item => item.id === id);
 
 export type ChartType = typeof CHART_TYPES[number]['id'];
-export type Timeframe = typeof TIMEFRAMES[number]['id'];
 export type IndicatorKind = typeof INDICATORS[number]['id'] | TechnicalStudyId;
 export type IndicatorOutput = { legendValues?: boolean; dataBox?: boolean; hideInputs?: boolean; lineStyle?: LineStyle | 'default'; precision?: number; axisBadges?: boolean };
 export type Indicator = { id: string; kind: IndicatorKind; period: number; color: string; width: number; behindPrice: boolean; colorByBar: boolean; kma?: KmaSettings; rs?: RsSettings; study?: StudyValues; outputs?: IndicatorOutput; visibleOn?: Timeframe[]; visibility?: IndicatorVisibility };
@@ -39,7 +49,7 @@ export const indicatorShowsLegendValues = ({ kind, outputs }: Indicator) =>
   outputs?.legendValues ?? (kind === 'sessionProfile' || kind === 'vwap' || kind === 'offHigh' || kind === 'roc');
 export type Appearance = {
   background: string; up: string; down: string; grid: boolean; crosshair: boolean; scale: PriceMode;
-  showLegend: boolean; showOhlc: boolean; showVolume: boolean; advanced?: AdvancedAppearance; dataBox?: DataBoxSettings;
+  showLegend: boolean; showOhlc: boolean; showVolume: boolean; advanced?: AdvancedAppearance; dataBox?: DataBoxSettings; dataBar?: ChartDataBar;
 };
 export type TemplateSettings = { type: ChartType; indicators: Indicator[]; appearance: Appearance };
 export type ChartSettings = TemplateSettings & {
@@ -47,9 +57,10 @@ export type ChartSettings = TemplateSettings & {
   drawingBook?: DrawingBook;
   drawings: { magnet: MagnetMode; quickDraw: boolean; lockAll: boolean; hideAll: boolean; hideAnnotations?: boolean };
 };
-export type ChartTemplate = { id: string; name: string; settings: TemplateSettings };
+export type ChartTemplateOptions = { name: string; icon?: string; symbol?: string; timeframe?: Timeframe };
+export type ChartTemplate = ChartTemplateOptions & { id: string; settings: TemplateSettings };
 export type IndicatorDefaults = Omit<Indicator, 'id' | 'kind'>;
-export type ChartLibrary = { favorites: string[]; templates: ChartTemplate[]; favoriteSlots?: Record<string, number>; drawingDefaults?: DrawingLibrary; indicatorDefaults?: Partial<Record<IndicatorKind, IndicatorDefaults>> };
+export type ChartLibrary = { favorites: string[]; templates: ChartTemplate[]; favoriteSlots?: Record<string, number>; drawingDefaults?: DrawingLibrary; drawingTemplates?: DrawingTemplates; indicatorDefaults?: Partial<Record<IndicatorKind, IndicatorDefaults>> };
 
 export const DEFAULT_APPEARANCE: Appearance = {
   background: '#080808', up: '#86edaa', down: '#ff989c', grid: true, crosshair: true, scale: 'linear',
@@ -97,7 +108,7 @@ function validIndicatorOutput(value?: IndicatorOutput) {
 }
 
 export function studyIntervals(kind: IndicatorKind): Timeframe[] {
-  if (technicalDefinition(kind)?.intradayOnly) return ['5m'];
+  if (technicalDefinition(kind)?.intradayOnly) return TIMEFRAMES.map(item => item.id).filter(isIntraday);
   if (kind === 'breakouts') return ['1D'];
   return TIMEFRAMES.map(item => item.id);
 }
@@ -129,7 +140,8 @@ function validIndicatorDefaults(defaults?: ChartLibrary['indicatorDefaults']) {
 
 function validTemplateSettings(value: TemplateSettings) {
   const appearance = value?.appearance;
-  return !!appearance && validAdvancedAppearance(appearance.advanced) && validDataBox(appearance.dataBox) && CHART_TYPES.some(type => type.id === value.type) &&
+  return !!appearance && validAdvancedAppearance(appearance.advanced) && validDataBox(appearance.dataBox) &&
+    validChartDataBar(appearance.dataBar) && CHART_TYPES.some(type => type.id === value.type) &&
     [appearance.background, appearance.up, appearance.down].every(color) &&
     [appearance.grid, appearance.crosshair, appearance.showLegend, appearance.showOhlc, appearance.showVolume].every(flag) &&
     ['linear', 'log', 'percent'].includes(appearance.scale) &&
@@ -139,7 +151,7 @@ function validTemplateSettings(value: TemplateSettings) {
 }
 
 export function validChartSettings(value: ChartSettings) {
-  return validTemplateSettings(value) && TIMEFRAMES.some(timeframe => timeframe.id === value.timeframe) &&
+  return validTemplateSettings(value) && validTimeframe(value.timeframe) &&
     validDrawingBook(value.drawingBook) && !!value.drawings && ['off', 'weak', 'strong'].includes(value.drawings.magnet) &&
     [value.drawings.quickDraw, value.drawings.hideAll, value.drawings.lockAll].every(flag) &&
     (value.drawings.hideAnnotations === undefined || flag(value.drawings.hideAnnotations));
@@ -182,9 +194,13 @@ function validFavoriteSlots(favorites: string[], slots?: Record<string, number>)
 }
 
 export function validChartLibrary(value: ChartLibrary) {
-  return !!value && validIndicatorDefaults(value.indicatorDefaults) && validDrawingLibrary(value.drawingDefaults) && Array.isArray(value.favorites) && value.favorites.every(id => typeof id === 'string' && !!id) &&
+  return !!value && validIndicatorDefaults(value.indicatorDefaults) && validDrawingLibrary(value.drawingDefaults) &&
+    validDrawingTemplates(value.drawingTemplates) && Array.isArray(value.favorites) && value.favorites.every(id => typeof id === 'string' && !!id) &&
     new Set(value.favorites).size === value.favorites.length && validFavoriteSlots(value.favorites, value.favoriteSlots) &&
     Array.isArray(value.templates) && value.templates.every(template => template && typeof template.id === 'string' && !!template.id &&
-      typeof template.name === 'string' && !!template.name.trim() && validTemplateSettings(template.settings)) &&
+      typeof template.name === 'string' && !!template.name.trim() &&
+      (template.icon === undefined || typeof template.icon === 'string' && template.icon.length <= 2) &&
+      (template.symbol === undefined || typeof template.symbol === 'string' && validTicker(template.symbol)) &&
+      (template.timeframe === undefined || validTimeframe(template.timeframe)) && validTemplateSettings(template.settings)) &&
     new Set(value.templates.map(template => template.id)).size === value.templates.length;
 }

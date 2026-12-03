@@ -4,6 +4,20 @@ import type { DrawingOptions, DrawingSpec, DrawingStyle, ToolId } from './engine
 export type DrawingBook = Record<string, DrawingSpec[]>;
 export type DrawingDefaults = { style: DrawingStyle; options: DrawingOptions };
 export type DrawingLibrary = Partial<Record<ToolId, DrawingDefaults>>;
+export type DrawingTemplate = DrawingDefaults & { name: string };
+export type DrawingTemplates = Partial<Record<ToolId, DrawingTemplate[]>>;
+
+export function mergeDrawingBooks(books: readonly (DrawingBook | undefined)[]): DrawingBook {
+  const bySymbol = new Map<string, Map<string, DrawingSpec>>();
+  for (const book of books) {
+    for (const [symbol, drawings] of Object.entries(book ?? {})) {
+      let merged = bySymbol.get(symbol);
+      if (!merged) bySymbol.set(symbol, merged = new Map());
+      for (const drawing of drawings) merged.set(drawing.id, drawing);
+    }
+  }
+  return Object.fromEntries([...bySymbol].map(([symbol, drawings]) => [symbol, [...drawings.values()]]));
+}
 
 const record = (value: unknown) => !!value && typeof value === 'object' && !Array.isArray(value);
 const finite = (value: unknown) => typeof value === 'number' && Number.isFinite(value);
@@ -44,4 +58,11 @@ export function validDrawingBook(value?: DrawingBook) {
 export function validDrawingLibrary(value?: DrawingLibrary) {
   return value === undefined || record(value) && Object.entries(value).every(([tool, defaults]) =>
     Object.hasOwn(TOOLS, tool) && validDrawingDefaults(defaults));
+}
+
+export function validDrawingTemplates(value?: DrawingTemplates) {
+  return value === undefined || record(value) && Object.entries(value).every(([tool, templates]) =>
+    Object.hasOwn(TOOLS, tool) && Array.isArray(templates) && templates.every((template: DrawingTemplate) =>
+      validDrawingDefaults(template) && typeof template.name === 'string' && !!template.name.trim() && template.name.length <= 70) &&
+    new Set(templates.map((template: DrawingTemplate) => template.name)).size === templates.length);
 }

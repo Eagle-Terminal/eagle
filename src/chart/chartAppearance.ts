@@ -6,12 +6,43 @@ const select = (key: string, label: string, initial: string, options: readonly s
 const number = (key: string, label: string, initial: number, min: number, max: number): Exclude<StudyField, { type: 'datetime' }> =>
   ({ key, label, initial, min, max, step: 1, type: 'number' });
 const lineStyles = ['solid', 'dashed', 'dotted'] as const;
+export const DEFAULT_CHART_TIMEZONE = 'America/New_York';
+const timezoneOptions = [
+  'Local', DEFAULT_CHART_TIMEZONE, 'America/Chicago', 'America/Denver', 'America/Los_Angeles', 'America/Toronto',
+  'America/Sao_Paulo', 'Europe/Lisbon', 'Europe/London', 'Europe/Berlin', 'Europe/Paris', 'Europe/Zurich', 'Europe/Moscow',
+  'Asia/Dubai', 'Asia/Kolkata', 'Asia/Singapore', 'Asia/Hong_Kong', 'Asia/Shanghai', 'Asia/Tokyo', 'Asia/Seoul',
+  'Australia/Sydney', 'Pacific/Auckland', 'UTC',
+] as const;
+
+export function chartTimezone(value?: string | number | boolean) {
+  return value === 'Local' ? Intl.DateTimeFormat().resolvedOptions().timeZone : String(value ?? DEFAULT_CHART_TIMEZONE);
+}
+export function chartClock24(value?: string | number | boolean) {
+  return value === '24h' || value === 'Auto' && Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12 === false;
+}
+
+export const watermarkPlacements = {
+  'Top left': { x: 5, y: 8, alignment: 'left' },
+  'Top center': { x: 50, y: 8, alignment: 'center' },
+  'Top right': { x: 95, y: 8, alignment: 'right' },
+  Center: { x: 50, y: 50, alignment: 'center' },
+  'Bottom left': { x: 5, y: 91, alignment: 'left' },
+  'Bottom center': { x: 50, y: 91, alignment: 'center' },
+  'Bottom right': { x: 95, y: 91, alignment: 'right' },
+} as const;
 
 export const CHART_APPEARANCE_GROUPS = [
   { title: 'Candle styling', tab: 'Chart', fields: [
     flag('previousClose', 'Color by previous close', false), flag('body', 'Body', true), flag('border', 'Borders', true), flag('wick', 'Wicks', true),
     color('borderUp', 'Up border', '#86edaa'), color('borderDown', 'Down border', '#ff989c'),
     color('wickUp', 'Up wick', '#86edaa'), color('wickDown', 'Down wick', '#ff989c'),
+  ]},
+  { title: 'Bar styling', tab: 'Chart', fields: [
+    color('barUp', 'Up bar color', '#86edaa'), color('barDown', 'Down bar color', '#ff989c'),
+  ]},
+  { title: 'Line styling', tab: 'Chart', fields: [
+    color('priceStrokeColor', 'Line color', '#86edaa'),
+    number('priceStrokeWidth', 'Line width', 2, 1, 5), select('priceStrokeStyle', 'Line style', 'solid', lineStyles),
   ]},
   { title: 'Sessions', tab: 'Chart', fields: [
     select('session', 'Intraday session', 'Regular', ['Regular', 'Extended']),
@@ -49,35 +80,45 @@ export const CHART_APPEARANCE_GROUPS = [
   ]},
   { title: 'Display', tab: 'Display', fields: [
     select('theme', 'Theme', 'Eagle Dark', ['Eagle Dark', 'Light', 'Custom']),
-    select('timezone', 'Time zone (intraday)', 'America/New_York', ['America/New_York', 'America/Los_Angeles', 'UTC', 'Europe/Lisbon', 'Europe/London', 'America/Sao_Paulo']),
-    select('hourFormat', 'Hour format', '12h', ['12h', '24h']),
     select('displaySize', 'Display size', 'M', ['S', 'M', 'L', 'XL']),
     flag('dataBox', 'Hover data box', false),
-    flag('watermark', 'Watermark', false), color('watermarkColor', 'Watermark color', '#858585'),
+  ]},
+  { title: 'Localization', tab: 'Display', fields: [
+    select('timezone', 'Time zone (intraday)', DEFAULT_CHART_TIMEZONE, timezoneOptions),
+    select('hourFormat', 'Hour format', '12h', ['Auto', '12h', '24h']),
+  ]},
+  { title: 'Watermark', tab: 'Display', fields: [
+    flag('watermark', 'Show watermark', false), flag('watermarkSymbol', 'Show symbol', true),
+    flag('watermarkTimeframe', 'Show timeframe', false), color('watermarkColor', 'Watermark color', '#858585'),
     select('watermarkAlign', 'Watermark alignment', 'center', ['left', 'center', 'right']),
     number('watermarkX', 'Watermark X (%)', 50, 0, 100), number('watermarkY', 'Watermark Y (%)', 38, 0, 100),
     number('watermarkSize', 'Watermark size', 26, 10, 72),
   ]},
-  { title: 'Fields', tab: 'Data Bar', fields: [
+  { title: 'OHLC legend', tab: 'Display', fields: [
     flag('dataSymbol', 'Symbol and data source', true), flag('dataTimeframe', 'Timeframe', true), flag('dataDate', 'Date', false),
     flag('dataOpen', 'Open', true), flag('dataHigh', 'High', true), flag('dataLow', 'Low', true), flag('dataClose', 'Close', true),
     flag('dataVolume', 'Volume', true), flag('dataDollarVolume', 'Dollar volume', false), flag('dataChange', 'Price change', false), flag('dataChangePct', 'Price change (%)', false),
   ]},
 ] as const;
 
-export function resetAppearanceTab(value: AdvancedAppearance | undefined, tab: 'Chart' | 'Display' | 'Data Bar') {
+export function resetAppearanceTab(value: AdvancedAppearance | undefined, tab: 'Chart' | 'Display') {
   const keys = new Set(CHART_APPEARANCE_GROUPS.filter(group => group.tab === tab).flatMap(group => group.fields.map(field => field.key)));
   return Object.fromEntries(Object.entries(value ?? {}).filter(([key]) => !keys.has(key)));
 }
 
-export const DATA_BOX_FIELDS = ['Open', 'High', 'Low', 'Close', 'Volume', 'Change', 'Change %'] as const;
+export const DATA_BOX_FIELDS = ['Open', 'High', 'Low', 'Close', 'Volume', 'Change', 'Change %', 'Close Range'] as const;
 export type DataBoxField = typeof DATA_BOX_FIELDS[number];
 export type DataBoxSettings = { field: DataBoxField; show: boolean }[];
 
 export const defaultDataBox = (): DataBoxSettings => DATA_BOX_FIELDS.map(field => ({ field, show: true }));
+export function resolveDataBox(value?: DataBoxSettings): DataBoxSettings {
+  if (!value) return defaultDataBox();
+  return value.some(item => item.field === 'Close Range') ? value : [...value, { field: 'Close Range', show: true }];
+}
 
 export function validDataBox(value?: DataBoxSettings) {
-  return value === undefined || Array.isArray(value) && value.length === DATA_BOX_FIELDS.length &&
+  return value === undefined || Array.isArray(value) &&
+    (value.length === DATA_BOX_FIELDS.length || value.length === DATA_BOX_FIELDS.length - 1 && !value.some(item => item?.field === 'Close Range')) &&
     value.every(item => item && DATA_BOX_FIELDS.includes(item.field) && typeof item.show === 'boolean') &&
     new Set(value.map(item => item.field)).size === value.length;
 }

@@ -29,7 +29,6 @@ export function PanelHeader({ title, appName, move, onRename, onDelete, settings
   settingsAction?: ReactNode;
   chartTools?: {
     shortcuts: ReactNode;
-    additionalShortcuts: { key: string; label: string; activate: () => void }[];
     open: (menu: 'picker' | 'settings', anchor: HTMLButtonElement) => void;
   };
   size: PanelSize;
@@ -89,11 +88,6 @@ export function PanelHeader({ title, appName, move, onRename, onDelete, settings
       </button>}
       {chartTools && onDock && <button type="button" role="menuitem" tabIndex={-1}
         onClick={() => { setAnchor(null); onDock(); }}>Return to dashboard</button>}
-      {!!chartTools?.additionalShortcuts.length && <div className="panel-size-group" role="group" aria-label="Pinned shortcuts">
-        <span>Pinned shortcuts</span>
-        {chartTools.additionalShortcuts.map(item => <button key={item.key} type="button" role="menuitem" tabIndex={-1}
-          onClick={() => { setAnchor(null); item.activate(); }}>{item.label}</button>)}
-      </div>}
       {onSize && <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setSizeAnchor(anchor); setAnchor(null); }}>
         <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M3 8V3h5m2 0h5v5m0 2v5h-5m-2 0H3v-5M3 3l4 4m8 8-4-4" /></svg>
         Size

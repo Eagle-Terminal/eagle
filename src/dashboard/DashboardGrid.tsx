@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, startTransition, useMemo, useOptimistic, useState, type DragEvent, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY } from '../chart/chartSettings.ts';
+import { ChartSyncGroup } from '../chart/chartSync.ts';
 import type { ChartLibrary } from '../chart/chartSettings.ts';
 import type { ChartHeaderControls } from '../chart/ChartPanel.tsx';
 import { AddAppsButton } from '../AddAppsButton.tsx';
@@ -46,6 +47,8 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
   const [panels, showPanels] = useOptimistic(dashboard.panels ?? NO_PANELS);
   const market = dashboard.marketData ?? DEFAULT_MARKET;
   const symbol = market.symbol ?? null;
+  const chartSync = useMemo(() => new ChartSyncGroup(), [dashboard.id]);
+  const chartCount = panels.filter(panel => panel.kind === 'chart').length;
   const updateMarket: UpdateMarket = useCallback(update => apply({
     type: 'update-market-data', folderId: dashboard.folderId, id: dashboard.id,
     update: current => recordWatchlistHistory(update(current), watchLocalDate()),
@@ -141,7 +144,10 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
             onLostPointerCapture={floating?.finish} onPointerCancel={floating?.finish}>
             {panel.kind === 'chart' ? <Suspense fallback={<>{header()}<p className="grid-panel-placeholder" role="status">Loading chart…</p></>}>
               <ChartPanel symbol={symbol} header={header} settings={panel.chartSettings ?? DEFAULT_CHART} library={chartLibrary}
-                update={update => apply({ type: 'update-chart-settings', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, update })}
+                panelId={panel.id} syncGroup={chartSync} syncSettings={dashboard.chartSync}
+                setSync={chartCount > 1 ? (key, enabled) => void apply({ type: 'set-chart-sync', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, key, enabled }) : undefined}
+                applyToDashboard={chartCount > 1 ? () => void apply({ type: 'apply-chart-appearance', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id }) : undefined}
+                update={(update, symbol) => apply({ type: 'update-chart-settings', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, update, symbol })}
                 updateLibrary={update => void apply({ type: 'update-chart-library', update })} />
             </Suspense> : <>
               {header()}

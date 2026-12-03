@@ -1,3 +1,4 @@
+import { isIntraday } from './timeframes.ts';
 import { adrPercent, bollinger, macd, marketCycle, marketTrend, rsi, sourcePrice, stochastic, vwap, yearHighLow } from './calc/indicators.ts';
 import { atr, atrMultiple } from './calc/atr.ts';
 import { dmi, ichimoku, keltner, parabolicSar, rateOfChange, superTrend } from './calc/favoriteTrend.ts';
@@ -55,7 +56,7 @@ export function calculateTechnical(indicator: Indicator, bars: Bar[], timeframe:
       series('main', vwap(bars));
       break;
     case 'sessionProfile': {
-      if (timeframe !== '5m') break;
+      if (!isIntraday(timeframe)) break;
       const byIndex: ReturnType<StudyReadout>[] = Array(bars.length);
       out.readout = index => byIndex[index] ?? [];
       for (const profile of sessionVolumeProfiles(bars, n('rows'), n('area'), c('session'))) {
@@ -171,13 +172,13 @@ export function calculateTechnical(indicator: Indicator, bars: Bar[], timeframe:
     case 'avwap': {
       const anchor = c('anchor');
       const utc = Date.parse(anchor.includes('T') ? anchor + 'Z' : anchor) / 1000;
-      const explicit = timeframe === '5m' && Number.isFinite(utc) ? exchangeChartTime(utc) : utc;
+      const explicit = isIntraday(timeframe) && Number.isFinite(utc) ? exchangeChartTime(utc) : utc;
       const fallback = bars[n('lookback') ? Math.max(0, bars.length - n('lookback')) : 0]?.time;
       series('main', anchoredVwap(bars, Number.isFinite(explicit) ? explicit : fallback, c('source').toLowerCase()));
       break;
     }
     case 'offHigh': {
-      const values = off52WeekHigh(bars, timeframe === '5m');
+      const values = off52WeekHigh(bars, isIntraday(timeframe));
       series('main', on('cutoff') ? values.map(value => Math.max(-25, value)) : values);
       out.readout = index => [{ value: values[index], suffix: '%' }];
       break;
@@ -190,11 +191,11 @@ export function calculateTechnical(indicator: Indicator, bars: Bar[], timeframe:
       break;
     }
     case 'evol': {
-      const intraday = timeframe === '5m';
+      const intraday = isIntraday(timeframe);
       const direction = volumeColors(bars, on('previousClose'));
       const pivot = on('pivots') ? pocketPivot(bars, n('pivotLength')) : [];
       const dry = on('dryup') ? dryUp(bars, n('average'), n('dryRatio')) : [];
-      const record = on('record') && timeframe !== '5m' ? highVolumeLabels(bars, { unit: timeframe === '1D' ? 'D' : timeframe === '1W' ? 'W' : 'M', fullHistory: false, hve: on('recordHve'), hv1: on('recordHv1') }) : [];
+      const record = on('record') && !isIntraday(timeframe) ? highVolumeLabels(bars, { unit: timeframe === '1D' ? 'D' : timeframe === '1W' ? 'W' : 'M', fullHistory: false, hve: on('recordHve'), hv1: on('recordHv1') }) : [];
       const dist = !intraday && (on('distribution') || on('labelDistribution')) ? distribution(bars, n('average')) : [];
       const acc = !intraday && (on('accumulation') || on('labelAccumulation')) ? accumulation(bars, n('average')) : [];
       const volume = bars.map(bar => bar.volume);
@@ -238,7 +239,7 @@ export function calculateTechnical(indicator: Indicator, bars: Bar[], timeframe:
         on('rowAtr') && row('ATR', data.atr.at(-1) ?? NaN),
         on('rowAtrPct') && row('ATR %', data.atrPct.at(-1) ?? NaN, '%'),
       ].filter(item => item !== false);
-      if (on('readout') && rows.length && (timeframe === '1D' || timeframe === '5m')) out.tables.push({
+      if (on('readout') && rows.length && (timeframe === '1D' || isIntraday(timeframe))) out.tables.push({
         corner: c('position') as Table['corner'], rows, borderColor: indicator.color, fontSize: n('textSize'), padding: 4,
       });
       if (on('signals')) data.signal.forEach((value, index) => {
