@@ -710,7 +710,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .folder-list { display: flex; flex-wrap: wrap; align-items: baseline; padding: 6px 8px; }
 .folder-choice { display: inline-flex; align-items: baseline; max-width: 100%; white-space: nowrap; }
 .folder-link { max-width: 100%; padding: 1px; border: 0; background: none; color: var(--gold); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 11px Arial, 'Segoe UI', system-ui, sans-serif; }
-#workspace-dropdown .folder-list .folder-link, .market-notes .folder-link[data-note-favorite] { font-weight: 700; }
+#workspace-dropdown .folder-list .folder-link, .market-notes > .folder-list .folder-link { font-weight: 700; }
 .folder-link.is-selected, .folder-link:hover { text-decoration: underline; }
 .folder-dot { flex: none; margin: 0 7px; color: var(--text-strong, #fff); font-size: 8px; }
 .folder-remove { flex: none; padding: 0 2px; border: 0; background: none; color: #888; font: 12px/12px Arial, sans-serif; }

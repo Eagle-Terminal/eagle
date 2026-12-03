@@ -505,8 +505,7 @@ describe('grade do dashboard no Eagle', () => {
     const notes = byLabel('Notes', byLabel('Panels for Markets'));
     const favorites = byLabel('Favorites', notes);
     const actions = byLabel('Note options Checklist', notes);
-    assert.equal(keylessButton('Checklist', favorites).getAttribute('data-note-favorite'), 'true');
-    assert.equal(keylessButton('Current', favorites).hasAttribute('data-note-favorite'), false);
+    assert.ok(keylessButton('Checklist', favorites));
     await click(actions);
     await click(keylessButton('Remove from Favorites', byLabel('Note options', notes)));
     assert.doesNotMatch(favorites.textContent!, /Checklist/);
