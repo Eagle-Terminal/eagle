@@ -1,10 +1,9 @@
 import type { MarketHistory } from './marketHistory.ts';
-import { comparedSymbols } from './marketHistory.ts';
 
 const lineColors = ['var(--gold)', '#69a7f3', '#48ad87', '#d080c7', '#eb8068', '#afa0ee'];
 
-export function MarketChart({ symbol, data }: { symbol: string; data: MarketHistory }) {
-  const symbols = comparedSymbols(symbol, data);
+export function ChartComparison({ primary, data }: { primary: string; data: MarketHistory }) {
+  const symbols = (data.comparisonSymbols ?? []).filter(ticker => ticker !== primary);
   const series = symbols.map((ticker, index) => ({
     ticker,
     color: lineColors[index % lineColors.length],
@@ -31,7 +30,7 @@ export function MarketChart({ symbol, data }: { symbol: string; data: MarketHist
   const from = Date.parse(firstDay ?? '');
   const span = Date.parse(lastDay ?? '') - from;
 
-  return <div className="market-line-chart">
+  return <div className="market-chart-comparison">
     <div className="market-chart-legend">
       {series.map(item => <span key={item.ticker} style={{ color: item.color }}>{item.ticker}
         {!lines.some(line => line.ticker === item.ticker) && <small> · No comparable history</small>}

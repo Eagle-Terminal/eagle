@@ -56,6 +56,9 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   const [openedAssets, setOpenedAssets] = useState<string[]>([]);
   const [columnOptions, setColumnOptions] = useState<HTMLButtonElement>();
   const [assetMenu, setAssetMenu] = useState<AssetMenuRequest>();
+  const [compareMode, setCompareMode] = useState(false);
+  const compared = new Set(data.comparisonSymbols);
+  const showCompare = compareMode || compared.size > 0;
   const viewport = useRef<HTMLDivElement>(null);
   const drag = useWatchDrag();
   const [columnMenu, setColumnMenu] = useState<ColumnMenu | null>(null);
@@ -96,11 +99,22 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
     available.includes(id) && normalizeSearch(group + ' ' + defaultColumnLabel(id)).includes(columnSearch));
   const flagIndex = Math.max(0, columns.findIndex(column => column.id === 'Ticker'));
   const slots = [...columns.slice(0, flagIndex), { id: 'Flag' } as const, ...columns.slice(flagIndex)];
-  const width = columns.reduce((sum, column) => sum + widthOf(column.id, column.width), 72);
+  const width = columns.reduce((sum, column) => sum + widthOf(column.id, column.width), showCompare ? 96 : 72);
   const sort = list?.sort;
   const activeSort = readOnly || historical && sort && isNumericWatchColumn(sort.id) ? undefined : sort;
   const menuColumn = columns.find(column => column.id === columnMenu?.id);
   const editedColumn = columns.find(column => column.id === editing?.id);
+
+  function toggleComparison(ticker: string) {
+    void update(current => {
+      const saved = current.comparisonSymbols ?? [];
+      return {
+        ...current,
+        symbol: current.symbol ?? ticker,
+        comparisonSymbols: saved.includes(ticker) ? saved.filter(item => item !== ticker) : [...saved, ticker],
+      };
+    });
+  }
 
   function changeColumn(id: WatchColumnId, change: (column: WatchColumn) => WatchColumn) {
     changeList(item => ({ ...item, columns: (item.columns ?? DEFAULT_WATCH_COLUMNS).map(column => column.id === id ? change(column) : column) }));
@@ -192,10 +206,10 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
     </div>}
     <div ref={viewport} className="market-watch-table" data-watch-drag={drag.source ? true : undefined}>
     <table aria-label="Watchlist assets" style={{ width, minWidth: width }}>
-      <colgroup>{slots.map(column => <col key={column.id} style={{ width: column.id === 'Flag' ? 44 : widthOf(column.id, column.width) }} />)}
+      <colgroup>{showCompare && <col style={{ width: 24 }} />}{slots.map(column => <col key={column.id} style={{ width: column.id === 'Flag' ? 44 : widthOf(column.id, column.width) }} />)}
         <col style={{ width: 28 }} />
       </colgroup>
-      <thead><tr>{slots.map(column => {
+      <thead><tr>{showCompare && <th className="market-compare-cell" scope="col" aria-label="Compare assets" />}{slots.map(column => {
         if (column.id === 'Flag') return <th key="flag" scope="col" aria-label="Pin and flag" />;
         const { id, width: saved, label } = column;
         const numeric = isNumericWatchColumn(id);
@@ -255,6 +269,11 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
           {...(rowDrag ? drag.drop(`symbol:${symbol}`, source => source.kind === 'symbol' && source.id !== symbol, (source, side) =>
             changeList(item => ({ ...item, sort: undefined, symbols: moveWatchItem(sortWatchSymbols(item.symbols, item.sort, (id, ticker) => watchColumnValue(data, columns.find(column => column.id === id) ?? { id }, ticker)), value => value, source.id, symbol,
               side === 'before' ? 'before' : 'after') }))) : {})}>
+          {showCompare && <td className="market-compare-cell">
+            <input type="checkbox" aria-label={'Compare ' + symbol} checked={compared.has(symbol)}
+              disabled={selected === symbol && !compared.has(symbol)} onClick={event => event.stopPropagation()}
+              onChange={() => toggleComparison(symbol)} />
+          </td>}
           {slots.map(column => {
             const { id } = column;
             if (id === 'Flag') return <td key="flag" className="market-flag-cell">{assets.active
@@ -318,6 +337,10 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
     {assetMenu && <AssetContextMenu key={assetMenu.id} request={assetMenu} data={data} list={list} editableSource={rowDragEnabled}
       apply={apply} update={update} selectSymbol={selectSymbol} onClose={() => setAssetMenu(undefined)} onSelect={() => {
         assets.start(assetMenu.symbol); setAssetMenu(undefined);
+      }} onCompare={() => {
+        if (!selected) selectSymbol(assetMenu.symbol);
+        setCompareMode(true);
+        setAssetMenu(undefined);
       }} />}
     {!symbols.length && <p className="market-table-empty">{emptyMessage}</p>}
     {editing && editedColumn && <ActionMenu anchor={editing.anchor} alignEnd dialog label="Column settings"
