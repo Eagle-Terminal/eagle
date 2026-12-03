@@ -1,0 +1,79 @@
+// Standalone chart history service for the Eagle pilot (Railway test service).
+// Environment: ALPACA_API_KEY_ID, ALPACA_API_SECRET, EAGLE_HISTORY_TOKEN (>= 32 chars),
+// optional PORT (8787), HOST (127.0.0.1; use :: on Railway), EAGLE_HISTORY_AVAILABLE_AFTER_MINUTES (30).
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { createServer } from 'node:http';
+import { createHistoryPilot } from './historyPilot.mjs';
+
+const env = process.env;
+const fail = message => { console.error(message); process.exit(1); };
+if (!env.ALPACA_API_KEY_ID || !env.ALPACA_API_SECRET) fail('The history service requires Alpaca credentials in its environment');
+if (!env.EAGLE_HISTORY_TOKEN || env.EAGLE_HISTORY_TOKEN.length < 32) fail('EAGLE_HISTORY_TOKEN must have at least 32 characters');
+const availableAfterMinutes = Number(env.EAGLE_HISTORY_AVAILABLE_AFTER_MINUTES ?? 30);
+if (!Number.isInteger(availableAfterMinutes) || availableAfterMinutes < 0 || availableAfterMinutes > 720) {
+  fail('EAGLE_HISTORY_AVAILABLE_AFTER_MINUTES must be an integer from 0 to 720');
+}
+
+const pilot = createHistoryPilot({
+  headers: { 'APCA-API-KEY-ID': env.ALPACA_API_KEY_ID, 'APCA-API-SECRET-KEY': env.ALPACA_API_SECRET },
+  availableAfterMinutes,
+  log: message => console.warn(new Date().toISOString(), message),
+});
+const digest = value => createHash('sha256').update(value).digest();
+const expected = digest(env.EAGLE_HISTORY_TOKEN);
+let unauthorized = 0;
+
+function authorized(req) {
+  const header = req.headers.authorization ?? '';
+  return header.startsWith('Bearer ') && timingSafeEqual(digest(header.slice(7)), expected);
+}
+
+async function handle(req, res) {
+  const reply = (code, body, headers = {}) => {
+    res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...headers });
+    res.end(body);
+  };
+  const url = new URL(req.url ?? '/', 'http://history.local');
+  if (req.method !== 'GET') return reply(405, '{"error":"Method not allowed"}', { Allow: 'GET' });
+  if (url.pathname === '/health') return reply(200, '{"ok":true}');
+  if (!authorized(req)) { unauthorized++; return reply(401, '{"error":"Unauthorized"}'); }
+  if (url.pathname === '/stats') {
+    const memory = process.memoryUsage();
+    const mib = bytes => +(bytes / 2 ** 20).toFixed(2);
+    try {
+      return reply(200, JSON.stringify({ ...pilot.stats(), unauthorized, uptimeSeconds: Math.round(process.uptime()),
+        memoryMiB: { rss: mib(memory.rss), heapUsed: mib(memory.heapUsed), external: mib(memory.external) } }));
+    } catch (error) {
+      return reply(500, JSON.stringify({ error: error.message }));
+    }
+  }
+  if (url.pathname !== '/api/chart-history') return reply(404, '{"error":"Not found"}');
+  const interval = url.searchParams.get('interval');
+  if (!pilot.intervals.includes(interval)) return reply(400, '{"error":"Unsupported interval"}');
+  try {
+    const { state, entry, ttl } = await pilot.get(interval);
+    const calls = pilot.upstreamCalls();
+    reply(200, entry.json, {
+      'X-Eagle-History-Cache': state,
+      'X-Eagle-History-Session': entry.session,
+      'X-Eagle-History-Complete': String(entry.complete),
+      'X-Eagle-History-Attempts': String(entry.attempts),
+      'X-Eagle-History-TTL': String(ttl),
+      'X-Eagle-Alpaca-Requests': String(calls.total),
+      'X-Eagle-Alpaca-Requests-Interval': String(calls[interval]),
+    });
+  } catch {
+    reply(502, '{"error":"Chart history unavailable"}');
+  }
+}
+
+const server = createServer((req, res) => handle(req, res).catch(error => {
+  console.warn(new Date().toISOString(), 'Request failed:', error.message);
+  if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'application/json' });
+  res.end('{"error":"Internal error"}');
+}));
+
+const port = Number(env.PORT ?? 8787);
+const host = env.HOST ?? '127.0.0.1';
+server.listen(port, host, () => console.log(`Eagle history service listening on ${host}:${port}`));
+for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => server.close(() => process.exit(0)));
