@@ -9,7 +9,7 @@ import { AppsCatalog } from './AppsCatalog.tsx';
 import { DEFAULT_MARKET, recordWatchlistHistory, watchLocalDate } from './marketData.ts';
 import type { UpdateMarket } from './marketData.ts';
 import { MetricsPanel } from './MetricsPanel.tsx';
-import { MarketChart } from './MarketChart.tsx';
+import { ChartComparison } from './MarketChart.tsx';
 import { NotesPanel } from './NotesPanel.tsx';
 import { WatchlistPanel } from './WatchlistPanel.tsx';
 import { usePanelPopups } from './usePanelPopups.ts';
@@ -223,8 +223,11 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
               {panel.kind === 'fundamentals' ? <MetricsPanel symbol={symbol} data={market} update={updateMarket} />
                 : panel.kind === 'notes' ? <NotesPanel symbol={symbol} data={market} selectSymbol={selectSymbol} update={updateMarket} />
                 : panel.kind === 'watchlist' ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={market} symbol={symbol} selectSymbol={selectSymbol} update={updateMarket} />
-                : panel.kind === 'chart' && symbol ? <MarketChart data={market} symbol={symbol} />
-                : <p className="grid-panel-placeholder">{content}</p>}
+                : panel.kind === 'chart' ? <div className="market-chart-content">
+                  <p className="grid-panel-placeholder">{symbol ? `${symbol} · Chart coming soon` : content}</p>
+                  {symbol && market.comparisonSymbols?.some(ticker => ticker !== symbol) &&
+                    <ChartComparison data={market} primary={symbol} />}
+                </div> : <p className="grid-panel-placeholder">{content}</p>}
             </div>
             {!joined && !popup && RESIZE_EDGES.map(edge => <button key={edge} type="button" className={`grid-panel-resize grid-panel-resize-${edge}`}
               aria-label={`Resize ${title} ${EDGE_LABELS[edge]}`} {...grid.resizeHandleProps(panel.id, edge)} />)}

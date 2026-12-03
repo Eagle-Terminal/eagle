@@ -13,6 +13,7 @@
   --sunset-red: #cb503b;
   --sunset-orange: #e86c4d;
   --gold-dim: color-mix(in srgb, var(--gold) 15%, var(--surface-base, #000));
+  --section-heading-bg: color-mix(in srgb, var(--gold) 16%, var(--surface-base, #000));
   --text: #eaeaea;
   --muted: #858585;
   --market-positive: #86edaa;
@@ -217,13 +218,14 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .metrics-comparison { border-collapse: collapse; margin: 4px 0; white-space: nowrap; text-align: center; }
 .metrics-comparison :is(th, td) { padding: 3px 6px; border-bottom: 1px solid var(--row-line, #202020); }
 .metrics-comparison th[scope="row"] { color: var(--muted); text-align: left; }
-.market-line-chart { display: flex; flex-direction: column; height: 100%; padding: 24px 8px 8px; }
-.market-line-chart > svg { flex: 1; width: 100%; min-height: 0; }
+.market-chart-content { position: relative; height: 100%; }
+.market-chart-comparison { position: absolute; inset: 24px 8px 8px; display: flex; flex-direction: column; pointer-events: none; }
+.market-chart-comparison > svg { flex: 1; width: 100%; min-height: 0; }
+.market-chart-content:has(.market-chart-comparison > svg) .grid-panel-placeholder { visibility: hidden; }
 .market-chart-legend { display: flex; flex-wrap: wrap; gap: 4px 8px; font-size: 11px; }
 .market-chart-legend small { color: var(--muted); }
-.action-menu[aria-label='Compare assets'] button[aria-checked='true']::after { content: none; }
-.compare-check { margin-inline-start: auto; width: 14px; height: 14px; border: 1px solid var(--line); text-align: center; color: var(--gold); }
-.compare-check[data-checked='true'] { border-color: var(--gold); }
+.market-watch-table .market-compare-cell { padding-inline: 0; text-align: center; }
+.market-compare-cell input { margin: 0; vertical-align: middle; accent-color: var(--gold); }
 .market-quarterly + .market-quarterly { margin-top: 6px; }
 .market-quarterly th, .market-quarterly td { padding: 1px 3px; text-align: center; white-space: nowrap; }
 .market-quarterly th:first-child { width: 24%; }
@@ -370,7 +372,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-tree-name { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .market-list-row .folder-color-button { padding: 0; }
 .market-tree-name > span { display: inline-block; margin-right: 5px; color: var(--muted); }
-.market-tree-folder { box-shadow: inset 0 0 0 1px var(--gold-dim); }
+.market-tree-row.market-tree-folder { background: var(--section-heading-bg); }
 .market-tree-folder .market-tree-name, .market-list-row[data-active] .market-tree-name { color: var(--gold); }
 .market-tree-folder .market-tree-name > span { color: var(--gold); }
 .market-list-row:hover { background: var(--surface-hover, #202020); }
@@ -697,7 +699,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .workspace-dashboard-list { min-height: 0; overflow: hidden auto; scrollbar-color: var(--separator, #303030) var(--surface-base, #000); scrollbar-width: thin; }
 .workspace-dashboard-list[data-overflow] { max-height: calc(15 * 21px); }
 .dropdown-content { min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; scrollbar-color: var(--separator, #303030) var(--surface-base, #000); scrollbar-width: thin; }
-.section-heading { position: sticky; top: 0; z-index: 1; padding: 3px 8px; border-top: 1px solid var(--row-line, #1f1f1f); border-bottom: 1px solid var(--row-line, #1f1f1f); background: color-mix(in srgb, var(--gold) 16%, var(--surface-base, #000)); color: var(--gold); }
+.section-heading { position: sticky; top: 0; z-index: 1; padding: 3px 8px; border-top: 1px solid var(--row-line, #1f1f1f); border-bottom: 1px solid var(--row-line, #1f1f1f); background: var(--section-heading-bg); color: var(--gold); }
 .section-heading h2 { margin: 0; font: 700 10.5px Arial, 'Segoe UI', system-ui, sans-serif; }
 .leave-folder { position: absolute; top: 0; right: 32px; max-width: calc(100% - 115px); height: 18px; padding: 0 3px; border: 0; background: none; color: var(--gold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; }
 .leave-folder:hover { background: color-mix(in srgb, var(--hover-ink, #fff) 4.7%, transparent); }
