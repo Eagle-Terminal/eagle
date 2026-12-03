@@ -4,7 +4,7 @@ import { act } from 'react';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { App } from '../App.tsx';
 import { initialWorkspace } from '../workspace.ts';
-import { DEFAULT_MARKET, WATCH_COLUMN_IDS, watchLocalDate, watchSymbolsFor } from './marketData.ts';
+import { DEFAULT_MARKET, watchLocalDate, watchSymbolsFor } from './marketData.ts';
 import { APP_CATALOG } from './catalog.ts';
 import type { DashboardPanel, Workspace } from '../workspace.ts';
 
@@ -13,17 +13,19 @@ const storageKey = 'eagle.workspace.v1';
 
 const dashboardId = 'grid-test';
 
+const testSignal = 'custom:Formula:423113ea-7ef7-4dad-8a5b-d61da072eea6' as const;
+
 function marketFixture() {
   return {
     ...DEFAULT_MARKET,
     lists: DEFAULT_MARKET.lists.map(list => ({
       ...list,
-      columns: WATCH_COLUMN_IDS.slice(0, 12).map(id => ({ id })),
+      columns: [{ id: 'Ticker' as const }, { id: 'Theme' as const }, { id: testSignal, label: 'Signal', formula: 'PCT_D' }],
       symbols: list.id === 'favorites' ? ['ORBX', 'NRTX'] : list.symbols,
     })),
     watchMetrics: {
-      ORBX: { PRICE: 108, MA200: 93, ADR: 5.8, PCT_D: 3.42, PCT_WTD: 5.18, EPS: 2.7, RS: 78 },
-      NRTX: { PRICE: 72, MA200: 78, ADR: 4.1, PCT_D: 2.16, PCT_WTD: 4.09, EPS: 2.7, RS: 92 },
+      ORBX: { PRICE: 108, MA200: 93, ADR: 5.8, PCT_D: 3.42, PCT_WTD: 5.18, RS: 78 },
+      NRTX: { PRICE: 72, MA200: 78, ADR: 4.1, PCT_D: 2.16, PCT_WTD: 4.09, RS: 92 },
       VELX: { PCT_D: 0.85 },
     },
     companies: {
@@ -1888,14 +1890,14 @@ describe('painéis de Markets', () => {
     await click(byLabel('Add column', grid));
     const columnMenu = grid.querySelector('[role=menu][aria-label="Add column"]')!;
     const columnSearch = byLabel('Search columns', columnMenu);
-    await enterValue(columnSearch, 'EPS');
+    await enterValue(columnSearch, 'Industry');
     assert.equal(columnMenu.querySelectorAll('[role="group"]').length, 1);
-    await click(keylessButton('EPS', columnMenu));
+    await click(keylessButton('Industry', columnMenu));
     const table = byLabel('Watchlist assets', grid);
-    const eps = table.querySelector('thead [data-column="EPS"]')!;
+    const industry = table.querySelector('thead [data-column="Industry"]')!;
     const ticker = table.querySelector('thead [data-column="Ticker"]')!;
-    await moveWatchElement(eps.querySelector('.market-column-label')!, ticker, -10, -10);
-    await key(byLabel('Resize column EPS', grid), 'ArrowRight');
+    await moveWatchElement(industry.querySelector('.market-column-label')!, ticker, -10, -10);
+    await key(byLabel('Resize column Industry', grid), 'ArrowRight');
     await moveWatchElement(keylessButton('NRTX', table).closest('tr')!, keylessButton('ORBX', table).closest('tr')!, -10, -10);
 
     await click(byLabel('Add Apps', document.querySelector('.topbar')!));
@@ -1906,9 +1908,9 @@ describe('painéis de Markets', () => {
     const restored = byLabel('Panels for Markets');
     assert.ok(keylessButton('Novas ideias', restored));
     const restoredTable = byLabel('Watchlist assets', restored);
-    assert.equal(restoredTable.querySelector('thead th')?.textContent, 'EPS');
+    assert.equal(restoredTable.querySelector('thead th')?.textContent, 'Industry');
     assert.equal(restoredTable.querySelector('tbody th')?.textContent, 'NRTX');
-    assert.equal(restoredTable.querySelector('col')?.getAttribute('style'), 'width: 76px;');
+    assert.equal(restoredTable.querySelector('col')?.getAttribute('style'), 'width: 168px;');
     await click(byLabel('Options for Novas ideias', restored));
     const actions = byLabel('Watchlist options', restored);
     assert.ok([...actions.querySelectorAll('[role^="menuitem"]')].every(item => item.querySelector('svg')));
@@ -1983,7 +1985,7 @@ describe('painéis de Markets', () => {
     await openMarketsDashboard();
     const grid = byLabel('Panels for Markets');
     const table = byLabel('Watchlist assets', grid);
-    const day = table.querySelector('thead [data-column="%D"]')!;
+    const day = table.querySelector(`thead [data-column="${testSignal}"]`)!;
     await dispatch(day, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     let menu = byLabel('Column options', grid);
     assert.deepEqual([...menu.querySelectorAll('button')].map(item => item.textContent), ['Edit column', 'Add separator on the left', 'Add separator on the right', 'Delete column']);
@@ -1997,21 +1999,22 @@ describe('painéis de Markets', () => {
     await click(keylessButton('Add background rule', colorEditor));
     await enterValue(byLabel('Background threshold 1', colorEditor), '3.4');
     await enterValue(byLabel('Background color 1', colorEditor), '#315820');
+    await click(colorToggle('Colored number'));
     await click(keylessButton('Add number rule', colorEditor));
     await enterValue(byLabel('Number condition 1', colorEditor), 'lt');
     await enterValue(byLabel('Number threshold 1', colorEditor), '3');
     await enterValue(byLabel('Number color 1', colorEditor), '#4a7be4');
     await click(colorToggle('Add true/false'));
     await click(keylessButton('Save', colorEditor));
-    const mark = byLabel('%D (2): true/false for ORBX', grid) as HTMLSelectElement;
+    const mark = byLabel('Signal (2): true/false for ORBX', grid) as HTMLSelectElement;
     await enterValue(mark, 'true');
-    await enterValue(byLabel('%D (2): true/false for NRTX', grid), 'false');
-    const customCells = [...table.querySelectorAll<HTMLElement>('tbody td[data-column^="custom:"]')];
+    await enterValue(byLabel('Signal (2): true/false for NRTX', grid), 'false');
+    const customCells = [...table.querySelectorAll<HTMLElement>(`tbody td[data-column^="custom:Formula:"]:not([data-column="${testSignal}"])`)];
     assert.equal(customCells[0].style.getPropertyValue('--background-rule-color'), '#315820');
     assert.equal(customCells[0].querySelector('[data-colored-text]'), null);
     assert.equal(customCells[1].hasAttribute('data-colored-background'), false);
     assert.equal(customCells[1].querySelector<HTMLElement>('[data-colored-text]')?.style.color, 'rgb(74, 123, 228)');
-    assert.equal(table.querySelectorAll('tbody td[data-column="%D"][data-colored-background]').length, 0);
+    assert.equal(table.querySelectorAll(`tbody td[data-column="${testSignal}"][data-colored-background]`).length, 0);
     const tickerHeader = table.querySelector('thead [data-column="Ticker"]')!;
     await click(keylessButton('Ticker', tickerHeader));
     const sortMenu = byLabel('Sort column', grid);
@@ -2022,13 +2025,13 @@ describe('painéis de Markets', () => {
     await click(keylessButton('Alphabetical', sortMenu));
     assert.equal(tickerHeader.getAttribute('aria-sort'), 'ascending');
     assert.equal(tickerHeader.querySelector('.market-column-sort-mark'), null);
-    await click(keylessButton('%D', day));
+    await click(keylessButton('Signal', day));
     assert.equal(grid.querySelector('[aria-label="Sort column"]'), null);
     assert.equal(day.getAttribute('aria-sort'), 'ascending');
-    await click(keylessButton('%D', day));
+    await click(keylessButton('Signal', day));
     assert.equal(day.getAttribute('aria-sort'), 'descending');
     assert.ok(day.querySelector('.market-column-sort-mark[data-descending]'));
-    await click(keylessButton('%D', day));
+    await click(keylessButton('Signal', day));
     assert.equal(table.querySelector('tbody th')?.textContent, 'NRTX');
     assert.equal(day.hasAttribute('aria-sort'), false);
     assert.equal(tickerHeader.getAttribute('aria-sort'), 'ascending');
@@ -2079,8 +2082,8 @@ describe('painéis de Markets', () => {
     assert.equal(restoredTable.querySelector('thead [data-column="Ticker"]')?.getAttribute('aria-sort'), 'ascending');
     assert.equal(restoredTable.querySelector('thead [data-column="Theme"]'), null);
     assert.ok(byLabel('Flag ORBX, Blue', restored));
-    assert.equal((byLabel('%D (2): true/false for ORBX', restored) as HTMLSelectElement).value, 'true');
-    assert.equal((byLabel('%D (2): true/false for NRTX', restored) as HTMLSelectElement).value, 'false');
+    assert.equal((byLabel('Signal (2): true/false for ORBX', restored) as HTMLSelectElement).value, 'true');
+    assert.equal((byLabel('Signal (2): true/false for NRTX', restored) as HTMLSelectElement).value, 'false');
     assert.equal(restoredTable.querySelector<HTMLElement>('tbody td[data-column^="custom:"][data-colored-background]')?.style
       .getPropertyValue('--background-rule-color'), '#315820');
   });
@@ -2534,13 +2537,8 @@ describe('painéis de Markets', () => {
     await click(keylessButton('Apply', reopened));
     const table = byLabel('Watchlist assets', grid);
     assert.deepEqual([...table.querySelectorAll('tbody th')].map(row => row.textContent), ['ORBX']);
-    const column = table.querySelector('thead [data-column="EPS"]');
-    if (!column) {
-      await click(byLabel('Add column', grid));
-      await click(keylessButton('EPS', grid.querySelector('[role="menu"][aria-label="Add column"]')!));
-    }
-    const eps = table.querySelector('thead [data-column="EPS"]')!;
-    await dispatch(eps, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    const themeColumn = table.querySelector('thead [data-column="Theme"]')!;
+    await dispatch(themeColumn, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     await click(keylessButton('Edit column', byLabel('Column options', grid)));
     const editor = byLabel('Edit column', grid);
     await enterValue(byLabel('Formula method', editor), 'code');
@@ -2548,25 +2546,25 @@ describe('painéis de Markets', () => {
     await click([...editor.querySelectorAll('label')].find(label => label.textContent === 'Add true/false')!.querySelector('input')!);
     await enterValue(byLabel('True/false condition', editor), 'ADR > 5');
     await click(keylessButton('Save', editor));
-    assert.equal(table.querySelector('tbody [data-column="EPS"] .market-stock-value')?.textContent, '2,70');
-    assert.ok(keylessButton('EPS (2)', table));
-    assert.equal(table.querySelector('tbody [data-column^="custom:EPS:"] .market-stock-value')?.textContent, '15,00');
-    assert.equal(table.querySelector('tbody [data-column^="custom:EPS:"] [data-pass="true"]')?.textContent, '✓');
+    assert.equal(table.querySelector('tbody [data-column="Theme"]')?.textContent, 'Aerospace');
+    assert.ok(keylessButton('Theme (2)', table));
+    assert.equal(table.querySelector(`tbody [data-column^="custom:Formula:"]:not([data-column="${testSignal}"]) .market-stock-value`)?.textContent, '15,00');
+    assert.equal(table.querySelector(`tbody [data-column^="custom:Formula:"]:not([data-column="${testSignal}"]) [data-pass="true"]`)?.textContent, '✓');
 
-    const firstCopy = keylessButton('EPS (2)', table).closest('th')!;
+    const firstCopy = keylessButton('Theme (2)', table).closest('th')!;
     async function editCopy() {
       await dispatch(firstCopy, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
       await click(keylessButton('Edit column', byLabel('Column options', grid)));
       return byLabel('Edit column', grid);
     }
     await click(keylessButton('Save', await editCopy()));
-    assert.equal(table.querySelectorAll('thead [data-column^="custom:EPS:"]').length, 1);
+    assert.equal(table.querySelectorAll(`thead [data-column^="custom:Formula:"]:not([data-column="${testSignal}"])`).length, 1);
     const calculation = await editCopy();
     await enterValue(byLabel('Column name', calculation), 'Double distance');
     await enterValue(byLabel('Formula method', calculation), 'calculation');
     await enterValue(byLabel('Column formula', calculation), 'DISTANCIA * 2');
     await click(keylessButton('Save', calculation));
-    const values = [...table.querySelectorAll('tbody [data-column^="custom:EPS:"] .market-stock-value')].map(cell => cell.textContent);
+    const values = [...table.querySelectorAll(`tbody [data-column^="custom:Formula:"]:not([data-column="${testSignal}"]) .market-stock-value`)].map(cell => cell.textContent);
     assert.deepEqual(values, ['15,00', '30,00']);
 
     const target = { kind: 'list', id: 'universe-indices' } as const;
@@ -2604,7 +2602,7 @@ describe('painéis de Markets', () => {
     assert.equal(add.className, byLabel('Add column', grid).className);
     await enterValue(date, past);
     assert.equal(table.querySelector('tbody th')?.textContent, 'VELX');
-    assert.equal(table.querySelector('tbody [data-column="%D"]')?.textContent, '—');
+    assert.equal(table.querySelector(`tbody [data-column="${testSignal}"]`)?.textContent, '—');
     assert.equal(add.disabled, true);
     await enterValue(date, noHistory);
     assert.match(grid.textContent!, /No history saved for this date/);

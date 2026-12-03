@@ -554,7 +554,6 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-watch-table td[data-tone] { --value-color: var(--metric-neutral, #c9a76b); --value-background: var(--accent-fill, #5a4326); }
 .market-watch-table td[data-tone='positive'] { --value-color: var(--market-positive); --value-background: color-mix(in srgb, var(--market-positive) 30%, var(--surface-panel, #050505)); }
 .market-watch-table td[data-tone='negative'] { --value-color: var(--market-negative); --value-background: color-mix(in srgb, var(--market-negative) 34%, var(--surface-panel, #050505)); }
-.market-watch-table td[data-tone='mid'] { --value-color: var(--metric-neutral, #ffe696); --value-background: var(--accent-fill, #5e4c26); }
 .market-stock-value[data-colored-text] { color: var(--value-color); }
 .market-watch-table td[data-colored-background] { background: var(--background-rule-color, var(--value-background)); }
 .market-watch-arrow { display: block; width: 16px; height: 16px; margin: auto; fill: none; stroke: currentColor; stroke-width: 2.9; stroke-linecap: round; stroke-linejoin: round; }

@@ -444,14 +444,21 @@ test('migrates legacy watchlists to Universe and Favorites without discarding us
   assert.deepEqual(migrated.notes, legacy.notes);
   assert.deepEqual(migrated.noteBook?.entries, { 'saved-note': legacy.noteBook.entries['saved-note'] });
   assert.deepEqual(migrated.noteBook?.order, ['note:saved-note']);
-  const oldSort = { id: '%D', direction: 'descending' } as const;
-  const sortOnly = restore({ ...legacy, hasEmptyMarketDefaults: true, lists: [{ ...universe, sort: oldSort }] });
-  assert.equal(sortOnly.lists[0].sort, undefined);
-  const explicitColumns = [{ id: 'Ticker' }, { id: '%D', width: 120 }] as const;
+  const retired = '%D';
+  const suffix = '570c1594-0925-4de6-b338-ec287bb11ba1';
+  const formula = { id: `custom:${retired}:${suffix}`, label: 'My signal', formula: 'ADR * 2', width: 120 };
   const explicit = restore({ ...legacy, hasEmptyMarketDefaults: true,
-    lists: [{ ...universe, columns: [...explicitColumns], sort: oldSort }] });
-  assert.deepEqual(explicit.lists[0].columns, explicitColumns);
-  assert.deepEqual(explicit.lists[0].sort, oldSort);
+    lists: [
+      { ...universe, sort: { id: retired, direction: 'descending' } },
+      { id: 'saved', name: 'Saved', folderId: null, symbols: [], columns: [{ id: retired }, { id: 'Sector', width: 120 }, formula],
+        sort: { id: formula.id, direction: 'ascending', previous: { id: retired, direction: 'descending' } } },
+    ],
+    columnTemplates: [{ name: 'Saved template', columns: [{ id: retired }, formula] }],
+  } as unknown as typeof DEFAULT_MARKET);
+  assert.equal(explicit.lists[0].sort, undefined);
+  assert.deepEqual(explicit.lists[1].columns, [{ id: 'Sector', width: 120 }]);
+  assert.equal(explicit.lists[1].sort, undefined);
+  assert.deepEqual(explicit.columnTemplates, [{ name: 'Saved template', columns: [{ id: 'Ticker' }] }]);
   const customized = { ...legacy, hasEmptyMarketDefaults: true as const, lists: [
     { ...universe, name: 'Favorites', symbols: ['AAPL'] },
     { id: 'universe-sp500', name: 'S&P500', folderId: 'universe', symbols: [] },

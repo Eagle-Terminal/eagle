@@ -8,9 +8,9 @@ import { ActionMenu, MoreActionsButton, contextMenuHandlers } from '../ActionMen
 import {
   MAX_COLUMN_TEMPLATES, WATCH_FLAGS, setWatchFlag, watchColumnValue, watchFormulaValue, sortWatchSymbols, DEFAULT_WATCH_COLUMNS, MAX_WATCH_COLUMN_WIDTH, MIN_WATCH_COLUMN_WIDTH, WATCH_COLUMN_IDS, WATCH_COLUMNS, moveWatchItem, isNumericWatchColumn, watchColumnField,
 } from './marketData.ts';
-import type { ColumnTemplate, CompanyGroupColumn, MarketData, WatchColumn, WatchColumnId, WatchFieldId, WatchList, WatchSort, UpdateMarket } from './marketData.ts';
+import type { ColumnTemplate, CompanyGroupColumn, MarketData, WatchColumn, WatchColumnId, WatchList, WatchSort, UpdateMarket } from './marketData.ts';
 import { useWatchDrag } from './watchDrag.ts';
-import { filterMetricGroups, METRIC_GROUPS, MetricGroup } from './MetricGroups.tsx';
+import { filterMetricGroups, MetricGroup } from './MetricGroups.tsx';
 import { PickerHeader } from './PickerHeader.tsx';
 import { normalizeSearch } from './SearchField.tsx';
 import { FlagIcon, FlagPalette, PinIcon } from './MarketFlags.tsx';
@@ -21,18 +21,12 @@ import { WatchActionIcon } from './WatchActionIcon.tsx';
 import { validWatchColorRules, WATCH_COLOR_CONDITIONS, WATCH_COLOR_RULE_LIMIT, watchRuleColor } from './watchColumnColors.ts';
 import type { WatchColorRule } from './watchColumnColors.ts';
 
-const percent = new Intl.NumberFormat('pt-BR', { style: 'percent', minimumFractionDigits: 2, signDisplay: 'exceptZero' });
 type ColumnAppearance = Pick<WatchColumn, 'label' | 'coloredText' | 'coloredBackground' | 'textRules' | 'backgroundRules' | 'showBoolean' | 'formula' | 'booleanFormula' | 'formulaMode'>;
 type ColumnMenu = { mode: 'sort' | 'edit'; id: WatchColumnId; anchor: HTMLButtonElement; point?: { x: number; y: number } };
-const columnGroups: { name: string; fields: readonly WatchFieldId[] }[] = [
+const columnGroups: { name: string; fields: readonly (typeof WATCH_COLUMN_IDS)[number][] }[] = [
   { name: 'Asset', fields: ['Ticker', 'Theme', 'Sector', 'Industry', 'Sub-Industry'] },
-  { name: METRIC_GROUPS[0], fields: ['EPS'] },
-  { name: METRIC_GROUPS[1], fields: ['RS Stocks 1D', 'RS Composite 1D', 'RS EPS 1D'] },
-  { name: METRIC_GROUPS[2], fields: ['Dividend Yield'] },
-  { name: METRIC_GROUPS[4], fields: ['Market Cap'] },
-  { name: 'Price and volume', fields: ['Barras 1D', 'Barras 1W', '%D', '%WTD', 'ADR vs LOD', 'ATR21E', 'ATR50S'] },
 ];
-const defaultColumnLabel = (id: WatchColumnId) => watchColumnField(id).replace(/^Barras /, 'Bars ');
+const defaultColumnLabel = watchColumnField;
 const columnWidth = (width: number) => Math.min(MAX_WATCH_COLUMN_WIDTH, Math.max(MIN_WATCH_COLUMN_WIDTH, Math.round(width)));
 
 export function WatchlistTable({ list, data, symbols, flags, pinned, historical, selected, selectSymbol, update, rowDragEnabled, emptyMessage, openGroup, apply, showCompare, onCompare, readOnly = false }: {
@@ -144,7 +138,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   }
 
   function duplicateEditedColumn(sourceId: WatchColumnId, appearance: ColumnAppearance) {
-    const id = `custom:${watchColumnField(sourceId)}:${crypto.randomUUID()}` as const;
+    const id = `custom:${appearance.formula ? 'Formula' : watchColumnField(sourceId)}:${crypto.randomUUID()}` as const;
     changeList(item => {
       const columns = [...(item.columns ?? DEFAULT_WATCH_COLUMNS)];
       const index = columns.findIndex(column => column.id === sourceId);
@@ -310,7 +304,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
               <option value="">—</option><option value="true">true</option><option value="false">false</option>
             </select>;
             const value = historical && isNumericWatchColumn(id) ? undefined : watchColumnValue(data, column, symbol);
-            const tone = typeof value === 'number' ? stockTone(id, value) : undefined;
+            const tone = typeof value === 'number' ? stockTone(value) : undefined;
             const textColor = typeof value === 'number' && coloredText(column) ? cellColor(column.textRules, value) : undefined;
             const background = typeof value === 'number' && coloredBackground(column) ? cellColor(column.backgroundRules, value, true) : undefined;
             return id === 'Ticker' ? <th key={id} scope="row" data-column={id} data-divider={column.divider}>
@@ -321,7 +315,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
               style={background ? { '--background-rule-color': background } as CSSProperties : undefined}>
               {openGroup && (id === 'Sector' || id === 'Theme') && typeof value === 'string' && value.trim()
                 ? <button className="market-group-link" type="button" onClick={event => { event.stopPropagation(); openGroup(id, value); }}>{value}</button>
-                : <StockValue column={column} value={value} color={textColor} />}
+                : <StockValue value={value} color={textColor} />}
               {booleanField}
             </td>;
           })}
@@ -472,6 +466,8 @@ function ColumnEditor({ column, onSave, onClose }: { column: WatchColumn; onSave
       {text && <ColorRules label="Number" rules={textRules} change={setTextRules} />}
       <label className="market-column-option"><input type="checkbox" checked={background} onChange={event => setBackground(event.target.checked)} />Colored background</label>
       {background && <ColorRules label="Background" rules={backgroundRules} change={setBackgroundRules} />}
+    </>}
+    {column.id !== 'Ticker' && <>
       <label>Edit with <select aria-label="Formula method" value={formulaMode}
         onChange={event => setFormulaMode(event.target.value === 'code' ? 'code' : 'calculation')}>
         <option value="calculation">Calculation</option><option value="code">Code</option>
@@ -520,23 +516,15 @@ function cellColor(rules: WatchColorRule[] | undefined, value: number, backgroun
   return rules?.length ? watchRuleColor(rules, value) : background ? 'var(--value-background)' : 'var(--value-color)';
 }
 
-const coloredText = (column: WatchColumn) => column.coloredText ?? ['%D', '%WTD'].includes(watchColumnField(column.id));
-const coloredBackground = (column: WatchColumn) => column.coloredBackground ?? watchColumnField(column.id).startsWith('RS ');
+const coloredText = (column: WatchColumn) => column.coloredText ?? false;
+const coloredBackground = (column: WatchColumn) => column.coloredBackground ?? false;
 const number = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2, minimumFractionDigits: 2 });
 
-function stockTone(column: WatchColumnId, value: number) {
-  const id = watchColumnField(column);
-  if (id === '%D' || id === '%WTD') return value < 0 ? 'negative' : value > 0 ? 'positive' : 'neutral';
-  if (id.startsWith('RS ')) return value >= 70 ? 'positive' : value < 50 ? 'negative' : 'mid';
-  return 'neutral';
+function stockTone(value: number) {
+  return value < 0 ? 'negative' : value > 0 ? 'positive' : 'neutral';
 }
 
-function StockValue({ column, value, color }: { column: WatchColumn; value?: string | number; color?: string }) {
-  const id = watchColumnField(column.id);
+function StockValue({ value, color }: { value?: string | number; color?: string }) {
   if (typeof value !== 'number') return value ?? '—';
-  const change = id === '%D' || id === '%WTD';
-  const formatted = column.formula ? number.format(value) : change ? percent.format(value / 100) : id.startsWith('RS ') || id.startsWith('Barras ') ? String(value) :
-    id === 'Market Cap' ? `${number.format(value)} B` : id === 'Dividend Yield' ? `${number.format(value)}%` :
-    id === 'EPS' ? number.format(value) : `${number.format(value)}×`;
-  return <span className="market-stock-value" data-colored-text={Boolean(color) || undefined} style={color ? { color } : undefined}>{formatted}</span>;
+  return <span className="market-stock-value" data-colored-text={Boolean(color) || undefined} style={color ? { color } : undefined}>{number.format(value)}</span>;
 }

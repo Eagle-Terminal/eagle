@@ -9,7 +9,7 @@ import { DEFAULT_PREFERENCES, validDashboardPreferences } from './dashboard/pref
 import type { DashboardPreference, DashboardPreferences, PreferenceScope } from './dashboard/preferences.ts';
 import { APP_CATALOG, APP_SECTIONS, CATALOG_SECTIONS, catalogSectionApps } from './dashboard/catalog.ts';
 import type { CatalogEntry, CatalogInsertion, CatalogPreferences, CatalogSection } from './dashboard/catalog.ts';
-import { DEFAULT_FLAG_FAVORITES, DEFAULT_MARKET, updateLegacyMarket, validMarketData, validTicker, WATCH_FLAG_IDS } from './dashboard/marketData.ts';
+import { DEFAULT_FLAG_FAVORITES, DEFAULT_MARKET, restoreWatchColumns, updateLegacyMarket, validMarketData, validTicker, WATCH_FLAG_IDS } from './dashboard/marketData.ts';
 import { DEFAULT_WIDGETS, validWidgetPreferences } from './dashboard/widgetPreferences.ts';
 import type { WidgetPreferences } from './dashboard/widgetPreferences.ts';
 import type { MarketData, WatchFlag } from './dashboard/marketData.ts';
@@ -810,6 +810,13 @@ export function parseWorkspace(value: string): Workspace | null {
       return true;
     };
     const validOrder = (order?: number) => order === undefined || (Number.isSafeInteger(order) && order > 0);
+    const validDashboardMarket = (item: Dashboard) => {
+      if (item.marketData === undefined) return true;
+      const marketData = restoreWatchColumns(item.marketData);
+      if (!validMarketData(marketData)) return false;
+      item.marketData = marketData;
+      return true;
+    };
     const validDashboards = (items: Dashboard[]) => Array.isArray(items) && items.every(item =>
       validIdentity(item) && typeof item.bookmarked === 'boolean' &&
       validOrder(item.bookmarkOrder) && validOrder(item.generalBookmarkOrder) &&
@@ -819,7 +826,7 @@ export function parseWorkspace(value: string): Workspace | null {
       (item.preferences === undefined || validDashboardPreferences(item.preferences)) &&
       (item.flag === undefined || WATCH_FLAG_IDS.includes(item.flag)) &&
       (item.theme === undefined || isTheme(item.theme)) && (item.ticker === undefined || validTickerSettings(item.ticker)) &&
-      (item.marketData === undefined || validMarketData(item.marketData)),
+      validDashboardMarket(item),
     );
     if (state.favoriteFlags !== undefined && (!Array.isArray(state.favoriteFlags) ||
       state.favoriteFlags.length !== new Set(state.favoriteFlags).size ||
