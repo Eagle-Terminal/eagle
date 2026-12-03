@@ -1009,6 +1009,80 @@ describe('grade do dashboard no Eagle', () => {
     assert.ok(catalog());
   });
 
+  it('adiciona a calculadora, calcula uma posição manual e restaura o resultado', async () => {
+    seed();
+    const stored = JSON.parse(localStorage.getItem(storageKey)!) as Workspace;
+    stored.looseDashboards.find(item => item.id === dashboardId)!.marketData = {
+      ...DEFAULT_MARKET, watchMetrics: { MSFT: { PRICE: 492.85 } },
+    };
+    localStorage.setItem(storageKey, JSON.stringify(stored));
+    let grid = await open();
+    await click(allByLabel('Add Apps')[0]);
+    await click(await catalogItem('Position Size Calculator'));
+    assert.partialDeepStrictEqual(savedPanels(), [{ kind: 'position-size', w: 8, h: 10 }]);
+    const panel = panelsIn(grid)[0];
+    for (const [label, value] of Object.entries({
+      'Account Size': '100,000', 'Equity at Risk per Position in percent': '1', 'Max Position Size Allowed in percent': '25',
+      'Entry Point': '50', 'Stop Loss Exit Price in dollars': '46.5', 'Profit Taking Price in dollars': '60',
+    })) {
+      const input = byLabel(label, panel) as HTMLInputElement;
+      input.value = value;
+      await dispatch(input, new window.FocusEvent('focusout', { bubbles: true }));
+    }
+    await click(keylessButton('Calculate', panel));
+    await dispatch(panel.querySelector('form')!, new window.Event('submit', { bubbles: true, cancelable: true }));
+    assert.deepEqual([...panel.querySelectorAll('.position-size > dl dd')].map(item => item.textContent), ['285', '$14,250.00', '$997.50', '2.86R']);
+    await cleanup();
+    grid = await open();
+    const restored = panelsIn(grid)[0];
+    assert.equal(restored.querySelector('.position-size-shares dd')?.textContent, '285');
+    const symbolLabel = [...restored.querySelectorAll('label')].find(label => label.textContent === 'Symbol');
+    const symbol = symbolLabel?.control as HTMLInputElement;
+    assert.ok(symbol);
+    await enterValue(symbol, 'MSFT');
+    await dispatch(symbol, new window.FocusEvent('focusout', { bubbles: true }));
+    await click(keylessButton('Get Quote', restored));
+    assert.equal((byLabel('Entry Point', restored) as HTMLInputElement).value, '492.85');
+    assert.equal((byLabel('Stop Loss Exit Price in dollars', restored) as HTMLInputElement).value, '46.5');
+    assert.equal((byLabel('Profit Taking Price in dollars', restored) as HTMLInputElement).value, '60');
+  });
+
+  it('mantém a calculadora utilizável nos dois destaques e prepara a postagem sem dados da conta', async t => {
+    const title = 'Position Size Calculator';
+    const settings = { linked: true, calculated: false, fraction: 'Quarter', symbol: 'AAPL', account: 80_123 } as const;
+    seed([{ id: 'calculator', kind: 'position-size', x: 0, y: 0, w: 8, h: 10, positionSize: settings }]);
+    const grid = await open();
+    const openAction = async (label: string, scope: Element = grid) => {
+      await click(byLabel(`Options for ${title}`, scope));
+      await click(keylessButton(label, byLabel(`Actions for ${title}`, scope)));
+    };
+    await openAction('Share to X');
+    const share = byLabel('Share to X', grid);
+    const post = byLabel('Post text', share) as HTMLTextAreaElement;
+    assert.match(post.value, /AAPL/);
+    assert.doesNotMatch(post.value, /80123|80,123/);
+    assert.match(share.querySelector('a')!.getAttribute('href')!, /^https:\/\/x\.com\/intent\/tweet\?text=/);
+    await key(post, 'Escape');
+
+    await openAction('Pop up');
+    await click(keylessButton('Float on dashboard', byLabel(`Pop up ${title}`, grid)));
+    const floating = byLabel(title, grid);
+    assert.equal(floating.getAttribute('data-popup'), 'floating');
+
+    const popupDocument = document.implementation.createHTMLDocument();
+    const popup = Object.assign(new window.EventTarget(), { document: popupDocument, opener: window, close() {} });
+    t.mock.method(window, 'open', () => popup);
+    await openAction('Pop up', floating);
+    await click(keylessButton('Open in separate window', byLabel(`Pop up ${title}`, floating)));
+    const external = byLabel(title, popupDocument);
+    const account = byLabel('Account Size', external) as HTMLInputElement;
+    assert.equal(account.value, '80,123');
+    account.value = '90000';
+    await dispatch(account, new window.FocusEvent('focusout', { bubbles: true }));
+    await click(byLabel(`Return ${title} to dashboard`, external));
+    assert.equal((byLabel('Account Size', byLabel(title, grid)) as HTMLInputElement).value, '90,000');
+  });
+
   it('arrastar do catálogo mostra a prévia e cria um painel ao soltar num destino válido', async () => {
     seed();
     const grid = await open();
@@ -1400,6 +1474,23 @@ describe('painéis de Markets', () => {
     await click(keylessButton('Universe', watchlistRow('Universe', grid)));
     assert.equal(byLabel('Watchlist assets', grid).querySelector('th[data-column="Industry"]'), null);
   });
+  it('restaura um dashboard com cores antigas e usa o ativo da Watchlist nos gráficos', async () => {
+    const watchlist = { id: 'list', kind: 'watchlist', x: 0, y: 0, w: 12, h: 12, symbolGroup: 'red', panelSymbol: 'ORBX' };
+    const chart = { id: 'chart', kind: 'chart', x: 12, y: 0, w: 12, h: 12, symbolGroup: 'none', panelSymbol: 'VELX' };
+    seed([watchlist, chart]);
+    const state = JSON.parse(localStorage.getItem(storageKey)!) as Workspace;
+    state.looseDashboards.find(dashboard => dashboard.id === dashboardId)!.marketData = {
+      ...marketFixture(), listId: 'favorites', symbol: 'ORBX',
+    };
+    localStorage.setItem(storageKey, JSON.stringify(state));
+    const grid = await open();
+    assert.equal(grid.querySelector('[aria-label^="Symbol group for"]'), null);
+    await click(keylessButton('NRTX', byLabel('Watchlist assets', grid)));
+    assert.ok(byLabel('NRTX chart with simulated data', byLabel('Chart', grid)));
+    assert.equal(savedPanels()?.length, 2);
+    assert.ok(savedPanels()?.every(panel => !('symbolGroup' in panel) && !('panelSymbol' in panel)));
+  });
+
   it('abre Markets com quatro caixas, lista apps e guarda pastas, ativos e notas', async () => {
     const view = await render(<App />);
     await click(byLabel('Open pages and dashboards'));

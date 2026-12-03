@@ -18,7 +18,7 @@ type PanelMove = {
   'aria-disabled': boolean;
 };
 
-export function PanelHeader({ title, appName, move, onRename, onDelete, settingsAction, size, onSize, sidebarSize, onPopup, onDock, chartTools }: {
+export function PanelHeader({ title, appName, move, onRename, onDelete, settingsAction, size, onSize, sidebarSize, onPopup, onDock, chartTools, shareText }: {
   title: string;
   appName: string;
   onPopup: (mode: PanelPopupMode, anchor: HTMLElement) => boolean;
@@ -34,12 +34,14 @@ export function PanelHeader({ title, appName, move, onRename, onDelete, settings
   size: PanelSize;
   onSize?: (size: PanelSize) => void;
   sidebarSize?: { size: PanelSize; setSize: (size: PanelSize) => void };
+  shareText?: string;
 }) {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const [popupAnchor, setPopupAnchor] = useState<HTMLButtonElement | null>(null);
   const [sizeAnchor, setSizeAnchor] = useState<HTMLButtonElement | null>(null);
   const [settingsAnchor, setSettingsAnchor] = useState<HTMLButtonElement | null>(null);
   const [popupBlocked, setPopupBlocked] = useState(false);
+  const [share, setShare] = useState<{ anchor: HTMLButtonElement; text: string }>();
 
   function sizeOptions(current: PanelSize, setSize: (size: PanelSize) => void) {
     return PANEL_SIZES.map(next => <button key={next} type="button" role="menuitemradio" tabIndex={-1}
@@ -53,7 +55,7 @@ export function PanelHeader({ title, appName, move, onRename, onDelete, settings
   return <>
     <header className="grid-panel-header" onPointerDown={event => {
       const ViewElement = event.currentTarget.ownerDocument.defaultView?.Element ?? Element;
-      if (event.target instanceof ViewElement && !event.target.closest('h2, .dashboard-more, .panel-dock, .chart-head-button')) move?.onPointerDown(event);
+      if (event.target instanceof ViewElement && !event.target.closest('h2, .grid-panel-header-tools, .panel-dock, .chart-head-button')) move?.onPointerDown(event);
     }}>
       {chartTools ? chartTools.shortcuts : onRename && <h2><span>{title}</span></h2>}
       {move && <button type="button" className="grid-panel-move" aria-label={`Move ${title}`}
@@ -92,10 +94,22 @@ export function PanelHeader({ title, appName, move, onRename, onDelete, settings
         <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M3 8V3h5m2 0h5v5m0 2v5h-5m-2 0H3v-5M3 3l4 4m8 8-4-4" /></svg>
         Size
       </button>}
+      {shareText !== undefined && <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="dialog" onClick={() => {
+        setShare({ anchor, text: shareText });
+        setAnchor(null);
+      }}>Share to X</button>}
       {onDelete && <button type="button" role="menuitem" tabIndex={-1} className="menu-delete" onClick={onDelete}>
         <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M3 5h12M6 5V3h6v2M4 5l1 10h8l1-10M7 8v4m4-4v4" /></svg>
         Delete
       </button>}
+    </ActionMenu>}
+    {share && <ActionMenu anchor={share.anchor} alignEnd dialog label="Share to X" onClose={() => setShare(undefined)}>
+      <div className="market-watch-editor">
+        <textarea aria-label="Post text" rows={3} maxLength={280} value={share.text}
+          onChange={event => setShare({ ...share, text: event.currentTarget.value })} />
+        <a className="panel-share-link" href={`https://x.com/intent/tweet?${new URLSearchParams({ text: share.text })}`}
+          target="_blank" rel="noopener noreferrer">Open composer on X</a>
+      </div>
     </ActionMenu>}
     {popupAnchor && <ActionMenu anchor={popupAnchor} alignEnd label={`Pop up ${title}`} onClose={() => setPopupAnchor(null)}>
       {popupOptions.map(({ mode, label }) => <button key={mode} type="button" role="menuitem" tabIndex={-1} onClick={() => {

@@ -12,6 +12,8 @@ import { DEFAULT_MARKET, recordWatchlistHistory, watchLocalDate } from './market
 import type { UpdateMarket } from './marketData.ts';
 import { MetricsPanel } from './MetricsPanel.tsx';
 import { NotesPanel } from './NotesPanel.tsx';
+import { PositionSizePanel } from './PositionSizePanel.tsx';
+import { defaultPositionSize } from './positionSize.ts';
 import { WatchlistPanel } from './WatchlistPanel.tsx';
 import { usePanelPopups } from './usePanelPopups.ts';
 import { useJoinedResize } from './useJoinedResize.ts';
@@ -111,6 +113,8 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
           const content = app ? `${title} under construction` : `App "${panel.kind}" unavailable`;
           const size = panel.size ?? (panel.large ? 'large' : 'normal');
           const watchlist = panel.kind === 'watchlist';
+          const calculator = panel.kind === 'position-size';
+          const calculatorSettings = calculator ? panel.positionSize ?? defaultPositionSize(market) : undefined;
           const sidebarSize = panel.watchlistSidebarSize ?? size;
           const setWatchlistSize = (part: 'table' | 'sidebar', size: PanelSize) => void apply({
             type: 'set-watchlist-size', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, part, size,
@@ -124,6 +128,7 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
                 zIndex: 10 + [...panelPopups.popups.keys()].indexOf(panel.id) }
             : grid.position(rect);
           const header = (controls?: ChartHeaderControls) => <PanelHeader title={title} appName={name} chartTools={controls}
+              shareText={calculatorSettings ? `Position Size Calculator${calculatorSettings.symbol ? ' · $' + calculatorSettings.symbol : ''} · Eagle` : undefined}
               onPopup={(mode, anchor) => panelPopups.open(panel.id, title, mode, anchor)}
               onDock={popup ? () => panelPopups.dock(panel.id) : undefined}
               move={floating?.move ?? (joined || popup ? undefined : grid.moveHandleProps(panel.id))} size={size}
@@ -154,8 +159,11 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
               <div className="grid-panel-content">
                 {panel.kind === 'fundamentals' ? <MetricsPanel symbol={symbol} data={market} update={updateMarket} />
                   : panel.kind === 'notes' ? <NotesPanel symbol={symbol} data={market} selectSymbol={selectSymbol} update={updateMarket} />
+                  : calculatorSettings ? <PositionSizePanel market={market} settings={calculatorSettings}
+                    update={changes => apply({ type: 'update-position-size', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, changes })} />
                   : watchlist ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize}
-                    floating={popup?.mode === 'floating'} data={market} symbol={symbol} selectSymbol={selectSymbol} update={updateMarket} />
+                    floating={popup?.mode === 'floating'} data={market} symbol={symbol}
+                    selectSymbol={selectSymbol} update={updateMarket} />
                   : <p className="grid-panel-placeholder">{content}</p>}
               </div>
             </>}
