@@ -6,7 +6,7 @@ Serviço Node separado que entrega o histórico fechado de AAPL e MSFT nos inter
 - `chartTime.mjs`: a mesma conversão de horário de `exchangeChartTime` (`src/chart/demoBars.ts`), sem carregar os dados de demonstração.
 - `history-service.mjs`: servidor HTTP.
 - `historyPilot.test.mjs`: testes com uma Alpaca simulada e relógio controlado (incluídos no `npm test`).
-- `railway.json`: configuração do serviço no Railway.
+- A configuração do serviço no Railway está na seção Railway, abaixo.
 
 ## Política de cache
 
@@ -53,6 +53,19 @@ Todas as rotas aceitam só `GET`. Com exceção de `/health`, exigem `Authorizat
 | `PORT` | Porta (padrão 8787; o Railway define a sua) |
 | `HOST` | Interface (padrão `127.0.0.1`; no Railway, `::`) |
 | `EAGLE_HISTORY_AVAILABLE_AFTER_MINUTES` | Margem após o pós-mercado (padrão 30, que dá as 20:30 ET da política do piloto) |
+
+## Railway
+
+O Railway não aceita mais `railway.json` (config-as-code). As configurações abaixo ficam na própria instância do serviço `history-pilot`, no ambiente `production`:
+
+- **Fonte:** `Eagle-Terminal/eagle`, branch `pilot/history-service`, com o builder Railpack.
+- **Build:** `node --test server/historyPilot.test.mjs`.
+- **Início:** `node server/history-service.mjs`.
+- **Healthcheck:** `/health`, com 30 s de tempo limite.
+- **Reinício:** `ON_FAILURE`, até 3 vezes.
+- **Réplicas:** 1.
+- **Arquivos observados:** `server/**`, `src/dashboard/marketSessions.ts`, `package.json` e `package-lock.json`.
+- **Variáveis:** `ALPACA_API_KEY_ID=${{dashboard.ALPACA_API_KEY_ID}}` e `ALPACA_API_SECRET=${{dashboard.ALPACA_API_SECRET}}` (referências), `EAGLE_HISTORY_TOKEN` (só no servidor), `HOST=::` e `EAGLE_HISTORY_AVAILABLE_AFTER_MINUTES=30`.
 
 ## Executar localmente
 
