@@ -3,22 +3,19 @@ import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
 import { DeleteForm } from '../WorkspaceForms.tsx';
 import { PinIcon } from './MarketFlags.tsx';
 import type { MarketData, UpdateMarket } from './marketData.ts';
-import { canCreateMetricsProfile, METRICS_PROFILE_LIMIT, METRICS_PROFILE_NAME_LIMIT } from './metricsProfilePreferences.ts';
+import type { AssetClass } from './metricsProfilePreferences.ts';
+import { assetClasses, metricsAssetClass, canCreateMetricsProfile, METRICS_PROFILE_NAME_LIMIT } from './metricsProfilePreferences.ts';
 
-export function MetricsProfiles({ data, update, metricLabels }: { data: MarketData; update: UpdateMarket; metricLabels: string[] }) {
-  const [creating, setCreating] = useState(false);
+export function MetricsProfiles({ data, update, metricLabels, selected, symbol, onChoose, onClassChange, editor, closeEditor }: {
+  data: MarketData; update: UpdateMarket; metricLabels: string[]; selected?: string; symbol: string | null;
+  onChoose: (id?: string) => void; onClassChange: () => void;
+  editor?: 'create' | 'class'; closeEditor: () => void;
+}) {
   const [name, setName] = useState('');
   const [menu, setMenu] = useState<{ id: string; anchor: HTMLButtonElement; confirm?: true }>();
   const profiles = data.metricsProfiles ?? [];
   const ordered = [...profiles.filter(profile => profile.pinned), undefined, ...profiles.filter(profile => !profile.pinned)];
   const menuProfile = profiles.find(profile => profile.id === menu?.id);
-  const selected = data.activeMetricsProfile;
-
-  function choose(profileId: string | undefined) {
-    void update(current => profileId === current.activeMetricsProfile ||
-      (profileId !== undefined && !current.metricsProfiles?.some(profile => profile.id === profileId))
-      ? current : { ...current, activeMetricsProfile: profileId });
-  }
 
   async function createProfile() {
     const profileName = name.trim();
@@ -26,11 +23,12 @@ export function MetricsProfiles({ data, update, metricLabels }: { data: MarketDa
     const saved = await update(current => {
       const profiles = current.metricsProfiles ?? [];
       if (!canCreateMetricsProfile(profileName, profiles)) return current;
-      const profile = { id: profileId, name: profileName, hiddenFundamentals: [...metricLabels] };
+      const profile = { id: profileId, name: profileName, hiddenFundamentals: [...metricLabels], metricsResultTables: [] };
       return { ...current, metricsProfiles: [...profiles, profile], activeMetricsProfile: profileId };
     });
     if (saved) {
-      setCreating(false);
+      onChoose(profileId);
+      closeEditor();
       setName('');
     }
   }
@@ -42,23 +40,25 @@ export function MetricsProfiles({ data, update, metricLabels }: { data: MarketDa
 
   function removeProfile(profileId: string) {
     void update(current => ({ ...current, metricsProfiles: current.metricsProfiles?.filter(profile => profile.id !== profileId),
-      activeMetricsProfile: current.activeMetricsProfile === profileId ? undefined : current.activeMetricsProfile }));
+      activeMetricsProfile: current.activeMetricsProfile === profileId ? undefined : current.activeMetricsProfile,
+      metricsClassTemplates: current.metricsClassTemplates && Object.fromEntries(Object.entries(current.metricsClassTemplates).filter(([, id]) => id !== profileId)),
+    }));
     setMenu(undefined);
   }
 
   return <div className="metrics-profile-settings" role="group" aria-label="Metrics templates">
-    <div className="section-heading">Templates</div>
-    {creating ? <form className="market-template-form" onSubmit={event => { event.preventDefault(); void createProfile(); }}>
+    {editor === 'class' && <AssetClassTemplates key={symbol ?? ''} symbol={symbol} data={data} update={update} onChange={onClassChange} />}
+    {editor === 'create' && <form className="market-template-form" onSubmit={event => { event.preventDefault(); void createProfile(); }}>
       <input autoFocus aria-label="Profile name" placeholder="Profile name" value={name} maxLength={METRICS_PROFILE_NAME_LIMIT}
         onChange={event => setName(event.target.value)} />
       <button type="submit" disabled={!canCreateMetricsProfile(name, profiles)}>Save</button>
-    </form> : <button type="button" role="menuitem" tabIndex={-1} disabled={profiles.length >= METRICS_PROFILE_LIMIT}
-      onClick={() => setCreating(true)}>New profile</button>}
+    </form>}
+    <div className="section-heading">Templates</div>
     {ordered.map(profile => {
       const label = profile?.name ?? 'Default';
       return <div key={profile?.id ?? 'default'} className="market-template-row">
         <button type="button" className="market-template-name" title={label} role="menuitemradio" tabIndex={-1}
-          aria-checked={selected === profile?.id} onClick={() => choose(profile?.id)}>{label}</button>
+          aria-checked={selected === profile?.id} onClick={() => onChoose(profile?.id)}>{label}</button>
         {profile && <>
           <button type="button" className="pin-button" tabIndex={-1} aria-pressed={Boolean(profile.pinned)}
             aria-label={(profile.pinned ? 'Unpin ' : 'Pin ') + label} onClick={() => togglePin(profile.id)}><PinIcon /></button>
@@ -77,4 +77,58 @@ export function MetricsProfiles({ data, update, metricLabels }: { data: MarketDa
         onClick={() => setMenu({ ...menu, confirm: true })}>Delete template</button>}
     </ActionMenu>}
   </div>;
+}
+
+function AssetClassTemplates({ data, symbol, update, onChange }: {
+  data: MarketData; symbol: string | null; update: UpdateMarket; onChange: () => void;
+}) {
+  const category = metricsAssetClass(data, symbol);
+  const [editingAsset, setEditingAsset] = useState(false);
+  const [selectedClass, setSelectedClass] = useState<AssetClass>();
+  const assetClass = selectedClass ?? category ?? 'Stocks';
+  const assigned = data.metricsClassTemplates?.[assetClass];
+
+  return <div className="metrics-class-settings" role="group" aria-label="Templates by asset class">
+      <label>Asset class<select aria-label="Template asset class" value={assetClass}
+        onChange={event => setSelectedClass(event.target.value as AssetClass)}>
+        {assetClasses.map(item => <option key={item}>{item}</option>)}
+      </select></label>
+      <label>Template<select aria-label="Default template for asset class"
+        value={assigned === null ? 'default' : assigned === undefined ? '' : 'profile:' + assigned}
+        onChange={event => {
+          const value = event.target.value;
+          onChange();
+          void update(current => {
+            const metricsClassTemplates = { ...current.metricsClassTemplates };
+            if (value) metricsClassTemplates[assetClass] = value === 'default' ? null : value.slice('profile:'.length);
+            else delete metricsClassTemplates[assetClass];
+            return { ...current, metricsClassTemplates };
+          });
+        }}>
+        <option value="">Use active template</option>
+        <option value="default">Default</option>
+        {data.metricsProfiles?.map(item => <option key={item.id} value={'profile:' + item.id}>{item.name}</option>)}
+      </select></label>
+      {symbol && <>
+        <button type="button" className="metrics-class-asset" role="menuitem" tabIndex={-1}
+          aria-expanded={editingAsset} onClick={() => setEditingAsset(current => !current)}>
+          <span>{symbol} · {category ?? 'Unclassified'}</span><span>Edit class</span>
+        </button>
+        {editingAsset && <label>Class for {symbol}<select aria-label="Current asset class" value={data.assetClasses?.[symbol] ?? ''}
+          onChange={event => {
+            const value = event.target.value as AssetClass | '';
+            onChange();
+            setSelectedClass(value || undefined);
+            void update(current => {
+              const overrides = { ...current.assetClasses };
+              if (value) overrides[symbol] = value;
+              else delete overrides[symbol];
+              return { ...current, assetClasses: overrides };
+            });
+          }}>
+          <option value="">Automatic</option>
+          {assetClasses.map(item => <option key={item}>{item}</option>)}
+        </select></label>}
+      </>}
+    </div>;
 }

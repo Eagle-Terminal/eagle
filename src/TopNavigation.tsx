@@ -1,7 +1,7 @@
 import { Fragment, useContext, useEffect, useRef, useState } from 'react';
 import type { MouseEvent, RefObject } from 'react';
-import { settingsSections } from './SettingsPage.tsx';
-import type { SettingsSection } from './SettingsPage.tsx';
+import { settingsSections } from './settingsNavigation.ts';
+import type { SettingsSection } from './settingsNavigation.ts';
 import { MarketStatusWidget, ToolbarFullScreen, ToolbarMagnifier, ToolbarWidgetContext, WidgetActions } from './dashboard/ToolbarWidgets.tsx';
 import type { OpenWidgetMenu, ToolbarWidget } from './dashboard/ToolbarWidgets.tsx';
 import { AddAppsButton } from './AddAppsButton.tsx';
@@ -13,13 +13,13 @@ import type { ApplyAction } from './useWorkspace.ts';
 
 export type NavigationMenuRequest = MenuAnchor & (
   | { kind: 'brand' }
-  | { kind: 'tab'; dashboardId: string; label: string; hasLeft: boolean; hasRight: boolean }
+  | { kind: 'tab'; dashboardId: string; folderId: string | null; tickerEnabled: boolean; label: string; hasLeft: boolean; hasRight: boolean }
   | { kind: 'divider'; dividers: TopbarDivider[] }
 );
 
-export function TopNavigation({ state, dashboardTabs, navRef, apply, onMenu, settingsOpen = false }: {
+export function TopNavigation({ state, dashboardTabs, navRef, apply, onMenu, auxiliaryPage }: {
   state: Workspace; dashboardTabs: LocatedDashboard[]; navRef: RefObject<HTMLElement | null>;
-  settingsOpen?: boolean; apply: ApplyAction; onMenu: (request: NavigationMenuRequest) => void;
+  auxiliaryPage?: string; apply: ApplyAction; onMenu: (request: NavigationMenuRequest) => void;
 }) {
   const qualifiers = dashboardTabQualifiers(dashboardTabs);
   const gaps = topbarDividerGaps(dashboardTabs.map(tab => tab.id), state);
@@ -38,22 +38,22 @@ export function TopNavigation({ state, dashboardTabs, navRef, apply, onMenu, set
   return <>
     {showBrandDivider && renderDivider(0)}
     <nav ref={navRef} className="topnav" aria-label="Main navigation">
-      {dashboardTabs.map(({ id, name, folderName }, index) => {
+      {dashboardTabs.map(({ id, name, folderName, folderId, ticker }, index) => {
         const qualifier = qualifiers[index];
         const context = qualifier ?? folderName;
         const label = context ? `${name} · ${context}` : name;
         return <Fragment key={id}>
           {(index > 0 || !showBrandDivider) && renderDivider(index)}
           <button type="button" className="topnav-item" aria-haspopup="menu" title={label}
-            aria-current={!settingsOpen && id === state.activeDashboardId ? 'page' : undefined}
+            aria-current={!auxiliaryPage && id === state.activeDashboardId ? 'page' : undefined}
             onClick={() => apply({ type: 'select-dashboard', id })}
-            {...contextMenuHandlers(anchor => onMenu({ ...anchor, kind: 'tab', dashboardId: id, label, hasLeft: gaps.has(index), hasRight: gaps.has(index + 1) }))}>
+            {...contextMenuHandlers(anchor => onMenu({ ...anchor, kind: 'tab', dashboardId: id, folderId, tickerEnabled: ticker?.enabled === true, label, hasLeft: gaps.has(index), hasRight: gaps.has(index + 1) }))}>
             {qualifier ? <><span>{name}</span><span> · {qualifier}</span></> : name}
           </button>
         </Fragment>;
       })}
       {(dashboardTabs.length > 0 || !showBrandDivider) && renderDivider(dashboardTabs.length)}
-      {settingsOpen && <button type="button" className="topnav-item" aria-current="page">Settings</button>}
+      {auxiliaryPage && <button type="button" className="topnav-item" aria-current="page">{auxiliaryPage}</button>}
     </nav>
   </>;
 }
@@ -78,6 +78,9 @@ export function NavigationActionMenu({ request, menuRef, onClose, onAction }: {
         <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d={path} /></svg>{optionLabel}
       </button>;
     })}
+    {request.kind === 'tab' && <button type="button" role="menuitem" tabIndex={-1} onClick={() => onAction({
+      type: 'set-dashboard-ticker', id: request.dashboardId, folderId: request.folderId, changes: { enabled: !request.tickerEnabled },
+    })}>{request.tickerEnabled ? 'Remove ticker' : 'Add ticker'}</button>}
     {request.kind === 'divider' && <>
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => onAction({
         type: 'set-topbar-divider-shape', dividers: request.dividers, shape: request.dividers[0].shape === 'dot' ? 'line' : 'dot',
@@ -90,19 +93,20 @@ export function NavigationActionMenu({ request, menuRef, onClose, onAction }: {
 
 type TopbarDropdown = 'alerts' | 'profile';
 
-export function TopbarTools({ showAddApps, catalogOpen, onAddApps, onSettings, alerts = [] }: {
+export function TopbarTools({ showAddApps, catalogOpen, onAddApps, onSettings, alerts = [], photo }: {
   showAddApps: boolean; catalogOpen: boolean; onAddApps: (event: MouseEvent<HTMLButtonElement>) => void;
   onSettings: (section: SettingsSection) => void;
   alerts?: AssetAlert[];
+  photo?: string;
 }) {
   const [widgetAction, setWidgetAction] = useState<(MenuAnchor & { widget: ToolbarWidget })>();
   const openWidgetMenu: OpenWidgetMenu = (widget, anchor) => {
     setWidgetAction({ ...anchor, widget });
-    setAlertSettings(undefined);
+    setWidgetSettings(undefined);
     setActive(null);
   };
   const { settings: widgets } = useContext(ToolbarWidgetContext);
-  const [alertSettings, setAlertSettings] = useState<HTMLButtonElement>();
+  const [widgetSettings, setWidgetSettings] = useState<HTMLButtonElement>();
   const [now, setNow] = useState(() => new Date());
   const [active, setActive] = useState<{ kind: TopbarDropdown; anchor: HTMLButtonElement } | null>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -116,17 +120,17 @@ export function TopbarTools({ showAddApps, catalogOpen, onAddApps, onSettings, a
 
   useEffect(() => {
     if (!active) return;
-    if (!alertSettings) panel.current?.focus({ preventScroll: true });
+    if (!widgetSettings) panel.current?.focus({ preventScroll: true });
 
     function pointerdown(event: PointerEvent) {
       const target = event.target;
       if (target instanceof Node && !panel.current?.contains(target) && !active?.anchor.contains(target)) {
-        setAlertSettings(undefined);
+        setWidgetSettings(undefined);
         setActive(null);
       }
     }
     function keydown(event: KeyboardEvent) {
-      if (event.key !== 'Escape' || event.defaultPrevented || alertSettings) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || widgetSettings) return;
       event.preventDefault();
       active?.anchor.focus();
       setActive(null);
@@ -138,11 +142,11 @@ export function TopbarTools({ showAddApps, catalogOpen, onAddApps, onSettings, a
       document.removeEventListener('pointerdown', pointerdown);
       document.removeEventListener('keydown', keydown, true);
     };
-  }, [active, alertSettings]);
+  }, [active, widgetSettings]);
 
   function toggle(kind: TopbarDropdown, anchor: HTMLButtonElement) {
     setWidgetAction(undefined);
-    setAlertSettings(undefined);
+    setWidgetSettings(undefined);
     setActive(current => current?.kind === kind ? null : { kind, anchor });
   }
 
@@ -161,25 +165,29 @@ export function TopbarTools({ showAddApps, catalogOpen, onAddApps, onSettings, a
     <button type="button" className="topbar-tool topbar-profile" aria-label="Profile picture" title="Profile picture"
       aria-haspopup="dialog" aria-expanded={active?.kind === 'profile'} aria-controls={active?.kind === 'profile' ? 'topbar-dropdown' : undefined}
       onClick={event => toggle('profile', event.currentTarget)}>
-      <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+      {photo ? <img src={photo} alt="" /> : <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
         <circle cx="10" cy="7" r="3" />
         <path d="M4.3 16a5.7 4.3 0 0 1 11.4 0" />
-      </svg>
+      </svg>}
     </button>
     {active && <div ref={panel} id="topbar-dropdown" className={'workspace-dropdown topbar-dropdown topbar-dropdown-' + active.kind} role="dialog"
       aria-label={active.kind === 'alerts' ? 'Alerts' : 'Account menu'} tabIndex={-1}>
       {active.kind === 'alerts' && <div className="section-heading topbar-dropdown-heading">
         <h2>Alerts</h2>
         <button type="button" className="apps-settings-button" aria-label="Alert settings"
-          title="Alert settings" aria-haspopup="dialog" aria-expanded={Boolean(alertSettings)}
-          onClick={event => setAlertSettings(alertSettings ? undefined : event.currentTarget)}><SettingsIcon /></button>
+          title="Alert settings" aria-haspopup="dialog" aria-expanded={Boolean(widgetSettings)}
+          onClick={event => setWidgetSettings(widgetSettings ? undefined : event.currentTarget)}><SettingsIcon /></button>
       </div>}
       {active.kind === 'alerts' ? (alerts.length ? <ul className="saved-asset-alerts">{alerts.map(alert =>
         <li key={alert.id}><strong>{alert.symbol}</strong> · Price {alert.direction} {alert.price.toLocaleString('en-US')}</li>)}</ul>
         : <p className="empty-list">No alerts.</p>)
-        : settingsSections.map(({ id, label }) => <button type="button" className="dashboard-link topbar-profile-link" key={id}
-          onClick={() => { setActive(null); onSettings(id); }}>{label}</button>)}
-      {active.kind === 'alerts' && alertSettings && <ActionMenu anchor={alertSettings} alignEnd dialog label="Alert settings" onClose={() => setAlertSettings(undefined)}>{null}</ActionMenu>}
+        : settingsSections.map(({ id, label, icon }) => <button type="button" className="dashboard-link topbar-profile-link" key={id}
+          onClick={() => {
+            if (id === 'sign-out') active.anchor.focus({ preventScroll: true });
+            setActive(null);
+            onSettings(id);
+          }}><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d={icon} /></svg>{label}</button>)}
+      {active.kind === 'alerts' && widgetSettings && <ActionMenu anchor={widgetSettings} alignEnd dialog label="Alert settings" onClose={() => setWidgetSettings(undefined)}>{null}</ActionMenu>}
     </div>}
     {widgetAction && <WidgetActions key={widgetAction.widget} {...widgetAction} onClose={() => setWidgetAction(undefined)} />}
   </div>;

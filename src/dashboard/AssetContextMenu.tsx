@@ -5,25 +5,29 @@ import type { ApplyAction } from '../useWorkspace.ts';
 import { DeleteForm } from '../WorkspaceForms.tsx';
 import { MetricsPanel } from './MetricsPanel.tsx';
 import { NotesPanel } from './NotesPanel.tsx';
+import { WatchActionIcon } from './WatchActionIcon.tsx';
 import type { MarketData, UpdateMarket, WatchList } from './marketData.ts';
 
 export type AssetMenuRequest = Omit<MenuAnchor, 'anchor'> & { id: string; anchor: HTMLElement; symbol: string };
-type Mode = 'menu' | 'add' | 'move' | 'delete' | 'alert' | 'note' | 'news' | 'fundamentals' | 'seasonality';
+type Mode = 'menu' | 'compare' | 'add' | 'move' | 'delete' | 'alert' | 'note' | 'news' | 'fundamentals' | 'seasonality';
 const dialogs = { delete: 'Delete asset', alert: 'Add alert', note: 'Create note', news: 'News', fundamentals: 'Fundamentals', seasonality: 'Seasonality' };
 const canEdit = (item: WatchList | undefined): item is WatchList => !!item && !item.flag && !item.screen;
 
-export function AssetContextMenu({ request, data, list, editableSource, update, apply, selectSymbol, onClose }: {
-  request: AssetMenuRequest; data: MarketData; list?: WatchList; editableSource: boolean; update: UpdateMarket;
-  apply: ApplyAction; selectSymbol: (symbol: string) => void; onClose: () => void;
+export function AssetContextMenu({ request, data, list, editableSource, update, apply, selectSymbol, onClose, onSelect, initialMode = 'menu' }: {
+  initialMode?: 'menu' | 'alert' | 'seasonality'; request: AssetMenuRequest; data: MarketData; list?: WatchList; editableSource: boolean; update: UpdateMarket;
+  apply: ApplyAction; selectSymbol: (symbol: string) => void; onClose: () => void; onSelect: () => void;
 }) {
-  const [mode, setMode] = useState<Mode>('menu');
+  const [mode, setMode] = useState<Mode>(initialMode);
+  const [noteId, setNoteId] = useState<string>();
   const [price, setPrice] = useState('');
   const [direction, setDirection] = useState<'above' | 'below'>('above');
   const [status, setStatus] = useState('');
   const { symbol, anchor, point } = request;
   const sourceId = editableSource && canEdit(list) && list.symbols.includes(symbol) ? list.id : undefined;
   const destinations = data.lists.filter(item => item.id !== sourceId && canEdit(item));
-  const dialog = mode !== 'menu' && mode !== 'add' && mode !== 'move';
+  const dialog = mode !== 'menu' && mode !== 'add' && mode !== 'move' && mode !== 'compare';
+  const comparison = new Set(data.comparisonSymbols);
+  const candidates = [...new Set([symbol, ...(list?.symbols ?? []), ...comparison])].filter(ticker => ticker !== (data.symbol ?? symbol));
 
   function transfer(destinationId?: string) {
     const remove = mode === 'move' || mode === 'delete';
@@ -53,19 +57,39 @@ export function AssetContextMenu({ request, data, list, editableSource, update, 
   }
 
   return <ActionMenu key={mode} anchor={anchor} point={point} dialog={dialog} label={dialog ? dialogs[mode] + ' for ' + symbol :
-    mode === 'menu' ? 'Actions for ' + symbol : mode === 'add' ? 'Add to watchlist' : 'Move to watchlist'} onClose={onClose}>
+    mode === 'menu' ? 'Actions for ' + symbol : mode === 'compare' ? 'Compare assets' : mode === 'add' ? 'Add to watchlist' : 'Move to watchlist'} onClose={onClose}>
     {mode === 'menu' && <>
-      <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMode('alert')}>Add alert</button>
-      <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMode('note')}>Create note</button>
-      <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMode('news')}>Show news</button>
-      <button type="button" role="menuitem" tabIndex={-1} onClick={() => { selectSymbol(symbol); setMode('fundamentals'); }}>Show fundamentals</button>
-      <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMode('seasonality')}>Show seasonality</button>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={onSelect}><WatchActionIcon kind="select" />Select</button>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMode('alert')}><WatchActionIcon kind="alert" />Add alert</button>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+        setNoteId('note-' + crypto.randomUUID());
+        setMode('note');
+      }}><WatchActionIcon kind="note" />Create note</button>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMode('news')}><WatchActionIcon kind="news" />Show news</button>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => { selectSymbol(symbol); setMode('fundamentals'); }}><WatchActionIcon kind="fundamentals" />Show fundamentals</button>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMode('seasonality')}><WatchActionIcon kind="seasonality" />Show seasonality</button>
+      <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="menu" onClick={() => setMode('compare')}>
+        <WatchActionIcon kind="charts" />Compare assets
+      </button>
       <hr className="action-menu-divider" />
-      <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="menu" disabled={!destinations.length} onClick={() => setMode('add')}>Add to</button>
-      <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="menu" disabled={!sourceId || !destinations.length} onClick={() => setMode('move')}>Move to</button>
-      <button type="button" role="menuitem" tabIndex={-1} onClick={() => void copyTicker()}>Copy</button>
-      <button type="button" role="menuitem" tabIndex={-1} disabled={!sourceId} className="menu-remove" onClick={() => setMode('delete')}>Delete</button>
+      <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="menu" disabled={!destinations.length} onClick={() => setMode('add')}><WatchActionIcon kind="add" />Add to</button>
+      <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="menu" disabled={!sourceId || !destinations.length} onClick={() => setMode('move')}><WatchActionIcon kind="move" />Move to</button>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => void copyTicker()}><WatchActionIcon kind="copy" />Copy</button>
+      <button type="button" role="menuitem" tabIndex={-1} disabled={!sourceId} className="menu-remove" onClick={() => setMode('delete')}><WatchActionIcon kind="delete" />Delete</button>
       {status && <p className="empty-list" role="status">{status}</p>}
+    </>}
+    {mode === 'compare' && <>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMode('menu')}>Back</button>
+      {candidates.map(ticker => <button key={ticker} type="button" role="menuitemcheckbox" tabIndex={-1}
+        aria-checked={comparison.has(ticker)} onClick={() => {
+          void update(current => {
+            const saved = current.comparisonSymbols ?? [];
+            return { ...current, symbol: current.symbol ?? symbol,
+              comparisonSymbols: saved.includes(ticker) ? saved.filter(item => item !== ticker) : [...saved, ticker] };
+          });
+        }}>{ticker}<span className="compare-check" data-checked={comparison.has(ticker)} aria-hidden="true">
+          {comparison.has(ticker) ? '✓' : ''}
+        </span></button>)}
     </>}
     {(mode === 'add' || mode === 'move') && <>
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => setMode('menu')}>Back</button>
@@ -87,8 +111,8 @@ export function AssetContextMenu({ request, data, list, editableSource, update, 
         onChange={event => setPrice(event.target.value)} /></label>
       <button type="submit" disabled={!(Number(price) > 0)}>Save alert</button>
     </form>}
-    {mode === 'note' && <div className="asset-panel-preview">
-      <NotesPanel data={data} symbol={symbol} selectSymbol={selectSymbol} update={update} draftId={'note-' + request.id} />
+    {mode === 'note' && noteId && <div className="asset-panel-preview">
+      <NotesPanel data={data} symbol={symbol} selectSymbol={selectSymbol} update={update} draftId={noteId} />
     </div>}
     {mode === 'news' && <p className="empty-list">No news feed connected for {symbol}.</p>}
     {mode === 'seasonality' && <p className="empty-list">No seasonality data available for {symbol}.</p>}
