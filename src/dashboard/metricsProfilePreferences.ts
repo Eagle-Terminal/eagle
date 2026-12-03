@@ -19,6 +19,28 @@ export function validMetricsCompanyProfile(value: unknown): value is MetricsComp
 
 export const METRIC_RESULT_TABLES = ['Quarterly results', 'Annual results'] as const;
 export type MetricResultTable = typeof METRIC_RESULT_TABLES[number];
+export type MetricsPanelItem = MetricResultTable | 'metrics';
+export type MetricsPanelLayout = MetricsPanelItem[][];
+export type MetricsPanelPlacement = 'above' | 'below' | 'left' | 'right';
+export const DEFAULT_METRICS_PANEL_LAYOUT: MetricsPanelLayout = [['Quarterly results'], ['Annual results'], ['metrics']];
+
+export function moveResultTable(rows: MetricsPanelLayout, table: MetricResultTable, target: MetricsPanelItem, placement: MetricsPanelPlacement) {
+  if (table === target || target === 'metrics' && (placement === 'left' || placement === 'right')) return rows;
+  const next = rows.map(row => row.filter(item => item !== table)).filter(row => row.length > 0);
+  const targetRow = next.findIndex(row => row.includes(target));
+  if (targetRow < 0) return rows;
+  const row = next[targetRow];
+  if (placement === 'left' || placement === 'right') row.splice(row.indexOf(target) + Number(placement === 'right'), 0, table);
+  else next.splice(targetRow + Number(placement === 'below'), 0, [table]);
+  return next;
+}
+
+function validMetricsPanelLayout(rows: MetricsPanelLayout) {
+  if (!Array.isArray(rows) || !rows.every(row => Array.isArray(row) && row.length > 0 && row.length <= 2 &&
+    row.every(item => isMetricResultTable(item) || item === 'metrics' && row.length === 1))) return false;
+  const items = rows.flat();
+  return items.length === 3 && new Set(items).size === 3;
+}
 
 export function isMetricResultTable(label: string): label is MetricResultTable {
   return METRIC_RESULT_TABLES.some(table => table === label);
@@ -33,6 +55,7 @@ export type MetricsPreferences = {
   closedMetricGroups?: string[];
   metricLayout?: string[][];
   metricResultSeparators?: string[];
+  metricsPanelLayout?: MetricsPanelLayout;
   metricDividerStyles?: Record<string, MetricDividerStyle>;
 };
 export type MetricsProfile = MetricsPreferences & { id: string; name: string; pinned?: boolean };
@@ -80,7 +103,7 @@ export function canCreateMetricsProfile(name: string, profiles: readonly Metrics
 }
 
 export function validMetricsPreferences(preferences: MetricsPreferences) {
-  const { closedMetricGroups, hiddenFundamentals, metricsAnnual, metricsResultTables, metricLayout, metricResultSeparators, metricDividerStyles } = preferences;
+  const { closedMetricGroups, hiddenFundamentals, metricsAnnual, metricsResultTables, metricLayout, metricResultSeparators, metricsPanelLayout, metricDividerStyles } = preferences;
   return (closedMetricGroups === undefined || Array.isArray(closedMetricGroups) && closedMetricGroups.length <= 5 &&
       closedMetricGroups.every(group => typeof group === 'string')) &&
     (hiddenFundamentals === undefined || Array.isArray(hiddenFundamentals) && hiddenFundamentals.length <= 30 &&
@@ -89,6 +112,7 @@ export function validMetricsPreferences(preferences: MetricsPreferences) {
       metricLayout.every(column => Array.isArray(column) && column.length <= METRIC_COLUMN_ROW_LIMIT &&
         column.every(label => typeof label === 'string' && label.length <= 80)) &&
       new Set(metricLayout.flat()).size === metricLayout.flat().length) &&
+    (metricsPanelLayout === undefined || validMetricsPanelLayout(metricsPanelLayout)) &&
     (metricResultSeparators === undefined || Array.isArray(metricResultSeparators) &&
       metricResultSeparators.length <= METRIC_COLUMN_ROW_LIMIT &&
       metricResultSeparators.every(id => typeof id === 'string' && id.startsWith('separator:') && id.length <= 80 &&

@@ -1483,8 +1483,8 @@ describe('painéis de Markets', () => {
     await dispatch(gap, dragEvent('drop', transfer));
     const betweenTables = byLabel('Metric separator', gap);
     assert.equal((betweenTables as HTMLElement).style.getPropertyValue('--metric-divider-thickness'), '2px');
-    assert.equal(gap.previousElementSibling, byLabel('Quarterly results', restored));
-    assert.equal(gap.nextElementSibling, byLabel('Annual results', restored));
+    assert.ok(gap.previousElementSibling?.contains(byLabel('Quarterly results', restored)));
+    assert.ok(gap.nextElementSibling?.contains(byLabel('Annual results', restored)));
 
     await dispatch(betweenTables, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     await click(keylessButton('Delete separator', byLabel('Metric separator actions', restored)));
@@ -1502,6 +1502,57 @@ describe('painéis de Markets', () => {
     await click(keylessButton('Delete', byLabel('Confirm deletion of Deep research', restoredProfiles)));
     assert.doesNotMatch(restoredProfiles.textContent!, /Deep research/);
     assert.ok(byLabel('Quarterly results', restored));
+  });
+
+  it('reordena as tabelas de resultados e salva quando ficam lado a lado abaixo das métricas', async () => {
+    const view = await render(<App />);
+    await click(byLabel('Open pages and dashboards'));
+    await openMarketsDashboard();
+    const metrics = () => byLabel('Metrics', byLabel('Panels for Markets'));
+    await click(keylessButton('ORBX', byLabel('Watchlist assets')));
+    await click(byLabel('Customize', metrics()));
+    const customize = byLabel('Customize Metrics', metrics());
+    await click(keylessButton('Results table', customize));
+    await click(keylessButton('Annual', customize));
+    await key(byLabel('Search metrics', customize), 'Escape');
+
+    const quarter = 'Quarterly results';
+    const annual = 'Annual results';
+    const order = () => [...metrics().querySelectorAll('table.market-quarterly, [aria-label="Metrics columns"]')]
+      .map(item => item.getAttribute('aria-label'));
+    async function move(table: string, destination: string) {
+      const transfer = dataTransfer();
+      await dispatch(byLabel(table, metrics()).querySelector('thead')!, dragEvent('dragstart', transfer));
+      const target = byLabel('Drop ' + destination, metrics());
+      await dispatch(target, dragEvent('dragover', transfer));
+      await dispatch(target, dragEvent('drop', transfer));
+    }
+
+    assert.deepEqual(order(), [quarter, annual, 'Metrics columns']);
+    await move(quarter, 'below ' + annual);
+    assert.deepEqual(order(), [annual, quarter, 'Metrics columns']);
+    await move(quarter, 'below metrics');
+    assert.deepEqual(order(), [annual, 'Metrics columns', quarter]);
+    await move(annual, 'right ' + quarter);
+    assert.deepEqual(order(), ['Metrics columns', quarter, annual]);
+    assert.ok(byLabel(annual, metrics()).closest('.metric-result-row[data-side-by-side]')?.contains(byLabel(quarter, metrics())));
+    await click(byLabel('Customize', metrics()));
+    await click(byLabel('Metrics selection options', metrics()));
+    await click(keylessButton('Add separator', metrics().querySelector('[role="menu"][aria-label="Metrics selection options"]')!));
+    await key(byLabel('Search metrics', metrics()), 'Escape');
+    const separatorTransfer = dataTransfer();
+    await dispatch(byLabel('Metric separator', metrics()), dragEvent('dragstart', separatorTransfer));
+    const gap = byLabel('Between results tables', metrics());
+    await dispatch(gap, dragEvent('dragover', separatorTransfer));
+    await dispatch(gap, dragEvent('drop', separatorTransfer));
+    assert.equal(byLabel('Metric separator', gap).getAttribute('data-orientation'), 'vertical');
+
+    await view.unmount();
+    await render(<App />);
+    assert.deepEqual(order(), ['Metrics columns', quarter, annual]);
+    assert.equal(metrics().querySelectorAll('.metric-result-row[data-side-by-side] table').length, 2);
+    await move(annual, 'above metrics');
+    assert.deepEqual(order(), [annual, 'Metrics columns', quarter]);
   });
 
   it('salva a visibilidade e as abas do widget de perfil da empresa em Metrics', async () => {

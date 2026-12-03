@@ -1,6 +1,7 @@
 import { useWatchDrag } from './watchDrag.ts';
 import { MetricSeparator } from './MetricSeparator.tsx';
-import { useId, useState } from 'react';
+import { Fragment, useId, useState } from 'react';
+import type { ComponentProps } from 'react';
 import { BulkActions, useMultiSelect } from '../MultiSelect.tsx';
 import { ActionMenu, contextMenuHandlers } from '../ActionMenu.tsx';
 import type { MenuAnchor } from '../ActionMenu.tsx';
@@ -10,9 +11,9 @@ import { comparedSymbols, fundamentalColumns as metrics } from './marketHistory.
 import type { FinancialResult } from './marketHistory.ts';
 import { filterMetricGroups, METRIC_GROUPS, MetricGroup } from './MetricGroups.tsx';
 import { MetricsProfiles } from './MetricsProfiles.tsx';
-import { activeMetricResultTables, activeMetricsTemplate, changeMetricsPreferences, isMetricResultTable,
+import { activeMetricResultTables, activeMetricsTemplate, changeMetricsPreferences, DEFAULT_METRICS_PANEL_LAYOUT, isMetricResultTable, moveResultTable,
   COMPANY_PROFILE_TABS, DEFAULT_COMPANY_PROFILE, METRIC_COLUMN_LIMIT, METRIC_COLUMN_ROW_LIMIT, METRIC_RESULT_TABLES, METRICS_PROFILE_LIMIT, metricsPreferences } from './metricsProfilePreferences.ts';
-import type { CompanyProfileTab, MetricResultTable, MetricsCompanyProfile, MetricsPreferences } from './metricsProfilePreferences.ts';
+import type { CompanyProfileTab, MetricResultTable, MetricsCompanyProfile, MetricsPanelItem, MetricsPanelPlacement, MetricsPreferences } from './metricsProfilePreferences.ts';
 import { PickerHeader } from './PickerHeader.tsx';
 import { normalizeSearch } from './SearchField.tsx';
 
@@ -85,9 +86,13 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
   const results = symbol ? data.financialResults?.[symbol] : undefined;
   const layout = savedLayout({ metricLayout });
   const visibleLayout = layout.map(column => column.filter(id => !hiddenFundamentals.includes(instanceLabel(id))));
-  const canAddColumn = !!drag.source && layout.length < METRIC_COLUMN_LIMIT;
+  const draggingMetric = drag.source?.kind === 'column';
+  const canAddColumn = draggingMetric && layout.length < METRIC_COLUMN_LIMIT;
   const displayedColumns = canAddColumn ? [...visibleLayout, []] : visibleLayout;
-  const showMetrics = Boolean(symbol) && (Boolean(drag.source) || visibleLayout.some(column => column.length > 0));
+  const showMetrics = Boolean(symbol) && (draggingMetric || visibleLayout.some(column => column.length > 0));
+  const panelRows = (preferences.metricsPanelLayout ?? DEFAULT_METRICS_PANEL_LAYOUT)
+    .map(row => row.filter(item => item === 'metrics' ? showMetrics : Boolean(symbol) && resultTables.includes(item)))
+    .filter(row => row.length > 0);
   const acceptsSeparator = ({ kind, id }: NonNullable<typeof drag.source>) => kind === 'column' && id.startsWith('separator:');
   const draggingSeparator = drag.source !== null && acceptsSeparator(drag.source);
 
@@ -157,12 +162,42 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
       };
     });
   }
-  function renderSeparator(id: string, side: number, lastColumn: boolean) {
-    return <MetricSeparator style={metricDividerStyles?.[id]} column={side} lastColumn={lastColumn}
+  function renderResultTargets(target: MetricsPanelItem) {
+    if (drag.source?.kind !== 'result' || drag.source.id === target) return null;
+    const placements: MetricsPanelPlacement[] = target === 'metrics' ? ['above', 'below'] : ['above', 'below', 'left', 'right'];
+    return <div className="metric-result-targets" data-allow-sides={target !== 'metrics' || undefined}>
+      {placements.map(placement => <div key={placement} className="metric-result-target" data-placement={placement}
+        aria-label={`Drop ${placement} ${target}`}
+        {...drag.drop(`result:${target}:${placement}`, source => source.kind === 'result' && source.id !== target,
+          source => {
+            if (!isMetricResultTable(source.id)) return;
+            const table = source.id;
+            void editPreferences(current => ({
+              metricsPanelLayout: moveResultTable(current.metricsPanelLayout ?? DEFAULT_METRICS_PANEL_LAYOUT, table, target, placement),
+            }));
+          })} />)}
+    </div>;
+  }
+
+  function renderSeparator(id: string, side: number, lastColumn: boolean, betweenColumns = false) {
+    return <MetricSeparator style={metricDividerStyles?.[id]} column={side} lastColumn={lastColumn} betweenColumns={betweenColumns}
       save={style => editPreferences(current => ({
         metricDividerStyles: { ...current.metricDividerStyles, [id]: style },
       }))}
       remove={() => removeMetric(id)} />;
+  }
+
+  const showResultsSeparator = draggingSeparator || metricResultSeparators.length > 0;
+  function renderResultsSeparator(betweenColumns = false) {
+    return <div className="metric-result-divider" data-between-columns={betweenColumns || undefined}
+      role="group" aria-label="Between results tables"
+      {...drag.drop('between-results', source => acceptsSeparator(source) && !metricResultSeparators.includes(source.id),
+        source => moveBetweenResults(source.id))}>
+      {metricResultSeparators.map(id => <div key={id} className="metric-divider-row" {...drag.drag('column', id)}>
+        {renderSeparator(id, 0, false, betweenColumns)}
+      </div>)}
+      {draggingSeparator && !metricResultSeparators.length && !betweenColumns && <span className="metric-drop-target">Drop separator here</span>}
+    </div>;
   }
 
   const shownGroups = filterMetricGroups(metricGroups, (label, group) =>
@@ -257,40 +292,48 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
         </MetricGroup>;
       })}
     </ActionMenu>}
-    {symbol && resultTables.includes('Quarterly results') && <ResultsTable table="Quarterly results" results={results?.quarter} />}
-    {symbol && resultTables.length === 2 && (draggingSeparator || metricResultSeparators.length > 0) &&
-      <div className="metric-result-divider" role="group" aria-label="Between results tables"
-        {...drag.drop('between-results', source => acceptsSeparator(source) && !metricResultSeparators.includes(source.id),
-          source => moveBetweenResults(source.id))}>
-        {metricResultSeparators.map(id => <div key={id} className="metric-divider-row" {...drag.drag('column', id)}>
-          {renderSeparator(id, 0, false)}
-        </div>)}
-        {draggingSeparator && !metricResultSeparators.length && <span className="metric-drop-target">Drop separator here</span>}
-      </div>}
-    {symbol && resultTables.includes('Annual results') && <ResultsTable table="Annual results" results={results?.annual} />}
-    {showMetrics && <>
-      {resultTables.length > 0 && <hr className="metric-divider" />}
-      <div className="market-metrics-scroll">
-        <div className="market-metrics" style={{ '--metric-columns': displayedColumns.length } as CSSProperties}>
-          {displayedColumns.map((column, side) => <dl key={side}
-            {...drag.drop('metrics-column:' + side, source => source.kind === 'column', source => moveMetric(source.id, side))}>
-            {column.map(id => {
-              const divider = id.startsWith('separator:');
-              const label = instanceLabel(id);
-              return <div key={id} className={divider ? 'metric-divider-row' : undefined}
-                {...(!divider && contextMenuHandlers<HTMLDivElement>(anchor => setMetricMenu({ ...anchor, id })))}
-                {...drag.drag('column', id)}
-                {...drag.drop(id, source => source.kind === 'column' && source.id !== id,
-                  (source, position) => moveMetric(source.id, side, id, position === 'after'))}>
-                {divider ? renderSeparator(id, side, side === layout.length - 1)
-                  : <><dt title={label}>{label}</dt><dd>{metricValues?.[label] ?? '—'}</dd></>}
-              </div>;
-            })}
-            {drag.source && !column.length && <span className="metric-drop-target">Drop metric here</span>}
-          </dl>)}
-        </div>
-      </div>
-    </>}
+    {panelRows.map((row, index) => {
+      const previous = panelRows[index - 1];
+      const isMetrics = row[0] === 'metrics';
+      const resultsGap = previous && !previous.includes('metrics') && !isMetrics && row.length === 1 && previous.length === 1;
+      const fixedDivider = previous && (isMetrics || previous.includes('metrics'));
+      return <Fragment key={row[0]}>
+        {resultsGap && showResultsSeparator && renderResultsSeparator()}
+        {fixedDivider && <hr className="metric-divider" />}
+        {isMetrics ? <div className="metric-panel-block" aria-label="Metrics columns">
+          <div className="market-metrics-scroll">
+            <div className="market-metrics" style={{ '--metric-columns': displayedColumns.length } as CSSProperties}>
+              {displayedColumns.map((column, side) => <dl key={side}
+                {...drag.drop('metrics-column:' + side, source => source.kind === 'column', source => moveMetric(source.id, side))}>
+                {column.map(id => {
+                  const divider = id.startsWith('separator:');
+                  const label = instanceLabel(id);
+                  return <div key={id} className={divider ? 'metric-divider-row' : undefined}
+                    {...(!divider && contextMenuHandlers<HTMLDivElement>(anchor => setMetricMenu({ ...anchor, id })))}
+                    {...drag.drag('column', id)}
+                    {...drag.drop(id, source => source.kind === 'column' && source.id !== id,
+                      (source, position) => moveMetric(source.id, side, id, position === 'after'))}>
+                    {divider ? renderSeparator(id, side, side === layout.length - 1)
+                      : <><dt title={label}>{label}</dt><dd>{metricValues?.[label] ?? '—'}</dd></>}
+                  </div>;
+                })}
+                {draggingMetric && !column.length && <span className="metric-drop-target">Drop metric here</span>}
+              </dl>)}
+            </div>
+          </div>
+          {renderResultTargets('metrics')}
+        </div> : <div className="metric-result-row" data-side-by-side={row.length === 2 || undefined}>
+          {row.filter(isMetricResultTable).map((table, position) => <Fragment key={table}>
+            {position === 1 && showResultsSeparator && renderResultsSeparator(true)}
+            <div className="metric-panel-block">
+              <ResultsTable table={table} results={table === 'Annual results' ? results?.annual : results?.quarter}
+                dragHandle={drag.drag('result', table)} />
+              {renderResultTargets(table)}
+            </div>
+          </Fragment>)}
+        </div>}
+      </Fragment>;
+    })}
     {comparisons.length > 1 && <div className="market-metrics-scroll">
       <table className="metrics-comparison" aria-label="Metrics comparison">
         <thead><tr><th scope="col">Metric</th>{comparisons.map(ticker => <th scope="col" key={ticker}>{ticker}</th>)}</tr></thead>
@@ -308,12 +351,14 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
   </div>;
 }
 
-function ResultsTable({ table, results }: { table: MetricResultTable; results?: FinancialResult[] }) {
+function ResultsTable({ table, results, dragHandle }: {
+  table: MetricResultTable; results?: FinancialResult[]; dragHandle: ComponentProps<'thead'>;
+}) {
   const annual = table === 'Annual results';
   const lastYear = new Date().getFullYear() - 1;
   const limit = annual ? 7 : 9;
   return <table className="market-quarterly" aria-label={table}>
-    <thead><tr>{[annual ? 'Year' : 'Quarter', 'EPS', '% Chg', 'Sales (B)', '% Chg'].map((label, index) => <th key={index} scope="col">{label}</th>)}</tr></thead>
+    <thead {...dragHandle}><tr>{[annual ? 'Year' : 'Quarter', 'EPS', '% Chg', 'Sales (B)', '% Chg'].map((label, index) => <th key={index} scope="col">{label}</th>)}</tr></thead>
     <tbody>{Array.from({ length: limit }, (_, index) => {
       const row = results?.[index];
       const estimate = row?.estimated ?? (!annual && index >= 7);

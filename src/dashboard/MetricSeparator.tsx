@@ -7,14 +7,15 @@ import { SeparatorActions } from './SeparatorActions.tsx';
 
 type Resize = { mode: 'length' | 'thickness'; pointerId: number; pointerStart: number; value: number; scale: number; min: number; max: number };
 
-export function MetricSeparator({ style, column, lastColumn, save, remove }: {
-  style?: MetricDividerStyle; column: number; lastColumn: boolean; save: (style: MetricDividerStyle) => Promise<boolean>; remove: () => void;
+export function MetricSeparator({ style, column, lastColumn, save, remove, betweenColumns = false }: {
+  style?: MetricDividerStyle; column: number; lastColumn: boolean; betweenColumns?: boolean; save: (style: MetricDividerStyle) => Promise<boolean>; remove: () => void;
 }) {
   const line = useRef<HTMLDivElement>(null);
   const resize = useRef<Resize>(null);
   const [preview, setPreview] = useState<{ mode: Resize['mode']; value: number }>();
   const [menu, setMenu] = useState<MenuAnchor<HTMLDivElement>>();
-  const orientation = style?.orientation ?? 'horizontal';
+  const savedOrientation = style?.orientation ?? 'horizontal';
+  const orientation = betweenColumns ? 'vertical' : savedOrientation;
   const vertical = orientation === 'vertical';
   const length = preview?.mode === 'length' ? preview.value + 'px' : style?.unit === 'px' || vertical ? (style?.length ?? 65) + 'px' : (style?.length ?? 65) + '%';
 
@@ -45,8 +46,8 @@ export function MetricSeparator({ style, column, lastColumn, save, remove }: {
   }
 
   function saveValue(mode: Resize['mode'], value: number) {
-    return mode === 'length' ? save({ ...style, orientation, length: value, unit: 'px' })
-      : save({ orientation, length: style?.length ?? 65, unit: style?.unit, thickness: value });
+    return mode === 'length' ? save({ ...style, orientation: savedOrientation, length: value, unit: 'px' })
+      : save({ orientation: savedOrientation, length: style?.length ?? 65, unit: style?.unit, thickness: value });
   }
 
   function cancelResize() {
@@ -107,7 +108,7 @@ export function MetricSeparator({ style, column, lastColumn, save, remove }: {
       {resizeHandle('length')}
       {resizeHandle('thickness')}
     </div>
-    {menu && <SeparatorActions {...menu} label="Metric separator actions" orientation={orientation}
+    {menu && <SeparatorActions {...menu} label="Metric separator actions" orientation={orientation} canRotate={() => !betweenColumns}
       onClose={() => setMenu(undefined)} onDelete={remove} onRotate={next => void save({ ...style, orientation: next, length: measure().length, unit: 'px' })} />}
   </>;
 }
