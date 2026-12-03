@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { DragEvent } from 'react';
 import type { DropSide } from './marketData.ts';
 
-type DragKind = 'folder' | 'list' | 'symbol' | 'column' | 'note';
+type DragKind = 'folder' | 'list' | 'symbol' | 'column' | 'note' | 'result';
 type Source = { kind: DragKind; id: string };
 type Target = { id: string; side: DropSide | 'inside' };
 const WATCH_DRAG = 'application/x-eagle-watchlist';
