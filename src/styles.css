@@ -678,7 +678,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .pin-button { display: grid; place-items: center; flex: none; width: 22px; height: 20px; padding: 0; border: 0; background: none; color: #747474; }
 .dashboard-flag-button { display: grid; place-items: center; flex: none; width: 22px; height: 20px; padding: 0; border: 0; background: none; color: #747474; }
 .dashboard-flag-button svg { width: 13px; height: 13px; }
-.apps-favorite-flag[aria-pressed='true'], .dashboard-flag-button:hover, .dashboard-flag-button[aria-expanded='true'] { color: var(--gold); }
+.apps-favorite-flag, .dashboard-flag-button:hover, .dashboard-flag-button[aria-expanded='true'] { color: var(--gold); }
 .apps-favorite-flag[aria-pressed='true'] svg { fill: currentColor; }
 .pin-button svg, .action-menu svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .pin-button[aria-pressed='true'], .pin-button:hover { color: var(--gold); }
