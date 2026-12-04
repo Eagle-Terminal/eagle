@@ -77,6 +77,26 @@ Uma faixa inválida e os antigos `from`/`to` recebem 400. A faixa sem limite inf
 | `EAGLE_HISTORY_AVAILABLE_AFTER_MINUTES` | Margem após o pós-mercado (padrão 30, que dá as 20:30 ET da política do piloto) |
 | `EAGLE_HISTORY_CACHE_MB` | Limite das séries em cache, em MiB (padrão 24) |
 | `EAGLE_HISTORY_MAX_LOADS` | Cargas simultâneas na Alpaca (padrão 4) |
+| `EAGLE_HISTORY_DB` | Arquivo SQLite num volume persistente; sem ela, nada é gravado (em teste) |
+| `EAGLE_HISTORY_DB_CACHE_KB` | Cache de páginas do SQLite (padrão 2048) |
+
+## Histórico persistente (SQLite, em teste)
+
+Com `EAGLE_HISTORY_DB`, o serviço grava as velas num SQLite (`historyStore.mjs`, `node:sqlite`). É a variante B do ensaio da branch `pilot/history-sqlite`. Sem a variável, o serviço funciona como antes.
+
+- **Chave:** cada série é gravada com a chave do cache (`v1|sip|split|ATIVO|INTERVALO`). Feed e ajuste fazem parte dela, então velas de outro feed ou ajuste nunca se misturam.
+- **Trechos completos:** a tabela `spans` guarda os trechos `[início, fim)` sem velas faltando.
+- **Leitura:** cada pedido lê do banco só a faixa pedida, pela chave primária. Só os trechos que faltam vão à Alpaca, e as velas já gravadas continuam servindo.
+- **Renovação:** quando uma sessão fecha, só as sessões novas vêm da Alpaca, mais 5 velas já gravadas de sobreposição.
+- **Sessão incompleta:** se a sessão mais recente veio incompleta, ela fica gravada só até a última vela recebida e é pedida de novo.
+- **Ajuste por split:** cada busca traz de novo até 5 velas gravadas de cada lado do trecho que falta (`overlapBars`). Se algum preço vier diferente, o ajuste mudou. A série é apagada do banco e carregada de novo, e velas do ajuste antigo nunca entram numa resposta. Se só o volume mudar, a vela é corrigida sem apagar a série.
+- **Falha da Alpaca:** nada é gravado. A série mais recente continua servida do banco como `stale`, mesmo depois de reiniciar o serviço. Uma faixa que já tinha parte das velas no banco volta com essas velas e `reachedStart: false`, para o navegador pedir de novo. Sem nenhuma vela, a resposta é 502.
+- **Contrato:** é o mesmo da rota. O `Server-Timing` ganha `sqlite;dur`, e `X-Eagle-Alpaca-Pages` vale 0 quando tudo veio do banco.
+- **Contadores em `/stats`:**
+  - por série: `populatePages`, `renewalPages`, `resets`, `corrections`, `partial` e `storeReads`;
+  - em `store`: leituras, escritas, tamanho do arquivo e do WAL;
+  - em `memoryMiB.container`: a RAM do contêiner (cgroup).
+- **RAM:** o cache em RAM continua limitado por `EAGLE_HISTORY_CACHE_MB`. O cache de páginas do SQLite é limitado por `EAGLE_HISTORY_DB_CACHE_KB` (padrão 2 MiB), sem mmap.
 
 ## Railway
 

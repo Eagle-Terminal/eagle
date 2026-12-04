@@ -1,11 +1,14 @@
 // Standalone chart history service for the Eagle pilot (Railway test service).
 // Environment: ALPACA_API_KEY_ID, ALPACA_API_SECRET, EAGLE_HISTORY_TOKEN (>= 32 chars),
 // optional PORT (8787), HOST (127.0.0.1; use :: on Railway), EAGLE_HISTORY_AVAILABLE_AFTER_MINUTES (30),
-// EAGLE_HISTORY_CACHE_MB (24, serialized bars kept for all series), EAGLE_HISTORY_MAX_LOADS (4, Alpaca loads at once).
+// EAGLE_HISTORY_CACHE_MB (24, serialized bars kept for all series), EAGLE_HISTORY_MAX_LOADS (4, Alpaca loads at once),
+// EAGLE_HISTORY_DB (SQLite file on a persistent volume; without it nothing is stored), EAGLE_HISTORY_DB_CACHE_KB (2048).
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createHistoryPilot } from './historyPilot.mjs';
 import { historyResponse } from './historyRoute.mjs';
+import { openHistoryStore } from './historyStore.mjs';
 
 const env = process.env;
 const fail = message => { console.error(message); process.exit(1); };
@@ -22,13 +25,25 @@ if (!Number.isInteger(maxConcurrentLoads) || maxConcurrentLoads < 1 || maxConcur
   fail('EAGLE_HISTORY_MAX_LOADS must be an integer from 1 to 16');
 }
 
+const dbCacheKiB = Number(env.EAGLE_HISTORY_DB_CACHE_KB ?? 2048);
+if (!Number.isInteger(dbCacheKiB) || dbCacheKiB < 256 || dbCacheKiB > 65536) fail('EAGLE_HISTORY_DB_CACHE_KB must be an integer from 256 to 65536');
+const store = env.EAGLE_HISTORY_DB ? openHistoryStore(env.EAGLE_HISTORY_DB, { cacheKiB: dbCacheKiB }) : undefined;
+
 const pilot = createHistoryPilot({
+  store,
   headers: { 'APCA-API-KEY-ID': env.ALPACA_API_KEY_ID, 'APCA-API-SECRET-KEY': env.ALPACA_API_SECRET },
   availableAfterMinutes,
   maxCacheBytes: Math.round(cacheMiB * 2 ** 20),
   maxConcurrentLoads,
   log: message => console.warn(new Date().toISOString(), message),
 });
+// Memory of the whole container (cgroup v2, then v1), when the service runs in one.
+function containerMiB() {
+  for (const file of ['/sys/fs/cgroup/memory.current', '/sys/fs/cgroup/memory/memory.usage_in_bytes']) {
+    try { return +(Number(readFileSync(file, 'utf8').trim()) / 2 ** 20).toFixed(2); } catch {}
+  }
+  return undefined;
+}
 const digest = value => createHash('sha256').update(value).digest();
 const expected = digest(env.EAGLE_HISTORY_TOKEN);
 let unauthorized = 0;
@@ -52,7 +67,7 @@ async function handle(req, res) {
     const mib = bytes => +(bytes / 2 ** 20).toFixed(2);
     try {
       return reply(200, JSON.stringify({ ...pilot.stats(), unauthorized, uptimeSeconds: Math.round(process.uptime()),
-        memoryMiB: { rss: mib(memory.rss), heapUsed: mib(memory.heapUsed), external: mib(memory.external) } }));
+        memoryMiB: { rss: mib(memory.rss), heapUsed: mib(memory.heapUsed), external: mib(memory.external), container: containerMiB() } }));
     } catch (error) {
       return reply(500, JSON.stringify({ error: error.message }));
     }
@@ -71,4 +86,4 @@ const server = createServer((req, res) => handle(req, res).catch(error => {
 const port = Number(env.PORT ?? 8787);
 const host = env.HOST ?? '127.0.0.1';
 server.listen(port, host, () => console.log(`Eagle history service listening on ${host}:${port}`));
-for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => server.close(() => process.exit(0)));
+for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => server.close(() => { store?.close(); process.exit(0); }));

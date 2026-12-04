@@ -44,6 +44,7 @@ export async function historyResponse(pilot, params) {
     const calls = pilot.upstreamCalls(symbol, interval);
     const timing = [`cache;desc="${state}"`, `total;dur=${(performance.now() - startedAt).toFixed(1)}`];
     if (state === 'miss' || state === 'joined' || state === 'range') timing.push(`alpaca;dur=${entry.upstreamMs.toFixed(1)}`);
+    if (state !== 'hit' && entry.storeMs !== undefined) timing.push(`sqlite;dur=${entry.storeMs.toFixed(2)}`);
     return {
       status: 200,
       body: entry.json,
