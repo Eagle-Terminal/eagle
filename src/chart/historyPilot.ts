@@ -1,63 +1,368 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Bar } from './demoBars.ts';
+import type { HistoryNeed } from './chartView.ts';
+import { HISTORY_INITIAL_BARS, HISTORY_INTERVALS, HISTORY_SYMBOLS } from './historyUniverse.ts';
 
 export const historyPilot = import.meta.env?.EAGLE_HISTORY_PILOT === true;
-export const historySymbols = ['AAPL', 'MSFT'] as const;
-export const historyIntervals = ['1D', '1h'] as const;
+export const historySymbols = HISTORY_SYMBOLS;
+export const historyIntervals = HISTORY_INTERVALS;
 export type HistorySymbol = typeof historySymbols[number];
 export type HistoryInterval = typeof historyIntervals[number];
-export type HistoryBatch = Record<HistorySymbol, Bar[]>;
+type SeriesKey = `${HistorySymbol}|${HistoryInterval}`;
 
-const batches = new Map<HistoryInterval, { expiresAt: number; bars: HistoryBatch }>();
-const inFlight = new Map<HistoryInterval, Promise<HistoryBatch>>();
-// Charts showing the same interval, told when any of them loads its batch (for example after a Retry).
-const listeners = new Map<HistoryInterval, Set<(bars: HistoryBatch) => void>>();
+/**
+ * A stretch of one series with no bar missing in [from, to): `from` is -Infinity where the history starts and `to` is
+ * Infinity for the stretch that ends at the newest bar (the head, renewed when a new session closes).
+ */
+export type Segment = { from: number; to: number; bars: Bar[] };
+/** What the cache lacks for a need: the head of the series, or up to `bars` bars before `before` (and after `after`). */
+export type RangeRequest = { before: number; bars: number; after?: number };
+export type HistoryPlan = { segment?: Segment; request?: 'head' | RangeRequest; limited: boolean };
+
+// Series kept in the browser: the whole pilot universe (17 symbols in 1D and 1h), measured against 24 on 03/12/2026.
+// Past it, the least recently used series go first; a series shown by a mounted chart is never removed.
+const DEFAULT_MAX_SERIES = 34;
+const DEFAULT_MAX_BARS = 25_000;
+const MAX_ANSWERED_RANGES = 64;
+const MAX_REQUEST_BARS = 5000; // MAX_RANGE_BARS of the service
+const PREFETCH = { '1D': { threshold: 60, reserve: 160 }, '1h': { threshold: 45, reserve: 120 } } as const;
+let maxSeries = DEFAULT_MAX_SERIES;
+let maxBars = DEFAULT_MAX_BARS;
+type CachedSeries = { expiresAt: number; segments: Segment[]; answered: Set<string> };
+// From the least to the most recently used. `expiresAt` applies to the head; older stretches belong to closed sessions.
+const series = new Map<SeriesKey, CachedSeries>();
+const inFlight = new Map<string, Promise<void>>();
+// Charts showing a series, told when any of them loads part of it (for example after a Retry).
+const listeners = new Map<SeriesKey, Map<() => void, () => HistoryNeed | undefined>>();
+let fetches = 0;
+let evictions = 0;
+let receivedBars = 0;
+// Requests of this page, newest last: for the measurements of what was fetched and what came from the cache.
+const log: { series: string; request: string; received: number; ms: number }[] = [];
 export const emptyBars: Bar[] = [];
 
-function requestHistory(interval: HistoryInterval) {
-  const pending = inFlight.get(interval);
-  if (pending) return pending;
-  const request = fetch('/api/chart-history?' + new URLSearchParams({ interval }), {
-    signal: AbortSignal.timeout(20_000),
-  }).then(async response => {
-    if (!response.ok) throw new Error('Chart history unavailable');
-    const bars: HistoryBatch = await response.json();
-    const ttl = Number(response.headers.get('X-Eagle-History-TTL'));
-    batches.set(interval, { expiresAt: Date.now() + ttl, bars });
-    listeners.get(interval)?.forEach(listener => listener(bars));
-    return bars;
-  }).finally(() => inFlight.delete(interval));
-  inFlight.set(interval, request);
-  return request;
+const keyOf = (symbol: HistorySymbol, interval: HistoryInterval): SeriesKey => `${symbol}|${interval}`;
+const head = (segments: readonly Segment[]) => segments.find(segment => segment.to === Infinity);
+const fresh = (key: SeriesKey) => (series.get(key)?.expiresAt ?? 0) > Date.now() && !!head(series.get(key)!.segments);
+
+/** Bars at or before `time`. */
+function countUntil(bars: readonly Bar[], time: number) {
+  let lo = 0;
+  let hi = bars.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (bars[mid].time <= time) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
 }
 
-export function useChartHistory(interval?: HistoryInterval) {
-  const [result, setResult] = useState<{ interval: HistoryInterval; bars?: HistoryBatch; error?: boolean }>();
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    if (!interval) return;
-    let active = true;
-    const receive = (bars: HistoryBatch) => { if (active) setResult({ interval, bars }); };
-    const subscribers = listeners.get(interval) ?? new Set();
-    listeners.set(interval, subscribers.add(receive));
-    const cached = batches.get(interval);
-    if (cached && cached.expiresAt > Date.now()) {
-      setResult({ interval, bars: cached.bars });
-    } else {
-      batches.delete(interval);
-      setResult({ interval });
-      // Success reaches this chart through `receive`, like every other chart on the interval.
-      void requestHistory(interval).catch(() => { if (active) setResult({ interval, error: true }); });
+export function coversStudyWindow(bars: readonly Bar[], auxiliary: readonly Bar[] | undefined, need: HistoryNeed, daily = false) {
+  const end = need.end === null ? bars.length : countUntil(bars, need.end);
+  const first = bars[Math.max(0, end - Math.ceil(need.bars))];
+  const last = bars[end - 1];
+  if (!last || !first || !auxiliary?.length) return false;
+  const start = daily ? Math.floor(first.time / 86400) * 86400 : first.time;
+  const stop = daily ? Math.floor(last.time / 86400) * 86400 : last.time;
+  return auxiliary[0].time <= start && auxiliary.at(-1)!.time >= stop;
+}
+
+/** Adds a stretch, joining it with every stretch it overlaps or touches; on the same time the added bar wins. */
+export function mergeSegment(segments: readonly Segment[], added: Segment): Segment[] {
+  let merged = added;
+  const rest: Segment[] = [];
+  for (const segment of segments) {
+    if (segment.to < merged.from || merged.to < segment.from) {
+      rest.push(segment);
+      continue;
     }
+    const byTime = new Map(segment.bars.map(bar => [bar.time, bar]));
+    for (const bar of merged.bars) byTime.set(bar.time, bar);
+    merged = { from: Math.min(segment.from, merged.from), to: Math.max(segment.to, merged.to),
+      bars: [...byTime.values()].sort((a, b) => a.time - b.time) };
+  }
+  return [...rest, merged].sort((a, b) => a.from - b.from);
+}
+
+/**
+ * The stretch that shows a need and what is still missing for it. The need ends at the newest bar (`end` null) or at
+ * a date; the bars before it come from the stretch that holds that date, and only the missing older ones are asked
+ * for, up to the next stretch the cache already holds (`after`). `limited`: the history starts before the need is met.
+ */
+export function planHistory(segments: readonly Segment[], need: HistoryNeed, headFresh = true,
+  isAnswered: (request: RangeRequest) => boolean = () => false): HistoryPlan {
+  const wanted = Math.max(1, Math.ceil(need.bars));
+  const end = need.end;
+  const containing = end === null ? head(segments) : segments.find(segment => segment.from <= end && end < segment.to);
+  const previous = (time: number) => segments.filter(segment => segment.to <= time).at(-1);
+  const range = (request: RangeRequest, segment: Segment | undefined, limited: boolean): HistoryPlan =>
+    isAnswered(request) ? { segment, limited } : { segment, request, limited: false };
+  if (!containing) {
+    if (end === null) return { request: 'head', limited: false };
+    // A date past the closed sessions: once answered, the stretch before it is what there is.
+    return range({ before: end + 1, bars: Math.min(MAX_REQUEST_BARS, wanted), after: previous(end)?.bars.at(-1)?.time },
+      previous(end), false);
+  }
+  const have = end === null ? containing.bars.length : countUntil(containing.bars, end);
+  const renew = end === null && !headFresh ? 'head' as const : undefined;
+  if (have >= wanted) return { segment: containing, request: renew, limited: false };
+  if (containing.from === -Infinity) return { segment: containing, request: renew, limited: true };
+  const before = containing.bars[0]?.time ?? containing.from;
+  return range({ before, bars: Math.min(MAX_REQUEST_BARS, wanted - have), after: previous(before)?.bars.at(-1)?.time }, containing, true);
+}
+
+function remember(key: SeriesKey, value: CachedSeries) {
+  series.delete(key);
+  series.set(key, value);
+}
+
+function barCount(segments: readonly Segment[]) {
+  return segments.reduce((sum, segment) => sum + segment.bars.length, 0);
+}
+
+function retainedBars() {
+  return [...series.values()].reduce((sum, entry) => sum + barCount(entry.segments), 0);
+}
+
+function protectedSegments(key: SeriesKey, entry: CachedSeries) {
+  let retained: Segment[] = [];
+  for (const getNeed of listeners.get(key)?.values() ?? []) {
+    const need = getNeed();
+    if (!need) continue;
+    const { segment } = planHistory(entry.segments, need, fresh(key), request => entry.answered.has(requestId(key, request)));
+    if (!segment) continue;
+    const end = need.end === null ? segment.bars.length : countUntil(segment.bars, need.end);
+    // Keep the normal opening window for a live view, including when a new panel has yet to measure its plot.
+    const initial = key.endsWith('|1D') ? HISTORY_INITIAL_BARS['1D'] : HISTORY_INITIAL_BARS['1h'];
+    const start = Math.max(0, end - Math.max(Math.ceil(need.bars), need.end === null ? initial : 0));
+    if (start === 0 && end === segment.bars.length) {
+      retained = mergeSegment(retained, segment);
+    } else if (end > start) {
+      const bars = segment.bars.slice(start, end);
+      retained = mergeSegment(retained, { from: start === 0 ? segment.from : bars[0].time,
+        to: end === segment.bars.length ? segment.to : need.end! + 1, bars });
+    }
+  }
+  return retained;
+}
+
+function evict() {
+  let total = retainedBars();
+  for (const [key, entry] of series) {
+    if (series.size <= maxSeries && total <= maxBars) return;
+    if (listeners.get(key)?.size) continue;
+    series.delete(key);
+    total -= barCount(entry.segments);
+    evictions++;
+  }
+  // Mounted charts keep their visible windows and warm-up. Only that live demand can exceed the cache budget.
+  for (const [key, entry] of series) {
+    if (total <= maxBars) return;
+    const segments = protectedSegments(key, entry);
+    const removed = barCount(entry.segments) - barCount(segments);
+    if (removed <= 0) continue;
+    series.set(key, { ...entry, segments, answered: new Set() });
+    total -= removed;
+    evictions++;
+    listeners.get(key)?.forEach((_, receive) => receive());
+  }
+}
+
+const requestId = (key: SeriesKey, request: 'head' | RangeRequest) => request === 'head' ? key :
+  `${key}|${request.before}|${request.after ?? ''}|${request.bars}`;
+
+function load(key: SeriesKey, request: 'head' | RangeRequest): Promise<void> {
+  const id = requestId(key, request);
+  // Two views approaching the same boundary can use the same page. Re-plan any remaining bars once it arrives.
+  const pendingId = request === 'head' ? id : requestId(key, { ...request, bars: 0 });
+  const pending = inFlight.get(pendingId);
+  if (pending) return pending;
+  const [symbol, interval] = key.split('|');
+  const params = new URLSearchParams({ symbol, interval });
+  if (request !== 'head') {
+    params.set('before', String(request.before));
+    params.set('bars', String(request.bars));
+    if (request.after !== undefined) params.set('after', String(request.after));
+  }
+  fetches++;
+  const startedAt = performance.now();
+  const promise = fetch('/api/chart-history?' + params, { signal: AbortSignal.timeout(20_000) }).then(async response => {
+    if (!response.ok) throw new Error('Chart history unavailable');
+    const body: { bars: Bar[]; reachedStart?: boolean; coveredUntil?: number; after?: number } = await response.json();
+    const { bars } = body;
+    const current = series.get(key);
+    const segments = current?.segments ?? [];
+    const segment: Segment = request === 'head' ?
+      { from: body.reachedStart ? -Infinity : bars[0]?.time ?? Infinity, to: Infinity, bars } :
+      { from: body.reachedStart ? request.after ?? -Infinity : bars[0]?.time ?? body.coveredUntil ?? request.before,
+        to: body.coveredUntil ?? request.before, bars };
+    const next = mergeSegment(segments, segment);
+    const answered = current?.answered ?? new Set<string>();
+    if (request !== 'head') {
+      answered.add(id);
+      if (answered.size > MAX_ANSWERED_RANGES) answered.delete(answered.values().next().value!);
+    }
+    const expiresAt = request === 'head' ? Date.now() + Number(response.headers.get('X-Eagle-History-TTL')) : current?.expiresAt ?? 0;
+    receivedBars += bars.length;
+    log.push({ series: key, request: request === 'head' ? 'head' : `before ${request.before}${request.after ? ' after ' + request.after : ''} bars ${request.bars}`,
+      received: bars.length, ms: Math.round(performance.now() - startedAt) });
+    if (log.length > 200) log.shift();
+    remember(key, { expiresAt, segments: next, answered });
+    evict();
+    listeners.get(key)?.forEach((_, listener) => listener());
+  }).finally(() => inFlight.delete(pendingId));
+  inFlight.set(pendingId, promise);
+  return promise;
+}
+
+/** Tells this component when any chart loads part of the given series, and keeps them out of the eviction. */
+const recentNeed: HistoryNeed = { end: null, bars: 1 };
+
+function useSeriesListeners(keys: readonly SeriesKey[], need: HistoryNeed | undefined = recentNeed) {
+  const [, render] = useState(0);
+  const wantedWindow = useRef(need);
+  wantedWindow.current = need;
+  const id = keys.join(',');
+  useEffect(() => {
+    if (!id) return;
+    let active = true;
+    const receive = () => { if (active) render(value => value + 1); };
+    const subscriptions = (id.split(',') as SeriesKey[]).map(key => {
+      const subscribers = listeners.get(key) ?? new Map();
+      listeners.set(key, subscribers.set(receive, () => wantedWindow.current));
+      const cached = series.get(key);
+      if (cached) remember(key, cached);
+      return [key, subscribers] as const;
+    });
     return () => {
       active = false;
-      subscribers.delete(receive);
-      if (!subscribers.size && listeners.get(interval) === subscribers) listeners.delete(interval);
+      for (const [key, subscribers] of subscriptions) {
+        subscribers.delete(receive);
+        if (!subscribers.size && listeners.get(key) === subscribers) listeners.delete(key);
+      }
+      // Series no chart shows any more become candidates for removal.
+      evict();
     };
-  }, [interval, attempt]);
-  // A render for a new interval cannot use data from the previous effect.
-  const current = result?.interval === interval ? result : undefined;
-  const cached = interval && batches.get(interval);
-  const bars = cached && cached.expiresAt > Date.now() ? cached.bars : current?.bars;
-  return { bars, error: !bars && current?.error === true, retry: () => setAttempt(value => value + 1) };
+  }, [id]);
+}
+
+/**
+ * Newest bars (the head) of several series of one interval, by symbol. Each series has one shared request and is reused
+ * while its session holds; when any chart loads it, every chart showing it receives the bars.
+ */
+export function useHistorySeries(symbols: readonly HistorySymbol[], interval?: HistoryInterval) {
+  const keys = interval ? [...new Set(symbols)].map(symbol => keyOf(symbol, interval)) : [];
+  const id = keys.join(',');
+  useSeriesListeners(keys);
+  const [failed, setFailed] = useState<{ id: string; keys: SeriesKey[] }>();
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!id) return;
+    let active = true;
+    setFailed(undefined);
+    for (const key of id.split(',') as SeriesKey[]) {
+      if (fresh(key)) continue;
+      // Success reaches this chart through the listeners, like every other chart showing the series.
+      void load(key, 'head').catch(() => {
+        if (active) setFailed(current => ({ id, keys: [...current?.id === id ? current.keys : [], key] }));
+      });
+    }
+    return () => { active = false; };
+  }, [id, attempt]);
+  const next: Partial<Record<HistorySymbol, Bar[]>> = {};
+  for (const key of keys) {
+    const loaded = head(series.get(key)?.segments ?? [])?.bars;
+    if (loaded) next[key.split('|')[0] as HistorySymbol] = loaded;
+  }
+  // The same object while the series are unchanged, so charts redraw only when bars arrive.
+  const previous = useRef(next);
+  const same = Object.keys(next).length === Object.keys(previous.current).length &&
+    Object.entries(next).every(([symbol, value]) => previous.current[symbol as HistorySymbol] === value);
+  if (!same) previous.current = next;
+  const bars = previous.current;
+  const errors = failed?.id === id ? failed.keys : [];
+  return {
+    bars,
+    // A failed series that another chart has loaded since then is no longer an error.
+    error: errors.some(key => !head(series.get(key)?.segments ?? [])),
+    retry: () => setAttempt(value => value + 1),
+  };
+}
+
+/** Newest bars of one series, or undefined while they load or after they failed. */
+export function useChartHistory(symbol?: HistorySymbol, interval?: HistoryInterval) {
+  const { bars, error, retry } = useHistorySeries(symbol ? [symbol] : [], symbol ? interval : undefined);
+  return { bars: symbol ? bars[symbol] : undefined, error, retry };
+}
+
+/**
+ * Bars of one series for a view: the stretch that holds the need, completed with what the cache lacks, one request at
+ * a time. While a request is out the bars already held stay on screen (`loading`); `limited` tells that the history
+ * starts before the need is met, and `atHead` that the stretch ends at the newest bar.
+ */
+export function useChartRange(symbol?: HistorySymbol, interval?: HistoryInterval, need?: HistoryNeed, prefetch = false) {
+  const key = symbol && interval ? keyOf(symbol, interval) : undefined;
+  useSeriesListeners(key ? [key] : [], need);
+  useEffect(() => evict(), [key, need?.end, need?.bars]);
+  const [failure, setFailure] = useState<string>();
+  const [attempt, setAttempt] = useState(0);
+  const entry = key ? series.get(key) : undefined;
+  const wasAnswered = (range: RangeRequest) => !!key && !!entry?.answered.has(requestId(key, range));
+  const segments = entry?.segments ?? [];
+  const plan = key && need ? planHistory(segments, need, fresh(key), wasAnswered) : undefined;
+  const segment = plan?.segment;
+  let request = plan?.request;
+  if (prefetch && interval && need && segment && request !== 'head' && !plan?.limited &&
+    (need.end === null || segment.from <= need.end && need.end < segment.to)) {
+    const policy = PREFETCH[interval];
+    const have = need.end === null ? segment.bars.length : countUntil(segment.bars, need.end);
+    if (have <= need.bars + policy.threshold && retainedBars() + policy.reserve <= maxBars) {
+      request = planHistory(segments, { ...need, bars: need.bars + policy.reserve }, true, wasAnswered).request ?? request;
+    }
+  }
+  const id = key && request ? requestId(key, request) : undefined;
+  const required = !!plan?.request;
+  useEffect(() => {
+    if (!key || !id || !request || failure === id) return;
+    let active = true;
+    void load(key, request).catch(() => { if (active) setFailure(id); });
+    return () => { active = false; };
+    // The request is described by its id.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, id, attempt]);
+  return {
+    bars: plan?.segment?.bars,
+    atHead: plan?.segment?.to === Infinity,
+    loading: required && !!id && failure !== id,
+    limited: !!plan?.limited,
+    error: required && !!id && failure === id,
+    retry: () => { setFailure(undefined); setAttempt(value => value + 1); },
+  };
+}
+
+/** Browser cache figures, for tests and measurements. */
+export function historyCacheStats() {
+  const segments = [...series.values()].flatMap(item => item.segments);
+  return {
+    series: series.size, maxSeries, maxBars, fetches, evictions, receivedBars,
+    inUse: [...series.keys()].filter(key => listeners.get(key)?.size).length,
+    bars: segments.reduce((sum, item) => sum + item.bars.length, 0), keys: [...series.keys()],
+    segments: Object.fromEntries([...series].map(([key, item]) => [key, item.segments.map(segment =>
+      ({ from: segment.from, to: segment.to, bars: segment.bars.length, first: segment.bars[0]?.time, last: segment.bars.at(-1)?.time }))])),
+    log: log.slice(),
+  };
+}
+
+/** Sets the browser cache size, or restores the default, and optionally empties it (tests and measurements). */
+export function configureHistoryCache({ maxSeries: limit = DEFAULT_MAX_SERIES, maxBars: barLimit = DEFAULT_MAX_BARS, reset = false } = {}) {
+  maxSeries = limit;
+  maxBars = barLimit;
+  if (reset) {
+    series.clear();
+    log.length = 0;
+    fetches = 0;
+    evictions = 0;
+    receivedBars = 0;
+  }
+  evict();
 }

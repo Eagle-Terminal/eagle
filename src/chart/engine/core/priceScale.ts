@@ -8,6 +8,7 @@
  */
 export type PriceMode = 'linear' | 'log' | 'percent'
 export type PriceFormat = 'price' | 'volume'
+export type ManualPriceView = { mode: PriceMode; bottom: number; top: number }
 
 export interface PriceScaleOptions {
   marginTop: number
@@ -114,6 +115,26 @@ export class PriceScale {
     this.autoScale = on
   }
 
+  /** Bounds expressed relative to the visible prices, so the framing can move to another symbol. */
+  manualView(min: number, max: number): ManualPriceView | undefined {
+    if (this.autoScale) return
+    const [low, high] = this.referenceRange(min, max)
+    if (!(high > low) || !Number.isFinite(high - low)) return
+    return { mode: this.mode, bottom: (this.lo - low) / (high - low), top: (this.hi - low) / (high - low) }
+  }
+
+  restoreManualView(view: ManualPriceView, min: number, max: number): void {
+    if (view.mode !== this.mode) return
+    const [low, high] = this.referenceRange(min, max)
+    const bottom = low + (high - low) * view.bottom
+    const top = low + (high - low) * view.top
+    if (!(top > bottom) || !Number.isFinite(top - bottom)) return
+    this.lo = bottom
+    this.hi = top
+    this.growthStep = 0
+    this.autoScale = false
+  }
+
   setGrowth(on: boolean): void {
     this.growth = on
     if (!on) this.growthStep = 0
@@ -163,6 +184,14 @@ export class PriceScale {
     return this.fromValue(this.yToValue(y))
   }
 
+  private referenceRange(min: number, max: number): [number, number] {
+    const low = this.toValue(min)
+    const high = this.toValue(max)
+    if (high - low >= 1e-12) return [low, high]
+    const pad = Math.abs(this.mode === 'linear' ? low : 1) * FLAT || FLAT
+    return [low - pad, high + pad]
+  }
+
   /** Auto-ajuste à faixa de preços visível (não faz nada com o automático desligado). */
   fit(min: number, max: number): void {
     if (!this.autoScale || !Number.isFinite(min) || !Number.isFinite(max)) return
@@ -180,13 +209,7 @@ export class PriceScale {
       this.growthStep = step
       return
     }
-    let a = this.toValue(min)
-    let b = this.toValue(max)
-    if (b - a < 1e-12) {
-      const pad = Math.abs(this.mode === 'linear' ? a : 1) * FLAT || FLAT
-      a -= pad
-      b += pad
-    }
+    const [a, b] = this.referenceRange(min, max)
     const { marginBottom: mb } = this.options
     const mt = this.options.marginTop + (this.height > 0 ? this.options.marginTopPx / this.height : 0)
     const span = (b - a) / Math.max(1e-6, 1 - mt - mb)

@@ -1,57 +1,354 @@
 import { byLabel, cleanup, click, render } from '../../test/render.mjs';
 import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';
-import { act } from 'react';
-import { useChartHistory } from './historyPilot.ts';
-import type { HistoryInterval } from './historyPilot.ts';
+import { act, useState } from 'react';
+import { configureHistoryCache, coversStudyWindow, historyCacheStats, historySymbols, mergeSegment, planHistory, useChartHistory, useChartRange } from './historyPilot.ts';
+import type { HistoryNeed } from './chartView.ts';
+import type { HistoryInterval, HistorySymbol } from './historyPilot.ts';
 
 const bar = { time: 1, open: 10, high: 11, low: 9, close: 10.5, volume: 100 };
-const batch = JSON.stringify({ AAPL: [bar, { ...bar, time: 2 }], MSFT: [bar] });
+const SWITCHES: readonly HistorySymbol[] = historySymbols;
 
-function Chart({ name, interval }: { name: string; interval: HistoryInterval }) {
-  const history = useChartHistory(interval);
-  return <div aria-label={name}>
-    {history.bars ? `${history.bars.AAPL.length} AAPL bars` : history.error ? 'Could not load historical bars' : 'Loading'}
+function Chart({ name, symbol: initial, interval }: { name: string; symbol: HistorySymbol; interval: HistoryInterval }) {
+  const [symbol, setSymbol] = useState(initial);
+  const history = useChartHistory(symbol, interval);
+  return <div>
+    <p aria-label={name}>
+      {history.bars ? `${history.bars.length} ${symbol} bars` : history.error ? 'Could not load historical bars' : 'Loading'}
+    </p>
     {history.error && <button type="button" aria-label={'Retry ' + name} onClick={history.retry}>Retry</button>}
+    {SWITCHES.map(ticker => <button key={ticker} type="button" aria-label={`${name} ${ticker}`} onClick={() => setSymbol(ticker)} />)}
   </div>;
 }
 
 const settle = () => act(async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setTimeout(resolve, 0)); });
 
+/** Stand-in for /api/chart-history: as many bars as the symbol has letters; fails for the series listed in `down`. */
+function service() {
+  const calls: string[] = [];
+  const down = new Set<string>();
+  mock.method(globalThis, 'fetch', async (url: string) => {
+    const params = new URL(url, 'http://localhost').searchParams;
+    const symbol = params.get('symbol')!;
+    const key = `${symbol} ${params.get('interval')}`;
+    calls.push(key);
+    if (down.has(key) || down.has('*')) return new Response('{"error":"Chart history unavailable"}', { status: 502 });
+    const bars = Array.from({ length: symbol.length }, (_, i) => ({ ...bar, time: i + 1 }));
+    return new Response(JSON.stringify({ symbol, bars }), { status: 200, headers: { 'X-Eagle-History-TTL': '600000' } });
+  });
+  return { calls, down };
+}
+
 afterEach(async () => {
   await cleanup();
   mock.restoreAll();
+  mock.timers.reset();
+  configureHistoryCache({ reset: true });
 });
 
 describe('chart history', () => {
-  it('recovers every chart on the interval with one request when one of them retries', async () => {
-    const calls: string[] = [];
-    let dailyUp = false;
-    mock.method(globalThis, 'fetch', async (url: string) => {
-      const interval = new URL(url, 'http://localhost').searchParams.get('interval')!;
-      calls.push(interval);
-      if (interval === '1D' && dailyUp) {
-        return new Response(batch, { status: 200, headers: { 'Content-Type': 'application/json', 'X-Eagle-History-TTL': '600000' } });
-      }
-      return new Response('{"error":"Chart history unavailable"}', { status: 502 });
-    });
-
+  it('recovers every chart showing the series with one request when one of them retries', async () => {
+    const { calls, down } = service();
+    down.add('*');
     await render(<>
-      <Chart name="Chart A" interval="1D" />
-      <Chart name="Chart B" interval="1D" />
-      <Chart name="Chart C" interval="1h" />
+      <Chart name="Chart A" symbol="AAPL" interval="1D" />
+      <Chart name="Chart B" symbol="AAPL" interval="1D" />
+      <Chart name="Chart C" symbol="AAPL" interval="1h" />
     </>);
     await settle();
-    for (const name of ['Chart A', 'Chart B', 'Chart C']) assert.match(byLabel(name).textContent!, /Could not load/, name);
-    assert.deepEqual(calls.sort(), ['1D', '1h'], 'charts on the same interval share the failed request');
+    for (const name of ['Chart A', 'Chart B', 'Chart C']) assert.equal(byLabel(name).textContent, 'Could not load historical bars', name);
+    assert.deepEqual(calls.sort(), ['AAPL 1D', 'AAPL 1h'], 'charts showing the same series share the failed request');
 
-    dailyUp = true;
+    down.clear();
+    down.add('AAPL 1h');
     await click(byLabel('Retry Chart A'));
     await settle();
-    assert.equal(byLabel('Chart A').textContent, '2 AAPL bars');
-    assert.equal(byLabel('Chart B').textContent, '2 AAPL bars', 'chart B recovers without its own Retry');
-    assert.match(byLabel('Chart C').textContent!, /Could not load/, 'another interval is not affected');
-    assert.deepEqual(calls.filter(interval => interval === '1D'), ['1D', '1D'], 'one request for the retry');
+    assert.equal(byLabel('Chart A').textContent, '4 AAPL bars');
+    assert.equal(byLabel('Chart B').textContent, '4 AAPL bars', 'chart B recovers without its own Retry');
+    assert.equal(byLabel('Chart C').textContent, 'Could not load historical bars', 'another series is not affected');
+    assert.deepEqual(calls.filter(call => call === 'AAPL 1D'), ['AAPL 1D', 'AAPL 1D'], 'one request for the retry');
     assert.equal(calls.length, 3);
+  });
+
+  it('loads each new ticker once, shares it among four charts and reuses it on return', async () => {
+    const { calls } = service();
+    await render(<>
+      {['A', 'B', 'C', 'D'].map(name => <Chart key={name} name={'Chart ' + name} symbol="NVDA" interval="1D" />)}
+      <Chart name="Chart E" symbol="TSLA" interval="1D" />
+    </>);
+    await settle();
+    for (const name of ['A', 'B', 'C', 'D']) assert.equal(byLabel('Chart ' + name).textContent, '4 NVDA bars');
+    assert.equal(byLabel('Chart E').textContent, '4 TSLA bars');
+    assert.deepEqual(calls.sort(), ['NVDA 1D', 'TSLA 1D'], 'one request per series');
+
+    await click(byLabel('Chart A AMD'));
+    await settle();
+    assert.equal(byLabel('Chart A').textContent, '3 AMD bars');
+    await click(byLabel('Chart A NVDA'));
+    assert.equal(byLabel('Chart A').textContent, '4 NVDA bars', 'a recent ticker is drawn from the browser cache');
+    await click(byLabel('Chart A TSLA'));
+    assert.equal(byLabel('Chart A').textContent, '4 TSLA bars', 'so is a series another chart loaded');
+    await settle();
+    assert.deepEqual(calls.sort(), ['AMD 1D', 'NVDA 1D', 'TSLA 1D']);
+  });
+
+  it('drops the least recently used series past the limit but never one an open chart shows', async () => {
+    const { calls } = service();
+    configureHistoryCache({ maxSeries: 2 });
+    await render(<>
+      <Chart name="Chart A" symbol="AAPL" interval="1D" />
+      <Chart name="Chart B" symbol="MSFT" interval="1D" />
+      <Chart name="Chart C" symbol="NVDA" interval="1D" />
+    </>);
+    await settle();
+    const stats = () => historyCacheStats();
+    assert.deepEqual([stats().series, stats().inUse, stats().evictions], [3, 3, 0], 'over the limit while three charts show three series');
+
+    await click(byLabel('Chart C TSLA'));
+    await settle();
+    // NVDA is no longer shown and is the least recently used series nobody shows.
+    assert.deepEqual(stats().keys, ['AAPL|1D', 'MSFT|1D', 'TSLA|1D']);
+    await click(byLabel('Chart C AMD'));
+    await settle();
+    assert.deepEqual(stats().keys, ['AAPL|1D', 'MSFT|1D', 'AMD|1D']);
+    assert.equal(byLabel('Chart A').textContent, '4 AAPL bars');
+    assert.equal(byLabel('Chart B').textContent, '4 MSFT bars');
+
+    await click(byLabel('Chart C NVDA'));
+    await settle();
+    assert.equal(byLabel('Chart C').textContent, '4 NVDA bars');
+    assert.equal(calls.filter(call => call === 'NVDA 1D').length, 2, 'a dropped series loads again');
+    assert.equal(stats().evictions, 3);
+  });
+
+  it('keeps the whole universe by default and draws every return from the browser', async () => {
+    const { calls } = service();
+    assert.equal(historyCacheStats().maxSeries, 34);
+    await render(<>
+      <Chart name="Chart A" symbol="AAPL" interval="1D" />
+      <Chart name="Chart B" symbol="AAPL" interval="1h" />
+    </>);
+    await settle();
+    for (const symbol of historySymbols.slice(1)) {
+      await click(byLabel('Chart A ' + symbol));
+      await click(byLabel('Chart B ' + symbol));
+      await settle();
+    }
+    assert.deepEqual([historyCacheStats().series, historyCacheStats().evictions, calls.length], [34, 0, 34], 'one request per series');
+    for (const symbol of historySymbols) {
+      await click(byLabel('Chart A ' + symbol));
+      await click(byLabel('Chart B ' + symbol));
+      assert.equal(byLabel('Chart A').textContent, `${symbol.length} ${symbol} bars`, symbol);
+      assert.equal(byLabel('Chart B').textContent, `${symbol.length} ${symbol} bars`, symbol);
+    }
+    await settle();
+    assert.equal(calls.length, 34, 'no requests on return');
+    assert.equal(historyCacheStats().evictions, 0);
+  });
+
+  it('keeps an expired series on screen while its renewal fails', async () => {
+    const { calls, down } = service();
+    mock.timers.enable({ apis: ['Date'], now: 0 });
+    await render(<Chart name="Chart A" symbol="XOM" interval="1h" />);
+    await settle();
+    assert.equal(byLabel('Chart A').textContent, '3 XOM bars');
+    await click(byLabel('Chart A AMD'));
+    await settle();
+    mock.timers.tick(600_001);
+    down.add('XOM 1h');
+    await click(byLabel('Chart A XOM'));
+    await settle();
+    assert.equal(byLabel('Chart A').textContent, '3 XOM bars', 'the expired bars stay while the renewal fails');
+    assert.deepEqual(calls, ['XOM 1h', 'AMD 1h', 'XOM 1h']);
+  });
+});
+
+/** Stand-in for the service with ranges: bars at times 1..total; the head is the newest `head` bars. */
+function rangeService(total: number, head: number) {
+  const calls: string[] = [];
+  mock.method(globalThis, 'fetch', async (url: string) => {
+    const params = new URL(url, 'http://localhost').searchParams;
+    const all = Array.from({ length: total }, (_, i) => ({ ...bar, time: i + 1 }));
+    if (!params.has('before')) {
+      calls.push('head');
+      return new Response(JSON.stringify({ bars: all.slice(-head), reachedStart: head >= total }),
+        { status: 200, headers: { 'X-Eagle-History-TTL': '600000' } });
+    }
+    const before = Number(params.get('before'));
+    const after = params.has('after') ? Number(params.get('after')) : 0;
+    const wanted = Number(params.get('bars'));
+    calls.push(`before ${before} bars ${wanted}` + (params.has('after') ? ` after ${after}` : ''));
+    const window = all.filter(item => item.time < before && item.time > after);
+    return new Response(JSON.stringify({ bars: window.slice(-wanted), reachedStart: window.length <= wanted, coveredUntil: before,
+      after: params.has('after') ? after : undefined }), { status: 200 });
+  });
+  return calls;
+}
+
+function RangeChart({ name, need, prefetch }: { name: string; need: HistoryNeed; prefetch?: boolean }) {
+  const history = useChartRange('SPY', '1D', need, prefetch);
+  const bars = history.bars;
+  return <p aria-label={name}>
+    {bars ? `${bars.length} bars ${bars[0].time}-${bars.at(-1)!.time}` : 'Loading'}
+    {history.loading ? ' loading' : ''}{history.limited ? ' limited' : ''}
+  </p>;
+}
+
+describe('chart history ranges', () => {
+  it('prefetches one reserve near the edge without requiring a second load on the next pan', async () => {
+    const calls = rangeService(2000, 300);
+    await render(<RangeChart name="Chart" need={{ end: null, bars: 255 }} prefetch />);
+    await settle();
+    assert.deepEqual(calls, ['head', 'before 1701 bars 115']);
+    assert.equal(byLabel('Chart').textContent, '415 bars 1586-2000');
+    await cleanup();
+    await render(<RangeChart name="Moved" need={{ end: 1940, bars: 255 }} prefetch />);
+    await settle();
+    assert.equal(byLabel('Moved').textContent, '415 bars 1586-2000');
+    assert.deepEqual(calls, ['head', 'before 1701 bars 115']);
+  });
+
+  it('needs an older page at the same pan without the reserve', async () => {
+    const calls = rangeService(2000, 300);
+    await render(<RangeChart name="Chart" need={{ end: null, bars: 255 }} />);
+    await settle();
+    assert.deepEqual(calls, ['head']);
+    await cleanup();
+    await render(<RangeChart name="Moved" need={{ end: 1940, bars: 255 }} />);
+    await settle();
+    assert.deepEqual(calls, ['head', 'before 1701 bars 15']);
+  });
+
+  it('stays within the unused cache budget when prefetching', async () => {
+    const calls = rangeService(2000, 300);
+    configureHistoryCache({ maxBars: 420 });
+    await render(<RangeChart name="Chart" need={{ end: null, bars: 255 }} prefetch />);
+    await settle();
+    assert.deepEqual(calls, ['head'], 'skip the optional reserve when it would exceed the budget');
+    assert.equal(byLabel('Chart').textContent, '300 bars 1701-2000');
+  });
+
+  it('fetches a historical range again after evicting its series', async () => {
+    const calls = rangeService(2000, 300);
+    configureHistoryCache({ maxSeries: 1 });
+    const need = { end: 500, bars: 100 };
+    await render(<RangeChart name="Old" need={need} />);
+    await settle();
+    assert.equal(byLabel('Old').textContent, '100 bars 401-500');
+    await cleanup();
+    await render(<Chart name="Other" symbol="AAPL" interval="1D" />);
+    await settle();
+    assert.deepEqual(historyCacheStats().keys, ['AAPL|1D']);
+    await cleanup();
+    await render(<RangeChart name="Old" need={need} />);
+    await settle();
+    assert.equal(byLabel('Old').textContent, '100 bars 401-500');
+    assert.deepEqual(calls, ['before 501 bars 100', 'head', 'before 501 bars 100']);
+  });
+
+  it('trims inactive dates of a mounted series and preserves both open windows and their warm-ups', async () => {
+    const calls = rangeService(2000, 300);
+    await render(<RangeChart name="Warm-up" need={{ end: 1500, bars: 1000 }} />);
+    await settle();
+    await cleanup();
+    await render(<>
+      <RangeChart name="Chart A" need={{ end: 800, bars: 200 }} />
+      <RangeChart name="Chart B" need={{ end: 1300, bars: 120 }} />
+    </>);
+    await settle();
+    await act(async () => configureHistoryCache({ maxBars: 320 }));
+    await settle();
+    assert.equal(historyCacheStats().bars, 320);
+    assert.equal(byLabel('Chart A').textContent, '200 bars 601-800');
+    assert.equal(byLabel('Chart B').textContent, '120 bars 1181-1300');
+    assert.deepEqual(calls, ['before 1501 bars 1000']);
+  });
+
+  it('evicts inactive series on bar count even when there are free series slots', async () => {
+    const calls = rangeService(2000, 300);
+    configureHistoryCache({ maxBars: 450 });
+    await render(<RangeChart name="Old" need={{ end: 500, bars: 200 }} />);
+    await settle();
+    await cleanup();
+    await render(<Chart name="Other" symbol="AAPL" interval="1D" />);
+    await settle();
+    assert.deepEqual(historyCacheStats().keys, ['AAPL|1D']);
+    assert.equal(historyCacheStats().bars, 300);
+    assert.deepEqual(calls, ['before 501 bars 200', 'head']);
+  });
+
+  it('checks auxiliary history against the active range and compares daily studies by trading date', () => {
+    const prices = [3600, 86400 + 7200, 2 * 86400 + 7200].map(time => ({ ...bar, time }));
+    const daily = [0, 86400, 2 * 86400].map(time => ({ ...bar, time }));
+    const need = { end: null, bars: 2 };
+    assert.equal(coversStudyWindow(prices, daily, need), false);
+    assert.equal(coversStudyWindow(prices, daily, need, true), true);
+    assert.equal(coversStudyWindow(prices, daily.slice(0, 2), need, true), false);
+    assert.equal(coversStudyWindow(prices, prices.slice(1), { end: prices[1].time, bars: 2 }), false);
+    assert.equal(coversStudyWindow(prices, prices, need), true);
+  });
+
+  it('plans only what the cache lacks', () => {
+    const bars = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => ({ ...bar, time: from + i }));
+    const headOnly = [{ from: 1701, to: Infinity, bars: bars(1701, 2000) }];
+    assert.deepEqual(planHistory([], { end: null, bars: 10 }).request, 'head');
+    assert.deepEqual(planHistory(headOnly, { end: null, bars: 702 }).request, { before: 1701, bars: 402, after: undefined });
+    assert.equal(planHistory(headOnly, { end: null, bars: 300 }).request, undefined, 'covered');
+    assert.equal(planHistory(headOnly, { end: null, bars: 300 }, false).request, 'head', 'renewed after its session');
+    const old = [{ from: 401, to: 501, bars: bars(401, 500) }, ...headOnly];
+    assert.deepEqual(planHistory(old, { end: 1800, bars: 200 }).request, { before: 1701, bars: 100, after: 500 },
+      'up to the stretch already held');
+    assert.deepEqual(planHistory(old, { end: 900, bars: 50 }).request, { before: 901, bars: 50, after: 500 }, 'a date between stretches');
+    const start = [{ from: -Infinity, to: Infinity, bars: bars(1, 2000) }];
+    assert.deepEqual([planHistory(start, { end: null, bars: 3000 }).request, planHistory(start, { end: null, bars: 3000 }).limited], [undefined, true]);
+    const joined = mergeSegment(old, { from: 500, to: 1701, bars: bars(501, 1700) });
+    assert.deepEqual(joined.map(item => [item.from, item.to, item.bars.length]), [[401, Infinity, 1600]], 'touching stretches join');
+  });
+
+  it('keeps the first answer on screen and completes it with the older bars the view and its SMA 200 need', async () => {
+    const calls = rangeService(2000, 300);
+    await render(<RangeChart name="Chart A" need={{ end: null, bars: 504 + 199 }} />);
+    await settle();
+    assert.deepEqual(calls, ['head', 'before 1701 bars 403']);
+    assert.equal(byLabel('Chart A').textContent, '703 bars 1298-2000');
+    assert.equal(historyCacheStats().receivedBars, 703);
+  });
+
+  it('reuses the cache when a covered view reopens and asks only for the part a wider view lacks', async () => {
+    const calls = rangeService(2000, 300);
+    await render(<RangeChart name="Chart A" need={{ end: null, bars: 703 }} />);
+    await settle();
+    await cleanup();
+    calls.length = 0;
+    await render(<RangeChart name="Chart B" need={{ end: null, bars: 500 }} />);
+    await settle();
+    assert.deepEqual(calls, [], 'covered by the cache');
+    assert.equal(byLabel('Chart B').textContent, '703 bars 1298-2000');
+    await cleanup();
+    await render(<RangeChart name="Chart C" need={{ end: 1500, bars: 900 }} />);
+    await settle();
+    assert.deepEqual(calls, ['before 1298 bars 697'], 'the 203 bars up to the date come from the cache');
+    assert.equal(byLabel('Chart C').textContent, '1400 bars 601-2000');
+  });
+
+  it('asks for an older stretch directly and joins it with the bars that follow', async () => {
+    const calls = rangeService(2000, 300);
+    await render(<RangeChart name="Chart A" need={{ end: 500, bars: 100 }} />);
+    await settle();
+    assert.deepEqual(calls, ['before 501 bars 100'], 'without the newest bars');
+    assert.equal(byLabel('Chart A').textContent, '100 bars 401-500');
+    await cleanup();
+    await render(<RangeChart name="Chart B" need={{ end: 560, bars: 150 }} />);
+    await settle();
+    assert.deepEqual(calls.slice(1), ['before 561 bars 150 after 500'], 'only the gap after the stretch held');
+    assert.equal(byLabel('Chart B').textContent, '160 bars 401-560');
+  });
+
+  it('tells when the history starts before the view is covered', async () => {
+    const calls = rangeService(400, 300);
+    await render(<RangeChart name="Chart A" need={{ end: null, bars: 600 }} />);
+    await settle();
+    assert.deepEqual(calls, ['head', 'before 101 bars 300']);
+    assert.equal(byLabel('Chart A').textContent, '400 bars 1-400 limited');
   });
 });

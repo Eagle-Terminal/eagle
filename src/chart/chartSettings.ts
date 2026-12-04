@@ -4,6 +4,8 @@ import { validDrawingBook, validDrawingLibrary, validDrawingTemplates } from './
 import type { DrawingBook, DrawingLibrary, DrawingTemplates } from './drawingStorage.ts';
 import { validAdvancedAppearance, validDataBox } from './chartAppearance.ts';
 import { validChartDataBar } from './chartDataBar.ts';
+import { validTemplateView } from './chartView.ts';
+import type { TemplateView } from './chartView.ts';
 import type { ChartDataBar } from './chartDataBar.ts';
 import type { AdvancedAppearance, DataBoxSettings } from './chartAppearance.ts';
 import { defaultKma, defaultRs, validKma, validRs } from './studySettings.ts';
@@ -58,7 +60,8 @@ export type ChartSettings = TemplateSettings & {
   drawings: { magnet: MagnetMode; quickDraw: boolean; lockAll: boolean; hideAll: boolean; hideAnnotations?: boolean };
 };
 export type ChartTemplateOptions = { name: string; icon?: string; symbol?: string; timeframe?: Timeframe };
-export type ChartTemplate = ChartTemplateOptions & { id: string; settings: TemplateSettings };
+// `view`: the window extent of the chart the template was made from, when it followed the newest bar (optional).
+export type ChartTemplate = ChartTemplateOptions & { id: string; settings: TemplateSettings; view?: TemplateView };
 export type IndicatorDefaults = Omit<Indicator, 'id' | 'kind'>;
 export type ChartLibrary = { favorites: string[]; templates: ChartTemplate[]; favoriteSlots?: Record<string, number>; drawingDefaults?: DrawingLibrary; drawingTemplates?: DrawingTemplates; indicatorDefaults?: Partial<Record<IndicatorKind, IndicatorDefaults>> };
 
@@ -201,6 +204,7 @@ export function validChartLibrary(value: ChartLibrary) {
       typeof template.name === 'string' && !!template.name.trim() &&
       (template.icon === undefined || typeof template.icon === 'string' && template.icon.length <= 2) &&
       (template.symbol === undefined || typeof template.symbol === 'string' && validTicker(template.symbol)) &&
-      (template.timeframe === undefined || validTimeframe(template.timeframe)) && validTemplateSettings(template.settings)) &&
+      (template.timeframe === undefined || validTimeframe(template.timeframe)) && validTemplateSettings(template.settings) &&
+      validTemplateView(template.view)) &&
     new Set(value.templates.map(template => template.id)).size === value.templates.length;
 }

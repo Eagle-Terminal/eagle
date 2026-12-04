@@ -1,28 +1,42 @@
 # Serviço de histórico do piloto
 
-Serviço Node separado que entrega o histórico fechado de AAPL e MSFT nos intervalos 1D e 1h a partir das barras SIP da Alpaca. A lógica de agrupamento, paginação e validação foi portada do middleware do Vite (`vite.config.mjs`). As respostas mantêm o formato `{ AAPL: Bar[], MSFT: Bar[] }` do middleware.
+Serviço Node separado que entrega o histórico fechado de 17 ativos nos intervalos 1D e 1h a partir das barras SIP da Alpaca, carregando cada série (ativo e intervalo) sob demanda. Ativos: AAPL, MSFT, NVDA, AMZN, GOOGL, META, TSLA, AVGO, JPM, V, LLY, XOM, COST, NFLX, AMD, SPY e QQQ, definidos em `src/chart/historyUniverse.ts` e compartilhados com o gráfico.
 
-- `historyPilot.mjs`: calendário de sessões fechadas, cache, carga compartilhada e contadores.
+- `historyPilot.mjs`: calendário de sessões fechadas, cache por série, carga compartilhada, descarte e contadores.
+- `historyRoute.mjs`: validação e resposta de `/api/chart-history`, usada pelo serviço e pelo modo local do Vite.
 - `historyProxy.mjs`: middleware do modo conectado do Vite, que encaminha `/api/chart-history` a este serviço.
 - `chartTime.mjs`: a mesma conversão de horário de `exchangeChartTime` (`src/chart/demoBars.ts`), sem carregar os dados de demonstração.
 - `history-service.mjs`: servidor HTTP.
 - `historyPilot.test.mjs`: testes com uma Alpaca simulada e relógio controlado (incluídos no `npm test`).
+- `historyProxy.test.mjs`: testes do encaminhamento.
 - A configuração do serviço no Railway está na seção Railway, abaixo.
 
 ## Política de cache
 
-- Um lote por intervalo, com os dois ativos. Ficam no máximo dois lotes em memória, e uma renovação substitui o lote anterior.
-- Pedidos simultâneos do mesmo intervalo compartilham uma única carga na Alpaca.
-- O lote cobre até a última sessão da NYSE considerada fechada, segundo o calendário de `src/dashboard/marketSessions.ts`, que já inclui feriados e pregões reduzidos.
+- Uma série por ativo e intervalo, com a chave `v1|sip|split|<ATIVO>|<INTERVALO>`. Feed e ajuste fazem parte da chave para que uma mudança futura não misture dados, e `v1` permite invalidar o formato.
+- A série só é carregada quando algum gráfico a pede. Pedidos simultâneos da mesma série e sessão compartilham uma única carga; séries diferentes carregam separadamente.
+- Um pedido feito depois da virada da sessão nunca se junta a uma carga da sessão anterior ainda em andamento: ele inicia a carga da sessão nova. Se a carga antiga terminar depois, ela só responde a quem a pediu e não substitui a série mais nova no cache.
+- **Quantidade provisória de velas** (`HISTORY_INITIAL_BARS`): 750 no 1D (cerca de dois anos mais 200 de aquecimento) e 380 no 1h (cerca de dez sessões com pré e pós-mercado mais 200 de aquecimento). A consulta pede as velas mais recentes primeiro (`sort=desc`), até completar a quantidade. Numa próxima rodada, a faixa visível ou o zoom salvo e os indicadores ativos definem a quantidade (`docs/requirements.md`).
+- **Limite de memória:** 24 MiB de séries serializadas (`EAGLE_HISTORY_CACHE_MB`). Ao passar do limite, saem primeiro as séries de uma sessão anterior e depois as menos usadas recentemente. Uma série em carga nunca sai, e a recém-carregada fica mesmo que sozinha passe do limite. O descarte remove a série inteira.
+- **Concorrência:** no máximo 4 cargas na Alpaca ao mesmo tempo (`EAGLE_HISTORY_MAX_LOADS`); as demais esperam a vez.
+- A série cobre até a última sessão da NYSE considerada fechada, segundo o calendário de `src/dashboard/marketSessions.ts`, que já inclui feriados e pregões reduzidos.
 - **Política do piloto: uma sessão é considerada fechada às 20:30 ET.** Isso equivale ao fim do pós-mercado (20:00 ET) mais 30 min de margem. Num pregão reduzido, o pós-mercado termina às 17:00 ET e a sessão fecha às 17:30 ET. A margem é uma hipótese ainda não medida na Alpaca e pode ser ajustada em `EAGLE_HISTORY_AVAILABLE_AFTER_MINUTES`.
-- O lote é reutilizado até a próxima sessão ser considerada fechada. Em fim de semana e feriado não há chamadas.
+- A série é reutilizada até a próxima sessão ser considerada fechada e só é renovada quando volta a ser pedida, recarregada inteira. Em fim de semana e feriado não há chamadas.
 - O cabeçalho `X-Eagle-History-TTL` informa quanto falta para a próxima renovação.
-- Um lote só é completo quando AAPL e MSFT trazem a última barra esperada da sessão. No 1D é a barra do dia. No 1h é a hora final do pós-mercado: a barra das 19:00 ET num pregão normal, ou das 16:00 ET num reduzido. Ter uma barra com a data certa não basta.
-- Um lote incompleto é servido, e a carga é repetida após 15 min. Cada intervalo e sessão tem no máximo três cargas incompletas: a inicial e duas novas tentativas.
-- Depois da terceira, o lote continua disponível, sinalizado como incompleto, e não há novas chamadas à Alpaca até a próxima sessão esperada. A mudança de sessão reinicia o limite.
-- Falhas de conexão não consomem tentativas, porque não produzem lote. Elas seguem a regra de falha descrita abaixo.
-- Se a Alpaca falhar, o serviço continua servindo o lote anterior (`stale`) e só tenta de novo após 30 s.
+- Uma série só é completa quando traz a última barra esperada da sessão. No 1D é a barra do dia. No 1h é a hora final do pós-mercado: a barra das 19:00 ET num pregão normal, ou das 16:00 ET num reduzido. Ter uma barra com a data certa não basta.
+- Uma série incompleta é servida, e a carga é repetida após 15 min. Cada série e sessão tem no máximo três cargas incompletas: a inicial e duas novas tentativas.
+- Depois da terceira, a série continua disponível, sinalizada como incompleta, e não há novas chamadas à Alpaca até a próxima sessão esperada. A mudança de sessão reinicia o limite.
+- A contagem de tentativas fica num registro por série e sessão, separado das velas, e sobrevive ao descarte. Uma série descartada e pedida de novo continua a contagem; por exemplo, a segunda carga é a tentativa 2, mesmo antes dos 15 min.
+- Uma série que esgotou as tentativas e foi descartada precisa ser carregada de novo para ser servida. Essa recarga não abre tentativas novas: a série fica marcada como incompleta, é mantida até a próxima sessão e aparece no contador `reloads`.
+- Falhas de conexão não consomem tentativas, porque não produzem série. Elas seguem a regra de falha descrita abaixo.
+- Se a Alpaca falhar, o serviço continua servindo a série anterior, se ainda estiver no cache (`stale`), e só tenta de novo essa série após 30 s.
 - As consultas terminam pelo menos 16 min no passado. Sem plano pago, a Alpaca recusa dados SIP mais recentes que 15 min (HTTP 403).
+
+### Hipóteses medidas em 03/12/2026
+
+- **Páginas:** no 1D, 750 velas vieram sempre em 1 página. No 1h, a Alpaca pagina por fatias de tempo, com cerca de 167 velas por página, qualquer que seja a janela ou o `limit`: 380 velas custam 2 ou 3 páginas (média 2,5 nos 17 ativos). Uma quantidade maior no 1h exige mais páginas (`MAX_PAGES` é 4 hoje).
+- **Memória:** as 34 séries ocupam 1,79 MB serializadas (cerca de 70 KB no 1D e 35 KB no 1h), e o processo foi de 81 MiB a frio para 101 MiB de RSS.
+- **Ainda hipóteses:** o limite de 24 MiB, a concorrência de 4 cargas, o limite por minuto do plano da Alpaca (nenhum 429 observado) e a margem das 20:30 ET.
 
 ### Barra diária: preços e volume
 
@@ -42,8 +56,15 @@ Todas as rotas aceitam só `GET`. Com exceção de `/health`, exigem `Authorizat
 | Rota | Resposta |
 |---|---|
 | `/health` | `{"ok":true}`, sem dados |
-| `/api/chart-history?interval=1D` ou `1h` | Lote do intervalo. Cabeçalhos: `X-Eagle-History-Cache` (`hit`, `miss`, `joined` ou `stale`), `X-Eagle-History-Session`, `X-Eagle-History-Complete`, `X-Eagle-History-Attempts` (cargas da sessão atual), `X-Eagle-History-TTL`, `X-Eagle-Alpaca-Requests` e `X-Eagle-Alpaca-Requests-Interval` |
-| `/stats` | Contadores por intervalo (`requests`, `hits`, `misses`, `joined`, `stale`, `refused`, `loads`, `incomplete`, `exhausted` (sessões que esgotaram as tentativas), `failures`, `upstreamCalls`), lotes retidos, recusas por token e memória do processo |
+| `/api/chart-history?symbol=NVDA&interval=1D` | Uma série: `{ symbol, interval, session, complete, reachedStart, bars }`, com as barras da mais antiga para a mais recente. Cabeçalhos: `X-Eagle-History-Cache` (`hit`, `miss`, `joined` ou `stale`), `-Symbol`, `-Interval`, `-Session`, `-Complete`, `-Attempts` (cargas da sessão atual), `-Bars`, `-TTL`, `X-Eagle-Alpaca-Requests` (total), `X-Eagle-Alpaca-Requests-Series`, `X-Eagle-Alpaca-Pages` (páginas da carga atual) e `Server-Timing` (`cache`, `total` e, numa carga, `alpaca`) |
+| `/api/chart-history?symbol=NVDA&interval=1D&before=<tempo>&bars=<n>[&after=<tempo>]` | Uma faixa: até `n` barras (1 a 5000) anteriores a `before` e, com `after`, posteriores a ele, dentro das sessões fechadas: `{ symbol, interval, session, before, after, coveredUntil, reachedStart, bars }`. `coveredUntil` é o limite (exclusivo) até onde nenhuma barra falta: `before`, ou o fim da sessão fechada. `reachedStart` indica que a Alpaca não tem barras mais antigas na janela. Os tempos são os das barras (horário de Nova York escrito como segundos UTC). Faixas não ficam em cache no servidor; pedidos iguais simultâneos dividem a carga. `X-Eagle-History-Cache` vale `range` ou `joined` |
+| `/stats` | Cache (`series`, `bytes`, `maxBytes`, `evictions`, `bars`), cargas em andamento e na fila, totais e contadores por série (`requests`, `hits`, `misses`, `joined`, `stale`, `refused`, `loads`, `incomplete`, `exhausted`, `failures`, `upstreamCalls`, `evictions`, `reloads`, a sessão com a contagem de tentativas e a série em cache), recusas por token e memória do processo |
+
+Ativos fora da lista e intervalos diferentes de 1D e 1h recebem 400.
+
+Uma faixa inválida e os antigos `from`/`to` recebem 400. A faixa sem limite inferior começa em 2015 (o histórico SIP começa em 2016) e recebe páginas na proporção das barras pedidas, até 40. `/stats` conta por série `ranges`, `rangeJoined` e `rangeBars`.
+
+**Só no Eagle local:** `EAGLE_HISTORY_INITIAL_BARS` (por exemplo `1D=300`) encurta a primeira resposta do modo local do Vite, para testar visões que ela não cobre.
 
 ## Variáveis
 
@@ -54,10 +75,12 @@ Todas as rotas aceitam só `GET`. Com exceção de `/health`, exigem `Authorizat
 | `PORT` | Porta (padrão 8787; o Railway define a sua) |
 | `HOST` | Interface (padrão `127.0.0.1`; no Railway, `::`) |
 | `EAGLE_HISTORY_AVAILABLE_AFTER_MINUTES` | Margem após o pós-mercado (padrão 30, que dá as 20:30 ET da política do piloto) |
+| `EAGLE_HISTORY_CACHE_MB` | Limite das séries em cache, em MiB (padrão 24) |
+| `EAGLE_HISTORY_MAX_LOADS` | Cargas simultâneas na Alpaca (padrão 4) |
 
 ## Railway
 
-O Railway não aceita mais `railway.json` (config-as-code). As configurações abaixo ficam na própria instância do serviço `history-pilot`, no ambiente `production`:
+O Railway não aceita mais `railway.json` (config-as-code). As configurações abaixo ficam na própria instância do serviço `history-pilot`, no ambiente `production`, que ainda roda a versão com lotes de AAPL e MSFT. Para publicar esta versão, os arquivos observados também precisam incluir `src/chart/historyUniverse.ts`:
 
 - **Fonte:** `Eagle-Terminal/eagle`, branch `pilot/history-service`, com o builder Railpack.
 - **Build:** `node --test server/historyPilot.test.mjs`.
@@ -80,10 +103,32 @@ curl -H "Authorization: Bearer <token local>" http://127.0.0.1:8787/stats
 Com `EAGLE_HISTORY_PILOT=1` e `EAGLE_HISTORY_REMOTE_URL`, o Vite deixa de chamar a Alpaca. Ele passa a encaminhar `/api/chart-history` ao serviço:
 
 - O token é lido de `EAGLE_HISTORY_TOKEN` no ambiente do servidor local e enviado como `Authorization: Bearer`. Ele não entra no `define` nem no bundle.
-- A resposta mantém o corpo e os cabeçalhos `X-Eagle-History-*` e `X-Eagle-Alpaca-*`, incluindo cache e TTL. Outros cabeçalhos do serviço não são repassados.
-- Qualquer erro do serviço (HTTP diferente de 200, conexão recusada ou tempo esgotado em 20 s) vira 502 `{"error":"Chart history unavailable"}`. O log registra só o intervalo e o tipo de falha.
+- Só `symbol` e `interval` validados são encaminhados. A resposta mantém o corpo e os cabeçalhos `X-Eagle-History-*`, `X-Eagle-Alpaca-*` e `Server-Timing`, incluindo cache e TTL. Outros cabeçalhos do serviço não são repassados.
+- Qualquer erro do serviço (HTTP diferente de 200, conexão recusada ou tempo esgotado em 20 s) vira 502 `{"error":"Chart history unavailable"}`. O log registra só a série e o tipo de falha.
 - O endereço precisa ser HTTPS, ou HTTP no loopback para testes, e conter só a origem.
-- Sem `EAGLE_HISTORY_REMOTE_URL`, o piloto continua chamando a Alpaca localmente, como antes.
+- Sem `EAGLE_HISTORY_REMOTE_URL`, o Vite roda o mesmo serviço em processo (`createHistoryPilot` e `historyRoute.mjs`) e chama a Alpaca localmente.
+
+### No navegador
+
+- Cada gráfico pede a série do seu ativo e intervalo; no 1h também pede a série diária do mesmo ativo, usada pela linha de dados e pelos estudos diários, e a linha de RS pede a série do benchmark.
+- Gráficos que mostram a mesma série compartilham a consulta, e um Retry que recupera a série recupera todos eles.
+- O navegador usa dois limites, 34 séries e 25.000 velas retidas. Ao ultrapassar o orçamento, saem primeiro as séries fora de uso, em ordem de acesso. Se for preciso liberar mais velas, preserva a faixa visível e o aquecimento de todos os gráficos abertos e libera as datas extras. A demanda ativa pode ultrapassar o orçamento enquanto estiver na tela. Uma faixa descartada pode ser solicitada de novo. Uma série vencida continua na tela até a renovação chegar.
+- Medição de 03/12/2026, com 4 gráficos (dois em 1D e dois em 1h), 4 voltas pelos 17 ativos e o `history-ondemand` no Railway: com 34 séries, as 51 voltas vieram do navegador, com mediana de 43 ms e nenhuma consulta ao Railway. Com 24, só 21 vieram do navegador; a mediana foi de 335 ms, com 60 consultas e 70 descartes. O custo foi de cerca de 0,6 MiB de heap.
+- Se o universo ou as quantidades de velas crescerem, o limite deve passar a ser contado em velas ou bytes, em vez de séries.
+
+### Visão do painel e carga por faixa
+
+Implementa a seção "Gráfico — restauração da visão e carga de velas" de `docs/requirements.md`.
+
+- **Salvamento:** cada painel guarda no workspace (`panel.chartView`, separado de `chartSettings`) uma visão por intervalo, quando o usuário termina um zoom ou uma rolagem (roda, arrasto, teclado ou duplo clique no eixo do tempo, 300 ms depois do gesto). Dados novos, ajustes automáticos e mudanças de largura não salvam.
+- **Formato:** símbolo, intervalo, `follow` (a última vela estava na tela), `bars` (a extensão da janela em velas), `offset` (velas vazias à direita) e as datas `from`/`to` visíveis.
+- **Reabertura:** uma visão que acompanhava a última vela volta com a mesma extensão terminando na vela mais recente; um trecho antigo volta nas mesmas datas. Enquanto faltam velas, a escala salva fica, e a visão é recolocada a cada página que chega.
+- **Painel novo:** abre no padrão do Eagle ou na janela do template (`template.view`, só quando o gráfico de origem acompanhava a última vela). Templates e dashboards antigos, sem visão, continuam válidos.
+- **Quantidade:** as velas visíveis mais o aquecimento dos indicadores ativos (período − 1 nas médias; nos estudos, o maior período mais as suavizações; na RS diária, também a janela de máximas). O navegador guarda trechos contínuos por série, pede primeiro a série padrão para uma visão na última vela e só as velas que faltam antes dela. Um trecho antigo é pedido diretamente, e lacunas entre trechos são pedidas com `after`. A cobertura é reaproveitada enquanto estiver no cache.
+- **Histórico auxiliar:** a série diária do 1h e o benchmark da RS usam o lote mais recente neste piloto. Quando o lote auxiliar fica fora da faixa consultada, o gráfico avisa que o estudo está indisponível para a faixa.
+- **Limite:** se o histórico começa antes de cobrir a visão, o painel mostra "History starts AAAA-MM-DD" e mantém a visão; enquanto carrega, mostra "Loading bars…".
+- **Troca de ativo:** no mesmo intervalo, a visão na tela continua (mesma extensão na última vela, ou as mesmas datas). **Troca de intervalo:** volta a visão salva daquele intervalo, ou o padrão se não houver.
+- **Fora desta etapa:** a série diária do 1h e o benchmark da RS continuam vindo só da série padrão; Supabase, PostgreSQL e login ficam para depois.
 
 ```sh
 EAGLE_HISTORY_PILOT=1 EAGLE_HISTORY_REMOTE_URL=https://history-pilot-production.up.railway.app \

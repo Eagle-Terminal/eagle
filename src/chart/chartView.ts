@@ -1,0 +1,160 @@
+// The visible window of a chart panel, saved apart from its settings (docs/requirements.md, "Gráfico — restauração
+// da visão e carga de velas"). Times are chart times: New York wall-clock instants written as UTC seconds.
+import type { Chart } from './engine/index.ts';
+import type { Indicator, Timeframe } from './chartSettings.ts';
+import { isIntraday, validTimeframe } from './timeframes.ts';
+import { technicalDefinition } from './technicalCatalog.ts';
+
+/**
+ * A panel's view of one interval. Following views use the latest bar and a right margin. Detached views also
+ * store the time and horizontal position of a visible candle, including when the latest candle is still visible.
+ * Older saved views without an anchor still restore from their date range.
+ */
+export type SavedChartView = {
+  symbol: string; interval: Timeframe; follow: boolean; bars: number; offset: number; from: number; to: number;
+  anchorTime?: number; anchorPosition?: number;
+};
+/** Views of a panel by interval: switching back to an interval restores the zoom it had. */
+export type ChartViews = Partial<Record<Timeframe, SavedChartView>>;
+/** The window a template may carry: an extent that follows the newest bar. */
+export type TemplateView = { bars: number; offset: number };
+
+/** What the history must hold: `bars` bars ending at `end` (a chart time), or at the newest bar when `end` is null. */
+export type HistoryNeed = { end: number | null; bars: number };
+
+const MAX_VIEW_BARS = 20_000;
+const finite = (value: unknown, min: number, max: number) => typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
+
+export function validTemplateView(view: TemplateView | undefined) {
+  return view === undefined || !!view && finite(view.bars, 1, MAX_VIEW_BARS) && finite(view.offset, 0, 100);
+}
+
+export function validChartView(view: SavedChartView, interval?: string) {
+  return !!view && typeof view === 'object' && typeof view.symbol === 'string' && view.symbol.length <= 32 &&
+    validTimeframe(view.interval) && (interval === undefined || view.interval === interval) && typeof view.follow === 'boolean' &&
+    finite(view.bars, 1, MAX_VIEW_BARS) && finite(view.offset, 0, 100) && finite(view.from, 0, 4_102_444_800) &&
+    finite(view.to, view.from, 4_102_444_800) &&
+    (view.anchorTime === undefined && view.anchorPosition === undefined ||
+      finite(view.anchorTime, view.from, view.to) && finite(view.anchorPosition, 0, 1));
+}
+
+export function validChartViews(views: ChartViews | undefined) {
+  return views === undefined || !!views && typeof views === 'object' && !Array.isArray(views) &&
+    Object.entries(views).every(([interval, view]) => validChartView(view!, interval));
+}
+
+const round = (value: number) => Math.round(value * 100) / 100;
+
+function followsLiveEdge(chart: Chart) {
+  const ts = chart.timeScale;
+  return Math.abs(ts.rightOffset - ts.options.rightOffset) * ts.spacing <= 1;
+}
+
+/**
+ * The view on screen. `atHead`: the bars shown end at the newest bar of the series (an older stretch loaded on its own
+ * does not count as following the newest bar). Null before the chart has a width and bars.
+ */
+export function captureView(chart: Chart, symbol: string, interval: Timeframe, atHead: boolean): SavedChartView | null {
+  const ts = chart.timeScale;
+  if (!ts.width || !ts.count) return null;
+  const slots = ts.width / ts.spacing;
+  const last = ts.count - 1;
+  // The bars with any part on screen, like the engine's visible range.
+  const left = Math.max(0, Math.floor(ts.xToIndex(0) + 0.5));
+  const right = Math.ceil(ts.xToIndex(ts.width) - 0.5);
+  const follow = atHead && followsLiveEdge(chart);
+  // Past the newest loaded bar the time is extrapolated, so a stretch that ends there asks for the bars after it.
+  const from = chart.timeAt(Math.min(left, last))!;
+  const to = chart.timeAt(follow ? last : Math.max(atHead ? Math.min(right, last) : right, left))!;
+  if (follow) return { symbol, interval, follow, bars: round(Math.max(1, slots - ts.rightOffset)),
+    offset: round(Math.max(0, ts.rightOffset)), from, to };
+  const anchor = Math.min(last, Math.max(left, Math.round(ts.xToIndex(ts.width / 2))));
+  const anchorPosition = Math.min(1, Math.max(0, ts.indexToX(anchor) / ts.width));
+  return { symbol, interval, follow, bars: round(Math.max(1, slots)), offset: 0, from, to: Math.max(from, to),
+    anchorTime: chart.timeAt(anchor), anchorPosition };
+}
+
+/** Places a saved view on the bars the chart holds now. Returns false until the chart has a width and bars. */
+export function restoreView(chart: Chart, view: SavedChartView | TemplateView & { follow?: true }): boolean {
+  const ts = chart.timeScale;
+  if (!ts.width || !ts.count) return false;
+  if (!('from' in view) || view.follow) {
+    chart.showLatest(view.bars, view.offset);
+    return true;
+  }
+  if (view.anchorTime !== undefined && view.anchorPosition !== undefined) {
+    const index = chart.indexAtTime(view.anchorTime);
+    // On partial data, infer the anchor's index from the last visible date until the actual candle arrives.
+    const anchorIndex = index >= 0 ? index :
+      chart.indexAtTime(view.to) - view.bars * (1 - view.anchorPosition) + 0.5;
+    const spacing = Math.min(ts.options.maxBarSpacing, Math.max(ts.options.minBarSpacing, ts.width / view.bars));
+    chart.setViewport({ spacing, rightOffset: anchorIndex - (ts.count - 1) - 0.5 + ts.width * (1 - view.anchorPosition) / spacing });
+    return true;
+  }
+  const to = chart.indexAtTime(view.to);
+  // With the first visible date loaded, the same dates; otherwise the saved scale ending at the same date.
+  if (chart.timeAt(0)! <= view.from && to >= 0) chart.showRange(chart.indexAtTime(view.from - 1) + 1, to);
+  else chart.showRange(to - view.bars + 1, to);
+  return true;
+}
+
+/** Where the chart looks now, to keep it there when bars are added before or after the ones it holds. */
+export type ViewAnchor = { follow: true; spacing: number; rightOffset: number } | { follow: false; spacing: number; time: number; fraction: number };
+
+export function anchorView(chart: Chart): ViewAnchor | null {
+  const ts = chart.timeScale;
+  if (!ts.width || !ts.count) return null;
+  if (followsLiveEdge(chart)) return { follow: true, spacing: ts.spacing, rightOffset: ts.rightOffset };
+  const right = ts.xToIndex(ts.width);
+  const index = Math.max(0, Math.min(ts.count - 1, Math.floor(right)));
+  return { follow: false, spacing: ts.spacing, time: chart.timeAt(index)!, fraction: right - index };
+}
+
+export function keepAnchor(chart: Chart, anchor: ViewAnchor) {
+  const ts = chart.timeScale;
+  if (anchor.follow) return chart.setViewport({ spacing: anchor.spacing, rightOffset: anchor.rightOffset });
+  const index = chart.indexAtTime(anchor.time);
+  // The right edge is at index last + rightOffset + 0.5: the same bar stays there with the same zoom.
+  chart.setViewport({ spacing: anchor.spacing, rightOffset: Math.max(0, index) + anchor.fraction - (ts.count - 1) - 0.5 });
+}
+
+/** Bars to load for a view: the visible ones plus the warm-up of the active indicators. */
+export function viewNeed(view: Pick<SavedChartView, 'follow' | 'bars' | 'to'> | null, warmup: number): HistoryNeed {
+  if (!view) return { end: null, bars: 1 + warmup };
+  return { end: view.follow ? null : view.to, bars: Math.ceil(view.bars) + warmup };
+}
+
+const PERIOD_KEYS = ['length', 'rsiLength', 'long', 'slow', 'rank', 'average', 'period'];
+const SMOOTHING_KEYS = ['signal', 'smooth'];
+
+/**
+ * Bars an indicator needs before the first visible one to have a value there: period − 1 for moving averages. Studies
+ * add their smoothing to the longest period (an estimate: exponential averages keep converging after it). On the
+ * daily chart the RS line also looks back its new-high window (about 21 sessions a month).
+ */
+export function indicatorWarmup(indicators: readonly Indicator[], timeframe: Timeframe) {
+  const intraday = isIntraday(timeframe);
+  let most = 0;
+  for (const indicator of indicators) {
+    let bars = 0;
+    if (indicator.kind === 'sma' || indicator.kind === 'ema') bars = indicator.period - 1;
+    else if (indicator.kind === 'kma' && indicator.kma) {
+      const lines = (intraday ? indicator.kma.lines['5m'] : timeframe === '1D' ? indicator.kma.lines['1D'] : undefined) ?? [];
+      bars = Math.max(0, ...lines.filter(line => line.on).map(line => line.period - 1));
+    } else if (indicator.kind === 'rsline' && indicator.rs) {
+      bars = Math.max(0, ...indicator.rs.averages.filter(line => line.on).map(line => line.period - 1)) +
+        (timeframe === '1D' ? indicator.rs.months * 21 : 0);
+    } else {
+      const fields = technicalDefinition(indicator.kind)?.fields ?? [];
+      const value = (key: string) => {
+        const field = fields.find(item => item.key === key && item.type === 'number');
+        const saved = indicator.study?.[key];
+        return field ? Number(typeof saved === 'number' ? saved : field.initial) : 0;
+      };
+      const period = Math.max(0, ...PERIOD_KEYS.map(value));
+      if (period) bars = period - 1 + SMOOTHING_KEYS.reduce((sum, key) => sum + Math.max(0, value(key) - 1), 0);
+    }
+    most = Math.max(most, Number.isFinite(bars) ? bars : 0);
+  }
+  return Math.min(most, MAX_VIEW_BARS);
+}

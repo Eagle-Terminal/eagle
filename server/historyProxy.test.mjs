@@ -3,9 +3,9 @@ import { describe, it } from 'node:test';
 import { createHistoryProxy, FORWARDED_HEADERS, historyServiceUrl } from './historyProxy.mjs';
 
 const TOKEN = 't'.repeat(64);
-const BODY = '{"AAPL":[{"time":1,"open":1,"high":2,"low":1,"close":2,"volume":3}],"MSFT":[]}';
+const BODY = '{"symbol":"NVDA","interval":"1D","session":"2026-12-02","complete":true,"bars":[{"time":1,"open":1,"high":2,"low":1,"close":2,"volume":3}]}';
 
-function call(proxy, { url = '/?interval=1D', method = 'GET', headers = {} } = {}) {
+function call(proxy, { url = '/?symbol=NVDA&interval=1D', method = 'GET', headers = {} } = {}) {
   return new Promise(resolve => {
     const res = {
       headers: {},
@@ -24,20 +24,22 @@ function upstream(status = 200, extra = {}) {
     return new Response(status === 200 ? BODY : '{"error":"Unauthorized"}', { status, headers: {
       'Content-Type': 'application/json', 'X-Eagle-History-Cache': 'hit', 'X-Eagle-History-TTL': '12345',
       'X-Eagle-History-Session': '2026-12-02', 'X-Eagle-History-Complete': 'true', 'X-Eagle-History-Attempts': '1',
-      'X-Eagle-Alpaca-Requests': '5', 'X-Eagle-Alpaca-Requests-Interval': '1', 'Set-Cookie': 'a=b', 'X-Internal': 'secret', ...extra,
+      'X-Eagle-History-Symbol': 'NVDA', 'X-Eagle-History-Interval': '1D', 'X-Eagle-History-Bars': '750',
+      'X-Eagle-Alpaca-Requests': '5', 'X-Eagle-Alpaca-Requests-Series': '1', 'X-Eagle-Alpaca-Pages': '1',
+      'Server-Timing': 'cache;desc="hit", total;dur=0.2', 'Set-Cookie': 'a=b', 'X-Internal': 'secret', ...extra,
     } });
   };
   return { fetch, calls };
 }
 
 describe('history proxy', () => {
-  it('forwards the interval with the token and returns the batch with the cache headers', async () => {
+  it('forwards the series with the token and returns it with the cache headers', async () => {
     const service = upstream();
     const proxy = createHistoryProxy({ base: 'https://history.example', token: TOKEN, fetch: service.fetch });
-    const reply = await call(proxy, { url: '/?interval=1h&extra=1' });
+    const reply = await call(proxy, { url: '/?symbol=NVDA&interval=1h&extra=1' });
     assert.equal(reply.status, 200);
     assert.equal(reply.body, BODY);
-    assert.equal(service.calls[0].url, 'https://history.example/api/chart-history?interval=1h');
+    assert.equal(service.calls[0].url, 'https://history.example/api/chart-history?symbol=NVDA&interval=1h');
     assert.equal(service.calls[0].init.headers.Authorization, 'Bearer ' + TOKEN);
     assert.equal(service.calls[0].init.redirect, 'error');
     for (const name of FORWARDED_HEADERS) assert.ok(reply.headers[name], name);
@@ -47,12 +49,22 @@ describe('history proxy', () => {
     assert.equal(reply.headers['X-Internal'], undefined);
   });
 
-  it('refuses other methods, cross-site requests and intervals before calling the service', async () => {
+  it('forwards the range parameters and leaves their validation to the service', async () => {
+    const service = upstream();
+    const proxy = createHistoryProxy({ base: 'https://history.example', token: TOKEN, fetch: service.fetch });
+    await call(proxy, { url: '/?symbol=SPY&interval=1D&before=1593129601&bars=323&after=1590000000&extra=1' });
+    assert.equal(service.calls[0].url, 'https://history.example/api/chart-history?symbol=SPY&interval=1D&before=1593129601&after=1590000000&bars=323');
+  });
+
+  it('refuses other methods, cross-site requests, symbols and intervals before calling the service', async () => {
     const service = upstream();
     const proxy = createHistoryProxy({ base: 'https://history.example', token: TOKEN, fetch: service.fetch });
     assert.equal((await call(proxy, { method: 'POST' })).status, 403);
     assert.equal((await call(proxy, { headers: { 'sec-fetch-site': 'cross-site' } })).status, 403);
-    assert.equal((await call(proxy, { url: '/?interval=5m' })).status, 400);
+    assert.equal((await call(proxy, { url: '/?symbol=NVDA&interval=5m' })).status, 400);
+    for (const url of ['/?interval=1D', '/?symbol=BRK.B&interval=1D', '/?symbol=nvda&interval=1D', '/?symbol=..%2Fstats&interval=1D']) {
+      assert.equal((await call(proxy, { url })).status, 400, url);
+    }
     assert.equal(service.calls.length, 0);
   });
 
@@ -65,8 +77,8 @@ describe('history proxy', () => {
       assert.equal(reply.body, '{"error":"Chart history unavailable"}');
       assert.equal(reply.headers['X-Eagle-History-Cache'], undefined);
     }
-    assert.deepEqual(messages, ['Chart history 1D: history service HTTP 401', 'Chart history 1D: history service HTTP 503',
-      'Chart history 1D: history service unreachable (TypeError)']);
+    assert.deepEqual(messages, ['Chart history NVDA 1D: history service HTTP 401', 'Chart history NVDA 1D: history service HTTP 503',
+      'Chart history NVDA 1D: history service unreachable (TypeError)']);
   });
 
   it('accepts only an HTTPS origin, or HTTP on loopback, and requires a token', () => {

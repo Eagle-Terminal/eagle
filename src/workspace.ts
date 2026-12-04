@@ -1,5 +1,7 @@
 import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, validChartLibrary, validChartSettings } from './chart/chartSettings.ts';
 import type { ChartLibrary, ChartSettings } from './chart/chartSettings.ts';
+import { validChartView, validChartViews } from './chart/chartView.ts';
+import type { ChartViews, SavedChartView } from './chart/chartView.ts';
 import { SYNC_FIELDS, validChartSync } from './chart/chartSync.ts';
 import type { ChartSyncKey, ChartSyncSettings } from './chart/chartSync.ts';
 import { mergeDrawingBooks } from './chart/drawingStorage.ts';
@@ -54,7 +56,9 @@ export type TopbarDivider = DashboardDivider | (typeof BRAND_DIVIDER & { shape?:
 /** Painel da grade de um dashboard, em células. `kind` aponta para um app do catálogo de Add Apps. */
 export const PANEL_SIZES = ['small', 'normal', 'large'] as const;
 export type PanelSize = typeof PANEL_SIZES[number];
-export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; title?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; large?: true; chartSettings?: ChartSettings; positionSize?: PositionSizeSettings };
+export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; title?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; large?: true; chartSettings?: ChartSettings; positionSize?: PositionSizeSettings;
+  // The chart's view by interval, saved when the user finishes a zoom or a scroll; kept apart from its settings.
+  chartView?: ChartViews };
 export type Dashboard = {
   id: string;
   name: string;
@@ -104,6 +108,7 @@ export type Action =
   | { type: 'update-chart-library'; update: (library: ChartLibrary) => ChartLibrary }
   | { type: 'update-chart-settings'; folderId: string | null; id: string; panelId: string; update: (settings: ChartSettings) => ChartSettings; symbol?: string }
   | { type: 'update-position-size'; folderId: string | null; id: string; panelId: string; changes: Partial<PositionSizeSettings> }
+  | { type: 'set-chart-view'; folderId: string | null; id: string; panelId: string; view: SavedChartView }
   | { type: 'apply-chart-appearance'; folderId: string | null; id: string; panelId: string }
   | { type: 'set-chart-sync'; folderId: string | null; id: string; panelId: string; key: ChartSyncKey; enabled: boolean }
   | { type: 'add-asset-alert'; alert: AssetAlert }
@@ -277,6 +282,7 @@ function validPanels(panels: DashboardPanel[]) {
     ids.add(panel.id);
     return (panel.size === undefined || PANEL_SIZES.includes(panel.size)) &&
       (panel.chartSettings === undefined || panel.kind === 'chart' && validChartSettings(panel.chartSettings)) &&
+      (panel.chartView === undefined || panel.kind === 'chart' && validChartViews(panel.chartView)) &&
       (panel.positionSize === undefined || panel.kind === 'position-size' && validPositionSize(panel.positionSize)) &&
       (panel.watchlistSidebarSize === undefined || panel.kind === 'watchlist' && PANEL_SIZES.includes(panel.watchlistSidebarSize)) &&
       (panel.large === undefined || panel.large === true) && (panel.title === undefined || (typeof panel.title === 'string' && validName(panel.title))) &&
@@ -563,6 +569,7 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
     case 'update-market-data':
     case 'update-chart-settings':
     case 'update-position-size':
+    case 'set-chart-view':
     case 'apply-chart-appearance':
     case 'set-chart-sync':
     case 'set-watchlist-size':
@@ -592,6 +599,15 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
         const marketData = action.update(current);
         return marketData === current || !validMarketData(marketData) ? state :
           replace(withMarketData(dashboard, current, marketData));
+      }
+      if (action.type === 'set-chart-view') {
+        const panel = dashboard.panels?.find(item => item.id === action.panelId && item.kind === 'chart');
+        const { view } = action;
+        if (!panel || !validChartView(view)) return state;
+        const saved = panel.chartView?.[view.interval];
+        if (saved && (Object.keys(view) as (keyof SavedChartView)[]).every(key => saved[key] === view[key])) return state;
+        return replace({ ...dashboard, panels: dashboard.panels!.map(item => item === panel ?
+          { ...panel, chartView: { ...panel.chartView, [view.interval]: view } } : item) });
       }
       if (action.type === 'update-position-size') {
         const panel = dashboard.panels?.find(item => item.id === action.panelId && item.kind === 'position-size');
@@ -677,7 +693,11 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
           const saved = savedPanels.get(panel.id);
           if (panel.kind === 'position-size') return { ...panel, positionSize: saved?.positionSize ?? defaultPositionSize(dashboard.marketData ?? DEFAULT_MARKET) };
           const chartSettings = panel.kind !== 'chart' ? undefined : saved ? saved.chartSettings : inherited;
-          return chartSettings === panel.chartSettings ? panel : { ...panel, chartSettings };
+          // A panel keeps its view; a new one opens on the default (or its template's) view.
+          const chartView = panel.kind === 'chart' && saved ? saved.chartView : undefined;
+          if (chartSettings === panel.chartSettings && chartView === panel.chartView) return panel;
+          const { chartView: _, chartSettings: __, ...rest } = panel;
+          return { ...rest, ...chartSettings ? { chartSettings } : {}, ...chartView ? { chartView } : {} };
         });
         return replace({ ...dashboard, panels });
       }

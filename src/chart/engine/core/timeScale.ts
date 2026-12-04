@@ -177,6 +177,19 @@ export class TimeScale {
     this.clamp()
   }
 
+  /**
+   * Últimas `bars` barras na tela com `offset` barras vazias à direita: a mesma extensão de janela em qualquer
+   * largura, encostada na barra mais recente (restauração da visão salva).
+   */
+  showLatest(bars: number, offset: number): void {
+    if (!this.width || !(bars > 0) || !Number.isFinite(offset)) return
+    const { minBarSpacing, maxBarSpacing } = this.options
+    const right = Math.max(0, offset)
+    this.spacing = Math.min(maxBarSpacing, Math.max(minBarSpacing, this.width / (bars + right)))
+    this.rightOffset = right
+    this.clamp()
+  }
+
   /** Barras `from`..`to` ocupando a largura, a `to` encostada na borda direita (zoom dentro dos limites). */
   setRange(from: number, to: number): void {
     if (!this.width || to < from) return

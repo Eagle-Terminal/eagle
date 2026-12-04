@@ -47,6 +47,7 @@ Requisito para a futura integração entre o salvamento automático da visão do
 - O Eagle salva automaticamente a visão por painel, incluindo o símbolo, o intervalo, a faixa visível e se o gráfico acompanha a última vela.
 - Se a visão salva acompanhava a última vela, o Eagle mantém a extensão da janela e a posiciona na última vela disponível. Uma visão que exibia dois anos no diário volta a mostrar os dois anos mais recentes.
 - Se a visão salva estava em um trecho antigo, o Eagle restaura o intervalo de datas salvo mesmo quando existem velas mais recentes.
+- Numa visão desancorada, o painel guarda também a data e a posição horizontal de uma vela de referência. Na troca de ativo dentro do mesmo intervalo e ao abrir o painel em outra aba, essa data fica na mesma posição. Uma última vela visível no meio do gráfico continua desancorada.
 - O zoom de um painel existente fica associado a ele. Painéis novos continuam usando o padrão do Eagle ou do template.
 
 ## Quantidade de histórico
@@ -55,6 +56,7 @@ Requisito para a futura integração entre o salvamento automático da visão do
 - Somar as velas anteriores necessárias para aquecer os indicadores ativos até a primeira vela visível. Dois anos no diário representam cerca de 500 velas para ações dos EUA. Uma SMA de 200 precisa de mais 199 velas anteriores para ter valor desde a primeira vela visível, quando o histórico existe.
 - Consultar as faixas já carregadas no cache e buscar apenas as lacunas. Quando houver paginação, continuar até cobrir a visão e o histórico necessário aos indicadores, respeitando os limites do serviço e do provedor.
 - Manter o zoom e a faixa escolhida ao carregar blocos parciais. Exibir o estado de carregamento enquanto ainda faltarem dados. Se a faixa exceder o histórico disponível, sinalizar a limitação e manter a visão escolhida.
+- Depois de um gesto do usuário, buscar um bloco anterior em segundo plano quando a reserva de velas se aproximar da borda do histórico, contando o aquecimento. Essa busca respeita o orçamento do cache e preserva a posição horizontal do gráfico.
 
 ## Critérios de aceite
 

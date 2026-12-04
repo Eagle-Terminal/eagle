@@ -1,11 +1,11 @@
 // Dev-server middleware that forwards /api/chart-history to the history-pilot service.
 // The token is added here, on the server, and never reaches the browser.
-const INTERVALS = new Set(['1D', '1h']);
+import { isHistoryInterval, isHistorySymbol } from '../src/chart/historyUniverse.ts';
+import { HISTORY_HEADERS } from './historyRoute.mjs';
+
 // Response headers passed through to the chart, in their canonical spelling.
-export const FORWARDED_HEADERS = [
-  'X-Eagle-History-Cache', 'X-Eagle-History-Session', 'X-Eagle-History-Complete', 'X-Eagle-History-Attempts',
-  'X-Eagle-History-TTL', 'X-Eagle-Alpaca-Requests', 'X-Eagle-Alpaca-Requests-Interval',
-];
+export const FORWARDED_HEADERS = HISTORY_HEADERS;
+const RANGE_PARAMS = ['before', 'after', 'bars'];
 const UNAVAILABLE = '{"error":"Chart history unavailable"}';
 
 /** Validates the service address: HTTPS, or plain HTTP on the loopback interface for local tests. */
@@ -31,10 +31,17 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
     if (req.method !== 'GET' || ['cross-site', 'same-site'].includes(req.headers['sec-fetch-site'])) {
       return reply(403, '{"error":"Request refused"}');
     }
-    const interval = new URL(req.url ?? '/', 'http://localhost').searchParams.get('interval');
-    if (!INTERVALS.has(interval)) return reply(400, '{"error":"Unsupported interval"}');
+    const params = new URL(req.url ?? '/', 'http://localhost').searchParams;
+    const symbol = params.get('symbol');
+    const interval = params.get('interval');
+    if (!isHistorySymbol(symbol)) return reply(400, '{"error":"Unsupported symbol"}');
+    if (!isHistoryInterval(interval)) return reply(400, '{"error":"Unsupported interval"}');
+    // Only the series and the range parameters go to the service, which validates the range itself.
     const target = new URL('/api/chart-history', origin);
-    target.searchParams.set('interval', interval);
+    const forwarded = new URLSearchParams({ symbol, interval });
+    for (const name of RANGE_PARAMS) if (params.has(name)) forwarded.set(name, params.get(name).slice(0, 16));
+    target.search = forwarded.toString();
+    const series = `${symbol} ${interval}` + (forwarded.has('before') ? ` before ${forwarded.get('before')}` : '');
     try {
       const upstream = await fetch(target, {
         headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' },
@@ -42,7 +49,7 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
       });
       const body = await upstream.text();
       if (!upstream.ok) {
-        log(`Chart history ${interval}: history service HTTP ${upstream.status}`);
+        log(`Chart history ${series}: history service HTTP ${upstream.status}`);
         return reply(502, UNAVAILABLE);
       }
       for (const name of FORWARDED_HEADERS) {
@@ -51,7 +58,7 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
       }
       reply(200, body);
     } catch (error) {
-      log(`Chart history ${interval}: history service unreachable (${error.name})`);
+      log(`Chart history ${series}: history service unreachable (${error.name})`);
       reply(502, UNAVAILABLE);
     }
   };

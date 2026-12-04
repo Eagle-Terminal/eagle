@@ -1,0 +1,68 @@
+// GET /api/chart-history?symbol=NVDA&interval=1D, shared by the history service and the local dev-server mode.
+//
+// The response holds the newest bars of one series up to the latest closed session:
+//   { symbol, interval, session, complete, bars: [{ time, open, high, low, close, volume }] }
+// The amount is fixed per interval (HISTORY_INITIAL_BARS, provisional) and the answer is cached per series and session.
+//
+// Ranges, for what the browser cache lacks: ?symbol=&interval=&before=&bars=[&after=]
+// - `before` (chart time, exclusive): the bars end before it. A historical view asks for its dates directly.
+// - `bars` (1 to MAX_RANGE_BARS): at most this many, the newest first; the visible bars plus the indicators' warm-up.
+// - `after` (chart time, exclusive, optional): fills a gap up to bars the browser already holds.
+// The answer adds `coveredUntil` (no bar is missing before it) and `reachedStart` (no older bar in the window).
+// Chart times are New York wall-clock times written as UTC seconds, like the bars' `time`.
+export const HISTORY_HEADERS = [
+  'X-Eagle-History-Cache', 'X-Eagle-History-Symbol', 'X-Eagle-History-Interval', 'X-Eagle-History-Session',
+  'X-Eagle-History-Complete', 'X-Eagle-History-Attempts', 'X-Eagle-History-Bars', 'X-Eagle-History-TTL',
+  'X-Eagle-Alpaca-Requests', 'X-Eagle-Alpaca-Requests-Series', 'X-Eagle-Alpaca-Pages', 'Server-Timing',
+];
+import { MAX_RANGE_BARS } from './historyPilot.mjs';
+
+const RANGE = ['before', 'after', 'bars'];
+const LATEST_CHART_TIME = 4_102_444_800; // 2100-01-01
+const chartTime = value => value !== null && /^\d{1,10}$/.test(value) && Number(value) > 0 && Number(value) < LATEST_CHART_TIME ? Number(value) : undefined;
+const json = (status, error) => ({ status, body: JSON.stringify({ error }), headers: {} });
+
+/** Validates a history query and answers it from the pilot. Resolves to { status, body, headers }. */
+export async function historyResponse(pilot, params) {
+  const symbol = params.get('symbol');
+  const interval = params.get('interval');
+  if (!pilot.symbols.includes(symbol)) return json(400, 'Unsupported symbol');
+  if (!pilot.intervals.includes(interval)) return json(400, 'Unsupported interval');
+  if (params.has('from') || params.has('to')) return json(400, 'Use before, bars and after for ranges');
+  let query;
+  if (RANGE.some(name => params.has(name))) {
+    const before = chartTime(params.get('before'));
+    const after = params.has('after') ? chartTime(params.get('after')) : undefined;
+    const bars = Number(params.get('bars'));
+    if (before === undefined || params.has('after') && (after === undefined || after >= before) ||
+      !/^\d+$/.test(params.get('bars') ?? '') || bars < 1 || bars > MAX_RANGE_BARS) return json(400, 'Invalid range');
+    query = { before, after, bars };
+  }
+  const startedAt = performance.now();
+  try {
+    const { state, entry, ttl } = query ? await pilot.range(symbol, interval, query) : await pilot.get(symbol, interval);
+    const calls = pilot.upstreamCalls(symbol, interval);
+    const timing = [`cache;desc="${state}"`, `total;dur=${(performance.now() - startedAt).toFixed(1)}`];
+    if (state === 'miss' || state === 'joined' || state === 'range') timing.push(`alpaca;dur=${entry.upstreamMs.toFixed(1)}`);
+    return {
+      status: 200,
+      body: entry.json,
+      headers: {
+        'X-Eagle-History-Cache': state,
+        'X-Eagle-History-Symbol': symbol,
+        'X-Eagle-History-Interval': interval,
+        'X-Eagle-History-Session': entry.session,
+        'X-Eagle-History-Complete': String(entry.complete),
+        'X-Eagle-History-Attempts': String(entry.attempts),
+        'X-Eagle-History-Bars': String(entry.bars),
+        'X-Eagle-History-TTL': String(ttl),
+        'X-Eagle-Alpaca-Requests': String(calls.total),
+        'X-Eagle-Alpaca-Requests-Series': String(calls.series),
+        'X-Eagle-Alpaca-Pages': String(entry.pages),
+        'Server-Timing': timing.join(', '),
+      },
+    };
+  } catch {
+    return json(502, 'Chart history unavailable');
+  }
+}

@@ -158,6 +158,7 @@ export function attachInteraction(chart: Chart, el: HTMLElement): () => void {
 
   const onUp = (e: PointerEvent) => {
     if (drag?.kind === 'separator') chart.emitPanes()
+    if (drag?.kind === 'pan' || drag?.kind === 'time') chart.emitView()
     // soltar grava (um `end` por gesto); o cancelamento do ponteiro desfaz. O Esc não cancela, como no original.
     // Soltar fora do painel da linha também desfaz: o preço ali seria extrapolado (6.10.1, desenho nosso).
     if (drag?.kind === 'line') {
@@ -201,6 +202,7 @@ export function attachInteraction(chart: Chart, el: HTMLElement): () => void {
       chart.drawings.noteView()
       chart.timeScale.zoom(wheelFactor(e.deltaY, e.deltaMode), e.ctrlKey ? Math.max(0, Math.min(x - chart.plotLeft, chart.plotWidth)) : chart.plotWidth)
     }
+    if (horizontal && !e.ctrlKey || region.kind !== 'priceAxis' || e.ctrlKey) chart.emitView()
     redraw()
     hover(x, y)
   }
@@ -217,6 +219,7 @@ export function attachInteraction(chart: Chart, el: HTMLElement): () => void {
     }
     else if (region.kind === 'timeAxis') {
       chart.timeScale.fitAll()
+      chart.emitView()
       redraw()
     }
   }
@@ -244,6 +247,7 @@ export function attachInteraction(chart: Chart, el: HTMLElement): () => void {
     else handled = false
     if (!handled) return
     e.preventDefault()
+    chart.emitView()
     redraw()
   }
 

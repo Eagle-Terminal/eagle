@@ -153,6 +153,8 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
                 setSync={chartCount > 1 ? (key, enabled) => void apply({ type: 'set-chart-sync', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, key, enabled }) : undefined}
                 applyToDashboard={chartCount > 1 ? () => void apply({ type: 'apply-chart-appearance', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id }) : undefined}
                 update={(update, symbol) => apply({ type: 'update-chart-settings', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, update, symbol })}
+                views={panel.chartView}
+                saveView={view => void apply({ type: 'set-chart-view', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, view })}
                 updateLibrary={update => void apply({ type: 'update-chart-library', update })} />
             </Suspense> : <>
               {header()}

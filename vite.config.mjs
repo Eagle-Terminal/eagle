@@ -1,105 +1,32 @@
 import { defineConfig } from 'vite';
-import { exchangeChartTime } from './src/chart/demoBars.ts';
+import { createHistoryPilot } from './server/historyPilot.mjs';
+import { historyResponse } from './server/historyRoute.mjs';
 import { createHistoryProxy } from './server/historyProxy.mjs';
 
-const ALPACA_TIMEFRAMES = new Map([['1D', '1Day'], ['1h', '1Hour']]);
-const SYMBOLS = ['AAPL', 'MSFT'];
-const DAY = 86_400_000;
-const HISTORY_LIMIT = 1000;
-const MAX_PAGES = 6;
-const CACHE_TTL = 5 * 60_000;
-const FAILURE_TTL = 5_000;
-const newYorkDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', dateStyle: 'short' });
-
-async function loadBars(interval, date, headers, countRequest) {
-  const end = Date.parse(date + 'T03:59:59Z');
-  const days = interval === '1D' ? 550 : 30;
-  const url = new URL('https://data.alpaca.markets/v2/stocks/bars');
-  url.search = new URLSearchParams({
-    symbols: SYMBOLS.join(','), timeframe: ALPACA_TIMEFRAMES.get(interval),
-    feed: 'sip', adjustment: 'split', limit: String(HISTORY_LIMIT),
-    start: new Date(end - days * DAY).toISOString(), end: new Date(end).toISOString(),
-  });
-  const grouped = { AAPL: [], MSFT: [] };
-  const signal = AbortSignal.timeout(15_000);
-  let remaining = HISTORY_LIMIT;
-  for (let page = 1; page <= MAX_PAGES; page++) {
-    countRequest();
-    const response = await fetch(url, { headers, signal, redirect: 'error' });
-    if (!response.ok) throw new Error(`Alpaca HTTP ${response.status}`);
-    const data = await response.json();
-    for (const symbol of SYMBOLS) {
-      const source = data.bars?.[symbol] ?? [];
-      if (!Array.isArray(source) || source.length > remaining) throw new Error('Invalid chart history response');
-      grouped[symbol].push(...source);
-      remaining -= source.length;
-    }
-    if (!data.next_page_token) break;
-    if (page === MAX_PAGES || !remaining || data.next_page_token === url.searchParams.get('page_token')) {
-      throw new Error('History exceeded the pilot batch size');
-    }
-    url.searchParams.set('page_token', data.next_page_token);
-  }
-  return Object.fromEntries(SYMBOLS.map(symbol => {
-    const source = grouped[symbol];
-    if (!source.length) throw new Error('Missing chart history');
-    let previous = -Infinity;
-    const bars = source.map(({ t, o: open, h: high, l: low, c: close, v: volume }) => {
-      const time = exchangeChartTime(Date.parse(t) / 1000);
-      if (!(time > previous) || ![open, high, low, close, volume].every(Number.isFinite) ||
-        low <= 0 || volume < 0 || low > Math.min(open, close) || high < Math.max(open, close)) {
-        throw new Error('Invalid chart history');
-      }
-      previous = time;
-      return { time, open, high, low, close, volume };
-    });
-    return [symbol, bars];
-  }));
-}
-
+// Local mode: the dev server runs the history service in process and calls Alpaca itself.
 function chartHistoryPilot(headers) {
-  // One retained batch and at most one upstream request per interval, shared by every chart.
-  const cache = new Map();
-  const pending = new Map();
-  let upstreamRequests = 0;
+  let logger;
+  // EAGLE_HISTORY_INITIAL_BARS (for example 1D=300) shortens the first answer, to test views it does not cover.
+  const initialBars = Object.fromEntries((process.env.EAGLE_HISTORY_INITIAL_BARS ?? '').split(',').filter(Boolean).map(item => {
+    const [interval, bars] = item.split('=');
+    if (!['1D', '1h'].includes(interval) || !/^\d+$/.test(bars) || +bars < 1 || +bars > 10_000) throw new Error('Invalid EAGLE_HISTORY_INITIAL_BARS');
+    return [interval, Number(bars)];
+  }));
+  const pilot = createHistoryPilot({ headers, initialBars, log: message => logger?.warn(message) });
   return {
     name: 'eagle-local-chart-history',
     configureServer(server) {
+      logger = server.config.logger;
       server.middlewares.use('/api/chart-history', async (req, res) => {
-        const reply = (code, json) => {
-          res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-          res.end(json);
+        const reply = (code, body, headers = {}) => {
+          res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers });
+          res.end(body);
         };
         if (req.method !== 'GET' || ['cross-site', 'same-site'].includes(req.headers['sec-fetch-site'])) {
           return reply(403, '{"error":"Request refused"}');
         }
-        const interval = new URL(req.url, 'http://localhost').searchParams.get('interval');
-        if (!ALPACA_TIMEFRAMES.has(interval)) return reply(400, '{"error":"Unsupported interval"}');
-        const date = newYorkDate.format(Date.now());
-        let cached = cache.get(interval);
-        let state = 'hit';
-        while (!cached || cached.date !== date || cached.expiresAt <= Date.now()) {
-          let request = pending.get(interval);
-          state = request ? 'joined' : 'miss';
-          if (!request) {
-            request = loadBars(interval, date, headers, () => { upstreamRequests++; }).then(bars => ({
-              date, expiresAt: Date.now() + CACHE_TTL, json: JSON.stringify(bars), ok: true,
-            }), error => {
-              server.config.logger.warn(`Chart history ${interval}: ${error.message}`);
-              return { date, expiresAt: Date.now() + FAILURE_TTL, json: '{"error":"Chart history unavailable"}', ok: false };
-            }).then(entry => {
-              cache.set(interval, entry);
-              pending.delete(interval);
-              return entry;
-            });
-            pending.set(interval, request);
-          }
-          cached = await request;
-        }
-        res.setHeader('X-Eagle-History-Cache', state);
-        res.setHeader('X-Eagle-Alpaca-Requests', upstreamRequests);
-        res.setHeader('X-Eagle-History-TTL', Math.max(0, cached.expiresAt - Date.now()));
-        reply(cached.ok ? 200 : 502, cached.json);
+        const { status, body, headers } = await historyResponse(pilot, new URL(req.url, 'http://localhost').searchParams);
+        reply(status, body, headers);
       });
     },
   };
