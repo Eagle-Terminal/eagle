@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { addDays, availableAt, closedSession, createHistoryPilot, newYork, newYorkInstant } from './historyPilot.mjs';
+import { addDays, availableAt, closedSession, createHistoryPilot, newYork, newYorkInstant, seriesKey } from './historyPilot.mjs';
+import { historyResponse } from './historyRoute.mjs';
 import { usRegularClose } from '../src/dashboard/marketSessions.ts';
 
 const MINUTE = 60_000;
@@ -8,53 +9,65 @@ const et = (date, clock) => { const [h, m] = clock.split(':').map(Number); retur
 const iso = ms => new Date(ms).toISOString();
 
 /**
- * Alpaca stand-in: bars for every NYSE day in [start, end], published through `published`, `pageSize` bars a page.
+ * Alpaca stand-in: bars for every NYSE day in [start, end], published through `published`, newest first when
+ * `sort=desc`, at most `limit` (and `pageSize`) bars a page.
  * Hourly bars run from 04:00 ET to the last post-market hour (19:00, or 16:00 after an early close).
  * `cutoff` ({ date, hour, symbols }) withholds that day's hourly bars after `hour` for the listed symbols.
+ * `gates` holds promises: each call waits for the next one before answering, so a test decides the order loads end.
  */
-function fakeAlpaca({ pageSize = 250, published = '2099-01-01', delayMs = 0, failWith, cutoff } = {}) {
+function fakeAlpaca({ pageSize = 10_000, published = '2099-01-01', delayMs = 0, failWith, cutoff } = {}) {
   const calls = [];
-  const options = { cutoff, failWith };
+  const options = { cutoff, failWith, inFlight: 0, maxInFlight: 0, gates: [] };
   async function fetch(url) {
     calls.push(url.toString());
-    if (delayMs) await new Promise(resolve => setTimeout(resolve, delayMs));
-    if (options.failWith) return { ok: false, status: options.failWith, json: async () => ({}) };
-    const p = url.searchParams;
-    const start = Date.parse(p.get('start')), end = Date.parse(p.get('end'));
-    const all = [];
-    for (const symbol of p.get('symbols').split(',')) {
-      for (let day = newYork(start).date; day <= newYork(end).date; day = addDays(day, 1)) {
-        const close = usRegularClose(day);
-        if (day > published || !close) continue;
-        let lastHour = (close + 240) / 60 - 1;
-        const cut = options.cutoff;
-        if (cut?.date === day && cut.symbols.includes(symbol)) lastHour = Math.min(lastHour, cut.hour);
-        const times = p.get('timeframe') === '1Day' ? [et(day, '00:00')] :
-          Array.from({ length: lastHour - 3 }, (_, i) => et(day, `${4 + i}:00`));
-        for (const t of times) if (t >= start && t <= end) all.push({ symbol, bar: { t: iso(t), o: 10, h: 11, l: 9, c: 10.5, v: 100 } });
+    options.inFlight++;
+    options.maxInFlight = Math.max(options.maxInFlight, options.inFlight);
+    try {
+      if (delayMs) await new Promise(resolve => setTimeout(resolve, delayMs));
+      const gate = options.gates.shift();
+      if (gate) await gate;
+      if (options.failWith) return { ok: false, status: options.failWith, json: async () => ({}) };
+      const p = url.searchParams;
+      const start = Date.parse(p.get('start')), end = Date.parse(p.get('end'));
+      const all = [];
+      for (const symbol of p.get('symbols').split(',')) {
+        for (let day = newYork(start).date; day <= newYork(end).date; day = addDays(day, 1)) {
+          // Outside the NYSE calendar, any weekday is a normal session.
+          const weekday = new Date(day + 'T12:00:00Z').getUTCDay() % 6 !== 0;
+          const close = usRegularClose(day) ?? (weekday ? 960 : null);
+          if (day > published || !close) continue;
+          let lastHour = (close + 240) / 60 - 1;
+          const cut = options.cutoff;
+          if (cut?.date === day && cut.symbols.includes(symbol)) lastHour = Math.min(lastHour, cut.hour);
+          const times = p.get('timeframe') === '1Day' ? [et(day, '00:00')] :
+            Array.from({ length: lastHour - 3 }, (_, i) => et(day, `${4 + i}:00`));
+          for (const t of times) if (t >= start && t <= end) all.push({ symbol, bar: { t: iso(t), o: 10, h: 11, l: 9, c: 10.5, v: 100 } });
+        }
       }
+      if (p.get('sort') === 'desc') all.reverse();
+      const offset = Number(p.get('page_token') ?? 0);
+      const size = Math.min(pageSize, Number(p.get('limit')));
+      const page = all.slice(offset, offset + size);
+      const bars = {};
+      for (const { symbol, bar } of page) (bars[symbol] ??= []).push(bar);
+      const next = offset + size < all.length ? String(offset + size) : null;
+      return { ok: true, status: 200, json: async () => ({ bars, next_page_token: next }) };
+    } finally {
+      options.inFlight--;
     }
-    const offset = Number(p.get('page_token') ?? 0);
-    const page = all.slice(offset, offset + pageSize);
-    const bars = {};
-    for (const { symbol, bar } of page) (bars[symbol] ??= []).push(bar);
-    const next = offset + pageSize < all.length ? String(offset + pageSize) : null;
-    return { ok: true, status: 200, json: async () => ({ bars, next_page_token: next }) };
   }
   return { fetch, calls, options };
 }
 
-const newestBars = entry => {
-  const bars = JSON.parse(entry.json);
-  return Object.fromEntries(Object.entries(bars).map(([symbol, series]) => [symbol, series.at(-1).time]));
-};
+const series = entry => JSON.parse(entry.json).bars;
+const newestBar = entry => series(entry).at(-1).time;
 // Chart times are New York wall-clock instants written as UTC.
 const wallTime = (date, clock) => Date.parse(`${date}T${clock}:00Z`) / 1000;
 
 function pilotAt(start, alpaca, options = {}) {
   const clock = { t: start };
   const pilot = createHistoryPilot({ headers: {}, fetch: alpaca.fetch, now: () => clock.t, ...options });
-  return { pilot, clock, count: interval => pilot.stats().intervals[interval] };
+  return { pilot, clock, count: (symbol, interval) => pilot.stats().series[seriesKey(symbol, interval)] };
 }
 
 describe('closed session calendar', () => {
@@ -93,163 +106,211 @@ describe('closed session calendar', () => {
 });
 
 describe('history pilot', () => {
-  it('groups both symbols across Alpaca pages in one batch per interval', async () => {
-    const alpaca = fakeAlpaca({ pageSize: 200 });
+  it('loads one series on demand with the newest bars of the closed session', async () => {
+    const alpaca = fakeAlpaca();
     const { pilot, count } = pilotAt(et('2026-12-03', '17:00'), alpaca);
-    const { entry, state } = await pilot.get('1h');
+    const { entry, state } = await pilot.get('NVDA', '1h');
     assert.equal(state, 'miss');
-    const bars = JSON.parse(entry.json);
-    assert.deepEqual(Object.keys(bars), ['AAPL', 'MSFT']);
-    assert.equal(bars.AAPL.length, bars.MSFT.length);
-    assert.equal(entry.bars, bars.AAPL.length * 2);
-    assert.equal(entry.pages, Math.ceil(entry.bars / 200));
-    assert.ok(entry.pages > 2);
-    assert.equal(count('1h').upstreamCalls, entry.pages);
-    assert.equal(count('1D').upstreamCalls, 0);
-    // Every request asks for both symbols, and later pages carry the previous page token.
-    assert.ok(alpaca.calls.every(call => new URL(call).searchParams.get('symbols') === 'AAPL,MSFT'));
-    assert.deepEqual(alpaca.calls.map(call => new URL(call).searchParams.get('page_token')).slice(0, 3), [null, '200', '400']);
-    assert.equal(newYork(Date.parse(new URL(alpaca.calls[0]).searchParams.get('end'))).date, '2026-12-02');
-    assert.equal(entry.session, '2026-12-02');
-    assert.equal(entry.complete, true);
+    const body = JSON.parse(entry.json);
+    assert.deepEqual([body.symbol, body.interval, body.session, body.complete], ['NVDA', '1h', '2026-12-02', true]);
+    assert.equal(body.bars.length, 380, 'the provisional hourly amount');
+    assert.ok(body.bars.every((bar, i) => i === 0 || bar.time > body.bars[i - 1].time), 'oldest first');
+    assert.equal(newestBar(entry), wallTime('2026-12-02', '19:00'));
+    assert.deepEqual([entry.pages, entry.reachedStart, count('NVDA', '1h').upstreamCalls], [1, false, 1]);
+    const params = new URL(alpaca.calls[0]).searchParams;
+    assert.deepEqual([params.get('symbols'), params.get('sort'), params.get('limit')], ['NVDA', 'desc', '380']);
+    assert.equal(newYork(Date.parse(params.get('end'))).date, '2026-12-02');
+    assert.equal((await pilot.get('NVDA', '1D')).entry.bars, 750, 'the provisional daily amount');
+    assert.equal(pilot.stats().upstreamCalls, 2, 'no other series was loaded');
+  });
+
+  it('pages newest first until it has the wanted bars', async () => {
+    const alpaca = fakeAlpaca({ pageSize: 300 });
+    const { pilot } = pilotAt(et('2026-12-03', '17:00'), alpaca);
+    const { entry } = await pilot.get('AAPL', '1D');
+    assert.deepEqual([entry.bars, entry.pages], [750, 3]);
+    assert.deepEqual(alpaca.calls.map(call => new URL(call).searchParams.get('limit')), ['750', '450', '150']);
+    assert.equal(newestBar(entry), wallTime('2026-12-02', '00:00'));
+  });
+
+  it('flags a series whose window holds fewer bars than wanted', async () => {
+    const { pilot } = pilotAt(et('2026-12-03', '17:00'), fakeAlpaca());
+    const short = createHistoryPilot({ headers: {}, now: () => et('2026-12-03', '17:00'),
+      fetch: async () => ({ ok: true, json: async () => ({ bars: { AMD: [{ t: iso(et('2026-12-02', '00:00')), o: 1, h: 2, l: 1, c: 2, v: 5 }] }, next_page_token: null }) }) });
+    const { entry } = await short.get('AMD', '1D');
+    assert.deepEqual([entry.bars, entry.reachedStart, entry.complete], [1, true, true]);
+    assert.equal((await pilot.get('AMD', '1D')).entry.reachedStart, false);
   });
 
   it('ends the request at least 16 minutes in the past', async () => {
     const alpaca = fakeAlpaca();
     const { pilot } = pilotAt(et('2026-12-03', '20:30'), alpaca);
-    await pilot.get('1D');
+    await pilot.get('AAPL', '1D');
     assert.equal(Date.parse(new URL(alpaca.calls[0]).searchParams.get('end')), et('2026-12-03', '20:14'));
   });
 
-  it('shares one load among concurrent charts', async () => {
+  it('shares one load among concurrent requests for the same series only', async () => {
     const alpaca = fakeAlpaca({ delayMs: 20 });
     const { pilot, count } = pilotAt(et('2026-12-03', '17:00'), alpaca);
-    const results = await Promise.all(Array.from({ length: 8 }, () => pilot.get('1D')));
-    assert.deepEqual(results.map(result => result.state).sort(), ['joined', 'joined', 'joined', 'joined', 'joined', 'joined', 'joined', 'miss']);
-    assert.ok(results.every(result => result.entry === results[0].entry));
-    assert.equal(count('1D').misses, 1);
-    assert.equal(count('1D').joined, 7);
-    assert.equal(count('1D').upstreamCalls, results[0].entry.pages);
+    const results = await Promise.all([...Array.from({ length: 4 }, () => pilot.get('META', '1D')), pilot.get('META', '1h'), pilot.get('TSLA', '1D')]);
+    assert.deepEqual(results.slice(0, 4).map(result => result.state).sort(), ['joined', 'joined', 'joined', 'miss']);
+    assert.ok(results.slice(0, 4).every(result => result.entry === results[0].entry));
+    assert.deepEqual([count('META', '1D').misses, count('META', '1D').joined, count('META', '1D').upstreamCalls], [1, 3, 1]);
+    assert.deepEqual([results[4].state, results[5].state], ['miss', 'miss'], 'other series load separately');
+    assert.equal(alpaca.calls.length, 3);
   });
 
-  it('reuses the batch through the day and renews it after the next session', async () => {
+  it('limits the Alpaca loads in flight', async () => {
+    const alpaca = fakeAlpaca({ delayMs: 10 });
+    const { pilot } = pilotAt(et('2026-12-03', '17:00'), alpaca, { maxConcurrentLoads: 2 });
+    const symbols = ['AAPL', 'MSFT', 'NVDA', 'AMZN', 'GOOGL'];
+    const results = await Promise.all(symbols.map(symbol => pilot.get(symbol, '1D')));
+    assert.ok(results.every(result => result.state === 'miss'));
+    assert.equal(alpaca.options.maxInFlight, 2);
+    assert.equal(alpaca.calls.length, 5);
+  });
+
+  it('drops the least recently used series past the byte limit and keeps the newest', async () => {
+    const alpaca = fakeAlpaca();
+    const { pilot } = pilotAt(et('2026-12-03', '17:00'), alpaca);
+    const one = (await pilot.get('AAPL', '1h')).entry.bytes;
+    const limited = pilotAt(et('2026-12-03', '17:00'), alpaca, { maxCacheBytes: one * 3 });
+    for (const symbol of ['AAPL', 'MSFT', 'NVDA']) { await limited.pilot.get(symbol, '1h'); limited.clock.t += MINUTE; }
+    assert.equal((await limited.pilot.get('AAPL', '1h')).state, 'hit', 'AAPL is now the most recent');
+    limited.clock.t += MINUTE;
+    await limited.pilot.get('AMZN', '1h');
+    const stats = limited.pilot.stats();
+    assert.deepEqual([stats.cache.series, stats.cache.evictions], [3, 1]);
+    assert.ok(stats.cache.bytes <= stats.cache.maxBytes);
+    assert.equal(stats.series[seriesKey('MSFT', '1h')].evictions, 1, 'the least recently used series went');
+    assert.equal(stats.series[seriesKey('MSFT', '1h')].cached, undefined);
+    const calls = alpaca.calls.length;
+    for (const symbol of ['AAPL', 'NVDA', 'AMZN']) assert.equal((await limited.pilot.get(symbol, '1h')).state, 'hit');
+    assert.equal(alpaca.calls.length, calls);
+    assert.equal((await limited.pilot.get('MSFT', '1h')).state, 'miss', 'a dropped series loads again');
+    assert.equal(pilot.stats().cache.evictions, 0, 'the default limit holds them all');
+  });
+
+  it('drops series of an older session before recent ones and keeps a series larger than the limit', async () => {
+    const alpaca = fakeAlpaca();
+    const { pilot } = pilotAt(et('2026-12-02', '21:00'), alpaca, { maxCacheBytes: 1 });
+    await pilot.get('AAPL', '1D');
+    assert.equal(pilot.stats().cache.series, 1, 'kept although it alone exceeds the limit');
+    const sized = pilotAt(et('2026-12-02', '21:00'), alpaca);
+    const bytes = (await sized.pilot.get('AAPL', '1D')).entry.bytes;
+    const mixed = pilotAt(et('2026-12-02', '21:00'), alpaca, { maxCacheBytes: Math.round(bytes * 2.5) });
+    await mixed.pilot.get('AAPL', '1D');
+    mixed.clock.t = et('2026-12-03', '21:00');
+    await mixed.pilot.get('MSFT', '1D');
+    await mixed.pilot.get('NVDA', '1D');
+    const kept = Object.entries(mixed.pilot.stats().series).filter(([, value]) => value.cached).map(([key]) => key.split('|')[3]);
+    assert.deepEqual(kept.sort(), ['MSFT', 'NVDA'], 'the series of the older session went first');
+  });
+
+  it('reuses a series through the day and renews it after the next session', async () => {
     const alpaca = fakeAlpaca();
     const { pilot, clock, count } = pilotAt(et('2026-12-03', '21:00'), alpaca);
-    await pilot.get('1D');
+    await pilot.get('JPM', '1D');
     const calls = alpaca.calls.length;
     for (const at of [et('2026-12-04', '04:00'), et('2026-12-04', '12:00'), et('2026-12-04', '20:29')]) {
       clock.t = at;
-      const result = await pilot.get('1D');
+      const result = await pilot.get('JPM', '1D');
       assert.equal(result.state, 'hit');
       assert.equal(result.entry.session, '2026-12-03');
       assert.equal(result.ttl, et('2026-12-04', '20:30') - at);
     }
     assert.equal(alpaca.calls.length, calls);
     clock.t = et('2026-12-04', '20:31');
-    const renewed = await pilot.get('1D');
+    const renewed = await pilot.get('JPM', '1D');
     assert.equal(renewed.state, 'miss');
     assert.equal(renewed.entry.session, '2026-12-04');
-    assert.equal(count('1D').loads, 2);
+    assert.equal(count('JPM', '1D').loads, 2);
+    assert.equal(pilot.stats().cache.series, 1, 'the renewed series replaces the previous one');
   });
 
   it('makes no calls over a weekend or a holiday', async () => {
     const alpaca = fakeAlpaca();
     const { pilot, clock } = pilotAt(et('2026-12-04', '21:00'), alpaca);
-    await pilot.get('1h');
+    await pilot.get('V', '1h');
     const calls = alpaca.calls.length;
     for (const at of [et('2026-12-05', '10:00'), et('2026-12-06', '22:00'), et('2026-12-07', '09:30')]) {
       clock.t = at;
-      assert.equal((await pilot.get('1h')).state, 'hit');
+      assert.equal((await pilot.get('V', '1h')).state, 'hit');
     }
     assert.equal(alpaca.calls.length, calls);
 
     const holiday = fakeAlpaca();
     const thanksgiving = pilotAt(et('2026-11-25', '21:00'), holiday);
-    await thanksgiving.pilot.get('1D');
+    await thanksgiving.pilot.get('V', '1D');
     const before = holiday.calls.length;
     for (const at of [et('2026-11-26', '12:00'), et('2026-11-26', '22:00'), et('2026-11-27', '17:29')]) {
       thanksgiving.clock.t = at;
-      assert.equal((await thanksgiving.pilot.get('1D')).state, 'hit');
+      assert.equal((await thanksgiving.pilot.get('V', '1D')).state, 'hit');
     }
     assert.equal(holiday.calls.length, before);
     thanksgiving.clock.t = et('2026-11-27', '17:30');
-    const renewed = await thanksgiving.pilot.get('1D');
+    const renewed = await thanksgiving.pilot.get('V', '1D');
     assert.equal(renewed.entry.session, '2026-11-27');
     assert.equal(renewed.entry.complete, true);
-  });
-
-  it('retains at most one batch per interval', async () => {
-    const alpaca = fakeAlpaca();
-    const { pilot, clock } = pilotAt(et('2026-12-01', '21:00'), alpaca);
-    for (const day of ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04']) {
-      clock.t = et(day, '21:00');
-      await Promise.all([pilot.get('1D'), pilot.get('1h'), pilot.get('1D')]);
-      const stats = pilot.stats();
-      assert.equal(stats.retainedBatches, 2);
-      assert.equal(stats.intervals['1D'].batch.session, day);
-      assert.equal(stats.intervals['1h'].batch.session, day);
-    }
   });
 
   it('serves an unpublished session as incomplete and retries later', async () => {
     const alpaca = fakeAlpaca({ published: '2026-12-02' });
     const { pilot, clock, count } = pilotAt(et('2026-12-03', '20:40'), alpaca);
-    const first = await pilot.get('1D');
+    const first = await pilot.get('LLY', '1D');
     assert.equal(first.entry.session, '2026-12-03');
     assert.equal(first.entry.complete, false);
     assert.equal(first.ttl, 15 * MINUTE);
     clock.t += 10 * MINUTE;
-    assert.equal((await pilot.get('1D')).state, 'hit');
+    assert.equal((await pilot.get('LLY', '1D')).state, 'hit');
     clock.t += 6 * MINUTE;
-    assert.equal((await pilot.get('1D')).state, 'miss');
-    assert.equal(count('1D').incomplete, 2);
+    assert.equal((await pilot.get('LLY', '1D')).state, 'miss');
+    assert.equal(count('LLY', '1D').incomplete, 2);
   });
 
   it('requires the final post-market hour of a normal and an early-close session', async () => {
     for (const [date, ready, lastHour] of [['2026-12-03', '20:30', '19:00'], ['2026-11-27', '17:30', '16:00']]) {
       const { pilot } = pilotAt(et(date, ready), fakeAlpaca());
-      const hourly = await pilot.get('1h');
+      const hourly = await pilot.get('XOM', '1h');
       assert.equal(hourly.entry.session, date);
       assert.equal(hourly.entry.complete, true, `${date} 1h`);
-      assert.deepEqual(newestBars(hourly.entry), { AAPL: wallTime(date, lastHour), MSFT: wallTime(date, lastHour) });
-      const daily = await pilot.get('1D');
+      assert.equal(newestBar(hourly.entry), wallTime(date, lastHour));
+      const daily = await pilot.get('XOM', '1D');
       assert.equal(daily.entry.complete, true, `${date} 1D`);
-      assert.deepEqual(newestBars(daily.entry), { AAPL: wallTime(date, '00:00'), MSFT: wallTime(date, '00:00') });
+      assert.equal(newestBar(daily.entry), wallTime(date, '00:00'));
     }
   });
 
   for (const [date, ready, missingAfter] of [['2026-12-03', '20:30', 17], ['2026-11-27', '17:30', 14]]) {
-    for (const symbols of [['AAPL'], ['MSFT'], ['AAPL', 'MSFT']]) {
-      it(`retries an hourly batch dated ${date} that lacks the final hours of ${symbols.join(' and ')}`, async () => {
-        const alpaca = fakeAlpaca({ cutoff: { date, hour: missingAfter, symbols } });
-        const { pilot, clock, count } = pilotAt(et(date, ready), alpaca);
-        const first = await pilot.get('1h');
-        const newest = newestBars(first.entry);
-        for (const symbol of symbols) assert.equal(newest[symbol], wallTime(date, `${missingAfter}:00`), 'the newest bar has the session date');
-        assert.equal(first.entry.session, date);
-        assert.equal(first.entry.complete, false);
-        assert.equal(first.ttl, 15 * MINUTE);
-        assert.equal((await pilot.get('1D')).entry.complete, true, 'the daily batch is unaffected');
+    it(`retries an hourly series dated ${date} that lacks the final hours, without affecting other series`, async () => {
+      const alpaca = fakeAlpaca({ cutoff: { date, hour: missingAfter, symbols: ['COST'] } });
+      const { pilot, clock, count } = pilotAt(et(date, ready), alpaca);
+      const first = await pilot.get('COST', '1h');
+      assert.equal(newestBar(first.entry), wallTime(date, `${missingAfter}:00`), 'the newest bar has the session date');
+      assert.equal(first.entry.session, date);
+      assert.equal(first.entry.complete, false);
+      assert.equal(first.ttl, 15 * MINUTE);
+      assert.equal((await pilot.get('COST', '1D')).entry.complete, true, 'the daily series is unaffected');
+      assert.equal((await pilot.get('NFLX', '1h')).entry.complete, true, 'another symbol is unaffected');
 
-        clock.t += 14 * MINUTE;
-        assert.equal((await pilot.get('1h')).state, 'hit');
-        const calls = count('1h').upstreamCalls;
-        clock.t += 1 * MINUTE;
-        const retried = await pilot.get('1h');
-        assert.equal(retried.state, 'miss');
-        assert.ok(count('1h').upstreamCalls > calls);
-        assert.equal(retried.entry.complete, false, 'still missing, so it waits another 15 minutes');
-        assert.equal(retried.ttl, 15 * MINUTE);
+      clock.t += 14 * MINUTE;
+      assert.equal((await pilot.get('COST', '1h')).state, 'hit');
+      const calls = count('COST', '1h').upstreamCalls;
+      clock.t += 1 * MINUTE;
+      const retried = await pilot.get('COST', '1h');
+      assert.equal(retried.state, 'miss');
+      assert.ok(count('COST', '1h').upstreamCalls > calls);
+      assert.equal(retried.entry.complete, false, 'still missing, so it waits another 15 minutes');
+      assert.equal(retried.ttl, 15 * MINUTE);
 
-        alpaca.options.cutoff = undefined;
-        clock.t += 15 * MINUTE;
-        const published = await pilot.get('1h');
-        assert.equal(published.state, 'miss');
-        assert.equal(published.entry.complete, true);
-        assert.equal(published.ttl, closedSession(clock.t).nextChange - clock.t);
-        assert.deepEqual([count('1h').loads, count('1h').incomplete], [3, 2]);
-      });
-    }
+      alpaca.options.cutoff = undefined;
+      clock.t += 15 * MINUTE;
+      const published = await pilot.get('COST', '1h');
+      assert.equal(published.state, 'miss');
+      assert.equal(published.entry.complete, true);
+      assert.equal(published.ttl, closedSession(clock.t).nextChange - clock.t);
+      assert.deepEqual([count('COST', '1h').loads, count('COST', '1h').incomplete], [3, 2]);
+    });
   }
 
   for (const [date, ready, next, nextReady] of [['2026-12-03', '20:30', '2026-12-04', '20:30'], ['2026-11-27', '17:30', '2026-11-30', '20:30']]) {
@@ -259,7 +320,7 @@ describe('history pilot', () => {
       const start = clock.t;
       for (const [minutes, attempts] of [[0, 1], [15, 2], [30, 3]]) {
         clock.t = start + minutes * MINUTE;
-        const load = await pilot.get('1h');
+        const load = await pilot.get('MSFT', '1h');
         assert.equal(load.state, 'miss', `attempt ${attempts}`);
         assert.equal(load.entry.attempts, attempts);
         assert.equal(load.entry.complete, false);
@@ -268,7 +329,7 @@ describe('history pilot', () => {
       const nextSession = et(next, nextReady);
       for (const at of [start + 45 * MINUTE, start + 3 * 60 * MINUTE, nextSession - MINUTE]) {
         clock.t = at;
-        const kept = await pilot.get('1h');
+        const kept = await pilot.get('MSFT', '1h');
         assert.equal(kept.state, 'hit');
         assert.equal(kept.entry.session, date);
         assert.equal(kept.entry.complete, false, 'still flagged as incomplete');
@@ -276,10 +337,10 @@ describe('history pilot', () => {
         assert.equal(kept.ttl, nextSession - at, 'kept until the next expected session');
       }
       assert.equal(alpaca.calls.length, calls, 'no Alpaca calls after the limit');
-      assert.deepEqual([count('1h').loads, count('1h').incomplete, count('1h').exhausted], [3, 3, 1]);
+      assert.deepEqual([count('MSFT', '1h').loads, count('MSFT', '1h').incomplete, count('MSFT', '1h').exhausted], [3, 3, 1]);
 
       clock.t = nextSession;
-      const renewed = await pilot.get('1h');
+      const renewed = await pilot.get('MSFT', '1h');
       assert.equal(renewed.state, 'miss');
       assert.equal(renewed.entry.session, next);
       assert.equal(renewed.entry.complete, true);
@@ -288,53 +349,126 @@ describe('history pilot', () => {
     });
   }
 
+  it('keeps the incomplete-load limit of a series and session after its bars are dropped', async () => {
+    const date = '2026-12-03';
+    const alpaca = fakeAlpaca({ cutoff: { date, hour: 15, symbols: ['COST'] } });
+    const sized = await pilotAt(et(date, '20:30'), fakeAlpaca()).pilot.get('NFLX', '1h');
+    // Room for one hourly series and a half: loading another one drops COST.
+    const { pilot, clock, count } = pilotAt(et(date, '20:30'), alpaca, { maxCacheBytes: Math.round(sized.entry.bytes * 1.5) });
+    const others = ['NFLX', 'AMD', 'XOM', 'V'];
+    const drop = async () => {
+      await pilot.get(others.shift(), '1h');
+      assert.equal(count('COST', '1h').cached, undefined, 'COST was dropped');
+    };
+    const start = clock.t;
+    const loads = [];
+    for (const minutes of [0, 1, 16]) {
+      clock.t = start + minutes * MINUTE;
+      const load = await pilot.get('COST', '1h');
+      loads.push(`${load.state}:${load.entry.attempts}:${load.entry.complete}`);
+      await drop();
+    }
+    assert.deepEqual(loads, ['miss:1:false', 'miss:2:false', 'miss:3:false'], 'the count continues after each drop');
+    assert.deepEqual(count('COST', '1h').session, { date, attempts: 3, complete: false });
+    assert.deepEqual([count('COST', '1h').incomplete, count('COST', '1h').exhausted], [3, 1]);
+
+    // Out of attempts and dropped: loaded once more to be served, kept until the next session, no new attempts.
+    clock.t = start + 20 * MINUTE;
+    const nextSession = et('2026-12-04', '20:30');
+    const reloaded = await pilot.get('COST', '1h');
+    assert.deepEqual([reloaded.state, reloaded.entry.attempts, reloaded.entry.complete], ['miss', 3, false]);
+    assert.equal(reloaded.ttl, nextSession - clock.t, 'no retry in 15 minutes');
+    assert.deepEqual([count('COST', '1h').reloads, count('COST', '1h').incomplete, count('COST', '1h').exhausted], [1, 3, 1]);
+    const calls = alpaca.calls.length;
+    for (const minutes of [35, 50, 180]) {
+      clock.t = start + minutes * MINUTE;
+      assert.equal((await pilot.get('COST', '1h')).state, 'hit');
+    }
+    assert.equal(alpaca.calls.length, calls, 'no Alpaca calls after the limit while the bars stay');
+
+    alpaca.options.cutoff = undefined;
+    clock.t = nextSession;
+    const renewed = await pilot.get('COST', '1h');
+    assert.deepEqual([renewed.state, renewed.entry.session, renewed.entry.attempts, renewed.entry.complete], ['miss', '2026-12-04', 1, true]);
+  });
+
+  it('does not let a request after the session change take a load of the previous session', async () => {
+    const alpaca = fakeAlpaca();
+    const { pilot, clock, count } = pilotAt(et('2026-12-03', '20:29'), alpaca);
+    const release = [];
+    alpaca.options.gates = [0, 1].map(() => new Promise(resolve => release.push(resolve)));
+    const before = pilot.get('NVDA', '1D');
+    await new Promise(resolve => setTimeout(resolve, 0));
+    clock.t = et('2026-12-03', '20:31');
+    const after = pilot.get('NVDA', '1D');
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(alpaca.calls.length, 2, 'the new session starts its own load');
+    assert.equal(count('NVDA', '1D').joined, 0);
+
+    // The new session's load ends first; the older one ends later and must not replace it.
+    release[1]();
+    const fresh = await after;
+    assert.deepEqual([fresh.state, fresh.entry.session], ['miss', '2026-12-03']);
+    assert.equal(newestBar(fresh.entry), wallTime('2026-12-03', '00:00'));
+    assert.equal(fresh.ttl, et('2026-12-04', '20:30') - clock.t);
+    release[0]();
+    const old = await before;
+    assert.deepEqual([old.state, old.entry.session], ['miss', '2026-12-02'], 'the earlier caller keeps its own session');
+    const kept = await pilot.get('NVDA', '1D');
+    assert.deepEqual([kept.state, kept.entry.session], ['hit', '2026-12-03']);
+    assert.deepEqual(count('NVDA', '1D').session, { date: '2026-12-03', attempts: 1, complete: true });
+    assert.equal(alpaca.calls.length, 2);
+  });
+
   it('restarts the limit when the expected session changes', async () => {
-    const alpaca = fakeAlpaca({ cutoff: { date: '2026-12-03', hour: 15, symbols: ['AAPL', 'MSFT'] } });
+    const alpaca = fakeAlpaca({ cutoff: { date: '2026-12-03', hour: 15, symbols: ['AAPL'] } });
     const { pilot, clock, count } = pilotAt(et('2026-12-03', '20:30'), alpaca);
-    for (let i = 0; i < 3; i++) { await pilot.get('1h'); clock.t += 15 * MINUTE; }
-    assert.equal(pilot.stats().intervals['1h'].batch.attempts, 3);
+    for (let i = 0; i < 3; i++) { await pilot.get('AAPL', '1h'); clock.t += 15 * MINUTE; }
+    assert.equal(count('AAPL', '1h').cached.attempts, 3);
     alpaca.options.cutoff = { date: '2026-12-04', hour: 15, symbols: ['AAPL'] };
     clock.t = et('2026-12-04', '20:30');
     const attempts = [];
     for (let i = 0; i < 4; i++) {
-      const result = await pilot.get('1h');
+      const result = await pilot.get('AAPL', '1h');
       attempts.push(`${result.state}:${result.entry.attempts}`);
       clock.t += 15 * MINUTE;
     }
     assert.deepEqual(attempts, ['miss:1', 'miss:2', 'miss:3', 'hit:3']);
-    assert.deepEqual([count('1h').loads, count('1h').exhausted], [6, 2]);
+    assert.deepEqual([count('AAPL', '1h').loads, count('AAPL', '1h').exhausted], [6, 2]);
   });
 
   it('does not spend attempts on connection failures', async () => {
     const alpaca = fakeAlpaca({ cutoff: { date: '2026-12-03', hour: 15, symbols: ['AAPL'] } });
     const { pilot, clock, count } = pilotAt(et('2026-12-03', '20:30'), alpaca);
-    assert.equal((await pilot.get('1h')).entry.attempts, 1);
+    assert.equal((await pilot.get('AAPL', '1h')).entry.attempts, 1);
     clock.t += 15 * MINUTE;
     alpaca.options.failWith = 503;
-    const stale = await pilot.get('1h');
-    assert.equal(stale.state, 'stale', 'the incomplete batch stays available');
+    const stale = await pilot.get('AAPL', '1h');
+    assert.equal(stale.state, 'stale', 'the incomplete series stays available');
     assert.equal(stale.entry.attempts, 1);
     assert.equal(stale.ttl, 30_000);
     const calls = alpaca.calls.length;
     clock.t += 10_000;
-    assert.equal((await pilot.get('1h')).state, 'stale');
+    assert.equal((await pilot.get('AAPL', '1h')).state, 'stale');
     assert.equal(alpaca.calls.length, calls, 'the failure back-off still applies');
     alpaca.options.failWith = undefined;
     clock.t += 21_000;
-    const retried = await pilot.get('1h');
+    const retried = await pilot.get('AAPL', '1h');
     assert.equal(retried.state, 'miss');
     assert.equal(retried.entry.attempts, 2);
-    assert.deepEqual([count('1h').failures, count('1h').loads, count('1h').exhausted], [1, 2, 0]);
+    assert.deepEqual([count('AAPL', '1h').failures, count('AAPL', '1h').loads, count('AAPL', '1h').exhausted], [1, 2, 0]);
   });
 
-  it('keeps the previous batch while Alpaca fails and backs off', async () => {
+  it('keeps the previous series while Alpaca fails and backs off per series', async () => {
     const clock = { t: et('2026-12-04', '21:00') };
     const broken = fakeAlpaca({ failWith: 500 });
     const failing = createHistoryPilot({ headers: {}, fetch: (...args) => broken.fetch(...args), now: () => clock.t });
-    await assert.rejects(failing.get('1D'));
-    await assert.rejects(failing.get('1D'));
+    await assert.rejects(failing.get('QQQ', '1D'));
+    await assert.rejects(failing.get('QQQ', '1D'));
     assert.equal(broken.calls.length, 1, 'a failure is not retried during the back-off');
-    assert.equal(failing.stats().intervals['1D'].refused, 1);
+    assert.equal(failing.stats().series[seriesKey('QQQ', '1D')].refused, 1);
+    await assert.rejects(failing.get('SPY', '1D'));
+    assert.equal(broken.calls.length, 2, 'the back-off of one series does not block another');
 
     let down = true;
     const flaky = fakeAlpaca();
@@ -342,16 +476,61 @@ describe('history pilot', () => {
       fetch: (...args) => down ? broken.fetch(...args) : flaky.fetch(...args) });
     clock.t = et('2026-12-03', '21:00');
     down = false;
-    await switching.get('1D');
+    await switching.get('QQQ', '1D');
     clock.t = et('2026-12-04', '21:00');
     down = true;
-    const stale = await switching.get('1D');
+    const stale = await switching.get('QQQ', '1D');
     assert.equal(stale.state, 'stale');
     assert.equal(stale.entry.session, '2026-12-03');
     clock.t += 31_000;
     down = false;
-    assert.equal((await switching.get('1D')).entry.session, '2026-12-04');
-    const counts = switching.stats().intervals['1D'];
+    assert.equal((await switching.get('QQQ', '1D')).entry.session, '2026-12-04');
+    const counts = switching.stats().series[seriesKey('QQQ', '1D')];
     assert.deepEqual([counts.loads, counts.failures, counts.stale], [2, 1, 1]);
+  });
+
+  it('refuses unknown symbols and keeps no counters for them', async () => {
+    const { pilot } = pilotAt(et('2026-12-03', '17:00'), fakeAlpaca());
+    await assert.rejects(pilot.get('BRK.B', '1D'), /Unsupported symbol/);
+    await assert.rejects(pilot.get('AAPL', '5m'), /Unsupported interval/);
+    assert.deepEqual(pilot.stats().series, {});
+  });
+});
+
+describe('history route', () => {
+  const params = query => new URLSearchParams(query);
+
+  it('answers a series with its headers', async () => {
+    const { pilot } = pilotAt(et('2026-12-03', '17:00'), fakeAlpaca());
+    const first = await historyResponse(pilot, params('symbol=AVGO&interval=1D'));
+    assert.equal(first.status, 200);
+    assert.equal(JSON.parse(first.body).symbol, 'AVGO');
+    assert.deepEqual([first.headers['X-Eagle-History-Cache'], first.headers['X-Eagle-History-Bars'],
+      first.headers['X-Eagle-Alpaca-Pages'], first.headers['X-Eagle-Alpaca-Requests-Series']], ['miss', '750', '1', '1']);
+    assert.match(first.headers['Server-Timing'], /^cache;desc="miss", total;dur=[\d.]+, alpaca;dur=[\d.]+$/);
+    const second = await historyResponse(pilot, params('symbol=AVGO&interval=1D'));
+    assert.match(second.headers['Server-Timing'], /^cache;desc="hit", total;dur=[\d.]+$/);
+  });
+
+  it('refuses unknown series and reserved range parameters', async () => {
+    const alpaca = fakeAlpaca();
+    const { pilot } = pilotAt(et('2026-12-03', '17:00'), alpaca);
+    for (const [query, status, error] of [
+      ['interval=1D', 400, 'Unsupported symbol'],
+      ['symbol=aapl&interval=1D', 400, 'Unsupported symbol'],
+      ['symbol=AAPL&interval=1m', 400, 'Unsupported interval'],
+      ['symbol=AAPL&interval=1D&bars=2000', 400, 'Custom ranges are not available yet'],
+      ['symbol=AAPL&interval=1D&from=2020-01-02&to=2020-12-31', 400, 'Custom ranges are not available yet'],
+    ]) {
+      const result = await historyResponse(pilot, params(query));
+      assert.deepEqual([result.status, JSON.parse(result.body).error], [status, error], query);
+    }
+    assert.equal(alpaca.calls.length, 0);
+  });
+
+  it('answers 502 when nothing can be served', async () => {
+    const { pilot } = pilotAt(et('2026-12-03', '17:00'), fakeAlpaca({ failWith: 503 }));
+    const result = await historyResponse(pilot, params('symbol=AAPL&interval=1h'));
+    assert.deepEqual([result.status, result.body], [502, '{"error":"Chart history unavailable"}']);
   });
 });

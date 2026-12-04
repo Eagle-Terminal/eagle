@@ -1,9 +1,11 @@
 // Standalone chart history service for the Eagle pilot (Railway test service).
 // Environment: ALPACA_API_KEY_ID, ALPACA_API_SECRET, EAGLE_HISTORY_TOKEN (>= 32 chars),
-// optional PORT (8787), HOST (127.0.0.1; use :: on Railway), EAGLE_HISTORY_AVAILABLE_AFTER_MINUTES (30).
+// optional PORT (8787), HOST (127.0.0.1; use :: on Railway), EAGLE_HISTORY_AVAILABLE_AFTER_MINUTES (30),
+// EAGLE_HISTORY_CACHE_MB (24, serialized bars kept for all series), EAGLE_HISTORY_MAX_LOADS (4, Alpaca loads at once).
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { createHistoryPilot } from './historyPilot.mjs';
+import { historyResponse } from './historyRoute.mjs';
 
 const env = process.env;
 const fail = message => { console.error(message); process.exit(1); };
@@ -13,10 +15,18 @@ const availableAfterMinutes = Number(env.EAGLE_HISTORY_AVAILABLE_AFTER_MINUTES ?
 if (!Number.isInteger(availableAfterMinutes) || availableAfterMinutes < 0 || availableAfterMinutes > 720) {
   fail('EAGLE_HISTORY_AVAILABLE_AFTER_MINUTES must be an integer from 0 to 720');
 }
+const cacheMiB = Number(env.EAGLE_HISTORY_CACHE_MB ?? 24);
+if (!(cacheMiB > 0 && cacheMiB <= 512)) fail('EAGLE_HISTORY_CACHE_MB must be a number above 0 and up to 512');
+const maxConcurrentLoads = Number(env.EAGLE_HISTORY_MAX_LOADS ?? 4);
+if (!Number.isInteger(maxConcurrentLoads) || maxConcurrentLoads < 1 || maxConcurrentLoads > 16) {
+  fail('EAGLE_HISTORY_MAX_LOADS must be an integer from 1 to 16');
+}
 
 const pilot = createHistoryPilot({
   headers: { 'APCA-API-KEY-ID': env.ALPACA_API_KEY_ID, 'APCA-API-SECRET-KEY': env.ALPACA_API_SECRET },
   availableAfterMinutes,
+  maxCacheBytes: Math.round(cacheMiB * 2 ** 20),
+  maxConcurrentLoads,
   log: message => console.warn(new Date().toISOString(), message),
 });
 const digest = value => createHash('sha256').update(value).digest();
@@ -48,23 +58,8 @@ async function handle(req, res) {
     }
   }
   if (url.pathname !== '/api/chart-history') return reply(404, '{"error":"Not found"}');
-  const interval = url.searchParams.get('interval');
-  if (!pilot.intervals.includes(interval)) return reply(400, '{"error":"Unsupported interval"}');
-  try {
-    const { state, entry, ttl } = await pilot.get(interval);
-    const calls = pilot.upstreamCalls();
-    reply(200, entry.json, {
-      'X-Eagle-History-Cache': state,
-      'X-Eagle-History-Session': entry.session,
-      'X-Eagle-History-Complete': String(entry.complete),
-      'X-Eagle-History-Attempts': String(entry.attempts),
-      'X-Eagle-History-TTL': String(ttl),
-      'X-Eagle-Alpaca-Requests': String(calls.total),
-      'X-Eagle-Alpaca-Requests-Interval': String(calls[interval]),
-    });
-  } catch {
-    reply(502, '{"error":"Chart history unavailable"}');
-  }
+  const { status, body, headers } = await historyResponse(pilot, url.searchParams);
+  reply(status, body, headers);
 }
 
 const server = createServer((req, res) => handle(req, res).catch(error => {
