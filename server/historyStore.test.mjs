@@ -3,61 +3,22 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { addDays, createHistoryPilot, newYork, newYorkInstant, seriesKey } from './historyPilot.mjs';
+import { createHistoryPilot, newYork, seriesKey } from './historyPilot.mjs';
 import { historyResponse } from './historyRoute.mjs';
 import { openHistoryStore } from './historyStore.mjs';
-import { usRegularClose } from '../src/dashboard/marketSessions.ts';
+import { dailyAlpaca, et, wallTime } from '../test/dailyAlpaca.mjs';
 
-const et = (date, clock) => { const [h, m] = clock.split(':').map(Number); return newYorkInstant(date, h * 60 + m); };
-const wallTime = date => Date.parse(`${date}T00:00:00Z`) / 1000;
 const dir = mkdtempSync(join(tmpdir(), 'eagle-store-'));
 after(() => { try { rmSync(dir, { recursive: true, force: true }); } catch {} }); // Windows may still hold a WAL file.
 let files = 0;
 const newPath = () => join(dir, `h${++files}.sqlite`);
 
-const DAYS = [];
-// Outside the NYSE calendar, any weekday is a session.
-for (let day = '2016-01-04'; day <= '2026-12-31'; day = addDays(day, 1)) {
-  const close = usRegularClose(day); // null on a holiday, undefined outside the calendar.
-  if (close === undefined ? new Date(day + 'T12:00:00Z').getUTCDay() % 6 !== 0 : close !== null) DAYS.push(day);
-}
-
-/**
- * Daily Alpaca stand-in with prices that differ every day. `split` ({ date, factor }) adjusts every bar before `date`
- * once `split.on` is set: prices divided and volume multiplied, as Alpaca's split adjustment does. `published` is the
- * newest day it holds, `fail` answers HTTP 500, `volume` overrides the volume of one day ({ date, value }).
- */
-function dailyAlpaca(state = {}) {
-  const calls = [];
-  async function fetch(url) {
-    calls.push(url);
-    if (state.fail) return { ok: false, status: 500, json: async () => ({}) };
-    const p = url.searchParams;
-    const start = Date.parse(p.get('start')), end = Date.parse(p.get('end'));
-    const symbol = p.get('symbols');
-    const all = [];
-    DAYS.forEach((day, i) => {
-      const t = et(day, '00:00');
-      if (t < start || t > end || day > (state.published ?? '2099-01-01')) return;
-      const factor = state.split?.on && day < state.split.date ? state.split.factor : 1;
-      const base = (symbol === 'MSFT' ? 200 : 100) + i * 0.25;
-      const price = x => Math.round(x / factor * 1e4) / 1e4;
-      const volume = state.volume?.date === day ? state.volume.value : 1000 + i;
-      all.push({ t: new Date(t).toISOString(), o: price(base), h: price(base + 2), l: price(base - 2), c: price(base + 1), v: volume * factor });
-    });
-    all.reverse();
-    const offset = Number(p.get('page_token') ?? 0);
-    const size = Math.min(10_000, Number(p.get('limit')));
-    const next = offset + size < all.length ? String(offset + size) : null;
-    return { ok: true, status: 200, json: async () => ({ bars: { [symbol]: all.slice(offset, offset + size) }, next_page_token: next }) };
-  }
-  return { fetch, calls, state };
-}
-
 function pilotWith(alpaca, clock, store) {
   return createHistoryPilot({ headers: {}, fetch: alpaca.fetch, now: () => clock.t, store, initialBars: { '1D': 300 } });
 }
 const body = result => JSON.parse(result.entry.json);
+// The body without `revision`, which only the stored service adds.
+const plain = json => { const { revision, ...rest } = JSON.parse(json); return rest; };
 const window = url => [newYork(Date.parse(url.searchParams.get('start'))).date, newYork(Date.parse(url.searchParams.get('end'))).date];
 
 describe('history store', () => {
@@ -71,7 +32,8 @@ describe('history store', () => {
     const query = { before: wallTime('2023-12-07'), bars: 178 };
     const first = await pilot.range('AAPL', '1D', query);
     assert.equal(alpaca.calls.length, 1);
-    assert.equal(first.entry.json, (await reference.range('AAPL', '1D', query)).entry.json, 'same contract and bars as without the store');
+    assert.deepEqual(plain(first.entry.json), plain((await reference.range('AAPL', '1D', query)).entry.json), 'same contract and bars as without the store');
+    assert.equal(body(first).revision, 0);
     const again = await pilot.range('AAPL', '1D', query);
     assert.equal(alpaca.calls.length, 1, 'read from SQLite');
     assert.equal(again.entry.json, first.entry.json);
@@ -98,7 +60,7 @@ describe('history store', () => {
     // Asks 200 before the same date: 100 are stored, the older 100 come from Alpaca with the stored overlap.
     const query = { before: wallTime('2024-01-02'), bars: 200 };
     const wider = await pilot.range('MSFT', '1D', query);
-    assert.equal(wider.entry.json, (await reference.range('MSFT', '1D', query)).entry.json);
+    assert.deepEqual(plain(wider.entry.json), plain((await reference.range('MSFT', '1D', query)).entry.json));
     assert.equal(alpaca.calls.length, 2);
     const [, end] = window(alpaca.calls[1]);
     assert.ok(end < '2023-08-25', 'the second fetch stops at the overlap with the stored bars, not at the request');
@@ -164,7 +126,7 @@ describe('history store', () => {
     assert.equal(store.stats().series[key], 300, 'the old adjustment is gone from the file');
     // Older history is loaded again, already adjusted.
     const query = { before: head.bars[0].time, bars: 1000 };
-    assert.equal((await pilot.range('MSFT', '1D', query)).entry.json, (await reference.range('MSFT', '1D', query)).entry.json);
+    assert.deepEqual(plain((await pilot.range('MSFT', '1D', query)).entry.json), plain((await reference.range('MSFT', '1D', query)).entry.json));
     store.close();
   });
 
@@ -179,8 +141,49 @@ describe('history store', () => {
     const query = { before: wallTime('2024-01-02'), bars: 120 };
     const result = await pilot.range('AAPL', '1D', query);
     const reference = pilotWith(dailyAlpaca({ published: '2026-12-04', split: { date: '2026-12-04', factor: 2, on: true } }), clock);
-    assert.equal(result.entry.json, (await reference.range('AAPL', '1D', query)).entry.json);
+    assert.deepEqual(plain(result.entry.json), plain((await reference.range('AAPL', '1D', query)).entry.json));
     assert.equal(pilot.stats().series[seriesKey('AAPL', '1D')].resets, 1);
+    store.close();
+  });
+
+  it('detects a split from a range just before the cached head and drops the head from RAM too', async () => {
+    const clock = { t: et('2026-12-04', '21:00') };
+    const alpaca = dailyAlpaca({ published: '2026-12-04', split: { date: '2026-12-01', factor: 3 } });
+    const store = openHistoryStore(newPath());
+    const pilot = pilotWith(alpaca, clock, store);
+    const head = await pilot.get('MSFT', '1D');
+    assert.equal((await pilot.get('MSFT', '1D')).state, 'hit', 'the head is cached in RAM');
+    alpaca.state.split.on = true;
+    // The browser asks for the bars before the oldest one it holds: where the stored stretch starts.
+    const query = { before: body(head).bars[0].time, bars: 100 };
+    const older = await pilot.range('MSFT', '1D', query);
+    const reference = pilotWith(dailyAlpaca({ published: '2026-12-04', split: { date: '2026-12-01', factor: 3, on: true } }), clock);
+    assert.deepEqual(plain(older.entry.json), plain((await reference.range('MSFT', '1D', query)).entry.json), 'adjusted bars only');
+    assert.deepEqual([body(head).revision, body(older).revision], [0, 1], 'the revision tells the browser to drop what it holds');
+    const again = await pilot.get('MSFT', '1D');
+    assert.notEqual(again.state, 'hit', 'the old head is no longer served from RAM');
+    assert.deepEqual(body(again).bars, body(await reference.get('MSFT', '1D')).bars);
+    assert.equal(body(again).revision, 1);
+    store.close();
+  });
+
+  it('never joins bars loaded before a concurrent reset with the reloaded ones', async () => {
+    const clock = { t: et('2026-12-04', '21:00') };
+    const alpaca = dailyAlpaca({ published: '2026-12-04', split: { date: '2026-12-01', factor: 2 } });
+    const store = openHistoryStore(newPath());
+    const pilot = pilotWith(alpaca, clock, store);
+    const head = body(await pilot.get('AAPL', '1D'));
+    await pilot.range('AAPL', '1D', { before: wallTime('2020-01-02'), bars: 50 });
+    alpaca.state.split.on = true;
+    // Two loads at once: one meets the stored head (and resets), the other an older stretch.
+    const [near, far] = await Promise.all([
+      pilot.range('AAPL', '1D', { before: head.bars[0].time, bars: 100 }),
+      pilot.range('AAPL', '1D', { before: wallTime('2020-01-02'), bars: 120 }),
+    ]);
+    const fresh = pilotWith(dailyAlpaca({ published: '2026-12-04', split: { date: '2026-12-01', factor: 2, on: true } }), clock);
+    assert.deepEqual(body(near).bars, body(await fresh.range('AAPL', '1D', { before: head.bars[0].time, bars: 100 })).bars);
+    assert.deepEqual(body(far).bars, body(await fresh.range('AAPL', '1D', { before: wallTime('2020-01-02'), bars: 120 })).bars);
+    assert.deepEqual([body(near).revision, body(far).revision], [1, 1]);
     store.close();
   });
 

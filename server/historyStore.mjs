@@ -32,6 +32,7 @@ export function openHistoryStore(path, { cacheKiB = 2048 } = {}) {
     range: db.prepare(`SELECT time, open, high, low, close, volume FROM bars
       WHERE series = ? AND time >= ? AND time < ? ORDER BY time DESC LIMIT ?`),
     below: db.prepare('SELECT start, end FROM spans WHERE series = ? AND end < ? ORDER BY end DESC LIMIT 1'),
+    above: db.prepare('SELECT start, end FROM spans WHERE series = ? AND start >= ? ORDER BY start LIMIT 1'),
     oldest: db.prepare(`SELECT time, open, high, low, close, volume FROM bars
       WHERE series = ? AND time >= ? AND time < ? ORDER BY time LIMIT ?`),
     insert: db.prepare('INSERT OR REPLACE INTO bars VALUES (?, ?, ?, ?, ?, ?, ?)'),
@@ -76,6 +77,10 @@ export function openHistoryStore(path, { cacheKiB = 2048 } = {}) {
     },
     /** The stretch that ends latest below `time` (ends before it), if any. */
     below: (series, time) => q.below.get(series, time),
+    /** The stretch that starts first at or after `time`, if any. */
+    above: (series, time) => q.above.get(series, time),
+    /** Times the series was dropped for a new adjustment: answers of different revisions must not be joined. */
+    revision: series => q.info.get(series)?.resets ?? 0,
     /** Up to `limit` stored bars in [low, high), oldest first: the newest of them, or with `oldest` the oldest. */
     edge(series, low, high, limit, oldest = false) {
       counts.reads++;

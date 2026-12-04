@@ -9,6 +9,8 @@
 // - `bars` (1 to MAX_RANGE_BARS): at most this many, the newest first; the visible bars plus the indicators' warm-up.
 // - `after` (chart time, exclusive, optional): fills a gap up to bars the browser already holds.
 // The answer adds `coveredUntil` (no bar is missing before it) and `reachedStart` (no older bar in the window).
+// With a store, every answer also carries `revision`: it changes when a new split adjustment replaced the stored bars,
+// and the browser never joins bars of different revisions.
 // Chart times are New York wall-clock times written as UTC seconds, like the bars' `time`.
 export const HISTORY_HEADERS = [
   'X-Eagle-History-Cache', 'X-Eagle-History-Symbol', 'X-Eagle-History-Interval', 'X-Eagle-History-Session',

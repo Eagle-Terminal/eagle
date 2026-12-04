@@ -91,7 +91,9 @@ Com `EAGLE_HISTORY_DB`, o serviço grava as velas num SQLite (`historyStore.mjs`
 - **Sessão incompleta:** se a sessão mais recente veio incompleta, ela fica gravada só até a última vela recebida e é pedida de novo.
 - **Ajuste por split:** cada busca traz de novo até 5 velas gravadas de cada lado do trecho que falta (`overlapBars`). Se algum preço vier diferente, o ajuste mudou. A série é apagada do banco e carregada de novo, e velas do ajuste antigo nunca entram numa resposta. Se só o volume mudar, a vela é corrigida sem apagar a série.
 - **Falha da Alpaca:** nada é gravado. A série mais recente continua servida do banco como `stale`, mesmo depois de reiniciar o serviço. Uma faixa que já tinha parte das velas no banco volta com essas velas e `reachedStart: false`, para o navegador pedir de novo. Sem nenhuma vela, a resposta é 502.
-- **Contrato:** é o mesmo da rota. O `Server-Timing` ganha `sqlite;dur`, e `X-Eagle-Alpaca-Pages` vale 0 quando tudo veio do banco.
+- **Revisão de ajuste:** toda resposta traz `revision`, o número de vezes que a série foi recarregada por um novo ajuste. Quando a revisão muda, o serviço também tira a série recente da RAM. O navegador descarta tudo o que guardava da série e pede de novo o que os gráficos mostram, então nunca junta velas de revisões diferentes. Uma carga que esperava a Alpaca durante uma recarga é refeita.
+- **Contrato:** é o mesmo da rota, mais o campo `revision`. O `Server-Timing` ganha `sqlite;dur`, e `X-Eagle-Alpaca-Pages` vale 0 quando tudo veio do banco.
+- **Node:** 24 (`engines` no `package.json`). O serviço não inicia com outra versão.
 - **Contadores em `/stats`:**
   - por série: `populatePages`, `renewalPages`, `resets`, `corrections`, `partial` e `storeReads`;
   - em `store`: leituras, escritas, tamanho do arquivo e do WAL;

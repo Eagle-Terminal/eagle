@@ -12,6 +12,8 @@ import { openHistoryStore } from './historyStore.mjs';
 
 const env = process.env;
 const fail = message => { console.error(message); process.exit(1); };
+// node:sqlite and the measurements of this pilot: Node 24, as in package.json.
+if (Number(process.versions.node.split('.')[0]) !== 24) fail(`The history service requires Node 24 (running ${process.versions.node})`);
 if (!env.ALPACA_API_KEY_ID || !env.ALPACA_API_SECRET) fail('The history service requires Alpaca credentials in its environment');
 if (!env.EAGLE_HISTORY_TOKEN || env.EAGLE_HISTORY_TOKEN.length < 32) fail('EAGLE_HISTORY_TOKEN must have at least 32 characters');
 const availableAfterMinutes = Number(env.EAGLE_HISTORY_AVAILABLE_AFTER_MINUTES ?? 30);

@@ -265,7 +265,10 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
     const totals = { pages: 0, upstreamMs: 0, storeMs: 0, populatePages: 0, renewalPages: 0 };
     const timed = (field, work) => { const t = performance.now(); try { return work(); } finally { totals[field] += performance.now() - t; } };
     for (let attempt = 1; ; attempt++) {
+      // Another load may drop the series while this one waits for Alpaca: its bars would then mix two adjustments.
+      const revision = db.revision(key);
       const parts = []; // Newest stretch first.
+      let restart = false;
       let need = wanted, upper = top, reachedStart = false, reset = false;
       while (need > 0 && upper > floor) {
         const stored = timed('storeMs', () => db.read(key, upper, after, need));
@@ -278,13 +281,15 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
           continue;
         }
         // A missing stretch [low, upper): down to the stored stretch below it, or to the floor.
-        const { above, below, overlapBelow, overlapAbove } = timed('storeMs', () => {
+        // The stored stretch above is checked whenever it starts where the missing one ends, as when the browser asks
+        // for the bars before the oldest one it holds.
+        const { below, overlapBelow, overlapAbove } = timed('storeMs', () => {
           const below = db.below(key, upper);
-          const above = parts.length ? upper : undefined;
+          const above = db.above(key, upper);
           return {
-            above, below: below && below.end > floor ? below : undefined,
+            below: below && below.end > floor ? below : undefined,
             overlapBelow: below && below.end > floor ? db.edge(key, Math.max(below.start, floor), below.end, settings.overlapBars) : [],
-            overlapAbove: above === undefined ? [] : db.edge(key, upper, top, settings.overlapBars, true),
+            overlapAbove: above?.start === upper ? db.edge(key, upper, above.end, settings.overlapBars, true) : [],
           };
         });
         const low = below ? below.end : floor;
@@ -310,14 +315,20 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
           totals.upstreamMs += performance.now() - startedAt;
         }
         totals.pages += result.pages;
+        if (db.revision(key) !== revision) {
+          if (attempt > 3) throw new Error('Chart history adjustment keeps changing');
+          restart = true;
+          break;
+        }
         const fetched = result.bars;
         // The overlap: stored bars must come back with the same prices, or the adjustment changed.
         const check = [...overlapBelow, ...overlapAbove];
         const byTime = new Map(fetched.map(bar => [bar.time, bar]));
         const seen = check.filter(bar => byTime.has(bar.time) || bar.time >= fetched[0]?.time);
         if (seen.some(bar => !byTime.has(bar.time) || !sameAdjustment(bar, byTime.get(bar.time)))) {
-          if (attempt > 1) throw new Error('Chart history adjustment keeps changing');
+          if (attempt > 3) throw new Error('Chart history adjustment keeps changing');
           timed('storeMs', () => db.reset(key));
+          forget(key);
           count.resets++;
           log(`Chart history ${symbol} ${interval}: prices changed in the stored overlap; the series is loaded again`);
           reset = true;
@@ -338,9 +349,9 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
         reachedStart = result.reachedStart;
         break;
       }
-      if (reset) continue;
+      if (reset || restart) continue;
       const bars = parts.reverse().flat();
-      return { bars, reachedStart, coveredUntil: top, complete: bars.length > 0 && bars.at(-1).time >= expectedNewest, ...totals };
+      return { bars, reachedStart, coveredUntil: top, complete: bars.length > 0 && bars.at(-1).time >= expectedNewest, revision, ...totals };
     }
   }
 
@@ -358,6 +369,14 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
       if (head && !result.bars.length) throw new Error('Missing chart history');
       return result;
     });
+  }
+
+  // Drops a cached series whose stored bars were dropped for a new adjustment.
+  function forget(key) {
+    const entry = cache.get(key);
+    if (!entry) return;
+    cache.delete(key);
+    cacheBytes -= entry.bytes;
   }
 
   function store(key, entry) {
@@ -391,7 +410,8 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
       const reload = sameSession && tally.attempts >= settings.maxIncompleteAttempts;
       // Failed loads leave no series, so only incomplete loads of the same session use up attempts.
       const attempts = outdated ? 1 : reload ? tally.attempts : sameSession ? tally.attempts + 1 : 1;
-      const json = JSON.stringify({ symbol, interval, session: session.date, complete: result.complete, reachedStart: result.reachedStart, bars: result.bars });
+      const json = JSON.stringify({ symbol, interval, session: session.date, complete: result.complete, reachedStart: result.reachedStart,
+        revision: result.revision, bars: result.bars });
       const loadedAt = now();
       const entry = {
         key, symbol, interval, session: session.date, complete: result.complete, json, bytes: Buffer.byteLength(json),
@@ -427,7 +447,8 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
     const head = settings.store?.head(key, initialBars(interval));
     if (!head?.bars.length) return undefined;
     const info = settings.store.info(key);
-    const json = JSON.stringify({ symbol, interval, session: info?.session, complete: !!info?.complete, reachedStart: head.span.start <= HISTORY_FLOOR, bars: head.bars });
+    const json = JSON.stringify({ symbol, interval, session: info?.session, complete: !!info?.complete, reachedStart: head.span.start <= HISTORY_FLOOR,
+      revision: info?.resets ?? 0, bars: head.bars });
     return { key, symbol, interval, session: info?.session, complete: !!info?.complete, json, bytes: Buffer.byteLength(json), bars: head.bars.length,
       pages: 0, reachedStart: head.span.start <= HISTORY_FLOOR, upstreamMs: 0, loadedAt: now(), lastAccess: now(), retryAt: now(), attempts: 0 };
   }
@@ -492,7 +513,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
       request = limit(() => load({ key, symbol, interval, session, at, before, after, wanted, count })).then(result => {
         count.rangeBars += result.bars.length;
         const json = JSON.stringify({ symbol, interval, session: session.date, before, after, coveredUntil: result.coveredUntil,
-          reachedStart: result.reachedStart, bars: result.bars });
+          reachedStart: result.reachedStart, revision: result.revision, bars: result.bars });
         return { session: session.date, complete: true, attempts: 0, json, bars: result.bars.length, pages: result.pages,
           upstreamMs: result.upstreamMs, storeMs: result.storeMs };
       }, error => {

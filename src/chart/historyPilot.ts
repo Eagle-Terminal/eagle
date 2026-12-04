@@ -28,7 +28,8 @@ const MAX_REQUEST_BARS = 5000; // MAX_RANGE_BARS of the service
 const PREFETCH = { '1D': { threshold: 60, reserve: 160 }, '1h': { threshold: 45, reserve: 120 } } as const;
 let maxSeries = DEFAULT_MAX_SERIES;
 let maxBars = DEFAULT_MAX_BARS;
-type CachedSeries = { expiresAt: number; segments: Segment[]; answered: Set<string> };
+// `revision`: the service's adjustment revision of the bars held (when it stores history); bars of two revisions never meet.
+type CachedSeries = { expiresAt: number; segments: Segment[]; answered: Set<string>; revision?: number };
 // From the least to the most recently used. `expiresAt` applies to the head; older stretches belong to closed sessions.
 const series = new Map<SeriesKey, CachedSeries>();
 const inFlight = new Map<string, Promise<void>>();
@@ -37,6 +38,7 @@ const listeners = new Map<SeriesKey, Map<() => void, () => HistoryNeed | undefin
 let fetches = 0;
 let evictions = 0;
 let receivedBars = 0;
+let revisionResets = 0;
 // Requests of this page, newest last: for the measurements of what was fetched and what came from the cache.
 const log: { series: string; request: string; received: number; ms: number }[] = [];
 export const emptyBars: Bar[] = [];
@@ -188,9 +190,14 @@ function load(key: SeriesKey, request: 'head' | RangeRequest): Promise<void> {
   const startedAt = performance.now();
   const promise = fetch('/api/chart-history?' + params, { signal: AbortSignal.timeout(20_000) }).then(async response => {
     if (!response.ok) throw new Error('Chart history unavailable');
-    const body: { bars: Bar[]; reachedStart?: boolean; coveredUntil?: number; after?: number } = await response.json();
-    const { bars } = body;
-    const current = series.get(key);
+    const body: { bars: Bar[]; reachedStart?: boolean; coveredUntil?: number; after?: number; revision?: number } = await response.json();
+    const { bars, revision } = body;
+    let current = series.get(key);
+    // A new split adjustment: everything held of the series goes, and the charts ask again for what they show.
+    if (current && revision !== undefined && current.revision !== undefined && current.revision !== revision) {
+      current = undefined;
+      revisionResets++;
+    }
     const segments = current?.segments ?? [];
     const segment: Segment = request === 'head' ?
       { from: body.reachedStart ? -Infinity : bars[0]?.time ?? Infinity, to: Infinity, bars } :
@@ -207,7 +214,7 @@ function load(key: SeriesKey, request: 'head' | RangeRequest): Promise<void> {
     log.push({ series: key, request: request === 'head' ? 'head' : `before ${request.before}${request.after ? ' after ' + request.after : ''} bars ${request.bars}`,
       received: bars.length, ms: Math.round(performance.now() - startedAt) });
     if (log.length > 200) log.shift();
-    remember(key, { expiresAt, segments: next, answered });
+    remember(key, { expiresAt, segments: next, answered, revision: revision ?? current?.revision });
     evict();
     listeners.get(key)?.forEach((_, listener) => listener());
   }).finally(() => inFlight.delete(pendingId));
@@ -344,7 +351,7 @@ export function useChartRange(symbol?: HistorySymbol, interval?: HistoryInterval
 export function historyCacheStats() {
   const segments = [...series.values()].flatMap(item => item.segments);
   return {
-    series: series.size, maxSeries, maxBars, fetches, evictions, receivedBars,
+    series: series.size, maxSeries, maxBars, fetches, evictions, receivedBars, revisionResets,
     inUse: [...series.keys()].filter(key => listeners.get(key)?.size).length,
     bars: segments.reduce((sum, item) => sum + item.bars.length, 0), keys: [...series.keys()],
     segments: Object.fromEntries([...series].map(([key, item]) => [key, item.segments.map(segment =>
@@ -363,6 +370,7 @@ export function configureHistoryCache({ maxSeries: limit = DEFAULT_MAX_SERIES, m
     fetches = 0;
     evictions = 0;
     receivedBars = 0;
+    revisionResets = 0;
   }
   evict();
 }
