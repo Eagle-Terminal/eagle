@@ -262,6 +262,9 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
     const sessionTop = rangeTop(session.date, at, LATEST_RANGE_TIME);
     const floor = after === undefined ? HISTORY_FLOOR : after + 1;
     const expectedNewest = exchangeChartTime(Math.floor(expectedNewestBar(interval, session.date) / 1000));
+    // End of the session's day in chart time. Until midnight ET the session top follows the clock (the SIP delay), so a
+    // stretch covered only to it would look incomplete to every later request.
+    const dayEnd = Date.parse(addDays(session.date, 1) + 'T00:00:00Z') / 1000;
     const totals = { pages: 0, upstreamMs: 0, storeMs: 0, populatePages: 0, renewalPages: 0 };
     const timed = (field, work) => { const t = performance.now(); try { return work(); } finally { totals[field] += performance.now() - t; } };
     for (let attempt = 1; ; attempt++) {
@@ -337,10 +340,13 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
         const corrected = seen.filter(bar => bar.volume !== byTime.get(bar.time).volume).length;
         count.corrections += corrected;
         // The fetched window is complete down to its oldest bar, or to its floor when Alpaca had no older bar in it.
-        // At the closed session, an incomplete series is stored only up to its newest bar so it is asked for again.
+        // At the closed session, a series holding the session's last expected bar is covered to the end of that day,
+        // while Alpaca is still asked only up to the SIP delay; without that bar it is stored only up to its newest bar
+        // so it is asked for again.
         const newest = fetched.at(-1)?.time;
         const coverStart = result.reachedStart ? fetchLow : fetched[0].time;
-        const coverEnd = upper === sessionTop && !(newest >= expectedNewest) ? (newest === undefined ? coverStart : newest + 1) : fetchHigh;
+        const atTop = upper === sessionTop;
+        const coverEnd = !atTop ? fetchHigh : newest >= expectedNewest ? Math.max(fetchHigh, dayEnd) : newest === undefined ? coverStart : newest + 1;
         timed('storeMs', () => db.write(key, fetched, coverStart, coverEnd, upper === sessionTop ? { date: session.date, complete: newest >= expectedNewest } : undefined));
         const served = fetched.filter(bar => bar.time >= low && bar.time < upper).slice(-need);
         if (served.length) { parts.push(served); need -= served.length; }

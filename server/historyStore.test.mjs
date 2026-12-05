@@ -238,6 +238,72 @@ describe('history store', () => {
     store.close();
   });
 
+  it('covers a renewed session to the end of its day while the clock runs from 20:30 to past midnight ET', async () => {
+    const path = newPath();
+    const clock = { t: et('2026-12-03', '21:00') };
+    const alpaca = dailyAlpaca({ published: '2026-12-03' });
+    let store = openHistoryStore(path);
+    let pilot = pilotWith(alpaca, clock, store);
+    await pilot.get('AAPL', '1D');
+    // The 2026-12-04 session becomes eligible at 20:30 ET; Alpaca already holds its bar.
+    clock.t = et('2026-12-04', '20:31');
+    alpaca.state.published = '2026-12-04';
+    const renewed = body(await pilot.get('AAPL', '1D'));
+    assert.deepEqual([renewed.session, renewed.bars.at(-1).time], ['2026-12-04', wallTime('2026-12-04')]);
+    const calls = alpaca.calls.length;
+    const sinceEnd = alpaca.calls.at(-1).searchParams.get('end');
+    assert.ok(Date.parse(sinceEnd) <= clock.t - 16 * 60_000, 'Alpaca is still asked at least 16 minutes in the past');
+    const newest = { before: 4_102_444_799, bars: 5 };
+    const nextDay = { before: wallTime('2026-12-05'), bars: 5 };
+    for (const time of ['20:32', '20:47', '21:30', '23:15', '23:59']) {
+      clock.t = et('2026-12-04', time);
+      for (const query of [newest, nextDay]) {
+        const range = body(await pilot.range('AAPL', '1D', query));
+        assert.equal(range.bars.at(-1).time, wallTime('2026-12-04'), time);
+      }
+      assert.equal(alpaca.calls.length, calls, `no Alpaca call for the stored session at ${time} ET`);
+    }
+    store.close();
+    // Reopened before midnight, then after it: the newest stretch still comes from the file.
+    for (const [date, time] of [['2026-12-04', '23:30'], ['2026-12-05', '01:00']]) {
+      clock.t = et(date, time);
+      store = openHistoryStore(path);
+      pilot = pilotWith(alpaca, clock, store);
+      assert.equal(body(await pilot.get('AAPL', '1D')).bars.at(-1).time, wallTime('2026-12-04'));
+      assert.equal(body(await pilot.range('AAPL', '1D', newest)).bars.at(-1).time, wallTime('2026-12-04'));
+      assert.equal(alpaca.calls.length, calls, `no Alpaca call after reopening at ${date} ${time} ET`);
+      store.close();
+    }
+  });
+
+  it('keeps a session whose last bar is missing eligible for new attempts until the bar arrives', async () => {
+    const clock = { t: et('2026-12-03', '21:00') };
+    const alpaca = dailyAlpaca({ published: '2026-12-03' });
+    const store = openHistoryStore(newPath());
+    const pilot = pilotWith(alpaca, clock, store);
+    await pilot.get('MSFT', '1D');
+    clock.t = et('2026-12-04', '20:31'); // The 2026-12-04 bar is late.
+    const first = body(await pilot.get('MSFT', '1D'));
+    assert.deepEqual([first.complete, first.bars.at(-1).time], [false, wallTime('2026-12-03')]);
+    const key = seriesKey('MSFT', '1D');
+    assert.ok(store.spans(key).at(-1).end < wallTime('2026-12-05'), 'not covered to the end of the day');
+    // Ranges at the top keep asking Alpaca while the bar is missing.
+    let calls = alpaca.calls.length;
+    clock.t = et('2026-12-04', '20:40');
+    await pilot.range('MSFT', '1D', { before: 4_102_444_799, bars: 5 });
+    assert.equal(alpaca.calls.length, calls + 1, 'still missing: asked again');
+    // The cached incomplete head is retried after 15 minutes and completes once Alpaca publishes the bar.
+    alpaca.state.published = '2026-12-04';
+    clock.t = et('2026-12-04', '20:47');
+    const retried = body(await pilot.get('MSFT', '1D'));
+    assert.deepEqual([retried.complete, retried.bars.at(-1).time], [true, wallTime('2026-12-04')]);
+    calls = alpaca.calls.length;
+    clock.t = et('2026-12-04', '22:00');
+    await pilot.range('MSFT', '1D', { before: 4_102_444_799, bars: 5 });
+    assert.equal(alpaca.calls.length, calls, 'complete: no further call');
+    store.close();
+  });
+
   it('stores an incomplete newest session only up to its newest bar', async () => {
     const clock = { t: et('2026-12-03', '21:00') };
     const alpaca = dailyAlpaca({ published: '2026-12-02' }); // The 2026-12-03 bar is late.
