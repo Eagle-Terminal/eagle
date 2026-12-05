@@ -1,6 +1,10 @@
 # Serviço de histórico do piloto
 
-Serviço Node separado que entrega o histórico fechado de 17 ativos nos intervalos 1D e 1h a partir das barras SIP da Alpaca, carregando cada série (ativo e intervalo) sob demanda. Ativos: AAPL, MSFT, NVDA, AMZN, GOOGL, META, TSLA, AVGO, JPM, V, LLY, XOM, COST, NFLX, AMD, SPY e QQQ, definidos em `src/chart/historyUniverse.ts` e compartilhados com o gráfico.
+Serviço Node separado que entrega o histórico fechado de 1.999 ativos a partir das barras SIP da Alpaca, carregando cada série (ativo e intervalo) sob demanda. O universo fica em `src/chart/historyUniverse.ts` e é compartilhado com o gráfico:
+
+- **1D e 1h:** os 17 ativos do piloto (AAPL, MSFT, NVDA, AMZN, GOOGL, META, TSLA, AVGO, JPM, V, LLY, XOM, COST, NFLX, AMD, SPY e QQQ).
+- **Só 1D:** os 1.996 ativos do cruzamento do Deep Price.xlsx (SCREENER UNIVERSE e SECTORS) com o catálogo da Alpaca de 04/12/2026, ativos e negociáveis, com o símbolo da Alpaca (BRK.A, não BRK-A). GOOGL, SPY e QQQ estão fora do cruzamento e entram pelo piloto. A lista é gerada em `src/chart/historyCatalog.ts` por `node scripts/history-catalog.mjs <alpaca-cobertura-screener-universe.csv> <alpaca-cobertura-sectors.csv>`.
+- Nada carrega o universo inteiro: cada série é buscada quando um gráfico a pede.
 
 - `historyPilot.mjs`: calendário de sessões fechadas, cache por série, carga compartilhada, descarte e contadores.
 - `historyRoute.mjs`: validação e resposta de `/api/chart-history`, usada pelo serviço e pelo modo local do Vite.
@@ -18,7 +22,7 @@ Serviço Node separado que entrega o histórico fechado de 17 ativos nos interva
 - Um pedido feito depois da virada da sessão nunca se junta a uma carga da sessão anterior ainda em andamento: ele inicia a carga da sessão nova. Se a carga antiga terminar depois, ela só responde a quem a pediu e não substitui a série mais nova no cache.
 - **Quantidade provisória de velas** (`HISTORY_INITIAL_BARS`): 750 no 1D (cerca de dois anos mais 200 de aquecimento) e 380 no 1h (cerca de dez sessões com pré e pós-mercado mais 200 de aquecimento). A consulta pede as velas mais recentes primeiro (`sort=desc`), até completar a quantidade. Numa próxima rodada, a faixa visível ou o zoom salvo e os indicadores ativos definem a quantidade (`docs/requirements.md`).
 - **Limite de memória:** 24 MiB de séries serializadas (`EAGLE_HISTORY_CACHE_MB`). Ao passar do limite, saem primeiro as séries de uma sessão anterior e depois as menos usadas recentemente. Uma série em carga nunca sai, e a recém-carregada fica mesmo que sozinha passe do limite. O descarte remove a série inteira.
-- **Concorrência:** no máximo 4 cargas na Alpaca ao mesmo tempo (`EAGLE_HISTORY_MAX_LOADS`); as demais esperam a vez.
+- **Concorrência:** no máximo 4 consultas à Alpaca ao mesmo tempo (`EAGLE_HISTORY_MAX_LOADS`); as demais esperam a vez, por ordem de chegada. Só as consultas à Alpaca ocupam vaga: o que já está no SQLite ou no cache responde mesmo com a fila cheia. Com o SQLite, um pedido que encontra uma busca em andamento na mesma série espera por ela e relê o banco, em vez de consultar a Alpaca de novo; as buscas de uma série correm uma de cada vez. `/stats` mostra a fila em `alpaca` (`running`, `waiting`, `peakRunning`, `peakWaiting`) e as esperas por série em `sharedFetches`; o `Server-Timing` traz `queue` com o tempo de espera.
 - A série cobre até a última sessão da NYSE considerada fechada, segundo o calendário de `src/dashboard/marketSessions.ts`, que já inclui feriados e pregões reduzidos.
 - **Política do piloto: uma sessão é considerada fechada às 20:30 ET.** Isso equivale ao fim do pós-mercado (20:00 ET) mais 30 min de margem. Num pregão reduzido, o pós-mercado termina às 17:00 ET e a sessão fecha às 17:30 ET. A margem é uma hipótese ainda não medida na Alpaca e pode ser ajustada em `EAGLE_HISTORY_AVAILABLE_AFTER_MINUTES`.
 - A série é reutilizada até a próxima sessão ser considerada fechada e só é renovada quando volta a ser pedida, recarregada inteira. Em fim de semana e feriado não há chamadas.

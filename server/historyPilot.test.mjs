@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import { addDays, availableAt, closedSession, createHistoryPilot, newYork, newYorkInstant, seriesKey } from './historyPilot.mjs';
 import { historyResponse } from './historyRoute.mjs';
 import { usRegularClose } from '../src/dashboard/marketSessions.ts';
+import { HISTORY_SYMBOLS } from '../src/chart/historyUniverse.ts';
 
 const MINUTE = 60_000;
 const et = (date, clock) => { const [h, m] = clock.split(':').map(Number); return newYorkInstant(date, h * 60 + m); };
@@ -493,7 +494,19 @@ describe('history pilot', () => {
     const { pilot } = pilotAt(et('2026-12-03', '17:00'), fakeAlpaca());
     await assert.rejects(pilot.get('BRK.B', '1D'), /Unsupported symbol/);
     await assert.rejects(pilot.get('AAPL', '5m'), /Unsupported interval/);
+    await assert.rejects(pilot.get('MU', '1h'), /Unsupported interval/);
+    await assert.rejects(pilot.range('JNJ', '1h', { before: 1_600_000_000, bars: 10 }), /Unsupported interval/);
     assert.deepEqual(pilot.stats().series, {});
+  });
+
+  it('serves the catalog in 1D under its Alpaca symbols', async () => {
+    assert.equal(HISTORY_SYMBOLS.length, 1999, 'the Deep Price × Alpaca catalog and the pilot assets');
+    const alpaca = fakeAlpaca();
+    const { pilot } = pilotAt(et('2026-12-03', '17:00'), alpaca);
+    const result = await historyResponse(pilot, new URLSearchParams('symbol=BRK.A&interval=1D'));
+    assert.equal(result.status, 200);
+    const query = new URL(alpaca.calls[0]).searchParams;
+    assert.deepEqual([query.get('symbols'), query.get('timeframe')], ['BRK.A', '1Day']);
   });
 });
 
@@ -581,6 +594,9 @@ describe('history route', () => {
       ['interval=1D', 400, 'Unsupported symbol'],
       ['symbol=aapl&interval=1D', 400, 'Unsupported symbol'],
       ['symbol=AAPL&interval=1m', 400, 'Unsupported interval'],
+      ['symbol=BRK-A&interval=1D', 400, 'Unsupported symbol'],
+      ['symbol=MU&interval=1h', 400, 'Unsupported interval'],
+      ['symbol=CAT&interval=1h&before=1600000000&bars=10', 400, 'Unsupported interval'],
       ['symbol=AAPL&interval=1D&bars=2000', 400, 'Invalid range'],
       ['symbol=AAPL&interval=1D&before=1600000000', 400, 'Invalid range'],
       ['symbol=AAPL&interval=1D&before=1600000000&bars=0', 400, 'Invalid range'],

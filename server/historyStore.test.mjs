@@ -333,3 +333,111 @@ describe('history store', () => {
     store.close();
   });
 });
+
+describe('Alpaca queue over the catalog', () => {
+  const COLD = ['MU', 'INTC', 'ORCL', 'PLTR', 'WMT', 'UNH', 'CAT', 'JNJ', 'BRK.A', 'ABNB', 'ADBE', 'AMAT', 'BA', 'CRM', 'DIS', 'KO'];
+  const pilotAt = (alpaca, clock, store, options = {}) =>
+    createHistoryPilot({ headers: {}, fetch: alpaca.fetch, now: () => clock.t, store, initialBars: { '1D': 300 }, ...options });
+
+  it('keeps four Alpaca requests at once for 16 cold series, shares duplicates and serves stored ranges meanwhile', async () => {
+    const path = newPath();
+    const clock = { t: et('2026-12-03', '21:00') };
+    const alpaca = dailyAlpaca({ delayMs: 40 });
+    let store = openHistoryStore(path);
+    let pilot = pilotAt(alpaca, clock, store);
+    const stored = { before: wallTime('2024-01-02'), bars: 100 };
+    await pilot.range('AAPL', '1D', stored);
+    const before = alpaca.calls.length;
+    alpaca.gauge.peak = 0;
+
+    const done = new Set();
+    const heads = COLD.map(symbol => pilot.get(symbol, '1D').then(result => { done.add(symbol); return result; }));
+    // Duplicates: the same series again, and a newest range of a series whose head is being fetched.
+    const again = pilot.get('MU', '1D');
+    const top = pilot.range('KO', '1D', { before: 4_102_444_799, bars: 5 });
+    const queued = pilot.stats().alpaca;
+    assert.deepEqual([queued.running, queued.waiting], [4, 12], 'four requests at once, the rest waits');
+    const startedAt = performance.now();
+    const fromStore = await pilot.range('AAPL', '1D', stored);
+    const storedMs = performance.now() - startedAt;
+    assert.ok(done.size < 4, `the stored range was served before the first wave finished (${done.size} done)`);
+    assert.equal(fromStore.entry.pages, 0);
+
+    const results = await Promise.all([...heads, again, top]);
+    assert.equal(alpaca.calls.length - before, 16, 'one Alpaca request per cold series');
+    assert.equal(alpaca.gauge.peak, 4);
+    const after = pilot.stats();
+    assert.deepEqual([after.alpaca.running, after.alpaca.waiting, after.alpaca.peakRunning, after.alpaca.peakWaiting], [0, 0, 4, 12]);
+    assert.equal(results.at(-2).state, 'joined');
+    assert.equal(body(results.at(-1)).bars.length, 5);
+    assert.equal(after.series[seriesKey('KO', '1D')].sharedFetches, 1, 'the range waited for the head and read the store');
+    assert.ok(results.every(result => body(result).bars.length > 0));
+    assert.ok(storedMs < 40, `stored range in ${storedMs.toFixed(1)} ms`);
+
+    // Reopened: the stored series and ranges come from the file.
+    store.close();
+    store = openHistoryStore(path);
+    pilot = pilotAt(alpaca, clock, store);
+    const calls = alpaca.calls.length;
+    await Promise.all(COLD.map(symbol => pilot.get(symbol, '1D')));
+    await Promise.all(COLD.map(symbol => pilot.range(symbol, '1D', { before: 4_102_444_799, bars: 200 })));
+    await pilot.range('AAPL', '1D', stored);
+    assert.equal(alpaca.calls.length, calls, 'no Alpaca request for stored bars after reopening');
+    // An older range than any stored bar: one request for that stretch only.
+    const oldest = body(await pilot.get('MU', '1D')).bars[0].time;
+    const older = body(await pilot.range('MU', '1D', { before: oldest, bars: 250 }));
+    assert.equal(alpaca.calls.length, calls + 1);
+    assert.equal(older.bars.length, 250);
+    assert.ok(older.bars.at(-1).time < oldest);
+    store.close();
+  });
+
+  it('restarts a request that waited for a fetch which dropped the series for a new split adjustment', async () => {
+    const clock = { t: et('2026-12-03', '21:00') };
+    const alpaca = dailyAlpaca({ delayMs: 20, split: { date: '2024-06-03', factor: 2 } });
+    const store = openHistoryStore(newPath());
+    const pilot = pilotAt(alpaca, clock, store);
+    await pilot.range('AAPL', '1D', { before: wallTime('2024-01-02'), bars: 100 });
+    alpaca.state.split.on = true;
+    // The first request fetches the stretch above the stored bars: its overlap shows new prices and drops the series.
+    // The second waits for that fetch and then finds its bars in the store, already of the new adjustment.
+    const [first, second] = (await Promise.all([
+      pilot.range('AAPL', '1D', { before: wallTime('2024-03-01'), bars: 60 }),
+      pilot.range('AAPL', '1D', { before: wallTime('2024-02-15'), bars: 20 }),
+    ])).map(body);
+    const key = seriesKey('AAPL', '1D');
+    assert.equal(store.revision(key), 1);
+    assert.deepEqual([first.revision, second.revision], [1, 1], 'never the bars of the new adjustment under the old revision');
+    assert.ok(pilot.stats().series[key].sharedFetches > 0);
+    store.close();
+  });
+
+  it('recovers the queue after provider failures', async () => {
+    const clock = { t: et('2026-12-03', '21:00') };
+    const alpaca = dailyAlpaca({ delayMs: 20, failSymbols: ['MU', 'ORCL', 'CAT'] });
+    const store = openHistoryStore(newPath());
+    const pilot = pilotAt(alpaca, clock, store);
+    const symbols = COLD.slice(0, 8);
+    const first = await Promise.allSettled(symbols.map(symbol => pilot.get(symbol, '1D')));
+    assert.deepEqual(first.map(result => result.status === 'fulfilled'), symbols.map(symbol => !['MU', 'ORCL', 'CAT'].includes(symbol)));
+    let queue = pilot.stats().alpaca;
+    assert.deepEqual([queue.running, queue.waiting, queue.peakRunning], [0, 0, 4], 'failed requests give their place back');
+    // While backing off, a failed series is not asked again; afterwards it loads.
+    const calls = alpaca.calls.length;
+    await assert.rejects(pilot.get('MU', '1D'));
+    assert.equal(alpaca.calls.length, calls);
+    alpaca.state.failSymbols = [];
+    clock.t += 31_000;
+    const retried = await Promise.all(['MU', 'ORCL', 'CAT'].map(symbol => pilot.get(symbol, '1D')));
+    assert.ok(retried.every(result => result.state === 'miss' && body(result).bars.length === 300));
+    assert.equal(alpaca.calls.length, calls + 3);
+    // A failed range reports the failure and leaves the queue free.
+    alpaca.state.fail = true;
+    await assert.rejects(pilot.range('JNJ', '1D', { before: wallTime('2020-01-02'), bars: 50 }));
+    queue = pilot.stats().alpaca;
+    assert.deepEqual([queue.running, queue.waiting], [0, 0]);
+    alpaca.state.fail = false;
+    assert.equal(body(await pilot.range('JNJ', '1D', { before: wallTime('2020-01-02'), bars: 50 })).bars.length, 50);
+    store.close();
+  });
+});

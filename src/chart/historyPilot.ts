@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Bar } from './demoBars.ts';
 import type { HistoryNeed } from './chartView.ts';
-import { HISTORY_INITIAL_BARS, HISTORY_INTERVALS, HISTORY_SYMBOLS } from './historyUniverse.ts';
+import { HISTORY_INITIAL_BARS, HISTORY_SYMBOLS, historyIntervalsFor, isHistorySeries, isHistorySymbol } from './historyUniverse.ts';
+import type { HistoryInterval } from './historyUniverse.ts';
 
 export const historyPilot = import.meta.env?.EAGLE_HISTORY_PILOT === true;
 export const historySymbols = HISTORY_SYMBOLS;
-export const historyIntervals = HISTORY_INTERVALS;
-export type HistorySymbol = typeof historySymbols[number];
-export type HistoryInterval = typeof historyIntervals[number];
+export { historyIntervalsFor, isHistorySeries, isHistorySymbol };
+/** A symbol of the history universe (HISTORY_SYMBOLS); about two thousand, so it is not a union of literals. */
+export type HistorySymbol = string;
+export type { HistoryInterval };
 type SeriesKey = `${HistorySymbol}|${HistoryInterval}`;
 
 /**
@@ -19,8 +21,8 @@ export type Segment = { from: number; to: number; bars: Bar[] };
 export type RangeRequest = { before: number; bars: number; after?: number };
 export type HistoryPlan = { segment?: Segment; request?: 'head' | RangeRequest; limited: boolean };
 
-// Series kept in the browser: the whole pilot universe (17 symbols in 1D and 1h), measured against 24 on 03/12/2026.
-// Past it, the least recently used series go first; a series shown by a mounted chart is never removed.
+// Series kept in the browser: the 17 pilot assets in 1D and 1h, measured against 24 on 03/12/2026; with the catalog,
+// any 34 series. Past it, the least recently used series go first; a series shown by a mounted chart is never removed.
 const DEFAULT_MAX_SERIES = 34;
 const DEFAULT_MAX_BARS = 25_000;
 const MAX_ANSWERED_RANGES = 64;

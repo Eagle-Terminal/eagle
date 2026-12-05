@@ -20,7 +20,7 @@ import type { Shortcut } from './ChartMenus.tsx';
 import { LIGHT_THEME_COLORS, toolDefaults, type Chart, type Badge, type ChartColors, type CrosshairStyle, type Drawing, type DrawingStyle, type GridMode, type IndicatorLabelMode, type LineStyle, type Pane, type PriceLine, type Series, type ToolId } from './engine/index.ts';
 import { ChartView } from './engine/react/ChartView.tsx';
 import { barsForTimeframe, demoBars, displayChartTime, extendedSessionBands } from './demoBars.ts';
-import { coversStudyWindow, emptyBars, historyIntervals, historyPilot, historySymbols, useChartHistory, useChartRange, useHistorySeries } from './historyPilot.ts';
+import { coversStudyWindow, emptyBars, historyIntervalsFor, historyPilot, historySymbols, isHistorySeries, isHistorySymbol, useChartHistory, useChartRange, useHistorySeries } from './historyPilot.ts';
 import { anchorView, captureView, indicatorWarmup, keepAnchor, restoreView, viewNeed } from './chartView.ts';
 import type { ChartViews, SavedChartView } from './chartView.ts';
 import type { HistoryInterval, HistorySymbol } from './historyPilot.ts';
@@ -299,12 +299,11 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
       } else series.applyOptions(options);
       series.setData(data);
     }
-    const benchmarkSymbol = (symbol: string) => historySymbols.find(item => item === symbol);
     const activeRs = new Set(indicators.filter(item => {
       if (!item.rs) return false;
       if (!historyPilot) return true;
-      const ticker = benchmarkSymbol(item.rs.benchmark);
-      return !!ticker && !!benchmarks?.[ticker];
+      const ticker = item.rs.benchmark;
+      return isHistorySymbol(ticker) && !!benchmarks?.[ticker];
     }).map(item => item.id));
     for (const [id, existing] of current.relativeStrength) {
       if (activeRs.has(id)) continue;
@@ -321,8 +320,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
           first: pane.addSeries('line', { lastValueBadge: true }), second: pane.addSeries('line', { lastValueBadge: true }) };
         current.relativeStrength.set(id, study);
       }
-      const ticker = benchmarkSymbol(rs.benchmark);
-      const benchmark = historyPilot ? (ticker ? benchmarks?.[ticker] ?? emptyBars : emptyBars) :
+      const benchmark = historyPilot ? (isHistorySymbol(rs.benchmark) ? benchmarks?.[rs.benchmark] ?? emptyBars : emptyBars) :
         barsForTimeframe(demoBars(rs.benchmark), timeframe, extended);
       updateRsSeries(study, rs, bars, benchmark, color, width);
       const offset = Math.min(0.35, (rs.offset ?? 30) / Math.max(100, chart.el.clientHeight * 0.2));
@@ -576,8 +574,10 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
   const [rangeSelection, setRangeSelection] = useState<{ id: string; first?: number }>();
   const toolbar = useRef<HTMLDivElement>(null);
   const capacity = useShortcutCapacity(toolbar);
-  const pilotSymbol = historyPilot ? historySymbols.find(item => item === symbol) : undefined;
-  const pilotInterval = pilotSymbol ? historyIntervals.find(item => item === settings.timeframe) : undefined;
+  const pilotSymbol = historyPilot && isHistorySymbol(symbol) ? symbol : undefined;
+  // The pilot assets have daily and hourly bars, the rest of the catalog daily bars only.
+  const symbolIntervals = historyIntervalsFor(pilotSymbol);
+  const pilotInterval = symbolIntervals.find(item => item === settings.timeframe);
   // The view: on a new symbol or interval the panel takes its saved view of that interval (a new symbol on the same
   // interval keeps the view on screen), or a template's, or the default. The user's zoom or scroll then replaces it.
   const seriesId = `${symbol ?? ''}|${settings.timeframe}`;
@@ -645,7 +645,7 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
   }, [demo, pilotInterval, bars, dailyCoverage, studyDaily.bars, need.end]);
   // Relative-strength benchmarks are series of their own, loaded on the chart's interval.
   const benchmarkSymbols = pilotInterval ? activeIndicators.flatMap(indicator =>
-    historySymbols.filter(ticker => ticker === indicator.rs?.benchmark)) : [];
+    isHistorySeries(indicator.rs?.benchmark, pilotInterval) ? [indicator.rs!.benchmark] : []) : [];
   const benchmarks = useHistorySeries(benchmarkSymbols, pilotInterval);
   const coveredBenchmarks = useMemo(() => Object.fromEntries(Object.entries(benchmarks.bars)
     .filter(([, benchmark]) => coversStudyWindow(bars, benchmark, need))), [benchmarks.bars, bars, need]);
@@ -894,16 +894,15 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
                   const timeframe = event.currentTarget.value as HistoryInterval;
                   void update(current => ({ ...current, timeframe }));
                 }}>
-                {!historyIntervals.some(value => value === settings.timeframe) &&
-                  <option value={settings.timeframe} disabled>{settings.timeframe}</option>}
-                {historyIntervals.map(interval => <option key={interval}>{interval}</option>)}
+                {!pilotInterval && <option value={settings.timeframe} disabled>{settings.timeframe}</option>}
+                {symbolIntervals.map(interval => <option key={interval}>{interval}</option>)}
               </select>
               <span className="chart-panel-source">{settings.timeframe === '1h' ? 'Alpaca SIP · all sessions' : 'Alpaca SIP'}</span>
             </> : undefined}
             open={(anchor, id) => toggle('indicator', anchor, id)} />
         </div>
         {historyPilot && !bars.length && <div className="chart-history-status">
-          <span role="status">{!pilotSymbol ? 'Choose one of the pilot symbols' : !pilotInterval ? 'Historical data is available for 1D and 1h' :
+          <span role="status">{!pilotSymbol ? 'Choose a symbol with history' : !pilotInterval ? `${pilotSymbol} history is available in ${symbolIntervals.join(' and ')}` :
             history.error ? 'Could not load historical bars' : 'Loading historical bars…'}</span>
           {history.error && <button type="button" onClick={() => {
             history.retry();

@@ -17,12 +17,25 @@ for (let day = '2016-01-04'; day <= '2026-12-31'; day = addDays(day, 1)) {
  * Daily Alpaca stand-in with prices that differ every day. `split` ({ date, factor }) adjusts every bar before `date`
  * once `split.on` is set: prices divided and volume multiplied, as Alpaca's split adjustment does. `published` is the
  * newest day it holds, `fail` answers HTTP 500, `volume` overrides the volume of one day ({ date, value }).
+ * `delayMs` holds every answer that long, `failSymbols` answers HTTP 500 for those symbols only; `active` and `peak`
+ * count the requests in flight now and at most.
  */
 export function dailyAlpaca(state = {}) {
   const calls = [];
+  const gauge = { active: 0, peak: 0 };
   async function fetch(url) {
     calls.push(url);
-    if (state.fail) return { ok: false, status: 500, json: async () => ({}) };
+    gauge.active++;
+    gauge.peak = Math.max(gauge.peak, gauge.active);
+    try {
+      if (state.delayMs) await new Promise(resolve => setTimeout(resolve, state.delayMs));
+      return answer(url);
+    } finally {
+      gauge.active--;
+    }
+  }
+  function answer(url) {
+    if (state.fail || state.failSymbols?.includes(url.searchParams.get('symbols'))) return { ok: false, status: 500, json: async () => ({}) };
     const p = url.searchParams;
     const start = Date.parse(p.get('start')), end = Date.parse(p.get('end'));
     const symbol = p.get('symbols');
@@ -42,6 +55,6 @@ export function dailyAlpaca(state = {}) {
     const next = offset + size < all.length ? String(offset + size) : null;
     return { ok: true, status: 200, json: async () => ({ bars: { [symbol]: all.slice(offset, offset + size) }, next_page_token: next }) };
   }
-  return { fetch, calls, state };
+  return { fetch, calls, state, gauge };
 }
 

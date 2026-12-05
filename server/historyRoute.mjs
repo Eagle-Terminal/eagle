@@ -18,6 +18,7 @@ export const HISTORY_HEADERS = [
   'X-Eagle-Alpaca-Requests', 'X-Eagle-Alpaca-Requests-Series', 'X-Eagle-Alpaca-Pages', 'Server-Timing',
 ];
 import { MAX_RANGE_BARS } from './historyPilot.mjs';
+import { isHistorySeries, isHistorySymbol } from '../src/chart/historyUniverse.ts';
 
 const RANGE = ['before', 'after', 'bars'];
 const LATEST_CHART_TIME = 4_102_444_800; // 2100-01-01
@@ -28,8 +29,8 @@ const json = (status, error) => ({ status, body: JSON.stringify({ error }), head
 export async function historyResponse(pilot, params) {
   const symbol = params.get('symbol');
   const interval = params.get('interval');
-  if (!pilot.symbols.includes(symbol)) return json(400, 'Unsupported symbol');
-  if (!pilot.intervals.includes(interval)) return json(400, 'Unsupported interval');
+  if (!isHistorySymbol(symbol)) return json(400, 'Unsupported symbol');
+  if (!isHistorySeries(symbol, interval)) return json(400, 'Unsupported interval');
   if (params.has('from') || params.has('to')) return json(400, 'Use before, bars and after for ranges');
   let query;
   if (RANGE.some(name => params.has(name))) {
@@ -47,6 +48,8 @@ export async function historyResponse(pilot, params) {
     const timing = [`cache;desc="${state}"`, `total;dur=${(performance.now() - startedAt).toFixed(1)}`];
     if (state === 'miss' || state === 'joined' || state === 'range') timing.push(`alpaca;dur=${entry.upstreamMs.toFixed(1)}`);
     if (state !== 'hit' && entry.storeMs !== undefined) timing.push(`sqlite;dur=${entry.storeMs.toFixed(2)}`);
+    // Time spent waiting for a place among the Alpaca requests, or for another request's fetch of the same series.
+    if (state !== 'hit' && entry.queueMs) timing.push(`queue;dur=${entry.queueMs.toFixed(1)}`);
     return {
       status: 200,
       body: entry.json,

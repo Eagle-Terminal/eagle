@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';
 import { act, useState } from 'react';
 import { configureHistoryCache, coversStudyWindow, historyCacheStats, historySymbols, mergeSegment, planHistory, useChartHistory, useChartRange } from './historyPilot.ts';
+import { HISTORY_PILOT_SYMBOLS } from './historyUniverse.ts';
 import type { HistoryNeed } from './chartView.ts';
 import type { HistoryInterval, HistorySymbol } from './historyPilot.ts';
 
 const bar = { time: 1, open: 10, high: 11, low: 9, close: 10.5, volume: 100 };
-const SWITCHES: readonly HistorySymbol[] = historySymbols;
+// The pilot assets, the only ones with 1h bars: every chart below may switch to any of them.
+const SWITCHES: readonly HistorySymbol[] = HISTORY_PILOT_SYMBOLS;
 
 function Chart({ name, symbol: initial, interval }: { name: string; symbol: HistorySymbol; interval: HistoryInterval }) {
   const [symbol, setSymbol] = useState(initial);
@@ -121,7 +123,8 @@ describe('chart history', () => {
     assert.equal(stats().evictions, 3);
   });
 
-  it('keeps the whole universe by default and draws every return from the browser', async () => {
+  it('keeps the pilot assets in 1D and 1h by default and draws every return from the browser', async () => {
+    assert.equal(historySymbols.length, 1999, 'the catalog and the pilot assets');
     const { calls } = service();
     assert.equal(historyCacheStats().maxSeries, 34);
     await render(<>
@@ -129,13 +132,13 @@ describe('chart history', () => {
       <Chart name="Chart B" symbol="AAPL" interval="1h" />
     </>);
     await settle();
-    for (const symbol of historySymbols.slice(1)) {
+    for (const symbol of SWITCHES.slice(1)) {
       await click(byLabel('Chart A ' + symbol));
       await click(byLabel('Chart B ' + symbol));
       await settle();
     }
     assert.deepEqual([historyCacheStats().series, historyCacheStats().evictions, calls.length], [34, 0, 34], 'one request per series');
-    for (const symbol of historySymbols) {
+    for (const symbol of SWITCHES) {
       await click(byLabel('Chart A ' + symbol));
       await click(byLabel('Chart B ' + symbol));
       assert.equal(byLabel('Chart A').textContent, `${symbol.length} ${symbol} bars`, symbol);

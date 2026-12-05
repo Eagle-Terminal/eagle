@@ -1,6 +1,6 @@
 // Dev-server middleware that forwards /api/chart-history to the history-pilot service.
 // The token is added here, on the server, and never reaches the browser.
-import { isHistoryInterval, isHistorySymbol } from '../src/chart/historyUniverse.ts';
+import { isHistorySeries, isHistorySymbol } from '../src/chart/historyUniverse.ts';
 import { HISTORY_HEADERS } from './historyRoute.mjs';
 
 // Response headers passed through to the chart, in their canonical spelling.
@@ -35,7 +35,7 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
     const symbol = params.get('symbol');
     const interval = params.get('interval');
     if (!isHistorySymbol(symbol)) return reply(400, '{"error":"Unsupported symbol"}');
-    if (!isHistoryInterval(interval)) return reply(400, '{"error":"Unsupported interval"}');
+    if (!isHistorySeries(symbol, interval)) return reply(400, '{"error":"Unsupported interval"}');
     // Only the series and the range parameters go to the service, which validates the range itself.
     const target = new URL('/api/chart-history', origin);
     const forwarded = new URLSearchParams({ symbol, interval });
