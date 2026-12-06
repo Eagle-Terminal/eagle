@@ -18,7 +18,7 @@ type PanelMove = {
   'aria-disabled': boolean;
 };
 
-export function PanelHeader({ title, appName, move, onRename, onDelete, settingsAction, size, onSize, sidebarSize, onPopup, onDock }: {
+export function PanelHeader({ title, appName, move, onRename, onDelete, headerActions, settingsAction, size, onSize, sidebarSize, onPopup, onDock }: {
   title: string;
   appName: string;
   onPopup: (mode: PanelPopupMode, anchor: HTMLElement) => boolean;
@@ -26,6 +26,7 @@ export function PanelHeader({ title, appName, move, onRename, onDelete, settings
   move?: PanelMove;
   onRename: (title: string) => void;
   onDelete?: () => void;
+  headerActions?: ReactNode;
   settingsAction?: ReactNode;
   size: PanelSize;
   onSize?: (size: PanelSize) => void;
@@ -49,7 +50,7 @@ export function PanelHeader({ title, appName, move, onRename, onDelete, settings
   return <>
     <header className="grid-panel-header" onPointerDown={event => {
       const ViewElement = event.currentTarget.ownerDocument.defaultView?.Element ?? Element;
-      if (event.target instanceof ViewElement && !event.target.closest('h2, .dashboard-more, .panel-dock')) move?.onPointerDown(event);
+      if (event.target instanceof ViewElement && !event.target.closest('h2, .dashboard-more, .panel-dock, .panel-header-actions')) move?.onPointerDown(event);
     }}>
       <h2><span>{title}</span></h2>
       {move && <button type="button" className="grid-panel-move" aria-label={`Move ${title}`}
@@ -58,6 +59,7 @@ export function PanelHeader({ title, appName, move, onRename, onDelete, settings
         title="Return to dashboard" onClick={onDock}>
         <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M9 3H3v12h12V9m0-6L8 10m0-4v4h4" /></svg>
       </button>}
+      {headerActions && <div className="panel-header-actions">{headerActions}</div>}
       <MoreActionsButton label={`Options for ${title}`} expanded={anchor !== null}
         onClick={event => {
           setPopupBlocked(false);

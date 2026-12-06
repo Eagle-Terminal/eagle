@@ -3,7 +3,7 @@ import { ActionMenu } from '../ActionMenu.tsx';
 import type { MenuAnchor } from '../ActionMenu.tsx';
 import { FlagIcon } from './MarketFlags.tsx';
 import type { MarketData, UpdateMarket } from './marketData.ts';
-import { defaultNewHighsLows, extremeFilters, extremeLevels, marketExtremes, rankExtremes } from './newHighsLows.ts';
+import { extremeFilters, extremeLevels, marketExtremes, rankExtremes } from './newHighsLows.ts';
 import type { DailyMarketHistory, ExtremeFilter, ExtremeLevel, NewHighsLowsSettings } from './newHighsLows.ts';
 import { NewHighsLowsActions } from './NewHighsLowsActions.tsx';
 import { WatchActionIcon } from './WatchActionIcon.tsx';
@@ -16,24 +16,11 @@ const levelNames: Record<ExtremeLevel, string> = {
 const percent = (value: number) => Math.round(value) + '%';
 type SymbolMenu = MenuAnchor & { symbol: string };
 
-export function NewHighsLows({ bars, data, selected, selectSymbol, update, settings = defaultNewHighsLows, onSettings }: {
-  bars: DailyMarketHistory;
-  data: MarketData;
-  selected: string | null;
-  selectSymbol: (ticker: string) => void;
-  update: UpdateMarket;
-  settings?: NewHighsLowsSettings;
-  onSettings: (settings: NewHighsLowsSettings) => void;
-}) {
-  const [filterAnchor, setFilterAnchor] = useState<HTMLButtonElement>();
-  const [menu, setMenu] = useState<SymbolMenu>();
-  const { highs, lows, hasHistory } = useMemo(() => marketExtremes(bars, settings.filters), [bars, settings.filters]);
-  const sides = [
-    { direction: 'up', label: 'New Highs', rank: 'Leading', count: highs.length, categories: rankExtremes(highs, data.companies, settings.level) },
-    { direction: 'down', label: 'New Lows', rank: 'Lagging', count: lows.length, categories: rankExtremes(lows, data.companies, settings.level) },
-  ] as const;
-  const total = highs.length + lows.length;
-  const filterCount = Object.values(settings.filters).filter(range => range.some(value => value !== null)).length;
+type PanelSettings = { settings: NewHighsLowsSettings; onSettings: (settings: NewHighsLowsSettings) => void };
+
+export function NewHighsLowsFilter({ settings, onSettings }: PanelSettings) {
+  const [anchor, setAnchor] = useState<HTMLButtonElement>();
+  const count = Object.values(settings.filters).filter(range => range.some(value => value !== null)).length;
 
   function setFilter(field: ExtremeFilter, index: 0 | 1, value: number) {
     const range: [number | null, number | null] = [...(settings.filters[field] ?? [null, null])];
@@ -41,31 +28,61 @@ export function NewHighsLows({ bars, data, selected, selectSymbol, update, setti
     onSettings({ ...settings, filters: { ...settings.filters, [field]: range } });
   }
 
-  return <div className="market-extremes">
-    <div className="market-tools market-extremes-tools">
-      {(['list', 'chart'] as const).map(view => <button key={view} type="button" aria-pressed={settings.view === view}
-        onClick={() => onSettings({ ...settings, view })}>
-        <WatchActionIcon kind={view === 'chart' ? 'charts' : 'columns'} />{view === 'chart' ? 'Chart' : 'List'}
-      </button>)}
-      <button type="button" className="market-extremes-filter" aria-haspopup="dialog" aria-expanded={Boolean(filterAnchor)} data-active={filterCount > 0}
-        onClick={event => setFilterAnchor(filterAnchor ? undefined : event.currentTarget)}>
-        <WatchActionIcon kind="screener" />Filter{filterCount > 0 && <span>{filterCount}</span>}
-      </button>
-    </div>
-    <section className="market-extremes-summary" aria-label="New highs and lows totals">
-      <div className="market-extremes-totals">
-        {sides.map(side => <span key={side.direction} data-trend={side.direction}>
-          {side.label} <strong>{side.count}</strong>
-        </span>)}
+  return <>
+    <button type="button" className="market-compact-button market-extremes-filter" aria-label="Filter"
+      title={count ? `Filter (${count} active)` : 'Filter'} aria-haspopup="dialog" aria-expanded={Boolean(anchor)}
+      onClick={event => setAnchor(anchor ? undefined : event.currentTarget)}>
+      <WatchActionIcon kind="screener" />{count > 0 && <span>{count}</span>}
+    </button>
+    {anchor && <ActionMenu anchor={anchor} label="New Highs / Lows filters" dialog alignEnd onClose={() => setAnchor(undefined)}>
+      <div className="market-popup-editor market-extremes-filter-form">
+        <strong>Filters</strong>
+        {filterFields.map(field => <fieldset key={field}>
+          <legend>{extremeFilters[field]}</legend>
+          {(['Min', 'Max'] as const).map((label, index) => <label key={label}>{label}
+            <input type="number" min="0" step="any" aria-label={extremeFilters[field] + ' ' + label} placeholder="Any"
+              value={settings.filters[field]?.[index] ?? ''}
+              onChange={event => setFilter(field, index === 0 ? 0 : 1, event.currentTarget.valueAsNumber)} />
+          </label>)}
+        </fieldset>)}
+        <button type="button" onClick={() => onSettings({ ...settings, filters: {} })}>Reset</button>
       </div>
-      <div className="market-extremes-balance" aria-hidden="true">
-        {total > 0 && sides.map(side => <span key={side.direction} data-trend={side.direction} style={{ flexGrow: side.count }} />)}
+    </ActionMenu>}
+  </>;
+}
+
+export function NewHighsLows({ bars, companies, data, selected, selectSymbol, update, settings, onSettings }: PanelSettings & {
+  bars: DailyMarketHistory;
+  companies: MarketData['companies'];
+  data: MarketData;
+  selected: string | null;
+  selectSymbol: (ticker: string) => void;
+  update: UpdateMarket;
+}) {
+  const [menu, setMenu] = useState<SymbolMenu>();
+  const { highs, lows, hasHistory } = useMemo(() => marketExtremes(bars, settings.filters), [bars, settings.filters]);
+  const sides = [
+    { direction: 'up', label: 'New Highs', rank: 'Leading', count: highs.length, categories: rankExtremes(highs, companies, settings.level) },
+    { direction: 'down', label: 'New Lows', rank: 'Lagging', count: lows.length, categories: rankExtremes(lows, companies, settings.level) },
+  ] as const;
+  const total = highs.length + lows.length;
+  return <div className="market-extremes">
+    <section className="market-extremes-summary" aria-label="New highs and lows totals">
+      <div className="market-extremes-balance" data-empty={total === 0}>
+        <div className="market-extremes-split" aria-hidden="true">
+          {total > 0 && sides.map(side => <span key={side.direction} data-trend={side.direction} style={{ flexGrow: side.count }} />)}
+        </div>
+        <div className="market-extremes-totals">
+          {sides.map(side => <span key={side.direction} data-trend={side.direction}>
+            {side.label} <strong>{side.count}</strong>
+          </span>)}
+        </div>
       </div>
       <div className="market-extremes-sides">
         {sides.map(side => <div key={side.direction} data-trend={side.direction}>
           <strong>{side.rank} {levelNames[settings.level]}</strong>
           {side.categories.slice(0, 3).map(category => <div className="market-extremes-row" key={category.name}>
-            <span title={category.name}>{category.name}</span><span>{category.symbols.length} · {percent(category.share)}</span>
+            <span title={category.name}>{category.name}</span><span>{percent(category.share)}</span>
           </div>)}
         </div>)}
       </div>
@@ -88,18 +105,6 @@ export function NewHighsLows({ bars, data, selected, selectSymbol, update, setti
         </div>)}
       </section>)}
     </div>}
-    {filterAnchor && <ActionMenu anchor={filterAnchor} label="New Highs / Lows filters" dialog alignEnd onClose={() => setFilterAnchor(undefined)}>
-      <div className="market-popup-editor market-extremes-filter-form">
-        {filterFields.map(field => <fieldset key={field}>
-          <legend>{extremeFilters[field]}</legend>
-          {(['Min', 'Max'] as const).map((label, index) => <input key={label} type="number" min="0" step="any"
-            aria-label={extremeFilters[field] + ' ' + label} placeholder={label}
-            value={settings.filters[field]?.[index] ?? ''}
-            onChange={event => setFilter(field, index === 0 ? 0 : 1, event.currentTarget.valueAsNumber)} />)}
-        </fieldset>)}
-        <button type="button" onClick={() => onSettings({ ...settings, filters: {} })}>Reset</button>
-      </div>
-    </ActionMenu>}
     {menu && <NewHighsLowsActions key={menu.symbol} request={menu} data={data} update={update} close={() => setMenu(undefined)} />}
   </div>;
 }

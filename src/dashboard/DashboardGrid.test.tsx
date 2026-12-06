@@ -859,14 +859,17 @@ describe('grade do dashboard no Eagle', () => {
     await click(await catalogItem('New Highs / Lows'));
     const panel = byLabel('New Highs / Lows', grid);
     const totals = byLabel('New highs and lows totals', panel);
-    assert.match(totals.textContent!, /New Highs 4/);
-    assert.match(totals.textContent!, /New Lows 2/);
+    const balance = totals.querySelector('.market-extremes-balance')!;
+    assert.match(balance.textContent!, /New Highs 34/);
+    assert.match(balance.textContent!, /New Lows 38/);
 
     await click(keylessButton('Group', panel));
     assert.match(byLabel('New Highs', panel).textContent!, /Capital Goods/);
-    await click(keylessButton('Filter', panel));
+    const filter = byLabel('Filter', panel.querySelector('header')!);
+    await click(filter);
     const filters = byLabel('New Highs / Lows filters');
     await enterValue(byLabel('Average 20D $ Volume $M Min', filters), '100');
+    assert.equal(filter.textContent, '1');
     assert.match(totals.textContent!, /New Highs 1/);
     assert.match(totals.textContent!, /New Lows 1/);
     await key(filters, 'Escape');
@@ -882,12 +885,15 @@ describe('grade do dashboard no Eagle', () => {
       .find(list => list.name === 'Universe');
     assert.ok(universe?.symbols.includes('VELX'));
 
-    await click(keylessButton('Chart', panel));
+    await click(byLabel('Options for New Highs / Lows', panel));
+    await click(keylessButton('Settings', byLabel('Actions for New Highs / Lows', panel)));
+    await enterValue(byLabel('View', panel), 'chart');
+    await key(byLabel('View', panel), 'Escape');
     assert.ok(panel.querySelector('.market-extremes-meter'));
     await cleanup();
     const restored = byLabel('New Highs / Lows', await open());
     assert.equal(keylessButton('Group', restored).getAttribute('aria-pressed'), 'true');
-    assert.equal(keylessButton('Chart', restored).getAttribute('aria-pressed'), 'true');
+    assert.ok(restored.querySelector('.market-extremes-meter'));
     assert.match(byLabel('New highs and lows totals', restored).textContent!, /New Highs 1/);
   });
 

@@ -113,14 +113,39 @@ for (const day = new Date(Date.UTC(2026, 9, 30)); previewSessions.length <= MARK
 }
 previewSessions.reverse();
 
-export const PREVIEW_DAILY_BARS: DailyMarketHistory = Object.fromEntries(demoStocks.map((stock, index) => {
-  const trend = Math.sign(stock.daily);
-  return [stock.symbol, previewSessions.map((date, session) => {
-    const close = session === MARKET_EXTREME_SESSIONS ? stock.price :
-      stock.price * (1 - trend * .05 + Math.sin(session / 10) * .02);
-    return { date, high: close * 1.01, low: close * .99, close, volume: 450_000 + index * 260_000 + session % 17 * 18_000 };
-  })];
-}));
+// Additional synthetic symbols make the rankings and overflow visible in the preview.
+const extremeCohorts = [
+  ['TE', 'Information Technology', 'Software & Services', 'Software', 'Application Software', 8, 6],
+  ['IN', 'Industrials', 'Capital Goods', 'Machinery', 'Industrial Machinery & Supplies & Components', 7, 10],
+  ['FI', 'Financials', 'Banks', 'Banks', 'Regional Banks', 5, 7],
+  ['HC', 'Health Care', 'Pharmaceuticals, Biotechnology & Life Sciences', 'Biotechnology', 'Biotechnology', 4, 6],
+  ['EN', 'Energy', 'Energy', 'Oil, Gas & Consumable Fuels', 'Oil & Gas Exploration & Production', 3, 0],
+  ['UT', 'Utilities', 'Utilities', 'Electric Utilities', 'Electric Utilities', 2, 3],
+  ['CD', 'Consumer Discretionary', 'Consumer Services', 'Hotels, Restaurants & Leisure', 'Restaurants', 1, 4],
+] as const;
+
+const extremeSamples = extremeCohorts.flatMap(([prefix, sector, industryGroup, industry, subIndustry, highs, lows]) =>
+  ([{ suffix: 'H', direction: 1, count: highs }, { suffix: 'L', direction: -1, count: lows }]).flatMap(
+    ({ suffix, direction, count }) => Array.from({ length: count }, (_, index) => ({
+      symbol: `${prefix}${suffix}${index + 1}`, price: 18 + index * 4, direction,
+      classification: { sector, industryGroup, industry, subIndustry },
+    }))));
+
+export const PREVIEW_EXTREME_COMPANIES: Record<string, CompanyData> = {
+  ...companies,
+  ...Object.fromEntries(extremeSamples.map(({ symbol, classification }) => [symbol, classification])),
+};
+
+const previewExtremeQuotes = [
+  ...demoStocks.map((stock, index) => ({ symbol: stock.symbol, price: stock.price, direction: Math.sign(stock.daily), volume: 450_000 + index * 260_000 })),
+  ...extremeSamples.map(({ symbol, price, direction }, index) => ({ symbol, price, direction, volume: 130_000 + index % 12 * 20_000 })),
+];
+
+export const PREVIEW_DAILY_BARS: DailyMarketHistory = Object.fromEntries(
+  previewExtremeQuotes.map(({ symbol, price, direction, volume }) => [symbol, previewSessions.map((date, session) => {
+    const close = session === MARKET_EXTREME_SESSIONS ? price : price * (1 - direction * .05 + Math.sin(session / 10) * .02);
+    return { date, high: close * 1.01, low: close * .99, close, volume: volume + session % 17 * 18_000 };
+  })]));
 
 export function withPreviewData(data: MarketData) {
   const savedCompanies = data.companies;
