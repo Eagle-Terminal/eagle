@@ -14,20 +14,26 @@ function StageHistoryChart({ points }: { points: ReturnType<typeof marketStageHi
   const peak = points.reduce((highest, point) =>
     Math.max(highest, ...stages.map(stage => point.counts[stage] / point.total)), 0);
   const ceiling = Math.max(.25, Math.ceil(peak * 4) / 4);
-  const ticks = [1, .75, .5, .25, 0];
+  const ticks = [0, .25, .5, .75, 1];
   const dateIndices = [...new Set([0, Math.round((points.length - 1) / 2), points.length - 1])];
+  const x = (index: number) => points.length === 1 ? 500 : 1000 * index / (points.length - 1);
+  const y = (share: number) => 200 * (1 - share / ceiling);
 
   return <figure className="market-breadth-history" aria-label="Daily stage distribution">
+    <figcaption className="market-breadth-chart-legend">
+      {stages.map(stage => <span key={stage} data-stage={stage}>S{stage}</span>)}
+    </figcaption>
     <div className="market-breadth-y-axis" aria-hidden="true">
-      {ticks.map(tick => <span key={tick}>{percent.format(tick * ceiling)}</span>)}
+      {ticks.map(tick => <span key={tick} style={{ top: (1 - tick) * 100 + '%' }}>{percent.format(tick * ceiling)}</span>)}
     </div>
     <svg viewBox="0 0 1000 200" preserveAspectRatio="none" role="img" aria-label="Daily percentages for S1, S2, S3 and S4">
-      {ticks.map(tick => <line key={tick} x1={0} x2={1000} y1={200 * (1 - tick)} y2={200 * (1 - tick)} />)}
+      {ticks.map(tick => <line key={tick} x1={0} x2={1000} y1={y(tick * ceiling)} y2={y(tick * ceiling)} />)}
+      {dateIndices.map(index => <line key={index} x1={x(index)} x2={x(index)} y1={0} y2={200} />)}
       {stages.map(stage => {
         const coordinates = points.map((point, index) => {
-          const x = 1 + 998 * index / Math.max(points.length - 1, 1);
-          const y = 1 + 198 * (1 - point.counts[stage] / point.total / ceiling);
-          return [x, y] as const;
+          const px = x(index);
+          const py = y(point.counts[stage] / point.total);
+          return [px, py] as const;
         });
         return coordinates.length === 1
           ? <circle key={stage} data-stage={stage} cx={coordinates[0][0]} cy={coordinates[0][1]} r={2} />
@@ -35,7 +41,9 @@ function StageHistoryChart({ points }: { points: ReturnType<typeof marketStageHi
       })}
     </svg>
     <div className="market-breadth-x-axis" aria-hidden="true">
-      {dateIndices.map(index => <span key={index}>{chartDate.format(new Date(points[index].date))}</span>)}
+      {dateIndices.map(index => <span key={index} style={{ left: x(index) / 10 + '%' }}>
+        {chartDate.format(new Date(points[index].date))}
+      </span>)}
     </div>
   </figure>;
 }
@@ -56,7 +64,7 @@ export function MarketBreadth({ bars, stageBars }: { bars: BreadthHistory; stage
         const trend = share === undefined || share === .5 ? 'neutral' : share > .5 ? 'up' : 'down';
         return <section className="market-breadth-gauge" key={gauge.label} data-trend={trend} aria-label={gauge.label}>
           <div className="market-breadth-gauge-title">
-            <strong title={gauge.label}>{gauge.label}</strong>
+            <strong>{gauge.label}</strong>
             <span>{share === undefined ? '—' : percent.format(share)}</span>
           </div>
           <div className="market-breadth-track" aria-hidden="true">
@@ -69,7 +77,7 @@ export function MarketBreadth({ bars, stageBars }: { bars: BreadthHistory; stage
         </section>;
       })}
     </div>
-    <section className="stage-analysis-overview" aria-label={overview.name}>
+    <section className="stage-analysis-overview market-breadth-stages" aria-label="Stage Analysis">
       <strong>Stage Analysis</strong>
       <StageDistribution row={overview} visible={stages} />
       <StageLegend row={overview} visible={stages} />
