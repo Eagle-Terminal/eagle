@@ -8,7 +8,7 @@ import { ActionMenu, MoreActionsButton, contextMenuHandlers } from '../ActionMen
 import {
   MAX_COLUMN_TEMPLATES, WATCH_FLAGS, setWatchFlag, watchColumnValue, watchFormulaValue, sortWatchSymbols, DEFAULT_WATCH_COLUMNS, MAX_WATCH_COLUMN_WIDTH, MIN_WATCH_COLUMN_WIDTH, WATCH_COLUMN_IDS, WATCH_COLUMNS, moveWatchItem, isNumericWatchColumn, watchColumnField,
 } from './marketData.ts';
-import type { ColumnTemplate, CompanyGroupColumn, MarketData, WatchColumn, WatchColumnId, WatchList, WatchSort, UpdateMarket } from './marketData.ts';
+import type { ColumnTemplate, MarketData, WatchColumn, WatchColumnId, WatchList, WatchSort, UpdateMarket } from './marketData.ts';
 import { useWatchDrag } from './watchDrag.ts';
 import { filterMetricGroups, MetricGroup } from './MetricGroups.tsx';
 import { PickerHeader } from './PickerHeader.tsx';
@@ -24,12 +24,12 @@ import type { WatchColorRule } from './watchColumnColors.ts';
 type ColumnAppearance = Pick<WatchColumn, 'label' | 'coloredText' | 'coloredBackground' | 'textRules' | 'backgroundRules' | 'showBoolean' | 'formula' | 'booleanFormula' | 'formulaMode'>;
 type ColumnMenu = { mode: 'sort' | 'edit'; id: WatchColumnId; anchor: HTMLButtonElement; point?: { x: number; y: number } };
 const columnGroups: { name: string; fields: readonly (typeof WATCH_COLUMN_IDS)[number][] }[] = [
-  { name: 'Asset', fields: ['Ticker', 'Theme', 'Sector', 'Industry', 'Sub-Industry'] },
+  { name: 'Asset', fields: WATCH_COLUMN_IDS },
 ];
 const defaultColumnLabel = watchColumnField;
 const columnWidth = (width: number) => Math.min(MAX_WATCH_COLUMN_WIDTH, Math.max(MIN_WATCH_COLUMN_WIDTH, Math.round(width)));
 
-export function WatchlistTable({ list, data, symbols, flags, pinned, historical, selected, selectSymbol, update, rowDragEnabled, emptyMessage, openGroup, apply, showCompare, onCompare, readOnly = false }: {
+export function WatchlistTable({ list, data, symbols, flags, pinned, historical, selected, selectSymbol, update, rowDragEnabled, emptyMessage, apply, showCompare, onCompare, readOnly = false }: {
   list: WatchList | undefined;
   data: MarketData;
   symbols: string[];
@@ -45,7 +45,6 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   readOnly?: boolean;
   showCompare: boolean;
   onCompare: () => void;
-  openGroup?: (column: CompanyGroupColumn, label: string) => void;
 }) {
   const assets = useMultiSelect();
   const columnSelection = useMultiSelect();
@@ -313,9 +312,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
             </th> : <td key={id} data-column={id} data-divider={column.divider} data-tone={tone}
               data-colored-background={background ? true : undefined}
               style={background ? { '--background-rule-color': background } as CSSProperties : undefined}>
-              {openGroup && (id === 'Sector' || id === 'Theme') && typeof value === 'string' && value.trim()
-                ? <button className="market-group-link" type="button" onClick={event => { event.stopPropagation(); openGroup(id, value); }}>{value}</button>
-                : <StockValue value={value} color={textColor} />}
+              <StockValue value={value} color={textColor} />
               {booleanField}
             </td>;
           })}
@@ -467,18 +464,16 @@ function ColumnEditor({ column, onSave, onClose }: { column: WatchColumn; onSave
       <label className="market-column-option"><input type="checkbox" checked={background} onChange={event => setBackground(event.target.checked)} />Colored background</label>
       {background && <ColorRules label="Background" rules={backgroundRules} change={setBackgroundRules} />}
     </>}
-    {column.id !== 'Ticker' && <>
-      <label>Edit with <select aria-label="Formula method" value={formulaMode}
-        onChange={event => setFormulaMode(event.target.value === 'code' ? 'code' : 'calculation')}>
-        <option value="calculation">Calculation</option><option value="code">Code</option>
-      </select></label>
-      {formulaMode === 'code' ? <textarea aria-label="Column formula" rows={2} value={formula} maxLength={240}
-        placeholder="return PRICE / MA200;" onChange={event => setFormula(event.target.value)} />
-        : <input aria-label="Column formula" value={formula} maxLength={240} placeholder="PRICE / MA200"
-          onChange={event => setFormula(event.target.value)} />}
-    </>}
+    <label>Edit with <select aria-label="Formula method" value={formulaMode}
+      onChange={event => setFormulaMode(event.target.value === 'code' ? 'code' : 'calculation')}>
+      <option value="calculation">Calculation</option><option value="code">Code</option>
+    </select></label>
+    {formulaMode === 'code' ? <textarea aria-label="Column formula" rows={2} value={formula} maxLength={240}
+      placeholder="Enter code" onChange={event => setFormula(event.target.value)} />
+      : <input aria-label="Column formula" value={formula} maxLength={240} placeholder="Enter a calculation"
+        onChange={event => setFormula(event.target.value)} />}
     <label className="market-column-option"><input type="checkbox" checked={showBoolean} onChange={event => setShowBoolean(event.target.checked)} />Add true/false</label>
-    {showBoolean && <label>True/false condition<input aria-label="True/false condition" value={booleanFormula} maxLength={240} placeholder="ADR > 5"
+    {showBoolean && <label>True/false condition<input aria-label="True/false condition" value={booleanFormula} maxLength={240} placeholder="Enter a condition"
       onChange={event => setBooleanFormula(event.target.value)} /></label>}
     {invalid && <small role="alert">Invalid formula.</small>}
     <div className="market-popup-editor-actions"><button type="submit" disabled={invalid || invalidRules}>Save</button><button type="button" onClick={onClose}>Cancel</button></div>

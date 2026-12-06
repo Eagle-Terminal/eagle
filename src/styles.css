@@ -536,8 +536,6 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-watch-table [data-column] { text-align: center; }
 .market-stock-row [data-column='Ticker'] button { margin-inline: auto; text-align: center; }
 .market-column-label { display: block; overflow: hidden; text-overflow: ellipsis; user-select: none; width: 100%; padding: 0 5px; border: 0; color: inherit; background: transparent; font: inherit; text-align: center; }
-.market-group-link { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; border: 0; background: none; color: inherit; font: inherit; }
-.market-group-link:is(:hover, :focus-visible) { color: var(--gold); text-decoration: underline; }
 .market-company-group .market-compact-button { display: grid; place-items: center; padding: 0; }
 .market-company-group strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .market-company-group button:last-child { margin-left: auto; }

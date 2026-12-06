@@ -14,7 +14,7 @@ import { AssetContextMenu } from './AssetContextMenu.tsx';
 import { WatchlistChartControls, WatchlistCharts } from './WatchlistCharts.tsx';
 import type { WatchCharts } from './watchChartSettings.ts';
 import { WatchlistTable } from './WatchlistTable.tsx';
-import { UNIVERSE_WATCHLIST_ID, companyGroupSymbols, moveWatchItem, validTicker, sortWatchSymbols, deleteWatchItem, duplicateWatchItem, watchLocalDate, isNumericWatchColumn, watchSymbolsFor, watchColumnValue, watchValue, canUseWatchSource, isFixedWatchlist, canDeleteWatchItem, canTransferWatchItem, transferWatchItem, watchFolderPath, openWatchFolderPath } from './marketData.ts';
+import { UNIVERSE_WATCHLIST_ID, COMPANY_GROUPS, companyGroupSymbols, moveWatchItem, validTicker, sortWatchSymbols, deleteWatchItem, duplicateWatchItem, watchLocalDate, isNumericWatchColumn, watchSymbolsFor, watchColumnValue, watchValue, canUseWatchSource, isFixedWatchlist, canDeleteWatchItem, canTransferWatchItem, transferWatchItem, watchFolderPath, openWatchFolderPath } from './marketData.ts';
 import { DeleteForm } from '../WorkspaceForms.tsx';
 import { WatchScreener } from './WatchScreener.tsx';
 import { FolderColor, PinIcon } from './MarketFlags.tsx';
@@ -79,7 +79,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
   const sort = groupView ? undefined : list?.sort;
   const symbols = sortWatchSymbols(candidates, historical && sort && isNumericWatchColumn(sort.id) ? undefined : sort, (id, ticker) => {
     const column = list?.columns?.find(item => item.id === id);
-    return column ? watchColumnValue(data, column, ticker) : watchValue(id, ticker, data);
+    return column ? watchColumnValue(data, column, ticker) : watchValue(id, ticker);
   }).filter(value => {
     if (!showCharts && !normalizeSearch(value + ' ' + (data.companies?.[value]?.theme ?? '')).includes(assetFilter)) return false;
     if (groupView || !screener || screener.direction === 'all') return true;
@@ -155,7 +155,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
     }
     const groupResults: WatchSearchResult[] = [];
     for (const column of ['Sector', 'Theme'] as const) {
-      const groups = new Set(Object.keys(data.companies ?? {}).map(ticker => watchValue(column, ticker, data)));
+      const groups = new Set(Object.values(data.companies ?? {}).map(company => company[COMPANY_GROUPS[column]]));
       for (const name of groups) if (typeof name === 'string' && name && normalizeSearch(name).includes(assetFilter)) {
         groupResults.push({ key: column + ':' + name, title: name, detail: column, choose: () => {
           setGroupView({ column, name, all: false, charts: true });
@@ -566,12 +566,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
       {showCharts && list ? <WatchlistCharts symbols={orderedSymbols} selected={symbol} select={selectSymbol} settings={list.charts} />
         : <WatchlistTable key={list?.id ?? 'empty'} list={list} data={data} symbols={orderedSymbols} pinned={pinned} historical={historical} flags={historical ? undefined : data.flags} selected={symbol} selectSymbol={selectSymbol}
         showCompare={compareMode} onCompare={() => setCompareMode(true)}
-        readOnly={groupView !== null} openGroup={historical || groupView ? undefined : (column, name) => {
-          setCompareMode(false);
-          setGroupView({ column, name, all: false });
-          setAssetQuery('');
-          closeAddAssets();
-        }}
+        readOnly={groupView !== null}
         update={update} apply={apply} rowDragEnabled={!historical && !screenedView} emptyMessage={historical && list && !datedSymbols ? 'No history saved for this date.' :
           assetFilter || screenedView ? 'No assets found.' :
           list ? 'This watchlist is empty.' : 'Create a watchlist to add assets.'} />}

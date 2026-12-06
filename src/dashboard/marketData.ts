@@ -14,10 +14,7 @@ import { compileWatchFormula } from './watchFormula.ts';
 import { validWatchColorRules } from './watchColumnColors.ts';
 import type { WatchColorRule } from './watchColumnColors.ts';
 
-export const WATCH_COLUMNS = {
-  Ticker: 66, Theme: 126, Formula: 96,
-  Sector: 150, Industry: 160, 'Sub-Industry': 180,
-} as const;
+export const WATCH_COLUMNS = { Ticker: 66, Formula: 96 } as const;
 
 export type WatchFieldId = keyof typeof WATCH_COLUMNS;
 export type WatchColumnId = WatchFieldId | `custom:${WatchFieldId}:${string}`;
@@ -33,14 +30,11 @@ function validWatchColumnId(id: WatchColumnId) {
 export type WatchColumn = { id: WatchColumnId; width?: number; label?: string; coloredText?: boolean; coloredBackground?: boolean; textRules?: WatchColorRule[]; backgroundRules?: WatchColorRule[]; showBoolean?: boolean; booleanValues?: Record<string, boolean>; formula?: string; booleanFormula?: string; formulaMode?: 'calculation' | 'code'; divider?: 'left' | 'right' };
 type WatchSortOrder = { id: WatchColumnId; direction: 'ascending' | 'descending' | 'alphabetical' };
 export type WatchSort = WatchSortOrder & { previous?: WatchSortOrder };
-export const COMPANY_COLUMNS = { Theme: 'theme', Sector: 'sector', Industry: 'industry', 'Sub-Industry': 'subIndustry' } as const;
-export type CompanyGroupColumn = 'Sector' | 'Theme';
-export const isNumericWatchColumn = (id: WatchColumnId) => {
-  const field = watchColumnField(id);
-  return field !== 'Ticker' && !Object.hasOwn(COMPANY_COLUMNS, field);
-};
+export const COMPANY_GROUPS = { Sector: 'sector', Theme: 'theme' } as const;
+export type CompanyGroupColumn = keyof typeof COMPANY_GROUPS;
+export const isNumericWatchColumn = (id: WatchColumnId) => watchColumnField(id) === 'Formula';
 
-export type CompanyData = { assetClass?: AssetClass } & Partial<Record<typeof COMPANY_COLUMNS[keyof typeof COMPANY_COLUMNS] | 'history' | 'ceo' | 'partnerships', string>> & {
+export type CompanyData = { assetClass?: AssetClass } & Partial<Record<typeof COMPANY_GROUPS[CompanyGroupColumn] | 'history' | 'ceo' | 'partnerships', string>> & {
   websites?: string[];
   fundCounts?: Record<string, number>;
 };
@@ -375,19 +369,17 @@ export function setWatchFlag(data: MarketData, symbol: string, flag: WatchFlag |
   return { ...data, flags, folders, lists };
 }
 
-export function watchValue(id: WatchColumnId, symbol: string, data?: MarketData): string | number | undefined {
-  const field = watchColumnField(id);
-  if (field === 'Ticker') return symbol;
-  if (field !== 'Formula') return data?.companies?.[symbol]?.[COMPANY_COLUMNS[field]];
+export function watchValue(id: WatchColumnId, symbol: string) {
+  return watchColumnField(id) === 'Ticker' ? symbol : undefined;
 }
 
 export function companyGroupSymbols(data: MarketData, column: CompanyGroupColumn, label: string) {
-  const field = COMPANY_COLUMNS[column];
+  const field = COMPANY_GROUPS[column];
   return Object.entries(data.companies ?? {}).filter(([, company]) => company[field] === label).map(([ticker]) => ticker)
     .sort((a, b) => (data.watchMetrics?.[b]?.MARKET_CAP ?? -1) - (data.watchMetrics?.[a]?.MARKET_CAP ?? -1) || a.localeCompare(b));
 }
 
-export function sortWatchSymbols(symbols: string[], sort?: WatchSort, valueOf = watchValue) {
+export function sortWatchSymbols(symbols: string[], sort?: WatchSort, valueOf: (id: WatchColumnId, symbol: string) => string | number | undefined = watchValue) {
   if (!sort) return symbols;
   return [...symbols].sort((a, b) => {
     const left = valueOf(sort.id, a), right = valueOf(sort.id, b);
@@ -556,7 +548,7 @@ export function watchFormulaValue(data: MarketData, symbol: string, formula: str
 }
 
 export function watchColumnValue(data: MarketData, column: WatchColumn, symbol: string) {
-  if (!column.formula) return watchValue(column.id, symbol, data);
+  if (!column.formula) return watchValue(column.id, symbol);
   const value = watchFormulaValue(data, symbol, column.formula);
   return typeof value === 'number' ? value : undefined;
 }

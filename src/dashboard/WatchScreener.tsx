@@ -50,7 +50,7 @@ export function WatchScreener({ data, target, screen, update, onSave, onClose }:
       </select>
     </label>
     <label>Filter
-      <input aria-label="Screener filter" value={condition} maxLength={240} placeholder="PRICE > MA200"
+      <input aria-label="Screener filter" value={condition} maxLength={240} placeholder="Enter a condition"
         onChange={event => setCondition(event.target.value)} />
     </label>
     <small>Combine conditions with && and ||. Example: PRICE &gt; MA200 && ADR &gt; 5.</small>
@@ -58,9 +58,9 @@ export function WatchScreener({ data, target, screen, update, onSave, onClose }:
     {!validCondition && <small role="alert">Invalid formula.</small>}
     <details>
       <summary>Custom metric</summary>
-      <label>Name <input aria-label="Custom metric name" value={name} maxLength={32} placeholder="STRENGTH"
+      <label>Name <input aria-label="Custom metric name" value={name} maxLength={32} placeholder="Metric name"
         onChange={event => { setName(event.target.value); setMetricError(''); }} /></label>
-      <label>Calculation / code <input aria-label="Custom metric formula" value={formula} maxLength={240} placeholder="PRICE / MA200"
+      <label>Calculation / code <input aria-label="Custom metric formula" value={formula} maxLength={240} placeholder="Enter a formula"
         onChange={event => { setFormula(event.target.value); setMetricError(''); }} /></label>
       <button type="button" disabled={!name.trim() || !formula.trim()} onClick={() => void saveMetric()}>Save metric</button>
       {metricError && <small role="alert">{metricError}</small>}

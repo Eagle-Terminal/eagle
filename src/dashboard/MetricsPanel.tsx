@@ -442,15 +442,14 @@ function ResultsTable({ table, results, dragHandle }: {
   table: MetricResultTable; results?: FinancialResult[]; dragHandle: ComponentProps<'thead'>;
 }) {
   const annual = table === 'Annual results';
-  const lastYear = new Date().getFullYear() - 1;
   const limit = annual ? 7 : 9;
   return <table className="market-quarterly" aria-label={table}>
     <thead {...dragHandle}><tr>{[annual ? 'Year' : 'Quarter', 'EPS', '% Chg', 'Sales (B)', '% Chg'].map((label, index) => <th key={index} scope="col">{label}</th>)}</tr></thead>
     <tbody>{Array.from({ length: limit }, (_, index) => {
       const row = results?.[index];
-      const estimate = row?.estimated ?? (!annual && index >= 7);
+      const estimate = row?.estimated;
       return <tr key={index} data-estimated={estimate || undefined}>
-        <td>{row?.period ?? (annual ? String(lastYear - index) : '—')}{estimate && <> <abbr title="Estimate">E</abbr></>}</td>
+        <td>{row?.period ?? '—'}{estimate && <> <abbr title="Estimate">E</abbr></>}</td>
         <td>{row?.eps === undefined ? '—' : number.format(row.eps)}</td>
         <GrowthCell change={row?.epsChange} />
         <td>{row?.sales === undefined ? '—' : number.format(row.sales)}</td>

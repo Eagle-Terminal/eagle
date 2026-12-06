@@ -450,13 +450,13 @@ test('migrates legacy watchlists to Universe and Favorites without discarding us
   const explicit = restore({ ...legacy, hasEmptyMarketDefaults: true,
     lists: [
       { ...universe, sort: { id: retired, direction: 'descending' } },
-      { id: 'saved', name: 'Saved', folderId: null, symbols: [], columns: [{ id: retired }, { id: 'Sector', width: 120 }, formula],
+      { id: 'saved', name: 'Saved', folderId: null, symbols: [], columns: [{ id: retired }, { id: 'Sector' }, { id: 'Theme' }, { id: 'Industry' }, { id: 'Sub-Industry' }, { id: 'Ticker', width: 120 }, formula],
         sort: { id: formula.id, direction: 'ascending', previous: { id: retired, direction: 'descending' } } },
     ],
-    columnTemplates: [{ name: 'Saved template', columns: [{ id: retired }, formula] }],
+    columnTemplates: [{ name: 'Saved template', columns: [{ id: retired }, { id: 'Sector' }, { id: 'Theme' }, { id: 'Industry' }, { id: 'Sub-Industry' }, formula] }],
   } as unknown as typeof DEFAULT_MARKET);
   assert.equal(explicit.lists[0].sort, undefined);
-  assert.deepEqual(explicit.lists[1].columns, [{ id: 'Sector', width: 120 }]);
+  assert.deepEqual(explicit.lists[1].columns, [{ id: 'Ticker', width: 120 }]);
   assert.equal(explicit.lists[1].sort, undefined);
   assert.deepEqual(explicit.columnTemplates, [{ name: 'Saved template', columns: [{ id: 'Ticker' }] }]);
   const customized = { ...legacy, hasEmptyMarketDefaults: true as const, lists: [
