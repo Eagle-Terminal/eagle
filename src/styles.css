@@ -371,7 +371,6 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .folder-color-button[data-flag] svg { fill: currentColor; }
 .market-note-folder-row .market-note-folder-link[data-flag] span { color: var(--flag-color); }
 .market-notes .market-note-folder-link span { color: var(--flag-color, var(--text-strong, #fff)); }
-.market-note-folder-link { align-items: center; gap: 0; }
 .market-note-folder-link[aria-pressed='true'] { text-decoration: underline; }
 .market-note-row[data-watch-drop='before'] { box-shadow: inset 0 2px var(--gold); }
 .market-note-row[data-watch-drop='after'] { box-shadow: inset 0 -2px var(--gold); }
@@ -383,6 +382,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-note-list .market-note-link span { max-width: 100%; }
 .market-note-row { display: flex; align-items: center; border-bottom: 1px solid var(--row-line, #242424); }
 .market-note-link { display: flex; flex: 1; min-width: 0; gap: 6px; padding: 3px 8px; text-align: left; border: 0; background: transparent; color: inherit; font: inherit; }
+.market-note-folder-link { align-items: center; padding-inline-start: 2px; }
 .market-note-link strong, .market-note-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .market-note-link span { color: var(--muted); }
 @media (hover: hover) and (pointer: fine) {
@@ -442,7 +442,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-list-row[data-active] { background: transparent; }
 .market-tree-row .dashboard-more { flex: none; padding: 0; }
 .market-tree-name { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
-.market-list-row .folder-color-button { padding: 0; }
+.market-list-row > .folder-color-button { padding: 0; padding-inline-end: 2px; }
 .market-tree-name > span { display: inline-block; margin-right: 5px; color: var(--muted); }
 .market-tree-row.market-tree-folder { background: var(--section-heading-bg); }
 .market-tree-folder .market-tree-name, .market-list-row[data-active] .market-tree-name { color: var(--gold); }
