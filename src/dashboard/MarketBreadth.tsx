@@ -1,0 +1,79 @@
+import { useMemo } from 'react';
+import { StageDistribution, StageLegend } from './StageAnalysis.tsx';
+import { bullishShare, marketBreadthGauges, marketStageHistory } from './marketBreadth.ts';
+import type { BreadthHistory } from './marketBreadth.ts';
+import type { DailyMarketHistory } from './newHighsLows.ts';
+import { stageDistribution, stageMembers, stages } from './stageAnalysis.ts';
+
+const percent = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
+const number = new Intl.NumberFormat('en-US');
+const chartDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+
+function StageHistoryChart({ points }: { points: ReturnType<typeof marketStageHistory> }) {
+  if (!points.length) return null;
+  const peak = points.reduce((highest, point) =>
+    Math.max(highest, ...stages.map(stage => point.counts[stage] / point.total)), 0);
+  const ceiling = Math.max(.25, Math.ceil(peak * 4) / 4);
+  const ticks = [1, .75, .5, .25, 0];
+  const dateIndices = [...new Set([0, Math.round((points.length - 1) / 2), points.length - 1])];
+
+  return <figure className="market-breadth-history" aria-label="Daily stage distribution">
+    <div className="market-breadth-y-axis" aria-hidden="true">
+      {ticks.map(tick => <span key={tick}>{percent.format(tick * ceiling)}</span>)}
+    </div>
+    <svg viewBox="0 0 1000 200" preserveAspectRatio="none" role="img" aria-label="Daily percentages for S1, S2, S3 and S4">
+      {ticks.map(tick => <line key={tick} x1={0} x2={1000} y1={200 * (1 - tick)} y2={200 * (1 - tick)} />)}
+      {stages.map(stage => {
+        const coordinates = points.map((point, index) => {
+          const x = 1 + 998 * index / Math.max(points.length - 1, 1);
+          const y = 1 + 198 * (1 - point.counts[stage] / point.total / ceiling);
+          return [x, y] as const;
+        });
+        return coordinates.length === 1
+          ? <circle key={stage} data-stage={stage} cx={coordinates[0][0]} cy={coordinates[0][1]} r={2} />
+          : <polyline key={stage} data-stage={stage} points={coordinates.map(point => point.join(',')).join(' ')} />;
+      })}
+    </svg>
+    <div className="market-breadth-x-axis" aria-hidden="true">
+      {dateIndices.map(index => <span key={index}>{chartDate.format(new Date(points[index].date))}</span>)}
+    </div>
+  </figure>;
+}
+
+export function MarketBreadth({ bars, stageBars }: { bars: BreadthHistory; stageBars: DailyMarketHistory }) {
+  const gauges = useMemo(() => marketBreadthGauges(bars), [bars]);
+  const points = useMemo(() => marketStageHistory(stageBars), [stageBars]);
+  const overview = useMemo(() => {
+    const date = points.at(-1)?.date;
+    const current = Object.fromEntries(Object.entries(stageBars).filter(([, history]) => history.at(-1)?.date === date));
+    return stageDistribution('Market Overview', stageMembers(current));
+  }, [points, stageBars]);
+
+  return <div className="stage-analysis market-breadth">
+    <div className="market-breadth-gauges">
+      {gauges.map(gauge => {
+        const share = bullishShare(gauge);
+        const trend = share === undefined || share === .5 ? 'neutral' : share > .5 ? 'up' : 'down';
+        return <section className="market-breadth-gauge" key={gauge.label} data-trend={trend} aria-label={gauge.label}>
+          <div className="market-breadth-gauge-title">
+            <strong title={gauge.label}>{gauge.label}</strong>
+            <span>{share === undefined ? '—' : percent.format(share)}</span>
+          </div>
+          <div className="market-breadth-track" aria-hidden="true">
+            <span style={{ width: (share ?? 0) * 100 + '%' }} />
+          </div>
+          <div className="market-breadth-counts">
+            <span aria-label="Bullish count">{gauge.available ? number.format(gauge.up) : '—'}</span>
+            <span aria-label="Bearish count">{gauge.available ? number.format(gauge.down) : '—'}</span>
+          </div>
+        </section>;
+      })}
+    </div>
+    <section className="stage-analysis-overview" aria-label={overview.name}>
+      <strong>Stage Analysis</strong>
+      <StageDistribution row={overview} visible={stages} />
+      <StageLegend row={overview} visible={stages} />
+    </section>
+    <StageHistoryChart points={points} />
+  </div>;
+}

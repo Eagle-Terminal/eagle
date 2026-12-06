@@ -3,6 +3,7 @@ import type { CompanyData, MarketData } from './marketData.ts';
 import { fundamentalColumns } from './marketHistory.ts';
 import { MARKET_EXTREME_SESSIONS } from './newHighsLows.ts';
 import type { DailyMarketHistory } from './newHighsLows.ts';
+import type { BreadthHistory } from './marketBreadth.ts';
 
 // Test fixtures for the preview branch.
 type SampleStock = {
@@ -184,6 +185,21 @@ export const PREVIEW_STAGE_BARS: DailyMarketHistory = Object.fromEntries([...sta
       const close = price * (start + (end - start) * session / (history.length - 3));
       return { ...bar, close, high: close * 1.01, low: close * .99 };
     })];
+  }));
+
+const breadthExampleHistories = stageExampleHistories.map(([symbol, history], index) =>
+  [symbol, history.map((bar, session) => {
+    if (session === history.length - 1) return bar;
+    const change = session === history.length - 2 ? ((index % 7) - 3) * .008 : .025 * Math.sin(session / 9);
+    const close = history.at(-1)!.close * (1 + change);
+    return { ...bar, close, high: close * 1.01, low: close * .99 };
+  })] as const);
+
+export const PREVIEW_BREADTH_BARS: BreadthHistory = Object.fromEntries([...stagePreviewHistories, ...breadthExampleHistories]
+  .map(([symbol, history], index) => {
+    const last = history.at(-1)!;
+    const open = last.close * (1 + ((index % 13) - 6) * .0013);
+    return [symbol, [...history.slice(0, -1), { ...last, open, onVolume: index % 5 < 2 }]];
   }));
 
 export function withPreviewData(data: MarketData) {

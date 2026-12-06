@@ -56,7 +56,7 @@ export function StageDisplaySettings({ settings, onSettings }: SettingsProps) {
   </div>;
 }
 
-function StageDistribution({ row, visible }: { row: StageRow; visible: Stage[] }) {
+export function StageDistribution({ row, visible }: { row: StageRow; visible: readonly Stage[] }) {
   return <div className="stage-analysis-distribution" aria-hidden="true">
     {stages.map(stage => <span key={stage} data-stage={stage} data-hidden={!visible.includes(stage)}
       style={{ width: stageShare(row, stage) * 100 + '%' }} />)}
@@ -65,6 +65,14 @@ function StageDistribution({ row, visible }: { row: StageRow; visible: Stage[] }
 
 const percentage = (row: StageRow, stage: Stage) => Math.round(stageShare(row, stage) * 100) + '%';
 const changeFormat = new Intl.NumberFormat('en-US', { signDisplay: 'exceptZero', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+export function StageLegend({ row, visible }: { row: StageRow; visible: readonly Stage[] }) {
+  return <div className="stage-analysis-legend">
+    {visible.map(stage => <div key={stage} data-stage={stage}>
+      <strong>S{stage}</strong><span>{row.counts[stage]} · {percentage(row, stage)}</span>
+    </div>)}
+  </div>;
+}
 
 export function StageAnalysis({ bars, companies, selected, selectSymbol, settings, onSettings }: SettingsProps & {
   bars: DailyMarketHistory;
@@ -104,11 +112,7 @@ export function StageAnalysis({ bars, companies, selected, selectSymbol, setting
     <section className="stage-analysis-overview" aria-label="Market Overview">
       <strong>Market Overview</strong>
       <StageDistribution row={market} visible={visible} />
-      <div className="stage-analysis-legend">
-        {visible.map(stage => <div key={stage} data-stage={stage}>
-          <strong>S{stage}</strong><span>{market.counts[stage]} · {percentage(market, stage)}</span>
-        </div>)}
-      </div>
+      <StageLegend row={market} visible={visible} />
     </section>
     <div className="stage-analysis-table-scroll">
       <table className="stage-analysis-table" data-display={display} aria-label="Stage distribution by classification"

@@ -35,14 +35,13 @@ export function validStageAnalysis(settings: StageAnalysisSettings) {
     (settings.sort.order === 'asc' || settings.sort.order === 'desc'));
 }
 
+function recordWeeklyClose(closes: Map<number, number>, { date, close }: DailyMarketBar) {
+  const week = Math.floor((Date.parse(date) / 86_400_000 + 3) / 7);
+  if (Number.isFinite(week) && Number.isFinite(close) && close > 0) closes.set(week, close);
+}
+
 // The Lab's four-stage Weinstein approximation uses the last available close of each ISO week.
-export function classifyStage(bars: readonly DailyMarketBar[]): Stage | undefined {
-  const closes = new Map<number, number>();
-  for (const { date, close } of bars) {
-    const week = Math.floor((Date.parse(date) / 86_400_000 + 3) / 7);
-    if (Number.isFinite(week) && Number.isFinite(close) && close > 0) closes.set(week, close);
-  }
-  const prices = [...closes.values()];
+function classifyWeeklyCloses(prices: number[]): Stage | undefined {
   if (prices.length < 43) return undefined;
   const average = (offset: number) => prices.slice(prices.length - 30 - offset, prices.length - offset)
     .reduce((sum, close) => sum + close, 0) / 30;
@@ -52,6 +51,20 @@ export function classifyStage(bars: readonly DailyMarketBar[]): Stage | undefine
   if (slope > .01) return close > mean ? 2 : 3;
   if (slope < -.01) return close < mean ? 4 : 1;
   return mean >= average(13) ? 3 : 1;
+}
+
+export function classifyStage(bars: readonly DailyMarketBar[]): Stage | undefined {
+  const closes = new Map<number, number>();
+  for (const bar of bars) recordWeeklyClose(closes, bar);
+  return classifyWeeklyCloses([...closes.values()]);
+}
+
+export function stageHistory(bars: readonly DailyMarketBar[]) {
+  const closes = new Map<number, number>();
+  return bars.map(bar => {
+    recordWeeklyClose(closes, bar);
+    return { date: bar.date, stage: classifyWeeklyCloses([...closes.values()]) };
+  });
 }
 
 export function stageMembers(bars: DailyMarketHistory): StageMember[] {
