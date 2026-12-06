@@ -686,7 +686,7 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
   const actionItems: Shortcut[] = [
     ...(selectSymbol ? [{ key: 'action:search', label: 'Search symbol', short: '', icon: searchIcon,
       activate: (anchor?: HTMLButtonElement) => { if (anchor) openSearch(anchor); } }] : []),
-    { key: 'action:add', label: 'Add to chart', short: '', icon: addIcon,
+    { key: 'action:add', label: 'Add', short: '', icon: addIcon,
       activate: (anchor?: HTMLButtonElement) => { if (anchor) openPicker(anchor); } },
   ];
   const shortcuts: Shortcut[] = [

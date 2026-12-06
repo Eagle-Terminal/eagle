@@ -149,12 +149,17 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .chart-head-button[aria-pressed='true'] { color: var(--gold); }
 .chart-action-row { display: flex; align-items: center; }
 .chart-action-row > .chart-action-open { flex: 1 1 auto; }
-.chart-action-row > .chart-action-pin { flex: none; width: 26px; height: 26px; color: var(--muted); }
+.chart-action-row > .chart-action-pin { flex: none; width: 20px; height: auto; padding: 0; color: var(--muted); }
 .chart-action-row > .chart-action-pin:is(:hover, [aria-pressed='true']) { color: var(--gold); }
+/* As linhas de ação usam o mesmo ícone de 12px das outras entradas do menu. */
+.chart-action-row .chart-menu-icon { width: 12px; }
+.chart-action-row .chart-menu-icon svg { width: 12px; height: 12px; }
 .action-menu-separator { height: 1px; margin: 4px 0; background: #2a2a2a; }
 .chart-shortcut { touch-action: none; justify-self: center; width: calc(var(--shortcut-width) - 4px); color: #fff; font-size: 9px; white-space: nowrap; overflow: hidden; }
 /* Text favorites (no icon) read slightly high in their box because of font descent space; nudge the label down to center it. */
 .chart-shortcut:not(:has(svg)) { padding-top: 1px; }
+/* O ícone de um pin tem o mesmo peso visual das letras dos outros, que saem a 9px. */
+.chart-shortcut svg { width: 11px; height: 11px; }
 .chart-overlay { position: absolute; z-index: 1; inset: 5px 62px auto 6px; pointer-events: none; zoom: var(--panel-zoom, 1); }
 .chart-data-line, .chart-panel-legend { display: flex; align-items: center; gap: 7px; color: #aaa; font-size: 10px; white-space: nowrap; }
 .chart-data-line { overflow: hidden; min-height: 15px; }

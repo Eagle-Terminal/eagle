@@ -381,12 +381,12 @@ describe('grade do dashboard no Eagle', () => {
     const header = panel.querySelector('header')!;
     const options = byLabel('Options for Chart', header);
     const openChartAction = async (label: 'Add' | 'Settings') => {
-      if (label === 'Add') { await click(byLabel('Add to chart', panel)); return; }
+      if (label === 'Add') { await click(byLabel('Add', panel)); return; }
       await click(options);
       await click(keylessButton(label, byLabel('Actions for Chart', panel)));
     };
     assert.equal(header.querySelector('h2'), null);
-    assert.deepEqual([...header.querySelectorAll('button')].map(button => button.getAttribute('aria-label')), ['Search symbol', 'Add to chart', 'Move Chart', 'Options for Chart', 'Link color: Yellow']);
+    assert.deepEqual([...header.querySelectorAll('button')].map(button => button.getAttribute('aria-label')), ['Search symbol', 'Add', 'Move Chart', 'Options for Chart', 'Link color: Yellow']);
     assert.match(chart.textContent!, /Simulated data/);
 
     await openChartAction('Add');
@@ -466,7 +466,7 @@ describe('grade do dashboard no Eagle', () => {
     localStorage.setItem(storageKey, JSON.stringify(state));
     let grid = await open();
     const picker = async (section: string) => {
-      await click(byLabel('Add to chart', grid));
+      await click(byLabel('Add', grid));
       const tools = byLabel('Chart tools', grid);
       await click(keylessButton(section, tools));
       return tools;
@@ -608,7 +608,7 @@ describe('grade do dashboard no Eagle', () => {
     assert.equal(weekly.style.gridColumn, '6');
     assert.equal(toolbar.querySelectorAll('.chart-shortcut-slot').length, 0);
 
-    await click(byLabel('Add to chart', grid));
+    await click(byLabel('Add', grid));
     const picker = byLabel('Chart tools', grid);
     await click(keylessButton('Chart Types', picker));
     await click(byLabel('Pin Line', picker));
@@ -630,7 +630,7 @@ describe('grade do dashboard no Eagle', () => {
     await click(byLabel('Options for Chart', grid));
     const actions = byLabel('Actions for Chart', grid);
     assert.doesNotMatch(actions.textContent!, /Pinned shortcuts|Weekly/);
-    await click(byLabel('Add to chart', grid));
+    await click(byLabel('Add', grid));
     const narrowPicker = byLabel('Chart tools', grid);
     await click(keylessButton('Timeframes', narrowPicker));
     assert.equal(byLabel('Unpin Weekly', narrowPicker).getAttribute('aria-pressed'), 'true');
@@ -654,7 +654,7 @@ describe('grade do dashboard no Eagle', () => {
     let grid = await open();
 
     async function drawingList() {
-      await click(byLabel('Add to chart', grid));
+      await click(byLabel('Add', grid));
       const picker = byLabel('Chart tools', grid);
       await click(keylessButton('Drawings', picker));
       await click(keylessButton('Drawings on this chart', picker));
@@ -749,7 +749,7 @@ describe('grade do dashboard no Eagle', () => {
     const sync = byLabel('Sync in dashboard', drawer);
     await click(sync.querySelector('label input')!);
     await key(drawer, 'Escape');
-    await click(byLabel('Add to chart', first));
+    await click(byLabel('Add', first));
     const picker = byLabel('Chart tools', first);
     await click(keylessButton('Timeframes', picker));
     await click(keylessButton('W', picker));
@@ -790,7 +790,7 @@ describe('grade do dashboard no Eagle', () => {
     const panel = byLabel('Chart', grid);
     assert.equal(panel.querySelector('header h2'), null);
     assert.doesNotMatch(panel.textContent!, /RMV|Measured Volatility/);
-    await click(byLabel('Add to chart', panel));
+    await click(byLabel('Add', panel));
     const tools = byLabel('Chart tools', panel);
     await click(keylessButton('Indicators', tools));
     assert.doesNotMatch(tools.textContent!, /RMV|Measured Volatility/);
@@ -825,7 +825,7 @@ describe('grade do dashboard no Eagle', () => {
     await click(keylessButton('Save as default', editor));
     await key(editor, 'Escape');
 
-    await click(byLabel('Add to chart', grid));
+    await click(byLabel('Add', grid));
     const picker = byLabel('Chart tools', grid);
     await click(keylessButton('Indicators', picker));
     await click(keylessButton('Simple Moving Average', picker));
@@ -848,7 +848,7 @@ describe('grade do dashboard no Eagle', () => {
     const grid = await open();
     const panel = byLabel('Chart', grid);
     const add = async (name: string) => {
-      await click(byLabel('Add to chart', panel));
+      await click(byLabel('Add', panel));
       const picker = byLabel('Chart tools', panel);
       await click(keylessButton('Indicators', picker));
       await click(keylessButton(name, picker));
@@ -1113,7 +1113,7 @@ describe('grade do dashboard no Eagle', () => {
     async function action(title: string, label: string) {
       await click(byLabel(`Options for ${title}`));
       const items = [...byLabel(`Actions for ${title}`).querySelectorAll('[role=menuitem]')];
-      assert.deepEqual(items.map(item => item.textContent?.trim()), ['Search symbol', 'Add to chart', 'Pop up', 'Settings', 'Size', 'Delete']);
+      assert.deepEqual(items.map(item => item.textContent?.trim()), ['Search symbol', 'Add', 'Pop up', 'Settings', 'Size', 'Delete']);
       return items.find(item => item.textContent?.trim() === label)!;
     }
 
