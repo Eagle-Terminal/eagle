@@ -517,11 +517,17 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-watch-row-actions { display: flex; align-items: center; justify-content: center; }
 .market-watch-row-actions .pin-button { display: grid; place-items: center; width: 19px; height: 21px; }
 .market-list-row > .pin-button { align-self: center; width: 16px; }
-.market-list-row > .pin-button + .dashboard-more { width: 16px; margin-inline-start: -2px; }
+.market-list-row > .pin-button + .dashboard-more { width: 16px; }
 .market-watch-table .market-flag-cell { padding: 0; text-align: center; vertical-align: middle; }
 .market-watch-table .market-flag-button { display: inline-grid; width: 22px; height: 21px; place-items: center; color: #7e7e7e; }
-.market-stock-actions { position: sticky; right: 0; }
-.market-stock-actions .dashboard-more { margin-inline: auto; }
+.market-watch-table .market-stock-actions {
+  position: sticky;
+  inset-inline-end: 0;
+  z-index: 1;
+  padding: 0;
+  background: var(--surface-panel, #050505);
+}
+.market-stock-actions > .dashboard-more { display: grid; margin-inline: auto; }
 .market-stock-row:is(:hover, [data-selected]) .market-stock-actions { background: var(--stock-hover, #1b1b1b); }
 @media (hover: hover) and (pointer: fine) {
   .market-stock-row:not(:hover):not(:has(:focus-visible)) .pin-button:not([aria-pressed='true']) { position: static; }
@@ -726,15 +732,15 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .pin-button[aria-pressed='true'], .pin-button:hover { color: var(--gold); }
 .pin-button[aria-pressed='true'] svg { fill: currentColor; }
 .pin-stem { fill: none; }
-:is(.market-tree-row:hover, .market-note-row, .market-stock-row) :is(.pin-button, .dashboard-more, .market-flag-button) {
-  color: var(--flag-color, var(--gold));
-}
-:is(.market-tree-row, .market-note-row, .market-stock-row) :is(.pin-button, .dashboard-more, .market-flag-button):is(:hover, :focus-visible) {
-  background: var(--gold-dim);
-  box-shadow: inset 0 0 0 1px var(--gold);
-}
 :root[data-theme='light'] :is(.folder-link, .section-heading, .market-list-row[data-active] .market-tree-name) { font-weight: 700; }
 :root[data-theme='light'] :is(.dashboard-more, .pin-button, .market-flag-button):hover { box-shadow: inset 0 0 0 2px var(--gold); }
+:is(.workspace-dashboard-list .dashboard-row, .market-note-row, .market-tree-row, .market-stock-row) :is(.pin-button, .dashboard-more, .market-flag-button) {
+  color: var(--flag-color, var(--gold));
+}
+:is(.workspace-dashboard-list .dashboard-row, .market-note-row, .market-tree-row, .market-stock-row) :is(.pin-button, .dashboard-more, .market-flag-button):is(:hover, :focus-visible, [aria-expanded='true']) {
+  background: var(--gold-dim);
+  box-shadow: none;
+}
 #workspace-dropdown { max-height: calc(var(--layout-height) - var(--header-height) - 8px); }
 .dropdown-content > section { flex: none; }
 .dropdown-content > .workspace-dashboard-section { display: flex; flex: 0 1 auto; flex-direction: column; min-height: 0; }
