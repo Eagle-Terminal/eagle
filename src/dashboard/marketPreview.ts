@@ -159,11 +159,25 @@ export const PREVIEW_DAILY_BARS: DailyMarketHistory = Object.fromEntries(
     return { date, high: close * 1.01, low: close * .99, close, volume: volume + session % 17 * 18_000 };
   })]));
 
-// Test histories cover the four classifier branches and retain the same latest two prices.
+const stagePreviewGroups = [
+  ['MAT', 'Materials', 'Materials', 'Chemicals', 'Specialty Chemicals'],
+  ['REA', 'Real Estate', 'Equity Real Estate Investment Trusts (REITs)', 'Industrial REITs', 'Industrial REITs'],
+  ['CST', 'Consumer Staples', 'Food, Beverage & Tobacco', 'Food Products', 'Packaged Foods & Meats'],
+  ['COM', 'Communication Services', 'Media & Entertainment', 'Media', 'Publishing'],
+] as const;
+const stageOnlyCompanies = Object.fromEntries(stagePreviewGroups.flatMap(([prefix, sector, industryGroup, industry, subIndustry]) =>
+  Array.from({ length: 5 }, (_, index) => [prefix + 'S' + (index + 1), { sector, industryGroup, industry, subIndustry }] as const)));
+export const PREVIEW_STAGE_COMPANIES: Record<string, CompanyData> = { ...PREVIEW_EXTREME_COMPANIES, ...stageOnlyCompanies };
+
+// The demo covers all four classifier branches with an uneven market distribution.
 const stageTrends = [[1.05, .76], [.64, .95], [1.01, 1.31], [1.36, 1.07]] as const;
-export const PREVIEW_STAGE_BARS: DailyMarketHistory = Object.fromEntries(Object.entries(PREVIEW_DAILY_BARS)
+const stageTrendCycle = [1, 3, 1, 3, 2, 1, 3, 0, 3, 1, 3, 2, 1, 3, 3, 1] as const;
+const stagePreviewHistories = Object.entries(PREVIEW_DAILY_BARS);
+const stageExampleHistories = Object.keys(stageOnlyCompanies).map((symbol, index) =>
+  [symbol, stagePreviewHistories[index % stagePreviewHistories.length][1]] as const);
+export const PREVIEW_STAGE_BARS: DailyMarketHistory = Object.fromEntries([...stagePreviewHistories, ...stageExampleHistories]
   .map(([symbol, history], index) => {
-    const [start, end] = stageTrends[index % stageTrends.length];
+    const [start, end] = stageTrends[stageTrendCycle[index % stageTrendCycle.length]];
     const price = history.at(-1)!.close;
     return [symbol, history.map((bar, session) => {
       if (session >= history.length - 2) return bar;

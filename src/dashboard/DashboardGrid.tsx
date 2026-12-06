@@ -8,7 +8,7 @@ import type { ApplyAction } from '../useWorkspace.ts';
 import type { DashboardPanel, LocatedDashboard, PanelSize } from '../workspace.ts';
 import { AppsCatalog } from './AppsCatalog.tsx';
 import { recordWatchlistHistory, watchLocalDate } from './marketData.ts';
-import { PREVIEW_DAILY_BARS, PREVIEW_EXTREME_COMPANIES, PREVIEW_MARKET, PREVIEW_STAGE_BARS, withPreviewData } from './marketPreview.ts';
+import { PREVIEW_DAILY_BARS, PREVIEW_EXTREME_COMPANIES, PREVIEW_MARKET, PREVIEW_STAGE_BARS, PREVIEW_STAGE_COMPANIES, withPreviewData } from './marketPreview.ts';
 import type { UpdateMarket } from './marketData.ts';
 import { MetricsPanel } from './MetricsPanel.tsx';
 import { ChartComparison } from './MarketChart.tsx';
@@ -253,7 +253,7 @@ export function DashboardGrid({ dashboard, apply, undo, catalogAnchor, onCatalog
                 : extremes ? <NewHighsLows bars={PREVIEW_DAILY_BARS} companies={{ ...PREVIEW_EXTREME_COMPANIES, ...market.companies }}
                   data={market} selected={symbol} selectSymbol={selectSymbol} update={updateMarket} settings={extremes} onSettings={setExtremes} />
                 : marketStage ? <StageAnalysis key={marketStage.level} bars={PREVIEW_STAGE_BARS}
-                  companies={{ ...PREVIEW_EXTREME_COMPANIES, ...market.companies }} selected={symbol} selectSymbol={selectSymbol}
+                  companies={{ ...PREVIEW_STAGE_COMPANIES, ...market.companies }} selected={symbol} selectSymbol={selectSymbol}
                   settings={marketStage} onSettings={setMarketStage} />
                 : panel.kind === 'chart' ? <div className="market-chart-content">
                   <p className="grid-panel-placeholder">{symbol ? `${symbol} · Chart coming soon` : content}</p>

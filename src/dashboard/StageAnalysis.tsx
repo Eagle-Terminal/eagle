@@ -122,7 +122,7 @@ export function StageAnalysis({ bars, companies, selected, selectSymbol, setting
               row.counts[stage] + ' · ' + percentage(row, stage)}
           </button>
         </td>)}
-        <td>—</td>
+        <td title="Health data unavailable">—</td>
       </tr>)}</tbody>
     </table>
     {!rows.length && <p className="empty-list">No stocks available.</p>}
@@ -140,7 +140,7 @@ function StageConstituents({ row, stage, selected, selectSymbol, onBack }: {
     .sort((a, b) => (b.change ?? -Infinity) - (a.change ?? -Infinity) || a.symbol.localeCompare(b.symbol));
   const extent = Math.max(.01, ...members.map(item => Math.abs(item.change ?? 0)));
   return <section className="stage-analysis stage-constituents" aria-label="Stage constituents">
-    <div className="market-tools stage-constituents-title">
+    <div className="market-tools stage-constituents-title" data-stage={stage}>
       <button type="button" className="market-compact-button" aria-label="Back" onClick={onBack}>‹</button>
       <strong>{stage === undefined ? row.name : `Stage ${stage} stocks in ${row.name}`}</strong>
     </div>
