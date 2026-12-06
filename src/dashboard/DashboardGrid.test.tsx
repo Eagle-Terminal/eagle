@@ -1490,6 +1490,54 @@ describe('painéis de Markets', () => {
     assert.ok(byLabel('Quarterly results', restored));
   });
 
+
+  it('encaixa o separador vertical e salva sua posição e a altura dos resultados', async () => {
+    const view = await render(<App />);
+    await click(byLabel('Open pages and dashboards'));
+    await openMarketsDashboard();
+    const metrics = () => byLabel('Metrics', byLabel('Panels for Markets'));
+    await click(keylessButton('ORBX', byLabel('Watchlist assets')));
+    await click(byLabel('Customize', metrics()));
+    const customize = byLabel('Customize Metrics', metrics());
+    await click(byLabel('Metrics selection options', customize));
+    await click(keylessButton('Add separator', metrics().querySelector('[role="menu"][aria-label="Metrics selection options"]')!));
+    await key(byLabel('Search metrics', customize), 'Escape');
+
+    const transfer = dataTransfer();
+    await dispatch(byLabel('Metric separator', metrics()), dragEvent('dragstart', transfer));
+    const gap = byLabel('Between metric columns 1 and 2', metrics());
+    await dispatch(gap, dragEvent('dragover', transfer));
+    assert.ok(gap.hasAttribute('data-watch-drop'));
+    await dispatch(gap, dragEvent('drop', transfer));
+    const line = byLabel('Metric separator', metrics()) as HTMLElement;
+    assert.equal(line.getAttribute('data-orientation'), 'vertical');
+    assert.equal(line.style.getPropertyValue('--metric-divider-offset'), '0px');
+    setBox(line, 14, 65);
+    setBox(metrics().querySelector('.market-metrics-scroll')!, 300, 240);
+    await pointer(line, 'pointerdown', 5, 15);
+    await pointer(line, 'pointermove', 28, 15);
+    assert.equal(line.style.getPropertyValue('--metric-divider-offset'), '23px');
+    await pointer(line, 'pointerup', 28, 15);
+
+    const split = byLabel('Resize results and metrics', metrics());
+    const results = split.previousElementSibling as HTMLElement;
+    const viewport = metrics().querySelector('.grid-panel-content')!;
+    setBox(viewport, 300, 420);
+    setBox(results, 300, 160);
+    await pointer(split, 'pointerdown', 5, 160);
+    await pointer(split, 'pointermove', 5, 0);
+    assert.equal(results.style.getPropertyValue('--metrics-result-height'), '0px');
+    await pointer(split, 'pointerup', 5, 0);
+    setBox(results, 300, 0);
+    await key(split, 'ArrowDown');
+    await view.unmount();
+
+    await render(<App />);
+    assert.equal((byLabel('Metric separator', metrics()) as HTMLElement).style.getPropertyValue('--metric-divider-offset'), '23px');
+    const restored = byLabel('Resize results and metrics', metrics()).previousElementSibling as HTMLElement;
+    assert.equal(restored.style.getPropertyValue('--metrics-result-height'), '8px');
+  });
+
   it('reordena as tabelas de resultados e salva quando ficam lado a lado abaixo das métricas', async () => {
     const view = await render(<App />);
     await click(byLabel('Open pages and dashboards'));
