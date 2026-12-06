@@ -1,8 +1,8 @@
-import { UNIVERSE_WATCHLIST_ID, watchSourceKey } from './marketData.ts';
-import type { MarketData } from './marketData.ts';
+import { isFixedWatchlist, watchSourceKey } from './marketData.ts';
+import type { MarketData, WatchSource } from './marketData.ts';
 
 export const bubbleMetrics = {
-  RUN_RATE_50D: 'Run Rate 50-Day',
+  RUN_RATE_50D: 'Run Rate - 50 Day',
   PCT_D: 'Price % Change Today',
   PCT_WTD: 'Price % Change WTD',
   PRICE: 'Price',
@@ -16,6 +16,10 @@ export const bubbleMetrics = {
 
 export type BubbleMetric = keyof typeof bubbleMetrics;
 export type BubbleChartSettings = { source: string; x: BubbleMetric; y: BubbleMetric; size: BubbleMetric | null };
+export const bubbleSourceGroups = ['Screener', 'Screener Presets', 'Watchlist', 'Watchlist Presets'] as const;
+export type BubbleSourceGroup = typeof bubbleSourceGroups[number];
+type BubbleSource = { key: string; name: string; group: BubbleSourceGroup } & (WatchSource | { kind: 'preset' });
+const previewSource: BubbleSource = { key: 'preset:sp500', name: 'S&P 500 (Demo)', kind: 'preset', group: 'Screener Presets' };
 
 export function validBubbleChart(settings: BubbleChartSettings) {
   return Boolean(settings && typeof settings.source === 'string' && settings.source.length > 0 &&
@@ -23,23 +27,28 @@ export function validBubbleChart(settings: BubbleChartSettings) {
     (settings.size === null || Object.hasOwn(bubbleMetrics, settings.size)));
 }
 
-export function bubbleSources(data: MarketData) {
+export function bubbleSources(data: MarketData): BubbleSource[] {
   return [
-    ...data.lists.map(list => ({ key: watchSourceKey({ kind: 'list', id: list.id }), name: list.name, kind: 'list' as const, id: list.id })),
+    ...data.lists.map<BubbleSource>(list => ({
+      key: watchSourceKey({ kind: 'list', id: list.id }), name: list.name, kind: 'list' as const, id: list.id,
+      group: list.screen ? 'Screener' : isFixedWatchlist(list) ? 'Watchlist Presets' : 'Watchlist',
+    })),
     ...data.folders.filter(folder => folder.screen).map(folder => ({
       key: watchSourceKey({ kind: 'folder', id: folder.id }), name: folder.name, kind: 'folder' as const, id: folder.id,
+      group: 'Screener' as const,
     })),
+    previewSource,
   ];
 }
 
 export function defaultBubbleSource(sources: ReturnType<typeof bubbleSources>) {
-  return sources.find(source => source.name === 'S&P 500') ??
-    sources.find(source => source.kind === 'list' && source.id === UNIVERSE_WATCHLIST_ID) ?? sources[0];
+  return sources.find(source => source.name.replace(/\s/g, '').toUpperCase() === 'S&P500') ??
+    previewSource;
 }
 
-export function bubblePoints(data: MarketData, symbols: string[], settings: BubbleChartSettings) {
+export function bubblePoints(values: MarketData['watchMetrics'], symbols: string[], settings: BubbleChartSettings) {
   return symbols.flatMap(symbol => {
-    const metrics = data.watchMetrics?.[symbol];
+    const metrics = values?.[symbol];
     if (!metrics) return [];
     const x = metrics[settings.x];
     const y = metrics[settings.y];
@@ -57,6 +66,18 @@ export function bubbleRange(values: number[]) {
 }
 
 export function bubbleRadius(value: number | null, min: number, max: number) {
-  if (value === null || min === max) return 7;
-  return Math.sqrt(25 + (value - min) / (max - min) * 144);
+  if (value === null || min === max) return 3.5;
+  return Math.sqrt(12.25 + (value - min) / (max - min) * 109);
+}
+
+export function bubbleTicks(min: number, max: number, divisions: number) {
+  const step = (max - min) / divisions;
+  const magnitude = 10 ** Math.floor(Math.log10(step));
+  const factor = [1, 2, 2.5, 5, 10].find(candidate => step <= magnitude * candidate) ?? 10;
+  const spacing = factor * magnitude;
+  if (!(spacing > 0) || !Number.isFinite(spacing)) return [];
+  const first = Math.ceil(min / spacing);
+  const last = Math.floor(max / spacing);
+  return Array.from({ length: Math.max(0, last - first + 1) }, (_, index) =>
+    Number(((first + index) * spacing).toPrecision(12)));
 }

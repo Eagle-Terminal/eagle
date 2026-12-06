@@ -72,7 +72,7 @@ const watchMetrics: NonNullable<MarketData['watchMetrics']> = Object.fromEntries
   DIVIDEND_YIELD: 1.5, MARKET_CAP: stock.price / 8.7,
   BARS_D: 1, BARS_W: 2, RS_COMPOSITE: stock.rating - 8, RS_EPS: stock.rating + 6,
   ADR_VS_LOD: 0.94, ATR21E: 1.12, ATR50S: 1.06,
-  RUN_RATE_50D: 0.8 + index * 0.17,
+  RUN_RATE_50D: 80 + index * 17,
 }]));
 
 const fundamentals = Object.fromEntries(demoStocks.map(stock => [stock.symbol,
@@ -140,6 +140,18 @@ const previewExtremeQuotes = [
   ...demoStocks.map((stock, index) => ({ symbol: stock.symbol, price: stock.price, direction: Math.sign(stock.daily), volume: 450_000 + index * 260_000 })),
   ...extremeSamples.map(({ symbol, price, direction }, index) => ({ symbol, price, direction, volume: 130_000 + index % 12 * 20_000 })),
 ];
+
+export const PREVIEW_BUBBLE_METRICS: NonNullable<MarketData['watchMetrics']> = Object.fromEntries(
+  previewExtremeQuotes.map(({ symbol, price, direction }, index) => {
+    const change = direction * (0.25 + index * 29 % 106 / 17);
+    return [symbol, watchMetrics[symbol] ?? {
+      RUN_RATE_50D: 64 + (index * 47 % 223) + (index % 13 === 0 ? 240 : 0),
+      PCT_D: change, PCT_WTD: change * (1.3 + index % 4 / 5), PRICE: price,
+      MARKET_CAP: (8 + index % 19) * price / 40,
+      ADR: 1.1 + (index % 18) / 5, ATR: 0.5 + (index % 9) / 4,
+      EPS: 0.6 + (index % 16) / 12, RS: 25 + index * 11 % 71, DIVIDEND_YIELD: index % 8 / 3,
+    }];
+  }));
 
 export const PREVIEW_DAILY_BARS: DailyMarketHistory = Object.fromEntries(
   previewExtremeQuotes.map(({ symbol, price, direction, volume }) => [symbol, previewSessions.map((date, session) => {

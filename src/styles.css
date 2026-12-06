@@ -182,17 +182,29 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .grid-panel-placeholder { display: grid; place-items: center; height: 100%; margin: 0; padding: 6px; color: var(--muted); text-align: center; overflow-wrap: anywhere; font-size: 11px; }
 
 .market-bubble-chart { display: flex; flex-direction: column; height: 100%; overflow: hidden; font: 11px/1.35 Inter, Arial, sans-serif; }
-.market-tools.bubble-chart-tools { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.bubble-chart-tools select { width: 100%; min-width: 0; text-overflow: ellipsis; }
-.bubble-chart-tools select:is(:hover, :focus-visible) { border-color: var(--gold); }
+.market-tools.bubble-chart-tools { display: grid; grid-template-columns: minmax(0, 1.05fr) repeat(2, minmax(0, 1.25fr)) minmax(0, .85fr); padding: 3px 4px; }
+.market-tools .bubble-chart-picker { display: flex; align-items: center; gap: 5px; width: 100%; min-width: 0; padding: 2px 4px; border-color: transparent; background: transparent; text-align: left; }
+.bubble-chart-picker > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bubble-chart-picker:is(:hover, [aria-expanded='true']) { color: var(--gold); }
+.bubble-chart-marker { flex: none; color: var(--gold); font-weight: 600; }
+.bubble-chart-picker-search { padding: 4px; }
+.bubble-chart-picker-body { min-width: min(174px, 85vw); }
+.bubble-chart-picker-body[data-grouped='true'] { display: grid; grid-template-columns: auto minmax(0, 1fr); min-width: min(280px, 85vw); }
+.bubble-chart-picker-groups { border-right: 1px solid var(--row-line, #232323); }
+.bubble-chart-picker-groups button[aria-checked='true'], .bubble-chart-picker-options button[aria-checked='true'] { background: var(--gold-dim); color: var(--gold); }
 .bubble-plot { position: relative; flex: 1; min-height: 0; }
 .bubble-plot > svg { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; user-select: none; }
 .bubble-plot > svg:active { cursor: grabbing; }
 .bubble-plot-guides path { fill: none; stroke: var(--row-line, #232323); }
 .bubble-plot-guides text { fill: var(--muted); font-size: 10px; }
-.bubble-plot circle { fill: var(--gold-dim); stroke: var(--gold); cursor: default; }
-.bubble-plot circle:is(:hover, :focus-visible, [aria-pressed='true']) { fill: var(--gold); outline: none; }
-.bubble-plot-zoom { position: absolute; top: 50%; right: 3px; display: grid; gap: 2px; translate: 0 -50%; }
+.bubble-plot-guides .bubble-plot-axes { stroke: var(--control-line, #353535); }
+.bubble-plot-guides .bubble-axis-title { fill: var(--text); font-weight: 500; }
+.bubble-plot circle { fill: var(--gold); fill-opacity: .38; cursor: default; }
+.bubble-plot circle:is(:hover, :focus-visible, [aria-pressed='true']) { fill-opacity: 1; stroke: var(--gold); outline: none; }
+.bubble-point-label { fill: var(--gold); font-size: 9px; opacity: .8; pointer-events: none; }
+.bubble-point-label[data-selected='true'] { opacity: 1; font-weight: 600; }
+.bubble-plot-zoom { position: absolute; bottom: 36px; right: 14px; display: grid; gap: 2px; }
+.bubble-plot-zoom .market-compact-button { width: 19px; height: 18px; border-color: transparent; color: var(--gold); }
 
 .market-extremes { padding: 6px 6px 2px; font: 11px/1.35 Inter, Arial, sans-serif; }
 .market-extremes [data-trend='up'] { --extreme-color: var(--market-positive); }

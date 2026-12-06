@@ -829,6 +829,14 @@ describe('grade do dashboard no Eagle', () => {
     await click(await catalogItem('Bubble Chart'));
     const chart = byLabel('Bubble Chart', grid);
     assert.ok(chart.querySelector('.grid-panel-header'));
+    assert.match(byLabel('Source', chart).textContent!, /S&P 500 \(Demo\)/);
+    assert.ok(chart.querySelectorAll('circle[role="button"]').length > 20);
+    assert.deepEqual([...chart.querySelectorAll('.bubble-axis-title')].map(title => title.textContent), ['Run Rate - 50 Day', 'Price % Change Today']);
+    await click(byLabel('Source', chart));
+    const sourceMenu = byLabel('Source options', chart);
+    await enterValue(byLabel('Search source', sourceMenu), 'universe');
+    await click(keylessButton('Universe', sourceMenu));
+    assert.equal(chart.querySelectorAll('circle[role="button"]').length, 2);
 
     const orbx = byLabel('ORBX', chart);
     const nrtx = byLabel('NRTX', chart);
@@ -838,18 +846,34 @@ describe('grade do dashboard no Eagle', () => {
     assert.notEqual(orbx.getAttribute('cx'), originalX);
     await click(byLabel('Reset view', chart));
     assert.equal(orbx.getAttribute('cx'), originalX);
+    const plot = chart.querySelector('.bubble-plot > svg')!;
+    setBox(plot, 360, 220);
+    await pointer(plot, 'pointerdown', 140, 80);
+    await pointer(plot, 'pointermove', 153, 86);
+    await pointer(plot, 'pointerup', 153, 86);
+    assert.notEqual(orbx.getAttribute('cx'), originalX);
+    await click(byLabel('Reset view', chart));
+    assert.equal(orbx.getAttribute('cx'), originalX);
 
-    const size = byLabel('Bubble size', chart) as HTMLSelectElement;
-    size.value = 'MARKET_CAP';
-    await dispatch(size, new window.Event('change', { bubbles: true }));
+    await click(byLabel('Bubble size', chart));
+    const sizeMenu = byLabel('Bubble size options', chart);
+    await enterValue(byLabel('Search bubble size', sizeMenu), 'market cap');
+    assert.equal(sizeMenu.querySelectorAll('button[role="menuitemradio"]').length, 1);
+    await click(keylessButton('Market Cap', sizeMenu));
     assert.equal(savedPanels()?.[0].bubbleChart?.size, 'MARKET_CAP');
     assert.notEqual(byLabel('ORBX', chart).getAttribute('r'), byLabel('NRTX', chart).getAttribute('r'));
     await key(byLabel('NRTX', chart), 'Enter');
     assert.equal(byLabel('NRTX', chart).getAttribute('aria-pressed'), 'true');
+    await click(byLabel('X axis', chart));
+    const xMenu = byLabel('X axis options', chart);
+    await enterValue(byLabel('Search x axis', xMenu), 'price');
+    await click(keylessButton('Price', xMenu));
+    assert.equal(chart.querySelector('.bubble-axis-title')?.textContent, 'Price');
 
     await cleanup();
     const restored = byLabel('Bubble Chart', await open());
-    assert.equal((byLabel('Bubble size', restored) as HTMLSelectElement).value, 'MARKET_CAP');
+    assert.match(byLabel('Bubble size', restored).textContent!, /Market Cap/);
+    assert.equal(restored.querySelector('.bubble-axis-title')?.textContent, 'Price');
   });
 
   it('inclui New Highs / Lows, filtra e salva a classificação por painel', async () => {
