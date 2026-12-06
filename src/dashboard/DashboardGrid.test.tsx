@@ -1515,7 +1515,6 @@ describe('painéis de Markets', () => {
     await click(byLabel('Metrics selection options', customize));
     await click(keylessButton('Add separator', metrics.querySelector('[role="menu"][aria-label="Metrics selection options"]')!));
     assert.equal(metrics.querySelectorAll('hr.metric-divider').length, 2);
-    await key(byLabel('Search metrics', customize), 'Escape');
     const line = byLabel('Metric separator', metrics) as HTMLElement;
     setBox(line, 100, 14);
     setBox(metrics.querySelector('.market-metrics')!, 300, 240);
@@ -1558,11 +1557,11 @@ describe('painéis de Markets', () => {
     assert.equal(restoredLine.style.getPropertyValue('--metric-divider-length'), '392px');
     assert.equal(restoredLine.style.getPropertyValue('--metric-divider-thickness'), '2px');
 
-    const transfer = dataTransfer();
-    await dispatch(restoredLine.querySelector('.metric-separator-move')!, dragEvent('dragstart', transfer));
+    setBox(restored.querySelector('.grid-panel-content')!, 400, 400);
+    metricTestBox(byLabel('Quarterly results', restored), 10, 20, 200, 80);
+    metricTestBox(byLabel('Annual results', restored), 10, 110, 200, 80);
+    await dragSeparator(restoredLine.querySelector('.metric-separator-move')!, 75, 105);
     const gap = byLabel('Between results tables', restored);
-    await dispatch(gap, dragEvent('dragover', transfer));
-    await dispatch(gap, dragEvent('drop', transfer));
     const betweenTables = byLabel('Metric separator', gap);
     assert.equal((betweenTables as HTMLElement).style.getPropertyValue('--metric-divider-thickness'), '2px');
     assert.ok(gap.previousElementSibling?.contains(byLabel('Quarterly results', restored)));
@@ -1597,23 +1596,20 @@ describe('painéis de Markets', () => {
     const customize = byLabel('Customize Metrics', metrics());
     await click(byLabel('Metrics selection options', customize));
     await click(keylessButton('Add separator', metrics().querySelector('[role="menu"][aria-label="Metrics selection options"]')!));
-    await key(byLabel('Search metrics', customize), 'Escape');
 
-    const transfer = dataTransfer();
-    await dispatch(byLabel('Metric separator', metrics()), dragEvent('dragstart', transfer));
-    const gap = byLabel('Between metric columns 1 and 2', metrics());
-    await dispatch(gap, dragEvent('dragover', transfer));
-    assert.ok(gap.hasAttribute('data-watch-drop'));
-    await dispatch(gap, dragEvent('drop', transfer));
+    const columns = setMetricColumnBoxes(metrics());
+    await dragSeparator(byLabel('Metric separator', metrics()), 43, 124, 'horizontal');
+    assert.ok(columns[0].children[1].querySelector('[aria-label="Metric separator"]'));
+    await dragSeparator(byLabel('Metric separator', metrics()), 114, 110, 'vertical');
     const line = byLabel('Metric separator', metrics()) as HTMLElement;
     assert.equal(line.getAttribute('data-orientation'), 'vertical');
-    const columns = () => metrics().querySelector<HTMLElement>('.market-metrics')!;
-    assert.equal(columns().style.getPropertyValue('--metric-boundary-0'), '');
+    const metricGrid = () => metrics().querySelector<HTMLElement>('.market-metrics')!;
+    assert.equal(metricGrid().style.getPropertyValue('--metric-boundary-0'), '');
     setBox(line, 14, 65);
     setBox(metrics().querySelector('.market-metrics-scroll')!, 300, 240);
     await pointer(line, 'pointerdown', 5, 15);
     await pointer(line, 'pointermove', 28, 15);
-    assert.match(columns().style.getPropertyValue('--metric-boundary-0'), /23px/);
+    assert.match(metricGrid().style.getPropertyValue('--metric-boundary-0'), /23px/);
     await pointer(line, 'pointerup', 28, 15);
 
     const split = byLabel('Resize results and metrics', metrics());
@@ -1630,7 +1626,7 @@ describe('painéis de Markets', () => {
     await view.unmount();
 
     await render(<App />);
-    assert.match(columns().style.getPropertyValue('--metric-boundary-0'), /23px/);
+    assert.match(metricGrid().style.getPropertyValue('--metric-boundary-0'), /23px/);
     const restored = byLabel('Resize results and metrics', metrics()).previousElementSibling as HTMLElement;
     assert.equal(restored.style.getPropertyValue('--metrics-result-height'), '8px');
   });
@@ -1670,15 +1666,14 @@ describe('painéis de Markets', () => {
     await click(byLabel('Customize', metrics()));
     await click(byLabel('Metrics selection options', metrics()));
     await click(keylessButton('Add separator', metrics().querySelector('[role="menu"][aria-label="Metrics selection options"]')!));
-    await key(byLabel('Search metrics', metrics()), 'Escape');
-    const separatorTransfer = dataTransfer();
-    await dispatch(byLabel('Metric separator', metrics()), dragEvent('dragstart', separatorTransfer));
+    setBox(metrics().querySelector('.grid-panel-content')!, 400, 400);
+    const pair = byLabel(quarter, metrics()).closest('.metric-result-row')!;
+    metricTestBox(pair.firstElementChild!, 10, 200, 180, 95);
+    metricTestBox(pair.lastElementChild!, 198, 200, 180, 95);
+    await dragSeparator(byLabel('Metric separator', metrics()), 194, 240, 'vertical');
     const gap = byLabel('Between results tables', metrics());
-    await dispatch(gap, dragEvent('dragover', separatorTransfer));
-    await dispatch(gap, dragEvent('drop', separatorTransfer));
     const divider = byLabel('Metric separator', gap);
     assert.equal(divider.getAttribute('data-orientation'), 'vertical');
-    const pair = gap.parentElement!;
     setBox(divider, 14, 65);
     setBox(gap.previousElementSibling!, 180, 95);
     setBox(gap.nextElementSibling!, 180, 95);
@@ -1701,11 +1696,8 @@ describe('painéis de Markets', () => {
     await pointer(restoredDivider, 'pointermove', 25, 20);
     assert.equal((restoredGap.parentElement as HTMLElement).style.getPropertyValue('--metric-results-offset'), '-120px');
     await pointer(restoredDivider, 'pointerup', 25, 20);
-    const transfer = dataTransfer();
-    await dispatch(restoredDivider.querySelector('.metric-separator-move')!, dragEvent('dragstart', transfer));
-    const columnGap = byLabel('Between metric columns 1 and 2', metrics());
-    await dispatch(columnGap, dragEvent('dragover', transfer));
-    await dispatch(columnGap, dragEvent('drop', transfer));
+    setMetricColumnBoxes(metrics());
+    await dragSeparator(restoredDivider.querySelector('.metric-separator-move')!, 114, 110, 'vertical');
     assert.equal(byLabel('Metric separator', metrics()).closest('.market-metrics') !== null, true);
     await move(annual, 'above metrics');
     assert.deepEqual(order(), [annual, 'Metrics columns', quarter]);
@@ -2802,6 +2794,35 @@ async function enterValue(element: Element, value: string) {
   const prototype = Object.getPrototypeOf(element);
   Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(element, value);
   await dispatch(element, new window.Event(element.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+}
+
+
+function metricTestBox(element: Element, x: number, y: number, width: number, height: number) {
+  element.getBoundingClientRect = () => ({
+    x, y, width, height, left: x, right: x + width, top: y, bottom: y + height, toJSON() {},
+  });
+}
+
+function setMetricColumnBoxes(panel: Element) {
+  setBox(panel.querySelector('.grid-panel-content')!, 400, 400);
+  metricTestBox(panel.querySelector('.market-metrics-scroll')!, 10, 100, 208, 90);
+  const columns = [...panel.querySelectorAll('.market-metrics > dl')];
+  for (const [index, column] of columns.entries()) {
+    const x = 10 + index * 108;
+    metricTestBox(column, x, 100, 100, 90);
+    for (const [row, item] of [...column.querySelectorAll('[data-metric-item]')].entries()) {
+      if (!item.querySelector('.metric-separator')) metricTestBox(item, x, 100 + row * 16, 100, 16);
+    }
+  }
+  return columns;
+}
+
+async function dragSeparator(line: Element, x: number, y: number, orientation?: 'vertical' | 'horizontal') {
+  await pointer(line, 'pointerdown', 5, 0);
+  await pointer(line, 'pointermove', x, y);
+  if (orientation) assert.equal(document.querySelector('.metric-placement-preview')?.getAttribute('data-orientation'), orientation);
+  await pointer(line, 'pointerup', x, y);
+  assert.equal(document.querySelector('.metric-placement-preview'), null);
 }
 
 async function moveWatchElement(source: Element, target: Element, x: number, y: number) {

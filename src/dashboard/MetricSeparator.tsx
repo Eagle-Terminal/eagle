@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import type { ComponentProps, CSSProperties, PointerEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { CSSProperties, PointerEvent } from 'react';
 import { contextMenuHandlers } from '../ActionMenu.tsx';
 import type { MenuAnchor } from '../ActionMenu.tsx';
 import type { MetricDividerStyle } from './metricsProfilePreferences.ts';
@@ -7,14 +7,16 @@ import { SeparatorActions } from './SeparatorActions.tsx';
 
 type Resize = { mode: 'length' | 'thickness' | 'position'; pointerId: number; pointerStart: number; value: number; scale: number; min: number; max: number };
 
-export function MetricSeparator({ style, column, lastColumn, save, remove, betweenColumns = false, split, dragHandle }: {
+export function MetricSeparator({ style, column, lastColumn, save, remove, betweenColumns = false, split, place }: {
   style?: MetricDividerStyle; column: number; lastColumn: boolean; betweenColumns?: boolean;
   save: (style: MetricDividerStyle) => Promise<boolean>; remove: () => void;
   split?: { offset: number; preview: (offset?: number) => void };
-  dragHandle?: ComponentProps<'span'>;
+  place: (point?: { x: number; y: number; commit?: boolean }) => void;
 }) {
   const line = useRef<HTMLDivElement>(null);
   const resize = useRef<Resize>(null);
+  const releaseMove = useRef<() => void>(undefined);
+  useEffect(() => () => releaseMove.current?.(), []);
   const [preview, setPreview] = useState<{ mode: Resize['mode']; value: number }>();
   const [menu, setMenu] = useState<MenuAnchor<HTMLDivElement>>();
   const savedOrientation = style?.orientation ?? 'horizontal';
@@ -40,11 +42,11 @@ export function MetricSeparator({ style, column, lastColumn, save, remove, betwe
 
   const thickness = style?.thickness ?? 1;
 
-  function pointerPosition(event: PointerEvent<HTMLElement>, mode: Resize['mode']) {
+  function pointerPosition(event: Pick<PointerEvent, 'clientX' | 'clientY'>, mode: Resize['mode']) {
     return vertical === (mode === 'length') ? event.clientY : event.clientX;
   }
 
-  function pointerValue(event: PointerEvent<HTMLElement>, start: Resize) {
+  function pointerValue(event: Pick<PointerEvent, 'clientX' | 'clientY'>, start: Resize) {
     return Math.max(start.min, Math.min(start.max, Math.round(start.value + (pointerPosition(event, start.mode) - start.pointerStart) / start.scale)));
   }
 
@@ -112,7 +114,6 @@ export function MetricSeparator({ style, column, lastColumn, save, remove, betwe
   }
 
   const offset = style?.offset ?? 0;
-  const canMove = vertical || style?.offset !== undefined;
   function positionLimits(element: HTMLElement) {
     const viewport = element.closest('.market-metrics-scroll, .metric-result-group') ?? element.parentElement!;
     const box = element.getBoundingClientRect();
@@ -138,23 +139,76 @@ export function MetricSeparator({ style, column, lastColumn, save, remove, betwe
     const after = splitMeasured ? rightWidth : vertical ? bounds.right - box.right : bounds.bottom - box.bottom;
     return { value, scale, min: value + Math.min(0, Math.ceil(before / scale)), max: value + Math.max(0, Math.floor(after / scale)) };
   }
+
+  function startMove(event: PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0 || releaseMove.current) return;
+    event.preventDefault();
+    const element = event.currentTarget;
+    element.focus({ preventScroll: true });
+    const owner = element.ownerDocument;
+    const { pointerId, clientX, clientY } = event;
+    const reorder = !vertical || (event.target as Element).closest('.metric-separator-move') !== null;
+    let mode: 'place' | 'position' | undefined;
+    let position: Resize | undefined;
+
+    function detach() {
+      owner.removeEventListener('pointermove', move);
+      owner.removeEventListener('pointerup', finish);
+      owner.removeEventListener('pointercancel', cancelPointer);
+      owner.defaultView?.removeEventListener('blur', cancel);
+      releaseMove.current = undefined;
+    }
+
+    function move(pointer: globalThis.PointerEvent) {
+      if (pointer.pointerId !== pointerId) return;
+      if (!mode) {
+        const dx = Math.abs(pointer.clientX - clientX);
+        const dy = Math.abs(pointer.clientY - clientY);
+        if (Math.max(dx, dy) < 4) return;
+        mode = reorder || dy > dx ? 'place' : 'position';
+        if (mode === 'position') position = { mode, pointerId, pointerStart: clientX, ...positionLimits(element) };
+      }
+      if (position) showPreview('position', pointerValue(pointer, position));
+      else place({ x: pointer.clientX, y: pointer.clientY });
+    }
+
+    function finish(pointer: globalThis.PointerEvent) {
+      if (pointer.pointerId !== pointerId) return;
+      detach();
+      if (mode === 'place') place({ x: pointer.clientX, y: pointer.clientY, commit: true });
+      if (!position) return;
+      const value = pointerValue(pointer, position);
+      if (value === position.value) { showPreview('position'); return; }
+      showPreview('position', value);
+      void saveValue('position', value).finally(() => { if (!releaseMove.current) showPreview('position'); });
+    }
+
+    function cancel() {
+      detach();
+      if (mode === 'place') place();
+      if (position) showPreview('position');
+    }
+
+    function cancelPointer(pointer: globalThis.PointerEvent) {
+      if (pointer.pointerId === pointerId) cancel();
+    }
+
+    releaseMove.current = detach;
+    owner.addEventListener('pointermove', move);
+    owner.addEventListener('pointerup', finish);
+    owner.addEventListener('pointercancel', cancelPointer);
+    owner.defaultView?.addEventListener('blur', cancel);
+  }
+
   return <>
     <div ref={line} className="metric-separator" data-orientation={orientation} data-last-column={lastColumn || undefined}
       tabIndex={0} aria-label="Metric separator" style={{ '--metric-divider-length': length, '--metric-divider-column': column,
         '--metric-divider-thickness': (preview?.mode === 'thickness' ? preview.value : thickness) + 'px',
         '--metric-divider-offset': split ? undefined : (preview?.mode === 'position' ? preview.value : offset) + 'px' } as CSSProperties}
-      data-movable={canMove || undefined} data-split-track={Boolean(split) || undefined}
-      onPointerDown={event => {
-        if (!canMove || event.button !== 0 || (event.target as Element).closest('.metric-separator-move')) return;
-        event.preventDefault();
-        event.currentTarget.focus({ preventScroll: true });
-        event.currentTarget.setPointerCapture?.(event.pointerId);
-        resize.current = { mode: 'position', pointerId: event.pointerId, pointerStart: pointerPosition(event, 'position'),
-          ...positionLimits(event.currentTarget) };
-      }} onPointerMove={moveDrag} onPointerUp={finishDrag} onPointerCancel={cancelDrag} onLostPointerCapture={cancelDrag}
-      onDragStart={event => { if (resize.current?.mode === 'position') event.preventDefault(); }}
+      data-split-track={Boolean(split) || undefined}
+      onPointerDown={startMove} onPointerMove={moveDrag} onPointerUp={finishDrag} onPointerCancel={cancelDrag} onLostPointerCapture={cancelDrag}
       onKeyDown={event => {
-        if (!canMove || event.target !== event.currentTarget) return;
+        if (event.target !== event.currentTarget) return;
         const negative = vertical ? 'ArrowLeft' : 'ArrowUp';
         const positive = vertical ? 'ArrowRight' : 'ArrowDown';
         if (event.key !== negative && event.key !== positive) return;
@@ -164,7 +218,7 @@ export function MetricSeparator({ style, column, lastColumn, save, remove, betwe
         if (next !== offset) void saveValue('position', next);
       }} {...contextMenuHandlers<HTMLDivElement>(setMenu)}>
       <hr className="metric-divider" aria-orientation={orientation} />
-      {vertical && dragHandle && <span className="metric-separator-move" title="Drag to place separator" {...dragHandle} />}
+      {vertical && <span className="metric-separator-move" title="Drag to place separator" />}
       {resizeHandle('length')}
       {resizeHandle('thickness')}
     </div>
