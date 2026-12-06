@@ -378,6 +378,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .folder-color-button { display: grid; flex: none; place-items: center; padding: 0 3px; border: 0; background: none; color: var(--flag-color, var(--gold)); }
 .folder-color-button svg { fill: none; stroke: currentColor; stroke-width: 1.4; }
 .folder-color-button[data-flag] svg { fill: currentColor; }
+:is(.market-note-folder-row, .market-list-row) > .folder-color-button svg { translate: 0 -2px; }
 .market-note-folder-row .market-note-folder-link[data-flag] span { color: var(--flag-color); }
 .market-notes .market-note-folder-link span { color: var(--flag-color, var(--text-strong, #fff)); }
 .market-note-folder-link[aria-pressed='true'] { text-decoration: underline; }
