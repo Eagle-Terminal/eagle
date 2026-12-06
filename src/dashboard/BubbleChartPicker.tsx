@@ -34,7 +34,7 @@ export function BubbleChartPicker({ label, marker, value, options, groups, onSel
       pinnedHeader={<div className="bubble-chart-picker-search">
         <SearchField placeholder="Search" label={'Search ' + label.toLowerCase()} value={query} onChange={setQuery} />
       </div>}>
-      <div className="bubble-chart-picker-body" data-grouped={Boolean(groups) && !term}>
+      <div className="bubble-chart-picker-body" data-source={Boolean(groups)} data-grouped={Boolean(groups) && !term}>
         {groups && !term && <div className="bubble-chart-picker-groups" role="group" aria-label="Source types">
           {groups.map(name => <button key={name} type="button" role="menuitemradio" aria-checked={name === group} tabIndex={-1}
             onClick={() => setGroup(name)}>{name}</button>)}

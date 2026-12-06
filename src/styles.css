@@ -188,8 +188,9 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .bubble-chart-picker:is(:hover, [aria-expanded='true']) { color: var(--gold); }
 .bubble-chart-marker { flex: none; color: var(--gold); font-weight: 600; }
 .bubble-chart-picker-search { padding: 4px; }
-.bubble-chart-picker-body { min-width: min(174px, 85vw); }
-.bubble-chart-picker-body[data-grouped='true'] { display: grid; grid-template-columns: auto minmax(0, 1fr); min-width: min(280px, 85vw); }
+.action-menu:has(.bubble-chart-picker-body) { width: min(224px, calc(100vw - 16px)); }
+.action-menu:has(.bubble-chart-picker-body[data-source='true']) { width: min(300px, calc(100vw - 16px)); }
+.bubble-chart-picker-body[data-grouped='true'] { display: grid; grid-template-columns: auto minmax(0, 1fr); }
 .bubble-chart-picker-groups { border-right: 1px solid var(--row-line, #232323); }
 .bubble-chart-picker-groups button[aria-checked='true'], .bubble-chart-picker-options button[aria-checked='true'] { background: var(--gold-dim); color: var(--gold); }
 .bubble-plot { position: relative; flex: 1; min-height: 0; }
