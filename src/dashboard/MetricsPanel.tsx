@@ -55,6 +55,7 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
   const [widgetOptions, setWidgetOptions] = useState(false);
   const [templateEditor, setTemplateEditor] = useState<'create' | 'class'>();
   const drag = useWatchDrag();
+  const [separatorPreview, setSeparatorPreview] = useState<{ id: string; offset: number }>();
   const [splitPreview, setSplitPreview] = useState<{ side: MetricsSplitSide; height: number }>();
   const preferences = metricsPreferences(data, selected);
   const { metricLayout, metricDividerStyles, metricResultSeparators = [], hiddenFundamentals = [], closedMetricGroups = [] } = preferences;
@@ -189,8 +190,26 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
     </div>;
   }
 
+  function separatorOffset(id: string) {
+    return separatorPreview?.id === id ? separatorPreview.offset : metricDividerStyles?.[id]?.offset ?? 0;
+  }
+
+  const metricGapOffsets = Array<number>(displayedColumns.length - 1).fill(0);
+  for (const [side, column] of visibleLayout.entries()) {
+    const gap = Math.min(side, visibleLayout.length - 2);
+    for (const id of column) {
+      if (metricDividerStyles?.[id]?.orientation === 'vertical') metricGapOffsets[gap] += separatorOffset(id);
+    }
+  }
+  const resultOffset = metricResultSeparators.reduce((total, id) => total + separatorOffset(id), 0);
+
   function renderSeparator(id: string, side: number, lastColumn: boolean, betweenColumns = false) {
+    const vertical = betweenColumns || metricDividerStyles?.[id]?.orientation === 'vertical';
+    const splitsColumns = vertical && (betweenColumns || displayedColumns.length > 1 && layout.some(column => column.includes(id)));
     return <MetricSeparator style={metricDividerStyles?.[id]} column={side} lastColumn={lastColumn} betweenColumns={betweenColumns}
+      dragHandle={vertical ? drag.drag('column', id) : undefined}
+      splitOffset={splitsColumns ? betweenColumns ? resultOffset : metricGapOffsets[Math.min(side, visibleLayout.length - 2)] : undefined}
+      onPosition={splitsColumns ? offset => setSeparatorPreview(offset === undefined ? undefined : { id, offset }) : undefined}
       save={style => editPreferences(current => ({
         metricDividerStyles: { ...current.metricDividerStyles, [id]: style },
       }))}
@@ -203,7 +222,8 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
       role="group" aria-label="Between results tables"
       {...drag.drop('between-results', source => acceptsSeparator(source) && !metricResultSeparators.includes(source.id),
         source => moveBetweenResults(source.id, betweenColumns))}>
-      {metricResultSeparators.map(id => <div key={id} className="metric-divider-row" {...drag.drag('column', id)}>
+      {metricResultSeparators.map(id => <div key={id} className="metric-divider-row"
+        {...(!betweenColumns && metricDividerStyles?.[id]?.orientation !== 'vertical' && drag.drag('column', id))}>
         {renderSeparator(id, 0, false, betweenColumns)}
       </div>)}
       {draggingSeparator && !metricResultSeparators.length && !betweenColumns && <span className="metric-drop-target">Drop separator here</span>}
@@ -232,6 +252,23 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
     return side === 'above' ? <>{group}{splitter}</> : <>{splitter}{group}</>;
   }
 
+  function metricTrackStyles(): CSSProperties {
+    const styles = { '--metric-columns': displayedColumns.length } as CSSProperties;
+    if (!metricGapOffsets.some(Boolean)) return styles;
+    const boundaries: Record<string, string> = {};
+    let previous = '0px';
+    const tracks = metricGapOffsets.map((offset, index) => {
+      const name = '--metric-boundary-' + index;
+      boundaries[name] = 'clamp(' + previous + ', calc(' + (index + 1) + ' * var(--metric-track-size) + ' + offset + 'px), var(--metric-track-total))';
+      const next = 'var(' + name + ')';
+      const track = 'calc(' + next + ' - ' + previous + ')';
+      previous = next;
+      return track;
+    });
+    tracks.push('calc(var(--metric-track-total) - ' + previous + ')');
+    return { ...styles, ...boundaries, gridTemplateColumns: tracks.join(' ') };
+  }
+
   function renderRows(rows: MetricsPanelItem[][]) {
     return rows.map((row, index) => {
       const previous = rows[index - 1];
@@ -241,16 +278,17 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
         {resultsGap && showResultsSeparator && renderResultsSeparator()}
         {isMetrics ? <div className="metric-panel-block" aria-label="Metrics columns">
           <div className="market-metrics-scroll">
-            <div className="market-metrics" style={{ '--metric-columns': displayedColumns.length } as CSSProperties}>
+            <div className="market-metrics" style={metricTrackStyles()}>
               {displayedColumns.map((column, side) => <dl key={side}
                 {...drag.drop('metrics-column:' + side, source => source.kind === 'column', source => moveMetric(source.id, side))}>
                 {column.map(id => {
                   const divider = id.startsWith('separator:');
                   const label = instanceLabel(id);
+                  const vertical = divider && metricDividerStyles?.[id]?.orientation === 'vertical';
                   return <div key={id} className={divider ? 'metric-divider-row' : undefined}
-                    data-vertical-separator={divider && metricDividerStyles?.[id]?.orientation === 'vertical' || undefined}
+                    data-vertical-separator={vertical || undefined}
                     {...(!divider && contextMenuHandlers<HTMLDivElement>(anchor => setMetricMenu({ ...anchor, id })))}
-                    {...drag.drag('column', id)}
+                    {...(!vertical && drag.drag('column', id))}
                     {...drag.drop(id, source => source.kind === 'column' && source.id !== id,
                       (source, position) => moveMetric(source.id, side, id, position === 'after'))}>
                     {divider ? renderSeparator(id, side, side === layout.length - 1)
@@ -266,7 +304,10 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
             </div>
           </div>
           {renderResultTargets('metrics')}
-        </div> : <div className="metric-result-row" data-side-by-side={row.length === 2 || undefined}>
+        </div> : <div className="metric-result-row" data-side-by-side={row.length === 2 || undefined}
+          style={row.length === 2 && metricResultSeparators.length ? {
+            '--metric-results-offset': resultOffset + 'px',
+          } as CSSProperties : undefined}>
           {row.filter(isMetricResultTable).map((table, position) => <Fragment key={table}>
             {position === 1 && showResultsSeparator && renderResultsSeparator(true)}
             <div className="metric-panel-block">

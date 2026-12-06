@@ -1463,7 +1463,7 @@ describe('painéis de Markets', () => {
     assert.equal(restoredLine.style.getPropertyValue('--metric-divider-thickness'), '2px');
 
     const transfer = dataTransfer();
-    await dispatch(restoredLine, dragEvent('dragstart', transfer));
+    await dispatch(restoredLine.querySelector('.metric-separator-move')!, dragEvent('dragstart', transfer));
     const gap = byLabel('Between results tables', restored);
     await dispatch(gap, dragEvent('dragover', transfer));
     await dispatch(gap, dragEvent('drop', transfer));
@@ -1517,6 +1517,7 @@ describe('painéis de Markets', () => {
     await pointer(line, 'pointerdown', 5, 15);
     await pointer(line, 'pointermove', 28, 15);
     assert.equal(line.style.getPropertyValue('--metric-divider-offset'), '23px');
+    assert.match((metrics().querySelector('.market-metrics') as HTMLElement).style.getPropertyValue('--metric-boundary-0'), /23px/);
     await pointer(line, 'pointerup', 28, 15);
 
     const split = byLabel('Resize results and metrics', metrics());
@@ -1579,12 +1580,37 @@ describe('painéis de Markets', () => {
     const gap = byLabel('Between results tables', metrics());
     await dispatch(gap, dragEvent('dragover', separatorTransfer));
     await dispatch(gap, dragEvent('drop', separatorTransfer));
-    assert.equal(byLabel('Metric separator', gap).getAttribute('data-orientation'), 'vertical');
+    const divider = byLabel('Metric separator', gap);
+    assert.equal(divider.getAttribute('data-orientation'), 'vertical');
+    const pair = gap.parentElement!;
+    setBox(divider, 14, 65);
+    setBox(gap.previousElementSibling!, 180, 95);
+    setBox(gap.nextElementSibling!, 180, 95);
+    await pointer(divider, 'pointerdown', 5, 20);
+    await pointer(divider, 'pointermove', -250, 20);
+    assert.equal(pair.style.getPropertyValue('--metric-results-offset'), '-180px');
+    await pointer(divider, 'pointerup', -250, 20);
 
     await view.unmount();
     await render(<App />);
     assert.deepEqual(order(), ['Metrics columns', quarter, annual]);
     assert.equal(metrics().querySelectorAll('.metric-result-row[data-side-by-side] table').length, 2);
+    assert.equal(metrics().querySelector<HTMLElement>('.metric-result-row[data-side-by-side]')?.style.getPropertyValue('--metric-results-offset'), '-180px');
+    const restoredGap = byLabel('Between results tables', metrics());
+    const restoredDivider = byLabel('Metric separator', restoredGap);
+    setBox(restoredDivider, 14, 65);
+    setBox(restoredGap.previousElementSibling!, 0, 95);
+    setBox(restoredGap.nextElementSibling!, 280, 95);
+    await pointer(restoredDivider, 'pointerdown', 5, 20);
+    await pointer(restoredDivider, 'pointermove', 25, 20);
+    assert.equal((restoredGap.parentElement as HTMLElement).style.getPropertyValue('--metric-results-offset'), '-120px');
+    await pointer(restoredDivider, 'pointerup', 25, 20);
+    const transfer = dataTransfer();
+    await dispatch(restoredDivider.querySelector('.metric-separator-move')!, dragEvent('dragstart', transfer));
+    const columnGap = byLabel('Between metric columns 1 and 2', metrics());
+    await dispatch(columnGap, dragEvent('dragover', transfer));
+    await dispatch(columnGap, dragEvent('drop', transfer));
+    assert.equal(byLabel('Metric separator', metrics()).closest('.market-metrics') !== null, true);
     await move(annual, 'above metrics');
     assert.deepEqual(order(), [annual, 'Metrics columns', quarter]);
   });
