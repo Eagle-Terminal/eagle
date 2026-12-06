@@ -1,6 +1,8 @@
-import { isIntraday } from './timeframes.ts';
+import { isIntraday, parseTimeframe, timeframeInfo } from './timeframes.ts';
+import type { Timeframe } from './timeframes.ts';
 import { CHART_APPEARANCE_GROUPS, defaultDataBox, resetAppearanceTab, resolveDataBox, watermarkPlacements } from './chartAppearance.ts';
-import { useRef, useState } from 'react';
+import { Fragment, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { PinIcon } from '../dashboard/MarketFlags.tsx';
 import { ActionMenu } from '../ActionMenu.tsx';
 import { StudySettingField } from './StudyFields.tsx';
@@ -8,15 +10,16 @@ import { DEFAULT_DATA_BAR } from './chartDataBar.ts';
 import { DataBarSettings } from './DataBarSettings.tsx';
 import { SYNC_FIELDS } from './chartSync.ts';
 import type { ChartSyncKey, ChartSyncSettings } from './chartSync.ts';
-import { CHART_TYPES, DEFAULT_APPEARANCE, INDICATORS, indicatorLabel, TIMEFRAMES } from './chartSettings.ts';
+import { DEFAULT_APPEARANCE, INDICATORS, indicatorLabel } from './chartSettings.ts';
 import type { Appearance, ChartLibrary, ChartSettings, ChartTemplate, ChartTemplateOptions } from './chartSettings.ts';
 import { ChartTemplates } from './ChartTemplates.tsx';
 import { technicalDefinition } from './technicalCatalog.ts';
 import { isBarChart, isCandleChart } from './priceSeries.ts';
 import { TOOLS, TOOL_IDS } from './engine/index.ts';
 import type { ToolId } from './engine/index.ts';
+import { DRAWING_ICONS } from './chartIcons.tsx';
 
-export type Shortcut = { key: string; label: string; short: string; activate: () => void };
+export type Shortcut = { key: string; label: string; short: string; barShort?: string; icon?: ReactNode; activate: (anchor?: HTMLButtonElement) => void };
 type MenuAnchor = { anchor: HTMLElement; onClose: () => void };
 
 function Favorite({ label, checked, onClick }: { label: string; checked: boolean; onClick: () => void }) {
@@ -26,17 +29,40 @@ function Favorite({ label, checked, onClick }: { label: string; checked: boolean
   </button>;
 }
 
+function TimeframeRow({ item, active, favorite, custom, onToggleFavorite, onEdit, onDelete }: {
+  item: Shortcut; active: boolean; favorite: boolean; custom: boolean;
+  onToggleFavorite: () => void; onEdit: () => void; onDelete: () => void;
+}) {
+  const [menu, setMenu] = useState<HTMLElement | null>(null);
+  return <div className="chart-menu-item">
+    <button type="button" data-chart-choice aria-current={active || undefined} onClick={() => item.activate()}>{item.short}</button>
+    <Favorite label={item.label} checked={favorite} onClick={onToggleFavorite} />
+    {custom && <button type="button" className="chart-timeframe-more" aria-haspopup="menu" aria-expanded={menu !== null}
+      aria-label={`Options for ${item.label}`} onClick={event => setMenu(menu ? null : event.currentTarget)}>
+      <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+        <circle cx="3" cy="8" r="1.3" /><circle cx="8" cy="8" r="1.3" /><circle cx="13" cy="8" r="1.3" />
+      </svg>
+    </button>}
+    {custom && menu && <ActionMenu anchor={menu} alignEnd label={`Options for ${item.label}`} onClose={() => setMenu(null)}>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setMenu(null); onEdit(); }}>Edit</button>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setMenu(null); onDelete(); }}>Delete</button>
+    </ActionMenu>}
+  </div>;
+}
+
 function ShortcutRow({ item, favorite, active, toggle }: { item: Shortcut; favorite: boolean; active?: boolean; toggle: () => void }) {
   return <div className="chart-menu-item">
-    <button type="button" data-chart-choice aria-current={active || undefined} onClick={item.activate}>{item.label}</button>
+    <button type="button" data-chart-choice aria-current={active || undefined} onClick={() => item.activate()}>
+      {item.icon && <span className="chart-menu-icon" aria-hidden="true">{item.icon}</span>}{item.label}</button>
     <Favorite label={item.label} checked={favorite} onClick={toggle} />
   </div>;
 }
 
-export type PickerSection = 'All' | 'Templates' | 'Indicators' | 'Chart Types' | 'Timeframes' | 'Drawings';
-const SECTIONS: PickerSection[] = ['All', 'Indicators', 'Templates', 'Drawings', 'Chart Types', 'Timeframes'];
-const groups: Record<Exclude<PickerSection, 'All'>, string> = {
+export type PickerSection = 'Templates' | 'Indicators' | 'Chart Types' | 'Timeframes' | 'Drawings' | 'Drawings tree';
+const SECTIONS: PickerSection[] = ['Indicators', 'Templates', 'Drawings', 'Chart Types', 'Timeframes', 'Drawings tree'];
+const groups: Record<PickerSection, string> = {
   Templates: 'template:', Indicators: 'indicator:', 'Chart Types': 'type:', Timeframes: 'timeframe:', Drawings: 'drawing:',
+  'Drawings tree': 'drawingTemplate:',
 };
 
 const indicatorGroups = {
@@ -48,15 +74,18 @@ const indicatorGroups = {
   Reference: ['levels', 'baseCount'],
 } as const;
 
-export function ChartPicker({ anchor, onClose, shortcuts, library, toggleFavorite, active, templates, settings,
-  symbol, removeIndicator, changeDrawings, cursor, manageDrawings }: MenuAnchor & {
-  shortcuts: Shortcut[]; library: ChartLibrary; toggleFavorite: (key: string) => void; active: (item: Shortcut) => boolean | undefined;
+export function ChartPicker({ anchor, onClose, shortcuts, library, toggleFavorite, favorited, active, templates, settings,
+  symbol, addTimeframe, deleteTimeframe, openIndicator, changeDrawings, cursor, manageDrawings }: MenuAnchor & {
+  shortcuts: Shortcut[]; library: ChartLibrary; toggleFavorite: (key: string) => void; favorited: (key: string) => boolean;
+  active: (item: Shortcut) => boolean | undefined;
   templates: { save: (options: ChartTemplateOptions) => void; update: (id: string, options: ChartTemplateOptions) => void;
     overwrite: (id: string) => void; remove: (id: string) => void; apply: (template: ChartTemplate) => void };
-  settings: ChartSettings; symbol: string | null; removeIndicator: (id: string) => void;
+  settings: ChartSettings; symbol: string | null; addTimeframe: (input: string) => boolean; deleteTimeframe: (id: Timeframe) => void;
+  openIndicator: (id: string) => void;
   changeDrawings: (value: Partial<ChartSettings['drawings']>) => void; cursor: () => void; manageDrawings: () => void;
 }) {
-  const [section, setSection] = useState<PickerSection>('All');
+  const [section, setSection] = useState<PickerSection>('Indicators');
+  const [customTimeframe, setCustomTimeframe] = useState('');
   const [query, setQuery] = useState('');
   const [collapsed, setCollapsed] = useState<string[]>([]);
   const [highlighted, setHighlighted] = useState(-1);
@@ -66,10 +95,11 @@ export function ChartPicker({ anchor, onClose, shortcuts, library, toggleFavorit
   const termFor = (item: Shortcut) => item.key.startsWith('indicator:') ?
     Object.entries(indicatorGroups).find(([, members]) => members.some(id => 'indicator:' + id === item.key))?.[0] ?? '' : '';
   const results = shortcuts.filter(item =>
-    (section === 'All' || item.key.startsWith(groups[section])) &&
-    matches(`${item.label} ${item.short} ${termFor(item)}`));
+    item.key.startsWith(groups[section]) && matches(`${item.label} ${item.short} ${termFor(item)}`));
   const drawingOptions = settings.drawings;
-  const render = (item: Shortcut) => <ShortcutRow key={item.key} item={item} favorite={library.favorites.includes(item.key)}
+  const timeframeParsed = query.trim() ? parseTimeframe(query) : null;
+  const timeframeDraft = timeframeParsed && !shortcuts.some(item => item.key === 'timeframe:' + timeframeParsed) ? timeframeParsed : null;
+  const render = (item: Shortcut) => <ShortcutRow key={item.key} item={item} favorite={favorited(item.key)}
     active={active(item)} toggle={() => toggleFavorite(item.key)} />;
   const applied = settings.indicators.filter(item => INDICATORS.some(entry => entry.id === item.kind) && matches(indicatorLabel(item)));
   const paneIndicator = (kind: string) => kind === 'rsline' || kind === 'volume' || technicalDefinition(kind)?.placement === 'panel';
@@ -88,26 +118,28 @@ export function ChartPicker({ anchor, onClose, shortcuts, library, toggleFavorit
   return <ActionMenu anchor={anchor} label="Chart tools" dialog alignEnd onClose={onClose} maxHeight={460}
     pinnedHeader={<div className="chart-menu-head">
       <div className="chart-settings-search">
-        <input type="search" aria-label="Search chart tools" placeholder="Search chart tools…" value={query} onChange={event => {
+        <input type="search" aria-label="Search chart tools" placeholder="Search" value={query} onChange={event => {
           setQuery(event.currentTarget.value); setHighlighted(-1); list.current?.querySelector('[data-highlighted]')?.removeAttribute('data-highlighted');
         }} onKeyDown={event => {
           if (!['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) return;
           event.preventDefault();
           jumpWithKey(event.key);
         }} />
-        <button type="button" aria-label="Close chart tools" onClick={onClose}>×</button>
       </div>
       <nav className="chart-menu-tabs" aria-label="Chart tool categories">
-        {SECTIONS.map(tab => <button key={tab} type="button" aria-pressed={section === tab} onClick={() => {
-          setHighlighted(-1); list.current?.querySelector('[data-highlighted]')?.removeAttribute('data-highlighted'); setSection(tab);
-        }}>{tab}</button>)}
+        {SECTIONS.map((tab, index) => <Fragment key={tab}>
+          {index === 1 && <span className="chart-menu-tab-divider" aria-hidden="true" />}
+          <button type="button" aria-pressed={section === tab} onClick={() => {
+            setHighlighted(-1); list.current?.querySelector('[data-highlighted]')?.removeAttribute('data-highlighted'); setSection(tab);
+          }}>{tab}</button>
+        </Fragment>)}
       </nav>
     </div>}>
     <div className="chart-menu-body" ref={list}>
       {section === 'Templates' && <ChartTemplates templates={library.templates} favorites={library.favorites} query={query}
         symbol={symbol} settings={settings} {...templates} pin={key => {
           const item = shortcuts.find(item => item.key === key)!;
-          return <Favorite label={item.label} checked={library.favorites.includes(key)} onClick={() => toggleFavorite(key)} />;
+          return <Favorite label={item.label} checked={favorited(key)} onClick={() => toggleFavorite(key)} />;
         }} />}
       {section === 'Drawings' && !query.trim() && <>
         <label className="chart-field">Magnet<select value={drawingOptions.magnet} onChange={event =>
@@ -120,25 +152,23 @@ export function ChartPicker({ anchor, onClose, shortcuts, library, toggleFavorit
         <button type="button" onClick={cursor}>Cursor</button>
         <button type="button" onClick={manageDrawings}>Drawings on this chart</button>
       </>}
-      {SECTIONS.filter(tab => tab !== 'All' && (section === 'All' || tab === section)).map(tab => {
-        if (section === 'Templates') return null;
-        const items = results.filter(item => item.key.startsWith(groups[tab as Exclude<PickerSection, 'All'>]));
-        if (!items.length && (tab !== 'Indicators' || !applied.length)) return null;
-        return <section key={tab} aria-label={tab}>
-          {section === 'All' && <h3>{tab}</h3>}
-          {tab === 'Indicators' ? <>
+      {section !== 'Templates' && (() => {
+        const items = results.filter(item => item.key.startsWith(groups[section]));
+        if (!items.length && section !== 'Drawings tree' && (section !== 'Indicators' || !applied.length) && !(section === 'Timeframes' && timeframeDraft)) return null;
+        return <section aria-label={section}>
+          {section === 'Indicators' ? <>
             {['Main chart', 'Subpanels'].map((label, index) => {
               const rows = applied.filter(item => paneIndicator(item.kind) === Boolean(index));
               return rows.length > 0 && <section key={label} aria-label={label}>
                 <h3>{label}</h3>
                 {rows.map(item => <div className="chart-applied-indicator" key={item.id}>
-                  <span>{indicatorLabel(item)}</span>
-                  <button type="button" aria-label={'Remove ' + indicatorLabel(item)} onClick={() => removeIndicator(item.id)}>Remove</button>
+                  <button type="button" aria-haspopup="dialog" title={`${indicatorLabel(item)} settings`}
+                    onClick={() => openIndicator(item.id)}>{indicatorLabel(item)}</button>
                 </div>)}
               </section>;
             })}
-            {items.some(item => library.favorites.includes(item.key)) && <section aria-label="Pinned indicators">
-              <h3>Pinned indicators</h3>{items.filter(item => library.favorites.includes(item.key)).map(render)}
+            {items.some(item => favorited(item.key)) && <section aria-label="Pinned indicators">
+              <h3>Pinned indicators</h3>{items.filter(item => favorited(item.key)).map(render)}
             </section>}
             {[...Object.keys(indicatorGroups), 'Other'].map(group => {
               const entries = items.filter(item => (termFor(item) || 'Other') === group);
@@ -149,10 +179,45 @@ export function ChartPicker({ anchor, onClose, shortcuts, library, toggleFavorit
                 {open && entries.map(render)}
               </section>;
             })}
-          </> : <div className={tab === 'Timeframes' || tab === 'Chart Types' ? 'chart-picker-grid' : undefined}>{items.map(render)}</div>}
+          </> : section === 'Timeframes' ? <>
+            {!query.trim() && <div className="chart-menu-item chart-timeframe-add">
+              <input type="text" aria-label="Add a timeframe" placeholder="Custom" value={customTimeframe}
+                onChange={event => setCustomTimeframe(event.target.value)}
+                onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); if (addTimeframe(customTimeframe)) setCustomTimeframe(''); } }} />
+              <button type="button" className="chart-timeframe-enter" aria-label="Add timeframe"
+                onClick={() => { if (addTimeframe(customTimeframe)) setCustomTimeframe(''); }}>Create</button>
+            </div>}
+            {timeframeDraft && <div className="chart-menu-item chart-timeframe-add">
+              <button type="button" data-chart-choice className="chart-timeframe-enter"
+                aria-label={`Add ${timeframeInfo(timeframeDraft).short}`}
+                onClick={() => addTimeframe(query)}>Create {timeframeInfo(timeframeDraft).short}</button>
+            </div>}
+            <div className="timeframe-columns">
+              {[true, false].map(intra => <div className="timeframe-column" key={intra ? 'intraday' : 'daily'}>
+                {items.filter(item => {
+                  const id = item.key.slice('timeframe:'.length);
+                  return (id.endsWith('m') || id.endsWith('h')) === intra;
+                }).map(item => {
+                  const id = item.key.slice('timeframe:'.length) as Timeframe;
+                  return <TimeframeRow key={item.key} item={item} active={active(item) ?? false}
+                    favorite={favorited(item.key)} onToggleFavorite={() => toggleFavorite(item.key)}
+                    custom={(library.customTimeframes ?? []).includes(id)}
+                    onEdit={() => { setCustomTimeframe(id); deleteTimeframe(id); }}
+                    onDelete={() => deleteTimeframe(id)} />;
+                })}
+              </div>)}
+            </div>
+          </> : section === 'Drawings tree' ? (items.length
+            ? TOOL_IDS.filter(id => items.some(item => item.key.startsWith(`drawingTemplate:${id}:`))).map(id =>
+              <section key={id} aria-label={TOOLS[id].name}>
+                <h3>{TOOLS[id].name}</h3>
+                {items.filter(item => item.key.startsWith(`drawingTemplate:${id}:`)).map(render)}
+              </section>)
+            : <p className="chart-menu-empty">Save a drawing as a template from its toolbar to pin it here.</p>)
+          : <div className={section === 'Chart Types' ? 'chart-picker-grid' : undefined}>{items.map(render)}</div>}
         </section>;
-      })}
-      {section !== 'Templates' && !results.length && !(section === 'Indicators' && applied.length) && <p className="chart-menu-empty">No matching tools.</p>}
+      })()}
+      {section !== 'Templates' && section !== 'Drawings tree' && !results.length && !(section === 'Indicators' && applied.length) && <p className="chart-menu-empty">No matching tools.</p>}
     </div>
   </ActionMenu>;
 }
@@ -190,9 +255,8 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
     pinnedHeader={<div className="chart-menu-head">
       <div className="chart-settings-search">
         <input type="search" aria-label={tab === 'Data Bar' ? 'Search data points' : 'Search chart settings'}
-          placeholder={tab === 'Data Bar' ? 'Search data points…' : 'Search chart settings…'}
+          placeholder="Search"
           value={query} onChange={event => setQuery(event.target.value)} />
-        <button type="button" aria-label="Close settings" onClick={onClose}>×</button>
       </div>
       <nav className="chart-menu-tabs" aria-label="Chart settings tabs">
         {SETTINGS_TABS.map(name => <button key={name} type="button" aria-pressed={tab === name} onClick={() => { setTab(name); setQuery(''); setReset(false); }}>{name}</button>)}
@@ -204,14 +268,6 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
           ...current.appearance, dataBar: patch(current.appearance.dataBar ?? DEFAULT_DATA_BAR),
         } }))} />}
       {(looking || tab === 'Chart') && <>
-        {matches('Chart type', 'Chart') && <label className="chart-field">Chart type<select value={settings.type} onChange={event => {
-          const type = CHART_TYPES.find(item => item.id === event.target.value);
-          if (type) change(current => ({ ...current, type: type.id }));
-        }}>{CHART_TYPES.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
-        {matches('Timeframe', 'Chart') && <label className="chart-field">Timeframe<select value={settings.timeframe} onChange={event => {
-          const timeframe = TIMEFRAMES.find(item => item.id === event.target.value);
-          if (timeframe) change(current => ({ ...current, timeframe: timeframe.id }));
-        }}>{TIMEFRAMES.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
         {matches('Price scale', 'Chart') && <label className="chart-field">Price scale<select value={appearance.scale} onChange={event => setAppearance('scale', event.target.value as Appearance['scale'])}>
           <option value="linear">Linear</option><option value="log">Logarithmic</option><option value="percent">Percent</option>
         </select></label>}
@@ -303,11 +359,11 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
 }
 
 const drawingShort: Record<ToolId, string> = {
-  trendline: '╱', extendedLine: '↗', ray: '→', infoLine: 'IL', horizontalLine: '─', horizontalRay: '↦', verticalLine: '│',
-  crossLine: '+', parallelChannel: '∥', flatTopBottom: 'FT', fibChannel: 'FC', fibRetracement: 'FR', rectangle: '□',
-  arrow: '➜', text: 'T', measure: '↔', priceRange: 'PR', dateRange: 'DR',
+  trendline: 'TL', extendedLine: 'XL', ray: 'RAY', infoLine: 'IL', horizontalLine: 'HL', horizontalRay: 'HR', verticalLine: 'VL',
+  crossLine: 'CL', parallelChannel: 'PC', flatTopBottom: 'FT', fibChannel: 'FC', fibRetracement: 'FR', rectangle: 'RC',
+  arrow: 'AR', text: 'T', measure: 'MS', priceRange: 'PR', dateRange: 'DR',
 };
 
 export function drawingShortcuts(select: (tool: ToolId) => void): Shortcut[] {
-  return TOOL_IDS.map(id => ({ key: 'drawing:' + id, label: TOOLS[id].name, short: drawingShort[id], activate: () => select(id) }));
+  return TOOL_IDS.map(id => ({ key: 'drawing:' + id, label: TOOLS[id].name, short: drawingShort[id], icon: DRAWING_ICONS[id], activate: () => select(id) }));
 }

@@ -136,9 +136,20 @@ export function timeframeStart(time: number, timeframe: Timeframe) {
     return day + start + Math.floor((clock - start) / step) * step;
   }
   if (timeframe === '1D') return day;
+  if (timeframe.endsWith('D')) {
+    const span = timeframeCount(timeframe);
+    const index = Math.round(day / ONE_DAY);
+    return (index - ((index % span) + span) % span) * ONE_DAY;
+  }
   const date = new Date(day * 1000);
-  return timeframe === '1W' ? day - ((date.getUTCDay() + 6) % 7) * ONE_DAY :
-    Date.UTC(date.getUTCFullYear(), Math.floor(date.getUTCMonth() / timeframeCount(timeframe)) * timeframeCount(timeframe), 1) / 1000;
+  if (timeframe.endsWith('W')) {
+    const weekStart = day - ((date.getUTCDay() + 6) % 7) * ONE_DAY;
+    const weeks = timeframeCount(timeframe);
+    if (weeks <= 1) return weekStart;
+    const weekIndex = Math.round(weekStart / (7 * ONE_DAY));
+    return (weekIndex - (weekIndex % weeks)) * 7 * ONE_DAY;
+  }
+  return Date.UTC(date.getUTCFullYear(), Math.floor(date.getUTCMonth() / timeframeCount(timeframe)) * timeframeCount(timeframe), 1) / 1000;
 }
 
 // Subdivide the existing simulated bars when the requested interval cuts across a five-minute boundary.

@@ -1,4 +1,4 @@
-import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, validChartLibrary, validChartSettings } from './chart/chartSettings.ts';
+import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, validChartLibrary, validChartSettings, withDefaultActions } from './chart/chartSettings.ts';
 import type { ChartLibrary, ChartSettings } from './chart/chartSettings.ts';
 import { SYNC_FIELDS, validChartSync } from './chart/chartSync.ts';
 import type { ChartSyncKey, ChartSyncSettings } from './chart/chartSync.ts';
@@ -7,7 +7,7 @@ import { DEFAULT_PREFERENCES, validDashboardPreferences } from './dashboard/pref
 import type { DashboardPreference, DashboardPreferences, PreferenceScope } from './dashboard/preferences.ts';
 import { APP_CATALOG, APP_SECTIONS, CATALOG_SECTIONS, catalogSectionApps } from './dashboard/catalog.ts';
 import type { CatalogEntry, CatalogInsertion, CatalogPreferences, CatalogSection } from './dashboard/catalog.ts';
-import { DEFAULT_FLAG_FAVORITES, DEFAULT_MARKET, updateLegacyMarket, validMarketData, validTicker, WATCH_FLAG_IDS } from './dashboard/marketData.ts';
+import { DEFAULT_FLAG_FAVORITES, DEFAULT_LINK_COLOR, DEFAULT_MARKET, updateLegacyMarket, validMarketData, validTicker, WATCH_FLAG_IDS } from './dashboard/marketData.ts';
 import { DEFAULT_WIDGETS, validWidgetPreferences } from './dashboard/widgetPreferences.ts';
 import type { WidgetPreferences } from './dashboard/widgetPreferences.ts';
 import type { MarketData, WatchFlag } from './dashboard/marketData.ts';
@@ -52,7 +52,7 @@ export type TopbarDivider = DashboardDivider | (typeof BRAND_DIVIDER & { shape?:
 /** Painel da grade de um dashboard, em células. `kind` aponta para um app do catálogo de Add Apps. */
 export const PANEL_SIZES = ['small', 'normal', 'large'] as const;
 export type PanelSize = typeof PANEL_SIZES[number];
-export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; title?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; large?: true; chartSettings?: ChartSettings };
+export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; title?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; large?: true; chartSettings?: ChartSettings; color?: WatchFlag };
 export type Dashboard = {
   id: string;
   name: string;
@@ -128,6 +128,7 @@ export type Action =
   | { type: 'delete-dashboard'; folderId: string | null; id: string }
   | { type: 'update-market-data'; folderId: string | null; id: string; update: (current: MarketData) => MarketData }
   | { type: 'set-watchlist-size'; folderId: string | null; id: string; panelId: string; part: 'table' | 'sidebar'; size: PanelSize }
+  | { type: 'set-panel-color'; folderId: string | null; id: string; panelId: string; color: WatchFlag }
   | { type: 'resize-joined-divider'; folderId: string | null; id: string; dividerId: string; position: number; delta: number }
   | { type: 'set-dashboard-panels'; folderId: string | null; id: string; panels: DashboardPanel[] };
 
@@ -275,6 +276,7 @@ function validPanels(panels: DashboardPanel[]) {
     return (panel.size === undefined || PANEL_SIZES.includes(panel.size)) &&
       (panel.chartSettings === undefined || panel.kind === 'chart' && validChartSettings(panel.chartSettings)) &&
       (panel.watchlistSidebarSize === undefined || panel.kind === 'watchlist' && PANEL_SIZES.includes(panel.watchlistSidebarSize)) &&
+      (panel.color === undefined || WATCH_FLAG_IDS.includes(panel.color)) &&
       (panel.large === undefined || panel.large === true) && (panel.title === undefined || (typeof panel.title === 'string' && validName(panel.title))) &&
       cell(panel.x, 0) && cell(panel.y, 0) && cell(panel.w, 1) && cell(panel.h, 1) && panel.x + panel.w <= DEFAULT_GRID.columns;
   });
@@ -345,7 +347,7 @@ function releaseFolderDashboards(looseDashboards: Dashboard[], folderDashboards:
 export function workspaceReducer(state: Workspace, action: Action): Workspace {
   switch (action.type) {
     case 'update-chart-library': {
-      const current = state.chartLibrary ?? DEFAULT_CHART_LIBRARY;
+      const current = withDefaultActions(state.chartLibrary ?? DEFAULT_CHART_LIBRARY);
       const chartLibrary = action.update(current);
       return chartLibrary === current || !validChartLibrary(chartLibrary) ? state : { ...state, chartLibrary };
     }
@@ -547,6 +549,7 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
     case 'apply-chart-appearance':
     case 'set-chart-sync':
     case 'set-watchlist-size':
+    case 'set-panel-color':
     case 'resize-joined-divider':
     case 'set-dashboard-panels': {
       const dashboards = dashboardGroup(state, action.folderId);
@@ -619,6 +622,25 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
         const next = action.part === 'sidebar' ? { ...panel, watchlistSidebarSize: action.size }
           : { ...panel, size: action.size, large: undefined, watchlistSidebarSize: panel.watchlistSidebarSize ?? previousSize };
         return replace({ ...dashboard, panels: panels.map(item => item === panel ? next : item) });
+      }
+      if (action.type === 'set-panel-color') {
+        if (!WATCH_FLAG_IDS.includes(action.color)) return state;
+        const panels = dashboard.panels;
+        const panel = panels?.find(item => item.id === action.panelId);
+        if (!panels || !panel) return state;
+        const effective = panel.color ?? DEFAULT_LINK_COLOR;
+        if (effective === action.color) return state;
+        // Semeia o símbolo do novo grupo com o que o painel já mostra, para a cor nova não abrir vazia.
+        const market = dashboard.marketData ?? DEFAULT_MARKET;
+        const currentSymbol = effective === DEFAULT_LINK_COLOR ? market.symbol : market.linkSymbols?.[effective];
+        let marketData = dashboard.marketData;
+        if (currentSymbol && action.color !== DEFAULT_LINK_COLOR && market.linkSymbols?.[action.color] === undefined) {
+          marketData = { ...market, linkSymbols: { ...market.linkSymbols, [action.color]: currentSymbol } };
+        }
+        const nextPanel = action.color === DEFAULT_LINK_COLOR
+          ? (() => { const { color: _removed, ...rest } = panel; return rest; })()
+          : { ...panel, color: action.color };
+        return replace({ ...dashboard, marketData, panels: panels.map(item => item === panel ? nextPanel : item) });
       }
       if (action.type === 'resize-joined-divider') {
         const panels = dashboard.panels;

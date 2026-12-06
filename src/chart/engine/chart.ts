@@ -222,7 +222,7 @@ export class Chart implements Host {
 
   /** Fonte/cor só dos rótulos de preço; o eixo temporal conserva a tipografia própria. */
   setScaleStyle(style: ScaleStyle): void {
-    this.scaleStyle = { fontSize: Number.isFinite(style.fontSize) ? Math.min(14, Math.max(10, style.fontSize)) : 11, textColor: style.textColor, indicatorLabels: style.indicatorLabels, allowOverlap: style.allowOverlap }
+    this.scaleStyle = { fontSize: Number.isFinite(style.fontSize) ? Math.min(20, Math.max(8, style.fontSize)) : 11, textColor: style.textColor, indicatorLabels: style.indicatorLabels, allowOverlap: style.allowOverlap }
     this.invalidate('all')
   }
 
@@ -855,7 +855,7 @@ export class Chart implements Host {
       drawPriceTicks(css, p, p.scale.ticks(), this.plotWidth, this.options.fontFamily, tickColors, this.scaleStyle.fontSize)
       for (const a of p.leftAxes) drawPriceTicks(css, p, a.scale.ticks(), a.x, this.options.fontFamily, tickColors, this.scaleStyle.fontSize)
     }
-    drawTimeAxis(css, this.plotHeight, this.width, this.plotWidth, this.timeTicksCache, this.options.fontFamily, this.colors, -this.plotLeft)
+    drawTimeAxis(css, this.plotHeight, this.width, this.plotWidth, this.timeTicksCache, this.options.fontFamily, this.colors, -this.plotLeft, this.scaleStyle.fontSize)
   }
 
   /** Marca d'água no fundo da área do gráfico, atrás da grade e das séries. */

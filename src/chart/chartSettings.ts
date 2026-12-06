@@ -11,7 +11,7 @@ import type { KmaSettings, RsSettings } from './studySettings.ts';
 import { TECHNICAL_STUDIES, technicalDefinition, validTechnicalValues } from './technicalCatalog.ts';
 import type { StudyValues, TechnicalStudyId } from './technicalCatalog.ts';
 import type { LineStyle, MagnetMode, PriceMode, SeriesType } from './engine/index.ts';
-import { isIntraday, TIMEFRAMES, validTimeframe } from './timeframes.ts';
+import { isBuiltinTimeframe, isIntraday, TIMEFRAMES, validTimeframe } from './timeframes.ts';
 import { validTicker } from '../dashboard/marketData.ts';
 import type { Timeframe } from './timeframes.ts';
 export { TIMEFRAMES } from './timeframes.ts';
@@ -60,7 +60,11 @@ export type ChartSettings = TemplateSettings & {
 export type ChartTemplateOptions = { name: string; icon?: string; symbol?: string; timeframe?: Timeframe };
 export type ChartTemplate = ChartTemplateOptions & { id: string; settings: TemplateSettings };
 export type IndicatorDefaults = Omit<Indicator, 'id' | 'kind'>;
-export type ChartLibrary = { favorites: string[]; templates: ChartTemplate[]; favoriteSlots?: Record<string, number>; drawingDefaults?: DrawingLibrary; drawingTemplates?: DrawingTemplates; indicatorDefaults?: Partial<Record<IndicatorKind, IndicatorDefaults>> };
+export type ChartLibrary = { favorites: string[]; templates: ChartTemplate[]; favoriteSlots?: Record<string, number>; favoriteSeparators?: number[]; drawingFavorites?: Record<string, string[]>; customTimeframes?: Timeframe[]; drawingDefaults?: DrawingLibrary; drawingTemplates?: DrawingTemplates; indicatorDefaults?: Partial<Record<IndicatorKind, IndicatorDefaults>>; actionsMigrated?: boolean };
+
+// A lupa (busca) e o + (adicionar) são pins normais: ficam nos favoritos, podem
+// ser arrastados entre os outros e pinados/despinados pelo menu de ⋯.
+const CHART_ACTION_KEYS = ['action:search', 'action:add'] as const;
 
 export const DEFAULT_APPEARANCE: Appearance = {
   background: '#080808', up: '#86edaa', down: '#ff989c', grid: true, crosshair: true, scale: 'linear',
@@ -85,7 +89,25 @@ export const DEFAULT_CHART: ChartSettings = {
   ],
   drawings: { magnet: 'off', quickDraw: false, lockAll: false, hideAll: false },
 };
-export const DEFAULT_CHART_LIBRARY: ChartLibrary = { favorites: [], templates: [] };
+export const DEFAULT_CHART_LIBRARY: ChartLibrary = {
+  favorites: [...CHART_ACTION_KEYS], favoriteSlots: { 'action:search': 0, 'action:add': 1 }, templates: [], actionsMigrated: true,
+};
+
+// Bibliotecas antigas (salvas antes dos pins de ação) ganham a lupa e o + pinados
+// nas duas primeiras vagas, empurrando os favoritos existentes para a frente.
+export function withDefaultActions(library: ChartLibrary): ChartLibrary {
+  if (library.actionsMigrated) return library;
+  const slots = favoritePositions(library);
+  const additions = CHART_ACTION_KEYS.filter(key => !slots.has(key));
+  const shift = additions.length;
+  const shifted = new Map<string, number>();
+  for (const [key, slot] of slots) shifted.set(key, slot + shift);
+  additions.forEach((key, index) => shifted.set(key, index));
+  return {
+    ...library, favorites: [...shifted.keys()], favoriteSlots: Object.fromEntries(shifted),
+    favoriteSeparators: library.favoriteSeparators?.map(slot => slot + shift), actionsMigrated: true,
+  };
+}
 
 export function indicatorLabel(indicator: Indicator) {
   if (indicator.kind === 'volume') return 'Volume';
@@ -114,7 +136,10 @@ export function studyIntervals(kind: IndicatorKind): Timeframe[] {
 }
 
 export function indicatorVisible(indicator: Indicator, timeframe: Timeframe) {
-  if (!studyIntervals(indicator.kind).includes(timeframe)) return false;
+  if (technicalDefinition(indicator.kind)?.intradayOnly && !isIntraday(timeframe)) return false;
+  if (indicator.kind === 'breakouts' && timeframe !== '1D') return false;
+  // Built-in timeframes keep their exact study whitelist; custom ones fall back to the unit rules above.
+  if (isBuiltinTimeframe(timeframe) && !studyIntervals(indicator.kind).includes(timeframe)) return false;
   return indicator.visibility ? visibleInRange(indicator.visibility, timeframe) :
     !indicator.visibleOn || indicator.visibleOn.includes(timeframe);
 }
@@ -185,6 +210,57 @@ export function moveChartFavorite(library: ChartLibrary, key: string, destinatio
   return { ...library, favoriteSlots: Object.fromEntries(slots) };
 }
 
+// Drawing-template favorites are kept per asset, so each symbol shows only the templates pinned for it.
+export function toggleDrawingFavorite(library: ChartLibrary, symbol: string, key: string): ChartLibrary {
+  const all = library.drawingFavorites ?? {};
+  const list = all[symbol] ?? [];
+  const next = list.includes(key) ? list.filter(item => item !== key) : [...list, key];
+  const updated = { ...all };
+  if (next.length) updated[symbol] = next; else delete updated[symbol];
+  return { ...library, drawingFavorites: Object.keys(updated).length ? updated : undefined };
+}
+
+function validDrawingFavorites(value?: Record<string, string[]>) {
+  return value === undefined || (!!value && typeof value === 'object' && !Array.isArray(value) &&
+    Object.values(value).every(list => Array.isArray(list) && list.length > 0 &&
+      list.every(key => typeof key === 'string' && !!key) && new Set(list).size === list.length));
+}
+
+export function toggleFavoriteSeparator(library: ChartLibrary, slot: number): ChartLibrary {
+  if (!Number.isSafeInteger(slot) || slot <= 0) return library;
+  const current = library.favoriteSeparators ?? [];
+  const next = current.includes(slot) ? current.filter(value => value !== slot) : [...current, slot].sort((a, b) => a - b);
+  return { ...library, favoriteSeparators: next.length ? next : undefined };
+}
+
+function validFavoriteSeparators(value?: number[]) {
+  return value === undefined || (Array.isArray(value) && value.every(slot => Number.isSafeInteger(slot) && slot > 0));
+}
+
+export function addCustomTimeframe(library: ChartLibrary, id: Timeframe): ChartLibrary {
+  if (isBuiltinTimeframe(id) || (library.customTimeframes ?? []).includes(id)) return library;
+  return { ...library, customTimeframes: [...(library.customTimeframes ?? []), id] };
+}
+
+export function removeCustomTimeframe(library: ChartLibrary, id: Timeframe): ChartLibrary {
+  const list = (library.customTimeframes ?? []).filter(tf => tf !== id);
+  const key = 'timeframe:' + id;
+  const favorites = library.favorites.filter(favorite => favorite !== key);
+  let favoriteSlots = library.favoriteSlots;
+  if (favoriteSlots && Object.hasOwn(favoriteSlots, key)) {
+    const rest = { ...favoriteSlots };
+    delete rest[key];
+    favoriteSlots = Object.keys(rest).length ? rest : undefined;
+  }
+  return { ...library, customTimeframes: list.length ? list : undefined, favorites, favoriteSlots };
+}
+
+function validCustomTimeframes(value?: Timeframe[]) {
+  return value === undefined || (Array.isArray(value) &&
+    value.every(id => typeof id === 'string' && validTimeframe(id) && !isBuiltinTimeframe(id)) &&
+    new Set(value).size === value.length);
+}
+
 function validFavoriteSlots(favorites: string[], slots?: Record<string, number>) {
   if (slots === undefined) return true;
   return !!slots && typeof slots === 'object' && !Array.isArray(slots) &&
@@ -194,9 +270,12 @@ function validFavoriteSlots(favorites: string[], slots?: Record<string, number>)
 }
 
 export function validChartLibrary(value: ChartLibrary) {
-  return !!value && validIndicatorDefaults(value.indicatorDefaults) && validDrawingLibrary(value.drawingDefaults) &&
+  return !!value && (value.actionsMigrated === undefined || typeof value.actionsMigrated === 'boolean') &&
+    validIndicatorDefaults(value.indicatorDefaults) && validDrawingLibrary(value.drawingDefaults) &&
     validDrawingTemplates(value.drawingTemplates) && Array.isArray(value.favorites) && value.favorites.every(id => typeof id === 'string' && !!id) &&
     new Set(value.favorites).size === value.favorites.length && validFavoriteSlots(value.favorites, value.favoriteSlots) &&
+    validFavoriteSeparators(value.favoriteSeparators) && validDrawingFavorites(value.drawingFavorites) &&
+    validCustomTimeframes(value.customTimeframes) &&
     Array.isArray(value.templates) && value.templates.every(template => template && typeof template.id === 'string' && !!template.id &&
       typeof template.name === 'string' && !!template.name.trim() &&
       (template.icon === undefined || typeof template.icon === 'string' && template.icon.length <= 2) &&
