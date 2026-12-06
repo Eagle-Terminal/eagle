@@ -2,7 +2,7 @@ import { byLabel, cleanup, click, render } from '../../test/render.mjs';
 import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';
 import { act, useState } from 'react';
-import { configureHistoryCache, coversStudyWindow, historyCacheStats, historySymbols, mergeSegment, planHistory, useChartHistory, useChartRange } from './historyPilot.ts';
+import { configureHistoryCache, coversStudyWindow, historyCacheStats, historyIntervalsFor, historySymbolFor, historySymbols, mergeSegment, planHistory, useChartHistory, useChartRange } from './historyPilot.ts';
 import { HISTORY_PILOT_SYMBOLS } from './historyUniverse.ts';
 import type { HistoryNeed } from './chartView.ts';
 import type { HistoryInterval, HistorySymbol } from './historyPilot.ts';
@@ -147,6 +147,25 @@ describe('chart history', () => {
     await settle();
     assert.equal(calls.length, 34, 'no requests on return');
     assert.equal(historyCacheStats().evictions, 0);
+  });
+
+  it('opens a spreadsheet ticker with a hyphen in the series of its Alpaca symbol', async () => {
+    // The five tickers the Deep Price × Alpaca cross spells differently; the rest of the app keeps the spreadsheet ticker.
+    assert.deepEqual(['BRK-A', 'BF-B', 'BH-A', 'MOG-A', 'UHAL-B'].map(historySymbolFor), ['BRK.A', 'BF.B', 'BH.A', 'MOG.A', 'UHAL.B']);
+    assert.deepEqual(['BRK.A', 'AAPL', 'BRK-B', 'BRK.B', 'ZZZZ', 'toString', undefined, null].map(historySymbolFor),
+      ['BRK.A', 'AAPL', undefined, undefined, undefined, undefined, undefined, undefined]);
+    assert.deepEqual(historyIntervalsFor(historySymbolFor('BRK-A')), ['1D']);
+    const { calls } = service();
+    // The chart opens the history under historySymbolFor(symbol), as ChartPanel does.
+    await render(<Chart name="Hyphen" symbol={historySymbolFor('BRK-A')!} interval="1D" />);
+    await settle();
+    await render(<>
+      <Chart name="Hyphen" symbol={historySymbolFor('BRK-A')!} interval="1D" />
+      <Chart name="Dot" symbol="BRK.A" interval="1D" />
+    </>);
+    await settle();
+    assert.deepEqual(calls, ['BRK.A 1D'], 'one series, asked under the Alpaca symbol');
+    assert.deepEqual([byLabel('Hyphen').textContent, byLabel('Dot').textContent], ['5 BRK.A bars', '5 BRK.A bars']);
   });
 
   it('keeps an expired series on screen while its renewal fails', async () => {

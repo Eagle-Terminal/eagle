@@ -20,7 +20,7 @@ import type { Shortcut } from './ChartMenus.tsx';
 import { LIGHT_THEME_COLORS, toolDefaults, type Chart, type Badge, type ChartColors, type CrosshairStyle, type Drawing, type DrawingStyle, type GridMode, type IndicatorLabelMode, type LineStyle, type Pane, type PriceLine, type Series, type ToolId } from './engine/index.ts';
 import { ChartView } from './engine/react/ChartView.tsx';
 import { barsForTimeframe, demoBars, displayChartTime, extendedSessionBands } from './demoBars.ts';
-import { coversStudyWindow, emptyBars, historyIntervalsFor, historyPilot, historySymbols, isHistorySeries, isHistorySymbol, useChartHistory, useChartRange, useHistorySeries } from './historyPilot.ts';
+import { coversStudyWindow, emptyBars, historyIntervalsFor, historyPilot, historySymbolFor, historySymbols, isHistorySeries, isHistorySymbol, useChartHistory, useChartRange, useHistorySeries } from './historyPilot.ts';
 import { anchorView, captureView, indicatorWarmup, keepAnchor, restoreView, viewNeed } from './chartView.ts';
 import type { ChartViews, SavedChartView } from './chartView.ts';
 import type { HistoryInterval, HistorySymbol } from './historyPilot.ts';
@@ -574,7 +574,7 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
   const [rangeSelection, setRangeSelection] = useState<{ id: string; first?: number }>();
   const toolbar = useRef<HTMLDivElement>(null);
   const capacity = useShortcutCapacity(toolbar);
-  const pilotSymbol = historyPilot && isHistorySymbol(symbol) ? symbol : undefined;
+  const pilotSymbol = historyPilot ? historySymbolFor(symbol) : undefined;
   // The pilot assets have daily and hourly bars, the rest of the catalog daily bars only.
   const symbolIntervals = historyIntervalsFor(pilotSymbol);
   const pilotInterval = symbolIntervals.find(item => item === settings.timeframe);

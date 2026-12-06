@@ -131,3 +131,12 @@ export const HISTORY_CATALOG: readonly string[] = [
   'XOM XOP XPEL XPO XRT XYL XYZ YETI YOU YPF YSWY YUM YUMC Z ZBH ZBIO',
   'ZBRA ZD ZETA ZIM ZION ZLAB ZM ZS ZTO ZTS ZWS ZYME',
 ].join(' ').split(' ');
+
+// Spreadsheet tickers that Alpaca spells differently (BRK-A → BRK.A): the chart asks for their history under the Alpaca symbol.
+export const HISTORY_ALIASES: ReadonlyMap<string, string> = new Map([
+  ['BF-B', 'BF.B'],
+  ['BH-A', 'BH.A'],
+  ['BRK-A', 'BRK.A'],
+  ['MOG-A', 'MOG.A'],
+  ['UHAL-B', 'UHAL.B'],
+]);

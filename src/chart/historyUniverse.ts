@@ -1,5 +1,5 @@
 // Assets and intervals of the on-demand history, shared by the history service, the dev server and the chart.
-import { HISTORY_CATALOG } from './historyCatalog.ts';
+import { HISTORY_ALIASES, HISTORY_CATALOG } from './historyCatalog.ts';
 
 // The pilot assets keep daily and hourly bars. SPY and QQQ also serve as relative-strength benchmarks.
 export const HISTORY_PILOT_SYMBOLS = [
@@ -23,6 +23,12 @@ const pilot = new Set<string>(HISTORY_PILOT_SYMBOLS);
 export const HISTORY_INITIAL_BARS = { '1D': 750, '1h': 380 } as const;
 
 export const isHistorySymbol = (value: unknown): value is string => typeof value === 'string' && known.has(value);
+/**
+ * The symbol a ticker's history is kept under: the ticker itself, or the Alpaca spelling of a spreadsheet ticker
+ * (BRK-A → BRK.A), so both open the same series. Undefined without history. The rest of the app keeps the ticker.
+ */
+export const historySymbolFor = (value: unknown): string | undefined =>
+  isHistorySymbol(value) ? value : typeof value === 'string' ? HISTORY_ALIASES.get(value) : undefined;
 export const isHistoryInterval = (value: unknown): value is HistoryInterval =>
   HISTORY_INTERVALS.some(interval => interval === value);
 /** The intervals served for a symbol: both for the pilot assets, daily only for the rest of the catalog. */

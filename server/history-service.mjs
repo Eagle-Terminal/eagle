@@ -7,7 +7,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createHistoryPilot } from './historyPilot.mjs';
-import { historyResponse } from './historyRoute.mjs';
+import { historyResponse, storedBarsResponse } from './historyRoute.mjs';
 import { openHistoryStore } from './historyStore.mjs';
 
 const env = process.env;
@@ -73,6 +73,10 @@ async function handle(req, res) {
     } catch (error) {
       return reply(500, JSON.stringify({ error: error.message }));
     }
+  }
+  if (url.pathname === '/stats/bars') {
+    const { status, body } = storedBarsResponse(pilot, url.searchParams);
+    return reply(status, body);
   }
   if (url.pathname !== '/api/chart-history') return reply(404, '{"error":"Not found"}');
   const { status, body, headers } = await historyResponse(pilot, url.searchParams);

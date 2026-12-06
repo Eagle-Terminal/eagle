@@ -608,10 +608,24 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
     };
   }
 
+  /**
+   * Bars stored in SQLite by asset and interval, with the first and last bar in New York time (the date on 1D), of one
+   * symbol, on one interval or on all. It counts every stored row of those series, so only the bar diagnostics call it. Undefined without a store.
+   */
+  function storedBars(symbol, interval) {
+    if (!settings.store) return undefined;
+    const keys = (interval ? [interval] : HISTORY_INTERVALS).map(item => seriesKey(symbol, item));
+    return settings.store.storedBars(keys).map(row => {
+      const [, , , ticker, period] = row.series.split('|');
+      const time = value => new Date(value * 1000).toISOString().slice(0, period === '1D' ? 10 : 16);
+      return { symbol: ticker, interval: period, bars: row.bars, first: time(row.first), last: time(row.last) };
+    });
+  }
+
   function upstreamCalls(symbol, interval) {
     const total = [...counters.values()].reduce((sum, count) => sum + count.upstreamCalls, 0);
     return { total, series: counters.get(seriesKey(symbol, interval))?.upstreamCalls ?? 0 };
   }
 
-  return { get, range, stats, upstreamCalls };
+  return { get, range, stats, storedBars, upstreamCalls };
 }

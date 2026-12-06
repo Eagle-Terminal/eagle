@@ -1,6 +1,7 @@
 // Writes src/chart/historyCatalog.ts, the daily history universe, from the Deep Price × Alpaca coverage files:
 //   node scripts/history-catalog.mjs <alpaca-cobertura-screener-universe-*.csv> <alpaca-cobertura-sectors-*.csv>
-// A row enters when Alpaca lists its symbol as active and tradable; the Alpaca symbol is used (BRK.A, not BRK-A).
+// A row enters when Alpaca lists its symbol as active and tradable; the Alpaca symbol is used (BRK.A, not BRK-A), and
+// the spreadsheet tickers spelled otherwise go to HISTORY_ALIASES.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 
@@ -13,12 +14,16 @@ const rows = file => {
 };
 const counts = [];
 const symbols = new Set();
+const aliases = new Map();
 for (const file of files) {
   const all = rows(file);
   const confirmed = all.filter(row => row.status_alpaca === 'active' && row.negociavel_alpaca === 'Sim' && row.ticker_alpaca);
   for (const row of confirmed) {
     if (!/^[A-Z][A-Z0-9.]{0,9}$/.test(row.ticker_alpaca)) throw new Error(`Unexpected Alpaca symbol ${row.ticker_alpaca}`);
     symbols.add(row.ticker_alpaca);
+    if (row.ticker_planilha === row.ticker_alpaca) continue;
+    if (!/^[A-Z][A-Z0-9.-]{0,11}$/.test(row.ticker_planilha)) throw new Error(`Unexpected spreadsheet ticker ${row.ticker_planilha}`);
+    aliases.set(row.ticker_planilha, row.ticker_alpaca);
   }
   counts.push(`${basename(file)}: ${all.length} rows, ${confirmed.length} active and tradable`);
 }
@@ -33,5 +38,10 @@ ${counts.map(line => `// ${line}`).join('\n')}
 export const HISTORY_CATALOG: readonly string[] = [
 ${lines.join('\n')}
 ].join(' ').split(' ');
+
+// Spreadsheet tickers that Alpaca spells differently (BRK-A → BRK.A): the chart asks for their history under the Alpaca symbol.
+export const HISTORY_ALIASES: ReadonlyMap<string, string> = new Map([
+${[...aliases].sort().map(([from, to]) => `  ['${from}', '${to}'],`).join('\n')}
+]);
 `);
-console.log(counts.join('\n'), `\n${list.length} distinct symbols`);
+console.log(counts.join('\n'), `\n${list.length} distinct symbols, ${aliases.size} aliases`);

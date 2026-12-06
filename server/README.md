@@ -3,7 +3,7 @@
 Serviço Node separado que entrega o histórico fechado de 1.999 ativos a partir das barras SIP da Alpaca, carregando cada série (ativo e intervalo) sob demanda. O universo fica em `src/chart/historyUniverse.ts` e é compartilhado com o gráfico:
 
 - **1D e 1h:** os 17 ativos do piloto (AAPL, MSFT, NVDA, AMZN, GOOGL, META, TSLA, AVGO, JPM, V, LLY, XOM, COST, NFLX, AMD, SPY e QQQ).
-- **Só 1D:** os 1.996 ativos do cruzamento do Deep Price.xlsx (SCREENER UNIVERSE e SECTORS) com o catálogo da Alpaca de 04/12/2026, ativos e negociáveis, com o símbolo da Alpaca (BRK.A, não BRK-A). GOOGL, SPY e QQQ estão fora do cruzamento e entram pelo piloto. A lista é gerada em `src/chart/historyCatalog.ts` por `node scripts/history-catalog.mjs <alpaca-cobertura-screener-universe.csv> <alpaca-cobertura-sectors.csv>`.
+- **Só 1D:** os 1.996 ativos do cruzamento do Deep Price.xlsx (SCREENER UNIVERSE e SECTORS) com o catálogo da Alpaca de 04/12/2026, ativos e negociáveis, com o símbolo da Alpaca (BRK.A, não BRK-A). O serviço só aceita o símbolo da Alpaca. Os cinco tickers que a planilha grafa de outro jeito (BF-B, BH-A, BRK-A, MOG-A e UHAL-B) ficam em `HISTORY_ALIASES`, e o gráfico os abre pela série do símbolo da Alpaca (`historySymbolFor`); a watchlist e o resto do app mantêm o ticker da planilha. GOOGL, SPY e QQQ estão fora do cruzamento e entram pelo piloto. A lista é gerada em `src/chart/historyCatalog.ts` por `node scripts/history-catalog.mjs <alpaca-cobertura-screener-universe.csv> <alpaca-cobertura-sectors.csv>`.
 - Nada carrega o universo inteiro: cada série é buscada quando um gráfico a pede.
 
 - `historyPilot.mjs`: calendário de sessões fechadas, cache por série, carga compartilhada, descarte e contadores.
@@ -62,6 +62,7 @@ Todas as rotas aceitam só `GET`. Com exceção de `/health`, exigem `Authorizat
 | `/health` | `{"ok":true}`, sem dados |
 | `/api/chart-history?symbol=NVDA&interval=1D` | Uma série: `{ symbol, interval, session, complete, reachedStart, bars }`, com as barras da mais antiga para a mais recente. Cabeçalhos: `X-Eagle-History-Cache` (`hit`, `miss`, `joined` ou `stale`), `-Symbol`, `-Interval`, `-Session`, `-Complete`, `-Attempts` (cargas da sessão atual), `-Bars`, `-TTL`, `X-Eagle-Alpaca-Requests` (total), `X-Eagle-Alpaca-Requests-Series`, `X-Eagle-Alpaca-Pages` (páginas da carga atual) e `Server-Timing` (`cache`, `total` e, numa carga, `alpaca`) |
 | `/api/chart-history?symbol=NVDA&interval=1D&before=<tempo>&bars=<n>[&after=<tempo>]` | Uma faixa: até `n` barras (1 a 5000) anteriores a `before` e, com `after`, posteriores a ele, dentro das sessões fechadas: `{ symbol, interval, session, before, after, coveredUntil, reachedStart, bars }`. `coveredUntil` é o limite (exclusivo) até onde nenhuma barra falta: `before`, ou o fim da sessão fechada. `reachedStart` indica que a Alpaca não tem barras mais antigas na janela. Os tempos são os das barras (horário de Nova York escrito como segundos UTC). Faixas não ficam em cache no servidor; pedidos iguais simultâneos dividem a carga. `X-Eagle-History-Cache` vale `range` ou `joined` |
+| `/stats/bars?symbol=AAPL[&interval=1D]` | Diagnóstico sob demanda, com o mesmo token: as velas gravadas no SQLite por ativo e intervalo, `{ series: [{ symbol, interval, bars, first, last }], ms }`. `first` e `last` são a primeira e a última vela, na data (1D) ou na hora de Nova York (1h). `symbol` é obrigatório: sem ele, 400, e nenhuma chamada conta o banco inteiro. Sem `interval`, traz os dois intervalos do ativo. Conta as linhas dessas séries a cada chamada. Sem SQLite, 404 |
 | `/stats` | Cache (`series`, `bytes`, `maxBytes`, `evictions`, `bars`), cargas em andamento e na fila, totais e contadores por série (`requests`, `hits`, `misses`, `joined`, `stale`, `refused`, `loads`, `incomplete`, `exhausted`, `failures`, `upstreamCalls`, `evictions`, `reloads`, a sessão com a contagem de tentativas e a série em cache), recusas por token e memória do processo |
 
 Ativos fora da lista e intervalos diferentes de 1D e 1h recebem 400.
@@ -101,7 +102,7 @@ Com `EAGLE_HISTORY_DB`, o serviço grava as velas num SQLite (`historyStore.mjs`
 - **Node:** 24 (`engines` no `package.json`). O serviço não inicia com outra versão.
 - **Contadores em `/stats`:**
   - por série: `populatePages`, `renewalPages`, `resets`, `corrections`, `partial` e `storeReads`;
-  - em `store`: leituras, escritas, tamanho do arquivo e do WAL;
+  - em `store`: leituras, escritas, tamanho do arquivo e do WAL. Não conta as velas gravadas, o que exigiria ler o banco inteiro a cada `/stats`: a contagem fica em `/stats/bars`, um ativo por vez;
   - em `memoryMiB.container`: a RAM do contêiner (cgroup).
 - **RAM:** o cache em RAM continua limitado por `EAGLE_HISTORY_CACHE_MB`. O cache de páginas do SQLite é limitado por `EAGLE_HISTORY_DB_CACHE_KB` (padrão 2 MiB), sem mmap.
 

@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { after, describe, it } from 'node:test';
+import { DatabaseSync, StatementSync } from 'node:sqlite';
+import { after, describe, it, mock } from 'node:test';
 import { createHistoryPilot, newYork, seriesKey } from './historyPilot.mjs';
-import { historyResponse } from './historyRoute.mjs';
+import { historyResponse, storedBarsResponse } from './historyRoute.mjs';
 import { openHistoryStore } from './historyStore.mjs';
 import { dailyAlpaca, et, wallTime } from '../test/dailyAlpaca.mjs';
 
@@ -17,6 +18,8 @@ function pilotWith(alpaca, clock, store) {
   return createHistoryPilot({ headers: {}, fetch: alpaca.fetch, now: () => clock.t, store, initialBars: { '1D': 300 } });
 }
 const body = result => JSON.parse(result.entry.json);
+// Bars of a series in the file, counted on demand.
+const storedCount = (store, key) => store.storedBars([key])[0]?.bars ?? 0;
 // The body without `revision`, which only the stored service adds.
 const plain = json => { const { revision, ...rest } = JSON.parse(json); return rest; };
 const window = url => [newYork(Date.parse(url.searchParams.get('start'))).date, newYork(Date.parse(url.searchParams.get('end'))).date];
@@ -110,7 +113,7 @@ describe('history store', () => {
     const old = body(await pilot.get('MSFT', '1D'));
     await pilot.range('MSFT', '1D', { before: old.bars[0].time, bars: 1000 });
     const key = seriesKey('MSFT', '1D');
-    assert.equal(store.stats().series[key], 1300);
+    assert.equal(storedCount(store, key), 1300);
 
     // The split takes effect on 2026-12-04: Alpaca now divides every older price by 4.
     clock.t = et('2026-12-04', '21:00');
@@ -123,7 +126,7 @@ describe('history store', () => {
     const count = pilot.stats().series[key];
     assert.equal(count.resets, 1);
     assert.equal(store.info(key).resets, 1);
-    assert.equal(store.stats().series[key], 300, 'the old adjustment is gone from the file');
+    assert.equal(storedCount(store, key), 300, 'the old adjustment is gone from the file');
     // Older history is loaded again, already adjusted.
     const query = { before: head.bars[0].time, bars: 1000 };
     assert.deepEqual(plain((await pilot.range('MSFT', '1D', query)).entry.json), plain((await reference.range('MSFT', '1D', query)).entry.json));
@@ -196,7 +199,7 @@ describe('history store', () => {
     const before = body(await pilot.get('AAPL', '1D'));
     await pilot.range('AAPL', '1D', { before: before.bars[0].time, bars: 200 });
     const key = seriesKey('AAPL', '1D');
-    const stored = [store.stats().series[key], JSON.stringify(store.spans(key))];
+    const stored = [storedCount(store, key), JSON.stringify(store.spans(key))];
     store.close();
 
     // Restarted on a new session while Alpaca fails: the cache is empty, the file still serves.
@@ -207,7 +210,7 @@ describe('history store', () => {
     const stale = await pilot.get('AAPL', '1D');
     assert.equal(stale.state, 'stale');
     assert.deepEqual(body(stale).bars, before.bars, 'the previous session, from the file');
-    assert.deepEqual([store.stats().series[key], JSON.stringify(store.spans(key))], stored, 'nothing written or lost');
+    assert.deepEqual([storedCount(store, key), JSON.stringify(store.spans(key))], stored, 'nothing written or lost');
     const inside = await pilot.range('AAPL', '1D', { before: before.bars[100].time, bars: 50 });
     assert.equal(body(inside).bars.length, 50, 'stored ranges keep answering');
     const cut = await pilot.range('AAPL', '1D', { before: before.bars[0].time, bars: 400 });
@@ -439,5 +442,60 @@ describe('Alpaca queue over the catalog', () => {
     alpaca.state.fail = false;
     assert.equal(body(await pilot.range('JNJ', '1D', { before: wallTime('2020-01-02'), bars: 50 })).bars.length, 50);
     store.close();
+  });
+});
+
+describe('stored bar diagnostics', () => {
+  it('leaves the bar count out of /stats and counts the stored bars on demand, the same after a restart', async () => {
+    const path = newPath();
+    const clock = { t: et('2026-12-03', '17:00') };
+    const alpaca = dailyAlpaca();
+    const store = openHistoryStore(path);
+    const pilot = pilotWith(alpaca, clock, store);
+    await pilot.range('AAPL', '1D', { before: wallTime('2026-12-04'), bars: 300 });
+    await pilot.range('MSFT', '1D', { before: wallTime('2024-01-02'), bars: 100 });
+
+    // Records every statement the store runs while the default stats are read.
+    const ran = [];
+    for (const name of ['all', 'get']) {
+      const original = StatementSync.prototype[name];
+      mock.method(StatementSync.prototype, name, function (...args) { ran.push(this.sourceSQL); return original.apply(this, args); });
+    }
+    const stats = pilot.stats();
+    assert.equal(ran.filter(sql => /count\(/i.test(sql)).length, 0, 'the default stats never count the bars');
+    assert.deepEqual(Object.keys(stats.store).sort(), ['bytes', 'cacheKiB', 'readRows', 'reads', 'resets', 'walBytes', 'writes', 'writtenRows']);
+    assert.ok(stats.store.bytes > 0 && stats.alpaca && stats.cache, 'RAM, queue, cache and file size stay');
+    const before = ['AAPL', 'MSFT'].flatMap(symbol => pilot.storedBars(symbol));
+    assert.ok(ran.some(sql => /count\(/i.test(sql)), 'the diagnostics count');
+    mock.restoreAll();
+
+    // What the file really holds, read bar by bar through another connection.
+    const db = new DatabaseSync(path);
+    const expected = ['AAPL', 'MSFT'].map(symbol => {
+      const times = db.prepare('SELECT time FROM bars WHERE series = ? ORDER BY time').all(seriesKey(symbol, '1D')).map(row => row.time);
+      const day = time => new Date(time * 1000).toISOString().slice(0, 10);
+      return { symbol, interval: '1D', bars: times.length, first: day(times[0]), last: day(times.at(-1)) };
+    });
+    db.close();
+    assert.deepEqual(before, expected);
+    // At 17:00 ET on Dec 3 the newest closed session is Dec 2.
+    assert.ok(expected[0].bars >= 300 && expected[0].last === '2026-12-02' && expected[1].last < '2024-01-02');
+    store.close();
+
+    const reopened = openHistoryStore(path);
+    const restarted = pilotWith(alpaca, clock, reopened);
+    assert.deepEqual(['AAPL', 'MSFT'].flatMap(symbol => restarted.storedBars(symbol)), expected, 'the same after a restart');
+    assert.deepEqual(restarted.storedBars('MSFT', '1D'), [expected[1]]);
+    assert.deepEqual(restarted.storedBars('MSFT', '1h'), []);
+    assert.deepEqual(JSON.parse(storedBarsResponse(restarted, new URLSearchParams('symbol=AAPL&interval=1D')).body).series, [expected[0]]);
+    assert.deepEqual(restarted.storedBars('JNJ'), [], 'a symbol without stored bars');
+    for (const [query, error] of [['', 'Missing symbol'], ['interval=1D', 'Missing symbol'], ['symbol=', 'Unsupported symbol'],
+      ['symbol=BRK-A', 'Unsupported symbol'], ['symbol=AAPL&interval=5m', 'Unsupported interval']]) {
+      assert.deepEqual([storedBarsResponse(restarted, new URLSearchParams(query)).status,
+        JSON.parse(storedBarsResponse(restarted, new URLSearchParams(query)).body).error], [400, error]);
+    }
+    assert.equal(storedBarsResponse(pilotWith(alpaca, clock), new URLSearchParams('symbol=AAPL')).status, 404, 'no store, no diagnostics');
+    assert.equal(alpaca.calls.length, 2, 'the diagnostics never call Alpaca');
+    reopened.close();
   });
 });

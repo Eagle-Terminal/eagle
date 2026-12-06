@@ -44,7 +44,8 @@ export function openHistoryStore(path, { cacheKiB = 2048 } = {}) {
       ON CONFLICT (series) DO UPDATE SET session = excluded.session, complete = excluded.complete, updated = excluded.updated`),
     reset: db.prepare(`INSERT INTO series (series, resets, updated) VALUES (?, 1, ?)
       ON CONFLICT (series) DO UPDATE SET session = NULL, complete = NULL, resets = resets + 1, updated = excluded.updated`),
-    count: db.prepare('SELECT series, count(*) AS bars FROM bars GROUP BY series'),
+    // Only for the bar diagnostics (storedBars): it reads every bar of a series, so the default stats never run it.
+    countSeries: db.prepare('SELECT ? AS series, count(*) AS bars, min(time) AS first, max(time) AS last FROM bars WHERE series = ?'),
   };
   const counts = { reads: 0, readRows: 0, writes: 0, writtenRows: 0, resets: 0 };
   const transaction = work => {
@@ -117,7 +118,11 @@ export function openHistoryStore(path, { cacheKiB = 2048 } = {}) {
     spans: series => q.spans.all(series),
     stats() {
       const size = suffix => { try { return statSync(path + suffix).size; } catch { return 0; } };
-      return { ...counts, bytes: size(''), walBytes: size('-wal'), cacheKiB, series: Object.fromEntries(q.count.all().map(r => [r.series, r.bars])) };
+      return { ...counts, bytes: size(''), walBytes: size('-wal'), cacheKiB };
+    },
+    /** Stored bars with their first and last chart times, of the given series: counts every row they hold. */
+    storedBars(series) {
+      return series.map(key => q.countSeries.get(key, key)).filter(row => row.bars > 0).map(row => ({ ...row }));
     },
     close: () => db.close(),
   };

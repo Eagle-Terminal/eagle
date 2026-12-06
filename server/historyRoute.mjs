@@ -18,7 +18,7 @@ export const HISTORY_HEADERS = [
   'X-Eagle-Alpaca-Requests', 'X-Eagle-Alpaca-Requests-Series', 'X-Eagle-Alpaca-Pages', 'Server-Timing',
 ];
 import { MAX_RANGE_BARS } from './historyPilot.mjs';
-import { isHistorySeries, isHistorySymbol } from '../src/chart/historyUniverse.ts';
+import { isHistoryInterval, isHistorySeries, isHistorySymbol } from '../src/chart/historyUniverse.ts';
 
 const RANGE = ['before', 'after', 'bars'];
 const LATEST_CHART_TIME = 4_102_444_800; // 2100-01-01
@@ -71,4 +71,21 @@ export async function historyResponse(pilot, params) {
   } catch {
     return json(502, 'Chart history unavailable');
   }
+}
+
+/**
+ * GET /stats/bars?symbol=[&interval=], behind the same token as /stats: the bars stored in SQLite per asset and
+ * interval, with the first and last bar. It counts the stored rows of one symbol on each call, so /stats leaves it out
+ * and the symbol is required: no call reads every series.
+ */
+export function storedBarsResponse(pilot, params) {
+  const symbol = params.get('symbol');
+  const interval = params.get('interval') ?? undefined;
+  if (symbol === null) return json(400, 'Missing symbol');
+  if (!isHistorySymbol(symbol)) return json(400, 'Unsupported symbol');
+  if (interval !== undefined && !isHistoryInterval(interval)) return json(400, 'Unsupported interval');
+  const startedAt = performance.now();
+  const series = pilot.storedBars(symbol, interval);
+  if (!series) return json(404, 'No history store');
+  return { status: 200, body: JSON.stringify({ series, ms: +(performance.now() - startedAt).toFixed(1) }), headers: {} };
 }
