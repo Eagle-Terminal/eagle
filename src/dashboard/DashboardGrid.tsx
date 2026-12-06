@@ -8,7 +8,7 @@ import type { ApplyAction } from '../useWorkspace.ts';
 import type { DashboardPanel, LocatedDashboard, PanelSize } from '../workspace.ts';
 import { AppsCatalog } from './AppsCatalog.tsx';
 import { recordWatchlistHistory, watchLocalDate } from './marketData.ts';
-import { PREVIEW_DAILY_BARS, PREVIEW_EXTREME_COMPANIES, PREVIEW_MARKET, withPreviewData } from './marketPreview.ts';
+import { PREVIEW_DAILY_BARS, PREVIEW_EXTREME_COMPANIES, PREVIEW_MARKET, PREVIEW_STAGE_BARS, withPreviewData } from './marketPreview.ts';
 import type { UpdateMarket } from './marketData.ts';
 import { MetricsPanel } from './MetricsPanel.tsx';
 import { ChartComparison } from './MarketChart.tsx';
@@ -16,6 +16,9 @@ import { BubbleChart } from './BubbleChart.tsx';
 import { NewHighsLows, NewHighsLowsFilter } from './NewHighsLows.tsx';
 import { defaultNewHighsLows } from './newHighsLows.ts';
 import type { NewHighsLowsSettings } from './newHighsLows.ts';
+import { StageAnalysis, StageAnalysisControls } from './StageAnalysis.tsx';
+import { defaultStageAnalysis } from './stageAnalysis.ts';
+import type { StageAnalysisSettings } from './stageAnalysis.ts';
 import { NotesPanel } from './NotesPanel.tsx';
 import { WatchlistPanel } from './WatchlistPanel.tsx';
 import { usePanelPopups } from './usePanelPopups.ts';
@@ -196,6 +199,9 @@ export function DashboardGrid({ dashboard, apply, undo, catalogAnchor, onCatalog
           const extremes = panel.kind === 'new-highs-lows' ? panel.newHighsLows ?? defaultNewHighsLows : undefined;
           const setExtremes = (newHighsLows: NewHighsLowsSettings) =>
             save(panels.map(item => item.id === panel.id ? { ...item, newHighsLows } : item));
+          const marketStage = panel.kind === 'stage-analysis' ? panel.stageAnalysis ?? defaultStageAnalysis : undefined;
+          const setMarketStage = (stageAnalysis: StageAnalysisSettings) =>
+            save(panels.map(item => item.id === panel.id ? { ...item, stageAnalysis } : item));
           const sidebarSize = panel.watchlistSidebarSize ?? size;
           const setWatchlistSize = (part: 'table' | 'sidebar', size: PanelSize) => void apply({
             type: 'set-watchlist-size', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, part, size,
@@ -219,7 +225,8 @@ export function DashboardGrid({ dashboard, apply, undo, catalogAnchor, onCatalog
               onSize={watchlist ? size => setWatchlistSize('table', size) : joined ? undefined :
                 size => save(panels.map(item => item.id === panel.id ? { ...item, size, large: undefined } : item))}
               sidebarSize={watchlist ? { size: sidebarSize, setSize: size => setWatchlistSize('sidebar', size) } : undefined}
-              headerActions={extremes && <NewHighsLowsFilter settings={extremes} onSettings={setExtremes} />}
+              headerActions={extremes ? <NewHighsLowsFilter settings={extremes} onSettings={setExtremes} />
+                : marketStage ? <StageAnalysisControls settings={marketStage} onSettings={setMarketStage} /> : undefined}
               settingsAction={extremes ? <label className="market-extremes-view-setting">View
                 <select aria-label="View" value={extremes.view} onChange={event => {
                   setExtremes({ ...extremes, view: event.currentTarget.value === 'chart' ? 'chart' : 'list' });
@@ -245,6 +252,9 @@ export function DashboardGrid({ dashboard, apply, undo, catalogAnchor, onCatalog
                   onSettings={bubbleChart => save(panels.map(item => item.id === panel.id ? { ...item, bubbleChart } : item))} />
                 : extremes ? <NewHighsLows bars={PREVIEW_DAILY_BARS} companies={{ ...PREVIEW_EXTREME_COMPANIES, ...market.companies }}
                   data={market} selected={symbol} selectSymbol={selectSymbol} update={updateMarket} settings={extremes} onSettings={setExtremes} />
+                : marketStage ? <StageAnalysis key={marketStage.level} bars={PREVIEW_STAGE_BARS}
+                  companies={{ ...PREVIEW_EXTREME_COMPANIES, ...market.companies }} selected={symbol} selectSymbol={selectSymbol}
+                  settings={marketStage} onSettings={setMarketStage} />
                 : panel.kind === 'chart' ? <div className="market-chart-content">
                   <p className="grid-panel-placeholder">{symbol ? `${symbol} · Chart coming soon` : content}</p>
                   {symbol && market.comparisonSymbols?.some(ticker => ticker !== symbol) &&

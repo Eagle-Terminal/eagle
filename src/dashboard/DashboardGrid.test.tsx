@@ -921,6 +921,37 @@ describe('grade do dashboard no Eagle', () => {
     assert.match(byLabel('New highs and lows totals', restored).textContent!, /New Highs 1/);
   });
 
+  it('abre Stage Analysis, salva a exibição e navega da célula para os ativos do estágio', async () => {
+    seed();
+    const grid = await open();
+    await click(allByLabel('Add Apps')[0]);
+    await click(await catalogItem('Stage Analysis'));
+    const panel = byLabel('Stage Analysis', grid);
+    const overview = byLabel('Market Overview', panel);
+    assert.deepEqual([...overview.querySelectorAll('.stage-analysis-legend strong')].map(item => item.textContent), ['S1', 'S2', 'S3', 'S4']);
+
+    await click(byLabel('Stage display options', panel));
+    const settings = byLabel('Stage Analysis settings', panel);
+    await click(keylessButton('S1', settings));
+    await click(keylessButton('Count and percentage', settings));
+    const cell = byLabel('Industrials, Stage 2', panel);
+    assert.match(cell.textContent!, /\d+ · \d+%/);
+    await click(cell);
+    const assets = byLabel('Stage constituents', panel);
+    assert.match(assets.textContent!, /Stage 2 stocks in Industrials/);
+    const asset = assets.querySelector<HTMLButtonElement>('.stage-constituent')!;
+    await click(asset);
+    assert.equal(asset.getAttribute('aria-pressed'), 'true');
+    await click(byLabel('Back', assets));
+    await enterValue(byLabel('Classification', panel), 'industry');
+    assert.ok(keylessButton('Industry', byLabel('Stage distribution by classification', panel)));
+
+    await cleanup();
+    const restored = byLabel('Stage Analysis', await open());
+    assert.equal((byLabel('Classification', restored) as HTMLSelectElement).value, 'industry');
+    assert.equal(restored.querySelectorAll('.stage-analysis-legend strong').length, 3);
+  });
+
   it('a busca abre resultados e abas personalizadas podem ser excluídas pelo menu de ações', async () => {
     seed();
     let grid = await open();

@@ -159,6 +159,19 @@ export const PREVIEW_DAILY_BARS: DailyMarketHistory = Object.fromEntries(
     return { date, high: close * 1.01, low: close * .99, close, volume: volume + session % 17 * 18_000 };
   })]));
 
+// Test histories cover the four classifier branches and retain the same latest two prices.
+const stageTrends = [[1.05, .76], [.64, .95], [1.01, 1.31], [1.36, 1.07]] as const;
+export const PREVIEW_STAGE_BARS: DailyMarketHistory = Object.fromEntries(Object.entries(PREVIEW_DAILY_BARS)
+  .map(([symbol, history], index) => {
+    const [start, end] = stageTrends[index % stageTrends.length];
+    const price = history.at(-1)!.close;
+    return [symbol, history.map((bar, session) => {
+      if (session >= history.length - 2) return bar;
+      const close = price * (start + (end - start) * session / (history.length - 3));
+      return { ...bar, close, high: close * 1.01, low: close * .99 };
+    })];
+  }));
+
 export function withPreviewData(data: MarketData) {
   const savedCompanies = data.companies;
   const missingGroups = savedCompanies && Object.entries(companies).filter(([ticker]) =>
