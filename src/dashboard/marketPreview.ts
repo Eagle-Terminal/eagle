@@ -1,6 +1,8 @@
 import { DEFAULT_MARKET } from './marketData.ts';
 import type { CompanyData, MarketData } from './marketData.ts';
 import { fundamentalColumns } from './marketHistory.ts';
+import { MARKET_EXTREME_SESSIONS } from './newHighsLows.ts';
+import type { DailyMarketHistory } from './newHighsLows.ts';
 
 // Test fixtures for the preview branch.
 type SampleStock = {
@@ -44,21 +46,21 @@ const previewQuarters = [
   { period: 'Q1 2027', epsChange: -14.1, salesChange: 4.7, estimated: true },
 ];
 
-const classifications: Record<string, [string, string, string]> = {
-  ORBX: ['Industrials', 'Aerospace & Defense', 'Aerospace & Defense'],
-  NRTX: ['Information Technology', 'Semiconductors & Semiconductor Equipment', 'Semiconductors'],
-  LUMA: ['Utilities', 'Independent Power and Renewable Electricity Producers', 'Renewable Electricity'],
-  VYRA: ['Industrials', 'Construction & Engineering', 'Construction & Engineering'],
-  QORA: ['Information Technology', 'Software', 'Application Software'],
-  VELX: ['Industrials', 'Machinery', 'Industrial Machinery & Supplies & Components'],
+const classifications: Record<string, [string, string, string, string]> = {
+  ORBX: ['Industrials', 'Aerospace & Defense', 'Aerospace & Defense', 'Capital Goods'],
+  NRTX: ['Information Technology', 'Semiconductors & Semiconductor Equipment', 'Semiconductors', 'Semiconductors & Semiconductor Equipment'],
+  LUMA: ['Utilities', 'Independent Power and Renewable Electricity Producers', 'Renewable Electricity', 'Utilities'],
+  VYRA: ['Industrials', 'Construction & Engineering', 'Construction & Engineering', 'Capital Goods'],
+  QORA: ['Information Technology', 'Software', 'Application Software', 'Software & Services'],
+  VELX: ['Industrials', 'Machinery', 'Industrial Machinery & Supplies & Components', 'Capital Goods'],
 };
 const fundDates = ['2026-09-30', '2026-06-30', '2026-03-31', '2025-12-31', '2025-09-30'];
 
 const companies: Record<string, CompanyData> = Object.fromEntries(demoStocks.map((stock, index) => {
   const { symbol, theme } = stock;
   const [history, ceo, partnerships] = profiles[symbol];
-  const [sector, industry, subIndustry] = classifications[symbol];
-  return [symbol, { assetClass: 'Stocks', history, ceo, partnerships, theme, sector, industry, subIndustry,
+  const [sector, industry, subIndustry, industryGroup] = classifications[symbol];
+  return [symbol, { assetClass: 'Stocks', history, ceo, partnerships, theme, sector, industry, subIndustry, industryGroup,
     websites: ['https://example.com/' + symbol.toLowerCase()],
     fundCounts: Object.fromEntries(fundDates.map((date, quarter) => [date, 42 + index * 7 - quarter * 2])),
   }];
@@ -105,9 +107,29 @@ export const PREVIEW_MARKET: MarketData = {
   priceHistory,
 };
 
+const previewSessions: string[] = [];
+for (const day = new Date(Date.UTC(2026, 9, 30)); previewSessions.length <= MARKET_EXTREME_SESSIONS; day.setUTCDate(day.getUTCDate() - 1)) {
+  if (day.getUTCDay() % 6) previewSessions.push(day.toISOString().slice(0, 10));
+}
+previewSessions.reverse();
+
+export const PREVIEW_DAILY_BARS: DailyMarketHistory = Object.fromEntries(demoStocks.map((stock, index) => {
+  const trend = Math.sign(stock.daily);
+  return [stock.symbol, previewSessions.map((date, session) => {
+    const close = session === MARKET_EXTREME_SESSIONS ? stock.price :
+      stock.price * (1 - trend * .05 + Math.sin(session / 10) * .02);
+    return { date, high: close * 1.01, low: close * .99, close, volume: 450_000 + index * 260_000 + session % 17 * 18_000 };
+  })];
+}));
+
 export function withPreviewData(data: MarketData) {
-  if (data.companies && data.watchMetrics && data.fundamentals && data.financialResults && data.priceHistory) return data;
-  return { ...data, companies: data.companies ?? companies, watchMetrics: data.watchMetrics ?? watchMetrics,
+  const savedCompanies = data.companies;
+  const missingGroups = savedCompanies && Object.entries(companies).filter(([ticker]) =>
+    savedCompanies[ticker] && !savedCompanies[ticker].industryGroup);
+  if (savedCompanies && !missingGroups?.length && data.watchMetrics && data.fundamentals && data.financialResults && data.priceHistory) return data;
+  const companyData = missingGroups?.length ? { ...savedCompanies, ...Object.fromEntries(missingGroups.map(([ticker, company]) =>
+    [ticker, { ...savedCompanies?.[ticker], industryGroup: company.industryGroup }])) } : savedCompanies ?? companies;
+  return { ...data, companies: companyData, watchMetrics: data.watchMetrics ?? watchMetrics,
     fundamentals: data.fundamentals ?? fundamentals, financialResults: data.financialResults ?? financialResults, priceHistory: data.priceHistory ?? priceHistory };
 }
 

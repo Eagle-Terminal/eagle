@@ -41,7 +41,7 @@ export const isNumericWatchColumn = (id: WatchColumnId) => {
   return field !== 'Ticker' && !Object.hasOwn(COMPANY_COLUMNS, field);
 };
 
-export type CompanyData = { assetClass?: AssetClass } & Partial<Record<typeof COMPANY_COLUMNS[keyof typeof COMPANY_COLUMNS] | 'history' | 'ceo' | 'partnerships', string>> & {
+export type CompanyData = { assetClass?: AssetClass } & Partial<Record<typeof COMPANY_COLUMNS[keyof typeof COMPANY_COLUMNS] | 'industryGroup' | 'history' | 'ceo' | 'partnerships', string>> & {
   websites?: string[];
   fundCounts?: Record<string, number>;
 };

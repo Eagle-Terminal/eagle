@@ -852,6 +852,45 @@ describe('grade do dashboard no Eagle', () => {
     assert.equal((byLabel('Bubble size', restored) as HTMLSelectElement).value, 'MARKET_CAP');
   });
 
+  it('inclui New Highs / Lows, filtra e salva a classificação por painel', async () => {
+    seed();
+    const grid = await open();
+    await click(allByLabel('Add Apps')[0]);
+    await click(await catalogItem('New Highs / Lows'));
+    const panel = byLabel('New Highs / Lows', grid);
+    const totals = byLabel('New highs and lows totals', panel);
+    assert.match(totals.textContent!, /New Highs 4/);
+    assert.match(totals.textContent!, /New Lows 2/);
+
+    await click(keylessButton('Group', panel));
+    assert.match(byLabel('New Highs', panel).textContent!, /Capital Goods/);
+    await click(keylessButton('Filter', panel));
+    const filters = byLabel('New Highs / Lows filters');
+    await enterValue(byLabel('Average 20D $ Volume $M Min', filters), '100');
+    assert.match(totals.textContent!, /New Highs 1/);
+    assert.match(totals.textContent!, /New Lows 1/);
+    await key(filters, 'Escape');
+
+    const asset = keylessButton('VELX', byLabel('New Highs', panel));
+    await click(asset);
+    assert.equal(asset.getAttribute('aria-pressed'), 'true');
+    await click(byLabel('Actions for VELX', panel));
+    await click(keylessButton('Add to watchlist', panel.querySelector('[role="menu"][aria-label="Actions for VELX"]')!));
+    await click(keylessButton('Universe', byLabel('Add to watchlist', panel)));
+    const saved = JSON.parse(localStorage.getItem(storageKey)!) as Workspace;
+    const universe = saved.looseDashboards.find(dashboard => dashboard.id === dashboardId)?.marketData?.lists
+      .find(list => list.name === 'Universe');
+    assert.ok(universe?.symbols.includes('VELX'));
+
+    await click(keylessButton('Chart', panel));
+    assert.ok(panel.querySelector('.market-extremes-meter'));
+    await cleanup();
+    const restored = byLabel('New Highs / Lows', await open());
+    assert.equal(keylessButton('Group', restored).getAttribute('aria-pressed'), 'true');
+    assert.equal(keylessButton('Chart', restored).getAttribute('aria-pressed'), 'true');
+    assert.match(byLabel('New highs and lows totals', restored).textContent!, /New Highs 1/);
+  });
+
   it('a busca abre resultados e abas personalizadas podem ser excluídas pelo menu de ações', async () => {
     seed();
     let grid = await open();
