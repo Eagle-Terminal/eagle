@@ -16,7 +16,7 @@ import { BubbleChart } from './BubbleChart.tsx';
 import { NewHighsLows, NewHighsLowsFilter } from './NewHighsLows.tsx';
 import { defaultNewHighsLows } from './newHighsLows.ts';
 import type { NewHighsLowsSettings } from './newHighsLows.ts';
-import { StageAnalysis, StageAnalysisControls } from './StageAnalysis.tsx';
+import { StageAnalysis, StageClassification, StageDisplaySettings } from './StageAnalysis.tsx';
 import { defaultStageAnalysis } from './stageAnalysis.ts';
 import type { StageAnalysisSettings } from './stageAnalysis.ts';
 import { NotesPanel } from './NotesPanel.tsx';
@@ -226,14 +226,15 @@ export function DashboardGrid({ dashboard, apply, undo, catalogAnchor, onCatalog
                 size => save(panels.map(item => item.id === panel.id ? { ...item, size, large: undefined } : item))}
               sidebarSize={watchlist ? { size: sidebarSize, setSize: size => setWatchlistSize('sidebar', size) } : undefined}
               headerActions={extremes ? <NewHighsLowsFilter settings={extremes} onSettings={setExtremes} />
-                : marketStage ? <StageAnalysisControls settings={marketStage} onSettings={setMarketStage} /> : undefined}
+                : marketStage ? <StageClassification settings={marketStage} onSettings={setMarketStage} /> : undefined}
               settingsAction={extremes ? <label className="market-extremes-view-setting">View
                 <select aria-label="View" value={extremes.view} onChange={event => {
                   setExtremes({ ...extremes, view: event.currentTarget.value === 'chart' ? 'chart' : 'list' });
                 }}>
                   <option value="list">List</option><option value="chart">Chart</option>
                 </select>
-              </label> : watchlist ? <><button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+              </label> : marketStage ? <StageDisplaySettings settings={marketStage} onSettings={setMarketStage} />
+                : watchlist ? <><button type="button" role="menuitem" tabIndex={-1} onClick={() => {
                 void updateMarket(current => ({ ...current, treeOnRight: !current.treeOnRight }));
               }}>Move sidebar to the {market.treeOnRight ? 'left' : 'right'}</button>
               <button type="button" role="menuitemcheckbox" aria-checked={Boolean(market.treeResizable)} tabIndex={-1}

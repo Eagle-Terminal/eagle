@@ -253,12 +253,14 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-extremes-filter-form > button { justify-self: end; }
 .market-extremes-view-setting { display: flex; align-items: center; gap: 8px; }
 
-.stage-analysis-controls { display: flex; align-items: center; gap: 3px; }
-.stage-analysis-level.market-compact-button { display: flex; align-items: center; gap: 4px; width: auto; height: 18px; max-width: 110px; padding: 0 3px; border-color: transparent; background: transparent; color: var(--gold); }
+.stage-analysis-level.market-compact-button { display: flex; align-items: center; gap: 3px; width: auto; height: 18px; max-width: 92px; padding: 0 3px; border-color: transparent; background: transparent; color: var(--gold); font: 500 11px/1 Inter, Arial, sans-serif; }
 .stage-analysis-level > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.stage-analysis-settings.market-compact-button { display: grid; place-items: center; width: 20px; height: 18px; border-color: transparent; background: transparent; color: var(--gold); }
-.stage-analysis-settings svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.5px; }
-.action-menu[aria-label='Stage Analysis settings'] { width: min(185px, calc(100vw - 16px)); }
+.stage-analysis-level > span:last-child { flex: none; font-size: 8px; }
+.stage-display-settings { display: grid; gap: 6px; }
+.stage-display-settings fieldset { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; padding: 4px; border: 1px solid var(--control-line, #303030); }
+.stage-display-settings fieldset label, .stage-display-mode { display: flex; align-items: center; gap: 4px; }
+.stage-display-settings input { margin: 0; accent-color: var(--gold); }
+.stage-display-mode select { min-width: 0; padding: 2px 4px; border: 1px solid var(--control-line, #303030); background: var(--surface-panel, #050505); color: inherit; font: inherit; }
 .stage-analysis { --stage-base: #8796ad; --stage-advance: #6899e5; --stage-decline: #d783ad; font: 11px/1.2 Inter, Arial, sans-serif; }
 .stage-analysis [data-stage='1'] { --stage-color: var(--stage-base); }
 .stage-analysis [data-stage='2'] { --stage-color: var(--stage-advance); }

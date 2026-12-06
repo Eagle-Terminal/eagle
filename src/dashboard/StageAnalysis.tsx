@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ActionMenu, SettingsIcon } from '../ActionMenu.tsx';
+import { ActionMenu } from '../ActionMenu.tsx';
 import type { CompanyData } from './marketData.ts';
 import type { DailyMarketHistory } from './newHighsLows.ts';
 import { stageDisplays, stageDistribution, stageLevels, stageMembers, stageRows, stages, stageShare } from './stageAnalysis.ts';
@@ -8,13 +8,26 @@ import type { Stage, StageAnalysisSettings, StageLevel, StageRow, StageSort } fr
 type SettingsProps = { settings: StageAnalysisSettings; onSettings: (settings: StageAnalysisSettings) => void };
 type Drill = { name: string; stage?: Stage };
 
-export function StageAnalysisControls({ settings, onSettings }: SettingsProps) {
-  const [menu, setMenu] = useState<{ kind: 'classification' | 'display'; anchor: HTMLButtonElement }>();
+export function StageClassification({ settings, onSettings }: SettingsProps) {
+  const [anchor, setAnchor] = useState<HTMLButtonElement>();
 
-  function toggleMenu(kind: 'classification' | 'display', anchor: HTMLButtonElement) {
-    setMenu(menu?.kind === kind ? undefined : { kind, anchor });
-  }
+  return <>
+    <button type="button" className="market-compact-button stage-analysis-level" aria-label="Classification"
+      aria-haspopup="menu" aria-expanded={Boolean(anchor)}
+      onClick={event => setAnchor(anchor ? undefined : event.currentTarget)}>
+      <span>{stageLevels[settings.level]}</span><span aria-hidden="true">▾</span>
+    </button>
+    {anchor && <ActionMenu anchor={anchor} alignEnd label="Classification options" onClose={() => setAnchor(undefined)}>
+      {(Object.keys(stageLevels) as StageLevel[]).map(level => <button key={level} type="button" role="menuitemradio"
+        tabIndex={-1} aria-checked={settings.level === level} onClick={() => {
+          onSettings({ ...settings, level });
+          setAnchor(undefined);
+        }}>{stageLevels[level]}</button>)}
+    </ActionMenu>}
+  </>;
+}
 
+export function StageDisplaySettings({ settings, onSettings }: SettingsProps) {
   function toggleStage(stage: Stage) {
     const selected = settings.visible.includes(stage);
     const visible = stages.filter(item => item === stage ? !selected : settings.visible.includes(item));
@@ -23,36 +36,23 @@ export function StageAnalysisControls({ settings, onSettings }: SettingsProps) {
     onSettings({ ...settings, visible, sort: sort.key === stage && selected ? { key: visible[0], order: 'desc' } : sort });
   }
 
-  return <div className="stage-analysis-controls">
-    <button type="button" className="market-compact-button stage-analysis-level" aria-label="Classification"
-      aria-haspopup="menu" aria-expanded={menu?.kind === 'classification'}
-      onClick={event => toggleMenu('classification', event.currentTarget)}>
-      <span>{stageLevels[settings.level]}</span><span aria-hidden="true">▾</span>
-    </button>
-    <button type="button" className="market-compact-button stage-analysis-settings" aria-label="Stage display options"
-      title="Stage display options" aria-haspopup="menu" aria-expanded={menu?.kind === 'display'}
-      onClick={event => toggleMenu('display', event.currentTarget)}><SettingsIcon /></button>
-    {menu?.kind === 'classification' && <ActionMenu anchor={menu.anchor} alignEnd label="Classification options" onClose={() => setMenu(undefined)}>
-      {(Object.keys(stageLevels) as StageLevel[]).map(level => <button key={level} type="button" role="menuitemradio"
-        tabIndex={-1} aria-checked={settings.level === level} onClick={() => {
-          onSettings({ ...settings, level });
-          setMenu(undefined);
-        }}>{stageLevels[level]}</button>)}
-    </ActionMenu>}
-    {menu?.kind === 'display' && <ActionMenu anchor={menu.anchor} alignEnd label="Stage Analysis settings" onClose={() => setMenu(undefined)}>
-      <div className="panel-size-group" role="group" aria-label="Stages">
-        <span>Stages</span>
-        {stages.map(stage => <button key={stage} type="button" role="menuitemcheckbox" tabIndex={-1}
+  return <div className="stage-display-settings">
+    <fieldset>
+      <legend>Stages</legend>
+      {stages.map(stage => <label key={stage}>
+        <input type="checkbox" aria-label={'S' + stage} checked={settings.visible.includes(stage)}
           disabled={settings.visible.length === 1 && settings.visible[0] === stage}
-          aria-checked={settings.visible.includes(stage)} onClick={() => toggleStage(stage)}>S{stage}</button>)}
-      </div>
-      <div className="panel-size-group" role="group" aria-label="Display">
-        <span>Display</span>
-        {(Object.keys(stageDisplays) as StageAnalysisSettings['display'][]).map(display => <button key={display} type="button"
-          role="menuitemradio" tabIndex={-1} aria-checked={settings.display === display}
-          onClick={() => { onSettings({ ...settings, display }); setMenu(undefined); }}>{stageDisplays[display]}</button>)}
-      </div>
-    </ActionMenu>}
+          onChange={() => toggleStage(stage)} />
+        S{stage}
+      </label>)}
+    </fieldset>
+    <label className="stage-display-mode">Display
+      <select aria-label="Display" value={settings.display} onChange={event => {
+        onSettings({ ...settings, display: event.currentTarget.value as StageAnalysisSettings['display'] });
+      }}>
+        {Object.entries(stageDisplays).map(([display, label]) => <option key={display} value={display}>{label}</option>)}
+      </select>
+    </label>
   </div>;
 }
 

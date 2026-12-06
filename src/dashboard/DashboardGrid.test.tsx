@@ -930,10 +930,14 @@ describe('grade do dashboard no Eagle', () => {
     const overview = byLabel('Market Overview', panel);
     assert.deepEqual([...overview.querySelectorAll('.stage-analysis-legend strong')].map(item => item.textContent), ['S1', 'S2', 'S3', 'S4']);
 
-    await click(byLabel('Stage display options', panel));
-    const settings = byLabel('Stage Analysis settings', panel);
-    await click(keylessButton('S1', settings));
-    await click(keylessButton('Count and percentage', settings));
+    assert.equal(allByLabel('Stage display options', panel).length, 0);
+    await click(byLabel('Options for Stage Analysis', panel));
+    await click(keylessButton('Settings', byLabel('Actions for Stage Analysis', panel)));
+    const settings = byLabel('Settings', panel);
+    await click(byLabel('S1', settings));
+    const display = byLabel('Display', settings);
+    await enterValue(display, 'both');
+    await key(display, 'Escape');
     const cell = byLabel('Industrials, Stage 2', panel);
     assert.match(cell.textContent!, /\d+ · \d+%/);
     await click(cell);
