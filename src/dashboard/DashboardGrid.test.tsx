@@ -1490,7 +1490,7 @@ describe('painéis de Markets', () => {
     const line = byLabel('Metric separator', metrics) as HTMLElement;
     setBox(line, 100, 14);
     setBox(metrics.querySelector('.market-metrics')!, 300, 240);
-    const resize = byLabel('Resize metric separator', metrics);
+    const resize = byLabel('Resize metric separator', line);
     setBox(metrics.querySelector('.market-metrics-scroll')!, 1000, 240);
     await pointer(resize, 'pointerdown', 98, 7);
     await pointer(resize, 'pointermove', 1200, 7);
@@ -1510,7 +1510,7 @@ describe('painéis de Markets', () => {
     await pointer(resize, 'pointermove', 7, 390);
     await pointer(resize, 'pointerup', 7, 390);
     assert.equal(line.style.getPropertyValue('--metric-divider-length'), '392px');
-    await key(byLabel('Adjust metric separator thickness', metrics), 'ArrowRight');
+    await key(byLabel('Adjust metric separator thickness', line), 'ArrowRight');
     assert.equal(line.style.getPropertyValue('--metric-divider-thickness'), '2px');
     await click(trigger);
     assert.deepEqual([...metrics.querySelectorAll('.market-metrics dt')].map(item => item.textContent), ['Composite Rating']);
@@ -1599,6 +1599,26 @@ describe('painéis de Markets', () => {
     assert.match(metrics().querySelector<HTMLElement>('.market-metrics')!.style.getPropertyValue('--metric-boundary-0'), /23px/);
     const restored = byLabel('Resize results and metrics', metrics()).previousElementSibling as HTMLElement;
     assert.equal(restored.style.getPropertyValue('--metrics-result-height'), '8px');
+    const boundary = byLabel('Resize results and metrics', metrics());
+    await dispatch(boundary, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    await click(keylessButton('Delete separator', byLabel('Metric separator actions', metrics())));
+    assert.equal(Boolean(metrics().querySelector('[data-boundary]')), false);
+    assert.equal(metrics().querySelector<HTMLElement>('.metric-result-group')!.style.getPropertyValue('--metrics-result-height'), '');
+
+    await cleanup();
+    await render(<App />);
+    assert.equal(Boolean(metrics().querySelector('[data-boundary]')), false);
+    const group = metrics().querySelector('.metric-result-group')!;
+    metricTestBox(group, 10, 20, 200, 70);
+    setMetricColumnBoxes(metrics());
+    metricTestBox(byLabel('Metrics columns', metrics()), 10, 100, 208, 90);
+    const free = byLabel('Metric separator', metrics());
+    await dragSeparator(free.querySelector('.metric-separator-move')!, 40, 95, 'horizontal');
+    const added = byLabel('Resize results and metrics', metrics());
+    await dispatch(added, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    await click(keylessButton('Vertical', byLabel('Metric separator actions', metrics())));
+    assert.equal(Boolean(metrics().querySelector('[data-boundary]')), false);
+    assert.equal(byLabel('Metric separator', metrics()).getAttribute('data-orientation'), 'vertical');
   });
 
   it('reordena as tabelas de resultados e salva quando ficam lado a lado abaixo das métricas', async () => {

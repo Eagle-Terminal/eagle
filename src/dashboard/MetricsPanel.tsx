@@ -1,5 +1,4 @@
 import { useWatchDrag } from './watchDrag.ts';
-import { MetricsSplit } from './MetricsSplit.tsx';
 import { MetricSeparator } from './MetricSeparator.tsx';
 import { Fragment, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -16,7 +15,7 @@ import type { FinancialResult } from './marketHistory.ts';
 import { filterMetricGroups, METRIC_GROUPS, MetricGroup } from './MetricGroups.tsx';
 import { MetricsProfiles } from './MetricsProfiles.tsx';
 import { activeMetricResultTables, activeMetricsTemplate, changeMetricsPreferences, DEFAULT_METRICS_PANEL_LAYOUT, isMetricResultTable, moveResultTable,
-  COMPANY_PROFILE_TABS, DEFAULT_COMPANY_PROFILE, METRIC_COLUMN_LIMIT, METRIC_COLUMN_ROW_LIMIT, METRIC_RESULT_TABLES, METRICS_PROFILE_LIMIT, metricsPreferences } from './metricsProfilePreferences.ts';
+  COMPANY_PROFILE_TABS, DEFAULT_COMPANY_PROFILE, METRIC_COLUMN_LIMIT, METRIC_COLUMN_ROW_LIMIT, METRIC_RESULT_TABLES, METRICS_PROFILE_LIMIT, METRICS_SPLIT_SIDES, metricsBoundaryId, metricsPreferences } from './metricsProfilePreferences.ts';
 import type { CompanyProfileTab, MetricResultTable, MetricsCompanyProfile, MetricsPanelItem, MetricsPanelPlacement, MetricsPreferences, MetricsSplitSide, MetricDividerStyle } from './metricsProfilePreferences.ts';
 import { PickerHeader } from './PickerHeader.tsx';
 import { normalizeSearch } from './SearchField.tsx';
@@ -140,11 +139,20 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
     });
   }
 
+  function detachBoundary(current: MetricsPreferences, id: string): MetricsPreferences {
+    const side = METRICS_SPLIT_SIDES.find(side => metricsBoundaryId(current, side) === id);
+    if (!side) return {};
+    const heights = { ...current.metricsResultHeights };
+    delete heights[side];
+    return { metricBoundarySeparators: { ...current.metricBoundarySeparators, [side]: null }, metricsResultHeights: heights };
+  }
+
   function moveMetric(id: string, side: number, target?: string, after = false, orientation?: MetricDividerStyle['orientation']) {
     void editPreferences(current => {
       const saved = savedLayout(current);
       const fromResults = current.metricResultSeparators?.includes(id);
-      if ((!fromResults && !saved.some(column => column.includes(id))) || side > saved.length || side >= METRIC_COLUMN_LIMIT) return {};
+      const detached = detachBoundary(current, id);
+      if ((!fromResults && !detached.metricBoundarySeparators && !saved.some(column => column.includes(id))) || side > saved.length || side >= METRIC_COLUMN_LIMIT) return {};
       const next = saved.map(column => column.filter(item => item !== id));
       const column = next[side] ?? (next[side] = []);
       if (column.length >= METRIC_COLUMN_ROW_LIMIT) return {};
@@ -152,7 +160,7 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
       const position = index >= 0 ? index + Number(after) : orientation === 'vertical' ? 0 : column.length;
       column.splice(position, 0, id);
       const style = current.metricDividerStyles?.[id];
-      return { metricLayout: compactLayout(next), metricResultSeparators: current.metricResultSeparators?.filter(item => item !== id),
+      return { ...detached, metricLayout: compactLayout(next), metricResultSeparators: current.metricResultSeparators?.filter(item => item !== id),
         ...(id.startsWith('separator:') && { metricDividerStyles: { ...current.metricDividerStyles,
           [id]: { length: 65, ...style, orientation: orientation ?? 'horizontal', offset: 0 },
         } }),
@@ -164,9 +172,11 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
     void editPreferences(current => {
       const layout = savedLayout(current);
       const separators = current.metricResultSeparators ?? [];
+      const detached = detachBoundary(current, id);
       if (activeMetricResultTables(current).length < 2 || separators.length >= METRIC_COLUMN_ROW_LIMIT ||
-        !layout.some(column => column.includes(id))) return {};
+        (!detached.metricBoundarySeparators && !layout.some(column => column.includes(id)))) return {};
       return {
+        ...detached,
         metricLayout: compactLayout(layout.map(column => column.filter(item => item !== id))),
         metricResultSeparators: [...separators, id],
         metricDividerStyles: { ...current.metricDividerStyles,
@@ -176,11 +186,29 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
     });
   }
 
+  function moveToBoundary(id: string, side: MetricsSplitSide) {
+    void editPreferences(current => {
+      if (metricsBoundaryId(current, side)) return {};
+      const detached = detachBoundary(current, id);
+      return {
+        ...detached,
+        metricBoundarySeparators: { ...current.metricBoundarySeparators, ...detached.metricBoundarySeparators, [side]: id },
+        metricLayout: compactLayout(savedLayout(current).map(column => column.filter(item => item !== id))),
+        metricResultSeparators: current.metricResultSeparators?.filter(item => item !== id),
+        metricDividerStyles: { ...current.metricDividerStyles,
+          [id]: { length: 100, ...current.metricDividerStyles?.[id], orientation: 'horizontal', offset: 0 },
+        },
+      };
+    });
+  }
+
   function removeMetric(id: string) {
+
     void editPreferences(current => {
       const metricDividerStyles = { ...current.metricDividerStyles };
       delete metricDividerStyles[id];
       return {
+        ...detachBoundary(current, id),
         metricLayout: compactLayout(savedLayout(current).map(column => column.filter(item => item !== id))),
         metricResultSeparators: current.metricResultSeparators?.filter(item => item !== id),
         metricDividerStyles,
@@ -222,6 +250,7 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
     setSeparatorTarget(point?.commit ? undefined : target);
     if (!point?.commit || !target) return;
     if (target.kind === 'results') moveBetweenResults(id, target.orientation === 'vertical');
+    else if (target.kind === 'boundary') moveToBoundary(id, target.side);
     else moveMetric(id, target.column, target.item, target.after, target.orientation);
   }
 
@@ -255,6 +284,7 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
   const above = metricsIndex < 0 ? panelRows : panelRows.slice(0, metricsIndex);
   const below = metricsIndex < 0 ? [] : panelRows.slice(metricsIndex + 1);
   function resultHeight(side: MetricsSplitSide) {
+    if (!metricsBoundaryId(preferences, side)) return undefined;
     return splitPreview?.side === side ? splitPreview.height : preferences.metricsResultHeights?.[side];
   }
   const resized = metricsIndex >= 0 && (
@@ -263,12 +293,19 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
 
   function resultGroup(rows: MetricsPanelItem[][], side: MetricsSplitSide) {
     if (!rows.length) return null;
-    const height = metricsIndex < 0 ? undefined : resultHeight(side);
+    const id = metricsIndex < 0 ? null : metricsBoundaryId(preferences, side);
+    const height = id ? resultHeight(side) : undefined;
     const group = <div className="metric-result-group" data-resized={height !== undefined || undefined}
+      data-metric-results-side={side} data-boundary-id={id ?? undefined}
       style={height === undefined ? undefined : { '--metrics-result-height': height + 'px' } as CSSProperties}>{renderRows(rows)}</div>;
-    if (metricsIndex < 0) return group;
-    const splitter = <MetricsSplit side={side} preview={height => setSplitPreview(height === undefined ? undefined : { side, height })}
-      save={height => editPreferences(current => ({ metricsResultHeights: { ...current.metricsResultHeights, [side]: height } }))} />;
+    if (!id) return group;
+    const splitter = <MetricSeparator style={metricDividerStyles?.[id] ?? { orientation: 'horizontal', length: 100 }}
+      column={0} lastColumn={false} place={point => placeSeparator(id, point)} rotate={() => moveMetric(id, 0, undefined, false, 'vertical')}
+      boundary={{ side, preview: height => setSplitPreview(height === undefined ? undefined : { side, height }),
+        save: height => editPreferences(current => ({ metricsResultHeights: { ...current.metricsResultHeights, [side]: height } })),
+      }}
+      save={style => editPreferences(current => ({ metricDividerStyles: { ...current.metricDividerStyles, [id]: style } }))}
+      remove={() => removeMetric(id)} />;
     return side === 'above' ? <>{group}{splitter}</> : <>{splitter}{group}</>;
   }
 

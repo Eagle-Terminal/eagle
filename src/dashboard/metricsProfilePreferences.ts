@@ -49,6 +49,12 @@ export const METRIC_COLUMN_ROW_LIMIT = 60;
 export const METRICS_PROFILE_NAME_LIMIT = 80;
 export type MetricDividerStyle = { orientation: 'horizontal' | 'vertical'; length: number; unit?: 'px'; thickness?: number; offset?: number };
 export type MetricsSplitSide = 'above' | 'below';
+export const METRICS_SPLIT_SIDES = ['above', 'below'] as const;
+
+export function metricsBoundaryId(preferences: MetricsPreferences, side: MetricsSplitSide) {
+  const saved = preferences.metricBoundarySeparators?.[side];
+  return saved === undefined ? 'separator:results-' + side : saved;
+}
 export type MetricsPreferences = {
   hiddenFundamentals?: string[];
   metricsAnnual?: boolean;
@@ -57,6 +63,7 @@ export type MetricsPreferences = {
   metricLayout?: string[][];
   metricResultSeparators?: string[];
   metricsPanelLayout?: MetricsPanelLayout;
+  metricBoundarySeparators?: Partial<Record<MetricsSplitSide, string | null>>;
   metricsResultHeights?: Partial<Record<MetricsSplitSide, number>>;
   metricDividerStyles?: Record<string, MetricDividerStyle>;
 };
@@ -105,7 +112,7 @@ export function canCreateMetricsProfile(name: string, profiles: readonly Metrics
 }
 
 export function validMetricsPreferences(preferences: MetricsPreferences) {
-  const { closedMetricGroups, hiddenFundamentals, metricsAnnual, metricsResultTables, metricLayout, metricResultSeparators, metricsPanelLayout, metricDividerStyles, metricsResultHeights } = preferences;
+  const { closedMetricGroups, hiddenFundamentals, metricsAnnual, metricsResultTables, metricLayout, metricResultSeparators, metricsPanelLayout, metricDividerStyles, metricsResultHeights, metricBoundarySeparators } = preferences;
   return (closedMetricGroups === undefined || Array.isArray(closedMetricGroups) && closedMetricGroups.length <= 5 &&
       closedMetricGroups.every(group => typeof group === 'string')) &&
     (hiddenFundamentals === undefined || Array.isArray(hiddenFundamentals) && hiddenFundamentals.length <= 30 &&
@@ -122,9 +129,15 @@ export function validMetricsPreferences(preferences: MetricsPreferences) {
       metricResultSeparators.every(id => typeof id === 'string' && id.startsWith('separator:') && id.length <= 80 &&
         !metricLayout?.some(column => column.includes(id))) &&
       new Set(metricResultSeparators).size === metricResultSeparators.length) &&
+    (metricBoundarySeparators === undefined || !!metricBoundarySeparators && typeof metricBoundarySeparators === 'object' && !Array.isArray(metricBoundarySeparators) &&
+      Object.entries(metricBoundarySeparators).every(([side, id]) => (side === 'above' || side === 'below') &&
+        (id === null || typeof id === 'string' && id.startsWith('separator:') && id.length <= 80 &&
+          !metricLayout?.some(column => column.includes(id)) && !metricResultSeparators?.includes(id) &&
+          id !== metricsBoundaryId(preferences, side === 'above' ? 'below' : 'above')))) &&
     (metricDividerStyles === undefined || metricDividerStyles && typeof metricDividerStyles === 'object' && !Array.isArray(metricDividerStyles) &&
       Object.entries(metricDividerStyles).every(([id, style]) => id.startsWith('separator:') &&
-        (metricLayout?.some(column => column.includes(id)) || metricResultSeparators?.includes(id)) &&
+        (metricLayout?.some(column => column.includes(id)) || metricResultSeparators?.includes(id) ||
+          METRICS_SPLIT_SIDES.some(side => metricsBoundaryId(preferences, side) === id)) &&
         style && (style.orientation === 'horizontal' || style.orientation === 'vertical') &&
         (style.unit === undefined || style.unit === 'px') && Number.isSafeInteger(style.length) && style.length >= 10 &&
         (style.offset === undefined || Number.isSafeInteger(style.offset)) &&

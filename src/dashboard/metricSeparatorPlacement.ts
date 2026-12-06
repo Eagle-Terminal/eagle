@@ -1,7 +1,9 @@
+import type { MetricsSplitSide } from './metricsProfilePreferences.ts';
+
 type Point = { x: number; y: number };
 type Line = Point & { length: number; orientation: 'horizontal' | 'vertical' };
 export type SeparatorPlacement = Line & (
-  { kind: 'metric'; column: number; item?: string; after?: boolean } | { kind: 'results' }
+  { kind: 'metric'; column: number; item?: string; after?: boolean } | { kind: 'results' } | { kind: 'boundary'; side: MetricsSplitSide }
 );
 
 const snapDistance = 12;
@@ -11,7 +13,20 @@ export function findSeparatorPlacement(panel: HTMLElement, id: string, { x, y }:
   const panelBox = panel.closest('.grid-panel-content')?.getBoundingClientRect() ?? panel.getBoundingClientRect();
   if (!inside(x, panelBox.left, panelBox.right) || !inside(y, panelBox.top, panelBox.bottom)) return;
 
+  const metrics = panel.querySelector('.metrics-panel-sections > .metric-panel-block');
+  if (metrics) for (const group of panel.querySelectorAll<HTMLElement>('[data-metric-results-side]')) {
+    if (group.dataset.boundaryId && group.dataset.boundaryId !== id) continue;
+    const side = group.dataset.metricResultsSide as MetricsSplitSide;
+    const a = group.getBoundingClientRect();
+    const b = metrics.getBoundingClientRect();
+    const seam = (side === 'above' ? a.bottom + b.top : b.bottom + a.top) / 2;
+    if (inside(x, a.left, a.right) && Math.abs(y - seam) <= 7) {
+      return { kind: 'boundary', side, orientation: 'horizontal', x: a.left, y: seam, length: a.width };
+    }
+  }
+
   const viewport = panel.querySelector('.market-metrics-scroll');
+
   const columns = [...panel.querySelectorAll<HTMLElement>('.market-metrics > dl')];
   const boxes = columns.map(column => column.getBoundingClientRect());
   if (viewport && boxes.length) {

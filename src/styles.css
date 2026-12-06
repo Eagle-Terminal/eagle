@@ -285,16 +285,6 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .metrics-panel-sections[data-resized] > .metric-panel-block { flex: 1; min-height: 0; overflow: hidden; }
 .metric-result-group { min-height: 0; }
 .metric-result-group[data-resized] { flex: 0 1 var(--metrics-result-height); max-height: calc(100% - 7px); overflow: clip; }
-.metrics-fixed-divider {
-  flex: 0 0 7px;
-  width: min(100%, var(--results-width));
-  height: 7px;
-  border: 0;
-  background: linear-gradient(var(--gold), var(--gold)) center / 100% 1px no-repeat;
-  cursor: ns-resize;
-  touch-action: none;
-}
-.metrics-fixed-divider:focus-visible { outline: none; background-image: linear-gradient(var(--gold), var(--gold)); background-size: 100% 2px; }
 [data-metric-item]:has(> .metric-separator) { scroll-margin-block: 10px; }
 .metric-divider-row { position: relative; align-items: center; min-height: 14px; gap: 4px; background: transparent; }
 .market-metrics dl > .metric-divider-row[data-vertical-separator] { min-height: 0; padding: 0; }
@@ -313,6 +303,8 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .metric-separator { translate: 0 var(--metric-divider-offset); cursor: grab; touch-action: none; }
 .metric-separator[data-orientation='vertical'] { translate: var(--metric-divider-offset) 0; cursor: ew-resize; }
 .metric-separator[data-split-track] { translate: none; }
+.metric-separator[data-boundary] { flex: 0 0 7px; height: 7px; max-width: min(100%, var(--results-width)); cursor: ns-resize; translate: none; }
+.metric-separator[data-boundary] .metric-separator-move { inset: 0 auto 0 0; width: 10px; height: auto; }
 .metric-placement-preview {
   position: fixed;
   z-index: 115;
