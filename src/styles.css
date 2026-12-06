@@ -179,6 +179,19 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .grid-panel-content { flex: 1; min-height: 0; overflow: hidden auto; }
 .grid-panel-placeholder { display: grid; place-items: center; height: 100%; margin: 0; padding: 6px; color: var(--muted); text-align: center; overflow-wrap: anywhere; font-size: 11px; }
 
+.market-bubble-chart { display: flex; flex-direction: column; height: 100%; overflow: hidden; font: 11px/1.35 Inter, Arial, sans-serif; }
+.market-tools.bubble-chart-tools { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.bubble-chart-tools select { width: 100%; min-width: 0; text-overflow: ellipsis; }
+.bubble-chart-tools select:is(:hover, :focus-visible) { border-color: var(--gold); }
+.bubble-plot { position: relative; flex: 1; min-height: 0; }
+.bubble-plot > svg { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; user-select: none; }
+.bubble-plot > svg:active { cursor: grabbing; }
+.bubble-plot-guides path { fill: none; stroke: var(--row-line, #232323); }
+.bubble-plot-guides text { fill: var(--muted); font-size: 10px; }
+.bubble-plot circle { fill: var(--gold-dim); stroke: var(--gold); cursor: default; }
+.bubble-plot circle:is(:hover, :focus-visible, [aria-pressed='true']) { fill: var(--gold); outline: none; }
+.bubble-plot-zoom { position: absolute; top: 50%; right: 3px; display: grid; gap: 2px; translate: 0 -50%; }
+
 /* Markets panels */
 .market-fundamentals, .market-notes, .market-watchlist { font: 11px/1.35 Inter, Arial, sans-serif; }
 .market-fundamentals, .market-notes { display: flex; flex-direction: column; min-height: 100%; }

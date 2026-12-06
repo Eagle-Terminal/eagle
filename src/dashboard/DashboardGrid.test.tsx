@@ -822,6 +822,36 @@ describe('grade do dashboard no Eagle', () => {
     assert.partialDeepStrictEqual(savedPanels(), [{ kind: 'chart' }, { kind: 'watchlist', x: 8, y: 0, w: 6, h: 8 }]);
   });
 
+  it('abre o Bubble Chart pelo catálogo, salva os eixos e seleciona o ativo marcado', async () => {
+    seed();
+    const grid = await open();
+    await click(allByLabel('Add Apps')[0]);
+    await click(await catalogItem('Bubble Chart'));
+    const chart = byLabel('Bubble Chart', grid);
+    assert.ok(chart.querySelector('.grid-panel-header'));
+
+    const orbx = byLabel('ORBX', chart);
+    const nrtx = byLabel('NRTX', chart);
+    assert.equal(orbx.getAttribute('r'), nrtx.getAttribute('r'));
+    const originalX = orbx.getAttribute('cx');
+    await click(byLabel('Zoom in', chart));
+    assert.notEqual(orbx.getAttribute('cx'), originalX);
+    await click(byLabel('Reset view', chart));
+    assert.equal(orbx.getAttribute('cx'), originalX);
+
+    const size = byLabel('Bubble size', chart) as HTMLSelectElement;
+    size.value = 'MARKET_CAP';
+    await dispatch(size, new window.Event('change', { bubbles: true }));
+    assert.equal(savedPanels()?.[0].bubbleChart?.size, 'MARKET_CAP');
+    assert.notEqual(byLabel('ORBX', chart).getAttribute('r'), byLabel('NRTX', chart).getAttribute('r'));
+    await key(byLabel('NRTX', chart), 'Enter');
+    assert.equal(byLabel('NRTX', chart).getAttribute('aria-pressed'), 'true');
+
+    await cleanup();
+    const restored = byLabel('Bubble Chart', await open());
+    assert.equal((byLabel('Bubble size', restored) as HTMLSelectElement).value, 'MARKET_CAP');
+  });
+
   it('a busca abre resultados e abas personalizadas podem ser excluídas pelo menu de ações', async () => {
     seed();
     let grid = await open();

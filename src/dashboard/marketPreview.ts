@@ -64,12 +64,13 @@ const companies: Record<string, CompanyData> = Object.fromEntries(demoStocks.map
   }];
 }));
 
-const watchMetrics: NonNullable<MarketData['watchMetrics']> = Object.fromEntries(demoStocks.map(stock => [stock.symbol, {
+const watchMetrics: NonNullable<MarketData['watchMetrics']> = Object.fromEntries(demoStocks.map((stock, index) => [stock.symbol, {
   PRICE: stock.price, MA200: stock.movingAverage200, ADR: stock.adr,
   ATR: 1.12, EPS: 2.7, RS: stock.rating, PCT_D: stock.daily, PCT_WTD: stock.weekly,
   DIVIDEND_YIELD: 1.5, MARKET_CAP: stock.price / 8.7,
   BARS_D: 1, BARS_W: 2, RS_COMPOSITE: stock.rating - 8, RS_EPS: stock.rating + 6,
   ADR_VS_LOD: 0.94, ATR21E: 1.12, ATR50S: 1.06,
+  RUN_RATE_50D: 0.8 + index * 0.17,
 }]));
 
 const fundamentals = Object.fromEntries(demoStocks.map(stock => [stock.symbol,

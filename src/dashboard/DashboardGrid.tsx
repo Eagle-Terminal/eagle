@@ -12,6 +12,7 @@ import { PREVIEW_MARKET, withPreviewData } from './marketPreview.ts';
 import type { UpdateMarket } from './marketData.ts';
 import { MetricsPanel } from './MetricsPanel.tsx';
 import { ChartComparison } from './MarketChart.tsx';
+import { BubbleChart } from './BubbleChart.tsx';
 import { NotesPanel } from './NotesPanel.tsx';
 import { WatchlistPanel } from './WatchlistPanel.tsx';
 import { usePanelPopups } from './usePanelPopups.ts';
@@ -227,6 +228,8 @@ export function DashboardGrid({ dashboard, apply, undo, catalogAnchor, onCatalog
               {panel.kind === 'fundamentals' ? <MetricsPanel symbol={symbol} data={market} update={updateMarket} />
                 : panel.kind === 'notes' ? <NotesPanel symbol={symbol} data={market} selectSymbol={selectSymbol} update={updateMarket} />
                 : panel.kind === 'watchlist' ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={market} symbol={symbol} selectSymbol={selectSymbol} update={updateMarket} />
+                : panel.kind === 'bubble-chart' ? <BubbleChart data={market} symbol={symbol} selectSymbol={selectSymbol} settings={panel.bubbleChart}
+                  onSettings={bubbleChart => save(panels.map(item => item.id === panel.id ? { ...item, bubbleChart } : item))} />
                 : panel.kind === 'chart' ? <div className="market-chart-content">
                   <p className="grid-panel-placeholder">{symbol ? `${symbol} · Chart coming soon` : content}</p>
                   {symbol && market.comparisonSymbols?.some(ticker => ticker !== symbol) &&
