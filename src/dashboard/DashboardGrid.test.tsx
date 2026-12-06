@@ -943,12 +943,14 @@ describe('grade do dashboard no Eagle', () => {
     await click(asset);
     assert.equal(asset.getAttribute('aria-pressed'), 'true');
     await click(byLabel('Back', assets));
-    await enterValue(byLabel('Classification', panel), 'industry');
+    await click(byLabel('Classification', panel));
+    await click(keylessButton('Industry', byLabel('Classification options', panel)));
     assert.ok(keylessButton('Industry', byLabel('Stage distribution by classification', panel)));
 
     await cleanup();
     const restored = byLabel('Stage Analysis', await open());
-    assert.equal((byLabel('Classification', restored) as HTMLSelectElement).value, 'industry');
+    assert.equal(byLabel('Classification', restored).querySelector('span')?.textContent, 'Industry');
+    assert.equal(byLabel('Stage distribution by classification', restored).getAttribute('data-display'), 'both');
     assert.equal(restored.querySelectorAll('.stage-analysis-legend strong').length, 3);
   });
 

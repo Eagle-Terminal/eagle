@@ -254,7 +254,8 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-extremes-view-setting { display: flex; align-items: center; gap: 8px; }
 
 .stage-analysis-controls { display: flex; align-items: center; gap: 3px; }
-.stage-analysis-controls select { max-width: 105px; height: 18px; border: 0; background: var(--panel-header, var(--surface-raised)); color: var(--gold); font: inherit; }
+.stage-analysis-level.market-compact-button { display: flex; align-items: center; gap: 4px; width: auto; height: 18px; max-width: 110px; padding: 0 3px; border-color: transparent; background: transparent; color: var(--gold); }
+.stage-analysis-level > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stage-analysis-settings.market-compact-button { display: grid; place-items: center; width: 20px; height: 18px; border-color: transparent; background: transparent; color: var(--gold); }
 .stage-analysis-settings svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.5px; }
 .action-menu[aria-label='Stage Analysis settings'] { width: min(185px, calc(100vw - 16px)); }
@@ -274,13 +275,15 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .stage-analysis-legend strong { display: flex; align-items: center; gap: 4px; color: var(--text); font-size: 10px; font-weight: 600; }
 .stage-analysis-legend strong::before, .stage-constituents-title[data-stage] strong::before { content: ''; width: 5px; height: 5px; flex: none; border-radius: 50%; background: var(--stage-color); }
 .stage-analysis-legend span { color: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; }
-.stage-analysis-table { width: 100%; min-width: 305px; table-layout: fixed; border-collapse: collapse; }
+.stage-analysis-table-scroll { overflow-x: auto; scrollbar-width: thin; }
+.stage-analysis-table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.stage-distribution-column { width: 22%; }
+.stage-health-column { width: 45px; }
+.stage-analysis-table[data-display='both'] td[data-stage] { font-size: 10px; }
 .stage-analysis-table :is(th, td) { padding: 3px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-bottom: 1px solid var(--row-line, #242424); text-align: center; font-variant-numeric: tabular-nums; }
 .stage-analysis-table thead th { background: var(--panel-header, var(--surface-raised)); color: var(--muted); font-size: 10px; font-weight: 600; }
 .stage-analysis-table :is(th, td):first-child { padding-left: 8px; text-align: left; }
-.stage-analysis-table thead th:first-child { width: 38%; }
-.stage-analysis-table thead th:nth-child(2) { width: 23%; text-align: left; }
-.stage-analysis-table thead th:last-child { width: 9%; }
+.stage-analysis-table thead th:nth-child(2) { text-align: left; }
 .stage-analysis-table tbody tr:nth-child(even) { background: color-mix(in srgb, var(--surface-raised) 55%, transparent); }
 .stage-analysis-table tbody tr:hover { background: var(--gold-dim); }
 .stage-analysis-table tbody th { font-weight: 500; }

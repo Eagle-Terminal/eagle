@@ -9,7 +9,11 @@ type SettingsProps = { settings: StageAnalysisSettings; onSettings: (settings: S
 type Drill = { name: string; stage?: Stage };
 
 export function StageAnalysisControls({ settings, onSettings }: SettingsProps) {
-  const [anchor, setAnchor] = useState<HTMLButtonElement>();
+  const [menu, setMenu] = useState<{ kind: 'classification' | 'display'; anchor: HTMLButtonElement }>();
+
+  function toggleMenu(kind: 'classification' | 'display', anchor: HTMLButtonElement) {
+    setMenu(menu?.kind === kind ? undefined : { kind, anchor });
+  }
 
   function toggleStage(stage: Stage) {
     const selected = settings.visible.includes(stage);
@@ -20,14 +24,22 @@ export function StageAnalysisControls({ settings, onSettings }: SettingsProps) {
   }
 
   return <div className="stage-analysis-controls">
-    <select aria-label="Classification" value={settings.level}
-      onChange={event => onSettings({ ...settings, level: event.currentTarget.value as StageLevel })}>
-      {Object.entries(stageLevels).map(([level, label]) => <option key={level} value={level}>{label}</option>)}
-    </select>
+    <button type="button" className="market-compact-button stage-analysis-level" aria-label="Classification"
+      aria-haspopup="menu" aria-expanded={menu?.kind === 'classification'}
+      onClick={event => toggleMenu('classification', event.currentTarget)}>
+      <span>{stageLevels[settings.level]}</span><span aria-hidden="true">▾</span>
+    </button>
     <button type="button" className="market-compact-button stage-analysis-settings" aria-label="Stage display options"
-      title="Stage display options" aria-haspopup="menu" aria-expanded={Boolean(anchor)}
-      onClick={event => setAnchor(anchor ? undefined : event.currentTarget)}><SettingsIcon /></button>
-    {anchor && <ActionMenu anchor={anchor} alignEnd label="Stage Analysis settings" onClose={() => setAnchor(undefined)}>
+      title="Stage display options" aria-haspopup="menu" aria-expanded={menu?.kind === 'display'}
+      onClick={event => toggleMenu('display', event.currentTarget)}><SettingsIcon /></button>
+    {menu?.kind === 'classification' && <ActionMenu anchor={menu.anchor} alignEnd label="Classification options" onClose={() => setMenu(undefined)}>
+      {(Object.keys(stageLevels) as StageLevel[]).map(level => <button key={level} type="button" role="menuitemradio"
+        tabIndex={-1} aria-checked={settings.level === level} onClick={() => {
+          onSettings({ ...settings, level });
+          setMenu(undefined);
+        }}>{stageLevels[level]}</button>)}
+    </ActionMenu>}
+    {menu?.kind === 'display' && <ActionMenu anchor={menu.anchor} alignEnd label="Stage Analysis settings" onClose={() => setMenu(undefined)}>
       <div className="panel-size-group" role="group" aria-label="Stages">
         <span>Stages</span>
         {stages.map(stage => <button key={stage} type="button" role="menuitemcheckbox" tabIndex={-1}
@@ -38,7 +50,7 @@ export function StageAnalysisControls({ settings, onSettings }: SettingsProps) {
         <span>Display</span>
         {(Object.keys(stageDisplays) as StageAnalysisSettings['display'][]).map(display => <button key={display} type="button"
           role="menuitemradio" tabIndex={-1} aria-checked={settings.display === display}
-          onClick={() => { onSettings({ ...settings, display }); setAnchor(undefined); }}>{stageDisplays[display]}</button>)}
+          onClick={() => { onSettings({ ...settings, display }); setMenu(undefined); }}>{stageDisplays[display]}</button>)}
       </div>
     </ActionMenu>}
   </div>;
@@ -87,6 +99,7 @@ export function StageAnalysis({ bars, companies, selected, selectSymbol, setting
       selectSymbol={selectSymbol} onBack={() => setDrill(undefined)} />;
   }
 
+  const stageColumnWidth = display === 'both' ? 56 : 36;
   return <div className="stage-analysis">
     <section className="stage-analysis-overview" aria-label="Market Overview">
       <strong>Market Overview</strong>
@@ -97,34 +110,43 @@ export function StageAnalysis({ bars, companies, selected, selectSymbol, setting
         </div>)}
       </div>
     </section>
-    <table className="stage-analysis-table" aria-label="Stage distribution by classification">
-      <thead><tr>
-        <th scope="col" aria-sort={sortIndicator('name')}>
-          <button type="button" onClick={() => sortBy('name')}>{stageLevels[level]}</button>
-        </th>
-        <th scope="col">Distribution</th>
-        {visible.map(stage => <th key={stage} scope="col" data-stage={stage} aria-sort={sortIndicator(stage)}>
-          <button type="button" aria-label={'Sort by Stage ' + stage} onClick={() => sortBy(stage)}>S{stage}</button>
-        </th>)}
-        <th scope="col">Health</th>
-      </tr></thead>
-      <tbody>{rows.map(row => <tr key={row.name}>
-        <th scope="row">
-          <button type="button" title={row.name} onClick={() => setDrill({ name: row.name })}>
-            <span>{row.name}</span><small>({row.members.length})</small>
-          </button>
-        </th>
-        <td><StageDistribution row={row} visible={visible} /></td>
-        {visible.map(stage => <td key={stage} data-stage={stage}>
-          <button type="button" aria-label={row.name + ', Stage ' + stage} disabled={row.counts[stage] === 0}
-            onClick={() => setDrill({ name: row.name, stage })}>
-            {display === 'count' ? row.counts[stage] : display === 'percent' ? percentage(row, stage) :
-              row.counts[stage] + ' · ' + percentage(row, stage)}
-          </button>
-        </td>)}
-        <td title="Health data unavailable">—</td>
-      </tr>)}</tbody>
-    </table>
+    <div className="stage-analysis-table-scroll">
+      <table className="stage-analysis-table" data-display={display} aria-label="Stage distribution by classification"
+        style={{ minWidth: 210 + visible.length * stageColumnWidth }}>
+        <colgroup>
+          <col />
+          <col className="stage-distribution-column" />
+          {visible.map(stage => <col key={stage} style={{ width: stageColumnWidth }} />)}
+          <col className="stage-health-column" />
+        </colgroup>
+        <thead><tr>
+          <th scope="col" aria-sort={sortIndicator('name')}>
+            <button type="button" onClick={() => sortBy('name')}>{stageLevels[level]}</button>
+          </th>
+          <th scope="col">Distribution</th>
+          {visible.map(stage => <th key={stage} scope="col" data-stage={stage} aria-sort={sortIndicator(stage)}>
+            <button type="button" aria-label={'Sort by Stage ' + stage} onClick={() => sortBy(stage)}>S{stage}</button>
+          </th>)}
+          <th scope="col">Health</th>
+        </tr></thead>
+        <tbody>{rows.map(row => <tr key={row.name}>
+          <th scope="row">
+            <button type="button" title={row.name} onClick={() => setDrill({ name: row.name })}>
+              <span>{row.name}</span><small>({row.members.length})</small>
+            </button>
+          </th>
+          <td><StageDistribution row={row} visible={visible} /></td>
+          {visible.map(stage => <td key={stage} data-stage={stage}>
+            <button type="button" aria-label={row.name + ', Stage ' + stage} disabled={row.counts[stage] === 0}
+              onClick={() => setDrill({ name: row.name, stage })}>
+              {display === 'count' ? row.counts[stage] : display === 'percent' ? percentage(row, stage) :
+                row.counts[stage] + ' · ' + percentage(row, stage)}
+            </button>
+          </td>)}
+          <td title="Health data unavailable">—</td>
+        </tr>)}</tbody>
+      </table>
+    </div>
     {!rows.length && <p className="empty-list">No stocks available.</p>}
   </div>;
 }
