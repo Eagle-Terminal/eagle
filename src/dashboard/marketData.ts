@@ -134,7 +134,7 @@ export type MarketData = MarketHistory & MetricsPreferences & {
   watchDate?: string;
 };
 
-export type UpdateMarket = (update: (current: MarketData) => MarketData) => Promise<boolean>;
+export type UpdateMarket = (update: (current: MarketData) => MarketData, options?: { undoable: false }) => Promise<boolean>;
 
 export const DEFAULT_MARKET: MarketData = {
   folders: [FAVORITES_FOLDER, { id: UNIVERSE_ID, name: 'Universe' }, MY_WATCHLISTS],

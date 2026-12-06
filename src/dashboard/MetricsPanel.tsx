@@ -1,4 +1,5 @@
 import { useWatchDrag } from './watchDrag.ts';
+import { MetricsSplit } from './MetricsSplit.tsx';
 import { MetricSeparator } from './MetricSeparator.tsx';
 import { Fragment, useId, useState } from 'react';
 import type { ComponentProps } from 'react';
@@ -13,7 +14,7 @@ import { filterMetricGroups, METRIC_GROUPS, MetricGroup } from './MetricGroups.t
 import { MetricsProfiles } from './MetricsProfiles.tsx';
 import { activeMetricResultTables, activeMetricsTemplate, changeMetricsPreferences, DEFAULT_METRICS_PANEL_LAYOUT, isMetricResultTable, moveResultTable,
   COMPANY_PROFILE_TABS, DEFAULT_COMPANY_PROFILE, METRIC_COLUMN_LIMIT, METRIC_COLUMN_ROW_LIMIT, METRIC_RESULT_TABLES, METRICS_PROFILE_LIMIT, metricsPreferences } from './metricsProfilePreferences.ts';
-import type { CompanyProfileTab, MetricResultTable, MetricsCompanyProfile, MetricsPanelItem, MetricsPanelPlacement, MetricsPreferences } from './metricsProfilePreferences.ts';
+import type { CompanyProfileTab, MetricResultTable, MetricsCompanyProfile, MetricsPanelItem, MetricsPanelPlacement, MetricsPreferences, MetricsSplitSide } from './metricsProfilePreferences.ts';
 import { PickerHeader } from './PickerHeader.tsx';
 import { normalizeSearch } from './SearchField.tsx';
 
@@ -54,6 +55,8 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
   const [widgetOptions, setWidgetOptions] = useState(false);
   const [templateEditor, setTemplateEditor] = useState<'create' | 'class'>();
   const drag = useWatchDrag();
+  const [separatorPreview, setSeparatorPreview] = useState<{ id: string; offset: number }>();
+  const [splitPreview, setSplitPreview] = useState<{ side: MetricsSplitSide; height: number }>();
   const preferences = metricsPreferences(data, selected);
   const { metricLayout, metricDividerStyles, metricResultSeparators = [], hiddenFundamentals = [], closedMetricGroups = [] } = preferences;
   const resultTables = activeMetricResultTables(preferences);
@@ -87,14 +90,14 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
   const layout = savedLayout({ metricLayout });
   const visibleLayout = layout.map(column => column.filter(id => !hiddenFundamentals.includes(instanceLabel(id))));
   const draggingMetric = drag.source?.kind === 'column';
-  const canAddColumn = draggingMetric && layout.length < METRIC_COLUMN_LIMIT;
+  const acceptsSeparator = ({ kind, id }: NonNullable<typeof drag.source>) => kind === 'column' && id.startsWith('separator:');
+  const draggingSeparator = drag.source !== null && acceptsSeparator(drag.source);
+  const canAddColumn = draggingMetric && !draggingSeparator && layout.length < METRIC_COLUMN_LIMIT;
   const displayedColumns = canAddColumn ? [...visibleLayout, []] : visibleLayout;
   const showMetrics = Boolean(symbol) && (draggingMetric || visibleLayout.some(column => column.length > 0));
   const panelRows = (preferences.metricsPanelLayout ?? DEFAULT_METRICS_PANEL_LAYOUT)
     .map(row => row.filter(item => item === 'metrics' ? showMetrics : Boolean(symbol) && resultTables.includes(item)))
     .filter(row => row.length > 0);
-  const acceptsSeparator = ({ kind, id }: NonNullable<typeof drag.source>) => kind === 'column' && id.startsWith('separator:');
-  const draggingSeparator = drag.source !== null && acceptsSeparator(drag.source);
 
   function toggleResultTable(table: MetricResultTable) {
     void editPreferences(current => {
@@ -124,7 +127,7 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
     });
   }
 
-  function moveMetric(id: string, side: number, target?: string, after = false) {
+  function moveMetric(id: string, side: number, target?: string, after = false, snap = false) {
     void editPreferences(current => {
       const saved = savedLayout(current);
       const fromResults = current.metricResultSeparators?.includes(id);
@@ -134,11 +137,16 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
       if (column.length >= METRIC_COLUMN_ROW_LIMIT) return {};
       const index = target ? column.indexOf(target) : -1;
       column.splice(index < 0 ? column.length : index + Number(after), 0, id);
-      return { metricLayout: compactLayout(next), metricResultSeparators: current.metricResultSeparators?.filter(item => item !== id) };
+      const style = current.metricDividerStyles?.[id];
+      return { metricLayout: compactLayout(next), metricResultSeparators: current.metricResultSeparators?.filter(item => item !== id),
+        ...(id.startsWith('separator:') && { metricDividerStyles: { ...current.metricDividerStyles,
+          [id]: { length: 65, ...style, orientation: snap ? 'vertical' : style?.orientation ?? 'horizontal', offset: 0 },
+        } }),
+      };
     });
   }
 
-  function moveBetweenResults(id: string) {
+  function moveBetweenResults(id: string, betweenColumns: boolean) {
     void editPreferences(current => {
       const layout = savedLayout(current);
       const separators = current.metricResultSeparators ?? [];
@@ -147,6 +155,9 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
       return {
         metricLayout: compactLayout(layout.map(column => column.filter(item => item !== id))),
         metricResultSeparators: [...separators, id],
+        metricDividerStyles: { ...current.metricDividerStyles,
+          [id]: { length: 65, ...current.metricDividerStyles?.[id], orientation: betweenColumns ? 'vertical' : 'horizontal', offset: 0 },
+        },
       };
     });
   }
@@ -179,8 +190,28 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
     </div>;
   }
 
+  function separatorOffset(id: string) {
+    return separatorPreview?.id === id ? separatorPreview.offset : metricDividerStyles?.[id]?.offset ?? 0;
+  }
+
+  const metricGapOffsets = Array<number>(displayedColumns.length - 1).fill(0);
+  for (const [side, column] of visibleLayout.entries()) {
+    const gap = Math.min(side, visibleLayout.length - 2);
+    for (const id of column) {
+      if (metricDividerStyles?.[id]?.orientation === 'vertical') metricGapOffsets[gap] += separatorOffset(id);
+    }
+  }
+  const resultOffset = metricResultSeparators.reduce((total, id) => total + separatorOffset(id), 0);
+
   function renderSeparator(id: string, side: number, lastColumn: boolean, betweenColumns = false) {
+    const vertical = betweenColumns || metricDividerStyles?.[id]?.orientation === 'vertical';
+    const splitsColumns = vertical && (betweenColumns || displayedColumns.length > 1 && layout.some(column => column.includes(id)));
     return <MetricSeparator style={metricDividerStyles?.[id]} column={side} lastColumn={lastColumn} betweenColumns={betweenColumns}
+      dragHandle={vertical ? drag.drag('column', id) : undefined}
+      split={splitsColumns ? {
+        offset: betweenColumns ? resultOffset : metricGapOffsets[Math.min(side, visibleLayout.length - 2)],
+        preview: offset => setSeparatorPreview(offset === undefined ? undefined : { id, offset }),
+      } : undefined}
       save={style => editPreferences(current => ({
         metricDividerStyles: { ...current.metricDividerStyles, [id]: style },
       }))}
@@ -192,12 +223,104 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
     return <div className="metric-result-divider" data-between-columns={betweenColumns || undefined}
       role="group" aria-label="Between results tables"
       {...drag.drop('between-results', source => acceptsSeparator(source) && !metricResultSeparators.includes(source.id),
-        source => moveBetweenResults(source.id))}>
-      {metricResultSeparators.map(id => <div key={id} className="metric-divider-row" {...drag.drag('column', id)}>
+        source => moveBetweenResults(source.id, betweenColumns))}>
+      {metricResultSeparators.map(id => <div key={id} className="metric-divider-row"
+        {...(!betweenColumns && metricDividerStyles?.[id]?.orientation !== 'vertical' && drag.drag('column', id))}>
         {renderSeparator(id, 0, false, betweenColumns)}
       </div>)}
       {draggingSeparator && !metricResultSeparators.length && !betweenColumns && <span className="metric-drop-target">Drop separator here</span>}
     </div>;
+  }
+
+
+  const metricsIndex = panelRows.findIndex(row => row.includes('metrics'));
+  const above = metricsIndex < 0 ? panelRows : panelRows.slice(0, metricsIndex);
+  const below = metricsIndex < 0 ? [] : panelRows.slice(metricsIndex + 1);
+  function resultHeight(side: MetricsSplitSide) {
+    return splitPreview?.side === side ? splitPreview.height : preferences.metricsResultHeights?.[side];
+  }
+  const resized = metricsIndex >= 0 && (
+    above.length > 0 && resultHeight('above') !== undefined || below.length > 0 && resultHeight('below') !== undefined
+  );
+
+  function resultGroup(rows: MetricsPanelItem[][], side: MetricsSplitSide) {
+    if (!rows.length) return null;
+    const height = metricsIndex < 0 ? undefined : resultHeight(side);
+    const group = <div className="metric-result-group" data-resized={height !== undefined || undefined}
+      style={height === undefined ? undefined : { '--metrics-result-height': height + 'px' } as CSSProperties}>{renderRows(rows)}</div>;
+    if (metricsIndex < 0) return group;
+    const splitter = <MetricsSplit side={side} preview={height => setSplitPreview(height === undefined ? undefined : { side, height })}
+      save={height => editPreferences(current => ({ metricsResultHeights: { ...current.metricsResultHeights, [side]: height } }))} />;
+    return side === 'above' ? <>{group}{splitter}</> : <>{splitter}{group}</>;
+  }
+
+  function metricTrackStyles(): CSSProperties {
+    const styles = { '--metric-columns': displayedColumns.length } as CSSProperties;
+    if (!metricGapOffsets.some(Boolean)) return styles;
+    const boundaries: Record<string, string> = {};
+    let previous = '0px';
+    const tracks = metricGapOffsets.map((offset, index) => {
+      const name = '--metric-boundary-' + index;
+      boundaries[name] = 'clamp(' + previous + ', calc(' + (index + 1) + ' * var(--metric-track-size) + ' + offset + 'px), var(--metric-track-total))';
+      const next = 'var(' + name + ')';
+      const track = 'calc(' + next + ' - ' + previous + ')';
+      previous = next;
+      return track;
+    });
+    tracks.push('calc(var(--metric-track-total) - ' + previous + ')');
+    return { ...styles, ...boundaries, gridTemplateColumns: tracks.join(' ') };
+  }
+
+  function renderRows(rows: MetricsPanelItem[][]) {
+    return rows.map((row, index) => {
+      const previous = rows[index - 1];
+      const isMetrics = row[0] === 'metrics';
+      const resultsGap = previous && !previous.includes('metrics') && !isMetrics && row.length === 1 && previous.length === 1;
+      return <Fragment key={row[0]}>
+        {resultsGap && showResultsSeparator && renderResultsSeparator()}
+        {isMetrics ? <div className="metric-panel-block" aria-label="Metrics columns">
+          <div className="market-metrics-scroll">
+            <div className="market-metrics" style={metricTrackStyles()}>
+              {displayedColumns.map((column, side) => <dl key={side}
+                {...drag.drop('metrics-column:' + side, source => source.kind === 'column', source => moveMetric(source.id, side))}>
+                {column.map(id => {
+                  const divider = id.startsWith('separator:');
+                  const label = instanceLabel(id);
+                  const vertical = divider && metricDividerStyles?.[id]?.orientation === 'vertical';
+                  return <div key={id} className={divider ? 'metric-divider-row' : undefined}
+                    data-vertical-separator={vertical || undefined}
+                    {...(!divider && contextMenuHandlers<HTMLDivElement>(anchor => setMetricMenu({ ...anchor, id })))}
+                    {...(!vertical && drag.drag('column', id))}
+                    {...drag.drop(id, source => source.kind === 'column' && source.id !== id,
+                      (source, position) => moveMetric(source.id, side, id, position === 'after'))}>
+                    {divider ? renderSeparator(id, side, side === layout.length - 1)
+                      : <><dt title={label}>{label}</dt><dd>{metricValues?.[label] ?? '—'}</dd></>}
+                  </div>;
+                })}
+                {draggingMetric && !column.length && <span className="metric-drop-target">Drop metric here</span>}
+                {draggingSeparator && side < displayedColumns.length - 1 && <div className="metric-column-gap"
+                  aria-label={"Between metric columns " + (side + 1) + " and " + (side + 2)}
+                  {...drag.drop("metric-gap:" + side, acceptsSeparator, source =>
+                    moveMetric(source.id, side, column.find(id => id !== source.id), false, true))} />}
+              </dl>)}
+            </div>
+          </div>
+          {renderResultTargets('metrics')}
+        </div> : <div className="metric-result-row" data-side-by-side={row.length === 2 || undefined}
+          style={row.length === 2 && metricResultSeparators.length ? {
+            '--metric-results-offset': resultOffset + 'px',
+          } as CSSProperties : undefined}>
+          {row.filter(isMetricResultTable).map((table, position) => <Fragment key={table}>
+            {position === 1 && showResultsSeparator && renderResultsSeparator(true)}
+            <div className="metric-panel-block">
+              <ResultsTable table={table} results={table === 'Annual results' ? results?.annual : results?.quarter}
+                dragHandle={drag.drag('result', table)} />
+              {renderResultTargets(table)}
+            </div>
+          </Fragment>)}
+        </div>}
+      </Fragment>;
+    });
   }
 
   const shownGroups = filterMetricGroups(metricGroups, (label, group) =>
@@ -292,48 +415,12 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
         </MetricGroup>;
       })}
     </ActionMenu>}
-    {panelRows.map((row, index) => {
-      const previous = panelRows[index - 1];
-      const isMetrics = row[0] === 'metrics';
-      const resultsGap = previous && !previous.includes('metrics') && !isMetrics && row.length === 1 && previous.length === 1;
-      const fixedDivider = previous && (isMetrics || previous.includes('metrics'));
-      return <Fragment key={row[0]}>
-        {resultsGap && showResultsSeparator && renderResultsSeparator()}
-        {fixedDivider && <hr className="metric-divider" />}
-        {isMetrics ? <div className="metric-panel-block" aria-label="Metrics columns">
-          <div className="market-metrics-scroll">
-            <div className="market-metrics" style={{ '--metric-columns': displayedColumns.length } as CSSProperties}>
-              {displayedColumns.map((column, side) => <dl key={side}
-                {...drag.drop('metrics-column:' + side, source => source.kind === 'column', source => moveMetric(source.id, side))}>
-                {column.map(id => {
-                  const divider = id.startsWith('separator:');
-                  const label = instanceLabel(id);
-                  return <div key={id} className={divider ? 'metric-divider-row' : undefined}
-                    {...(!divider && contextMenuHandlers<HTMLDivElement>(anchor => setMetricMenu({ ...anchor, id })))}
-                    {...drag.drag('column', id)}
-                    {...drag.drop(id, source => source.kind === 'column' && source.id !== id,
-                      (source, position) => moveMetric(source.id, side, id, position === 'after'))}>
-                    {divider ? renderSeparator(id, side, side === layout.length - 1)
-                      : <><dt title={label}>{label}</dt><dd>{metricValues?.[label] ?? '—'}</dd></>}
-                  </div>;
-                })}
-                {draggingMetric && !column.length && <span className="metric-drop-target">Drop metric here</span>}
-              </dl>)}
-            </div>
-          </div>
-          {renderResultTargets('metrics')}
-        </div> : <div className="metric-result-row" data-side-by-side={row.length === 2 || undefined}>
-          {row.filter(isMetricResultTable).map((table, position) => <Fragment key={table}>
-            {position === 1 && showResultsSeparator && renderResultsSeparator(true)}
-            <div className="metric-panel-block">
-              <ResultsTable table={table} results={table === 'Annual results' ? results?.annual : results?.quarter}
-                dragHandle={drag.drag('result', table)} />
-              {renderResultTargets(table)}
-            </div>
-          </Fragment>)}
-        </div>}
-      </Fragment>;
-    })}
+
+    <div className="metrics-panel-sections" data-resized={resized || undefined}>
+      {resultGroup(above, 'above')}
+      {metricsIndex >= 0 && renderRows([panelRows[metricsIndex]])}
+      {resultGroup(below, 'below')}
+    </div>
     {comparisons.length > 1 && <div className="market-metrics-scroll">
       <table className="metrics-comparison" aria-label="Metrics comparison">
         <thead><tr><th scope="col">Metric</th>{comparisons.map(ticker => <th scope="col" key={ticker}>{ticker}</th>)}</tr></thead>

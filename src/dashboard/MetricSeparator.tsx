@@ -1,14 +1,17 @@
 import { useRef, useState } from 'react';
-import type { CSSProperties, PointerEvent } from 'react';
+import type { ComponentProps, CSSProperties, PointerEvent } from 'react';
 import { contextMenuHandlers } from '../ActionMenu.tsx';
 import type { MenuAnchor } from '../ActionMenu.tsx';
 import type { MetricDividerStyle } from './metricsProfilePreferences.ts';
 import { SeparatorActions } from './SeparatorActions.tsx';
 
-type Resize = { mode: 'length' | 'thickness'; pointerId: number; pointerStart: number; value: number; scale: number; min: number; max: number };
+type Resize = { mode: 'length' | 'thickness' | 'position'; pointerId: number; pointerStart: number; value: number; scale: number; min: number; max: number };
 
-export function MetricSeparator({ style, column, lastColumn, save, remove, betweenColumns = false }: {
-  style?: MetricDividerStyle; column: number; lastColumn: boolean; betweenColumns?: boolean; save: (style: MetricDividerStyle) => Promise<boolean>; remove: () => void;
+export function MetricSeparator({ style, column, lastColumn, save, remove, betweenColumns = false, split, dragHandle }: {
+  style?: MetricDividerStyle; column: number; lastColumn: boolean; betweenColumns?: boolean;
+  save: (style: MetricDividerStyle) => Promise<boolean>; remove: () => void;
+  split?: { offset: number; preview: (offset?: number) => void };
+  dragHandle?: ComponentProps<'span'>;
 }) {
   const line = useRef<HTMLDivElement>(null);
   const resize = useRef<Resize>(null);
@@ -37,54 +40,63 @@ export function MetricSeparator({ style, column, lastColumn, save, remove, betwe
 
   const thickness = style?.thickness ?? 1;
 
-  function pointerPosition(event: PointerEvent<HTMLButtonElement>, mode: Resize['mode']) {
+  function pointerPosition(event: PointerEvent<HTMLElement>, mode: Resize['mode']) {
     return vertical === (mode === 'length') ? event.clientY : event.clientX;
   }
 
-  function pointerValue(event: PointerEvent<HTMLButtonElement>, start: Resize) {
+  function pointerValue(event: PointerEvent<HTMLElement>, start: Resize) {
     return Math.max(start.min, Math.min(start.max, Math.round(start.value + (pointerPosition(event, start.mode) - start.pointerStart) / start.scale)));
   }
 
   function saveValue(mode: Resize['mode'], value: number) {
-    return mode === 'length' ? save({ ...style, orientation: savedOrientation, length: value, unit: 'px' })
-      : save({ orientation: savedOrientation, length: style?.length ?? 65, unit: style?.unit, thickness: value });
+    const saved = { orientation: savedOrientation, length: 65, ...style };
+    if (mode === 'length') return save({ ...saved, length: value, unit: 'px' });
+    return save({ ...saved, [mode === 'position' ? 'offset' : 'thickness']: value });
   }
 
-  function cancelResize() {
+  function showPreview(mode: Resize['mode'], value?: number) {
+    if (mode === 'position' && split) split.preview(value);
+    else setPreview(value === undefined ? undefined : { mode, value });
+  }
+
+  function moveDrag(event: PointerEvent<HTMLDivElement>) {
+    const start = resize.current;
+    if (start?.pointerId === event.pointerId) showPreview(start.mode, pointerValue(event, start));
+  }
+
+  function finishDrag(event: PointerEvent<HTMLDivElement>) {
+    const start = resize.current;
+    if (start?.pointerId !== event.pointerId) return;
+    const value = pointerValue(event, start);
     resize.current = null;
-    setPreview(undefined);
+    if (value === start.value) {
+      showPreview(start.mode);
+      return;
+    }
+    showPreview(start.mode, value);
+    void saveValue(start.mode, value).finally(() => { if (!resize.current) showPreview(start.mode); });
   }
 
-  function resizeHandle(mode: Resize['mode']) {
+  function cancelDrag(event: PointerEvent<HTMLDivElement>) {
+    const start = resize.current;
+    if (start?.pointerId !== event.pointerId) return;
+    resize.current = null;
+    showPreview(start.mode);
+  }
+
+  function resizeHandle(mode: 'length' | 'thickness') {
     return <button type="button" className={mode === 'length' ? 'metric-divider-resize' : 'metric-divider-thickness'}
       aria-label={mode === 'length' ? 'Resize metric separator' : 'Adjust metric separator thickness'} onDragStart={event => event.preventDefault()}
         onPointerDown={event => {
           if (event.button !== 0) return;
           event.preventDefault();
+          event.stopPropagation();
           event.currentTarget.setPointerCapture?.(event.pointerId);
           const measured = measure();
           resize.current = { mode, pointerId: event.pointerId, pointerStart: pointerPosition(event, mode),
             value: mode === 'length' ? measured.length : thickness, scale: measured.scale,
             min: mode === 'length' ? 10 : 1, max: mode === 'length' ? measured.limit : 8 };
         }}
-        onPointerMove={event => {
-          const start = resize.current;
-          if (start?.pointerId === event.pointerId) setPreview({ mode: start.mode, value: pointerValue(event, start) });
-        }}
-        onPointerUp={event => {
-          const start = resize.current;
-          if (start?.pointerId !== event.pointerId) return;
-          const next = pointerValue(event, start);
-          resize.current = null;
-          if (next === start.value) setPreview(undefined);
-          else {
-            setPreview({ mode: start.mode, value: next });
-            void saveValue(start.mode, next).finally(() => {
-              if (!resize.current) setPreview(undefined);
-            });
-          }
-        }}
-        onPointerCancel={cancelResize} onLostPointerCapture={() => { if (resize.current) cancelResize(); }}
         onKeyDown={event => {
           const useY = vertical === (mode === 'length');
           const negative = useY ? 'ArrowUp' : 'ArrowLeft';
@@ -99,16 +111,64 @@ export function MetricSeparator({ style, column, lastColumn, save, remove, betwe
         }} />;
   }
 
+  const offset = style?.offset ?? 0;
+  const canMove = vertical || style?.offset !== undefined;
+  function positionLimits(element: HTMLElement) {
+    const viewport = element.closest('.market-metrics-scroll, .metric-result-group') ?? element.parentElement!;
+    const box = element.getBoundingClientRect();
+    const bounds = viewport.getBoundingClientRect();
+    const { scale } = measure();
+    const group = betweenColumns ? element.closest('.metric-result-divider') : element.closest('dl');
+    const left = betweenColumns || lastColumn ? group?.previousElementSibling : group;
+    const right = betweenColumns || !lastColumn ? group?.nextElementSibling : group;
+    const leftWidth = left?.getBoundingClientRect().width ?? 0;
+    const rightWidth = right?.getBoundingClientRect().width ?? 0;
+    const splitMeasured = split && group?.parentElement && left && right && (leftWidth || rightWidth);
+    // Use the rendered split if a narrower panel already clamped the saved offset.
+    let value = offset;
+    if (splitMeasured && (leftWidth === 0 || rightWidth === 0)) {
+      const tracks = betweenColumns ? [left, right] : [...group.parentElement.children];
+      const widths = tracks.map(track => track.getBoundingClientRect().width);
+      const index = tracks.indexOf(left) + 1;
+      const actual = widths.slice(0, index).reduce((sum, width) => sum + width, 0);
+      const even = widths.reduce((sum, width) => sum + width, 0) * index / widths.length;
+      value += Math.round((actual - even) / scale) - split.offset;
+    }
+    const before = splitMeasured ? -leftWidth : vertical ? bounds.left - box.left : bounds.top - box.top;
+    const after = splitMeasured ? rightWidth : vertical ? bounds.right - box.right : bounds.bottom - box.bottom;
+    return { value, scale, min: value + Math.min(0, Math.ceil(before / scale)), max: value + Math.max(0, Math.floor(after / scale)) };
+  }
   return <>
     <div ref={line} className="metric-separator" data-orientation={orientation} data-last-column={lastColumn || undefined}
       tabIndex={0} aria-label="Metric separator" style={{ '--metric-divider-length': length, '--metric-divider-column': column,
-        '--metric-divider-thickness': (preview?.mode === 'thickness' ? preview.value : thickness) + 'px' } as CSSProperties}
-      {...contextMenuHandlers<HTMLDivElement>(setMenu)}>
+        '--metric-divider-thickness': (preview?.mode === 'thickness' ? preview.value : thickness) + 'px',
+        '--metric-divider-offset': split ? undefined : (preview?.mode === 'position' ? preview.value : offset) + 'px' } as CSSProperties}
+      data-movable={canMove || undefined} data-split-track={Boolean(split) || undefined}
+      onPointerDown={event => {
+        if (!canMove || event.button !== 0 || (event.target as Element).closest('.metric-separator-move')) return;
+        event.preventDefault();
+        event.currentTarget.focus({ preventScroll: true });
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+        resize.current = { mode: 'position', pointerId: event.pointerId, pointerStart: pointerPosition(event, 'position'),
+          ...positionLimits(event.currentTarget) };
+      }} onPointerMove={moveDrag} onPointerUp={finishDrag} onPointerCancel={cancelDrag} onLostPointerCapture={cancelDrag}
+      onDragStart={event => { if (resize.current?.mode === 'position') event.preventDefault(); }}
+      onKeyDown={event => {
+        if (!canMove || event.target !== event.currentTarget) return;
+        const negative = vertical ? 'ArrowLeft' : 'ArrowUp';
+        const positive = vertical ? 'ArrowRight' : 'ArrowDown';
+        if (event.key !== negative && event.key !== positive) return;
+        event.preventDefault();
+        const { value, min, max } = positionLimits(event.currentTarget);
+        const next = Math.max(min, Math.min(max, value + (event.key === positive ? 8 : -8)));
+        if (next !== offset) void saveValue('position', next);
+      }} {...contextMenuHandlers<HTMLDivElement>(setMenu)}>
       <hr className="metric-divider" aria-orientation={orientation} />
+      {vertical && dragHandle && <span className="metric-separator-move" title="Drag to place separator" {...dragHandle} />}
       {resizeHandle('length')}
       {resizeHandle('thickness')}
     </div>
     {menu && <SeparatorActions {...menu} label="Metric separator actions" orientation={orientation} canRotate={() => !betweenColumns}
-      onClose={() => setMenu(undefined)} onDelete={remove} onRotate={next => void save({ ...style, orientation: next, length: measure().length, unit: 'px' })} />}
+      onClose={() => setMenu(undefined)} onDelete={remove} onRotate={next => void save({ ...style, orientation: next, length: measure().length, unit: 'px', offset: style?.offset === undefined ? undefined : 0 })} />}
   </>;
 }

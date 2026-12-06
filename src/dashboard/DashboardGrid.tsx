@@ -3,6 +3,7 @@ import { useCallback, startTransition, useMemo, useOptimistic, useState, type Dr
 import { createPortal } from 'react-dom';
 import { MoreActionsButton } from '../ActionMenu.tsx';
 import { AddAppsButton } from '../AddAppsButton.tsx';
+import { handleUndoShortcut } from '../useWorkspace.ts';
 import type { ApplyAction } from '../useWorkspace.ts';
 import type { DashboardPanel, LocatedDashboard, PanelSize } from '../workspace.ts';
 import { AppsCatalog } from './AppsCatalog.tsx';
@@ -39,9 +40,10 @@ const EDGE_LABELS: Record<ResizeEdge, string> = {
 };
 
 /** Grade de painéis e catálogo de Add Apps. */
-export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings }: {
+export function DashboardGrid({ dashboard, apply, undo, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings }: {
   dashboard: LocatedDashboard;
   apply: ApplyAction;
+  undo?: () => Promise<boolean>;
   catalogAnchor: HTMLElement | null;
   customApps?: CatalogEntry[];
   catalogPreferences?: CatalogPreferences;
@@ -56,11 +58,11 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
   const [panels, showPanels] = useOptimistic(dashboard.panels ?? NO_PANELS);
   const market = dashboard.marketData ?? DEFAULT_MARKET;
   const symbol = market.symbol ?? null;
-  const updateMarket: UpdateMarket = useCallback(update => apply({
-    type: 'update-market-data', folderId: dashboard.folderId, id: dashboard.id,
+  const updateMarket: UpdateMarket = useCallback((update, options) => apply({
+    type: 'update-market-data', folderId: dashboard.folderId, id: dashboard.id, ...options,
     update: current => recordWatchlistHistory(update(current), watchLocalDate()),
   }), [apply, dashboard.folderId, dashboard.id]);
-  const selectSymbol = (symbol: string) => void updateMarket(current => current.symbol === symbol ? current : { ...current, symbol });
+  const selectSymbol = (symbol: string) => void updateMarket(current => current.symbol === symbol ? current : { ...current, symbol }, { undoable: false });
   const [insertion, setInsertion] = useState<DashboardPanel>();
   const [separatorMenu, setSeparatorMenu] = useState<{ id: string; anchor: HTMLButtonElement }>();
   const apps = useMemo(() => appsWithCustomEntries(customApps), [customApps]);
@@ -198,6 +200,7 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
                 zIndex: 10 + [...panelPopups.popups.keys()].indexOf(panel.id) }
             : grid.position(rect);
           const article = <article key={panel.id} className="grid-panel" data-kind={panel.kind} data-size={size}
+            onKeyDown={popup?.mode === 'window' && undo ? event => handleUndoShortcut(event.nativeEvent, undo) : undefined}
             aria-label={title} data-state={state} data-popup={popup?.mode} style={style}
             onPointerDownCapture={floating?.raise} onPointerMove={floating?.onPointerMove} onPointerUp={floating?.finish}
             onLostPointerCapture={floating?.finish} onPointerCancel={floating?.finish}>

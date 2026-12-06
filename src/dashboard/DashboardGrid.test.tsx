@@ -537,6 +537,74 @@ describe('grade do dashboard no Eagle', () => {
     assert.ok(keylessButton('Checklist', favorites));
   });
 
+
+  it('desfaz uma alteração do dashboard sem voltar de página ou consumir o atalho nos campos de texto', async () => {
+    seed();
+    const view = await render(<App />);
+    await click(byLabel('Add Apps'));
+    const grid = byLabel('Panels for Grid Test');
+    const before = panelsIn(grid).length;
+    await click(await catalogItem('Watchlist'));
+    assert.equal(panelsIn(grid).length, before + 1);
+    const undo = (target: EventTarget) => dispatch(target, new window.KeyboardEvent('keydown', {
+      key: 'z', ctrlKey: true, bubbles: true, cancelable: true,
+    }));
+    const field = document.body.appendChild(document.createElement('input'));
+    await undo(field);
+    field.remove();
+    assert.equal(panelsIn(grid).length, before + 1);
+    await undo(document.body);
+    assert.equal(panelsIn(grid).length, before);
+    await view.unmount();
+    await render(<App />);
+    assert.equal(panelsIn(byLabel('Panels for Grid Test')).length, before);
+  });
+
+  it('importa uma foto na nota de ativo e na geral e exibe a imagem ampliada', async t => {
+    seedMarkets();
+    const view = await render(<App />);
+    await click(byLabel('Open pages and dashboards'));
+    await openMarketsDashboard();
+    const grid = byLabel('Panels for Markets');
+    const notes = byLabel('Notes', grid);
+    await click(keylessButton('ORBX', byLabel('Watchlist assets', grid)));
+    const photo = 'data:image/png;base64,AAAA';
+    t.mock.method(window.HTMLCanvasElement.prototype, 'getContext', () => ({ drawImage() {} }));
+    t.mock.method(window.HTMLCanvasElement.prototype, 'toDataURL', () => photo);
+    const previous = Object.getOwnPropertyDescriptor(globalThis, 'createImageBitmap');
+    Object.defineProperty(globalThis, 'createImageBitmap', { configurable: true, value: async () => ({ width: 640, height: 480, close() {} }) });
+    async function importPhoto(label: string) {
+      await click(byLabel('Note tools', notes));
+      await click(keylessButton('Import photo', notes.querySelector('[role="menu"][aria-label="Note tools"]')!));
+      const input = notes.querySelector<HTMLInputElement>('input[type="file"]')!;
+      Object.defineProperty(input, 'files', { configurable: true, value: [new window.File(['photo'], 'photo.png', { type: 'image/png' })] });
+      await dispatch(input, new window.Event('change', { bubbles: true }));
+      const image = byLabel(label, notes).querySelector('img')!;
+      assert.equal(image.getAttribute('src'), photo);
+      await click(image);
+      const preview = byLabel('Note photo');
+      assert.equal(preview.querySelector('img')?.getAttribute('src'), photo);
+      await click(byLabel('Close photo', preview));
+      assert.equal(document.querySelector('.note-photo-preview'), null);
+    }
+    try {
+      await click(keylessButton('Current', notes));
+      await importPhoto('Notes for this asset');
+      await click(keylessButton('All', notes));
+      await createNoteItem(notes, 'New general');
+      await importPhoto('Note content');
+      await view.unmount();
+      await render(<App />);
+      const restored = byLabel('Notes', byLabel('Panels for Markets'));
+      await click(keylessButton('Current', restored));
+      assert.equal(byLabel('Notes for this asset', restored).querySelector('img')?.getAttribute('src'), photo);
+      assert.equal((localStorage.getItem(storageKey)?.match(/data:image\/png;base64,AAAA/g) ?? []).length, 2);
+    } finally {
+      if (previous) Object.defineProperty(globalThis, 'createImageBitmap', previous);
+      else Reflect.deleteProperty(globalThis, 'createImageBitmap');
+    }
+  });
+
   it('enquadra a foto e usa o recorte salvo no botão do perfil', async t => {
     seed();
     await render(<App />);
@@ -1485,7 +1553,7 @@ describe('painéis de Markets', () => {
     assert.equal(restoredLine.style.getPropertyValue('--metric-divider-thickness'), '2px');
 
     const transfer = dataTransfer();
-    await dispatch(restoredLine, dragEvent('dragstart', transfer));
+    await dispatch(restoredLine.querySelector('.metric-separator-move')!, dragEvent('dragstart', transfer));
     const gap = byLabel('Between results tables', restored);
     await dispatch(gap, dragEvent('dragover', transfer));
     await dispatch(gap, dragEvent('drop', transfer));
@@ -1510,6 +1578,55 @@ describe('painéis de Markets', () => {
     await click(keylessButton('Delete', byLabel('Confirm deletion of Deep research', restoredProfiles)));
     assert.doesNotMatch(restoredProfiles.textContent!, /Deep research/);
     assert.ok(byLabel('Quarterly results', restored));
+  });
+
+
+  it('encaixa o separador vertical e salva sua posição e a altura dos resultados', async () => {
+    const view = await render(<App />);
+    await click(byLabel('Open pages and dashboards'));
+    await openMarketsDashboard();
+    const metrics = () => byLabel('Metrics', byLabel('Panels for Markets'));
+    await click(keylessButton('ORBX', byLabel('Watchlist assets')));
+    await click(byLabel('Customize', metrics()));
+    const customize = byLabel('Customize Metrics', metrics());
+    await click(byLabel('Metrics selection options', customize));
+    await click(keylessButton('Add separator', metrics().querySelector('[role="menu"][aria-label="Metrics selection options"]')!));
+    await key(byLabel('Search metrics', customize), 'Escape');
+
+    const transfer = dataTransfer();
+    await dispatch(byLabel('Metric separator', metrics()), dragEvent('dragstart', transfer));
+    const gap = byLabel('Between metric columns 1 and 2', metrics());
+    await dispatch(gap, dragEvent('dragover', transfer));
+    assert.ok(gap.hasAttribute('data-watch-drop'));
+    await dispatch(gap, dragEvent('drop', transfer));
+    const line = byLabel('Metric separator', metrics()) as HTMLElement;
+    assert.equal(line.getAttribute('data-orientation'), 'vertical');
+    const columns = () => metrics().querySelector<HTMLElement>('.market-metrics')!;
+    assert.equal(columns().style.getPropertyValue('--metric-boundary-0'), '');
+    setBox(line, 14, 65);
+    setBox(metrics().querySelector('.market-metrics-scroll')!, 300, 240);
+    await pointer(line, 'pointerdown', 5, 15);
+    await pointer(line, 'pointermove', 28, 15);
+    assert.match(columns().style.getPropertyValue('--metric-boundary-0'), /23px/);
+    await pointer(line, 'pointerup', 28, 15);
+
+    const split = byLabel('Resize results and metrics', metrics());
+    const results = split.previousElementSibling as HTMLElement;
+    const viewport = metrics().querySelector('.grid-panel-content')!;
+    setBox(viewport, 300, 420);
+    setBox(results, 300, 160);
+    await pointer(split, 'pointerdown', 5, 160);
+    await pointer(split, 'pointermove', 5, 0);
+    assert.equal(results.style.getPropertyValue('--metrics-result-height'), '0px');
+    await pointer(split, 'pointerup', 5, 0);
+    setBox(results, 300, 0);
+    await key(split, 'ArrowDown');
+    await view.unmount();
+
+    await render(<App />);
+    assert.match(columns().style.getPropertyValue('--metric-boundary-0'), /23px/);
+    const restored = byLabel('Resize results and metrics', metrics()).previousElementSibling as HTMLElement;
+    assert.equal(restored.style.getPropertyValue('--metrics-result-height'), '8px');
   });
 
   it('reordena as tabelas de resultados e salva quando ficam lado a lado abaixo das métricas', async () => {
@@ -1553,12 +1670,37 @@ describe('painéis de Markets', () => {
     const gap = byLabel('Between results tables', metrics());
     await dispatch(gap, dragEvent('dragover', separatorTransfer));
     await dispatch(gap, dragEvent('drop', separatorTransfer));
-    assert.equal(byLabel('Metric separator', gap).getAttribute('data-orientation'), 'vertical');
+    const divider = byLabel('Metric separator', gap);
+    assert.equal(divider.getAttribute('data-orientation'), 'vertical');
+    const pair = gap.parentElement!;
+    setBox(divider, 14, 65);
+    setBox(gap.previousElementSibling!, 180, 95);
+    setBox(gap.nextElementSibling!, 180, 95);
+    await pointer(divider, 'pointerdown', 5, 20);
+    await pointer(divider, 'pointermove', -250, 20);
+    assert.equal(pair.style.getPropertyValue('--metric-results-offset'), '-180px');
+    await pointer(divider, 'pointerup', -250, 20);
 
     await view.unmount();
     await render(<App />);
     assert.deepEqual(order(), ['Metrics columns', quarter, annual]);
     assert.equal(metrics().querySelectorAll('.metric-result-row[data-side-by-side] table').length, 2);
+    assert.equal(metrics().querySelector<HTMLElement>('.metric-result-row[data-side-by-side]')?.style.getPropertyValue('--metric-results-offset'), '-180px');
+    const restoredGap = byLabel('Between results tables', metrics());
+    const restoredDivider = byLabel('Metric separator', restoredGap);
+    setBox(restoredDivider, 14, 65);
+    setBox(restoredGap.previousElementSibling!, 0, 95);
+    setBox(restoredGap.nextElementSibling!, 280, 95);
+    await pointer(restoredDivider, 'pointerdown', 5, 20);
+    await pointer(restoredDivider, 'pointermove', 25, 20);
+    assert.equal((restoredGap.parentElement as HTMLElement).style.getPropertyValue('--metric-results-offset'), '-120px');
+    await pointer(restoredDivider, 'pointerup', 25, 20);
+    const transfer = dataTransfer();
+    await dispatch(restoredDivider.querySelector('.metric-separator-move')!, dragEvent('dragstart', transfer));
+    const columnGap = byLabel('Between metric columns 1 and 2', metrics());
+    await dispatch(columnGap, dragEvent('dragover', transfer));
+    await dispatch(columnGap, dragEvent('drop', transfer));
+    assert.equal(byLabel('Metric separator', metrics()).closest('.market-metrics') !== null, true);
     await move(annual, 'above metrics');
     assert.deepEqual(order(), [annual, 'Metrics columns', quarter]);
   });

@@ -58,7 +58,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
   const date = data.watchDate && data.watchDate < today ? data.watchDate : today;
   const missingToday = data.lists.some(list => list.history?.[today] === undefined);
   useEffect(() => {
-    if (missingToday) void update(current => current);
+    if (missingToday) void update(current => current, { undoable: false });
   }, [missingToday, today, update]);
 
   const list = data.lists.find(item => item.id === (data.listId ?? UNIVERSE_WATCHLIST_ID)) ??

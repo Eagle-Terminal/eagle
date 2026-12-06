@@ -4,6 +4,8 @@ import type { Action, Workspace } from './workspace.ts';
 
 const storageKey = 'eagle.workspace.v1'; // Keep the original key so saved workspaces can be upgraded.
 const invalidWarning = 'Saved settings could not be restored. They are still in storage, and changes will apply in this tab.';
+const historyLimit = 50;
+const navigationActions = new Set<Action['type']>(['select-folder', 'select-dashboard', 'open-settings']);
 const sessionWarning = 'Changes could not be saved in this browser. They will apply in this tab.';
 
 type Snapshot = { state: Workspace; saved: string | null; warning: string; savedView?: ReturnType<typeof workspaceView> };
@@ -22,15 +24,10 @@ export function readWorkspace(previous?: Snapshot): Snapshot {
   }
 }
 
-export function applyWorkspaceAction(current: Snapshot, action: Action): Snapshot {
-  const state = workspaceReducer(current.state, action);
-  if (state === current.state) return current;
+function persistWorkspace(current: Snapshot, state: Workspace, changedView = false): Snapshot {
   if (current.warning) return { ...current, state };
-
   try {
     // A background tab can save changes without replacing the last page opened in another tab.
-    const changedView = action.type === 'reset-view' || state.activeDashboardId !== current.state.activeDashboardId ||
-      state.activeFolderId !== current.state.activeFolderId || state.settingsSection !== current.state.settingsSection;
     const persisted = changedView || !current.savedView ? state : keepWorkspaceView(state, current.savedView);
     const saved = JSON.stringify(persisted);
     localStorage.setItem(storageKey, saved);
@@ -40,9 +37,32 @@ export function applyWorkspaceAction(current: Snapshot, action: Action): Snapsho
   }
 }
 
+export function applyWorkspaceAction(current: Snapshot, action: Action): Snapshot {
+  const state = workspaceReducer(current.state, action);
+  if (state === current.state) return current;
+  const changedView = action.type === 'reset-view' || state.activeDashboardId !== current.state.activeDashboardId ||
+    state.activeFolderId !== current.state.activeFolderId || state.settingsSection !== current.state.settingsSection;
+  return persistWorkspace(current, state, changedView);
+}
+
+export function handleUndoShortcut(event: KeyboardEvent, undo: () => Promise<boolean>) {
+  if (event.defaultPrevented || (!event.ctrlKey && !event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'z') return;
+  const target = event.target as Element | null;
+  if (target?.closest?.('textarea, [contenteditable]:not([contenteditable="false"]), input:not([type]), input:is([type="text"], [type="search"], [type="email"], [type="url"], [type="tel"], [type="password"], [type="number"])')) return;
+  event.preventDefault();
+  void undo();
+}
+
 export function useWorkspace() {
   const [snapshot, setSnapshot] = useState(() => readWorkspace());
   const latest = useRef(snapshot);
+  const history = useRef<Workspace[]>([]);
+
+  const syncSnapshot = useCallback((current: Snapshot) => {
+    const synced = readWorkspace(current);
+    if (synced.saved !== current.saved || synced.warning) history.current = [];
+    return synced;
+  }, []);
 
   const update = useCallback((next: Snapshot) => {
     latest.current = next;
@@ -51,7 +71,7 @@ export function useWorkspace() {
 
   useEffect(() => {
     function refresh() {
-      if (!latest.current.warning) update(readWorkspace(latest.current));
+      if (!latest.current.warning) update(syncSnapshot(latest.current));
     }
     const sync = (event: StorageEvent) => {
       if (!latest.current.warning && event.storageArea === localStorage && (event.key === storageKey || event.key === null)) refresh();
@@ -59,27 +79,51 @@ export function useWorkspace() {
     window.addEventListener('storage', sync);
     refresh();
     return () => window.removeEventListener('storage', sync);
-  }, [update]);
+  }, [syncSnapshot, update]);
 
-  const apply: ApplyAction = useCallback(async action => {
+  const transact = useCallback(async (operation: (current: Snapshot) => Snapshot) => {
     function applyTo(current: Snapshot) {
-      const next = applyWorkspaceAction(current, action);
+      const next = operation(current);
       update(next);
       return next.state !== current.state;
     }
 
     if (latest.current.warning) return applyTo(latest.current);
-    try {
-      // Read and write under the same lock so other tabs cannot save a stale copy.
-      if (navigator.locks) return await navigator.locks.request(storageKey, () => {
-        const current = latest.current;
-        return applyTo(current.warning ? current : readWorkspace(current));
-      });
-    } catch {
-      // Keep editing in this tab if the browser denies the lock.
+    const locks = navigator.locks;
+    if (locks) {
+      let entered = false;
+      try {
+        return await locks.request(storageKey, () => {
+          entered = true;
+          const current = latest.current;
+          return applyTo(current.warning ? current : syncSnapshot(current));
+        });
+      } catch (error) {
+        if (entered) throw error;
+        return applyTo({ ...latest.current, warning: sessionWarning });
+      }
     }
     return applyTo({ ...latest.current, warning: sessionWarning });
-  }, [update]);
+  }, [syncSnapshot, update]);
 
-  return { state: snapshot.state, apply, warning: snapshot.warning };
+  const apply: ApplyAction = useCallback(action => transact(current => {
+    const next = applyWorkspaceAction(current, action);
+    if (action.type === 'reset-view') history.current = [];
+    else if (next.state !== current.state && !navigationActions.has(action.type) &&
+      (action.type !== 'update-market-data' || action.undoable !== false)) {
+      history.current.push(current.state);
+      if (history.current.length > historyLimit) history.current.shift();
+    }
+    return next;
+  }), [transact]);
+
+  const undo = useCallback(() => transact(current => {
+    const previous = history.current.pop();
+    if (!previous) return current;
+    const viewed = keepWorkspaceView(previous, workspaceView(current.state));
+    const state = current.state.activeDashboardId && !viewed.activeDashboardId ? previous : viewed;
+    return persistWorkspace(current, state, state === previous);
+  }), [transact]);
+
+  return { state: snapshot.state, apply, undo, warning: snapshot.warning };
 }
