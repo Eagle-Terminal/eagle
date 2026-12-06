@@ -5,11 +5,16 @@ import { defaultAppearance, isTheme, validAppearance, validProfile, validTickerS
 import type { Appearance, Profile, Theme, TickerSettings } from './appearance.ts';
 import { isSupportChannel, validSupportHistory, validSupportMessage } from './supportHistory.ts';
 import type { SupportChannel, SupportHistory, SupportMessage } from './supportHistory.ts';
+import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, validChartLibrary, validChartSettings, withDefaultActions } from './chart/chartSettings.ts';
+import type { ChartLibrary, ChartSettings } from './chart/chartSettings.ts';
+import { SYNC_FIELDS, validChartSync } from './chart/chartSync.ts';
+import type { ChartSyncKey, ChartSyncSettings } from './chart/chartSync.ts';
+import { mergeDrawingBooks } from './chart/drawingStorage.ts';
 import { DEFAULT_PREFERENCES, validDashboardPreferences } from './dashboard/preferences.ts';
 import type { DashboardPreference, DashboardPreferences, PreferenceScope } from './dashboard/preferences.ts';
 import { APP_CATALOG, APP_SECTIONS, CATALOG_SECTIONS, catalogSectionApps } from './dashboard/catalog.ts';
 import type { CatalogEntry, CatalogInsertion, CatalogPreferences, CatalogSection } from './dashboard/catalog.ts';
-import { DEFAULT_FLAG_FAVORITES, DEFAULT_MARKET, restoreWatchColumns, updateLegacyMarket, validMarketData, validTicker, WATCH_FLAG_IDS } from './dashboard/marketData.ts';
+import { DEFAULT_FLAG_FAVORITES, DEFAULT_LINK_COLOR, DEFAULT_MARKET, restoreWatchColumns, updateLegacyMarket, validMarketData, validTicker, WATCH_FLAG_IDS } from './dashboard/marketData.ts';
 import { DEFAULT_WIDGETS, validWidgetPreferences } from './dashboard/widgetPreferences.ts';
 import type { WidgetPreferences } from './dashboard/widgetPreferences.ts';
 import type { MarketData, WatchFlag } from './dashboard/marketData.ts';
@@ -54,7 +59,7 @@ export type TopbarDivider = DashboardDivider | (typeof BRAND_DIVIDER & { shape?:
 /** Painel da grade de um dashboard, em células. `kind` aponta para um app do catálogo de Add Apps. */
 export const PANEL_SIZES = ['small', 'normal', 'large'] as const;
 export type PanelSize = typeof PANEL_SIZES[number];
-export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; overlay?: true; separatorOrientation?: SeparatorOrientation; separatorBetween?: string; title?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; large?: true };
+export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; overlay?: true; separatorOrientation?: SeparatorOrientation; separatorBetween?: string; title?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; large?: true; chartSettings?: ChartSettings; color?: WatchFlag };
 export type Dashboard = {
   id: string;
   name: string;
@@ -65,6 +70,7 @@ export type Dashboard = {
   separatorAfter?: boolean;
   panels?: DashboardPanel[];
   marketData?: MarketData;
+  chartSync?: ChartSyncSettings;
   flag?: WatchFlag;
   preferences?: DashboardPreferences;
   theme?: Theme;
@@ -83,6 +89,7 @@ export type Workspace = {
   version: 4;
   folders: Folder[];
   looseDashboards: Dashboard[];
+  chartLibrary?: ChartLibrary;
   catalogApps?: CatalogEntry[];
   catalogPreferences?: CatalogPreferences;
   dashboardDefaults?: DashboardPreferences;
@@ -112,6 +119,10 @@ export type Action =
   | { type: 'set-dashboard-themes'; ids: string[]; theme?: Theme }
   | { type: 'set-dashboard-ticker'; id: string; folderId: string | null; changes: Partial<TickerSettings> }
   | { type: 'copy-dashboard'; id: string; folderId: string | null; destinationId: string | null; copyId: string }
+  | { type: 'update-chart-library'; update: (library: ChartLibrary) => ChartLibrary }
+  | { type: 'update-chart-settings'; folderId: string | null; id: string; panelId: string; update: (settings: ChartSettings) => ChartSettings; symbol?: string }
+  | { type: 'apply-chart-appearance'; folderId: string | null; id: string; panelId: string }
+  | { type: 'set-chart-sync'; folderId: string | null; id: string; panelId: string; key: ChartSyncKey; enabled: boolean }
   | { type: 'add-asset-alert'; alert: AssetAlert }
   | { type: 'set-toolbar-widgets'; changes: Partial<WidgetPreferences> }
   | { type: 'set-dashboard-preference'; id: string; folderId: string | null; key: DashboardPreference; value: boolean; scope: PreferenceScope }
@@ -139,6 +150,7 @@ export type Action =
   | { type: 'delete-dashboard'; folderId: string | null; id: string }
   | { type: 'update-market-data'; folderId: string | null; id: string; undoable?: boolean; update: (current: MarketData) => MarketData }
   | { type: 'set-watchlist-size'; folderId: string | null; id: string; panelId: string; part: 'table' | 'sidebar'; size: PanelSize }
+  | { type: 'set-panel-color'; folderId: string | null; id: string; panelId: string; color: WatchFlag }
   | { type: 'resize-joined-divider'; folderId: string | null; id: string; dividerId: string; position: number; delta: number }
   | { type: 'set-dashboard-panels'; folderId: string | null; id: string; panels: DashboardPanel[] };
 
@@ -299,7 +311,9 @@ function validPanels(panels: DashboardPanel[]) {
       (panel.separatorBetween === undefined || typeof panel.separatorBetween === 'string')
       : panel.overlay === undefined && panel.separatorOrientation === undefined && panel.separatorBetween === undefined) &&
       (panel.size === undefined || PANEL_SIZES.includes(panel.size)) &&
+      (panel.chartSettings === undefined || panel.kind === 'chart' && validChartSettings(panel.chartSettings)) &&
       (panel.watchlistSidebarSize === undefined || panel.kind === 'watchlist' && PANEL_SIZES.includes(panel.watchlistSidebarSize)) &&
+      (panel.color === undefined || WATCH_FLAG_IDS.includes(panel.color)) &&
       (panel.large === undefined || panel.large === true) && (panel.title === undefined || (typeof panel.title === 'string' && validName(panel.title))) &&
       cell(panel.x, 0) && cell(panel.y, 0) && cell(panel.w, 1) && cell(panel.h, 1) && panel.x + panel.w <= DEFAULT_GRID.columns;
   });
@@ -399,6 +413,11 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       const history = state.supportHistory?.[channel] ?? [];
       if (history.some(item => item.id === message.id)) return state;
       return { ...state, supportHistory: { ...state.supportHistory, [channel]: [...history, message] } };
+    }
+    case 'update-chart-library': {
+      const current = withDefaultActions(state.chartLibrary ?? DEFAULT_CHART_LIBRARY);
+      const chartLibrary = action.update(current);
+      return chartLibrary === current || !validChartLibrary(chartLibrary) ? state : { ...state, chartLibrary };
     }
     case 'add-asset-alert': {
       const alerts = state.assetAlerts ?? [];
@@ -600,7 +619,11 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
     case 'move-dashboard':
     case 'delete-dashboard':
     case 'update-market-data':
+    case 'update-chart-settings':
+    case 'apply-chart-appearance':
+    case 'set-chart-sync':
     case 'set-watchlist-size':
+    case 'set-panel-color':
     case 'resize-joined-divider':
     case 'set-dashboard-panels': {
       const dashboards = dashboardGroup(state, action.folderId);
@@ -644,6 +667,43 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
         const marketData = action.update(current);
         return marketData === current || !validMarketData(marketData) ? state : replace({ ...dashboard, marketData });
       }
+      if (action.type === 'update-chart-settings' || action.type === 'apply-chart-appearance' || action.type === 'set-chart-sync') {
+        const panel = dashboard.panels?.find(item => item.id === action.panelId && item.kind === 'chart');
+        const panels = dashboard.panels;
+        if (!panels || !panel) return state;
+        const current = panel.chartSettings ?? DEFAULT_CHART;
+        if (action.type === 'apply-chart-appearance') {
+          return replace({ ...dashboard, panels: panels.map(item => item === panel || item.kind !== 'chart' ? item :
+            { ...item, chartSettings: { ...item.chartSettings ?? DEFAULT_CHART, appearance: current.appearance } }) });
+        }
+        if (action.type === 'set-chart-sync') {
+          if (!SYNC_FIELDS.some(([key]) => key === action.key)) return state;
+          const chartSync = { ...dashboard.chartSync, [action.key]: action.enabled };
+          const setting = action.key === 'interval' ? 'timeframe' : action.key === 'type' ? 'type' : undefined;
+          const shared = action.enabled && action.key === 'drawings' ? {
+            drawingBook: mergeDrawingBooks([...panels.filter(item => item.kind === 'chart' && item !== panel)
+              .map(item => item.chartSettings?.drawingBook), current.drawingBook]),
+          } : action.enabled && setting ? { [setting]: current[setting] } : null;
+          return replace({ ...dashboard, chartSync, panels: shared ? panels.map(item =>
+            item.kind !== 'chart' ? item : { ...item, chartSettings: { ...(item.chartSettings ?? DEFAULT_CHART), ...shared } }) : panels });
+        }
+        const chartSettings = action.update(current);
+        if (action.symbol !== undefined && !validTicker(action.symbol) || !validChartSettings(chartSettings)) return state;
+        const marketData = action.symbol && dashboard.marketData?.symbol !== action.symbol ?
+          { ...dashboard.marketData ?? DEFAULT_MARKET, symbol: action.symbol } : dashboard.marketData;
+        if (chartSettings === current && marketData === dashboard.marketData) return state;
+        const syncTimeframe = dashboard.chartSync?.interval && chartSettings.timeframe !== current.timeframe;
+        const syncType = dashboard.chartSync?.type && chartSettings.type !== current.type;
+        const syncDrawings = dashboard.chartSync?.drawings && chartSettings.drawingBook !== current.drawingBook;
+        return replace({ ...dashboard, marketData, panels: panels.map(item => {
+          if (item === panel) return { ...item, chartSettings };
+          if (item.kind !== 'chart' || !syncTimeframe && !syncType && !syncDrawings) return item;
+          const previous = item.chartSettings ?? DEFAULT_CHART;
+          return { ...item, chartSettings: { ...previous, timeframe: syncTimeframe ? chartSettings.timeframe : previous.timeframe,
+            type: syncType ? chartSettings.type : previous.type,
+            drawingBook: syncDrawings ? chartSettings.drawingBook : previous.drawingBook } };
+        }) });
+      }
       if (action.type === 'set-watchlist-size') {
         const panels = dashboard.panels;
         if (!panels || !PANEL_SIZES.includes(action.size)) return state;
@@ -653,6 +713,25 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
         const next = action.part === 'sidebar' ? { ...panel, watchlistSidebarSize: action.size }
           : { ...panel, size: action.size, large: undefined, watchlistSidebarSize: panel.watchlistSidebarSize ?? previousSize };
         return replace({ ...dashboard, panels: panels.map(item => item === panel ? next : item) });
+      }
+      if (action.type === 'set-panel-color') {
+        if (!WATCH_FLAG_IDS.includes(action.color)) return state;
+        const panels = dashboard.panels;
+        const panel = panels?.find(item => item.id === action.panelId);
+        if (!panels || !panel) return state;
+        const effective = panel.color ?? DEFAULT_LINK_COLOR;
+        if (effective === action.color) return state;
+        // Semeia o símbolo do novo grupo com o que o painel já mostra, para a cor nova não abrir vazia.
+        const market = dashboard.marketData ?? DEFAULT_MARKET;
+        const currentSymbol = effective === DEFAULT_LINK_COLOR ? market.symbol : market.linkSymbols?.[effective];
+        let marketData = dashboard.marketData;
+        if (currentSymbol && action.color !== DEFAULT_LINK_COLOR && market.linkSymbols?.[action.color] === undefined) {
+          marketData = { ...market, linkSymbols: { ...market.linkSymbols, [action.color]: currentSymbol } };
+        }
+        const nextPanel = action.color === DEFAULT_LINK_COLOR
+          ? (() => { const { color: _removed, ...rest } = panel; return rest; })()
+          : { ...panel, color: action.color };
+        return replace({ ...dashboard, marketData, panels: panels.map(item => item === panel ? nextPanel : item) });
       }
       if (action.type === 'resize-joined-divider') {
         const panels = dashboard.panels;
@@ -667,8 +746,20 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
         if (!validPanels(action.panels)) return state;
         if (dashboardPreferences(state, dashboard).joined &&
           JSON.stringify(action.panels.filter(panel => !panel.overlay)) !== JSON.stringify((dashboard.panels ?? []).filter(panel => !panel.overlay))) return state;
+        const settings = new Map(dashboard.panels?.map(panel => [panel.id, panel.chartSettings]));
+        const sync = dashboard.chartSync;
+        const source = dashboard.panels?.find(panel => panel.kind === 'chart');
+        const sourceSettings = source?.chartSettings ?? DEFAULT_CHART;
+        const inherited = source && (sync?.interval || sync?.type || sync?.drawings) ? { ...DEFAULT_CHART,
+          timeframe: sync.interval ? sourceSettings.timeframe : DEFAULT_CHART.timeframe,
+          type: sync.type ? sourceSettings.type : DEFAULT_CHART.type,
+          drawingBook: sync.drawings ? sourceSettings.drawingBook : undefined,
+        } : undefined;
         const panels = action.panels.filter(panel =>
-          !panel.kind.startsWith('custom:') || state.catalogApps?.some(app => app.kind === panel.kind));
+          !panel.kind.startsWith('custom:') || state.catalogApps?.some(app => app.kind === panel.kind)).map(panel => {
+          const chartSettings = panel.kind !== 'chart' ? undefined : settings.has(panel.id) ? settings.get(panel.id) : inherited;
+          return chartSettings === panel.chartSettings ? panel : { ...panel, chartSettings };
+        });
         return replace({ ...dashboard, panels });
       }
       if (isFixedDashboard(dashboard.id)) return state;
@@ -824,6 +915,7 @@ export function parseWorkspace(value: string): Workspace | null {
       (item.separatorAfter === undefined || typeof item.separatorAfter === 'boolean') &&
       (item.panels === undefined || validPanels(item.panels)) &&
       (item.preferences === undefined || validDashboardPreferences(item.preferences)) &&
+      validChartSync(item.chartSync) &&
       (item.flag === undefined || WATCH_FLAG_IDS.includes(item.flag)) &&
       (item.theme === undefined || isTheme(item.theme)) && (item.ticker === undefined || validTickerSettings(item.ticker)) &&
       validDashboardMarket(item),
@@ -831,6 +923,7 @@ export function parseWorkspace(value: string): Workspace | null {
     if (state.favoriteFlags !== undefined && (!Array.isArray(state.favoriteFlags) ||
       state.favoriteFlags.length !== new Set(state.favoriteFlags).size ||
       !state.favoriteFlags.every(flag => WATCH_FLAG_IDS.includes(flag)))) return null;
+    if (state.chartLibrary !== undefined && !validChartLibrary(state.chartLibrary)) return null;
     if (state.dashboardDefaults !== undefined && !validDashboardPreferences(state.dashboardDefaults)) return null;
     if (state.catalogApps !== undefined &&
       (!Array.isArray(state.catalogApps) || !state.catalogApps.every(validCatalogEntry) ||

@@ -1,0 +1,195 @@
+/**
+ * Escala de tempo por índice lógico de barra: a barra `i` fica em
+ * `x = largura − (offset + (última − i) + 0,5) × espaçamento`.
+ * Medidas do original (docs/04-grafico.md, Marco 8M): espaçamento padrão 10,4 px, de 1,3 a 65 px,
+ * a última barra a 3,5 barras da escala (offset 3 + meia barra). Como a posição é relativa à última
+ * barra, acrescentar barras antigas no começo não mexe na vista, e não há buracos de noite ou fim
+ * de semana (cada barra é um índice).
+ */
+export interface TimeScaleOptions {
+  barSpacing: number
+  minBarSpacing: number
+  maxBarSpacing: number
+  /** barras vazias entre a última barra e a escala de preço */
+  rightOffset: number
+}
+
+export const TIME_SCALE_DEFAULTS: TimeScaleOptions = { barSpacing: 10.4, minBarSpacing: 1.3, maxBarSpacing: 65, rightOffset: 3 }
+
+/** Barras que continuam na tela nos extremos da rolagem (desenhado por nós). */
+const MIN_VISIBLE = 2
+
+export interface IndexRange {
+  from: number
+  to: number
+}
+
+export class TimeScale {
+  readonly options: TimeScaleOptions
+  width = 0
+  count = 0
+  spacing: number
+  rightOffset: number
+
+  constructor(options: Partial<TimeScaleOptions> = {}) {
+    this.options = { ...TIME_SCALE_DEFAULTS, ...options }
+    this.spacing = this.options.barSpacing
+    this.rightOffset = this.options.rightOffset
+  }
+
+  private get last(): number {
+    return this.count - 1
+  }
+
+  setWidth(width: number): void {
+    this.width = Math.max(0, width)
+    this.clamp()
+  }
+
+  /**
+   * Novo total de barras com as antigas no mesmo lugar e as novas no fim. Na borda do tempo real a
+   * vista acompanha a barra nova; rolada para o passado, fica parada.
+   */
+  setCount(count: number): void {
+    const added = count - this.count
+    if (added > 0 && this.count > 0 && !this.lastBarVisible()) this.rightOffset -= added
+    this.count = count
+    this.clamp()
+  }
+
+  /** Barras acrescentadas no começo (paginação para trás): a vista não muda. */
+  prepend(n: number): void {
+    this.count += n
+  }
+
+  indexToX(i: number): number {
+    return this.width - (this.rightOffset + (this.last - i) + 0.5) * this.spacing
+  }
+
+  xToIndex(x: number): number {
+    return this.last + this.rightOffset + 0.5 - (this.width - x) / this.spacing
+  }
+
+  nearestIndex(x: number): number {
+    return Math.round(this.xToIndex(x))
+  }
+
+  /** Índices com alguma parte na tela (inclui as barras vazias à direita). */
+  visibleRange(): IndexRange {
+    return { from: Math.floor(this.xToIndex(0) + 0.5), to: Math.ceil(this.xToIndex(this.width) - 0.5) }
+  }
+
+  visibleDataRange(): IndexRange {
+    const r = this.visibleRange()
+    return { from: Math.max(0, r.from), to: Math.min(this.last, r.to) }
+  }
+
+  lastBarVisible(): boolean {
+    return this.xToIndex(this.width) >= this.last
+  }
+
+  /** Na vista padrão do tempo real (o original mostra "»" fora dela). */
+  atLiveEdge(): boolean {
+    return this.rightOffset >= this.options.rightOffset - 1e-6
+  }
+
+  /** Zoom por `factor` com a barra sob `anchorX` parada (na borda direita, o offset em barras fica). */
+  zoom(factor: number, anchorX: number): void {
+    const anchor = this.xToIndex(anchorX)
+    const { minBarSpacing, maxBarSpacing } = this.options
+    this.spacing = Math.min(maxBarSpacing, Math.max(minBarSpacing, this.spacing * factor))
+    this.rightOffset = (this.width - anchorX) / this.spacing - (this.last - anchor) - 0.5
+    this.clamp()
+  }
+
+  /** Rola `n` barras: negativo vai para o passado. */
+  scrollBars(n: number): void {
+    this.rightOffset += n
+    this.clamp()
+  }
+
+  /** Arrastar: o conteúdo anda `dx` pixels junto com o mouse. */
+  pan(dx: number): void {
+    this.scrollBars(-dx / this.spacing)
+  }
+
+  /** Volta ao tempo real com o offset padrão, sem mexer no zoom (End; medido no original). */
+  scrollToRealtime(): void {
+    this.rightOffset = this.options.rightOffset
+    this.clamp()
+  }
+
+  /** Editar a margem conserva o deslocamento adicional já feito pelo usuário. */
+  setRightMargin(bars: number): void {
+    if (!Number.isFinite(bars)) return
+    const next = Math.max(0, Math.min(100, bars))
+    this.rightOffset += next - this.options.rightOffset
+    this.options.rightOffset = next
+    this.clamp()
+  }
+
+  /** Primeira barra encostada na borda esquerda (Home). */
+  scrollToFirst(): void {
+    this.rightOffset = this.width / this.spacing - this.count
+    this.clamp()
+  }
+
+  /**
+   * Vista padrão (Alt+R). Com `at`, a barra `at` fica onde a última ficaria, a `offset` barras da
+   * escala, e o zoom fica (Go to Date do original: a barra da data encostada na borda direita, offset 0;
+   * medido na revisão do motor: o zoom não volta a 10,4).
+   */
+  reset(at?: number, offset = this.options.rightOffset): void {
+    if (at === undefined) this.spacing = this.options.barSpacing
+    this.rightOffset = at === undefined ? this.options.rightOffset : offset - (this.last - at)
+    this.clamp()
+  }
+
+  /**
+   * Duplo clique no eixo do tempo (medido na revisão do motor): encaixa o histórico já carregado, sem
+   * offset, mas não passa do zoom mínimo (com mais barras, as últimas que cabem a 1,3 px). Vale uma vez:
+   * páginas antigas que chegarem depois ficam fora da tela, como no original.
+   */
+  fitAll(): void {
+    if (!this.count || !this.width) return
+    const { minBarSpacing, maxBarSpacing } = this.options
+    this.spacing = Math.min(maxBarSpacing, Math.max(minBarSpacing, this.width / this.count))
+    this.rightOffset = 0
+    this.clamp()
+  }
+
+  /**
+   * Espaçamento salvo (o `viewport.candleWidth` do workspace do original), dentro dos limites, com o
+   * offset em barras mantido (a borda direita fica onde estava).
+   */
+  setSpacing(px: number): void {
+    if (!Number.isFinite(px) || px <= 0) return
+    const { minBarSpacing, maxBarSpacing } = this.options
+    this.spacing = Math.min(maxBarSpacing, Math.max(minBarSpacing, px))
+    this.clamp()
+  }
+
+  /** Espaçamento para mostrar as últimas `n` barras mais o offset padrão. */
+  showBars(n: number): void {
+    const { minBarSpacing, maxBarSpacing } = this.options
+    this.rightOffset = this.options.rightOffset
+    this.spacing = Math.min(maxBarSpacing, Math.max(minBarSpacing, this.width / (n + this.rightOffset)))
+    this.clamp()
+  }
+
+  /** Barras `from`..`to` ocupando a largura, a `to` encostada na borda direita (zoom dentro dos limites). */
+  setRange(from: number, to: number): void {
+    if (!this.width || to < from) return
+    const { minBarSpacing, maxBarSpacing } = this.options
+    this.spacing = Math.min(maxBarSpacing, Math.max(minBarSpacing, this.width / (to - from + 1)))
+    this.rightOffset = to - this.last
+    this.clamp()
+  }
+
+  private clamp(): void {
+    if (this.count === 0 || this.width === 0) return
+    const min = MIN_VISIBLE - this.count
+    const max = this.width / this.spacing - MIN_VISIBLE
+    this.rightOffset = Math.min(Math.max(this.rightOffset, min), Math.max(min, max))
+  }
+}

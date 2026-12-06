@@ -1,0 +1,148 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { CSSProperties, PointerEvent, RefObject } from 'react';
+import type { Shortcut } from './ChartMenus.tsx';
+import type { ReactNode } from 'react';
+import { ActionMenu, contextMenuHandlers } from '../ActionMenu.tsx';
+
+// Fires on pointerdown so the action lands even when a re-render would otherwise
+// move the menu out from under the pointer before the click resolves; onClick
+// keeps keyboard activation working.
+function ToolbarMenuItem({ icon, label, run, close }: { icon: ReactNode; label: string; run: () => void; close: () => void }) {
+  const act = () => { run(); close(); };
+  return <button type="button" role="menuitem" tabIndex={-1} className="chart-toolbar-menu-item"
+    onPointerDown={event => { if (event.button === 0) { event.preventDefault(); act(); } }}
+    onClick={event => { if (event.detail === 0) act(); }}>
+    <span className="chart-menu-icon" aria-hidden="true">{icon}</span>{label}
+  </button>;
+}
+
+const SLOT_WIDTH = 27;
+const HOLD_DELAY = 180;
+const DRAG_THRESHOLD = 4;
+const slotStyle = (slot: number) => ({ gridColumn: slot + 1, gridRow: 1 });
+
+type PlacedShortcut = { item: Shortcut; slot: number };
+type Drag = {
+  key: string;
+  pointerId: number;
+  x: number;
+  y: number;
+  dragging: boolean;
+  timer: ReturnType<typeof setTimeout>;
+};
+
+export function useShortcutCapacity(toolbar: RefObject<HTMLDivElement | null>) {
+  const [capacity, setCapacity] = useState(0);
+  useLayoutEffect(() => {
+    const element = toolbar.current;
+    if (!element) return;
+    const resize = () => setCapacity(Math.floor(element.clientWidth / SLOT_WIDTH));
+    const Observer = element.ownerDocument.defaultView?.ResizeObserver;
+    if (!Observer) { resize(); return; }
+    const observer = new Observer(resize);
+    observer.observe(element);
+    resize();
+    return () => observer.disconnect();
+  }, [toolbar]);
+  return capacity;
+}
+
+export function ChartShortcuts({ toolbar, capacity, shortcuts, separators, isActive, move, toggleSeparator, remove }: {
+  toolbar: RefObject<HTMLDivElement | null>;
+  capacity: number;
+  shortcuts: PlacedShortcut[];
+  separators: number[];
+  isActive: (item: Shortcut) => boolean | undefined;
+  move: (key: string, slot: number) => void;
+  toggleSeparator: (slot: number) => void;
+  remove: (key: string) => void;
+}) {
+  const drag = useRef<Drag | null>(null);
+  const suppressClick = useRef(false);
+  const [preview, setPreview] = useState<{ key: string; slot?: number } | null>(null);
+  const [menu, setMenu] = useState<{ placed: PlacedShortcut; anchor: HTMLElement; point?: { x: number; y: number } } | null>(null);
+
+  useEffect(() => () => { if (drag.current) clearTimeout(drag.current.timer); }, []);
+
+  function slotAt(x: number, y: number) {
+    const bar = toolbar.current;
+    if (!bar || !bar.clientWidth) return;
+    const box = bar.getBoundingClientRect();
+    if (!box.width || x < box.left || x >= box.right || y < box.top || y >= box.bottom) return;
+    const slot = Math.floor((x - box.left) * bar.clientWidth / box.width / SLOT_WIDTH);
+    if (slot >= 0 && slot < capacity) return slot;
+  }
+
+  function showSlots(current: Drag, x: number, y: number) {
+    clearTimeout(current.timer);
+    current.dragging = true;
+    const slot = slotAt(x, y);
+    setPreview(previous => previous?.key === current.key && previous.slot === slot ? previous : { key: current.key, slot });
+  }
+
+  function start(event: PointerEvent<HTMLButtonElement>, key: string) {
+    if (event.button !== 0 || drag.current) return;
+    suppressClick.current = false;
+    const { pointerId, clientX: x, clientY: y } = event;
+    event.currentTarget.setPointerCapture?.(pointerId);
+    const timer = setTimeout(() => {
+      const current = drag.current;
+      if (current?.pointerId === pointerId) showSlots(current, x, y);
+    }, HOLD_DELAY);
+    drag.current = { key, pointerId, x, y, dragging: false, timer };
+  }
+
+  function update(event: PointerEvent<HTMLDivElement>) {
+    const current = drag.current;
+    if (current?.pointerId !== event.pointerId) return;
+    if (current.dragging || Math.hypot(event.clientX - current.x, event.clientY - current.y) >= DRAG_THRESHOLD) {
+      showSlots(current, event.clientX, event.clientY);
+    }
+  }
+
+  function finish(event: PointerEvent<HTMLDivElement>, drop: boolean) {
+    const current = drag.current;
+    if (current?.pointerId !== event.pointerId) return;
+    clearTimeout(current.timer);
+    drag.current = null;
+    suppressClick.current = current.dragging;
+    if (!current.dragging) return;
+    setPreview(null);
+    const destination = drop ? slotAt(event.clientX, event.clientY) : undefined;
+    if (destination !== undefined) move(current.key, destination);
+  }
+
+  return <>
+    <div ref={toolbar} className="chart-shortcuts" data-rearranging={preview ? '' : undefined}
+      style={{ '--shortcut-width': SLOT_WIDTH + 'px' } as CSSProperties}
+      onPointerMove={update} onPointerUp={event => finish(event, true)}
+      onPointerCancel={event => finish(event, false)} onLostPointerCapture={event => finish(event, false)}>
+      {preview && Array.from({ length: Math.max(0, capacity) }, (_, slot) => <span key={slot} aria-hidden="true"
+        className="chart-shortcut-slot" data-target={slot === preview.slot ? '' : undefined} style={slotStyle(slot)} />)}
+      {!preview && separators.filter(slot => slot > 0 && slot < capacity).map(slot => <span key={'sep' + slot}
+        aria-hidden="true" className="chart-shortcut-divider" style={slotStyle(slot)} />)}
+      {shortcuts.map(placed => <button key={placed.item.key} type="button" className="chart-head-button chart-shortcut"
+        style={slotStyle(placed.slot)} data-source={preview?.key === placed.item.key ? '' : undefined} data-key={placed.item.key}
+        title={placed.item.label} aria-label={placed.item.label} aria-pressed={isActive(placed.item)} draggable={false}
+        onPointerDown={event => start(event, placed.item.key)}
+        {...contextMenuHandlers(request => setMenu({ placed, anchor: request.anchor, point: request.point }))}
+        onClick={event => {
+          if (event.detail === 0 || !suppressClick.current) placed.item.activate(event.currentTarget);
+          suppressClick.current = false;
+        }}>{placed.item.icon ?? placed.item.barShort ?? placed.item.short}</button>)}
+    </div>
+    {menu && (() => {
+      const slot = menu.placed.slot;
+      const barIcon = <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12" /></svg>;
+      const trashIcon = <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M6.5 4V3h3v1M5 4l.7 9h4.6L11 4" /></svg>;
+      return <ActionMenu anchor={menu.anchor} point={menu.point} label={`Options for ${menu.placed.item.label}`}
+        onClose={() => setMenu(null)}>
+        <ToolbarMenuItem icon={barIcon} label={separators.includes(slot) ? 'Remove left bar' : 'Bar on left'}
+          run={() => toggleSeparator(slot)} close={() => setMenu(null)} />
+        <ToolbarMenuItem icon={barIcon} label={separators.includes(slot + 1) ? 'Remove right bar' : 'Bar on right'}
+          run={() => toggleSeparator(slot + 1)} close={() => setMenu(null)} />
+        <ToolbarMenuItem icon={trashIcon} label="Remove" run={() => remove(menu.placed.item.key)} close={() => setMenu(null)} />
+      </ActionMenu>;
+    })()}
+  </>;
+}
