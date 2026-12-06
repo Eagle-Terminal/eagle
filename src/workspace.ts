@@ -138,7 +138,7 @@ export type Action =
   | { type: 'rename-dashboard'; folderId: string | null; id: string; name: string }
   | { type: 'move-dashboard'; folderId: string | null; id: string; destinationId: string | null }
   | { type: 'delete-dashboard'; folderId: string | null; id: string }
-  | { type: 'update-market-data'; folderId: string | null; id: string; update: (current: MarketData) => MarketData }
+  | { type: 'update-market-data'; folderId: string | null; id: string; undoable?: boolean; update: (current: MarketData) => MarketData }
   | { type: 'set-watchlist-size'; folderId: string | null; id: string; panelId: string; part: 'table' | 'sidebar'; size: PanelSize }
   | { type: 'resize-joined-divider'; folderId: string | null; id: string; dividerId: string; position: number; delta: number }
   | { type: 'set-dashboard-panels'; folderId: string | null; id: string; panels: DashboardPanel[] };

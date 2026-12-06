@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
 import { NoteSpreadsheet } from './NoteSpreadsheet.tsx';
 import { watchLocalDate } from './marketData.ts';
@@ -32,6 +33,7 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
   const [toolsAnchor, setToolsAnchor] = useState<HTMLButtonElement>();
   const [importAnchor, setImportAnchor] = useState<HTMLButtonElement>();
   const [status, setStatus] = useState('');
+  const [openedPhoto, setOpenedPhoto] = useState<HTMLImageElement>();
   const titleRevision = useRef(0);
   const selection = useRef<Range | null>(null);
   const twoColumns = draftColumns ?? note.twoColumns ?? false;
@@ -128,10 +130,7 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
         setStatus('A nota atingiu o limite de fotos.');
         return;
       }
-      if (!element.ownerDocument.execCommand('insertImage', false, source)) {
-        setStatus('Could not insert the photo.');
-        return;
-      }
+      insertPhotoInEditor(element, source);
       saveBody(element);
     } catch {
       setStatus('Could not import the photo.');
@@ -160,7 +159,7 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
       setDraftColumns(next);
       activeSide.current = 'left';
       focusEditor();
-      if (saved) void onEdit({ twoColumns: next });
+      if (saved) void onEdit({ twoColumns: next }).finally(() => setDraftColumns(current => current === next ? undefined : current));
     } },
     new: { label: 'New', icon: '+', run: () => onNewNote?.() },
     photo: { label: 'Import photo', icon: <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -172,7 +171,16 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
   function renderEditor(side: NoteSide, label: string) {
     return <div ref={side === 'left' ? leftEditor : rightEditor} className="market-note-editor" contentEditable suppressContentEditableWarning
       role="textbox" aria-multiline="true" aria-label={label} data-placeholder="Write a note…"
-      onFocus={() => { activeSide.current = side; }} onInput={event => saveBody(event.currentTarget)} onBlur={event => {
+      onClick={event => {
+        const photo = event.target as HTMLImageElement;
+        if (photo.tagName === 'IMG') setOpenedPhoto(photo);
+      }} onKeyDown={event => {
+        const photo = event.target as HTMLImageElement;
+        if (photo.tagName === 'IMG' && (event.key === 'Enter' || event.key === ' ')) {
+          event.preventDefault();
+          setOpenedPhoto(photo);
+        }
+      }} onFocus={() => { activeSide.current = side; }} onInput={event => saveBody(event.currentTarget)} onBlur={event => {
         const range = event.currentTarget.ownerDocument.getSelection();
         selection.current = range?.rangeCount && event.currentTarget.contains(range.getRangeAt(0).commonAncestorContainer)
           ? range.getRangeAt(0).cloneRange() : null;
@@ -247,11 +255,66 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
         }} />
     </div>
     {status && <p className="empty-list" role="status">{status}</p>}
+    {openedPhoto && <NotePhotoPreview photo={openedPhoto} close={() => setOpenedPhoto(undefined)} />}
     {note.sheet ? <NoteSpreadsheet cells={note.sheet} onChange={onSheetCellChange} /> : <div className="market-note-editors" data-two-columns={twoColumns || undefined}>
       {renderEditor('left', ticker ? 'Notes for this asset' : 'Note content')}
       {twoColumns && renderEditor('right', 'Right note column')}
     </div>}
   </>;
+}
+
+
+function noteImage(image: HTMLImageElement, source: string) {
+  image.setAttribute('src', source);
+  image.alt = 'Note photo';
+  image.tabIndex = 0;
+  image.setAttribute('role', 'button');
+  image.setAttribute('aria-label', 'Open note photo');
+  return image;
+}
+
+function insertPhotoInEditor(editor: HTMLDivElement, source: string) {
+  const document = editor.ownerDocument;
+  const selection = document.getSelection();
+  const current = selection?.rangeCount ? selection.getRangeAt(0) : undefined;
+  const range = current && editor.contains(current.commonAncestorContainer) ? current : document.createRange();
+  if (range !== current) {
+    range.selectNodeContents(editor);
+    range.collapse(false);
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }
+  const image = noteImage(document.createElement('img'), source);
+  if (document.execCommand?.('insertHTML', false, image.outerHTML) &&
+      [...editor.querySelectorAll('img')].some(item => item.getAttribute('src') === source)) return;
+
+  range.deleteContents();
+  range.insertNode(image);
+  range.setStartAfter(image);
+  range.collapse(true);
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+}
+
+function NotePhotoPreview({ photo, close }: { photo: HTMLImageElement; close: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    else dialog.setAttribute('open', '');
+    return () => {
+      if (typeof dialog.close === 'function') dialog.close();
+      if (photo.isConnected) photo.focus({ preventScroll: true });
+    };
+  }, [photo]);
+
+  return createPortal(<dialog ref={ref} className="note-photo-preview" aria-label="Note photo" aria-modal="true"
+    onCancel={event => { event.preventDefault(); close(); }}
+    onClick={event => { if (event.target === event.currentTarget) close(); }}>
+    <button type="button" className="market-compact-button" aria-label="Close photo" autoFocus onClick={close}>×</button>
+    <img src={photo.src} alt={photo.alt} />
+  </dialog>, photo.ownerDocument.body);
 }
 
 function AlignmentIcon({ start }: { start: number }) {
@@ -270,7 +333,7 @@ async function preparePhoto(file: File) {
       canvas.height = Math.max(1, Math.round(bitmap.height * scale));
       context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
       const source = canvas.toDataURL('image/webp', .75);
-      if (source.length <= MAX_IMAGE_URL_LENGTH) return source;
+      if (source.length <= MAX_IMAGE_URL_LENGTH && imageSource.test(source)) return source;
       scale *= .7;
     }
     throw new Error('Foto excede o limite');
@@ -297,8 +360,7 @@ function cleanNoteHtml(html: string) {
       if (node.tagName === 'IMG') {
         const source = node.getAttribute('src');
         if (!source || source.length > MAX_IMAGE_URL_LENGTH || !imageSource.test(source)) return;
-        child.setAttribute('src', source);
-        child.setAttribute('alt', 'Foto da nota');
+        noteImage(child as HTMLImageElement, source);
       }
       if (node.tagName === 'FONT') {
         const size = node.getAttribute('size');

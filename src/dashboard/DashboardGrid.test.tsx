@@ -515,6 +515,74 @@ describe('grade do dashboard no Eagle', () => {
     assert.ok(keylessButton('Checklist', favorites));
   });
 
+
+  it('desfaz uma alteração do dashboard sem voltar de página ou consumir o atalho nos campos de texto', async () => {
+    seed();
+    const view = await render(<App />);
+    await click(byLabel('Add Apps'));
+    const grid = byLabel('Panels for Grid Test');
+    const before = panelsIn(grid).length;
+    await click(await catalogItem('Watchlist'));
+    assert.equal(panelsIn(grid).length, before + 1);
+    const undo = (target: EventTarget) => dispatch(target, new window.KeyboardEvent('keydown', {
+      key: 'z', ctrlKey: true, bubbles: true, cancelable: true,
+    }));
+    const field = document.body.appendChild(document.createElement('input'));
+    await undo(field);
+    field.remove();
+    assert.equal(panelsIn(grid).length, before + 1);
+    await undo(document.body);
+    assert.equal(panelsIn(grid).length, before);
+    await view.unmount();
+    await render(<App />);
+    assert.equal(panelsIn(byLabel('Panels for Grid Test')).length, before);
+  });
+
+  it('importa uma foto na nota de ativo e na geral e exibe a imagem ampliada', async t => {
+    seedMarkets();
+    const view = await render(<App />);
+    await click(byLabel('Open pages and dashboards'));
+    await openMarketsDashboard();
+    const grid = byLabel('Panels for Markets');
+    const notes = byLabel('Notes', grid);
+    await click(keylessButton('ORBX', byLabel('Watchlist assets', grid)));
+    const photo = 'data:image/png;base64,AAAA';
+    t.mock.method(window.HTMLCanvasElement.prototype, 'getContext', () => ({ drawImage() {} }));
+    t.mock.method(window.HTMLCanvasElement.prototype, 'toDataURL', () => photo);
+    const previous = Object.getOwnPropertyDescriptor(globalThis, 'createImageBitmap');
+    Object.defineProperty(globalThis, 'createImageBitmap', { configurable: true, value: async () => ({ width: 640, height: 480, close() {} }) });
+    async function importPhoto(label: string) {
+      await click(byLabel('Note tools', notes));
+      await click(keylessButton('Import photo', notes.querySelector('[role="menu"][aria-label="Note tools"]')!));
+      const input = notes.querySelector<HTMLInputElement>('input[type="file"]')!;
+      Object.defineProperty(input, 'files', { configurable: true, value: [new window.File(['photo'], 'photo.png', { type: 'image/png' })] });
+      await dispatch(input, new window.Event('change', { bubbles: true }));
+      const image = byLabel(label, notes).querySelector('img')!;
+      assert.equal(image.getAttribute('src'), photo);
+      await click(image);
+      const preview = byLabel('Note photo');
+      assert.equal(preview.querySelector('img')?.getAttribute('src'), photo);
+      await click(byLabel('Close photo', preview));
+      assert.equal(document.querySelector('.note-photo-preview'), null);
+    }
+    try {
+      await click(keylessButton('Current', notes));
+      await importPhoto('Notes for this asset');
+      await click(keylessButton('All', notes));
+      await createNoteItem(notes, 'New general');
+      await importPhoto('Note content');
+      await view.unmount();
+      await render(<App />);
+      const restored = byLabel('Notes', byLabel('Panels for Markets'));
+      await click(keylessButton('Current', restored));
+      assert.equal(byLabel('Notes for this asset', restored).querySelector('img')?.getAttribute('src'), photo);
+      assert.equal((localStorage.getItem(storageKey)?.match(/data:image\/png;base64,AAAA/g) ?? []).length, 2);
+    } finally {
+      if (previous) Object.defineProperty(globalThis, 'createImageBitmap', previous);
+      else Reflect.deleteProperty(globalThis, 'createImageBitmap');
+    }
+  });
+
   it('enquadra a foto e usa o recorte salvo no botão do perfil', async t => {
     seed();
     await render(<App />);

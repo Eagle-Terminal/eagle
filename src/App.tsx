@@ -20,7 +20,7 @@ import { AccountDialog, DashboardTour } from './AccountPages.tsx';
 import { SettingsPage } from './SettingsPage.tsx';
 import type { SettingsSection } from './settingsNavigation.ts';
 import type { SavePreference } from './dashboard/DashboardPreferenceMenu.tsx';
-import { useWorkspace } from './useWorkspace.ts';
+import { handleUndoShortcut, useWorkspace } from './useWorkspace.ts';
 import { allDashboards, dashboardPreferences, MARKETS_DASHBOARD_ID, visibleDashboards } from './workspace.ts';
 import type { Action } from './workspace.ts';
 
@@ -69,9 +69,15 @@ export function App() {
   return <Terminal workspace={workspace} onSignOut={() => changeSession(true)} />;
 }
 
-function Terminal({ workspace: { state, apply: applyWorkspace, warning }, onSignOut }: {
+function Terminal({ workspace: { state, apply: applyWorkspace, undo, warning }, onSignOut }: {
   workspace: ReturnType<typeof useWorkspace>; onSignOut: () => void;
 }) {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => handleUndoShortcut(event, undo);
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [undo]);
+
   const [magnifierOrigin, setMagnifierOrigin] = useState<MagnifierPoint>();
   const [fullScreen, setFullScreen] = useState(() => Boolean(document.fullscreenElement));
   const [fullScreenError, setFullScreenError] = useState(false);
@@ -252,7 +258,7 @@ function Terminal({ workspace: { state, apply: applyWorkspace, warning }, onSign
       {settings && <SettingsPage section={settings} select={showSettings} apply={apply} profile={state.profile} supportHistory={state.supportHistory}
         onStartTour={() => setAccountDialog('tour')} />}
       {appPage && <AppStudio key={appPage} page={appPage} dashboard={dashboard} apps={state.catalogApps ?? []} apply={apply} />}
-      {hasPanelGrid && <DashboardGrid key={dashboard.id} dashboard={dashboard} apply={apply}
+      {hasPanelGrid && <DashboardGrid key={dashboard.id} dashboard={dashboard} apply={apply} undo={undo}
         catalogAnchor={catalogAnchor} customApps={state.catalogApps} catalogPreferences={state.catalogPreferences} layout={layout} onPreference={savePreference}
         themeSettings={<ThemeSettings appearance={appearance} dashboardId={dashboard.id} dashboards={allItems} apply={applyWorkspace} />}
         onCatalog={setCatalogAnchor} onToggleCatalog={toggleCatalog} onOpenAppPage={page => {
