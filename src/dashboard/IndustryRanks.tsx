@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
 import { ActionMenu, contextMenuHandlers } from '../ActionMenu.tsx';
 import type { MenuAnchor } from '../ActionMenu.tsx';
 import { industryLevels, INDUSTRY_LEVELS, industryMembers, industryPeriods, INDUSTRY_PERIODS, industryRows } from './industryRanks.ts';
@@ -32,17 +33,23 @@ export function IndustryRanksToolbar({ data, settings, onSettings }: RankProps) 
   ]).size;
   const close = () => setMenu(undefined);
   const controls = [
-    { kind: 'level', text: INDUSTRY_LEVELS[settings.level] + ' (' + count + ')', label: 'Classification level' },
-    { kind: 'mode', text: modes[settings.mode], label: 'Rank mode' },
+    { kind: 'level', text: INDUSTRY_LEVELS[settings.level], label: 'Classification level' },
     { kind: 'columns', text: 'Columns', label: 'Time frame columns' },
+    { kind: 'mode', text: modes[settings.mode], label: 'Sort by' },
   ] as const;
   return <div className="industry-ranks-toolbar">
-    {controls.map(({ kind, text, label }) => <button key={kind} type="button" className="market-compact-button"
-      aria-label={label + ': ' + text} aria-haspopup="menu" aria-expanded={menu?.kind === kind}
+    {controls.map(({ kind, text, label }) => <button key={kind} type="button" className="market-compact-button" data-control={kind}
+      aria-label={label + ': ' + text + (kind === 'level' ? ' (' + count + ')' : '')} title={label}
+      aria-haspopup="menu" aria-expanded={menu?.kind === kind}
       onClick={event => menu?.kind === kind ? close() : setMenu({ kind, anchor: event.currentTarget })}>
-      {text} <span aria-hidden="true">▾</span>
+      {kind === 'columns' && <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v9h-11zM6 3.5v9m4-9v9" /></svg>}
+      <span className="industry-control-label">{text}</span>
+      {kind === 'level' && <span className="industry-level-count">({count})</span>}
+      <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg>
     </button>)}
-    {menu && <ActionMenu anchor={menu.anchor} alignEnd label="Industry Ranks options" onClose={close}>
+    {menu && <ActionMenu key={menu.kind} anchor={menu.anchor} alignEnd={menu.kind !== 'level'}
+      label={controls.find(control => control.kind === menu.kind)?.label ?? 'Industry Ranks options'}
+      dialog={menu.kind === 'columns'} onClose={close}>
       {menu.kind === 'level' && industryLevels.map(level =>
         <button type="button" key={level} role="menuitemradio" aria-checked={settings.level === level} onClick={() => {
           onSettings({ ...settings, level }); close();
@@ -51,14 +58,16 @@ export function IndustryRanksToolbar({ data, settings, onSettings }: RankProps) 
         <button type="button" key={mode} role="menuitemradio" aria-checked={settings.mode === mode} onClick={() => {
           onSettings({ ...settings, mode }); close();
         }}>{modes[mode]}</button>)}
-      {menu.kind === 'columns' && industryPeriods.map(period => {
-        const enabled = settings.columns.includes(period);
-        return <button type="button" key={period} role="menuitemcheckbox" aria-checked={enabled} onClick={() => {
-          const columns = enabled ? settings.columns.filter(value => value !== period) : [...settings.columns, period];
-          const sort = columns.includes(settings.sort) ? settings.sort : industryPeriods.find(value => columns.includes(value)) ?? settings.sort;
-          onSettings({ ...settings, columns, sort });
-        }}>{INDUSTRY_PERIODS[period]}</button>;
-      })}
+      {menu.kind === 'columns' && <div className="industry-columns-picker">
+        {industryPeriods.map(period => <label key={period}>
+          <input type="checkbox" checked={settings.columns.includes(period)} onChange={event => {
+            const columns = event.target.checked ? [...settings.columns, period] : settings.columns.filter(value => value !== period);
+            const sort = columns.includes(settings.sort) ? settings.sort : industryPeriods.find(value => columns.includes(value)) ?? settings.sort;
+            onSettings({ ...settings, columns, sort });
+          }} />
+          {INDUSTRY_PERIODS[period]}
+        </label>)}
+      </div>}
     </ActionMenu>}
   </div>;
 }
@@ -80,6 +89,11 @@ export function IndustryRanks({ data, settings, onSettings, selected, selectSymb
   update: UpdateMarket;
 }) {
   const [group, setGroup] = useState<string>();
+  const table = useRef<HTMLDivElement>(null);
+  const scrollTop = useRef(0);
+  useLayoutEffect(() => {
+    if (!group && table.current) table.current.scrollTop = scrollTop.current;
+  }, [group]);
   const { companies, history, quotes, preview } = industrySource(data);
   const rows = useMemo(() => industryRows(companies, history, settings), [companies, history, settings]);
   const columns = industryPeriods.filter(period => settings.columns.includes(period));
@@ -88,20 +102,26 @@ export function IndustryRanks({ data, settings, onSettings, selected, selectSymb
     selectSymbol={selectSymbol} update={update} onBack={() => setGroup(undefined)} />;
 
   return <section className="industry-ranks" aria-label="Industry Ranks">
-    <div className="industry-ranks-table">
+    <div className="industry-ranks-table" ref={table} style={{ '--industry-period-count': columns.length } as CSSProperties}>
       <table>
+        <colgroup><col />{columns.map(period => <col key={period} className="industry-period-column" />)}
+          <col className="industry-stocks-column" /></colgroup>
         <thead><tr>
           <th scope="col">Name</th>
           {columns.map(period => <th key={period} scope="col"
             aria-sort={settings.sort === period ? settings.mode === 'rank' ? 'ascending' : 'descending' : 'none'}>
             <button type="button" aria-label={INDUSTRY_PERIODS[period]} title={INDUSTRY_PERIODS[period]}
               onClick={() => onSettings({ ...settings, sort: period })}>
-              {period}{settings.sort === period && <span aria-hidden="true"> ▾</span>}
+              {period}{settings.sort === period && <svg viewBox="0 0 12 12" aria-hidden="true">
+                <path d="m3 4.5 3 3 3-3" /></svg>}
             </button>
           </th>)}
           <th scope="col">Stocks</th>
         </tr></thead>
-        <tbody>{rows.map(row => <tr key={row.name} onClick={() => setGroup(row.name)}>
+        <tbody>{rows.map(row => <tr key={row.name} onClick={() => {
+          scrollTop.current = table.current?.scrollTop ?? 0;
+          setGroup(row.name);
+        }}>
           <td><button type="button" title={row.name}>{row.name}</button></td>
           {columns.map(period => <td key={period}><RankValue cell={row.cells[period]} /></td>)}
           <td>{row.symbols.length}</td>
@@ -153,9 +173,13 @@ function IndustryMembers({ row, quotes, data, selected, preview, selectSymbol, u
 
   return <section className="performance-chart industry-rank-detail" aria-label={row.name}>
     <div className="industry-rank-detail-heading">
-      <button type="button" className="market-compact-button" onClick={onBack} aria-label="Back to ranks">‹</button>
-      <strong title={row.name}>{row.name}</strong><span>{row.symbols.length} {row.symbols.length === 1 ? 'stock' : 'stocks'}</span>
+      <button type="button" className="market-compact-button" onClick={onBack} aria-label="Back to ranks">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m7 4-4 4 4 4M3 8h10" /></svg>
+      </button>
+      <strong title={row.name}>{row.name}</strong>
+      <span>{row.symbols.length} {row.symbols.length === 1 ? 'stock' : 'stocks'}</span>
     </div>
+    <div className="industry-rank-member-labels" aria-hidden="true"><span>Symbol</span><span>Price % Change Today</span></div>
     <PerformanceRows rows={rows} field="PCT_D" selected={selected} selectSymbol={selectSymbol}
       actions={ticker => <button type="button" className="market-compact-button market-plus industry-member-actions"
         aria-label={'Actions for ' + ticker} aria-haspopup="menu" aria-expanded={menu?.ticker === ticker} data-flag={data.flags?.[ticker]}
