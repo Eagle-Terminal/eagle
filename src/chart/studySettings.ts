@@ -50,7 +50,7 @@ export function defaultRs(): RsSettings {
 }
 
 const flag = (value: boolean) => typeof value === 'boolean';
-const color = (value: string) => typeof value === 'string' && /^#[\da-f]{6}$/i.test(value);
+const color = (value: string) => typeof value === 'string' && /^#[\da-f]{6}([\da-f]{2})?$/i.test(value);
 
 function validLine(value: AverageLine) {
   return !!value && Number.isSafeInteger(value.period) && value.period > 0 && MA_TYPES.includes(value.type) &&

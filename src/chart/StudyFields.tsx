@@ -1,3 +1,4 @@
+import { ColorField } from './ColorPicker.tsx';
 import type { StudyField } from './technicalCatalog.ts';
 import { useState } from 'react';
 import { kmaLines, MA_SOURCES, MA_TYPES, RS_BENCHMARKS, RS_PERIODS } from './studySettings.ts';
@@ -104,7 +105,7 @@ export function StudySettingField({ field, value, change }: {
       input = <input type="checkbox" checked={resolved === true} onChange={event => change(event.target.checked)} />;
       break;
     case 'color':
-      input = <input type="color" value={String(resolved)} onChange={event => change(event.target.value)} />;
+      input = <ColorField label={field.label} value={String(resolved)} change={change} />;
       break;
     case 'select':
       input = <select value={String(resolved)} onChange={event => change(event.target.value)}>

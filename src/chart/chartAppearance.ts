@@ -200,7 +200,7 @@ export function validAdvancedAppearance(value?: AdvancedAppearance) {
     if (!field) return false;
     switch (field.type) {
       case 'checkbox': return typeof val === 'boolean';
-      case 'color': return typeof val === 'string' && /^#[\da-f]{6}$/i.test(val);
+      case 'color': return typeof val === 'string' && /^#[\da-f]{6}([\da-f]{2})?$/i.test(val);
       case 'select': return typeof val === 'string' && field.options.includes(val);
       case 'number': return typeof val === 'number' && Number.isInteger(val) && val >= field.min && val <= field.max;
     }

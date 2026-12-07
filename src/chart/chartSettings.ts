@@ -129,7 +129,7 @@ export function indicatorLabel(indicator: Indicator) {
     `${indicator.kind.toUpperCase()} ${indicator.period}`);
 }
 
-const color = (value: string) => typeof value === 'string' && /^#[\da-f]{6}$/i.test(value);
+const color = (value: string) => typeof value === 'string' && /^#[\da-f]{6}([\da-f]{2})?$/i.test(value);
 const flag = (value: boolean) => typeof value === 'boolean';
 
 function validIndicatorOutput(value?: IndicatorOutput) {

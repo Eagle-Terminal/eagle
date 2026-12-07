@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import { PinIcon } from '../dashboard/MarketFlags.tsx';
 import { ActionMenu } from '../ActionMenu.tsx';
 import { StudySettingField } from './StudyFields.tsx';
+import { ColorField } from './ColorPicker.tsx';
 import { DEFAULT_DATA_BAR } from './chartDataBar.ts';
 import { DataBarSettings } from './DataBarSettings.tsx';
 import { SYNC_FIELDS } from './chartSync.ts';
@@ -257,7 +258,7 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
   const AFTER_SYNC = ['Watermark', 'Indicator legend', 'OHLC legend'];
   const gridMode = options.gridMode ?? (appearance.grid ? 'grid' : 'none');
   const colorField = (key: 'up' | 'down', label: string) => <label key={key} className="chart-field">{label}
-    <input type="color" value={appearance[key]} onChange={event => setAppearance(key, event.target.value)} /></label>;
+    <ColorField label={label} value={appearance[key]} change={value => setAppearance(key, value)} /></label>;
   // Controles que nao moram em `advanced` e entram na secao a que pertencem no Lab.
   function sectionExtras(title: string): ReactNode[] {
     const extras: ReactNode[] = [];
@@ -266,11 +267,9 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
       if (matches('Down color', 'Chart')) extras.push(colorField('down', 'Down color'));
     }
     if (title === 'Chart styles' && matches('Background', 'Chart')) extras.push(
-      <label key="background" className="chart-field">Background<input type="color" value={appearance.background} onChange={event => {
-        const background = event.target.value;
-        change(current => ({ ...current, appearance: { ...current.appearance, background,
-          advanced: { ...current.appearance.advanced, theme: 'Custom' } } }));
-      }} /></label>);
+      <label key="background" className="chart-field">Background<ColorField label="Background" value={appearance.background}
+        change={background => change(current => ({ ...current, appearance: { ...current.appearance, background,
+          advanced: { ...current.appearance.advanced, theme: 'Custom' } } }))} /></label>);
     if (title === 'Scales' && matches('Price scale', 'Chart')) extras.push(
       <label key="scale" className="chart-field">Price scale
         <select value={appearance.scale} onChange={event => setAppearance('scale', event.target.value as Appearance['scale'])}>
