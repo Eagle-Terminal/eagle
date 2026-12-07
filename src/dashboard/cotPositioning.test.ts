@@ -36,3 +36,10 @@ test('keeps zero at the center and selects the nearest observed report over cale
   assert.equal(nearestCotWeek(dates, 10), 1);
   assert.equal(nearestCotWeek(dates, 16), 2);
 });
+
+test('keeps large weekly positions readable without doubling the scale at a round number', () => {
+  const report = market.reports[0];
+  const positions = { ...report.positions, noncommercial: { long: 112_000, short: 0 } };
+  assert.equal(cotScale([{ ...report, positions }]), 120_000);
+  assert.equal(cotScale([]), 2);
+});

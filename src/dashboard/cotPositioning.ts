@@ -41,10 +41,10 @@ export function cotReportRows(report: CotReport, previous?: CotReport) {
 export function cotScale(reports: readonly CotReport[]) {
   const peak = reports.reduce((max, report) =>
     Math.max(max, ...cotGroups.map(group => Math.abs(cotNet(report.positions[group])))), 0);
-  const target = Math.max(1, peak / 2);
-  const magnitude = 10 ** Math.floor(Math.log10(target));
-  const step = [1, 2, 5, 10].find(value => value * magnitude >= target) ?? 10;
-  return 2 * magnitude * step;
+  const padded = Math.max(2, peak * 1.04);
+  const magnitude = 10 ** Math.floor(Math.log10(padded));
+  const step = Math.max(2, magnitude / 5);
+  return Math.ceil(padded / step) * step;
 }
 
 export function nearestCotWeek(timestamps: readonly number[], timestamp: number) {

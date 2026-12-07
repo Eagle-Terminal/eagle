@@ -55,13 +55,23 @@ function CotHistory({ reports, preview }: { reports: CotReport[]; preview: boole
   const report = reports[index];
   const rows = cotReportRows(report, reports[index - 1]);
   const ticks = [1, .5, 0, -.5, -1].map(fraction => fraction * series.scale);
-  const axisIndices = [...new Set([0, Math.round((reports.length - 1) / 2), reports.length - 1])];
+  const last = reports.length - 1;
+  const axisIndices = Array.from({ length: Math.min(5, reports.length) }, (_, index) =>
+    reports.length === 1 ? 0 : Math.round(last * index / (Math.min(5, reports.length) - 1)));
   const inspectionX = series.x(series.dates[index]);
 
   return <section className="cot-positioning" aria-label="Weekly futures positioning">
     <div className="cot-positioning-meta">
-      <strong>Net positions</strong><span>Contracts</span>
-      {preview && <span className="cot-positioning-demo">Demo data</span>}
+      <div><strong>Net positions</strong><span>Contracts · Legacy Futures Only</span></div>
+      <div>
+        {preview && <span className="cot-positioning-demo">Demo data</span>}
+        <time dateTime={report.date}>As of {dateLabel.format(calendarUTC(report.date))}</time>
+      </div>
+    </div>
+    <div className="cot-positioning-legend" aria-label="Net positions by trader group">
+      {rows.map(row => <span key={row.group} data-group={row.group}>
+        <i aria-hidden="true" /><span>{cotGroupLabels[row.group]}</span><b>{signed.format(row.net)}</b>
+      </span>)}
     </div>
     <div className="cot-positioning-history">
       <div className="cot-positioning-axis-y" aria-hidden="true">
@@ -89,24 +99,26 @@ function CotHistory({ reports, preview }: { reports: CotReport[]; preview: boole
         {cotGroups.map((group, groupIndex) => reports.length === 1
           ? <circle key={group} data-group={group} cx={inspectionX} cy={series.y(rows[groupIndex].net)} r={3.5} />
           : <polyline key={group} data-group={group} points={series.lines[groupIndex]} />)}
-        {point !== undefined && <line className="cot-positioning-crosshair" x1={inspectionX} x2={inspectionX} y1={0} y2={chartHeight} />}
+        {point !== undefined && <>
+          <line className="cot-positioning-crosshair" x1={inspectionX} x2={inspectionX} y1={0} y2={chartHeight} />
+          {rows.map(row => <circle className="cot-positioning-point" data-group={row.group} key={row.group}
+            cx={inspectionX} cy={series.y(row.net)} r={3.5} />)}
+        </>}
       </svg>
       <div className="cot-positioning-axis-x" aria-hidden="true">
-        {axisIndices.map(dateIndex => <span key={dateIndex} style={{ left: series.x(series.dates[dateIndex]) / chartWidth * 100 + '%' }}>
+        {axisIndices.map(dateIndex => <span key={dateIndex} data-edge={dateIndex === 0 || dateIndex === last}
+          style={{ left: series.x(series.dates[dateIndex]) / chartWidth * 100 + '%' }}>
           {axisDate.format(series.dates[dateIndex])}
         </span>)}
       </div>
     </div>
     <div className="cot-positioning-report">
-      <table>
-        <caption><time dateTime={report.date}>{dateLabel.format(calendarUTC(report.date))}</time>
-          <span>Legacy Futures Only</span>
-        </caption>
+      <table aria-label={'Position details for ' + dateLabel.format(calendarUTC(report.date))}>
         <thead><tr><th scope="col">Trader group</th><th scope="col">Long</th><th scope="col">Short</th>
           <th scope="col">Net</th><th scope="col" title="Change since the previous published report">Net change</th></tr></thead>
         <tbody>
           {rows.map(row => <tr key={row.group}>
-            <th scope="row"><i data-group={row.group} aria-hidden="true" />{cotGroupLabels[row.group]}</th>
+            <th scope="row">{cotGroupLabels[row.group]}</th>
             <td>{contracts.format(row.long)}</td><td>{contracts.format(row.short)}</td>
             <td data-tone={row.net > 0 ? 'up' : row.net < 0 ? 'down' : undefined}>{signed.format(row.net)}</td>
             <td data-tone={row.change !== undefined && row.change > 0 ? 'up' : row.change !== undefined && row.change < 0 ? 'down' : undefined}>
