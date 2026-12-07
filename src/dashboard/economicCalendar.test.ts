@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { defaultEconomicSettings, economicActualTone, economicEventGroups, economicRange, stepEconomicDate, validEconomicSettings } from './economicCalendar.ts';
+import { defaultEconomicSettings, economicActualTone, economicEventGroups, economicRange, stepEconomicDate, toggleEconomicImpact, validEconomicSettings } from './economicCalendar.ts';
 import type { EconomicEvent } from './economicCalendar.ts';
 
 it('steps through months without spilling past short months and groups weeks from Monday', () => {
@@ -29,4 +29,12 @@ it('compares released values with consensus and supports lower-is-better and ung
   assert.equal(economicActualTone({ actual: 3, forecast: 2 }), 'flat');
   assert.equal(economicActualTone({ forecast: 2, betterWhen: 'higher' }), 'flat');
   assert.equal(economicActualTone({ actual: 2, forecast: 2, betterWhen: 'higher' }), 'flat');
+});
+
+it('selects one tier from All Impact, then combines tiers without leaving an empty filter', () => {
+  const high = toggleEconomicImpact(defaultEconomicSettings.impacts, 'High');
+  assert.deepEqual(high, ['High']);
+  assert.deepEqual(toggleEconomicImpact(high, 'Medium'), ['High', 'Medium']);
+  assert.deepEqual(toggleEconomicImpact(['High', 'Medium'], 'High'), ['Medium']);
+  assert.deepEqual(toggleEconomicImpact(high, 'High'), defaultEconomicSettings.impacts);
 });

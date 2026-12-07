@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react';
 import { ActionMenu } from '../ActionMenu.tsx';
 import { calendarUTC } from './calendarDates.ts';
-import { economicActualTone, economicEventGroups, economicImpacts, economicRange, economicViews, stepEconomicDate } from './economicCalendar.ts';
+import { economicActualTone, economicEventGroups, economicImpacts, economicRange, economicViews, stepEconomicDate, toggleEconomicImpact } from './economicCalendar.ts';
 import type { EconomicEvent, EconomicSettings } from './economicCalendar.ts';
 import { normalizeSearch, SearchField } from './SearchField.tsx';
 
 const shortDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const dayLabel = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 const monthLabel = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const dateWithYear = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 const timeLabel = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
 const figures = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 const regions = new Intl.DisplayNames('en', { type: 'region' });
@@ -24,7 +25,7 @@ function EconomicImpactFilter({ selected, onChange }: { selected: EconomicSettin
   const all = selected.length === economicImpacts.length;
 
   return <>
-    <button type="button" className="market-compact-button" aria-label="Filter by impact" aria-haspopup="menu" aria-expanded={!!anchor}
+    <button type="button" className="market-compact-button economic-impact-toggle" aria-label="Filter by impact" aria-haspopup="menu" aria-expanded={!!anchor}
       onClick={event => setAnchor(anchor ? undefined : event.currentTarget)}>
       {all ? 'All Impact' : economicImpacts.filter(impact => selected.includes(impact)).join(' + ')} <span aria-hidden="true">▾</span>
     </button>
@@ -32,11 +33,7 @@ function EconomicImpactFilter({ selected, onChange }: { selected: EconomicSettin
       <button type="button" role="menuitemcheckbox" aria-checked={all} tabIndex={-1}
         onClick={() => onChange([...economicImpacts])}>All Impact</button>
       {economicImpacts.map(impact => <button key={impact} type="button" role="menuitemcheckbox"
-        aria-checked={selected.includes(impact)} tabIndex={-1} onClick={() => {
-          const next = all ? [impact] : selected.includes(impact)
-            ? selected.filter(value => value !== impact) : [...selected, impact];
-          onChange(next.length ? next : [...economicImpacts]);
-        }}>
+        aria-checked={!all && selected.includes(impact)} tabIndex={-1} onClick={() => onChange(toggleEconomicImpact(selected, impact))}>
         <span className="economic-impact" data-impact={impact} aria-hidden="true">{impact[0]}</span>{impact}
       </button>)}
     </ActionMenu>}
@@ -51,7 +48,7 @@ function EconomicCountryFilter({ country, countries, onChange }: { country?: str
   const select = (code?: string) => { onChange(code); setAnchor(undefined); };
 
   return <>
-    <button type="button" className="market-compact-button" aria-label="Filter by country" aria-haspopup="menu" aria-expanded={!!anchor}
+    <button type="button" className="market-compact-button economic-country-toggle" aria-label="Filter by country" aria-haspopup="menu" aria-expanded={!!anchor}
       title={country ? regionName(country) : 'All Countries'} onClick={event => {
         setSearch('');
         setAnchor(anchor ? undefined : event.currentTarget);
@@ -63,45 +60,60 @@ function EconomicCountryFilter({ country, countries, onChange }: { country?: str
         <SearchField placeholder="Search" label="Search countries" value={search} onChange={setSearch} />
       </div>}>
       <button type="button" role="menuitemradio" aria-checked={!country} tabIndex={-1} onClick={() => select()}>All Countries</button>
-      {matches.map(code => <button key={code} type="button" role="menuitemradio" aria-checked={country === code} tabIndex={-1}
-        onClick={() => select(code)}><CountryFlag code={code} />{regionName(code)} <span className="economic-country-code">{code}</span></button>)}
+      {matches.map(code => <button key={code} type="button" className="economic-country-option" role="menuitemradio"
+        aria-checked={country === code} tabIndex={-1} onClick={() => select(code)}>
+        <CountryFlag code={code} /><span className="economic-country-name">{regionName(code)}</span><span className="economic-country-code">{code}</span>
+      </button>)}
       {!matches.length && <p className="empty-list">No countries found.</p>}
     </ActionMenu>}
   </>;
 }
 
-export function EconomicCalendar({ events, today, settings, onSettings }: {
+export function EconomicCalendarControls({ events, today, settings, onSettings }: {
   events: readonly EconomicEvent[]; today: string;
   settings: EconomicSettings; onSettings: (settings: EconomicSettings) => void;
 }) {
   const date = settings.date ?? today;
-  const displayed = useMemo(() => economicEventGroups(events, date, settings), [events, date, settings]);
   const countries = useMemo(() => [...new Set(events.map(event => event.country))]
     .sort((a, b) => regionName(a).localeCompare(regionName(b))), [events]);
   const range = economicRange(date, settings.view);
-  const dateText = settings.view === 'Day' ? dayLabel.format(calendarUTC(date))
-    : settings.view === 'Month' ? monthLabel.format(calendarUTC(date))
-    : shortDate.format(calendarUTC(range.start)) + ' – ' + shortDate.format(calendarUTC(range.end));
+  const rangeStart = calendarUTC(range.start);
+  const rangeEnd = calendarUTC(range.end);
+  const crossYear = range.start.slice(0, 4) !== range.end.slice(0, 4);
+  const includeYear = crossYear || range.start.slice(0, 4) !== today.slice(0, 4);
+  const dateText = settings.view === 'Day'
+    ? (includeYear ? dateWithYear : dayLabel).format(rangeStart)
+    : settings.view === 'Month' ? monthLabel.format(rangeStart)
+    : crossYear ? shortDate.format(rangeStart) + ' – ' + dateWithYear.format(rangeEnd)
+    : (includeYear ? dateWithYear : shortDate).formatRange(rangeStart, rangeEnd);
 
   function step(amount: number) {
     const next = stepEconomicDate(date, settings.view, amount);
     onSettings({ ...settings, date: next === today ? undefined : next });
   }
 
-  return <section className="economic-calendar" aria-label="Economic Calendar">
-    <div className="economic-toolbar">
-      <div className="economic-date-step" role="group" aria-label="Economic calendar date">
-        <button type="button" className="market-compact-button" aria-label={`Previous ${settings.view.toLowerCase()}`} onClick={() => step(-1)}>‹</button>
-        <span>{dateText}</span>
-        <button type="button" className="market-compact-button" aria-label={`Next ${settings.view.toLowerCase()}`} onClick={() => step(1)}>›</button>
-      </div>
-      <div role="group" aria-label="Economic calendar period">
-        {economicViews.map(view => <button key={view} type="button" className="market-compact-button"
-          aria-pressed={settings.view === view} onClick={() => onSettings({ ...settings, view })}>{view}</button>)}
-      </div>
-      <EconomicImpactFilter selected={settings.impacts} onChange={impacts => onSettings({ ...settings, impacts })} />
-      <EconomicCountryFilter country={settings.country} countries={countries} onChange={country => onSettings({ ...settings, country })} />
+  return <div className="economic-toolbar">
+    <div className="economic-date-step" role="group" aria-label="Economic calendar date">
+      <button type="button" className="market-compact-button" aria-label={`Previous ${settings.view.toLowerCase()}`} onClick={() => step(-1)}>‹</button>
+      <span title={dateText}>{dateText}</span>
+      <button type="button" className="market-compact-button" aria-label={`Next ${settings.view.toLowerCase()}`} onClick={() => step(1)}>›</button>
     </div>
+    <div role="group" aria-label="Economic calendar period">
+      {economicViews.map(view => <button key={view} type="button" className="market-compact-button"
+        aria-pressed={settings.view === view} onClick={() => onSettings({ ...settings, view })}>{view}</button>)}
+    </div>
+    <EconomicImpactFilter selected={settings.impacts} onChange={impacts => onSettings({ ...settings, impacts })} />
+    <EconomicCountryFilter country={settings.country} countries={countries} onChange={country => onSettings({ ...settings, country })} />
+  </div>;
+}
+
+export function EconomicCalendar({ events, today, settings }: {
+  events: readonly EconomicEvent[]; today: string; settings: EconomicSettings;
+}) {
+  const date = settings.date ?? today;
+  const displayed = useMemo(() => economicEventGroups(events, date, settings), [events, date, settings]);
+
+  return <section className="economic-calendar" aria-label="Economic Calendar">
     <div className="economic-scroll" key={date + settings.view}>
       <table className="economic-table" aria-label="Economic events">
         <thead><tr><th scope="col">Time (Local)</th><th scope="col">Event</th><th scope="col">Actual</th><th scope="col">Forecast</th><th scope="col">Previous</th></tr></thead>

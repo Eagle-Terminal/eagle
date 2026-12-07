@@ -15,8 +15,9 @@ import { ChartComparison } from './MarketChart.tsx';
 import { BubbleChart } from './BubbleChart.tsx';
 import { MarketBreadth } from './MarketBreadth.tsx';
 import { EarningsCalendar } from './EarningsCalendar.tsx';
-import { EconomicCalendar } from './EconomicCalendar.tsx';
+import { EconomicCalendar, EconomicCalendarControls } from './EconomicCalendar.tsx';
 import { defaultEconomicSettings } from './economicCalendar.ts';
+import type { EconomicSettings } from './economicCalendar.ts';
 import { previewEconomicEvents } from './economicCalendarPreview.ts';
 import { defaultEarningsSettings } from './earningsCalendar.ts';
 import { previewEarnings } from './earningsCalendarPreview.ts';
@@ -219,6 +220,9 @@ export function DashboardGrid({ dashboard, apply, undo, catalogAnchor, onCatalog
           const themeTracker = panel.kind === 'theme-tracker' ? panel.themeTracker ?? defaultThemeTracker : undefined;
           const setThemeTracker = (themeTracker: ThemeTrackerSettings) =>
             save(panels.map(item => item.id === panel.id ? { ...item, themeTracker } : item));
+          const economic = panel.kind === 'economic-calendar' ? panel.economicCalendar ?? defaultEconomicSettings : undefined;
+          const setEconomic = (economicCalendar: EconomicSettings) =>
+            save(panels.map(item => item.id === panel.id ? { ...item, economicCalendar } : item));
           const sidebarSize = panel.watchlistSidebarSize ?? size;
           const setWatchlistSize = (part: 'table' | 'sidebar', size: PanelSize) => void apply({
             type: 'set-watchlist-size', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, part, size,
@@ -246,7 +250,8 @@ export function DashboardGrid({ dashboard, apply, undo, catalogAnchor, onCatalog
                 : marketStage ? <StageClassification settings={marketStage} onSettings={setMarketStage} />
                 : themeTracker ? <ThemeTrackerPeriods period={themeTracker.period} onPeriod={period => {
                   if (period !== themeTracker.period) setThemeTracker({ ...themeTracker, period });
-                }} /> : undefined}
+                }} /> : economic ? <EconomicCalendarControls events={economicEvents} today={calendarToday}
+                  settings={economic} onSettings={setEconomic} /> : undefined}
               settingsAction={extremes ? <label className="market-extremes-view-setting">View
                 <select aria-label="View" value={extremes.view} onChange={event => {
                   setExtremes({ ...extremes, view: event.currentTarget.value === 'chart' ? 'chart' : 'list' });
@@ -279,9 +284,7 @@ export function DashboardGrid({ dashboard, apply, undo, catalogAnchor, onCatalog
                   settings={marketStage} onSettings={setMarketStage} />
                 : themeTracker ? <ThemeTracker builtIn={PREVIEW_THEME_BASKETS} quotes={PREVIEW_THEME_QUOTES}
                   data={market} settings={themeTracker} selected={symbol} selectSymbol={selectSymbol} />
-                : panel.kind === 'economic-calendar' ? <EconomicCalendar events={economicEvents} today={calendarToday}
-                  settings={panel.economicCalendar ?? defaultEconomicSettings}
-                  onSettings={economicCalendar => save(panels.map(item => item.id === panel.id ? { ...item, economicCalendar } : item))} />
+                : economic ? <EconomicCalendar events={economicEvents} today={calendarToday} settings={economic} />
                 : panel.kind === 'earnings-calendar' ? <EarningsCalendar events={earningsEvents} today={calendarToday}
                   settings={panel.earningsCalendar ?? defaultEarningsSettings}
                   onSettings={earningsCalendar => save(panels.map(item => item.id === panel.id ? { ...item, earningsCalendar } : item))}

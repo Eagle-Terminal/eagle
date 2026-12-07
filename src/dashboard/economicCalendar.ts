@@ -30,6 +30,12 @@ export function validEconomicSettings(settings: EconomicSettings) {
     new Set(settings.impacts).size === settings.impacts.length;
 }
 
+export function toggleEconomicImpact(selected: EconomicSettings['impacts'], impact: EconomicImpact) {
+  if (selected.length === economicImpacts.length) return [impact];
+  const next = economicImpacts.filter(value => value === impact ? !selected.includes(value) : selected.includes(value));
+  return next.length ? next : [...economicImpacts];
+}
+
 export function stepEconomicDate(date: string, view: EconomicView, step: number) {
   if (view !== 'Month') return shiftCalendarDays(date, step * (view === 'Week' ? 7 : 1));
   const next = calendarUTC(date);
