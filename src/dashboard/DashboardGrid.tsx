@@ -278,9 +278,10 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, ca
                 }} /> : economic ? <EconomicCalendarControls events={economicEvents} today={calendarToday}
                   settings={economic} onSettings={setEconomic} /> : positionSize ? <PositionSizeLink data={market}
                   selected={symbol} settings={positionSize} onSettings={setPositionSize} />
-                : reports && (selectedReports.length > 0 || activeReportPicker && !activeReportPicker.point) ? <button type="button" className="market-compact-button reports-select"
+                : reports && (selectedReports.length > 0 || activeReportPicker && !activeReportPicker.point) ? <button type="button" className="market-compact-button reports-select reports-count"
                   aria-haspopup="dialog" aria-expanded={!!activeReportPicker} onClick={event => openReportPicker(event.currentTarget)}>
-                  {selectedReports.length} Selected <span aria-hidden="true">▾</span>
+                  {selectedReports.length} Selected
+                  <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg>
                 </button> : undefined}
               settingsAction={extremes ? <label className="market-extremes-view-setting">View
                 <select aria-label="View" value={extremes.view} onChange={event => {

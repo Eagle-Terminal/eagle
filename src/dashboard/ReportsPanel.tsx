@@ -6,6 +6,8 @@ import { reportResults } from './reports.ts';
 import type { ReportScreen } from './reports.ts';
 import { normalizeSearch, SearchField } from './SearchField.tsx';
 
+const countFormat = new Intl.NumberFormat('en-US');
+
 export function ReportsPanel({ data, selected, expanded, onChoose }: {
   data: MarketData;
   selected: ReportScreen[];
@@ -14,9 +16,12 @@ export function ReportsPanel({ data, selected, expanded, onChoose }: {
 }) {
   const rows = useMemo(() => reportResults(data, selected), [data, selected]);
   if (!rows.length) return <div className="reports-empty">
-    <strong>Monitor Your Screeners</strong>
+    <svg className="reports-empty-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M4 20h16M6 17v-4h3v4m2 0V9h3v8m2 0V5h3v12" />
+    </svg>
+    <h3>Monitor Your Screeners</h3>
     <p>Track the result counts of your saved scans in one place.</p>
-    <button type="button" className="market-compact-button reports-select" aria-haspopup="dialog" aria-expanded={expanded}
+    <button type="button" className="market-compact-button reports-select reports-start" aria-haspopup="dialog" aria-expanded={expanded}
       onClick={event => onChoose(event.currentTarget)}>Add Your First Screener</button>
   </div>;
 
@@ -24,7 +29,7 @@ export function ReportsPanel({ data, selected, expanded, onChoose }: {
     <table aria-label="Screener results">
       <thead><tr><th scope="col">Name</th><th scope="col">Results</th></tr></thead>
       <tbody>{rows.map(row => <tr key={watchSourceKey(row)}>
-        <td title={row.name}>{row.name}</td><td>{row.count}</td>
+        <td title={row.name}>{row.name}</td><td>{countFormat.format(row.count)}</td>
       </tr>)}</tbody>
     </table>
   </div>;
@@ -45,7 +50,7 @@ export function ReportsPicker({ anchor, point, screens, selected, onChange, onCl
   const source = ({ kind, id }: ReportScreen): WatchSource => ({ kind, id });
 
   return <ActionMenu anchor={anchor} point={point} alignEnd={!point} dialog label="Choose Screeners" maxHeight={300} onClose={onClose}
-    pinnedHeader={<div className="reports-picker-header">
+    pinnedHeader={<div className="picker-header reports-picker-header">
       <SearchField label="Search screeners" placeholder="Search" value={query} onChange={setQuery} />
     </div>}>
     <div className="reports-picker">

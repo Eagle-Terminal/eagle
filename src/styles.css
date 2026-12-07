@@ -1472,28 +1472,59 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-note-row[data-divider-after] { border-bottom-color: var(--gold); }
 
 .reports-select.market-compact-button {
-  width: auto; height: 18px; padding: 0 5px; color: var(--gold); white-space: nowrap;
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px; width: auto;
+  padding-inline: 5px; color: var(--gold); white-space: nowrap; font-size: 11px;
 }
+.reports-count.market-compact-button {
+  height: 17px; padding-inline: 6px; border-color: transparent; background: var(--gold-dim);
+  font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.reports-count.market-compact-button[aria-expanded='true'] { border-color: var(--gold); }
+.reports-count svg {
+  width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.5;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.reports-count[aria-expanded='true'] svg { rotate: 180deg; }
 .reports-empty {
-  height: 100%; padding: 8px; display: flex; flex-direction: column; justify-content: center;
-  align-items: center; gap: 6px; overflow: auto; text-align: center; font-size: 11px;
+  box-sizing: border-box; height: 100%; padding: 8px; overflow: auto; display: flex; flex-direction: column;
+  justify-content: safe center; align-items: center; gap: 5px; text-align: center; font-size: 11px;
 }
-.reports-empty p { margin: 0; color: var(--muted); }
+.reports-empty-icon {
+  flex: none; width: 28px; height: 28px; padding: 4px; border: 1px solid var(--row-line);
+  border-radius: 3px; fill: none; stroke: var(--gold); stroke-width: 1.5; background: var(--gold-dim);
+}
+.reports-empty h3 { margin: 2px 0 0; color: var(--text-strong, #fff); font-size: 13px; font-weight: 600; }
+.reports-empty p { max-width: 34ch; margin: 0; color: var(--muted); line-height: 1.35; }
+.reports-start.market-compact-button {
+  min-height: 23px; margin-top: 3px; padding-inline: 8px; background: var(--gold-dim); font-weight: 600;
+}
 .reports-results { height: 100%; overflow: auto; font-size: 11px; }
 .reports-results table { width: 100%; table-layout: fixed; border-spacing: 0; }
 .reports-results :is(th, td) {
-  height: 22px; padding: 0 7px; border-bottom: 1px solid var(--row-line, #242424);
+  height: 23px; padding: 0 8px; border-bottom: 1px solid var(--row-line, #242424);
   text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.reports-results th { position: sticky; top: 0; background: var(--surface-raised, #111); color: var(--muted); font-weight: 500; }
-.reports-results :is(th, td):last-child { width: 64px; text-align: center; font-variant-numeric: tabular-nums; }
-.reports-picker-header { padding: 4px; background: var(--surface-raised, #111); }
-.reports-picker-header .search-row input { min-width: 0; width: 100%; }
-.reports-picker label {
-  display: flex; align-items: center; gap: 6px; min-height: 23px; padding: 2px 6px; border-bottom: 1px solid var(--row-line, #242424);
+.reports-results th {
+  position: sticky; top: 0; background: var(--surface-raised, #111); color: var(--muted); font-weight: 600;
 }
-.reports-picker label:hover { background: var(--surface-raised, #111); color: var(--gold); }
+.reports-results tbody tr:nth-child(even) { background: var(--surface-panel, #090909); }
+.reports-results tbody tr:hover { background: var(--gold-dim); }
+.reports-results :is(th, td):last-child {
+  width: clamp(58px, 22%, 100px); border-inline-start: 1px solid var(--row-line, #242424);
+  text-align: right; font-variant-numeric: tabular-nums;
+}
+.reports-results td:last-child { color: var(--text-strong, #fff); font-weight: 600; }
+.action-menu:has(> .reports-picker-header) { width: 238px; }
+.reports-picker-header { padding: 5px 0; border-bottom: 1px solid var(--row-line, #242424); background: var(--surface-raised, #111); }
+.reports-picker label {
+  display: flex; align-items: center; gap: 7px; min-height: 24px; padding: 2px 7px; border-bottom: 1px solid var(--row-line, #242424);
+}
+.reports-picker label:is(:hover, :focus-within, :has(input:checked)) { background: var(--gold-dim); color: var(--gold); }
 .reports-picker label input { flex: none; margin: 0; accent-color: var(--gold); }
 .reports-picker label span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.reports-picker-actions { display: flex; position: sticky; bottom: 0; border-top: 1px solid var(--row-line, #242424); background: var(--surface-raised, #111); }
+.reports-picker-actions {
+  display: flex; position: sticky; bottom: 0; border-top: 1px solid var(--row-line, #242424);
+  background: var(--surface-raised, #111);
+}
 .reports-picker-actions button { flex: 1; min-width: 0; justify-content: center; white-space: nowrap; }
+.reports-picker-actions button + button { border-inline-start: 1px solid var(--row-line, #242424); color: var(--gold); }
