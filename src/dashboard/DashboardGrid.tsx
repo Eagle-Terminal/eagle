@@ -14,6 +14,9 @@ import { MetricsPanel } from './MetricsPanel.tsx';
 import { ChartComparison } from './MarketChart.tsx';
 import { BubbleChart } from './BubbleChart.tsx';
 import { MarketBreadth } from './MarketBreadth.tsx';
+import { EarningsCalendar } from './EarningsCalendar.tsx';
+import { defaultEarningsSettings } from './earningsCalendar.ts';
+import { previewEarnings } from './earningsCalendarPreview.ts';
 import { ThemeTracker, ThemeTrackerPeriods, ThemeTrackerSettingsPanel } from './ThemeTracker.tsx';
 import { defaultThemeTracker } from './themeTracker.ts';
 import type { ThemeTrackerSettings } from './themeTracker.ts';
@@ -75,6 +78,8 @@ export function DashboardGrid({ dashboard, apply, undo, catalogAnchor, onCatalog
     type: 'update-market-data', folderId: dashboard.folderId, id: dashboard.id, ...options,
     update: current => recordWatchlistHistory(update(withPreviewData(current)), watchLocalDate()),
   }), [apply, dashboard.folderId, dashboard.id]);
+  const earningsToday = watchLocalDate();
+  const earningsEvents = useMemo(() => previewEarnings(earningsToday), [earningsToday]);
   const selectSymbol = (symbol: string) => void updateMarket(current => current.symbol === symbol ? current : { ...current, symbol }, { undoable: false });
   const [insertion, setInsertion] = useState<DashboardPanel>();
   const [separatorMenu, setSeparatorMenu] = useState<{ id: string; anchor: HTMLButtonElement }>();
@@ -270,6 +275,10 @@ export function DashboardGrid({ dashboard, apply, undo, catalogAnchor, onCatalog
                   settings={marketStage} onSettings={setMarketStage} />
                 : themeTracker ? <ThemeTracker builtIn={PREVIEW_THEME_BASKETS} quotes={PREVIEW_THEME_QUOTES}
                   data={market} settings={themeTracker} selected={symbol} selectSymbol={selectSymbol} />
+                : panel.kind === 'earnings-calendar' ? <EarningsCalendar events={earningsEvents} today={earningsToday}
+                  settings={panel.earningsCalendar ?? defaultEarningsSettings}
+                  onSettings={earningsCalendar => save(panels.map(item => item.id === panel.id ? { ...item, earningsCalendar } : item))}
+                  selected={symbol} selectSymbol={selectSymbol} update={updateMarket} />
                 : panel.kind === 'market-breadth' ? <MarketBreadth bars={PREVIEW_BREADTH_BARS} stageBars={PREVIEW_STAGE_BARS} />
                 : panel.kind === 'chart' ? <div className="market-chart-content">
                   <p className="grid-panel-placeholder">{symbol ? `${symbol} · Chart coming soon` : content}</p>
