@@ -160,6 +160,12 @@ export const PREVIEW_DAILY_BARS: DailyMarketHistory = Object.fromEntries(
     return { date, high: close * 1.01, low: close * .99, close, volume: volume + session % 17 * 18_000 };
   })]));
 
+export const PREVIEW_VISUALIZATION_METRICS: NonNullable<MarketData['watchMetrics']> = Object.fromEntries(
+  Object.entries(PREVIEW_BUBBLE_METRICS).map(([ticker, metrics]) => {
+    const volume = PREVIEW_DAILY_BARS[ticker]?.at(-1)?.volume;
+    return [ticker, typeof volume === 'number' ? { ...metrics, VOLUME: volume } : metrics];
+  }));
+
 const stagePreviewGroups = [
   ['MAT', 'Materials', 'Materials', 'Chemicals', 'Specialty Chemicals'],
   ['REA', 'Real Estate', 'Equity Real Estate Investment Trusts (REITs)', 'Industrial REITs', 'Industrial REITs'],

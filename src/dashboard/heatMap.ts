@@ -1,13 +1,12 @@
 import { bubbleMetrics } from './bubbleChart.ts';
 import type { MarketData } from './marketData.ts';
+import { validChartSettings } from './chartTemplates.ts';
+import type { ChartSettings } from './chartTemplates.ts';
 
 export const HEAT_FIELDS = { ...bubbleMetrics, VOLUME: 'Volume' } as const;
 export type HeatField = keyof typeof HEAT_FIELDS;
 export type HeatMapView = { source: string; color: HeatField; size: HeatField };
-export type HeatMapTemplate = { name: string; view: HeatMapView };
-export type HeatMapSettings = { view: HeatMapView; templates?: HeatMapTemplate[]; active?: string };
-
-export const MAX_HEAT_TEMPLATES = 30;
+export type HeatMapSettings = ChartSettings<HeatMapView>;
 
 export function isHeatField(value: string): value is HeatField {
   return Object.hasOwn(HEAT_FIELDS, value);
@@ -18,13 +17,7 @@ function validView(view: HeatMapView) {
 }
 
 export function validHeatMap(settings: HeatMapSettings) {
-  if (!settings || !validView(settings.view)) return false;
-  const { active, templates } = settings;
-  return (templates === undefined || Array.isArray(templates) && templates.length <= MAX_HEAT_TEMPLATES &&
-    templates.every(template => template && typeof template.name === 'string' && !!template.name.trim() &&
-      template.name.length <= 60 && validView(template.view)) &&
-    new Set(templates.map(template => template.name.toLowerCase())).size === templates.length) &&
-    (active === undefined || templates?.some(template => template.name === active));
+  return validChartSettings(settings, validView);
 }
 
 type Weighted = { weight: number };
