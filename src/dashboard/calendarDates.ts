@@ -13,3 +13,18 @@ export function shiftCalendarDays(date: string, days: number) {
 export function calendarWeekStart(date: string) {
   return shiftCalendarDays(date, -((calendarUTC(date).getUTCDay() + 6) % 7));
 }
+
+export function isWeekday(date: string) {
+  const day = calendarUTC(date).getUTCDay();
+  return day >= 1 && day <= 5;
+}
+
+const easternCalendar = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
+});
+
+export function easternCalendarDate(now = new Date()) {
+  const values = easternCalendar.formatToParts(now);
+  const read = (part: 'year' | 'month' | 'day') => values.find(item => item.type === part)?.value ?? '';
+  return [read('year'), read('month'), read('day')].join('-');
+}

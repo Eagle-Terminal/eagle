@@ -1,3 +1,5 @@
+import { validAnalystRatingDays } from './analystRatings.ts';
+import type { AnalystRatingDay } from './analystRatings.ts';
 import { validTopMoverDays } from './topMovers.ts';
 import type { TopMoverDay } from './topMovers.ts';
 import { validIndustryRankHistory } from './industryRanks.ts';
@@ -119,6 +121,7 @@ export type MarketData = MarketHistory & MetricsPreferences & {
   companies?: Record<string, CompanyData>;
   industryRankHistory?: IndustryRankHistory;
   topMoverDays?: TopMoverDay[];
+  analystRatingDays?: AnalystRatingDay[];
   folders: WatchFolder[];
   lists: WatchList[];
   notes: Record<string, string>;
@@ -270,7 +273,7 @@ function validCompanyData(company: CompanyData) {
 
 export function validMarketData(value: unknown): value is MarketData {
   if (!value || typeof value !== 'object') return false;
-  const { folders, lists, columnTemplates, themeWatchlists, companies, industryRankHistory, topMoverDays, customWatchMetrics, watchMetrics, notes, noteBook, favoriteNoteTools, metricsProfiles, activeMetricsProfile, metricsCompanyProfile, listId, symbol, screener, flags, pinnedWatchSymbols, hasWatchlistPages, hasUniverseDefaults, hasEmptyMarketDefaults, treeCollapsed, treeOnRight, treeResizable, treeWidth, searchAllAssets, watchDate } = value as MarketData;
+  const { folders, lists, columnTemplates, themeWatchlists, companies, industryRankHistory, topMoverDays, analystRatingDays, customWatchMetrics, watchMetrics, notes, noteBook, favoriteNoteTools, metricsProfiles, activeMetricsProfile, metricsCompanyProfile, listId, symbol, screener, flags, pinnedWatchSymbols, hasWatchlistPages, hasUniverseDefaults, hasEmptyMarketDefaults, treeCollapsed, treeOnRight, treeResizable, treeWidth, searchAllAssets, watchDate } = value as MarketData;
   const validItem = (item: WatchFolder | WatchList) => item && typeof item.id === 'string' && item.id.length > 0 &&
     typeof item.name === 'string' && item.name.trim().length > 0 && item.name.length <= 80;
   if (!Array.isArray(folders) || !folders.every(folder =>
@@ -303,6 +306,7 @@ export function validMarketData(value: unknown): value is MarketData {
       columnTemplates.every(template => template && typeof template.name === 'string' && !!template.name.trim() &&
         template.name.length <= 80 && (template.favorite === undefined || typeof template.favorite === 'boolean') && validColumns(template.columns)) &&
       new Set(columnTemplates.map(template => template.name.toLowerCase())).size === columnTemplates.length) &&
+    (analystRatingDays === undefined || validAnalystRatingDays(analystRatingDays)) &&
     (topMoverDays === undefined || validTopMoverDays(topMoverDays)) &&
     (industryRankHistory === undefined || validIndustryRankHistory(industryRankHistory)) &&
     (companies === undefined || companies && typeof companies === 'object' && !Array.isArray(companies) &&

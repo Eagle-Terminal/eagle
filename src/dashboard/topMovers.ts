@@ -1,3 +1,4 @@
+export { easternCalendarDate as easternMoverDate } from './calendarDates.ts';
 import { calendarUTC, shiftCalendarDays, validCalendarDate } from './calendarDates.ts';
 
 export const moverSessions = ['Pre', 'Regular', 'Post'] as const;
@@ -42,16 +43,6 @@ export function validTopMoverDays(days: TopMoverDay[]) {
     Object.entries(day.sessions).every(([session, quotes]) => moverSessions.some(value => value === session) &&
       Array.isArray(quotes) && quotes.every(validQuote) && new Set(quotes.map(quote => quote.symbol)).size === quotes.length)) &&
     new Set(days.map(day => day.date)).size === days.length;
-}
-
-const easternCalendar = new Intl.DateTimeFormat('en-US', {
-  timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
-});
-
-export function easternMoverDate(now = new Date()) {
-  const values = easternCalendar.formatToParts(now);
-  const read = (part: 'year' | 'month' | 'day') => values.find(item => item.type === part)?.value ?? '';
-  return [read('year'), read('month'), read('day')].join('-');
 }
 
 export function moverDates(days: readonly string[], today: string, selected?: string) {

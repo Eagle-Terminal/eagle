@@ -12,6 +12,9 @@ import { PREVIEW_DAILY_BARS, PREVIEW_BREADTH_BARS, PREVIEW_EXTREME_COMPANIES, PR
 import type { UpdateMarket, WatchSource } from './marketData.ts';
 import { MetricsPanel } from './MetricsPanel.tsx';
 import { ChartComparison } from './MarketChart.tsx';
+import { AnalystRatings, AnalystRatingsToolbar } from './AnalystRatings.tsx';
+import { defaultAnalystRatings } from './analystRatings.ts';
+import type { AnalystRatingsSettings } from './analystRatings.ts';
 import { TopMovers, TopMoversToolbar } from './TopMovers.tsx';
 import { defaultTopMovers } from './topMovers.ts';
 import type { TopMoversSettings } from './topMovers.ts';
@@ -274,6 +277,9 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
           const positionList = panel.kind === 'open-positions' ? panel.openPositions ?? defaultOpenPositions : undefined;
           const setPositionList = (openPositions: OpenPositionsSettings) =>
             save(panels.map(item => item.id === panel.id ? { ...item, openPositions } : item));
+          const analystRatings = panel.kind === 'upgrades-downgrades' ? panel.analystRatings ?? defaultAnalystRatings : undefined;
+          const setAnalystRatings = (analystRatings: AnalystRatingsSettings) =>
+            save(panels.map(item => item.id === panel.id ? { ...item, analystRatings } : item));
           const topMovers = panel.kind === 'top-movers' ? panel.topMovers ?? defaultTopMovers : undefined;
           const setTopMovers = (topMovers: TopMoversSettings) =>
             save(panels.map(item => item.id === panel.id ? { ...item, topMovers } : item));
@@ -318,6 +324,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 }} /> : economic ? <EconomicCalendarControls events={economicEvents} today={calendarToday}
                   settings={economic} onSettings={setEconomic} /> : positionSize ? <PositionSizeLink data={market}
                   selected={symbol} settings={positionSize} onSettings={setPositionSize} />
+                : analystRatings ? <AnalystRatingsToolbar data={market} settings={analystRatings} onSettings={setAnalystRatings} />
                 : topMovers ? <TopMoversToolbar data={market} settings={topMovers} onSettings={setTopMovers} />
                 : positionList ? <AddOpenPosition initialTicker={symbol ?? undefined} apply={apply} />
                 : industryRanks ? <IndustryRanksToolbar data={market} settings={industryRanks} onSettings={setIndustryRanks} />
@@ -357,6 +364,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : panel.kind === 'watchlist' ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={market} symbol={symbol} selectSymbol={selectSymbol} update={updateMarket} />
                 : panel.kind === 'bubble-chart' ? <BubbleChart data={market} symbol={symbol} selectSymbol={selectSymbol} settings={panel.bubbleChart}
                   onSettings={bubbleChart => save(panels.map(item => item.id === panel.id ? { ...item, bubbleChart } : item))} />
+                : analystRatings ? <AnalystRatings data={market} settings={analystRatings} onSettings={setAnalystRatings}
+                  selected={symbol} selectSymbol={selectSymbol} update={updateMarket} apply={apply} />
                 : topMovers ? <TopMovers data={market} settings={topMovers} onSettings={setTopMovers}
                   selected={symbol} selectSymbol={selectSymbol} update={updateMarket} apply={apply} />
                 : positionList ? <OpenPositions positions={openPositions} selected={symbol} selectSymbol={selectSymbol}
