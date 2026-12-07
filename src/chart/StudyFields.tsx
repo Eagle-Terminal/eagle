@@ -110,9 +110,9 @@ export function Switch({ label, on, change }: { label: string; on: boolean; chan
     onClick={() => change(!on)}>{on ? 'On' : 'Off'}</button>;
 }
 
-export function StudySettingField({ field, value, change, before, after }: {
+export function StudySettingField({ field, value, change, before, after, target }: {
   field: StudyField; value?: string | number | boolean; change: (value: string | number | boolean) => void;
-  before?: ReactNode; after?: ReactNode;
+  before?: ReactNode; after?: ReactNode; target?: boolean;
 }) {
   const resolved = value ?? field.initial;
   let input;
@@ -155,7 +155,7 @@ export function StudySettingField({ field, value, change, before, after }: {
       break;
   }
   // A unidade fica no proprio nome do campo, nao ao lado do controle.
-  return <label className="chart-field">{field.label}
+  return <label className="chart-field" data-setting-key={field.key} data-target={target || undefined}>{field.label}
     <span className="chart-field-value">{before}{input}{after}</span>
   </label>;
 }

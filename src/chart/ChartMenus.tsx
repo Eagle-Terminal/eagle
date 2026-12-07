@@ -2,7 +2,7 @@ import { isIntraday, parseTimeframe, timeframeInfo } from './timeframes.ts';
 import type { Timeframe } from './timeframes.ts';
 import { appearanceGroupApply, appearanceGroupTypes, CHART_APPEARANCE_GROUPS, defaultDataBox, resetAppearanceTab, resolveDataBox, watermarkPlacements } from './chartAppearance.ts';
 import type { ApplySection } from './chartAppearance.ts';
-import { Fragment, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { PinIcon } from '../dashboard/MarketFlags.tsx';
 import { ActionMenu } from '../ActionMenu.tsx';
@@ -238,6 +238,7 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
   const [query, setQuery] = useState('');
   const [reset, setReset] = useState(false);
   const [closed, setClosed] = useState<string[]>([]);
+  const [target, setTarget] = useState<string | null>(null);
   const appearance = settings.appearance;
   const options = appearance.advanced ?? {};
   const dataBox = resolveDataBox(appearance.dataBox);
@@ -257,6 +258,24 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
   }
   const check = (key: 'showLegend', label: string) =>
     <label key={key} className="chart-field">{label}<input type="checkbox" checked={appearance[key]} onChange={event => setAppearance(key, event.target.checked)} /></label>;
+  // A busca mostra uma lista de "campo . secao" e pula ate ele, como no Lab.
+  const results = !looking ? [] : CHART_APPEARANCE_GROUPS.flatMap(group => {
+    const only = appearanceGroupTypes(group);
+    if (only && !only.includes(settings.type)) return [];
+    return group.fields.filter(field => `${group.title} ${field.label}`.toLowerCase().includes(looking))
+      .map(field => ({ key: field.key, label: field.label, section: group.title, tab: group.tab }));
+  });
+  function goTo(result: { key: string; section: string; tab: typeof tab }) {
+    setTab(result.tab);
+    setQuery('');
+    setClosed(current => current.filter(title => title !== result.section));
+    setTarget(result.key);
+  }
+  useEffect(() => {
+    if (!target) return;
+    const row = document.querySelector(`[data-setting-key="${target}"]`);
+    row?.scrollIntoView({ block: 'center' });
+  }, [target]);
   // A ordem do corpo segue o Lab: Data Box logo depois de Display/Events, Sync (Layout) antes da marca d'agua.
   const AFTER_DATA_BOX = ['Localization', 'Watermark', 'Indicator legend', 'OHLC legend'];
   const AFTER_SYNC = ['Watermark', 'Indicator legend', 'OHLC legend'];
@@ -337,6 +356,26 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
       </FieldMenu></span>
     </label>;
   }
+  // Symbol numa linha so, como no Lab: Name, Value e Line, mais a cor, a largura e o estilo da linha.
+  const SYMBOL_ROW = ['symbolName', 'symbolValue', 'symbolLine', 'customSymbolColor', 'symbolColor', 'symbolWidth', 'symbolStyle'];
+  function symbolRow() {
+    const parts = [['symbolName', 'Name'], ['symbolValue', 'Value'], ['symbolLine', 'Line']] as const;
+    const chosen = parts.filter(([key]) => options[key] === true).map(([, label]) => label);
+    const summary = chosen.length === parts.length ? 'All' : chosen.length ? chosen.join(', ') : 'None';
+    const setKey = (key: string, value: boolean | string | number) => change(current => ({ ...current, appearance: {
+      ...current.appearance, advanced: { ...current.appearance.advanced, [key]: value } } }));
+    return <label className="chart-field" key="symbol">Symbol
+      <span className="chart-field-value"><FieldMenu label="Symbol" summary={summary} height={230}>
+        {parts.map(([key, label]) => <span className="chart-field" key={key}>{label}
+          <Switch label={`Symbol ${label}`} on={options[key] === true} change={next => setKey(key, next)} /></span>)}
+        {SYMBOL_ROW.slice(3).map(key => {
+          const field = everyField.find(item => item.key === key);
+          return field && <StudySettingField key={key} field={field} value={options[key] ?? field.initial}
+            change={value => setKey(key, value)} />;
+        })}
+      </FieldMenu></span>
+    </label>;
+  }
   function renderGroups(pick: (title: string) => boolean) {
     return CHART_APPEARANCE_GROUPS.filter(group => (looking || group.tab === tab) && pick(group.title)).map(group => {
       const only = appearanceGroupTypes(group);
@@ -349,6 +388,7 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
         // Na busca cada campo volta a ter a sua linha, para nada ficar escondido dentro de outra.
         if (!looking && (merged.has(field.key) || field.key === 'gridColor' && gridMode === 'calendar')) return false;
         if (!looking && EVENT_ROW.includes(field.key)) return field.key === EVENT_ROW[0];
+        if (!looking && SYMBOL_ROW.includes(field.key)) return field.key === SYMBOL_ROW[0];
         return !looking || `${group.title} ${field.label}`.toLowerCase().includes(looking);
       });
       const extras = sectionExtras(group.title);
@@ -375,7 +415,9 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
             ['dataOpen', 'dataHigh', 'dataLow', 'dataClose'].includes(field.key) ? appearance.showOhlc :
             field.key === 'dataVolume' ? appearance.showVolume : undefined;
           if (!looking && field.key === EVENT_ROW[0]) return eventsRow();
+          if (!looking && field.key === SYMBOL_ROW[0]) return symbolRow();
           const row = <StudySettingField key={field.key} field={field} value={options[field.key] ?? fallback}
+            target={target === field.key}
             before={!looking && field.key.startsWith('calendar') ? companions(field.key) : undefined}
             after={looking || field.key.startsWith('calendar') ? undefined : companions(field.key)}
             change={value => change(current => ({ ...current, appearance: { ...current.appearance,
@@ -391,10 +433,8 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
   const dataBoxSection = matches('Data box', 'Display') && <section aria-label="Data box fields">
     <h3>Data Box</h3>
     {dataBox.map(({ field, show }, index) => <div className="chart-data-box-field" key={field}>
-      <label><input type="checkbox" checked={show} onChange={event => {
-        const checked = event.target.checked;
-        setAppearance('dataBox', dataBox.map(item => item.field === field ? { field, show: checked } : item));
-      }} />{field}</label>
+      <label><Switch label={field} on={show} change={checked =>
+        setAppearance('dataBox', dataBox.map(item => item.field === field ? { field, show: checked } : item))} />{field}</label>
       {([-1, 1] as const).map(direction => <button key={direction} type="button" disabled={!dataBox[index + direction]}
         aria-label={`Move ${field} ${direction === -1 ? 'up' : 'down'}`} onClick={() => {
           const next = [...dataBox];
@@ -429,11 +469,17 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
         update={patch => change(current => ({ ...current, appearance: {
           ...current.appearance, dataBar: patch(current.appearance.dataBar ?? DEFAULT_DATA_BAR),
         } }))} />}
-      {renderGroups(title => !AFTER_DATA_BOX.includes(title))}
-      {dataBoxSection}
-      {renderGroups(title => title === 'Localization')}
-      {syncSection}
-      {renderGroups(title => AFTER_SYNC.includes(title))}
+      {looking ? <div className="chart-settings-results">
+        {results.map(result => <button key={result.section + result.key} type="button"
+          onClick={() => goTo(result)}>{result.label} · {result.section}</button>)}
+        {!results.length && <p className="chart-menu-empty">No results found</p>}
+      </div> : <>
+        {renderGroups(title => !AFTER_DATA_BOX.includes(title))}
+        {dataBoxSection}
+        {renderGroups(title => title === 'Localization')}
+        {syncSection}
+        {renderGroups(title => AFTER_SYNC.includes(title))}
+      </>}
       {tab !== 'Data Bar' && !looking && applyToDashboard && <button type="button"
         title="Apply every setting of this chart to all charts on this dashboard."
         onClick={() => applyToDashboard()}>Apply All</button>}

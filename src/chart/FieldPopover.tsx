@@ -38,8 +38,8 @@ export function useFieldPopover(width: number, height: number) {
 }
 
 /** Lista de interruptores que uma linha do Settings abre, como o Events do Lab. */
-export function FieldMenu({ label, summary, children }: { label: string; summary: string; children: ReactNode }) {
-  const { place, open, box, toggle } = useFieldPopover(170, 150);
+export function FieldMenu({ label, summary, height = 150, children }: { label: string; summary: string; height?: number; children: ReactNode }) {
+  const { place, open, box, toggle } = useFieldPopover(170, height);
   return <span className="chart-field-menu" ref={box}>
     <button type="button" className="chart-field-pick" aria-label={label} aria-expanded={open} onClick={toggle}>{summary}</button>
     {place && <span className="chart-field-pop" style={place} role="group" aria-label={`${label} options`}>{children}</span>}

@@ -41,12 +41,12 @@ export const watermarkPlacements = {
 // `apply` marca a secao que o botao de copiar leva para os outros graficos do dashboard.
 export const CHART_APPEARANCE_GROUPS = [
   { title: 'Candle styling', tab: 'Chart', apply: 'styling', types: ['candlestick', 'hollowCandles', 'heikinAshi'], fields: [
-    flag('previousClose', 'Color by previous close', false), flag('body', 'Body', true), flag('border', 'Borders', true), flag('wick', 'Wicks', true),
+    flag('previousClose', 'Color bars based on previous close', false), flag('body', 'Body', true), flag('border', 'Borders', true), flag('wick', 'Wick', true),
     color('borderUp', 'Up border', '#86edaa'), color('borderDown', 'Down border', '#ff989c'),
     color('wickUp', 'Up wick', '#86edaa'), color('wickDown', 'Down wick', '#ff989c'),
   ]},
   { title: 'Bar styling', tab: 'Chart', apply: 'styling', types: ['classicHlc', 'ohlc', 'hlc'], fields: [
-    flag('previousClose', 'Color by previous close', false), select('barThickness', 'Bar thickness', 'Regular', BAR_THICKNESS),
+    flag('previousClose', 'Color bars based on previous close', false), select('barThickness', 'Bar thickness', 'Regular', BAR_THICKNESS),
     color('barUp', 'Bars', '#86edaa'), color('barDown', 'Down bar color', '#ff989c'),
   ]},
   { title: 'Line styling', tab: 'Chart', apply: 'styling', types: ['line'], fields: [
@@ -78,51 +78,51 @@ export const CHART_APPEARANCE_GROUPS = [
     color('baselineBottomFill', 'Bottom fill', '#ff989c'), color('baselineBottomLine', 'Bottom line', '#ff989c'),
   ]},
   { title: 'Columns styling', tab: 'Chart', apply: 'styling', types: ['columns'], fields: [
-    select('columnSource', 'Price source', 'Close', PRICE_SOURCES), flag('previousClose', 'Color by previous close', false),
+    select('columnSource', 'Price source', 'Close', PRICE_SOURCES), flag('previousClose', 'Color bars based on previous close', false),
     color('columnUp', 'Columns', '#86edaa'), color('columnDown', 'Down color', '#ff989c'),
   ]},
   { title: 'Chart styles', tab: 'Chart', apply: 'chartStyles', fields: [
-    color('measurementBackground', 'Measurement background', '#333333'), color('measurementText', 'Measurement text', '#eaeaea'),
-    select('gridMode', 'Grid lines', 'grid', ['grid', 'vertical', 'horizontal', 'calendar', 'none']),
-    color('gridColor', 'Grid color', '#222222'),
-    select('horizontalStyle', 'Horizontal lines', 'dotted', lineStyles), select('verticalStyle', 'Vertical lines', 'dotted', lineStyles),
-    select('calendarStyle', 'Calendar line style', 'default', ['default', ...lineStyles]),
-    color('calendarVerticalColor', 'Calendar vertical color', '#676767'), number('calendarVerticalOpacity', 'Calendar vertical lines', 50, 0, 100),
-    color('calendarHorizontalColor', 'Calendar horizontal color', '#676767'), number('calendarHorizontalOpacity', 'Calendar horizontal lines', 40, 0, 100),
-    color('calendarQuarterColor', 'Calendar quarter color', '#676767'), number('calendarQuarterOpacity', 'Calendar quarter lines', 65, 0, 100),
+    color('measurementBackground', 'Measurement Tool Background', '#333333'), color('measurementText', 'Measurement Tool Text', '#eaeaea'),
+    select('gridMode', 'Grid Lines', 'grid', ['grid', 'vertical', 'horizontal', 'calendar', 'none']),
+    color('gridColor', 'Grid Lines color', '#222222'),
+    select('horizontalStyle', 'Horizontal Lines', 'dotted', lineStyles), select('verticalStyle', 'Vertical Lines', 'dotted', lineStyles),
+    select('calendarStyle', 'Calendar Line Style', 'default', ['default', ...lineStyles]),
+    color('calendarVerticalColor', 'Calendar vertical color', '#676767'), number('calendarVerticalOpacity', 'Vertical Lines', 50, 0, 100),
+    color('calendarHorizontalColor', 'Calendar horizontal color', '#676767'), number('calendarHorizontalOpacity', 'Horizontal Lines', 40, 0, 100),
+    color('calendarQuarterColor', 'Calendar quarter color', '#676767'), number('calendarQuarterOpacity', 'Quarter Lines', 65, 0, 100),
     select('crosshairMode', 'Crosshair', 'normal', ['normal', 'magnet', 'magnetOhlc', 'hidden']),
-    select('crosshairStyle', 'Crosshair style', 'solid', lineStyles), color('crosshairColor', 'Crosshair color', '#a2a2a2'),
+    select('crosshairStyle', 'Crosshair Style', 'solid', lineStyles), color('crosshairColor', 'Crosshair color', '#a2a2a2'),
     flag('sessionBreaks', 'Session breaks', false),
   ]},
   { title: 'Scales', tab: 'Chart', apply: 'scales', fields: [
-    number('scaleFont', 'Scale font size', 11, 10, 14), color('scaleColor', 'Scale text', '#a2a2a2'),
+    select('scaleFont', 'Font Size', '11', ['10', '11', '12', '13', '14']), color('scaleColor', 'Font color', '#a2a2a2'),
     flag('symbolName', 'Symbol name on scale', false), flag('symbolValue', 'Last price label', false), flag('symbolLine', 'Last price line', false),
     select('indicatorLabels', 'Indicator labels', 'value', ['none', 'name', 'value', 'both']),
-    flag('allowOverlap', 'Allow overlapping labels', false), flag('countdown', 'Countdown to bar close', false),
-    flag('keepOffset', 'Keep candle offset on symbol change', false),
-    flag('customSymbolColor', 'Use custom price line color', false), color('symbolColor', 'Last price color', '#858585'),
-    number('symbolWidth', 'Price line width', 1, 1, 4), select('symbolStyle', 'Price line style', 'dotted', lineStyles),
+    flag('allowOverlap', 'Overlapping labels', false), flag('countdown', 'Countdown', false),
+    flag('keepOffset', 'Keep Candle Offset on Symbol Change', false),
+    flag('customSymbolColor', 'Use custom price line color', false), color('symbolColor', 'Symbol line color', '#858585'),
+    number('symbolWidth', 'Symbol line width', 1, 1, 4), select('symbolStyle', 'Symbol line style', 'dotted', lineStyles),
   ]},
   { title: 'Margins', tab: 'Chart', apply: 'margins', fields: [
-    number('topMargin', 'Top margin (%)', 14, 0, 80), number('bottomMargin', 'Bottom margin (%)', 10, 0, 80),
-    number('rightMargin', 'Right margin (bars)', 3, 0, 100),
+    number('topMargin', 'Top (%)', 14, 0, 80), number('bottomMargin', 'Bottom (%)', 10, 0, 80),
+    number('rightMargin', 'Right (bars)', 3, 0, 100),
   ]},
   { title: 'Extended hours', tab: 'Chart', apply: 'extended', fields: [
-    select('session', 'Intraday session', 'Regular', ['Regular', 'Extended']),
-    flag('shadeExtended', 'Shade extended hours', true),
-    color('preMarket', 'Pre-market color', '#495e85'), color('postMarket', 'Post-market color', '#896144'),
-    select('extendedLabels', 'Pre/post price labels', 'Off', ['Off', 'Value', 'Value and line']),
+    select('session', 'Session', 'Regular', ['Regular', 'Extended']),
+    flag('shadeExtended', 'Pre/post market hours background', true),
+    color('preMarket', 'Pre market color', '#495e85'), color('postMarket', 'Post market color', '#896144'),
+    select('extendedLabels', 'Pre/post market', 'Off', ['Off', 'Value', 'Value and line']),
   ]},
   { title: 'Display', tab: 'Display', apply: 'display', fields: [
     select('theme', 'Theme', 'Eagle Dark', ['Eagle Dark', 'Light', 'Custom']),
     // Os cinco eventos aparecem numa linha so, "Events", que abre o menu com eles, como no Lab.
     flag('eventEarnings', 'Earnings', false), flag('eventDividends', 'Dividends', false), flag('eventSplits', 'Splits', false),
     flag('eventCatalysts', 'Catalysts', false), flag('eventEpsDue', 'EPS Due', false),
-    select('displaySize', 'Display size', 'M', ['S', 'M', 'L', 'XL']),
+    select('displaySize', 'Size', 'M', ['S', 'M', 'L', 'XL']),
     flag('dataBox', 'Hover data box', false),
   ]},
   { title: 'Localization', tab: 'Display', apply: 'localization', fields: [
-    select('timezone', 'Time zone (intraday)', DEFAULT_CHART_TIMEZONE, timezoneOptions),
+    select('timezone', 'Timezone', DEFAULT_CHART_TIMEZONE, timezoneOptions),
     select('hourFormat', 'Hour format', '12h', ['Auto', '12h', '24h']),
   ]},
   // Os nomes e a ordem sao os do Lab; Placement entra antes de Alignment, no Settings.
@@ -201,7 +201,8 @@ export function validAdvancedAppearance(value?: AdvancedAppearance) {
     switch (field.type) {
       case 'checkbox': return typeof val === 'boolean';
       case 'color': return typeof val === 'string' && /^#[\da-f]{6}([\da-f]{2})?$/i.test(val);
-      case 'select': return typeof val === 'string' && field.options.includes(val);
+      // Numero tambem serve: o Font Size ja foi campo numerico, e o que esta salvo tem de continuar valendo.
+      case 'select': return field.options.includes(String(val));
       case 'number': return typeof val === 'number' && Number.isInteger(val) && val >= field.min && val <= field.max;
     }
   });
