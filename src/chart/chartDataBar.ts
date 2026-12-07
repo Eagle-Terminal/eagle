@@ -23,7 +23,7 @@ export const DEFAULT_DATA_BAR: ChartDataBar = { show: true, selected: [] };
 export const MAX_DATA_RULES = 3;
 
 const isRecord = (value: unknown) => !!value && typeof value === 'object' && !Array.isArray(value);
-const validColor = (value: unknown) => value === undefined || typeof value === 'string' && /^#[\da-f]{6}$/i.test(value);
+const validColor = (value: unknown) => value === undefined || typeof value === 'string' && /^#[\da-f]{6}([\da-f]{2})?$/i.test(value);
 export function validChartDataBar(value?: ChartDataBar) {
   return value === undefined || isRecord(value) && typeof value.show === 'boolean' &&
     Array.isArray(value.selected) && value.selected.every(point => dataPoints.includes(point)) &&

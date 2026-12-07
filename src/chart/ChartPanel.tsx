@@ -26,6 +26,10 @@ import { ChartView } from './engine/react/ChartView.tsx';
 import { barsForTimeframe, demoBars, displayChartTime, extendedSessionBands } from './demoBars.ts';
 import { isIntraday, parseTimeframe, timeframeCount, timeframeInfo } from './timeframes.ts';
 import { engineSeriesType, isBarChart, isCandleChart, priceData } from './priceSeries.ts';
+import { chartCountdown } from './chartCountdown.ts';
+import { eventMarkers, shownEventKinds, watermarkLines } from './chartInfo.ts';
+import type { ChartCompany, ChartEvent } from './chartInfo.ts';
+import type { ApplySection } from './chartAppearance.ts';
 import { kmaSeries, updateRsSeries } from './studies.ts';
 import type { RsSeries } from './studies.ts';
 import { seriesOverlayHasLayer, technicalDefinition } from './technicalCatalog.ts';
@@ -72,7 +76,7 @@ type ChartSeries = {
   technical: Map<string, { pane: Pane; lines: Map<string, Series>; readout?: StudyReadout }>;
 };
 
-function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: ReturnType<typeof demoBars>, daily: ReturnType<typeof demoBars>, symbol: string, scaleZoom = 1) {
+function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: ReturnType<typeof demoBars>, daily: ReturnType<typeof demoBars>, symbol: string, scaleZoom = 1, company?: ChartCompany, events?: ChartEvent[]) {
   const view = useRef<ChartSeries | null>(null);
   const { appearance, type, indicators, timeframe } = settings;
   const advanced = appearance.advanced;
@@ -81,8 +85,22 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
   const usesBarColors = barType || type === 'columns';
   const upColor = String((usesBarColors ? advanced?.barUp : undefined) ?? appearance.up);
   const downColor = String((usesBarColors ? advanced?.barDown : undefined) ?? appearance.down);
-  const prices = useMemo(() => priceData(type, bars, upColor, downColor, advanced?.previousClose !== false),
-    [type, bars, upColor, downColor, advanced?.previousClose]);
+  const priceSource = String((type === 'columns' ? advanced?.columnSource : advanced?.priceSource) ?? 'Close');
+  // As colunas pintam cada barra no dado, então a cor do estilo de Columns entra aqui também.
+  const columnUp = type === 'columns' ? String(advanced?.columnUp ?? upColor) : upColor;
+  const columnDown = type === 'columns' ? String(advanced?.columnDown ?? downColor) : downColor;
+  const prices = useMemo(() => priceData(type, bars, columnUp, columnDown, advanced?.previousClose !== false, priceSource),
+    [type, bars, columnUp, columnDown, advanced?.previousClose, priceSource]);
+  // Contagem regressiva do fechamento da barra, atualizada a cada segundo enquanto estiver ligada.
+  const countdownOn = advanced?.countdown === true;
+  const [countdown, setCountdown] = useState<string | null>(null);
+  useEffect(() => {
+    if (!countdownOn) return setCountdown(null);
+    const tick = () => setCountdown(chartCountdown(timeframe, bars, Date.now() / 1000));
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [countdownOn, timeframe, bars]);
   const [studySeries, setStudySeries] = useState(new Map<string, StudySeries>());
   const lastData = useRef<{ bars: typeof bars; daily: typeof daily } | null>(null);
 
@@ -141,15 +159,14 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
       indicatorLabels: advanced?.indicatorLabels as IndicatorLabelMode | undefined, allowOverlap: advanced?.allowOverlap === true,
     });
     chart.setWatermark(advanced?.watermark ? {
-      lines: [{ text: [advanced.watermarkSymbol !== false ? (symbol === 'DEMO' ? 'Simulated data' : symbol) : '',
-        advanced.watermarkTimeframe ? timeframe : ''].filter(Boolean).join(' · '), weight: 600, size: Number(advanced.watermarkSize ?? 26) }],
+      lines: watermarkLines(advanced, symbol ?? '', timeframe, company),
       color: String(advanced.watermarkColor ?? '#858585'), alignment: (advanced.watermarkAlign ?? 'center') as 'left' | 'center' | 'right',
       x: Number(advanced.watermarkX ?? 50), y: Number(advanced.watermarkY ?? 38),
     } : null);
     const pane = view.current?.pane;
     pane?.setMode(appearance.scale);
     pane?.setMargins(Number(advanced?.topMargin ?? 14) / 100, Number(advanced?.bottomMargin ?? 10) / 100);
-  }, [chart, appearance.background, appearance.crosshair, appearance.grid, appearance.scale, advanced, symbol, timeframe, scaleZoom]);
+  }, [chart, appearance.background, appearance.crosshair, appearance.grid, appearance.scale, advanced, symbol, timeframe, scaleZoom, company]);
 
   useEffect(() => {
     if (!chart) return;
@@ -184,9 +201,22 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
     const priceOptions = { upColor, downColor, color: String(advanced?.priceStrokeColor ?? appearance.up),
       ...(!barType && !isCandleChart(type) && type !== 'columns' ? { lineWidth: Number(advanced?.priceStrokeWidth ?? 2),
         lineStyle: (advanced?.priceStrokeStyle ?? 'solid') as LineStyle } : {}),
-      ...(type === 'area' ? { topColor: translucency(upColor, 28), bottomColor: translucency(upColor, 2) } : {}),
-      ...(type === 'baseline' ? { baseValue: 'firstVisible' as const, topColor: translucency(upColor, 15), bottomColor: translucency(downColor, 15) } : {}),
-      ...(type === 'columns' ? { includeZero: false, opacity: 0.6 } : {}),
+      ...(type === 'line' || type === 'area' ? { smoothing: advanced?.priceSmoothing === true,
+        glowOpacity: advanced?.priceGlow === true ? Number(advanced?.priceGlowOpacity ?? 25) / 100 : 0 } : {}),
+      ...(type === 'lineMarkers' || type === 'step' ? { gradientColor: advanced?.priceColorType === 'Gradient'
+        ? String(advanced?.priceGradientColor ?? '#00bce5') : null } : {}),
+      ...(type === 'area' ? { topColor: translucency(String(advanced?.areaFillTop ?? upColor), Number(advanced?.areaOpacity ?? 28)),
+        bottomColor: translucency(String(advanced?.areaFillBottom ?? upColor), 2) } : {}),
+      ...(type === 'baseline' ? { baseValue: 'firstVisible' as const,
+        upColor: String(advanced?.baselineTopLine ?? upColor), downColor: String(advanced?.baselineBottomLine ?? downColor),
+        topColor: translucency(String(advanced?.baselineTopFill ?? upColor), 15),
+        topFillEndColor: translucency(String(advanced?.baselineTopFillEnd ?? upColor), 2),
+        bottomFillStartColor: translucency(String(advanced?.baselineBottomFillStart ?? downColor), 2),
+        bottomColor: translucency(String(advanced?.baselineBottomFill ?? downColor), 15) } : {}),
+      ...(type === 'columns' ? { includeZero: false, opacity: 0.6,
+        upColor: String(advanced?.columnUp ?? upColor), downColor: String(advanced?.columnDown ?? downColor) } : {}),
+      ...(barType ? { barThickness: advanced?.barThickness === 'Thin' ? 'thin' as const
+        : advanced?.barThickness === 'Ultra thin' ? 'ultraThin' as const : 'regular' as const } : {}),
       previousClose: advanced?.previousClose === true, bodyVisible: advanced?.body !== false,
       borderVisible: advanced?.border !== false, wickVisible: advanced?.wick !== false,
       borderUpColor: (advanced?.borderUp as string | undefined) ?? null,
@@ -207,6 +237,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
     const lines: PriceLine[] = [];
     if (bar && (advanced?.symbolValue || advanced?.symbolName)) badges.push({ price: bar.close, color,
       prefix: advanced.symbolName ? symbol : undefined, prefixOnly: !advanced.symbolValue });
+    if (bar && countdown) badges.push({ price: bar.close, color: '#1e1f23', textColor: '#d1d2d6', text: countdown, attachBelow: true });
     if (bar && advanced?.symbolLine) lines.push({ price: bar.close, color,
       style: (advanced.symbolStyle ?? 'dotted') as LineStyle, width: Number(advanced.symbolWidth ?? 1) });
     if (bar && isIntraday(timeframe) && extended && advanced?.extendedLabels && advanced.extendedLabels !== 'Off') {
@@ -220,7 +251,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
     }
     current.pane.setBadges(badges);
     current.pane.setPriceLines(lines);
-  }, [chart, bars, type, timeframe, symbol, extended, appearance.up, advanced, prices, barType, upColor, downColor]);
+  }, [chart, bars, type, timeframe, symbol, extended, appearance.up, advanced, prices, barType, upColor, downColor, countdown]);
 
   useEffect(() => {
     const current = view.current;
@@ -365,7 +396,8 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
       current.pane.setSegments([...segments, ...rendered.flatMap(output => output.segments)]);
     };
     refreshProfiles(chart.visibleRange());
-    current.price?.setMarkers(overlays.flatMap(output => output.markers));
+    current.price?.setMarkers([...eventMarkers(bars, timeframe, events, shownEventKinds(advanced)),
+      ...overlays.flatMap(output => output.markers)]);
     const coloring = overlays.flatMap(output => output.barColors ? [output.barColors] : []);
     if (current.price && (coloring.length || current.hasStudyBarColors)) {
       const data = prices.map((item, index) => ({
@@ -505,15 +537,17 @@ function ChartDataLine({ chart, bars, dailyBars, timeframe, appearance, indicato
 }
 
 export default function ChartPanel({ symbol, header, settings, library, update, updateLibrary,
-  panelId, syncGroup, syncSettings, setSync, applyToDashboard, size = 'normal', selectSymbol, searchSymbols }: {
+  panelId, syncGroup, syncSettings, setSync, applyToDashboard, size = 'normal', selectSymbol, searchSymbols, company, events }: {
   symbol: string | null; header: (controls: ChartHeaderControls) => ReactNode;
   settings: ChartSettings; library: ChartLibrary; update: (patch: (current: ChartSettings) => ChartSettings, symbol?: string) => Promise<boolean>; updateLibrary: Update<ChartLibrary>;
-  applyToDashboard?: () => void;
+  applyToDashboard?: (section?: ApplySection) => void;
   panelId: string; syncGroup: ChartSyncGroup; syncSettings?: ChartSyncSettings;
   setSync?: (key: ChartSyncKey, enabled: boolean) => void;
   size?: PanelSize;
   selectSymbol?: (symbol: string) => void;
   searchSymbols?: ChartSearchSymbol[];
+  company?: ChartCompany;
+  events?: ChartEvent[];
 }) {
   const scaleZoom = size === 'small' ? 0.85 : size === 'large' ? 1.15 : 1;
   const [chart, setChart] = useState<Chart | null>(null);
@@ -528,7 +562,7 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
   const activeSettings = { ...settings, indicators: activeIndicators };
   const extended = settings.appearance.advanced?.session === 'Extended';
   const bars = useMemo(() => barsForTimeframe(dailyBars, settings.timeframe, extended), [dailyBars, settings.timeframe, extended]);
-  const studySeries = useChartSeries(chart, activeSettings, bars, dailyBars, symbol ?? 'DEMO', scaleZoom);
+  const studySeries = useChartSeries(chart, activeSettings, bars, dailyBars, symbol ?? 'DEMO', scaleZoom, company, events);
   useEffect(() => { setRangeSelection(undefined); }, [bars]);
   useEffect(() => {
     if (!chart || !rangeSelection) return;

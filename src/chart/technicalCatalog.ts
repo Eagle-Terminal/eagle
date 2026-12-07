@@ -253,7 +253,7 @@ export function validTechnicalValues(kind: string, values: StudyValues | undefin
     switch (field.type) {
       case 'number': return typeof value === 'number' && Number.isFinite(value) && value >= field.min && value <= field.max &&
         (field.step !== 1 || Number.isInteger(value));
-      case 'color': return typeof value === 'string' && /^#[\da-f]{6}$/i.test(value);
+      case 'color': return typeof value === 'string' && /^#[\da-f]{6}([\da-f]{2})?$/i.test(value);
       case 'select': return typeof value === 'string' && field.options.includes(value);
       case 'checkbox': return typeof value === 'boolean';
       case 'datetime': return typeof value === 'string' && (value === '' || /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(value) && Number.isFinite(Date.parse(value)));

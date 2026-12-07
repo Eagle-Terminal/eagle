@@ -1,4 +1,14 @@
+import { ColorField } from './ColorPicker.tsx';
+
+// Escolhas que o Lab mostra como botoes lado a lado em vez de lista.
+const SEGMENTED = ['displaySize'];
+// Numeros que o Lab mostra como controle deslizante, com o sufixo que ele põe ao lado do valor.
+const SLIDERS: Record<string, string> = {
+  calendarVerticalOpacity: '%', calendarHorizontalOpacity: '%', calendarQuarterOpacity: '%',
+  watermarkX: '%', watermarkY: '%', watermarkSize: '',
+};
 import type { StudyField } from './technicalCatalog.ts';
+import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { kmaLines, MA_SOURCES, MA_TYPES, RS_BENCHMARKS, RS_PERIODS } from './studySettings.ts';
 import type { AverageLine, KmaSettings, RsSettings } from './studySettings.ts';
@@ -94,27 +104,48 @@ export function RsStyleFields({ settings, change }: { settings: RsSettings; chan
   </div>;
 }
 
-export function StudySettingField({ field, value, change }: {
+/** Interruptor On/Off do Lab, no lugar da caixa de selecao. */
+export function Switch({ label, on, change, disabled }: {
+  label: string; on: boolean; change: (on: boolean) => void; disabled?: boolean;
+}) {
+  return <button type="button" className="chart-switch" role="switch" aria-label={label} aria-checked={on}
+    disabled={disabled} onClick={() => change(!on)}>{on ? 'On' : 'Off'}</button>;
+}
+
+export function StudySettingField({ field, value, change, before, after, target }: {
   field: StudyField; value?: string | number | boolean; change: (value: string | number | boolean) => void;
+  before?: ReactNode; after?: ReactNode; target?: boolean;
 }) {
   const resolved = value ?? field.initial;
   let input;
   switch (field.type) {
     case 'checkbox':
-      input = <input type="checkbox" checked={resolved === true} onChange={event => change(event.target.checked)} />;
+      input = <Switch label={field.label} on={resolved === true} change={change} />;
       break;
     case 'color':
-      input = <input type="color" value={String(resolved)} onChange={event => change(event.target.value)} />;
+      input = <ColorField label={field.label} value={String(resolved)} change={change} />;
       break;
     case 'select':
-      input = <select value={String(resolved)} onChange={event => change(event.target.value)}>
-        {field.options.map(option => <option key={option}>{option}</option>)}
-      </select>;
+      // Escolhas curtas viram botoes lado a lado, como o tamanho de exibicao no Lab.
+      input = SEGMENTED.includes(field.key)
+        ? <span className="chart-segmented">{field.options.map(option => <button key={option} type="button"
+            aria-label={`${field.label}: ${option}`} aria-pressed={String(resolved) === option}
+            onClick={() => change(option)}>{option}</button>)}</span>
+        : <select aria-label={field.label} value={String(resolved)} onChange={event => change(event.target.value)}>
+            {field.options.map(option => <option key={option}>{option}</option>)}
+          </select>;
       break;
     case 'datetime':
       input = <input type="datetime-local" value={String(resolved)} onChange={event => change(event.target.value)} />;
       break;
     case 'number':
+      // Opacidade do calendario como controle deslizante, com o valor ao lado, igual ao Lab.
+      if (field.key in SLIDERS) {
+        input = <span className="chart-slider"><input type="range" aria-label={field.label} min={field.min} max={field.max}
+          step={field.step} value={Number(resolved)} onChange={event => change(event.currentTarget.valueAsNumber)} />
+          <span>{Number(resolved)}{SLIDERS[field.key]}</span></span>;
+        break;
+      }
       input = <input type="number" key={String(resolved)} min={field.min} max={field.max} step={field.step}
         defaultValue={Number(resolved)} onBlur={event => {
           const value = event.currentTarget.valueAsNumber;
@@ -125,5 +156,8 @@ export function StudySettingField({ field, value, change }: {
         }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} />;
       break;
   }
-  return <label className="chart-field">{field.label}{input}</label>;
+  // A unidade fica no proprio nome do campo, nao ao lado do controle.
+  return <label className="chart-field" data-setting-key={field.key} data-target={target || undefined}>{field.label}
+    <span className="chart-field-value">{before}{input}{after}</span>
+  </label>;
 }

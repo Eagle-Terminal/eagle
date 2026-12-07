@@ -1213,8 +1213,8 @@ describe('grade do dashboard no Eagle', () => {
     let drawer = await settings(first);
     await click(keylessButton('Data Bar', drawer));
     await enterValue(byLabel('Search data points', drawer), 'Volume');
-    const volume = [...drawer.querySelectorAll('label')].find(label => label.textContent?.trim() === 'Volume')!.querySelector('input')!;
-    const dollarVolume = [...drawer.querySelectorAll('label')].find(label => label.textContent?.trim() === 'Dollar volume')!.querySelector('input')!;
+    const volume = byLabel('Volume', drawer);
+    const dollarVolume = byLabel('Dollar volume', drawer);
     await click(volume);
     await click(dollarVolume);
     await key(byLabel('Reorder Dollar volume', drawer), 'ArrowUp');
@@ -1229,7 +1229,7 @@ describe('grade do dashboard no Eagle', () => {
     assert.equal(byLabel('Chart data bar', first).querySelector('span')?.style.color, 'rgb(255, 0, 0)');
     await click(keylessButton('Display', drawer));
     const sync = byLabel('Sync in dashboard', drawer);
-    await click(sync.querySelector('label input')!);
+    await click(sync.querySelector('label button')!);
     await key(drawer, 'Escape');
     await click(byLabel('Add', first));
     const picker = byLabel('Chart tools', first);
@@ -1237,13 +1237,19 @@ describe('grade do dashboard no Eagle', () => {
     await click(keylessButton('W', picker));
     assert.deepEqual(savedPanels()?.map(panel => panel.chartSettings?.timeframe), ['1W', '1W']);
     drawer = await settings(first);
-    await click(keylessButton('Apply appearance to all charts on this dashboard', drawer));
+    // Apply por secao, como no Lab: o botao do titulo leva so os campos daquela secao.
+    await click(byLabel('Countdown', drawer));
+    await click(byLabel('Color bars based on previous close', drawer));
+    await click(byLabel('Apply scales to all charts on this dashboard', drawer));
+    assert.equal(savedPanels()?.[1].chartSettings?.appearance.advanced?.countdown, true);
+    assert.equal(savedPanels()?.[1].chartSettings?.appearance.advanced?.previousClose, undefined);
+    await click(keylessButton('Apply All', drawer));
     assert.match(byLabel('Chart data bar', panelsIn(grid)[1]).textContent!, /^Turnover.*Volume/);
     const priceScale = [...drawer.querySelectorAll('label')].find(label => label.textContent?.startsWith('Price scale'))!.querySelector('select')!;
     priceScale.value = 'log';
     await dispatch(priceScale, new window.Event('change', { bubbles: true }));
     assert.equal(savedPanels()?.[0].chartSettings?.appearance.scale, 'log');
-    await click(keylessButton('Reset Chart to defaults', drawer));
+    await click(keylessButton('Reset Chart to Defaults', drawer));
     await click(keylessButton('Confirm reset', drawer));
     assert.equal(savedPanels()?.[0].chartSettings?.appearance.scale, 'linear');
     assert.equal(savedPanels()?.[0].chartSettings?.timeframe, '1W');

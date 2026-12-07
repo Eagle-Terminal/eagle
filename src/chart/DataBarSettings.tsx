@@ -1,3 +1,4 @@
+import { Switch } from './StudyFields.tsx';
 import { useState } from 'react';
 import { DATA_POINTS, dataPoints, MAX_DATA_RULES, ruleOperators } from './chartDataBar.ts';
 import type { ChartDataBar, DataPoint, DataPointStyle, DataRule } from './chartDataBar.ts';
@@ -34,8 +35,8 @@ export function DataBarSettings({ bar, query, update }: {
   const editRule = (id: DataPoint, index: number, patch: Partial<DataRule>) =>
     stylePoint(id, style => ({ ...style, rules: style.rules?.map((rule, i) => i === index ? { ...rule, ...patch } : rule) }));
   return <>
-    <label className="chart-field">Show Data Bar<input type="checkbox" checked={bar.show}
-      onChange={event => { const show = event.currentTarget.checked; update(current => ({ ...current, show })); }} /></label>
+    <label className="chart-field">Show Data Bar<Switch label="Show Data Bar" on={bar.show}
+      change={show => update(current => ({ ...current, show }))} /></label>
     <section aria-label="Selected data points">
       <h3>Selected data points ({bar.selected.length})</h3>
       {!bar.selected.length && <p className="chart-menu-empty">Choose daily values to show above the OHLC legend.</p>}
@@ -104,7 +105,7 @@ export function DataBarSettings({ bar, query, update }: {
           <button type="button" aria-expanded={open} onClick={() => setCategories(current => current.includes(group) ?
             current.filter(item => item !== group) : [...current, group])}>{group}</button>
           {open && items.map(id => <label key={id} className="chart-field">{DATA_POINTS[id].label}
-            <input type="checkbox" checked={bar.selected.includes(id)} onChange={() => toggle(id)} />
+            <Switch label={DATA_POINTS[id].label} on={bar.selected.includes(id)} change={() => toggle(id)} />
           </label>)}
         </div>;
       })}
