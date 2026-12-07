@@ -5,7 +5,9 @@ import { defaultAppearance, isTheme, validAppearance, validProfile, validTickerS
 import type { Appearance, Profile, Theme, TickerSettings } from './appearance.ts';
 import { isSupportChannel, validSupportHistory, validSupportMessage } from './supportHistory.ts';
 import type { SupportChannel, SupportHistory, SupportMessage } from './supportHistory.ts';
-import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, validChartLibrary, validChartSettings, withDefaultActions } from './chart/chartSettings.ts';
+import { copyAppearanceSection, DEFAULT_CHART, DEFAULT_CHART_LIBRARY, validChartLibrary, validChartSettings, withDefaultActions } from './chart/chartSettings.ts';
+import { isApplySection } from './chart/chartAppearance.ts';
+import type { ApplySection } from './chart/chartAppearance.ts';
 import type { ChartLibrary, ChartSettings } from './chart/chartSettings.ts';
 import { SYNC_FIELDS, validChartSync } from './chart/chartSync.ts';
 import type { ChartSyncKey, ChartSyncSettings } from './chart/chartSync.ts';
@@ -121,7 +123,7 @@ export type Action =
   | { type: 'copy-dashboard'; id: string; folderId: string | null; destinationId: string | null; copyId: string }
   | { type: 'update-chart-library'; update: (library: ChartLibrary) => ChartLibrary }
   | { type: 'update-chart-settings'; folderId: string | null; id: string; panelId: string; update: (settings: ChartSettings) => ChartSettings; symbol?: string }
-  | { type: 'apply-chart-appearance'; folderId: string | null; id: string; panelId: string }
+  | { type: 'apply-chart-appearance'; folderId: string | null; id: string; panelId: string; section?: ApplySection }
   | { type: 'set-chart-sync'; folderId: string | null; id: string; panelId: string; key: ChartSyncKey; enabled: boolean }
   | { type: 'add-asset-alert'; alert: AssetAlert }
   | { type: 'set-toolbar-widgets'; changes: Partial<WidgetPreferences> }
@@ -673,8 +675,15 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
         if (!panels || !panel) return state;
         const current = panel.chartSettings ?? DEFAULT_CHART;
         if (action.type === 'apply-chart-appearance') {
-          return replace({ ...dashboard, panels: panels.map(item => item === panel || item.kind !== 'chart' ? item :
-            { ...item, chartSettings: { ...item.chartSettings ?? DEFAULT_CHART, appearance: current.appearance } }) });
+          // Sem secao, copia a aparencia inteira; com secao, so os campos dela, como o Apply do Lab.
+          const section = action.section;
+          if (section !== undefined && !isApplySection(section)) return state;
+          return replace({ ...dashboard, panels: panels.map(item => {
+            if (item === panel || item.kind !== 'chart') return item;
+            const settings = item.chartSettings ?? DEFAULT_CHART;
+            const appearance = section ? copyAppearanceSection(settings.appearance, current.appearance, section) : current.appearance;
+            return { ...item, chartSettings: { ...settings, appearance } };
+          }) });
         }
         if (action.type === 'set-chart-sync') {
           if (!SYNC_FIELDS.some(([key]) => key === action.key)) return state;

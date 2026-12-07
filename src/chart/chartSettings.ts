@@ -2,10 +2,10 @@ import { validIndicatorVisibility, visibleInRange } from './indicatorVisibility.
 import type { IndicatorVisibility } from './indicatorVisibility.ts';
 import { validDrawingBook, validDrawingLibrary, validDrawingTemplates } from './drawingStorage.ts';
 import type { DrawingBook, DrawingLibrary, DrawingTemplates } from './drawingStorage.ts';
-import { validAdvancedAppearance, validDataBox } from './chartAppearance.ts';
+import { APPLY_TOP_KEYS, applySectionKeys, validAdvancedAppearance, validDataBox } from './chartAppearance.ts';
 import { validChartDataBar } from './chartDataBar.ts';
 import type { ChartDataBar } from './chartDataBar.ts';
-import type { AdvancedAppearance, DataBoxSettings } from './chartAppearance.ts';
+import type { AdvancedAppearance, ApplySection, DataBoxSettings } from './chartAppearance.ts';
 import { defaultKma, defaultRs, validKma, validRs } from './studySettings.ts';
 import type { KmaSettings, RsSettings } from './studySettings.ts';
 import { TECHNICAL_STUDIES, technicalDefinition, validTechnicalValues } from './technicalCatalog.ts';
@@ -52,6 +52,18 @@ export type Appearance = {
   showLegend: boolean; showOhlc: boolean; showVolume: boolean; advanced?: AdvancedAppearance; dataBox?: DataBoxSettings; dataBar?: ChartDataBar;
 };
 export type TemplateSettings = { type: ChartType; indicators: Indicator[]; appearance: Appearance };
+
+/** Copia so os campos de uma secao do Settings para outro grafico, como o Apply do Lab. */
+export function copyAppearanceSection(target: Appearance, source: Appearance, section: ApplySection): Appearance {
+  const advanced: AdvancedAppearance = { ...target.advanced };
+  for (const key of applySectionKeys(section)) {
+    const value = source.advanced?.[key];
+    if (value === undefined) delete advanced[key];
+    else advanced[key] = value;
+  }
+  const top = Object.fromEntries((APPLY_TOP_KEYS[section] ?? []).map(key => [key, source[key as keyof Appearance]]));
+  return { ...target, ...top, advanced: Object.keys(advanced).length ? advanced : undefined };
+}
 export type ChartSettings = TemplateSettings & {
   timeframe: Timeframe;
   drawingBook?: DrawingBook;

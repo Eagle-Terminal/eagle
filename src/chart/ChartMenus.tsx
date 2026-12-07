@@ -1,6 +1,7 @@
 import { isIntraday, parseTimeframe, timeframeInfo } from './timeframes.ts';
 import type { Timeframe } from './timeframes.ts';
-import { appearanceGroupTypes, CHART_APPEARANCE_GROUPS, defaultDataBox, resetAppearanceTab, resolveDataBox, watermarkPlacements } from './chartAppearance.ts';
+import { appearanceGroupApply, appearanceGroupTypes, CHART_APPEARANCE_GROUPS, defaultDataBox, resetAppearanceTab, resolveDataBox, watermarkPlacements } from './chartAppearance.ts';
+import type { ApplySection } from './chartAppearance.ts';
 import { Fragment, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { PinIcon } from '../dashboard/MarketFlags.tsx';
@@ -226,7 +227,7 @@ const SETTINGS_TABS = ['Chart', 'Display', 'Data Bar'] as const;
 
 export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDashboard, syncSettings, setSync }: MenuAnchor & {
   settings: ChartSettings; change: (update: (settings: ChartSettings) => ChartSettings) => void;
-  applyToDashboard?: () => void;
+  applyToDashboard?: (section?: ApplySection) => void;
   syncSettings?: ChartSyncSettings; setSync?: (key: ChartSyncKey, enabled: boolean) => void;
 }) {
   const [tab, setTab] = useState<typeof SETTINGS_TABS[number]>('Chart');
@@ -240,8 +241,8 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
   function resetTab() {
     const { grid, crosshair, up, down, scale, background, showLegend, showOhlc, showVolume } = DEFAULT_APPEARANCE;
     if (tab === 'Data Bar') return;
-    const defaults = tab === 'Chart' ? { grid, crosshair, up, down, scale } :
-      tab === 'Display' ? { background, showLegend, dataBox: undefined } : { showOhlc, showVolume };
+    const defaults = tab === 'Chart' ? { grid, crosshair, up, down, scale, background } :
+      tab === 'Display' ? { showLegend, dataBox: undefined } : { showOhlc, showVolume };
     change(current => ({ ...current, appearance: { ...current.appearance, ...defaults,
       advanced: resetAppearanceTab(current.appearance.advanced, tab) } }));
     setReset(false);
@@ -251,6 +252,103 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
   }
   const check = (key: 'showLegend', label: string) =>
     <label key={key} className="chart-field">{label}<input type="checkbox" checked={appearance[key]} onChange={event => setAppearance(key, event.target.checked)} /></label>;
+  // A ordem do corpo segue o Lab: Data Box logo depois de Display/Events, Sync (Layout) antes da marca d'agua.
+  const AFTER_DATA_BOX = ['Localization', 'Watermark', 'Indicator legend', 'OHLC legend'];
+  const AFTER_SYNC = ['Watermark', 'Indicator legend', 'OHLC legend'];
+  const gridMode = options.gridMode ?? (appearance.grid ? 'grid' : 'none');
+  const colorField = (key: 'up' | 'down', label: string) => <label key={key} className="chart-field">{label}
+    <input type="color" value={appearance[key]} onChange={event => setAppearance(key, event.target.value)} /></label>;
+  // Controles que nao moram em `advanced` e entram na secao a que pertencem no Lab.
+  function sectionExtras(title: string): ReactNode[] {
+    const extras: ReactNode[] = [];
+    if (title === 'Candle styling') {
+      if (matches('Up color', 'Chart')) extras.push(colorField('up', 'Up color'));
+      if (matches('Down color', 'Chart')) extras.push(colorField('down', 'Down color'));
+    }
+    if (title === 'Chart styles' && matches('Background', 'Chart')) extras.push(
+      <label key="background" className="chart-field">Background<input type="color" value={appearance.background} onChange={event => {
+        const background = event.target.value;
+        change(current => ({ ...current, appearance: { ...current.appearance, background,
+          advanced: { ...current.appearance.advanced, theme: 'Custom' } } }));
+      }} /></label>);
+    if (title === 'Scales' && matches('Price scale', 'Chart')) extras.push(
+      <label key="scale" className="chart-field">Price scale
+        <select value={appearance.scale} onChange={event => setAppearance('scale', event.target.value as Appearance['scale'])}>
+          <option value="linear">Linear</option><option value="log">Logarithmic</option><option value="percent">Percent</option>
+        </select></label>);
+    if (title === 'Watermark' && matches('Watermark placement', 'Display')) extras.push(
+      <label key="placement" className="chart-field">Watermark placement
+        <select value={Object.entries(watermarkPlacements).find(([, placement]) => placement.x === options.watermarkX &&
+          placement.y === options.watermarkY && placement.alignment === options.watermarkAlign)?.[0] ?? ''}
+          onChange={event => {
+            const placement = watermarkPlacements[event.currentTarget.value as keyof typeof watermarkPlacements];
+            if (placement) change(current => ({ ...current, appearance: { ...current.appearance, advanced: {
+              ...current.appearance.advanced, watermarkX: placement.x, watermarkY: placement.y, watermarkAlign: placement.alignment,
+            } } }));
+          }}>
+          <option value="" disabled>Custom position</option>
+          {Object.keys(watermarkPlacements).map(name => <option key={name}>{name}</option>)}
+        </select></label>);
+    if (title === 'Indicator legend' && matches('Indicator legend', 'Display')) extras.push(check('showLegend', 'Indicator legend'));
+    return extras;
+  }
+  function renderGroups(pick: (title: string) => boolean) {
+    return CHART_APPEARANCE_GROUPS.filter(group => (looking || group.tab === tab) && pick(group.title)).map(group => {
+      const only = appearanceGroupTypes(group);
+      if (only && !only.includes(settings.type)) return null;
+      if (group.title === 'Extended hours' && !isIntraday(settings.timeframe)) return null;
+      const fields = group.fields.filter(field => {
+        if (field.key === 'sessionBreaks' && !isIntraday(settings.timeframe)) return false;
+        if (field.key.startsWith('calendar') && gridMode !== 'calendar') return false;
+        if ((field.key === 'horizontalStyle' || field.key === 'verticalStyle') && gridMode === 'calendar') return false;
+        return !looking || `${group.title} ${field.label}`.toLowerCase().includes(looking);
+      });
+      const extras = sectionExtras(group.title);
+      if (!fields.length && !extras.length) return null;
+      const section = appearanceGroupApply(group);
+      const applyLabel = `Apply ${group.title.toLowerCase()} to all charts on this dashboard`;
+      return <section key={group.title} aria-label={group.title}>
+        <h3>{group.title}{section && applyToDashboard && <button type="button" className="chart-section-apply"
+          aria-label={applyLabel} title={applyLabel} onClick={() => applyToDashboard(section)}>⧉</button>}</h3>
+        {extras}
+        {fields.map(field => {
+          const fallback = field.key === 'barUp' || field.key === 'priceStrokeColor' ? appearance.up : field.key === 'barDown' ? appearance.down :
+            field.key === 'gridMode' && !appearance.grid ? 'none' :
+            field.key === 'crosshairMode' && !appearance.crosshair ? 'hidden' :
+            ['dataOpen', 'dataHigh', 'dataLow', 'dataClose'].includes(field.key) ? appearance.showOhlc :
+            field.key === 'dataVolume' ? appearance.showVolume : undefined;
+          return <StudySettingField key={field.key} field={field} value={options[field.key] ?? fallback}
+            change={value => change(current => ({ ...current, appearance: { ...current.appearance,
+              advanced: { ...current.appearance.advanced, [field.key]: value } } }))} />;
+        })}
+      </section>;
+    });
+  }
+  const dataBoxSection = matches('Data box', 'Display') && options.dataBox === true && <section aria-label="Data box fields">
+    <h3>Data Box</h3>
+    {dataBox.map(({ field, show }, index) => <div className="chart-data-box-field" key={field}>
+      <label><input type="checkbox" checked={show} onChange={event => {
+        const checked = event.target.checked;
+        setAppearance('dataBox', dataBox.map(item => item.field === field ? { field, show: checked } : item));
+      }} />{field}</label>
+      {([-1, 1] as const).map(direction => <button key={direction} type="button" disabled={!dataBox[index + direction]}
+        aria-label={`Move ${field} ${direction === -1 ? 'up' : 'down'}`} onClick={() => {
+          const next = [...dataBox];
+          const destination = index + direction;
+          [next[index], next[destination]] = [next[destination], next[index]];
+          setAppearance('dataBox', next);
+        }}>{direction === -1 ? '↑' : '↓'}</button>)}
+    </div>)}
+    <button type="button" onClick={() => setAppearance('dataBox', defaultDataBox())}>Restore Data Box defaults</button>
+  </section>;
+  const syncSection = setSync && <section aria-label="Sync in dashboard" hidden={!matches('Sync in dashboard', 'Display') &&
+    !SYNC_FIELDS.some(([, label]) => matches(label, 'Display'))}>
+    <h3>Sync in dashboard</h3>
+    <p className="chart-menu-empty">Charts on this dashboard already share the selected symbol.</p>
+    {SYNC_FIELDS.filter(([, label]) => matches('Sync in dashboard', 'Display') || matches(label, 'Display')).map(([key, label]) =>
+      <label className="chart-field" key={key}>{label}<input type="checkbox" checked={syncSettings?.[key] === true}
+        onChange={event => setSync(key, event.currentTarget.checked)} /></label>)}
+  </section>;
   return <ActionMenu anchor={anchor} label="Chart settings" dialog alignEnd onClose={onClose} maxHeight={460}
     pinnedHeader={<div className="chart-menu-head">
       <div className="chart-settings-search">
@@ -267,90 +365,12 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
         update={patch => change(current => ({ ...current, appearance: {
           ...current.appearance, dataBar: patch(current.appearance.dataBar ?? DEFAULT_DATA_BAR),
         } }))} />}
-      {(looking || tab === 'Chart') && <>
-        {matches('Price scale', 'Chart') && <label className="chart-field">Price scale<select value={appearance.scale} onChange={event => setAppearance('scale', event.target.value as Appearance['scale'])}>
-          <option value="linear">Linear</option><option value="log">Logarithmic</option><option value="percent">Percent</option>
-        </select></label>}
-        {isCandleChart(settings.type) &&
-          ([['up', 'Up color'], ['down', 'Down color']] as const).filter(([, label]) => matches(label, 'Chart')).map(([key, label]) =>
-          <label key={key} className="chart-field">{label}<input type="color" value={appearance[key]} onChange={event => setAppearance(key, event.target.value)} /></label>)}
-      </>}
-      {(looking || tab === 'Display') && <>
-        {matches('Background', 'Display') && <label className="chart-field">Background<input type="color" value={appearance.background} onChange={event => {
-          const background = event.target.value;
-          change(current => ({ ...current, appearance: { ...current.appearance, background,
-            advanced: { ...current.appearance.advanced, theme: 'Custom' } } }));
-        }} /></label>}
-        {matches('Indicator legend', 'Display') && check('showLegend', 'Indicator legend')}
-      </>}
-      {CHART_APPEARANCE_GROUPS.filter(group => looking || group.tab === tab).map(group => {
-        const candles = isCandleChart(settings.type);
-        const gridMode = options.gridMode ?? (appearance.grid ? 'grid' : 'none');
-        const only = appearanceGroupTypes(group);
-        if (only && !only.includes(settings.type)) return null;
-        const fields = group.fields.filter(field => {
-          if (group.title === 'Candle styling' && !candles && (!isBarChart(settings.type) && settings.type !== 'columns' || field.key !== 'previousClose')) return false;
-          if (group.title === 'Bar styling' && !isBarChart(settings.type) && settings.type !== 'columns') return false;
-          if (group.title === 'Line styling' && (candles || isBarChart(settings.type) || settings.type === 'columns')) return false;
-          if (group.title === 'Sessions' && !isIntraday(settings.timeframe)) return false;
-          if (group.title === 'Calendar grid' && gridMode !== 'calendar') return false;
-          if ((field.key === 'horizontalStyle' || field.key === 'verticalStyle') && gridMode === 'calendar') return false;
-          return !looking || `${group.title} ${field.label}`.toLowerCase().includes(looking);
-        });
-        if (!fields.length) return null;
-        return <section key={group.title} aria-label={group.title}>
-          <h3>{group.title}</h3>
-          {group.title === 'Watermark' && matches('Watermark placement', 'Display') && <label className="chart-field">Watermark placement
-            <select value={Object.entries(watermarkPlacements).find(([, placement]) => placement.x === options.watermarkX &&
-              placement.y === options.watermarkY && placement.alignment === options.watermarkAlign)?.[0] ?? ''}
-              onChange={event => {
-                const placement = watermarkPlacements[event.currentTarget.value as keyof typeof watermarkPlacements];
-                if (placement) change(current => ({ ...current, appearance: { ...current.appearance, advanced: {
-                  ...current.appearance.advanced, watermarkX: placement.x, watermarkY: placement.y, watermarkAlign: placement.alignment,
-                } } }));
-              }}>
-              <option value="" disabled>Custom position</option>
-              {Object.keys(watermarkPlacements).map(name => <option key={name}>{name}</option>)}
-            </select>
-          </label>}
-          {fields.map(field => {
-            const fallback = field.key === 'barUp' || field.key === 'priceStrokeColor' ? appearance.up : field.key === 'barDown' ? appearance.down :
-              field.key === 'gridMode' && !appearance.grid ? 'none' :
-              field.key === 'crosshairMode' && !appearance.crosshair ? 'hidden' :
-              ['dataOpen', 'dataHigh', 'dataLow', 'dataClose'].includes(field.key) ? appearance.showOhlc :
-              field.key === 'dataVolume' ? appearance.showVolume : undefined;
-            return <StudySettingField key={field.key} field={field} value={options[field.key] ?? fallback}
-              change={value => change(current => ({ ...current, appearance: { ...current.appearance,
-                advanced: { ...current.appearance.advanced, [field.key]: value } } }))} />;
-          })}
-        </section>;
-      })}
-      {matches('Data box', 'Display') && options.dataBox === true && <section aria-label="Data box fields">
-        <h3>Data Box</h3>
-        {dataBox.map(({ field, show }, index) => <div className="chart-data-box-field" key={field}>
-          <label><input type="checkbox" checked={show} onChange={event => {
-            const checked = event.target.checked;
-            setAppearance('dataBox', dataBox.map(item => item.field === field ? { field, show: checked } : item));
-          }} />{field}</label>
-          {([-1, 1] as const).map(direction => <button key={direction} type="button" disabled={!dataBox[index + direction]}
-            aria-label={`Move ${field} ${direction === -1 ? 'up' : 'down'}`} onClick={() => {
-              const next = [...dataBox];
-              const destination = index + direction;
-              [next[index], next[destination]] = [next[destination], next[index]];
-              setAppearance('dataBox', next);
-            }}>{direction === -1 ? '↑' : '↓'}</button>)}
-        </div>)}
-        <button type="button" onClick={() => setAppearance('dataBox', defaultDataBox())}>Restore Data Box defaults</button>
-      </section>}
-      {setSync && <section aria-label="Sync in dashboard" hidden={!matches('Sync in dashboard', 'Display') &&
-        !SYNC_FIELDS.some(([, label]) => matches(label, 'Display'))}>
-        <h3>Sync in dashboard</h3>
-        <p className="chart-menu-empty">Charts on this dashboard already share the selected symbol.</p>
-        {SYNC_FIELDS.filter(([, label]) => matches('Sync in dashboard', 'Display') || matches(label, 'Display')).map(([key, label]) =>
-          <label className="chart-field" key={key}>{label}<input type="checkbox" checked={syncSettings?.[key] === true}
-            onChange={event => setSync(key, event.currentTarget.checked)} /></label>)}
-      </section>}
-      {tab !== 'Data Bar' && !looking && applyToDashboard && <button type="button" onClick={applyToDashboard}>Apply appearance to all charts on this dashboard</button>}
+      {renderGroups(title => !AFTER_DATA_BOX.includes(title))}
+      {dataBoxSection}
+      {renderGroups(title => title === 'Localization')}
+      {syncSection}
+      {renderGroups(title => AFTER_SYNC.includes(title))}
+      {tab !== 'Data Bar' && !looking && applyToDashboard && <button type="button" onClick={() => applyToDashboard()}>Apply appearance to all charts on this dashboard</button>}
       {tab !== 'Data Bar' && !looking && (reset ? <div role="group" aria-label="Confirm reset">
         <p className="chart-menu-empty">Restore the default {tab.toLowerCase()} settings?</p>
         <button type="button" onClick={resetTab}>Confirm reset</button>

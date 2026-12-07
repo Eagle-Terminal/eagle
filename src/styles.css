@@ -1099,6 +1099,10 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .chart-data-bar span { padding: 1px 3px; background: #080808aa; line-height: 1.35; }
 .chart-panel[data-light] .chart-data-bar span { color: #303030; background: #e8e8e8; }
 .chart-menu-body h3 { margin: 4px 0; padding: 4px 6px; background: var(--gold-dim); color: var(--gold); font-size: 10px; font-weight: 600; }
+/* O botao de copiar a secao para os outros graficos fica na propria faixa do titulo, como no Lab. */
+.chart-menu-body h3 { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.chart-menu-body h3 .chart-section-apply { border: 0; background: none; padding: 0; color: inherit; cursor: pointer; font: inherit; line-height: 1; opacity: .7; }
+.chart-menu-body h3 .chart-section-apply:hover { opacity: 1; }
 .chart-menu-item { display: flex; align-items: stretch; border-bottom: 1px solid #191919; }
 .chart-menu-item > button:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; display: flex; align-items: center; gap: 7px; }
 .chart-menu-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 18px; color: var(--gold); }

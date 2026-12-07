@@ -1237,6 +1237,13 @@ describe('grade do dashboard no Eagle', () => {
     await click(keylessButton('W', picker));
     assert.deepEqual(savedPanels()?.map(panel => panel.chartSettings?.timeframe), ['1W', '1W']);
     drawer = await settings(first);
+    // Apply por secao, como no Lab: o botao do titulo leva so os campos daquela secao.
+    const fieldInput = (start: string) => [...drawer.querySelectorAll('label')].find(label => label.textContent?.startsWith(start))!.querySelector('input')!;
+    await click(fieldInput('Countdown to bar close'));
+    await click(fieldInput('Color by previous close'));
+    await click(byLabel('Apply scales to all charts on this dashboard', drawer));
+    assert.equal(savedPanels()?.[1].chartSettings?.appearance.advanced?.countdown, true);
+    assert.equal(savedPanels()?.[1].chartSettings?.appearance.advanced?.previousClose, undefined);
     await click(keylessButton('Apply appearance to all charts on this dashboard', drawer));
     assert.match(byLabel('Chart data bar', panelsIn(grid)[1]).textContent!, /^Turnover.*Volume/);
     const priceScale = [...drawer.querySelectorAll('label')].find(label => label.textContent?.startsWith('Price scale'))!.querySelector('select')!;

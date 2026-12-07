@@ -29,6 +29,7 @@ import { engineSeriesType, isBarChart, isCandleChart, priceData } from './priceS
 import { chartCountdown } from './chartCountdown.ts';
 import { eventMarkers, shownEventKinds, watermarkLines } from './chartInfo.ts';
 import type { ChartCompany, ChartEvent } from './chartInfo.ts';
+import type { ApplySection } from './chartAppearance.ts';
 import { kmaSeries, updateRsSeries } from './studies.ts';
 import type { RsSeries } from './studies.ts';
 import { seriesOverlayHasLayer, technicalDefinition } from './technicalCatalog.ts';
@@ -539,7 +540,7 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
   panelId, syncGroup, syncSettings, setSync, applyToDashboard, size = 'normal', selectSymbol, searchSymbols, company, events }: {
   symbol: string | null; header: (controls: ChartHeaderControls) => ReactNode;
   settings: ChartSettings; library: ChartLibrary; update: (patch: (current: ChartSettings) => ChartSettings, symbol?: string) => Promise<boolean>; updateLibrary: Update<ChartLibrary>;
-  applyToDashboard?: () => void;
+  applyToDashboard?: (section?: ApplySection) => void;
   panelId: string; syncGroup: ChartSyncGroup; syncSettings?: ChartSyncSettings;
   setSync?: (key: ChartSyncKey, enabled: boolean) => void;
   size?: PanelSize;
