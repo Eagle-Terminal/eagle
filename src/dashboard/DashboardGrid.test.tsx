@@ -1229,7 +1229,7 @@ describe('grade do dashboard no Eagle', () => {
     assert.equal(byLabel('Chart data bar', first).querySelector('span')?.style.color, 'rgb(255, 0, 0)');
     await click(keylessButton('Display', drawer));
     const sync = byLabel('Sync in dashboard', drawer);
-    await click(sync.querySelector('label input')!);
+    await click(sync.querySelector('label button')!);
     await key(drawer, 'Escape');
     await click(byLabel('Add', first));
     const picker = byLabel('Chart tools', first);

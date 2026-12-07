@@ -8,7 +8,7 @@ export const isCandleChart = (type: ChartType) => type === 'candlestick' || type
 export const engineSeriesType = (type: ChartType): SeriesType => type === 'heikinAshi' ? 'candlestick' : type;
 
 // Fonte de preço das séries de valor (linha com marcadores, step e colunas), como no Lab.
-export function sourceValue(bar: Bar, source?: string) {
+function sourceValue(bar: Bar, source?: string) {
   switch (source) {
     case 'Open': return bar.open;
     case 'High': return bar.high;

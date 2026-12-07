@@ -6,9 +6,9 @@ const select = (key: string, label: string, initial: string, options: readonly s
 const number = (key: string, label: string, initial: number, min: number, max: number): Exclude<StudyField, { type: 'datetime' }> =>
   ({ key, label, initial, min, max, step: 1, type: 'number' });
 const lineStyles = ['solid', 'dashed', 'dotted'] as const;
-export const PRICE_SOURCES = ['Close', 'Open', 'High', 'Low', '(H + L) / 2', '(H + L + C) / 3', '(O + H + L + C) / 4'] as const;
-export const BAR_THICKNESS = ['Regular', 'Thin', 'Ultra thin'] as const;
-export const WATERMARK_FIELDS = ['None', 'Sector', 'Industry', 'Exchange', 'Type'] as const;
+const PRICE_SOURCES = ['Close', 'Open', 'High', 'Low', '(H + L) / 2', '(H + L + C) / 3', '(O + H + L + C) / 4'] as const;
+const BAR_THICKNESS = ['Regular', 'Thin', 'Ultra thin'] as const;
+const WATERMARK_FIELDS = ['None', 'Sector', 'Industry', 'Exchange', 'Type'] as const;
 export const EVENT_KINDS = ['Earnings', 'Dividends', 'Splits', 'Catalysts', 'EPS Due'] as const;
 export const DEFAULT_CHART_TIMEZONE = 'America/New_York';
 const timezoneOptions = [
@@ -152,7 +152,7 @@ export const appearanceGroupTypes = (group: { title: string }): readonly string[
   (group as { types?: readonly string[] }).types;
 
 // Secoes que o botao de copiar leva para os outros graficos do dashboard, como o Apply do Lab.
-export const APPLY_SECTIONS = ['styling', 'chartStyles', 'scales', 'margins', 'extended', 'display', 'localization', 'watermark'] as const;
+const APPLY_SECTIONS = ['styling', 'chartStyles', 'scales', 'margins', 'extended', 'display', 'localization', 'watermark'] as const;
 export type ApplySection = typeof APPLY_SECTIONS[number];
 export const appearanceGroupApply = (group: { title: string }): ApplySection | undefined =>
   (group as { apply?: ApplySection }).apply;

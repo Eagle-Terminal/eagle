@@ -449,8 +449,8 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
     <h3>Sync in dashboard</h3>
     <p className="chart-menu-empty">Charts on this dashboard already share the selected symbol.</p>
     {SYNC_FIELDS.filter(([, label]) => matches('Sync in dashboard', 'Display') || matches(label, 'Display')).map(([key, label]) =>
-      <label className="chart-field" key={key}>{label}<input type="checkbox" checked={syncSettings?.[key] === true}
-        onChange={event => setSync(key, event.currentTarget.checked)} /></label>)}
+      <label className="chart-field" key={key}>{label}<Switch label={label} on={syncSettings?.[key] === true}
+        change={on => setSync(key, on)} /></label>)}
   </section>;
   return <ActionMenu anchor={anchor} label="Chart settings" dialog alignEnd onClose={onClose} maxHeight={460}
     pinnedHeader={<div className="chart-menu-head">
