@@ -31,6 +31,7 @@ export const APP_CATALOG: CatalogApp[] = [
   { kind: 'theme-tracker', name: 'Theme Tracker', section: 'RESEARCH', w: 14, h: 16 },
   { kind: 'reports', name: 'Reports', section: 'RESEARCH', w: 12, h: 12 },
   { kind: 'industry-ranks', name: 'Industry Ranks', section: 'RESEARCH', w: 17, h: 15 },
+  { kind: 'top-movers', name: 'Top Movers', section: 'RESEARCH', w: 24, h: 15 },
   { kind: 'notes', name: 'Notes', section: 'JOURNAL', w: 8, h: 10 },
   { kind: 'open-positions', name: 'Open Positions', section: 'JOURNAL', w: 22, h: 11 },
   { kind: 'position-size-calculator', name: 'Position Size Calculator', section: 'TOOLS', w: 17, h: 12 },

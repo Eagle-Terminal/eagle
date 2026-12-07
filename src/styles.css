@@ -1860,3 +1860,54 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .open-position-profit-setting select {
   min-height: 20px; border: 1px solid var(--control-line, #303030); background: var(--surface-base, #000); color: var(--text-strong, #fff);
 }
+
+.grid-panel[data-kind='top-movers'] > .grid-panel-header .panel-header-actions {
+  flex: 0 1 auto; min-width: 0; overflow: hidden;
+}
+.top-movers-toolbar, .top-movers-tabs, .top-movers-dates { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.top-movers-toolbar { gap: 5px; font-size: 11px; }
+.top-movers-toolbar .market-compact-button {
+  display: grid; place-items: center; width: auto; height: 17px; padding: 0 4px; white-space: nowrap;
+}
+.top-movers-tabs button { border-color: transparent; background: transparent; }
+.top-movers-tabs button[aria-pressed='true'] { color: var(--gold); background: var(--gold-dim); }
+.top-movers-dates { flex: 0 0 auto; }
+.top-movers-dates .market-compact-button { width: 15px; padding: 0; font-size: 14px; color: var(--gold); }
+.top-movers-dates input {
+  width: 88px; height: 17px; padding: 0 3px; border: 1px solid var(--control-line, #303030); border-radius: 2px;
+  background: var(--surface-base, #000); color: var(--text-strong, #fff); font: inherit; color-scheme: inherit;
+}
+.top-movers { display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; font-size: 11px; }
+.top-movers-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; }
+.top-movers table { table-layout: fixed; width: 100%; min-width: 325px; border-spacing: 0; font-variant-numeric: tabular-nums; }
+.top-movers-symbol-column { width: 109px; }
+.top-movers-change-column { width: 60px; }
+.top-movers-sentiment-column { width: 70px; }
+.top-movers :is(th, td) { min-height: 22px; padding: 3px 6px; border-bottom: 1px solid var(--row-line, #242424); text-align: left; }
+.top-movers tbody th { font-weight: normal; }
+.top-movers td:nth-child(2) { white-space: nowrap; text-align: right; }
+.top-movers thead th {
+  position: sticky; top: 0; z-index: 1; background: var(--panel-header, var(--surface-raised, #111)); color: var(--muted); font-weight: 600;
+}
+.top-movers thead th[aria-sort]:not([aria-sort='none']) { color: var(--gold); }
+.top-movers thead button, .top-mover-symbol {
+  border: 0; padding: 0; background: transparent; color: inherit; font: inherit; white-space: nowrap;
+}
+.top-mover-symbol { font-weight: 600; }
+.top-mover-symbol:hover, .top-movers tbody tr[data-selected='true'] .top-mover-symbol { color: var(--gold); }
+.top-movers tbody tr:nth-child(even) { background: var(--surface-panel, #080808); }
+.top-movers tbody tr:is(:hover, :focus-within, [data-selected='true']) { background: var(--gold-dim); }
+.top-movers-catalyst-heading { display: flex; align-items: center; justify-content: space-between; gap: 5px; }
+.top-movers-catalyst-heading time { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 400; font-size: 9px; }
+.top-mover-catalyst {
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
+}
+.top-mover-session, .top-mover-sentiment { display: inline-block; padding: 1px 3px; border-radius: 2px; font-size: 9px; white-space: nowrap; }
+.top-mover-session { margin-left: 4px; color: var(--muted); background: var(--surface-raised, #111); }
+.top-movers [data-tone='up'] { color: var(--market-positive); }
+.top-movers [data-tone='down'] { color: var(--market-negative); }
+.top-mover-sentiment[data-tone] { background: color-mix(in srgb, currentColor 14%, transparent); }
+.top-movers .top-movers-empty, .top-movers footer { color: var(--muted); }
+.top-movers footer { padding: 3px 6px; border-top: 1px solid var(--row-line, #242424); }
+.action-menu:has(> .mover-watchlist-search) { width: 220px; }
+.mover-watchlist-search { padding-block: 4px; background: var(--surface-raised, #111); }
