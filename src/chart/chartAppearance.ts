@@ -142,7 +142,7 @@ export const CHART_APPEARANCE_GROUPS = [
   { title: 'OHLC legend', tab: 'Display', fields: [
     flag('dataSymbol', 'Symbol and data source', true), flag('dataTimeframe', 'Timeframe', true), flag('dataDate', 'Date', false),
     flag('dataOpen', 'Open', true), flag('dataHigh', 'High', true), flag('dataLow', 'Low', true), flag('dataClose', 'Close', true),
-    flag('dataVolume', 'Volume', true), flag('dataDollarVolume', 'Dollar volume', false), flag('dataChange', 'Price change', false), flag('dataChangePct', 'Price change (%)', false),
+    flag('dataVolume', 'Volume', true), flag('dataDollarVolume', 'Dollar volume', false), flag('dataChange', 'Price change', false), flag('dataChangePct', 'Price change %', false),
   ]},
 ] as const;
 
