@@ -1528,3 +1528,51 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 }
 .reports-picker-actions button { flex: 1; min-width: 0; justify-content: center; white-space: nowrap; }
 .reports-picker-actions button + button { border-inline-start: 1px solid var(--row-line, #242424); color: var(--gold); }
+
+.heat-map {
+  --heat-neutral: color-mix(in srgb, var(--text-strong, #fff) 13%, var(--surface-panel, #080808));
+  height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
+}
+.market-tools.heat-map-controls {
+  display: grid; grid-template-columns: minmax(0, 1fr) repeat(2, minmax(0, 1.15fr));
+  flex: none; padding: 3px 4px; white-space: nowrap;
+}
+.heat-map-templates.market-compact-button {
+  width: auto; max-width: 120px; height: 17px; padding-inline: 5px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--gold); font-size: 11px;
+}
+.heat-map-template-row { display: flex; align-items: center; }
+.heat-map-template-row button:first-child { flex: 1; min-width: 0; }
+.heat-map-template-row button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.heat-map-template-row button[aria-pressed='true'] { color: var(--gold); }
+.heat-map-template-row button:last-child { width: auto; color: var(--gold); }
+.heat-map-plot { flex: 1; min-height: 0; margin: 0 2px 2px; position: relative; overflow: hidden; }
+.heat-map-region { position: absolute; overflow: hidden; box-shadow: inset 0 0 0 1px var(--row-line, #242424); }
+.heat-map-sector { background: var(--surface-raised, #111); }
+.heat-map-industry { background: var(--surface-panel, #080808); }
+.heat-map-region-label {
+  display: block; width: 100%; height: 16px; padding: 0 4px; border: 0; background: none;
+  color: var(--text-strong, #fff); text-align: left; font: 600 10px/1 Arial, sans-serif;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.heat-map-industry .heat-map-region-label { height: 14px; color: var(--muted); font-weight: 500; }
+.heat-map-region-label:is(:hover, :focus-visible) { color: var(--gold); }
+.heat-map-tile {
+  --heat-tone: var(--heat-neutral);
+  position: absolute; box-sizing: border-box; display: flex; align-items: center; justify-content: center;
+  flex-direction: column; gap: 1px; min-width: 0; padding: 0 2px;
+  border: 1px solid var(--surface-panel, #080808); color: var(--text-strong, #fff);
+  font: 500 10px/1.1 Arial, sans-serif; font-variant-numeric: tabular-nums; overflow: hidden;
+}
+:root:not([data-theme='light']) .heat-map-tile[data-strong='true'] { color: #080808; }
+.heat-map-tile[data-tone='up'] { --heat-tone: var(--market-positive); }
+.heat-map-tile[data-tone='down'] { --heat-tone: var(--market-negative); }
+.heat-map-tile[data-tone]:is(:hover, :focus-visible, [aria-pressed='true']) { outline: 1px solid var(--gold); outline-offset: -2px; z-index: 1; }
+.heat-map-tile :is(strong, span) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.heat-map-path {
+  display: flex; align-items: center; gap: 4px; min-height: 21px; padding: 0 4px; flex: none;
+  border-bottom: 1px solid var(--row-line, #242424); color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden;
+}
+.heat-map-path .market-compact-button { width: 17px; height: 17px; color: var(--gold); }
+.heat-map-path button:not(.market-compact-button) { padding: 0; border: 0; background: none; color: var(--gold); font: inherit; }
+.heat-map-path span { overflow: hidden; text-overflow: ellipsis; }

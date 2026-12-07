@@ -12,6 +12,8 @@ import { PREVIEW_DAILY_BARS, PREVIEW_BREADTH_BARS, PREVIEW_EXTREME_COMPANIES, PR
 import type { UpdateMarket, WatchSource } from './marketData.ts';
 import { MetricsPanel } from './MetricsPanel.tsx';
 import { ChartComparison } from './MarketChart.tsx';
+import { HeatMap, HeatMapTemplates } from './HeatMap.tsx';
+import type { HeatMapSettings } from './heatMap.ts';
 import { BubbleChart } from './BubbleChart.tsx';
 import { MarketBreadth } from './MarketBreadth.tsx';
 import { EarningsCalendar } from './EarningsCalendar.tsx';
@@ -237,6 +239,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, ca
           const positionSize = panel.kind === 'position-size-calculator' ? panel.positionSize ?? defaultPositionSize : undefined;
           const setPositionSize = (positionSize: PositionSizeSettings) =>
             save(panels.map(item => item.id === panel.id ? { ...item, positionSize } : item));
+          const setHeatMap = (heatMap: HeatMapSettings) =>
+            save(panels.map(item => item.id === panel.id ? { ...item, heatMap } : item));
           const reports = panel.kind === 'reports';
           const reportSourceKeys = panel.reportSources && new Set(panel.reportSources.map(watchSourceKey));
           const selectedReports = reportSourceKeys ? reportOptions.filter(source => reportSourceKeys.has(watchSourceKey(source))) : [];
@@ -278,6 +282,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, ca
                 }} /> : economic ? <EconomicCalendarControls events={economicEvents} today={calendarToday}
                   settings={economic} onSettings={setEconomic} /> : positionSize ? <PositionSizeLink data={market}
                   selected={symbol} settings={positionSize} onSettings={setPositionSize} />
+                : panel.kind === 'heat-map' ? <HeatMapTemplates data={market} settings={panel.heatMap} onSettings={setHeatMap} />
                 : reports && (selectedReports.length > 0 || activeReportPicker && !activeReportPicker.point) ? <button type="button" className="market-compact-button reports-select reports-count"
                   aria-haspopup="dialog" aria-expanded={!!activeReportPicker} onClick={event => openReportPicker(event.currentTarget)}>
                   {selectedReports.length} Selected
@@ -308,6 +313,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, ca
                 : panel.kind === 'watchlist' ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={market} symbol={symbol} selectSymbol={selectSymbol} update={updateMarket} />
                 : panel.kind === 'bubble-chart' ? <BubbleChart data={market} symbol={symbol} selectSymbol={selectSymbol} settings={panel.bubbleChart}
                   onSettings={bubbleChart => save(panels.map(item => item.id === panel.id ? { ...item, bubbleChart } : item))} />
+                : panel.kind === 'heat-map' ? <HeatMap data={market} selected={symbol} selectSymbol={selectSymbol}
+                  settings={panel.heatMap} onSettings={setHeatMap} />
                 : extremes ? <NewHighsLows bars={PREVIEW_DAILY_BARS} companies={{ ...PREVIEW_EXTREME_COMPANIES, ...market.companies }}
                   data={market} selected={symbol} selectSymbol={selectSymbol} update={updateMarket} settings={extremes} onSettings={setExtremes} />
                 : marketStage ? <StageAnalysis key={marketStage.level} bars={PREVIEW_STAGE_BARS}
