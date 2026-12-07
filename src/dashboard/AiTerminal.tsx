@@ -24,15 +24,15 @@ export function AiTerminalNewChat({ apply }: { apply: ApplyAction }) {
   </button>;
 }
 
-function PromptLibrary({ prompts, onChoose, onClose, onCreate }: {
-  prompts: AiTerminalState['prompts']; onChoose: (text: string) => void; onClose: () => void; onCreate: () => void;
+function PromptLibrary({ prompts, ticker, onChoose, onClose, onCreate }: {
+  prompts: AiTerminalState['prompts']; ticker?: string; onChoose: (text: string) => void; onClose: () => void; onCreate: () => void;
 }) {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('All');
   const search = useRef<HTMLInputElement>(null);
   useEffect(() => { search.current?.focus(); }, []);
   const library = [...prompts.map(prompt => ({ ...prompt, category: 'My Prompts' })), ...terminalPrompts];
-  const visible = library.filter(prompt => matchesText(prompt.label + ' ' + prompt.text, query) &&
+  const visible = library.filter(prompt => matchesText(prompt.label + ' ' + terminalPromptText(prompt.text, ticker), query) &&
     (category === 'All' || category === prompt.category));
 
   return <section className="ai-terminal-library" aria-label="Prompt library" onKeyDown={event => {
@@ -60,7 +60,7 @@ function PromptLibrary({ prompts, onChoose, onClose, onCreate }: {
           <div className="ai-terminal-category">{group}</div>
           {entries.map(prompt => <button key={'id' in prompt ? prompt.id : prompt.label} type="button" onClick={() => onChoose(prompt.text)}>
             <span aria-hidden="true">✦</span>
-            <span className="ai-terminal-prompt-label"><strong>{prompt.label}</strong><small>{prompt.text}</small></span>
+            <span className="ai-terminal-prompt-label"><strong>{prompt.label}</strong><small>{terminalPromptText(prompt.text, ticker)}</small></span>
             <span aria-hidden="true">↗</span>
           </button>)}
         </div>;
@@ -194,7 +194,7 @@ export function AiTerminal({ data, state = EMPTY_TERMINAL, selected, selectSymbo
         <label>Instructions<textarea value={promptDraft.text} rows={3} maxLength={TERMINAL_INPUT_LIMIT}
           onChange={event => setPromptDraft({ ...promptDraft, text: event.target.value })} /></label>
         <div><button type="button" onClick={() => setPromptDraft(undefined)}>Cancel</button><button type="submit">Save Prompt</button></div>
-      </form> : libraryOpen ? <PromptLibrary prompts={prompts} onChoose={choosePrompt} onClose={() => { setLibraryOpen(false); composer.current?.focus(); }}
+      </form> : libraryOpen ? <PromptLibrary prompts={prompts} ticker={selected ?? undefined} onChoose={choosePrompt} onClose={() => { setLibraryOpen(false); composer.current?.focus(); }}
         onCreate={() => setPromptDraft({ label: '', text: '' })} /> : <>
         {chat?.turns.map(turn => <div className="ai-terminal-turn" key={turn.id}>
           <div className="ai-terminal-question">
