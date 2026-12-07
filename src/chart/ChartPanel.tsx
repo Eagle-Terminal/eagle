@@ -26,6 +26,7 @@ import { ChartView } from './engine/react/ChartView.tsx';
 import { barsForTimeframe, demoBars, displayChartTime, extendedSessionBands } from './demoBars.ts';
 import { isIntraday, parseTimeframe, timeframeCount, timeframeInfo } from './timeframes.ts';
 import { engineSeriesType, isBarChart, isCandleChart, priceData } from './priceSeries.ts';
+import { chartCountdown } from './chartCountdown.ts';
 import { kmaSeries, updateRsSeries } from './studies.ts';
 import type { RsSeries } from './studies.ts';
 import { seriesOverlayHasLayer, technicalDefinition } from './technicalCatalog.ts';
@@ -87,6 +88,16 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
   const columnDown = type === 'columns' ? String(advanced?.columnDown ?? downColor) : downColor;
   const prices = useMemo(() => priceData(type, bars, columnUp, columnDown, advanced?.previousClose !== false, priceSource),
     [type, bars, columnUp, columnDown, advanced?.previousClose, priceSource]);
+  // Contagem regressiva do fechamento da barra, atualizada a cada segundo enquanto estiver ligada.
+  const countdownOn = advanced?.countdown === true;
+  const [countdown, setCountdown] = useState<string | null>(null);
+  useEffect(() => {
+    if (!countdownOn) return setCountdown(null);
+    const tick = () => setCountdown(chartCountdown(timeframe, bars, Date.now() / 1000));
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [countdownOn, timeframe, bars]);
   const [studySeries, setStudySeries] = useState(new Map<string, StudySeries>());
   const lastData = useRef<{ bars: typeof bars; daily: typeof daily } | null>(null);
 
@@ -224,6 +235,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
     const lines: PriceLine[] = [];
     if (bar && (advanced?.symbolValue || advanced?.symbolName)) badges.push({ price: bar.close, color,
       prefix: advanced.symbolName ? symbol : undefined, prefixOnly: !advanced.symbolValue });
+    if (bar && countdown) badges.push({ price: bar.close, color: '#1e1f23', textColor: '#d1d2d6', text: countdown, attachBelow: true });
     if (bar && advanced?.symbolLine) lines.push({ price: bar.close, color,
       style: (advanced.symbolStyle ?? 'dotted') as LineStyle, width: Number(advanced.symbolWidth ?? 1) });
     if (bar && isIntraday(timeframe) && extended && advanced?.extendedLabels && advanced.extendedLabels !== 'Off') {
@@ -237,7 +249,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
     }
     current.pane.setBadges(badges);
     current.pane.setPriceLines(lines);
-  }, [chart, bars, type, timeframe, symbol, extended, appearance.up, advanced, prices, barType, upColor, downColor]);
+  }, [chart, bars, type, timeframe, symbol, extended, appearance.up, advanced, prices, barType, upColor, downColor, countdown]);
 
   useEffect(() => {
     const current = view.current;

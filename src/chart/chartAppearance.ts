@@ -96,14 +96,14 @@ export const CHART_APPEARANCE_GROUPS = [
   { title: 'Scales and price line', tab: 'Chart', fields: [
     number('scaleFont', 'Scale font size', 11, 10, 14), color('scaleColor', 'Scale text', '#a2a2a2'),
     select('indicatorLabels', 'Indicator labels', 'value', ['none', 'name', 'value', 'both']),
-    flag('allowOverlap', 'Allow overlapping labels', false),
+    flag('allowOverlap', 'Allow overlapping labels', false), flag('countdown', 'Countdown to bar close', false),
     flag('symbolName', 'Symbol name on scale', false), flag('customSymbolColor', 'Use custom price line color', false),
     color('symbolColor', 'Last price color', '#858585'),
     flag('symbolValue', 'Last price label', false), flag('symbolLine', 'Last price line', false),
     number('symbolWidth', 'Price line width', 1, 1, 4), select('symbolStyle', 'Price line style', 'dotted', lineStyles),
   ]},
   { title: 'Margins and navigation', tab: 'Chart', fields: [
-    number('topMargin', 'Top margin (%)', 14, 0, 40), number('bottomMargin', 'Bottom margin (%)', 10, 0, 40),
+    number('topMargin', 'Top margin (%)', 14, 0, 80), number('bottomMargin', 'Bottom margin (%)', 10, 0, 80),
     number('rightMargin', 'Right margin (bars)', 3, 0, 100), flag('keepOffset', 'Keep candle offset on symbol change', false),
   ]},
   { title: 'Display', tab: 'Display', fields: [
