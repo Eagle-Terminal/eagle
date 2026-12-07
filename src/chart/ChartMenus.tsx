@@ -234,6 +234,7 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
   const [tab, setTab] = useState<typeof SETTINGS_TABS[number]>('Chart');
   const [query, setQuery] = useState('');
   const [reset, setReset] = useState(false);
+  const [closed, setClosed] = useState<string[]>([]);
   const appearance = settings.appearance;
   const options = appearance.advanced ?? {};
   const dataBox = resolveDataBox(appearance.dataBox);
@@ -306,9 +307,18 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
       if (!fields.length && !extras.length) return null;
       const section = appearanceGroupApply(group);
       const applyLabel = `Apply ${group.title.toLowerCase()} to all charts on this dashboard`;
+      // A secao recolhe e reabre ao clicar no titulo, como no Lab; durante a busca fica sempre aberta.
+      const open = !!looking || !closed.includes(group.title);
       return <section key={group.title} aria-label={group.title}>
-        <h3>{group.title}{section && applyToDashboard && <button type="button" className="chart-section-apply"
-          aria-label={applyLabel} title={applyLabel} onClick={() => applyToDashboard(section)}>⧉</button>}</h3>
+        <h3>
+          <button type="button" className="chart-section-title" aria-expanded={open}
+            onClick={() => setClosed(current => current.includes(group.title)
+              ? current.filter(title => title !== group.title) : [...current, group.title])}>
+            <span className="chart-section-chevron" aria-hidden="true">{open ? '▾' : '▸'}</span>{group.title}</button>
+          {section && applyToDashboard && <button type="button" className="chart-section-apply"
+            aria-label={applyLabel} title={applyLabel} onClick={() => applyToDashboard(section)}>⧉</button>}
+        </h3>
+        <div hidden={!open}>
         {extras}
         {fields.map(field => {
           const fallback = field.key === 'barUp' || field.key === 'priceStrokeColor' ? appearance.up : field.key === 'barDown' ? appearance.down :
@@ -320,6 +330,7 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
             change={value => change(current => ({ ...current, appearance: { ...current.appearance,
               advanced: { ...current.appearance.advanced, [field.key]: value } } }))} />;
         })}
+        </div>
       </section>;
     });
   }

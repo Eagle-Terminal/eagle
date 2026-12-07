@@ -1238,9 +1238,8 @@ describe('grade do dashboard no Eagle', () => {
     assert.deepEqual(savedPanels()?.map(panel => panel.chartSettings?.timeframe), ['1W', '1W']);
     drawer = await settings(first);
     // Apply por secao, como no Lab: o botao do titulo leva so os campos daquela secao.
-    const fieldInput = (start: string) => [...drawer.querySelectorAll('label')].find(label => label.textContent?.startsWith(start))!.querySelector('input')!;
-    await click(fieldInput('Countdown to bar close'));
-    await click(fieldInput('Color by previous close'));
+    await click(byLabel('Countdown to bar close', drawer));
+    await click(byLabel('Color by previous close', drawer));
     await click(byLabel('Apply scales to all charts on this dashboard', drawer));
     assert.equal(savedPanels()?.[1].chartSettings?.appearance.advanced?.countdown, true);
     assert.equal(savedPanels()?.[1].chartSettings?.appearance.advanced?.previousClose, undefined);

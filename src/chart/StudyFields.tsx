@@ -1,4 +1,7 @@
 import { ColorField } from './ColorPicker.tsx';
+
+// Escolhas que o Lab mostra como botoes lado a lado em vez de lista.
+const SEGMENTED = ['displaySize'];
 import type { StudyField } from './technicalCatalog.ts';
 import { useState } from 'react';
 import { kmaLines, MA_SOURCES, MA_TYPES, RS_BENCHMARKS, RS_PERIODS } from './studySettings.ts';
@@ -102,15 +105,22 @@ export function StudySettingField({ field, value, change }: {
   let input;
   switch (field.type) {
     case 'checkbox':
-      input = <input type="checkbox" checked={resolved === true} onChange={event => change(event.target.checked)} />;
+      // Interruptor On/Off do Lab, no lugar da caixa de selecao.
+      input = <button type="button" className="chart-switch" role="switch" aria-label={field.label}
+        aria-checked={resolved === true} onClick={() => change(resolved !== true)}>{resolved === true ? 'On' : 'Off'}</button>;
       break;
     case 'color':
       input = <ColorField label={field.label} value={String(resolved)} change={change} />;
       break;
     case 'select':
-      input = <select value={String(resolved)} onChange={event => change(event.target.value)}>
-        {field.options.map(option => <option key={option}>{option}</option>)}
-      </select>;
+      // Escolhas curtas viram botoes lado a lado, como o tamanho de exibicao no Lab.
+      input = SEGMENTED.includes(field.key)
+        ? <span className="chart-segmented">{field.options.map(option => <button key={option} type="button"
+            aria-label={`${field.label}: ${option}`} aria-pressed={String(resolved) === option}
+            onClick={() => change(option)}>{option}</button>)}</span>
+        : <select aria-label={field.label} value={String(resolved)} onChange={event => change(event.target.value)}>
+            {field.options.map(option => <option key={option}>{option}</option>)}
+          </select>;
       break;
     case 'datetime':
       input = <input type="datetime-local" value={String(resolved)} onChange={event => change(event.target.value)} />;
@@ -126,5 +136,8 @@ export function StudySettingField({ field, value, change }: {
         }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} />;
       break;
   }
-  return <label className="chart-field">{field.label}{input}</label>;
+  // A unidade sai do rotulo e fica junto do controle, como no Lab.
+  const unit = /\((%|bars|px)\)$/.exec(field.label)?.[1];
+  const name = unit ? field.label.replace(/\s*\((%|bars|px)\)$/, '') : field.label;
+  return <label className="chart-field">{name}{unit ? <span className="chart-field-value">{input}<span className="chart-field-unit">{unit}</span></span> : input}</label>;
 }
