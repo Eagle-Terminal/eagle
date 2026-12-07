@@ -7,7 +7,7 @@ import { DeleteForm } from '../WorkspaceForms.tsx';
 import { DashboardPreferenceMenu } from './DashboardPreferenceMenu.tsx';
 import type { PreferenceMenu, SavePreference } from './DashboardPreferenceMenu.tsx';
 import { DEFAULT_PREFERENCES } from './preferences.ts';
-import { CATALOG_SECTIONS, catalogSectionApps } from './catalog.ts';
+import { CATALOG_SECTIONS, catalogSectionApps, sectionLabel } from './catalog.ts';
 import type { CatalogApp, CatalogInsertion, CatalogPreferences, CatalogSection } from './catalog.ts';
 
 type CatalogPosition = { kind: string; section: CatalogSection };
@@ -169,7 +169,7 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
                 if (term) setSearchClosed(current => open ? [...current, section] : current.filter(item => item !== section));
                 void onSetExpanded(section, !open);
               }}>
-              {section}
+              {sectionLabel(section)}
               <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
                 <path d="m3.6 3.75 2.4 4.1 2.4-4.1" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
               </svg>

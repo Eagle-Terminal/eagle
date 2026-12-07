@@ -2,6 +2,9 @@ export const APP_SECTIONS = ['CORE', 'VISUALIZATIONS', 'RESEARCH', 'JOURNAL', 'T
 export type AppSection = typeof APP_SECTIONS[number];
 export const CATALOG_SECTIONS = ['FAVORITES', ...APP_SECTIONS] as const;
 export type CatalogSection = typeof CATALOG_SECTIONS[number];
+// O id da secao fica em caixa alta porque ja esta gravado assim; na tela o Eagle
+// escreve so a primeira letra maiuscula, como no resto dos menus.
+export const sectionLabel = (section: CatalogSection) => section.charAt(0) + section.slice(1).toLowerCase();
 export type CatalogInsertion = { kind: string; side: 'before' | 'after' };
 export type CatalogPreferences = {
   closed?: CatalogSection[];

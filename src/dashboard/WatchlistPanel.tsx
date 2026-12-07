@@ -446,6 +446,8 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
               }}><WatchActionIcon kind={view} />{view === 'charts' ? 'Lot of Charts' : 'Columns'}</button>)}
             <button type="button" role="menuitem" tabIndex={-1} disabled={!menuTicker}
               onClick={() => openMenuAssetDialog('seasonality', menu.anchor)}><WatchActionIcon kind="seasonality" />Seasonality</button>
+            {/* Heatmap ainda nao tem tela: entra desligado so para guardar o lugar no menu. */}
+            <button type="button" role="menuitem" tabIndex={-1} disabled><WatchActionIcon kind="heatmap" />Heatmap</button>
             <hr className="action-menu-divider" />
           </>}
           <button type="button" role="menuitem" tabIndex={-1} onClick={() => {

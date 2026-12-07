@@ -6,6 +6,7 @@ const actionIcons = {
   columns: 'M2 3h12v10H2zM6 3v10m4-10v10',
   charts: 'M2 12V3m0 9h12M4 10l3-4 3 2 4-5',
   seasonality: 'M2 8c2.4-6 4.6-6 7 0s4.6 6 7 0',
+  heatmap: 'M2 3h12v10H2zM6 3v10m4-10v10M2 6.3h12M2 9.6h12',
   alert: 'M4 11h8l-1-2V6a3 3 0 0 0-6 0v3zm3 2h2',
   note: 'M3 2h7l3 3v9H3zM6 7h4M6 10h4',
   news: 'M2 3h12v10H2zM4 5h3v3H4zM9 5h3m-3 3h3M4 11h8',

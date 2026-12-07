@@ -65,7 +65,8 @@ function catalog() {
 }
 
 function category(name: string) {
-  return [...catalog().querySelectorAll<HTMLButtonElement>('.apps-section-heading button')].find(button => button.textContent === name)!;
+  // O titulo aparece como "Core"; os testes continuam nomeando a secao pelo id em caixa alta.
+  return [...catalog().querySelectorAll<HTMLButtonElement>('.apps-section-heading button')].find(button => button.textContent?.toUpperCase() === name.toUpperCase())!;
 }
 
 async function catalogItem(name: string) {
@@ -1053,7 +1054,8 @@ describe('grade do dashboard no Eagle', () => {
     await open();
     await click(allByLabel('Add Apps')[0]);
     const sections = [...catalog().querySelectorAll('.apps-section-heading button')];
-    assert.deepEqual(sections.map(button => button.textContent), ['FAVORITES', 'CORE', 'VISUALIZATIONS', 'RESEARCH', 'JOURNAL', 'TOOLS']);
+    // Os titulos seguem o padrao do Eagle: so a primeira letra maiuscula.
+    assert.deepEqual(sections.map(button => button.textContent), ['Favorites', 'Core', 'Visualizations', 'Research', 'Journal', 'Tools']);
     assert.ok(sections.every(button => button.getAttribute('aria-expanded') === 'true'));
 
     const item = (section: string, name: string) => [...category(section).closest('section')!.querySelectorAll('.apps-catalog-item')]
@@ -2181,7 +2183,7 @@ describe('painéis de Markets', () => {
     const actions = byLabel('Watchlist options', restored);
     assert.ok([...actions.querySelectorAll('[role^="menuitem"]')].every(item => item.querySelector('svg')));
     const menuOrder = (menu: Element) => [...menu.querySelectorAll('button, hr')].map(item => item.matches('hr') ? '—' : item.textContent);
-    assert.deepEqual(menuOrder(actions), ['Columns', 'Lot of Charts', 'Seasonality', '—', 'Screener', 'Add alert', '—', 'Edit', 'Select', 'Duplicate', '—', 'Move to', 'Copy to', 'Share', 'Delete watchlist']);
+    assert.deepEqual(menuOrder(actions), ['Columns', 'Lot of Charts', 'Seasonality', 'Heatmap', '—', 'Screener', 'Add alert', '—', 'Edit', 'Select', 'Duplicate', '—', 'Move to', 'Copy to', 'Share', 'Delete watchlist']);
     await click(keylessButton('Edit', actions));
     const watchlistEditor = byLabel('Edit watchlist', restored);
     assert.equal(watchlistEditor.getAttribute('role'), 'dialog');
