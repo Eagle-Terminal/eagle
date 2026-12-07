@@ -47,7 +47,7 @@ export const CHART_APPEARANCE_GROUPS = [
   ]},
   { title: 'Bar styling', tab: 'Chart', apply: 'styling', types: ['classicHlc', 'ohlc', 'hlc'], fields: [
     flag('previousClose', 'Color by previous close', false), select('barThickness', 'Bar thickness', 'Regular', BAR_THICKNESS),
-    color('barUp', 'Up bar color', '#86edaa'), color('barDown', 'Down bar color', '#ff989c'),
+    color('barUp', 'Bars', '#86edaa'), color('barDown', 'Down bar color', '#ff989c'),
   ]},
   { title: 'Line styling', tab: 'Chart', apply: 'styling', types: ['line'], fields: [
     color('priceStrokeColor', 'Line color', '#86edaa'),
@@ -79,7 +79,7 @@ export const CHART_APPEARANCE_GROUPS = [
   ]},
   { title: 'Columns styling', tab: 'Chart', apply: 'styling', types: ['columns'], fields: [
     select('columnSource', 'Price source', 'Close', PRICE_SOURCES), flag('previousClose', 'Color by previous close', false),
-    color('columnUp', 'Up color', '#86edaa'), color('columnDown', 'Down color', '#ff989c'),
+    color('columnUp', 'Columns', '#86edaa'), color('columnDown', 'Down color', '#ff989c'),
   ]},
   { title: 'Chart styles', tab: 'Chart', apply: 'chartStyles', fields: [
     color('measurementBackground', 'Measurement background', '#333333'), color('measurementText', 'Measurement text', '#eaeaea'),
@@ -87,9 +87,9 @@ export const CHART_APPEARANCE_GROUPS = [
     color('gridColor', 'Grid color', '#222222'),
     select('horizontalStyle', 'Horizontal lines', 'dotted', lineStyles), select('verticalStyle', 'Vertical lines', 'dotted', lineStyles),
     select('calendarStyle', 'Calendar line style', 'default', ['default', ...lineStyles]),
-    color('calendarVerticalColor', 'Calendar vertical color', '#676767'), number('calendarVerticalOpacity', 'Calendar vertical opacity (%)', 50, 0, 100),
-    color('calendarHorizontalColor', 'Calendar horizontal color', '#676767'), number('calendarHorizontalOpacity', 'Calendar horizontal opacity (%)', 40, 0, 100),
-    color('calendarQuarterColor', 'Calendar quarter color', '#676767'), number('calendarQuarterOpacity', 'Calendar quarter opacity (%)', 65, 0, 100),
+    color('calendarVerticalColor', 'Calendar vertical color', '#676767'), number('calendarVerticalOpacity', 'Calendar vertical lines', 50, 0, 100),
+    color('calendarHorizontalColor', 'Calendar horizontal color', '#676767'), number('calendarHorizontalOpacity', 'Calendar horizontal lines', 40, 0, 100),
+    color('calendarQuarterColor', 'Calendar quarter color', '#676767'), number('calendarQuarterOpacity', 'Calendar quarter lines', 65, 0, 100),
     select('crosshairMode', 'Crosshair', 'normal', ['normal', 'magnet', 'magnetOhlc', 'hidden']),
     select('crosshairStyle', 'Crosshair style', 'solid', lineStyles), color('crosshairColor', 'Crosshair color', '#a2a2a2'),
     flag('sessionBreaks', 'Session breaks', false),
@@ -115,12 +115,11 @@ export const CHART_APPEARANCE_GROUPS = [
   ]},
   { title: 'Display', tab: 'Display', apply: 'display', fields: [
     select('theme', 'Theme', 'Eagle Dark', ['Eagle Dark', 'Light', 'Custom']),
-    select('displaySize', 'Display size', 'M', ['S', 'M', 'L', 'XL']),
-    flag('dataBox', 'Hover data box', false),
-  ]},
-  { title: 'Events', tab: 'Display', apply: 'display', fields: [
+    // Os cinco eventos aparecem numa linha so, "Events", que abre o menu com eles, como no Lab.
     flag('eventEarnings', 'Earnings', false), flag('eventDividends', 'Dividends', false), flag('eventSplits', 'Splits', false),
     flag('eventCatalysts', 'Catalysts', false), flag('eventEpsDue', 'EPS Due', false),
+    select('displaySize', 'Display size', 'M', ['S', 'M', 'L', 'XL']),
+    flag('dataBox', 'Hover data box', false),
   ]},
   { title: 'Localization', tab: 'Display', apply: 'localization', fields: [
     select('timezone', 'Time zone (intraday)', DEFAULT_CHART_TIMEZONE, timezoneOptions),

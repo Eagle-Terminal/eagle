@@ -13,7 +13,7 @@ export type ChartEvent = { time: number; kind: EventKind };
 
 const EVENT_LETTERS: Partial<Record<EventKind, string>> = { Earnings: 'E', Dividends: 'D' };
 const EVENT_COLORS: Partial<Record<EventKind, string>> = { Earnings: '#86edaa', Dividends: '#5ac68f' };
-const EVENT_KEYS: Record<EventKind, string> = {
+export const EVENT_KEYS: Record<EventKind, string> = {
   Earnings: 'eventEarnings', Dividends: 'eventDividends', Splits: 'eventSplits',
   Catalysts: 'eventCatalysts', 'EPS Due': 'eventEpsDue',
 };

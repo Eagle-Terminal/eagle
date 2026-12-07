@@ -2,7 +2,10 @@ import { ColorField } from './ColorPicker.tsx';
 
 // Escolhas que o Lab mostra como botoes lado a lado em vez de lista.
 const SEGMENTED = ['displaySize'];
+// Numeros que o Lab mostra como controle deslizante.
+const SLIDERS = ['calendarVerticalOpacity', 'calendarHorizontalOpacity', 'calendarQuarterOpacity'];
 import type { StudyField } from './technicalCatalog.ts';
+import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { kmaLines, MA_SOURCES, MA_TYPES, RS_BENCHMARKS, RS_PERIODS } from './studySettings.ts';
 import type { AverageLine, KmaSettings, RsSettings } from './studySettings.ts';
@@ -98,8 +101,9 @@ export function RsStyleFields({ settings, change }: { settings: RsSettings; chan
   </div>;
 }
 
-export function StudySettingField({ field, value, change }: {
+export function StudySettingField({ field, value, change, before, after }: {
   field: StudyField; value?: string | number | boolean; change: (value: string | number | boolean) => void;
+  before?: ReactNode; after?: ReactNode;
 }) {
   const resolved = value ?? field.initial;
   let input;
@@ -126,6 +130,13 @@ export function StudySettingField({ field, value, change }: {
       input = <input type="datetime-local" value={String(resolved)} onChange={event => change(event.target.value)} />;
       break;
     case 'number':
+      // Opacidade do calendario como controle deslizante, com o valor ao lado, igual ao Lab.
+      if (SLIDERS.includes(field.key)) {
+        input = <span className="chart-slider"><input type="range" aria-label={field.label} min={field.min} max={field.max}
+          step={field.step} value={Number(resolved)} onChange={event => change(event.currentTarget.valueAsNumber)} />
+          <span>{Number(resolved)}%</span></span>;
+        break;
+      }
       input = <input type="number" key={String(resolved)} min={field.min} max={field.max} step={field.step}
         defaultValue={Number(resolved)} onBlur={event => {
           const value = event.currentTarget.valueAsNumber;
@@ -139,5 +150,7 @@ export function StudySettingField({ field, value, change }: {
   // A unidade sai do rotulo e fica junto do controle, como no Lab.
   const unit = /\((%|bars|px)\)$/.exec(field.label)?.[1];
   const name = unit ? field.label.replace(/\s*\((%|bars|px)\)$/, '') : field.label;
-  return <label className="chart-field">{name}{unit ? <span className="chart-field-value">{input}<span className="chart-field-unit">{unit}</span></span> : input}</label>;
+  return <label className="chart-field">{name}
+    <span className="chart-field-value">{before}{input}{unit && <span className="chart-field-unit">{unit}</span>}{after}</span>
+  </label>;
 }

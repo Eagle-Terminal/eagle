@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
+import { useFieldPopover } from './FieldPopover.tsx';
 
 const PICKER_WIDTH = 214;
 const PICKER_HEIGHT = 262;
@@ -74,38 +75,12 @@ export function ColorPicker({ color, change, label = 'Edit color' }: {
 
 /** Linha de cor do Settings: a amostra abre a paleta, como no Lab. */
 export function ColorField({ label, value, change }: { label: string; value: string; change: (color: string) => void }) {
-  const [place, setPlace] = useState<{ top: number; left: number } | null>(null);
-  const box = useRef<HTMLSpanElement>(null);
-  const open = place !== null;
-  // A paleta fica fixa na tela para nao ser cortada pela rolagem do Settings, e acompanha o botao.
-  const locate = useCallback(() => {
-    const button = box.current?.firstElementChild?.getBoundingClientRect();
-    if (!button) return;
-    const left = Math.max(8, Math.min(button.right - PICKER_WIDTH, window.innerWidth - PICKER_WIDTH - 8));
-    const below = button.bottom + 6;
-    setPlace({ left, top: below + PICKER_HEIGHT > window.innerHeight - 8 ? Math.max(8, button.top - PICKER_HEIGHT - 6) : below });
-  }, []);
-  useEffect(() => {
-    if (!open) return;
-    const away = (event: Event) => { if (!box.current?.contains(event.target as Node)) setPlace(null); };
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopPropagation(); setPlace(null); } };
-    document.addEventListener('pointerdown', away);
-    window.addEventListener('scroll', locate, true);
-    window.addEventListener('resize', locate);
-    const node = box.current;
-    node?.addEventListener('keydown', escape);
-    return () => {
-      document.removeEventListener('pointerdown', away);
-      window.removeEventListener('scroll', locate, true);
-      window.removeEventListener('resize', locate);
-      node?.removeEventListener('keydown', escape);
-    };
-  }, [open, locate]);
+  const { place, open, box, toggle, close } = useFieldPopover(PICKER_WIDTH, PICKER_HEIGHT);
   return <span className="chart-color-field" ref={box}>
     <button type="button" className="chart-color-swatch" aria-label={label} aria-expanded={open} title={value}
-      style={colorPreview(value)} onClick={() => open ? setPlace(null) : locate()} />
+      style={colorPreview(value)} onClick={toggle} />
     {place && <div className="chart-color-pop" style={place}>
-      <button type="button" aria-label="Close color picker" onClick={() => setPlace(null)}>×</button>
+      <button type="button" aria-label="Close color picker" onClick={close}>×</button>
       <ColorPicker label={label} color={value} change={change} />
     </div>}
   </span>;

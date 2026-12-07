@@ -8,6 +8,9 @@ import { PinIcon } from '../dashboard/MarketFlags.tsx';
 import { ActionMenu } from '../ActionMenu.tsx';
 import { StudySettingField } from './StudyFields.tsx';
 import { ColorField } from './ColorPicker.tsx';
+import { FieldMenu } from './FieldPopover.tsx';
+import { EVENT_KINDS } from './chartAppearance.ts';
+import { EVENT_KEYS } from './chartInfo.ts';
 import { DEFAULT_DATA_BAR } from './chartDataBar.ts';
 import { DataBarSettings } from './DataBarSettings.tsx';
 import { SYNC_FIELDS } from './chartSync.ts';
@@ -263,7 +266,7 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
   // Controles que nao moram em `advanced` e entram na secao a que pertencem no Lab.
   function sectionExtras(title: string): ReactNode[] {
     const extras: ReactNode[] = [];
-    if (title === 'Candle styling') {
+    if (title === 'Candle styling' && looking) {
       if (matches('Up color', 'Chart')) extras.push(colorField('up', 'Up color'));
       if (matches('Down color', 'Chart')) extras.push(colorField('down', 'Down color'));
     }
@@ -292,6 +295,48 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
     if (title === 'Indicator legend' && matches('Indicator legend', 'Display')) extras.push(check('showLegend', 'Indicator legend'));
     return extras;
   }
+  // Cores que o Lab mostra na propria linha do que elas pintam, em vez de uma linha so para cada.
+  const COMPANIONS: Record<string, readonly string[]> = {
+    body: ['up', 'down'], border: ['borderUp', 'borderDown'], wick: ['wickUp', 'wickDown'],
+    barUp: ['barDown'], columnUp: ['columnDown'], scaleFont: ['scaleColor'], gridMode: ['gridColor'],
+    crosshairMode: ['crosshairColor'], shadeExtended: ['preMarket', 'postMarket'],
+    calendarVerticalOpacity: ['calendarVerticalColor'], calendarHorizontalOpacity: ['calendarHorizontalColor'],
+    calendarQuarterOpacity: ['calendarQuarterColor'],
+  };
+  const merged = new Set(Object.values(COMPANIONS).flat());
+  const EVENT_ROW = EVENT_KINDS.map(kind => EVENT_KEYS[kind]);
+  const everyField = CHART_APPEARANCE_GROUPS.flatMap(group => group.fields);
+  function companions(key: string) {
+    const list = COMPANIONS[key];
+    if (!list) return undefined;
+    return list.map(companion => {
+      if (companion === 'up' || companion === 'down') return colorSwatch(companion, companion === 'up' ? 'Up color' : 'Down color');
+      const field = everyField.find(item => item.key === companion);
+      if (!field || field.type !== 'color') return null;
+      return <ColorField key={companion} label={field.label} value={String(options[companion] ?? field.initial)}
+        change={value => change(current => ({ ...current, appearance: { ...current.appearance,
+          advanced: { ...current.appearance.advanced, [companion]: value } } }))} />;
+    });
+  }
+  const colorSwatch = (key: 'up' | 'down', label: string) =>
+    <ColorField key={key} label={label} value={appearance[key]} change={value => setAppearance(key, value)} />;
+  // Uma linha "Events" que abre os cinco tipos, como no Lab.
+  function eventsRow() {
+    const chosen = EVENT_KINDS.filter(kind => options[EVENT_KEYS[kind]] === true);
+    const summary = chosen.length === EVENT_KINDS.length ? 'All' : chosen.length ? chosen.join(', ') : 'None';
+    return <label className="chart-field" key="events">Events
+      <span className="chart-field-value"><FieldMenu label="Events" summary={summary}>
+        {EVENT_KINDS.map(kind => {
+          const key = EVENT_KEYS[kind];
+          const on = options[key] === true;
+          return <span className="chart-field" key={kind}>{kind}
+            <button type="button" className="chart-switch" role="switch" aria-label={kind} aria-checked={on}
+              onClick={() => change(current => ({ ...current, appearance: { ...current.appearance,
+                advanced: { ...current.appearance.advanced, [key]: !on } } }))}>{on ? 'On' : 'Off'}</button></span>;
+        })}
+      </FieldMenu></span>
+    </label>;
+  }
   function renderGroups(pick: (title: string) => boolean) {
     return CHART_APPEARANCE_GROUPS.filter(group => (looking || group.tab === tab) && pick(group.title)).map(group => {
       const only = appearanceGroupTypes(group);
@@ -301,6 +346,9 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
         if (field.key === 'sessionBreaks' && !isIntraday(settings.timeframe)) return false;
         if (field.key.startsWith('calendar') && gridMode !== 'calendar') return false;
         if ((field.key === 'horizontalStyle' || field.key === 'verticalStyle') && gridMode === 'calendar') return false;
+        // Na busca cada campo volta a ter a sua linha, para nada ficar escondido dentro de outra.
+        if (!looking && (merged.has(field.key) || field.key === 'gridColor' && gridMode === 'calendar')) return false;
+        if (!looking && EVENT_ROW.includes(field.key)) return field.key === EVENT_ROW[0];
         return !looking || `${group.title} ${field.label}`.toLowerCase().includes(looking);
       });
       const extras = sectionExtras(group.title);
@@ -326,7 +374,10 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
             field.key === 'crosshairMode' && !appearance.crosshair ? 'hidden' :
             ['dataOpen', 'dataHigh', 'dataLow', 'dataClose'].includes(field.key) ? appearance.showOhlc :
             field.key === 'dataVolume' ? appearance.showVolume : undefined;
+          if (!looking && field.key === EVENT_ROW[0]) return eventsRow();
           return <StudySettingField key={field.key} field={field} value={options[field.key] ?? fallback}
+            before={!looking && field.key.startsWith('calendar') ? companions(field.key) : undefined}
+            after={looking || field.key.startsWith('calendar') ? undefined : companions(field.key)}
             change={value => change(current => ({ ...current, appearance: { ...current.appearance,
               advanced: { ...current.appearance.advanced, [field.key]: value } } }))} />;
         })}
