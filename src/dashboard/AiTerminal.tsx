@@ -4,7 +4,7 @@ import type { ApplyAction } from '../useWorkspace.ts';
 import { AssetContextMenu } from './AssetContextMenu.tsx';
 import type { AssetMenuRequest } from './AssetContextMenu.tsx';
 import { normalizeSearch, SearchField } from './SearchField.tsx';
-import { EMPTY_TERMINAL, TERMINAL_INPUT_LIMIT, terminalPrompts, terminalPromptText } from './aiTerminal.ts';
+import { EMPTY_TERMINAL, TERMINAL_INPUT_LIMIT, terminalPrompts, terminalPromptText, terminalComposerTrigger, insertTerminalPrompt } from './aiTerminal.ts';
 import type { AiTerminalState, TerminalTurn } from './aiTerminal.ts';
 import { terminalDemoReply, terminalMetricSymbols } from './aiTerminalPreview.ts';
 import type { MarketData, UpdateMarket } from './marketData.ts';
@@ -15,6 +15,11 @@ const followUpPrompts = terminalPrompts.slice(5, 8);
 const promptCategories = ['All', 'My Prompts', ...new Set(terminalPrompts.map(prompt => prompt.category))];
 
 const matchesText = (text: string, query: string) => normalizeSearch(text).includes(normalizeSearch(query.trim()));
+
+function matchingPrompts(prompts: AiTerminalState['prompts'], ticker: string | undefined, query: string) {
+  return [...prompts.map(prompt => ({ ...prompt, category: 'My Prompts' })), ...terminalPrompts]
+    .filter(prompt => matchesText(prompt.label + ' ' + terminalPromptText(prompt.text, ticker), query));
+}
 
 export function AiTerminalNewChat({ apply }: { apply: ApplyAction }) {
   return <button type="button" className="market-compact-button ai-terminal-new" onClick={() =>
@@ -31,9 +36,7 @@ function PromptLibrary({ prompts, ticker, onChoose, onClose, onCreate }: {
   const [category, setCategory] = useState('All');
   const search = useRef<HTMLInputElement>(null);
   useEffect(() => { search.current?.focus(); }, []);
-  const library = [...prompts.map(prompt => ({ ...prompt, category: 'My Prompts' })), ...terminalPrompts];
-  const visible = library.filter(prompt => matchesText(prompt.label + ' ' + terminalPromptText(prompt.text, ticker), query) &&
-    (category === 'All' || category === prompt.category));
+  const visible = matchingPrompts(prompts, ticker, query).filter(prompt => category === 'All' || category === prompt.category);
 
   return <section className="ai-terminal-library" aria-label="Prompt library" onKeyDown={event => {
     if (event.key === 'Enter' && event.target === search.current && visible.length > 0) {
@@ -86,7 +89,9 @@ export function AiTerminal({ data, state = EMPTY_TERMINAL, selected, selectSymbo
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyQuery, setHistoryQuery] = useState('');
   const [libraryOpen, setLibraryOpen] = useState(false);
+  const [quickPromptQuery, setQuickPromptQuery] = useState<string>();
   const [promptDraft, setPromptDraft] = useState<{ label: string; text: string }>();
+  const [contextFromComposer, setContextFromComposer] = useState(false);
   const [contextMode, setContextMode] = useState<'sources' | 'metrics'>();
   const [contextQuery, setContextQuery] = useState('');
   const [destinations, setDestinations] = useState<{ anchor: HTMLButtonElement; turn: TerminalTurn }>();
@@ -95,6 +100,7 @@ export function AiTerminal({ data, state = EMPTY_TERMINAL, selected, selectSymbo
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const composer = useRef<HTMLTextAreaElement>(null);
+  const composerSelection = useRef<{ start: number; end: number } | null>(null);
   const contextButton = useRef<HTMLButtonElement>(null);
   const transcript = useRef<HTMLDivElement>(null);
 
@@ -104,8 +110,10 @@ export function AiTerminal({ data, state = EMPTY_TERMINAL, selected, selectSymbo
     setMetricsSymbol(undefined);
     setContextMode(undefined);
     setLibraryOpen(false);
+    setQuickPromptQuery(undefined);
     setPromptDraft(undefined);
     setStatus('');
+    composerSelection.current = null;
   }, [activeId]);
 
   useEffect(() => {
@@ -113,6 +121,9 @@ export function AiTerminal({ data, state = EMPTY_TERMINAL, selected, selectSymbo
     if (body && !libraryOpen && !promptDraft) body.scrollTop = body.scrollHeight;
   }, [chat, libraryOpen, promptDraft]);
 
+  const ticker = selected ?? undefined;
+  const quickPrompts = quickPromptQuery === undefined ? [] : matchingPrompts(prompts, ticker, quickPromptQuery);
+  const contextAnchor = contextFromComposer ? composer.current : contextButton.current;
   const contextSymbols = useMemo(() => terminalMetricSymbols(data), [data]);
   const matchingSymbols = contextSymbols.filter(symbol => matchesText(symbol, contextQuery));
   const showMetrics = matchesText('Metrics Data Panels', contextQuery) || (!!contextQuery && matchingSymbols.length > 0);
@@ -148,21 +159,46 @@ export function AiTerminal({ data, state = EMPTY_TERMINAL, selected, selectSymbo
     } catch { setStatus('Could not copy the response.'); }
   }
 
-  function openContext(query = '') {
+  function rememberComposerSelection() {
+    const input = composer.current;
+    composerSelection.current = input ? { start: input.selectionStart, end: input.selectionEnd } : null;
+  }
+
+  function focusComposer(caret = composerSelection.current?.start) {
+    const input = composer.current;
+    if (!input) return;
+    input.focus({ preventScroll: true });
+    if (caret !== undefined) input.ownerDocument.defaultView?.requestAnimationFrame(() => input.setSelectionRange(caret, caret));
+  }
+
+  function openContext(query = '', fromComposer = false) {
+    if (!fromComposer) rememberComposerSelection();
+    setContextFromComposer(fromComposer);
     setContextQuery(query);
     setContextMode('sources');
+  }
+
+  function openLibrary() {
+    if (quickPromptQuery === undefined) rememberComposerSelection();
+    setQuickPromptQuery(undefined);
+    setPromptDraft(undefined);
+    setLibraryOpen(true);
   }
 
   function attachMetrics(symbol: string) {
     setMetricsSymbol(symbol);
     setContextMode(undefined);
-    composer.current?.focus();
+    focusComposer();
   }
 
   function choosePrompt(text: string) {
-    setDraft(terminalPromptText(text, selected ?? undefined).slice(0, TERMINAL_INPUT_LIMIT));
+    const { start, end } = composerSelection.current ?? { start: draft.length, end: draft.length };
+    const next = insertTerminalPrompt(draft, start, end, terminalPromptText(text, ticker));
+    setDraft(next.value);
     setLibraryOpen(false);
-    composer.current?.focus();
+    setQuickPromptQuery(undefined);
+    composerSelection.current = null;
+    focusComposer(next.caret);
   }
 
   return <section className="ai-terminal" aria-label="AI Terminal" onKeyDown={event => {
@@ -170,7 +206,7 @@ export function AiTerminal({ data, state = EMPTY_TERMINAL, selected, selectSymbo
       event.stopPropagation();
       setLibraryOpen(false);
       setPromptDraft(undefined);
-      composer.current?.focus();
+      focusComposer();
     }
   }}>
     <div className="ai-terminal-history">
@@ -208,7 +244,7 @@ export function AiTerminal({ data, state = EMPTY_TERMINAL, selected, selectSymbo
         <label>Instructions<textarea value={promptDraft.text} rows={3} maxLength={TERMINAL_INPUT_LIMIT}
           onChange={event => setPromptDraft({ ...promptDraft, text: event.target.value })} /></label>
         <div><button type="button" onClick={() => setPromptDraft(undefined)}>Cancel</button><button type="submit">Save Prompt</button></div>
-      </form> : libraryOpen ? <PromptLibrary prompts={prompts} ticker={selected ?? undefined} onChoose={choosePrompt} onClose={() => { setLibraryOpen(false); composer.current?.focus(); }}
+      </form> : libraryOpen ? <PromptLibrary prompts={prompts} ticker={selected ?? undefined} onChoose={choosePrompt} onClose={() => { setLibraryOpen(false); focusComposer(); }}
         onCreate={() => setPromptDraft({ label: '', text: '' })} /> : <>
         {chat?.turns.map(turn => <div className="ai-terminal-turn" key={turn.id}>
           <div className="ai-terminal-question">
@@ -257,7 +293,7 @@ export function AiTerminal({ data, state = EMPTY_TERMINAL, selected, selectSymbo
               {question}<span aria-hidden="true">↗</span>
             </button>;
           })}
-          <button type="button" className="ai-terminal-browse" onClick={() => setLibraryOpen(true)}>
+          <button type="button" className="ai-terminal-browse" onClick={openLibrary}>
             <span aria-hidden="true">✦</span> Browse prompt library
           </button>
         </div>
@@ -279,18 +315,24 @@ export function AiTerminal({ data, state = EMPTY_TERMINAL, selected, selectSymbo
           onClick={() => setMetricsSymbol(undefined)}>@Metrics · {metricsSymbol}<span aria-hidden="true">×</span></button>}
       </div>
       <div className="ai-terminal-input">
-        <button type="button" title="Prompt Library (/)" aria-label="Prompt Library" aria-pressed={libraryOpen}
-          onClick={() => { setPromptDraft(undefined); setLibraryOpen(value => !value); }}>✦</button>
+        <button type="button" title="Prompt Library · / opens quick prompts" aria-label="Prompt Library" aria-pressed={libraryOpen}
+          onClick={() => { if (libraryOpen) setLibraryOpen(false); else openLibrary(); }}>✦</button>
         <textarea ref={composer} rows={1} maxLength={TERMINAL_INPUT_LIMIT} value={draft} aria-label="Ask the AI Terminal"
           placeholder={selected ? 'Ask about ' + selected + ' or the markets' : 'Ask about stocks or the markets'}
           onChange={event => {
-            const value = event.target.value;
-            const mention = value.match(/(?:^|\s)@([^\s@]*)$/);
-            if (value === '/') { setLibraryOpen(true); return; }
-            if (mention) {
-              setDraft(value.slice(0, -mention[0].length) + (mention[0].startsWith('@') ? '' : ' '));
-              openContext(mention[1]);
-            } else setDraft(value);
+            const { value, selectionStart } = event.currentTarget;
+            const input = event.nativeEvent as InputEvent;
+            const shortcut = !input.isComposing && !input.inputType?.startsWith('delete')
+              ? terminalComposerTrigger(value, selectionStart) : undefined;
+            if (!shortcut) {
+              setDraft(value);
+              return;
+            }
+            const { start, end, kind, query } = shortcut;
+            setDraft(value.slice(0, start) + value.slice(end));
+            composerSelection.current = { start, end: start };
+            if (kind === 'prompt') setQuickPromptQuery(query);
+            else openContext(query, true);
           }}
           onKeyDown={event => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -310,7 +352,26 @@ export function AiTerminal({ data, state = EMPTY_TERMINAL, selected, selectSymbo
       <div className="ai-terminal-mode">Demo mode · Uses local Eagle context</div>
     </form>
 
-    {contextMode && contextButton.current && <ActionMenu key={contextMode} anchor={contextButton.current}
+    {quickPromptQuery !== undefined && composer.current && <ActionMenu anchor={composer.current} preferAbove
+      label="Quick prompts" maxHeight={300} onClose={() => setQuickPromptQuery(undefined)}
+      pinnedHeader={<div className="picker-header ai-terminal-picker-search ai-terminal-quick-search" onKeyDown={event => {
+        if (event.key === 'Enter' && event.target === event.currentTarget.querySelector('input') &&
+          quickPrompts.length > 0) {
+          event.preventDefault();
+          choosePrompt(quickPrompts[0].text);
+        }
+      }}>
+        <SearchField label="Find a quick prompt" placeholder="Search prompts" value={quickPromptQuery} onChange={setQuickPromptQuery} />
+      </div>}>
+      {quickPrompts.map(prompt => <button type="button" className="ai-terminal-quick-prompt" role="menuitem" tabIndex={-1}
+        key={'id' in prompt ? prompt.id : prompt.label} onClick={() => choosePrompt(prompt.text)}>
+        <span>{prompt.label}</span><small>{prompt.category}</small>
+      </button>)}
+      {!quickPrompts.length && <p className="ai-terminal-empty">No prompts found.</p>}
+      <hr className="action-menu-divider" />
+      <button type="button" role="menuitem" tabIndex={-1} onClick={openLibrary}>✦ Browse prompt library</button>
+    </ActionMenu>}
+    {contextMode && contextAnchor && <ActionMenu key={contextMode} anchor={contextAnchor} preferAbove
       label={contextMode === 'metrics' ? 'Choose a symbol for Metrics' : 'Add context'} maxHeight={300}
       onClose={() => setContextMode(undefined)} pinnedHeader={<div className="picker-header ai-terminal-picker-search">
         <SearchField label={contextMode === 'metrics' ? 'Search symbols' : 'Search context'}
@@ -318,7 +379,7 @@ export function AiTerminal({ data, state = EMPTY_TERMINAL, selected, selectSymbo
           value={contextQuery} onChange={setContextQuery} />
       </div>}>
       {contextMode === 'metrics' ? <>
-        <button type="button" role="menuitem" tabIndex={-1} onClick={() => openContext()}>‹ Back to context</button>
+        <button type="button" role="menuitem" tabIndex={-1} onClick={() => openContext('', contextFromComposer)}>‹ Back to context</button>
         <div className="ai-terminal-category">Metrics</div>
         {matchingSymbols.map(symbol => <button type="button" className="ai-terminal-context-option" role="menuitem" tabIndex={-1}
           key={symbol} onClick={() => attachMetrics(symbol)}>
@@ -335,7 +396,7 @@ export function AiTerminal({ data, state = EMPTY_TERMINAL, selected, selectSymbo
               onClick={() => {
                 setAttached(ids => [...ids, list.id]);
                 setContextMode(undefined);
-                composer.current?.focus();
+                focusComposer();
               }}>
               <span>{list.name}</span><small>{screen ? 'Screener' : 'Watchlist'}</small>
             </button>)}

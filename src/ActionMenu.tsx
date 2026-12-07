@@ -45,9 +45,10 @@ export function SettingsIcon() {
 
 const menuButtons = 'button:not(:disabled)';
 
-export function ActionMenu({ anchor, point, alignEnd, centerIn, menuRef, label, onClose, children, dialog = false, maxHeight, pinnedHeader }: Omit<MenuAnchor, 'anchor'> & {
+export function ActionMenu({ anchor, point, alignEnd, preferAbove, centerIn, menuRef, label, onClose, children, dialog = false, maxHeight, pinnedHeader }: Omit<MenuAnchor, 'anchor'> & {
   anchor: HTMLElement;
   alignEnd?: boolean;
+  preferAbove?: boolean;
   centerIn?: HTMLElement;
   dialog?: boolean;
   maxHeight?: number;
@@ -85,7 +86,7 @@ export function ActionMenu({ anchor, point, alignEnd, centerIn, menuRef, label, 
       const topEdge = point?.y ?? anchorRect.top;
       const below = Math.max(0, view.innerHeight - bottomEdge - margin);
       const above = Math.max(0, topEdge - margin);
-      const opensAbove = desiredHeight > below && above > below;
+      const opensAbove = preferAbove ? above >= desiredHeight || above >= below : desiredHeight > below && above > below;
       const available = opensAbove ? above : below;
       const availableHeight = centerIn ? view.innerHeight - 2 * margin : available;
       element.style.maxHeight = Math.max(0, Math.min(maxHeight ?? Infinity, availableHeight)) / scale + 'px';
@@ -112,7 +113,7 @@ export function ActionMenu({ anchor, point, alignEnd, centerIn, menuRef, label, 
       mutations.disconnect();
       if (inTopLayer) element.removeAttribute('popover');
     };
-  }, [alignEnd, anchor, centerIn, dialog, maxHeight, point, ref, view]);
+  }, [alignEnd, anchor, centerIn, dialog, maxHeight, point, preferAbove, ref, view]);
 
   useEffect(() => {
     function onPointerDown(event: PointerEvent) {

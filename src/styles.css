@@ -2219,3 +2219,10 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .ai-terminal-reply-section dl > div:nth-child(even) { background: var(--surface-raised, #111); }
 .ai-terminal-reply-section dt { color: var(--muted); }
 .ai-terminal-reply-section dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+
+.action-menu:has(> .ai-terminal-quick-search) { width: 325px; }
+.action-menu button.ai-terminal-quick-prompt {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px; align-items: center; width: 100%;
+}
+.ai-terminal-quick-prompt > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-terminal-quick-prompt > small { color: var(--muted); font-size: 10px; white-space: nowrap; }

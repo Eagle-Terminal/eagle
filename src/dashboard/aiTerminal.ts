@@ -90,3 +90,21 @@ export const terminalPrompts = [
   { label: 'Risk factors', category: 'Risk', text: 'What risks should I research for {TICKER}?' },
   { label: 'Compare watchlists', category: 'Comparison', text: 'Compare the tickers and sectors in the attached watchlists.' },
 ] as const;
+
+export function terminalComposerTrigger(value: string, caret: number) {
+  const match = /(?:^|[\s([{])([@/])([\p{L}\p{M}\p{N}_.-]*)$/u.exec(value.slice(0, caret));
+  if (!match) return undefined;
+  const [, shortcut, query] = match;
+  const kind = shortcut === '/' ? 'prompt' : 'context';
+  return { kind, start: caret - query.length - 1, end: caret, query };
+}
+
+export function insertTerminalPrompt(draft: string, start: number, end: number, prompt: string) {
+  const before = draft.slice(0, start);
+  const after = draft.slice(end);
+  const prefix = before && /[^\s([{]$/.test(before) ? ' ' : '';
+  const suffix = after && !/^[\s,.!?;:)\]]/.test(after) ? ' ' : '';
+  const available = Math.max(0, TERMINAL_INPUT_LIMIT - before.length - after.length);
+  const insertion = (prefix + prompt.trim() + suffix).slice(0, available);
+  return { value: before + insertion + after, caret: before.length + insertion.length };
+}
