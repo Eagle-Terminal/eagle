@@ -15,6 +15,9 @@ import { ChartComparison } from './MarketChart.tsx';
 import { BubbleChart } from './BubbleChart.tsx';
 import { MarketBreadth } from './MarketBreadth.tsx';
 import { EarningsCalendar } from './EarningsCalendar.tsx';
+import { EconomicCalendar } from './EconomicCalendar.tsx';
+import { defaultEconomicSettings } from './economicCalendar.ts';
+import { previewEconomicEvents } from './economicCalendarPreview.ts';
 import { defaultEarningsSettings } from './earningsCalendar.ts';
 import { previewEarnings } from './earningsCalendarPreview.ts';
 import { ThemeTracker, ThemeTrackerPeriods, ThemeTrackerSettingsPanel } from './ThemeTracker.tsx';
@@ -78,8 +81,9 @@ export function DashboardGrid({ dashboard, apply, undo, catalogAnchor, onCatalog
     type: 'update-market-data', folderId: dashboard.folderId, id: dashboard.id, ...options,
     update: current => recordWatchlistHistory(update(withPreviewData(current)), watchLocalDate()),
   }), [apply, dashboard.folderId, dashboard.id]);
-  const earningsToday = watchLocalDate();
-  const earningsEvents = useMemo(() => previewEarnings(earningsToday), [earningsToday]);
+  const calendarToday = watchLocalDate();
+  const earningsEvents = useMemo(() => previewEarnings(calendarToday), [calendarToday]);
+  const economicEvents = useMemo(() => previewEconomicEvents(calendarToday), [calendarToday]);
   const selectSymbol = (symbol: string) => void updateMarket(current => current.symbol === symbol ? current : { ...current, symbol }, { undoable: false });
   const [insertion, setInsertion] = useState<DashboardPanel>();
   const [separatorMenu, setSeparatorMenu] = useState<{ id: string; anchor: HTMLButtonElement }>();
@@ -275,7 +279,10 @@ export function DashboardGrid({ dashboard, apply, undo, catalogAnchor, onCatalog
                   settings={marketStage} onSettings={setMarketStage} />
                 : themeTracker ? <ThemeTracker builtIn={PREVIEW_THEME_BASKETS} quotes={PREVIEW_THEME_QUOTES}
                   data={market} settings={themeTracker} selected={symbol} selectSymbol={selectSymbol} />
-                : panel.kind === 'earnings-calendar' ? <EarningsCalendar events={earningsEvents} today={earningsToday}
+                : panel.kind === 'economic-calendar' ? <EconomicCalendar events={economicEvents} today={calendarToday}
+                  settings={panel.economicCalendar ?? defaultEconomicSettings}
+                  onSettings={economicCalendar => save(panels.map(item => item.id === panel.id ? { ...item, economicCalendar } : item))} />
+                : panel.kind === 'earnings-calendar' ? <EarningsCalendar events={earningsEvents} today={calendarToday}
                   settings={panel.earningsCalendar ?? defaultEarningsSettings}
                   onSettings={earningsCalendar => save(panels.map(item => item.id === panel.id ? { ...item, earningsCalendar } : item))}
                   selected={symbol} selectSymbol={selectSymbol} update={updateMarket} />

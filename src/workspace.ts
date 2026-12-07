@@ -26,6 +26,8 @@ import { validThemeTracker } from './dashboard/themeTracker.ts';
 import type { ThemeTrackerSettings } from './dashboard/themeTracker.ts';
 import { validEarningsSettings } from './dashboard/earningsCalendar.ts';
 import type { EarningsSettings } from './dashboard/earningsCalendar.ts';
+import { validEconomicSettings } from './dashboard/economicCalendar.ts';
+import type { EconomicSettings } from './dashboard/economicCalendar.ts';
 
 const CLASSIC_FOLDER_ID = 'eagle-classic';
 const CLASSIC_FOLDER_NAME = 'Classic';
@@ -65,7 +67,7 @@ export type TopbarDivider = DashboardDivider | (typeof BRAND_DIVIDER & { shape?:
 /** Painel da grade de um dashboard, em células. `kind` aponta para um app do catálogo de Add Apps. */
 export const PANEL_SIZES = ['small', 'normal', 'large'] as const;
 export type PanelSize = typeof PANEL_SIZES[number];
-export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; overlay?: true; separatorOrientation?: SeparatorOrientation; separatorBetween?: string; title?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; large?: true; bubbleChart?: BubbleChartSettings; newHighsLows?: NewHighsLowsSettings; stageAnalysis?: StageAnalysisSettings; themeTracker?: ThemeTrackerSettings; earningsCalendar?: EarningsSettings };
+export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; overlay?: true; separatorOrientation?: SeparatorOrientation; separatorBetween?: string; title?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; large?: true; bubbleChart?: BubbleChartSettings; newHighsLows?: NewHighsLowsSettings; stageAnalysis?: StageAnalysisSettings; themeTracker?: ThemeTrackerSettings; earningsCalendar?: EarningsSettings; economicCalendar?: EconomicSettings };
 export type Dashboard = {
   id: string;
   name: string;
@@ -316,6 +318,7 @@ function validPanels(panels: DashboardPanel[]) {
       (panel.stageAnalysis === undefined || panel.kind === 'stage-analysis' && validStageAnalysis(panel.stageAnalysis)) &&
       (panel.themeTracker === undefined || panel.kind === 'theme-tracker' && validThemeTracker(panel.themeTracker)) &&
       (panel.earningsCalendar === undefined || panel.kind === 'earnings-calendar' && validEarningsSettings(panel.earningsCalendar)) &&
+      (panel.economicCalendar === undefined || panel.kind === 'economic-calendar' && validEconomicSettings(panel.economicCalendar)) &&
       (panel.large === undefined || panel.large === true) && (panel.title === undefined || (typeof panel.title === 'string' && validName(panel.title))) &&
       cell(panel.x, 0) && cell(panel.y, 0) && cell(panel.w, 1) && cell(panel.h, 1) && panel.x + panel.w <= DEFAULT_GRID.columns;
   });

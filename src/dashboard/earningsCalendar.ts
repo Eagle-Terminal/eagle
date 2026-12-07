@@ -1,3 +1,7 @@
+import { calendarUTC as utc, calendarWeekStart as earningsMonday, shiftCalendarDays as shiftEarningsDate, validCalendarDate } from './calendarDates.ts';
+
+export { earningsMonday, shiftEarningsDate };
+
 export const earningsRanges = {
   marketCap: 'Market Cap $M', epsGrowth: 'EPS Growth %', salesGrowth: 'Sales Growth %',
   epsSurprise: 'EPS Surprise %', salesSurprise: 'Sales Surprise %',
@@ -33,22 +37,9 @@ export type EarningsEvent = {
 };
 
 export const defaultEarningsSettings: EarningsSettings = { view: 'calendar', ranges: {}, hidden: [] };
-const utc = (date: string) => new Date(date + 'T00:00:00Z');
-
-export function shiftEarningsDate(date: string, days: number) {
-  const next = utc(date);
-  next.setUTCDate(next.getUTCDate() + days);
-  return next.toISOString().slice(0, 10);
-}
-
-export function earningsMonday(date: string) {
-  return shiftEarningsDate(date, -((utc(date).getUTCDay() + 6) % 7));
-}
-
 export function validEarningsSettings(settings: EarningsSettings) {
   return !!settings && (settings.view === 'calendar' || settings.view === 'table') &&
-    (settings.week === undefined || typeof settings.week === 'string' &&
-      utc(settings.week).toJSON()?.slice(0, 10) === settings.week && utc(settings.week).getUTCDay() === 1) &&
+    (settings.week === undefined || validCalendarDate(settings.week) && utc(settings.week).getUTCDay() === 1) &&
     !!settings.ranges && typeof settings.ranges === 'object' && !Array.isArray(settings.ranges) &&
     Object.entries(settings.ranges).every(([key, bounds]) => Object.hasOwn(earningsRanges, key) &&
       Array.isArray(bounds) && bounds.length === 2 &&
