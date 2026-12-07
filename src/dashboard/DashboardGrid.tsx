@@ -15,6 +15,8 @@ import { ChartComparison } from './MarketChart.tsx';
 import { BubbleChart } from './BubbleChart.tsx';
 import { MarketBreadth } from './MarketBreadth.tsx';
 import { EarningsCalendar } from './EarningsCalendar.tsx';
+import { PositionSizeCalculator } from './PositionSizeCalculator.tsx';
+import { defaultPositionSize } from './positionSize.ts';
 import { AlertsPanel } from './AlertsPanel.tsx';
 import type { AssetAlert, AssetAlertTrigger } from './assetAlerts.ts';
 import { EconomicCalendar, EconomicCalendarControls } from './EconomicCalendar.tsx';
@@ -294,6 +296,9 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, ca
                   onSettings={earningsCalendar => save(panels.map(item => item.id === panel.id ? { ...item, earningsCalendar } : item))}
                   selected={symbol} selectSymbol={selectSymbol} update={updateMarket} />
                 : panel.kind === 'market-breadth' ? <MarketBreadth bars={PREVIEW_BREADTH_BARS} stageBars={PREVIEW_STAGE_BARS} />
+                : panel.kind === 'position-size-calculator' ? <PositionSizeCalculator data={market} selected={symbol}
+                  settings={panel.positionSize ?? defaultPositionSize}
+                  onSettings={positionSize => save(panels.map(item => item.id === panel.id ? { ...item, positionSize } : item))} />
                 : panel.kind === 'alerts' ? <AlertsPanel alerts={alerts} history={alertHistory} data={market}
                   selected={symbol} selectSymbol={selectSymbol} apply={apply} />
                 : panel.kind === 'chart' ? <div className="market-chart-content">

@@ -27,6 +27,7 @@ export const APP_CATALOG: CatalogApp[] = [
   { kind: 'market-breadth', name: 'Market Breadth', section: 'RESEARCH', w: 20, h: 18 },
   { kind: 'theme-tracker', name: 'Theme Tracker', section: 'RESEARCH', w: 14, h: 16 },
   { kind: 'notes', name: 'Notes', section: 'JOURNAL', w: 8, h: 10 },
+  { kind: 'position-size-calculator', name: 'Position Size Calculator', section: 'TOOLS', w: 17, h: 12 },
   { kind: 'earnings-calendar', name: 'Earnings Calendar', section: 'TOOLS', w: 24, h: 18 },
   { kind: 'economic-calendar', name: 'Economic Calendar', section: 'TOOLS', w: 20, h: 16 },
   { kind: 'alerts', name: 'Alerts', section: 'TOOLS', w: 6, h: 6 },
