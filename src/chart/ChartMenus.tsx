@@ -1,6 +1,6 @@
 import { isIntraday, parseTimeframe, timeframeInfo } from './timeframes.ts';
 import type { Timeframe } from './timeframes.ts';
-import { CHART_APPEARANCE_GROUPS, defaultDataBox, resetAppearanceTab, resolveDataBox, watermarkPlacements } from './chartAppearance.ts';
+import { appearanceGroupTypes, CHART_APPEARANCE_GROUPS, defaultDataBox, resetAppearanceTab, resolveDataBox, watermarkPlacements } from './chartAppearance.ts';
 import { Fragment, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { PinIcon } from '../dashboard/MarketFlags.tsx';
@@ -286,6 +286,8 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
       {CHART_APPEARANCE_GROUPS.filter(group => looking || group.tab === tab).map(group => {
         const candles = isCandleChart(settings.type);
         const gridMode = options.gridMode ?? (appearance.grid ? 'grid' : 'none');
+        const only = appearanceGroupTypes(group);
+        if (only && !only.includes(settings.type)) return null;
         const fields = group.fields.filter(field => {
           if (group.title === 'Candle styling' && !candles && (!isBarChart(settings.type) && settings.type !== 'columns' || field.key !== 'previousClose')) return false;
           if (group.title === 'Bar styling' && !isBarChart(settings.type) && settings.type !== 'columns') return false;

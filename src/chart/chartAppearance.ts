@@ -6,6 +6,8 @@ const select = (key: string, label: string, initial: string, options: readonly s
 const number = (key: string, label: string, initial: number, min: number, max: number): Exclude<StudyField, { type: 'datetime' }> =>
   ({ key, label, initial, min, max, step: 1, type: 'number' });
 const lineStyles = ['solid', 'dashed', 'dotted'] as const;
+export const PRICE_SOURCES = ['Close', 'Open', 'High', 'Low', '(H + L) / 2', '(H + L + C) / 3', '(O + H + L + C) / 4'] as const;
+export const BAR_THICKNESS = ['Regular', 'Thin', 'Ultra thin'] as const;
 export const DEFAULT_CHART_TIMEZONE = 'America/New_York';
 const timezoneOptions = [
   'Local', DEFAULT_CHART_TIMEZONE, 'America/Chicago', 'America/Denver', 'America/Los_Angeles', 'America/Toronto',
@@ -43,6 +45,32 @@ export const CHART_APPEARANCE_GROUPS = [
   { title: 'Line styling', tab: 'Chart', fields: [
     color('priceStrokeColor', 'Line color', '#86edaa'),
     number('priceStrokeWidth', 'Line width', 2, 1, 5), select('priceStrokeStyle', 'Line style', 'solid', lineStyles),
+  ]},
+  // Estilo proprio de cada tipo de grafico, como no Lab: a secao troca junto com o tipo escolhido.
+  { title: 'Line glow', tab: 'Chart', types: ['line', 'area'], fields: [
+    flag('priceSmoothing', 'Smoothing', false), flag('priceGlow', 'Glow', false),
+    number('priceGlowOpacity', 'Glow opacity (%)', 25, 0, 100),
+  ]},
+  { title: 'Area fill', tab: 'Chart', types: ['area'], fields: [
+    color('areaFillTop', 'Fill top', '#86edaa'), color('areaFillBottom', 'Fill bottom', '#86edaa'),
+    number('areaOpacity', 'Gradient opacity (%)', 28, 0, 100),
+  ]},
+  { title: 'Gradient line', tab: 'Chart', types: ['lineMarkers', 'step'], fields: [
+    select('priceSource', 'Price source', 'Close', PRICE_SOURCES),
+    select('priceColorType', 'Color type', 'Solid', ['Solid', 'Gradient']),
+    color('priceGradientColor', 'Gradient second color', '#00bce5'),
+  ]},
+  { title: 'Baseline styling', tab: 'Chart', types: ['baseline'], fields: [
+    color('baselineTopLine', 'Top line', '#86edaa'), color('baselineTopFill', 'Top fill', '#86edaa'),
+    color('baselineTopFillEnd', 'Top fill end', '#86edaa'), color('baselineBottomFillStart', 'Bottom fill start', '#ff989c'),
+    color('baselineBottomFill', 'Bottom fill', '#ff989c'), color('baselineBottomLine', 'Bottom line', '#ff989c'),
+  ]},
+  { title: 'Column styling', tab: 'Chart', types: ['columns'], fields: [
+    select('columnSource', 'Price source', 'Close', PRICE_SOURCES),
+    color('columnUp', 'Up color', '#86edaa'), color('columnDown', 'Down color', '#ff989c'),
+  ]},
+  { title: 'Bar thickness', tab: 'Chart', types: ['classicHlc', 'ohlc', 'hlc'], fields: [
+    select('barThickness', 'Bar thickness', 'Regular', BAR_THICKNESS),
   ]},
   { title: 'Sessions', tab: 'Chart', fields: [
     select('session', 'Intraday session', 'Regular', ['Regular', 'Extended']),
@@ -103,6 +131,10 @@ export const CHART_APPEARANCE_GROUPS = [
     flag('dataVolume', 'Volume', true), flag('dataDollarVolume', 'Dollar volume', false), flag('dataChange', 'Price change', false), flag('dataChangePct', 'Price change (%)', false),
   ]},
 ] as const;
+
+// Grupos marcados com `types` so aparecem no tipo de grafico correspondente.
+export const appearanceGroupTypes = (group: { title: string }): readonly string[] | undefined =>
+  (group as { types?: readonly string[] }).types;
 
 export function resetAppearanceTab(value: AdvancedAppearance | undefined, tab: 'Chart' | 'Display') {
   const keys = new Set(CHART_APPEARANCE_GROUPS.filter(group => group.tab === tab).flatMap(group => group.fields.map(field => field.key)));

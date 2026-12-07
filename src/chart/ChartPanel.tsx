@@ -81,8 +81,12 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
   const usesBarColors = barType || type === 'columns';
   const upColor = String((usesBarColors ? advanced?.barUp : undefined) ?? appearance.up);
   const downColor = String((usesBarColors ? advanced?.barDown : undefined) ?? appearance.down);
-  const prices = useMemo(() => priceData(type, bars, upColor, downColor, advanced?.previousClose !== false),
-    [type, bars, upColor, downColor, advanced?.previousClose]);
+  const priceSource = String((type === 'columns' ? advanced?.columnSource : advanced?.priceSource) ?? 'Close');
+  // As colunas pintam cada barra no dado, então a cor do estilo de Columns entra aqui também.
+  const columnUp = type === 'columns' ? String(advanced?.columnUp ?? upColor) : upColor;
+  const columnDown = type === 'columns' ? String(advanced?.columnDown ?? downColor) : downColor;
+  const prices = useMemo(() => priceData(type, bars, columnUp, columnDown, advanced?.previousClose !== false, priceSource),
+    [type, bars, columnUp, columnDown, advanced?.previousClose, priceSource]);
   const [studySeries, setStudySeries] = useState(new Map<string, StudySeries>());
   const lastData = useRef<{ bars: typeof bars; daily: typeof daily } | null>(null);
 
@@ -184,9 +188,22 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
     const priceOptions = { upColor, downColor, color: String(advanced?.priceStrokeColor ?? appearance.up),
       ...(!barType && !isCandleChart(type) && type !== 'columns' ? { lineWidth: Number(advanced?.priceStrokeWidth ?? 2),
         lineStyle: (advanced?.priceStrokeStyle ?? 'solid') as LineStyle } : {}),
-      ...(type === 'area' ? { topColor: translucency(upColor, 28), bottomColor: translucency(upColor, 2) } : {}),
-      ...(type === 'baseline' ? { baseValue: 'firstVisible' as const, topColor: translucency(upColor, 15), bottomColor: translucency(downColor, 15) } : {}),
-      ...(type === 'columns' ? { includeZero: false, opacity: 0.6 } : {}),
+      ...(type === 'line' || type === 'area' ? { smoothing: advanced?.priceSmoothing === true,
+        glowOpacity: advanced?.priceGlow === true ? Number(advanced?.priceGlowOpacity ?? 25) / 100 : 0 } : {}),
+      ...(type === 'lineMarkers' || type === 'step' ? { gradientColor: advanced?.priceColorType === 'Gradient'
+        ? String(advanced?.priceGradientColor ?? '#00bce5') : null } : {}),
+      ...(type === 'area' ? { topColor: translucency(String(advanced?.areaFillTop ?? upColor), Number(advanced?.areaOpacity ?? 28)),
+        bottomColor: translucency(String(advanced?.areaFillBottom ?? upColor), 2) } : {}),
+      ...(type === 'baseline' ? { baseValue: 'firstVisible' as const,
+        upColor: String(advanced?.baselineTopLine ?? upColor), downColor: String(advanced?.baselineBottomLine ?? downColor),
+        topColor: translucency(String(advanced?.baselineTopFill ?? upColor), 15),
+        topFillEndColor: translucency(String(advanced?.baselineTopFillEnd ?? upColor), 2),
+        bottomFillStartColor: translucency(String(advanced?.baselineBottomFillStart ?? downColor), 2),
+        bottomColor: translucency(String(advanced?.baselineBottomFill ?? downColor), 15) } : {}),
+      ...(type === 'columns' ? { includeZero: false, opacity: 0.6,
+        upColor: String(advanced?.columnUp ?? upColor), downColor: String(advanced?.columnDown ?? downColor) } : {}),
+      ...(barType ? { barThickness: advanced?.barThickness === 'Thin' ? 'thin' as const
+        : advanced?.barThickness === 'Ultra thin' ? 'ultraThin' as const : 'regular' as const } : {}),
       previousClose: advanced?.previousClose === true, bodyVisible: advanced?.body !== false,
       borderVisible: advanced?.border !== false, wickVisible: advanced?.wick !== false,
       borderUpColor: (advanced?.borderUp as string | undefined) ?? null,
