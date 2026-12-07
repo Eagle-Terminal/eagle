@@ -110,7 +110,7 @@ export function drawPriceTicks(ctx: CanvasRenderingContext2D, pane: Pane, ticks:
 }
 
 /** `left`: borda do contêiner na coordenada da área (negativa com escalas à esquerda). */
-export function drawTimeAxis(ctx: CanvasRenderingContext2D, top: number, width: number, plotWidth: number, ticks: TimeTick[], family: string, colors: ChartColors = LIGHT_COLORS, left = 0): void {
+export function drawTimeAxis(ctx: CanvasRenderingContext2D, top: number, width: number, plotWidth: number, ticks: TimeTick[], family: string, colors: ChartColors = LIGHT_COLORS, left = 0, fontSize: number = THEME.fontSize): void {
   const h = THEME.timeAxisHeight
   ctx.fillStyle = colors.timeAxisBackground
   ctx.fillRect(left, top, width, h)
@@ -120,7 +120,7 @@ export function drawTimeAxis(ctx: CanvasRenderingContext2D, top: number, width: 
   ctx.textAlign = 'center'
   ctx.fillStyle = colors.timeAxisText
   for (const t of ticks) {
-    const f = font(t.bold ? 600 : 400, THEME.fontSize, family)
+    const f = font(t.bold ? 600 : 400, fontSize, family)
     const w = textWidth(ctx, f, t.label)
     if (t.x - w / 2 < 0 || t.x > plotWidth + w / 2) continue
     ctx.font = f

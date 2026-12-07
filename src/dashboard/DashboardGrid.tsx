@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, startTransition, useMemo, useOptimistic, useState, type DragEvent, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY } from '../chart/chartSettings.ts';
+import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, withDefaultActions } from '../chart/chartSettings.ts';
+import { historyPilot, historySearch } from '../chart/historyPilot.ts';
 import { ChartSyncGroup } from '../chart/chartSync.ts';
 import type { ChartLibrary } from '../chart/chartSettings.ts';
 import type { ChartHeaderControls } from '../chart/ChartPanel.tsx';
@@ -8,8 +9,8 @@ import { AddAppsButton } from '../AddAppsButton.tsx';
 import type { ApplyAction } from '../useWorkspace.ts';
 import type { DashboardPanel, LocatedDashboard, PanelSize } from '../workspace.ts';
 import { AppsCatalog } from './AppsCatalog.tsx';
-import { DEFAULT_MARKET, recordWatchlistHistory, watchLocalDate } from './marketData.ts';
-import type { UpdateMarket } from './marketData.ts';
+import { DEFAULT_LINK_COLOR, DEFAULT_MARKET, recordWatchlistHistory, watchLocalDate } from './marketData.ts';
+import type { UpdateMarket, WatchFlag } from './marketData.ts';
 import { MetricsPanel } from './MetricsPanel.tsx';
 import { NotesPanel } from './NotesPanel.tsx';
 import { PositionSizePanel } from './PositionSizePanel.tsx';
@@ -48,14 +49,31 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
   // Shows the new layout while the save waits for the storage lock, so the panel never jumps back.
   const [panels, showPanels] = useOptimistic(dashboard.panels ?? NO_PANELS);
   const market = dashboard.marketData ?? DEFAULT_MARKET;
-  const symbol = market.symbol ?? null;
   const chartSync = useMemo(() => new ChartSyncGroup(), [dashboard.id]);
   const chartCount = panels.filter(panel => panel.kind === 'chart').length;
+  const chartSymbols = useMemo(() => {
+    const companies = market.companies ?? {};
+    const tickers = new Set<string>([
+      ...market.lists.flatMap(list => list.symbols),
+      ...Object.keys(market.watchMetrics ?? {}),
+      ...Object.keys(companies),
+    ]);
+    // With the history service the search covers every asset with history, under the tickers the rest of the app uses.
+    if (historyPilot) return historySearch.map(item => ({ ...item, theme: companies[item.ticker]?.theme }));
+    return [...tickers].sort().map(ticker => ({ ticker, theme: companies[ticker]?.theme }));
+  }, [market.lists, market.watchMetrics, market.companies]);
   const updateMarket: UpdateMarket = useCallback(update => apply({
     type: 'update-market-data', folderId: dashboard.folderId, id: dashboard.id,
     update: current => recordWatchlistHistory(update(current), watchLocalDate()),
   }), [apply, dashboard.folderId, dashboard.id]);
-  const selectSymbol = (symbol: string) => void updateMarket(current => current.symbol === symbol ? current : { ...current, symbol });
+  // Grupos de link por cor: o grupo amarelo (padrão) usa `symbol`; as demais cores usam `linkSymbols`.
+  const symbolFor = (color: WatchFlag): string | null =>
+    (color === DEFAULT_LINK_COLOR ? market.symbol : market.linkSymbols?.[color]) ?? null;
+  const selectSymbolFor = (color: WatchFlag) => (symbol: string) => void updateMarket(current => {
+    if (color === DEFAULT_LINK_COLOR) return current.symbol === symbol ? current : { ...current, symbol };
+    return current.linkSymbols?.[color] === symbol ? current
+      : { ...current, linkSymbols: { ...current.linkSymbols, [color]: symbol } };
+  });
   const [insertion, setInsertion] = useState<DashboardPanel>();
   const apps = useMemo(() => appsWithCustomEntries(customApps), [customApps]);
   const byKind = useMemo(() => new Map(apps.map(app => [app.kind, app])), [apps]);
@@ -116,6 +134,12 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
           const calculator = panel.kind === 'position-size';
           const calculatorSettings = calculator ? panel.positionSize ?? defaultPositionSize(market) : undefined;
           const sidebarSize = panel.watchlistSidebarSize ?? size;
+          const linkColor = panel.color ?? DEFAULT_LINK_COLOR;
+          const panelSymbol = symbolFor(linkColor);
+          const panelSelectSymbol = selectSymbolFor(linkColor);
+          const setPanelColor = (color: WatchFlag) => void apply({
+            type: 'set-panel-color', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, color,
+          });
           const setWatchlistSize = (part: 'table' | 'sidebar', size: PanelSize) => void apply({
             type: 'set-watchlist-size', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, part, size,
           });
@@ -129,6 +153,7 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
             : grid.position(rect);
           const header = (controls?: ChartHeaderControls) => <PanelHeader title={title} appName={name} chartTools={controls}
               shareText={calculatorSettings ? `Position Size Calculator${calculatorSettings.symbol ? ' · $' + calculatorSettings.symbol : ''} · Eagle` : undefined}
+              color={linkColor} onColor={setPanelColor}
               onPopup={(mode, anchor) => panelPopups.open(panel.id, title, mode, anchor)}
               onDock={popup ? () => panelPopups.dock(panel.id) : undefined}
               move={floating?.move ?? (joined || popup ? undefined : grid.moveHandleProps(panel.id))} size={size}
@@ -148,8 +173,8 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
             onPointerDownCapture={floating?.raise} onPointerMove={floating?.onPointerMove} onPointerUp={floating?.finish}
             onLostPointerCapture={floating?.finish} onPointerCancel={floating?.finish}>
             {panel.kind === 'chart' ? <Suspense fallback={<>{header()}<p className="grid-panel-placeholder" role="status">Loading chart…</p></>}>
-              <ChartPanel symbol={symbol} header={header} settings={panel.chartSettings ?? DEFAULT_CHART} library={chartLibrary}
-                panelId={panel.id} syncGroup={chartSync} syncSettings={dashboard.chartSync}
+              <ChartPanel symbol={panelSymbol} header={header} settings={panel.chartSettings ?? DEFAULT_CHART} library={withDefaultActions(chartLibrary)}
+                panelId={panel.id} size={size} selectSymbol={panelSelectSymbol} searchSymbols={chartSymbols} syncGroup={chartSync} syncSettings={dashboard.chartSync}
                 setSync={chartCount > 1 ? (key, enabled) => void apply({ type: 'set-chart-sync', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, key, enabled }) : undefined}
                 applyToDashboard={chartCount > 1 ? () => void apply({ type: 'apply-chart-appearance', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id }) : undefined}
                 update={(update, symbol) => apply({ type: 'update-chart-settings', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, update, symbol })}
@@ -159,13 +184,13 @@ export function DashboardGrid({ dashboard, apply, catalogAnchor, onCatalog, onTo
             </Suspense> : <>
               {header()}
               <div className="grid-panel-content">
-                {panel.kind === 'fundamentals' ? <MetricsPanel symbol={symbol} data={market} update={updateMarket} />
-                  : panel.kind === 'notes' ? <NotesPanel symbol={symbol} data={market} selectSymbol={selectSymbol} update={updateMarket} />
+                {panel.kind === 'fundamentals' ? <MetricsPanel symbol={panelSymbol} data={market} update={updateMarket} />
+                  : panel.kind === 'notes' ? <NotesPanel symbol={panelSymbol} data={market} selectSymbol={panelSelectSymbol} update={updateMarket} />
                   : calculatorSettings ? <PositionSizePanel market={market} settings={calculatorSettings}
                     update={changes => apply({ type: 'update-position-size', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, changes })} />
                   : watchlist ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize}
-                    floating={popup?.mode === 'floating'} data={market} symbol={symbol}
-                    selectSymbol={selectSymbol} update={updateMarket} />
+                    floating={popup?.mode === 'floating'} data={market} symbol={panelSymbol}
+                    selectSymbol={panelSelectSymbol} update={updateMarket} />
                   : <p className="grid-panel-placeholder">{content}</p>}
               </div>
             </>}

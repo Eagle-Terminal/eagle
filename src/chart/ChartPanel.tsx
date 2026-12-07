@@ -11,20 +11,25 @@ import { calculateDataBarATR, DATA_POINTS, dataBarValues, matchingRule } from '.
 import type { ChartSyncGroup, ChartSyncKey, ChartSyncSettings } from './chartSync.ts';
 import { sourcePrice } from './calc/indicators.ts';
 import { ema, sma } from './calc/ma.ts';
-import { CHART_TYPES, INDICATORS, TIMEFRAMES, availableIndicator, favoritePositions, indicatorLabel, indicatorShowsLegendValues, indicatorVisible, moveChartFavorite, newIndicator, toggleChartFavorite } from './chartSettings.ts';
+import { addCustomTimeframe, removeCustomTimeframe, CHART_TYPES, INDICATORS, TIMEFRAMES, availableIndicator, favoritePositions, indicatorLabel, indicatorShowsLegendValues, indicatorVisible, moveChartFavorite, newIndicator, toggleChartFavorite, toggleDrawingFavorite, toggleFavoriteSeparator } from './chartSettings.ts';
 import type { Appearance, ChartLibrary, ChartSettings, ChartTemplate, ChartTemplateOptions, IndicatorKind, TemplateSettings, Timeframe } from './chartSettings.ts';
 import { ChartShortcuts, useShortcutCapacity } from './ChartShortcuts.tsx';
 import { ChartPicker, ChartSettingsMenu, drawingShortcuts } from './ChartMenus.tsx';
+import { CHART_TYPE_ICONS, DRAWING_ICONS } from './chartIcons.tsx';
+import type { DrawingTemplate } from './drawingStorage.ts';
 import { IndicatorMenu } from './IndicatorMenu.tsx';
 import type { Shortcut } from './ChartMenus.tsx';
+import type { PanelSize } from '../workspace.ts';
+import { ChartSymbolSearch } from './ChartSymbolSearch.tsx';
+import type { ChartSearchSymbol } from './ChartSymbolSearch.tsx';
 import { LIGHT_THEME_COLORS, toolDefaults, type Chart, type Badge, type ChartColors, type CrosshairStyle, type Drawing, type DrawingStyle, type GridMode, type IndicatorLabelMode, type LineStyle, type Pane, type PriceLine, type Series, type ToolId } from './engine/index.ts';
 import { ChartView } from './engine/react/ChartView.tsx';
 import { barsForTimeframe, demoBars, displayChartTime, extendedSessionBands } from './demoBars.ts';
-import { coversStudyWindow, emptyBars, historyIntervalsFor, historyPilot, historySymbolFor, historySymbols, isHistorySeries, isHistorySymbol, useChartHistory, useChartRange, useHistorySeries } from './historyPilot.ts';
+import { coversStudyWindow, emptyBars, historyIntervalsFor, historyPilot, historySymbolFor, isHistorySeries, isHistorySymbol, useChartHistory, useChartRange, useHistorySeries } from './historyPilot.ts';
 import { anchorView, captureView, indicatorWarmup, keepAnchor, restoreView, viewNeed } from './chartView.ts';
 import type { ChartViews, SavedChartView } from './chartView.ts';
 import type { HistoryInterval, HistorySymbol } from './historyPilot.ts';
-import { isIntraday } from './timeframes.ts';
+import { isIntraday, parseTimeframe, timeframeCount, timeframeInfo } from './timeframes.ts';
 import { engineSeriesType, isBarChart, isCandleChart, priceData } from './priceSeries.ts';
 import { kmaSeries, updateRsSeries } from './studies.ts';
 import type { RsSeries } from './studies.ts';
@@ -48,12 +53,17 @@ function resetDrawing(drawing: Drawing) {
   drawing.options = { ...options, visibleOn: drawing.options.visibleOn };
 }
 
+export type ChartHeaderAction = {
+  key: string; label: string; icon: ReactNode; pinned: boolean;
+  open: (anchor: HTMLButtonElement) => void; togglePin: () => void;
+};
 export type ChartHeaderControls = {
   shortcuts: ReactNode;
   open: (menu: 'picker' | 'settings', anchor: HTMLButtonElement) => void;
+  actions: ChartHeaderAction[];
 };
 type Update<T> = (update: (current: T) => T) => void;
-type OpenMenu = { kind: 'picker' | 'settings' | 'indicator' | 'drawingList'; anchor: HTMLButtonElement; id?: string };
+type OpenMenu = { kind: 'picker' | 'settings' | 'indicator' | 'drawingList' | 'search'; anchor: HTMLElement; id?: string };
 
 type StudySeries = { series: Series[]; readout?: StudyReadout };
 
@@ -83,7 +93,7 @@ function priceWindow(bars: ReturnType<typeof demoBars>, chart: Chart) {
 }
 
 function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: ReturnType<typeof demoBars>, daily: ReturnType<typeof demoBars>, symbol: string,
-  benchmarks: Partial<Record<HistorySymbol, ReturnType<typeof demoBars>>> | undefined, placement: { current: Placement }) {
+  benchmarks: Partial<Record<HistorySymbol, ReturnType<typeof demoBars>>> | undefined, placement: { current: Placement }, scaleZoom = 1) {
   const view = useRef<ChartSeries | null>(null);
   const { appearance, type, indicators, timeframe } = settings;
   const advanced = appearance.advanced;
@@ -184,7 +194,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
       background: String(advanced?.measurementBackground ?? '#333333'), text: String(advanced?.measurementText ?? '#eaeaea'),
     });
     chart.setScaleStyle({
-      fontSize: Number(advanced?.scaleFont ?? 11), textColor: advanced?.scaleColor as string | undefined,
+      fontSize: Number(advanced?.scaleFont ?? 11) * scaleZoom, textColor: advanced?.scaleColor as string | undefined,
       indicatorLabels: advanced?.indicatorLabels as IndicatorLabelMode | undefined, allowOverlap: advanced?.allowOverlap === true,
     });
     chart.setWatermark(advanced?.watermark ? {
@@ -196,7 +206,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
     const pane = view.current?.pane;
     pane?.setMode(appearance.scale);
     pane?.setMargins(Number(advanced?.topMargin ?? 14) / 100, Number(advanced?.bottomMargin ?? 10) / 100);
-  }, [chart, appearance.background, appearance.crosshair, appearance.grid, appearance.scale, advanced, symbol, timeframe]);
+  }, [chart, appearance.background, appearance.crosshair, appearance.grid, appearance.scale, advanced, symbol, timeframe, scaleZoom]);
 
   useEffect(() => {
     if (!chart) return;
@@ -542,7 +552,8 @@ function ChartDataLine({ chart, bars, dailyBars, timeframe, appearance, indicato
       {change !== undefined && options?.dataChange && <span>Chg {change.toFixed(2)}</span>}
       {change !== undefined && previous.close !== 0 && options?.dataChangePct && <span>Chg {(100 * change / previous.close).toFixed(2)}%</span>}
     </div>
-    {appearance.showLegend && <div className="chart-panel-legend" aria-label="Indicators">
+    {appearance.showLegend && <div className="chart-panel-legend" aria-label="Indicators"
+      data-layout={options?.legendLayout === 'Stacked' ? 'stacked' : undefined}>
       {studies.map(({ indicator, label, readout, inputs, shown, showValues }) =>
         <button key={indicator.id} type="button" style={{ color: indicator.color }} aria-haspopup="dialog" aria-label={label}
           aria-expanded={selectedId === indicator.id} data-off-timeframe={!shown || undefined}
@@ -560,7 +571,7 @@ function ChartDataLine({ chart, bars, dailyBars, timeframe, appearance, indicato
 }
 
 export default function ChartPanel({ symbol, header, settings, library, update, updateLibrary,
-  panelId, syncGroup, syncSettings, setSync, applyToDashboard, views, saveView }: {
+  panelId, syncGroup, syncSettings, setSync, applyToDashboard, views, saveView, size = 'normal', selectSymbol, searchSymbols }: {
   symbol: string | null; header: (controls: ChartHeaderControls) => ReactNode;
   /** The panel's saved views by interval, and where a finished zoom or scroll is saved. */
   views?: ChartViews; saveView?: (view: SavedChartView) => void;
@@ -568,12 +579,17 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
   applyToDashboard?: () => void;
   panelId: string; syncGroup: ChartSyncGroup; syncSettings?: ChartSyncSettings;
   setSync?: (key: ChartSyncKey, enabled: boolean) => void;
+  size?: PanelSize;
+  selectSymbol?: (symbol: string) => void;
+  searchSymbols?: ChartSearchSymbol[];
 }) {
+  const scaleZoom = size === 'small' ? 0.85 : size === 'large' ? 1.15 : 1;
   const [chart, setChart] = useState<Chart | null>(null);
   const [menu, setMenu] = useState<OpenMenu>();
   const [rangeSelection, setRangeSelection] = useState<{ id: string; first?: number }>();
   const toolbar = useRef<HTMLDivElement>(null);
   const capacity = useShortcutCapacity(toolbar);
+  const [searchQuery, setSearchQuery] = useState('');
   const pilotSymbol = historyPilot ? historySymbolFor(symbol) : undefined;
   // The pilot assets have daily and hourly bars, the rest of the catalog daily bars only.
   const symbolIntervals = historyIntervalsFor(pilotSymbol);
@@ -655,7 +671,7 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
     (settings.appearance.dataBar?.show || activeIndicators.some(indicator => indicator.kind === 'levels' ||
       indicator.kind === 'standardPivots' || (['1D', '1W', '1M'] as const).some(tier =>
         indicator.kma?.lines[tier]?.some(line => line.on && line.lowerTf))));
-  const studySeries = useChartSeries(chart, activeSettings, bars, dailyBars, symbol ?? 'DEMO', coveredBenchmarks, placement);
+  const studySeries = useChartSeries(chart, activeSettings, bars, dailyBars, symbol ?? 'DEMO', coveredBenchmarks, placement, scaleZoom);
   viewing.current = { ...viewing.current, symbol: symbol ?? '', timeframe: settings.timeframe, atHead: !historyPilot || history.atHead, saveView };
   useEffect(() => {
     if (!chart) return;
@@ -775,8 +791,13 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
   function toggle(kind: OpenMenu['kind'], anchor: HTMLButtonElement, id?: string) {
     setMenu(current => current?.anchor === anchor ? undefined : { kind, anchor, id });
   }
+  const symbolKey = symbol ?? '';
+  const drawingFavoriteList = library.drawingFavorites?.[symbolKey] ?? [];
+  const isDrawingTemplate = (key: string) => key.startsWith('drawingTemplate:');
+  const isFavorite = (key: string) => isDrawingTemplate(key) ? drawingFavoriteList.includes(key) : library.favorites.includes(key);
   function toggleFavorite(key: string) {
-    updateLibrary(current => toggleChartFavorite(current, key));
+    if (isDrawingTemplate(key)) updateLibrary(current => toggleDrawingFavorite(current, symbolKey, key));
+    else updateLibrary(current => toggleChartFavorite(current, key));
   }
   function choose(action: (current: ChartSettings) => ChartSettings) {
     update(action);
@@ -841,20 +862,70 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
   function removeIndicator(id: string) {
     void update(current => ({ ...current, indicators: current.indicators.filter(item => item.id !== id) }));
   }
+  function applyDrawingTemplate(tool: ToolId, template: DrawingTemplate) {
+    updateLibrary(current => ({ ...current, drawingDefaults: { ...current.drawingDefaults,
+      [tool]: { style: template.style, options: template.options } } }));
+    if (chart?.drawings.tool !== tool) setDrawing(tool);
+  }
+  function addTimeframe(input: string) {
+    const id = parseTimeframe(input);
+    if (!id || historyPilot) return false;
+    updateLibrary(current => addCustomTimeframe(current, id));
+    choose(current => ({ ...current, timeframe: id }));
+    return true;
+  }
+  function deleteTimeframe(id: Timeframe) {
+    updateLibrary(current => removeCustomTimeframe(current, id));
+  }
+  function openIndicator(id: string) {
+    setMenu(current => current ? { kind: 'indicator', anchor: current.anchor, id } : current);
+  }
 
+  function openSearch(anchor: HTMLElement) { setSearchQuery(''); setMenu({ kind: 'search', anchor }); }
+  function openPicker(anchor: HTMLElement) { setMenu({ kind: 'picker', anchor }); }
+  const searchIcon = <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="6.7" cy="6.7" r="4.3" /><path d="m10 10 3.5 3.5" /></svg>;
+  const addIcon = <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3v10" /><path d="M3 8h10" /></svg>;
+  // A lupa e o + são pins normais (arrastáveis entre os favoritos); a lupa só existe quando a busca está disponível.
+  const actionItems: Shortcut[] = [
+    ...(selectSymbol ? [{ key: 'action:search', label: 'Search symbol', short: '', icon: searchIcon,
+      activate: (anchor?: HTMLButtonElement) => { if (anchor) openSearch(anchor); } }] : []),
+    { key: 'action:add', label: 'Add', short: '', icon: addIcon,
+      activate: (anchor?: HTMLButtonElement) => { if (anchor) openPicker(anchor); } },
+  ];
   const shortcuts: Shortcut[] = [
+    ...actionItems,
     ...library.templates.map(item => ({ key: 'template:' + item.id, label: item.name, short: item.icon || item.name.slice(0, 3).toUpperCase(), activate: () => applyTemplate(item) })),
     ...INDICATORS.map(item => ({ key: 'indicator:' + item.id, label: item.name, short: item.short, activate: () => addIndicator(item.id) })),
-    ...CHART_TYPES.map(item => ({ key: 'type:' + item.id, label: item.name, short: item.short, activate: () => choose(current => ({ ...current, type: item.id })) })),
-    ...TIMEFRAMES.map(item => ({ key: 'timeframe:' + item.id, label: item.name, short: item.id, activate: () => choose(current => ({ ...current, timeframe: item.id })) })),
+    ...CHART_TYPES.map(item => ({ key: 'type:' + item.id, label: item.name, short: item.short, icon: CHART_TYPE_ICONS[item.id], activate: () => choose(current => ({ ...current, type: item.id })) })),
+    ...[...TIMEFRAMES, ...(library.customTimeframes ?? []).map(timeframeInfo)].filter(item => !historyPilot || symbolIntervals.some(interval => interval === item.id)).map(item => ({
+      key: 'timeframe:' + item.id, label: item.name, short: item.short,
+      barShort: item.id.endsWith('m') ? String(timeframeCount(item.id))
+        : item.id.endsWith('h') ? String(timeframeCount(item.id) * 60) : undefined,
+      activate: () => choose(current => ({ ...current, timeframe: item.id })) })),
     ...drawingShortcuts(setDrawing),
+    ...Object.entries(library.drawingTemplates ?? {}).flatMap(([tool, templates]) =>
+      (templates ?? []).map(template => ({ key: `drawingTemplate:${tool}:${template.name}`, label: template.name,
+        short: template.name.slice(0, 3).toUpperCase(), icon: DRAWING_ICONS[tool as ToolId],
+        activate: () => applyDrawingTemplate(tool as ToolId, template) }))),
   ];
   const byKey = new Map(shortcuts.map(item => [item.key, item]));
-  const favorites = [...favoritePositions(library)].flatMap(([key, slot]) => {
+  const globalFavorites = [...favoritePositions(library)].flatMap(([key, slot]) => {
     const item = byKey.get(key);
     return item ? [{ item, slot }] : [];
   }).sort((a, b) => a.slot - b.slot);
+  const nextSlot = globalFavorites.reduce((max, entry) => Math.max(max, entry.slot), -1) + 1;
+  const drawingFavorites = drawingFavoriteList.flatMap((key, index) => {
+    const item = byKey.get(key);
+    return item ? [{ item, slot: nextSlot + index }] : [];
+  });
+  const favorites = [...globalFavorites, ...drawingFavorites];
   const shown = favorites.filter(({ slot }) => slot < capacity);
+  // Entradas da lupa/+ para o menu de ⋯: abrem a função e trazem o pin para pinar/despinar.
+  const headerActions: ChartHeaderAction[] = actionItems.map(item => ({
+    key: item.key, label: item.label, icon: item.icon,
+    pinned: library.favorites.includes(item.key),
+    open: item.activate, togglePin: () => toggleFavorite(item.key),
+  }));
   const activeShortcut = (item: Shortcut) => item.key.startsWith('drawing:') ? item.key === 'drawing:' + tool :
     item.key.startsWith('type:') ? item.key === 'type:' + settings.type :
     item.key.startsWith('timeframe:') ? item.key === 'timeframe:' + settings.timeframe : undefined;
@@ -872,23 +943,32 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
   return <>
     {header({
       shortcuts: <ChartShortcuts toolbar={toolbar} capacity={capacity} shortcuts={shown} isActive={activeShortcut}
-        move={(key, slot) => updateLibrary(current => moveChartFavorite(current, key, slot))} />,
+        separators={library.favoriteSeparators ?? []}
+        move={(key, slot) => updateLibrary(current => moveChartFavorite(current, key, slot))}
+        toggleSeparator={slot => updateLibrary(current => toggleFavoriteSeparator(current, slot))}
+        remove={toggleFavorite} />,
       open: (kind, anchor) => setMenu({ kind, anchor }),
+      actions: headerActions,
     })}
     <div className="grid-panel-content">
-      <section className="chart-panel" data-choosing-range={!!rangeSelection || undefined}
-        data-history-need={historyPilot ? `${need.bars} ${need.end ?? 'latest'}` : undefined} data-size={appearance.advanced?.displaySize} data-light={appearance.advanced?.theme === 'Light' || undefined} aria-label="Interactive chart">
+      <section className="chart-panel" data-choosing-range={!!rangeSelection || undefined} data-history-need={historyPilot ? `${need.bars} ${need.end ?? 'latest'}` : undefined} data-size={appearance.advanced?.displaySize} data-light={appearance.advanced?.theme === 'Light' || undefined} aria-label="Interactive chart"
+        onKeyDown={event => {
+          if (menu?.kind === 'search' || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+          if (event.key.length !== 1 || !/[a-zA-Z0-9.]/.test(event.key)) return;
+          if (!selectSymbol || !searchSymbols?.length || tool || selectedDrawing) return;
+          if ((event.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"]')) return;
+          const pin = toolbar.current?.querySelector<HTMLElement>('[data-key="action:search"]') ?? toolbar.current;
+          if (!pin) return;
+          event.preventDefault();
+          setSearchQuery(event.key);
+          setMenu({ kind: 'search', anchor: pin });
+        }}>
         <ChartView className="chart-panel-canvas" options={CHART_OPTIONS} onChart={setChart}
           aria-label={historyPilot ? `${symbol ?? 'Historical'} chart` : `${symbol ?? 'DEMO'} chart with simulated data`} />
         <div className="chart-overlay">
           <ChartDataLine chart={chart} bars={bars} dailyBars={dailyBars} timeframe={settings.timeframe} appearance={appearance}
             indicators={historyPilot ? activeIndicators : availableIndicators} seriesByStudy={studySeries} selectedId={selectedIndicator?.id}
             pilotControls={historyPilot ? <>
-              <select className="chart-history-select" aria-label="Chart symbol" value={pilotSymbol ?? ''}
-                onChange={event => void update(current => current, event.currentTarget.value)}>
-                <option value="" disabled>{symbol ? `${symbol} unavailable` : 'Select symbol'}</option>
-                {historySymbols.map(ticker => <option key={ticker}>{ticker}</option>)}
-              </select>
               <select className="chart-history-select" aria-label="History interval" value={pilotInterval ?? settings.timeframe}
                 onChange={event => {
                   const timeframe = event.currentTarget.value as HistoryInterval;
@@ -945,7 +1025,7 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
       </section>
     </div>
     {menu?.kind === 'picker' && <ChartPicker anchor={menu.anchor} shortcuts={shortcuts} library={library}
-      toggleFavorite={toggleFavorite} active={activeShortcut} settings={settings} symbol={symbol} removeIndicator={removeIndicator}
+      toggleFavorite={toggleFavorite} favorited={isFavorite} active={activeShortcut} settings={settings} symbol={symbol} addTimeframe={addTimeframe} deleteTimeframe={deleteTimeframe} openIndicator={openIndicator}
       templates={{ save: saveTemplate, update: (id, options) => updateTemplate(id, item => ({ ...item, ...options })),
         overwrite: id => updateTemplate(id, item => {
           const { view: _, ...rest } = item;
@@ -953,6 +1033,8 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
         }), remove: removeTemplate, apply: applyTemplate }}
       changeDrawings={drawings => update(current => ({ ...current, drawings: { ...current.drawings, ...drawings } }))}
       cursor={() => setDrawing(null)} manageDrawings={() => setMenu({ kind: 'drawingList', anchor: menu.anchor })} onClose={() => close()} />}
+    {menu?.kind === 'search' && selectSymbol && <ChartSymbolSearch anchor={menu.anchor} query={searchQuery} setQuery={setSearchQuery}
+      symbols={searchSymbols ?? []} selectSymbol={selectSymbol} onClose={() => close(true)} />}
     {menu?.kind === 'drawingList' && chart && <DrawingList chart={chart} anchor={menu.anchor} close={() => close(true)} edit={id => {
       close();
       openEditor(id);

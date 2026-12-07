@@ -29,6 +29,15 @@ export const isHistorySymbol = (value: unknown): value is string => typeof value
  */
 export const historySymbolFor = (value: unknown): string | undefined =>
   isHistorySymbol(value) ? value : typeof value === 'string' ? HISTORY_ALIASES.get(value) : undefined;
+/**
+ * The chart search over every symbol with history, under the app's tickers: a spreadsheet ticker with a hyphen is
+ * listed as itself, and its Alpaca spelling (BRK.A) still finds it.
+ */
+const spreadsheetTicker = new Map([...HISTORY_ALIASES].map(([ticker, symbol]) => [symbol, ticker]));
+export const HISTORY_SEARCH: readonly { ticker: string; alias?: string }[] = HISTORY_SYMBOLS.map(symbol => {
+  const ticker = spreadsheetTicker.get(symbol);
+  return ticker ? { ticker, alias: symbol } : { ticker: symbol };
+});
 export const isHistoryInterval = (value: unknown): value is HistoryInterval =>
   HISTORY_INTERVALS.some(interval => interval === value);
 /** The intervals served for a symbol: both for the pilot assets, daily only for the rest of the catalog. */

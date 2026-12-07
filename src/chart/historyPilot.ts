@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Bar } from './demoBars.ts';
 import type { HistoryNeed } from './chartView.ts';
-import { HISTORY_INITIAL_BARS, HISTORY_SYMBOLS, historyIntervalsFor, historySymbolFor, isHistorySeries, isHistorySymbol } from './historyUniverse.ts';
+import { HISTORY_INITIAL_BARS, HISTORY_SEARCH, HISTORY_SYMBOLS, historyIntervalsFor, historySymbolFor, isHistorySeries, isHistorySymbol } from './historyUniverse.ts';
 import type { HistoryInterval } from './historyUniverse.ts';
 
 export const historyPilot = import.meta.env?.EAGLE_HISTORY_PILOT === true;
 export const historySymbols = HISTORY_SYMBOLS;
+export { HISTORY_SEARCH as historySearch };
 export { historyIntervalsFor, historySymbolFor, isHistorySeries, isHistorySymbol };
 /** A symbol of the history universe (HISTORY_SYMBOLS); about two thousand, so it is not a union of literals. */
 export type HistorySymbol = string;

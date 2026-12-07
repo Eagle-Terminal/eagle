@@ -2,7 +2,7 @@ import { byLabel, cleanup, click, render } from '../../test/render.mjs';
 import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';
 import { act, useState } from 'react';
-import { configureHistoryCache, coversStudyWindow, historyCacheStats, historyIntervalsFor, historySymbolFor, historySymbols, mergeSegment, planHistory, useChartHistory, useChartRange } from './historyPilot.ts';
+import { configureHistoryCache, coversStudyWindow, historyCacheStats, historyIntervalsFor, historySearch, historySymbolFor, historySymbols, mergeSegment, planHistory, useChartHistory, useChartRange } from './historyPilot.ts';
 import { HISTORY_PILOT_SYMBOLS } from './historyUniverse.ts';
 import type { HistoryNeed } from './chartView.ts';
 import type { HistoryInterval, HistorySymbol } from './historyPilot.ts';
@@ -155,6 +155,11 @@ describe('chart history', () => {
     assert.deepEqual(['BRK.A', 'AAPL', 'BRK-B', 'BRK.B', 'ZZZZ', 'toString', undefined, null].map(historySymbolFor),
       ['BRK.A', 'AAPL', undefined, undefined, undefined, undefined, undefined, undefined]);
     assert.deepEqual(historyIntervalsFor(historySymbolFor('BRK-A')), ['1D']);
+    // The chart search lists the spreadsheet ticker, found by either spelling, and every other asset as itself.
+    assert.equal(historySearch.length, historySymbols.length);
+    assert.deepEqual(historySearch.filter(item => item.alias), [['BF-B', 'BF.B'], ['BH-A', 'BH.A'], ['BRK-A', 'BRK.A'], ['MOG-A', 'MOG.A'], ['UHAL-B', 'UHAL.B']]
+      .map(([ticker, alias]) => ({ ticker, alias })));
+    assert.ok(historySearch.some(item => item.ticker === 'JNJ') && !historySearch.some(item => item.ticker === 'BRK.A'));
     const { calls } = service();
     // The chart opens the history under historySymbolFor(symbol), as ChartPanel does.
     await render(<Chart name="Hyphen" symbol={historySymbolFor('BRK-A')!} interval="1D" />);

@@ -94,6 +94,9 @@ export const CHART_APPEARANCE_GROUPS = [
     number('watermarkX', 'Watermark X (%)', 50, 0, 100), number('watermarkY', 'Watermark Y (%)', 38, 0, 100),
     number('watermarkSize', 'Watermark size', 26, 10, 72),
   ]},
+  { title: 'Indicator legend', tab: 'Display', fields: [
+    select('legendLayout', 'Legend layout', 'Side by side', ['Side by side', 'Stacked']),
+  ]},
   { title: 'OHLC legend', tab: 'Display', fields: [
     flag('dataSymbol', 'Symbol and data source', true), flag('dataTimeframe', 'Timeframe', true), flag('dataDate', 'Date', false),
     flag('dataOpen', 'Open', true), flag('dataHigh', 'High', true), flag('dataLow', 'Low', true), flag('dataClose', 'Close', true),

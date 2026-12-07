@@ -1,8 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
+import { FlagIcon, FlagPalette, PinIcon } from './MarketFlags.tsx';
+import { WATCH_FLAGS } from './marketData.ts';
+import type { WatchFlag } from './marketData.ts';
 import { MAX_NAME_LENGTH, PANEL_SIZES } from '../workspace.ts';
 import type { PanelSize } from '../workspace.ts';
+import type { ChartHeaderControls } from '../chart/ChartPanel.tsx';
 import type { PanelPopupMode } from './usePanelPopups.ts';
 
 const popupOptions = [
@@ -18,19 +22,18 @@ type PanelMove = {
   'aria-disabled': boolean;
 };
 
-export function PanelHeader({ title, appName, move, onRename, onDelete, settingsAction, size, onSize, sidebarSize, onPopup, onDock, chartTools, shareText }: {
+export function PanelHeader({ title, appName, move, onRename, onDelete, settingsAction, size, onSize, sidebarSize, onPopup, onDock, chartTools, color, onColor, shareText }: {
   title: string;
   appName: string;
   onPopup: (mode: PanelPopupMode, anchor: HTMLElement) => boolean;
   onDock?: () => void;
+  color?: WatchFlag;
+  onColor?: (color: WatchFlag) => void;
   move?: PanelMove;
   onRename?: (title: string) => void;
   onDelete?: () => void;
   settingsAction?: ReactNode;
-  chartTools?: {
-    shortcuts: ReactNode;
-    open: (menu: 'picker' | 'settings', anchor: HTMLButtonElement) => void;
-  };
+  chartTools?: ChartHeaderControls;
   size: PanelSize;
   onSize?: (size: PanelSize) => void;
   sidebarSize?: { size: PanelSize; setSize: (size: PanelSize) => void };
@@ -40,6 +43,7 @@ export function PanelHeader({ title, appName, move, onRename, onDelete, settings
   const [popupAnchor, setPopupAnchor] = useState<HTMLButtonElement | null>(null);
   const [sizeAnchor, setSizeAnchor] = useState<HTMLButtonElement | null>(null);
   const [settingsAnchor, setSettingsAnchor] = useState<HTMLButtonElement | null>(null);
+  const [colorAnchor, setColorAnchor] = useState<HTMLButtonElement | null>(null);
   const [popupBlocked, setPopupBlocked] = useState(false);
   const [share, setShare] = useState<{ anchor: HTMLButtonElement; text: string }>();
 
@@ -55,7 +59,7 @@ export function PanelHeader({ title, appName, move, onRename, onDelete, settings
   return <>
     <header className="grid-panel-header" onPointerDown={event => {
       const ViewElement = event.currentTarget.ownerDocument.defaultView?.Element ?? Element;
-      if (event.target instanceof ViewElement && !event.target.closest('h2, .grid-panel-header-tools, .panel-dock, .chart-head-button')) move?.onPointerDown(event);
+      if (event.target instanceof ViewElement && !event.target.closest('h2, .grid-panel-header-tools, .panel-link-color, .panel-dock, .chart-head-button')) move?.onPointerDown(event);
     }}>
       {chartTools ? chartTools.shortcuts : onRename && <h2><span>{title}</span></h2>}
       {move && <button type="button" className="grid-panel-move" aria-label={`Move ${title}`}
@@ -70,13 +74,27 @@ export function PanelHeader({ title, appName, move, onRename, onDelete, settings
             setPopupBlocked(false);
             setAnchor(anchor ? null : event.currentTarget);
           }} />
+        {color && onColor && <button type="button" className="panel-link-color" data-flag={color}
+          aria-haspopup="menu" aria-expanded={colorAnchor !== null} aria-label={`Link color: ${WATCH_FLAGS[color].label}`}
+          title={`Link color: ${WATCH_FLAGS[color].label}`} onClick={event => setColorAnchor(colorAnchor ? null : event.currentTarget)}>
+          <FlagIcon />
+        </button>}
       </div>
     </header>
     {anchor && <ActionMenu anchor={anchor} alignEnd label={`Actions for ${title}`} onClose={() => setAnchor(null)}>
-      {chartTools && <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="dialog" onClick={() => {
-        setAnchor(null);
-        chartTools.open('picker', anchor);
-      }}>Add</button>}
+      {chartTools && chartTools.actions.length > 0 && <>
+        {chartTools.actions.map(action => <div key={action.key} className="chart-action-row">
+          <button type="button" role="menuitem" tabIndex={-1} className="chart-action-open" onClick={() => {
+            setAnchor(null);
+            action.open(anchor);
+          }}><span className="chart-menu-icon" aria-hidden="true">{action.icon}</span>{action.label}</button>
+          <button type="button" className="pin-button chart-action-pin" aria-pressed={action.pinned}
+            aria-label={`${action.pinned ? 'Unpin' : 'Pin'} ${action.label}`}
+            title={action.pinned ? 'Remove from toolbar' : 'Pin to toolbar'}
+            onClick={() => action.togglePin()}><PinIcon /></button>
+        </div>)}
+        <div className="action-menu-separator" role="separator" />
+      </>}
       <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="menu" onClick={() => { setPopupAnchor(anchor); setAnchor(null); }}>
         <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M9 3h6v6m0-6-7 7m5 1v4H3V5h4" /></svg>
         Pop up
@@ -85,7 +103,7 @@ export function PanelHeader({ title, appName, move, onRename, onDelete, settings
         setAnchor(null);
         if (chartTools) chartTools.open('settings', anchor);
         else setSettingsAnchor(anchor);
-      }}>{!chartTools && <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M3 5h12M3 9h12M3 13h12M6 3v4m6 0v4m-5 0v4" /></svg>}
+      }}><svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M3 5h12M3 9h12M3 13h12M6 3v4m6 0v4m-5 0v4" /></svg>
         Settings
       </button>}
       {chartTools && onDock && <button type="button" role="menuitem" tabIndex={-1}
@@ -133,6 +151,11 @@ export function PanelHeader({ title, appName, move, onRename, onDelete, settings
       setSettingsAnchor(null);
       settingsAnchor.focus({ preventScroll: true });
     }} />}
+    {colorAnchor && color && onColor && <ActionMenu anchor={colorAnchor} alignEnd label={`Link color for ${title}`} onClose={() => setColorAnchor(null)}>
+      <div className="panel-color-palette">
+        <FlagPalette value={color} onSelect={flag => { onColor(flag); setColorAnchor(null); }} />
+      </div>
+    </ActionMenu>}
     {popupBlocked && <p className="panel-popup-warning" role="alert">Pop-up blocked by the browser.</p>}
   </>;
 }
