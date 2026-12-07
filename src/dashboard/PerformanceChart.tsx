@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import type { ReactNode } from 'react';
 import { BubbleChartPicker } from './BubbleChartPicker.tsx';
 import { bubbleSourceGroups, bubbleSources } from './bubbleChart.ts';
 import { ChartTemplates } from './ChartTemplates.tsx';
@@ -69,22 +70,33 @@ export function PerformanceChart({ data, settings, selected, selectSymbol }: Per
     [symbols, metrics, source, field, direction]);
 
   return <section className="performance-chart" aria-label="Performance Chart">
-    <div className="performance-chart-rows" aria-label="Ranked assets">
-      {!rows.length && <p className="empty-list">No assets in this universe.</p>}
-      {rows.map(({ symbol, value, length }) => {
-        const reading = label(field, value);
-        const tone = (value ?? 0) > 0 ? 'up' : (value ?? 0) < 0 ? 'down' : undefined;
-        return <button type="button" className="performance-chart-row" key={symbol} data-tone={tone}
-          aria-pressed={selected === symbol} title={symbol + ' · ' + PERFORMANCE_FIELDS[field] + ': ' + reading}
-          onClick={() => selectSymbol(symbol)}>
-          <span className="performance-chart-symbol">{symbol}</span>
-          <span className="performance-chart-scale">
-            <span className="performance-chart-bar" style={{ width: (100 * length) + '%' }} aria-hidden="true" />
-            <span className="performance-chart-number">{reading}</span>
-          </span>
-        </button>;
-      })}
-    </div>
+    <PerformanceRows rows={rows} field={field} selected={selected} selectSymbol={selectSymbol} />
     <footer>{number.format(rows.length)} {rows.length === 1 ? 'result' : 'results'}</footer>
   </section>;
+}
+
+export function PerformanceRows({ rows, field, selected, selectSymbol, actions }: {
+  rows: ReturnType<typeof rankPerformance>;
+  field: PerformanceField;
+  selected: string | null;
+  selectSymbol: (ticker: string) => void;
+  actions?: (ticker: string) => ReactNode;
+}) {
+  return <div className="performance-chart-rows" aria-label="Ranked assets">
+    {!rows.length && <p className="empty-list">No assets in this universe.</p>}
+    {rows.map(({ symbol, value, length }) => {
+      const reading = label(field, value);
+      const tone = (value ?? 0) > 0 ? 'up' : (value ?? 0) < 0 ? 'down' : undefined;
+      const row = <button type="button" className="performance-chart-row" key={symbol} data-tone={tone}
+        aria-pressed={selected === symbol} title={symbol + ' · ' + PERFORMANCE_FIELDS[field] + ': ' + reading}
+        onClick={() => selectSymbol(symbol)}>
+        <span className="performance-chart-symbol">{symbol}</span>
+        <span className="performance-chart-scale">
+          <span className="performance-chart-bar" style={{ width: (100 * length) + '%' }} aria-hidden="true" />
+          <span className="performance-chart-number">{reading}</span>
+        </span>
+      </button>;
+      return actions ? <div className="performance-chart-action-row" key={symbol}>{actions(symbol)}{row}</div> : row;
+    })}
+  </div>;
 }

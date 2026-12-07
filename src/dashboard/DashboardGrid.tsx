@@ -12,6 +12,9 @@ import { PREVIEW_DAILY_BARS, PREVIEW_BREADTH_BARS, PREVIEW_EXTREME_COMPANIES, PR
 import type { UpdateMarket, WatchSource } from './marketData.ts';
 import { MetricsPanel } from './MetricsPanel.tsx';
 import { ChartComparison } from './MarketChart.tsx';
+import { IndustryRanks, IndustryRanksToolbar } from './IndustryRanks.tsx';
+import { defaultIndustryRanks } from './industryRanks.ts';
+import type { IndustryRanksSettings } from './industryRanks.ts';
 import { MiniChart, MiniChartControls, MiniChartOptions } from './MiniChart.tsx';
 import { defaultMiniChart } from './miniChart.ts';
 import type { MiniChartSettings } from './miniChart.ts';
@@ -258,6 +261,9 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, ca
           const miniChart = panel.kind === 'mini-chart' ? panel.miniChart ?? defaultMiniChart : undefined;
           const setMiniChart = (miniChart: MiniChartSettings) =>
             save(panels.map(item => item.id === panel.id ? { ...item, miniChart } : item));
+          const industryRanks = panel.kind === 'industry-ranks' ? panel.industryRanks ?? defaultIndustryRanks : undefined;
+          const setIndustryRanks = (industryRanks: IndustryRanksSettings) =>
+            save(panels.map(item => item.id === panel.id ? { ...item, industryRanks } : item));
           const reports = panel.kind === 'reports';
           const reportSourceKeys = panel.reportSources && new Set(panel.reportSources.map(watchSourceKey));
           const selectedReports = reportSourceKeys ? reportOptions.filter(source => reportSourceKeys.has(watchSourceKey(source))) : [];
@@ -299,6 +305,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, ca
                 }} /> : economic ? <EconomicCalendarControls events={economicEvents} today={calendarToday}
                   settings={economic} onSettings={setEconomic} /> : positionSize ? <PositionSizeLink data={market}
                   selected={symbol} settings={positionSize} onSettings={setPositionSize} />
+                : industryRanks ? <IndustryRanksToolbar data={market} settings={industryRanks} onSettings={setIndustryRanks} />
                 : miniChart ? <MiniChartControls data={market} settings={miniChart} onSettings={setMiniChart} />
                 : panel.kind === 'performance-chart' ? <PerformanceChartToolbar data={market}
                   settings={panel.performanceChart} onSettings={setPerformanceChart} />
@@ -334,6 +341,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, ca
                 : panel.kind === 'watchlist' ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={market} symbol={symbol} selectSymbol={selectSymbol} update={updateMarket} />
                 : panel.kind === 'bubble-chart' ? <BubbleChart data={market} symbol={symbol} selectSymbol={selectSymbol} settings={panel.bubbleChart}
                   onSettings={bubbleChart => save(panels.map(item => item.id === panel.id ? { ...item, bubbleChart } : item))} />
+                : industryRanks ? <IndustryRanks key={industryRanks.level} data={market} settings={industryRanks}
+                  onSettings={setIndustryRanks} selected={symbol} selectSymbol={selectSymbol} update={updateMarket} />
                 : miniChart ? <MiniChart data={market} settings={miniChart} />
                 : panel.kind === 'performance-chart' ? <PerformanceChart data={market}
                   settings={panel.performanceChart} selected={symbol} selectSymbol={selectSymbol} />
