@@ -15,6 +15,8 @@ import { ChartComparison } from './MarketChart.tsx';
 import { BubbleChart } from './BubbleChart.tsx';
 import { MarketBreadth } from './MarketBreadth.tsx';
 import { EarningsCalendar } from './EarningsCalendar.tsx';
+import { AlertsPanel } from './AlertsPanel.tsx';
+import type { AssetAlert, AssetAlertTrigger } from './assetAlerts.ts';
 import { EconomicCalendar, EconomicCalendarControls } from './EconomicCalendar.tsx';
 import { defaultEconomicSettings } from './economicCalendar.ts';
 import type { EconomicSettings } from './economicCalendar.ts';
@@ -60,8 +62,10 @@ const EDGE_LABELS: Record<ResizeEdge, string> = {
 };
 
 /** Grade de painéis e catálogo de Add Apps. */
-export function DashboardGrid({ dashboard, apply, undo, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings }: {
+export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings }: {
   dashboard: LocatedDashboard;
+  alerts?: AssetAlert[];
+  alertHistory?: AssetAlertTrigger[];
   apply: ApplyAction;
   undo?: () => Promise<boolean>;
   catalogAnchor: HTMLElement | null;
@@ -290,6 +294,8 @@ export function DashboardGrid({ dashboard, apply, undo, catalogAnchor, onCatalog
                   onSettings={earningsCalendar => save(panels.map(item => item.id === panel.id ? { ...item, earningsCalendar } : item))}
                   selected={symbol} selectSymbol={selectSymbol} update={updateMarket} />
                 : panel.kind === 'market-breadth' ? <MarketBreadth bars={PREVIEW_BREADTH_BARS} stageBars={PREVIEW_STAGE_BARS} />
+                : panel.kind === 'alerts' ? <AlertsPanel alerts={alerts} history={alertHistory} data={market}
+                  selected={symbol} selectSymbol={selectSymbol} apply={apply} />
                 : panel.kind === 'chart' ? <div className="market-chart-content">
                   <p className="grid-panel-placeholder">{symbol ? `${symbol} · Chart coming soon` : content}</p>
                   {symbol && market.comparisonSymbols?.some(ticker => ticker !== symbol) &&

@@ -7,6 +7,7 @@ import { FlagPalettePreferences } from './dashboard/MarketFlags.tsx';
 import { AppStudio } from './dashboard/AppStudio.tsx';
 import { appPages, isAppPage, isSettingsPageId } from './settingsNavigation.ts';
 import { DashboardGrid } from './dashboard/DashboardGrid.tsx';
+import { AssetAlertNotice } from './dashboard/AlertsPanel.tsx';
 import { ThemeSettings } from './dashboard/ThemeSettings.tsx';
 import { MagnifierLens } from './dashboard/MagnifierLens.tsx';
 import type { MagnifierPoint } from './dashboard/MagnifierLens.tsx';
@@ -249,7 +250,7 @@ function Terminal({ workspace: { state, apply: applyWorkspace, undo, warning }, 
         </button>
         <TopNavigation state={state} dashboardTabs={dashboardTabs} navRef={nav} apply={apply} auxiliaryPage={auxiliaryPage} onMenu={setMenuRequest} />
         <TopbarTools showAddApps={hasPanelGrid} catalogOpen={catalogAnchor !== null} onAddApps={toggleCatalog}
-          onSettings={showSettings} alerts={state.assetAlerts} photo={state.profile?.photo} />
+          onSettings={showSettings} alerts={state.assetAlerts} alertHistory={state.assetAlertTriggers} photo={state.profile?.photo} />
       </div>
       {showTicker && <MarketTicker key={dashboard.id} dashboard={dashboard} dashboards={allItems}
         onChange={changes => void apply({ type: 'set-dashboard-ticker', id: dashboard.id, folderId: dashboard.folderId, changes })} />}
@@ -259,6 +260,7 @@ function Terminal({ workspace: { state, apply: applyWorkspace, undo, warning }, 
         onStartTour={() => setAccountDialog('tour')} />}
       {appPage && <AppStudio key={appPage} page={appPage} dashboard={dashboard} apps={state.catalogApps ?? []} apply={apply} />}
       {hasPanelGrid && <DashboardGrid key={dashboard.id} dashboard={dashboard} apply={apply} undo={undo}
+        alerts={state.assetAlerts} alertHistory={state.assetAlertTriggers}
         catalogAnchor={catalogAnchor} customApps={state.catalogApps} catalogPreferences={state.catalogPreferences} layout={layout} onPreference={savePreference}
         themeSettings={<ThemeSettings appearance={appearance} dashboardId={dashboard.id} dashboards={allItems} apply={applyWorkspace} />}
         onCatalog={setCatalogAnchor} onToggleCatalog={toggleCatalog} onOpenAppPage={page => {
@@ -266,6 +268,7 @@ function Terminal({ workspace: { state, apply: applyWorkspace, undo, warning }, 
           void applyWorkspace({ type: 'open-settings', section: page });
         }} />}
     </main>
+    <AssetAlertNotice history={state.assetAlertTriggers} />
     {accountDialog === 'sign-out' && <AccountDialog title="Sign out of Eagle" onCancel={() => setAccountDialog(undefined)}>
       <p>Are you sure you want to sign out of Eagle Terminal?</p>
       <div className="account-actions">

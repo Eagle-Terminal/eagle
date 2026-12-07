@@ -9,7 +9,7 @@ import { DEFAULT_PREFERENCES, validDashboardPreferences } from './dashboard/pref
 import type { DashboardPreference, DashboardPreferences, PreferenceScope } from './dashboard/preferences.ts';
 import { APP_CATALOG, APP_SECTIONS, CATALOG_SECTIONS, catalogSectionApps } from './dashboard/catalog.ts';
 import type { CatalogEntry, CatalogInsertion, CatalogPreferences, CatalogSection } from './dashboard/catalog.ts';
-import { DEFAULT_FLAG_FAVORITES, updateLegacyMarket, validMarketData, validTicker, WATCH_FLAG_IDS } from './dashboard/marketData.ts';
+import { DEFAULT_FLAG_FAVORITES, updateLegacyMarket, validMarketData, WATCH_FLAG_IDS } from './dashboard/marketData.ts';
 import { PREVIEW_MARKET } from './dashboard/marketPreview.ts';
 import { DEFAULT_WIDGETS, validWidgetPreferences } from './dashboard/widgetPreferences.ts';
 import type { WidgetPreferences } from './dashboard/widgetPreferences.ts';
@@ -28,6 +28,10 @@ import { validEarningsSettings } from './dashboard/earningsCalendar.ts';
 import type { EarningsSettings } from './dashboard/earningsCalendar.ts';
 import { validEconomicSettings } from './dashboard/economicCalendar.ts';
 import type { EconomicSettings } from './dashboard/economicCalendar.ts';
+import { assetAlertIsExpired, checkAssetAlerts, validAssetAlert, validAssetAlertTrigger } from './dashboard/assetAlerts.ts';
+import type { AssetAlert, AssetAlertDraft, AssetAlertTrigger } from './dashboard/assetAlerts.ts';
+
+export type { AssetAlert } from './dashboard/assetAlerts.ts';
 
 const CLASSIC_FOLDER_ID = 'eagle-classic';
 const CLASSIC_FOLDER_NAME = 'Classic';
@@ -85,13 +89,6 @@ export type Dashboard = {
 };
 export type Folder = { id: string; name: string; dashboards: Dashboard[] };
 export type LocatedDashboard = Dashboard & { folderId: string | null; folderName?: string };
-export type AssetAlert = { id: string; symbol: string; direction: 'above' | 'below'; price: number };
-
-function validAssetAlert(alert: AssetAlert) {
-  return !!alert && typeof alert.id === 'string' && !!alert.id && typeof alert.symbol === 'string' && validTicker(alert.symbol) &&
-    (alert.direction === 'above' || alert.direction === 'below') && Number.isFinite(alert.price) && alert.price > 0;
-}
-
 export type Workspace = {
   version: 4;
   folders: Folder[];
@@ -108,6 +105,7 @@ export type Workspace = {
   profile?: Profile;
   supportHistory?: SupportHistory;
   assetAlerts?: AssetAlert[];
+  assetAlertTriggers?: AssetAlertTrigger[];
   brandDivider?: boolean;
   brandDividerShape?: DividerShape;
   topbarDividers?: DashboardDivider[];
@@ -126,6 +124,9 @@ export type Action =
   | { type: 'set-dashboard-ticker'; id: string; folderId: string | null; changes: Partial<TickerSettings> }
   | { type: 'copy-dashboard'; id: string; folderId: string | null; destinationId: string | null; copyId: string }
   | { type: 'add-asset-alert'; alert: AssetAlert }
+  | { type: 'edit-asset-alert'; id: string; changes: AssetAlertDraft }
+  | { type: 'set-asset-alert-enabled'; id: string; enabled: boolean }
+  | { type: 'delete-asset-alert'; id: string }
   | { type: 'set-toolbar-widgets'; changes: Partial<WidgetPreferences> }
   | { type: 'set-dashboard-preference'; id: string; folderId: string | null; key: DashboardPreference; value: boolean; scope: PreferenceScope }
   | { type: 'create-catalog-app' | 'edit-catalog-app'; app: CatalogEntry }
@@ -424,6 +425,19 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       if (!validAssetAlert(action.alert) || alerts.some(alert => alert.id === action.alert.id)) return state;
       return { ...state, assetAlerts: [...alerts, action.alert] };
     }
+    case 'edit-asset-alert':
+    case 'set-asset-alert-enabled':
+    case 'delete-asset-alert': {
+      const alerts = state.assetAlerts ?? [];
+      const current = alerts.find(alert => alert.id === action.id);
+      if (!current) return state;
+      if (action.type === 'delete-asset-alert') return { ...state, assetAlerts: alerts.filter(alert => alert !== current) };
+      if (current.completed) return state;
+      if (action.type === 'set-asset-alert-enabled' &&
+        (assetAlertIsExpired(current, Date.now()) || action.enabled === (current.enabled !== false))) return state;
+      const next = action.type === 'edit-asset-alert' ? { ...current, ...action.changes } : { ...current, enabled: action.enabled };
+      return validAssetAlert(next) ? { ...state, assetAlerts: alerts.map(alert => alert === current ? next : alert) } : state;
+    }
     case 'set-toolbar-widgets': {
       const toolbarWidgets = { ...(state.toolbarWidgets ?? DEFAULT_WIDGETS), ...action.changes };
       return validWidgetPreferences(toolbarWidgets) ? { ...state, toolbarWidgets } : state;
@@ -661,7 +675,10 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       if (action.type === 'update-market-data') {
         const current = dashboard.marketData ?? PREVIEW_MARKET;
         const marketData = action.update(current);
-        return marketData === current || !validMarketData(marketData) ? state : replace({ ...dashboard, marketData });
+        if (marketData === current || !validMarketData(marketData)) return state;
+        const updated = replace({ ...dashboard, marketData });
+        const captured = checkAssetAlerts(state.assetAlerts ?? [], state.assetAlertTriggers ?? [], current.watchMetrics, marketData.watchMetrics, Date.now());
+        return captured ? { ...updated, assetAlerts: captured.alerts, assetAlertTriggers: captured.history } : updated;
       }
       if (action.type === 'set-watchlist-size') {
         const panels = dashboard.panels;
@@ -855,6 +872,9 @@ export function parseWorkspace(value: string): Workspace | null {
     }
     if (state.assetAlerts !== undefined && (!Array.isArray(state.assetAlerts) || !state.assetAlerts.every(validAssetAlert) ||
       new Set(state.assetAlerts.map(alert => alert.id)).size !== state.assetAlerts.length)) return null;
+    if (state.assetAlertTriggers !== undefined && (!Array.isArray(state.assetAlertTriggers) ||
+      !state.assetAlertTriggers.every(validAssetAlertTrigger) ||
+      new Set(state.assetAlertTriggers.map(trigger => trigger.id)).size !== state.assetAlertTriggers.length)) return null;
     if (state.appearance !== undefined) {
       if (!validAppearance(state.appearance)) return null;
       const { theme, scale } = state.appearance;

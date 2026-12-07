@@ -1,3 +1,4 @@
+import type { AssetAlertTrigger } from './dashboard/assetAlerts.ts';
 import { Fragment, useContext, useEffect, useRef, useState } from 'react';
 import type { MouseEvent, RefObject } from 'react';
 import { settingsSections } from './settingsNavigation.ts';
@@ -93,10 +94,11 @@ export function NavigationActionMenu({ request, menuRef, onClose, onAction }: {
 
 type TopbarDropdown = 'alerts' | 'profile';
 
-export function TopbarTools({ showAddApps, catalogOpen, onAddApps, onSettings, alerts = [], photo }: {
+export function TopbarTools({ showAddApps, catalogOpen, onAddApps, onSettings, alerts = [], alertHistory = [], photo }: {
   showAddApps: boolean; catalogOpen: boolean; onAddApps: (event: MouseEvent<HTMLButtonElement>) => void;
   onSettings: (section: SettingsSection) => void;
   alerts?: AssetAlert[];
+  alertHistory?: AssetAlertTrigger[];
   photo?: string;
 }) {
   const [widgetAction, setWidgetAction] = useState<(MenuAnchor & { widget: ToolbarWidget })>();
@@ -178,9 +180,10 @@ export function TopbarTools({ showAddApps, catalogOpen, onAddApps, onSettings, a
           title="Alert settings" aria-haspopup="dialog" aria-expanded={Boolean(widgetSettings)}
           onClick={event => setWidgetSettings(widgetSettings ? undefined : event.currentTarget)}><SettingsIcon /></button>
       </div>}
-      {active.kind === 'alerts' ? (alerts.length ? <ul className="saved-asset-alerts">{alerts.map(alert =>
-        <li key={alert.id}><strong>{alert.symbol}</strong> · Price {alert.direction} {alert.price.toLocaleString('en-US')}</li>)}</ul>
-        : <p className="empty-list">No alerts.</p>)
+      {active.kind === 'alerts' ? (alerts.some(alert => !alert.completed) || alertHistory.length ? <ul className="saved-asset-alerts">
+        {[...alertHistory].reverse().map(trigger => <li key={trigger.id}><strong>{trigger.symbol}</strong> · Triggered at {trigger.price.toLocaleString('en-US')}</li>)}
+        {alerts.filter(alert => !alert.completed).map(alert => <li key={alert.id}><strong>{alert.symbol}</strong> · Price {alert.direction} {alert.price.toLocaleString('en-US')}</li>)}
+      </ul> : <p className="empty-list">No alerts.</p>)
         : settingsSections.map(({ id, label, icon }) => <button type="button" className="dashboard-link topbar-profile-link" key={id}
           onClick={() => {
             if (id === 'sign-out') active.anchor.focus({ preventScroll: true });

@@ -4,6 +4,7 @@ import type { MenuAnchor } from '../ActionMenu.tsx';
 import type { ApplyAction } from '../useWorkspace.ts';
 import { DeleteForm } from '../WorkspaceForms.tsx';
 import { MetricsPanel } from './MetricsPanel.tsx';
+import { AssetAlertForm } from './AssetAlertForm.tsx';
 import { NotesPanel } from './NotesPanel.tsx';
 import { WatchActionIcon } from './WatchActionIcon.tsx';
 import type { MarketData, UpdateMarket, WatchList } from './marketData.ts';
@@ -19,8 +20,6 @@ export function AssetContextMenu({ request, data, list, editableSource, update, 
 }) {
   const [mode, setMode] = useState<Mode>(initialMode);
   const [noteId, setNoteId] = useState<string>();
-  const [price, setPrice] = useState('');
-  const [direction, setDirection] = useState<'above' | 'below'>('above');
   const [status, setStatus] = useState('');
   const { symbol, anchor, point } = request;
   const sourceId = editableSource && canEdit(list) && list.symbols.includes(symbol) ? list.id : undefined;
@@ -83,19 +82,7 @@ export function AssetContextMenu({ request, data, list, editableSource, update, 
     </>}
     {mode === 'delete' && <DeleteForm label={'Remove ' + symbol + ' from ' + list?.name} confirmLabel="Delete"
       onConfirm={() => transfer()} onCancel={onClose}><p>Remove {symbol} from {list?.name}?</p></DeleteForm>}
-    {mode === 'alert' && <form className="asset-alert-form" onSubmit={async event => {
-      event.preventDefault();
-      const value = Number(price);
-      if (!Number.isFinite(value) || value <= 0) return;
-      if (await apply({ type: 'add-asset-alert', alert: { id: crypto.randomUUID(), symbol, direction, price: value } })) onClose();
-    }}>
-      <label>Condition<select value={direction} onChange={event => setDirection(event.target.value === 'below' ? 'below' : 'above')}>
-        <option value="above">Price above</option><option value="below">Price below</option>
-      </select></label>
-      <label>Target price<input aria-label="Target price" type="number" min="0" step="any" required value={price}
-        onChange={event => setPrice(event.target.value)} /></label>
-      <button type="submit" disabled={!(Number(price) > 0)}>Save alert</button>
-    </form>}
+    {mode === 'alert' && <AssetAlertForm data={data} symbol={symbol} apply={apply} onClose={onClose} />}
     {mode === 'note' && noteId && <div className="asset-panel-preview">
       <NotesPanel data={data} symbol={symbol} selectSymbol={selectSymbol} update={update} draftId={noteId} />
     </div>}
