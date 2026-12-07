@@ -25,6 +25,7 @@ export const APP_CATALOG: CatalogApp[] = [
   { kind: 'new-highs-lows', name: 'New Highs / Lows', section: 'RESEARCH', w: 20, h: 16 },
   { kind: 'stage-analysis', name: 'Stage Analysis', section: 'RESEARCH', w: 20, h: 16 },
   { kind: 'market-breadth', name: 'Market Breadth', section: 'RESEARCH', w: 20, h: 18 },
+  { kind: 'theme-tracker', name: 'Theme Tracker', section: 'RESEARCH', w: 14, h: 16 },
   { kind: 'notes', name: 'Notes', section: 'JOURNAL', w: 8, h: 10 },
   { kind: 'alerts', name: 'Alerts', section: 'TOOLS', w: 6, h: 6 },
   { kind: 'separator', name: 'Separator', section: 'TOOLS', w: 12, h: 3 },

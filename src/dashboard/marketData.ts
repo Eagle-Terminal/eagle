@@ -111,6 +111,7 @@ export type MarketData = MarketHistory & MetricsPreferences & {
   assetClasses?: Record<string, AssetClass>;
   metricsClassTemplates?: Partial<Record<AssetClass, string | null>>;
   columnTemplates?: ColumnTemplate[];
+  themeWatchlists?: string[];
   companies?: Record<string, CompanyData>;
   folders: WatchFolder[];
   lists: WatchList[];
@@ -263,7 +264,7 @@ function validCompanyData(company: CompanyData) {
 
 export function validMarketData(value: unknown): value is MarketData {
   if (!value || typeof value !== 'object') return false;
-  const { folders, lists, columnTemplates, companies, customWatchMetrics, watchMetrics, notes, noteBook, favoriteNoteTools, metricsProfiles, activeMetricsProfile, metricsCompanyProfile, listId, symbol, screener, flags, pinnedWatchSymbols, hasWatchlistPages, hasUniverseDefaults, hasEmptyMarketDefaults, treeCollapsed, treeOnRight, treeResizable, treeWidth, searchAllAssets, watchDate } = value as MarketData;
+  const { folders, lists, columnTemplates, themeWatchlists, companies, customWatchMetrics, watchMetrics, notes, noteBook, favoriteNoteTools, metricsProfiles, activeMetricsProfile, metricsCompanyProfile, listId, symbol, screener, flags, pinnedWatchSymbols, hasWatchlistPages, hasUniverseDefaults, hasEmptyMarketDefaults, treeCollapsed, treeOnRight, treeResizable, treeWidth, searchAllAssets, watchDate } = value as MarketData;
   const validItem = (item: WatchFolder | WatchList) => item && typeof item.id === 'string' && item.id.length > 0 &&
     typeof item.name === 'string' && item.name.trim().length > 0 && item.name.length <= 80;
   if (!Array.isArray(folders) || !folders.every(folder =>
@@ -284,6 +285,8 @@ export function validMarketData(value: unknown): value is MarketData {
     validSymbols(list.symbols) && (list.history === undefined || !!list.history && typeof list.history === 'object' &&
       !Array.isArray(list.history) && Object.entries(list.history).every(([date, symbols]) => validWatchDate(date) && validSymbols(symbols)))) &&
     new Set(lists.map(list => list.id)).size === lists.length &&
+    (themeWatchlists === undefined || Array.isArray(themeWatchlists) &&
+      themeWatchlists.every(id => typeof id === 'string' && id.length > 0) && new Set(themeWatchlists).size === themeWatchlists.length) &&
     (listId === undefined || typeof listId === 'string') &&
     (symbol === undefined || typeof symbol === 'string' && validTicker(symbol)) &&
     (screener === undefined || !!screener && typeof screener.id === 'string' &&
@@ -395,6 +398,7 @@ export function deleteWatchItem(data: MarketData, kind: 'folder' | 'list', id: s
       folder.parentId === id ? { ...folder, parentId: data.folders.find(parent => parent.id === id)?.parentId } : folder) : data.folders,
     lists,
     listId: data.listId && removedIds.has(data.listId) ? undefined : data.listId,
+    themeWatchlists: data.themeWatchlists?.filter(id => !removedIds.has(id)),
     screener: closesScreener ? undefined : activeScreener,
     flags: data.flags && removedFlags.size
       ? Object.fromEntries(Object.entries(data.flags).filter(([, flag]) => !removedFlags.has(flag))) : data.flags,

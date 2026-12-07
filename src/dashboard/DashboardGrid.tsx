@@ -14,6 +14,10 @@ import { MetricsPanel } from './MetricsPanel.tsx';
 import { ChartComparison } from './MarketChart.tsx';
 import { BubbleChart } from './BubbleChart.tsx';
 import { MarketBreadth } from './MarketBreadth.tsx';
+import { ThemeTracker, ThemeTrackerPeriods, ThemeTrackerSettingsPanel } from './ThemeTracker.tsx';
+import { defaultThemeTracker } from './themeTracker.ts';
+import type { ThemeTrackerSettings } from './themeTracker.ts';
+import { PREVIEW_THEME_BASKETS, PREVIEW_THEME_QUOTES } from './themeTrackerPreview.ts';
 import { NewHighsLows, NewHighsLowsFilter } from './NewHighsLows.tsx';
 import { defaultNewHighsLows } from './newHighsLows.ts';
 import type { NewHighsLowsSettings } from './newHighsLows.ts';
@@ -203,6 +207,9 @@ export function DashboardGrid({ dashboard, apply, undo, catalogAnchor, onCatalog
           const marketStage = panel.kind === 'stage-analysis' ? panel.stageAnalysis ?? defaultStageAnalysis : undefined;
           const setMarketStage = (stageAnalysis: StageAnalysisSettings) =>
             save(panels.map(item => item.id === panel.id ? { ...item, stageAnalysis } : item));
+          const themeTracker = panel.kind === 'theme-tracker' ? panel.themeTracker ?? defaultThemeTracker : undefined;
+          const setThemeTracker = (themeTracker: ThemeTrackerSettings) =>
+            save(panels.map(item => item.id === panel.id ? { ...item, themeTracker } : item));
           const sidebarSize = panel.watchlistSidebarSize ?? size;
           const setWatchlistSize = (part: 'table' | 'sidebar', size: PanelSize) => void apply({
             type: 'set-watchlist-size', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, part, size,
@@ -227,7 +234,10 @@ export function DashboardGrid({ dashboard, apply, undo, catalogAnchor, onCatalog
                 size => save(panels.map(item => item.id === panel.id ? { ...item, size, large: undefined } : item))}
               sidebarSize={watchlist ? { size: sidebarSize, setSize: size => setWatchlistSize('sidebar', size) } : undefined}
               headerActions={extremes ? <NewHighsLowsFilter settings={extremes} onSettings={setExtremes} />
-                : marketStage ? <StageClassification settings={marketStage} onSettings={setMarketStage} /> : undefined}
+                : marketStage ? <StageClassification settings={marketStage} onSettings={setMarketStage} />
+                : themeTracker ? <ThemeTrackerPeriods period={themeTracker.period} onPeriod={period => {
+                  if (period !== themeTracker.period) setThemeTracker({ ...themeTracker, period });
+                }} /> : undefined}
               settingsAction={extremes ? <label className="market-extremes-view-setting">View
                 <select aria-label="View" value={extremes.view} onChange={event => {
                   setExtremes({ ...extremes, view: event.currentTarget.value === 'chart' ? 'chart' : 'list' });
@@ -235,6 +245,7 @@ export function DashboardGrid({ dashboard, apply, undo, catalogAnchor, onCatalog
                   <option value="list">List</option><option value="chart">Chart</option>
                 </select>
               </label> : marketStage ? <StageDisplaySettings settings={marketStage} onSettings={setMarketStage} />
+                : themeTracker ? <ThemeTrackerSettingsPanel data={market} settings={themeTracker} onSettings={setThemeTracker} update={updateMarket} />
                 : watchlist ? <><button type="button" role="menuitem" tabIndex={-1} onClick={() => {
                 void updateMarket(current => ({ ...current, treeOnRight: !current.treeOnRight }));
               }}>Move sidebar to the {market.treeOnRight ? 'left' : 'right'}</button>
@@ -257,6 +268,8 @@ export function DashboardGrid({ dashboard, apply, undo, catalogAnchor, onCatalog
                 : marketStage ? <StageAnalysis key={marketStage.level} bars={PREVIEW_STAGE_BARS}
                   companies={{ ...PREVIEW_STAGE_COMPANIES, ...market.companies }} selected={symbol} selectSymbol={selectSymbol}
                   settings={marketStage} onSettings={setMarketStage} />
+                : themeTracker ? <ThemeTracker builtIn={PREVIEW_THEME_BASKETS} quotes={PREVIEW_THEME_QUOTES}
+                  data={market} settings={themeTracker} selected={symbol} selectSymbol={selectSymbol} />
                 : panel.kind === 'market-breadth' ? <MarketBreadth bars={PREVIEW_BREADTH_BARS} stageBars={PREVIEW_STAGE_BARS} />
                 : panel.kind === 'chart' ? <div className="market-chart-content">
                   <p className="grid-panel-placeholder">{symbol ? `${symbol} · Chart coming soon` : content}</p>
