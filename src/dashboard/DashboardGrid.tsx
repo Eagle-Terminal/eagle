@@ -7,14 +7,16 @@ import { handleUndoShortcut } from '../useWorkspace.ts';
 import type { ApplyAction } from '../useWorkspace.ts';
 import type { DashboardPanel, LocatedDashboard, PanelSize } from '../workspace.ts';
 import { AppsCatalog } from './AppsCatalog.tsx';
-import { recordWatchlistHistory, watchLocalDate } from './marketData.ts';
+import { recordWatchlistHistory, watchLocalDate, watchSourceKey } from './marketData.ts';
 import { PREVIEW_DAILY_BARS, PREVIEW_BREADTH_BARS, PREVIEW_EXTREME_COMPANIES, PREVIEW_MARKET, PREVIEW_STAGE_BARS, PREVIEW_STAGE_COMPANIES, withPreviewData } from './marketPreview.ts';
-import type { UpdateMarket } from './marketData.ts';
+import type { UpdateMarket, WatchSource } from './marketData.ts';
 import { MetricsPanel } from './MetricsPanel.tsx';
 import { ChartComparison } from './MarketChart.tsx';
 import { BubbleChart } from './BubbleChart.tsx';
 import { MarketBreadth } from './MarketBreadth.tsx';
 import { EarningsCalendar } from './EarningsCalendar.tsx';
+import { ReportsPanel, ReportsPicker } from './ReportsPanel.tsx';
+import { reportScreens } from './reports.ts';
 import { PositionSizeCalculator, PositionSizeLink } from './PositionSizeCalculator.tsx';
 import { defaultPositionSize } from './positionSize.ts';
 import type { PositionSizeSettings } from './positionSize.ts';
@@ -94,6 +96,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, ca
   const economicEvents = useMemo(() => previewEconomicEvents(calendarToday), [calendarToday]);
   const selectSymbol = (symbol: string) => void updateMarket(current => current.symbol === symbol ? current : { ...current, symbol }, { undoable: false });
   const [insertion, setInsertion] = useState<DashboardPanel>();
+  const reportOptions = useMemo(() => reportScreens(market), [market]);
+  const [reportPicker, setReportPicker] = useState<{ id: string; anchor: HTMLButtonElement; point?: { x: number; y: number } }>();
   const [separatorMenu, setSeparatorMenu] = useState<{ id: string; anchor: HTMLButtonElement }>();
   const apps = useMemo(() => appsWithCustomEntries(customApps), [customApps]);
   const byKind = useMemo(() => new Map(apps.map(app => [app.kind, app])), [apps]);
@@ -233,6 +237,17 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, ca
           const positionSize = panel.kind === 'position-size-calculator' ? panel.positionSize ?? defaultPositionSize : undefined;
           const setPositionSize = (positionSize: PositionSizeSettings) =>
             save(panels.map(item => item.id === panel.id ? { ...item, positionSize } : item));
+          const reports = panel.kind === 'reports';
+          const reportSourceKeys = panel.reportSources && new Set(panel.reportSources.map(watchSourceKey));
+          const selectedReports = reportSourceKeys ? reportOptions.filter(source => reportSourceKeys.has(watchSourceKey(source))) : [];
+          const activeReportPicker = reportPicker?.id === panel.id ? reportPicker : undefined;
+          const setReportSources = (reportSources: WatchSource[]) =>
+            save(panels.map(item => item.id === panel.id ? { ...item, reportSources } : item));
+          const openReportPicker = (anchor: HTMLButtonElement, fromBody = false) => {
+            if (activeReportPicker) { setReportPicker(undefined); return; }
+            const rect = fromBody ? anchor.getBoundingClientRect() : undefined;
+            setReportPicker({ id: panel.id, anchor, point: rect && { x: rect.left, y: rect.bottom } });
+          };
           const sidebarSize = panel.watchlistSidebarSize ?? size;
           const setWatchlistSize = (part: 'table' | 'sidebar', size: PanelSize) => void apply({
             type: 'set-watchlist-size', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, part, size,
@@ -262,7 +277,11 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, ca
                   if (period !== themeTracker.period) setThemeTracker({ ...themeTracker, period });
                 }} /> : economic ? <EconomicCalendarControls events={economicEvents} today={calendarToday}
                   settings={economic} onSettings={setEconomic} /> : positionSize ? <PositionSizeLink data={market}
-                  selected={symbol} settings={positionSize} onSettings={setPositionSize} /> : undefined}
+                  selected={symbol} settings={positionSize} onSettings={setPositionSize} />
+                : reports && (selectedReports.length > 0 || activeReportPicker && !activeReportPicker.point) ? <button type="button" className="market-compact-button reports-select"
+                  aria-haspopup="dialog" aria-expanded={!!activeReportPicker} onClick={event => openReportPicker(event.currentTarget)}>
+                  {selectedReports.length} Selected <span aria-hidden="true">▾</span>
+                </button> : undefined}
               settingsAction={extremes ? <label className="market-extremes-view-setting">View
                 <select aria-label="View" value={extremes.view} onChange={event => {
                   setExtremes({ ...extremes, view: event.currentTarget.value === 'chart' ? 'chart' : 'list' });
@@ -303,6 +322,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, ca
                 : panel.kind === 'market-breadth' ? <MarketBreadth bars={PREVIEW_BREADTH_BARS} stageBars={PREVIEW_STAGE_BARS} />
                 : positionSize ? <PositionSizeCalculator data={market} selected={symbol}
                   settings={positionSize} onSettings={setPositionSize} />
+                : reports ? <ReportsPanel data={market} selected={selectedReports} expanded={!!activeReportPicker}
+                  onChoose={anchor => openReportPicker(anchor, true)} />
                 : panel.kind === 'alerts' ? <AlertsPanel alerts={alerts} history={alertHistory} data={market}
                   selected={symbol} selectSymbol={selectSymbol} apply={apply} />
                 : panel.kind === 'chart' ? <div className="market-chart-content">
@@ -311,6 +332,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, ca
                     <ChartComparison data={market} primary={symbol} />}
                 </div> : <p className="grid-panel-placeholder">{content}</p>}
             </div>
+            {activeReportPicker && <ReportsPicker anchor={activeReportPicker.anchor} point={activeReportPicker.point}
+              screens={reportOptions} selected={selectedReports} onChange={setReportSources} onClose={() => setReportPicker(undefined)} />}
             {!joined && !popup && RESIZE_EDGES.map(edge => <button key={edge} type="button" className={`grid-panel-resize grid-panel-resize-${edge}`}
               aria-label={`Resize ${title} ${EDGE_LABELS[edge]}`} {...grid.resizeHandleProps(panel.id, edge)} />)}
           </article>;

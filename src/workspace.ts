@@ -13,7 +13,7 @@ import { DEFAULT_FLAG_FAVORITES, updateLegacyMarket, validMarketData, WATCH_FLAG
 import { PREVIEW_MARKET } from './dashboard/marketPreview.ts';
 import { DEFAULT_WIDGETS, validWidgetPreferences } from './dashboard/widgetPreferences.ts';
 import type { WidgetPreferences } from './dashboard/widgetPreferences.ts';
-import type { MarketData, WatchFlag } from './dashboard/marketData.ts';
+import type { MarketData, WatchFlag, WatchSource } from './dashboard/marketData.ts';
 import { DEFAULT_GRID } from './dashboard/engine/core.ts';
 import { joinedDividers, resizeJoinedDivider } from './dashboard/engine/joinedDividers.ts';
 import { validBubbleChart } from './dashboard/bubbleChart.ts';
@@ -28,6 +28,7 @@ import { validEarningsSettings } from './dashboard/earningsCalendar.ts';
 import type { EarningsSettings } from './dashboard/earningsCalendar.ts';
 import { validEconomicSettings } from './dashboard/economicCalendar.ts';
 import type { EconomicSettings } from './dashboard/economicCalendar.ts';
+import { validReportSelection } from './dashboard/reports.ts';
 import { validPositionSize } from './dashboard/positionSize.ts';
 import type { PositionSizeSettings } from './dashboard/positionSize.ts';
 import { assetAlertIsExpired, checkAssetAlerts, validAssetAlert, validAssetAlertTrigger } from './dashboard/assetAlerts.ts';
@@ -73,7 +74,7 @@ export type TopbarDivider = DashboardDivider | (typeof BRAND_DIVIDER & { shape?:
 /** Painel da grade de um dashboard, em células. `kind` aponta para um app do catálogo de Add Apps. */
 export const PANEL_SIZES = ['small', 'normal', 'large'] as const;
 export type PanelSize = typeof PANEL_SIZES[number];
-export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; overlay?: true; separatorOrientation?: SeparatorOrientation; separatorBetween?: string; title?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; large?: true; bubbleChart?: BubbleChartSettings; newHighsLows?: NewHighsLowsSettings; stageAnalysis?: StageAnalysisSettings; themeTracker?: ThemeTrackerSettings; earningsCalendar?: EarningsSettings; economicCalendar?: EconomicSettings; positionSize?: PositionSizeSettings };
+export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; overlay?: true; separatorOrientation?: SeparatorOrientation; separatorBetween?: string; title?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; large?: true; bubbleChart?: BubbleChartSettings; newHighsLows?: NewHighsLowsSettings; stageAnalysis?: StageAnalysisSettings; themeTracker?: ThemeTrackerSettings; earningsCalendar?: EarningsSettings; economicCalendar?: EconomicSettings; positionSize?: PositionSizeSettings; reportSources?: WatchSource[] };
 export type Dashboard = {
   id: string;
   name: string;
@@ -322,6 +323,7 @@ function validPanels(panels: DashboardPanel[]) {
       (panel.themeTracker === undefined || panel.kind === 'theme-tracker' && validThemeTracker(panel.themeTracker)) &&
       (panel.earningsCalendar === undefined || panel.kind === 'earnings-calendar' && validEarningsSettings(panel.earningsCalendar)) &&
       (panel.economicCalendar === undefined || panel.kind === 'economic-calendar' && validEconomicSettings(panel.economicCalendar)) &&
+      (panel.reportSources === undefined || panel.kind === 'reports' && validReportSelection(panel.reportSources)) &&
       (panel.positionSize === undefined || panel.kind === 'position-size-calculator' && validPositionSize(panel.positionSize)) &&
       (panel.large === undefined || panel.large === true) && (panel.title === undefined || (typeof panel.title === 'string' && validName(panel.title))) &&
       cell(panel.x, 0) && cell(panel.y, 0) && cell(panel.w, 1) && cell(panel.h, 1) && panel.x + panel.w <= DEFAULT_GRID.columns;
