@@ -12,12 +12,18 @@ const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 
 const label = (direction: AssetAlert['direction'], target: number) => (direction === 'above' ? 'Rise above ' : 'Fall below ') + amount.format(target);
 type AlertMenu = { anchor: HTMLButtonElement; id: string; mode: 'actions' | 'edit' | 'delete' };
 
+function AlertSymbol({ ticker, select }: { ticker: string; select?: (ticker: string) => void }) {
+  return select
+    ? <button type="button" className="asset-alerts-symbol" onClick={() => select(ticker)}>{ticker}</button>
+    : <strong className="asset-alerts-symbol">{ticker}</strong>;
+}
+
 const NO_ASSET_ALERTS: AssetAlert[] = [];
 const NO_ALERT_TRIGGERS: AssetAlertTrigger[] = [];
 
 export function AlertsPanel({ alerts = NO_ASSET_ALERTS, history = NO_ALERT_TRIGGERS, data, selected, selectSymbol, apply }: {
   alerts?: AssetAlert[]; history?: AssetAlertTrigger[]; data: MarketData;
-  selected: string | null; selectSymbol: (ticker: string) => void; apply: ApplyAction;
+  selected: string | null; selectSymbol?: (ticker: string) => void; apply: ApplyAction;
 }) {
   const [tab, setTab] = useState<'active' | 'triggered'>('active');
   const [add, setAdd] = useState<HTMLButtonElement>();
@@ -40,7 +46,7 @@ export function AlertsPanel({ alerts = NO_ASSET_ALERTS, history = NO_ALERT_TRIGG
         const following = !expired && alert.enabled !== false;
         return <div key={alert.id} className="asset-alerts-row" data-enabled={following}>
           <div className="asset-alerts-content">
-            <button type="button" className="asset-alerts-symbol" onClick={() => selectSymbol(alert.symbol)}>{alert.symbol}</button>
+            <AlertSymbol ticker={alert.symbol} select={selectSymbol} />
             <span title={label(alert.direction, alert.price)}>{label(alert.direction, alert.price)}</span>
             {alert.note && <small title={alert.note}>{alert.note}</small>}
           </div>
@@ -53,7 +59,7 @@ export function AlertsPanel({ alerts = NO_ASSET_ALERTS, history = NO_ALERT_TRIGG
       }) : <p className="empty-list">No active alerts.</p>) : (history.length ? [...history].reverse().map(trigger =>
         <div key={trigger.id} className="asset-alerts-row asset-triggered-row">
           <div className="asset-alerts-content">
-            <button type="button" className="asset-alerts-symbol" onClick={() => selectSymbol(trigger.symbol)}>{trigger.symbol}</button>
+            <AlertSymbol ticker={trigger.symbol} select={selectSymbol} />
             <span title={label(trigger.direction, trigger.target)}>{label(trigger.direction, trigger.target)}</span>
             <small>{date.format(trigger.at)} · {amount.format(trigger.price)}</small>
             {trigger.note && <small title={trigger.note}>{trigger.note}</small>}

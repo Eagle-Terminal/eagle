@@ -250,7 +250,8 @@ function Terminal({ workspace: { state, apply: applyWorkspace, undo, warning }, 
         </button>
         <TopNavigation state={state} dashboardTabs={dashboardTabs} navRef={nav} apply={apply} auxiliaryPage={auxiliaryPage} onMenu={setMenuRequest} />
         <TopbarTools showAddApps={hasPanelGrid} catalogOpen={catalogAnchor !== null} onAddApps={toggleCatalog}
-          onSettings={showSettings} alerts={state.assetAlerts} alertHistory={state.assetAlertTriggers} photo={state.profile?.photo} />
+          onSettings={showSettings} alerts={state.assetAlerts} alertHistory={state.assetAlertTriggers}
+          dashboard={dashboard} apply={apply} photo={state.profile?.photo} />
       </div>
       {showTicker && <MarketTicker key={dashboard.id} dashboard={dashboard} dashboards={allItems}
         onChange={changes => void apply({ type: 'set-dashboard-ticker', id: dashboard.id, folderId: dashboard.folderId, changes })} />}

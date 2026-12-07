@@ -1075,8 +1075,8 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .topbar-dropdown-profile { width: 144px; }
 .topbar-dropdown:focus { outline: none; }
 .action-menu[aria-label="Alert settings"] { width: 112px; min-height: 24px; }
-.topbar-dropdown .empty-list { padding-block: 8px; }
-.topbar-dropdown-heading { display: flex; align-items: center; justify-content: space-between; }
+.topbar-dropdown-heading { display: flex; flex: none; align-items: center; justify-content: space-between; }
+.topbar-dropdown-alerts > .asset-alerts-panel { height: auto; min-height: 0; }
 .topbar-profile-link { min-height: 24px; }
 .market-status-widget { position: relative; display: flex; }
 .market-status-button > span { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
@@ -1288,7 +1288,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .asset-alerts-content {
   display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); align-items: center; gap: 2px 6px; min-width: 0;
 }
-.asset-alerts-content > :is(span, small, button) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.asset-alerts-content > :is(span, small, button, strong) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .asset-alerts-content > small { grid-column: 1 / -1; color: var(--muted); }
 .asset-alerts-symbol { padding: 0; border: 0; background: transparent; color: var(--gold); font: inherit; font-weight: 600; text-align: left; }
 .asset-alert-switch {
@@ -1310,8 +1310,6 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 }
 .asset-alert-notice > div { display: grid; flex: 1; min-width: 0; gap: 3px; overflow-wrap: anywhere; }
 .asset-alert-notice strong { color: var(--gold); }
-.saved-asset-alerts { margin: 0; padding: 4px 8px; list-style: none; }
-.saved-asset-alerts li { padding: 4px 0; border-bottom: 1px solid var(--line); }
 
 .market-ticker { display: flex; align-items: center; height: var(--ticker-height); overflow: clip; border-bottom: 1px solid var(--line); background: var(--surface-raised, #111); color: var(--text); font: 600 11px/1.2 Arial, sans-serif; font-variant-numeric: tabular-nums; }
 .market-ticker-track, .market-ticker-sequence, .market-ticker-copy, .market-ticker ul { display: flex; width: max-content; flex: none; }
