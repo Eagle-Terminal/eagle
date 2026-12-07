@@ -90,7 +90,7 @@ function EarningsSymbol({ event, selected, selectSymbol }: { event: EarningsEven
 
 function EarningsChange({ value, label }: { value?: number; label: string }) {
   if (value === undefined) return null;
-  return <span className="earnings-change"><span>{label}</span><b data-tone={tone(value)}>{fmtPercent(value)}</b></span>;
+  return <span className="earnings-change"><span title={label}>{label}</span><b data-tone={tone(value)}>{fmtPercent(value)}</b></span>;
 }
 
 function EarningsDayHeader({ day, today, show }: { day: Day; today: string; show: Display }) {
@@ -250,9 +250,11 @@ export function EarningsCalendar({ events, today, settings, onSettings, selected
       <div className={settings.view === 'calendar' ? 'earnings-week-grid' : 'earnings-table-view'}>
         {week.map(day => <section key={day.date} className="earnings-day" aria-label={day.date}>
           <EarningsDayHeader day={day} today={today} show={show} />
-          {!day.events.length ? <p className="earnings-empty">No earnings scheduled</p>
-            : settings.view === 'calendar' ? <EarningsDayCards day={day} show={show} selected={selected} selectSymbol={selectSymbol} />
-            : <EarningsDayTable day={day} show={show} selected={selected} selectSymbol={selectSymbol} sort={sort} onSort={setSort} />}
+          <div className="earnings-day-content">
+            {!day.events.length ? <p className="earnings-empty">No earnings scheduled</p>
+              : settings.view === 'calendar' ? <EarningsDayCards day={day} show={show} selected={selected} selectSymbol={selectSymbol} />
+              : <EarningsDayTable day={day} show={show} selected={selected} selectSymbol={selectSymbol} sort={sort} onSort={setSort} />}
+          </div>
         </section>)}
       </div>
     </div>
