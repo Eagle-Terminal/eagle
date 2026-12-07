@@ -1,3 +1,5 @@
+import { validDashboardScreens } from './dashboardScreener.ts';
+import type { DashboardScreen } from './dashboardScreener.ts';
 import { validMarketHistory } from './marketHistory.ts';
 import type { MarketHistory } from './marketHistory.ts';
 import { validPinOrder } from '../pinOrder.ts';
@@ -121,6 +123,7 @@ export type MarketData = MarketHistory & MetricsPreferences & {
   listId?: string;
   symbol?: string;
   screener?: Screener;
+  dashboardScreens?: DashboardScreen[];
   flags?: Record<string, WatchFlag>;
   pinnedWatchSymbols?: string[];
   customWatchMetrics?: Record<string, string>;
@@ -264,7 +267,7 @@ function validCompanyData(company: CompanyData) {
 
 export function validMarketData(value: unknown): value is MarketData {
   if (!value || typeof value !== 'object') return false;
-  const { folders, lists, columnTemplates, themeWatchlists, companies, customWatchMetrics, watchMetrics, notes, noteBook, favoriteNoteTools, metricsProfiles, activeMetricsProfile, metricsCompanyProfile, listId, symbol, screener, flags, pinnedWatchSymbols, hasWatchlistPages, hasUniverseDefaults, hasEmptyMarketDefaults, treeCollapsed, treeOnRight, treeResizable, treeWidth, searchAllAssets, watchDate } = value as MarketData;
+  const { folders, lists, columnTemplates, themeWatchlists, companies, customWatchMetrics, watchMetrics, notes, noteBook, favoriteNoteTools, metricsProfiles, activeMetricsProfile, metricsCompanyProfile, listId, symbol, screener, dashboardScreens, flags, pinnedWatchSymbols, hasWatchlistPages, hasUniverseDefaults, hasEmptyMarketDefaults, treeCollapsed, treeOnRight, treeResizable, treeWidth, searchAllAssets, watchDate } = value as MarketData;
   const validItem = (item: WatchFolder | WatchList) => item && typeof item.id === 'string' && item.id.length > 0 &&
     typeof item.name === 'string' && item.name.trim().length > 0 && item.name.length <= 80;
   if (!Array.isArray(folders) || !folders.every(folder =>
@@ -291,6 +294,7 @@ export function validMarketData(value: unknown): value is MarketData {
     (symbol === undefined || typeof symbol === 'string' && validTicker(symbol)) &&
     (screener === undefined || !!screener && typeof screener.id === 'string' &&
       (screener.kind === 'folder' || screener.kind === 'list') && ['all', 'up', 'down'].includes(screener.direction)) &&
+    (dashboardScreens === undefined || validDashboardScreens(dashboardScreens)) &&
     (flags === undefined || !!flags && typeof flags === 'object' && !Array.isArray(flags) &&
       Object.entries(flags).every(([ticker, flag]) => validTicker(ticker) && WATCH_FLAG_IDS.includes(flag))) &&
     (columnTemplates === undefined || Array.isArray(columnTemplates) && columnTemplates.length <= MAX_COLUMN_TEMPLATES &&

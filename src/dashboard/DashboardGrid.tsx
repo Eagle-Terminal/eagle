@@ -37,6 +37,7 @@ import { StageAnalysis, StageClassification, StageDisplaySettings } from './Stag
 import { defaultStageAnalysis } from './stageAnalysis.ts';
 import type { StageAnalysisSettings } from './stageAnalysis.ts';
 import { NotesPanel } from './NotesPanel.tsx';
+import { DashboardScreener } from './DashboardScreener.tsx';
 import { WatchlistPanel } from './WatchlistPanel.tsx';
 import { usePanelPopups } from './usePanelPopups.ts';
 import { closestGap, panelGaps } from './engine/joinedDividers.ts';
@@ -286,6 +287,9 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, ca
               {panel.kind === 'fundamentals' ? <MetricsPanel symbol={symbol} data={market} update={updateMarket} />
                 : panel.kind === 'notes' ? <NotesPanel symbol={symbol} data={market} selectSymbol={selectSymbol} update={updateMarket} />
                 : panel.kind === 'watchlist' ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={market} symbol={symbol} selectSymbol={selectSymbol} update={updateMarket} />
+                : panel.kind === 'screener' ? <DashboardScreener data={market} update={updateMarket} apply={apply}
+                  selected={symbol} selectSymbol={selectSymbol} screenId={panel.screenerId}
+                  onScreen={screenerId => save(panels.map(item => item.id === panel.id ? { ...item, screenerId } : item))} />
                 : panel.kind === 'bubble-chart' ? <BubbleChart data={market} symbol={symbol} selectSymbol={selectSymbol} settings={panel.bubbleChart}
                   onSettings={bubbleChart => save(panels.map(item => item.id === panel.id ? { ...item, bubbleChart } : item))} />
                 : extremes ? <NewHighsLows bars={PREVIEW_DAILY_BARS} companies={{ ...PREVIEW_EXTREME_COMPANIES, ...market.companies }}
