@@ -2109,7 +2109,10 @@ button.ai-terminal-history-toggle {
   justify-self: end; max-width: 82%; padding: 8px 11px; border: 1px solid var(--row-line, #242424);
   border-radius: 9px 9px 3px 9px; background: var(--surface-raised, #111); white-space: pre-wrap;
 }
-.ai-terminal-question-context { display: block; margin-block-end: 3px; color: var(--gold); font-size: 11px; }
+.ai-terminal-question-context { display: flex; flex-wrap: wrap; gap: 4px; margin-block-end: 5px; font-size: 10px; white-space: normal; }
+.ai-terminal-question-context > span {
+  padding: 1px 5px; border-radius: 4px; background: var(--gold-dim); color: var(--gold);
+}
 .ai-terminal-reply {
   padding: 10px 12px; border: 1px solid var(--row-line, #242424); border-radius: 8px;
   background: color-mix(in srgb, var(--surface-raised, #151515) 40%, var(--surface-panel, #080808));
@@ -2201,3 +2204,18 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 }
 .ai-terminal-prompt-form > div { display: flex; justify-content: flex-end; gap: 5px; }
 .ai-terminal-prompt-form > div button { border-color: var(--row-line, #242424); color: var(--gold); }
+
+.action-menu:has(> .ai-terminal-picker-search) { width: 285px; }
+.action-menu .ai-terminal-context-option { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; width: 100%; }
+.ai-terminal-context-option > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-terminal-context-option > small { color: var(--muted); font-size: 10px; white-space: nowrap; }
+.ai-terminal-reply-section { margin-block-start: 9px; }
+.ai-terminal-reply-section h4 { margin: 0 0 3px; color: var(--gold); font-size: 12px; }
+.ai-terminal-reply-section dl { margin: 0; border-top: 1px solid var(--row-line, #242424); }
+.ai-terminal-reply-section dl > div {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px;
+  padding: 2px 6px; border-bottom: 1px solid var(--row-line, #242424); font-size: 11px;
+}
+.ai-terminal-reply-section dl > div:nth-child(even) { background: var(--surface-raised, #111); }
+.ai-terminal-reply-section dt { color: var(--muted); }
+.ai-terminal-reply-section dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }

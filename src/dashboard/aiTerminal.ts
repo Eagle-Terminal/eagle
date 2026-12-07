@@ -1,11 +1,14 @@
 export const TERMINAL_INPUT_LIMIT = 4000;
 
+export type TerminalSection = { title: string; rows: { label: string; value: string }[] };
+
 export type TerminalTurn = {
   id: string;
   question: string;
   reply: string[];
   symbols: string[];
   context: string[];
+  sections?: TerminalSection[];
 };
 export type TerminalChat = { id: string; title: string; turns: TerminalTurn[] };
 export type SavedTerminalPrompt = { id: string; label: string; text: string };
@@ -21,11 +24,18 @@ const textWithin = (value: unknown, length: number) =>
   typeof value === 'string' && value.trim().length > 0 && value.length <= length;
 const validId = (id: unknown) => textWithin(id, 100);
 
+function validSection(section: TerminalSection) {
+  return !!section && textWithin(section.title, 100) &&
+    Array.isArray(section.rows) && section.rows.length > 0 && section.rows.every(row =>
+      row && textWithin(row.label, 150) && textWithin(row.value, TERMINAL_INPUT_LIMIT));
+}
+
 function validTurn(turn: TerminalTurn) {
   return !!turn && validId(turn.id) && textWithin(turn.question, TERMINAL_INPUT_LIMIT) &&
     Array.isArray(turn.reply) && turn.reply.length > 0 && turn.reply.every(item => textWithin(item, TERMINAL_INPUT_LIMIT)) &&
     Array.isArray(turn.symbols) && turn.symbols.every(symbol => typeof symbol === 'string' && /^[A-Z0-9.-]{1,12}$/.test(symbol)) &&
-    Array.isArray(turn.context) && turn.context.every(item => textWithin(item, 100));
+    Array.isArray(turn.context) && turn.context.every(item => textWithin(item, 100)) &&
+    (turn.sections === undefined || Array.isArray(turn.sections) && turn.sections.every(validSection));
 }
 
 function validPrompt(prompt: SavedTerminalPrompt) {

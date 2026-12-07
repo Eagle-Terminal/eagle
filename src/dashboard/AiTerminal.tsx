@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActionMenu, contextMenuHandlers } from '../ActionMenu.tsx';
 import type { ApplyAction } from '../useWorkspace.ts';
 import { AssetContextMenu } from './AssetContextMenu.tsx';
@@ -6,7 +6,7 @@ import type { AssetMenuRequest } from './AssetContextMenu.tsx';
 import { normalizeSearch, SearchField } from './SearchField.tsx';
 import { EMPTY_TERMINAL, TERMINAL_INPUT_LIMIT, terminalPrompts, terminalPromptText } from './aiTerminal.ts';
 import type { AiTerminalState, TerminalTurn } from './aiTerminal.ts';
-import { terminalDemoReply } from './aiTerminalPreview.ts';
+import { terminalDemoReply, terminalMetricSymbols } from './aiTerminalPreview.ts';
 import type { MarketData, UpdateMarket } from './marketData.ts';
 
 const marketStarters = terminalPrompts.slice(0, 3);
@@ -82,13 +82,15 @@ export function AiTerminal({ data, state = EMPTY_TERMINAL, selected, selectSymbo
   const chat = chats.find(item => item.id === activeId);
   const [draft, setDraft] = useState('');
   const [attached, setAttached] = useState<string[]>([]);
+  const [metricsSymbol, setMetricsSymbol] = useState<string>();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyQuery, setHistoryQuery] = useState('');
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [promptDraft, setPromptDraft] = useState<{ label: string; text: string }>();
-  const [contextOpen, setContextOpen] = useState(false);
+  const [contextMode, setContextMode] = useState<'sources' | 'metrics'>();
   const [contextQuery, setContextQuery] = useState('');
   const [destinations, setDestinations] = useState<{ anchor: HTMLButtonElement; turn: TerminalTurn }>();
+  const [destinationQuery, setDestinationQuery] = useState('');
   const [assetMenu, setAssetMenu] = useState<AssetMenuRequest>();
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
@@ -99,6 +101,8 @@ export function AiTerminal({ data, state = EMPTY_TERMINAL, selected, selectSymbo
   useEffect(() => {
     setDraft('');
     setAttached([]);
+    setMetricsSymbol(undefined);
+    setContextMode(undefined);
     setLibraryOpen(false);
     setPromptDraft(undefined);
     setStatus('');
@@ -109,6 +113,9 @@ export function AiTerminal({ data, state = EMPTY_TERMINAL, selected, selectSymbo
     if (body && !libraryOpen && !promptDraft) body.scrollTop = body.scrollHeight;
   }, [chat, libraryOpen, promptDraft]);
 
+  const contextSymbols = useMemo(() => terminalMetricSymbols(data), [data]);
+  const matchingSymbols = contextSymbols.filter(symbol => matchesText(symbol, contextQuery));
+  const showMetrics = matchesText('Metrics Data Panels', contextQuery) || (!!contextQuery && matchingSymbols.length > 0);
   const availableLists = data.lists.filter(list => !attached.includes(list.id) && matchesText(list.name, contextQuery));
   const destinationLists = data.lists.filter(list => !list.flag && !list.screen);
   const visibleChats = chats.filter(item => matchesText(item.title, historyQuery));
@@ -118,7 +125,7 @@ export function AiTerminal({ data, state = EMPTY_TERMINAL, selected, selectSymbo
   async function send(question = draft) {
     question = question.trim().slice(0, TERMINAL_INPUT_LIMIT);
     if (!question || busy) return;
-    const turn = { id: crypto.randomUUID(), question, ...terminalDemoReply(data, attached) };
+    const turn = { id: crypto.randomUUID(), question, ...terminalDemoReply(data, attached, metricsSymbol) };
     setBusy(true);
     const saved = await apply({ type: 'update-ai-terminal', command: { kind: 'send', chatId: activeId ?? crypto.randomUUID(), turn } });
     setBusy(false);
@@ -135,14 +142,21 @@ export function AiTerminal({ data, state = EMPTY_TERMINAL, selected, selectSymbo
     try {
       const clipboard = button.ownerDocument.defaultView?.navigator.clipboard;
       if (!clipboard) throw new Error('Clipboard unavailable');
-      await clipboard.writeText([...turn.reply, ...turn.symbols].join('\n'));
+      const details = turn.sections?.flatMap(section => [section.title, ...section.rows.map(row => row.label + ': ' + row.value)]) ?? [];
+      await clipboard.writeText([...turn.reply, ...details, ...turn.symbols].join('\n'));
       setStatus('Response copied.');
     } catch { setStatus('Could not copy the response.'); }
   }
 
   function openContext(query = '') {
     setContextQuery(query);
-    setContextOpen(true);
+    setContextMode('sources');
+  }
+
+  function attachMetrics(symbol: string) {
+    setMetricsSymbol(symbol);
+    setContextMode(undefined);
+    composer.current?.focus();
   }
 
   function choosePrompt(text: string) {
@@ -198,11 +212,17 @@ export function AiTerminal({ data, state = EMPTY_TERMINAL, selected, selectSymbo
         onCreate={() => setPromptDraft({ label: '', text: '' })} /> : <>
         {chat?.turns.map(turn => <div className="ai-terminal-turn" key={turn.id}>
           <div className="ai-terminal-question">
-            {turn.context.length > 0 && <span className="ai-terminal-question-context">{turn.context.map(name => '@' + name).join(' · ')}</span>}
+            {turn.context.length > 0 && <span className="ai-terminal-question-context">
+              {turn.context.map((name, index) => <span key={index}>@{name}</span>)}
+            </span>}
             {turn.question}
           </div>
           <div className="ai-terminal-reply">
             {turn.reply.map((paragraph, index) => <p key={index}>{paragraph}</p>)}
+            {turn.sections?.map((section, index) => <section className="ai-terminal-reply-section" key={index}>
+              <h4>{section.title}</h4>
+              <dl>{section.rows.map((row, rowIndex) => <div key={rowIndex}><dt>{row.label}</dt><dd>{row.value}</dd></div>)}</dl>
+            </section>)}
             {turn.symbols.length > 0 && <div className="ai-terminal-symbols">
               {turn.symbols.slice(0, 24).map(symbol => <button type="button" key={symbol} title={'Open ' + symbol}
                 onClick={() => selectSymbol(symbol)}
@@ -218,9 +238,12 @@ export function AiTerminal({ data, state = EMPTY_TERMINAL, selected, selectSymbo
               onClick={() => setPromptDraft({ label: turn.question.slice(0, 80), text: turn.question })}>
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 13V3h8v10l-4-3-4 3Z" /></svg>
             </button>
-            {turn.symbols.length > 0 && destinationLists.length > 0 && <button type="button" aria-haspopup="menu"
+            {turn.symbols.length > 0 && <button type="button" aria-haspopup="menu"
               title="Add to Watchlist" aria-label="Add symbols to watchlist"
-              onClick={event => setDestinations({ anchor: event.currentTarget, turn })}>
+              onClick={event => {
+                setDestinationQuery('');
+                setDestinations({ anchor: event.currentTarget, turn });
+              }}>
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
             </button>}
           </div>
@@ -244,14 +267,16 @@ export function AiTerminal({ data, state = EMPTY_TERMINAL, selected, selectSymbo
     {status && <p className="ai-terminal-status" role="status">{status}</p>}
     <form className="ai-terminal-composer" onSubmit={event => { event.preventDefault(); void send(); }}>
       <div className="ai-terminal-context">
-        <button ref={contextButton} type="button" aria-haspopup="menu" aria-expanded={contextOpen} onClick={() => {
-          if (contextOpen) setContextOpen(false);
+        <button ref={contextButton} type="button" aria-haspopup="menu" aria-expanded={!!contextMode} onClick={() => {
+          if (contextMode) setContextMode(undefined);
           else openContext();
         }}><span aria-hidden="true">+</span> Add context</button>
         {attachedLists.map(list => <button type="button" className="ai-terminal-context-chip" key={list.id}
           aria-label={'Remove ' + list.name + ' context'} onClick={() => setAttached(ids => ids.filter(id => id !== list.id))}>
           @{list.name}<span aria-hidden="true">×</span>
         </button>)}
+        {metricsSymbol && <button type="button" className="ai-terminal-context-chip" aria-label={'Remove Metrics ' + metricsSymbol + ' context'}
+          onClick={() => setMetricsSymbol(undefined)}>@Metrics · {metricsSymbol}<span aria-hidden="true">×</span></button>}
       </div>
       <div className="ai-terminal-input">
         <button type="button" title="Prompt Library (/)" aria-label="Prompt Library" aria-pressed={libraryOpen}
@@ -285,30 +310,74 @@ export function AiTerminal({ data, state = EMPTY_TERMINAL, selected, selectSymbo
       <div className="ai-terminal-mode">Demo mode · Uses local Eagle context</div>
     </form>
 
-    {contextOpen && contextButton.current && <ActionMenu anchor={contextButton.current} label="Add context" maxHeight={280}
-      onClose={() => setContextOpen(false)} pinnedHeader={<div className="picker-header">
-        <SearchField label="Search watchlists and screeners" placeholder="Search watchlists, screeners" value={contextQuery} onChange={setContextQuery} />
+    {contextMode && contextButton.current && <ActionMenu key={contextMode} anchor={contextButton.current}
+      label={contextMode === 'metrics' ? 'Choose a symbol for Metrics' : 'Add context'} maxHeight={300}
+      onClose={() => setContextMode(undefined)} pinnedHeader={<div className="picker-header ai-terminal-picker-search">
+        <SearchField label={contextMode === 'metrics' ? 'Search symbols' : 'Search context'}
+          placeholder={contextMode === 'metrics' ? 'Search symbols' : 'Search watchlists, screeners, data panels'}
+          value={contextQuery} onChange={setContextQuery} />
       </div>}>
-      {[false, true].map(screen => {
-        const lists = availableLists.filter(list => !!list.screen === screen);
-        return lists.length > 0 && <div key={String(screen)} role="group" aria-label={screen ? 'Screeners' : 'Watchlists'}>
-          <div className="ai-terminal-category">{screen ? 'Screeners' : 'Watchlists'}</div>
-          {lists.map(list => <button type="button" role="menuitem" tabIndex={-1} key={list.id} onClick={() => {
-            setAttached(ids => [...ids, list.id]);
-            setContextOpen(false);
-            composer.current?.focus();
-          }}>{list.name}</button>)}
-        </div>;
-      })}
-      {!availableLists.length && <p className="ai-terminal-empty">No matching lists.</p>}
+      {contextMode === 'metrics' ? <>
+        <button type="button" role="menuitem" tabIndex={-1} onClick={() => openContext()}>‹ Back to context</button>
+        <div className="ai-terminal-category">Metrics</div>
+        {matchingSymbols.map(symbol => <button type="button" className="ai-terminal-context-option" role="menuitem" tabIndex={-1}
+          key={symbol} onClick={() => attachMetrics(symbol)}>
+          <span>{symbol}</span>{symbol === selected && <small>Active</small>}
+        </button>)}
+        {!matchingSymbols.length && <p className="ai-terminal-empty">No symbols found.</p>}
+      </> : <>
+        {[false, true].map(screen => {
+          const lists = availableLists.filter(list => !!list.screen === screen);
+          const title = screen ? 'Screeners' : 'Watchlists';
+          return lists.length > 0 && <div key={title} role="group" aria-label={title}>
+            <div className="ai-terminal-category">{title}</div>
+            {lists.map(list => <button type="button" className="ai-terminal-context-option" role="menuitem" tabIndex={-1} key={list.id}
+              onClick={() => {
+                setAttached(ids => [...ids, list.id]);
+                setContextMode(undefined);
+                composer.current?.focus();
+              }}>
+              <span>{list.name}</span><small>{screen ? 'Screener' : 'Watchlist'}</small>
+            </button>)}
+          </div>;
+        })}
+        {showMetrics && contextSymbols.length > 0 && <div role="group" aria-label="Data panels">
+          <div className="ai-terminal-category">Data panels</div>
+          <button type="button" className="ai-terminal-context-option" role="menuitem" tabIndex={-1} onClick={() => {
+            if (!matchingSymbols.length) setContextQuery('');
+            setContextMode('metrics');
+          }}><span>Metrics</span><small>Choose symbol ›</small></button>
+        </div>}
+        {!availableLists.length && !(showMetrics && contextSymbols.length > 0) && <p className="ai-terminal-empty">No matching context.</p>}
+      </>}
     </ActionMenu>}
-    {destinations && <ActionMenu anchor={destinations.anchor} alignEnd label="Add symbols to watchlist" onClose={() => setDestinations(undefined)}>
-      {destinationLists.map(list => <button type="button" role="menuitem" tabIndex={-1} key={list.id} onClick={async () => {
-        const saved = await update(current => ({ ...current, lists: current.lists.map(item => item.id === list.id && !item.flag && !item.screen
-          ? { ...item, symbols: [...new Set([...item.symbols, ...destinations.turn.symbols])] } : item) }));
-        setStatus(saved ? 'Symbols added to ' + list.name + '.' : 'Could not add symbols.');
-        setDestinations(undefined);
-      }}>{list.name}</button>)}
+    {destinations && <ActionMenu anchor={destinations.anchor} alignEnd label="Add symbols to watchlist" maxHeight={280}
+      onClose={() => setDestinations(undefined)} pinnedHeader={<div className="picker-header ai-terminal-picker-search">
+        <SearchField label="Find a watchlist" placeholder="Search watchlists" value={destinationQuery} onChange={setDestinationQuery} />
+      </div>}>
+      {destinationLists.filter(list => matchesText(list.name, destinationQuery)).map(list =>
+        <button type="button" role="menuitem" tabIndex={-1} key={list.id} onClick={async () => {
+          const saved = await update(current => {
+            const target = current.lists.find(item => item.id === list.id && !item.flag && !item.screen);
+            if (!target) return current;
+            const symbols = [...new Set([...target.symbols, ...destinations.turn.symbols])];
+            return { ...current, lists: current.lists.map(item => item === target ? { ...item, symbols } : item) };
+          });
+          setStatus(saved ? 'Symbols added to ' + list.name + '.' : 'Could not add symbols.');
+          setDestinations(undefined);
+        }}>{list.name}</button>)}
+      <button type="button" role="menuitem" tabIndex={-1} disabled={!destinationQuery.trim()} onClick={async () => {
+        const name = destinationQuery.trim().slice(0, 80);
+        if (!name) return;
+        const id = crypto.randomUUID();
+        const saved = await update(current => {
+          if (current.lists.some(list => normalizeSearch(list.name) === normalizeSearch(name))) return current;
+          const folderId = current.folders.some(folder => folder.id === 'my-watchlists') ? 'my-watchlists' : null;
+          return { ...current, lists: [...current.lists, { id, name, folderId, symbols: destinations.turn.symbols }] };
+        });
+        setStatus(saved ? 'Created ' + name + '.' : 'Could not create the watchlist.');
+        if (saved) setDestinations(undefined);
+      }}>+ Create watchlist{destinationQuery.trim() && ' “' + destinationQuery.trim().slice(0, 80) + '”'}</button>
     </ActionMenu>}
     {assetMenu && <AssetContextMenu key={assetMenu.id} request={assetMenu} data={data} editableSource={false} update={update} apply={apply}
       variant="movers" selectSymbol={selectSymbol} onClose={() => setAssetMenu(undefined)} />}
