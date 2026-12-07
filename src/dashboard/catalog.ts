@@ -24,6 +24,7 @@ export const APP_CATALOG: CatalogApp[] = [
   { kind: 'performance-chart', name: 'Performance Chart', section: 'VISUALIZATIONS', w: 17, h: 16 },
   { kind: 'mini-chart', name: 'Mini Chart', section: 'VISUALIZATIONS', w: 10, h: 7 },
   { kind: 'watchlist', name: 'Watchlist', section: 'CORE', w: 6, h: 8 },
+  { kind: 'ai-terminal', name: 'AI Terminal', section: 'CORE', w: 24, h: 24 },
   { kind: 'fundamentals', name: 'Metrics', section: 'RESEARCH', w: 8, h: 16 },
   { kind: 'new-highs-lows', name: 'New Highs / Lows', section: 'RESEARCH', w: 20, h: 16 },
   { kind: 'stage-analysis', name: 'Stage Analysis', section: 'RESEARCH', w: 20, h: 16 },

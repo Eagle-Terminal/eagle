@@ -3,6 +3,8 @@ import { isAppPage, isSettingsPageId } from './settingsNavigation.ts';
 import type { AppPage, SettingsPageId } from './settingsNavigation.ts';
 import { defaultAppearance, isTheme, validAppearance, validProfile, validTickerSettings } from './appearance.ts';
 import type { Appearance, Profile, Theme, TickerSettings } from './appearance.ts';
+import { EMPTY_TERMINAL, terminalReducer, validAiTerminal } from './dashboard/aiTerminal.ts';
+import type { AiTerminalState, TerminalCommand } from './dashboard/aiTerminal.ts';
 import { isSupportChannel, validSupportHistory, validSupportMessage } from './supportHistory.ts';
 import type { SupportChannel, SupportHistory, SupportMessage } from './supportHistory.ts';
 import { DEFAULT_PREFERENCES, validDashboardPreferences } from './dashboard/preferences.ts';
@@ -121,6 +123,7 @@ export type Workspace = {
   appearance?: Appearance;
   profile?: Profile;
   supportHistory?: SupportHistory;
+  aiTerminal?: AiTerminalState;
   openPositions?: OpenPosition[];
   assetAlerts?: AssetAlert[];
   assetAlertTriggers?: AssetAlertTrigger[];
@@ -137,6 +140,7 @@ export type Action =
   | { type: 'batch-dashboards'; actions: Extract<Action, { type: 'copy-dashboard' | 'move-dashboard' | 'delete-dashboard' }>[] }
   | { type: 'update-appearance'; changes: Partial<Appearance> }
   | { type: 'update-profile'; changes: Profile }
+  | { type: 'update-ai-terminal'; command: TerminalCommand }
   | { type: 'add-support-message'; channel: SupportChannel; message: SupportMessage }
   | { type: 'set-dashboard-themes'; ids: string[]; theme?: Theme }
   | { type: 'set-dashboard-ticker'; id: string; folderId: string | null; changes: Partial<TickerSettings> }
@@ -443,6 +447,11 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       const profile = { ...state.profile, ...action.changes };
       if (profile.photo === undefined) delete profile.photo;
       return validProfile(profile) ? { ...state, profile } : state;
+    }
+    case 'update-ai-terminal': {
+      const current = state.aiTerminal ?? EMPTY_TERMINAL;
+      const aiTerminal = terminalReducer(current, action.command);
+      return aiTerminal === current ? state : { ...state, aiTerminal };
     }
     case 'add-support-message': {
       const { channel, message } = action;
@@ -930,6 +939,7 @@ export function parseWorkspace(value: string): Workspace | null {
       state.appearance = { theme, scale };
     }
     if (state.profile !== undefined && !validProfile(state.profile)) return null;
+    if (state.aiTerminal !== undefined && !validAiTerminal(state.aiTerminal)) return null;
     if (state.supportHistory !== undefined && !validSupportHistory(state.supportHistory)) return null;
     const savedSection: unknown = state.settingsSection;
     if (savedSection === 'themes') delete state.settingsSection;

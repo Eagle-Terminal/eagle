@@ -261,7 +261,7 @@ function Terminal({ workspace: { state, apply: applyWorkspace, undo, warning }, 
         onStartTour={() => setAccountDialog('tour')} />}
       {appPage && <AppStudio key={appPage} page={appPage} dashboard={dashboard} apps={state.catalogApps ?? []} apply={apply} />}
       {hasPanelGrid && <DashboardGrid key={dashboard.id} dashboard={dashboard} apply={apply} undo={undo}
-        alerts={state.assetAlerts} alertHistory={state.assetAlertTriggers} openPositions={state.openPositions}
+        alerts={state.assetAlerts} alertHistory={state.assetAlertTriggers} openPositions={state.openPositions} aiTerminal={state.aiTerminal}
         catalogAnchor={catalogAnchor} customApps={state.catalogApps} catalogPreferences={state.catalogPreferences} layout={layout} onPreference={savePreference}
         themeSettings={<ThemeSettings appearance={appearance} dashboardId={dashboard.id} dashboards={allItems} apply={applyWorkspace} />}
         onCatalog={setCatalogAnchor} onToggleCatalog={toggleCatalog} onOpenAppPage={page => {

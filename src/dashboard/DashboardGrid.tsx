@@ -12,6 +12,8 @@ import { PREVIEW_DAILY_BARS, PREVIEW_BREADTH_BARS, PREVIEW_EXTREME_COMPANIES, PR
 import type { UpdateMarket, WatchSource } from './marketData.ts';
 import { MetricsPanel } from './MetricsPanel.tsx';
 import { ChartComparison } from './MarketChart.tsx';
+import { AiTerminal, AiTerminalNewChat } from './AiTerminal.tsx';
+import type { AiTerminalState } from './aiTerminal.ts';
 import { MarketBrief } from './MarketBrief.tsx';
 import { AnalystRatings, AnalystRatingsToolbar } from './AnalystRatings.tsx';
 import { defaultAnalystRatings } from './analystRatings.ts';
@@ -87,11 +89,12 @@ const EDGE_LABELS: Record<ResizeEdge, string> = {
 };
 
 /** Grade de painéis e catálogo de Add Apps. */
-export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, openPositions, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings }: {
+export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, openPositions, aiTerminal, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings }: {
   dashboard: LocatedDashboard;
   alerts?: AssetAlert[];
   alertHistory?: AssetAlertTrigger[];
   openPositions?: OpenPosition[];
+  aiTerminal?: AiTerminalState;
   apply: ApplyAction;
   undo?: () => Promise<boolean>;
   catalogAnchor: HTMLElement | null;
@@ -318,7 +321,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
               onSize={watchlist ? size => setWatchlistSize('table', size) : joined ? undefined :
                 size => save(panels.map(item => item.id === panel.id ? { ...item, size, large: undefined } : item))}
               sidebarSize={watchlist ? { size: sidebarSize, setSize: size => setWatchlistSize('sidebar', size) } : undefined}
-              headerActions={extremes ? <NewHighsLowsFilter settings={extremes} onSettings={setExtremes} />
+              headerActions={panel.kind === 'ai-terminal' ? <AiTerminalNewChat apply={apply} />
+                : extremes ? <NewHighsLowsFilter settings={extremes} onSettings={setExtremes} />
                 : marketStage ? <StageClassification settings={marketStage} onSettings={setMarketStage} />
                 : themeTracker ? <ThemeTrackerPeriods period={themeTracker.period} onPeriod={period => {
                   if (period !== themeTracker.period) setThemeTracker({ ...themeTracker, period });
@@ -365,6 +369,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : panel.kind === 'watchlist' ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={market} symbol={symbol} selectSymbol={selectSymbol} update={updateMarket} />
                 : panel.kind === 'bubble-chart' ? <BubbleChart data={market} symbol={symbol} selectSymbol={selectSymbol} settings={panel.bubbleChart}
                   onSettings={bubbleChart => save(panels.map(item => item.id === panel.id ? { ...item, bubbleChart } : item))} />
+                : panel.kind === 'ai-terminal' ? <AiTerminal data={market} state={aiTerminal} selected={symbol}
+                  selectSymbol={selectSymbol} apply={apply} update={updateMarket} />
                 : panel.kind === 'market-brief' ? <MarketBrief snapshot={market.marketBrief} />
                 : analystRatings ? <AnalystRatings data={market} settings={analystRatings} onSettings={setAnalystRatings}
                   selected={symbol} selectSymbol={selectSymbol} update={updateMarket} apply={apply} />
