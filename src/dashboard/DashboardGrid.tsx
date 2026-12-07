@@ -12,6 +12,9 @@ import { PREVIEW_DAILY_BARS, PREVIEW_BREADTH_BARS, PREVIEW_EXTREME_COMPANIES, PR
 import type { UpdateMarket, WatchSource } from './marketData.ts';
 import { MetricsPanel } from './MetricsPanel.tsx';
 import { ChartComparison } from './MarketChart.tsx';
+import { MiniChart, MiniChartControls, MiniChartOptions } from './MiniChart.tsx';
+import { defaultMiniChart } from './miniChart.ts';
+import type { MiniChartSettings } from './miniChart.ts';
 import { PerformanceChart, PerformanceChartToolbar } from './PerformanceChart.tsx';
 import type { PerformanceSettings } from './performanceChart.ts';
 import { HeatMap, HeatMapToolbar } from './HeatMap.tsx';
@@ -245,6 +248,9 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, ca
             save(panels.map(item => item.id === panel.id ? { ...item, heatMap } : item));
           const setPerformanceChart = (performanceChart: PerformanceSettings) =>
             save(panels.map(item => item.id === panel.id ? { ...item, performanceChart } : item));
+          const miniChart = panel.kind === 'mini-chart' ? panel.miniChart ?? defaultMiniChart : undefined;
+          const setMiniChart = (miniChart: MiniChartSettings) =>
+            save(panels.map(item => item.id === panel.id ? { ...item, miniChart } : item));
           const reports = panel.kind === 'reports';
           const reportSourceKeys = panel.reportSources && new Set(panel.reportSources.map(watchSourceKey));
           const selectedReports = reportSourceKeys ? reportOptions.filter(source => reportSourceKeys.has(watchSourceKey(source))) : [];
@@ -286,6 +292,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, ca
                 }} /> : economic ? <EconomicCalendarControls events={economicEvents} today={calendarToday}
                   settings={economic} onSettings={setEconomic} /> : positionSize ? <PositionSizeLink data={market}
                   selected={symbol} settings={positionSize} onSettings={setPositionSize} />
+                : miniChart ? <MiniChartControls data={market} settings={miniChart} onSettings={setMiniChart} />
                 : panel.kind === 'performance-chart' ? <PerformanceChartToolbar data={market}
                   settings={panel.performanceChart} onSettings={setPerformanceChart} />
                 : panel.kind === 'heat-map' ? <HeatMapToolbar data={market} settings={panel.heatMap} onSettings={setHeatMap} />
@@ -307,6 +314,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, ca
               }}>Move sidebar to the {market.treeOnRight ? 'left' : 'right'}</button>
               <button type="button" role="menuitemcheckbox" aria-checked={Boolean(market.treeResizable)} tabIndex={-1}
                 onClick={() => void updateMarket(current => ({ ...current, treeResizable: !current.treeResizable }))}>Resize sidebar by dragging</button></> : undefined}
+              menuActions={miniChart ? onClose => <MiniChartOptions settings={miniChart} onSettings={setMiniChart} onClose={onClose} /> : undefined}
               onDelete={joined ? undefined : () => { panelPopups.dock(panel.id); save(panels.filter(item => item.id !== panel.id)); }}
               onRename={title => save(panels.map(item => {
                 if (item.id !== panel.id) return item;
@@ -319,6 +327,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, ca
                 : panel.kind === 'watchlist' ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={market} symbol={symbol} selectSymbol={selectSymbol} update={updateMarket} />
                 : panel.kind === 'bubble-chart' ? <BubbleChart data={market} symbol={symbol} selectSymbol={selectSymbol} settings={panel.bubbleChart}
                   onSettings={bubbleChart => save(panels.map(item => item.id === panel.id ? { ...item, bubbleChart } : item))} />
+                : miniChart ? <MiniChart data={market} settings={miniChart} />
                 : panel.kind === 'performance-chart' ? <PerformanceChart data={market}
                   settings={panel.performanceChart} selected={symbol} selectSymbol={selectSymbol} />
                 : panel.kind === 'heat-map' ? <HeatMap data={market} selected={symbol} selectSymbol={selectSymbol}

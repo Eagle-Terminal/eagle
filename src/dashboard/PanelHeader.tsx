@@ -18,7 +18,7 @@ type PanelMove = {
   'aria-disabled': boolean;
 };
 
-export function PanelHeader({ title, appName, move, onRename, onDelete, headerActions, settingsAction, size, onSize, sidebarSize, onPopup, onDock }: {
+export function PanelHeader({ title, appName, move, onRename, onDelete, headerActions, settingsAction, menuActions, size, onSize, sidebarSize, onPopup, onDock }: {
   title: string;
   appName: string;
   onPopup: (mode: PanelPopupMode, anchor: HTMLElement) => boolean;
@@ -28,6 +28,7 @@ export function PanelHeader({ title, appName, move, onRename, onDelete, headerAc
   onDelete?: () => void;
   headerActions?: ReactNode;
   settingsAction?: ReactNode;
+  menuActions?: (onClose: () => void) => ReactNode;
   size: PanelSize;
   onSize?: (size: PanelSize) => void;
   sidebarSize?: { size: PanelSize; setSize: (size: PanelSize) => void };
@@ -79,6 +80,7 @@ export function PanelHeader({ title, appName, move, onRename, onDelete, headerAc
         <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M3 8V3h5m2 0h5v5m0 2v5h-5m-2 0H3v-5M3 3l4 4m8 8-4-4" /></svg>
         Size
       </button>}
+      {menuActions?.(() => setAnchor(null))}
       {onDelete && <button type="button" role="menuitem" tabIndex={-1} className="menu-delete" onClick={onDelete}>
         <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M3 5h12M6 5V3h6v2M4 5l1 10h8l1-10M7 8v4m4-4v4" /></svg>
         Delete

@@ -1,14 +1,37 @@
 export type FinancialResult = {
   period: string; eps?: number; epsChange?: number; sales?: number; salesChange?: number; estimated?: boolean;
 };
+export type PriceBar = {
+  time: number;
+  session?: string;
+  open?: number;
+  high?: number;
+  low?: number;
+  close: number;
+};
+export type PriceSeries = { intraday?: PriceBar[]; daily?: PriceBar[] };
+
+function validPriceSeries(series: PriceSeries, validDate: (value: string) => boolean) {
+  const validPrice = (price: number | undefined) => typeof price === 'number' && Number.isFinite(price) && price > 0;
+  return !!series && typeof series === 'object' && !Array.isArray(series) &&
+    [series.intraday, series.daily].every(bars => bars === undefined || Array.isArray(bars) &&
+      bars.every(bar => bar && Number.isSafeInteger(bar.time) && Math.abs(bar.time) <= 8.64e15 &&
+        (bar.session === undefined || typeof bar.session === 'string' && validDate(bar.session)) &&
+        validPrice(bar.close) && [bar.open, bar.high, bar.low].every(value => value === undefined || validPrice(value)) &&
+        (bar.high === undefined || bar.high >= Math.max(bar.open ?? bar.close, bar.close)) &&
+        (bar.low === undefined || bar.low <= Math.min(bar.open ?? bar.close, bar.close))) &&
+      new Set(bars.map(bar => bar.time)).size === bars.length);
+}
+
 export type MarketHistory = {
   comparisonSymbols?: string[];
   priceHistory?: Record<string, Record<string, number>>;
+  priceBars?: Record<string, PriceSeries>;
   fundamentals?: Record<string, Record<string, string | number>>;
   financialResults?: Record<string, { quarter?: FinancialResult[]; annual?: FinancialResult[] }>;
 };
 
-export function validMarketHistory({ comparisonSymbols, priceHistory, fundamentals, financialResults }: MarketHistory,
+export function validMarketHistory({ comparisonSymbols, priceHistory, priceBars, fundamentals, financialResults }: MarketHistory,
   validSymbols: (value: unknown) => boolean, validTicker: (value: string) => boolean, validDate: (value: string) => boolean) {
   function validBySymbol<T>(data: Record<string, T> | undefined, valid: (entry: T) => boolean) {
     return data === undefined || data && typeof data === 'object' && !Array.isArray(data) &&
@@ -17,6 +40,7 @@ export function validMarketHistory({ comparisonSymbols, priceHistory, fundamenta
   return (comparisonSymbols === undefined || validSymbols(comparisonSymbols)) &&
     validBySymbol(priceHistory, points => !!points && typeof points === 'object' && !Array.isArray(points) &&
       Object.entries(points).every(([date, close]) => validDate(date) && Number.isFinite(close) && close > 0)) &&
+    validBySymbol(priceBars, series => validPriceSeries(series, validDate)) &&
     validBySymbol(fundamentals, values => !!values && typeof values === 'object' && !Array.isArray(values) &&
       Object.entries(values).every(([key, value]) => key.length <= 80 && (typeof value === 'string' ? value.length <= 80 : Number.isFinite(value)))) &&
     validBySymbol(financialResults, periods => !!periods && typeof periods === 'object' && !Array.isArray(periods) &&
