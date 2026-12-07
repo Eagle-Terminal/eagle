@@ -1,6 +1,6 @@
-import { useId, useMemo, useState } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ActionMenu } from '../ActionMenu.tsx';
-import { barHasOhlc, MINI_CHART_PERIODS, miniChartRange } from './miniChart.ts';
+import { barHasOhlc, MINI_CHART_PERIODS, miniChartRange, miniChartScale, nearestMiniChartBar } from './miniChart.ts';
 import type { MiniChartSettings } from './miniChart.ts';
 import { miniChartData } from './miniChartPreview.ts';
 import type { MarketData } from './marketData.ts';
@@ -35,6 +35,7 @@ export function MiniChartControls({ data, settings, onSettings }: MiniChartContr
   const [query, setQuery] = useState('');
   const { bars, reference } = useChartRange(data, settings);
   const close = bars.at(-1)?.close;
+  const change = close !== undefined && reference !== undefined ? close - reference : undefined;
   const symbols = useMemo(() => [...new Set([
     ...data.lists.flatMap(list => list.symbols), ...Object.keys(data.companies ?? {}),
     ...Object.keys(data.watchMetrics ?? {}), ...Object.keys(data.priceHistory ?? {}), ...Object.keys(data.priceBars ?? {}),
@@ -52,15 +53,20 @@ export function MiniChartControls({ data, settings, onSettings }: MiniChartContr
     setPicker(undefined);
   }
   return <div className="mini-chart-controls" data-mini-colors={settings.colors}>
-    <button type="button" className="market-compact-button mini-chart-quote" aria-label="Select symbol"
+    <button type="button" className="market-compact-button mini-chart-quote"
+      aria-label={settings.ticker ? 'Change symbol: ' + settings.ticker : 'Select symbol'}
       aria-haspopup="dialog" aria-expanded={picker?.type === 'ticker'} onClick={event => open('ticker', event.currentTarget)}>
       <strong>{settings.ticker ?? 'Select Symbol'}</strong>
-      {close !== undefined && <span>{display(close)}</span>}
-      {close !== undefined && reference !== undefined && <span data-tone={direction(close - reference)}>{changeLabel(close, reference)}</span>}
+      <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg>
+      {close !== undefined && <span className="mini-chart-quote-price">{display(close)}</span>}
+      {change !== undefined && reference !== undefined && <span className="mini-chart-quote-change" data-tone={direction(change)}>
+        <span className="mini-chart-dollar-change">{signed.format(change)}</span>
+        <span>{signed.format(100 * change / reference)}%</span>
+      </span>}
     </button>
     <button type="button" className="market-compact-button mini-chart-period" aria-label={'Time frame: ' + settings.period}
       aria-haspopup="menu" aria-expanded={picker?.type === 'period'} onClick={event => open('period', event.currentTarget)}>
-      {settings.period} <span aria-hidden="true">▾</span>
+      {settings.period} <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg>
     </button>
     {picker && <ActionMenu key={picker.type} anchor={picker.anchor} centerIn={picker.centerIn} alignEnd={picker.type === 'period'}
       label={picker.type === 'ticker' ? 'Select Symbol' : 'Time Frame'}
@@ -102,10 +108,6 @@ export function MiniChartOptions({ settings, onSettings, onClose }: Omit<MiniCha
   </>;
 }
 
-const width = 640;
-const height = 190;
-const inset = 7;
-
 function PricePlot({ bars, reference, previousClose, settings, preview }: {
   bars: PriceBar[];
   reference: number;
@@ -114,41 +116,46 @@ function PricePlot({ bars, reference, previousClose, settings, preview }: {
   preview: boolean;
 }) {
   const clip = useId();
+  const plot = useRef<HTMLDivElement>(null);
+  const [dimensions, setDimensions] = useState({ width: 240, height: 110 });
   const [hover, setHover] = useState<number>();
   const candles = settings.style === 'candlestick';
-  let low = reference;
-  let high = reference;
-  for (const bar of bars) {
-    low = Math.min(low, candles ? bar.low ?? bar.close : bar.close);
-    high = Math.max(high, candles ? bar.high ?? bar.close : bar.close);
-  }
-  const span = (high - low) || Math.max(.02, reference * .01);
-  low -= span * .12;
-  high += span * .12;
-  const x = (index: number) => bars.length === 1 ? width / 2 : inset + (width - inset * 2) * index / (bars.length - 1);
-  const y = (price: number) => inset + (high - price) / (high - low) * (height - inset * 2);
+  useLayoutEffect(() => {
+    const element = plot.current;
+    const Observer = element?.ownerDocument.defaultView?.ResizeObserver;
+    if (!element || !Observer) return;
+    function resize(width: number, height: number) {
+      if (width > 0 && height > 0) setDimensions({ width, height });
+    }
+    resize(element.clientWidth, element.clientHeight);
+    const observer = new Observer(([entry]) => resize(entry.contentRect.width, entry.contentRect.height));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const { width, height } = dimensions;
+  const { xs, y, ticks, candleWidth } = useMemo(() =>
+    miniChartScale(bars, reference, { period: settings.period, style: settings.style }, width, height),
+  [bars, reference, settings.period, settings.style, width, height]);
   const baseline = y(reference);
-  const tickInset = (high - low) * .16;
-  const ticks = [high - tickInset, (high + low) / 2, low + tickInset];
   const baselinePosition = (100 * baseline / height) + '%';
-  const line = candles ? '' : bars.map((bar, i) => (i ? 'L' : 'M') + x(i) + ' ' + y(bar.close)).join(' ');
-  const fill = line + ' L' + x(bars.length - 1) + ' ' + baseline + ' L' + x(0) + ' ' + baseline + ' Z';
+  const scaleTicks = ticks.filter(price => Math.abs(y(price) - baseline) >= 14);
+  const line = candles ? '' : bars.map((bar, i) => (i ? 'L' : 'M') + xs[i] + ' ' + y(bar.close)).join(' ');
+  const fill = line + ' L' + xs[bars.length - 1] + ' ' + baseline + ' L' + xs[0] + ' ' + baseline + ' Z';
   const hovered = hover === undefined ? undefined : bars[hover];
   const hoverDate = hovered && longDate.format(hovered.time) +
     (settings.period === '1D' ? ' · ' + time.format(hovered.time) + ' UTC' : '');
   const previous = hover === undefined ? reference : bars[hover - 1]?.close ?? reference;
-  const bodyWidth = Math.max(.6, Math.min(7, (width - inset * 2) / bars.length * .62));
-  const last = bars.at(-1)!;
+  const hoveredX = hovered && hover !== undefined ? xs[hover] : undefined;
+  const last = bars.at(-1)!
   const axis = settings.period === '1D' ? time : shortDate;
   return <div className="mini-chart" data-mini-colors={settings.colors}>
     <div className="mini-chart-content">
-      <div className="mini-chart-plot" tabIndex={0} aria-label={'Price history for ' + settings.ticker}
+      <div className="mini-chart-plot" ref={plot} tabIndex={0} aria-label={'Price history for ' + settings.ticker}
         onPointerMove={event => {
           const rect = event.currentTarget.getBoundingClientRect();
           if (!rect.width) return;
           const relative = (event.clientX - rect.left) / rect.width * width;
-          const index = Math.round((relative - inset) / (width - inset * 2) * (bars.length - 1));
-          setHover(Math.max(0, Math.min(bars.length - 1, index)));
+          setHover(nearestMiniChartBar(xs, relative));
         }} onPointerLeave={() => setHover(undefined)} onBlur={() => setHover(undefined)}
         onKeyDown={event => {
           if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
@@ -160,10 +167,14 @@ function PricePlot({ bars, reference, previousClose, settings, preview }: {
             <clipPath id={clip + '-up'}><rect width={width} height={baseline} /></clipPath>
             <clipPath id={clip + '-down'}><rect y={baseline} width={width} height={height - baseline} /></clipPath>
             <linearGradient id={clip + '-up-fill'} x1="0" y1="0" x2="0" y2={baseline} gradientUnits="userSpaceOnUse">
-              <stop stopColor="var(--mini-up)" stopOpacity=".38" /><stop offset="1" stopColor="var(--mini-up)" stopOpacity=".05" />
+              <stop stopColor="var(--mini-up)" stopOpacity=".46" /><stop offset="1" stopColor="var(--mini-up)" stopOpacity=".07" />
             </linearGradient>
             <linearGradient id={clip + '-down-fill'} x1="0" y1={baseline} x2="0" y2={height} gradientUnits="userSpaceOnUse">
-              <stop stopColor="var(--mini-down)" stopOpacity=".05" /><stop offset="1" stopColor="var(--mini-down)" stopOpacity=".38" />
+              <stop stopColor="var(--mini-down)" stopOpacity=".07" /><stop offset="1" stopColor="var(--mini-down)" stopOpacity=".46" />
+            </linearGradient>
+            <linearGradient id={clip + '-stroke'} x1="0" y1="0" x2="0" y2={height} gradientUnits="userSpaceOnUse">
+              <stop offset={baselinePosition} stopColor="var(--mini-up)" />
+              <stop offset={baselinePosition} stopColor="var(--mini-down)" />
             </linearGradient>
           </defs>
           {ticks.map(price => <line key={price} className="mini-chart-gridline" x2={width} y1={y(price)} y2={y(price)}
@@ -173,23 +184,24 @@ function PricePlot({ bars, reference, previousClose, settings, preview }: {
             const start = y(bar.open);
             const end = y(bar.close);
             return <g key={bar.time} className="mini-chart-candle" data-tone={bar.close >= bar.open ? 'up' : 'down'}>
-              <line x1={x(index)} x2={x(index)} y1={y(bar.high)} y2={y(bar.low)} vectorEffect="non-scaling-stroke" />
-              <rect x={x(index) - bodyWidth / 2} y={Math.min(start, end)} width={bodyWidth} height={Math.max(1, Math.abs(start - end))} />
+              <line x1={xs[index]} x2={xs[index]} y1={y(bar.high)} y2={y(bar.low)} vectorEffect="non-scaling-stroke" />
+              <rect x={xs[index] - candleWidth / 2} y={Math.min(start, end)} width={candleWidth} height={Math.max(1, Math.abs(start - end))} />
             </g>;
-          }) : bars.length > 1 ? (['up', 'down'] as const).map(tone =>
-            <g key={tone} data-tone={tone} clipPath={'url(#' + clip + '-' + tone + ')'}>
-              <path d={fill} fill={'url(#' + clip + '-' + tone + '-fill)'} />
-              <path className="mini-chart-line" d={line} vectorEffect="non-scaling-stroke" />
-            </g>) : <circle cx={x(0)} cy={y(last.close)} r={2.5} className="mini-chart-point" data-tone={direction(last.close - reference)} />}
+          }) : <>
+            {bars.length > 1 && <>
+              {(['up', 'down'] as const).map(tone =>
+                <path key={tone} d={fill} clipPath={'url(#' + clip + '-' + tone + ')'} fill={'url(#' + clip + '-' + tone + '-fill)'} />)}
+              <path className="mini-chart-line" d={line} stroke={'url(#' + clip + '-stroke)'} vectorEffect="non-scaling-stroke" />
+            </>}
+            <circle cx={xs[bars.length - 1]} cy={y(last.close)} r={2.2}
+              className="mini-chart-point" data-tone={direction(last.close - reference)} />
+          </>}
           <line className="mini-chart-reference" x2={width} y1={baseline} y2={baseline} vectorEffect="non-scaling-stroke" />
-          {hover !== undefined && <line className="mini-chart-crosshair" x1={x(hover)} x2={x(hover)} y2={height} vectorEffect="non-scaling-stroke" />}
+          {hoveredX !== undefined && <line className="mini-chart-crosshair" x1={hoveredX} x2={hoveredX} y2={height} vectorEffect="non-scaling-stroke" />}
         </svg>
-        <span className="mini-chart-reference-label" style={{ top: baselinePosition }}>
-          {previousClose ? 'Prev close ' : ''}{display(reference)}
-        </span>
-        {hover !== undefined && hovered && <span className="mini-chart-active-point" aria-hidden="true"
-          data-tone={direction(hovered.close - reference)} style={{ left: (100 * x(hover) / width) + '%', top: (100 * y(hovered.close) / height) + '%' }} />}
-        {hovered && <div className="mini-chart-readout" data-side={(hover ?? 0) < bars.length / 2 ? 'right' : 'left'}>
+        {hoveredX !== undefined && hovered && <span className="mini-chart-active-point" aria-hidden="true"
+          data-tone={direction(hovered.close - reference)} style={{ left: (100 * hoveredX / width) + '%', top: (100 * y(hovered.close) / height) + '%' }} />}
+        {hovered && hoveredX !== undefined && <div className="mini-chart-readout" data-side={hoveredX < width / 2 ? 'right' : 'left'}>
           <strong>{hoverDate}</strong>
           <div className="mini-chart-ohlc"><span>O {display(hovered.open)}</span><span>H {display(hovered.high)}</span>
             <span>L {display(hovered.low)}</span><span>C {display(hovered.close)}</span></div>
@@ -197,13 +209,19 @@ function PricePlot({ bars, reference, previousClose, settings, preview }: {
         </div>}
       </div>
       <div className="mini-chart-axis" aria-hidden="true">
-        {ticks.map(price => <span key={price} style={{ top: (100 * y(price) / height) + '%' }}>{display(price)}</span>)}
+        {scaleTicks.map(price => <span key={price} style={{ top: (100 * y(price) / height) + '%' }}>{display(price)}</span>)}
+        <div className="mini-chart-reference-label" style={{ top: baselinePosition }} title={previousClose ? 'Previous close' : 'Reference price'}>
+          {previousClose && height >= 54 && <small>Prev close</small>}
+          {display(reference)}
+        </div>
       </div>
     </div>
     <div className="mini-chart-dates">
       <time dateTime={new Date(bars[0].time).toISOString()}>{axis.format(bars[0].time)}</time>
       {preview && <span>Demo data</span>}
       {bars.length > 1 && <time dateTime={new Date(last.time).toISOString()}>{axis.format(last.time)}</time>}
+      {hovered && hoveredX !== undefined && <time className="mini-chart-hover-time" dateTime={new Date(hovered.time).toISOString()}
+        style={{ left: 'clamp(22px, ' + (100 * hoveredX / width) + '%, calc(100% - 22px))' }}>{axis.format(hovered.time)}</time>}
     </div>
   </div>;
 }
