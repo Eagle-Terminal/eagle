@@ -101,6 +101,12 @@ export function RsStyleFields({ settings, change }: { settings: RsSettings; chan
   </div>;
 }
 
+/** Interruptor On/Off do Lab, no lugar da caixa de selecao. */
+export function Switch({ label, on, change }: { label: string; on: boolean; change: (on: boolean) => void }) {
+  return <button type="button" className="chart-switch" role="switch" aria-label={label} aria-checked={on}
+    onClick={() => change(!on)}>{on ? 'On' : 'Off'}</button>;
+}
+
 export function StudySettingField({ field, value, change, before, after }: {
   field: StudyField; value?: string | number | boolean; change: (value: string | number | boolean) => void;
   before?: ReactNode; after?: ReactNode;
@@ -109,9 +115,7 @@ export function StudySettingField({ field, value, change, before, after }: {
   let input;
   switch (field.type) {
     case 'checkbox':
-      // Interruptor On/Off do Lab, no lugar da caixa de selecao.
-      input = <button type="button" className="chart-switch" role="switch" aria-label={field.label}
-        aria-checked={resolved === true} onClick={() => change(resolved !== true)}>{resolved === true ? 'On' : 'Off'}</button>;
+      input = <Switch label={field.label} on={resolved === true} change={change} />;
       break;
     case 'color':
       input = <ColorField label={field.label} value={String(resolved)} change={change} />;

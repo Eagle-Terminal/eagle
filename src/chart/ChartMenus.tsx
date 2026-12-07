@@ -6,7 +6,7 @@ import { Fragment, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { PinIcon } from '../dashboard/MarketFlags.tsx';
 import { ActionMenu } from '../ActionMenu.tsx';
-import { StudySettingField } from './StudyFields.tsx';
+import { StudySettingField, Switch } from './StudyFields.tsx';
 import { ColorField } from './ColorPicker.tsx';
 import { FieldMenu } from './FieldPopover.tsx';
 import { EVENT_KINDS } from './chartAppearance.ts';
@@ -330,9 +330,8 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
           const key = EVENT_KEYS[kind];
           const on = options[key] === true;
           return <span className="chart-field" key={kind}>{kind}
-            <button type="button" className="chart-switch" role="switch" aria-label={kind} aria-checked={on}
-              onClick={() => change(current => ({ ...current, appearance: { ...current.appearance,
-                advanced: { ...current.appearance.advanced, [key]: !on } } }))}>{on ? 'On' : 'Off'}</button></span>;
+            <Switch label={kind} on={on} change={next => change(current => ({ ...current, appearance: {
+              ...current.appearance, advanced: { ...current.appearance.advanced, [key]: next } } }))} /></span>;
         })}
       </FieldMenu></span>
     </label>;

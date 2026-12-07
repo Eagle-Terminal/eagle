@@ -1213,8 +1213,8 @@ describe('grade do dashboard no Eagle', () => {
     let drawer = await settings(first);
     await click(keylessButton('Data Bar', drawer));
     await enterValue(byLabel('Search data points', drawer), 'Volume');
-    const volume = [...drawer.querySelectorAll('label')].find(label => label.textContent?.trim() === 'Volume')!.querySelector('input')!;
-    const dollarVolume = [...drawer.querySelectorAll('label')].find(label => label.textContent?.trim() === 'Dollar volume')!.querySelector('input')!;
+    const volume = byLabel('Volume', drawer);
+    const dollarVolume = byLabel('Dollar volume', drawer);
     await click(volume);
     await click(dollarVolume);
     await key(byLabel('Reorder Dollar volume', drawer), 'ArrowUp');
