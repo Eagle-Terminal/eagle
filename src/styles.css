@@ -2226,3 +2226,60 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 }
 .ai-terminal-quick-prompt > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ai-terminal-quick-prompt > small { color: var(--muted); font-size: 10px; white-space: nowrap; }
+
+.cot-market-picker.market-compact-button {
+  display: inline-flex; align-items: center; gap: 4px; width: auto; height: 17px; max-width: 133px;
+  padding: 0 4px; border-color: transparent; background: transparent; color: var(--gold); font-size: 11px;
+}
+.cot-market-picker > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cot-market-picker[aria-expanded='true'] { border-color: var(--gold); }
+.cot-positioning {
+  --cot-commercial: var(--gold);
+  --cot-noncommercial: var(--market-positive);
+  --cot-nonreportable: var(--muted);
+  display: flex; flex-direction: column; height: 100%; min-height: 220px; min-width: 0; font-size: 11px;
+}
+.cot-positioning [data-group='commercial'] { --cot-series: var(--cot-commercial); }
+.cot-positioning [data-group='noncommercial'] { --cot-series: var(--cot-noncommercial); }
+.cot-positioning [data-group='nonreportable'] { --cot-series: var(--cot-nonreportable); }
+.cot-positioning-meta {
+  display: flex; align-items: baseline; gap: 6px; padding: 6px 8px; color: var(--muted); white-space: nowrap;
+}
+.cot-positioning-meta strong { color: var(--text); font-weight: 600; }
+.cot-positioning-demo { margin-inline-start: auto; font-size: 10px; }
+.cot-positioning-history {
+  display: grid; flex: 1; min-height: 100px; grid-template-columns: 39px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) 18px; padding: 4px 8px 0 0;
+  color: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums;
+}
+.cot-positioning-history svg { width: 100%; height: 100%; cursor: crosshair; }
+.cot-positioning-history svg:focus-visible { outline: 1px solid var(--gold); outline-offset: -1px; }
+.cot-positioning-history :is(line, polyline) { vector-effect: non-scaling-stroke; }
+.cot-positioning-history line { stroke: var(--row-line, #242424); stroke-width: 1; }
+.cot-positioning-history line[data-zero='true'] { stroke: var(--muted); stroke-opacity: .65; }
+.cot-positioning-history .cot-positioning-crosshair { stroke: var(--gold); stroke-dasharray: 3 3; }
+.cot-positioning-history polyline { fill: none; stroke: var(--cot-series); stroke-width: 1.5; stroke-linejoin: round; }
+.cot-positioning-history circle { fill: var(--cot-series); }
+.cot-positioning-axis-y, .cot-positioning-axis-x { position: relative; }
+.cot-positioning-axis-y span { position: absolute; inset-inline-end: 4px; transform: translateY(-50%); }
+.cot-positioning-axis-x { grid-column: 2; }
+.cot-positioning-axis-x span { position: absolute; top: 3px; transform: translateX(-50%); white-space: nowrap; }
+.cot-positioning-axis-x span:first-child:not(:only-child) { transform: none; }
+.cot-positioning-axis-x span:last-child:not(:only-child) { transform: translateX(-100%); }
+.cot-positioning-report { overflow-x: auto; scrollbar-width: thin; }
+.cot-positioning-report table { width: 100%; min-width: 335px; border-spacing: 0; font-variant-numeric: tabular-nums; }
+.cot-positioning-report caption {
+  padding: 4px 8px; border-block: 1px solid var(--row-line, #242424); text-align: left; color: var(--gold);
+}
+.cot-positioning-report caption span { float: right; color: var(--muted); font-size: 10px; }
+.cot-positioning-report :is(th, td) { padding: 3px 6px; border-bottom: 1px solid var(--row-line, #242424); text-align: center; white-space: nowrap; }
+.cot-positioning-report tr > :first-child { text-align: left; }
+.cot-positioning-report thead th { background: var(--panel-header, var(--surface-raised, #111)); color: var(--muted); }
+.cot-positioning-report tbody th { font-weight: 500; }
+.cot-positioning-report tbody th i {
+  display: inline-block; width: 8px; height: 2px; margin-inline-end: 5px;
+  background: var(--cot-series); vertical-align: middle;
+}
+.cot-positioning-report [data-tone='up'] { color: var(--market-positive); }
+.cot-positioning-report [data-tone='down'] { color: var(--market-negative); }
+.cot-positioning-empty { margin: 0; padding: 8px; color: var(--muted); font-size: 11px; }

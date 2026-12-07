@@ -14,6 +14,8 @@ import { MetricsPanel } from './MetricsPanel.tsx';
 import { ChartComparison } from './MarketChart.tsx';
 import { AiTerminal, AiTerminalNewChat } from './AiTerminal.tsx';
 import type { AiTerminalState } from './aiTerminal.ts';
+import { CotMarketPicker, CotPositioning } from './CotPositioning.tsx';
+import { PREVIEW_COT_MARKETS } from './cotPositioningPreview.ts';
 import { MarketBrief } from './MarketBrief.tsx';
 import { AnalystRatings, AnalystRatingsToolbar } from './AnalystRatings.tsx';
 import { defaultAnalystRatings } from './analystRatings.ts';
@@ -111,6 +113,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   const [panels, showPanels] = useOptimistic(dashboard.panels ?? NO_PANELS);
   const market = useMemo(() => dashboard.marketData ? withPreviewData(dashboard.marketData) : PREVIEW_MARKET, [dashboard.marketData]);
   const symbol = market.symbol ?? null;
+  const cotMarkets = market.cotMarkets ?? PREVIEW_COT_MARKETS;
   const updateMarket: UpdateMarket = useCallback((update, options) => apply({
     type: 'update-market-data', folderId: dashboard.folderId, id: dashboard.id, ...options,
     update: current => recordWatchlistHistory(update(withPreviewData(current)), watchLocalDate()),
@@ -281,6 +284,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
           const positionList = panel.kind === 'open-positions' ? panel.openPositions ?? defaultOpenPositions : undefined;
           const setPositionList = (openPositions: OpenPositionsSettings) =>
             save(panels.map(item => item.id === panel.id ? { ...item, openPositions } : item));
+          const cotMarket = panel.kind === 'cot-positioning'
+            ? cotMarkets.find(item => item.id === panel.cotMarketId) ?? cotMarkets[0] : undefined;
           const analystRatings = panel.kind === 'upgrades-downgrades' ? panel.analystRatings ?? defaultAnalystRatings : undefined;
           const setAnalystRatings = (analystRatings: AnalystRatingsSettings) =>
             save(panels.map(item => item.id === panel.id ? { ...item, analystRatings } : item));
@@ -329,6 +334,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 }} /> : economic ? <EconomicCalendarControls events={economicEvents} today={calendarToday}
                   settings={economic} onSettings={setEconomic} /> : positionSize ? <PositionSizeLink data={market}
                   selected={symbol} settings={positionSize} onSettings={setPositionSize} />
+                : cotMarket ? <CotMarketPicker market={cotMarket} markets={cotMarkets}
+                  onSelect={cotMarketId => save(panels.map(item => item.id === panel.id ? { ...item, cotMarketId } : item))} />
                 : analystRatings ? <AnalystRatingsToolbar data={market} settings={analystRatings} onSettings={setAnalystRatings} />
                 : topMovers ? <TopMoversToolbar data={market} settings={topMovers} onSettings={setTopMovers} />
                 : positionList ? <AddOpenPosition initialTicker={symbol ?? undefined} apply={apply} />
@@ -371,6 +378,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                   onSettings={bubbleChart => save(panels.map(item => item.id === panel.id ? { ...item, bubbleChart } : item))} />
                 : panel.kind === 'ai-terminal' ? <AiTerminal data={market} state={aiTerminal} selected={symbol}
                   selectSymbol={selectSymbol} apply={apply} update={updateMarket} />
+                : panel.kind === 'cot-positioning' ? <CotPositioning market={cotMarket} preview={market.cotMarkets === undefined} />
                 : panel.kind === 'market-brief' ? <MarketBrief snapshot={market.marketBrief} />
                 : analystRatings ? <AnalystRatings data={market} settings={analystRatings} onSettings={setAnalystRatings}
                   selected={symbol} selectSymbol={selectSymbol} update={updateMarket} apply={apply} />
