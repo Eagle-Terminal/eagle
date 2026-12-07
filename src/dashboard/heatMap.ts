@@ -70,31 +70,52 @@ export function heatGroups(
   return Array.from(sectors.values(), group => group.sector);
 }
 
-// Split each region by cumulative weight along its longest side.
+// Lay out strips along the shortest side, keeping each strip's rectangles close to square.
 export function heatLayout<T extends Weighted>(items: readonly T[], rect: HeatRect): { item: T; rect: HeatRect }[] {
   const sorted = items.filter(item => Number.isFinite(item.weight) && item.weight > 0).sort((a, b) => b.weight - a.weight);
   if (!sorted.length || rect.width <= 0 || rect.height <= 0) return [];
+  const scale = sorted[0].weight;
+  const normalized = sorted.map(item => item.weight / scale);
+  const areaPerUnit = rect.width * rect.height / normalized.reduce((sum, weight) => sum + weight, 0);
+  if (!Number.isFinite(areaPerUnit) || areaPerUnit <= 0) return [];
+  const areas = normalized.map(weight => weight * areaPerUnit);
   const placed: { item: T; rect: HeatRect }[] = [];
-  function place(start: number, end: number, area: HeatRect, total: number) {
-    if (area.width <= 0 || area.height <= 0 || !Number.isFinite(total) || total <= 0) return;
-    if (end - start === 1) { placed.push({ item: sorted[start], rect: area }); return; }
-    let middle = start + 1;
-    let left = sorted[start].weight;
-    while (middle < end - 1 && left + sorted[middle].weight / 2 < total / 2) {
-      left += sorted[middle++].weight;
+  const remaining = { ...rect };
+  let start = 0;
+  while (start < sorted.length && remaining.width > 0 && remaining.height > 0) {
+    const vertical = remaining.width >= remaining.height;
+    const side = vertical ? remaining.height : remaining.width;
+    const sideSquared = side * side;
+    const largest = areas[start];
+    let sum = largest;
+    let end = start + 1;
+    let worst = Math.max(sideSquared / largest, largest / sideSquared);
+    while (end < areas.length) {
+      const smallest = areas[end];
+      const nextSum = sum + smallest;
+      const nextWorst = Math.max(sideSquared * largest / (nextSum * nextSum), nextSum * nextSum / (sideSquared * smallest));
+      if (nextWorst > worst) break;
+      sum = nextSum;
+      worst = nextWorst;
+      end++;
     }
-    const portion = left / total;
-    const right = total - left;
-    if (area.width >= area.height) {
-      const width = area.width * portion;
-      place(start, middle, { ...area, width }, left);
-      place(middle, end, { ...area, x: area.x + width, width: area.width - width }, right);
-    } else {
-      const height = area.height * portion;
-      place(start, middle, { ...area, height }, left);
-      place(middle, end, { ...area, y: area.y + height, height: area.height - height }, right);
+    const available = vertical ? remaining.width : remaining.height;
+    const thickness = end === sorted.length ? available : Math.min(sum / side, available);
+    if (thickness <= 0) break;
+    let offset = 0;
+    for (let i = start; i < end; i++) {
+      const length = i === end - 1 ? side - offset : Math.min(side - offset, areas[i] / thickness);
+      if (length > 0) placed.push({
+        item: sorted[i],
+        rect: vertical
+          ? { x: remaining.x, y: remaining.y + offset, width: thickness, height: length }
+          : { x: remaining.x + offset, y: remaining.y, width: length, height: thickness },
+      });
+      offset += length;
     }
+    if (vertical) { remaining.x += thickness; remaining.width -= thickness; }
+    else { remaining.y += thickness; remaining.height -= thickness; }
+    start = end;
   }
-  place(0, sorted.length, rect, sorted.reduce((sum, item) => sum + item.weight, 0));
   return placed;
 }

@@ -1533,12 +1533,24 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
   --heat-neutral: color-mix(in srgb, var(--text-strong, #fff) 13%, var(--surface-panel, #080808));
   height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
 }
-.market-tools.heat-map-controls {
-  display: grid; grid-template-columns: minmax(0, 1fr) repeat(2, minmax(0, 1.15fr));
-  flex: none; padding: 3px 4px; white-space: nowrap;
+.grid-panel[data-kind='heat-map'] > .grid-panel-header .panel-header-actions {
+  flex: 1; min-width: 0; margin-left: 2px;
+}
+.market-tools.heat-map-toolbar {
+  width: 100%; min-width: 0; padding: 0; border: 0; gap: 4px; font-size: 11px;
+}
+.heat-map-controls {
+  flex: 1; min-width: 0; display: grid;
+  grid-template-columns: minmax(14px, .85fr) minmax(14px, 1.25fr) minmax(14px, .75fr);
+  align-items: center; gap: 2px;
+}
+.market-tools.heat-map-toolbar .bubble-chart-picker { height: 17px; padding: 0 3px; gap: 3px; background: var(--surface-panel, #080808); }
+.heat-map-toolbar .bubble-chart-marker { display: grid; place-items: center; flex: none; color: var(--gold); }
+.heat-map-toolbar .bubble-chart-marker svg {
+  width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round;
 }
 .heat-map-templates.market-compact-button {
-  width: auto; max-width: 120px; height: 17px; padding-inline: 5px;
+  width: auto; max-width: min(112px, 29%); height: 17px; padding-inline: 4px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--gold); font-size: 11px;
 }
 .heat-map-template-row { display: flex; align-items: center; }
@@ -1546,7 +1558,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .heat-map-template-row button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .heat-map-template-row button[aria-pressed='true'] { color: var(--gold); }
 .heat-map-template-row button:last-child { width: auto; color: var(--gold); }
-.heat-map-plot { flex: 1; min-height: 0; margin: 0 2px 2px; position: relative; overflow: hidden; }
+.heat-map-plot { flex: 1; min-height: 0; position: relative; overflow: hidden; }
 .heat-map-region { position: absolute; overflow: hidden; box-shadow: inset 0 0 0 1px var(--row-line, #242424); }
 .heat-map-sector { background: var(--surface-raised, #111); }
 .heat-map-industry { background: var(--surface-panel, #080808); }
@@ -1561,14 +1573,18 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
   --heat-tone: var(--heat-neutral);
   position: absolute; box-sizing: border-box; display: flex; align-items: center; justify-content: center;
   flex-direction: column; gap: 1px; min-width: 0; padding: 0 2px;
-  border: 1px solid var(--surface-panel, #080808); color: var(--text-strong, #fff);
-  font: 500 10px/1.1 Arial, sans-serif; font-variant-numeric: tabular-nums; overflow: hidden;
+  border: 0; box-shadow: inset 0 0 0 .5px var(--surface-panel, #080808);
+  color: var(--text-strong, #fff); font: 500 10px/1.1 Arial, sans-serif; font-variant-numeric: tabular-nums; overflow: hidden;
+  text-shadow: 0 1px 2px #0005;
 }
-:root:not([data-theme='light']) .heat-map-tile[data-strong='true'] { color: #080808; }
-.heat-map-tile[data-tone='up'] { --heat-tone: var(--market-positive); }
-.heat-map-tile[data-tone='down'] { --heat-tone: var(--market-negative); }
+.heat-map-tile[data-tone='up'] { --heat-tone: color-mix(in srgb, var(--market-positive) 30%, #005a31); }
+.heat-map-tile[data-tone='down'] { --heat-tone: color-mix(in srgb, var(--market-negative) 25%, #871f32); }
+:root[data-theme='light'] .heat-map-tile { text-shadow: none; }
+:root[data-theme='light'] .heat-map-tile[data-tone='up'] { --heat-tone: color-mix(in srgb, var(--market-positive) 65%, #fff); }
+:root[data-theme='light'] .heat-map-tile[data-tone='down'] { --heat-tone: color-mix(in srgb, var(--market-negative) 65%, #fff); }
 .heat-map-tile[data-tone]:is(:hover, :focus-visible, [aria-pressed='true']) { outline: 1px solid var(--gold); outline-offset: -2px; z-index: 1; }
 .heat-map-tile :is(strong, span) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.heat-map-tile span { font-size: .82em; }
 .heat-map-path {
   display: flex; align-items: center; gap: 4px; min-height: 21px; padding: 0 4px; flex: none;
   border-bottom: 1px solid var(--row-line, #242424); color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden;

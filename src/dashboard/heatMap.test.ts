@@ -27,3 +27,15 @@ test('uses an even layout when sizing values are missing from the source', () =>
   const [sector] = heatGroups(['AAA', 'BBB'], { AAA: { PCT_D: 2 } }, undefined, { color: 'PCT_D', size: 'MARKET_CAP' });
   assert.deepEqual(sector.industries[0].tiles.map(tile => [tile.weight, tile.value]), [[1, 2], [1, undefined]]);
 });
+
+test('keeps equally weighted tiles square and out of each other’s space', () => {
+  const boxes = heatLayout(Array.from({ length: 16 }, () => ({ weight: 1 })), { x: 0, y: 0, width: 200, height: 200 });
+  assert.equal(boxes.length, 16);
+  for (const [{ rect }, index] of boxes.map((box, index) => [box, index] as const)) {
+    assert.equal(rect.width, 50);
+    assert.equal(rect.height, 50);
+    assert.ok(boxes.slice(index + 1).every(({ rect: other }) =>
+      rect.x + rect.width <= other.x || other.x + other.width <= rect.x ||
+      rect.y + rect.height <= other.y || other.y + other.height <= rect.y));
+  }
+});

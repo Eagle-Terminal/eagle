@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { ActionMenu } from '../ActionMenu.tsx';
 import type { BubbleSourceGroup } from './bubbleChart.ts';
 import { normalizeSearch, SearchField } from './SearchField.tsx';
@@ -7,7 +8,7 @@ type PickerOption = { key: string; name: string; group?: BubbleSourceGroup };
 
 export function BubbleChartPicker({ label, marker, value, options, groups, onSelect }: {
   label: string;
-  marker: string;
+  marker: ReactNode;
   value: string;
   options: PickerOption[];
   groups?: readonly BubbleSourceGroup[];
