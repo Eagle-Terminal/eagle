@@ -1948,52 +1948,82 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .action-menu:has(> .mover-watchlist-search) { width: 220px; }
 .mover-watchlist-search { padding-block: 4px; background: var(--surface-raised, #111); }
 
+.top-mover-calendar-selects[data-month-arrows='true'] { grid-template-columns: 19px minmax(0, 1fr) 54px 19px; }
+.top-mover-calendar-selects > button { justify-content: center; padding: 0; color: var(--gold); }
+
 .grid-panel[data-kind='upgrades-downgrades'] > .grid-panel-header .panel-header-actions { flex: 0 1 auto; min-width: 0; }
 .analyst-ratings-toolbar { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; }
 .analyst-ratings-toolbar .market-compact-button {
-  display: inline-flex; align-items: center; justify-content: center; gap: 3px; width: auto; height: 17px;
-  padding: 0 4px; border-color: transparent; background: transparent; font-size: 10px; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 4px; width: auto; height: 17px;
+  padding: 0 5px; background: transparent; font-size: 10px; white-space: nowrap;
 }
-.analyst-ratings-toolbar .market-compact-button[aria-expanded='true'], .analyst-ratings-toolbar button span { color: var(--gold); }
-.top-mover-calendar-selects[data-month-arrows='true'] { grid-template-columns: 19px minmax(0, 1fr) 54px 19px; }
-.top-mover-calendar-selects > button { justify-content: center; padding: 0; color: var(--gold); }
-.analyst-ratings { display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; font-size: 11px; }
+.analyst-ratings-toolbar .market-compact-button[aria-expanded='true'] { border-color: var(--gold); color: var(--gold); }
+.analyst-ratings-toolbar .analyst-ratings-filter { justify-content: space-between; min-width: 72px; }
+.analyst-ratings-filter svg { width: 10px; height: 10px; fill: none; stroke: var(--gold); stroke-width: 1.5; }
+
+.analyst-ratings { height: 100%; min-width: 0; min-height: 0; font-size: 11px; container-type: inline-size; }
+.analyst-ratings-scroll { height: 100%; overflow: auto; scrollbar-width: thin; }
+.analyst-ratings-session { position: sticky; inset-inline-start: 0; width: 100cqi; max-width: 100%; }
 .analyst-ratings-summary {
-  flex: none; display: flex; align-items: center; gap: 9px; padding: 5px 7px; overflow-x: auto; scrollbar-width: thin;
-  border-bottom: 1px solid var(--row-line, #242424); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap;
+  display: flex; align-items: center; gap: 8px; padding: 5px 8px; overflow: hidden;
+  border-bottom: 1px solid var(--row-line, #242424); background: var(--surface-raised, #111);
+  color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap;
 }
-.analyst-ratings-summary b { color: var(--text); }
-.analyst-ratings-demo { margin-inline-start: auto; }
+.analyst-ratings-totals { display: flex; align-items: center; gap: 8px; }
+.analyst-ratings-totals b { color: var(--text); font-weight: 600; }
+.analyst-ratings-totals [data-action='Upgrade'] b { color: var(--market-positive); }
+.analyst-ratings-totals [data-action='Downgrade'] b { color: var(--market-negative); }
+.analyst-ratings-demo { margin-inline-start: auto; padding-inline-start: 4px; font-size: 10px; }
+.analyst-ratings-brief {
+  padding: 8px 8px 9px; border-bottom: 1px solid var(--row-line, #242424);
+  background: var(--surface-panel, #080808); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere;
+}
+.analyst-ratings-brief p { margin: 0; }
+.analyst-ratings-brief p + p { margin-block-start: 5px; }
+
+.analyst-ratings table {
+  table-layout: fixed; width: 100%; min-width: 620px; border-spacing: 0; font-variant-numeric: tabular-nums;
+}
+.analyst-ratings col[data-column='symbol'] { width: 15%; }
+.analyst-ratings col[data-column='company'] { width: 21%; }
+.analyst-ratings col[data-column='action'] { width: 12%; }
+.analyst-ratings col[data-column='firm'] { width: 17%; }
+.analyst-ratings col[data-column='ratingTo'] { width: 19%; }
+.analyst-ratings col[data-column='targetTo'] { width: 16%; }
+.analyst-ratings :is(th, td) {
+  height: 24px; padding: 2px 8px; border-bottom: 1px solid var(--row-line, #242424);
+  text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.analyst-ratings thead th {
+  position: sticky; top: 0; z-index: 1; background: var(--panel-header, var(--surface-raised, #111));
+  color: var(--muted); font-weight: 600;
+}
+.analyst-ratings thead th[aria-sort] { color: var(--gold); box-shadow: inset 0 -1px var(--gold); }
+.analyst-ratings thead button, .analyst-rating-ticker {
+  border: 0; padding: 0; background: transparent; color: inherit; font: inherit;
+}
+.analyst-ratings :is(td, th):last-child { text-align: right; }
+.analyst-ratings tbody tr:nth-child(even) { background: var(--surface-panel, #080808); }
+.analyst-ratings tbody tr:is(:hover, :focus-within, [data-selected='true']) { background: var(--gold-dim); }
+.analyst-rating-symbol { display: flex; align-items: center; gap: 4px; }
+.analyst-rating-logo {
+  position: relative; flex: none; display: grid; place-items: center; width: 15px; height: 15px; overflow: hidden;
+  border: 1px solid var(--control-line, #303030); border-radius: 3px; background: var(--surface-raised, #111);
+  color: var(--gold); font-size: 9px; line-height: 1;
+}
+.analyst-rating-logo img {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: var(--surface-raised, #111);
+}
+.analyst-rating-ticker { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.analyst-rating-ticker:hover, .analyst-ratings tr[data-selected='true'] .analyst-rating-ticker { color: var(--gold); }
+.analyst-rating-symbol .market-plus { width: 16px; height: 17px; color: var(--gold); font-weight: 600; line-height: 1; }
+.analyst-rating-symbol .market-plus[aria-expanded='true'] { background: var(--gold-dim); }
 .analyst-rating-badge {
-  display: inline-block; padding: 1px 5px; border-radius: 2px; color: var(--muted);
-  background: color-mix(in srgb, currentColor 14%, transparent); font-size: 10px; font-weight: 600; white-space: nowrap;
+  display: inline-block; padding: 1px 5px; border-radius: 3px; color: var(--muted);
+  background: color-mix(in srgb, currentColor 14%, transparent); font-size: 10px; font-weight: 600;
 }
 .analyst-rating-badge[data-action='Initiate'] { color: var(--gold); }
 .analyst-ratings [data-tone='up'] { color: var(--market-positive); }
 .analyst-ratings [data-tone='down'] { color: var(--market-negative); }
-.analyst-ratings-brief {
-  flex: 0 1 auto; max-height: 39%; min-height: 0; padding: 6px 7px;
-  overflow: auto; scrollbar-width: thin; border-bottom: 1px solid var(--row-line, #242424); line-height: 1.45;
-}
-.analyst-ratings-brief p { margin: 0; }
-.analyst-ratings-brief p + p { margin-block-start: 4px; }
-.analyst-ratings-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; }
-.analyst-ratings table { width: 100%; min-width: 505px; border-spacing: 0; font-variant-numeric: tabular-nums; }
-.analyst-ratings :is(th, td) {
-  height: 22px; padding: 2px 6px; border-bottom: 1px solid var(--row-line, #242424); text-align: left;
-}
-.analyst-ratings thead th {
-  position: sticky; top: 0; z-index: 1; background: var(--panel-header, var(--surface-raised, #111));
-  color: var(--muted); font-weight: 600; white-space: nowrap;
-}
-.analyst-ratings thead th[aria-sort] { color: var(--gold); box-shadow: inset 0 -1px var(--gold); }
-.analyst-ratings thead button { border: 0; padding: 0; background: transparent; color: inherit; font: inherit; }
-.analyst-ratings :is(td, th):last-child { text-align: right; white-space: nowrap; }
-.analyst-ratings tbody tr:nth-child(even) { background: var(--surface-panel, #080808); }
-.analyst-ratings tbody tr:is(:hover, :focus-within, [data-selected='true']) { background: var(--gold-dim); }
-.analyst-ratings tr[data-selected='true'] .top-mover-symbol { color: var(--gold); }
-.analyst-rating-symbol { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
-.analyst-rating-symbol img { width: 13px; height: 13px; object-fit: contain; }
-.analyst-rating-symbol .market-plus { width: 15px; height: 16px; opacity: 0; }
-.analyst-ratings tr:is(:hover, :focus-within) .market-plus { opacity: 1; }
+.analyst-rating-transition > span { color: var(--muted); }
 .analyst-ratings .analyst-ratings-empty { height: 34px; color: var(--muted); text-align: center; }

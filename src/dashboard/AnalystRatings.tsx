@@ -29,10 +29,13 @@ function ratingDate(settings: AnalystRatingsSettings) {
   return { date, today, session };
 }
 
-function priceTarget({ targetFrom, targetTo }: AnalystRating) {
-  if (targetTo === undefined) return targetFrom === undefined ? '—' : formatTarget.format(targetFrom);
-  const previous = targetFrom === undefined ? '—' : formatTarget.format(targetFrom);
-  return previous + ' → ' + formatTarget.format(targetTo);
+const targetLabel = (target: number | undefined) => target === undefined ? '—' : formatTarget.format(target);
+
+function RatingTransition({ before, after }: { before?: string; after: string }) {
+  return <span className="analyst-rating-transition">
+    {before && <><span>{before}</span><span> → </span></>}
+    {after}
+  </span>;
 }
 
 export function AnalystRatingsToolbar({ data, settings, onSettings }: RatingsProps) {
@@ -45,9 +48,9 @@ export function AnalystRatingsToolbar({ data, settings, onSettings }: RatingsPro
   return <div className="analyst-ratings-toolbar">
     <TopMoversDatePicker date={date} today={today} firstDate={firstDate} weekdaysOnly
       onSelect={date => onSettings({ ...settings, date })} />
-    <button type="button" className="market-compact-button" aria-label={'Filter analyst actions: ' + filterLabel} aria-haspopup="menu"
+    <button type="button" className="market-compact-button analyst-ratings-filter" aria-label={'Filter analyst actions: ' + filterLabel} aria-haspopup="menu"
       aria-expanded={!!filterAnchor} onClick={event => setFilterAnchor(filterAnchor ? undefined : event.currentTarget)}>
-      {filterLabel} <span aria-hidden="true">▾</span>
+      {filterLabel}<svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg>
     </button>
     {filterAnchor && <ActionMenu anchor={filterAnchor} alignEnd label="Analyst actions" onClose={() => setFilterAnchor(undefined)}>
       {(['All', ...filters] as const).map(action => <button key={action} type="button" role="menuitemradio"
@@ -81,18 +84,23 @@ export function AnalystRatings({ data, settings, onSettings, selected, selectSym
   }
 
   return <section className="analyst-ratings" aria-label="Upgrades / Downgrades">
-    <div className="analyst-ratings-summary" aria-label="Session totals">
-      {allRows.length > 0 && <strong className="analyst-rating-badge" data-tone={tone}>
-        {tone === 'up' ? 'Positive' : tone === 'down' ? 'Negative' : 'Mixed'}
-      </strong>}
-      {filters.map(action => <span key={action}><b>{counts[action]}</b> {analystActions[action]}</span>)}
-      {!analystRatingDays && <span className="analyst-ratings-demo">Demo data</span>}
-    </div>
-    {!!day?.brief?.length && <div className="analyst-ratings-brief" aria-label="Session brief">
-      {day.brief.map((paragraph, index) => <p key={index}>{paragraph}</p>)}
-    </div>}
     <div className="analyst-ratings-scroll">
+      <div className="analyst-ratings-session">
+        <div className="analyst-ratings-summary" aria-label="Session totals">
+          {allRows.length > 0 && <strong className="analyst-rating-badge" data-tone={tone}>
+            {tone === 'up' ? 'Positive' : tone === 'down' ? 'Negative' : 'Mixed'}
+          </strong>}
+          <div className="analyst-ratings-totals">
+            {filters.map(action => <span key={action} data-action={action}><b>{counts[action]}</b> {analystActions[action]}</span>)}
+          </div>
+          {!analystRatingDays && <span className="analyst-ratings-demo">Demo data</span>}
+        </div>
+        {!!day?.brief?.length && <div className="analyst-ratings-brief" aria-label="Session brief">
+          {day.brief.map((paragraph, index) => <p key={index}>{paragraph}</p>)}
+        </div>}
+      </div>
       <table>
+        <colgroup>{columns.map(column => <col key={column} data-column={column} />)}</colgroup>
         <thead><tr>{columns.map(column => {
           const order = settings.sort?.column === column ? settings.sort.descending ? 'descending' : 'ascending' : undefined;
           return <th key={column} scope="col" aria-sort={order}>
@@ -104,19 +112,29 @@ export function AnalystRatings({ data, settings, onSettings, selected, selectSym
           {rows.map(row => <tr key={row.id} data-selected={selected === row.symbol}
             {...contextMenuHandlers<HTMLTableRowElement>(anchor => setMenu({ id: row.id, symbol: row.symbol, ...anchor }))}>
             <th scope="row"><div className="analyst-rating-symbol">
-              {row.logoUrl && <img src={row.logoUrl} alt="" loading="lazy" referrerPolicy="no-referrer" />}
-              <button type="button" className="top-mover-symbol" onClick={() => selectSymbol(row.symbol)}>{row.symbol}</button>
+              <span className="analyst-rating-logo" aria-hidden="true">
+                {row.symbol.slice(0, 1)}
+                {row.logoUrl && <img src={row.logoUrl} alt="" loading="lazy" referrerPolicy="no-referrer"
+                  onError={event => { event.currentTarget.hidden = true; }} />}
+              </span>
+              <button type="button" className="analyst-rating-ticker" title={row.symbol}
+                onClick={() => selectSymbol(row.symbol)}>{row.symbol}</button>
               {data.flags?.[row.symbol] && <span className="top-mover-flag" data-flag={data.flags[row.symbol]}><FlagIcon /></span>}
               <button type="button" className="market-compact-button market-plus" aria-label={'Actions for ' + row.symbol}
                 aria-haspopup="menu" aria-expanded={menu?.id === row.id}
-                onClick={event => setMenu({ id: row.id, symbol: row.symbol, anchor: event.currentTarget })}>+</button>
+                onClick={event => setMenu(menu?.id === row.id ? undefined : { id: row.id, symbol: row.symbol, anchor: event.currentTarget })}>+</button>
             </div></th>
-            <td>{row.company}</td>
+            <td title={row.company}>{row.company}</td>
             <td><span className="analyst-rating-badge" data-action={row.action}
               data-tone={row.action === 'Upgrade' ? 'up' : row.action === 'Downgrade' ? 'down' : undefined}>{row.action}</span></td>
-            <td>{row.firm}</td>
-            <td>{row.ratingTo ? [row.ratingFrom, row.ratingTo].filter(Boolean).join(' → ') : '—'}</td>
-            <td data-tone={targetDirection(row)}>{priceTarget(row)}</td>
+            <td title={row.firm}>{row.firm}</td>
+            <td title={[row.ratingFrom, row.ratingTo].filter(Boolean).join(' → ') || undefined}>
+              <RatingTransition before={row.ratingTo ? row.ratingFrom : undefined} after={row.ratingTo ?? row.ratingFrom ?? '—'} />
+            </td>
+            <td data-tone={targetDirection(row)}>
+              <RatingTransition before={row.targetTo === undefined ? undefined : targetLabel(row.targetFrom)}
+                after={targetLabel(row.targetTo ?? row.targetFrom)} />
+            </td>
           </tr>)}
           {!rows.length && <tr><td colSpan={columns.length} className="analyst-ratings-empty">
             {allRows.length ? 'No actions match this filter.' : 'No analyst actions for this date.'}
