@@ -8,6 +8,8 @@ const number = (key: string, label: string, initial: number, min: number, max: n
 const lineStyles = ['solid', 'dashed', 'dotted'] as const;
 export const PRICE_SOURCES = ['Close', 'Open', 'High', 'Low', '(H + L) / 2', '(H + L + C) / 3', '(O + H + L + C) / 4'] as const;
 export const BAR_THICKNESS = ['Regular', 'Thin', 'Ultra thin'] as const;
+export const WATERMARK_FIELDS = ['None', 'Sector', 'Industry', 'Type'] as const;
+export const EVENT_KINDS = ['Earnings', 'Dividends', 'Splits', 'Catalysts', 'EPS Due'] as const;
 export const DEFAULT_CHART_TIMEZONE = 'America/New_York';
 const timezoneOptions = [
   'Local', DEFAULT_CHART_TIMEZONE, 'America/Chicago', 'America/Denver', 'America/Los_Angeles', 'America/Toronto',
@@ -117,13 +119,20 @@ export const CHART_APPEARANCE_GROUPS = [
   ]},
   { title: 'Watermark', tab: 'Display', fields: [
     flag('watermark', 'Show watermark', false), flag('watermarkSymbol', 'Show symbol', true),
-    flag('watermarkTimeframe', 'Show timeframe', false), color('watermarkColor', 'Watermark color', '#858585'),
+    flag('watermarkTimeframe', 'Show timeframe', false),
+    flag('watermarkCompanyName', 'Show company name', false), flag('watermarkDescription', 'Show company description', false),
+    select('watermarkField1', 'Field 1', 'None', WATERMARK_FIELDS), select('watermarkField2', 'Field 2', 'None', WATERMARK_FIELDS),
+    color('watermarkColor', 'Watermark color', '#858585'),
     select('watermarkAlign', 'Watermark alignment', 'center', ['left', 'center', 'right']),
     number('watermarkX', 'Watermark X (%)', 50, 0, 100), number('watermarkY', 'Watermark Y (%)', 38, 0, 100),
     number('watermarkSize', 'Watermark size', 26, 10, 72),
   ]},
   { title: 'Indicator legend', tab: 'Display', fields: [
     select('legendLayout', 'Legend layout', 'Side by side', ['Side by side', 'Stacked']),
+  ]},
+  { title: 'Events', tab: 'Display', fields: [
+    flag('eventEarnings', 'Earnings', false), flag('eventDividends', 'Dividends', false), flag('eventSplits', 'Splits', false),
+    flag('eventCatalysts', 'Catalysts', false), flag('eventEpsDue', 'EPS Due', false),
   ]},
   { title: 'OHLC legend', tab: 'Display', fields: [
     flag('dataSymbol', 'Symbol and data source', true), flag('dataTimeframe', 'Timeframe', true), flag('dataDate', 'Date', false),

@@ -27,6 +27,8 @@ import { barsForTimeframe, demoBars, displayChartTime, extendedSessionBands } fr
 import { isIntraday, parseTimeframe, timeframeCount, timeframeInfo } from './timeframes.ts';
 import { engineSeriesType, isBarChart, isCandleChart, priceData } from './priceSeries.ts';
 import { chartCountdown } from './chartCountdown.ts';
+import { eventMarkers, shownEventKinds, watermarkLines } from './chartInfo.ts';
+import type { ChartCompany, ChartEvent } from './chartInfo.ts';
 import { kmaSeries, updateRsSeries } from './studies.ts';
 import type { RsSeries } from './studies.ts';
 import { seriesOverlayHasLayer, technicalDefinition } from './technicalCatalog.ts';
@@ -73,7 +75,7 @@ type ChartSeries = {
   technical: Map<string, { pane: Pane; lines: Map<string, Series>; readout?: StudyReadout }>;
 };
 
-function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: ReturnType<typeof demoBars>, daily: ReturnType<typeof demoBars>, symbol: string, scaleZoom = 1) {
+function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: ReturnType<typeof demoBars>, daily: ReturnType<typeof demoBars>, symbol: string, scaleZoom = 1, company?: ChartCompany, events?: ChartEvent[]) {
   const view = useRef<ChartSeries | null>(null);
   const { appearance, type, indicators, timeframe } = settings;
   const advanced = appearance.advanced;
@@ -156,15 +158,14 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
       indicatorLabels: advanced?.indicatorLabels as IndicatorLabelMode | undefined, allowOverlap: advanced?.allowOverlap === true,
     });
     chart.setWatermark(advanced?.watermark ? {
-      lines: [{ text: [advanced.watermarkSymbol !== false ? (symbol === 'DEMO' ? 'Simulated data' : symbol) : '',
-        advanced.watermarkTimeframe ? timeframe : ''].filter(Boolean).join(' · '), weight: 600, size: Number(advanced.watermarkSize ?? 26) }],
+      lines: watermarkLines(advanced, symbol ?? '', timeframe, company),
       color: String(advanced.watermarkColor ?? '#858585'), alignment: (advanced.watermarkAlign ?? 'center') as 'left' | 'center' | 'right',
       x: Number(advanced.watermarkX ?? 50), y: Number(advanced.watermarkY ?? 38),
     } : null);
     const pane = view.current?.pane;
     pane?.setMode(appearance.scale);
     pane?.setMargins(Number(advanced?.topMargin ?? 14) / 100, Number(advanced?.bottomMargin ?? 10) / 100);
-  }, [chart, appearance.background, appearance.crosshair, appearance.grid, appearance.scale, advanced, symbol, timeframe, scaleZoom]);
+  }, [chart, appearance.background, appearance.crosshair, appearance.grid, appearance.scale, advanced, symbol, timeframe, scaleZoom, company]);
 
   useEffect(() => {
     if (!chart) return;
@@ -394,7 +395,8 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
       current.pane.setSegments([...segments, ...rendered.flatMap(output => output.segments)]);
     };
     refreshProfiles(chart.visibleRange());
-    current.price?.setMarkers(overlays.flatMap(output => output.markers));
+    current.price?.setMarkers([...eventMarkers(bars, timeframe, events, shownEventKinds(advanced)),
+      ...overlays.flatMap(output => output.markers)]);
     const coloring = overlays.flatMap(output => output.barColors ? [output.barColors] : []);
     if (current.price && (coloring.length || current.hasStudyBarColors)) {
       const data = prices.map((item, index) => ({
@@ -534,7 +536,7 @@ function ChartDataLine({ chart, bars, dailyBars, timeframe, appearance, indicato
 }
 
 export default function ChartPanel({ symbol, header, settings, library, update, updateLibrary,
-  panelId, syncGroup, syncSettings, setSync, applyToDashboard, size = 'normal', selectSymbol, searchSymbols }: {
+  panelId, syncGroup, syncSettings, setSync, applyToDashboard, size = 'normal', selectSymbol, searchSymbols, company, events }: {
   symbol: string | null; header: (controls: ChartHeaderControls) => ReactNode;
   settings: ChartSettings; library: ChartLibrary; update: (patch: (current: ChartSettings) => ChartSettings, symbol?: string) => Promise<boolean>; updateLibrary: Update<ChartLibrary>;
   applyToDashboard?: () => void;
@@ -543,6 +545,8 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
   size?: PanelSize;
   selectSymbol?: (symbol: string) => void;
   searchSymbols?: ChartSearchSymbol[];
+  company?: ChartCompany;
+  events?: ChartEvent[];
 }) {
   const scaleZoom = size === 'small' ? 0.85 : size === 'large' ? 1.15 : 1;
   const [chart, setChart] = useState<Chart | null>(null);
@@ -557,7 +561,7 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
   const activeSettings = { ...settings, indicators: activeIndicators };
   const extended = settings.appearance.advanced?.session === 'Extended';
   const bars = useMemo(() => barsForTimeframe(dailyBars, settings.timeframe, extended), [dailyBars, settings.timeframe, extended]);
-  const studySeries = useChartSeries(chart, activeSettings, bars, dailyBars, symbol ?? 'DEMO', scaleZoom);
+  const studySeries = useChartSeries(chart, activeSettings, bars, dailyBars, symbol ?? 'DEMO', scaleZoom, company, events);
   useEffect(() => { setRangeSelection(undefined); }, [bars]);
   useEffect(() => {
     if (!chart || !rangeSelection) return;

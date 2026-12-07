@@ -6,13 +6,14 @@ import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, withDefaultActions } from '../cha
 import { ChartSyncGroup } from '../chart/chartSync.ts';
 import type { ChartLibrary } from '../chart/chartSettings.ts';
 import type { ChartHeaderControls } from '../chart/ChartPanel.tsx';
+import type { ChartCompany } from '../chart/chartInfo.ts';
 import { AddAppsButton } from '../AddAppsButton.tsx';
 import { handleUndoShortcut } from '../useWorkspace.ts';
 import type { ApplyAction } from '../useWorkspace.ts';
 import type { DashboardPanel, LocatedDashboard, PanelSize } from '../workspace.ts';
 import { AppsCatalog } from './AppsCatalog.tsx';
 import { DEFAULT_LINK_COLOR, DEFAULT_MARKET, recordWatchlistHistory, watchLocalDate } from './marketData.ts';
-import type { UpdateMarket, WatchFlag } from './marketData.ts';
+import type { MarketData, UpdateMarket, WatchFlag } from './marketData.ts';
 import { MetricsPanel } from './MetricsPanel.tsx';
 import { ChartComparison } from './MarketChart.tsx';
 import { NotesPanel } from './NotesPanel.tsx';
@@ -81,6 +82,12 @@ export function DashboardGrid({ dashboard, apply, undo, catalogAnchor, onCatalog
     ]);
     return [...tickers].sort().map(ticker => ({ ticker, theme: companies[ticker]?.theme }));
   }, [market.lists, market.watchMetrics, market.companies]);
+  // Empresa do ativo para a marca d'água do gráfico. O Eagle não guarda nome de empresa;
+  // Industry vem do tema e Type da classe do ativo, que são os campos equivalentes aqui.
+  const chartCompany = (data: MarketData, ticker: string | null): ChartCompany | undefined => {
+    const info = ticker ? data.companies?.[ticker] : undefined;
+    return info && { description: info.history, sector: info.sector, industry: info.theme, type: info.assetClass };
+  };
   // Grupos de link por cor: o grupo amarelo (padrão) usa `symbol`; as demais cores usam `linkSymbols`.
   const symbolFor = (color: WatchFlag): string | null =>
     (color === DEFAULT_LINK_COLOR ? market.symbol : market.linkSymbols?.[color]) ?? null;
@@ -258,6 +265,7 @@ export function DashboardGrid({ dashboard, apply, undo, catalogAnchor, onCatalog
             {panel.kind === 'chart' ? <Suspense fallback={<>{header()}<p className="grid-panel-placeholder" role="status">Loading chart…</p></>}>
               <ChartPanel symbol={panelSymbol} header={header} settings={panel.chartSettings ?? DEFAULT_CHART} library={withDefaultActions(chartLibrary)}
                 panelId={panel.id} size={size} selectSymbol={panelSelectSymbol} searchSymbols={chartSymbols} syncGroup={chartSync} syncSettings={dashboard.chartSync}
+                company={chartCompany(market, panelSymbol)}
                 setSync={chartCount > 1 ? (key, enabled) => void apply({ type: 'set-chart-sync', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, key, enabled }) : undefined}
                 applyToDashboard={chartCount > 1 ? () => void apply({ type: 'apply-chart-appearance', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id }) : undefined}
                 update={(update, symbol) => apply({ type: 'update-chart-settings', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, update, symbol })}
