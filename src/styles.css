@@ -1625,44 +1625,21 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
   flex: none; padding: 4px 6px; border-top: 1px solid var(--row-line, #242424); color: var(--muted); background: var(--panel-header, #0b0b0b);
 }
 
-.grid-panel[data-kind='mini-chart'] > .grid-panel-header h2 {
-  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
-}
-.grid-panel[data-kind='mini-chart'] > .grid-panel-header .panel-header-actions {
-  flex: 1; min-width: 0; margin-left: 0; pointer-events: none;
-}
-.mini-chart-controls :is(.mini-chart-quote, .mini-chart-period, .action-menu) { pointer-events: auto; }
+.grid-panel[data-kind='mini-chart'] > .grid-panel-header .panel-header-actions { flex: 1; min-width: 0; margin-left: 2px; }
 [data-mini-colors] { --mini-up: #6899e5; --mini-down: #d783ad; }
 [data-mini-colors='green-red'] { --mini-up: var(--market-positive); --mini-down: var(--market-negative); }
 :root[data-theme='light'] [data-mini-colors='blue-pink'] { --mini-up: #366fc0; --mini-down: #a64c7d; }
-.mini-chart-controls {
-  display: flex; flex: 1; min-width: 0; align-items: center; justify-content: space-between; gap: 4px;
-  container: mini-chart-controls / inline-size;
-}
+.mini-chart-controls { display: flex; flex: 1; min-width: 0; align-items: center; justify-content: space-between; gap: 4px; }
 .mini-chart-controls .market-compact-button {
-  display: inline-flex; align-items: center; gap: 3px; width: auto; height: 17px; padding: 0 5px; font-size: 11px;
+  display: inline-flex; align-items: center; gap: 4px; width: auto; height: 17px; padding: 0 4px; font-size: 10px;
 }
 .mini-chart-controls .mini-chart-quote {
-  min-width: 0; flex: 0 1 auto; gap: 5px; overflow: hidden; white-space: nowrap; text-align: left;
-  border-color: transparent; background: var(--surface-raised, #111); font-variant-numeric: tabular-nums;
+  min-width: 0; flex: 0 1 auto; overflow: hidden; white-space: nowrap; text-align: left;
+  border-color: var(--row-line, #242424); background: var(--surface-raised, #111); font-variant-numeric: tabular-nums;
 }
 .mini-chart-controls .mini-chart-quote:is(:hover, [aria-expanded='true']) { border-color: var(--gold); }
-.mini-chart-controls .mini-chart-period { border-color: transparent; background: transparent; }
-.mini-chart-controls .mini-chart-period[aria-expanded='true'] { color: var(--gold); }
-.mini-chart-controls .market-compact-button svg {
-  flex: none; width: 9px; height: 9px; fill: none; stroke: var(--gold); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round;
-}
-.mini-chart-quote strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-strong, #fff); }
-.mini-chart-quote-price { flex: none; color: var(--text-strong, #fff); }
-.mini-chart-quote .mini-chart-quote-change {
-  display: inline-flex; gap: 4px; flex: none; font-size: 10px;
-}
-@container mini-chart-controls (max-width: 192px) {
-  .mini-chart-dollar-change { display: none; }
-}
-@container mini-chart-controls (max-width: 122px) {
-  .mini-chart-quote .mini-chart-quote-change { display: none; }
-}
+.mini-chart-quote strong, .mini-chart-quote span { flex: none; }
+.mini-chart-controls .mini-chart-period, .mini-chart-quote strong { color: var(--gold); }
 .mini-chart-quote [data-tone='up'], .mini-chart-readout [data-tone='up'] { color: var(--mini-up); }
 .mini-chart-quote [data-tone='down'], .mini-chart-readout [data-tone='down'] { color: var(--mini-down); }
 .action-menu:has(> .mini-chart-search) { width: 252px; }
@@ -1679,9 +1656,8 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .mini-chart-plot svg { display: block; width: 100%; height: 100%; overflow: hidden; }
 .mini-chart-plot [data-tone='up'] { --mini-ink: var(--mini-up); }
 .mini-chart-plot [data-tone='down'] { --mini-ink: var(--mini-down); }
-.mini-chart-gridline { stroke: var(--row-line, #242424); stroke-width: 1; opacity: .7; }
-.mini-chart-line { stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; fill: none; }
-.mini-chart-candle line { stroke: var(--mini-ink); stroke-width: 1; }
+.mini-chart-gridline { stroke: var(--row-line, #242424); stroke-width: 1; }
+.mini-chart-line, .mini-chart-candle line { stroke: var(--mini-ink); stroke-width: 1.15; fill: none; }
 .mini-chart-candle rect, .mini-chart-point { fill: var(--mini-ink, var(--gold)); }
 .mini-chart-reference, .mini-chart-crosshair { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 4 3; }
 .mini-chart-active-point {
@@ -1693,23 +1669,18 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
   position: relative; text-align: right; flex: 0 0 min(8ch, 26%); min-width: 0;
   color: var(--muted); border-inline-start: 1px solid var(--row-line, #242424);
 }
-.mini-chart-axis > span {
+.mini-chart-axis span {
   position: absolute; inset-inline: 2px 4px; translate: 0 -50%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .mini-chart-reference-label {
-  position: absolute; inset-inline: 1px 2px; z-index: 1; translate: 0 -50%;
-  padding: 1px 2px; border-radius: 2px; color: var(--text-strong, #fff); background: var(--surface-raised, #111);
-  font-size: 9px; line-height: 1.1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  position: absolute; left: 3px; z-index: 1; translate: 0 -50%;
+  max-width: calc(100% - 6px); padding: 1px 3px; border: 1px solid var(--row-line, #242424);
+  color: var(--text-strong, #fff); background: var(--surface-raised, #111); font-size: 9px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none;
 }
-.mini-chart-reference-label small { display: block; color: var(--muted); font-size: 8px; }
 .mini-chart-dates {
-  position: relative; display: flex; flex: none; align-items: center; justify-content: space-between; gap: 4px;
-  min-height: 15px; padding: 0 4px; margin-right: min(8ch, 26%); border-top: 1px solid var(--row-line, #242424);
-  color: var(--muted); white-space: nowrap;
-}
-.mini-chart-hover-time {
-  position: absolute; translate: -50% 0; padding: 0 3px; z-index: 1; background: var(--surface-raised, #111);
-  border: 1px solid var(--row-line, #242424); color: var(--text-strong, #fff); pointer-events: none;
+  display: flex; flex: none; align-items: center; justify-content: space-between; gap: 4px;
+  min-height: 15px; padding: 0 4px; border-top: 1px solid var(--row-line, #242424); color: var(--muted); white-space: nowrap;
 }
 .mini-chart-readout {
   position: absolute; top: 4px; z-index: 2; max-width: calc(100% - 8px); padding: 3px 5px;
