@@ -147,11 +147,8 @@ export function StudySettingField({ field, value, change, before, after }: {
         }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} />;
       break;
   }
-  // A unidade sai do rotulo e fica junto do valor, como no Lab. So em numero: num liga/desliga
-  // ou numa lista o que esta entre parenteses faz parte do nome, nao e unidade de nada.
-  const unit = field.type === 'number' ? /\((%|bars|px)\)$/.exec(field.label)?.[1] : undefined;
-  const name = unit ? field.label.replace(/\s*\((%|bars|px)\)$/, '') : field.label;
-  return <label className="chart-field">{name}
-    <span className="chart-field-value">{before}{input}{unit && <span className="chart-field-unit">{unit}</span>}{after}</span>
+  // A unidade fica no proprio nome do campo, nao ao lado do controle.
+  return <label className="chart-field">{field.label}
+    <span className="chart-field-value">{before}{input}{after}</span>
   </label>;
 }
