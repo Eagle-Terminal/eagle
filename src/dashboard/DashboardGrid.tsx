@@ -7,7 +7,7 @@ import { handleUndoShortcut } from '../useWorkspace.ts';
 import type { ApplyAction } from '../useWorkspace.ts';
 import type { DashboardPanel, LocatedDashboard, PanelSize } from '../workspace.ts';
 import { AppsCatalog } from './AppsCatalog.tsx';
-import { recordWatchlistHistory, watchLocalDate, watchSourceKey } from './marketData.ts';
+import { recordWatchlistHistory, UNIVERSE_WATCHLIST_ID, watchLocalDate, watchSourceKey } from './marketData.ts';
 import { PREVIEW_DAILY_BARS, PREVIEW_BREADTH_BARS, PREVIEW_EXTREME_COMPANIES, PREVIEW_MARKET, PREVIEW_STAGE_BARS, PREVIEW_STAGE_COMPANIES, withPreviewData } from './marketPreview.ts';
 import type { UpdateMarket, WatchSource } from './marketData.ts';
 import { MetricsPanel } from './MetricsPanel.tsx';
@@ -156,6 +156,13 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, ca
       x: Math.min(item.x, DEFAULT_GRID.columns - w), y: Math.min(item.y, grid.rows - h) } : item));
   }
 
+  function newAppPanel(app: CatalogApp, rect: Pick<DashboardPanel, 'x' | 'y' | 'w' | 'h'>): DashboardPanel {
+    const panel = { id: crypto.randomUUID(), kind: app.kind, ...rect };
+    if (app.kind !== 'mini-chart') return panel;
+    const ticker = symbol ?? market.lists.find(list => list.id === UNIVERSE_WATCHLIST_ID)?.symbols[0];
+    return { ...panel, miniChart: { ...defaultMiniChart, ticker } };
+  }
+
   function add(app: CatalogApp) {
     if (app.kind === 'separator') {
       const gap = selectableGaps.find(candidate => !panels.some(panel => panel.kind === 'separator' && separatorGap(panel, selectableGaps)?.id === candidate.id))
@@ -172,12 +179,12 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, ca
     }
     if (joined) return;
     const { rect, split } = newPanelPlacement(panels, app.w, app.h, verticalScroll ? { ...DEFAULT_GRID, rows: grid.rows } : DEFAULT_GRID);
-    save(addPanel(panels, { id: crypto.randomUUID(), kind: app.kind, ...rect }, split));
+    save(addPanel(panels, newAppPanel(app, rect), split));
   }
 
   function startCatalogDrag(event: DragEvent<HTMLButtonElement>, app: CatalogApp) {
     if (joined) return;
-    const panel = { id: crypto.randomUUID(), kind: app.kind, x: 0, y: 0, w: app.w, h: app.h };
+    const panel = newAppPanel(app, { x: 0, y: 0, w: app.w, h: app.h });
     event.dataTransfer.setData(GRID_PANEL_DRAG, panel.id);
     event.dataTransfer.effectAllowed = 'copyMove';
     setInsertion(panel);

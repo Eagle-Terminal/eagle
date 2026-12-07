@@ -45,9 +45,10 @@ export function SettingsIcon() {
 
 const menuButtons = 'button:not(:disabled)';
 
-export function ActionMenu({ anchor, point, alignEnd, menuRef, label, onClose, children, dialog = false, maxHeight, pinnedHeader }: Omit<MenuAnchor, 'anchor'> & {
+export function ActionMenu({ anchor, point, alignEnd, centerIn, menuRef, label, onClose, children, dialog = false, maxHeight, pinnedHeader }: Omit<MenuAnchor, 'anchor'> & {
   anchor: HTMLElement;
   alignEnd?: boolean;
+  centerIn?: HTMLElement;
   dialog?: boolean;
   maxHeight?: number;
   pinnedHeader?: ReactNode;
@@ -86,11 +87,14 @@ export function ActionMenu({ anchor, point, alignEnd, menuRef, label, onClose, c
       const above = Math.max(0, topEdge - margin);
       const opensAbove = desiredHeight > below && above > below;
       const available = opensAbove ? above : below;
-      element.style.maxHeight = Math.max(0, Math.min(maxHeight ?? Infinity, available)) / scale + 'px';
+      const availableHeight = centerIn ? view.innerHeight - 2 * margin : available;
+      element.style.maxHeight = Math.max(0, Math.min(maxHeight ?? Infinity, availableHeight)) / scale + 'px';
 
       const { width, height } = element.getBoundingClientRect();
-      const left = point?.x ?? (alignEnd ? anchorRect.right - width : anchorRect.left);
-      const top = opensAbove ? topEdge - height : bottomEdge;
+      const centerRect = centerIn?.getBoundingClientRect();
+      const left = centerRect ? centerRect.left + (centerRect.width - width) / 2 :
+        point?.x ?? (alignEnd ? anchorRect.right - width : anchorRect.left);
+      const top = centerRect ? centerRect.top + (centerRect.height - height) / 2 : opensAbove ? topEdge - height : bottomEdge;
       element.style.left = Math.max(margin, Math.min(left, view.innerWidth - width - margin)) / scale + 'px';
       element.style.top = Math.max(margin, Math.min(top, view.innerHeight - height - margin)) / scale + 'px';
     }
@@ -100,6 +104,7 @@ export function ActionMenu({ anchor, point, alignEnd, menuRef, label, onClose, c
     first.focus({ preventScroll: true });
     const observer = typeof view.ResizeObserver === 'function' ? new view.ResizeObserver(positionMenu) : undefined;
     observer?.observe(element);
+    if (centerIn) observer?.observe(centerIn);
     const mutations = new view.MutationObserver(positionMenu);
     mutations.observe(element, { childList: true, subtree: true, characterData: true });
     return () => {
@@ -107,7 +112,7 @@ export function ActionMenu({ anchor, point, alignEnd, menuRef, label, onClose, c
       mutations.disconnect();
       if (inTopLayer) element.removeAttribute('popover');
     };
-  }, [alignEnd, anchor, dialog, maxHeight, point, ref, view]);
+  }, [alignEnd, anchor, centerIn, dialog, maxHeight, point, ref, view]);
 
   useEffect(() => {
     function onPointerDown(event: PointerEvent) {

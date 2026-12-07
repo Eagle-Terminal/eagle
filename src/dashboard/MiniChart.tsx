@@ -31,7 +31,7 @@ function useChartRange(data: MarketData, settings: MiniChartSettings) {
 }
 
 export function MiniChartControls({ data, settings, onSettings }: MiniChartControlsProps) {
-  const [picker, setPicker] = useState<{ anchor: HTMLButtonElement; type: 'ticker' | 'period' }>();
+  const [picker, setPicker] = useState<{ anchor: HTMLButtonElement; type: 'ticker' | 'period'; centerIn?: HTMLElement }>();
   const [query, setQuery] = useState('');
   const { bars, reference } = useChartRange(data, settings);
   const close = bars.at(-1)?.close;
@@ -44,7 +44,8 @@ export function MiniChartControls({ data, settings, onSettings }: MiniChartContr
     normalizeSearch(ticker + ' ' + (data.companies?.[ticker]?.theme ?? '')).includes(search)) : [];
   function open(type: 'ticker' | 'period', anchor: HTMLButtonElement) {
     setQuery('');
-    setPicker(picker?.type === type ? undefined : { type, anchor });
+    const centerIn = type === 'ticker' ? anchor.closest<HTMLElement>('.grid-panel') ?? undefined : undefined;
+    setPicker(picker?.type === type ? undefined : { type, anchor, centerIn });
   }
   function apply(patch: Partial<MiniChartSettings>) {
     onSettings({ ...settings, ...patch });
@@ -61,11 +62,11 @@ export function MiniChartControls({ data, settings, onSettings }: MiniChartContr
       aria-haspopup="menu" aria-expanded={picker?.type === 'period'} onClick={event => open('period', event.currentTarget)}>
       {settings.period} <span aria-hidden="true">▾</span>
     </button>
-    {picker && <ActionMenu key={picker.type} anchor={picker.anchor} alignEnd={picker.type === 'period'}
+    {picker && <ActionMenu key={picker.type} anchor={picker.anchor} centerIn={picker.centerIn} alignEnd={picker.type === 'period'}
       label={picker.type === 'ticker' ? 'Select Symbol' : 'Time Frame'}
       dialog={picker.type === 'ticker'} onClose={() => setPicker(undefined)} maxHeight={280}
       pinnedHeader={picker.type === 'ticker' && <div className="picker-header mini-chart-search">
-        <SearchField label="Search symbols" placeholder="Search" value={query} onChange={setQuery} />
+        <SearchField label="Search symbol" placeholder="Search symbol" value={query} onChange={setQuery} />
       </div>}>
       {picker.type === 'period' ? MINI_CHART_PERIODS.map(period =>
         <button type="button" key={period} role="menuitemradio" aria-checked={settings.period === period}
@@ -105,9 +106,10 @@ const width = 640;
 const height = 190;
 const inset = 7;
 
-function PricePlot({ bars, reference, settings, preview }: {
+function PricePlot({ bars, reference, previousClose, settings, preview }: {
   bars: PriceBar[];
   reference: number;
+  previousClose?: boolean;
   settings: MiniChartSettings;
   preview: boolean;
 }) {
@@ -126,6 +128,9 @@ function PricePlot({ bars, reference, settings, preview }: {
   const x = (index: number) => bars.length === 1 ? width / 2 : inset + (width - inset * 2) * index / (bars.length - 1);
   const y = (price: number) => inset + (high - price) / (high - low) * (height - inset * 2);
   const baseline = y(reference);
+  const tickInset = (high - low) * .16;
+  const ticks = [high - tickInset, (high + low) / 2, low + tickInset];
+  const baselinePosition = (100 * baseline / height) + '%';
   const line = candles ? '' : bars.map((bar, i) => (i ? 'L' : 'M') + x(i) + ' ' + y(bar.close)).join(' ');
   const fill = line + ' L' + x(bars.length - 1) + ' ' + baseline + ' L' + x(0) + ' ' + baseline + ' Z';
   const hovered = hover === undefined ? undefined : bars[hover];
@@ -154,7 +159,15 @@ function PricePlot({ bars, reference, settings, preview }: {
           <defs>
             <clipPath id={clip + '-up'}><rect width={width} height={baseline} /></clipPath>
             <clipPath id={clip + '-down'}><rect y={baseline} width={width} height={height - baseline} /></clipPath>
+            <linearGradient id={clip + '-up-fill'} x1="0" y1="0" x2="0" y2={baseline} gradientUnits="userSpaceOnUse">
+              <stop stopColor="var(--mini-up)" stopOpacity=".38" /><stop offset="1" stopColor="var(--mini-up)" stopOpacity=".05" />
+            </linearGradient>
+            <linearGradient id={clip + '-down-fill'} x1="0" y1={baseline} x2="0" y2={height} gradientUnits="userSpaceOnUse">
+              <stop stopColor="var(--mini-down)" stopOpacity=".05" /><stop offset="1" stopColor="var(--mini-down)" stopOpacity=".38" />
+            </linearGradient>
           </defs>
+          {ticks.map(price => <line key={price} className="mini-chart-gridline" x2={width} y1={y(price)} y2={y(price)}
+            vectorEffect="non-scaling-stroke" />)}
           {candles ? bars.map((bar, index) => {
             if (!barHasOhlc(bar)) return null;
             const start = y(bar.open);
@@ -165,12 +178,17 @@ function PricePlot({ bars, reference, settings, preview }: {
             </g>;
           }) : bars.length > 1 ? (['up', 'down'] as const).map(tone =>
             <g key={tone} data-tone={tone} clipPath={'url(#' + clip + '-' + tone + ')'}>
-              <path className="mini-chart-area" d={fill} />
+              <path d={fill} fill={'url(#' + clip + '-' + tone + '-fill)'} />
               <path className="mini-chart-line" d={line} vectorEffect="non-scaling-stroke" />
             </g>) : <circle cx={x(0)} cy={y(last.close)} r={2.5} className="mini-chart-point" data-tone={direction(last.close - reference)} />}
           <line className="mini-chart-reference" x2={width} y1={baseline} y2={baseline} vectorEffect="non-scaling-stroke" />
           {hover !== undefined && <line className="mini-chart-crosshair" x1={x(hover)} x2={x(hover)} y2={height} vectorEffect="non-scaling-stroke" />}
         </svg>
+        <span className="mini-chart-reference-label" style={{ top: baselinePosition }}>
+          {previousClose ? 'Prev close ' : ''}{display(reference)}
+        </span>
+        {hover !== undefined && hovered && <span className="mini-chart-active-point" aria-hidden="true"
+          data-tone={direction(hovered.close - reference)} style={{ left: (100 * x(hover) / width) + '%', top: (100 * y(hovered.close) / height) + '%' }} />}
         {hovered && <div className="mini-chart-readout" data-side={(hover ?? 0) < bars.length / 2 ? 'right' : 'left'}>
           <strong>{hoverDate}</strong>
           <div className="mini-chart-ohlc"><span>O {display(hovered.open)}</span><span>H {display(hovered.high)}</span>
@@ -179,9 +197,7 @@ function PricePlot({ bars, reference, settings, preview }: {
         </div>}
       </div>
       <div className="mini-chart-axis" aria-hidden="true">
-        <span>{display(high)}</span>
-        <span className="mini-chart-reference-label" style={{ top: (100 * baseline / height) + '%' }}>{display(reference)}</span>
-        <span>{display(low)}</span>
+        {ticks.map(price => <span key={price} style={{ top: (100 * y(price) / height) + '%' }}>{display(price)}</span>)}
       </div>
     </div>
     <div className="mini-chart-dates">
@@ -193,12 +209,12 @@ function PricePlot({ bars, reference, settings, preview }: {
 }
 
 export function MiniChart({ data, settings }: MiniChartProps) {
-  const { bars, reference, preview } = useChartRange(data, settings);
+  const { bars, reference, previousClose, preview } = useChartRange(data, settings);
   if (!settings.ticker) return <p className="grid-panel-placeholder">Select a symbol.</p>;
   if (!bars.length || reference === undefined) return <p className="grid-panel-placeholder">No price history for this time frame.</p>;
   if (settings.style === 'candlestick' && !bars.some(barHasOhlc)) {
     return <p className="grid-panel-placeholder">Candlestick data is unavailable for this time frame.</p>;
   }
   return <PricePlot key={settings.ticker + ':' + settings.period + ':' + settings.style} bars={bars} reference={reference}
-    settings={settings} preview={preview} />;
+    previousClose={previousClose} settings={settings} preview={preview} />;
 }

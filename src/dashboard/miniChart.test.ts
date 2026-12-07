@@ -13,8 +13,10 @@ test('uses the previous session close and keeps overnight prints assigned to the
   ];
   const range = miniChartRange({ daily, intraday }, '1D');
   assert.equal(range.reference, 100);
+  assert.equal(range.previousClose, true);
   assert.deepEqual(range.bars.map(item => item.close), [103, 108]);
   assert.deepEqual(miniChartRange({ daily }, '1D').bars, []);
+  assert.equal(miniChartRange({ intraday: [intraday[1]] }, '1D').previousClose, false);
 });
 
 test('applies trading-session and calendar lookbacks without stretching available history', () => {

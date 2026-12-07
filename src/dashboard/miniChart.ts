@@ -20,7 +20,9 @@ export function validMiniChart(settings: MiniChartSettings) {
 const sessionDate = (bar: PriceBar) => bar.session ?? new Date(bar.time).toISOString().slice(0, 10);
 const monthCount = { '1M': 1, '6M': 6, '1Y': 12, '5Y': 60 } as const;
 
-export function miniChartRange(series: PriceSeries, period: MiniChartPeriod) {
+type MiniChartRange = { bars: PriceBar[]; reference?: number; previousClose?: boolean };
+
+export function miniChartRange(series: PriceSeries, period: MiniChartPeriod): MiniChartRange {
   const daily = [...(series.daily ?? [])].sort((a, b) => a.time - b.time);
   if (period === '1D') {
     const intraday = [...(series.intraday ?? [])].sort((a, b) => a.time - b.time);
@@ -29,7 +31,7 @@ export function miniChartRange(series: PriceSeries, period: MiniChartPeriod) {
     const session = sessionDate(latest);
     const bars = intraday.filter(bar => sessionDate(bar) === session);
     const previous = daily.findLast(bar => sessionDate(bar) < session) ?? intraday.findLast(bar => sessionDate(bar) < session);
-    return { bars, reference: previous?.close ?? bars[0]?.open ?? bars[0]?.close };
+    return { bars, reference: previous?.close ?? bars[0]?.open ?? bars[0]?.close, previousClose: !!previous };
   }
 
   const latest = daily.at(-1);
