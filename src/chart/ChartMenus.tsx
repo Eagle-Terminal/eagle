@@ -19,7 +19,6 @@ import { DEFAULT_APPEARANCE, INDICATORS, indicatorLabel } from './chartSettings.
 import type { Appearance, ChartLibrary, ChartSettings, ChartTemplate, ChartTemplateOptions } from './chartSettings.ts';
 import { ChartTemplates } from './ChartTemplates.tsx';
 import { technicalDefinition } from './technicalCatalog.ts';
-import { isBarChart, isCandleChart } from './priceSeries.ts';
 import { TOOLS, TOOL_IDS } from './engine/index.ts';
 import type { ToolId } from './engine/index.ts';
 import { DRAWING_ICONS } from './chartIcons.tsx';

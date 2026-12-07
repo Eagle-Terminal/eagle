@@ -8,7 +8,7 @@ const PICKER_HEIGHT = 262;
  * Seletor de cor do Lab: grade de 10 × 8 da paleta Material, "+" para uma cor propria,
  * Opacity com controle deslizante e o campo hexadecimal `#RRGGBB` ou `#RRGGBBAA` (Enter aplica).
  */
-export const MATERIAL: readonly (readonly string[])[] = [
+const MATERIAL: readonly (readonly string[])[] = [
   ['#FFFFFF', '#E0E0E0', '#BDBDBD', '#9E9E9E', '#757575', '#616161', '#424242', '#303030', '#212121', '#000000'],
   ['#FFCDD2', '#EF9A9A', '#E57373', '#EF5350', '#F44336', '#E53935', '#D32F2F', '#C62828', '#B71C1C', '#880E4F'],
   ['#FFE0B2', '#FFCC80', '#FFB74D', '#FFA726', '#FF9800', '#FB8C00', '#F57C00', '#EF6C00', '#E65100', '#BF360C'],
@@ -20,21 +20,21 @@ export const MATERIAL: readonly (readonly string[])[] = [
 ];
 
 /** "#RRGGBB" ou "#RRGGBBAA" → [rgb, alfa 0–100]. */
-export function splitColor(value: string): [string, number] {
+function splitColor(value: string): [string, number] {
   const match = /^#([\da-f]{6})([\da-f]{2})?$/i.exec(value.trim());
   if (!match) return ['#000000', 100];
   return ['#' + match[1].toUpperCase(), match[2] ? Math.round(parseInt(match[2], 16) / 255 * 100) : 100];
 }
 
 /** Junta cor e opacidade; a 100% devolve `#RRGGBB`, que é o formato que o resto do gráfico já usa. */
-export function joinColor(rgb: string, opacity: number): string {
+function joinColor(rgb: string, opacity: number): string {
   const clamped = Math.max(0, Math.min(100, Math.round(opacity)));
   const hex = rgb.slice(0, 7).toUpperCase();
   return clamped === 100 ? hex : hex + Math.round(clamped / 100 * 255).toString(16).padStart(2, '0').toUpperCase();
 }
 
 /** Fundo xadrez atrás da cor, para a opacidade aparecer no botão. */
-export const colorPreview = (value: string) => ({
+const colorPreview = (value: string) => ({
   backgroundImage: `linear-gradient(${value},${value}),conic-gradient(#4a4a4a 25%,#8d8d8d 0 50%,#4a4a4a 0 75%,#8d8d8d 0)`,
   backgroundSize: '100% 100%,8px 8px',
 });
