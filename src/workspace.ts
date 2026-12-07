@@ -16,6 +16,8 @@ import type { WidgetPreferences } from './dashboard/widgetPreferences.ts';
 import type { MarketData, WatchFlag, WatchSource } from './dashboard/marketData.ts';
 import { DEFAULT_GRID } from './dashboard/engine/core.ts';
 import { joinedDividers, resizeJoinedDivider } from './dashboard/engine/joinedDividers.ts';
+import { validOpenPosition, validOpenPositionsSettings } from './dashboard/openPositions.ts';
+import type { OpenPosition, OpenPositionDraft, OpenPositionsSettings } from './dashboard/openPositions.ts';
 import { validIndustryRanks } from './dashboard/industryRanks.ts';
 import type { IndustryRanksSettings } from './dashboard/industryRanks.ts';
 import { validMiniChart } from './dashboard/miniChart.ts';
@@ -82,7 +84,7 @@ export type TopbarDivider = DashboardDivider | (typeof BRAND_DIVIDER & { shape?:
 /** Painel da grade de um dashboard, em células. `kind` aponta para um app do catálogo de Add Apps. */
 export const PANEL_SIZES = ['small', 'normal', 'large'] as const;
 export type PanelSize = typeof PANEL_SIZES[number];
-export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; overlay?: true; separatorOrientation?: SeparatorOrientation; separatorBetween?: string; title?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; large?: true; bubbleChart?: BubbleChartSettings; heatMap?: HeatMapSettings; performanceChart?: PerformanceSettings; miniChart?: MiniChartSettings; industryRanks?: IndustryRanksSettings; newHighsLows?: NewHighsLowsSettings; stageAnalysis?: StageAnalysisSettings; themeTracker?: ThemeTrackerSettings; earningsCalendar?: EarningsSettings; economicCalendar?: EconomicSettings; positionSize?: PositionSizeSettings; reportSources?: WatchSource[] };
+export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; overlay?: true; separatorOrientation?: SeparatorOrientation; separatorBetween?: string; title?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; large?: true; bubbleChart?: BubbleChartSettings; heatMap?: HeatMapSettings; performanceChart?: PerformanceSettings; miniChart?: MiniChartSettings; industryRanks?: IndustryRanksSettings; openPositions?: OpenPositionsSettings; newHighsLows?: NewHighsLowsSettings; stageAnalysis?: StageAnalysisSettings; themeTracker?: ThemeTrackerSettings; earningsCalendar?: EarningsSettings; economicCalendar?: EconomicSettings; positionSize?: PositionSizeSettings; reportSources?: WatchSource[] };
 export type Dashboard = {
   id: string;
   name: string;
@@ -115,6 +117,7 @@ export type Workspace = {
   appearance?: Appearance;
   profile?: Profile;
   supportHistory?: SupportHistory;
+  openPositions?: OpenPosition[];
   assetAlerts?: AssetAlert[];
   assetAlertTriggers?: AssetAlertTrigger[];
   brandDivider?: boolean;
@@ -134,6 +137,9 @@ export type Action =
   | { type: 'set-dashboard-themes'; ids: string[]; theme?: Theme }
   | { type: 'set-dashboard-ticker'; id: string; folderId: string | null; changes: Partial<TickerSettings> }
   | { type: 'copy-dashboard'; id: string; folderId: string | null; destinationId: string | null; copyId: string }
+  | { type: 'add-open-position'; position: OpenPosition }
+  | { type: 'edit-open-position'; id: string; changes: Partial<OpenPositionDraft> }
+  | { type: 'remove-open-position'; id: string }
   | { type: 'add-asset-alert'; alert: AssetAlert }
   | { type: 'edit-asset-alert'; id: string; changes: AssetAlertDraft }
   | { type: 'set-asset-alert-enabled'; id: string; enabled: boolean }
@@ -325,6 +331,7 @@ function validPanels(panels: DashboardPanel[]) {
       : panel.overlay === undefined && panel.separatorOrientation === undefined && panel.separatorBetween === undefined) &&
       (panel.size === undefined || PANEL_SIZES.includes(panel.size)) &&
       (panel.watchlistSidebarSize === undefined || panel.kind === 'watchlist' && PANEL_SIZES.includes(panel.watchlistSidebarSize)) &&
+      (panel.openPositions === undefined || panel.kind === 'open-positions' && validOpenPositionsSettings(panel.openPositions)) &&
       (panel.industryRanks === undefined || panel.kind === 'industry-ranks' && validIndustryRanks(panel.industryRanks)) &&
       (panel.miniChart === undefined || panel.kind === 'mini-chart' && validMiniChart(panel.miniChart)) &&
       (panel.performanceChart === undefined || panel.kind === 'performance-chart' && validPerformanceChart(panel.performanceChart)) &&
@@ -436,6 +443,20 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       const history = state.supportHistory?.[channel] ?? [];
       if (history.some(item => item.id === message.id)) return state;
       return { ...state, supportHistory: { ...state.supportHistory, [channel]: [...history, message] } };
+    }
+    case 'add-open-position': {
+      const positions = state.openPositions ?? [];
+      if (!validOpenPosition(action.position) || positions.some(position => position.id === action.position.id)) return state;
+      return { ...state, openPositions: [...positions, action.position] };
+    }
+    case 'edit-open-position':
+    case 'remove-open-position': {
+      const positions = state.openPositions ?? [];
+      const current = positions.find(position => position.id === action.id);
+      if (!current) return state;
+      if (action.type === 'remove-open-position') return { ...state, openPositions: positions.filter(position => position !== current) };
+      const next = { ...current, ...action.changes };
+      return validOpenPosition(next) ? { ...state, openPositions: positions.map(position => position === current ? next : position) } : state;
     }
     case 'add-asset-alert': {
       const alerts = state.assetAlerts ?? [];
@@ -887,6 +908,8 @@ export function parseWorkspace(value: string): Workspace | null {
     for (const folder of state.folders) {
       if (!validIdentity(folder) || !validDashboards(folder.dashboards)) return null;
     }
+    if (state.openPositions !== undefined && (!Array.isArray(state.openPositions) || !state.openPositions.every(validOpenPosition) ||
+      new Set(state.openPositions.map(position => position.id)).size !== state.openPositions.length)) return null;
     if (state.assetAlerts !== undefined && (!Array.isArray(state.assetAlerts) || !state.assetAlerts.every(validAssetAlert) ||
       new Set(state.assetAlerts.map(alert => alert.id)).size !== state.assetAlerts.length)) return null;
     if (state.assetAlertTriggers !== undefined && (!Array.isArray(state.assetAlertTriggers) ||

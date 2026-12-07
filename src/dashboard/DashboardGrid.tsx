@@ -12,6 +12,9 @@ import { PREVIEW_DAILY_BARS, PREVIEW_BREADTH_BARS, PREVIEW_EXTREME_COMPANIES, PR
 import type { UpdateMarket, WatchSource } from './marketData.ts';
 import { MetricsPanel } from './MetricsPanel.tsx';
 import { ChartComparison } from './MarketChart.tsx';
+import { AddOpenPosition, OpenPositionColumns, OpenPositions } from './OpenPositions.tsx';
+import { defaultOpenPositions } from './openPositions.ts';
+import type { OpenPosition, OpenPositionsSettings } from './openPositions.ts';
 import { IndustryRanks, IndustryRanksToolbar } from './IndustryRanks.tsx';
 import { defaultIndustryRanks } from './industryRanks.ts';
 import type { IndustryRanksSettings } from './industryRanks.ts';
@@ -77,10 +80,11 @@ const EDGE_LABELS: Record<ResizeEdge, string> = {
 };
 
 /** Grade de painéis e catálogo de Add Apps. */
-export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings }: {
+export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, openPositions, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings }: {
   dashboard: LocatedDashboard;
   alerts?: AssetAlert[];
   alertHistory?: AssetAlertTrigger[];
+  openPositions?: OpenPosition[];
   apply: ApplyAction;
   undo?: () => Promise<boolean>;
   catalogAnchor: HTMLElement | null;
@@ -264,6 +268,9 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, ca
           const industryRanks = panel.kind === 'industry-ranks' ? panel.industryRanks ?? defaultIndustryRanks : undefined;
           const setIndustryRanks = (industryRanks: IndustryRanksSettings) =>
             save(panels.map(item => item.id === panel.id ? { ...item, industryRanks } : item));
+          const positionList = panel.kind === 'open-positions' ? panel.openPositions ?? defaultOpenPositions : undefined;
+          const setPositionList = (openPositions: OpenPositionsSettings) =>
+            save(panels.map(item => item.id === panel.id ? { ...item, openPositions } : item));
           const reports = panel.kind === 'reports';
           const reportSourceKeys = panel.reportSources && new Set(panel.reportSources.map(watchSourceKey));
           const selectedReports = reportSourceKeys ? reportOptions.filter(source => reportSourceKeys.has(watchSourceKey(source))) : [];
@@ -305,6 +312,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, ca
                 }} /> : economic ? <EconomicCalendarControls events={economicEvents} today={calendarToday}
                   settings={economic} onSettings={setEconomic} /> : positionSize ? <PositionSizeLink data={market}
                   selected={symbol} settings={positionSize} onSettings={setPositionSize} />
+                : positionList ? <AddOpenPosition initialTicker={symbol ?? undefined} apply={apply} />
                 : industryRanks ? <IndustryRanksToolbar data={market} settings={industryRanks} onSettings={setIndustryRanks} />
                 : miniChart ? <MiniChartControls data={market} settings={miniChart} onSettings={setMiniChart} />
                 : panel.kind === 'performance-chart' ? <PerformanceChartToolbar data={market}
@@ -322,6 +330,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, ca
                   <option value="list">List</option><option value="chart">Chart</option>
                 </select>
               </label> : marketStage ? <StageDisplaySettings settings={marketStage} onSettings={setMarketStage} />
+                : positionList ? <OpenPositionColumns settings={positionList} onSettings={setPositionList} />
                 : themeTracker ? <ThemeTrackerSettingsPanel data={market} settings={themeTracker} onSettings={setThemeTracker} update={updateMarket} />
                 : watchlist ? <><button type="button" role="menuitem" tabIndex={-1} onClick={() => {
                 void updateMarket(current => ({ ...current, treeOnRight: !current.treeOnRight }));
@@ -341,6 +350,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, ca
                 : panel.kind === 'watchlist' ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={market} symbol={symbol} selectSymbol={selectSymbol} update={updateMarket} />
                 : panel.kind === 'bubble-chart' ? <BubbleChart data={market} symbol={symbol} selectSymbol={selectSymbol} settings={panel.bubbleChart}
                   onSettings={bubbleChart => save(panels.map(item => item.id === panel.id ? { ...item, bubbleChart } : item))} />
+                : positionList ? <OpenPositions positions={openPositions} selected={symbol} selectSymbol={selectSymbol}
+                  apply={apply} settings={positionList} onSettings={setPositionList} />
                 : industryRanks ? <IndustryRanks key={industryRanks.level} data={market} settings={industryRanks}
                   onSettings={setIndustryRanks} selected={symbol} selectSymbol={selectSymbol} update={updateMarket} />
                 : miniChart ? <MiniChart data={market} settings={miniChart} />
