@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { defaultPositionSize, positionSizeResult, resolvePositionSizePair, validPositionSize } from './positionSize.ts';
+import { defaultPositionSize, positionSizeInputs, positionSizeResult, resolvePositionSizePair, validPositionSize } from './positionSize.ts';
 import type { PositionSizeSettings } from './positionSize.ts';
 
 const settings: PositionSizeSettings = {
@@ -40,4 +40,12 @@ it('keeps an empty form saveable and prevents calculations with an invalid stop 
   assert.equal(positionSizeResult(defaultPositionSize).result, undefined);
   assert.equal(positionSizeResult({ ...settings, stop: { amount: settings.entry, unit: 'dollars' } }).result, undefined);
   assert.equal(positionSizeResult({ ...settings, target: { amount: '220', unit: 'dollars' } }).result, undefined);
+});
+
+it('follows the selected dashboard quote only while linked and keeps manual inputs independent', () => {
+  const manual = { ...settings, symbol: 'ORBX' };
+  const quotes = { ORBX: { PRICE: 227.54 }, NRTX: { PRICE: 72.5 } };
+  assert.deepEqual(positionSizeInputs(manual, 'NRTX', quotes), { symbol: 'ORBX', ticker: 'ORBX', quote: '227.54', entry: '227.54' });
+  assert.deepEqual(positionSizeInputs({ ...manual, linked: true }, 'NRTX', quotes), { symbol: 'NRTX', ticker: 'NRTX', quote: '72.5', entry: '72.5' });
+  assert.equal(positionSizeInputs({ ...manual, linked: true }, 'MISSING', quotes).entry, '');
 });

@@ -7,6 +7,7 @@ export type PositionSizeSettings = {
   stop: PositionSizePair;
   entry: string;
   symbol?: string;
+  linked?: boolean;
   calculated?: true;
 };
 
@@ -21,7 +22,17 @@ const validPair = (pair: PositionSizePair) => !!pair && input(pair.amount) && (p
 export function validPositionSize(settings: PositionSizeSettings) {
   return !!settings && input(settings.account) && input(settings.entry) &&
     validPair(settings.risk) && validPair(settings.limit) && validPair(settings.stop) && validPair(settings.target) &&
-    (settings.symbol === undefined || input(settings.symbol)) && (settings.calculated === undefined || settings.calculated === true);
+    (settings.symbol === undefined || input(settings.symbol)) &&
+    (settings.linked === undefined || typeof settings.linked === 'boolean') &&
+    (settings.calculated === undefined || settings.calculated === true);
+}
+
+export function positionSizeInputs(settings: PositionSizeSettings, selected: string | null, quotes?: Record<string, Record<string, number>>) {
+  const symbol = settings.linked ? selected ?? '' : settings.symbol ?? selected ?? '';
+  const ticker = symbol.trim().toUpperCase();
+  const price = quotes?.[ticker]?.PRICE;
+  const quote = price !== undefined && Number.isFinite(price) && price > 0 ? String(price) : '';
+  return { symbol, ticker, quote, entry: settings.linked ? quote : settings.entry };
 }
 
 function number(value: string) {

@@ -1313,7 +1313,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 
 .position-size-scroll { height: 100%; overflow: auto; scrollbar-width: thin; }
 .position-size-calculator {
-  display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  display: grid; grid-template-columns: minmax(275px, 3fr) minmax(135px, 2fr);
   min-width: 430px; min-height: 100%;
   font: 11px/1.2 Inter, Arial, sans-serif; font-variant-numeric: tabular-nums;
 }
@@ -1331,7 +1331,17 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 }
 .position-size-input input::-webkit-inner-spin-button, .position-size-input input::-webkit-outer-spin-button { appearance: none; }
 .position-size-quote, .position-size-actions { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.position-size-entry { grid-template-columns: minmax(60px, 1fr) minmax(0, 3.2fr); }
+.position-size-quote > .position-size-input { flex: 0 1 36%; min-width: 48px; }
 .position-size-quote > .market-search { flex: 1; min-width: 0; }
+.position-size-quote .search-row { padding: 0; border: 0; }
+.position-size-quote .search-row input { height: 22px; border-color: var(--control-line, #303030); background: var(--surface-panel, #090909); }
+.position-size-quote .search-row input:focus { border-color: var(--gold); }
+.position-size-link.market-compact-button {
+  display: grid; place-items: center; width: 20px; height: 18px; border-color: transparent; background: transparent; color: var(--muted);
+}
+.position-size-link.market-compact-button[aria-pressed='true'] { color: var(--gold); background: var(--surface-raised, #161616); }
+.position-size-link svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
 .position-size-form button.market-compact-button { width: auto; padding: 0 6px; white-space: nowrap; color: var(--gold); }
 .position-size-actions { flex-wrap: wrap; }
 .position-size-actions small { color: var(--muted); line-height: 1.25; }

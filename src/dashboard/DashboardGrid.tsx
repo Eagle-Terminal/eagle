@@ -15,8 +15,9 @@ import { ChartComparison } from './MarketChart.tsx';
 import { BubbleChart } from './BubbleChart.tsx';
 import { MarketBreadth } from './MarketBreadth.tsx';
 import { EarningsCalendar } from './EarningsCalendar.tsx';
-import { PositionSizeCalculator } from './PositionSizeCalculator.tsx';
+import { PositionSizeCalculator, PositionSizeLink } from './PositionSizeCalculator.tsx';
 import { defaultPositionSize } from './positionSize.ts';
+import type { PositionSizeSettings } from './positionSize.ts';
 import { AlertsPanel } from './AlertsPanel.tsx';
 import type { AssetAlert, AssetAlertTrigger } from './assetAlerts.ts';
 import { EconomicCalendar, EconomicCalendarControls } from './EconomicCalendar.tsx';
@@ -229,6 +230,9 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, ca
           const economic = panel.kind === 'economic-calendar' ? panel.economicCalendar ?? defaultEconomicSettings : undefined;
           const setEconomic = (economicCalendar: EconomicSettings) =>
             save(panels.map(item => item.id === panel.id ? { ...item, economicCalendar } : item));
+          const positionSize = panel.kind === 'position-size-calculator' ? panel.positionSize ?? defaultPositionSize : undefined;
+          const setPositionSize = (positionSize: PositionSizeSettings) =>
+            save(panels.map(item => item.id === panel.id ? { ...item, positionSize } : item));
           const sidebarSize = panel.watchlistSidebarSize ?? size;
           const setWatchlistSize = (part: 'table' | 'sidebar', size: PanelSize) => void apply({
             type: 'set-watchlist-size', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, part, size,
@@ -257,7 +261,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, ca
                 : themeTracker ? <ThemeTrackerPeriods period={themeTracker.period} onPeriod={period => {
                   if (period !== themeTracker.period) setThemeTracker({ ...themeTracker, period });
                 }} /> : economic ? <EconomicCalendarControls events={economicEvents} today={calendarToday}
-                  settings={economic} onSettings={setEconomic} /> : undefined}
+                  settings={economic} onSettings={setEconomic} /> : positionSize ? <PositionSizeLink data={market}
+                  selected={symbol} settings={positionSize} onSettings={setPositionSize} /> : undefined}
               settingsAction={extremes ? <label className="market-extremes-view-setting">View
                 <select aria-label="View" value={extremes.view} onChange={event => {
                   setExtremes({ ...extremes, view: event.currentTarget.value === 'chart' ? 'chart' : 'list' });
@@ -296,9 +301,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, ca
                   onSettings={earningsCalendar => save(panels.map(item => item.id === panel.id ? { ...item, earningsCalendar } : item))}
                   selected={symbol} selectSymbol={selectSymbol} update={updateMarket} />
                 : panel.kind === 'market-breadth' ? <MarketBreadth bars={PREVIEW_BREADTH_BARS} stageBars={PREVIEW_STAGE_BARS} />
-                : panel.kind === 'position-size-calculator' ? <PositionSizeCalculator data={market} selected={symbol}
-                  settings={panel.positionSize ?? defaultPositionSize}
-                  onSettings={positionSize => save(panels.map(item => item.id === panel.id ? { ...item, positionSize } : item))} />
+                : positionSize ? <PositionSizeCalculator data={market} selected={symbol}
+                  settings={positionSize} onSettings={setPositionSize} />
                 : panel.kind === 'alerts' ? <AlertsPanel alerts={alerts} history={alertHistory} data={market}
                   selected={symbol} selectSymbol={selectSymbol} apply={apply} />
                 : panel.kind === 'chart' ? <div className="market-chart-content">

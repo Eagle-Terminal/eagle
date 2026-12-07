@@ -3,7 +3,7 @@ import { normalizeSearch } from './SearchField.tsx';
 import { WatchSearch } from './WatchSearch.tsx';
 import { validTicker } from './marketData.ts';
 import type { MarketData } from './marketData.ts';
-import { positionSizeResult, resolvePositionSizePair } from './positionSize.ts';
+import { positionSizeInputs, positionSizeResult, resolvePositionSizePair } from './positionSize.ts';
 import type { PositionSizePair, PositionSizeSettings } from './positionSize.ts';
 
 const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
@@ -26,17 +26,32 @@ const pairs = [
   { key: 'stop', label: 'Stop Loss Exit Price', kind: 'stop' },
 ] as const;
 
-export function PositionSizeCalculator({ data, selected, settings, onSettings }: {
+type CalculatorProps = {
   data: MarketData;
   selected: string | null;
   settings: PositionSizeSettings;
   onSettings: (settings: PositionSizeSettings) => void;
-}) {
+};
+
+export function PositionSizeLink({ data, selected, settings, onSettings }: CalculatorProps) {
+  const label = 'Link to dashboard symbol';
+  return <button type="button" className="market-compact-button position-size-link"
+    title={label} aria-label={label} aria-pressed={settings.linked === true} onClick={() => {
+      const current = positionSizeInputs(settings, selected, data.watchMetrics);
+      onSettings({ ...settings, linked: !settings.linked, symbol: current.ticker || undefined, entry: current.entry, calculated: undefined });
+    }}>
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M6.7 5.2 8.5 3.4a2.9 2.9 0 0 1 4.1 4.1l-1.8 1.8M9.3 10.8l-1.8 1.8a2.9 2.9 0 0 1-4.1-4.1l1.8-1.8M5.8 10.2l4.4-4.4" />
+    </svg>
+  </button>;
+}
+
+export function PositionSizeCalculator({ data, selected, settings, onSettings }: CalculatorProps) {
   const [message, setMessage] = useState('');
-  const symbol = settings.symbol ?? selected ?? '';
-  const ticker = symbol.trim().toUpperCase();
-  const calculation = positionSizeResult(settings);
-  const result = settings.calculated ? calculation.result : undefined;
+  const { symbol, ticker, quote, entry } = positionSizeInputs(settings, selected, data.watchMetrics);
+  const calculation = positionSizeResult({ ...settings, entry });
+  const result = settings.calculated && (!settings.linked || settings.symbol === ticker && settings.entry === entry)
+    ? calculation.result : undefined;
   const symbols = useMemo(() => [...new Set([
     ...data.lists.flatMap(list => list.symbols), ...Object.keys(data.watchMetrics ?? {}), ...Object.keys(data.companies ?? {}),
   ])].sort(), [data.lists, data.watchMetrics, data.companies]);
@@ -47,16 +62,15 @@ export function PositionSizeCalculator({ data, selected, settings, onSettings }:
   }
 
   function editSymbol(value: string) {
-    edit({ symbol: value, entry: normalizeSearch(value) === normalizeSearch(symbol) ? settings.entry : '' });
+    edit({ symbol: value, entry: normalizeSearch(value) === normalizeSearch(symbol) ? entry : '', linked: false });
   }
 
-  function quote() {
-    const value = data.watchMetrics?.[ticker]?.PRICE;
-    if (value === undefined || !Number.isFinite(value) || value <= 0) {
+  function getQuote() {
+    if (!quote) {
       setMessage('No quote available for ' + ticker + '.');
       return;
     }
-    edit({ entry: String(value), symbol: ticker });
+    edit({ entry: quote, symbol: ticker });
   }
 
   const search = normalizeSearch(symbol);
@@ -66,7 +80,7 @@ export function PositionSizeCalculator({ data, selected, settings, onSettings }:
         event.preventDefault();
         if (!calculation.result) { setMessage(calculation.error); return; }
         setMessage('');
-        onSettings({ ...settings, symbol: ticker || undefined, calculated: true });
+        onSettings({ ...settings, entry, symbol: ticker || undefined, calculated: true });
       }}>
         <div className="position-size-row">
           <span>Account Size</span>
@@ -74,7 +88,7 @@ export function PositionSizeCalculator({ data, selected, settings, onSettings }:
         </div>
         {pairs.map(({ key, label, kind }) => {
           const pair = settings[key];
-          const values = resolvePositionSizePair(pair, kind === 'budget' ? settings.account : settings.entry, kind);
+          const values = resolvePositionSizePair(pair, kind === 'budget' ? settings.account : entry, kind);
           function setPair(unit: PositionSizePair['unit'], amount: string) {
             edit({ [key]: { unit, amount } });
           }
@@ -86,18 +100,18 @@ export function PositionSizeCalculator({ data, selected, settings, onSettings }:
               onChange={amount => setPair('percent', amount)} />
           </div>;
         })}
-        <div className="position-size-row">
+        <div className="position-size-row position-size-entry">
           <span>Entry Point</span>
-          <NumberBox name="Entry point in dollars" unit="$" value={settings.entry}
-            onChange={entry => edit({ entry, symbol: settings.symbol ?? selected ?? undefined })} />
-        </div>
-        <div className="position-size-quote">
-          <WatchSearch label="Symbol" placeholder="Symbol" value={symbol} onChange={editSymbol} results={symbols.flatMap(key => {
-            const detail = data.companies?.[key]?.theme ?? '';
-            return normalizeSearch(key + ' ' + detail).includes(search)
-              ? [{ key, title: key, detail, choose: () => editSymbol(key) }] : [];
-          })} />
-          <button type="button" className="market-compact-button" disabled={!validTicker(ticker)} onClick={quote}>Get Quote</button>
+          <div className="position-size-quote">
+            <NumberBox name="Entry point in dollars" unit="$" value={entry}
+              onChange={value => edit({ entry: value, symbol: ticker || undefined, linked: false })} />
+            <WatchSearch label="Symbol" placeholder="Symbol" value={symbol} onChange={editSymbol} results={symbols.flatMap(key => {
+              const detail = data.companies?.[key]?.theme ?? '';
+              return normalizeSearch(key + ' ' + detail).includes(search)
+                ? [{ key, title: key, detail, choose: () => editSymbol(key) }] : [];
+            })} />
+            <button type="button" className="market-compact-button" disabled={!validTicker(ticker)} onClick={getQuote}>Get Quote</button>
+          </div>
         </div>
         <div className="position-size-actions">
           <button type="submit" className="market-compact-button">Calculate</button>
