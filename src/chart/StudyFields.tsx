@@ -2,8 +2,11 @@ import { ColorField } from './ColorPicker.tsx';
 
 // Escolhas que o Lab mostra como botoes lado a lado em vez de lista.
 const SEGMENTED = ['displaySize'];
-// Numeros que o Lab mostra como controle deslizante.
-const SLIDERS = ['calendarVerticalOpacity', 'calendarHorizontalOpacity', 'calendarQuarterOpacity'];
+// Numeros que o Lab mostra como controle deslizante, com o sufixo que ele põe ao lado do valor.
+const SLIDERS: Record<string, string> = {
+  calendarVerticalOpacity: '%', calendarHorizontalOpacity: '%', calendarQuarterOpacity: '%',
+  watermarkX: '%', watermarkY: '%', watermarkSize: '',
+};
 import type { StudyField } from './technicalCatalog.ts';
 import type { ReactNode } from 'react';
 import { useState } from 'react';
@@ -135,10 +138,10 @@ export function StudySettingField({ field, value, change, before, after }: {
       break;
     case 'number':
       // Opacidade do calendario como controle deslizante, com o valor ao lado, igual ao Lab.
-      if (SLIDERS.includes(field.key)) {
+      if (field.key in SLIDERS) {
         input = <span className="chart-slider"><input type="range" aria-label={field.label} min={field.min} max={field.max}
           step={field.step} value={Number(resolved)} onChange={event => change(event.currentTarget.valueAsNumber)} />
-          <span>{Number(resolved)}%</span></span>;
+          <span>{Number(resolved)}{SLIDERS[field.key]}</span></span>;
         break;
       }
       input = <input type="number" key={String(resolved)} min={field.min} max={field.max} step={field.step}

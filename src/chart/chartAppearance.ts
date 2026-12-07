@@ -8,7 +8,7 @@ const number = (key: string, label: string, initial: number, min: number, max: n
 const lineStyles = ['solid', 'dashed', 'dotted'] as const;
 export const PRICE_SOURCES = ['Close', 'Open', 'High', 'Low', '(H + L) / 2', '(H + L + C) / 3', '(O + H + L + C) / 4'] as const;
 export const BAR_THICKNESS = ['Regular', 'Thin', 'Ultra thin'] as const;
-export const WATERMARK_FIELDS = ['None', 'Sector', 'Industry', 'Type'] as const;
+export const WATERMARK_FIELDS = ['None', 'Sector', 'Industry', 'Exchange', 'Type'] as const;
 export const EVENT_KINDS = ['Earnings', 'Dividends', 'Splits', 'Catalysts', 'EPS Due'] as const;
 export const DEFAULT_CHART_TIMEZONE = 'America/New_York';
 const timezoneOptions = [
@@ -125,15 +125,16 @@ export const CHART_APPEARANCE_GROUPS = [
     select('timezone', 'Time zone (intraday)', DEFAULT_CHART_TIMEZONE, timezoneOptions),
     select('hourFormat', 'Hour format', '12h', ['Auto', '12h', '24h']),
   ]},
+  // Os nomes e a ordem sao os do Lab; Placement entra antes de Alignment, no Settings.
   { title: 'Watermark', tab: 'Display', apply: 'watermark', fields: [
-    flag('watermark', 'Show watermark', false), flag('watermarkSymbol', 'Show symbol', true),
-    flag('watermarkTimeframe', 'Show timeframe', false),
-    flag('watermarkCompanyName', 'Show company name', false), flag('watermarkDescription', 'Show company description', false),
+    flag('watermark', 'Enabled', false), flag('watermarkSymbol', 'Show Symbol', true),
+    flag('watermarkTimeframe', 'Show Timeframe', false),
+    flag('watermarkCompanyName', 'Company Name', false), flag('watermarkDescription', 'Company Description', false),
     select('watermarkField1', 'Field 1', 'None', WATERMARK_FIELDS), select('watermarkField2', 'Field 2', 'None', WATERMARK_FIELDS),
-    color('watermarkColor', 'Watermark color', '#858585'),
-    select('watermarkAlign', 'Watermark alignment', 'center', ['left', 'center', 'right']),
-    number('watermarkX', 'Watermark X (%)', 50, 0, 100), number('watermarkY', 'Watermark Y (%)', 38, 0, 100),
-    number('watermarkSize', 'Watermark size', 26, 10, 72),
+    select('watermarkAlign', 'Alignment', 'center', ['left', 'center', 'right']),
+    color('watermarkColor', 'Color', '#858585'),
+    number('watermarkSize', 'Size', 26, 10, 72),
+    number('watermarkX', 'X Position', 50, 0, 100), number('watermarkY', 'Y Position', 38, 0, 100),
   ]},
   // Seções que o Lab não tem; ficam no fim para não quebrar a ordem dele.
   { title: 'Indicator legend', tab: 'Display', fields: [

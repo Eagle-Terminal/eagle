@@ -274,13 +274,16 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
       <label key="background" className="chart-field">Background<ColorField label="Background" value={appearance.background}
         change={background => change(current => ({ ...current, appearance: { ...current.appearance, background,
           advanced: { ...current.appearance.advanced, theme: 'Custom' } } }))} /></label>);
+    if (title === 'Indicator legend' && matches('Indicator legend', 'Display')) extras.push(check('showLegend', 'Indicator legend'));
     if (title === 'Scales' && matches('Price scale', 'Chart')) extras.push(
       <label key="scale" className="chart-field">Price scale
         <select value={appearance.scale} onChange={event => setAppearance('scale', event.target.value as Appearance['scale'])}>
           <option value="linear">Linear</option><option value="log">Logarithmic</option><option value="percent">Percent</option>
         </select></label>);
-    if (title === 'Watermark' && matches('Watermark placement', 'Display')) extras.push(
-      <label key="placement" className="chart-field">Watermark placement
+    return extras;
+  }
+  function placementRow() {
+    return <label key="placement" className="chart-field">Placement
         <select value={Object.entries(watermarkPlacements).find(([, placement]) => placement.x === options.watermarkX &&
           placement.y === options.watermarkY && placement.alignment === options.watermarkAlign)?.[0] ?? ''}
           onChange={event => {
@@ -291,9 +294,7 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
           }}>
           <option value="" disabled>Custom position</option>
           {Object.keys(watermarkPlacements).map(name => <option key={name}>{name}</option>)}
-        </select></label>);
-    if (title === 'Indicator legend' && matches('Indicator legend', 'Display')) extras.push(check('showLegend', 'Indicator legend'));
-    return extras;
+        </select></label>;
   }
   // Cores que o Lab mostra na propria linha do que elas pintam, em vez de uma linha so para cada.
   const COMPANIONS: Record<string, readonly string[]> = {
@@ -374,17 +375,20 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
             ['dataOpen', 'dataHigh', 'dataLow', 'dataClose'].includes(field.key) ? appearance.showOhlc :
             field.key === 'dataVolume' ? appearance.showVolume : undefined;
           if (!looking && field.key === EVENT_ROW[0]) return eventsRow();
-          return <StudySettingField key={field.key} field={field} value={options[field.key] ?? fallback}
+          const row = <StudySettingField key={field.key} field={field} value={options[field.key] ?? fallback}
             before={!looking && field.key.startsWith('calendar') ? companions(field.key) : undefined}
             after={looking || field.key.startsWith('calendar') ? undefined : companions(field.key)}
             change={value => change(current => ({ ...current, appearance: { ...current.appearance,
               advanced: { ...current.appearance.advanced, [field.key]: value } } }))} />;
+          // Placement vem antes de Alignment, como no Lab.
+          if (field.key !== 'watermarkAlign' || looking && !matches('Placement', 'Display')) return row;
+          return <Fragment key={field.key}>{placementRow()}{row}</Fragment>;
         })}
         </div>
       </section>;
     });
   }
-  const dataBoxSection = matches('Data box', 'Display') && options.dataBox === true && <section aria-label="Data box fields">
+  const dataBoxSection = matches('Data box', 'Display') && <section aria-label="Data box fields">
     <h3>Data Box</h3>
     {dataBox.map(({ field, show }, index) => <div className="chart-data-box-field" key={field}>
       <label><input type="checkbox" checked={show} onChange={event => {
@@ -430,12 +434,14 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
       {renderGroups(title => title === 'Localization')}
       {syncSection}
       {renderGroups(title => AFTER_SYNC.includes(title))}
-      {tab !== 'Data Bar' && !looking && applyToDashboard && <button type="button" onClick={() => applyToDashboard()}>Apply appearance to all charts on this dashboard</button>}
+      {tab !== 'Data Bar' && !looking && applyToDashboard && <button type="button"
+        title="Apply every setting of this chart to all charts on this dashboard."
+        onClick={() => applyToDashboard()}>Apply All</button>}
       {tab !== 'Data Bar' && !looking && (reset ? <div role="group" aria-label="Confirm reset">
         <p className="chart-menu-empty">Restore the default {tab.toLowerCase()} settings?</p>
         <button type="button" onClick={resetTab}>Confirm reset</button>
         <button type="button" onClick={() => setReset(false)}>Cancel</button>
-      </div> : <button type="button" onClick={() => setReset(true)}>Reset {tab} to defaults</button>)}
+      </div> : <button type="button" onClick={() => setReset(true)}>Reset {tab} to Defaults</button>)}
     </div>
   </ActionMenu>;
 }

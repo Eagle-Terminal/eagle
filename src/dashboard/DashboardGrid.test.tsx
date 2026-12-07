@@ -1243,13 +1243,13 @@ describe('grade do dashboard no Eagle', () => {
     await click(byLabel('Apply scales to all charts on this dashboard', drawer));
     assert.equal(savedPanels()?.[1].chartSettings?.appearance.advanced?.countdown, true);
     assert.equal(savedPanels()?.[1].chartSettings?.appearance.advanced?.previousClose, undefined);
-    await click(keylessButton('Apply appearance to all charts on this dashboard', drawer));
+    await click(keylessButton('Apply All', drawer));
     assert.match(byLabel('Chart data bar', panelsIn(grid)[1]).textContent!, /^Turnover.*Volume/);
     const priceScale = [...drawer.querySelectorAll('label')].find(label => label.textContent?.startsWith('Price scale'))!.querySelector('select')!;
     priceScale.value = 'log';
     await dispatch(priceScale, new window.Event('change', { bubbles: true }));
     assert.equal(savedPanels()?.[0].chartSettings?.appearance.scale, 'log');
-    await click(keylessButton('Reset Chart to defaults', drawer));
+    await click(keylessButton('Reset Chart to Defaults', drawer));
     await click(keylessButton('Confirm reset', drawer));
     assert.equal(savedPanels()?.[0].chartSettings?.appearance.scale, 'linear');
     assert.equal(savedPanels()?.[0].chartSettings?.timeframe, '1W');
