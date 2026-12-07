@@ -1796,17 +1796,41 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 
 .open-position-add.market-compact-button { width: 18px; height: 17px; color: var(--gold); font-weight: 700; }
 .open-positions { display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; font-size: 11px; }
+.open-position-demo {
+  display: flex; align-items: center; justify-content: space-between; gap: 5px;
+  min-height: 21px; padding: 2px 6px; border-bottom: 1px solid var(--row-line, #242424);
+  background: var(--surface-raised, #111); color: var(--muted); white-space: nowrap; overflow: hidden;
+}
+.open-position-demo button {
+  padding: 0 2px; border: 0; background: transparent; color: var(--gold); font: inherit; white-space: nowrap;
+}
+.open-position-demo button:hover { text-decoration: underline; }
 .open-positions-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; }
 .open-positions table { width: 100%; border-spacing: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.open-positions :is(th, td) { height: 22px; padding: 0 5px; border-bottom: 1px solid var(--row-line, #242424); text-align: center; }
-.open-positions :is(th, td):first-child { text-align: left; padding-left: 7px; }
-.open-positions thead th { position: sticky; top: 0; z-index: 2; background: var(--panel-header, #111); color: var(--muted); font-weight: 600; }
-.open-positions th[aria-sort]:not([aria-sort='none']) { color: var(--gold); }
-.open-positions tbody tr:nth-child(even) { background: var(--surface-panel, #080808); }
-.open-positions tbody tr:is(:hover, [data-selected='true']) { background: var(--gold-dim); }
-.open-positions tfoot :is(th, td) {
-  position: sticky; bottom: 0; z-index: 1; border-top: 1px solid var(--row-line, #242424); background: var(--surface-raised, #111); font-weight: 600;
+.open-positions :is(th, td) {
+  height: 22px; padding: 0 6px; background: var(--open-position-row, var(--surface-base, #000));
+  border-bottom: 1px solid var(--row-line, #242424); text-align: right;
 }
+.open-positions [data-column='ticker'] {
+  position: sticky; left: 0; z-index: 1; min-width: 75px; text-align: left;
+  border-inline-end: 1px solid var(--row-line, #242424);
+}
+.open-positions [data-column='side'], .open-positions .open-position-actions { text-align: center; }
+.open-positions :is([data-column='profit'], [data-column='stop']) { border-inline-start: 1px solid var(--row-line, #242424); }
+.open-positions thead {
+  --open-position-row: var(--panel-header, var(--surface-raised, #111));
+  color: var(--muted); font-weight: 600;
+}
+.open-positions thead th { position: sticky; top: 0; z-index: 2; }
+.open-positions thead [data-column='ticker'] { z-index: 3; }
+.open-positions th[aria-sort]:not([aria-sort='none']) { color: var(--gold); box-shadow: inset 0 -1px var(--gold); }
+.open-positions tbody tr:nth-child(even) { --open-position-row: var(--surface-panel, #080808); }
+.open-positions tbody tr:is(:hover, :focus-within, [data-selected='true']) { --open-position-row: var(--gold-dim); }
+.open-positions tfoot { --open-position-row: var(--surface-raised, #111); }
+.open-positions tfoot :is(th, td) {
+  position: sticky; bottom: 0; z-index: 2; border-top: 1px solid var(--row-line, #242424); font-weight: 600;
+}
+.open-positions tfoot [data-column='ticker'] { z-index: 3; }
 .open-positions :is(th > button, .open-position-symbol, .open-position-stop) {
   padding: 0; border: 0; background: none; color: inherit; font: inherit; white-space: nowrap;
 }
@@ -1814,16 +1838,25 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .open-positions tr[data-selected='true'] .open-position-symbol { color: var(--gold); }
 .open-positions .open-position-symbol { font-weight: 600; }
 .open-positions .open-position-stop { color: var(--gold); }
+.open-positions .open-position-actions { width: 21px; padding: 0 1px; }
 .open-positions [data-tone='up'] { color: var(--market-positive); }
 .open-positions [data-tone='down'] { color: var(--market-negative); }
 .open-positions .open-position-empty { padding: 7px; color: var(--muted); text-align: center; }
 .open-position-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 7px; }
 .open-position-editor .market-popup-editor-actions button { padding: 3px 6px; }
-.open-position-stop-editor label { display: grid; gap: 3px; }
+.open-position-stop-editor { display: inline-flex; gap: 2px; align-items: center; }
 .open-position-stop-editor input {
-  width: 100%; min-width: 0; padding: 3px 5px; border: 1px solid var(--control-line, #303030);
-  color: inherit; background: var(--surface-panel, #080808);
+  width: 7ch; min-width: 0; height: 17px; padding: 1px 3px; border: 1px solid var(--control-line, #303030);
+  color: inherit; background: var(--surface-base, #000); text-align: right; appearance: textfield;
 }
+.open-position-stop-editor input::-webkit-inner-spin-button { appearance: none; }
+.open-position-stop-editor input[aria-invalid='true'] { border-color: var(--market-negative); }
+.open-position-stop-editor .market-compact-button { width: 16px; height: 17px; color: var(--gold); }
+.open-position-settings { display: grid; gap: 6px; }
 .open-position-column-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; min-width: 0; }
 .open-position-column-settings label { display: flex; gap: 5px; align-items: center; white-space: nowrap; }
 .open-position-column-settings input { margin: 0; accent-color: var(--gold); }
+.open-position-profit-setting { display: flex; align-items: center; gap: 6px; }
+.open-position-profit-setting select {
+  min-height: 20px; border: 1px solid var(--control-line, #303030); background: var(--surface-base, #000); color: var(--text-strong, #fff);
+}

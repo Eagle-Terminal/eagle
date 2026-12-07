@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
 import { DeleteForm } from '../WorkspaceForms.tsx';
+import { previewOpenPositions } from './openPositionsPreview.ts';
 import type { ApplyAction } from '../useWorkspace.ts';
 import { openPositionReading, positionColumns, POSITION_COLUMNS, sortOpenPositions, totalOpenPositions, validOpenPositionDraft } from './openPositions.ts';
 import type { OpenPosition, OpenPositionDraft, OpenPositionReading, OpenPositionsSettings, PositionColumn, PositionSort } from './openPositions.ts';
@@ -9,7 +10,6 @@ const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: '
 const signedCurrency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', signDisplay: 'exceptZero' });
 const numeric = new Intl.NumberFormat('en-US', { maximumFractionDigits: 6 });
 const percent = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2, signDisplay: 'exceptZero' });
-const emptyPositions: OpenPosition[] = [];
 const direction = (value?: number) => value !== undefined && value !== 0 ? value > 0 ? 'up' : 'down' : undefined;
 const asPercent = (value?: number) => value === undefined ? '—' : percent.format(value) + '%';
 const asProfit = (value?: number) => value === undefined ? '—' : signedCurrency.format(value);
@@ -82,56 +82,83 @@ export function AddOpenPosition({ initialTicker, apply }: { initialTicker?: stri
 }
 
 export function OpenPositionColumns({ settings, onSettings }: { settings: OpenPositionsSettings; onSettings: (s: OpenPositionsSettings) => void }) {
-  return <fieldset className="open-position-column-settings">
-    <legend>Columns</legend>
-    {positionColumns.map(column => <label key={column}>
-      <input type="checkbox" checked={settings.columns.includes(column)} onChange={event => {
-        const columns = event.target.checked ? [...settings.columns, column] : settings.columns.filter(value => value !== column);
-        const sort = settings.sort?.column !== column || event.target.checked ? settings.sort : undefined;
-        onSettings({ columns, sort });
-      }} />{POSITION_COLUMNS[column]}
-    </label>)}
-  </fieldset>;
+  const values = settings.columns;
+  const amount = values.includes('profit');
+  const rate = values.includes('percent');
+  const profitView = amount && rate ? 'both' : amount ? 'dollars' : rate ? 'percent' : '';
+  function change(columns: PositionColumn[]) {
+    const { sort } = settings;
+    onSettings({ columns, sort: sort && (sort.column === 'ticker' || columns.includes(sort.column)) ? sort : undefined });
+  }
+  return <div className="open-position-settings">
+    <fieldset className="open-position-column-settings">
+      <legend>Columns</legend>
+      {positionColumns.filter(column => column !== 'profit' && column !== 'percent').map(column => <label key={column}>
+        <input type="checkbox" checked={values.includes(column)} onChange={event => {
+          change(event.target.checked ? [...values, column] : values.filter(value => value !== column));
+        }} />{POSITION_COLUMNS[column]}
+      </label>)}
+    </fieldset>
+    <label className="open-position-profit-setting">P/L
+      <select value={profitView} onChange={event => {
+        const mode = event.currentTarget.value;
+        const columns: PositionColumn[] = values.filter(column => column !== 'profit' && column !== 'percent');
+        if (mode === 'dollars' || mode === 'both') columns.push('profit');
+        if (mode === 'percent' || mode === 'both') columns.push('percent');
+        change(columns);
+      }}>
+        <option value="dollars">Dollars</option>
+        <option value="percent">Percent</option>
+        <option value="both">Both</option>
+        <option value="">Hidden</option>
+      </select>
+    </label>
+  </div>;
 }
 
-type PositionMenu = { anchor: HTMLButtonElement; id: string; mode: 'actions' | 'edit' | 'stop' | 'remove' };
+type PositionMenu = { anchor: HTMLButtonElement; id: string; mode: 'actions' | 'edit' | 'remove' };
 
-function StopEditor({ position, apply, onClose }: { position: OpenPosition; apply: ApplyAction; onClose: () => void }) {
+function InlineStopEditor({ position, apply, onClose }: { position: OpenPosition; apply: ApplyAction; onClose: () => void }) {
   const [value, setValue] = useState(position.stop === undefined ? '' : String(position.stop));
   const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
   const stop = optionalNumber(value);
   const valid = stop === undefined || Number.isFinite(stop) && stop > 0;
-
-  return <form className="market-popup-editor open-position-stop-editor" onSubmit={async event => {
+  return <form className="open-position-stop-editor" onKeyDown={event => {
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); }
+  }} onSubmit={async event => {
     event.preventDefault();
     if (!valid || saving) return;
+    if (stop === position.stop) { onClose(); return; }
     setSaving(true);
     if (await apply({ type: 'edit-open-position', id: position.id, changes: { stop } })) onClose();
-    else setSaving(false);
+    else { setSaving(false); setFailed(true); }
   }}>
-    <label>Active Stop <input type="number" min="0" step="any" value={value}
-      onChange={event => setValue(event.currentTarget.value)} /></label>
-    <div className="market-popup-editor-actions">
-      <button type="submit" disabled={!valid || saving}>Save</button>
-      <button type="button" onClick={onClose}>Cancel</button>
-    </div>
+    <input autoFocus aria-label={'Stop price for ' + position.ticker} aria-invalid={failed || !valid}
+      type="number" min="0" step="any" value={value}
+      onChange={event => { setValue(event.currentTarget.value); setFailed(false); }} />
+    <button type="submit" className="market-compact-button" aria-label="Save stop" title="Save stop" disabled={!valid || saving}>✓</button>
+    <button type="button" className="market-compact-button" aria-label="Cancel stop edit" title="Cancel" onClick={onClose}>×</button>
   </form>;
 }
 
-export function OpenPositions({ positions = emptyPositions, selected, selectSymbol, apply, settings, onSettings }: {
+export function OpenPositions({ positions, selected, selectSymbol, apply, settings, onSettings }: {
   positions?: OpenPosition[]; selected: string | null; selectSymbol: (ticker: string) => void; apply: ApplyAction;
   settings: OpenPositionsSettings; onSettings: (s: OpenPositionsSettings) => void;
 }) {
   const [menu, setMenu] = useState<PositionMenu>();
-  const rows = useMemo(() => sortOpenPositions(positions.map(openPositionReading), settings.sort), [positions, settings.sort]);
+  const [editingStop, setEditingStop] = useState<string>();
+  const demo = positions === undefined;
+  const holdings = positions ?? previewOpenPositions;
+  const rows = useMemo(() => sortOpenPositions(holdings.map(openPositionReading), settings.sort), [holdings, settings.sort]);
   const total = totalOpenPositions(rows);
   const columns = positionColumns.filter(column => settings.columns.includes(column));
-  const active = positions.find(position => position.id === menu?.id);
+  const active = positions?.find(position => position.id === menu?.id);
   const close = () => setMenu(undefined);
 
   function sortHeader(column: PositionSort['column'], label: string) {
     const current = settings.sort?.column === column ? settings.sort.direction : undefined;
-    return <th key={column} scope="col" aria-sort={current ?? 'none'}>
+    return <th key={column} scope="col" data-column={column} aria-sort={current ?? 'none'}>
       <button type="button" title={column === 'ticker' ? label : explanations[column] ?? label} onClick={() =>
         onSettings({ ...settings, sort: { column, direction: current === 'ascending' ? 'descending' : 'ascending' } })}>
         {label}{current && <span aria-hidden="true">{current === 'ascending' ? ' ▴' : ' ▾'}</span>}
@@ -146,10 +173,14 @@ export function OpenPositions({ positions = emptyPositions, selected, selectSymb
       case 'profit': return <span data-tone={direction(row.profit)}>{asProfit(row.profit)}</span>;
       case 'percent': return <span data-tone={direction(row.percent)}>{asPercent(row.percent)}</span>;
       case 'distance': return <span data-tone={direction(row.distance)}>{asPercent(row.distance)}</span>;
-      case 'stop': return <button type="button" className="open-position-stop" aria-label={'Edit stop for ' + row.ticker}
-        onClick={event => setMenu({ id: row.id, anchor: event.currentTarget, mode: 'stop' })}>
-        {row.stop === undefined ? 'Add Stop' : currency.format(row.stop)}
-      </button>;
+      case 'stop': {
+        if (demo) return row.stop === undefined ? '—' : currency.format(row.stop);
+        if (editingStop === row.id) return <InlineStopEditor position={row} apply={apply} onClose={() => setEditingStop(undefined)} />;
+        return <button type="button" className="open-position-stop" aria-label={'Edit stop for ' + row.ticker}
+          onClick={() => setEditingStop(row.id)}>
+          {row.stop === undefined ? 'Add Stop' : currency.format(row.stop)}
+        </button>;
+      }
       default: {
         const value = row[column];
         return value === undefined ? '—' : currency.format(value);
@@ -158,42 +189,45 @@ export function OpenPositions({ positions = emptyPositions, selected, selectSymb
   }
 
   return <section className="open-positions" aria-label="Open Positions">
+    {demo && <div className="open-position-demo">
+      <span>Demo data</span>
+      <button type="button" onClick={() => void apply({ type: 'dismiss-open-positions-demo' })}>Erase Demo Data</button>
+    </div>}
     <div className="open-positions-scroll">
       <table>
         <thead><tr>
           {sortHeader('ticker', 'Symbol')}
           {columns.map(column => sortHeader(column, POSITION_COLUMNS[column]))}
-          <th scope="col" aria-label="Actions" />
+          {!demo && <th scope="col" aria-label="Actions" className="open-position-actions" />}
         </tr></thead>
         <tbody>
           {rows.map(row => <tr key={row.id} data-selected={selected === row.ticker}>
-            <td><button type="button" className="open-position-symbol" onClick={() => selectSymbol(row.ticker)}>{row.ticker}</button></td>
-            {columns.map(column => <td key={column}>{cell(row, column)}</td>)}
-            <td>
+            <td data-column="ticker"><button type="button" className="open-position-symbol" onClick={() => selectSymbol(row.ticker)}>{row.ticker}</button></td>
+            {columns.map(column => <td key={column} data-column={column}>{cell(row, column)}</td>)}
+            {!demo && <td className="open-position-actions">
               <MoreActionsButton label={'Actions for ' + row.ticker} expanded={menu?.id === row.id}
                 onClick={event => menu?.id === row.id ? close() : setMenu({ id: row.id, mode: 'actions', anchor: event.currentTarget })} />
-            </td>
+            </td>}
           </tr>)}
           {!rows.length && <tr><td className="open-position-empty" colSpan={columns.length + 2}>No open positions.</td></tr>}
         </tbody>
         {!!rows.length && (columns.includes('profit') || columns.includes('percent')) && <tfoot><tr>
-          <th scope="row">Total P/L</th>
-          {columns.map(column => <td key={column}>
+          <th scope="row" data-column="ticker">Total P/L</th>
+          {columns.map(column => <td key={column} data-column={column}>
             {column === 'profit' ? <span data-tone={direction(total.profit)}>{asProfit(total.profit)}</span> :
               column === 'percent' ? <span data-tone={direction(total.percent)}>{asPercent(total.percent)}</span> : ''}
           </td>)}
-          <td />
+          {!demo && <td className="open-position-actions" />}
         </tr></tfoot>}
       </table>
     </div>
     {menu && active && <ActionMenu key={menu.mode} anchor={menu.anchor} alignEnd dialog={menu.mode !== 'actions'}
-      label={{ actions: 'Position actions', edit: 'Edit Position', stop: 'Active Stop', remove: 'Remove Position' }[menu.mode]} onClose={close}>
+      label={{ actions: 'Position actions', edit: 'Edit Position', remove: 'Remove Position' }[menu.mode]} onClose={close}>
       {menu.mode === 'actions' && <>
         <button type="button" role="menuitem" onClick={() => setMenu({ ...menu, mode: 'edit' })}>Edit Position</button>
         <button type="button" role="menuitem" className="menu-delete" onClick={() => setMenu({ ...menu, mode: 'remove' })}>Remove Position</button>
       </>}
       {menu.mode === 'edit' && <PositionEditor position={active} apply={apply} onClose={close} />}
-      {menu.mode === 'stop' && <StopEditor position={active} apply={apply} onClose={close} />}
       {menu.mode === 'remove' && <DeleteForm label="Remove Position" confirmLabel="Remove" onCancel={close} onConfirm={async () => {
         await apply({ type: 'remove-open-position', id: active.id });
         close();

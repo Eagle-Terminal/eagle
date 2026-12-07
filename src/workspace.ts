@@ -137,6 +137,7 @@ export type Action =
   | { type: 'set-dashboard-themes'; ids: string[]; theme?: Theme }
   | { type: 'set-dashboard-ticker'; id: string; folderId: string | null; changes: Partial<TickerSettings> }
   | { type: 'copy-dashboard'; id: string; folderId: string | null; destinationId: string | null; copyId: string }
+  | { type: 'dismiss-open-positions-demo' }
   | { type: 'add-open-position'; position: OpenPosition }
   | { type: 'edit-open-position'; id: string; changes: Partial<OpenPositionDraft> }
   | { type: 'remove-open-position'; id: string }
@@ -444,6 +445,8 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       if (history.some(item => item.id === message.id)) return state;
       return { ...state, supportHistory: { ...state.supportHistory, [channel]: [...history, message] } };
     }
+    case 'dismiss-open-positions-demo':
+      return state.openPositions === undefined ? { ...state, openPositions: [] } : state;
     case 'add-open-position': {
       const positions = state.openPositions ?? [];
       if (!validOpenPosition(action.position) || positions.some(position => position.id === action.position.id)) return state;
