@@ -1,4 +1,4 @@
-import { validCalendarDate } from './calendarDates.ts';
+import { calendarUTC, shiftCalendarDays, validCalendarDate } from './calendarDates.ts';
 
 export const moverSessions = ['Pre', 'Regular', 'Post'] as const;
 export type MoverSession = typeof moverSessions[number];
@@ -76,4 +76,11 @@ export function topMoverRows(day: TopMoverDay | undefined, settings: TopMoversSe
     }
     return settings.sort === 'change-asc' ? a.change - b.change : b.change - a.change;
   });
+}
+
+
+export function moverCalendarMonth(month: string) {
+  const first = month.slice(0, 7) + '-01';
+  const start = shiftCalendarDays(first, -calendarUTC(first).getUTCDay());
+  return Array.from({ length: 42 }, (_, day) => shiftCalendarDays(start, day));
 }

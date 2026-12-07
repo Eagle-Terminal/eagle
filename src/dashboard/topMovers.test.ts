@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { defaultTopMovers, easternMoverDate, moverDates, topMoverRows, validTopMoverDays } from './topMovers.ts';
+import { defaultTopMovers, easternMoverDate, moverCalendarMonth, moverDates, topMoverRows, validTopMoverDays } from './topMovers.ts';
 import type { TopMoverDay } from './topMovers.ts';
 
 const day: TopMoverDay = {
@@ -33,4 +33,13 @@ test('steps over nontrading dates and refuses future dates and duplicate symbols
   assert.equal(moverDates(['2026-03-20', '2026-03-24'], '2026-03-23', '2026-03-25').date, '2026-03-20');
   assert.equal(validTopMoverDays([day]), true);
   assert.equal(validTopMoverDays([{ ...day, sessions: { Pre: [...day.sessions.Pre!, ...day.sessions.Pre!] } }]), false);
+});
+
+
+test('builds a full month grid with leap day and adjacent months', () => {
+  const days = moverCalendarMonth('2028-02-20');
+  assert.equal(days.length, 42);
+  assert.equal(days[0], '2028-01-30');
+  assert.ok(days.includes('2028-02-29'));
+  assert.equal(days.at(-1), '2028-03-11');
 });
