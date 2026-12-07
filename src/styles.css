@@ -2028,29 +2028,39 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .analyst-rating-transition > span { color: var(--muted); }
 .analyst-ratings .analyst-ratings-empty { height: 34px; color: var(--muted); text-align: center; }
 
-.market-brief { font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
-.market-brief-meta {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; padding: 6px 9px;
-  border-bottom: 1px solid var(--row-line, #242424); background: var(--surface-raised, #111);
-  color: var(--muted); font-size: 10px;
+.market-brief {
+  --brief-inset: 13px;
+  min-height: 100%; background: var(--surface-panel, #080808); color: var(--text);
+  font-size: 13.5px; line-height: 1.58; overflow-wrap: anywhere;
 }
-.market-brief-overall { display: flex; align-items: center; gap: 6px; color: var(--gold); font-weight: 600; }
-.market-brief-demo { white-space: nowrap; }
-.market-brief-meta time { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.market-brief-meta {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+  gap: 2px 12px; padding: 9px var(--brief-inset) 0; color: var(--muted); font-size: 11px;
+}
+.market-brief-overall, .market-brief-update { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; }
+.market-brief-overall > span:first-child { color: var(--gold); }
+.market-brief-update { margin-inline-start: auto; justify-content: flex-end; text-align: right; }
+.market-brief-demo { font-size: 10px; white-space: nowrap; }
+.market-brief-demo::after { margin-inline-start: 7px; content: '·'; }
+.market-brief-meta time { font-variant-numeric: tabular-nums; }
 .market-brief-sentiment {
-  display: inline-flex; align-items: center; justify-content: center; min-width: 53px; padding: 0 5px;
-  border: 1px solid color-mix(in srgb, currentColor 32%, transparent); border-radius: 3px;
-  background: color-mix(in srgb, currentColor 12%, transparent); color: var(--muted);
-  font-size: 10px; font-weight: 600; line-height: 15px; white-space: nowrap;
+  display: inline-flex; align-items: center; justify-content: center; min-height: 17px; padding: 0 6px;
+  border: 1px solid var(--row-line, #242424); border-radius: 4px; color: var(--muted);
+  font-size: 10px; font-weight: 600; line-height: 1; white-space: nowrap;
 }
 .market-brief-sentiment[data-sentiment='Bullish'] { color: var(--market-positive); }
 .market-brief-sentiment[data-sentiment='Bearish'] { color: var(--market-negative); }
-.market-brief-summary { padding: 9px; background: var(--surface-panel, #080808); }
-.market-brief-summary p { margin: 0; }
-.market-brief-summary p + p { margin-block-start: 8px; }
-.market-brief-headlines { margin: 0; padding: 0; list-style: none; }
-.market-brief-headlines > li {
-  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px;
-  padding: 6px 9px; border-top: 1px solid var(--row-line, #242424);
+.market-brief-sentiment:is([data-sentiment='Bullish'], [data-sentiment='Bearish']) {
+  border-color: transparent; background: color-mix(in srgb, currentColor 14%, transparent);
 }
+.market-brief-summary { padding: 8px var(--brief-inset) 17px; }
+.market-brief-summary p { margin: 0; }
+.market-brief-summary p + p { margin-block-start: 16px; }
+.market-brief-headlines {
+  display: grid; gap: 5px; margin: 0; padding: 11px var(--brief-inset) 13px;
+  border-block: 1px solid var(--row-line, #242424); list-style: none;
+  font-size: 12.5px; line-height: 1.5;
+}
+.market-brief-headlines > li { display: grid; grid-template-columns: 58px minmax(0, 1fr); align-items: start; gap: 8px; }
+.market-brief-headlines .market-brief-sentiment { margin-block-start: 1px; }
 .market-brief-empty { margin: 0; padding: 9px; color: var(--muted); font-size: 12px; }

@@ -32,7 +32,7 @@ export const APP_CATALOG: CatalogApp[] = [
   { kind: 'reports', name: 'Reports', section: 'RESEARCH', w: 12, h: 12 },
   { kind: 'industry-ranks', name: 'Industry Ranks', section: 'RESEARCH', w: 17, h: 15 },
   { kind: 'top-movers', name: 'Top Movers', section: 'RESEARCH', w: 24, h: 15 },
-  { kind: 'market-brief', name: 'Market Brief', section: 'RESEARCH', w: 17, h: 16 },
+  { kind: 'market-brief', name: 'Market Brief', section: 'RESEARCH', w: 24, h: 22 },
   { kind: 'upgrades-downgrades', name: 'Upgrades / Downgrades', section: 'RESEARCH', w: 25, h: 17 },
   { kind: 'notes', name: 'Notes', section: 'JOURNAL', w: 8, h: 10 },
   { kind: 'open-positions', name: 'Open Positions', section: 'JOURNAL', w: 22, h: 11 },

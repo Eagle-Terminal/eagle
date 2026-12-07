@@ -19,8 +19,10 @@ export function MarketBrief({ snapshot }: { snapshot?: MarketBriefSnapshot | nul
         <span>Sentiment</span>
         <SentimentBadge sentiment={brief.sentiment} />
       </div>
-      {snapshot === undefined && <span className="market-brief-demo">Demo data</span>}
-      <time dateTime={new Date(brief.updatedAt).toISOString()}>Updated {timestamp.format(brief.updatedAt)}</time>
+      <div className="market-brief-update">
+        {snapshot === undefined && <span className="market-brief-demo">Demo data</span>}
+        <time dateTime={new Date(brief.updatedAt).toISOString()}>Updated: {timestamp.format(brief.updatedAt)}</time>
+      </div>
     </div>
     <div className="market-brief-summary" aria-label="Market summary">
       {brief.summary.map((paragraph, index) => <p key={index}>{paragraph}</p>)}
