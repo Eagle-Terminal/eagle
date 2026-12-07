@@ -257,7 +257,7 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
     change(current => ({ ...current, appearance: { ...current.appearance, [key]: value } }));
   }
   const check = (key: 'showLegend', label: string) =>
-    <label key={key} className="chart-field">{label}<input type="checkbox" checked={appearance[key]} onChange={event => setAppearance(key, event.target.checked)} /></label>;
+    <label key={key} className="chart-field">{label}<Switch label={label} on={appearance[key]} change={on => setAppearance(key, on)} /></label>;
   // A busca mostra uma lista de "campo . secao" e pula ate ele, como no Lab.
   const results = !looking ? [] : CHART_APPEARANCE_GROUPS.flatMap(group => {
     const only = appearanceGroupTypes(group);

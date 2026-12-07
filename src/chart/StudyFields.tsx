@@ -105,9 +105,11 @@ export function RsStyleFields({ settings, change }: { settings: RsSettings; chan
 }
 
 /** Interruptor On/Off do Lab, no lugar da caixa de selecao. */
-export function Switch({ label, on, change }: { label: string; on: boolean; change: (on: boolean) => void }) {
+export function Switch({ label, on, change, disabled }: {
+  label: string; on: boolean; change: (on: boolean) => void; disabled?: boolean;
+}) {
   return <button type="button" className="chart-switch" role="switch" aria-label={label} aria-checked={on}
-    onClick={() => change(!on)}>{on ? 'On' : 'Off'}</button>;
+    disabled={disabled} onClick={() => change(!on)}>{on ? 'On' : 'Off'}</button>;
 }
 
 export function StudySettingField({ field, value, change, before, after, target }: {

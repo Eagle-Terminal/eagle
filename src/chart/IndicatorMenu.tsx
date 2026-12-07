@@ -5,7 +5,7 @@ import { INDICATORS, indicatorLabel, indicatorShowsLegendValues, newIndicator, s
 import type { Indicator, IndicatorDefaults, IndicatorOutput, Timeframe } from './chartSettings.ts';
 import { hasIntervalInUnit, resolveIndicatorVisibility, visibilityLimits, visibilityUnits } from './indicatorVisibility.ts';
 import type { VisibilityRange, VisibilityUnit } from './indicatorVisibility.ts';
-import { KmaFields, PeriodInput, RsFields, RsStyleFields, StudySettingField } from './StudyFields.tsx';
+import { KmaFields, PeriodInput, RsFields, RsStyleFields, StudySettingField, Switch } from './StudyFields.tsx';
 import { guppyGroups, indicatorFields, seriesOverlayHasLayer, studyFieldTab, technicalDefinition } from './technicalCatalog.ts';
 
 const calculationControls = new Set([
@@ -89,7 +89,7 @@ export function IndicatorMenu({ anchor, indicator, timeframe, defaults, onClose,
         {showsCalculation && <section aria-label="Calculation">
           <h3>Calculation</h3>
           <label className="chart-field">Timeframe<select value="Chart" disabled><option>Chart</option></select></label>
-          <label className="chart-field">Wait for timeframe closes<input type="checkbox" checked={false} disabled /></label>
+          <label className="chart-field">Wait for timeframe closes<Switch label="Wait for timeframe closes" on={false} disabled change={() => {}} /></label>
         </section>}
         {kind === 'vwap' && !isIntraday(timeframe) && <p className="chart-menu-empty">
           Uses chart bars. With one bar per day or longer, the value is the bar's typical price.

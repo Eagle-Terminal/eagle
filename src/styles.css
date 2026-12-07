@@ -1279,3 +1279,18 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .action-menu .chart-settings-results button { display: block; width: 100%; padding: 7px; border: 0; background: none; color: var(--text); text-align: left; }
 .action-menu .chart-settings-results button:hover { background: var(--surface-hover, #161616); }
 .chart-menu-body .chart-field[data-target] { outline: 1px solid var(--gold); outline-offset: -1px; }
+
+/* Tamanho e espaçamento padrão do Settings: linha de 32px e todo controle com 22px de altura. */
+.chart-menu-body .chart-field, .chart-menu-body .chart-data-box-field { min-height: 32px; padding: 5px 6px; }
+.chart-menu-body :is(.chart-field, .chart-data-box-field) :is(select, input[type='number'], input[type='text']),
+.chart-menu-body .chart-switch, .chart-menu-body .chart-segmented button,
+.chart-menu-body .chart-color-swatch, .chart-menu-body .chart-field-pick,
+.chart-menu-body .chart-slider input[type='range'] { box-sizing: border-box; height: 22px; }
+.chart-menu-body .chart-field select { min-width: 100px; max-width: 150px; }
+.chart-menu-body .chart-switch { min-width: 40px; }
+.chart-menu-body .chart-segmented button { min-width: 26px; }
+.chart-menu-body .chart-field-pick { min-width: 60px; }
+.chart-menu-body .chart-data-box-field { border-bottom: 1px solid #191919; }
+.chart-menu-body .chart-slider { height: 22px; }
+.chart-menu-body .chart-slider input[type='range'] { margin: 0; }
+.chart-menu-body .chart-switch:disabled { opacity: .45; cursor: default; }
