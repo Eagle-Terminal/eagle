@@ -12,6 +12,7 @@ import { PREVIEW_DAILY_BARS, PREVIEW_BREADTH_BARS, PREVIEW_EXTREME_COMPANIES, PR
 import type { UpdateMarket, WatchSource } from './marketData.ts';
 import { MetricsPanel } from './MetricsPanel.tsx';
 import { ChartComparison } from './MarketChart.tsx';
+import { MarketBrief } from './MarketBrief.tsx';
 import { AnalystRatings, AnalystRatingsToolbar } from './AnalystRatings.tsx';
 import { defaultAnalystRatings } from './analystRatings.ts';
 import type { AnalystRatingsSettings } from './analystRatings.ts';
@@ -364,6 +365,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : panel.kind === 'watchlist' ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={market} symbol={symbol} selectSymbol={selectSymbol} update={updateMarket} />
                 : panel.kind === 'bubble-chart' ? <BubbleChart data={market} symbol={symbol} selectSymbol={selectSymbol} settings={panel.bubbleChart}
                   onSettings={bubbleChart => save(panels.map(item => item.id === panel.id ? { ...item, bubbleChart } : item))} />
+                : panel.kind === 'market-brief' ? <MarketBrief snapshot={market.marketBrief} />
                 : analystRatings ? <AnalystRatings data={market} settings={analystRatings} onSettings={setAnalystRatings}
                   selected={symbol} selectSymbol={selectSymbol} update={updateMarket} apply={apply} />
                 : topMovers ? <TopMovers data={market} settings={topMovers} onSettings={setTopMovers}
