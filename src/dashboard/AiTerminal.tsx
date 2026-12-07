@@ -9,7 +9,8 @@ import type { AiTerminalState, TerminalTurn } from './aiTerminal.ts';
 import { terminalDemoReply } from './aiTerminalPreview.ts';
 import type { MarketData, UpdateMarket } from './marketData.ts';
 
-const starterPrompts = terminalPrompts.slice(0, 5);
+const marketStarters = terminalPrompts.slice(0, 3);
+const stockStarters = terminalPrompts.slice(3, 5);
 const followUpPrompts = terminalPrompts.slice(5, 8);
 const promptCategories = ['All', 'My Prompts', ...new Set(terminalPrompts.map(prompt => prompt.category))];
 
@@ -28,20 +29,29 @@ function PromptLibrary({ prompts, onChoose, onClose, onCreate }: {
 }) {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('All');
+  const search = useRef<HTMLInputElement>(null);
+  useEffect(() => { search.current?.focus(); }, []);
   const library = [...prompts.map(prompt => ({ ...prompt, category: 'My Prompts' })), ...terminalPrompts];
   const visible = library.filter(prompt => matchesText(prompt.label + ' ' + prompt.text, query) &&
     (category === 'All' || category === prompt.category));
 
-  return <section className="ai-terminal-library" aria-label="Prompt library">
-    <div className="ai-terminal-library-head">
-      <strong>Prompt Library</strong>
-      <button type="button" onClick={onCreate}>Create Prompt</button>
-      <button type="button" aria-label="Close prompt library" onClick={onClose}>×</button>
-    </div>
-    <SearchField label="Search prompts" placeholder="Search prompts" value={query} onChange={setQuery} />
-    <div className="ai-terminal-categories" aria-label="Prompt categories">
-      {promptCategories.map(item => <button key={item} type="button" aria-pressed={category === item}
-        onClick={() => setCategory(item)}>{item}</button>)}
+  return <section className="ai-terminal-library" aria-label="Prompt library" onKeyDown={event => {
+    if (event.key === 'Enter' && event.target === search.current && visible.length > 0) {
+      event.preventDefault();
+      onChoose(visible[0].text);
+    }
+  }}>
+    <div className="ai-terminal-library-tools">
+      <div className="ai-terminal-library-head">
+        <strong><span aria-hidden="true">✦</span> Prompt Library</strong>
+        <button type="button" onClick={onCreate}>Create Prompt</button>
+        <button type="button" aria-label="Close prompt library" onClick={onClose}>×</button>
+      </div>
+      <SearchField inputRef={search} label="Search prompts" placeholder="Search prompts" value={query} onChange={setQuery} />
+      <div className="ai-terminal-categories" aria-label="Prompt categories">
+        {promptCategories.map(item => <button key={item} type="button" aria-pressed={category === item}
+          onClick={() => setCategory(item)}>{item}</button>)}
+      </div>
     </div>
     <div className="ai-terminal-library-results">
       {promptCategories.slice(1).map(group => {
@@ -49,7 +59,9 @@ function PromptLibrary({ prompts, onChoose, onClose, onCreate }: {
         return entries.length > 0 && <div key={group}>
           <div className="ai-terminal-category">{group}</div>
           {entries.map(prompt => <button key={'id' in prompt ? prompt.id : prompt.label} type="button" onClick={() => onChoose(prompt.text)}>
-            <span aria-hidden="true">✦</span>{prompt.label}<span aria-hidden="true">↗</span>
+            <span aria-hidden="true">✦</span>
+            <span className="ai-terminal-prompt-label"><strong>{prompt.label}</strong><small>{prompt.text}</small></span>
+            <span aria-hidden="true">↗</span>
           </button>)}
         </div>;
       })}
@@ -101,7 +113,7 @@ export function AiTerminal({ data, state = EMPTY_TERMINAL, selected, selectSymbo
   const destinationLists = data.lists.filter(list => !list.flag && !list.screen);
   const visibleChats = chats.filter(item => matchesText(item.title, historyQuery));
   const attachedLists = data.lists.filter(list => attached.includes(list.id));
-  const suggestions = chat ? followUpPrompts : starterPrompts;
+  const suggestions = chat ? followUpPrompts : selected ? [...stockStarters, ...marketStarters.slice(0, 2)] : marketStarters;
 
   async function send(question = draft) {
     question = question.trim().slice(0, TERMINAL_INPUT_LIMIT);
@@ -150,7 +162,8 @@ export function AiTerminal({ data, state = EMPTY_TERMINAL, selected, selectSymbo
     <div className="ai-terminal-history">
       <button type="button" className="ai-terminal-history-toggle" aria-expanded={historyOpen}
         onClick={() => { setHistoryOpen(!historyOpen); setHistoryQuery(''); }}>
-        <span aria-hidden="true">◷</span>Chat history<span>{chats.length} {historyOpen ? '▴' : '▾'}</span>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5" /><path d="M8 5v3l2 1" /></svg>
+        Chat history<span>{chats.length} <span aria-hidden="true">{historyOpen ? '▴' : '▾'}</span></span>
       </button>
       {historyOpen && <div className="ai-terminal-history-results">
         <SearchField label="Search chats" placeholder="Search chats" value={historyQuery} onChange={setHistoryQuery} />
@@ -163,7 +176,7 @@ export function AiTerminal({ data, state = EMPTY_TERMINAL, selected, selectSymbo
       </div>}
     </div>
 
-    <div className="ai-terminal-transcript" ref={transcript}>
+    <div className="ai-terminal-transcript" data-view={promptDraft ? 'create' : libraryOpen ? 'library' : chat ? 'chat' : 'welcome'} ref={transcript}>
       {promptDraft ? <form className="ai-terminal-prompt-form" onSubmit={async event => {
         event.preventDefault();
         const label = promptDraft.label.trim();
@@ -181,7 +194,7 @@ export function AiTerminal({ data, state = EMPTY_TERMINAL, selected, selectSymbo
         <label>Instructions<textarea value={promptDraft.text} rows={3} maxLength={TERMINAL_INPUT_LIMIT}
           onChange={event => setPromptDraft({ ...promptDraft, text: event.target.value })} /></label>
         <div><button type="button" onClick={() => setPromptDraft(undefined)}>Cancel</button><button type="submit">Save Prompt</button></div>
-      </form> : libraryOpen ? <PromptLibrary prompts={prompts} onChoose={choosePrompt} onClose={() => setLibraryOpen(false)}
+      </form> : libraryOpen ? <PromptLibrary prompts={prompts} onChoose={choosePrompt} onClose={() => { setLibraryOpen(false); composer.current?.focus(); }}
         onCreate={() => setPromptDraft({ label: '', text: '' })} /> : <>
         {chat?.turns.map(turn => <div className="ai-terminal-turn" key={turn.id}>
           <div className="ai-terminal-question">
@@ -198,19 +211,32 @@ export function AiTerminal({ data, state = EMPTY_TERMINAL, selected, selectSymbo
             </div>}
           </div>
           <div className="ai-terminal-reply-actions">
-            <button type="button" onClick={event => void copyReply(turn, event.currentTarget)}>Copy</button>
-            <button type="button" onClick={() => setPromptDraft({ label: turn.question.slice(0, 80), text: turn.question })}>Save as Prompt</button>
-            {turn.symbols.length > 0 && destinationLists.length > 0 && <button type="button" aria-haspopup="menu" onClick={event =>
-              setDestinations({ anchor: event.currentTarget, turn })}>Add to Watchlist</button>}
+            <button type="button" aria-label="Copy response" title="Copy response" onClick={event => void copyReply(turn, event.currentTarget)}>
+              <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="8" height="8" rx="1" /><path d="M3 10V3h7" /></svg>
+            </button>
+            <button type="button" aria-label="Save as Prompt" title="Save as Prompt"
+              onClick={() => setPromptDraft({ label: turn.question.slice(0, 80), text: turn.question })}>
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 13V3h8v10l-4-3-4 3Z" /></svg>
+            </button>
+            {turn.symbols.length > 0 && destinationLists.length > 0 && <button type="button" aria-haspopup="menu"
+              title="Add to Watchlist" aria-label="Add symbols to watchlist"
+              onClick={event => setDestinations({ anchor: event.currentTarget, turn })}>
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
+            </button>}
           </div>
         </div>)}
-        <div className="ai-terminal-suggestions">
-          <h3>{chat ? 'Suggested follow-ups' : 'Start a conversation'}</h3>
-          {suggestions.map(prompt => <button type="button" key={prompt.label} disabled={busy}
-            onClick={() => void send(terminalPromptText(prompt.text, selected ?? undefined))}>
-            {chat ? terminalPromptText(prompt.text, selected ?? undefined) : prompt.label}<span aria-hidden="true">↗</span>
-          </button>)}
-          <button type="button" className="ai-terminal-browse" onClick={() => setLibraryOpen(true)}>✦ Browse prompt library</button>
+        <div className="ai-terminal-suggestions" data-welcome={!chat || undefined}>
+          {!chat && <span className="ai-terminal-welcome-icon" aria-hidden="true">✦</span>}
+          <h3>{chat ? 'Suggested follow-ups' : selected ? 'Ask about ' + selected : 'Ask about stocks or the markets'}</h3>
+          {suggestions.map(prompt => {
+            const question = terminalPromptText(prompt.text, selected ?? undefined);
+            return <button type="button" key={prompt.label} disabled={busy} onClick={() => void send(question)}>
+              {question}<span aria-hidden="true">↗</span>
+            </button>;
+          })}
+          <button type="button" className="ai-terminal-browse" onClick={() => setLibraryOpen(true)}>
+            <span aria-hidden="true">✦</span> Browse prompt library
+          </button>
         </div>
       </>}
     </div>
@@ -228,8 +254,9 @@ export function AiTerminal({ data, state = EMPTY_TERMINAL, selected, selectSymbo
         </button>)}
       </div>
       <div className="ai-terminal-input">
-        <button type="button" title="Prompt Library" aria-label="Prompt Library" onClick={() => setLibraryOpen(value => !value)}>✦</button>
-        <textarea ref={composer} rows={2} maxLength={TERMINAL_INPUT_LIMIT} value={draft} aria-label="Ask the AI Terminal"
+        <button type="button" title="Prompt Library (/)" aria-label="Prompt Library" aria-pressed={libraryOpen}
+          onClick={() => { setPromptDraft(undefined); setLibraryOpen(value => !value); }}>✦</button>
+        <textarea ref={composer} rows={1} maxLength={TERMINAL_INPUT_LIMIT} value={draft} aria-label="Ask the AI Terminal"
           placeholder={selected ? 'Ask about ' + selected + ' or the markets' : 'Ask about stocks or the markets'}
           onChange={event => {
             const value = event.target.value;
@@ -246,7 +273,14 @@ export function AiTerminal({ data, state = EMPTY_TERMINAL, selected, selectSymbo
               void send();
             }
           }} />
-        <button type="submit" className="ai-terminal-send" aria-label="Send message" disabled={busy || !draft.trim()}>↑</button>
+        <div className="ai-terminal-input-actions">
+          <button type="button" disabled title="Voice input is unavailable in demo mode" aria-label="Voice input">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="2" width="4" height="8" rx="2" /><path d="M4 7v1a4 4 0 0 0 8 0V7M8 12v2" /></svg>
+          </button>
+          <button type="submit" className="ai-terminal-send" aria-label="Send message" disabled={busy || !draft.trim()}>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 7.5 8 3l4.5 4.5M8 3v10" /></svg>
+          </button>
+        </div>
       </div>
       <div className="ai-terminal-mode">Demo mode · Uses local Eagle context</div>
     </form>
