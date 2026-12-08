@@ -65,3 +65,45 @@ Requisito para a futura integração entre o salvamento automático da visão do
 - Uma visão de um período antigo é reaberta nas mesmas datas.
 - Uma primeira resposta de 300 velas para uma visão de cerca de 500 preserva a escala salva e carrega o complemento. Se houver uma SMA de 200, também solicita o histórico anterior que estiver faltando.
 - Reabrir uma visão já coberta pelo cache reaproveita as velas. Uma sobreposição parcial gera pedidos apenas para as faixas ausentes.
+
+# Gráfico — intervalos diários agrupados
+
+Primeiro bloco dos 20 timeframes: 1D, 2D, 3D, W, 2W, M, 2M, 3M, 6M e 12M para os 1.999 ativos do catálogo. O 1h continua só nos 17 ativos do piloto e o intraday fica para o bloco seguinte.
+
+## Fonte
+
+- Todos os intervalos diários e superiores vêm da mesma série 1D do ativo: o mesmo cache do navegador, o mesmo SQLite e os mesmos pedidos ao serviço. O serviço não ganha séries nem cópias persistentes por intervalo agrupado.
+- O navegador converte a necessidade do intervalo em dias: até o fim do período que contém a data pedida, com o máximo de dias úteis que os períodos podem ter (2, 3, 5, 10, 23, 45, 66, 132 e 262), mais um período de folga. Só as faixas diárias que faltam vão ao serviço, e do serviço à Alpaca.
+- Trocar entre intervalos cuja faixa diária já está no cache não faz nenhum pedido.
+- O 1D segue o fluxo atual de sessão fechada.
+- A linha RS nos intervalos diários e agrupados carrega o histórico diário do benchmark para a mesma necessidade do gráfico (faixa exibida e aquecimento) e agrupa como o gráfico. Reaproveita as faixas do cache e pede só o que falta; no 1h, o benchmark continua com as velas mais recentes.
+
+## Regras de agrupamento
+
+As regras são as do motor do Eagle (`timeframeStart` em `src/chart/demoBars.ts`), com duas correções:
+
+- **2D e 3D:** blocos de dias úteis contados a partir de uma segunda-feira fixa (05/01/1970). Antes, a âncora contava dias corridos, e o fim de semana cortava blocos ao meio a cada semana. Um bloco atravessa o fim de semana quando cai assim (sexta e segunda num 2D).
+- **W:** semana de segunda a domingo, datada pela segunda-feira.
+- **2W:** pares de semanas contados a partir da mesma segunda-feira fixa e datados pela primeira segunda-feira do par. Antes a data caía numa quinta-feira. A contagem atravessa a virada do ano sem recomeçar.
+- **M, 2M, 3M, 6M e 12M:** meses do calendário. Os períodos de 2, 3 e 6 meses começam em janeiro (bimestres, trimestres e semestres) e o 12M é o ano civil.
+- **OHLCV:** abertura do primeiro pregão, máxima e mínima do período, fechamento do último pregão e soma dos volumes.
+- **Data da vela:** o início do período (segunda-feira, dia 1º ou o primeiro dia útil do bloco), mesmo quando esse dia é feriado ou fim de semana. Assim a data de uma vela não depende de quais dias foram carregados.
+
+## Feriados e fronteiras
+
+- Feriados não têm vela diária e não deslocam a contagem: no 2D e no 3D o bloco que contém o feriado fica com menos pregões. Exemplo: em 2025, o Juneteenth (quinta, 19/06) deixa o bloco de 19 e 20/06 só com a sexta.
+- Uma semana que atravessa a virada do ano continua sendo uma semana só. As fronteiras de mês e de ano valem para M a 12M, não para W e 2W.
+
+## Bordas e estabilidade
+
+- Um período cortado pela borda do trecho carregado fica de fora: o primeiro, a não ser que o trecho comece com o histórico ou no primeiro dia do período, e o último, a não ser que o trecho chegue ao fim do período. Assim uma vela agrupada nunca muda quando chegam dias mais antigos ou mais novos; o período cortado aparece completo depois.
+- O período atual aparece com os pregões fechados que já tem: numa terça-feira, a vela semanal mostra só a segunda.
+- O aviso de início do histórico mostra a data do primeiro pregão, não a do período.
+
+## Visão
+
+- Um intervalo agrupado que acompanha a última vela carrega pelo menos as 300 velas mais recentes, mais o aquecimento dos indicadores ativos; a área visível manda quando pede mais. As 300 velas são uma meta: quando o histórico do ativo é menor, o gráfico abre com as velas que existem e mostra o aviso de início.
+- Na troca de intervalo, se o novo intervalo não tem visão salva e a última vela está na tela, o gráfico mantém o número de velas visíveis e o espaço depois da última vela. Numa série com menos velas que isso, mostra todas e mantém a proporção do espaço à direita. Enquanto o usuário não mexe no gráfico, essa visão segue igual pelas trocas seguintes, sem encolher ao passar por uma série curta. Com visão salva do intervalo, vale a visão salva.
+- A escala de preço manual continua manual na troca de ativo e na troca de intervalo, com o mesmo enquadramento relativo aos preços visíveis. Enquanto chegam as primeiras partes da série (o head e depois os dias mais antigos de um intervalo agrupado), o enquadramento é refeito sobre as velas visíveis, até o primeiro gesto do usuário ou a primeira mudança na escala. Uma série sem velas guarda o enquadramento para a próxima série com velas.
+- Valem as demais regras de visão: visão salva por intervalo, data de referência na troca de ativo, posição preservada quando chegam velas.
+- Sem velas (série indisponível), a escala de preço não mostra números da série anterior.

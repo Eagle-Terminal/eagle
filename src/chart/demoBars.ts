@@ -137,19 +137,40 @@ export function timeframeStart(time: number, timeframe: Timeframe) {
   }
   if (timeframe === '1D') return day;
   if (timeframe.endsWith('D')) {
+    // Blocks of weekdays counted from a fixed Monday, so a block never changes when older history arrives. A holiday
+    // only shortens its block; Saturday and Sunday join the block of the Friday before them.
     const span = timeframeCount(timeframe);
-    const index = Math.round(day / ONE_DAY);
-    return (index - ((index % span) + span) % span) * ONE_DAY;
+    const index = weekdayIndex(day);
+    return weekdayTime(index - floorMod(index, span));
   }
   const date = new Date(day * 1000);
   if (timeframe.endsWith('W')) {
+    // Weeks start on Monday; longer spans count weeks from the same fixed Monday and are dated by their first Monday.
     const weekStart = day - ((date.getUTCDay() + 6) % 7) * ONE_DAY;
     const weeks = timeframeCount(timeframe);
-    if (weeks <= 1) return weekStart;
-    const weekIndex = Math.round(weekStart / (7 * ONE_DAY));
-    return (weekIndex - (weekIndex % weeks)) * 7 * ONE_DAY;
+    const index = Math.round(weekStart / ONE_DAY - EPOCH_MONDAY) / 7;
+    return (EPOCH_MONDAY + (index - floorMod(index, weeks)) * 7) * ONE_DAY;
   }
   return Date.UTC(date.getUTCFullYear(), Math.floor(date.getUTCMonth() / timeframeCount(timeframe)) * timeframeCount(timeframe), 1) / 1000;
+}
+
+const floorMod = (value: number, span: number) => ((value % span) + span) % span;
+const EPOCH_MONDAY = 4; // 1970-01-05, in days since the epoch
+/** Weekdays since 1970-01-05 (a Monday); Saturday and Sunday count as the Friday before them. */
+function weekdayIndex(day: number) {
+  const days = Math.round(day / ONE_DAY) - EPOCH_MONDAY;
+  return Math.floor(days / 7) * 5 + Math.min(4, floorMod(days, 7));
+}
+const weekdayTime = (index: number) => (EPOCH_MONDAY + Math.floor(index / 5) * 7 + floorMod(index, 5)) * ONE_DAY;
+
+/** Start of the period after the one that holds `time`, for daily and longer timeframes. */
+export function nextTimeframeStart(time: number, timeframe: Timeframe) {
+  const start = timeframeStart(time, timeframe);
+  const count = timeframeCount(timeframe);
+  if (timeframe.endsWith('D')) return weekdayTime(weekdayIndex(start) + count);
+  if (timeframe.endsWith('W')) return start + count * 7 * ONE_DAY;
+  const date = new Date(start * 1000);
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + count, 1) / 1000;
 }
 
 // Subdivide the existing simulated bars when the requested interval cuts across a five-minute boundary.

@@ -869,7 +869,8 @@ export class Chart implements Host {
     const css = this.bg.css()!
     const tickColors = { ...this.colors, priceAxisText: this.scaleStyle.textColor ?? this.colors.priceAxisText }
     for (const p of this.panes) {
-      if (!p.options.axisLabels) continue
+      // Without bars the scales keep the last range they fitted: no numbers of a previous series stay on screen.
+      if (!p.options.axisLabels || !this.times.length) continue
       drawPriceTicks(css, p, p.scale.ticks(), this.plotWidth, this.options.fontFamily, tickColors, this.scaleStyle.fontSize)
       for (const a of p.leftAxes) drawPriceTicks(css, p, a.scale.ticks(), a.x, this.options.fontFamily, tickColors, this.scaleStyle.fontSize)
     }

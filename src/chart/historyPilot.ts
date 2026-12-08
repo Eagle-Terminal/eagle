@@ -1,13 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { barsForTimeframe, nextTimeframeStart } from './demoBars.ts';
 import type { Bar } from './demoBars.ts';
 import type { HistoryNeed } from './chartView.ts';
-import { HISTORY_INITIAL_BARS, HISTORY_SEARCH, HISTORY_SYMBOLS, historyIntervalsFor, historySymbolFor, isHistorySeries, isHistorySymbol } from './historyUniverse.ts';
-import type { HistoryInterval } from './historyUniverse.ts';
+import { HISTORY_INITIAL_BARS, HISTORY_SEARCH, HISTORY_SYMBOLS, historyIntervalOf, historyIntervalsFor, historySymbolFor,
+  historyTimeframesFor, isHistorySeries, isHistorySymbol } from './historyUniverse.ts';
+import type { HistoryInterval, HistoryTimeframe } from './historyUniverse.ts';
 
 export const historyPilot = import.meta.env?.EAGLE_HISTORY_PILOT === true;
 export const historySymbols = HISTORY_SYMBOLS;
 export { HISTORY_SEARCH as historySearch };
-export { historyIntervalsFor, historySymbolFor, isHistorySeries, isHistorySymbol };
+export { historyIntervalOf, historyIntervalsFor, historySymbolFor, historyTimeframesFor, isHistorySeries, isHistorySymbol };
+export type { HistoryTimeframe };
 /** A symbol of the history universe (HISTORY_SYMBOLS); about two thousand, so it is not a union of literals. */
 export type HistorySymbol = string;
 export type { HistoryInterval };
@@ -310,7 +313,7 @@ export function useChartHistory(symbol?: HistorySymbol, interval?: HistoryInterv
  * a time. While a request is out the bars already held stay on screen (`loading`); `limited` tells that the history
  * starts before the need is met, and `atHead` that the stretch ends at the newest bar.
  */
-export function useChartRange(symbol?: HistorySymbol, interval?: HistoryInterval, need?: HistoryNeed, prefetch = false) {
+export function useChartRange(symbol?: HistorySymbol, interval?: HistoryInterval, need?: HistoryNeed, prefetch = false, prefetchScale = 1) {
   const key = symbol && interval ? keyOf(symbol, interval) : undefined;
   useSeriesListeners(key ? [key] : [], need);
   useEffect(() => evict(), [key, need?.end, need?.bars]);
@@ -324,7 +327,7 @@ export function useChartRange(symbol?: HistorySymbol, interval?: HistoryInterval
   let request = plan?.request;
   if (prefetch && interval && need && segment && request !== 'head' && !plan?.limited &&
     (need.end === null || segment.from <= need.end && need.end < segment.to)) {
-    const policy = PREFETCH[interval];
+    const policy = { threshold: PREFETCH[interval].threshold * prefetchScale, reserve: PREFETCH[interval].reserve * prefetchScale };
     const have = need.end === null ? segment.bars.length : countUntil(segment.bars, need.end);
     if (have <= need.bars + policy.threshold && retainedBars() + policy.reserve <= maxBars) {
       request = planHistory(segments, { ...need, bars: need.bars + policy.reserve }, true, wasAnswered).request ?? request;
@@ -343,11 +346,112 @@ export function useChartRange(symbol?: HistorySymbol, interval?: HistoryInterval
   return {
     bars: plan?.segment?.bars,
     atHead: plan?.segment?.to === Infinity,
+    // The dates the stretch covers with no bar missing: [from, to).
+    from: plan?.segment?.from,
+    to: plan?.segment?.to,
     loading: required && !!id && failure !== id,
     limited: !!plan?.limited,
     error: required && !!id && failure === id,
     retry: () => { setFailure(undefined); setAttempt(value => value + 1); },
   };
+}
+
+// Grouped bars of a cached stretch, by the stretch's bar array: recomputed only when the stretch changes.
+const groupedStretches = new WeakMap<readonly Bar[], { id: string; bars: Bar[] }>();
+function groupedStretch(segment: Segment, timeframe: HistoryTimeframe) {
+  const id = `${timeframe}|${segment.from}|${segment.to}`;
+  const cached = groupedStretches.get(segment.bars);
+  if (cached?.id === id) return cached.bars;
+  const bars = groupDaily(segment.bars, timeframe, segment.from, segment.to);
+  groupedStretches.set(segment.bars, { id, bars });
+  return bars;
+}
+
+/**
+ * Bars of several series for the same need on a daily timeframe, by symbol: the relative-strength benchmarks of a chart.
+ * Like useChartRange, each series takes the stretch that holds the need from the browser cache and asks the service
+ * only for what that stretch lacks; grouped timeframes group the benchmark's daily bars like the chart's.
+ */
+export function useBenchmarkRanges(symbols: readonly HistorySymbol[], timeframe?: HistoryTimeframe, need?: HistoryNeed) {
+  const days = weekdaysPerBar(timeframe);
+  const interval = timeframe && historyIntervalOf(timeframe);
+  const sourceNeed = useMemo(() => !need || !days ? need : dailyNeed(need, timeframe!), [days, timeframe, need]);
+  const keys = interval && sourceNeed ? [...new Set(symbols)].map(symbol => keyOf(symbol, interval)) : [];
+  useSeriesListeners(keys, sourceNeed);
+  const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
+  const plans = keys.map(key => {
+    const entry = series.get(key);
+    return [key, planHistory(entry?.segments ?? [], sourceNeed!, fresh(key), range => !!entry?.answered.has(requestId(key, range)))] as const;
+  });
+  const requests = plans.flatMap(([key, plan]) => plan.request ? [{ key, request: plan.request, id: requestId(key, plan.request) }] : []);
+  const ids = requests.map(item => item.id).join(',');
+  useEffect(() => {
+    let active = true;
+    for (const { key, request, id } of requests) {
+      if (failed.has(id)) continue;
+      void load(key, request).catch(() => { if (active) setFailed(current => new Set(current).add(id)); });
+    }
+    return () => { active = false; };
+    // The requests are described by their ids.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ids]);
+  const next: Partial<Record<HistorySymbol, Bar[]>> = {};
+  for (const [key, { segment }] of plans) {
+    if (!segment?.bars.length) continue;
+    next[key.split('|')[0]] = days ? groupedStretch(segment, timeframe!) : segment.bars;
+  }
+  // The same object while the series are unchanged, so charts redraw only when bars arrive.
+  const previous = useRef(next);
+  const same = Object.keys(next).length === Object.keys(previous.current).length &&
+    Object.entries(next).every(([symbol, value]) => previous.current[symbol] === value);
+  if (!same) previous.current = next;
+  return previous.current;
+}
+
+/** Newest bars a grouped timeframe opens with, besides the visible ones and the indicators' warm-up. */
+export const HISTORY_RECENT_BARS = 300;
+// Most weekdays in one period of each grouped timeframe: the daily bars a period can hold, at most.
+const WEEKDAYS: Partial<Record<HistoryTimeframe, number>> = {
+  '2D': 2, '3D': 3, '1W': 5, '2W': 10, '1M': 23, '2M': 45, '3M': 66, '6M': 132, '12M': 262,
+};
+/** Daily bars a period of the timeframe can hold, at most; undefined for timeframes with series of their own. */
+export const weekdaysPerBar = (timeframe: HistoryTimeframe | undefined) => timeframe && WEEKDAYS[timeframe];
+
+/**
+ * The daily bars behind a need of a grouped timeframe: up to the end of the period that holds `end`, with as many
+ * days as the periods can hold, plus one period to replace a first period cut by the edge of the loaded stretch.
+ */
+export function dailyNeed(need: HistoryNeed, timeframe: HistoryTimeframe): HistoryNeed {
+  const days = weekdaysPerBar(timeframe) ?? 1;
+  return { end: need.end === null ? null : nextTimeframeStart(need.end, timeframe) - 1, bars: (Math.ceil(need.bars) + 1) * days };
+}
+
+/**
+ * Groups a stretch of daily bars covering [from, to) into the timeframe's periods. A period the stretch cuts is left
+ * out, so a bar never changes when older or newer days arrive: the first one unless the stretch starts with the
+ * history or on the period's first day, the last one unless the stretch reaches the end of the period. At the head
+ * (to = Infinity) the current period shows the closed sessions it has so far.
+ */
+export function groupDaily(daily: readonly Bar[], timeframe: HistoryTimeframe, from: number, to: number): Bar[] {
+  const grouped = barsForTimeframe(daily as Bar[], timeframe);
+  if (timeframe === '1D' || timeframe === '1h' || !grouped.length) return grouped;
+  const start = from <= grouped[0].time ? 0 : 1;
+  const end = to === Infinity || to >= nextTimeframeStart(grouped.at(-1)!.time, timeframe) ? grouped.length : grouped.length - 1;
+  return grouped.slice(start, Math.max(start, end));
+}
+
+/**
+ * Bars of one chart timeframe for a view. 1D and 1h are stored series; the longer daily timeframes group the same
+ * symbol's daily bars, so every timeframe shares one daily series, one cache and the same requests to the service.
+ * `daily` holds the daily bars behind grouped bars.
+ */
+export function useTimeframeRange(symbol?: HistorySymbol, timeframe?: HistoryTimeframe, need?: HistoryNeed, prefetch = false) {
+  const days = weekdaysPerBar(timeframe);
+  const sourceNeed = useMemo(() => !need || !days ? need : dailyNeed(need, timeframe!), [days, timeframe, need]);
+  const range = useChartRange(symbol, timeframe && historyIntervalOf(timeframe), sourceNeed, prefetch, days ?? 1);
+  const bars = useMemo(() => !days || !range.bars || range.from === undefined || range.to === undefined ? range.bars :
+    groupDaily(range.bars, timeframe!, range.from, range.to), [days, timeframe, range.bars, range.from, range.to]);
+  return { ...range, bars, daily: days ? range.bars : undefined };
 }
 
 /** Browser cache figures, for tests and measurements. */

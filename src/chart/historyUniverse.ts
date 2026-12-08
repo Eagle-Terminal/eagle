@@ -45,3 +45,15 @@ export const historyIntervalsFor = (symbol: unknown): readonly HistoryInterval[]
   !isHistorySymbol(symbol) ? [] : pilot.has(symbol) ? HISTORY_INTERVALS : DAILY;
 export const isHistorySeries = (symbol: unknown, interval: unknown): interval is HistoryInterval =>
   historyIntervalsFor(symbol).some(item => item === interval);
+
+/**
+ * Chart timeframes built in the browser from the stored daily bars of a symbol, with no series of their own on the
+ * service: the daily bars are fetched once and grouped (timeframeStart in demoBars.ts).
+ */
+export const HISTORY_DAILY_TIMEFRAMES = ['1D', '2D', '3D', '1W', '2W', '1M', '2M', '3M', '6M', '12M'] as const;
+export type HistoryTimeframe = typeof HISTORY_DAILY_TIMEFRAMES[number] | '1h';
+/** The timeframes a chart can show for a symbol: every daily one, and 1h for the pilot assets. */
+export const historyTimeframesFor = (symbol: unknown): readonly HistoryTimeframe[] =>
+  !isHistorySymbol(symbol) ? [] : pilot.has(symbol) ? [...HISTORY_DAILY_TIMEFRAMES, '1h'] : HISTORY_DAILY_TIMEFRAMES;
+/** The stored series a chart timeframe is built from. */
+export const historyIntervalOf = (timeframe: HistoryTimeframe): HistoryInterval => timeframe === '1h' ? '1h' : '1D';
