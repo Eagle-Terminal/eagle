@@ -15,7 +15,7 @@ import { ChartComparison } from './MarketChart.tsx';
 import { AiTerminal, AiTerminalNewChat } from './AiTerminal.tsx';
 import type { AiTerminalState } from './aiTerminal.ts';
 import { NaaimExposure } from './NaaimExposure.tsx';
-import { PREVIEW_NAAIM_REPORTS } from './naaimExposurePreview.ts';
+import { PREVIEW_NAAIM_PRICES, PREVIEW_NAAIM_REPORTS } from './naaimExposurePreview.ts';
 import { CotMarketPicker, CotPositioning } from './CotPositioning.tsx';
 import { PREVIEW_COT_MARKETS } from './cotPositioningPreview.ts';
 import { MarketBrief } from './MarketBrief.tsx';
@@ -381,6 +381,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : panel.kind === 'ai-terminal' ? <AiTerminal data={market} state={aiTerminal} selected={symbol}
                   selectSymbol={selectSymbol} apply={apply} update={updateMarket} />
                 : panel.kind === 'naaim-exposure' ? <NaaimExposure reports={market.naaimReports ?? PREVIEW_NAAIM_REPORTS}
+                  prices={market.naaimReports === undefined ? PREVIEW_NAAIM_PRICES : market.priceHistory}
                   preview={market.naaimReports === undefined} />
                 : panel.kind === 'cot-positioning' ? <CotPositioning market={cotMarket} preview={market.cotMarkets === undefined} />
                 : panel.kind === 'market-brief' ? <MarketBrief snapshot={market.marketBrief} />
