@@ -105,8 +105,12 @@ function Terminal({ workspace: { state, apply: applyWorkspace, undo, warning }, 
     if (changes.fullScreen === false && document.fullscreenElement) toggleFullScreen();
     void applyWorkspace({ type: 'set-toolbar-widgets', changes });
   }
-  const journalRange = state.journalDateRange ?? allJournalDates;
-  const [journalDemo, setJournalDemo] = useState(false);
+  const [journalDemoChoice, setJournalDemo] = useState<boolean>();
+  const [journalDemoRange, setJournalDemoRange] = useState(allJournalDates);
+  const hasSavedJournal = Boolean(state.journalTrades?.length || state.journalModelBooks?.length ||
+    state.journalNotebook?.folders.length || Object.keys(state.journalNotebook?.entries ?? {}).length);
+  const journalDemo = journalDemoChoice ?? !hasSavedJournal;
+  const journalRange = journalDemo ? journalDemoRange : state.journalDateRange ?? allJournalDates;
   const [openedDashboards, setOpenedDashboards] = useState<string[]>([]);
   const appPage = isAppPage(state.settingsSection) ? state.settingsSection : undefined;
   const settings = isSettingsPageId(state.settingsSection) ? state.settingsSection : undefined;
@@ -269,7 +273,10 @@ function Terminal({ workspace: { state, apply: applyWorkspace, undo, warning }, 
       {appPage && <AppStudio key={appPage} page={appPage} dashboard={dashboard} apps={state.catalogApps ?? []} apply={apply} />}
       {inJournal && <JournalToolbar pages={allItems.filter(item => item.folderId === dashboard.folderId)}
         active={dashboard.id} onPage={id => void apply({ type: 'select-dashboard', id })}
-        range={journalRange} onRange={range => void apply({ type: 'set-journal-date-range', range })} demo={journalDemo} onDemo={setJournalDemo} showFilters={journalFilters} />}
+        range={journalRange} onRange={range => {
+          if (journalDemo) setJournalDemoRange(range);
+          else void apply({ type: 'set-journal-date-range', range });
+        }} demo={journalDemo} onDemo={setJournalDemo} showFilters={journalFilters} />}
       {hasPanelGrid && <DashboardGrid key={dashboard.id} dashboard={dashboard} apply={apply} undo={undo}
         alerts={state.assetAlerts} alertHistory={state.assetAlertTriggers} openPositions={state.openPositions} journalTrades={state.journalTrades}
         journalRange={inJournal ? journalRange : undefined} journalDemo={inJournal && journalDemo}

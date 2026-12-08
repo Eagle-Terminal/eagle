@@ -16,8 +16,18 @@ const views = [['all', 'All Notes', '▤'], ['favorites', 'Favorites', '☆'], [
 const initialTools: NoteToolId[] = ['bold', 'italic', 'underline', 'bullet', 'numbered'];
 const titleOf = (note: NotebookEntry) => note.title.trim() || 'Untitled';
 
-export function JournalNotebookPanel({ notebook = emptyNotebook, apply, history, symbol, demo }: {
-  notebook?: JournalNotebook; apply: ApplyAction; history?: MarketHistory; symbol?: string; demo?: boolean;
+function NotebookChart({ snapshot, remove }: { snapshot: NonNullable<NotebookEntry['snapshot']>; remove?: () => void }) {
+  return <div className="journal-note-chart">
+    <div className="journal-bar"><strong>{snapshot.ticker} · Daily Snapshot</strong>
+      {snapshot.demo && <span className="journal-pill">Demo data</span>}
+      {remove && <button type="button" onClick={remove}>Remove Chart</button>}
+    </div>
+    <JournalChart points={snapshot.prices} label={snapshot.ticker + ' saved daily chart'} />
+  </div>;
+}
+
+export function JournalNotebookPanel({ notebook = emptyNotebook, apply, history, symbol, demo, readOnly }: {
+  notebook?: JournalNotebook; apply: ApplyAction; history?: MarketHistory; symbol?: string; demo?: boolean; readOnly?: boolean;
 }) {
   const [view, setView] = useState('all');
   const [selected, setSelected] = useState<string>();
@@ -65,14 +75,14 @@ export function JournalNotebookPanel({ notebook = emptyNotebook, apply, history,
 
   return <section className="journal-notebook" aria-label="Notebook">
     <aside className="journal-library-navigation" aria-label="Notebook navigation">
-      <button type="button" className="journal-primary" onClick={() => void createNote()}>+ New Note</button>
+      {!readOnly && <button type="button" className="journal-primary" onClick={() => void createNote()}>+ New Note</button>}
       <div className="journal-library-list">
         {views.map(([key, label, icon]) => <button key={key} type="button" aria-pressed={view === key}
           onClick={() => { setView(key); setSelected(undefined); }}><span className="journal-note-icon" aria-hidden="true">{icon}</span>{label}</button>)}
       </div>
       <div className="journal-library-heading"><span>Folders</span>
-        <button type="button" className="market-compact-button market-plus" title="New Folder" aria-label="New Folder"
-          onClick={event => { setError(''); setRemoveFolder(false); setFolderMenu({ anchor: event.currentTarget }); }}>+</button>
+        {!readOnly && <button type="button" className="market-compact-button market-plus" title="New Folder" aria-label="New Folder"
+          onClick={event => { setError(''); setRemoveFolder(false); setFolderMenu({ anchor: event.currentTarget }); }}>+</button>}
       </div>
       <div className="journal-library-list">
         {notebook.folders.map(folder => <button key={folder.id} type="button" aria-pressed={view === 'folder:' + folder.id}
@@ -81,8 +91,8 @@ export function JournalNotebookPanel({ notebook = emptyNotebook, apply, history,
     </aside>
     <section className="journal-notebook-list" aria-label="Notebook notes">
       {activeFolder && <div className="journal-library-heading"><strong>{activeFolder.name}</strong>
-        <button type="button" className="market-compact-button" aria-label="Folder Settings" title="Folder Settings"
-          onClick={event => { setError(''); setRemoveFolder(false); setFolderMenu({ anchor: event.currentTarget, id: activeFolder.id }); }}>⋯</button></div>}
+        {!readOnly && <button type="button" className="market-compact-button" aria-label="Folder Settings" title="Folder Settings"
+          onClick={event => { setError(''); setRemoveFolder(false); setFolderMenu({ anchor: event.currentTarget, id: activeFolder.id }); }}>⋯</button>}</div>}
       <SearchField label="Search notes" placeholder="Search notes" value={query} onChange={setQuery} />
       <div className="journal-library-list">
         {rows.map(([key, note]) => <button type="button" key={key} aria-pressed={key === id} onClick={() => setSelected(key)}>
@@ -93,7 +103,16 @@ export function JournalNotebookPanel({ notebook = emptyNotebook, apply, history,
       </div>
     </section>
     <div className="journal-notebook-editor" key={id ?? 'empty'}>
-      {id && current ? <>
+      {id && current ? readOnly ? <>
+        <section className="journal-note-readonly journal-demo-note">
+          <h3>{titleOf(current)}</h3>
+          <div className="journal-demo-meta">{current.tags?.map(tag => <span className="journal-pill" key={tag}>{tag}</span>)}
+            {current.template && <span className="journal-pill">Template</span>}
+            {current.updatedOn && <time dateTime={current.updatedOn}>{journalDateLabel(current.updatedOn)}</time>}</div>
+          <p>{current.text}</p>
+        </section>
+        {current.snapshot && <NotebookChart snapshot={current.snapshot} />}
+      </> : <>
         <div className="journal-bar">
           {current.trashed ? <button type="button" onClick={() => void editNote(id, { trashed: undefined })}>Restore</button> : <>
             <button type="button" aria-pressed={!!current.favorite} onClick={() => void editNote(id, { favorite: !current.favorite })}>Favorite</button>
@@ -127,16 +146,11 @@ export function JournalNotebookPanel({ notebook = emptyNotebook, apply, history,
               else delete sheet[cell];
               return { ...state, entries: { ...state.entries, [id]: { ...note, sheet } } };
             } })} />
-          {current.snapshot && <div className="journal-note-chart">
-            <div className="journal-bar"><strong>{current.snapshot.ticker} · Daily Snapshot</strong>
-              {current.snapshot.demo && <span className="journal-pill">Demo data</span>}
-              <button type="button" onClick={() => void editNote(id, { snapshot: undefined })}>Remove Chart</button></div>
-            <JournalChart points={current.snapshot.prices} label={current.snapshot.ticker + ' saved daily chart'} />
-          </div>}
+          {current.snapshot && <NotebookChart snapshot={current.snapshot} remove={() => void editNote(id, { snapshot: undefined })} />}
         </>}
       </> : <div className="journal-library-empty">
         <strong>Trading Notebook</strong>
-        <button type="button" className="journal-primary" onClick={() => void createNote()}>New Note</button>
+        {!readOnly && <button type="button" className="journal-primary" onClick={() => void createNote()}>New Note</button>}
       </div>}
     </div>
     {folderMenu && <ActionMenu anchor={folderMenu.anchor} dialog label={editedFolder ? 'Folder Settings' : 'New Folder'}

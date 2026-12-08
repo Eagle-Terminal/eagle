@@ -24,15 +24,15 @@ export function JournalToolbar({ pages, active, onPage, range, onRange, demo, on
       {pages.map(page => <button key={page.id} type="button" aria-current={page.id === active ? 'page' : undefined}
         onClick={() => onPage(page.id)}>{page.name}</button>)}
     </nav>
-    {showFilters && <div className="journal-page-controls">
+    <div className="journal-page-controls">
       {demo && <span className="journal-pill" role="status">Demo data</span>}
-      <button type="button" aria-haspopup="dialog" aria-expanded={!!anchor}
+      {showFilters && <><button type="button" aria-haspopup="dialog" aria-expanded={!!anchor}
         onClick={event => { setError(false); setAnchor(anchor ? undefined : event.currentTarget); }}>
         {activeRange ? [range.from ?? 'Any start', range.to ?? 'Any end'].join(' – ') : 'All Dates'} ▾
       </button>
-      {activeRange && <button type="button" onClick={() => selectRange(allJournalDates)}>Clear Dates</button>}
+      {activeRange && <button type="button" onClick={() => selectRange(allJournalDates)}>Clear Dates</button>}</>}
       <button type="button" aria-pressed={demo} onClick={() => onDemo(!demo)}>{demo ? 'Exit Demo' : 'Preview Demo'}</button>
-    </div>}
+    </div>
     {anchor && showFilters && <ActionMenu anchor={anchor} alignEnd dialog label="Journal date range" onClose={() => setAnchor(undefined)}>
       <form className="journal-form journal-date-form" onSubmit={event => {
         event.preventDefault();

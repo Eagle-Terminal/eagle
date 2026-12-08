@@ -26,9 +26,10 @@ import { TopMovers, TopMoversToolbar } from './TopMovers.tsx';
 import { defaultTopMovers } from './topMovers.ts';
 import type { TopMoversSettings } from './topMovers.ts';
 import { AddOpenPosition, OpenPositionColumns, OpenPositions } from './OpenPositions.tsx';
+import './journalDemo.css';
 import { JournalOverview, isJournalOverview } from './JournalOverview.tsx';
 import { easternCalendarDate } from './calendarDates.ts';
-import { journalDemoTrades } from './journalDemo.ts';
+import { buildJournalDemo } from './journalDemo.ts';
 import { allJournalDates, journalTradesInRange } from './journalView.ts';
 import type { JournalRange } from './journalView.ts';
 import { journalSummary } from './journalAnalytics.ts';
@@ -128,11 +129,12 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   onOpenAppPage: (page: 'builder' | 'public-library') => void;
   onToggleCatalog: (event: MouseEvent<HTMLButtonElement>) => void;
 }) {
-  const journalRows = useMemo(() => journalTradesInRange(journalDemo ? journalDemoTrades(easternCalendarDate()) : journalTrades ?? [],
-    journalRange), [journalTrades, journalRange, journalDemo]);
+  const demoJournal = useMemo(() => journalDemo ? buildJournalDemo(easternCalendarDate()) : undefined, [journalDemo]);
+  const journalRows = useMemo(() => journalTradesInRange(demoJournal?.trades ?? journalTrades ?? [], journalRange),
+    [journalTrades, journalRange, demoJournal]);
   const journalStats = useMemo(() => journalSummary(journalRows), [journalRows]);
-  const journalHistory = journalMarket ?? PREVIEW_MARKET;
-  const journalSymbol = journalHistory.symbol ?? Object.keys(journalHistory.priceHistory ?? journalHistory.priceBars ?? {})[0];
+  const journalHistory = demoJournal?.history ?? journalMarket ?? PREVIEW_MARKET;
+  const journalSymbol = (demoJournal ? undefined : journalMarket?.symbol) ?? Object.keys(journalHistory.priceHistory ?? journalHistory.priceBars ?? {})[0];
   // Shows the new layout while the save waits for the storage lock, so the panel never jumps back.
   const [panels, showPanels] = useOptimistic(dashboard.panels ?? NO_PANELS);
   const market = useMemo(() => dashboard.marketData ? withPreviewData(dashboard.marketData) : PREVIEW_MARKET, [dashboard.marketData]);
@@ -412,10 +414,13 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                   selected={symbol} selectSymbol={selectSymbol} update={updateMarket} apply={apply} />
                 : topMovers ? <TopMovers data={market} settings={topMovers} onSettings={setTopMovers}
                   selected={symbol} selectSymbol={selectSymbol} update={updateMarket} apply={apply} />
-                : panel.kind === 'journal-trades' ? <JournalTrades trades={journalRows} apply={apply} history={journalDemo ? PREVIEW_MARKET : journalHistory} demo={journalDemo || !journalMarket} readOnly={journalDemo} />
-                : panel.kind === 'journal-notebook' ? <JournalNotebookPanel notebook={journalNotebook} apply={apply} history={journalHistory} symbol={journalSymbol} demo={!journalMarket} />
-                : panel.kind === 'journal-model-books' ? <ModelBooksPanel books={journalModelBooks} apply={apply} history={journalHistory} symbol={journalSymbol} demo={!journalMarket} />
-                : isJournalOverview(panel.kind) ? <JournalOverview kind={panel.kind} summary={journalStats} endDate={journalRange.to} />
+                : panel.kind === 'journal-trades' ? <JournalTrades trades={journalRows} apply={apply} history={journalHistory} demo={journalDemo || !journalMarket} readOnly={journalDemo} />
+                : panel.kind === 'journal-notebook' ? <JournalNotebookPanel key={journalDemo ? 'demo' : 'saved'} notebook={demoJournal?.notebook ?? journalNotebook}
+                  apply={apply} history={journalHistory} symbol={journalSymbol} demo={journalDemo || !journalMarket} readOnly={journalDemo} />
+                : panel.kind === 'journal-model-books' ? <ModelBooksPanel key={journalDemo ? 'demo' : 'saved'} books={demoJournal?.books ?? journalModelBooks}
+                  apply={apply} history={journalHistory} symbol={journalSymbol} demo={journalDemo || !journalMarket} readOnly={journalDemo} />
+                : isJournalOverview(panel.kind) ? <JournalOverview kind={panel.kind} summary={journalStats} endDate={journalRange.to}
+                  history={demoJournal?.history ?? journalMarket} />
                 : positionList ? <OpenPositions positions={openPositions} selected={symbol} selectSymbol={selectSymbol}
                   apply={apply} settings={positionList} onSettings={setPositionList} />
                 : industryRanks ? <IndustryRanks key={industryRanks.level} data={market} settings={industryRanks}

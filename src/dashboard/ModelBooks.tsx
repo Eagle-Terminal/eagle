@@ -54,8 +54,8 @@ function ExampleEditor({ example, books, book, apply, onClose }: {
   </form>;
 }
 
-export function ModelBooksPanel({ books = emptyModelBooks, apply, history, symbol, demo }: {
-  books?: ModelBook[]; apply: ApplyAction; history?: MarketHistory; symbol?: string; demo?: boolean;
+export function ModelBooksPanel({ books = emptyModelBooks, apply, history, symbol, demo, readOnly }: {
+  books?: ModelBook[]; apply: ApplyAction; history?: MarketHistory; symbol?: string; demo?: boolean; readOnly?: boolean;
 }) {
   const [view, setView] = useState<'books' | 'presets'>(books.length ? 'books' : 'presets');
   const [mode, setMode] = useState<'books' | 'tags'>('books');
@@ -99,9 +99,9 @@ export function ModelBooksPanel({ books = emptyModelBooks, apply, history, symbo
 
   return <section className="journal-model-books" aria-label="Model Books">
     <aside className="journal-library-navigation">
-      <button type="button" className="journal-primary" onClick={event => { setNotice(''); setAnchor(event.currentTarget); }}>+ New Book</button>
+      {!readOnly && <button type="button" className="journal-primary" onClick={event => { setNotice(''); setAnchor(event.currentTarget); }}>+ New Book</button>}
       <div className="journal-switch" role="group" aria-label="Model Book library">
-        <button type="button" aria-pressed={view === 'books'} onClick={() => setView('books')}>My Books</button>
+        <button type="button" aria-pressed={view === 'books'} onClick={() => setView('books')}>{readOnly ? 'Demo Books' : 'My Books'}</button>
         <button type="button" aria-pressed={view === 'presets'} onClick={() => setView('presets')}>Presets</button>
       </div>
       <div className="journal-switch" role="group" aria-label="Browse Model Books">
@@ -119,7 +119,7 @@ export function ModelBooksPanel({ books = emptyModelBooks, apply, history, symbo
         <strong>{mode === 'tags' ? activeTag ?? 'Tags' : book?.title ?? 'My Model Books'}</strong>
         <span className="journal-muted">{entries.length} {entries.length === 1 ? 'example' : 'examples'}</span>
         <SearchField value={query} onChange={setQuery} label="Search examples" placeholder="Search examples" />
-        {mode === 'books' && book && (view === 'books'
+        {!readOnly && mode === 'books' && book && (view === 'books'
           ? <button type="button" className="journal-primary" onClick={event => setSnapshotAnchor(event.currentTarget)}>Add Chart</button>
           : <button type="button" onClick={() => void addBook(book.title, book.description, book.examples)}>Copy Preset</button>)}
       </div>
@@ -133,7 +133,7 @@ export function ModelBooksPanel({ books = emptyModelBooks, apply, history, symbo
           <strong>{example.title}</strong><span className="journal-muted">{example.snapshot.ticker} · 1D · {journalDateLabel(example.snapshot.capturedOn)}</span>
           {example.snapshot.demo && <span className="journal-pill">Demo data</span>}
           {move && <span className="journal-example-move" title="Change across the saved window" data-tone={move.tone}>{move.label}</span>}
-          {view === 'books' && <button type="button" aria-expanded={editing === example.id}
+          {!readOnly && view === 'books' && <button type="button" aria-expanded={editing === example.id}
             onClick={() => setEditing(editing === example.id ? undefined : example.id)}>Edit Example</button>}
         </div>
         {(example.notes || example.tags.length > 0) && <div className="journal-book-description">

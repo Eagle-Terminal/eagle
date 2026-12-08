@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { calendarUTC, easternCalendarDate } from './calendarDates.ts';
 import { journalCalendar, journalMonth } from './journalView.ts';
+import type { MarketHistory } from './marketHistory.ts';
 import type { JournalTrade } from './journalTrades.ts';
 import { journalSummary } from './journalAnalytics.ts';
 import { JournalChart } from './JournalChart.tsx';
-import { journalDateLabel } from './journalLibrary.ts';
+import { journalDateLabel, journalPrices } from './journalLibrary.ts';
 
 export const journalOverviewKinds = ['journal-exposure', 'journal-open-risk', 'journal-recent-trades', 'journal-performance', 'journal-pnl-curve', 'journal-calendar'] as const;
 export type JournalOverviewKind = typeof journalOverviewKinds[number];
@@ -49,7 +50,7 @@ function TradingCalendar({ closed, initial }: { closed: ReturnType<typeof journa
   </section>;
 }
 
-export function JournalOverview({ kind, summary, endDate }: { kind: JournalOverviewKind; summary: ReturnType<typeof journalSummary>; endDate?: string }) {
+export function JournalOverview({ kind, summary, endDate, history }: { kind: JournalOverviewKind; summary: ReturnType<typeof journalSummary>; endDate?: string; history?: MarketHistory }) {
   const { open, closed, total, longExposure, shortExposure, risk, tracked, winRate, profitFactor, expectancy, averageR, curve } = summary;
   if (kind === 'journal-calendar') {
     const initial = journalMonth(endDate ?? closed.at(-1)?.date ?? easternCalendarDate());
@@ -75,17 +76,36 @@ export function JournalOverview({ kind, summary, endDate }: { kind: JournalOverv
       empty="Closed trades will appear here." />
   </section>;
   if (kind === 'journal-exposure') return <div className="journal-table-scroll"><table className="journal-table" aria-label="Open journal positions">
-    <thead><tr>{['Symbol', 'Side', 'Shares', 'Entry', 'Stop'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
-    <tbody>{open.map((trade: JournalTrade) => <tr key={trade.id}><th scope="row">{trade.ticker}</th>
-      <td>{trade.side === 'long' ? 'Long' : 'Short'}</td><td>{number(trade.shares)}</td>
-      <td>{tradeMoney(trade.entryPrice)}</td><td>{tradeMoney(trade.stop)}</td></tr>)}
-      {!open.length && <tr><td className="journal-empty" colSpan={5}>No open trades.</td></tr>}</tbody>
+    <thead><tr>{['Symbol', 'Side', 'Shares', 'Entry', 'Last Close', 'Open P/L', 'Stop'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+    <tbody>{open.map((trade: JournalTrade) => {
+      const close = journalPrices(history, trade.ticker).findLast(point => point.date >= trade.entryDate && (!endDate || point.date <= endDate));
+      const profit = close === undefined ? undefined : (close.value - trade.entryPrice) * trade.shares * (trade.side === 'long' ? 1 : -1);
+      return <tr key={trade.id}><th scope="row">{trade.ticker}</th>
+        <td>{trade.side === 'long' ? 'Long' : 'Short'}</td><td>{number(trade.shares)}</td>
+        <td>{tradeMoney(trade.entryPrice)}</td><td title={close?.date}>{tradeMoney(close?.value)}</td>
+        <td data-tone={pnlTone(profit)} title="Unrealized P/L at last close, before fees">{tradeMoney(profit)}</td><td>{tradeMoney(trade.stop)}</td></tr>;
+    })}
+    {!open.length && <tr><td className="journal-empty" colSpan={7}>No open trades.</td></tr>}</tbody>
   </table></div>;
-  return <div className="journal-table-scroll"><table className="journal-table" aria-label="Recent closed trades">
-    <thead><tr>{['Symbol', 'Closed', 'Net P/L', 'R'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
-    <tbody>{closed.slice(-10).reverse().map(({ trade, date, pnl, multiple }) => <tr key={trade.id}>
-      <th scope="row">{trade.ticker}</th><td>{journalDateLabel(date)}</td><td data-tone={pnlTone(pnl)}>{tradeMoney(pnl)}</td>
-      <td data-tone={pnlTone(multiple)}>{number(multiple, 'R')}</td></tr>)}
-      {!closed.length && <tr><td className="journal-empty" colSpan={4}>No closed trades.</td></tr>}</tbody>
-  </table></div>;
+  const recent = closed.slice(-10);
+  const lastResult = Math.sign(recent.at(-1)?.pnl ?? 0);
+  let streak = 0;
+  for (let i = closed.length - 1; i >= 0 && Math.sign(closed[i].pnl) === lastResult; i--) streak++;
+  return <section className="journal-recent-trades">
+    {!!recent.length && <div className="journal-streak">
+      <div><small>Current streak</small><strong>{streak} {lastResult > 0 ? 'Win' : lastResult < 0 ? 'Loss' : 'Breakeven'}{streak === 1 ? '' : lastResult < 0 ? 'es' : 's'}</strong></div>
+      <div className="journal-streak-tape" role="group" aria-label="Last ten trade results in chronological order">
+        {recent.map(({trade, pnl}) => <span key={trade.id} data-tone={pnlTone(pnl)} title={trade.ticker + ' · ' + tradeMoney(pnl)}>
+          {pnl > 0 ? 'W' : pnl < 0 ? 'L' : 'BE'}
+        </span>)}
+      </div>
+    </div>}
+    <div className="journal-table-scroll"><table className="journal-table" aria-label="Recent closed trades">
+      <thead><tr>{['Symbol', 'Closed', 'Net P/L', 'R'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+      <tbody>{recent.slice().reverse().map(({ trade, date, pnl, multiple }) => <tr key={trade.id}>
+        <th scope="row">{trade.ticker}</th><td>{journalDateLabel(date)}</td><td data-tone={pnlTone(pnl)}>{tradeMoney(pnl)}</td>
+        <td data-tone={pnlTone(multiple)}>{number(multiple, 'R')}</td></tr>)}
+        {!recent.length && <tr><td className="journal-empty" colSpan={4}>No closed trades.</td></tr>}</tbody>
+    </table></div>
+  </section>;
 }
