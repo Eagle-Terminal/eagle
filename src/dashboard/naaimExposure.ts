@@ -57,7 +57,7 @@ export function naaimContext(reports: readonly NaaimReport[], index: number) {
   const priorDate = shiftCalendarDays(date, -28);
   const fourWeeksAgo = reports.slice(0, index).findLast(report => report.date <= priorDate);
   const complete = reports[0].date <= cutoff;
-  const extreme = complete && low !== undefined && exposure < low ? 'low'
+  const extreme: 'low' | 'high' | undefined = complete && low !== undefined && exposure < low ? 'low'
     : complete && high !== undefined && exposure > high ? 'high' : undefined;
 
   return {
