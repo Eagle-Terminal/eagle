@@ -303,9 +303,6 @@ export function JournalTrades({ trades = emptyTrades, history, demo, readOnly, a
                   <ExecutionTable trades={[trade]} />
                 </td></tr>}
               </Fragment>;
-            })} />
-                </td>
-              </tr>;
             })}
             {!shown.length && <tr><td colSpan={15} className="journal-empty">
               {trades.length ? 'No matching trades.' : 'No trades yet. Use + to add a trade.'}
