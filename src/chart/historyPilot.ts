@@ -380,7 +380,7 @@ export function useChartHistory(symbol?: HistorySymbol, interval?: HistoryInterv
  * starts before the need is met, and `atHead` that the stretch ends at the newest bar.
  */
 export function useChartRange(symbol?: HistorySymbol, interval?: HistoryInterval, need?: HistoryNeed, prefetch = false, prefetchScale = 1,
-  storedTarget = 0) {
+  storedTarget = 0, block?: ScrollBlock) {
   const key = symbol && interval ? keyOf(symbol, interval) : undefined;
   useSeriesListeners(key ? [key] : [], need);
   useEffect(() => evict(), [key, need?.end, need?.bars]);
@@ -392,9 +392,10 @@ export function useChartRange(symbol?: HistorySymbol, interval?: HistoryInterval
   const plan = key && need ? planHistory(segments, need, fresh(key), wasAnswered) : undefined;
   const segment = plan?.segment;
   let request = plan?.request;
-  if (prefetch && interval && need && segment && request !== 'head' && !plan?.limited &&
+  // With a scroll block, the bars the view lacks come first, alone; the block ahead follows once they are shown.
+  if (prefetch && interval && need && segment && request !== 'head' && !(block && request) && !plan?.limited &&
     (need.end === null || segment.from <= need.end && need.end < segment.to)) {
-    const policy = { threshold: PREFETCH[interval].threshold * prefetchScale, reserve: PREFETCH[interval].reserve * prefetchScale };
+    const policy = block ?? { threshold: PREFETCH[interval].threshold * prefetchScale, reserve: PREFETCH[interval].reserve * prefetchScale };
     const have = need.end === null ? segment.bars.length : countUntil(segment.bars, need.end);
     if (have <= need.bars + policy.threshold && retainedBars() + policy.reserve <= maxBars) {
       const ahead = planHistory(segments, { ...need, bars: need.bars + policy.reserve }, true, wasAnswered).request;
@@ -473,6 +474,18 @@ export function sourceNeed(need: HistoryNeed, timeframe: HistoryTimeframe, mode:
   if (isIntradayTimeframe(timeframe)) return { need: intradayNeed(need, timeframe, mode), scale: basePerBar(timeframe, mode) };
   const days = weekdaysPerBar(timeframe);
   return days ? { need: dailyNeed(need, timeframe), scale: days } : { need, scale: 1 };
+}
+
+export type ScrollBlock = { threshold: number; reserve: number };
+
+/**
+ * The block a historical scroll asks ahead, in bars of the series behind the timeframe: twice the visible candles,
+ * asked once less than one screen of them is left beyond the view (and its warm-up). A request carries at most 5000
+ * bars, so a larger block arrives in several.
+ */
+export function scrollBlock(visible: number, timeframe: HistoryTimeframe, mode: SessionMode): ScrollBlock {
+  const { scale } = sourceNeed({ end: null, bars: 1 }, timeframe, mode);
+  return { threshold: Math.ceil(visible * scale), reserve: Math.ceil(2 * visible * scale) };
 }
 
 /**
@@ -557,11 +570,13 @@ export function groupDaily(daily: readonly Bar[], timeframe: HistoryTimeframe, f
  * also follows the session in progress (src/chart/liveSession.ts). `daily` holds the daily bars behind daily bars.
  */
 export function useTimeframeRange(symbol?: HistorySymbol, timeframe?: HistoryTimeframe, need?: HistoryNeed, prefetch = false, mode: SessionMode = 'regular',
-  recent = 0) {
+  recent = 0, visible = 0) {
   const source = useMemo(() => need && timeframe ? sourceNeed(need, timeframe, mode) : undefined, [timeframe, need, mode]);
   // `recent`: newest bars the chart shows when SQLite already holds them, beyond its need; never fetched for that alone.
   const storedTarget = recent && timeframe ? sourceNeed({ end: null, bars: recent }, timeframe, mode).need.bars : 0;
-  const range = useChartRange(symbol, timeframe && historyIntervalOf(timeframe), source?.need, prefetch, source?.scale ?? 1, storedTarget);
+  // `visible`: candles on screen; with it, the historical scroll asks blocks sized by scrollBlock.
+  const block = useMemo(() => visible && timeframe ? scrollBlock(visible, timeframe, mode) : undefined, [visible, timeframe, mode]);
+  const range = useChartRange(symbol, timeframe && historyIntervalOf(timeframe), source?.need, prefetch, source?.scale ?? 1, storedTarget, block);
   const sessions = useLiveSessions(symbol && timeframe && range.atHead ? [symbol] : []);
   const live = symbol ? sessions.get(symbol) : undefined;
   const result = useMemo(() => !range.bars || range.from === undefined || range.to === undefined || !timeframe ? undefined :

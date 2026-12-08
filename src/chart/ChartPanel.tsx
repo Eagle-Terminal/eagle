@@ -672,8 +672,9 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
     if (intradayChart) return { end: null, bars: Math.max(view.bars, plotBars + warmup) };
     return view;
   }, [activeView, warmup, grouped, intradayChart, plotBars]);
+  // Validated first on the intraday timeframes: their scroll blocks follow the visible candles (scrollBlock).
   const history = useTimeframeRange(pilotSymbol, pilotTimeframe, need, userView?.series === seriesId && !placement.current.target, mode,
-    intradayChart ? HISTORY_RECENT_BARS + warmup : 0);
+    intradayChart ? HISTORY_RECENT_BARS + warmup : 0, intradayChart ? plotBars : 0);
   // A series opens only once it fills the plot and warms up the indicators (or the history ends there): until then the
   // panel keeps the loading notice instead of drawing a partial chart that would grow under the user's eyes.
   const filled = useRef('');

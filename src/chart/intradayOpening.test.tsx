@@ -1,9 +1,10 @@
 import { cleanup, render } from '../../test/render.mjs';
 import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';
-import { act } from 'react';
+import { act, useState } from 'react';
 import type { Bar } from './demoBars.ts';
-import { configureHistoryCache, historyCacheStats, useTimeframeRange } from './historyPilot.ts';
+import { configureHistoryCache, historyCacheStats, scrollBlock, useTimeframeRange } from './historyPilot.ts';
+import type { HistoryNeed } from './chartView.ts';
 import { configureLiveSessions } from './liveSession.ts';
 import { sessionLimits } from './intraday.ts';
 
@@ -54,5 +55,43 @@ describe('intraday opening', () => {
     assert.ok(fromStore.length >= 1, 'the rest is asked of SQLite');
     assert.equal(shown, 351, 'the 350 newest sessions (one 12h bar each) and the bar of margin');
     assert.ok(historyCacheStats().storedFetches >= 1);
+  });
+
+  it('sizes the scroll block at twice the visible candles in 30m bars, in 8h and 12h', () => {
+    for (const timeframe of ['8h', '12h'] as const) assert.deepEqual(scrollBlock(137, timeframe, 'regular'), { threshold: 137 * 32, reserve: 2 * 137 * 32 });
+    assert.deepEqual(scrollBlock(100, '1h', 'extended'), { threshold: 200, reserve: 400 });
+  });
+
+  it('asks the bars a scroll lacks first, alone, then the block ahead in the background', async () => {
+    const stored = sessions(1500);
+    const asked: { bars: number; background: boolean }[] = [];
+    mock.method(globalThis, 'fetch', async (url: string) => {
+      const params = new URL(url, 'http://localhost').searchParams;
+      if (url.startsWith('/api/chart-live')) return new Response(JSON.stringify({ session: null, symbols: {} }));
+      if (params.get('source') === 'stored') return new Response(JSON.stringify({ bars: [] }));
+      const before = Number(params.get('before') ?? Infinity);
+      if (params.has('before')) asked.push({ bars: Number(params.get('bars')), background: params.get('priority') === 'background' });
+      const bars = stored.filter(bar => bar.time < before).slice(params.has('before') ? -Number(params.get('bars')) : -640);
+      return new Response(JSON.stringify({ bars, coveredUntil: params.get('before') ? before : undefined }), { status: 200, headers: { 'X-Eagle-History-TTL': '600000' } });
+    });
+    let scroll: (need: HistoryNeed) => void = () => {};
+    function Chart() {
+      const [need, setNeed] = useState<HistoryNeed>({ end: null, bars: 150 });
+      scroll = setNeed;
+      // 100 visible 12h candles and a 50-candle warm-up; the scroll prefetch is on after the user's gesture.
+      useTimeframeRange('SPY', '12h', need, need.bars > 150, 'regular', 0, 100);
+      return null;
+    }
+    await render(<Chart />);
+    await settle();
+    const opening = asked.length;
+    assert.ok(asked.every(item => !item.background), 'opening the chart asks nothing ahead');
+    await act(async () => scroll({ end: null, bars: 250 })); // One screen back.
+    await settle();
+    const [lacking, ...ahead] = asked.slice(opening);
+    assert.equal(lacking.background, false);
+    assert.ok(lacking.bars <= 101 * 32, 'only the screen the view lacks');
+    assert.ok(ahead.length >= 1 && ahead.every(item => item.background), 'then the block, in the background');
+    assert.ok(ahead.reduce((sum, item) => sum + item.bars, 0) >= Math.min(5000, 2 * 100 * 32 - 32), 'two screens ahead, or one full request of 5000 bars');
   });
 });
