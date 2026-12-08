@@ -134,7 +134,8 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .topbar-profile { border: 1px solid var(--control-line, #3b3b3b); border-radius: 50%; background: var(--surface-raised, #181818); color: var(--toolbar-icon, #a6a6a6); }
 
 .workspace { --apps-catalog-width: min(320px, calc(var(--layout-width) * .6)); min-height: calc(var(--layout-height) - var(--header-height)); }
-.dashboard-add-apps { min-height: 36px; padding-inline: 15px; gap: 8px; }
+/* O botao do meio do dashboard vazio herda a medida da barra de cima. */
+.dashboard-add-apps { --topbar-tool-size: 26px; }
 
 .dashboard-grid-viewport { height: calc(var(--layout-height) - var(--header-height)); overflow: clip; padding: 4px; scrollbar-color: var(--separator, #303030) var(--surface-base, #000); scrollbar-width: thin; }
 .dashboard-grid-viewport[data-scroll] { overflow: hidden auto; }

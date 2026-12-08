@@ -217,7 +217,7 @@ describe('grade do dashboard no Eagle', () => {
     await openMarketsDashboard();
 
     async function openThemes() {
-      if (!document.getElementById('apps-catalog')) await click(byLabel('Add Apps', byLabel('Toolbar controls')));
+      if (!document.getElementById('apps-catalog')) await click(byLabel('Apps', byLabel('Toolbar controls')));
       await click(byLabel('Settings', catalog()));
       await click(keylessButton('Themes', byLabel('Add Apps settings', catalog())));
       return byLabel('Themes', catalog());
@@ -307,7 +307,7 @@ describe('grade do dashboard no Eagle', () => {
     previous.dashboardDefaults = { clock: true, date: true };
     localStorage.setItem(storageKey, JSON.stringify(previous));
     await open();
-    const apps = allByLabel('Add Apps')[0];
+    const apps = allByLabel('Apps')[0];
     await click(apps);
     await click(byLabel('Settings', catalog()));
     await click(keylessButton('Widgets', byLabel('Add Apps settings', catalog())));
@@ -394,7 +394,7 @@ describe('grade do dashboard no Eagle', () => {
     const original = [{ id: 'chart', kind: 'chart', x: 1, y: 1, w: 8, h: 8 }];
     seed(original);
     const grid = await open();
-    await click(allByLabel('Add Apps')[0]);
+    await click(allByLabel('Apps')[0]);
     const gear = byLabel('Settings', catalog());
     async function choose(group: string, option: string, scope: string) {
       await click(gear);
@@ -430,7 +430,7 @@ describe('grade do dashboard no Eagle', () => {
     workspace.dashboardDefaults = { verticalScroll: true };
     localStorage.setItem(storageKey, JSON.stringify(workspace));
     const grid = await open();
-    await click(allByLabel('Add Apps')[0]);
+    await click(allByLabel('Apps')[0]);
     await click(byLabel('Settings', catalog()));
     const creation = byLabel('Add Apps settings', catalog());
     await click(keylessButton('Separator', creation));
@@ -520,7 +520,7 @@ describe('grade do dashboard no Eagle', () => {
   it('desfaz uma alteração do dashboard sem voltar de página ou consumir o atalho nos campos de texto', async () => {
     seed();
     const view = await render(<App />);
-    await click(byLabel('Add Apps'));
+    await click(byLabel('Apps'));
     const grid = byLabel('Panels for Grid Test');
     const before = panelsIn(grid).length;
     await click(await catalogItem('Watchlist'));
@@ -680,7 +680,7 @@ describe('grade do dashboard no Eagle', () => {
   it('inicia um workspace novo em Home e permite adicionar apps', async () => {
     await render(<App />);
     assert.ok(byLabel('Page Home'));
-    await click(byLabel('Add Apps', byLabel('Toolbar controls')));
+    await click(byLabel('Apps', byLabel('Toolbar controls')));
     await click(keylessButton('Notes', catalog()));
     assert.ok(byLabel('Notes', byLabel('Panels for Home')));
   });
@@ -753,7 +753,7 @@ describe('grade do dashboard no Eagle', () => {
     await click(byLabel('Pin Markets to the toolbar', dropdown));
     assert.deepEqual(dashboardOrder().slice(0, 2), ['Grid Test', 'Markets']);
     await click(byLabel('Open pages and dashboards'));
-    await click(allByLabel('Add Apps')[0]);
+    await click(allByLabel('Apps')[0]);
     const original = (await catalogItem('Chart')).parentElement!;
     await click(byLabel('Add Chart to Favorites', original));
     const favoriteSection = document.getElementById(category('FAVORITES').getAttribute('aria-controls')!)!;
@@ -808,7 +808,7 @@ describe('grade do dashboard no Eagle', () => {
     seed();
     const grid = await open();
     assert.equal(panelsIn(grid).length, 0);
-    const [toolbar, empty] = allByLabel('Add Apps');
+    const [toolbar, empty] = allByLabel('Apps');
     assert.ok(toolbar.closest('.topbar') && grid.contains(empty));
 
     await click(empty);
@@ -826,7 +826,7 @@ describe('grade do dashboard no Eagle', () => {
   it('abre o Bubble Chart pelo catálogo, salva os eixos e seleciona o ativo marcado', async () => {
     seed();
     const grid = await open();
-    await click(allByLabel('Add Apps')[0]);
+    await click(allByLabel('Apps')[0]);
     await click(await catalogItem('Bubble Chart'));
     const chart = byLabel('Bubble Chart', grid);
     assert.ok(chart.querySelector('.grid-panel-header'));
@@ -880,7 +880,7 @@ describe('grade do dashboard no Eagle', () => {
   it('inclui New Highs / Lows, filtra e salva a classificação por painel', async () => {
     seed();
     const grid = await open();
-    await click(allByLabel('Add Apps')[0]);
+    await click(allByLabel('Apps')[0]);
     await click(await catalogItem('New Highs / Lows'));
     const panel = byLabel('New Highs / Lows', grid);
     const totals = byLabel('New highs and lows totals', panel);
@@ -925,7 +925,7 @@ describe('grade do dashboard no Eagle', () => {
   it('abre Stage Analysis, salva a exibição e navega da célula para os ativos do estágio', async () => {
     seed();
     const grid = await open();
-    await click(allByLabel('Add Apps')[0]);
+    await click(allByLabel('Apps')[0]);
     await click(await catalogItem('Stage Analysis'));
     const panel = byLabel('Stage Analysis', grid);
     const overview = byLabel('Market Overview', panel);
@@ -962,7 +962,7 @@ describe('grade do dashboard no Eagle', () => {
   it('a busca abre resultados e abas personalizadas podem ser excluídas pelo menu de ações', async () => {
     seed();
     let grid = await open();
-    await click(allByLabel('Add Apps')[0]);
+    await click(allByLabel('Apps')[0]);
     assert.ok([...catalog().querySelectorAll('.apps-section-heading button')].every(button =>
       button.getAttribute('aria-expanded') === 'true'));
     await click(category('CORE'));
@@ -1012,7 +1012,7 @@ describe('grade do dashboard no Eagle', () => {
     const workspace: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
     assert.equal(workspace.looseDashboards.find(item => item.id === dashboardId)?.marketData?.customWatchMetrics?.PRICE_RATIO, 'PRICE / MA200');
     await click(keylessButton('Grid Test', byLabel('Main navigation')));
-    await click(byLabel('Add Apps', byLabel('Toolbar controls')));
+    await click(byLabel('Apps', byLabel('Toolbar controls')));
     assert.equal(category('RESEARCH').getAttribute('aria-expanded'), 'true');
     const added = [...catalog().querySelectorAll<HTMLButtonElement>('.apps-catalog-item')].find(item => item.textContent === 'Mapa de opções')!;
     await click(added);
@@ -1022,7 +1022,7 @@ describe('grade do dashboard no Eagle', () => {
     grid = await open();
     assert.equal(panelsIn(grid)[0].getAttribute('aria-label'), 'Mapa de opções');
 
-    await click(allByLabel('Add Apps')[0]);
+    await click(allByLabel('Apps')[0]);
     await catalogItem('Watchlist');
     assert.equal(allByLabel('Options for Watchlist').length, 0);
     if (category('RESEARCH').getAttribute('aria-expanded') === 'true') await click(category('RESEARCH'));
@@ -1052,7 +1052,7 @@ describe('grade do dashboard no Eagle', () => {
   it('move abas, salva atalhos em Favorites e restaura as seções abertas', async () => {
     seed();
     await open();
-    await click(allByLabel('Add Apps')[0]);
+    await click(allByLabel('Apps')[0]);
     const sections = [...catalog().querySelectorAll('.apps-section-heading button')];
     // Os titulos seguem o padrao do Eagle: so a primeira letra maiuscula.
     assert.deepEqual(sections.map(button => button.textContent), ['Favorites', 'Core', 'Visualizations', 'Research', 'Journal', 'Tools']);
@@ -1082,14 +1082,14 @@ describe('grade do dashboard no Eagle', () => {
 
     await click(category('FAVORITES'));
     await click(category('TOOLS'));
-    await click(allByLabel('Add Apps')[0]);
-    await click(allByLabel('Add Apps')[0]);
+    await click(allByLabel('Apps')[0]);
+    await click(allByLabel('Apps')[0]);
     assert.equal(category('FAVORITES').getAttribute('aria-expanded'), 'false');
     assert.equal(category('TOOLS').getAttribute('aria-expanded'), 'false');
 
     await cleanup();
     await open();
-    await click(allByLabel('Add Apps')[0]);
+    await click(allByLabel('Apps')[0]);
     assert.equal(category('FAVORITES').getAttribute('aria-expanded'), 'false');
     assert.equal(category('TOOLS').getAttribute('aria-expanded'), 'false');
     assert.ok(item('RESEARCH', 'Chart'));
@@ -1110,7 +1110,7 @@ describe('grade do dashboard no Eagle', () => {
     ];
     localStorage.setItem(storageKey, JSON.stringify(workspace));
     await open();
-    await click(allByLabel('Add Apps')[0]);
+    await click(allByLabel('Apps')[0]);
     const items = () => [...category('CORE').closest('section')!.querySelectorAll('.apps-catalog-item')];
     const names = () => items().map(button => button.textContent);
 
@@ -1140,14 +1140,14 @@ describe('grade do dashboard no Eagle', () => {
 
     await cleanup();
     await open();
-    await click(allByLabel('Add Apps')[0]);
+    await click(allByLabel('Apps')[0]);
     assert.deepEqual(names(), ['Watchlist', 'Sentimento', 'Sazonalidade']);
   });
 
   it('Alerts e Profile abrem caixas compactas independentes do Add Apps', async () => {
     seed();
     await open();
-    await click(allByLabel('Add Apps')[0]);
+    await click(allByLabel('Apps')[0]);
     await click(byLabel('Alerts'));
     const dropdown = () => document.getElementById('topbar-dropdown');
     assert.equal(dropdown()?.querySelector('h2')?.textContent, 'Alerts');
@@ -1163,7 +1163,7 @@ describe('grade do dashboard no Eagle', () => {
   it('arrastar do catálogo mostra a prévia e cria um painel ao soltar num destino válido', async () => {
     seed();
     const grid = await open();
-    await click(allByLabel('Add Apps')[0]);
+    await click(allByLabel('Apps')[0]);
     const transfer = dataTransfer();
     const item = await catalogItem('Alerts');
     await dispatch(item, dragEvent('dragstart', transfer));
@@ -1184,7 +1184,7 @@ describe('grade do dashboard no Eagle', () => {
     const full = { id: 'full', kind: 'chart', x: 0, y: 0, w: 36, h: 36 };
     seed([full]);
     const grid = await open();
-    await click(allByLabel('Add Apps')[0]);
+    await click(allByLabel('Apps')[0]);
     const transfer = dataTransfer();
     await dispatch(await catalogItem('Chart'), dragEvent('dragstart', transfer));
     await dispatch(grid, dragEvent('dragover', transfer, 540, 280));
@@ -1330,7 +1330,7 @@ describe('grade do dashboard no Eagle', () => {
   it('recarregar restaura os painéis, as posições e os tamanhos na mesma aba', async () => {
     seed();
     let grid = await open();
-    await click(allByLabel('Add Apps')[1]);
+    await click(allByLabel('Apps')[1]);
     await click(await catalogItem('Chart'));
     await click(await catalogItem('Alerts'));
     const corner = byLabel('Resize Chart from the bottom-right corner');
@@ -2168,7 +2168,7 @@ describe('painéis de Markets', () => {
     await key(byLabel('Resize column EPS', grid), 'ArrowRight');
     await moveWatchElement(keylessButton('NRTX', table).closest('tr')!, keylessButton('ORBX', table).closest('tr')!, -10, -10);
 
-    await click(byLabel('Add Apps', document.querySelector('.topbar')!));
+    await click(byLabel('Apps', document.querySelector('.topbar')!));
     for (const app of ['Metrics', 'Notes', 'Chart', 'Watchlist']) assert.ok(await catalogItem(app));
     await view.unmount();
 
