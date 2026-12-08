@@ -26,6 +26,9 @@ test('applies date limits to the close date for closed trades and the entry for 
   assert.ok(subset.length > 0 && subset.length < demo.length);
   assert.ok(subset.every(trade => (trade.exit?.date ?? trade.entryDate).startsWith('2026-03-0')));
   assert.ok(demo.every(trade => journalDaysHeld(trade, '2026-03-31') >= 0));
+  const recent = journalDemoTrades('2026-12-08');
+  assert.ok(journalTradesInRange(recent, { from: '2026-12-01', to: '2026-12-08' }).some(trade => trade.exit));
+  assert.ok(recent.every(trade => !trade.exit || trade.exit.date <= '2026-12-08'));
 });
 
 test('preserves actual OHLC and keeps demo annotations paired with their saved bars', () => {
