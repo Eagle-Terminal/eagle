@@ -23,8 +23,10 @@ import { validAnalystRatingsSettings } from './dashboard/analystRatings.ts';
 import type { AnalystRatingsSettings } from './dashboard/analystRatings.ts';
 import { validTopMoversSettings } from './dashboard/topMovers.ts';
 import type { TopMoversSettings } from './dashboard/topMovers.ts';
-import { validJournalTrade, validJournalTrades } from './dashboard/journalTrades.ts';
-import type { JournalTrade } from './dashboard/journalTrades.ts';
+import { emptyModelBooks, emptyNotebook, validJournalNotebook, validModelBooks } from './dashboard/journalLibrary.ts';
+import type { JournalNotebook, ModelBook } from './dashboard/journalLibrary.ts';
+import { validJournalTrade, validJournalTrades, validJournalTradeReview } from './dashboard/journalTrades.ts';
+import type { JournalTrade, JournalTradeReview } from './dashboard/journalTrades.ts';
 import { validOpenPosition, validOpenPositionsSettings } from './dashboard/openPositions.ts';
 import type { OpenPosition, OpenPositionDraft, OpenPositionsSettings } from './dashboard/openPositions.ts';
 import { validIndustryRanks } from './dashboard/industryRanks.ts';
@@ -129,8 +131,10 @@ export type Workspace = {
   supportHistory?: SupportHistory;
   aiTerminal?: AiTerminalState;
   openPositions?: OpenPosition[];
-  journalSetup?: true;
+  journalSetup?: true | 2;
   journalTrades?: JournalTrade[];
+  journalNotebook?: JournalNotebook;
+  journalModelBooks?: ModelBook[];
   assetAlerts?: AssetAlert[];
   assetAlertTriggers?: AssetAlertTrigger[];
   brandDivider?: boolean;
@@ -156,6 +160,9 @@ export type Action =
   | { type: 'add-journal-trade'; trade: JournalTrade }
   | { type: 'edit-journal-trade'; trade: JournalTrade; previous: JournalTrade }
   | { type: 'remove-journal-trade'; id: string }
+  | { type: 'review-journal-trade'; id: string; review: JournalTradeReview }
+  | { type: 'update-journal-notebook'; update: (notebook: JournalNotebook) => JournalNotebook }
+  | { type: 'update-journal-model-books'; update: (books: ModelBook[]) => ModelBook[] }
   | { type: 'edit-open-position'; id: string; changes: Partial<OpenPositionDraft> }
   | { type: 'remove-open-position'; id: string }
   | { type: 'add-asset-alert'; alert: AssetAlert }
@@ -212,28 +219,65 @@ function withMarketsDashboard(folder: Folder): Folder {
   return { ...folder, dashboards: [marketsDashboard(folder.dashboards), ...folder.dashboards] };
 }
 
+const journalPages = [
+  { slug: 'dashboard', name: 'Dashboard', panels: [
+    { kind: 'journal-exposure', x: 0, y: 0, w: 14, h: 12 },
+    { kind: 'journal-open-risk', x: 0, y: 12, w: 14, h: 8 },
+    { kind: 'journal-recent-trades', x: 0, y: 20, w: 14, h: 14 },
+    { kind: 'journal-performance', x: 14, y: 0, w: 22, h: 12 },
+    { kind: 'journal-pnl-curve', x: 14, y: 12, w: 22, h: 22 },
+  ] },
+  { slug: 'trades', name: 'Trades', panels: [{ kind: 'journal-trades', x: 0, y: 0, w: 36, h: 32 }] },
+  { slug: 'notebook', name: 'Notebook', panels: [{ kind: 'journal-notebook', x: 0, y: 0, w: 36, h: 34 }] },
+  { slug: 'model-books', name: 'Model Books', panels: [{ kind: 'journal-model-books', x: 0, y: 0, w: 36, h: 34 }] },
+];
+
+function journalPanelLayout(page: typeof journalPages[number], dashboardId: string): DashboardPanel[] {
+  return page.panels.map((panel, index) => ({ ...panel, id: dashboardId + (index ? ':' + panel.kind : ':panel') }));
+}
+
+function upgradeJournalDashboard(dashboard: Dashboard): Dashboard {
+  const page = journalPages.find(item => dashboard.id === 'eagle-journal:' + item.slug ||
+    dashboard.id.startsWith('eagle-journal:' + item.slug + ':'));
+  if (!page) return dashboard;
+  const panels = dashboard.panels ?? [];
+  if (page.slug === 'model-books' && !panels.length) return { ...dashboard, panels: journalPanelLayout(page, dashboard.id) };
+  const oldKinds: Record<string, string> = { dashboard: 'open-positions', notebook: 'notes', trades: 'journal-trades' };
+  const seed = panels.find(panel => panel.id === dashboard.id + ':panel' && panel.kind === oldKinds[page.slug]);
+  if (!seed) return dashboard;
+  const originalSizes: Record<string, number[]> = { dashboard: [22, 12], notebook: [24, 24], trades: [36, 24] };
+  const [width, height] = originalSizes[page.slug];
+  if (panels.length === 1 && seed.w === width && seed.h === height && seed.x === 0 && seed.y === 0) {
+    return { ...dashboard, panels: journalPanelLayout(page, dashboard.id) };
+  }
+  const { openPositions: _oldSettings, ...layout } = seed;
+  return { ...dashboard, panels: panels.map(panel => panel === seed ? { ...layout, kind: page.panels[0].kind } : panel) };
+}
+
 function withJournalDashboards(state: Workspace): Workspace {
-  if (state.journalSetup) return state;
+  if (state.journalSetup === 2) return state;
   const folder = state.folders.find(item => item.name === journalFolder.name);
   if (!folder) return state;
-  const defaults = [
-    { slug: 'dashboard', name: 'Dashboard', kind: 'open-positions', w: 22, h: 12 },
-    { slug: 'trades', name: 'Trades', kind: 'journal-trades', w: 36, h: 24 },
-    { slug: 'notebook', name: 'Notebook', kind: 'notes', w: 24, h: 24 },
-    { slug: 'model-books', name: 'Model Books' },
-  ];
-  const dashboards = defaults.map(({ slug, name, kind, w, h }): Dashboard => {
-    const existing = folder.dashboards.find(dashboard => dashboard.name.toLowerCase() === name.toLowerCase());
-    if (existing) return existing;
-    const baseId = `eagle-journal:${slug}`;
+  const existing = folder.dashboards;
+  const defaults = state.journalSetup ? [] : journalPages.flatMap(page => {
+    if (hasName(existing, page.name)) return [];
+    const baseId = `eagle-journal:${page.slug}`;
     let id = baseId;
     for (let suffix = 2; identityExists(state, id); suffix++) id = `${baseId}:${suffix}`;
-    const panels = kind && w && h ? [{ id: id + ':panel', kind, x: 0, y: 0, w, h }] : [];
-    return { id, name, bookmarked: false, panels };
+    return [{ id, name: page.name, bookmarked: false, panels: journalPanelLayout(page, id) }];
   });
-  return { ...state, journalSetup: true, folders: state.folders.map(item => item !== folder ? item : {
-    ...folder, dashboards: [...dashboards, ...folder.dashboards.filter(dashboard => !dashboards.includes(dashboard))],
-  }) };
+  const dashboards = state.journalSetup ? existing.map(upgradeJournalDashboard) : [...existing, ...defaults]
+    .sort((left, right) => {
+      const order = (dashboard: Dashboard) => {
+        const index = journalPages.findIndex(page => page.name.toLowerCase() === dashboard.name.toLowerCase());
+        return index < 0 ? journalPages.length : index;
+      };
+      return order(left) - order(right);
+    });
+  const oldNotebook = existing.find(dashboard => dashboard.id === 'eagle-journal:notebook' ||
+    dashboard.id.startsWith('eagle-journal:notebook:'))?.marketData?.noteBook;
+  const journalNotebook = state.journalNotebook ?? (oldNotebook && validJournalNotebook(oldNotebook) ? oldNotebook : undefined);
+  return { ...state, journalSetup: 2, ...(journalNotebook ? { journalNotebook } : {}), folders: state.folders.map(item => item === folder ? { ...item, dashboards } : item) };
 }
 
 export function initialWorkspace(): Workspace {
@@ -506,6 +550,21 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       const current = trades.find(trade => trade.id === action.trade.id);
       if (!current || !validJournalTrade(action.trade) || JSON.stringify(current) !== JSON.stringify(action.previous)) return state;
       return { ...state, journalTrades: trades.map(trade => trade === current ? action.trade : trade) };
+    }
+    case 'review-journal-trade': {
+      const trades = state.journalTrades ?? [];
+      if (!validJournalTradeReview(action.review) || !trades.some(trade => trade.id === action.id)) return state;
+      return { ...state, journalTrades: trades.map(trade => trade.id === action.id ? { ...trade, review: action.review } : trade) };
+    }
+    case 'update-journal-notebook': {
+      const current = state.journalNotebook ?? emptyNotebook;
+      const next = action.update(current);
+      return next !== current && validJournalNotebook(next) ? { ...state, journalNotebook: next } : state;
+    }
+    case 'update-journal-model-books': {
+      const current = state.journalModelBooks ?? emptyModelBooks;
+      const next = action.update(current);
+      return next !== current && validModelBooks(next) ? { ...state, journalModelBooks: next } : state;
     }
     case 'remove-journal-trade': {
       const trades = state.journalTrades ?? [];
@@ -976,7 +1035,9 @@ export function parseWorkspace(value: string): Workspace | null {
     for (const folder of state.folders) {
       if (!validIdentity(folder) || !validDashboards(folder.dashboards)) return null;
     }
-    if (state.journalSetup !== undefined && state.journalSetup !== true) return null;
+    if (state.journalSetup !== undefined && state.journalSetup !== true && state.journalSetup !== 2) return null;
+    if (state.journalNotebook !== undefined && !validJournalNotebook(state.journalNotebook)) return null;
+    if (state.journalModelBooks !== undefined && !validModelBooks(state.journalModelBooks)) return null;
     if (state.journalTrades !== undefined && !validJournalTrades(state.journalTrades)) return null;
     if (state.openPositions !== undefined && (!Array.isArray(state.openPositions) || !state.openPositions.every(validOpenPosition) ||
       new Set(state.openPositions.map(position => position.id)).size !== state.openPositions.length)) return null;

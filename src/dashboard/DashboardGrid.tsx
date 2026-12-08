@@ -9,7 +9,7 @@ import type { DashboardPanel, LocatedDashboard, PanelSize } from '../workspace.t
 import { AppsCatalog } from './AppsCatalog.tsx';
 import { recordWatchlistHistory, UNIVERSE_WATCHLIST_ID, watchLocalDate, watchSourceKey } from './marketData.ts';
 import { PREVIEW_DAILY_BARS, PREVIEW_BREADTH_BARS, PREVIEW_EXTREME_COMPANIES, PREVIEW_MARKET, PREVIEW_STAGE_BARS, PREVIEW_STAGE_COMPANIES, withPreviewData } from './marketPreview.ts';
-import type { UpdateMarket, WatchSource } from './marketData.ts';
+import type { MarketData, UpdateMarket, WatchSource } from './marketData.ts';
 import { MetricsPanel } from './MetricsPanel.tsx';
 import { ChartComparison } from './MarketChart.tsx';
 import { AiTerminal, AiTerminalNewChat } from './AiTerminal.tsx';
@@ -26,6 +26,11 @@ import { TopMovers, TopMoversToolbar } from './TopMovers.tsx';
 import { defaultTopMovers } from './topMovers.ts';
 import type { TopMoversSettings } from './topMovers.ts';
 import { AddOpenPosition, OpenPositionColumns, OpenPositions } from './OpenPositions.tsx';
+import { JournalOverview, isJournalOverview } from './JournalOverview.tsx';
+import { journalSummary } from './journalAnalytics.ts';
+import { JournalNotebookPanel } from './JournalNotebook.tsx';
+import { ModelBooksPanel } from './ModelBooks.tsx';
+import type { JournalNotebook, ModelBook } from './journalLibrary.ts';
 import { AddJournalTrade, JournalTrades } from './JournalTrades.tsx';
 import type { JournalTrade } from './journalTrades.ts';
 import { defaultOpenPositions } from './openPositions.ts';
@@ -95,12 +100,15 @@ const EDGE_LABELS: Record<ResizeEdge, string> = {
 };
 
 /** Grade de painéis e catálogo de Add Apps. */
-export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, openPositions, journalTrades, aiTerminal, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings }: {
+export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, openPositions, journalTrades, journalNotebook, journalModelBooks, journalMarket, aiTerminal, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings }: {
   dashboard: LocatedDashboard;
   alerts?: AssetAlert[];
   alertHistory?: AssetAlertTrigger[];
   openPositions?: OpenPosition[];
   journalTrades?: JournalTrade[];
+  journalNotebook?: JournalNotebook;
+  journalModelBooks?: ModelBook[];
+  journalMarket?: MarketData;
   aiTerminal?: AiTerminalState;
   apply: ApplyAction;
   undo?: () => Promise<boolean>;
@@ -114,6 +122,9 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   onOpenAppPage: (page: 'builder' | 'public-library') => void;
   onToggleCatalog: (event: MouseEvent<HTMLButtonElement>) => void;
 }) {
+  const journalStats = useMemo(() => journalSummary(journalTrades ?? []), [journalTrades]);
+  const journalHistory = journalMarket ?? PREVIEW_MARKET;
+  const journalSymbol = journalHistory.symbol ?? Object.keys(journalHistory.priceHistory ?? journalHistory.priceBars ?? {})[0];
   // Shows the new layout while the save waits for the storage lock, so the panel never jumps back.
   const [panels, showPanels] = useOptimistic(dashboard.panels ?? NO_PANELS);
   const market = useMemo(() => dashboard.marketData ? withPreviewData(dashboard.marketData) : PREVIEW_MARKET, [dashboard.marketData]);
@@ -393,7 +404,10 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                   selected={symbol} selectSymbol={selectSymbol} update={updateMarket} apply={apply} />
                 : topMovers ? <TopMovers data={market} settings={topMovers} onSettings={setTopMovers}
                   selected={symbol} selectSymbol={selectSymbol} update={updateMarket} apply={apply} />
-                : panel.kind === 'journal-trades' ? <JournalTrades trades={journalTrades} apply={apply} />
+                : panel.kind === 'journal-trades' ? <JournalTrades trades={journalTrades} apply={apply} history={journalHistory} demo={!journalMarket} />
+                : panel.kind === 'journal-notebook' ? <JournalNotebookPanel notebook={journalNotebook} apply={apply} history={journalHistory} symbol={journalSymbol} demo={!journalMarket} />
+                : panel.kind === 'journal-model-books' ? <ModelBooksPanel books={journalModelBooks} apply={apply} history={journalHistory} symbol={journalSymbol} demo={!journalMarket} />
+                : isJournalOverview(panel.kind) ? <JournalOverview kind={panel.kind} summary={journalStats} />
                 : positionList ? <OpenPositions positions={openPositions} selected={symbol} selectSymbol={selectSymbol}
                   apply={apply} settings={positionList} onSettings={setPositionList} />
                 : industryRanks ? <IndustryRanks key={industryRanks.level} data={market} settings={industryRanks}

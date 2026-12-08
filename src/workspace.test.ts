@@ -459,8 +459,8 @@ test('adds the four Journal dashboards to older workspaces while preserving a cu
   const journal = restored.folders.find(folder => folder.name === 'Journal')!;
   assert.deepEqual(journal.dashboards.map(dashboard => dashboard.name), ['Dashboard', 'Trades', 'Notebook', 'Model Books']);
   assert.deepEqual(journal.dashboards[1], custom);
-  assert.equal(journal.dashboards[0].panels?.[0].kind, 'open-positions');
-  assert.equal(journal.dashboards[2].panels?.[0].kind, 'notes');
+  assert.equal(journal.dashboards[0].panels?.[0].kind, 'journal-exposure');
+  assert.equal(journal.dashboards[2].panels?.[0].kind, 'journal-notebook');
   assert.equal(initialWorkspace().folders.find(folder => folder.name === 'Journal')?.dashboards[1].panels?.[0].kind, 'journal-trades');
   const removed = reduce(restored, { type: 'delete-dashboard', id: custom.id, folderId: journal.id });
   assert.equal(parseWorkspace(JSON.stringify(removed))?.folders.find(folder => folder.name === 'Journal')?.dashboards.some(
@@ -479,4 +479,47 @@ test('saves Journal trades globally and rejects conflicting edits and invalid ex
   assert.deepEqual(parseWorkspace(JSON.stringify(edited))?.journalTrades, [closed]);
   assert.equal(reduce(edited, { type: 'edit-journal-trade', previous: trade, trade }), edited);
   assert.deepEqual(reduce(edited, { type: 'remove-journal-trade', id: trade.id }).journalTrades, []);
+});
+
+test('upgrades the first Journal layout and keeps legacy Notebook entries', () => {
+  const prior = initialWorkspace();
+  const bootstrap = prior.folders.find(folder => folder.name === 'Journal')!;
+  const old = { ...prior, journalSetup: true as const, folders: prior.folders.map(folder => folder !== bootstrap ? folder : {
+    ...folder, dashboards: folder.dashboards.map(dashboard => {
+      const id = dashboard.id + ':panel';
+      switch (dashboard.name) {
+        case 'Dashboard': return { ...dashboard, panels: [{ id, kind: 'open-positions', w: 22, h: 12, x: 0, y: 0 }] };
+        case 'Notebook': return { ...dashboard, marketData: { ...DEFAULT_MARKET, noteBook: {
+          entries: { recap: { title: 'Weekend recap', text: 'Keep my note' } }, folders: [],
+        } }, panels: [{ id, kind: 'notes', w: 24, h: 24, x: 0, y: 0 }] };
+        case 'Model Books': return { ...dashboard, panels: [] };
+        default: return dashboard;
+      }
+    }),
+  }) };
+  const migrated = parseWorkspace(JSON.stringify(old))!;
+  const pages = migrated.folders.find(folder => folder.name === 'Journal')!.dashboards;
+  assert.equal(pages[0].panels?.length, 5);
+  assert.equal(pages[2].panels?.[0].kind, 'journal-notebook');
+  assert.equal(pages[3].panels?.[0].kind, 'journal-model-books');
+  assert.equal(migrated.journalNotebook?.entries.recap.text, 'Keep my note');
+  assert.deepEqual(parseWorkspace(JSON.stringify(migrated)), migrated);
+});
+
+test('persists Notebook and Model Books independently and updates trade reviews without changing execution data', () => {
+  const trade = { id: 'one', ticker: 'DEMO', side: 'long' as const, shares: 10, entryDate: '2026-03-04', entryPrice: 100, fees: 1 };
+  let state = reduce(initialWorkspace(), { type: 'add-journal-trade', trade });
+  state = reduce(state, { type: 'review-journal-trade', id: trade.id,
+    review: { before: 'Entry above base', after: '', playbook: 'Breakout', emotion: '', tags: ['Setup'], reviewed: false } });
+  assert.equal(state.journalTrades?.[0].shares, 10);
+  assert.equal(state.journalTrades?.[0].review?.playbook, 'Breakout');
+  state = reduce(state, { type: 'update-journal-notebook', update: () => ({ entries: {
+    first: { title: 'Routine', text: 'Review every week', template: true, favorite: true, tags: ['Routine'] },
+  }, folders: [] }) });
+  state = reduce(state, { type: 'update-journal-model-books', update: () => [{ id: 'book', title: 'My Setups', description: '', examples: [] }] });
+  const restored = parseWorkspace(JSON.stringify(state))!;
+  assert.equal(restored.journalNotebook?.entries.first.template, true);
+  assert.equal(restored.journalModelBooks?.[0].title, 'My Setups');
+  assert.equal(parseWorkspace(JSON.stringify({ ...state, journalModelBooks: [null] })), null);
+  assert.equal(parseWorkspace(JSON.stringify({ ...state, journalNotebook: { entries: {}, folders: [null] } })), null);
 });

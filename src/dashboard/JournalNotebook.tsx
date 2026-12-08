@@ -1,0 +1,155 @@
+import { useState } from 'react';
+import { ActionMenu } from '../ActionMenu.tsx';
+import type { ApplyAction } from '../useWorkspace.ts';
+import { easternCalendarDate } from './calendarDates.ts';
+import { NoteEditor } from './NoteEditor.tsx';
+import { SearchField, normalizeSearch } from './SearchField.tsx';
+import { emptyNotebook, journalDateLabel, journalTags } from './journalLibrary.ts';
+import type { JournalNotebook, NotebookEntry } from './journalLibrary.ts';
+import type { NoteToolId } from './marketNotes.ts';
+import type { MarketHistory } from './marketHistory.ts';
+import { JournalChart } from './JournalChart.tsx';
+import { SnapshotPicker } from './JournalSnapshot.tsx';
+
+const views = [['all', 'All Notes'], ['favorites', 'Favorites'], ['templates', 'Templates'], ['trash', 'Trash']] as const;
+const initialTools: NoteToolId[] = ['bold', 'italic', 'underline', 'bullet', 'numbered'];
+const titleOf = (note: NotebookEntry) => note.title.trim() || 'Untitled';
+
+export function JournalNotebookPanel({ notebook = emptyNotebook, apply, history, symbol, demo }: {
+  notebook?: JournalNotebook; apply: ApplyAction; history?: MarketHistory; symbol?: string; demo?: boolean;
+}) {
+  const [view, setView] = useState('all');
+  const [selected, setSelected] = useState<string>();
+  const [query, setQuery] = useState('');
+  const [folderAnchor, setFolderAnchor] = useState<HTMLButtonElement>();
+  const [chartAnchor, setChartAnchor] = useState<HTMLButtonElement>();
+  const [toolIds, setTools] = useState(initialTools);
+  const [error, setError] = useState('');
+  const search = normalizeSearch(query);
+  const rows = Object.entries(notebook.entries).filter(([, note]) => {
+    if (view === 'trash' ? !note.trashed : note.trashed) return false;
+    if (view === 'favorites' && !note.favorite || view === 'templates' && !note.template) return false;
+    if (view.startsWith('folder:') && note.folderId !== view.slice(7)) return false;
+    return normalizeSearch([note.title, note.text, ...(note.tags ?? [])].join(' ')).includes(search);
+  }).sort(([, a], [, b]) => (b.updatedOn ?? '').localeCompare(a.updatedOn ?? ''));
+  const [id, current] = rows.find(([key]) => key === selected) ?? rows[0] ?? [];
+
+  function editNote(noteId: string, changes: Partial<NotebookEntry>) {
+    return apply({ type: 'update-journal-notebook', update: state => {
+      const existing = state.entries[noteId];
+      if (!existing) return state;
+      return { ...state, entries: { ...state.entries, [noteId]: { ...existing,
+        updatedOn: existing.manualDate ? existing.updatedOn : easternCalendarDate(), ...changes } } };
+    } });
+  }
+
+  async function createNote(template?: NotebookEntry) {
+    const next = crypto.randomUUID();
+    const date = easternCalendarDate();
+    const entry: NotebookEntry = {
+      title: template?.title ?? '', text: template?.text ?? '', html: template?.html,
+      rightText: template?.rightText, rightHtml: template?.rightHtml, twoColumns: template?.twoColumns,
+      sheet: template?.sheet, tags: template?.tags, snapshot: template?.snapshot,
+      createdOn: date, updatedOn: date, folderId: view.startsWith('folder:') ? view.slice(7) : undefined,
+    };
+    if (await apply({ type: 'update-journal-notebook', update: state => ({ ...state, entries: { ...state.entries, [next]: entry } }) })) {
+      setQuery('');
+      setSelected(next);
+      if (!entry.folderId) setView('all');
+    }
+  }
+
+  return <section className="journal-notebook" aria-label="Notebook">
+    <aside className="journal-library-navigation" aria-label="Notebook navigation">
+      <button type="button" className="journal-primary" onClick={() => void createNote()}>+ New Note</button>
+      <div className="journal-library-list">
+        {views.map(([key, label]) => <button key={key} type="button" aria-pressed={view === key} onClick={() => { setView(key); setSelected(undefined); }}>{label}</button>)}
+      </div>
+      <div className="journal-library-heading"><span>Folders</span>
+        <button type="button" className="market-compact-button market-plus" title="New Folder" aria-label="New Folder"
+          onClick={event => { setError(''); setFolderAnchor(event.currentTarget); }}>+</button>
+      </div>
+      <div className="journal-library-list">
+        {notebook.folders.map(folder => <button key={folder.id} type="button" aria-pressed={view === 'folder:' + folder.id}
+          onClick={() => { setView('folder:' + folder.id); setSelected(undefined); }}>{folder.name}</button>)}
+      </div>
+    </aside>
+    <section className="journal-notebook-list" aria-label="Notebook notes">
+      <SearchField label="Search notes" placeholder="Search notes" value={query} onChange={setQuery} />
+      <div className="journal-library-list">
+        {rows.map(([key, note]) => <button type="button" key={key} aria-pressed={key === id} onClick={() => setSelected(key)}>
+          <strong>{titleOf(note)}</strong><small>{note.updatedOn ? journalDateLabel(note.updatedOn) : ''}</small>
+          <span>{note.text || note.tags?.join(' · ') || '—'}</span>
+        </button>)}
+        {!rows.length && <p className="journal-empty">No notes here yet.</p>}
+      </div>
+    </section>
+    <div className="journal-notebook-editor" key={id ?? 'empty'}>
+      {id && current ? <>
+        <div className="journal-bar">
+          {current.trashed ? <button type="button" onClick={() => void editNote(id, { trashed: undefined })}>Restore</button> : <>
+            <button type="button" aria-pressed={!!current.favorite} onClick={() => void editNote(id, { favorite: !current.favorite })}>Favorite</button>
+            {current.template
+              ? <button type="button" onClick={() => void createNote(current)}>Use Template</button>
+              : <button type="button" onClick={() => void editNote(id, { template: true })}>Make Template</button>}
+            <button type="button" onClick={event => setChartAnchor(event.currentTarget)}>Add Chart</button>
+            <button type="button" onClick={() => void editNote(id, { trashed: true })}>Trash</button>
+          </>}
+        </div>
+        {current.trashed ? <div className="journal-note-readonly"><strong>{titleOf(current)}</strong><p>{current.text}</p></div> : <>
+          <div className="journal-notebook-fields">
+            <label>Folder<select value={current.folderId ?? ''} onChange={event => void editNote(id, { folderId: event.target.value || undefined })}>
+              <option value="">None</option>
+              {notebook.folders.map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
+            </select></label>
+            <label>Tags<input defaultValue={current.tags?.join(', ')} maxLength={500} placeholder="Separate with commas"
+              onBlur={event => {
+                const tags = journalTags(event.target.value);
+                if (tags.join(', ') !== (current.tags ?? []).join(', ')) void editNote(id, { tags });
+              }} /></label>
+          </div>
+          <NoteEditor note={current} saved favorites={toolIds}
+            toggleFavorite={tool => setTools(previous => previous.includes(tool) ? previous.filter(item => item !== tool) : [...previous, tool])}
+            onEdit={changes => editNote(id, changes)}
+            onSheetCellChange={(cell, value) => apply({ type: 'update-journal-notebook', update: state => {
+              const note = state.entries[id];
+              if (!note?.sheet) return state;
+              const sheet = { ...note.sheet };
+              if (value) sheet[cell] = value;
+              else delete sheet[cell];
+              return { ...state, entries: { ...state.entries, [id]: { ...note, sheet } } };
+            } })} />
+          {current.snapshot && <div className="journal-note-chart">
+            <div className="journal-bar"><strong>{current.snapshot.ticker} · Daily Snapshot</strong>
+              {current.snapshot.demo && <span className="journal-pill">Demo data</span>}
+              <button type="button" onClick={() => void editNote(id, { snapshot: undefined })}>Remove Chart</button></div>
+            <JournalChart points={current.snapshot.prices} label={current.snapshot.ticker + ' saved daily chart'} />
+          </div>}
+        </>}
+      </> : <div className="journal-library-empty">
+        <strong>Trading Notebook</strong>
+        <button type="button" className="journal-primary" onClick={() => void createNote()}>New Note</button>
+      </div>}
+    </div>
+    {folderAnchor && <ActionMenu anchor={folderAnchor} dialog label="New Folder" onClose={() => setFolderAnchor(undefined)}>
+      <form className="journal-form" onSubmit={async event => {
+        event.preventDefault();
+        const name = String(new FormData(event.currentTarget).get('name') ?? '').trim();
+        if (!name) return;
+        const folderId = crypto.randomUUID();
+        const saved = await apply({ type: 'update-journal-notebook', update: state =>
+          state.folders.some(folder => folder.name.toLowerCase() === name.toLowerCase()) ? state
+            : { ...state, folders: [...state.folders, { id: folderId, name }] } });
+        if (saved) { setView('folder:' + folderId); setFolderAnchor(undefined); }
+        else setError('Could not create this folder. Choose a unique name.');
+      }}>
+        <label>Folder Name<input name="name" maxLength={80} required /></label>
+        {error && <span role="alert">{error}</span>}
+        <div className="journal-bar"><button type="submit" className="journal-primary">Create</button></div>
+      </form>
+    </ActionMenu>}
+    {chartAnchor && id && <ActionMenu anchor={chartAnchor} dialog label="Add Chart to Note" alignEnd onClose={() => setChartAnchor(undefined)}>
+      <SnapshotPicker history={history} initial={symbol} demo={demo} onSave={snapshot => editNote(id, { snapshot })} onCancel={() => setChartAnchor(undefined)} />
+    </ActionMenu>}
+  </section>;
+}
