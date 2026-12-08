@@ -24,8 +24,8 @@ const preset: ModelBook = {
   }],
 };
 
-function ExampleEditor({ example, books, book, apply }: {
-  example: ModelExample; books: ModelBook[]; book: ModelBook; apply: ApplyAction;
+function ExampleEditor({ example, books, book, apply, onClose }: {
+  example: ModelExample; books: ModelBook[]; book: ModelBook; apply: ApplyAction; onClose: () => void;
 }) {
   const [status, setStatus] = useState('');
   return <form className="journal-form" onSubmit={async event => {
@@ -46,7 +46,8 @@ function ExampleEditor({ example, books, book, apply }: {
         ...item, examples: item.examples.filter(entry => entry.id !== next.id),
       } : item);
     } });
-    setStatus(saved ? 'Saved' : 'Could not save this example');
+    if (saved) onClose();
+    else setStatus('Could not save this example');
   }}>
     <div className="journal-form-pair">
       <label>Title<input name="title" defaultValue={example.title} maxLength={120} required /></label>
@@ -54,7 +55,8 @@ function ExampleEditor({ example, books, book, apply }: {
     </div>
     <label>Tags<input name="tags" defaultValue={example.tags.join(', ')} maxLength={500} placeholder="Separate with commas" /></label>
     <label>Notes<textarea name="notes" defaultValue={example.notes} maxLength={4000} rows={3} /></label>
-    <div className="journal-bar"><button type="submit" className="journal-primary">Save Example</button>{status && <span role="status">{status}</span>}</div>
+    <div className="journal-bar"><button type="submit" className="journal-primary">Save Example</button>
+      <button type="button" onClick={onClose}>Cancel</button>{status && <span role="status">{status}</span>}</div>
   </form>;
 }
 
@@ -68,6 +70,7 @@ export function ModelBooksPanel({ books = emptyModelBooks, apply, history, symbo
   const [anchor, setAnchor] = useState<HTMLButtonElement>();
   const [snapshotAnchor, setSnapshotAnchor] = useState<HTMLButtonElement>();
   const [notice, setNotice] = useState('');
+  const [editing, setEditing] = useState<string>();
   const sources = view === 'presets' ? [preset] : books;
   const book = sources.find(item => item.id === selected) ?? sources[0];
   const tags = [...new Set(sources.flatMap(item => item.examples.flatMap(entry => entry.tags)))].sort();
@@ -129,10 +132,15 @@ export function ModelBooksPanel({ books = emptyModelBooks, apply, history, symbo
         <div className="journal-bar">
           <strong>{example.title}</strong><span>{example.snapshot.ticker}</span><span className="journal-muted">{journalDateLabel(example.snapshot.capturedOn)}</span>
           {example.snapshot.demo && <span className="journal-pill">Demo data</span>}
+          {view === 'books' && <button type="button" aria-expanded={editing === example.id}
+            onClick={() => setEditing(editing === example.id ? undefined : example.id)}>Edit Example</button>}
         </div>
         <JournalChart label={example.title + ' daily chart'} points={example.snapshot.prices} />
-        {view === 'books' ? <ExampleEditor key={example.id + source.id} books={books} book={source} example={example} apply={apply} />
-          : <div className="journal-book-description"><p>{example.notes}</p><small>{example.tags.join(' · ')}</small></div>}
+        {view === 'books' && editing === example.id ? <ExampleEditor key={example.id + source.id} books={books} book={source}
+          example={example} apply={apply} onClose={() => setEditing(undefined)} />
+          : (example.notes || example.tags.length > 0) && <div className="journal-book-description">
+            {example.notes && <p>{example.notes}</p>}{example.tags.length > 0 && <small>{example.tags.join(' · ')}</small>}
+          </div>}
       </article>)}
     </div>
     {anchor && <ActionMenu anchor={anchor} dialog label="New Model Book" onClose={() => setAnchor(undefined)}>

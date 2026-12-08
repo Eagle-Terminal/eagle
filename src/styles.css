@@ -2483,23 +2483,33 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .journal-table .journal-symbol:hover { text-decoration: underline; }
 .journal-empty, .journal-table .journal-empty { margin: 0; padding: 9px 10px; color: var(--muted); font-size: 11px; text-align: left; }
 .journal-stats {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 1px; align-content: start; margin: 0;
-  overflow: auto; height: 100%; background: var(--row-line, #242424); font-variant-numeric: tabular-nums;
+  display: grid; grid-template-columns: repeat(3, minmax(86px, 1fr)); grid-auto-rows: minmax(54px, 1fr); margin: 0;
+  overflow: auto; height: 100%; background: var(--surface-panel, #080808); font-variant-numeric: tabular-nums;
 }
-.journal-stats > div { min-width: 0; min-height: 53px; padding: 7px 8px; background: var(--surface-panel, #080808); }
+.journal-stats > div {
+  display: grid; align-content: center; gap: 2px; min-width: 0; padding: 7px 8px;
+  border-bottom: 1px solid var(--row-line, #242424); border-inline-end: 1px solid var(--row-line, #242424);
+}
+.journal-stats > div:nth-child(3n) { border-inline-end: 0; }
+.journal-stats > div:nth-last-child(-n + 3) { border-bottom: 0; }
 .journal-stats dt, .journal-stats small, .journal-curve small { font-size: 10px; color: var(--muted); }
 .journal-stats dd { margin: 3px 0 0; font-size: 17px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .journal-curve { padding: 0 8px 4px; }
 .journal-curve > div:first-child { padding: 8px 0 3px; display: grid; gap: 2px; }
 .journal-curve strong { font-size: 22px; }
-.journal-chart { flex: 1; min-height: 90px; min-width: 0; }
+.journal-chart { position: relative; flex: 1; min-height: 90px; min-width: 0; color: var(--muted); font-size: 10px; white-space: nowrap; overflow: hidden; }
 .journal-chart svg { display: block; height: 100%; width: 100%; min-height: 90px; }
 .journal-chart line { stroke: var(--row-line, #242424); vector-effect: non-scaling-stroke; }
 .journal-chart line.journal-chart-zero { stroke: var(--muted); stroke-opacity: .55; stroke-dasharray: 4 3; }
 .journal-chart line.journal-chart-mark { stroke: var(--gold); stroke-width: 5; stroke-linecap: round; }
 .journal-chart line.journal-chart-mark[data-tone='up'] { stroke: var(--market-positive); }
 .journal-chart line.journal-chart-mark[data-tone='down'] { stroke: var(--market-negative); }
-.journal-chart text { fill: var(--muted); font-size: 12px; }
+.journal-chart :is(.journal-chart-axis, .journal-chart-start, .journal-chart-end, .journal-chart-label) { position: absolute; pointer-events: none; }
+.journal-chart-axis { left: 92.5%; transform: translateY(-50%); }
+.journal-chart-start { left: 1.65%; bottom: 1%; }
+.journal-chart-end { right: 8.33%; bottom: 1%; }
+.journal-chart-label { margin-inline-start: 5px; transform: translateY(-120%); }
+.journal-chart-label[data-lower='true'] { transform: translateY(3px); }
 .journal-chart polyline { fill: none; stroke: var(--gold); stroke-width: 1.6; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .journal-review-body {
   flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(225px, 1.4fr) minmax(180px, 1fr); overflow: auto;
@@ -2561,3 +2571,4 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .journal-book-description p { margin: 0 0 4px; }
 .journal-example { margin: 5px 8px; border: 1px solid var(--row-line, #242424); }
 .journal-example .journal-chart { height: 190px; }
+.journal-example .journal-bar button[aria-expanded] { margin-inline-start: auto; }
