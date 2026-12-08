@@ -6,6 +6,8 @@ import { contextMenuHandlers } from './ActionMenu.tsx';
 import { FlagPalettePreferences } from './dashboard/MarketFlags.tsx';
 import { AppStudio } from './dashboard/AppStudio.tsx';
 import { appPages, isAppPage, isSettingsPageId } from './settingsNavigation.ts';
+import { JournalToolbar } from './dashboard/JournalToolbar.tsx';
+import { allJournalDates } from './dashboard/journalView.ts';
 import { DashboardGrid } from './dashboard/DashboardGrid.tsx';
 import { AssetAlertNotice } from './dashboard/AlertsPanel.tsx';
 import { ThemeSettings } from './dashboard/ThemeSettings.tsx';
@@ -103,6 +105,8 @@ function Terminal({ workspace: { state, apply: applyWorkspace, undo, warning }, 
     if (changes.fullScreen === false && document.fullscreenElement) toggleFullScreen();
     void applyWorkspace({ type: 'set-toolbar-widgets', changes });
   }
+  const journalRange = state.journalDateRange ?? allJournalDates;
+  const [journalDemo, setJournalDemo] = useState(false);
   const [openedDashboards, setOpenedDashboards] = useState<string[]>([]);
   const appPage = isAppPage(state.settingsSection) ? state.settingsSection : undefined;
   const settings = isSettingsPageId(state.settingsSection) ? state.settingsSection : undefined;
@@ -163,6 +167,9 @@ function Terminal({ workspace: { state, apply: applyWorkspace, undo, warning }, 
     };
   }, [appearance, theme, showTicker]);
   const hasPanelGrid = !auxiliaryPage && dashboard !== undefined;
+  const inJournal = hasPanelGrid && dashboard.folderName === 'Journal';
+  const journalFilters = inJournal && dashboard.panels?.some(panel => panel.kind !== 'journal-notebook' &&
+    panel.kind !== 'journal-model-books' && panel.kind.startsWith('journal-')) === true;
   const brandMenu = state.brandDivider === false ? contextMenuHandlers(anchor => setMenuRequest({ ...anchor, kind: 'brand' })) : undefined;
   useEffect(() => { document.title = auxiliaryPage ? auxiliaryPage + ' · Eagle' : dashboard ? `${dashboard.name} · Eagle` : 'Eagle'; }, [dashboard?.name, auxiliaryPage]);
   useEffect(() => setCatalogAnchor(null), [state.activeDashboardId]);
@@ -256,12 +263,16 @@ function Terminal({ workspace: { state, apply: applyWorkspace, undo, warning }, 
       {showTicker && <MarketTicker key={dashboard.id} dashboard={dashboard} dashboards={allItems}
         onChange={changes => void apply({ type: 'set-dashboard-ticker', id: dashboard.id, folderId: dashboard.folderId, changes })} />}
     </header>
-    <main className="workspace" aria-busy={navigationLoading || undefined} aria-label={auxiliaryPage ?? (dashboard ? `Page ${dashboard.name}` : 'Eagle')}>
+    <main className="workspace" data-journal={inJournal || undefined} aria-busy={navigationLoading || undefined} aria-label={auxiliaryPage ?? (dashboard ? `Page ${dashboard.name}` : 'Eagle')}>
       {settings && <SettingsPage section={settings} select={showSettings} apply={apply} profile={state.profile} supportHistory={state.supportHistory}
         onStartTour={() => setAccountDialog('tour')} />}
       {appPage && <AppStudio key={appPage} page={appPage} dashboard={dashboard} apps={state.catalogApps ?? []} apply={apply} />}
+      {inJournal && <JournalToolbar pages={allItems.filter(item => item.folderId === dashboard.folderId)}
+        active={dashboard.id} onPage={id => void apply({ type: 'select-dashboard', id })}
+        range={journalRange} onRange={range => void apply({ type: 'set-journal-date-range', range })} demo={journalDemo} onDemo={setJournalDemo} showFilters={journalFilters} />}
       {hasPanelGrid && <DashboardGrid key={dashboard.id} dashboard={dashboard} apply={apply} undo={undo}
         alerts={state.assetAlerts} alertHistory={state.assetAlertTriggers} openPositions={state.openPositions} journalTrades={state.journalTrades}
+        journalRange={inJournal ? journalRange : undefined} journalDemo={inJournal && journalDemo}
         journalNotebook={state.journalNotebook} journalModelBooks={state.journalModelBooks}
         journalMarket={allItems.find(item => item.id === MARKETS_DASHBOARD_ID)?.marketData} aiTerminal={state.aiTerminal}
         catalogAnchor={catalogAnchor} customApps={state.catalogApps} catalogPreferences={state.catalogPreferences} layout={layout} onPreference={savePreference}

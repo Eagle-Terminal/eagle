@@ -1,4 +1,5 @@
 import type { JournalTrade } from './journalTrades.ts';
+import { journalInitialRisk } from './journalView.ts';
 import { tradeResult } from './journalTrades.ts';
 
 export function journalSummary(trades: readonly JournalTrade[]) {
@@ -21,9 +22,9 @@ export function journalSummary(trades: readonly JournalTrade[]) {
     const positionValue = trade.shares * trade.entryPrice;
     if (trade.side === 'long') longExposure += positionValue;
     else shortExposure += positionValue;
-    if (trade.stop === undefined) continue;
-    const distance = trade.side === 'long' ? trade.entryPrice - trade.stop : trade.stop - trade.entryPrice;
-    risk += Math.max(0, distance) * trade.shares;
+    const initialRisk = journalInitialRisk(trade);
+    if (initialRisk === undefined) continue;
+    risk += initialRisk;
     tracked++;
   }
   return {

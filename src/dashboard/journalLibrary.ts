@@ -4,7 +4,7 @@ import type { MarketHistory } from './marketHistory.ts';
 import { validNoteBook } from './marketNotes.ts';
 import type { MarketNote, NoteFolder } from './marketNotes.ts';
 
-export type JournalPoint = { date: string; value: number };
+export type JournalPoint = { date: string; value: number; candle?: { open: number; high: number; low: number } };
 export type JournalSnapshot = { ticker: string; capturedOn: string; prices: JournalPoint[]; demo?: true };
 export type NotebookEntry = MarketNote & { tags?: string[]; template?: true; trashed?: true; snapshot?: JournalSnapshot };
 export type JournalNotebook = { entries: Record<string, NotebookEntry>; folders: NoteFolder[] };
@@ -19,13 +19,24 @@ export const validJournalTags = (tags: string[]) => Array.isArray(tags) && tags.
   tags.every(tag => typeof tag === 'string' && tag.length > 0 && tag.length <= 40);
 
 export function journalPrices(history: MarketHistory | undefined, symbol: string): JournalPoint[] {
-  const closes = Object.entries(history?.priceHistory?.[symbol] ?? {});
-  const dates = closes.length ? closes : (history?.priceBars?.[symbol]?.daily ?? []).map(bar => [
-    bar.session ?? new Date(bar.time).toISOString().slice(0, 10), bar.close,
-  ] as const);
-  return [...new Map(dates)].sort(([left], [right]) => left.localeCompare(right))
-    .filter(([date, close]) => validCalendarDate(date) && Number.isFinite(close) && close > 0)
-    .map(([date, value]) => ({ date, value }));
+  const points = new Map<string, JournalPoint>();
+  for (const [date, value] of Object.entries(history?.priceHistory?.[symbol] ?? {})) {
+    if (validCalendarDate(date) && Number.isFinite(value) && value > 0) points.set(date, { date, value });
+  }
+  for (const bar of history?.priceBars?.[symbol]?.daily ?? []) {
+    const { open, high, low, close: value } = bar;
+    const date = bar.session ?? new Date(bar.time).toISOString().slice(0, 10);
+    if (!validCalendarDate(date) || !Number.isFinite(value) || value <= 0) continue;
+    const candle = open === undefined || high === undefined || low === undefined ? undefined : { open, high, low };
+    if (candle && validJournalCandle(candle, value)) points.set(date, { date, value, candle });
+    else if (!points.has(date)) points.set(date, { date, value });
+  }
+  return [...points.values()].sort((left, right) => left.date.localeCompare(right.date));
+}
+
+function validJournalCandle(candle: NonNullable<JournalPoint['candle']>, close: number) {
+  return !!candle && [candle.open, candle.high, candle.low].every(value => Number.isFinite(value) && value > 0) &&
+    candle.high >= Math.max(candle.open, close) && candle.low <= Math.min(candle.open, close);
 }
 
 export function validJournalSnapshot(snapshot: JournalSnapshot) {
@@ -33,7 +44,8 @@ export function validJournalSnapshot(snapshot: JournalSnapshot) {
     (snapshot.demo === undefined || snapshot.demo === true) &&
     Array.isArray(snapshot.prices) && snapshot.prices.length > 0 && snapshot.prices.length <= 200 &&
     snapshot.prices.every((point, index) => point && validCalendarDate(point.date) &&
-      Number.isFinite(point.value) && point.value > 0 && (index === 0 || point.date > snapshot.prices[index - 1].date));
+      Number.isFinite(point.value) && point.value > 0 && (point.candle === undefined || validJournalCandle(point.candle, point.value)) &&
+      (index === 0 || point.date > snapshot.prices[index - 1].date));
 }
 
 export function validJournalNotebook(value: JournalNotebook) {

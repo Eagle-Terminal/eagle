@@ -1,28 +1,22 @@
 import { useState } from 'react';
 import { ActionMenu } from '../ActionMenu.tsx';
 import type { ApplyAction } from '../useWorkspace.ts';
-import { shiftCalendarDays } from './calendarDates.ts';
+import { modelBookPresets, modelPresetMarks } from './journalPresets.ts';
+import { SearchField, normalizeSearch } from './SearchField.tsx';
 import { emptyModelBooks, journalDateLabel, journalTags } from './journalLibrary.ts';
 import type { JournalSnapshot, ModelBook, ModelExample } from './journalLibrary.ts';
 import type { MarketHistory } from './marketHistory.ts';
 import { SnapshotPicker } from './JournalSnapshot.tsx';
 import { JournalChart } from './JournalChart.tsx';
 
-const demoDate = '2026-03-20';
-const preset: ModelBook = {
-  id: 'preset-base-breakout',
-  title: 'Base Breakout',
-  description: 'Study how price behaves near the top of a consolidation.',
-  examples: [{
-    id: 'preset-breakout-chart', title: 'Base and follow-through',
-    notes: 'The range narrows near resistance. The last leg shows a break followed by a retest.',
-    tags: ['Base Breakout'], snapshot: {
-      ticker: 'DEMO', capturedOn: demoDate, demo: true,
-      prices: [42, 44, 43, 46, 47, 45, 44, 46, 45, 46, 45.6, 46.5, 46.2, 46.7, 46.3, 47, 48.8, 50.2, 48.6, 51.3, 52.1]
-        .map((value, index, list) => ({ value, date: shiftCalendarDays(demoDate, index - list.length + 1) })),
-    },
-  }],
-};
+const moveFormat = new Intl.NumberFormat('en-US', { signDisplay: 'exceptZero', maximumFractionDigits: 1 });
+
+function exampleMove(example: ModelExample) {
+  const values = example.snapshot.prices;
+  if (values.length < 2) return undefined;
+  const change = (values[values.length - 1].value / values[0].value - 1) * 100;
+  return { label: moveFormat.format(change) + '%', tone: change === 0 ? undefined : change > 0 ? 'up' : 'down' };
+}
 
 function ExampleEditor({ example, books, book, apply, onClose }: {
   example: ModelExample; books: ModelBook[]; book: ModelBook; apply: ApplyAction; onClose: () => void;
@@ -70,14 +64,17 @@ export function ModelBooksPanel({ books = emptyModelBooks, apply, history, symbo
   const [anchor, setAnchor] = useState<HTMLButtonElement>();
   const [snapshotAnchor, setSnapshotAnchor] = useState<HTMLButtonElement>();
   const [notice, setNotice] = useState('');
+  const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<string>();
-  const sources = view === 'presets' ? [preset] : books;
+  const sources = view === 'presets' ? modelBookPresets : books;
   const book = sources.find(item => item.id === selected) ?? sources[0];
   const tags = [...new Set(sources.flatMap(item => item.examples.flatMap(entry => entry.tags)))].sort();
   const activeTag = tag && tags.includes(tag) ? tag : tags[0];
-  const entries = mode === 'tags' ? sources.flatMap(source => source.examples
+  const matches = mode === 'tags' ? sources.flatMap(source => source.examples
     .filter(example => activeTag && example.tags.includes(activeTag)).map(example => ({ source, example })))
     : (book?.examples ?? []).map(example => ({ source: book, example }));
+  const search = normalizeSearch(query);
+  const entries = matches.filter(({ example }) => normalizeSearch([example.title, example.snapshot.ticker, ...example.tags].join(' ')).includes(search));
 
   async function addBook(title: string, description: string, examples: ModelExample[] = []) {
     const id = crypto.randomUUID();
@@ -121,6 +118,7 @@ export function ModelBooksPanel({ books = emptyModelBooks, apply, history, symbo
       <div className="journal-bar">
         <strong>{mode === 'tags' ? activeTag ?? 'Tags' : book?.title ?? 'My Model Books'}</strong>
         <span className="journal-muted">{entries.length} {entries.length === 1 ? 'example' : 'examples'}</span>
+        <SearchField value={query} onChange={setQuery} label="Search examples" placeholder="Search examples" />
         {mode === 'books' && book && (view === 'books'
           ? <button type="button" className="journal-primary" onClick={event => setSnapshotAnchor(event.currentTarget)}>Add Chart</button>
           : <button type="button" onClick={() => void addBook(book.title, book.description, book.examples)}>Copy Preset</button>)}
@@ -128,20 +126,24 @@ export function ModelBooksPanel({ books = emptyModelBooks, apply, history, symbo
       {mode === 'books' && book?.description && <p className="journal-book-description">{book.description}</p>}
       {notice && !anchor && <p role="status" className="journal-empty">{notice}</p>}
       {!entries.length && <p className="journal-empty">{book ? 'No saved charts in this view.' : 'Create a book to save your setups.'}</p>}
-      {entries.map(({ source, example }) => <article className="journal-example" key={example.id} aria-label={example.title}>
+      {entries.map(({ source, example }) => {
+        const move = exampleMove(example);
+        return <article className="journal-example" key={example.id} aria-label={example.title}>
         <div className="journal-bar">
-          <strong>{example.title}</strong><span>{example.snapshot.ticker}</span><span className="journal-muted">{journalDateLabel(example.snapshot.capturedOn)}</span>
+          <strong>{example.title}</strong><span className="journal-muted">{example.snapshot.ticker} · 1D · {journalDateLabel(example.snapshot.capturedOn)}</span>
           {example.snapshot.demo && <span className="journal-pill">Demo data</span>}
+          {move && <span className="journal-example-move" title="Change across the saved window" data-tone={move.tone}>{move.label}</span>}
           {view === 'books' && <button type="button" aria-expanded={editing === example.id}
             onClick={() => setEditing(editing === example.id ? undefined : example.id)}>Edit Example</button>}
         </div>
-        <JournalChart label={example.title + ' daily chart'} points={example.snapshot.prices} />
-        {view === 'books' && editing === example.id ? <ExampleEditor key={example.id + source.id} books={books} book={source}
-          example={example} apply={apply} onClose={() => setEditing(undefined)} />
-          : (example.notes || example.tags.length > 0) && <div className="journal-book-description">
-            {example.notes && <p>{example.notes}</p>}{example.tags.length > 0 && <small>{example.tags.join(' · ')}</small>}
-          </div>}
-      </article>)}
+        {(example.notes || example.tags.length > 0) && <div className="journal-book-description">
+          {example.notes && <p>{example.notes}</p>}{example.tags.map(value => <span className="journal-pill" key={value}>{value}</span>)}
+        </div>}
+        <JournalChart label={example.title + ' daily chart'} points={example.snapshot.prices} marks={modelPresetMarks(example.snapshot)} />
+        {view === 'books' && editing === example.id && <ExampleEditor key={example.id + source.id} books={books} book={source}
+          example={example} apply={apply} onClose={() => setEditing(undefined)} />}
+      </article>;
+      })}
     </div>
     {anchor && <ActionMenu anchor={anchor} dialog label="New Model Book" onClose={() => setAnchor(undefined)}>
       <form className="journal-form" onSubmit={event => {

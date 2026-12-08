@@ -23,6 +23,8 @@ import { validAnalystRatingsSettings } from './dashboard/analystRatings.ts';
 import type { AnalystRatingsSettings } from './dashboard/analystRatings.ts';
 import { validTopMoversSettings } from './dashboard/topMovers.ts';
 import type { TopMoversSettings } from './dashboard/topMovers.ts';
+import { validJournalRange } from './dashboard/journalView.ts';
+import type { JournalRange } from './dashboard/journalView.ts';
 import { emptyModelBooks, emptyNotebook, validJournalNotebook, validModelBooks } from './dashboard/journalLibrary.ts';
 import type { JournalNotebook, ModelBook } from './dashboard/journalLibrary.ts';
 import { validJournalTrade, validJournalTrades, validJournalTradeReview } from './dashboard/journalTrades.ts';
@@ -131,7 +133,8 @@ export type Workspace = {
   supportHistory?: SupportHistory;
   aiTerminal?: AiTerminalState;
   openPositions?: OpenPosition[];
-  journalSetup?: true | 2;
+  journalSetup?: true | 2 | 3;
+  journalDateRange?: JournalRange;
   journalTrades?: JournalTrade[];
   journalNotebook?: JournalNotebook;
   journalModelBooks?: ModelBook[];
@@ -157,6 +160,7 @@ export type Action =
   | { type: 'copy-dashboard'; id: string; folderId: string | null; destinationId: string | null; copyId: string }
   | { type: 'dismiss-open-positions-demo' }
   | { type: 'add-open-position'; position: OpenPosition }
+  | { type: 'set-journal-date-range'; range: JournalRange }
   | { type: 'add-journal-trade'; trade: JournalTrade }
   | { type: 'edit-journal-trade'; trade: JournalTrade; previous: JournalTrade }
   | { type: 'remove-journal-trade'; id: string }
@@ -226,6 +230,7 @@ const journalPages = [
     { kind: 'journal-recent-trades', x: 0, y: 20, w: 14, h: 14 },
     { kind: 'journal-performance', x: 14, y: 0, w: 22, h: 12 },
     { kind: 'journal-pnl-curve', x: 14, y: 12, w: 22, h: 22 },
+    { kind: 'journal-calendar', x: 0, y: 34, w: 36, h: 20 },
   ] },
   { slug: 'trades', name: 'Trades', panels: [{ kind: 'journal-trades', x: 0, y: 0, w: 36, h: 32 }] },
   { slug: 'notebook', name: 'Notebook', panels: [{ kind: 'journal-notebook', x: 0, y: 0, w: 36, h: 34 }] },
@@ -255,7 +260,7 @@ function upgradeJournalDashboard(dashboard: Dashboard): Dashboard {
 }
 
 function withJournalDashboards(state: Workspace): Workspace {
-  if (state.journalSetup === 2) return state;
+  if (state.journalSetup === 3) return state;
   const folder = state.folders.find(item => item.name === journalFolder.name);
   if (!folder) return state;
   const existing = folder.dashboards;
@@ -264,9 +269,25 @@ function withJournalDashboards(state: Workspace): Workspace {
     const baseId = `eagle-journal:${page.slug}`;
     let id = baseId;
     for (let suffix = 2; identityExists(state, id); suffix++) id = `${baseId}:${suffix}`;
-    return [{ id, name: page.name, bookmarked: false, panels: journalPanelLayout(page, id) }];
+    return [{ id, name: page.name, bookmarked: false, panels: journalPanelLayout(page, id),
+      ...(page.slug === 'dashboard' ? { preferences: { verticalScroll: true } } : {}) }];
   });
-  const dashboards = state.journalSetup ? existing.map(upgradeJournalDashboard) : [...existing, ...defaults]
+  const upgraded = state.journalSetup === true ? existing.map(upgradeJournalDashboard) : existing;
+  const dashboards = state.journalSetup ? upgraded.map(dashboard => {
+    if (dashboard.id !== 'eagle-journal:dashboard' && !dashboard.id.startsWith('eagle-journal:dashboard:')) return dashboard;
+    const panels = dashboard.panels ?? [];
+    const preset = journalPanelLayout(journalPages[0], dashboard.id);
+    // Keep layouts that were already customized. The calendar remains available in Apps.
+    const standard = panels.length === preset.length - 1 && panels.every((panel, index) => {
+      const match = preset[index];
+      return panel.id === match.id && panel.kind === match.kind && panel.x === match.x &&
+        panel.y === match.y && panel.w === match.w && panel.h === match.h;
+    });
+    const withCalendar = standard ? [...panels, preset[preset.length - 1]] : panels;
+    return withCalendar.some(panel => panel.kind === 'journal-calendar') && dashboard.preferences?.verticalScroll === undefined
+      ? { ...dashboard, panels: withCalendar, preferences: { ...dashboard.preferences, verticalScroll: true } }
+      : standard ? { ...dashboard, panels: withCalendar } : dashboard;
+  }) : [...existing, ...defaults]
     .sort((left, right) => {
       const order = (dashboard: Dashboard) => {
         const index = journalPages.findIndex(page => page.name.toLowerCase() === dashboard.name.toLowerCase());
@@ -277,7 +298,7 @@ function withJournalDashboards(state: Workspace): Workspace {
   const oldNotebook = existing.find(dashboard => dashboard.id === 'eagle-journal:notebook' ||
     dashboard.id.startsWith('eagle-journal:notebook:'))?.marketData?.noteBook;
   const journalNotebook = state.journalNotebook ?? (oldNotebook && validJournalNotebook(oldNotebook) ? oldNotebook : undefined);
-  return { ...state, journalSetup: 2, ...(journalNotebook ? { journalNotebook } : {}), folders: state.folders.map(item => item === folder ? { ...item, dashboards } : item) };
+  return { ...state, journalSetup: 3, ...(journalNotebook ? { journalNotebook } : {}), folders: state.folders.map(item => item === folder ? { ...item, dashboards } : item) };
 }
 
 export function initialWorkspace(): Workspace {
@@ -540,6 +561,8 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
     }
     case 'dismiss-open-positions-demo':
       return state.openPositions === undefined ? { ...state, openPositions: [] } : state;
+    case 'set-journal-date-range':
+      return validJournalRange(action.range) ? { ...state, journalDateRange: action.range } : state;
     case 'add-journal-trade': {
       const trades = state.journalTrades ?? [];
       if (!validJournalTrade(action.trade) || trades.some(trade => trade.id === action.trade.id)) return state;
@@ -1035,7 +1058,8 @@ export function parseWorkspace(value: string): Workspace | null {
     for (const folder of state.folders) {
       if (!validIdentity(folder) || !validDashboards(folder.dashboards)) return null;
     }
-    if (state.journalSetup !== undefined && state.journalSetup !== true && state.journalSetup !== 2) return null;
+    if (state.journalSetup !== undefined && state.journalSetup !== true && state.journalSetup !== 2 && state.journalSetup !== 3) return null;
+    if (state.journalDateRange !== undefined && !validJournalRange(state.journalDateRange)) return null;
     if (state.journalNotebook !== undefined && !validJournalNotebook(state.journalNotebook)) return null;
     if (state.journalModelBooks !== undefined && !validModelBooks(state.journalModelBooks)) return null;
     if (state.journalTrades !== undefined && !validJournalTrades(state.journalTrades)) return null;

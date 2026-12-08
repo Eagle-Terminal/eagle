@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
 import { DeleteForm } from '../WorkspaceForms.tsx';
 import type { ApplyAction } from '../useWorkspace.ts';
+import { journalDaysHeld, journalInitialRisk } from './journalView.ts';
 import { easternCalendarDate } from './calendarDates.ts';
 import { SearchField, normalizeSearch } from './SearchField.tsx';
 import { JournalChart } from './JournalChart.tsx';
@@ -114,8 +115,8 @@ function ExecutionTable({ trades }: { trades: JournalTrade[] }) {
   </table></div>;
 }
 
-function TradeReview({ trade, history, demo, apply, onBack, onNext }: {
-  trade: JournalTrade; history?: MarketHistory; demo?: boolean; apply: ApplyAction; onBack: () => void; onNext: () => void;
+function TradeReview({ trade, history, demo, readOnly, apply, onBack, onNext }: {
+  trade: JournalTrade; history?: MarketHistory; demo?: boolean; readOnly?: boolean; apply: ApplyAction; onBack: () => void; onNext: () => void;
 }) {
   const review = trade.review;
   const [notice, setNotice] = useState('');
@@ -142,7 +143,7 @@ function TradeReview({ trade, history, demo, apply, onBack, onNext }: {
       </div>
       <form className="journal-form journal-review-form" onSubmit={async event => {
         event.preventDefault();
-        if (saving) return;
+        if (saving || readOnly) return;
         const fields = new FormData(event.currentTarget);
         const value = (name: string) => String(fields.get(name) ?? '').trim();
         const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
@@ -157,30 +158,59 @@ function TradeReview({ trade, history, demo, apply, onBack, onNext }: {
         setNotice(saved ? 'Saved' : 'Could not save this review');
         if (saved && finish) onNext();
       }}>
-        <label>Pre-trade Notes<textarea name="before" rows={3} maxLength={5000} defaultValue={review?.before} /></label>
-        <label>Post-trade Notes<textarea name="after" rows={3} maxLength={5000} defaultValue={review?.after} /></label>
+        <label>Pre-trade Notes<textarea name="before" rows={3} maxLength={5000} readOnly={readOnly} defaultValue={review?.before} /></label>
+        <label>Post-trade Notes<textarea name="after" rows={3} maxLength={5000} readOnly={readOnly} defaultValue={review?.after} /></label>
         <div className="journal-form-pair">
-          <label>Playbook<input name="playbook" maxLength={80} defaultValue={review?.playbook} /></label>
-          <label>Emotion<input name="emotion" maxLength={80} defaultValue={review?.emotion} /></label>
+          <label>Playbook<input name="playbook" maxLength={80} readOnly={readOnly} defaultValue={review?.playbook} /></label>
+          <label>Emotion<input name="emotion" maxLength={80} readOnly={readOnly} defaultValue={review?.emotion} /></label>
         </div>
-        <label>Tags<input name="tags" maxLength={500} placeholder="Separate with commas" defaultValue={review?.tags.join(', ')} /></label>
-        <div className="journal-bar">
+        <label>Tags<input name="tags" maxLength={500} placeholder="Separate with commas" readOnly={readOnly} defaultValue={review?.tags.join(', ')} /></label>
+        {!readOnly && <div className="journal-bar">
           <button type="submit" disabled={saving}>Save Draft</button>
           <button type="submit" value="reviewed" disabled={saving} className="journal-primary">Save &amp; Next</button>
           {notice && <span role="status">{notice}</span>}
-        </div>
+        </div>}
       </form>
     </div>
   </section>;
 }
 
-export function JournalTrades({ trades = emptyTrades, history, demo, apply }: { trades?: JournalTrade[]; history?: MarketHistory; demo?: boolean; apply: ApplyAction }) {
+function TradeStop({ trade, apply, readOnly }: { trade: JournalTrade; apply: ApplyAction; readOnly?: boolean }) {
+  const [anchor, setAnchor] = useState<HTMLButtonElement>();
+  const [error, setError] = useState(false);
+  if (readOnly) return <>{tradeMoney(trade.stop)}</>;
+
+  return <>
+    <button className="journal-stop" type="button" aria-expanded={!!anchor} aria-haspopup="dialog"
+      aria-label={trade.stop === undefined ? 'Add stop for ' + trade.ticker : 'Edit stop for ' + trade.ticker}
+      onClick={event => { setError(false); setAnchor(event.currentTarget); }}>
+      {trade.stop === undefined ? 'Add Stop' : tradeMoney(trade.stop)}
+    </button>
+    {anchor && <ActionMenu anchor={anchor} dialog label="Initial Stop" onClose={() => setAnchor(undefined)}>
+      <form className="journal-form" onSubmit={async event => {
+        event.preventDefault();
+        const value = String(new FormData(event.currentTarget).get('stop') ?? '').trim();
+        const saved = await apply({ type: 'edit-journal-trade', previous: trade, trade: { ...trade, stop: value ? Number(value) : undefined } });
+        if (saved) setAnchor(undefined);
+        else setError(true);
+      }}>
+        <label>Initial Stop<input name="stop" type="number" step="any" min="0" defaultValue={trade.stop} /></label>
+        {error && <span role="alert">Could not save this stop.</span>}
+        <div className="journal-bar"><button type="submit" className="journal-primary">Save Stop</button></div>
+      </form>
+    </ActionMenu>}
+  </>;
+}
+
+export function JournalTrades({ trades = emptyTrades, history, demo, readOnly, apply }: { trades?: JournalTrade[]; history?: MarketHistory; demo?: boolean; readOnly?: boolean; apply: ApplyAction }) {
   const [filter, setFilter] = useState<(typeof filters)[number]>('All');
   const [query, setQuery] = useState('');
   const [view, setView] = useState<'Trades' | 'Executions'>('Trades');
   const [sort, setSort] = useState<'Newest' | 'Oldest'>('Newest');
+  const [expandedID, setExpandedID] = useState<string>();
   const [reviewID, setReviewID] = useState<string>();
   const [menu, setMenu] = useState<TradeMenu>();
+  const today = easternCalendarDate();
   const normalized = normalizeSearch(query);
   const showing = trades.filter(trade => normalizeSearch(trade.ticker).includes(normalized));
   const shown = showing.filter(trade => {
@@ -193,7 +223,8 @@ export function JournalTrades({ trades = emptyTrades, history, demo, apply }: { 
       case 'Reviewed': return !!trade.review?.reviewed;
       default: return true;
     }
-  }).sort((a, b) => sort === 'Newest' ? b.entryDate.localeCompare(a.entryDate) : a.entryDate.localeCompare(b.entryDate));
+  }).sort((a, b) => Number(Boolean(a.exit)) - Number(Boolean(b.exit)) ||
+    (sort === 'Newest' ? b.entryDate.localeCompare(a.entryDate) : a.entryDate.localeCompare(b.entryDate)));
   const selectedTrade = menu && trades.find(trade => trade.id === menu.id);
   const review = trades.find(trade => trade.id === reviewID);
 
@@ -201,32 +232,32 @@ export function JournalTrades({ trades = emptyTrades, history, demo, apply }: { 
     menu?.anchor.focus();
     setMenu(undefined);
   }
-  if (review) return <TradeReview key={review.id} trade={review} history={history} demo={demo} apply={apply}
+  if (review) return <TradeReview key={review.id} trade={review} history={history} demo={demo} readOnly={readOnly} apply={apply}
     onBack={() => setReviewID(undefined)}
     onNext={() => setReviewID(shown.slice(shown.findIndex(trade => trade.id === review.id) + 1).find(trade => !trade.review?.reviewed)?.id)} />;
 
   return <section className="journal-trades" aria-label="Trade history">
-    <div className="journal-bar">
+    <div className="journal-bar journal-trade-controls">
       <div className="journal-switch" role="group" aria-label="Trade view">
         {(['Trades', 'Executions'] as const).map(item => <button key={item} type="button" aria-pressed={view === item} onClick={() => setView(item)}>{item}</button>)}
       </div>
-      <SearchField label="Search trades" placeholder="Search symbol" value={query} onChange={setQuery} />
-      {view === 'Trades' && <select aria-label="Sort trades" value={sort} onChange={event => setSort(event.target.value === 'Oldest' ? 'Oldest' : 'Newest')}>
-        <option>Newest</option><option>Oldest</option>
-      </select>}
+      <SearchField label="Search trades" placeholder="Search by symbol" value={query} onChange={setQuery} />
     </div>
     {view === 'Executions' ? <ExecutionTable trades={showing} /> : <>
       <div className="journal-bar journal-filter-bar">
         <div className="journal-switch" role="group" aria-label="Trade status">
           {filters.map(status => <button key={status} type="button" aria-pressed={status === filter} onClick={() => setFilter(status)}>{status}</button>)}
         </div>
+        <select aria-label="Sort trades" value={sort} onChange={event => setSort(event.target.value === 'Oldest' ? 'Oldest' : 'Newest')}>
+          <option>Newest</option><option>Oldest</option>
+        </select>
         <span className="journal-muted">{shown.length} {shown.length === 1 ? 'position' : 'positions'}</span>
       </div>
       <div className="journal-table-scroll">
         <table className="journal-table" aria-label="Trades">
           <thead><tr>
             <th scope="col" data-column="ticker">Symbol</th>
-            {['Direction', 'Status', 'Opened', 'Closed', 'Shares', 'Entry Price', 'Exit Price', 'Initial Stop', 'Net P/L', 'P/L %', 'R', 'Review']
+            {['Direction', 'Opened', 'Closed', 'Shares', 'Avg Entry', 'Avg Exit', 'Days Held', 'Initial Stop', 'Initial Risk', 'Net P/L', 'P/L %', 'R', 'Review']
               .map(label => <th key={label} scope="col">{label}</th>)}
             <th scope="col" className="open-position-actions" aria-label="Trade actions" />
           </tr></thead>
@@ -234,29 +265,49 @@ export function JournalTrades({ trades = emptyTrades, history, demo, apply }: { 
             {shown.map(trade => {
               const result = tradeResult(trade);
               const tone = pnlTone(result?.pnl);
-              return <tr key={trade.id}>
-                <th scope="row" data-column="ticker"><button type="button" className="journal-symbol" onClick={() => setReviewID(trade.id)}>{trade.ticker}</button></th>
-                <td data-column="side"><span className="journal-pill">{trade.side === 'long' ? 'Long' : 'Short'}</span></td>
-                <td>{trade.exit ? 'Closed' : 'Open'}</td>
-                <td>{trade.entryDate}</td><td>{trade.exit?.date ?? '—'}</td>
-                <td>{quantity.format(trade.shares)}</td><td>{price.format(trade.entryPrice)}</td>
-                <td>{trade.exit ? price.format(trade.exit.price) : '—'}</td>
-                <td>{trade.stop === undefined ? '—' : price.format(trade.stop)}</td>
-                <td data-tone={tone}>{result ? price.format(result.pnl) : '—'}</td>
-                <td data-tone={tone}>{result ? signed.format(result.percent) + '%' : '—'}</td>
-                <td data-tone={tone}>{result?.multiple === undefined ? '—' : signed.format(result.multiple) + 'R'}</td>
-                <td><button type="button" className="journal-symbol" onClick={() => setReviewID(trade.id)}>
-                  {trade.review?.reviewed ? 'Reviewed' : 'To Review'}
-                </button></td>
-                <td className="open-position-actions">
-                  <MoreActionsButton label={'Actions for ' + trade.ticker} expanded={menu?.id === trade.id}
-                    onClick={event => setMenu(menu?.id === trade.id ? undefined : {
-                      id: trade.id, anchor: event.currentTarget, mode: 'actions',
-                    })} />
+              const details = expandedID === trade.id;
+              return <Fragment key={trade.id}>
+                <tr data-open={!trade.exit || undefined}>
+                  <th scope="row" data-column="ticker">
+                    <div className="journal-position-symbol">
+                      <button type="button" className="journal-expand" aria-label={'Executions for ' + trade.ticker}
+                        aria-expanded={details} onClick={() => setExpandedID(details ? undefined : trade.id)}>{details ? '▾' : '▸'}</button>
+                      <button type="button" className="journal-symbol" onClick={() => setReviewID(trade.id)}>{trade.ticker}</button>
+                    </div>
+                    {!trade.exit && !readOnly && <button type="button" className="journal-close-position"
+                      aria-haspopup="dialog" onClick={event => setMenu({ id: trade.id, anchor: event.currentTarget, mode: 'close' })}>Close Position</button>}
+                  </th>
+                  <td data-column="side"><span className="journal-pill">{trade.side === 'long' ? 'Long' : 'Short'}</span></td>
+                  <td>{trade.entryDate}</td><td>{trade.exit?.date ?? '—'}</td>
+                  <td>{quantity.format(trade.shares)}</td><td>{price.format(trade.entryPrice)}</td>
+                  <td>{trade.exit ? price.format(trade.exit.price) : '—'}</td>
+                  <td>{journalDaysHeld(trade, today)}</td>
+                  <td><TradeStop trade={trade} apply={apply} readOnly={readOnly} /></td>
+                  <td>{tradeMoney(journalInitialRisk(trade))}</td>
+                  <td data-tone={tone}>{result ? price.format(result.pnl) : '—'}</td>
+                  <td data-tone={tone}>{result ? signed.format(result.percent) + '%' : '—'}</td>
+                  <td data-tone={tone}>{result?.multiple === undefined ? '—' : signed.format(result.multiple) + 'R'}</td>
+                  <td><button type="button" className="journal-symbol" onClick={() => setReviewID(trade.id)}>
+                    {trade.review?.reviewed ? 'Reviewed' : 'To Review'}
+                  </button></td>
+                  <td className="open-position-actions">
+                    {!readOnly && <MoreActionsButton label={'Actions for ' + trade.ticker} expanded={menu?.id === trade.id}
+                      onClick={event => setMenu(menu?.id === trade.id ? undefined : {
+                        id: trade.id, anchor: event.currentTarget, mode: 'actions',
+                      })} />}
+                  </td>
+                </tr>
+                {details && <tr className="journal-expanded-row"><td colSpan={15}>
+                  <div className="journal-bar"><strong>Executions</strong>
+                    {trade.review?.tags.map(tag => <span className="journal-pill" key={tag}>{tag}</span>)}</div>
+                  <ExecutionTable trades={[trade]} />
+                </td></tr>}
+              </Fragment>;
+            })} />
                 </td>
               </tr>;
             })}
-            {!shown.length && <tr><td colSpan={14} className="journal-empty">
+            {!shown.length && <tr><td colSpan={15} className="journal-empty">
               {trades.length ? 'No matching trades.' : 'No trades yet. Use + to add a trade.'}
             </td></tr>}
           </tbody>

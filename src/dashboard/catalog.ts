@@ -50,6 +50,7 @@ export const APP_CATALOG: CatalogApp[] = [
   { kind: 'journal-recent-trades', name: 'Recent Trades', section: 'JOURNAL', w: 14, h: 14 },
   { kind: 'journal-performance', name: 'Performance Overview', section: 'JOURNAL', w: 22, h: 12 },
   { kind: 'journal-pnl-curve', name: 'Realized P/L Curve', section: 'JOURNAL', w: 22, h: 22 },
+  { kind: 'journal-calendar', name: 'P/L Calendar', section: 'JOURNAL', w: 21, h: 20 },
   { kind: 'position-size-calculator', name: 'Position Size Calculator', section: 'TOOLS', w: 17, h: 12 },
   { kind: 'earnings-calendar', name: 'Earnings Calendar', section: 'TOOLS', w: 24, h: 18 },
   { kind: 'economic-calendar', name: 'Economic Calendar', section: 'TOOLS', w: 20, h: 16 },

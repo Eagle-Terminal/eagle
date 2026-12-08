@@ -1,7 +1,7 @@
 import type { JournalPoint } from './journalLibrary.ts';
 import { journalDateLabel } from './journalLibrary.ts';
 
-type ChartMark = JournalPoint & { label: string; tone?: 'up' | 'down' };
+export type ChartMark = JournalPoint & { label: string; tone?: 'up' | 'down' };
 const width = 720;
 const height = 220;
 
@@ -12,7 +12,8 @@ export function JournalChart({ points, marks = [], label, zero = false, empty = 
   const items = [...points, ...marks].sort((a, b) => a.date.localeCompare(b.date));
   const days = items.map(point => Date.parse(point.date));
   const from = days[0], span = days[days.length - 1] - from;
-  const values = items.map(point => point.value);
+  const values = items.flatMap(point => 'candle' in point && point.candle
+    ? [point.candle.high, point.candle.low, point.value] : [point.value]);
   if (zero) values.push(0);
   const low = Math.min(...values), high = Math.max(...values);
   const padding = (high - low) * .06 || Math.abs(high) * .02 || 1;
@@ -21,6 +22,8 @@ export function JournalChart({ points, marks = [], label, zero = false, empty = 
   const coordinates = points.map(point => `${x(point.date)},${y(point.value)}`);
   if (zero && points.length) coordinates.unshift(`12,${y(0)}`, `${x(points[0].date)},${y(0)}`);
   const line = coordinates.join(' ');
+  const candles = !zero && points.length > 1 && points.every(point => point.candle);
+  const candleWidth = Math.max(1.1, Math.min(7, 400 / Math.max(points.length, 1)));
   const ticks = Array.from({ length: 4 }, (_, index) => low + (high - low) / 3 * index).filter((value, index, list) => index === 0 || value !== list[index - 1]);
   const markerStyle = (date: string, value: number) => ({
     left: x(date) / width * 100 + '%', top: y(value) / height * 100 + '%',
@@ -29,7 +32,16 @@ export function JournalChart({ points, marks = [], label, zero = false, empty = 
     <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-label={label}>
       {ticks.map(value => <line key={value} x1={12} y1={y(value)} x2={width - 60} y2={y(value)} />)}
       {zero && <line className="journal-chart-zero" x1={12} x2={width - 60} y1={y(0)} y2={y(0)} />}
-      {coordinates.length > 1 && <polyline points={line} />}
+      {candles ? points.map(point => {
+        const candle = point.candle!;
+        const center = x(point.date);
+        const tone = point.value >= candle.open ? 'up' : 'down';
+        return <g className="journal-candle" data-tone={tone} key={point.date}>
+          <line x1={center} x2={center} y1={y(candle.high)} y2={y(candle.low)} />
+          <rect x={center - candleWidth / 2} width={candleWidth} y={Math.min(y(candle.open), y(point.value))}
+            height={Math.max(1.2, Math.abs(y(candle.open) - y(point.value)))} />
+        </g>;
+      }) : coordinates.length > 1 && <polyline points={line} />}
       {points.length === 1 && <line className="journal-chart-mark" x1={x(points[0].date)} x2={x(points[0].date)} y1={y(points[0].value)} y2={y(points[0].value) + .1} />}
       {marks.map((mark, index) => <line key={index} className="journal-chart-mark" data-tone={mark.tone}
         x1={x(mark.date)} x2={x(mark.date)} y1={y(mark.value)} y2={y(mark.value) + .2} />)}

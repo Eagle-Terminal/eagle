@@ -499,7 +499,8 @@ test('upgrades the first Journal layout and keeps legacy Notebook entries', () =
   }) };
   const migrated = parseWorkspace(JSON.stringify(old))!;
   const pages = migrated.folders.find(folder => folder.name === 'Journal')!.dashboards;
-  assert.equal(pages[0].panels?.length, 5);
+  assert.equal(pages[0].panels?.length, 6);
+  assert.equal(pages[0].preferences?.verticalScroll, true);
   assert.equal(pages[2].panels?.[0].kind, 'journal-notebook');
   assert.equal(pages[3].panels?.[0].kind, 'journal-model-books');
   assert.equal(migrated.journalNotebook?.entries.recap.text, 'Keep my note');
@@ -522,4 +523,26 @@ test('persists Notebook and Model Books independently and updates trade reviews 
   assert.equal(restored.journalModelBooks?.[0].title, 'My Setups');
   assert.equal(parseWorkspace(JSON.stringify({ ...state, journalModelBooks: [null] })), null);
   assert.equal(parseWorkspace(JSON.stringify({ ...state, journalNotebook: { entries: {}, folders: [null] } })), null);
+});
+
+test('adds the calendar to the original Journal grid and keeps custom layouts', () => {
+  const initial = initialWorkspace();
+  const base = initial.folders.find(folder => folder.name === 'Journal')!;
+  const old = { ...initial, journalSetup: 2 as const, folders: initial.folders.map(folder => folder !== base ? folder : {
+    ...folder, dashboards: folder.dashboards.map(page => page.name === 'Dashboard' ? {
+      ...page, preferences: undefined, panels: page.panels?.filter(panel => panel.kind !== 'journal-calendar'),
+    } : page),
+  }) };
+  const migrated = parseWorkspace(JSON.stringify(old))!;
+  const restored = migrated.folders.find(folder => folder.name === 'Journal')!.dashboards[0];
+  assert.equal(restored.preferences?.verticalScroll, true);
+  assert.equal(restored.panels?.at(-1)?.kind, 'journal-calendar');
+  const custom = reduce(old, { type: 'set-dashboard-panels', folderId: base.id, id: restored.id,
+    panels: [{ id: 'my-notes', kind: 'notes', x: 0, y: 0, w: 18, h: 12 }] });
+  const retained = parseWorkspace(JSON.stringify(custom))!.folders.find(folder => folder.name === 'Journal')!.dashboards[0];
+  assert.deepEqual(retained.panels?.map(panel => panel.kind), ['notes']);
+  const range = { from: '2026-03-01', to: '2026-03-31' };
+  const ranged = reduce(migrated, { type: 'set-journal-date-range', range });
+  assert.deepEqual(parseWorkspace(JSON.stringify(ranged))?.journalDateRange, range);
+  assert.equal(reduce(ranged, { type: 'set-journal-date-range', range: { from: range.to, to: range.from } }), ranged);
 });
