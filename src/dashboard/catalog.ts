@@ -42,6 +42,7 @@ export const APP_CATALOG: CatalogApp[] = [
   { kind: 'upgrades-downgrades', name: 'Upgrades / Downgrades', section: 'RESEARCH', w: 25, h: 17 },
   { kind: 'notes', name: 'Notes', section: 'JOURNAL', w: 8, h: 10 },
   { kind: 'open-positions', name: 'Open Positions', section: 'JOURNAL', w: 22, h: 11 },
+  { kind: 'journal-trades', name: 'Trades', section: 'JOURNAL', w: 26, h: 17 },
   { kind: 'position-size-calculator', name: 'Position Size Calculator', section: 'TOOLS', w: 17, h: 12 },
   { kind: 'earnings-calendar', name: 'Earnings Calendar', section: 'TOOLS', w: 24, h: 18 },
   { kind: 'economic-calendar', name: 'Economic Calendar', section: 'TOOLS', w: 20, h: 16 },

@@ -26,6 +26,8 @@ import { TopMovers, TopMoversToolbar } from './TopMovers.tsx';
 import { defaultTopMovers } from './topMovers.ts';
 import type { TopMoversSettings } from './topMovers.ts';
 import { AddOpenPosition, OpenPositionColumns, OpenPositions } from './OpenPositions.tsx';
+import { AddJournalTrade, JournalTrades } from './JournalTrades.tsx';
+import type { JournalTrade } from './journalTrades.ts';
 import { defaultOpenPositions } from './openPositions.ts';
 import type { OpenPosition, OpenPositionsSettings } from './openPositions.ts';
 import { IndustryRanks, IndustryRanksToolbar } from './IndustryRanks.tsx';
@@ -93,11 +95,12 @@ const EDGE_LABELS: Record<ResizeEdge, string> = {
 };
 
 /** Grade de painéis e catálogo de Add Apps. */
-export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, openPositions, aiTerminal, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings }: {
+export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, openPositions, journalTrades, aiTerminal, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings }: {
   dashboard: LocatedDashboard;
   alerts?: AssetAlert[];
   alertHistory?: AssetAlertTrigger[];
   openPositions?: OpenPosition[];
+  journalTrades?: JournalTrade[];
   aiTerminal?: AiTerminalState;
   apply: ApplyAction;
   undo?: () => Promise<boolean>;
@@ -340,6 +343,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                   onSelect={cotMarketId => save(panels.map(item => item.id === panel.id ? { ...item, cotMarketId } : item))} />
                 : analystRatings ? <AnalystRatingsToolbar data={market} settings={analystRatings} onSettings={setAnalystRatings} />
                 : topMovers ? <TopMoversToolbar data={market} settings={topMovers} onSettings={setTopMovers} />
+                : panel.kind === 'journal-trades' ? <AddJournalTrade apply={apply} />
                 : positionList ? <AddOpenPosition initialTicker={symbol ?? undefined} apply={apply} />
                 : industryRanks ? <IndustryRanksToolbar data={market} settings={industryRanks} onSettings={setIndustryRanks} />
                 : miniChart ? <MiniChartControls data={market} settings={miniChart} onSettings={setMiniChart} />
@@ -389,6 +393,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                   selected={symbol} selectSymbol={selectSymbol} update={updateMarket} apply={apply} />
                 : topMovers ? <TopMovers data={market} settings={topMovers} onSettings={setTopMovers}
                   selected={symbol} selectSymbol={selectSymbol} update={updateMarket} apply={apply} />
+                : panel.kind === 'journal-trades' ? <JournalTrades trades={journalTrades} apply={apply} />
                 : positionList ? <OpenPositions positions={openPositions} selected={symbol} selectSymbol={selectSymbol}
                   apply={apply} settings={positionList} onSettings={setPositionList} />
                 : industryRanks ? <IndustryRanks key={industryRanks.level} data={market} settings={industryRanks}

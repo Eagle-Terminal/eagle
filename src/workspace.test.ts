@@ -22,7 +22,7 @@ test('restores legacy Themes views on the dashboard and retains appearance witho
 test('fixed folders and Home are protected while supporting navigation', () => {
   let state = initialWorkspace();
   assert.deepEqual(state.folders.map(folder => folder.name), ['Home', 'Markets', 'Research', 'Journal']);
-  assert.deepEqual(allDashboards(state).map(item => item.name), ['Home', 'Markets']);
+  assert.deepEqual(allDashboards(state).map(item => item.name), ['Home', 'Markets', 'Dashboard', 'Trades', 'Notebook', 'Model Books']);
   assert.equal(state.activeDashboardId, HOME_DASHBOARD_ID);
   assert.deepEqual(visibleDashboards(state).map(item => item.id), [MARKETS_DASHBOARD_ID, HOME_DASHBOARD_ID]);
   for (const { id } of state.folders) {
@@ -51,7 +51,7 @@ test('a dashboard can be created without a folder and listed alongside dashboard
   state = reduce(state, { type: 'create-dashboard', folderId: null, id: 'tracker', name: 'Theme Tracker' });
   assert.equal(state.activeFolderId, null);
   assert.deepEqual(state.looseDashboards, [{ id: 'tracker', name: 'Theme Tracker', bookmarked: false }]);
-  assert.deepEqual(allDashboards(state).filter(item => item.id !== HOME_DASHBOARD_ID && item.id !== MARKETS_DASHBOARD_ID).map(item => item.id), ['tracker', 'd1', 'd2', 'd3']);
+  assert.deepEqual(allDashboards(state).filter(item => item.folderId === null || item.folderId === 'screener').map(item => item.id), ['tracker', 'd1', 'd2', 'd3']);
   assert.deepEqual(visibleDashboards(state).map(item => item.id), [MARKETS_DASHBOARD_ID, 'tracker']);
 });
 
@@ -449,4 +449,34 @@ test('migrates legacy watchlists to Universe and Favorites without discarding us
   assert.deepEqual(restored.lists.find(item => item.name === 'Nasdaq')?.symbols, ['MSFT']);
   assert.ok(!restored.lists.some(item => item.name === 'S&P500' || item.name === 'Dow Jones'));
   assert.equal(JSON.stringify(restore(restored)), JSON.stringify(restored));
+});
+
+test('adds the four Journal dashboards to older workspaces while preserving a custom Trades page', () => {
+  const { journalSetup: _setup, ...old } = initialWorkspace();
+  const custom = { id: 'existing-trades', name: 'Trades', bookmarked: true, panels: [] };
+  old.folders = old.folders.map(folder => folder.name === 'Journal' ? { ...folder, dashboards: [custom] } : folder);
+  const restored = parseWorkspace(JSON.stringify(old))!;
+  const journal = restored.folders.find(folder => folder.name === 'Journal')!;
+  assert.deepEqual(journal.dashboards.map(dashboard => dashboard.name), ['Dashboard', 'Trades', 'Notebook', 'Model Books']);
+  assert.deepEqual(journal.dashboards[1], custom);
+  assert.equal(journal.dashboards[0].panels?.[0].kind, 'open-positions');
+  assert.equal(journal.dashboards[2].panels?.[0].kind, 'notes');
+  assert.equal(initialWorkspace().folders.find(folder => folder.name === 'Journal')?.dashboards[1].panels?.[0].kind, 'journal-trades');
+  const removed = reduce(restored, { type: 'delete-dashboard', id: custom.id, folderId: journal.id });
+  assert.equal(parseWorkspace(JSON.stringify(removed))?.folders.find(folder => folder.name === 'Journal')?.dashboards.some(
+    dashboard => dashboard.name === 'Trades'), false);
+});
+
+test('saves Journal trades globally and rejects conflicting edits and invalid exits', () => {
+  const state = initialWorkspace();
+  const trade = { id: 'trade-1', ticker: 'EXAMPLE', side: 'short' as const, shares: 12, entryDate: '2026-03-04', entryPrice: 100, fees: 1 };
+  const added = reduce(state, { type: 'add-journal-trade', trade });
+  assert.equal(reduce(added, { type: 'add-journal-trade', trade }), added);
+  const invalid = { ...trade, exit: { date: '2026-03-03', price: 95 } };
+  assert.equal(reduce(added, { type: 'edit-journal-trade', previous: trade, trade: invalid }), added);
+  const closed = { ...trade, exit: { date: '2026-03-05', price: 95 } };
+  const edited = reduce(added, { type: 'edit-journal-trade', previous: trade, trade: closed });
+  assert.deepEqual(parseWorkspace(JSON.stringify(edited))?.journalTrades, [closed]);
+  assert.equal(reduce(edited, { type: 'edit-journal-trade', previous: trade, trade }), edited);
+  assert.deepEqual(reduce(edited, { type: 'remove-journal-trade', id: trade.id }).journalTrades, []);
 });

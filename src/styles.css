@@ -1796,7 +1796,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .industry-watch-search { padding-block: 4px; background: var(--surface-raised, #111); }
 
 .open-position-add.market-compact-button { width: 18px; height: 17px; color: var(--gold); font-weight: 700; }
-.open-positions { display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; font-size: 11px; }
+:is(.open-positions, .journal-trades) { display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; font-size: 11px; }
 .open-position-demo {
   display: flex; align-items: center; justify-content: space-between; gap: 5px;
   min-height: 21px; padding: 2px 6px; border-bottom: 1px solid var(--row-line, #242424);
@@ -1807,26 +1807,26 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 }
 .open-position-demo button:hover { text-decoration: underline; }
 .open-positions-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; }
-.open-positions table { width: 100%; border-spacing: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.open-positions :is(th, td) {
+:is(.open-positions, .journal-trades) table { width: 100%; border-spacing: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+:is(.open-positions, .journal-trades) :is(th, td) {
   height: 22px; padding: 0 6px; background: var(--open-position-row, var(--surface-base, #000));
   border-bottom: 1px solid var(--row-line, #242424); text-align: right;
 }
-.open-positions [data-column='ticker'] {
+:is(.open-positions, .journal-trades) [data-column='ticker'] {
   position: sticky; left: 0; z-index: 1; min-width: 75px; text-align: left;
   border-inline-end: 1px solid var(--row-line, #242424);
 }
-.open-positions [data-column='side'], .open-positions .open-position-actions { text-align: center; }
-.open-positions :is([data-column='profit'], [data-column='stop']) { border-inline-start: 1px solid var(--row-line, #242424); }
-.open-positions thead {
+:is(.open-positions, .journal-trades) [data-column='side'], :is(.open-positions, .journal-trades) .open-position-actions { text-align: center; }
+:is(.open-positions, .journal-trades) :is([data-column='profit'], [data-column='stop']) { border-inline-start: 1px solid var(--row-line, #242424); }
+:is(.open-positions, .journal-trades) thead {
   --open-position-row: var(--panel-header, var(--surface-raised, #111));
   color: var(--muted); font-weight: 600;
 }
-.open-positions thead th { position: sticky; top: 0; z-index: 2; }
-.open-positions thead [data-column='ticker'] { z-index: 3; }
+:is(.open-positions, .journal-trades) thead th { position: sticky; top: 0; z-index: 2; }
+:is(.open-positions, .journal-trades) thead [data-column='ticker'] { z-index: 3; }
 .open-positions th[aria-sort]:not([aria-sort='none']) { color: var(--gold); box-shadow: inset 0 -1px var(--gold); }
-.open-positions tbody tr:nth-child(even) { --open-position-row: var(--surface-panel, #080808); }
-.open-positions tbody tr:is(:hover, :focus-within, [data-selected='true']) { --open-position-row: var(--gold-dim); }
+:is(.open-positions, .journal-trades) tbody tr:nth-child(even) { --open-position-row: var(--surface-panel, #080808); }
+:is(.open-positions, .journal-trades) tbody tr:is(:hover, :focus-within, [data-selected='true']) { --open-position-row: var(--gold-dim); }
 .open-positions tfoot { --open-position-row: var(--surface-raised, #111); }
 .open-positions tfoot :is(th, td) {
   position: sticky; bottom: 0; z-index: 2; border-top: 1px solid var(--row-line, #242424); font-weight: 600;
@@ -1839,12 +1839,24 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .open-positions tr[data-selected='true'] .open-position-symbol { color: var(--gold); }
 .open-positions .open-position-symbol { font-weight: 600; }
 .open-positions .open-position-stop { color: var(--gold); }
-.open-positions .open-position-actions { width: 21px; padding: 0 1px; }
-.open-positions [data-tone='up'] { color: var(--market-positive); }
-.open-positions [data-tone='down'] { color: var(--market-negative); }
-.open-positions .open-position-empty { padding: 7px; color: var(--muted); text-align: center; }
+:is(.open-positions, .journal-trades) .open-position-actions { width: 21px; padding: 0 1px; }
+:is(.open-positions, .journal-trades) [data-tone='up'] { color: var(--market-positive); }
+:is(.open-positions, .journal-trades) [data-tone='down'] { color: var(--market-negative); }
+:is(.open-positions, .journal-trades) .open-position-empty { padding: 7px; color: var(--muted); text-align: center; }
 .open-position-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 7px; }
 .open-position-editor .market-popup-editor-actions button { padding: 3px 6px; }
+.journal-trades-toolbar {
+  display: flex; align-items: center; gap: 6px; padding: 3px 6px; min-height: 23px;
+  overflow: hidden; white-space: nowrap; border-bottom: 1px solid var(--row-line, #242424);
+}
+.journal-trades-toolbar .search-row { flex: 0 0 112px; min-width: 0; }
+.journal-trades-toolbar input[type='search'] { width: 100%; }
+.journal-trades-filters { display: flex; gap: 2px; }
+.journal-trades-filters .market-compact-button { width: auto; height: 18px; padding: 0 5px; }
+.journal-trades-filters button:is(:hover, [aria-pressed='true']) { color: var(--gold); background: var(--gold-dim); }
+.journal-trades-toolbar > span { margin-inline-start: auto; color: var(--muted); }
+.journal-trade-editor { width: 246px; max-width: 100%; }
+.journal-trade-editor .open-position-fields input { min-width: 0; }
 .open-position-stop-editor { display: inline-flex; gap: 2px; align-items: center; }
 .open-position-stop-editor input {
   width: 7ch; min-width: 0; height: 17px; padding: 1px 3px; border: 1px solid var(--control-line, #303030);

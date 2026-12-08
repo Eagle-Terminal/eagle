@@ -23,6 +23,8 @@ import { validAnalystRatingsSettings } from './dashboard/analystRatings.ts';
 import type { AnalystRatingsSettings } from './dashboard/analystRatings.ts';
 import { validTopMoversSettings } from './dashboard/topMovers.ts';
 import type { TopMoversSettings } from './dashboard/topMovers.ts';
+import { validJournalTrade, validJournalTrades } from './dashboard/journalTrades.ts';
+import type { JournalTrade } from './dashboard/journalTrades.ts';
 import { validOpenPosition, validOpenPositionsSettings } from './dashboard/openPositions.ts';
 import type { OpenPosition, OpenPositionDraft, OpenPositionsSettings } from './dashboard/openPositions.ts';
 import { validIndustryRanks } from './dashboard/industryRanks.ts';
@@ -61,11 +63,12 @@ export const HOME_DASHBOARD_ID = classicDashboardId('Home');
 export const MARKETS_DASHBOARD_ID = 'eagle-markets:dashboard';
 const homeFolder = { id: 'eagle-folder:home', name: 'Home' };
 const marketsFolder = { id: 'eagle-folder:chart', name: 'Markets' };
+const journalFolder = { id: 'eagle-folder:journal', name: 'Journal' };
 const fixedFolders = [
   homeFolder,
   marketsFolder,
   { id: 'eagle-folder:research', name: 'Research' },
-  { id: 'eagle-folder:journal', name: 'Journal' },
+  journalFolder,
 ];
 
 function classicDashboardId(name: string) {
@@ -126,6 +129,8 @@ export type Workspace = {
   supportHistory?: SupportHistory;
   aiTerminal?: AiTerminalState;
   openPositions?: OpenPosition[];
+  journalSetup?: true;
+  journalTrades?: JournalTrade[];
   assetAlerts?: AssetAlert[];
   assetAlertTriggers?: AssetAlertTrigger[];
   brandDivider?: boolean;
@@ -148,6 +153,9 @@ export type Action =
   | { type: 'copy-dashboard'; id: string; folderId: string | null; destinationId: string | null; copyId: string }
   | { type: 'dismiss-open-positions-demo' }
   | { type: 'add-open-position'; position: OpenPosition }
+  | { type: 'add-journal-trade'; trade: JournalTrade }
+  | { type: 'edit-journal-trade'; trade: JournalTrade; previous: JournalTrade }
+  | { type: 'remove-journal-trade'; id: string }
   | { type: 'edit-open-position'; id: string; changes: Partial<OpenPositionDraft> }
   | { type: 'remove-open-position'; id: string }
   | { type: 'add-asset-alert'; alert: AssetAlert }
@@ -204,14 +212,38 @@ function withMarketsDashboard(folder: Folder): Folder {
   return { ...folder, dashboards: [marketsDashboard(folder.dashboards), ...folder.dashboards] };
 }
 
+function withJournalDashboards(state: Workspace): Workspace {
+  if (state.journalSetup) return state;
+  const folder = state.folders.find(item => item.name === journalFolder.name);
+  if (!folder) return state;
+  const defaults = [
+    { slug: 'dashboard', name: 'Dashboard', kind: 'open-positions', w: 22, h: 12 },
+    { slug: 'trades', name: 'Trades', kind: 'journal-trades', w: 36, h: 24 },
+    { slug: 'notebook', name: 'Notebook', kind: 'notes', w: 24, h: 24 },
+    { slug: 'model-books', name: 'Model Books' },
+  ];
+  const dashboards = defaults.map(({ slug, name, kind, w, h }): Dashboard => {
+    const existing = folder.dashboards.find(dashboard => dashboard.name.toLowerCase() === name.toLowerCase());
+    if (existing) return existing;
+    const baseId = `eagle-journal:${slug}`;
+    let id = baseId;
+    for (let suffix = 2; identityExists(state, id); suffix++) id = `${baseId}:${suffix}`;
+    const panels = kind && w && h ? [{ id: id + ':panel', kind, x: 0, y: 0, w, h }] : [];
+    return { id, name, bookmarked: false, panels };
+  });
+  return { ...state, journalSetup: true, folders: state.folders.map(item => item !== folder ? item : {
+    ...folder, dashboards: [...dashboards, ...folder.dashboards.filter(dashboard => !dashboards.includes(dashboard))],
+  }) };
+}
+
 export function initialWorkspace(): Workspace {
-  return {
+  return withJournalDashboards({
     version: 4,
     folders: fixedFolders.map(folder => withMarketsDashboard({ ...folder, dashboards: folder === homeFolder ? [homeDashboard()] : [] })),
     looseDashboards: [],
     activeFolderId: null,
     activeDashboardId: HOME_DASHBOARD_ID,
-  };
+  });
 }
 
 export function activeFolder(state: Workspace) {
@@ -464,6 +496,22 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
     }
     case 'dismiss-open-positions-demo':
       return state.openPositions === undefined ? { ...state, openPositions: [] } : state;
+    case 'add-journal-trade': {
+      const trades = state.journalTrades ?? [];
+      if (!validJournalTrade(action.trade) || trades.some(trade => trade.id === action.trade.id)) return state;
+      return { ...state, journalTrades: [...trades, action.trade] };
+    }
+    case 'edit-journal-trade': {
+      const trades = state.journalTrades ?? [];
+      const current = trades.find(trade => trade.id === action.trade.id);
+      if (!current || !validJournalTrade(action.trade) || JSON.stringify(current) !== JSON.stringify(action.previous)) return state;
+      return { ...state, journalTrades: trades.map(trade => trade === current ? action.trade : trade) };
+    }
+    case 'remove-journal-trade': {
+      const trades = state.journalTrades ?? [];
+      if (!trades.some(trade => trade.id === action.id)) return state;
+      return { ...state, journalTrades: trades.filter(trade => trade.id !== action.id) };
+    }
     case 'add-open-position': {
       const positions = state.openPositions ?? [];
       if (!validOpenPosition(action.position) || positions.some(position => position.id === action.position.id)) return state;
@@ -928,6 +976,8 @@ export function parseWorkspace(value: string): Workspace | null {
     for (const folder of state.folders) {
       if (!validIdentity(folder) || !validDashboards(folder.dashboards)) return null;
     }
+    if (state.journalSetup !== undefined && state.journalSetup !== true) return null;
+    if (state.journalTrades !== undefined && !validJournalTrades(state.journalTrades)) return null;
     if (state.openPositions !== undefined && (!Array.isArray(state.openPositions) || !state.openPositions.every(validOpenPosition) ||
       new Set(state.openPositions.map(position => position.id)).size !== state.openPositions.length)) return null;
     if (state.assetAlerts !== undefined && (!Array.isArray(state.assetAlerts) || !state.assetAlerts.every(validAssetAlert) ||
@@ -978,10 +1028,9 @@ export function parseWorkspace(value: string): Workspace | null {
     const markets = workspace.folders.find(folder => folder.name === marketsFolder.name)!;
     const existing = allDashboards(workspace).find(item => item.id === MARKETS_DASHBOARD_ID);
     if (existing && existing.folderId !== markets.id) return null;
-    if (existing) return workspace;
-    return {
+    return withJournalDashboards(existing ? workspace : {
       ...workspace,
       folders: workspace.folders.map(withMarketsDashboard),
-    };
+    });
   } catch { return null; }
 }
