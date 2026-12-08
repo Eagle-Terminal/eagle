@@ -1,4 +1,5 @@
 import { validCalendarDate } from './calendarDates.ts';
+export { nearestReportIndex as nearestCotWeek } from './calendarDates.ts';
 
 export const cotGroups = ['commercial', 'noncommercial', 'nonreportable'] as const;
 export type CotGroup = typeof cotGroups[number];
@@ -47,7 +48,3 @@ export function cotScale(reports: readonly CotReport[]) {
   return Math.ceil(padded / step) * step;
 }
 
-export function nearestCotWeek(timestamps: readonly number[], timestamp: number) {
-  return timestamps.reduce((nearest, current, index) =>
-    Math.abs(current - timestamp) < Math.abs(timestamps[nearest] - timestamp) ? index : nearest, 0);
-}

@@ -2296,3 +2296,50 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .cot-positioning-report [data-tone='up'] { color: var(--market-positive); }
 .cot-positioning-report [data-tone='down'] { color: var(--market-negative); }
 .cot-positioning-empty { margin: 0; padding: 8px; color: var(--muted); font-size: 11px; }
+
+.naaim-exposure {
+  display: flex; flex-direction: column; height: 100%; min-height: 165px; min-width: 0;
+  background: var(--surface-panel, #080808); font-variant-numeric: tabular-nums; container: naaim-chart / inline-size;
+}
+.naaim-exposure-meta {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 8px; padding: 5px 8px;
+  color: var(--muted); font-size: 10px;
+}
+.naaim-exposure-meta strong { color: var(--text); font-weight: 600; }
+.naaim-exposure-meta time { margin-inline-start: auto; color: var(--gold); white-space: nowrap; }
+.naaim-exposure-summary {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0;
+  border-block: 1px solid var(--row-line, #242424); background: var(--surface-raised, #111);
+}
+.naaim-exposure-summary > div { min-width: 0; padding: 5px 8px; }
+.naaim-exposure-summary > div + div { border-inline-start: 1px solid var(--row-line, #242424); }
+.naaim-exposure-summary dt { overflow: hidden; color: var(--muted); font-size: 10px; white-space: nowrap; text-overflow: ellipsis; }
+.naaim-exposure-summary dd { margin: 2px 0 0; font-size: 14px; font-weight: 600; white-space: nowrap; }
+.naaim-exposure-current dd { color: var(--gold); }
+.naaim-exposure-summary [data-tone='up'] { color: var(--market-positive); }
+.naaim-exposure-summary [data-tone='down'] { color: var(--market-negative); }
+.naaim-exposure-history {
+  display: grid; flex: 1; min-height: 100px; grid-template-columns: 39px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) 18px; padding: 6px 8px 0 0; color: var(--muted); font-size: 10px;
+}
+.naaim-exposure-history svg { width: 100%; height: 100%; cursor: crosshair; }
+.naaim-exposure-history svg:focus-visible { outline: 1px solid var(--gold); outline-offset: -1px; }
+.naaim-exposure-history :is(line, polyline, circle) { vector-effect: non-scaling-stroke; }
+.naaim-exposure-history line { stroke: var(--row-line, #242424); stroke-width: 1; }
+.naaim-exposure-history line[data-reference='true'] { stroke: var(--muted); stroke-opacity: .65; stroke-dasharray: 4 3; }
+.naaim-exposure-history .naaim-exposure-crosshair { stroke: var(--gold); stroke-dasharray: 3 3; }
+.naaim-exposure-history polyline { fill: none; stroke: var(--gold); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.naaim-exposure-history circle { fill: var(--gold); stroke: var(--surface-panel, #080808); stroke-width: 1; }
+.naaim-exposure-axis-y, .naaim-exposure-axis-x { position: relative; }
+.naaim-exposure-axis-y span { position: absolute; inset-inline-end: 4px; transform: translateY(-50%); }
+.naaim-exposure-axis-x { grid-column: 2; }
+.naaim-exposure-axis-x span { position: absolute; top: 3px; transform: translateX(-50%); white-space: nowrap; }
+.naaim-exposure-axis-x span:first-child:not(:only-child) { transform: none; }
+.naaim-exposure-axis-x span:last-child:not(:only-child) { transform: translateX(-100%); }
+@container naaim-chart (max-width: 365px) {
+  .naaim-exposure-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .naaim-exposure-summary > div:nth-child(n + 3) { border-top: 1px solid var(--row-line, #242424); }
+  .naaim-exposure-summary > div:nth-child(3) { border-inline-start: 0; }
+  .naaim-exposure-axis-x span[data-edge='false'] { display: none; }
+}
+.naaim-exposure-empty { margin: 0; padding: 8px; color: var(--muted); font-size: 11px; }

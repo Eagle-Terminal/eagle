@@ -1,3 +1,5 @@
+import { validNaaimReports } from './naaimExposure.ts';
+import type { NaaimReport } from './naaimExposure.ts';
 import { validCotMarkets } from './cotPositioning.ts';
 import type { CotMarket } from './cotPositioning.ts';
 import { validMarketBrief } from './marketBrief.ts';
@@ -128,6 +130,7 @@ export type MarketData = MarketHistory & MetricsPreferences & {
   analystRatingDays?: AnalystRatingDay[];
   marketBrief?: MarketBriefSnapshot | null;
   cotMarkets?: CotMarket[];
+  naaimReports?: NaaimReport[];
   folders: WatchFolder[];
   lists: WatchList[];
   notes: Record<string, string>;
@@ -279,7 +282,7 @@ function validCompanyData(company: CompanyData) {
 
 export function validMarketData(value: unknown): value is MarketData {
   if (!value || typeof value !== 'object') return false;
-  const { folders, lists, columnTemplates, themeWatchlists, companies, industryRankHistory, topMoverDays, analystRatingDays, marketBrief, cotMarkets, customWatchMetrics, watchMetrics, notes, noteBook, favoriteNoteTools, metricsProfiles, activeMetricsProfile, metricsCompanyProfile, listId, symbol, screener, flags, pinnedWatchSymbols, hasWatchlistPages, hasUniverseDefaults, hasEmptyMarketDefaults, treeCollapsed, treeOnRight, treeResizable, treeWidth, searchAllAssets, watchDate } = value as MarketData;
+  const { folders, lists, columnTemplates, themeWatchlists, companies, industryRankHistory, topMoverDays, analystRatingDays, marketBrief, cotMarkets, naaimReports, customWatchMetrics, watchMetrics, notes, noteBook, favoriteNoteTools, metricsProfiles, activeMetricsProfile, metricsCompanyProfile, listId, symbol, screener, flags, pinnedWatchSymbols, hasWatchlistPages, hasUniverseDefaults, hasEmptyMarketDefaults, treeCollapsed, treeOnRight, treeResizable, treeWidth, searchAllAssets, watchDate } = value as MarketData;
   const validItem = (item: WatchFolder | WatchList) => item && typeof item.id === 'string' && item.id.length > 0 &&
     typeof item.name === 'string' && item.name.trim().length > 0 && item.name.length <= 80;
   if (!Array.isArray(folders) || !folders.every(folder =>
@@ -312,6 +315,7 @@ export function validMarketData(value: unknown): value is MarketData {
       columnTemplates.every(template => template && typeof template.name === 'string' && !!template.name.trim() &&
         template.name.length <= 80 && (template.favorite === undefined || typeof template.favorite === 'boolean') && validColumns(template.columns)) &&
       new Set(columnTemplates.map(template => template.name.toLowerCase())).size === columnTemplates.length) &&
+    (naaimReports === undefined || validNaaimReports(naaimReports)) &&
     (cotMarkets === undefined || validCotMarkets(cotMarkets)) &&
     (marketBrief === undefined || marketBrief === null || validMarketBrief(marketBrief)) &&
     (analystRatingDays === undefined || validAnalystRatingDays(analystRatingDays)) &&

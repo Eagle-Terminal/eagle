@@ -28,3 +28,8 @@ export function easternCalendarDate(now = new Date()) {
   const read = (part: 'year' | 'month' | 'day') => values.find(item => item.type === part)?.value ?? '';
   return [read('year'), read('month'), read('day')].join('-');
 }
+
+export function nearestReportIndex(timestamps: readonly number[], timestamp: number) {
+  return timestamps.reduce((nearest, current, index) =>
+    Math.abs(current - timestamp) < Math.abs(timestamps[nearest] - timestamp) ? index : nearest, 0);
+}
