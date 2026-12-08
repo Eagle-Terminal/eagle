@@ -126,7 +126,7 @@ describe('chart history', () => {
   it('keeps the pilot assets in 1D and 1h by default and draws every return from the browser', async () => {
     assert.equal(historySymbols.length, 1999, 'the catalog and the pilot assets');
     const { calls } = service();
-    assert.equal(historyCacheStats().maxSeries, 34);
+    assert.equal(historyCacheStats().maxSeries, 60, 'the pilot assets in 1D and 1h fit with room for the intraday bases');
     await render(<>
       <Chart name="Chart A" symbol="AAPL" interval="1D" />
       <Chart name="Chart B" symbol="AAPL" interval="1h" />
@@ -154,7 +154,7 @@ describe('chart history', () => {
     assert.deepEqual(['BRK-A', 'BF-B', 'BH-A', 'MOG-A', 'UHAL-B'].map(historySymbolFor), ['BRK.A', 'BF.B', 'BH.A', 'MOG.A', 'UHAL.B']);
     assert.deepEqual(['BRK.A', 'AAPL', 'BRK-B', 'BRK.B', 'ZZZZ', 'toString', undefined, null].map(historySymbolFor),
       ['BRK.A', 'AAPL', undefined, undefined, undefined, undefined, undefined, undefined]);
-    assert.deepEqual(historyIntervalsFor(historySymbolFor('BRK-A')), ['1D']);
+    assert.deepEqual(historyIntervalsFor(historySymbolFor('BRK-A')), ['1D', '1m', '5m', '30m']);
     // The chart search lists the spreadsheet ticker, found by either spelling, and every other asset as itself.
     assert.equal(historySearch.length, historySymbols.length);
     assert.deepEqual(historySearch.filter(item => item.alias), [['BF-B', 'BF.B'], ['BH-A', 'BH.A'], ['BRK-A', 'BRK.A'], ['MOG-A', 'MOG.A'], ['UHAL-B', 'UHAL.B']]

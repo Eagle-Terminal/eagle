@@ -490,7 +490,7 @@ describe('stored bar diagnostics', () => {
     assert.deepEqual(JSON.parse(storedBarsResponse(restarted, new URLSearchParams('symbol=AAPL&interval=1D')).body).series, [expected[0]]);
     assert.deepEqual(restarted.storedBars('JNJ'), [], 'a symbol without stored bars');
     for (const [query, error] of [['', 'Missing symbol'], ['interval=1D', 'Missing symbol'], ['symbol=', 'Unsupported symbol'],
-      ['symbol=BRK-A', 'Unsupported symbol'], ['symbol=AAPL&interval=5m', 'Unsupported interval']]) {
+      ['symbol=BRK-A', 'Unsupported symbol'], ['symbol=AAPL&interval=15m', 'Unsupported interval']]) {
       assert.deepEqual([storedBarsResponse(restarted, new URLSearchParams(query)).status,
         JSON.parse(storedBarsResponse(restarted, new URLSearchParams(query)).body).error], [400, error]);
     }

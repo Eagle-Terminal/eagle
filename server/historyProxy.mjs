@@ -5,7 +5,7 @@ import { HISTORY_HEADERS } from './historyRoute.mjs';
 
 // Response headers passed through to the chart, in their canonical spelling.
 export const FORWARDED_HEADERS = HISTORY_HEADERS;
-const RANGE_PARAMS = ['before', 'after', 'bars'];
+const RANGE_PARAMS = ['before', 'after', 'bars', 'priority', 'source'];
 const UNAVAILABLE = '{"error":"Chart history unavailable"}';
 
 /** Validates the service address: HTTPS, or plain HTTP on the loopback interface for local tests. */
@@ -20,7 +20,8 @@ export function historyServiceUrl(value) {
   return url;
 }
 
-export function createHistoryProxy({ base, token, fetch = globalThis.fetch, timeoutMs = 20_000, log = () => {} }) {
+/** `live`: forwards /api/chart-live (symbols and after) instead of /api/chart-history. */
+export function createHistoryProxy({ base, token, fetch = globalThis.fetch, timeoutMs = 90_000, log = () => {}, live = false }) {
   if (!token || token.length < 32) throw new Error('The remote chart history requires EAGLE_HISTORY_TOKEN in the server environment');
   const origin = historyServiceUrl(String(base));
   return async function historyProxy(req, res) {
@@ -32,16 +33,25 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
       return reply(403, '{"error":"Request refused"}');
     }
     const params = new URL(req.url ?? '/', 'http://localhost').searchParams;
+    if (live) return forward('/api/chart-live', liveParams(params), 'live', reply, res);
     const symbol = params.get('symbol');
     const interval = params.get('interval');
     if (!isHistorySymbol(symbol)) return reply(400, '{"error":"Unsupported symbol"}');
     if (!isHistorySeries(symbol, interval)) return reply(400, '{"error":"Unsupported interval"}');
     // Only the series and the range parameters go to the service, which validates the range itself.
-    const target = new URL('/api/chart-history', origin);
     const forwarded = new URLSearchParams({ symbol, interval });
     for (const name of RANGE_PARAMS) if (params.has(name)) forwarded.set(name, params.get(name).slice(0, 16));
+    return forward('/api/chart-history', forwarded, `${symbol} ${interval}` + (forwarded.has('before') ? ` before ${forwarded.get('before')}` : ''), reply, res);
+  };
+  // Only the symbols and `after` go to the service, which validates them itself.
+  function liveParams(params) {
+    const forwarded = new URLSearchParams({ symbols: (params.get('symbols') ?? '').slice(0, 400) });
+    if (params.has('after')) forwarded.set('after', params.get('after').slice(0, 16));
+    return forwarded;
+  }
+  async function forward(path, forwarded, series, reply, res) {
+    const target = new URL(path, origin);
     target.search = forwarded.toString();
-    const series = `${symbol} ${interval}` + (forwarded.has('before') ? ` before ${forwarded.get('before')}` : '');
     try {
       const upstream = await fetch(target, {
         headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' },
@@ -61,5 +71,5 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
       log(`Chart history ${series}: history service unreachable (${error.name})`);
       reply(502, UNAVAILABLE);
     }
-  };
+  }
 }

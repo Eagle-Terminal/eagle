@@ -5,6 +5,10 @@ import type { HistoryNeed } from './chartView.ts';
 import { HISTORY_INITIAL_BARS, HISTORY_SEARCH, HISTORY_SYMBOLS, historyIntervalOf, historyIntervalsFor, historySymbolFor,
   historyTimeframesFor, isHistorySeries, isHistorySymbol } from './historyUniverse.ts';
 import type { HistoryInterval, HistoryTimeframe } from './historyUniverse.ts';
+import { INTRADAY_BASES, basePerBar, groupClock, intradayBase, intradayMinutes, intradayNeed, intradayStretch, isIntradayTimeframe } from './intraday.ts';
+import type { SessionMode } from './intraday.ts';
+import { useLiveSessions, withLiveSession, withProvisionalDaily } from './liveSession.ts';
+import type { LiveSession } from './liveSession.ts';
 
 export const historyPilot = import.meta.env?.EAGLE_HISTORY_PILOT === true;
 export const historySymbols = HISTORY_SYMBOLS;
@@ -21,17 +25,27 @@ type SeriesKey = `${HistorySymbol}|${HistoryInterval}`;
  * Infinity for the stretch that ends at the newest bar (the head, renewed when a new session closes).
  */
 export type Segment = { from: number; to: number; bars: Bar[] };
-/** What the cache lacks for a need: the head of the series, or up to `bars` bars before `before` (and after `after`). */
-export type RangeRequest = { before: number; bars: number; after?: number };
+/**
+ * What the cache lacks for a need: the head of the series, or up to `bars` bars before `before` (and after `after`).
+ * `background`: bars beyond the view, asked ahead; the service serves them after the open charts.
+ */
+export type RangeRequest = { before: number; bars: number; after?: number; background?: boolean };
 export type HistoryPlan = { segment?: Segment; request?: 'head' | RangeRequest; limited: boolean };
 
-// Series kept in the browser: the 17 pilot assets in 1D and 1h, measured against 24 on 03/12/2026; with the catalog,
-// any 34 series. Past it, the least recently used series go first; a series shown by a mounted chart is never removed.
-const DEFAULT_MAX_SERIES = 34;
-const DEFAULT_MAX_BARS = 25_000;
+// Series kept in the browser: the 17 pilot assets in 1D and 1h, measured against 24 on 03/12/2026; with the catalog
+// and the intraday bases, any 60 series and 150,000 bars (about 15 MB; a 12h chart of 300 sessions holds 9,600 bars of
+// 30m). Past it, the least recently used series go first; a series shown by a mounted chart is never removed.
+const DEFAULT_MAX_SERIES = 60;
+const DEFAULT_MAX_BARS = 150_000;
 const MAX_ANSWERED_RANGES = 64;
 const MAX_REQUEST_BARS = 5000; // MAX_RANGE_BARS of the service
-const PREFETCH = { '1D': { threshold: 60, reserve: 160 }, '1h': { threshold: 45, reserve: 120 } } as const;
+// A load may wait for the service's budget of Alpaca pages per minute before its own pages: up to a minute.
+const HISTORY_TIMEOUT_MS = 90_000;
+// Bars of the series asked ahead of a view that follows the user's scroll: in chart bars, scaled to the series' bars.
+const PREFETCH: Record<HistoryInterval, { threshold: number; reserve: number }> = {
+  '1D': { threshold: 60, reserve: 160 }, '1h': { threshold: 45, reserve: 120 },
+  '1m': { threshold: 45, reserve: 120 }, '5m': { threshold: 45, reserve: 120 }, '30m': { threshold: 45, reserve: 120 },
+};
 let maxSeries = DEFAULT_MAX_SERIES;
 let maxBars = DEFAULT_MAX_BARS;
 // `revision`: the service's adjustment revision of the bars held (when it stores history); bars of two revisions never meet.
@@ -141,7 +155,7 @@ function protectedSegments(key: SeriesKey, entry: CachedSeries) {
     if (!segment) continue;
     const end = need.end === null ? segment.bars.length : countUntil(segment.bars, need.end);
     // Keep the normal opening window for a live view, including when a new panel has yet to measure its plot.
-    const initial = key.endsWith('|1D') ? HISTORY_INITIAL_BARS['1D'] : HISTORY_INITIAL_BARS['1h'];
+    const initial = HISTORY_INITIAL_BARS[key.split('|')[1] as HistoryInterval];
     const start = Math.max(0, end - Math.max(Math.ceil(need.bars), need.end === null ? initial : 0));
     if (start === 0 && end === segment.bars.length) {
       retained = mergeSegment(retained, segment);
@@ -177,7 +191,7 @@ function evict() {
 }
 
 const requestId = (key: SeriesKey, request: 'head' | RangeRequest) => request === 'head' ? key :
-  `${key}|${request.before}|${request.after ?? ''}|${request.bars}`;
+  `${key}|${request.before}|${request.after ?? ''}|${request.bars}`; // A background request is the same range.
 
 function load(key: SeriesKey, request: 'head' | RangeRequest): Promise<void> {
   const id = requestId(key, request);
@@ -191,10 +205,11 @@ function load(key: SeriesKey, request: 'head' | RangeRequest): Promise<void> {
     params.set('before', String(request.before));
     params.set('bars', String(request.bars));
     if (request.after !== undefined) params.set('after', String(request.after));
+    if (request.background) params.set('priority', 'background');
   }
   fetches++;
   const startedAt = performance.now();
-  const promise = fetch('/api/chart-history?' + params, { signal: AbortSignal.timeout(20_000) }).then(async response => {
+  const promise = fetch('/api/chart-history?' + params, { signal: AbortSignal.timeout(HISTORY_TIMEOUT_MS) }).then(async response => {
     if (!response.ok) throw new Error('Chart history unavailable');
     const body: { bars: Bar[]; reachedStart?: boolean; coveredUntil?: number; after?: number; revision?: number } = await response.json();
     const { bars, revision } = body;
@@ -226,6 +241,39 @@ function load(key: SeriesKey, request: 'head' | RangeRequest): Promise<void> {
   }).finally(() => inFlight.delete(pendingId));
   inFlight.set(pendingId, promise);
   return promise;
+}
+
+// Stretches asked of SQLite only (`source=stored`), by series and start: each is asked once per page.
+const storedAsked = new Set<string>();
+let storedFetches = 0;
+
+/**
+ * Bars a chart may show beyond its need when the service already stores them: up to `bars` before `before`, read from
+ * SQLite only, never from Alpaca. Whatever arrives joins the stretch that starts at `before`.
+ */
+function loadStored(key: SeriesKey, before: number, bars: number) {
+  const id = `${key}|${before}`;
+  if (storedAsked.has(id)) return;
+  storedAsked.add(id);
+  if (storedAsked.size > 256) storedAsked.delete(storedAsked.values().next().value!);
+  const [symbol, interval] = key.split('|');
+  const params = new URLSearchParams({ symbol, interval, before: String(before), bars: String(Math.min(MAX_REQUEST_BARS, bars)), source: 'stored' });
+  storedFetches++;
+  const startedAt = performance.now();
+  void fetch('/api/chart-history?' + params, { signal: AbortSignal.timeout(HISTORY_TIMEOUT_MS) }).then(async response => {
+    if (!response.ok) return;
+    const body: { bars: Bar[]; reachedStart?: boolean; revision?: number } = await response.json();
+    const current = series.get(key);
+    log.push({ series: key, request: `stored before ${before} bars ${params.get('bars')}`, received: body.bars.length, ms: Math.round(performance.now() - startedAt) });
+    if (log.length > 200) log.shift();
+    // Bars of another adjustment, or a series dropped meanwhile: the chart keeps what it has.
+    if (!current || !body.bars.length || body.revision !== undefined && current.revision !== undefined && body.revision !== current.revision) return;
+    receivedBars += body.bars.length;
+    const segments = mergeSegment(current.segments, { from: body.reachedStart ? -Infinity : body.bars[0].time, to: before, bars: body.bars });
+    remember(key, { ...current, segments });
+    evict();
+    listeners.get(key)?.forEach((_, listener) => listener());
+  }).catch(() => {});
 }
 
 /** Tells this component when any chart loads part of the given series, and keeps them out of the eviction. */
@@ -313,7 +361,8 @@ export function useChartHistory(symbol?: HistorySymbol, interval?: HistoryInterv
  * a time. While a request is out the bars already held stay on screen (`loading`); `limited` tells that the history
  * starts before the need is met, and `atHead` that the stretch ends at the newest bar.
  */
-export function useChartRange(symbol?: HistorySymbol, interval?: HistoryInterval, need?: HistoryNeed, prefetch = false, prefetchScale = 1) {
+export function useChartRange(symbol?: HistorySymbol, interval?: HistoryInterval, need?: HistoryNeed, prefetch = false, prefetchScale = 1,
+  storedTarget = 0) {
   const key = symbol && interval ? keyOf(symbol, interval) : undefined;
   useSeriesListeners(key ? [key] : [], need);
   useEffect(() => evict(), [key, need?.end, need?.bars]);
@@ -330,11 +379,27 @@ export function useChartRange(symbol?: HistorySymbol, interval?: HistoryInterval
     const policy = { threshold: PREFETCH[interval].threshold * prefetchScale, reserve: PREFETCH[interval].reserve * prefetchScale };
     const have = need.end === null ? segment.bars.length : countUntil(segment.bars, need.end);
     if (have <= need.bars + policy.threshold && retainedBars() + policy.reserve <= maxBars) {
-      request = planHistory(segments, { ...need, bars: need.bars + policy.reserve }, true, wasAnswered).request ?? request;
+      const ahead = planHistory(segments, { ...need, bars: need.bars + policy.reserve }, true, wasAnswered).request;
+      if (ahead) request = ahead === 'head' ? ahead : { ...ahead, background: true };
     }
   }
   const id = key && request ? requestId(key, request) : undefined;
   const required = !!plan?.request;
+  // Once the need is met at the head, the bars up to `storedTarget` that SQLite already holds join it, without Alpaca.
+  const storedBefore = segment?.to === Infinity && !required && segment.from !== -Infinity && segment.bars.length < storedTarget ? segment.from : undefined;
+  const storedMissing = storedBefore === undefined ? 0 : storedTarget - segment!.bars.length;
+  useEffect(() => {
+    if (key && storedBefore !== undefined && storedMissing > 0) loadStored(key, storedBefore, storedMissing);
+    // Asked once per start of the stretch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, storedBefore]);
+  // A view of the head renews it when its session ends (a new session is stored), without waiting for a gesture.
+  const expiresAt = segment?.to === Infinity ? entry?.expiresAt : undefined;
+  useEffect(() => {
+    if (!expiresAt) return;
+    const timer = setTimeout(() => setAttempt(value => value + 1), Math.min(Math.max(0, expiresAt - Date.now()) + 100, 2 ** 31 - 1));
+    return () => clearTimeout(timer);
+  }, [expiresAt]);
   useEffect(() => {
     if (!key || !id || !request || failure === id) return;
     let active = true;
@@ -356,32 +421,59 @@ export function useChartRange(symbol?: HistorySymbol, interval?: HistoryInterval
   };
 }
 
-// Grouped bars of a cached stretch, by the stretch's bar array: recomputed only when the stretch changes.
-const groupedStretches = new WeakMap<readonly Bar[], { id: string; bars: Bar[] }>();
-function groupedStretch(segment: Segment, timeframe: HistoryTimeframe) {
-  const id = `${timeframe}|${segment.from}|${segment.to}`;
+/**
+ * The bars of a timeframe from a stretch of its stored series [from, to): the intraday bases grouped by session in the
+ * mode, the daily bars grouped by period. At the head they are followed by the session in progress while the stored
+ * history lacks it: its minutes on the intraday timeframes, its provisional daily bar on the daily ones.
+ */
+export function timeframeBars(stored: readonly Bar[], timeframe: HistoryTimeframe, mode: SessionMode, from: number, to: number,
+  live?: LiveSession): { bars: Bar[]; daily?: Bar[] } {
+  if (isIntradayTimeframe(timeframe)) {
+    const base = INTRADAY_BASES[intradayBase(timeframe)];
+    const bars = to === Infinity ? withLiveSession(stored, live, minutes => base === 1 ? minutes : groupClock(minutes, base)) : stored;
+    return { bars: intradayStretch(bars, intradayMinutes(timeframe), mode, from, to) };
+  }
+  const daily = (to === Infinity ? withProvisionalDaily(stored, live) : stored) as Bar[];
+  if (timeframe === '1D') return { bars: daily, daily };
+  return { bars: groupDaily(daily, timeframe, from, to), daily };
+}
+
+// Bars of a cached stretch in a timeframe, by the stretch's bar array: recomputed only when the stretch, the mode or
+// the session in progress changes.
+const groupedStretches = new WeakMap<readonly Bar[], { id: string; live?: LiveSession; result: ReturnType<typeof timeframeBars> }>();
+function groupedStretch(segment: Segment, timeframe: HistoryTimeframe, mode: SessionMode, live?: LiveSession) {
+  const id = `${timeframe}|${mode}|${segment.from}|${segment.to}`;
   const cached = groupedStretches.get(segment.bars);
-  if (cached?.id === id) return cached.bars;
-  const bars = groupDaily(segment.bars, timeframe, segment.from, segment.to);
-  groupedStretches.set(segment.bars, { id, bars });
-  return bars;
+  if (cached?.id === id && cached.live === live) return cached.result;
+  const result = timeframeBars(segment.bars, timeframe, mode, segment.from, segment.to, live);
+  groupedStretches.set(segment.bars, { id, live, result });
+  return result;
+}
+
+/** The stored-series need behind a need of a timeframe, and how much more of the series a chart bar takes. */
+export function sourceNeed(need: HistoryNeed, timeframe: HistoryTimeframe, mode: SessionMode): { need: HistoryNeed; scale: number } {
+  if (isIntradayTimeframe(timeframe)) return { need: intradayNeed(need, timeframe, mode), scale: basePerBar(timeframe, mode) };
+  const days = weekdaysPerBar(timeframe);
+  return days ? { need: dailyNeed(need, timeframe), scale: days } : { need, scale: 1 };
 }
 
 /**
- * Bars of several series for the same need on a daily timeframe, by symbol: the relative-strength benchmarks of a chart.
+ * Bars of several series for the same need and timeframe, by symbol: the relative-strength benchmarks of a chart.
  * Like useChartRange, each series takes the stretch that holds the need from the browser cache and asks the service
- * only for what that stretch lacks; grouped timeframes group the benchmark's daily bars like the chart's.
+ * only for what that stretch lacks; its bars are grouped like the chart's, with the session in progress.
  */
-export function useBenchmarkRanges(symbols: readonly HistorySymbol[], timeframe?: HistoryTimeframe, need?: HistoryNeed) {
-  const days = weekdaysPerBar(timeframe);
+export function useBenchmarkRanges(symbols: readonly HistorySymbol[], timeframe?: HistoryTimeframe, need?: HistoryNeed, mode: SessionMode = 'regular') {
   const interval = timeframe && historyIntervalOf(timeframe);
-  const sourceNeed = useMemo(() => !need || !days ? need : dailyNeed(need, timeframe!), [days, timeframe, need]);
-  const keys = interval && sourceNeed ? [...new Set(symbols)].map(symbol => keyOf(symbol, interval)) : [];
-  useSeriesListeners(keys, sourceNeed);
+  const stored = useMemo(() => need && timeframe ? sourceNeed(need, timeframe, mode).need : undefined, [timeframe, need, mode]);
+  const unique = [...new Set(symbols)];
+  const keys = interval && stored ? unique.map(symbol => keyOf(symbol, interval)) : [];
+  useSeriesListeners(keys, stored);
+  const sessions = useLiveSessions(keys.length ? unique : []);
+  const sourceNeedOf = stored;
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   const plans = keys.map(key => {
     const entry = series.get(key);
-    return [key, planHistory(entry?.segments ?? [], sourceNeed!, fresh(key), range => !!entry?.answered.has(requestId(key, range)))] as const;
+    return [key, planHistory(entry?.segments ?? [], sourceNeedOf!, fresh(key), range => !!entry?.answered.has(requestId(key, range)))] as const;
   });
   const requests = plans.flatMap(([key, plan]) => plan.request ? [{ key, request: plan.request, id: requestId(key, plan.request) }] : []);
   const ids = requests.map(item => item.id).join(',');
@@ -398,7 +490,8 @@ export function useBenchmarkRanges(symbols: readonly HistorySymbol[], timeframe?
   const next: Partial<Record<HistorySymbol, Bar[]>> = {};
   for (const [key, { segment }] of plans) {
     if (!segment?.bars.length) continue;
-    next[key.split('|')[0]] = days ? groupedStretch(segment, timeframe!) : segment.bars;
+    const symbol = key.split('|')[0];
+    next[symbol] = groupedStretch(segment, timeframe!, mode, sessions.get(symbol)).bars;
   }
   // The same object while the series are unchanged, so charts redraw only when bars arrive.
   const previous = useRef(next);
@@ -434,31 +527,35 @@ export function dailyNeed(need: HistoryNeed, timeframe: HistoryTimeframe): Histo
  */
 export function groupDaily(daily: readonly Bar[], timeframe: HistoryTimeframe, from: number, to: number): Bar[] {
   const grouped = barsForTimeframe(daily as Bar[], timeframe);
-  if (timeframe === '1D' || timeframe === '1h' || !grouped.length) return grouped;
+  if (timeframe === '1D' || !grouped.length) return grouped;
   const start = from <= grouped[0].time ? 0 : 1;
   const end = to === Infinity || to >= nextTimeframeStart(grouped.at(-1)!.time, timeframe) ? grouped.length : grouped.length - 1;
   return grouped.slice(start, Math.max(start, end));
 }
 
 /**
- * Bars of one chart timeframe for a view. 1D and 1h are stored series; the longer daily timeframes group the same
- * symbol's daily bars, so every timeframe shares one daily series, one cache and the same requests to the service.
- * `daily` holds the daily bars behind grouped bars.
+ * Bars of one chart timeframe for a view. The daily timeframes group the symbol's daily bars and the intraday ones one
+ * of its three intraday bases, so timeframes share series, cache and requests to the service. At the head the chart
+ * also follows the session in progress (src/chart/liveSession.ts). `daily` holds the daily bars behind daily bars.
  */
-export function useTimeframeRange(symbol?: HistorySymbol, timeframe?: HistoryTimeframe, need?: HistoryNeed, prefetch = false) {
-  const days = weekdaysPerBar(timeframe);
-  const sourceNeed = useMemo(() => !need || !days ? need : dailyNeed(need, timeframe!), [days, timeframe, need]);
-  const range = useChartRange(symbol, timeframe && historyIntervalOf(timeframe), sourceNeed, prefetch, days ?? 1);
-  const bars = useMemo(() => !days || !range.bars || range.from === undefined || range.to === undefined ? range.bars :
-    groupDaily(range.bars, timeframe!, range.from, range.to), [days, timeframe, range.bars, range.from, range.to]);
-  return { ...range, bars, daily: days ? range.bars : undefined };
+export function useTimeframeRange(symbol?: HistorySymbol, timeframe?: HistoryTimeframe, need?: HistoryNeed, prefetch = false, mode: SessionMode = 'regular',
+  recent = 0) {
+  const source = useMemo(() => need && timeframe ? sourceNeed(need, timeframe, mode) : undefined, [timeframe, need, mode]);
+  // `recent`: newest bars the chart shows when SQLite already holds them, beyond its need; never fetched for that alone.
+  const storedTarget = recent && timeframe ? sourceNeed({ end: null, bars: recent }, timeframe, mode).need.bars : 0;
+  const range = useChartRange(symbol, timeframe && historyIntervalOf(timeframe), source?.need, prefetch, source?.scale ?? 1, storedTarget);
+  const sessions = useLiveSessions(symbol && timeframe && range.atHead ? [symbol] : []);
+  const live = symbol ? sessions.get(symbol) : undefined;
+  const result = useMemo(() => !range.bars || range.from === undefined || range.to === undefined || !timeframe ? undefined :
+    groupedStretch({ from: range.from, to: range.to, bars: range.bars }, timeframe, mode, live), [timeframe, mode, range.bars, range.from, range.to, live]);
+  return { ...range, bars: result?.bars, daily: result?.daily };
 }
 
 /** Browser cache figures, for tests and measurements. */
 export function historyCacheStats() {
   const segments = [...series.values()].flatMap(item => item.segments);
   return {
-    series: series.size, maxSeries, maxBars, fetches, evictions, receivedBars, revisionResets,
+    series: series.size, maxSeries, maxBars, fetches, storedFetches, evictions, receivedBars, revisionResets,
     inUse: [...series.keys()].filter(key => listeners.get(key)?.size).length,
     bars: segments.reduce((sum, item) => sum + item.bars.length, 0), keys: [...series.keys()],
     segments: Object.fromEntries([...series].map(([key, item]) => [key, item.segments.map(segment =>
@@ -473,8 +570,10 @@ export function configureHistoryCache({ maxSeries: limit = DEFAULT_MAX_SERIES, m
   maxBars = barLimit;
   if (reset) {
     series.clear();
+    storedAsked.clear();
     log.length = 0;
     fetches = 0;
+    storedFetches = 0;
     evictions = 0;
     receivedBars = 0;
     revisionResets = 0;

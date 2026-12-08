@@ -493,7 +493,7 @@ describe('history pilot', () => {
   it('refuses unknown symbols and keeps no counters for them', async () => {
     const { pilot } = pilotAt(et('2026-12-03', '17:00'), fakeAlpaca());
     await assert.rejects(pilot.get('BRK.B', '1D'), /Unsupported symbol/);
-    await assert.rejects(pilot.get('AAPL', '5m'), /Unsupported interval/);
+    await assert.rejects(pilot.get('AAPL', '15m'), /Unsupported interval/, 'grouped from a base, never stored');
     await assert.rejects(pilot.get('MU', '1h'), /Unsupported interval/);
     await assert.rejects(pilot.range('JNJ', '1h', { before: 1_600_000_000, bars: 10 }), /Unsupported interval/);
     assert.deepEqual(pilot.stats().series, {});
@@ -593,7 +593,7 @@ describe('history route', () => {
     for (const [query, status, error] of [
       ['interval=1D', 400, 'Unsupported symbol'],
       ['symbol=aapl&interval=1D', 400, 'Unsupported symbol'],
-      ['symbol=AAPL&interval=1m', 400, 'Unsupported interval'],
+      ['symbol=AAPL&interval=2h', 400, 'Unsupported interval'],
       ['symbol=BRK-A&interval=1D', 400, 'Unsupported symbol'],
       ['symbol=MU&interval=1h', 400, 'Unsupported interval'],
       ['symbol=CAT&interval=1h&before=1600000000&bars=10', 400, 'Unsupported interval'],

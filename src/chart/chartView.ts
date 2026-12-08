@@ -1,6 +1,7 @@
 // The visible window of a chart panel, saved apart from its settings (docs/requirements.md, "Gráfico — restauração
 // da visão e carga de velas"). Times are chart times: New York wall-clock instants written as UTC seconds.
 import type { Chart } from './engine/index.ts';
+import type { ManualPriceView, PriceScale } from './engine/core/priceScale.ts';
 import type { Indicator, Timeframe } from './chartSettings.ts';
 import { isIntraday, validTimeframe } from './timeframes.ts';
 import { technicalDefinition } from './technicalCatalog.ts';
@@ -157,4 +158,50 @@ export function indicatorWarmup(indicators: readonly Indicator[], timeframe: Tim
     most = Math.max(most, Number.isFinite(bars) ? bars : 0);
   }
   return Math.min(most, MAX_VIEW_BARS);
+}
+
+/** A view following the newest bar, taken to another interval that has no saved view of its own. */
+export type CarriedView = SavedChartView & { carried: true };
+
+/**
+ * The view another interval opens with when it has no saved view: the number of visible bars and the space after the
+ * last one, when the newest bar is on screen. An untouched carried view goes on as it was, so a pass through a short
+ * series does not shrink it. Null when the newest bar is off screen or the chart has no bars yet.
+ */
+export function carryView(chart: Chart, symbol: string, interval: Timeframe, atHead: boolean, untouched?: CarriedView | null): CarriedView | null {
+  if (untouched) return { ...untouched, symbol, interval };
+  const ts = chart.timeScale;
+  if (!ts.width || !ts.count || !atHead || ts.rightOffset < 0) return null;
+  return { symbol, interval, follow: true, bars: Math.max(1, ts.width / ts.spacing - ts.rightOffset), offset: ts.rightOffset,
+    from: 0, to: 0, carried: true };
+}
+
+/** Places a view; a carried view on a series shorter than its bars shows every bar, with the same share of space after the last one. */
+export function placeView(chart: Chart, view: SavedChartView & { carried?: true }, count: number): boolean {
+  if (!view.carried || !view.follow || !count || count >= view.bars) return restoreView(chart, view);
+  return restoreView(chart, { ...view, bars: count, offset: view.offset * count / view.bars });
+}
+
+type FramingScale = Pick<PriceScale, 'autoScale' | 'mode' | 'manualView' | 'restoreManualView' | 'setBase'>;
+/** Prices of the visible bars: the window a manual framing is relative to. */
+export type PriceWindow = { low: number; high: number; base: number };
+/** A manual framing placed on a series, with the window it was placed on. */
+export type PriceFraming = { view: ManualPriceView; low: number; high: number };
+
+/** The manual framing to carry to another series, relative to the prices visible on the one being left. */
+export const leaveFraming = (scale: FramingScale, window: PriceWindow | undefined) => window && scale.manualView(window.low, window.high);
+
+/** Places a carried framing on the visible prices of the series. Undefined while the scale is automatic. */
+export function placeFraming(scale: FramingScale, view: ManualPriceView, window: PriceWindow): PriceFraming | undefined {
+  if (scale.autoScale) return;
+  if (scale.mode === 'percent') scale.setBase(window.base);
+  scale.restoreManualView(view, window.low, window.high);
+  return { view, low: window.low, high: window.high };
+}
+
+/** The framing to place again as more bars of the same series arrive: only while the user has not changed the scale. */
+export function untouchedFraming(scale: FramingScale, framed: PriceFraming | undefined) {
+  if (!framed) return;
+  const now = scale.manualView(framed.low, framed.high);
+  return now && Math.abs(now.bottom - framed.view.bottom) < 1e-9 && Math.abs(now.top - framed.view.top) < 1e-9 ? framed.view : undefined;
 }

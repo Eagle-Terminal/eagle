@@ -1,13 +1,17 @@
 // Assets and intervals of the on-demand history, shared by the history service, the dev server and the chart.
 import { HISTORY_ALIASES, HISTORY_CATALOG } from './historyCatalog.ts';
+import { INTRADAY_TIMEFRAMES, intradayBase, isIntradayTimeframe } from './intraday.ts';
+import type { IntradayTimeframe } from './intraday.ts';
 
-// The pilot assets keep daily and hourly bars. SPY and QQQ also serve as relative-strength benchmarks.
+// The pilot assets also keep Alpaca's hourly bars (1h series, from the first pilot). SPY and QQQ also serve as
+// relative-strength benchmarks.
 export const HISTORY_PILOT_SYMBOLS = [
   'AAPL', 'MSFT', 'NVDA', 'AMZN', 'GOOGL', 'META', 'TSLA', 'AVGO', 'JPM', 'V', 'LLY', 'XOM', 'COST', 'NFLX', 'AMD', 'SPY', 'QQQ',
 ] as const;
-export const HISTORY_INTERVALS = ['1D', '1h'] as const;
+/** Stored series: the daily bars, the three intraday bases of every asset and the pilot's hourly bars. */
+export const HISTORY_INTERVALS = ['1D', '1h', '1m', '5m', '30m'] as const;
 export type HistoryInterval = typeof HISTORY_INTERVALS[number];
-const DAILY: readonly HistoryInterval[] = ['1D'];
+const CATALOG_INTERVALS: readonly HistoryInterval[] = ['1D', '1m', '5m', '30m'];
 
 /**
  * Every symbol with history, sorted: the Deep Price × Alpaca catalog (daily bars only, scripts/history-catalog.mjs)
@@ -17,10 +21,11 @@ export const HISTORY_SYMBOLS: readonly string[] = [...new Set([...HISTORY_CATALO
 const known = new Set(HISTORY_SYMBOLS);
 const pilot = new Set<string>(HISTORY_PILOT_SYMBOLS);
 
-// Provisional: bars loaded the first time a series is opened, until the saved view and the active indicators
-// define the amount (docs/requirements.md). About two years plus a 200-bar warm-up on 1D; ten extended sessions plus
-// the same warm-up on 1h.
-export const HISTORY_INITIAL_BARS = { '1D': 750, '1h': 380 } as const;
+// Bars of the first answer of a series (its head), before the view asks for more (docs/requirements.md). About two
+// years plus a 200-bar warm-up on 1D; ten extended sessions plus the same warm-up on 1h. On the intraday bases, about
+// one page of Alpaca for a liquid asset: one extended session of 1m, ten of 5m, and twenty of 30m (a first block that
+// 8h and 12h complete as the view needs).
+export const HISTORY_INITIAL_BARS = { '1D': 750, '1h': 380, '1m': 960, '5m': 1920, '30m': 640 } as const;
 
 export const isHistorySymbol = (value: unknown): value is string => typeof value === 'string' && known.has(value);
 /**
@@ -40,9 +45,9 @@ export const HISTORY_SEARCH: readonly { ticker: string; alias?: string }[] = HIS
 });
 export const isHistoryInterval = (value: unknown): value is HistoryInterval =>
   HISTORY_INTERVALS.some(interval => interval === value);
-/** The intervals served for a symbol: both for the pilot assets, daily only for the rest of the catalog. */
+/** The stored series of a symbol: every one for the pilot assets; all but Alpaca's hourly bars for the rest. */
 export const historyIntervalsFor = (symbol: unknown): readonly HistoryInterval[] =>
-  !isHistorySymbol(symbol) ? [] : pilot.has(symbol) ? HISTORY_INTERVALS : DAILY;
+  !isHistorySymbol(symbol) ? [] : pilot.has(symbol) ? HISTORY_INTERVALS : CATALOG_INTERVALS;
 export const isHistorySeries = (symbol: unknown, interval: unknown): interval is HistoryInterval =>
   historyIntervalsFor(symbol).some(item => item === interval);
 
@@ -51,9 +56,12 @@ export const isHistorySeries = (symbol: unknown, interval: unknown): interval is
  * service: the daily bars are fetched once and grouped (timeframeStart in demoBars.ts).
  */
 export const HISTORY_DAILY_TIMEFRAMES = ['1D', '2D', '3D', '1W', '2W', '1M', '2M', '3M', '6M', '12M'] as const;
-export type HistoryTimeframe = typeof HISTORY_DAILY_TIMEFRAMES[number] | '1h';
-/** The timeframes a chart can show for a symbol: every daily one, and 1h for the pilot assets. */
-export const historyTimeframesFor = (symbol: unknown): readonly HistoryTimeframe[] =>
-  !isHistorySymbol(symbol) ? [] : pilot.has(symbol) ? [...HISTORY_DAILY_TIMEFRAMES, '1h'] : HISTORY_DAILY_TIMEFRAMES;
-/** The stored series a chart timeframe is built from. */
-export const historyIntervalOf = (timeframe: HistoryTimeframe): HistoryInterval => timeframe === '1h' ? '1h' : '1D';
+export type HistoryTimeframe = typeof HISTORY_DAILY_TIMEFRAMES[number] | IntradayTimeframe;
+const TIMEFRAMES: readonly HistoryTimeframe[] = [...INTRADAY_TIMEFRAMES, ...HISTORY_DAILY_TIMEFRAMES];
+/** The timeframes a chart can show for a symbol: the ten intraday and the ten daily ones, for every asset. */
+export const historyTimeframesFor = (symbol: unknown): readonly HistoryTimeframe[] => !isHistorySymbol(symbol) ? [] : TIMEFRAMES;
+/** The stored series a chart timeframe is built from: an intraday base, or the daily bars. */
+export const historyIntervalOf = (timeframe: HistoryTimeframe): HistoryInterval =>
+  isIntradayTimeframe(timeframe) ? intradayBase(timeframe) : '1D';
+/** Intraday bases: stored with extended hours and grouped by session (src/chart/intraday.ts). */
+export const isIntradayBase = (interval: unknown): interval is '1m' | '5m' | '30m' => interval === '1m' || interval === '5m' || interval === '30m';

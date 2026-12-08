@@ -11,7 +11,13 @@
 // The answer adds `coveredUntil` (no bar is missing before it) and `reachedStart` (no older bar in the window).
 // With a store, every answer also carries `revision`: it changes when a new split adjustment replaced the stored bars,
 // and the browser never joins bars of different revisions.
+// - `priority=background` (optional): a prefetch the chart does not show yet; it waits behind the open charts.
+// - `source=stored` (optional): only the bars already in SQLite, contiguous below `before`; never calls Alpaca.
 // Chart times are New York wall-clock times written as UTC seconds, like the bars' `time`.
+//
+// GET /api/chart-live?symbols=SPY,ZTS[&after=] — the session in progress, refreshed once a minute on the service for
+// the symbols charts keep asking for (src/chart/intraday.ts): { session, symbols: { [symbol]: { bars, provisional,
+// through } } }. `bars` are 1m bars newer than `after`; `provisional` is the session's daily bar so far.
 export const HISTORY_HEADERS = [
   'X-Eagle-History-Cache', 'X-Eagle-History-Symbol', 'X-Eagle-History-Interval', 'X-Eagle-History-Session',
   'X-Eagle-History-Complete', 'X-Eagle-History-Attempts', 'X-Eagle-History-Bars', 'X-Eagle-History-TTL',
@@ -21,6 +27,7 @@ import { MAX_RANGE_BARS } from './historyPilot.mjs';
 import { isHistoryInterval, isHistorySeries, isHistorySymbol } from '../src/chart/historyUniverse.ts';
 
 const RANGE = ['before', 'after', 'bars'];
+export const MAX_LIVE_SYMBOLS = 40;
 const LATEST_CHART_TIME = 4_102_444_800; // 2100-01-01
 const chartTime = value => value !== null && /^\d{1,10}$/.test(value) && Number(value) > 0 && Number(value) < LATEST_CHART_TIME ? Number(value) : undefined;
 const json = (status, error) => ({ status, body: JSON.stringify({ error }), headers: {} });
@@ -39,7 +46,9 @@ export async function historyResponse(pilot, params) {
     const bars = Number(params.get('bars'));
     if (before === undefined || params.has('after') && (after === undefined || after >= before) ||
       !/^\d+$/.test(params.get('bars') ?? '') || bars < 1 || bars > MAX_RANGE_BARS) return json(400, 'Invalid range');
-    query = { before, after, bars };
+    if (params.has('priority') && params.get('priority') !== 'background') return json(400, 'Invalid priority');
+    if (params.has('source') && params.get('source') !== 'stored') return json(400, 'Invalid source');
+    query = { before, after, bars, background: params.get('priority') === 'background', stored: params.get('source') === 'stored' };
   }
   const startedAt = performance.now();
   try {
@@ -88,4 +97,20 @@ export function storedBarsResponse(pilot, params) {
   const series = pilot.storedBars(symbol, interval);
   if (!series) return json(404, 'No history store');
   return { status: 200, body: JSON.stringify({ series, ms: +(performance.now() - startedAt).toFixed(1) }), headers: {} };
+}
+
+/** Validates a live query and answers it from the pilot. */
+export async function historyLiveResponse(pilot, params) {
+  const symbols = [...new Set((params.get('symbols') ?? '').split(',').filter(Boolean))];
+  if (!symbols.length || symbols.length > MAX_LIVE_SYMBOLS || !symbols.every(isHistorySymbol)) return json(400, 'Unsupported symbols');
+  const after = params.has('after') ? chartTime(params.get('after')) : undefined;
+  if (params.has('after') && after === undefined) return json(400, 'Invalid after');
+  try {
+    const startedAt = performance.now();
+    const answer = await pilot.live(symbols, after);
+    return { status: 200, body: JSON.stringify(answer), headers: { 'Server-Timing': `total;dur=${(performance.now() - startedAt).toFixed(1)}`,
+      'X-Eagle-Alpaca-Requests': String(pilot.upstreamCalls(symbols[0], '1m').total) } };
+  } catch {
+    return json(502, 'Chart history unavailable');
+  }
 }

@@ -68,7 +68,7 @@ Requisito para a futura integração entre o salvamento automático da visão do
 
 # Gráfico — intervalos diários agrupados
 
-Primeiro bloco dos 20 timeframes: 1D, 2D, 3D, W, 2W, M, 2M, 3M, 6M e 12M para os 1.999 ativos do catálogo. O 1h continua só nos 17 ativos do piloto e o intraday fica para o bloco seguinte.
+Primeiro bloco dos 20 timeframes: 1D, 2D, 3D, W, 2W, M, 2M, 3M, 6M e 12M para os 1.999 ativos do catálogo. Os intervalos intraday estão na seção seguinte.
 
 ## Fonte
 
@@ -76,7 +76,7 @@ Primeiro bloco dos 20 timeframes: 1D, 2D, 3D, W, 2W, M, 2M, 3M, 6M e 12M para os
 - O navegador converte a necessidade do intervalo em dias: até o fim do período que contém a data pedida, com o máximo de dias úteis que os períodos podem ter (2, 3, 5, 10, 23, 45, 66, 132 e 262), mais um período de folga. Só as faixas diárias que faltam vão ao serviço, e do serviço à Alpaca.
 - Trocar entre intervalos cuja faixa diária já está no cache não faz nenhum pedido.
 - O 1D segue o fluxo atual de sessão fechada.
-- A linha RS nos intervalos diários e agrupados carrega o histórico diário do benchmark para a mesma necessidade do gráfico (faixa exibida e aquecimento) e agrupa como o gráfico. Reaproveita as faixas do cache e pede só o que falta; no 1h, o benchmark continua com as velas mais recentes.
+- A linha RS nos intervalos diários e agrupados carrega o histórico diário do benchmark para a mesma necessidade do gráfico (faixa exibida e aquecimento) e agrupa como o gráfico. Reaproveita as faixas do cache e pede só o que falta. Nos intervalos intraday vale o mesmo, a partir da base do intervalo.
 
 ## Regras de agrupamento
 
@@ -107,3 +107,39 @@ As regras são as do motor do Eagle (`timeframeStart` em `src/chart/demoBars.ts`
 - A escala de preço manual continua manual na troca de ativo e na troca de intervalo, com o mesmo enquadramento relativo aos preços visíveis. Enquanto chegam as primeiras partes da série (o head e depois os dias mais antigos de um intervalo agrupado), o enquadramento é refeito sobre as velas visíveis, até o primeiro gesto do usuário ou a primeira mudança na escala. Uma série sem velas guarda o enquadramento para a próxima série com velas.
 - Valem as demais regras de visão: visão salva por intervalo, data de referência na troca de ativo, posição preservada quando chegam velas.
 - Sem velas (série indisponível), a escala de preço não mostra números da série anterior.
+
+# Gráfico — intervalos intraday
+
+Segundo bloco dos 20 timeframes: 1m, 5m, 15m, 30m, 1h, 2h, 4h, 6h, 8h e 12h para os 1.999 ativos, sob demanda. Código: `src/chart/intraday.ts` (agrupamento), `src/chart/liveSession.ts` (sessão em curso) e `server/historyPilot.mjs` (bases e rotina por minuto).
+
+## Bases
+
+- Três séries guardadas no SQLite, com horário estendido, SIP com atraso e ajuste de split: 1m (gráfico de 1m e sessão em curso), 5m (5m e 15m) e 30m (30m a 12h). Nenhum intervalo agrupado tem cópia própria.
+- Primeira resposta de cada base: uma sessão estendida de 1m (960 barras), dez de 5m (1.920) e vinte de 30m (640).
+- Uma base mais grossa sai de uma mais fina já guardada quando a fina cobre o trecho; só o que nenhuma cobre vai à Alpaca. O trecho derivado é gravado como da própria base.
+- Um split detectado em qualquer base apaga as três bases do ativo juntas, para que nenhuma seja derivada de preços antigos.
+- Uma sessão fechada conta como completa mesmo sem barras nos últimos minutos (ativos pouco negociados).
+- O 1h antigo dos 17 ativos do piloto continua no serviço, mas o gráfico de 1h agora sai da base de 30m.
+
+## Agrupamento
+
+- Modo regular (padrão): velas ancoradas em 9:30 ET, última vela cortada no fechamento (16:00, ou 13:00 nos pregões reduzidos). No 8h e no 12h, uma vela por sessão.
+- Modo estendido: contínuo a partir de 4:00 ET, cortado no fim do pós-mercado (20:00, ou 17:00 nos pregões reduzidos).
+- Minutos sem negócio não geram vela. Uma vela cortada pela borda de um trecho carregado fica de fora, para não mudar quando chegam mais barras.
+- A troca regular/estendido fica na barra do gráfico e na configuração "Intraday session".
+
+## Abertura
+
+- O gráfico pede só as barras da base que cobrem a área visível (a largura do gráfico, ou a visão salva) e o aquecimento dos indicadores ativos.
+- Com o histórico frio, o painel mantém o aviso de carregamento até ter essas velas, ou até a fonte confirmar que não há histórico mais antigo, e só então mostra o gráfico já preenchido. Não há gráfico parcial que cresça na tela.
+- As 300 velas recentes (mais o aquecimento) entram na abertura quando já estão no SQLite: o navegador as pede com `source=stored`, que lê só o banco e nunca chama a Alpaca. Nenhuma busca é feita só para chegar a 300.
+- O trecho além disso vem quando a pessoa rola em direção à borda (busca antecipada com `priority=background`), sem mudar a posição do gráfico.
+- Os pedidos à Alpaca têm prioridade: sessão em curso, depois gráficos abertos, depois a busca antecipada. Um limitador global segura as páginas de qualquer minuto em 180 (`EAGLE_HISTORY_PAGES_PER_MINUTE`), das quais as últimas 10 ficam reservadas para a sessão em curso. O tempo limite de 15 s vale por página, sem contar a espera na fila; o navegador espera até 90 s por uma resposta.
+- Ao reabrir um ativo, o serviço lê as faixas gravadas e pede à Alpaca só o trecho ausente, com 5 barras de sobreposição para conferir correções e splits.
+
+## Sessão em curso
+
+- Uma rotina por minuto no serviço atualiza, numa única chamada à Alpaca para até 100 símbolos, todos os ativos pedidos por algum gráfico ou indicador (inclusive o benchmark da linha RS) nos últimos 3 minutos. Ela relê os últimos 15 minutos e substitui as barras pelo horário, sem somar o volume de novo. O ativo que ninguém pede mais sai da rotina.
+- No navegador, uma rotina por página pede todos os símbolos exibidos numa só requisição a `/api/chart-live` por minuto e para quando o último gráfico fecha.
+- Diário provisório: OHLC da sessão regular e volume de todos os minutos. Aparece no 1D, no W, no M e nos demais agrupamentos que contêm a sessão, sem entrar no SQLite. Quando o diário oficial chega (20:30 ET), ele substitui o provisório uma vez e os agrupamentos são recalculados.
+

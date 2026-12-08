@@ -120,8 +120,9 @@ describe('grouped timeframe calendar', () => {
     assert.deepEqual(dailyNeed({ end: null, bars: 300 }, '1W'), { end: null, bars: 1505 });
     assert.deepEqual(dailyNeed({ end: at('2025-01-06'), bars: 10 }, '1W'), { end: at('2025-01-13') - 1, bars: 55 });
     assert.deepEqual(dailyNeed({ end: at('2025-04-01'), bars: 4 }, '3M'), { end: at('2025-07-01') - 1, bars: 330 });
-    assert.deepEqual(historyTimeframesFor('ZTS'), HISTORY_DAILY_TIMEFRAMES, 'a catalog asset has the daily timeframes only');
-    assert.deepEqual(historyTimeframesFor('AAPL'), [...HISTORY_DAILY_TIMEFRAMES, '1h']);
+    const all = ['1m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '8h', '12h', ...HISTORY_DAILY_TIMEFRAMES];
+    assert.deepEqual(historyTimeframesFor('ZTS'), all, 'every asset has the twenty timeframes');
+    assert.deepEqual(historyTimeframesFor('AAPL'), all);
   });
 });
 

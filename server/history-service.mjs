@@ -2,12 +2,13 @@
 // Environment: ALPACA_API_KEY_ID, ALPACA_API_SECRET, EAGLE_HISTORY_TOKEN (>= 32 chars),
 // optional PORT (8787), HOST (127.0.0.1; use :: on Railway), EAGLE_HISTORY_AVAILABLE_AFTER_MINUTES (30),
 // EAGLE_HISTORY_CACHE_MB (24, serialized bars kept for all series), EAGLE_HISTORY_MAX_LOADS (4, Alpaca loads at once),
-// EAGLE_HISTORY_DB (SQLite file on a persistent volume; without it nothing is stored), EAGLE_HISTORY_DB_CACHE_KB (2048).
+// EAGLE_HISTORY_DB (SQLite file on a persistent volume; without it nothing is stored), EAGLE_HISTORY_DB_CACHE_KB (2048),
+// EAGLE_HISTORY_PAGES_PER_MINUTE (180, Alpaca pages in any minute, every caller together).
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createHistoryPilot } from './historyPilot.mjs';
-import { historyResponse, storedBarsResponse } from './historyRoute.mjs';
+import { historyLiveResponse, historyResponse, storedBarsResponse } from './historyRoute.mjs';
 import { openHistoryStore } from './historyStore.mjs';
 
 const env = process.env;
@@ -22,6 +23,8 @@ if (!Number.isInteger(availableAfterMinutes) || availableAfterMinutes < 0 || ava
 }
 const cacheMiB = Number(env.EAGLE_HISTORY_CACHE_MB ?? 24);
 if (!(cacheMiB > 0 && cacheMiB <= 512)) fail('EAGLE_HISTORY_CACHE_MB must be a number above 0 and up to 512');
+const maxPagesPerMinute = Number(env.EAGLE_HISTORY_PAGES_PER_MINUTE ?? 180);
+if (!Number.isInteger(maxPagesPerMinute) || maxPagesPerMinute < 10 || maxPagesPerMinute > 1000) fail('EAGLE_HISTORY_PAGES_PER_MINUTE must be an integer from 10 to 1000');
 const maxConcurrentLoads = Number(env.EAGLE_HISTORY_MAX_LOADS ?? 4);
 if (!Number.isInteger(maxConcurrentLoads) || maxConcurrentLoads < 1 || maxConcurrentLoads > 16) {
   fail('EAGLE_HISTORY_MAX_LOADS must be an integer from 1 to 16');
@@ -37,6 +40,7 @@ const pilot = createHistoryPilot({
   availableAfterMinutes,
   maxCacheBytes: Math.round(cacheMiB * 2 ** 20),
   maxConcurrentLoads,
+  maxPagesPerMinute,
   log: message => console.warn(new Date().toISOString(), message),
 });
 // Memory of the whole container (cgroup v2, then v1), when the service runs in one.
@@ -78,6 +82,10 @@ async function handle(req, res) {
     const { status, body } = storedBarsResponse(pilot, url.searchParams);
     return reply(status, body);
   }
+  if (url.pathname === '/api/chart-live') {
+    const { status, body, headers } = await historyLiveResponse(pilot, url.searchParams);
+    return reply(status, body, headers);
+  }
   if (url.pathname !== '/api/chart-history') return reply(404, '{"error":"Not found"}');
   const { status, body, headers } = await historyResponse(pilot, url.searchParams);
   reply(status, body, headers);
@@ -92,4 +100,4 @@ const server = createServer((req, res) => handle(req, res).catch(error => {
 const port = Number(env.PORT ?? 8787);
 const host = env.HOST ?? '127.0.0.1';
 server.listen(port, host, () => console.log(`Eagle history service listening on ${host}:${port}`));
-for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => server.close(() => { store?.close(); process.exit(0); }));
+for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => server.close(() => { pilot.close(); store?.close(); process.exit(0); }));

@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite';
 import { createHistoryPilot } from './server/historyPilot.mjs';
-import { historyResponse } from './server/historyRoute.mjs';
+import { historyLiveResponse, historyResponse } from './server/historyRoute.mjs';
 import { createHistoryProxy } from './server/historyProxy.mjs';
 
 // Local mode: the dev server runs the history service in process and calls Alpaca itself.
@@ -9,7 +9,7 @@ function chartHistoryPilot(headers) {
   // EAGLE_HISTORY_INITIAL_BARS (for example 1D=300) shortens the first answer, to test views it does not cover.
   const initialBars = Object.fromEntries((process.env.EAGLE_HISTORY_INITIAL_BARS ?? '').split(',').filter(Boolean).map(item => {
     const [interval, bars] = item.split('=');
-    if (!['1D', '1h'].includes(interval) || !/^\d+$/.test(bars) || +bars < 1 || +bars > 10_000) throw new Error('Invalid EAGLE_HISTORY_INITIAL_BARS');
+    if (!['1D', '1h', '1m', '5m', '30m'].includes(interval) || !/^\d+$/.test(bars) || +bars < 1 || +bars > 10_000) throw new Error('Invalid EAGLE_HISTORY_INITIAL_BARS');
     return [interval, Number(bars)];
   }));
   const pilot = createHistoryPilot({ headers, initialBars, log: message => logger?.warn(message) });
@@ -17,17 +17,19 @@ function chartHistoryPilot(headers) {
     name: 'eagle-local-chart-history',
     configureServer(server) {
       logger = server.config.logger;
-      server.middlewares.use('/api/chart-history', async (req, res) => {
-        const reply = (code, body, headers = {}) => {
-          res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers });
-          res.end(body);
-        };
-        if (req.method !== 'GET' || ['cross-site', 'same-site'].includes(req.headers['sec-fetch-site'])) {
-          return reply(403, '{"error":"Request refused"}');
-        }
-        const { status, body, headers } = await historyResponse(pilot, new URL(req.url, 'http://localhost').searchParams);
-        reply(status, body, headers);
-      });
+      for (const [path, respond] of [['/api/chart-history', historyResponse], ['/api/chart-live', historyLiveResponse]]) {
+        server.middlewares.use(path, async (req, res) => {
+          const reply = (code, body, headers = {}) => {
+            res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers });
+            res.end(body);
+          };
+          if (req.method !== 'GET' || ['cross-site', 'same-site'].includes(req.headers['sec-fetch-site'])) {
+            return reply(403, '{"error":"Request refused"}');
+          }
+          const { status, body, headers } = await respond(pilot, new URL(req.url, 'http://localhost').searchParams);
+          reply(status, body, headers);
+        });
+      }
     },
   };
 }
@@ -37,11 +39,13 @@ function chartHistoryRemote(base, token) {
   let logger;
   // Created with the config, so a missing token or an invalid address stops the server from starting.
   const proxy = createHistoryProxy({ base, token, log: message => logger?.warn(message) });
+  const liveProxy = createHistoryProxy({ base, token, log: message => logger?.warn(message), live: true });
   return {
     name: 'eagle-remote-chart-history',
     configureServer(server) {
       logger = server.config.logger;
       server.middlewares.use('/api/chart-history', proxy);
+      server.middlewares.use('/api/chart-live', liveProxy);
       server.config.logger.info('Chart history: forwarding /api/chart-history to ' + new URL(base).origin);
     },
   };

@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { TimeScale } from './engine/core/timeScale.ts';
 import { PriceScale } from './engine/core/priceScale.ts';
 import type { Chart } from './engine/index.ts';
-import { anchorView, captureView, indicatorWarmup, keepAnchor, restoreView, validChartView, validChartViews, viewNeed } from './chartView.ts';
+import { anchorView, captureView, carryView, indicatorWarmup, keepAnchor, leaveFraming, placeFraming, placeView, restoreView, untouchedFraming, validChartView, validChartViews, viewNeed } from './chartView.ts';
 import { defaultKma, defaultRs } from './studySettings.ts';
 import type { Indicator } from './chartSettings.ts';
 
@@ -163,5 +163,83 @@ describe('chart view', () => {
     assert.equal(validChartView({ ...view, bars: 0 }), false);
     assert.equal(validChartView({ ...view, to: day(-1) }), false);
     assert.equal(validChartView({ ...view, interval: '7x' as '1D' }), false);
+  });
+});
+
+describe('chart view across timeframes', () => {
+  const gapOf = (chart: ReturnType<typeof chartWith>) => chart.timeScale.rightOffset * chart.timeScale.spacing / chart.timeScale.width;
+  const visibleBars = (chart: ReturnType<typeof chartWith>) => chart.timeScale.width / chart.timeScale.spacing - chart.timeScale.rightOffset;
+
+  it('keeps the visible bars and the space after the last one on another timeframe without a saved view', () => {
+    const daily = chartWith(800);
+    daily.showLatest(120, 80); // The newest bar moved away from the price axis: 40% of the width is empty.
+    assert.equal(captureView(daily, 'ZTS', '1D', true)!.follow, false, 'a wide gap is saved as dates, not as following');
+    const carried = carryView(daily, 'ZTS', '1W', true)!;
+    assert.deepEqual([carried.follow, carried.interval, Math.round(carried.bars), Math.round(carried.offset)], [true, '1W', 120, 80]);
+
+    const weekly = chartWith(560);
+    assert.ok(placeView(weekly, carried, 560));
+    assert.ok(Math.abs(gapOf(weekly) - 0.4) < 1e-9);
+    assert.ok(Math.abs(visibleBars(weekly) - 120) < 1e-9);
+    assert.equal(weekly.timeScale.visibleDataRange().to, 559, 'the newest bar is on screen');
+
+    // 12M has 11 bars: all of them, with the same share of the width after the last one.
+    const yearly = chartWith(11);
+    const again = carryView(weekly, 'ZTS', '12M', true, carried)!;
+    assert.ok(placeView(yearly, again, 11));
+    assert.ok(Math.abs(gapOf(yearly) - 0.4) < 1e-9);
+    assert.ok(Math.abs(visibleBars(yearly) - 11) < 1e-9);
+
+    // Back on a long series without a gesture, the carried view has not shrunk.
+    const back = carryView(yearly, 'ZTS', '1W', true, again)!;
+    assert.ok(placeView(weekly, back, 560));
+    assert.ok(Math.abs(visibleBars(weekly) - 120) < 1e-9);
+    assert.ok(Math.abs(gapOf(weekly) - 0.4) < 1e-9);
+  });
+
+  it('does not carry a view whose newest bar is off screen, nor a series being left that has no bars', () => {
+    const scrolled = chartWith(800);
+    scrolled.showRange(300, 420);
+    assert.equal(carryView(scrolled, 'ZTS', '1W', true), null);
+    assert.equal(carryView(chartWith(800), 'ZTS', '1W', false), null, 'an older stretch loaded on its own');
+    assert.equal(carryView(chartWith(0), 'ZTS', '1W', true), null);
+  });
+
+  it('keeps a manual price scale manual on another timeframe and frames it again while the first bars arrive', () => {
+    const weekly = new PriceScale();
+    weekly.setHeight(500);
+    weekly.fit(70, 210);
+    weekly.stretch(1.6); // The user compresses the axis: margins above and below.
+    const view = leaveFraming(weekly, { low: 70, high: 210, base: 80 })!;
+    assert.ok(view.bottom < 0 && view.top > 1);
+
+    const monthly = new PriceScale();
+    monthly.setHeight(500);
+    monthly.setAutoScale(false); // The scale the chart keeps: still manual after the switch.
+    // First answer: the newest months only.
+    let framed = placeFraming(monthly, view, { low: 70, high: 130, base: 80 })!;
+    assert.equal(monthly.autoScale, false);
+    assert.ok(monthly.priceToY(130) > 0 && monthly.priceToY(70) < 500);
+    // The older months arrive with higher prices: the same framing is placed on the wider window.
+    const again = untouchedFraming(monthly, framed)!;
+    assert.deepEqual(again, view);
+    framed = placeFraming(monthly, again, { low: 70, high: 250, base: 80 })!;
+    assert.ok(monthly.priceToY(250) > 0 && monthly.priceToY(70) < 500, 'every visible bar is inside the axis');
+    assert.ok(Math.abs(monthly.priceToY(250) / 500 - weekly.priceToY(210) / 500) < 1e-9, 'the same relative framing');
+
+    // Once the user changes the scale, later arrivals leave it alone.
+    monthly.stretch(0.7);
+    assert.equal(untouchedFraming(monthly, framed), undefined);
+  });
+
+  it('leaves an automatic scale automatic on another timeframe', () => {
+    const scale = new PriceScale();
+    scale.setHeight(500);
+    scale.fit(70, 210);
+    assert.equal(leaveFraming(scale, { low: 70, high: 210, base: 80 }), undefined);
+    const other = new PriceScale();
+    other.setHeight(500);
+    assert.equal(placeFraming(other, { mode: 'linear', bottom: -0.5, top: 1.5 }, { low: 1, high: 2, base: 1 }), undefined);
+    assert.equal(other.autoScale, true);
   });
 });

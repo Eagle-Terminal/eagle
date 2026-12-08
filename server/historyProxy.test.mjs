@@ -61,7 +61,7 @@ describe('history proxy', () => {
     const proxy = createHistoryProxy({ base: 'https://history.example', token: TOKEN, fetch: service.fetch });
     assert.equal((await call(proxy, { method: 'POST' })).status, 403);
     assert.equal((await call(proxy, { headers: { 'sec-fetch-site': 'cross-site' } })).status, 403);
-    assert.equal((await call(proxy, { url: '/?symbol=NVDA&interval=5m' })).status, 400);
+    assert.equal((await call(proxy, { url: '/?symbol=NVDA&interval=15m' })).status, 400);
     for (const url of ['/?interval=1D', '/?symbol=BRK.B&interval=1D', '/?symbol=nvda&interval=1D', '/?symbol=..%2Fstats&interval=1D']) {
       assert.equal((await call(proxy, { url })).status, 400, url);
     }
