@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { PRIORITY, addDays, createHistoryPilot, limiter, newYork, newYorkInstant, seriesKey } from './historyPilot.mjs';
+import { PRIORITY, addDays, createHistoryPilot, limiter, loadRange, newYork, newYorkInstant, seriesKey } from './historyPilot.mjs';
 import { historyLiveResponse } from './historyRoute.mjs';
 import { openHistoryStore } from './historyStore.mjs';
 import { usRegularClose } from '../src/dashboard/marketSessions.ts';
@@ -107,6 +107,25 @@ describe('Alpaca limiter', () => {
     await waiting;
   });
 
+  it('serves the chart that asked first before the next one, and withdraws a page whose signal aborts', async () => {
+    const clock = { t: 0 };
+    const run = limiter(4, 1, () => clock.t);
+    await run.page(PRIORITY.chart);
+    const [early, late] = [run.ticket(), run.ticket()];
+    const order = [];
+    const cancel = new AbortController();
+    const withdrawn = run.page(PRIORITY.chart, { ticket: late, signal: cancel.signal }).catch(() => order.push('withdrawn'));
+    const lateChart = run.page(PRIORITY.chart, { ticket: late }).then(() => order.push('late'));
+    const earlyChart = run.page(PRIORITY.chart, { ticket: early }).then(() => order.push('early'));
+    cancel.abort();
+    await withdrawn;
+    assert.equal(run.stats().waitingPages, 2, 'the withdrawn page left the queue');
+    // Each new minute serves the best waiting page; the background pages asked meanwhile come last.
+    for (const minute of [1, 2]) { clock.t = minute * MINUTE; void run.page(PRIORITY.background); }
+    await Promise.all([earlyChart, lateChart]);
+    assert.deepEqual(order, ['withdrawn', 'early', 'late'], 'the earlier ticket goes first although it asked later');
+  });
+
   it('starts the waiting loads by priority when a place frees up', async () => {
     const run = limiter(1);
     const order = [];
@@ -118,6 +137,53 @@ describe('Alpaca limiter', () => {
     release();
     await Promise.all([first, background, live]);
     assert.deepEqual(order, ['live', 'background']);
+  });
+});
+
+describe('page time limit', () => {
+  it('waiting for the minute budget does not use up the time limit of an Alpaca page', async () => {
+    const fetch = async (url, { signal }) => {
+      if (signal.aborted) throw signal.reason;
+      return { ok: true, status: 200, json: async () => ({ bars: { SPY: [{ t: '2026-12-07T15:00:00Z', o: 1, h: 2, l: 1, c: 1.5, v: 10 }] }, next_page_token: null }) };
+    };
+    const result = await loadRange({ symbol: 'SPY', interval: '30m', session: '2026-12-07', now: Date.parse('2026-12-08T17:00:00Z'),
+      before: Date.parse('2026-12-07T21:00:00Z') / 1000, wanted: 1, headers: {}, fetch, timeoutMs: 20, countRequest: () => {},
+      beforePage: () => new Promise(resolve => setTimeout(resolve, 80)) }); // The quota wait: four time limits.
+    assert.equal(result.bars.length, 1);
+  });
+});
+
+describe('cancelled ranges', () => {
+  it('withdraws a waiting range once every caller gave up, and keeps it while one still waits', async () => {
+    const store = openHistoryStore(join(dir, `s${++files}.sqlite`));
+    let open;
+    const gate = new Promise(resolve => { open = resolve; });
+    const clock = { t: et('2026-12-08', '12:00') };
+    const alpaca = minuteAlpaca(clock);
+    // QQQ holds the only place among the Alpaca loads until the gate opens.
+    const fetch = async (url, init) => { if (url.searchParams.get('symbols') === 'QQQ') await gate; return alpaca.fetch(url, init); };
+    const pilot = createHistoryPilot({ headers: {}, fetch, now: () => clock.t, liveIntervalMs: 0, store, maxConcurrentLoads: 1 });
+    const head = JSON.parse((await pilot.get('SPY', '30m')).entry.json).bars;
+    const held = pilot.get('QQQ', '30m');
+    const calls = () => alpaca.calls.filter(url => url.searchParams.get('symbols') === 'SPY').length;
+    const before = calls();
+    const query = { before: head[0].time, bars: 300 };
+    const [first, second] = [new AbortController(), new AbortController()];
+    const one = pilot.range('SPY', '30m', { ...query, signal: first.signal }).catch(error => error);
+    const two = pilot.range('SPY', '30m', { ...query, signal: second.signal }).catch(error => error);
+    first.abort();
+    await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(pilot.stats().totals.cancelled, 0, 'the second caller still waits');
+    second.abort();
+    assert.ok((await one) instanceof Error && (await two) instanceof Error);
+    assert.deepEqual([pilot.stats().totals.cancelled, pilot.stats().queuedLoads], [1, 0], 'withdrawn from the queue');
+    open();
+    await held;
+    const again = JSON.parse((await pilot.range('SPY', '30m', query)).entry.json);
+    assert.equal(again.bars.length, 300, 'a new request loads the range');
+    assert.equal(calls(), before + 1, 'only the new request reached Alpaca');
+    pilot.close();
+    store.close();
   });
 });
 

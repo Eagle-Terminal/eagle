@@ -53,6 +53,17 @@ type CachedSeries = { expiresAt: number; segments: Segment[]; answered: Set<stri
 // From the least to the most recently used. `expiresAt` applies to the head; older stretches belong to closed sessions.
 const series = new Map<SeriesKey, CachedSeries>();
 const inFlight = new Map<string, Promise<void>>();
+// Withdraws a series' requests in flight once no chart shows it (the service then drops the pages nobody waits for).
+const cancels = new Map<string, AbortController>();
+function cancelUnwatched(key: SeriesKey) {
+  if (listeners.get(key)?.size) return;
+  for (const [id, cancel] of cancels) {
+    if (id !== key && !id.startsWith(key + '|')) continue;
+    cancels.delete(id);
+    inFlight.delete(id); // A chart opening the series again starts its own request.
+    cancel.abort();
+  }
+}
 // Charts showing a series, told when any of them loads part of it (for example after a Retry).
 const listeners = new Map<SeriesKey, Map<() => void, () => HistoryNeed | undefined>>();
 let fetches = 0;
@@ -209,7 +220,8 @@ function load(key: SeriesKey, request: 'head' | RangeRequest): Promise<void> {
   }
   fetches++;
   const startedAt = performance.now();
-  const promise = fetch('/api/chart-history?' + params, { signal: AbortSignal.timeout(HISTORY_TIMEOUT_MS) }).then(async response => {
+  const cancel = new AbortController();
+  const promise = fetch('/api/chart-history?' + params, { signal: AbortSignal.any([AbortSignal.timeout(HISTORY_TIMEOUT_MS), cancel.signal]) }).then(async response => {
     if (!response.ok) throw new Error('Chart history unavailable');
     const body: { bars: Bar[]; reachedStart?: boolean; coveredUntil?: number; after?: number; revision?: number } = await response.json();
     const { bars, revision } = body;
@@ -238,8 +250,12 @@ function load(key: SeriesKey, request: 'head' | RangeRequest): Promise<void> {
     remember(key, { expiresAt, segments: next, answered, revision: revision ?? current?.revision });
     evict();
     listeners.get(key)?.forEach((_, listener) => listener());
-  }).finally(() => inFlight.delete(pendingId));
+  }).finally(() => {
+    if (inFlight.get(pendingId) === promise) inFlight.delete(pendingId);
+    if (cancels.get(pendingId) === cancel) cancels.delete(pendingId);
+  });
   inFlight.set(pendingId, promise);
+  cancels.set(pendingId, cancel);
   return promise;
 }
 
@@ -300,6 +316,8 @@ function useSeriesListeners(keys: readonly SeriesKey[], need: HistoryNeed | unde
       for (const [key, subscribers] of subscriptions) {
         subscribers.delete(receive);
         if (!subscribers.size && listeners.get(key) === subscribers) listeners.delete(key);
+        // After the commit: a chart that only re-subscribes (same series, new effect) keeps the request.
+        setTimeout(() => cancelUnwatched(key));
       }
       // Series no chart shows any more become candidates for removal.
       evict();

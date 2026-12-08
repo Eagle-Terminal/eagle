@@ -221,6 +221,33 @@ function RangeChart({ name, need, prefetch }: { name: string; need: HistoryNeed;
   </p>;
 }
 
+describe('withdrawn requests', () => {
+  it('aborts a series request once no chart shows it, and keeps it while another chart does', async () => {
+    const signals: AbortSignal[] = [];
+    mock.method(globalThis, 'fetch', (_url: string, init: RequestInit) => {
+      signals.push(init.signal!);
+      return new Promise((_, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason)));
+    });
+    function Pair() {
+      const [panels, setPanels] = useState(2);
+      return <>
+        {panels > 0 && <Chart name="Chart A" symbol="NVDA" interval="1D" />}
+        {panels > 1 && <Chart name="Chart B" symbol="NVDA" interval="1D" />}
+        <button type="button" aria-label="Close one" onClick={() => setPanels(value => value - 1)} />
+      </>;
+    }
+    await render(<Pair />);
+    await settle();
+    assert.equal(signals.length, 1, 'both charts share one request');
+    await click(byLabel('Close one'));
+    await settle();
+    assert.equal(signals[0].aborted, false, 'chart A still shows the series');
+    await click(byLabel('Close one'));
+    await settle();
+    assert.equal(signals[0].aborted, true, 'the last chart closed');
+  });
+});
+
 describe('chart history ranges', () => {
   it('prefetches one reserve near the edge without requiring a second load on the next pan', async () => {
     const calls = rangeService(2000, 300);

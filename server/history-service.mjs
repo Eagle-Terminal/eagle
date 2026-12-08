@@ -87,7 +87,9 @@ async function handle(req, res) {
     return reply(status, body, headers);
   }
   if (url.pathname !== '/api/chart-history') return reply(404, '{"error":"Not found"}');
-  const { status, body, headers } = await historyResponse(pilot, url.searchParams);
+  const gone = new AbortController();
+  res.once('close', () => { if (!res.writableFinished) gone.abort(); });
+  const { status, body, headers } = await historyResponse(pilot, url.searchParams, gone.signal);
   reply(status, body, headers);
 }
 

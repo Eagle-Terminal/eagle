@@ -33,7 +33,8 @@ const chartTime = value => value !== null && /^\d{1,10}$/.test(value) && Number(
 const json = (status, error) => ({ status, body: JSON.stringify({ error }), headers: {} });
 
 /** Validates a history query and answers it from the pilot. Resolves to { status, body, headers }. */
-export async function historyResponse(pilot, params) {
+/** `signal`: the browser went away; a range nobody else waits for is withdrawn. */
+export async function historyResponse(pilot, params, signal) {
   const symbol = params.get('symbol');
   const interval = params.get('interval');
   if (!isHistorySymbol(symbol)) return json(400, 'Unsupported symbol');
@@ -52,7 +53,7 @@ export async function historyResponse(pilot, params) {
   }
   const startedAt = performance.now();
   try {
-    const { state, entry, ttl } = query ? await pilot.range(symbol, interval, query) : await pilot.get(symbol, interval);
+    const { state, entry, ttl } = query ? await pilot.range(symbol, interval, { ...query, signal }) : await pilot.get(symbol, interval);
     const calls = pilot.upstreamCalls(symbol, interval);
     const timing = [`cache;desc="${state}"`, `total;dur=${(performance.now() - startedAt).toFixed(1)}`];
     if (state === 'miss' || state === 'joined' || state === 'range') timing.push(`alpaca;dur=${entry.upstreamMs.toFixed(1)}`);

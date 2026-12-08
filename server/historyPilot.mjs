@@ -47,6 +47,7 @@ export const DEFAULTS = {
   store: undefined, // A historyStore.mjs store: bars persist there and Alpaca is asked only for what it lacks.
   overlapBars: 5, // Stored bars fetched again next to each missing stretch, to detect a new split adjustment.
   maxPagesPerMinute: 180, // Alpaca pages in any minute, every caller together (the plan allows 200).
+  ticketIdleMs: 10_000, // A symbol keeps its place in the Alpaca queue this long after its last load ended.
   livePagesReserve: 10, // Of those, the pages only the session in progress may use (one page refreshes 100 symbols).
   // The session in progress: minutes asked again on every refresh (corrections), how often the refresh runs, how long a
   // symbol is refreshed after the last chart asked for it, and how many symbols it may hold.
@@ -134,7 +135,7 @@ const sessionEnd = (session, now) => Math.min(newYorkInstant(addDays(session, 1)
  * Up to `wanted` bars in [start, end], newest first from Alpaca, returned oldest first. `reachedStart` tells that
  * Alpaca holds no older bars in the window. Past `maxPages`, `strict` fails the load; otherwise the bars so far return.
  */
-async function fetchBars({ symbol, timeframe, start, end, wanted, maxPages, strict, headers, fetch, timeoutMs, countRequest, beforePage }) {
+async function fetchBars({ symbol, timeframe, start, end, wanted, maxPages, strict, headers, fetch, timeoutMs, countRequest, beforePage, cancel }) {
   const url = new URL('https://data.alpaca.markets/v2/stocks/bars');
   url.search = new URLSearchParams({
     symbols: symbol, timeframe, feed: 'sip', adjustment: 'split', sort: 'desc', limit: String(Math.min(wanted, PAGE_LIMIT)),
@@ -148,7 +149,7 @@ async function fetchBars({ symbol, timeframe, start, end, wanted, maxPages, stri
     countRequest();
     pages++;
     // Each page has its own time limit: the wait for a place in the minute's budget is not Alpaca's time.
-    const signal = AbortSignal.timeout(timeoutMs);
+    const signal = cancel ? AbortSignal.any([AbortSignal.timeout(timeoutMs), cancel]) : AbortSignal.timeout(timeoutMs);
     const response = await fetch(url, { headers, signal, redirect: 'error' });
     if (!response.ok) throw new Error(`Alpaca HTTP ${response.status}`);
     const data = await response.json();
@@ -203,7 +204,7 @@ export function rangeTop(session, now, before) {
   return chartInstant(before) - 1000 <= limit ? before : exchangeChartTime(Math.floor(limit / 1000)) + 1;
 }
 
-async function loadRange({ symbol, interval, session, now, before, after, wanted, ...rest }) {
+export async function loadRange({ symbol, interval, session, now, before, after, wanted, ...rest }) {
   const { timeframe } = INTERVALS.get(interval);
   const end = Math.min(chartInstant(before) - 1000, sessionEnd(session, now));
   const start = after === undefined ? newYorkInstant(HISTORY_START_DATE, 0) : chartInstant(after) + 1000;
@@ -252,6 +253,9 @@ async function fetchMinutes({ symbols, start, end, headers, fetch, timeoutMs, co
  * The global Alpaca limiter. `run` keeps at most `limit` loads at once; `page` holds each page until the last minute has
  * room for it (`perMinute` pages). Both serve the most urgent priority first (PRIORITY), then in arrival order. The last
  * `reserve` pages of each minute are kept for the session in progress, so history loads never use up its minute.
+ * Within a priority, a `ticket` (from `ticket()`) orders the work of one chart's opening ahead of charts that asked
+ * later, so the first charts fill their screen instead of all finishing together; without one, arrival order. A
+ * `signal` withdraws a load or page still waiting.
  */
 export function limiter(limit, perMinute = Infinity, clock = Date.now, reserve = 0) {
   let running = 0, peakRunning = 0, peakWaiting = 0, peakMinute = 0, delayed = 0, order = 0, timer;
@@ -260,8 +264,17 @@ export function limiter(limit, perMinute = Infinity, clock = Date.now, reserve =
   const recent = []; // Start of the pages of the last minute.
   const names = Object.fromEntries(Object.entries(PRIORITY).map(([name, value]) => [value, name]));
   const pageWaits = Object.fromEntries(Object.keys(PRIORITY).map(name => [name, { pages: 0, delayed: 0, maxWaitMs: 0 }]));
-  const first = list => list.reduce((best, item, index) =>
-    item.priority < list[best].priority || item.priority === list[best].priority && item.order < list[best].order ? index : best, 0);
+  const before = (a, b) => a.priority - b.priority || a.ticket - b.ticket || a.order - b.order;
+  const first = list => list.reduce((best, item, index) => before(item, list[best]) < 0 ? index : best, 0);
+  // Adds a waiting item, withdrawn with a rejection when its signal aborts first.
+  const wait = (list, item, signal) => {
+    if (signal?.aborted) return item.reject(signal.reason);
+    list.push(item);
+    signal?.addEventListener('abort', () => {
+      const index = list.indexOf(item);
+      if (index >= 0) { list.splice(index, 1); item.reject(signal.reason); }
+    }, { once: true });
+  };
   const next = () => {
     if (running >= limit || !queue.length) return;
     running++;
@@ -269,8 +282,9 @@ export function limiter(limit, perMinute = Infinity, clock = Date.now, reserve =
     const { task, resolve, reject } = queue.splice(first(queue), 1)[0];
     Promise.resolve().then(task).then(resolve, reject).finally(() => { running--; next(); });
   };
-  const run = (task, priority = PRIORITY.chart) => new Promise((resolve, reject) => {
-    queue.push({ task, resolve, reject, priority, order: order++ });
+  const run = (task, priority = PRIORITY.chart, { ticket, signal } = {}) => new Promise((resolve, reject) => {
+    const at = order++;
+    wait(queue, { task, resolve, reject, priority, ticket: ticket ?? at, order: at }, signal);
     next();
     peakWaiting = Math.max(peakWaiting, queue.length);
   });
@@ -292,13 +306,15 @@ export function limiter(limit, perMinute = Infinity, clock = Date.now, reserve =
       timer.unref?.();
     }
   };
-  const page = (priority = PRIORITY.chart) => new Promise(resolve => {
-    waitingPages.push({ resolve, priority, order: order++, queuedAt: clock() });
+  const page = (priority = PRIORITY.chart, { ticket, signal } = {}) => new Promise((resolve, reject) => {
+    const at = order++;
+    wait(waitingPages, { resolve, reject, priority, ticket: ticket ?? at, order: at, queuedAt: clock() }, signal);
     drain();
     if (waitingPages.length) delayed++;
   });
   return Object.assign(run, {
     page,
+    ticket: () => order++,
     waiting: () => queue.length,
     stats: () => {
       const at = clock();
@@ -317,6 +333,8 @@ const newCounters = () => ({
   populatePages: 0, renewalPages: 0, resets: 0, corrections: 0, partial: 0, storeReads: 0, derivedBars: 0, storedOnly: 0,
   // Requests that waited for another request's fetch of the same series instead of asking Alpaca again.
   sharedFetches: 0,
+  // Range loads withdrawn because every chart that asked for them closed or changed series.
+  cancelled: 0,
 });
 
 // Prices equal (within rounding of a stored double) means the same adjustment; volume alone may be corrected later.
@@ -352,6 +370,15 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
   // browser keeps the bars it receives and asks only for what it lacks.
   const ranges = new Map();
   const initialBars = interval => settings.initialBars[interval] ?? INTERVALS.get(interval).bars;
+  // One ticket per symbol while its chart keeps asking (loads in flight, or the last ended under `ticketIdleMs` ago):
+  // the head, the 1D series and each range of one opening share the place of the first request.
+  const tickets = new Map();
+  function ticketFor(symbol) {
+    let held = tickets.get(symbol);
+    if (!held || !held.active && now() - held.idleAt > settings.ticketIdleMs) tickets.set(symbol, held = { ticket: alpaca.ticket(), active: 0, idleAt: 0 });
+    held.active++;
+    return { ticket: held.ticket, done: () => { if (--held.active === 0) held.idleAt = now(); } };
+  }
   let cacheBytes = 0;
   let evictions = 0;
   const countersFor = key => counters.get(key) ?? counters.set(key, newCounters()).get(key);
@@ -392,7 +419,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
    * each side; a price that differs there means a new adjustment, so the series is dropped and loaded again, and stored
    * bars of the old adjustment never join the answer. A failure after some bars were found returns them, cut short.
    */
-  async function storedRange({ key, symbol, interval, session, at, before, after, wanted, count, priority }) {
+  async function storedRange({ key, symbol, interval, session, at, before, after, wanted, count, priority, ticket, signal }) {
     const db = settings.store;
     const top = rangeTop(session.date, at, before);
     const sessionTop = rangeTop(session.date, at, LATEST_RANGE_TIME);
@@ -467,9 +494,9 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
             symbol, interval, session: session.date, now: at, before: fetchHigh, after: fetchLow <= HISTORY_FLOOR ? undefined : fetchLow - 1,
             wanted: need + overlapAbove.length + overlapBelow.length, headers, fetch, timeoutMs: settings.requestTimeoutMs,
             countRequest: () => { count.upstreamCalls++; count[renewal ? 'renewalPages' : 'populatePages']++; totals[renewal ? 'renewalPages' : 'populatePages']++; },
-            beforePage: () => alpaca.page(priority),
+            beforePage: () => alpaca.page(priority, { ticket, signal }), cancel: signal,
           });
-        }, priority);
+        }, priority, { ticket, signal });
         // Released once the bars are written, so a request that waited for it finds them in the store.
         let release;
         const shared = new Promise(resolve => { release = resolve; });
@@ -537,7 +564,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
   }
 
   // Runs a load through the store when there is one: the same result as loadRange or loadSeries, plus its timings.
-  function load({ key, symbol, interval, session, at, before, after, wanted, count, head, priority = PRIORITY.chart }) {
+  function load({ key, symbol, interval, session, at, before, after, wanted, count, head, priority = PRIORITY.chart, ticket, signal }) {
     if (!settings.store) {
       const startedAt = performance.now();
       const countRequest = () => { count.upstreamCalls++; };
@@ -547,7 +574,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
         : loadRange({ symbol, interval, session: session.date, now: at, before, after, wanted, headers, fetch, timeoutMs: settings.requestTimeoutMs, countRequest, beforePage }),
       priority).then(result => ({ ...result, upstreamMs: performance.now() - startedAt }));
     }
-    return storedRange({ key, symbol, interval, session, at, before: head ? LATEST_RANGE_TIME : before, after, wanted, count, priority }).then(result => {
+    return storedRange({ key, symbol, interval, session, at, before: head ? LATEST_RANGE_TIME : before, after, wanted, count, priority, ticket, signal }).then(result => {
       if (head && !result.bars.length) throw new Error('Missing chart history');
       return result;
     });
@@ -583,7 +610,8 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
   function start(key, symbol, interval, session, at) {
     const count = countersFor(key);
     count.misses++;
-    const request = load({ key, symbol, interval, session, at, wanted: initialBars(interval), count, head: true }).then(result => {
+    const turn = ticketFor(symbol);
+    const request = load({ key, symbol, interval, session, at, wanted: initialBars(interval), count, head: true, ticket: turn.ticket }).then(result => {
       const tally = tallies.get(key);
       // A load of an older session that ends after a newer one started is returned to its own callers only.
       const outdated = tally && tally.session > session.date;
@@ -620,7 +648,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
       }
       log(`Chart history ${symbol} ${interval}: ${error.message}`);
       throw error;
-    }).finally(() => pending.delete(loadKey(key, session.date)));
+    }).finally(() => { turn.done(); pending.delete(loadKey(key, session.date)); });
     pending.set(loadKey(key, session.date), request);
     return request;
   }
@@ -690,7 +718,8 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
     return { bars: read.bars, revision: db.revision(key), reachedStart: !!read.span && read.bars.length < wanted && read.span.start <= HISTORY_FLOOR };
   }
 
-  async function range(symbol, interval, { before, after, bars: wanted, background = false, stored = false }) {
+  /** `signal`: the caller gave up. A load every caller gave up is withdrawn; what it already wrote stays stored. */
+  async function range(symbol, interval, { before, after, bars: wanted, background = false, stored = false, signal }) {
     if (!isHistorySymbol(symbol)) throw new Error('Unsupported symbol');
     if (!isHistorySeries(symbol, interval)) throw new Error('Unsupported interval');
     const key = seriesKey(symbol, interval);
@@ -708,25 +737,39 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
         bars: result.bars.length, pages: 0, upstreamMs: 0, storeMs: performance.now() - startedAt, queueMs: 0 } };
     }
     const id = `${key}|${before}|${after ?? ''}|${wanted}@${session.date}`;
-    let request = ranges.get(id);
+    let shared = ranges.get(id);
     let state = 'joined';
-    if (request) count.rangeJoined++;
+    if (shared) count.rangeJoined++;
     else {
       state = 'range';
-      request = load({ key, symbol, interval, session, at, before, after, wanted, count, priority: background ? PRIORITY.background : PRIORITY.chart }).then(result => {
+      const cancel = new AbortController();
+      const turn = ticketFor(symbol);
+      shared = { consumers: 0, cancel };
+      shared.request = load({ key, symbol, interval, session, at, before, after, wanted, count, priority: background ? PRIORITY.background : PRIORITY.chart,
+        ticket: turn.ticket, signal: cancel.signal }).then(result => {
         count.rangeBars += result.bars.length;
         const json = JSON.stringify({ symbol, interval, session: session.date, before, after, coveredUntil: result.coveredUntil,
           reachedStart: result.reachedStart, revision: result.revision, bars: result.bars });
         return { session: session.date, complete: true, attempts: 0, json, bars: result.bars.length, pages: result.pages,
           upstreamMs: result.upstreamMs, storeMs: result.storeMs, queueMs: result.queueMs };
       }, error => {
+        if (cancel.signal.aborted) throw error;
         count.failures++;
         log(`Chart history ${symbol} ${interval} range: ${error.message}`);
         throw error;
-      }).finally(() => ranges.delete(id));
-      ranges.set(id, request);
+      }).finally(() => { turn.done(); if (ranges.get(id) === shared) ranges.delete(id); });
+      ranges.set(id, shared);
     }
-    const entry = await request;
+    shared.consumers++;
+    const leave = () => {
+      if (--shared.consumers > 0 || shared.cancel.signal.aborted) return;
+      count.cancelled++;
+      if (ranges.get(id) === shared) ranges.delete(id); // A new request starts its own load.
+      shared.cancel.abort(new Error('Range no longer wanted'));
+    };
+    if (signal?.aborted) leave();
+    else signal?.addEventListener('abort', leave, { once: true });
+    const entry = await shared.request;
     return { state, entry, ttl: Math.max(0, session.nextChange - now()) };
   }
 

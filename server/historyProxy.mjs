@@ -52,10 +52,13 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
   async function forward(path, forwarded, series, reply, res) {
     const target = new URL(path, origin);
     target.search = forwarded.toString();
+    // The browser closing its request closes the service's, so a load nobody waits for can be withdrawn.
+    const gone = new AbortController();
+    res.once?.('close', () => { if (!res.writableFinished) gone.abort(); });
     try {
       const upstream = await fetch(target, {
         headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' },
-        signal: AbortSignal.timeout(timeoutMs), redirect: 'error',
+        signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), gone.signal]), redirect: 'error',
       });
       const body = await upstream.text();
       if (!upstream.ok) {
