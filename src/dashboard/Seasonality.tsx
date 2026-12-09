@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ALL_MONTHS, MONTH_NAMES, SEASONALITY_ROW, SEASONALITY_STYLES, seasonalityModelLabel, seasonalityPlot, seasonalityShape } from './seasonality.ts';
-import type { SeasonalityCloses, SeasonalityPlot, SeasonalitySettings, SeasonalityShape, SeasonalityStyle } from './seasonality.ts';
+import type { SeasonalityCloses, SeasonalityModel, SeasonalityPlot, SeasonalitySettings, SeasonalityShape, SeasonalityStyle } from './seasonality.ts';
 import { previewSeasonalityCloses } from './seasonalityPreview.ts';
 
 // O desenho vive num quadro de 100 × 100 esticado pelo CSS; os rótulos ficam em HTML
@@ -116,32 +116,35 @@ export function SeasonalityControls({ settings, onSettings, preview }: {
   </div>;
 }
 
+/** Um gráfico: o mesmo desenho no painel e na fileira de sazonalidade da watchlist. */
+export function SeasonalityChart({ closes, ticker, model, month, style }: {
+  closes: SeasonalityCloses; ticker: string; model: SeasonalityModel; month: number; style?: SeasonalityStyle;
+}) {
+  const plot = useMemo(() => seasonalityPlot(closes, model, month, style), [closes, model, month, style]);
+  const title = `${ticker || '—'} · ${seasonalityModelLabel(model, month).toUpperCase()}`;
+  return <figure className="seasonality-chart">
+    <figcaption>
+      <strong>{title}</strong>
+      <small>{plot.range ? `${plot.range.end - 19}–${plot.range.end} · ` : ''}{plot.axis}
+        {/* As janelas entram na própria linha do subtítulo, na mesma letra miúda. */}
+        {plot.series.length > 1 && <span className="seasonality-legend">
+          {plot.series.map(item => <span key={item.window} style={{ color: windowColor[item.window] }}>{item.window}Y</span>)}
+        </span>}
+      </small>
+    </figcaption>
+    <Plot plot={plot} title={title} shape={seasonalityShape(plot, style)} />
+  </figure>;
+}
+
 export function Seasonality({ settings, closes }: {
   settings: SeasonalitySettings;
   /** Sem fonte real ainda: o painel cai na série de demonstração do ticker. */
   closes?: SeasonalityCloses;
 }) {
-  const ticker = settings.ticker?.trim().toUpperCase();
+  const ticker = settings.ticker?.trim().toUpperCase() ?? '';
   const series = useMemo(() => closes ?? previewSeasonalityCloses(ticker || 'DEMO'), [closes, ticker]);
-  const plots = useMemo(() => SEASONALITY_ROW.map(model => seasonalityPlot(series, model, settings.month, settings.style)),
-    [series, settings.month, settings.style]);
-  const range = plots[0]?.range;
-
   return <div className="seasonality">
-    {plots.map((plot, index) => {
-      const title = `${ticker || '—'} · ${seasonalityModelLabel(SEASONALITY_ROW[index], settings.month).toUpperCase()}`;
-      return <figure className="seasonality-chart" key={SEASONALITY_ROW[index]}>
-        <figcaption>
-          <strong>{title}</strong>
-          <small>{range ? `${range.end - 19}–${range.end} · ` : ''}{plot.axis}
-            {/* As janelas entram na própria linha do subtítulo, na mesma letra miúda. */}
-            {plot.series.length > 1 && <span className="seasonality-legend">
-              {plot.series.map(item => <span key={item.window} style={{ color: windowColor[item.window] }}>{item.window}Y</span>)}
-            </span>}
-          </small>
-        </figcaption>
-        <Plot plot={plot} title={title} shape={seasonalityShape(plot, settings.style)} />
-      </figure>;
-    })}
+    {SEASONALITY_ROW.map(model => <SeasonalityChart key={model} closes={series} ticker={ticker}
+      model={model} month={settings.month} style={settings.style} />)}
   </div>;
 }

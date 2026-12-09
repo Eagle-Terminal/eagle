@@ -12,6 +12,8 @@ import type { WatchSearchResult } from './WatchSearch.tsx';
 import { BulkActions, SelectItem, useMultiSelect } from '../MultiSelect.tsx';
 import { AssetContextMenu } from './AssetContextMenu.tsx';
 import { WatchlistChartControls, WatchlistCharts } from './WatchlistCharts.tsx';
+import { WatchlistSeasonality, WatchlistSeasonalityControls } from './WatchlistSeasonality.tsx';
+import type { WatchSeasonality } from './watchSeasonalitySettings.ts';
 import type { WatchCharts } from './watchChartSettings.ts';
 import { WatchlistTable } from './WatchlistTable.tsx';
 import { UNIVERSE_WATCHLIST_ID, companyGroupSymbols, moveWatchItem, validTicker, sortWatchSymbols, deleteWatchItem, duplicateWatchItem, watchLocalDate, isNumericWatchColumn, watchSymbolsFor, watchColumnValue, watchValue, canUseWatchSource, isFixedWatchlist, canDeleteWatchItem, canTransferWatchItem, transferWatchItem, watchFolderPath, openWatchFolderPath } from './marketData.ts';
@@ -48,7 +50,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
   const [screenEditor, setScreenEditor] = useState<{ target: ExistingItem; anchor: HTMLButtonElement; height: number }>();
   const [addAnchor, setAddAnchor] = useState<HTMLButtonElement>();
   const [tickerText, setTickerText] = useState('');
-  const [assetDialog, setAssetDialog] = useState<{ mode: 'alert' | 'seasonality'; symbol: string; anchor: HTMLButtonElement }>();
+  const [assetDialog, setAssetDialog] = useState<{ mode: 'alert'; symbol: string; anchor: HTMLButtonElement }>();
   const [groupView, setGroupView] = useState<{ column: CompanyGroupColumn; name: string; all: boolean; charts?: boolean } | null>(null);
   const treeDrag = useWatchDrag();
   const selection = useMultiSelect();
@@ -64,6 +66,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
   const list = data.lists.find(item => item.id === (data.listId ?? UNIVERSE_WATCHLIST_ID)) ??
     data.lists.find(item => item.id === UNIVERSE_WATCHLIST_ID) ?? data.lists[0];
   const showCharts = groupView?.charts ?? (list?.view === 'charts');
+  const showSeasonality = !groupView && list?.view === 'seasonality';
   const historical = !showCharts && date !== today;
   const screener = historical ? undefined : data.screener;
   const filter = normalizeSearch(treeQuery);
@@ -123,7 +126,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
     : menuTarget ? listSymbols(menuTarget.item) : [];
   const menuTicker = symbol && menuTickers.includes(symbol) ? symbol : menuTickers[0];
 
-  function openMenuAssetDialog(mode: 'alert' | 'seasonality', anchor: HTMLButtonElement) {
+  function openMenuAssetDialog(mode: 'alert', anchor: HTMLButtonElement) {
     if (!menuTicker) return;
     setAssetDialog({ mode, symbol: menuTicker, anchor });
     setMenu(null);
@@ -179,6 +182,14 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
     const sharedList = data.lists.find(item => item.name === header);
     const hasHeader = sharedList && (!validTicker(header) || (remaining.length === 1 && remaining[0] === sharedList.symbols.join(', ')));
     return (hasHeader ? remaining : lines).join(' ');
+  }
+
+  function changeSeasonalitySettings(changes: Partial<WatchSeasonality>) {
+    if (!list) return;
+    void update(current => ({
+      ...current,
+      lists: current.lists.map(item => item.id === list.id ? { ...item, seasonality: { ...item.seasonality, ...changes } } : item),
+    }));
   }
 
   function changeChartSettings(changes: Partial<WatchCharts>) {
@@ -436,16 +447,15 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
           <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setEditor({ kind: 'list', anchor: menu.anchor }); setMenu(null); }}>Create watchlist</button>
         </> : <>
           {menu.target.kind === 'list' && <>
-            {(['columns', 'charts'] as const).map(view => <button type="button" key={view} role="menuitemradio" tabIndex={-1}
+            {(['columns', 'charts', 'seasonality'] as const).map(view => <button type="button" key={view} role="menuitemradio" tabIndex={-1}
               aria-checked={((menu.target.item as WatchList).view ?? 'columns') === view}
               onClick={() => {
                 const item = menu.target.item as WatchList;
                 changeList(item);
                 void update(current => ({ ...current, lists: current.lists.map(candidate => candidate.id === item.id ? { ...candidate, view } : candidate) }));
                 setMenu(null);
-              }}><WatchActionIcon kind={view} />{view === 'charts' ? 'Lot of Charts' : 'Columns'}</button>)}
-            <button type="button" role="menuitem" tabIndex={-1} disabled={!menuTicker}
-              onClick={() => openMenuAssetDialog('seasonality', menu.anchor)}><WatchActionIcon kind="seasonality" />Seasonality</button>
+              }}><WatchActionIcon kind={view} />
+              {view === 'charts' ? 'Lot of Charts' : view === 'seasonality' ? 'Seasonality' : 'Columns'}</button>)}
             {/* Heatmap ainda nao tem tela: entra desligado so para guardar o lugar no menu. */}
             <button type="button" role="menuitem" tabIndex={-1} disabled><WatchActionIcon kind="heatmap" />Heatmap</button>
             <hr className="action-menu-divider" />
@@ -537,7 +547,8 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
         </div>}>
         <button className="market-compact-button market-plus" type="button" aria-label="Add asset" aria-haspopup="dialog" aria-expanded={Boolean(addAnchor)}
           disabled={historical || !list || !!list.flag || screenedView} onClick={event => addAnchor ? closeAddAssets() : setAddAnchor(event.currentTarget)}>+</button>
-        {showCharts ? list && <WatchlistChartControls settings={list.charts} change={changeChartSettings} /> : <>
+        {showSeasonality ? list && <WatchlistSeasonalityControls settings={list.seasonality} change={changeSeasonalitySettings} />
+          : showCharts ? list && <WatchlistChartControls settings={list.charts} change={changeChartSettings} /> : <>
           {!floating && !groupView && <input className="market-watch-date" type="date" aria-label="Watchlist date"
             value={date} max={today} onChange={event => {
               const selectedDate = event.target.value;
@@ -565,7 +576,8 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
           {invalidTicker && <small role="status">Invalid ticker: {invalidTicker}</small>}
         </form>
       </ActionMenu>}
-      {showCharts && list ? <WatchlistCharts symbols={orderedSymbols} selected={symbol} select={selectSymbol} settings={list.charts} />
+      {showSeasonality && list ? <WatchlistSeasonality symbols={orderedSymbols} selected={symbol} select={selectSymbol} settings={list.seasonality} />
+        : showCharts && list ? <WatchlistCharts symbols={orderedSymbols} selected={symbol} select={selectSymbol} settings={list.charts} />
         : <WatchlistTable key={list?.id ?? 'empty'} list={list} data={data} symbols={orderedSymbols} pinned={pinned} historical={historical} flags={historical ? undefined : data.flags} selected={symbol} selectSymbol={selectSymbol}
         showCompare={compareMode} onCompare={() => setCompareMode(true)}
         readOnly={groupView !== null} openGroup={historical || groupView ? undefined : (column, name) => {

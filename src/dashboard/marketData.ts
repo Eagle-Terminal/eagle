@@ -16,6 +16,8 @@ import { validPinOrder } from '../pinOrder.ts';
 import type { Pin } from '../pinOrder.ts';
 import type { WatchCharts } from './watchChartSettings.ts';
 import { validWatchCharts } from './watchChartSettings.ts';
+import type { WatchSeasonality } from './watchSeasonalitySettings.ts';
+import { validWatchSeasonality } from './watchSeasonalitySettings.ts';
 import { NOTE_TOOL_IDS, validNoteBook } from './marketNotes.ts';
 import type { NoteBook, NoteToolId } from './marketNotes.ts';
 import { assetClasses, validAssetPreferences, validMetricsCompanyProfile, validMetricsPreferences, validMetricsProfiles } from './metricsProfilePreferences.ts';
@@ -112,7 +114,7 @@ export type WatchSource = { kind: 'folder' | 'list'; id: string };
 export type WatchScreen = { source?: WatchSource; condition: string };
 export type Screener = { kind: 'folder' | 'list'; id: string; direction: 'all' | 'up' | 'down' };
 export type WatchFolder = Pin & { id: string; name: string; parentId?: string; closed?: boolean; screen?: WatchScreen };
-export type WatchList = Pin & { charts?: WatchCharts; view?: 'charts' | 'columns'; id: string; name: string; folderId: string | null; symbols: string[]; favorite?: boolean; columns?: WatchColumn[]; sort?: WatchSort; flag?: WatchFlag; color?: WatchFlag; screen?: WatchScreen; history?: Record<string, string[]> };
+export type WatchList = Pin & { charts?: WatchCharts; seasonality?: WatchSeasonality; view?: 'charts' | 'columns' | 'seasonality'; id: string; name: string; folderId: string | null; symbols: string[]; favorite?: boolean; columns?: WatchColumn[]; sort?: WatchSort; flag?: WatchFlag; color?: WatchFlag; screen?: WatchScreen; history?: Record<string, string[]> };
 export const MAX_COLUMN_TEMPLATES = 50;
 export type ColumnTemplate = { name: string; columns: WatchColumn[]; favorite?: boolean };
 
@@ -292,7 +294,8 @@ export function validMarketData(value: unknown): value is MarketData {
     (!folderIds.has(folder.parentId) || watchFolderPath(folders, folder.parentId).some(parent => parent.id === folder.id)))) return false;
   return validMarketHistory(value as MarketData, validSymbols, validTicker, validWatchDate) && Array.isArray(lists) && lists.every(list =>
     validItem(list) && (list.folderId === null || folderIds.has(list.folderId)) &&
-    (list.view === undefined || list.view === 'charts' || list.view === 'columns') &&
+    (list.view === undefined || list.view === 'charts' || list.view === 'columns' || list.view === 'seasonality') &&
+    (list.seasonality === undefined || validWatchSeasonality(list.seasonality)) &&
     (list.charts === undefined || validWatchCharts(list.charts)) && validWatchScreen(list.screen) && (list.favorite === undefined || typeof list.favorite === 'boolean') &&
     validPinOrder(list) && (list.pinned === undefined || typeof list.pinned === 'boolean') &&
     (list.columns === undefined || validColumns(list.columns)) &&

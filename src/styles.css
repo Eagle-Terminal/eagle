@@ -2686,3 +2686,17 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .seasonality-controls input { width: 72px; }
 .seasonality-controls > :is(input, select) { height: 20px; padding: 0 4px; border: 1px solid var(--row-line, #1f1f1f); border-radius: 2px; background: var(--surface-base, #000); color: var(--text-strong, #fff); font: 400 11px Arial, sans-serif; }
 .seasonality-source { color: var(--gold); font-size: 10px; }
+
+/* A fileira de sazonalidade da watchlist usa a mesma grade do Lot of Charts; só as medidas
+   mudam, porque o gráfico tem duas linhas de título acima do desenho. */
+.watch-seasonality-grid { --chart-card-width: 196px; --chart-card-height: 134px; }
+.watch-seasonality-grid[data-size='Small'] { --chart-card-width: 152px; --chart-card-height: 108px; }
+.watch-seasonality-grid[data-size='Large'] { --chart-card-width: 268px; --chart-card-height: 190px; }
+/* Altura fixa, não mínima: sem uma altura definida o SVG cai na proporção 1:1 do viewBox e
+   estica o cartão muito além do tamanho escolhido. */
+.watch-seasonality-card { display: flex; height: var(--chart-card-height); padding: 0; border: 0; background: none; text-align: left; }
+.watch-seasonality-card[aria-pressed='true'] .seasonality-chart { border-color: var(--gold); }
+.watch-seasonality-grid .seasonality-chart { flex: 1; min-width: 0; }
+.watch-seasonality-grid .seasonality-plot { min-height: 0; }
+.watch-seasonality-grid[data-size='Small'] .seasonality-chart figcaption { padding: 4px 6px 2px; }
+.watch-seasonality-grid[data-size='Small'] .seasonality-chart figcaption strong { font-size: 10px; }
