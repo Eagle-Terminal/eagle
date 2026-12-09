@@ -576,7 +576,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
           {invalidTicker && <small role="status">Invalid ticker: {invalidTicker}</small>}
         </form>
       </ActionMenu>}
-      {showSeasonality && list ? <WatchlistSeasonality symbols={orderedSymbols} selected={symbol} select={selectSymbol} settings={list.seasonality} />
+      {showSeasonality && list ? <WatchlistSeasonality symbols={orderedSymbols} selected={symbol} settings={list.seasonality} />
         : showCharts && list ? <WatchlistCharts symbols={orderedSymbols} selected={symbol} select={selectSymbol} settings={list.charts} />
         : <WatchlistTable key={list?.id ?? 'empty'} list={list} data={data} symbols={orderedSymbols} pinned={pinned} historical={historical} flags={historical ? undefined : data.flags} selected={symbol} selectSymbol={selectSymbol}
         showCompare={compareMode} onCompare={() => setCompareMode(true)}

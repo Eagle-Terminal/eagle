@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import type { CSSProperties } from 'react';
 import { SeasonalityChart } from './Seasonality.tsx';
 import { previewSeasonalityCloses } from './seasonalityPreview.ts';
@@ -56,20 +56,25 @@ export function WatchlistSeasonalityControls({ settings = {}, change }: {
   </div>;
 }
 
-export function WatchlistSeasonality({ symbols, selected, select, settings = {} }: {
-  symbols: string[]; selected: string | null; select: (symbol: string) => void; settings?: WatchSeasonality;
+export function WatchlistSeasonality({ symbols, selected, settings = {} }: {
+  symbols: string[]; selected: string | null; settings?: WatchSeasonality;
 }) {
   const month = settings.month ?? thisMonth();
+  const grid = useRef<HTMLDivElement>(null);
+  // Escolher um ticker na busca traz o gráfico dele para a tela.
+  useEffect(() => {
+    if (!selected) return;
+    grid.current?.querySelector(`[data-symbol="${CSS.escape(selected)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [selected]);
   // Sem fonte real ainda: cada ativo cai na mesma série de demonstração que o painel usa.
   const closes = useMemo(() => Object.fromEntries(symbols.map(symbol => [symbol, previewSeasonalityCloses(symbol)])), [symbols]);
-  return <div className="watch-chart-grid watch-seasonality-grid" data-sideways={settings.direction === 'Rows' || undefined}
+  return <div className="watch-chart-grid watch-seasonality-grid" ref={grid} data-sideways={settings.direction === 'Rows' || undefined}
     data-size={settings.size ?? defaultWatchSeasonality.size}
     style={{ '--chart-tracks': settings.count ?? defaultWatchSeasonality.count } as CSSProperties}>
-    {symbols.map(symbol => <button type="button" key={symbol} className="watch-seasonality-card" aria-pressed={selected === symbol}
-      onClick={() => select(symbol)}>
+    {symbols.map(symbol => <div key={symbol} className="watch-seasonality-card" data-symbol={symbol}>
       <SeasonalityChart closes={closes[symbol]} ticker={symbol} model={settings.model ?? defaultWatchSeasonality.model}
         month={month} style={settings.style} />
-    </button>)}
+    </div>)}
     {!symbols.length && <p className="empty-list">No assets found.</p>}
   </div>;
 }

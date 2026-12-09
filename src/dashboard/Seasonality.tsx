@@ -30,27 +30,32 @@ function useScale(plot: SeasonalityPlot) {
   }, [plot]);
 }
 
-/** Largura real do gráfico, para o eixo saber quantos rótulos cabem sem se encavalar. */
-function usePlotWidth() {
+/** Tamanho real do desenho, para cada eixo escrever só os rótulos que cabem sem se encavalar. */
+function usePlotSize() {
   const ref = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(0);
+  const [size, setSize] = useState({ width: 0, height: 0 });
   useEffect(() => {
     const element = ref.current;
     if (!element || typeof ResizeObserver !== 'function') return;
-    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    const observer = new ResizeObserver(([entry]) =>
+      setSize({ width: entry.contentRect.width, height: entry.contentRect.height }));
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  return { ref, width };
+  return { ref, ...size };
 }
 
 function Plot({ plot, title, shape }: { plot: SeasonalityPlot; title: string; shape: SeasonalityShape }) {
   const scale = useScale(plot);
-  const { ref, width } = usePlotWidth();
+  const { ref, width, height } = usePlotSize();
   const slots = plot.labels.length;
   const slot = BOX / slots;
   const center = (index: number) => slot * (index + .5);
   const every = Math.max(1, Math.ceil(slots * 15 / Math.max(width, 1)));
+  // O mesmo para os preços, contado em altura; o zero é sempre um dos que ficam, porque a
+  // conta parte do meio da escala, onde ele está.
+  const zeroTick = (scale.ticks.length - 1) / 2;
+  const everyTick = Math.max(1, Math.ceil(scale.ticks.length * 11 / Math.max(height, 1)));
   // Com poucas colunas cabe uma folga entre elas; com os 31 dias do mês, a folga
   // comia a própria coluna e não dava para enxergar nada.
   const span = slot * (slots <= 12 ? .7 : .94);
@@ -80,7 +85,8 @@ function Plot({ plot, title, shape }: { plot: SeasonalityPlot; title: string; sh
       {/* O rótulo mais negativo, invisível, é quem dá a largura da coluna: assim a escala encosta
           na margem da caixa e o que sobra fica para o desenho, seja qual for o tamanho do número. */}
       <span className="seasonality-axis-size">{scale.labels[0]}</span>
-      {scale.ticks.map((value, index) => <span key={value} style={{ top: scale.y(value) + '%' }}>{scale.labels[index]}</span>)}
+      {scale.ticks.map((value, index) => Math.abs(index - zeroTick) % everyTick === 0 &&
+        <span key={value} style={{ top: scale.y(value) + '%' }}>{scale.labels[index]}</span>)}
     </div>
   </div>;
 }
