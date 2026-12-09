@@ -263,6 +263,12 @@ export class Pane {
     return id === undefined ? this.scale : this.leftScale(id)
   }
 
+  /** Barras novas: as escalas esperam o próximo ajuste aos preços antes de aceitar gestos (PriceScale.ready). */
+  awaitFit(): void {
+    this.scale.ready = false
+    for (const scale of this.leftScaleMap.values()) scale.ready = false
+  }
+
   /** Todas as escalas à esquerda de volta ao automático (Reset, vista nova). */
   resetLeftScales(): void {
     for (const scale of this.leftScaleMap.values()) scale.setAutoScale(true)

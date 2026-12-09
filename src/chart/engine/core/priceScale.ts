@@ -80,6 +80,12 @@ export class PriceScale {
   private lo = 0
   private hi = 1
   private base = 1
+  /**
+   * A faixa já veio dos preços da série (um ajuste com dados ou uma escala manual restaurada). Até lá, `lo`/`hi`
+   * são a faixa padrão de um gráfico vazio (ou da série anterior, antes do primeiro quadro com a nova): arrastar o
+   * eixo nesse estado gravaria essa faixa como manual e tiraria as velas da tela, então os gestos não agem.
+   */
+  ready = false
 
   constructor(options: Partial<PriceScaleOptions> = {}) {
     this.options = { marginTop: 0.1, marginBottom: 0.1, marginTopPx: 0, format: 'price', precision: 2, ...options }
@@ -133,6 +139,7 @@ export class PriceScale {
     this.hi = top
     this.growthStep = 0
     this.autoScale = false
+    this.ready = true
   }
 
   setGrowth(on: boolean): void {
@@ -149,6 +156,7 @@ export class PriceScale {
    * (bottom), o preço fica na metade oposta e o Auto desliga. Compatível com s2-139/141 (nível 3).
    */
   pin(side: 'top' | 'bottom'): void {
+    if (!this.ready) return
     const span = this.hi - this.lo
     if (side === 'top') this.hi += span
     else this.lo -= span
@@ -194,7 +202,9 @@ export class PriceScale {
 
   /** Auto-ajuste à faixa de preços visível (não faz nada com o automático desligado). */
   fit(min: number, max: number): void {
-    if (!this.autoScale || !Number.isFinite(min) || !Number.isFinite(max)) return
+    if (!Number.isFinite(min) || !Number.isFinite(max)) return
+    this.ready = true
+    if (!this.autoScale) return
     this.growthStep = 0
     if (this.growth && this.mode === 'linear' && max > min) {
       // Growth: hipótese nossa que reproduz A 1D (100–200 / 20) e TSLA 1D (250–550 / 50), nível 3.
@@ -219,6 +229,7 @@ export class PriceScale {
 
   /** Arrastar o eixo: multiplica a faixa visível por `factor` (> 1 comprime) em torno do centro e desliga o automático. */
   stretch(factor: number): void {
+    if (!this.ready) return
     const mid = (this.hi + this.lo) / 2
     const [min, max] = this.halfLimits(mid)
     const now = (this.hi - this.lo) / 2
@@ -245,6 +256,7 @@ export class PriceScale {
 
   /** Rolar o preço: o conteúdo anda `dy` pixels (só faz sentido sem o automático). */
   pan(dy: number): void {
+    if (!this.ready) return
     const dv = ((this.inverted ? -dy : dy) / this.height) * (this.hi - this.lo)
     this.hi += dv
     this.lo += dv

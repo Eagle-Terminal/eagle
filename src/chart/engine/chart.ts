@@ -257,6 +257,7 @@ export class Chart implements Host {
   setTimes(times: number[]): void {
     this.times = times.slice()
     this.timeScale.setCount(this.times.length)
+    for (const p of this.panes) p.awaitFit()
     this.detectIntraday()
     this.invalidate('all')
   }
