@@ -34,6 +34,8 @@ import type { OpenPosition, OpenPositionDraft, OpenPositionsSettings } from './d
 import { validIndustryRanks } from './dashboard/industryRanks.ts';
 import type { IndustryRanksSettings } from './dashboard/industryRanks.ts';
 import { validMiniChart } from './dashboard/miniChart.ts';
+import { validSeasonality } from './dashboard/seasonality.ts';
+import type { SeasonalitySettings } from './dashboard/seasonality.ts';
 import type { MiniChartSettings } from './dashboard/miniChart.ts';
 import { validPerformanceChart } from './dashboard/performanceChart.ts';
 import type { PerformanceSettings } from './dashboard/performanceChart.ts';
@@ -98,7 +100,7 @@ export type TopbarDivider = DashboardDivider | (typeof BRAND_DIVIDER & { shape?:
 /** Painel da grade de um dashboard, em células. `kind` aponta para um app do catálogo de Add Apps. */
 export const PANEL_SIZES = ['small', 'normal', 'large'] as const;
 export type PanelSize = typeof PANEL_SIZES[number];
-export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; overlay?: true; separatorOrientation?: SeparatorOrientation; separatorBetween?: string; title?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; large?: true; bubbleChart?: BubbleChartSettings; heatMap?: HeatMapSettings; performanceChart?: PerformanceSettings; miniChart?: MiniChartSettings; industryRanks?: IndustryRanksSettings; topMovers?: TopMoversSettings; analystRatings?: AnalystRatingsSettings; cotMarketId?: string; openPositions?: OpenPositionsSettings; newHighsLows?: NewHighsLowsSettings; stageAnalysis?: StageAnalysisSettings; themeTracker?: ThemeTrackerSettings; earningsCalendar?: EarningsSettings; economicCalendar?: EconomicSettings; positionSize?: PositionSizeSettings; reportSources?: WatchSource[] };
+export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; overlay?: true; separatorOrientation?: SeparatorOrientation; separatorBetween?: string; title?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; large?: true; bubbleChart?: BubbleChartSettings; heatMap?: HeatMapSettings; performanceChart?: PerformanceSettings; miniChart?: MiniChartSettings; seasonality?: SeasonalitySettings; industryRanks?: IndustryRanksSettings; topMovers?: TopMoversSettings; analystRatings?: AnalystRatingsSettings; cotMarketId?: string; openPositions?: OpenPositionsSettings; newHighsLows?: NewHighsLowsSettings; stageAnalysis?: StageAnalysisSettings; themeTracker?: ThemeTrackerSettings; earningsCalendar?: EarningsSettings; economicCalendar?: EconomicSettings; positionSize?: PositionSizeSettings; reportSources?: WatchSource[] };
 export type Dashboard = {
   id: string;
   name: string;
@@ -444,6 +446,7 @@ function validPanels(panels: DashboardPanel[]) {
       (panel.topMovers === undefined || panel.kind === 'top-movers' && validTopMoversSettings(panel.topMovers)) &&
       (panel.industryRanks === undefined || panel.kind === 'industry-ranks' && validIndustryRanks(panel.industryRanks)) &&
       (panel.miniChart === undefined || panel.kind === 'mini-chart' && validMiniChart(panel.miniChart)) &&
+      (panel.seasonality === undefined || panel.kind === 'seasonality' && validSeasonality(panel.seasonality)) &&
       (panel.performanceChart === undefined || panel.kind === 'performance-chart' && validPerformanceChart(panel.performanceChart)) &&
       (panel.heatMap === undefined || panel.kind === 'heat-map' && validHeatMap(panel.heatMap)) &&
       (panel.bubbleChart === undefined || panel.kind === 'bubble-chart' && validBubbleChart(panel.bubbleChart)) &&

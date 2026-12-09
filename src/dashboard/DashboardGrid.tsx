@@ -44,6 +44,9 @@ import { IndustryRanks, IndustryRanksToolbar } from './IndustryRanks.tsx';
 import { defaultIndustryRanks } from './industryRanks.ts';
 import type { IndustryRanksSettings } from './industryRanks.ts';
 import { MiniChart, MiniChartControls, MiniChartOptions } from './MiniChart.tsx';
+import { Seasonality, SeasonalityControls, SeasonalityStyleSetting } from './Seasonality.tsx';
+import { defaultSeasonality } from './seasonality.ts';
+import type { SeasonalitySettings } from './seasonality.ts';
 import { defaultMiniChart } from './miniChart.ts';
 import type { MiniChartSettings } from './miniChart.ts';
 import { PerformanceChart, PerformanceChartToolbar } from './PerformanceChart.tsx';
@@ -204,8 +207,9 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
 
   function newAppPanel(app: CatalogApp, rect: Pick<DashboardPanel, 'x' | 'y' | 'w' | 'h'>): DashboardPanel {
     const panel = { id: crypto.randomUUID(), kind: app.kind, ...rect };
-    if (app.kind !== 'mini-chart') return panel;
+    if (app.kind !== 'mini-chart' && app.kind !== 'seasonality') return panel;
     const ticker = symbol ?? market.lists.find(list => list.id === UNIVERSE_WATCHLIST_ID)?.symbols[0];
+    if (app.kind === 'seasonality') return { ...panel, seasonality: { ...defaultSeasonality, ticker } };
     return { ...panel, miniChart: { ...defaultMiniChart, ticker } };
   }
 
@@ -301,6 +305,9 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             save(panels.map(item => item.id === panel.id ? { ...item, heatMap } : item));
           const setPerformanceChart = (performanceChart: PerformanceSettings) =>
             save(panels.map(item => item.id === panel.id ? { ...item, performanceChart } : item));
+          const seasonality = panel.kind === 'seasonality' ? panel.seasonality ?? defaultSeasonality : undefined;
+          const setSeasonality = (seasonality: SeasonalitySettings) =>
+            save(panels.map(item => item.id === panel.id ? { ...item, seasonality } : item));
           const miniChart = panel.kind === 'mini-chart' ? panel.miniChart ?? defaultMiniChart : undefined;
           const setMiniChart = (miniChart: MiniChartSettings) =>
             save(panels.map(item => item.id === panel.id ? { ...item, miniChart } : item));
@@ -367,6 +374,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : panel.kind === 'journal-trades' ? (journalDemo ? null : <AddJournalTrade apply={apply} />)
                 : positionList ? <AddOpenPosition initialTicker={symbol ?? undefined} apply={apply} />
                 : industryRanks ? <IndustryRanksToolbar data={market} settings={industryRanks} onSettings={setIndustryRanks} />
+                : seasonality ? <SeasonalityControls settings={seasonality} onSettings={setSeasonality} preview />
                 : miniChart ? <MiniChartControls data={market} settings={miniChart} onSettings={setMiniChart} />
                 : panel.kind === 'performance-chart' ? <PerformanceChartToolbar data={market}
                   settings={panel.performanceChart} onSettings={setPerformanceChart} />
@@ -376,7 +384,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                   {selectedReports.length} Selected
                   <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg>
                 </button> : undefined}
-              settingsAction={extremes ? <label className="market-extremes-view-setting">View
+              settingsAction={seasonality ? <SeasonalityStyleSetting settings={seasonality} onSettings={setSeasonality} />
+                : extremes ? <label className="market-extremes-view-setting">View
                 <select aria-label="View" value={extremes.view} onChange={event => {
                   setExtremes({ ...extremes, view: event.currentTarget.value === 'chart' ? 'chart' : 'list' });
                 }}>
@@ -408,6 +417,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : panel.kind === 'naaim-exposure' ? <NaaimExposure reports={market.naaimReports ?? PREVIEW_NAAIM_REPORTS}
                   prices={market.naaimReports === undefined ? PREVIEW_NAAIM_PRICES : market.priceHistory}
                   preview={market.naaimReports === undefined} />
+                : seasonality ? <Seasonality settings={seasonality} />
                 : panel.kind === 'cot-positioning' ? <CotPositioning market={cotMarket} preview={market.cotMarkets === undefined} />
                 : panel.kind === 'market-brief' ? <MarketBrief snapshot={market.marketBrief} />
                 : analystRatings ? <AnalystRatings data={market} settings={analystRatings} onSettings={setAnalystRatings}

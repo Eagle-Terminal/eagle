@@ -2658,3 +2658,31 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .journal-candle[data-tone='down'] { --journal-candle-color: var(--market-negative); }
 .journal-chart .journal-candle line { stroke: var(--journal-candle-color); }
 .journal-chart .journal-candle rect { fill: var(--journal-candle-color); }
+
+/* Seasonality: só a fileira de gráficos, que ocupa a caixa inteira. */
+.seasonality { display: flex; gap: 6px; height: 100%; padding: 6px; overflow-x: auto; overflow-y: hidden; }
+.seasonality-chart { display: flex; flex: 1; flex-direction: column; min-width: 200px; margin: 0; border: 1px solid var(--row-line, #1f1f1f); border-radius: 2px; background: var(--surface-panel, #050505); }
+.seasonality-chart figcaption { display: flex; flex-direction: column; gap: 1px; flex: none; padding: 5px 7px 3px; }
+.seasonality-chart figcaption strong { color: var(--text-strong, #fff); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 11px 'Roboto Condensed', 'Arial Narrow', sans-serif; letter-spacing: .04em; }
+.seasonality-chart figcaption small { color: var(--muted, #858585); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9px; }
+/* --seasonality-axis-x é a faixa dos rótulos de baixo: a coluna de preço desconta a mesma
+   altura, senão cada número fica abaixo da sua linha de grade. */
+.seasonality-plot { --seasonality-axis-x: 20px; display: flex; flex: 1; gap: 4px; min-height: 90px; padding: 8px 6px 4px 8px; }
+.seasonality-axis-y { position: relative; flex: none; margin-bottom: var(--seasonality-axis-x); }
+.seasonality-axis-y span { position: absolute; right: 0; transform: translateY(-50%); color: var(--muted, #858585); white-space: nowrap; font: 400 8.5px Arial, sans-serif; }
+.seasonality-axis-size { position: static !important; visibility: hidden; }
+.seasonality-plot-box { position: relative; flex: 1; min-width: 0; padding-bottom: var(--seasonality-axis-x); }
+.seasonality-plot-box svg { width: 100%; height: 100%; }
+.seasonality-axis-x { position: absolute; inset: auto 0 0; display: flex; height: var(--seasonality-axis-x); }
+/* A célula do rótulo é mais estreita que o próprio número quando são 31 dias; o texto
+   transborda para os lados em vez de ser cortado, já que as células vizinhas estão vazias. */
+.seasonality-axis-x span { flex: 1; min-width: 0; padding-top: 6px; color: var(--muted, #858585); text-align: center; white-space: nowrap; font: 400 8.5px Arial, sans-serif; }
+.seasonality-grid { stroke: var(--row-line, #1f1f1f); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.seasonality-zero { stroke: var(--separator, #555); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.seasonality-line { fill: none; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.seasonality-legend { display: inline; }
+.seasonality-legend span { margin-left: 5px; font-weight: 600; }
+.seasonality-controls { display: flex; align-items: center; gap: 6px; }
+.seasonality-controls input { width: 72px; }
+.seasonality-controls > :is(input, select) { height: 20px; padding: 0 4px; border: 1px solid var(--row-line, #1f1f1f); border-radius: 2px; background: var(--surface-base, #000); color: var(--text-strong, #fff); font: 400 11px Arial, sans-serif; }
+.seasonality-source { color: var(--gold); font-size: 10px; }

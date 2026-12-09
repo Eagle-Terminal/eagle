@@ -30,6 +30,7 @@ export const APP_CATALOG: CatalogApp[] = [
   { kind: 'ai-terminal', name: 'AI Terminal', section: 'CORE', w: 24, h: 24 },
   { kind: 'fundamentals', name: 'Metrics', section: 'RESEARCH', w: 8, h: 16 },
   { kind: 'naaim-exposure', name: 'NAAIM Exposure', section: 'RESEARCH', w: 20, h: 15 },
+  { kind: 'seasonality', name: 'Seasonality', section: 'RESEARCH', w: 36, h: 11 },
   { kind: 'new-highs-lows', name: 'New Highs / Lows', section: 'RESEARCH', w: 20, h: 16 },
   { kind: 'stage-analysis', name: 'Stage Analysis', section: 'RESEARCH', w: 20, h: 16 },
   { kind: 'market-breadth', name: 'Market Breadth', section: 'RESEARCH', w: 20, h: 18 },
