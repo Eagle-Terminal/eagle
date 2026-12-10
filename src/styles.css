@@ -2726,8 +2726,11 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .quadrant[data-current] strong { font-weight: 700; }
 
 /* O Fear & Greed da CNN: a nota de hoje, a régua das cinco faixas, um ano de leituras
-   e as comparações que o site põe embaixo do mostrador. */
-.fear-greed { display: flex; flex-direction: column; gap: 8px; height: 100%; min-height: 0; padding: 8px 10px; }
+   contra essas mesmas faixas, e as comparações que o site põe embaixo do mostrador. */
+.fear-greed {
+  display: flex; flex-direction: column; gap: 7px; height: 100%; min-height: 0;
+  padding: 8px 10px; overflow: auto; /* numa caixa baixa o gráfico encolhe e o resto rola */
+}
 .fear-greed [data-zone='extreme-fear'] { --zone: var(--sunset-red); }
 .fear-greed [data-zone='fear'] { --zone: var(--market-negative); }
 .fear-greed [data-zone='neutral'] { --zone: var(--gold); }
@@ -2740,18 +2743,50 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .fear-greed-reading div { display: flex; flex-direction: column; gap: 2px; }
 .fear-greed-reading span { color: var(--zone); font-size: 12px; font-weight: 600; letter-spacing: .3px; }
 .fear-greed-reading time { color: var(--muted); font-size: 10px; }
-.fear-greed-band { position: relative; display: flex; height: 10px; border-radius: 2px; overflow: hidden; }
-.fear-greed-band span { background: var(--zone); opacity: .5; }
+
+/* A régua. O marcador tem de achar o olho em cima de qualquer uma das cinco cores, por isso
+   a seta clara com contorno escuro, e não um traço fino. */
+.fear-greed-band { position: relative; margin-top: 4px; }
+.fear-greed-zones { display: flex; height: 12px; border-radius: 2px; overflow: hidden; }
+.fear-greed-zones span { background: var(--zone); opacity: .75; }
 .fear-greed-marker {
-  position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1.5px;
-  background: var(--text); box-shadow: 0 0 0 1px #10100e;
+  position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1.5px; border-radius: 1px;
+  background: var(--text); box-shadow: 0 0 0 1px #10100e, 0 0 8px color-mix(in srgb, var(--text) 50%, transparent);
+}
+.fear-greed-marker::before {
+  content: ''; position: absolute; left: 50%; top: -5px; transform: translateX(-50%);
+  border: 5px solid transparent; border-top: 5px solid var(--text);
 }
 .fear-greed-scale { display: flex; justify-content: space-between; color: var(--muted); font-size: 9px; letter-spacing: .4px; }
-.fear-greed-spark { flex: 1; min-height: 40px; width: 100%; }
-.fear-greed-spark rect { fill: var(--gold); opacity: .08; }
-.fear-greed-spark polyline { fill: none; stroke: var(--gold); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+
+/* O gráfico: as faixas ao fundo dizem em que território a linha anda, e a escala à esquerda
+   dá o número. */
+.fear-greed-history { display: flex; flex: 1; min-height: 60px; gap: 4px; }
+.fear-greed-axis-y { position: relative; width: 18px; flex: none; }
+.fear-greed-axis-y span {
+  position: absolute; right: 0; transform: translateY(-50%); color: var(--muted); font-size: 9px;
+}
+.fear-greed-plot { position: relative; flex: 1; min-width: 0; }
+.fear-greed-plot svg { display: block; width: 100%; height: 100%; }
+.fear-greed-plot rect { fill: var(--zone); opacity: .1; }
+.fear-greed-plot line { stroke: var(--line, #1f1f1f); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.fear-greed-plot polyline { fill: none; stroke: var(--text); stroke-width: 1.4; vector-effect: non-scaling-stroke; }
+.fear-greed-dot {
+  position: absolute; right: 0; width: 7px; height: 7px; margin: -3.5px -3.5px 0 0; border-radius: 50%;
+  background: var(--zone); box-shadow: 0 0 0 1px #10100e;
+}
+.fear-greed-axis-x { position: relative; height: 11px; margin-left: 22px; }
+.fear-greed-axis-x span {
+  position: absolute; transform: translateX(-50%); color: var(--muted); font-size: 9px; white-space: nowrap;
+}
+.fear-greed-axis-x span[data-edge]:first-child { transform: none; }
+.fear-greed-axis-x span[data-edge]:last-child { transform: translateX(-100%); }
+
 .fear-greed-back { display: grid; gap: 0; margin: 0; }
-.fear-greed-back div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 3px 0; border-top: 1px solid var(--row-line, #1a1a1a); }
+.fear-greed-back div {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  padding: 3px 0; border-top: 1px solid var(--row-line, #1a1a1a);
+}
 .fear-greed-back dt { color: var(--muted); font-size: 10px; }
 .fear-greed-back dd { display: flex; align-items: baseline; gap: 6px; margin: 0; color: var(--text); font-size: 12px; font-weight: 600; }
 .fear-greed-back small { color: var(--zone); font-size: 9px; font-weight: 500; letter-spacing: .3px; }
