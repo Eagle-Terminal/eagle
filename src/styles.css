@@ -3418,22 +3418,30 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 /* O mapa-múndi das bolsas. A paleta do mapa mora aqui e não no desenho: o canvas lê
    estas variáveis na hora de pintar, então o mapa vira junto com o tema. */
 .world-map {
-  --map-ocean: #0e2b3e;
-  --map-ocean-edge: #040d15;
+  --map-ocean: #0f3047;
+  --map-ocean-edge: #04101a;
   /* Dois cinzas: o da praça parada, que é o meio da régua de cor, e o do país que não
      tem bolsa na lista — este fica mais fundo, para não passar por mercado de lado. */
-  --map-land: #5b6066;
-  --map-quiet: #34383d;
-  --map-border: #0b0d0f;
-  --map-grid: #5f90b4;
+  --map-land: #5e646b;
+  --map-quiet: #313539;
+  --map-border: #0a0c0e;
+  --map-grid: #6ea2c6;
   --map-glow: #4ea8e0;
-  position: relative;
-  display: flex;
-  flex-direction: column;
+  --map-star: #c4d6e6;
+  /* O verde e o vermelho do mapa são mais cheios do que os do texto: área grande pede
+     cor mais funda, senão o mundo inteiro vira pastel. */
+  --map-up: #3ad67e;
+  --map-up-dim: #0f3f28;
+  --map-down: #f2606d;
+  --map-down-dim: #4b161d;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   height: 100%;
   overflow: hidden;
   background: var(--surface-base, #000);
 }
+.world-map[data-aside] { grid-template-columns: minmax(0, 1fr) clamp(118px, 17%, 164px); }
 :root[data-theme='light'] .world-map {
   --map-ocean: #cfe3f0;
   --map-ocean-edge: #a8c6dc;
@@ -3441,12 +3449,18 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
   --map-quiet: #c6cace;
   --map-border: #8d949b;
   --map-grid: #4b7a99;
-  --map-glow: #4ea8e0;
+  --map-star: #7d94a8;
+  --map-up: #148f4c;
+  --map-up-dim: #bfe3cd;
+  --map-down: #c42634;
+  --map-down-dim: #f0cdd1;
 }
+.world-map-plot { position: relative; min-width: 0; min-height: 0; }
 .world-map-canvas {
-  flex: 1;
-  min-height: 0;
+  position: absolute;
+  inset: 0;
   width: 100%;
+  height: 100%;
   /* O arrasto é do globo, não da página. */
   touch-action: none;
   outline: none;
@@ -3485,8 +3499,51 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .world-map-tip dd { margin: 0; color: var(--text); font-variant-numeric: tabular-nums; }
 .world-map-tip [data-tone='up'] { color: var(--market-positive); }
 .world-map-tip [data-tone='down'] { color: var(--market-negative); }
+
+/* A coluna do lado: quem puxou e quem pesou na sessão. Clicar gira o globo até lá. */
+.world-map-side {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  padding: 6px 0;
+  overflow: auto;
+  border-inline-start: 1px solid var(--row-line, #242424);
+}
+.world-map-movers { display: grid; gap: 1px; margin: 0; }
+.world-map-movers dt {
+  padding: 0 8px 3px;
+  color: var(--muted);
+  font-size: 8px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.world-map-movers dd { margin: 0; }
+.world-map-movers button {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 2px 8px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 10px;
+  text-align: start;
+  cursor: pointer;
+}
+.world-map-movers button:hover,
+.world-map-movers button[data-on] { background: var(--surface-hover, #1b1b1b); }
+.world-map-movers button[data-on] span { color: var(--gold); }
+.world-map-movers span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.world-map-movers em { font-style: normal; font-variant-numeric: tabular-nums; }
+.world-map-movers em[data-tone='up'] { color: var(--market-positive); }
+.world-map-movers em[data-tone='down'] { color: var(--market-negative); }
+
 .world-map-foot {
   display: flex;
+  grid-column: 1 / -1;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -3505,5 +3562,5 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
   height: 4px;
   border-radius: 2px;
   text-decoration: none;
-  background: linear-gradient(to right, var(--market-negative), var(--map-land), var(--market-positive));
+  background: linear-gradient(to right, var(--map-down), var(--map-land), var(--map-up));
 }

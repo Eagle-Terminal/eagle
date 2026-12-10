@@ -66,9 +66,10 @@ export const project = (lon: number, lat: number, frame: MapFrame): Projected =>
  * horizonte sai com a borda reta na linha do horizonte — num globo deste tamanho a
  * diferença para o arco certo é menos de um pixel.
  */
-export function projectRing(ring: number[], frame: MapFrame): number[] {
+export function projectRing(ring: number[], frame: MapFrame, stride = 1): number[] {
   const out: number[] = [];
-  for (let i = 0; i < ring.length; i += 2) {
+  const step = Math.max(1, stride) * 2;
+  for (let i = 0; i < ring.length; i += step) {
     const point = project(ring[i], ring[i + 1], frame);
     if (point.front) out.push(point.x, point.y);
   }
@@ -82,21 +83,24 @@ export function projectRing(ring: number[], frame: MapFrame): number[] {
  * passe de 180 — e o país que escapou da moldura é desenhado de novo do outro lado,
  * que é como a Chukotka aparece na ponta esquerda enquanto o corpo fica na direita.
  */
-export function unwrapRing(ring: number[], frame: FlatFrame): number[][] {
+export function unwrapRing(ring: number[], frame: FlatFrame, stride = 1): number[][] {
   const lons: number[] = [];
+  const lats: number[] = [];
+  const step = Math.max(1, stride) * 2;
   let previous = ring[0];
-  for (let i = 0; i < ring.length; i += 2) {
+  for (let i = 0; i < ring.length; i += step) {
     let lon = ring[i];
     while (lon - previous > 180) lon -= 360;
     while (lon - previous < -180) lon += 360;
     lons.push(lon);
+    lats.push(ring[i + 1]);
     previous = lon;
   }
   const pieces: number[][] = [];
   const emit = (shift: number) => {
     const out: number[] = [];
     for (let at = 0; at < lons.length; at += 1) {
-      const point = projectFlat(lons[at] + shift, ring[at * 2 + 1], frame);
+      const point = projectFlat(lons[at] + shift, lats[at], frame);
       out.push(point.x, point.y);
     }
     pieces.push(out);
@@ -107,10 +111,14 @@ export function unwrapRing(ring: number[], frame: FlatFrame): number[][] {
   return pieces;
 }
 
-/** Os pedaços de um anel prontos para virar traço, seja no globo ou no mapa plano. */
-export function shapeRing(ring: number[], frame: MapFrame): number[][] {
-  if (frame.kind === 'flat') return unwrapRing(ring, frame);
-  const points = projectRing(ring, frame);
+/**
+ * Os pedaços de um anel prontos para virar traço, seja no globo ou no mapa plano.
+ * O passo maior que um pula pontos: enquanto o globo está girando, metade da malha já
+ * desenha o mesmo contorno aos olhos e o quadro sai na metade do tempo.
+ */
+export function shapeRing(ring: number[], frame: MapFrame, stride = 1): number[][] {
+  if (frame.kind === 'flat') return unwrapRing(ring, frame, stride);
+  const points = projectRing(ring, frame, stride);
   return points.length >= 6 ? [points] : [];
 }
 

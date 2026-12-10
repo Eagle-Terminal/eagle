@@ -94,3 +94,26 @@ test('o anel do globo sai sem os pontos de trás, e some quando o país todo est
   assert.equal(front.length, 1);
   assert.equal(front[0].length, 8);
 });
+
+test('o passo maior pula pontos sem perder o país', () => {
+  const frame = globeFrame(400, 400, 0, 0);
+  /* Um país redondinho em volta do meridiano zero, com vinte pontos. */
+  const ring = Array.from({ length: 40 }, (_, at) => {
+    const angle = Math.floor(at / 2) / 20 * Math.PI * 2;
+    return at % 2 ? 8 * Math.sin(angle) : 12 * Math.cos(angle);
+  });
+  const full = shapeRing(ring, frame, 1)[0];
+  const half = shapeRing(ring, frame, 2)[0];
+  assert.ok(full.length > half.length);
+  assert.equal(half.length, Math.ceil(full.length / 2 / 2) * 2);
+  /* O desenho rápido começa no mesmo canto do desenho inteiro. */
+  assert.deepEqual(half.slice(0, 2), full.slice(0, 2));
+});
+
+test('o passo maior também vale para o mapa plano, e a volta ao mundo continua partida', () => {
+  const frame = flatFrame(360, 180);
+  const ring = [170, 60, 172, 61, 175, 60, 178, 59, -178, 58, -175, 57, -170, 55, 170, 55];
+  assert.equal(unwrapRing(ring, frame, 1).length, 2);
+  assert.equal(unwrapRing(ring, frame, 2).length, 2);
+  assert.ok(unwrapRing(ring, frame, 2)[0].length < unwrapRing(ring, frame, 1)[0].length);
+});

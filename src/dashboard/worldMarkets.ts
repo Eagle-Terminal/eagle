@@ -14,11 +14,6 @@ export type MarketCountry = {
   code: string;
   name: string;
   region: WorldRegion;
-  /**
-   * Praça que não tem contorno no mapa de 1:110 milhões — Hong Kong e Singapura são
-   * pequenas demais para a escala. Entram como ponto, em longitude e latitude.
-   */
-  at?: [number, number];
   /** O primeiro é o índice de referência: é ele que dá a cor do país. */
   indexes: MarketIndex[];
 };
@@ -64,14 +59,14 @@ export const WORLD_MARKETS: MarketCountry[] = [
     index('NKY', 'Nikkei 225'), index('TPX', 'TOPIX')] },
   { id: 156, code: 'CN', name: 'China', region: 'Asia', indexes: [
     index('SHCOMP', 'Shanghai Composite'), index('CSI300', 'CSI 300'), index('SZCOMP', 'Shenzhen Component')] },
-  { id: 344, code: 'HK', name: 'Hong Kong', region: 'Asia', at: [114.17, 22.32], indexes: [
+  { id: 344, code: 'HK', name: 'Hong Kong', region: 'Asia', indexes: [
     index('HSI', 'Hang Seng'), index('HSCEI', 'Hang Seng China Enterprises')] },
   { id: 158, code: 'TW', name: 'Taiwan', region: 'Asia', indexes: [index('TWSE', 'TAIEX')] },
   { id: 410, code: 'KR', name: 'South Korea', region: 'Asia', indexes: [
     index('KOSPI', 'KOSPI'), index('KOSDAQ', 'KOSDAQ')] },
   { id: 356, code: 'IN', name: 'India', region: 'Asia', indexes: [
     index('NIFTY', 'Nifty 50'), index('SENSEX', 'BSE Sensex')] },
-  { id: 702, code: 'SG', name: 'Singapore', region: 'Asia', at: [103.85, 1.29], indexes: [index('STI', 'Straits Times')] },
+  { id: 702, code: 'SG', name: 'Singapore', region: 'Asia', indexes: [index('STI', 'Straits Times')] },
   { id: 458, code: 'MY', name: 'Malaysia', region: 'Asia', indexes: [index('KLCI', 'FTSE Bursa Malaysia KLCI')] },
   { id: 360, code: 'ID', name: 'Indonesia', region: 'Asia', indexes: [index('JCI', 'IDX Composite')] },
   { id: 764, code: 'TH', name: 'Thailand', region: 'Asia', indexes: [index('SET', 'SET')] },
