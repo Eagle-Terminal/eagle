@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   WORLD_BAND, WORLD_RANGES, defaultWorldMap, marketCountryOf, worldSpread, worldTone,
 } from './worldMarkets.ts';
@@ -6,6 +6,7 @@ import type { CountryQuote, WorldMapSettings, WorldRange } from './worldMarkets.
 import { previewWorldQuotes } from './worldMarketsPreview.ts';
 import { WORLD_SHAPES } from './worldShapes.ts';
 import { flatFrame, globeFrame, project, shapeRing } from './worldProjection.ts';
+import { WatchlistDivider } from './WatchlistDivider.tsx';
 import type { MapFrame } from './worldProjection.ts';
 
 const TAU = Math.PI * 2;
@@ -13,6 +14,8 @@ const TAU = Math.PI * 2;
 const TINY = 7;
 const signed = (value: number) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(2)}%`;
 const toneName = (change: number) => change > 0 ? 'up' : change < 0 ? 'down' : undefined;
+/** Quanto do mapa sobrou para fora da caixa, de cada lado: é até aí que o arrasto vai. */
+const slack = (span: number, box: number) => Math.max(0, (span - box) / 2);
 
 /** A vista e a janela: é o que a pessoa troca, então fica no topo da caixa. */
 export function WorldMapControls({ settings = defaultWorldMap, onSettings }: {
@@ -304,11 +307,14 @@ function centreOf(id: number): [number, number] | undefined {
  * abre a lista de índices da praça. O globo gira no arrasto e segue girando um pouco
  * depois de soltar; o mapa plano é o mesmo desenho esticado, com zoom na roda.
  */
-export function WorldMapBoard({ settings = defaultWorldMap, quotes }: {
+export function WorldMapBoard({ settings = defaultWorldMap, onSettings, quotes }: {
   settings?: WorldMapSettings;
+  onSettings?: (settings: WorldMapSettings) => void;
   /** Sem fonte real ainda: a caixa cai na sessão de demonstração. */
   quotes?: CountryQuote[];
 }) {
+  const listId = useId();
+  const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const painted = useRef<Paint>({ hits: [], dots: [] });
   const turning = useRef<{
@@ -324,6 +330,10 @@ export function WorldMapBoard({ settings = defaultWorldMap, quotes }: {
    */
   const view = useRef({ spin: -40, tilt: 16, zoom: 1, px: 0, py: 0 });
   const [size, setSize] = useState({ width: 0, height: 0 });
+  /* A largura da caixa inteira decide se cabe a coluna do lado. Fosse a da tela do
+     desenho, abrir a coluna estreitaria a tela, que fecharia a coluna, que alargaria
+     a tela: a caixa ficaria piscando sozinha. */
+  const [room, setRoom] = useState(0);
   const [hover, setHover] = useState<{ id: number; x: number; y: number }>();
   const [pinned, setPinned] = useState<number>();
 
@@ -343,6 +353,16 @@ export function WorldMapBoard({ settings = defaultWorldMap, quotes }: {
       const height = Math.round(element.clientHeight);
       return current.width === width && current.height === height ? current : { width, height };
     });
+    read();
+    const watch = new ResizeObserver(read);
+    watch.observe(element);
+    return () => watch.disconnect();
+  }, []);
+
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (!element) return;
+    const read = () => setRoom(Math.round(element.clientWidth));
     read();
     const watch = new ResizeObserver(read);
     watch.observe(element);
@@ -453,11 +473,12 @@ export function WorldMapBoard({ settings = defaultWorldMap, quotes }: {
   const country = marked ? marketCountryOf(marked) : undefined;
   const quote = marked ? byId.get(marked) : undefined;
   const band = WORLD_BAND[settings.range];
-  /* A lista do lado só entra quando sobra largura: em caixa estreita ela comeria o mapa. */
-  const aside = size.width > 430 && size.width > size.height * 1.15;
+  /* A coluna do lado só cabe quando sobra largura: em caixa estreita ela comeria o mapa. */
+  const fits = room > 560;
+  const open = fits && settings.aside !== false;
   const movers = [ranked.slice(0, 5), ranked.slice(-5).reverse()];
 
-  return <div className="world-map" data-aside={aside || undefined}>
+  return <div className="world-map" ref={box} data-room={fits || undefined} data-aside={open || undefined}>
     <div className="world-map-plot">
       <canvas ref={canvas} className="world-map-canvas"
         data-turn={settings.view === 'globe' || undefined} tabIndex={0} role="img"
@@ -481,20 +502,23 @@ export function WorldMapBoard({ settings = defaultWorldMap, quotes }: {
           const dy = event.clientY - turn.y;
           const camera = view.current;
           if (settings.view === 'globe') {
-            const spin = turn.spin + dx * 0.4;
+            /* O globo vai para onde a mão vai: arrastar para a direita traz o que está
+               à esquerda, e para isso a longitude do meio tem de diminuir. */
+            const spin = turn.spin - dx * 0.4;
             const tilt = Math.max(-80, Math.min(80, turn.tilt + dy * 0.3));
             /* A velocidade do último empurrão é o que vai virar inércia ao soltar. */
             turn.vx = spin - camera.spin;
             turn.vy = tilt - camera.tilt;
             camera.spin = spin;
             camera.tilt = tilt;
-          } else if (camera.zoom > 1) {
+          } else {
             const base = flatFrame(size.width, size.height);
-            /* Arrastar não pode jogar o mapa para fora da caixa. */
-            const room = (span: number) => span * (camera.zoom - 1) / 2;
-            camera.px = Math.max(-room(base.w), Math.min(room(base.w), turn.px + dx));
-            camera.py = Math.max(-room(base.h), Math.min(room(base.h), turn.py + dy));
-          } else return;
+            /* Arrastar alcança o que ficou cortado, e para no fim do mapa. */
+            camera.px = Math.max(-slack(base.w * camera.zoom, size.width),
+              Math.min(slack(base.w * camera.zoom, size.width), turn.px + dx));
+            camera.py = Math.max(-slack(base.h * camera.zoom, size.height),
+              Math.min(slack(base.h * camera.zoom, size.height), turn.py + dy));
+          }
           if (Math.abs(dx) + Math.abs(dy) > 2 && hover) setHover(undefined);
           schedule(2);
         }}
@@ -530,10 +554,11 @@ export function WorldMapBoard({ settings = defaultWorldMap, quotes }: {
           const down = event.clientY - rect.top;
           const partX = (at - current.x) / current.w;
           const partY = (down - current.y) / current.h;
-          const room = (span: number) => span * (next - 1) / 2;
-          camera.px = Math.max(-room(base.w), Math.min(room(base.w),
+          const slackX = slack(base.w * next, size.width);
+          const slackY = slack(base.h * next, size.height);
+          camera.px = Math.max(-slackX, Math.min(slackX,
             at - partX * base.w * next - base.x + base.w * (next - 1) / 2));
-          camera.py = Math.max(-room(base.h), Math.min(room(base.h),
+          camera.py = Math.max(-slackY, Math.min(slackY,
             down - partY * base.h * next - base.y + base.h * (next - 1) / 2));
           camera.zoom = next;
           schedule();
@@ -565,7 +590,13 @@ export function WorldMapBoard({ settings = defaultWorldMap, quotes }: {
         </dl>
       </div>}
     </div>
-    {aside && <div className="world-map-side">
+    {fits && <WatchlistDivider sidebarId={listId} collapsed={!open}
+      label="Map and movers divider" name="movers list"
+      onToggle={() => {
+        setPinned(undefined);
+        onSettings?.({ ...settings, aside: settings.aside === false });
+      }} onCancelResize={() => {}} />}
+    {open && <div className="world-map-side" id={listId}>
       {movers.map((group, at) => <dl key={at} className="world-map-movers">
         <dt>{at ? 'Laggards' : 'Leaders'}</dt>
         {group.map(item => {

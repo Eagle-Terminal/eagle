@@ -26,9 +26,15 @@ export function globeFrame(width: number, height: number, spin: number, tilt: nu
   return { kind: 'globe', cx: width / 2, cy: height / 2, r, spin, tilt };
 }
 
-/** O retângulo de duas por uma que cabe na caixa, centrado. */
+/**
+ * O retângulo de duas por uma que cobre a caixa, centrado. Cobre, não cabe: o mapa
+ * nunca deixa faixa preta em cima e embaixo. O que sobra de um lado sai da moldura e
+ * fica cortado — em caixa larga some o gelo dos polos, em caixa alta some um pedaço do
+ * Pacífico, e os dois são o que menos faz falta num mapa de bolsa. O arrasto alcança
+ * o que ficou de fora.
+ */
 export function flatFrame(width: number, height: number): FlatFrame {
-  const w = Math.min(width, height * 2);
+  const w = Math.max(width, height * 2);
   const h = w / 2;
   return { kind: 'flat', x: (width - w) / 2, y: (height - h) / 2, w, h };
 }

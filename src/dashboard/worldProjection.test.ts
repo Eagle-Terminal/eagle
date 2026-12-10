@@ -19,13 +19,24 @@ test('o mapa plano põe o meridiano zero no meio e o polo no topo', () => {
   perto(projectFlat(180, -90, frame).y, 400);
 });
 
-test('o mapa plano guarda a proporção de dois por um na caixa que vier', () => {
+test('o mapa plano cobre a caixa inteira, sem faixa preta sobrando', () => {
+  /* Caixa larga: a largura manda e o que sobra de altura sai cortado nos polos. */
   const wide = flatFrame(1000, 300);
-  assert.deepEqual([wide.w, wide.h], [600, 300]);
-  perto(wide.x, 200);
+  assert.deepEqual([wide.w, wide.h], [1000, 500]);
+  perto(wide.x, 0);
+  perto(wide.y, -100);
+  /* Caixa alta: a altura manda e o corte vai para o Pacífico, nas duas pontas. */
   const tall = flatFrame(400, 600);
-  assert.deepEqual([tall.w, tall.h], [400, 200]);
-  perto(tall.y, 200);
+  assert.deepEqual([tall.w, tall.h], [1200, 600]);
+  perto(tall.x, -400);
+  perto(tall.y, 0);
+  /* Em qualquer caixa, nunca sobra borda: a moldura começa antes e termina depois. */
+  for (const [width, height] of [[800, 400], [973, 475], [300, 700], [120, 60]]) {
+    const frame = flatFrame(width, height);
+    assert.ok(frame.x <= 0 && frame.y <= 0, `${width}x${height} deixou canto vazio`);
+    assert.ok(frame.x + frame.w >= width && frame.y + frame.h >= height,
+      `${width}x${height} não chegou ao fim da caixa`);
+  }
 });
 
 test('o globo põe no centro a longitude que está girada para nós', () => {

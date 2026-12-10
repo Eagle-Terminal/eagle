@@ -132,12 +132,15 @@ export const worldLeaders = (quotes: CountryQuote[], count: number) =>
 export type WorldMapSettings = {
   view: 'globe' | 'flat';
   range: WorldRange;
+  /** A coluna de maiores altas e baixas, que a divisória fecha e abre. */
+  aside?: boolean;
 };
 
 export const defaultWorldMap: WorldMapSettings = { view: 'globe', range: '1D' };
 
 export function validWorldMap(value: unknown): value is WorldMapSettings {
   if (!value || typeof value !== 'object') return false;
-  const { view, range } = value as WorldMapSettings;
-  return (view === 'globe' || view === 'flat') && WORLD_RANGES.includes(range);
+  const { view, range, aside } = value as WorldMapSettings;
+  return (view === 'globe' || view === 'flat') && WORLD_RANGES.includes(range)
+    && (aside === undefined || typeof aside === 'boolean');
 }

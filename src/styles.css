@@ -3434,14 +3434,19 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
   --map-up-dim: #0f3f28;
   --map-down: #f2606d;
   --map-down-dim: #4b161d;
+  --map-side: 0px;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
-  grid-template-columns: minmax(0, 1fr);
+  /* Três colunas: mapa, divisória e lista. Fechada, a lista fica com largura zero e a
+     divisória continua ali, que é o que a reabre. */
+  grid-template-columns: minmax(0, 1fr) 0 var(--map-side);
   height: 100%;
   overflow: hidden;
   background: var(--surface-base, #000);
 }
-.world-map[data-aside] { grid-template-columns: minmax(0, 1fr) clamp(118px, 17%, 164px); }
+.world-map[data-room] { grid-template-columns: minmax(0, 1fr) 9px var(--map-side); }
+.world-map[data-aside] { --map-side: clamp(118px, 17%, 164px); }
+.world-map > .market-watch-divider { grid-column: 2; grid-row: 1; }
 :root[data-theme='light'] .world-map {
   --map-ocean: #cfe3f0;
   --map-ocean-edge: #a8c6dc;
@@ -3508,7 +3513,6 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
   min-height: 0;
   padding: 6px 0;
   overflow: auto;
-  border-inline-start: 1px solid var(--row-line, #242424);
 }
 .world-map-movers { display: grid; gap: 1px; margin: 0; }
 .world-map-movers dt {

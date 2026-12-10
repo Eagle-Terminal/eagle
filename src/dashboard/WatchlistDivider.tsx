@@ -1,17 +1,25 @@
 import { useRef } from 'react';
 
-export function WatchlistDivider({ sidebarId, collapsed, onToggle, right, resize, onCancelResize }: {
+export function WatchlistDivider({
+  sidebarId, collapsed, onToggle, right, resize, onCancelResize,
+  label = 'Folders and Watchlist divider', name = 'Watchlist sidebar',
+}: {
   sidebarId: string;
   collapsed: boolean;
   onToggle: () => void;
   right?: boolean;
   resize?: (delta: number, final: boolean) => void;
   onCancelResize: () => void;
+  /** Como a divisória se chama para quem lê a tela, quando não é a da watchlist. */
+  label?: string;
+  /** O que ela abre e fecha, para o rótulo que aparece ao parar o ponteiro. */
+  name?: string;
 }) {
   const press = useRef<{ x: number; y: number; moved: boolean } | null>(null);
 
-  return <button type="button" className="market-watch-divider" aria-label="Folders and Watchlist divider"
-    data-resizable={Boolean(resize) || undefined} aria-controls={sidebarId} aria-expanded={!collapsed} title={collapsed ? 'Open Watchlist sidebar' : 'Close Watchlist sidebar'}
+  return <button type="button" className="market-watch-divider" aria-label={label}
+    data-resizable={Boolean(resize) || undefined} aria-controls={sidebarId} aria-expanded={!collapsed}
+    title={`${collapsed ? 'Open' : 'Close'} ${name}`}
     onPointerDown={event => {
       if (event.button !== 0) return;
       if (resize) event.currentTarget.setPointerCapture?.(event.pointerId);

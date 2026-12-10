@@ -70,6 +70,8 @@ test('o ajuste salvo só entra se for vista e janela que existem', () => {
   assert.equal(validWorldMap({ view: 'cube', range: '1D' }), false);
   assert.equal(validWorldMap({ view: 'globe', range: '5Y' }), false);
   assert.equal(validWorldMap({ view: 'globe' }), false);
+  assert.equal(validWorldMap({ view: 'globe', range: '1D', aside: false }), true, 'a coluna fechada');
+  assert.equal(validWorldMap({ view: 'globe', range: '1D', aside: 'no' }), false);
   assert.equal(validWorldMap(undefined), false);
 });
 

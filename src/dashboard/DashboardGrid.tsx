@@ -525,7 +525,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : panel.kind === 'on-chain-cvd' ? <OnChainCvd settings={panel.cvd} flow={market.dexFlow?.[panel.cvd?.token ?? 'WETH']} />
                 : panel.kind === 'dex-rvol' ? <DexRelativeVolume settings={panel.rvol} flow={market.dexFlow?.[panel.rvol?.token ?? 'WETH']} />
                 : panel.kind === 'market-status' ? <MarketStatusBoard settings={panel.marketStatus} />
-                : panel.kind === 'world-map' ? <WorldMapBoard settings={panel.worldMap} />
+                : panel.kind === 'world-map' ? <WorldMapBoard settings={panel.worldMap} onSettings={setWorldMap} />
                 : panel.kind === 'large-transfers' ? <LargeTransfers settings={panel.transfers}
                   transfers={market.largeTransfers?.[panel.transfers?.token ?? 'WETH']?.[panel.transfers?.tier ?? '100K']} />
                 : panel.kind === 'dex-depth' ? <LiquidityDepth settings={panel.depth}
