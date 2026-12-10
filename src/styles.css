@@ -3005,6 +3005,15 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 }
 .news-tags button { cursor: pointer; }
 .news-tags button:hover { border-color: var(--gold); color: var(--gold); }
+/* O mural de macro: a hora com segundos, uma barra à esquerda para o tamanho do baque e
+   a região antes da prateleira. A notícia de empresa fica como estava. */
+.news[data-feed='macro'] .news-item { grid-template-columns: 52px minmax(0, 1fr); padding-inline-start: 6px; }
+.news-item[data-impact] { border-inline-start: 2px solid transparent; }
+.news-item[data-impact='medium'] { border-inline-start-color: var(--control-line, #303030); }
+.news-item[data-impact='high'] { border-inline-start-color: var(--gold); }
+.news-item[data-impact='high'] p { color: var(--text-strong, #fff); }
+.news-item[data-impact] p { letter-spacing: .2px; }
+.news-tags b { color: var(--text-strong, #fff); font-weight: 600; letter-spacing: .5px; }
 .news-empty { margin: 0; padding: 10px; color: var(--muted); font-size: 11px; }
 
 /* My Indexes: a cesta que o usuário montou vira uma linha só, com o comparativo atrás,

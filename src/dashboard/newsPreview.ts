@@ -3,7 +3,7 @@
  * a partir dos papéis que estão em cena, para a watchlist escolhida sempre ter o que ler,
  * e a fonte é sempre genérica — nenhuma agência de verdade assina o que não escreveu.
  */
-import type { NewsItem } from './news.ts';
+import type { NewsImpact, NewsItem } from './news.ts';
 
 /** Quando a pessoa pede o mercado todo e não tem watchlist nenhuma. */
 export const NEWS_UNIVERSE = [
@@ -11,25 +11,44 @@ export const NEWS_UNIVERSE = [
   'JPM', 'XOM', 'UNH', 'LLY', 'V', 'COST', 'WMT', 'HD', 'AMD', 'NFLX',
 ];
 
-const MACRO = [
-  { title: 'CPI comes in a tenth below consensus', topic: 'Inflation', source: 'Release' },
-  { title: 'Core goods keep deflating, services sticky', topic: 'Inflation', source: 'Desk note' },
-  { title: 'Ten-year yield backs up 8bp after the auction', topic: 'Rates', source: 'Wire' },
-  { title: 'Two-year leads the curve steeper for a third day', topic: 'Rates', source: 'Desk note' },
-  { title: 'Payrolls beat, unemployment rate holds', topic: 'Jobs', source: 'Release' },
-  { title: 'Jobless claims at the lowest in two months', topic: 'Jobs', source: 'Release' },
-  { title: 'ISM services slips back under 50', topic: 'Growth', source: 'Release' },
-  { title: 'Regional surveys point to softer capex plans', topic: 'Growth', source: 'Desk note' },
-  { title: 'Minutes read as one more cut this year', topic: 'Policy', source: 'Filing' },
-  { title: 'Two governors push back on an early move', topic: 'Policy', source: 'Wire' },
-  { title: 'Crude gives back the week on supply talk', topic: 'Energy', source: 'Wire' },
-  { title: 'Natural gas jumps on the cold forecast', topic: 'Energy', source: 'Wire' },
-  { title: 'Dollar holds the range into the meeting', topic: 'FX', source: 'Desk note' },
-  { title: 'Gold near the high as real yields slip', topic: 'Metals', source: 'Wire' },
-  { title: 'Credit spreads tighten to the cycle lows', topic: 'Credit', source: 'Desk note' },
-  { title: 'China PMI returns to expansion', topic: 'Global', source: 'Release' },
-  { title: 'Breadth narrows while the index holds', topic: 'Market', source: 'Desk note' },
-  { title: 'Reserves slide, repo stays calm', topic: 'Liquidity', source: 'Desk note' },
+/* O mural de macro: manchete curta, como sai na agência. Nada de empresa aqui — dado,
+   banco central, juro, commodity, câmbio e geopolítica. Só a prateleira Markets fala de
+   papel, e é por isso que ela leva os nomes em cena junto. */
+const MACRO: {
+  title: string; group: string; region: string; impact: NewsImpact; source: string; topic: string;
+}[] = [
+  { title: 'US CPI M/M 0.3% VS 0.2% EXPECTED', group: 'data', region: 'US', impact: 'high', source: 'Release', topic: 'CPI' },
+  { title: 'US CORE CPI Y/Y 2.9% VS 3.0% EXPECTED', group: 'data', region: 'US', impact: 'high', source: 'Release', topic: 'CPI' },
+  { title: 'US NONFARM PAYROLLS 189K VS 170K EXPECTED', group: 'data', region: 'US', impact: 'high', source: 'Release', topic: 'Payrolls' },
+  { title: 'US UNEMPLOYMENT RATE 4.2%, UNCHANGED', group: 'data', region: 'US', impact: 'medium', source: 'Release', topic: 'Payrolls' },
+  { title: 'US INITIAL JOBLESS CLAIMS 214K VS 225K EXPECTED', group: 'data', region: 'US', impact: 'medium', source: 'Release', topic: 'Claims' },
+  { title: 'US ISM SERVICES 49.6 VS 51.2 EXPECTED', group: 'data', region: 'US', impact: 'high', source: 'Release', topic: 'ISM' },
+  { title: 'US RETAIL SALES M/M 0.1%, CONTROL GROUP 0.4%', group: 'data', region: 'US', impact: 'medium', source: 'Release', topic: 'Retail' },
+  { title: 'EURO ZONE FLASH COMPOSITE PMI 51.4 VS 50.9 EXPECTED', group: 'data', region: 'EU', impact: 'medium', source: 'Release', topic: 'PMI' },
+  { title: 'UK GDP M/M 0.0% VS 0.1% EXPECTED', group: 'data', region: 'UK', impact: 'medium', source: 'Release', topic: 'GDP' },
+  { title: 'CHINA CAIXIN SERVICES PMI 52.3 VS 51.6 EXPECTED', group: 'data', region: 'CN', impact: 'medium', source: 'Release', topic: 'PMI' },
+  { title: "FED'S WILLIAMS: POLICY IS WELL POSITIONED FOR BOTH RISKS", group: 'central-banks', region: 'US', impact: 'medium', source: 'Speech', topic: 'Fed' },
+  { title: 'FED MINUTES: MOST SAW ROOM FOR ONE MORE CUT THIS YEAR', group: 'central-banks', region: 'US', impact: 'high', source: 'Minutes', topic: 'Fed' },
+  { title: 'TWO FED GOVERNORS PUSH BACK ON AN EARLY MOVE', group: 'central-banks', region: 'US', impact: 'medium', source: 'Wire', topic: 'Fed' },
+  { title: 'ECB SOURCES: DECEMBER MOVE NOT A DONE DEAL', group: 'central-banks', region: 'EU', impact: 'high', source: 'Sources', topic: 'ECB' },
+  { title: 'BOJ TO WATCH WAGE TALKS BEFORE THE NEXT STEP - REPORT', group: 'central-banks', region: 'JP', impact: 'medium', source: 'Report', topic: 'BOJ' },
+  { title: 'US 10-YEAR YIELD UP 8 BPS TO 4.21% AFTER THE AUCTION', group: 'rates', region: 'US', impact: 'medium', source: 'Wire', topic: 'Yields' },
+  { title: 'US 30-YEAR AUCTION TAILS 1.2 BPS, BID-TO-COVER 2.31', group: 'rates', region: 'US', impact: 'medium', source: 'Release', topic: 'Auction' },
+  { title: '2S10S STEEPENS TO +38 BPS, WIDEST SINCE AUGUST', group: 'rates', region: 'US', impact: 'low', source: 'Desk note', topic: 'Curve' },
+  { title: 'BUND YIELD SLIPS 4 BPS AS PERIPHERY SPREADS HOLD', group: 'rates', region: 'EU', impact: 'low', source: 'Desk note', topic: 'Yields' },
+  { title: 'WTI CRUDE DOWN 2.1% ON SUPPLY TALK', group: 'commodities', region: 'Global', impact: 'medium', source: 'Wire', topic: 'Crude' },
+  { title: 'OPEC+ DELEGATE: NO CHANGE TO THE OUTPUT PLAN THIS MEETING', group: 'commodities', region: 'Global', impact: 'high', source: 'Sources', topic: 'OPEC' },
+  { title: 'EIA CRUDE INVENTORIES -3.1M VS -1.4M EXPECTED', group: 'commodities', region: 'US', impact: 'medium', source: 'Release', topic: 'Inventories' },
+  { title: 'GOLD HOLDS NEAR THE RECORD AS REAL YIELDS SLIP', group: 'commodities', region: 'Global', impact: 'low', source: 'Wire', topic: 'Gold' },
+  { title: 'NATURAL GAS JUMPS 4% ON THE COLD FORECAST', group: 'commodities', region: 'US', impact: 'low', source: 'Wire', topic: 'Gas' },
+  { title: 'DOLLAR INDEX HOLDS 104 AHEAD OF THE MEETING', group: 'fx', region: 'Global', impact: 'low', source: 'Desk note', topic: 'DXY' },
+  { title: 'USD/JPY BACK ABOVE 152, INTERVENTION TALK PICKS UP', group: 'fx', region: 'JP', impact: 'medium', source: 'Wire', topic: 'JPY' },
+  { title: 'EUR/USD AT THE SESSION HIGH AFTER THE PMI BEAT', group: 'fx', region: 'EU', impact: 'low', source: 'Wire', topic: 'EUR' },
+  { title: 'TARIFF HEADLINE RISK RETURNS AS TALKS STALL - REPORT', group: 'geopolitics', region: 'Global', impact: 'high', source: 'Report', topic: 'Trade' },
+  { title: 'SHIPPING RATES JUMP ON ROUTE DIVERSIONS', group: 'geopolitics', region: 'Global', impact: 'medium', source: 'Wire', topic: 'Shipping' },
+  { title: 'BREADTH NARROWS: 42% OF THE INDEX ABOVE THE 50-DAY', group: 'markets', region: 'US', impact: 'low', source: 'Desk note', topic: 'Breadth' },
+  { title: 'CREDIT SPREADS TIGHTEN TO THE LOWS OF THE CYCLE', group: 'markets', region: 'Global', impact: 'low', source: 'Desk note', topic: 'Credit' },
+  { title: 'FLOWS: EQUITY FUNDS SEE A SECOND WEEK OF INFLOWS', group: 'markets', region: 'Global', impact: 'low', source: 'Report', topic: 'Flows' },
 ];
 
 const COMPANY = [
@@ -60,20 +79,22 @@ export function previewNews(symbols: string[] = [], now: Date = new Date()): New
   /* Cada pilha tem o seu relógio: as duas começam agora e vão andando para trás. */
   const clock = () => {
     let minutes = 6;
-    return (position: number) => {
+    return (position: number, seconds = 0) => {
       minutes += 18 + (position * 37) % 190;
-      return new Date(now.getTime() - minutes * 60000).toISOString();
+      return new Date(now.getTime() - minutes * 60000 - (seconds % 60) * 1000).toISOString();
     };
   };
   const macroAt = clock();
   const companyAt = clock();
   MACRO.forEach((story, position) => {
     const seed = hash(story.title);
-    const tagged = [0, 1, 2].slice(0, 1 + seed % 3)
-      .map(slot => universe[(seed + slot * 7) % universe.length]);
+    /* Só a prateleira Markets fala de papel; o resto do mural não tem empresa nenhuma. */
+    const tagged = story.group === 'markets'
+      ? [...new Set([0, 1].map(slot => universe[(seed + slot * 7) % universe.length]))] : [];
     items.push({
-      id: `macro-${position}`, at: macroAt(position), feed: 'macro', topic: story.topic,
-      title: story.title, source: story.source, symbols: [...new Set(tagged)],
+      id: `macro-${position}`, at: macroAt(position, seed), feed: 'macro', title: story.title,
+      source: story.source, symbols: tagged, group: story.group, region: story.region,
+      impact: story.impact, topic: story.topic,
     });
   });
   universe.filter(symbol => !FUNDS.has(symbol)).slice(0, MAX_COMPANY_NAMES).forEach((symbol, position) => {

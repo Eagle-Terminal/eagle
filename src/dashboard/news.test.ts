@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { MAX_NEWS, defaultNews, newsAge, newsDays, newsFor, validNews, validNewsItems } from './news.ts';
+import {
+  MAX_NEWS, NEWS_GROUPS, defaultNews, newsAge, newsDays, newsFor, newsGroupName, validNews, validNewsItems,
+} from './news.ts';
 import type { NewsItem } from './news.ts';
 import { NEWS_UNIVERSE, previewNews } from './newsPreview.ts';
 
@@ -25,11 +27,11 @@ describe('news', () => {
       manchete({ id: 'petroleo', symbols: ['XOM'] }),
       manchete({ id: 'empresa', feed: 'companies', symbols: ['xom'] }),
     ];
-    assert.deepEqual(newsFor(items, 'macro', ['SPY']).map(item => item.id), ['juros']);
-    assert.deepEqual(newsFor(items, 'macro', ['XOM']).map(item => item.id), ['petroleo']);
-    assert.deepEqual(newsFor(items, 'companies', ['XOM']).map(item => item.id), ['empresa'],
+    assert.deepEqual(newsFor(items, 'macro', { symbols: ['SPY'] }).map(item => item.id), ['juros']);
+    assert.deepEqual(newsFor(items, 'macro', { symbols: ['XOM'] }).map(item => item.id), ['petroleo']);
+    assert.deepEqual(newsFor(items, 'companies', { symbols: ['XOM'] }).map(item => item.id), ['empresa'],
       'o papel da notícia pode vir em minúscula');
-    assert.deepEqual(newsFor(items, 'macro', ['NVDA']), [], 'watchlist sem notícia fica vazia');
+    assert.deepEqual(newsFor(items, 'macro', { symbols: ['NVDA'] }), [], 'watchlist sem notícia fica vazia');
   });
 
   it('a mais nova em cima', () => {
@@ -67,15 +69,28 @@ describe('news', () => {
     const items = previewNews(['NRTX', 'ORBX'], agora);
     assert.ok(validNewsItems(items), 'o feed de demonstração passa pela validação do de verdade');
     assert.ok(items.length <= MAX_NEWS);
-    const macro = newsFor(items, 'macro', ['NRTX', 'ORBX']);
-    const empresas = newsFor(items, 'companies', ['NRTX', 'ORBX']);
-    assert.ok(macro.length >= 10, 'macro cheio para a watchlist escolhida');
+    const macro = newsFor(items, 'macro');
+    const empresas = newsFor(items, 'companies', { symbols: ['NRTX', 'ORBX'] });
+    assert.ok(macro.length >= 20, 'o mural vem cheio');
     assert.ok(empresas.length >= 4, 'cada papel da watchlist rende manchete');
     assert.ok(empresas.every(item => item.title.includes('NRTX') || item.title.includes('ORBX')));
     assert.ok(items.every(item => Date.parse(item.at) < agora.getTime()), 'nada do futuro');
     assert.deepEqual(previewNews(['NRTX', 'ORBX'], agora), items, 'as mesmas manchetes a cada desenho');
-    assert.ok(previewNews([], agora).some(item => item.symbols.includes(NEWS_UNIVERSE[0])),
-      'sem watchlist, o universo padrão');
+    assert.ok(previewNews([], agora).some(item => item.feed === 'companies'
+      && item.symbols.some(symbol => NEWS_UNIVERSE.includes(symbol))), 'sem watchlist, o universo padrão');
+  });
+
+  it('o mural de macro não fala de empresa, e se filtra por prateleira', () => {
+    const mural = newsFor(previewNews(['NRTX', 'ORBX'], agora), 'macro');
+    const semPapel = mural.filter(item => item.group !== 'markets');
+    assert.ok(semPapel.length > 15, 'quase todo o mural é só macro');
+    assert.ok(semPapel.every(item => !item.symbols.length), 'dado e banco central não carregam ticker');
+    assert.ok(mural.every(item => NEWS_GROUPS.some(group => group.id === item.group)), 'toda manchete tem prateleira');
+    assert.ok(mural.every(item => item.region && item.impact), 'e tem de onde veio e o tamanho do baque');
+    const bancos = newsFor(previewNews([], agora), 'macro', { group: 'central-banks' });
+    assert.ok(bancos.length >= 3);
+    assert.ok(bancos.every(item => item.group === 'central-banks'));
+    assert.equal(newsGroupName('central-banks'), 'Central banks');
   });
 
   it('fundo e índice não ganham manchete de empresa', () => {
@@ -87,9 +102,10 @@ describe('news', () => {
 
   it('recusa ajuste estragado', () => {
     assert.ok(validNews(defaultNews));
-    assert.ok(validNews({ feed: 'companies', scope: 'list-7' }));
-    assert.ok(!validNews({ feed: 'cripto', scope: 'all' }));
-    assert.ok(!validNews({ feed: 'macro', scope: '' }));
+    assert.ok(validNews({ feed: 'companies', scope: 'list-7', group: 'rates' }));
+    assert.ok(!validNews({ feed: 'cripto', scope: 'all', group: 'all' }));
+    assert.ok(!validNews({ feed: 'macro', scope: '', group: 'all' }));
+    assert.ok(!validNews({ feed: 'macro', scope: 'all' }), 'sem a prateleira do mural não vale');
     assert.ok(!validNewsItems([manchete({ at: 'ontem' })]));
     assert.ok(!validNewsItems([manchete({}), manchete({})]), 'duas manchetes com o mesmo id');
   });
