@@ -52,10 +52,12 @@ import { DexFlow, DexFlowControls } from './DexFlow.tsx';
 import { DexRelativeVolume } from './DexRelativeVolume.tsx';
 import { News, NewsControls } from './News.tsx';
 import { OnChainCvd } from './OnChainCvd.tsx';
+import { WhaleFlow, WhaleFlowControls } from './WhaleFlow.tsx';
 import { CustomIndexMarker, CustomIndexPanel, CustomIndexSettings } from './CustomIndexPanel.tsx';
 import type { CustomIndex } from './customIndex.ts';
 import type { GrotectionSettings } from './grotection.ts';
 import type { DexFlowSettings } from './dexFlow.ts';
+import type { WhaleSettings } from './whaleFlow.ts';
 import type { NewsSettings } from './news.ts';
 import { CreditQuadrants } from './CreditQuadrants.tsx';
 import { EconomicQuadrants } from './EconomicQuadrants.tsx';
@@ -340,6 +342,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             save(panels.map(item => item.id === panel.id ? { ...item, cvd } : item));
           const setRvol = (rvol: DexFlowSettings) =>
             save(panels.map(item => item.id === panel.id ? { ...item, rvol } : item));
+          const setWhale = (whale: WhaleSettings) =>
+            save(panels.map(item => item.id === panel.id ? { ...item, whale } : item));
           const setCustomIndexId = (customIndexId: string) =>
             save(panels.map(item => item.id === panel.id ? { ...item, customIndexId } : item));
           const setCustomIndexes = (customIndexes: CustomIndex[]) =>
@@ -427,6 +431,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                   ? <DexFlowControls settings={panel.cvd} onSettings={setCvd} />
                 : panel.kind === 'dex-rvol'
                   ? <DexFlowControls settings={panel.rvol} onSettings={setRvol} />
+                : panel.kind === 'whale-volume'
+                  ? <WhaleFlowControls settings={panel.whale} onSettings={setWhale} />
                 : panel.kind === 'custom-index'
                   ? <CustomIndexMarker indexes={market.customIndexes} selected={panel.customIndexId} />
                 : panel.kind === 'investment-clock' || panel.kind === 'credit-cycle'
@@ -492,6 +498,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : panel.kind === 'dex-volume' ? <DexFlow settings={panel.dexFlow} flow={market.dexFlow?.[panel.dexFlow?.token ?? 'WETH']} />
                 : panel.kind === 'on-chain-cvd' ? <OnChainCvd settings={panel.cvd} flow={market.dexFlow?.[panel.cvd?.token ?? 'WETH']} />
                 : panel.kind === 'dex-rvol' ? <DexRelativeVolume settings={panel.rvol} flow={market.dexFlow?.[panel.rvol?.token ?? 'WETH']} />
+                : panel.kind === 'whale-volume' ? <WhaleFlow settings={panel.whale}
+                  flow={market.whaleFlow?.[panel.whale?.token ?? 'WETH']?.[panel.whale?.tier ?? '100K']} />
                 : seasonality ? <Seasonality settings={seasonality} />
                 : panel.kind === 'cot-positioning' ? <CotPositioning market={cotMarket} preview={market.cotMarkets === undefined} />
                 : panel.kind === 'market-brief' ? <MarketBrief snapshot={market.marketBrief} />

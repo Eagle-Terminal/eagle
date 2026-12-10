@@ -3093,6 +3093,12 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .cvd-state[data-rvol='busy'] { color: var(--gold); border-color: var(--gold); }
 .cvd-state[data-rvol='spike'] { color: var(--text-strong, #fff); border-color: var(--text-strong, #fff); }
 
+/* Whale Buy/Sell Volume: as barras da baleia por cima do contorno do giro de todo
+   mundo, para a proporção aparecer sem precisar de outro número. */
+.whale-flow [data-series='crowd'] { --series-color: var(--control-line, #303030); }
+.whale-flow .whale-crowd rect { fill: var(--control-line, #303030); fill-opacity: .55; }
+.whale-flow .own-index-tag { white-space: nowrap; }
+
 /* My Indexes: a cesta que o usuário montou vira uma linha só, com o comparativo atrás,
    os dois rebaseados no mesmo dia e na mesma escala. Mesmo desenho das outras caixas de
    gráfico: preto, grade fina, legenda com a cor de cada linha, crosshair com a leitura
