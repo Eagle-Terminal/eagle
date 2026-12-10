@@ -2895,7 +2895,7 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 /* Settings: o universo em cima, e embaixo as linhas da tabela, uma caixa cada, na ordem em
    que aparecem. Cada linha é um indicador com os números dele e o nome que o usuário deu. */
 .panel-settings:has(.grot-settings) { width: 374px; }
-.grot-settings { display: grid; gap: 6px; }
+.grot-settings { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .grot-settings > strong { color: var(--gold); }
 .grot-settings > strong:not(:first-child) { margin-top: 4px; }
 .grot-settings select, .grot-settings input[type='text'], .grot-settings input[type='number'], .grot-settings input:not([type]) {
@@ -2904,9 +2904,65 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 }
 .grot-settings-check { display: flex; align-items: center; gap: 6px; color: var(--muted); }
 .grot-settings-check input { margin: 0; accent-color: var(--gold); }
-.grot-settings-fields { display: flex; align-items: center; gap: 6px; }
+.grot-settings-fields { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .grot-settings-fields button.market-compact-button { width: auto; padding: 0 6px; }
 .grot-settings-fields > select { flex: 1; min-width: 0; }
 .grot-settings-fields label { display: flex; align-items: center; gap: 4px; color: var(--muted); white-space: nowrap; }
 .grot-settings-fields input[type='number'] { width: 48px; }
 .grot-settings > button.market-compact-button { justify-self: start; width: auto; padding: 0 8px; }
+
+/* My Indexes: a cesta que o usuário montou vira uma linha só, com o comparativo atrás,
+   os dois rebaseados no mesmo dia e na mesma escala — a escala fica à direita. */
+.own-index { display: flex; flex-direction: column; height: 100%; min-height: 0; padding: 6px 8px 4px; gap: 6px; }
+.own-index header { display: flex; gap: 16px; flex: none; }
+.own-index-value { display: grid; grid-template-columns: auto auto; gap: 0 8px; align-items: baseline; }
+.own-index-value small { grid-column: 1 / -1; color: var(--gold); font-size: 9px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; }
+.own-index-value[data-mark] small { color: var(--muted); }
+.own-index-value strong { color: var(--text); font-size: 19px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.own-index-value em { font-size: 12px; font-style: normal; font-variant-numeric: tabular-nums; }
+.own-index-value span { grid-column: 1 / -1; color: var(--muted); font-size: 9px; }
+.own-index-value :is(em, span)[data-tone='up'] { color: var(--market-positive); }
+.own-index-value :is(em, span)[data-tone='down'] { color: var(--market-negative); }
+.own-index-chart {
+  display: grid; flex: 1; min-height: 90px; margin: 0;
+  grid-template-columns: minmax(0, 1fr) 52px; grid-template-rows: minmax(0, 1fr) 14px;
+  color: var(--muted); font-size: 9px;
+}
+.own-index-plot, .own-index-axis-y, .own-index-axis-x { position: relative; }
+.own-index-plot { grid-column: 1; grid-row: 1; background: var(--surface-base, #000); }
+.own-index-plot svg { display: block; width: 100%; height: 100%; }
+.own-index-plot line { stroke: var(--line, #1f1f1f); stroke-width: .5; vector-effect: non-scaling-stroke; }
+.own-index-plot line[data-time] { stroke-dasharray: 2 3; }
+.own-index-plot polyline { fill: none; vector-effect: non-scaling-stroke; }
+.own-index-line { stroke: var(--gold); stroke-width: 1.6; }
+.own-index-mark { stroke: color-mix(in srgb, var(--text) 45%, transparent); stroke-width: 1.2; }
+.own-index-axis-y { grid-column: 2; grid-row: 1; }
+.own-index-axis-y span {
+  position: absolute; inset-inline-start: 5px; transform: translateY(-50%);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.own-index-axis-x { grid-column: 1; grid-row: 2; }
+.own-index-axis-x span { position: absolute; top: 2px; transform: translateX(-50%); white-space: nowrap; }
+.own-index-axis-x span:first-child { inset-inline-start: 0; transform: none; }
+.own-index-note { flex: none; margin: 0; color: var(--muted); font-size: 9px; }
+.own-index-note b { font-weight: 600; }
+.own-index-note b[data-tone='up'] { color: var(--market-positive); }
+.own-index-note b[data-tone='down'] { color: var(--market-negative); }
+.own-index-empty { color: var(--muted); font-size: 11px; padding: 10px; }
+
+.panel-settings:has(.own-index-settings) { width: 340px; }
+.own-index-settings { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.own-index-settings > strong { color: var(--gold); }
+.own-index-settings label { display: grid; gap: 3px; color: var(--muted); }
+.own-index-settings :is(input, select, textarea) {
+  min-height: 22px; padding: 2px 4px; color: var(--text); background: var(--surface-panel, #090909);
+  border: 1px solid var(--control-line, #303030); border-radius: 2px; font: inherit;
+}
+.own-index-settings textarea { width: 100%; box-sizing: border-box; resize: vertical; line-height: 1.4; }
+.own-index-settings-pick { display: flex; gap: 6px; min-width: 0; }
+.own-index-settings-pick select { flex: 1; min-width: 0; }
+.own-index-settings-pick button.market-compact-button { width: auto; padding: 0 8px; }
+.own-index-settings-fields { display: flex; gap: 6px; min-width: 0; }
+.own-index-settings-fields label { flex: 1; min-width: 0; }
+.own-index-settings-fields input { width: 100%; min-width: 0; box-sizing: border-box; }
+.own-index-settings > small { color: var(--muted); }

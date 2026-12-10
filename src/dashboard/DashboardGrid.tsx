@@ -47,6 +47,8 @@ import { MiniChart, MiniChartControls, MiniChartOptions } from './MiniChart.tsx'
 import { Seasonality, SeasonalityControls, SeasonalityStyleSetting } from './Seasonality.tsx';
 import { AaiiSentiment } from './AaiiSentiment.tsx';
 import { Grotection, GrotectionMarker, GrotectionSettingsPanel } from './Grotection.tsx';
+import { CustomIndexMarker, CustomIndexPanel, CustomIndexSettings } from './CustomIndexPanel.tsx';
+import type { CustomIndex } from './customIndex.ts';
 import type { GrotectionSettings } from './grotection.ts';
 import { CreditQuadrants } from './CreditQuadrants.tsx';
 import { EconomicQuadrants } from './EconomicQuadrants.tsx';
@@ -318,6 +320,10 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
           const seasonality = panel.kind === 'seasonality' ? panel.seasonality ?? defaultSeasonality : undefined;
           const setGrotection = (grotection: GrotectionSettings) =>
             save(panels.map(item => item.id === panel.id ? { ...item, grotection } : item));
+          const setCustomIndexId = (customIndexId: string) =>
+            save(panels.map(item => item.id === panel.id ? { ...item, customIndexId } : item));
+          const setCustomIndexes = (customIndexes: CustomIndex[]) =>
+            void updateMarket(current => ({ ...current, customIndexes }));
           const setSeasonality = (seasonality: SeasonalitySettings) =>
             save(panels.map(item => item.id === panel.id ? { ...item, seasonality } : item));
           const miniChart = panel.kind === 'mini-chart' ? panel.miniChart ?? defaultMiniChart : undefined;
@@ -389,6 +395,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : seasonality ? <SeasonalityControls settings={seasonality} onSettings={setSeasonality} preview />
                 : panel.kind === 'grotection'
                   ? <GrotectionMarker settings={panel.grotection} lists={grotectionLists} />
+                : panel.kind === 'custom-index'
+                  ? <CustomIndexMarker indexes={market.customIndexes} selected={panel.customIndexId} />
                 : panel.kind === 'investment-clock' || panel.kind === 'credit-cycle'
                   || panel.kind === 'fear-greed' || panel.kind === 'aaii-sentiment'
                   ? <small className="seasonality-source">Simulated data</small>
@@ -403,6 +411,9 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 </button> : undefined}
               settingsAction={panel.kind === 'grotection'
                 ? <GrotectionSettingsPanel settings={panel.grotection} onSettings={setGrotection} lists={grotectionLists} />
+                : panel.kind === 'custom-index'
+                  ? <CustomIndexSettings indexes={market.customIndexes} selected={panel.customIndexId}
+                    onSelect={setCustomIndexId} onIndexes={setCustomIndexes} lists={grotectionLists} />
                 : seasonality ? <SeasonalityStyleSetting settings={seasonality} onSettings={setSeasonality} />
                 : extremes ? <label className="market-extremes-view-setting">View
                 <select aria-label="View" value={extremes.view} onChange={event => {
@@ -442,6 +453,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : panel.kind === 'aaii-sentiment' ? <AaiiSentiment />
                 : panel.kind === 'grotection' ? <Grotection settings={panel.grotection}
                   lists={grotectionLists} prices={market.priceHistory} />
+                : panel.kind === 'custom-index' ? <CustomIndexPanel indexes={market.customIndexes}
+                  selected={panel.customIndexId} prices={market.priceHistory} />
                 : seasonality ? <Seasonality settings={seasonality} />
                 : panel.kind === 'cot-positioning' ? <CotPositioning market={cotMarket} preview={market.cotMarkets === undefined} />
                 : panel.kind === 'market-brief' ? <MarketBrief snapshot={market.marketBrief} />

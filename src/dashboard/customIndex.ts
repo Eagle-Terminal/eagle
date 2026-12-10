@@ -1,0 +1,103 @@
+/**
+ * Índices do usuário: ele escolhe os papéis e a caixa mostra a cesta como uma linha só.
+ * Todo papel entra com o mesmo peso no dia de partida e fica assim — o índice é a média
+ * do que cada um rendeu desde então, trazida para a base. É o mesmo desenho da planilha:
+ * a cesta e um comparativo, rebaseados no mesmo dia e na mesma escala.
+ */
+export type CustomIndex = {
+  id: string;
+  name: string;
+  symbols: string[];
+  /** O dia em que a cesta vale a base. Sem ele, o primeiro pregão que todos têm. */
+  start?: string;
+  base: number;
+  /** Contra quem comparar. */
+  benchmark?: string;
+};
+
+export const INDEX_BASE = 100000;
+export const MAX_INDEX_NAME = 32;
+export const MAX_INDEX_SYMBOLS = 500;
+export const MAX_INDEXES = 24;
+const TICKER = /^[A-Z][A-Z0-9.\-]{0,11}$/;
+
+export function validCustomIndexes(value: unknown): value is CustomIndex[] {
+  return Array.isArray(value) && value.length <= MAX_INDEXES
+    && value.every(item => !!item && typeof item === 'object'
+      && typeof item.id === 'string' && item.id.length > 0 && item.id.length <= 64
+      && typeof item.name === 'string' && item.name.length > 0 && item.name.length <= MAX_INDEX_NAME
+      && Array.isArray(item.symbols) && item.symbols.length <= MAX_INDEX_SYMBOLS
+      && item.symbols.every((symbol: unknown) => typeof symbol === 'string' && TICKER.test(symbol))
+      && new Set(item.symbols).size === item.symbols.length
+      && (item.start === undefined || typeof item.start === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.start))
+      && typeof item.base === 'number' && Number.isFinite(item.base) && item.base > 0
+      && (item.benchmark === undefined || typeof item.benchmark === 'string' && TICKER.test(item.benchmark)))
+    && new Set(value.map(item => item.id)).size === value.length;
+}
+
+/** Os papéis que o usuário colou: vale separar por vírgula, espaço ou linha. */
+export function parseSymbols(text: string) {
+  const symbols = text.toUpperCase().split(/[^A-Z0-9.\-]+/).filter(part => TICKER.test(part));
+  return [...new Set(symbols)].slice(0, MAX_INDEX_SYMBOLS);
+}
+
+export type IndexCloses = Record<string, Record<string, number>>;
+export type IndexPoint = { date: string; value: number };
+export type IndexSeries = {
+  points: IndexPoint[];
+  /** Quantos papéis a cesta tinha no dia de partida; os outros ficaram de fora. */
+  members: number;
+  start: string;
+};
+
+/**
+ * A cesta, dia a dia. Entra quem tinha preço no dia de partida, porque um papel que chega
+ * depois não tem como ter rendido antes e só daria um degrau na linha.
+ */
+export function indexSeries(symbols: string[], closes: IndexCloses, base = INDEX_BASE, start?: string): IndexSeries | undefined {
+  const dates = [...new Set(symbols.flatMap(symbol => Object.keys(closes[symbol] ?? {})))]
+    .sort().filter(date => !start || date >= start);
+  const first = dates[0];
+  if (!first) return undefined;
+  const members = symbols.filter(symbol => closes[symbol]?.[first] !== undefined);
+  if (!members.length) return undefined;
+  const points = dates.map(date => {
+    let total = 0;
+    let count = 0;
+    for (const symbol of members) {
+      const close = closes[symbol]?.[date];
+      if (close === undefined) continue;
+      total += close / (closes[symbol] as Record<string, number>)[first];
+      count++;
+    }
+    return count ? { date, value: base * total / count } : undefined;
+  }).filter((point): point is IndexPoint => !!point);
+  return { points, members: members.length, start: first };
+}
+
+export type IndexStats = { value: number; day?: number; since: number };
+
+/** O número de hoje, o que ele mudou no dia e o que a cesta rendeu desde a partida. */
+export function indexStats(series: IndexSeries | undefined, base = INDEX_BASE): IndexStats | undefined {
+  const points = series?.points;
+  const last = points?.[points.length - 1];
+  if (!points || !last) return undefined;
+  const previous = points[points.length - 2];
+  return {
+    value: last.value,
+    day: previous ? (last.value / previous.value - 1) * 100 : undefined,
+    since: (last.value / base - 1) * 100,
+  };
+}
+
+/** Quanto cada papel rendeu desde a partida, do melhor para o pior. */
+export function indexMovers(symbols: string[], closes: IndexCloses, start: string) {
+  return symbols.map(symbol => {
+    const history = closes[symbol];
+    const from = history?.[start];
+    const dates = history ? Object.keys(history).sort() : [];
+    const to = history?.[dates[dates.length - 1]];
+    return from && to ? { symbol, change: (to / from - 1) * 100 } : undefined;
+  }).filter((item): item is { symbol: string; change: number } => !!item)
+    .sort((first, second) => second.change - first.change);
+}
