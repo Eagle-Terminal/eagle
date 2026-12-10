@@ -30,6 +30,7 @@ export const APP_CATALOG: CatalogApp[] = [
   { kind: 'ai-terminal', name: 'AI Terminal', section: 'CORE', w: 24, h: 24 },
   { kind: 'fundamentals', name: 'Metrics', section: 'RESEARCH', w: 8, h: 16 },
   { kind: 'naaim-exposure', name: 'NAAIM Exposure', section: 'RESEARCH', w: 20, h: 15 },
+  { kind: 'fear-greed', name: 'Fear & Greed', section: 'RESEARCH', w: 16, h: 14 },
   { kind: 'seasonality', name: 'Seasonality', section: 'RESEARCH', w: 36, h: 11 },
   /* A caixa chama Economic Quadrants; a chave guarda o nome velho porque os painéis
      já salvos pelo usuário apontam para ela. */
