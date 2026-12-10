@@ -6,9 +6,12 @@
  * nosso. A conta da virada é feita em cima do relógio da praça e depois corrigida pelo
  * fuso, senão um dia de mudança de hora atrasaria a contagem em sessenta minutos.
  *
- * Feriado não entra: isso é calendário de bolsa, que muda todo ano e por país. A caixa
- * diz o que o relógio sabe.
+ * Feriado entra por marketHolidays, que monta o calendário de cada praça por regra. Dia
+ * fechado some do pregão; meio expediente corta a sessão na hora em que a praça vai
+ * embora, que é o caso que mais engana.
  */
+import { holidayOn, partialCalendar } from './marketHolidays.ts';
+import type { Holiday } from './marketHolidays.ts';
 
 /** Um pedaço de pregão, em minutos desde a meia-noite local. */
 export type MarketSession = { from: number; to: number };
@@ -136,6 +139,22 @@ const clockFor = (zone: string) => {
 
 const WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
+const dates = new Map<string, Intl.DateTimeFormat>();
+const dateFor = (zone: string) => {
+  const found = dates.get(zone);
+  if (found) return found;
+  const made = new Intl.DateTimeFormat('en-CA', {
+    timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
+  });
+  dates.set(zone, made);
+  return made;
+};
+
+/** Que dia é na praça, tantos dias à frente. Olha o meio-dia de lá, longe de qualquer virada. */
+export function localDateAt(now: Date, zone: string, ahead: number): string {
+  return dateFor(zone).format(ahead ? flipAt(now, zone, ahead, 12 * 60) : now);
+}
+
 export type LocalClock = { day: number; minutes: number; clock: string };
 
 /** Que horas são na praça, e que dia da semana é lá. */
@@ -179,84 +198,113 @@ export type MarketStatus = {
   day: number;
   /** De 0 a 1, o quanto do pregão do dia já andou. */
   progress?: number;
+  /** O feriado de hoje na praça, inteiro ou de meio expediente. */
+  holiday?: { name: string; half: boolean };
 };
 
 const sessionsOn = (place: MarketPlace, day: number) => place.sessions[day] ?? [];
 
+/** O pregão de um dia já com o feriado aplicado. */
+type DayPlan = { day: number; sessions: MarketSession[]; holiday?: Holiday };
+
+function dayPlan(place: MarketPlace, now: Date, here: LocalClock, ahead: number): DayPlan {
+  const day = (here.day + ahead) % 7;
+  const base = sessionsOn(place, day);
+  const holiday = holidayOn(place.id, localDateAt(now, place.zone, ahead));
+  if (!holiday) return { day, sessions: base };
+  if (holiday.close === undefined) return { day, sessions: [], holiday };
+  const close = holiday.close;
+  return {
+    day, holiday,
+    sessions: base.map(session => ({ from: session.from, to: Math.min(session.to, close) }))
+      .filter(session => session.to > session.from),
+  };
+}
+
+const named = (holiday?: Holiday) =>
+  holiday && { name: holiday.name, half: holiday.close !== undefined };
+
 export function marketStatus(place: MarketPlace, now: Date = new Date()): MarketStatus {
   const here = localClock(now, place.zone);
   if (place.always) return { state: 'open', clock: here.clock, day: here.day };
-  const today = sessionsOn(place, here.day);
-  const inside = today.find(session => here.minutes >= session.from && here.minutes < session.to);
-  const sum = today.reduce((total, session) => total + (session.to - session.from), 0);
-  const done = today.reduce((total, session) =>
+  const today = dayPlan(place, now, here, 0);
+  const holiday = named(today.holiday);
+  const inside = today.sessions.find(session => here.minutes >= session.from && here.minutes < session.to);
+  const sum = today.sessions.reduce((total, session) => total + (session.to - session.from), 0);
+  const done = today.sessions.reduce((total, session) =>
     total + Math.max(0, Math.min(here.minutes, session.to) - session.from), 0);
 
   /* Aberto: a virada é o fim deste pedaço, seja o fim do dia ou a hora do almoço. O
      pregão que vara a meia-noite continua no dia seguinte, então a conta anda junto —
      é assim que o futuro e o câmbio fecham no dia certo, não à meia-noite. */
   if (inside) {
-    let day = here.day;
     let ahead = 0;
     let end = inside.to;
     while (end === DAY && ahead < 7) {
-      const next = sessionsOn(place, (day + 1) % 7);
+      const next = dayPlan(place, now, here, ahead + 1).sessions;
       if (!next.length || next[0].from !== 0) break;
-      day = (day + 1) % 7;
       ahead += 1;
       end = next[0].to;
     }
     const target = end === DAY ? flipAt(now, place.zone, ahead + 1, 0) : flipAt(now, place.zone, ahead, end);
     return {
       state: 'open', at: target, minutes: (target.getTime() - now.getTime()) / 60000,
-      clock: here.clock, day: here.day,
+      clock: here.clock, day: here.day, holiday,
       /* Pregão que atravessa o dia não tem "quanto já andou" que faça sentido. */
       progress: sum && inside.to !== DAY && inside.from !== 0 ? done / sum : undefined,
     };
   }
 
-  const nextToday = today.find(session => session.from > here.minutes);
-  const played = today.some(session => session.to <= here.minutes);
-  const early = place.early && here.minutes >= place.early.from && here.minutes < place.early.to;
-  const late = place.late && here.minutes >= place.late.from && here.minutes < place.late.to;
+  const nextToday = today.sessions.find(session => session.from > here.minutes);
+  const played = today.sessions.some(session => session.to <= here.minutes);
+  /* Em dia fechado não há estendido; em meio expediente ele anda junto com a saída. */
+  const late = today.holiday?.close !== undefined
+    ? { from: today.holiday.close, to: Math.min(DAY, today.holiday.close + 240) }
+    : today.holiday ? undefined : place.late;
+  const early = today.holiday?.close === undefined && today.holiday ? undefined : place.early;
+  const inEarly = early && here.minutes >= early.from && here.minutes < early.to;
+  const inLate = late && here.minutes >= late.from && here.minutes < late.to;
 
   /* Fechado para o almoço: volta ainda hoje. */
   if (nextToday && played) {
     const target = flipAt(now, place.zone, 0, nextToday.from);
     return {
       state: 'break', at: target, minutes: (target.getTime() - now.getTime()) / 60000,
-      clock: here.clock, day: here.day, progress: sum ? done / sum : undefined,
+      clock: here.clock, day: here.day, holiday, progress: sum ? done / sum : undefined,
     };
   }
-  if (early && nextToday) {
+  if (inEarly && nextToday) {
     const target = flipAt(now, place.zone, 0, nextToday.from);
     return {
       state: 'pre', at: target, minutes: (target.getTime() - now.getTime()) / 60000,
-      clock: here.clock, day: here.day,
+      clock: here.clock, day: here.day, holiday,
     };
   }
-  if (late && place.late) {
-    const target = flipAt(now, place.zone, 0, place.late.to);
+  if (inLate && late) {
+    const target = flipAt(now, place.zone, 0, late.to);
     return {
       state: 'after', at: target, minutes: (target.getTime() - now.getTime()) / 60000,
-      clock: here.clock, day: here.day,
+      clock: here.clock, day: here.day, holiday,
     };
   }
 
-  /* Fechado: procura o próximo pregão, hoje ou nos dias à frente. */
-  for (let ahead = 0; ahead <= 8; ahead += 1) {
-    const day = (here.day + ahead) % 7;
-    const session = sessionsOn(place, day).find(item => ahead > 0 || item.from > here.minutes);
+  /* Fechado: procura o próximo pregão, pulando fim de semana e feriado. */
+  for (let ahead = 0; ahead <= 10; ahead += 1) {
+    const plan = ahead ? dayPlan(place, now, here, ahead) : today;
+    const session = plan.sessions.find(item => ahead > 0 || item.from > here.minutes);
     if (!session) continue;
     const target = flipAt(now, place.zone, ahead, session.from);
     if (target.getTime() <= now.getTime()) continue;
     return {
       state: 'closed', at: target, minutes: (target.getTime() - now.getTime()) / 60000,
-      clock: here.clock, day: here.day,
+      clock: here.clock, day: here.day, holiday,
     };
   }
-  return { state: 'closed', clock: here.clock, day: here.day };
+  return { state: 'closed', clock: here.clock, day: here.day, holiday };
 }
+
+/** A praça tem calendário de feriado completo, ou só o que sai de regra. */
+export const marketCalendarGap = (place: MarketPlace) => partialCalendar(place.id);
 
 /** "6h 19m", "42m", "2d 14h" — o jeito que se fala, não o relógio inteiro. */
 export function countdown(minutes: number): string {

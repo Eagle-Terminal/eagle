@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  MARKET_PLACES, MARKET_REGIONS, countdown, defaultMarketStatus, marketPlaceOf, marketStatus,
+  MARKET_PLACES, MARKET_REGIONS, countdown, defaultMarketStatus, marketCalendarGap, marketPlaceOf, marketStatus,
 } from './marketHours.ts';
 import type { MarketPlace, MarketState, MarketStatusSettings } from './marketHours.ts';
 
@@ -56,7 +56,8 @@ export function MarketStatusSettings({ settings = defaultMarketStatus, onSetting
       {MARKET_PLACES.filter(place => place.region === region).map(place => <label key={place.id}
         className="grot-settings-check">
         <input type="checkbox" checked={settings.places.includes(place.id)} onChange={() => toggle(place)} />
-        {place.name} <small>{place.venue}</small>
+        {place.name} <small>{marketCalendarGap(place)
+          ? `${place.venue} · fixed-date holidays only` : place.venue}</small>
       </label>)}
     </div>)}
   </section>;
@@ -76,14 +77,20 @@ export function MarketStatusBoard({ settings = defaultMarketStatus }: { settings
   const open = rows.filter(row => row.status.state === 'open').length;
   return <section className="market-status" aria-label="Market status">
     <ul className="market-status-list">
-      {rows.map(({ place, status }) => <li key={place.id} data-state={status.state}>
+      {rows.map(({ place, status }) => <li key={place.id} data-state={status.state}
+        data-holiday={status.holiday ? status.holiday.half ? 'half' : 'full' : undefined}>
         <span className="market-status-dot" aria-hidden="true" />
         <span className="market-status-name">
           <b>{place.name}</b>
-          <small>{place.venue}</small>
+          {/* No dia de feriado o nome dele vale mais do que a sigla da praça. */}
+          <small title={place.venue}>
+            {status.holiday ? `${status.holiday.name}${status.holiday.half ? ' · half day' : ''}` : place.venue}
+          </small>
         </span>
         <time className="market-status-clock" dateTime={status.clock}>{status.clock}</time>
-        <span className="market-status-state">{STATE_NAMES[status.state]}</span>
+        <span className="market-status-state">
+          {status.holiday && !status.holiday.half && status.state === 'closed' ? 'Holiday' : STATE_NAMES[status.state]}
+        </span>
         <span className="market-status-left">
           {place.always ? '24/7'
             : status.minutes === undefined ? '—'
