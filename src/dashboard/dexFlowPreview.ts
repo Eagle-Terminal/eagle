@@ -22,7 +22,12 @@ export function previewDexFlow(token: string, now: Date = new Date()): DexBucket
     /* A sessão de Nova York concentra o giro; a madrugada esvazia. */
     const session = 0.45 + 0.85 * Math.max(0, Math.sin((hour - 6) / 24 * Math.PI * 2 + 1.2)) ** 2;
     const wave = 1 + 0.35 * Math.sin((step + seed) / 37) + 0.18 * Math.sin((step + seed) / 11);
-    const burst = (step * 7 + seed) % 97 < 3 ? 2.6 : 1;
+    /* De tempos em tempos entra um caminhão: duas a quatro horas de giro muito acima do
+       normal, que é o que a caixa de volume relativo existe para pegar. */
+    const event = Math.floor((step + seed * 13) / 71);
+    const into = (step + seed * 13) % 71;
+    const span = 2 + (event * 5 + seed) % 3;
+    const burst = into < span ? 1 + (2.2 + (event * 3 + seed) % 7 * 0.45) * (1 - into / span * 0.55) : 1;
     const volume = daily / 24 * session * wave * burst;
     /* O preço anda numa onda vizinha à do fluxo, não na mesma: às vezes os dois sobem
        juntos, às vezes o preço sobe enquanto o dinheiro sai — que é a divergência. */

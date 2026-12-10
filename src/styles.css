@@ -3028,7 +3028,8 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .dex-flow-chart {
   display: grid;
   flex: 1;
-  min-height: 95px;
+  /* Espremido na grade, o gráfico cede antes dos números: é a conta que a pessoa lê. */
+  min-height: 48px;
   grid-template-columns: minmax(0, 1fr) 46px;
   grid-template-rows: minmax(0, 1fr) 16px;
   padding: 3px 0 0 4px;
@@ -3079,6 +3080,18 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .cvd-state[data-state='selling'] { color: var(--market-negative); border-color: var(--market-negative); }
 .cvd-state[data-state='buying'] { color: var(--market-positive); border-color: var(--market-positive); }
 .own-index-summary dd b { color: var(--muted); font-weight: 400; }
+
+/* DEX Relative Volume: barra em vezes do normal, pintada pelo lado que mandou no balde.
+   A linha cheia é o 1×, que é a rotina; o resto é alguém mexendo. */
+.dex-rvol .own-index-reading strong[data-state='busy'] { color: var(--gold); }
+.dex-rvol .own-index-reading strong[data-state='spike'] { color: var(--text-strong, #fff); }
+.dex-rvol .own-index-reading strong[data-state='quiet'] { color: var(--muted); }
+.dex-rvol .dex-flow-plot line[data-base] { stroke: var(--gold); stroke-opacity: .55; }
+.dex-rvol .own-index-summary dd[data-state='busy'] { color: var(--gold); }
+.dex-rvol .own-index-summary dd[data-state='spike'] { color: var(--text-strong, #fff); }
+.dex-rvol .own-index-summary dd[data-state='quiet'] { color: var(--muted); }
+.cvd-state[data-rvol='busy'] { color: var(--gold); border-color: var(--gold); }
+.cvd-state[data-rvol='spike'] { color: var(--text-strong, #fff); border-color: var(--text-strong, #fff); }
 
 /* My Indexes: a cesta que o usuário montou vira uma linha só, com o comparativo atrás,
    os dois rebaseados no mesmo dia e na mesma escala. Mesmo desenho das outras caixas de

@@ -61,11 +61,21 @@ export const dexWindowOf = (id: string) => DEX_WINDOWS.find(window => window.id 
  */
 export function dexWindowBuckets(buckets: DexBucket[], window: string, now?: Date): DexBucket[] {
   const range = dexWindowOf(window);
+  return dexBucketsBy(buckets, range.bucket, range.hours, now);
+}
+
+/**
+ * O mesmo agrupamento, mas dizendo o tamanho do balde e o tanto de horas na mão. Com
+ * span 0 vem a série inteira no tamanho pedido, que é o que o volume relativo usa para
+ * saber como costuma ser cada hora do dia.
+ */
+export function dexBucketsBy(buckets: DexBucket[], bucket: number, span: number, now?: Date): DexBucket[] {
+  const range = { hours: span, bucket };
   const sorted = [...buckets].sort((first, second) => Date.parse(first.at) - Date.parse(second.at));
   const last = sorted.length ? Date.parse(sorted[sorted.length - 1].at) : 0;
   const end = now ? Math.max(last, now.getTime()) : last;
   if (!sorted.length) return [];
-  const from = end - range.hours * 3600_000;
+  const from = range.hours ? end - range.hours * 3600_000 : -Infinity;
   const size = range.bucket * 3600_000;
   const groups = new Map<number, DexBucket>();
   /* O balde começa no primeiro negócio e fecha no preço do último, como uma vela. */
