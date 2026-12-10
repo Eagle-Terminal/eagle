@@ -1,4 +1,4 @@
-export const APP_SECTIONS = ['CORE', 'VISUALIZATIONS', 'RESEARCH', 'JOURNAL', 'TOOLS'] as const;
+export const APP_SECTIONS = ['CORE', 'VISUALIZATIONS', 'RESEARCH', 'ON-CHAIN', 'JOURNAL', 'TOOLS'] as const;
 export type AppSection = typeof APP_SECTIONS[number];
 export const CATALOG_SECTIONS = ['FAVORITES', ...APP_SECTIONS] as const;
 export type CatalogSection = typeof CATALOG_SECTIONS[number];
@@ -35,6 +35,7 @@ export const APP_CATALOG: CatalogApp[] = [
   { kind: 'grotection', name: 'Grotection', section: 'RESEARCH', w: 20, h: 12 },
   { kind: 'custom-index', name: 'My Indexes', section: 'RESEARCH', w: 20, h: 14 },
   { kind: 'news', name: 'News', section: 'RESEARCH', w: 18, h: 16 },
+  { kind: 'dex-volume', name: 'DEX Buy/Sell Volume', section: 'ON-CHAIN', w: 20, h: 13 },
   { kind: 'seasonality', name: 'Seasonality', section: 'RESEARCH', w: 36, h: 11 },
   /* A caixa chama Economic Quadrants; a chave guarda o nome velho porque os painéis
      já salvos pelo usuário apontam para ela. */

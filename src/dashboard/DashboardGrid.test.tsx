@@ -1055,7 +1055,7 @@ describe('grade do dashboard no Eagle', () => {
     await click(allByLabel('Apps')[0]);
     const sections = [...catalog().querySelectorAll('.apps-section-heading button')];
     // Os titulos seguem o padrao do Eagle: so a primeira letra maiuscula.
-    assert.deepEqual(sections.map(button => button.textContent), ['Favorites', 'Core', 'Visualizations', 'Research', 'Journal', 'Tools']);
+    assert.deepEqual(sections.map(button => button.textContent), ['Favorites', 'Core', 'Visualizations', 'Research', 'On-chain', 'Journal', 'Tools']);
     assert.ok(sections.every(button => button.getAttribute('aria-expanded') === 'true'));
 
     const item = (section: string, name: string) => [...category(section).closest('section')!.querySelectorAll('.apps-catalog-item')]

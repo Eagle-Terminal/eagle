@@ -3016,6 +3016,44 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .news-tags b { color: var(--text-strong, #fff); font-weight: 600; letter-spacing: .5px; }
 .news-empty { margin: 0; padding: 10px; color: var(--muted); font-size: 11px; }
 
+/* DEX Buy/Sell Volume: a barra sobe no que foi comprado e desce no que foi vendido, com
+   a linha do líquido por cima. Aproveita a moldura do My Indexes — mesma cabeça, mesma
+   faixa de números embaixo — e muda só o desenho do meio. */
+.dex-flow { --dex-buy: var(--market-positive); --dex-sell: var(--market-negative); }
+.dex-flow [data-series='buy'] { --series-color: var(--dex-buy); }
+.dex-flow [data-series='sell'] { --series-color: var(--dex-sell); }
+.dex-flow [data-series='net'] { --series-color: var(--gold); }
+.dex-flow .own-index-reading strong[data-tone='up'] { color: var(--market-positive); }
+.dex-flow .own-index-reading strong[data-tone='down'] { color: var(--market-negative); }
+.dex-flow-chart {
+  display: grid;
+  flex: 1;
+  min-height: 95px;
+  grid-template-columns: minmax(0, 1fr) 46px;
+  grid-template-rows: minmax(0, 1fr) 16px;
+  padding: 3px 0 0 4px;
+  color: var(--muted);
+  font-size: 9px;
+}
+.dex-flow-plot, .dex-flow-axis-y, .dex-flow-axis-x { position: relative; }
+.dex-flow-plot { grid-column: 1; grid-row: 1; background: var(--surface-base, #000); }
+.dex-flow-plot svg { display: block; width: 100%; height: 100%; cursor: crosshair; }
+.dex-flow-plot svg:focus-visible { outline: 1px solid var(--gold); outline-offset: -1px; }
+.dex-flow-plot line { stroke: var(--line, #1f1f1f); vector-effect: non-scaling-stroke; }
+.dex-flow-plot line[data-time] { stroke-dasharray: 2 3; }
+.dex-flow-plot line[data-base] { stroke: var(--control-line, #303030); }
+.dex-flow-plot .dex-flow-crosshair { stroke: var(--gold); stroke-dasharray: 3 3; }
+.dex-flow-buy { fill: var(--dex-buy); fill-opacity: .72; }
+.dex-flow-sell { fill: var(--dex-sell); fill-opacity: .72; }
+.dex-flow-plot g[data-on] :is(.dex-flow-buy, .dex-flow-sell) { fill-opacity: 1; }
+.dex-flow-net { fill: none; stroke: var(--gold); stroke-width: 1.2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.dex-flow-axis-y { grid-column: 2; grid-row: 1; }
+.dex-flow-axis-y span { position: absolute; inset-inline-start: 4px; transform: translateY(-50%); }
+.dex-flow-axis-y span:first-child { transform: none; }
+.dex-flow-axis-y span:last-child { transform: translateY(-100%); }
+.dex-flow-axis-x { grid-column: 1; grid-row: 2; }
+.dex-flow-tooltip [data-series] { border-inline-start: 2px solid var(--series-color); padding-inline-start: 4px; }
+
 /* My Indexes: a cesta que o usuário montou vira uma linha só, com o comparativo atrás,
    os dois rebaseados no mesmo dia e na mesma escala. Mesmo desenho das outras caixas de
    gráfico: preto, grade fina, legenda com a cor de cada linha, crosshair com a leitura

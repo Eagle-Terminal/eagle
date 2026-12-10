@@ -1,6 +1,8 @@
 import { validNaaimReports } from './naaimExposure.ts';
 import type { NaaimReport } from './naaimExposure.ts';
 import { validCustomIndexes } from './customIndex.ts';
+import { validDexBuckets } from './dexFlow.ts';
+import type { DexBucket } from './dexFlow.ts';
 import { validNewsItems } from './news.ts';
 import type { NewsItem } from './news.ts';
 import type { CustomIndex } from './customIndex.ts';
@@ -138,6 +140,8 @@ export type MarketData = MarketHistory & MetricsPreferences & {
   cotMarkets?: CotMarket[];
   customIndexes?: CustomIndex[];
   news?: NewsItem[];
+  /** Fluxo on-chain por token. */
+  dexFlow?: Record<string, DexBucket[]>;
   naaimReports?: NaaimReport[];
   folders: WatchFolder[];
   lists: WatchList[];
@@ -290,7 +294,7 @@ function validCompanyData(company: CompanyData) {
 
 export function validMarketData(value: unknown): value is MarketData {
   if (!value || typeof value !== 'object') return false;
-  const { folders, lists, columnTemplates, themeWatchlists, companies, industryRankHistory, topMoverDays, analystRatingDays, marketBrief, cotMarkets, customIndexes, news, naaimReports, customWatchMetrics, watchMetrics, notes, noteBook, favoriteNoteTools, metricsProfiles, activeMetricsProfile, metricsCompanyProfile, listId, symbol, screener, flags, pinnedWatchSymbols, hasWatchlistPages, hasUniverseDefaults, hasEmptyMarketDefaults, treeCollapsed, treeOnRight, treeResizable, treeWidth, searchAllAssets, watchDate } = value as MarketData;
+  const { folders, lists, columnTemplates, themeWatchlists, companies, industryRankHistory, topMoverDays, analystRatingDays, marketBrief, cotMarkets, customIndexes, news, dexFlow, naaimReports, customWatchMetrics, watchMetrics, notes, noteBook, favoriteNoteTools, metricsProfiles, activeMetricsProfile, metricsCompanyProfile, listId, symbol, screener, flags, pinnedWatchSymbols, hasWatchlistPages, hasUniverseDefaults, hasEmptyMarketDefaults, treeCollapsed, treeOnRight, treeResizable, treeWidth, searchAllAssets, watchDate } = value as MarketData;
   const validItem = (item: WatchFolder | WatchList) => item && typeof item.id === 'string' && item.id.length > 0 &&
     typeof item.name === 'string' && item.name.trim().length > 0 && item.name.length <= 80;
   if (!Array.isArray(folders) || !folders.every(folder =>
@@ -328,6 +332,8 @@ export function validMarketData(value: unknown): value is MarketData {
     (cotMarkets === undefined || validCotMarkets(cotMarkets)) &&
     (customIndexes === undefined || validCustomIndexes(customIndexes)) &&
     (news === undefined || validNewsItems(news)) &&
+    (dexFlow === undefined || !!dexFlow && typeof dexFlow === 'object'
+      && Object.values(dexFlow).every(validDexBuckets)) &&
     (marketBrief === undefined || marketBrief === null || validMarketBrief(marketBrief)) &&
     (analystRatingDays === undefined || validAnalystRatingDays(analystRatingDays)) &&
     (topMoverDays === undefined || validTopMoverDays(topMoverDays)) &&

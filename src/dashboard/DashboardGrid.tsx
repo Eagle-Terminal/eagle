@@ -48,10 +48,12 @@ import { MiniChart, MiniChartControls, MiniChartOptions } from './MiniChart.tsx'
 import { Seasonality, SeasonalityControls, SeasonalityStyleSetting } from './Seasonality.tsx';
 import { AaiiSentiment } from './AaiiSentiment.tsx';
 import { Grotection, GrotectionMarker, GrotectionSettingsPanel } from './Grotection.tsx';
+import { DexFlow, DexFlowControls } from './DexFlow.tsx';
 import { News, NewsControls } from './News.tsx';
 import { CustomIndexMarker, CustomIndexPanel, CustomIndexSettings } from './CustomIndexPanel.tsx';
 import type { CustomIndex } from './customIndex.ts';
 import type { GrotectionSettings } from './grotection.ts';
+import type { DexFlowSettings } from './dexFlow.ts';
 import type { NewsSettings } from './news.ts';
 import { CreditQuadrants } from './CreditQuadrants.tsx';
 import { EconomicQuadrants } from './EconomicQuadrants.tsx';
@@ -330,6 +332,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             save(panels.map(item => item.id === panel.id ? { ...item, grotection } : item));
           const setNews = (news: NewsSettings) =>
             save(panels.map(item => item.id === panel.id ? { ...item, news } : item));
+          const setDexFlow = (dexFlow: DexFlowSettings) =>
+            save(panels.map(item => item.id === panel.id ? { ...item, dexFlow } : item));
           const setCustomIndexId = (customIndexId: string) =>
             save(panels.map(item => item.id === panel.id ? { ...item, customIndexId } : item));
           const setCustomIndexes = (customIndexes: CustomIndex[]) =>
@@ -411,6 +415,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                   ? <GrotectionMarker settings={panel.grotection} lists={grotectionLists} />
                 : panel.kind === 'news'
                   ? <NewsControls settings={panel.news} onSettings={setNews} lists={grotectionLists} />
+                : panel.kind === 'dex-volume'
+                  ? <DexFlowControls settings={panel.dexFlow} onSettings={setDexFlow} />
                 : panel.kind === 'custom-index'
                   ? <CustomIndexMarker indexes={market.customIndexes} selected={panel.customIndexId} />
                 : panel.kind === 'investment-clock' || panel.kind === 'credit-cycle'
@@ -473,6 +479,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                   selected={panel.customIndexId} prices={market.priceHistory} />
                 : panel.kind === 'news' ? <News settings={panel.news} lists={grotectionLists}
                   items={market.news} onSymbol={selectSymbol} />
+                : panel.kind === 'dex-volume' ? <DexFlow settings={panel.dexFlow} flow={market.dexFlow?.[panel.dexFlow?.token ?? 'WETH']} />
                 : seasonality ? <Seasonality settings={seasonality} />
                 : panel.kind === 'cot-positioning' ? <CotPositioning market={cotMarket} preview={market.cotMarkets === undefined} />
                 : panel.kind === 'market-brief' ? <MarketBrief snapshot={market.marketBrief} />
