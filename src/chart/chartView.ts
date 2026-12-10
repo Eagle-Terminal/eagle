@@ -3,8 +3,9 @@
 import type { Chart } from './engine/index.ts';
 import type { ManualPriceView, PriceScale } from './engine/core/priceScale.ts';
 import type { Indicator, Timeframe } from './chartSettings.ts';
-import { isIntraday, validTimeframe } from './timeframes.ts';
+import { isIntraday, timeframeSeconds, validTimeframe } from './timeframes.ts';
 import { technicalDefinition } from './technicalCatalog.ts';
+import { nextTimeframeStart } from './demoBars.ts';
 
 /**
  * A panel's view of one interval. A view with the newest bar on screen (its centre inside the plot) follows it: the
@@ -17,6 +18,12 @@ export type SavedChartView = {
   anchorTime?: number; anchorPosition?: number;
   scale?: 'auto' | 'manual'; priceLow?: number; priceHigh?: number;
 };
+/**
+ * A view being placed: `carried` for the newest bar carried to another series, `rightAligned` for a switch out of an
+ * older stretch, with the bar at `to` against the price axis, `leftAligned` for one before a short history, with its
+ * first bar at the left edge of the plot.
+ */
+export type PlacedView = SavedChartView & { carried?: true; rightAligned?: true; leftAligned?: true };
 /** Views of a panel by interval: switching back to an interval restores the zoom it had. */
 export type ChartViews = Partial<Record<Timeframe, SavedChartView>>;
 /** The window a template may carry: an extent that follows the newest bar. */
@@ -98,11 +105,25 @@ export function openingView(view: SavedChartView, margin: number): SavedChartVie
 }
 
 /** Places a saved view on the bars the chart holds now. Returns false until the chart has a width and bars. */
-export function restoreView(chart: Chart, view: SavedChartView | TemplateView & { follow?: true }): boolean {
+export function restoreView(chart: Chart, view: PlacedView | TemplateView & { follow?: true }): boolean {
   const ts = chart.timeScale;
   if (!ts.width || !ts.count) return false;
   if (!('from' in view) || view.follow) {
     chart.showLatest(view.bars, view.offset);
+    return true;
+  }
+  if (view.leftAligned) {
+    // The first bar at the left edge of the plot, and the bars after it to its right.
+    const spacing = Math.min(ts.options.maxBarSpacing, Math.max(ts.options.minBarSpacing, ts.width / view.bars));
+    chart.setViewport({ spacing, rightOffset: ts.width / spacing - ts.count });
+    return true;
+  }
+  if (view.rightAligned) {
+    const right = chart.indexAtTime(view.to);
+    if (right < 0) return false;
+    // The bar at `to` against the price axis: its right edge on the right edge of the plot.
+    const spacing = Math.min(ts.options.maxBarSpacing, Math.max(ts.options.minBarSpacing, ts.width / view.bars));
+    chart.setViewport({ spacing, rightOffset: right - (ts.count - 1) });
     return true;
   }
   if (view.anchorTime !== undefined && view.anchorPosition !== undefined) {
@@ -168,6 +189,62 @@ export function followingNow(chart: Chart, view: SavedChartView): SavedChartView
   return { ...view, follow: true, bars: Math.max(1, ts.width / ts.spacing - offset), offset };
 }
 
+// --- Switching the ticker or the timeframe in the same tab (decision of 10/12/2026, the 300-bar rule). ---
+
+/** Bars, counted back from the newest one of the destination (the 1st), within which a switch keeps its date. */
+export const HISTORY_SWITCH_BARS = 300;
+
+/** The zoom of a view: the bar slots across the plot. */
+export const slotsOf = (view: Pick<SavedChartView, 'follow' | 'bars' | 'offset'>) => view.follow ? view.bars + view.offset : view.bars;
+
+/** The end of the bar of a timeframe that starts at `time`: the start of the next one, or past it at most. */
+export function barEnd(time: number, timeframe: Timeframe) {
+  if (isIntraday(timeframe)) return time + timeframeSeconds(timeframe);
+  return timeframe === '1D' ? time + 86_400 : nextTimeframeStart(time, timeframe);
+}
+
+/** A switch out of an older stretch, until the destination's newest bars are in: where it was, and the zoom to show. */
+export type SwitchRequest = { end: number; slots: number };
+
+/**
+ * The date a switch carries out of an older stretch: the end of the rightmost bar whose centre is on screen. Null
+ * with the newest bar on screen (the view then follows it) or before the chart has bars.
+ */
+export function switchRequest(chart: Chart, timeframe: Timeframe, slots: number, atHead: boolean): SwitchRequest | null {
+  const ts = chart.timeScale;
+  if (!ts.width || !ts.count || atHead && ts.lastCenterVisible()) return null;
+  const right = Math.min(ts.count - 1, Math.max(0, Math.floor(ts.xToIndex(ts.width) + 1e-9)));
+  return { end: barEnd(chart.timeAt(right)!, timeframe), slots };
+}
+
+/**
+ * Where a switch out of an older stretch lands on the destination, from its newest bars (at least the 300 newest, or
+ * its whole history when `complete`): the bar that holds the date, against the price axis, when it is among the 300
+ * newest, and the 300th otherwise. A date before a history of fewer than 300 bars shows every bar, ending at the newest
+ * one with the configured margin, when they fit the zoom with it; otherwise the first bar at the left edge, at the same
+ * zoom, with the next ones to its right. The newest bar against the axis follows it with no space after it.
+ */
+export function switchPlacement(times: readonly number[], request: SwitchRequest, complete: boolean, margin: number,
+  symbol: string, interval: Timeframe): PlacedView | null {
+  const count = times.length;
+  if (!count) return null;
+  let lo = 0, hi = count - 1, found = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (times[mid] < request.end) { found = mid; lo = mid + 1; } else hi = mid - 1;
+  }
+  const base = { symbol, interval, from: times[0], to: times[count - 1] };
+  if (found < 0 && complete && count < HISTORY_SWITCH_BARS) {
+    if (count <= request.slots - margin) return { ...base, follow: true, bars: Math.max(1, request.slots - margin), offset: margin };
+    return { ...base, follow: false, bars: Math.max(1, request.slots), offset: 0,
+      to: times[Math.min(count, Math.ceil(request.slots)) - 1], leftAligned: true };
+  }
+  const right = Math.max(found, count - HISTORY_SWITCH_BARS, 0);
+  if (right === count - 1) return { ...base, follow: true, bars: Math.max(1, request.slots), offset: 0 };
+  return { ...base, follow: false, bars: Math.max(1, request.slots), offset: 0,
+    from: times[Math.max(0, right - Math.ceil(request.slots) + 1)], to: times[right], rightAligned: true };
+}
+
 /** Bars to load for a view: the visible ones plus the warm-up of the active indicators. */
 export function viewNeed(view: Pick<SavedChartView, 'follow' | 'bars' | 'to'> | null, warmup: number): HistoryNeed {
   if (!view) return { end: null, bars: 1 + warmup };
@@ -226,7 +303,7 @@ export function carryView(chart: Chart, symbol: string, interval: Timeframe, atH
 }
 
 /** Places a view; a carried view on a series shorter than its bars shows every bar, with the same share of space after the last one. */
-export function placeView(chart: Chart, view: SavedChartView & { carried?: true }, count: number): boolean {
+export function placeView(chart: Chart, view: PlacedView, count: number): boolean {
   if (!view.carried || !view.follow || !count || count >= view.bars) return restoreView(chart, view);
   return restoreView(chart, { ...view, bars: count, offset: view.offset * count / view.bars });
 }

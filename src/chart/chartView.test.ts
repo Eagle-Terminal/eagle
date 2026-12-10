@@ -3,7 +3,8 @@ import { describe, it } from 'node:test';
 import { TimeScale } from './engine/core/timeScale.ts';
 import { PriceScale } from './engine/core/priceScale.ts';
 import type { Chart } from './engine/index.ts';
-import { anchorView, barsAfter, captureView, carryView, indicatorWarmup, keepAnchor, leaveFraming, openingView, placeFraming, placeView, restoreView, untouchedFraming, validChartView, validChartViews, viewNeed } from './chartView.ts';
+import { anchorView, barEnd, barsAfter, captureView, carryView, indicatorWarmup, keepAnchor, leaveFraming, openingView, placeFraming, placeView, restoreView,
+  switchPlacement, switchRequest, untouchedFraming, validChartView, validChartViews, viewNeed } from './chartView.ts';
 import { defaultKma, defaultRs } from './studySettings.ts';
 import type { Indicator } from './chartSettings.ts';
 
@@ -332,5 +333,67 @@ describe('chart view across timeframes', () => {
     other.setHeight(500);
     assert.equal(placeFraming(other, { mode: 'linear', bottom: -0.5, top: 1.5 }, { low: 1, high: 2, base: 1 }), undefined);
     assert.equal(other.autoScale, true);
+  });
+});
+
+describe('switching out of an older stretch (the 300-bar rule)', () => {
+  const times = Array.from({ length: 420 }, (_, i) => day(i));
+  const request = (index: number, slots = 80) => ({ end: barEnd(times[index], '1D'), slots });
+
+  it('keeps the date on the 299th and 300th bars counted from the newest, and takes the 300th for an older one', () => {
+    for (const [nth, expected] of [[299, 299], [300, 300], [301, 300], [400, 300]]) {
+      const placed = switchPlacement(times, request(420 - nth), false, 10, 'AAPL', '1D')!;
+      assert.equal(placed.to, times[420 - expected], `${nth}th`);
+      assert.deepEqual([placed.follow, placed.rightAligned, placed.bars], [false, true, 80]);
+      const chart = chartWith(420);
+      assert.ok(restoreView(chart, placed));
+      const right = 420 - expected;
+      assert.equal(chart.timeScale.indexToX(right) + chart.timeScale.spacing / 2, 1000, 'its right edge on the price axis');
+      assert.equal(chart.timeScale.spacing, 12.5, 'the zoom of 80 bars');
+    }
+  });
+
+  it('takes the bar of the destination that holds the date: the week of a day, the last hour of a day', () => {
+    const weeks = [day(0), day(7), day(14)];
+    assert.equal(switchPlacement(weeks, { end: barEnd(day(10), '1D'), slots: 2 }, true, 0, 'ZTS', '1W')!.to, day(7));
+    const hours = [day(3) + 9.5 * 3600, day(3) + 10.5 * 3600, day(3) + 15.5 * 3600, day(4) + 9.5 * 3600, day(4) + 10.5 * 3600];
+    assert.equal(switchPlacement(hours, { end: barEnd(day(3), '1D'), slots: 2 }, true, 0, 'ZTS', '1h')!.to, day(3) + 15.5 * 3600);
+    assert.equal(barEnd(day(3) + 9.5 * 3600, '1h'), day(3) + 10.5 * 3600);
+  });
+
+  it('a date before a history of fewer than 300 bars: every bar with the margin when they fit, the first at the left edge otherwise', () => {
+    // 26 weekly bars in a zoom of 60 with a margin of 10: all of them, ending at the newest with the margin.
+    const weeks = times.slice(-26);
+    const fits = switchPlacement(weeks, request(10, 60), true, 10, 'ZYME', '1W')!;
+    assert.deepEqual([fits.follow, fits.bars, fits.offset], [true, 50, 10]);
+    // 126 daily bars in a window of 80: the first one at the left edge, the 80 first on screen, at the same zoom.
+    const daily = times.slice(-126);
+    const placed = switchPlacement(daily, request(10, 80), true, 10, 'ZYME', '1D')!;
+    assert.deepEqual([placed.follow, placed.leftAligned, placed.bars, placed.to], [false, true, 80, daily[79]]);
+    const chart = chartWith(126);
+    assert.ok(restoreView(chart, placed));
+    assert.equal(chart.timeScale.spacing, 12.5, 'the zoom of 80 bars');
+    assert.equal(chart.timeScale.indexToX(0) - chart.timeScale.spacing / 2, 0, 'the first bar at the left edge');
+    assert.equal(Math.floor(chart.timeScale.xToIndex(1000) + 1e-9), 79, 'the 80th bar the last one on screen');
+    // 300 bars or more, or a history that may go on: the 300th, or the oldest held, against the axis.
+    const full = switchPlacement(times.slice(-300), request(10, 80), true, 10, 'ZYME', '1D')!;
+    assert.deepEqual([full.rightAligned, full.to], [true, times[120]]);
+    assert.equal(switchPlacement(weeks, request(10, 60), false, 10, 'ZYME', '1D')!.to, weeks[0], 'more history to come: not the exception');
+  });
+
+  it('the newest bar against the axis follows it with no space; no bars, no placement', () => {
+    assert.deepEqual(Object.values((({ follow, bars, offset }) => ({ follow, bars, offset }))(switchPlacement(times, request(419), false, 10, 'AAPL', '1D')!)), [true, 80, 0]);
+    assert.equal(switchPlacement([], request(0), true, 10, 'AAPL', '1D'), null);
+  });
+
+  it('carries the end of the rightmost bar whose centre is on screen, and nothing with the newest bar on screen', () => {
+    const chart = chartWith(420);
+    chart.setViewport({ spacing: 10, rightOffset: -50 });
+    const right = Math.floor(chart.timeScale.xToIndex(1000) + 1e-9);
+    assert.equal(right, 369);
+    assert.deepEqual(switchRequest(chart, '1D', 100, true), { end: day(370), slots: 100 });
+    chart.setViewport({ spacing: 10, rightOffset: 5 });
+    assert.equal(switchRequest(chart, '1D', 100, true), null);
+    assert.deepEqual(switchRequest(chart, '1D', 100, false), { end: day(420), slots: 100 }, 'an older stretch loaded alone');
   });
 });

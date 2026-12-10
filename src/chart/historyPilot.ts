@@ -7,7 +7,7 @@ import { HISTORY_INITIAL_BARS, HISTORY_SEARCH, HISTORY_SYMBOLS, historyIntervalO
 import type { HistoryInterval, HistoryTimeframe } from './historyUniverse.ts';
 import { INTRADAY_BASES, basePerBar, groupClock, intradayBase, intradayMinutes, intradayNeed, intradayStretch, isIntradayTimeframe, sessionLimits } from './intraday.ts';
 import type { SessionMode } from './intraday.ts';
-import { useLiveSessions, withLiveSession, withProvisionalDaily } from './liveSession.ts';
+import { liveAnswered, useLiveSessions, withLiveSession, withProvisionalDaily } from './liveSession.ts';
 import type { LiveSession } from './liveSession.ts';
 
 export const historyPilot = import.meta.env?.EAGLE_HISTORY_PILOT === true;
@@ -642,8 +642,10 @@ export function useTimeframeRange(symbol?: HistorySymbol, timeframe?: HistoryTim
   const result = useMemo(() => !range.bars || range.from === undefined || range.to === undefined || !timeframe ? undefined :
     groupedStretch({ from: range.from, to: range.to, bars: range.bars }, timeframe, mode, live), [timeframe, mode, range.bars, range.from, range.to, live]);
   // `baseBars`: bars of the stored series behind them, to tell a series without bars from a session without any.
-  // `liveSession`: the session in progress joined to the bars, once its first answer is in.
-  return { ...range, bars: result?.bars, daily: result?.daily, baseBars: range.bars?.length, liveSession: live?.session };
+  // `liveSession`: the session in progress joined to the bars, once its first answer is in; `liveReady`: that answer,
+  // with or without a session, is in (or the bars are not at the head, where no session joins them).
+  return { ...range, bars: result?.bars, daily: result?.daily, baseBars: range.bars?.length, liveSession: live?.session,
+    liveReady: !symbol || !range.atHead || liveAnswered(symbol) };
 }
 
 /** Browser cache figures, for tests and measurements. */

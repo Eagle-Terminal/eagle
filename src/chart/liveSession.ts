@@ -27,6 +27,7 @@ let timer: ReturnType<typeof setInterval> | undefined;
 let scheduled: ReturnType<typeof setTimeout> | undefined;
 let running: Promise<void> | undefined;
 let asked = new Set<string>(); // Symbols of the refresh running or last run.
+const answered = new Set<string>(); // Symbols whose first request is over, with or without a session in progress.
 const counts = { requests: 0, failures: 0, bars: 0 };
 
 function publish() {
@@ -75,6 +76,7 @@ async function refresh() {
     } catch {
       counts.failures++; // The charts keep what they hold; the next minute asks again.
     }
+    for (const symbol of group.symbols) if (subscribers.has(symbol) && !answered.has(symbol)) { answered.add(symbol); changed = true; }
   }
   if (changed) publish();
 }
@@ -102,6 +104,7 @@ function subscribe(symbols: readonly string[]) {
       const count = (subscribers.get(symbol) ?? 1) - 1;
       if (count > 0) { subscribers.set(symbol, count); continue; }
       subscribers.delete(symbol);
+      answered.delete(symbol);
       if (held.delete(symbol)) publish();
     }
     if (!subscribers.size && timer) { clearInterval(timer); timer = undefined; }
@@ -136,6 +139,8 @@ export const liveStats = () => ({ ...counts, symbols: subscribers.size, held: he
 export function configureLiveSessions({ refreshMs = 60_000, reset = false } = {}) {
   intervalMs = refreshMs;
   if (timer) { clearInterval(timer); timer = subscribers.size ? setInterval(() => void run(), intervalMs) : undefined; }
-  if (reset) { held.clear(); Object.assign(counts, { requests: 0, failures: 0, bars: 0 }); publish(); }
+  if (reset) { held.clear(); answered.clear(); Object.assign(counts, { requests: 0, failures: 0, bars: 0 }); publish(); }
 }
+/** True once the first request for a symbol shown is over: its session in progress, if any, is then held. */
+export const liveAnswered = (symbol: string) => answered.has(symbol);
 export const refreshLiveSessions = run;

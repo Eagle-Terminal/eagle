@@ -7,9 +7,10 @@ import { afterEach, describe, it, mock } from 'node:test';
 import { act, useState } from 'react';
 import ChartPanel from './ChartPanel.tsx';
 import { Chart } from './engine/chart.ts';
-import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, TIMEFRAMES } from './chartSettings.ts';
+import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, TIMEFRAMES, availableIndicator, indicatorVisible } from './chartSettings.ts';
 import type { ChartSettings, Timeframe } from './chartSettings.ts';
 import { ChartSyncGroup } from './chartSync.ts';
+import { indicatorWarmup } from './chartView.ts';
 import type { ChartViews, SavedChartView } from './chartView.ts';
 import { timeframeStart } from './demoBars.ts';
 import type { Bar } from './demoBars.ts';
@@ -390,6 +391,207 @@ describe('switching the ticker and the timeframe', () => {
     await settle(service);
     assert.deepEqual(new Set(service.requests.map(params => params.get('interval'))), intervals, 'the same series, no other base');
     assert.equal(service.alpaca.calls.length, alpaca, 'Alpaca is not called again');
+    service.close();
+  });
+});
+
+// --- Switching out of an older stretch: the 300-bar rule (decision of 10/12/2026). ---
+
+/** 299th, 300th, 301st. */
+const ordinal = (n: number) => n + (n % 10 === 1 && n % 100 !== 11 ? 'st' : 'th');
+/** Bars the panel loads before the first visible one for the default indicators, as ChartPanel counts them. */
+const warmupOf = (timeframe: Timeframe) => indicatorWarmup(DEFAULT_CHART.indicators.filter(item =>
+  availableIndicator(item.kind) && indicatorVisible(item, timeframe)), timeframe);
+/** The rightmost bar whose centre is on the plot, and whether its right edge touches the price axis. */
+const rightIndex = (chart: Chart) => Math.min(chart.times.length - 1, Math.floor(chart.timeScale.xToIndex(chart.timeScale.width) + 1e-9));
+const againstAxis = (chart: Chart, index: number) =>
+  near(chart.timeScale.indexToX(index) + chart.timeScale.spacing / 2, chart.timeScale.width, 1e-9);
+/** A view of `slots` bars with the bar at `time` against the price axis, left as a gesture would leave it. */
+const placeRight = async (chart: Chart, time: number, slots: number) => {
+  await act(async () => {
+    const index = chart.indexAtTime(time);
+    assert.equal(chart.times[index], time, 'the bar to place is loaded');
+    chart.setViewport({ spacing: chart.timeScale.width / slots, rightOffset: index - (chart.times.length - 1) });
+    chart.emitView();
+  });
+  await gestureSaved();
+};
+/** Scrolls to the oldest bars loaded, as the user would, until the chart holds `time`. */
+async function scrollBack(chart: Chart, service: Service, time: number) {
+  for (let step = 0; step < 20 && chart.times[0] > time; step++) {
+    await act(async () => {
+      // 400 bars across the plot, the oldest one held at the left edge.
+      chart.setViewport({ spacing: chart.timeScale.width / 400, rightOffset: 400 - (chart.times.length - 1) - 0.5 });
+      chart.emitView();
+    });
+    await gestureSaved();
+    await settle(service);
+  }
+  assert.ok(chart.times[0] <= time, 'the older bars are loaded');
+}
+
+describe('switching out of an older stretch: the 300-bar rule', () => {
+  for (const nth of [299, 300, 301]) {
+    it(`another ticker on 1D, the date on the ${ordinal(nth)} bar of the destination: ${nth > 300 ? 'the 300th' : 'the same date'} against the axis`, async () => {
+      const service = chartService();
+      const { control } = await open(service, 'ZTS', '1D');
+      const chart = control.chart!;
+      const days = [...reference(service, 'AAPL', '1D').keys()];
+      const date = days[days.length - nth];
+      await scrollBack(chart, service, date);
+      await placeRight(chart, date, 120);
+      if (nth === 299) await axisDrag(chart, 60);
+      await act(async () => control.setSymbol('AAPL'));
+      await settle(service);
+      const right = rightIndex(chart);
+      assert.equal(chart.times[right], days[days.length - Math.min(nth, 300)], 'the bar against the axis');
+      if (nth === 299) {
+        // A manual scale stays manual, framed on the prices of AAPL on screen once its bars are in.
+        assert.equal(chart.panes[0].scale.autoScale, false);
+        const [low, high] = axis(chart);
+        const [visibleLow, visibleHigh] = visibleLowHigh(chart);
+        assert.ok(low < visibleHigh && visibleLow < high, `framed on the new prices: ${low}–${high} over ${visibleLow}–${visibleHigh}`);
+      }
+      assert.ok(againstAxis(chart, right), 'its right edge on the price axis');
+      assert.ok(near(slotsOf(chart), 120, 1e-6), 'the zoom on screen');
+      const left = Math.floor(chart.timeScale.xToIndex(0));
+      assert.ok(left >= warmupOf('1D'), `the visible bars and the warm-up of the indicators are loaded (${left} before the plot)`);
+      assertShowsReference(shownBars(chart), reference(service, 'AAPL', '1D'), `AAPL ${nth}`);
+      if (nth === 301) {
+        // Back to the present from the 300th: the bars up to the newest one are already held, nothing is asked again.
+        const first = chart.times[0];
+        const asked = service.requests.length;
+        for (let step = 0; step < 80 && !chart.timeScale.lastCenterVisible(); step++) {
+          await wheel(chart, { deltaY: chart.timeScale.width * 0.3, shiftKey: true });
+          await act(async () => { await new Promise(resolve => setTimeout(resolve, 5)); });
+        }
+        await gestureSaved();
+        await settle(service);
+        assert.ok(chart.timeScale.lastCenterVisible(), 'the newest bar reached');
+        assert.equal(newestTime(chart), days.at(-1));
+        const later = service.requests.slice(asked);
+        assert.ok(later.every(params => params.has('before') && Number(params.get('before')) <= first),
+          `only bars older than the ones held: ${later.map(params => params.toString()).join(' | ')}`);
+      }
+      service.close();
+    });
+  }
+
+  for (const nth of [299, 300, 301]) {
+    it(`1D to 1W, the date in the ${ordinal(nth)} week: the limit counts the weekly bars shown, not the daily bars behind them`, async () => {
+      const service = chartService();
+      const { control } = await open(service, 'ZTS', '1D');
+      const chart = control.chart!;
+      const weeks = [...reference(service, 'ZTS', '1W').keys()];
+      const week = weeks[weeks.length - nth];
+      // The last session of that week on 1D.
+      const date = [...reference(service, 'ZTS', '1D').keys()].filter(time => timeframeStart(time, '1W' as never) === week).at(-1)!;
+      await scrollBack(chart, service, date);
+      await placeRight(chart, date, 120);
+      await act(async () => control.setTimeframe('1W'));
+      await settle(service);
+      const right = rightIndex(chart);
+      assert.equal(chart.times[right], weeks[weeks.length - Math.min(nth, 300)], 'the week against the axis');
+      assert.ok(againstAxis(chart, right));
+      assert.ok(near(slotsOf(chart), 120, 1e-6));
+      assert.ok(Math.floor(chart.timeScale.xToIndex(0)) >= warmupOf('1W'), 'the visible weeks and the warm-up are loaded');
+      assertShowsReference(shownBars(chart), reference(service, 'ZTS', '1W'), `1W ${nth}`);
+      service.close();
+    });
+  }
+
+  it('short history out of an older stretch: 26 weekly bars that fit the zoom show whole, ending at the configured margin', async () => {
+    const service = chartService({ market: { listed: { ZYME: '2026-06-15' } } });
+    const { control } = await open(service, 'ZTS', '1W');
+    const chart = control.chart!;
+    const before = [...reference(service, 'ZTS', '1W').keys()].filter(time => time < Date.parse('2026-05-01T00:00:00Z') / 1000).at(-1)!;
+    await placeRight(chart, before, 60);
+    await act(async () => control.setSymbol('ZYME'));
+    await settle(service);
+    const weeks = [...reference(service, 'ZYME', '1W').keys()];
+    assert.equal(weeks.length, 26);
+    assert.deepEqual(chart.times, weeks, 'every week of ZYME');
+    assert.ok(near(chart.timeScale.spacing, chart.timeScale.width / 60, 1e-9), 'the zoom of 60 bars');
+    assert.ok(near(chart.timeScale.rightOffset, 10), `the configured margin (${chart.timeScale.rightOffset})`);
+    assert.ok(chart.timeScale.indexToX(0) > chart.timeScale.spacing, 'the first week on screen, with room to its left');
+    service.close();
+  });
+
+  it('short history out of an older stretch: 126 daily bars in a window of 80 start at the left edge, the rest to the right', async () => {
+    const service0 = chartService();
+    const days = [...reference(service0, 'ZTS', '1D').keys()];
+    service0.close();
+    const listed = new Date(days[days.length - 126] * 1000).toISOString().slice(0, 10);
+    const service = chartService({ market: { listed: { ZYME: listed } } });
+    const { control } = await open(service, 'ZTS', '1D');
+    const chart = control.chart!;
+    await placeRight(chart, days[days.length - 200], 80);
+    await act(async () => control.setSymbol('ZYME'));
+    await settle(service);
+    const own = [...reference(service, 'ZYME', '1D').keys()];
+    assert.equal(own.length, 126);
+    assert.deepEqual(chart.times, own, 'the whole history of ZYME is held');
+    assert.ok(near(chart.timeScale.spacing, chart.timeScale.width / 80, 1e-9), 'the zoom of 80 bars');
+    assert.ok(near(chart.timeScale.indexToX(0) - chart.timeScale.spacing / 2, 0, 1e-9), 'the first bar at the left edge');
+    assert.equal(rightIndex(chart), 79, 'the first 80 bars on screen');
+    // Forward to the newest bar over what is held: nothing is asked again.
+    const asked = service.requests.length;
+    for (let step = 0; step < 40 && !chart.timeScale.lastCenterVisible(); step++) {
+      await wheel(chart, { deltaY: chart.timeScale.width * 0.3, shiftKey: true });
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 5)); });
+    }
+    await gestureSaved();
+    await settle(service);
+    assert.ok(chart.timeScale.lastCenterVisible());
+    assert.deepEqual(service.requests.slice(asked).map(params => params.toString()), [], 'no request');
+    service.close();
+  });
+
+  it('with the newest bar on screen, a timeframe with few bars keeps the spacing and the space, the rest of the plot empty on the left', async () => {
+    const service = chartService({ market: { listed: { ZYME: '2026-11-20' } } });
+    const { control } = await open(service, 'ZYME', '1D');
+    const chart = control.chart!;
+    await placeAt(chart, 20, 120);
+    await gestureSaved();
+    await act(async () => control.setTimeframe('1W'));
+    await settle(service);
+    const weeks = [...reference(service, 'ZYME', '1W').keys()];
+    assert.equal(weeks.length, 4, 'listed on Friday 20 November: four weeks');
+    assert.deepEqual(chart.times, weeks);
+    assert.ok(near(chart.timeScale.spacing, chart.timeScale.width / 120, 1e-9), `the same spacing (${slotsOf(chart)} bars across)`);
+    assert.ok(near(chart.timeScale.rightOffset, 20), `the space of 20 bars (${chart.timeScale.rightOffset})`);
+    assert.ok(chart.timeScale.indexToX(0) > chart.timeScale.width * 0.7, 'the four weeks at the right, the plot empty to their left');
+    service.close();
+  });
+
+  it('the zoom saved for the destination, with the place and the space of the screen, also for a zoom saved before F5', async () => {
+    const service = chartService();
+    // 1W saved on an earlier page with a zoom of 60 bars and a space of 5.
+    const weekly: SavedChartView = { symbol: 'ZTS', interval: '1W', follow: true, bars: 55, offset: 5, from: 0, to: 0 };
+    const { control } = await open(service, 'ZTS', '1D', { views: { '1W': weekly } });
+    const chart = control.chart!;
+    await placeAt(chart, 20, 120);
+    await gestureSaved();
+    await act(async () => control.setTimeframe('1W'));
+    await settle(service);
+    assert.ok(near(slotsOf(chart), 60, 1e-6) && near(chart.timeScale.rightOffset, 20),
+      `1W: the zoom of 60 with the space of 20 left on 1D (${slotsOf(chart)}, ${chart.timeScale.rightOffset})`);
+    // On this page: 1W at a zoom of 80 with a space of 5; back on 1D, its zoom of 120 with that space.
+    await placeAt(chart, 5, 80);
+    await gestureSaved();
+    await act(async () => control.setTimeframe('1D'));
+    await settle(service);
+    assert.ok(near(slotsOf(chart), 120, 1e-6) && near(chart.timeScale.rightOffset, 5), `1D: ${slotsOf(chart)}, ${chart.timeScale.rightOffset}`);
+    // Out of an older stretch of 1D: the zoom saved for 1W, its week holding the date against the axis.
+    const days = [...reference(service, 'ZTS', '1D').keys()];
+    const date = days[days.length - 40];
+    await placeRight(chart, date, 120);
+    await act(async () => control.setTimeframe('1W'));
+    await settle(service);
+    const right = rightIndex(chart);
+    assert.equal(chart.times[right], timeframeStart(date, '1W' as never));
+    assert.ok(againstAxis(chart, right));
+    assert.ok(near(slotsOf(chart), 80, 1e-6), `the zoom saved for 1W (${slotsOf(chart)})`);
     service.close();
   });
 });
