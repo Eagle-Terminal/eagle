@@ -30,7 +30,7 @@ import { HISTORY_RECENT_BARS, benchmarkNeed, coversStudyWindow, emptyBars, histo
 import { HISTORY_SWITCH_BARS, anchorView, barsAfter, captureView, carryView, followingNow, indicatorWarmup, keepAnchor, leaveFraming, openingView, placeFraming,
   placeView, restoreView, slotsOf, switchPlacement, switchRequest, untouchedFraming, viewNeed } from './chartView.ts';
 import type { ChartViews, PlacedView, PriceFraming, SavedChartView, SwitchRequest } from './chartView.ts';
-import type { HistorySymbol, HistoryTimeframe } from './historyPilot.ts';
+import type { HistorySymbol } from './historyPilot.ts';
 import { isIntraday, parseTimeframe, timeframeCount, timeframeInfo } from './timeframes.ts';
 import { engineSeriesType, isBarChart, isCandleChart, priceData } from './priceSeries.ts';
 import { kmaSeries, updateRsSeries } from './studies.ts';
@@ -1149,14 +1149,8 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
           <ChartDataLine chart={chart} bars={bars} dailyBars={dailyBars} timeframe={settings.timeframe} appearance={appearance}
             indicators={historyPilot ? activeIndicators : availableIndicators} seriesByStudy={studySeries} selectedId={selectedIndicator?.id}
             pilotControls={historyPilot ? <>
-              <select className="chart-history-select" aria-label="History interval" value={pilotTimeframe ?? settings.timeframe}
-                onChange={event => {
-                  const timeframe = event.currentTarget.value as HistoryTimeframe;
-                  void update(current => ({ ...current, timeframe }));
-                }}>
-                {!pilotTimeframe && <option value={settings.timeframe} disabled>{settings.timeframe}</option>}
-                {symbolTimeframes.map(timeframe => <option key={timeframe}>{timeframe}</option>)}
-              </select>
+              {symbol && appearance.advanced?.dataSymbol !== false && <span>{symbol}</span>}
+              {appearance.advanced?.dataTimeframe !== false && <span>{settings.timeframe}</span>}
               {intradayChart && <select className="chart-history-select" aria-label="Intraday session" value={extended ? 'Extended' : 'Regular'}
                 onChange={event => {
                   const session = event.currentTarget.value;
