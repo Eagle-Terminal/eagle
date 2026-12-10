@@ -2,9 +2,9 @@ import { useMemo, useState } from 'react';
 import { calendarUTC } from './calendarDates.ts';
 import {
   INDEX_BASE, INDEX_RANGES, MAX_INDEXES, MAX_INDEX_NAME, MAX_INDEX_SYMBOLS,
-  indexMovers, indexSeries, indexStats, indexWindow, parseSymbols,
+  indexMembers, indexSeries, indexStats, indexWindow, parseSymbols,
 } from './customIndex.ts';
-import type { CustomIndex, IndexCloses, IndexPoint } from './customIndex.ts';
+import type { CustomIndex, IndexCloses, IndexMember, IndexPoint } from './customIndex.ts';
 import { PREVIEW_INDEXES } from './customIndexPreview.ts';
 import { previewCloses } from './previewPrices.ts';
 
@@ -118,11 +118,45 @@ function Figure({ points, mark, name, benchmark, base, point, onPoint }: {
   </div>;
 }
 
+/** A cesta papel por papel: é a tabela de ganhos e perdas da planilha. */
+function Members({ members, up, inside, total, start }: {
+  members: IndexMember[];
+  up: number;
+  inside: number;
+  total: number;
+  start: string;
+}) {
+  return <div className="own-index-members">
+    <p>{up} up · {inside - up} down since {dayLabel.format(calendarUTC(start))}
+      {inside < total && <> · {total - inside} left out, no price that day</>}</p>
+    <table aria-label="Index members since start">
+      <colgroup><col /><col /><col /><col /></colgroup>
+      <thead><tr>
+        <th scope="col">Symbol</th>
+        <th scope="col">Since start</th>
+        <th scope="col">Day</th>
+        <th scope="col" title="Share of the basket today: the equal weight drifts with the price">Weight</th>
+      </tr></thead>
+      <tbody>{members.map(member => <tr key={member.symbol}>
+        <th scope="row">{member.symbol}</th>
+        <td data-tone={member.inside ? tone(member.change) : undefined}>
+          {member.inside ? signed(member.change) : '—'}
+        </td>
+        <td data-tone={member.day === undefined ? undefined : tone(member.day)}>
+          {member.day === undefined ? '—' : signed(member.day)}
+        </td>
+        <td>{member.inside ? `${member.weight.toFixed(1)}%` : <small title="No price on the start date">Out</small>}</td>
+      </tr>)}</tbody>
+    </table>
+  </div>;
+}
+
 export function CustomIndexPanel({ indexes = PREVIEW_INDEXES, selected, prices }: {
   indexes?: CustomIndex[];
   selected?: string;
   prices?: IndexCloses;
 }) {
+  const [view, setView] = useState('chart');
   const [range, setRange] = useState('ALL');
   const [point, setPoint] = useState<number>();
   const index = indexes.find(item => item.id === selected) ?? indexes[0];
@@ -137,7 +171,7 @@ export function CustomIndexPanel({ indexes = PREVIEW_INDEXES, selected, prices }
     const peak = series.points.reduce((high, item) => Math.max(high, item.value), 0);
     return {
       series, mark, stats, markStats, peak,
-      movers: indexMovers(index.symbols, closes, series.start),
+      members: indexMembers(index.symbols, closes, series.start),
       fromPeak: stats && peak ? (stats.value / peak - 1) * 100 : 0,
     };
   }, [index, prices]);
@@ -161,8 +195,10 @@ export function CustomIndexPanel({ indexes = PREVIEW_INDEXES, selected, prices }
   const markSpot = spot && shown.mark?.find(item => item.date === spot.date);
   const markValue = markSpot?.value ?? data.markStats?.value;
   const markSince = markValue === undefined ? undefined : (markValue / index.base - 1) * 100;
-  const best = data.movers[0];
-  const worst = data.movers[data.movers.length - 1];
+  const inside = data.members.filter(member => member.inside);
+  const best = inside[0];
+  const worst = inside[inside.length - 1];
+  const up = inside.filter(member => member.change > 0).length;
   const read = spot?.date ?? data.series.points[data.series.points.length - 1].date;
 
   return <section className="own-index" aria-label={index.name}>
@@ -175,22 +211,30 @@ export function CustomIndexPanel({ indexes = PREVIEW_INDEXES, selected, prices }
       </div>
       <div className="own-index-controls">
         <time dateTime={read}>{fullDate.format(calendarUTC(read))}</time>
-        <select className="market-compact-button" aria-label="Chart range" value={range}
+        <select className="market-compact-button" aria-label="Index view" value={view}
+          onChange={event => { setView(event.target.value); setPoint(undefined); }}>
+          <option value="chart">Chart</option>
+          <option value="members">Members</option>
+        </select>
+        {view === 'chart' && <select className="market-compact-button" aria-label="Chart range" value={range}
           onChange={event => { setRange(event.target.value); setPoint(undefined); }}>
           {INDEX_RANGES.map(item => <option key={item.label} value={item.label}>{item.label}</option>)}
-        </select>
+        </select>}
       </div>
     </div>
-    <div className="own-index-legend">
-      <span data-series="index">{index.name} <b>{whole.format(value)}</b>
-        <b data-tone={tone(since)}>{signed(since)}</b></span>
-      {index.benchmark && markValue !== undefined && markSince !== undefined &&
-        <span data-series="mark">{index.benchmark} <b>{whole.format(markValue)}</b>
-          <b data-tone={tone(markSince)}>{signed(markSince)}</b></span>}
-      <small>Equal weight · {whole.format(index.base)} on {dayLabel.format(calendarUTC(data.series.start))}</small>
-    </div>
-    <Figure points={shown.points} mark={shown.mark} name={index.name} benchmark={index.benchmark}
-      base={index.base} point={point} onPoint={setPoint} />
+    {view === 'chart' ? <>
+      <div className="own-index-legend">
+        <span data-series="index">{index.name} <b>{whole.format(value)}</b>
+          <b data-tone={tone(since)}>{signed(since)}</b></span>
+        {index.benchmark && markValue !== undefined && markSince !== undefined &&
+          <span data-series="mark">{index.benchmark} <b>{whole.format(markValue)}</b>
+            <b data-tone={tone(markSince)}>{signed(markSince)}</b></span>}
+        <small>Equal weight · {whole.format(index.base)} on {dayLabel.format(calendarUTC(data.series.start))}</small>
+      </div>
+      <Figure points={shown.points} mark={shown.mark} name={index.name} benchmark={index.benchmark}
+        base={index.base} point={point} onPoint={setPoint} />
+    </> : <Members members={data.members} up={up} inside={inside.length}
+      start={data.series.start} total={index.symbols.length} />}
     <dl className="own-index-summary">
       {index.benchmark && markSince !== undefined && <div>
         <dt>vs {index.benchmark}</dt>

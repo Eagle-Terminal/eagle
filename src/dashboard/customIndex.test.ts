@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  INDEX_BASE, indexMovers, indexSeries, indexStats, indexWindow, parseSymbols, validCustomIndexes,
+  INDEX_BASE, indexMembers, indexMovers, indexSeries, indexStats, indexWindow, parseSymbols, validCustomIndexes,
 } from './customIndex.ts';
 import type { CustomIndex, IndexCloses } from './customIndex.ts';
 import { shiftCalendarDays } from './calendarDates.ts';
@@ -58,6 +58,21 @@ describe('índices do usuário', () => {
     const movers = indexMovers(['CAI', 'SOBE'], closes, '2026-03-02');
     assert.deepEqual(movers.map(item => item.symbol), ['SOBE', 'CAI']);
     assert.equal(movers[0].change, 50);
+  });
+
+  it('a lista mostra papel por papel: o dia, o peso de hoje e quem ficou de fora', () => {
+    const closes: IndexCloses = {
+      SOBE: dias([10, 15, 30]), CAI: dias([10, 9, 5]), TARDE: { '2026-03-03': 7, '2026-03-04': 8 },
+    };
+    const lista = indexMembers(['CAI', 'TARDE', 'SOBE'], closes, '2026-03-02');
+    assert.deepEqual(lista.map(item => item.symbol), ['SOBE', 'CAI', 'TARDE'], 'quem ficou de fora vai no fim');
+    assert.deepEqual(lista.map(item => item.inside), [true, true, false]);
+    assert.equal(lista[0].change, 200);
+    assert.equal(lista[0].day, 100, 'o último pregão do papel');
+    assert.equal(Math.round(lista[0].weight + lista[1].weight), 100, 'os pesos de dentro somam a cesta');
+    assert.equal(lista[2].weight, 0);
+    assert.deepEqual(indexMovers(['CAI', 'TARDE', 'SOBE'], closes, '2026-03-02').map(item => item.symbol),
+      ['SOBE', 'CAI'], 'os movers são só quem entrou');
   });
 
   it('a cesta de demonstração dá uma linha inteira', () => {

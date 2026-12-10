@@ -3058,6 +3058,21 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* A lista: a cesta papel por papel, do que mais subiu ao que mais caiu. */
+.own-index-members { flex: 1; min-height: 60px; padding: 5px 8px 8px; overflow: auto; }
+.own-index-members p { margin: 0 0 5px; color: var(--muted); font-size: 9px; }
+.own-index-members table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 10px; }
+.own-index-members col { width: 24%; }
+.own-index-members th[scope='row'] { overflow: hidden; text-overflow: ellipsis; }
+.own-index-members :is(th, td) { padding: 4px 6px; text-align: right; border: 1px solid var(--row-line, #242424); }
+.own-index-members :is(thead th, th[scope='row']) { text-align: left; }
+.own-index-members thead th { position: sticky; top: 0; color: var(--muted); font-weight: 400; background: var(--surface-raised, #111); }
+.own-index-members thead th:not(:first-child) { text-align: right; }
+.own-index-members tbody tr:nth-child(even) { background: var(--surface-raised, #111); }
+.own-index-members th[scope='row'] { color: var(--text); font-weight: 600; }
+.own-index-members td { font-variant-numeric: tabular-nums; }
+.own-index-members small { color: var(--muted); }
+
 .own-index-empty { margin: 0; color: var(--muted); font-size: 11px; padding: 10px; }
 
 .panel-settings:has(.own-index-settings) { width: 340px; }

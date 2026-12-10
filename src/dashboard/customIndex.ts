@@ -97,16 +97,48 @@ export function indexStats(series: IndexSeries | undefined, base = INDEX_BASE): 
   };
 }
 
-/** Quanto cada papel rendeu desde a partida, do melhor para o pior. */
-export function indexMovers(symbols: string[], closes: IndexCloses, start: string) {
-  return symbols.map(symbol => {
+export type IndexMember = {
+  symbol: string;
+  /** Quanto rendeu desde a partida. */
+  change: number;
+  /** O que fez no último pregão. */
+  day?: number;
+  /** Quanto do dinheiro da cesta está nele hoje: o peso igual do começo anda com o preço. */
+  weight: number;
+  /** Papel sem preço no dia de partida ficou de fora da conta. */
+  inside: boolean;
+};
+
+/**
+ * Papel por papel: o que rendeu desde a partida, o que fez no dia e quanto pesa hoje.
+ * Quem entrou na cesta vem primeiro, do melhor para o pior; quem ficou de fora vai no fim.
+ */
+export function indexMembers(symbols: string[], closes: IndexCloses, start: string): IndexMember[] {
+  const rows = symbols.map(symbol => {
     const history = closes[symbol];
-    const from = history?.[start];
     const dates = history ? Object.keys(history).sort() : [];
-    const to = history?.[dates[dates.length - 1]];
-    return from && to ? { symbol, change: (to / from - 1) * 100 } : undefined;
-  }).filter((item): item is { symbol: string; change: number } => !!item)
-    .sort((first, second) => second.change - first.change);
+    const last = dates[dates.length - 1];
+    const to = last === undefined ? undefined : history?.[last];
+    if (to === undefined) return undefined;
+    const from = history?.[start];
+    const before = history?.[dates[dates.length - 2]];
+    const growth = from === undefined ? undefined : to / from;
+    return {
+      symbol,
+      change: growth === undefined ? 0 : (growth - 1) * 100,
+      day: before === undefined ? undefined : (to / before - 1) * 100,
+      growth,
+      inside: growth !== undefined,
+    };
+  }).filter((row): row is NonNullable<typeof row> => !!row);
+  const total = rows.reduce((sum, row) => sum + (row.growth ?? 0), 0);
+  return rows.map(({ growth, ...row }) => ({ ...row, weight: total && growth ? growth / total * 100 : 0 }))
+    .sort((first, second) => Number(second.inside) - Number(first.inside) || second.change - first.change);
+}
+
+/** Quanto cada papel da cesta rendeu desde a partida, do melhor para o pior. */
+export function indexMovers(symbols: string[], closes: IndexCloses, start: string) {
+  return indexMembers(symbols, closes, start).filter(row => row.inside);
 }
 
 /** A janela escolhida do gráfico, nunca tão curta que sobre um ponto só. */
