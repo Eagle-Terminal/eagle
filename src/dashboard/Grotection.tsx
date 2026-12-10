@@ -45,39 +45,42 @@ function AverageChoice({ average, onAverage, horizon }: {
   horizon: string;
 }) {
   return <span className="grot-average">
+    (
     <select aria-label={`${horizon} moving average period`} value={average.period}
+      style={{ width: `${String(average.period).length * 0.56 + 0.1}em` }}
       onChange={event => onAverage({ ...average, period: Number(event.target.value) })}>
       {MOVING_AVERAGE_PERIODS.map(period => <option key={period} value={period}>{period}</option>)}
     </select>
-    <select aria-label={`${horizon} moving average type`} value={average.type}
+    <select aria-label={`${horizon} moving average type`} value={average.type} style={{ width: '1.85em' }}
       onChange={event => onAverage({ ...average, type: event.target.value as MovingAverage['type'] })}>
-      {MOVING_AVERAGE_TYPES.map(type => <option key={type} value={type}>{type.toUpperCase()}</option>)}
+      {MOVING_AVERAGE_TYPES.map(type => <option key={type} value={type}>{type}</option>)}
     </select>
+    )
   </span>;
 }
 
 function Row({ name, average, reading, children }: {
   name: string;
-  average: string;
+  average?: string;
   reading?: GrotectionReading;
   children?: React.ReactNode;
 }) {
-  return <div className="grot-row">
-    <div className="grot-label">
-      <div><strong>{name}</strong>{children ?? <em>{average}</em>}</div>
-      {reading?.since
-        ? <small data-state={reading.state}>
-            {changeDate.format(calendarUTC(reading.since.date))} {GROTECTION_STATE[reading.state].name}
-            {' ⇐ '}{GROTECTION_STATE[reading.since.from].name}
-          </small>
-        : <small>{reading ? 'No change on record' : 'No data'}</small>}
-    </div>
-    <div className="grot-share">{reading ? `${Math.round(reading.share)}%` : '—'}
-      <small>{reading ? `${reading.above}/${reading.count}` : ''}</small>
+  return <>
+    <div className="grot-name">
+      <div>
+        <strong>{name}</strong>
+        {children ?? <span className="grot-average">({average})</span>}
+        <span className="grot-point">==&gt;</span>
+        <em>{reading ? `${Math.round(reading.share)}% · ${reading.above}/${reading.count}` : 'no data'}</em>
+      </div>
+      {reading?.since && <small data-state={reading.state}>
+        {changeDate.format(calendarUTC(reading.since.date))} {GROTECTION_STATE[reading.state].name}
+        {' ⇐ '}{GROTECTION_STATE[reading.since.from].name}
+      </small>}
     </div>
     {GROTECTION_STATES.map(state => <div key={state} className="grot-cell" data-state={state}
       data-on={reading?.state === state || undefined}>{GROTECTION_STATE[state].arrow}</div>)}
-  </div>;
+  </>;
 }
 
 export function Grotection({ settings = defaultGrotection, onSettings, lists, prices }: {
@@ -124,21 +127,20 @@ export function Grotection({ settings = defaultGrotection, onSettings, lists, pr
   const setAverage = (horizon: GrotectionHorizon) => (average: MovingAverage) =>
     onSettings({ ...settings, [horizon]: average });
   return <section className="grot" aria-label={`Grotection for ${universe.name}`}>
-    <div className="grot-head">
-      <span />
-      <span className="grot-share">Above</span>
-      {GROTECTION_STATES.map(state => <span key={state} className="grot-cell" data-state={state}>
+    <div className="grot-table" role="table">
+      <span className="grot-th" />
+      {GROTECTION_STATES.map(state => <span key={state} className="grot-th" data-state={state}>
         {GROTECTION_STATE[state].name}
       </span>)}
+      {readings.leaders && <Row name="Market leaders" reading={readings.leaders}
+        average={`top ${LEADERS} · ${averageLabel(settings.short)}`} />}
+      {GROTECTION_HORIZONS.map(({ key, name }) => <Row key={key} name={name} reading={readings[key]}>
+        <AverageChoice horizon={name} average={settings[key]} onAverage={setAverage(key)} />
+      </Row>)}
     </div>
-    {readings.leaders && <Row name="Market leaders" reading={readings.leaders}
-      average={`top ${LEADERS} by weight · ${averageLabel(settings.short)}`} />}
-    {GROTECTION_HORIZONS.map(({ key, name }) => <Row key={key} name={name}
-      average={averageLabel(settings[key])} reading={readings[key]}>
-      <AverageChoice horizon={name} average={settings[key]} onAverage={setAverage(key)} />
-    </Row>)}
     <p className="grot-source">
-      {universe.symbols.length} symbols · {GROTECTION_GROW}% and up is grow, {GROTECTION_PROTECT}% and down is protect
+      {universe.name} · {universe.symbols.length} symbols · {GROTECTION_GROW}% and up is grow,
+      {' '}{GROTECTION_PROTECT}% and down is protect
     </p>
   </section>;
 }

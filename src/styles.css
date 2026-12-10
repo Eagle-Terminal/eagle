@@ -2856,37 +2856,47 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .aaii-source { margin: 0; color: var(--muted); font-size: 9px; }
 .aaii-empty { color: var(--muted); font-size: 11px; padding: 10px; }
 
-/* Grotection: cada linha é uma média móvel, e a seta acesa diz o que a maioria dos papéis
-   está fazendo em volta dela. As três colunas ficam sempre à vista, como na planilha. */
-.grot { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: auto; padding: 6px 8px; }
-.grot-head, .grot-row { display: grid; grid-template-columns: minmax(0, 1fr) 54px repeat(3, 58px); align-items: center; }
-.grot-head { padding-bottom: 4px; border-bottom: 1px solid var(--row-line, #1a1a1a); }
-.grot-head .grot-cell, .grot-head .grot-share {
-  color: var(--muted); font-size: 9px; font-weight: 700; letter-spacing: .6px; text-align: center;
+/* Grotection: uma tabela de verdade, como a da planilha. As três colunas são caixas com
+   borda, a seta acesa diz onde a linha está, e o nome carrega a média que ele usa. */
+.grot { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: auto; padding: 8px; }
+.grot-table {
+  display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, 74px);
+  border: 1px solid var(--line, #262626); border-width: 1px 0 0 1px;
 }
-.grot-head [data-state='protect'] { color: var(--sunset-red); }
-.grot-head [data-state='grow'] { color: var(--market-positive); }
-.grot-row { padding: 6px 0; border-bottom: 1px solid var(--row-line, #1a1a1a); }
-.grot-row:last-of-type { border-bottom: 0; }
-.grot-label { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.grot-label div { display: flex; align-items: center; gap: 6px; }
-.grot-label strong { color: var(--text); font-size: 11px; font-weight: 700; letter-spacing: .3px; }
-.grot-label em { color: var(--muted); font-size: 10px; font-style: normal; }
-.grot-label small { color: var(--muted); font-size: 9px; }
-.grot-label small[data-state='protect'] { color: var(--sunset-red); }
-.grot-label small[data-state='neutral'] { color: var(--gold); }
-.grot-label small[data-state='grow'] { color: var(--market-positive); }
-.grot-average { display: flex; gap: 3px; }
+.grot-th, .grot-name, .grot-cell { border: 1px solid var(--line, #262626); border-width: 0 1px 1px 0; }
+.grot-th {
+  padding: 5px 0; color: var(--muted); font-size: 10px; font-weight: 700;
+  letter-spacing: .8px; text-align: center; background: var(--surface-panel, #0c0c0c);
+}
+.grot-th[data-state='protect'] { color: var(--sunset-red); }
+.grot-th[data-state='neutral'] { color: var(--gold); }
+.grot-th[data-state='grow'] { color: var(--market-positive); }
+.grot-name { display: flex; flex-direction: column; justify-content: center; gap: 3px; padding: 7px 10px; min-width: 0; }
+.grot-name > div { display: flex; align-items: baseline; gap: 5px; min-width: 0; }
+.grot-name strong {
+  color: var(--text); font-size: 12px; font-weight: 700; letter-spacing: .4px;
+  text-transform: uppercase; white-space: nowrap;
+}
+.grot-point { color: var(--line, #2e2e2e); font-size: 11px; }
+.grot-name em { margin-inline-start: auto; color: var(--muted); font-size: 10px; font-style: normal; white-space: nowrap; }
+.grot-name small { color: var(--muted); font-size: 10px; letter-spacing: .2px; }
+.grot-name small[data-state='protect'] { color: var(--sunset-red); }
+.grot-name small[data-state='neutral'] { color: var(--gold); }
+.grot-name small[data-state='grow'] { color: var(--market-positive); }
+/* A média é texto comum até o usuário ir mexer nela. */
+.grot-average { display: inline-flex; align-items: baseline; color: var(--muted); font-size: 11px; }
 .grot-average select {
-  padding: 0 2px; color: var(--text); background: var(--surface-base, #000);
-  border: 1px solid var(--row-line, #242424); border-radius: 2px; font-size: 9px;
+  padding: 0; color: var(--muted); background: none; border: 0; border-radius: 2px;
+  font: inherit; text-align: center; cursor: pointer; appearance: none;
 }
-.grot-share { color: var(--text); font-size: 13px; font-weight: 700; text-align: center; }
-.grot-share small { display: block; color: var(--muted); font-size: 9px; font-weight: 500; }
-.grot-cell { color: var(--line, #1f1f1f); font-size: 20px; line-height: 1; text-align: center; }
+.grot-average select:hover, .grot-average select:focus-visible { color: var(--text); background: var(--surface-panel, #141414); }
+.grot-cell {
+  display: flex; align-items: center; justify-content: center; min-height: 46px;
+  color: var(--line, #1f1f1f); font-size: 24px; line-height: 1;
+}
 .grot-cell[data-state='protect'][data-on] { color: var(--sunset-red); }
 .grot-cell[data-state='neutral'][data-on] { color: var(--gold); }
 .grot-cell[data-state='grow'][data-on] { color: var(--market-positive); }
-.grot-cell[data-on] { text-shadow: 0 0 12px color-mix(in srgb, currentColor 55%, transparent); }
-.grot-source { margin: auto 0 0; padding-top: 6px; color: var(--muted); font-size: 9px; }
+.grot-cell[data-on] { text-shadow: 0 0 14px color-mix(in srgb, currentColor 55%, transparent); }
+.grot-source { margin: auto 0 0; padding-top: 8px; color: var(--muted); font-size: 9px; }
 .grot-empty { color: var(--muted); font-size: 11px; padding: 10px; }
