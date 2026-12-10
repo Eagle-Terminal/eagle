@@ -65,8 +65,8 @@ export const defaultTest = (kind: GrotectionTestKind): GrotectionTest =>
       : kind === 'change' ? { kind, period: 60, level: 0 }
         : { kind, period: 250 };
 
-/** Uma linha da tabela: um indicador e, se o usuário quiser, um nome que ele escolheu. */
-export type GrotectionRow = { id: string; name?: string; test: GrotectionTest };
+/** Uma linha da tabela: um indicador. Ela se chama pela conta que faz. */
+export type GrotectionRow = { id: string; test: GrotectionTest };
 /** A fonte: um índice, com peso e portanto com líderes, ou uma watchlist do usuário. */
 export type GrotectionSource = { kind: 'index' | 'list'; id: string };
 export type GrotectionSettings = { source: GrotectionSource; leaders: boolean; rows: GrotectionRow[] };
@@ -105,7 +105,6 @@ export function validGrotection(value: unknown): value is GrotectionSettings {
     && typeof settings.leaders === 'boolean'
     && Array.isArray(settings.rows) && settings.rows.length > 0 && settings.rows.length <= MAX_GROTECTION_ROWS
     && settings.rows.every(row => !!row && typeof row.id === 'string' && row.id.length > 0
-      && (row.name === undefined || typeof row.name === 'string' && row.name.length <= 40)
       && validGrotectionTest(row.test))
     && new Set(settings.rows.map(row => row.id)).size === settings.rows.length;
 }

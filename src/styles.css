@@ -2858,12 +2858,11 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 
 /* Grotection: uma tabela de verdade, como a da planilha. As três colunas são caixas com
    borda, a seta acesa diz onde a linha está, e o nome é o que o usuário chamou de linha. */
-.grot { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: auto; padding: 8px; }
-.grot-table {
-  display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, 74px);
-  border: 1px solid var(--line, #262626); border-width: 1px 0 0 1px;
-}
+/* A moldura do painel já é a caixa: a tabela encosta nela e não desenha outra. */
+.grot { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: auto; }
+.grot-table { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, 74px); }
 .grot-th, .grot-name, .grot-cell { border: 1px solid var(--line, #262626); border-width: 0 1px 1px 0; }
+.grot-table > :nth-child(4n) { border-right-width: 0; }
 .grot-th {
   padding: 5px 0; color: var(--muted); font-size: 10px; font-weight: 700;
   letter-spacing: .8px; text-align: center; background: var(--surface-panel, #0c0c0c);
@@ -2878,7 +2877,6 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
   text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .grot-note { color: var(--muted); font-size: 11px; white-space: nowrap; }
-.grot-point { color: var(--line, #2e2e2e); font-size: 11px; }
 .grot-name em { margin-inline-start: auto; color: var(--muted); font-size: 10px; font-style: normal; white-space: nowrap; }
 .grot-name small { color: var(--muted); font-size: 10px; letter-spacing: .2px; }
 .grot-name small[data-state='protect'] { color: var(--sunset-red); }
@@ -2896,7 +2894,7 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 
 /* Settings: o universo em cima, e embaixo as linhas da tabela, uma caixa cada, na ordem em
    que aparecem. Cada linha é um indicador com os números dele e o nome que o usuário deu. */
-.panel-settings:has(.grot-settings) { width: 340px; }
+.panel-settings:has(.grot-settings) { width: 374px; }
 .grot-settings { display: grid; gap: 6px; }
 .grot-settings > strong { color: var(--gold); }
 .grot-settings > strong:not(:first-child) { margin-top: 4px; }
@@ -2906,14 +2904,9 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 }
 .grot-settings-check { display: flex; align-items: center; gap: 6px; color: var(--muted); }
 .grot-settings-check input { margin: 0; accent-color: var(--gold); }
-.grot-settings-row {
-  display: grid; gap: 4px; padding: 6px; border: 1px solid var(--row-line, #242424); border-radius: 2px;
-}
-.grot-settings-name { display: flex; gap: 6px; }
-.grot-settings-name input { flex: 1; min-width: 0; }
-.grot-settings-name button.market-compact-button { width: auto; padding: 0 6px; }
 .grot-settings-fields { display: flex; align-items: center; gap: 6px; }
+.grot-settings-fields button.market-compact-button { width: auto; padding: 0 6px; }
 .grot-settings-fields > select { flex: 1; min-width: 0; }
 .grot-settings-fields label { display: flex; align-items: center; gap: 4px; color: var(--muted); white-space: nowrap; }
-.grot-settings-fields input[type='number'] { width: 54px; }
+.grot-settings-fields input[type='number'] { width: 48px; }
 .grot-settings > button.market-compact-button { justify-self: start; width: auto; padding: 0 8px; }

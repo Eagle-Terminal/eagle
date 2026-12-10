@@ -12,7 +12,6 @@ import { GROTECTION_INDEXES, previewGrotectionPrices, previewMembers } from './g
 const changeDate = new Intl.DateTimeFormat('en-US', { month: '2-digit', day: '2-digit', year: '2-digit', timeZone: 'UTC' });
 /** Papéis com menos história que isso não dão média de 200 nem leitura honesta. */
 const ENOUGH_BARS = 220;
-const MAX_ROW_NAME = 40;
 
 export type GrotectionList = { id: string; name: string; symbols: string[] };
 type Universe = { name: string; symbols: string[]; prices: GrotectionPrices; leaders?: string[] };
@@ -51,10 +50,11 @@ export function GrotectionMarker({ settings = defaultGrotection, lists }: {
   return <small className="seasonality-source">{name ? `${name} · ` : ''}Simulated data</small>;
 }
 
-function TestFields({ row, onRow, position }: {
+function TestFields({ row, onRow, position, onRemove }: {
   row: GrotectionRow;
   onRow: (row: GrotectionRow) => void;
   position: number;
+  onRemove?: () => void;
 }) {
   const test = row.test;
   const level = GROTECTION_TESTS[test.kind].level;
@@ -86,6 +86,8 @@ function TestFields({ row, onRow, position }: {
           if (value !== undefined) setTest({ ...test, level: value });
         }} />
     </label>}
+    <button type="button" className="market-compact-button" aria-label={`Remove row ${position}`}
+      disabled={!onRemove} onClick={onRemove}>Remove</button>
   </div>;
 }
 
@@ -117,22 +119,10 @@ export function GrotectionSettingsPanel({ settings = defaultGrotection, onSettin
     </label>}
 
     <strong>Rows</strong>
-    {settings.rows.map((row, index) => <div key={row.id} className="grot-settings-row">
-      <div className="grot-settings-name">
-        <input aria-label={`Row ${index + 1} name`} placeholder={testLabel(row.test)} maxLength={MAX_ROW_NAME}
-          value={row.name ?? ''} onChange={event => {
-            const name = event.target.value;
-            const { name: _, ...rest } = row;
-            setRow(row.id, name ? { ...rest, name } : rest);
-          }} />
-        <button type="button" className="market-compact-button" aria-label={`Remove row ${index + 1}`}
-          disabled={settings.rows.length < 2}
-          onClick={() => onSettings({ ...settings, rows: settings.rows.filter(item => item.id !== row.id) })}>
-          Remove
-        </button>
-      </div>
-      <TestFields row={row} position={index + 1} onRow={next => setRow(row.id, next)} />
-    </div>)}
+    {settings.rows.map((row, index) => <TestFields key={row.id} row={row} position={index + 1}
+      onRow={next => setRow(row.id, next)}
+      onRemove={settings.rows.length < 2 ? undefined
+        : () => onSettings({ ...settings, rows: settings.rows.filter(item => item.id !== row.id) })} />)}
     <button type="button" className="market-compact-button" disabled={settings.rows.length >= MAX_GROTECTION_ROWS}
       onClick={() => onSettings({
         ...settings,
@@ -147,7 +137,6 @@ function Row({ name, note, reading }: { name: string; note?: string; reading?: G
       <div>
         <strong>{name}</strong>
         {note && <span className="grot-note">{note}</span>}
-        <span className="grot-point">==&gt;</span>
         <em>{reading ? `${Math.round(reading.share)}% · ${reading.above}/${reading.count}` : 'no data'}</em>
       </div>
       {reading?.since && <small data-state={reading.state}>
@@ -188,7 +177,7 @@ export function Grotection({ settings = defaultGrotection, lists, prices }: {
       {readings.leaders && <Row name="Market leaders" reading={readings.leaders}
         note={`top ${GROTECTION_LEADERS} · ${testLabel(settings.rows[0].test)}`} />}
       {settings.rows.map((row, index) => <Row key={row.id} reading={readings.rows[index]}
-        name={row.name || testLabel(row.test)} note={row.name ? testLabel(row.test) : undefined} />)}
+        name={testLabel(row.test)} />)}
     </div>
   </section>;
 }
