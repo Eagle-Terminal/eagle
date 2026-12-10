@@ -29,6 +29,11 @@ export const fearGreedZoneOf = (score: number): FearGreedZone =>
 /** Um dia: a nota fechada. */
 export type FearGreedDay = { date: string; score: number };
 
+/** Pregões da média móvel do gráfico: um mês. */
+export const FEAR_GREED_SMOOTH = 21;
+/** A linha que divide medo de ganância, e a faixa neutra em volta dela. */
+export const FEAR_GREED_MIDDLE = 50;
+
 /** As comparações que a CNN põe embaixo do mostrador. */
 export const FEAR_GREED_BACK = [
   { label: 'Previous close', days: 1 },

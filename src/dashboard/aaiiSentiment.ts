@@ -1,3 +1,5 @@
+import { movingAverage } from './seriesMath.ts';
+
 /**
  * A pesquisa semanal da AAII, publicada às quintas: de cada cem investidores pessoa física,
  * quantos esperam alta, quantos esperam queda e quantos não esperam nem uma coisa nem outra
@@ -44,13 +46,7 @@ export const AAII_WINDOW = 156;
 export const aaiiSpread = (series: AaiiSurvey[]) => series.map(survey => survey.bullish - survey.bearish);
 
 /** A média móvel de {@link AAII_SMOOTH} semanas, indefinida enquanto não há semanas que bastem. */
-export function aaiiSmoothed(values: number[], weeks = AAII_SMOOTH) {
-  return values.map((_, index) => {
-    if (index + 1 < weeks) return undefined;
-    const window = values.slice(index + 1 - weeks, index + 1);
-    return window.reduce((total, value) => total + value, 0) / weeks;
-  });
-}
+export const aaiiSmoothed = (values: number[], weeks = AAII_SMOOTH) => movingAverage(values, weeks);
 
 export type AaiiStats = {
   /** Média e desvio da diferença na janela de referência. */

@@ -2361,21 +2361,25 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
   background: var(--series-color);
 }
 .naaim-exposure-legend small { color: var(--muted); font-size: 9px; }
+/* A escala fica à direita, junto do último dado, e o gráfico ganha o mesmo preto e a mesma
+   grade das outras caixas de sentimento. */
 .naaim-exposure-history {
   display: grid;
   flex: 1;
   min-height: 95px;
-  grid-template-columns: 31px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 31px;
   grid-template-rows: minmax(0, 1fr) 16px;
-  padding: 3px 8px 0 0;
+  padding: 3px 0 0 4px;
   color: var(--muted);
   font-size: 9px;
 }
 .naaim-exposure-plot, .naaim-exposure-axis-y, .naaim-exposure-axis-x { position: relative; }
+.naaim-exposure-plot { grid-column: 1; grid-row: 1; background: var(--surface-base, #000); }
+.naaim-exposure-axis-y { grid-column: 2; grid-row: 1; }
 .naaim-exposure-plot svg { display: block; width: 100%; height: 100%; cursor: crosshair; }
 .naaim-exposure-plot svg:focus-visible { outline: 1px solid var(--gold); outline-offset: -1px; }
 .naaim-exposure-plot :is(line, polyline, path) { vector-effect: non-scaling-stroke; }
-.naaim-exposure-plot line { stroke: var(--row-line, #242424); }
+.naaim-exposure-plot line { stroke: var(--line, #1f1f1f); }
 .naaim-exposure-plot line[data-reference='true'] { stroke: var(--muted); stroke-opacity: .55; stroke-dasharray: 4 3; }
 .naaim-exposure-plot polygon { fill: var(--naaim-line); fill-opacity: .07; }
 .naaim-exposure-plot :is(polyline, path) { fill: none; stroke: var(--series-color); stroke-width: 1.1; stroke-linejoin: round; }
@@ -2411,8 +2415,8 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .naaim-exposure-tooltip[data-side='left'] { transform: translateX(calc(-100% - 10px)); }
 .naaim-exposure-tooltip span { display: flex; justify-content: space-between; gap: 4px; }
 .naaim-exposure-tooltip time { color: var(--muted); }
-.naaim-exposure-axis-y span { position: absolute; inset-inline-end: 4px; transform: translateY(-50%); }
-.naaim-exposure-axis-x { grid-column: 2; }
+.naaim-exposure-axis-y span { position: absolute; inset-inline-start: 4px; transform: translateY(-50%); }
+.naaim-exposure-axis-x { grid-column: 1; }
 .naaim-exposure-axis-x span { position: absolute; top: 3px; transform: translateX(-50%); white-space: nowrap; }
 .naaim-exposure-axis-x span:first-child:not(:only-child) { transform: none; }
 .naaim-exposure-axis-x span:last-child:not(:only-child) { transform: translateX(-100%); }
@@ -2766,12 +2770,16 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .fear-greed-axis-y span {
   position: absolute; left: 0; transform: translateY(-50%); color: var(--muted); font-size: 9px;
 }
-.fear-greed-plot { position: relative; flex: 1; min-width: 0; }
+.fear-greed-plot { position: relative; flex: 1; min-width: 0; background: var(--surface-base, #000); }
 .fear-greed-plot svg { display: block; width: 100%; height: 100%; }
-.fear-greed-plot rect { fill: var(--zone); opacity: .1; }
+.fear-greed-band-plot { fill: var(--gold); opacity: .07; }
 .fear-greed-plot line { stroke: var(--line, #1f1f1f); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .fear-greed-plot line[data-half] { stroke: var(--row-line, #2a2a2a); }
-.fear-greed-plot polyline { fill: none; stroke: var(--text); stroke-width: 1.4; vector-effect: non-scaling-stroke; }
+.fear-greed-plot line[data-middle] { stroke: var(--muted); }
+.fear-greed-plot polygon[data-side='greed'] { fill: var(--market-positive); opacity: .22; }
+.fear-greed-plot polygon[data-side='fear'] { fill: var(--sunset-red); opacity: .22; }
+.fear-greed-line { fill: none; stroke: color-mix(in srgb, var(--text) 45%, transparent); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.fear-greed-average { fill: none; stroke: var(--gold); stroke-width: 1.8; vector-effect: non-scaling-stroke; }
 .fear-greed-dot {
   position: absolute; right: 0; width: 7px; height: 7px; margin: -3.5px -3.5px 0 0; border-radius: 50%;
   background: var(--zone); box-shadow: 0 0 0 1px #10100e;
@@ -2815,7 +2823,7 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .aaii-extreme[data-extreme='pessimism'] strong { color: var(--gold); }
 
 .aaii-history { display: flex; flex: 1; min-height: 70px; gap: 4px; }
-.aaii-plot { position: relative; flex: 1; min-width: 0; }
+.aaii-plot { position: relative; flex: 1; min-width: 0; background: var(--surface-base, #000); }
 .aaii-plot svg { display: block; width: 100%; height: 100%; }
 .aaii-band { fill: var(--gold); opacity: .07; }
 .aaii-plot line { stroke: var(--line, #1f1f1f); stroke-width: 1; vector-effect: non-scaling-stroke; }

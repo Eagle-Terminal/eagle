@@ -1,13 +1,19 @@
-import { useMemo } from 'react';
+import { useId, useMemo } from 'react';
 import { calendarUTC } from './calendarDates.ts';
-import { FEAR_GREED_BACK, FEAR_GREED_ZONE, FEAR_GREED_ZONES, fearGreedBack, fearGreedZoneOf } from './fearGreed.ts';
+import {
+  FEAR_GREED_BACK, FEAR_GREED_MIDDLE, FEAR_GREED_SMOOTH, FEAR_GREED_ZONE, FEAR_GREED_ZONES,
+  fearGreedBack, fearGreedZoneOf,
+} from './fearGreed.ts';
 import type { FearGreedDay } from './fearGreed.ts';
 import { previewFearGreed } from './fearGreedPreview.ts';
+import { movingAverage } from './seriesMath.ts';
 
 const dayLabel = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 const axisLabel = new Intl.DateTimeFormat('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' });
 const SPARK_DAYS = 252;
 const TICKS = [100, 75, 50, 25, 0];
+/** A faixa neutra da CNN, que no gráfico faz o papel do normal. */
+const NEUTRAL = { from: FEAR_GREED_ZONE.fear.upTo + 1, to: FEAR_GREED_ZONE.neutral.upTo };
 const plotWidth = 1000;
 const plotHeight = 100;
 
@@ -25,11 +31,16 @@ export function FearGreed({ series }: {
   /** Sem fonte real ainda: a caixa cai na série de demonstração. */
   series?: FearGreedDay[];
 }) {
+  const clip = useId();
   const days = useMemo(() => series ?? previewFearGreed(), [series]);
   const history = useMemo(() => {
     const window = days.slice(-SPARK_DAYS);
     const step = window.length > 1 ? plotWidth / (window.length - 1) : plotWidth;
-    const line = window.map((day, index) => `${(index * step).toFixed(1)},${plotY(day.score).toFixed(1)}`).join(' ');
+    const point = (score: number, index: number) => `${(index * step).toFixed(1)},${plotY(score).toFixed(1)}`;
+    const line = window.map((day, index) => point(day.score, index)).join(' ');
+    const smooth = movingAverage(days.map(day => day.score), FEAR_GREED_SMOOTH).slice(-window.length);
+    const average = smooth.map((value, index) => value === undefined ? '' :
+      (smooth[index - 1] === undefined ? 'M' : 'L') + point(value, index)).join(' ');
     /* As marcas embaixo caem na virada de trimestre; as de semestre, janeiro e julho,
        vêm mais fortes. */
     const ticks = window.flatMap((day, index) => {
@@ -38,12 +49,14 @@ export function FearGreed({ series }: {
       if (month === calendarUTC(window[index - 1].date).getUTCMonth() || month % 3) return [];
       return [{ index, date: day.date, half: month % 6 === 0 }];
     });
-    return { window, step, line, ticks };
+    return { window, step, line, average, ticks };
   }, [days]);
   if (!days.length) return <p className="fear-greed-empty" role="status">No Fear &amp; Greed readings available.</p>;
 
   const latest = days[days.length - 1];
   const zone = fearGreedZoneOf(latest.score);
+  const middle = plotY(FEAR_GREED_MIDDLE);
+  const area = `0,${middle} ${history.line} ${(history.window.length - 1) * history.step},${middle}`;
   return <section className="fear-greed" aria-label="CNN Fear &amp; Greed Index">
     <div className="fear-greed-reading">
       <strong data-zone={zone}>{latest.score}</strong>
@@ -63,13 +76,22 @@ export function FearGreed({ series }: {
       <div className="fear-greed-plot">
         <svg viewBox={`0 0 ${plotWidth} ${plotHeight}`} preserveAspectRatio="none"
           role="img" aria-label="Daily readings over the past year">
-          {/* As mesmas faixas da régua, ao fundo: a linha se lê contra o medo e a ganância. */}
-          {SEGMENTS.map(band => <rect key={band.zone} data-zone={band.zone} x={0} width={plotWidth}
-            y={plotY(band.from + band.width - 1)} height={plotHeight * band.width / SCALE} />)}
-          {TICKS.map(tick => <line key={tick} x1={0} x2={plotWidth} y1={plotY(tick)} y2={plotY(tick)} />)}
+          <defs>
+            <clipPath id={`${clip}-greed`}><rect x={0} y={0} width={plotWidth} height={plotY(FEAR_GREED_MIDDLE)} /></clipPath>
+            <clipPath id={`${clip}-fear`}><rect x={0} y={plotY(FEAR_GREED_MIDDLE)} width={plotWidth}
+              height={plotHeight - plotY(FEAR_GREED_MIDDLE)} /></clipPath>
+          </defs>
+          {/* A faixa neutra ao fundo: é dela que a linha se afasta para um lado ou para o outro. */}
+          <rect className="fear-greed-band-plot" x={0} width={plotWidth}
+            y={plotY(NEUTRAL.to)} height={plotY(NEUTRAL.from) - plotY(NEUTRAL.to)} />
+          {TICKS.map(tick => <line key={tick} data-middle={tick === FEAR_GREED_MIDDLE || undefined}
+            x1={0} x2={plotWidth} y1={plotY(tick)} y2={plotY(tick)} />)}
           {history.ticks.map(tick => <line key={tick.date} data-half={tick.half || undefined}
             x1={tick.index * history.step} x2={tick.index * history.step} y1={0} y2={plotHeight} />)}
-          <polyline points={history.line} />
+          <polygon data-side="greed" points={area} clipPath={`url(#${clip}-greed)`} />
+          <polygon data-side="fear" points={area} clipPath={`url(#${clip}-fear)`} />
+          <polyline className="fear-greed-line" points={history.line} />
+          <path className="fear-greed-average" d={history.average} />
         </svg>
         <span className="fear-greed-dot" data-zone={zone} aria-hidden="true"
           style={{ top: plotY(latest.score) / plotHeight * 100 + '%' }} />
