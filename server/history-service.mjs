@@ -3,13 +3,15 @@
 // optional PORT (8787), HOST (127.0.0.1; use :: on Railway), EAGLE_HISTORY_AVAILABLE_AFTER_MINUTES (30),
 // EAGLE_HISTORY_CACHE_MB (24, serialized bars kept for all series), EAGLE_HISTORY_MAX_LOADS (4, Alpaca loads at once),
 // EAGLE_HISTORY_DB (SQLite file on a persistent volume; without it nothing is stored), EAGLE_HISTORY_DB_CACHE_KB (2048),
-// EAGLE_HISTORY_PAGES_PER_MINUTE (180, Alpaca pages in any minute, every caller together).
+// EAGLE_HISTORY_PAGES_PER_MINUTE (180, Alpaca pages in any minute, every caller together),
+// EAGLE_HISTORY_NOTICES_MAX (2000, chart notices kept in SQLite), EAGLE_HISTORY_NOTICES_WINDOW_MINUTES (60, the window in
+// which an equivalent notice adds to the count of its row).
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createHistoryPilot } from './historyPilot.mjs';
-import { historyLiveResponse, historyResponse, storedBarsResponse } from './historyRoute.mjs';
-import { openHistoryStore } from './historyStore.mjs';
+import { MAX_NOTICE_BYTES, historyLiveResponse, historyResponse, noticeResponse, noticesResponse, storedBarsResponse } from './historyRoute.mjs';
+import { NOTICE_DEFAULTS, openHistoryStore } from './historyStore.mjs';
 
 const env = process.env;
 const fail = message => { console.error(message); process.exit(1); };
@@ -32,7 +34,14 @@ if (!Number.isInteger(maxConcurrentLoads) || maxConcurrentLoads < 1 || maxConcur
 
 const dbCacheKiB = Number(env.EAGLE_HISTORY_DB_CACHE_KB ?? 2048);
 if (!Number.isInteger(dbCacheKiB) || dbCacheKiB < 256 || dbCacheKiB > 65536) fail('EAGLE_HISTORY_DB_CACHE_KB must be an integer from 256 to 65536');
-const store = env.EAGLE_HISTORY_DB ? openHistoryStore(env.EAGLE_HISTORY_DB, { cacheKiB: dbCacheKiB }) : undefined;
+const maxNotices = Number(env.EAGLE_HISTORY_NOTICES_MAX ?? NOTICE_DEFAULTS.maxNotices);
+if (!Number.isInteger(maxNotices) || maxNotices < 100 || maxNotices > 100_000) fail('EAGLE_HISTORY_NOTICES_MAX must be an integer from 100 to 100000');
+const noticeWindowMinutes = Number(env.EAGLE_HISTORY_NOTICES_WINDOW_MINUTES ?? NOTICE_DEFAULTS.noticeWindowMs / 60_000);
+if (!Number.isInteger(noticeWindowMinutes) || noticeWindowMinutes < 1 || noticeWindowMinutes > 1440) {
+  fail('EAGLE_HISTORY_NOTICES_WINDOW_MINUTES must be an integer from 1 to 1440');
+}
+const store = env.EAGLE_HISTORY_DB ? openHistoryStore(env.EAGLE_HISTORY_DB, { cacheKiB: dbCacheKiB, maxNotices,
+  noticeWindowMs: noticeWindowMinutes * 60_000 }) : undefined;
 
 const pilot = createHistoryPilot({
   store,
@@ -54,6 +63,18 @@ const digest = value => createHash('sha256').update(value).digest();
 const expected = digest(env.EAGLE_HISTORY_TOKEN);
 let unauthorized = 0;
 
+/** The request body as text, or undefined past `limit` bytes. */
+async function readBody(req, limit) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > limit) return undefined;
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
 function authorized(req) {
   const header = req.headers.authorization ?? '';
   return header.startsWith('Bearer ') && timingSafeEqual(digest(header.slice(7)), expected);
@@ -65,9 +86,21 @@ async function handle(req, res) {
     res.end(body);
   };
   const url = new URL(req.url ?? '/', 'http://history.local');
-  if (req.method !== 'GET') return reply(405, '{"error":"Method not allowed"}', { Allow: 'GET' });
+  // Chart notices are the only writes, posted by the dev server's proxy with the token.
+  const notice = url.pathname === '/api/chart-notice';
+  if (req.method !== (notice ? 'POST' : 'GET')) return reply(405, '{"error":"Method not allowed"}', { Allow: notice ? 'POST' : 'GET' });
   if (url.pathname === '/health') return reply(200, '{"ok":true}');
   if (!authorized(req)) { unauthorized++; return reply(401, '{"error":"Unauthorized"}'); }
+  if (notice) {
+    const body = await readBody(req, MAX_NOTICE_BYTES);
+    if (body === undefined) return reply(413, '{"error":"Notice too large"}');
+    const { status, body: answer } = noticeResponse(store, body);
+    return reply(status, answer);
+  }
+  if (url.pathname === '/stats/notices') {
+    const { status, body } = noticesResponse(store, url.searchParams);
+    return reply(status, body);
+  }
   if (url.pathname === '/stats') {
     const memory = process.memoryUsage();
     const mib = bytes => +(bytes / 2 ** 20).toFixed(2);

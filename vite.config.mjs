@@ -30,6 +30,11 @@ function chartHistoryPilot(headers) {
           reply(status, body, headers);
         });
       }
+      // Without the service's SQLite the local mode keeps no notices: they are accepted and dropped.
+      server.middlewares.use('/api/chart-notice', (req, res) => {
+        res.writeHead(req.method === 'POST' ? 204 : 403, { 'Cache-Control': 'no-store' });
+        res.end();
+      });
     },
   };
 }
@@ -40,12 +45,14 @@ function chartHistoryRemote(base, token) {
   // Created with the config, so a missing token or an invalid address stops the server from starting.
   const proxy = createHistoryProxy({ base, token, log: message => logger?.warn(message) });
   const liveProxy = createHistoryProxy({ base, token, log: message => logger?.warn(message), live: true });
+  const noticeProxy = createHistoryProxy({ base, token, log: message => logger?.warn(message), notice: true });
   return {
     name: 'eagle-remote-chart-history',
     configureServer(server) {
       logger = server.config.logger;
       server.middlewares.use('/api/chart-history', proxy);
       server.middlewares.use('/api/chart-live', liveProxy);
+      server.middlewares.use('/api/chart-notice', noticeProxy);
       server.config.logger.info('Chart history: forwarding /api/chart-history to ' + new URL(base).origin);
     },
   };

@@ -37,6 +37,7 @@ import type { RsSeries } from './studies.ts';
 import { seriesOverlayHasLayer, technicalDefinition } from './technicalCatalog.ts';
 import { calculateTechnical, resolveStudyFills, updateStudyLines } from './technicalStudies.ts';
 import type { StudyOutput, StudyReadout } from './technicalStudies.ts';
+import { historyNotice, reportChartNotice, type ChartNotice } from './historyNotices.ts';
 
 const THEME: ChartColors = {
   background: '#080808', grid: '#222222', separator: '#202020', separatorAxis: '#202020',
@@ -679,7 +680,9 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
   // panel keeps the loading notice instead of drawing a partial chart that would grow under the user's eyes.
   const filled = useRef('');
   const measuring = !activeView && !plotBars;
-  if (!intradayChart || !measuring && !history.loading && history.bars?.length) filled.current = seriesId;
+  // An opening that ended without bars is over too: the panel then says there are none.
+  const historyEmpty = !!pilotTimeframe && history.bars?.length === 0 && !history.loading && !history.error;
+  if (!intradayChart || !measuring && !history.loading && (history.bars?.length || historyEmpty)) filled.current = seriesId;
   const opening = historyPilot && intradayChart && filled.current !== seriesId;
   // Daily studies on the intraday charts use the same symbol's daily series.
   const studyDaily = useChartHistory(intradayChart ? pilotSymbol : undefined, '1D');
@@ -717,6 +720,20 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
     (settings.appearance.dataBar?.show || activeIndicators.some(indicator => indicator.kind === 'levels' ||
       indicator.kind === 'standardPivots' || (['1D', '1W', '1M'] as const).some(tier =>
         indicator.kma?.lines[tier]?.some(line => line.on && line.lowerTf))));
+  // The notice of the panel (historyNotices.ts), and the record of an opening without bars or of a failed query.
+  const historyStatus = historyPilot ? historyNotice({ symbol: pilotSymbol, timeframe: pilotTimeframe, timeframes: symbolTimeframes,
+    shown: bars.length, loading: history.loading, error: history.error, empty: historyEmpty && !opening,
+    startsOn: history.limited && bars.length ? new Date((grouped ? dailyBars[0] ?? bars[0] : bars[0]).time * 1000).toISOString().slice(0, 10) : undefined }) : undefined;
+  const notice: ChartNotice | undefined = !pilotSymbol || !pilotTimeframe || !pilotInterval ? undefined :
+    history.failure ? { kind: 'failure', ticker: symbol ?? '', symbol: pilotSymbol, timeframe: pilotTimeframe, session: mode,
+      base: pilotInterval, range: history.failure.range, reason: history.failure.reason } :
+    historyEmpty && !opening && !bars.length ? { kind: 'empty', ticker: symbol ?? '', symbol: pilotSymbol, timeframe: pilotTimeframe, session: mode,
+      base: pilotInterval, range: need.end === null ? 'head' : `before ${new Date((need.end + 1) * 1000).toISOString().slice(0, 10)}`,
+      reason: history.baseBars ? 'none-in-session' : 'no-bars' } : undefined;
+  const noticeId = notice && JSON.stringify(notice);
+  useEffect(() => {
+    if (noticeId) reportChartNotice(JSON.parse(noticeId) as ChartNotice);
+  }, [noticeId]);
   const studySeries = useChartSeries(chart, activeSettings, bars, dailyBars, symbol ?? 'DEMO', coveredBenchmarks, placement, scaleZoom);
   viewing.current = { ...viewing.current, symbol: symbol ?? '', timeframe: settings.timeframe, atHead: !historyPilot || history.atHead, saveView };
   useEffect(() => {
@@ -1036,21 +1053,18 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
             </> : undefined}
             open={(anchor, id) => toggle('indicator', anchor, id)} />
         </div>
-        {historyPilot && !bars.length && <div className="chart-history-status">
-          <span role="status">{!pilotSymbol ? 'Choose a symbol with history' : !pilotTimeframe ? `${pilotSymbol} history is available in ${symbolTimeframes.join(', ')}` :
-            history.error ? 'Could not load historical bars' : 'Loading historical bars…'}</span>
-          {history.error && <button type="button" onClick={() => {
+        {historyPilot && !bars.length && historyStatus && <div className="chart-history-status">
+          <span role="status">{historyStatus.text}</span>
+          {historyStatus.retry && <button type="button" onClick={() => {
             history.retry();
             studyDaily.retry();
           }}>Retry</button>}
         </div>}
-        {historyPilot && bars.length > 0 && (history.loading || history.limited || history.error ||
-          missingRS || missingDailyStudies) && <div className="chart-history-note">
-          {(history.loading || history.limited || history.error) && <span role="status">{history.error ? 'Could not load older bars' :
-            history.loading ? 'Loading bars…' : `History starts ${new Date((grouped ? dailyBars[0] ?? bars[0] : bars[0]).time * 1000).toISOString().slice(0, 10)}`}</span>}
+        {historyPilot && bars.length > 0 && (historyStatus || missingRS || missingDailyStudies) && <div className="chart-history-note">
+          {historyStatus && <span role="status">{historyStatus.text}</span>}
           {missingRS && <span role="status">RS Line unavailable for this range</span>}
           {missingDailyStudies && <span role="status">Daily studies unavailable for this range</span>}
-          {history.error && <button type="button" onClick={history.retry}>Retry</button>}
+          {historyStatus?.retry && <button type="button" onClick={history.retry}>Retry</button>}
         </div>}
         {rangeSelection && <div className="chart-range-prompt">
           <span role="status">{rangeSelection.first === undefined ? 'Select the first bar' : 'Select the second bar'}</span>

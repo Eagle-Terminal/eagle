@@ -463,7 +463,7 @@ describe('stored bar diagnostics', () => {
     }
     const stats = pilot.stats();
     assert.equal(ran.filter(sql => /count\(/i.test(sql)).length, 0, 'the default stats never count the bars');
-    assert.deepEqual(Object.keys(stats.store).sort(), ['bytes', 'cacheKiB', 'readRows', 'reads', 'resets', 'walBytes', 'writes', 'writtenRows']);
+    assert.deepEqual(Object.keys(stats.store).sort(), ['bytes', 'cacheKiB', 'notices', 'readRows', 'reads', 'resets', 'walBytes', 'writes', 'writtenRows']);
     assert.ok(stats.store.bytes > 0 && stats.alpaca && stats.cache, 'RAM, queue, cache and file size stay');
     const before = ['AAPL', 'MSFT'].flatMap(symbol => pilot.storedBars(symbol));
     assert.ok(ran.some(sql => /count\(/i.test(sql)), 'the diagnostics count');

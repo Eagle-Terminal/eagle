@@ -15,22 +15,40 @@
 // - `source=stored` (optional): only the bars already in SQLite, contiguous below `before`; never calls Alpaca.
 // Chart times are New York wall-clock times written as UTC seconds, like the bars' `time`.
 //
+// A series with no bars at all in its window answers 404 { error, reason: "no-bars" }: the chart tells "no bars" apart
+// from a failure, which answers 502 { error, reason } with a short code of what failed (alpaca-http-429, timeout...).
+//
 // GET /api/chart-live?symbols=SPY,ZTS[&after=] — the session in progress, refreshed once a minute on the service for
 // the symbols charts keep asking for (src/chart/intraday.ts): { session, symbols: { [symbol]: { bars, provisional,
 // through } } }. `bars` are 1m bars newer than `after`; `provisional` is the session's daily bar so far.
+//
+// POST /api/chart-notice — a chart's notice, kept in SQLite (noticeResponse); GET /stats/notices reads them.
 export const HISTORY_HEADERS = [
   'X-Eagle-History-Cache', 'X-Eagle-History-Symbol', 'X-Eagle-History-Interval', 'X-Eagle-History-Session',
   'X-Eagle-History-Complete', 'X-Eagle-History-Attempts', 'X-Eagle-History-Bars', 'X-Eagle-History-TTL',
   'X-Eagle-Alpaca-Requests', 'X-Eagle-Alpaca-Requests-Series', 'X-Eagle-Alpaca-Pages', 'Server-Timing',
 ];
 import { MAX_RANGE_BARS } from './historyPilot.mjs';
-import { isHistoryInterval, isHistorySeries, isHistorySymbol } from '../src/chart/historyUniverse.ts';
+import { historyIntervalOf, historySymbolFor, historyTimeframesFor, isHistoryInterval, isHistorySeries, isHistorySymbol } from '../src/chart/historyUniverse.ts';
 
 const RANGE = ['before', 'after', 'bars'];
 export const MAX_LIVE_SYMBOLS = 40;
 const LATEST_CHART_TIME = 4_102_444_800; // 2100-01-01
 const chartTime = value => value !== null && /^\d{1,10}$/.test(value) && Number(value) > 0 && Number(value) < LATEST_CHART_TIME ? Number(value) : undefined;
 const json = (status, error) => ({ status, body: JSON.stringify({ error }), headers: {} });
+// A series with no bar in its window is asked for again after this long.
+const NO_BARS_TTL_MS = 10 * 60_000;
+
+/** A short code of what made a history query fail, for the chart's notice; never the error's own text. */
+export function failureReason(error) {
+  const status = /^Alpaca HTTP (\d{3})$/.exec(error?.message ?? '')?.[1];
+  if (status) return `alpaca-http-${status}`;
+  if (error?.name === 'TimeoutError' || /timed? ?out/i.test(error?.message ?? '')) return 'timeout';
+  if (/page limit/.test(error?.message ?? '')) return 'page-limit';
+  if (/Invalid chart history/.test(error?.message ?? '')) return 'invalid-response';
+  if (/adjustment keeps changing/.test(error?.message ?? '')) return 'adjustment';
+  return 'unavailable';
+}
 
 /** Validates a history query and answers it from the pilot. Resolves to { status, body, headers }. */
 /** `signal`: the browser went away; a range nobody else waits for is withdrawn. */
@@ -78,9 +96,50 @@ export async function historyResponse(pilot, params, signal) {
         'Server-Timing': timing.join(', '),
       },
     };
-  } catch {
-    return json(502, 'Chart history unavailable');
+  } catch (error) {
+    if (error?.message === 'Missing chart history') {
+      return { status: 404, body: JSON.stringify({ error: 'No chart history', reason: 'no-bars' }), headers: { 'X-Eagle-History-TTL': String(NO_BARS_TTL_MS) } };
+    }
+    return { status: 502, body: JSON.stringify({ error: 'Chart history unavailable', reason: failureReason(error) }), headers: {} };
   }
+}
+
+export const MAX_NOTICE_BYTES = 2048;
+const NOTICE_TEXT = /^[A-Za-z0-9 .:+\-]{1,80}$/;
+/**
+ * POST /api/chart-notice: { kind, ticker, symbol, timeframe, session, base, range, reason } from a chart. `kind` is
+ * "empty" (an opening ended without bars) or "failure" (a history query failed). The symbol must be the history
+ * symbol of the ticker (BRK-A → BRK.A) and the base the stored series of the timeframe. Answers 202 with the count of
+ * the notice's row, 400 when invalid and 404 without SQLite.
+ */
+export function noticeResponse(store, body) {
+  if (!store) return json(404, 'No history store');
+  let notice;
+  try { notice = JSON.parse(body); } catch { return json(400, 'Invalid notice'); }
+  const { kind, ticker, symbol, timeframe, session, base, range, reason } = notice ?? {};
+  const valid = (kind === 'empty' || kind === 'failure') && typeof ticker === 'string' && /^[A-Z0-9.-]{1,16}$/.test(ticker) &&
+    isHistorySymbol(symbol) && historySymbolFor(ticker) === symbol && historyTimeframesFor(symbol).includes(timeframe) &&
+    (session === 'regular' || session === 'extended') && base === historyIntervalOf(timeframe) &&
+    typeof range === 'string' && NOTICE_TEXT.test(range) && typeof reason === 'string' && NOTICE_TEXT.test(reason);
+  if (!valid) return json(400, 'Invalid notice');
+  const { count } = store.note({ kind, ticker, symbol, timeframe, session, base, range, reason });
+  return { status: 202, body: JSON.stringify({ ok: true, count }), headers: {} };
+}
+
+/**
+ * GET /stats/notices[?kind=empty|failure][&symbol=][&limit=], behind the same token as /stats: the chart notices seen
+ * most recently first, { notices: [{ kind, ticker, symbol, timeframe, session, base, range, reason, count, first,
+ * last }], rows, maxRows, windowMinutes }.
+ */
+export function noticesResponse(store, params) {
+  if (!store) return json(404, 'No history store');
+  const kind = params.get('kind');
+  const symbol = params.get('symbol');
+  const limit = Number(params.get('limit') ?? 100);
+  if (kind !== null && kind !== 'empty' && kind !== 'failure') return json(400, 'Invalid kind');
+  if (symbol !== null && !isHistorySymbol(symbol)) return json(400, 'Unsupported symbol');
+  if (!Number.isInteger(limit) || limit < 1 || limit > 1000) return json(400, 'Invalid limit');
+  return { status: 200, body: JSON.stringify({ notices: store.notices({ limit, kind, symbol }), ...store.noticeSettings() }), headers: {} };
 }
 
 /**

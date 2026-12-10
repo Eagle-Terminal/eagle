@@ -66,11 +66,33 @@ Todas as rotas aceitam só `GET`. Com exceção de `/health`, exigem `Authorizat
 | `/api/chart-live?symbols=SPY,ZTS[&after=<tempo>]` | A sessão em curso de até 40 símbolos: `{ session, symbols: { SYMBOL: { bars, provisional, through } } }`, com as barras de 1m posteriores a `after` e o diário provisório. A rotina do serviço atualiza a cada minuto, numa só chamada à Alpaca, os símbolos pedidos nos últimos 3 minutos, relendo os últimos 15 minutos. `session` é `null` fora de sessão ou depois que o dia foi guardado (20:30 ET). Nada disso vai ao SQLite |
 | `/api/chart-history?symbol=NVDA&interval=1D&before=<tempo>&bars=<n>[&after=<tempo>]` | Uma faixa: até `n` barras (1 a 5000) anteriores a `before` e, com `after`, posteriores a ele, dentro das sessões fechadas: `{ symbol, interval, session, before, after, coveredUntil, reachedStart, bars }`. `coveredUntil` é o limite (exclusivo) até onde nenhuma barra falta: `before`, ou o fim da sessão fechada. `reachedStart` indica que a Alpaca não tem barras mais antigas na janela. Os tempos são os das barras (horário de Nova York escrito como segundos UTC). Faixas não ficam em cache no servidor; pedidos iguais simultâneos dividem a carga. `X-Eagle-History-Cache` vale `range` ou `joined` |
 | `/stats/bars?symbol=AAPL[&interval=1D]` | Diagnóstico sob demanda, com o mesmo token: as velas gravadas no SQLite por ativo e intervalo, `{ series: [{ symbol, interval, bars, first, last }], ms }`. `first` e `last` são a primeira e a última vela, na data (1D) ou na hora de Nova York (1h). `symbol` é obrigatório: sem ele, 400, e nenhuma chamada conta o banco inteiro. Sem `interval`, traz os dois intervalos do ativo. Conta as linhas dessas séries a cada chamada. Sem SQLite, 404 |
+| `POST /api/chart-notice` | Um aviso de gráfico, gravado no SQLite (ver "Avisos dos gráficos"). Corpo JSON de até 2 KB; 202 `{ ok, count }`, 400 quando não confere com o catálogo, 413 acima do limite e 404 sem SQLite. É a única rota que grava e a única que aceita POST |
+| `/stats/notices[?kind=empty\|failure][&symbol=BRK.A][&limit=100]` | Os avisos gravados, do visto mais recentemente ao mais antigo, com o mesmo token: `{ notices: [{ id, kind, ticker, symbol, timeframe, session, base, range, reason, count, first, last }], rows, maxRows, windowMinutes }`. `limit` vai de 1 a 1000. Sem SQLite, 404 |
 | `/stats` | Cache (`series`, `bytes`, `maxBytes`, `evictions`, `bars`), cargas em andamento e na fila, totais e contadores por série (`requests`, `hits`, `misses`, `joined`, `stale`, `refused`, `loads`, `incomplete`, `exhausted`, `failures`, `upstreamCalls`, `evictions`, `reloads`, a sessão com a contagem de tentativas e a série em cache), recusas por token e memória do processo |
 
 Ativos fora da lista e intervalos que não são séries guardadas (por exemplo 15m ou 4h, que o gráfico agrupa) recebem 400; 1h fora dos 17 ativos do piloto também.
 
 Uma faixa inválida e os antigos `from`/`to` recebem 400. A faixa sem limite inferior começa em 2015 (o histórico SIP começa em 2016) e recebe páginas na proporção das barras pedidas, até 40. `/stats` conta por série `ranges`, `rangeJoined` e `rangeBars`.
+
+Uma série sem nenhuma vela na janela recebe 404 `{"error":"No chart history","reason":"no-bars"}`, com `X-Eagle-History-TTL`; o gráfico mostra "No <timeframe> bars for <ativo>" e só pergunta de novo depois do TTL. Uma falha recebe 502 `{"error":"Chart history unavailable","reason":"<código>"}`, com `alpaca-http-<status>`, `timeout`, `page-limit`, `invalid-response`, `adjustment` ou `unavailable`, nunca o texto do erro.
+
+### Avisos dos gráficos
+
+O gráfico grava dois tipos de aviso, sem consultar a Alpaca para isso:
+
+- `empty`: uma abertura que terminou sem nenhuma vela, em qualquer timeframe. `reason` é `no-bars` quando a série guardada não tem velas, ou `none-in-session` quando tem, mas nenhuma na sessão escolhida (Regular ou Extended).
+- `failure`: uma consulta de histórico que falhou e deixou o aviso de falha na tela, na abertura (`range` = `head`) ou na rolagem (`range` = `before <data>`). `reason` é o código do 502 (acima), `http-<status>` sem código, `network` ou `timeout` no navegador.
+
+Ficam de fora as cargas em andamento, as canceladas (troca de ativo ou gráfico fechado), o fim normal do histórico na rolagem e as buscas antecipadas que o gráfico não exibe como falha.
+
+Cada linha guarda o ticker exibido (`BRK-A`), o símbolo consultado (`BRK.A`), o timeframe, a sessão, a base (`1m`, `5m`, `30m` ou `1D`), a faixa, o motivo, a primeira e a última ocorrência e a contagem. Um aviso igual em todos esses campos, visto até `EAGLE_HISTORY_NOTICES_WINDOW_MINUTES` (padrão 60) depois da última ocorrência, soma na mesma linha; o navegador também não reenvia o mesmo aviso por 10 minutos. Acima de `EAGLE_HISTORY_NOTICES_MAX` linhas (padrão 2000), saem as vistas há mais tempo. Os avisos ficam no mesmo arquivo do `EAGLE_HISTORY_DB` e continuam lá depois de um reinício; no Railway, isso depende do volume persistente, a confirmar na publicação. Sem SQLite (modo local do Vite), o aviso é aceito e descartado.
+
+Para consultar:
+
+```sh
+curl -H "Authorization: Bearer <token>" "http://127.0.0.1:8787/stats/notices?limit=50"
+curl -H "Authorization: Bearer <token>" "http://127.0.0.1:8787/stats/notices?kind=failure&symbol=BRK.A"
+```
 
 **Só no Eagle local:** `EAGLE_HISTORY_INITIAL_BARS` (por exemplo `1D=300`) encurta a primeira resposta do modo local do Vite, para testar visões que ela não cobre.
 
@@ -88,6 +110,8 @@ Uma faixa inválida e os antigos `from`/`to` recebem 400. A faixa sem limite inf
 | `EAGLE_HISTORY_PAGES_PER_MINUTE` | Páginas da Alpaca em qualquer minuto, todas as consultas juntas (padrão 180; o plano permite 200) |
 | `EAGLE_HISTORY_DB` | Arquivo SQLite num volume persistente; sem ela, nada é gravado (em teste) |
 | `EAGLE_HISTORY_DB_CACHE_KB` | Cache de páginas do SQLite (padrão 2048) |
+| `EAGLE_HISTORY_NOTICES_MAX` | Avisos de gráfico guardados no SQLite (padrão 2000, de 100 a 100000) |
+| `EAGLE_HISTORY_NOTICES_WINDOW_MINUTES` | Janela em que um aviso igual soma na mesma linha (padrão 60, de 1 a 1440) |
 
 ## Histórico persistente (SQLite, em teste)
 
@@ -136,7 +160,8 @@ Com `EAGLE_HISTORY_PILOT=1` e `EAGLE_HISTORY_REMOTE_URL`, o Vite deixa de chamar
 
 - O token é lido de `EAGLE_HISTORY_TOKEN` no ambiente do servidor local e enviado como `Authorization: Bearer`. Ele não entra no `define` nem no bundle.
 - Só `symbol` e `interval` validados são encaminhados. A resposta mantém o corpo e os cabeçalhos `X-Eagle-History-*`, `X-Eagle-Alpaca-*` e `Server-Timing`, incluindo cache e TTL. Outros cabeçalhos do serviço não são repassados.
-- Qualquer erro do serviço (HTTP diferente de 200, conexão recusada ou tempo esgotado em 20 s) vira 502 `{"error":"Chart history unavailable"}`. O log registra só a série e o tipo de falha.
+- Uma série sem velas passa como 404 `{"error":"No chart history","reason":"no-bars"}`, com o TTL. Qualquer outro erro do serviço (HTTP diferente de 200, conexão recusada ou tempo esgotado) vira 502 `{"error":"Chart history unavailable"}`, com o `reason` do serviço só quando é um código curto (`[a-z0-9-]`). O log registra só a série, o status e o código.
+- `POST /api/chart-notice` é encaminhado ao serviço com o token, até 2 KB; o serviço valida o aviso.
 - O endereço precisa ser HTTPS, ou HTTP no loopback para testes, e conter só a origem.
 - Sem `EAGLE_HISTORY_REMOTE_URL`, o Vite roda o mesmo serviço em processo (`createHistoryPilot` e `historyRoute.mjs`) e chama a Alpaca localmente.
 

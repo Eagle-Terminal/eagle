@@ -7,8 +7,11 @@ import { DatabaseSync } from 'node:sqlite';
 
 /** Chart time standing for "the history starts here" in a span. */
 export const HISTORY_FLOOR = 0;
+/** Chart notices kept (rows) and the window in which an equivalent notice adds to the same row. */
+export const NOTICE_DEFAULTS = { maxNotices: 2000, noticeWindowMs: 60 * 60_000 };
+const NOTICE_FIELDS = ['kind', 'ticker', 'symbol', 'timeframe', 'session', 'base', 'range', 'reason'];
 
-export function openHistoryStore(path, { cacheKiB = 2048 } = {}) {
+export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DEFAULTS.maxNotices, noticeWindowMs = NOTICE_DEFAULTS.noticeWindowMs } = {}) {
   const db = new DatabaseSync(path);
   db.exec(`
     PRAGMA journal_mode = WAL;
@@ -24,6 +27,14 @@ export function openHistoryStore(path, { cacheKiB = 2048 } = {}) {
       series TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL, PRIMARY KEY (series, start)) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS series (
       series TEXT PRIMARY KEY, session TEXT, complete INTEGER, resets INTEGER NOT NULL DEFAULT 0, updated TEXT);
+    -- Notices of the charts (docs/requirements.md): an opening that ended without bars, or a failed history query.
+    -- Times in milliseconds since 1970; an equivalent notice within the window adds to the count of its row.
+    CREATE TABLE IF NOT EXISTS notices (
+      id INTEGER PRIMARY KEY, kind TEXT NOT NULL, ticker TEXT NOT NULL, symbol TEXT NOT NULL, timeframe TEXT NOT NULL,
+      session TEXT NOT NULL, base TEXT NOT NULL, range TEXT NOT NULL, reason TEXT NOT NULL,
+      first_at INTEGER NOT NULL, last_at INTEGER NOT NULL, count INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS notices_same ON notices (kind, ticker, symbol, timeframe, session, base, range, reason, last_at);
+    CREATE INDEX IF NOT EXISTS notices_last ON notices (last_at);
   `);
   const q = {
     spans: db.prepare('SELECT start, end FROM spans WHERE series = ? ORDER BY start'),
@@ -46,8 +57,17 @@ export function openHistoryStore(path, { cacheKiB = 2048 } = {}) {
       ON CONFLICT (series) DO UPDATE SET session = NULL, complete = NULL, resets = resets + 1, updated = excluded.updated`),
     // Only for the bar diagnostics (storedBars): it reads every bar of a series, so the default stats never run it.
     countSeries: db.prepare('SELECT ? AS series, count(*) AS bars, min(time) AS first, max(time) AS last FROM bars WHERE series = ?'),
+    sameNotice: db.prepare(`SELECT id, count FROM notices WHERE kind = ? AND ticker = ? AND symbol = ? AND timeframe = ? AND session = ?
+      AND base = ? AND range = ? AND reason = ? AND last_at >= ? ORDER BY last_at DESC LIMIT 1`),
+    repeatNotice: db.prepare('UPDATE notices SET count = count + 1, last_at = ? WHERE id = ?'),
+    addNotice: db.prepare(`INSERT INTO notices (kind, ticker, symbol, timeframe, session, base, range, reason, first_at, last_at, count)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`),
+    noticeRows: db.prepare('SELECT count(*) AS rows FROM notices'),
+    dropOldNotices: db.prepare('DELETE FROM notices WHERE id IN (SELECT id FROM notices ORDER BY last_at, id LIMIT ?)'),
+    notices: db.prepare(`SELECT id, kind, ticker, symbol, timeframe, session, base, range, reason, first_at, last_at, count FROM notices
+      WHERE (?1 IS NULL OR kind = ?1) AND (?2 IS NULL OR symbol = ?2) ORDER BY last_at DESC, id DESC LIMIT ?3`),
   };
-  const counts = { reads: 0, readRows: 0, writes: 0, writtenRows: 0, resets: 0 };
+  const counts = { reads: 0, readRows: 0, writes: 0, writtenRows: 0, resets: 0, notices: 0 };
   const transaction = work => {
     db.exec('BEGIN IMMEDIATE');
     try { const result = work(); db.exec('COMMIT'); return result; } catch (error) { db.exec('ROLLBACK'); throw error; }
@@ -114,6 +134,34 @@ export function openHistoryStore(path, { cacheKiB = 2048 } = {}) {
       });
       counts.resets++;
     },
+    /**
+     * Records a chart notice: the row of an equivalent notice (every field the same) seen within the window counts one
+     * more and takes the new time; otherwise a new row. Past `maxNotices` rows, the ones seen longest ago go.
+     */
+    note(notice, at = Date.now()) {
+      const values = NOTICE_FIELDS.map(field => String(notice[field]));
+      return transaction(() => {
+        const same = q.sameNotice.get(...values, at - noticeWindowMs);
+        let result;
+        if (same) {
+          q.repeatNotice.run(at, same.id);
+          result = { id: same.id, count: same.count + 1, repeated: true };
+        } else {
+          const { lastInsertRowid } = q.addNotice.run(...values, at, at);
+          result = { id: Number(lastInsertRowid), count: 1, repeated: false };
+        }
+        const { rows } = q.noticeRows.get();
+        if (rows > maxNotices) q.dropOldNotices.run(rows - maxNotices);
+        counts.notices++;
+        return result;
+      });
+    },
+    /** The notices seen most recently first, optionally of one kind or symbol, with ISO times. */
+    notices({ limit = 100, kind = null, symbol = null } = {}) {
+      return q.notices.all(kind, symbol, limit).map(({ first_at: first, last_at: last, ...row }) =>
+        ({ ...row, first: new Date(first).toISOString(), last: new Date(last).toISOString() }));
+    },
+    noticeSettings: () => ({ rows: q.noticeRows.get().rows, maxRows: maxNotices, windowMinutes: noticeWindowMs / 60_000 }),
     info: series => q.info.get(series),
     spans: series => q.spans.all(series),
     stats() {

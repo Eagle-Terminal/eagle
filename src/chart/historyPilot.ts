@@ -204,6 +204,27 @@ function evict() {
 const requestId = (key: SeriesKey, request: 'head' | RangeRequest) => request === 'head' ? key :
   `${key}|${request.before}|${request.after ?? ''}|${request.bars}`; // A background request is the same range.
 
+/**
+ * A failed history request and its reason: the service's code (alpaca-http-429, timeout...), `http-<status>` without
+ * one, `network` when nothing answered, `timeout` past HISTORY_TIMEOUT_MS, and `cancelled` when no chart waited for it.
+ */
+export class HistoryLoadError extends Error {
+  readonly reason: string;
+  constructor(reason: string) {
+    super('Chart history unavailable');
+    this.reason = reason;
+  }
+}
+
+async function failureOf(response: Response) {
+  let reason = `http-${response.status}`;
+  try {
+    const body = await response.json() as { reason?: unknown };
+    if (typeof body?.reason === 'string' && /^[a-z0-9-]{1,40}$/.test(body.reason)) reason = body.reason;
+  } catch { /* the status is the reason */ }
+  return reason;
+}
+
 function load(key: SeriesKey, request: 'head' | RangeRequest): Promise<void> {
   const id = requestId(key, request);
   // Two views approaching the same boundary can use the same page. Re-plan any remaining bars once it arrives.
@@ -221,9 +242,14 @@ function load(key: SeriesKey, request: 'head' | RangeRequest): Promise<void> {
   fetches++;
   const startedAt = performance.now();
   const cancel = new AbortController();
-  const promise = fetch('/api/chart-history?' + params, { signal: AbortSignal.any([AbortSignal.timeout(HISTORY_TIMEOUT_MS), cancel.signal]) }).then(async response => {
-    if (!response.ok) throw new Error('Chart history unavailable');
-    const body: { bars: Bar[]; reachedStart?: boolean; coveredUntil?: number; after?: number; revision?: number } = await response.json();
+  const promise = fetch('/api/chart-history?' + params, { signal: AbortSignal.any([AbortSignal.timeout(HISTORY_TIMEOUT_MS), cancel.signal]) }).catch((error: unknown) => {
+    throw new HistoryLoadError(cancel.signal.aborted ? 'cancelled' : (error as Error)?.name === 'TimeoutError' ? 'timeout' : 'network');
+  }).then(async response => {
+    // A series with no bar at all: its head is empty, and the chart says so until the service's TTL ends.
+    const empty = !response.ok && request === 'head' && response.status === 404 && await failureOf(response.clone()) === 'no-bars';
+    if (!response.ok && !empty) throw new HistoryLoadError(await failureOf(response));
+    const body: { bars: Bar[]; reachedStart?: boolean; coveredUntil?: number; after?: number; revision?: number } =
+      empty ? { bars: [], reachedStart: true } : await response.json();
     const { bars, revision } = body;
     let current = series.get(key);
     // A new split adjustment: everything held of the series goes, and the charts ask again for what they show.
@@ -384,7 +410,7 @@ export function useChartRange(symbol?: HistorySymbol, interval?: HistoryInterval
   const key = symbol && interval ? keyOf(symbol, interval) : undefined;
   useSeriesListeners(key ? [key] : [], need);
   useEffect(() => evict(), [key, need?.end, need?.bars]);
-  const [failure, setFailure] = useState<string>();
+  const [failure, setFailure] = useState<{ id: string; reason: string }>();
   const [attempt, setAttempt] = useState(0);
   const entry = key ? series.get(key) : undefined;
   const wasAnswered = (range: RangeRequest) => !!key && !!entry?.answered.has(requestId(key, range));
@@ -420,9 +446,11 @@ export function useChartRange(symbol?: HistorySymbol, interval?: HistoryInterval
     return () => clearTimeout(timer);
   }, [expiresAt]);
   useEffect(() => {
-    if (!key || !id || !request || failure === id) return;
+    if (!key || !id || !request || failure?.id === id) return;
     let active = true;
-    void load(key, request).catch(() => { if (active) setFailure(id); });
+    void load(key, request).catch((error: unknown) => {
+      if (active) setFailure({ id, reason: error instanceof HistoryLoadError ? error.reason : 'unavailable' });
+    });
     return () => { active = false; };
     // The request is described by its id.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -433,9 +461,12 @@ export function useChartRange(symbol?: HistorySymbol, interval?: HistoryInterval
     // The dates the stretch covers with no bar missing: [from, to).
     from: plan?.segment?.from,
     to: plan?.segment?.to,
-    loading: required && !!id && failure !== id,
+    loading: required && !!id && failure?.id !== id,
     limited: !!plan?.limited,
-    error: required && !!id && failure === id,
+    error: required && !!id && failure?.id === id,
+    // What failed, while `error`: the reason and the request, "head" or "before <date>" (the older bars of a scroll).
+    failure: required && !!id && failure?.id === id ? { reason: failure.reason, range: request === 'head' ? 'head' :
+      `before ${new Date(request!.before * 1000).toISOString().slice(0, 10)}` } : undefined,
     retry: () => { setFailure(undefined); setAttempt(value => value + 1); },
   };
 }
@@ -610,7 +641,8 @@ export function useTimeframeRange(symbol?: HistorySymbol, timeframe?: HistoryTim
   const live = symbol ? sessions.get(symbol) : undefined;
   const result = useMemo(() => !range.bars || range.from === undefined || range.to === undefined || !timeframe ? undefined :
     groupedStretch({ from: range.from, to: range.to, bars: range.bars }, timeframe, mode, live), [timeframe, mode, range.bars, range.from, range.to, live]);
-  return { ...range, bars: result?.bars, daily: result?.daily };
+  // `baseBars`: bars of the stored series behind them, to tell a series without bars from a session without any.
+  return { ...range, bars: result?.bars, daily: result?.daily, baseBars: range.bars?.length };
 }
 
 /** Browser cache figures, for tests and measurements. */

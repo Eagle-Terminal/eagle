@@ -615,6 +615,7 @@ describe('history route', () => {
   it('answers 502 when nothing can be served', async () => {
     const { pilot } = pilotAt(et('2026-12-03', '17:00'), fakeAlpaca({ failWith: 503 }));
     const result = await historyResponse(pilot, params('symbol=AAPL&interval=1h'));
-    assert.deepEqual([result.status, result.body], [502, '{"error":"Chart history unavailable"}']);
+    // With the reason code only, never the error's text.
+    assert.deepEqual([result.status, result.body], [502, '{"error":"Chart history unavailable","reason":"alpaca-http-503"}']);
   });
 });
