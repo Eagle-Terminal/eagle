@@ -45,6 +45,7 @@ import { defaultIndustryRanks } from './industryRanks.ts';
 import type { IndustryRanksSettings } from './industryRanks.ts';
 import { MiniChart, MiniChartControls, MiniChartOptions } from './MiniChart.tsx';
 import { Seasonality, SeasonalityControls, SeasonalityStyleSetting } from './Seasonality.tsx';
+import { CreditQuadrants } from './CreditQuadrants.tsx';
 import { FourQuadrants } from './FourQuadrants.tsx';
 import { defaultSeasonality } from './seasonality.ts';
 import type { SeasonalitySettings } from './seasonality.ts';
@@ -376,7 +377,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : positionList ? <AddOpenPosition initialTicker={symbol ?? undefined} apply={apply} />
                 : industryRanks ? <IndustryRanksToolbar data={market} settings={industryRanks} onSettings={setIndustryRanks} />
                 : seasonality ? <SeasonalityControls settings={seasonality} onSettings={setSeasonality} preview />
-                : panel.kind === 'investment-clock' ? <small className="seasonality-source">Simulated data</small>
+                : panel.kind === 'investment-clock' || panel.kind === 'credit-cycle'
+                  ? <small className="seasonality-source">Simulated data</small>
                 : miniChart ? <MiniChartControls data={market} settings={miniChart} onSettings={setMiniChart} />
                 : panel.kind === 'performance-chart' ? <PerformanceChartToolbar data={market}
                   settings={panel.performanceChart} onSettings={setPerformanceChart} />
@@ -420,6 +422,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                   prices={market.naaimReports === undefined ? PREVIEW_NAAIM_PRICES : market.priceHistory}
                   preview={market.naaimReports === undefined} />
                 : panel.kind === 'investment-clock' ? <FourQuadrants />
+                : panel.kind === 'credit-cycle' ? <CreditQuadrants />
                 : seasonality ? <Seasonality settings={seasonality} />
                 : panel.kind === 'cot-positioning' ? <CotPositioning market={cotMarket} preview={market.cotMarkets === undefined} />
                 : panel.kind === 'market-brief' ? <MarketBrief snapshot={market.marketBrief} />

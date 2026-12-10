@@ -34,6 +34,7 @@ export const APP_CATALOG: CatalogApp[] = [
   /* A caixa chama Four Quadrants; a chave guarda o nome velho porque os painéis
      já salvos pelo usuário apontam para ela. */
   { kind: 'investment-clock', name: 'Four Quadrants', section: 'RESEARCH', w: 14, h: 13 },
+  { kind: 'credit-cycle', name: 'Credit Quadrants', section: 'RESEARCH', w: 14, h: 13 },
   { kind: 'new-highs-lows', name: 'New Highs / Lows', section: 'RESEARCH', w: 20, h: 16 },
   { kind: 'stage-analysis', name: 'Stage Analysis', section: 'RESEARCH', w: 20, h: 16 },
   { kind: 'market-breadth', name: 'Market Breadth', section: 'RESEARCH', w: 20, h: 18 },

@@ -1,3 +1,5 @@
+import { confirmPhases, deadBand } from './cyclePhase.ts';
+
 /**
  * O relógio de investimento do Merrill Lynch (Trevor Greetham, 2004). O crescimento entra
  * pelo nível — acima ou abaixo da tendência, o hiato do produto — e a inflação pela direção,
@@ -28,39 +30,21 @@ export type ClockReading = ClockMonth & {
   raw: ClockPhase;
 };
 
-/** Meses que a inflação olha para trás, e meses que uma fase nova precisa repetir para valer. */
+/** Meses que a inflação olha para trás. */
 const CLOCK_DRIFT = 3;
-const CLOCK_CONFIRM = 2;
 
-function deviation(values: number[]) {
-  if (values.length < 2) return 0;
-  const mean = values.reduce((total, value) => total + value, 0) / values.length;
-  return Math.sqrt(values.reduce((total, value) => total + (value - mean) ** 2, 0) / (values.length - 1));
-}
-
-/**
- * Classifica cada mês da série. Uma fase nova só entra quando os dois eixos passam da banda
- * morta — um quarto do desvio da própria série — e repetem por {@link CLOCK_CONFIRM} meses;
- * sem isso o painel trocaria de quadrante a cada dado ruim.
- */
+/** Classifica cada mês da série pelo cruzamento do nível do crescimento com a direção da inflação. */
 export function investmentClock(series: ClockMonth[]): ClockReading[] {
-  const drifts = series.map((item, index) =>
-    index < CLOCK_DRIFT ? 0 : item.inflation - series[index - CLOCK_DRIFT].inflation);
-  const gapBand = deviation(series.map(item => item.gap)) / 4;
-  const driftBand = deviation(drifts.slice(CLOCK_DRIFT)) / 4;
-  let phase: ClockPhase | undefined;
-  let candidate: ClockPhase | undefined;
-  let streak = 0;
-  return series.map((item, index) => {
-    const drift = drifts[index];
-    const raw = clockPhaseOf(item.gap > 0, drift > 0);
-    if (phase === undefined) phase = raw;
-    else if (raw === phase) { candidate = undefined; streak = 0; }
-    else if (Math.abs(item.gap) > gapBand && Math.abs(drift) > driftBand) {
-      streak = raw === candidate ? streak + 1 : 1;
-      candidate = raw;
-      if (streak >= CLOCK_CONFIRM) { phase = raw; candidate = undefined; streak = 0; }
-    }
-    return { ...item, drift, raw, phase };
+  const months = series.map((item, index) => {
+    const drift = index < CLOCK_DRIFT ? 0 : item.inflation - series[index - CLOCK_DRIFT].inflation;
+    return { level: item.gap, drift, raw: clockPhaseOf(item.gap > 0, drift > 0) };
   });
+  const phases = confirmPhases(
+    months,
+    deadBand(months.map(month => month.level)),
+    deadBand(months.slice(CLOCK_DRIFT).map(month => month.drift)),
+  );
+  return series.map((item, index) => ({
+    ...item, drift: months[index].drift, raw: months[index].raw, phase: phases[index],
+  }));
 }
