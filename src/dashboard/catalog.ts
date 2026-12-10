@@ -24,6 +24,7 @@ export const APP_CATALOG: CatalogApp[] = [
   { kind: 'chart', name: 'Chart', section: 'VISUALIZATIONS', w: 8, h: 8 },
   { kind: 'bubble-chart', name: 'Bubble Chart', section: 'VISUALIZATIONS', w: 20, h: 16 },
   { kind: 'heat-map', name: 'Heat Map', section: 'VISUALIZATIONS', w: 22, h: 17 },
+  { kind: 'world-map', name: 'World Map', section: 'VISUALIZATIONS', w: 26, h: 20 },
   { kind: 'performance-chart', name: 'Performance Chart', section: 'VISUALIZATIONS', w: 17, h: 16 },
   { kind: 'mini-chart', name: 'Mini Chart', section: 'VISUALIZATIONS', w: 10, h: 7 },
   { kind: 'watchlist', name: 'Watchlist', section: 'CORE', w: 6, h: 8 },

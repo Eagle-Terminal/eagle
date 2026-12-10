@@ -53,6 +53,7 @@ import { DexRelativeVolume } from './DexRelativeVolume.tsx';
 import { News, NewsControls } from './News.tsx';
 import { LargeTransferControls, LargeTransfers } from './LargeTransfers.tsx';
 import { MarketStatusBoard, MarketStatusMarker, MarketStatusSettings } from './MarketStatus.tsx';
+import { WorldMapBoard, WorldMapControls } from './WorldMap.tsx';
 import { LiquidityDepth, LiquidityDepthControls } from './LiquidityDepth.tsx';
 import { OnChainCvd } from './OnChainCvd.tsx';
 import { WhaleFlow, WhaleFlowControls } from './WhaleFlow.tsx';
@@ -62,6 +63,7 @@ import type { GrotectionSettings } from './grotection.ts';
 import type { DexFlowSettings } from './dexFlow.ts';
 import type { TransferSettings } from './largeTransfers.ts';
 import type { MarketStatusSettings as MarketStatusChoice } from './marketHours.ts';
+import type { WorldMapSettings } from './worldMarkets.ts';
 import type { DepthSettings } from './liquidityDepth.ts';
 import type { WhaleSettings } from './whaleFlow.ts';
 import type { NewsSettings } from './news.ts';
@@ -356,6 +358,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             save(panels.map(item => item.id === panel.id ? { ...item, transfers } : item));
           const setMarketStatus = (marketStatus: MarketStatusChoice) =>
             save(panels.map(item => item.id === panel.id ? { ...item, marketStatus } : item));
+          const setWorldMap = (worldMap: WorldMapSettings) =>
+            save(panels.map(item => item.id === panel.id ? { ...item, worldMap } : item));
           const setCustomIndexId = (customIndexId: string) =>
             save(panels.map(item => item.id === panel.id ? { ...item, customIndexId } : item));
           const setCustomIndexes = (customIndexes: CustomIndex[]) =>
@@ -451,6 +455,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                   ? <LargeTransferControls settings={panel.transfers} onSettings={setTransfers} />
                 : panel.kind === 'market-status'
                   ? <MarketStatusMarker settings={panel.marketStatus} />
+                : panel.kind === 'world-map'
+                  ? <WorldMapControls settings={panel.worldMap} onSettings={setWorldMap} />
                 : panel.kind === 'custom-index'
                   ? <CustomIndexMarker indexes={market.customIndexes} selected={panel.customIndexId} />
                 : panel.kind === 'investment-clock' || panel.kind === 'credit-cycle'
@@ -519,6 +525,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : panel.kind === 'on-chain-cvd' ? <OnChainCvd settings={panel.cvd} flow={market.dexFlow?.[panel.cvd?.token ?? 'WETH']} />
                 : panel.kind === 'dex-rvol' ? <DexRelativeVolume settings={panel.rvol} flow={market.dexFlow?.[panel.rvol?.token ?? 'WETH']} />
                 : panel.kind === 'market-status' ? <MarketStatusBoard settings={panel.marketStatus} />
+                : panel.kind === 'world-map' ? <WorldMapBoard settings={panel.worldMap} />
                 : panel.kind === 'large-transfers' ? <LargeTransfers settings={panel.transfers}
                   transfers={market.largeTransfers?.[panel.transfers?.token ?? 'WETH']?.[panel.transfers?.tier ?? '100K']} />
                 : panel.kind === 'dex-depth' ? <LiquidityDepth settings={panel.depth}
