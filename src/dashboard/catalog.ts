@@ -34,6 +34,7 @@ export const APP_CATALOG: CatalogApp[] = [
   { kind: 'aaii-sentiment', name: 'AAII Sentiment', section: 'RESEARCH', w: 16, h: 12 },
   { kind: 'grotection', name: 'Grotection', section: 'RESEARCH', w: 20, h: 12 },
   { kind: 'custom-index', name: 'My Indexes', section: 'RESEARCH', w: 20, h: 14 },
+  { kind: 'news', name: 'News', section: 'RESEARCH', w: 18, h: 16 },
   { kind: 'seasonality', name: 'Seasonality', section: 'RESEARCH', w: 36, h: 11 },
   /* A caixa chama Economic Quadrants; a chave guarda o nome velho porque os painéis
      já salvos pelo usuário apontam para ela. */

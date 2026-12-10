@@ -2922,6 +2922,84 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .grot-settings-fields input[type='number'] { width: 48px; }
 .grot-settings > button.market-compact-button { justify-self: start; width: auto; padding: 0 8px; }
 
+/* News: duas pilhas, macro e empresas, cada uma do mercado todo ou de uma watchlist da
+   pessoa. A troca fica no topo da caixa porque é o que ela mexe o tempo todo; embaixo
+   sobra só a lista, com o dia grudado no alto enquanto se rola. */
+.news-controls { display: flex; align-items: center; gap: 6px; }
+.news-controls select {
+  max-width: 160px;
+  height: 20px;
+  padding: 0 4px;
+  border: 1px solid var(--row-line, #1f1f1f);
+  border-radius: 2px;
+  background: var(--surface-base, #000);
+  color: var(--text-strong, #fff);
+  font: 400 11px Arial, sans-serif;
+}
+.news-feeds { display: flex; }
+.news-feeds button {
+  height: 20px;
+  padding: 0 9px;
+  border: 1px solid var(--row-line, #1f1f1f);
+  background: var(--surface-base, #000);
+  color: var(--muted);
+  font: 400 11px Arial, sans-serif;
+  cursor: pointer;
+}
+.news-feeds button:first-child { border-radius: 2px 0 0 2px; }
+.news-feeds button:last-child { border-radius: 0 2px 2px 0; border-inline-start: 0; }
+.news-feeds button:hover { color: var(--text); }
+.news-feeds button[data-on] { color: var(--gold); background: var(--surface-raised, #111); }
+.news { height: 100%; min-height: 0; overflow: auto; background: var(--surface-panel, #080808); }
+.news-days, .news-days ol { margin: 0; padding: 0; list-style: none; }
+.news-days > li > h4 {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+  padding: 3px 8px;
+  border-block: 1px solid var(--row-line, #242424);
+  background: var(--surface-raised, #111);
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 400;
+  letter-spacing: .6px;
+  text-transform: uppercase;
+}
+.news-item {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 0 8px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--row-line, #242424);
+}
+.news-item:hover { background: var(--surface-raised, #111); }
+.news-item time { color: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; }
+.news-item p { grid-column: 2; margin: 0; color: var(--text); font-size: 11px; line-height: 1.35; }
+.news-tags {
+  grid-column: 2;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin-top: 4px;
+  font-size: 9px;
+}
+.news-tags small { color: var(--muted); }
+.news-tags em { color: var(--gold); font-style: normal; }
+.news-tags :is(button, span) {
+  padding: 1px 4px;
+  border: 1px solid var(--control-line, #303030);
+  background: none;
+  color: var(--text);
+  font: 400 9px Arial, sans-serif;
+}
+.news-tags button { cursor: pointer; }
+.news-tags button:hover { border-color: var(--gold); color: var(--gold); }
+.news-empty { margin: 0; padding: 10px; color: var(--muted); font-size: 11px; }
+
 /* My Indexes: a cesta que o usuário montou vira uma linha só, com o comparativo atrás,
    os dois rebaseados no mesmo dia e na mesma escala. Mesmo desenho das outras caixas de
    gráfico: preto, grade fina, legenda com a cor de cada linha, crosshair com a leitura
