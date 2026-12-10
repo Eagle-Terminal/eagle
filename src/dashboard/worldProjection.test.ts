@@ -128,3 +128,31 @@ test('o passo maior também vale para o mapa plano, e a volta ao mundo continua 
   assert.equal(unwrapRing(ring, frame, 2).length, 2);
   assert.ok(unwrapRing(ring, frame, 2)[0].length < unwrapRing(ring, frame, 1)[0].length);
 });
+
+test('país que mergulha no horizonte sai partido, e não atravessando a bola', () => {
+  const frame = globeFrame(400, 400, 0, 0);
+  /* Começa atrás, aparece, mergulha de novo e volta: dois trechos à vista, não um só. */
+  const ring = [
+    170, 20,
+    -60, 20, -40, 20, -20, 20,
+    150, 20,
+    10, 0, 30, 0, 50, 0,
+    175, 10,
+  ];
+  const pieces = shapeRing(ring, frame);
+  assert.equal(pieces.length, 2);
+  for (const piece of pieces) {
+    const xs = piece.filter((_, at) => at % 2 === 0);
+    /* Nenhum trecho cruza o meio da bola de um lado ao outro. */
+    assert.ok(Math.max(...xs) - Math.min(...xs) < frame.r * 1.6);
+  }
+});
+
+test('o trecho que termina no fim do anel continua no começo', () => {
+  const frame = globeFrame(400, 400, 0, 0);
+  /* O anel começa e termina à vista, com os fundos no meio: isso é um trecho só. */
+  const ring = [-20, 0, 0, 0, 20, 0, 150, 0, 170, 0, -160, 0, -40, 0, -30, 5];
+  const pieces = shapeRing(ring, frame);
+  assert.equal(pieces.length, 1);
+  assert.equal(pieces[0].length, 10, 'os cinco pontos da frente, numa volta só');
+});

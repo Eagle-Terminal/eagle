@@ -68,18 +68,37 @@ export const project = (lon: number, lat: number, frame: MapFrame): Projected =>
   frame.kind === 'globe' ? projectGlobe(lon, lat, frame) : projectFlat(lon, lat, frame);
 
 /**
- * O anel projetado, já sem os pedaços que estão do outro lado. Um país cortado pelo
- * horizonte sai com a borda reta na linha do horizonte — num globo deste tamanho a
- * diferença para o arco certo é menos de um pixel.
+ * O anel projetado, partido nos trechos que estão virados para nós.
+ *
+ * Partir é o que importa. Juntar num traço só tudo o que está visível liga pontos que
+ * no globo estão em lados opostos do horizonte, e o preenchimento atravessa a bola:
+ * era o que fazia a Rússia virar uma mancha verde em cima do polo quando se inclinava
+ * o globo. Cada trecho contínuo vira um traço fechado por uma corda rente ao horizonte,
+ * que é o que o olho espera de um país sumindo na curva.
+ *
+ * O anel é fechado, então o trecho que termina no último ponto continua no primeiro:
+ * os dois viram um só.
  */
-export function projectRing(ring: number[], frame: MapFrame, stride = 1): number[] {
-  const out: number[] = [];
+export function projectRing(ring: number[], frame: MapFrame, stride = 1): number[][] {
+  const runs: number[][] = [];
   const step = Math.max(1, stride) * 2;
+  let run: number[] = [];
+  let opened = false;
   for (let i = 0; i < ring.length; i += step) {
     const point = project(ring[i], ring[i + 1], frame);
-    if (point.front) out.push(point.x, point.y);
+    if (point.front) {
+      if (!run.length && i === 0) opened = true;
+      run.push(point.x, point.y);
+    } else if (run.length) {
+      runs.push(run);
+      run = [];
+    }
   }
-  return out;
+  if (run.length) {
+    if (opened && runs.length) runs[0] = [...run, ...runs[0]];
+    else runs.push(run);
+  }
+  return runs.filter(piece => piece.length >= 6);
 }
 
 /**
@@ -123,9 +142,7 @@ export function unwrapRing(ring: number[], frame: FlatFrame, stride = 1): number
  * desenha o mesmo contorno aos olhos e o quadro sai na metade do tempo.
  */
 export function shapeRing(ring: number[], frame: MapFrame, stride = 1): number[][] {
-  if (frame.kind === 'flat') return unwrapRing(ring, frame, stride);
-  const points = projectRing(ring, frame, stride);
-  return points.length >= 6 ? [points] : [];
+  return frame.kind === 'flat' ? unwrapRing(ring, frame, stride) : projectRing(ring, frame, stride);
 }
 
 /** Longitude e latitude de volta, a partir de um ponto da tela sobre a esfera. */

@@ -348,11 +348,15 @@ export function WorldMapBoard({ settings = defaultWorldMap, onSettings, quotes }
        A primeira medida é tirada na hora, senão a caixa abre em branco por um quadro. */
     const element = canvas.current;
     if (!element) return;
-    const read = () => setSize(current => {
-      const width = Math.round(element.clientWidth);
-      const height = Math.round(element.clientHeight);
-      return current.width === width && current.height === height ? current : { width, height };
-    });
+    const read = () => {
+      setSize(current => {
+        const width = Math.round(element.clientWidth);
+        const height = Math.round(element.clientHeight);
+        return current.width === width && current.height === height ? current : { width, height };
+      });
+      /* Redesenha na hora, sem esperar o React: o tamanho novo já está no elemento. */
+      paintNow.current();
+    };
     read();
     const watch = new ResizeObserver(read);
     watch.observe(element);
@@ -371,8 +375,19 @@ export function WorldMapBoard({ settings = defaultWorldMap, onSettings, quotes }
 
   const frameOf = useCallback((): MapFrame => {
     const camera = view.current;
-    if (settings.view === 'globe') return globeFrame(size.width, size.height, camera.spin, camera.tilt);
-    const base = flatFrame(size.width, size.height);
+    /* A medida sai do próprio canvas, não do estado: quando a coluna do lado abre ou
+       fecha, o desenho tem de sair já no tamanho novo, no mesmo quadro — pelo estado
+       ele chegaria um quadro atrasado e a bola apareceria esticada por um instante. */
+    const element = canvas.current;
+    const width = element?.clientWidth || size.width;
+    const height = element?.clientHeight || size.height;
+    if (settings.view === 'globe') return globeFrame(width, height, camera.spin, camera.tilt);
+    const base = flatFrame(width, height);
+    /* O arrasto guardado tem de caber na caixa de agora. Sem isto, fechar a coluna do
+       lado alarga o mapa, a folga diminui, e o deslocamento que era válido passa a
+       puxar o mapa para fora: aparece preto na borda. */
+    camera.px = Math.max(-slack(base.w * camera.zoom, width), Math.min(slack(base.w * camera.zoom, width), camera.px));
+    camera.py = Math.max(-slack(base.h * camera.zoom, height), Math.min(slack(base.h * camera.zoom, height), camera.py));
     return {
       ...base,
       w: base.w * camera.zoom,
@@ -381,6 +396,7 @@ export function WorldMapBoard({ settings = defaultWorldMap, onSettings, quotes }
       y: base.y - (base.h * (camera.zoom - 1)) / 2 + camera.py,
     };
   }, [settings.view, size]);
+  const paintNow = useRef<() => void>(() => {});
 
   const marked = hover?.id ?? pinned;
   const draw = useCallback((stride = 1) => {
@@ -399,7 +415,10 @@ export function WorldMapBoard({ settings = defaultWorldMap, onSettings, quotes }
     });
   }, [draw]);
 
-  useEffect(() => {
+  /* Antes de o navegador pintar, não depois: assim a caixa nunca mostra o quadro velho
+     esticado no tamanho novo. */
+  useLayoutEffect(() => {
+    paintNow.current = () => draw();
     draw();
   }, [draw]);
 
