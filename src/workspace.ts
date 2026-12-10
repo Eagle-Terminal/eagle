@@ -36,10 +36,12 @@ import type { IndustryRanksSettings } from './dashboard/industryRanks.ts';
 import { validMiniChart } from './dashboard/miniChart.ts';
 import { validGrotection } from './dashboard/grotection.ts';
 import { validDexFlow } from './dashboard/dexFlow.ts';
+import { validDepth } from './dashboard/liquidityDepth.ts';
 import { validWhale } from './dashboard/whaleFlow.ts';
 import { validNews } from './dashboard/news.ts';
 import type { GrotectionSettings } from './dashboard/grotection.ts';
 import type { DexFlowSettings } from './dashboard/dexFlow.ts';
+import type { DepthSettings } from './dashboard/liquidityDepth.ts';
 import type { WhaleSettings } from './dashboard/whaleFlow.ts';
 import type { NewsSettings } from './dashboard/news.ts';
 import { validSeasonality } from './dashboard/seasonality.ts';
@@ -108,7 +110,7 @@ export type TopbarDivider = DashboardDivider | (typeof BRAND_DIVIDER & { shape?:
 /** Painel da grade de um dashboard, em células. `kind` aponta para um app do catálogo de Add Apps. */
 export const PANEL_SIZES = ['small', 'normal', 'large'] as const;
 export type PanelSize = typeof PANEL_SIZES[number];
-export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; overlay?: true; separatorOrientation?: SeparatorOrientation; separatorBetween?: string; title?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; large?: true; bubbleChart?: BubbleChartSettings; heatMap?: HeatMapSettings; performanceChart?: PerformanceSettings; miniChart?: MiniChartSettings; seasonality?: SeasonalitySettings; grotection?: GrotectionSettings; news?: NewsSettings; dexFlow?: DexFlowSettings; cvd?: DexFlowSettings; rvol?: DexFlowSettings; whale?: WhaleSettings; industryRanks?: IndustryRanksSettings; topMovers?: TopMoversSettings; analystRatings?: AnalystRatingsSettings; cotMarketId?: string; customIndexId?: string; openPositions?: OpenPositionsSettings; newHighsLows?: NewHighsLowsSettings; stageAnalysis?: StageAnalysisSettings; themeTracker?: ThemeTrackerSettings; earningsCalendar?: EarningsSettings; economicCalendar?: EconomicSettings; positionSize?: PositionSizeSettings; reportSources?: WatchSource[] };
+export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; overlay?: true; separatorOrientation?: SeparatorOrientation; separatorBetween?: string; title?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; large?: true; bubbleChart?: BubbleChartSettings; heatMap?: HeatMapSettings; performanceChart?: PerformanceSettings; miniChart?: MiniChartSettings; seasonality?: SeasonalitySettings; grotection?: GrotectionSettings; news?: NewsSettings; dexFlow?: DexFlowSettings; cvd?: DexFlowSettings; rvol?: DexFlowSettings; whale?: WhaleSettings; depth?: DepthSettings; industryRanks?: IndustryRanksSettings; topMovers?: TopMoversSettings; analystRatings?: AnalystRatingsSettings; cotMarketId?: string; customIndexId?: string; openPositions?: OpenPositionsSettings; newHighsLows?: NewHighsLowsSettings; stageAnalysis?: StageAnalysisSettings; themeTracker?: ThemeTrackerSettings; earningsCalendar?: EarningsSettings; economicCalendar?: EconomicSettings; positionSize?: PositionSizeSettings; reportSources?: WatchSource[] };
 export type Dashboard = {
   id: string;
   name: string;
@@ -477,6 +479,7 @@ function validPanels(panels: DashboardPanel[]) {
       (panel.cvd === undefined || panel.kind === 'on-chain-cvd' && validDexFlow(panel.cvd)) &&
       (panel.rvol === undefined || panel.kind === 'dex-rvol' && validDexFlow(panel.rvol)) &&
       (panel.whale === undefined || panel.kind === 'whale-volume' && validWhale(panel.whale)) &&
+      (panel.depth === undefined || panel.kind === 'dex-depth' && validDepth(panel.depth)) &&
       (panel.customIndexId === undefined || panel.kind === 'custom-index' && typeof panel.customIndexId === 'string') &&
       (panel.performanceChart === undefined || panel.kind === 'performance-chart' && validPerformanceChart(panel.performanceChart)) &&
       (panel.heatMap === undefined || panel.kind === 'heat-map' && validHeatMap(panel.heatMap)) &&

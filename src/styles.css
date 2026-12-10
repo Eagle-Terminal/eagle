@@ -3099,6 +3099,26 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .whale-flow .whale-crowd rect { fill: var(--control-line, #303030); fill-opacity: .55; }
 .whale-flow .own-index-tag { white-space: nowrap; }
 
+/* DEX Liquidity Depth: o preço de agora fica no meio e a poça cresce para os dois
+   lados — verde o que compra abaixo, vermelho o que vende acima. */
+.depth-book [data-series='bid'] { --series-color: var(--market-positive); }
+.depth-book [data-series='ask'] { --series-color: var(--market-negative); }
+.depth-book .dex-flow-plot polyline {
+  fill: none;
+  stroke: var(--series-color);
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.depth-bid { fill: var(--market-positive); fill-opacity: .14; stroke: none; }
+.depth-ask { fill: var(--market-negative); fill-opacity: .14; stroke: none; }
+.depth-book .dex-flow-plot line[data-base] { stroke: var(--gold); stroke-opacity: .6; }
+.depth-book .own-index-axis-y { grid-column: 2; grid-row: 1; }
+.depth-chart .own-index-axis-x span:first-child { transform: none; }
+.depth-chart .own-index-axis-x span:last-child { transform: translateX(-100%); }
+.cvd-state[data-depth='bid'] { color: var(--market-positive); border-color: var(--market-positive); }
+.cvd-state[data-depth='ask'] { color: var(--market-negative); border-color: var(--market-negative); }
+
 /* My Indexes: a cesta que o usuário montou vira uma linha só, com o comparativo atrás,
    os dois rebaseados no mesmo dia e na mesma escala. Mesmo desenho das outras caixas de
    gráfico: preto, grade fina, legenda com a cor de cada linha, crosshair com a leitura
