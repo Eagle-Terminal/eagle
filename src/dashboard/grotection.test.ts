@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  averageSeries, defaultGrotection, grotectionBreadth, grotectionReading, grotectionStateOf, validGrotection,
+  averageSeries, defaultGrotection, grotectionBreadth, grotectionReading, grotectionStateOf, rsiSeries,
+  testLabel, testSeries, validGrotection,
 } from './grotection.ts';
-import type { GrotectionPrices } from './grotection.ts';
+import type { GrotectionPrices, GrotectionTest } from './grotection.ts';
 import { GROTECTION_INDEXES, previewGrotectionPrices, previewMembers } from './grotectionPreview.ts';
 
 const dias = (closes: number[], first = 1) => Object.fromEntries(
@@ -41,7 +42,7 @@ describe('grotection', () => {
       SOBE: dias([10, 11, 12, 13, 14]),
       CAI: dias([14, 13, 12, 11, 10]),
     };
-    const breadth = grotectionBreadth(['SOBE', 'CAI'], prices, { period: 3, type: 'sma' });
+    const breadth = grotectionBreadth(['SOBE', 'CAI'], prices, { kind: 'average', period: 3, type: 'sma' });
     assert.equal(breadth.length, 3, 'os dois primeiros dias não têm média');
     for (const day of breadth) {
       assert.equal(day.count, 2);
@@ -52,7 +53,7 @@ describe('grotection', () => {
 
   it('não conta papel sem barras que bastem para a média', () => {
     const prices: GrotectionPrices = { LONGO: dias([1, 2, 3, 4, 5]), CURTO: dias([9, 9]) };
-    const breadth = grotectionBreadth(['LONGO', 'CURTO'], prices, { period: 4, type: 'sma' });
+    const breadth = grotectionBreadth(['LONGO', 'CURTO'], prices, { kind: 'average', period: 4, type: 'sma' });
     assert.deepEqual(breadth.map(day => day.count), [1, 1]);
   });
 
@@ -76,18 +77,49 @@ describe('grotection', () => {
     const symbols = previewMembers(index.id, index.members);
     assert.equal(new Set(symbols).size, symbols.length, 'nenhum papel repetido');
     const prices = previewGrotectionPrices(symbols);
-    for (const average of [defaultGrotection.short, defaultGrotection.medium, defaultGrotection.long]) {
-      const reading = grotectionReading(grotectionBreadth(symbols, prices, average));
-      assert.ok(reading, `${average.period}${average.type} ficou sem leitura`);
+    for (const row of defaultGrotection.rows) {
+      const reading = grotectionReading(grotectionBreadth(symbols, prices, row.test));
+      assert.ok(reading, `${testLabel(row.test)} ficou sem leitura`);
       assert.equal(reading.count, symbols.length);
       assert.ok(reading.share >= 0 && reading.share <= 100);
     }
   });
 
+  it('cada indicador responde a sua pergunta', () => {
+    const subindo = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+    const acima = testSeries(subindo, { kind: 'average', period: 3, type: 'sma' });
+    assert.deepEqual(acima.slice(0, 3), [undefined, undefined, true]);
+    const faixa = testSeries(subindo, { kind: 'range', period: 5 });
+    assert.deepEqual(faixa.slice(0, 5), [undefined, undefined, undefined, undefined, true],
+      'quem fecha no topo da faixa está na metade de cima');
+    const variacao = testSeries([10, 10, 10, 9], { kind: 'change', period: 2, level: 0 });
+    assert.deepEqual(variacao, [undefined, undefined, false, false]);
+    const forca = testSeries(subindo, { kind: 'rsi', period: 3, level: 50 });
+    assert.equal(forca[9], true, 'só subiu, o RSI tem de estar acima de 50');
+  });
+
+  it('o RSI de uma série que só sobe é 100, e o nome da linha conta a conta', () => {
+    const rsi = rsiSeries([1, 2, 3, 4, 5, 6], 3);
+    assert.deepEqual(rsi.slice(0, 3), [undefined, undefined, undefined]);
+    assert.equal(rsi[3], 100);
+    assert.equal(testLabel({ kind: 'average', period: 21, type: 'ema' }), '21 EMA');
+    assert.equal(testLabel({ kind: 'rsi', period: 14, level: 50 }), 'RSI 14 > 50');
+    assert.equal(testLabel({ kind: 'change', period: 60, level: 0 }), '60d change > 0%');
+    assert.equal(testLabel({ kind: 'range', period: 250 }), '250d range');
+  });
+
   it('recusa configuração estragada', () => {
     assert.ok(validGrotection(defaultGrotection));
-    assert.ok(!validGrotection({ ...defaultGrotection, short: { period: 0, type: 'ema' } }));
-    assert.ok(!validGrotection({ ...defaultGrotection, long: { period: 50, type: 'kama' } }));
+    const linha = (test: GrotectionTest) => ({ ...defaultGrotection, rows: [{ id: 'a', test }] });
+    assert.ok(validGrotection(linha({ kind: 'rsi', period: 14, level: 50 })));
+    assert.ok(!validGrotection(linha({ kind: 'average', period: 0, type: 'ema' })));
+    assert.ok(!validGrotection(linha({ kind: 'average', period: 50, type: 'kama' } as unknown as GrotectionTest)));
+    assert.ok(!validGrotection(linha({ kind: 'rsi', period: 14, level: 140 })));
+    assert.ok(!validGrotection(linha({ kind: 'macd', period: 12 } as unknown as GrotectionTest)));
+    assert.ok(!validGrotection({ ...defaultGrotection, rows: [] }), 'uma tabela sem linha nenhuma');
+    assert.ok(!validGrotection({ ...defaultGrotection, rows: [defaultGrotection.rows[0], defaultGrotection.rows[0]] }),
+      'duas linhas com o mesmo id');
+    assert.ok(!validGrotection({ ...defaultGrotection, leaders: 'yes' }));
     assert.ok(!validGrotection({ ...defaultGrotection, source: { kind: 'theme', id: 'x' } }));
     assert.ok(!validGrotection({ ...defaultGrotection, source: { kind: 'index', id: '' } }));
   });

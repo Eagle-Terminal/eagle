@@ -46,7 +46,7 @@ import type { IndustryRanksSettings } from './industryRanks.ts';
 import { MiniChart, MiniChartControls, MiniChartOptions } from './MiniChart.tsx';
 import { Seasonality, SeasonalityControls, SeasonalityStyleSetting } from './Seasonality.tsx';
 import { AaiiSentiment } from './AaiiSentiment.tsx';
-import { Grotection, GrotectionControls } from './Grotection.tsx';
+import { Grotection, GrotectionMarker, GrotectionSettingsPanel } from './Grotection.tsx';
 import type { GrotectionSettings } from './grotection.ts';
 import { CreditQuadrants } from './CreditQuadrants.tsx';
 import { EconomicQuadrants } from './EconomicQuadrants.tsx';
@@ -388,7 +388,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : industryRanks ? <IndustryRanksToolbar data={market} settings={industryRanks} onSettings={setIndustryRanks} />
                 : seasonality ? <SeasonalityControls settings={seasonality} onSettings={setSeasonality} preview />
                 : panel.kind === 'grotection'
-                  ? <GrotectionControls settings={panel.grotection} onSettings={setGrotection} lists={grotectionLists} />
+                  ? <GrotectionMarker settings={panel.grotection} lists={grotectionLists} />
                 : panel.kind === 'investment-clock' || panel.kind === 'credit-cycle'
                   || panel.kind === 'fear-greed' || panel.kind === 'aaii-sentiment'
                   ? <small className="seasonality-source">Simulated data</small>
@@ -401,7 +401,9 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                   {selectedReports.length} Selected
                   <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg>
                 </button> : undefined}
-              settingsAction={seasonality ? <SeasonalityStyleSetting settings={seasonality} onSettings={setSeasonality} />
+              settingsAction={panel.kind === 'grotection'
+                ? <GrotectionSettingsPanel settings={panel.grotection} onSettings={setGrotection} lists={grotectionLists} />
+                : seasonality ? <SeasonalityStyleSetting settings={seasonality} onSettings={setSeasonality} />
                 : extremes ? <label className="market-extremes-view-setting">View
                 <select aria-label="View" value={extremes.view} onChange={event => {
                   setExtremes({ ...extremes, view: event.currentTarget.value === 'chart' ? 'chart' : 'list' });
@@ -438,7 +440,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : panel.kind === 'credit-cycle' ? <CreditQuadrants />
                 : panel.kind === 'fear-greed' ? <FearGreed />
                 : panel.kind === 'aaii-sentiment' ? <AaiiSentiment />
-                : panel.kind === 'grotection' ? <Grotection settings={panel.grotection} onSettings={setGrotection}
+                : panel.kind === 'grotection' ? <Grotection settings={panel.grotection}
                   lists={grotectionLists} prices={market.priceHistory} />
                 : seasonality ? <Seasonality settings={seasonality} />
                 : panel.kind === 'cot-positioning' ? <CotPositioning market={cotMarket} preview={market.cotMarkets === undefined} />

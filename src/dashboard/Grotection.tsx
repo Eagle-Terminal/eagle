@@ -1,29 +1,104 @@
 import { useMemo } from 'react';
 import { calendarUTC } from './calendarDates.ts';
 import {
-  GROTECTION_GROW, GROTECTION_HORIZONS, GROTECTION_PROTECT, GROTECTION_STATE, GROTECTION_STATES,
-  MOVING_AVERAGE_PERIODS, MOVING_AVERAGE_TYPES, averageLabel, defaultGrotection, grotectionBreadth, grotectionReading,
+  GROTECTION_LEADERS, GROTECTION_STATE, GROTECTION_STATES, GROTECTION_TESTS, MAX_GROTECTION_ROWS, MAX_PERIOD,
+  MOVING_AVERAGE_TYPES, defaultGrotection, defaultTest, grotectionBreadth, grotectionReading, testLabel,
 } from './grotection.ts';
 import type {
-  GrotectionHorizon, GrotectionPrices, GrotectionReading, GrotectionSettings, MovingAverage,
+  GrotectionPrices, GrotectionReading, GrotectionRow, GrotectionSettings, GrotectionTest, GrotectionTestKind,
 } from './grotection.ts';
 import { GROTECTION_INDEXES, previewGrotectionPrices, previewMembers } from './grotectionPreview.ts';
 
 const changeDate = new Intl.DateTimeFormat('en-US', { month: '2-digit', day: '2-digit', year: '2-digit', timeZone: 'UTC' });
 /** Papéis com menos história que isso não dão média de 200 nem leitura honesta. */
 const ENOUGH_BARS = 220;
-const LEADERS = 10;
+const MAX_ROW_NAME = 40;
 
-type Universe = { symbols: string[]; prices: GrotectionPrices; leaders?: string[]; name: string };
+export type GrotectionList = { id: string; name: string; symbols: string[] };
+type Universe = { name: string; symbols: string[]; prices: GrotectionPrices; leaders?: string[] };
 
-export function GrotectionControls({ settings = defaultGrotection, onSettings, lists }: {
+/** De onde saem os papéis e os preços da caixa. */
+function grotectionUniverse(settings: GrotectionSettings, lists: GrotectionList[], prices?: GrotectionPrices): Universe | undefined {
+  if (settings.source.kind === 'index') {
+    const index = GROTECTION_INDEXES.find(item => item.id === settings.source.id);
+    if (!index) return undefined;
+    const symbols = previewMembers(index.id, index.members);
+    return {
+      name: index.name, symbols, prices: previewGrotectionPrices(symbols),
+      leaders: settings.leaders ? symbols.slice(0, GROTECTION_LEADERS) : undefined,
+    };
+  }
+  const list = lists.find(item => item.id === settings.source.id);
+  if (!list?.symbols.length) return undefined;
+  /* Watchlist não tem peso, então não tem líderes. Sem preço de verdade para os papéis dela,
+     a caixa mostra a mesma demonstração dos índices. */
+  const real = Object.fromEntries(list.symbols
+    .map(symbol => [symbol, prices?.[symbol] ?? {}] as const)
+    .filter(([, closes]) => Object.keys(closes).length >= ENOUGH_BARS));
+  const symbols = Object.keys(real);
+  return symbols.length >= 5
+    ? { name: list.name, symbols, prices: real }
+    : { name: list.name, symbols: list.symbols, prices: previewGrotectionPrices(list.symbols) };
+}
+
+export function GrotectionMarker({ settings = defaultGrotection, lists }: {
+  settings?: GrotectionSettings;
+  lists: GrotectionList[];
+}) {
+  const name = settings.source.kind === 'index'
+    ? GROTECTION_INDEXES.find(item => item.id === settings.source.id)?.name
+    : lists.find(item => item.id === settings.source.id)?.name;
+  return <small className="seasonality-source">{name ? `${name} · ` : ''}Simulated data</small>;
+}
+
+function TestFields({ row, onRow, position }: {
+  row: GrotectionRow;
+  onRow: (row: GrotectionRow) => void;
+  position: number;
+}) {
+  const test = row.test;
+  const level = GROTECTION_TESTS[test.kind].level;
+  const setTest = (next: GrotectionTest) => onRow({ ...row, test: next });
+  const number = (value: string, min: number, max: number) => {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && parsed >= min && parsed <= max ? parsed : undefined;
+  };
+  return <div className="grot-settings-fields">
+    <select aria-label={`Row ${position} indicator`} value={test.kind}
+      onChange={event => setTest(defaultTest(event.target.value as GrotectionTestKind))}>
+      {Object.entries(GROTECTION_TESTS).map(([kind, item]) => <option key={kind} value={kind}>{item.name}</option>)}
+    </select>
+    <label>Bars
+      <input type="number" min={2} max={MAX_PERIOD} step={1} value={test.period}
+        aria-label={`Row ${position} bars`} onChange={event => {
+          const period = number(event.target.value, 2, MAX_PERIOD);
+          if (period !== undefined) setTest({ ...test, period: Math.round(period) });
+        }} />
+    </label>
+    {test.kind === 'average' && <select aria-label={`Row ${position} average type`} value={test.type}
+      onChange={event => setTest({ ...test, type: event.target.value as typeof MOVING_AVERAGE_TYPES[number] })}>
+      {MOVING_AVERAGE_TYPES.map(type => <option key={type} value={type}>{type.toUpperCase()}</option>)}
+    </select>}
+    {level && 'level' in test && <label>{level.name}
+      <input type="number" min={level.min} max={level.max} step={1} value={test.level}
+        aria-label={`Row ${position} ${level.name}`} onChange={event => {
+          const value = number(event.target.value, level.min, level.max);
+          if (value !== undefined) setTest({ ...test, level: value });
+        }} />
+    </label>}
+  </div>;
+}
+
+export function GrotectionSettingsPanel({ settings = defaultGrotection, onSettings, lists }: {
   settings?: GrotectionSettings;
   onSettings: (settings: GrotectionSettings) => void;
-  lists: { id: string; name: string; symbols: string[] }[];
+  lists: GrotectionList[];
 }) {
-  return <>
-    <select className="market-compact-button" aria-label="Grotection universe"
-      value={`${settings.source.kind}:${settings.source.id}`}
+  const setRow = (id: string, row: GrotectionRow) =>
+    onSettings({ ...settings, rows: settings.rows.map(item => item.id === id ? row : item) });
+  return <section className="grot-settings" aria-label="Grotection settings">
+    <strong>Universe</strong>
+    <select aria-label="Index or watchlist" value={`${settings.source.kind}:${settings.source.id}`}
       onChange={event => {
         const [kind, id] = event.target.value.split(/:(.*)/s);
         onSettings({ ...settings, source: { kind: kind === 'list' ? 'list' : 'index', id } });
@@ -35,41 +110,43 @@ export function GrotectionControls({ settings = defaultGrotection, onSettings, l
         {lists.map(list => <option key={list.id} value={`list:${list.id}`}>{list.name}</option>)}
       </optgroup>}
     </select>
-    <small className="seasonality-source">Simulated data</small>
-  </>;
+    {settings.source.kind === 'index' && <label className="grot-settings-check">
+      <input type="checkbox" checked={settings.leaders}
+        onChange={event => onSettings({ ...settings, leaders: event.currentTarget.checked })} />
+      Leaders row · the {GROTECTION_LEADERS} largest weights
+    </label>}
+
+    <strong>Rows</strong>
+    {settings.rows.map((row, index) => <div key={row.id} className="grot-settings-row">
+      <div className="grot-settings-name">
+        <input aria-label={`Row ${index + 1} name`} placeholder={testLabel(row.test)} maxLength={MAX_ROW_NAME}
+          value={row.name ?? ''} onChange={event => {
+            const name = event.target.value;
+            const { name: _, ...rest } = row;
+            setRow(row.id, name ? { ...rest, name } : rest);
+          }} />
+        <button type="button" className="market-compact-button" aria-label={`Remove row ${index + 1}`}
+          disabled={settings.rows.length < 2}
+          onClick={() => onSettings({ ...settings, rows: settings.rows.filter(item => item.id !== row.id) })}>
+          Remove
+        </button>
+      </div>
+      <TestFields row={row} position={index + 1} onRow={next => setRow(row.id, next)} />
+    </div>)}
+    <button type="button" className="market-compact-button" disabled={settings.rows.length >= MAX_GROTECTION_ROWS}
+      onClick={() => onSettings({
+        ...settings,
+        rows: [...settings.rows, { id: `row-${Date.now().toString(36)}`, test: defaultTest('average') }],
+      })}>Add row</button>
+  </section>;
 }
 
-function AverageChoice({ average, onAverage, horizon }: {
-  average: MovingAverage;
-  onAverage: (average: MovingAverage) => void;
-  horizon: string;
-}) {
-  return <span className="grot-average">
-    (
-    <select aria-label={`${horizon} moving average period`} value={average.period}
-      style={{ width: `${String(average.period).length * 0.56 + 0.1}em` }}
-      onChange={event => onAverage({ ...average, period: Number(event.target.value) })}>
-      {MOVING_AVERAGE_PERIODS.map(period => <option key={period} value={period}>{period}</option>)}
-    </select>
-    <select aria-label={`${horizon} moving average type`} value={average.type} style={{ width: '1.85em' }}
-      onChange={event => onAverage({ ...average, type: event.target.value as MovingAverage['type'] })}>
-      {MOVING_AVERAGE_TYPES.map(type => <option key={type} value={type}>{type}</option>)}
-    </select>
-    )
-  </span>;
-}
-
-function Row({ name, average, reading, children }: {
-  name: string;
-  average?: string;
-  reading?: GrotectionReading;
-  children?: React.ReactNode;
-}) {
+function Row({ name, note, reading }: { name: string; note?: string; reading?: GrotectionReading }) {
   return <>
     <div className="grot-name">
       <div>
         <strong>{name}</strong>
-        {children ?? <span className="grot-average">({average})</span>}
+        {note && <span className="grot-note">{note}</span>}
         <span className="grot-point">==&gt;</span>
         <em>{reading ? `${Math.round(reading.share)}% · ${reading.above}/${reading.count}` : 'no data'}</em>
       </div>
@@ -83,64 +160,35 @@ function Row({ name, average, reading, children }: {
   </>;
 }
 
-export function Grotection({ settings = defaultGrotection, onSettings, lists, prices }: {
+export function Grotection({ settings = defaultGrotection, lists, prices }: {
   settings?: GrotectionSettings;
-  onSettings: (settings: GrotectionSettings) => void;
-  lists: { id: string; name: string; symbols: string[] }[];
+  lists: GrotectionList[];
   prices?: GrotectionPrices;
 }) {
-  const universe = useMemo<Universe | undefined>(() => {
-    if (settings.source.kind === 'index') {
-      const index = GROTECTION_INDEXES.find(item => item.id === settings.source.id);
-      if (!index) return undefined;
-      const symbols = previewMembers(index.id, index.members);
-      return { name: index.name, symbols, prices: previewGrotectionPrices(symbols), leaders: symbols.slice(0, LEADERS) };
-    }
-    const list = lists.find(item => item.id === settings.source.id);
-    if (!list?.symbols.length) return undefined;
-    /* Watchlist não tem peso, então não tem líderes. Sem preço de verdade para os papéis
-       dela, a caixa mostra a mesma demonstração dos índices. */
-    const real = Object.fromEntries(list.symbols
-      .map(symbol => [symbol, prices?.[symbol] ?? {}] as const)
-      .filter(([, closes]) => Object.keys(closes).length >= ENOUGH_BARS));
-    const symbols = Object.keys(real);
-    return symbols.length >= 5
-      ? { name: list.name, symbols, prices: real }
-      : { name: list.name, symbols: list.symbols, prices: previewGrotectionPrices(list.symbols) };
-  }, [settings.source, lists, prices]);
-
+  const universe = useMemo(() => grotectionUniverse(settings, lists, prices), [settings, lists, prices]);
   const readings = useMemo(() => {
     if (!universe) return undefined;
-    const read = (symbols: string[], average: MovingAverage) =>
-      grotectionReading(grotectionBreadth(symbols, universe.prices, average));
+    const read = (symbols: string[], test: GrotectionTest) =>
+      grotectionReading(grotectionBreadth(symbols, universe.prices, test));
     return {
-      leaders: universe.leaders && read(universe.leaders, settings.short),
-      short: read(universe.symbols, settings.short),
-      medium: read(universe.symbols, settings.medium),
-      long: read(universe.symbols, settings.long),
+      leaders: universe.leaders && read(universe.leaders, settings.rows[0].test),
+      rows: settings.rows.map(row => read(universe.symbols, row.test)),
     };
-  }, [universe, settings.short, settings.medium, settings.long]);
+  }, [universe, settings.rows]);
 
   if (!universe || !readings) {
-    return <p className="grot-empty" role="status">Pick an index or a watchlist with symbols.</p>;
+    return <p className="grot-empty" role="status">Pick an index or a watchlist with symbols in settings.</p>;
   }
-  const setAverage = (horizon: GrotectionHorizon) => (average: MovingAverage) =>
-    onSettings({ ...settings, [horizon]: average });
   return <section className="grot" aria-label={`Grotection for ${universe.name}`}>
-    <div className="grot-table" role="table">
+    <div className="grot-table">
       <span className="grot-th" />
       {GROTECTION_STATES.map(state => <span key={state} className="grot-th" data-state={state}>
         {GROTECTION_STATE[state].name}
       </span>)}
       {readings.leaders && <Row name="Market leaders" reading={readings.leaders}
-        average={`top ${LEADERS} · ${averageLabel(settings.short)}`} />}
-      {GROTECTION_HORIZONS.map(({ key, name }) => <Row key={key} name={name} reading={readings[key]}>
-        <AverageChoice horizon={name} average={settings[key]} onAverage={setAverage(key)} />
-      </Row>)}
+        note={`top ${GROTECTION_LEADERS} · ${testLabel(settings.rows[0].test)}`} />}
+      {settings.rows.map((row, index) => <Row key={row.id} reading={readings.rows[index]}
+        name={row.name || testLabel(row.test)} note={row.name ? testLabel(row.test) : undefined} />)}
     </div>
-    <p className="grot-source">
-      {universe.name} · {universe.symbols.length} symbols · {GROTECTION_GROW}% and up is grow,
-      {' '}{GROTECTION_PROTECT}% and down is protect
-    </p>
   </section>;
 }
