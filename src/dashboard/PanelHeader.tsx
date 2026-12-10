@@ -57,7 +57,7 @@ export function PanelHeader({ title, appName, move, onRename, onDelete, settings
   return <>
     <header className="grid-panel-header" onPointerDown={event => {
       const ViewElement = event.currentTarget.ownerDocument.defaultView?.Element ?? Element;
-      if (event.target instanceof ViewElement && !event.target.closest('h2, .dashboard-more, .panel-link-color, .panel-dock, .chart-head-button')) move?.onPointerDown(event);
+      if (event.target instanceof ViewElement && !event.target.closest('h2, .grid-panel-header-tools, .panel-link-color, .panel-dock, .chart-head-button')) move?.onPointerDown(event);
     }}>
       {chartTools ? chartTools.shortcuts : onRename && <h2><span>{title}</span></h2>}
       {move && <button type="button" className="grid-panel-move" aria-label={`Move ${title}`}

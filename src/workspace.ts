@@ -9,6 +9,8 @@ import { copyAppearanceSection, DEFAULT_CHART, DEFAULT_CHART_LIBRARY, validChart
 import { isApplySection } from './chart/chartAppearance.ts';
 import type { ApplySection } from './chart/chartAppearance.ts';
 import type { ChartLibrary, ChartSettings } from './chart/chartSettings.ts';
+import { validChartView, validChartViews } from './chart/chartView.ts';
+import type { ChartViews, SavedChartView } from './chart/chartView.ts';
 import { SYNC_FIELDS, validChartSync } from './chart/chartSync.ts';
 import type { ChartSyncKey, ChartSyncSettings } from './chart/chartSync.ts';
 import { mergeDrawingBooks } from './chart/drawingStorage.ts';
@@ -61,7 +63,7 @@ export type TopbarDivider = DashboardDivider | (typeof BRAND_DIVIDER & { shape?:
 /** Painel da grade de um dashboard, em células. `kind` aponta para um app do catálogo de Add Apps. */
 export const PANEL_SIZES = ['small', 'normal', 'large'] as const;
 export type PanelSize = typeof PANEL_SIZES[number];
-export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; overlay?: true; separatorOrientation?: SeparatorOrientation; separatorBetween?: string; title?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; large?: true; chartSettings?: ChartSettings; color?: WatchFlag };
+export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; overlay?: true; separatorOrientation?: SeparatorOrientation; separatorBetween?: string; title?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; large?: true; chartSettings?: ChartSettings; color?: WatchFlag; chartView?: ChartViews };
 export type Dashboard = {
   id: string;
   name: string;
@@ -123,6 +125,7 @@ export type Action =
   | { type: 'copy-dashboard'; id: string; folderId: string | null; destinationId: string | null; copyId: string }
   | { type: 'update-chart-library'; update: (library: ChartLibrary) => ChartLibrary }
   | { type: 'update-chart-settings'; folderId: string | null; id: string; panelId: string; update: (settings: ChartSettings) => ChartSettings; symbol?: string }
+  | { type: 'set-chart-view'; folderId: string | null; id: string; panelId: string; view: SavedChartView }
   | { type: 'apply-chart-appearance'; folderId: string | null; id: string; panelId: string; section?: ApplySection }
   | { type: 'set-chart-sync'; folderId: string | null; id: string; panelId: string; key: ChartSyncKey; enabled: boolean }
   | { type: 'add-asset-alert'; alert: AssetAlert }
@@ -154,7 +157,8 @@ export type Action =
   | { type: 'set-watchlist-size'; folderId: string | null; id: string; panelId: string; part: 'table' | 'sidebar'; size: PanelSize }
   | { type: 'set-panel-color'; folderId: string | null; id: string; panelId: string; color: WatchFlag }
   | { type: 'resize-joined-divider'; folderId: string | null; id: string; dividerId: string; position: number; delta: number }
-  | { type: 'set-dashboard-panels'; folderId: string | null; id: string; panels: DashboardPanel[] };
+  | { type: 'set-dashboard-panels'; folderId: string | null; id: string; panels: DashboardPanel[];
+      presentation?: { panelId: string; size: PanelSize } | { panelId: string; title: string } };
 
 function marketsDashboard(dashboards: Dashboard[]): Dashboard {
   let name = marketsFolder.name;
@@ -314,6 +318,7 @@ function validPanels(panels: DashboardPanel[]) {
       : panel.overlay === undefined && panel.separatorOrientation === undefined && panel.separatorBetween === undefined) &&
       (panel.size === undefined || PANEL_SIZES.includes(panel.size)) &&
       (panel.chartSettings === undefined || panel.kind === 'chart' && validChartSettings(panel.chartSettings)) &&
+      (panel.chartView === undefined || panel.kind === 'chart' && validChartViews(panel.chartView)) &&
       (panel.watchlistSidebarSize === undefined || panel.kind === 'watchlist' && PANEL_SIZES.includes(panel.watchlistSidebarSize)) &&
       (panel.color === undefined || WATCH_FLAG_IDS.includes(panel.color)) &&
       (panel.large === undefined || panel.large === true) && (panel.title === undefined || (typeof panel.title === 'string' && validName(panel.title))) &&
@@ -622,6 +627,7 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
     case 'delete-dashboard':
     case 'update-market-data':
     case 'update-chart-settings':
+    case 'set-chart-view':
     case 'apply-chart-appearance':
     case 'set-chart-sync':
     case 'set-watchlist-size':
@@ -667,7 +673,17 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       if (action.type === 'update-market-data') {
         const current = dashboard.marketData ?? DEFAULT_MARKET;
         const marketData = action.update(current);
-        return marketData === current || !validMarketData(marketData) ? state : replace({ ...dashboard, marketData });
+        return marketData === current || !validMarketData(marketData) ? state :
+          replace({ ...dashboard, marketData });
+      }
+      if (action.type === 'set-chart-view') {
+        const panel = dashboard.panels?.find(item => item.id === action.panelId && item.kind === 'chart');
+        const { view } = action;
+        if (!panel || !validChartView(view)) return state;
+        const saved = panel.chartView?.[view.interval];
+        if (saved && (Object.keys(view) as (keyof SavedChartView)[]).every(key => saved[key] === view[key])) return state;
+        return replace({ ...dashboard, panels: dashboard.panels!.map(item => item === panel ?
+          { ...panel, chartView: { ...panel.chartView, [view.interval]: view } } : item) });
       }
       if (action.type === 'update-chart-settings' || action.type === 'apply-chart-appearance' || action.type === 'set-chart-sync') {
         const panel = dashboard.panels?.find(item => item.id === action.panelId && item.kind === 'chart');
@@ -698,14 +714,15 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
         }
         const chartSettings = action.update(current);
         if (action.symbol !== undefined && !validTicker(action.symbol) || !validChartSettings(chartSettings)) return state;
-        const marketData = action.symbol && dashboard.marketData?.symbol !== action.symbol ?
-          { ...dashboard.marketData ?? DEFAULT_MARKET, symbol: action.symbol } : dashboard.marketData;
-        if (chartSettings === current && marketData === dashboard.marketData) return state;
+        const market = dashboard.marketData ?? DEFAULT_MARKET;
+        const nextDashboard = action.symbol && action.symbol !== market.symbol ?
+          { ...dashboard, marketData: { ...market, symbol: action.symbol } } : dashboard;
+        if (chartSettings === current && nextDashboard === dashboard) return state;
         const syncTimeframe = dashboard.chartSync?.interval && chartSettings.timeframe !== current.timeframe;
         const syncType = dashboard.chartSync?.type && chartSettings.type !== current.type;
         const syncDrawings = dashboard.chartSync?.drawings && chartSettings.drawingBook !== current.drawingBook;
-        return replace({ ...dashboard, marketData, panels: panels.map(item => {
-          if (item === panel) return { ...item, chartSettings };
+        return replace({ ...nextDashboard, panels: (nextDashboard.panels ?? panels).map(item => {
+          if (item.id === panel.id) return { ...item, chartSettings };
           if (item.kind !== 'chart' || !syncTimeframe && !syncType && !syncDrawings) return item;
           const previous = item.chartSettings ?? DEFAULT_CHART;
           return { ...item, chartSettings: { ...previous, timeframe: syncTimeframe ? chartSettings.timeframe : previous.timeframe,
@@ -753,9 +770,16 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       }
       if (action.type === 'set-dashboard-panels') {
         if (!validPanels(action.panels)) return state;
-        if (dashboardPreferences(state, dashboard).joined &&
-          JSON.stringify(action.panels.filter(panel => !panel.overlay)) !== JSON.stringify((dashboard.panels ?? []).filter(panel => !panel.overlay))) return state;
-        const settings = new Map(dashboard.panels?.map(panel => [panel.id, panel.chartSettings]));
+        const currentPanels = dashboard.panels ?? [];
+        const savedPanels = new Map(currentPanels.map(panel => [panel.id, panel]));
+        const joined = dashboardPreferences(state, dashboard).joined;
+        const geometry = (panels: DashboardPanel[]) => panels.filter(panel => !panel.overlay)
+          .map(({ id, kind, x, y, w, h }) => [id, kind, x, y, w, h]);
+        if (joined && (action.presentation || JSON.stringify(geometry(action.panels)) !== JSON.stringify(geometry(currentPanels)))) return state;
+        if (action.panels.some(panel => {
+          const saved = savedPanels.get(panel.id);
+          return saved && panel.kind !== saved.kind;
+        })) return state;
         const sync = dashboard.chartSync;
         const source = dashboard.panels?.find(panel => panel.kind === 'chart');
         const sourceSettings = source?.chartSettings ?? DEFAULT_CHART;
@@ -766,10 +790,29 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
         } : undefined;
         const panels = action.panels.filter(panel =>
           !panel.kind.startsWith('custom:') || state.catalogApps?.some(app => app.kind === panel.kind)).map(panel => {
-          const chartSettings = panel.kind !== 'chart' ? undefined : settings.has(panel.id) ? settings.get(panel.id) : inherited;
-          return chartSettings === panel.chartSettings ? panel : { ...panel, chartSettings };
+          const saved = savedPanels.get(panel.id);
+          if (!saved) {
+            const { chartView: _, chartSettings: __, ...rest } = panel;
+            return panel.kind === 'chart' && inherited ? { ...rest, chartSettings: inherited } : rest;
+          }
+          if (joined && !panel.overlay) return saved;
+          // Layout gestures carry a snapshot of the grid. Keep the latest non-layout settings by panel ID.
+          const { x, y, w, h } = panel;
+          const layout = { ...saved, x, y, w, h };
+          if (panel.kind === 'separator') return { ...layout, separatorOrientation: panel.separatorOrientation, separatorBetween: panel.separatorBetween };
+          const edit = action.presentation;
+          if (edit?.panelId !== saved.id) return layout;
+          if ('size' in edit && saved.kind !== 'watchlist' && PANEL_SIZES.includes(edit.size)) {
+            const { large: _, ...rest } = layout;
+            return { ...rest, size: edit.size };
+          }
+          if ('title' in edit && saved.kind !== 'chart' && (edit.title === '' || validName(edit.title))) {
+            const { title: _, ...rest } = layout;
+            return edit.title ? { ...rest, title: edit.title } : rest;
+          }
+          return layout;
         });
-        return replace({ ...dashboard, panels });
+        return validPanels(panels) ? replace({ ...dashboard, panels }) : state;
       }
       if (isFixedDashboard(dashboard.id)) return state;
       if (action.type === 'toggle-dashboard-separator') {
@@ -969,18 +1012,26 @@ export function parseWorkspace(value: string): Workspace | null {
       : undefined;
     if (state.version === 2 && !classic) return null;
     const restored = state.version === 4 ? state : renameChartFolder(classic ? upgradeClassicWorkspace(state, classic) : state);
-    const upgradeMarket = (item: Dashboard) => {
-      if (!item.marketData) return item;
-      const marketData = updateLegacyMarket(item.marketData);
-      return marketData === item.marketData ? item : { ...item, marketData };
+    const restoreDashboard = (item: Dashboard) => {
+      const marketData = item.marketData && updateLegacyMarket(item.marketData);
+      let panels = item.panels;
+      if (panels?.some(panel => 'symbolGroup' in panel || 'panelSymbol' in panel)) {
+        panels = panels.map(panel => {
+          const { symbolGroup: _group, panelSymbol: _symbol, ...rest } = panel as DashboardPanel & {
+            symbolGroup?: unknown; panelSymbol?: unknown;
+          };
+          return rest;
+        });
+      }
+      return marketData === item.marketData && panels === item.panels ? item : { ...item, marketData, panels };
     };
     const calendars = restored.folders.find(folder => folder.name === 'Calendars');
     const looseDashboards = calendars ? [...restored.looseDashboards, ...releaseFolderDashboards(restored.looseDashboards, calendars.dashboards)] : restored.looseDashboards;
     const workspace = placeHomeDashboard({
       ...restored,
       activeFolderId: calendars?.id === restored.activeFolderId ? null : restored.activeFolderId,
-      looseDashboards: looseDashboards.map(upgradeMarket),
-      folders: restored.folders.filter(folder => folder !== calendars).map(folder => ({ ...folder, dashboards: folder.dashboards.map(upgradeMarket) })),
+      looseDashboards: looseDashboards.map(restoreDashboard),
+      folders: restored.folders.filter(folder => folder !== calendars).map(folder => ({ ...folder, dashboards: folder.dashboards.map(restoreDashboard) })),
     });
     if (!workspace ||
       !fixedFolders.every(item => workspace.folders.some(folder => folder.name === item.name))) return null;

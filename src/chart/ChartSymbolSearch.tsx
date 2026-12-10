@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { ActionMenu } from '../ActionMenu.tsx';
 import { normalizeSearch } from '../dashboard/SearchField.tsx';
 
-export type ChartSearchSymbol = { ticker: string; theme?: string };
+export type ChartSearchSymbol = { ticker: string; alias?: string; theme?: string };
 
 /** Busca de símbolo do cabeçalho do gráfico: abre uma caixinha estilo Eagle
  * ancorada no pin da lupa; digitar filtra o universo e Enter carrega a escolha. */
@@ -17,11 +17,11 @@ export function ChartSymbolSearch({ anchor, query, setQuery, symbols, selectSymb
   const results = useMemo(() => {
     const filter = normalizeSearch(query);
     if (!filter) return [];
-    return symbols.filter(item => normalizeSearch(item.ticker + ' ' + (item.theme ?? '')).includes(filter)).slice(0, 30);
+    return symbols.filter(item => normalizeSearch([item.ticker, item.alias, item.theme].filter(Boolean).join(' ')).includes(filter)).slice(0, 30);
   }, [query, symbols]);
 
   function choose(ticker: string) { selectSymbol(ticker); onClose(); }
-  function best() { return results.find(item => normalizeSearch(item.ticker) === normalizeSearch(query)) ?? results[0]; }
+  function best() { return results.find(item => normalizeSearch(item.ticker) === normalizeSearch(query) || (item.alias && normalizeSearch(item.alias) === normalizeSearch(query))) ?? results[0]; }
 
   function moveFocus(list: HTMLElement, from: EventTarget | null, delta: number) {
     const items = [...list.querySelectorAll('button')];

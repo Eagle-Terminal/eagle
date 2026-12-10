@@ -11,6 +11,8 @@ const BAR_THICKNESS = ['Regular', 'Thin', 'Ultra thin'] as const;
 const WATERMARK_FIELDS = ['None', 'Sector', 'Industry', 'Exchange', 'Type'] as const;
 export const EVENT_KINDS = ['Earnings', 'Dividends', 'Splits', 'Catalysts', 'EPS Due'] as const;
 export const DEFAULT_CHART_TIMEZONE = 'America/New_York';
+/** Empty bars after the newest one (Settings › Chart › Margins › Right). */
+export const DEFAULT_RIGHT_MARGIN = 10;
 const timezoneOptions = [
   'Local', DEFAULT_CHART_TIMEZONE, 'America/Chicago', 'America/Denver', 'America/Los_Angeles', 'America/Toronto',
   'America/Sao_Paulo', 'Europe/Lisbon', 'Europe/London', 'Europe/Berlin', 'Europe/Paris', 'Europe/Zurich', 'Europe/Moscow',
@@ -105,7 +107,7 @@ export const CHART_APPEARANCE_GROUPS = [
   ]},
   { title: 'Margins', tab: 'Chart', apply: 'margins', fields: [
     number('topMargin', 'Top (%)', 14, 0, 80), number('bottomMargin', 'Bottom (%)', 10, 0, 80),
-    number('rightMargin', 'Right (bars)', 3, 0, 100),
+    number('rightMargin', 'Right (bars)', DEFAULT_RIGHT_MARGIN, 0, 100),
   ]},
   { title: 'Extended hours', tab: 'Chart', apply: 'extended', fields: [
     select('session', 'Session', 'Regular', ['Regular', 'Extended']),

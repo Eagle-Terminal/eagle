@@ -1,0 +1,125 @@
+// Dev-server middleware that forwards /api/chart-history to the history-pilot service.
+// The token is added here, on the server, and never reaches the browser. A series without bars passes through as 404
+// { reason: "no-bars" }, and a failure as 502 with the service's reason code only; POST /api/chart-notice (notice: true)
+// forwards a chart's notice, at most 2 KB.
+import { isHistorySeries, isHistorySymbol } from '../src/chart/historyUniverse.ts';
+import { HISTORY_HEADERS } from './historyRoute.mjs';
+
+// Response headers passed through to the chart, in their canonical spelling.
+export const FORWARDED_HEADERS = HISTORY_HEADERS;
+const RANGE_PARAMS = ['before', 'after', 'bars', 'priority', 'source'];
+const UNAVAILABLE = '{"error":"Chart history unavailable"}';
+const NO_BARS = '{"error":"No chart history","reason":"no-bars"}';
+const REASON = /^[a-z0-9-]{1,40}$/;
+const MAX_NOTICE_BYTES = 2048;
+
+/** The reason code of a failed service answer, when it is one; never other text from the service. */
+function upstreamReason(body) {
+  try {
+    const reason = JSON.parse(body)?.reason;
+    return typeof reason === 'string' && REASON.test(reason) ? reason : undefined;
+  } catch { return undefined; }
+}
+
+/** Validates the service address: HTTPS, or plain HTTP on the loopback interface for local tests. */
+export function historyServiceUrl(value) {
+  let url;
+  try { url = new URL(value); } catch { throw new Error('EAGLE_HISTORY_REMOTE_URL is not a valid URL'); }
+  const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) throw new Error('EAGLE_HISTORY_REMOTE_URL must use HTTPS');
+  if (url.username || url.password || url.search || url.hash || (url.pathname !== '/' && url.pathname !== '')) {
+    throw new Error('EAGLE_HISTORY_REMOTE_URL must be the service origin only');
+  }
+  return url;
+}
+
+/**
+ * `live`: forwards /api/chart-live (symbols and after) instead of /api/chart-history. `notice`: forwards POST
+ * /api/chart-notice, the service validating the notice.
+ */
+export function createHistoryProxy({ base, token, fetch = globalThis.fetch, timeoutMs = 90_000, log = () => {}, live = false, notice = false }) {
+  if (!token || token.length < 32) throw new Error('The remote chart history requires EAGLE_HISTORY_TOKEN in the server environment');
+  const origin = historyServiceUrl(String(base));
+  return async function historyProxy(req, res) {
+    const reply = (code, body) => {
+      res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(body);
+    };
+    if (req.method !== (notice ? 'POST' : 'GET') || ['cross-site', 'same-site'].includes(req.headers['sec-fetch-site'])) {
+      return reply(403, '{"error":"Request refused"}');
+    }
+    if (notice) return forwardNotice(req, reply);
+    const params = new URL(req.url ?? '/', 'http://localhost').searchParams;
+    if (live) return forward('/api/chart-live', liveParams(params), 'live', reply, res);
+    const symbol = params.get('symbol');
+    const interval = params.get('interval');
+    if (!isHistorySymbol(symbol)) return reply(400, '{"error":"Unsupported symbol"}');
+    if (!isHistorySeries(symbol, interval)) return reply(400, '{"error":"Unsupported interval"}');
+    // Only the series and the range parameters go to the service, which validates the range itself.
+    const forwarded = new URLSearchParams({ symbol, interval });
+    for (const name of RANGE_PARAMS) if (params.has(name)) forwarded.set(name, params.get(name).slice(0, 16));
+    return forward('/api/chart-history', forwarded, `${symbol} ${interval}` + (forwarded.has('before') ? ` before ${forwarded.get('before')}` : ''), reply, res);
+  };
+  // Only the symbols and `after` go to the service, which validates them itself.
+  function liveParams(params) {
+    const forwarded = new URLSearchParams({ symbols: (params.get('symbols') ?? '').slice(0, 400) });
+    if (params.has('after')) forwarded.set('after', params.get('after').slice(0, 16));
+    return forwarded;
+  }
+  async function forwardNotice(req, reply) {
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size > MAX_NOTICE_BYTES) return reply(413, '{"error":"Notice too large"}');
+      chunks.push(chunk);
+    }
+    try {
+      const upstream = await fetch(new URL('/api/chart-notice', origin), {
+        method: 'POST', body: Buffer.concat(chunks),
+        headers: { Authorization: 'Bearer ' + token, Accept: 'application/json', 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(10_000), redirect: 'error',
+      });
+      await upstream.arrayBuffer();
+      if (upstream.status === 202) return reply(202, '{"ok":true}');
+      if (upstream.status === 400) return reply(400, '{"error":"Invalid notice"}');
+      log(`Chart notice: history service HTTP ${upstream.status}`);
+      reply(502, '{"error":"Notice not recorded"}');
+    } catch (error) {
+      log(`Chart notice: history service unreachable (${error.name})`);
+      reply(502, '{"error":"Notice not recorded"}');
+    }
+  }
+  async function forward(path, forwarded, series, reply, res) {
+    const target = new URL(path, origin);
+    target.search = forwarded.toString();
+    // The browser closing its request closes the service's, so a load nobody waits for can be withdrawn.
+    const gone = new AbortController();
+    res.once?.('close', () => { if (!res.writableFinished) gone.abort(); });
+    try {
+      const upstream = await fetch(target, {
+        headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' },
+        signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), gone.signal]), redirect: 'error',
+      });
+      const body = await upstream.text();
+      if (!upstream.ok) {
+        const reason = upstreamReason(body);
+        if (upstream.status === 404 && reason === 'no-bars') {
+          const ttl = upstream.headers.get('X-Eagle-History-TTL');
+          if (ttl !== null && /^\d{1,10}$/.test(ttl)) res.setHeader('X-Eagle-History-TTL', ttl);
+          return reply(404, NO_BARS);
+        }
+        log(`Chart history ${series}: history service HTTP ${upstream.status}` + (reason ? ` (${reason})` : ''));
+        return reply(502, reason ? JSON.stringify({ error: 'Chart history unavailable', reason }) : UNAVAILABLE);
+      }
+      for (const name of FORWARDED_HEADERS) {
+        const value = upstream.headers.get(name);
+        if (value !== null) res.setHeader(name, value);
+      }
+      reply(200, body);
+    } catch (error) {
+      log(`Chart history ${series}: history service unreachable (${error.name})`);
+      reply(502, UNAVAILABLE);
+    }
+  }
+}

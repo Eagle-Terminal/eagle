@@ -1,5 +1,6 @@
 import { isIntraday, parseTimeframe, timeframeInfo } from './timeframes.ts';
 import type { Timeframe } from './timeframes.ts';
+import { historyPilot } from './historyPilot.ts';
 import { appearanceGroupApply, appearanceGroupTypes, CHART_APPEARANCE_GROUPS, defaultDataBox, resetAppearanceTab, resolveDataBox, watermarkPlacements } from './chartAppearance.ts';
 import type { ApplySection } from './chartAppearance.ts';
 import { Fragment, useEffect, useRef, useState } from 'react';
@@ -257,11 +258,13 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
   }
   const check = (key: 'showLegend', label: string) =>
     <label key={key} className="chart-field">{label}<Switch label={label} on={appearance[key]} change={on => setAppearance(key, on)} /></label>;
+  const intraday = isIntraday(settings.timeframe);
+  const supportedField = (key: string) => (key !== 'sessionBreaks' || intraday) && (!historyPilot || key !== 'extendedLabels');
   // A busca mostra uma lista de "campo . secao" e pula ate ele, como no Lab.
   const results = !looking ? [] : CHART_APPEARANCE_GROUPS.flatMap(group => {
     const only = appearanceGroupTypes(group);
-    if (only && !only.includes(settings.type)) return [];
-    return group.fields.filter(field => `${group.title} ${field.label}`.toLowerCase().includes(looking))
+    if (only && !only.includes(settings.type) || group.title === 'Extended hours' && !intraday) return [];
+    return group.fields.filter(field => supportedField(field.key) && `${group.title} ${field.label}`.toLowerCase().includes(looking))
       .map(field => ({ key: field.key, label: field.label, section: group.title, tab: group.tab }));
   });
   function goTo(result: { key: string; section: string; tab: typeof tab }) {
@@ -379,9 +382,9 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
     return CHART_APPEARANCE_GROUPS.filter(group => (looking || group.tab === tab) && pick(group.title)).map(group => {
       const only = appearanceGroupTypes(group);
       if (only && !only.includes(settings.type)) return null;
-      if (group.title === 'Extended hours' && !isIntraday(settings.timeframe)) return null;
+      if (group.title === 'Extended hours' && !intraday) return null;
       const fields = group.fields.filter(field => {
-        if (field.key === 'sessionBreaks' && !isIntraday(settings.timeframe)) return false;
+        if (!supportedField(field.key)) return false;
         if (field.key.startsWith('calendar') && gridMode !== 'calendar') return false;
         if ((field.key === 'horizontalStyle' || field.key === 'verticalStyle') && gridMode === 'calendar') return false;
         // Na busca cada campo volta a ter a sua linha, para nada ficar escondido dentro de outra.
