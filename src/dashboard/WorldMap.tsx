@@ -499,8 +499,7 @@ export function WorldMapBoard({ settings = defaultWorldMap, onSettings, quotes }
 
   return <div className="world-map" ref={box} data-room={fits || undefined} data-aside={open || undefined}>
     <div className="world-map-plot">
-      <canvas ref={canvas} className="world-map-canvas"
-        data-turn={settings.view === 'globe' || undefined} tabIndex={0} role="img"
+      <canvas ref={canvas} className="world-map-canvas" tabIndex={0} role="img"
         aria-label={`World markets, ${settings.range}: ${spread.up} up, ${spread.down} down`}
         onPointerDown={event => {
           cancelAnimationFrame(gliding.current);

@@ -3469,9 +3469,9 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
   /* O arrasto é do globo, não da página. */
   touch-action: none;
   outline: none;
+  /* A seta de sempre: o país não é um link, e a mãozinha só atrapalha a leitura. */
+  cursor: default;
 }
-.world-map-canvas[data-turn] { cursor: grab; }
-.world-map-canvas[data-turn]:active { cursor: grabbing; }
 .world-map-canvas:focus-visible { outline: 1px solid var(--gold); outline-offset: -1px; }
 .world-map-tip {
   position: absolute;

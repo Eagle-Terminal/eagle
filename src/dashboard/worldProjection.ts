@@ -67,38 +67,86 @@ export const projectFlat = (lon: number, lat: number, frame: FlatFrame): Project
 export const project = (lon: number, lat: number, frame: MapFrame): Projected =>
   frame.kind === 'globe' ? projectGlobe(lon, lat, frame) : projectFlat(lon, lat, frame);
 
+/** Ângulo de um ponto da tela visto do centro do globo, com o zero à direita. */
+const aim = (x: number, y: number, frame: GlobeFrame) => Math.atan2(y - frame.cy, x - frame.cx);
+
+/** O mesmo ângulo trazido para a volta de zero a duas vezes pi. */
+const turn = (angle: number) => ((angle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+
 /**
- * O anel projetado, partido nos trechos que estão virados para nós.
+ * A borda do globo entre dois ângulos, pelo caminho curto.
  *
- * Partir é o que importa. Juntar num traço só tudo o que está visível liga pontos que
- * no globo estão em lados opostos do horizonte, e o preenchimento atravessa a bola:
- * era o que fazia a Rússia virar uma mancha verde em cima do polo quando se inclinava
- * o globo. Cada trecho contínuo vira um traço fechado por uma corda rente ao horizonte,
- * que é o que o olho espera de um país sumindo na curva.
+ * Quem some pelo horizonte tem de voltar pela borda, não em linha reta. A reta corta a
+ * bola e deixa o país com um fim chato e horizontal, com um vazio entre ele e a beirada
+ * — era o que aparecia em cima do globo à menor inclinação, porque a Rússia passa por
+ * trás do polo e voltava cortada a régua.
  *
- * O anel é fechado, então o trecho que termina no último ponto continua no primeiro:
- * os dois viram um só.
+ * Curto sempre, e de propósito. Dar a volta pelo outro lado só faria sentido para um
+ * contorno cujo pedaço escondido desse mais de meia volta no horizonte, e país nenhum
+ * faz isso: a Antártida, que é a que chega perto, ou está inteira à vista quando se
+ * olha o polo sul, ou volta rente à borda de baixo, que é o caminho curto. Escolher o
+ * lado pelos pontos escondidos, que é o que parece mais fino, custa caro quando eles não
+ * dizem nada: um país pequeno rente à borda entra e sai quase no mesmo ângulo e qualquer
+ * ruído manda dar a volta inteira — e a volta inteira pinta o planeta com uma cor só.
+ * Errar para o lado curto, no pior caso, deixa de preencher uma lasca.
  */
-export function projectRing(ring: number[], frame: MapFrame, stride = 1): number[][] {
-  const runs: number[][] = [];
+function limbArc(out: number[], frame: GlobeFrame, from: number, to: number) {
+  const ahead = turn(to - from);
+  const sweep = ahead <= Math.PI ? ahead : ahead - Math.PI * 2;
+  const steps = Math.max(2, Math.ceil(Math.abs(sweep) / (Math.PI / 24)));
+  for (let at = 0; at <= steps; at += 1) {
+    const angle = from + (sweep * at) / steps;
+    out.push(frame.cx + frame.r * Math.cos(angle), frame.cy + frame.r * Math.sin(angle));
+  }
+}
+
+/**
+ * O anel projetado no globo, com o que está atrás do horizonte trocado pela borda.
+ *
+ * Os pontos virados para nós saem como estão. Cada buraco — o trecho que passou pelos
+ * fundos — vira um arco rente à borda, do ponto onde o país mergulhou até onde ele
+ * voltou, pelo lado para onde apontam os pontos escondidos. Assim um país cortado pelo
+ * horizonte termina acompanhando a curva do planeta, que é o que o olho espera, e o
+ * preenchimento nunca atravessa a bola de um lado ao outro.
+ */
+export function projectRing(ring: number[], frame: GlobeFrame, stride = 1): number[][] {
   const step = Math.max(1, stride) * 2;
-  let run: number[] = [];
-  let opened = false;
+  const xs: number[] = [];
+  const ys: number[] = [];
+  const front: boolean[] = [];
+  let seen = 0;
   for (let i = 0; i < ring.length; i += step) {
-    const point = project(ring[i], ring[i + 1], frame);
-    if (point.front) {
-      if (!run.length && i === 0) opened = true;
-      run.push(point.x, point.y);
-    } else if (run.length) {
-      runs.push(run);
-      run = [];
+    const point = projectGlobe(ring[i], ring[i + 1], frame);
+    xs.push(point.x);
+    ys.push(point.y);
+    front.push(point.front);
+    if (point.front) seen += 1;
+  }
+  const count = front.length;
+  /* Menos de três pontos à vista não fazem um país: é o país inteiro do outro lado. */
+  if (seen < 3) return [];
+  const out: number[] = [];
+  if (seen === count) {
+    for (let at = 0; at < count; at += 1) out.push(xs[at], ys[at]);
+    return [out];
+  }
+  /* Começa onde o país reaparece, para que todo buraco tenha uma entrada e uma saída. */
+  let start = 0;
+  while (!(front[start] && !front[(start + count - 1) % count])) start += 1;
+  for (let k = 0; k < count; k += 1) {
+    const at = (start + k) % count;
+    if (front[at]) {
+      out.push(xs[at], ys[at]);
+      continue;
     }
+    if (!front[(at + count - 1) % count]) continue;
+    /* Entrou num buraco: acha onde ele termina e volta pela borda. */
+    let end = at;
+    while (!front[end]) end = (end + 1) % count;
+    const before = (at + count - 1) % count;
+    limbArc(out, frame, aim(xs[before], ys[before], frame), aim(xs[end], ys[end], frame));
   }
-  if (run.length) {
-    if (opened && runs.length) runs[0] = [...run, ...runs[0]];
-    else runs.push(run);
-  }
-  return runs.filter(piece => piece.length >= 6);
+  return out.length >= 6 ? [out] : [];
 }
 
 /**

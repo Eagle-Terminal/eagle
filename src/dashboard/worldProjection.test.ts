@@ -129,9 +129,18 @@ test('o passo maior também vale para o mapa plano, e a volta ao mundo continua 
   assert.ok(unwrapRing(ring, frame, 2)[0].length < unwrapRing(ring, frame, 1)[0].length);
 });
 
-test('país que mergulha no horizonte sai partido, e não atravessando a bola', () => {
+/** Os pontos de um traço, em pares, com a distância de cada um ao centro do globo. */
+const raios = (piece: number[], frame: ReturnType<typeof globeFrame>) => {
+  const out: number[] = [];
+  for (let at = 0; at < piece.length; at += 2) {
+    out.push(Math.hypot(piece[at] - frame.cx, piece[at + 1] - frame.cy));
+  }
+  return out;
+};
+
+test('país que mergulha no horizonte volta pela borda, e não em linha reta', () => {
   const frame = globeFrame(400, 400, 0, 0);
-  /* Começa atrás, aparece, mergulha de novo e volta: dois trechos à vista, não um só. */
+  /* Começa atrás, aparece, mergulha de novo e volta: dois buracos para a borda fechar. */
   const ring = [
     170, 20,
     -60, 20, -40, 20, -20, 20,
@@ -139,20 +148,27 @@ test('país que mergulha no horizonte sai partido, e não atravessando a bola', 
     10, 0, 30, 0, 50, 0,
     175, 10,
   ];
-  const pieces = shapeRing(ring, frame);
-  assert.equal(pieces.length, 2);
-  for (const piece of pieces) {
-    const xs = piece.filter((_, at) => at % 2 === 0);
-    /* Nenhum trecho cruza o meio da bola de um lado ao outro. */
-    assert.ok(Math.max(...xs) - Math.min(...xs) < frame.r * 1.6);
-  }
+  const [piece, ...resto] = shapeRing(ring, frame);
+  assert.equal(resto.length, 0, 'a borda costura os trechos num contorno só');
+  const voltas = raios(piece, frame);
+  assert.ok(Math.max(...voltas) <= frame.r + 0.5, 'nada escapa da bola');
+  /* O que fecha o buraco é um arco: muitos pontos na beirada, não dois. */
+  assert.ok(voltas.filter(raio => raio > frame.r - 0.5).length >= 8);
 });
 
 test('o trecho que termina no fim do anel continua no começo', () => {
   const frame = globeFrame(400, 400, 0, 0);
-  /* O anel começa e termina à vista, com os fundos no meio: isso é um trecho só. */
+  /* O anel começa e termina à vista, com os fundos no meio: isso é um contorno só. */
   const ring = [-20, 0, 0, 0, 20, 0, 150, 0, 170, 0, -160, 0, -40, 0, -30, 5];
   const pieces = shapeRing(ring, frame);
   assert.equal(pieces.length, 1);
-  assert.equal(pieces[0].length, 10, 'os cinco pontos da frente, numa volta só');
+  const dentro = raios(pieces[0], frame).filter(raio => raio < frame.r - 1);
+  assert.equal(dentro.length, 5, 'os cinco pontos da frente, numa volta só');
+});
+
+test('um país inteiro à vista não ganha beirada nenhuma', () => {
+  const frame = globeFrame(400, 400, 0, 0);
+  const pieces = shapeRing([-10, 0, 10, 0, 10, 10, -10, 10], frame);
+  assert.equal(pieces.length, 1);
+  assert.equal(pieces[0].length, 8);
 });
