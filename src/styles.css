@@ -2698,3 +2698,28 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .watch-seasonality-card { display: flex; height: var(--chart-card-height); }
 .watch-seasonality-grid .seasonality-chart { flex: 1; min-width: 0; }
 .watch-seasonality-grid .seasonality-plot { min-height: 0; }
+
+/* Four Quadrants: as quatro fases do relógio do Merrill Lynch em grade, a atual acesa.
+   O azul da reflação não existe no tema, então nasce aqui. */
+.quadrants { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 6px; height: 100%; padding: 6px; }
+.quadrant {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent); border-radius: 2px;
+  background: transparent;
+}
+.quadrant[data-phase='recovery'] { color: var(--market-positive); }
+.quadrant[data-phase='overheat'] { color: var(--gold); }
+.quadrant[data-phase='reflation'] { color: #7aa7d8; }
+.quadrant[data-phase='stagflation'] { color: var(--sunset-red); }
+/* A fase de agora inverte: a cor vira o fundo e o texto escurece. As outras
+   três ficam só com o contorno, para a atual não disputar com ninguém. */
+.quadrant[data-current] {
+  border-color: currentColor;
+  background: currentColor;
+  box-shadow: 0 0 16px color-mix(in srgb, currentColor 45%, transparent);
+}
+.quadrant strong { color: color-mix(in srgb, currentColor 50%, var(--muted)); font: 600 14px 'Roboto Condensed', 'Arial Narrow', Arial, sans-serif; letter-spacing: .3px; }
+.quadrant small { color: var(--muted); font-size: 10px; }
+.quadrant[data-current] strong,
+.quadrant[data-current] small { color: #10100e; }
+.quadrant[data-current] strong { font-weight: 700; }
