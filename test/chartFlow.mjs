@@ -25,7 +25,8 @@ export const et = (date, clock) => { const [h, m] = clock.split(':').map(Number)
 /**
  * A history service on its own SQLite file, at a New York time (default Tuesday 8 December 2026, 12:00, a session in
  * progress). `market` options go to the Alpaca stand-in. `state.delayMs` holds the ranges and `state.headDelayMs` the
- * newest bars, so a test can look at the chart before they arrive; `state.fail` answers 502 for every history request
+ * newest bars, so a test can look at the chart before they arrive; `state.hold`, a promise, holds the ranges until it
+ * settles, so a slow step of the test cannot let them in before it looks; `state.fail` answers 502 for every history request
  * while set, as the service does when Alpaca fails.
  */
 export function chartService({ at = et('2026-12-08', '12:00'), market = {}, path } = {}) {
@@ -35,7 +36,7 @@ export function chartService({ at = et('2026-12-08', '12:00'), market = {}, path
   const store = openHistoryStore(file);
   const pilot = createHistoryPilot({ headers: {}, fetch: alpaca.fetch, now: () => clock.t, liveIntervalMs: 0, store });
   const requests = [];
-  const state = { delayMs: 0, headDelayMs: 0, fail: false, pending: 0 };
+  const state = { delayMs: 0, headDelayMs: 0, hold: null, fail: false, pending: 0 };
   async function fetch(url, init) {
     const target = new URL(url, 'http://localhost');
     state.pending++;
@@ -48,6 +49,7 @@ export function chartService({ at = et('2026-12-08', '12:00'), market = {}, path
       requests.push(params);
       const delay = params.has('before') ? state.delayMs : state.headDelayMs;
       if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+      if (params.has('before') && state.hold) await state.hold;
       if (state.fail) return new Response('{"error":"Chart history unavailable"}', { status: 502 });
       const { status, body, headers } = await historyResponse(pilot, params, init?.signal);
       return new Response(body, { status, headers });

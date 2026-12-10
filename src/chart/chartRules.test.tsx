@@ -204,10 +204,12 @@ describe('the 20 timeframes of the Eagle', () => {
           `${timeframe}: the same extent and space on the right at the newest bar (${width} ${restored.timeScale.rightOffset} vs ${followed.bars} ${followed.offset})`);
       }
 
-      // A manual price scale, then a scroll towards older bars until the chart asks for them.
+      // A manual price scale, then a scroll towards older bars until the chart asks for them. The older bars are held
+      // until the test has looked at the chart: a timer alone let them in during a slow step of the scroll.
       await axisDrag(restored, 60);
       assert.equal(restored.panes[0].scale.autoScale, false);
-      service.state.delayMs = 120;
+      let release = () => {};
+      service.state.hold = new Promise<void>(resolve => { release = resolve; });
       const asked = service.requests.length;
       for (let step = 0; step < 40 && (step < 2 || service.requests.length === asked && !/History starts/.test(notice())); step++) {
         await wheel(restored, { deltaY: -restored.timeScale.width * 0.3, shiftKey: true });
@@ -216,6 +218,7 @@ describe('the 20 timeframes of the Eagle', () => {
       if (service.requests.length > asked) {
         const before = { view: viewOf(restored), x: [100, 500, 900].map(x => timeAtX(restored, x)), prices: priceRange(restored),
           bars: new Map(shownBars(restored).map(bar => [bar.time, bar])) };
+        release();
         await settle(service);
         const after = shownBars(restored);
         assert.ok(after.length > before.bars.size, `${timeframe}: older bars arrived`);
@@ -233,6 +236,7 @@ describe('the 20 timeframes of the Eagle', () => {
         }
         assertShowsReference(after, expected, `${timeframe} after the older bars`);
       } else {
+        release();
         assert.match(notice(), /History starts/, `${timeframe}: no older bar to ask for`);
       }
       await gestureSaved();
