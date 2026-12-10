@@ -2792,37 +2792,58 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .fear-greed-back small { color: var(--zone); font-size: 9px; font-weight: 500; letter-spacing: .3px; }
 .fear-greed-empty { color: var(--muted); font-size: 11px; padding: 10px; }
 
-/* A pesquisa da AAII, do jeito que ela está na planilha: as duas pontas e a diferença em
-   cima, as últimas quatro semanas empilhadas embaixo. */
-.aaii { display: flex; flex-direction: column; gap: 10px; height: 100%; min-height: 0; padding: 8px 10px; overflow: auto; }
+/* A pesquisa da AAII. A planilha mostra as quatro últimas semanas; aqui a diferença entre
+   otimistas e pessimistas ganha dois anos de história, com a faixa do que é normal, para a
+   leitura de hoje ter contra o que ser lida. */
+.aaii { display: flex; flex-direction: column; gap: 7px; height: 100%; min-height: 0; padding: 8px 10px; overflow: auto; }
 .aaii [data-slice='bullish'] { --slice: var(--market-positive); }
 .aaii [data-slice='neutral'] { --slice: var(--muted); }
 .aaii [data-slice='bearish'] { --slice: var(--sunset-red); }
-.aaii-readings { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0; }
-.aaii-readings dt { color: var(--muted); font-size: 10px; letter-spacing: .4px; text-transform: uppercase; }
-.aaii-readings dd {
-  margin: 1px 0 0; font: 700 22px 'Roboto Condensed', 'Arial Narrow', Arial, sans-serif; line-height: 1.1;
-  color: var(--market-positive);
+
+.aaii-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.aaii-reading { display: flex; align-items: center; gap: 9px; }
+.aaii-reading strong {
+  color: var(--market-positive); font: 700 28px 'Roboto Condensed', 'Arial Narrow', Arial, sans-serif; line-height: 1;
 }
-.aaii-readings dd[data-tone='down'] { color: var(--sunset-red); }
-.aaii-readings small { color: var(--muted); font-size: 10px; }
-.aaii-legend { display: flex; gap: 12px; }
-.aaii-legend span { color: var(--muted); font-size: 10px; }
-.aaii-legend span::before {
-  content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 4px; border-radius: 1px;
-  background: var(--slice);
+.aaii-reading strong[data-tone='down'] { color: var(--sunset-red); }
+.aaii-reading div { display: flex; flex-direction: column; gap: 2px; }
+.aaii-reading span { color: var(--text); font-size: 11px; font-weight: 600; letter-spacing: .3px; }
+.aaii-reading small, .aaii-extreme small { color: var(--muted); font-size: 10px; }
+.aaii-extreme { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; }
+.aaii-extreme strong { color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .3px; }
+.aaii-extreme[data-extreme='optimism'] strong { color: var(--gold); }
+.aaii-extreme[data-extreme='pessimism'] strong { color: var(--gold); }
+
+.aaii-history { display: flex; flex: 1; min-height: 70px; gap: 4px; }
+.aaii-plot { position: relative; flex: 1; min-width: 0; }
+.aaii-plot svg { display: block; width: 100%; height: 100%; }
+.aaii-band { fill: var(--gold); opacity: .07; }
+.aaii-plot line { stroke: var(--line, #1f1f1f); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.aaii-plot line[data-half] { stroke: var(--row-line, #2a2a2a); }
+.aaii-plot line[data-zero] { stroke: var(--muted); stroke-width: 1; }
+.aaii-plot polygon[data-tone='up'] { fill: var(--market-positive); opacity: .22; }
+.aaii-plot polygon[data-tone='down'] { fill: var(--sunset-red); opacity: .22; }
+.aaii-line { fill: none; stroke: color-mix(in srgb, var(--text) 45%, transparent); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.aaii-average { fill: none; stroke: var(--gold); stroke-width: 1.8; vector-effect: non-scaling-stroke; }
+.aaii-dot {
+  position: absolute; right: 0; width: 7px; height: 7px; margin: -3.5px -3.5px 0 0; border-radius: 50%;
+  background: var(--market-positive); box-shadow: 0 0 0 1px #10100e;
 }
-.aaii-surveys { display: flex; flex-direction: column; gap: 5px; }
-.aaii-survey { display: flex; align-items: center; gap: 8px; }
-.aaii-survey time { flex: none; width: 46px; color: var(--muted); font-size: 10px; text-align: right; }
-.aaii-bar { display: flex; flex: 1; min-width: 0; height: 16px; border-radius: 2px; overflow: hidden; }
+.aaii-dot[data-tone='down'] { background: var(--sunset-red); }
+.aaii-axis-y { position: relative; width: 20px; flex: none; }
+.aaii-axis-y span { position: absolute; left: 0; transform: translateY(-50%); color: var(--muted); font-size: 9px; }
+.aaii-axis-x { position: relative; height: 11px; margin-right: 24px; }
+.aaii-axis-x span { position: absolute; transform: translateX(-50%); color: var(--muted); font-size: 9px; white-space: nowrap; }
+.aaii-axis-x span[data-half] { color: var(--text); }
+
+.aaii-bar { display: flex; height: 14px; border-radius: 2px; overflow: hidden; }
 .aaii-bar span {
   display: flex; align-items: center; justify-content: center; overflow: hidden;
   background: var(--slice); color: #10100e; font-size: 9px; font-weight: 700;
 }
-.aaii-axis { position: relative; height: 11px; margin-left: 54px; }
-.aaii-axis span { position: absolute; transform: translateX(-50%); color: var(--muted); font-size: 9px; }
-.aaii-axis span:first-child { transform: none; }
-.aaii-axis span:last-child { transform: translateX(-100%); }
-.aaii-source { margin: auto 0 0; color: var(--muted); font-size: 10px; }
+.aaii-slices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0; }
+.aaii-slices dt { color: var(--slice); font-size: 10px; letter-spacing: .3px; }
+.aaii-slices dd { margin: 0; color: var(--text); font-size: 14px; font-weight: 600; }
+.aaii-slices small { color: var(--muted); font-size: 9px; }
+.aaii-source { margin: 0; color: var(--muted); font-size: 9px; }
 .aaii-empty { color: var(--muted); font-size: 11px; padding: 10px; }
