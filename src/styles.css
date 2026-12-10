@@ -2918,43 +2918,147 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .grot-settings > button.market-compact-button { justify-self: start; width: auto; padding: 0 8px; }
 
 /* My Indexes: a cesta que o usuário montou vira uma linha só, com o comparativo atrás,
-   os dois rebaseados no mesmo dia e na mesma escala — a escala fica à direita. */
-.own-index { display: flex; flex-direction: column; height: 100%; min-height: 0; padding: 6px 8px 4px; gap: 6px; }
-.own-index header { display: flex; gap: 16px; flex: none; }
-.own-index-value { display: grid; grid-template-columns: auto auto; gap: 0 8px; align-items: baseline; }
-.own-index-value small { grid-column: 1 / -1; color: var(--gold); font-size: 9px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; }
-.own-index-value[data-mark] small { color: var(--muted); }
-.own-index-value strong { color: var(--text); font-size: 19px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.own-index-value em { font-size: 12px; font-style: normal; font-variant-numeric: tabular-nums; }
-.own-index-value span { grid-column: 1 / -1; color: var(--muted); font-size: 9px; }
-.own-index-value :is(em, span)[data-tone='up'] { color: var(--market-positive); }
-.own-index-value :is(em, span)[data-tone='down'] { color: var(--market-negative); }
+   os dois rebaseados no mesmo dia e na mesma escala. Mesmo desenho das outras caixas de
+   gráfico: preto, grade fina, legenda com a cor de cada linha, crosshair com a leitura
+   do dia, escala à direita e os números da cesta embaixo. */
+.own-index {
+  --own-index-line: var(--gold);
+  --own-index-mark: #648fc8;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  background: var(--surface-panel, #080808);
+  font-variant-numeric: tabular-nums;
+}
+.own-index [data-tone='up'] { color: var(--market-positive); }
+.own-index [data-tone='down'] { color: var(--market-negative); }
+.own-index [data-series='index'] { --series-color: var(--own-index-line); }
+.own-index [data-series='mark'] { --series-color: var(--own-index-mark); }
+.own-index-meta, .own-index-reading, .own-index-controls { display: flex; align-items: center; gap: 6px; }
+.own-index-meta {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--row-line, #242424);
+}
+.own-index-reading, .own-index-controls { flex-wrap: wrap; }
+.own-index-reading { color: var(--muted); font-size: 11px; }
+.own-index-reading strong { color: var(--text); font-size: 21px; line-height: 1; }
+.own-index-reading small { color: var(--muted); font-size: 9px; }
+.own-index-tag {
+  max-width: 150px;
+  overflow: hidden;
+  padding: 2px 4px;
+  border: 1px solid var(--row-line, #242424);
+  color: var(--gold);
+  font-size: 9px;
+  line-height: 1;
+  letter-spacing: .5px;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.own-index-controls { color: var(--muted); font-size: 10px; }
+.own-index-controls time { color: var(--text); white-space: nowrap; }
+.own-index-controls select { width: auto; }
+.own-index-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 5px 8px 0;
+  font-size: 10px;
+}
+.own-index-legend span { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); }
+.own-index-legend b { color: var(--text); font-weight: 600; }
+.own-index-legend [data-series]::before {
+  content: '';
+  width: 9px;
+  height: 2px;
+  background: var(--series-color);
+}
+.own-index-legend small { color: var(--muted); font-size: 9px; }
 .own-index-chart {
-  display: grid; flex: 1; min-height: 90px; margin: 0;
-  grid-template-columns: minmax(0, 1fr) 52px; grid-template-rows: minmax(0, 1fr) 14px;
-  color: var(--muted); font-size: 9px;
+  display: grid;
+  flex: 1;
+  min-height: 95px;
+  grid-template-columns: minmax(0, 1fr) 46px;
+  grid-template-rows: minmax(0, 1fr) 16px;
+  padding: 3px 0 0 4px;
+  color: var(--muted);
+  font-size: 9px;
 }
 .own-index-plot, .own-index-axis-y, .own-index-axis-x { position: relative; }
 .own-index-plot { grid-column: 1; grid-row: 1; background: var(--surface-base, #000); }
-.own-index-plot svg { display: block; width: 100%; height: 100%; }
-.own-index-plot line { stroke: var(--line, #1f1f1f); stroke-width: .5; vector-effect: non-scaling-stroke; }
+.own-index-plot svg { display: block; width: 100%; height: 100%; cursor: crosshair; }
+.own-index-plot svg:focus-visible { outline: 1px solid var(--gold); outline-offset: -1px; }
+.own-index-plot :is(line, polyline, polygon) { vector-effect: non-scaling-stroke; }
+.own-index-plot line { stroke: var(--line, #1f1f1f); }
 .own-index-plot line[data-time] { stroke-dasharray: 2 3; }
-.own-index-plot polyline { fill: none; vector-effect: non-scaling-stroke; }
-.own-index-line { stroke: var(--gold); stroke-width: 1.6; }
-.own-index-mark { stroke: color-mix(in srgb, var(--text) 45%, transparent); stroke-width: 1.2; }
-.own-index-axis-y { grid-column: 2; grid-row: 1; }
-.own-index-axis-y span {
-  position: absolute; inset-inline-start: 5px; transform: translateY(-50%);
-  font-variant-numeric: tabular-nums; white-space: nowrap;
+.own-index-plot line[data-base] { stroke: var(--muted); stroke-opacity: .5; stroke-dasharray: 4 3; }
+.own-index-plot polygon { fill: var(--own-index-line); fill-opacity: .06; stroke: none; }
+.own-index-plot polyline { fill: none; stroke: var(--series-color); stroke-width: 1.1; stroke-linejoin: round; }
+.own-index-plot polyline[data-series='index'] { stroke-width: 1.6; }
+.own-index-plot .own-index-crosshair { stroke: var(--gold); stroke-dasharray: 3 3; }
+.own-index-dot {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  background: var(--gold);
+  border: 1px solid var(--surface-panel, #080808);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
 }
-.own-index-axis-x { grid-column: 1; grid-row: 2; }
-.own-index-axis-x span { position: absolute; top: 2px; transform: translateX(-50%); white-space: nowrap; }
-.own-index-axis-x span:first-child { inset-inline-start: 0; transform: none; }
-.own-index-note { flex: none; margin: 0; color: var(--muted); font-size: 9px; }
-.own-index-note b { font-weight: 600; }
-.own-index-note b[data-tone='up'] { color: var(--market-positive); }
-.own-index-note b[data-tone='down'] { color: var(--market-negative); }
-.own-index-empty { color: var(--muted); font-size: 11px; padding: 10px; }
+.own-index-tooltip {
+  position: absolute;
+  top: 4px;
+  display: grid;
+  gap: 3px;
+  min-width: 112px;
+  margin-inline-start: 5px;
+  padding: 5px;
+  color: var(--text);
+  background: var(--surface-raised, #111);
+  border: 1px solid var(--row-line, #242424);
+  pointer-events: none;
+  white-space: nowrap;
+}
+.own-index-tooltip[data-side='left'] { transform: translateX(calc(-100% - 10px)); }
+.own-index-tooltip time { color: var(--muted); }
+.own-index-tooltip span { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); }
+.own-index-tooltip b { color: var(--text); font-weight: 600; }
+.own-index-tooltip [data-series] { border-inline-start: 2px solid var(--series-color); padding-inline-start: 4px; }
+.own-index-axis-y { grid-column: 2; grid-row: 1; }
+.own-index-axis-y span { position: absolute; inset-inline-start: 4px; transform: translateY(-50%); }
+.own-index-axis-y span:first-child { transform: none; }
+.own-index-axis-y span:last-child { transform: translateY(-100%); }
+.own-index-axis-x { grid-column: 1; }
+.own-index-axis-x span { position: absolute; top: 3px; transform: translateX(-50%); white-space: nowrap; }
+.own-index-axis-x span:first-child:not(:only-child) { transform: none; }
+.own-index-axis-x span:last-child:not(:only-child) { transform: translateX(-100%); }
+.own-index-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
+  margin: 0;
+  border-top: 1px solid var(--row-line, #242424);
+  background: var(--row-line, #242424);
+}
+.own-index-summary > div { flex: 1 1 92px; min-width: 0; padding: 4px 8px; background: var(--surface-raised, #111); }
+.own-index-summary dt { color: var(--muted); font-size: 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.own-index-summary dd {
+  margin: 1px 0 0;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.own-index-empty { margin: 0; color: var(--muted); font-size: 11px; padding: 10px; }
 
 .panel-settings:has(.own-index-settings) { width: 340px; }
 .own-index-settings { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }

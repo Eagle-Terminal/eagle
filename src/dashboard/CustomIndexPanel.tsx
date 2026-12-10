@@ -1,20 +1,23 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { calendarUTC } from './calendarDates.ts';
 import {
-  INDEX_BASE, MAX_INDEXES, MAX_INDEX_NAME, MAX_INDEX_SYMBOLS, indexMovers, indexSeries, indexStats, parseSymbols,
+  INDEX_BASE, INDEX_RANGES, MAX_INDEXES, MAX_INDEX_NAME, MAX_INDEX_SYMBOLS,
+  indexMovers, indexSeries, indexStats, indexWindow, parseSymbols,
 } from './customIndex.ts';
-import type { CustomIndex, IndexCloses, IndexSeries } from './customIndex.ts';
+import type { CustomIndex, IndexCloses, IndexPoint } from './customIndex.ts';
 import { PREVIEW_INDEXES } from './customIndexPreview.ts';
 import { previewCloses } from './previewPrices.ts';
 
-const PLOT = 100;
+const PLOT_WIDTH = 1000;
+const PLOT_HEIGHT = 240;
 /** Papéis com menos história que isso não dão uma cesta para olhar. */
 const ENOUGH_BARS = 120;
 const dayLabel = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-const monthLabel = new Intl.DateTimeFormat('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' });
+const fullDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+const axisLabel = new Intl.DateTimeFormat('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' });
 const whole = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 const signed = (value: number) => `${value >= 0 ? '+' : ''}${value.toFixed(2)}%`;
-const tone = (value: number) => value >= 0 ? 'up' : 'down';
+const tone = (value: number) => value > 0 ? 'up' : value < 0 ? 'down' : undefined;
 
 export type IndexList = { id: string; name: string; symbols: string[] };
 
@@ -27,58 +30,91 @@ function closesFor(index: CustomIndex, prices?: IndexCloses): IndexCloses {
   return Object.keys(real).length >= Math.min(5, wanted.length) ? real : previewCloses(wanted);
 }
 
-function Figure({ series, mark, index }: { series: IndexSeries; mark?: IndexSeries; index: CustomIndex }) {
-  const chart = useMemo(() => {
-    const values = [...series.points.map(point => point.value), ...(mark?.points ?? []).map(point => point.value)];
+function Figure({ points, mark, name, benchmark, base, point, onPoint }: {
+  points: IndexPoint[];
+  mark?: IndexPoint[];
+  name: string;
+  benchmark?: string;
+  base: number;
+  point?: number;
+  onPoint: (point?: number) => void;
+}) {
+  const scale = useMemo(() => {
+    const values = [...points.map(item => item.value), ...(mark ?? []).map(item => item.value)];
     const low = Math.min(...values);
     const high = Math.max(...values);
-    const pad = (high - low) * 0.08 || 1;
+    const pad = (high - low) * 0.08 || Math.max(high * 0.01, 1);
     const top = high + pad;
     const bottom = low - pad;
-    const y = (value: number) => (top - value) / (top - bottom) * PLOT;
-    const step = PLOT / Math.max(series.points.length - 1, 1);
-    const line = (points: { value: number }[]) =>
-      points.map((point, position) => `${(position * step).toFixed(3)},${y(point.value).toFixed(3)}`).join(' ');
-    const scale = [0, .25, .5, .75, 1].map(part => {
-      const value = bottom + (top - bottom) * (1 - part);
-      return { value, y: part * PLOT };
-    });
-    const ticks = series.points.map((point, position) => ({ ...point, position }))
-      .filter((point, position) => position && position % Math.ceil(series.points.length / 4) === 0);
-    return { y, step, scale, ticks, line: line(series.points), mark: mark && line(mark.points) };
-  }, [series, mark]);
+    const x = (position: number) => points.length > 1 ? position / (points.length - 1) * PLOT_WIDTH : PLOT_WIDTH / 2;
+    const y = (value: number) => (top - value) / (top - bottom) * PLOT_HEIGHT;
+    const place = new Map(points.map((item, position) => [item.date, position]));
+    const line = points.map((item, position) => `${x(position).toFixed(2)},${y(item.value).toFixed(2)}`).join(' ');
+    const markLine = mark?.filter(item => place.has(item.date))
+      .map(item => `${x(place.get(item.date) ?? 0).toFixed(2)},${y(item.value).toFixed(2)}`).join(' ');
+    const ticks = [0, .25, .5, .75, 1].map(part => ({ value: bottom + (top - bottom) * (1 - part), at: part * PLOT_HEIGHT }));
+    const count = Math.min(5, points.length);
+    const axis = Array.from({ length: count }, (_, step) =>
+      count === 1 ? 0 : Math.round((points.length - 1) * step / (count - 1)));
+    return { x, y, ticks, axis, line, markLine, base: y(base) };
+  }, [points, mark, base]);
 
-  return <figure className="own-index-chart">
+  const last = points.length - 1;
+  const position = Math.min(point ?? last, last);
+  const cursor = points[position];
+  const cursorMark = mark?.find(item => item.date === cursor.date);
+  const left = scale.x(position);
+  const showBase = scale.base >= 0 && scale.base <= PLOT_HEIGHT;
+
+  return <div className="own-index-chart">
     <div className="own-index-plot">
-      <svg viewBox={`0 0 ${PLOT} ${PLOT}`} preserveAspectRatio="none" role="img"
-        aria-label={`${index.name} since ${series.start}`}>
-        {chart.scale.map(tick => <line key={tick.value} x1={0} x2={PLOT} y1={tick.y} y2={tick.y} />)}
-        {chart.ticks.map(tick => <line key={tick.date} data-time="" x1={tick.position * chart.step}
-          x2={tick.position * chart.step} y1={0} y2={PLOT} />)}
-        {chart.mark && <polyline className="own-index-mark" points={chart.mark} />}
-        <polyline className="own-index-line" points={chart.line} />
+      <svg viewBox={`0 0 ${PLOT_WIDTH} ${PLOT_HEIGHT}`} preserveAspectRatio="none" tabIndex={0} role="img"
+        aria-label={`${name} since ${points[0].date}. Use the left and right arrow keys to inspect days.`}
+        onPointerMove={event => {
+          const bounds = event.currentTarget.getBoundingClientRect();
+          if (!bounds.width) return;
+          const part = Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width));
+          onPoint(Math.round(part * last));
+        }}
+        onPointerLeave={() => onPoint(undefined)}
+        onBlur={() => onPoint(undefined)}
+        onKeyDown={event => {
+          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const next = event.key === 'Home' ? 0 : event.key === 'End' ? last
+            : position + (event.key === 'ArrowLeft' ? -1 : 1);
+          onPoint(Math.min(last, Math.max(0, next)));
+        }}>
+        {scale.ticks.map(tick => <line key={tick.value} x1={0} x2={PLOT_WIDTH} y1={tick.at} y2={tick.at} />)}
+        {scale.axis.map(step => <line key={step} data-time="" x1={scale.x(step)} x2={scale.x(step)} y1={0} y2={PLOT_HEIGHT} />)}
+        {showBase && <line data-base="" x1={0} x2={PLOT_WIDTH} y1={scale.base} y2={scale.base} />}
+        <polygon points={`0,${PLOT_HEIGHT} ${scale.line} ${PLOT_WIDTH},${PLOT_HEIGHT}`} />
+        {scale.markLine && <polyline data-series="mark" points={scale.markLine} />}
+        <polyline data-series="index" points={scale.line} />
+        {point !== undefined && <line className="own-index-crosshair" x1={left} x2={left} y1={0} y2={PLOT_HEIGHT} />}
       </svg>
+      <span className="own-index-dot" aria-hidden="true"
+        style={{ left: `${left / PLOT_WIDTH * 100}%`, top: `${scale.y(cursor.value) / PLOT_HEIGHT * 100}%` }} />
+      {point !== undefined && <div className="own-index-tooltip" role="status"
+        data-side={left > PLOT_WIDTH / 2 ? 'left' : 'right'} style={{ left: `${left / PLOT_WIDTH * 100}%` }}>
+        <time dateTime={cursor.date}>{fullDate.format(calendarUTC(cursor.date))}</time>
+        <span data-series="index">{name} <b>{whole.format(cursor.value)}</b></span>
+        {cursorMark && benchmark && <span data-series="mark">{benchmark} <b>{whole.format(cursorMark.value)}</b></span>}
+        <span>Since start <b data-tone={tone(cursor.value / base - 1)}>{signed((cursor.value / base - 1) * 100)}</b></span>
+      </div>}
     </div>
     <div className="own-index-axis-y" aria-hidden="true">
-      {chart.scale.map(tick => <span key={tick.value} style={{ top: `${tick.y}%` }}>{whole.format(tick.value)}</span>)}
-    </div>
-    <div className="own-index-axis-x" aria-hidden="true">
-      <span>{monthLabel.format(calendarUTC(series.start))}</span>
-      {chart.ticks.map(tick => <span key={tick.date} style={{ insetInlineStart: `${tick.position * chart.step}%` }}>
-        {monthLabel.format(calendarUTC(tick.date))}
+      {scale.ticks.map(tick => <span key={tick.value} style={{ top: `${tick.at / PLOT_HEIGHT * 100}%` }}>
+        {whole.format(tick.value)}
       </span>)}
     </div>
-  </figure>;
-}
-
-function Value({ name, stats, mark }: { name: string; stats: { value: number; day?: number; since: number }; mark?: true }) {
-  return <div className="own-index-value" data-mark={mark}>
-    <small>{name}</small>
-    <strong>{whole.format(stats.value)}</strong>
-    <em data-tone={stats.day === undefined ? undefined : tone(stats.day)}>
-      {stats.day === undefined ? '—' : signed(stats.day)}
-    </em>
-    <span data-tone={tone(stats.since)}>{signed(stats.since)} since start</span>
+    <div className="own-index-axis-x" aria-hidden="true">
+      {scale.axis.map(step => <span key={step} data-edge={step === 0 || step === last}
+        style={{ left: `${scale.x(step) / PLOT_WIDTH * 100}%` }}>
+        {axisLabel.format(calendarUTC(points[step].date))}
+      </span>)}
+    </div>
   </div>;
 }
 
@@ -87,6 +123,8 @@ export function CustomIndexPanel({ indexes = PREVIEW_INDEXES, selected, prices }
   selected?: string;
   prices?: IndexCloses;
 }) {
+  const [range, setRange] = useState('ALL');
+  const [point, setPoint] = useState<number>();
   const index = indexes.find(item => item.id === selected) ?? indexes[0];
   const data = useMemo(() => {
     if (!index?.symbols.length) return undefined;
@@ -94,32 +132,78 @@ export function CustomIndexPanel({ indexes = PREVIEW_INDEXES, selected, prices }
     const series = indexSeries(index.symbols, closes, index.base, index.start);
     if (!series) return undefined;
     const mark = index.benchmark ? indexSeries([index.benchmark], closes, index.base, series.start) : undefined;
-    const movers = indexMovers(index.symbols, closes, series.start);
-    return { series, mark, movers, stats: indexStats(series, index.base), markStats: indexStats(mark, index.base) };
+    const stats = indexStats(series, index.base);
+    const markStats = indexStats(mark, index.base);
+    const peak = series.points.reduce((high, item) => Math.max(high, item.value), 0);
+    return {
+      series, mark, stats, markStats, peak,
+      movers: indexMovers(index.symbols, closes, series.start),
+      fromPeak: stats && peak ? (stats.value / peak - 1) * 100 : 0,
+    };
   }, [index, prices]);
+  const shown = useMemo(() => data && {
+    points: indexWindow(data.series.points, range),
+    mark: data.mark && indexWindow(data.mark.points, range),
+  }, [data, range]);
 
   if (!index) return <p className="own-index-empty" role="status">Build an index in settings.</p>;
-  if (!data?.stats) {
+  if (!data?.stats || !shown) {
     return <p className="own-index-empty" role="status">
       {index.symbols.length ? 'No prices for these symbols yet.' : `${index.name} has no symbols yet.`}
     </p>;
   }
+
+  const spot = point === undefined ? undefined : shown.points[Math.min(point, shown.points.length - 1)];
+  const before = spot && shown.points[shown.points.indexOf(spot) - 1];
+  const value = spot?.value ?? data.stats.value;
+  const day = spot ? before && (spot.value / before.value - 1) * 100 : data.stats.day;
+  const since = (value / index.base - 1) * 100;
+  const markSpot = spot && shown.mark?.find(item => item.date === spot.date);
+  const markValue = markSpot?.value ?? data.markStats?.value;
+  const markSince = markValue === undefined ? undefined : (markValue / index.base - 1) * 100;
   const best = data.movers[0];
   const worst = data.movers[data.movers.length - 1];
+  const read = spot?.date ?? data.series.points[data.series.points.length - 1].date;
+
   return <section className="own-index" aria-label={index.name}>
-    <header>
-      <Value name={index.name} stats={data.stats} />
-      {index.benchmark && data.markStats && <Value name={index.benchmark} stats={data.markStats} mark />}
-    </header>
-    <Figure index={index} series={data.series} mark={data.mark} />
-    <p className="own-index-note">
-      {data.series.members} symbols · equal weight · {whole.format(index.base)} on{' '}
-      {dayLabel.format(calendarUTC(data.series.start))}
-      {best && worst && best !== worst && <>
-        {' · '}<b data-tone="up">{best.symbol} {signed(best.change)}</b>
-        {' · '}<b data-tone="down">{worst.symbol} {signed(worst.change)}</b>
-      </>}
-    </p>
+    <div className="own-index-meta">
+      <div className="own-index-reading">
+        <span className="own-index-tag">{index.name}</span>
+        <strong>{whole.format(value)}</strong>
+        <span data-tone={day === undefined ? undefined : tone(day)}>{day === undefined ? '—' : signed(day)}</span>
+        <small>day</small>
+      </div>
+      <div className="own-index-controls">
+        <time dateTime={read}>{fullDate.format(calendarUTC(read))}</time>
+        <select className="market-compact-button" aria-label="Chart range" value={range}
+          onChange={event => { setRange(event.target.value); setPoint(undefined); }}>
+          {INDEX_RANGES.map(item => <option key={item.label} value={item.label}>{item.label}</option>)}
+        </select>
+      </div>
+    </div>
+    <div className="own-index-legend">
+      <span data-series="index">{index.name} <b>{whole.format(value)}</b>
+        <b data-tone={tone(since)}>{signed(since)}</b></span>
+      {index.benchmark && markValue !== undefined && markSince !== undefined &&
+        <span data-series="mark">{index.benchmark} <b>{whole.format(markValue)}</b>
+          <b data-tone={tone(markSince)}>{signed(markSince)}</b></span>}
+      <small>Equal weight · {whole.format(index.base)} on {dayLabel.format(calendarUTC(data.series.start))}</small>
+    </div>
+    <Figure points={shown.points} mark={shown.mark} name={index.name} benchmark={index.benchmark}
+      base={index.base} point={point} onPoint={setPoint} />
+    <dl className="own-index-summary">
+      {index.benchmark && markSince !== undefined && <div>
+        <dt>vs {index.benchmark}</dt>
+        <dd data-tone={tone(since - markSince)}>{signed(since - markSince)}</dd>
+      </div>}
+      {best && <div><dt>Best since start</dt>
+        <dd>{best.symbol} <b data-tone={tone(best.change)}>{signed(best.change)}</b></dd></div>}
+      {worst && worst !== best && <div><dt>Worst since start</dt>
+        <dd>{worst.symbol} <b data-tone={tone(worst.change)}>{signed(worst.change)}</b></dd></div>}
+      <div><dt title="How far the basket sits below its own high">From peak</dt>
+        <dd data-tone={tone(data.fromPeak)}>{data.fromPeak > -0.005 ? 'At high' : signed(data.fromPeak)}</dd></div>
+      <div><dt>Members</dt><dd>{data.series.members} of {index.symbols.length}</dd></div>
+    </dl>
   </section>;
 }
 

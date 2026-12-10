@@ -4,6 +4,8 @@
  * do que cada um rendeu desde então, trazida para a base. É o mesmo desenho da planilha:
  * a cesta e um comparativo, rebaseados no mesmo dia e na mesma escala.
  */
+import { shiftCalendarDays } from './calendarDates.ts';
+
 export type CustomIndex = {
   id: string;
   name: string;
@@ -16,6 +18,11 @@ export type CustomIndex = {
 };
 
 export const INDEX_BASE = 100000;
+/** Janelas do gráfico. A cesta segue rebaseada no dia de partida; a janela só aproxima. */
+export const INDEX_RANGES = [
+  { label: '1M', days: 31 }, { label: '3M', days: 92 }, { label: '6M', days: 183 },
+  { label: 'YTD', days: 0 }, { label: '1Y', days: 365 }, { label: 'ALL', days: 0 },
+];
 export const MAX_INDEX_NAME = 32;
 export const MAX_INDEX_SYMBOLS = 500;
 export const MAX_INDEXES = 24;
@@ -100,4 +107,14 @@ export function indexMovers(symbols: string[], closes: IndexCloses, start: strin
     return from && to ? { symbol, change: (to / from - 1) * 100 } : undefined;
   }).filter((item): item is { symbol: string; change: number } => !!item)
     .sort((first, second) => second.change - first.change);
+}
+
+/** A janela escolhida do gráfico, nunca tão curta que sobre um ponto só. */
+export function indexWindow(points: IndexPoint[], label: string) {
+  const last = points[points.length - 1]?.date;
+  const range = INDEX_RANGES.find(item => item.label === label);
+  if (!last || !range || label === 'ALL') return points;
+  const from = label === 'YTD' ? `${last.slice(0, 4)}-01-01` : range.days ? shiftCalendarDays(last, -range.days) : '';
+  const cut = from ? points.filter(point => point.date >= from) : points;
+  return cut.length > 1 ? cut : points;
 }

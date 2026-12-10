@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  INDEX_BASE, indexMovers, indexSeries, indexStats, parseSymbols, validCustomIndexes,
+  INDEX_BASE, indexMovers, indexSeries, indexStats, indexWindow, parseSymbols, validCustomIndexes,
 } from './customIndex.ts';
 import type { CustomIndex, IndexCloses } from './customIndex.ts';
+import { shiftCalendarDays } from './calendarDates.ts';
 import { PREVIEW_INDEXES } from './customIndexPreview.ts';
 import { previewCloses } from './previewPrices.ts';
 
@@ -66,6 +67,20 @@ describe('índices do usuário', () => {
     assert.equal(series?.members, index.symbols.length);
     assert.ok((series?.points.length ?? 0) > 100, 'meio ano de pregões, pelo menos');
     assert.equal(series?.points[0].value, INDEX_BASE);
+  });
+
+  it('corta a janela do gráfico sem mexer na cesta', () => {
+    const points = Array.from({ length: 400 }, (_, day) => ({
+      date: shiftCalendarDays('2025-11-10', day), value: INDEX_BASE + day,
+    }));
+    const last = points[points.length - 1].date;
+    assert.equal(indexWindow(points, 'ALL').length, points.length);
+    assert.equal(indexWindow(points, '1M')[0].date, shiftCalendarDays(last, -31));
+    assert.equal(indexWindow(points, 'YTD')[0].date, last.slice(0, 4) + '-01-01');
+    assert.equal(indexWindow(points, '1M').at(-1)?.date, last, 'a janela termina no último dia');
+    assert.equal(indexWindow(points, 'outra'), points, 'janela que não existe mostra tudo');
+    const curta = points.slice(-2);
+    assert.equal(indexWindow(curta, '1M').length, 2, 'uma cesta nova não vira um ponto só');
   });
 
   it('recusa índice estragado', () => {
