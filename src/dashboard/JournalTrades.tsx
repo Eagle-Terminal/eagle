@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
 import { DeleteForm } from '../WorkspaceForms.tsx';
 import type { ApplyAction } from '../useWorkspace.ts';
@@ -208,6 +208,9 @@ export function JournalTrades({ trades = emptyTrades, history, demo, readOnly, a
   const [view, setView] = useState<'Trades' | 'Executions'>('Trades');
   const [sort, setSort] = useState<'Newest' | 'Oldest'>('Newest');
   const [expandedID, setExpandedID] = useState<string>();
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(12);
+  const tableViewport = useRef<HTMLDivElement>(null);
   const [reviewID, setReviewID] = useState<string>();
   const [menu, setMenu] = useState<TradeMenu>();
   const today = easternCalendarDate();
@@ -227,6 +230,22 @@ export function JournalTrades({ trades = emptyTrades, history, demo, readOnly, a
     (sort === 'Newest' ? b.entryDate.localeCompare(a.entryDate) : a.entryDate.localeCompare(b.entryDate)));
   const selectedTrade = menu && trades.find(trade => trade.id === menu.id);
   const review = trades.find(trade => trade.id === reviewID);
+  const pageCount = Math.max(1, Math.ceil(shown.length / pageSize));
+  const currentPage = Math.min(page, pageCount - 1);
+  const visibleTrades = shown.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
+
+  useEffect(() => {
+    const viewport = tableViewport.current;
+    if (!viewport) return;
+    const fitRows = () => {
+      const rowHeight = Number.parseFloat(getComputedStyle(viewport).getPropertyValue('--journal-trade-row'));
+      if (rowHeight > 0) setPageSize(Math.max(1, Math.floor(viewport.clientHeight / rowHeight) - 1));
+    };
+    fitRows();
+    const observer = new ResizeObserver(fitRows);
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, [view, reviewID]);
 
   function closeMenu() {
     menu?.anchor.focus();
@@ -241,19 +260,27 @@ export function JournalTrades({ trades = emptyTrades, history, demo, readOnly, a
       <div className="journal-switch" role="group" aria-label="Trade view">
         {(['Trades', 'Executions'] as const).map(item => <button key={item} type="button" aria-pressed={view === item} onClick={() => setView(item)}>{item}</button>)}
       </div>
-      <SearchField label="Search trades" placeholder="Search by symbol" value={query} onChange={setQuery} />
+      <SearchField label="Search trades" placeholder="Search by symbol" value={query} onChange={value => { setQuery(value); setPage(0); }} />
     </div>
     {view === 'Executions' ? <ExecutionTable trades={showing} /> : <>
       <div className="journal-bar journal-filter-bar">
         <div className="journal-switch" role="group" aria-label="Trade status">
-          {filters.map(status => <button key={status} type="button" aria-pressed={status === filter} onClick={() => setFilter(status)}>{status}</button>)}
+          {filters.map(status => <button key={status} type="button" aria-pressed={status === filter} onClick={() => { setFilter(status); setPage(0); }}>{status}</button>)}
         </div>
-        <select aria-label="Sort trades" value={sort} onChange={event => setSort(event.target.value === 'Oldest' ? 'Oldest' : 'Newest')}>
+        <select aria-label="Sort trades" value={sort} onChange={event => { setSort(event.target.value === 'Oldest' ? 'Oldest' : 'Newest'); setPage(0); }}>
           <option>Newest</option><option>Oldest</option>
         </select>
-        <span className="journal-muted">{shown.length} {shown.length === 1 ? 'position' : 'positions'}</span>
+        <span className="journal-muted">
+          {shown.length ? `${currentPage * pageSize + 1}–${currentPage * pageSize + visibleTrades.length} of ${shown.length}` : '0 positions'}
+        </span>
+        {pageCount > 1 && <div className="journal-switch" role="group" aria-label="Trade pages">
+          <button type="button" aria-label="Previous trades" disabled={currentPage === 0}
+            onClick={() => { setPage(currentPage - 1); setExpandedID(undefined); }}>‹</button>
+          <button type="button" aria-label="Next trades" disabled={currentPage + 1 >= pageCount}
+            onClick={() => { setPage(currentPage + 1); setExpandedID(undefined); }}>›</button>
+        </div>}
       </div>
-      <div className="journal-table-scroll">
+      <div className="journal-table-scroll journal-trade-page" ref={tableViewport}>
         <table className="journal-table" aria-label="Trades">
           <thead><tr>
             <th scope="col" data-column="ticker">Symbol</th>
@@ -262,7 +289,7 @@ export function JournalTrades({ trades = emptyTrades, history, demo, readOnly, a
             <th scope="col" className="open-position-actions" aria-label="Trade actions" />
           </tr></thead>
           <tbody>
-            {shown.map(trade => {
+            {visibleTrades.map(trade => {
               const result = tradeResult(trade);
               const tone = pnlTone(result?.pnl);
               const details = expandedID === trade.id;

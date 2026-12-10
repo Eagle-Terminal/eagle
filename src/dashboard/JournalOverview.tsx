@@ -40,10 +40,10 @@ function TradingCalendar({ closed, initial }: { closed: ReturnType<typeof journa
       <tbody>{weeks.map(({ week, cells, pnl, count }) => <tr key={week}>
         {cells.map(cell => <td key={cell.date} data-tone={pnlTone(cell.pnl)}>
           {cell.inMonth && <><time dateTime={cell.date}>{Number(cell.date.slice(-2))}</time>
-            {cell.count && <><strong>{tradeMoney(cell.pnl)}</strong><small>{cell.count} {cell.count === 1 ? 'trade' : 'trades'}</small></>}</>}
+            {(cell.count ?? 0) > 0 && <strong title={tradeMoney(cell.pnl) + ' · ' + cell.count + ' trades'}>{tradeMoney(cell.pnl)}</strong>}</>}
         </td>)}
         <td className="journal-calendar-week" data-tone={count ? pnlTone(pnl) : undefined}>
-          {count > 0 && <><strong>{tradeMoney(pnl)}</strong><small>{count} {count === 1 ? 'trade' : 'trades'}</small></>}
+          {count > 0 && <strong title={tradeMoney(pnl) + ' · ' + count + ' trades'}>{tradeMoney(pnl)}</strong>}
         </td>
       </tr>)}</tbody>
     </table></div>
@@ -88,6 +88,7 @@ export function JournalOverview({ kind, summary, endDate, history }: { kind: Jou
     {!open.length && <tr><td className="journal-empty" colSpan={7}>No open trades.</td></tr>}</tbody>
   </table></div>;
   const recent = closed.slice(-10);
+  const latest = recent.slice(-5).reverse();
   const lastResult = Math.sign(recent.at(-1)?.pnl ?? 0);
   let streak = 0;
   for (let i = closed.length - 1; i >= 0 && Math.sign(closed[i].pnl) === lastResult; i--) streak++;
@@ -102,7 +103,7 @@ export function JournalOverview({ kind, summary, endDate, history }: { kind: Jou
     </div>}
     <div className="journal-table-scroll"><table className="journal-table" aria-label="Recent closed trades">
       <thead><tr>{['Symbol', 'Closed', 'Net P/L', 'R'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
-      <tbody>{recent.slice().reverse().map(({ trade, date, pnl, multiple }) => <tr key={trade.id}>
+      <tbody>{latest.map(({ trade, date, pnl, multiple }) => <tr key={trade.id}>
         <th scope="row">{trade.ticker}</th><td>{journalDateLabel(date)}</td><td data-tone={pnlTone(pnl)}>{tradeMoney(pnl)}</td>
         <td data-tone={pnlTone(multiple)}>{number(multiple, 'R')}</td></tr>)}
         {!recent.length && <tr><td className="journal-empty" colSpan={4}>No closed trades.</td></tr>}</tbody>

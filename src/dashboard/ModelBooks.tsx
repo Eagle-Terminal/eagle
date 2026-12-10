@@ -66,6 +66,7 @@ export function ModelBooksPanel({ books = emptyModelBooks, apply, history, symbo
   const [notice, setNotice] = useState('');
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<string>();
+  const [selectedExample, setSelectedExample] = useState<string>();
   const sources = view === 'presets' ? modelBookPresets : books;
   const book = sources.find(item => item.id === selected) ?? sources[0];
   const tags = [...new Set(sources.flatMap(item => item.examples.flatMap(entry => entry.tags)))].sort();
@@ -75,6 +76,11 @@ export function ModelBooksPanel({ books = emptyModelBooks, apply, history, symbo
     : (book?.examples ?? []).map(example => ({ source: book, example }));
   const search = normalizeSearch(query);
   const entries = matches.filter(({ example }) => normalizeSearch([example.title, example.snapshot.ticker, ...example.tags].join(' ')).includes(search));
+
+  const exampleIndex = Math.max(0, entries.findIndex(item => item.example.id === selectedExample));
+  const current = entries[exampleIndex];
+  const example = current?.example;
+  const move = example && exampleMove(example);
 
   async function addBook(title: string, description: string, examples: ModelExample[] = []) {
     const id = crypto.randomUUID();
@@ -110,7 +116,7 @@ export function ModelBooksPanel({ books = emptyModelBooks, apply, history, symbo
       </div>
       <div className="journal-library-list">
         {mode === 'books' ? sources.map(item => <button key={item.id} type="button"
-          aria-pressed={item.id === book?.id} onClick={() => setSelected(item.id)}>{item.title}<small>{item.examples.length}</small></button>)
+          aria-pressed={item.id === book?.id} onClick={() => { setSelected(item.id); setSelectedExample(undefined); }}>{item.title}<small>{item.examples.length}</small></button>)
           : tags.map(item => <button key={item} type="button" aria-pressed={item === activeTag} onClick={() => setTag(item)}>{item}</button>)}
       </div>
     </aside>
@@ -126,13 +132,18 @@ export function ModelBooksPanel({ books = emptyModelBooks, apply, history, symbo
       {mode === 'books' && book?.description && <p className="journal-book-description">{book.description}</p>}
       {notice && !anchor && <p role="status" className="journal-empty">{notice}</p>}
       {!entries.length && <p className="journal-empty">{book ? 'No saved charts in this view.' : 'Create a book to save your setups.'}</p>}
-      {entries.map(({ source, example }) => {
-        const move = exampleMove(example);
-        return <article className="journal-example" key={example.id} aria-label={example.title}>
+      {current && example && <article className="journal-example" key={example.id} aria-label={example.title}>
         <div className="journal-bar">
           <strong>{example.title}</strong><span className="journal-muted">{example.snapshot.ticker} · 1D · {journalDateLabel(example.snapshot.capturedOn)}</span>
           {example.snapshot.demo && <span className="journal-pill">Demo data</span>}
           {move && <span className="journal-example-move" title="Change across the saved window" data-tone={move.tone}>{move.label}</span>}
+          {entries.length > 1 && <div className="journal-switch journal-example-navigation" role="group" aria-label="Example pages">
+            <button type="button" aria-label="Previous example" disabled={exampleIndex === 0}
+              onClick={() => setSelectedExample(entries[exampleIndex - 1].example.id)}>‹</button>
+            <span aria-live="polite">{exampleIndex + 1} of {entries.length}</span>
+            <button type="button" aria-label="Next example" disabled={exampleIndex >= entries.length - 1}
+              onClick={() => setSelectedExample(entries[exampleIndex + 1].example.id)}>›</button>
+          </div>}
           {!readOnly && view === 'books' && <button type="button" aria-expanded={editing === example.id}
             onClick={() => setEditing(editing === example.id ? undefined : example.id)}>Edit Example</button>}
         </div>
@@ -140,10 +151,9 @@ export function ModelBooksPanel({ books = emptyModelBooks, apply, history, symbo
           {example.notes && <p>{example.notes}</p>}{example.tags.map(value => <span className="journal-pill" key={value}>{value}</span>)}
         </div>}
         <JournalChart label={example.title + ' daily chart'} points={example.snapshot.prices} marks={modelPresetMarks(example.snapshot)} />
-        {view === 'books' && editing === example.id && <ExampleEditor key={example.id + source.id} books={books} book={source}
+        {view === 'books' && editing === example.id && <ExampleEditor key={example.id + current.source.id} books={books} book={current.source}
           example={example} apply={apply} onClose={() => setEditing(undefined)} />}
-      </article>;
-      })}
+      </article>}
     </div>
     {anchor && <ActionMenu anchor={anchor} dialog label="New Model Book" onClose={() => setAnchor(undefined)}>
       <form className="journal-form" onSubmit={event => {

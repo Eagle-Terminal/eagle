@@ -27,6 +27,7 @@ import { defaultTopMovers } from './topMovers.ts';
 import type { TopMoversSettings } from './topMovers.ts';
 import { AddOpenPosition, OpenPositionColumns, OpenPositions } from './OpenPositions.tsx';
 import './journalDemo.css';
+import { JournalControls } from './JournalControls.tsx';
 import { JournalOverview, isJournalOverview } from './JournalOverview.tsx';
 import { easternCalendarDate } from './calendarDates.ts';
 import { buildJournalDemo } from './journalDemo.ts';
@@ -116,7 +117,7 @@ const EDGE_LABELS: Record<ResizeEdge, string> = {
 };
 
 /** Grade de painéis e catálogo de Add Apps. */
-export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, openPositions, journalTrades, journalRange = allJournalDates, journalDemo, journalNotebook, journalModelBooks, journalMarket, aiTerminal, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings }: {
+export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, openPositions, journalTrades, journalRange = allJournalDates, journalDemo, journalActions, journalNotebook, journalModelBooks, journalMarket, aiTerminal, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings }: {
   dashboard: LocatedDashboard;
   alerts?: AssetAlert[];
   alertHistory?: AssetAlertTrigger[];
@@ -124,6 +125,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   journalTrades?: JournalTrade[];
   journalRange?: JournalRange;
   journalDemo?: boolean;
+  journalActions?: { onDemo: (value: boolean) => void; onRange: (range: JournalRange) => void };
   journalNotebook?: JournalNotebook;
   journalModelBooks?: ModelBook[];
   journalMarket?: MarketData;
@@ -148,6 +150,10 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   const journalSymbol = (demoJournal ? undefined : journalMarket?.symbol) ?? Object.keys(journalHistory.priceHistory ?? journalHistory.priceBars ?? {})[0];
   // Shows the new layout while the save waits for the storage lock, so the panel never jumps back.
   const [panels, showPanels] = useOptimistic(dashboard.panels ?? NO_PANELS);
+  const primaryJournalPanel = journalActions && (
+    panels.find(panel => ['journal-performance', 'journal-trades', 'journal-notebook', 'journal-model-books'].includes(panel.kind))
+    ?? panels.find(panel => isJournalOverview(panel.kind))
+  );
   const market = useMemo(() => dashboard.marketData ? withPreviewData(dashboard.marketData) : PREVIEW_MARKET, [dashboard.marketData]);
   const symbol = market.symbol ?? null;
   const cotMarkets = market.cotMarkets ?? PREVIEW_COT_MARKETS;
@@ -389,7 +395,11 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                   onSelect={cotMarketId => save(panels.map(item => item.id === panel.id ? { ...item, cotMarketId } : item))} />
                 : analystRatings ? <AnalystRatingsToolbar data={market} settings={analystRatings} onSettings={setAnalystRatings} />
                 : topMovers ? <TopMoversToolbar data={market} settings={topMovers} onSettings={setTopMovers} />
-                : panel.kind === 'journal-trades' ? (journalDemo ? null : <AddJournalTrade apply={apply} />)
+                : primaryJournalPanel?.id === panel.id && journalActions ? <>
+                  {panel.kind === 'journal-trades' && !journalDemo && <AddJournalTrade apply={apply} />}
+                  <JournalControls range={journalRange} demo={!!journalDemo} {...journalActions}
+                    showFilters={panel.kind === 'journal-trades' || isJournalOverview(panel.kind)} />
+                </> : panel.kind === 'journal-trades' && !journalDemo ? <AddJournalTrade apply={apply} />
                 : positionList ? <AddOpenPosition initialTicker={symbol ?? undefined} apply={apply} />
                 : industryRanks ? <IndustryRanksToolbar data={market} settings={industryRanks} onSettings={setIndustryRanks} />
                 : seasonality ? <SeasonalityControls settings={seasonality} onSettings={setSeasonality} preview />

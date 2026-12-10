@@ -19,6 +19,7 @@ const titleOf = (note: NotebookEntry) => note.title.trim() || 'Untitled';
 function NotebookChart({ snapshot, remove }: { snapshot: NonNullable<NotebookEntry['snapshot']>; remove?: () => void }) {
   return <div className="journal-note-chart">
     <div className="journal-bar"><strong>{snapshot.ticker} · Daily Snapshot</strong>
+      <time className="journal-muted" dateTime={snapshot.capturedOn}>{journalDateLabel(snapshot.capturedOn)}</time>
       {snapshot.demo && <span className="journal-pill">Demo data</span>}
       {remove && <button type="button" onClick={remove}>Remove Chart</button>}
     </div>
@@ -98,11 +99,12 @@ export function JournalNotebookPanel({ notebook = emptyNotebook, apply, history,
         {rows.map(([key, note]) => <button type="button" key={key} aria-pressed={key === id} onClick={() => setSelected(key)}>
           <strong>{titleOf(note)}</strong><small>{note.updatedOn ? journalDateLabel(note.updatedOn) : ''}</small>
           <span>{note.text || note.tags?.join(' · ') || '—'}</span>
+          {note.snapshot && <small className="journal-note-ticker">{note.snapshot.ticker} · Chart</small>}
         </button>)}
         {!rows.length && <p className="journal-empty">No notes here yet.</p>}
       </div>
     </section>
-    <div className="journal-notebook-editor" key={id ?? 'empty'}>
+    <div className="journal-notebook-editor" data-demo={readOnly || undefined} key={id ?? 'empty'}>
       {id && current ? readOnly ? <>
         <section className="journal-note-readonly journal-demo-note">
           <h3>{titleOf(current)}</h3>
