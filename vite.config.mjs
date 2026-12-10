@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite';
 import { createHistoryPilot } from './server/historyPilot.mjs';
 import { historyLiveResponse, historyResponse } from './server/historyRoute.mjs';
-import { createHistoryProxy } from './server/historyProxy.mjs';
+import { createHistoryRoutes } from './server/historyProxy.mjs';
 
 // Local mode: the dev server runs the history service in process and calls Alpaca itself.
 function chartHistoryPilot(headers) {
@@ -39,40 +39,28 @@ function chartHistoryPilot(headers) {
   };
 }
 
-// Remote mode: the dev server forwards /api/chart-history to the history-pilot service and adds the token itself.
+// Same-origin proxy in Vite development and preview; the built site uses server/web.mjs.
 function chartHistoryRemote(base, token) {
   let logger;
-  // Created with the config, so a missing token or an invalid address stops the server from starting.
-  const proxy = createHistoryProxy({ base, token, log: message => logger?.warn(message) });
-  const liveProxy = createHistoryProxy({ base, token, log: message => logger?.warn(message), live: true });
-  const noticeProxy = createHistoryProxy({ base, token, log: message => logger?.warn(message), notice: true });
-  return {
-    name: 'eagle-remote-chart-history',
-    configureServer(server) {
-      logger = server.config.logger;
-      server.middlewares.use('/api/chart-history', proxy);
-      server.middlewares.use('/api/chart-live', liveProxy);
-      server.middlewares.use('/api/chart-notice', noticeProxy);
-      server.config.logger.info('Chart history: forwarding /api/chart-history to ' + new URL(base).origin);
-    },
-  };
+  const routes = createHistoryRoutes({ base, token, log: message => logger?.warn(message) });
+  function mount(server) {
+    logger = server.config.logger;
+    for (const [path, middleware] of routes) server.middlewares.use(path, middleware);
+  }
+  return { name: 'eagle-remote-chart-history', configureServer: mount, configurePreviewServer: mount };
 }
 
 export default defineConfig(({ command, isPreview }) => {
-  const enabled = command === 'serve' && !isPreview && process.env.EAGLE_HISTORY_PILOT === '1';
-  // EAGLE_HISTORY_REMOTE_URL selects the remote mode explicitly; without it the pilot calls Alpaca locally.
-  const remote = enabled ? process.env.EAGLE_HISTORY_REMOTE_URL : undefined;
-  let plugin;
-  if (remote) {
-    plugin = chartHistoryRemote(remote, process.env.EAGLE_HISTORY_TOKEN);
-  } else if (enabled) {
+  // A real-data chart is the only mode in every served or built version of Eagle.
+  const define = { 'import.meta.env.EAGLE_HISTORY_PILOT': 'true' };
+  if (command === 'build') return { define };
+
+  const remote = process.env.EAGLE_HISTORY_REMOTE_URL;
+  if (!remote && !isPreview && process.env.EAGLE_HISTORY_PILOT === '1') {
     const key = process.env.ALPACA_API_KEY_ID;
     const secret = process.env.ALPACA_API_SECRET;
-    if (!key || !secret) throw new Error('The chart pilot requires Alpaca credentials in the server environment');
-    plugin = chartHistoryPilot({ 'APCA-API-KEY-ID': key, 'APCA-API-SECRET-KEY': secret });
+    if (!key || !secret) throw new Error('The local chart history requires Alpaca credentials in the server environment');
+    return { define, plugins: [chartHistoryPilot({ 'APCA-API-KEY-ID': key, 'APCA-API-SECRET-KEY': secret })] };
   }
-  return {
-    define: { 'import.meta.env.EAGLE_HISTORY_PILOT': JSON.stringify(enabled) },
-    plugins: plugin ? [plugin] : [],
-  };
+  return { define, plugins: [chartHistoryRemote(remote, process.env.EAGLE_HISTORY_TOKEN)] };
 });

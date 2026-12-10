@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-Abra o endereço local exibido pelo Vite. Para verificar e gerar a versão de produção:
+Abra o endereço local exibido pelo Vite. O gráfico requer um serviço de histórico real configurado no ambiente do servidor, conforme [server/README.md](server/README.md). Para verificar, gerar e abrir o build de produção:
 
 ```sh
 npm test
@@ -57,7 +57,7 @@ Para testar, rode `npm run dev`, abra o dropdown pela águia, crie um dashboard 
 
 ## Escopo desta etapa
 
-O painel Chart tem o motor gráfico próprio, com desenhos, indicadores e templates. Sem configuração ele usa dados simulados; com `EAGLE_HISTORY_PILOT=1` no `npm run dev`, usa o histórico da Alpaca do piloto, servido por `server/` (veja `server/README.md`). Esta versão não implementa autenticação nem cotações em tempo real.
+O painel Chart tem o motor gráfico próprio, com desenhos, indicadores e templates. O gráfico carrega velas reais da Alpaca sob demanda, pelo serviço de histórico. Uma falha de conexão aparece no painel, com a opção de tentar novamente.
 
 ## Estrutura
 

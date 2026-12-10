@@ -154,16 +154,18 @@ EAGLE_HISTORY_TOKEN=<token local> railway run --service dashboard --environment 
 curl -H "Authorization: Bearer <token local>" http://127.0.0.1:8787/stats
 ```
 
-## Conectar o Eagle local
+## Conectar o site ao histórico
 
-Com `EAGLE_HISTORY_PILOT=1` e `EAGLE_HISTORY_REMOTE_URL`, o Vite deixa de chamar a Alpaca. Ele passa a encaminhar `/api/chart-history` ao serviço:
+O build do Eagle usa histórico real. No serviço web do Railway, use `npm run build` para gerar `dist/` e `npm start` para servir o site. Configure `HOST=0.0.0.0` e use o `PORT` fornecido pelo Railway. Defina `EAGLE_HISTORY_REMOTE_URL` com a origem HTTPS do serviço de histórico e `EAGLE_HISTORY_TOKEN` com o token desse serviço. Configure e atualize o `history-sqlite` separadamente.
+
+Para testar o build localmente, rode `npm run build` e `npm run preview` com as mesmas variáveis de histórico no ambiente. O endereço padrão é `http://127.0.0.1:4173`. Com elas, `npm run dev` também usa o mesmo proxy. As três rotas do gráfico ficam na mesma origem do site: `/api/chart-history`, `/api/chart-live` e `/api/chart-notice`.
 
 - O token é lido de `EAGLE_HISTORY_TOKEN` no ambiente do servidor local e enviado como `Authorization: Bearer`. Ele não entra no `define` nem no bundle.
 - Só `symbol` e `interval` validados são encaminhados. A resposta mantém o corpo e os cabeçalhos `X-Eagle-History-*`, `X-Eagle-Alpaca-*` e `Server-Timing`, incluindo cache e TTL. Outros cabeçalhos do serviço não são repassados.
 - Uma série sem velas passa como 404 `{"error":"No chart history","reason":"no-bars"}`, com o TTL. Qualquer outro erro do serviço (HTTP diferente de 200, conexão recusada ou tempo esgotado) vira 502 `{"error":"Chart history unavailable"}`, com o `reason` do serviço só quando é um código curto (`[a-z0-9-]`). O log registra só a série, o status e o código.
 - `POST /api/chart-notice` é encaminhado ao serviço com o token, até 2 KB; o serviço valida o aviso.
 - O endereço precisa ser HTTPS, ou HTTP no loopback para testes, e conter só a origem.
-- Sem `EAGLE_HISTORY_REMOTE_URL`, o Vite roda o mesmo serviço em processo (`createHistoryPilot` e `historyRoute.mjs`) e chama a Alpaca localmente.
+- Sem serviço de histórico configurado, o gráfico mostra falha de carregamento e permite tentar novamente. Para usar a Alpaca diretamente apenas em desenvolvimento, configure `EAGLE_HISTORY_PILOT=1` e as duas credenciais no ambiente do Vite, sem URL remota.
 
 ### No navegador
 

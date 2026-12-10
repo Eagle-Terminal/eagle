@@ -123,3 +123,17 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
     }
   }
 }
+
+/** Same-origin API routes for the development server and the built site. */
+export function createHistoryRoutes({ base, token, log } = {}) {
+  const make = options => base || token ? createHistoryProxy({ base, token, log, ...options }) : unavailableHistory;
+  return new Map([
+    ['/api/chart-history', make({})],
+    ['/api/chart-live', make({ live: true })],
+    ['/api/chart-notice', make({ notice: true })],
+  ]);
+}
+
+function unavailableHistory(_req, res) {
+  res.writeHead(503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(UNAVAILABLE);
+}

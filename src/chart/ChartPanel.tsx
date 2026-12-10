@@ -875,7 +875,7 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
   useEffect(() => {
     if (noticeId) reportChartNotice(JSON.parse(noticeId) as ChartNotice);
   }, [noticeId]);
-  const studySeries = useChartSeries(chart, activeSettings, bars, dailyBars, symbol ?? 'DEMO', coveredBenchmarks, placement, scaleZoom,
+  const studySeries = useChartSeries(chart, activeSettings, bars, dailyBars, symbol ?? (historyPilot ? '' : 'DEMO'), coveredBenchmarks, placement, scaleZoom,
     historyPilot ? history.liveSession : undefined, company, events);
   viewing.current = { ...viewing.current, symbol: symbol ?? '', timeframe: settings.timeframe, atHead: !historyPilot || history.atHead, saveView };
   useEffect(() => {
