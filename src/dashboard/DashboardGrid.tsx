@@ -45,6 +45,7 @@ import { defaultIndustryRanks } from './industryRanks.ts';
 import type { IndustryRanksSettings } from './industryRanks.ts';
 import { MiniChart, MiniChartControls, MiniChartOptions } from './MiniChart.tsx';
 import { Seasonality, SeasonalityControls, SeasonalityStyleSetting } from './Seasonality.tsx';
+import { AaiiSentiment } from './AaiiSentiment.tsx';
 import { CreditQuadrants } from './CreditQuadrants.tsx';
 import { EconomicQuadrants } from './EconomicQuadrants.tsx';
 import { FearGreed } from './FearGreed.tsx';
@@ -378,7 +379,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : positionList ? <AddOpenPosition initialTicker={symbol ?? undefined} apply={apply} />
                 : industryRanks ? <IndustryRanksToolbar data={market} settings={industryRanks} onSettings={setIndustryRanks} />
                 : seasonality ? <SeasonalityControls settings={seasonality} onSettings={setSeasonality} preview />
-                : panel.kind === 'investment-clock' || panel.kind === 'credit-cycle' || panel.kind === 'fear-greed'
+                : panel.kind === 'investment-clock' || panel.kind === 'credit-cycle'
+                  || panel.kind === 'fear-greed' || panel.kind === 'aaii-sentiment'
                   ? <small className="seasonality-source">Simulated data</small>
                 : miniChart ? <MiniChartControls data={market} settings={miniChart} onSettings={setMiniChart} />
                 : panel.kind === 'performance-chart' ? <PerformanceChartToolbar data={market}
@@ -425,6 +427,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : panel.kind === 'investment-clock' ? <EconomicQuadrants />
                 : panel.kind === 'credit-cycle' ? <CreditQuadrants />
                 : panel.kind === 'fear-greed' ? <FearGreed />
+                : panel.kind === 'aaii-sentiment' ? <AaiiSentiment />
                 : seasonality ? <Seasonality settings={seasonality} />
                 : panel.kind === 'cot-positioning' ? <CotPositioning market={cotMarket} preview={market.cotMarkets === undefined} />
                 : panel.kind === 'market-brief' ? <MarketBrief snapshot={market.marketBrief} />
