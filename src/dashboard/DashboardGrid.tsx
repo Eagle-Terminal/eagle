@@ -52,6 +52,7 @@ import { DexFlow, DexFlowControls } from './DexFlow.tsx';
 import { DexRelativeVolume } from './DexRelativeVolume.tsx';
 import { News, NewsControls } from './News.tsx';
 import { LargeTransferControls, LargeTransfers } from './LargeTransfers.tsx';
+import { MarketStatusBoard, MarketStatusMarker, MarketStatusSettings } from './MarketStatus.tsx';
 import { LiquidityDepth, LiquidityDepthControls } from './LiquidityDepth.tsx';
 import { OnChainCvd } from './OnChainCvd.tsx';
 import { WhaleFlow, WhaleFlowControls } from './WhaleFlow.tsx';
@@ -60,6 +61,7 @@ import type { CustomIndex } from './customIndex.ts';
 import type { GrotectionSettings } from './grotection.ts';
 import type { DexFlowSettings } from './dexFlow.ts';
 import type { TransferSettings } from './largeTransfers.ts';
+import type { MarketStatusSettings as MarketStatusChoice } from './marketHours.ts';
 import type { DepthSettings } from './liquidityDepth.ts';
 import type { WhaleSettings } from './whaleFlow.ts';
 import type { NewsSettings } from './news.ts';
@@ -352,6 +354,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             save(panels.map(item => item.id === panel.id ? { ...item, depth } : item));
           const setTransfers = (transfers: TransferSettings) =>
             save(panels.map(item => item.id === panel.id ? { ...item, transfers } : item));
+          const setMarketStatus = (marketStatus: MarketStatusChoice) =>
+            save(panels.map(item => item.id === panel.id ? { ...item, marketStatus } : item));
           const setCustomIndexId = (customIndexId: string) =>
             save(panels.map(item => item.id === panel.id ? { ...item, customIndexId } : item));
           const setCustomIndexes = (customIndexes: CustomIndex[]) =>
@@ -445,6 +449,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                   ? <LiquidityDepthControls settings={panel.depth} onSettings={setDepth} />
                 : panel.kind === 'large-transfers'
                   ? <LargeTransferControls settings={panel.transfers} onSettings={setTransfers} />
+                : panel.kind === 'market-status'
+                  ? <MarketStatusMarker settings={panel.marketStatus} />
                 : panel.kind === 'custom-index'
                   ? <CustomIndexMarker indexes={market.customIndexes} selected={panel.customIndexId} />
                 : panel.kind === 'investment-clock' || panel.kind === 'credit-cycle'
@@ -459,7 +465,9 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                   {selectedReports.length} Selected
                   <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg>
                 </button> : undefined}
-              settingsAction={panel.kind === 'grotection'
+              settingsAction={panel.kind === 'market-status'
+                ? <MarketStatusSettings settings={panel.marketStatus} onSettings={setMarketStatus} />
+                : panel.kind === 'grotection'
                 ? <GrotectionSettingsPanel settings={panel.grotection} onSettings={setGrotection} lists={grotectionLists} />
                 : panel.kind === 'custom-index'
                   ? <CustomIndexSettings indexes={market.customIndexes} selected={panel.customIndexId}
@@ -510,6 +518,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : panel.kind === 'dex-volume' ? <DexFlow settings={panel.dexFlow} flow={market.dexFlow?.[panel.dexFlow?.token ?? 'WETH']} />
                 : panel.kind === 'on-chain-cvd' ? <OnChainCvd settings={panel.cvd} flow={market.dexFlow?.[panel.cvd?.token ?? 'WETH']} />
                 : panel.kind === 'dex-rvol' ? <DexRelativeVolume settings={panel.rvol} flow={market.dexFlow?.[panel.rvol?.token ?? 'WETH']} />
+                : panel.kind === 'market-status' ? <MarketStatusBoard settings={panel.marketStatus} />
                 : panel.kind === 'large-transfers' ? <LargeTransfers settings={panel.transfers}
                   transfers={market.largeTransfers?.[panel.transfers?.token ?? 'WETH']?.[panel.transfers?.tier ?? '100K']} />
                 : panel.kind === 'dex-depth' ? <LiquidityDepth settings={panel.depth}

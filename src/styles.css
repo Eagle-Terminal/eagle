@@ -3134,6 +3134,91 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .large-moves .own-index-reading strong[data-tone='up'] { color: var(--market-positive); }
 .large-moves .own-index-reading strong[data-tone='down'] { color: var(--market-negative); }
 
+/* Market Status: uma linha por praça, bolinha acesa quando está aberta, o relógio de
+   lá e quanto falta para a virada. A barrinha no pé da linha é o quanto do pregão já
+   andou, para a conta não ser só número. */
+.market-status { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.market-status-list {
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.market-status-list li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0 8px;
+  padding: 5px 8px 6px;
+  border-bottom: 1px solid var(--row-line, #242424);
+  font-size: 11px;
+}
+.market-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--market-negative);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--market-negative) 18%, transparent);
+}
+.market-status-list li[data-state='open'] .market-status-dot {
+  background: var(--market-positive);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--market-positive) 20%, transparent);
+}
+.market-status-list li:is([data-state='pre'], [data-state='after'], [data-state='break']) .market-status-dot {
+  background: var(--gold);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--gold) 20%, transparent);
+}
+.market-status-name { display: flex; align-items: baseline; gap: 5px; min-width: 0; }
+.market-status-name b { color: var(--text-strong, #fff); font-weight: 600; letter-spacing: .02em; }
+.market-status-name small { overflow: hidden; color: var(--muted); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.market-status-clock { color: var(--text); font-variant-numeric: tabular-nums; }
+.market-status-state {
+  grid-column: 3;
+  grid-row: 2;
+  justify-self: end;
+  color: var(--muted);
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+}
+.market-status-list li[data-state='open'] .market-status-state { color: var(--market-positive); }
+.market-status-list li:is([data-state='pre'], [data-state='after'], [data-state='break']) .market-status-state { color: var(--gold); }
+.market-status-left {
+  grid-column: 4;
+  grid-row: 1 / span 2;
+  justify-self: end;
+  color: var(--muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.market-status-list li[data-state='open'] .market-status-left { color: var(--text); }
+.market-status-run {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--row-line, #242424);
+}
+.market-status-run i { display: block; height: 100%; background: var(--market-positive); }
+.market-status-list li[data-state='break'] .market-status-run i { background: var(--gold); }
+.market-status-foot {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+  padding: 4px 8px;
+  border-top: 1px solid var(--line, #1f1f1f);
+  color: var(--muted);
+  font-size: 9px;
+}
+.market-status-foot b { color: var(--text-strong, #fff); }
+.market-status-count { color: var(--muted); font-size: 9px; }
+.market-status-count[data-on] { color: var(--market-positive); }
+.market-status-settings { display: grid; gap: 6px; }
+.market-status-settings small { color: var(--muted); font-size: 9px; }
+
 /* My Indexes: a cesta que o usuário montou vira uma linha só, com o comparativo atrás,
    os dois rebaseados no mesmo dia e na mesma escala. Mesmo desenho das outras caixas de
    gráfico: preto, grade fina, legenda com a cor de cada linha, crosshair com a leitura

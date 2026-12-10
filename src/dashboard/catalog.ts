@@ -35,6 +35,7 @@ export const APP_CATALOG: CatalogApp[] = [
   { kind: 'grotection', name: 'Grotection', section: 'RESEARCH', w: 20, h: 12 },
   { kind: 'custom-index', name: 'My Indexes', section: 'RESEARCH', w: 20, h: 14 },
   { kind: 'news', name: 'News', section: 'RESEARCH', w: 18, h: 16 },
+  { kind: 'market-status', name: 'Market Status', section: 'TOOLS', w: 14, h: 10 },
   { kind: 'dex-volume', name: 'DEX Buy/Sell Volume', section: 'ON-CHAIN', w: 20, h: 13 },
   { kind: 'on-chain-cvd', name: 'On-Chain CVD', section: 'ON-CHAIN', w: 20, h: 13 },
   { kind: 'dex-rvol', name: 'DEX Relative Volume', section: 'ON-CHAIN', w: 20, h: 13 },

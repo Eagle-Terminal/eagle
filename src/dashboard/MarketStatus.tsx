@@ -1,0 +1,105 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  MARKET_PLACES, MARKET_REGIONS, countdown, defaultMarketStatus, marketPlaceOf, marketStatus,
+} from './marketHours.ts';
+import type { MarketPlace, MarketState, MarketStatusSettings } from './marketHours.ts';
+
+const STATE_NAMES: Record<MarketState, string> = {
+  open: 'Open', break: 'Lunch', pre: 'Pre-market', after: 'After hours', closed: 'Closed',
+};
+
+/** O que a contagem está esperando, dito na voz de quem olha o pregão. */
+const waiting = (state: MarketState) => state === 'open' ? 'closes in'
+  : state === 'break' ? 'back in'
+  : state === 'pre' ? 'opens in'
+  : state === 'after' ? 'ends in'
+  : 'opens in';
+
+/** Um relógio que anda: o painel inteiro depende da hora, então ela é estado. */
+function useNow(every: number) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), every);
+    return () => clearInterval(timer);
+  }, [every]);
+  return now;
+}
+
+const chosen = (settings: MarketStatusSettings) =>
+  MARKET_PLACES.filter(place => settings.places.includes(place.id));
+
+/** No cabeçalho, só o placar: quantas das escolhidas estão abertas agora. */
+export function MarketStatusMarker({ settings = defaultMarketStatus }: { settings?: MarketStatusSettings }) {
+  const now = useNow(15000);
+  const places = chosen(settings);
+  const open = places.filter(place => marketStatus(place, now).state === 'open').length;
+  if (!places.length) return <small className="seasonality-source">No markets picked</small>;
+  return <small className="market-status-count" data-on={open > 0 || undefined}>
+    {open} of {places.length} open
+  </small>;
+}
+
+/** Nos ajustes, a lista inteira por região, para a pessoa marcar as que quer. */
+export function MarketStatusSettings({ settings = defaultMarketStatus, onSettings }: {
+  settings?: MarketStatusSettings;
+  onSettings: (settings: MarketStatusSettings) => void;
+}) {
+  const toggle = (place: MarketPlace) => onSettings({
+    ...settings,
+    places: settings.places.includes(place.id)
+      ? settings.places.filter(id => id !== place.id)
+      : MARKET_PLACES.filter(item => item.id === place.id || settings.places.includes(item.id)).map(item => item.id),
+  });
+  return <section className="grot-settings market-status-settings" aria-label="Market status settings">
+    {MARKET_REGIONS.map(region => <div key={region}>
+      <strong>{region}</strong>
+      {MARKET_PLACES.filter(place => place.region === region).map(place => <label key={place.id}
+        className="grot-settings-check">
+        <input type="checkbox" checked={settings.places.includes(place.id)} onChange={() => toggle(place)} />
+        {place.name} <small>{place.venue}</small>
+      </label>)}
+    </div>)}
+  </section>;
+}
+
+export function MarketStatusBoard({ settings = defaultMarketStatus }: { settings?: MarketStatusSettings }) {
+  const now = useNow(1000);
+  const places = chosen(settings);
+  const rows = useMemo(() => places.map(place => ({ place, status: marketStatus(place, now) })),
+    [places, now]);
+  const mine = useMemo(() => new Intl.DateTimeFormat('en-US', { hour: '2-digit', minute: '2-digit', hour12: false }),
+    []);
+
+  if (!places.length) {
+    return <p className="news-empty" role="status">No markets yet. Pick them in the panel options.</p>;
+  }
+  const open = rows.filter(row => row.status.state === 'open').length;
+  return <section className="market-status" aria-label="Market status">
+    <ul className="market-status-list">
+      {rows.map(({ place, status }) => <li key={place.id} data-state={status.state}>
+        <span className="market-status-dot" aria-hidden="true" />
+        <span className="market-status-name">
+          <b>{place.name}</b>
+          <small>{place.venue}</small>
+        </span>
+        <time className="market-status-clock" dateTime={status.clock}>{status.clock}</time>
+        <span className="market-status-state">{STATE_NAMES[status.state]}</span>
+        <span className="market-status-left">
+          {place.always ? '24/7'
+            : status.minutes === undefined ? '—'
+            : `${waiting(status.state)} ${countdown(status.minutes)}`}
+        </span>
+        {status.progress !== undefined && <span className="market-status-run" aria-hidden="true">
+          <i style={{ width: `${Math.min(100, Math.max(0, status.progress * 100))}%` }} />
+        </span>}
+      </li>)}
+    </ul>
+    <p className="market-status-foot">
+      <span><b>{open}</b> of {places.length} open</span>
+      <time dateTime={mine.format(now)}>your time {mine.format(now)}</time>
+    </p>
+  </section>;
+}
+
+export const marketStatusPlaces = (settings: MarketStatusSettings = defaultMarketStatus) =>
+  settings.places.map(marketPlaceOf).filter(Boolean);
