@@ -30,8 +30,15 @@ export function FearGreed({ series }: {
     const window = days.slice(-SPARK_DAYS);
     const step = window.length > 1 ? plotWidth / (window.length - 1) : plotWidth;
     const line = window.map((day, index) => `${(index * step).toFixed(1)},${plotY(day.score).toFixed(1)}`).join(' ');
-    const edges = window.length > 1 ? [0, Math.floor((window.length - 1) / 2), window.length - 1] : [0];
-    return { window, step, line, edges };
+    /* As marcas embaixo caem na virada de trimestre; as de semestre, janeiro e julho,
+       vêm mais fortes. */
+    const ticks = window.flatMap((day, index) => {
+      if (!index) return [];
+      const month = calendarUTC(day.date).getUTCMonth();
+      if (month === calendarUTC(window[index - 1].date).getUTCMonth() || month % 3) return [];
+      return [{ index, date: day.date, half: month % 6 === 0 }];
+    });
+    return { window, step, line, ticks };
   }, [days]);
   if (!days.length) return <p className="fear-greed-empty" role="status">No Fear &amp; Greed readings available.</p>;
 
@@ -53,9 +60,6 @@ export function FearGreed({ series }: {
     </div>
     <div className="fear-greed-scale" aria-hidden="true"><span>0 Extreme fear</span><span>Extreme greed 100</span></div>
     <div className="fear-greed-history">
-      <div className="fear-greed-axis-y" aria-hidden="true">
-        {TICKS.map(tick => <span key={tick} style={{ top: plotY(tick) / plotHeight * 100 + '%' }}>{tick}</span>)}
-      </div>
       <div className="fear-greed-plot">
         <svg viewBox={`0 0 ${plotWidth} ${plotHeight}`} preserveAspectRatio="none"
           role="img" aria-label="Daily readings over the past year">
@@ -63,16 +67,21 @@ export function FearGreed({ series }: {
           {SEGMENTS.map(band => <rect key={band.zone} data-zone={band.zone} x={0} width={plotWidth}
             y={plotY(band.from + band.width - 1)} height={plotHeight * band.width / SCALE} />)}
           {TICKS.map(tick => <line key={tick} x1={0} x2={plotWidth} y1={plotY(tick)} y2={plotY(tick)} />)}
+          {history.ticks.map(tick => <line key={tick.date} data-half={tick.half || undefined}
+            x1={tick.index * history.step} x2={tick.index * history.step} y1={0} y2={plotHeight} />)}
           <polyline points={history.line} />
         </svg>
         <span className="fear-greed-dot" data-zone={zone} aria-hidden="true"
           style={{ top: plotY(latest.score) / plotHeight * 100 + '%' }} />
       </div>
+      <div className="fear-greed-axis-y" aria-hidden="true">
+        {TICKS.map(tick => <span key={tick} style={{ top: plotY(tick) / plotHeight * 100 + '%' }}>{tick}</span>)}
+      </div>
     </div>
     <div className="fear-greed-axis-x" aria-hidden="true">
-      {history.edges.map(index => <span key={index} data-edge={index === 0 || index === history.window.length - 1}
-        style={{ left: index * history.step / plotWidth * 100 + '%' }}>
-        {axisLabel.format(calendarUTC(history.window[index].date))}
+      {history.ticks.map(tick => <span key={tick.date} data-half={tick.half || undefined}
+        style={{ left: tick.index * history.step / plotWidth * 100 + '%' }}>
+        {axisLabel.format(calendarUTC(tick.date))}
       </span>)}
     </div>
     <dl className="fear-greed-back">

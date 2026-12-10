@@ -34,6 +34,8 @@ export const FEAR_GREED_BACK = [
   { label: 'Previous close', days: 1 },
   { label: '1 week ago', days: 7 },
   { label: '1 month ago', days: 30 },
+  { label: '1 quarter ago', days: 91 },
+  { label: '6 months ago', days: 182 },
   { label: '1 year ago', days: 365 },
 ] as const;
 
