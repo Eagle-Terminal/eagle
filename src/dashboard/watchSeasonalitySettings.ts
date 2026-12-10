@@ -16,9 +16,15 @@ export type WatchSeasonality = {
   count?: number;
 };
 
-export const defaultWatchSeasonality: Required<Pick<WatchSeasonality, 'model' | 'style' | 'size' | 'count'>> = {
-  model: 'monthly-10y', style: 'bars', size: 'Medium', count: 4,
+const fallback: Required<WatchSeasonality> = {
+  model: 'monthly-10y', month: 0, style: 'bars', direction: 'Columns', size: 'Medium', count: 4,
 };
+
+/** O que está guardado, com o resto nos valores de sempre; o mês cai no mês corrente. */
+export const watchSeasonalityOf = (settings: WatchSeasonality = {}): Required<WatchSeasonality> => ({
+  ...fallback, month: new Date().getUTCMonth() + 1,
+  ...Object.fromEntries(Object.entries(settings).filter(([, value]) => value !== undefined)),
+});
 
 export function validWatchSeasonality(value: WatchSeasonality) {
   return !!value && typeof value === 'object' && !Array.isArray(value) &&

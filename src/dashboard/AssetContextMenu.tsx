@@ -18,7 +18,7 @@ const dialogs = { delete: 'Delete asset', alert: 'Add alert', note: 'Create note
 const canEdit = (item: WatchList | undefined): item is WatchList => !!item && !item.flag && !item.screen;
 
 export function AssetContextMenu({ request, data, list, editableSource, update, apply, selectSymbol, onClose, onSelect, onCompare, initialMode = 'menu', variant }: {
-  variant?: 'movers'; initialMode?: 'menu' | 'alert' | 'seasonality'; request: AssetMenuRequest; data: MarketData; list?: WatchList; editableSource: boolean; update: UpdateMarket;
+  variant?: 'movers'; initialMode?: 'menu' | 'alert'; request: AssetMenuRequest; data: MarketData; list?: WatchList; editableSource: boolean; update: UpdateMarket;
   apply: ApplyAction; selectSymbol: (symbol: string) => void; onClose: () => void; onSelect?: () => void; onCompare?: () => void;
 }) {
   const [mode, setMode] = useState<Mode>(initialMode);

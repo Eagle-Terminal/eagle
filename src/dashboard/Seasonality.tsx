@@ -92,13 +92,23 @@ function Plot({ plot, title, shape }: { plot: SeasonalityPlot; title: string; sh
 }
 
 /** Vai para o diálogo de Settings do painel, nos três pontinhos. */
+/** As duas listas que o painel e a fileira da watchlist oferecem iguais. */
+export const StyleOptions = () => <>
+  {SEASONALITY_STYLES.map(style => <option key={style} value={style}>{style === 'bars' ? 'Bars' : 'Line'}</option>)}
+</>;
+
+export const MonthOptions = () => <>
+  <option value={ALL_MONTHS}>All months</option>
+  {MONTH_NAMES.map((name, index) => <option key={name} value={index + 1}>{name}</option>)}
+</>;
+
 export function SeasonalityStyleSetting({ settings, onSettings }: {
   settings: SeasonalitySettings; onSettings: (settings: SeasonalitySettings) => void;
 }) {
   return <label className="market-extremes-view-setting">Chart
     <select aria-label="Chart" value={settings.style ?? 'bars'}
       onChange={event => onSettings({ ...settings, style: event.currentTarget.value as SeasonalityStyle })}>
-      {SEASONALITY_STYLES.map(style => <option key={style} value={style}>{style === 'bars' ? 'Bars' : 'Line'}</option>)}
+      <StyleOptions />
     </select>
   </label>;
 }
@@ -116,8 +126,7 @@ export function SeasonalityControls({ settings, onSettings, preview }: {
       onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} />
     <select aria-label="Intra-month month" value={settings.month}
       onChange={event => onSettings({ ...settings, month: Number(event.target.value) })}>
-      <option value={ALL_MONTHS}>All months</option>
-      {MONTH_NAMES.map((name, index) => <option key={name} value={index + 1}>{name}</option>)}
+      <MonthOptions />
     </select>
   </div>;
 }

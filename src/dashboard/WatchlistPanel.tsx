@@ -50,7 +50,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
   const [screenEditor, setScreenEditor] = useState<{ target: ExistingItem; anchor: HTMLButtonElement; height: number }>();
   const [addAnchor, setAddAnchor] = useState<HTMLButtonElement>();
   const [tickerText, setTickerText] = useState('');
-  const [assetDialog, setAssetDialog] = useState<{ mode: 'alert'; symbol: string; anchor: HTMLButtonElement }>();
+  const [assetDialog, setAssetDialog] = useState<{ symbol: string; anchor: HTMLButtonElement }>();
   const [groupView, setGroupView] = useState<{ column: CompanyGroupColumn; name: string; all: boolean; charts?: boolean } | null>(null);
   const treeDrag = useWatchDrag();
   const selection = useMultiSelect();
@@ -126,9 +126,9 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
     : menuTarget ? listSymbols(menuTarget.item) : [];
   const menuTicker = symbol && menuTickers.includes(symbol) ? symbol : menuTickers[0];
 
-  function openMenuAssetDialog(mode: 'alert', anchor: HTMLButtonElement) {
+  function openAlertDialog(anchor: HTMLButtonElement) {
     if (!menuTicker) return;
-    setAssetDialog({ mode, symbol: menuTicker, anchor });
+    setAssetDialog({ symbol: menuTicker, anchor });
     setMenu(null);
   }
   const searchAll = !showCharts && !groupView && data.searchAllAssets === true;
@@ -467,7 +467,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
             setMenu(null);
           }}><WatchActionIcon kind="screener" />Screener</button>
           <button type="button" role="menuitem" tabIndex={-1} disabled={!menuTicker}
-            onClick={() => openMenuAssetDialog('alert', menu.anchor)}><WatchActionIcon kind="alert" />Add alert</button>
+            onClick={() => openAlertDialog(menu.anchor)}><WatchActionIcon kind="alert" />Add alert</button>
           <hr className="action-menu-divider" />
           {(menu.target.kind === 'folder' || !isFixedWatchlist(menu.target.item)) &&
             <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
@@ -506,7 +506,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
       <WatchScreener data={data} target={{ kind: screenEditor.target.kind, id: screenEditor.target.item.id }} screen={screenEditor.target.item.screen}
         update={update} onSave={screen => saveScreener(screenEditor.target, screen)} onClose={() => setScreenEditor(undefined)} />
     </ActionMenu>}
-    {assetDialog && <AssetContextMenu request={{ ...assetDialog, id: assetDialog.symbol }} initialMode={assetDialog.mode}
+    {assetDialog && <AssetContextMenu request={{ ...assetDialog, id: assetDialog.symbol }} initialMode="alert"
       data={data} list={list} editableSource={false} selectSymbol={selectSymbol} update={update} apply={apply}
       onClose={() => setAssetDialog(undefined)} onSelect={() => setAssetDialog(undefined)} />}
     <WatchlistDivider sidebarId={sidebarId} collapsed={collapsed} onToggle={toggleSidebar}
