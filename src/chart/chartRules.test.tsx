@@ -18,6 +18,8 @@ import { configureLiveSessions } from './liveSession.ts';
 import { isIntraday, timeframeCount } from './timeframes.ts';
 import { chartService, et, settle, shownBars } from '../../test/chartFlow.mjs';
 import { SESSIONS } from '../../test/alpacaMarket.mjs';
+import { noticeResponse } from '../../server/historyRoute.mjs';
+import { chartNoticeStats, type ChartNotice } from './historyNotices.ts';
 
 type Service = ReturnType<typeof chartService>;
 type Shown = ReturnType<typeof shownBars>[number];
@@ -498,4 +500,139 @@ describe('representative histories', () => {
     service.close();
   });
 
+});
+
+describe('relative strength through the flow', () => {
+  it('RS line intraday: a thinly traded asset is compared with the benchmark bar of the same time', async () => {
+    const service = chartService({ market: { thin: ['SAFT'] } });
+    const rs = { ...DEFAULT_CHART.indicators[0], id: 'rs', kind: 'rsline' as const, rs: (await import('./studySettings.ts')).defaultRs() };
+    const { control } = await open(service, 'SAFT', '30m', { indicators: [rs] });
+    const chart = control.chart!;
+    const bars = shownBars(chart);
+    assertShowsReference(bars, reference(service, 'SAFT', '30m'), 'SAFT 30m');
+    const benchmark = reference(service, 'SPY', '30m');
+    const line = chart.panes.find(pane => pane !== chart.panes[0] && pane.series.length === 3)!.series[0];
+    const values = line.data.map(item => (item as { value: number }).value);
+    assert.equal(values.length, bars.length);
+    // The asset trades at a few minutes of some sessions: each RS value uses SPY's bar of the same time.
+    const ratio = (i: number) => bars[i].close! / benchmark.get(bars[i].time)!.close;
+    const valid = values.map((value, i) => [value, i] as const).filter(([value]) => Number.isFinite(value));
+    assert.ok(valid.length > 10);
+    const [base, j] = valid[0];
+    for (const [value, i] of valid) assert.ok(close(value / base, ratio(i) / ratio(j)), `RS at ${new Date(bars[i].time * 1000).toISOString()}`);
+    service.close();
+  });
+});
+
+// --- Notices: what the panel says, and what it records on the service's SQLite. ---
+
+/** Routes the chart's notices to the service's route over the same SQLite; returns the ones posted. */
+function withNotices(service: Service) {
+  const posted: ChartNotice[] = [];
+  const inner = service.fetch;
+  service.fetch = async (url: string | URL | Request, init?: RequestInit) => {
+    if (new URL(String(url), 'http://localhost').pathname !== '/api/chart-notice') return inner(url as string, init);
+    posted.push(JSON.parse(String(init?.body)));
+    const { status, body } = noticeResponse(service.store, String(init?.body));
+    return new Response(body, { status });
+  };
+  return posted;
+}
+const alpacaCalls = (service: Service) => service.alpaca.calls.length;
+
+describe('history notices through the flow', () => {
+  afterEach(() => { chartNoticeStats({ reset: true }); });
+
+  it('tells and records an opening that ended without bars, daily and intraday, apart from a load', async () => {
+    const service = chartService({ market: { empty: ['ZWS'] } });
+    const posted = withNotices(service);
+    const { control } = await open(service, 'ZWS', '1D');
+    assert.equal(notice(), 'No 1D bars for ZWS');
+    assert.equal(document.querySelector('.chart-history-status button'), null, 'nothing to retry');
+    await act(async () => control.setTimeframe('5m'));
+    await settle(service);
+    assert.equal(notice(), 'No 5m bars for ZWS', 'an intraday opening without bars ends too');
+    await act(async () => control.setTimeframe('2W'));
+    await settle(service);
+    assert.equal(notice(), 'No 2W bars for ZWS');
+    const calls = alpacaCalls(service);
+    assert.deepEqual(posted.map(item => [item.kind, item.timeframe, item.base, item.range, item.reason]), [
+      ['empty', '1D', '1D', 'head', 'no-bars'], ['empty', '5m', '5m', 'head', 'no-bars'], ['empty', '2W', '1D', 'head', 'no-bars']]);
+    const rows = service.store.notices({ kind: 'empty' });
+    assert.equal(rows.length, 3);
+    assert.ok(rows.every(row => row.ticker === 'ZWS' && row.symbol === 'ZWS' && row.count === 1 && row.first === row.last));
+    // Back to 1D: the empty head is in the browser cache, nothing is asked, and the same notice is not sent again.
+    await act(async () => control.setTimeframe('1D'));
+    await settle(service);
+    assert.equal(notice(), 'No 1D bars for ZWS');
+    assert.equal(posted.length, 3);
+    assert.equal(alpacaCalls(service), calls, 'no query to Alpaca for a notice');
+    // Another page: the service counts the repeat on the same row.
+    chartNoticeStats({ reset: true });
+    await cleanup();
+    configureHistoryCache({ reset: true });
+    await open(service, 'ZWS', '1D');
+    const [daily] = service.store.notices({ kind: 'empty', limit: 3 }).filter(row => row.timeframe === '1D');
+    assert.equal(daily.count, 2);
+    assert.ok(daily.last >= daily.first);
+    service.close();
+  });
+
+  it('records a failed opening and a failed scroll as failures with their reason, and not a load in progress or the end of history', async () => {
+    const service = chartService({ market: { listed: { ZYME: '2026-06-01' } } });
+    const posted = withNotices(service);
+    service.alpaca.state.failWith = 403;
+    const { control } = await open(service, 'BRK-A', '1h');
+    assert.equal(notice(), 'Could not load historical bars');
+    assert.deepEqual(posted.map(item => [item.kind, item.ticker, item.symbol, item.timeframe, item.base, item.range, item.reason]),
+      [['failure', 'BRK-A', 'BRK.A', '1h', '30m', 'head', 'alpaca-http-403']]);
+    service.alpaca.state.failWith = undefined;
+    service.clock.t += 5 * 60_000;
+    await act(async () => (document.querySelector('.chart-history-status button') as HTMLButtonElement).click());
+    await settle(service);
+    const chart = control.chart!;
+    const loaded = shownBars(chart).length;
+    assert.ok(loaded > 0, 'Retry loads the bars');
+    // A scroll whose older bars fail keeps the bars and records the failure with the date asked.
+    service.alpaca.state.failWith = 500;
+    for (let step = 0; step < 80 && !/Could not load older bars/.test(notice()); step++) {
+      await wheel(chart, { deltaY: -chart.timeScale.width, shiftKey: true });
+      await settle(service, { min: 2 });
+    }
+    assert.match(notice(), /Could not load older bars/);
+    assert.ok(shownBars(chart).length >= loaded);
+    const scroll = posted.at(-1)!;
+    assert.equal(scroll.kind, 'failure');
+    assert.match(scroll.range, /^before \d{4}-\d{2}-\d{2}$/);
+    assert.equal(scroll.reason, 'alpaca-http-500');
+    service.alpaca.state.failWith = undefined;
+    await cleanup();
+    // A short history scrolled to its start: the normal end, no notice.
+    const before = posted.length;
+    const opened = await open(service, 'ZYME', '1D');
+    const short = opened.control.chart!;
+    for (let step = 0; step < 40 && !/History starts/.test(notice()); step++) {
+      await wheel(short, { deltaY: -short.timeScale.width, shiftKey: true });
+      await settle(service, { min: 2 });
+    }
+    assert.match(notice(), /History starts 2026-06-01/);
+    assert.equal(posted.length, before, 'the end of history is no notice');
+    assert.deepEqual(service.store.notices({ kind: 'empty' }), []);
+    service.close();
+  });
+
+  it('a load cancelled by a ticker switch is not a failure, and the new ticker shows only its own bars', async () => {
+    const service = chartService();
+    const posted = withNotices(service);
+    service.state.headDelayMs = 300;
+    const { control } = await open(service, 'ZTS', '1D');
+    await act(async () => control.setSymbol('AAPL'));
+    await act(async () => control.setSymbol('ZD'));
+    await settle(service);
+    const shown = shownBars(control.chart!);
+    assert.ok(shown.length > 0);
+    assert.ok(matches(shown, reference(service, 'ZD', '1D')), 'ZD bars under ZD');
+    assert.deepEqual(posted, []);
+    service.close();
+  });
 });
