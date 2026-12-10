@@ -2700,7 +2700,7 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .watch-seasonality-grid .seasonality-plot { min-height: 0; }
 
 /* A grade das caixas de ciclo: quatro fases, a de agora acesa. O tom diz a cor,
-   não a fase, porque Four Quadrants e Credit Quadrants dividem a mesma grade.
+   não a fase, porque Economic Quadrants e Credit Quadrants dividem a mesma grade.
    O azul frio não existe no tema, então nasce aqui. */
 .quadrants { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 6px; height: 100%; padding: 6px; }
 .quadrant {

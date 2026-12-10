@@ -18,7 +18,7 @@ const CELLS: Quadrant[] = ([
 }));
 
 /** As quatro fases do relógio do Merrill Lynch, com a de agora acesa. */
-export function FourQuadrants({ series }: {
+export function EconomicQuadrants({ series }: {
   /** Sem fonte real ainda: a caixa cai na série de demonstração. */
   series?: ClockMonth[];
 }) {

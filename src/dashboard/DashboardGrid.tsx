@@ -46,7 +46,7 @@ import type { IndustryRanksSettings } from './industryRanks.ts';
 import { MiniChart, MiniChartControls, MiniChartOptions } from './MiniChart.tsx';
 import { Seasonality, SeasonalityControls, SeasonalityStyleSetting } from './Seasonality.tsx';
 import { CreditQuadrants } from './CreditQuadrants.tsx';
-import { FourQuadrants } from './FourQuadrants.tsx';
+import { EconomicQuadrants } from './EconomicQuadrants.tsx';
 import { defaultSeasonality } from './seasonality.ts';
 import type { SeasonalitySettings } from './seasonality.ts';
 import { defaultMiniChart } from './miniChart.ts';
@@ -421,7 +421,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : panel.kind === 'naaim-exposure' ? <NaaimExposure reports={market.naaimReports ?? PREVIEW_NAAIM_REPORTS}
                   prices={market.naaimReports === undefined ? PREVIEW_NAAIM_PRICES : market.priceHistory}
                   preview={market.naaimReports === undefined} />
-                : panel.kind === 'investment-clock' ? <FourQuadrants />
+                : panel.kind === 'investment-clock' ? <EconomicQuadrants />
                 : panel.kind === 'credit-cycle' ? <CreditQuadrants />
                 : seasonality ? <Seasonality settings={seasonality} />
                 : panel.kind === 'cot-positioning' ? <CotPositioning market={cotMarket} preview={market.cotMarkets === undefined} />
