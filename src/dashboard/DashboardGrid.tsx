@@ -51,6 +51,7 @@ import { Grotection, GrotectionMarker, GrotectionSettingsPanel } from './Grotect
 import { DexFlow, DexFlowControls } from './DexFlow.tsx';
 import { DexRelativeVolume } from './DexRelativeVolume.tsx';
 import { News, NewsControls } from './News.tsx';
+import { LargeTransferControls, LargeTransfers } from './LargeTransfers.tsx';
 import { LiquidityDepth, LiquidityDepthControls } from './LiquidityDepth.tsx';
 import { OnChainCvd } from './OnChainCvd.tsx';
 import { WhaleFlow, WhaleFlowControls } from './WhaleFlow.tsx';
@@ -58,6 +59,7 @@ import { CustomIndexMarker, CustomIndexPanel, CustomIndexSettings } from './Cust
 import type { CustomIndex } from './customIndex.ts';
 import type { GrotectionSettings } from './grotection.ts';
 import type { DexFlowSettings } from './dexFlow.ts';
+import type { TransferSettings } from './largeTransfers.ts';
 import type { DepthSettings } from './liquidityDepth.ts';
 import type { WhaleSettings } from './whaleFlow.ts';
 import type { NewsSettings } from './news.ts';
@@ -348,6 +350,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             save(panels.map(item => item.id === panel.id ? { ...item, whale } : item));
           const setDepth = (depth: DepthSettings) =>
             save(panels.map(item => item.id === panel.id ? { ...item, depth } : item));
+          const setTransfers = (transfers: TransferSettings) =>
+            save(panels.map(item => item.id === panel.id ? { ...item, transfers } : item));
           const setCustomIndexId = (customIndexId: string) =>
             save(panels.map(item => item.id === panel.id ? { ...item, customIndexId } : item));
           const setCustomIndexes = (customIndexes: CustomIndex[]) =>
@@ -439,6 +443,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                   ? <WhaleFlowControls settings={panel.whale} onSettings={setWhale} />
                 : panel.kind === 'dex-depth'
                   ? <LiquidityDepthControls settings={panel.depth} onSettings={setDepth} />
+                : panel.kind === 'large-transfers'
+                  ? <LargeTransferControls settings={panel.transfers} onSettings={setTransfers} />
                 : panel.kind === 'custom-index'
                   ? <CustomIndexMarker indexes={market.customIndexes} selected={panel.customIndexId} />
                 : panel.kind === 'investment-clock' || panel.kind === 'credit-cycle'
@@ -504,6 +510,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : panel.kind === 'dex-volume' ? <DexFlow settings={panel.dexFlow} flow={market.dexFlow?.[panel.dexFlow?.token ?? 'WETH']} />
                 : panel.kind === 'on-chain-cvd' ? <OnChainCvd settings={panel.cvd} flow={market.dexFlow?.[panel.cvd?.token ?? 'WETH']} />
                 : panel.kind === 'dex-rvol' ? <DexRelativeVolume settings={panel.rvol} flow={market.dexFlow?.[panel.rvol?.token ?? 'WETH']} />
+                : panel.kind === 'large-transfers' ? <LargeTransfers settings={panel.transfers}
+                  transfers={market.largeTransfers?.[panel.transfers?.token ?? 'WETH']?.[panel.transfers?.tier ?? '100K']} />
                 : panel.kind === 'dex-depth' ? <LiquidityDepth settings={panel.depth}
                   book={market.depthBooks?.[panel.depth?.token ?? 'WETH']} />
                 : panel.kind === 'whale-volume' ? <WhaleFlow settings={panel.whale}

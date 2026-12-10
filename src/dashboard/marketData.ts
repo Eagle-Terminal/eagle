@@ -2,6 +2,8 @@ import { validNaaimReports } from './naaimExposure.ts';
 import type { NaaimReport } from './naaimExposure.ts';
 import { validCustomIndexes } from './customIndex.ts';
 import { validDexBuckets } from './dexFlow.ts';
+import { validTransferBuckets } from './largeTransfers.ts';
+import type { TransferBucket } from './largeTransfers.ts';
 import { validDepthBook } from './liquidityDepth.ts';
 import type { DepthBook } from './liquidityDepth.ts';
 import { validWhaleBuckets } from './whaleFlow.ts';
@@ -146,6 +148,8 @@ export type MarketData = MarketHistory & MetricsPreferences & {
   news?: NewsItem[];
   /** Fluxo on-chain por token. */
   dexFlow?: Record<string, DexBucket[]>;
+  /** As transferências grandes, por token e por corte de tamanho. */
+  largeTransfers?: Record<string, Record<string, TransferBucket[]>>;
   /** A poça de cada token em volta do preço. */
   depthBooks?: Record<string, DepthBook>;
   /** O fluxo grande, por token e por corte de tamanho. */
@@ -302,7 +306,7 @@ function validCompanyData(company: CompanyData) {
 
 export function validMarketData(value: unknown): value is MarketData {
   if (!value || typeof value !== 'object') return false;
-  const { folders, lists, columnTemplates, themeWatchlists, companies, industryRankHistory, topMoverDays, analystRatingDays, marketBrief, cotMarkets, customIndexes, news, dexFlow, whaleFlow, depthBooks, naaimReports, customWatchMetrics, watchMetrics, notes, noteBook, favoriteNoteTools, metricsProfiles, activeMetricsProfile, metricsCompanyProfile, listId, symbol, screener, flags, pinnedWatchSymbols, hasWatchlistPages, hasUniverseDefaults, hasEmptyMarketDefaults, treeCollapsed, treeOnRight, treeResizable, treeWidth, searchAllAssets, watchDate } = value as MarketData;
+  const { folders, lists, columnTemplates, themeWatchlists, companies, industryRankHistory, topMoverDays, analystRatingDays, marketBrief, cotMarkets, customIndexes, news, dexFlow, whaleFlow, depthBooks, largeTransfers, naaimReports, customWatchMetrics, watchMetrics, notes, noteBook, favoriteNoteTools, metricsProfiles, activeMetricsProfile, metricsCompanyProfile, listId, symbol, screener, flags, pinnedWatchSymbols, hasWatchlistPages, hasUniverseDefaults, hasEmptyMarketDefaults, treeCollapsed, treeOnRight, treeResizable, treeWidth, searchAllAssets, watchDate } = value as MarketData;
   const validItem = (item: WatchFolder | WatchList) => item && typeof item.id === 'string' && item.id.length > 0 &&
     typeof item.name === 'string' && item.name.trim().length > 0 && item.name.length <= 80;
   if (!Array.isArray(folders) || !folders.every(folder =>
@@ -342,6 +346,9 @@ export function validMarketData(value: unknown): value is MarketData {
     (news === undefined || validNewsItems(news)) &&
     (dexFlow === undefined || !!dexFlow && typeof dexFlow === 'object'
       && Object.values(dexFlow).every(validDexBuckets)) &&
+    (largeTransfers === undefined || !!largeTransfers && typeof largeTransfers === 'object'
+      && Object.values(largeTransfers).every(tiers => !!tiers && typeof tiers === 'object'
+        && Object.values(tiers).every(validTransferBuckets))) &&
     (depthBooks === undefined || !!depthBooks && typeof depthBooks === 'object'
       && Object.values(depthBooks).every(validDepthBook)) &&
     (whaleFlow === undefined || !!whaleFlow && typeof whaleFlow === 'object'

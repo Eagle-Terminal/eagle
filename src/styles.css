@@ -3119,6 +3119,21 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .cvd-state[data-depth='bid'] { color: var(--market-positive); border-color: var(--market-positive); }
 .cvd-state[data-depth='ask'] { color: var(--market-negative); border-color: var(--market-negative); }
 
+/* Large Transaction Volume: a barra é o tanto que andou, empilhada por destino —
+   embaixo o que entrou em corretora, no meio o que saiu, em cima o que só trocou de
+   carteira. O número do topo é a diferença dos dois primeiros. */
+.large-moves [data-series='into'] { --series-color: var(--market-negative); }
+.large-moves [data-series='out'] { --series-color: var(--market-positive); }
+.large-moves [data-series='between'] { --series-color: var(--muted); }
+.move-into { fill: var(--market-negative); fill-opacity: .78; }
+.move-out { fill: var(--market-positive); fill-opacity: .78; }
+.move-between { fill: var(--muted); fill-opacity: .3; }
+.large-moves .dex-flow-plot g[data-on] rect { fill-opacity: 1; }
+.large-moves .own-index-axis-y { grid-column: 2; grid-row: 1; }
+.large-moves .own-index-tag { white-space: nowrap; }
+.large-moves .own-index-reading strong[data-tone='up'] { color: var(--market-positive); }
+.large-moves .own-index-reading strong[data-tone='down'] { color: var(--market-negative); }
+
 /* My Indexes: a cesta que o usuário montou vira uma linha só, com o comparativo atrás,
    os dois rebaseados no mesmo dia e na mesma escala. Mesmo desenho das outras caixas de
    gráfico: preto, grade fina, legenda com a cor de cada linha, crosshair com a leitura

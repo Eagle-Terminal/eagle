@@ -40,6 +40,7 @@ export const APP_CATALOG: CatalogApp[] = [
   { kind: 'dex-rvol', name: 'DEX Relative Volume', section: 'ON-CHAIN', w: 20, h: 13 },
   { kind: 'whale-volume', name: 'Whale Buy/Sell Volume', section: 'ON-CHAIN', w: 20, h: 13 },
   { kind: 'dex-depth', name: 'DEX Liquidity Depth', section: 'ON-CHAIN', w: 20, h: 13 },
+  { kind: 'large-transfers', name: 'Large Transaction Volume', section: 'ON-CHAIN', w: 20, h: 13 },
   { kind: 'seasonality', name: 'Seasonality', section: 'RESEARCH', w: 36, h: 11 },
   /* A caixa chama Economic Quadrants; a chave guarda o nome velho porque os painéis
      já salvos pelo usuário apontam para ela. */
