@@ -2,9 +2,10 @@
  * News: o que saiu, em duas pilhas que o usuário troca com um toque.
  *
  * Macro é mural de agência: manchete curta, hora com segundos, de onde no mundo veio e o
- * tamanho do baque. Não é notícia de empresa — é dado, banco central, juro, commodity,
- * câmbio e geopolítica —, então ela se filtra por prateleira, não por papel. Companies é
- * o contrário: a notícia é de uma empresa, e se filtra pelo mercado todo ou pela watchlist.
+ * tamanho do baque. É notícia, não calendário — o que o banco central disse, o que o
+ * governo fez, o que o petróleo e o dólar fizeram; o número do dado com a expectativa é
+ * o Economic Calendar. Não é notícia de empresa, então se filtra por prateleira, não por
+ * papel — mas as duas pilhas se recortam do mesmo jeito: o mercado todo ou uma watchlist.
  */
 import { easternCalendarDate } from './calendarDates.ts';
 
@@ -33,24 +34,23 @@ export type NewsItem = {
   link?: string;
 };
 
-/** As prateleiras do mural de macro. */
+/** As prateleiras do mural: elas marcam a manchete, não recortam a caixa. */
 export const NEWS_GROUPS = [
   { id: 'central-banks', name: 'Central banks' },
-  { id: 'data', name: 'Economic data' },
+  { id: 'economy', name: 'Economy' },
   { id: 'rates', name: 'Rates & bonds' },
   { id: 'commodities', name: 'Commodities' },
   { id: 'fx', name: 'FX' },
   { id: 'geopolitics', name: 'Geopolitics' },
   { id: 'markets', name: 'Markets' },
 ];
+
 export const newsGroupName = (id?: string) => NEWS_GROUPS.find(group => group.id === id)?.name;
 
 export type NewsSettings = {
   feed: NewsFeed;
-  /** Companies: 'all' = o mercado todo; senão, o id da watchlist. */
+  /** 'all' = o mercado todo; senão, o id da watchlist. Vale para as duas pilhas. */
   scope: string;
-  /** Macro: 'all', uma prateleira do mural ou — para quem quiser — o id de uma watchlist. */
-  group: string;
 };
 
 export const NEWS_FEEDS: { id: NewsFeed; name: string }[] = [
@@ -59,7 +59,7 @@ export const NEWS_FEEDS: { id: NewsFeed; name: string }[] = [
 ];
 export const NEWS_ALL = 'all';
 export const MAX_NEWS = 120;
-export const defaultNews: NewsSettings = { feed: 'macro', scope: NEWS_ALL, group: NEWS_ALL };
+export const defaultNews: NewsSettings = { feed: 'macro', scope: NEWS_ALL };
 
 export function validNewsFeed(value: unknown): value is NewsFeed {
   return value === 'macro' || value === 'companies';
@@ -70,7 +70,7 @@ const validPick = (value: unknown) => typeof value === 'string' && value.length 
 export function validNews(value: unknown): value is NewsSettings {
   return !!value && typeof value === 'object'
     && validNewsFeed((value as NewsSettings).feed)
-    && validPick((value as NewsSettings).scope) && validPick((value as NewsSettings).group);
+    && validPick((value as NewsSettings).scope);
 }
 
 export function validNewsItems(value: unknown): value is NewsItem[] {

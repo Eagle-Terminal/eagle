@@ -69,9 +69,9 @@ describe('news', () => {
     const items = previewNews(['NRTX', 'ORBX'], agora);
     assert.ok(validNewsItems(items), 'o feed de demonstração passa pela validação do de verdade');
     assert.ok(items.length <= MAX_NEWS);
-    const macro = newsFor(items, 'macro');
+    const macro = newsFor(items, 'macro', { symbols: ['NRTX', 'ORBX'] });
     const empresas = newsFor(items, 'companies', { symbols: ['NRTX', 'ORBX'] });
-    assert.ok(macro.length >= 20, 'o mural vem cheio');
+    assert.ok(macro.length >= 20, 'a watchlist recorta o mural e ainda sobra mural');
     assert.ok(empresas.length >= 4, 'cada papel da watchlist rende manchete');
     assert.ok(empresas.every(item => item.title.includes('NRTX') || item.title.includes('ORBX')));
     assert.ok(items.every(item => Date.parse(item.at) < agora.getTime()), 'nada do futuro');
@@ -80,17 +80,16 @@ describe('news', () => {
       && item.symbols.some(symbol => NEWS_UNIVERSE.includes(symbol))), 'sem watchlist, o universo padrão');
   });
 
-  it('o mural de macro não fala de empresa, e se filtra por prateleira', () => {
+  it('o mural é notícia, não calendário, e vem com prateleira, região e baque', () => {
     const mural = newsFor(previewNews(['NRTX', 'ORBX'], agora), 'macro');
-    const semPapel = mural.filter(item => item.group !== 'markets');
-    assert.ok(semPapel.length > 15, 'quase todo o mural é só macro');
-    assert.ok(semPapel.every(item => !item.symbols.length), 'dado e banco central não carregam ticker');
+    assert.ok(mural.length >= 25, 'o mural vem cheio');
     assert.ok(mural.every(item => NEWS_GROUPS.some(group => group.id === item.group)), 'toda manchete tem prateleira');
     assert.ok(mural.every(item => item.region && item.impact), 'e tem de onde veio e o tamanho do baque');
-    const bancos = newsFor(previewNews([], agora), 'macro', { group: 'central-banks' });
-    assert.ok(bancos.length >= 3);
-    assert.ok(bancos.every(item => item.group === 'central-banks'));
+    assert.ok(!mural.some(item => / VS .* EXPECTED/.test(item.title)), 'número com expectativa é o Economic Calendar');
+    assert.ok(mural.every(item => item.symbols.length), 'a manchete sabe em quem bate, para a watchlist recortar');
     assert.equal(newsGroupName('central-banks'), 'Central banks');
+    const bancos = newsFor(previewNews([], agora), 'macro', { group: 'central-banks' });
+    assert.ok(bancos.length >= 4 && bancos.every(item => item.group === 'central-banks'));
   });
 
   it('fundo e índice não ganham manchete de empresa', () => {
@@ -102,10 +101,9 @@ describe('news', () => {
 
   it('recusa ajuste estragado', () => {
     assert.ok(validNews(defaultNews));
-    assert.ok(validNews({ feed: 'companies', scope: 'list-7', group: 'rates' }));
-    assert.ok(!validNews({ feed: 'cripto', scope: 'all', group: 'all' }));
-    assert.ok(!validNews({ feed: 'macro', scope: '', group: 'all' }));
-    assert.ok(!validNews({ feed: 'macro', scope: 'all' }), 'sem a prateleira do mural não vale');
+    assert.ok(validNews({ feed: 'companies', scope: 'list-7' }));
+    assert.ok(!validNews({ feed: 'cripto', scope: 'all' }));
+    assert.ok(!validNews({ feed: 'macro', scope: '' }));
     assert.ok(!validNewsItems([manchete({ at: 'ontem' })]));
     assert.ok(!validNewsItems([manchete({}), manchete({})]), 'duas manchetes com o mesmo id');
   });

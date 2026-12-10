@@ -11,44 +11,44 @@ export const NEWS_UNIVERSE = [
   'JPM', 'XOM', 'UNH', 'LLY', 'V', 'COST', 'WMT', 'HD', 'AMD', 'NFLX',
 ];
 
-/* O mural de macro: manchete curta, como sai na agência. Nada de empresa aqui — dado,
-   banco central, juro, commodity, câmbio e geopolítica. Só a prateleira Markets fala de
-   papel, e é por isso que ela leva os nomes em cena junto. */
+/* O mural de macro: notícia mesmo, do jeito que sai na agência — o que o banco central
+   disse, o que o governo fez, o que o petróleo e o dólar fizeram e por quê. Quem quer o
+   número do dado com a expectativa tem o Economic Calendar; aqui é manchete. Nada de
+   empresa: só a prateleira Markets fala de papel, e é por isso que ela leva os nomes
+   em cena junto. */
 const MACRO: {
   title: string; group: string; region: string; impact: NewsImpact; source: string; topic: string;
 }[] = [
-  { title: 'US CPI M/M 0.3% VS 0.2% EXPECTED', group: 'data', region: 'US', impact: 'high', source: 'Release', topic: 'CPI' },
-  { title: 'US CORE CPI Y/Y 2.9% VS 3.0% EXPECTED', group: 'data', region: 'US', impact: 'high', source: 'Release', topic: 'CPI' },
-  { title: 'US NONFARM PAYROLLS 189K VS 170K EXPECTED', group: 'data', region: 'US', impact: 'high', source: 'Release', topic: 'Payrolls' },
-  { title: 'US UNEMPLOYMENT RATE 4.2%, UNCHANGED', group: 'data', region: 'US', impact: 'medium', source: 'Release', topic: 'Payrolls' },
-  { title: 'US INITIAL JOBLESS CLAIMS 214K VS 225K EXPECTED', group: 'data', region: 'US', impact: 'medium', source: 'Release', topic: 'Claims' },
-  { title: 'US ISM SERVICES 49.6 VS 51.2 EXPECTED', group: 'data', region: 'US', impact: 'high', source: 'Release', topic: 'ISM' },
-  { title: 'US RETAIL SALES M/M 0.1%, CONTROL GROUP 0.4%', group: 'data', region: 'US', impact: 'medium', source: 'Release', topic: 'Retail' },
-  { title: 'EURO ZONE FLASH COMPOSITE PMI 51.4 VS 50.9 EXPECTED', group: 'data', region: 'EU', impact: 'medium', source: 'Release', topic: 'PMI' },
-  { title: 'UK GDP M/M 0.0% VS 0.1% EXPECTED', group: 'data', region: 'UK', impact: 'medium', source: 'Release', topic: 'GDP' },
-  { title: 'CHINA CAIXIN SERVICES PMI 52.3 VS 51.6 EXPECTED', group: 'data', region: 'CN', impact: 'medium', source: 'Release', topic: 'PMI' },
-  { title: "FED'S WILLIAMS: POLICY IS WELL POSITIONED FOR BOTH RISKS", group: 'central-banks', region: 'US', impact: 'medium', source: 'Speech', topic: 'Fed' },
-  { title: 'FED MINUTES: MOST SAW ROOM FOR ONE MORE CUT THIS YEAR', group: 'central-banks', region: 'US', impact: 'high', source: 'Minutes', topic: 'Fed' },
+  { title: 'FED SIGNALS IT CAN WAIT AS INFLATION COOLS', group: 'central-banks', region: 'US', impact: 'high', source: 'Wire', topic: 'Fed' },
+  { title: 'FED MINUTES SHOW MOST OFFICIALS SEE ROOM FOR ONE MORE CUT', group: 'central-banks', region: 'US', impact: 'high', source: 'Minutes', topic: 'Fed' },
   { title: 'TWO FED GOVERNORS PUSH BACK ON AN EARLY MOVE', group: 'central-banks', region: 'US', impact: 'medium', source: 'Wire', topic: 'Fed' },
-  { title: 'ECB SOURCES: DECEMBER MOVE NOT A DONE DEAL', group: 'central-banks', region: 'EU', impact: 'high', source: 'Sources', topic: 'ECB' },
-  { title: 'BOJ TO WATCH WAGE TALKS BEFORE THE NEXT STEP - REPORT', group: 'central-banks', region: 'JP', impact: 'medium', source: 'Report', topic: 'BOJ' },
-  { title: 'US 10-YEAR YIELD UP 8 BPS TO 4.21% AFTER THE AUCTION', group: 'rates', region: 'US', impact: 'medium', source: 'Wire', topic: 'Yields' },
-  { title: 'US 30-YEAR AUCTION TAILS 1.2 BPS, BID-TO-COVER 2.31', group: 'rates', region: 'US', impact: 'medium', source: 'Release', topic: 'Auction' },
-  { title: '2S10S STEEPENS TO +38 BPS, WIDEST SINCE AUGUST', group: 'rates', region: 'US', impact: 'low', source: 'Desk note', topic: 'Curve' },
-  { title: 'BUND YIELD SLIPS 4 BPS AS PERIPHERY SPREADS HOLD', group: 'rates', region: 'EU', impact: 'low', source: 'Desk note', topic: 'Yields' },
-  { title: 'WTI CRUDE DOWN 2.1% ON SUPPLY TALK', group: 'commodities', region: 'Global', impact: 'medium', source: 'Wire', topic: 'Crude' },
-  { title: 'OPEC+ DELEGATE: NO CHANGE TO THE OUTPUT PLAN THIS MEETING', group: 'commodities', region: 'Global', impact: 'high', source: 'Sources', topic: 'OPEC' },
-  { title: 'EIA CRUDE INVENTORIES -3.1M VS -1.4M EXPECTED', group: 'commodities', region: 'US', impact: 'medium', source: 'Release', topic: 'Inventories' },
-  { title: 'GOLD HOLDS NEAR THE RECORD AS REAL YIELDS SLIP', group: 'commodities', region: 'Global', impact: 'low', source: 'Wire', topic: 'Gold' },
-  { title: 'NATURAL GAS JUMPS 4% ON THE COLD FORECAST', group: 'commodities', region: 'US', impact: 'low', source: 'Wire', topic: 'Gas' },
-  { title: 'DOLLAR INDEX HOLDS 104 AHEAD OF THE MEETING', group: 'fx', region: 'Global', impact: 'low', source: 'Desk note', topic: 'DXY' },
-  { title: 'USD/JPY BACK ABOVE 152, INTERVENTION TALK PICKS UP', group: 'fx', region: 'JP', impact: 'medium', source: 'Wire', topic: 'JPY' },
-  { title: 'EUR/USD AT THE SESSION HIGH AFTER THE PMI BEAT', group: 'fx', region: 'EU', impact: 'low', source: 'Wire', topic: 'EUR' },
-  { title: 'TARIFF HEADLINE RISK RETURNS AS TALKS STALL - REPORT', group: 'geopolitics', region: 'Global', impact: 'high', source: 'Report', topic: 'Trade' },
-  { title: 'SHIPPING RATES JUMP ON ROUTE DIVERSIONS', group: 'geopolitics', region: 'Global', impact: 'medium', source: 'Wire', topic: 'Shipping' },
-  { title: 'BREADTH NARROWS: 42% OF THE INDEX ABOVE THE 50-DAY', group: 'markets', region: 'US', impact: 'low', source: 'Desk note', topic: 'Breadth' },
+  { title: 'ECB SOURCES SAY A DECEMBER MOVE IS NOT A DONE DEAL', group: 'central-banks', region: 'EU', impact: 'high', source: 'Sources', topic: 'ECB' },
+  { title: 'BOJ OFFICIAL HINTS AT A HIKE IF THE WAGE TALKS HOLD UP', group: 'central-banks', region: 'JP', impact: 'medium', source: 'Report', topic: 'BOJ' },
+  { title: 'BANK OF ENGLAND SPLITS THREE WAYS ON THE NEXT STEP', group: 'central-banks', region: 'UK', impact: 'medium', source: 'Wire', topic: 'BOE' },
+  { title: 'JOBS REPORT RUNS HOT AND TRADERS PUSH THE CUT TO MARCH', group: 'economy', region: 'US', impact: 'high', source: 'Wire', topic: 'Jobs' },
+  { title: 'INFLATION COOLS A THIRD MONTH AS SHELTER FINALLY GIVES', group: 'economy', region: 'US', impact: 'high', source: 'Wire', topic: 'Inflation' },
+  { title: 'SERVICES CONTRACT FOR THE FIRST TIME SINCE 2023', group: 'economy', region: 'US', impact: 'high', source: 'Wire', topic: 'Growth' },
+  { title: 'CONSUMER KEEPS SPENDING BUT LEANS HARDER ON CREDIT', group: 'economy', region: 'US', impact: 'medium', source: 'Report', topic: 'Consumer' },
+  { title: 'EURO ZONE SCRAPES A RECOVERY AS GERMANY STABILISES', group: 'economy', region: 'EU', impact: 'medium', source: 'Wire', topic: 'Growth' },
+  { title: 'CHINA ROLLS OUT FRESH SUPPORT FOR THE PROPERTY SECTOR', group: 'economy', region: 'CN', impact: 'high', source: 'Wire', topic: 'Stimulus' },
+  { title: 'UK ECONOMY STALLS AHEAD OF THE BUDGET', group: 'economy', region: 'UK', impact: 'medium', source: 'Wire', topic: 'Growth' },
+  { title: 'TREASURY SELLOFF DEEPENS AFTER A WEAK LONG BOND AUCTION', group: 'rates', region: 'US', impact: 'high', source: 'Wire', topic: 'Treasuries' },
+  { title: 'TRADERS NOW PRICE TWO CUTS NEXT YEAR, DOWN FROM THREE', group: 'rates', region: 'US', impact: 'medium', source: 'Desk note', topic: 'Pricing' },
+  { title: 'THE CURVE STEEPENS TO THE WIDEST SINCE AUGUST', group: 'rates', region: 'US', impact: 'low', source: 'Desk note', topic: 'Curve' },
+  { title: 'ITALY HOLDS NEAR THE TIGHTS DESPITE THE BUDGET ROW', group: 'rates', region: 'EU', impact: 'low', source: 'Desk note', topic: 'Spreads' },
+  { title: 'OPEC+ KEEPS OUTPUT STEADY AND CRUDE GIVES BACK THE WEEK', group: 'commodities', region: 'Global', impact: 'high', source: 'Wire', topic: 'Crude' },
+  { title: 'GOLD HITS A RECORD AS CENTRAL BANKS KEEP BUYING', group: 'commodities', region: 'Global', impact: 'high', source: 'Wire', topic: 'Gold' },
+  { title: 'DIESEL CRACKS BLOW OUT ON REFINERY OUTAGES', group: 'commodities', region: 'US', impact: 'medium', source: 'Wire', topic: 'Refining' },
+  { title: 'A COLD SNAP FORECAST LIFTS GAS FOR A FOURTH DAY', group: 'commodities', region: 'US', impact: 'low', source: 'Wire', topic: 'Gas' },
+  { title: 'DOLLAR SLIDES TO A THREE-MONTH LOW ON RATE BETS', group: 'fx', region: 'Global', impact: 'high', source: 'Wire', topic: 'Dollar' },
+  { title: 'TOKYO WARNS ON THE YEN AGAIN AS 152 GIVES WAY', group: 'fx', region: 'JP', impact: 'medium', source: 'Wire', topic: 'Yen' },
+  { title: 'THE EURO CATCHES A BID AFTER THE COALITION DEAL', group: 'fx', region: 'EU', impact: 'low', source: 'Wire', topic: 'Euro' },
+  { title: 'WASHINGTON READIES NEW TARIFFS AS THE TALKS STALL', group: 'geopolitics', region: 'Global', impact: 'high', source: 'Report', topic: 'Trade' },
+  { title: 'RED SEA DIVERSIONS PUSH SHIPPING RATES UP AGAIN', group: 'geopolitics', region: 'Global', impact: 'medium', source: 'Wire', topic: 'Shipping' },
+  { title: 'A NEW SANCTIONS PACKAGE WOULD HIT THE SHADOW FLEET', group: 'geopolitics', region: 'EU', impact: 'medium', source: 'Sources', topic: 'Sanctions' },
+  { title: 'BREADTH NARROWS AS THE INDEX GRINDS TO A NEW HIGH', group: 'markets', region: 'US', impact: 'low', source: 'Desk note', topic: 'Breadth' },
   { title: 'CREDIT SPREADS TIGHTEN TO THE LOWS OF THE CYCLE', group: 'markets', region: 'Global', impact: 'low', source: 'Desk note', topic: 'Credit' },
-  { title: 'FLOWS: EQUITY FUNDS SEE A SECOND WEEK OF INFLOWS', group: 'markets', region: 'Global', impact: 'low', source: 'Report', topic: 'Flows' },
+  { title: 'EQUITY FUNDS TAKE A SECOND STRAIGHT WEEK OF INFLOWS', group: 'markets', region: 'Global', impact: 'low', source: 'Report', topic: 'Flows' },
 ];
 
 const COMPANY = [
@@ -76,33 +76,38 @@ const hash = (text: string) => [...text].reduce((sum, letter) => (sum * 31 + let
 export function previewNews(symbols: string[] = [], now: Date = new Date()): NewsItem[] {
   const universe = symbols.length ? symbols : NEWS_UNIVERSE;
   const items: NewsItem[] = [];
-  /* Cada pilha tem o seu relógio: as duas começam agora e vão andando para trás. */
-  const clock = () => {
+  /* Cada pilha tem a sua fila de horários, de agora para trás, e cada manchete pega uma
+     fora de ordem — senão o mural sairia arrumado por prateleira e por papel. */
+  const queue = (count: number, salt: number) => {
     let minutes = 6;
-    return (position: number, seconds = 0) => {
-      minutes += 18 + (position * 37) % 190;
-      return new Date(now.getTime() - minutes * 60000 - (seconds % 60) * 1000).toISOString();
-    };
+    const times = Array.from({ length: count }, (_, slot) => (minutes += 18 + (slot * 37) % 190));
+    const order = Array.from({ length: count }, (_, slot) => slot)
+      .sort((first, second) => (first * 37 + salt) % 101 - (second * 37 + salt) % 101);
+    return (position: number, seconds = 0) =>
+      new Date(now.getTime() - times[order[position]] * 60000 - (seconds % 60) * 1000).toISOString();
   };
-  const macroAt = clock();
-  const companyAt = clock();
+  const macroAt = queue(MACRO.length, 13);
   MACRO.forEach((story, position) => {
     const seed = hash(story.title);
-    /* Só a prateleira Markets fala de papel; o resto do mural não tem empresa nenhuma. */
-    const tagged = story.group === 'markets'
-      ? [...new Set([0, 1].map(slot => universe[(seed + slot * 7) % universe.length]))] : [];
+    /* A manchete não fala de empresa, mas sabe em quem ela bate: é assim que a watchlist
+       recorta o mural sem sujar a linha com ticker. */
+    const tagged = [...new Set([0, 1, 2].slice(0, 1 + seed % 3)
+      .map(step => universe[(seed + step * 7) % universe.length]))];
     items.push({
       id: `macro-${position}`, at: macroAt(position, seed), feed: 'macro', title: story.title,
       source: story.source, symbols: tagged, group: story.group, region: story.region,
       impact: story.impact, topic: story.topic,
     });
   });
-  universe.filter(symbol => !FUNDS.has(symbol)).slice(0, MAX_COMPANY_NAMES).forEach((symbol, position) => {
+  const names = universe.filter(symbol => !FUNDS.has(symbol)).slice(0, MAX_COMPANY_NAMES);
+  const companyAt = queue(names.length * 2, 29);
+  names.forEach((symbol, position) => {
     const seed = hash(symbol);
     for (let count = 0; count < 2; count++) {
       const story = COMPANY[(seed + count * 5) % COMPANY.length];
       items.push({
-        id: `company-${symbol}-${count}`, at: companyAt(position * 2 + count), feed: 'companies',
+        id: `company-${symbol}-${count}`, feed: 'companies',
+        at: companyAt(count * names.length + position, seed + count),
         title: story.title.replace('{S}', symbol), source: story.source, topic: story.topic, symbols: [symbol],
       });
     }

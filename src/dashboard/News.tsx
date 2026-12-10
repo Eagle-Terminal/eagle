@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { calendarUTC, easternCalendarDate, shiftCalendarDays } from './calendarDates.ts';
-import { NEWS_ALL, NEWS_FEEDS, NEWS_GROUPS, defaultNews, newsAge, newsDays, newsFor, newsGroupName } from './news.ts';
+import { NEWS_ALL, NEWS_FEEDS, defaultNews, newsAge, newsDays, newsFor, newsGroupName } from './news.ts';
 import type { NewsItem, NewsSettings } from './news.ts';
 import { NEWS_UNIVERSE, previewNews } from './newsPreview.ts';
 
@@ -21,15 +21,9 @@ function dayTitle(date: string, today: string) {
   return dayName.format(calendarUTC(date));
 }
 
-/** O que a pessoa escolheu nesta pilha: 'all', uma prateleira do mural ou uma watchlist. */
-const newsPick = (settings: NewsSettings) => settings.feed === 'macro' ? settings.group : settings.scope;
-
-/** O filtro que vale para a escolha: papéis quando é watchlist, prateleira quando é mural. */
-function newsChoice(settings: NewsSettings, lists: NewsList[]) {
-  const pick = newsPick(settings);
-  const list = lists.find(item => item.id === pick);
-  return { pick, list, group: !list && pick !== NEWS_ALL ? pick : undefined };
-}
+/** A watchlist escolhida; a que foi apagada volta a ser o mercado todo. */
+const scopeList = (lists: NewsList[], scope: string) =>
+  scope === NEWS_ALL ? undefined : lists.find(list => list.id === scope);
 
 /** As duas pilhas e o recorte: é o que a pessoa troca o tempo todo, então fica no topo. */
 export function NewsControls({ settings = defaultNews, onSettings, lists }: {
@@ -37,9 +31,7 @@ export function NewsControls({ settings = defaultNews, onSettings, lists }: {
   onSettings: (settings: NewsSettings) => void;
   lists: NewsList[];
 }) {
-  const macro = settings.feed === 'macro';
-  const { pick, list, group } = newsChoice(settings, lists);
-  const known = !!list || !group || NEWS_GROUPS.some(item => item.id === group);
+  const list = scopeList(lists, settings.scope);
   return <div className="news-controls">
     <div className="news-feeds" role="group" aria-label="News feed">
       {NEWS_FEEDS.map(feed => <button key={feed.id} type="button" data-on={settings.feed === feed.id || undefined}
@@ -47,19 +39,10 @@ export function NewsControls({ settings = defaultNews, onSettings, lists }: {
         {feed.name}
       </button>)}
     </div>
-    <select aria-label={macro ? 'Macro wire' : 'News universe'} value={known ? pick : NEWS_ALL}
-      onChange={event => onSettings(macro
-        ? { ...settings, group: event.target.value }
-        : { ...settings, scope: event.target.value })}>
-      <option value={NEWS_ALL}>{macro ? 'Whole wire' : 'All markets'}</option>
-      {macro && <optgroup label="Desk">
-        {NEWS_GROUPS.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-      </optgroup>}
-      {!!lists.length && (macro
-        ? <optgroup label="Watchlists">
-          {lists.map(item => <option key={item.id} value={item.id}>{item.name} ({item.symbols.length})</option>)}
-        </optgroup>
-        : lists.map(item => <option key={item.id} value={item.id}>{item.name} ({item.symbols.length})</option>))}
+    <select aria-label="News universe" value={list ? list.id : NEWS_ALL}
+      onChange={event => onSettings({ ...settings, scope: event.target.value })}>
+      <option value={NEWS_ALL}>All markets</option>
+      {lists.map(item => <option key={item.id} value={item.id}>{item.name} ({item.symbols.length})</option>)}
     </select>
     <small className="seasonality-source">Simulated data</small>
   </div>;
@@ -82,7 +65,7 @@ function Headline({ item, macro, now, onSymbol }: {
       {(macro ? newsGroupName(item.group) ?? item.topic : item.topic) &&
         <em>{macro ? newsGroupName(item.group) ?? item.topic : item.topic}</em>}
       <small>{item.source}</small>
-      {item.symbols.map(symbol => onSymbol
+      {!macro && item.symbols.map(symbol => onSymbol
         ? <button key={symbol} type="button" onClick={() => onSymbol(symbol)}
           title={`Show ${symbol} on the dashboard`}>{symbol}</button>
         : <span key={symbol}>{symbol}</span>)}
@@ -97,21 +80,21 @@ export function News({ settings = defaultNews, lists, items, onSymbol }: {
   onSymbol?: (symbol: string) => void;
 }) {
   const macro = settings.feed === 'macro';
-  const { list, group } = newsChoice(settings, lists);
+  const list = scopeList(lists, settings.scope);
   const now = useMemo(() => new Date(), []);
   const today = easternCalendarDate(now);
   const headlines = useMemo(() => {
     /* No mercado todo entram os nomes grandes mais o que a pessoa já segue. */
     const universe = list ? list.symbols : [...new Set([...NEWS_UNIVERSE, ...lists.flatMap(item => item.symbols)])];
     const source = items?.length ? items : previewNews(universe, now);
-    return newsFor(source, settings.feed, { symbols: list?.symbols, group });
-  }, [items, list, lists, group, settings.feed, now]);
+    return newsFor(source, settings.feed, { symbols: list?.symbols });
+  }, [items, list, lists, settings.feed, now]);
   const days = useMemo(() => newsDays(headlines), [headlines]);
 
   if (!days.length) {
     return <p className="news-empty" role="status">
       {macro ? 'Nothing on the wire' : 'Nothing on these companies'}
-      {list ? ` for ${list.name}` : group ? ` under ${newsGroupName(group) ?? group}` : ''} yet.
+      {list ? ` for ${list.name}` : ''} yet.
     </p>;
   }
   return <div className="news" data-feed={settings.feed}>
