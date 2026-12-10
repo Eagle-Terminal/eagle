@@ -4,7 +4,7 @@ import { DrawingDialog } from './DrawingDialog.tsx';
 import { DrawingList } from './DrawingList.tsx';
 import { DrawingToolbar } from './DrawingToolbar.tsx';
 import { useChartDrawings } from './useChartDrawings.ts';
-import { chartClock24, chartTimezone, DEFAULT_CHART_TIMEZONE, resolveDataBox } from './chartAppearance.ts';
+import { chartClock24, chartTimezone, DEFAULT_CHART_TIMEZONE, DEFAULT_RIGHT_MARGIN, resolveDataBox } from './chartAppearance.ts';
 import { formatCrosshairTime } from './engine/core/timeTicks.ts';
 import type { ManualPriceView } from './engine/core/priceScale.ts';
 import { calculateDataBarATR, DATA_POINTS, dataBarValues, matchingRule } from './chartDataBar.ts';
@@ -27,7 +27,8 @@ import { ChartView } from './engine/react/ChartView.tsx';
 import { barsForTimeframe, demoBars, displayChartTime, extendedSessionBands } from './demoBars.ts';
 import { HISTORY_RECENT_BARS, benchmarkNeed, coversStudyWindow, emptyBars, historyIntervalOf, historyPilot, historySymbolFor, historyTimeframesFor,
   isHistorySeries, isHistorySymbol, useBenchmarkRanges, useChartHistory, useTimeframeRange, weekdaysPerBar } from './historyPilot.ts';
-import { anchorView, captureView, carryView, indicatorWarmup, keepAnchor, leaveFraming, placeFraming, placeView, restoreView, untouchedFraming, viewNeed } from './chartView.ts';
+import { anchorView, barsAfter, captureView, carryView, followingNow, indicatorWarmup, keepAnchor, leaveFraming, openingView, placeFraming, placeView, restoreView,
+  untouchedFraming, viewNeed } from './chartView.ts';
 import type { CarriedView, ChartViews, PriceFraming, SavedChartView } from './chartView.ts';
 import type { HistorySymbol, HistoryTimeframe } from './historyPilot.ts';
 import { isIntraday, parseTimeframe, timeframeCount, timeframeInfo } from './timeframes.ts';
@@ -69,8 +70,11 @@ type OpenMenu = { kind: 'picker' | 'settings' | 'indicator' | 'drawingList' | 's
 
 type StudySeries = { series: Series[]; readout?: StudyReadout };
 
-/** The view to place while bars arrive (saved, or from a template), until the user moves the chart; null: the default. */
-type Placement = { series: string; target: SavedChartView | CarriedView | null };
+/**
+ * The view to place while bars arrive (saved, or from a template), until the user moves the chart; null: the default.
+ * `scale`: the manual price range saved with the view the panel opened with, placed once the bars arrive.
+ */
+type Placement = { series: string; target: SavedChartView | CarriedView | null; scale?: { series: string; low: number; high: number } };
 
 type ChartSeries = {
   pane: Pane;
@@ -81,6 +85,10 @@ type ChartSeries = {
   relativeStrength: Map<string, RsSeries>;
   technical: Map<string, { pane: Pane; lines: Map<string, Series>; readout?: StudyReadout }>;
 };
+
+/** The same bar with the same prices and volume: an arrival that leaves the newest bar as it was. */
+const sameBar = (a: ReturnType<typeof demoBars>[number], b: ReturnType<typeof demoBars>[number]) =>
+  a.time === b.time && a.open === b.open && a.high === b.high && a.low === b.low && a.close === b.close && a.volume === b.volume;
 
 function priceWindow(bars: ReturnType<typeof demoBars>, chart: Chart) {
   const { from, to } = chart.timeScale.visibleDataRange();
@@ -95,7 +103,8 @@ function priceWindow(bars: ReturnType<typeof demoBars>, chart: Chart) {
 }
 
 function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: ReturnType<typeof demoBars>, daily: ReturnType<typeof demoBars>, symbol: string,
-  benchmarks: Partial<Record<HistorySymbol, ReturnType<typeof demoBars>>> | undefined, placement: { current: Placement }, scaleZoom = 1) {
+  benchmarks: Partial<Record<HistorySymbol, ReturnType<typeof demoBars>>> | undefined, placement: { current: Placement }, scaleZoom = 1,
+  liveSession?: string) {
   const view = useRef<ChartSeries | null>(null);
   const { appearance, type, indicators, timeframe } = settings;
   const advanced = appearance.advanced;
@@ -107,13 +116,14 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
   const prices = useMemo(() => priceData(type, bars, upColor, downColor, advanced?.previousClose !== false),
     [type, bars, upColor, downColor, advanced?.previousClose]);
   const [studySeries, setStudySeries] = useState(new Map<string, StudySeries>());
-  const lastData = useRef<{ bars: typeof bars; daily: typeof daily; series: string; timeframe: Timeframe } | null>(null);
+  const lastData = useRef<{ bars: typeof bars; daily: typeof daily; series: string; timeframe: Timeframe; liveSession?: string } | null>(null);
   const pendingPriceView = useRef<ManualPriceView | undefined>(undefined);
   const framed = useRef<PriceFraming & { series: string }>(undefined);
   useEffect(() => chart?.on('view', () => { framed.current = undefined; }), [chart]);
   const targetView = placement.current.target;
 
-  useEffect(() => {
+  // The price pane exists before the bars are placed, so a saved price scale applies to bars already in the cache.
+  useLayoutEffect(() => {
     if (!chart) return;
     const pane = chart.addPane({ ratio: 4, minHeight: 0.3, marginTop: 0.14 });
     view.current = { pane, averages: new Map(), relativeStrength: new Map(), technical: new Map() };
@@ -130,15 +140,41 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
     };
   }, [chart]);
 
+  // The right margin applies before the bars are placed; with the newest bar on screen the space becomes exactly the new
+  // margin, also for a view still being placed.
+  const rightMargin = Number(advanced?.rightMargin ?? DEFAULT_RIGHT_MARGIN);
+  useLayoutEffect(() => {
+    if (!chart) return;
+    chart.setRightMargin(rightMargin);
+    const target = placement.current.target;
+    const ts = chart.timeScale;
+    if (target?.follow && ts.count && ts.width && ts.lastCenterVisible()) placement.current.target = followingNow(chart, target);
+  }, [chart, rightMargin, placement]);
+
   useLayoutEffect(() => {
     if (!chart) return;
     if (lastData.current?.bars === bars) {
+      lastData.current.liveSession = liveSession;
       if (targetView) placeView(chart, targetView, 0);
       return;
     }
     const previous = lastData.current;
     const series = placement.current.series;
     const scale = view.current?.pane.scale;
+    // More bars of the same series: older pages and the bar in progress move nothing; new bars at the right follow the
+    // rules of keepAnchor (chartView.ts).
+    const anchor = previous?.series === series && previous.bars.length ? anchorView(chart) : null;
+    // The first answer of the session in progress completes the series being opened: its bars are not new ones. A new
+    // session replacing the last one, on a chart left open, brings new bars.
+    const joining = !!anchor && !!liveSession && previous?.liveSession === undefined;
+    // The opening ends with the first arrival that changes the newest bar or adds bars after it, other than that first
+    // answer: from then on a manual price range stays where it is, also when new bars leave it.
+    const before = anchor ? previous!.bars.at(-1)! : undefined;
+    const newest = bars.at(-1);
+    if (before && !joining && (!newest || !sameBar(before, newest))) {
+      placement.current.scale = undefined;
+      framed.current = undefined;
+    }
     // A manual price scale stays manual on another symbol or timeframe, framed relative to the visible prices. A
     // series with no bars keeps the framing pending for the next one that has bars.
     if (previous && previous.series !== series) {
@@ -148,24 +184,47 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
       }
     }
     // The framing carried to a series is placed again as its first bars arrive (a head, then the older days a grouped
-    // timeframe needs), so it does not stay fitted to the first page; a gesture or a change of the scale ends it.
+    // timeframe needs), so it does not stay fitted to the first page; a gesture, a change of the scale or the end of the
+    // opening ends it.
     else if (framed.current?.series === series && scale) {
       pendingPriceView.current = untouchedFraming(scale, framed.current);
       if (!pendingPriceView.current) framed.current = undefined;
     }
-    // More bars of the same series (older pages, a renewed session): the chart stays where it was.
-    const anchor = previous?.series === series && previous.bars.length ? anchorView(chart) : null;
     const keep = !anchor && advanced?.keepOffset && previous && previous.daily !== daily;
     const viewport = keep ? chart.viewport() : null;
-    lastData.current = { bars, daily, series, timeframe };
+    lastData.current = { bars, daily, series, timeframe, liveSession };
+    // New bars leave the price scales waiting for their next fit to the prices (PriceScale.ready). More bars of the
+    // same series leave a manual range as it was, so it stays ready: for gestures, and for a view saved before the
+    // next frame, which would otherwise lose the manual scale.
+    const ready = !!anchor && !!scale && !scale.autoScale && scale.ready;
     chart.setTimes(bars.map(bar => bar.time));
+    if (ready) scale!.ready = true;
     chart.setBarSource(index => bars[index] ?? null);
-    // A saved view is placed again on every arrival, so partial pages keep its zoom and position.
-    if (!targetView || !placeView(chart, targetView, bars.length)) {
-      if (anchor) keepAnchor(chart, anchor);
+    // A saved view is placed again on every arrival, so partial pages keep its zoom and position. New bars at the right
+    // move a following one like any view, and it goes on from there.
+    if (anchor && !joining && targetView?.follow && barsAfter(chart, anchor) > 0) {
+      keepAnchor(chart, anchor);
+      placement.current.target = followingNow(chart, targetView);
+    } else if (!targetView || !placeView(chart, targetView, bars.length)) {
+      if (anchor) keepAnchor(chart, anchor, joining);
       else if (viewport) chart.setViewport(viewport);
       else if (pendingPriceView.current) chart.resetTimeView();
       else chart.resetView();
+    }
+    // The manual price range of the view the panel opened with comes back once there are bars, moved or widened as
+    // little as needed for the newest bar to fit; placed again on the arrivals of the opening, until the user moves the
+    // chart or the scale.
+    const saved = placement.current.scale;
+    if (scale && saved?.series === series && bars.length) {
+      view.current?.pane.setMode(appearance.scale);
+      if (scale.mode === 'percent') {
+        const range = priceWindow(bars, chart);
+        if (range) scale.setBase(range.base);
+      }
+      const last = bars.at(-1)!;
+      scale.restorePriceRange(saved.low, saved.high, { low: last.low, high: last.high });
+      pendingPriceView.current = undefined;
+      framed.current = undefined;
     }
     if (scale && pendingPriceView.current && bars.length) {
       if (scale.autoScale) {
@@ -179,7 +238,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
         pendingPriceView.current = undefined;
       }
     }
-  }, [chart, bars, daily, timeframe, advanced?.keepOffset, placement, targetView]);
+  }, [chart, bars, daily, timeframe, advanced?.keepOffset, placement, targetView, liveSession]);
 
   useEffect(() => {
     if (!chart) return;
@@ -241,10 +300,6 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
     };
     chart.setTimeLanguage({ displayTime, clock24: chartClock24(advanced?.hourFormat) });
   }, [chart, advanced?.timezone, advanced?.hourFormat]);
-
-  useEffect(() => {
-    chart?.setRightMargin(Number(advanced?.rightMargin ?? 3));
-  }, [chart, advanced?.rightMargin]);
 
   useEffect(() => {
     const current = view.current;
@@ -628,7 +683,12 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
   const sharedViewChanged = stored && storedSignature !== lastStored.current && !viewing.current.pending &&
     storedSignature !== JSON.stringify(localWrites.current[settings.timeframe]);
   lastStored.current = storedSignature;
+  // A view saved on an earlier page (opening the chart, F5) opens at the present with the configured margin and its zoom;
+  // the views written on this page keep the space chosen on it.
+  const margin = Number(settings.appearance.advanced?.rightMargin ?? DEFAULT_RIGHT_MARGIN);
+  const fromThisPage = !!stored && storedSignature === JSON.stringify(localWrites.current[settings.timeframe]);
   if (placement.current.series !== seriesId) {
+    const opening = placement.current.series === '';
     const sameInterval = placement.current.series.split('|')[1] === settings.timeframe;
     // Capture the actual viewport before replacing its data, including any fractional pan still on screen.
     const previousView = chart && (sameInterval || viewing.current.pending) ?
@@ -651,9 +711,16 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
     const current = placement.current.target;
     const carried = sameInterval || !chart ? null : carryView(chart, symbol ?? '', settings.timeframe, viewing.current.atHead,
       current && 'carried' in current ? current : null);
-    const target = fromTemplate ?? (sharedViewChanged ? stored : kept) ?? stored ?? carried;
-    placement.current = { series: seriesId, target: target && { ...target, symbol: symbol ?? '' } };
-    if (fromTemplate) queueMicrotask(() => saveView?.({ ...fromTemplate, symbol: symbol ?? '' }));
+    const reopened = stored && !fromThisPage ? openingView(stored, margin) : stored;
+    const target = fromTemplate ?? (sharedViewChanged ? stored : kept) ?? reopened ?? carried;
+    // The price scale comes back only when the panel opens: on a switch, the scale on screen carries over.
+    const scale = opening && !fromTemplate && stored?.scale === 'manual' ? { series: seriesId, low: stored.priceLow!, high: stored.priceHigh! } : undefined;
+    placement.current = { series: seriesId, target: target && { ...target, symbol: symbol ?? '' }, scale };
+    if (fromTemplate) {
+      const view = { ...fromTemplate, symbol: symbol ?? '' };
+      localWrites.current[view.interval] = view;
+      queueMicrotask(() => saveView?.(view));
+    }
   } else if (sharedViewChanged) {
     placement.current.target = { ...stored, symbol: symbol ?? '' };
   }
@@ -734,7 +801,8 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
   useEffect(() => {
     if (noticeId) reportChartNotice(JSON.parse(noticeId) as ChartNotice);
   }, [noticeId]);
-  const studySeries = useChartSeries(chart, activeSettings, bars, dailyBars, symbol ?? 'DEMO', coveredBenchmarks, placement, scaleZoom);
+  const studySeries = useChartSeries(chart, activeSettings, bars, dailyBars, symbol ?? 'DEMO', coveredBenchmarks, placement, scaleZoom,
+    historyPilot ? history.liveSession : undefined);
   viewing.current = { ...viewing.current, symbol: symbol ?? '', timeframe: settings.timeframe, atHead: !historyPilot || history.atHead, saveView };
   useEffect(() => {
     if (!chart) return;
@@ -753,6 +821,13 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
     const offView = chart.on('view', () => {
       // The user's view replaces the saved one at once; it is saved when the gesture has settled.
       placement.current.target = null;
+      placement.current.scale = undefined;
+      clearTimeout(viewing.current.pending);
+      viewing.current.pending = window.setTimeout(commit, 120);
+    });
+    // A change of the price scale is saved the same way, with the view on screen.
+    const offScale = chart.on('scale', () => {
+      placement.current.scale = undefined;
       clearTimeout(viewing.current.pending);
       viewing.current.pending = window.setTimeout(commit, 120);
     });
@@ -773,6 +848,7 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
     });
     return () => {
       offView();
+      offScale();
       offLayout();
       viewWindow.removeEventListener('blur', flush);
       viewWindow.removeEventListener('pagehide', flush);
@@ -917,6 +993,7 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
       placement.current.target = view;
       setUserView(undefined);
       if (chart) restoreView(chart, view);
+      localWrites.current[view.interval] = view;
       saveView?.(view);
     } else templateView.current = view ? { timeframe, view } : null;
     void update(current => ({ ...current, ...template.settings, timeframe }), template.symbol);

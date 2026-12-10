@@ -142,6 +142,35 @@ export class PriceScale {
     this.ready = true
   }
 
+  /** Preços na base e no topo do painel. */
+  priceRange(): { low: number; high: number } {
+    return { low: this.fromValue(this.lo), high: this.fromValue(this.hi) }
+  }
+
+  /**
+   * Faixa manual salva, em preços. Se a barra `fit` não cabe inteira nela, a faixa anda o mínimo necessário com a
+   * mesma amplitude (no valor da escala: preço na linear e no percentual, proporção entre topo e base na log) e só se
+   * amplia quando a barra é maior que a amplitude.
+   */
+  restorePriceRange(low: number, high: number, fit?: { low: number; high: number }): void {
+    let bottom = this.toValue(low)
+    let top = this.toValue(high)
+    if (!(top > bottom) || !Number.isFinite(top - bottom)) return
+    if (fit && Number.isFinite(fit.low) && Number.isFinite(fit.high)) {
+      const a = this.toValue(Math.min(fit.low, fit.high))
+      const b = this.toValue(Math.max(fit.low, fit.high))
+      const span = top - bottom
+      if (b - a > span) [bottom, top] = [a, b]
+      else if (a < bottom) [bottom, top] = [a, a + span]
+      else if (b > top) [bottom, top] = [b - span, b]
+    }
+    this.lo = bottom
+    this.hi = top
+    this.growthStep = 0
+    this.autoScale = false
+    this.ready = true
+  }
+
   setGrowth(on: boolean): void {
     this.growth = on
     if (!on) this.growthStep = 0

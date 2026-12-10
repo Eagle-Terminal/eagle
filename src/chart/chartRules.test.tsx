@@ -14,7 +14,7 @@ import type { ChartViews, SavedChartView } from './chartView.ts';
 import { timeframeStart } from './demoBars.ts';
 import type { Bar } from './demoBars.ts';
 import { configureHistoryCache, historyPilot, historyTimeframesFor } from './historyPilot.ts';
-import { configureLiveSessions } from './liveSession.ts';
+import { configureLiveSessions, refreshLiveSessions } from './liveSession.ts';
 import { isIntraday, timeframeCount } from './timeframes.ts';
 import { chartService, et, settle, shownBars } from '../../test/chartFlow.mjs';
 import { SESSIONS } from '../../test/alpacaMarket.mjs';
@@ -41,20 +41,24 @@ type Control = {
   setSymbol: (symbol: string) => void;
   setTimeframe: (timeframe: Timeframe) => void;
   setSession: (session: 'Regular' | 'Extended') => void;
+  setAdvanced: (patch: Record<string, number | string | boolean>) => void;
 };
-function panel(symbol: string, timeframe: Timeframe, { views = {}, session = 'Regular', indicators = DEFAULT_CHART.indicators }:
-  { views?: ChartViews; session?: 'Regular' | 'Extended'; indicators?: ChartSettings['indicators'] } = {}) {
+function panel(symbol: string, timeframe: Timeframe, { views = {}, session = 'Regular', indicators = DEFAULT_CHART.indicators, advanced = {}, scale = 'linear' }:
+  { views?: ChartViews; session?: 'Regular' | 'Extended'; indicators?: ChartSettings['indicators'];
+    advanced?: Record<string, number | string | boolean>; scale?: ChartSettings['appearance']['scale'] } = {}) {
   const control = { views } as Control;
   function Panel() {
     const [current, setSymbol] = useState(symbol);
     const [settings, setSettings] = useState<ChartSettings>({ ...DEFAULT_CHART, timeframe, indicators,
-      appearance: { ...DEFAULT_CHART.appearance, advanced: { ...DEFAULT_CHART.appearance.advanced, session } } });
+      appearance: { ...DEFAULT_CHART.appearance, scale, advanced: { ...DEFAULT_CHART.appearance.advanced, session, ...advanced } } });
     const [views, setViews] = useState<ChartViews>(control.views);
     control.views = views;
     control.setSymbol = setSymbol;
     control.setTimeframe = value => setSettings(item => ({ ...item, timeframe: value }));
     control.setSession = value => setSettings(item => ({ ...item, appearance: { ...item.appearance,
       advanced: { ...item.appearance.advanced, session: value } } }));
+    control.setAdvanced = patch => setSettings(item => ({ ...item, appearance: { ...item.appearance,
+      advanced: { ...item.appearance.advanced, ...patch } } }));
     return <ChartPanel symbol={current} header={() => null} settings={settings} library={DEFAULT_CHART_LIBRARY}
       update={async patch => { setSettings(patch); return true; }} updateLibrary={() => {}} panelId="rules" syncGroup={new ChartSyncGroup()}
       views={views} saveView={(view: SavedChartView) => setViews(item => ({ ...item, [view.interval]: view }))} />;
@@ -180,8 +184,9 @@ describe('the 20 timeframes of the Eagle', () => {
       assert.equal(first.at(-1)!.time, [...expected.keys()].at(-1), `${timeframe}: the newest bar is the current one`);
       const limited = /History starts/.test(notice());
       if (!isIntraday(timeframe)) assert.ok(first.length >= 300 || limited, `${timeframe}: 300 bars, or the start of the history`);
-      // A new panel follows the newest bar with the Eagle's default space after it.
-      assert.equal(chart.timeScale.rightOffset, chart.timeScale.options.rightOffset, `${timeframe}: the default space on the right`);
+      // A new panel follows the newest bar with the Eagle's default space after it: 10 bars.
+      assert.equal(chart.timeScale.options.rightOffset, 10);
+      assert.equal(chart.timeScale.rightOffset, 10, `${timeframe}: the default space on the right`);
 
       // Zoom and space on the right, saved and restored by a new panel.
       await wheel(chart, { deltaY: -240 });
@@ -233,12 +238,20 @@ describe('the 20 timeframes of the Eagle', () => {
       await gestureSaved();
       const detached = again.control.views[timeframe]!;
       assert.equal(detached.follow, false, `${timeframe}: a view of older bars is saved by its dates`);
+      assert.equal(detached.scale, 'manual', `${timeframe}: with the manual price scale`);
       await again.view.unmount();
+      // A new page (F5): the present, with the configured space and the saved zoom, and the manual scale back.
+      configureHistoryCache({ reset: true });
       const third = await open(service, 'ZTS', timeframe, { views: again.control.views });
       const placed = third.control.chart!;
-      const anchor = placed.indexAtTime(detached.anchorTime!);
-      assert.ok(Math.abs(placed.timeScale.indexToX(anchor) / placed.timeScale.width - detached.anchorPosition!) < 0.01,
-        `${timeframe}: the saved date at the same position`);
+      const ts = placed.timeScale;
+      assert.equal(shownBars(placed).at(-1)!.time, [...expected.keys()].at(-1), `${timeframe}: F5 goes to the newest bar`);
+      assert.ok(Math.abs(ts.rightOffset - ts.options.rightOffset) < 1e-9, `${timeframe}: with the configured space`);
+      assert.ok(Math.abs(ts.width / ts.spacing - detached.bars) < 0.05, `${timeframe}: and the saved zoom`);
+      assert.equal(placed.panes[0].scale.autoScale, false, `${timeframe}: the price scale stays manual`);
+      const [low, high] = axis(placed);
+      const newest = shownBars(placed).at(-1)!;
+      assert.ok(newest.low! >= low - 1e-9 && newest.high! <= high + 1e-9, `${timeframe}: the newest bar fits`);
       service.close();
     });
   }
@@ -270,6 +283,12 @@ const visibleLowHigh = (chart: Chart) => {
   return [Math.min(...bars.map(bar => bar.low!)), Math.max(...bars.map(bar => bar.high!))];
 };
 const axis = (chart: Chart) => [chart.panes[0].scale.yToPrice(chart.panes[0].height), chart.panes[0].scale.yToPrice(0)];
+/** Bar slots across the plot (the zoom) and a view placed as a gesture would leave it. */
+const slotsOf = (chart: Chart) => chart.timeScale.width / chart.timeScale.spacing;
+const placeAt = (chart: Chart, space: number, slots: number) => act(async () => {
+  chart.setViewport({ spacing: chart.timeScale.width / slots, rightOffset: space });
+  chart.emitView();
+});
 
 describe('switching the ticker and the timeframe', () => {
   it('shows only the bars of the ticker on screen, keeps the manual scale manual and frames it on the new prices', async () => {
@@ -280,6 +299,9 @@ describe('switching the ticker and the timeframe', () => {
     const chart = control.chart!;
     await axisDrag(chart, 80);
     assert.equal(chart.panes[0].scale.autoScale, false);
+    // A zoom of 150 bar slots and a space of 20 bars chosen by hand: both stay on every switch in the tab.
+    await placeAt(chart, 20, 150);
+    await gestureSaved();
     // Tickers with other price levels, movement and volume; BRK-A is read under its Alpaca symbol BRK.A.
     for (const [ticker, history] of [['AAPL', 'AAPL'], ['BRK-A', 'BRK.A'], ['CMCSA', 'CMCSA'], ['ZTS', 'ZTS']]) {
       service.state.headDelayMs = 80;
@@ -297,6 +319,8 @@ describe('switching the ticker and the timeframe', () => {
       const expected = reference(service, history, '1W');
       const shown = shownBars(chart);
       assertShowsReference(shown, expected, ticker);
+      assert.ok(Math.abs(slotsOf(chart) - 150) < 0.02 && Math.abs(chart.timeScale.rightOffset - 20) < 0.01,
+        `${ticker}: the same zoom and space (${slotsOf(chart)} slots, ${chart.timeScale.rightOffset} after the newest bar)`);
       assert.ok(shown.length >= 300 || /History starts/.test(notice()), `${ticker}: 300 weeks or the start of the history`);
       assert.equal(chart.panes[0].scale.autoScale, false, `${ticker}: the scale stays manual`);
       const [low, high] = visibleLowHigh(chart);
@@ -366,6 +390,328 @@ describe('switching the ticker and the timeframe', () => {
   });
 });
 
+// --- The space after the newest bar, the opening and the session in progress (decision of 10/12/2026). ---
+
+/** New minutes on the provider, the service's minute routine and the page's minute refresh that bring them to the chart. */
+const advance = async (service: Service, minutes: number) => {
+  service.clock.t += minutes * 60_000;
+  await service.pilot.refreshLive();
+  await act(async () => { await refreshLiveSessions(); });
+  await settle(service);
+};
+const xOf = (chart: Chart, time: number) => chart.timeScale.indexToX(chart.indexAtTime(time));
+const newestTime = (chart: Chart) => chart.times.at(-1)!;
+const near = (a: number, b: number, tolerance = 1e-6) => Math.abs(a - b) <= tolerance * Math.max(1, Math.abs(b));
+
+describe('new bars of the session in progress', () => {
+  it('a space of 20 is taken up by the new bars down to the margin of 10, then the chart moves', async () => {
+    const service = chartService({ at: et('2026-12-08', '12:02') });
+    const { control } = await open(service, 'ZTS', '5m');
+    const chart = control.chart!;
+    await placeAt(chart, 20, 120);
+    await gestureSaved();
+    const first = newestTime(chart);
+    const x = xOf(chart, first);
+    const spacing = chart.timeScale.spacing;
+    for (let added = 1; added <= 13; added++) {
+      const count = chart.times.length;
+      await advance(service, 5);
+      assert.equal(chart.times.length, count + 1, `bar ${added} arrived`);
+      assert.ok(near(chart.timeScale.rightOffset, Math.max(10, 20 - added)), `after ${added}: a space of ${chart.timeScale.rightOffset}`);
+      assert.equal(chart.timeScale.spacing, spacing, 'the zoom stays');
+      assert.ok(near(xOf(chart, first), x - Math.max(0, added - 10) * spacing), `after ${added}: the bars ${added <= 10 ? 'stay' : 'move'}`);
+    }
+    assertShowsReference(shownBars(chart), reference(service, 'ZTS', '5m'), '5m with the new bars');
+    service.close();
+  });
+
+  it('a space of 12 with three new bars at once ends at 10, the third one moving the chart', async () => {
+    const service = chartService({ at: et('2026-12-08', '12:02') });
+    const { control } = await open(service, 'ZTS', '5m');
+    const chart = control.chart!;
+    await placeAt(chart, 12, 120);
+    await gestureSaved();
+    const first = newestTime(chart);
+    const [x, count, spacing] = [xOf(chart, first), chart.times.length, chart.timeScale.spacing];
+    await advance(service, 15);
+    assert.equal(chart.times.length, count + 3);
+    assert.ok(near(chart.timeScale.rightOffset, 10));
+    assert.ok(near(xOf(chart, first), x - spacing), 'one bar of movement');
+    service.close();
+  });
+
+  for (const space of [10, 7, 1]) {
+    it(`a space of ${space}, not above the margin, stays as new bars arrive and the chart moves${space === 10 ? ' (a view not touched since it opened)' : ''}`, async () => {
+      const service = chartService({ at: et('2026-12-08', '12:02') });
+      const { control } = await open(service, 'ZTS', '5m');
+      const chart = control.chart!;
+      if (space !== 10) {
+        await placeAt(chart, space, 120);
+        await gestureSaved();
+      }
+      const first = newestTime(chart);
+      const [x, spacing] = [xOf(chart, first), chart.timeScale.spacing];
+      await advance(service, 5);
+      assert.ok(near(chart.timeScale.rightOffset, space));
+      assert.ok(near(xOf(chart, first), x - spacing));
+      await advance(service, 10);
+      assert.ok(near(chart.timeScale.rightOffset, space));
+      assert.ok(near(xOf(chart, first), x - 3 * spacing));
+      service.close();
+    });
+  }
+
+  it('with the newest bar off screen, new bars move nothing', async () => {
+    const service = chartService({ at: et('2026-12-08', '12:02') });
+    const { control } = await open(service, 'ZTS', '5m');
+    const chart = control.chart!;
+    await placeAt(chart, -60, 120);
+    await gestureSaved();
+    assert.equal(chart.timeScale.lastCenterVisible(), false);
+    const before = { view: viewOf(chart), x: [100, 500, 900].map(x => timeAtX(chart, x)), count: chart.times.length };
+    await advance(service, 15);
+    assert.equal(chart.times.length, before.count + 3);
+    assert.deepEqual([100, 500, 900].map(x => timeAtX(chart, x)), before.x, 'the same bars under the same pixels');
+    assert.equal(chart.timeScale.spacing, before.view.spacing);
+    service.close();
+  });
+
+  it('an update of the bar in progress moves nothing', async () => {
+    const service = chartService({ at: et('2026-12-08', '12:02') });
+    const { control } = await open(service, 'ZTS', '5m');
+    const chart = control.chart!;
+    await placeAt(chart, 20, 120);
+    await gestureSaved();
+    const before = { view: viewOf(chart), last: shownBars(chart).at(-1)!, count: chart.times.length };
+    await advance(service, 2); // 11:47 and 11:48 join the bar of 11:45
+    const last = shownBars(chart).at(-1)!;
+    assert.equal(chart.times.length, before.count);
+    assert.equal(last.time, before.last.time);
+    assert.ok(last.volume! > before.last.volume!, 'the bar in progress grew');
+    assert.deepEqual(viewOf(chart), before.view);
+    service.close();
+  });
+
+  it('a view still being placed after a ticker switch follows the same rule', async () => {
+    const service = chartService({ at: et('2026-12-08', '12:02') });
+    const { control } = await open(service, 'ZTS', '5m');
+    const chart = control.chart!;
+    await placeAt(chart, 20, 120);
+    await gestureSaved();
+    await act(async () => control.setSymbol('AAPL'));
+    await settle(service);
+    assert.ok(near(chart.timeScale.rightOffset, 20) && near(slotsOf(chart), 120, 1e-4),
+      `the zoom and the space carried over (${slotsOf(chart)} slots, ${chart.timeScale.rightOffset} after the newest bar)`);
+    const first = newestTime(chart);
+    const x = xOf(chart, first);
+    await advance(service, 5);
+    assert.ok(near(chart.timeScale.rightOffset, 19));
+    assert.ok(near(xOf(chart, first), x));
+    service.close();
+  });
+});
+
+describe('opening the chart again (F5)', () => {
+  /** The same panel on a new page: empty browser caches, the saved views from the workspace. */
+  async function reload(service: Service, current: { view: { unmount: () => Promise<void> } }, views: ChartViews, options?: Parameters<typeof panel>[2]) {
+    await current.view.unmount();
+    configureHistoryCache({ reset: true });
+    configureLiveSessions({ reset: true });
+    return open(service, 'ZTS', '1D', { ...options, views });
+  }
+
+  it('from an older stretch: the present, with the configured margin and the saved zoom', async () => {
+    const service = chartService();
+    const first = await open(service, 'ZTS', '1D');
+    const chart = first.control.chart!;
+    await placeAt(chart, -150, 200);
+    await settle(service);
+    await gestureSaved();
+    assert.equal(first.control.views['1D']!.follow, false, 'saved as an older stretch');
+    const again = await reload(service, first, first.control.views);
+    const placed = again.control.chart!;
+    assert.equal(newestTime(placed), [...reference(service, 'ZTS', '1D').keys()].at(-1), 'the newest bar, today\'s provisional one');
+    assert.ok(near(placed.timeScale.rightOffset, 10), 'the configured margin');
+    assert.ok(near(slotsOf(placed), 200, 1e-3), 'the saved zoom');
+    assertShowsReference(shownBars(placed), reference(service, 'ZTS', '1D'), 'F5');
+    service.close();
+  });
+
+  it('keeps the zoom and sets the configured margin over a space chosen by hand', async () => {
+    const service = chartService();
+    const first = await open(service, 'ZTS', '1D');
+    await placeAt(first.control.chart!, 25, 80);
+    await gestureSaved();
+    const saved = first.control.views['1D']!;
+    assert.deepEqual([saved.follow, saved.bars, saved.offset], [true, 55, 25]);
+    const placed = (await reload(service, first, first.control.views)).control.chart!;
+    assert.ok(near(placed.timeScale.rightOffset, 10));
+    assert.ok(near(slotsOf(placed), 80, 1e-3));
+    service.close();
+  });
+
+  it('an automatic price scale comes back automatic', async () => {
+    const service = chartService();
+    const first = await open(service, 'ZTS', '1D');
+    const chart = first.control.chart!;
+    await axisDrag(chart, 60);
+    await gestureSaved();
+    assert.equal(first.control.views['1D']!.scale, 'manual', 'a drag of the axis is saved');
+    // A double click on the axis: automatic again, and saved so.
+    await act(async () => { chart.el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: chart.plotLeft + chart.plotWidth + 10, clientY: 150 })); });
+    await gestureSaved();
+    assert.equal(first.control.views['1D']!.scale, 'auto');
+    const placed = (await reload(service, first, first.control.views)).control.chart!;
+    assert.equal(placed.panes[0].scale.autoScale, true);
+    service.close();
+  });
+
+  it('a manual price scale comes back with its range, moved or widened as little as needed for the newest bar to fit', async () => {
+    const service = chartService();
+    let current = await open(service, 'ZTS', '1D');
+    await wheel(current.control.chart!, { deltaY: -240 });
+    await gestureSaved();
+    const view = current.control.views['1D']!;
+    const bar = shownBars(current.control.chart!).at(-1)!;
+    const [low, high] = [bar.low!, bar.high!];
+    const size = high - low;
+    const cases: [string, ChartSettings['appearance']['scale'], number, number, number, number][] = [
+      ['the newest bar fits: the saved range', 'linear', low - 5, high + 5, low - 5, high + 5],
+      ['the range above the bar: moved down with the same amplitude', 'linear', high + 10, high + 10 + 3 * size, low, low + 3 * size],
+      ['the range below the bar: moved up', 'linear', low - 20 - 3 * size, low - 20, high - 3 * size, high],
+      ['the bar larger than the amplitude: widened to the bar', 'linear', low + size / 4, low + size / 2, low, high],
+      ['log: moved with the same ratio between top and bottom', 'log', high * 1.1, high * 1.1 * 1.5, low, low * 1.5],
+    ];
+    for (const [label, scale, priceLow, priceHigh, bottom, top] of cases) {
+      current = await reload(service, current, { '1D': { ...view, scale: 'manual', priceLow, priceHigh } }, { scale });
+      const chart = current.control.chart!;
+      assert.equal(chart.panes[0].scale.autoScale, false, `${label}: manual`);
+      const [shownLow, shownHigh] = axis(chart);
+      assert.ok(near(shownLow, bottom) && near(shownHigh, top), `${label}: ${shownLow}–${shownHigh}, expected ${bottom}–${top}`);
+      const newest = shownBars(chart).at(-1)!;
+      assert.ok(near(newest.low!, low) && near(newest.high!, high), `${label}: the same newest bar`);
+    }
+    service.close();
+  });
+});
+
+describe('a manual price scale during the session', () => {
+  it('is fitted to the newest bar while the chart opens, then stays fixed as bars leave it, and a new drag works', async () => {
+    const service = chartService({ at: et('2026-12-08', '12:02') });
+    const first = await open(service, 'ZTS', '5m');
+    await axisDrag(first.control.chart!, 60);
+    await gestureSaved();
+    const view = first.control.views['5m']!;
+    assert.equal(view.scale, 'manual');
+    const stored = shownBars(first.control.chart!).at(-1)!;
+    // F5 with a narrow saved range just under the newest bar: the opening moves it up until that bar fits whole.
+    await first.view.unmount();
+    configureHistoryCache({ reset: true });
+    configureLiveSessions({ reset: true });
+    const width = stored.high! - stored.low!;
+    const saved = { ...view, priceLow: stored.low! - 2 * width, priceHigh: stored.low! - width };
+    const { control } = await open(service, 'ZTS', '5m', { views: { '5m': saved } });
+    const chart = control.chart!;
+    const newest = shownBars(chart).at(-1)!;
+    assert.equal(newest.time, stored.time, 'the opening joined the session in progress: the same newest bar');
+    let [low, high] = axis(chart);
+    assert.equal(chart.panes[0].scale.autoScale, false, 'manual');
+    assert.ok(newest.low! >= low - 1e-9 && newest.high! <= high + 1e-9, `the newest bar fits: ${newest.low}–${newest.high} in ${low}–${high}`);
+    assert.ok(near(high - low, width), 'with the saved amplitude');
+    const range = axis(chart);
+    // Once open, the range stays as it is, while the bar in progress grows and while new bars arrive outside it.
+    let outside = 0;
+    for (let step = 0; step < 24 && outside < 2; step++) {
+      await advance(service, step % 2 ? 4 : 1);
+      const last = shownBars(chart).at(-1)!;
+      if (last.low! < range[0] || last.high! > range[1]) outside++;
+      assert.deepEqual(axis(chart), range, `after ${step + 1} steps (${new Date(last.time * 1000).toISOString()}): the range did not move`);
+      assert.equal(chart.panes[0].scale.autoScale, false);
+    }
+    assert.ok(outside >= 2, 'bars arrived outside the range');
+    // A drag of the axis still works.
+    await axisDrag(chart, 60);
+    [low, high] = axis(chart);
+    assert.ok(!near(low, range[0]) || !near(high, range[1]), 'the drag changed the range');
+    assert.equal(chart.panes[0].scale.autoScale, false);
+    await gestureSaved();
+    const dragged = axis(chart);
+    await advance(service, 5);
+    assert.deepEqual(axis(chart), dragged, 'and the new range stays too');
+    assert.equal(control.views['5m']!.scale, 'manual');
+    assert.ok(near(control.views['5m']!.priceLow!, dragged[0]) && near(control.views['5m']!.priceHigh!, dragged[1]), 'saved');
+    service.close();
+  });
+
+  it('is saved as manual when bars arrive just before the save, before the next frame', async () => {
+    const service = chartService({ at: et('2026-12-08', '12:02') });
+    const { control } = await open(service, 'ZTS', '5m');
+    const chart = control.chart!;
+    await axisDrag(chart, 60);
+    await gestureSaved();
+    const range = axis(chart);
+    assert.equal(control.views['5m']!.scale, 'manual');
+    // A scroll, a new bar of the session and the save at once (the window loses focus): no frame in between.
+    await wheel(chart, { deltaY: -chart.timeScale.width * 0.05, shiftKey: true });
+    const count = chart.times.length;
+    service.clock.t += 5 * 60_000;
+    await service.pilot.refreshLive();
+    const page = chart.el.ownerDocument.defaultView!;
+    await act(async () => { await refreshLiveSessions(); page.dispatchEvent(new page.Event('blur')); });
+    assert.equal(chart.times.length, count + 1, 'a new bar arrived');
+    const saved = control.views['5m']!;
+    assert.equal(saved.scale, 'manual', 'saved with the manual scale');
+    assert.ok(near(saved.priceLow!, range[0]) && near(saved.priceHigh!, range[1]), 'and its range');
+    await settle(service);
+    assert.deepEqual(axis(chart), range);
+    service.close();
+  });
+
+  it('carried to another ticker, it is framed on the new prices while they load, then stays fixed too', async () => {
+    const service = chartService({ at: et('2026-12-08', '12:02') });
+    const { control } = await open(service, 'ZTS', '5m');
+    const chart = control.chart!;
+    await axisDrag(chart, 60);
+    await gestureSaved();
+    await act(async () => control.setSymbol('AAPL'));
+    await settle(service);
+    const range = axis(chart);
+    const newest = shownBars(chart).at(-1)!;
+    assert.equal(chart.panes[0].scale.autoScale, false, 'still manual');
+    assert.ok(range[0] < newest.close! && newest.close! < range[1], `framed on the prices of AAPL: ${range[0]}–${range[1]}`);
+    for (let step = 0; step < 6; step++) {
+      await advance(service, step % 2 ? 4 : 1);
+      assert.deepEqual(axis(chart), range, `after ${step + 1} steps: the range did not move`);
+    }
+    service.close();
+  });
+});
+
+describe('the right margin setting', () => {
+  it('changing it from 3 to 10 sets the space to 10 whatever it was on screen; with the newest bar off screen nothing moves', async () => {
+    const service = chartService();
+    const { control } = await open(service, 'ZTS', '1D', { advanced: { rightMargin: 3 } });
+    const chart = control.chart!;
+    assert.equal(chart.timeScale.rightOffset, 3, 'a new chart with a margin of 3');
+    for (const space of [3, 20, 7, 0, 1.5]) {
+      await act(async () => control.setAdvanced({ rightMargin: 3 }));
+      await placeAt(chart, space, 150);
+      await gestureSaved();
+      await act(async () => control.setAdvanced({ rightMargin: 10 }));
+      assert.ok(near(chart.timeScale.rightOffset, 10), `from a space of ${space}: ${chart.timeScale.rightOffset}`);
+      assert.ok(near(slotsOf(chart), 150, 1e-4), 'the zoom stays');
+    }
+    await act(async () => control.setAdvanced({ rightMargin: 3 }));
+    await placeAt(chart, -40, 150);
+    await gestureSaved();
+    const before = [100, 500, 900].map(x => timeAtX(chart, x));
+    await act(async () => control.setAdvanced({ rightMargin: 10 }));
+    assert.deepEqual([100, 500, 900].map(x => timeAtX(chart, x)), before);
+    assert.equal(chart.timeScale.options.rightOffset, 10);
+    service.close();
+  });
+});
+
 describe('periods, sessions and the bar in progress', () => {
   it('replaces the provisional daily bar with the official one once, in W and M, without counting its volume twice', async () => {
     const service = chartService();
@@ -396,7 +742,8 @@ describe('periods, sessions and the bar in progress', () => {
   for (const timeframe of ['4h', '6h', '8h', '12h'] as Timeframe[]) {
     it(`${timeframe}: cuts Regular and Extended bars at the session limits, across daylight saving time and an early close`, async () => {
       const service = chartService();
-      // A view of 26 October to 30 November: the change of daylight saving time (1 November) and the early close (27th).
+      // A saved view of 120 bar slots, opened at the present (F5): the bars it loads reach back past the change of
+      // daylight saving time (1 November) and include the early close (27th).
       const anchorTime = Date.parse('2026-11-13T09:30:00Z') / 1000;
       const view: SavedChartView = { symbol: 'ZTS', interval: timeframe, follow: false, bars: 120, offset: 0,
         from: Date.parse('2026-10-26T04:00:00Z') / 1000, to: Date.parse('2026-11-30T16:00:00Z') / 1000, anchorTime, anchorPosition: 0.5 };

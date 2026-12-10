@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { TimeScale } from './engine/core/timeScale.ts';
 import { PriceScale } from './engine/core/priceScale.ts';
 import type { Chart } from './engine/index.ts';
-import { anchorView, captureView, carryView, indicatorWarmup, keepAnchor, leaveFraming, placeFraming, placeView, restoreView, untouchedFraming, validChartView, validChartViews, viewNeed } from './chartView.ts';
+import { anchorView, barsAfter, captureView, carryView, indicatorWarmup, keepAnchor, leaveFraming, openingView, placeFraming, placeView, restoreView, untouchedFraming, validChartView, validChartViews, viewNeed } from './chartView.ts';
 import { defaultKma, defaultRs } from './studySettings.ts';
 import type { Indicator } from './chartSettings.ts';
 
@@ -86,30 +86,98 @@ describe('chart view', () => {
     assert.deepEqual([captureView(later, 'SPY', '1D', true)!.from, captureView(later, 'SPY', '1D', true)!.to], [day(100), day(299)]);
   });
 
-  it('keeps a visible last candle detached at the same horizontal position after a ticker switch or a new session', () => {
+  it('saves a visible newest candle with any space after it as following, and keeps zoom and space on another ticker', () => {
     const chart = chartWith(800);
     chart.setViewport({ spacing: 10, rightOffset: 49.5 });
     const view = captureView(chart, 'SPY', '1D', true)!;
-    assert.ok(chart.timeScale.lastBarVisible());
-    assert.equal(view.follow, false);
-    assert.equal(view.to, day(799));
-    assert.equal(chart.timeScale.indexToX(799), 500);
+    assert.ok(chart.timeScale.lastCenterVisible());
+    assert.deepEqual([view.follow, view.bars, view.offset, view.to], [true, 50.5, 49.5, day(799)]);
 
-    const later = chartWith(801, 0, 1400);
-    restoreView(later, { ...view, symbol: 'QQQ' });
-    assert.equal(later.timeScale.indexToX(799), 700);
-    assert.equal(later.timeScale.spacing, 14);
-    assert.equal(captureView(later, 'QQQ', '1D', true)?.follow, false);
+    const other = chartWith(640, 0, 1000);
+    restoreView(other, { ...view, symbol: 'QQQ' });
+    assert.equal(other.timeScale.spacing, 10, 'the same zoom');
+    assert.equal(other.timeScale.rightOffset, 49.5, 'the same space after the newest bar');
   });
 
-  it('keeps the fixed candle position when an already visible newest candle gets a successor', () => {
+  it('counts the newest candle as visible while its centre is inside the plot', () => {
     const chart = chartWith(800);
-    chart.setViewport({ spacing: 10, rightOffset: 49.5 });
+    chart.setViewport({ spacing: 10, rightOffset: -0.5 });
+    assert.equal(chart.timeScale.indexToX(799), 1000);
+    assert.ok(chart.timeScale.lastCenterVisible(), 'centre on the right edge');
+    chart.setViewport({ spacing: 10, rightOffset: -0.6 });
+    assert.equal(chart.timeScale.lastCenterVisible(), false, 'centre past the right edge');
+    assert.equal(captureView(chart, 'SPY', '1D', true)!.follow, false);
+  });
+
+  it('new bars at the right take up the space beyond the margin, then move the chart; a smaller space stays', () => {
+    const arrive = (space: number, added: number, margin = 10) => {
+      const chart = chartWith(800);
+      chart.timeScale.setRightMargin(margin);
+      chart.setViewport({ spacing: 10, rightOffset: space });
+      const anchor = anchorView(chart)!;
+      const x = chart.timeScale.indexToX(799);
+      chart.setTimes(Array.from({ length: 800 + added }, (_, i) => day(i)));
+      assert.equal(barsAfter(chart, anchor), added);
+      keepAnchor(chart, anchor);
+      return { space: chart.timeScale.rightOffset, moved: chart.timeScale.indexToX(799) - x };
+    };
+    assert.deepEqual(arrive(20, 1), { space: 19, moved: 0 }, '20 → 19: the bars stay');
+    assert.deepEqual(arrive(11, 1), { space: 10, moved: 0 });
+    assert.deepEqual(arrive(10, 1), { space: 10, moved: -10 }, 'at the margin the chart moves one bar');
+    assert.deepEqual(arrive(12, 3), { space: 10, moved: -10 }, '12 with 3 new bars: two take up the space, one moves the chart');
+    assert.deepEqual(arrive(7, 1), { space: 7, moved: -10 }, 'a smaller space stays');
+    assert.deepEqual(arrive(1, 2), { space: 1, moved: -20 });
+  });
+
+  it('new bars at the right with the newest candle off screen move nothing, nor do a bar in progress or older bars', () => {
+    const chart = chartWith(800);
+    chart.setViewport({ spacing: 10, rightOffset: -30 });
+    assert.equal(chart.timeScale.lastCenterVisible(), false);
     const anchor = anchorView(chart)!;
-    assert.equal(anchor.follow, false);
-    chart.setTimes(Array.from({ length: 801 }, (_, i) => day(i)));
+    const x = chart.timeScale.indexToX(700);
+    chart.setTimes(Array.from({ length: 803 }, (_, i) => day(i)));
     keepAnchor(chart, anchor);
-    assert.equal(chart.timeScale.indexToX(799), 500);
+    assert.equal(chart.timeScale.indexToX(700), x);
+
+    const live = chartWith(800);
+    live.setViewport({ spacing: 10, rightOffset: 20 });
+    const same = anchorView(live)!;
+    live.setTimes(Array.from({ length: 900 }, (_, i) => day(i - 100))); // older bars before, the same newest one
+    assert.equal(barsAfter(live, same), 0);
+    keepAnchor(live, same);
+    assert.deepEqual([live.timeScale.rightOffset, live.timeScale.spacing], [20, 10]);
+  });
+
+  it('sets the space to the new margin when the newest candle is on screen, and moves nothing when it is not', () => {
+    const chart = chartWith(800);
+    chart.timeScale.setRightMargin(3);
+    for (const space of [3, 20, 7, 0]) {
+      chart.timeScale.setRightMargin(3);
+      chart.setViewport({ spacing: 10, rightOffset: space });
+      chart.timeScale.setRightMargin(10);
+      assert.equal(chart.timeScale.rightOffset, 10, `from ${space}`);
+      assert.equal(chart.timeScale.spacing, 10, 'the zoom stays');
+    }
+    chart.setViewport({ spacing: 10, rightOffset: -50 });
+    chart.timeScale.setRightMargin(3);
+    assert.equal(chart.timeScale.rightOffset, -50);
+    assert.equal(chart.timeScale.options.rightOffset, 3);
+  });
+
+  it('opens a saved view at the present with the configured margin and the saved zoom', () => {
+    const chart = chartWith(800);
+    chart.showRange(100, 299); // an older stretch, 200 bars across the plot
+    const older = captureView(chart, 'SPY', '1D', true)!;
+    assert.equal(older.follow, false);
+    const opened = openingView(older, 10);
+    assert.deepEqual([opened.follow, opened.bars, opened.offset, opened.anchorTime], [true, 190, 10, undefined]);
+    const later = chartWith(801, 0, 600);
+    restoreView(later, opened);
+    assert.equal(later.timeScale.spacing, 3, 'the same 200 bar slots across the plot');
+    assert.equal(later.timeScale.rightOffset, 10);
+    chart.showLatest(80, 20);
+    const wide = openingView(captureView(chart, 'SPY', '1D', true)!, 10);
+    assert.deepEqual([wide.bars, wide.offset], [90, 10], 'a space of 20 comes back as the margin, with the same zoom');
   });
 
   it('keeps the saved scale while the first visible date is still loading', () => {
@@ -163,6 +231,29 @@ describe('chart view', () => {
     assert.equal(validChartView({ ...view, bars: 0 }), false);
     assert.equal(validChartView({ ...view, to: day(-1) }), false);
     assert.equal(validChartView({ ...view, interval: '7x' as '1D' }), false);
+    assert.ok(validChartView({ ...view, scale: 'auto' }) && validChartView({ ...view, scale: 'manual', priceLow: 90, priceHigh: 120 }));
+    assert.equal(validChartView({ ...view, scale: 'manual' }), false, 'a manual scale has its prices');
+    assert.equal(validChartView({ ...view, scale: 'manual', priceLow: 120, priceHigh: 90 }), false);
+    assert.equal(validChartView({ ...view, scale: 'auto', priceLow: 90, priceHigh: 120 }), false);
+    assert.ok(validChartView({ ...view, offset: 400 }), 'a wide space after the newest bar');
+  });
+
+  it('brings a saved manual price range back, moved or widened as little as needed for the newest bar to fit', () => {
+    const placed = (mode: 'linear' | 'log', low: number, high: number) => {
+      const scale = new PriceScale();
+      scale.setMode(mode);
+      scale.setHeight(400);
+      scale.restorePriceRange(100, 120, { low, high });
+      return [scale.autoScale, ...Object.values(scale.priceRange()).map(value => +value.toFixed(6))];
+    };
+    assert.deepEqual(placed('linear', 105, 110), [false, 100, 120], 'it fits: the saved range');
+    assert.deepEqual(placed('linear', 118, 126), [false, 106, 126], 'above: moved up with the same 20');
+    assert.deepEqual(placed('linear', 92, 99), [false, 92, 112], 'below: moved down');
+    assert.deepEqual(placed('linear', 95, 130), [false, 95, 130], 'larger than 20: widened to the bar');
+    // Log: the same top/bottom ratio (1.2).
+    assert.deepEqual(placed('log', 110, 132), [false, 110, 132]);
+    assert.deepEqual(placed('log', 90, 99), [false, 90, 108]);
+    assert.deepEqual(placed('log', 80, 120), [false, 80, 120], 'a ratio of 1.5 widens it');
   });
 });
 
@@ -173,7 +264,7 @@ describe('chart view across timeframes', () => {
   it('keeps the visible bars and the space after the last one on another timeframe without a saved view', () => {
     const daily = chartWith(800);
     daily.showLatest(120, 80); // The newest bar moved away from the price axis: 40% of the width is empty.
-    assert.equal(captureView(daily, 'ZTS', '1D', true)!.follow, false, 'a wide gap is saved as dates, not as following');
+    assert.equal(captureView(daily, 'ZTS', '1D', true)!.follow, true, 'the newest bar on screen: following, with its space');
     const carried = carryView(daily, 'ZTS', '1W', true)!;
     assert.deepEqual([carried.follow, carried.interval, Math.round(carried.bars), Math.round(carried.offset)], [true, '1W', 120, 80]);
 

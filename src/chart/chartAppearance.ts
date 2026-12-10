@@ -7,6 +7,8 @@ const number = (key: string, label: string, initial: number, min: number, max: n
   ({ key, label, initial, min, max, step: 1, type: 'number' });
 const lineStyles = ['solid', 'dashed', 'dotted'] as const;
 export const DEFAULT_CHART_TIMEZONE = 'America/New_York';
+/** Empty bars after the newest one (Settings › Chart › Margins and navigation › Right margin). */
+export const DEFAULT_RIGHT_MARGIN = 10;
 const timezoneOptions = [
   'Local', DEFAULT_CHART_TIMEZONE, 'America/Chicago', 'America/Denver', 'America/Los_Angeles', 'America/Toronto',
   'America/Sao_Paulo', 'Europe/Lisbon', 'Europe/London', 'Europe/Berlin', 'Europe/Paris', 'Europe/Zurich', 'Europe/Moscow',
@@ -76,7 +78,7 @@ export const CHART_APPEARANCE_GROUPS = [
   ]},
   { title: 'Margins and navigation', tab: 'Chart', fields: [
     number('topMargin', 'Top margin (%)', 14, 0, 40), number('bottomMargin', 'Bottom margin (%)', 10, 0, 40),
-    number('rightMargin', 'Right margin (bars)', 3, 0, 100), flag('keepOffset', 'Keep candle offset on symbol change', false),
+    number('rightMargin', 'Right margin (bars)', DEFAULT_RIGHT_MARGIN, 0, 100), flag('keepOffset', 'Keep candle offset on symbol change', false),
   ]},
   { title: 'Display', tab: 'Display', fields: [
     select('theme', 'Theme', 'Eagle Dark', ['Eagle Dark', 'Light', 'Custom']),

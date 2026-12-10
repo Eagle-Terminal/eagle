@@ -88,6 +88,13 @@ export class TimeScale {
     return this.xToIndex(this.width) >= this.last
   }
 
+  /** A última barra conta como visível enquanto o centro dela está dentro da área do gráfico. */
+  lastCenterVisible(): boolean {
+    if (!this.count) return false
+    const x = this.indexToX(this.last)
+    return x >= 0 && x <= this.width
+  }
+
   /** Na vista padrão do tempo real (o original mostra "»" fora dela). */
   atLiveEdge(): boolean {
     return this.rightOffset >= this.options.rightOffset - 1e-6
@@ -119,11 +126,14 @@ export class TimeScale {
     this.clamp()
   }
 
-  /** Editar a margem conserva o deslocamento adicional já feito pelo usuário. */
+  /**
+   * Nova folga padrão. Com a última barra visível (ou sem barras), a folga na tela passa a ser exatamente a nova;
+   * com a última barra fora da tela, a vista não se mexe.
+   */
   setRightMargin(bars: number): void {
     if (!Number.isFinite(bars)) return
     const next = Math.max(0, Math.min(100, bars))
-    this.rightOffset += next - this.options.rightOffset
+    if (!this.count || !this.width || this.lastCenterVisible()) this.rightOffset = next
     this.options.rightOffset = next
     this.clamp()
   }

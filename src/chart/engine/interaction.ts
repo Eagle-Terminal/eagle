@@ -159,6 +159,7 @@ export function attachInteraction(chart: Chart, el: HTMLElement): () => void {
   const onUp = (e: PointerEvent) => {
     if (drag?.kind === 'separator') chart.emitPanes()
     if (drag?.kind === 'pan' || drag?.kind === 'time') chart.emitView()
+    if (drag?.kind === 'price') chart.emitScale()
     // soltar grava (um `end` por gesto); o cancelamento do ponteiro desfaz. O Esc não cancela, como no original.
     // Soltar fora do painel da linha também desfaz: o preço ali seria extrapolado (6.10.1, desenho nosso).
     if (drag?.kind === 'line') {
@@ -195,7 +196,10 @@ export function attachInteraction(chart: Chart, el: HTMLElement): () => void {
     else if (region.kind === 'priceAxis' && !e.ctrlKey) {
       // evento sem movimento (delta 0) não mexe na faixa nem desliga o Auto (6.10.1)
       const factor = priceWheelFactor(e.deltaY, e.deltaMode)
-      if (factor !== 1) region.pane.scale.stretch(factor)
+      if (factor !== 1) {
+        region.pane.scale.stretch(factor)
+        chart.emitScale()
+      }
     }
     // sem Ctrl, âncora na borda direita; com Ctrl, na barra sob o cursor
     else {
@@ -212,9 +216,13 @@ export function attachInteraction(chart: Chart, el: HTMLElement): () => void {
     const { x, y } = local(e)
     const region = chart.region(x, y)
     if (region.kind === 'plot') chart.drawings.doubleClick(x - chart.plotLeft, y)
-    else if (region.kind === 'priceAxis') region.pane.autoFit()
+    else if (region.kind === 'priceAxis') {
+      region.pane.autoFit()
+      chart.emitScale()
+    }
     else if (region.kind === 'leftAxis') {
       region.axis.scale.setAutoScale(true)
+      chart.emitScale()
       redraw()
     }
     else if (region.kind === 'timeAxis') {

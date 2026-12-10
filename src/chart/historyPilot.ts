@@ -642,7 +642,8 @@ export function useTimeframeRange(symbol?: HistorySymbol, timeframe?: HistoryTim
   const result = useMemo(() => !range.bars || range.from === undefined || range.to === undefined || !timeframe ? undefined :
     groupedStretch({ from: range.from, to: range.to, bars: range.bars }, timeframe, mode, live), [timeframe, mode, range.bars, range.from, range.to, live]);
   // `baseBars`: bars of the stored series behind them, to tell a series without bars from a session without any.
-  return { ...range, bars: result?.bars, daily: result?.daily, baseBars: range.bars?.length };
+  // `liveSession`: the session in progress joined to the bars, once its first answer is in.
+  return { ...range, bars: result?.bars, daily: result?.daily, baseBars: range.bars?.length, liveSession: live?.session };
 }
 
 /** Browser cache figures, for tests and measurements. */

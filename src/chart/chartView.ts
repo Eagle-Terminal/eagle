@@ -7,13 +7,15 @@ import { isIntraday, validTimeframe } from './timeframes.ts';
 import { technicalDefinition } from './technicalCatalog.ts';
 
 /**
- * A panel's view of one interval. Following views use the latest bar and a right margin. Detached views also
- * store the time and horizontal position of a visible candle, including when the latest candle is still visible.
- * Older saved views without an anchor still restore from their date range.
+ * A panel's view of one interval. A view with the newest bar on screen (its centre inside the plot) follows it: the
+ * bars visible before it and the space after it. A detached view (an older stretch) also stores the time and
+ * horizontal position of a visible candle; older saved views without an anchor still restore from their date range.
+ * `scale` is the mode of the price scale, with the prices at the bottom and top of a manual one.
  */
 export type SavedChartView = {
   symbol: string; interval: Timeframe; follow: boolean; bars: number; offset: number; from: number; to: number;
   anchorTime?: number; anchorPosition?: number;
+  scale?: 'auto' | 'manual'; priceLow?: number; priceHigh?: number;
 };
 /** Views of a panel by interval: switching back to an interval restores the zoom it had. */
 export type ChartViews = Partial<Record<Timeframe, SavedChartView>>;
@@ -33,10 +35,12 @@ export function validTemplateView(view: TemplateView | undefined) {
 export function validChartView(view: SavedChartView, interval?: string) {
   return !!view && typeof view === 'object' && typeof view.symbol === 'string' && view.symbol.length <= 32 &&
     validTimeframe(view.interval) && (interval === undefined || view.interval === interval) && typeof view.follow === 'boolean' &&
-    finite(view.bars, 1, MAX_VIEW_BARS) && finite(view.offset, 0, 100) && finite(view.from, 0, 4_102_444_800) &&
+    finite(view.bars, 1, MAX_VIEW_BARS) && finite(view.offset, 0, MAX_VIEW_BARS) && finite(view.from, 0, 4_102_444_800) &&
     finite(view.to, view.from, 4_102_444_800) &&
     (view.anchorTime === undefined && view.anchorPosition === undefined ||
-      finite(view.anchorTime, view.from, view.to) && finite(view.anchorPosition, 0, 1));
+      finite(view.anchorTime, view.from, view.to) && finite(view.anchorPosition, 0, 1)) &&
+    ((view.scale === undefined || view.scale === 'auto') && view.priceLow === undefined && view.priceHigh === undefined ||
+      view.scale === 'manual' && finite(view.priceLow, -1e15, 1e15) && finite(view.priceHigh, -1e15, 1e15) && view.priceHigh! > view.priceLow!);
 }
 
 export function validChartViews(views: ChartViews | undefined) {
@@ -46,14 +50,19 @@ export function validChartViews(views: ChartViews | undefined) {
 
 const round = (value: number) => Math.round(value * 100) / 100;
 
-function followsLiveEdge(chart: Chart) {
-  const ts = chart.timeScale;
-  return Math.abs(ts.rightOffset - ts.options.rightOffset) * ts.spacing <= 1;
+/** The mode of the chart's price scale, with the prices at the bottom and top of a manual one. */
+function priceScaleOf(chart: Chart): Pick<SavedChartView, 'scale' | 'priceLow' | 'priceHigh'> {
+  const scale = chart.panes?.[0]?.scale;
+  if (!scale) return {};
+  if (scale.autoScale || !scale.ready) return { scale: 'auto' };
+  const { low, high } = scale.priceRange();
+  return Number.isFinite(low) && Number.isFinite(high) && high > low ? { scale: 'manual', priceLow: low, priceHigh: high } : { scale: 'auto' };
 }
 
 /**
  * The view on screen. `atHead`: the bars shown end at the newest bar of the series (an older stretch loaded on its own
- * does not count as following the newest bar). Null before the chart has a width and bars.
+ * does not count as following the newest bar). With the newest bar on screen the view follows it, whatever the space
+ * after it. Null before the chart has a width and bars.
  */
 export function captureView(chart: Chart, symbol: string, interval: Timeframe, atHead: boolean): SavedChartView | null {
   const ts = chart.timeScale;
@@ -63,16 +72,29 @@ export function captureView(chart: Chart, symbol: string, interval: Timeframe, a
   // The bars with any part on screen, like the engine's visible range.
   const left = Math.max(0, Math.floor(ts.xToIndex(0) + 0.5));
   const right = Math.ceil(ts.xToIndex(ts.width) - 0.5);
-  const follow = atHead && followsLiveEdge(chart);
+  const follow = atHead && ts.lastCenterVisible();
   // Past the newest loaded bar the time is extrapolated, so a stretch that ends there asks for the bars after it.
   const from = chart.timeAt(Math.min(left, last))!;
   const to = chart.timeAt(follow ? last : Math.max(atHead ? Math.min(right, last) : right, left))!;
-  if (follow) return { symbol, interval, follow, bars: round(Math.max(1, slots - ts.rightOffset)),
-    offset: round(Math.max(0, ts.rightOffset)), from, to };
+  if (follow) {
+    const offset = round(Math.max(0, ts.rightOffset));
+    return { symbol, interval, follow, bars: round(Math.max(1, slots - offset)), offset, from, to, ...priceScaleOf(chart) };
+  }
   const anchor = Math.min(last, Math.max(left, Math.round(ts.xToIndex(ts.width / 2))));
   const anchorPosition = Math.min(1, Math.max(0, ts.indexToX(anchor) / ts.width));
   return { symbol, interval, follow, bars: round(Math.max(1, slots)), offset: 0, from, to: Math.max(from, to),
-    anchorTime: chart.timeAt(anchor), anchorPosition };
+    anchorTime: chart.timeAt(anchor), anchorPosition, ...priceScaleOf(chart) };
+}
+
+/**
+ * A saved view opened on a new page (opening the chart or F5): the present, with the configured right margin and the
+ * saved zoom (the same number of bar slots across the plot), whatever space or stretch it showed. The price scale
+ * comes back separately.
+ */
+export function openingView(view: SavedChartView, margin: number): SavedChartView {
+  const slots = view.follow ? view.bars + view.offset : view.bars;
+  const { anchorTime: _time, anchorPosition: _position, ...rest } = view;
+  return { ...rest, follow: true, bars: round(Math.max(1, slots - margin)), offset: margin };
 }
 
 /** Places a saved view on the bars the chart holds now. Returns false until the chart has a width and bars. */
@@ -99,24 +121,51 @@ export function restoreView(chart: Chart, view: SavedChartView | TemplateView & 
   return true;
 }
 
-/** Where the chart looks now, to keep it there when bars are added before or after the ones it holds. */
-export type ViewAnchor = { follow: true; spacing: number; rightOffset: number } | { follow: false; spacing: number; time: number; fraction: number };
+/**
+ * Where the chart looks now, to keep it there when bars are added before or after the ones it holds: the zoom, the
+ * space after the newest bar and whether that bar is on screen, and the bar at the right edge.
+ */
+export type ViewAnchor = { spacing: number; rightOffset: number; last: number; lastVisible: boolean; time: number; fraction: number };
 
 export function anchorView(chart: Chart): ViewAnchor | null {
   const ts = chart.timeScale;
   if (!ts.width || !ts.count) return null;
-  if (followsLiveEdge(chart)) return { follow: true, spacing: ts.spacing, rightOffset: ts.rightOffset };
   const right = ts.xToIndex(ts.width);
   const index = Math.max(0, Math.min(ts.count - 1, Math.floor(right)));
-  return { follow: false, spacing: ts.spacing, time: chart.timeAt(index)!, fraction: right - index };
+  return { spacing: ts.spacing, rightOffset: ts.rightOffset, last: chart.timeAt(ts.count - 1)!, lastVisible: ts.lastCenterVisible(),
+    time: chart.timeAt(index)!, fraction: right - index };
 }
 
-export function keepAnchor(chart: Chart, anchor: ViewAnchor) {
+/** Bars the chart holds now after the anchor's newest bar: the new bars at the right. */
+export function barsAfter(chart: Chart, anchor: ViewAnchor) {
+  const index = chart.indexAtTime(anchor.last);
+  return index < 0 ? 0 : Math.max(0, chart.timeScale.count - 1 - index);
+}
+
+/**
+ * Places the chart again after bars were added. Older bars at the left and a new state of the bar in progress move
+ * nothing. New bars at the right, with the newest bar off screen before them, move nothing either. With it on screen,
+ * they first take up the space beyond the configured margin, and the rest moves the chart along: a space already at
+ * or below the margin stays as it is. `loading`: the bars at the right are the rest of the series being opened (the
+ * session in progress joining the stored bars), not bars formed since; the space after the newest bar stays.
+ */
+export function keepAnchor(chart: Chart, anchor: ViewAnchor, loading = false) {
   const ts = chart.timeScale;
-  if (anchor.follow) return chart.setViewport({ spacing: anchor.spacing, rightOffset: anchor.rightOffset });
+  if (anchor.lastVisible && chart.indexAtTime(anchor.last) >= 0) {
+    const added = loading ? 0 : barsAfter(chart, anchor);
+    const space = anchor.rightOffset;
+    return chart.setViewport({ spacing: anchor.spacing, rightOffset: Math.max(Math.min(space, ts.options.rightOffset), space - added) });
+  }
   const index = chart.indexAtTime(anchor.time);
   // The right edge is at index last + rightOffset + 0.5: the same bar stays there with the same zoom.
   chart.setViewport({ spacing: anchor.spacing, rightOffset: Math.max(0, index) + anchor.fraction - (ts.count - 1) - 0.5 });
+}
+
+/** A following view with the zoom and the space on screen now, to place again as more bars arrive. */
+export function followingNow(chart: Chart, view: SavedChartView): SavedChartView {
+  const ts = chart.timeScale;
+  const offset = Math.max(0, ts.rightOffset);
+  return { ...view, follow: true, bars: Math.max(1, ts.width / ts.spacing - offset), offset };
 }
 
 /** Bars to load for a view: the visible ones plus the warm-up of the active indicators. */
@@ -171,7 +220,7 @@ export type CarriedView = SavedChartView & { carried: true };
 export function carryView(chart: Chart, symbol: string, interval: Timeframe, atHead: boolean, untouched?: CarriedView | null): CarriedView | null {
   if (untouched) return { ...untouched, symbol, interval };
   const ts = chart.timeScale;
-  if (!ts.width || !ts.count || !atHead || ts.rightOffset < 0) return null;
+  if (!ts.width || !ts.count || !atHead || !ts.lastCenterVisible()) return null;
   return { symbol, interval, follow: true, bars: Math.max(1, ts.width / ts.spacing - ts.rightOffset), offset: ts.rightOffset,
     from: 0, to: 0, carried: true };
 }
