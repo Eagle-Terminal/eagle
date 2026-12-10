@@ -46,6 +46,8 @@ import type { IndustryRanksSettings } from './industryRanks.ts';
 import { MiniChart, MiniChartControls, MiniChartOptions } from './MiniChart.tsx';
 import { Seasonality, SeasonalityControls, SeasonalityStyleSetting } from './Seasonality.tsx';
 import { AaiiSentiment } from './AaiiSentiment.tsx';
+import { Grotection, GrotectionControls } from './Grotection.tsx';
+import type { GrotectionSettings } from './grotection.ts';
 import { CreditQuadrants } from './CreditQuadrants.tsx';
 import { EconomicQuadrants } from './EconomicQuadrants.tsx';
 import { FearGreed } from './FearGreed.tsx';
@@ -157,6 +159,10 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   const selectSymbol = (symbol: string) => void updateMarket(current => current.symbol === symbol ? current : { ...current, symbol }, { undoable: false });
   const [insertion, setInsertion] = useState<DashboardPanel>();
   const reportOptions = useMemo(() => reportScreens(market), [market]);
+  /* Só as watchlists com papéis servem de universo para o Grotection. */
+  const grotectionLists = useMemo(() =>
+    market.lists.filter(list => list.symbols.length)
+      .map(list => ({ id: list.id, name: list.name, symbols: list.symbols })), [market.lists]);
   const [reportPicker, setReportPicker] = useState<{ id: string; anchor: HTMLButtonElement; point?: { x: number; y: number } }>();
   const [separatorMenu, setSeparatorMenu] = useState<{ id: string; anchor: HTMLButtonElement }>();
   const apps = useMemo(() => appsWithCustomEntries(customApps), [customApps]);
@@ -310,6 +316,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
           const setPerformanceChart = (performanceChart: PerformanceSettings) =>
             save(panels.map(item => item.id === panel.id ? { ...item, performanceChart } : item));
           const seasonality = panel.kind === 'seasonality' ? panel.seasonality ?? defaultSeasonality : undefined;
+          const setGrotection = (grotection: GrotectionSettings) =>
+            save(panels.map(item => item.id === panel.id ? { ...item, grotection } : item));
           const setSeasonality = (seasonality: SeasonalitySettings) =>
             save(panels.map(item => item.id === panel.id ? { ...item, seasonality } : item));
           const miniChart = panel.kind === 'mini-chart' ? panel.miniChart ?? defaultMiniChart : undefined;
@@ -379,6 +387,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : positionList ? <AddOpenPosition initialTicker={symbol ?? undefined} apply={apply} />
                 : industryRanks ? <IndustryRanksToolbar data={market} settings={industryRanks} onSettings={setIndustryRanks} />
                 : seasonality ? <SeasonalityControls settings={seasonality} onSettings={setSeasonality} preview />
+                : panel.kind === 'grotection'
+                  ? <GrotectionControls settings={panel.grotection} onSettings={setGrotection} lists={grotectionLists} />
                 : panel.kind === 'investment-clock' || panel.kind === 'credit-cycle'
                   || panel.kind === 'fear-greed' || panel.kind === 'aaii-sentiment'
                   ? <small className="seasonality-source">Simulated data</small>
@@ -428,6 +438,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : panel.kind === 'credit-cycle' ? <CreditQuadrants />
                 : panel.kind === 'fear-greed' ? <FearGreed />
                 : panel.kind === 'aaii-sentiment' ? <AaiiSentiment />
+                : panel.kind === 'grotection' ? <Grotection settings={panel.grotection} onSettings={setGrotection}
+                  lists={grotectionLists} prices={market.priceHistory} />
                 : seasonality ? <Seasonality settings={seasonality} />
                 : panel.kind === 'cot-positioning' ? <CotPositioning market={cotMarket} preview={market.cotMarkets === undefined} />
                 : panel.kind === 'market-brief' ? <MarketBrief snapshot={market.marketBrief} />
