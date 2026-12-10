@@ -3054,6 +3054,32 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .dex-flow-axis-x { grid-column: 1; grid-row: 2; }
 .dex-flow-tooltip [data-series] { border-inline-start: 2px solid var(--series-color); padding-inline-start: 4px; }
 
+/* On-Chain CVD: a mesma moldura, mas no meio é a soma corrida — linha dourada saindo do
+   zero, com o preço atrás na escala dele. */
+.on-chain-cvd [data-series='cvd'] { --series-color: var(--gold); }
+.on-chain-cvd [data-series='price'] { --series-color: #648fc8; }
+.on-chain-cvd .dex-flow-plot polyline {
+  fill: none;
+  stroke: var(--series-color);
+  stroke-width: 1.1;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.on-chain-cvd .dex-flow-plot polyline[data-series='cvd'] { stroke-width: 1.6; }
+.on-chain-cvd .cvd-area { fill: var(--gold); fill-opacity: .07; stroke: none; }
+.on-chain-cvd .own-index-axis-y { grid-column: 2; grid-row: 1; }
+.cvd-state {
+  padding: 2px 5px;
+  border: 1px solid var(--row-line, #242424);
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.cvd-state[data-state='selling'] { color: var(--market-negative); border-color: var(--market-negative); }
+.cvd-state[data-state='buying'] { color: var(--market-positive); border-color: var(--market-positive); }
+.own-index-summary dd b { color: var(--muted); font-weight: 400; }
+
 /* My Indexes: a cesta que o usuário montou vira uma linha só, com o comparativo atrás,
    os dois rebaseados no mesmo dia e na mesma escala. Mesmo desenho das outras caixas de
    gráfico: preto, grade fina, legenda com a cor de cada linha, crosshair com a leitura

@@ -50,6 +50,7 @@ import { AaiiSentiment } from './AaiiSentiment.tsx';
 import { Grotection, GrotectionMarker, GrotectionSettingsPanel } from './Grotection.tsx';
 import { DexFlow, DexFlowControls } from './DexFlow.tsx';
 import { News, NewsControls } from './News.tsx';
+import { OnChainCvd } from './OnChainCvd.tsx';
 import { CustomIndexMarker, CustomIndexPanel, CustomIndexSettings } from './CustomIndexPanel.tsx';
 import type { CustomIndex } from './customIndex.ts';
 import type { GrotectionSettings } from './grotection.ts';
@@ -334,6 +335,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             save(panels.map(item => item.id === panel.id ? { ...item, news } : item));
           const setDexFlow = (dexFlow: DexFlowSettings) =>
             save(panels.map(item => item.id === panel.id ? { ...item, dexFlow } : item));
+          const setCvd = (cvd: DexFlowSettings) =>
+            save(panels.map(item => item.id === panel.id ? { ...item, cvd } : item));
           const setCustomIndexId = (customIndexId: string) =>
             save(panels.map(item => item.id === panel.id ? { ...item, customIndexId } : item));
           const setCustomIndexes = (customIndexes: CustomIndex[]) =>
@@ -417,6 +420,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                   ? <NewsControls settings={panel.news} onSettings={setNews} lists={grotectionLists} />
                 : panel.kind === 'dex-volume'
                   ? <DexFlowControls settings={panel.dexFlow} onSettings={setDexFlow} />
+                : panel.kind === 'on-chain-cvd'
+                  ? <DexFlowControls settings={panel.cvd} onSettings={setCvd} />
                 : panel.kind === 'custom-index'
                   ? <CustomIndexMarker indexes={market.customIndexes} selected={panel.customIndexId} />
                 : panel.kind === 'investment-clock' || panel.kind === 'credit-cycle'
@@ -480,6 +485,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : panel.kind === 'news' ? <News settings={panel.news} lists={grotectionLists}
                   items={market.news} onSymbol={selectSymbol} />
                 : panel.kind === 'dex-volume' ? <DexFlow settings={panel.dexFlow} flow={market.dexFlow?.[panel.dexFlow?.token ?? 'WETH']} />
+                : panel.kind === 'on-chain-cvd' ? <OnChainCvd settings={panel.cvd} flow={market.dexFlow?.[panel.cvd?.token ?? 'WETH']} />
                 : seasonality ? <Seasonality settings={seasonality} />
                 : panel.kind === 'cot-positioning' ? <CotPositioning market={cotMarket} preview={market.cotMarkets === undefined} />
                 : panel.kind === 'market-brief' ? <MarketBrief snapshot={market.marketBrief} />
