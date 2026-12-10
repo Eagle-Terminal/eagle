@@ -5,7 +5,7 @@ import type { HistoryNeed } from './chartView.ts';
 import { HISTORY_INITIAL_BARS, HISTORY_SEARCH, HISTORY_SYMBOLS, historyIntervalOf, historyIntervalsFor, historySymbolFor,
   historyTimeframesFor, isHistorySeries, isHistorySymbol } from './historyUniverse.ts';
 import type { HistoryInterval, HistoryTimeframe } from './historyUniverse.ts';
-import { INTRADAY_BASES, basePerBar, groupClock, intradayBase, intradayMinutes, intradayNeed, intradayStretch, isIntradayTimeframe } from './intraday.ts';
+import { INTRADAY_BASES, basePerBar, groupClock, intradayBase, intradayMinutes, intradayNeed, intradayStretch, isIntradayTimeframe, sessionLimits } from './intraday.ts';
 import type { SessionMode } from './intraday.ts';
 import { useLiveSessions, withLiveSession, withProvisionalDaily } from './liveSession.ts';
 import type { LiveSession } from './liveSession.ts';
@@ -530,6 +530,35 @@ export function useBenchmarkRanges(symbols: readonly HistorySymbol[], timeframe?
     Object.entries(next).every(([symbol, value]) => previous.current[symbol] === value);
   if (!same) previous.current = next;
   return previous.current;
+}
+
+/**
+ * The need of a relative-strength benchmark: the chart's need, widened to the dates of the chart bars it covers. An
+ * asset with minutes or days without trades has fewer bars than its benchmark over the same dates; counting bars alone
+ * would leave the benchmark short of the first bars the chart needs. The bars a liquid benchmark has from the first of
+ * those bars to the last one are counted by session (Regular or Extended, early closes included); a daily timeframe
+ * counts the weekdays, holidays before the app's calendar included, so it may ask for a few more.
+ */
+export function benchmarkNeed(bars: readonly Bar[], need: HistoryNeed, timeframe: HistoryTimeframe, mode: SessionMode): HistoryNeed {
+  const end = need.end === null ? bars.length : countUntil(bars, need.end);
+  const first = bars[Math.max(0, end - Math.ceil(need.bars))];
+  const last = bars[end - 1];
+  if (!first || !last) return need;
+  const intraday = isIntradayTimeframe(timeframe);
+  const size = intraday ? intradayMinutes(timeframe) : 0;
+  let slots = 0;
+  for (let day = Math.floor(first.time / 86400) * 86400; day <= last.time; day += 86400) {
+    const limits = sessionLimits(day, intraday ? mode : 'regular');
+    if (!limits) continue;
+    if (!intraday) { slots++; continue; }
+    // From the first needed bar on its day, through the last bar on its day: the benchmark's bars of those times.
+    const start = day === Math.floor(first.time / 86400) * 86400 ? Math.max(limits.start, (first.time - day) / 60) : limits.start;
+    const end = day === Math.floor(last.time / 86400) * 86400 ? Math.min(limits.end, (last.time - day) / 60 + size) : limits.end;
+    if (end > start) slots += Math.ceil((end - start) / size);
+  }
+  // A daily period may be cut by the first needed date: one more.
+  const spanned = intraday ? slots : Math.ceil(slots / (weekdaysPerBar(timeframe) ?? 1)) + 1;
+  return spanned > need.bars ? { end: need.end, bars: spanned } : need;
 }
 
 /** Newest bars a grouped timeframe opens with, besides the visible ones and the indicators' warm-up. */

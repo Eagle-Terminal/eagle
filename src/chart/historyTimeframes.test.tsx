@@ -5,7 +5,7 @@ import { act, useState } from 'react';
 import { nextTimeframeStart, timeframeStart } from './demoBars.ts';
 import type { Bar } from './demoBars.ts';
 import { HISTORY_DAILY_TIMEFRAMES } from './historyUniverse.ts';
-import { configureHistoryCache, dailyNeed, groupDaily, historyTimeframesFor, useBenchmarkRanges, useTimeframeRange } from './historyPilot.ts';
+import { benchmarkNeed, configureHistoryCache, coversStudyWindow, dailyNeed, groupDaily, historyTimeframesFor, useBenchmarkRanges, useTimeframeRange } from './historyPilot.ts';
 import type { HistoryNeed } from './chartView.ts';
 import type { HistoryTimeframe } from './historyPilot.ts';
 
@@ -257,5 +257,30 @@ describe('relative-strength benchmarks on grouped timeframes', () => {
     await settle();
     assert.equal(byLabel('SPY').textContent, shown, 'the cached stretch that holds the date');
     assert.deepEqual(calls, ['SPY head', 'SPY before 2023-01-18 bars 1000'], 'revisiting covered days makes no request');
+  });
+
+  it('asks for the benchmark over the dates of a thinly traded chart, not for its count of bars', () => {
+    // A 30m chart of an asset that trades twice a session (10:00 and 15:30), over the 20 sessions from 2 November 2026.
+    const sessions = tradingDays('2026-11-02', '2026-12-04').map(day => day.time).filter(day => !['2026-11-26'].includes(iso(day)));
+    const thin: Bar[] = sessions.flatMap(day => [600, 930].map((minute, i) => ({ time: day + minute * 60, open: 10, high: 11, low: 9, close: 10 + i, volume: 5 })));
+    const need = { end: null, bars: 40 };
+    const wide = benchmarkNeed(thin, need, '30m', 'regular');
+    // A liquid benchmark: 13 bars of 30m a regular session, 7 on the early close of 27 November.
+    const spy = sessions.flatMap(day => Array.from({ length: iso(day) === '2026-11-27' ? 7 : 13 }, (_, i) =>
+      ({ time: day + (570 + 30 * i) * 60, open: 1, high: 1, low: 1, close: 1, volume: 1 })));
+    // Its bars from the chart's first needed bar to its last one.
+    assert.equal(wide.end, null);
+    assert.equal(wide.bars, spy.filter(bar => bar.time >= thin.at(-40)!.time && bar.time <= thin.at(-1)!.time).length);
+    // A benchmark loaded for that need covers the chart's first needed bar; one loaded for 40 bars does not.
+    assert.equal(coversStudyWindow(thin, spy.slice(-wide.bars), need), true);
+    assert.equal(coversStudyWindow(thin, spy.slice(-need.bars), need), false);
+    // A liquid chart keeps its own need; so does a daily chart that trades every day.
+    assert.deepEqual(benchmarkNeed(spy, need, '30m', 'regular'), need);
+    const days = tradingDays('2025-01-02', '2025-12-31');
+    // Holidays before the app's calendar (2026) count as weekdays: a few bars more than the chart's at most.
+    const daily = benchmarkNeed(days, { end: null, bars: 100 }, '1D', 'regular').bars;
+    assert.ok(daily >= 100 && daily <= 106, `${daily} daily bars for 100`);
+    const weekly = benchmarkNeed(groupDaily(days, '1W', -Infinity, Infinity), { end: null, bars: 30 }, '1W', 'regular').bars;
+    assert.ok(weekly >= 30 && weekly <= 33, `${weekly} weeks for 30`);
   });
 });

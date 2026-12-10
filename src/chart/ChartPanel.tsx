@@ -25,7 +25,7 @@ import type { ChartSearchSymbol } from './ChartSymbolSearch.tsx';
 import { LIGHT_THEME_COLORS, toolDefaults, type Chart, type Badge, type ChartColors, type CrosshairStyle, type Drawing, type DrawingStyle, type GridMode, type IndicatorLabelMode, type LineStyle, type Pane, type PriceLine, type Series, type ToolId } from './engine/index.ts';
 import { ChartView } from './engine/react/ChartView.tsx';
 import { barsForTimeframe, demoBars, displayChartTime, extendedSessionBands } from './demoBars.ts';
-import { HISTORY_RECENT_BARS, coversStudyWindow, emptyBars, historyIntervalOf, historyPilot, historySymbolFor, historyTimeframesFor,
+import { HISTORY_RECENT_BARS, benchmarkNeed, coversStudyWindow, emptyBars, historyIntervalOf, historyPilot, historySymbolFor, historyTimeframesFor,
   isHistorySeries, isHistorySymbol, useBenchmarkRanges, useChartHistory, useTimeframeRange, weekdaysPerBar } from './historyPilot.ts';
 import { anchorView, captureView, carryView, indicatorWarmup, keepAnchor, leaveFraming, placeFraming, placeView, restoreView, untouchedFraming, viewNeed } from './chartView.ts';
 import type { CarriedView, ChartViews, PriceFraming, SavedChartView } from './chartView.ts';
@@ -700,11 +700,15 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
     const end = need.end;
     return end === null ? studyDaily.bars : studyDaily.bars.filter(bar => bar.time <= end);
   }, [demo, grouped, history.daily, pilotInterval, bars, dailyCoverage, studyDaily.bars, need.end]);
-  // Relative-strength benchmarks are series of their own: the same need as the chart, from the same stored series,
-  // grouped like the chart's and followed by the session in progress.
+  // Relative-strength benchmarks are series of their own: the dates of the chart's need, from the same stored series,
+  // grouped like the chart's and followed by the session in progress. A thinly traded asset spans more dates than
+  // the benchmark's bars of the same count, so the benchmark is asked for those dates (benchmarkNeed).
   const benchmarkSymbols = pilotInterval ? activeIndicators.flatMap(indicator =>
     isHistorySeries(indicator.rs?.benchmark, pilotInterval) ? [indicator.rs!.benchmark] : []) : [];
-  const benchmarkBars = useBenchmarkRanges(benchmarkSymbols, pilotTimeframe, need, mode);
+  const rsNeed = useMemo(() => pilotTimeframe && benchmarkSymbols.length ? benchmarkNeed(bars, need, pilotTimeframe, mode) : need,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [bars, need, pilotTimeframe, mode, benchmarkSymbols.join(',')]);
+  const benchmarkBars = useBenchmarkRanges(benchmarkSymbols, pilotTimeframe, rsNeed, mode);
   const coveredBenchmarks = useMemo(() => Object.fromEntries(Object.entries(benchmarkBars)
     .filter(([, benchmark]) => coversStudyWindow(bars, benchmark, need))), [benchmarkBars, bars, need]);
   const missingRS = historyPilot && activeIndicators.some(indicator => indicator.rs &&
