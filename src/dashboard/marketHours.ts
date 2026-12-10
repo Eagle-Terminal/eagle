@@ -200,6 +200,10 @@ export type MarketStatus = {
   progress?: number;
   /** O feriado de hoje na praça, inteiro ou de meio expediente. */
   holiday?: { name: string; half: boolean };
+  /** O pregão de hoje, já sem o que o feriado tirou: é o que a barra do dia desenha. */
+  sessions: MarketSession[];
+  /** Minutos já corridos do dia na praça, para saber onde a barra está. */
+  local: number;
 };
 
 const sessionsOn = (place: MarketPlace, day: number) => place.sessions[day] ?? [];
@@ -226,9 +230,13 @@ const named = (holiday?: Holiday) =>
 
 export function marketStatus(place: MarketPlace, now: Date = new Date()): MarketStatus {
   const here = localClock(now, place.zone);
-  if (place.always) return { state: 'open', clock: here.clock, day: here.day };
+  if (place.always) {
+    return { state: 'open', clock: here.clock, day: here.day, sessions: [], local: here.minutes };
+  }
   const today = dayPlan(place, now, here, 0);
   const holiday = named(today.holiday);
+  /* O que toda resposta carrega, aberta ou fechada. */
+  const base = { clock: here.clock, day: here.day, holiday, sessions: today.sessions, local: here.minutes };
   const inside = today.sessions.find(session => here.minutes >= session.from && here.minutes < session.to);
   const sum = today.sessions.reduce((total, session) => total + (session.to - session.from), 0);
   const done = today.sessions.reduce((total, session) =>
@@ -248,8 +256,7 @@ export function marketStatus(place: MarketPlace, now: Date = new Date()): Market
     }
     const target = end === DAY ? flipAt(now, place.zone, ahead + 1, 0) : flipAt(now, place.zone, ahead, end);
     return {
-      state: 'open', at: target, minutes: (target.getTime() - now.getTime()) / 60000,
-      clock: here.clock, day: here.day, holiday,
+      ...base, state: 'open', at: target, minutes: (target.getTime() - now.getTime()) / 60000,
       /* Pregão que atravessa o dia não tem "quanto já andou" que faça sentido. */
       progress: sum && inside.to !== DAY && inside.from !== 0 ? done / sum : undefined,
     };
@@ -269,23 +276,17 @@ export function marketStatus(place: MarketPlace, now: Date = new Date()): Market
   if (nextToday && played) {
     const target = flipAt(now, place.zone, 0, nextToday.from);
     return {
-      state: 'break', at: target, minutes: (target.getTime() - now.getTime()) / 60000,
-      clock: here.clock, day: here.day, holiday, progress: sum ? done / sum : undefined,
+      ...base, state: 'break', at: target, minutes: (target.getTime() - now.getTime()) / 60000,
+      progress: sum ? done / sum : undefined,
     };
   }
   if (inEarly && nextToday) {
     const target = flipAt(now, place.zone, 0, nextToday.from);
-    return {
-      state: 'pre', at: target, minutes: (target.getTime() - now.getTime()) / 60000,
-      clock: here.clock, day: here.day, holiday,
-    };
+    return { ...base, state: 'pre', at: target, minutes: (target.getTime() - now.getTime()) / 60000 };
   }
   if (inLate && late) {
     const target = flipAt(now, place.zone, 0, late.to);
-    return {
-      state: 'after', at: target, minutes: (target.getTime() - now.getTime()) / 60000,
-      clock: here.clock, day: here.day, holiday,
-    };
+    return { ...base, state: 'after', at: target, minutes: (target.getTime() - now.getTime()) / 60000 };
   }
 
   /* Fechado: procura o próximo pregão, pulando fim de semana e feriado. */
@@ -295,12 +296,9 @@ export function marketStatus(place: MarketPlace, now: Date = new Date()): Market
     if (!session) continue;
     const target = flipAt(now, place.zone, ahead, session.from);
     if (target.getTime() <= now.getTime()) continue;
-    return {
-      state: 'closed', at: target, minutes: (target.getTime() - now.getTime()) / 60000,
-      clock: here.clock, day: here.day, holiday,
-    };
+    return { ...base, state: 'closed', at: target, minutes: (target.getTime() - now.getTime()) / 60000 };
   }
-  return { state: 'closed', clock: here.clock, day: here.day, holiday };
+  return { ...base, state: 'closed' };
 }
 
 /** A praça tem calendário de feriado completo, ou só o que sai de regra. */

@@ -2,18 +2,34 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   MARKET_PLACES, MARKET_REGIONS, countdown, defaultMarketStatus, marketCalendarGap, marketPlaceOf, marketStatus,
 } from './marketHours.ts';
-import type { MarketPlace, MarketState, MarketStatusSettings } from './marketHours.ts';
-
-const STATE_NAMES: Record<MarketState, string> = {
-  open: 'Open', break: 'Lunch', pre: 'Pre-market', after: 'After hours', closed: 'Closed',
-};
+import type { MarketSession, MarketState, MarketPlace, MarketStatusSettings } from './marketHours.ts';
 
 /** O que a contagem está esperando, dito na voz de quem olha o pregão. */
 const waiting = (state: MarketState) => state === 'open' ? 'closes in'
   : state === 'break' ? 'back in'
   : state === 'pre' ? 'opens in'
-  : state === 'after' ? 'ends in'
+  : state === 'after' ? 'after hours end in'
   : 'opens in';
+
+/**
+ * A barra do dia: cada pedaço de pregão vira um bloco, o intervalo do almoço vira o
+ * buraco entre eles, e o que já passou vai preenchendo. Fechada, a barra mostra o dia
+ * inteiro à frente ou o dia inteiro cumprido, que é a leitura de relance.
+ */
+function DayBar({ sessions, local }: { sessions: MarketSession[]; local: number }) {
+  if (!sessions.length) return <span className="market-status-run" aria-hidden="true" />;
+  const from = sessions[0].from;
+  const span = Math.max(1, sessions[sessions.length - 1].to - from);
+  return <span className="market-status-run" aria-hidden="true">
+    {sessions.map(session => {
+      const width = (session.to - session.from) / span * 100;
+      const part = Math.max(0, Math.min(1, (local - session.from) / (session.to - session.from)));
+      return <i key={session.from} style={{ left: `${(session.from - from) / span * 100}%`, width: `${width}%` }}>
+        <b style={{ width: `${part * 100}%` }} data-live={part > 0 && part < 1 || undefined} />
+      </i>;
+    })}
+  </span>;
+}
 
 /** Um relógio que anda: o painel inteiro depende da hora, então ela é estado. */
 function useNow(every: number) {
@@ -87,18 +103,12 @@ export function MarketStatusBoard({ settings = defaultMarketStatus }: { settings
             {status.holiday ? `${status.holiday.name}${status.holiday.half ? ' · half day' : ''}` : place.venue}
           </small>
         </span>
-        <time className="market-status-clock" dateTime={status.clock}>{status.clock}</time>
-        <span className="market-status-state">
-          {status.holiday && !status.holiday.half && status.state === 'closed' ? 'Holiday' : STATE_NAMES[status.state]}
-        </span>
         <span className="market-status-left">
           {place.always ? '24/7'
             : status.minutes === undefined ? '—'
             : `${waiting(status.state)} ${countdown(status.minutes)}`}
         </span>
-        {status.progress !== undefined && <span className="market-status-run" aria-hidden="true">
-          <i style={{ width: `${Math.min(100, Math.max(0, status.progress * 100))}%` }} />
-        </span>}
+        <DayBar sessions={status.sessions} local={status.local} />
       </li>)}
     </ul>
     <p className="market-status-foot">

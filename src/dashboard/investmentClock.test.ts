@@ -10,7 +10,7 @@ const DEMO = previewClockSeries(96, 24_300);
 describe('relógio de investimento', () => {
   it('cruza nível do crescimento com direção da inflação', () => {
     assert.equal(clockPhaseOf(false, false), 'reflation');
-    assert.equal(clockPhaseOf(true, false), 'recovery');
+    assert.equal(clockPhaseOf(true, false), 'goldilocks');
     assert.equal(clockPhaseOf(true, true), 'overheat');
     assert.equal(clockPhaseOf(false, true), 'stagflation');
   });
@@ -34,8 +34,8 @@ describe('relógio de investimento', () => {
     const readings = investmentClock(series);
     const last = readings[readings.length - 1];
     assert.equal(readings[7].raw, 'overheat', 'o mês cru acusa a aceleração');
-    assert.equal(readings[7].phase, 'recovery', 'mas a fase não muda com um mês só');
-    assert.equal(last.phase, 'recovery');
+    assert.equal(readings[7].phase, 'goldilocks', 'mas a fase não muda com um mês só');
+    assert.equal(last.phase, 'goldilocks');
   });
 
   it('troca de fase quando a leitura nova se confirma', () => {
@@ -44,7 +44,7 @@ describe('relógio de investimento', () => {
       gap: 1, inflation: index < 6 ? 2 : 2 + (index - 5) * 0.4,
     }));
     const phases = investmentClock(series).map(item => item.phase as ClockPhase);
-    assert.equal(phases[0], 'recovery');
+    assert.equal(phases[0], 'goldilocks');
     assert.equal(phases[phases.length - 1], 'overheat');
   });
 });

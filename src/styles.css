@@ -2743,8 +2743,20 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 }
 .quadrant strong { color: color-mix(in srgb, currentColor 50%, var(--muted)); font: 600 14px 'Roboto Condensed', 'Arial Narrow', Arial, sans-serif; letter-spacing: .3px; }
 .quadrant small { color: var(--muted); font-size: 10px; }
+/* O selo de risco: a mesma cor do canto, para não brigar com o quadrante aceso. */
+.quadrant em {
+  padding: 1px 5px;
+  border: 1px solid color-mix(in srgb, currentColor 40%, transparent);
+  border-radius: 2px;
+  color: color-mix(in srgb, currentColor 70%, var(--muted));
+  font: 600 8px 'Roboto Condensed', 'Arial Narrow', Arial, sans-serif;
+  font-style: normal;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
 .quadrant[data-current] strong,
 .quadrant[data-current] small { color: #10100e; }
+.quadrant[data-current] em { border-color: color-mix(in srgb, #10100e 45%, transparent); color: #10100e; }
 .quadrant[data-current] strong { font-weight: 700; }
 
 /* O Fear & Greed da CNN: a nota de hoje, a régua das cinco faixas, um ano de leituras
@@ -3146,16 +3158,16 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
   list-style: none;
 }
 .market-status-list li {
-  position: relative;
   display: grid;
-  grid-template-columns: 12px minmax(0, 1fr) auto auto;
+  grid-template-columns: 12px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 0 8px;
-  padding: 5px 8px 6px;
+  gap: 2px 8px;
+  padding: 6px 8px 7px;
   border-bottom: 1px solid var(--row-line, #242424);
   font-size: 11px;
 }
 .market-status-dot {
+  grid-row: 1;
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -3173,21 +3185,7 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .market-status-name { display: flex; align-items: baseline; gap: 5px; min-width: 0; }
 .market-status-name b { color: var(--text-strong, #fff); font-weight: 600; letter-spacing: .02em; }
 .market-status-name small { overflow: hidden; color: var(--muted); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
-.market-status-clock { color: var(--text); font-variant-numeric: tabular-nums; }
-.market-status-state {
-  grid-column: 3;
-  grid-row: 2;
-  justify-self: end;
-  color: var(--muted);
-  font-size: 9px;
-  text-transform: uppercase;
-  letter-spacing: .06em;
-}
-.market-status-list li[data-state='open'] .market-status-state { color: var(--market-positive); }
-.market-status-list li:is([data-state='pre'], [data-state='after'], [data-state='break']) .market-status-state { color: var(--gold); }
 .market-status-left {
-  grid-column: 4;
-  grid-row: 1 / span 2;
   justify-self: end;
   color: var(--muted);
   font-size: 10px;
@@ -3195,15 +3193,37 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
   white-space: nowrap;
 }
 .market-status-list li[data-state='open'] .market-status-left { color: var(--text); }
+/* A barra do dia ocupa a linha inteira embaixo do nome: pedaço de pregão em bloco,
+   almoço no vão entre eles, e o preenchido é o que já foi. */
 .market-status-run {
-  position: absolute;
-  inset-inline: 0;
-  bottom: 0;
-  height: 1px;
-  background: var(--row-line, #242424);
+  position: relative;
+  grid-column: 2 / span 2;
+  grid-row: 2;
+  height: 3px;
+  margin-top: 2px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--row-line, #242424) 70%, transparent);
 }
-.market-status-run i { display: block; height: 100%; background: var(--market-positive); }
-.market-status-list li[data-state='break'] .market-status-run i { background: var(--gold); }
+.market-status-run i {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--control-line, #303030);
+}
+.market-status-run b {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--muted);
+  opacity: .5;
+}
+.market-status-list li[data-state='open'] .market-status-run b { background: var(--market-positive); opacity: 1; }
+.market-status-list li[data-state='break'] .market-status-run b { background: var(--gold); opacity: 1; }
+.market-status-list li[data-state='open'] .market-status-run b[data-live] {
+  box-shadow: 2px 0 4px color-mix(in srgb, var(--market-positive) 60%, transparent);
+}
 .market-status-foot {
   display: flex;
   justify-content: space-between;
@@ -3219,7 +3239,6 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .market-status-settings { display: grid; gap: 6px; }
 .market-status-settings small { color: var(--muted); font-size: 9px; }
 .market-status-list li[data-holiday] .market-status-name small { color: var(--gold); }
-.market-status-list li[data-holiday='full'] .market-status-state { color: var(--gold); }
 
 /* My Indexes: a cesta que o usuário montou vira uma linha só, com o comparativo atrás,
    os dois rebaseados no mesmo dia e na mesma escala. Mesmo desenho das outras caixas de

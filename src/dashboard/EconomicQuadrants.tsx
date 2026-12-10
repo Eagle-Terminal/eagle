@@ -9,11 +9,12 @@ const arrow = (up: boolean) => up ? '↑' : '↓';
 
 /** A grade segue o mostrador do relatório: reflação embaixo à esquerda, girando no horário. */
 const CELLS: Quadrant[] = ([
-  ['recovery', 'growth'], ['overheat', 'heat'], ['reflation', 'cold'], ['stagflation', 'stress'],
+  ['goldilocks', 'growth'], ['overheat', 'heat'], ['reflation', 'cold'], ['stagflation', 'stress'],
 ] as [ClockPhase, Quadrant['tone']][]).map(([phase, tone]) => ({
   key: phase,
   name: CLOCK_PHASE[phase].name,
   note: `Growth ${arrow(CLOCK_PHASE[phase].above)} · Inflation ${arrow(CLOCK_PHASE[phase].rising)}`,
+  risk: CLOCK_PHASE[phase].risk,
   tone,
 }));
 
