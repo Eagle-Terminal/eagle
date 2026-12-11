@@ -344,7 +344,7 @@ describe('switching the ticker and the timeframe', () => {
     service.close();
   });
 
-  it('carries the visible bars and the space on the right to a timeframe without a saved view, and restores a saved one', async () => {
+  it('carries the visible bars and the space on the right to another timeframe, also to one with a saved view', async () => {
     const service = chartService();
     const { control } = await open(service, 'ZTS', '1D');
     const chart = control.chart!;
@@ -361,12 +361,57 @@ describe('switching the ticker and the timeframe', () => {
     await wheel(chart, { deltaY: -300 });
     await gestureSaved();
     const twoDays = extent(chart);
+    assert.notDeepEqual(twoDays, [daily.bars, daily.offset]);
     await act(async () => control.setTimeframe('1D'));
     await settle(service);
-    assert.deepEqual(extent(chart), [daily.bars, daily.offset], '1D: its saved view');
-    await act(async () => control.setTimeframe('2D'));
+    assert.deepEqual(extent(chart), twoDays, '1D: the view on screen, not its saved one');
+    service.close();
+  });
+
+  it('another timeframe of the same ticker keeps the exact manual range, moved with its amplitude when no bar is in it; another ticker frames it', async () => {
+    const service = chartService();
+    const { control } = await open(service, 'AAPL', '1D');
+    const chart = control.chart!;
+    const scale = chart.panes[0].scale;
+    // A manual range left as a drag of the axis would leave it.
+    const setRange = (low: number, high: number) => act(async () => { scale.restorePriceRange(low, high); chart.emitScale(); });
+    const switchTo = async (timeframe: Timeframe) => { await act(async () => control.setTimeframe(timeframe)); await settle(service); };
+    const exact = (label: string, low: number, high: number) => {
+      const [bottom, top] = axis(chart);
+      assert.equal(scale.autoScale, false, `${label}: manual`);
+      assert.ok(near(bottom, low) && near(top, high), `${label}: ${bottom}–${top}, expected ${low}–${high}`);
+    };
+    // A range around the last close, cutting the bars on screen: exactly the same on 4h, whose bars on screen have other
+    // prices (a range relative to them would move), and back on 1D.
+    await placeAt(chart, 10, 300);
+    await gestureSaved();
     await settle(service);
-    assert.deepEqual(extent(chart), twoDays, '2D: its saved view');
+    const daily = visibleLowHigh(chart);
+    const price = shownBars(chart).at(-1)!.close!;
+    await setRange(price * 0.98, price * 1.01);
+    await gestureSaved();
+    await switchTo('4h');
+    assert.notDeepEqual(visibleLowHigh(chart), daily, 'other prices on screen');
+    exact('4h', price * 0.98, price * 1.01);
+    await switchTo('1D');
+    exact('1D', price * 0.98, price * 1.01);
+    // A range above every bar of 1D: on 4h no bar is in it, so it moves down with the same amplitude, as little as
+    // needed for the bar at the right to fit.
+    const top = Math.max(...shownBars(chart).map(bar => bar.high!));
+    await setRange(top * 1.5, top * 1.6);
+    await gestureSaved();
+    await switchTo('4h');
+    const newest = shownBars(chart).at(-1)!;
+    assert.equal(chart.timeScale.visibleDataRange().to, chart.times.length - 1, 'the newest bar is the one at the right');
+    exact('4h, no bar in the range', newest.low!, newest.low! + top * 0.1);
+    // Another ticker, with other prices: still manual, framed on its prices.
+    const before = axis(chart);
+    await act(async () => control.setSymbol('BRK-A'));
+    await settle(service);
+    const [low, high] = visibleLowHigh(chart);
+    const [bottom, upper] = axis(chart);
+    assert.equal(scale.autoScale, false, 'BRK-A: manual');
+    assert.ok(bottom < high && upper > low && !near(bottom, before[0]), `BRK-A: framed on its prices (${bottom}–${upper} for ${low}–${high})`);
     service.close();
   });
 
@@ -573,34 +618,40 @@ describe('switching out of an older stretch: the 300-bar rule', () => {
     service.close();
   });
 
-  it('the zoom saved for the destination, with the place and the space of the screen, also for a zoom saved before F5', async () => {
+  it('1D → 4h → 1D: the zoom and the space on screen prevail over the views saved for the destination, also before F5', async () => {
     const service = chartService();
-    // 1W saved on an earlier page with a zoom of 60 bars and a space of 5.
-    const weekly: SavedChartView = { symbol: 'ZTS', interval: '1W', follow: true, bars: 55, offset: 5, from: 0, to: 0 };
-    const { control } = await open(service, 'ZTS', '1D', { views: { '1W': weekly } });
+    // Saved on an earlier page: 1D with a zoom of 90 bars, 4h and 1W with 60 and a space of 5.
+    const saved = (interval: Timeframe, bars: number, offset: number): SavedChartView =>
+      ({ symbol: 'ZTS', interval, follow: true, bars, offset, from: 0, to: 0 });
+    const { control } = await open(service, 'ZTS', '1D', { views: { '1D': saved('1D', 80, 10), '4h': saved('4h', 55, 5), '1W': saved('1W', 55, 5) } });
     const chart = control.chart!;
+    assert.ok(near(slotsOf(chart), 90), `opened with the zoom saved for 1D (${slotsOf(chart)})`);
+    const newestX = () => chart.timeScale.indexToX(chart.times.length - 1);
+    // A zoom of 120 bars and a space of 20 chosen by hand on 1D, then a zoom of 150 with the same space on 4h.
     await placeAt(chart, 20, 120);
     await gestureSaved();
-    await act(async () => control.setTimeframe('1W'));
-    await settle(service);
-    assert.ok(near(slotsOf(chart), 60, 1e-6) && near(chart.timeScale.rightOffset, 20),
-      `1W: the zoom of 60 with the space of 20 left on 1D (${slotsOf(chart)}, ${chart.timeScale.rightOffset})`);
-    // On this page: 1W at a zoom of 80 with a space of 5; back on 1D, its zoom of 120 with that space.
-    await placeAt(chart, 5, 80);
-    await gestureSaved();
-    await act(async () => control.setTimeframe('1D'));
-    await settle(service);
-    assert.ok(near(slotsOf(chart), 120, 1e-6) && near(chart.timeScale.rightOffset, 5), `1D: ${slotsOf(chart)}, ${chart.timeScale.rightOffset}`);
-    // Out of an older stretch of 1D: the zoom saved for 1W, its week holding the date against the axis.
+    for (const [timeframe, slots, next] of [['4h', 120, 150], ['1D', 150, 0]] as const) {
+      const x = newestX();
+      await act(async () => control.setTimeframe(timeframe));
+      await settle(service);
+      assert.ok(near(slotsOf(chart), slots) && near(chart.timeScale.rightOffset, 20),
+        `${timeframe}: the zoom of ${slots} and the space of 20 on screen (${slotsOf(chart)}, ${chart.timeScale.rightOffset})`);
+      assert.ok(near(newestX(), x), `${timeframe}: the newest bar at the same place (${newestX()}, ${x})`);
+      if (next) {
+        await placeAt(chart, 20, next);
+        await gestureSaved();
+      }
+    }
+    // Out of an older stretch of 1D: the zoom on screen, not the one saved for 1W, its week holding the date against the axis.
     const days = [...reference(service, 'ZTS', '1D').keys()];
     const date = days[days.length - 40];
-    await placeRight(chart, date, 120);
+    await placeRight(chart, date, 100);
     await act(async () => control.setTimeframe('1W'));
     await settle(service);
     const right = rightIndex(chart);
     assert.equal(chart.times[right], timeframeStart(date, '1W' as never));
     assert.ok(againstAxis(chart, right));
-    assert.ok(near(slotsOf(chart), 80, 1e-6), `the zoom saved for 1W (${slotsOf(chart)})`);
+    assert.ok(near(slotsOf(chart), 100, 1e-6), `the zoom on screen (${slotsOf(chart)})`);
     service.close();
   });
 });

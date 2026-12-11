@@ -194,9 +194,6 @@ export function followingNow(chart: Chart, view: SavedChartView): SavedChartView
 /** Bars, counted back from the newest one of the destination (the 1st), within which a switch keeps its date. */
 export const HISTORY_SWITCH_BARS = 300;
 
-/** The zoom of a view: the bar slots across the plot. */
-export const slotsOf = (view: Pick<SavedChartView, 'follow' | 'bars' | 'offset'>) => view.follow ? view.bars + view.offset : view.bars;
-
 /** The end of the bar of a timeframe that starts at `time`: the start of the next one, or past it at most. */
 export function barEnd(time: number, timeframe: Timeframe) {
   if (isIntraday(timeframe)) return time + timeframeSeconds(timeframe);
