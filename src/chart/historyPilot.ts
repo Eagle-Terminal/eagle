@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { barsForTimeframe, nextTimeframeStart } from './demoBars.ts';
 import type { Bar } from './demoBars.ts';
 import type { HistoryNeed } from './chartView.ts';
-import { HISTORY_INITIAL_BARS, HISTORY_SEARCH, HISTORY_SYMBOLS, historyIntervalOf, historyIntervalsFor, historySymbolFor,
+import { HISTORY_INITIAL_BARS, HISTORY_SEARCH, historyIntervalOf, historyIntervalsFor, historySymbolFor,
   historyTimeframesFor, isHistorySeries, isHistorySymbol } from './historyUniverse.ts';
 import type { HistoryInterval, HistoryTimeframe } from './historyUniverse.ts';
 import { INTRADAY_BASES, basePerBar, groupClock, intradayBase, intradayMinutes, intradayNeed, intradayStretch, isIntradayTimeframe, sessionLimits } from './intraday.ts';
@@ -11,7 +11,6 @@ import { liveAnswered, useLiveSessions, withLiveSession, withProvisionalDaily } 
 import type { LiveSession } from './liveSession.ts';
 
 export const historyPilot = import.meta.env?.EAGLE_HISTORY_PILOT === true;
-export const historySymbols = HISTORY_SYMBOLS;
 export { HISTORY_SEARCH as historySearch };
 export { historyIntervalOf, historyIntervalsFor, historySymbolFor, historyTimeframesFor, isHistorySeries, isHistorySymbol };
 export type { HistoryTimeframe };

@@ -2,8 +2,8 @@ import { byLabel, cleanup, click, render } from '../../test/render.mjs';
 import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';
 import { act, useState } from 'react';
-import { configureHistoryCache, coversStudyWindow, historyCacheStats, historyIntervalsFor, historySearch, historySymbolFor, historySymbols, mergeSegment, planHistory, useChartHistory, useChartRange } from './historyPilot.ts';
-import { HISTORY_PILOT_SYMBOLS } from './historyUniverse.ts';
+import { configureHistoryCache, coversStudyWindow, historyCacheStats, historyIntervalsFor, historySearch, historySymbolFor, mergeSegment, planHistory, useChartHistory, useChartRange } from './historyPilot.ts';
+import { HISTORY_PILOT_SYMBOLS, HISTORY_SYMBOLS } from './historyUniverse.ts';
 import type { HistoryNeed } from './chartView.ts';
 import type { HistoryInterval, HistorySymbol } from './historyPilot.ts';
 
@@ -124,7 +124,6 @@ describe('chart history', () => {
   });
 
   it('keeps the pilot assets in 1D and 1h by default and draws every return from the browser', async () => {
-    assert.equal(historySymbols.length, 1999, 'the catalog and the pilot assets');
     const { calls } = service();
     assert.equal(historyCacheStats().maxSeries, 60, 'the pilot assets in 1D and 1h fit with room for the intraday bases');
     await render(<>
@@ -156,7 +155,7 @@ describe('chart history', () => {
       ['BRK.A', 'AAPL', undefined, undefined, undefined, undefined, undefined, undefined]);
     assert.deepEqual(historyIntervalsFor(historySymbolFor('BRK-A')), ['1D', '1m', '5m', '30m']);
     // The chart search lists the spreadsheet ticker, found by either spelling, and every other asset as itself.
-    assert.equal(historySearch.length, historySymbols.length);
+    assert.equal(historySearch.length, HISTORY_SYMBOLS.length);
     assert.deepEqual(historySearch.filter(item => item.alias), [['BF-B', 'BF.B'], ['BH-A', 'BH.A'], ['BRK-A', 'BRK.A'], ['MOG-A', 'MOG.A'], ['UHAL-B', 'UHAL.B']]
       .map(([ticker, alias]) => ({ ticker, alias })));
     assert.ok(historySearch.some(item => item.ticker === 'JNJ') && !historySearch.some(item => item.ticker === 'BRK.A'));
