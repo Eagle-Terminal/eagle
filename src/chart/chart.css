@@ -310,14 +310,16 @@
   color: var(--text); font-size: 11px; zoom: var(--chart-zoom, 1);
 }
 .chart-static-period { display: flex; align-items: center; gap: 3px; white-space: nowrap; }
-.chart-static-period select, .chart-static-tools button {
+.chart-static-period select { field-sizing: content; }
+.chart-static-period select, .chart-static-tools > button {
   height: 18px; padding: 0 3px; font: inherit; color: inherit;
   background: var(--surface-base); border: 1px solid var(--line);
 }
-.chart-static-tools button:is(:hover, [aria-expanded='true']) { color: var(--gold); }
+.chart-static-tools > button:is(:hover, [aria-expanded='true']) { color: var(--gold); }
+.action-menu[aria-label='Chart range'] { width: max-content; min-width: 120px; }
 .chart-static-range { display: grid; gap: 5px; padding: 6px; }
 .chart-static-range label { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
-.chart-static-range :is(input, select) { min-width: 0; color: inherit; background: var(--surface-base); border: 1px solid var(--line); font: inherit; }
+.chart-static-range input { min-width: 0; color: inherit; background: var(--surface-base); border: 1px solid var(--line); font: inherit; }
 .chart-static-range input[type='number'] { width: 4.5em; }
 .chart-static-empty {
   position: absolute; z-index: 4; inset: 0; display: grid; place-items: center; pointer-events: none;
