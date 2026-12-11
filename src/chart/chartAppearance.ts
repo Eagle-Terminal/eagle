@@ -10,6 +10,7 @@ const PRICE_SOURCES = ['Close', 'Open', 'High', 'Low', '(H + L) / 2', '(H + L + 
 const BAR_THICKNESS = ['Regular', 'Thin', 'Ultra thin'] as const;
 const WATERMARK_FIELDS = ['None', 'Sector', 'Industry', 'Exchange', 'Type'] as const;
 export const EVENT_KINDS = ['Earnings', 'Dividends', 'Splits', 'Catalysts', 'EPS Due'] as const;
+export const CHART_NAVIGATION_VISIBILITY = ['On hover', 'Always', 'Never'] as const;
 export const DEFAULT_CHART_TIMEZONE = 'America/New_York';
 const timezoneOptions = [
   'Local', DEFAULT_CHART_TIMEZONE, 'America/Chicago', 'America/Denver', 'America/Los_Angeles', 'America/Toronto',
@@ -119,6 +120,7 @@ export const CHART_APPEARANCE_GROUPS = [
     flag('eventEarnings', 'Earnings', false), flag('eventDividends', 'Dividends', false), flag('eventSplits', 'Splits', false),
     flag('eventCatalysts', 'Catalysts', false), flag('eventEpsDue', 'EPS Due', false),
     select('displaySize', 'Size', 'M', ['S', 'M', 'L', 'XL']),
+    select('navigationVisibility', 'Navigation bar', CHART_NAVIGATION_VISIBILITY[0], CHART_NAVIGATION_VISIBILITY),
     flag('dataBox', 'Hover data box', false),
   ]},
   { title: 'Localization', tab: 'Display', apply: 'localization', fields: [

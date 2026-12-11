@@ -31,6 +31,23 @@ import type { PriceScale } from './core/priceScale.ts'
  * (menos `chart.plotLeft`).
  */
 export const ZOOM_STEP = 1.15
+
+export type TimeNavigation = 'left' | 'right' | 'zoomIn' | 'zoomOut'
+
+const navigationKeys = new Map<string, TimeNavigation>([
+  ['ArrowLeft', 'left'], ['ArrowRight', 'right'], ['+', 'zoomIn'], ['=', 'zoomIn'], ['-', 'zoomOut'],
+])
+
+export function navigateTime(chart: Chart, action: TimeNavigation): void {
+  if (!chart.interactive || chart.viewportLocked) return
+  if (action === 'left' || action === 'right') {
+    chart.timeScale.scrollBars(action === 'left' ? -1 : 1)
+  } else {
+    chart.drawings.noteView()
+    chart.timeScale.zoom(action === 'zoomIn' ? ZOOM_STEP : 1 / ZOOM_STEP, chart.plotWidth)
+  }
+  chart.invalidate('all')
+}
 /** pixels de arrasto por fator e (desenhado por nós) */
 const DRAG_SCALE = 200
 
@@ -98,7 +115,7 @@ export function attachInteraction(chart: Chart, el: HTMLElement): () => void {
   }
 
   const onDown = (e: PointerEvent) => {
-    if (!chart.interactive) return
+    if (!chart.interactive || e.target !== el) return
     if (e.button !== 0) return
     const { x, y } = local(e)
     const region = chart.region(x, y)
@@ -209,7 +226,7 @@ export function attachInteraction(chart: Chart, el: HTMLElement): () => void {
   }
 
   const onDblClick = (e: MouseEvent) => {
-    if (!chart.interactive) return
+    if (!chart.interactive || e.target !== el) return
     const { x, y } = local(e)
     const region = chart.region(x, y)
     if (region.kind === 'plot') chart.drawings.doubleClick(x - chart.plotLeft, y)
@@ -232,21 +249,15 @@ export function attachInteraction(chart: Chart, el: HTMLElement): () => void {
       return
     }
     if (chart.viewportLocked || e.altKey || e.ctrlKey || e.metaKey) return
-    const ts = chart.timeScale
-    let handled = true
-    if (e.key === '+' || e.key === '=') {
-      chart.drawings.noteView()
-      ts.zoom(ZOOM_STEP, chart.plotWidth)
-    } else if (e.key === '-') {
-      chart.drawings.noteView()
-      ts.zoom(1 / ZOOM_STEP, chart.plotWidth)
+    const action = e.shiftKey && e.key.startsWith('Arrow') ? undefined : navigationKeys.get(e.key)
+    if (action) {
+      navigateTime(chart, action)
+      e.preventDefault()
+      return
     }
-    else if (e.key === 'ArrowLeft' && !e.shiftKey) ts.scrollBars(-1)
-    else if (e.key === 'ArrowRight' && !e.shiftKey) ts.scrollBars(1)
-    else if (e.key === 'End') ts.scrollToRealtime()
-    else if (e.key === 'Home') ts.scrollToFirst()
-    else handled = false
-    if (!handled) return
+    if (e.key === 'End') chart.timeScale.scrollToRealtime()
+    else if (e.key === 'Home') chart.timeScale.scrollToFirst()
+    else return
     e.preventDefault()
     redraw()
   }

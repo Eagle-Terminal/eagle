@@ -305,6 +305,20 @@
 
 .chart-plot { position: relative; display: flex; flex: 1; min-height: 0; overflow: hidden; }
 .chart-plot > .chart-panel-canvas { min-width: 0; }
+.chart-navigation {
+  position: absolute; z-index: 4; left: 50%; transform: translateX(-50%);
+  display: flex; padding: 2px; gap: 1px;
+  color: var(--gold); background: var(--surface-panel); border: 1px solid var(--line); border-radius: 3px;
+}
+.chart-navigation[data-visibility='On hover'] { opacity: 0; pointer-events: none; }
+.chart-panel-canvas:hover > .chart-navigation[data-visibility='On hover'],
+.chart-navigation[data-visibility='On hover']:has(:focus-visible) { opacity: 1; pointer-events: auto; }
+.chart-navigation > button {
+  display: grid; place-items: center; width: 23px; height: 22px; padding: 0;
+  border: 1px solid transparent; border-radius: 2px; color: inherit; background: transparent;
+  font: 600 14px/1 Arial, sans-serif; cursor: pointer;
+}
+.chart-navigation > button:is(:hover, :focus-visible) { background: var(--gold-dim); border-color: var(--gold); }
 .chart-static-tools {
   display: flex; flex: none; align-items: center; gap: 5px;
   color: var(--text); font-size: 11px; zoom: var(--chart-zoom, 1);

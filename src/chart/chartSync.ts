@@ -29,7 +29,7 @@ export class ChartSyncGroup {
     const lead = () => { this.active = id; };
     let press: { x: number; y: number } | undefined;
     const down = (event: PointerEvent) => {
-      press = event.button === 0 && !chart.drawings.tool && !chart.drawings.busy ? { x: event.clientX, y: event.clientY } : undefined;
+      press = event.target === chart.el && event.button === 0 && !chart.drawings.tool && !chart.drawings.busy ? { x: event.clientX, y: event.clientY } : undefined;
       lead();
     };
     const up = (event: PointerEvent) => {

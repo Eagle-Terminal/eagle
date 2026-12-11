@@ -9,7 +9,7 @@ import { StaticChartControls } from './StaticChartControls.tsx';
 import { staticViewport } from './staticChart.ts';
 import { DrawingToolbar } from './DrawingToolbar.tsx';
 import { useChartDrawings } from './useChartDrawings.ts';
-import { chartClock24, chartTimezone, DEFAULT_CHART_TIMEZONE, resolveDataBox } from './chartAppearance.ts';
+import { CHART_NAVIGATION_VISIBILITY, chartClock24, chartTimezone, DEFAULT_CHART_TIMEZONE, resolveDataBox } from './chartAppearance.ts';
 import { formatCrosshairTime } from './engine/core/timeTicks.ts';
 import { calculateDataBarATR, DATA_POINTS, dataBarValues, matchingRule } from './chartDataBar.ts';
 import type { ChartSyncGroup, ChartSyncKey, ChartSyncSettings } from './chartSync.ts';
@@ -28,6 +28,8 @@ import { ChartSymbolSearch } from './ChartSymbolSearch.tsx';
 import type { ChartSearchSymbol } from './ChartSymbolSearch.tsx';
 import { LIGHT_THEME_COLORS, toolDefaults, type Chart, type Badge, type ChartColors, type CrosshairStyle, type Drawing, type DrawingStyle, type GridMode, type IndicatorLabelMode, type LineStyle, type Pane, type PriceLine, type Series, type ToolId } from './engine/index.ts';
 import { ChartView } from './engine/react/ChartView.tsx';
+import { navigateTime } from './engine/interaction.ts';
+import { THEME as ENGINE_THEME } from './engine/theme.ts';
 import { barsForTimeframe, demoBars, displayChartTime, extendedSessionBands } from './demoBars.ts';
 import { isIntraday, parseTimeframe, timeframeCount, timeframeInfo } from './timeframes.ts';
 import { engineSeriesType, isBarChart, isCandleChart, priceData } from './priceSeries.ts';
@@ -50,6 +52,12 @@ const THEME: ChartColors = {
 const translucency = (color: string, percent: number) => color + Math.round(255 * percent / 100).toString(16).padStart(2, '0');
 const CHART_OPTIONS = { fontFamily: 'Arial, sans-serif' };
 const volumeFormat = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 });
+const TIME_NAVIGATION_BUTTONS = [
+  ['left', '←', 'Scroll left'],
+  ['right', '→', 'Scroll right'],
+  ['zoomIn', '+', 'Zoom in'],
+  ['zoomOut', '−', 'Zoom out'],
+] as const;
 
 function resetDrawing(drawing: Drawing) {
   const { style, options } = toolDefaults(drawing.type);
@@ -585,7 +593,7 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
     if (!chart || !rangeSelection) return;
     const element = chart.el;
     const choose = (event: PointerEvent) => {
-      if (event.button !== 0) return;
+      if (event.button !== 0 || event.target !== element) return;
       const index = chart.barAtClientPoint(event.clientX, event.clientY);
       if (index === null || !bars[index]) return;
       event.preventDefault();
@@ -805,6 +813,7 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
     }));
   }
   const appearance = settings.appearance;
+  const navigationVisibility = appearance.advanced?.navigationVisibility ?? CHART_NAVIGATION_VISIBILITY[0];
   return <>
     {header({
       shortcuts: <ChartShortcuts toolbar={toolbar} capacity={capacity} shortcuts={shown} isActive={activeShortcut}
@@ -819,7 +828,7 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
     <div className="grid-panel-content">
       <section className="chart-panel" data-static={settings.staticMode || undefined} data-choosing-range={!!rangeSelection || undefined} data-size={appearance.advanced?.displaySize} data-light={appearance.advanced?.theme === 'Light' || undefined} aria-label="Interactive chart"
         onContextMenu={event => {
-          if (!chart || !(event.target instanceof (chart.el.ownerDocument.defaultView?.Node ?? Node)) || !chart.el.contains(event.target)) return;
+          if (!chart || event.target !== chart.el) return;
           const rect = chart.el.getBoundingClientRect();
           if (!rect.width || !rect.height) return;
           const hit = chart.region((event.clientX - rect.left) * chart.width / rect.width,
@@ -844,7 +853,16 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
         }}>
         <div className="chart-plot">
         <ChartView className="chart-panel-canvas" options={CHART_OPTIONS} onChart={setChart}
-          aria-label={`${symbol ?? 'DEMO'} chart with simulated data`} />
+          aria-label={`${symbol ?? 'DEMO'} chart with simulated data`}>
+          {chart && !settings.staticMode && navigationVisibility !== 'Never' &&
+            <div className="chart-navigation" role="group" aria-label="Chart navigation" data-visibility={navigationVisibility}
+              style={{ bottom: ENGINE_THEME.timeAxisHeight + 5 }}>
+              {TIME_NAVIGATION_BUTTONS.map(([action, icon, label]) =>
+                <button key={action} type="button" aria-label={label} title={label} onClick={() => navigateTime(chart, action)}>
+                  {icon}
+                </button>)}
+            </div>}
+        </ChartView>
         {emptyRange && <div className="chart-static-empty" role="status">No bars in this range.</div>}
         {!emptyRange && <div className="chart-overlay">
           <ChartDataLine chart={chart} bars={bars} dailyBars={dailyBars} timeframe={settings.timeframe} appearance={appearance}
