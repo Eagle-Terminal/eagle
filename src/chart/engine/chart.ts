@@ -134,6 +134,8 @@ export class Chart implements Host {
     primitive: new Set<Listener<PrimitiveEvent>>(),
     layout: new Set<Listener<LayoutEvent>>(),
     lineDrag: new Set<Listener<LineDragEvent>>(),
+    view: new Set<Listener<void>>(),
+    scale: new Set<Listener<void>>(),
   }
   private lastLayout = ''
   bands: Band[] = []
@@ -256,6 +258,7 @@ export class Chart implements Host {
   setTimes(times: number[]): void {
     this.times = times.slice()
     this.timeScale.setCount(this.times.length)
+    for (const p of this.panes) p.awaitFit()
     this.detectIntraday()
     this.invalidate('all')
   }
@@ -296,6 +299,11 @@ export class Chart implements Host {
     this.invalidate('all')
   }
 
+  resetTimeView(): void {
+    this.timeScale.reset()
+    this.invalidate('all')
+  }
+
   /** Zoom e posição da vista (espaçamento e barras vazias à direita), para repetir em outro gráfico. */
   viewport(): { spacing: number; rightOffset: number } {
     return { spacing: this.timeScale.spacing, rightOffset: this.timeScale.rightOffset }
@@ -304,6 +312,12 @@ export class Chart implements Host {
   setViewport(v: { spacing: number; rightOffset: number }): void {
     this.timeScale.setSpacing(v.spacing)
     this.timeScale.scrollBars(v.rightOffset - this.timeScale.rightOffset)
+    this.invalidate('all')
+  }
+
+  /** Últimas `bars` barras na largura, com `offset` barras vazias à direita (visão salva que acompanha a última vela). */
+  showLatest(bars: number, offset: number): void {
+    this.timeScale.showLatest(bars, offset)
     this.invalidate('all')
   }
 
@@ -362,7 +376,11 @@ export class Chart implements Host {
   on(event: 'layout', cb: Listener<LayoutEvent>): () => void
   /** arrasto de uma linha de preço com `dragId` (linha de alerta, 6.10) */
   on(event: 'lineDrag', cb: Listener<LineDragEvent>): () => void
-  on(event: 'crosshair' | 'range' | 'panes' | 'primitive' | 'layout' | 'lineDrag', cb: Listener<never>): () => void {
+  /** zoom ou rolagem do tempo feitos pelo usuário (fim do gesto); dados novos e ajustes automáticos não emitem */
+  on(event: 'view', cb: Listener<void>): () => void
+  /** a escala de preço mudada pelo usuário (arrasto ou roda no eixo, duplo clique de volta ao automático) */
+  on(event: 'scale', cb: Listener<void>): () => void
+  on(event: 'crosshair' | 'range' | 'panes' | 'primitive' | 'layout' | 'lineDrag' | 'view' | 'scale', cb: Listener<never>): () => void {
     const set = this.listeners[event] as Set<Listener<never>>
     set.add(cb)
     return () => set.delete(cb)
@@ -453,6 +471,14 @@ export class Chart implements Host {
       if (d <= dist) [best, dist] = [line, d]
     }
     return best
+  }
+
+  emitView(): void {
+    for (const cb of this.listeners.view) cb()
+  }
+
+  emitScale(): void {
+    for (const cb of this.listeners.scale) cb()
   }
 
   emitLineDrag(e: LineDragEvent): void {
@@ -851,7 +877,8 @@ export class Chart implements Host {
     const css = this.bg.css()!
     const tickColors = { ...this.colors, priceAxisText: this.scaleStyle.textColor ?? this.colors.priceAxisText }
     for (const p of this.panes) {
-      if (!p.options.axisLabels) continue
+      // Without bars the scales keep the last range they fitted: no numbers of a previous series stay on screen.
+      if (!p.options.axisLabels || !this.times.length) continue
       drawPriceTicks(css, p, p.scale.ticks(), this.plotWidth, this.options.fontFamily, tickColors, this.scaleStyle.fontSize)
       for (const a of p.leftAxes) drawPriceTicks(css, p, a.scale.ticks(), a.x, this.options.fontFamily, tickColors, this.scaleStyle.fontSize)
     }

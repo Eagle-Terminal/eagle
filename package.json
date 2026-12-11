@@ -4,13 +4,15 @@
   "version": "0.1.0",
   "type": "module",
   "engines": {
-    "node": ">=24"
+    "node": "24.x"
   },
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview --host 127.0.0.1",
-    "test": "node --import ./test/register-tsx.mjs --test \"src/**/*.test.ts\" \"src/**/*.test.tsx\""
+    "preview": "node server/web.mjs",
+    "start": "node server/web.mjs",
+    "test": "node --import ./test/register-tsx.mjs --test \"src/**/*.test.ts\" \"src/**/*.test.tsx\" \"server/**/*.test.mjs\"",
+    "history:service": "node server/history-service.mjs"
   },
   "dependencies": {
     "react": "19.3.1",

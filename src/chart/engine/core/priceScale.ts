@@ -8,6 +8,7 @@
  */
 export type PriceMode = 'linear' | 'log' | 'percent'
 export type PriceFormat = 'price' | 'volume'
+export type ManualPriceView = { mode: PriceMode; bottom: number; top: number }
 
 export interface PriceScaleOptions {
   marginTop: number
@@ -79,6 +80,12 @@ export class PriceScale {
   private lo = 0
   private hi = 1
   private base = 1
+  /**
+   * A faixa já veio dos preços da série (um ajuste com dados ou uma escala manual restaurada). Até lá, `lo`/`hi`
+   * são a faixa padrão de um gráfico vazio (ou da série anterior, antes do primeiro quadro com a nova): arrastar o
+   * eixo nesse estado gravaria essa faixa como manual e tiraria as velas da tela, então os gestos não agem.
+   */
+  ready = false
 
   constructor(options: Partial<PriceScaleOptions> = {}) {
     this.options = { marginTop: 0.1, marginBottom: 0.1, marginTopPx: 0, format: 'price', precision: 2, ...options }
@@ -114,6 +121,56 @@ export class PriceScale {
     this.autoScale = on
   }
 
+  /** Bounds expressed relative to the visible prices, so the framing can move to another symbol. */
+  manualView(min: number, max: number): ManualPriceView | undefined {
+    if (this.autoScale) return
+    const [low, high] = this.referenceRange(min, max)
+    if (!(high > low) || !Number.isFinite(high - low)) return
+    return { mode: this.mode, bottom: (this.lo - low) / (high - low), top: (this.hi - low) / (high - low) }
+  }
+
+  restoreManualView(view: ManualPriceView, min: number, max: number): void {
+    if (view.mode !== this.mode) return
+    const [low, high] = this.referenceRange(min, max)
+    const bottom = low + (high - low) * view.bottom
+    const top = low + (high - low) * view.top
+    if (!(top > bottom) || !Number.isFinite(top - bottom)) return
+    this.lo = bottom
+    this.hi = top
+    this.growthStep = 0
+    this.autoScale = false
+    this.ready = true
+  }
+
+  /** Preços na base e no topo do painel. */
+  priceRange(): { low: number; high: number } {
+    return { low: this.fromValue(this.lo), high: this.fromValue(this.hi) }
+  }
+
+  /**
+   * Faixa manual salva, em preços. Se a barra `fit` não cabe inteira nela, a faixa anda o mínimo necessário com a
+   * mesma amplitude (no valor da escala: preço na linear e no percentual, proporção entre topo e base na log) e só se
+   * amplia quando a barra é maior que a amplitude.
+   */
+  restorePriceRange(low: number, high: number, fit?: { low: number; high: number }): void {
+    let bottom = this.toValue(low)
+    let top = this.toValue(high)
+    if (!(top > bottom) || !Number.isFinite(top - bottom)) return
+    if (fit && Number.isFinite(fit.low) && Number.isFinite(fit.high)) {
+      const a = this.toValue(Math.min(fit.low, fit.high))
+      const b = this.toValue(Math.max(fit.low, fit.high))
+      const span = top - bottom
+      if (b - a > span) [bottom, top] = [a, b]
+      else if (a < bottom) [bottom, top] = [a, a + span]
+      else if (b > top) [bottom, top] = [b - span, b]
+    }
+    this.lo = bottom
+    this.hi = top
+    this.growthStep = 0
+    this.autoScale = false
+    this.ready = true
+  }
+
   setGrowth(on: boolean): void {
     this.growth = on
     if (!on) this.growthStep = 0
@@ -128,6 +185,7 @@ export class PriceScale {
    * (bottom), o preço fica na metade oposta e o Auto desliga. Compatível com s2-139/141 (nível 3).
    */
   pin(side: 'top' | 'bottom'): void {
+    if (!this.ready) return
     const span = this.hi - this.lo
     if (side === 'top') this.hi += span
     else this.lo -= span
@@ -163,9 +221,19 @@ export class PriceScale {
     return this.fromValue(this.yToValue(y))
   }
 
+  private referenceRange(min: number, max: number): [number, number] {
+    const low = this.toValue(min)
+    const high = this.toValue(max)
+    if (high - low >= 1e-12) return [low, high]
+    const pad = Math.abs(this.mode === 'linear' ? low : 1) * FLAT || FLAT
+    return [low - pad, high + pad]
+  }
+
   /** Auto-ajuste à faixa de preços visível (não faz nada com o automático desligado). */
   fit(min: number, max: number): void {
-    if (!this.autoScale || !Number.isFinite(min) || !Number.isFinite(max)) return
+    if (!Number.isFinite(min) || !Number.isFinite(max)) return
+    this.ready = true
+    if (!this.autoScale) return
     this.growthStep = 0
     if (this.growth && this.mode === 'linear' && max > min) {
       // Growth: hipótese nossa que reproduz A 1D (100–200 / 20) e TSLA 1D (250–550 / 50), nível 3.
@@ -180,13 +248,7 @@ export class PriceScale {
       this.growthStep = step
       return
     }
-    let a = this.toValue(min)
-    let b = this.toValue(max)
-    if (b - a < 1e-12) {
-      const pad = Math.abs(this.mode === 'linear' ? a : 1) * FLAT || FLAT
-      a -= pad
-      b += pad
-    }
+    const [a, b] = this.referenceRange(min, max)
     const { marginBottom: mb } = this.options
     const mt = this.options.marginTop + (this.height > 0 ? this.options.marginTopPx / this.height : 0)
     const span = (b - a) / Math.max(1e-6, 1 - mt - mb)
@@ -196,6 +258,7 @@ export class PriceScale {
 
   /** Arrastar o eixo: multiplica a faixa visível por `factor` (> 1 comprime) em torno do centro e desliga o automático. */
   stretch(factor: number): void {
+    if (!this.ready) return
     const mid = (this.hi + this.lo) / 2
     const [min, max] = this.halfLimits(mid)
     const now = (this.hi - this.lo) / 2
@@ -222,6 +285,7 @@ export class PriceScale {
 
   /** Rolar o preço: o conteúdo anda `dy` pixels (só faz sentido sem o automático). */
   pan(dy: number): void {
+    if (!this.ready) return
     const dv = ((this.inverted ? -dy : dy) / this.height) * (this.hi - this.lo)
     this.hi += dv
     this.lo += dv

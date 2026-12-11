@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { initialWorkspace, keepWorkspaceView, parseWorkspace, workspaceReducer, workspaceView } from './workspace.ts';
-import type { Action, Workspace } from './workspace.ts';
+import { allDashboards, initialWorkspace, keepWorkspaceView, parseWorkspace, workspaceReducer, workspaceView } from './workspace.ts';
+import type { Action, Dashboard, Workspace } from './workspace.ts';
 
 const storageKey = 'eagle.workspace.v1'; // Keep the original key so saved workspaces can be upgraded.
 const invalidWarning = 'Saved settings could not be restored. They are still in storage, and changes will apply in this tab.';
 const historyLimit = 50;
-const navigationActions = new Set<Action['type']>(['select-folder', 'select-dashboard', 'open-settings']);
+const actionsOutsideUndo = new Set<Action['type']>(['select-folder', 'select-dashboard', 'open-settings', 'set-chart-view']);
 const sessionWarning = 'Changes could not be saved in this browser. They will apply in this tab.';
 
 type Snapshot = { state: Workspace; saved: string | null; warning: string; savedView?: ReturnType<typeof workspaceView> };
@@ -51,6 +51,25 @@ export function handleUndoShortcut(event: KeyboardEvent, undo: () => Promise<boo
   if (target?.closest?.('textarea, [contenteditable]:not([contenteditable="false"]), input:not([type]), input:is([type="text"], [type="search"], [type="email"], [type="url"], [type="tel"], [type="password"], [type="number"])')) return;
   event.preventDefault();
   void undo();
+}
+
+function keepChartViews(previous: Workspace, current: Workspace): Workspace {
+  const dashboards = new Map(allDashboards(current).map(dashboard => [dashboard.id, dashboard]));
+  function restoreDashboard(dashboard: Dashboard): Dashboard {
+    const panels = dashboards.get(dashboard.id)?.panels;
+    if (!dashboard.panels || !panels) return dashboard;
+    const currentCharts = new Map(panels.filter(panel => panel.kind === 'chart').map(panel => [panel.id, panel]));
+    return { ...dashboard, panels: dashboard.panels.map(panel => {
+      const currentChart = currentCharts.get(panel.id);
+      return panel.kind === 'chart' && currentChart && currentChart.chartView !== panel.chartView
+        ? { ...panel, chartView: currentChart.chartView } : panel;
+    }) };
+  }
+  return {
+    ...previous,
+    looseDashboards: previous.looseDashboards.map(restoreDashboard),
+    folders: previous.folders.map(folder => ({ ...folder, dashboards: folder.dashboards.map(restoreDashboard) })),
+  };
 }
 
 export function useWorkspace() {
@@ -109,7 +128,7 @@ export function useWorkspace() {
   const apply: ApplyAction = useCallback(action => transact(current => {
     const next = applyWorkspaceAction(current, action);
     if (action.type === 'reset-view') history.current = [];
-    else if (next.state !== current.state && !navigationActions.has(action.type) &&
+    else if (next.state !== current.state && !actionsOutsideUndo.has(action.type) &&
       (action.type !== 'update-market-data' || action.undoable !== false)) {
       history.current.push(current.state);
       if (history.current.length > historyLimit) history.current.shift();
@@ -122,7 +141,7 @@ export function useWorkspace() {
     if (!previous) return current;
     const viewed = keepWorkspaceView(previous, workspaceView(current.state));
     const state = current.state.activeDashboardId && !viewed.activeDashboardId ? previous : viewed;
-    return persistWorkspace(current, state, state === previous);
+    return persistWorkspace(current, keepChartViews(state, current.state), state === previous);
   }), [transact]);
 
   return { state: snapshot.state, apply, undo, warning: snapshot.warning };

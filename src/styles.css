@@ -230,6 +230,12 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .chart-data-line, .chart-panel-legend { display: flex; align-items: center; gap: 7px; color: #aaa; font-size: 10px; white-space: nowrap; }
 .chart-data-line { overflow: hidden; min-height: 15px; }
 .chart-panel-source { color: var(--gold); }
+.chart-history-status { position: absolute; inset: 44% 8px auto; display: flex; justify-content: center; align-items: center;
+  gap: 8px; color: var(--muted); font-size: 11px; pointer-events: none; }
+.chart-history-status button { pointer-events: auto; color: var(--text); background: #101010; border: 1px solid #39332a; }
+.chart-history-note { position: absolute; left: 8px; bottom: 34px; display: flex; gap: 6px; align-items: center; padding: 2px 6px;
+  color: #a2a2a2; font-size: 11px; background: #101010cc; border: 1px solid #2a2a2a; pointer-events: none; }
+.chart-history-note button { pointer-events: auto; color: var(--text); background: #101010; border: 1px solid #39332a; font-size: 11px; }
 .chart-panel-legend { flex-wrap: wrap; gap: 2px 6px; margin-top: 2px; }
 .chart-panel-legend[data-layout='stacked'] { flex-direction: column; flex-wrap: nowrap; align-items: flex-start; }
 .chart-panel-legend button { pointer-events: auto; padding: 1px 3px; border: 1px solid transparent; background: #080808aa; font-size: inherit; }

@@ -2369,6 +2369,23 @@ describe('painéis de Markets', () => {
     await click(keylessButton('Universe', watchlistRow('Universe', grid)));
     assert.ok(byLabel('Watchlist assets', grid).querySelector('th[data-column^="custom:Formula:"]'));
   });
+  it('restaura um dashboard com cores antigas e usa o ativo da Watchlist nos gráficos', async () => {
+    const watchlist = { id: 'list', kind: 'watchlist', x: 0, y: 0, w: 12, h: 12, symbolGroup: 'red', panelSymbol: 'ORBX' };
+    const chart = { id: 'chart', kind: 'chart', x: 12, y: 0, w: 12, h: 12, symbolGroup: 'none', panelSymbol: 'VELX' };
+    seed([watchlist, chart]);
+    const state = JSON.parse(localStorage.getItem(storageKey)!) as Workspace;
+    state.looseDashboards.find(dashboard => dashboard.id === dashboardId)!.marketData = {
+      ...marketFixture(), listId: 'favorites', symbol: 'ORBX',
+    };
+    localStorage.setItem(storageKey, JSON.stringify(state));
+    const grid = await open();
+    assert.equal(grid.querySelector('[aria-label^="Symbol group for"]'), null);
+    await click(keylessButton('NRTX', byLabel('Watchlist assets', grid)));
+    assert.ok(byLabel('NRTX chart with simulated data', byLabel('Chart', grid)));
+    assert.equal(savedPanels()?.length, 2);
+    assert.ok(savedPanels()?.every(panel => !('symbolGroup' in panel) && !('panelSymbol' in panel)));
+  });
+
   it('abre Markets com quatro caixas, lista apps e guarda pastas, ativos e notas', async () => {
     const view = await render(<App />);
     await click(byLabel('Open pages and dashboards'));

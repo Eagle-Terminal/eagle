@@ -1,0 +1,66 @@
+import { defineConfig } from 'vite';
+import { createHistoryPilot } from './server/historyPilot.mjs';
+import { historyLiveResponse, historyResponse } from './server/historyRoute.mjs';
+import { createHistoryRoutes } from './server/historyProxy.mjs';
+
+// Local mode: the dev server runs the history service in process and calls Alpaca itself.
+function chartHistoryPilot(headers) {
+  let logger;
+  // EAGLE_HISTORY_INITIAL_BARS (for example 1D=300) shortens the first answer, to test views it does not cover.
+  const initialBars = Object.fromEntries((process.env.EAGLE_HISTORY_INITIAL_BARS ?? '').split(',').filter(Boolean).map(item => {
+    const [interval, bars] = item.split('=');
+    if (!['1D', '1h', '1m', '5m', '30m'].includes(interval) || !/^\d+$/.test(bars) || +bars < 1 || +bars > 10_000) throw new Error('Invalid EAGLE_HISTORY_INITIAL_BARS');
+    return [interval, Number(bars)];
+  }));
+  const pilot = createHistoryPilot({ headers, initialBars, log: message => logger?.warn(message) });
+  return {
+    name: 'eagle-local-chart-history',
+    configureServer(server) {
+      logger = server.config.logger;
+      for (const [path, respond] of [['/api/chart-history', historyResponse], ['/api/chart-live', historyLiveResponse]]) {
+        server.middlewares.use(path, async (req, res) => {
+          const reply = (code, body, headers = {}) => {
+            res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers });
+            res.end(body);
+          };
+          if (req.method !== 'GET' || ['cross-site', 'same-site'].includes(req.headers['sec-fetch-site'])) {
+            return reply(403, '{"error":"Request refused"}');
+          }
+          const { status, body, headers } = await respond(pilot, new URL(req.url, 'http://localhost').searchParams);
+          reply(status, body, headers);
+        });
+      }
+      // Without the service's SQLite the local mode keeps no notices: they are accepted and dropped.
+      server.middlewares.use('/api/chart-notice', (req, res) => {
+        res.writeHead(req.method === 'POST' ? 204 : 403, { 'Cache-Control': 'no-store' });
+        res.end();
+      });
+    },
+  };
+}
+
+// Same-origin proxy in Vite development and preview; the built site uses server/web.mjs.
+function chartHistoryRemote(base, token) {
+  let logger;
+  const routes = createHistoryRoutes({ base, token, log: message => logger?.warn(message) });
+  function mount(server) {
+    logger = server.config.logger;
+    for (const [path, middleware] of routes) server.middlewares.use(path, middleware);
+  }
+  return { name: 'eagle-remote-chart-history', configureServer: mount, configurePreviewServer: mount };
+}
+
+export default defineConfig(({ command, isPreview }) => {
+  // A real-data chart is the only mode in every served or built version of Eagle.
+  const define = { 'import.meta.env.EAGLE_HISTORY_PILOT': 'true' };
+  if (command === 'build') return { define };
+
+  const remote = process.env.EAGLE_HISTORY_REMOTE_URL;
+  if (!remote && !isPreview && process.env.EAGLE_HISTORY_PILOT === '1') {
+    const key = process.env.ALPACA_API_KEY_ID;
+    const secret = process.env.ALPACA_API_SECRET;
+    if (!key || !secret) throw new Error('The local chart history requires Alpaca credentials in the server environment');
+    return { define, plugins: [chartHistoryPilot({ 'APCA-API-KEY-ID': key, 'APCA-API-SECRET-KEY': secret })] };
+  }
+  return { define, plugins: [chartHistoryRemote(remote, process.env.EAGLE_HISTORY_TOKEN)] };
+});

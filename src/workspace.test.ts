@@ -471,3 +471,55 @@ test('migrates legacy watchlists to Universe and Favorites without discarding us
   assert.ok(!restored.lists.some(item => item.name === 'S&P500' || item.name === 'Dow Jones'));
   assert.equal(JSON.stringify(restore(restored)), JSON.stringify(restored));
 });
+
+test('a chart panel keeps its view per interval, apart from its settings, and a new panel starts without one', () => {
+  const chart = { id: 'p1', kind: 'chart', x: 0, y: 0, w: 8, h: 8 };
+  let state = reduce(screener(), { type: 'set-dashboard-panels', folderId: 'screener', id: 'd1', panels: [chart] });
+  const target = { folderId: 'screener', id: 'd1', panelId: 'p1' };
+  const daily = { symbol: 'SPY', interval: '1D' as const, follow: true, bars: 504, offset: 3, from: 1_650_000_000, to: 1_710_000_000 };
+  const hourly = { symbol: 'SPY', interval: '1h' as const, follow: false, bars: 120, offset: 0, from: 1_700_000_000, to: 1_700_400_000 };
+  state = reduce(state, { type: 'set-chart-view', ...target, view: daily });
+  state = reduce(state, { type: 'set-chart-view', ...target, view: hourly });
+  const panel = () => state.folders.find(folder => folder.id === 'screener')!.dashboards[0].panels![0];
+  assert.deepEqual(panel().chartView, { '1D': daily, '1h': hourly });
+  assert.equal(panel().chartSettings, undefined, 'the view is not a chart setting');
+  assert.equal(reduce(state, { type: 'set-chart-view', ...target, view: { ...daily } }), state, 'an unchanged view is not saved again');
+  for (const view of [{ ...daily, bars: 0 }, { ...daily, interval: '2x' }, { ...daily, to: 1 }]) {
+    assert.equal(reduce(state, { type: 'set-chart-view', ...target, view: view as typeof daily }), state);
+  }
+  assert.equal(reduce(state, { type: 'set-chart-view', ...target, panelId: 'nope', view: daily }), state);
+  // Moving the panels keeps the view; a new chart panel opens on the default view.
+  state = reduce(state, { type: 'set-dashboard-panels', folderId: 'screener', id: 'd1', panels: [{ ...chart, x: 8 }, { ...chart, id: 'p2', x: 16 }] });
+  assert.deepEqual(panel().chartView, { '1D': daily, '1h': hourly });
+  assert.equal(state.folders.find(folder => folder.id === 'screener')!.dashboards[0].panels![1].chartView, undefined);
+  assert.deepEqual(parseWorkspace(JSON.stringify(state)), state);
+  const saved = JSON.parse(JSON.stringify(state));
+  saved.folders.find((folder: { id: string }) => folder.id === 'screener').dashboards[0].panels[0].chartView = { '1h': daily };
+  assert.equal(parseWorkspace(JSON.stringify(saved)), null, 'a view is stored under its own interval');
+});
+
+test('adding a separator in a joined dashboard keeps the current chart view over a stale layout snapshot', () => {
+  const location = { folderId: 'screener', id: 'd1' };
+  const chart = { id: 'a', kind: 'chart', x: 0, y: 0, w: 12, h: 12 };
+  const notes = { id: 'notes', kind: 'notes', x: 12, y: 0, w: 12, h: 12 };
+  const view = { symbol: 'AAPL', interval: '1D' as const, follow: true, bars: 120, offset: 10,
+    from: 1_650_000_000, to: 1_710_000_000, scale: 'manual' as const, priceLow: 90, priceHigh: 150 };
+  let state = reduce(screener(), { ...location, type: 'set-dashboard-panels', panels: [chart, notes] });
+  state = reduce(state, { ...location, type: 'set-chart-view', panelId: chart.id, view });
+  state = reduce(state, { ...location, type: 'set-panel-color', panelId: chart.id, color: 'blue' });
+  state = reduce(state, { ...location, type: 'set-dashboard-preference', key: 'joined', value: true, scope: 'page' });
+  const separator = { id: 'line', kind: 'separator', overlay: true as const, separatorOrientation: 'vertical' as const, x: 12, y: 0, w: 1, h: 12 };
+  const addSeparator = { ...location, type: 'set-dashboard-panels' as const, panels: [chart, notes, separator] };
+  assert.equal(reduce(state, { ...addSeparator, panels: [{ ...chart, w: 11 }, notes, separator] }), state);
+  assert.equal(reduce(state, { ...addSeparator, panels: [notes, chart, separator] }), state);
+  state = reduce(state, addSeparator);
+  const restored = parseWorkspace(JSON.stringify(state))!;
+  const panels = restored.folders.find(folder => folder.id === 'screener')!.dashboards[0].panels!;
+  assert.deepEqual(panels, [{ ...chart, color: 'blue', chartView: { '1D': view } }, notes, separator]);
+  state = reduce(state, { ...location, type: 'set-dashboard-preference', key: 'joined', value: false, scope: 'page' });
+  state = reduce(state, { ...addSeparator, presentation: { panelId: notes.id, title: 'Research' } });
+  state = reduce(state, { ...addSeparator, presentation: { panelId: notes.id, size: 'large' } });
+  const after = state.folders.find(folder => folder.id === 'screener')!.dashboards[0].panels!;
+  assert.deepEqual(after[1], { ...notes, title: 'Research', size: 'large' });
+  assert.deepEqual(after[0], panels[0]);
+});

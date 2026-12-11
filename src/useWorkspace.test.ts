@@ -1,8 +1,10 @@
+import { render } from '../test/render.mjs';
+import { act, createElement } from 'react';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
-import { applyWorkspaceAction, readWorkspace } from './useWorkspace.ts';
-import { initialWorkspace, MARKETS_DASHBOARD_ID } from './workspace.ts';
+import { applyWorkspaceAction, readWorkspace, useWorkspace } from './useWorkspace.ts';
+import { allDashboards, initialWorkspace, MARKETS_DASHBOARD_ID } from './workspace.ts';
 
 const storageKey = 'eagle.workspace.v1';
 const createFolder = { type: 'create-folder', id: 'ideas', name: 'Ideias' } as const;
@@ -79,4 +81,39 @@ test('a write failure keeps the warning and the saved data while edits continue 
   assert.equal(next.warning, result.warning);
   assert.equal(storage.setItem.mock.callCount(), 1);
   assert.equal(storage.getItem(storageKey), saved);
+});
+
+test('undo removes the separator and keeps the chart views just saved', async t => {
+  const state = initialWorkspace();
+  const dashboard = allDashboards(state).find(item => item.id === MARKETS_DASHBOARD_ID)!;
+  const { id, folderId } = dashboard;
+  const chart = { id: 'prices', kind: 'chart', x: 0, y: 0, w: 12, h: 12 };
+  const notes = { id: 'notes', kind: 'notes', x: 12, y: 0, w: 12, h: 12 };
+  const separator = { id: 'line', kind: 'separator', overlay: true as const, separatorOrientation: 'vertical' as const, x: 12, y: 0, w: 1, h: 12 };
+  const location = { id, folderId };
+  mockStorage(t, JSON.stringify(state));
+  let workspace!: ReturnType<typeof useWorkspace>;
+  function Panel() {
+    workspace = useWorkspace();
+    return null;
+  }
+  const page = await render(createElement(Panel));
+  t.after(() => page.unmount());
+  const apply = (action: Parameters<typeof workspace.apply>[0]) => act(async () => { assert.equal(await workspace.apply(action), true, action.type); });
+  await apply({ ...location, type: 'set-dashboard-panels', panels: [chart, notes] });
+  await apply({ ...location, type: 'set-dashboard-preference', key: 'joined', value: true, scope: 'page' });
+  await apply({ ...location, type: 'set-dashboard-panels', panels: [chart, notes, separator] });
+  const panels = () => allDashboards(workspace.state).find(item => item.id === id)!.panels!;
+  assert.ok(panels().some(panel => panel.id === 'line'));
+  const daily = { symbol: 'SPY', interval: '1D' as const, follow: true, bars: 120, offset: 7, from: 1_650_000_000, to: 1_710_000_000, scale: 'manual' as const, priceLow: 400, priceHigh: 600 };
+  const hourly = { ...daily, interval: '1h' as const, offset: 4 };
+  for (const view of [daily, hourly]) {
+    await apply({ ...location, type: 'set-chart-view', panelId: chart.id, view });
+  }
+  await act(async () => { assert.equal(await workspace.undo(), true); });
+  assert.ok(!panels().some(panel => panel.id === 'line'));
+  const views = { '1D': daily, '1h': hourly };
+  assert.deepEqual(panels().find(panel => panel.id === chart.id)?.chartView, views);
+  const restored = allDashboards(readWorkspace().state).find(item => item.id === id)!;
+  assert.deepEqual(restored.panels!.find(panel => panel.id === chart.id)?.chartView, views);
 });

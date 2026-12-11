@@ -1,0 +1,953 @@
+// Closed-session chart history for the Eagle pilot, loaded on demand one series (symbol and interval) at a time
+// from Alpaca SIP bars. A series is reused until a newer NYSE session has closed and Alpaca has had time to publish
+// it; the least recently used series are dropped when the cache reaches its byte limit.
+import { exchangeChartTime } from './chartTime.mjs';
+import { HISTORY_FLOOR } from './historyStore.mjs';
+import { usRegularClose } from '../src/dashboard/marketSessions.ts';
+import { HISTORY_INITIAL_BARS, HISTORY_INTERVALS, isHistorySeries, isHistorySymbol, isIntradayBase } from '../src/chart/historyUniverse.ts';
+import { INTRADAY_BASES, groupClock, provisionalDaily } from '../src/chart/intraday.ts';
+
+// `lookbackDays` only bounds the query window: the newest `bars` bars inside it are requested, newest first.
+export const INTERVALS = new Map([
+  ['1D', { timeframe: '1Day', bars: HISTORY_INITIAL_BARS['1D'], lookbackDays: 1200 }],
+  ['1h', { timeframe: '1Hour', bars: HISTORY_INITIAL_BARS['1h'], lookbackDays: 120 }],
+  // The intraday bases, stored with extended hours; every intraday timeframe is grouped from one of them.
+  ['1m', { timeframe: '1Min', bars: HISTORY_INITIAL_BARS['1m'], lookbackDays: 30 }],
+  ['5m', { timeframe: '5Min', bars: HISTORY_INITIAL_BARS['5m'], lookbackDays: 60 }],
+  ['30m', { timeframe: '30Min', bars: HISTORY_INITIAL_BARS['30m'], lookbackDays: 120 }],
+]);
+// Finer bases that can produce a coarser one exactly (clock-aligned buckets, as Alpaca builds them).
+const FINER = { '5m': ['1m'], '30m': ['5m', '1m'] };
+/** Order of the Alpaca requests waiting for a place: the session's minutes, then open charts, then background history. */
+export const PRIORITY = { live: 0, chart: 1, background: 2 };
+if (HISTORY_INTERVALS.some(interval => !INTERVALS.has(interval))) throw new Error('Unconfigured history interval');
+const MINUTE = 60_000;
+const DAY = 1440 * MINUTE;
+const PAGE_LIMIT = 10_000; // Alpaca's maximum bars per page.
+const MAX_PAGES = 4;
+const LIVE_SYMBOLS_PER_REQUEST = 100;
+// Ranges: the most bars one request may ask for, and where a range without a lower bound starts (SIP history
+// begins in 2016). Alpaca pages hourly bars in slices of about 167, so a range gets pages in proportion to its bars.
+export const MAX_RANGE_BARS = 5000;
+const HISTORY_START_DATE = '2015-01-01';
+const MAX_RANGE_PAGES = 40;
+const LATEST_RANGE_TIME = 4_102_444_800; // 2100-01-01, a `before` past any closed session.
+const POST_MARKET_MINUTES = 240; // Alpaca bars include the post-market, which ends four hours after the close.
+const SIP_DELAY_MS = 16 * MINUTE; // Without a paid plan, SIP queries must end at least 15 minutes ago.
+
+export const DEFAULTS = {
+  availableAfterMinutes: 30, // Hypothesis: a session is final in Alpaca this long after the post-market ends.
+  incompleteRetryMs: 15 * MINUTE,
+  maxIncompleteAttempts: 3, // Loads of one session that may return an incomplete batch, the first included.
+  failureRetryMs: 30_000,
+  requestTimeoutMs: 15_000,
+  maxCacheBytes: 24 * 2 ** 20, // Hypothesis: serialized bars kept for every series, to confirm with the measurements.
+  maxConcurrentLoads: 4, // Hypothesis: Alpaca loads in flight at once; further loads wait their turn.
+  initialBars: {}, // Per interval, overrides HISTORY_INITIAL_BARS (local tests of partial first answers).
+  store: undefined, // A historyStore.mjs store: bars persist there and Alpaca is asked only for what it lacks.
+  overlapBars: 5, // Stored bars fetched again next to each missing stretch, to detect a new split adjustment.
+  maxPagesPerMinute: 180, // Alpaca pages in any minute, every caller together (the plan allows 200).
+  ticketIdleMs: 10_000, // A symbol keeps its place in the Alpaca queue this long after its last load ended.
+  livePagesReserve: 10, // Of those, the pages only the session in progress may use (one page refreshes 100 symbols).
+  // The session in progress: minutes asked again on every refresh (corrections), how often the refresh runs, how long a
+  // symbol is refreshed after the last chart asked for it, and how many symbols it may hold.
+  liveOverlapMinutes: 15,
+  liveIntervalMs: 60_000,
+  liveIdleMs: 3 * MINUTE,
+  maxLiveSymbols: 200,
+};
+
+/** Cache key of a series. Feed and adjustment are part of it so a future change cannot mix data. */
+export const seriesKey = (symbol, interval) => `v1|sip|split|${symbol}|${interval}`;
+
+const newYorkClock = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+
+/** New York calendar date (YYYY-MM-DD) and minutes after midnight for an instant. */
+export function newYork(ms) {
+  const p = Object.fromEntries(newYorkClock.formatToParts(ms).map(part => [part.type, part.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, minutes: Number(p.hour) * 60 + Number(p.minute) };
+}
+
+export const addDays = (date, days) => new Date(Date.parse(date + 'T00:00:00Z') + days * DAY).toISOString().slice(0, 10);
+
+/** UTC instant of a New York wall-clock time. */
+export function newYorkInstant(date, minutes) {
+  const wall = Date.parse(date + 'T00:00:00Z') + minutes * MINUTE;
+  let instant = wall + 5 * 60 * MINUTE;
+  for (let i = 0; i < 2; i++) {
+    const seen = newYork(instant);
+    instant += wall - (Date.parse(seen.date + 'T00:00:00Z') + seen.minutes * MINUTE);
+  }
+  return instant;
+}
+
+function calendar(date) {
+  const close = usRegularClose(date);
+  if (close === undefined) throw new Error('The NYSE calendar does not cover ' + date);
+  return close;
+}
+
+/** When Alpaca is expected to hold the complete bars of a trading day. */
+export function availableAt(date, availableAfterMinutes = DEFAULTS.availableAfterMinutes) {
+  return newYorkInstant(date, calendar(date) + POST_MARKET_MINUTES + availableAfterMinutes);
+}
+
+/** The latest NYSE session whose bars are final, and when the next one is expected. */
+export function closedSession(now, availableAfterMinutes = DEFAULTS.availableAfterMinutes) {
+  const today = newYork(now).date;
+  let date;
+  for (let back = 0; back <= 14 && !date; back++) {
+    const day = addDays(today, -back);
+    if (calendar(day) !== null && availableAt(day, availableAfterMinutes) <= now) date = day;
+  }
+  if (!date) throw new Error('No closed session found before ' + today);
+  for (let ahead = 1; ahead <= 14; ahead++) {
+    const day = addDays(date, ahead);
+    if (calendar(day) !== null) return { date, nextChange: availableAt(day, availableAfterMinutes) };
+  }
+  throw new Error('No trading day found after ' + date);
+}
+
+/**
+ * Start of the newest bar a complete series must hold: the session's daily bar; for 1h the last post-market hour
+ * (19:00 ET, or 16:00 ET after an early close); on an intraday base, any bar of the session, since a thinly traded
+ * asset has none in its last minutes and the session is final once it is closed (closedSession).
+ */
+export function expectedNewestBar(interval, session) {
+  if (interval === '1D') return newYorkInstant(session, 0);
+  if (isIntradayBase(interval)) return newYorkInstant(session, 240);
+  return newYorkInstant(session, calendar(session) + POST_MARKET_MINUTES - 60);
+}
+
+/** Instant of a chart time (a New York wall-clock time written as UTC seconds). */
+export function chartInstant(time) {
+  const ms = time * 1000;
+  const midnight = Math.floor(ms / DAY) * DAY;
+  return newYorkInstant(new Date(midnight).toISOString().slice(0, 10), Math.floor((ms - midnight) / MINUTE)) + ms % MINUTE;
+}
+
+/** Last instant a query for the closed `session` may reach. */
+const sessionEnd = (session, now) => Math.min(newYorkInstant(addDays(session, 1), 0) - 1000, now - SIP_DELAY_MS);
+
+/**
+ * Up to `wanted` bars in [start, end], newest first from Alpaca, returned oldest first. `reachedStart` tells that
+ * Alpaca holds no older bars in the window. Past `maxPages`, `strict` fails the load; otherwise the bars so far return.
+ */
+async function fetchBars({ symbol, timeframe, start, end, wanted, maxPages, strict, headers, fetch, timeoutMs, countRequest, beforePage, cancel }) {
+  const url = new URL('https://data.alpaca.markets/v2/stocks/bars');
+  url.search = new URLSearchParams({
+    symbols: symbol, timeframe, feed: 'sip', adjustment: 'split', sort: 'desc', limit: String(Math.min(wanted, PAGE_LIMIT)),
+    start: new Date(start).toISOString(), end: new Date(end).toISOString(),
+  });
+  const newestFirst = [];
+  let pages = 0;
+  let reachedStart = false;
+  for (let page = 1; ; page++) {
+    await beforePage?.();
+    countRequest();
+    pages++;
+    // Each page has its own time limit: the wait for a place in the minute's budget is not Alpaca's time.
+    const signal = cancel ? AbortSignal.any([AbortSignal.timeout(timeoutMs), cancel]) : AbortSignal.timeout(timeoutMs);
+    const response = await fetch(url, { headers, signal, redirect: 'error' });
+    if (!response.ok) throw new Error(`Alpaca HTTP ${response.status}`);
+    const data = await response.json();
+    const source = data.bars?.[symbol] ?? [];
+    if (!Array.isArray(source) || source.length > wanted - newestFirst.length) throw new Error('Invalid chart history response');
+    newestFirst.push(...source);
+    // Without a next page, Alpaca holds no older bars in the window.
+    if (!data.next_page_token) { reachedStart = newestFirst.length < wanted; break; }
+    if (newestFirst.length >= wanted) break;
+    if (data.next_page_token === url.searchParams.get('page_token')) throw new Error('History exceeded the page limit');
+    if (page === maxPages) {
+      if (strict) throw new Error('History exceeded the page limit');
+      break;
+    }
+    url.searchParams.set('page_token', data.next_page_token);
+    url.searchParams.set('limit', String(Math.min(wanted - newestFirst.length, PAGE_LIMIT)));
+  }
+  const oldestFirst = newestFirst.reverse();
+  let previous = -Infinity;
+  const bars = oldestFirst.map(({ t, o: open, h: high, l: low, c: close, v: volume }) => {
+    const time = exchangeChartTime(Date.parse(t) / 1000);
+    if (!(time > previous) || ![open, high, low, close, volume].every(Number.isFinite) ||
+      low <= 0 || volume < 0 || low > Math.min(open, close) || high < Math.max(open, close)) {
+      throw new Error('Invalid chart history');
+    }
+    previous = time;
+    return { time, open, high, low, close, volume };
+  });
+  return { bars, pages, reachedStart, newest: oldestFirst.length ? Date.parse(oldestFirst.at(-1).t) : undefined };
+}
+
+async function loadSeries({ symbol, interval, session, now, wanted, ...rest }) {
+  const { timeframe, lookbackDays } = INTERVALS.get(interval);
+  const expectedNewest = expectedNewestBar(interval, session);
+  const end = sessionEnd(session, now);
+  const { bars, pages, reachedStart, newest } = await fetchBars({
+    symbol, timeframe, start: end - lookbackDays * DAY, end, wanted, maxPages: MAX_PAGES, strict: true, ...rest,
+  });
+  if (!bars.length) throw new Error('Missing chart history');
+  if (newYork(newest).date > session) throw new Error('Chart history includes an unfinished session');
+  // The right date is not enough: an hourly series also needs the session's final post-market hour.
+  return { bars, complete: newest >= expectedNewest, pages, reachedStart };
+}
+
+/**
+ * Up to `wanted` bars before the chart time `before` (and after `after`, when given), within closed sessions.
+ * `coveredUntil` is the exclusive chart time up to which no bar is missing: `before`, or the end of the closed session.
+ */
+/** Exclusive chart time up to which a range before `before` can be complete: `before`, or the end of the closed session. */
+export function rangeTop(session, now, before) {
+  const limit = sessionEnd(session, now);
+  return chartInstant(before) - 1000 <= limit ? before : exchangeChartTime(Math.floor(limit / 1000)) + 1;
+}
+
+export async function loadRange({ symbol, interval, session, now, before, after, wanted, ...rest }) {
+  const { timeframe } = INTERVALS.get(interval);
+  const end = Math.min(chartInstant(before) - 1000, sessionEnd(session, now));
+  const start = after === undefined ? newYorkInstant(HISTORY_START_DATE, 0) : chartInstant(after) + 1000;
+  const coveredUntil = rangeTop(session, now, before);
+  if (end < start) return { bars: [], pages: 0, reachedStart: true, coveredUntil };
+  const maxPages = Math.min(MAX_RANGE_PAGES, Math.ceil(wanted / 100) + 2);
+  const { bars, pages, reachedStart } = await fetchBars({ symbol, timeframe, start, end, wanted, maxPages, strict: false, ...rest });
+  return { bars, pages, reachedStart, coveredUntil };
+}
+
+/**
+ * 1Min bars of several symbols in [start, end] (instants), oldest first by symbol, in chart time. Each page is one counted
+ * request and waits for the limiter. Alpaca fills a page symbol after symbol, so the pages follow its token to the end.
+ */
+async function fetchMinutes({ symbols, start, end, headers, fetch, timeoutMs, countRequest, beforePage }) {
+  const url = new URL('https://data.alpaca.markets/v2/stocks/bars');
+  url.search = new URLSearchParams({
+    symbols: symbols.join(','), timeframe: '1Min', feed: 'sip', adjustment: 'split', sort: 'asc', limit: String(PAGE_LIMIT),
+    start: new Date(start).toISOString(), end: new Date(end).toISOString(),
+  });
+  const out = new Map(symbols.map(symbol => [symbol, []]));
+  for (let page = 1; page <= MAX_RANGE_PAGES; page++) {
+    await beforePage?.();
+    countRequest();
+    const signal = AbortSignal.timeout(timeoutMs);
+    const response = await fetch(url, { headers, signal, redirect: 'error' });
+    if (!response.ok) throw new Error(`Alpaca HTTP ${response.status}`);
+    const data = await response.json();
+    for (const [symbol, source] of Object.entries(data.bars ?? {})) {
+      const held = out.get(symbol);
+      if (!held || !Array.isArray(source)) throw new Error('Invalid chart history response');
+      for (const { t, o: open, h: high, l: low, c: close, v: volume } of source) {
+        const time = exchangeChartTime(Date.parse(t) / 1000);
+        if (!(time > (held.at(-1)?.time ?? -Infinity)) || ![open, high, low, close, volume].every(Number.isFinite) ||
+          low <= 0 || volume < 0 || low > Math.min(open, close) || high < Math.max(open, close)) throw new Error('Invalid chart history');
+        held.push({ time, open, high, low, close, volume });
+      }
+    }
+    if (!data.next_page_token) return out;
+    url.searchParams.set('page_token', data.next_page_token);
+  }
+  throw new Error('History exceeded the page limit');
+}
+
+/**
+ * The global Alpaca limiter. `run` keeps at most `limit` loads at once; `page` holds each page until the last minute has
+ * room for it (`perMinute` pages). Both serve the most urgent priority first (PRIORITY), then in arrival order. The last
+ * `reserve` pages of each minute are kept for the session in progress, so history loads never use up its minute.
+ * Within a priority, a `ticket` (from `ticket()`) orders the work of one chart's opening ahead of charts that asked
+ * later, so the first charts fill their screen instead of all finishing together; without one, arrival order. A
+ * `signal` withdraws a load or page still waiting.
+ */
+export function limiter(limit, perMinute = Infinity, clock = Date.now, reserve = 0) {
+  let running = 0, peakRunning = 0, peakWaiting = 0, peakMinute = 0, delayed = 0, order = 0, timer;
+  const queue = [];
+  const waitingPages = [];
+  const recent = []; // Start of the pages of the last minute.
+  const names = Object.fromEntries(Object.entries(PRIORITY).map(([name, value]) => [value, name]));
+  const pageWaits = Object.fromEntries(Object.keys(PRIORITY).map(name => [name, { pages: 0, delayed: 0, maxWaitMs: 0 }]));
+  const before = (a, b) => a.priority - b.priority || a.ticket - b.ticket || a.order - b.order;
+  const first = list => list.reduce((best, item, index) => before(item, list[best]) < 0 ? index : best, 0);
+  // Adds a waiting item, withdrawn with a rejection when its signal aborts first.
+  const wait = (list, item, signal) => {
+    if (signal?.aborted) return item.reject(signal.reason);
+    list.push(item);
+    signal?.addEventListener('abort', () => {
+      const index = list.indexOf(item);
+      if (index >= 0) { list.splice(index, 1); item.reject(signal.reason); }
+    }, { once: true });
+  };
+  const next = () => {
+    if (running >= limit || !queue.length) return;
+    running++;
+    peakRunning = Math.max(peakRunning, running);
+    const { task, resolve, reject } = queue.splice(first(queue), 1)[0];
+    Promise.resolve().then(task).then(resolve, reject).finally(() => { running--; next(); });
+  };
+  const run = (task, priority = PRIORITY.chart, { ticket, signal } = {}) => new Promise((resolve, reject) => {
+    const at = order++;
+    wait(queue, { task, resolve, reject, priority, ticket: ticket ?? at, order: at }, signal);
+    next();
+    peakWaiting = Math.max(peakWaiting, queue.length);
+  });
+  const drain = () => {
+    const at = clock();
+    while (recent.length && recent[0] <= at - MINUTE) recent.shift();
+    while (waitingPages.length && recent.length < perMinute) {
+      const index = first(waitingPages);
+      if (waitingPages[index].priority !== PRIORITY.live && recent.length >= perMinute - reserve) break;
+      recent.push(at);
+      const page = waitingPages.splice(index, 1)[0];
+      const wait = pageWaits[names[page.priority]];
+      if (wait) { wait.pages++; wait.maxWaitMs = Math.max(wait.maxWaitMs, at - page.queuedAt); if (at > page.queuedAt) wait.delayed++; }
+      page.resolve();
+    }
+    peakMinute = Math.max(peakMinute, recent.length);
+    if (waitingPages.length && !timer) {
+      timer = setTimeout(() => { timer = undefined; drain(); }, Math.max(10, recent[0] + MINUTE - at + 5));
+      timer.unref?.();
+    }
+  };
+  const page = (priority = PRIORITY.chart, { ticket, signal } = {}) => new Promise((resolve, reject) => {
+    const at = order++;
+    wait(waitingPages, { resolve, reject, priority, ticket: ticket ?? at, order: at, queuedAt: clock() }, signal);
+    drain();
+    if (waitingPages.length) delayed++;
+  });
+  return Object.assign(run, {
+    page,
+    ticket: () => order++,
+    waiting: () => queue.length,
+    stats: () => {
+      const at = clock();
+      return { limit, running, waiting: queue.length, peakRunning, peakWaiting, perMinute: Number.isFinite(perMinute) ? perMinute : null,
+        pagesLastMinute: recent.filter(time => time > at - MINUTE).length, peakPagesPerMinute: peakMinute, delayedPages: delayed, waitingPages: waitingPages.length,
+        pagesByPriority: structuredClone(pageWaits) };
+    },
+  });
+}
+
+const newCounters = () => ({
+  requests: 0, hits: 0, misses: 0, joined: 0, stale: 0, refused: 0, loads: 0, incomplete: 0, exhausted: 0, failures: 0,
+  upstreamCalls: 0, evictions: 0, reloads: 0, ranges: 0, rangeJoined: 0, rangeBars: 0,
+  // With a store: Alpaca pages that filled history (populate) or reached the closed session above stored bars (renewal),
+  // series dropped after a price change in the overlap (resets), volume corrections, and answers cut short by a failure.
+  populatePages: 0, renewalPages: 0, resets: 0, corrections: 0, partial: 0, storeReads: 0, derivedBars: 0, storedOnly: 0,
+  // Requests that waited for another request's fetch of the same series instead of asking Alpaca again.
+  sharedFetches: 0,
+  // Range loads withdrawn because every chart that asked for them closed or changed series.
+  cancelled: 0,
+});
+
+// Prices equal (within rounding of a stored double) means the same adjustment; volume alone may be corrected later.
+const samePrice = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a));
+const sameAdjustment = (a, b) => a.time === b.time && ['open', 'high', 'low', 'close'].every(field => samePrice(a[field], b[field]));
+
+/**
+ * One cached series per symbol and interval, loaded on demand, with at most one upstream load per series and session
+ * shared by every caller. `get` resolves to { state: hit | miss | joined | stale, entry, ttl } or rejects when nothing can be
+ * served.
+ */
+export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Date.now, log = () => {}, ...options }) {
+  const settings = { ...DEFAULTS, ...options };
+  const cache = new Map();
+  // Loads in flight by series and session: a request made after the session changed never joins an older load.
+  const pending = new Map();
+  const loadKey = (key, session) => `${key}@${session}`;
+  const loading = key => [...pending.keys()].some(item => item.startsWith(key + '@'));
+  // Loads of the series' latest session, kept apart from the bars so dropping a series does not restart its
+  // incomplete-load limit. Bounded by the validated universe, like the counters.
+  const tallies = new Map();
+  const failures = new Map();
+  // Bounded by the validated universe: at most one set of counters per series.
+  const counters = new Map();
+  // Alpaca requests at once, across every series; the excess waits in arrival order. Only the requests to Alpaca take a
+  // place: bars already in the store or in the cache are served while the queue is full.
+  const alpaca = limiter(settings.maxConcurrentLoads, settings.maxPagesPerMinute, now, Math.min(settings.livePagesReserve, Math.floor(settings.maxPagesPerMinute / 4)));
+  // With a store, the Alpaca request filling a missing stretch of each series, released once its bars are written. A
+  // request finding one in flight waits for it and reads the store again: concurrent requests over the same gap share
+  // one fetch, and the fetches of one series run one at a time.
+  const fetching = new Map();
+  // Range loads in flight, shared by identical requests of the same session. Ranges are not cached here: the
+  // browser keeps the bars it receives and asks only for what it lacks.
+  const ranges = new Map();
+  const initialBars = interval => settings.initialBars[interval] ?? INTERVALS.get(interval).bars;
+  // One ticket per symbol while its chart keeps asking (loads in flight, or the last ended under `ticketIdleMs` ago):
+  // the head, the 1D series and each range of one opening share the place of the first request.
+  const tickets = new Map();
+  function ticketFor(symbol) {
+    let held = tickets.get(symbol);
+    if (!held || !held.active && now() - held.idleAt > settings.ticketIdleMs) tickets.set(symbol, held = { ticket: alpaca.ticket(), active: 0, idleAt: 0 });
+    held.active++;
+    return { ticket: held.ticket, done: () => { if (--held.active === 0) held.idleAt = now(); } };
+  }
+  let cacheBytes = 0;
+  let evictions = 0;
+  const countersFor = key => counters.get(key) ?? counters.set(key, newCounters()).get(key);
+
+  // A complete series, or an incomplete one out of attempts, is kept until the next session is expected.
+  const settled = entry => entry.complete || entry.attempts >= settings.maxIncompleteAttempts;
+  const ttl = (entry, session, at) => Math.max(0, (settled(entry) ? session.nextChange : entry.retryAt) - at);
+
+  /**
+   * The newest bars of a coarser intraday base below `upper`, produced from a finer base stored over that stretch and
+   * written to the store: only whole buckets, so the stretch it covers starts at the first bucket the finer base holds
+   * entirely. Undefined when no finer base holds the bars just below `upper`.
+   */
+  function derive({ key, symbol, interval, session, upper, floor, need, sessionTop }) {
+    const db = settings.store;
+    const size = (INTRADAY_BASES[interval] ?? 0) * 60;
+    for (const finer of FINER[interval] ?? []) {
+      const fineKey = seriesKey(symbol, finer);
+      const ratio = INTRADAY_BASES[interval] / INTRADAY_BASES[finer];
+      const limit = (need + 1) * ratio;
+      const read = db.read(fineKey, upper, floor > HISTORY_FLOOR ? floor - 1 : undefined, limit);
+      if (!read.span) continue;
+      const lowest = read.bars.length === limit ? read.bars[0].time : Math.max(read.span.start, floor);
+      const start = Math.ceil(lowest / size) * size;
+      const end = Math.floor(upper / size) * size === upper ? upper : Math.floor((upper - 1) / size) * size;
+      if (!(end > start)) continue;
+      const bars = groupClock(read.bars.filter(bar => bar.time >= start && bar.time < end), INTRADAY_BASES[interval]);
+      const info = upper === sessionTop ? db.info(fineKey) : undefined;
+      db.write(key, bars, start, end, info?.session === session.date ? { date: info.session, complete: !!info.complete } : undefined);
+      return { bars, start };
+    }
+    return undefined;
+  }
+
+  /**
+   * With a store: up to `wanted` bars before `before` (and newer than `after`), read from the stored complete stretches
+   * and fetched from Alpaca only where a stretch is missing. Each fetch also asks for up to `overlapBars` stored bars on
+   * each side; a price that differs there means a new adjustment, so the series is dropped and loaded again, and stored
+   * bars of the old adjustment never join the answer. A failure after some bars were found returns them, cut short.
+   */
+  async function storedRange({ key, symbol, interval, session, at, before, after, wanted, count, priority, ticket, signal }) {
+    const db = settings.store;
+    const top = rangeTop(session.date, at, before);
+    const sessionTop = rangeTop(session.date, at, LATEST_RANGE_TIME);
+    const floor = after === undefined ? HISTORY_FLOOR : after + 1;
+    const expectedNewest = exchangeChartTime(Math.floor(expectedNewestBar(interval, session.date) / 1000));
+    // End of the session's day in chart time. Until midnight ET the session top follows the clock (the SIP delay), so a
+    // stretch covered only to it would look incomplete to every later request.
+    const dayEnd = Date.parse(addDays(session.date, 1) + 'T00:00:00Z') / 1000;
+    const totals = { pages: 0, upstreamMs: 0, storeMs: 0, queueMs: 0, populatePages: 0, renewalPages: 0, derivedBars: 0 };
+    const timed = (field, work) => { const t = performance.now(); try { return work(); } finally { totals[field] += performance.now() - t; } };
+    for (let attempt = 1; ; attempt++) {
+      // Another load may drop the series while this one waits for Alpaca: its bars would then mix two adjustments.
+      const revision = db.revision(key);
+      const parts = []; // Newest stretch first.
+      let restart = false;
+      let need = wanted, upper = top, reachedStart = false, reset = false;
+      while (need > 0 && upper > floor) {
+        const stored = timed('storeMs', () => db.read(key, upper, after, need));
+        count.storeReads++;
+        if (stored.span) {
+          if (stored.bars.length) { parts.push(stored.bars); need -= stored.bars.length; }
+          if (need > 0 && stored.span.start <= floor) reachedStart = true;
+          if (need === 0 || reachedStart) break;
+          upper = stored.span.start;
+          continue;
+        }
+        // Another request is filling a stretch of this series: wait for it, then read the store again.
+        const inFlight = fetching.get(key);
+        if (inFlight) {
+          count.sharedFetches++;
+          const waitedAt = performance.now();
+          await inFlight;
+          totals.queueMs += performance.now() - waitedAt;
+          if (db.revision(key) !== revision) { restart = true; break; }
+          continue;
+        }
+        // A finer base that holds the stretch below `upper` gives this base without Alpaca, written as this base's own bars.
+        const derived = timed('storeMs', () => derive({ key, symbol, interval, session, upper, floor, need, sessionTop }));
+        if (derived) {
+          count.derivedBars += derived.bars.length;
+          totals.derivedBars += derived.bars.length;
+          const served = derived.bars.slice(-need);
+          if (served.length) { parts.push(served); need -= served.length; }
+          upper = derived.start;
+          continue;
+        }
+        // A missing stretch [low, upper): down to the stored stretch below it, or to the floor.
+        // The stored stretch above is checked whenever it starts where the missing one ends, as when the browser asks
+        // for the bars before the oldest one it holds.
+        const { below, overlapBelow, overlapAbove } = timed('storeMs', () => {
+          const below = db.below(key, upper);
+          const above = db.above(key, upper);
+          return {
+            below: below && below.end > floor ? below : undefined,
+            overlapBelow: below && below.end > floor ? db.edge(key, Math.max(below.start, floor), below.end, settings.overlapBars) : [],
+            overlapAbove: above?.start === upper ? db.edge(key, upper, above.end, settings.overlapBars, true) : [],
+          };
+        });
+        const low = below ? below.end : floor;
+        const fetchLow = overlapBelow[0]?.time ?? low;
+        const fetchHigh = overlapAbove.length ? overlapAbove.at(-1).time + 1 : upper;
+        // A renewal adds sessions above a series stored at an older session; anything else fills history.
+        const storedSession = upper === sessionTop && below ? db.info(key)?.session : undefined;
+        const renewal = !!storedSession && storedSession < session.date;
+        let result;
+        const queuedAt = performance.now();
+        let startedAt;
+        const request = alpaca(() => {
+          startedAt = performance.now();
+          totals.queueMs += startedAt - queuedAt;
+          return loadRange({
+            symbol, interval, session: session.date, now: at, before: fetchHigh, after: fetchLow <= HISTORY_FLOOR ? undefined : fetchLow - 1,
+            wanted: need + overlapAbove.length + overlapBelow.length, headers, fetch, timeoutMs: settings.requestTimeoutMs,
+            countRequest: () => { count.upstreamCalls++; count[renewal ? 'renewalPages' : 'populatePages']++; totals[renewal ? 'renewalPages' : 'populatePages']++; },
+            beforePage: () => alpaca.page(priority, { ticket, signal }), cancel: signal,
+          });
+        }, priority, { ticket, signal });
+        // Released once the bars are written, so a request that waited for it finds them in the store.
+        let release;
+        const shared = new Promise(resolve => { release = resolve; });
+        fetching.set(key, shared);
+        try {
+          try {
+            result = await request;
+          } catch (error) {
+            if (!parts.length) throw error;
+            count.partial++;
+            log(`Chart history ${symbol} ${interval}: ${error.message}; serving the stored bars`);
+            break;
+          } finally {
+            if (startedAt !== undefined) totals.upstreamMs += performance.now() - startedAt;
+          }
+          totals.pages += result.pages;
+          if (db.revision(key) !== revision) {
+            if (attempt > 3) throw new Error('Chart history adjustment keeps changing');
+            restart = true;
+            break;
+          }
+          const fetched = result.bars;
+          // The overlap: stored bars must come back with the same prices, or the adjustment changed.
+          const check = [...overlapBelow, ...overlapAbove];
+          const byTime = new Map(fetched.map(bar => [bar.time, bar]));
+          const seen = check.filter(bar => byTime.has(bar.time) || bar.time >= fetched[0]?.time);
+          if (seen.some(bar => !byTime.has(bar.time) || !sameAdjustment(bar, byTime.get(bar.time)))) {
+            if (attempt > 3) throw new Error('Chart history adjustment keeps changing');
+            // The intraday bases of a symbol change adjustment together: one must never be derived from another's old prices.
+            for (const sibling of isIntradayBase(interval) ? Object.keys(INTRADAY_BASES).map(base => seriesKey(symbol, base)) : [key]) {
+              timed('storeMs', () => db.reset(sibling));
+              forget(sibling);
+            }
+            count.resets++;
+            log(`Chart history ${symbol} ${interval}: prices changed in the stored overlap; the series is loaded again`);
+            reset = true;
+            break;
+          }
+          const corrected = seen.filter(bar => bar.volume !== byTime.get(bar.time).volume).length;
+          count.corrections += corrected;
+          // The fetched window is complete down to its oldest bar, or to its floor when Alpaca had no older bar in it.
+          // At the closed session, a series holding the session's last expected bar is covered to the end of that day,
+          // while Alpaca is still asked only up to the SIP delay; without that bar it is stored only up to its newest bar
+          // so it is asked for again.
+          const newest = fetched.at(-1)?.time;
+          const coverStart = result.reachedStart ? fetchLow : fetched[0].time;
+          const atTop = upper === sessionTop;
+          const coverEnd = !atTop ? fetchHigh : newest >= expectedNewest ? Math.max(fetchHigh, dayEnd) : newest === undefined ? coverStart : newest + 1;
+          timed('storeMs', () => db.write(key, fetched, coverStart, coverEnd, upper === sessionTop ? { date: session.date, complete: newest >= expectedNewest } : undefined));
+          const served = fetched.filter(bar => bar.time >= low && bar.time < upper).slice(-need);
+          if (served.length) { parts.push(served); need -= served.length; }
+          if (need === 0) break;
+          if (result.reachedStart && below) { upper = low; continue; } // The stored stretch below continues it.
+          reachedStart = result.reachedStart;
+          break;
+        } finally {
+          if (fetching.get(key) === shared) fetching.delete(key);
+          release();
+        }
+      }
+      if (reset || restart) continue;
+      const bars = parts.reverse().flat();
+      return { bars, reachedStart, coveredUntil: top, complete: bars.length > 0 && bars.at(-1).time >= expectedNewest, revision, ...totals };
+    }
+  }
+
+  // Runs a load through the store when there is one: the same result as loadRange or loadSeries, plus its timings.
+  function load({ key, symbol, interval, session, at, before, after, wanted, count, head, priority = PRIORITY.chart, ticket, signal }) {
+    if (!settings.store) {
+      const startedAt = performance.now();
+      const countRequest = () => { count.upstreamCalls++; };
+      const beforePage = () => alpaca.page(priority);
+      return alpaca(() => head
+        ? loadSeries({ symbol, interval, session: session.date, now: at, wanted, headers, fetch, timeoutMs: settings.requestTimeoutMs, countRequest, beforePage })
+        : loadRange({ symbol, interval, session: session.date, now: at, before, after, wanted, headers, fetch, timeoutMs: settings.requestTimeoutMs, countRequest, beforePage }),
+      priority).then(result => ({ ...result, upstreamMs: performance.now() - startedAt }));
+    }
+    return storedRange({ key, symbol, interval, session, at, before: head ? LATEST_RANGE_TIME : before, after, wanted, count, priority, ticket, signal }).then(result => {
+      if (head && !result.bars.length) throw new Error('Missing chart history');
+      return result;
+    });
+  }
+
+  // Drops a cached series whose stored bars were dropped for a new adjustment.
+  function forget(key) {
+    const entry = cache.get(key);
+    if (!entry) return;
+    cache.delete(key);
+    cacheBytes -= entry.bytes;
+  }
+
+  function store(key, entry) {
+    cacheBytes += entry.bytes - (cache.get(key)?.bytes ?? 0);
+    cache.delete(key);
+    cache.set(key, entry);
+    if (cacheBytes <= settings.maxCacheBytes) return;
+    // Series of an older session go first, then the least recently used. Series being loaded are kept, and so is
+    // the new one even when it alone exceeds the limit.
+    const current = entry.session;
+    const candidates = [...cache.values()].filter(item => item.key !== key && !loading(item.key))
+      .sort((a, b) => (a.session === current) - (b.session === current) || a.lastAccess - b.lastAccess);
+    for (const victim of candidates) {
+      if (cacheBytes <= settings.maxCacheBytes) break;
+      cache.delete(victim.key);
+      cacheBytes -= victim.bytes;
+      evictions++;
+      countersFor(victim.key).evictions++;
+    }
+  }
+
+  function start(key, symbol, interval, session, at) {
+    const count = countersFor(key);
+    count.misses++;
+    const turn = ticketFor(symbol);
+    const request = load({ key, symbol, interval, session, at, wanted: initialBars(interval), count, head: true, ticket: turn.ticket }).then(result => {
+      const tally = tallies.get(key);
+      // A load of an older session that ends after a newer one started is returned to its own callers only.
+      const outdated = tally && tally.session > session.date;
+      const sameSession = tally?.session === session.date && !tally.complete;
+      // Out of attempts and dropped from the cache: loaded again to be served, without opening new attempts.
+      const reload = sameSession && tally.attempts >= settings.maxIncompleteAttempts;
+      // Failed loads leave no series, so only incomplete loads of the same session use up attempts.
+      const attempts = outdated ? 1 : reload ? tally.attempts : sameSession ? tally.attempts + 1 : 1;
+      const json = JSON.stringify({ symbol, interval, session: session.date, complete: result.complete, reachedStart: result.reachedStart,
+        revision: result.revision, bars: result.bars });
+      const loadedAt = now();
+      const entry = {
+        key, symbol, interval, session: session.date, complete: result.complete, json, bytes: Buffer.byteLength(json),
+        bars: result.bars.length, pages: result.pages, reachedStart: result.reachedStart, upstreamMs: result.upstreamMs, storeMs: result.storeMs,
+        queueMs: result.queueMs,
+        loadedAt, lastAccess: loadedAt, retryAt: loadedAt + settings.incompleteRetryMs, attempts,
+      };
+      count.loads++;
+      if (outdated) return entry;
+      if (reload) count.reloads++;
+      else if (!result.complete) count.incomplete++;
+      if (!reload && !result.complete && attempts >= settings.maxIncompleteAttempts) {
+        count.exhausted++;
+        log(`Chart history ${symbol} ${interval}: session ${session.date} still incomplete after ${attempts} attempts`);
+      }
+      tallies.set(key, { session: session.date, attempts, complete: result.complete });
+      if (failures.get(key)?.session <= session.date) failures.delete(key);
+      store(key, entry);
+      return entry;
+    }, error => {
+      count.failures++;
+      if (!(failures.get(key)?.session > session.date)) {
+        failures.set(key, { session: session.date, until: now() + settings.failureRetryMs, message: error.message });
+      }
+      log(`Chart history ${symbol} ${interval}: ${error.message}`);
+      throw error;
+    }).finally(() => { turn.done(); pending.delete(loadKey(key, session.date)); });
+    pending.set(loadKey(key, session.date), request);
+    return request;
+  }
+
+  // The stored newest bars of a series, served as `stale` when Alpaca fails and the cache no longer holds the series.
+  function storedHead(key, symbol, interval) {
+    const head = settings.store?.head(key, initialBars(interval));
+    if (!head?.bars.length) return undefined;
+    const info = settings.store.info(key);
+    const json = JSON.stringify({ symbol, interval, session: info?.session, complete: !!info?.complete, reachedStart: head.span.start <= HISTORY_FLOOR,
+      revision: info?.resets ?? 0, bars: head.bars });
+    return { key, symbol, interval, session: info?.session, complete: !!info?.complete, json, bytes: Buffer.byteLength(json), bars: head.bars.length,
+      pages: 0, reachedStart: head.span.start <= HISTORY_FLOOR, upstreamMs: 0, loadedAt: now(), lastAccess: now(), retryAt: now(), attempts: 0 };
+  }
+
+  async function get(symbol, interval) {
+    if (!isHistorySymbol(symbol)) throw new Error('Unsupported symbol');
+    if (!isHistorySeries(symbol, interval)) throw new Error('Unsupported interval');
+    const key = seriesKey(symbol, interval);
+    const count = countersFor(key);
+    count.requests++;
+    const at = now();
+    const session = closedSession(at, settings.availableAfterMinutes);
+    const cached = cache.get(key);
+    if (cached?.session === session.date && (settled(cached) || at < cached.retryAt)) {
+      count.hits++;
+      cached.lastAccess = at;
+      return { state: 'hit', entry: cached, ttl: ttl(cached, session, at) };
+    }
+    const failure = failures.get(key);
+    const backingOff = failure?.session === session.date && at < failure.until;
+    let request = pending.get(loadKey(key, session.date));
+    let state = 'joined';
+    if (request) count.joined++;
+    else if (!backingOff) { request = start(key, symbol, interval, session, at); state = 'miss'; }
+    try {
+      if (!request) throw new Error(failure.message);
+      const entry = await request;
+      entry.lastAccess = now();
+      return { state, entry, ttl: ttl(entry, session, now()) };
+    } catch (error) {
+      // Keep serving the previous closed history while Alpaca is unavailable, if it is still cached.
+      const previous = cache.get(key) ?? storedHead(key, symbol, interval);
+      const retry = failures.get(key);
+      if (previous && retry) {
+        count.stale++;
+        previous.lastAccess = now();
+        return { state: 'stale', entry: previous, ttl: Math.max(0, retry.until - now()) };
+      }
+      if (!request) count.refused++;
+      throw error;
+    }
+  }
+
+  /**
+   * Bars of a range: up to `bars` bars before the chart time `before` and, with `after`, newer than it. Resolves to
+   * { state: range | joined, entry, ttl }; the entry's JSON tells the covered span so the browser can join ranges.
+   */
+  /**
+   * Up to `wanted` stored bars before `before` (and after `after`), from the stretch of SQLite that holds `before`
+   * and never from Alpaca: what a chart may show beyond its need when it is already stored.
+   */
+  function storedOnly(key, before, after, wanted) {
+    const db = settings.store;
+    if (!db) return { bars: [], revision: undefined };
+    const read = db.read(key, before, after, wanted);
+    return { bars: read.bars, revision: db.revision(key), reachedStart: !!read.span && read.bars.length < wanted && read.span.start <= HISTORY_FLOOR };
+  }
+
+  /** `signal`: the caller gave up. A load every caller gave up is withdrawn; what it already wrote stays stored. */
+  async function range(symbol, interval, { before, after, bars: wanted, background = false, stored = false, signal }) {
+    if (!isHistorySymbol(symbol)) throw new Error('Unsupported symbol');
+    if (!isHistorySeries(symbol, interval)) throw new Error('Unsupported interval');
+    const key = seriesKey(symbol, interval);
+    const count = countersFor(key);
+    count.ranges++;
+    const at = now();
+    const session = closedSession(at, settings.availableAfterMinutes);
+    if (stored) {
+      count.storedOnly++;
+      const startedAt = performance.now();
+      const result = storedOnly(key, before, after, wanted);
+      const json = JSON.stringify({ symbol, interval, session: session.date, before, after, coveredUntil: before,
+        reachedStart: result.reachedStart, revision: result.revision, bars: result.bars, stored: true });
+      return { state: 'stored', ttl: Math.max(0, session.nextChange - now()), entry: { session: session.date, complete: true, attempts: 0, json,
+        bars: result.bars.length, pages: 0, upstreamMs: 0, storeMs: performance.now() - startedAt, queueMs: 0 } };
+    }
+    const id = `${key}|${before}|${after ?? ''}|${wanted}@${session.date}`;
+    let shared = ranges.get(id);
+    let state = 'joined';
+    if (shared) count.rangeJoined++;
+    else {
+      state = 'range';
+      const cancel = new AbortController();
+      const turn = ticketFor(symbol);
+      shared = { consumers: 0, cancel };
+      shared.request = load({ key, symbol, interval, session, at, before, after, wanted, count, priority: background ? PRIORITY.background : PRIORITY.chart,
+        ticket: turn.ticket, signal: cancel.signal }).then(result => {
+        count.rangeBars += result.bars.length;
+        const json = JSON.stringify({ symbol, interval, session: session.date, before, after, coveredUntil: result.coveredUntil,
+          reachedStart: result.reachedStart, revision: result.revision, bars: result.bars });
+        return { session: session.date, complete: true, attempts: 0, json, bars: result.bars.length, pages: result.pages,
+          upstreamMs: result.upstreamMs, storeMs: result.storeMs, queueMs: result.queueMs };
+      }, error => {
+        if (cancel.signal.aborted) throw error;
+        count.failures++;
+        log(`Chart history ${symbol} ${interval} range: ${error.message}`);
+        throw error;
+      }).finally(() => { turn.done(); if (ranges.get(id) === shared) ranges.delete(id); });
+      ranges.set(id, shared);
+    }
+    shared.consumers++;
+    const leave = () => {
+      if (--shared.consumers > 0 || shared.cancel.signal.aborted) return;
+      count.cancelled++;
+      if (ranges.get(id) === shared) ranges.delete(id); // A new request starts its own load.
+      shared.cancel.abort(new Error('Range no longer wanted'));
+    };
+    if (signal?.aborted) leave();
+    else signal?.addEventListener('abort', leave, { once: true });
+    const entry = await shared.request;
+    return { state, entry, ttl: Math.max(0, session.nextChange - now()) };
+  }
+
+  // The session in progress, by symbol: its minutes so far (chart time), kept in memory only and never stored as
+  // covered history. One routine refreshes every symbol a chart asked for in the last `liveIdleMs`, in one request per
+  // `LIVE_SYMBOLS_PER_REQUEST` symbols, asking again for the last `liveOverlapMinutes`; bars replace bars of the same minute.
+  const live = new Map();
+  const liveCounts = { requests: 0, loads: 0, refreshes: 0, pages: 0, failures: 0, dropped: 0, corrections: 0 };
+  let liveTimer;
+  /** The session whose minutes are not final yet: today, until it closes for the stored history (closedSession). */
+  function liveSession(at) {
+    const today = newYork(at).date;
+    const close = usRegularClose(today);
+    if (!close || at >= availableAt(today, settings.availableAfterMinutes)) return undefined;
+    return today;
+  }
+  const liveEnd = at => at - SIP_DELAY_MS;
+  async function fetchLive(symbols, start, end) {
+    const results = new Map();
+    for (let index = 0; index < symbols.length; index += LIVE_SYMBOLS_PER_REQUEST) {
+      const group = symbols.slice(index, index + LIVE_SYMBOLS_PER_REQUEST);
+      // No place among the history loads: those may be waiting for the minute's budget, and the session goes first.
+      const bars = await fetchMinutes({ symbols: group, start, end, headers, fetch, timeoutMs: settings.requestTimeoutMs,
+        countRequest: () => { liveCounts.pages++; countersFor('live').upstreamCalls++; },
+        beforePage: () => alpaca.page(PRIORITY.live) });
+      for (const [symbol, list] of bars) results.set(symbol, list);
+    }
+    return results;
+  }
+  function merge(entry, bars) {
+    for (const bar of bars) {
+      const held = entry.minutes.get(bar.time);
+      if (held && (held.volume !== bar.volume || held.close !== bar.close)) liveCounts.corrections++;
+      entry.minutes.set(bar.time, bar);
+    }
+  }
+  /** Refreshes every symbol still asked for and drops the rest. Runs once a minute while any symbol is held. */
+  async function refreshLive() {
+    const at = now();
+    const session = liveSession(at);
+    for (const [symbol, entry] of live) {
+      if (entry.session !== session || at - entry.requestedAt > settings.liveIdleMs) { live.delete(symbol); liveCounts.dropped++; }
+    }
+    const symbols = [...live].filter(([, entry]) => entry.loaded).map(([symbol]) => symbol);
+    if (!live.size && liveTimer) { clearInterval(liveTimer); liveTimer = undefined; }
+    if (!session || !symbols.length) return;
+    const end = liveEnd(at);
+    const start = Math.max(newYorkInstant(session, 240), Math.min(...symbols.map(symbol => live.get(symbol).through)) - settings.liveOverlapMinutes * MINUTE);
+    if (end <= start) return;
+    liveCounts.refreshes++;
+    try {
+      const results = await fetchLive(symbols, start, end);
+      for (const symbol of symbols) {
+        const entry = live.get(symbol);
+        if (!entry || entry.session !== session) continue;
+        merge(entry, results.get(symbol) ?? []);
+        entry.through = end;
+      }
+    } catch (error) {
+      liveCounts.failures++;
+      log(`Chart history live refresh: ${error.message}`);
+    }
+  }
+  /**
+   * The session in progress for some symbols: { session, symbols: { [symbol]: { bars, provisional, through } } }, with
+   * the bars newer than `after` (chart time). A symbol asked for the first time loads its session so far, together with
+   * the others in the same call; it is then refreshed every minute until no chart asks for it.
+   */
+  async function liveGet(symbols, after) {
+    for (const symbol of symbols) if (!isHistorySymbol(symbol)) throw new Error('Unsupported symbol');
+    liveCounts.requests++;
+    const at = now();
+    const session = liveSession(at);
+    if (!session) return { session: null, symbols: {} };
+    const missing = [];
+    for (const symbol of symbols) {
+      let entry = live.get(symbol);
+      if (entry?.session !== session) {
+        entry = { session, minutes: new Map(), through: newYorkInstant(session, 240), requestedAt: at, loaded: false, loading: undefined };
+        live.set(symbol, entry);
+      }
+      entry.requestedAt = at;
+      if (!entry.loaded && !entry.loading) missing.push(symbol);
+    }
+    // Past the memory limit, the symbols asked for least recently go.
+    for (const [symbol, entry] of [...live].sort((a, b) => a[1].requestedAt - b[1].requestedAt)) {
+      if (live.size <= settings.maxLiveSymbols) break;
+      if (!symbols.includes(symbol) && !entry.loading) { live.delete(symbol); liveCounts.dropped++; }
+    }
+    const end = liveEnd(at);
+    if (missing.length && end > newYorkInstant(session, 240)) {
+      const loading = fetchLive(missing, newYorkInstant(session, 240), end).then(results => {
+        liveCounts.loads++;
+        for (const symbol of missing) {
+          const entry = live.get(symbol);
+          if (!entry || entry.session !== session) continue;
+          merge(entry, results.get(symbol) ?? []);
+          entry.through = end;
+          entry.loaded = true;
+        }
+      }, error => { liveCounts.failures++; log(`Chart history live load: ${error.message}`); }).finally(() => {
+        for (const symbol of missing) { const entry = live.get(symbol); if (entry?.loading === loading) entry.loading = undefined; }
+      });
+      for (const symbol of missing) live.get(symbol).loading = loading;
+    } else for (const symbol of missing) live.get(symbol).loaded = true;
+    await Promise.all(symbols.map(symbol => live.get(symbol)?.loading));
+    if (!liveTimer && settings.liveIntervalMs > 0) {
+      liveTimer = setInterval(() => { void refreshLive(); }, settings.liveIntervalMs);
+      liveTimer.unref?.();
+    }
+    const day = Date.parse(session + 'T00:00:00Z') / 1000;
+    const out = {};
+    for (const symbol of symbols) {
+      const entry = live.get(symbol);
+      if (!entry?.loaded) continue; // Its first load failed: the chart keeps the stored history and asks again.
+      const all = [...entry.minutes.values()].sort((a, b) => a.time - b.time);
+      out[symbol] = { bars: after === undefined ? all : all.filter(bar => bar.time > after), provisional: provisionalDaily(all, day) ?? null,
+        through: exchangeChartTime(Math.floor(entry.through / 1000)) };
+    }
+    return { session, symbols: out };
+  }
+  const liveStats = () => ({ ...liveCounts, symbols: live.size, minutes: [...live.values()].reduce((sum, entry) => sum + entry.minutes.size, 0),
+    session: liveSession(now()) ?? null });
+
+  function stats() {
+    const at = now();
+    const session = closedSession(at, settings.availableAfterMinutes);
+    const total = field => [...counters.values()].reduce((sum, count) => sum + count[field], 0);
+    return {
+      now: new Date(at).toISOString(),
+      closedSession: session.date,
+      nextSessionExpected: new Date(session.nextChange).toISOString(),
+      availableAfterMinutes: settings.availableAfterMinutes,
+      cache: { series: cache.size, bytes: cacheBytes, maxBytes: settings.maxCacheBytes, evictions,
+        bars: [...cache.values()].reduce((sum, entry) => sum + entry.bars, 0) },
+      store: settings.store?.stats(),
+      pendingLoads: pending.size,
+      pendingRanges: ranges.size,
+      queuedLoads: alpaca.waiting(),
+      alpaca: alpaca.stats(),
+      live: liveStats(),
+      upstreamCalls: total('upstreamCalls'),
+      totals: Object.fromEntries(Object.keys(newCounters()).map(field => [field, total(field)])),
+      series: Object.fromEntries([...counters].map(([key, count]) => {
+        const entry = cache.get(key);
+        const failure = failures.get(key);
+        const tally = tallies.get(key);
+        return [key, {
+          ...count,
+          session: tally && { date: tally.session, attempts: tally.attempts, complete: tally.complete },
+          cached: entry && { session: entry.session, complete: entry.complete, attempts: entry.attempts, bars: entry.bars,
+            bytes: entry.bytes, pages: entry.pages, reachedStart: entry.reachedStart, upstreamMs: Math.round(entry.upstreamMs),
+            loadedAt: new Date(entry.loadedAt).toISOString(), lastAccess: new Date(entry.lastAccess).toISOString() },
+          lastFailure: failure && { message: failure.message, retryAt: new Date(failure.until).toISOString() },
+        }];
+      })),
+    };
+  }
+
+  /**
+   * Bars stored in SQLite by asset and interval, with the first and last bar in New York time (the date on 1D), of one
+   * symbol, on one interval or on all. It counts every stored row of those series, so only the bar diagnostics call it. Undefined without a store.
+   */
+  function storedBars(symbol, interval) {
+    if (!settings.store) return undefined;
+    const keys = (interval ? [interval] : HISTORY_INTERVALS).map(item => seriesKey(symbol, item));
+    return settings.store.storedBars(keys).map(row => {
+      const [, , , ticker, period] = row.series.split('|');
+      const time = value => new Date(value * 1000).toISOString().slice(0, period === '1D' ? 10 : 16);
+      return { symbol: ticker, interval: period, bars: row.bars, first: time(row.first), last: time(row.last) };
+    });
+  }
+
+  function upstreamCalls(symbol, interval) {
+    const total = [...counters.values()].reduce((sum, count) => sum + count.upstreamCalls, 0);
+    return { total, series: counters.get(seriesKey(symbol, interval))?.upstreamCalls ?? 0 };
+  }
+
+  const close = () => { if (liveTimer) clearInterval(liveTimer); liveTimer = undefined; };
+  return { get, range, live: liveGet, refreshLive, stats, storedBars, upstreamCalls, close };
+}

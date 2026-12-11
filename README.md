@@ -4,14 +4,14 @@ Primeira etapa do projeto: barra superior e organizador de páginas, folders e d
 
 ## Executar
 
-Requer Node.js 24 ou superior.
+Requer Node.js 24 (`engines` no `package.json`). O serviço de histórico não inicia com outra versão.
 
 ```sh
 npm install
 npm run dev
 ```
 
-Abra o endereço local exibido pelo Vite. Para verificar e gerar a versão de produção:
+Abra o endereço local exibido pelo Vite. O gráfico requer um serviço de histórico real configurado no ambiente do servidor, conforme [server/README.md](server/README.md). Para verificar, gerar e abrir o build de produção:
 
 ```sh
 npm test
@@ -47,17 +47,17 @@ Para testar, rode `npm run dev`, abra o dropdown pela águia, crie um dashboard 
 - **Esc** ou perda de foco da janela cancelam o gesto sem gravar. Soltar fora da área visível cancela um movimento. Um redimensionamento grava o tamanho no limite da grade.
 - O menu de três pontos do painel tem **POP UP** para abrir seu conteúdo numa janela, **Settings** para editar seu nome e **Delete** para removê-lo da grade.
 - A disposição completa é gravada no dashboard, junto ao restante do workspace (`eagle.workspace.v1`), ao concluir cada gesto válido. Recarregar restaura painéis, posições e tamanhos.
-- O catálogo padrão fica em `src/dashboard/catalog.ts`. Chart, Watchlist e Alerts usam os tamanhos de referência do motor e exibem espaços reservados.
+- O catálogo padrão fica em `src/dashboard/catalog.ts`, com o tamanho com que cada app entra na grade. Chart, Watchlist, Metrics e Notes têm conteúdo; Alerts e as caixas criadas no catálogo ainda exibem um espaço reservado.
 
 ### Pendências
 
-- Conteúdo real dos painéis (watchlist, gráfico, alertas): hoje são espaços reservados.
+- Conteúdo do Alerts: hoje é um espaço reservado.
 - Arrastar do catálogo usa o arrasto nativo do navegador, que não funciona em telas de toque. Em toque, use o clique.
 - Em larguras estreitas, cada coluna tem cerca de 10 px, e títulos de painéis pequenos aparecem truncados.
 
 ## Escopo desta etapa
 
-Os painéis da grade ainda não têm conteúdo. Esta versão não implementa gráficos, dados financeiros, autenticação ou os demais módulos do Eagle original.
+O painel Chart tem o motor gráfico próprio, com desenhos, indicadores e templates. O gráfico carrega velas reais da Alpaca sob demanda, pelo serviço de histórico. Uma falha de conexão aparece no painel, com a opção de tentar novamente.
 
 ## Estrutura
 
@@ -69,6 +69,8 @@ Os painéis da grade ainda não têm conteúdo. Esta versão não implementa gr�
 - `src/useWorkspace.test.ts`: proteção dos dados salvos e falhas de gravação.
 - `src/dashboard/DashboardGrid.tsx`: grade dos dashboards e gravação da disposição.
 - `src/dashboard/catalog.ts`: apps disponíveis em Add Apps e o tamanho com que cada um entra.
+- `src/chart/`: painel Chart, com o motor gráfico em `src/chart/engine/` e o histórico do piloto em `historyPilot.ts`.
+- `server/`: serviço de histórico do piloto (veja `server/README.md`).
 - `src/dashboard/engine/`: motor da grade vindo do Lab (veja o README da pasta).
 - `src/dashboard/*.test.tsx`: fluxo da grade no App, com o armazenamento do navegador.
 - `test/`: carregador de `.tsx` e DOM (jsdom) usados por `npm test`.

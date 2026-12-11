@@ -53,6 +53,18 @@ const earlyClose: Partial<Record<MarketId, Record<string, number>>> = {
   europe: { '2026-12-30': 840 },
 };
 
+/**
+ * NYSE regular close, in New York minutes, for a New York date (YYYY-MM-DD): null when the exchange is closed,
+ * undefined for a year outside the calendar above.
+ */
+export function usRegularClose(date: string): number | null | undefined {
+  const calendarDay = new Date(date + 'T12:00:00Z');
+  const holiday = holidays.us[calendarDay.getUTCFullYear()];
+  if (!holiday) return undefined;
+  if (calendarDay.getUTCDay() === 0 || calendarDay.getUTCDay() === 6 || holiday.includes(date.slice(5))) return null;
+  return earlyClose.us?.[date] ?? MARKETS.us.sessions[0][1];
+}
+
 const minute = 60_000;
 const day = 1440 * minute;
 const formatters = new Map<string, Intl.DateTimeFormat>();
