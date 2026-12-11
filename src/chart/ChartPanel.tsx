@@ -2,6 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { DrawingDialog } from './DrawingDialog.tsx';
 import { DrawingList } from './DrawingList.tsx';
+import { ChartContextMenu } from './ChartContextMenu.tsx';
+import type { ChartContext } from './ChartContextMenu.tsx';
+import type { DrawingSource } from './DrawingTree.tsx';
+import { StaticChartControls } from './StaticChartControls.tsx';
+import { DEFAULT_STATIC_RANGE, staticViewport } from './staticChart.ts';
 import { DrawingToolbar } from './DrawingToolbar.tsx';
 import { useChartDrawings } from './useChartDrawings.ts';
 import { chartClock24, chartTimezone, DEFAULT_CHART_TIMEZONE, resolveDataBox } from './chartAppearance.ts';
@@ -17,7 +22,7 @@ import { ChartPicker, ChartSettingsMenu, drawingShortcuts } from './ChartMenus.t
 import { CHART_TYPE_ICONS, DRAWING_ICONS } from './chartIcons.tsx';
 import type { DrawingTemplate } from './drawingStorage.ts';
 import { IndicatorMenu } from './IndicatorMenu.tsx';
-import type { Shortcut } from './ChartMenus.tsx';
+import type { PickerSection, Shortcut } from './ChartMenus.tsx';
 import type { PanelSize } from '../workspace.ts';
 import { ChartSymbolSearch } from './ChartSymbolSearch.tsx';
 import type { ChartSearchSymbol } from './ChartSymbolSearch.tsx';
@@ -62,7 +67,7 @@ export type ChartHeaderControls = {
   actions: ChartHeaderAction[];
 };
 type Update<T> = (update: (current: T) => T) => void;
-type OpenMenu = { kind: 'picker' | 'settings' | 'indicator' | 'drawingList' | 'search'; anchor: HTMLElement; id?: string };
+type OpenMenu = { kind: 'picker' | 'settings' | 'indicator' | 'drawingList' | 'search'; anchor: HTMLElement; id?: string; section?: PickerSection };
 
 type StudySeries = { series: Series[]; readout?: StudyReadout };
 
@@ -140,7 +145,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
       color: typeof advanced?.gridColor === 'string' ? advanced.gridColor : colors.grid,
       horizontalStyle: advanced?.horizontalStyle as LineStyle | undefined,
       verticalStyle: advanced?.verticalStyle as LineStyle | undefined,
-      calendar: advanced?.gridMode === 'calendar' ? {
+      calendar: advanced?.gridMode === 'calendar' || advanced?.gridMode === 'periods' ? {
         verticalColor: translucency(String(advanced.calendarVerticalColor ?? '#676767'), Number(advanced.calendarVerticalOpacity ?? 50)),
         horizontalColor: translucency(String(advanced.calendarHorizontalColor ?? '#676767'), Number(advanced.calendarHorizontalOpacity ?? 40)),
         quarterColor: translucency(String(advanced.calendarQuarterColor ?? '#676767'), Number(advanced.calendarQuarterOpacity ?? 65)),
@@ -440,10 +445,10 @@ function studyLineOptions(indicator: ChartSettings['indicators'][number], defaul
   };
 }
 
-function ChartDataLine({ chart, bars, dailyBars, timeframe, appearance, indicators, seriesByStudy, selectedId, open }: {
+function ChartDataLine({ chart, bars, dailyBars, timeframe, appearance, indicators, seriesByStudy, selectedId, staticEnd, open }: {
   chart: Chart | null; bars: ReturnType<typeof demoBars>; dailyBars: ReturnType<typeof demoBars>; timeframe: Timeframe; appearance: Appearance;
   indicators: ChartSettings['indicators']; seriesByStudy: Map<string, StudySeries>;
-  selectedId?: string; open: (anchor: HTMLButtonElement, id: string) => void;
+  selectedId?: string; staticEnd?: number; open: (anchor: HTMLButtonElement, id: string) => void;
 }) {
   const [index, setIndex] = useState<number | null>(null);
   const [, refreshProfiles] = useState(0);
@@ -455,7 +460,7 @@ function ChartDataLine({ chart, bars, dailyBars, timeframe, appearance, indicato
     setIndex(null);
     return chart?.on('crosshair', event => setIndex(event.index));
   }, [chart, bars]);
-  const current = index !== null && bars[index] ? index : bars.length - 1;
+  const current = index !== null && bars[index] ? index : staticEnd ?? bars.length - 1;
   const activeBar = bars[current], previous = bars[current - 1];
   const dataBar = appearance.dataBar;
   const needsAtr = dataBar?.show && dataBar.selected.includes('atrMultiple');
@@ -537,7 +542,7 @@ function ChartDataLine({ chart, bars, dailyBars, timeframe, appearance, indicato
 }
 
 export default function ChartPanel({ symbol, header, settings, library, update, updateLibrary,
-  panelId, syncGroup, syncSettings, setSync, applyToDashboard, size = 'normal', selectSymbol, searchSymbols, company, events }: {
+  panelId, syncGroup, syncSettings, setSync, applyToDashboard, size = 'normal', selectSymbol, searchSymbols, company, events, dashboardId, drawingSources, openDrawingSource }: {
   symbol: string | null; header: (controls: ChartHeaderControls) => ReactNode;
   settings: ChartSettings; library: ChartLibrary; update: (patch: (current: ChartSettings) => ChartSettings, symbol?: string) => Promise<boolean>; updateLibrary: Update<ChartLibrary>;
   applyToDashboard?: (section?: ApplySection) => void;
@@ -548,10 +553,14 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
   searchSymbols?: ChartSearchSymbol[];
   company?: ChartCompany;
   events?: ChartEvent[];
+  dashboardId: string;
+  drawingSources: readonly DrawingSource[];
+  openDrawingSource: (source: DrawingSource, key: string) => void;
 }) {
   const scaleZoom = size === 'small' ? 0.85 : size === 'large' ? 1.15 : 1;
   const [chart, setChart] = useState<Chart | null>(null);
   const [menu, setMenu] = useState<OpenMenu>();
+  const [context, setContext] = useState<ChartContext>();
   const [rangeSelection, setRangeSelection] = useState<{ id: string; first?: number }>();
   const toolbar = useRef<HTMLDivElement>(null);
   const capacity = useShortcutCapacity(toolbar);
@@ -563,7 +572,20 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
   const extended = settings.appearance.advanced?.session === 'Extended';
   const bars = useMemo(() => barsForTimeframe(dailyBars, settings.timeframe, extended), [dailyBars, settings.timeframe, extended]);
   const studySeries = useChartSeries(chart, activeSettings, bars, dailyBars, symbol ?? 'DEMO', scaleZoom, company, events);
-  useEffect(() => { setRangeSelection(undefined); }, [bars]);
+  const fixed = useMemo(() => settings.staticMode ? staticViewport(settings.staticRange ?? DEFAULT_STATIC_RANGE, bars) : null,
+    [settings.staticMode, settings.staticRange, bars]);
+  useEffect(() => {
+    if (!chart || !settings.staticMode) return;
+    const viewport = chart.viewport();
+    chart.setInteractive(false);
+    return () => {
+      chart.setFixedViewport(null);
+      chart.setViewport(viewport);
+      chart.setInteractive(true);
+    };
+  }, [chart, settings.staticMode]);
+  useEffect(() => { chart?.setFixedViewport(fixed); }, [chart, fixed]);
+  useEffect(() => { setRangeSelection(undefined); }, [bars, settings.staticMode]);
   useEffect(() => {
     if (!chart || !rangeSelection) return;
     const element = chart.el;
@@ -598,10 +620,10 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
     };
   }, [chart, bars, rangeSelection, update]);
   useEffect(() => {
-    if (chart && (syncSettings?.crosshair || syncSettings?.time || syncSettings?.panZoom || syncSettings?.dateRange)) {
+    if (chart && !settings.staticMode && (syncSettings?.crosshair || syncSettings?.time || syncSettings?.panZoom || syncSettings?.dateRange)) {
       return syncGroup.add(panelId, chart, syncSettings);
     }
-  }, [chart, panelId, syncGroup, syncSettings]);
+  }, [chart, panelId, syncGroup, syncSettings, settings.staticMode]);
 
   const { tool, drawing, closeEditor, openEditor } = useChartDrawings(chart, symbol, settings, library.drawingDefaults, update);
   const controller = chart?.drawings;
@@ -693,10 +715,27 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
   function removeIndicator(id: string) {
     void update(current => ({ ...current, indicators: current.indicators.filter(item => item.id !== id) }));
   }
+  function changeDrawingTemplate(tool: ToolId, previous: string | undefined, next: DrawingTemplate | undefined) {
+    updateLibrary(current => {
+      const templates = current.drawingTemplates?.[tool] ?? [];
+      if (next && templates.some(item => item.name !== previous && item.name.toLowerCase() === next.name.toLowerCase())) return current;
+      const updated = templates.flatMap(item => item.name !== previous ? [item] : next ? [next] : []);
+      if (next && !templates.some(item => item.name === previous)) updated.push(next);
+      const oldKey = previous === undefined ? undefined : 'drawingTemplate:' + tool + ':' + previous;
+      const nextKey = next ? 'drawingTemplate:' + tool + ':' + next.name : undefined;
+      const drawingFavorites = oldKey && oldKey !== nextKey ? Object.fromEntries(
+        Object.entries(current.drawingFavorites ?? {}).map(([symbol, favorites]) => [symbol,
+          favorites.flatMap(key => key !== oldKey ? [key] : nextKey ? [nextKey] : [])]),
+      ) : current.drawingFavorites;
+      return { ...current, drawingFavorites, drawingTemplates: { ...current.drawingTemplates, [tool]: updated } };
+    });
+  }
+
   function applyDrawingTemplate(tool: ToolId, template: DrawingTemplate) {
     updateLibrary(current => ({ ...current, drawingDefaults: { ...current.drawingDefaults,
       [tool]: { style: template.style, options: template.options } } }));
-    if (chart?.drawings.tool !== tool) setDrawing(tool);
+    if (!settings.staticMode && chart?.drawings.tool !== tool) setDrawing(tool);
+    else close(true);
   }
   function addTimeframe(input: string) {
     const id = parseTimeframe(input);
@@ -782,7 +821,20 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
       actions: headerActions,
     })}
     <div className="grid-panel-content">
-      <section className="chart-panel" data-choosing-range={!!rangeSelection || undefined} data-size={appearance.advanced?.displaySize} data-light={appearance.advanced?.theme === 'Light' || undefined} aria-label="Interactive chart"
+      <section className="chart-panel" data-static={settings.staticMode || undefined} data-choosing-range={!!rangeSelection || undefined} data-size={appearance.advanced?.displaySize} data-light={appearance.advanced?.theme === 'Light' || undefined} aria-label="Interactive chart"
+        onContextMenu={event => {
+          if (!chart || !(event.target instanceof (chart.el.ownerDocument.defaultView?.Node ?? Node)) || !chart.el.contains(event.target)) return;
+          const rect = chart.el.getBoundingClientRect();
+          if (!rect.width || !rect.height) return;
+          const hit = chart.region((event.clientX - rect.left) * chart.width / rect.width,
+            (event.clientY - rect.top) * chart.height / rect.height);
+          if (hit.kind === 'none') return;
+          const region = hit.kind === 'separator' ? { kind: 'plot' as const, pane: chart.panes[hit.index] } : hit;
+          event.preventDefault();
+          event.stopPropagation();
+          setMenu(undefined);
+          setContext({ anchor: chart.el, point: { x: event.clientX, y: event.clientY }, region });
+        }}
         onKeyDown={event => {
           if (menu?.kind === 'search' || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
           if (event.key.length !== 1 || !/[a-zA-Z0-9.]/.test(event.key)) return;
@@ -794,18 +846,22 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
           setSearchQuery(event.key);
           setMenu({ kind: 'search', anchor: pin });
         }}>
+        {settings.staticMode && <StaticChartControls settings={settings} bars={bars} change={update} />}
+        <div className="chart-plot">
         <ChartView className="chart-panel-canvas" options={CHART_OPTIONS} onChart={setChart}
           aria-label={`${symbol ?? 'DEMO'} chart with simulated data`} />
-        <div className="chart-overlay">
+        {settings.staticMode && !fixed && <div className="chart-static-empty" role="status">No bars in this range.</div>}
+        {(!settings.staticMode || fixed) && <div className="chart-overlay">
           <ChartDataLine chart={chart} bars={bars} dailyBars={dailyBars} timeframe={settings.timeframe} appearance={appearance}
             indicators={availableIndicators} seriesByStudy={studySeries} selectedId={selectedIndicator?.id}
+            staticEnd={fixed && 'to' in fixed ? fixed.to : undefined}
             open={(anchor, id) => toggle('indicator', anchor, id)} />
-        </div>
+        </div>}
         {rangeSelection && <div className="chart-range-prompt">
           <span role="status">{rangeSelection.first === undefined ? 'Select the first bar' : 'Select the second bar'}</span>
           <button type="button" onClick={() => setRangeSelection(undefined)}>Cancel</button>
         </div>}
-        {controller && <DrawingToolbar key={symbol} drawings={selectedDrawings} lockAll={!!settings.drawings.lockAll}
+        {!settings.staticMode && controller && <DrawingToolbar key={symbol} drawings={selectedDrawings} lockAll={!!settings.drawings.lockAll}
           update={applyDrawingStyle} settings={() => selectedDrawing && openEditor(selectedDrawing.id)}
           lock={() => selectedDrawing && controller.update([selectedDrawing.id], item => { item.locked = !item.locked; })}
           duplicate={() => controller.duplicate(editableIds)}
@@ -816,23 +872,41 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
           saveTemplate={name => {
             if (!selectedDrawing) return;
             const { type, style, options } = selectedDrawing.toSpec();
-            updateLibrary(current => ({ ...current, drawingTemplates: { ...current.drawingTemplates, [type]: [
-              ...(current.drawingTemplates?.[type] ?? []).filter(template => template.name !== name), { name, style, options },
-            ] } }));
+            changeDrawingTemplate(type, name, { name, style, options });
           }}
           applyTemplate={template => controller.update(editableIds, item => {
             item.style = structuredClone(template.style);
             item.options = structuredClone(template.options);
           })}
           reset={() => controller.update(editableIds, resetDrawing)} />}
+        </div>
       </section>
     </div>
-    {menu?.kind === 'picker' && <ChartPicker anchor={menu.anchor} shortcuts={shortcuts} library={library}
+    {context && chart && <ChartContextMenu request={context} chart={chart} settings={settings} change={update}
+      open={kind => setMenu({ kind: kind === 'tree' ? 'picker' : kind, anchor: context.anchor,
+        section: kind === 'tree' ? 'Drawings tree' : undefined })}
+      onClose={() => setContext(undefined)} />}
+    {menu?.kind === 'picker' && <ChartPicker key={menu.section ?? 'Indicators'} initialSection={menu.section}
+      anchor={menu.anchor} shortcuts={shortcuts} library={library}
       toggleFavorite={toggleFavorite} favorited={isFavorite} active={activeShortcut} settings={settings} symbol={symbol} addTimeframe={addTimeframe} deleteTimeframe={deleteTimeframe} openIndicator={openIndicator}
       templates={{ save: saveTemplate, update: (id, options) => updateTemplate(id, item => ({ ...item, ...options })),
         overwrite: id => updateTemplate(id, item => ({ ...item, settings: templateSnapshot() })), remove: removeTemplate, apply: applyTemplate }}
       changeDrawings={drawings => update(current => ({ ...current, drawings: { ...current.drawings, ...drawings } }))}
-      cursor={() => setDrawing(null)} manageDrawings={() => setMenu({ kind: 'drawingList', anchor: menu.anchor })} onClose={() => close()} />}
+      cursor={() => setDrawing(null)} tree={{
+        sources: drawingSources,
+        selected: controller?.selected()[0]?.toSpec(),
+        open: (source, key, id) => {
+          close();
+          if (source.dashboardId === dashboardId && source.chartId === panelId && key === (symbol ? 'symbol:' + symbol : 'demo') && controller?.find(id)) {
+            controller.selectIds([id]);
+            if (!controller.lockAll && !controller.find(id)?.locked) openEditor(id);
+          } else openDrawingSource(source, key);
+        },
+        manage: () => setMenu({ kind: 'drawingList', anchor: menu.anchor }),
+        save: (kind, template, previous) => changeDrawingTemplate(kind, previous, template),
+        apply: applyDrawingTemplate,
+        remove: (kind, name) => changeDrawingTemplate(kind, name, undefined),
+      }} onClose={() => close()} />}
     {menu?.kind === 'search' && selectSymbol && <ChartSymbolSearch anchor={menu.anchor} query={searchQuery} setQuery={setSearchQuery}
       symbols={searchSymbols ?? []} selectSymbol={selectSymbol} onClose={() => close(true)} />}
     {menu?.kind === 'drawingList' && chart && <DrawingList chart={chart} anchor={menu.anchor} close={() => close(true)} edit={id => {

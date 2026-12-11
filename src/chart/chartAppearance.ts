@@ -83,7 +83,7 @@ export const CHART_APPEARANCE_GROUPS = [
   ]},
   { title: 'Chart styles', tab: 'Chart', apply: 'chartStyles', fields: [
     color('measurementBackground', 'Measurement Tool Background', '#333333'), color('measurementText', 'Measurement Tool Text', '#eaeaea'),
-    select('gridMode', 'Grid Lines', 'grid', ['grid', 'vertical', 'horizontal', 'calendar', 'none']),
+    select('gridMode', 'Grid Lines', 'grid', ['grid', 'vertical', 'horizontal', 'calendar', 'periods', 'none']),
     color('gridColor', 'Grid Lines color', '#222222'),
     select('horizontalStyle', 'Horizontal Lines', 'dotted', lineStyles), select('verticalStyle', 'Vertical Lines', 'dotted', lineStyles),
     select('calendarStyle', 'Calendar Line Style', 'default', ['default', ...lineStyles]),

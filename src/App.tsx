@@ -277,7 +277,11 @@ function Terminal({ workspace: { state, apply: applyWorkspace, undo, warning }, 
         }} : undefined}
         journalNotebook={state.journalNotebook} journalModelBooks={state.journalModelBooks}
         journalMarket={allItems.find(item => item.id === MARKETS_DASHBOARD_ID)?.marketData} aiTerminal={state.aiTerminal}
-        catalogAnchor={catalogAnchor} customApps={state.catalogApps} catalogPreferences={state.catalogPreferences} chartLibrary={state.chartLibrary} layout={layout} onPreference={savePreference}
+        catalogAnchor={catalogAnchor} customApps={state.catalogApps} catalogPreferences={state.catalogPreferences} chartLibrary={state.chartLibrary} drawingSources={allItems.flatMap(item =>
+          (item.panels ?? []).flatMap(panel => panel.kind === 'chart' && panel.chartSettings?.drawingBook ? [{
+            chartId: panel.id, dashboardId: item.id, folderId: item.folderId,
+            label: item.name + ' · ' + (panel.title ?? 'Chart'), book: panel.chartSettings.drawingBook,
+          }] : []))} layout={layout} onPreference={savePreference}
         appSounds={appearance.appSounds !== false}
         themeSettings={<ThemeSettings appearance={appearance} dashboardId={dashboard.id} dashboards={allItems} apply={applyWorkspace} />}
         onCatalog={setCatalogAnchor} onToggleCatalog={toggleCatalog} onOpenAppPage={page => {

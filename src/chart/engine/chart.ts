@@ -1,8 +1,8 @@
 import { HIT_TOLERANCE, distanceToPolyline, nearestPoint } from './core/hitTest.ts'
 import { badgeWidth, gridIndices, quarterIndices, paneRects, sessionBreakIndices, watermarkLayout, type WatermarkLine } from './core/layout.ts'
 import { indexOfTime } from './core/overlays.ts'
-import { TimeScale } from './core/timeScale.ts'
-import { formatCrosshairTime, futureTime, timeTicks, type TimeTick } from './core/timeTicks.ts'
+import { TimeScale, type FixedViewport } from './core/timeScale.ts'
+import { formatCrosshairTime, futureTime, periodTicks, timeTicks, visiblePeriodLabels, type TimeTick } from './core/timeTicks.ts'
 import { attachInteraction } from './interaction.ts'
 import { Pane, type Host, type LeftAxis, type Series } from './model.ts'
 import { drawBadges, drawCrosshair, drawGrid, drawHorizontalGrid, drawPriceLines, drawPriceTicks, drawSeparators, drawSessionBreaks, drawTimeAxis } from './render/axes.ts'
@@ -63,7 +63,7 @@ const DAY = 86400
 const CALENDAR_HORIZONTAL_MIN_PX = 40
 
 /** Grade (Settings › Chart › Grid Lines): "Calendar" = verticais no calendário; "Grid" = verticais e horizontais. */
-export type GridMode = 'none' | 'calendar' | 'grid' | 'vertical' | 'horizontal'
+export type GridMode = 'none' | 'calendar' | 'grid' | 'vertical' | 'horizontal' | 'periods'
 export interface GridStyle {
   color?: string
   horizontalStyle?: LineStyle
@@ -250,6 +250,11 @@ export class Chart implements Host {
   setInteractive(on: boolean): void {
     this.interactive = on
     if (!on) this.setCrosshair(null)
+  }
+
+  setFixedViewport(view: FixedViewport | null): void {
+    this.timeScale.setFixedViewport(view)
+    this.invalidate('all')
   }
 
   /** Tempos das barras (epoch s, horário de parede em UTC), um por índice. */
@@ -824,7 +829,24 @@ export class Chart implements Host {
       return time === undefined ? undefined : this.localizedTime(time)
     }, xAt: (i) => ts.indexToX(i), clock24: this.timeLanguage.clock24 })
     const dev = this.bg.device()!
-    if (this.gridMode !== 'none') {
+    if (this.gridMode === 'periods') {
+      const ticks = periodTicks({ from: vr.from, to: Math.min(vr.to, this.times.length - 1),
+        timeAt: index => this.times[index], xAt: index => ts.indexToX(index) })
+      this.timeTicksCache = visiblePeriodLabels(ticks, this.plotWidth)
+      const calendar = this.gridStyle?.calendar
+      for (const [period, color, line] of [
+        ['week', this.colors.grid, 'dotted'], ['month', calendar?.verticalColor, 'solid'], ['year', calendar?.quarterColor, 'solid'],
+      ] as const) {
+        let last = -Infinity
+        const xs = ticks.filter(tick => {
+          if (tick.period !== period || tick.x - last < 5) return false
+          last = tick.x
+          return true
+        }).map(tick => tick.x)
+        drawGrid(dev, this.dpr, xs, this.panes, this.plotWidth, color ?? this.colors.grid, line)
+      }
+      drawHorizontalGrid(dev, this.dpr, this.panes, this.plotWidth, calendar?.horizontalColor ?? this.colors.grid)
+    } else if (this.gridMode !== 'none') {
       const grid = this.gridMode === 'calendar' ? gridIndices(this.times, vr.from, vr.to, ts.spacing) : null
       // "Calendar" no intraday: nenhuma vertical, só os session breaks (medido no 1h e no 5m do original)
       const calendarIntraday = this.gridMode === 'calendar' && this.intraday

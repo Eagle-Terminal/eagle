@@ -6,6 +6,7 @@ import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, withDefaultActions } from '../cha
 import { ChartSyncGroup } from '../chart/chartSync.ts';
 import type { ChartLibrary } from '../chart/chartSettings.ts';
 import type { ChartHeaderControls } from '../chart/ChartPanel.tsx';
+import type { DrawingSource } from '../chart/DrawingTree.tsx';
 import type { ChartCompany } from '../chart/chartInfo.ts';
 
 import { AddAppsButton } from '../AddAppsButton.tsx';
@@ -142,7 +143,7 @@ const EDGE_LABELS: Record<ResizeEdge, string> = {
 };
 
 /** Grade de painéis e catálogo de Add Apps. */
-export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, openPositions, journalTrades, journalRange = allJournalDates, journalDemo, journalActions, journalNotebook, journalModelBooks, journalMarket, aiTerminal, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, chartLibrary = DEFAULT_CHART_LIBRARY, layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings, appSounds }: {
+export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, openPositions, journalTrades, journalRange = allJournalDates, journalDemo, journalActions, journalNotebook, journalModelBooks, journalMarket, aiTerminal, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, chartLibrary = DEFAULT_CHART_LIBRARY, drawingSources = [], layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings, appSounds }: {
   dashboard: LocatedDashboard;
   alerts?: AssetAlert[];
   alertHistory?: AssetAlertTrigger[];
@@ -161,6 +162,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   customApps?: CatalogEntry[];
   catalogPreferences?: CatalogPreferences;
   chartLibrary?: ChartLibrary;
+  drawingSources?: readonly DrawingSource[];
   layout?: typeof DEFAULT_PREFERENCES;
   onPreference?: (key: DashboardPreference, value: boolean, scope: PreferenceScope) => void;
   onCatalog: (anchor: HTMLElement | null) => void;
@@ -547,7 +549,12 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             {panel.kind === 'chart' ? <Suspense fallback={<>{header()}<p className="grid-panel-placeholder" role="status">Loading chart…</p></>}>
               <ChartPanel symbol={panelSymbol} header={header} settings={panel.chartSettings ?? DEFAULT_CHART} library={withDefaultActions(chartLibrary)}
                 panelId={panel.id} size={size} selectSymbol={panelSelectSymbol} searchSymbols={chartSymbols} syncGroup={chartSync} syncSettings={dashboard.chartSync}
-                company={chartCompany(market, panelSymbol)}
+                company={chartCompany(market, panelSymbol)} dashboardId={dashboard.id} drawingSources={drawingSources}
+                openDrawingSource={async (source, key) => {
+                  if (key.startsWith('symbol:')) await apply({ type: 'update-chart-settings', folderId: source.folderId,
+                    id: source.dashboardId, panelId: source.chartId, update: current => current, symbol: key.slice(7) });
+                  if (source.dashboardId !== dashboard.id) await apply({ type: 'select-dashboard', id: source.dashboardId });
+                }}
                 setSync={chartCount > 1 ? (key, enabled) => void apply({ type: 'set-chart-sync', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, key, enabled }) : undefined}
                 applyToDashboard={chartCount > 1 ? section => void apply({ type: 'apply-chart-appearance', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, section }) : undefined}
                 update={(update, symbol) => apply({ type: 'update-chart-settings', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, update, symbol })}

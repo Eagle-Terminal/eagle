@@ -18,6 +18,8 @@ import type { ChartSyncKey, ChartSyncSettings } from './chartSync.ts';
 import { DEFAULT_APPEARANCE, INDICATORS, indicatorLabel } from './chartSettings.ts';
 import type { Appearance, ChartLibrary, ChartSettings, ChartTemplate, ChartTemplateOptions } from './chartSettings.ts';
 import { ChartTemplates } from './ChartTemplates.tsx';
+import { DrawingTree } from './DrawingTree.tsx';
+import type { DrawingTreeActions } from './DrawingTree.tsx';
 import { technicalDefinition } from './technicalCatalog.ts';
 import { TOOLS, TOOL_IDS } from './engine/index.ts';
 import type { ToolId } from './engine/index.ts';
@@ -69,6 +71,14 @@ const groups: Record<PickerSection, string> = {
   'Drawings tree': 'drawingTemplate:',
 };
 
+const drawingGroups: { name: string; tools: readonly ToolId[] }[] = [
+  { name: 'Lines', tools: ['trendline', 'extendedLine', 'ray', 'infoLine', 'horizontalLine', 'horizontalRay', 'verticalLine', 'crossLine'] },
+  { name: 'Channels', tools: ['parallelChannel', 'flatTopBottom'] },
+  { name: 'Fibonacci', tools: ['fibChannel', 'fibRetracement'] },
+  { name: 'Shapes and text', tools: ['rectangle', 'arrow', 'text'] },
+  { name: 'Measurements', tools: ['measure', 'priceRange', 'dateRange'] },
+];
+
 const indicatorGroups = {
   Lab: ['adr', 'evol', 'udVolume', 'kma', 'priceLabels', 'offHigh', 'atrMultiple', 'rsline', 'candlePatterns', 'breakouts'],
   Trend: ['sma', 'ema', 'wma', 'vwma', 'dema', 'tema', 'hma', 'alma', 'guppy', 'supertrend', 'sar', 'yearhl', 'ichimoku', 'standardPivots', 'openingRange'],
@@ -79,16 +89,17 @@ const indicatorGroups = {
 } as const;
 
 export function ChartPicker({ anchor, onClose, shortcuts, library, toggleFavorite, favorited, active, templates, settings,
-  symbol, addTimeframe, deleteTimeframe, openIndicator, changeDrawings, cursor, manageDrawings }: MenuAnchor & {
+  symbol, addTimeframe, deleteTimeframe, openIndicator, changeDrawings, cursor, tree, initialSection = 'Indicators' }: MenuAnchor & {
   shortcuts: Shortcut[]; library: ChartLibrary; toggleFavorite: (key: string) => void; favorited: (key: string) => boolean;
   active: (item: Shortcut) => boolean | undefined;
   templates: { save: (options: ChartTemplateOptions) => void; update: (id: string, options: ChartTemplateOptions) => void;
     overwrite: (id: string) => void; remove: (id: string) => void; apply: (template: ChartTemplate) => void };
   settings: ChartSettings; symbol: string | null; addTimeframe: (input: string) => boolean; deleteTimeframe: (id: Timeframe) => void;
   openIndicator: (id: string) => void;
-  changeDrawings: (value: Partial<ChartSettings['drawings']>) => void; cursor: () => void; manageDrawings: () => void;
+  changeDrawings: (value: Partial<ChartSettings['drawings']>) => void; cursor: () => void;
+  tree: DrawingTreeActions; initialSection?: PickerSection;
 }) {
-  const [section, setSection] = useState<PickerSection>('Indicators');
+  const [section, setSection] = useState<PickerSection>(initialSection);
   const [customTimeframe, setCustomTimeframe] = useState('');
   const [query, setQuery] = useState('');
   const [collapsed, setCollapsed] = useState<string[]>([]);
@@ -97,7 +108,7 @@ export function ChartPicker({ anchor, onClose, shortcuts, library, toggleFavorit
   const search = query.trim().toLowerCase();
   const matches = (label: string) => search.split(/\s+/).every(word => label.toLowerCase().includes(word));
   const termFor = (item: Shortcut) => item.key.startsWith('indicator:') ?
-    Object.entries(indicatorGroups).find(([, members]) => members.some(id => 'indicator:' + id === item.key))?.[0] ?? '' : '';
+    Object.entries(indicatorGroups).find(([, members]) => members.some(id => 'indicator:' + id === item.key))?.[0] ?? '' : drawingGroups.find(group => group.tools.some(tool => item.key === 'drawing:' + tool))?.name ?? '';
   const results = shortcuts.filter(item =>
     item.key.startsWith(groups[section]) && matches(`${item.label} ${item.short} ${termFor(item)}`));
   const drawingOptions = settings.drawings;
@@ -146,6 +157,7 @@ export function ChartPicker({ anchor, onClose, shortcuts, library, toggleFavorit
           return <Favorite label={item.label} checked={favorited(key)} onClick={() => toggleFavorite(key)} />;
         }} />}
       {section === 'Drawings' && !query.trim() && <>
+        <h3>Drawing controls</h3>
         <label className="chart-field">Magnet<select value={drawingOptions.magnet} onChange={event =>
           changeDrawings({ magnet: event.target.value as ChartSettings['drawings']['magnet'] })}>
           <option value="off">Off</option><option value="weak">Weak</option><option value="strong">Strong</option>
@@ -154,11 +166,12 @@ export function ChartPicker({ anchor, onClose, shortcuts, library, toggleFavorit
           <label key={key} className="chart-field">{label}<input type="checkbox" checked={drawingOptions[key] ?? false}
             onChange={event => changeDrawings({ [key]: event.target.checked })} /></label>)}
         <button type="button" onClick={cursor}>Cursor</button>
-        <button type="button" onClick={manageDrawings}>Drawings on this chart</button>
+        <button type="button" onClick={tree.manage}>Drawings on this chart</button>
       </>}
-      {section !== 'Templates' && (() => {
+      {section === 'Drawings tree' && <DrawingTree query={query} library={library} actions={tree} favorite={favorited} toggle={toggleFavorite} />}
+      {section !== 'Templates' && section !== 'Drawings tree' && (() => {
         const items = results.filter(item => item.key.startsWith(groups[section]));
-        if (!items.length && section !== 'Drawings tree' && (section !== 'Indicators' || !applied.length) && !(section === 'Timeframes' && timeframeDraft)) return null;
+        if (!items.length && (section !== 'Indicators' || !applied.length) && !(section === 'Timeframes' && timeframeDraft)) return null;
         return <section aria-label={section}>
           {section === 'Indicators' ? <>
             {['Main chart', 'Subpanels'].map((label, index) => {
@@ -211,13 +224,10 @@ export function ChartPicker({ anchor, onClose, shortcuts, library, toggleFavorit
                 })}
               </div>)}
             </div>
-          </> : section === 'Drawings tree' ? (items.length
-            ? TOOL_IDS.filter(id => items.some(item => item.key.startsWith(`drawingTemplate:${id}:`))).map(id =>
-              <section key={id} aria-label={TOOLS[id].name}>
-                <h3>{TOOLS[id].name}</h3>
-                {items.filter(item => item.key.startsWith(`drawingTemplate:${id}:`)).map(render)}
-              </section>)
-            : <p className="chart-menu-empty">Save a drawing as a template from its toolbar to pin it here.</p>)
+          </> : section === 'Drawings' ? drawingGroups.map(group => {
+            const rows = items.filter(item => group.tools.some(tool => 'drawing:' + tool === item.key));
+            return rows.length ? <section key={group.name} aria-label={group.name}><h3>{group.name}</h3>{rows.map(render)}</section> : null;
+          })
           : <div className={section === 'Chart Types' ? 'chart-picker-grid' : undefined}>{items.map(render)}</div>}
         </section>;
       })()}
@@ -464,6 +474,12 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
       </nav>
     </div>}>
     <div className="chart-menu-body">
+      {matches('Chart mode Static Interactive', 'Chart') && <label className="chart-field">Chart mode
+        <select value={settings.staticMode ? 'static' : 'interactive'} onChange={event => {
+          const staticMode = event.target.value === 'static';
+          change(current => ({ ...current, staticMode: staticMode || undefined }));
+        }}><option value="interactive">Interactive</option><option value="static">Static</option></select>
+      </label>}
       {tab === 'Data Bar' && <DataBarSettings bar={appearance.dataBar ?? DEFAULT_DATA_BAR} query={query}
         update={patch => change(current => ({ ...current, appearance: {
           ...current.appearance, dataBar: patch(current.appearance.dataBar ?? DEFAULT_DATA_BAR),
@@ -471,7 +487,7 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
       {looking ? <div className="chart-settings-results">
         {results.map(result => <button key={result.section + result.key} type="button"
           onClick={() => goTo(result)}>{result.label} · {result.section}</button>)}
-        {!results.length && <p className="chart-menu-empty">No results found</p>}
+        {!results.length && !matches('Chart mode Static Interactive', 'Chart') && <p className="chart-menu-empty">No results found</p>}
       </div> : <>
         {renderGroups(title => !AFTER_DATA_BOX.includes(title))}
         {dataBoxSection}

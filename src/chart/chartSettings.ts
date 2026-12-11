@@ -12,6 +12,8 @@ import { TECHNICAL_STUDIES, technicalDefinition, validTechnicalValues } from './
 import type { StudyValues, TechnicalStudyId } from './technicalCatalog.ts';
 import type { LineStyle, MagnetMode, PriceMode, SeriesType } from './engine/index.ts';
 import { isBuiltinTimeframe, isIntraday, TIMEFRAMES, validTimeframe } from './timeframes.ts';
+import { validStaticRange } from './staticChart.ts';
+import type { StaticRange } from './staticChart.ts';
 import { validTicker } from '../dashboard/marketData.ts';
 import type { Timeframe } from './timeframes.ts';
 export { TIMEFRAMES } from './timeframes.ts';
@@ -66,6 +68,8 @@ export function copyAppearanceSection(target: Appearance, source: Appearance, se
 }
 export type ChartSettings = TemplateSettings & {
   timeframe: Timeframe;
+  staticMode?: boolean;
+  staticRange?: StaticRange;
   drawingBook?: DrawingBook;
   drawings: { magnet: MagnetMode; quickDraw: boolean; lockAll: boolean; hideAll: boolean; hideAnnotations?: boolean };
 };
@@ -189,6 +193,7 @@ function validTemplateSettings(value: TemplateSettings) {
 
 export function validChartSettings(value: ChartSettings) {
   return validTemplateSettings(value) && validTimeframe(value.timeframe) &&
+    (value.staticMode === undefined || flag(value.staticMode)) && validStaticRange(value.staticRange) &&
     validDrawingBook(value.drawingBook) && !!value.drawings && ['off', 'weak', 'strong'].includes(value.drawings.magnet) &&
     [value.drawings.quickDraw, value.drawings.hideAll, value.drawings.lockAll].every(flag) &&
     (value.drawings.hideAnnotations === undefined || flag(value.drawings.hideAnnotations));
