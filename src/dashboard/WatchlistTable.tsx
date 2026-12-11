@@ -69,7 +69,8 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   const [creatingTemplate, setCreatingTemplate] = useState(false);
   const [chooseColumn, setChooseColumn] = useState<HTMLButtonElement | null>(null);
   const [preview, setPreview] = useState<{ id: WatchColumnId; width: number } | null>(null);
-  const resizing = useRef<{ id: WatchColumnId; x: number; width: number; scale: number } | null>(null);
+  const [resizeViewportEnd, setResizeViewportEnd] = useState(0);
+  const resizing = useRef<{ id: WatchColumnId; pointerId: number; x: number; width: number; scale: number; scrollLeft: number } | null>(null);
   const canEdit = Boolean(list) && !readOnly;
   const columns = list?.columns ?? DEFAULT_WATCH_COLUMNS;
   const widthOf = (id: WatchColumnId, saved?: number) => preview?.id === id ? preview.width : saved ?? WATCH_COLUMNS[watchColumnField(id)];
@@ -140,7 +141,8 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   }
 
   function changeList(change: (current: WatchList) => WatchList) {
-    if (list) void update(current => ({ ...current, lists: current.lists.map(item => item.id === list.id ? change(item) : item) }));
+    if (!list) return Promise.resolve(false);
+    return update(current => ({ ...current, lists: current.lists.map(item => item.id === list.id ? change(item) : item) }));
   }
 
   function duplicateEditedColumn(sourceId: WatchColumnId, appearance: ColumnAppearance) {
@@ -169,28 +171,40 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   }
 
   function setWidth(id: WatchColumnId, width: number) {
-    changeList(item => ({ ...item, columns: (item.columns ?? DEFAULT_WATCH_COLUMNS).map(column =>
+    return changeList(item => ({ ...item, columns: (item.columns ?? DEFAULT_WATCH_COLUMNS).map(column =>
       column.id === id ? { ...column, width } : column) }));
   }
 
   function startResize(event: PointerEvent<HTMLButtonElement>, id: WatchColumnId, width: number) {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || resizing.current) return;
     event.preventDefault();
     event.stopPropagation();
     const handle = event.currentTarget;
     const scale = handle.getBoundingClientRect().width / handle.offsetWidth;
-    resizing.current = { id, x: event.clientX, width, scale: Number.isFinite(scale) && scale > 0 ? scale : 1 };
-    event.currentTarget.setPointerCapture(event.pointerId);
+    const view = viewport.current;
+    const scrollLeft = view?.scrollLeft ?? 0;
+    setResizeViewportEnd(view && scrollLeft > 0 ? Math.ceil(scrollLeft + view.clientWidth) : 0);
+    resizing.current = {
+      id, pointerId: event.pointerId, x: event.clientX, width, scrollLeft,
+      scale: Number.isFinite(scale) && scale > 0 ? scale : 1,
+    };
+    handle.setPointerCapture(event.pointerId);
   }
 
   function handleResize(event: PointerEvent<HTMLButtonElement>, phase: 'move' | 'save' | 'cancel') {
     const start = resizing.current;
-    if (!start) return;
-    const width = columnWidth(start.width + (event.clientX - start.x) / start.scale);
-    if (phase === 'move') { setPreview({ id: start.id, width }); return; }
+    if (!start || start.pointerId !== event.pointerId) return;
+    const scrollDelta = (viewport.current?.scrollLeft ?? start.scrollLeft) - start.scrollLeft;
+    const width = columnWidth(start.width + (event.clientX - start.x) / start.scale + scrollDelta);
+    const next = { id: start.id, width };
+    if (phase === 'move') { setPreview(next); return; }
     resizing.current = null;
-    setPreview(null);
-    if (phase === 'save' && width !== start.width) setWidth(start.id, width);
+    if (phase !== 'save' || width === start.width) {
+      setPreview(null);
+      return;
+    }
+    setPreview(next);
+    void setWidth(start.id, width).finally(() => setPreview(current => current === next ? null : current));
   }
 
   return <>
@@ -206,7 +220,14 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
       {openedAssets.map(symbol => <button key={symbol} type="button" aria-pressed={symbol === selected} onClick={() => selectSymbol(symbol)}>{symbol}</button>)}
       <button type="button" onClick={() => setOpenedAssets([])}>Close tabs</button>
     </div>}
-    <div ref={viewport} className="market-watch-table" data-watch-drag={drag.source ? true : undefined}>
+    <div ref={viewport} className="market-watch-table" data-watch-drag={drag.source ? true : undefined}
+      onScroll={event => {
+        if (resizing.current || resizeViewportEnd === 0) return;
+        const { scrollLeft, clientWidth } = event.currentTarget;
+        // Give back the trailing space as the user scrolls toward the actual columns.
+        const end = scrollLeft > 0 ? Math.ceil(scrollLeft + clientWidth) : 0;
+        if (end < resizeViewportEnd) setResizeViewportEnd(end);
+      }}>
     <table aria-label="Watchlist assets" style={{ width, minWidth: width }}>
       <colgroup>{showCompare && <col style={{ width: 24 }} />}{slots.map(column => <col key={column.id} style={{ width: column.id === 'Flag' ? 44 : widthOf(column.id, column.width) }} />)}
         <col style={{ width: 28 }} />
@@ -336,6 +357,8 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
         </tr>;
       })}</tbody>
     </table>
+    {/* Keep the scroll origin fixed even if the table shrinks at the right edge. */}
+    {resizeViewportEnd > width && <div aria-hidden="true" style={{ width: resizeViewportEnd, height: 0 }} />}
     {assetMenu && <AssetContextMenu key={assetMenu.id} request={assetMenu} data={data} list={list} editableSource={rowDragEnabled}
       apply={apply} update={update} selectSymbol={selectSymbol} onClose={() => setAssetMenu(undefined)} onSelect={() => {
         assets.start(assetMenu.symbol); setAssetMenu(undefined);
@@ -431,7 +454,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
       </MetricGroup>)}
     </ActionMenu>}
     </div>
-    <WatchlistScrollbar viewport={viewport} contentWidth={width} />
+    <WatchlistScrollbar viewport={viewport} contentWidth={Math.max(width, resizeViewportEnd)} />
   </>;
 }
 
