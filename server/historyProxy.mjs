@@ -137,6 +137,18 @@ export function createHistoryRoutes({ base, token, log } = {}) {
   ]);
 }
 
+/** Handles unexpected route errors for the standalone server and Vercel functions. */
+export async function serveHistoryRoute(route, req, res) {
+  try {
+    return await route(req, res);
+  } catch (error) {
+    if (res.destroyed || res.writableEnded) return;
+    console.error('Unable to serve Eagle chart data:', error.name);
+    if (res.headersSent) return res.destroy();
+    return res.writeHead(500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(UNAVAILABLE);
+  }
+}
+
 function unavailableHistory(_req, res) {
   res.writeHead(503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(UNAVAILABLE);
 }

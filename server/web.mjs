@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createHistoryRoutes } from './historyProxy.mjs';
+import { createHistoryRoutes, serveHistoryRoute } from './historyProxy.mjs';
 
 const BUILD_DIR = fileURLToPath(new URL('../dist/', import.meta.url));
 const TYPES = {
@@ -21,17 +21,7 @@ export function createWebServer({ distDir = BUILD_DIR, base, token } = {}) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     const pathname = req.url?.split('?', 1)[0];
     const api = routes.get(pathname);
-    if (api) {
-      try {
-        return await api(req, res);
-      } catch (error) {
-        if (res.destroyed || res.writableEnded) return;
-        console.error('Unable to serve Eagle chart data:', error.name);
-        if (res.headersSent) return res.destroy();
-        return res.writeHead(500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
-          .end('{"error":"Chart data unavailable"}');
-      }
-    }
+    if (api) return serveHistoryRoute(api, req, res);
     if (req.method !== 'GET' && req.method !== 'HEAD') return res.writeHead(405, { Allow: 'GET, HEAD' }).end();
 
     const index = pathname === '/' || pathname === '/index.html';

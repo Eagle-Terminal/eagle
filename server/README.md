@@ -158,6 +158,8 @@ curl -H "Authorization: Bearer <token local>" http://127.0.0.1:8787/stats
 
 O build do Eagle usa histórico real. No serviço web do Railway, use `npm run build` para gerar `dist/` e `npm start` para servir o site. Configure `HOST=0.0.0.0` e use o `PORT` fornecido pelo Railway. Defina `EAGLE_HISTORY_REMOTE_URL` com a origem HTTPS do serviço de histórico e `EAGLE_HISTORY_TOKEN` com o token desse serviço. Configure e atualize o `history-sqlite` separadamente.
 
+Na prévia da Vercel, a função `api/[route].js` serve as mesmas três rotas. Defina `EAGLE_HISTORY_REMOTE_URL` e `EAGLE_HISTORY_TOKEN` no ambiente Preview para a branch a validar. Um novo deploy de prévia aplica as variáveis.
+
 Para testar o build localmente, rode `npm run build` e `npm run preview` com as mesmas variáveis de histórico no ambiente. O endereço padrão é `http://127.0.0.1:4173`. Com elas, `npm run dev` também usa o mesmo proxy. As três rotas do gráfico ficam na mesma origem do site: `/api/chart-history`, `/api/chart-live` e `/api/chart-notice`.
 
 - O token é lido de `EAGLE_HISTORY_TOKEN` no ambiente do servidor local e enviado como `Authorization: Bearer`. Ele não entra no `define` nem no bundle.

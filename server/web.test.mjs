@@ -77,3 +77,43 @@ test('missing history configuration answers with JSON unavailable on each chart 
     assert.deepEqual(await response.json(), { error: 'Chart history unavailable' });
   }
 });
+
+test('the Vercel function serves the same history, live and notice routes', async t => {
+  const requests = [];
+  const upstream = await listen(t, createServer(async (req, res) => {
+    requests.push([req.method, req.url, req.headers.authorization]);
+    if (req.method === 'POST') {
+      const body = [];
+      for await (const chunk of req) body.push(chunk);
+      assert.equal(Buffer.concat(body).toString(), '{}');
+      return res.writeHead(202).end('{}');
+    }
+    res.setHeader('X-Eagle-History-Cache', 'stored');
+    return res.end('{"bars":[]}');
+  }));
+  const previous = { base: process.env.EAGLE_HISTORY_REMOTE_URL, token: process.env.EAGLE_HISTORY_TOKEN };
+  process.env.EAGLE_HISTORY_REMOTE_URL = upstream;
+  process.env.EAGLE_HISTORY_TOKEN = TOKEN;
+  t.after(() => {
+    for (const [key, value] of [['EAGLE_HISTORY_REMOTE_URL', previous.base], ['EAGLE_HISTORY_TOKEN', previous.token]]) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  const { default: handler } = await import('../api/[route].js');
+  const preview = await listen(t, createServer(handler));
+  const history = await fetch(preview + '/api/chart-history?symbol=AAPL&interval=30m');
+  assert.equal(history.status, 200);
+  assert.equal(history.headers.get('X-Eagle-History-Cache'), 'stored');
+  assert.equal(history.headers.get('Authorization'), null);
+  const live = await fetch(preview + '/api/chart-live?symbols=AAPL');
+  assert.equal(live.status, 200);
+  const notice = await fetch(preview + '/api/chart-notice', { method: 'POST', body: '{}' });
+  assert.equal(notice.status, 202);
+  assert.equal((await fetch(preview + '/api/anything-else')).status, 404);
+  assert.deepEqual(requests, [
+    ['GET', '/api/chart-history?symbol=AAPL&interval=30m', 'Bearer ' + TOKEN],
+    ['GET', '/api/chart-live?symbols=AAPL', 'Bearer ' + TOKEN],
+    ['POST', '/api/chart-notice', 'Bearer ' + TOKEN],
+  ]);
+});
