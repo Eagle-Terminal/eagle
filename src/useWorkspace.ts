@@ -5,7 +5,7 @@ import type { Action, Dashboard, Workspace } from './workspace.ts';
 const storageKey = 'eagle.workspace.v1'; // Keep the original key so saved workspaces can be upgraded.
 const invalidWarning = 'Saved settings could not be restored. They are still in storage, and changes will apply in this tab.';
 const historyLimit = 50;
-const navigationActions = new Set<Action['type']>(['select-folder', 'select-dashboard', 'open-settings']);
+const actionsOutsideUndo = new Set<Action['type']>(['select-folder', 'select-dashboard', 'open-settings', 'set-chart-view']);
 const sessionWarning = 'Changes could not be saved in this browser. They will apply in this tab.';
 
 type Snapshot = { state: Workspace; saved: string | null; warning: string; savedView?: ReturnType<typeof workspaceView> };
@@ -128,7 +128,7 @@ export function useWorkspace() {
   const apply: ApplyAction = useCallback(action => transact(current => {
     const next = applyWorkspaceAction(current, action);
     if (action.type === 'reset-view') history.current = [];
-    else if (next.state !== current.state && !navigationActions.has(action.type) && action.type !== 'set-chart-view' &&
+    else if (next.state !== current.state && !actionsOutsideUndo.has(action.type) &&
       (action.type !== 'update-market-data' || action.undoable !== false)) {
       history.current.push(current.state);
       if (history.current.length > historyLimit) history.current.shift();

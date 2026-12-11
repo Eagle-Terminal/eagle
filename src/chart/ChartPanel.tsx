@@ -25,6 +25,7 @@ import type { ChartSearchSymbol } from './ChartSymbolSearch.tsx';
 import { LIGHT_THEME_COLORS, toolDefaults, type Chart, type Badge, type ChartColors, type CrosshairStyle, type Drawing, type DrawingStyle, type GridMode, type IndicatorLabelMode, type LineStyle, type Pane, type PriceLine, type Series, type ToolId } from './engine/index.ts';
 import { ChartView } from './engine/react/ChartView.tsx';
 import { barsForTimeframe, demoBars, displayChartTime, extendedSessionBands } from './demoBars.ts';
+import type { Bar } from './demoBars.ts';
 import { HISTORY_RECENT_BARS, benchmarkNeed, coversStudyWindow, emptyBars, historyIntervalOf, historyPilot, historySymbolFor, historyTimeframesFor,
   isHistorySeries, isHistorySymbol, useBenchmarkRanges, useChartHistory, useTimeframeRange, weekdaysPerBar } from './historyPilot.ts';
 import { HISTORY_SWITCH_BARS, anchorView, barsAfter, captureView, carryView, followingNow, indicatorWarmup, keepAnchor, leaveFraming, openingView, placeFraming,
@@ -92,10 +93,10 @@ type ChartSeries = {
 };
 
 /** The same bar with the same prices and volume: an arrival that leaves the newest bar as it was. */
-const sameBar = (a: ReturnType<typeof demoBars>[number], b: ReturnType<typeof demoBars>[number]) =>
+const sameBar = (a: Bar, b: Bar) =>
   a.time === b.time && a.open === b.open && a.high === b.high && a.low === b.low && a.close === b.close && a.volume === b.volume;
 
-function priceWindow(bars: ReturnType<typeof demoBars>, chart: Chart) {
+function priceWindow(bars: Bar[], chart: Chart) {
   const { from, to } = chart.timeScale.visibleDataRange();
   if (!bars[from] || !bars[to]) return;
   let low = Infinity;
@@ -107,8 +108,8 @@ function priceWindow(bars: ReturnType<typeof demoBars>, chart: Chart) {
   return { low, high, base: bars[from].close };
 }
 
-function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: ReturnType<typeof demoBars>, daily: ReturnType<typeof demoBars>, symbol: string,
-  benchmarks: Partial<Record<HistorySymbol, ReturnType<typeof demoBars>>> | undefined, placement: { current: Placement }, scaleZoom = 1,
+function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[], daily: Bar[], symbol: string,
+  benchmarks: Partial<Record<HistorySymbol, Bar[]>> | undefined, placement: { current: Placement }, scaleZoom = 1,
   liveSession?: string, company?: ChartCompany, events?: ChartEvent[]) {
   const view = useRef<ChartSeries | null>(null);
   const { appearance, type, indicators, timeframe } = settings;
@@ -572,7 +573,7 @@ function studyLineOptions(indicator: ChartSettings['indicators'][number], defaul
 }
 
 function ChartDataLine({ chart, bars, dailyBars, timeframe, appearance, indicators, seriesByStudy, selectedId, open, pilotControls }: {
-  chart: Chart | null; bars: ReturnType<typeof demoBars>; dailyBars: ReturnType<typeof demoBars>; timeframe: Timeframe; appearance: Appearance;
+  chart: Chart | null; bars: Bar[]; dailyBars: Bar[]; timeframe: Timeframe; appearance: Appearance;
   indicators: ChartSettings['indicators']; seriesByStudy: Map<string, StudySeries>;
   selectedId?: string; open: (anchor: HTMLButtonElement, id: string) => void;
   pilotControls?: ReactNode;

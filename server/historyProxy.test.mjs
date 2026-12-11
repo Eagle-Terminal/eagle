@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { createHistoryProxy, FORWARDED_HEADERS, historyServiceUrl } from './historyProxy.mjs';
+import { createHistoryProxy, historyServiceUrl } from './historyProxy.mjs';
+import { HISTORY_HEADERS } from './historyRoute.mjs';
 
 const TOKEN = 't'.repeat(64);
 const BODY = '{"symbol":"NVDA","interval":"1D","session":"2026-12-02","complete":true,"bars":[{"time":1,"open":1,"high":2,"low":1,"close":2,"volume":3}]}';
@@ -42,7 +43,7 @@ describe('history proxy', () => {
     assert.equal(service.calls[0].url, 'https://history.example/api/chart-history?symbol=NVDA&interval=1h');
     assert.equal(service.calls[0].init.headers.Authorization, 'Bearer ' + TOKEN);
     assert.equal(service.calls[0].init.redirect, 'error');
-    for (const name of FORWARDED_HEADERS) assert.ok(reply.headers[name], name);
+    for (const name of HISTORY_HEADERS) assert.ok(reply.headers[name], name);
     assert.equal(reply.headers['X-Eagle-History-TTL'], '12345');
     assert.equal(reply.headers['Cache-Control'], 'no-store');
     assert.equal(reply.headers['Set-Cookie'], undefined);

@@ -1,12 +1,10 @@
-// Dev-server middleware that forwards /api/chart-history to the history-pilot service.
+// Same-origin middleware for the chart history service.
 // The token is added here, on the server, and never reaches the browser. A series without bars passes through as 404
 // { reason: "no-bars" }, and a failure as 502 with the service's reason code only; POST /api/chart-notice (notice: true)
 // forwards a chart's notice, at most 2 KB.
 import { isHistorySeries, isHistorySymbol } from '../src/chart/historyUniverse.ts';
 import { HISTORY_HEADERS } from './historyRoute.mjs';
 
-// Response headers passed through to the chart, in their canonical spelling.
-export const FORWARDED_HEADERS = HISTORY_HEADERS;
 const RANGE_PARAMS = ['before', 'after', 'bars', 'priority', 'source'];
 const UNAVAILABLE = '{"error":"Chart history unavailable"}';
 const NO_BARS = '{"error":"No chart history","reason":"no-bars"}';
@@ -117,7 +115,7 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
         log(`Chart history ${series}: history service HTTP ${upstream.status}` + (reason ? ` (${reason})` : ''));
         return reply(502, reason ? JSON.stringify({ error: 'Chart history unavailable', reason }) : UNAVAILABLE);
       }
-      for (const name of FORWARDED_HEADERS) {
+      for (const name of HISTORY_HEADERS) {
         const value = upstream.headers.get(name);
         if (value !== null) res.setHeader(name, value);
       }
