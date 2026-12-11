@@ -90,6 +90,7 @@ export const WATCH_FLAGS = {
 export type WatchFlag = keyof typeof WATCH_FLAGS;
 export const DEFAULT_FLAG_FAVORITES: readonly WatchFlag[] = ['red', 'orange', 'yellow', 'green', 'blue'];
 export const WATCH_FLAG_IDS = Object.keys(WATCH_FLAGS) as WatchFlag[];
+export const DEFAULT_LINK_COLOR: WatchFlag = 'yellow';
 const UNIVERSE_ID = 'universe';
 // Keep the old list ID so screener references and user settings survive the rename.
 export const UNIVERSE_WATCHLIST_ID = 'favorites';
@@ -162,6 +163,7 @@ export type MarketData = MarketHistory & MetricsPreferences & {
   favoriteNoteTools?: NoteToolId[];
   listId?: string;
   symbol?: string;
+  linkSymbols?: Partial<Record<WatchFlag, string>>;
   screener?: Screener;
   flags?: Record<string, WatchFlag>;
   pinnedWatchSymbols?: string[];
@@ -306,7 +308,7 @@ function validCompanyData(company: CompanyData) {
 
 export function validMarketData(value: unknown): value is MarketData {
   if (!value || typeof value !== 'object') return false;
-  const { folders, lists, columnTemplates, themeWatchlists, companies, industryRankHistory, topMoverDays, analystRatingDays, marketBrief, cotMarkets, customIndexes, news, dexFlow, whaleFlow, depthBooks, largeTransfers, naaimReports, customWatchMetrics, watchMetrics, notes, noteBook, favoriteNoteTools, metricsProfiles, activeMetricsProfile, metricsCompanyProfile, listId, symbol, screener, flags, pinnedWatchSymbols, hasWatchlistPages, hasUniverseDefaults, hasEmptyMarketDefaults, treeCollapsed, treeOnRight, treeResizable, treeWidth, searchAllAssets, watchDate } = value as MarketData;
+  const { folders, lists, columnTemplates, themeWatchlists, companies, industryRankHistory, topMoverDays, analystRatingDays, marketBrief, cotMarkets, customIndexes, news, dexFlow, whaleFlow, depthBooks, largeTransfers, naaimReports, customWatchMetrics, watchMetrics, notes, noteBook, favoriteNoteTools, metricsProfiles, activeMetricsProfile, metricsCompanyProfile, listId, symbol, linkSymbols, screener, flags, pinnedWatchSymbols, hasWatchlistPages, hasUniverseDefaults, hasEmptyMarketDefaults, treeCollapsed, treeOnRight, treeResizable, treeWidth, searchAllAssets, watchDate } = value as MarketData;
   const validItem = (item: WatchFolder | WatchList) => item && typeof item.id === 'string' && item.id.length > 0 &&
     typeof item.name === 'string' && item.name.trim().length > 0 && item.name.length <= 80;
   if (!Array.isArray(folders) || !folders.every(folder =>
@@ -332,6 +334,8 @@ export function validMarketData(value: unknown): value is MarketData {
       themeWatchlists.every(id => typeof id === 'string' && id.length > 0) && new Set(themeWatchlists).size === themeWatchlists.length) &&
     (listId === undefined || typeof listId === 'string') &&
     (symbol === undefined || typeof symbol === 'string' && validTicker(symbol)) &&
+    (linkSymbols === undefined || !!linkSymbols && typeof linkSymbols === 'object' && !Array.isArray(linkSymbols) &&
+      Object.entries(linkSymbols).every(([flag, ticker]) => WATCH_FLAG_IDS.includes(flag as WatchFlag) && typeof ticker === 'string' && validTicker(ticker))) &&
     (screener === undefined || !!screener && typeof screener.id === 'string' &&
       (screener.kind === 'folder' || screener.kind === 'list') && ['all', 'up', 'down'].includes(screener.direction)) &&
     (flags === undefined || !!flags && typeof flags === 'object' && !Array.isArray(flags) &&

@@ -1,15 +1,21 @@
 import { dashboardScale } from '../appearance.ts';
-import { useCallback, startTransition, useMemo, useOptimistic, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, startTransition, useMemo, useOptimistic, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { MoreActionsButton } from '../ActionMenu.tsx';
+import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, withDefaultActions } from '../chart/chartSettings.ts';
+import { ChartSyncGroup } from '../chart/chartSync.ts';
+import type { ChartLibrary } from '../chart/chartSettings.ts';
+import type { ChartHeaderControls } from '../chart/ChartPanel.tsx';
+import type { ChartCompany } from '../chart/chartInfo.ts';
+
 import { AddAppsButton } from '../AddAppsButton.tsx';
 import { handleUndoShortcut } from '../useWorkspace.ts';
 import type { ApplyAction } from '../useWorkspace.ts';
 import type { DashboardPanel, LocatedDashboard, PanelSize } from '../workspace.ts';
 import { AppsCatalog } from './AppsCatalog.tsx';
-import { recordWatchlistHistory, UNIVERSE_WATCHLIST_ID, watchLocalDate, watchSourceKey } from './marketData.ts';
+import { DEFAULT_LINK_COLOR, recordWatchlistHistory, UNIVERSE_WATCHLIST_ID, watchLocalDate, watchSourceKey } from './marketData.ts';
 import { PREVIEW_DAILY_BARS, PREVIEW_BREADTH_BARS, PREVIEW_EXTREME_COMPANIES, PREVIEW_MARKET, PREVIEW_STAGE_BARS, PREVIEW_STAGE_COMPANIES, withPreviewData } from './marketPreview.ts';
-import type { MarketData, UpdateMarket, WatchSource } from './marketData.ts';
+import type { MarketData, UpdateMarket, WatchFlag, WatchSource } from './marketData.ts';
 import { MetricsPanel } from './MetricsPanel.tsx';
 import { ChartComparison } from './MarketChart.tsx';
 import { AiTerminal, AiTerminalNewChat } from './AiTerminal.tsx';
@@ -27,6 +33,7 @@ import { defaultTopMovers } from './topMovers.ts';
 import type { TopMoversSettings } from './topMovers.ts';
 import { AddOpenPosition, OpenPositionColumns, OpenPositions } from './OpenPositions.tsx';
 import './journalDemo.css';
+import '../chart/chart.css';
 import { JournalControls } from './JournalControls.tsx';
 import { JournalOverview, isJournalOverview } from './JournalOverview.tsx';
 import { easternCalendarDate } from './calendarDates.ts';
@@ -119,6 +126,8 @@ import { appsWithCustomEntries } from './catalog.ts';
 import type { CatalogApp, CatalogEntry, CatalogPreferences } from './catalog.ts';
 import { addPanel, DEFAULT_GRID, GRID_PANEL_DRAG, newPanelPlacement, RESIZE_EDGES, useGridGestures, type ResizeEdge } from './engine/index.ts';
 
+const ChartPanel = lazy(() => import('../chart/ChartPanel.tsx'));
+
 const separatorAxis = (panel: DashboardPanel) => panel.separatorOrientation === 'vertical' ? 'x' : 'y';
 
 function separatorGap(panel: DashboardPanel, gaps: readonly JoinedDivider[]) {
@@ -133,7 +142,7 @@ const EDGE_LABELS: Record<ResizeEdge, string> = {
 };
 
 /** Grade de painéis e catálogo de Add Apps. */
-export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, openPositions, journalTrades, journalRange = allJournalDates, journalDemo, journalActions, journalNotebook, journalModelBooks, journalMarket, aiTerminal, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings, appSounds }: {
+export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, openPositions, journalTrades, journalRange = allJournalDates, journalDemo, journalActions, journalNotebook, journalModelBooks, journalMarket, aiTerminal, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, chartLibrary = DEFAULT_CHART_LIBRARY, layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings, appSounds }: {
   dashboard: LocatedDashboard;
   alerts?: AssetAlert[];
   alertHistory?: AssetAlertTrigger[];
@@ -151,6 +160,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   catalogAnchor: HTMLElement | null;
   customApps?: CatalogEntry[];
   catalogPreferences?: CatalogPreferences;
+  chartLibrary?: ChartLibrary;
   layout?: typeof DEFAULT_PREFERENCES;
   onPreference?: (key: DashboardPreference, value: boolean, scope: PreferenceScope) => void;
   onCatalog: (anchor: HTMLElement | null) => void;
@@ -182,6 +192,31 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   const earningsEvents = useMemo(() => previewEarnings(calendarToday), [calendarToday]);
   const economicEvents = useMemo(() => previewEconomicEvents(calendarToday), [calendarToday]);
   const selectSymbol = (symbol: string) => void updateMarket(current => current.symbol === symbol ? current : { ...current, symbol }, { undoable: false });
+  const chartSync = useMemo(() => new ChartSyncGroup(), [dashboard.id]);
+  const chartCount = panels.filter(panel => panel.kind === 'chart').length;
+  const chartSymbols = useMemo(() => {
+    const companies = market.companies ?? {};
+    const tickers = new Set<string>([
+      ...market.lists.flatMap(list => list.symbols),
+      ...Object.keys(market.watchMetrics ?? {}),
+      ...Object.keys(companies),
+    ]);
+    return [...tickers].sort().map(ticker => ({ ticker, theme: companies[ticker]?.theme }));
+  }, [market.lists, market.watchMetrics, market.companies]);
+  // Empresa do ativo para a marca d'água do gráfico. O Eagle não guarda nome de empresa;
+  // Industry vem do tema e Type da classe do ativo, que são os campos equivalentes aqui.
+  const chartCompany = (data: MarketData, ticker: string | null): ChartCompany | undefined => {
+    const info = ticker ? data.companies?.[ticker] : undefined;
+    return info && { description: info.history, sector: info.sector, industry: info.industry ?? info.theme, type: info.assetClass };
+  };
+  // Grupos de link por cor: o grupo amarelo (padrão) usa `symbol`; as demais cores usam `linkSymbols`.
+  const symbolFor = (color: WatchFlag): string | null =>
+    (color === DEFAULT_LINK_COLOR ? market.symbol : market.linkSymbols?.[color]) ?? null;
+  const selectSymbolFor = (color: WatchFlag) => (symbol: string) => void updateMarket(current => {
+    if (color === DEFAULT_LINK_COLOR) return current.symbol === symbol ? current : { ...current, symbol };
+    return current.linkSymbols?.[color] === symbol ? current
+      : { ...current, linkSymbols: { ...current.linkSymbols, [color]: symbol } };
+  }, { undoable: false });
   const [insertion, setInsertion] = useState<DashboardPanel>();
   const reportOptions = useMemo(() => reportScreens(market), [market]);
   /* Só as watchlists com papéis servem de universo para o Grotection, My Indexes e News. */
@@ -321,6 +356,13 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
           const content = app ? `${title} under construction` : `App "${panel.kind}" unavailable`;
           const size = panel.size ?? (panel.large ? 'large' : 'normal');
           const watchlist = panel.kind === 'watchlist';
+          const linkable = watchlist || panel.kind === 'chart' || panel.kind === 'fundamentals' || panel.kind === 'notes';
+          const linkColor = panel.color ?? DEFAULT_LINK_COLOR;
+          const panelSymbol = symbolFor(linkColor);
+          const panelSelectSymbol = linkColor === DEFAULT_LINK_COLOR ? selectSymbol : selectSymbolFor(linkColor);
+          const setPanelColor = (color: WatchFlag) => void apply({
+            type: 'set-panel-color', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, color,
+          });
           const extremes = panel.kind === 'new-highs-lows' ? panel.newHighsLows ?? defaultNewHighsLows : undefined;
           const setExtremes = (newHighsLows: NewHighsLowsSettings) =>
             save(panels.map(item => item.id === panel.id ? { ...item, newHighsLows } : item));
@@ -406,12 +448,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             ? { left: popup.left / scale, top: popup.top / scale, width: popup.width / scale, height: popup.height / scale,
                 zIndex: 10 + [...panelPopups.popups.keys()].indexOf(panel.id) }
             : grid.position(rect);
-          const article = <article key={panel.id} className="grid-panel" data-kind={panel.kind} data-size={size}
-            onKeyDown={popup?.mode === 'window' && undo ? event => handleUndoShortcut(event.nativeEvent, undo) : undefined}
-            aria-label={title} data-state={state} data-popup={popup?.mode} style={style}
-            onPointerDownCapture={floating?.raise} onPointerMove={floating?.onPointerMove} onPointerUp={floating?.finish}
-            onLostPointerCapture={floating?.finish} onPointerCancel={floating?.finish}>
-            <PanelHeader title={title} appName={name}
+          const header = (controls?: ChartHeaderControls) => <PanelHeader title={title} appName={name} chartTools={controls}
+              color={linkable ? linkColor : undefined} onColor={linkable ? setPanelColor : undefined}
               onPopup={(mode, anchor) => panelPopups.open(panel.id, title, mode, anchor)}
               onDock={popup ? () => panelPopups.dock(panel.id) : undefined}
               move={floating?.move ?? (joined || popup ? undefined : grid.moveHandleProps(panel.id))} size={size}
@@ -500,11 +538,26 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 if (item.id !== panel.id) return item;
                 const { title: _, ...rest } = item;
                 return title ? { ...rest, title } : rest;
-              }))} />
+              }))} />;
+          const article = <article key={panel.id} className="grid-panel" data-kind={panel.kind} data-size={size}
+            onKeyDown={popup?.mode === 'window' && undo ? event => handleUndoShortcut(event.nativeEvent, undo) : undefined}
+            aria-label={title} data-state={state} data-popup={popup?.mode} style={style}
+            onPointerDownCapture={floating?.raise} onPointerMove={floating?.onPointerMove} onPointerUp={floating?.finish}
+            onLostPointerCapture={floating?.finish} onPointerCancel={floating?.finish}>
+            {panel.kind === 'chart' ? <Suspense fallback={<>{header()}<p className="grid-panel-placeholder" role="status">Loading chart…</p></>}>
+              <ChartPanel symbol={panelSymbol} header={header} settings={panel.chartSettings ?? DEFAULT_CHART} library={withDefaultActions(chartLibrary)}
+                panelId={panel.id} size={size} selectSymbol={panelSelectSymbol} searchSymbols={chartSymbols} syncGroup={chartSync} syncSettings={dashboard.chartSync}
+                company={chartCompany(market, panelSymbol)}
+                setSync={chartCount > 1 ? (key, enabled) => void apply({ type: 'set-chart-sync', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, key, enabled }) : undefined}
+                applyToDashboard={chartCount > 1 ? section => void apply({ type: 'apply-chart-appearance', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, section }) : undefined}
+                update={(update, symbol) => apply({ type: 'update-chart-settings', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, update, symbol })}
+                updateLibrary={update => void apply({ type: 'update-chart-library', update })} />
+            </Suspense> : <>
+            {header()}
             <div className="grid-panel-content">
-              {panel.kind === 'fundamentals' ? <MetricsPanel symbol={symbol} data={market} update={updateMarket} />
-                : panel.kind === 'notes' ? <NotesPanel symbol={symbol} data={market} selectSymbol={selectSymbol} update={updateMarket} />
-                : panel.kind === 'watchlist' ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={market} symbol={symbol} selectSymbol={selectSymbol} update={updateMarket} />
+              {panel.kind === 'fundamentals' ? <MetricsPanel symbol={panelSymbol} data={market} update={updateMarket} />
+                : panel.kind === 'notes' ? <NotesPanel symbol={panelSymbol} data={market} selectSymbol={panelSelectSymbol} update={updateMarket} />
+                : panel.kind === 'watchlist' ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={market} symbol={panelSymbol} selectSymbol={panelSelectSymbol} update={updateMarket} />
                 : panel.kind === 'bubble-chart' ? <BubbleChart data={market} symbol={symbol} selectSymbol={selectSymbol} settings={panel.bubbleChart}
                   onSettings={bubbleChart => save(panels.map(item => item.id === panel.id ? { ...item, bubbleChart } : item))} />
                 : panel.kind === 'ai-terminal' ? <AiTerminal data={market} state={aiTerminal} selected={symbol}
@@ -575,12 +628,11 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                   onChoose={anchor => openReportPicker(anchor, true)} />
                 : panel.kind === 'alerts' ? <AlertsPanel alerts={alerts} history={alertHistory} data={market}
                   selected={symbol} selectSymbol={selectSymbol} apply={apply} />
-                : panel.kind === 'chart' ? <div className="market-chart-content">
-                  <p className="grid-panel-placeholder">{symbol ? `${symbol} · Chart coming soon` : content}</p>
-                  {symbol && market.comparisonSymbols?.some(ticker => ticker !== symbol) &&
-                    <ChartComparison data={market} primary={symbol} />}
-                </div> : <p className="grid-panel-placeholder">{content}</p>}
+                : <p className="grid-panel-placeholder">{content}</p>}
             </div>
+            </>}
+            {panel.kind === 'chart' && panelSymbol && market.comparisonSymbols?.some(ticker => ticker !== panelSymbol) &&
+              <div className="market-chart-content"><ChartComparison data={market} primary={panelSymbol} /></div>}
             {activeReportPicker && <ReportsPicker anchor={activeReportPicker.anchor} point={activeReportPicker.point}
               screens={reportOptions} selected={selectedReports} onChange={setReportSources} onClose={() => setReportPicker(undefined)} />}
             {!joined && !popup && RESIZE_EDGES.map(edge => <button key={edge} type="button" className={`grid-panel-resize grid-panel-resize-${edge}`}

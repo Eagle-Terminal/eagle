@@ -1,7 +1,7 @@
 import { allByLabel, byLabel, click, cleanup, dataTransfer, dispatch, dragEvent, key, pointer, render, setBox } from '../../test/render.mjs';
 import assert from 'node:assert/strict';
 import { act } from 'react';
-import { afterEach, beforeEach, describe, it } from 'node:test';
+import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import { App } from '../App.tsx';
 import { initialWorkspace } from '../workspace.ts';
 import { DEFAULT_MARKET, watchLocalDate, watchSymbolsFor } from './marketData.ts';
@@ -76,8 +76,21 @@ async function catalogItem(name: string) {
 }
 const panelsIn = (grid: Element) => grid.querySelectorAll('.grid-panel');
 
-beforeEach(() => localStorage.clear());
-afterEach(cleanup);
+const realClientWidth = Object.getOwnPropertyDescriptor(window.Element.prototype, 'clientWidth')!.get!;
+
+beforeEach(() => {
+  localStorage.clear();
+  mock.method(HTMLCanvasElement.prototype, 'getContext', () => null);
+  // jsdom reports 0 for clientWidth; give the chart toolbar a real width so the
+  // pins (lupa, + e favoritos) renderizam como num gráfico largo de verdade.
+  mock.getter(window.Element.prototype, 'clientWidth', function (this: Element) {
+    return this.classList?.contains('chart-shortcuts') ? 400 : realClientWidth.call(this);
+  });
+});
+afterEach(async () => {
+  await cleanup();
+  mock.restoreAll();
+});
 
 describe('grade do dashboard no Eagle', () => {
   it('abre vários dashboards selecionados pelo menu do Eagle', async () => {
@@ -817,6 +830,9 @@ describe('grade do dashboard no Eagle', () => {
     assert.ok(catalog());
     assert.equal(panelsIn(grid).length, 1);
     assert.partialDeepStrictEqual(savedPanels(), [{ kind: 'chart', x: 0, y: 0, w: 8, h: 8 }]);
+    const chart = byLabel('Interactive chart', grid);
+    assert.equal(chart.querySelectorAll('canvas').length, 3);
+    assert.match(chart.textContent!, /Simulated data/);
 
     await click(await catalogItem('Watchlist'));
     assert.equal(panelsIn(grid).length, 2);
@@ -1198,14 +1214,14 @@ describe('grade do dashboard no Eagle', () => {
     seed([chart]);
     let grid = await open();
     const panel = byLabel('Chart', grid);
-    const title = panel.querySelector('h2')!;
+    const options = byLabel('Options for Chart', panel);
     const move = byLabel('Move Chart', panel);
     assert.equal(move.textContent, '');
     assert.equal(panel.querySelector('.grid-panel-grip, .grid-panel-remove'), null);
 
-    await pointer(title, 'pointerdown', 10, 10);
-    await pointer(title, 'pointermove', 80, 10);
-    await pointer(title, 'pointerup', 80, 10);
+    await pointer(options, 'pointerdown', 10, 10);
+    await pointer(options, 'pointermove', 80, 10);
+    await pointer(options, 'pointerup', 80, 10);
     assert.deepEqual(savedPanels(), [chart]);
 
     await pointer(move, 'pointerdown', 10, 10);
@@ -1216,7 +1232,7 @@ describe('grade do dashboard no Eagle', () => {
     async function action(title: string, label: string) {
       await click(byLabel(`Options for ${title}`));
       const items = [...byLabel(`Actions for ${title}`).querySelectorAll('[role=menuitem]')];
-      assert.deepEqual(items.map(item => item.textContent?.trim()), ['Pop up', 'Settings', 'Size', 'Delete']);
+      assert.deepEqual(items.map(item => item.textContent?.trim()), ['Search symbol', 'Add', 'Pop up', 'Settings', 'Size', 'Delete']);
       return items.find(item => item.textContent?.trim() === label)!;
     }
 
@@ -1230,31 +1246,30 @@ describe('grade do dashboard no Eagle', () => {
     const left = floating.style.left;
     await key(byLabel('Move Chart', floating), 'ArrowRight');
     assert.notEqual(floating.style.left, left);
-    await click(byLabel('Return Chart to dashboard', floating));
+    await click(byLabel('Options for Chart', floating));
+    await click(keylessButton('Return to dashboard', byLabel('Actions for Chart', floating)));
     assert.equal(byLabel('Chart', grid).hasAttribute('data-popup'), false);
 
     await click(await action('Chart', 'Pop up'));
     await click(keylessButton('Open in separate window', byLabel('Pop up Chart')));
     assert.equal(popUp.mock.callCount(), 1);
     assert.equal(popupDocument.title, 'Chart');
-    assert.equal(popupDocument.querySelector('p')?.textContent, 'Chart under construction');
+    assert.equal(popupDocument.querySelectorAll('.chart-panel-canvas canvas').length, 3);
+    const canvases = [...popupDocument.querySelectorAll('canvas')];
     assert.equal(panelsIn(grid).length, 0);
     await dispatch(popup, new window.Event('pagehide'));
     assert.equal(panelsIn(grid).length, 1);
+    assert.ok(canvases.every(canvas => !canvas.isConnected && canvas.width === 0));
 
     await click(await action('Chart', 'Settings'));
-    const name = byLabel('Panel name') as HTMLInputElement;
-    const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
-    setValue.call(name, 'Market Chart');
-    await dispatch(name, new window.Event('input', { bubbles: true }));
-    await click(byLabel('Settings').querySelector('button[type=submit]'));
-    assert.equal(savedPanels()?.[0].title, 'Market Chart');
-
+    const settings = byLabel('Chart settings', grid);
+    assert.equal(settings.querySelector('[aria-label="Panel name"]'), null);
+    await key(settings, 'Escape');
     await cleanup();
     grid = await open();
-    assert.equal(byLabel('Market Chart', grid).querySelector('h2')?.textContent, 'Market Chart');
+    assert.equal(byLabel('Chart', grid).querySelector('h2'), null);
 
-    await click(await action('Market Chart', 'Delete'));
+    await click(await action('Chart', 'Delete'));
     assert.equal(panelsIn(grid).length, 0);
     assert.deepEqual(savedPanels(), []);
   });
@@ -1281,7 +1296,7 @@ describe('grade do dashboard no Eagle', () => {
     seed([chart, list]);
     const grid = await open();
     const saved = localStorage.getItem(storageKey);
-    const content = byLabel('Chart', grid).querySelector('.grid-panel-placeholder');
+    const content = byLabel('Chart', grid).querySelector('.chart-panel');
     const move = byLabel('Move Chart');
 
     await pointer(move, 'pointerdown', 10, 10);
@@ -1295,7 +1310,7 @@ describe('grade do dashboard no Eagle', () => {
 
     await pointer(move, 'pointerdown', 10, 10);
     await pointer(move, 'pointermove', 10 + 30 * 20, 10 + 28 * 4);
-    assert.equal(byLabel('Chart', grid).querySelector('.grid-panel-placeholder'), content);
+    assert.equal(byLabel('Chart', grid).querySelector('.chart-panel'), content);
     await pointer(move, 'pointerup', 10 + 30 * 20, 10 + 28 * 4);
     assert.deepEqual(savedPanels(), [{ ...chart, x: 20, y: 4 }, list]);
 
@@ -1308,7 +1323,7 @@ describe('grade do dashboard no Eagle', () => {
     await pointer(corner, 'pointermove', 480 + 30 * 2, 220 + 28 * 3);
     await pointer(corner, 'pointerup', 480 + 30 * 2, 220 + 28 * 3);
     assert.deepEqual(savedPanels(), [{ ...chart, x: 20, y: 4 }, { ...list, w: 10, h: 11 }]);
-    assert.equal(byLabel('Chart', grid).querySelector('.grid-panel-placeholder'), content);
+    assert.equal(byLabel('Chart', grid).querySelector('.chart-panel'), content);
   });
 
   it('soltar um movimento sem espaço para o vizinho não grava', async () => {
@@ -1983,7 +1998,7 @@ describe('painéis de Markets', () => {
 
     await click(keylessButton('ORBX', grid));
     assert.equal(byLabel('Metrics', grid).querySelector('footer'), null);
-    assert.match(byLabel('Chart', grid).textContent!, /ORBX/);
+    assert.ok(byLabel('ORBX chart with simulated data', byLabel('Chart', grid)));
     const notesPanel = byLabel('Notes', grid);
     await click(byLabel('Search notes', notesPanel));
     const noteSearch = byLabel('Note title search', notesPanel);
