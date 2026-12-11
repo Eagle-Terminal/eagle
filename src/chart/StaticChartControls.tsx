@@ -6,6 +6,13 @@ import type { StaticRange } from './staticChart.ts';
 import { timeframeInfo } from './timeframes.ts';
 import type { Timeframe } from './timeframes.ts';
 
+const RANGE_LABELS = {
+  current: 'Current view',
+  fill: 'Fill the chart',
+  recent: 'Predefined range',
+  dates: 'Select start/end',
+};
+
 export function StaticChartControls({ settings, bars, change }: {
   settings: ChartSettings; bars: readonly { time: number }[];
   change: (patch: (current: ChartSettings) => ChartSettings) => void;
@@ -14,22 +21,26 @@ export function StaticChartControls({ settings, bars, change }: {
   const range = settings.staticRange;
   const preset = range?.kind === 'recent' && !range.custom ? STATIC_PRESETS.find(([_, years, months, days]) =>
     range.years === years && range.months === months && range.days === days)?.[0] : undefined;
+  const selectedRange = preset ?? RANGE_LABELS[range?.kind ?? 'current'];
   const save = (staticRange: StaticRange | undefined) => change(current => ({ ...current, staticRange }));
   const periods: readonly Timeframe[] = STATIC_PERIODS.includes(settings.timeframe as typeof STATIC_PERIODS[number])
     ? STATIC_PERIODS : [...STATIC_PERIODS, settings.timeframe];
 
-  function option(label: string, selected: boolean, select: () => void) {
-    return <button key={label} type="button" role="menuitemradio" aria-checked={selected} tabIndex={-1}
+  function option(label: string, select: () => void) {
+    return <button key={label} type="button" role="menuitemradio" aria-checked={label === selectedRange} tabIndex={-1}
       onClick={select}>{label}</button>;
   }
 
   return <div className="chart-static-tools" role="group" aria-label="Static chart range">
-    <label className="chart-static-period">Period<select value={settings.timeframe}
+    <label className="chart-static-field">Period<select value={settings.timeframe}
       onChange={event => change(current => ({ ...current, timeframe: event.target.value as Timeframe }))}>
       {periods.map(id => <option key={id} value={id}>{id === '12M' ? 'Yearly' : timeframeInfo(id).name}</option>)}
     </select></label>
-    <button type="button" aria-haspopup={menu?.edit ? 'dialog' : 'menu'} aria-expanded={!!menu}
-      onClick={event => setMenu(menu ? null : { anchor: event.currentTarget })}>Range</button>
+    <div className="chart-static-field">
+      <span aria-hidden="true">Range</span>
+      <button type="button" aria-label={`Range: ${selectedRange}`} aria-haspopup={menu?.edit ? 'dialog' : 'menu'} aria-expanded={!!menu}
+        onClick={event => setMenu(menu ? null : { anchor: event.currentTarget })}>{selectedRange}</button>
+    </div>
     {menu && <ActionMenu key={menu.edit ?? 'options'} anchor={menu.anchor} alignEnd label="Chart range"
       dialog={!!menu.edit} onClose={() => setMenu(null)}>
       {menu.edit ? <div className="chart-static-range">
@@ -49,13 +60,13 @@ export function StaticChartControls({ settings, bars, change }: {
           }} /></label>
         </>}
       </div> : <>
-        {option('Current view', !range, () => choose(undefined))}
-        {option('Fill the chart', range?.kind === 'fill', () => choose(DEFAULT_STATIC_RANGE))}
+        {option(RANGE_LABELS.current, () => choose(undefined))}
+        {option(RANGE_LABELS.fill, () => choose(DEFAULT_STATIC_RANGE))}
         {STATIC_PRESETS.map(([label, years, months, days]) =>
-          option(label, preset === label, () => choose({ kind: 'recent', years, months, days })))}
+          option(label, () => choose({ kind: 'recent', years, months, days })))}
         <hr className="action-menu-divider" />
-        {option('Predefined range', range?.kind === 'recent' && !preset, () => edit('recent'))}
-        {option('Select start/end', range?.kind === 'dates', () => edit('dates'))}
+        {option(RANGE_LABELS.recent, () => edit('recent'))}
+        {option(RANGE_LABELS.dates, () => edit('dates'))}
       </>}
     </ActionMenu>}
   </div>;

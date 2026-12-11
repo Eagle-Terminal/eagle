@@ -309,13 +309,18 @@
   display: flex; flex: none; align-items: center; gap: 5px;
   color: var(--text); font-size: 11px; zoom: var(--chart-zoom, 1);
 }
-.chart-static-period { display: flex; align-items: center; gap: 3px; white-space: nowrap; }
-.chart-static-period select { field-sizing: content; }
-.chart-static-period select, .chart-static-tools > button {
+.chart-static-field { display: flex; align-items: center; gap: 3px; white-space: nowrap; }
+.chart-static-field > select { field-sizing: content; }
+.chart-static-field > :is(select, button) {
   height: 18px; padding: 0 3px; font: inherit; color: inherit;
   background: var(--surface-base); border: 1px solid var(--line);
 }
-.chart-static-tools > button:is(:hover, [aria-expanded='true']) { color: var(--gold); }
+.chart-static-field > button { display: flex; align-items: center; gap: 5px; padding-right: 6px; }
+.chart-static-field > button::after {
+  content: ''; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1px 1px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+.chart-static-field > button:is(:hover, [aria-expanded='true']) { color: var(--gold); }
 .action-menu[aria-label='Chart range'] { width: max-content; min-width: 120px; }
 .chart-static-range { display: grid; gap: 5px; padding: 6px; }
 .chart-static-range label { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
