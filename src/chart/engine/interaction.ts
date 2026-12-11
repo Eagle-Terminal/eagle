@@ -93,7 +93,7 @@ export function attachInteraction(chart: Chart, el: HTMLElement): () => void {
     const px = x - chart.plotLeft
     const own = region.kind === 'plot' || drag?.kind === 'drawing' ? chart.drawings.hover(px, y) : null
     const line = !drag && !own && region.kind === 'plot' && chart.hitPriceLine(region.pane, y)
-    el.style.cursor = drag?.kind === 'pan' ? 'grabbing' : drag?.kind === 'line' || line ? 'ns-resize' : own ?? CURSORS[region.kind]
+    el.style.cursor = drag?.kind === 'pan' ? 'grabbing' : drag?.kind === 'line' || line ? 'ns-resize' : own ?? (chart.viewportLocked && region.kind !== 'plot' && region.kind !== 'separator' ? 'default' : CURSORS[region.kind])
     chart.setCrosshair(region.kind === 'plot' || drag?.kind === 'pan' || drag?.kind === 'drawing' || drag?.kind === 'line' ? { x: px, y } : null)
   }
 
@@ -112,6 +112,7 @@ export function attachInteraction(chart: Chart, el: HTMLElement): () => void {
     const line = region.kind === 'plot' ? chart.hitPriceLine(region.pane, y) : null
     if (region.kind === 'plot' && chart.drawings.pointerDown(x - chart.plotLeft, y, mods(e))) drag = { kind: 'drawing' }
     else if (region.kind === 'plot' && line) drag = { kind: 'line', pane: region.pane, id: line.dragId!, price: line.price }
+    else if (chart.viewportLocked && region.kind !== 'separator') { hover(x, y); return }
     else if (region.kind === 'plot') drag = { kind: 'pan', x, y, region }
     else if (region.kind === 'priceAxis') drag = { kind: 'price', y, scale: region.pane.scale }
     else if (region.kind === 'leftAxis') drag = { kind: 'price', y, scale: region.axis.scale }
@@ -125,6 +126,7 @@ export function attachInteraction(chart: Chart, el: HTMLElement): () => void {
     const { x, y } = local(e)
     // a prévia da criação e a régua seguem o mouse mesmo sem botão
     chart.drawings.pointerMove(x - chart.plotLeft, y, mods(e))
+    if (chart.viewportLocked && (drag?.kind === 'pan' || drag?.kind === 'price' || drag?.kind === 'time')) drag = null
     if (drag?.kind === 'pan') {
       chart.timeScale.pan(x - drag.x)
       const region = drag.region
@@ -188,6 +190,7 @@ export function attachInteraction(chart: Chart, el: HTMLElement): () => void {
     if (region.kind === 'none') return
     // listener não passivo: Ctrl+roda (e a pinça do touchpad, que chega assim) não dá zoom na página
     e.preventDefault()
+    if (chart.viewportLocked) return
     const horizontal = e.shiftKey ? e.deltaY || e.deltaX : Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : 0
     if (horizontal && !e.ctrlKey) chart.timeScale.pan(-horizontal)
     // sobre a escala de preço (sem Ctrl): estica o preço, como o arrasto; as colunas da esquerda seguem no tempo (observado)
@@ -210,6 +213,7 @@ export function attachInteraction(chart: Chart, el: HTMLElement): () => void {
     const { x, y } = local(e)
     const region = chart.region(x, y)
     if (region.kind === 'plot') chart.drawings.doubleClick(x - chart.plotLeft, y)
+    else if (chart.viewportLocked) return
     else if (region.kind === 'priceAxis') region.pane.autoFit()
     else if (region.kind === 'leftAxis') {
       region.axis.scale.setAutoScale(true)
@@ -227,7 +231,7 @@ export function attachInteraction(chart: Chart, el: HTMLElement): () => void {
       e.preventDefault()
       return
     }
-    if (e.altKey || e.ctrlKey || e.metaKey) return
+    if (chart.viewportLocked || e.altKey || e.ctrlKey || e.metaKey) return
     const ts = chart.timeScale
     let handled = true
     if (e.key === '+' || e.key === '=') {

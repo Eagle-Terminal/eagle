@@ -306,13 +306,19 @@
 .chart-plot { position: relative; display: flex; flex: 1; min-height: 0; overflow: hidden; }
 .chart-plot > .chart-panel-canvas { min-width: 0; }
 .chart-static-tools {
-  display: flex; align-items: center; gap: 7px; padding: 3px 6px; min-height: 24px; flex: none;
-  overflow-x: auto; scrollbar-width: thin; white-space: nowrap; border-bottom: 1px solid var(--line);
-  background: var(--panel-header, #111); color: var(--text); font-size: 11px;
+  display: flex; flex: none; align-items: center; gap: 5px;
+  color: var(--text); font-size: 11px; zoom: var(--chart-zoom, 1);
 }
-.chart-static-tools label { display: flex; align-items: center; gap: 4px; }
-.chart-static-tools :is(input, select) { color: inherit; background: var(--surface-base); border: 1px solid var(--line); font: inherit; }
-.chart-static-tools input[type='number'] { width: 4.5em; }
+.chart-static-period { display: flex; align-items: center; gap: 3px; white-space: nowrap; }
+.chart-static-period select, .chart-static-tools button {
+  height: 18px; padding: 0 3px; font: inherit; color: inherit;
+  background: var(--surface-base); border: 1px solid var(--line);
+}
+.chart-static-tools button:is(:hover, [aria-expanded='true']) { color: var(--gold); }
+.chart-static-range { display: grid; gap: 5px; padding: 6px; }
+.chart-static-range label { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.chart-static-range :is(input, select) { min-width: 0; color: inherit; background: var(--surface-base); border: 1px solid var(--line); font: inherit; }
+.chart-static-range input[type='number'] { width: 4.5em; }
 .chart-static-empty {
   position: absolute; z-index: 4; inset: 0; display: grid; place-items: center; pointer-events: none;
   background: var(--surface-panel); color: var(--muted);

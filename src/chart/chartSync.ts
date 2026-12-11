@@ -39,7 +39,11 @@ export class ChartSyncGroup {
       const index = chart.barAtClientPoint(event.clientX, event.clientY);
       const time = index === null ? undefined : endOf(index);
       if (time === undefined) return;
-      eachOther(other => { const at = other.indexAtTime(time); if (at >= 0) other.resetView(at, 0); });
+      eachOther(other => {
+        if (other.viewportLocked) return;
+        const at = other.indexAtTime(time);
+        if (at >= 0) other.resetView(at, 0);
+      });
     };
     const cancel = () => { press = undefined; if (this.active === id) this.active = undefined; };
     const leave = () => {
@@ -60,10 +64,13 @@ export class ChartSyncGroup {
       if (this.active !== id) return;
       const start = chart.timeAt(from), end = endOf(to);
       if (settings?.dateRange && start !== undefined && end !== undefined) eachOther(other => {
+        if (other.viewportLocked) return;
         const first = Math.max(0, other.indexAtTime(start)), last = other.indexAtTime(end);
         if (last >= 0) other.showRange(first, last);
       });
-      else if (settings?.panZoom) eachOther(other => other.setViewport(chart.viewport()));
+      else if (settings?.panZoom) eachOther(other => {
+        if (!other.viewportLocked) other.setViewport(chart.viewport());
+      });
     });
     chart.el.addEventListener('pointerenter', lead);
     chart.el.addEventListener('wheel', lead, { passive: true });

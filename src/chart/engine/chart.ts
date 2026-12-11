@@ -163,6 +163,7 @@ export class Chart implements Host {
   watermark: Watermark | null = null
   /** falso nos mini-gráficos inativos do Model Book: sem crosshair, roda, arrasto nem teclado */
   interactive = true
+  viewportLocked = false
 
   constructor(el: HTMLElement, options: Partial<ChartOptions> = {}) {
     this.el = el

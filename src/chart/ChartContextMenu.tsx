@@ -2,7 +2,6 @@ import { ActionMenu } from '../ActionMenu.tsx';
 import type { MenuAnchor } from '../ActionMenu.tsx';
 import type { Chart, GridMode } from './engine/index.ts';
 import type { ChartSettings } from './chartSettings.ts';
-import { DEFAULT_STATIC_RANGE } from './staticChart.ts';
 
 export type ChartContext = MenuAnchor<HTMLElement> & {
   region: Extract<ReturnType<Chart['region']>, { kind: 'plot' | 'timeAxis' | 'priceAxis' | 'leftAxis' }>;
@@ -26,11 +25,7 @@ export function ChartContextMenu({ request, chart, settings, change, open, onClo
     change(current => ({ ...current, appearance: { ...current.appearance,
       advanced: { ...current.appearance.advanced, gridMode: mode } } }));
   }
-  const reset = () => settings.staticMode
-    ? change(current => ({ ...current, staticRange: DEFAULT_STATIC_RANGE }))
-    : chart.resetView();
-
-  return <ActionMenu anchor={anchor} point={point} label={scale ? 'Price scale menu' : region.kind === 'timeAxis' ? 'Time scale menu' : 'Chart actions'} onClose={onClose}>
+  return <ActionMenu anchor={anchor} point={point} dismissOnAnchor label={scale ? 'Price scale menu' : region.kind === 'timeAxis' ? 'Time scale menu' : 'Chart actions'} onClose={onClose}>
     {scale ? <>
       {item(scale.autoScale ? 'Turn off auto scale' : 'Auto scale', '↕', () => {
         scale.setAutoScale(!scale.autoScale);
@@ -47,14 +42,16 @@ export function ChartContextMenu({ request, chart, settings, change, open, onClo
           }
         }, scale.mode === mode))}
     </> : region.kind === 'timeAxis' ? <>
-      {item(settings.staticMode ? 'Reset range' : 'Reset time scale', '↻', reset)}
-      <hr className="action-menu-divider" />
+      {!settings.staticMode && <>
+        {item('Reset time scale', '↻', () => chart.resetView())}
+        <hr className="action-menu-divider" />
+      </>}
       <div className="chart-context-heading">Time grid</div>
       {item('Standard', '▦', () => setGrid('grid'), gridMode === 'grid')}
       {item('Year / Month / Week', '▤', () => setGrid('periods'), gridMode === 'periods')}
       {item('No grid', '⊘', () => setGrid('none'), gridMode === 'none')}
     </> : <>
-      {item(settings.staticMode ? 'Reset range' : 'Reset view', '↻', reset)}
+      {!settings.staticMode && item('Reset view', '↻', () => chart.resetView())}
       {item('Add indicators and drawings', '+', () => open('picker'))}
       {item('Drawings tree', '▤', () => open('tree'))}
       <hr className="action-menu-divider" />

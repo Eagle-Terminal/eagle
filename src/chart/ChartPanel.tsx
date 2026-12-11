@@ -6,7 +6,7 @@ import { ChartContextMenu } from './ChartContextMenu.tsx';
 import type { ChartContext } from './ChartContextMenu.tsx';
 import type { DrawingSource } from './DrawingTree.tsx';
 import { StaticChartControls } from './StaticChartControls.tsx';
-import { DEFAULT_STATIC_RANGE, staticViewport } from './staticChart.ts';
+import { staticViewport } from './staticChart.ts';
 import { DrawingToolbar } from './DrawingToolbar.tsx';
 import { useChartDrawings } from './useChartDrawings.ts';
 import { chartClock24, chartTimezone, DEFAULT_CHART_TIMEZONE, resolveDataBox } from './chartAppearance.ts';
@@ -63,6 +63,7 @@ export type ChartHeaderAction = {
 };
 export type ChartHeaderControls = {
   shortcuts: ReactNode;
+  timeControls?: ReactNode;
   open: (menu: 'picker' | 'settings', anchor: HTMLButtonElement) => void;
   actions: ChartHeaderAction[];
 };
@@ -572,20 +573,14 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
   const extended = settings.appearance.advanced?.session === 'Extended';
   const bars = useMemo(() => barsForTimeframe(dailyBars, settings.timeframe, extended), [dailyBars, settings.timeframe, extended]);
   const studySeries = useChartSeries(chart, activeSettings, bars, dailyBars, symbol ?? 'DEMO', scaleZoom, company, events);
-  const fixed = useMemo(() => settings.staticMode ? staticViewport(settings.staticRange ?? DEFAULT_STATIC_RANGE, bars) : null,
-    [settings.staticMode, settings.staticRange, bars]);
+  const range = settings.staticMode ? settings.staticRange : undefined;
+  const fixed = useMemo(() => range ? staticViewport(range, bars) : null, [range, bars]);
+  const emptyRange = !!range && !fixed;
   useEffect(() => {
-    if (!chart || !settings.staticMode) return;
-    const viewport = chart.viewport();
-    chart.setInteractive(false);
-    return () => {
-      chart.setFixedViewport(null);
-      chart.setViewport(viewport);
-      chart.setInteractive(true);
-    };
+    if (chart) chart.viewportLocked = !!settings.staticMode;
   }, [chart, settings.staticMode]);
   useEffect(() => { chart?.setFixedViewport(fixed); }, [chart, fixed]);
-  useEffect(() => { setRangeSelection(undefined); }, [bars, settings.staticMode]);
+  useEffect(() => { setRangeSelection(undefined); }, [bars]);
   useEffect(() => {
     if (!chart || !rangeSelection) return;
     const element = chart.el;
@@ -620,10 +615,10 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
     };
   }, [chart, bars, rangeSelection, update]);
   useEffect(() => {
-    if (chart && !settings.staticMode && (syncSettings?.crosshair || syncSettings?.time || syncSettings?.panZoom || syncSettings?.dateRange)) {
+    if (chart && (syncSettings?.crosshair || syncSettings?.time || syncSettings?.panZoom || syncSettings?.dateRange)) {
       return syncGroup.add(panelId, chart, syncSettings);
     }
-  }, [chart, panelId, syncGroup, syncSettings, settings.staticMode]);
+  }, [chart, panelId, syncGroup, syncSettings]);
 
   const { tool, drawing, closeEditor, openEditor } = useChartDrawings(chart, symbol, settings, library.drawingDefaults, update);
   const controller = chart?.drawings;
@@ -734,7 +729,7 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
   function applyDrawingTemplate(tool: ToolId, template: DrawingTemplate) {
     updateLibrary(current => ({ ...current, drawingDefaults: { ...current.drawingDefaults,
       [tool]: { style: template.style, options: template.options } } }));
-    if (!settings.staticMode && chart?.drawings.tool !== tool) setDrawing(tool);
+    if (chart?.drawings.tool !== tool) setDrawing(tool);
     else close(true);
   }
   function addTimeframe(input: string) {
@@ -817,6 +812,7 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
         move={(key, slot) => updateLibrary(current => moveChartFavorite(current, key, slot))}
         toggleSeparator={slot => updateLibrary(current => toggleFavoriteSeparator(current, slot))}
         remove={toggleFavorite} />,
+      timeControls: settings.staticMode ? <StaticChartControls settings={settings} bars={bars} change={update} /> : undefined,
       open: (kind, anchor) => setMenu({ kind, anchor }),
       actions: headerActions,
     })}
@@ -846,12 +842,11 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
           setSearchQuery(event.key);
           setMenu({ kind: 'search', anchor: pin });
         }}>
-        {settings.staticMode && <StaticChartControls settings={settings} bars={bars} change={update} />}
         <div className="chart-plot">
         <ChartView className="chart-panel-canvas" options={CHART_OPTIONS} onChart={setChart}
           aria-label={`${symbol ?? 'DEMO'} chart with simulated data`} />
-        {settings.staticMode && !fixed && <div className="chart-static-empty" role="status">No bars in this range.</div>}
-        {(!settings.staticMode || fixed) && <div className="chart-overlay">
+        {emptyRange && <div className="chart-static-empty" role="status">No bars in this range.</div>}
+        {!emptyRange && <div className="chart-overlay">
           <ChartDataLine chart={chart} bars={bars} dailyBars={dailyBars} timeframe={settings.timeframe} appearance={appearance}
             indicators={availableIndicators} seriesByStudy={studySeries} selectedId={selectedIndicator?.id}
             staticEnd={fixed && 'to' in fixed ? fixed.to : undefined}
@@ -861,7 +856,7 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
           <span role="status">{rangeSelection.first === undefined ? 'Select the first bar' : 'Select the second bar'}</span>
           <button type="button" onClick={() => setRangeSelection(undefined)}>Cancel</button>
         </div>}
-        {!settings.staticMode && controller && <DrawingToolbar key={symbol} drawings={selectedDrawings} lockAll={!!settings.drawings.lockAll}
+        {controller && <DrawingToolbar key={symbol} drawings={selectedDrawings} lockAll={!!settings.drawings.lockAll}
           update={applyDrawingStyle} settings={() => selectedDrawing && openEditor(selectedDrawing.id)}
           lock={() => selectedDrawing && controller.update([selectedDrawing.id], item => { item.locked = !item.locked; })}
           duplicate={() => controller.duplicate(editableIds)}

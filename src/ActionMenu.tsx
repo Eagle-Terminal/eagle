@@ -45,12 +45,13 @@ export function SettingsIcon() {
 
 const menuButtons = 'button:not(:disabled)';
 
-export function ActionMenu({ anchor, point, alignEnd, preferAbove, centerIn, menuRef, label, onClose, children, dialog = false, maxHeight, pinnedHeader }: Omit<MenuAnchor, 'anchor'> & {
+export function ActionMenu({ anchor, point, alignEnd, preferAbove, centerIn, menuRef, label, onClose, children, dialog = false, maxHeight, pinnedHeader, dismissOnAnchor = false }: Omit<MenuAnchor, 'anchor'> & {
   anchor: HTMLElement;
   alignEnd?: boolean;
   preferAbove?: boolean;
   centerIn?: HTMLElement;
   dialog?: boolean;
+  dismissOnAnchor?: boolean;
   maxHeight?: number;
   pinnedHeader?: ReactNode;
   menuRef?: RefObject<HTMLDivElement | null>;
@@ -117,7 +118,8 @@ export function ActionMenu({ anchor, point, alignEnd, preferAbove, centerIn, men
 
   useEffect(() => {
     function onPointerDown(event: PointerEvent) {
-      if (event.target instanceof view.Node && !ref.current?.contains(event.target) && !anchor.contains(event.target)) onClose();
+      if (event.target instanceof view.Node && !ref.current?.contains(event.target) &&
+        (dismissOnAnchor || !anchor.contains(event.target))) onClose();
     }
     function onScroll(event: Event) {
       if (event.target instanceof view.Node && event.target.contains(anchor)) onClose();
@@ -130,7 +132,7 @@ export function ActionMenu({ anchor, point, alignEnd, preferAbove, centerIn, men
       ownerDocument.removeEventListener('scroll', onScroll, true);
       view.removeEventListener('resize', onClose);
     };
-  }, [anchor, onClose, ownerDocument, ref, view]);
+  }, [anchor, dismissOnAnchor, onClose, ownerDocument, ref, view]);
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.defaultPrevented) return;

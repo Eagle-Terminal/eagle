@@ -477,7 +477,7 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
       {matches('Chart mode Static Interactive', 'Chart') && <label className="chart-field">Chart mode
         <select value={settings.staticMode ? 'static' : 'interactive'} onChange={event => {
           const staticMode = event.target.value === 'static';
-          change(current => ({ ...current, staticMode: staticMode || undefined }));
+          change(current => ({ ...current, staticMode: staticMode || undefined, staticRange: undefined }));
         }}><option value="interactive">Interactive</option><option value="static">Static</option></select>
       </label>}
       {tab === 'Data Bar' && <DataBarSettings bar={appearance.dataBar ?? DEFAULT_DATA_BAR} query={query}
