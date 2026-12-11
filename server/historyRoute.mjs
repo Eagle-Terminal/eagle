@@ -23,11 +23,6 @@
 // through } } }. `bars` are 1m bars newer than `after`; `provisional` is the session's daily bar so far.
 //
 // POST /api/chart-notice — a chart's notice, kept in SQLite (noticeResponse); GET /stats/notices reads them.
-export const HISTORY_HEADERS = [
-  'X-Eagle-History-Cache', 'X-Eagle-History-Symbol', 'X-Eagle-History-Interval', 'X-Eagle-History-Session',
-  'X-Eagle-History-Complete', 'X-Eagle-History-Attempts', 'X-Eagle-History-Bars', 'X-Eagle-History-TTL',
-  'X-Eagle-Alpaca-Requests', 'X-Eagle-Alpaca-Requests-Series', 'X-Eagle-Alpaca-Pages', 'Server-Timing',
-];
 import { MAX_RANGE_BARS } from './historyPilot.mjs';
 import { historyIntervalOf, historySymbolFor, historyTimeframesFor, isHistoryInterval, isHistorySeries, isHistorySymbol } from '../src/chart/historyUniverse.ts';
 

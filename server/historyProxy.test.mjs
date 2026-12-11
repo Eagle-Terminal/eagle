@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { createHistoryProxy, historyServiceUrl } from './historyProxy.mjs';
-import { HISTORY_HEADERS } from './historyRoute.mjs';
+import { createHistoryProxy, HISTORY_HEADERS, historyServiceUrl } from './historyProxy.mjs';
 
 const TOKEN = 't'.repeat(64);
 const BODY = '{"symbol":"NVDA","interval":"1D","session":"2026-12-02","complete":true,"bars":[{"time":1,"open":1,"high":2,"low":1,"close":2,"volume":3}]}';

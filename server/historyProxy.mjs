@@ -3,7 +3,12 @@
 // { reason: "no-bars" }, and a failure as 502 with the service's reason code only; POST /api/chart-notice (notice: true)
 // forwards a chart's notice, at most 2 KB.
 import { isHistorySeries, isHistorySymbol } from '../src/chart/historyUniverse.ts';
-import { HISTORY_HEADERS } from './historyRoute.mjs';
+
+export const HISTORY_HEADERS = [
+  'X-Eagle-History-Cache', 'X-Eagle-History-Symbol', 'X-Eagle-History-Interval', 'X-Eagle-History-Session',
+  'X-Eagle-History-Complete', 'X-Eagle-History-Attempts', 'X-Eagle-History-Bars', 'X-Eagle-History-TTL',
+  'X-Eagle-Alpaca-Requests', 'X-Eagle-Alpaca-Requests-Series', 'X-Eagle-Alpaca-Pages', 'Server-Timing',
+];
 
 const RANGE_PARAMS = ['before', 'after', 'bars', 'priority', 'source'];
 const UNAVAILABLE = '{"error":"Chart history unavailable"}';

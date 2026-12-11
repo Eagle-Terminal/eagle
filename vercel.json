@@ -1,0 +1,7 @@
+{
+  "functions": {
+    "api/*.js": {
+      "includeFiles": "{src/chart/historyUniverse.ts,src/chart/historyCatalog.ts,src/chart/intraday.ts,src/dashboard/marketSessions.ts}"
+    }
+  }
+}
