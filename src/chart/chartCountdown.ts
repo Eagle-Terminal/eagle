@@ -2,6 +2,8 @@ import { exchangeChartTime } from './demoBars.ts';
 import type { Bar } from './demoBars.ts';
 import { isIntraday, timeframeCount, timeframeSeconds } from './timeframes.ts';
 import type { Timeframe } from './timeframes.ts';
+import { intradayBucket } from './intraday.ts';
+import type { SessionMode } from './intraday.ts';
 
 const ONE_DAY = 86400;
 const MARKET_OPEN = 9.5 * 3600;
@@ -23,7 +25,7 @@ export function formatCountdown(seconds: number) {
  * (sem passar do fechamento do pregão), no diário até as 16h, e no semanal até a sexta — que no
  * pós-mercado de segunda a quinta continua contando.
  */
-export function chartCountdown(timeframe: Timeframe, bars: Bar[], nowSeconds: number): string | null {
+export function chartCountdown(timeframe: Timeframe, bars: Bar[], nowSeconds: number, session?: SessionMode): string | null {
   const last = bars.at(-1);
   if (!last) return null;
   const now = exchangeChartTime(nowSeconds);
@@ -31,6 +33,10 @@ export function chartCountdown(timeframe: Timeframe, bars: Bar[], nowSeconds: nu
   const clock = now - today;
   const weekday = new Date(today * 1000).getUTCDay();
   if (isIntraday(timeframe)) {
+    if (session) {
+      const bucket = intradayBucket(last.time, timeframeSeconds(timeframe) / 60, session);
+      return bucket && now >= bucket.start && now < bucket.end ? formatCountdown(bucket.end - now) : null;
+    }
     const barDay = Math.floor(last.time / ONE_DAY) * ONE_DAY;
     const barClock = last.time - barDay;
     let end = last.time + timeframeSeconds(timeframe);

@@ -81,6 +81,21 @@ describe('history proxy', () => {
       'Chart history NVDA 1D: history service unreachable (TypeError)']);
   });
 
+  it('handles a notice whose request stream ends with an error', async () => {
+    const service = upstream();
+    const proxy = createHistoryProxy({ base: 'https://history.example', token: TOKEN, notice: true, fetch: service.fetch });
+    const req = {
+      method: 'POST', headers: {},
+      async *[Symbol.asyncIterator]() {
+        yield Buffer.from('{');
+        throw new Error('request interrupted');
+      },
+    };
+    const res = { destroyed: true, writeHead: () => assert.fail('response is closed') };
+    await proxy(req, res);
+    assert.equal(service.calls.length, 0);
+  });
+
   it('accepts only an HTTPS origin, or HTTP on loopback, and requires a token', () => {
     assert.equal(historyServiceUrl('https://history.example').origin, 'https://history.example');
     assert.equal(historyServiceUrl('http://127.0.0.1:8790').port, '8790');

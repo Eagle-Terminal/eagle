@@ -28,6 +28,22 @@ test('no intradiário a barra não passa do fechamento do pregão', () => {
   assert.equal(chartCountdown('30m', [bar(start)], realClock(start + 60)), '14m 0s');
 });
 
+test('o 8h Extended conta até as 20h no pregão de duração normal', () => {
+  const start = MONDAY + 12 * 3600;
+  assert.equal(chartCountdown('8h', [bar(start)], realClock(MONDAY + 17 * 3600), 'extended'), '3h 0m');
+  assert.equal(chartCountdown('8h', [bar(start)], realClock(MONDAY + 20 * 3600), 'extended'), null);
+});
+
+test('no pregão reduzido o 4h Regular termina às 13h e o 8h Extended às 17h', () => {
+  const fridayAfterThanksgiving = Date.UTC(2026, 10, 27) / 1000;
+  const regular = bar(fridayAfterThanksgiving + 9.5 * 3600);
+  const extended = bar(fridayAfterThanksgiving + 12 * 3600);
+  const beforeClose = realClock(fridayAfterThanksgiving + 12.75 * 3600);
+  assert.equal(chartCountdown('4h', [regular], beforeClose, 'regular'), '15m 0s');
+  assert.equal(chartCountdown('4h', [regular], realClock(fridayAfterThanksgiving + 13 * 3600), 'regular'), null);
+  assert.equal(chartCountdown('8h', [extended], realClock(fridayAfterThanksgiving + 16 * 3600), 'extended'), '1h 0m');
+});
+
 test('antes do início da barra não há contagem', () => {
   const start = MONDAY + 10 * 3600;
   assert.equal(chartCountdown('5m', [bar(start)], realClock(start - 60)), null);

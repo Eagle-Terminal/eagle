@@ -42,6 +42,7 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
   const origin = historyServiceUrl(String(base));
   return async function historyProxy(req, res) {
     const reply = (code, body) => {
+      if (res.destroyed || res.writableEnded) return;
       res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(body);
     };
@@ -69,10 +70,14 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
   async function forwardNotice(req, reply) {
     const chunks = [];
     let size = 0;
-    for await (const chunk of req) {
-      size += chunk.length;
-      if (size > MAX_NOTICE_BYTES) return reply(413, '{"error":"Notice too large"}');
-      chunks.push(chunk);
+    try {
+      for await (const chunk of req) {
+        size += chunk.length;
+        if (size > MAX_NOTICE_BYTES) return reply(413, '{"error":"Notice too large"}');
+        chunks.push(chunk);
+      }
+    } catch {
+      return reply(400, '{"error":"Invalid notice"}');
     }
     try {
       const upstream = await fetch(new URL('/api/chart-notice', origin), {

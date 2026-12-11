@@ -129,11 +129,12 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
   const [countdown, setCountdown] = useState<string | null>(null);
   useEffect(() => {
     if (!countdownOn) return setCountdown(null);
-    const tick = () => setCountdown(chartCountdown(timeframe, bars, Date.now() / 1000));
+    const session = historyPilot ? extended ? 'extended' : 'regular' : undefined;
+    const tick = () => setCountdown(chartCountdown(timeframe, bars, Date.now() / 1000, session));
     tick();
     const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
-  }, [countdownOn, timeframe, bars]);
+  }, [countdownOn, timeframe, bars, extended]);
   const [studySeries, setStudySeries] = useState(new Map<string, StudySeries>());
   const lastData = useRef<{ bars: typeof bars; daily: typeof daily; series: string; timeframe: Timeframe; liveSession?: string } | null>(null);
   const pendingPriceView = useRef<ManualPriceView | undefined>(undefined);
