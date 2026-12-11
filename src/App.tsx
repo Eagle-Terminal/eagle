@@ -278,6 +278,7 @@ function Terminal({ workspace: { state, apply: applyWorkspace, undo, warning }, 
         journalNotebook={state.journalNotebook} journalModelBooks={state.journalModelBooks}
         journalMarket={allItems.find(item => item.id === MARKETS_DASHBOARD_ID)?.marketData} aiTerminal={state.aiTerminal}
         catalogAnchor={catalogAnchor} customApps={state.catalogApps} catalogPreferences={state.catalogPreferences} layout={layout} onPreference={savePreference}
+        appSounds={appearance.appSounds !== false}
         themeSettings={<ThemeSettings appearance={appearance} dashboardId={dashboard.id} dashboards={allItems} apply={applyWorkspace} />}
         onCatalog={setCatalogAnchor} onToggleCatalog={toggleCatalog} onOpenAppPage={page => {
           setCatalogAnchor(null);

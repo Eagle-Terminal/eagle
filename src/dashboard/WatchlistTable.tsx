@@ -69,7 +69,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   const [creatingTemplate, setCreatingTemplate] = useState(false);
   const [chooseColumn, setChooseColumn] = useState<HTMLButtonElement | null>(null);
   const [preview, setPreview] = useState<{ id: WatchColumnId; width: number } | null>(null);
-  const resizing = useRef<{ id: WatchColumnId; x: number; width: number } | null>(null);
+  const resizing = useRef<{ id: WatchColumnId; x: number; width: number; scale: number } | null>(null);
   const canEdit = Boolean(list) && !readOnly;
   const columns = list?.columns ?? DEFAULT_WATCH_COLUMNS;
   const widthOf = (id: WatchColumnId, saved?: number) => preview?.id === id ? preview.width : saved ?? WATCH_COLUMNS[watchColumnField(id)];
@@ -177,14 +177,16 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
     if (event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
-    resizing.current = { id, x: event.clientX, width };
+    const handle = event.currentTarget;
+    const scale = handle.getBoundingClientRect().width / handle.offsetWidth;
+    resizing.current = { id, x: event.clientX, width, scale: Number.isFinite(scale) && scale > 0 ? scale : 1 };
     event.currentTarget.setPointerCapture(event.pointerId);
   }
 
   function handleResize(event: PointerEvent<HTMLButtonElement>, phase: 'move' | 'save' | 'cancel') {
     const start = resizing.current;
     if (!start) return;
-    const width = columnWidth(start.width + event.clientX - start.x);
+    const width = columnWidth(start.width + (event.clientX - start.x) / start.scale);
     if (phase === 'move') { setPreview({ id: start.id, width }); return; }
     resizing.current = null;
     setPreview(null);

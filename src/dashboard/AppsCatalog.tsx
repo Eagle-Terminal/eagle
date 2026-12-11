@@ -6,6 +6,7 @@ import { SearchField, normalizeSearch } from './SearchField.tsx';
 import { DeleteForm } from '../WorkspaceForms.tsx';
 import { DashboardPreferenceMenu } from './DashboardPreferenceMenu.tsx';
 import type { PreferenceMenu, SavePreference } from './DashboardPreferenceMenu.tsx';
+import { playAppSound, prepareAppSounds } from './appSounds.ts';
 import { DEFAULT_PREFERENCES } from './preferences.ts';
 import { CATALOG_SECTIONS, catalogSectionApps, sectionLabel } from './catalog.ts';
 import type { CatalogApp, CatalogInsertion, CatalogPreferences, CatalogSection } from './catalog.ts';
@@ -14,7 +15,7 @@ type CatalogPosition = { kind: string; section: CatalogSection };
 type CatalogDropTarget = { section: CatalogSection; insertion?: CatalogInsertion };
 type CatalogControl = CatalogPosition & { action: 'menu' | 'delete'; anchor: HTMLButtonElement };
 
-export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, onPreference, onAdd, onDelete, onMove, onSetExpanded, onDragStart, onDragEnd, onClose, onOpenAppPage, themeSettings, onAddSeparator }: {
+export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, onPreference, onAdd, onDelete, onMove, onSetExpanded, onDragStart, onDragEnd, onClose, onOpenAppPage, themeSettings, onAddSeparator, soundsEnabled = true }: {
   apps: CatalogApp[];
   preferences?: CatalogPreferences;
   layout?: typeof DEFAULT_PREFERENCES;
@@ -27,6 +28,7 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
   onDragEnd: () => void;
   onClose: () => void;
   themeSettings: ReactNode;
+  soundsEnabled?: boolean;
   onAddSeparator?: () => void;
   onOpenAppPage: (page: 'builder' | 'public-library') => void;
 }) {
@@ -52,6 +54,9 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
   });
 
   useEffect(() => { search.current?.focus({ preventScroll: true }); }, []);
+  useEffect(() => {
+    if (soundsEnabled) prepareAppSounds();
+  }, [soundsEnabled]);
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
@@ -183,11 +188,18 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
               const originalSection = preferences?.sections?.[app.kind] ?? app.section;
               return <Fragment key={app.kind}>
                 <div className="dashboard-row"
+                  onPointerEnter={event => {
+                    if (soundsEnabled && !dragSource && event.pointerType === 'mouse') playAppSound('hover');
+                  }}
                   data-catalog-insertion={target?.insertion?.kind === app.kind ? target.insertion.side : undefined}
                   onDragOver={event => previewDrop(event, section, rowInsertion(event, app.kind))}
                   onDrop={event => completeDrop(event, section, rowInsertion(event, app.kind))}>
                   <button type="button" className="dashboard-link apps-catalog-item" aria-disabled={layout.joined || undefined} draggable
-                    onClick={() => onAdd(app)} onDragStart={event => {
+                    onClick={() => {
+                      if (layout.joined) return;
+                      if (soundsEnabled) playAppSound('click');
+                      onAdd(app);
+                    }} onDragStart={event => {
                       setDragSource({ kind: app.kind, section });
                       setControl(null);
                       onDragStart(event, app);

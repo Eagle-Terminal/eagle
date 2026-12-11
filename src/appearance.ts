@@ -1,12 +1,13 @@
 export const themes = ['dark', 'light', 'golden-hour'] as const;
 export type Theme = typeof themes[number];
 export const dashboardScales = [0.85, 1, 1.15] as const;
-export type Appearance = { theme: Theme; scale: typeof dashboardScales[number] };
+export type Appearance = { theme: Theme; scale: typeof dashboardScales[number]; appSounds?: boolean };
 export const defaultAppearance: Appearance = { theme: 'dark', scale: 1 };
 export const isTheme = (value: Theme) => themes.includes(value);
 export const dashboardScale = (document: Document) => Number(document.documentElement.style.getPropertyValue('--dashboard-scale')) || 1;
 export function validAppearance(value: Appearance) {
-  return !!value && isTheme(value.theme) && dashboardScales.includes(value.scale);
+  return !!value && isTheme(value.theme) && dashboardScales.includes(value.scale) &&
+    (value.appSounds === undefined || typeof value.appSounds === 'boolean');
 }
 
 export const profileFields = { name: 80, username: 40, email: 254, phone: 40, country: 80 } as const;

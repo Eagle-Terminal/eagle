@@ -19,6 +19,13 @@ test('restores legacy Themes views on the dashboard and retains appearance witho
   assert.deepEqual(restored.appearance, { theme: 'golden-hour', scale: 1.15 });
 });
 
+test('keeps App sounds disabled after restoring a saved workspace', () => {
+  const muted = reduce(initialWorkspace(), { type: 'update-appearance', changes: { appSounds: false } });
+  assert.equal(parseWorkspace(JSON.stringify(muted))?.appearance?.appSounds, false);
+  const enabled = reduce(muted, { type: 'update-appearance', changes: { appSounds: true } });
+  assert.equal(parseWorkspace(JSON.stringify(enabled))?.appearance?.appSounds, true);
+});
+
 test('fixed folders and Home are protected while supporting navigation', () => {
   let state = initialWorkspace();
   assert.deepEqual(state.folders.map(folder => folder.name), ['Home', 'Markets', 'Research', 'Journal']);

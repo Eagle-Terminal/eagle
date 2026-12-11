@@ -1118,8 +1118,8 @@ export function parseWorkspace(value: string): Workspace | null {
       new Set(state.assetAlertTriggers.map(trigger => trigger.id)).size !== state.assetAlertTriggers.length)) return null;
     if (state.appearance !== undefined) {
       if (!validAppearance(state.appearance)) return null;
-      const { theme, scale } = state.appearance;
-      state.appearance = { theme, scale };
+      const { theme, scale, appSounds } = state.appearance;
+      state.appearance = { theme, scale, ...(appSounds === undefined ? {} : { appSounds }) };
     }
     if (state.profile !== undefined && !validProfile(state.profile)) return null;
     if (state.aiTerminal !== undefined && !validAiTerminal(state.aiTerminal)) return null;

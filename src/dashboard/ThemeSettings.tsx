@@ -26,6 +26,11 @@ export function ThemeSettings({ appearance, dashboardId, dashboards, apply }: {
     }}>
       {dashboardScales.map((scale, index) => <option key={scale} value={scale}>{sizeNames[index]} ({scale * 100}%)</option>)}
     </select></label>
+    <label>App sounds<select value={appearance.appSounds === false ? 'off' : 'on'} onChange={event => {
+      void apply({ type: 'update-appearance', changes: { appSounds: event.target.value === 'on' } });
+    }}>
+      <option value="on">On</option><option value="off">Off</option>
+    </select></label>
     <fieldset className="theme-pages">
       <legend>Theme by page</legend>
       <div className="theme-pages-list" role="group" aria-label="Pages">
