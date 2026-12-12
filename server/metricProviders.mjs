@@ -40,6 +40,7 @@ function profile(row, supply) {
     name: row?.companyName, description: row?.description, city: row?.city, state: row?.state, zip: row?.zip,
     country: row?.country, sector: row?.sector, industry: row?.industry, exchange: row?.exchange,
     website: row?.website, ceo: row?.ceo, employees: row?.fullTimeEmployees, phone: row?.phone,
+    cik: /^\d{1,10}$/.test(String(row?.cik ?? '')) ? String(row.cik) : undefined,
     ipoDate: asDay(row?.ipoDate), marketCap: finite(row?.marketCap), price: finite(row?.price),
     sharesOutstanding: finite(supply?.outstandingShares), floatShares: finite(supply?.floatShares),
     type: row?.isEtf ? 'ETF' : row?.isAdr ? 'ADR' : row?.isFund ? 'FUND' :
@@ -66,7 +67,7 @@ const makeRequest = (api, fetch) => async (pathname, query) => {
 };
 
 /** Called by the per-symbol importer. Missing/forbidden datasets leave prior successful data intact. */
-export async function collectMetricInputs(symbol, { fmpKey, massiveKey, fetch = globalThis.fetch, now = new Date() }) {
+export async function collectMetricInputs(symbol, { fmpKey, massiveKey, basicFmp = false, fetch = globalThis.fetch, now = new Date() }) {
   const cut = now.toISOString().slice(0, 10), errors = [];
   const snapshot = { symbol };
   const collect = async (send, endpoint, query) => {
@@ -78,7 +79,7 @@ export async function collectMetricInputs(symbol, { fmpKey, massiveKey, fetch = 
     const send = makeRequest({ host: 'https://financialmodelingprep.com', key: fmpKey }, fetch);
     const reportByReleaseDay = new Map();
     for (const [frequency, max] of [['quarter', 52], ['annual', 20]]) {
-      const query = { symbol, period: frequency, limit: max };
+      const query = { symbol, period: frequency, limit: basicFmp ? 5 : max };
       const income = await collect(send, '/stable/income-statement', query);
       const balance = await collect(send, '/stable/balance-sheet-statement', query);
       const cashflow = await collect(send, '/stable/cash-flow-statement', query);
@@ -90,7 +91,8 @@ export async function collectMetricInputs(symbol, { fmpKey, massiveKey, fetch = 
           reportByReleaseDay.set(date, reportByReleaseDay.has(date) ? undefined : row);
         }
       }
-      const rows = await collect(send, '/stable/analyst-estimates', { symbol, period: frequency, page: 0, limit: 20 });
+      const rows = basicFmp && frequency === 'quarter' ? undefined :
+        await collect(send, '/stable/analyst-estimates', { symbol, period: frequency, page: 0, limit: basicFmp ? 10 : 20 });
       if (rows) {
         snapshot.estimates ??= [];
         snapshot.estimates.push(...rows.filter(row => asDay(row.date) >= cut).map(row => ({
@@ -102,13 +104,13 @@ export async function collectMetricInputs(symbol, { fmpKey, massiveKey, fetch = 
     const details = await collect(send, '/stable/profile', { symbol });
     const supply = await collect(send, '/stable/shares-float', { symbol });
     if (details || supply) snapshot.profile = profile(details?.[0], supply?.[0]);
-    const dividends = await collect(send, '/stable/dividends', { symbol });
+    const dividends = await collect(send, '/stable/dividends', basicFmp ? { symbol, limit: 5 } : { symbol });
     if (dividends) snapshot.dividends = dividends.filter(row => asDay(row.date)).map(row => ({
       date: asDay(row.date), published: asDay(row.declarationDate) ?? cut, amount: finite(row.dividend),
       adjustedAmount: finite(row.adjDividend), paymentDate: asDay(row.paymentDate), recordDate: asDay(row.recordDate),
       frequency: row.frequency,
     }));
-    const earnings = await collect(send, '/stable/earnings', { symbol, limit: 80 });
+    const earnings = await collect(send, '/stable/earnings', { symbol, limit: basicFmp ? 5 : 80 });
     if (earnings) snapshot.earnings = earnings.filter(row => asDay(row.date)).map(row => {
       const date = asDay(row.date);
       const report = reportByReleaseDay.get(date);

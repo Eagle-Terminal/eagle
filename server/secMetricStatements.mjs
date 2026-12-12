@@ -54,18 +54,22 @@ function statementRows(facts, frequency) {
   return result.sort((a, b) => b.date.localeCompare(a.date)).slice(0, frequency === 'annual' ? 20 : 60);
 }
 
-export async function collectSecStatements(symbol, tickerIndex, { userAgent, fetch = globalThis.fetch }) {
+export async function collectSecStatements(symbol, tickerIndex, { userAgent, knownCik, fetch = globalThis.fetch }) {
   const request = async address => {
     const response = await fetch(address, { headers: { 'User-Agent': userAgent, Accept: 'application/json' },
       signal: AbortSignal.timeout(20_000), redirect: 'error' });
-    if (!response.ok) throw Object.assign(new Error('SEC response'), { status: response.status });
+    if (!response.ok) throw Object.assign(new Error('SEC response'), {
+      status: response.status, dataset: new URL(address).hostname === 'data.sec.gov' ? 'SEC companyfacts' : 'SEC ticker index',
+    });
     return response.json();
   };
-  const index = tickerIndex ?? await request('https://www.sec.gov/files/company_tickers.json');
-  const entity = Object.values(index).find(row => row.ticker === symbol);
-  if (!entity || !Number.isInteger(entity.cik_str) || entity.cik_str < 1) return { index, snapshot: {} };
-  const cik = String(entity.cik_str).padStart(10, '0');
+  const hasCik = /^\d{1,10}$/.test(String(knownCik ?? '')) && Number(knownCik) > 0;
+  const index = hasCik ? tickerIndex : tickerIndex ?? await request('https://www.sec.gov/files/company_tickers.json');
+  const entity = index && Object.values(index).find(row => row.ticker === symbol);
+  const identifier = hasCik ? Number(knownCik) : entity?.cik_str;
+  if (!Number.isInteger(identifier) || identifier < 1) return { index, snapshot: {} };
+  const cik = String(identifier).padStart(10, '0');
   const facts = await request('https://data.sec.gov/api/xbrl/companyfacts/CIK' + cik + '.json');
   const quarter = statementRows(facts, 'quarter'), annual = statementRows(facts, 'annual');
-  return { index, snapshot: { quarter, annual, profile: { name: facts.entityName ?? entity.title, cik } } };
+  return { index, snapshot: { quarter, annual, profile: { name: facts.entityName ?? entity?.title, cik } } };
 }

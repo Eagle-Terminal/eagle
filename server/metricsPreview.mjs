@@ -24,6 +24,7 @@ const routes = createHistoryRoutes({ base: upstream, token: upstreamToken, log: 
 const readMetrics = createMetricInputsRoute(disk);
 const pending = new Map();
 const dayMs = 86_400_000;
+const collectorVersion = 2;
 let queue = Promise.resolve();
 let secTickerIndex;
 const secAttempts = new Map();
@@ -55,36 +56,36 @@ function collect(symbol) {
     try {
       const info = await stat(target);
       existing = JSON.parse(await readFile(target, 'utf8'));
-      recent = Date.now() - info.mtimeMs < dayMs;
+      recent = existing.collectorVersion === collectorVersion && Date.now() - info.mtimeMs < dayMs;
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
     }
     const fetchCommercial = !recent && await admit();
     const { snapshot, errors } = fetchCommercial
-      ? await collectMetricInputs(symbol, { fmpKey, massiveKey }) : { snapshot: { symbol }, errors: [] };
+      ? await collectMetricInputs(symbol, { fmpKey, massiveKey, basicFmp: true }) : { snapshot: { symbol }, errors: [] };
     if (secAgent && (fetchCommercial || (!existing?.quarter?.length || !existing?.annual?.length)) &&
-        (!snapshot.quarter?.length || !snapshot.annual?.length) &&
         Date.now() - (secAttempts.get(symbol) ?? 0) >= dayMs) {
       secAttempts.set(symbol, Date.now());
       try {
-        const { index, snapshot: statements } = await collectSecStatements(symbol, secTickerIndex, { userAgent: secAgent });
+        const { index, snapshot: statements } = await collectSecStatements(symbol, secTickerIndex,
+          { userAgent: secAgent, knownCik: snapshot.profile?.cik ?? existing?.profile?.cik });
         secTickerIndex = index;
-        if (!snapshot.quarter?.length && statements.quarter?.length) snapshot.quarter = statements.quarter;
-        if (!snapshot.annual?.length && statements.annual?.length) snapshot.annual = statements.annual;
+        if (statements.quarter?.length > (snapshot.quarter?.length ?? 0)) snapshot.quarter = statements.quarter;
+        if (statements.annual?.length > (snapshot.annual?.length ?? 0)) snapshot.annual = statements.annual;
         if (statements.profile) snapshot.profile = {
           ...existing?.profile, ...statements.profile,
           ...Object.fromEntries(Object.entries(snapshot.profile ?? {}).filter(([, value]) => value != null)),
         };
         if (!statements.quarter?.length && !statements.annual?.length) errors.push({ dataset: 'SEC companyfacts', status: 'no-data' });
       } catch (error) {
-        errors.push({ dataset: 'SEC companyfacts', status: error.status ?? 'unavailable' });
+        errors.push({ dataset: error.dataset ?? 'SEC companyfacts', status: error.status ?? 'unavailable' });
       }
     }
     const fields = Object.keys(snapshot).filter(key => key !== 'symbol' && (Array.isArray(snapshot[key])
       ? snapshot[key].length > 0 : Object.values(snapshot[key] ?? {}).some(value => value != null)));
     if (fields.length) {
       const data = Object.fromEntries(fields.map(key => [key, snapshot[key]]));
-      await writeFile(target + '.tmp', JSON.stringify({ ...existing, ...data, symbol }), { mode: 0o600 });
+      await writeFile(target + '.tmp', JSON.stringify({ ...existing, ...data, symbol, collectorVersion }), { mode: 0o600 });
       await rename(target + '.tmp', target);
     }
     if (fetchCommercial || fields.length || errors.length) console.log(JSON.stringify({ kind: 'metric-sync', symbol, fields, errors }));
