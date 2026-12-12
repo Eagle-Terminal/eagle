@@ -5,7 +5,7 @@ import type { ManualPriceView, PriceScale } from './engine/core/priceScale.ts';
 import type { Indicator, Timeframe } from './chartSettings.ts';
 import { isIntraday, timeframeSeconds, validTimeframe } from './timeframes.ts';
 import { technicalDefinition } from './technicalCatalog.ts';
-import { nextTimeframeStart } from './demoBars.ts';
+import { exchangeChartTime, exchangeInstant, nextTimeframeStart } from './demoBars.ts';
 
 /**
  * A panel's view of one interval. A view with the newest bar on screen (its centre inside the plot) follows it: the
@@ -197,24 +197,39 @@ export const HISTORY_SWITCH_BARS = 300;
 /** The zoom of a view: the bar slots across the plot. */
 export const slotsOf = (view: Pick<SavedChartView, 'follow' | 'bars' | 'offset'>) => view.follow ? view.bars + view.offset : view.bars;
 
-/** The end of the bar of a timeframe that starts at `time`: the start of the next one, or past it at most. */
-export function barEnd(time: number, timeframe: Timeframe) {
+/**
+ * The end of the bar of a timeframe that starts at `time`: the start of the next one, or past it at most. `calendar`:
+ * a crypto pair, whose 2D and 3D count calendar days, weekends included.
+ */
+export function barEnd(time: number, timeframe: Timeframe, calendar = false) {
   if (isIntraday(timeframe)) return time + timeframeSeconds(timeframe);
-  return timeframe === '1D' ? time + 86_400 : nextTimeframeStart(time, timeframe);
+  return timeframe === '1D' ? time + 86_400 : nextTimeframeStart(time, timeframe, calendar);
 }
 
-/** A switch out of an older stretch, until the destination's newest bars are in: where it was, and the zoom to show. */
-export type SwitchRequest = { end: number; slots: number };
+/**
+ * A switch out of an older stretch, until the destination's newest bars are in: where it was, and the zoom to show.
+ * `utc`: `end` is on the UTC clock of a crypto pair, not on the New York clock of a stock.
+ */
+export type SwitchRequest = { end: number; slots: number; utc?: boolean };
 
 /**
  * The date a switch carries out of an older stretch: the end of the rightmost bar whose centre is on screen. Null
  * with the newest bar on screen (the view then follows it) or before the chart has bars.
  */
-export function switchRequest(chart: Chart, timeframe: Timeframe, slots: number, atHead: boolean): SwitchRequest | null {
+export function switchRequest(chart: Chart, timeframe: Timeframe, slots: number, atHead: boolean, utc = false): SwitchRequest | null {
   const ts = chart.timeScale;
   if (!ts.width || !ts.count || atHead && ts.lastCenterVisible()) return null;
   const right = Math.min(ts.count - 1, Math.max(0, Math.floor(ts.xToIndex(ts.width) + 1e-9)));
-  return { end: barEnd(chart.timeAt(right)!, timeframe), slots };
+  return { end: barEnd(chart.timeAt(right)!, timeframe, utc), slots, ...utc && { utc } };
+}
+
+/**
+ * The end of a switch on the destination's clock. An intraday end moves between the New York clock of a stock and the
+ * UTC clock of a crypto pair as the same instant; a daily one is a date on both.
+ */
+function switchEnd(request: SwitchRequest, interval: Timeframe, utc: boolean) {
+  if (!isIntraday(interval) || !!request.utc === utc) return request.end;
+  return utc ? exchangeInstant(request.end) : exchangeChartTime(request.end);
 }
 
 /**
@@ -225,13 +240,14 @@ export function switchRequest(chart: Chart, timeframe: Timeframe, slots: number,
  * zoom, with the next ones to its right. The newest bar against the axis follows it with no space after it.
  */
 export function switchPlacement(times: readonly number[], request: SwitchRequest, complete: boolean, margin: number,
-  symbol: string, interval: Timeframe): PlacedView | null {
+  symbol: string, interval: Timeframe, utc = false): PlacedView | null {
   const count = times.length;
   if (!count) return null;
+  const end = switchEnd(request, interval, utc);
   let lo = 0, hi = count - 1, found = -1;
   while (lo <= hi) {
     const mid = (lo + hi) >> 1;
-    if (times[mid] < request.end) { found = mid; lo = mid + 1; } else hi = mid - 1;
+    if (times[mid] < end) { found = mid; lo = mid + 1; } else hi = mid - 1;
   }
   const base = { symbol, interval, from: times[0], to: times[count - 1] };
   if (found < 0 && complete && count < HISTORY_SWITCH_BARS) {

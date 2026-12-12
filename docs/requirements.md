@@ -68,7 +68,7 @@ Requisito para a futura integração entre o salvamento automático da visão do
 
 # Gráfico — intervalos diários agrupados
 
-Primeiro bloco dos 20 timeframes: 1D, 2D, 3D, W, 2W, M, 2M, 3M, 6M e 12M para os 1.999 ativos do catálogo. Os intervalos intraday estão na seção seguinte.
+Primeiro bloco dos 20 timeframes: 1D, 2D, 3D, W, 2W, M, 2M, 3M, 6M e 12M para os 2.017 instrumentos do catálogo (2.002 ações e fundos e 15 pares de cripto). Os intervalos intraday estão na seção seguinte. Os pares de cripto contam dias corridos (ver "Gráfico — cripto").
 
 ## Fonte
 
@@ -110,7 +110,7 @@ As regras são as do motor do Eagle (`timeframeStart` em `src/chart/demoBars.ts`
 
 # Gráfico — intervalos intraday
 
-Segundo bloco dos 20 timeframes: 1m, 5m, 15m, 30m, 1h, 2h, 4h, 6h, 8h e 12h para os 1.999 ativos, sob demanda. Código: `src/chart/intraday.ts` (agrupamento), `src/chart/liveSession.ts` (sessão em curso) e `server/historyPilot.mjs` (bases e rotina por minuto).
+Segundo bloco dos 20 timeframes: 1m, 5m, 15m, 30m, 1h, 2h, 4h, 6h, 8h e 12h para os 2.017 instrumentos, sob demanda. As regras de sessão abaixo valem para ações e fundos; os pares de cripto usam o dia UTC inteiro (ver "Gráfico — cripto"). Código: `src/chart/intraday.ts` (agrupamento), `src/chart/liveSession.ts` (sessão em curso) e `server/historyPilot.mjs` (bases e rotina por minuto).
 
 ## Bases
 
@@ -178,7 +178,7 @@ Decisão de 10/12/2026: a regra das 300 velas, para a troca de ativo e de timefr
 |---|---|---|
 | Zoom: o salvo para o timeframe de destino, quando houver; sem ele, o da tela. A posição e a folga vêm sempre da tela, mesmo quando o zoom do destino foi salvo antes do F5. | decisão de 10/12/2026 | `chartRules.test.tsx`: "the zoom saved for the destination, with the place and the space of the screen, also for a zoom saved before F5" |
 | Com a última vela visível, a folga em barras deixada pelo usuário continua. Exemplo: 1W salvo com zoom de 60 barras e folga de 5; saindo do 1D com folga de 20, o 1W abre com zoom de 60 e folga de 20. Se o destino tiver poucas velas, aparecem as disponíveis com esse espaçamento, e o espaço restante fica vazio à esquerda; as velas não são ampliadas para preencher o painel. | decisão de 10/12/2026 | `chartRules.test.tsx`: "the zoom saved for the destination…", "with the newest bar on screen, a timeframe with few bars keeps the spacing and the space…" (4 semanas, zoom de 120, folga de 20), "shows only the bars of the ticker on screen…" (zoom e folga a cada troca de ativo), "carries the visible bars and the space on the right…" |
-| Olhando o histórico, a referência é a data da vela visível mais à direita. As velas do ativo e timeframe de destino são contadas a partir da última, que é a nº 1. Se a data estiver entre as 300 mais recentes, ela fica junto à régua; se for mais antiga, a 300ª fica junto à régua. Na troca de timeframe, vale a vela do destino que corresponde à data. | decisão de 10/12/2026 | `chartRules.test.tsx`: "another ticker on 1D, the date on the 299th/300th/301st bar of the destination…", "1D to 1W, the date in the 299th/300th/301st week…"; `chartView.test.ts`: "keeps the date on the 299th and 300th bars counted from the newest…", "takes the bar of the destination that holds the date…" |
+| Olhando o histórico, a referência é a data da vela visível mais à direita. As velas do ativo e timeframe de destino são contadas a partir da última, que é a nº 1. Se a data estiver entre as 300 mais recentes, ela fica junto à régua; se for mais antiga, a 300ª fica junto à régua. Na troca de timeframe, vale a vela do destino que corresponde à data, contada no calendário do ativo (num par de cripto, dias corridos em UTC; ver "Gráfico — cripto"). | decisão de 10/12/2026; calendário do ativo pedido em 11/12/2026 | `chartRules.test.tsx`: "another ticker on 1D, the date on the 299th/300th/301st bar of the destination…", "1D to 1W, the date in the 299th/300th/301st week…"; `chartView.test.ts`: "keeps the date on the 299th and 300th bars counted from the newest…", "takes the bar of the destination that holds the date…" |
 | O limite conta as velas exibidas no timeframe de destino, não as barras da base de onde ele é agrupado (no 1W, 300 semanas, e não 300 dias). | decisão de 10/12/2026 | `chartRules.test.tsx`: "1D to 1W, the date in the 299th/300th/301st week: the limit counts the weekly bars shown, not the daily bars behind them" |
 | Histórico curto, a partir de uma vista histórica: se a data for anterior à primeira vela de uma série com menos de 300 velas, vale o zoom de destino. Se todo o histórico couber nele com a folga configurada, aparecem todas as velas, terminando nessa folga. Se não couber, a primeira vela fica alinhada à esquerda e a janela é preenchida a partir dela, no mesmo zoom; as velas seguintes ficam à direita, e avançar pelo trecho já carregado não faz nova busca. Séries com 300 velas ou mais seguem o limite da 300ª. | decisão de 10/12/2026 | `chartRules.test.tsx`: "short history out of an older stretch: 26 weekly bars that fit the zoom show whole…" (zoom de 60, folga de 10), "short history out of an older stretch: 126 daily bars in a window of 80 start at the left edge…" (sem pedidos ao avançar até a última); `chartView.test.ts`: "a date before a history of fewer than 300 bars…" |
 | Carga: a área visível e o aquecimento dos indicadores são preenchidos. O cache e o SQLite guardam o trecho até a última vela, de modo que voltar ao presente não busca de novo o que já está coberto; só se busca o que falta para aplicar a regra e preencher a visão. Na ponta, vale a abertura fria já aprovada. | decisão de 10/12/2026 | `chartRules.test.tsx`: "another ticker on 1D…" (aquecimento carregado; da 300ª até a última sem pedir trechos já cobertos), "1D to 1W…" |
@@ -195,7 +195,7 @@ Decisão de 10/12/2026: a regra das 300 velas, para a troca de ativo e de timefr
 
 # Gráfico — regras comuns aos 20 timeframes
 
-Consolida as regras do gráfico para os 1.999 ativos e os 20 timeframes (1m, 5m, 15m, 30m, 1h, 2h, 4h, 6h, 8h, 12h, 1D, 2D, 3D, W, 2W, M, 2M, 3M, 6M e 12M). As regras aprovadas no piloto de 17 ativos em 1h e 1D são o padrão. Cada regra cita os testes que a garantem.
+Consolida as regras do gráfico para os 2.017 instrumentos (2.002 ações e fundos e 15 pares de cripto) e os 20 timeframes (1m, 5m, 15m, 30m, 1h, 2h, 4h, 6h, 8h, 12h, 1D, 2D, 3D, W, 2W, M, 2M, 3M, 6M e 12M). As regras aprovadas no piloto de 17 ativos em 1h e 1D são o padrão. Cada regra cita os testes que a garantem.
 
 **Origem:**
 - **registrada:** a decisão já está nas seções anteriores deste documento ou foi pedida explicitamente (09/12/2026).
@@ -208,8 +208,11 @@ Consolida as regras do gráfico para os 1.999 ativos e os 20 timeframes (1m, 5m,
 
 | Regra | Origem | Testes |
 |---|---|---|
-| Os 20 timeframes valem para todos os 1.999 ativos do catálogo, pela lupa e pela rota de histórico; nenhum fica restrito aos 17 do piloto. | registrada | `chartRules.test.tsx`: "are open to every symbol of the catalog…" |
-| Tickers com hífen da planilha abrem a série do símbolo da Alpaca com ponto (BRK-A → BRK.A; também BF-B, BH-A, MOG-A, UHAL-B). Formatos do catálogo: 1 a 5 letras e classe com ponto. | registrada | `chartRules.test.tsx`: "are open to every symbol…"; `historyPilot.test.tsx`: "opens a spreadsheet ticker with a hyphen in the series of its Alpaca symbol" |
+| Os 20 timeframes valem para todos os 2.017 instrumentos do catálogo, pela lupa e pela rota de histórico; nenhum fica restrito aos 17 do piloto. | registrada; 11/12/2026 (2.017) | `chartRules.test.tsx`: "are open to every symbol of the catalog…"; `historyPilot.test.mjs`: "serves the catalog in 1D under its Alpaca symbols" |
+| Tickers com hífen da planilha abrem a série do símbolo da Alpaca com ponto (BF-B → BF.B; também BH-A, MOG-A e UHAL-B), e a lupa os acha pelas duas grafias. Formatos do catálogo: 1 a 5 letras e classe com ponto. | registrada | `chartRules.test.tsx`: "are open to every symbol…"; `historyPilot.test.tsx`: "opens a spreadsheet ticker with a hyphen in the series of its Alpaca symbol" |
+| Uma grafia por ativo no Eagle, na lupa, no gráfico, na watchlist, nos demais painéis vinculados e no salvamento. A Berkshire usa a grafia da Alpaca nas duas classes, BRK.A e BRK.B, sem alias; o gerador do catálogo (`OWN_SPELLING` em `scripts/history-catalog.mjs`) não recria o alias da planilha. Os pares de cripto usam o ticker sem barra (BTCUSD), e a barra (BTC/USD) só vai à Alpaca. BF-B, BH-A, MOG-A e UHAL-B mantêm a grafia do Eagle. Não há conversão nem migração de layouts salvos com outra grafia. O + da watchlist aceita BRK.A e BTCUSD e abre o ativo no gráfico vinculado. | pedida em 11/12/2026 (substitui a exibição pela grafia da Alpaca do mesmo dia) | `historySymbols.test.tsx`: "adds BTCUSD and BRK.A with the + of the watchlist…", "ranks the exact ticker or alias first…"; `historyPilot.test.tsx`: "opens a spreadsheet ticker with a hyphen…" |
+| Lupa: o ativo cujo ticker ou alias é exatamente o texto digitado vem primeiro, antes do limite de 30 resultados, e o Enter abre o primeiro resultado. V mostra e abre a Visa; BRK.A abre a classe A e BRK.B a classe B, cada uma com a sua série. | pedida em 11/12/2026 | `historySymbols.test.tsx`: "ranks the exact ticker or alias first…" |
+| BRK.B, USO e UNG são adições explícitas do catálogo (`ADDITIONS` em `scripts/history-catalog.mjs`), mantidas a cada nova geração a partir da planilha: SIP, ajuste de split e os mesmos 20 timeframes. | pedida em 11/12/2026 | `historyPilot.test.mjs`: "serves the catalog in 1D…" (2.002 ações e fundos); `historySymbols.test.tsx` |
 | Quatro bases guardadas (1m, 5m, 30m e 1D); o 30m serve ao Regular e ao Extended; no máximo 4 cargas da Alpaca em paralelo. | registrada | `intraday.test.ts`: "groups each timeframe from the coarsest base that never crosses its boundaries"; `chartRules.test.tsx`: "reuses the history…"; `historyIntraday.test.mjs`: "Alpaca limiter"; `historyStore.test.mjs`: pico de 4 cargas (`peakRunning`) |
 
 ## Visão
@@ -237,6 +240,61 @@ Consolida as regras do gráfico para os 1.999 ativos e os 20 timeframes (1m, 5m,
 | Histórico longo: 12M desde o primeiro pregão de 2016. | registrada | `chartRules.test.tsx`: "long history…" |
 | Split: todas as velas na tela são ajustadas, inclusive as agrupadas. | registrada | `chartRules.test.tsx`: "a split adjusts every bar on screen…"; `historyPilot.test.tsx`: "drops the whole series when an older range reveals a split…" |
 | RS intraday: a linha compara cada vela com a vela do benchmark do mesmo horário. Num ativo com lacunas de negociação, o benchmark é pedido pelas datas que as velas do gráfico cobrem, não pela mesma quantidade de velas. | registrada (alinhamento pelo horário); aprovada em 10/12/2026 (pedido pelas datas) | `chartRules.test.tsx`: "RS line intraday: a thinly traded asset is compared with the benchmark bar of the same time"; `historyTimeframes.test.tsx`: "asks for the benchmark over the dates of a thinly traded chart, not for its count of bars" |
+
+# Gráfico — cripto
+
+Pedido em 11/12/2026. Quinze pares em dólar: AAVE, ADA, AVAX, BCH, BTC, DOGE, DOT, ETH, GRT, LINK, LTC, SOL, UNI, XRP e XTZ (`CRYPTO_PAIRS` em `src/chart/historyUniverse.ts`). Código: `server/historyPilot.mjs` (mercado `CRYPTO`), `src/chart/intraday.ts` (modo `continuous`), `src/chart/demoBars.ts` (`calendar`), `src/chart/liveSession.ts`.
+
+## Símbolos
+
+- O ticker do Eagle é o par sem barra (BTCUSD, AAVEUSD, AVAXUSD, LINKUSD…): é ele que se digita na lupa e no + da watchlist, que aparece no gráfico e nos painéis e que é salvo. A grafia com barra (BTC/USD) só é usada na consulta à Alpaca. Revisado em 11/12/2026: substitui a exibição como BTC/USD e as grafias abreviadas da planilha (AAVUSD, AVAUSD, LNKUSD).
+- BCH (Banco de Chile, ação) e BCH/USD (cripto) são instrumentos diferentes.
+
+## Fonte e séries
+
+- Barras da Alpaca em `/v1beta3/crypto/us/bars`, sem `feed` nem `adjustment`. As mesmas bases (1D, 1m, 5m e 30m), o mesmo carregamento sob demanda, o mesmo SQLite, o mesmo cache e as mesmas regras de visão das ações.
+- As chaves das séries separam os mercados: `v1|crypto|us|<PAR>|<INTERVALO>` contra `v1|sip|split|<ATIVO>|<INTERVALO>`.
+- Barras válidas com volume zero (minutos sem negócio de um par pouco negociado, como XTZ/USD) são mantidas.
+- Sem atraso SIP: a consulta chega até o minuto atual.
+
+## Calendário
+
+- Calendário contínuo de 24 h, inclusive sábado e domingo. Cada dia UTC é uma sessão, com virada à meia-noite UTC. O tempo do gráfico de um par é o instante UTC (nas ações é o relógio de Nova York); o eixo e a data da legenda convertem para o fuso escolhido no gráfico, como nas ações.
+- Intraday: velas do relógio UTC a partir da meia-noite (o 4h em 0, 4, 8, 12, 16 e 20 h UTC; o 8h em 0, 8 e 16 h), sem corte de pregão.
+- 2D e 3D: blocos de dias corridos, contados da mesma segunda-feira fixa (05/01/1970); o fim de semana entra como qualquer outro dia. W começa na segunda-feira UTC e tem sete dias; 2W, M, 2M, 3M, 6M e 12M seguem o calendário, como nas ações. A conversão da necessidade em dias usa dias corridos (2, 3, 7, 14, 31, 62, 92, 184 e 366).
+- Diário: a vela 1D da Alpaca, alinhada à meia-noite UTC. O dia é considerado fechado 5 minutos depois da meia-noite UTC (`CRYPTO_AVAILABLE_MINUTES`, hipótese a medir na Alpaca); até lá ele continua sendo a sessão em curso.
+- Regular e Extended valem só para ações e fundos: num par de cripto a configuração "Extended hours" some do menu e uma sessão Extended salva não se aplica. A legenda mostra "Alpaca Crypto · 24h UTC".
+- A contagem regressiva fecha a vela no relógio UTC, em qualquer dia da semana.
+
+## Troca de ativo e de timeframe (regra das 300 velas)
+
+- O fim da vela mais à direita sai do calendário do ativo de origem: num par de cripto, dias corridos em UTC (um 2D de sexta e sábado termina à meia-noite de domingo; um 3D de sábado a segunda, à meia-noite de terça). Essa referência é encaixada no timeframe de destino, na vela que a contém, e depois vale o limite da 300ª vela mais recente do destino.
+- Exemplo: em BTCUSD 2D, com a vela de sexta e sábado junto à régua, a troca para 4h põe junto à régua a vela de sábado às 20h UTC, que fecha à meia-noite de domingo.
+- Numa troca de ativo intraday entre uma ação e um par de cripto, o fim da vela é o mesmo instante nos dois relógios (Nova York e UTC). Nos timeframes diários e superiores, a referência é a data.
+
+## Linha RS intraday contra o SPY
+
+- Num par de cripto em timeframe intraday, cada vela é comparada no instante em que termina (UTC) com o SPY da última vela já fechada nesse instante, do pregão regular do mesmo dia em Nova York, com o horário de verão. A vela do SPY fica disponível ao fechar; uma vela ainda aberta do SPY nunca entra numa vela de cripto que termina antes dela. O SPY vem da base do gráfico (1m, 5m ou 30m) no pregão regular.
+- Fora do pregão regular do SPY (noites, fins de semana, feriados e depois de um fechamento antecipado) a linha fica pausada: uma lacuna, que termina quando houver de novo vela válida do SPY. As velas do par continuam sendo atualizadas normalmente.
+- Entre ações e nos timeframes diários e superiores, a linha RS continua como antes (vela do benchmark do mesmo horário ou da mesma data).
+
+## Sessão em curso
+
+- A vela em formação é atualizada também nos fins de semana, pela mesma rotina em lote por minuto (no serviço e na página). Cada símbolo da resposta de `/api/chart-live` traz a sua `session`: o dia UTC de um par, o pregão de uma ação (que fica de fora fora do pregão).
+- Diário provisório de um par: OHLC e volume de todos os minutos do dia UTC.
+- Virada à meia-noite UTC: até o dia anterior ser guardado (00:05 UTC), a sessão em curso continua sendo o dia anterior, e os primeiros minutos do novo dia chegam junto com ela, sem esperar. O diário provisório do dia anterior conta só os minutos dele. Quando o novo dia vira a sessão em curso, a página guarda os minutos e o diário provisório do dia anterior até o histórico gravado tê-los. Nenhuma vela fica faltando, e nenhuma vela ou volume entra duas vezes.
+
+## Testes
+
+| Regra | Testes |
+|---|---|
+| Endpoint, chaves por mercado, dia UTC fechado, fim de semana, volume zero, faixas do SQLite e virada à meia-noite no serviço. | `historyCrypto.test.mjs` |
+| Zoom, folga, escala manual, histórico ao rolar, F5 e 300 velas nos 20 timeframes de um par. | `chartRules.test.tsx`: "BTCUSD <timeframe>: loads, groups and draws the bars…" (20 testes), "BTCUSD 1D to 1W, the date in the 301st week…", "ETHUSD to BTCUSD: another ticker on 1D…" |
+| Regra das 300 velas com o calendário do par: 2D e 3D atravessando o fim de semana, e a troca de ativo intraday entre os relógios de Nova York e UTC. | `chartRules.test.tsx`: "BTCUSD 2D to 4h…", "BTCUSD 3D to 1D…", "BTCUSD 3D to 4h…", "ZTS to BTCUSD on 4h…" |
+| Velas de sábado e domingo em 1m, 4h, 1D e 1W, 4h a partir da meia-noite UTC, sem Regular e Extended. | `chartRules.test.tsx`: "BTCUSD in 1m, 4h, 1D and 1W…", "AAVEUSD in 1m, 4h, 1D and 1W…" |
+| Vela em formação no fim de semana e virada à meia-noite UTC sem lacuna, sem vela nem volume repetidos. | `chartRules.test.tsx`: "BTCUSD: the bars in progress go on over the weekend and across midnight UTC…" |
+| RS intraday contra o SPY: comparação pelo instante, só com velas do SPY já fechadas, pausa fora do pregão regular (fim de semana, feriado, fechamento antecipado) e retomada. | `chartRules.test.tsx`: "RS line of BTCUSD on 1h against SPY…"; `historyTimeframes.test.tsx`: "RS line of a crypto pair intraday against SPY" |
+| 2D, 3D e W em dias corridos; contagem regressiva em UTC. | `historyTimeframes.test.tsx`: "counts calendar days for a crypto pair…"; `chartCountdown.test.ts`: "num par cripto conta no relógio UTC…" |
 
 # Gráfico — avisos e registro
 

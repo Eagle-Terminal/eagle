@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { barsForTimeframe, nextTimeframeStart } from './demoBars.ts';
+import { barsForTimeframe, exchangeChartTime, nextTimeframeStart } from './demoBars.ts';
 import type { Bar } from './demoBars.ts';
 import type { HistoryNeed } from './chartView.ts';
 import { HISTORY_INITIAL_BARS, HISTORY_SEARCH, historyIntervalOf, historyIntervalsFor, historySymbolFor,
   historyTimeframesFor, isHistorySeries, isHistorySymbol } from './historyUniverse.ts';
 import type { HistoryInterval, HistoryTimeframe } from './historyUniverse.ts';
 import { INTRADAY_BASES, basePerBar, groupClock, intradayBase, intradayMinutes, intradayNeed, intradayStretch, isIntradayTimeframe, sessionLimits } from './intraday.ts';
-import type { SessionMode } from './intraday.ts';
+import type { IntradayTimeframe, SessionMode } from './intraday.ts';
 import { liveAnswered, useLiveSessions, withLiveSession, withProvisionalDaily } from './liveSession.ts';
 import type { LiveSession } from './liveSession.ts';
 
@@ -484,7 +484,7 @@ export function timeframeBars(stored: readonly Bar[], timeframe: HistoryTimefram
   }
   const daily = (to === Infinity ? withProvisionalDaily(stored, live) : stored) as Bar[];
   if (timeframe === '1D') return { bars: daily, daily };
-  return { bars: groupDaily(daily, timeframe, from, to), daily };
+  return { bars: groupDaily(daily, timeframe, from, to, mode), daily };
 }
 
 // Bars of a cached stretch in a timeframe, by the stretch's bar array: recomputed only when the stretch, the mode or
@@ -502,8 +502,8 @@ function groupedStretch(segment: Segment, timeframe: HistoryTimeframe, mode: Ses
 /** The stored-series need behind a need of a timeframe, and how much more of the series a chart bar takes. */
 export function sourceNeed(need: HistoryNeed, timeframe: HistoryTimeframe, mode: SessionMode): { need: HistoryNeed; scale: number } {
   if (isIntradayTimeframe(timeframe)) return { need: intradayNeed(need, timeframe, mode), scale: basePerBar(timeframe, mode) };
-  const days = weekdaysPerBar(timeframe);
-  return days ? { need: dailyNeed(need, timeframe), scale: days } : { need, scale: 1 };
+  const days = weekdaysPerBar(timeframe, mode);
+  return days ? { need: dailyNeed(need, timeframe, mode), scale: days } : { need, scale: 1 };
 }
 
 export type ScrollBlock = { threshold: number; reserve: number };
@@ -578,7 +578,7 @@ export function benchmarkNeed(bars: readonly Bar[], need: HistoryNeed, timeframe
   const size = intraday ? intradayMinutes(timeframe) : 0;
   let slots = 0;
   for (let day = Math.floor(first.time / 86400) * 86400; day <= last.time; day += 86400) {
-    const limits = sessionLimits(day, intraday ? mode : 'regular');
+    const limits = sessionLimits(day, intraday || mode === 'continuous' ? mode : 'regular');
     if (!limits) continue;
     if (!intraday) { slots++; continue; }
     // From the first needed bar on its day, through the last bar on its day: the benchmark's bars of those times.
@@ -587,8 +587,45 @@ export function benchmarkNeed(bars: readonly Bar[], need: HistoryNeed, timeframe
     if (end > start) slots += Math.ceil((end - start) / size);
   }
   // A daily period may be cut by the first needed date: one more.
-  const spanned = intraday ? slots : Math.ceil(slots / (weekdaysPerBar(timeframe) ?? 1)) + 1;
+  const spanned = intraday ? slots : Math.ceil(slots / (weekdaysPerBar(timeframe, mode) ?? 1)) + 1;
   return spanned > need.bars ? { end: need.end, bars: spanned } : need;
+}
+
+/**
+ * The benchmark of the RS line of a crypto pair on an intraday timeframe: the benchmark's base bars (1m, 5m or 30m, the
+ * chart's base) of the Regular session, on the New York clock, over the instants the chart bars of the need span, to
+ * the end of the last one. Each chart bar is compared with the newest of them closed by its end (alignUtcBenchmark).
+ */
+export function utcBenchmarkNeed(bars: readonly Bar[], need: HistoryNeed, timeframe: IntradayTimeframe): { timeframe: IntradayTimeframe; need: HistoryNeed } {
+  const base = intradayBase(timeframe);
+  const baseStep = intradayMinutes(base) * 60;
+  const end = need.end === null ? bars.length : countUntil(bars, need.end);
+  const first = bars[Math.max(0, end - Math.ceil(need.bars))];
+  const last = bars[end - 1];
+  if (!first || !last) return { timeframe: base, need: { end: need.end === null ? null : exchangeChartTime(need.end), bars: need.bars } };
+  const to = exchangeChartTime(last.time + intradayMinutes(timeframe) * 60) - baseStep;
+  const counted = benchmarkNeed([{ time: exchangeChartTime(first.time) }, { time: to }] as Bar[], { end: null, bars: 2 }, base, 'regular');
+  return { timeframe: base, need: { end: need.end === null ? null : to, bars: counted.bars } };
+}
+
+/**
+ * Whether the benchmark's base bars cover the RS window of a crypto pair on an intraday timeframe: the first chart bar
+ * of the need that ends in a Regular session finds the benchmark bar it is compared with. Bars outside the session have
+ * no value, so a window of a weekend alone needs nothing more.
+ */
+export function coversUtcWindow(bars: readonly Bar[], bench: readonly Bar[] | undefined, need: HistoryNeed, timeframe: IntradayTimeframe) {
+  if (!bench?.length) return false;
+  const step = intradayMinutes(timeframe) * 60;
+  const baseStep = intradayMinutes(intradayBase(timeframe)) * 60;
+  const end = need.end === null ? bars.length : countUntil(bars, need.end);
+  for (let i = Math.max(0, end - Math.ceil(need.bars)); i < end; i++) {
+    const close = exchangeChartTime(bars[i].time + step);
+    const day = Math.floor(close / 86_400) * 86_400;
+    const limits = sessionLimits(day, 'regular');
+    if (!limits || close <= day + limits.start * 60 || close > day + limits.end * 60) continue;
+    return bench[0].time <= Math.max(day + limits.start * 60, close - baseStep);
+  }
+  return true;
 }
 
 /** Newest bars a grouped timeframe opens with, besides the visible ones and the indicators' warm-up. */
@@ -597,16 +634,22 @@ export const HISTORY_RECENT_BARS = 300;
 const WEEKDAYS: Partial<Record<HistoryTimeframe, number>> = {
   '2D': 2, '3D': 3, '1W': 5, '2W': 10, '1M': 23, '2M': 45, '3M': 66, '6M': 132, '12M': 262,
 };
+// A crypto pair trades every calendar day ('continuous' mode).
+const CALENDAR_DAYS: Partial<Record<HistoryTimeframe, number>> = {
+  '2D': 2, '3D': 3, '1W': 7, '2W': 14, '1M': 31, '2M': 62, '3M': 92, '6M': 184, '12M': 366,
+};
 /** Daily bars a period of the timeframe can hold, at most; undefined for timeframes with series of their own. */
-export const weekdaysPerBar = (timeframe: HistoryTimeframe | undefined) => timeframe && WEEKDAYS[timeframe];
+export const weekdaysPerBar = (timeframe: HistoryTimeframe | undefined, mode?: SessionMode) =>
+  timeframe && (mode === 'continuous' ? CALENDAR_DAYS : WEEKDAYS)[timeframe];
 
 /**
  * The daily bars behind a need of a grouped timeframe: up to the end of the period that holds `end`, with as many
  * days as the periods can hold, plus one period to replace a first period cut by the edge of the loaded stretch.
  */
-export function dailyNeed(need: HistoryNeed, timeframe: HistoryTimeframe): HistoryNeed {
-  const days = weekdaysPerBar(timeframe) ?? 1;
-  return { end: need.end === null ? null : nextTimeframeStart(need.end, timeframe) - 1, bars: (Math.ceil(need.bars) + 1) * days };
+export function dailyNeed(need: HistoryNeed, timeframe: HistoryTimeframe, mode?: SessionMode): HistoryNeed {
+  const days = weekdaysPerBar(timeframe, mode) ?? 1;
+  const calendar = mode === 'continuous';
+  return { end: need.end === null ? null : nextTimeframeStart(need.end, timeframe, calendar) - 1, bars: (Math.ceil(need.bars) + 1) * days };
 }
 
 /**
@@ -615,11 +658,12 @@ export function dailyNeed(need: HistoryNeed, timeframe: HistoryTimeframe): Histo
  * history or on the period's first day, the last one unless the stretch reaches the end of the period. At the head
  * (to = Infinity) the current period shows the closed sessions it has so far.
  */
-export function groupDaily(daily: readonly Bar[], timeframe: HistoryTimeframe, from: number, to: number): Bar[] {
-  const grouped = barsForTimeframe(daily as Bar[], timeframe);
+export function groupDaily(daily: readonly Bar[], timeframe: HistoryTimeframe, from: number, to: number, mode?: SessionMode): Bar[] {
+  const calendar = mode === 'continuous';
+  const grouped = barsForTimeframe(daily as Bar[], timeframe, false, calendar);
   if (timeframe === '1D' || !grouped.length) return grouped;
   const start = from <= grouped[0].time ? 0 : 1;
-  const end = to === Infinity || to >= nextTimeframeStart(grouped.at(-1)!.time, timeframe) ? grouped.length : grouped.length - 1;
+  const end = to === Infinity || to >= nextTimeframeStart(grouped.at(-1)!.time, timeframe, calendar) ? grouped.length : grouped.length - 1;
   return grouped.slice(start, Math.max(start, end));
 }
 
@@ -643,7 +687,7 @@ export function useTimeframeRange(symbol?: HistorySymbol, timeframe?: HistoryTim
   // `baseBars`: bars of the stored series behind them, to tell a series without bars from a session without any.
   // `liveSession`: the session in progress joined to the bars, once its first answer is in; `liveReady`: that answer,
   // with or without a session, is in (or the bars are not at the head, where no session joins them).
-  return { ...range, bars: result?.bars, daily: result?.daily, baseBars: range.bars?.length, liveSession: live?.session,
+  return { ...range, bars: result?.bars, daily: result?.daily, baseBars: range.bars?.length, liveSession: live?.session, liveThrough: live?.through,
     liveReady: !symbol || !range.atHead || liveAnswered(symbol) };
 }
 

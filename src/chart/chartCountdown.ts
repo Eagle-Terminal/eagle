@@ -1,4 +1,4 @@
-import { exchangeChartTime } from './demoBars.ts';
+import { exchangeChartTime, nextTimeframeStart } from './demoBars.ts';
 import type { Bar } from './demoBars.ts';
 import { isIntraday, timeframeCount, timeframeSeconds } from './timeframes.ts';
 import type { Timeframe } from './timeframes.ts';
@@ -28,6 +28,12 @@ export function formatCountdown(seconds: number) {
 export function chartCountdown(timeframe: Timeframe, bars: Bar[], nowSeconds: number, session?: SessionMode): string | null {
   const last = bars.at(-1);
   if (!last) return null;
+  if (session === 'continuous') {
+    // A crypto bar closes on the UTC clock, at the end of its own period, any day of the week.
+    const end = isIntraday(timeframe) ? last.time + timeframeSeconds(timeframe)
+      : timeframe === '1D' ? last.time + ONE_DAY : nextTimeframeStart(last.time, timeframe, true);
+    return nowSeconds >= last.time && nowSeconds < end ? formatCountdown(end - nowSeconds) : null;
+  }
   const now = exchangeChartTime(nowSeconds);
   const today = Math.floor(now / ONE_DAY) * ONE_DAY;
   const clock = now - today;

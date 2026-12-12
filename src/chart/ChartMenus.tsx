@@ -229,8 +229,10 @@ export function ChartPicker({ anchor, onClose, shortcuts, library, toggleFavorit
 
 const SETTINGS_TABS = ['Chart', 'Display', 'Data Bar'] as const;
 
-export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDashboard, syncSettings, setSync }: MenuAnchor & {
+export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDashboard, syncSettings, setSync, continuous = false }: MenuAnchor & {
   settings: ChartSettings; change: (update: (settings: ChartSettings) => ChartSettings) => void;
+  /** A crypto chart: one 24h session, so no Regular or Extended choice. */
+  continuous?: boolean;
   applyToDashboard?: (section?: ApplySection) => void;
   syncSettings?: ChartSyncSettings; setSync?: (key: ChartSyncKey, enabled: boolean) => void;
 }) {
@@ -259,11 +261,13 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
   const check = (key: 'showLegend', label: string) =>
     <label key={key} className="chart-field">{label}<Switch label={label} on={appearance[key]} change={on => setAppearance(key, on)} /></label>;
   const intraday = isIntraday(settings.timeframe);
+  // Regular and Extended apply only to the stocks and funds, on the intraday timeframes.
+  const sessions = intraday && !continuous;
   const supportedField = (key: string) => (key !== 'sessionBreaks' || intraday) && (!historyPilot || key !== 'extendedLabels');
   // A busca mostra uma lista de "campo . secao" e pula ate ele, como no Lab.
   const results = !looking ? [] : CHART_APPEARANCE_GROUPS.flatMap(group => {
     const only = appearanceGroupTypes(group);
-    if (only && !only.includes(settings.type) || group.title === 'Extended hours' && !intraday) return [];
+    if (only && !only.includes(settings.type) || group.title === 'Extended hours' && !sessions) return [];
     return group.fields.filter(field => supportedField(field.key) && `${group.title} ${field.label}`.toLowerCase().includes(looking))
       .map(field => ({ key: field.key, label: field.label, section: group.title, tab: group.tab }));
   });
@@ -382,7 +386,7 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
     return CHART_APPEARANCE_GROUPS.filter(group => (looking || group.tab === tab) && pick(group.title)).map(group => {
       const only = appearanceGroupTypes(group);
       if (only && !only.includes(settings.type)) return null;
-      if (group.title === 'Extended hours' && !intraday) return null;
+      if (group.title === 'Extended hours' && !sessions) return null;
       const fields = group.fields.filter(field => {
         if (!supportedField(field.key)) return false;
         if (field.key.startsWith('calendar') && gridMode !== 'calendar') return false;

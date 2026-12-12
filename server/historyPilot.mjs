@@ -1,10 +1,11 @@
 // Closed-session chart history for the Eagle pilot, loaded on demand one series (symbol and interval) at a time
 // from Alpaca SIP bars. A series is reused until a newer NYSE session has closed and Alpaca has had time to publish
-// it; the least recently used series are dropped when the cache reaches its byte limit.
+// it; the least recently used series are dropped when the cache reaches its byte limit. Crypto pairs (BTC/USD) come
+// from Alpaca's crypto bars instead, on the UTC day: each day is a session, weekends included (CRYPTO).
 import { exchangeChartTime } from './chartTime.mjs';
 import { HISTORY_FLOOR } from './historyStore.mjs';
 import { usRegularClose } from '../src/dashboard/marketSessions.ts';
-import { HISTORY_INITIAL_BARS, HISTORY_INTERVALS, isHistorySeries, isHistorySymbol, isIntradayBase } from '../src/chart/historyUniverse.ts';
+import { HISTORY_INITIAL_BARS, HISTORY_INTERVALS, isCryptoSymbol, isHistorySeries, isHistorySymbol, isIntradayBase } from '../src/chart/historyUniverse.ts';
 import { INTRADAY_BASES, groupClock, provisionalDaily } from '../src/chart/intraday.ts';
 
 // `lookbackDays` only bounds the query window: the newest `bars` bars inside it are requested, newest first.
@@ -57,8 +58,8 @@ export const DEFAULTS = {
   maxLiveSymbols: 200,
 };
 
-/** Cache key of a series. Feed and adjustment are part of it so a future change cannot mix data. */
-export const seriesKey = (symbol, interval) => `v1|sip|split|${symbol}|${interval}`;
+/** Cache key of a series. Market, feed and adjustment are part of it so a future change cannot mix data. */
+export const seriesKey = (symbol, interval) => `v1|${isCryptoSymbol(symbol) ? 'crypto|us' : 'sip|split'}|${symbol}|${interval}`;
 
 const newYorkClock = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
@@ -131,14 +132,55 @@ export function chartInstant(time) {
 /** Last instant a query for the closed `session` may reach. */
 const sessionEnd = (session, now) => Math.min(newYorkInstant(addDays(session, 1), 0) - 1000, now - SIP_DELAY_MS);
 
+/** UTC instant of midnight starting a date (YYYY-MM-DD). */
+const utcMidnight = date => Date.parse(date + 'T00:00:00Z');
+const utcDate = ms => new Date(ms).toISOString().slice(0, 10);
+// Hypothesis: Alpaca's crypto minutes of a UTC day are final this long after midnight.
+export const CRYPTO_AVAILABLE_MINUTES = 5;
+
+/** The latest UTC day whose crypto bars are final, and when the next one is expected: every day, weekends included. */
+export function closedCryptoDay(now) {
+  const date = addDays(utcDate(now - CRYPTO_AVAILABLE_MINUTES * MINUTE), -1);
+  return { date, nextChange: utcMidnight(addDays(date, 2)) + CRYPTO_AVAILABLE_MINUTES * MINUTE };
+}
+
+/**
+ * How the service reads one market. Stocks and funds: Alpaca SIP split-adjusted bars, NYSE sessions, chart times on the
+ * New York clock. Crypto: Alpaca's US crypto bars, the UTC day as the session and chart times on the UTC clock (the
+ * chart time of an instant is its UTC seconds), with no SIP delay.
+ */
+const STOCKS = {
+  url: 'https://data.alpaca.markets/v2/stocks/bars', params: { feed: 'sip', adjustment: 'split' }, daily: 'regular',
+  chartTime: exchangeChartTime, instant: time => chartInstant(time), dateOf: ms => newYork(ms).date,
+  closed: (now, availableAfterMinutes) => closedSession(now, availableAfterMinutes),
+  expectedNewest: (interval, session) => expectedNewestBar(interval, session),
+  end: (session, now) => sessionEnd(session, now),
+  liveStart: session => newYorkInstant(session, 240),
+  liveEnd: at => at - SIP_DELAY_MS,
+};
+export const CRYPTO = {
+  url: 'https://data.alpaca.markets/v1beta3/crypto/us/bars', params: {}, daily: 'continuous',
+  chartTime: time => time, instant: time => time * 1000, dateOf: utcDate,
+  closed: now => closedCryptoDay(now),
+  // The day's daily bar, and on an intraday base any bar of the day.
+  expectedNewest: (interval, session) => utcMidnight(session),
+  end: (session, now) => Math.min(utcMidnight(addDays(session, 1)) - 1000, now),
+  liveStart: utcMidnight,
+  // Up to now, past midnight too: the minutes of the new day are served with the day that is not final yet, whose
+  // provisional daily bar counts only its own minutes.
+  liveEnd: at => at,
+};
+export const marketOf = symbol => isCryptoSymbol(symbol) ? CRYPTO : STOCKS;
+
 /**
  * Up to `wanted` bars in [start, end], newest first from Alpaca, returned oldest first. `reachedStart` tells that
  * Alpaca holds no older bars in the window. Past `maxPages`, `strict` fails the load; otherwise the bars so far return.
  */
-async function fetchBars({ symbol, timeframe, start, end, wanted, maxPages, strict, headers, fetch, timeoutMs, countRequest, beforePage, cancel }) {
-  const url = new URL('https://data.alpaca.markets/v2/stocks/bars');
+async function fetchBars({ symbol, timeframe, start, end, wanted, maxPages, strict, headers, fetch, timeoutMs, countRequest, beforePage, cancel,
+  market = marketOf(symbol) }) {
+  const url = new URL(market.url);
   url.search = new URLSearchParams({
-    symbols: symbol, timeframe, feed: 'sip', adjustment: 'split', sort: 'desc', limit: String(Math.min(wanted, PAGE_LIMIT)),
+    symbols: symbol, timeframe, ...market.params, sort: 'desc', limit: String(Math.min(wanted, PAGE_LIMIT)),
     start: new Date(start).toISOString(), end: new Date(end).toISOString(),
   });
   const newestFirst = [];
@@ -170,7 +212,7 @@ async function fetchBars({ symbol, timeframe, start, end, wanted, maxPages, stri
   const oldestFirst = newestFirst.reverse();
   let previous = -Infinity;
   const bars = oldestFirst.map(({ t, o: open, h: high, l: low, c: close, v: volume }) => {
-    const time = exchangeChartTime(Date.parse(t) / 1000);
+    const time = market.chartTime(Date.parse(t) / 1000);
     if (!(time > previous) || ![open, high, low, close, volume].every(Number.isFinite) ||
       low <= 0 || volume < 0 || low > Math.min(open, close) || high < Math.max(open, close)) {
       throw new Error('Invalid chart history');
@@ -182,14 +224,15 @@ async function fetchBars({ symbol, timeframe, start, end, wanted, maxPages, stri
 }
 
 async function loadSeries({ symbol, interval, session, now, wanted, ...rest }) {
+  const market = marketOf(symbol);
   const { timeframe, lookbackDays } = INTERVALS.get(interval);
-  const expectedNewest = expectedNewestBar(interval, session);
-  const end = sessionEnd(session, now);
+  const expectedNewest = market.expectedNewest(interval, session);
+  const end = market.end(session, now);
   const { bars, pages, reachedStart, newest } = await fetchBars({
     symbol, timeframe, start: end - lookbackDays * DAY, end, wanted, maxPages: MAX_PAGES, strict: true, ...rest,
   });
   if (!bars.length) throw new Error('Missing chart history');
-  if (newYork(newest).date > session) throw new Error('Chart history includes an unfinished session');
+  if (market.dateOf(newest) > session) throw new Error('Chart history includes an unfinished session');
   // The right date is not enough: an hourly series also needs the session's final post-market hour.
   return { bars, complete: newest >= expectedNewest, pages, reachedStart };
 }
@@ -199,16 +242,17 @@ async function loadSeries({ symbol, interval, session, now, wanted, ...rest }) {
  * `coveredUntil` is the exclusive chart time up to which no bar is missing: `before`, or the end of the closed session.
  */
 /** Exclusive chart time up to which a range before `before` can be complete: `before`, or the end of the closed session. */
-export function rangeTop(session, now, before) {
-  const limit = sessionEnd(session, now);
-  return chartInstant(before) - 1000 <= limit ? before : exchangeChartTime(Math.floor(limit / 1000)) + 1;
+export function rangeTop(session, now, before, market = STOCKS) {
+  const limit = market.end(session, now);
+  return market.instant(before) - 1000 <= limit ? before : market.chartTime(Math.floor(limit / 1000)) + 1;
 }
 
 export async function loadRange({ symbol, interval, session, now, before, after, wanted, ...rest }) {
+  const market = marketOf(symbol);
   const { timeframe } = INTERVALS.get(interval);
-  const end = Math.min(chartInstant(before) - 1000, sessionEnd(session, now));
-  const start = after === undefined ? newYorkInstant(HISTORY_START_DATE, 0) : chartInstant(after) + 1000;
-  const coveredUntil = rangeTop(session, now, before);
+  const end = Math.min(market.instant(before) - 1000, market.end(session, now));
+  const start = after === undefined ? market.instant(Date.parse(HISTORY_START_DATE + 'T00:00:00Z') / 1000) : market.instant(after) + 1000;
+  const coveredUntil = rangeTop(session, now, before, market);
   if (end < start) return { bars: [], pages: 0, reachedStart: true, coveredUntil };
   const maxPages = Math.min(MAX_RANGE_PAGES, Math.ceil(wanted / 100) + 2);
   const { bars, pages, reachedStart } = await fetchBars({ symbol, timeframe, start, end, wanted, maxPages, strict: false, ...rest });
@@ -219,10 +263,10 @@ export async function loadRange({ symbol, interval, session, now, before, after,
  * 1Min bars of several symbols in [start, end] (instants), oldest first by symbol, in chart time. Each page is one counted
  * request and waits for the limiter. Alpaca fills a page symbol after symbol, so the pages follow its token to the end.
  */
-async function fetchMinutes({ symbols, start, end, headers, fetch, timeoutMs, countRequest, beforePage }) {
-  const url = new URL('https://data.alpaca.markets/v2/stocks/bars');
+async function fetchMinutes({ symbols, start, end, headers, fetch, timeoutMs, countRequest, beforePage, market = STOCKS }) {
+  const url = new URL(market.url);
   url.search = new URLSearchParams({
-    symbols: symbols.join(','), timeframe: '1Min', feed: 'sip', adjustment: 'split', sort: 'asc', limit: String(PAGE_LIMIT),
+    symbols: symbols.join(','), timeframe: '1Min', ...market.params, sort: 'asc', limit: String(PAGE_LIMIT),
     start: new Date(start).toISOString(), end: new Date(end).toISOString(),
   });
   const out = new Map(symbols.map(symbol => [symbol, []]));
@@ -237,7 +281,7 @@ async function fetchMinutes({ symbols, start, end, headers, fetch, timeoutMs, co
       const held = out.get(symbol);
       if (!held || !Array.isArray(source)) throw new Error('Invalid chart history response');
       for (const { t, o: open, h: high, l: low, c: close, v: volume } of source) {
-        const time = exchangeChartTime(Date.parse(t) / 1000);
+        const time = market.chartTime(Date.parse(t) / 1000);
         if (!(time > (held.at(-1)?.time ?? -Infinity)) || ![open, high, low, close, volume].every(Number.isFinite) ||
           low <= 0 || volume < 0 || low > Math.min(open, close) || high < Math.max(open, close)) throw new Error('Invalid chart history');
         held.push({ time, open, high, low, close, volume });
@@ -421,12 +465,13 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
    */
   async function storedRange({ key, symbol, interval, session, at, before, after, wanted, count, priority, ticket, signal }) {
     const db = settings.store;
-    const top = rangeTop(session.date, at, before);
-    const sessionTop = rangeTop(session.date, at, LATEST_RANGE_TIME);
+    const market = marketOf(symbol);
+    const top = rangeTop(session.date, at, before, market);
+    const sessionTop = rangeTop(session.date, at, LATEST_RANGE_TIME, market);
     const floor = after === undefined ? HISTORY_FLOOR : after + 1;
-    const expectedNewest = exchangeChartTime(Math.floor(expectedNewestBar(interval, session.date) / 1000));
+    const expectedNewest = market.chartTime(Math.floor(market.expectedNewest(interval, session.date) / 1000));
     // End of the session's day in chart time. Until midnight ET the session top follows the clock (the SIP delay), so a
-    // stretch covered only to it would look incomplete to every later request.
+    // stretch covered only to it would look incomplete to every later request. A crypto day ends at midnight UTC.
     const dayEnd = Date.parse(addDays(session.date, 1) + 'T00:00:00Z') / 1000;
     const totals = { pages: 0, upstreamMs: 0, storeMs: 0, queueMs: 0, populatePages: 0, renewalPages: 0, derivedBars: 0 };
     const timed = (field, work) => { const t = performance.now(); try { return work(); } finally { totals[field] += performance.now() - t; } };
@@ -671,7 +716,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
     const count = countersFor(key);
     count.requests++;
     const at = now();
-    const session = closedSession(at, settings.availableAfterMinutes);
+    const session = marketOf(symbol).closed(at, settings.availableAfterMinutes);
     const cached = cache.get(key);
     if (cached?.session === session.date && (settled(cached) || at < cached.retryAt)) {
       count.hits++;
@@ -726,7 +771,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
     const count = countersFor(key);
     count.ranges++;
     const at = now();
-    const session = closedSession(at, settings.availableAfterMinutes);
+    const session = marketOf(symbol).closed(at, settings.availableAfterMinutes);
     if (stored) {
       count.storedOnly++;
       const startedAt = performance.now();
@@ -779,20 +824,23 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
   const live = new Map();
   const liveCounts = { requests: 0, loads: 0, refreshes: 0, pages: 0, failures: 0, dropped: 0, corrections: 0 };
   let liveTimer;
-  /** The session whose minutes are not final yet: today, until it closes for the stored history (closedSession). */
-  function liveSession(at) {
+  /**
+   * The session whose minutes are not final yet: today, until it closes for the stored history (closedSession). For a
+   * crypto pair, the UTC day after the closed one: today, or yesterday in the first minutes after midnight.
+   */
+  function liveSession(at, market = STOCKS) {
+    if (market === CRYPTO) return addDays(closedCryptoDay(at).date, 1);
     const today = newYork(at).date;
     const close = usRegularClose(today);
     if (!close || at >= availableAt(today, settings.availableAfterMinutes)) return undefined;
     return today;
   }
-  const liveEnd = at => at - SIP_DELAY_MS;
-  async function fetchLive(symbols, start, end) {
+  async function fetchLive(symbols, start, end, market) {
     const results = new Map();
     for (let index = 0; index < symbols.length; index += LIVE_SYMBOLS_PER_REQUEST) {
       const group = symbols.slice(index, index + LIVE_SYMBOLS_PER_REQUEST);
       // No place among the history loads: those may be waiting for the minute's budget, and the session goes first.
-      const bars = await fetchMinutes({ symbols: group, start, end, headers, fetch, timeoutMs: settings.requestTimeoutMs,
+      const bars = await fetchMinutes({ symbols: group, start, end, market, headers, fetch, timeoutMs: settings.requestTimeoutMs,
         countRequest: () => { liveCounts.pages++; countersFor('live').upstreamCalls++; },
         beforePage: () => alpaca.page(PRIORITY.live) });
       for (const [symbol, list] of bars) results.set(symbol, list);
@@ -806,64 +854,75 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
       entry.minutes.set(bar.time, bar);
     }
   }
-  /** Refreshes every symbol still asked for and drops the rest. Runs once a minute while any symbol is held. */
+  /**
+   * Refreshes every symbol still asked for and drops the rest, one market after the other: the stocks while their session
+   * runs, the crypto pairs every day. Runs once a minute while any symbol is held.
+   */
   async function refreshLive() {
     const at = now();
-    const session = liveSession(at);
     for (const [symbol, entry] of live) {
-      if (entry.session !== session || at - entry.requestedAt > settings.liveIdleMs) { live.delete(symbol); liveCounts.dropped++; }
+      if (entry.session !== liveSession(at, marketOf(symbol)) || at - entry.requestedAt > settings.liveIdleMs) { live.delete(symbol); liveCounts.dropped++; }
     }
-    const symbols = [...live].filter(([, entry]) => entry.loaded).map(([symbol]) => symbol);
     if (!live.size && liveTimer) { clearInterval(liveTimer); liveTimer = undefined; }
-    if (!session || !symbols.length) return;
-    const end = liveEnd(at);
-    const start = Math.max(newYorkInstant(session, 240), Math.min(...symbols.map(symbol => live.get(symbol).through)) - settings.liveOverlapMinutes * MINUTE);
-    if (end <= start) return;
-    liveCounts.refreshes++;
-    try {
-      const results = await fetchLive(symbols, start, end);
-      for (const symbol of symbols) {
-        const entry = live.get(symbol);
-        if (!entry || entry.session !== session) continue;
-        merge(entry, results.get(symbol) ?? []);
-        entry.through = end;
+    for (const market of [STOCKS, CRYPTO]) {
+      const session = liveSession(at, market);
+      const symbols = [...live].filter(([symbol, entry]) => entry.loaded && marketOf(symbol) === market).map(([symbol]) => symbol);
+      if (!session || !symbols.length) continue;
+      const end = market.liveEnd(at, session);
+      const start = Math.max(market.liveStart(session), Math.min(...symbols.map(symbol => live.get(symbol).through)) - settings.liveOverlapMinutes * MINUTE);
+      if (end <= start) continue;
+      liveCounts.refreshes++;
+      try {
+        const results = await fetchLive(symbols, start, end, market);
+        for (const symbol of symbols) {
+          const entry = live.get(symbol);
+          if (!entry || entry.session !== session) continue;
+          merge(entry, results.get(symbol) ?? []);
+          entry.through = end;
+        }
+      } catch (error) {
+        liveCounts.failures++;
+        log(`Chart history live refresh: ${error.message}`);
       }
-    } catch (error) {
-      liveCounts.failures++;
-      log(`Chart history live refresh: ${error.message}`);
     }
   }
   /**
-   * The session in progress for some symbols: { session, symbols: { [symbol]: { bars, provisional, through } } }, with
-   * the bars newer than `after` (chart time). A symbol asked for the first time loads its session so far, together with
-   * the others in the same call; it is then refreshed every minute until no chart asks for it.
+   * The session in progress for some symbols: { session, symbols: { [symbol]: { session, bars, provisional, through } } },
+   * with the bars newer than `after` (chart time). Each symbol carries its own session (a crypto pair's UTC day); the
+   * top `session` is the stocks' one, null outside it. A symbol asked for the first time loads its session so far,
+   * together with the others of its market in the same call; it is then refreshed every minute until no chart asks for it.
    */
   async function liveGet(symbols, after) {
     for (const symbol of symbols) if (!isHistorySymbol(symbol)) throw new Error('Unsupported symbol');
     liveCounts.requests++;
     const at = now();
-    const session = liveSession(at);
-    if (!session) return { session: null, symbols: {} };
-    const missing = [];
+    const sessions = new Map(symbols.map(symbol => [symbol, liveSession(at, marketOf(symbol))]));
+    const missing = new Map(); // By market.
     for (const symbol of symbols) {
+      const session = sessions.get(symbol);
+      if (!session) continue;
+      const market = marketOf(symbol);
       let entry = live.get(symbol);
       if (entry?.session !== session) {
-        entry = { session, minutes: new Map(), through: newYorkInstant(session, 240), requestedAt: at, loaded: false, loading: undefined };
+        entry = { session, minutes: new Map(), through: market.liveStart(session), requestedAt: at, loaded: false, loading: undefined };
         live.set(symbol, entry);
       }
       entry.requestedAt = at;
-      if (!entry.loaded && !entry.loading) missing.push(symbol);
+      if (!entry.loaded && !entry.loading) missing.set(market, [...missing.get(market) ?? [], symbol]);
     }
     // Past the memory limit, the symbols asked for least recently go.
     for (const [symbol, entry] of [...live].sort((a, b) => a[1].requestedAt - b[1].requestedAt)) {
       if (live.size <= settings.maxLiveSymbols) break;
       if (!symbols.includes(symbol) && !entry.loading) { live.delete(symbol); liveCounts.dropped++; }
     }
-    const end = liveEnd(at);
-    if (missing.length && end > newYorkInstant(session, 240)) {
-      const loading = fetchLive(missing, newYorkInstant(session, 240), end).then(results => {
+    for (const [market, list] of missing) {
+      const session = sessions.get(list[0]);
+      const start = market.liveStart(session);
+      const end = market.liveEnd(at, session);
+      if (end <= start) { for (const symbol of list) live.get(symbol).loaded = true; continue; }
+      const loading = fetchLive(list, start, end, market).then(results => {
         liveCounts.loads++;
-        for (const symbol of missing) {
+        for (const symbol of list) {
           const entry = live.get(symbol);
           if (!entry || entry.session !== session) continue;
           merge(entry, results.get(symbol) ?? []);
@@ -871,28 +930,30 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
           entry.loaded = true;
         }
       }, error => { liveCounts.failures++; log(`Chart history live load: ${error.message}`); }).finally(() => {
-        for (const symbol of missing) { const entry = live.get(symbol); if (entry?.loading === loading) entry.loading = undefined; }
+        for (const symbol of list) { const entry = live.get(symbol); if (entry?.loading === loading) entry.loading = undefined; }
       });
-      for (const symbol of missing) live.get(symbol).loading = loading;
-    } else for (const symbol of missing) live.get(symbol).loaded = true;
+      for (const symbol of list) live.get(symbol).loading = loading;
+    }
     await Promise.all(symbols.map(symbol => live.get(symbol)?.loading));
-    if (!liveTimer && settings.liveIntervalMs > 0) {
+    if (live.size && !liveTimer && settings.liveIntervalMs > 0) {
       liveTimer = setInterval(() => { void refreshLive(); }, settings.liveIntervalMs);
       liveTimer.unref?.();
     }
-    const day = Date.parse(session + 'T00:00:00Z') / 1000;
     const out = {};
     for (const symbol of symbols) {
       const entry = live.get(symbol);
-      if (!entry?.loaded) continue; // Its first load failed: the chart keeps the stored history and asks again.
+      // Its first load failed, or its market is closed: the chart keeps the stored history and asks again.
+      if (!entry?.loaded || entry.session !== sessions.get(symbol)) continue;
+      const market = marketOf(symbol);
       const all = [...entry.minutes.values()].sort((a, b) => a.time - b.time);
-      out[symbol] = { bars: after === undefined ? all : all.filter(bar => bar.time > after), provisional: provisionalDaily(all, day) ?? null,
-        through: exchangeChartTime(Math.floor(entry.through / 1000)) };
+      out[symbol] = { session: entry.session, bars: after === undefined ? all : all.filter(bar => bar.time > after),
+        provisional: provisionalDaily(all, utcMidnight(entry.session) / 1000, market.daily) ?? null,
+        through: market.chartTime(Math.floor(entry.through / 1000)) };
     }
-    return { session, symbols: out };
+    return { session: liveSession(at) ?? null, symbols: out };
   }
   const liveStats = () => ({ ...liveCounts, symbols: live.size, minutes: [...live.values()].reduce((sum, entry) => sum + entry.minutes.size, 0),
-    session: liveSession(now()) ?? null });
+    session: liveSession(now()) ?? null, cryptoSession: liveSession(now(), CRYPTO) });
 
   function stats() {
     const at = now();

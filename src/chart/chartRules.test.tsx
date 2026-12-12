@@ -14,11 +14,11 @@ import { indicatorWarmup } from './chartView.ts';
 import type { ChartViews, SavedChartView } from './chartView.ts';
 import { timeframeStart } from './demoBars.ts';
 import type { Bar } from './demoBars.ts';
-import { configureHistoryCache, historyPilot, historyTimeframesFor } from './historyPilot.ts';
+import { configureHistoryCache, historyPilot, historySymbolFor, historyTimeframesFor } from './historyPilot.ts';
 import { configureLiveSessions, refreshLiveSessions } from './liveSession.ts';
 import { isIntraday, timeframeCount } from './timeframes.ts';
 import { chartService, et, settle, shownBars } from '../../test/chartFlow.mjs';
-import { SESSIONS } from '../../test/alpacaMarket.mjs';
+import { CRYPTO_START, SESSIONS } from '../../test/alpacaMarket.mjs';
 import { noticeResponse } from '../../server/historyRoute.mjs';
 import { chartNoticeStats, type ChartNotice } from './historyNotices.ts';
 
@@ -84,9 +84,13 @@ const notice = () => [...document.querySelectorAll('.chart-history-status [role=
 
 // --- The reference: the stand-in's minutes and days, grouped here by the rules, apart from the app's code. ---
 
+/** The stand-in's symbol of a ticker (BTCUSD → BTC/USD). A crypto pair follows the UTC day, with no SIP delay. */
+const symbolOf = (ticker: string) => historySymbolFor(ticker) ?? ticker;
+const isCrypto = (ticker: string) => symbolOf(ticker).includes('/');
+const utcToday = (service: Service) => new Date(service.clock.t).toISOString().slice(0, 10);
 /** Minute bars of a symbol up to the service clock (less the SIP delay), sessions `fromDay` to `toDay`. */
 const minutes = (service: Service, symbol: string, fromDay: string, toDay: string) =>
-  service.alpaca.chartBars(symbol, '1Min', fromDay, toDay, service.clock.t - SIP_DELAY) as Bar[];
+  service.alpaca.chartBars(symbolOf(symbol), '1Min', fromDay, toDay, service.clock.t - (isCrypto(symbol) ? 0 : SIP_DELAY)) as Bar[];
 
 function combine(bars: Bar[]): Bar {
   return { time: bars[0].time, open: bars[0].open, close: bars.at(-1)!.close, high: Math.max(...bars.map(bar => bar.high)),
@@ -106,6 +110,8 @@ function groupBy(bars: Bar[], start: (bar: Bar) => number | undefined) {
  */
 function intradayReference(service: Service, symbol: string, timeframe: Timeframe, extended: boolean, fromDay: string) {
   const size = timeframeCount(timeframe) * (timeframe.endsWith('h') ? 60 : 1);
+  // A crypto pair: buckets of the UTC clock from midnight, every day.
+  if (isCrypto(symbol)) return groupBy(minutes(service, symbol, fromDay, utcToday(service)), bar => Math.floor(bar.time / (size * 60)) * size * 60);
   const today = dayOf(Date.parse(new Date(service.clock.t).toLocaleString('sv-SE', { timeZone: 'America/New_York' }).slice(0, 10) + 'T00:00:00Z') / 1000);
   return groupBy(minutes(service, symbol, fromDay, today), bar => {
     const day = Math.floor(bar.time / 86400) * 86400;
@@ -118,6 +124,13 @@ function intradayReference(service: Service, symbol: string, timeframe: Timefram
 }
 /** Daily bars: the official ones of the closed sessions and the provisional one of the session in progress. */
 function dailyReference(service: Service, symbol: string) {
+  if (isCrypto(symbol)) {
+    // The days over by now, and today so far from its minutes: prices and volume of every minute of the UTC day.
+    const today = utcToday(service);
+    const days = service.alpaca.chartBars(symbolOf(symbol), '1Day', CRYPTO_START, today, service.clock.t) as Bar[];
+    const session = minutes(service, symbol, today, today);
+    return session.length ? [...days, { ...combine(session), time: Date.parse(today + 'T00:00:00Z') / 1000 }] : days;
+  }
   const today = new Date(service.clock.t - 5 * 3600_000).toISOString().slice(0, 10);
   const official = service.alpaca.chartBars(symbol, '1Day', '2016-01-01', today, service.clock.t) as Bar[];
   const session = minutes(service, symbol, today, today);
@@ -131,7 +144,7 @@ function dailyReference(service: Service, symbol: string) {
 function reference(service: Service, symbol: string, timeframe: Timeframe, extended = false, fromDay = '2026-09-01') {
   if (isIntraday(timeframe)) return intradayReference(service, symbol, timeframe, extended, fromDay);
   const days = dailyReference(service, symbol);
-  return timeframe === '1D' ? new Map(days.map(bar => [bar.time, bar])) : groupBy(days, bar => timeframeStart(bar.time, timeframe as never));
+  return timeframe === '1D' ? new Map(days.map(bar => [bar.time, bar])) : groupBy(days, bar => timeframeStart(bar.time, timeframe as never, isCrypto(symbol)));
 }
 
 const close = (a: number | undefined, b: number) => a !== undefined && Math.abs(a - b) < 1e-6 * Math.max(1, Math.abs(b));
@@ -174,12 +187,13 @@ describe('the 20 timeframes of the Eagle', () => {
     assert.equal(TIMEFRAMES.length, 20);
   });
 
-  for (const { id: timeframe } of TIMEFRAMES) {
-    it(`${timeframe}: loads, groups and draws the bars, keeps the view as older bars arrive and restores it`, async () => {
-      const service = chartService();
-      const { control, view } = await open(service, 'ZTS', timeframe);
+  // A stock on a Tuesday session, and a crypto pair on a Sunday: its UTC days, weekends included.
+  for (const ticker of ['ZTS', 'BTCUSD']) for (const { id: timeframe } of TIMEFRAMES) {
+    it(`${ticker === 'ZTS' ? '' : ticker + ' '}${timeframe}: loads, groups and draws the bars, keeps the view as older bars arrive and restores it`, async () => {
+      const service = chartService(ticker === 'ZTS' ? {} : { at: Date.parse('2026-12-13T15:00:00Z') });
+      const { control, view } = await open(service, ticker, timeframe);
       const chart = control.chart!;
-      const expected = reference(service, 'ZTS', timeframe);
+      const expected = reference(service, ticker, timeframe);
       const first = shownBars(chart);
       assertShowsReference(first, expected, `${timeframe} open`);
       // The newest bar is the session in progress: the forming bar or the provisional daily bar inside its period.
@@ -197,7 +211,7 @@ describe('the 20 timeframes of the Eagle', () => {
       assert.ok(followed, `${timeframe}: the view is saved`);
       await view.unmount();
       configureHistoryCache({ reset: true });
-      const again = await open(service, 'ZTS', timeframe, { views: control.views });
+      const again = await open(service, ticker, timeframe, { views: control.views });
       const restored = again.control.chart!;
       assert.equal(followed.follow, true, `${timeframe}: a zoom at the newest bar follows it`);
       {
@@ -213,7 +227,8 @@ describe('the 20 timeframes of the Eagle', () => {
       let release = () => {};
       service.state.hold = new Promise<void>(resolve => { release = resolve; });
       const asked = service.requests.length;
-      for (let step = 0; step < 40 && (step < 2 || service.requests.length === asked && !/History starts/.test(notice())); step++) {
+      // A crypto pair shows every bar of its first block (no session to leave out): more steps reach its end.
+      for (let step = 0; step < 80 && (step < 2 || service.requests.length === asked && !/History starts/.test(notice())); step++) {
         await wheel(restored, { deltaY: -restored.timeScale.width * 0.3, shiftKey: true });
         await act(async () => { await new Promise(resolve => setTimeout(resolve, 5)); });
       }
@@ -248,7 +263,7 @@ describe('the 20 timeframes of the Eagle', () => {
       await again.view.unmount();
       // A new page (F5): the present, with the configured space and the saved zoom, and the manual scale back.
       configureHistoryCache({ reset: true });
-      const third = await open(service, 'ZTS', timeframe, { views: again.control.views });
+      const third = await open(service, ticker, timeframe, { views: again.control.views });
       const placed = third.control.chart!;
       const ts = placed.timeScale;
       assert.equal(shownBars(placed).at(-1)!.time, [...expected.keys()].at(-1), `${timeframe}: F5 goes to the newest bar`);
@@ -308,8 +323,8 @@ describe('switching the ticker and the timeframe', () => {
     // A zoom of 150 bar slots and a space of 20 bars chosen by hand: both stay on every switch in the tab.
     await placeAt(chart, 20, 150);
     await gestureSaved();
-    // Tickers with other price levels, movement and volume; BRK-A is read under its Alpaca symbol BRK.A.
-    for (const [ticker, history] of [['AAPL', 'AAPL'], ['BRK-A', 'BRK.A'], ['CMCSA', 'CMCSA'], ['ZTS', 'ZTS']]) {
+    // Tickers with other price levels, movement and volume; BF-B is read under its Alpaca symbol BF.B.
+    for (const [ticker, history] of [['AAPL', 'AAPL'], ['BF-B', 'BF.B'], ['CMCSA', 'CMCSA'], ['ZTS', 'ZTS']]) {
       service.state.headDelayMs = 80;
       symbol = ticker;
       await act(async () => control.setSymbol(ticker));
@@ -337,10 +352,10 @@ describe('switching the ticker and the timeframe', () => {
       assert.notDeepEqual(axis(chart), framed, `${ticker}: a drag works once the bars are on screen`);
     }
     for (const set of sets.filter(item => item.bars.length)) {
-      const history = set.symbol === 'BRK-A' ? 'BRK.A' : set.symbol;
+      const history = set.symbol === 'BF-B' ? 'BF.B' : set.symbol;
       assert.ok(matches(set.bars, reference(service, history, '1W')), `bars given to the chart under ${set.symbol} are ${set.symbol}'s`);
     }
-    assert.ok(service.requests.some(params => params.get('symbol') === 'BRK.A') && !service.requests.some(params => params.get('symbol') === 'BRK-A'));
+    assert.ok(service.requests.some(params => params.get('symbol') === 'BF.B') && !service.requests.some(params => params.get('symbol') === 'BF-B'));
     service.close();
   });
 
@@ -440,22 +455,23 @@ async function scrollBack(chart: Chart, service: Service, time: number) {
 }
 
 describe('switching out of an older stretch: the 300-bar rule', () => {
-  for (const nth of [299, 300, 301]) {
-    it(`another ticker on 1D, the date on the ${ordinal(nth)} bar of the destination: ${nth > 300 ? 'the 300th' : 'the same date'} against the axis`, async () => {
+  // Also between two crypto pairs, whose days include the weekends.
+  for (const [source, destination, nth] of [['ZTS', 'AAPL', 299], ['ZTS', 'AAPL', 300], ['ZTS', 'AAPL', 301], ['ETHUSD', 'BTCUSD', 301]] as const) {
+    it(`${source === 'ZTS' ? '' : `${source} to ${destination}: `}another ticker on 1D, the date on the ${ordinal(nth)} bar of the destination: ${nth > 300 ? 'the 300th' : 'the same date'} against the axis`, async () => {
       const service = chartService();
-      const { control } = await open(service, 'ZTS', '1D');
+      const { control } = await open(service, source, '1D');
       const chart = control.chart!;
-      const days = [...reference(service, 'AAPL', '1D').keys()];
+      const days = [...reference(service, destination, '1D').keys()];
       const date = days[days.length - nth];
       await scrollBack(chart, service, date);
       await placeRight(chart, date, 120);
       if (nth === 299) await axisDrag(chart, 60);
-      await act(async () => control.setSymbol('AAPL'));
+      await act(async () => control.setSymbol(destination));
       await settle(service);
       const right = rightIndex(chart);
       assert.equal(chart.times[right], days[days.length - Math.min(nth, 300)], 'the bar against the axis');
       if (nth === 299) {
-        // A manual scale stays manual, framed on the prices of AAPL on screen once its bars are in.
+        // A manual scale stays manual, framed on the prices of the destination on screen once its bars are in.
         assert.equal(chart.panes[0].scale.autoScale, false);
         const [low, high] = axis(chart);
         const [visibleLow, visibleHigh] = visibleLowHigh(chart);
@@ -465,7 +481,7 @@ describe('switching out of an older stretch: the 300-bar rule', () => {
       assert.ok(near(slotsOf(chart), 120, 1e-6), 'the zoom on screen');
       const left = Math.floor(chart.timeScale.xToIndex(0));
       assert.ok(left >= warmupOf('1D'), `the visible bars and the warm-up of the indicators are loaded (${left} before the plot)`);
-      assertShowsReference(shownBars(chart), reference(service, 'AAPL', '1D'), `AAPL ${nth}`);
+      assertShowsReference(shownBars(chart), reference(service, destination, '1D'), `${destination} ${nth}`);
       if (nth === 301) {
         // Back to the present from the 300th: the bars up to the newest one are already held, nothing is asked again.
         const first = chart.times[0];
@@ -486,15 +502,15 @@ describe('switching out of an older stretch: the 300-bar rule', () => {
     });
   }
 
-  for (const nth of [299, 300, 301]) {
-    it(`1D to 1W, the date in the ${ordinal(nth)} week: the limit counts the weekly bars shown, not the daily bars behind them`, async () => {
+  for (const [ticker, nth] of [['ZTS', 299], ['ZTS', 300], ['ZTS', 301], ['BTCUSD', 301]] as const) {
+    it(`${ticker === 'ZTS' ? '' : ticker + ' '}1D to 1W, the date in the ${ordinal(nth)} week: the limit counts the weekly bars shown, not the daily bars behind them`, async () => {
       const service = chartService();
-      const { control } = await open(service, 'ZTS', '1D');
+      const { control } = await open(service, ticker, '1D');
       const chart = control.chart!;
-      const weeks = [...reference(service, 'ZTS', '1W').keys()];
+      const weeks = [...reference(service, ticker, '1W').keys()];
       const week = weeks[weeks.length - nth];
       // The last session of that week on 1D.
-      const date = [...reference(service, 'ZTS', '1D').keys()].filter(time => timeframeStart(time, '1W' as never) === week).at(-1)!;
+      const date = [...reference(service, ticker, '1D').keys()].filter(time => timeframeStart(time, '1W' as never, isCrypto(ticker)) === week).at(-1)!;
       await scrollBack(chart, service, date);
       await placeRight(chart, date, 120);
       await act(async () => control.setTimeframe('1W'));
@@ -504,10 +520,55 @@ describe('switching out of an older stretch: the 300-bar rule', () => {
       assert.ok(againstAxis(chart, right));
       assert.ok(near(slotsOf(chart), 120, 1e-6));
       assert.ok(Math.floor(chart.timeScale.xToIndex(0)) >= warmupOf('1W'), 'the visible weeks and the warm-up are loaded');
-      assertShowsReference(shownBars(chart), reference(service, 'ZTS', '1W'), `1W ${nth}`);
+      assertShowsReference(shownBars(chart), reference(service, ticker, '1W'), `1W ${nth}`);
       service.close();
     });
   }
+
+  // A crypto pair counts calendar days on the UTC clock: the end of the bar against the axis comes from that calendar,
+  // then lands on the destination's bar that holds it, under the same limit of the 300th newest bar.
+  const utcDay = (time: number) => new Date(time * 1000).getUTCDay();
+  const utcIso = (time: number) => new Date(time * 1000).toISOString().slice(0, 16);
+  for (const [from, nth, weekday, to, expected, label] of [
+    ['2D', 2, 5, '4h', 86_400 + 20 * 3600, 'a Friday and Saturday bar lands on the 4h bar of Saturday 20:00 UTC, which ends at midnight on Sunday'],
+    ['3D', 2, 6, '1D', 2 * 86_400, 'a Saturday to Monday bar, across the weekend, lands on Monday'],
+    ['3D', 2, 6, '4h', 2 * 86_400 + 20 * 3600, 'a Saturday to Monday bar lands on the 4h bar of Monday 20:00 UTC'],
+  ] as const) {
+    it(`BTCUSD ${from} to ${to}: ${label}`, async () => {
+      const service = chartService();
+      const { control } = await open(service, 'BTCUSD', from);
+      const chart = control.chart!;
+      const start = [...reference(service, 'BTCUSD', from).keys()].filter(time => utcDay(time) === weekday).at(-nth)!;
+      await placeRight(chart, start, 60);
+      assert.ok(!chart.timeScale.lastCenterVisible(), 'an older stretch');
+      await act(async () => control.setTimeframe(to));
+      await settle(service);
+      const right = rightIndex(chart);
+      assert.equal(utcIso(chart.times[right]), utcIso(start + expected), 'the bar against the axis');
+      assert.ok(againstAxis(chart, right), 'its right edge on the price axis');
+      assert.ok(near(slotsOf(chart), 60, 1e-6), 'the zoom on screen');
+      assertShowsReference(shownBars(chart), reference(service, 'BTCUSD', to), `${to} after ${from}`);
+      service.close();
+    });
+  }
+
+  it('ZTS to BTCUSD on 4h: the end of the ZTS bar, on the New York clock, lands on the BTCUSD bar that holds the same instant in UTC', async () => {
+    const service = chartService();
+    const { control } = await open(service, 'ZTS', '4h');
+    const chart = control.chart!;
+    // The bar of 9:30 to 13:30 ET a week back, in December (UTC−5): it ends at 18:30 UTC, inside the 16:00 UTC bar.
+    const bar = [...reference(service, 'ZTS', '4h').keys()].filter(time => new Date(time * 1000).getUTCHours() === 9).at(-6)!;
+    const date = new Date(bar * 1000).toISOString().slice(0, 10);
+    assert.equal(date.slice(5, 7), '12');
+    await placeRight(chart, bar, 60);
+    await act(async () => control.setSymbol('BTCUSD'));
+    await settle(service);
+    const right = rightIndex(chart);
+    assert.equal(utcIso(chart.times[right]), `${date}T16:00`, 'the 16:00 UTC bar against the axis');
+    assert.ok(againstAxis(chart, right));
+    assertShowsReference(shownBars(chart), reference(service, 'BTCUSD', '4h'), 'BTCUSD 4h');
+    service.close();
+  });
 
   it('short history out of an older stretch: 26 weekly bars that fit the zoom show whole, ending at the configured margin', async () => {
     const service = chartService({ market: { listed: { ZYME: '2026-06-15' } } });
@@ -1084,6 +1145,70 @@ describe('relative strength through the flow', () => {
     for (const [value, i] of valid) assert.ok(close(value / base, ratio(i) / ratio(j)), `RS at ${new Date(bars[i].time * 1000).toISOString()}`);
     service.close();
   });
+
+  it('RS line of BTCUSD on 1h against SPY: compared by instant with the SPY bar closed by then, paused outside its Regular session and back with the next one', async () => {
+    const rs = { ...DEFAULT_CHART.indicators[0], id: 'rs', kind: 'rsline' as const, rs: (await import('./studySettings.ts')).defaultRs() };
+    const at = (text: string) => Date.parse(text + 'Z');
+    const iso = (time: number) => new Date(time * 1000).toISOString().slice(0, 16);
+    const rsValues = (chart: Chart) => chart.panes.find(pane => pane !== chart.panes[0] && pane.series.length === 3)!.series[0].data
+      .map(item => (item as { value: number }).value);
+    /**
+     * SPY's close each 1h bar is compared with, from the stand-in's Regular 30m bars: the newest one that has ended by the
+     * end of the bar, in the same session (9:30 to 16:00 ET, or 13:00 on 27 November; UTC−5 from November on). Undefined
+     * outside the session: nights, weekends, Thanksgiving (no SPY bars) and after the early close.
+     */
+    function expected(service: Service, bars: ReturnType<typeof shownBars>) {
+      const spy = reference(service, 'SPY', '30m');
+      return bars.map(bar => {
+        assert.ok(iso(bar.time) >= '2026-11-02', 'on New York winter time');
+        const end = bar.time + 3600 - 5 * 3600;
+        const day = Math.floor(end / 86_400) * 86_400;
+        const closes = iso(day).startsWith('2026-11-27') ? 780 : 960;
+        if ([0, 6].includes(new Date(day * 1000).getUTCDay()) || end <= day + 570 * 60 || end > day + closes * 60) return undefined;
+        const key = [...spy.keys()].filter(time => time >= day + 570 * 60 && time + 1800 <= end).at(-1);
+        return key === undefined ? undefined : spy.get(key)!.close;
+      });
+    }
+    function assertCompared(service: Service, chart: Chart, label: string) {
+      const bars = shownBars(chart);
+      const values = rsValues(chart);
+      assert.equal(values.length, bars.length);
+      const spy = expected(service, bars);
+      bars.forEach((bar, i) => assert.equal(Number.isFinite(values[i]), spy[i] !== undefined, `${label}: a value at ${iso(bar.time)} only in SPY's session`));
+      const valid = values.flatMap((value, i) => Number.isFinite(value) ? [i] : []);
+      assert.ok(valid.length >= 6, `${label}: values in the sessions`);
+      const ratio = (i: number) => bars[i].close! / spy[i]!;
+      for (const i of valid) assert.ok(close(values[i] / values[valid[0]], ratio(i) / ratio(valid[0])), `${label}: RS at ${iso(bars[i].time)}`);
+      return { bars, values };
+    }
+
+    // Saturday 15:00 UTC: Friday's session took SPY's prices; the weekend has none, and the pair goes on trading.
+    const service = chartService({ at: at('2026-12-12T15:00:00') });
+    const { control, view } = await open(service, 'BTCUSD', '1h', { indicators: [rs] });
+    const saturday = assertCompared(service, control.chart!, 'Saturday');
+    const friday = saturday.bars.flatMap((bar, i) => iso(bar.time).startsWith('2026-12-11') ? [[iso(bar.time).slice(11), Number.isFinite(saturday.values[i])] as const] : []);
+    assert.deepEqual(friday.filter(([, valid]) => valid).map(([hour]) => hour),
+      ['14:00', '15:00', '16:00', '17:00', '18:00', '19:00', '20:00'], 'Friday: the bars ending 10:00 to 16:00 ET');
+    assert.ok(saturday.bars.some(bar => iso(bar.time) === '2026-12-12T14:00'), 'Saturday bars on the chart');
+    const count = control.chart!.times.length;
+    await advance(service, 60);
+    assert.equal(control.chart!.times.length, count + 1, 'a new bar of the pair on Saturday');
+    assert.ok(!Number.isFinite(rsValues(control.chart!).at(-1)!), 'with no RS value');
+    assertCompared(service, control.chart!, 'Saturday, an hour later');
+    await view.unmount();
+
+    // Monday 16:30 UTC (11:30 ET): Sunday stays a gap and the line comes back with Monday's session, SPY's bar in progress
+    // included (its minutes come 16 minutes late).
+    service.clock.t = at('2026-12-14T16:30:00');
+    configureHistoryCache({ reset: true });
+    configureLiveSessions({ reset: true });
+    const monday = await open(service, 'BTCUSD', '1h', { indicators: [rs] });
+    const back = assertCompared(service, monday.control.chart!, 'Monday');
+    const hours = (date: string) => back.bars.flatMap((bar, i) => iso(bar.time).startsWith(date) && Number.isFinite(back.values[i]) ? [iso(bar.time).slice(11)] : []);
+    assert.deepEqual(hours('2026-12-13'), [], 'no value on Sunday');
+    assert.deepEqual(hours('2026-12-14'), ['14:00', '15:00', '16:00'], 'Monday from the bar ending 10:00 ET, the current one included');
+    service.close();
+  });
 });
 
 // --- Notices: what the panel says, and what it records on the service's SQLite. ---
@@ -1144,10 +1269,10 @@ describe('history notices through the flow', () => {
     const service = chartService({ market: { listed: { ZYME: '2026-06-01' } } });
     const posted = withNotices(service);
     service.alpaca.state.failWith = 403;
-    const { control } = await open(service, 'BRK-A', '1h');
+    const { control } = await open(service, 'BF-B', '1h');
     assert.equal(notice(), 'Could not load historical bars');
     assert.deepEqual(posted.map(item => [item.kind, item.ticker, item.symbol, item.timeframe, item.base, item.range, item.reason]),
-      [['failure', 'BRK-A', 'BRK.A', '1h', '30m', 'head', 'alpaca-http-403']]);
+      [['failure', 'BF-B', 'BF.B', '1h', '30m', 'head', 'alpaca-http-403']]);
     service.alpaca.state.failWith = undefined;
     service.clock.t += 5 * 60_000;
     await act(async () => (document.querySelector('.chart-history-status button') as HTMLButtonElement).click());
@@ -1195,6 +1320,76 @@ describe('history notices through the flow', () => {
     assert.ok(shown.length > 0);
     assert.ok(matches(shown, reference(service, 'ZD', '1D')), 'ZD bars under ZD');
     assert.deepEqual(posted, []);
+    service.close();
+  });
+});
+
+// --- Crypto pairs (11/12/2026): the UTC day, weekends included, one continuous session. ---
+describe('crypto pairs through the flow', () => {
+  const weekday = (time: number) => new Date(time * 1000).getUTCDay();
+  const at = (text: string) => Date.parse(text + 'Z');
+  for (const ticker of ['BTCUSD', 'AAVEUSD']) {
+    it(`${ticker} in 1m, 4h, 1D and 1W: Saturday and Sunday bars, 4h from midnight UTC, no Regular or Extended`, async () => {
+      // Sunday 00:30 UTC: Saturday is stored history, Sunday the session in progress.
+      const service = chartService({ at: at('2026-12-13T00:30:00') });
+      for (const timeframe of ['1m', '4h', '1D', '1W'] as Timeframe[]) {
+        configureHistoryCache({ reset: true });
+        // An Extended session saved in the settings does not apply: the pair has one 24h session.
+        const { control, view } = await open(service, ticker, timeframe, { session: 'Extended' });
+        const bars = shownBars(control.chart!);
+        assertShowsReference(bars, reference(service, ticker, timeframe), `${ticker} ${timeframe}`);
+        assert.equal(bars.at(-1)!.time, [...reference(service, ticker, timeframe).keys()].at(-1), `${timeframe}: the newest bar is the current one`);
+        if (timeframe === '1W') {
+          assert.ok(bars.every(bar => weekday(bar.time) === 1), '1W: weeks start on Monday');
+          const days = service.alpaca.chartBars(symbolOf(ticker), '1Day', '2026-12-07', '2026-12-12', service.clock.t) as Bar[];
+          assert.equal(days.length, 6, 'Monday to Saturday are over');
+          assert.ok(bars.at(-1)!.volume! > days.reduce((sum, day) => sum + day.volume, 0), '1W: the week counts Saturday and Sunday too');
+        } else {
+          const days = new Set(bars.map(bar => weekday(bar.time)));
+          assert.ok(days.has(6) && days.has(0), `${timeframe}: bars on Saturday and Sunday`);
+        }
+        if (timeframe === '4h') assert.ok(bars.every(bar => bar.time % 14_400 === 0), '4h: buckets of the UTC clock from midnight');
+        if (timeframe === '1m') {
+          assert.match(document.querySelector('.chart-panel-source')!.textContent!, /Alpaca Crypto · 24h UTC/);
+          assert.ok([...document.querySelectorAll('.chart-overlay span')].some(item => item.textContent === ticker), 'the pair under its ticker, with no slash');
+          await click(byLabel('Open chart settings'));
+          const settings = byLabel('Chart settings');
+          assert.equal([...settings.querySelectorAll('[aria-label="Extended hours"]')].length, 0, 'no Regular or Extended choice');
+          assert.doesNotMatch(settings.textContent!, /Pre\/post market/);
+        }
+        await view.unmount();
+      }
+      service.close();
+    });
+  }
+
+  it('BTCUSD: the bars in progress go on over the weekend and across midnight UTC, with no gap and nothing counted twice', async () => {
+    // Saturday 23:55 UTC: Friday is stored, Saturday the session in progress.
+    const service = chartService({ at: at('2026-12-12T23:55:00') });
+    const { control } = await open(service, 'BTCUSD', '1m');
+    const chart = control.chart!;
+    // Through midnight and past the five minutes Saturday takes to become stored history: a new bar every minute.
+    for (let step = 1; step <= 12; step++) {
+      const count = chart.times.length;
+      await advance(service, 1);
+      assert.equal(chart.times.length, count + 1, `${new Date(service.clock.t).toISOString()}: one new minute`);
+    }
+    assert.equal(newestTime(chart), at('2026-12-13T00:07:00') / 1000);
+    assertShowsReference(shownBars(chart), reference(service, 'BTCUSD', '1m', false, '2026-12-01'), '1m across midnight');
+    // The same page on 1D: the stored Friday, Saturday as it ended and Sunday so far, each day once.
+    await act(async () => control.setTimeframe('1D'));
+    await settle(service);
+    const days = shownBars(control.chart!);
+    assert.deepEqual(days.slice(-3).map(bar => dayOf(bar.time)), ['2026-12-11', '2026-12-12', '2026-12-13']);
+    assertShowsReference(days, reference(service, 'BTCUSD', '1D'), '1D across midnight');
+    const saturday = days.at(-2)!;
+    // A new page: Saturday is now the official bar of the service, with the same prices and volume.
+    configureHistoryCache({ reset: true });
+    configureLiveSessions({ reset: true });
+    const again = await open(service, 'BTCUSD', '1D');
+    const official = shownBars(again.control.chart!);
+    assert.deepEqual(official.at(-2), saturday, 'the official Saturday is the one the session ended with');
+    assertShowsReference(official, reference(service, 'BTCUSD', '1D'), '1D on a new page');
     service.close();
   });
 });

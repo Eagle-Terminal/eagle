@@ -104,7 +104,7 @@ const NOTICE_TEXT = /^[A-Za-z0-9 .:+\-]{1,80}$/;
 /**
  * POST /api/chart-notice: { kind, ticker, symbol, timeframe, session, base, range, reason } from a chart. `kind` is
  * "empty" (an opening ended without bars) or "failure" (a history query failed). The symbol must be the history
- * symbol of the ticker (BRK-A → BRK.A) and the base the stored series of the timeframe. Answers 202 with the count of
+ * symbol of the ticker (BF-B → BF.B) and the base the stored series of the timeframe. Answers 202 with the count of
  * the notice's row, 400 when invalid and 404 without SQLite.
  */
 export function noticeResponse(store, body) {
@@ -114,7 +114,7 @@ export function noticeResponse(store, body) {
   const { kind, ticker, symbol, timeframe, session, base, range, reason } = notice ?? {};
   const valid = (kind === 'empty' || kind === 'failure') && typeof ticker === 'string' && /^[A-Z0-9.-]{1,16}$/.test(ticker) &&
     isHistorySymbol(symbol) && historySymbolFor(ticker) === symbol && historyTimeframesFor(symbol).includes(timeframe) &&
-    (session === 'regular' || session === 'extended') && base === historyIntervalOf(timeframe) &&
+    (session === 'regular' || session === 'extended' || session === 'continuous') && base === historyIntervalOf(timeframe) &&
     typeof range === 'string' && NOTICE_TEXT.test(range) && typeof reason === 'string' && NOTICE_TEXT.test(reason);
   if (!valid) return json(400, 'Invalid notice');
   const { count } = store.note({ kind, ticker, symbol, timeframe, session, base, range, reason });

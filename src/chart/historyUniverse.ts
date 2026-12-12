@@ -14,10 +14,22 @@ export type HistoryInterval = typeof HISTORY_INTERVALS[number];
 const CATALOG_INTERVALS: readonly HistoryInterval[] = ['1D', '1m', '5m', '30m'];
 
 /**
+ * Crypto pairs quoted in US dollars (Alpaca /v1beta3/crypto/us/bars), on a continuous 24h calendar in UTC. The Eagle
+ * ticker has no slash (BTCUSD): searched, shown and saved as such. The slash (BTC/USD) is only for Alpaca.
+ */
+export const CRYPTO_PAIRS: ReadonlyMap<string, string> = new Map(
+  ['AAVE', 'ADA', 'AVAX', 'BCH', 'BTC', 'DOGE', 'DOT', 'ETH', 'GRT', 'LINK', 'LTC', 'SOL', 'UNI', 'XRP', 'XTZ'].map(asset => [`${asset}USD`, `${asset}/USD`]));
+const crypto = new Set(CRYPTO_PAIRS.values());
+/** True for the history symbol of a crypto pair (BTC/USD): its bars follow the UTC day, weekends included. */
+export const isCryptoSymbol = (symbol: unknown) => typeof symbol === 'string' && crypto.has(symbol);
+// App tickers spelled otherwise by Alpaca: the spreadsheet's (BF-B → BF.B) and the crypto pairs (BTCUSD → BTC/USD).
+const ALIASES: ReadonlyMap<string, string> = new Map([...HISTORY_ALIASES, ...CRYPTO_PAIRS]);
+
+/**
  * Every symbol with history, sorted: the Deep Price × Alpaca catalog (daily bars only, scripts/history-catalog.mjs)
  * and the pilot assets. Bars are loaded only when a chart asks for them; nothing loads the whole list.
  */
-export const HISTORY_SYMBOLS: readonly string[] = [...new Set([...HISTORY_CATALOG, ...HISTORY_PILOT_SYMBOLS])].sort();
+export const HISTORY_SYMBOLS: readonly string[] = [...new Set([...HISTORY_CATALOG, ...HISTORY_PILOT_SYMBOLS, ...crypto])].sort();
 const known = new Set(HISTORY_SYMBOLS);
 const pilot = new Set<string>(HISTORY_PILOT_SYMBOLS);
 
@@ -29,19 +41,20 @@ export const HISTORY_INITIAL_BARS = { '1D': 750, '1h': 380, '1m': 960, '5m': 192
 
 export const isHistorySymbol = (value: unknown): value is string => typeof value === 'string' && known.has(value);
 /**
- * The symbol a ticker's history is kept under: the ticker itself, or the Alpaca spelling of a spreadsheet ticker
- * (BRK-A → BRK.A), so both open the same series. Undefined without history. The rest of the app keeps the ticker.
+ * The symbol a ticker's history is kept under: the ticker itself, or the Alpaca spelling of an aliased ticker
+ * (BF-B → BF.B, BTCUSD → BTC/USD). Undefined without history. The rest of the app keeps the ticker.
  */
 export const historySymbolFor = (value: unknown): string | undefined =>
-  isHistorySymbol(value) ? value : typeof value === 'string' ? HISTORY_ALIASES.get(value) : undefined;
+  isHistorySymbol(value) ? value : typeof value === 'string' ? ALIASES.get(value) : undefined;
 /**
- * The chart search over every symbol with history, under the app's tickers: a spreadsheet ticker with a hyphen is
- * listed as itself, and its Alpaca spelling (BRK.A) still finds it.
+ * The chart search over every symbol with history, under the app's tickers. A spreadsheet ticker Alpaca spells
+ * otherwise is also found by Alpaca's spelling (`alias`); a crypto pair only by its ticker.
  */
 const spreadsheetTicker = new Map([...HISTORY_ALIASES].map(([ticker, symbol]) => [symbol, ticker]));
+const cryptoTicker = new Map([...CRYPTO_PAIRS].map(([ticker, symbol]) => [symbol, ticker]));
 export const HISTORY_SEARCH: readonly { ticker: string; alias?: string }[] = HISTORY_SYMBOLS.map(symbol => {
   const ticker = spreadsheetTicker.get(symbol);
-  return ticker ? { ticker, alias: symbol } : { ticker: symbol };
+  return ticker ? { ticker, alias: symbol } : { ticker: cryptoTicker.get(symbol) ?? symbol };
 });
 export const isHistoryInterval = (value: unknown): value is HistoryInterval =>
   HISTORY_INTERVALS.some(interval => interval === value);

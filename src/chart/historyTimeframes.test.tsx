@@ -6,6 +6,8 @@ import { nextTimeframeStart, timeframeStart } from './demoBars.ts';
 import type { Bar } from './demoBars.ts';
 import { HISTORY_DAILY_TIMEFRAMES } from './historyUniverse.ts';
 import { benchmarkNeed, configureHistoryCache, coversStudyWindow, dailyNeed, groupDaily, historyTimeframesFor, useBenchmarkRanges, useTimeframeRange } from './historyPilot.ts';
+import { alignUtcBenchmark } from './studies.ts';
+import { rsLine } from './calc/rs.ts';
 import type { HistoryNeed } from './chartView.ts';
 import type { HistoryTimeframe } from './historyPilot.ts';
 
@@ -30,6 +32,29 @@ function tradingDays(first: string, last: string): Bar[] {
 }
 
 describe('grouped timeframe calendar', () => {
+  it('counts calendar days for a crypto pair: 2D and 3D take the weekend days like any other, 1W holds seven', () => {
+    const days: Bar[] = [];
+    for (let time = at('2025-01-01'); time <= at('2025-01-31'); time += DAY) {
+      const n = days.length;
+      days.push({ time, open: 100 + n, high: 110 + n, low: 90 + n, close: 101 + n, volume: 1000 + n });
+    }
+    // Calendar days since the anchor Monday 1970-01-05: 20090 to 2025-01-06, so Friday 10th (20094) starts a block of
+    // 2D and of 3D.
+    assert.equal(iso(timeframeStart(at('2025-01-11'), '2D', true)), '2025-01-10', 'Saturday closes the block Friday opened');
+    assert.equal(iso(timeframeStart(at('2025-01-12'), '2D', true)), '2025-01-12', 'Sunday opens one');
+    assert.equal(iso(nextTimeframeStart(at('2025-01-12'), '2D', true)), '2025-01-14');
+    assert.equal(iso(timeframeStart(at('2025-01-12'), '3D', true)), '2025-01-10', 'Friday, Saturday and Sunday');
+    assert.equal(iso(nextTimeframeStart(at('2025-01-12'), '3D', true)), '2025-01-13');
+    for (const [timeframe, length] of [['2D', 2], ['3D', 3], ['1W', 7]] as const) {
+      const bars = groupDaily(days, timeframe, -Infinity, Infinity, 'continuous');
+      const sizes = bars.map(bar => days.filter(day => timeframeStart(day.time, timeframe, true) === bar.time).length);
+      assert.ok(sizes.slice(1, -1).every(size => size === length), `${timeframe}: ${length} days in every whole period (${sizes})`);
+      assert.equal(sizes.reduce((sum, size) => sum + size, 0), days.length, `${timeframe}: every day once`);
+    }
+    assert.equal(iso(groupDaily(days, '1W', -Infinity, Infinity, 'continuous')[1].time), '2025-01-06', 'weeks start on Monday');
+    assert.deepEqual(dailyNeed({ end: null, bars: 300 }, '1W', 'continuous'), { end: null, bars: 2107 }, 'seven days per week');
+  });
+
   it('anchors 2D and 3D on weekdays from a fixed Monday, so weekends never split a block', () => {
     // 2025-01-06 is a Monday; 1970-01-05, the anchor, too. Weekdays since then: 2865 × 5 + 0.
     assert.equal(iso(timeframeStart(at('2025-01-06'), '2D')), '2025-01-06');
@@ -282,5 +307,67 @@ describe('relative-strength benchmarks on grouped timeframes', () => {
     assert.ok(daily >= 100 && daily <= 106, `${daily} daily bars for 100`);
     const weekly = benchmarkNeed(groupDaily(days, '1W', -Infinity, Infinity), { end: null, bars: 30 }, '1W', 'regular').bars;
     assert.ok(weekly >= 30 && weekly <= 33, `${weekly} weeks for 30`);
+  });
+});
+
+describe('RS line of a crypto pair intraday against SPY', () => {
+  // SPY's Regular 30m bars on the New York clock, each closing at a price that tells its date and the minute it ends.
+  const wall = (date: string, minute: number) => Date.parse(date + 'T00:00:00Z') / 1000 + minute * 60;
+  const spy = (dates: readonly string[], close = 960) => dates.flatMap(date => Array.from({ length: (close - 570) / 30 }, (_, i) =>
+    ({ time: wall(date, 570 + i * 30), close: Number(date.slice(5).replace('-', '')) * 10_000 + 600 + i * 30 })));
+  const utc = (text: string) => Date.parse(text + 'Z') / 1000;
+  const priceAt = (monthDay: string, minute: number) => Number(monthDay.replace('-', '')) * 10_000 + minute;
+  const align = (times: readonly string[], minutes: number, bench: readonly { time: number; close: number }[], benchMinutes = 30) =>
+    alignUtcBenchmark(times.map(text => ({ time: utc(text) })), { step: minutes * 60, benchStep: benchMinutes * 60 }, bench);
+
+  it('compares each bar at its end, an instant, with the newest SPY bar closed by then, on New York winter and summer time', () => {
+    // Winter (UTC−5): the 1h bar of 14:00 UTC ends at 10:00 ET, with SPY's bar of 9:30 to 10:00; 13:00 UTC ends before
+    // the open; 20:00 UTC ends at the close; 21:00 UTC after it.
+    const winter = spy(['2026-12-08']);
+    assert.deepEqual(align(['2026-12-08T13:00', '2026-12-08T14:00', '2026-12-08T14:30', '2026-12-08T20:00', '2026-12-08T21:00'], 60, winter),
+      [NaN, priceAt('12-08', 600), priceAt('12-08', 630), priceAt('12-08', 960), NaN]);
+    // 4h from midnight UTC: 12:00 to 16:00 UTC ends at 11:00 ET, 16:00 to 20:00 at 15:00 ET; 20:00 to 24:00 after the close.
+    assert.deepEqual(align(['2026-12-08T08:00', '2026-12-08T12:00', '2026-12-08T16:00', '2026-12-08T20:00'], 240, winter),
+      [NaN, priceAt('12-08', 660), priceAt('12-08', 900), NaN]);
+    // Summer (UTC−4): the same 4h bars end at 12:00 and 16:00 ET.
+    assert.deepEqual(align(['2026-07-07T12:00', '2026-07-07T16:00', '2026-07-07T20:00'], 240, spy(['2026-07-07'])),
+      [priceAt('07-07', 720), priceAt('07-07', 960), NaN]);
+    // A bar ending inside a SPY bar takes the one before it, never the one still open: 15m on 5m bars, 10:10 to 10:25 ET.
+    const fives = Array.from({ length: 78 }, (_, i) => ({ time: wall('2026-12-08', 570 + i * 5), close: priceAt('12-08', 575 + i * 5) }));
+    assert.deepEqual(align(['2026-12-08T15:10'], 15, fives, 5), [priceAt('12-08', 625)]);
+    assert.deepEqual(align(['2026-12-08T14:30', '2026-12-08T14:31'], 1, fives, 5), [NaN, NaN], 'nothing of the session closed by 9:32');
+  });
+
+  it('pauses outside the Regular session: after an early close, on a holiday and over a weekend, and resumes with the next session', () => {
+    // 27 November 2026 closes at 13:00 ET (18:00 UTC); 25 December is a holiday; 26 and 27 December a weekend.
+    const bench = [...spy(['2026-11-27'], 780), ...spy(['2026-12-24'], 780), ...spy(['2026-12-28'])];
+    const hours = ['2026-11-27T17:00', '2026-11-27T18:00', '2026-12-25T15:00', '2026-12-26T15:00', '2026-12-27T20:00',
+      '2026-12-28T13:00', '2026-12-28T14:00', '2026-12-28T15:00'];
+    assert.deepEqual(align(hours, 60, bench),
+      [priceAt('11-27', 780), NaN, NaN, NaN, NaN, NaN, priceAt('12-28', 600), priceAt('12-28', 660)],
+      'the early close ends the session; the holiday and the weekend take no price of the session before; Monday takes its own');
+  });
+
+  it('compares a bar still forming at the time of the update, with the benchmark bars closed by then, and a closed bar at its end', () => {
+    // 15:20 UTC (10:20 ET), the BTC bar of 12:00 to 16:00 UTC forming: SPY's bar closed at 10:00 ET, not the one of 11:00 ET.
+    const winter = spy(['2026-12-08']);
+    const forming = [{ time: utc('2026-12-08T12:00') }];
+    const through = utc('2026-12-08T15:20');
+    const step = { step: 240 * 60, benchStep: 30 * 60 };
+    assert.deepEqual(alignUtcBenchmark(forming, { ...step, through }, winter), [priceAt('12-08', 600)]);
+    assert.deepEqual(alignUtcBenchmark(forming, step, winter), [priceAt('12-08', 660)], 'a closed bar: its end');
+    // The bar that closes at 15:30 is still open at 15:20; an hour later it counts.
+    assert.deepEqual(alignUtcBenchmark([{ time: utc('2026-12-08T15:00') }], { step: 30 * 60, benchStep: 30 * 60, through }, winter), [priceAt('12-08', 600)]);
+    assert.deepEqual(alignUtcBenchmark([{ time: utc('2026-12-08T15:00') }], { step: 30 * 60, benchStep: 30 * 60, through: utc('2026-12-08T16:20') }, winter), [priceAt('12-08', 630)], 'closed by 16:20: its own end, 10:30 ET');
+    // Still paused outside the session: forming at 22:10 UTC (after the close), and back on the next session.
+    assert.deepEqual(alignUtcBenchmark([{ time: utc('2026-12-08T20:00') }], { ...step, through: utc('2026-12-08T22:10') }, winter), [NaN]);
+  });
+
+  it('steps the anchor back from a benchmark gap only for a crypto pair intraday', () => {
+    const bars = [100, 110, 120, 130, 140].map(close => ({ time: 0, close }));
+    const bench = [100, 100, 100, NaN, 100];
+    const first = rsLine(bars, bench, 1);
+    assert.ok([100, 110, 120, NaN, 140].every((value, i) => Number.isNaN(value) ? Number.isNaN(first[i]) : Math.abs(first[i] - value) < 1e-9), 'stocks and daily: the first value anchors');
+    assert.ok(Math.abs(rsLine(bars, bench, 1, true)[0] - 100 / 1.2) < 1e-9, 'crypto intraday: the last value before the gap anchors');
   });
 });

@@ -1,12 +1,13 @@
 // Intraday bars of the history pilot (docs/requirements.md, "Gráfico — intervalos intraday"), shared by the chart and
 // the history service. Alpaca bars are stored in three bases (1m, 5m and 30m, extended hours) and every intraday
 // timeframe is grouped from one of them within each New York session. Times are chart times: New York wall-clock
-// instants written as UTC seconds, so a bar's date and minute of the day come straight from its time.
+// instants written as UTC seconds, so a bar's date and minute of the day come straight from its time. Crypto pairs use
+// the 'continuous' mode instead: UTC instants, and every day is one session from midnight to midnight.
 import { usRegularClose } from '../dashboard/marketSessions.ts';
 import type { Bar } from './demoBars.ts';
 import type { HistoryNeed } from './chartView.ts';
 
-export type SessionMode = 'regular' | 'extended';
+export type SessionMode = 'regular' | 'extended' | 'continuous';
 /** Stored intraday series and their minutes. */
 export const INTRADAY_BASES = { '1m': 1, '5m': 5, '30m': 30 } as const;
 export type IntradayBase = keyof typeof INTRADAY_BASES;
@@ -47,8 +48,12 @@ function regularClose(day: number): number | null {
   return close;
 }
 
-/** [start, end) of a mode on a day, in New York minutes: 9:30 to the close, or 4:00 to the end of the post-market. */
+/**
+ * [start, end) of a mode on a day, in minutes of its clock: 9:30 to the close, or 4:00 to the end of the post-market, in
+ * New York; the whole UTC day, weekends included, when continuous.
+ */
 export function sessionLimits(day: number, mode: SessionMode) {
+  if (mode === 'continuous') return { start: 0, end: 1440 };
   const close = regularClose(day);
   if (close === null) return null;
   return mode === 'regular' ? { start: OPEN, end: close } : { start: PRE, end: close + POST };
@@ -131,24 +136,26 @@ export function intradayNeed(need: HistoryNeed, timeframe: IntradayTimeframe, mo
   const minutes = intradayMinutes(timeframe);
   return { end: need.end === null ? null : need.end + minutes * 60 - 1, bars: (Math.ceil(need.bars) + 1) * basePerBar(timeframe, mode) };
 }
-/** Stored base bars behind one bar of the timeframe, at most: a full extended session over the mode's bars per session. */
+/** Stored base bars behind one bar of the timeframe, at most: a full stored session over the mode's bars per session. */
 export function basePerBar(timeframe: IntradayTimeframe, mode: SessionMode) {
   const minutes = intradayMinutes(timeframe);
-  const perSession = Math.ceil((mode === 'regular' ? 390 : 960) / minutes);
-  return Math.ceil(960 / INTRADAY_BASES[intradayBase(timeframe)] / perSession);
+  const stored = mode === 'continuous' ? 1440 : 960;
+  const perSession = Math.ceil((mode === 'regular' ? 390 : stored) / minutes);
+  return Math.ceil(stored / INTRADAY_BASES[intradayBase(timeframe)] / perSession);
 }
 
 /**
  * The daily bar of a session in progress, from its minutes so far: open, high, low and close of the regular session
- * and the volume of every minute, as Alpaca's official daily counts the extended day. Undefined before the open.
+ * and the volume of every minute, as Alpaca's official daily counts the extended day. Undefined before the open. A
+ * crypto day ('continuous') takes its prices from every minute.
  */
-export function provisionalDaily(minutes: readonly Bar[], day: number): Bar | undefined {
+export function provisionalDaily(minutes: readonly Bar[], day: number, mode: 'regular' | 'continuous' = 'regular'): Bar | undefined {
   let daily: Bar | undefined;
   let volume = 0;
   for (const bar of minutes) {
     if (bar.time < day || bar.time >= day + DAY) continue;
     volume += bar.volume;
-    if (!intradayBucket(bar.time, 1, 'regular')) continue;
+    if (!intradayBucket(bar.time, 1, mode)) continue;
     if (!daily) daily = { time: day, open: bar.open, high: bar.high, low: bar.low, close: bar.close, volume: 0 };
     else {
       daily.high = Math.max(daily.high, bar.high);

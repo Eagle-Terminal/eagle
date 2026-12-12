@@ -1,6 +1,8 @@
 // Alpaca stand-in for the chart flow tests: daily and minute bars of any symbol, each symbol with its own prices,
 // movement and volume, so a chart that showed another symbol's bars is caught. The minutes are the source: 5Min, 30Min
 // and 1Hour group them as Alpaca does, and the daily bar takes the regular session's prices and the whole day's volume.
+// Crypto pairs (BTC/USD, asked at /v1beta3/crypto/us/bars) trade every minute of every UTC day, weekends included, with
+// no SIP delay and fractional volumes; the daily bar is the whole UTC day.
 import { addDays, newYork, newYorkInstant } from '../server/historyPilot.mjs';
 import { usRegularClose } from '../src/dashboard/marketSessions.ts';
 
@@ -32,6 +34,10 @@ export function profileOf(symbol) {
 }
 
 const round = value => Math.round(value * 1e4) / 1e4;
+const DAY_MS = 86_400_000;
+/** First UTC day with crypto daily bars; minutes start at `minutesSince`, as for the stocks. */
+export const CRYPTO_START = '2016-01-04';
+const utcDay = ms => new Date(ms).toISOString().slice(0, 10);
 
 /**
  * Alpaca stand-in. Options and `state` (changeable during a test):
@@ -41,7 +47,7 @@ const round = value => Math.round(value * 1e4) / 1e4;
  * - `listed` ({ SYMBOL: date }): the first session of a symbol (a short history); `empty`: symbols with no bars at all.
  * - `state.failWith` (HTTP status for every request), `state.failSymbols`, `state.split` ({ symbol, date, factor, on }).
  */
-export function alpacaMarket({ clock, minutesSince = '2026-09-01', thin = [], listed = {}, empty = [], state = {} } = {}) {
+export function alpacaMarket({ clock, minutesSince = '2026-09-01', thin = [], listed = {}, empty = [], state = {}, zeroVolume = [] } = {}) {
   const calls = [];
   const daily = new Map();
   const factorOf = (symbol, day) => state.split?.on && state.split.symbol === symbol && day < state.split.date ? state.split.factor : 1;
@@ -87,6 +93,48 @@ export function alpacaMarket({ clock, minutesSince = '2026-09-01', thin = [], li
     return daily.get(id);
   }
 
+  /** A crypto minute of a UTC day (days since the epoch); `zeroVolume` pairs have minutes that trade nothing. */
+  function cryptoMinute(symbol, d, minute) {
+    const p = profileOf(symbol);
+    const level = p.base * Math.exp(p.drift * d / 3) * (1 + 0.08 * Math.sin(d / 13 + p.phase));
+    const open = level + Math.sin(d * 0.9 + minute / 23 + p.phase) * p.base * p.swing;
+    const close = level + Math.sin(d * 0.9 + (minute + 1) / 23 + p.phase) * p.base * p.swing;
+    const spread = p.base * 0.002 * (1 + (minute + d) % 4);
+    const volume = zeroVolume.includes(symbol) && minute % 7 === 0 ? 0 : p.volume * (1 + (minute * 7 + d * 13) % 9) / 1024; // Binary fractions: exact sums.
+    return { open, high: Math.max(open, close) + spread, low: Math.min(open, close) - spread, close, volume };
+  }
+  /** Groups the minutes [from, to) of a UTC day that started by the instant `through`. */
+  function cryptoGroup(symbol, day, from, to, through) {
+    const midnight = Date.parse(day + 'T00:00:00Z');
+    const d = midnight / DAY_MS;
+    let bar;
+    for (let minute = from; minute < to && midnight + minute * MINUTE <= through; minute++) {
+      const next = cryptoMinute(symbol, d, minute);
+      if (!bar) bar = { ...next };
+      else { bar.high = Math.max(bar.high, next.high); bar.low = Math.min(bar.low, next.low); bar.close = next.close; bar.volume += next.volume; }
+    }
+    return bar;
+  }
+  const cryptoBar = bar => ({ o: round(bar.open), h: round(bar.high), l: round(bar.low), c: round(bar.close), v: bar.volume });
+  /** Crypto bars of one pair in [start, end] (instants), oldest first, as Alpaca serves them: the bar in progress so far. */
+  function cryptoBars(symbol, timeframe, start, end) {
+    const out = [];
+    const daily = timeframe === '1Day';
+    const step = daily ? 1440 : STEP[timeframe];
+    const first = utcDay(Math.max(start, Date.parse((daily ? CRYPTO_START : minutesSince) + 'T00:00:00Z')));
+    for (let day = first; day <= utcDay(end); day = addDays(day, 1)) {
+      if (!hasBars(symbol, day)) continue;
+      const midnight = Date.parse(day + 'T00:00:00Z');
+      for (let bucket = 0; bucket < 1440; bucket += step) {
+        const t = midnight + bucket * MINUTE;
+        if (t < start || t > end) continue;
+        const bar = cryptoGroup(symbol, day, bucket, bucket + step, clock.t);
+        if (bar) out.push({ t: new Date(t).toISOString(), ...cryptoBar(bar) });
+      }
+    }
+    return out;
+  }
+
   async function fetch(url) {
     calls.push(url);
     const p = url.searchParams;
@@ -95,12 +143,18 @@ export function alpacaMarket({ clock, minutesSince = '2026-09-01', thin = [], li
       return { ok: false, status: state.failWith ?? 500, json: async () => ({}) };
     }
     const timeframe = p.get('timeframe');
+    const crypto = url.pathname === '/v1beta3/crypto/us/bars';
+    if (crypto !== symbols.every(symbol => symbol.includes('/')) || crypto && (p.has('feed') || p.has('adjustment'))) {
+      return { ok: false, status: 400, json: async () => ({}) };
+    }
     const end = Math.min(Date.parse(p.get('end')), clock.t - SIP_DELAY);
     const start = Date.parse(p.get('start'));
     const all = [];
     for (const symbol of symbols) {
-      const out = [];
-      if (timeframe === '1Day') {
+      const out = crypto ? cryptoBars(symbol, timeframe, start, Math.min(Date.parse(p.get('end')), clock.t)) : [];
+      if (crypto) {
+        // Built above, without the SIP delay.
+      } else if (timeframe === '1Day') {
         for (let i = 0; i < SESSIONS.length; i++) {
           const { day, close } = SESSIONS[i];
           const t = newYorkInstant(day, 0);
@@ -131,7 +185,7 @@ export function alpacaMarket({ clock, minutesSince = '2026-09-01', thin = [], li
         }
       }
       if (p.get('sort') === 'desc') out.reverse();
-      all.push(...out.map(bar => ({ symbol, bar })));
+      for (const bar of out) all.push({ symbol, bar }); // A crypto window holds too many bars for a spread.
     }
     const offset = Number(p.get('page_token') ?? 0);
     const size = Number(p.get('limit'));
@@ -147,6 +201,22 @@ export function alpacaMarket({ clock, minutesSince = '2026-09-01', thin = [], li
   function chartBars(symbol, timeframe, fromDay, toDay, through = Infinity) {
     const out = [];
     const step = STEP[timeframe];
+    if (symbol.includes('/')) {
+      // UTC days; a daily bar once its day is over, minutes up to `through`.
+      for (let day = fromDay; day <= toDay; day = addDays(day, 1)) {
+        const midnight = Date.parse(day + 'T00:00:00Z');
+        if (!hasBars(symbol, day) || day < (timeframe === '1Day' ? CRYPTO_START : minutesSince)) continue;
+        if (timeframe === '1Day') {
+          if (midnight + DAY_MS <= Math.min(through, clock.t)) out.push(fromAlpaca(midnight / 1000, cryptoBar(cryptoGroup(symbol, day, 0, 1440, Infinity))));
+          continue;
+        }
+        for (let bucket = 0; bucket < 1440; bucket += step) {
+          const bar = cryptoGroup(symbol, day, bucket, bucket + step, Math.min(through, clock.t));
+          if (bar) out.push(fromAlpaca(midnight / 1000 + bucket * 60, cryptoBar(bar)));
+        }
+      }
+      return out;
+    }
     for (const [i, { day, close }] of SESSIONS.entries()) {
       if (day < fromDay || day > toDay || !hasBars(symbol, day)) continue;
       const wall = Date.parse(day + 'T00:00:00Z') / 1000;

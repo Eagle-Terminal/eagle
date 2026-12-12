@@ -149,27 +149,31 @@ describe('chart history', () => {
   });
 
   it('opens a spreadsheet ticker with a hyphen in the series of its Alpaca symbol', async () => {
-    // The five tickers the Deep Price × Alpaca cross spells differently; the rest of the app keeps the spreadsheet ticker.
-    assert.deepEqual(['BRK-A', 'BF-B', 'BH-A', 'MOG-A', 'UHAL-B'].map(historySymbolFor), ['BRK.A', 'BF.B', 'BH.A', 'MOG.A', 'UHAL.B']);
+    // The four tickers the Deep Price × Alpaca cross spells differently; the rest of the app keeps the spreadsheet ticker.
+    // Berkshire is spelled as Alpaca does, in both classes, and has no alias.
+    assert.deepEqual(['BF-B', 'BH-A', 'MOG-A', 'UHAL-B'].map(historySymbolFor), ['BF.B', 'BH.A', 'MOG.A', 'UHAL.B']);
     assert.deepEqual(['BRK.A', 'AAPL', 'BRK-B', 'BRK.B', 'ZZZZ', 'toString', undefined, null].map(historySymbolFor),
-      ['BRK.A', 'AAPL', undefined, undefined, undefined, undefined, undefined, undefined]);
-    assert.deepEqual(historyIntervalsFor(historySymbolFor('BRK-A')), ['1D', '1m', '5m', '30m']);
-    // The chart search lists the spreadsheet ticker, found by either spelling, and every other asset as itself.
+      ['BRK.A', 'AAPL', undefined, 'BRK.B', undefined, undefined, undefined, undefined]);
+    assert.deepEqual(historyIntervalsFor(historySymbolFor('BF-B')), ['1D', '1m', '5m', '30m']);
+    // The chart search lists the spreadsheet ticker, found by either spelling, and every other asset as itself; a crypto
+    // pair as its ticker without a slash, with no alias.
     assert.equal(historySearch.length, HISTORY_SYMBOLS.length);
-    assert.deepEqual(historySearch.filter(item => item.alias), [['BF-B', 'BF.B'], ['BH-A', 'BH.A'], ['BRK-A', 'BRK.A'], ['MOG-A', 'MOG.A'], ['UHAL-B', 'UHAL.B']]
-      .map(([ticker, alias]) => ({ ticker, alias })));
-    assert.ok(historySearch.some(item => item.ticker === 'JNJ') && !historySearch.some(item => item.ticker === 'BRK.A'));
+    assert.deepEqual(historySearch.filter(item => item.alias),
+      [['BF-B', 'BF.B'], ['BH-A', 'BH.A'], ['MOG-A', 'MOG.A'], ['UHAL-B', 'UHAL.B']].map(([ticker, alias]) => ({ ticker, alias })));
+    assert.ok(['JNJ', 'BRK.A', 'BRK.B', 'BTCUSD', 'AAVEUSD'].every(ticker => historySearch.some(item => item.ticker === ticker)));
+    assert.ok(!historySearch.some(item => item.ticker.includes('/') || item.ticker === 'BF.B'));
+    assert.equal(historySymbolFor('BTCUSD'), 'BTC/USD');
     const { calls } = service();
     // The chart opens the history under historySymbolFor(symbol), as ChartPanel does.
-    await render(<Chart name="Hyphen" symbol={historySymbolFor('BRK-A')!} interval="1D" />);
+    await render(<Chart name="Hyphen" symbol={historySymbolFor('BF-B')!} interval="1D" />);
     await settle();
     await render(<>
-      <Chart name="Hyphen" symbol={historySymbolFor('BRK-A')!} interval="1D" />
-      <Chart name="Dot" symbol="BRK.A" interval="1D" />
+      <Chart name="Hyphen" symbol={historySymbolFor('BF-B')!} interval="1D" />
+      <Chart name="Dot" symbol="BF.B" interval="1D" />
     </>);
     await settle();
-    assert.deepEqual(calls, ['BRK.A 1D'], 'one series, asked under the Alpaca symbol');
-    assert.deepEqual([byLabel('Hyphen').textContent, byLabel('Dot').textContent], ['5 BRK.A bars', '5 BRK.A bars']);
+    assert.deepEqual(calls, ['BF.B 1D'], 'one series, asked under the Alpaca symbol');
+    assert.deepEqual([byLabel('Hyphen').textContent, byLabel('Dot').textContent], ['4 BF.B bars', '4 BF.B bars']);
   });
 
   it('keeps an expired series on screen while its renewal fails', async () => {

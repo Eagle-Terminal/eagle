@@ -492,7 +492,7 @@ describe('history pilot', () => {
 
   it('refuses unknown symbols and keeps no counters for them', async () => {
     const { pilot } = pilotAt(et('2026-12-03', '17:00'), fakeAlpaca());
-    await assert.rejects(pilot.get('BRK.B', '1D'), /Unsupported symbol/);
+    await assert.rejects(pilot.get('BRK.C', '1D'), /Unsupported symbol/);
     await assert.rejects(pilot.get('AAPL', '15m'), /Unsupported interval/, 'grouped from a base, never stored');
     await assert.rejects(pilot.get('MU', '1h'), /Unsupported interval/);
     await assert.rejects(pilot.range('JNJ', '1h', { before: 1_600_000_000, bars: 10 }), /Unsupported interval/);
@@ -500,7 +500,8 @@ describe('history pilot', () => {
   });
 
   it('serves the catalog in 1D under its Alpaca symbols', async () => {
-    assert.equal(HISTORY_SYMBOLS.length, 1999, 'the Deep Price × Alpaca catalog and the pilot assets');
+    assert.equal(HISTORY_SYMBOLS.length, 2017, 'the Deep Price × Alpaca catalog with BRK.B, USO and UNG, the pilot assets and 15 crypto pairs');
+    assert.equal(HISTORY_SYMBOLS.filter(symbol => !symbol.includes('/')).length, 2002, 'stocks and funds');
     const alpaca = fakeAlpaca();
     const { pilot } = pilotAt(et('2026-12-03', '17:00'), alpaca);
     const result = await historyResponse(pilot, new URLSearchParams('symbol=BRK.A&interval=1D'));
@@ -594,7 +595,7 @@ describe('history route', () => {
       ['interval=1D', 400, 'Unsupported symbol'],
       ['symbol=aapl&interval=1D', 400, 'Unsupported symbol'],
       ['symbol=AAPL&interval=2h', 400, 'Unsupported interval'],
-      ['symbol=BRK-A&interval=1D', 400, 'Unsupported symbol'],
+      ['symbol=BF-B&interval=1D', 400, 'Unsupported symbol'],
       ['symbol=MU&interval=1h', 400, 'Unsupported interval'],
       ['symbol=CAT&interval=1h&before=1600000000&bars=10', 400, 'Unsupported interval'],
       ['symbol=AAPL&interval=1D&bars=2000', 400, 'Invalid range'],

@@ -17,9 +17,11 @@ export function alignBenchmark(bars: Bar[], bench: { time: number; close: number
   return out
 }
 
-export function rsLine(bars: Bar[], bench: Series, period: number): Series {
+/** `skipGaps`: a crypto pair's intraday line, whose benchmark has gaps; the anchor then steps back to the last value before one. */
+export function rsLine(bars: Bar[], bench: Series, period: number, skipGaps = false): Series {
   const ratio = bars.map((b, i) => b.close / bench[i])
   let anchorAt = bars.length - 1 - period
+  if (skipGaps) while (anchorAt > 0 && !Number.isFinite(ratio[anchorAt])) anchorAt--
   if (anchorAt < 0 || !Number.isFinite(ratio[anchorAt])) anchorAt = ratio.findIndex(Number.isFinite)
   const anchor = anchorAt >= 0 ? ratio[anchorAt] : NaN
   return ratio.map((r) => (r / anchor) * 100)
