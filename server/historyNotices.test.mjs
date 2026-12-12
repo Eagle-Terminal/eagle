@@ -17,7 +17,7 @@ after(() => { try { rmSync(dir, { recursive: true, force: true }); } catch {} })
 let files = 0;
 const newPath = () => join(dir, `n${++files}.sqlite`);
 const TOKEN = 't'.repeat(64);
-const NOTICE = { kind: 'empty', ticker: 'BRK-A', symbol: 'BRK.A', timeframe: '2W', session: 'regular', base: '1D', range: 'head', reason: 'no-bars' };
+const NOTICE = { kind: 'empty', ticker: 'BF-B', symbol: 'BF.B', timeframe: '2W', session: 'regular', base: '1D', range: 'head', reason: 'no-bars' };
 const MINUTE = 60_000;
 
 describe('chart notices in SQLite', () => {
@@ -35,7 +35,7 @@ describe('chart notices in SQLite', () => {
     const [first] = store.notices({ limit: 1000 }).filter(row => row.id === 1);
     assert.deepEqual(first, { id: 1, ...NOTICE, count: 3, first: '2026-12-09T15:00:00.000Z', last: '2026-12-09T16:20:00.000Z' });
     assert.equal(store.notices({ kind: 'failure' }).length, 1);
-    assert.equal(store.notices({ symbol: 'BRK.A', limit: 2 }).length, 2);
+    assert.equal(store.notices({ symbol: 'BF.B', limit: 2 }).length, 2);
     store.close();
   });
 
@@ -81,7 +81,7 @@ describe('chart notice routes', () => {
     assert.deepEqual(JSON.parse(accepted.body), { ok: true, count: 1 });
     for (const bad of [
       { ...NOTICE, kind: 'other' },
-      { ...NOTICE, symbol: 'BRK-A' }, // the queried symbol is BRK.A
+      { ...NOTICE, symbol: 'BF-B' }, // the queried symbol is BF.B
       { ...NOTICE, ticker: 'BRK.B' }, // another ticker
       { ...NOTICE, ticker: 'XXXX', symbol: 'XXXX' }, // out of the catalog
       { ...NOTICE, timeframe: '7m' },
@@ -100,10 +100,10 @@ describe('chart notice routes', () => {
   });
 
   it('lists the notices by kind and symbol, newest first, and refuses invalid filters', () => {
-    const answer = noticesResponse(store, new URLSearchParams('symbol=BRK.A&limit=5'));
+    const answer = noticesResponse(store, new URLSearchParams('symbol=BF.B&limit=5'));
     assert.equal(answer.status, 200);
     const body = JSON.parse(answer.body);
-    assert.equal(body.notices[0].ticker, 'BRK-A');
+    assert.equal(body.notices[0].ticker, 'BF-B');
     assert.equal(body.maxRows, 2000);
     assert.equal(body.windowMinutes, 60);
     assert.deepEqual(JSON.parse(noticesResponse(store, new URLSearchParams('kind=failure')).body).notices, []);
@@ -239,8 +239,8 @@ describe('chart notices on the service', () => {
       const { notices } = await answer.json();
       assert.equal(notices.length, 1);
       assert.equal(notices[0].count, 2);
-      assert.equal(notices[0].ticker, 'BRK-A');
-      assert.equal(notices[0].symbol, 'BRK.A');
+      assert.equal(notices[0].ticker, 'BF-B');
+      assert.equal(notices[0].symbol, 'BF.B');
     } finally {
       await service.stop();
     }

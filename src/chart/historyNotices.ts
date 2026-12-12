@@ -39,7 +39,7 @@ export function historyNotice(state: HistoryNoticeState): { text: string; retry:
 
 /**
  * A notice recorded on the service: an opening that ended without bars ("empty") or a failed history query
- * ("failure"). `ticker` is the symbol on screen (BRK-A), `symbol` the one queried (BRK.A), `base` the stored series
+ * ("failure"). `ticker` is the symbol on screen (BF-B), `symbol` the one queried (BF.B), `base` the stored series
  * the timeframe is grouped from, `range` "head" or "before <date>".
  */
 export type ChartNotice = {
@@ -47,7 +47,7 @@ export type ChartNotice = {
   ticker: string;
   symbol: string;
   timeframe: string;
-  session: 'regular' | 'extended';
+  session: 'regular' | 'extended' | 'continuous';
   base: string;
   range: string;
   reason: string;

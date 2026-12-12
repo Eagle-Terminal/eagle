@@ -1,6 +1,7 @@
 import { movingAverage } from './calc/ma.ts';
 import { alignBenchmark, crossovers, rsLine, rsNewHighs } from './calc/rs.ts';
-import { barsForTimeframe, demoBars, timeframeStart } from './demoBars.ts';
+import { barsForTimeframe, demoBars, exchangeChartTime, timeframeStart } from './demoBars.ts';
+import { sessionLimits } from './intraday.ts';
 import type { Timeframe } from './chartSettings.ts';
 import { isIntraday } from './timeframes.ts';
 import { kmaLines } from './studySettings.ts';
@@ -48,8 +49,34 @@ function barsBack(bars: Bars, months: number) {
 
 export type RsSeries = { pane: Pane; line: Series; first: Series; second: Series };
 
-export function updateRsSeries({ pane, line, first, second }: RsSeries, settings: RsSettings, bars: Bars, benchmark: Bars, color: string, width: number) {
-  const values = rsLine(bars, alignBenchmark(bars, benchmark), barsBack(bars, settings.months));
+/** Bar lengths, in seconds, of a crypto pair's intraday chart and of the benchmark's base bars it is compared with. */
+export type UtcBenchmark = { step: number; benchStep: number; through?: number };
+
+/**
+ * The benchmark close each intraday bar of a crypto pair is compared with: the bars are on the UTC clock, the benchmark's
+ * base bars (Regular session) on the New York clock. A bar is compared at its end, an instant, with the newest benchmark
+ * bar of the same session already closed then. Outside the Regular session (nights, weekends, holidays, after an early
+ * close) there is no value: a gap in the line, until the benchmark trades again. `through`: the time of the last live
+ * update; a bar still forming is compared at it, not at its end, so only benchmark bars closed by then count.
+ */
+export function alignUtcBenchmark(bars: readonly { time: number }[], { step, benchStep, through = Infinity }: UtcBenchmark,
+  bench: readonly { time: number; close: number }[]): number[] {
+  let j = -1;
+  return bars.map(bar => {
+    const end = exchangeChartTime(Math.min(bar.time + step, through));
+    while (j + 1 < bench.length && bench[j + 1].time + benchStep <= end) j++;
+    const day = Math.floor(end / 86_400) * 86_400;
+    const limits = sessionLimits(day, 'regular');
+    if (!limits || end <= day + limits.start * 60 || end > day + limits.end * 60) return NaN;
+    return j >= 0 && bench[j].time >= day + limits.start * 60 ? bench[j].close : NaN;
+  });
+}
+
+/** `utc`: a crypto pair on an intraday timeframe, compared with the benchmark by instant (alignUtcBenchmark). */
+export function updateRsSeries({ pane, line, first, second }: RsSeries, settings: RsSettings, bars: Bars, benchmark: Bars, color: string, width: number,
+  utc?: UtcBenchmark) {
+  const aligned = utc ? alignUtcBenchmark(bars, utc, benchmark) : alignBenchmark(bars, benchmark);
+  const values = rsLine(bars, aligned, barsBack(bars, settings.months), !!utc);
   const [ma1, ma2] = settings.averages;
   const a = ma1.on ? movingAverage(ma1.type, values, ma1.period) : [];
   const b = ma2.on ? movingAverage(ma2.type, values, ma2.period) : [];

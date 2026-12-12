@@ -363,7 +363,7 @@ describe('session in progress', () => {
   it('validates the symbols of a live request', async () => {
     const { pilot, alpaca } = pilotAt(et('2026-12-08', '10:00'));
     const status = async query => (await historyLiveResponse(pilot, new URLSearchParams(query))).status;
-    assert.equal(await status('symbols=BRK.B'), 400);
+    assert.equal(await status('symbols=BRK.C'), 400);
     assert.equal(await status(''), 400);
     assert.equal(await status('symbols=' + Array(41).fill(0).map((_, i) => ['SPY', 'AAPL', 'MU'][i % 3] + (i > 2 ? 'X' : '')).join(',')), 400);
     assert.equal(await status('symbols=SPY&after=abc'), 400);

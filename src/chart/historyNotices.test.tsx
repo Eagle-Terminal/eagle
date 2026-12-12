@@ -34,7 +34,7 @@ describe('the notice of a history chart', () => {
 });
 
 describe('recording a notice', () => {
-  const notice: ChartNotice = { kind: 'failure', ticker: 'BRK-A', symbol: 'BRK.A', timeframe: '1h', session: 'regular', base: '30m',
+  const notice: ChartNotice = { kind: 'failure', ticker: 'BF-B', symbol: 'BF.B', timeframe: '1h', session: 'regular', base: '30m',
     range: 'head', reason: 'alpaca-http-429' };
   it('posts a notice once per window and page, and never a cancelled load', () => {
     const posted: unknown[] = [];

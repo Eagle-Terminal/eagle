@@ -72,3 +72,13 @@ test('o semanal conta até a sexta e segue no pós-mercado', () => {
 test('sem barras não há contagem', () => {
   assert.equal(chartCountdown('1D', [], realClock(MONDAY + 12 * 3600)), null);
 });
+
+test('num par cripto conta no relógio UTC, também no fim de semana', () => {
+  // Sábado 12/12/2026: as barras e o relógio são UTC (tempo do gráfico = segundos UTC).
+  const saturday = Date.UTC(2026, 11, 12) / 1000;
+  assert.equal(chartCountdown('4h', [bar(saturday + 20 * 3600)], saturday + 22 * 3600, 'continuous'), '2h 0m', 'até a meia-noite');
+  assert.equal(chartCountdown('1D', [bar(saturday)], saturday + 23 * 3600 + 30 * 60, 'continuous'), '30m 0s');
+  // A semana começa na segunda-feira 07/12 e fecha na segunda seguinte, à meia-noite UTC.
+  assert.equal(chartCountdown('1W', [bar(saturday - 5 * ONE_DAY)], saturday + 12 * 3600, 'continuous'), '1d 12h');
+  assert.equal(chartCountdown('1D', [bar(saturday - ONE_DAY)], saturday + 60, 'continuous'), null, 'a barra do dia ainda não chegou');
+});

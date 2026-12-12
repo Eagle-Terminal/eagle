@@ -98,11 +98,14 @@ function exchangeOffset(time: number) {
 }
 
 export const exchangeChartTime = (time: number) => time + exchangeOffset(time);
+/** The UTC seconds of an exchange wall time: the inverse of exchangeChartTime. */
+export const exchangeInstant = (time: number) => time - exchangeOffset(time - exchangeOffset(time));
 
-// Convert a fixture's exchange wall time for display while preserving the original session buckets.
-export function displayChartTime(time: number, zone: string) {
-  if (zone === 'America/New_York') return time;
-  const offset = exchangeOffset(time);
+// Convert a fixture's exchange wall time for display while preserving the original session buckets. `utc`: the chart
+// time is a UTC wall time instead (a crypto pair).
+export function displayChartTime(time: number, zone: string, utc = false) {
+  if (zone === 'America/New_York' && !utc) return time;
+  const offset = utc ? 0 : exchangeOffset(time);
   let clock = displayClocks.get(zone);
   if (!clock) {
     clock = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
@@ -127,8 +130,17 @@ export function extendedSessionBands(bars: Bar[], pre: string, post: string) {
   return bands;
 }
 
-export function timeframeStart(time: number, timeframe: Timeframe) {
+/**
+ * Start of the period of a timeframe that holds `time`. `calendar`: a crypto pair's continuous calendar, where intraday
+ * bars follow the clock from midnight and 2D and 3D count calendar days, weekends included.
+ */
+export function timeframeStart(time: number, timeframe: Timeframe, calendar = false) {
   const day = Math.floor(time / ONE_DAY) * ONE_DAY;
+  if (calendar && isIntraday(timeframe)) return Math.floor(time / timeframeSeconds(timeframe)) * timeframeSeconds(timeframe);
+  if (calendar && timeframe.endsWith('D') && timeframe !== '1D') {
+    const index = Math.round(day / ONE_DAY) - EPOCH_MONDAY;
+    return (EPOCH_MONDAY + index - floorMod(index, timeframeCount(timeframe))) * ONE_DAY;
+  }
   if (isIntraday(timeframe)) {
     const clock = time - day;
     const start = clock < MARKET_OPEN ? 4 * 3600 : clock < MARKET_CLOSE ? MARKET_OPEN : MARKET_CLOSE;
@@ -164,9 +176,10 @@ function weekdayIndex(day: number) {
 const weekdayTime = (index: number) => (EPOCH_MONDAY + Math.floor(index / 5) * 7 + floorMod(index, 5)) * ONE_DAY;
 
 /** Start of the period after the one that holds `time`, for daily and longer timeframes. */
-export function nextTimeframeStart(time: number, timeframe: Timeframe) {
-  const start = timeframeStart(time, timeframe);
+export function nextTimeframeStart(time: number, timeframe: Timeframe, calendar = false) {
+  const start = timeframeStart(time, timeframe, calendar);
   const count = timeframeCount(timeframe);
+  if (calendar && timeframe.endsWith('D')) return start + count * ONE_DAY;
   if (timeframe.endsWith('D')) return weekdayTime(weekdayIndex(start) + count);
   if (timeframe.endsWith('W')) return start + count * 7 * ONE_DAY;
   const date = new Date(start * 1000);
@@ -187,7 +200,7 @@ function minuteBars(bars: Bar[]) {
   });
 }
 
-export function barsForTimeframe(bars: ReturnType<typeof demoBars>, timeframe: Timeframe, extended = false) {
+export function barsForTimeframe(bars: ReturnType<typeof demoBars>, timeframe: Timeframe, extended = false, calendar = false) {
   if (timeframe === '1D') return bars;
   const intraday = isIntraday(timeframe);
   const inputs = intraday ? intradayBars(bars, extended) : bars;
@@ -195,7 +208,7 @@ export function barsForTimeframe(bars: ReturnType<typeof demoBars>, timeframe: T
   const source = intraday && timeframeSeconds(timeframe) % FIVE_MINUTES !== 0 ? minuteBars(inputs) : inputs;
   const output: typeof bars = [];
   for (const bar of source) {
-    const time = timeframeStart(bar.time, timeframe);
+    const time = timeframeStart(bar.time, timeframe, calendar);
     const previous = output.at(-1);
     if (previous?.time !== time) {
       output.push({ ...bar, time });

@@ -7,11 +7,14 @@ import type { Bar } from './demoBars.ts';
 import { upsertBars } from './intraday.ts';
 
 export type LiveSession = {
-  /** New York date of the session (YYYY-MM-DD) and the chart time of its midnight. */
+  /** Date of the session (YYYY-MM-DD; New York, or UTC for a crypto pair) and the chart time of its midnight. */
   session: string;
   day: number;
+  /** Minutes of the session, after those of the session before it, kept until the stored history has them. */
   bars: Bar[];
   provisional?: Bar;
+  /** The provisional daily bar the session before it ended with, for the same wait. */
+  previous?: Bar;
   /** Chart time up to which the service has asked Alpaca. */
   through: number;
 };
@@ -41,7 +44,8 @@ async function request(symbols: string[], after?: number) {
   counts.requests++;
   const response = await fetch('/api/chart-live?' + params, { signal: AbortSignal.timeout(20_000) });
   if (!response.ok) throw new Error('Chart live session unavailable');
-  return await response.json() as { session: string | null; symbols: Record<string, { bars: Bar[]; provisional: Bar | null; through: number }> };
+  return await response.json() as { session: string | null;
+    symbols: Record<string, { session?: string; bars: Bar[]; provisional: Bar | null; through: number }> };
 }
 
 /** Asks for every symbol still shown: the ones already held from their last minutes, the new ones from the open. */
@@ -62,14 +66,19 @@ async function refresh() {
       const answer = await request(group.symbols, group.after);
       for (const symbol of group.symbols) {
         const received = answer.symbols[symbol];
-        if (!subscribers.has(symbol) || !answer.session || !received) continue; // A closed session stays until the stored history has it.
+        // Each symbol has its own session: a crypto pair's UTC day runs every day, the stocks' only on trading days.
+        const session = received?.session ?? answer.session;
+        if (!subscribers.has(symbol) || !session || !received) continue; // A closed session stays until the stored history has it.
         const current = held.get(symbol);
-        const same = current?.session === answer.session;
+        const same = current?.session === session;
         counts.bars += received.bars.length;
+        // A new session keeps the minutes and the provisional day of the one before it: a crypto pair's UTC day rolls over
+        // at midnight, before the service stores it and the page renews its newest bars.
         held.set(symbol, {
-          session: answer.session, day: Date.parse(answer.session + 'T00:00:00Z') / 1000,
-          bars: same ? upsertBars(current.bars, received.bars) : received.bars,
-          provisional: received.provisional ?? undefined, through: received.through,
+          session, day: Date.parse(session + 'T00:00:00Z') / 1000,
+          bars: upsertBars(same ? current.bars : current?.bars.filter(bar => bar.time >= current.day) ?? [], received.bars),
+          provisional: received.provisional ?? undefined, previous: same ? current.previous : current?.provisional,
+          through: received.through,
         });
         changed = true;
       }
@@ -121,16 +130,20 @@ export function useLiveSessions(symbols: readonly string[]): ReadonlyMap<string,
   return useSyncExternalStore(listen, read, read);
 }
 
-/** Stored bars of a base followed by the bars of a session the stored history lacks yet. */
+/** Stored bars of a base followed by the bars of the sessions in progress newer than them. */
 export function withLiveSession(stored: readonly Bar[], live: LiveSession | undefined, toBase: (minutes: Bar[]) => Bar[]): readonly Bar[] {
-  if (!live?.bars.length || (stored.at(-1)?.time ?? -Infinity) >= live.day) return stored;
-  return [...stored, ...toBase(live.bars)];
+  if (!live?.bars.length) return stored;
+  const last = stored.at(-1)?.time ?? -Infinity;
+  // Buckets of the base, so a bucket the stored history already holds is never added again.
+  const newer = toBase(live.bars).filter(bar => bar.time > last);
+  return newer.length ? [...stored, ...newer] : stored;
 }
 
-/** The daily bars with the provisional bar of a session the stored history lacks yet. */
+/** The daily bars with the provisional bars of the sessions the stored history lacks yet. */
 export function withProvisionalDaily(daily: readonly Bar[], live: LiveSession | undefined): readonly Bar[] {
-  if (!live?.provisional || (daily.at(-1)?.time ?? -Infinity) >= live.day) return daily;
-  return [...daily, live.provisional];
+  let out = daily;
+  for (const bar of [live?.previous, live?.provisional]) if (bar && bar.time > (out.at(-1)?.time ?? -Infinity)) out = [...out, bar];
+  return out;
 }
 
 /** Figures for tests and measurements, and the refresh interval (tests). */

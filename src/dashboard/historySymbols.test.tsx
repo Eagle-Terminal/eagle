@@ -1,0 +1,147 @@
+// Tickers of the history catalog in a saved dashboard, in history-pilot mode. One spelling per asset in the Eagle: BRK.A
+// and BTCUSD are typed, searched, shown and saved as such, and only Alpaca hears BTC/USD. The chart search ranks the exact
+// ticker or alias before its limit of 30 results.
+import '../../test/historyPilotEnv.mjs';
+import { allByLabel, byLabel, click, cleanup, dispatch, key, render, setBox } from '../../test/render.mjs';
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, describe, it, mock } from 'node:test';
+import { App } from '../App.tsx';
+import { initialWorkspace } from '../workspace.ts';
+import type { Workspace } from '../workspace.ts';
+import { DEFAULT_MARKET } from './marketData.ts';
+import { chartService, settle } from '../../test/chartFlow.mjs';
+import { configureHistoryCache, historySearch } from '../chart/historyPilot.ts';
+import { configureLiveSessions } from '../chart/liveSession.ts';
+
+const storageKey = 'eagle.workspace.v1';
+const dashboardId = 'history-symbols';
+let service: ReturnType<typeof chartService>;
+const realClientWidth = Object.getOwnPropertyDescriptor(window.Element.prototype, 'clientWidth')!.get!;
+
+beforeEach(() => {
+  localStorage.clear();
+  service = chartService();
+  mock.method(globalThis, 'fetch', service.fetch);
+  // jsdom reports 0 for clientWidth: a toolbar wide enough to show the search pin.
+  mock.getter(window.Element.prototype, 'clientWidth', function (this: Element) {
+    return this.classList?.contains('chart-shortcuts') ? 400 : realClientWidth.call(this);
+  });
+});
+afterEach(async () => {
+  await cleanup();
+  mock.restoreAll();
+  configureLiveSessions({ reset: true });
+  configureHistoryCache({ reset: true });
+  service.close();
+});
+
+/** A dashboard with a chart and a watchlist of the same link color, the favorites holding AAPL only. */
+function seed() {
+  const initial = initialWorkspace();
+  const marketData = { ...DEFAULT_MARKET, symbol: 'AAPL',
+    lists: DEFAULT_MARKET.lists.map(list => list.id === 'favorites' ? { ...list, symbols: ['AAPL'] } : list) };
+  const dashboard = { id: dashboardId, name: 'History Symbols', bookmarked: false, marketData, panels: [
+    { id: 'chart', kind: 'chart', x: 0, y: 0, w: 8, h: 8 }, { id: 'list', kind: 'watchlist', x: 8, y: 0, w: 6, h: 8 },
+  ] };
+  const state = { ...initial, looseDashboards: [...initial.looseDashboards, dashboard], activeDashboardId: dashboardId } as Workspace;
+  localStorage.setItem(storageKey, JSON.stringify(state));
+}
+const saved = () => (JSON.parse(localStorage.getItem(storageKey)!) as Workspace).looseDashboards.find(item => item.id === dashboardId)!.marketData!;
+
+async function open() {
+  await render(<App />);
+  setBox(byLabel('Panels for History Symbols'), 1080, 1012);
+  await settle(service);
+  return byLabel('Chart', byLabel('Panels for History Symbols'));
+}
+const shown = (chart: Element) => chart.querySelector('.chart-panel-canvas')!.getAttribute('aria-label');
+const legend = (chart: Element) => [...chart.querySelectorAll('.chart-overlay span')].map(item => item.textContent);
+async function search(chart: Element, text: string) {
+  if (!chart.querySelector('input[aria-label="Symbol"]')) await click(byLabel('Search symbol', chart));
+  const input = byLabel('Symbol', chart) as HTMLInputElement;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, text);
+  await dispatch(input, new window.Event('input', { bubbles: true }));
+  return [...byLabel('Symbol results', chart).querySelectorAll('button strong')].map(item => item.textContent);
+}
+async function enter(chart: Element) {
+  await key(byLabel('Symbol', chart), 'Enter');
+  await settle(service);
+}
+
+const asked = (symbol: string) => service.requests.some(params => params.get('symbol') === symbol);
+/** Types tickers in the watchlist's + box and adds them. */
+async function add(text: string) {
+  const list = byLabel('Watchlist');
+  await click(byLabel('Add asset', list));
+  const input = byLabel('Tickers') as HTMLInputElement;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, text);
+  await dispatch(input, new window.Event('input', { bubbles: true }));
+  await click([...input.form!.querySelectorAll('button')].find(item => item.textContent === 'Add')!);
+  await settle(service);
+}
+
+describe('history symbols in a saved dashboard', () => {
+  it('adds BTCUSD and BRK.A with the + of the watchlist, and the linked chart opens each under the same spelling', async () => {
+    seed();
+    const chart = await open();
+    assert.equal(shown(chart), 'AAPL chart');
+    const list = byLabel('Watchlist');
+    const rows = () => [...list.querySelectorAll<HTMLButtonElement>('tbody th button')];
+    const row = (label: string) => rows().find(item => item.textContent === label)!;
+    await add('BTCUSD');
+    assert.equal(saved().symbol, 'BTCUSD');
+    assert.equal(shown(chart), 'BTCUSD chart');
+    assert.ok(legend(chart).includes('BTCUSD'), 'the legend shows BTCUSD');
+    assert.ok(asked('BTC/USD') && !asked('BTCUSD'), 'Alpaca hears BTC/USD');
+    await add('BRK.A');
+    assert.equal(saved().symbol, 'BRK.A');
+    assert.equal(shown(chart), 'BRK.A chart');
+    assert.ok(asked('BRK.A'));
+    assert.deepEqual(saved().lists.find(item => item.id === 'favorites')!.symbols, ['AAPL', 'BTCUSD', 'BRK.A']);
+    assert.deepEqual(rows().map(item => item.textContent), ['AAPL', 'BTCUSD', 'BRK.A']);
+    assert.equal(row('BRK.A').getAttribute('aria-pressed'), 'true', 'the linked row is selected');
+    await click(row('BTCUSD'));
+    await settle(service);
+    assert.equal(shown(chart), 'BTCUSD chart');
+    await click(row('AAPL'));
+    await settle(service);
+    assert.equal(shown(chart), 'AAPL chart');
+    assert.equal(saved().symbol, 'AAPL');
+  });
+
+  it('ranks the exact ticker or alias first, before the limit of 30 results, and Enter opens it', async () => {
+    seed();
+    const chart = await open();
+    assert.ok(historySearch.filter(item => [item.ticker, item.alias].some(text => text?.includes('V'))).length > 30, 'more than 30 matches for V');
+    const forV = await search(chart, 'v');
+    assert.equal(forV.length, 30);
+    assert.equal(forV[0], 'V', 'Visa first');
+    await enter(chart);
+    assert.equal(saved().symbol, 'V');
+    assert.equal(shown(chart), 'V chart');
+    // Berkshire's two classes, each its own series.
+    assert.equal((await search(chart, 'BRK.A'))[0], 'BRK.A');
+    await enter(chart);
+    assert.equal(saved().symbol, 'BRK.A');
+    assert.equal(shown(chart), 'BRK.A chart');
+    assert.equal((await search(chart, 'BRK.B'))[0], 'BRK.B');
+    await enter(chart);
+    assert.equal(saved().symbol, 'BRK.B');
+    assert.equal(shown(chart), 'BRK.B chart');
+    assert.ok(asked('BRK.B'));
+    // The funds added to the catalog; the other spreadsheet tickers keep the Eagle's spelling, found by Alpaca's too.
+    for (const text of ['USO', 'UNG']) assert.equal((await search(chart, text))[0], text);
+    for (const text of ['BF-B', 'BF.B']) assert.equal((await search(chart, text))[0], 'BF-B', text);
+    await enter(chart);
+    assert.equal(saved().symbol, 'BF-B');
+    assert.equal(shown(chart), 'BF-B chart');
+    assert.ok(asked('BF.B'));
+    // The crypto pairs under their tickers without a slash.
+    for (const text of ['BTCUSD', 'LINKUSD']) assert.deepEqual((await search(chart, text)).slice(0, 1), [text], text);
+    await enter(chart);
+    assert.equal(saved().symbol, 'LINKUSD');
+    assert.equal(shown(chart), 'LINKUSD chart');
+    assert.ok(asked('LINK/USD') && !asked('LINKUSD'));
+    assert.equal(allByLabel('Symbol results', chart).length, 0, 'the search closes');
+  });
+});
