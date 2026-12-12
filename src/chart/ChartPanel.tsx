@@ -30,8 +30,8 @@ import type { ChartSearchSymbol } from './ChartSymbolSearch.tsx';
 import { LIGHT_THEME_COLORS, toolDefaults, type Chart, type Badge, type ChartColors, type CrosshairStyle, type Drawing, type DrawingStyle, type GridMode, type IndicatorLabelMode, type LineStyle, type Pane, type PriceLine, type Series, type ToolId } from './engine/index.ts';
 import { ChartView } from './engine/react/ChartView.tsx';
 import { navigateTime } from './engine/interaction.ts';
-import { barsForTimeframe, demoBars, displayChartTime, extendedSessionBands } from './demoBars.ts';
-import type { Bar } from './demoBars.ts';
+import { displayChartTime, extendedSessionBands } from './barAggregation.ts';
+import type { Bar } from './barAggregation.ts';
 import { HISTORY_RECENT_BARS, benchmarkNeed, coversStudyWindow, coversUtcWindow, emptyBars, historyIntervalOf, historyPilot, historySymbolFor, historyTimeframesFor,
   isHistorySeries, isHistorySymbol, useBenchmarkRanges, useChartHistory, useTimeframeRange, utcBenchmarkNeed, weekdaysPerBar } from './historyPilot.ts';
 import { intradayBase, intradayMinutes } from './intraday.ts';
@@ -49,7 +49,7 @@ import type { ChartCompany, ChartEvent } from './chartInfo.ts';
 import type { ApplySection } from './chartAppearance.ts';
 import { kmaSeries, updateRsSeries } from './studies.ts';
 import type { RsSeries } from './studies.ts';
-import { seriesOverlayHasLayer, technicalDefinition } from './technicalCatalog.ts';
+import { DEFAULT_OPENING_RANGE_SESSIONS, seriesOverlayHasLayer, technicalDefinition } from './technicalCatalog.ts';
 import { calculateTechnical, resolveStudyFills, updateStudyLines } from './technicalStudies.ts';
 import type { StudyOutput, StudyReadout } from './technicalStudies.ts';
 import { historyNotice, reportChartNotice, type ChartNotice } from './historyNotices.ts';
@@ -61,7 +61,6 @@ const THEME: ChartColors = {
   crosshairTimeText: '#eaeaea',
 };
 const translucency = (color: string, percent: number) => color + Math.round(255 * percent / 100).toString(16).padStart(2, '0');
-const simulatedMode = !import.meta.env.PROD && !historyPilot;
 const CHART_OPTIONS = { fontFamily: 'Arial, sans-serif' };
 const volumeFormat = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 });
 const TIME_NAVIGATION_BUTTONS = [
@@ -166,7 +165,7 @@ function barOutside(bars: Bar[], chart: Chart, low: number, high: number) {
 
 function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[], daily: Bar[], symbol: string,
   benchmarks: Partial<Record<HistorySymbol, Bar[]>> | undefined, placement: { current: Placement }, scaleZoom = 1,
-  liveSession?: string, company?: ChartCompany, events?: ChartEvent[], liveThrough?: number) {
+  liveSession?: string, company?: ChartCompany, events?: ChartEvent[], liveThrough?: number, openingMinutes = emptyBars) {
   const view = useRef<ChartSeries | null>(null);
   const { appearance, type, indicators, timeframe } = settings;
   const advanced = appearance.advanced;
@@ -492,8 +491,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
           first: pane.addSeries('line', { lastValueBadge: true }), second: pane.addSeries('line', { lastValueBadge: true }) };
         current.relativeStrength.set(id, study);
       }
-      const benchmark = simulatedMode ? barsForTimeframe(demoBars(rs.benchmark), timeframe, extended) :
-        isHistorySymbol(rs.benchmark) ? benchmarks?.[rs.benchmark] ?? emptyBars : emptyBars;
+      const benchmark = isHistorySymbol(rs.benchmark) ? benchmarks?.[rs.benchmark] ?? emptyBars : emptyBars;
       // A crypto pair on an intraday timeframe is compared by instant with the benchmark's Regular base bars.
       const minutes = cryptoPair && isIntraday(timeframe) ? intradayMinutes(timeframe as IntradayTimeframe) : 0;
       updateRsSeries(study, rs, bars, benchmark, color, width,
@@ -560,7 +558,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
       }
       const benchmark = indicator.study?.benchmark;
       const output = calculateTechnical(indicator, bars, timeframe, daily, undefined,
-        typeof benchmark === 'string' ? benchmarks?.[benchmark as HistorySymbol] : undefined);
+        typeof benchmark === 'string' ? benchmarks?.[benchmark as HistorySymbol] : undefined, openingMinutes);
       study.readout = output.readout;
       updateStudyLines(study.pane, study.lines, output.lines.map(line => ({
         ...line, options: { ...line.options, ...studyLineOptions(indicator, line.options.lineStyle),
@@ -606,7 +604,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
       current.hasStudyBarColors = coloring.length > 0;
     }
     if (visibleProfiles.length) return chart.on('range', refreshProfiles);
-  }, [chart, bars, daily, indicators, timeframe, extended, prices, events, advanced, benchmarks]);
+  }, [chart, bars, daily, indicators, timeframe, extended, prices, events, advanced, benchmarks, openingMinutes]);
 
   useEffect(() => {
     const current = view.current;
@@ -708,10 +706,7 @@ function ChartDataLine({ chart, bars, dailyBars, timeframe, appearance, indicato
       })}
     </div>}
     <div className="chart-data-line">
-      {pilotControls ?? <>
-        {simulatedMode && options?.dataSymbol !== false && <span className="chart-panel-source">Simulated data</span>}
-        {options?.dataTimeframe !== false && <span>{timeframe}</span>}
-      </>}
+      {pilotControls ?? (options?.dataTimeframe !== false && <span>{timeframe}</span>)}
       {shownTime !== undefined && options?.dataDate && <span>{formatCrosshairTime(shownTime, isIntraday(timeframe), chartClock24(options.hourFormat))}</span>}
       {activeBar && fields.map(([field, name]) => (options?.['data' + name] ?? appearance.showOhlc) &&
         <span key={field}>{name[0]} {activeBar[field].toFixed(2)}</span>)}
@@ -867,8 +862,10 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
   }
   const activeView = placement.current.target ?? (userView?.series === seriesId ? userView.view : null);
   // Bars for the view: the visible ones and the indicators' warm-up, from the browser cache and then the service.
-  const warmupIndicators = settings.indicators.filter(indicator => availableIndicator(indicator.kind) && indicatorVisible(indicator, settings.timeframe));
-  const warmup = indicatorWarmup(warmupIndicators, settings.timeframe);
+  const availableIndicators = useMemo(() => settings.indicators.filter(indicator => availableIndicator(indicator.kind)), [settings.indicators]);
+  const activeIndicators = useMemo(() => availableIndicators.filter(indicator => indicatorVisible(indicator, settings.timeframe)),
+  [availableIndicators, settings.timeframe]);
+  const warmup = indicatorWarmup(activeIndicators, settings.timeframe);
   // Bars the plot holds at its current width and spacing: what a new view of the newest bars shows.
   const plotBars = chart?.timeScale.width ? Math.ceil(chart.timeScale.width / chart.timeScale.spacing) : 0;
   const switching = !!placement.current.switchTo;
@@ -919,23 +916,22 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
   const opening = historyPilot && (intradayChart && filled.current !== seriesId || !!placement.current.switchTo);
   // Daily studies on the intraday charts use the same symbol's daily series.
   const studyDaily = useChartHistory(intradayChart ? pilotSymbol : undefined, '1D');
-  const demo = useMemo(() => simulatedMode ? demoBars(symbol ?? 'DEMO') : emptyBars, [symbol]);
-  const availableIndicators = useMemo(() => settings.indicators.filter(indicator => availableIndicator(indicator.kind)), [settings.indicators]);
-  const activeIndicators = useMemo(() => availableIndicators.filter(indicator => indicatorVisible(indicator, settings.timeframe)),
-  [availableIndicators, settings.timeframe]);
   const activeSettings = { ...settings, indicators: activeIndicators };
-  const simulatedBars = useMemo(() => simulatedMode ? barsForTimeframe(demo, settings.timeframe, extended) : emptyBars, [demo, settings.timeframe, extended]);
-  const bars = historyPilot ? opening ? emptyBars : history.bars ?? emptyBars : simulatedBars;
+  const bars = opening ? emptyBars : history.bars ?? emptyBars;
+  const openingSessions = intradayChart && !cryptoPair ? activeIndicators.reduce((sessions, indicator) =>
+    indicator.kind === 'openingRange' ? Math.max(sessions, Number(indicator.study?.history ?? DEFAULT_OPENING_RANGE_SESSIONS)) : sessions, 0) : 0;
+  const openingNeed = useMemo(() => openingSessions ? { end: need.end, bars: openingSessions * 390 } : undefined,
+    [openingSessions, need.end]);
+  const openingRange = useTimeframeRange(openingNeed ? pilotSymbol : undefined, openingNeed ? '1m' : undefined, openingNeed);
   const dailyCoverage = intradayChart && coversStudyWindow(bars, studyDaily.bars, need, true);
   const dailyBars = useMemo(() => {
-    if (!historyPilot) return demo;
     // Grouped timeframes: the daily bars they were grouped from.
     if (grouped) return history.daily ?? emptyBars;
     if (pilotInterval === '1D') return bars;
     if (!dailyCoverage || !studyDaily.bars) return emptyBars;
     const end = need.end;
     return end === null ? studyDaily.bars : studyDaily.bars.filter(bar => bar.time <= end);
-  }, [demo, grouped, history.daily, pilotInterval, bars, dailyCoverage, studyDaily.bars, need.end]);
+  }, [grouped, history.daily, pilotInterval, bars, dailyCoverage, studyDaily.bars, need.end]);
   // Relative-strength benchmarks are series of their own: the dates of the chart's need, from the same stored series,
   // grouped like the chart's and followed by the session in progress. A thinly traded asset spans more dates than
   // the benchmark's bars of the same count, so the benchmark is asked for those dates (benchmarkNeed).
@@ -974,8 +970,8 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
   useEffect(() => {
     if (noticeId) reportChartNotice(JSON.parse(noticeId) as ChartNotice);
   }, [noticeId]);
-  const studySeries = useChartSeries(chart, activeSettings, bars, dailyBars, symbol ?? (historyPilot ? '' : 'DEMO'), coveredBenchmarks, placement, scaleZoom,
-    historyPilot ? history.liveSession : undefined, company, events, historyPilot ? history.liveThrough : undefined);
+  const studySeries = useChartSeries(chart, activeSettings, bars, dailyBars, symbol ?? '', coveredBenchmarks, placement, scaleZoom,
+    historyPilot ? history.liveSession : undefined, company, events, historyPilot ? history.liveThrough : undefined, openingRange.bars);
   viewing.current = { ...viewing.current, symbol: symbol ?? '', timeframe: settings.timeframe, atHead: !historyPilot || history.atHead, saveView };
   useEffect(() => {
     if (!chart) return;
@@ -1318,7 +1314,7 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
         }}>
         <div className="chart-plot">
         <ChartView className="chart-panel-canvas" options={CHART_OPTIONS} onChart={setChart}
-          aria-label={simulatedMode ? `${symbol ?? 'DEMO'} chart with simulated data` : `${symbol ?? 'Historical'} chart`}>
+          aria-label={`${symbol ?? 'Historical'} chart`}>
           {chart && !settings.staticMode && navigationVisibility !== 'Never' &&
             <ChartNavigation chart={chart} visibility={navigationVisibility} />}
         </ChartView>

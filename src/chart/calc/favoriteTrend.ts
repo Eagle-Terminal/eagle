@@ -1,4 +1,4 @@
-import type { Bar } from '../demoBars.ts'
+import type { Bar } from '../barAggregation.ts'
 import { atr, trueRange } from './atr.ts'
 import { sourcePrice } from './indicators.ts'
 import { ema, highest, lowest, rma } from './ma.ts'

@@ -3,7 +3,7 @@ import { ActionMenu } from '../ActionMenu.tsx';
 import { watchSymbolsFor } from './marketData.ts';
 import type { MarketData, UpdateMarket } from './marketData.ts';
 import { rankThemes } from './themeTracker.ts';
-import type { ThemeBasket, ThemePeriod, ThemeQuotes, ThemeTrackerSettings } from './themeTracker.ts';
+import type { ThemePeriod, ThemeQuotes, ThemeTrackerSettings } from './themeTracker.ts';
 
 const periods: { period: ThemePeriod; label: string }[] = [
   { period: '1w', label: '1W' }, { period: '1m', label: '1M' }, { period: '3m', label: '3M' }, { period: 'ytd', label: 'YTD' },
@@ -30,10 +30,8 @@ export function ThemeTrackerPeriods({ period, onPeriod }: { period: ThemePeriod;
   </div>;
 }
 
-export function ThemeTrackerSettingsPanel({ data, settings, onSettings, update }: {
+export function ThemeTrackerSettingsPanel({ data, update }: {
   data: MarketData;
-  settings: ThemeTrackerSettings;
-  onSettings: (settings: ThemeTrackerSettings) => void;
   update: UpdateMarket;
 }) {
   const [watchlistId, setWatchlistId] = useState('');
@@ -43,10 +41,6 @@ export function ThemeTrackerSettingsPanel({ data, settings, onSettings, update }
 
   return <section className="theme-tracker-settings" aria-label="Manage themes">
     <strong>Manage themes</strong>
-    <label className="theme-tracker-setting-row">
-      <input type="checkbox" checked={settings.showBuiltIn} onChange={event => onSettings({ ...settings, showBuiltIn: event.currentTarget.checked })} />
-      Eagle themes
-    </label>
     {linked.map(list => <div key={list.id} className="theme-tracker-setting-row">
       <span>{list.name}</span>
       <button type="button" className="market-compact-button" aria-label={`Remove theme ${list.name}`} onClick={() => {
@@ -67,8 +61,7 @@ export function ThemeTrackerSettingsPanel({ data, settings, onSettings, update }
   </section>;
 }
 
-export function ThemeTracker({ builtIn, quotes, data, settings, selected, selectSymbol }: {
-  builtIn: readonly ThemeBasket[];
+export function ThemeTracker({ quotes, data, settings, selected, selectSymbol }: {
   quotes: ThemeQuotes;
   data: MarketData;
   settings: ThemeTrackerSettings;
@@ -76,13 +69,12 @@ export function ThemeTracker({ builtIn, quotes, data, settings, selected, select
   selectSymbol: (ticker: string) => void;
 }) {
   const [themeId, setThemeId] = useState<string>();
-  const [checked, setChecked] = useState(new Set<string>());
   const rows = useMemo(() => {
     const custom = data.lists.filter(list => data.themeWatchlists?.includes(list.id)).map(list => ({
       id: 'watchlist:' + list.id, name: list.name, symbols: watchSymbolsFor(data, { kind: 'list', id: list.id }),
     }));
-    return rankThemes(settings.showBuiltIn ? [...builtIn, ...custom] : custom, quotes, settings.period);
-  }, [builtIn, data, quotes, settings.period, settings.showBuiltIn]);
+    return rankThemes(custom, quotes, settings.period);
+  }, [data, quotes, settings.period]);
   const theme = rows.find(row => row.id === themeId);
   const max = rows.reduce((scale, row) => Math.max(scale, Math.abs(row.change ?? 0)), 0);
 
@@ -94,14 +86,6 @@ export function ThemeTracker({ builtIn, quotes, data, settings, selected, select
     </header>}
     <div className="theme-tracker-scroll" key={theme?.id ?? 'ranking'}>
       {theme ? theme.members.map(({ symbol, change }, index) => <div className="theme-tracker-member" key={symbol} data-selected={symbol === selected}>
-        <input type="checkbox" aria-label={`Select ${symbol}`} checked={checked.has(symbol)} onChange={event => {
-          const isChecked = event.currentTarget.checked;
-          setChecked(current => {
-            const next = new Set(current);
-            if (isChecked) next.add(symbol); else next.delete(symbol);
-            return next;
-          });
-        }} />
         <button type="button" aria-pressed={symbol === selected} onClick={() => selectSymbol(symbol)} onKeyDown={event => {
           const next = theme.members[index + 1];
           if (event.key !== ' ' || !next) return;
@@ -111,7 +95,7 @@ export function ThemeTracker({ builtIn, quotes, data, settings, selected, select
         }}>{symbol}</button>
         <span data-direction={direction(change)}>{formatChange(change)}</span>
       </div>) : rows.map(row => <button key={row.id} type="button" className="theme-tracker-row"
-        onClick={() => { setThemeId(row.id); setChecked(new Set()); }}>
+        onClick={() => setThemeId(row.id)}>
         <span title={row.name}>{row.name}</span>
         <span className="theme-tracker-track" aria-hidden="true">
           <span data-direction={direction(row.change)} style={{ width: (max ? Math.abs(row.change ?? 0) / max * 100 : 0) + '%' }} />

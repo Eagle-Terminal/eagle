@@ -2,7 +2,6 @@ import { useMemo } from 'react';
 import { StageDistribution } from './StageAnalysis.tsx';
 import { bullishShare, marketBreadthGauges, marketStageHistory } from './marketBreadth.ts';
 import type { BreadthHistory } from './marketBreadth.ts';
-import type { DailyMarketHistory } from './newHighsLows.ts';
 import { stageDistribution, stageMembers, stageShare, stages } from './stageAnalysis.ts';
 
 const percent = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
@@ -48,14 +47,14 @@ function StageHistoryChart({ points }: { points: ReturnType<typeof marketStageHi
   </figure>;
 }
 
-export function MarketBreadth({ bars, stageBars }: { bars: BreadthHistory; stageBars: DailyMarketHistory }) {
+export function MarketBreadth({ bars }: { bars: BreadthHistory }) {
   const gauges = useMemo(() => marketBreadthGauges(bars), [bars]);
-  const points = useMemo(() => marketStageHistory(stageBars), [stageBars]);
+  const points = useMemo(() => marketStageHistory(bars), [bars]);
   const overview = useMemo(() => {
     const date = points.at(-1)?.date;
-    const current = Object.fromEntries(Object.entries(stageBars).filter(([, history]) => history.at(-1)?.date === date));
+    const current = Object.fromEntries(Object.entries(bars).filter(([, history]) => history.at(-1)?.date === date));
     return stageDistribution('Market Overview', stageMembers(current));
-  }, [points, stageBars]);
+  }, [points, bars]);
 
   return <div className="stage-analysis market-breadth">
     <div className="market-breadth-gauges">

@@ -1,4 +1,4 @@
-import type { Bar } from '../demoBars.ts'
+import type { Bar } from '../barAggregation.ts'
 import { ema, highest, lowest, sma } from './ma.ts'
 
 export interface NavigatorSignals {

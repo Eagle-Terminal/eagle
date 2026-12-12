@@ -17,6 +17,7 @@ const number = (key: string, label: string, initial: number, min = 1, max = 500,
 const color = (key: string, label: string, initial: string): StudyField => ({ key, label, initial, type: 'color' });
 const flag = (key: string, label: string, initial = true): StudyField => ({ key, label, initial, type: 'checkbox' });
 const select = (key: string, label: string, initial: string, options: readonly string[]): StudyField => ({ key, label, initial, options, type: 'select' });
+export const DEFAULT_OPENING_RANGE_SESSIONS = 5;
 export const averageSourceField = select('source', 'Price source', 'Close', MA_SOURCES);
 const volumeFields = [
   flag('averageOn', 'Volume average'), number('average', 'MA Length', 20),
@@ -57,7 +58,7 @@ const studyDefinitions = [
     color('support', 'Support color', green), color('resistance', 'Resistance color', red),
   ] },
   { id: 'openingRange', name: 'Opening Range Breakout', short: 'ORB', placement: 'price', intradayOnly: true, fields: [
-    number('duration', 'Opening range (minutes)', 15, 1, 390), number('history', 'Sessions to show', 5, 1, 15),
+    number('duration', 'Opening range (minutes)', 15, 1, 390), number('history', 'Sessions to show', DEFAULT_OPENING_RANGE_SESSIONS, 1, 15),
     flag('showMid', 'Show midpoint', false), flag('showBreakout', 'Mark first breaks'),
     color('upperColor', 'High color', green), color('lowerColor', 'Low color', red), color('midColor', 'Midpoint color', gold),
   ] },

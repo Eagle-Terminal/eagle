@@ -514,7 +514,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 </select>
               </label> : marketStage ? <StageDisplaySettings settings={marketStage} onSettings={setMarketStage} />
                 : positionList ? <OpenPositionColumns settings={positionList} onSettings={setPositionList} />
-                : themeTracker ? <ThemeTrackerSettingsPanel data={market} settings={themeTracker} onSettings={setThemeTracker} update={updateMarket} />
+                : themeTracker ? <ThemeTrackerSettingsPanel data={market} update={updateMarket} />
                 : watchlist ? <><button type="button" role="menuitem" tabIndex={-1} onClick={() => {
                 void updateMarket(current => ({ ...current, treeOnRight: !current.treeOnRight }));
               }}>Move sidebar to the {market.treeOnRight ? 'left' : 'right'}</button>
@@ -601,14 +601,14 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : marketStage ? <StageAnalysis key={marketStage.level} bars={dailyBars}
                   companies={market.companies ?? {}} selected={symbol} selectSymbol={selectSymbol}
                   settings={marketStage} onSettings={setMarketStage} />
-                : themeTracker ? <ThemeTracker builtIn={[]} quotes={dailyBars}
+                : themeTracker ? <ThemeTracker quotes={dailyBars}
                   data={market} settings={themeTracker} selected={symbol} selectSymbol={selectSymbol} />
                 : economic ? <EconomicCalendar events={economicEvents} today={calendarToday} settings={economic} />
                 : panel.kind === 'earnings-calendar' ? <EarningsCalendar events={earningsEvents} today={calendarToday}
                   settings={panel.earningsCalendar ?? defaultEarningsSettings}
                   onSettings={earningsCalendar => updateOptions(panel.id, { earningsCalendar })}
                   selected={symbol} selectSymbol={selectSymbol} update={updateMarket} />
-                : panel.kind === 'market-breadth' ? <MarketBreadth bars={dailyBars} stageBars={dailyBars} />
+                : panel.kind === 'market-breadth' ? <MarketBreadth bars={dailyBars} />
                 : positionSize ? <PositionSizeCalculator data={market} selected={symbol}
                   settings={positionSize} onSettings={setPositionSize} />
                 : reports ? <ReportsPanel data={market} selected={selectedReports} expanded={!!activeReportPicker}

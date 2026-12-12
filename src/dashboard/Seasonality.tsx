@@ -17,12 +17,12 @@ function niceStep(span: number) {
 /** Escala simétrica: o que cabe para cima cabe para baixo, então o zero fica no meio da caixa. */
 function useScale(plot: SeasonalityPlot) {
   return useMemo(() => {
-    const peak = Math.max(...plot.series.flatMap(series => series.values).map(Math.abs), Number.EPSILON);
-    const step = niceStep(peak * 2);
-    const max = Math.ceil(peak / step) * step || step;
+    const peak = Math.max(0, ...plot.series.flatMap(series => series.values).map(Math.abs));
+    const step = peak === 0 ? .01 : Math.max(.00001, niceStep(peak * 2));
+    const divisions = Math.max(1, Math.ceil(peak / step));
+    const max = divisions * step;
     const y = (value: number) => BOX * (max - value) / (max * 2);
-    const ticks: number[] = [];
-    for (let value = -max; value <= max + step / 2; value += step) ticks.push(Number(value.toFixed(10)));
+    const ticks = Array.from({ length: divisions * 2 + 1 }, (_, index) => (index - divisions) * step);
     // Casas decimais pelo passo, senão o zero sairia como 0,000% ao lado de 2,0%.
     const digits = Math.min(3, Math.max(0, Math.ceil(-Math.log10(step * 100)) + 1));
     return { y, ticks, zero: y(0), labels: ticks.map(value => (value * 100).toFixed(digits) + '%') };
@@ -90,7 +90,6 @@ function Plot({ plot, title, shape }: { plot: SeasonalityPlot; title: string; sh
   </div>;
 }
 
-/** Vai para o diálogo de Settings do painel, nos três pontinhos. */
 /** As duas listas que o painel e a fileira da watchlist oferecem iguais. */
 export const StyleOptions = () => <>
   {SEASONALITY_STYLES.map(style => <option key={style} value={style}>{style === 'bars' ? 'Bars' : 'Line'}</option>)}

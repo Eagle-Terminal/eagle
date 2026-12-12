@@ -1,14 +1,14 @@
 export const themePeriods = ['today', 'since-open', '1w', '1m', '3m', 'ytd'] as const;
 export type ThemePeriod = typeof themePeriods[number];
-export type ThemeTrackerSettings = { period: ThemePeriod; showBuiltIn: boolean };
+export type ThemeTrackerSettings = { period: ThemePeriod };
 export type ThemeBasket = { id: string; name: string; symbols: readonly string[] };
 export type ThemeQuote = { date: string; close: number; open?: number };
 export type ThemeQuotes = Readonly<Record<string, readonly ThemeQuote[]>>;
 
-export const defaultThemeTracker: ThemeTrackerSettings = { period: 'today', showBuiltIn: true };
+export const defaultThemeTracker: ThemeTrackerSettings = { period: 'today' };
 
 export function validThemeTracker(settings: ThemeTrackerSettings) {
-  return !!settings && themePeriods.includes(settings.period) && typeof settings.showBuiltIn === 'boolean';
+  return !!settings && themePeriods.includes(settings.period);
 }
 
 const lookback = { '1w': 5, '1m': 21, '3m': 63 };
@@ -47,7 +47,7 @@ export function rankThemes(baskets: readonly ThemeBasket[], quotes: ThemeQuotes,
     const members = [...new Set(basket.symbols)].map(symbol => ({ symbol, change: themeReturn(quotes[symbol], period, date) }))
       .sort((a, b) => byPerformance(a.change, b.change) || a.symbol.localeCompare(b.symbol));
     const returns = members.flatMap(member => member.change === undefined ? [] : [member.change]);
-    // The preview has no thematic benchmark feed. Use equal weights for constituents with prices.
+    // Use equal weights for constituents with prices.
     const change = returns.length ? returns.reduce((sum, value) => sum + value, 0) / returns.length : undefined;
     return { ...basket, members, change };
   }).sort((a, b) => byPerformance(a.change, b.change) || a.name.localeCompare(b.name));

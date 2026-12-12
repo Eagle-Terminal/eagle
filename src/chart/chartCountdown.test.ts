@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chartCountdown, formatCountdown } from './chartCountdown.ts';
-import type { Bar } from './demoBars.ts';
+import type { Bar } from './barAggregation.ts';
 
 const ONE_DAY = 86400;
 // 2026-12-07 é uma segunda-feira; os tempos das barras são o relógio de Nova York.

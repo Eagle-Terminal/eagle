@@ -386,12 +386,12 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .theme-tracker [data-direction='up'] { color: var(--theme-gain); }
 .theme-tracker [data-direction='down'] { color: var(--theme-loss); }
 .theme-tracker [data-direction='flat'] { color: var(--muted); }
-.theme-tracker-member, .theme-tracker-drill { grid-template-columns: auto minmax(0, 1fr) 7ch; }
+.theme-tracker-member { grid-template-columns: minmax(0, 1fr) 7ch; }
+.theme-tracker-drill { grid-template-columns: auto minmax(0, 1fr) 7ch; }
 .theme-tracker-drill { min-height: 24px; }
 .theme-tracker-drill button { display: grid; place-items: center; color: var(--gold); }
 .theme-tracker-member[data-selected='true'] button { color: var(--gold); }
 .theme-tracker-member button { padding: 0; color: inherit; background: transparent; border: 0; text-align: left; font: inherit; }
-.theme-tracker-member input, .theme-tracker-settings input { margin: 0; accent-color: var(--gold); }
 .theme-tracker footer { flex: none; padding: 4px 6px; border-top: 1px solid var(--row-line, #242424); color: var(--muted); }
 .theme-tracker-settings { display: grid; gap: 6px; }
 .theme-tracker-settings > strong { color: var(--gold); }

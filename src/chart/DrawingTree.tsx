@@ -19,7 +19,7 @@ export type DrawingTreeActions = {
 };
 
 const templateKey = (tool: ToolId, name: string) => 'drawingTemplate:' + tool + ':' + name;
-const tickerLabel = (key: string) => key.startsWith('symbol:') ? key.slice(7) : 'Demo';
+const tickerLabel = (key: string) => key.startsWith('symbol:') ? key.slice(7) : 'No symbol';
 type Draft = { tool: ToolId; name: string; source?: DrawingDefaults; previous?: string };
 
 export function DrawingTree({ query, library, actions, favorite, toggle }: {

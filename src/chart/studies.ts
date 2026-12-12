@@ -1,6 +1,7 @@
 import { movingAverage } from './calc/ma.ts';
 import { alignBenchmark, crossovers, rsLine, rsNewHighs } from './calc/rs.ts';
-import { barsForTimeframe, demoBars, exchangeChartTime, timeframeStart } from './demoBars.ts';
+import { groupDailyBars, exchangeChartTime, timeframeStart } from './barAggregation.ts';
+import type { Bar } from './barAggregation.ts';
 import { sessionLimits } from './intraday.ts';
 import type { Timeframe } from './chartSettings.ts';
 import { isIntraday } from './timeframes.ts';
@@ -8,7 +9,7 @@ import { kmaLines } from './studySettings.ts';
 import type { AverageLine, KmaSettings, RsSettings } from './studySettings.ts';
 import type { Marker, Pane, Series } from './engine/index.ts';
 
-type Bars = ReturnType<typeof demoBars>;
+type Bars = Bar[];
 
 function source(bar: Bars[number], field: AverageLine['source']) {
   switch (field) {
@@ -26,7 +27,7 @@ export function kmaSeries(settings: KmaSettings, bars: Bars, daily: Bars, timefr
   const tiers = ['5m', '1D', '1W', '1M'] as const;
   const activeTier = isIntraday(timeframe) ? '5m' : timeframe === '1D' || timeframe === '1W' ? timeframe : '1M';
   return tiers.slice(tiers.indexOf(activeTier)).flatMap(tier => {
-    const sourceBars = tier === activeTier ? bars : barsForTimeframe(daily, tier);
+    const sourceBars = tier === activeTier ? bars : groupDailyBars(daily, tier);
     return kmaLines(settings, tier).flatMap((line, index) => {
       if (!line.on || (tier !== activeTier && !line.lowerTf)) return [];
       const values = movingAverage(line.type, sourceBars.map(bar => source(bar, line.source)), line.period);

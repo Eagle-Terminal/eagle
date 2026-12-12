@@ -3,7 +3,7 @@ import type { IndicatorKind } from '../chart/chartSettings.ts';
 import { ema, sma } from '../chart/calc/ma.ts';
 import { calculateTechnical } from '../chart/technicalStudies.ts';
 import { technicalDefinition } from '../chart/technicalCatalog.ts';
-import type { Bar } from '../chart/demoBars.ts';
+import type { Bar } from '../chart/barAggregation.ts';
 import type { MarketData } from './marketData.ts';
 import { compileWatchFormula } from './watchFormula.ts';
 

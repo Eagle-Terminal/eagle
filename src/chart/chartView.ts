@@ -5,7 +5,7 @@ import type { ManualPriceView, PriceScale } from './engine/core/priceScale.ts';
 import type { Indicator, Timeframe } from './chartSettings.ts';
 import { isIntraday, timeframeSeconds, validTimeframe } from './timeframes.ts';
 import { technicalDefinition } from './technicalCatalog.ts';
-import { exchangeChartTime, exchangeInstant, nextTimeframeStart } from './demoBars.ts';
+import { exchangeChartTime, exchangeInstant, nextTimeframeStart } from './barAggregation.ts';
 
 /**
  * A panel's view of one interval. A view with the newest bar on screen (its centre inside the plot) follows it: the

@@ -1,6 +1,6 @@
 import type { Marker } from './engine/index.ts';
-import type { Bar } from './demoBars.ts';
-import { timeframeStart } from './demoBars.ts';
+import type { Bar } from './barAggregation.ts';
+import { timeframeStart } from './barAggregation.ts';
 import type { Timeframe } from './timeframes.ts';
 import type { AdvancedAppearance } from './chartAppearance.ts';
 import { EVENT_KINDS } from './chartAppearance.ts';

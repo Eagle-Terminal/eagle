@@ -1,5 +1,5 @@
 import { atrMultiple } from './calc/atr.ts';
-import type { Bar } from './demoBars.ts';
+import type { Bar } from './barAggregation.ts';
 
 export const DATA_POINTS = {
   open: { label: 'Open', group: 'Price & Volume' },
