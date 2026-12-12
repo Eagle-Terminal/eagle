@@ -2800,6 +2800,10 @@ describe('painéis de Markets', () => {
   });
 
   it('configura um Screener com universo salvo e aplica fórmulas nas colunas', async () => {
+    const initial = initialWorkspace();
+    const dashboard = initial.folders.find(folder => folder.name === 'Markets')!.dashboards[0];
+    dashboard.marketData = { ...marketFixture(), customWatchMetrics: { DISTANCIA: 'PRICE - MA200' } };
+    localStorage.setItem(storageKey, JSON.stringify(initial));
     await render(<App />);
     await click(byLabel('Open pages and dashboards'));
     await openMarketsDashboard();
@@ -2812,13 +2816,33 @@ describe('painéis de Markets', () => {
     await click(keylessButton('Screener', byLabel('Watchlist options', grid)));
     const reopened = byLabel('Configure Screener', grid);
     await enterValue(byLabel('Screener universe', reopened), 'list:favorites');
-    await enterValue(byLabel('Custom metric name', reopened), 'DISTANCIA');
-    await enterValue(byLabel('Custom metric formula', reopened), 'PRICE - MA200');
-    await click(keylessButton('Save metric', reopened));
-    await enterValue(byLabel('Screener filter', reopened), 'DISTANCIA > 0 && ADR > 5');
+    async function addRule(label: string) {
+      await click(byLabel('Select metric or indicator', reopened));
+      await enterValue(byLabel('Search metrics and indicators', reopened), label);
+      await click(keylessButton(label, byLabel('Metrics and indicators', reopened)));
+    }
+    await addRule('Simple Moving Average');
+    assert.ok(byLabel('Rule 1: SMA', reopened));
+    await enterValue(byLabel('Operator for rule 1', reopened), '<');
+    await enterValue(byLabel('Compare rule 1 with', reopened), 'metric:PRICE');
+    await addRule('Average Daily Range (ADR)');
+    await enterValue(byLabel('Value for rule 2', reopened), '5');
+    await addRule('Price');
+    await enterValue(byLabel('Compare rule 3 with', reopened), 'calculation');
+    await enterValue(byLabel('Calculation for rule 3', reopened), 'MA200 + 10');
+    await addRule('Price');
+    await enterValue(byLabel('Compare rule 4 with', reopened), 'code');
+    await enterValue(byLabel('Code for rule 4', reopened), 'return DISTANCIA > 0;');
     await click(keylessButton('Apply', reopened));
     const table = byLabel('Watchlist assets', grid);
     assert.deepEqual([...table.querySelectorAll('tbody th')].map(row => row.textContent), ['ORBX']);
+    await click(byLabel('Options for Indices', grid));
+    await click(keylessButton('Screener', byLabel('Watchlist options', grid)));
+    const savedScreen = byLabel('Configure Screener', grid);
+    assert.equal((byLabel('Compare rule 1 with', savedScreen) as HTMLSelectElement).value, 'metric:PRICE');
+    assert.equal((byLabel('Calculation for rule 3', savedScreen) as HTMLInputElement).value, 'MA200 + 10');
+    assert.equal((byLabel('Code for rule 4', savedScreen) as HTMLTextAreaElement).value, 'return DISTANCIA > 0;');
+    await click(keylessButton('Cancel', savedScreen));
     const column = table.querySelector('thead [data-column="EPS"]');
     if (!column) {
       await click(byLabel('Add column', grid));

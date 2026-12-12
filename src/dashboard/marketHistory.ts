@@ -8,6 +8,7 @@ export type PriceBar = {
   high?: number;
   low?: number;
   close: number;
+  volume?: number;
 };
 export type PriceSeries = { intraday?: PriceBar[]; daily?: PriceBar[] };
 
@@ -17,6 +18,7 @@ function validPriceSeries(series: PriceSeries, validDate: (value: string) => boo
     [series.intraday, series.daily].every(bars => bars === undefined || Array.isArray(bars) &&
       bars.every(bar => bar && Number.isSafeInteger(bar.time) && Math.abs(bar.time) <= 8.64e15 &&
         (bar.session === undefined || typeof bar.session === 'string' && validDate(bar.session)) &&
+        (bar.volume === undefined || Number.isFinite(bar.volume) && bar.volume >= 0) &&
         validPrice(bar.close) && [bar.open, bar.high, bar.low].every(value => value === undefined || validPrice(value)) &&
         (bar.high === undefined || bar.high >= Math.max(bar.open ?? bar.close, bar.close)) &&
         (bar.low === undefined || bar.low <= Math.min(bar.open ?? bar.close, bar.close))) &&
@@ -59,4 +61,9 @@ export const fundamentalColumns = [
     'U/D Vol Ratio', 'Alpha', 'Beta', 'Dividend Yield', 'Ex-Div Date', 'Shares in Float', 'Short Interest Float'],
   ['EPS Growth Rate', 'Earnings Surprise', 'Earnings Stability', 'Sales Growth Rate', 'PreTax Margin', 'Return on Equity',
     'Cash Flow', 'Debt', 'R&D', 'P/E', 'Forward P/E', 'Price Sales', 'Mutual Fund %', 'Short Interest'],
+];
+
+export const fundamentalGroupFields = [
+  fundamentalColumns[0].slice(0, 8), fundamentalColumns[0].slice(8),
+  fundamentalColumns[1].slice(0, 7), fundamentalColumns[1].slice(7),
 ];

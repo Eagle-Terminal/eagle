@@ -920,10 +920,21 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-column-sort-mark[data-descending] { rotate: 180deg; }
 .action-menu:has(.market-column-editor) { width: 230px; }
 .action-menu:has(.market-screener-form) { width: min(285px, calc(100vw - 16px)); }
-.market-screener-form label { display: grid; gap: 3px; }
-.market-screener-form :is(input, select) { width: 100%; min-width: 0; padding: 3px 5px; border: 1px solid var(--control-line, #373737); background: var(--surface-raised, #111); color: inherit; font: inherit; }
-.market-screener-form summary { cursor: default; color: var(--gold); }
-.market-screener-form small { color: var(--muted); }
+.market-screener-form label, .market-screener-picker { display: grid; gap: 3px; min-width: 0; }
+.market-screener-form :is(select, .market-screener-trigger, .market-screener-rule-value input, textarea) {
+  width: 100%; min-width: 0; padding: 3px 5px; border: 1px solid var(--control-line, #373737);
+  background: var(--surface-raised, #111); color: inherit; font: inherit;
+}
+.action-menu .market-screener-trigger { display: flex; justify-content: space-between; align-items: center; }
+.market-screener-trigger svg { flex: none; width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.4; }
+.market-screener-pick-list { min-width: 0; border: 1px solid var(--row-line, #242424); }
+.market-screener-groups { max-height: 135px; overflow-y: auto; scrollbar-width: thin; }
+.market-screener-rule { display: grid; grid-template-columns: minmax(0, .8fr) 38px minmax(0, 1.2fr) 18px; align-items: start; gap: 4px; }
+.market-screener-rule > strong { min-width: 0; align-self: center; color: var(--gold); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.action-menu .market-screener-remove { grid-column: 4; width: 18px; height: 20px; padding: 0; justify-content: center; }
+.market-screener-rule-value { grid-column: 2 / -1; display: grid; gap: 2px; min-width: 0; }
+.market-screener-rule-value textarea { resize: vertical; }
+.market-screener-rule-value small { color: var(--market-negative); }
 .market-popup-editor { display: grid; gap: 8px; padding: 8px; }
 .market-popup-editor > input { min-width: 0; padding: 3px 5px; border: 1px solid var(--control-line, #373737); border-radius: 2px; background: var(--surface-raised, #111); color: inherit; font: inherit; }
 .market-popup-editor-actions { display: flex; gap: 4px; flex-wrap: wrap; }

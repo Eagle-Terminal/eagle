@@ -10,7 +10,7 @@ import { ActionMenu, contextMenuHandlers } from '../ActionMenu.tsx';
 import type { MenuAnchor } from '../ActionMenu.tsx';
 import type { CSSProperties } from 'react';
 import type { CompanyData, MarketData, UpdateMarket } from './marketData.ts';
-import { comparedSymbols, fundamentalColumns as metrics } from './marketHistory.ts';
+import { comparedSymbols, fundamentalColumns as metrics, fundamentalGroupFields } from './marketHistory.ts';
 import type { FinancialResult } from './marketHistory.ts';
 import { filterMetricGroups, METRIC_GROUPS, MetricGroup } from './MetricGroups.tsx';
 import { MetricsProfiles } from './MetricsProfiles.tsx';
@@ -37,7 +37,7 @@ function addMetric(layout: string[][], id: string) {
   if (!column && layout.length < METRIC_COLUMN_LIMIT) layout.push(column = []);
   column?.push(id);
 }
-const groupFields = [METRIC_RESULT_TABLES, metrics[0].slice(0, 8), metrics[0].slice(8), metrics[1].slice(0, 7), metrics[1].slice(7)];
+const groupFields = [METRIC_RESULT_TABLES, ...fundamentalGroupFields];
 const allMetricLabels = metrics.flat();
 const metricGroups = METRIC_GROUPS.map((name, index) => ({ name, fields: groupFields[index] }));
 const number = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });

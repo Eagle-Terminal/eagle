@@ -1,13 +1,13 @@
-import { watchSourceKey, watchSymbolsFor } from './marketData.ts';
+import { hasWatchScreenRules, watchSourceKey, watchSymbolsFor } from './marketData.ts';
 import type { MarketData, WatchSource } from './marketData.ts';
 
 export type ReportScreen = WatchSource & { name: string };
 
 export function reportScreens(data: MarketData): ReportScreen[] {
   return [
-    ...data.folders.flatMap(folder => folder.screen?.condition || folder.screen?.source
+    ...data.folders.flatMap(folder => hasWatchScreenRules(folder.screen) || folder.screen?.source
       ? [{ kind: 'folder' as const, id: folder.id, name: folder.name }] : []),
-    ...data.lists.flatMap(list => list.screen?.condition || list.screen?.source
+    ...data.lists.flatMap(list => hasWatchScreenRules(list.screen) || list.screen?.source
       ? [{ kind: 'list' as const, id: list.id, name: list.name }] : []),
   ];
 }

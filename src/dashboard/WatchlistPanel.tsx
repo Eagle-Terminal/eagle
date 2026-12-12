@@ -16,7 +16,7 @@ import { WatchlistSeasonality, WatchlistSeasonalityControls } from './WatchlistS
 import type { WatchSeasonality } from './watchSeasonalitySettings.ts';
 import type { WatchCharts } from './watchChartSettings.ts';
 import { WatchlistTable } from './WatchlistTable.tsx';
-import { UNIVERSE_WATCHLIST_ID, companyGroupSymbols, moveWatchItem, validTicker, sortWatchSymbols, deleteWatchItem, duplicateWatchItem, watchLocalDate, isNumericWatchColumn, watchSymbolsFor, watchColumnValue, watchValue, canUseWatchSource, isFixedWatchlist, canDeleteWatchItem, canTransferWatchItem, transferWatchItem, watchFolderPath, openWatchFolderPath } from './marketData.ts';
+import { UNIVERSE_WATCHLIST_ID, companyGroupSymbols, moveWatchItem, validTicker, sortWatchSymbols, deleteWatchItem, duplicateWatchItem, watchLocalDate, isNumericWatchColumn, watchSymbolsFor, watchColumnValue, watchValue, canUseWatchSource, hasWatchScreenRules, isFixedWatchlist, canDeleteWatchItem, canTransferWatchItem, transferWatchItem, watchFolderPath, openWatchFolderPath } from './marketData.ts';
 import { DeleteForm } from '../WorkspaceForms.tsx';
 import { WatchScreener } from './WatchScreener.tsx';
 import { FolderColor, PinIcon } from './MarketFlags.tsx';
@@ -289,7 +289,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
   function renderList(item: WatchList, depth = 0) {
     return <div key={item.id} className="market-tree-row market-list-row" style={treeIndent(depth)} data-nested={item.folderId !== null || undefined}
       data-active={!screener && list?.id === item.id || undefined}
-      data-screened={Boolean(item.screen?.condition.trim()) || undefined} {...rowMenu({ kind: 'list', item })}
+      data-screened={hasWatchScreenRules(item.screen) || undefined} {...rowMenu({ kind: 'list', item })}
       {...treeDrag.drag('list', item.id)}
       {...treeDrag.drop(`list:${item.id}`, source => source.kind === 'list' && source.id !== item.id,
         (source, side) => moveList(source.id, item.folderId, item.id, side === 'before' ? 'before' : 'after'))}>
@@ -504,7 +504,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
     {screenEditor && <ActionMenu anchor={screenEditor.anchor} alignEnd dialog maxHeight={screenEditor.height} label="Screener"
       onClose={() => setScreenEditor(undefined)}>
       <WatchScreener data={data} target={{ kind: screenEditor.target.kind, id: screenEditor.target.item.id }} screen={screenEditor.target.item.screen}
-        update={update} onSave={screen => saveScreener(screenEditor.target, screen)} onClose={() => setScreenEditor(undefined)} />
+        onSave={screen => saveScreener(screenEditor.target, screen)} onClose={() => setScreenEditor(undefined)} />
     </ActionMenu>}
     {assetDialog && <AssetContextMenu request={{ ...assetDialog, id: assetDialog.symbol }} initialMode="alert"
       data={data} list={list} editableSource={false} selectSymbol={selectSymbol} update={update} apply={apply}

@@ -36,6 +36,8 @@ import { assetClasses, validAssetPreferences, validMetricsCompanyProfile, validM
 import type { AssetClass, MetricsCompanyProfile, MetricsPreferences, MetricsProfile } from './metricsProfilePreferences.ts';
 import { normalizeSearch } from './SearchField.tsx';
 import { compileWatchFormula } from './watchFormula.ts';
+import { compileScanRule, scanValues, validScanRule } from './watchScreenRules.ts';
+import type { ScanRule } from './watchScreenRules.ts';
 import { validWatchColorRules } from './watchColumnColors.ts';
 import type { WatchColorRule } from './watchColumnColors.ts';
 
@@ -124,7 +126,7 @@ export const MAX_WATCH_COLUMN_WIDTH = 480;
 export const validTicker = (symbol: string) => /^[A-Z0-9.-]{1,12}$/.test(symbol);
 
 export type WatchSource = { kind: 'folder' | 'list'; id: string };
-export type WatchScreen = { source?: WatchSource; condition: string };
+export type WatchScreen = { source?: WatchSource } & ({ condition: string; rules?: never } | { condition?: never; rules: ScanRule[] });
 export type Screener = { kind: 'folder' | 'list'; id: string; direction: 'all' | 'up' | 'down' };
 export type WatchFolder = Pin & { id: string; name: string; parentId?: string; closed?: boolean; screen?: WatchScreen };
 export type WatchList = Pin & { charts?: WatchCharts; seasonality?: WatchSeasonality; view?: 'charts' | 'columns' | 'seasonality'; id: string; name: string; folderId: string | null; symbols: string[]; favorite?: boolean; columns?: WatchColumn[]; sort?: WatchSort; flag?: WatchFlag; color?: WatchFlag; screen?: WatchScreen; history?: Record<string, string[]> };
@@ -565,8 +567,7 @@ export function duplicateWatchItem(data: MarketData, kind: 'folder' | 'list', id
   return { ...data, folders: [...existing.slice(0, insertAt), ...folders, ...existing.slice(insertAt)], lists: [...data.lists, ...lists] };
 }
 
-const baseWatchMetrics = ['PRICE', 'MA200', 'ADR', 'ATR', 'EPS', 'RS', 'MARKET_CAP', 'PCT_D', 'PCT_WTD', 'DIVIDEND_YIELD'] as const;
-export const WATCH_FORMULA_FIELDS = baseWatchMetrics.join(', ');
+export const baseWatchMetrics = ['PRICE', 'MA200', 'ADR', 'ATR', 'EPS', 'RS', 'MARKET_CAP', 'PCT_D', 'PCT_WTD', 'DIVIDEND_YIELD'] as const;
 export function validWatchMetricName(name: string) {
   return /^[A-Z_][A-Z_0-9]{0,31}$/.test(name) && name !== 'TRUE' && name !== 'FALSE' &&
     !baseWatchMetrics.some(metric => metric === name);
@@ -575,13 +576,14 @@ function validFormula(formula: unknown) {
   return typeof formula === 'string' && formula.length <= 240 && Boolean(compileWatchFormula(formula));
 }
 function validWatchScreen(screen?: WatchScreen) {
-  return screen === undefined || Boolean(screen && typeof screen.condition === 'string' &&
-    (screen.condition === '' || validFormula(screen.condition)) &&
+  return screen === undefined || Boolean(screen &&
+    (screen.rules === undefined ? typeof screen.condition === 'string' && (screen.condition === '' || validFormula(screen.condition)) :
+      screen.condition === undefined && Array.isArray(screen.rules) && screen.rules.every(validScanRule)) &&
     (screen.source === undefined || screen.source && (screen.source.kind === 'list' || screen.source.kind === 'folder') &&
       typeof screen.source.id === 'string' && screen.source.id.length > 0));
 }
 
-export function watchFormulaValue(data: MarketData, symbol: string, formula: string) {
+function watchFormulaLookup(data: MarketData, symbol: string) {
   const live = data.watchMetrics?.[symbol];
   const cache = new Map<string, number | boolean | undefined>();
   const active = new Set<string>();
@@ -598,7 +600,15 @@ export function watchFormulaValue(data: MarketData, symbol: string, formula: str
     cache.set(name, value);
     return value;
   }
-  return compileWatchFormula(formula)?.(lookup);
+  return lookup;
+}
+
+export function watchFormulaValue(data: MarketData, symbol: string, formula: string) {
+  return compileWatchFormula(formula)?.(watchFormulaLookup(data, symbol));
+}
+
+export function hasWatchScreenRules(screen?: WatchScreen) {
+  return Boolean(screen?.condition || screen?.rules?.length);
 }
 
 export function watchColumnValue(data: MarketData, column: WatchColumn, symbol: string) {
@@ -630,20 +640,29 @@ export function canUseWatchSource(data: MarketData, target: WatchSource, source:
 
 export function watchSymbolsFor(data: MarketData, target: WatchSource): string[] {
   const visited = new Set<string>();
-  const conditions: string[] = [];
+  const conditions: Array<ReturnType<typeof compileWatchFormula>> = [];
+  const rules: Array<ReturnType<typeof compileScanRule>> = [];
   let source = target;
   for (;;) {
     const key = watchSourceKey(source);
     const item = watchSourceItem(data, source);
     if (!item || visited.has(key)) return [];
     visited.add(key);
-    if (item.screen?.condition) conditions.push(item.screen.condition);
+    if (item.screen?.condition) conditions.push(compileWatchFormula(item.screen.condition));
+    if (item.screen?.rules) rules.push(...item.screen.rules.map(compileScanRule));
     if (item.screen?.source) {
       source = item.screen.source;
       continue;
     }
     const own = 'symbols' in item ? item.symbols : data.lists.filter(list =>
       watchFolderPath(data.folders, list.folderId).some(folder => folder.id === item.id)).flatMap(list => list.symbols);
-    return [...new Set(own)].filter(symbol => conditions.every(condition => watchFormulaValue(data, symbol, condition) === true));
+    const symbols = [...new Set(own)];
+    if (!conditions.length && !rules.length) return symbols;
+    return symbols.filter(symbol => {
+      const lookup = watchFormulaLookup(data, symbol);
+      if (!conditions.every(condition => condition?.(lookup) === true)) return false;
+      const values = scanValues(data, symbol, lookup);
+      return rules.every(rule => rule(values));
+    });
   }
 }
