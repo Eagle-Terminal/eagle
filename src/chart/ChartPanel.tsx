@@ -31,7 +31,7 @@ import { HISTORY_RECENT_BARS, benchmarkNeed, coversStudyWindow, coversUtcWindow,
 import { intradayBase, intradayMinutes } from './intraday.ts';
 import type { IntradayTimeframe, SessionMode } from './intraday.ts';
 import { HISTORY_SWITCH_BARS, anchorView, barsAfter, captureView, carryView, followingNow, indicatorWarmup, keepAnchor, leaveFraming, openingView, placeFraming,
-  placeView, restoreView, slotsOf, switchPlacement, switchRequest, untouchedFraming, viewNeed } from './chartView.ts';
+  placeView, restoreView, switchPlacement, switchRequest, untouchedFraming, viewNeed } from './chartView.ts';
 import type { ChartViews, PlacedView, PriceFraming, SavedChartView, SwitchRequest } from './chartView.ts';
 import type { HistorySymbol } from './historyPilot.ts';
 import { isCryptoSymbol } from './historyUniverse.ts';
@@ -80,10 +80,12 @@ type StudySeries = { series: Series[]; readout?: StudyReadout };
 
 /**
  * The view to place while bars arrive (saved, or from a template), until the user moves the chart; null: the default.
- * `scale`: the manual price range saved with the view the panel opened with, placed once the bars arrive.
+ * `scale`: the manual price range saved with the view the panel opened with, placed once the bars arrive; `exact`: the
+ * range on screen carried to another timeframe of the same symbol.
  * `switchTo`: a switch out of an older stretch, placed once the destination's newest bars are in (switchPlacement).
  */
-type Placement = { series: string; target: PlacedView | null; scale?: { series: string; low: number; high: number }; switchTo?: SwitchRequest };
+type Placement = { series: string; target: PlacedView | null; scale?: { series: string; low: number; high: number; exact?: true };
+  switchTo?: SwitchRequest };
 
 type ChartSeries = {
   pane: Pane;
@@ -109,6 +111,14 @@ function priceWindow(bars: Bar[], chart: Chart) {
     high = Math.max(high, bars[index].high);
   }
   return { low, high, base: bars[from].close };
+}
+
+/** The rightmost visible bar when no visible bar reaches the prices `low` to `high`; undefined when one does. */
+function barOutside(bars: Bar[], chart: Chart, low: number, high: number) {
+  const { from, to } = chart.timeScale.visibleDataRange();
+  if (!bars[from] || !bars[to]) return;
+  for (let index = from; index <= to; index++) if (bars[index].high >= low && bars[index].low <= high) return;
+  return bars[to];
 }
 
 function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[], daily: Bar[], symbol: string,
@@ -247,8 +257,11 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
         const range = priceWindow(bars, chart);
         if (range) scale.setBase(range.base);
       }
+      // A switch of timeframe keeps the exact range, moved with the same amplitude only when no visible bar reaches it,
+      // to bring back the one at the right.
       const last = bars.at(-1)!;
-      scale.restorePriceRange(saved.low, saved.high, { low: last.low, high: last.high });
+      if (saved.exact) scale.restorePriceRange(saved.low, saved.high, barOutside(bars, chart, saved.low, saved.high), false);
+      else scale.restorePriceRange(saved.low, saved.high, { low: last.low, high: last.high });
       pendingPriceView.current = undefined;
       framed.current = undefined;
     }
@@ -742,8 +755,7 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
     const opening = placement.current.series === '';
     const sameInterval = placement.current.series.split('|')[1] === settings.timeframe;
     // Capture the actual viewport before replacing its data, including any fractional pan still on screen.
-    const previousView = chart && (sameInterval || viewing.current.pending) ?
-      captureView(chart, viewing.current.symbol, viewing.current.timeframe, viewing.current.atHead) : null;
+    const previousView = chart && captureView(chart, viewing.current.symbol, viewing.current.timeframe, viewing.current.atHead);
     if (viewing.current.pending) {
       clearTimeout(viewing.current.pending);
       viewing.current.pending = 0;
@@ -761,14 +773,13 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
     let switchTo: SwitchRequest | undefined;
     if (opening || fromTemplate || sharedViewChanged) target = fromTemplate ?? (sharedViewChanged ? stored : null) ?? reopened ?? null;
     else if (historyPilot && pilotTimeframe) {
-      // A switch in the same tab (the 300-bar rule): the zoom saved for the destination, or the one on screen; where
-      // the chart was and the space after the newest bar, from the screen.
-      const saved = !sameInterval && stored ? slotsOf(stored) : undefined;
+      // A switch in the same tab (the 300-bar rule): the zoom, where the chart was and the space after the newest bar,
+      // all from the screen, also on an interval with a saved view.
       const pending = placement.current.switchTo;
       const ts = chart?.timeScale;
-      if (pending) switchTo = { ...pending, slots: saved ?? pending.slots };
+      if (pending) switchTo = pending;
       else if (chart && ts?.width && ts.count) {
-        const slots = saved ?? ts.width / ts.spacing;
+        const slots = ts.width / ts.spacing;
         // Out of an older stretch, the date of the rightmost bar on screen; with the newest bar on screen, the space
         // after it, in bars, at the same spacing: a series with fewer bars leaves the rest of the plot empty on the left.
         // The end of that bar on the calendar and the clock of the ticker on screen (a crypto pair: calendar days, UTC).
@@ -777,8 +788,9 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
         const space = Math.max(0, ts.rightOffset);
         if (!switchTo) target = { symbol: symbol ?? '', interval: settings.timeframe, follow: true, bars: Math.max(1, slots - space), offset: space, from: 0, to: 0 };
       }
-      // Nothing on screen yet: the view still being placed, or the saved one at the present.
-      else target = sameInterval ? current ?? lastView.current : stored ? openingView(stored, margin) : null;
+      // Nothing on screen yet: the view still being placed (one that follows the newest bar carries to another
+      // interval), or the saved one at the present.
+      else target = sameInterval || current?.follow ? current ?? lastView.current : stored ? openingView(stored, margin) : null;
     } else {
       // Without the history pilot: the same dates on another ticker, the saved view of another timeframe.
       const kept = sameInterval ? previousView ?? current ?? lastView.current : null;
@@ -786,8 +798,14 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
         current?.carried ? current as PlacedView & { carried: true } : null);
       target = kept ?? reopened ?? carried;
     }
-    // The price scale comes back only when the panel opens: on a switch, the scale on screen carries over.
-    const scale = opening && !fromTemplate && stored?.scale === 'manual' ? { series: seriesId, low: stored.priceLow!, high: stored.priceHigh! } : undefined;
+    // The saved price scale comes back only when the panel opens. On a switch the scale on screen carries over: another
+    // timeframe of the same symbol keeps its exact manual range (or the one still being placed); another ticker frames
+    // it on the new prices (useChartSeries).
+    const onScreen = previousView ? previousView.scale === 'manual' ? { low: previousView.priceLow!, high: previousView.priceHigh! } : undefined :
+      placement.current.scale;
+    const keepRange = historyPilot && !opening && !sameInterval && viewing.current.symbol === (symbol ?? '') && onScreen;
+    const scale = opening && !fromTemplate && stored?.scale === 'manual' ? { series: seriesId, low: stored.priceLow!, high: stored.priceHigh! } :
+      keepRange ? { series: seriesId, low: keepRange.low, high: keepRange.high, exact: true as const } : undefined;
     placement.current = { series: seriesId, target: target && { ...target, symbol: symbol ?? '' }, scale, switchTo };
     if (fromTemplate) {
       const view = { ...fromTemplate, symbol: symbol ?? '' };

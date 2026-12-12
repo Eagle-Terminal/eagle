@@ -150,9 +150,10 @@ export class PriceScale {
   /**
    * Faixa manual salva, em preços. Se a barra `fit` não cabe inteira nela, a faixa anda o mínimo necessário com a
    * mesma amplitude (no valor da escala: preço na linear e no percentual, proporção entre topo e base na log) e só se
-   * amplia quando a barra é maior que a amplitude.
+   * amplia quando a barra é maior que a amplitude. Com `widen` falso a amplitude nunca muda: uma barra maior que ela
+   * fora da faixa traz só a ponta mais próxima até a borda.
    */
-  restorePriceRange(low: number, high: number, fit?: { low: number; high: number }): void {
+  restorePriceRange(low: number, high: number, fit?: { low: number; high: number }, widen = true): void {
     let bottom = this.toValue(low)
     let top = this.toValue(high)
     if (!(top > bottom) || !Number.isFinite(top - bottom)) return
@@ -160,8 +161,11 @@ export class PriceScale {
       const a = this.toValue(Math.min(fit.low, fit.high))
       const b = this.toValue(Math.max(fit.low, fit.high))
       const span = top - bottom
-      if (b - a > span) [bottom, top] = [a, b]
-      else if (a < bottom) [bottom, top] = [a, a + span]
+      if (b - a > span) {
+        if (widen) [bottom, top] = [a, b]
+        else if (b < bottom) [bottom, top] = [b - span, b]
+        else if (a > top) [bottom, top] = [a, a + span]
+      } else if (a < bottom) [bottom, top] = [a, a + span]
       else if (b > top) [bottom, top] = [b - span, b]
     }
     this.lo = bottom
