@@ -3,6 +3,7 @@
 // { reason: "no-bars" }, and a failure as 502 with the service's reason code only; POST /api/chart-notice (notice: true)
 // forwards a chart's notice, at most 2 KB.
 import { isHistorySeries, isHistorySymbol } from '../src/chart/historyUniverse.ts';
+import { createMetricInputsRoute } from './metricInputsRoute.mjs';
 
 export const HISTORY_HEADERS = [
   'X-Eagle-History-Cache', 'X-Eagle-History-Symbol', 'X-Eagle-History-Interval', 'X-Eagle-History-Session',
@@ -136,6 +137,7 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
 export function createHistoryRoutes({ base, token, log } = {}) {
   const make = options => base || token ? createHistoryProxy({ base, token, log, ...options }) : unavailableHistory;
   return new Map([
+    ['/api/metric-inputs', createMetricInputsRoute()],
     ['/api/chart-history', make({})],
     ['/api/chart-live', make({ live: true })],
     ['/api/chart-notice', make({ notice: true })],

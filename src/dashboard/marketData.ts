@@ -11,6 +11,8 @@ import { assetClasses, validAssetPreferences, validMetricsCompanyProfile, validM
 import type { AssetClass, MetricsCompanyProfile, MetricsPreferences, MetricsProfile } from './metricsProfilePreferences.ts';
 import { normalizeSearch } from './SearchField.tsx';
 import { compileWatchFormula } from './watchFormula.ts';
+import { metricIdFromFormula } from '../metrics/formulaKey.ts';
+import type { MetricValues } from '../metrics/inputs.ts';
 import { validWatchColorRules } from './watchColumnColors.ts';
 import type { WatchColorRule } from './watchColumnColors.ts';
 
@@ -122,6 +124,8 @@ export type MarketData = MarketHistory & MetricsPreferences & {
   pinnedWatchSymbols?: string[];
   customWatchMetrics?: Record<string, string>;
   watchMetrics?: Record<string, Record<string, number>>;
+  // Runtime results attached by WatchlistPanel. Persisted workspace values continue to use watchMetrics.
+  resolvedMetrics?: Record<string, MetricValues>;
   hasWatchlistPages?: true;
   hasUniverseDefaults?: true;
   hasEmptyMarketDefaults?: true;
@@ -544,7 +548,11 @@ export function watchFormulaValue(data: MarketData, symbol: string, formula: str
     const builtIn = Object.hasOwn(live ?? {}, name) ? live?.[name] : undefined;
     if (typeof builtIn === 'number') return builtIn;
     const custom = Object.hasOwn(data.customWatchMetrics ?? {}, name) ? data.customWatchMetrics?.[name] : undefined;
-    if (!custom) return undefined;
+    if (!custom) {
+      const metricId = metricIdFromFormula(name);
+      const resolved = metricId && data.resolvedMetrics?.[symbol]?.[metricId];
+      return typeof resolved === 'number' || typeof resolved === 'boolean' ? resolved : undefined;
+    }
     active.add(name);
     const value = compileWatchFormula(custom)?.(lookup);
     active.delete(name);
@@ -556,6 +564,11 @@ export function watchFormulaValue(data: MarketData, symbol: string, formula: str
 
 export function watchColumnValue(data: MarketData, column: WatchColumn, symbol: string) {
   if (!column.formula) return watchValue(column.id, symbol);
+  const key = column.formula.trim().toUpperCase();
+  const metricId = Object.hasOwn(data.customWatchMetrics ?? {}, key) ? undefined : metricIdFromFormula(key);
+  const resolved = metricId ? data.resolvedMetrics?.[symbol]?.[metricId] : undefined;
+  if (typeof resolved === 'string') return resolved;
+  if (typeof resolved === 'boolean') return resolved ? 'Yes' : 'No';
   const value = watchFormulaValue(data, symbol, column.formula);
   return typeof value === 'number' ? value : undefined;
 }
@@ -581,7 +594,7 @@ export function canUseWatchSource(data: MarketData, target: WatchSource, source:
   return true;
 }
 
-export function watchSymbolsFor(data: MarketData, target: WatchSource): string[] {
+export function watchSymbolsFor(data: MarketData, target: WatchSource, withoutConditions = false): string[] {
   const visited = new Set<string>();
   const conditions: string[] = [];
   let source = target;
@@ -590,7 +603,7 @@ export function watchSymbolsFor(data: MarketData, target: WatchSource): string[]
     const item = watchSourceItem(data, source);
     if (!item || visited.has(key)) return [];
     visited.add(key);
-    if (item.screen?.condition) conditions.push(item.screen.condition);
+    if (!withoutConditions && item.screen?.condition) conditions.push(item.screen.condition);
     if (item.screen?.source) {
       source = item.screen.source;
       continue;

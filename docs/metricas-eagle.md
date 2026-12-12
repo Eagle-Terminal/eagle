@@ -1,0 +1,28 @@
+# Catálogo de métricas do Eagle
+
+A branch parte do commit `d0f675a`. O catálogo reúne 1.004 IDs canônicos, com os IDs e nomes do Lab e do MarketSurge. A watchlist e o screener aceitam as mesmas chaves que o painel **Metrics → Metric catalog**. Por exemplo, `LAB_3` é o último fechamento disponível e `MS_037` é o EPS acumulado em quatro trimestres.
+
+## Camadas
+
+- **Preços.** A interface lê as rotas do histórico e do intradiário já usadas pelo gráfico. O cálculo consome OHLCV, datas, sessões e benchmark. Os retornos de ranking do Lab são aproximações e usam um universo comum.
+- **Fundamentos.** O importador normaliza DRE, balanço, fluxo de caixa, cadastro, float, dividendos, resultados e consenso do FMP. A Massive fornece short interest e, quando contratado, guidance Benzinga.
+- **Insumos adicionais.** O snapshot pode receber `ownership`, `optionMoves`, `benchmark` e `supplied` de fontes autorizadas. `supplied` usa IDs canônicos e recebe valores oficiais ou pré-calculados. O motor também aceita um `universe` com as séries de todos os membros no mesmo corte para calcular rankings. A rota por símbolo consome resultados por universo quando eles já estão no snapshot.
+
+## Carregar dados externos
+
+Configure `EAGLE_METRICS_SNAPSHOT_DIR` para um diretório de snapshots por símbolo acessível ao processo web. Use `FMP_API_KEY` e/ou `MASSIVE_API_KEY` **no processo de importação**, com a cobertura contratada. Ative `EAGLE_BENZINGA_GUIDANCE=1` e `EAGLE_FMP_OWNERSHIP=1` quando habilitar os respectivos datasets. `SEC_EDGAR_USER_AGENT` identifica o importador com nome e contato para usar Company Facts como fonte alternativa de demonstrativos em USD, sem chave.
+
+```powershell
+node scripts/sync-metrics.mjs AAPL MSFT NVDA
+```
+
+O importador atualiza um arquivo JSON por símbolo de forma atômica. As chaves ficam no processo de importação. O serviço web lê somente os datasets previstos e nunca encaminha consultas do navegador às APIs pagas. Ative a publicação dos snapshots onde a licença do dataset permitir a exibição.
+
+## Cobertura e valores ausentes
+
+Cada campo fica pesquisável, mesmo sem valor carregado. Use **Available values only** para ver os campos calculáveis no ativo selecionado. Uma condição do screener só aceita o ativo se a expressão puder ser avaliada e retornar verdadeiro.
+
+- Alguns campos precisam de histórico desde o IPO, consenso anterior à divulgação, composição histórica de índices, posições de insiders por trimestre, cadeia de opções ou benchmarks específicos. Os snapshots podem fornecer esses insumos. A importação automática de posições de insiders e da cadeia de opções ainda não está ligada.
+- Os valores oficiais de SMR, Composite, ratings IBD e listas editoriais dependem de fonte oficial. O catálogo guarda as definições e exibe esses valores quando um snapshot autorizado os fornece. A chave FMP não entrega a letra oficial do SMR.
+- Os campos com regra proprietária ainda desconhecida permanecem sem cálculo local. As aproximações do Lab e propostas Eagle têm a regra identificada no catálogo. Fontes dos documentos de pesquisa continuam separadas.
+- O snapshot do FMP identifica a data de publicação conhecida. Uma atualização atual de consenso não serve como um valor histórico conhecido na época.

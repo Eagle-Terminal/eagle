@@ -1,7 +1,7 @@
 import { useWatchDrag } from './watchDrag.ts';
 import { MetricsSplit } from './MetricsSplit.tsx';
 import { MetricSeparator } from './MetricSeparator.tsx';
-import { Fragment, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, lazy, Suspense, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { findSeparatorPlacement } from './metricSeparatorPlacement.ts';
 import type { SeparatorPlacement } from './metricSeparatorPlacement.ts';
@@ -49,7 +49,10 @@ function GrowthCell({ change }: { change?: number }) {
   return <td data-trend={trend}>{change === undefined ? '—' : growth.format(change / 100)}</td>;
 }
 
+const MetricBrowser = lazy(() => import('../metrics/MetricBrowser.tsx').then(module => ({ default: module.MetricBrowser })));
+
 export function MetricsPanel({ symbol, data, update }: { symbol: string | null; data: MarketData; update: UpdateMarket }) {
+  const [catalogOpen, setCatalogOpen] = useState(false);
   const [manualTemplate, setManualTemplate] = useState<{ symbol: string | null; id?: string }>();
   const selected = manualTemplate?.symbol === symbol && (manualTemplate.id === undefined || data.metricsProfiles?.some(item => item.id === manualTemplate.id))
     ? manualTemplate.id : activeMetricsTemplate(data, symbol);
@@ -346,6 +349,8 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
       data-orientation={separatorTarget.orientation} style={{ left: separatorTarget.x, top: separatorTarget.y,
         '--placement-length': separatorTarget.length + 'px' } as CSSProperties} />, panel.current.ownerDocument.body)}
     <div className="fundamentals-tools">
+      <button type="button" className="market-compact-button" aria-expanded={catalogOpen}
+        onClick={() => setCatalogOpen(open => !open)}>Metric catalog</button>
       <button type="button" className="market-compact-button market-plus" aria-label="Customize" title="Customize"
         aria-haspopup="menu" aria-expanded={Boolean(customize)}
         onClick={event => {
@@ -360,6 +365,9 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
         }}>+</button>
       {symbol && profileWidget.visible && <CompanyProfile key={symbol} symbol={symbol} company={company} tabs={profileTabs} />}
     </div>
+    {catalogOpen && <Suspense fallback={<p>Loading metric catalog…</p>}>
+      <MetricBrowser symbol={symbol} onClose={() => setCatalogOpen(false)} />
+    </Suspense>}
     {customize && <ActionMenu anchor={customize.anchor} maxHeight={customize.maxHeight} label="Customize Metrics" onClose={() => setCustomize(null)}
       pinnedHeader={<PickerHeader searchLabel="Search metrics" query={query} onSearch={setQuery}
         optionsLabel="Metrics selection options" options={options} openOptions={anchor => {

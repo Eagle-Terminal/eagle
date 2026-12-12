@@ -55,6 +55,7 @@ export function WatchScreener({ data, target, screen, update, onSave, onClose }:
     </label>
     <small>Combine conditions with && and ||. Example: PRICE &gt; MA200 && ADR &gt; 5.</small>
     <small>Metrics: {WATCH_FORMULA_FIELDS}{userMetrics.length ? `, ${userMetrics.join(', ')}` : ''}.</small>
+    <small>Metric catalog fields can be used by formula key, for example LAB_3 &gt; 100.</small>
     {!validCondition && <small role="alert">Invalid formula.</small>}
     <details>
       <summary>Custom metric</summary>

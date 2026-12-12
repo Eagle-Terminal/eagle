@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import { createHistoryPilot } from './server/historyPilot.mjs';
 import { historyLiveResponse, historyResponse } from './server/historyRoute.mjs';
 import { createHistoryRoutes } from './server/historyProxy.mjs';
+import { createMetricInputsRoute } from './server/metricInputsRoute.mjs';
 
 // Local mode: the dev server runs the history service in process and calls Alpaca itself.
 function chartHistoryPilot(headers) {
@@ -17,6 +18,7 @@ function chartHistoryPilot(headers) {
     name: 'eagle-local-chart-history',
     configureServer(server) {
       logger = server.config.logger;
+      server.middlewares.use('/api/metric-inputs', createMetricInputsRoute());
       for (const [path, respond] of [['/api/chart-history', historyResponse], ['/api/chart-live', historyLiveResponse]]) {
         server.middlewares.use(path, async (req, res) => {
           const reply = (code, body, headers = {}) => {
