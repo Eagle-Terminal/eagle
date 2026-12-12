@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { createHistoryRoutes, serveHistoryRoute } from './historyProxy.mjs';
 import { createMetricInputsRoute } from './metricInputsRoute.mjs';
 import { collectMetricInputs } from './metricProviders.mjs';
+import { collectSecStatements } from './secMetricStatements.mjs';
 
 const secret = process.env.EAGLE_PREVIEW_TOKEN;
 const directory = process.env.EAGLE_METRICS_SNAPSHOT_DIR;
@@ -12,6 +13,7 @@ const upstream = process.env.EAGLE_UPSTREAM_HISTORY_URL;
 const upstreamToken = process.env.EAGLE_UPSTREAM_HISTORY_TOKEN;
 const fmpKey = process.env.FMP_API_KEY;
 const massiveKey = process.env.MASSIVE_API_KEY;
+const secAgent = process.env.SEC_EDGAR_USER_AGENT;
 if (!secret || secret.length < 32 || !directory || !upstream || !upstreamToken || !(fmpKey || massiveKey)) {
   throw new Error('Metrics preview configuration is incomplete');
 }
@@ -23,6 +25,8 @@ const readMetrics = createMetricInputsRoute(disk);
 const pending = new Map();
 const dayMs = 86_400_000;
 let queue = Promise.resolve();
+let secTickerIndex;
+const secAttempts = new Map();
 
 async function admit() {
   const date = new Date().toISOString().slice(0, 10);
@@ -47,15 +51,35 @@ function collect(symbol) {
   const task = queue.then(async () => {
     const target = resolve(disk, symbol + '.json');
     let existing;
+    let recent = false;
     try {
       const info = await stat(target);
-      if (Date.now() - info.mtimeMs < dayMs) return;
       existing = JSON.parse(await readFile(target, 'utf8'));
+      recent = Date.now() - info.mtimeMs < dayMs;
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
     }
-    if (!await admit()) return;
-    const { snapshot, errors } = await collectMetricInputs(symbol, { fmpKey, massiveKey });
+    const fetchCommercial = !recent && await admit();
+    const { snapshot, errors } = fetchCommercial
+      ? await collectMetricInputs(symbol, { fmpKey, massiveKey }) : { snapshot: { symbol }, errors: [] };
+    if (secAgent && (fetchCommercial || (!existing?.quarter?.length || !existing?.annual?.length)) &&
+        (!snapshot.quarter?.length || !snapshot.annual?.length) &&
+        Date.now() - (secAttempts.get(symbol) ?? 0) >= dayMs) {
+      secAttempts.set(symbol, Date.now());
+      try {
+        const { index, snapshot: statements } = await collectSecStatements(symbol, secTickerIndex, { userAgent: secAgent });
+        secTickerIndex = index;
+        if (!snapshot.quarter?.length && statements.quarter?.length) snapshot.quarter = statements.quarter;
+        if (!snapshot.annual?.length && statements.annual?.length) snapshot.annual = statements.annual;
+        if (statements.profile) snapshot.profile = {
+          ...existing?.profile, ...statements.profile,
+          ...Object.fromEntries(Object.entries(snapshot.profile ?? {}).filter(([, value]) => value != null)),
+        };
+        if (!statements.quarter?.length && !statements.annual?.length) errors.push({ dataset: 'SEC companyfacts', status: 'no-data' });
+      } catch (error) {
+        errors.push({ dataset: 'SEC companyfacts', status: error.status ?? 'unavailable' });
+      }
+    }
     const fields = Object.keys(snapshot).filter(key => key !== 'symbol' && (Array.isArray(snapshot[key])
       ? snapshot[key].length > 0 : Object.values(snapshot[key] ?? {}).some(value => value != null)));
     if (fields.length) {
@@ -63,7 +87,7 @@ function collect(symbol) {
       await writeFile(target + '.tmp', JSON.stringify({ ...existing, ...data, symbol }), { mode: 0o600 });
       await rename(target + '.tmp', target);
     }
-    console.log(JSON.stringify({ kind: 'metric-sync', symbol, fields, errors }));
+    if (fetchCommercial || fields.length || errors.length) console.log(JSON.stringify({ kind: 'metric-sync', symbol, fields, errors }));
   }).catch(error => {
     console.error(JSON.stringify({ kind: 'metric-sync-error', symbol, reason: error.code ?? error.name }));
   }).finally(() => pending.delete(symbol));
