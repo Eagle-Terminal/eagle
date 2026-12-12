@@ -15,7 +15,7 @@ function StageHistoryChart({ points }: { points: ReturnType<typeof marketStageHi
   const peak = points.reduce((highest, point) =>
     Math.max(highest, ...stages.map(stage => point.counts[stage] / point.total)), 0);
   const ceiling = Math.max(.25, Math.ceil(peak * 4) / 4);
-  const ticks = [0, .25, .5, .75, 1];
+  const ticks = [0, .5, 1];
   const dateIndices = [...new Set([0, Math.round((points.length - 1) / 2), points.length - 1])];
   const x = (index: number) => points.length === 1 ? 500 : 1000 * index / (points.length - 1);
   const y = (share: number) => 200 * (1 - share / ceiling);
@@ -26,7 +26,6 @@ function StageHistoryChart({ points }: { points: ReturnType<typeof marketStageHi
     </figcaption>
     <svg viewBox="0 0 1000 200" preserveAspectRatio="none" role="img" aria-label="Daily percentages for S1, S2, S3 and S4">
       {ticks.map(tick => <line key={tick} x1={0} x2={1000} y1={y(tick * ceiling)} y2={y(tick * ceiling)} />)}
-      {dateIndices.map(index => <line key={index} x1={x(index)} x2={x(index)} y1={0} y2={200} />)}
       {stages.map(stage => {
         const coordinates = points.map((point, index) => {
           const px = x(index);
@@ -72,8 +71,8 @@ export function MarketBreadth({ bars, stageBars }: { bars: BreadthHistory; stage
             <span style={{ width: (share ?? 0) * 100 + '%' }} />
           </div>
           <div className="market-breadth-counts">
-            <span aria-label="Bullish count">{gauge.available ? number.format(gauge.up) : '—'}</span>
-            <span aria-label="Bearish count">{gauge.available ? number.format(gauge.down) : '—'}</span>
+            <span>{gauge.available ? number.format(gauge.up) : '—'} {gauge.upLabel}</span>
+            <span>{gauge.available ? number.format(gauge.down) : '—'} {gauge.downLabel}</span>
           </div>
         </section>;
       })}

@@ -193,6 +193,23 @@ export const PREVIEW_STAGE_BARS: DailyMarketHistory = Object.fromEntries([...sta
     })];
   }));
 
+let breadthStageBars: DailyMarketHistory | undefined;
+
+// Give the breadth chart distinct price cycles while keeping the last demo closes.
+export function previewBreadthStageBars(): DailyMarketHistory {
+  return breadthStageBars ??= Object.fromEntries(
+    Object.entries(PREVIEW_STAGE_BARS).map(([symbol, history], index) => [symbol, history.map((bar, session) => {
+      const remaining = history.length - 1 - session;
+      if (remaining === 0) return bar;
+      const weight = Math.min(1, remaining / 25);
+      const phase = index * 2.4;
+      const cycle = .15 * Math.sin(session / (19 + index % 12) + phase) +
+        .06 * Math.sin(session / 13) + .025 * Math.sin(session / 4 + phase);
+      const factor = Math.exp(weight * cycle);
+      return { ...bar, close: bar.close * factor, high: bar.high * factor, low: bar.low * factor };
+    })]));
+}
+
 const breadthExampleHistories = stageExampleHistories.map(([symbol, history], index) =>
   [symbol, history.map((bar, session) => {
     if (session === history.length - 1) return bar;

@@ -288,9 +288,8 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-breadth-gauges {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1px;
-  padding: 0;
-  background: var(--row-line, #242424);
+  gap: 11px 14px;
+  padding: 8px;
   border-bottom: 1px solid var(--row-line, #242424);
 }
 @container market-breadth (min-width: 720px) {
@@ -305,22 +304,16 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
   display: grid;
   grid-template-rows: 1fr auto auto;
   gap: 5px;
-  padding: 7px 8px;
-  background: var(--surface-panel, #050505);
 }
+.market-breadth-gauge:last-child { grid-column: 1 / -1; }
 .market-breadth-gauge[data-trend='up'] { --breadth-trend: var(--stage-advance); }
 .market-breadth-gauge[data-trend='down'] { --breadth-trend: var(--stage-decline); }
 .market-breadth-gauge-title, .market-breadth-counts { display: flex; justify-content: space-between; gap: 6px; }
 .market-breadth-gauge-title strong { min-width: 0; overflow-wrap: break-word; font-weight: 600; }
 .market-breadth-gauge-title span { flex: none; color: var(--breadth-trend); font-weight: 600; }
 .market-breadth-counts { color: var(--muted); font-variant-numeric: tabular-nums; }
-.market-breadth-counts span:first-child { color: var(--stage-advance); }
-.market-breadth-counts span:last-child { color: var(--stage-decline); }
-.market-breadth-track { position: relative; height: 7px; overflow: hidden; border-radius: 2px; background: var(--surface-raised, #161616); }
-.market-breadth-track::after {
-  content: ''; position: absolute; inset: 0 auto 0 50%; width: 1px; background: var(--gold); opacity: .7;
-}
-.market-breadth-track span { display: block; height: 100%; background: var(--breadth-trend); }
+.market-breadth-track { height: 6px; overflow: hidden; border-radius: 3px; background: var(--surface-raised, #161616); }
+.market-breadth-track span { display: block; height: 100%; border-radius: inherit; background: var(--breadth-trend); }
 .market-breadth-stages { gap: 6px; padding: 8px; }
 .market-breadth-stages > .stage-analysis-distribution { height: 10px; }
 .market-breadth-stage-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; margin: 0; background: var(--row-line, #242424); }
@@ -339,11 +332,11 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
   color: var(--muted);
   font-size: 10px;
 }
-.market-breadth-chart-legend { grid-column: 1 / -1; display: flex; justify-content: start; gap: 14px; padding-bottom: 2px; }
+.market-breadth-chart-legend { grid-column: 1 / -1; display: flex; justify-content: end; gap: 12px; padding-bottom: 2px; }
 .market-breadth-chart-legend span { display: flex; align-items: center; gap: 4px; color: var(--text); white-space: nowrap; }
 .market-breadth-chart-legend span::before { content: ''; width: 10px; height: 2px; background: var(--stage-color); }
 .market-breadth-history svg { display: block; width: 100%; height: 100%; min-height: 0; overflow: visible; }
-.market-breadth-history line { stroke: var(--row-line, #242424); vector-effect: non-scaling-stroke; }
+.market-breadth-history line { stroke: var(--row-line, #242424); stroke-dasharray: 2 4; vector-effect: non-scaling-stroke; }
 .market-breadth-history polyline { fill: none; stroke: var(--stage-color); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .market-breadth-history circle { fill: var(--stage-color); }
 .market-breadth-y-axis { position: relative; min-width: 3.5em; }

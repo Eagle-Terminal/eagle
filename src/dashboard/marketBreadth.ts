@@ -5,10 +5,10 @@ import type { Stage } from './stageAnalysis.ts';
 
 type BreadthBar = DailyMarketBar & { open?: number; onVolume?: boolean };
 export type BreadthHistory = Readonly<Record<string, readonly BreadthBar[]>>;
-type Gauge = { label: string; up: number; down: number; available: boolean };
+type Gauge = { label: string; upLabel: string; downLabel: string; up: number; down: number; available: boolean };
 type StagePoint = { date: string; total: number; counts: Record<Stage, number> };
 
-const gauge = (label: string): Gauge => ({ label, up: 0, down: 0, available: false });
+const gauge = (label: string, upLabel = 'Up', downLabel = 'Down'): Gauge => ({ label, upLabel, downLabel, up: 0, down: 0, available: false });
 const validPrice = (value: number | undefined): value is number =>
   value !== undefined && Number.isFinite(value) && value > 0;
 
@@ -20,8 +20,8 @@ function tally(pair: Gauge, direction: number) {
 
 export function marketBreadthGauges(histories: BreadthHistory) {
   const extremes = marketExtremes(histories);
-  const highs = { ...gauge('New Highs vs New Lows'), up: extremes.highs.length, down: extremes.lows.length, available: extremes.hasHistory };
-  const advance = gauge('Advance vs Decline');
+  const highs = { ...gauge('New Highs vs New Lows', 'Highs', 'Lows'), up: extremes.highs.length, down: extremes.lows.length, available: extremes.hasHistory };
+  const advance = gauge('Advance vs Decline', 'Advance', 'Decline');
   const fromOpen = gauge('Up from Open vs Down from Open');
   const volume = gauge('Up on Volume vs Down on Volume');
   const bigMoves = gauge('Up 4% vs Down 4%');
