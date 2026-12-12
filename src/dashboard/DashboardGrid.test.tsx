@@ -2816,12 +2816,23 @@ describe('painéis de Markets', () => {
     await click(keylessButton('Screener', byLabel('Watchlist options', grid)));
     const reopened = byLabel('Configure Screener', grid);
     await enterValue(byLabel('Screener universe', reopened), 'list:favorites');
-    async function addRule(label: string) {
+    async function addRule(label: string, category = 'Metrics') {
       await click(byLabel('Select metric or indicator', reopened));
+      await click(keylessButton(category, byLabel('Screener categories', reopened)));
       await enterValue(byLabel('Search metrics and indicators', reopened), label);
       await click(keylessButton(label, byLabel('Metrics and indicators', reopened)));
     }
-    await addRule('Simple Moving Average');
+    await click(byLabel('Select metric or indicator', reopened));
+    const categories = byLabel('Screener categories', reopened);
+    const fields = byLabel('Metrics and indicators', reopened);
+    const visibleFields = () => [...fields.querySelectorAll('button[role="menuitem"]')].map(button => button.textContent);
+    assert.ok(visibleFields().includes('Price'));
+    assert.ok(!visibleFields().includes('Simple Moving Average'));
+    await click(keylessButton('Indicators', categories));
+    assert.ok(visibleFields().includes('Simple Moving Average'));
+    assert.ok(!visibleFields().includes('Price'));
+    await click(byLabel('Select metric or indicator', reopened));
+    await addRule('Simple Moving Average', 'Indicators');
     assert.ok(byLabel('Rule 1: SMA', reopened));
     await enterValue(byLabel('Operator for rule 1', reopened), '<');
     await enterValue(byLabel('Compare rule 1 with', reopened), 'metric:PRICE');

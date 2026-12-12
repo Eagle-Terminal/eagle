@@ -12,6 +12,7 @@ import type { ScanField, ScanOperator, ScanRule } from './watchScreenRules.ts';
 type Choice = { id: ScanField; name: string; short?: string; disabled?: boolean };
 type ChoiceGroup = { name: string; fields: Choice[] };
 type Draft = ScanRule & { id: string };
+const categories = ['Metrics', 'Indicators'] as const;
 
 const metricNames: Record<string, string> = {
   PRICE: 'Price', MA200: '200-day Moving Average', ADR: 'Average Daily Range (ADR)',
@@ -61,6 +62,7 @@ export function WatchScreener({ data, target, screen, onSave, onClose }: {
   const [rules, setRules] = useState<Draft[]>(() => (screen?.rules ?? (screen?.condition ?
     [{ mode: 'code', value: screen.condition } as const] : [])).map(rule => ({ ...rule, id: rowId() })));
   const [picking, setPicking] = useState(false);
+  const [category, setCategory] = useState<(typeof categories)[number]>('Metrics');
   const [query, setQuery] = useState('');
   const [closed, setClosed] = useState<string[]>([]);
   const pickerId = useId();
@@ -70,6 +72,7 @@ export function WatchScreener({ data, target, screen, onSave, onClose }: {
   const choices = useMemo(() => new Map(groups.flatMap(group => group.fields.map(field => [field.id, field] as const))), [groups]);
   const term = normalizeSearch(query);
   const shown = filterMetricGroups(groups, (field, group) =>
+    field.id.startsWith('indicator:') === (category === 'Indicators') &&
     normalizeSearch([field.name, field.short, group].join(' ')).includes(term));
   const options = [
     ...data.lists.map(list => ({ kind: 'list' as const, id: list.id, label: list.name })),
@@ -97,85 +100,98 @@ export function WatchScreener({ data, target, screen, onSave, onClose }: {
       rules: rules.map(({ id: _, ...rule }) => ({ ...rule, value: rule.value.trim() })),
     });
   }}>
-    <label>Universe
-      <select aria-label="Screener universe" value={source} onChange={event => setSource(event.target.value)}>
-        <option value="">Current assets</option>
-        {source && !selectedSource && <option value={source} disabled>Universe unavailable</option>}
-        {options.map(item => <option key={watchSourceKey(item)} value={watchSourceKey(item)}>{item.label}</option>)}
-      </select>
-    </label>
-    <div className="market-screener-picker">
-      <span>Metrics &amp; Indicators</span>
-      <button ref={picker} type="button" className="market-screener-trigger" aria-label="Select metric or indicator"
-        aria-haspopup="menu" aria-expanded={picking} aria-controls={picking ? pickerId : undefined}
-        onClick={() => { setPicking(!picking); setQuery(''); }}>
-        Select metric or indicator
-        <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m2 4 4 4 4-4" /></svg>
-      </button>
-      {picking && <div id={pickerId} className="market-screener-pick-list" onKeyDown={event => {
-        if (event.key === 'Enter' && event.target === search.current) event.preventDefault();
-        if (event.key !== 'Escape') return;
-        event.stopPropagation();
-        setPicking(false);
-        picker.current?.focus({ preventScroll: true });
-      }}>
-        <div className="picker-header"><SearchField inputRef={search} label="Search metrics and indicators" placeholder="Search"
-          value={query} onChange={setQuery} /></div>
-        <div className="market-screener-groups" role="menu" aria-label="Metrics and indicators">
-          {shown.map(({ name, fields }) => {
-            const expanded = !!term || !closed.includes(name);
-            return <MetricGroup key={name} name={name} expanded={expanded} tabIndex={0} toggle={() => setClosed(current =>
-              current.includes(name) ? current.filter(group => group !== name) : [...current, name])}>
-              {fields.map(field => <button key={field.id} type="button" role="menuitem" disabled={field.disabled}
+    <div className="market-screener-content">
+      <label>Universe
+        <select aria-label="Screener universe" value={source} onChange={event => setSource(event.target.value)}>
+          <option value="">Current assets</option>
+          {source && !selectedSource && <option value={source} disabled>Universe unavailable</option>}
+          {options.map(item => <option key={watchSourceKey(item)} value={watchSourceKey(item)}>{item.label}</option>)}
+        </select>
+      </label>
+      <div className="market-screener-picker">
+        <span>Metrics &amp; Indicators</span>
+        <button ref={picker} type="button" className="market-screener-trigger" aria-label="Select metric or indicator"
+          aria-haspopup="menu" aria-expanded={picking} aria-controls={picking ? pickerId : undefined}
+          onClick={() => { setPicking(!picking); setQuery(''); }}>
+          Select metric or indicator
+          <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m2 4 4 4 4-4" /></svg>
+        </button>
+        {picking && <div id={pickerId} className="market-screener-pick-list" onKeyDown={event => {
+          if (event.key === 'Enter' && event.target === search.current) event.preventDefault();
+          if (event.key !== 'Escape') return;
+          event.stopPropagation();
+          setPicking(false);
+          picker.current?.focus({ preventScroll: true });
+        }}>
+          <div className="picker-header">
+            <div className="folder-list picker-favorites" role="group" aria-label="Screener categories">
+              {categories.map((name, index) => <span className="folder-choice" key={name}>
+                {index > 0 && <span className="folder-dot" aria-hidden="true">•</span>}
+                <button type="button" className={`folder-link${category === name ? ' is-selected' : ''}`}
+                  aria-pressed={category === name} onClick={() => setCategory(name)}>{name}</button>
+              </span>)}
+            </div>
+            <SearchField inputRef={search} label="Search metrics and indicators" placeholder="Search"
+              value={query} onChange={setQuery} />
+          </div>
+          <div className="market-screener-groups" role="menu" aria-label="Metrics and indicators">
+            {shown.map(({ name, fields }) => {
+              const items = fields.map(field => <button key={field.id} type="button" role="menuitem" disabled={field.disabled}
                 title={field.disabled ? 'Requires a chart context' : undefined} onClick={() => add(field)}>
                 {field.name}
-              </button>)}
-            </MetricGroup>;
-          })}
-          {!shown.length && <p className="empty-list">No results.</p>}
-        </div>
-      </div>}
-    </div>
-    {rules.map((rule, index) => {
-      const field = rule.field && choices.get(rule.field);
-      const short = rule.field ? field?.short ?? field?.name ?? rule.field.slice(rule.field.indexOf(':') + 1) : 'Formula';
-      const position = index + 1;
-      const custom = rule.mode === 'code' || rule.mode === 'calculation';
-      return <div key={rule.id} className="market-screener-rule" role="group" aria-label={`Rule ${position}: ${short}`}>
-        <strong title={field ? field.name : short}>{short}</strong>
-        {rule.field && <>
-          <select aria-label={`Operator for rule ${position}`} value={rule.operator}
-            onChange={event => edit({ ...rule, operator: event.target.value as ScanOperator })}>
-            {SCAN_OPERATORS.map(op => <option key={op}>{op}</option>)}
-          </select>
-          <select aria-label={`Compare rule ${position} with`} value={rule.mode === 'metric' ? rule.value : rule.mode} onChange={event => {
-            const value = event.target.value;
-            edit({ ...rule, mode: validScanField(value) ? 'metric' : value as 'value' | 'calculation' | 'code',
-              value: validScanField(value) ? value : '' });
-          }}>
-            <option value="value">Value</option>
-            <option value="calculation">Calculation</option>
-            <option value="code">Code</option>
-            {rule.mode === 'metric' && !choices.has(rule.value as ScanField) &&
-              <option value={rule.value} disabled>{rule.value.slice(rule.value.indexOf(':') + 1)}</option>}
-            {groups.map(group => <optgroup key={group.name} label={group.name}>
-              {group.fields.map(item => <option key={item.id} value={item.id} disabled={item.disabled}>{item.name}</option>)}
-            </optgroup>)}
-          </select>
-        </>}
-        <button type="button" className="market-screener-remove" aria-label={`Remove rule ${position}`}
-          onClick={() => setRules(current => current.filter(item => item.id !== rule.id))}>×</button>
-        {rule.mode !== 'metric' && <div className="market-screener-rule-value">
-          {rule.mode === 'code' ? <textarea aria-label={`Code for rule ${position}`} rows={2} maxLength={240}
-            value={rule.value} placeholder={rule.field ? 'return VALUE > PRICE;' : 'return PRICE > MA200;'}
-            onChange={event => edit({ ...rule, value: event.target.value })} /> :
-            <input type={custom ? 'text' : 'number'} step={custom ? undefined : 'any'} maxLength={240}
-              aria-label={`${custom ? 'Calculation' : 'Value'} for rule ${position}`} value={rule.value}
-              placeholder={custom ? 'PRICE * 0.95' : 'Value'} onChange={event => edit({ ...rule, value: event.target.value })} />}
-          {rule.value.trim() && !validScanRule(rule) && <small role="alert">Invalid {custom ? 'formula' : 'value'}.</small>}
+              </button>);
+              if (category === 'Indicators') return items;
+              const expanded = !!term || !closed.includes(name);
+              return <MetricGroup key={name} name={name} expanded={expanded} tabIndex={0} toggle={() => setClosed(current =>
+                current.includes(name) ? current.filter(group => group !== name) : [...current, name])}>
+                {items}
+              </MetricGroup>;
+            })}
+            {!shown.length && <p className="empty-list">No results.</p>}
+          </div>
         </div>}
-      </div>;
-    })}
+      </div>
+      {rules.map((rule, index) => {
+        const field = rule.field && choices.get(rule.field);
+        const short = rule.field ? field?.short ?? field?.name ?? rule.field.slice(rule.field.indexOf(':') + 1) : 'Formula';
+        const position = index + 1;
+        const custom = rule.mode === 'code' || rule.mode === 'calculation';
+        return <div key={rule.id} className="market-screener-rule" role="group" aria-label={`Rule ${position}: ${short}`}>
+          <strong title={field ? field.name : short}>{short}</strong>
+          {rule.field && <>
+            <select aria-label={`Operator for rule ${position}`} value={rule.operator}
+              onChange={event => edit({ ...rule, operator: event.target.value as ScanOperator })}>
+              {SCAN_OPERATORS.map(op => <option key={op}>{op}</option>)}
+            </select>
+            <select aria-label={`Compare rule ${position} with`} value={rule.mode === 'metric' ? rule.value : rule.mode} onChange={event => {
+              const value = event.target.value;
+              edit({ ...rule, mode: validScanField(value) ? 'metric' : value as 'value' | 'calculation' | 'code',
+                value: validScanField(value) ? value : '' });
+            }}>
+              <option value="value">Value</option>
+              <option value="calculation">Calculation</option>
+              <option value="code">Code</option>
+              {rule.mode === 'metric' && !choices.has(rule.value as ScanField) &&
+                <option value={rule.value} disabled>{rule.value.slice(rule.value.indexOf(':') + 1)}</option>}
+              {groups.map(group => <optgroup key={group.name} label={group.name}>
+                {group.fields.map(item => <option key={item.id} value={item.id} disabled={item.disabled}>{item.name}</option>)}
+              </optgroup>)}
+            </select>
+          </>}
+          <button type="button" className="market-screener-remove" aria-label={`Remove rule ${position}`}
+            onClick={() => setRules(current => current.filter(item => item.id !== rule.id))}>×</button>
+          {rule.mode !== 'metric' && <div className="market-screener-rule-value">
+            {rule.mode === 'code' ? <textarea aria-label={`Code for rule ${position}`} rows={2} maxLength={240}
+              value={rule.value} placeholder={rule.field ? 'return VALUE > PRICE;' : 'return PRICE > MA200;'}
+              onChange={event => edit({ ...rule, value: event.target.value })} /> :
+              <input type={custom ? 'text' : 'number'} step={custom ? undefined : 'any'} maxLength={240}
+                aria-label={`${custom ? 'Calculation' : 'Value'} for rule ${position}`} value={rule.value}
+                placeholder={custom ? 'PRICE * 0.95' : 'Value'} onChange={event => edit({ ...rule, value: event.target.value })} />}
+            {rule.value.trim() && !validScanRule(rule) && <small role="alert">Invalid {custom ? 'formula' : 'value'}.</small>}
+          </div>}
+        </div>;
+      })}
+    </div>
     <div className="market-popup-editor-actions">
       <button type="submit" disabled={!canApply}>Apply</button>
       {screen && <button type="button" onClick={() => onSave()}>Clear</button>}

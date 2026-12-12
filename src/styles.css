@@ -919,7 +919,11 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-column-sort-mark { position: absolute; left: 50%; bottom: 1px; translate: -50% 0; border-inline: 3px solid transparent; border-bottom: 3px solid var(--gold); }
 .market-column-sort-mark[data-descending] { rotate: 180deg; }
 .action-menu:has(.market-column-editor) { width: 230px; }
-.action-menu:has(.market-screener-form) { width: min(285px, calc(100vw - 16px)); }
+.action-menu:has(> .market-screener-form) {
+  display: flex; flex-direction: column; width: min(285px, calc(100vw - 16px)); height: calc(100dvh - 16px); overflow: hidden;
+}
+.market-popup-editor.market-screener-form { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr) auto; }
+.market-screener-content { display: grid; align-content: start; gap: 8px; overflow: hidden auto; scrollbar-width: thin; }
 .market-screener-form label, .market-screener-picker { display: grid; gap: 3px; min-width: 0; }
 .market-screener-form :is(select, .market-screener-trigger, .market-screener-rule-value input, textarea) {
   width: 100%; min-width: 0; padding: 3px 5px; border: 1px solid var(--control-line, #373737);
@@ -928,7 +932,6 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .action-menu .market-screener-trigger { display: flex; justify-content: space-between; align-items: center; }
 .market-screener-trigger svg { flex: none; width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.4; }
 .market-screener-pick-list { min-width: 0; border: 1px solid var(--row-line, #242424); }
-.market-screener-groups { max-height: 135px; overflow-y: auto; scrollbar-width: thin; }
 .market-screener-rule { display: grid; grid-template-columns: minmax(0, .8fr) 38px minmax(0, 1.2fr) 18px; align-items: start; gap: 4px; }
 .market-screener-rule > strong { min-width: 0; align-self: center; color: var(--gold); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .action-menu .market-screener-remove { grid-column: 4; width: 18px; height: 20px; padding: 0; justify-content: center; }
