@@ -839,6 +839,21 @@ describe('grade do dashboard no Eagle', () => {
     assert.partialDeepStrictEqual(savedPanels(), [{ kind: 'chart' }, { kind: 'watchlist', x: 8, y: 0, w: 6, h: 8 }]);
   });
 
+  it('posiciona o navegador do gráfico no painel de preço acima do Volume', async t => {
+    const measure = HTMLElement.prototype.getBoundingClientRect;
+    t.mock.method(HTMLElement.prototype, 'getBoundingClientRect', function (this: HTMLElement) {
+      return this.classList.contains('chart-panel-canvas') ? new DOMRect(0, 0, 500, 423) : measure.call(this);
+    });
+    seed([{ id: 'chart', kind: 'chart', x: 0, y: 0, w: 12, h: 12 }]);
+    const grid = await open();
+    await act(async () => { await new Promise<void>(resolve => window.requestAnimationFrame(() => resolve())); });
+    const navigation = byLabel('Chart navigation', byLabel('Interactive chart', grid)) as HTMLElement;
+    assert.equal(navigation.dataset.visibility, 'On hover');
+    assert.equal(Math.round(parseFloat(navigation.style.top) * 423 / 100), 320);
+    assert.ok(byLabel('Scroll left', navigation).querySelector('svg'));
+    assert.ok(byLabel('Scroll right', navigation).querySelector('svg'));
+  });
+
   it('abre o Bubble Chart pelo catálogo, salva os eixos e seleciona o ativo marcado', async () => {
     seed();
     const grid = await open();

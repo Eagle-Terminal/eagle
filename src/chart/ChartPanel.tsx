@@ -29,7 +29,6 @@ import type { ChartSearchSymbol } from './ChartSymbolSearch.tsx';
 import { LIGHT_THEME_COLORS, toolDefaults, type Chart, type Badge, type ChartColors, type CrosshairStyle, type Drawing, type DrawingStyle, type GridMode, type IndicatorLabelMode, type LineStyle, type Pane, type PriceLine, type Series, type ToolId } from './engine/index.ts';
 import { ChartView } from './engine/react/ChartView.tsx';
 import { navigateTime } from './engine/interaction.ts';
-import { THEME as ENGINE_THEME } from './engine/theme.ts';
 import { barsForTimeframe, demoBars, displayChartTime, extendedSessionBands } from './demoBars.ts';
 import { isIntraday, parseTimeframe, timeframeCount, timeframeInfo } from './timeframes.ts';
 import { engineSeriesType, isBarChart, isCandleChart, priceData } from './priceSeries.ts';
@@ -53,11 +52,40 @@ const translucency = (color: string, percent: number) => color + Math.round(255 
 const CHART_OPTIONS = { fontFamily: 'Arial, sans-serif' };
 const volumeFormat = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 });
 const TIME_NAVIGATION_BUTTONS = [
-  ['left', '←', 'Scroll left'],
-  ['right', '→', 'Scroll right'],
+  ['left', <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m11 5-7 7 7 7M4 12h16" /></svg>, 'Scroll left'],
+  ['right', <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m13 5 7 7-7 7M20 12H4" /></svg>, 'Scroll right'],
   ['zoomIn', '+', 'Zoom in'],
   ['zoomOut', '−', 'Zoom out'],
 ] as const;
+
+function ChartNavigation({ chart, visibility }: { chart: Chart; visibility: 'On hover' | 'Always' }) {
+  const [position, setPosition] = useState<{ left: string; top: string }>();
+
+  useEffect(() => {
+    function place() {
+      const pricePane = chart.panes[0];
+      if (!pricePane?.height || !chart.plotWidth) {
+        setPosition(undefined);
+        return;
+      }
+      setPosition({
+        left: `${100 * (chart.plotLeft + chart.plotWidth / 2) / chart.width}%`,
+        top: `${100 * (pricePane.top + pricePane.height) / chart.height}%`,
+      });
+    }
+
+    place();
+    return chart.on('layout', place);
+  }, [chart]);
+
+  if (!position) return null;
+  return <div className="chart-navigation" role="group" aria-label="Chart navigation" data-visibility={visibility} style={position}>
+    {TIME_NAVIGATION_BUTTONS.map(([action, icon, label]) =>
+      <button key={action} type="button" aria-label={label} title={label} onClick={() => navigateTime(chart, action)}>
+        {icon}
+      </button>)}
+  </div>;
+}
 
 function resetDrawing(drawing: Drawing) {
   const { style, options } = toolDefaults(drawing.type);
@@ -813,7 +841,9 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
     }));
   }
   const appearance = settings.appearance;
-  const navigationVisibility = appearance.advanced?.navigationVisibility ?? CHART_NAVIGATION_VISIBILITY[0];
+  const savedNavigation = appearance.advanced?.navigationVisibility;
+  const navigationVisibility = savedNavigation === 'Always' || savedNavigation === 'Never'
+    ? savedNavigation : CHART_NAVIGATION_VISIBILITY[0];
   return <>
     {header({
       shortcuts: <ChartShortcuts toolbar={toolbar} capacity={capacity} shortcuts={shown} isActive={activeShortcut}
@@ -855,13 +885,7 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
         <ChartView className="chart-panel-canvas" options={CHART_OPTIONS} onChart={setChart}
           aria-label={`${symbol ?? 'DEMO'} chart with simulated data`}>
           {chart && !settings.staticMode && navigationVisibility !== 'Never' &&
-            <div className="chart-navigation" role="group" aria-label="Chart navigation" data-visibility={navigationVisibility}
-              style={{ bottom: ENGINE_THEME.timeAxisHeight + 5 }}>
-              {TIME_NAVIGATION_BUTTONS.map(([action, icon, label]) =>
-                <button key={action} type="button" aria-label={label} title={label} onClick={() => navigateTime(chart, action)}>
-                  {icon}
-                </button>)}
-            </div>}
+            <ChartNavigation chart={chart} visibility={navigationVisibility} />}
         </ChartView>
         {emptyRange && <div className="chart-static-empty" role="status">No bars in this range.</div>}
         {!emptyRange && <div className="chart-overlay">
