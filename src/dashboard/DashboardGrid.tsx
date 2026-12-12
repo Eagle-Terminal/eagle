@@ -21,7 +21,6 @@ import { MetricsPanel } from './MetricsPanel.tsx';
 import { ChartComparison } from './MarketChart.tsx';
 import { AiTerminal, AiTerminalNewChat } from './AiTerminal.tsx';
 import type { AiTerminalState } from './aiTerminal.ts';
-import { NaaimExposure } from './NaaimExposure.tsx';
 import { PREVIEW_NAAIM_PRICES, PREVIEW_NAAIM_REPORTS } from './naaimExposurePreview.ts';
 import { CotMarketPicker, CotPositioning } from './CotPositioning.tsx';
 import { PREVIEW_COT_MARKETS } from './cotPositioningPreview.ts';
@@ -52,7 +51,6 @@ import type { OpenPosition, OpenPositionsSettings } from './openPositions.ts';
 import { IndustryRanks, IndustryRanksToolbar } from './IndustryRanks.tsx';
 import { defaultIndustryRanks } from './industryRanks.ts';
 import type { IndustryRanksSettings } from './industryRanks.ts';
-import { MiniChart, MiniChartControls, MiniChartOptions } from './MiniChart.tsx';
 import { Seasonality, SeasonalityControls, SeasonalityStyleSetting } from './Seasonality.tsx';
 import { AaiiSentiment } from './AaiiSentiment.tsx';
 import { Grotection, GrotectionMarker, GrotectionSettingsPanel } from './Grotection.tsx';
@@ -80,8 +78,6 @@ import { EconomicQuadrants } from './EconomicQuadrants.tsx';
 import { FearGreed } from './FearGreed.tsx';
 import { defaultSeasonality } from './seasonality.ts';
 import type { SeasonalitySettings } from './seasonality.ts';
-import { defaultMiniChart } from './miniChart.ts';
-import type { MiniChartSettings } from './miniChart.ts';
 import { PerformanceChart, PerformanceChartToolbar } from './PerformanceChart.tsx';
 import type { PerformanceSettings } from './performanceChart.ts';
 import { HeatMap, HeatMapToolbar } from './HeatMap.tsx';
@@ -128,6 +124,7 @@ import type { CatalogApp, CatalogEntry, CatalogPreferences } from './catalog.ts'
 import { addPanel, DEFAULT_GRID, GRID_PANEL_DRAG, newPanelPlacement, RESIZE_EDGES, useGridGestures, type ResizeEdge } from './engine/index.ts';
 
 const ChartPanel = lazy(() => import('../chart/ChartPanel.tsx'));
+const NaaimExposure = lazy(() => import('./NaaimExposure.tsx'));
 
 const separatorAxis = (panel: DashboardPanel) => panel.separatorOrientation === 'vertical' ? 'x' : 'y';
 
@@ -279,10 +276,9 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
 
   function newAppPanel(app: CatalogApp, rect: Pick<DashboardPanel, 'x' | 'y' | 'w' | 'h'>): DashboardPanel {
     const panel = { id: crypto.randomUUID(), kind: app.kind, ...rect };
-    if (app.kind !== 'mini-chart' && app.kind !== 'seasonality') return panel;
+    if (app.kind !== 'seasonality') return panel;
     const ticker = symbol ?? market.lists.find(list => list.id === UNIVERSE_WATCHLIST_ID)?.symbols[0];
-    if (app.kind === 'seasonality') return { ...panel, seasonality: { ...defaultSeasonality, ticker } };
-    return { ...panel, miniChart: { ...defaultMiniChart, ticker } };
+    return { ...panel, seasonality: { ...defaultSeasonality, ticker } };
   }
 
   function add(app: CatalogApp) {
@@ -354,7 +350,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
           }
           const app = byKind.get(panel.kind);
           const name = app?.name ?? panel.kind;
-          const title = panel.title ?? name;
+          const title = name;
           const content = app ? `${title} under construction` : `App "${panel.kind}" unavailable`;
           const size = panel.size ?? (panel.large ? 'large' : 'normal');
           const watchlist = panel.kind === 'watchlist';
@@ -411,9 +407,6 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             void updateMarket(current => ({ ...current, customIndexes }));
           const setSeasonality = (seasonality: SeasonalitySettings) =>
             save(panels.map(item => item.id === panel.id ? { ...item, seasonality } : item));
-          const miniChart = panel.kind === 'mini-chart' ? panel.miniChart ?? defaultMiniChart : undefined;
-          const setMiniChart = (miniChart: MiniChartSettings) =>
-            save(panels.map(item => item.id === panel.id ? { ...item, miniChart } : item));
           const industryRanks = panel.kind === 'industry-ranks' ? panel.industryRanks ?? defaultIndustryRanks : undefined;
           const setIndustryRanks = (industryRanks: IndustryRanksSettings) =>
             save(panels.map(item => item.id === panel.id ? { ...item, industryRanks } : item));
@@ -450,7 +443,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             ? { left: popup.left / scale, top: popup.top / scale, width: popup.width / scale, height: popup.height / scale,
                 zIndex: 10 + [...panelPopups.popups.keys()].indexOf(panel.id) }
             : grid.position(rect);
-          const header = (controls?: ChartHeaderControls) => <PanelHeader title={title} appName={name} chartTools={controls}
+          const header = (controls?: ChartHeaderControls) => <PanelHeader title={title} chartTools={controls}
               color={linkable ? linkColor : undefined} onColor={linkable ? setPanelColor : undefined}
               onPopup={(mode, anchor) => panelPopups.open(panel.id, title, mode, anchor)}
               onDock={popup ? () => panelPopups.dock(panel.id) : undefined}
@@ -503,7 +496,6 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : panel.kind === 'investment-clock' || panel.kind === 'credit-cycle'
                   || panel.kind === 'fear-greed' || panel.kind === 'aaii-sentiment'
                   ? <small className="seasonality-source">Simulated data</small>
-                : miniChart ? <MiniChartControls data={market} settings={miniChart} onSettings={setMiniChart} />
                 : panel.kind === 'performance-chart' ? <PerformanceChartToolbar data={market}
                   settings={panel.performanceChart} onSettings={setPerformanceChart} />
                 : panel.kind === 'heat-map' ? <HeatMapToolbar data={market} settings={panel.heatMap} onSettings={setHeatMap} />
@@ -534,13 +526,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
               }}>Move sidebar to the {market.treeOnRight ? 'left' : 'right'}</button>
               <button type="button" role="menuitemcheckbox" aria-checked={Boolean(market.treeResizable)} tabIndex={-1}
                 onClick={() => void updateMarket(current => ({ ...current, treeResizable: !current.treeResizable }))}>Resize sidebar by dragging</button></> : undefined}
-              menuActions={miniChart ? onClose => <MiniChartOptions settings={miniChart} onSettings={setMiniChart} onClose={onClose} /> : undefined}
-              onDelete={joined ? undefined : () => { panelPopups.dock(panel.id); save(panels.filter(item => item.id !== panel.id)); }}
-              onRename={title => save(panels.map(item => {
-                if (item.id !== panel.id) return item;
-                const { title: _, ...rest } = item;
-                return title ? { ...rest, title } : rest;
-              }))} />;
+              onDelete={joined ? undefined : () => { panelPopups.dock(panel.id); save(panels.filter(item => item.id !== panel.id)); }} />;
           const article = <article key={panel.id} className="grid-panel" data-kind={panel.kind} data-size={size}
             onKeyDown={popup?.mode === 'window' && undo ? event => handleUndoShortcut(event.nativeEvent, undo) : undefined}
             aria-label={title} data-state={state} data-popup={popup?.mode} style={style}
@@ -569,9 +555,9 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                   onSettings={bubbleChart => save(panels.map(item => item.id === panel.id ? { ...item, bubbleChart } : item))} />
                 : panel.kind === 'ai-terminal' ? <AiTerminal data={market} state={aiTerminal} selected={symbol}
                   selectSymbol={selectSymbol} apply={apply} update={updateMarket} />
-                : panel.kind === 'naaim-exposure' ? <NaaimExposure reports={market.naaimReports ?? PREVIEW_NAAIM_REPORTS}
+                : panel.kind === 'naaim-exposure' ? <Suspense fallback={null}><NaaimExposure reports={market.naaimReports ?? PREVIEW_NAAIM_REPORTS}
                   prices={market.naaimReports === undefined ? PREVIEW_NAAIM_PRICES : market.priceHistory}
-                  preview={market.naaimReports === undefined} />
+                  preview={market.naaimReports === undefined} /></Suspense>
                 : panel.kind === 'investment-clock' ? <EconomicQuadrants />
                 : panel.kind === 'credit-cycle' ? <CreditQuadrants />
                 : panel.kind === 'fear-greed' ? <FearGreed />
@@ -611,7 +597,6 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                   apply={apply} settings={positionList} onSettings={setPositionList} />
                 : industryRanks ? <IndustryRanks key={industryRanks.level} data={market} settings={industryRanks}
                   onSettings={setIndustryRanks} selected={symbol} selectSymbol={selectSymbol} update={updateMarket} />
-                : miniChart ? <MiniChart data={market} settings={miniChart} />
                 : panel.kind === 'performance-chart' ? <PerformanceChart data={market}
                   settings={panel.performanceChart} selected={symbol} selectSymbol={selectSymbol} />
                 : panel.kind === 'heat-map' ? <HeatMap data={market} selected={symbol} selectSymbol={selectSymbol}
@@ -657,7 +642,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
           const after = panels.find(panel => panel.id === divider.after)!;
           return <button key={id} type="button" className="joined-panel-divider" data-axis={axis}
             data-highlighted={joinedHighlights.has(id) || undefined}
-            aria-label={`Resize divider between ${before.title ?? appName(before.kind)} and ${after.title ?? appName(after.kind)}`}
+            aria-label={`Resize divider between ${appName(before.kind)} and ${appName(after.kind)}`}
             style={{ ...grid.position(rect), ...(vertical ? { width: 10 } : { height: 10 }) }} {...joinedResize.handleProps(divider, grid.rowHeight)} />;
         })}
         {grid.preview?.rect.kind === 'separator' && !joined && (() => {

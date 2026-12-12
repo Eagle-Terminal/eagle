@@ -435,8 +435,8 @@ describe('grade do dashboard no Eagle', () => {
 
   it('encaixa o Separator no vão e usa a mesma linha para redimensionar em Joined Panels', async () => {
     const charts = [
-      { id: 'left', kind: 'chart', title: 'Left', x: 0, y: 38, w: 12, h: 8 },
-      { id: 'right', kind: 'chart', title: 'Right', x: 12, y: 38, w: 12, h: 8 },
+      { id: 'left', kind: 'chart', x: 0, y: 38, w: 12, h: 8 },
+      { id: 'right', kind: 'heat-map', x: 12, y: 38, w: 12, h: 8 },
     ];
     seed(charts);
     const workspace = JSON.parse(localStorage.getItem(storageKey)!) as Workspace;
@@ -458,21 +458,21 @@ describe('grade do dashboard no Eagle', () => {
     await click(keylessButton('Joined panels', byLabel('Panels', catalog())));
     await click(keylessButton('This page only', byLabel('Apply setting', catalog())));
     assert.equal(grid.querySelector('.dashboard-grid-separator'), null);
-    const divider = byLabel('Resize divider between Left and Right', grid);
+    const divider = byLabel('Resize divider between Chart and Heat Map', grid);
     assert.equal(divider.getAttribute('data-highlighted'), 'true');
     await key(divider, 'ArrowRight');
     assert.equal(savedPanels()![0].w, 13);
     assert.equal(savedPanels()![1].x, 13);
     await cleanup();
     const restored = await open();
-    assert.equal(byLabel('Resize divider between Left and Right', restored).getAttribute('data-highlighted'), 'true');
+    assert.equal(byLabel('Resize divider between Chart and Heat Map', restored).getAttribute('data-highlighted'), 'true');
   });
 
   it('redimensiona divisórias unidas em ambos os eixos e mantém vizinhos em um encontro em T', async () => {
     const original = [
-      { id: 'left', kind: 'chart', title: 'Left', x: 0, y: 0, w: 8, h: 16 },
-      { id: 'top', kind: 'chart', title: 'Top', x: 8, y: 0, w: 12, h: 8 },
-      { id: 'bottom', kind: 'chart', title: 'Bottom', x: 8, y: 8, w: 12, h: 8 },
+      { id: 'left', kind: 'chart', x: 0, y: 0, w: 8, h: 16 },
+      { id: 'top', kind: 'heat-map', x: 8, y: 0, w: 12, h: 8 },
+      { id: 'bottom', kind: 'notes', x: 8, y: 8, w: 12, h: 8 },
     ];
     seed(original);
     const saved: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
@@ -481,10 +481,10 @@ describe('grade do dashboard no Eagle', () => {
     const grid = await open();
     assert.equal(grid.querySelectorAll('.joined-panel-divider').length, 3);
     assert.equal(grid.querySelectorAll('.grid-panel-resize').length, 0);
-    const vertical = byLabel('Resize divider between Left and Top', grid);
+    const vertical = byLabel('Resize divider between Chart and Heat Map', grid);
     await pointer(vertical, 'pointerdown', 240, 40);
     await pointer(vertical, 'pointermove', 330, 40);
-    assert.match((byLabel('Top', grid) as HTMLElement).style.left, /30.5/);
+    assert.match((byLabel('Heat Map', grid) as HTMLElement).style.left, /30.5/);
     assert.deepEqual(savedPanels(), original);
     await pointer(vertical, 'pointerup', 330, 40);
     assert.deepEqual(savedPanels(), [
@@ -493,7 +493,7 @@ describe('grade do dashboard no Eagle', () => {
       { ...original[2], x: 11, w: 9 },
     ]);
 
-    const horizontal = byLabel('Resize divider between Top and Bottom', grid);
+    const horizontal = byLabel('Resize divider between Heat Map and Notes', grid);
     await pointer(horizontal, 'pointerdown', 400, 224);
     await pointer(horizontal, 'pointermove', 400, 140);
     await key(horizontal, 'Escape');
@@ -951,10 +951,10 @@ describe('grade do dashboard no Eagle', () => {
     await click(byLabel('Options for Stage Analysis', panel));
     await click(keylessButton('Settings', byLabel('Actions for Stage Analysis', panel)));
     const settings = byLabel('Settings', panel);
+    assert.equal(allByLabel('Panel name', settings).length, 0);
     await click(byLabel('S1', settings));
-    const display = byLabel('Display', settings);
-    await enterValue(display, 'both');
-    await key(display, 'Escape');
+    await enterValue(byLabel('Display', settings), 'both');
+    await click(byLabel('Close settings', settings));
     const cell = byLabel('Industrials, Stage 2', panel);
     assert.match(cell.textContent!, /\d+ · \d+%/);
     await click(cell);

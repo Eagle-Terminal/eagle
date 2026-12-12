@@ -19,6 +19,29 @@ test('restores legacy Themes views on the dashboard and retains appearance witho
   assert.deepEqual(restored.appearance, { theme: 'golden-hour', scale: 1.15 });
 });
 
+test('drops retired Mini Chart panels and preferences without losing the saved dashboard', () => {
+  const panel = { id: 'notes', kind: 'notes', x: 0, y: 0, w: 6, h: 6 };
+  const legacy = {
+    ...initialWorkspace(),
+    looseDashboards: [{ id: 'research', name: 'Research view', bookmarked: false, panels: [
+      { ...panel, title: 'Private notes' },
+      { ...panel, id: 'legacy', kind: 'mini-chart', x: 6, miniChart: { period: '1D' } },
+    ] }],
+    activeDashboardId: 'research',
+    catalogPreferences: {
+      favorites: ['mini-chart', 'notes'],
+      sections: { 'mini-chart': 'RESEARCH', notes: 'CORE' },
+      order: { RESEARCH: ['mini-chart', 'heat-map'] },
+    },
+  };
+  const restored = parseWorkspace(JSON.stringify(legacy));
+  assert.equal(restored?.activeDashboardId, 'research');
+  assert.deepEqual(restored?.looseDashboards[0].panels, [panel]);
+  assert.deepEqual(restored?.catalogPreferences, {
+    favorites: ['notes'], sections: { notes: 'CORE' }, order: { RESEARCH: ['heat-map'] },
+  });
+});
+
 test('keeps App sounds disabled after restoring a saved workspace', () => {
   const muted = reduce(initialWorkspace(), { type: 'update-appearance', changes: { appSounds: false } });
   assert.equal(parseWorkspace(JSON.stringify(muted))?.appearance?.appSounds, false);

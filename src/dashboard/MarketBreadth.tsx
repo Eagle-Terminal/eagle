@@ -1,12 +1,13 @@
 import { useMemo } from 'react';
-import { StageDistribution, StageLegend } from './StageAnalysis.tsx';
+import { StageDistribution } from './StageAnalysis.tsx';
 import { bullishShare, marketBreadthGauges, marketStageHistory } from './marketBreadth.ts';
 import type { BreadthHistory } from './marketBreadth.ts';
 import type { DailyMarketHistory } from './newHighsLows.ts';
-import { stageDistribution, stageMembers, stages } from './stageAnalysis.ts';
+import { stageDistribution, stageMembers, stageShare, stages } from './stageAnalysis.ts';
 
 const percent = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
 const number = new Intl.NumberFormat('en-US');
+const STAGE_NAMES = { 1: 'Basing', 2: 'Advancing', 3: 'Topping', 4: 'Declining' };
 const chartDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
 function StageHistoryChart({ points }: { points: ReturnType<typeof marketStageHistory> }) {
@@ -23,9 +24,6 @@ function StageHistoryChart({ points }: { points: ReturnType<typeof marketStageHi
     <figcaption className="market-breadth-chart-legend">
       {stages.map(stage => <span key={stage} data-stage={stage}>S{stage}</span>)}
     </figcaption>
-    <div className="market-breadth-y-axis" aria-hidden="true">
-      {ticks.map(tick => <span key={tick} style={{ top: (1 - tick) * 100 + '%' }}>{percent.format(tick * ceiling)}</span>)}
-    </div>
     <svg viewBox="0 0 1000 200" preserveAspectRatio="none" role="img" aria-label="Daily percentages for S1, S2, S3 and S4">
       {ticks.map(tick => <line key={tick} x1={0} x2={1000} y1={y(tick * ceiling)} y2={y(tick * ceiling)} />)}
       {dateIndices.map(index => <line key={index} x1={x(index)} x2={x(index)} y1={0} y2={200} />)}
@@ -40,6 +38,9 @@ function StageHistoryChart({ points }: { points: ReturnType<typeof marketStageHi
           : <polyline key={stage} data-stage={stage} points={coordinates.map(point => point.join(',')).join(' ')} />;
       })}
     </svg>
+    <div className="market-breadth-y-axis" aria-hidden="true">
+      {ticks.map(tick => <span key={tick} style={{ top: (1 - tick) * 100 + '%' }}>{percent.format(tick * ceiling)}</span>)}
+    </div>
     <div className="market-breadth-x-axis" aria-hidden="true">
       {dateIndices.map(index => <span key={index} style={{ left: x(index) / 10 + '%' }}>
         {chartDate.format(new Date(points[index].date))}
@@ -80,7 +81,12 @@ export function MarketBreadth({ bars, stageBars }: { bars: BreadthHistory; stage
     <section className="stage-analysis-overview market-breadth-stages" aria-label="Stage Analysis">
       <strong>Stage Analysis</strong>
       <StageDistribution row={overview} visible={stages} />
-      <StageLegend row={overview} visible={stages} />
+      <dl className="market-breadth-stage-cards">
+        {stages.map(stage => <div key={stage} data-stage={stage}>
+          <dt><strong>S{stage}</strong><span>{STAGE_NAMES[stage]}</span></dt>
+          <dd><strong>{percent.format(stageShare(overview, stage))}</strong><span>{number.format(overview.counts[stage])}</span></dd>
+        </div>)}
+      </dl>
     </section>
     <StageHistoryChart points={points} />
   </div>;
