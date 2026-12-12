@@ -1,3 +1,6 @@
+import { DEFAULT_MARKET } from './dashboard/marketData.ts';
+import type { AssetAlertTrigger } from './dashboard/assetAlerts.ts';
+import { AlertsPanel } from './dashboard/AlertsPanel.tsx';
 import { Fragment, useContext, useEffect, useRef, useState } from 'react';
 import type { MouseEvent, RefObject } from 'react';
 import { settingsSections } from './settingsNavigation.ts';
@@ -93,10 +96,13 @@ export function NavigationActionMenu({ request, menuRef, onClose, onAction }: {
 
 type TopbarDropdown = 'alerts' | 'profile';
 
-export function TopbarTools({ showAddApps, catalogOpen, onAddApps, onSettings, alerts = [], photo }: {
+export function TopbarTools({ showAddApps, catalogOpen, onAddApps, onSettings, alerts, alertHistory, dashboard, apply, photo }: {
   showAddApps: boolean; catalogOpen: boolean; onAddApps: (event: MouseEvent<HTMLButtonElement>) => void;
   onSettings: (section: SettingsSection) => void;
   alerts?: AssetAlert[];
+  alertHistory?: AssetAlertTrigger[];
+  dashboard?: LocatedDashboard;
+  apply: ApplyAction;
   photo?: string;
 }) {
   const [widgetAction, setWidgetAction] = useState<(MenuAnchor & { widget: ToolbarWidget })>();
@@ -131,6 +137,7 @@ export function TopbarTools({ showAddApps, catalogOpen, onAddApps, onSettings, a
     }
     function keydown(event: KeyboardEvent) {
       if (event.key !== 'Escape' || event.defaultPrevented || widgetSettings) return;
+      if (event.target instanceof Element && event.target.closest('.action-menu')) return;
       event.preventDefault();
       active?.anchor.focus();
       setActive(null);
@@ -143,6 +150,11 @@ export function TopbarTools({ showAddApps, catalogOpen, onAddApps, onSettings, a
       document.removeEventListener('keydown', keydown, true);
     };
   }, [active, widgetSettings]);
+
+  const selectAlertSymbol = dashboard ? (symbol: string) => void apply({
+    type: 'update-market-data', folderId: dashboard.folderId, id: dashboard.id, undoable: false,
+    update: current => current.symbol === symbol ? current : { ...current, symbol },
+  }) : undefined;
 
   function toggle(kind: TopbarDropdown, anchor: HTMLButtonElement) {
     setWidgetAction(undefined);
@@ -178,9 +190,9 @@ export function TopbarTools({ showAddApps, catalogOpen, onAddApps, onSettings, a
           title="Alert settings" aria-haspopup="dialog" aria-expanded={Boolean(widgetSettings)}
           onClick={event => setWidgetSettings(widgetSettings ? undefined : event.currentTarget)}><SettingsIcon /></button>
       </div>}
-      {active.kind === 'alerts' ? (alerts.length ? <ul className="saved-asset-alerts">{alerts.map(alert =>
-        <li key={alert.id}><strong>{alert.symbol}</strong> · Price {alert.direction} {alert.price.toLocaleString('en-US')}</li>)}</ul>
-        : <p className="empty-list">No alerts.</p>)
+      {active.kind === 'alerts' ? <AlertsPanel alerts={alerts} history={alertHistory} apply={apply}
+        data={dashboard?.marketData ?? DEFAULT_MARKET}
+        selected={dashboard?.marketData?.symbol ?? null} selectSymbol={selectAlertSymbol} />
         : settingsSections.map(({ id, label, icon }) => <button type="button" className="dashboard-link topbar-profile-link" key={id}
           onClick={() => {
             if (id === 'sign-out') active.anchor.focus({ preventScroll: true });

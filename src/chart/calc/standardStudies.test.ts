@@ -59,12 +59,12 @@ test('range profiles preserve allocated volume and respect fixed and visible bou
   const profile = volumeProfile(bars, 0, 1, 8, 70)!;
   near(profile.bins.reduce((sum, bin) => sum + bin.up + bin.down, 0), 300);
   const visible = newIndicator('visibleProfile', 'visible');
-  const first = calculateTechnical(visible, bars, '1D', bars, false, { from: 0, to: 1 });
-  const second = calculateTechnical(visible, bars, '1D', bars, false, { from: 2, to: 2 });
+  const first = calculateTechnical(visible, bars, '1D', bars, { from: 0, to: 1 });
+  const second = calculateTechnical(visible, bars, '1D', bars, { from: 2, to: 2 });
   assert.ok(first.boxes.length && second.boxes.length);
   assert.notDeepEqual(first.readout?.(0), second.readout?.(0));
   const fixed = { ...newIndicator('fixedProfile', 'fixed'), study: { start: '2026-11-23', end: '2026-11-24' } };
-  const same = calculateTechnical(fixed, bars, '1D', bars, false, { from: 2, to: 2 });
+  const same = calculateTechnical(fixed, bars, '1D', bars, { from: 2, to: 2 });
   assert.deepEqual(first.boxes, same.boxes);
   assert.deepEqual(calculateTechnical(fixed, [], '1D').boxes, []);
 });

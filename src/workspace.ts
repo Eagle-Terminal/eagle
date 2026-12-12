@@ -3,27 +3,85 @@ import { isAppPage, isSettingsPageId } from './settingsNavigation.ts';
 import type { AppPage, SettingsPageId } from './settingsNavigation.ts';
 import { defaultAppearance, isTheme, validAppearance, validProfile, validTickerSettings } from './appearance.ts';
 import type { Appearance, Profile, Theme, TickerSettings } from './appearance.ts';
+import { EMPTY_TERMINAL, terminalReducer, validAiTerminal } from './dashboard/aiTerminal.ts';
+import type { AiTerminalState, TerminalCommand } from './dashboard/aiTerminal.ts';
 import { isSupportChannel, validSupportHistory, validSupportMessage } from './supportHistory.ts';
 import type { SupportChannel, SupportHistory, SupportMessage } from './supportHistory.ts';
-import { copyAppearanceSection, DEFAULT_CHART, DEFAULT_CHART_LIBRARY, validChartLibrary, validChartSettings, withDefaultActions } from './chart/chartSettings.ts';
-import { isApplySection } from './chart/chartAppearance.ts';
-import type { ApplySection } from './chart/chartAppearance.ts';
-import type { ChartLibrary, ChartSettings } from './chart/chartSettings.ts';
-import { validChartView, validChartViews } from './chart/chartView.ts';
-import type { ChartViews, SavedChartView } from './chart/chartView.ts';
-import { SYNC_FIELDS, validChartSync } from './chart/chartSync.ts';
-import type { ChartSyncKey, ChartSyncSettings } from './chart/chartSync.ts';
-import { mergeDrawingBooks } from './chart/drawingStorage.ts';
 import { DEFAULT_PREFERENCES, validDashboardPreferences } from './dashboard/preferences.ts';
 import type { DashboardPreference, DashboardPreferences, PreferenceScope } from './dashboard/preferences.ts';
 import { APP_CATALOG, APP_SECTIONS, CATALOG_SECTIONS, catalogSectionApps } from './dashboard/catalog.ts';
 import type { CatalogEntry, CatalogInsertion, CatalogPreferences, CatalogSection } from './dashboard/catalog.ts';
+import { copyAppearanceSection, DEFAULT_CHART, DEFAULT_CHART_LIBRARY, validChartLibrary, validChartSettings, withDefaultActions } from './chart/chartSettings.ts';
+import { isApplySection } from './chart/chartAppearance.ts';
+import { validChartView, validChartViews } from './chart/chartView.ts';
+import type { ChartViews, SavedChartView } from './chart/chartView.ts';
+import type { ApplySection } from './chart/chartAppearance.ts';
+import type { ChartLibrary, ChartSettings } from './chart/chartSettings.ts';
+import { SYNC_FIELDS, validChartSync } from './chart/chartSync.ts';
+import type { ChartSyncKey, ChartSyncSettings } from './chart/chartSync.ts';
+import { mergeDrawingBooks } from './chart/drawingStorage.ts';
 import { DEFAULT_FLAG_FAVORITES, DEFAULT_LINK_COLOR, DEFAULT_MARKET, restoreWatchColumns, updateLegacyMarket, validMarketData, validTicker, WATCH_FLAG_IDS } from './dashboard/marketData.ts';
 import { DEFAULT_WIDGETS, validWidgetPreferences } from './dashboard/widgetPreferences.ts';
 import type { WidgetPreferences } from './dashboard/widgetPreferences.ts';
-import type { MarketData, WatchFlag } from './dashboard/marketData.ts';
+import type { MarketData, WatchFlag, WatchSource } from './dashboard/marketData.ts';
 import { DEFAULT_GRID } from './dashboard/engine/core.ts';
 import { joinedDividers, resizeJoinedDivider } from './dashboard/engine/joinedDividers.ts';
+import { validCotMarketId } from './dashboard/cotPositioning.ts';
+import { validAnalystRatingsSettings } from './dashboard/analystRatings.ts';
+import type { AnalystRatingsSettings } from './dashboard/analystRatings.ts';
+import { validTopMoversSettings } from './dashboard/topMovers.ts';
+import type { TopMoversSettings } from './dashboard/topMovers.ts';
+import { validJournalRange } from './dashboard/journalView.ts';
+import type { JournalRange } from './dashboard/journalView.ts';
+import { emptyModelBooks, emptyNotebook, validJournalNotebook, validModelBooks } from './dashboard/journalLibrary.ts';
+import type { JournalNotebook, ModelBook } from './dashboard/journalLibrary.ts';
+import { validJournalTrade, validJournalTrades, validJournalTradeReview } from './dashboard/journalTrades.ts';
+import type { JournalTrade, JournalTradeReview } from './dashboard/journalTrades.ts';
+import { validOpenPosition, validOpenPositionsSettings } from './dashboard/openPositions.ts';
+import type { OpenPosition, OpenPositionDraft, OpenPositionsSettings } from './dashboard/openPositions.ts';
+import { validIndustryRanks } from './dashboard/industryRanks.ts';
+import type { IndustryRanksSettings } from './dashboard/industryRanks.ts';
+import { validGrotection } from './dashboard/grotection.ts';
+import { validDexFlow } from './dashboard/dexFlow.ts';
+import { validTransfers } from './dashboard/largeTransfers.ts';
+import { validMarketStatus } from './dashboard/marketHours.ts';
+import { validDepth } from './dashboard/liquidityDepth.ts';
+import { validWhale } from './dashboard/whaleFlow.ts';
+import { validNews } from './dashboard/news.ts';
+import type { GrotectionSettings } from './dashboard/grotection.ts';
+import type { DexFlowSettings } from './dashboard/dexFlow.ts';
+import type { TransferSettings } from './dashboard/largeTransfers.ts';
+import type { MarketStatusSettings } from './dashboard/marketHours.ts';
+import { validWorldMap } from './dashboard/worldMarkets.ts';
+import type { WorldMapSettings } from './dashboard/worldMarkets.ts';
+import type { DepthSettings } from './dashboard/liquidityDepth.ts';
+import type { WhaleSettings } from './dashboard/whaleFlow.ts';
+import type { NewsSettings } from './dashboard/news.ts';
+import { validSeasonality } from './dashboard/seasonality.ts';
+import type { SeasonalitySettings } from './dashboard/seasonality.ts';
+import { validPerformanceChart } from './dashboard/performanceChart.ts';
+import type { PerformanceSettings } from './dashboard/performanceChart.ts';
+import { validHeatMap } from './dashboard/heatMap.ts';
+import type { HeatMapSettings } from './dashboard/heatMap.ts';
+import { validBubbleChart } from './dashboard/bubbleChart.ts';
+import type { BubbleChartSettings } from './dashboard/bubbleChart.ts';
+import { validNewHighsLows } from './dashboard/newHighsLows.ts';
+import type { NewHighsLowsSettings } from './dashboard/newHighsLows.ts';
+import { validStageAnalysis } from './dashboard/stageAnalysis.ts';
+import type { StageAnalysisSettings } from './dashboard/stageAnalysis.ts';
+import { validThemeTracker } from './dashboard/themeTracker.ts';
+import type { ThemeTrackerSettings } from './dashboard/themeTracker.ts';
+import { validEarningsSettings } from './dashboard/earningsCalendar.ts';
+import type { EarningsSettings } from './dashboard/earningsCalendar.ts';
+import { validEconomicSettings } from './dashboard/economicCalendar.ts';
+import type { EconomicSettings } from './dashboard/economicCalendar.ts';
+import { validReportSelection } from './dashboard/reports.ts';
+import { validPositionSize } from './dashboard/positionSize.ts';
+import type { PositionSizeSettings } from './dashboard/positionSize.ts';
+import { assetAlertIsExpired, checkAssetAlerts, validAssetAlert, validAssetAlertTrigger } from './dashboard/assetAlerts.ts';
+import type { AssetAlert, AssetAlertDraft, AssetAlertTrigger } from './dashboard/assetAlerts.ts';
+
+export type { AssetAlert } from './dashboard/assetAlerts.ts';
 
 const CLASSIC_FOLDER_ID = 'eagle-classic';
 const CLASSIC_FOLDER_NAME = 'Classic';
@@ -33,11 +91,12 @@ export const HOME_DASHBOARD_ID = classicDashboardId('Home');
 export const MARKETS_DASHBOARD_ID = 'eagle-markets:dashboard';
 const homeFolder = { id: 'eagle-folder:home', name: 'Home' };
 const marketsFolder = { id: 'eagle-folder:chart', name: 'Markets' };
+const journalFolder = { id: 'eagle-folder:journal', name: 'Journal' };
 const fixedFolders = [
   homeFolder,
   marketsFolder,
   { id: 'eagle-folder:research', name: 'Research' },
-  { id: 'eagle-folder:journal', name: 'Journal' },
+  journalFolder,
 ];
 
 function classicDashboardId(name: string) {
@@ -63,7 +122,9 @@ export type TopbarDivider = DashboardDivider | (typeof BRAND_DIVIDER & { shape?:
 /** Painel da grade de um dashboard, em células. `kind` aponta para um app do catálogo de Add Apps. */
 export const PANEL_SIZES = ['small', 'normal', 'large'] as const;
 export type PanelSize = typeof PANEL_SIZES[number];
-export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; overlay?: true; separatorOrientation?: SeparatorOrientation; separatorBetween?: string; title?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; large?: true; chartSettings?: ChartSettings; color?: WatchFlag; chartView?: ChartViews };
+export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; overlay?: true; separatorOrientation?: SeparatorOrientation; separatorBetween?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; large?: true; bubbleChart?: BubbleChartSettings; heatMap?: HeatMapSettings; performanceChart?: PerformanceSettings; seasonality?: SeasonalitySettings; grotection?: GrotectionSettings; news?: NewsSettings; dexFlow?: DexFlowSettings; cvd?: DexFlowSettings; rvol?: DexFlowSettings; whale?: WhaleSettings; depth?: DepthSettings; transfers?: TransferSettings; marketStatus?: MarketStatusSettings; worldMap?: WorldMapSettings; industryRanks?: IndustryRanksSettings; topMovers?: TopMoversSettings; analystRatings?: AnalystRatingsSettings; cotMarketId?: string; customIndexId?: string; openPositions?: OpenPositionsSettings; newHighsLows?: NewHighsLowsSettings; stageAnalysis?: StageAnalysisSettings; themeTracker?: ThemeTrackerSettings; earningsCalendar?: EarningsSettings; economicCalendar?: EconomicSettings; positionSize?: PositionSizeSettings; reportSources?: WatchSource[]; chartSettings?: ChartSettings; color?: WatchFlag; chartView?: ChartViews; };
+export type PanelOptions = Partial<Omit<DashboardPanel, 'id' | 'kind' | 'x' | 'y' | 'w' | 'h' |
+  'overlay' | 'separatorOrientation' | 'separatorBetween' | 'chartSettings' | 'chartView' | 'color' | 'watchlistSidebarSize'>>;
 export type Dashboard = {
   id: string;
   name: string;
@@ -82,13 +143,6 @@ export type Dashboard = {
 };
 export type Folder = { id: string; name: string; dashboards: Dashboard[] };
 export type LocatedDashboard = Dashboard & { folderId: string | null; folderName?: string };
-export type AssetAlert = { id: string; symbol: string; direction: 'above' | 'below'; price: number };
-
-function validAssetAlert(alert: AssetAlert) {
-  return !!alert && typeof alert.id === 'string' && !!alert.id && typeof alert.symbol === 'string' && validTicker(alert.symbol) &&
-    (alert.direction === 'above' || alert.direction === 'below') && Number.isFinite(alert.price) && alert.price > 0;
-}
-
 export type Workspace = {
   version: 4;
   folders: Folder[];
@@ -105,7 +159,15 @@ export type Workspace = {
   appearance?: Appearance;
   profile?: Profile;
   supportHistory?: SupportHistory;
+  aiTerminal?: AiTerminalState;
+  openPositions?: OpenPosition[];
+  journalSetup?: true | 2 | 3 | 4;
+  journalDateRange?: JournalRange;
+  journalTrades?: JournalTrade[];
+  journalNotebook?: JournalNotebook;
+  journalModelBooks?: ModelBook[];
   assetAlerts?: AssetAlert[];
+  assetAlertTriggers?: AssetAlertTrigger[];
   brandDivider?: boolean;
   brandDividerShape?: DividerShape;
   topbarDividers?: DashboardDivider[];
@@ -119,16 +181,31 @@ export type Action =
   | { type: 'batch-dashboards'; actions: Extract<Action, { type: 'copy-dashboard' | 'move-dashboard' | 'delete-dashboard' }>[] }
   | { type: 'update-appearance'; changes: Partial<Appearance> }
   | { type: 'update-profile'; changes: Profile }
+  | { type: 'update-ai-terminal'; command: TerminalCommand }
   | { type: 'add-support-message'; channel: SupportChannel; message: SupportMessage }
   | { type: 'set-dashboard-themes'; ids: string[]; theme?: Theme }
   | { type: 'set-dashboard-ticker'; id: string; folderId: string | null; changes: Partial<TickerSettings> }
   | { type: 'copy-dashboard'; id: string; folderId: string | null; destinationId: string | null; copyId: string }
+  | { type: 'add-open-position'; position: OpenPosition }
+  | { type: 'set-journal-date-range'; range: JournalRange }
+  | { type: 'add-journal-trade'; trade: JournalTrade }
+  | { type: 'edit-journal-trade'; trade: JournalTrade; previous: JournalTrade }
+  | { type: 'remove-journal-trade'; id: string }
+  | { type: 'review-journal-trade'; id: string; review: JournalTradeReview }
+  | { type: 'update-journal-notebook'; update: (notebook: JournalNotebook) => JournalNotebook }
+  | { type: 'update-journal-model-books'; update: (books: ModelBook[]) => ModelBook[] }
+  | { type: 'edit-open-position'; id: string; changes: Partial<OpenPositionDraft> }
+  | { type: 'remove-open-position'; id: string }
   | { type: 'update-chart-library'; update: (library: ChartLibrary) => ChartLibrary }
   | { type: 'update-chart-settings'; folderId: string | null; id: string; panelId: string; update: (settings: ChartSettings) => ChartSettings; symbol?: string }
   | { type: 'set-chart-view'; folderId: string | null; id: string; panelId: string; view: SavedChartView }
+  | { type: 'update-panel-options'; folderId: string | null; id: string; panelId: string; options: PanelOptions }
   | { type: 'apply-chart-appearance'; folderId: string | null; id: string; panelId: string; section?: ApplySection }
   | { type: 'set-chart-sync'; folderId: string | null; id: string; panelId: string; key: ChartSyncKey; enabled: boolean }
   | { type: 'add-asset-alert'; alert: AssetAlert }
+  | { type: 'edit-asset-alert'; id: string; changes: AssetAlertDraft }
+  | { type: 'set-asset-alert-enabled'; id: string; enabled: boolean }
+  | { type: 'delete-asset-alert'; id: string }
   | { type: 'set-toolbar-widgets'; changes: Partial<WidgetPreferences> }
   | { type: 'set-dashboard-preference'; id: string; folderId: string | null; key: DashboardPreference; value: boolean; scope: PreferenceScope }
   | { type: 'create-catalog-app' | 'edit-catalog-app'; app: CatalogEntry }
@@ -157,8 +234,7 @@ export type Action =
   | { type: 'set-watchlist-size'; folderId: string | null; id: string; panelId: string; part: 'table' | 'sidebar'; size: PanelSize }
   | { type: 'set-panel-color'; folderId: string | null; id: string; panelId: string; color: WatchFlag }
   | { type: 'resize-joined-divider'; folderId: string | null; id: string; dividerId: string; position: number; delta: number }
-  | { type: 'set-dashboard-panels'; folderId: string | null; id: string; panels: DashboardPanel[];
-      presentation?: { panelId: string; size: PanelSize } | { panelId: string; title: string } };
+  | { type: 'set-dashboard-panels'; folderId: string | null; id: string; panels: DashboardPanel[] };
 
 function marketsDashboard(dashboards: Dashboard[]): Dashboard {
   let name = marketsFolder.name;
@@ -181,14 +257,108 @@ function withMarketsDashboard(folder: Folder): Folder {
   return { ...folder, dashboards: [marketsDashboard(folder.dashboards), ...folder.dashboards] };
 }
 
+const journalPages = [
+  { slug: 'dashboard', name: 'Dashboard', panels: [
+    { kind: 'journal-exposure', x: 0, y: 0, w: 16, h: 11 },
+    { kind: 'journal-open-risk', x: 0, y: 11, w: 16, h: 6 },
+    { kind: 'journal-recent-trades', x: 16, y: 25, w: 20, h: 11 },
+    { kind: 'journal-performance', x: 16, y: 0, w: 20, h: 11 },
+    { kind: 'journal-pnl-curve', x: 16, y: 11, w: 20, h: 14 },
+    { kind: 'journal-calendar', x: 0, y: 17, w: 16, h: 19 },
+  ] },
+  { slug: 'trades', name: 'Trades', panels: [{ kind: 'journal-trades', x: 0, y: 0, w: 36, h: 36 }] },
+  { slug: 'notebook', name: 'Notebook', panels: [{ kind: 'journal-notebook', x: 0, y: 0, w: 36, h: 36 }] },
+  { slug: 'model-books', name: 'Model Books', panels: [{ kind: 'journal-model-books', x: 0, y: 0, w: 36, h: 36 }] },
+];
+
+const legacyJournalGrid = [
+  { x: 0, y: 0, w: 14, h: 12 },
+  { x: 0, y: 12, w: 14, h: 8 },
+  { x: 0, y: 20, w: 14, h: 14 },
+  { x: 14, y: 0, w: 22, h: 12 },
+  { x: 14, y: 12, w: 22, h: 22 },
+  { x: 0, y: 34, w: 36, h: 20 },
+];
+
+function journalPanelLayout(page: typeof journalPages[number], dashboardId: string): DashboardPanel[] {
+  return page.panels.map((panel, index) => ({ ...panel, id: dashboardId + (index ? ':' + panel.kind : ':panel') }));
+}
+
+function upgradeJournalDashboard(dashboard: Dashboard): Dashboard {
+  const page = journalPages.find(item => dashboard.id === 'eagle-journal:' + item.slug ||
+    dashboard.id.startsWith('eagle-journal:' + item.slug + ':'));
+  if (!page) return dashboard;
+  const panels = dashboard.panels ?? [];
+  if (page.slug === 'model-books' && !panels.length) return { ...dashboard, panels: journalPanelLayout(page, dashboard.id) };
+  const oldKinds: Record<string, string> = { dashboard: 'open-positions', notebook: 'notes', trades: 'journal-trades' };
+  const seed = panels.find(panel => panel.id === dashboard.id + ':panel' && panel.kind === oldKinds[page.slug]);
+  if (!seed) return dashboard;
+  const originalSizes: Record<string, number[]> = { dashboard: [22, 12], notebook: [24, 24], trades: [36, 24] };
+  const [width, height] = originalSizes[page.slug];
+  if (panels.length === 1 && seed.w === width && seed.h === height && seed.x === 0 && seed.y === 0) {
+    return { ...dashboard, panels: journalPanelLayout(page, dashboard.id) };
+  }
+  const { openPositions: _oldSettings, ...layout } = seed;
+  return { ...dashboard, panels: panels.map(panel => panel === seed ? { ...layout, kind: page.panels[0].kind } : panel) };
+}
+
+function withJournalDashboards(state: Workspace): Workspace {
+  if (state.journalSetup === 4) return state;
+  const folder = state.folders.find(item => item.name === journalFolder.name);
+  if (!folder) return state;
+  const existing = folder.dashboards;
+  const defaults = state.journalSetup ? [] : journalPages.flatMap(page => {
+    if (hasName(existing, page.name)) return [];
+    const baseId = `eagle-journal:${page.slug}`;
+    let id = baseId;
+    for (let suffix = 2; identityExists(state, id); suffix++) id = `${baseId}:${suffix}`;
+    return [{ id, name: page.name, bookmarked: false, panels: journalPanelLayout(page, id) }];
+  });
+  const upgraded = state.journalSetup === true ? existing.map(upgradeJournalDashboard) : existing;
+  const dashboards = state.journalSetup ? upgraded.map(dashboard => {
+    const page = journalPages.find(item => dashboard.id === 'eagle-journal:' + item.slug ||
+      dashboard.id.startsWith('eagle-journal:' + item.slug + ':'));
+    if (!page) return dashboard;
+    const panels = dashboard.panels ?? [];
+    const preset = journalPanelLayout(page, dashboard.id);
+    const previous = page.slug === 'dashboard' ? legacyJournalGrid :
+      [{ x: 0, y: 0, w: 36, h: page.slug === 'trades' ? 32 : 34 }];
+    const expectedLength = page.slug === 'dashboard' && state.journalSetup === 2 ? previous.length - 1 : previous.length;
+    const matchesDefault = panels.length === expectedLength && panels.every((panel, index) => {
+      const match = preset[index];
+      const { x, y, w, h } = previous[index];
+      return panel.id === match.id && panel.kind === match.kind && panel.x === x && panel.y === y && panel.w === w && panel.h === h;
+    });
+    if (!matchesDefault) return dashboard;
+    const migrated = { ...dashboard, panels: preset.map((panel, index) => ({ ...panels[index], ...panel })) };
+    if (page.slug === 'dashboard' && state.journalSetup === 3 && dashboard.preferences?.verticalScroll === true) {
+      const { verticalScroll: _seededScroll, ...preferences } = dashboard.preferences;
+      if (Object.keys(preferences).length) migrated.preferences = preferences;
+      else delete migrated.preferences;
+    }
+    return migrated;
+  }) : [...existing, ...defaults]
+    .sort((left, right) => {
+      const order = (dashboard: Dashboard) => {
+        const index = journalPages.findIndex(page => page.name.toLowerCase() === dashboard.name.toLowerCase());
+        return index < 0 ? journalPages.length : index;
+      };
+      return order(left) - order(right);
+    });
+  const oldNotebook = existing.find(dashboard => dashboard.id === 'eagle-journal:notebook' ||
+    dashboard.id.startsWith('eagle-journal:notebook:'))?.marketData?.noteBook;
+  const journalNotebook = state.journalNotebook ?? (oldNotebook && validJournalNotebook(oldNotebook) ? oldNotebook : undefined);
+  return { ...state, journalSetup: 4, ...(journalNotebook ? { journalNotebook } : {}), folders: state.folders.map(item => item === folder ? { ...item, dashboards } : item) };
+}
+
 export function initialWorkspace(): Workspace {
-  return {
+  return withJournalDashboards({
     version: 4,
     folders: fixedFolders.map(folder => withMarketsDashboard({ ...folder, dashboards: folder === homeFolder ? [homeDashboard()] : [] })),
     looseDashboards: [],
     activeFolderId: null,
     activeDashboardId: HOME_DASHBOARD_ID,
-  };
+  });
 }
 
 export function activeFolder(state: Workspace) {
@@ -317,11 +487,38 @@ function validPanels(panels: DashboardPanel[]) {
       (panel.separatorBetween === undefined || typeof panel.separatorBetween === 'string')
       : panel.overlay === undefined && panel.separatorOrientation === undefined && panel.separatorBetween === undefined) &&
       (panel.size === undefined || PANEL_SIZES.includes(panel.size)) &&
-      (panel.chartSettings === undefined || panel.kind === 'chart' && validChartSettings(panel.chartSettings)) &&
-      (panel.chartView === undefined || panel.kind === 'chart' && validChartViews(panel.chartView)) &&
       (panel.watchlistSidebarSize === undefined || panel.kind === 'watchlist' && PANEL_SIZES.includes(panel.watchlistSidebarSize)) &&
+      (panel.openPositions === undefined || panel.kind === 'open-positions' && validOpenPositionsSettings(panel.openPositions)) &&
+      (panel.cotMarketId === undefined || panel.kind === 'cot-positioning' && validCotMarketId(panel.cotMarketId)) &&
+      (panel.analystRatings === undefined || panel.kind === 'upgrades-downgrades' && validAnalystRatingsSettings(panel.analystRatings)) &&
+      (panel.topMovers === undefined || panel.kind === 'top-movers' && validTopMoversSettings(panel.topMovers)) &&
+      (panel.industryRanks === undefined || panel.kind === 'industry-ranks' && validIndustryRanks(panel.industryRanks)) &&
+      (panel.chartView === undefined || panel.kind === 'chart' && validChartViews(panel.chartView)) &&
+      (panel.chartSettings === undefined || panel.kind === 'chart' && validChartSettings(panel.chartSettings)) &&
       (panel.color === undefined || WATCH_FLAG_IDS.includes(panel.color)) &&
-      (panel.large === undefined || panel.large === true) && (panel.title === undefined || (typeof panel.title === 'string' && validName(panel.title))) &&
+      (panel.seasonality === undefined || panel.kind === 'seasonality' && validSeasonality(panel.seasonality)) &&
+      (panel.grotection === undefined || panel.kind === 'grotection' && validGrotection(panel.grotection)) &&
+      (panel.news === undefined || panel.kind === 'news' && validNews(panel.news)) &&
+      (panel.dexFlow === undefined || panel.kind === 'dex-volume' && validDexFlow(panel.dexFlow)) &&
+      (panel.cvd === undefined || panel.kind === 'on-chain-cvd' && validDexFlow(panel.cvd)) &&
+      (panel.rvol === undefined || panel.kind === 'dex-rvol' && validDexFlow(panel.rvol)) &&
+      (panel.whale === undefined || panel.kind === 'whale-volume' && validWhale(panel.whale)) &&
+      (panel.depth === undefined || panel.kind === 'dex-depth' && validDepth(panel.depth)) &&
+      (panel.transfers === undefined || panel.kind === 'large-transfers' && validTransfers(panel.transfers)) &&
+      (panel.marketStatus === undefined || panel.kind === 'market-status' && validMarketStatus(panel.marketStatus)) &&
+      (panel.worldMap === undefined || panel.kind === 'world-map' && validWorldMap(panel.worldMap)) &&
+      (panel.customIndexId === undefined || panel.kind === 'custom-index' && typeof panel.customIndexId === 'string') &&
+      (panel.performanceChart === undefined || panel.kind === 'performance-chart' && validPerformanceChart(panel.performanceChart)) &&
+      (panel.heatMap === undefined || panel.kind === 'heat-map' && validHeatMap(panel.heatMap)) &&
+      (panel.bubbleChart === undefined || panel.kind === 'bubble-chart' && validBubbleChart(panel.bubbleChart)) &&
+      (panel.newHighsLows === undefined || panel.kind === 'new-highs-lows' && validNewHighsLows(panel.newHighsLows)) &&
+      (panel.stageAnalysis === undefined || panel.kind === 'stage-analysis' && validStageAnalysis(panel.stageAnalysis)) &&
+      (panel.themeTracker === undefined || panel.kind === 'theme-tracker' && validThemeTracker(panel.themeTracker)) &&
+      (panel.earningsCalendar === undefined || panel.kind === 'earnings-calendar' && validEarningsSettings(panel.earningsCalendar)) &&
+      (panel.economicCalendar === undefined || panel.kind === 'economic-calendar' && validEconomicSettings(panel.economicCalendar)) &&
+      (panel.reportSources === undefined || panel.kind === 'reports' && validReportSelection(panel.reportSources)) &&
+      (panel.positionSize === undefined || panel.kind === 'position-size-calculator' && validPositionSize(panel.positionSize)) &&
+      (panel.large === undefined || panel.large === true) &&
       cell(panel.x, 0) && cell(panel.y, 0) && cell(panel.w, 1) && cell(panel.h, 1) && panel.x + panel.w <= DEFAULT_GRID.columns;
   });
 }
@@ -331,10 +528,27 @@ function validCatalogEntry(app: CatalogEntry) {
     typeof app.name === 'string' && validName(app.name) && APP_SECTIONS.includes(app.section);
 }
 
+const RETIRED_MINI_CHART = 'mini-chart';
+
+function removeCatalogPreference(preferences: CatalogPreferences, kind: string): CatalogPreferences {
+  const { favorites, sections, order } = preferences;
+  if (!favorites?.includes(kind) && !sections?.[kind] && !Object.values(order ?? {}).some(items => items?.includes(kind))) {
+    return preferences;
+  }
+  return {
+    ...preferences,
+    favorites: favorites?.filter(item => item !== kind),
+    sections: sections && Object.fromEntries(Object.entries(sections).filter(([item]) => item !== kind)),
+    order: order && Object.fromEntries(Object.entries(order).map(([section, items]) =>
+      [section, items?.filter(item => item !== kind)])),
+  };
+}
+
 function validCatalogPreferences(preferences: CatalogPreferences, apps: CatalogEntry[]) {
   if (!preferences || typeof preferences !== 'object' || Array.isArray(preferences)) return false;
   const { closed, favorites, sections, order } = preferences;
-  const kinds = new Set([...APP_CATALOG, ...apps].map(app => app.kind));
+  // Accept the retired entry when loading previous workspaces, then remove its preferences.
+  const kinds = new Set([...APP_CATALOG.map(app => app.kind), ...apps.map(app => app.kind), RETIRED_MINI_CHART]);
   return (closed === undefined || (Array.isArray(closed) && closed.every(section => CATALOG_SECTIONS.includes(section)))) &&
     (favorites === undefined || (Array.isArray(favorites) && favorites.every(kind => kinds.has(kind)) &&
       new Set(favorites).size === favorites.length)) &&
@@ -414,12 +628,64 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       if (profile.photo === undefined) delete profile.photo;
       return validProfile(profile) ? { ...state, profile } : state;
     }
+    case 'update-ai-terminal': {
+      const current = state.aiTerminal ?? EMPTY_TERMINAL;
+      const aiTerminal = terminalReducer(current, action.command);
+      return aiTerminal === current ? state : { ...state, aiTerminal };
+    }
     case 'add-support-message': {
       const { channel, message } = action;
       if (!isSupportChannel(channel) || !validSupportMessage(message)) return state;
       const history = state.supportHistory?.[channel] ?? [];
       if (history.some(item => item.id === message.id)) return state;
       return { ...state, supportHistory: { ...state.supportHistory, [channel]: [...history, message] } };
+    }
+    case 'set-journal-date-range':
+      return validJournalRange(action.range) ? { ...state, journalDateRange: action.range } : state;
+    case 'add-journal-trade': {
+      const trades = state.journalTrades ?? [];
+      if (!validJournalTrade(action.trade) || trades.some(trade => trade.id === action.trade.id)) return state;
+      return { ...state, journalTrades: [...trades, action.trade] };
+    }
+    case 'edit-journal-trade': {
+      const trades = state.journalTrades ?? [];
+      const current = trades.find(trade => trade.id === action.trade.id);
+      if (!current || !validJournalTrade(action.trade) || JSON.stringify(current) !== JSON.stringify(action.previous)) return state;
+      return { ...state, journalTrades: trades.map(trade => trade === current ? action.trade : trade) };
+    }
+    case 'review-journal-trade': {
+      const trades = state.journalTrades ?? [];
+      if (!validJournalTradeReview(action.review) || !trades.some(trade => trade.id === action.id)) return state;
+      return { ...state, journalTrades: trades.map(trade => trade.id === action.id ? { ...trade, review: action.review } : trade) };
+    }
+    case 'update-journal-notebook': {
+      const current = state.journalNotebook ?? emptyNotebook;
+      const next = action.update(current);
+      return next !== current && validJournalNotebook(next) ? { ...state, journalNotebook: next } : state;
+    }
+    case 'update-journal-model-books': {
+      const current = state.journalModelBooks ?? emptyModelBooks;
+      const next = action.update(current);
+      return next !== current && validModelBooks(next) ? { ...state, journalModelBooks: next } : state;
+    }
+    case 'remove-journal-trade': {
+      const trades = state.journalTrades ?? [];
+      if (!trades.some(trade => trade.id === action.id)) return state;
+      return { ...state, journalTrades: trades.filter(trade => trade.id !== action.id) };
+    }
+    case 'add-open-position': {
+      const positions = state.openPositions ?? [];
+      if (!validOpenPosition(action.position) || positions.some(position => position.id === action.position.id)) return state;
+      return { ...state, openPositions: [...positions, action.position] };
+    }
+    case 'edit-open-position':
+    case 'remove-open-position': {
+      const positions = state.openPositions ?? [];
+      const current = positions.find(position => position.id === action.id);
+      if (!current) return state;
+      if (action.type === 'remove-open-position') return { ...state, openPositions: positions.filter(position => position !== current) };
+      const next = { ...current, ...action.changes };
+      return validOpenPosition(next) ? { ...state, openPositions: positions.map(position => position === current ? next : position) } : state;
     }
     case 'update-chart-library': {
       const current = withDefaultActions(state.chartLibrary ?? DEFAULT_CHART_LIBRARY);
@@ -430,6 +696,19 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       const alerts = state.assetAlerts ?? [];
       if (!validAssetAlert(action.alert) || alerts.some(alert => alert.id === action.alert.id)) return state;
       return { ...state, assetAlerts: [...alerts, action.alert] };
+    }
+    case 'edit-asset-alert':
+    case 'set-asset-alert-enabled':
+    case 'delete-asset-alert': {
+      const alerts = state.assetAlerts ?? [];
+      const current = alerts.find(alert => alert.id === action.id);
+      if (!current) return state;
+      if (action.type === 'delete-asset-alert') return { ...state, assetAlerts: alerts.filter(alert => alert !== current) };
+      if (current.completed) return state;
+      if (action.type === 'set-asset-alert-enabled' &&
+        (assetAlertIsExpired(current, Date.now()) || action.enabled === (current.enabled !== false))) return state;
+      const next = action.type === 'edit-asset-alert' ? { ...current, ...action.changes } : { ...current, enabled: action.enabled };
+      return validAssetAlert(next) ? { ...state, assetAlerts: alerts.map(alert => alert === current ? next : alert) } : state;
     }
     case 'set-toolbar-widgets': {
       const toolbarWidgets = { ...(state.toolbarWidgets ?? DEFAULT_WIDGETS), ...action.changes };
@@ -536,13 +815,7 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
         ...state,
         catalogApps: apps.filter(app => app.kind !== kind),
         ...(state.catalogPreferences && {
-          catalogPreferences: {
-            ...state.catalogPreferences,
-            favorites: state.catalogPreferences.favorites?.filter(item => item !== kind),
-            sections: Object.fromEntries(Object.entries(state.catalogPreferences.sections ?? {}).filter(([item]) => item !== kind)),
-            order: Object.fromEntries(Object.entries(state.catalogPreferences.order ?? {}).map(([section, items]) =>
-              [section, items.filter(item => item !== kind)])),
-          },
+          catalogPreferences: removeCatalogPreference(state.catalogPreferences, kind),
         }),
         looseDashboards: state.looseDashboards.map(removePanels),
         folders: state.folders.map(folder => ({ ...folder, dashboards: folder.dashboards.map(removePanels) })),
@@ -628,10 +901,11 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
     case 'update-market-data':
     case 'update-chart-settings':
     case 'set-chart-view':
+    case 'update-panel-options':
     case 'apply-chart-appearance':
     case 'set-chart-sync':
-    case 'set-watchlist-size':
     case 'set-panel-color':
+    case 'set-watchlist-size':
     case 'resize-joined-divider':
     case 'set-dashboard-panels': {
       const dashboards = dashboardGroup(state, action.folderId);
@@ -673,8 +947,10 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       if (action.type === 'update-market-data') {
         const current = dashboard.marketData ?? DEFAULT_MARKET;
         const marketData = action.update(current);
-        return marketData === current || !validMarketData(marketData) ? state :
-          replace({ ...dashboard, marketData });
+        if (marketData === current || !validMarketData(marketData)) return state;
+        const updated = replace({ ...dashboard, marketData });
+        const captured = checkAssetAlerts(state.assetAlerts ?? [], state.assetAlertTriggers ?? [], current.watchMetrics, marketData.watchMetrics, Date.now());
+        return captured ? { ...updated, assetAlerts: captured.alerts, assetAlertTriggers: captured.history } : updated;
       }
       if (action.type === 'set-chart-view') {
         const panel = dashboard.panels?.find(item => item.id === action.panelId && item.kind === 'chart');
@@ -684,6 +960,12 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
         if (saved && (Object.keys(view) as (keyof SavedChartView)[]).every(key => saved[key] === view[key])) return state;
         return replace({ ...dashboard, panels: dashboard.panels!.map(item => item === panel ?
           { ...panel, chartView: { ...panel.chartView, [view.interval]: view } } : item) });
+      }
+      if (action.type === 'update-panel-options') {
+        const panel = dashboard.panels?.find(item => item.id === action.panelId);
+        if (!panel) return state;
+        const panels = dashboard.panels!.map(item => item === panel ? { ...panel, ...action.options } : item);
+        return validPanels(panels) ? replace({ ...dashboard, panels }) : state;
       }
       if (action.type === 'update-chart-settings' || action.type === 'apply-chart-appearance' || action.type === 'set-chart-sync') {
         const panel = dashboard.panels?.find(item => item.id === action.panelId && item.kind === 'chart');
@@ -715,14 +997,20 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
         const chartSettings = action.update(current);
         if (action.symbol !== undefined && !validTicker(action.symbol) || !validChartSettings(chartSettings)) return state;
         const market = dashboard.marketData ?? DEFAULT_MARKET;
-        const nextDashboard = action.symbol && action.symbol !== market.symbol ?
-          { ...dashboard, marketData: { ...market, symbol: action.symbol } } : dashboard;
-        if (chartSettings === current && nextDashboard === dashboard) return state;
+        const color = panel.color ?? DEFAULT_LINK_COLOR;
+        let marketData = dashboard.marketData;
+        if (action.symbol !== undefined) {
+          if (color === DEFAULT_LINK_COLOR && market.symbol !== action.symbol) marketData = { ...market, symbol: action.symbol };
+          if (color !== DEFAULT_LINK_COLOR && market.linkSymbols?.[color] !== action.symbol) {
+            marketData = { ...market, linkSymbols: { ...market.linkSymbols, [color]: action.symbol } };
+          }
+        }
+        if (chartSettings === current && marketData === dashboard.marketData) return state;
         const syncTimeframe = dashboard.chartSync?.interval && chartSettings.timeframe !== current.timeframe;
         const syncType = dashboard.chartSync?.type && chartSettings.type !== current.type;
         const syncDrawings = dashboard.chartSync?.drawings && chartSettings.drawingBook !== current.drawingBook;
-        return replace({ ...nextDashboard, panels: (nextDashboard.panels ?? panels).map(item => {
-          if (item.id === panel.id) return { ...item, chartSettings };
+        return replace({ ...dashboard, marketData, panels: panels.map(item => {
+          if (item === panel) return { ...item, chartSettings };
           if (item.kind !== 'chart' || !syncTimeframe && !syncType && !syncDrawings) return item;
           const previous = item.chartSettings ?? DEFAULT_CHART;
           return { ...item, chartSettings: { ...previous, timeframe: syncTimeframe ? chartSettings.timeframe : previous.timeframe,
@@ -775,7 +1063,7 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
         const joined = dashboardPreferences(state, dashboard).joined;
         const geometry = (panels: DashboardPanel[]) => panels.filter(panel => !panel.overlay)
           .map(({ id, kind, x, y, w, h }) => [id, kind, x, y, w, h]);
-        if (joined && (action.presentation || JSON.stringify(geometry(action.panels)) !== JSON.stringify(geometry(currentPanels)))) return state;
+        if (joined && JSON.stringify(geometry(action.panels)) !== JSON.stringify(geometry(currentPanels))) return state;
         if (action.panels.some(panel => {
           const saved = savedPanels.get(panel.id);
           return saved && panel.kind !== saved.kind;
@@ -800,16 +1088,6 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
           const { x, y, w, h } = panel;
           const layout = { ...saved, x, y, w, h };
           if (panel.kind === 'separator') return { ...layout, separatorOrientation: panel.separatorOrientation, separatorBetween: panel.separatorBetween };
-          const edit = action.presentation;
-          if (edit?.panelId !== saved.id) return layout;
-          if ('size' in edit && saved.kind !== 'watchlist' && PANEL_SIZES.includes(edit.size)) {
-            const { large: _, ...rest } = layout;
-            return { ...rest, size: edit.size };
-          }
-          if ('title' in edit && saved.kind !== 'chart' && (edit.title === '' || validName(edit.title))) {
-            const { title: _, ...rest } = layout;
-            return edit.title ? { ...rest, title: edit.title } : rest;
-          }
           return layout;
         });
         return validPanels(panels) ? replace({ ...dashboard, panels }) : state;
@@ -986,14 +1264,25 @@ export function parseWorkspace(value: string): Workspace | null {
     for (const folder of state.folders) {
       if (!validIdentity(folder) || !validDashboards(folder.dashboards)) return null;
     }
+    if (state.journalSetup !== undefined && state.journalSetup !== true && state.journalSetup !== 2 && state.journalSetup !== 3 && state.journalSetup !== 4) return null;
+    if (state.journalDateRange !== undefined && !validJournalRange(state.journalDateRange)) return null;
+    if (state.journalNotebook !== undefined && !validJournalNotebook(state.journalNotebook)) return null;
+    if (state.journalModelBooks !== undefined && !validModelBooks(state.journalModelBooks)) return null;
+    if (state.journalTrades !== undefined && !validJournalTrades(state.journalTrades)) return null;
+    if (state.openPositions !== undefined && (!Array.isArray(state.openPositions) || !state.openPositions.every(validOpenPosition) ||
+      new Set(state.openPositions.map(position => position.id)).size !== state.openPositions.length)) return null;
     if (state.assetAlerts !== undefined && (!Array.isArray(state.assetAlerts) || !state.assetAlerts.every(validAssetAlert) ||
       new Set(state.assetAlerts.map(alert => alert.id)).size !== state.assetAlerts.length)) return null;
+    if (state.assetAlertTriggers !== undefined && (!Array.isArray(state.assetAlertTriggers) ||
+      !state.assetAlertTriggers.every(validAssetAlertTrigger) ||
+      new Set(state.assetAlertTriggers.map(trigger => trigger.id)).size !== state.assetAlertTriggers.length)) return null;
     if (state.appearance !== undefined) {
       if (!validAppearance(state.appearance)) return null;
-      const { theme, scale } = state.appearance;
-      state.appearance = { theme, scale };
+      const { theme, scale, appSounds } = state.appearance;
+      state.appearance = { theme, scale, ...(appSounds === undefined ? {} : { appSounds }) };
     }
     if (state.profile !== undefined && !validProfile(state.profile)) return null;
+    if (state.aiTerminal !== undefined && !validAiTerminal(state.aiTerminal)) return null;
     if (state.supportHistory !== undefined && !validSupportHistory(state.supportHistory)) return null;
     const savedSection: unknown = state.settingsSection;
     if (savedSection === 'themes') delete state.settingsSection;
@@ -1012,36 +1301,36 @@ export function parseWorkspace(value: string): Workspace | null {
       : undefined;
     if (state.version === 2 && !classic) return null;
     const restored = state.version === 4 ? state : renameChartFolder(classic ? upgradeClassicWorkspace(state, classic) : state);
-    const restoreDashboard = (item: Dashboard) => {
-      const marketData = item.marketData && updateLegacyMarket(item.marketData);
-      let panels = item.panels;
-      if (panels?.some(panel => 'symbolGroup' in panel || 'panelSymbol' in panel)) {
-        panels = panels.map(panel => {
-          const { symbolGroup: _group, panelSymbol: _symbol, ...rest } = panel as DashboardPanel & {
-            symbolGroup?: unknown; panelSymbol?: unknown;
+    const upgradeDashboard = (item: Dashboard) => {
+      let { panels, marketData } = item;
+      if (panels?.some(panel => panel.kind === RETIRED_MINI_CHART || 'title' in panel || 'symbolGroup' in panel || 'panelSymbol' in panel)) {
+        panels = panels.filter(panel => panel.kind !== RETIRED_MINI_CHART).map(panel => {
+          const { title: _, symbolGroup: _group, panelSymbol: _symbol, ...rest } = panel as DashboardPanel & {
+            title?: string; symbolGroup?: unknown; panelSymbol?: unknown;
           };
           return rest;
         });
       }
-      return marketData === item.marketData && panels === item.panels ? item : { ...item, marketData, panels };
+      if (marketData) marketData = updateLegacyMarket(marketData);
+      return panels === item.panels && marketData === item.marketData ? item : { ...item, panels, marketData };
     };
     const calendars = restored.folders.find(folder => folder.name === 'Calendars');
     const looseDashboards = calendars ? [...restored.looseDashboards, ...releaseFolderDashboards(restored.looseDashboards, calendars.dashboards)] : restored.looseDashboards;
     const workspace = placeHomeDashboard({
       ...restored,
       activeFolderId: calendars?.id === restored.activeFolderId ? null : restored.activeFolderId,
-      looseDashboards: looseDashboards.map(restoreDashboard),
-      folders: restored.folders.filter(folder => folder !== calendars).map(folder => ({ ...folder, dashboards: folder.dashboards.map(restoreDashboard) })),
+      ...(restored.catalogPreferences && { catalogPreferences: removeCatalogPreference(restored.catalogPreferences, RETIRED_MINI_CHART) }),
+      looseDashboards: looseDashboards.map(upgradeDashboard),
+      folders: restored.folders.filter(folder => folder !== calendars).map(folder => ({ ...folder, dashboards: folder.dashboards.map(upgradeDashboard) })),
     });
     if (!workspace ||
       !fixedFolders.every(item => workspace.folders.some(folder => folder.name === item.name))) return null;
     const markets = workspace.folders.find(folder => folder.name === marketsFolder.name)!;
     const existing = allDashboards(workspace).find(item => item.id === MARKETS_DASHBOARD_ID);
     if (existing && existing.folderId !== markets.id) return null;
-    if (existing) return workspace;
-    return {
+    return withJournalDashboards(existing ? workspace : {
       ...workspace,
       folders: workspace.folders.map(withMarketsDashboard),
-    };
+    });
   } catch { return null; }
 }

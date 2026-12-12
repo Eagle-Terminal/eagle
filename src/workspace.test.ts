@@ -22,7 +22,7 @@ test('restores legacy Themes views on the dashboard and retains appearance witho
 test('fixed folders and Home are protected while supporting navigation', () => {
   let state = initialWorkspace();
   assert.deepEqual(state.folders.map(folder => folder.name), ['Home', 'Markets', 'Research', 'Journal']);
-  assert.deepEqual(allDashboards(state).map(item => item.name), ['Home', 'Markets']);
+  assert.deepEqual(allDashboards(state).map(item => item.name), ['Home', 'Markets', 'Dashboard', 'Trades', 'Notebook', 'Model Books']);
   assert.equal(state.activeDashboardId, HOME_DASHBOARD_ID);
   assert.deepEqual(visibleDashboards(state).map(item => item.id), [MARKETS_DASHBOARD_ID, HOME_DASHBOARD_ID]);
   for (const { id } of state.folders) {
@@ -51,7 +51,7 @@ test('a dashboard can be created without a folder and listed alongside dashboard
   state = reduce(state, { type: 'create-dashboard', folderId: null, id: 'tracker', name: 'Theme Tracker' });
   assert.equal(state.activeFolderId, null);
   assert.deepEqual(state.looseDashboards, [{ id: 'tracker', name: 'Theme Tracker', bookmarked: false }]);
-  assert.deepEqual(allDashboards(state).filter(item => item.id !== HOME_DASHBOARD_ID && item.id !== MARKETS_DASHBOARD_ID).map(item => item.id), ['tracker', 'd1', 'd2', 'd3']);
+  assert.deepEqual(allDashboards(state).filter(item => item.id !== HOME_DASHBOARD_ID && item.id !== MARKETS_DASHBOARD_ID && item.folderName !== 'Journal').map(item => item.id), ['tracker', 'd1', 'd2', 'd3']);
   assert.deepEqual(visibleDashboards(state).map(item => item.id), [MARKETS_DASHBOARD_ID, 'tracker']);
 });
 
@@ -517,9 +517,40 @@ test('adding a separator in a joined dashboard keeps the current chart view over
   const panels = restored.folders.find(folder => folder.id === 'screener')!.dashboards[0].panels!;
   assert.deepEqual(panels, [{ ...chart, color: 'blue', chartView: { '1D': view } }, notes, separator]);
   state = reduce(state, { ...location, type: 'set-dashboard-preference', key: 'joined', value: false, scope: 'page' });
-  state = reduce(state, { ...addSeparator, presentation: { panelId: notes.id, title: 'Research' } });
-  state = reduce(state, { ...addSeparator, presentation: { panelId: notes.id, size: 'large' } });
+  state = reduce(state, { ...location, type: 'update-panel-options', panelId: notes.id, options: { size: 'large' } });
   const after = state.folders.find(folder => folder.id === 'screener')!.dashboards[0].panels!;
-  assert.deepEqual(after[1], { ...notes, title: 'Research', size: 'large' });
+  assert.deepEqual(after[1], { ...notes, size: 'large' });
   assert.deepEqual(after[0], panels[0]);
+});
+
+test('fits default Journal grids to one screen and keeps custom layouts', () => {
+  const initial = initialWorkspace();
+  const base = initial.folders.find(folder => folder.name === 'Journal')!;
+  const legacyGrid = [[0, 0, 14, 12], [0, 12, 14, 8], [0, 20, 14, 14], [14, 0, 22, 12], [14, 12, 22, 22], [0, 34, 36, 20]];
+  const old = { ...initial, journalSetup: 3 as const, folders: initial.folders.map(folder => folder !== base ? folder : {
+    ...folder, dashboards: folder.dashboards.map(page => page.name === 'Dashboard' ? {
+      ...page, preferences: { verticalScroll: true, joined: true }, panels: page.panels?.map((panel, index) => {
+        const [x, y, w, h] = legacyGrid[index];
+        return { ...panel, x, y, w, h };
+      }),
+    } : page),
+  }) };
+  const migrated = parseWorkspace(JSON.stringify(old))!;
+  const restored = migrated.folders.find(folder => folder.name === 'Journal')!.dashboards[0];
+  assert.deepEqual(restored.preferences, { joined: true });
+  assert.equal(restored.panels?.every(panel => panel.y + panel.h <= 36), true);
+  assert.deepEqual(restored.panels, base.dashboards[0].panels);
+  assert.equal(restored.panels?.at(-1)?.kind, 'journal-calendar');
+  const custom = { ...old, folders: old.folders.map(folder => folder.id !== base.id ? folder : {
+    ...folder, dashboards: folder.dashboards.map(page => page.id !== restored.id ? page : {
+      ...page, panels: [{ id: 'my-notes', kind: 'notes', x: 0, y: 0, w: 18, h: 12 }],
+    }),
+  }) };
+  const retained = parseWorkspace(JSON.stringify(custom))!.folders.find(folder => folder.name === 'Journal')!.dashboards[0];
+  assert.deepEqual(retained.panels?.map(panel => panel.kind), ['notes']);
+  assert.equal(retained.preferences?.verticalScroll, true);
+  const range = { from: '2026-03-01', to: '2026-03-31' };
+  const ranged = reduce(migrated, { type: 'set-journal-date-range', range });
+  assert.deepEqual(parseWorkspace(JSON.stringify(ranged))?.journalDateRange, range);
+  assert.equal(reduce(ranged, { type: 'set-journal-date-range', range: { from: range.to, to: range.from } }), ranged);
 });

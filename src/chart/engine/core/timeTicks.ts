@@ -142,3 +142,43 @@ export function futureTime(times: number[], k: number): number {
   }
   return t
 }
+
+export type PeriodTick = TimeTick & { period: 'year' | 'month' | 'week' };
+
+/** Start a period at its first trading bar, including weeks after exchange holidays. */
+export function periodTicks({ from, to, timeAt, xAt }: TimeTickInput): PeriodTick[] {
+  const ticks: PeriodTick[] = [];
+  let previous: Date | undefined;
+  let previousDay = -Infinity;
+  let previousWeek = -Infinity;
+  for (let index = Math.max(0, from - 1); index <= to; index++) {
+    const time = timeAt(index);
+    if (time === undefined) continue;
+    const day = Math.floor(time / DAY);
+    if (day === previousDay) continue;
+    const date = new Date(day * DAY * 1000);
+    const week = day - (date.getUTCDay() + 6) % 7;
+    const yearChanged = !previous || previous.getUTCFullYear() !== date.getUTCFullYear();
+    const monthChanged = !previous || previous.getUTCMonth() !== date.getUTCMonth();
+    const period = yearChanged ? 'year' : monthChanged ? 'month' : previousWeek !== week ? 'week' : undefined;
+    if (period && index >= from) ticks.push({
+      period, index, x: xAt(index),
+      label: period === 'year' ? String(date.getUTCFullYear()) : period === 'month' ? MONTHS[date.getUTCMonth()] : String(date.getUTCDate()),
+      weight: period === 'year' ? Weight.Year : period === 'month' ? Weight.Month : Weight.Day,
+      bold: period !== 'week',
+    });
+    previous = date;
+    previousDay = day;
+    previousWeek = week;
+  }
+  return ticks;
+}
+
+export function visiblePeriodLabels(ticks: readonly PeriodTick[], width: number): TimeTick[] {
+  const labels: TimeTick[] = [];
+  for (const tick of [...ticks].sort((a, b) => b.weight - a.weight)) {
+    if (tick.x < 14 || tick.x > width - 14 || labels.some(item => Math.abs(item.x - tick.x) < 44)) continue;
+    labels.push(tick);
+  }
+  return labels.sort((a, b) => a.x - b.x);
+}
