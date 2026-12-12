@@ -41,7 +41,7 @@ export function historyServiceUrl(value) {
  * `live`: forwards /api/chart-live (symbols and after) instead of /api/chart-history. `notice`: forwards POST
  * /api/chart-notice, the service validating the notice.
  */
-export function createHistoryProxy({ base, token, fetch = globalThis.fetch, timeoutMs = 90_000, log = () => {}, live = false, notice = false }) {
+export function createHistoryProxy({ base, token, fetch = globalThis.fetch, timeoutMs = 90_000, log = () => {}, live = false, notice = false, metrics = false }) {
   if (!token || token.length < 32) throw new Error('The remote chart history requires EAGLE_HISTORY_TOKEN in the server environment');
   const origin = historyServiceUrl(String(base));
   return async function historyProxy(req, res) {
@@ -55,6 +55,11 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
     }
     if (notice) return forwardNotice(req, reply);
     const params = new URL(req.url ?? '/', 'http://localhost').searchParams;
+    if (metrics) {
+      const ticker = params.get('symbol');
+      if (!ticker || !/^(?=.*[A-Z0-9])[A-Z0-9.-]{1,12}$/.test(ticker)) return reply(400, '{"error":"Invalid symbol"}');
+      return forward('/api/metric-inputs', new URLSearchParams({ symbol: ticker }), 'metrics ' + ticker, reply, res);
+    }
     if (live) return forward('/api/chart-live', liveParams(params), 'live', reply, res);
     const symbol = params.get('symbol');
     const interval = params.get('interval');
@@ -134,10 +139,10 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
 }
 
 /** Same-origin API routes for the development server and the built site. */
-export function createHistoryRoutes({ base, token, log } = {}) {
+export function createHistoryRoutes({ base, token, log, remoteMetrics = false } = {}) {
   const make = options => base || token ? createHistoryProxy({ base, token, log, ...options }) : unavailableHistory;
   return new Map([
-    ['/api/metric-inputs', createMetricInputsRoute()],
+    ['/api/metric-inputs', remoteMetrics ? make({ metrics: true }) : createMetricInputsRoute()],
     ['/api/chart-history', make({})],
     ['/api/chart-live', make({ live: true })],
     ['/api/chart-notice', make({ notice: true })],

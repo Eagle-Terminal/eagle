@@ -3,6 +3,7 @@ import { createHistoryRoutes, serveHistoryRoute } from '../server/historyProxy.m
 const routes = createHistoryRoutes({
   base: process.env.EAGLE_HISTORY_REMOTE_URL,
   token: process.env.EAGLE_HISTORY_TOKEN,
+  remoteMetrics: process.env.EAGLE_METRICS_REMOTE === '1',
   log: message => console.warn(message),
 });
 
