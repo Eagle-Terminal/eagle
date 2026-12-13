@@ -1426,12 +1426,6 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .subscription-price { color: var(--text-strong); font-size: 20px; }
 .current-plan-label { justify-self: start; color: var(--gold); }
 .account-status { margin: 0; color: var(--muted); }
-.dashboard-users h3 { margin: 0 0 7px; color: var(--gold); font-size: 13px; }
-.dashboard-users-actor { display: grid; gap: 5px; max-width: 290px; }
-.dashboard-users ul { margin: 0; padding: 0; list-style: none; }
-.dashboard-users-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; min-height: 34px; padding: 5px 0; border-top: 1px solid var(--line); }
-.dashboard-users-row small { margin-inline-start: 4px; color: var(--muted); }
-.dashboard-users-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .account-dialog { width: min(390px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 18px; border: 1px solid var(--line); background: var(--surface-panel, #101010); color: var(--text); box-shadow: 0 10px 36px #0008; }
 .account-dialog[open] { display: grid; gap: 12px; }
 .account-dialog::backdrop { background: #000a; }

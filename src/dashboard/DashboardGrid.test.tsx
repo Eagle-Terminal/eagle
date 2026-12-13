@@ -698,48 +698,12 @@ describe('grade do dashboard no Eagle', () => {
     assert.ok(byLabel('Notes', byLabel('Panels for Home')));
   });
 
-  it('gerencia pedidos e papéis em Users pelo menu da foto', async () => {
-    seed();
-    const view = await render(<App />);
-    await click(byLabel('Profile picture'));
-    await click(keylessButton('Users', byLabel('Account menu')));
-    const users = byLabel('Users');
-    assert.match(users.textContent!, /Grid Test/);
-    const preview = users.querySelector('select')!;
-    const select = async (value: string) => {
-      preview.value = value;
-      await dispatch(preview, new window.Event('change', { bubbles: true }));
-    };
-    const request = async (name: string) => {
-      await select('new');
-      await enterValue(byLabel('Display name', users), name);
-      await click(keylessButton('Request access', users));
-      assert.match(users.textContent!, /Pending approval/);
-      assert.equal(allByLabel('Access requests', users).length, 0);
-      await select('owner');
-    };
-    await request('Ana');
-    await request('Bruno');
-    await click(byLabel('Accept Ana', users));
-    await click(byLabel('Decline Bruno', users));
-    await click(byLabel('Promote Ana to admin', users));
-    assert.match(byLabel('Dashboard members', users).textContent!, /Ana Admin/);
-    await click(byLabel('Remove Ana', users));
-    await click(byLabel('Confirm removing Ana', users));
-    assert.doesNotMatch(byLabel('Dashboard members', users).textContent!, /Ana/);
-    await view.unmount();
-    await render(<App />);
-    const restored = byLabel('Users');
-    assert.match(restored.textContent!, /Ana.*Access removed/);
-    assert.match(restored.textContent!, /Bruno.*Request declined/);
-  });
-
   it('abre as seções de Settings pelo perfil e mantém Settings apenas na navegação superior', async () => {
     seed();
     await open();
     await click(byLabel('Profile picture'));
     const profile = document.getElementById('topbar-dropdown')!;
-    assert.deepEqual([...profile.querySelectorAll('button')].map(item => item.textContent), ['Profile', 'Users', 'Subscription', 'Tell a friend', 'Help center', 'Sign out']);
+    assert.deepEqual([...profile.querySelectorAll('button')].map(item => item.textContent), ['Profile', 'Subscription', 'Tell a friend', 'Help center', 'Sign out']);
     await click(keylessButton('Help center', profile));
     const settings = document.querySelector('.settings-page')!;
     assert.equal(settings.querySelector('section')?.getAttribute('aria-label'), 'Help center');

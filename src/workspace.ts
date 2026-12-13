@@ -1,6 +1,4 @@
 import type { SeparatorOrientation } from './dashboard/SeparatorActions.tsx';
-import { changeDashboardUsers, emptyDashboardUsers, validDashboardUsers } from './dashboardUsers.ts';
-import type { DashboardUser, DashboardUserChange } from './dashboardUsers.ts';
 import { isAppPage, isSettingsPageId } from './settingsNavigation.ts';
 import type { AppPage, SettingsPageId } from './settingsNavigation.ts';
 import { defaultAppearance, isTheme, validAppearance, validProfile, validTickerSettings } from './appearance.ts';
@@ -125,7 +123,6 @@ export const PANEL_SIZES = ['small', 'normal', 'large'] as const;
 export type PanelSize = typeof PANEL_SIZES[number];
 export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; overlay?: true; separatorOrientation?: SeparatorOrientation; separatorBetween?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; large?: true; bubbleChart?: BubbleChartSettings; heatMap?: HeatMapSettings; performanceChart?: PerformanceSettings; seasonality?: SeasonalitySettings; grotection?: GrotectionSettings; news?: NewsSettings; dexFlow?: DexFlowSettings; cvd?: DexFlowSettings; rvol?: DexFlowSettings; whale?: WhaleSettings; depth?: DepthSettings; transfers?: TransferSettings; marketStatus?: MarketStatusSettings; worldMap?: WorldMapSettings; industryRanks?: IndustryRanksSettings; topMovers?: TopMoversSettings; analystRatings?: AnalystRatingsSettings; cotMarketId?: string; customIndexId?: string; openPositions?: OpenPositionsSettings; newHighsLows?: NewHighsLowsSettings; stageAnalysis?: StageAnalysisSettings; themeTracker?: ThemeTrackerSettings; earningsCalendar?: EarningsSettings; economicCalendar?: EconomicSettings; positionSize?: PositionSizeSettings; reportSources?: WatchSource[]; chartSettings?: ChartSettings; color?: WatchFlag; };
 export type Dashboard = {
-  users?: DashboardUser[];
   id: string;
   name: string;
   bookmarked: boolean;
@@ -229,7 +226,6 @@ export type Action =
   | { type: 'rename-dashboard'; folderId: string | null; id: string; name: string }
   | { type: 'move-dashboard'; folderId: string | null; id: string; destinationId: string | null }
   | { type: 'delete-dashboard'; folderId: string | null; id: string }
-  | { type: 'change-dashboard-users'; folderId: string | null; id: string; actor: string; change: DashboardUserChange }
   | { type: 'update-market-data'; folderId: string | null; id: string; undoable?: boolean; update: (current: MarketData) => MarketData }
   | { type: 'set-watchlist-size'; folderId: string | null; id: string; panelId: string; part: 'table' | 'sidebar'; size: PanelSize }
   | { type: 'set-panel-color'; folderId: string | null; id: string; panelId: string; color: WatchFlag }
@@ -899,7 +895,6 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
     case 'rename-dashboard':
     case 'move-dashboard':
     case 'delete-dashboard':
-    case 'change-dashboard-users':
     case 'update-market-data':
     case 'update-chart-settings':
     case 'apply-chart-appearance':
@@ -925,7 +920,7 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
           const suffix = index === 1 ? ' (copy)' : ' (copy ' + index + ')';
           name = dashboard.name.slice(0, MAX_NAME_LENGTH - suffix.length).trimEnd() + suffix;
         }
-        const { bookmarkOrder, generalBookmark, generalBookmarkOrder, users: _users, ...source } = dashboard;
+        const { bookmarkOrder, generalBookmark, generalBookmarkOrder, ...source } = dashboard;
         const ticker = source.ticker && { ...source.ticker, source: source.ticker.source?.dashboardId === dashboard.id
           ? { ...source.ticker.source, dashboardId: action.copyId } : source.ticker.source };
         const copy = { ...source, name, ticker, id: action.copyId, bookmarked: false };
@@ -943,10 +938,6 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
           return replace({ ...item, [flag]: false });
         }
         return replace({ ...dashboard, [flag]: true, [order]: nextPinOrder(state) });
-      }
-      if (action.type === 'change-dashboard-users') {
-        const users = changeDashboardUsers(dashboard.users ?? emptyDashboardUsers, action.actor, action.change);
-        return users ? replace({ ...dashboard, users }) : state;
       }
       if (action.type === 'update-market-data') {
         const current = dashboard.marketData ?? PREVIEW_MARKET;
@@ -1214,8 +1205,7 @@ export function parseWorkspace(value: string): Workspace | null {
       validChartSync(item.chartSync) &&
       (item.flag === undefined || WATCH_FLAG_IDS.includes(item.flag)) &&
       (item.theme === undefined || isTheme(item.theme)) && (item.ticker === undefined || validTickerSettings(item.ticker)) &&
-      (item.marketData === undefined || validMarketData(item.marketData)) &&
-      (item.users === undefined || validDashboardUsers(item.users)),
+      (item.marketData === undefined || validMarketData(item.marketData)),
     );
     if (state.favoriteFlags !== undefined && (!Array.isArray(state.favoriteFlags) ||
       state.favoriteFlags.length !== new Set(state.favoriteFlags).size ||

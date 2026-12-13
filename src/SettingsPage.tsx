@@ -3,17 +3,15 @@ import { settingsSections } from './settingsNavigation.ts';
 import type { SettingsPageId, SettingsSection } from './settingsNavigation.ts';
 import { HelpCenter, ReferralSettings, SubscriptionSettings } from './AccountPages.tsx';
 import { ProfileSettings } from './AccountSettings.tsx';
-import { DashboardUsers } from './DashboardUsers.tsx';
-import type { LocatedDashboard } from './workspace.ts';
 import type { Profile } from './appearance.ts';
 import type { ApplyAction } from './useWorkspace.ts';
 import type { SupportHistory } from './supportHistory.ts';
 import { normalizeSearch, SearchField } from './dashboard/SearchField.tsx';
 
-export function SettingsPage({ section, select, profile, dashboard, supportHistory, apply, onStartTour }: {
+export function SettingsPage({ section, select, profile, supportHistory, apply, onStartTour }: {
   section: SettingsPageId;
   select: (section: SettingsSection) => void;
-  profile?: Profile; dashboard?: LocatedDashboard; supportHistory?: SupportHistory; apply: ApplyAction; onStartTour: () => void;
+  profile?: Profile; supportHistory?: SupportHistory; apply: ApplyAction; onStartTour: () => void;
 }) {
   const [query, setQuery] = useState('');
   const search = normalizeSearch(query);
@@ -28,9 +26,6 @@ export function SettingsPage({ section, select, profile, dashboard, supportHisto
     </nav>
     <section aria-label={settingsSections.find(({ id }) => id === section)?.label}>
       {section === 'profile' && <ProfileSettings profile={profile} apply={apply} />}
-      {section === 'users' && (dashboard
-        ? <DashboardUsers key={dashboard.id} dashboard={dashboard} ownerName={profile?.name || profile?.username} apply={apply} />
-        : <p className="account-status">Open a dashboard to manage its users.</p>)}
       {section === 'subscription' && <SubscriptionSettings />}
       {section === 'tell-a-friend' && <ReferralSettings />}
       {section === 'help-center' && <HelpCenter startTour={onStartTour} history={supportHistory} apply={apply} />}

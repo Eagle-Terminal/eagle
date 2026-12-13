@@ -585,29 +585,6 @@ test('fits default Journal grids to one screen and keeps custom layouts', () => 
   assert.equal(reduce(ranged, { type: 'set-journal-date-range', range: { from: range.to, to: range.from } }), ranged);
 });
 
-test('enforces preview roles per dashboard and excludes users from copies', () => {
-  const initial = screener();
-  const update = (workspace: Workspace, actor: string, change: import('./dashboardUsers.ts').DashboardUserChange) =>
-    reduce(workspace, { type: 'change-dashboard-users', folderId: 'screener', id: 'd1', actor, change });
-  const pending = update(initial, 'new', { kind: 'request', id: 'ana', name: 'Ana' });
-  assert.equal(update(pending, 'ana', { kind: 'approve', id: 'ana' }), pending);
-  const member = update(pending, 'owner', { kind: 'approve', id: 'ana' });
-  const withSecondRequest = update(member, 'new', { kind: 'request', id: 'bruno', name: 'Bruno' });
-  assert.equal(update(withSecondRequest, 'ana', { kind: 'approve', id: 'bruno' }), withSecondRequest);
-  const admin = update(withSecondRequest, 'owner', { kind: 'promote', id: 'ana' });
-  const populated = update(admin, 'ana', { kind: 'approve', id: 'bruno' });
-  assert.equal(update(populated, 'ana', { kind: 'remove', id: 'owner' }), populated);
-  assert.equal(update(populated, 'ana', { kind: 'remove', id: 'ana' }), populated);
-  const removed = update(populated, 'ana', { kind: 'remove', id: 'bruno' });
-  const reopened = update(removed, 'bruno', { kind: 'request-again' });
-  const copied = reduce(reopened, { type: 'copy-dashboard', folderId: 'screener', id: 'd1', destinationId: 'screener', copyId: 'd4' });
-  const restored = parseWorkspace(JSON.stringify(copied))!;
-  const dashboards = allDashboards(restored);
-  assert.deepEqual(dashboards.find(dashboard => dashboard.id === 'd1')?.users?.map(user => user.status), ['admin', 'pending']);
-  assert.equal(dashboards.find(dashboard => dashboard.id === 'd2')?.users, undefined);
-  assert.equal(dashboards.find(dashboard => dashboard.id === 'd4')?.users, undefined);
-});
-
 test('updates saved chart defaults and preserves explicitly different colors', () => {
   const appearance = { ...DEFAULT_CHART.appearance, up: '#86EDAA', down: '#123456',
     advanced: { borderDown: '#ff989c', wickUp: '#abcdef', priceStrokeColor: '#86edaa' } };
