@@ -4,6 +4,8 @@ import { historyLiveResponse, historyResponse } from './server/historyRoute.mjs'
 import { createHistoryRoutes } from './server/historyProxy.mjs';
 import { createMetricInputsRoute } from './server/metricInputsRoute.mjs';
 import { createAssetNamesRoute } from './server/assetNamesRoute.mjs';
+import { createCotRoute } from './server/cotRoute.mjs';
+import { createNewsRoute } from './server/newsRoute.mjs';
 
 // Local mode: the dev server runs the history service in process and calls Alpaca itself.
 function chartHistoryPilot(headers) {
@@ -21,6 +23,8 @@ function chartHistoryPilot(headers) {
       logger = server.config.logger;
       server.middlewares.use('/api/metric-inputs', createMetricInputsRoute());
       server.middlewares.use('/api/asset-names', createAssetNamesRoute());
+      server.middlewares.use('/api/cot', createCotRoute());
+      server.middlewares.use('/api/news', createNewsRoute());
       for (const [path, respond] of [['/api/chart-history', historyResponse], ['/api/chart-live', historyLiveResponse]]) {
         server.middlewares.use(path, async (req, res) => {
           const reply = (code, body, headers = {}) => {

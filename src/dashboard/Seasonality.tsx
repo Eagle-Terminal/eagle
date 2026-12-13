@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { historyPilot, useChartRange } from '../chart/historyPilot.ts';
+import { historySymbolFor, isCryptoSymbol } from '../chart/historyUniverse.ts';
+import { priceBarDate } from './marketHistory.ts';
 import { ALL_MONTHS, MONTH_NAMES, SEASONALITY_ROW, SEASONALITY_STYLES, seasonalityModelLabel, seasonalityPlot, seasonalityShape } from './seasonality.ts';
 import type { SeasonalityCloses, SeasonalityModel, SeasonalityPlot, SeasonalitySettings, SeasonalityShape, SeasonalityStyle } from './seasonality.ts';
 
@@ -134,10 +137,12 @@ export function SeasonalityChart({ closes, ticker, model, month, style }: {
 }) {
   const plot = useMemo(() => seasonalityPlot(closes, model, month, style), [closes, model, month, style]);
   const title = `${ticker || '—'} · ${seasonalityModelLabel(model, month).toUpperCase()}`;
+  const firstYear = Number(Object.keys(closes).sort()[0]?.slice(0, 4));
+  const start = plot.range && Math.max(plot.range.start, firstYear);
   return <figure className="seasonality-chart">
     <figcaption>
       <strong>{title}</strong>
-      <small>{plot.range ? `${plot.range.end - 19}–${plot.range.end} · ` : ''}{plot.axis}
+      <small>{plot.range && start && start <= plot.range.end ? `${start}-${plot.range.end} · ` : ''}{plot.axis}
         {/* As janelas entram na própria linha do subtítulo, na mesma letra miúda. */}
         {plot.series.length > 1 && <span className="seasonality-legend">
           {plot.series.map(item => <span key={item.window} style={{ color: windowColor[item.window] }}>{item.window}Y</span>)}
@@ -153,9 +158,17 @@ export function Seasonality({ settings, closes }: {
   closes?: SeasonalityCloses;
 }) {
   const ticker = settings.ticker?.trim().toUpperCase() ?? '';
-  if (!closes || !Object.keys(closes).length) return <p className="empty-list">No historical prices for this symbol.</p>;
+  const canonical = historyPilot ? historySymbolFor(ticker) : undefined;
+  const history = useChartRange(canonical, '1D', canonical ? { end: null, bars: isCryptoSymbol(canonical) ? 7_500 : 5_500 } : undefined);
+  const historicalCloses = useMemo(() => history.bars?.length
+    ? { ...closes, ...Object.fromEntries(history.bars.map(bar => [priceBarDate(bar), bar.close])) } : closes,
+  [closes, history.bars]);
+  if (!historicalCloses || !Object.keys(historicalCloses).length) return <p className="empty-list">
+    {history.loading ? 'Loading daily history…' : 'No historical prices for this symbol.'}
+    {history.error && <button type="button" onClick={history.retry}>Retry</button>}
+  </p>;
   return <div className="seasonality">
-    {SEASONALITY_ROW.map(model => <SeasonalityChart key={model} closes={closes} ticker={ticker}
+    {SEASONALITY_ROW.map(model => <SeasonalityChart key={model} closes={historicalCloses} ticker={ticker}
       model={model} month={settings.month} style={settings.style} />)}
   </div>;
 }

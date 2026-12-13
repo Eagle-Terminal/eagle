@@ -4,9 +4,11 @@ import { historySymbolFor, isCryptoSymbol } from '../chart/historyUniverse.ts';
 import { metricIdFromFormula } from './formulaKey.ts';
 import { day } from './inputs.ts';
 import type { MetricInputs, MetricValues } from './inputs.ts';
+import { financialResultsFromInputs } from './reportedResults.ts';
 
 type Snapshot = { values: MetricValues; asOf: string };
 const requests = new Map<string, { until: number; pending: Promise<Snapshot> }>();
+const profiles = new Map<string, { until: number; pending: Promise<Partial<MetricInputs> | undefined> }>();
 const ttl = 5 * 60_000;
 let spy: { until: number; response: Promise<unknown> } | undefined;
 
@@ -26,6 +28,28 @@ async function get(path: string, params: Record<string, string>) {
   }
 }
 
+function metricProfile(symbol: string) {
+  const cached = profiles.get(symbol);
+  if (cached && cached.until > Date.now()) return cached.pending;
+  if (profiles.size >= 300) profiles.delete(profiles.keys().next().value!);
+  const pending = get('/api/metric-inputs', { symbol }) as Promise<Partial<MetricInputs> | undefined>;
+  profiles.set(symbol, { until: Date.now() + ttl, pending });
+  return pending;
+}
+
+export function useFinancialResults(symbol: string | null) {
+  const [state, setState] = useState<{ symbol: string; results: ReturnType<typeof financialResultsFromInputs> }>();
+  useEffect(() => {
+    if (!symbol) return;
+    let active = true;
+    void metricProfile(symbol).then(data => {
+      if (active && data) setState({ symbol, results: financialResultsFromInputs(data, new Date().toISOString().slice(0, 10)) });
+    });
+    return () => { active = false; };
+  }, [symbol]);
+  return state?.symbol === symbol ? state.results : undefined;
+}
+
 function barsFrom(payload: { bars?: Bar[] } | undefined): Bar[] | undefined {
   return Array.isArray(payload?.bars) ? payload.bars : undefined;
 }
@@ -37,7 +61,7 @@ async function load(symbol: string, detailed: boolean): Promise<Snapshot> {
     ticker ? get('/api/chart-history', params ?? { symbol: ticker, interval: '1D' }) : undefined,
     ticker ? spyHistory() : undefined,
     detailed && ticker && !isCryptoSymbol(ticker) ? get('/api/chart-history', { symbol: ticker, interval: '1m' }) : undefined,
-    get('/api/metric-inputs', { symbol }) as Promise<Partial<MetricInputs> | undefined>,
+    metricProfile(symbol),
     detailed && ticker ? get('/api/chart-live', { symbols: ticker }) : undefined,
     import('./evaluate.ts'),
   ]);

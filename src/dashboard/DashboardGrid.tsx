@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { MoreActionsButton } from '../ActionMenu.tsx';
 import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, withDefaultActions } from '../chart/chartSettings.ts';
 import { ChartSyncGroup } from '../chart/chartSync.ts';
-import { historyPilot, historySearch } from '../chart/historyPilot.ts';
+import { historyPilot, historySearch, historySymbolFor } from '../chart/historyPilot.ts';
 import type { ChartLibrary } from '../chart/chartSettings.ts';
 import type { ChartHeaderControls } from '../chart/ChartPanel.tsx';
 import type { DrawingSource } from '../chart/DrawingTree.tsx';
@@ -21,9 +21,12 @@ import { DEFAULT_LINK_COLOR, DEFAULT_MARKET, recordWatchlistHistory, UNIVERSE_WA
 import type { MarketData, UpdateMarket, WatchFlag, WatchSource } from './marketData.ts';
 import { MetricsPanel } from './MetricsPanel.tsx';
 import { ChartComparison } from './MarketChart.tsx';
+import { usePanelMarketData } from './usePanelMarketData.ts';
+import { priceBarDate } from './marketHistory.ts';
 import { AiTerminal, AiTerminalNewChat } from './AiTerminal.tsx';
 import type { AiTerminalState } from './aiTerminal.ts';
 import { CotMarketPicker, CotPositioning } from './CotPositioning.tsx';
+import { useCotMarkets } from './useCotMarkets.ts';
 import { MarketBrief } from './MarketBrief.tsx';
 import { AnalystRatings, AnalystRatingsToolbar } from './AnalystRatings.tsx';
 import { defaultAnalystRatings } from './analystRatings.ts';
@@ -33,6 +36,7 @@ import { defaultTopMovers } from './topMovers.ts';
 import type { TopMoversSettings } from './topMovers.ts';
 import { AddOpenPosition, OpenPositionColumns, OpenPositions } from './OpenPositions.tsx';
 import './journal.css';
+import './panelFeeds.css';
 import '../chart/chart.css';
 import { JournalControls } from './JournalControls.tsx';
 import { JournalOverview, isJournalOverview } from './JournalOverview.tsx';
@@ -118,6 +122,29 @@ import type { CatalogApp, CatalogEntry, CatalogPreferences } from './catalog.ts'
 import { addPanel, DEFAULT_GRID, GRID_PANEL_DRAG, newPanelPlacement, RESIZE_EDGES, useGridGestures, type ResizeEdge } from './engine/index.ts';
 
 const ChartPanel = lazy(() => import('../chart/ChartPanel.tsx'));
+
+function PanelPriceStatus({ symbols, prices }: {
+  symbols: readonly string[] | undefined;
+  prices: ReturnType<typeof usePanelMarketData>['history'];
+}) {
+  if (!symbols?.length) return null;
+  const known = symbols.flatMap(symbol => {
+    const ticker = historySymbolFor(symbol);
+    return ticker ? [ticker] : [];
+  });
+  if (!known.length) return null;
+  const loaded = known.flatMap(symbol => {
+    const bar = prices.bars[symbol]?.at(-1);
+    return bar ? [bar] : [];
+  });
+  const failed = known.some(symbol => prices.failedSymbols.includes(symbol));
+  const date = loaded.length === 1 && symbols.length === 1 ? priceBarDate(loaded[0]) : '';
+  return <span className="panel-price-source" title="Alpaca · Completed daily bars">
+    {loaded.length ? `Daily close · ${date || `${loaded.length}/${symbols.length}`}`
+      : failed ? 'Prices unavailable' : 'Loading prices…'}
+    {failed && <button type="button" onClick={prices.retry}>Retry prices</button>}
+  </span>;
+}
 const NaaimExposure = lazy(() => import('./NaaimExposure.tsx'));
 const WorldMapBoard = lazy(() => import('./WorldMap.tsx').then(module => ({ default: module.WorldMapBoard })));
 const WorldMapControls = lazy(() => import('./WorldMap.tsx').then(module => ({ default: module.WorldMapControls })));
@@ -174,14 +201,18 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
     panels.find(panel => panel.kind === 'journal-performance' || panel.kind === 'journal-trades')
     ?? panels.find(panel => isJournalOverview(panel.kind))
   );
+  const calendarToday = watchLocalDate();
   const market = dashboard.marketData ?? DEFAULT_MARKET;
+  const { market: priceMarket, scopes: priceScopes, history: panelPrices } =
+    usePanelMarketData(market, panels, calendarToday);
   const symbol = market.symbol ?? null;
-  const cotMarkets = market.cotMarkets ?? [];
+  const cotPanels = panels.filter(panel => panel.kind === 'cot-positioning');
+  const cotFeed = useCotMarkets(cotPanels.length > 0, cotPanels.map(panel => panel.cotMarketId ?? ''), market.cotMarkets);
+  const cotMarkets = cotFeed.markets;
   const updateMarket: UpdateMarket = useCallback((update, options) => apply({
     type: 'update-market-data', folderId: dashboard.folderId, id: dashboard.id, ...options,
     update: current => recordWatchlistHistory(update(current), watchLocalDate()),
   }), [apply, dashboard.folderId, dashboard.id]);
-  const calendarToday = watchLocalDate();
   const earningsEvents = market.earningsEvents ?? [];
   const economicEvents = market.economicEvents ?? [];
   const selectSymbol = (symbol: string) => void updateMarket(current => current.symbol === symbol ? current : { ...current, symbol }, { undoable: false });
@@ -444,6 +475,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 zIndex: 10 + [...panelPopups.popups.keys()].indexOf(panel.id) }
             : grid.position(rect);
           const header = (controls?: ChartHeaderControls) => <PanelHeader title={title} chartTools={controls}
+              dataSource={<PanelPriceStatus symbols={priceScopes.get(panel.id)} prices={panelPrices} />}
               color={linkable ? linkColor : undefined} onColor={linkable ? setPanelColor : undefined}
               onPopup={(mode, anchor) => panelPopups.open(panel.id, title, mode, anchor)}
               onDock={popup ? () => panelPopups.dock(panel.id) : undefined}
@@ -457,7 +489,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : themeTracker ? <ThemeTrackerPeriods period={themeTracker.period} onPeriod={period => {
                   if (period !== themeTracker.period) setThemeTracker({ ...themeTracker, period });
                 }} /> : economic ? <EconomicCalendarControls events={economicEvents} today={calendarToday}
-                  settings={economic} onSettings={setEconomic} /> : positionSize ? <PositionSizeLink data={market}
+                  settings={economic} onSettings={setEconomic} /> : positionSize ? <PositionSizeLink data={priceMarket}
                   selected={symbol} settings={positionSize} onSettings={setPositionSize} />
                 : cotMarket ? <CotMarketPicker market={cotMarket} markets={cotMarkets}
                   onSelect={cotMarketId => updateOptions(panel.id, { cotMarketId })} />
@@ -492,9 +524,9 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                   ? <Suspense fallback={null}><WorldMapControls settings={panel.worldMap} onSettings={setWorldMap} /></Suspense>
                 : panel.kind === 'custom-index'
                   ? <CustomIndexMarker indexes={market.customIndexes} selected={panel.customIndexId} />
-                : panel.kind === 'performance-chart' ? <PerformanceChartToolbar data={market}
+                : panel.kind === 'performance-chart' ? <PerformanceChartToolbar data={priceMarket}
                   settings={panel.performanceChart} onSettings={setPerformanceChart} />
-                : panel.kind === 'heat-map' ? <HeatMapToolbar data={market} settings={panel.heatMap} onSettings={setHeatMap} />
+                : panel.kind === 'heat-map' ? <HeatMapToolbar data={priceMarket} settings={panel.heatMap} onSettings={setHeatMap} />
                 : reports && (selectedReports.length > 0 || activeReportPicker && !activeReportPicker.point) ? <button type="button" className="market-compact-button reports-select reports-count"
                   aria-haspopup="dialog" aria-expanded={!!activeReportPicker} onClick={event => openReportPicker(event.currentTarget)}>
                   {selectedReports.length} Selected
@@ -549,8 +581,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             <div className="grid-panel-content">
               {panel.kind === 'fundamentals' ? <MetricsPanel symbol={panelSymbol} data={market} update={updateMarket} />
                 : panel.kind === 'notes' ? <NotesPanel symbol={panelSymbol} data={market} selectSymbol={panelSelectSymbol} update={updateMarket} />
-                : panel.kind === 'watchlist' ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={market} symbol={panelSymbol} assetCatalog={chartSymbols} linkColor={linkColor} selectSymbol={panelSelectSymbol} update={updateMarket} />
-                : panel.kind === 'bubble-chart' ? <BubbleChart data={market} symbol={symbol} selectSymbol={selectSymbol} settings={panel.bubbleChart}
+                : panel.kind === 'watchlist' ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={priceMarket} symbol={panelSymbol} assetCatalog={chartSymbols} linkColor={linkColor} selectSymbol={panelSelectSymbol} update={updateMarket} />
+                : panel.kind === 'bubble-chart' ? <BubbleChart data={priceMarket} symbol={symbol} selectSymbol={selectSymbol} settings={panel.bubbleChart}
                   onSettings={bubbleChart => updateOptions(panel.id, { bubbleChart })} />
                 : panel.kind === 'ai-terminal' ? <AiTerminal data={market} state={aiTerminal} selected={symbol}
                   selectSymbol={selectSymbol} apply={apply} update={updateMarket} />
@@ -561,9 +593,9 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : panel.kind === 'fear-greed' ? <FearGreed />
                 : panel.kind === 'aaii-sentiment' ? <AaiiSentiment />
                 : panel.kind === 'grotection' ? <Grotection settings={panel.grotection}
-                  lists={grotectionLists} prices={market.priceHistory} />
+                  lists={grotectionLists} prices={priceMarket.priceHistory} />
                 : panel.kind === 'custom-index' ? <CustomIndexPanel indexes={market.customIndexes}
-                  selected={panel.customIndexId} prices={market.priceHistory} />
+                  selected={panel.customIndexId} prices={priceMarket.priceHistory} />
                 : panel.kind === 'news' ? <News settings={panel.news} lists={grotectionLists}
                   items={market.news} onSymbol={selectSymbol} />
                 : panel.kind === 'dex-volume' ? <DexFlow settings={panel.dexFlow} flow={market.dexFlow?.[panel.dexFlow?.token ?? 'WETH']} />
@@ -578,7 +610,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : panel.kind === 'whale-volume' ? <WhaleFlow settings={panel.whale} allFlow={market.dexFlow?.[panel.whale?.token ?? 'WETH']}
                   flow={market.whaleFlow?.[panel.whale?.token ?? 'WETH']?.[panel.whale?.tier ?? '100K']} />
                 : seasonality ? <Seasonality settings={seasonality} closes={seasonality.ticker ? market.priceHistory?.[seasonality.ticker] : undefined} />
-                : panel.kind === 'cot-positioning' ? <CotPositioning market={cotMarket} />
+                : panel.kind === 'cot-positioning' ? <CotPositioning market={cotMarket} loading={cotFeed.loading} retry={cotFeed.retry} />
                 : panel.kind === 'market-brief' ? <MarketBrief snapshot={market.marketBrief} />
                 : analystRatings ? <AnalystRatings data={market} settings={analystRatings} onSettings={setAnalystRatings}
                   selected={symbol} selectSymbol={selectSymbol} update={updateMarket} apply={apply} />
@@ -595,9 +627,9 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                   apply={apply} settings={positionList} onSettings={setPositionList} />
                 : industryRanks ? <IndustryRanks key={industryRanks.level} data={market} settings={industryRanks}
                   onSettings={setIndustryRanks} selected={symbol} selectSymbol={selectSymbol} update={updateMarket} />
-                : panel.kind === 'performance-chart' ? <PerformanceChart data={market}
+                : panel.kind === 'performance-chart' ? <PerformanceChart data={priceMarket}
                   settings={panel.performanceChart} selected={symbol} selectSymbol={selectSymbol} />
-                : panel.kind === 'heat-map' ? <HeatMap data={market} selected={symbol} selectSymbol={selectSymbol}
+                : panel.kind === 'heat-map' ? <HeatMap data={priceMarket} selected={symbol} selectSymbol={selectSymbol}
                   settings={panel.heatMap} />
                 : extremes ? <NewHighsLows bars={dailyBars} companies={market.companies ?? {}}
                   data={market} selected={symbol} selectSymbol={selectSymbol} update={updateMarket} settings={extremes} onSettings={setExtremes} />
@@ -612,7 +644,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                   onSettings={earningsCalendar => updateOptions(panel.id, { earningsCalendar })}
                   selected={symbol} selectSymbol={selectSymbol} update={updateMarket} />
                 : panel.kind === 'market-breadth' ? <MarketBreadth bars={dailyBars} />
-                : positionSize ? <PositionSizeCalculator data={market} selected={symbol}
+                : positionSize ? <PositionSizeCalculator data={priceMarket} selected={symbol}
                   settings={positionSize} onSettings={setPositionSize} />
                 : reports ? <ReportsPanel data={market} selected={selectedReports} expanded={!!activeReportPicker}
                   onChoose={anchor => openReportPicker(anchor, true)} />

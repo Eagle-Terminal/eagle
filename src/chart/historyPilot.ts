@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { groupDailyBars, exchangeChartTime, nextTimeframeStart } from './barAggregation.ts';
 import type { Bar } from './barAggregation.ts';
 import type { HistoryNeed } from './chartView.ts';
@@ -354,25 +354,32 @@ function useSeriesListeners(keys: readonly SeriesKey[], need: HistoryNeed | unde
  * Newest bars (the head) of several series of one interval, by symbol. Each series has one shared request and is reused
  * while its session holds; when any chart loads it, every chart showing it receives the bars.
  */
-export function useHistorySeries(symbols: readonly HistorySymbol[], interval?: HistoryInterval) {
+export function useHistorySeries(symbols: readonly HistorySymbol[], interval?: HistoryInterval, concurrency = Infinity, retainedBars = 1) {
   const keys = interval ? [...new Set(symbols)].map(symbol => keyOf(symbol, interval)) : [];
   const id = keys.join(',');
-  useSeriesListeners(keys);
+  useSeriesListeners(keys, { end: null, bars: retainedBars });
   const [failed, setFailed] = useState<{ id: string; keys: SeriesKey[] }>();
   const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt(value => value + 1), []);
   useEffect(() => {
     if (!id) return;
     let active = true;
     setFailed(undefined);
-    for (const key of id.split(',') as SeriesKey[]) {
-      if (fresh(key)) continue;
-      // Success reaches this chart through the listeners, like every other chart showing the series.
-      void load(key, 'head').catch(() => {
-        if (active) setFailed(current => ({ id, keys: [...current?.id === id ? current.keys : [], key] }));
-      });
+    const queue = (id.split(',') as SeriesKey[]).filter(key => !fresh(key));
+    let next = 0;
+    async function worker() {
+      while (active && next < queue.length) {
+        const key = queue[next++];
+        if (fresh(key)) continue;
+        // Success reaches this chart through the listeners, like every other chart showing the series.
+        await load(key, 'head').catch(() => {
+          if (active) setFailed(current => ({ id, keys: [...current?.id === id ? current.keys : [], key] }));
+        });
+      }
     }
+    for (let i = 0; i < Math.min(queue.length, concurrency); i++) void worker();
     return () => { active = false; };
-  }, [id, attempt]);
+  }, [id, attempt, concurrency]);
   const next: Partial<Record<HistorySymbol, Bar[]>> = {};
   for (const key of keys) {
     const loaded = head(series.get(key)?.segments ?? [])?.bars;
@@ -384,12 +391,13 @@ export function useHistorySeries(symbols: readonly HistorySymbol[], interval?: H
     Object.entries(next).every(([symbol, value]) => previous.current[symbol as HistorySymbol] === value);
   if (!same) previous.current = next;
   const bars = previous.current;
-  const errors = failed?.id === id ? failed.keys : [];
+  const errors = (failed?.id === id ? failed.keys : []).filter(key => !head(series.get(key)?.segments ?? []));
   return {
     bars,
     // A failed series that another chart has loaded since then is no longer an error.
-    error: errors.some(key => !head(series.get(key)?.segments ?? [])),
-    retry: () => setAttempt(value => value + 1),
+    error: errors.length > 0,
+    failedSymbols: errors.map(key => key.split('|')[0]),
+    retry,
   };
 }
 

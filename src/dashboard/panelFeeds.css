@@ -1,0 +1,4 @@
+.panel-price-source { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; white-space: nowrap; color: var(--muted); font-size: 9px; }
+.panel-price-source button { padding: 1px 3px; border: 1px solid var(--line); background: transparent; color: var(--gold); font: inherit; }
+.action-menu[aria-label="Futures contracts"] { width: 300px; }
+.news-item p a { color: inherit; }

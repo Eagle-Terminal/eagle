@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { calendarUTC, easternCalendarDate, shiftCalendarDays } from './calendarDates.ts';
 import { NEWS_ALL, NEWS_FEEDS, defaultNews, newsAge, newsDays, newsFor, newsGroupName } from './news.ts';
 import type { NewsItem, NewsSettings } from './news.ts';
+import { useCompanyNews } from './useCompanyNews.ts';
 
 export type NewsList = { id: string; name: string; symbols: string[] };
 
@@ -53,11 +54,15 @@ function Headline({ item, macro, now, onSymbol }: {
   onSymbol?: (symbol: string) => void;
 }) {
   const at = new Date(item.at);
+  let link;
+  if (item.link) {
+    try { if (new URL(item.link).protocol === 'https:') link = item.link; } catch { /* No valid source link. */ }
+  }
   return <li className="news-item" data-impact={macro ? item.impact ?? 'low' : undefined}>
     <time dateTime={item.at} title={`${newsAge(item.at, now)} ago`}>
       {(macro ? tape : clock).format(at)}
     </time>
-    <p>{item.title}</p>
+    <p>{link ? <a href={link} target="_blank" rel="noopener noreferrer">{item.title}</a> : item.title}</p>
     <div className="news-tags">
       {macro && item.region && <b>{item.region}</b>}
       {(macro ? newsGroupName(item.group) ?? item.topic : item.topic) &&
@@ -79,20 +84,31 @@ export function News({ settings = defaultNews, lists, items, onSymbol }: {
 }) {
   const macro = settings.feed === 'macro';
   const list = scopeList(lists, settings.scope);
+  const companyNews = useCompanyNews(!macro, list?.symbols);
   const now = useMemo(() => new Date(), []);
   const today = easternCalendarDate(now);
   const headlines = useMemo(() => {
-    return newsFor(items ?? [], settings.feed, { symbols: list?.symbols });
-  }, [items, list, settings.feed]);
+    const saved = newsFor(items ?? [], settings.feed, { symbols: list?.symbols });
+    const liveIds = new Set(companyNews.items.map(item => item.id));
+    return [...companyNews.items, ...saved.filter(item => !liveIds.has(item.id))]
+      .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  }, [companyNews.items, items, list, settings.feed]);
   const days = useMemo(() => newsDays(headlines), [headlines]);
+  const failed = companyNews.status === 'failed';
+  const status = failed ? (companyNews.items.length ? 'Showing previous company headlines.' : 'Company news is unavailable.')
+    : companyNews.status === 'stale' ? 'Showing previous company headlines.'
+    : companyNews.status === 'loading' && !days.length ? 'Loading company news…' : undefined;
 
-  if (!days.length) {
+  if (!days.length && !status) {
     return <p className="news-empty" role="status">
       {macro ? 'Nothing on the wire' : 'Nothing on these companies'}
       {list ? ` for ${list.name}` : ''} yet.
     </p>;
   }
   return <div className="news" data-feed={settings.feed}>
+    {status && <p className="news-empty" role="status">{status}{failed && <>
+      {' '}<button type="button" onClick={companyNews.retry}>Retry</button>
+    </>}</p>}
     <ol className="news-days">
       {days.map(day => <li key={day.date}>
         <h4>{dayTitle(day.date, today)}<span>{day.items.length}</span></h4>
