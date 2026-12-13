@@ -1,4 +1,5 @@
-import { isFixedWatchlist, watchSourceKey } from './marketData.ts';
+import { HISTORY_PILOT_SYMBOLS, historySymbolFor } from '../chart/historyUniverse.ts';
+import { isFixedWatchlist, UNIVERSE_WATCHLIST_ID, watchSourceKey, watchSymbolsFor } from './marketData.ts';
 import type { MarketData, WatchSource } from './marketData.ts';
 
 export const bubbleMetrics = {
@@ -18,7 +19,13 @@ export type BubbleMetric = keyof typeof bubbleMetrics;
 export type BubbleChartSettings = { source: string; x: BubbleMetric; y: BubbleMetric; size: BubbleMetric | null };
 export const bubbleSourceGroups = ['Screener', 'Screener Presets', 'Watchlist', 'Watchlist Presets'] as const;
 export type BubbleSourceGroup = typeof bubbleSourceGroups[number];
-type BubbleSource = { key: string; name: string; group: BubbleSourceGroup } & WatchSource;
+type BubbleSource = { key: string; name: string; group: BubbleSourceGroup; marketSymbols?: readonly string[] } & WatchSource;
+
+const marketPresets: Record<string, { name: string; symbols: readonly string[] }> = {
+  [UNIVERSE_WATCHLIST_ID]: { name: 'US Large Caps & ETFs', symbols: HISTORY_PILOT_SYMBOLS },
+  'universe-indices': { name: 'US Index ETFs', symbols: ['SPY', 'QQQ', 'DIA', 'IWM', 'RSP'] },
+  'universe-sectors': { name: 'US Sector ETFs', symbols: ['XLC', 'XLY', 'XLP', 'XLE', 'XLF', 'XLV', 'XLI', 'XLB', 'XLRE', 'XLK', 'XLU'] },
+};
 
 export function validBubbleChart(settings: BubbleChartSettings) {
   return Boolean(settings && typeof settings.source === 'string' && settings.source.length > 0 &&
@@ -26,12 +33,17 @@ export function validBubbleChart(settings: BubbleChartSettings) {
     (settings.size === null || Object.hasOwn(bubbleMetrics, settings.size)));
 }
 
-export function bubbleSources(data: MarketData): BubbleSource[] {
+export function bubbleSources(data: MarketData, livePrices = false): BubbleSource[] {
   return [
-    ...data.lists.map<BubbleSource>(list => ({
-      key: watchSourceKey({ kind: 'list', id: list.id }), name: list.name, kind: 'list' as const, id: list.id,
-      group: list.screen ? 'Screener' : isFixedWatchlist(list) ? 'Watchlist Presets' : 'Watchlist',
-    })),
+    ...data.lists.map<BubbleSource>(list => {
+      const preset = livePrices && !list.symbols.length && !list.screen && Object.hasOwn(marketPresets, list.id)
+        ? marketPresets[list.id] : undefined;
+      return {
+        key: watchSourceKey({ kind: 'list', id: list.id }), name: preset?.name ?? list.name, kind: 'list', id: list.id,
+        group: list.screen ? 'Screener' : isFixedWatchlist(list) ? 'Watchlist Presets' : 'Watchlist',
+        marketSymbols: preset?.symbols.filter(historySymbolFor),
+      };
+    }),
     ...data.folders.filter(folder => folder.screen).map(folder => ({
       key: watchSourceKey({ kind: 'folder', id: folder.id }), name: folder.name, kind: 'folder' as const, id: folder.id,
       group: 'Screener' as const,
@@ -39,12 +51,17 @@ export function bubbleSources(data: MarketData): BubbleSource[] {
   ];
 }
 
+export function chartSourceSymbols(data: MarketData, source: BubbleSource | undefined, withoutConditions = false) {
+  if (!source) return [];
+  return source.marketSymbols ?? watchSymbolsFor(data, source, withoutConditions);
+}
+
 export function defaultBubbleSource(sources: ReturnType<typeof bubbleSources>) {
   return sources.find(source => source.name.replace(/\s/g, '').toUpperCase() === 'S&P500') ??
     sources.find(source => source.key === 'list:favorites') ?? sources[0];
 }
 
-export function bubblePoints(values: MarketData['watchMetrics'], symbols: string[], settings: BubbleChartSettings) {
+export function bubblePoints(values: MarketData['watchMetrics'], symbols: readonly string[], settings: BubbleChartSettings) {
   return symbols.flatMap(symbol => {
     const metrics = values?.[symbol];
     if (!metrics) return [];

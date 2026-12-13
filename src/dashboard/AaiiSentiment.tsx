@@ -1,5 +1,7 @@
 import { useId, useMemo } from 'react';
-import { calendarUTC } from './calendarDates.ts';
+import { calendarUTC, validCalendarDate } from './calendarDates.ts';
+import { historyPilot } from '../chart/historyPilot.ts';
+import { usePanelFeed } from './usePanelFeed.ts';
 import {
   AAII_AVERAGE, AAII_SLICES, AAII_SMOOTH, aaiiAgainstAverage, aaiiSmoothed, aaiiSpread, aaiiStats, aaiiWeekChange,
 } from './aaiiSentiment.ts';
@@ -21,11 +23,18 @@ const EXTREME = {
   pessimism: 'Unusual pessimism',
 } as const;
 
+function validSurveys(value: unknown): value is { series: AaiiSurvey[] } {
+  return !!value && typeof value === 'object' && 'series' in value && Array.isArray(value.series)
+    && value.series.every(row => row && validCalendarDate(row.date) &&
+      [row.bullish, row.neutral, row.bearish].every(number => typeof number === 'number' && number >= 0 && number <= 100));
+}
+
 export function AaiiSentiment({ series }: {
   series?: AaiiSurvey[];
 }) {
   const clip = useId();
-  const surveys = useMemo(() => series ?? [], [series]);
+  const feed = usePanelFeed(historyPilot && !series ? '/api/research?feed=aaii' : undefined, validSurveys, 3_600_000);
+  const surveys = useMemo(() => series ?? feed.data?.series ?? [], [series, feed.data]);
   const chart = useMemo(() => {
     const window = surveys.slice(-HISTORY_WEEKS);
     const spread = aaiiSpread(window);
@@ -51,7 +60,10 @@ export function AaiiSentiment({ series }: {
     return { window, spread, step, line, average, ticks, scale, y, zero: y(0), last: smoothed[smoothed.length - 1] };
   }, [surveys]);
   const stats = useMemo(() => aaiiStats(surveys), [surveys]);
-  if (!surveys.length) return <p className="aaii-empty" role="status">No AAII surveys available.</p>;
+  if (!surveys.length) return <p className="aaii-empty" role="status">
+    {feed.status === 'loading' ? 'Loading AAII surveys.' : 'No AAII surveys available.'}
+    {feed.status === 'failed' && <> <button type="button" onClick={feed.retry}>Retry</button></>}
+  </p>;
 
   const latest = surveys[surveys.length - 1];
   const spread = latest.bullish - latest.bearish;
@@ -79,7 +91,7 @@ export function AaiiSentiment({ series }: {
     <div className="aaii-history">
       <div className="aaii-plot">
         <svg viewBox={`0 0 ${plotWidth} ${plotHeight}`} preserveAspectRatio="none"
-          role="img" aria-label="Bull minus bear spread over the past two years">
+          role="img" aria-label={`Bull minus bear spread across ${chart.window.length} weekly reports`}>
           <defs>
             <clipPath id={`${clip}-up`}><rect x={0} y={0} width={plotWidth} height={chart.zero} /></clipPath>
             <clipPath id={`${clip}-down`}><rect x={0} y={chart.zero} width={plotWidth} height={plotHeight - chart.zero} /></clipPath>

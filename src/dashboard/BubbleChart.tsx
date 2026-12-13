@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
-import { bubbleMetrics, bubblePoints, bubbleRadius, bubbleRange, bubbleSourceGroups, bubbleSources, bubbleTicks, defaultBubbleSource } from './bubbleChart.ts';
+import { historyPilot } from '../chart/historyPilot.ts';
+import { bubbleMetrics, bubblePoints, bubbleRadius, bubbleRange, bubbleSourceGroups, bubbleSources, bubbleTicks, chartSourceSymbols, defaultBubbleSource } from './bubbleChart.ts';
 import type { BubbleChartSettings, BubbleMetric } from './bubbleChart.ts';
-import { watchSymbolsFor } from './marketData.ts';
 import type { MarketData } from './marketData.ts';
 import { BubbleChartPicker } from './BubbleChartPicker.tsx';
 
@@ -20,10 +20,10 @@ export function BubbleChart({ data, symbol, selectSymbol, settings, onSettings }
   settings?: BubbleChartSettings;
   onSettings: (settings: BubbleChartSettings) => void;
 }) {
-  const sources = bubbleSources(data);
+  const sources = bubbleSources(data, historyPilot);
   const source = sources.find(item => item.key === settings?.source) ?? defaultBubbleSource(sources);
   const values = data.watchMetrics;
-  const symbols = source ? watchSymbolsFor(data, source) : [];
+  const symbols = chartSourceSymbols(data, source);
   const defaultX = symbols.some(ticker => Number.isFinite(values?.[ticker]?.RUN_RATE_50D)) ? 'RUN_RATE_50D' : 'PRICE';
   const current: BubbleChartSettings = {
     x: settings?.x ?? defaultX, y: settings?.y ?? 'PCT_D', size: settings?.size ?? null, source: source?.key ?? 'list:favorites',

@@ -20,8 +20,10 @@ export type RvolPoint = {
   /** Quantas vezes o normal. */
   ratio: number;
   /** De que lado o balde pendeu, para pintar a barra. */
-  net: number;
+  net?: number;
 };
+
+export type PoolVolumeBar = { at: string; volume: number };
 
 export const median = (values: number[]) => {
   if (!values.length) return 0;
@@ -71,6 +73,40 @@ export function rvolSeries(buckets: DexBucket[], window: string, now?: Date): Rv
     const volume = item.buy + item.sell;
     const usual = profile[(history.length - 1 - (skip + position)) % cycle] || 0;
     return { at: item.at, volume, usual, ratio: usual ? volume / usual : 0, net: item.buy - item.sell };
+  });
+}
+
+export function rvolFromPoolVolume(history: readonly PoolVolumeBar[], window: string): RvolPoint[] {
+  const { bucket, hours } = dexWindowOf(window);
+  const size = bucket * 3_600_000;
+  const groups = new Map<number, { volume: number; hours: Set<number> }>();
+  for (const bar of history) {
+    const time = Date.parse(bar.at);
+    if (!Number.isFinite(time)) continue;
+    const start = Math.floor(time / size) * size;
+    const current = groups.get(start) ?? { volume: 0, hours: new Set<number>() };
+    if (current.hours.has(time)) continue;
+    current.hours.add(time);
+    current.volume += bar.volume;
+    groups.set(start, current);
+  }
+  const complete = [...groups].filter(([, group]) => group.hours.size === bucket).sort(([a], [b]) => a - b);
+  const latest = complete.at(-1)?.[0];
+  if (latest === undefined) return [];
+  const periods = new Map<number, number[]>();
+  for (const [time, item] of complete) {
+    if (time < latest - 30 * 86_400_000 || time === latest) continue;
+    const slot = new Date(time).getUTCHours();
+    const samples = periods.get(slot) ?? [];
+    samples.push(item.volume);
+    periods.set(slot, samples);
+  }
+  return complete.flatMap(([time, item]) => {
+    if (time <= latest - hours * 3_600_000) return [];
+    const samples = periods.get(new Date(time).getUTCHours()) ?? [];
+    if (samples.length < 7) return [];
+    const usual = median(samples);
+    return usual > 0 ? [{ at: new Date(time).toISOString(), volume: item.volume, usual, ratio: item.volume / usual }] : [];
   });
 }
 

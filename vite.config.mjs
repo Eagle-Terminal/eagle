@@ -6,6 +6,10 @@ import { createMetricInputsRoute } from './server/metricInputsRoute.mjs';
 import { createAssetNamesRoute } from './server/assetNamesRoute.mjs';
 import { createCotRoute } from './server/cotRoute.mjs';
 import { createNewsRoute } from './server/newsRoute.mjs';
+import { createResearchRoute } from './server/researchRoute.mjs';
+import { createMarketCloseRoute } from './server/marketCloseRoute.mjs';
+import { createDexTradesRoute } from './server/dexTradesRoute.mjs';
+import { createFmpResearchRoute } from './server/fmpResearchRoute.mjs';
 
 // Local mode: the dev server runs the history service in process and calls Alpaca itself.
 function chartHistoryPilot(headers) {
@@ -25,6 +29,10 @@ function chartHistoryPilot(headers) {
       server.middlewares.use('/api/asset-names', createAssetNamesRoute());
       server.middlewares.use('/api/cot', createCotRoute());
       server.middlewares.use('/api/news', createNewsRoute());
+      server.middlewares.use('/api/research', createResearchRoute());
+      server.middlewares.use('/api/market-close', createMarketCloseRoute());
+      server.middlewares.use('/api/dex-trades', createDexTradesRoute());
+      server.middlewares.use('/api/fmp-research', createFmpResearchRoute());
       for (const [path, respond] of [['/api/chart-history', historyResponse], ['/api/chart-live', historyLiveResponse]]) {
         server.middlewares.use(path, async (req, res) => {
           const reply = (code, body, headers = {}) => {

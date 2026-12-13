@@ -1,7 +1,7 @@
 export { easternCalendarDate as easternMoverDate } from './calendarDates.ts';
 import { calendarUTC, shiftCalendarDays, validCalendarDate } from './calendarDates.ts';
 
-export const moverSessions = ['Pre', 'Regular', 'Post'] as const;
+export const moverSessions = ['Pre', 'Regular', 'Post', 'Daily'] as const;
 export type MoverSession = typeof moverSessions[number];
 export type TopMoverQuote = {
   symbol: string;
