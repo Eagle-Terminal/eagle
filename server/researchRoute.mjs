@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { validCalendarDate } from '../src/dashboard/calendarDates.ts';
+import snapshots from './researchSnapshots.json' with { type: 'json' };
 
 const feeds = [
   { url: 'https://www.federalreserve.gov/feeds/press_all.xml', source: 'Federal Reserve', region: 'US' },
@@ -143,9 +144,11 @@ export function createResearchRoute(fetch = globalThis.fetch) {
     }).finally(() => inflight.delete(feed)));
     try {
       return reply(200, await inflight.get(feed));
-    } catch {
-      return saved && saved.until + 86_400_000 > Date.now()
-        ? reply(200, { ...saved.body, stale: true }) : reply(502, { error: 'Research feed unavailable' });
+    } catch (error) {
+      console.warn('Eagle research feed', feed, error.message);
+      if (saved && saved.until + 86_400_000 > Date.now()) return reply(200, { ...saved.body, stale: true });
+      if (Object.hasOwn(snapshots, feed)) return reply(200, { ...snapshots[feed], stale: true, snapshot: true });
+      return reply(502, { error: 'Research feed unavailable' });
     }
   };
 }

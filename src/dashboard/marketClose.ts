@@ -1,6 +1,7 @@
 import { validCalendarDate } from './calendarDates.ts';
 import type { BreadthHistory } from './marketBreadth.ts';
 import type { TopMoverDay, TopMoverQuote } from './topMovers.ts';
+import type { MarketBriefSnapshot } from './marketBrief.ts';
 
 export type MarketClose = {
   date: string;
@@ -37,4 +38,30 @@ export function marketCloseMovers(feed: MarketClose): TopMoverDay {
   const strongest = moves.filter(move => move.change > 0).slice(0, 50);
   const weakest = moves.filter(move => move.change < 0).slice(-50);
   return { date: feed.date, sessions: { Daily: [...strongest, ...weakest] } };
+}
+
+export function marketCloseBrief(feed: MarketClose): MarketBriefSnapshot | undefined {
+  const counts = { up: 0, down: 0, flat: 0 };
+  for (const bars of Object.values(feed.bars)) {
+    if (bars.length !== 2) continue;
+    const change = bars[1].close - bars[0].close;
+    counts[change > 0 ? 'up' : change < 0 ? 'down' : 'flat']++;
+  }
+  const compared = counts.up + counts.down + counts.flat;
+  if (!compared) return undefined;
+  const number = new Intl.NumberFormat('en-US');
+  const movers = marketCloseMovers(feed).sessions.Daily ?? [];
+  const percent = new Intl.NumberFormat('en-US', { signDisplay: 'always', style: 'percent', maximumFractionDigits: 2 });
+  const leaders = [movers.find(row => row.price > row.referenceClose), movers.findLast(row => row.price < row.referenceClose)];
+  const summary = [
+    `${number.format(counts.up)} advanced, ${number.format(counts.down)} declined and ${number.format(counts.flat)} were flat across ${number.format(compared)} Eagle US assets compared with ${feed.previous}.`,
+  ];
+  return {
+    asOf: feed.date, source: 'Massive · Eagle US daily close', updatedAt: Date.parse(feed.date + 'T00:00:00Z'),
+    sentiment: counts.up > counts.down ? 'Bullish' : counts.up < counts.down ? 'Bearish' : 'Neutral',
+    summary, headlines: leaders.flatMap(row => row ? [{
+      sentiment: row.price > row.referenceClose ? 'Bullish' as const : 'Bearish' as const,
+      text: row.symbol + ' ' + percent.format(row.price / row.referenceClose - 1),
+    }] : []),
+  };
 }

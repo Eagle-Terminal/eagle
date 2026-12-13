@@ -23,7 +23,7 @@ const EXTREME = {
   pessimism: 'Unusual pessimism',
 } as const;
 
-function validSurveys(value: unknown): value is { series: AaiiSurvey[] } {
+function validSurveys(value: unknown): value is { series: AaiiSurvey[]; snapshot?: boolean } {
   return !!value && typeof value === 'object' && 'series' in value && Array.isArray(value.series)
     && value.series.every(row => row && validCalendarDate(row.date) &&
       [row.bullish, row.neutral, row.bearish].every(number => typeof number === 'number' && number >= 0 && number <= 100));
@@ -71,6 +71,7 @@ export function AaiiSentiment({ series }: {
   const tone = spread > 0 ? 'up' : spread < 0 ? 'down' : undefined;
   const area = `0,${chart.zero} ${chart.line} ${(chart.window.length - 1) * chart.step},${chart.zero}`;
   return <section className="aaii" aria-label="AAII weekly sentiment survey">
+    {feed.data?.snapshot && <small className="panel-price-source">AAII · Last verified survey {reportDate.format(calendarUTC(latest.date))}</small>}
     <div className="aaii-head">
       <div className="aaii-reading">
         <strong data-tone={tone}>{signed.format(spread)}</strong>

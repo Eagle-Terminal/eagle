@@ -33,7 +33,7 @@ import { defaultAnalystRatings } from './analystRatings.ts';
 import type { AnalystRatingsSettings } from './analystRatings.ts';
 import { TopMovers, TopMoversToolbar } from './TopMovers.tsx';
 import { defaultTopMovers } from './topMovers.ts';
-import { marketCloseMovers, validMarketClose } from './marketClose.ts';
+import { marketCloseBrief, marketCloseMovers, validMarketClose } from './marketClose.ts';
 import { usePanelFeed } from './usePanelFeed.ts';
 import { DexTradeFeed } from './DexTradeFeed.tsx';
 import { useFmpResearch } from './useFmpResearch.ts';
@@ -216,9 +216,11 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   );
   const calendarToday = watchLocalDate();
   const market = dashboard.marketData ?? DEFAULT_MARKET;
-  const wantsMarketClose = panels.some(panel => panel.kind === 'market-breadth' || panel.kind === 'top-movers');
+  const wantsMarketClose = panels.some(panel =>
+    panel.kind === 'market-breadth' || panel.kind === 'top-movers' || panel.kind === 'market-brief');
   const marketClose = usePanelFeed(historyPilot && wantsMarketClose ? '/api/market-close' : undefined, validMarketClose);
   const closeData = marketClose.data;
+  const closingBrief = useMemo(() => closeData ? marketCloseBrief(closeData) : undefined, [closeData]);
   const moversMarket = useMemo(() => {
     if (!closeData) return market;
     const day = marketCloseMovers(closeData);
@@ -666,7 +668,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 </DexTradeFeed>
                 : seasonality ? <Seasonality settings={seasonality} closes={seasonality.ticker ? market.priceHistory?.[seasonality.ticker] : undefined} />
                 : panel.kind === 'cot-positioning' ? <CotPositioning market={cotMarket} loading={cotFeed.loading} retry={cotFeed.retry} />
-                : panel.kind === 'market-brief' ? <MarketBrief snapshot={market.marketBrief} />
+                : panel.kind === 'market-brief' ? <MarketBrief snapshot={market.marketBrief ?? closingBrief} />
                 : analystRatings ? <AnalystRatings data={ratingsMarket} settings={analystRatings} onSettings={setAnalystRatings}
                   selected={symbol} selectSymbol={selectSymbol} update={updateMarket} apply={apply} />
                 : topMovers ? <TopMovers data={moversMarket} settings={topMovers} onSettings={setTopMovers}

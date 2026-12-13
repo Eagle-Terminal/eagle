@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { aaiiSurveys, macroHeadlines } from './researchRoute.mjs';
+import { aaiiSurveys, createResearchRoute, macroHeadlines } from './researchRoute.mjs';
 import { createMarketCloseRoute } from './marketCloseRoute.mjs';
 import { createFmpResearchRoute } from './fmpResearchRoute.mjs';
 import { poolTrades } from './dexTradesRoute.mjs';
@@ -47,6 +47,17 @@ test('market close uses two completed Massive trading dates, limits to Eagle ass
   assert.deepEqual(response.data.bars.AAPL.map(bar => bar.close), [100, 106]);
   assert.deepEqual(await get(route, '/api/market-close'), response);
   assert.deepEqual(dates, ['2026-12-11', '2026-12-10']);
+});
+
+test('public sentiment feeds return explicitly dated snapshots if their source refuses the request', async () => {
+  const route = createResearchRoute(async () => new Response(null, { status: 403 }));
+  for (const feed of ['aaii', 'fear-greed']) {
+    const response = await get(route, '/api/research?feed=' + feed);
+    assert.equal(response.status, 200);
+    assert.equal(response.data.snapshot, true);
+    assert.equal(response.data.stale, true);
+    assert.match(response.data.series.at(-1).date, /^\d{4}-\d{2}-\d{2}$/);
+  }
 });
 
 test('calendar response preserves missing forecasts and exposes FMP plan denials without keys', async () => {
