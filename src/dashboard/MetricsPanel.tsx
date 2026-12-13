@@ -22,7 +22,8 @@ import { normalizeSearch } from './SearchField.tsx';
 import { MetricCatalogPicker } from '../metrics/MetricCatalogPicker.tsx';
 import { eagleLabels, eagleMetricIds, formatPanelValue, metricSections, panelFields, panelFieldValue } from '../metrics/metricSections.ts';
 import { metricIdFromFormula } from '../metrics/formulaKey.ts';
-import { useMetricSnapshots } from '../metrics/useMetrics.ts';
+import { useFinancialResults, useMetricSnapshots } from '../metrics/useMetrics.ts';
+import { historyPilot } from '../chart/historyPilot.ts';
 
 const resultTableNames = { 'Quarterly results': 'Quarter', 'Annual results': 'Annual' } as const;
 const instanceLabel = (id: string) => id.startsWith('metric:') ? id.slice(7, id.lastIndexOf(':')) : id;
@@ -111,12 +112,18 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
   const [resultsOpen, setResultsOpen] = useState(false);
   const [metricMenu, setMetricMenu] = useState<(MenuAnchor<HTMLDivElement> & { id: string })>();
   const comparisons = symbol ? comparedSymbols(symbol, data) : [];
-  const results = symbol ? data.financialResults?.[symbol] : undefined;
+  const savedResults = symbol ? data.financialResults?.[symbol] : undefined;
+  const needsReports = resultTables.some(table => !(table === 'Annual results' ? savedResults?.annual : savedResults?.quarter)?.length);
+  const fetchedResults = useFinancialResults(historyPilot && needsReports ? symbol : null);
+  const results = {
+    quarter: savedResults?.quarter?.length ? savedResults.quarter : fetchedResults?.quarter,
+    annual: savedResults?.annual?.length ? savedResults.annual : fetchedResults?.annual,
+  };
   const layout = savedLayout({ metricLayout });
   const visibleLayout = layout.map(column => column.filter(id => !hiddenFundamentals.includes(instanceLabel(id))));
   const comparisonLabels = [...new Set(visibleLayout.flat().filter(id => !id.startsWith('separator:')).map(instanceLabel))];
   const hasCatalogMetrics = comparisonLabels.some(metricIdFromFormula);
-  const needsValues = hasCatalogMetrics || (metricLayout && comparisonLabels.some(label => eagleMetricIds.has(label)));
+  const needsValues = hasCatalogMetrics || ((historyPilot || metricLayout) && comparisonLabels.some(label => eagleMetricIds.has(label)));
   const catalogSnapshots = useMetricSnapshots(needsValues ? comparisons : [], true);
 
   function displayMetricName(label: string) {

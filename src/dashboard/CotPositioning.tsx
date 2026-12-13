@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ActionMenu } from '../ActionMenu.tsx';
+import { normalizeSearch, SearchField } from './SearchField.tsx';
 import { calendarUTC } from './calendarDates.ts';
 import { cotGroups, cotGroupLabels, cotNet, cotReportRows, cotScale, nearestCotWeek } from './cotPositioning.ts';
 import type { CotMarket, CotReport } from './cotPositioning.ts';
@@ -18,19 +19,24 @@ export function CotMarketPicker({ markets, market, onSelect }: {
   onSelect: (id: string) => void;
 }) {
   const [anchor, setAnchor] = useState<HTMLButtonElement>();
+  const [query, setQuery] = useState('');
+  const filter = normalizeSearch(query);
+  const options = markets.filter(item => normalizeSearch(item.name + ' ' + item.id).includes(filter));
   return <>
     <button type="button" className="market-compact-button cot-market-picker" aria-haspopup="menu" aria-expanded={!!anchor}
       aria-label={'Contract: ' + market.name} title={market.name}
-      onClick={event => setAnchor(anchor ? undefined : event.currentTarget)}>
+      onClick={event => { setQuery(''); setAnchor(anchor ? undefined : event.currentTarget); }}>
       <span>{market.name}</span><span aria-hidden="true">▾</span>
     </button>
-    {anchor && <ActionMenu anchor={anchor} alignEnd label="Futures contracts" maxHeight={280} onClose={() => setAnchor(undefined)}>
-      {markets.map(item => <button key={item.id} type="button" role="menuitemradio" tabIndex={-1}
+    {anchor && <ActionMenu anchor={anchor} alignEnd label="Futures contracts" maxHeight={280} onClose={() => setAnchor(undefined)}
+      pinnedHeader={<SearchField label="Search futures contracts" value={query} onChange={setQuery} />}>
+      {options.map(item => <button key={item.id} type="button" role="menuitemradio" tabIndex={-1}
         aria-checked={item.id === market.id} onClick={() => {
           onSelect(item.id);
           setAnchor(undefined);
           anchor.focus();
         }}>{item.name}</button>)}
+      {!options.length && <p className="empty-list">No matching contracts.</p>}
     </ActionMenu>}
   </>;
 }
@@ -130,7 +136,10 @@ function CotHistory({ reports }: { reports: CotReport[] }) {
   </section>;
 }
 
-export function CotPositioning({ market }: { market?: CotMarket }) {
-  if (!market?.reports.length) return <p className="cot-positioning-empty" role="status">No COT reports available.</p>;
+export function CotPositioning({ market, loading, retry }: { market?: CotMarket; loading?: boolean; retry?: () => void }) {
+  if (!market?.reports.length) return <p className="cot-positioning-empty" role="status">
+    {loading ? 'Loading CFTC reports…' : 'No COT reports available.'}
+    {retry && <button type="button" onClick={retry}>Retry</button>}
+  </p>;
   return <CotHistory key={market.id} reports={market.reports} />;
 }

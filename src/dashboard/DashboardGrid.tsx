@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { MoreActionsButton } from '../ActionMenu.tsx';
 import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, withDefaultActions } from '../chart/chartSettings.ts';
 import { ChartSyncGroup } from '../chart/chartSync.ts';
-import { historyPilot, historySearch } from '../chart/historyPilot.ts';
+import { historyPilot, historySearch, historySymbolFor } from '../chart/historyPilot.ts';
 import type { ChartLibrary } from '../chart/chartSettings.ts';
 import type { ChartHeaderControls } from '../chart/ChartPanel.tsx';
 import type { DrawingSource } from '../chart/DrawingTree.tsx';
@@ -21,9 +21,12 @@ import { DEFAULT_LINK_COLOR, DEFAULT_MARKET, recordWatchlistHistory, UNIVERSE_WA
 import type { MarketData, UpdateMarket, WatchFlag, WatchSource } from './marketData.ts';
 import { MetricsPanel } from './MetricsPanel.tsx';
 import { ChartComparison } from './MarketChart.tsx';
+import { usePanelMarketData } from './usePanelMarketData.ts';
+import { priceBarDate } from './marketHistory.ts';
 import { AiTerminal, AiTerminalNewChat } from './AiTerminal.tsx';
 import type { AiTerminalState } from './aiTerminal.ts';
 import { CotMarketPicker, CotPositioning } from './CotPositioning.tsx';
+import { useCotMarkets } from './useCotMarkets.ts';
 import { MarketBrief } from './MarketBrief.tsx';
 import { AnalystRatings, AnalystRatingsToolbar } from './AnalystRatings.tsx';
 import { defaultAnalystRatings } from './analystRatings.ts';
@@ -33,6 +36,7 @@ import { defaultTopMovers } from './topMovers.ts';
 import type { TopMoversSettings } from './topMovers.ts';
 import { AddOpenPosition, OpenPositionColumns, OpenPositions } from './OpenPositions.tsx';
 import './journal.css';
+import './panelFeeds.css';
 import '../chart/chart.css';
 import { JournalControls } from './JournalControls.tsx';
 import { JournalOverview, isJournalOverview } from './JournalOverview.tsx';
@@ -118,6 +122,29 @@ import type { CatalogApp, CatalogEntry, CatalogPreferences } from './catalog.ts'
 import { addPanel, DEFAULT_GRID, GRID_PANEL_DRAG, newPanelPlacement, RESIZE_EDGES, useGridGestures, type ResizeEdge } from './engine/index.ts';
 
 const ChartPanel = lazy(() => import('../chart/ChartPanel.tsx'));
+
+function PanelPriceStatus({ symbols, prices }: {
+  symbols: readonly string[] | undefined;
+  prices: ReturnType<typeof usePanelMarketData>['history'];
+}) {
+  if (!symbols?.length) return null;
+  const known = symbols.flatMap(symbol => {
+    const ticker = historySymbolFor(symbol);
+    return ticker ? [ticker] : [];
+  });
+  if (!known.length) return null;
+  const loaded = known.flatMap(symbol => {
+    const bar = prices.bars[symbol]?.at(-1);
+    return bar ? [bar] : [];
+  });
+  const failed = known.some(symbol => prices.failedSymbols.includes(symbol));
+  const date = loaded.length === 1 && symbols.length === 1 ? priceBarDate(loaded[0]) : '';
+  return <span className="panel-price-source" title="Alpaca · Completed daily bars">
+    {loaded.length ? `Daily close · ${date || `${loaded.length}/${symbols.length}`}`
+      : failed ? 'Prices unavailable' : 'Loading prices…'}
+    {failed && <button type="button" onClick={prices.retry}>Retry prices</button>}
+  </span>;
+}
 const NaaimExposure = lazy(() => import('./NaaimExposure.tsx'));
 const WorldMapBoard = lazy(() => import('./WorldMap.tsx').then(module => ({ default: module.WorldMapBoard })));
 const WorldMapControls = lazy(() => import('./WorldMap.tsx').then(module => ({ default: module.WorldMapControls })));
@@ -174,14 +201,17 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
     panels.find(panel => panel.kind === 'journal-performance' || panel.kind === 'journal-trades')
     ?? panels.find(panel => isJournalOverview(panel.kind))
   );
-  const market = dashboard.marketData ?? DEFAULT_MARKET;
+  const calendarToday = watchLocalDate();
+  const { market, scopes: priceScopes, history: panelPrices } =
+    usePanelMarketData(dashboard.marketData ?? DEFAULT_MARKET, panels, calendarToday);
   const symbol = market.symbol ?? null;
-  const cotMarkets = market.cotMarkets ?? [];
+  const cotPanels = panels.filter(panel => panel.kind === 'cot-positioning');
+  const cotFeed = useCotMarkets(cotPanels.length > 0, cotPanels.map(panel => panel.cotMarketId ?? ''), market.cotMarkets);
+  const cotMarkets = cotFeed.markets;
   const updateMarket: UpdateMarket = useCallback((update, options) => apply({
     type: 'update-market-data', folderId: dashboard.folderId, id: dashboard.id, ...options,
     update: current => recordWatchlistHistory(update(current), watchLocalDate()),
   }), [apply, dashboard.folderId, dashboard.id]);
-  const calendarToday = watchLocalDate();
   const earningsEvents = market.earningsEvents ?? [];
   const economicEvents = market.economicEvents ?? [];
   const selectSymbol = (symbol: string) => void updateMarket(current => current.symbol === symbol ? current : { ...current, symbol }, { undoable: false });
@@ -444,6 +474,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 zIndex: 10 + [...panelPopups.popups.keys()].indexOf(panel.id) }
             : grid.position(rect);
           const header = (controls?: ChartHeaderControls) => <PanelHeader title={title} chartTools={controls}
+              dataSource={<PanelPriceStatus symbols={priceScopes.get(panel.id)} prices={panelPrices} />}
               color={linkable ? linkColor : undefined} onColor={linkable ? setPanelColor : undefined}
               onPopup={(mode, anchor) => panelPopups.open(panel.id, title, mode, anchor)}
               onDock={popup ? () => panelPopups.dock(panel.id) : undefined}
@@ -578,7 +609,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : panel.kind === 'whale-volume' ? <WhaleFlow settings={panel.whale} allFlow={market.dexFlow?.[panel.whale?.token ?? 'WETH']}
                   flow={market.whaleFlow?.[panel.whale?.token ?? 'WETH']?.[panel.whale?.tier ?? '100K']} />
                 : seasonality ? <Seasonality settings={seasonality} closes={seasonality.ticker ? market.priceHistory?.[seasonality.ticker] : undefined} />
-                : panel.kind === 'cot-positioning' ? <CotPositioning market={cotMarket} />
+                : panel.kind === 'cot-positioning' ? <CotPositioning market={cotMarket} loading={cotFeed.loading} retry={cotFeed.retry} />
                 : panel.kind === 'market-brief' ? <MarketBrief snapshot={market.marketBrief} />
                 : analystRatings ? <AnalystRatings data={market} settings={analystRatings} onSettings={setAnalystRatings}
                   selected={symbol} selectSymbol={selectSymbol} update={updateMarket} apply={apply} />

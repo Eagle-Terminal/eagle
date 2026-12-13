@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import { App } from '../App.tsx';
 import { initialWorkspace } from '../workspace.ts';
-import type { Workspace } from '../workspace.ts';
+import type { DashboardPanel, Workspace } from '../workspace.ts';
 import { DEFAULT_MARKET } from './marketData.ts';
 import { chartService, settle } from '../../test/chartFlow.mjs';
 import { configureHistoryCache, historySearch } from '../chart/historyPilot.ts';
@@ -39,12 +39,13 @@ afterEach(async () => {
 });
 
 /** A dashboard with a chart and a watchlist of the same link color, the favorites holding AAPL only. */
-function seed() {
+function seed(extraPanels: DashboardPanel[] = []) {
   const initial = initialWorkspace();
   const marketData = { ...DEFAULT_MARKET, symbol: 'AAPL',
     lists: DEFAULT_MARKET.lists.map(list => list.id === 'favorites' ? { ...list, symbols: ['AAPL'] } : list) };
   const dashboard = { id: dashboardId, name: 'History Symbols', bookmarked: false, marketData, panels: [
     { id: 'chart', kind: 'chart', x: 0, y: 0, w: 8, h: 8 }, { id: 'list', kind: 'watchlist', x: 8, y: 0, w: 6, h: 8 },
+    ...extraPanels,
   ] };
   const state = { ...initial, looseDashboards: [...initial.looseDashboards, dashboard], activeDashboardId: dashboardId } as Workspace;
   localStorage.setItem(storageKey, JSON.stringify(state));
@@ -84,6 +85,30 @@ async function add(text: string) {
 }
 
 describe('history symbols in a saved dashboard', () => {
+  it('fills a calculator quote and reported results from the configured feeds without persisting the feeds', async () => {
+    mock.method(globalThis, 'fetch', (input: string, init?: RequestInit) => {
+      if (input === '/api/asset-names') return Promise.resolve(Response.json({ AAPL: 'Apple Inc.' }));
+      if (input === '/api/metric-inputs?symbol=AAPL') return Promise.resolve(Response.json({
+        quarter: [{ date: '2026-09-30', fiscalYear: 2026, quarter: 4, eps: 2.15, revenue: 95_000_000_000 }],
+      }));
+      return service.fetch(input, init);
+    });
+    seed([
+      { id: 'position', kind: 'position-size-calculator', x: 14, y: 0, w: 12, h: 8 },
+      { id: 'metrics', kind: 'fundamentals', x: 0, y: 8, w: 8, h: 12 },
+    ]);
+    await open();
+    const calculator = byLabel('Position Size Calculator');
+    const getQuote = [...calculator.querySelectorAll('button')].find(button => button.textContent === 'Get Quote')!;
+    await click(getQuote);
+    assert.ok(Number((byLabel('Entry point in dollars', calculator) as HTMLInputElement).value) > 0);
+    const results = byLabel('Quarterly results');
+    assert.match(results.textContent!, /Q4 2026/);
+    assert.match(results.textContent!, /2\.15/);
+    assert.equal(saved().priceBars, undefined);
+    assert.equal(saved().financialResults, undefined);
+  });
+
   it('finds an asset by name in the watchlist when the asset names endpoint is unavailable', async () => {
     mock.method(globalThis, 'fetch', (input: string, init?: RequestInit) =>
       input === '/api/asset-names' ? Promise.resolve(new Response(null, { status: 503 })) : service.fetch(input, init));

@@ -22,13 +22,14 @@ type PanelMove = {
   'aria-disabled': boolean;
 };
 
-export function PanelHeader({ title, move, onDelete, headerActions, settingsAction, size, onSize, sidebarSize, onPopup, onDock, chartTools, color, onColor }: {
+export function PanelHeader({ title, move, onDelete, headerActions, settingsAction, size, onSize, sidebarSize, onPopup, onDock, chartTools, color, onColor, dataSource }: {
   title: string;
   onPopup: (mode: PanelPopupMode, anchor: HTMLElement) => boolean;
   onDock?: () => void;
   move?: PanelMove;
   onDelete?: () => void;
   headerActions?: ReactNode;
+  dataSource?: ReactNode;
   chartTools?: ChartHeaderControls;
   color?: WatchFlag;
   onColor?: (color: WatchFlag) => void;
@@ -65,6 +66,7 @@ export function PanelHeader({ title, move, onDelete, headerActions, settingsActi
       if (event.target instanceof ViewElement && !event.target.closest('h2, .dashboard-more, .panel-dock, .panel-header-actions, .panel-link-color, .chart-head-button, .chart-static-tools')) move?.onPointerDown(event);
     }}>
       {chartTools?.shortcuts ?? <h2><span>{title}</span></h2>}
+      {dataSource}
       {chartTools?.timeControls}
       {move && <button type="button" className="grid-panel-move" aria-label={`Move ${title}`}
         aria-disabled={move['aria-disabled']} onKeyDown={move.onKeyDown} />}

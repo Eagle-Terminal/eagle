@@ -5,6 +5,7 @@
 import { isHistorySeries, isHistorySymbol } from '../src/chart/historyUniverse.ts';
 import { createMetricInputsRoute } from './metricInputsRoute.mjs';
 import { createAssetNamesRoute } from './assetNamesRoute.mjs';
+import { createCotRoute } from './cotRoute.mjs';
 
 export const HISTORY_HEADERS = [
   'X-Eagle-History-Cache', 'X-Eagle-History-Symbol', 'X-Eagle-History-Interval', 'X-Eagle-History-Session',
@@ -153,6 +154,7 @@ export function createHistoryRoutes({
   if (Boolean(metricsBase) !== Boolean(metricsToken)) log?.('Metrics service URL and token must be configured together');
   const makeMetrics = options => separateMetrics ? createHistoryProxy({ base: metricsBase, token: metricsToken, log, ...options }) : make(options);
   return new Map([
+    ['/api/cot', createCotRoute()],
     ['/api/asset-names', process.env.ALPACA_API_KEY_ID && process.env.ALPACA_API_SECRET
       ? createAssetNamesRoute() : makeMetrics({ assetNames: true, timeoutMs: 15_000 })],
     ['/api/metric-inputs', separateMetrics || remoteMetrics ? makeMetrics({ metrics: true }) : createMetricInputsRoute()],
