@@ -1,9 +1,9 @@
 import { useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { BubbleChartPicker } from './BubbleChartPicker.tsx';
-import { bubbleSourceGroups, bubbleSources } from './bubbleChart.ts';
+import { historyPilot } from '../chart/historyPilot.ts';
+import { bubbleSourceGroups, bubbleSources, chartSourceSymbols } from './bubbleChart.ts';
 import { ChartTemplates } from './ChartTemplates.tsx';
-import { watchSymbolsFor } from './marketData.ts';
 import type { MarketData } from './marketData.ts';
 import { defaultPerformanceView, isPerformanceField, PERFORMANCE_FIELDS, performanceValue, rankPerformance } from './performanceChart.ts';
 import type { PerformanceField, PerformanceSettings } from './performanceChart.ts';
@@ -24,15 +24,12 @@ function label(field: PerformanceField, value?: number) {
 }
 
 function usePerformanceView(data: MarketData, settings?: PerformanceSettings) {
-  const sources = useMemo(() => bubbleSources(data), [data]);
+  const sources = useMemo(() => bubbleSources(data, historyPilot), [data]);
   const defaultView = useMemo(() => defaultPerformanceView(sources), [sources]);
   const source = sources.find(item => item.key === settings?.view.source) ?? sources.find(item => item.key === defaultView.source);
   const view = { ...(settings?.view ?? defaultView), source: source?.key ?? defaultView.source };
   const metrics = data.watchMetrics;
-  const symbols = useMemo(() => {
-    if (!source) return [];
-    return watchSymbolsFor(data, source);
-  }, [source, data]);
+  const symbols = useMemo(() => chartSourceSymbols(data, source), [source, data]);
   return { sources, defaultView, view, metrics, symbols };
 }
 

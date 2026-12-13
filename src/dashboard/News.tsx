@@ -1,8 +1,10 @@
 import { useMemo } from 'react';
 import { calendarUTC, easternCalendarDate, shiftCalendarDays } from './calendarDates.ts';
-import { NEWS_ALL, NEWS_FEEDS, defaultNews, newsAge, newsDays, newsFor, newsGroupName } from './news.ts';
+import { NEWS_ALL, NEWS_FEEDS, defaultNews, newsAge, newsDays, newsFor, newsGroupName, validNewsItems } from './news.ts';
 import type { NewsItem, NewsSettings } from './news.ts';
 import { useCompanyNews } from './useCompanyNews.ts';
+import { usePanelFeed } from './usePanelFeed.ts';
+import { historyPilot } from '../chart/historyPilot.ts';
 
 export type NewsList = { id: string; name: string; symbols: string[] };
 
@@ -39,11 +41,11 @@ export function NewsControls({ settings = defaultNews, onSettings, lists }: {
         {feed.name}
       </button>)}
     </div>
-    <select aria-label="News universe" value={list ? list.id : NEWS_ALL}
+    {settings.feed !== 'macro' && <select aria-label="News universe" value={list ? list.id : NEWS_ALL}
       onChange={event => onSettings({ ...settings, scope: event.target.value })}>
       <option value={NEWS_ALL}>All markets</option>
       {lists.map(item => <option key={item.id} value={item.id}>{item.name} ({item.symbols.length})</option>)}
-    </select>
+    </select>}
   </div>;
 }
 
@@ -76,6 +78,12 @@ function Headline({ item, macro, now, onSymbol }: {
   </li>;
 }
 
+const EMPTY_HEADLINES: NewsItem[] = [];
+function validMacroHeadlines(value: unknown): value is { items: NewsItem[] } {
+  return !!value && typeof value === 'object' && 'items' in value && validNewsItems(value.items)
+    && value.items.every(item => item.feed === 'macro');
+}
+
 export function News({ settings = defaultNews, lists, items, onSymbol }: {
   settings?: NewsSettings;
   lists: NewsList[];
@@ -83,21 +91,25 @@ export function News({ settings = defaultNews, lists, items, onSymbol }: {
   onSymbol?: (symbol: string) => void;
 }) {
   const macro = settings.feed === 'macro';
-  const list = scopeList(lists, settings.scope);
+  const list = macro ? undefined : scopeList(lists, settings.scope);
   const companyNews = useCompanyNews(!macro, list?.symbols);
+  const macroNews = usePanelFeed(historyPilot && macro ? '/api/research?feed=macro' : undefined, validMacroHeadlines);
+  const live = macro ? macroNews.data?.items ?? EMPTY_HEADLINES : companyNews.items;
+  const feed = macro ? macroNews : companyNews;
+  const label = macro ? 'macro' : 'company';
   const now = useMemo(() => new Date(), []);
   const today = easternCalendarDate(now);
   const headlines = useMemo(() => {
     const saved = newsFor(items ?? [], settings.feed, { symbols: list?.symbols });
-    const liveIds = new Set(companyNews.items.map(item => item.id));
-    return [...companyNews.items, ...saved.filter(item => !liveIds.has(item.id))]
+    const liveIds = new Set(live.map(item => item.id));
+    return [...live, ...saved.filter(item => !liveIds.has(item.id))]
       .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-  }, [companyNews.items, items, list, settings.feed]);
+  }, [live, items, list, settings.feed]);
   const days = useMemo(() => newsDays(headlines), [headlines]);
-  const failed = companyNews.status === 'failed';
-  const status = failed ? (companyNews.items.length ? 'Showing previous company headlines.' : 'Company news is unavailable.')
-    : companyNews.status === 'stale' ? 'Showing previous company headlines.'
-    : companyNews.status === 'loading' && !days.length ? 'Loading company news…' : undefined;
+  const failed = feed.status === 'failed';
+  const status = failed && !live.length ? (macro ? 'Macro news is unavailable.' : 'Company news is unavailable.')
+    : failed || feed.status === 'stale' ? `Showing previous ${label} headlines.`
+    : feed.status === 'loading' && !days.length ? `Loading ${label} news…` : undefined;
 
   if (!days.length && !status) {
     return <p className="news-empty" role="status">
@@ -107,7 +119,7 @@ export function News({ settings = defaultNews, lists, items, onSymbol }: {
   }
   return <div className="news" data-feed={settings.feed}>
     {status && <p className="news-empty" role="status">{status}{failed && <>
-      {' '}<button type="button" onClick={companyNews.retry}>Retry</button>
+      {' '}<button type="button" onClick={feed.retry}>Retry</button>
     </>}</p>}
     <ol className="news-days">
       {days.map(day => <li key={day.date}>

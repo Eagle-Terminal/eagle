@@ -21,7 +21,7 @@ if (!secret || secret.length < 32 || (metricsSecret && metricsSecret.length < 32
 }
 const token = Buffer.from('Bearer ' + secret);
 const metricsToken = metricsSecret && Buffer.from('Bearer ' + metricsSecret);
-const metricPaths = new Set(['/api/metric-inputs', '/api/asset-names', '/api/news']);
+const metricPaths = new Set(['/api/metric-inputs', '/api/asset-names', '/api/news', '/api/market-close', '/api/fmp-research']);
 const matchesToken = (supplied, expected) => supplied.length === expected.length && timingSafeEqual(supplied, expected);
 const disk = resolve(directory);
 await mkdir(disk, { recursive: true });

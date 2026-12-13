@@ -1,5 +1,7 @@
 import { useId, useMemo } from 'react';
-import { calendarUTC } from './calendarDates.ts';
+import { calendarUTC, validCalendarDate } from './calendarDates.ts';
+import { historyPilot } from '../chart/historyPilot.ts';
+import { usePanelFeed } from './usePanelFeed.ts';
 import {
   FEAR_GREED_BACK, FEAR_GREED_MIDDLE, FEAR_GREED_SMOOTH, FEAR_GREED_ZONE, FEAR_GREED_ZONES,
   fearGreedBack, fearGreedZoneOf,
@@ -26,11 +28,18 @@ const SCALE = SEGMENTS[SEGMENTS.length - 1].from + SEGMENTS[SEGMENTS.length - 1]
 /** A nota vira altura no gráfico, de 0 embaixo a 100 em cima. */
 const plotY = (score: number) => plotHeight * (1 - score / 100);
 
+function validReadings(value: unknown): value is { source: 'Feargreedflow'; series: FearGreedDay[] } {
+  const report = value as { source: string; series: FearGreedDay[] };
+  return !!report && report.source === 'Feargreedflow' && Array.isArray(report.series) &&
+    report.series.every(day => day && validCalendarDate(day.date) && Number.isFinite(day.score) && day.score >= 0 && day.score <= 100);
+}
+
 export function FearGreed({ series }: {
   series?: FearGreedDay[];
 }) {
   const clip = useId();
-  const days = useMemo(() => series ?? [], [series]);
+  const feed = usePanelFeed(historyPilot && !series ? '/api/research?feed=fear-greed' : undefined, validReadings, 1_800_000);
+  const days = useMemo(() => series ?? feed.data?.series ?? [], [series, feed.data]);
   const history = useMemo(() => {
     const window = days.slice(-SPARK_DAYS);
     const step = window.length > 1 ? plotWidth / (window.length - 1) : plotWidth;
@@ -49,7 +58,10 @@ export function FearGreed({ series }: {
     });
     return { window, step, line, average, ticks };
   }, [days]);
-  if (!days.length) return <p className="fear-greed-empty" role="status">No Fear &amp; Greed readings available.</p>;
+  if (!days.length) return <p className="fear-greed-empty" role="status">
+    {feed.status === 'loading' ? 'Loading Fear & Greed…' : 'No Fear & Greed readings available.'}
+    {feed.status === 'failed' && <> <button type="button" onClick={feed.retry}>Retry</button></>}
+  </p>;
 
   const latest = days[days.length - 1];
   const zone = fearGreedZoneOf(latest.score);
@@ -61,6 +73,7 @@ export function FearGreed({ series }: {
       <div>
         <span data-zone={zone}>{FEAR_GREED_ZONE[zone].name}</span>
         <time dateTime={latest.date}>{dayLabel.format(calendarUTC(latest.date))}</time>
+        {feed.data && <small>CNN via Feargreedflow</small>}
       </div>
     </div>
     <div className="fear-greed-band" role="img" aria-label={`${latest.score} out of 100, ${FEAR_GREED_ZONE[zone].name}`}>

@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { StageDistribution } from './StageAnalysis.tsx';
 import { bullishShare, marketBreadthGauges, marketStageHistory } from './marketBreadth.ts';
 import type { BreadthHistory } from './marketBreadth.ts';
+import type { MarketClose } from './marketClose.ts';
 import { stageDistribution, stageMembers, stageShare, stages } from './stageAnalysis.ts';
 
 const percent = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
@@ -47,8 +48,13 @@ function StageHistoryChart({ points }: { points: ReturnType<typeof marketStageHi
   </figure>;
 }
 
-export function MarketBreadth({ bars }: { bars: BreadthHistory }) {
-  const gauges = useMemo(() => marketBreadthGauges(bars), [bars]);
+export function MarketBreadth({ bars, close }: { bars: BreadthHistory; close?: MarketClose }) {
+  const gauges = useMemo(() => {
+    const history = marketBreadthGauges(bars);
+    if (!close) return history;
+    const recent = marketBreadthGauges(close.bars);
+    return [history[0], recent[1], recent[2], history[3], recent[4]];
+  }, [bars, close]);
   const points = useMemo(() => marketStageHistory(bars), [bars]);
   const overview = useMemo(() => {
     const date = points.at(-1)?.date;
@@ -57,6 +63,7 @@ export function MarketBreadth({ bars }: { bars: BreadthHistory }) {
   }, [points, bars]);
 
   return <div className="stage-analysis market-breadth">
+    {close && <small className="panel-price-source">{close.source} · {close.universe} · {close.date} · {number.format(Object.keys(close.bars).length)} stocks and ETFs</small>}
     <div className="market-breadth-gauges">
       {gauges.map(gauge => {
         const share = bullishShare(gauge);

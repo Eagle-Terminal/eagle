@@ -5,7 +5,7 @@ import { adrPercent } from '../chart/calc/indicators.ts';
 import { sma } from '../chart/calc/ma.ts';
 import { historySymbolFor, isCryptoSymbol } from '../chart/historyUniverse.ts';
 import type { DashboardPanel } from '../workspace.ts';
-import { bubbleSources, defaultBubbleSource } from './bubbleChart.ts';
+import { bubbleSources, chartSourceSymbols, defaultBubbleSource } from './bubbleChart.ts';
 import { defaultGrotection } from './grotection.ts';
 import { heatMapSymbols, heatMapView } from './heatMap.ts';
 import { hasWatchScreenRules, UNIVERSE_WATCHLIST_ID, watchSymbolsFor } from './marketData.ts';
@@ -16,7 +16,7 @@ import { defaultPerformanceView } from './performanceChart.ts';
 import { defaultPositionSize, positionSizeInputs } from './positionSize.ts';
 
 export function panelPriceSymbols(data: MarketData, panels: readonly DashboardPanel[], today: string) {
-  const sources = bubbleSources(data);
+  const sources = bubbleSources(data, true);
   const result = new Map<string, string[]>();
   const selected = data.symbol ?? null;
   for (const panel of panels) {
@@ -33,7 +33,7 @@ export function panelPriceSymbols(data: MarketData, panels: readonly DashboardPa
         const choice = panel.kind === 'bubble-chart' ? panel.bubbleChart?.source :
           panel.performanceChart?.view.source ?? defaultPerformanceView(sources).source;
         const source = sources.find(item => item.key === choice) ?? defaultBubbleSource(sources);
-        symbols = source ? watchSymbolsFor(data, source, true) : [];
+        symbols = [...chartSourceSymbols(data, source, true)];
         break;
       }
       case 'custom-index': {

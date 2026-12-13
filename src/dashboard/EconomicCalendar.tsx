@@ -123,7 +123,8 @@ export function EconomicCalendar({ events, today, settings }: {
           {day.records.map(event => <tr key={event.id}>
             <td><time dateTime={new Date(event.time).toISOString()}>{timeLabel.format(event.time)}</time></td>
             <td><div className="economic-event">
-              <span className="economic-impact" data-impact={event.impact} aria-label={event.impact + ' impact'} title={event.impact + ' impact'}>{event.impact[0]}</span>
+              <span className="economic-impact" data-impact={event.impact} aria-label={event.impact ? event.impact + ' impact' : 'Impact unavailable'}
+                title={event.impact ? event.impact + ' impact' : 'Impact unavailable'}>{event.impact?.[0] ?? '–'}</span>
               <CountryFlag code={event.country} /><span title={event.name}>{event.name}</span>
             </div></td>
             <td data-tone={economicActualTone(event)}>{formatValue(event.actual, event.unit)}</td>

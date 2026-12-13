@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react';
 import { DEX_TOKENS, defaultDexFlow, dexWindowOf } from './dexFlow.ts';
 import type { DexBucket, DexFlowSettings } from './dexFlow.ts';
-import { rvolReading, rvolSeries, rvolState, rvolStateName } from './dexRelativeVolume.ts';
-import type { RvolPoint } from './dexRelativeVolume.ts';
+import { rvolFromPoolVolume, rvolReading, rvolSeries, rvolState, rvolStateName } from './dexRelativeVolume.ts';
+import type { PoolVolumeBar, RvolPoint } from './dexRelativeVolume.ts';
+import { historyPilot } from '../chart/historyPilot.ts';
+import { usePanelFeed } from './usePanelFeed.ts';
 
 const PLOT_WIDTH = 1000;
 const PLOT_HEIGHT = 240;
@@ -65,8 +67,8 @@ function Bars({ points, days, hours, point, onPoint }: {
           <line key={tick} x1={0} x2={PLOT_WIDTH} y1={scale.y(tick)} y2={scale.y(tick)} />)}
         {scale.axis.map(slot => <line key={slot} data-time="" y1={0} y2={PLOT_HEIGHT}
           x1={slot * scale.step + scale.step / 2} x2={slot * scale.step + scale.step / 2} />)}
-        {points.map((item, slot) => <rect key={item.at} data-side={item.net >= 0 ? 'buy' : 'sell'}
-          data-on={slot === point || undefined} className={item.net >= 0 ? 'dex-flow-buy' : 'dex-flow-sell'}
+        {points.map((item, slot) => <rect key={item.at} data-side={item.net === undefined ? 'total' : item.net > 0 ? 'buy' : 'sell'}
+          data-on={slot === point || undefined} className={item.net === undefined ? 'dex-volume-total' : item.net > 0 ? 'dex-flow-buy' : 'dex-flow-sell'}
           x={slot * scale.step + (scale.step - width) / 2} width={width}
           y={scale.y(item.ratio)} height={Math.max(PLOT_HEIGHT - scale.y(item.ratio), .4)} />)}
         <line data-base="" x1={0} x2={PLOT_WIDTH} y1={scale.y(1)} y2={scale.y(1)} />
@@ -94,6 +96,13 @@ function Bars({ points, days, hours, point, onPoint }: {
   </div>;
 }
 
+function validPoolVolume(value: unknown): value is { pool: string; network: string; volume: PoolVolumeBar[] } {
+  const feed = value as { pool: string; network: string; volume: PoolVolumeBar[] };
+  return !!feed && typeof feed.pool === 'string' && typeof feed.network === 'string' &&
+    Array.isArray(feed.volume) && feed.volume.every(bar =>
+      bar && typeof bar.at === 'string' && Number.isFinite(Date.parse(bar.at)) && Number.isFinite(bar.volume) && bar.volume >= 0);
+}
+
 export function DexRelativeVolume({ settings = defaultDexFlow, flow }: {
   settings?: DexFlowSettings;
   flow?: DexBucket[];
@@ -101,13 +110,17 @@ export function DexRelativeVolume({ settings = defaultDexFlow, flow }: {
   const [point, setPoint] = useState<number>();
   const now = useMemo(() => new Date(), []);
   const range = dexWindowOf(settings.window);
+  const feed = usePanelFeed(historyPilot && !flow?.length ? '/api/dex-trades?' +
+    new URLSearchParams({ token: settings.token, kind: 'volume' }) : undefined, validPoolVolume, 900_000);
   const points = useMemo(() => {
-    const source = flow ?? [];
-    return rvolSeries(source, settings.window, now);
-  }, [flow, settings.token, settings.window, now]);
+    return feed.data ? rvolFromPoolVolume(feed.data.volume, settings.window) : rvolSeries(flow ?? [], settings.window, now);
+  }, [flow, feed.data, settings.window, now]);
   const reading = useMemo(() => rvolReading(points), [points]);
 
-  if (!reading) return <p className="news-empty" role="status">No on-chain flow for {settings.token} yet.</p>;
+  if (!reading) return <p className="news-empty" role="status">
+    {feed.status === 'loading' ? 'Loading pool volume…' : `No usable volume history for ${settings.token}.`}
+    {feed.status === 'failed' && <> <button type="button" onClick={feed.retry}>Retry</button></>}
+  </p>;
   const cursor = point === undefined ? undefined : points[Math.min(point, points.length - 1)];
   const shown = cursor ?? reading.now;
   const state = rvolState(shown.ratio);
@@ -124,8 +137,10 @@ export function DexRelativeVolume({ settings = defaultDexFlow, flow }: {
       </div>
     </div>
     <div className="own-index-legend">
-      <span data-series="buy">Net buying</span>
-      <span data-series="sell">Net selling</span>
+      {feed.data ? <span>{feed.data.pool} · {feed.data.network} · GeckoTerminal</span> : <>
+        <span data-series="buy">Net buying</span>
+        <span data-series="sell">Net selling</span>
+      </>}
       <small>
         {tokenName(settings.token)} · {range.bucket === 24 ? 'daily' : `${range.bucket}h`} bars ·
         {' '}usual is the median of the same hours over 30 days

@@ -7,6 +7,10 @@ import { createMetricInputsRoute } from './metricInputsRoute.mjs';
 import { createAssetNamesRoute } from './assetNamesRoute.mjs';
 import { createCotRoute } from './cotRoute.mjs';
 import { createNewsRoute, newsSymbols } from './newsRoute.mjs';
+import { createResearchRoute } from './researchRoute.mjs';
+import { createMarketCloseRoute } from './marketCloseRoute.mjs';
+import { createDexTradesRoute } from './dexTradesRoute.mjs';
+import { createFmpResearchRoute, isFmpResearchFeed } from './fmpResearchRoute.mjs';
 
 export const HISTORY_HEADERS = [
   'X-Eagle-History-Cache', 'X-Eagle-History-Symbol', 'X-Eagle-History-Interval', 'X-Eagle-History-Session',
@@ -44,10 +48,12 @@ export function historyServiceUrl(value) {
  * `live`: forwards /api/chart-live (symbols and after) instead of /api/chart-history. `notice`: forwards POST
  * /api/chart-notice, the service validating the notice.
  */
-export function createHistoryProxy({ base, token, fetch = globalThis.fetch, timeoutMs = 90_000, log = () => {}, live = false, notice = false, metrics = false, assetNames = false, news = false }) {
+export function createHistoryProxy({ base, token, fetch = globalThis.fetch, timeoutMs = 90_000, log = () => {}, live = false, notice = false, metrics = false, assetNames = false, news = false, marketClose = false, fmpResearch = false }) {
   if (!token || token.length < 32) throw new Error('The remote chart history requires EAGLE_HISTORY_TOKEN in the server environment');
   const origin = historyServiceUrl(String(base));
-  const unavailable = news ? '{"error":"Company news unavailable"}' : UNAVAILABLE;
+  const unavailable = news ? '{"error":"Company news unavailable"}'
+    : marketClose ? '{"error":"Market close unavailable"}'
+    : fmpResearch ? '{"error":"FMP research unavailable"}' : UNAVAILABLE;
   return async function historyProxy(req, res) {
     const reply = (code, body) => {
       if (res.destroyed || res.writableEnded) return;
@@ -60,7 +66,13 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
     }
     if (notice) return forwardNotice(req, reply);
     if (assetNames) return forward('/api/asset-names', new URLSearchParams(), 'asset names', reply, res);
+    if (marketClose) return forward('/api/market-close', new URLSearchParams(), 'market close', reply, res);
     const params = new URL(req.url ?? '/', 'http://localhost').searchParams;
+    if (fmpResearch) {
+      const feed = params.get('feed');
+      if (!isFmpResearchFeed(feed)) return reply(400, '{"error":"Invalid FMP research feed"}');
+      return forward('/api/fmp-research', new URLSearchParams({ feed }), 'FMP research ' + feed, reply, res);
+    }
     if (news) {
       const symbols = newsSymbols(params.get('symbols'));
       if (!symbols) return reply(400, '{"error":"Invalid news symbols"}');
@@ -135,7 +147,7 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
           return reply(404, NO_BARS);
         }
         log(`Chart history ${series}: history service HTTP ${upstream.status}` + (reason ? ` (${reason})` : ''));
-        return reply(502, reason && !news ? JSON.stringify({ error: 'Chart history unavailable', reason }) : unavailable);
+        return reply(502, reason ? JSON.stringify({ ...JSON.parse(unavailable), reason }) : unavailable);
       }
       for (const name of HISTORY_HEADERS) {
         const value = upstream.headers.get(name);
@@ -162,6 +174,10 @@ export function createHistoryRoutes({
   const makeMetrics = options => separateMetrics ? createHistoryProxy({ base: metricsBase, token: metricsToken, log, ...options }) : make(options);
   return new Map([
     ['/api/cot', createCotRoute()],
+    ['/api/research', createResearchRoute()],
+    ['/api/dex-trades', createDexTradesRoute()],
+    ['/api/fmp-research', process.env.FMP_API_KEY ? createFmpResearchRoute() : makeMetrics({ fmpResearch: true, timeoutMs: 20_000 })],
+    ['/api/market-close', process.env.MASSIVE_API_KEY ? createMarketCloseRoute() : makeMetrics({ marketClose: true, timeoutMs: 42_000 })],
     ['/api/news', process.env.ALPACA_API_KEY_ID && process.env.ALPACA_API_SECRET
       ? createNewsRoute() : makeMetrics({ news: true, timeoutMs: 20_000 })],
     ['/api/asset-names', process.env.ALPACA_API_KEY_ID && process.env.ALPACA_API_SECRET

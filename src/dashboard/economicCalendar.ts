@@ -11,7 +11,7 @@ export type EconomicEvent = {
   time: number;
   name: string;
   country: string;
-  impact: EconomicImpact;
+  impact?: EconomicImpact;
   unit?: string;
   actual?: number;
   forecast?: number;
@@ -58,7 +58,8 @@ export function economicEventGroups(events: readonly EconomicEvent[], date: stri
   const groups = new Map<string, EconomicEvent[]>();
   const ordered = [...events].sort((a, b) => a.time - b.time);
   for (const event of ordered) {
-    if (!Number.isFinite(event.time) || !settings.impacts.includes(event.impact) ||
+    if (!Number.isFinite(event.time) ||
+      (event.impact ? !settings.impacts.includes(event.impact) : settings.impacts.length < economicImpacts.length) ||
       settings.country && event.country !== settings.country) continue;
     const parts = localDate.formatToParts(event.time);
     const day = ['year', 'month', 'day'].map(type => parts.find(part => part.type === type)?.value).join('-');
@@ -79,7 +80,8 @@ export function economicActualTone({ actual, forecast, betterWhen }: Pick<Econom
 export function validEconomicEvents(events: EconomicEvent[]) {
   return Array.isArray(events) && events.every(event => event && typeof event.id === 'string' && !!event.id &&
     Number.isSafeInteger(event.time) && Math.abs(event.time) <= 8.64e15 && typeof event.name === 'string' &&
-    typeof event.country === 'string' && /^[A-Z]{2}$/.test(event.country) && economicImpacts.includes(event.impact) &&
+    typeof event.country === 'string' && /^[A-Z]{2}$/.test(event.country) &&
+    (event.impact === undefined || economicImpacts.includes(event.impact)) &&
     (event.unit === undefined || typeof event.unit === 'string') &&
     (event.betterWhen === undefined || event.betterWhen === 'higher' || event.betterWhen === 'lower') &&
     [event.actual, event.forecast, event.previous].every(value => value === undefined || Number.isFinite(value)));

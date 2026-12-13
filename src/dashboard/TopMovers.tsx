@@ -37,7 +37,7 @@ export function TopMoversToolbar({ data, settings, onSettings }: MoversProps) {
   }
   return <div className="top-movers-toolbar">
     <div className="top-movers-tabs" role="group" aria-label="Trading session">
-      {tabs.map(session => <button key={session} type="button" className="market-compact-button"
+      {tabs.filter(session => session !== 'Daily' || data.topMoverDays?.some(day => day.sessions.Daily) || settings.session === 'Daily').map(session => <button key={session} type="button" className="market-compact-button"
         aria-pressed={settings.session === session} onClick={() => onSettings({ ...settings, session })}>{session}</button>)}
     </div>
     <div className="top-movers-dates" role="group" aria-label="Movers date">
