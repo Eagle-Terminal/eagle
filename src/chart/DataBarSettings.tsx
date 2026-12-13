@@ -1,6 +1,10 @@
 import { Switch } from './StudyFields.tsx';
 import { useState } from 'react';
-import { DATA_POINTS, dataPoints, MAX_DATA_RULES, ruleOperators } from './chartDataBar.ts';
+import { dataBarSections, dataPointLabel, MAX_DATA_RULES, ruleOperators } from './chartDataBar.ts';
+import { MetricCatalogPicker } from '../metrics/MetricCatalogPicker.tsx';
+import { metricSections } from '../metrics/metricSections.ts';
+import type { Fundamentals } from '../metrics/metricSections.ts';
+import { normalizeSearch } from '../dashboard/SearchField.tsx';
 import type { ChartDataBar, DataPoint, DataPointStyle, DataRule } from './chartDataBar.ts';
 
 function ColorSetting({ label, value, set }: { label: string; value?: string; set: (value?: string) => void }) {
@@ -11,13 +15,13 @@ function ColorSetting({ label, value, set }: { label: string; value?: string; se
   </div>;
 }
 
-export function DataBarSettings({ bar, query, update }: {
+export function DataBarSettings({ bar, query, update, symbol, fundamentals, localValues, clearSearch }: {
+  symbol: string | null; fundamentals?: Fundamentals; localValues?: ReadonlySet<string>; clearSearch: () => void;
   bar: ChartDataBar; query: string; update: (patch: (current: ChartDataBar) => ChartDataBar) => void;
 }) {
   const [dragged, setDragged] = useState<DataPoint>();
-  const [categories, setCategories] = useState<string[]>([]);
-  const search = query.trim().toLowerCase();
-  const shown = dataPoints.filter(id => (DATA_POINTS[id].group + ' ' + DATA_POINTS[id].label).toLowerCase().includes(search));
+  const [closed, setClosed] = useState<string[]>([...metricSections]);
+  const search = normalizeSearch(query);
   const toggle = (id: DataPoint) => update(current => ({ ...current, selected: current.selected.includes(id) ?
     current.selected.filter(item => item !== id) : [...current.selected, id] }));
   const reorder = (id: DataPoint, target: DataPoint) => update(current => {
@@ -39,9 +43,9 @@ export function DataBarSettings({ bar, query, update }: {
       change={show => update(current => ({ ...current, show }))} /></label>
     <section aria-label="Selected data points">
       <h3>Selected data points ({bar.selected.length})</h3>
-      {!bar.selected.length && <p className="chart-menu-empty">Choose daily values to show above the OHLC legend.</p>}
+      {!bar.selected.length && <p className="chart-menu-empty">Choose metrics to show above the OHLC legend.</p>}
       {bar.selected.map((id, index) => {
-        const { label } = DATA_POINTS[id];
+        const label = dataPointLabel(id);
         const style = bar.styles?.[id] ?? {};
         const rules = style.rules ?? [];
         return <div className="chart-data-point-card" key={id} onDragOver={event => { if (dragged) event.preventDefault(); }}
@@ -97,18 +101,16 @@ export function DataBarSettings({ bar, query, update }: {
     </section>
     <section aria-label="Data point categories">
       <h3>Categories</h3>
-      {!shown.length && <p className="chart-menu-empty">No data points found.</p>}
-      {[...new Set(shown.map(id => DATA_POINTS[id].group))].map(group => {
-        const open = !!search || categories.includes(group);
-        const items = shown.filter(id => DATA_POINTS[id].group === group);
-        return <div key={group}>
-          <button type="button" aria-expanded={open} onClick={() => setCategories(current => current.includes(group) ?
-            current.filter(item => item !== group) : [...current, group])}>{group}</button>
-          {open && items.map(id => <label key={id} className="chart-field">{DATA_POINTS[id].label}
-            <Switch label={DATA_POINTS[id].label} on={bar.selected.includes(id)} change={() => toggle(id)} />
-          </label>)}
-        </div>;
-      })}
+      <MetricCatalogPicker symbol={symbol} fundamentals={fundamentals} sections={dataBarSections}
+        search={search} closed={closed} visible={new Set(bar.selected)} onChoose={toggle}
+        localValues={localValues} emptyMessage="No data points found."
+        toggle={name => {
+          if (search) clearSearch();
+          else setClosed(current => current.includes(name) ? current.filter(group => group !== name) : [...current, name]);
+        }}
+        renderOption={(field, added, choose) => <label key={field.key} className="chart-field" title={field.metric?.logic}>
+          {field.label}<Switch label={field.label} on={added} change={choose} />
+        </label>} />
     </section>
     <button type="button" disabled={!bar.selected.length} onClick={() => update(current => ({ ...current, selected: [] }))}>Clear Data Bar</button>
   </>;

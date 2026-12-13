@@ -3,6 +3,8 @@
 // { reason: "no-bars" }, and a failure as 502 with the service's reason code only; POST /api/chart-notice (notice: true)
 // forwards a chart's notice, at most 2 KB.
 import { isHistorySeries, isHistorySymbol } from '../src/chart/historyUniverse.ts';
+import { createMetricInputsRoute } from './metricInputsRoute.mjs';
+import { createAssetNamesRoute } from './assetNamesRoute.mjs';
 
 export const HISTORY_HEADERS = [
   'X-Eagle-History-Cache', 'X-Eagle-History-Symbol', 'X-Eagle-History-Interval', 'X-Eagle-History-Session',
@@ -40,20 +42,27 @@ export function historyServiceUrl(value) {
  * `live`: forwards /api/chart-live (symbols and after) instead of /api/chart-history. `notice`: forwards POST
  * /api/chart-notice, the service validating the notice.
  */
-export function createHistoryProxy({ base, token, fetch = globalThis.fetch, timeoutMs = 90_000, log = () => {}, live = false, notice = false }) {
+export function createHistoryProxy({ base, token, fetch = globalThis.fetch, timeoutMs = 90_000, log = () => {}, live = false, notice = false, metrics = false, assetNames = false }) {
   if (!token || token.length < 32) throw new Error('The remote chart history requires EAGLE_HISTORY_TOKEN in the server environment');
   const origin = historyServiceUrl(String(base));
   return async function historyProxy(req, res) {
     const reply = (code, body) => {
       if (res.destroyed || res.writableEnded) return;
-      res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.writeHead(code, { 'Content-Type': 'application/json',
+        'Cache-Control': assetNames && code === 200 ? 'private, max-age=3600' : 'no-store' });
       res.end(body);
     };
     if (req.method !== (notice ? 'POST' : 'GET') || ['cross-site', 'same-site'].includes(req.headers['sec-fetch-site'])) {
       return reply(403, '{"error":"Request refused"}');
     }
     if (notice) return forwardNotice(req, reply);
+    if (assetNames) return forward('/api/asset-names', new URLSearchParams(), 'asset names', reply, res);
     const params = new URL(req.url ?? '/', 'http://localhost').searchParams;
+    if (metrics) {
+      const ticker = params.get('symbol');
+      if (!ticker || !/^(?=.*[A-Z0-9])[A-Z0-9.-]{1,12}$/.test(ticker)) return reply(400, '{"error":"Invalid symbol"}');
+      return forward('/api/metric-inputs', new URLSearchParams({ symbol: ticker }), 'metrics ' + ticker, reply, res);
+    }
     if (live) return forward('/api/chart-live', liveParams(params), 'live', reply, res);
     const symbol = params.get('symbol');
     const interval = params.get('interval');
@@ -133,9 +142,20 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
 }
 
 /** Same-origin API routes for the development server and the built site. */
-export function createHistoryRoutes({ base, token, log } = {}) {
+export function createHistoryRoutes({
+  base, token, log,
+  remoteMetrics = process.env.EAGLE_METRICS_REMOTE === '1',
+  metricsBase = process.env.EAGLE_METRICS_REMOTE_URL,
+  metricsToken = process.env.EAGLE_METRICS_REMOTE_TOKEN,
+} = {}) {
   const make = options => base || token ? createHistoryProxy({ base, token, log, ...options }) : unavailableHistory;
+  const separateMetrics = Boolean(metricsBase && metricsToken);
+  if (Boolean(metricsBase) !== Boolean(metricsToken)) log?.('Metrics service URL and token must be configured together');
+  const makeMetrics = options => separateMetrics ? createHistoryProxy({ base: metricsBase, token: metricsToken, log, ...options }) : make(options);
   return new Map([
+    ['/api/asset-names', process.env.ALPACA_API_KEY_ID && process.env.ALPACA_API_SECRET
+      ? createAssetNamesRoute() : makeMetrics({ assetNames: true, timeoutMs: 15_000 })],
+    ['/api/metric-inputs', separateMetrics || remoteMetrics ? makeMetrics({ metrics: true }) : createMetricInputsRoute()],
     ['/api/chart-history', make({})],
     ['/api/chart-live', make({ live: true })],
     ['/api/chart-notice', make({ notice: true })],

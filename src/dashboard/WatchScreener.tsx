@@ -1,6 +1,7 @@
 import { useId, useMemo, useRef, useState } from 'react';
 import { INDICATORS } from '../chart/chartSettings.ts';
 import { technicalDefinition } from '../chart/technicalCatalog.ts';
+import { panelSections } from '../metrics/metricSections.ts';
 import { baseWatchMetrics, canUseWatchSource, watchSourceKey } from './marketData.ts';
 import type { MarketData, WatchScreen, WatchSource } from './marketData.ts';
 import { fundamentalGroupFields } from './marketHistory.ts';
@@ -9,7 +10,7 @@ import { normalizeSearch, SearchField } from './SearchField.tsx';
 import { canScanIndicator, SCAN_OPERATORS, validScanField, validScanRule } from './watchScreenRules.ts';
 import type { ScanField, ScanOperator, ScanRule } from './watchScreenRules.ts';
 
-type Choice = { id: ScanField; name: string; short?: string; disabled?: boolean };
+type Choice = { id: ScanField; name: string; short?: string; search?: string; disabled?: boolean };
 type ChoiceGroup = { name: string; fields: Choice[] };
 type Draft = ScanRule & { id: string };
 const categories = ['Metrics', 'Indicators'] as const;
@@ -45,6 +46,12 @@ function scanGroups(data: MarketData): ChoiceGroup[] {
       ],
     })),
     { name: 'Price and volume', fields: Array.from(available, metricChoice) },
+    ...panelSections.map(({ name, families }): ChoiceGroup => ({
+      name,
+      fields: families.flatMap(({ fields }) => fields.flatMap(field => field.metric ? [{
+        id: `metric:${field.key}`, name: field.label, short: field.key, search: field.search,
+      }] : [])),
+    })),
     { name: 'Saved metrics', fields: Object.keys(data.customWatchMetrics ?? {}).map(metricChoice) },
     { name: 'Indicators', fields: INDICATORS.map(({ id, name, short }): Choice => ({
       id: `indicator:${id}`, name, short, disabled: !canScanIndicator(id) || technicalDefinition(id)?.intradayOnly,
@@ -73,7 +80,7 @@ export function WatchScreener({ data, target, screen, onSave, onClose }: {
   const term = normalizeSearch(query);
   const shown = filterMetricGroups(groups, (field, group) =>
     field.id.startsWith('indicator:') === (category === 'Indicators') &&
-    normalizeSearch([field.name, field.short, group].join(' ')).includes(term));
+    normalizeSearch([field.name, field.short, field.search, group].join(' ')).includes(term));
   const options = [
     ...data.lists.map(list => ({ kind: 'list' as const, id: list.id, label: list.name })),
     ...data.folders.map(folder => ({ kind: 'folder' as const, id: folder.id, label: `📁 ${folder.name}` })),

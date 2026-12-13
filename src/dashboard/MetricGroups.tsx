@@ -11,13 +11,14 @@ export function filterMetricGroups<T>(groups: readonly MetricGroupData<T>[], mat
   })).filter(group => group.fields.length);
 }
 
-export function MetricGroup({ name, expanded, toggle, children, tabIndex = -1 }: {
-  name: string; expanded: boolean; toggle: () => void; children: ReactNode; tabIndex?: number;
+export function MetricGroup({ name, count, expanded, toggle, children, dialog, tabIndex = dialog ? 0 : -1 }: {
+  name: string; count?: number; expanded: boolean; toggle: () => void; children: ReactNode; dialog?: boolean; tabIndex?: number;
 }) {
   return <div role="group" aria-label={name}>
     <div className="section-heading apps-section-heading">
-      <button type="button" role="menuitem" tabIndex={tabIndex} aria-expanded={expanded}
-        onClick={toggle}>{name}<span aria-hidden="true">{expanded ? '▾' : '▸'}</span></button>
+      <button type="button" role={dialog ? undefined : 'menuitem'} tabIndex={tabIndex} aria-expanded={expanded}
+        onClick={toggle}>{name}{count !== undefined && <span className="metric-field-count">{count}</span>}
+        <span aria-hidden="true">{expanded ? '▾' : '▸'}</span></button>
     </div>
     {expanded && children}
   </div>;

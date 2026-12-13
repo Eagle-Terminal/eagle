@@ -10,15 +10,19 @@ import { ActionMenu, contextMenuHandlers } from '../ActionMenu.tsx';
 import type { MenuAnchor } from '../ActionMenu.tsx';
 import type { CSSProperties } from 'react';
 import type { CompanyData, MarketData, UpdateMarket } from './marketData.ts';
-import { comparedSymbols, fundamentalColumns as metrics, fundamentalGroupFields } from './marketHistory.ts';
+import { comparedSymbols, fundamentalColumns as metrics } from './marketHistory.ts';
 import type { FinancialResult } from './marketHistory.ts';
-import { filterMetricGroups, METRIC_GROUPS, MetricGroup } from './MetricGroups.tsx';
+import { MetricGroup } from './MetricGroups.tsx';
 import { MetricsProfiles } from './MetricsProfiles.tsx';
 import { activeMetricResultTables, activeMetricsTemplate, changeMetricsPreferences, DEFAULT_METRICS_PANEL_LAYOUT, isMetricResultTable, moveResultTable,
   COMPANY_PROFILE_TABS, DEFAULT_COMPANY_PROFILE, METRIC_COLUMN_LIMIT, METRIC_COLUMN_ROW_LIMIT, METRIC_RESULT_TABLES, METRICS_PROFILE_LIMIT, METRICS_SPLIT_SIDES, metricsBoundaryId, metricsPreferences } from './metricsProfilePreferences.ts';
 import type { CompanyProfileTab, MetricResultTable, MetricsCompanyProfile, MetricsPanelItem, MetricsPanelPlacement, MetricsPreferences, MetricsSplitSide, MetricDividerStyle } from './metricsProfilePreferences.ts';
 import { PickerHeader } from './PickerHeader.tsx';
 import { normalizeSearch } from './SearchField.tsx';
+import { MetricCatalogPicker } from '../metrics/MetricCatalogPicker.tsx';
+import { eagleLabels, eagleMetricIds, formatPanelValue, metricSections, panelFields, panelFieldValue } from '../metrics/metricSections.ts';
+import { metricIdFromFormula } from '../metrics/formulaKey.ts';
+import { useMetricSnapshots } from '../metrics/useMetrics.ts';
 
 const resultTableNames = { 'Quarterly results': 'Quarter', 'Annual results': 'Annual' } as const;
 const instanceLabel = (id: string) => id.startsWith('metric:') ? id.slice(7, id.lastIndexOf(':')) : id;
@@ -37,9 +41,16 @@ function addMetric(layout: string[][], id: string) {
   if (!column && layout.length < METRIC_COLUMN_LIMIT) layout.push(column = []);
   column?.push(id);
 }
-const groupFields = [METRIC_RESULT_TABLES, ...fundamentalGroupFields];
 const allMetricLabels = metrics.flat();
-const metricGroups = METRIC_GROUPS.map((name, index) => ({ name, fields: groupFields[index] }));
+const groupNames = new Set<string>(['Results', ...metricSections]);
+const fieldKey = (label: string) => eagleMetricIds.get(label)?.replace('-', '_') ?? label;
+
+function closedGroups({ closedMetricGroups }: MetricsPreferences) {
+  if (!closedMetricGroups || closedMetricGroups.some(group => !groupNames.has(group))) {
+    return [...metricSections, ...(closedMetricGroups?.includes('Results') ? ['Results'] : [])];
+  }
+  return closedMetricGroups;
+}
 const number = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const growth = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1, signDisplay: 'exceptZero' });
 
@@ -63,7 +74,8 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
   const [separatorPreview, setSeparatorPreview] = useState<{ id: string; offset: number }>();
   const [splitPreview, setSplitPreview] = useState<{ side: MetricsSplitSide; height: number }>();
   const preferences = metricsPreferences(data, selected);
-  const { metricLayout, metricDividerStyles, metricResultSeparators = [], hiddenFundamentals = [], closedMetricGroups = [] } = preferences;
+  const { metricLayout, metricDividerStyles, metricResultSeparators = [], hiddenFundamentals = [] } = preferences;
+  const closed = closedGroups(preferences);
   useLayoutEffect(() => {
     if (!addedSeparator.current) return;
     const row = Array.from(panel.current?.querySelectorAll<HTMLElement>('[data-metric-item]') ?? [])
@@ -98,11 +110,24 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
   const search = normalizeSearch(query);
   const [resultsOpen, setResultsOpen] = useState(false);
   const [metricMenu, setMetricMenu] = useState<(MenuAnchor<HTMLDivElement> & { id: string })>();
-  const metricValues = symbol ? data.fundamentals?.[symbol] : undefined;
   const comparisons = symbol ? comparedSymbols(symbol, data) : [];
   const results = symbol ? data.financialResults?.[symbol] : undefined;
   const layout = savedLayout({ metricLayout });
   const visibleLayout = layout.map(column => column.filter(id => !hiddenFundamentals.includes(instanceLabel(id))));
+  const comparisonLabels = [...new Set(visibleLayout.flat().filter(id => !id.startsWith('separator:')).map(instanceLabel))];
+  const hasCatalogMetrics = comparisonLabels.some(metricIdFromFormula);
+  const needsValues = hasCatalogMetrics || (metricLayout && comparisonLabels.some(label => eagleMetricIds.has(label)));
+  const catalogSnapshots = useMetricSnapshots(needsValues ? comparisons : [], true);
+
+  function displayMetricName(label: string) {
+    return panelFields.get(label)?.label ?? label;
+  }
+
+  function displayMetricValue(ticker: string | null, label: string) {
+    if (!ticker) return '-';
+    const saved = data.fundamentals?.[ticker]?.[label];
+    return saved ?? formatPanelValue(panelFieldValue(fieldKey(label), ticker, catalogSnapshots[ticker]?.values, data.fundamentals?.[ticker]));
+  }
   const draggingMetric = drag.source?.kind === 'column';
   const canAddColumn = draggingMetric && layout.length < METRIC_COLUMN_LIMIT;
   const displayedColumns = canAddColumn ? [...visibleLayout, []] : visibleLayout;
@@ -124,18 +149,26 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
       const tables = new Set(activeMetricResultTables(current));
       const hidden = new Set(current.hiddenFundamentals);
       const placed = new Set(next.flat().map(instanceLabel));
-      for (const label of labels) {
+      const removed = new Set<string>();
+      for (const key of labels) {
+        const alias = eagleLabels.get(metricIdFromFormula(key) ?? '');
+        const label = alias && placed.has(alias) ? alias : key;
         if (isMetricResultTable(label)) {
           if (show) tables.add(label);
           else tables.delete(label);
         } else if (show) {
           const wasHidden = hidden.delete(label);
-          if (!placed.has(label) || repeat && !wasHidden) addMetric(next, `metric:${label}:${crypto.randomUUID()}`);
+          const alreadyPlaced = placed.has(label) || placed.has(key);
+          if (!alreadyPlaced || (repeat && !wasHidden)) addMetric(next, `metric:${key}:${crypto.randomUUID()}`);
         } else {
-          hidden.add(label);
+          if (metricIdFromFormula(key)) removed.add(key);
+          if (placed.has(label) && !metricIdFromFormula(label)) hidden.add(label);
         }
       }
-      return { metricLayout: next, hiddenFundamentals: [...hidden], metricsResultTables: [...tables] };
+      return {
+        metricLayout: removed.size ? compactLayout(next.map(column => column.filter(id => !removed.has(instanceLabel(id))))) : next,
+        hiddenFundamentals: [...hidden], metricsResultTables: [...tables],
+      };
     });
   }
 
@@ -341,6 +374,7 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
                 {column.map(id => {
                   const divider = id.startsWith('separator:');
                   const label = instanceLabel(id);
+                  const name = displayMetricName(label);
                   const vertical = divider && metricDividerStyles?.[id]?.orientation === 'vertical';
                   return <div key={id} className={divider ? 'metric-divider-row' : undefined}
                     data-vertical-separator={vertical || undefined}
@@ -350,7 +384,7 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
                     {...drag.drop(id, source => source.kind === 'column' && source.id !== id,
                       (source, position) => moveMetric(source.id, side, id, position === 'after'))}>
                     {divider ? renderSeparator(id, side, side === layout.length - 1)
-                      : <><dt title={label}>{label}</dt><dd>{metricValues?.[label] ?? '—'}</dd></>}
+                      : <><dt title={name}>{name}</dt><dd>{displayMetricValue(symbol, label)}</dd></>}
                   </div>;
                 })}
                 {draggingMetric && !column.length && <span className="metric-drop-target">Drop metric here</span>}
@@ -375,9 +409,18 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
     });
   }
 
-  const shownGroups = filterMetricGroups(metricGroups, (label, group) =>
-    normalizeSearch(group).includes(search) ||
-    normalizeSearch(isMetricResultTable(label) ? `Results table ${label} ${resultTableNames[label]}` : label).includes(search));
+  function toggleGroup(name: string) {
+    if (search) {
+      setQuery('');
+      return;
+    }
+    void editPreferences(current => {
+      const saved = closedGroups(current);
+      return { closedMetricGroups: saved.includes(name) ? saved.filter(group => group !== name) : [...saved, name] };
+    });
+  }
+  const shownTables = METRIC_RESULT_TABLES.filter(table =>
+    normalizeSearch(`Results table ${table} ${resultTableNames[table]}`).includes(search));
   return <div ref={panel} className="market-fundamentals">
     {separatorTarget && panel.current && createPortal(<div aria-hidden="true" className="metric-placement-preview"
       data-orientation={separatorTarget.orientation} style={{ left: separatorTarget.x, top: separatorTarget.y,
@@ -451,29 +494,24 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
       }))} />}
       {!search && !selection.active && <MetricsProfiles data={data} update={update} metricLabels={allMetricLabels} selected={selected} symbol={symbol}
         onChoose={chooseTemplate} editor={templateEditor} closeEditor={() => setTemplateEditor(undefined)} onClassChange={() => setManualTemplate(undefined)} />}
-      {!shownGroups.length && <p className="empty-list">No metrics found.</p>}
-      {shownGroups.map(({ name, fields }) => {
-        const expanded = Boolean(search) || !closedMetricGroups.includes(name);
-        return <MetricGroup key={name} name={name} expanded={expanded} toggle={() => {
-          if (search) setQuery('');
-          else void editPreferences(current => {
-            const saved = current.closedMetricGroups ?? [];
-            return { closedMetricGroups: saved.includes(name) ? saved.filter(group => group !== name) : [...saved, name] };
-          });
-        }}>
-          {selection.active ? fields.map(label => <button key={label} type="button" role="menuitemcheckbox"
-            aria-checked={selection.ids.has(label)} tabIndex={-1} onClick={() => selection.toggle(label)}>{label}</button>)
-            : name === 'Results' ? <>
-              {!search && <button type="button" role="menuitem" tabIndex={-1} aria-expanded={resultsOpen}
-                onClick={() => setResultsOpen(open => !open)}>Results table</button>}
-              {(search || resultsOpen) && <div className="metric-result-options">
-                {fields.filter(isMetricResultTable).map(table => <button key={table} type="button" role="menuitemcheckbox" tabIndex={-1}
-                  aria-checked={resultTables.includes(table)} onClick={() => toggleResultTable(table)}>{resultTableNames[table]}</button>)}
-              </div>}
-            </> : fields.map(label => <button key={label} type="button" role="menuitem" tabIndex={-1}
-              onClick={() => updateVisibility([label], true, true)}>{label}</button>)}
-        </MetricGroup>;
-      })}
+      {shownTables.length > 0 && <MetricGroup name="Results" expanded={Boolean(search) || !closed.includes('Results')}
+        toggle={() => toggleGroup('Results')}>
+        {selection.active ? shownTables.map(table => <button key={table} type="button" role="menuitemcheckbox"
+          aria-checked={selection.ids.has(table)} tabIndex={-1} onClick={() => selection.toggle(table)}>{table}</button>)
+          : <>
+            {!search && <button type="button" role="menuitem" tabIndex={-1} aria-expanded={resultsOpen}
+              onClick={() => setResultsOpen(open => !open)}>Results table</button>}
+            {(search || resultsOpen) && <div className="metric-result-options">
+              {shownTables.map(table => <button key={table} type="button" role="menuitemcheckbox" tabIndex={-1}
+                aria-checked={resultTables.includes(table)} onClick={() => toggleResultTable(table)}>{resultTableNames[table]}</button>)}
+            </div>}
+          </>}
+      </MetricGroup>}
+      <MetricCatalogPicker symbol={symbol} search={search}
+        closed={closed} toggle={toggleGroup} hasResults={Boolean(shownTables.length)}
+        visible={new Set(comparisonLabels.map(fieldKey))} fundamentals={symbol ? data.fundamentals?.[symbol] : undefined}
+        selected={selection.active ? selection.ids : undefined}
+        onChoose={key => selection.active ? selection.toggle(key) : updateVisibility([key], true, true)} />
     </ActionMenu>}
 
     <div className="metrics-panel-sections" data-resized={resized || undefined}>
@@ -484,9 +522,9 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
     {comparisons.length > 1 && <div className="market-metrics-scroll">
       <table className="metrics-comparison" aria-label="Metrics comparison">
         <thead><tr><th scope="col">Metric</th>{comparisons.map(ticker => <th scope="col" key={ticker}>{ticker}</th>)}</tr></thead>
-        <tbody>{[...new Set(visibleLayout.flat().filter(id => !id.startsWith('separator:')).map(instanceLabel))].map(label =>
-          <tr key={label}><th scope="row">{label}</th>{comparisons.map(ticker =>
-            <td key={ticker}>{data.fundamentals?.[ticker]?.[label] ?? '—'}</td>)}</tr>)}</tbody>
+        <tbody>{comparisonLabels.map(label =>
+          <tr key={label}><th scope="row">{displayMetricName(label)}</th>{comparisons.map(ticker =>
+            <td key={ticker}>{displayMetricValue(ticker, label)}</td>)}</tr>)}</tbody>
       </table>
     </div>}
     {metricMenu && <ActionMenu {...metricMenu} label="Metric actions" onClose={() => setMetricMenu(undefined)}>

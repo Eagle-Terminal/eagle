@@ -11,6 +11,8 @@ import {
 import type { ColumnTemplate, CompanyGroupColumn, MarketData, WatchColumn, WatchColumnId, WatchList, WatchSort, UpdateMarket } from './marketData.ts';
 import { useWatchDrag } from './watchDrag.ts';
 import { filterMetricGroups, MetricGroup } from './MetricGroups.tsx';
+import { MetricCatalogPicker } from '../metrics/MetricCatalogPicker.tsx';
+import { metricSections, panelFields } from '../metrics/metricSections.ts';
 import { PickerHeader } from './PickerHeader.tsx';
 import { normalizeSearch } from './SearchField.tsx';
 import { FlagIcon, FlagPalette, PinIcon } from './MarketFlags.tsx';
@@ -57,7 +59,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   const [editing, setEditing] = useState<Pick<ColumnMenu, 'id' | 'anchor'> | null>(null);
   const [flagMenu, setFlagMenu] = useState<{ symbol: string; anchor: HTMLButtonElement } | null>(null);
   const [columnQuery, setColumnQuery] = useState('');
-  const [closedColumnGroups, setClosedColumnGroups] = useState<string[]>([]);
+  const [closedColumnGroups, setClosedColumnGroups] = useState<string[]>([...metricSections]);
   const [creatingTemplate, setCreatingTemplate] = useState(false);
   const [chooseColumn, setChooseColumn] = useState<HTMLButtonElement | null>(null);
   const [preview, setPreview] = useState<{ id: WatchColumnId; width: number } | null>(null);
@@ -91,6 +93,40 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   const templates = (data.columnTemplates ?? []).filter(template => normalizeSearch(template.name).includes(columnSearch));
   const columnResults = filterMetricGroups(columnGroups, (id, group) =>
     available.includes(id) && normalizeSearch(group + ' ' + defaultColumnLabel(id)).includes(columnSearch));
+  function columnKey(column: WatchColumn) {
+    if (column.id === 'Ticker') return 'LAB_0';
+    if (!column.formula) return column.metricKey;
+    const key = column.formula.trim().toUpperCase();
+    return Object.hasOwn(data.customWatchMetrics ?? {}, key) ? undefined : key;
+  }
+
+  function addColumns(keys: Iterable<string>) {
+    const additions: WatchColumn[] = [];
+    for (const key of keys) {
+      if (key === 'LAB_0' || key === 'Ticker') {
+        additions.push({ id: 'Ticker' });
+        continue;
+      }
+      const field = panelFields.get(key);
+      if (field) additions.push({
+        id: `custom:Formula:${crypto.randomUUID()}`, metricKey: key, label: field.label,
+        width: Math.min(240, Math.max(WATCH_COLUMNS.Formula, field.label.length * 7 + 20)),
+      });
+    }
+    changeList(item => {
+      const saved = [...(item.columns ?? DEFAULT_WATCH_COLUMNS)];
+      const existing = new Set(saved.map(columnKey));
+      for (const column of additions) {
+        const key = columnKey(column);
+        if (!key || existing.has(key)) continue;
+        saved.push(column);
+        existing.add(key);
+      }
+      return { ...item, columns: saved };
+    });
+    columnSelection.exit();
+    setChooseColumn(null);
+  }
   const flagIndex = Math.max(0, columns.findIndex(column => column.id === 'Ticker'));
   const slots = [...columns.slice(0, flagIndex), { id: 'Flag' } as const, ...columns.slice(flagIndex)];
   const width = columns.reduce((sum, column) => sum + widthOf(column.id, column.width), showCompare ? 96 : 72);
@@ -416,35 +452,34 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
       {columnOptions && <ActionMenu anchor={columnOptions} label="Column selection options" onClose={() => setColumnOptions(undefined)}>
         <button type="button" role="menuitem" tabIndex={-1} onClick={() => { columnSelection.start(); setColumnOptions(undefined); }}>Select</button>
       </ActionMenu>}
-      {columnSelection.active && <BulkActions count={columnSelection.ids.size} onExit={columnSelection.exit} actions={[{ label: 'Add columns', run: () => {
-        changeList(item => {
-          const saved = item.columns ?? DEFAULT_WATCH_COLUMNS;
-          return { ...item, columns: [...saved, ...WATCH_COLUMN_IDS.filter(id => columnSelection.ids.has(id) &&
-            !saved.some(column => column.id === id)).map(id => ({ id }))] };
-        });
-        columnSelection.exit();
-        setChooseColumn(null);
-      } }]} />}
+      {columnSelection.active && <BulkActions count={columnSelection.ids.size} onExit={columnSelection.exit}
+        actions={[{ label: 'Add columns', run: () => addColumns(columnSelection.ids) }]} />}
       {!columnSelection.active && (!columnSearch || templates.length > 0) && <MetricGroup name="Templates" expanded={creatingTemplate || !closedColumnGroups.includes('Templates')} toggle={() => setClosedColumnGroups(current =>
         current.includes('Templates') ? current.filter(group => group !== 'Templates') : [...current, 'Templates'])}>
         <WatchlistColumnTemplates data={data} listId={list.id} templates={templates} creating={!columnSearch && creatingTemplate} closeCreate={() => setCreatingTemplate(false)} update={update} onApply={applyTemplate} />
       </MetricGroup>}
-      {!templates.length && !columnResults.length && <p className="empty-list">No columns found.</p>}
       {columnResults.map(({ name, fields }) => <MetricGroup key={name} name={name}
         expanded={Boolean(columnSearch) || !closedColumnGroups.includes(name)} toggle={() => {
           if (columnSearch) setColumnQuery('');
           else setClosedColumnGroups(current => current.includes(name) ? current.filter(group => group !== name) : [...current, name]);
         }}>
-        {fields.map(id => <button key={id} type="button" role={columnSelection.active ? 'menuitemcheckbox' : 'menuitem'}
-          aria-checked={columnSelection.active ? columnSelection.ids.has(id) : undefined} tabIndex={-1} onClick={() => {
-          if (columnSelection.active) { columnSelection.toggle(id); return; }
-          changeList(item => {
-            const saved = item.columns ?? DEFAULT_WATCH_COLUMNS;
-            return saved.some(column => column.id === id) ? item : { ...item, columns: [...saved, { id }] };
-          });
-          setChooseColumn(null);
-        }}>{defaultColumnLabel(id)}</button>)}
+        {fields.map(id => {
+          const key = columnKey({ id }) ?? id;
+          return <button key={id} type="button" role={columnSelection.active ? 'menuitemcheckbox' : 'menuitem'}
+            aria-checked={columnSelection.active ? columnSelection.ids.has(key) : undefined} tabIndex={-1}
+            onClick={() => columnSelection.active ? columnSelection.toggle(key) : addColumns([key])}>{defaultColumnLabel(id)}</button>;
+        })}
       </MetricGroup>)}
+      <MetricCatalogPicker symbol={historical ? null : selected} search={columnSearch} closed={closedColumnGroups}
+        toggle={name => {
+          if (columnSearch) setColumnQuery('');
+          else setClosedColumnGroups(current => current.includes(name) ? current.filter(group => group !== name) : [...current, name]);
+        }}
+        hasResults={Boolean(columnResults.length || !columnSelection.active && templates.length)} emptyMessage="No columns found."
+        visible={new Set(columns.map(columnKey).filter(key => key !== undefined))} disableAdded
+        fundamentals={selected ? data.fundamentals?.[selected] : undefined}
+        selected={columnSelection.active ? columnSelection.ids : undefined}
+        onChoose={key => columnSelection.active ? columnSelection.toggle(key) : addColumns([key])} />
     </ActionMenu>}
     </div>
     <WatchlistScrollbar viewport={viewport} contentWidth={Math.max(width, resizeViewportEnd)} />

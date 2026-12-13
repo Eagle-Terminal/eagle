@@ -9,6 +9,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createAssetNamesRoute } from './assetNamesRoute.mjs';
 import { createHistoryPilot } from './historyPilot.mjs';
 import { MAX_NOTICE_BYTES, historyLiveResponse, historyResponse, noticeResponse, noticesResponse, storedBarsResponse } from './historyRoute.mjs';
 import { NOTICE_DEFAULTS, openHistoryStore } from './historyStore.mjs';
@@ -61,6 +62,7 @@ function containerMiB() {
 }
 const digest = value => createHash('sha256').update(value).digest();
 const expected = digest(env.EAGLE_HISTORY_TOKEN);
+const assetNames = createAssetNamesRoute();
 let unauthorized = 0;
 
 /** The request body as text, or undefined past `limit` bytes. */
@@ -91,6 +93,7 @@ async function handle(req, res) {
   if (req.method !== (notice ? 'POST' : 'GET')) return reply(405, '{"error":"Method not allowed"}', { Allow: notice ? 'POST' : 'GET' });
   if (url.pathname === '/health') return reply(200, '{"ok":true}');
   if (!authorized(req)) { unauthorized++; return reply(401, '{"error":"Unauthorized"}'); }
+  if (url.pathname === '/api/asset-names') return assetNames(req, res);
   if (notice) {
     const body = await readBody(req, MAX_NOTICE_BYTES);
     if (body === undefined) return reply(413, '{"error":"Notice too large"}');

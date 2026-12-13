@@ -1,4 +1,5 @@
 import type { MarketData } from './marketData.ts';
+import { metricSections } from '../metrics/metricSections.ts';
 
 export const assetClasses = ['Stocks', 'Currencies', 'ETFs', 'Commodities', 'Indices', 'Futures', 'CFDs', 'Options', 'Bonds', 'Crypto', 'Funds', 'Other'] as const;
 export type AssetClass = typeof assetClasses[number];
@@ -113,7 +114,7 @@ export function canCreateMetricsProfile(name: string, profiles: readonly Metrics
 
 export function validMetricsPreferences(preferences: MetricsPreferences) {
   const { closedMetricGroups, hiddenFundamentals, metricsAnnual, metricsResultTables, metricLayout, metricResultSeparators, metricsPanelLayout, metricDividerStyles, metricsResultHeights, metricBoundarySeparators } = preferences;
-  return (closedMetricGroups === undefined || Array.isArray(closedMetricGroups) && closedMetricGroups.length <= 5 &&
+  return (closedMetricGroups === undefined || Array.isArray(closedMetricGroups) && closedMetricGroups.length <= metricSections.length + 1 &&
       closedMetricGroups.every(group => typeof group === 'string')) &&
     (hiddenFundamentals === undefined || Array.isArray(hiddenFundamentals) && hiddenFundamentals.length <= 30 &&
       hiddenFundamentals.every(label => typeof label === 'string' && label.length <= 80)) &&

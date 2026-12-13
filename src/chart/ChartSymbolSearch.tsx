@@ -1,60 +1,59 @@
-import { useMemo } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { ActionMenu } from '../ActionMenu.tsx';
-import { normalizeSearch } from '../dashboard/SearchField.tsx';
+import { searchAssets, type SearchAsset } from '../assetSearch.ts';
 
 const MAX_RESULTS = 30;
 
-export type ChartSearchSymbol = { ticker: string; alias?: string; theme?: string };
+export type ChartSearchSymbol = SearchAsset;
 
-/** Busca de símbolo do cabeçalho do gráfico: abre uma caixinha estilo Eagle
- * ancorada no pin da lupa; digitar filtra o universo e Enter carrega a escolha. Um ativo cujo ticker ou alias é o texto
- * digitado vem primeiro, antes do limite de resultados (V abre a Visa, não o primeiro ticker que contém V). */
 export function ChartSymbolSearch({ anchor, query, setQuery, symbols, selectSymbol, onClose }: {
   anchor: HTMLElement;
   query: string;
   setQuery: (query: string) => void;
-  symbols: ChartSearchSymbol[];
+  symbols: readonly SearchAsset[];
   selectSymbol: (symbol: string) => void;
   onClose: () => void;
 }) {
-  const results = useMemo(() => {
-    const filter = normalizeSearch(query);
-    if (!filter) return [];
-    const exact = (item: ChartSearchSymbol) => normalizeSearch(item.ticker) === filter || !!item.alias && normalizeSearch(item.alias) === filter;
-    const found = symbols.filter(item => normalizeSearch([item.ticker, item.alias, item.theme].filter(Boolean).join(' ')).includes(filter));
-    return [...found.filter(exact), ...found.filter(item => !exact(item))].slice(0, MAX_RESULTS);
-  }, [query, symbols]);
+  const resultsId = useId();
+  const list = useRef<HTMLDivElement>(null);
+  const [cursor, setCursor] = useState(0);
+  const results = useMemo(() => searchAssets(symbols, query, MAX_RESULTS), [query, symbols]);
+  const active = Math.min(cursor, results.length - 1);
 
   function choose(ticker: string) { selectSymbol(ticker); onClose(); }
 
-  function moveFocus(list: HTMLElement, from: EventTarget | null, delta: number) {
-    const items = [...list.querySelectorAll('button')];
-    if (!items.length) return;
-    const index = items.findIndex(item => item === from);
-    items[index < 0 ? (delta === 1 ? 0 : items.length - 1) : (index + delta + items.length) % items.length]?.focus();
+  function moveCursor(delta: number) {
+    const next = Math.max(0, Math.min(results.length - 1, active + delta));
+    setCursor(next);
+    list.current?.querySelectorAll('button')[next]?.scrollIntoView?.({ block: 'nearest' });
   }
 
-  return <ActionMenu anchor={anchor} dialog alignEnd label="Search symbol" onClose={onClose}
+  return <ActionMenu anchor={anchor} dialog label="Search symbol" onClose={onClose}
     pinnedHeader={<div className="chart-search-row">
-      <input type="search" autoComplete="off" aria-label="Symbol" placeholder="Symbol"
-        value={query} onChange={event => setQuery(event.target.value)}
+      <input type="text" role="combobox" autoComplete="off" spellCheck={false} aria-label="Symbol" placeholder="Symbol"
+        aria-expanded={results.length > 0} aria-autocomplete="list" aria-controls={results.length ? resultsId : undefined}
+        aria-activedescendant={active >= 0 ? `${resultsId}-${active}` : undefined}
+        size={Math.min(26, Math.max(8, query.length + 2))}
+        value={query} onChange={event => { setCursor(0); setQuery(event.target.value); }}
         onKeyDown={event => {
-          if (event.key === 'Enter') { event.preventDefault(); if (results[0]) choose(results[0].ticker); }
-          else if (event.key === 'ArrowDown') {
-            const list = event.currentTarget.closest('.action-menu')?.querySelector('.chart-search-results');
-            if (list instanceof HTMLElement) { event.preventDefault(); moveFocus(list, null, 1); }
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === 'Enter' && active >= 0) {
+            event.preventDefault();
+            choose(results[active].ticker);
+          } else if (results.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+            event.preventDefault();
+            moveCursor(event.key === 'ArrowDown' ? 1 : -1);
           }
         }} />
     </div>}>
-    {query && <div className="chart-search-results" aria-label="Symbol results" onKeyDown={event => {
-      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-        event.preventDefault();
-        moveFocus(event.currentTarget, event.target, event.key === 'ArrowDown' ? 1 : -1);
-      }
-    }}>
-      {!results.length && <p>No results.</p>}
-      {results.map(item => <button type="button" key={item.ticker} onClick={() => choose(item.ticker)}>
-        <strong>{item.ticker}</strong><span>{item.theme ?? ''}</span></button>)}
-    </div>}
+    {results.length > 0
+      ? <div ref={list} id={resultsId} className="chart-search-results asset-search-results" role="listbox" aria-label="Symbol results">
+          {results.map((item, index) => <button type="button" role="option" tabIndex={-1}
+            id={`${resultsId}-${index}`} key={item.ticker} aria-selected={index === active}
+            onMouseDown={event => event.preventDefault()} onMouseEnter={() => setCursor(index)} onClick={() => choose(item.ticker)}>
+            <strong>{item.ticker}</strong><span title={item.name}>{item.name ?? item.theme ?? ''}</span>
+          </button>)}
+        </div>
+      : query.trim() && <p className="chart-search-empty" role="status">No results.</p>}
   </ActionMenu>;
 }

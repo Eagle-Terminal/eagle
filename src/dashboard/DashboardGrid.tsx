@@ -11,6 +11,7 @@ import type { DrawingSource } from '../chart/DrawingTree.tsx';
 import type { ChartCompany } from '../chart/chartInfo.ts';
 
 import { AddAppsButton } from '../AddAppsButton.tsx';
+import { useAssetNames } from '../useAssetNames.ts';
 import { handleUndoShortcut } from '../useWorkspace.ts';
 import type { ApplyAction } from '../useWorkspace.ts';
 import type { DashboardPanel, LocatedDashboard, PanelOptions, PanelSize } from '../workspace.ts';
@@ -186,16 +187,17 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   const selectSymbol = (symbol: string) => void updateMarket(current => current.symbol === symbol ? current : { ...current, symbol }, { undoable: false });
   const chartSync = useMemo(() => new ChartSyncGroup(), [dashboard.id]);
   const chartCount = panels.filter(panel => panel.kind === 'chart').length;
+  const assetNames = useAssetNames(historyPilot && (chartCount > 0 || panels.some(panel => panel.kind === 'watchlist')));
   const chartSymbols = useMemo(() => {
     const companies = market.companies ?? {};
-    if (historyPilot) return historySearch.map(item => ({ ...item, theme: companies[item.ticker]?.theme }));
+    if (historyPilot) return historySearch.map(item => ({ ...item, name: assetNames[item.ticker], theme: companies[item.ticker]?.theme }));
     const tickers = new Set<string>([
       ...market.lists.flatMap(list => list.symbols),
       ...Object.keys(market.watchMetrics ?? {}),
       ...Object.keys(companies),
     ]);
     return [...tickers].sort().map(ticker => ({ ticker, theme: companies[ticker]?.theme }));
-  }, [market.lists, market.watchMetrics, market.companies]);
+  }, [assetNames, market.lists, market.watchMetrics, market.companies]);
   // Empresa do ativo para a marca d'água do gráfico. O Eagle não guarda nome de empresa;
   // Industry vem do tema e Type da classe do ativo, que são os campos equivalentes aqui.
   const chartCompany = (data: MarketData, ticker: string | null): ChartCompany | undefined => {
@@ -535,6 +537,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                     id: source.dashboardId, panelId: source.chartId, update: current => current, symbol: key.slice(7) });
                   if (source.dashboardId !== dashboard.id) await apply({ type: 'select-dashboard', id: source.dashboardId });
                 }}
+                fundamentals={panelSymbol ? market.fundamentals?.[panelSymbol] : undefined}
                 setSync={chartCount > 1 ? (key, enabled) => void apply({ type: 'set-chart-sync', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, key, enabled }) : undefined}
                 applyToDashboard={chartCount > 1 ? section => void apply({ type: 'apply-chart-appearance', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, section }) : undefined}
                 update={(update, symbol) => apply({ type: 'update-chart-settings', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, update, symbol })}
@@ -546,7 +549,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             <div className="grid-panel-content">
               {panel.kind === 'fundamentals' ? <MetricsPanel symbol={panelSymbol} data={market} update={updateMarket} />
                 : panel.kind === 'notes' ? <NotesPanel symbol={panelSymbol} data={market} selectSymbol={panelSelectSymbol} update={updateMarket} />
-                : panel.kind === 'watchlist' ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={market} symbol={panelSymbol} selectSymbol={panelSelectSymbol} update={updateMarket} />
+                : panel.kind === 'watchlist' ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={market} symbol={panelSymbol} assetCatalog={chartSymbols} linkColor={linkColor} selectSymbol={panelSelectSymbol} update={updateMarket} />
                 : panel.kind === 'bubble-chart' ? <BubbleChart data={market} symbol={symbol} selectSymbol={selectSymbol} settings={panel.bubbleChart}
                   onSettings={bubbleChart => updateOptions(panel.id, { bubbleChart })} />
                 : panel.kind === 'ai-terminal' ? <AiTerminal data={market} state={aiTerminal} selected={symbol}

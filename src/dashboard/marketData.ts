@@ -41,6 +41,9 @@ import { assetClasses, validAssetPreferences, validMetricsCompanyProfile, validM
 import type { AssetClass, MetricsCompanyProfile, MetricsPreferences, MetricsProfile } from './metricsProfilePreferences.ts';
 import { normalizeSearch } from './SearchField.tsx';
 import { compileWatchFormula } from './watchFormula.ts';
+import { metricIdFromFormula } from '../metrics/formulaKey.ts';
+import { panelFields, panelFieldValue } from '../metrics/metricSections.ts';
+import type { MetricValues } from '../metrics/inputs.ts';
 import { compileScanRule, scanValues, validScanRule } from './watchScreenRules.ts';
 import type { ScanRule } from './watchScreenRules.ts';
 import { validWatchColorRules } from './watchColumnColors.ts';
@@ -59,7 +62,7 @@ function validWatchColumnId(id: WatchColumnId) {
   return typeof id === 'string' && Object.hasOwn(WATCH_COLUMNS, watchColumnField(id)) &&
     (id.startsWith('custom:') ? /^custom:[^:]+:[0-9a-f-]{36}$/.test(id) : id !== 'Formula');
 }
-export type WatchColumn = { id: WatchColumnId; width?: number; label?: string; coloredText?: boolean; coloredBackground?: boolean; textRules?: WatchColorRule[]; backgroundRules?: WatchColorRule[]; showBoolean?: boolean; booleanValues?: Record<string, boolean>; formula?: string; booleanFormula?: string; formulaMode?: 'calculation' | 'code'; divider?: 'left' | 'right' };
+export type WatchColumn = { id: WatchColumnId; metricKey?: string; width?: number; label?: string; coloredText?: boolean; coloredBackground?: boolean; textRules?: WatchColorRule[]; backgroundRules?: WatchColorRule[]; showBoolean?: boolean; booleanValues?: Record<string, boolean>; formula?: string; booleanFormula?: string; formulaMode?: 'calculation' | 'code'; divider?: 'left' | 'right' };
 type WatchSortOrder = { id: WatchColumnId; direction: 'ascending' | 'descending' | 'alphabetical' };
 export type WatchSort = WatchSortOrder & { previous?: WatchSortOrder };
 export const COMPANY_COLUMNS = { Theme: 'theme', Sector: 'sector', Industry: 'industry', 'Sub-Industry': 'subIndustry' } as const;
@@ -173,6 +176,8 @@ export type MarketData = MarketHistory & MetricsPreferences & {
   pinnedWatchSymbols?: string[];
   customWatchMetrics?: Record<string, string>;
   watchMetrics?: Record<string, Record<string, number>>;
+  // Runtime results attached by WatchlistPanel. Persisted workspace values continue to use watchMetrics.
+  resolvedMetrics?: Record<string, MetricValues>;
   hasWatchlistPages?: true;
   hasUniverseDefaults?: true;
   hasEmptyMarketDefaults?: true;
@@ -281,6 +286,7 @@ export function recordWatchlistHistory(data: MarketData, date: string): MarketDa
 function validColumns(columns: WatchColumn[]) {
   return Array.isArray(columns) && columns.length > 0 && columns.every(column =>
     column && validWatchColumnId(column.id) &&
+    (column.metricKey === undefined || isNumericWatchColumn(column.id) && panelFields.has(column.metricKey)) &&
     (column.label === undefined || typeof column.label === 'string' && !!column.label.trim() && column.label.length <= 80) &&
     (column.showBoolean === undefined || typeof column.showBoolean === 'boolean') &&
     (column.booleanValues === undefined || !!column.booleanValues && typeof column.booleanValues === 'object' &&
@@ -628,7 +634,11 @@ function watchFormulaLookup(data: MarketData, symbol: string) {
     const builtIn = Object.hasOwn(live ?? {}, name) ? live?.[name] : undefined;
     if (typeof builtIn === 'number') return builtIn;
     const custom = Object.hasOwn(data.customWatchMetrics ?? {}, name) ? data.customWatchMetrics?.[name] : undefined;
-    if (!custom) return undefined;
+    if (!custom) {
+      const metricId = metricIdFromFormula(name);
+      const resolved = metricId && data.resolvedMetrics?.[symbol]?.[metricId];
+      return typeof resolved === 'number' || typeof resolved === 'boolean' ? resolved : undefined;
+    }
     active.add(name);
     const value = compileWatchFormula(custom)?.(lookup);
     active.delete(name);
@@ -647,7 +657,16 @@ export function hasWatchScreenRules(screen?: WatchScreen) {
 }
 
 export function watchColumnValue(data: MarketData, column: WatchColumn, symbol: string) {
+  if (column.metricKey && !column.formula) {
+    const value = panelFieldValue(column.metricKey, symbol, data.resolvedMetrics?.[symbol], data.fundamentals?.[symbol]);
+    return typeof value === 'boolean' ? (value ? 'Yes' : 'No') : value;
+  }
   if (!column.formula) return watchValue(column.id, symbol, data);
+  const key = column.formula.trim().toUpperCase();
+  const metricId = Object.hasOwn(data.customWatchMetrics ?? {}, key) ? undefined : metricIdFromFormula(key);
+  const resolved = metricId ? data.resolvedMetrics?.[symbol]?.[metricId] : undefined;
+  if (typeof resolved === 'string') return resolved;
+  if (typeof resolved === 'boolean') return resolved ? 'Yes' : 'No';
   const value = watchFormulaValue(data, symbol, column.formula);
   return typeof value === 'number' ? value : undefined;
 }
@@ -673,7 +692,7 @@ export function canUseWatchSource(data: MarketData, target: WatchSource, source:
   return true;
 }
 
-export function watchSymbolsFor(data: MarketData, target: WatchSource): string[] {
+export function watchSymbolsFor(data: MarketData, target: WatchSource, withoutConditions = false): string[] {
   const visited = new Set<string>();
   const conditions: Array<ReturnType<typeof compileWatchFormula>> = [];
   const rules: Array<ReturnType<typeof compileScanRule>> = [];
@@ -683,8 +702,10 @@ export function watchSymbolsFor(data: MarketData, target: WatchSource): string[]
     const item = watchSourceItem(data, source);
     if (!item || visited.has(key)) return [];
     visited.add(key);
-    if (item.screen?.condition) conditions.push(compileWatchFormula(item.screen.condition));
-    if (item.screen?.rules) rules.push(...item.screen.rules.map(compileScanRule));
+    if (!withoutConditions) {
+      if (item.screen?.condition) conditions.push(compileWatchFormula(item.screen.condition));
+      if (item.screen?.rules) rules.push(...item.screen.rules.map(compileScanRule));
+    }
     if (item.screen?.source) {
       source = item.screen.source;
       continue;
