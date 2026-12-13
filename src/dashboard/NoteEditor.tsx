@@ -263,6 +263,7 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
   </>;
 }
 
+
 function noteImage(image: HTMLImageElement, source: string) {
   image.setAttribute('src', source);
   image.alt = 'Note photo';

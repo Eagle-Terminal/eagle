@@ -81,7 +81,8 @@ export function removeRetiredMarketSnapshots(data: MarketData): MarketData {
     entries && Object.fromEntries(Object.entries(entries).filter(([ticker]) => !symbols.has(ticker)));
   const linkSymbols = data.linkSymbols && Object.fromEntries(Object.entries(data.linkSymbols).filter(([, ticker]) => !symbols.has(ticker)));
   return { ...data, companies: cleanEntries(data.companies), fundamentals: cleanEntries(data.fundamentals),
-    financialResults: cleanEntries(data.financialResults), priceHistory: cleanEntries(data.priceHistory), watchMetrics: cleanEntries(data.watchMetrics),
+    financialResults: cleanEntries(data.financialResults), priceHistory: cleanEntries(data.priceHistory),
+    priceBars: cleanEntries(data.priceBars), watchMetrics: cleanEntries(data.watchMetrics),
     symbol: data.symbol && symbols.has(data.symbol) ? undefined : data.symbol,
     linkSymbols, flags: cleanEntries(data.flags),
     comparisonSymbols: data.comparisonSymbols && keep(data.comparisonSymbols),

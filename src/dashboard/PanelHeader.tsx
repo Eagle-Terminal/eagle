@@ -1,12 +1,12 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
 import { FlagIcon, FlagPalette, PinIcon } from './MarketFlags.tsx';
 import { WATCH_FLAGS } from './marketData.ts';
 import type { WatchFlag } from './marketData.ts';
-import { MAX_NAME_LENGTH, PANEL_SIZES } from '../workspace.ts';
-import type { PanelSize } from '../workspace.ts';
 import type { ChartHeaderControls } from '../chart/ChartPanel.tsx';
+import { PANEL_SIZES } from '../workspace.ts';
+import type { PanelSize } from '../workspace.ts';
 import type { PanelPopupMode } from './usePanelPopups.ts';
 
 const popupOptions = [
@@ -22,18 +22,17 @@ type PanelMove = {
   'aria-disabled': boolean;
 };
 
-export function PanelHeader({ title, appName, move, onRename, onDelete, settingsAction, size, onSize, sidebarSize, onPopup, onDock, chartTools, color, onColor }: {
+export function PanelHeader({ title, move, onDelete, headerActions, settingsAction, size, onSize, sidebarSize, onPopup, onDock, chartTools, color, onColor }: {
   title: string;
-  appName: string;
   onPopup: (mode: PanelPopupMode, anchor: HTMLElement) => boolean;
   onDock?: () => void;
+  move?: PanelMove;
+  onDelete?: () => void;
+  headerActions?: ReactNode;
+  chartTools?: ChartHeaderControls;
   color?: WatchFlag;
   onColor?: (color: WatchFlag) => void;
-  move?: PanelMove;
-  onRename?: (title: string) => void;
-  onDelete?: () => void;
   settingsAction?: ReactNode;
-  chartTools?: ChartHeaderControls;
   size: PanelSize;
   onSize?: (size: PanelSize) => void;
   sidebarSize?: { size: PanelSize; setSize: (size: PanelSize) => void };
@@ -54,30 +53,34 @@ export function PanelHeader({ title, appName, move, onRename, onDelete, settings
       }}>{sidebarSize && next === 'normal' ? 'Medium' : sizeLabels[next]}</button>);
   }
 
+  const more = <MoreActionsButton label={`Options for ${title}`} expanded={anchor !== null}
+    onClick={event => {
+      setPopupBlocked(false);
+      setAnchor(anchor ? null : event.currentTarget);
+    }} />;
+
   return <>
     <header className="grid-panel-header" onPointerDown={event => {
       const ViewElement = event.currentTarget.ownerDocument.defaultView?.Element ?? Element;
-      if (event.target instanceof ViewElement && !event.target.closest('h2, .grid-panel-header-tools, .panel-link-color, .panel-dock, .chart-head-button')) move?.onPointerDown(event);
+      if (event.target instanceof ViewElement && !event.target.closest('h2, .dashboard-more, .panel-dock, .panel-header-actions, .panel-link-color, .chart-head-button, .chart-static-tools')) move?.onPointerDown(event);
     }}>
-      {chartTools ? chartTools.shortcuts : onRename && <h2><span>{title}</span></h2>}
+      {chartTools?.shortcuts ?? <h2><span>{title}</span></h2>}
+      {chartTools?.timeControls}
       {move && <button type="button" className="grid-panel-move" aria-label={`Move ${title}`}
         aria-disabled={move['aria-disabled']} onKeyDown={move.onKeyDown} />}
       {onDock && !chartTools && <button type="button" className="panel-dock" aria-label={'Return ' + title + ' to dashboard'}
         title="Return to dashboard" onClick={onDock}>
         <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M9 3H3v12h12V9m0-6L8 10m0-4v4h4" /></svg>
       </button>}
-      <div className="grid-panel-header-tools">
-        <MoreActionsButton label={`Options for ${title}`} expanded={anchor !== null}
-          onClick={event => {
-            setPopupBlocked(false);
-            setAnchor(anchor ? null : event.currentTarget);
-          }} />
-        {color && onColor && <button type="button" className="panel-link-color" data-flag={color}
+      {headerActions && <div className="panel-header-actions">{headerActions}</div>}
+      {color && onColor ? <div className="grid-panel-header-tools">
+        {more}
+        <button type="button" className="panel-link-color" data-flag={color}
           aria-haspopup="menu" aria-expanded={colorAnchor !== null} aria-label={`Link color: ${WATCH_FLAGS[color].label}`}
           title={`Link color: ${WATCH_FLAGS[color].label}`} onClick={event => setColorAnchor(colorAnchor ? null : event.currentTarget)}>
           <FlagIcon />
-        </button>}
-      </div>
+        </button>
+      </div> : more}
     </header>
     {anchor && <ActionMenu anchor={anchor} alignEnd label={`Actions for ${title}`} onClose={() => setAnchor(null)}>
       {chartTools && chartTools.actions.length > 0 && <>
@@ -97,11 +100,12 @@ export function PanelHeader({ title, appName, move, onRename, onDelete, settings
         <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M9 3h6v6m0-6-7 7m5 1v4H3V5h4" /></svg>
         Pop up
       </button>
-      {(chartTools || onRename) && <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="dialog" onClick={() => {
+      {(chartTools || settingsAction) && <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
         setAnchor(null);
         if (chartTools) chartTools.open('settings', anchor);
         else setSettingsAnchor(anchor);
-      }}><svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M3 5h12M3 9h12M3 13h12M6 3v4m6 0v4m-5 0v4" /></svg>
+      }}>
+        <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M3 5h12M3 9h12M3 13h12M6 3v4m6 0v4m-5 0v4" /></svg>
         Settings
       </button>}
       {chartTools && onDock && <button type="button" role="menuitem" tabIndex={-1}
@@ -134,10 +138,10 @@ export function PanelHeader({ title, appName, move, onRename, onDelete, settings
       </> : sizeOptions(size, onSize)}
     </ActionMenu>}
     {settingsAnchor && sidebarSize && <ActionMenu anchor={settingsAnchor} alignEnd label={title + ' settings'} onClose={() => setSettingsAnchor(null)}>{settingsAction}</ActionMenu>}
-    {onRename && settingsAnchor && !sidebarSize && <PanelSettings title={title} appName={appName} onSave={onRename} action={settingsAction} onClose={() => {
+    {settingsAnchor && !sidebarSize && settingsAction && <PanelSettings onClose={() => {
       setSettingsAnchor(null);
       settingsAnchor.focus({ preventScroll: true });
-    }} />}
+    }}>{settingsAction}</PanelSettings>}
     {colorAnchor && color && onColor && <ActionMenu anchor={colorAnchor} alignEnd label={`Link color for ${title}`} onClose={() => setColorAnchor(null)}>
       <div className="panel-color-palette">
         <FlagPalette value={color} onSelect={flag => { onColor(flag); setColorAnchor(null); }} />
@@ -147,60 +151,25 @@ export function PanelHeader({ title, appName, move, onRename, onDelete, settings
   </>;
 }
 
-function PanelSettings({ title, appName, onSave, onClose, action }: {
-  title: string;
-  appName: string;
-  onSave: (title: string) => void;
-  onClose: () => void;
-  action?: ReactNode;
-}) {
+function PanelSettings({ onClose, children }: { onClose: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const input = useRef<HTMLInputElement>(null);
-  const [name, setName] = useState(title);
-  const headingId = useId();
 
   useEffect(() => {
     const element = dialog.current;
-    if (!element) return;
-    if (!element.open) {
-      if (typeof element.showModal === 'function') element.showModal();
-      else element.open = true;
-    }
-    input.current?.focus();
+    if (!element || element.open) return;
+    if (typeof element.showModal === 'function') element.showModal();
+    else element.open = true;
   }, []);
 
-  function dismiss() {
-    const element = dialog.current;
-    if (element?.open) {
-      if (typeof element.close === 'function') element.close();
-      else element.open = false;
-    }
-    onClose();
-  }
-
-  return <dialog ref={dialog} className="panel-settings" aria-labelledby={headingId}
-    onClick={event => { if (event.target === event.currentTarget) dismiss(); }}
-    onCancel={event => { event.preventDefault(); dismiss(); }}>
-    <form className="create-form" aria-label="Settings" onSubmit={event => {
-      event.preventDefault();
-      const value = name.trim();
-      onSave(value === appName ? '' : value);
-      dismiss();
-    }} onKeyDown={event => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        dismiss();
-      }
-    }}>
-      <h2 id={headingId}>Settings</h2>
-      <div className="create-fields">
-        <input ref={input} aria-label="Panel name" placeholder={appName} maxLength={MAX_NAME_LENGTH} value={name}
-          onChange={event => setName(event.target.value)} />
-        <button type="submit" className="create-submit">Save</button>
-        <button type="button" className="create-submit" onClick={dismiss}>Cancel</button>
-      </div>
-      {action && <div className="panel-settings-action">{action}</div>}
-    </form>
+  return <dialog ref={dialog} className="panel-settings" aria-label="Settings"
+    onClick={event => { if (event.target === event.currentTarget) onClose(); }}
+    onCancel={event => { event.preventDefault(); onClose(); }}>
+    <div className="panel-settings-content">
+      <header>
+        <h2>Settings</h2>
+        <button type="button" className="market-compact-button" aria-label="Close settings" onClick={onClose}>×</button>
+      </header>
+      {children}
+    </div>
   </dialog>;
 }

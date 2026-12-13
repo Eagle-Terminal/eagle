@@ -6,7 +6,9 @@ import { contextMenuHandlers } from './ActionMenu.tsx';
 import { FlagPalettePreferences } from './dashboard/MarketFlags.tsx';
 import { AppStudio } from './dashboard/AppStudio.tsx';
 import { appPages, isAppPage, isSettingsPageId } from './settingsNavigation.ts';
+import { allJournalDates } from './dashboard/journalView.ts';
 import { DashboardGrid } from './dashboard/DashboardGrid.tsx';
+import { AssetAlertNotice } from './dashboard/AlertsPanel.tsx';
 import { ThemeSettings } from './dashboard/ThemeSettings.tsx';
 import { MagnifierLens } from './dashboard/MagnifierLens.tsx';
 import type { MagnifierPoint } from './dashboard/MagnifierLens.tsx';
@@ -102,6 +104,7 @@ function Terminal({ workspace: { state, apply: applyWorkspace, undo, warning }, 
     if (changes.fullScreen === false && document.fullscreenElement) toggleFullScreen();
     void applyWorkspace({ type: 'set-toolbar-widgets', changes });
   }
+  const journalRange = state.journalDateRange ?? allJournalDates;
   const [openedDashboards, setOpenedDashboards] = useState<string[]>([]);
   const appPage = isAppPage(state.settingsSection) ? state.settingsSection : undefined;
   const settings = isSettingsPageId(state.settingsSection) ? state.settingsSection : undefined;
@@ -162,6 +165,7 @@ function Terminal({ workspace: { state, apply: applyWorkspace, undo, warning }, 
     };
   }, [appearance, theme, showTicker]);
   const hasPanelGrid = !auxiliaryPage && dashboard !== undefined;
+  const inJournal = hasPanelGrid && dashboard.folderName === 'Journal';
   const brandMenu = state.brandDivider === false ? contextMenuHandlers(anchor => setMenuRequest({ ...anchor, kind: 'brand' })) : undefined;
   useEffect(() => { document.title = auxiliaryPage ? auxiliaryPage + ' · Eagle' : dashboard ? `${dashboard.name} · Eagle` : 'Eagle'; }, [dashboard?.name, auxiliaryPage]);
   useEffect(() => setCatalogAnchor(null), [state.activeDashboardId]);
@@ -249,7 +253,8 @@ function Terminal({ workspace: { state, apply: applyWorkspace, undo, warning }, 
         </button>
         <TopNavigation state={state} dashboardTabs={dashboardTabs} navRef={nav} apply={apply} auxiliaryPage={auxiliaryPage} onMenu={setMenuRequest} />
         <TopbarTools showAddApps={hasPanelGrid} catalogOpen={catalogAnchor !== null} onAddApps={toggleCatalog}
-          onSettings={showSettings} alerts={state.assetAlerts} photo={state.profile?.photo} />
+          onSettings={showSettings} alerts={state.assetAlerts} alertHistory={state.assetAlertTriggers}
+          dashboard={dashboard} apply={apply} photo={state.profile?.photo} />
       </div>
       {showTicker && <MarketTicker key={dashboard.id} dashboard={dashboard} dashboards={allItems}
         onChange={changes => void apply({ type: 'set-dashboard-ticker', id: dashboard.id, folderId: dashboard.folderId, changes })} />}
@@ -259,13 +264,24 @@ function Terminal({ workspace: { state, apply: applyWorkspace, undo, warning }, 
         onStartTour={() => setAccountDialog('tour')} />}
       {appPage && <AppStudio key={appPage} page={appPage} dashboard={dashboard} apps={state.catalogApps ?? []} apply={apply} />}
       {hasPanelGrid && <DashboardGrid key={dashboard.id} dashboard={dashboard} apply={apply} undo={undo}
-        catalogAnchor={catalogAnchor} customApps={state.catalogApps} catalogPreferences={state.catalogPreferences} chartLibrary={state.chartLibrary} layout={layout} onPreference={savePreference}
+        alerts={state.assetAlerts} alertHistory={state.assetAlertTriggers} openPositions={state.openPositions} journalTrades={state.journalTrades}
+        journalRange={inJournal ? journalRange : undefined}
+        onJournalRange={inJournal ? range => { void apply({ type: 'set-journal-date-range', range }); } : undefined}
+        journalNotebook={state.journalNotebook} journalModelBooks={state.journalModelBooks}
+        journalMarket={allItems.find(item => item.id === MARKETS_DASHBOARD_ID)?.marketData} aiTerminal={state.aiTerminal}
+        catalogAnchor={catalogAnchor} customApps={state.catalogApps} catalogPreferences={state.catalogPreferences} chartLibrary={state.chartLibrary} drawingSources={allItems.flatMap(item =>
+          (item.panels ?? []).flatMap(panel => panel.kind === 'chart' && panel.chartSettings?.drawingBook ? [{
+            chartId: panel.id, dashboardId: item.id, folderId: item.folderId,
+            label: item.name + ' · Chart', book: panel.chartSettings.drawingBook,
+          }] : []))} layout={layout} onPreference={savePreference}
+        appSounds={appearance.appSounds !== false}
         themeSettings={<ThemeSettings appearance={appearance} dashboardId={dashboard.id} dashboards={allItems} apply={applyWorkspace} />}
         onCatalog={setCatalogAnchor} onToggleCatalog={toggleCatalog} onOpenAppPage={page => {
           setCatalogAnchor(null);
           void applyWorkspace({ type: 'open-settings', section: page });
         }} />}
     </main>
+    <AssetAlertNotice history={state.assetAlertTriggers} />
     {accountDialog === 'sign-out' && <AccountDialog title="Sign out of Eagle" onCancel={() => setAccountDialog(undefined)}>
       <p>Are you sure you want to sign out of Eagle Terminal?</p>
       <div className="account-actions">

@@ -6,9 +6,9 @@ import type { ApplyAction } from '../useWorkspace.ts';
 import { BulkActions, SelectItem, useMultiSelect } from '../MultiSelect.tsx';
 import { ActionMenu, MoreActionsButton, contextMenuHandlers } from '../ActionMenu.tsx';
 import {
-  MAX_COLUMN_TEMPLATES, WATCH_FLAGS, setWatchFlag, watchColumnValue, watchFormulaValue, sortWatchSymbols, DEFAULT_WATCH_COLUMNS, MAX_WATCH_COLUMN_WIDTH, MIN_WATCH_COLUMN_WIDTH, WATCH_COLUMN_IDS, WATCH_COLUMNS, moveWatchItem, isNumericWatchColumn, watchColumnField,
+  MAX_COLUMN_TEMPLATES, WATCH_FLAGS, setWatchFlag, watchColumnValue, watchValue, watchFormulaValue, sortWatchSymbols, DEFAULT_WATCH_COLUMNS, MAX_WATCH_COLUMN_WIDTH, MIN_WATCH_COLUMN_WIDTH, WATCH_COLUMN_IDS, WATCH_COLUMNS, moveWatchItem, isNumericWatchColumn, watchColumnField,
 } from './marketData.ts';
-import type { ColumnTemplate, MarketData, WatchColumn, WatchColumnId, WatchList, WatchSort, UpdateMarket } from './marketData.ts';
+import type { ColumnTemplate, CompanyGroupColumn, MarketData, WatchColumn, WatchColumnId, WatchList, WatchSort, UpdateMarket } from './marketData.ts';
 import { useWatchDrag } from './watchDrag.ts';
 import { filterMetricGroups, MetricGroup } from './MetricGroups.tsx';
 import { PickerHeader } from './PickerHeader.tsx';
@@ -23,13 +23,11 @@ import type { WatchColorRule } from './watchColumnColors.ts';
 
 type ColumnAppearance = Pick<WatchColumn, 'label' | 'coloredText' | 'coloredBackground' | 'textRules' | 'backgroundRules' | 'showBoolean' | 'formula' | 'booleanFormula' | 'formulaMode'>;
 type ColumnMenu = { mode: 'sort' | 'edit'; id: WatchColumnId; anchor: HTMLButtonElement; point?: { x: number; y: number } };
-const columnGroups: { name: string; fields: readonly (typeof WATCH_COLUMN_IDS)[number][] }[] = [
-  { name: 'Asset', fields: WATCH_COLUMN_IDS },
-];
+const columnGroups = [{ name: 'Asset', fields: WATCH_COLUMN_IDS }];
 const defaultColumnLabel = watchColumnField;
 const columnWidth = (width: number) => Math.min(MAX_WATCH_COLUMN_WIDTH, Math.max(MIN_WATCH_COLUMN_WIDTH, Math.round(width)));
 
-export function WatchlistTable({ list, data, symbols, flags, pinned, historical, selected, selectSymbol, update, rowDragEnabled, emptyMessage, apply, showCompare, onCompare, readOnly = false }: {
+export function WatchlistTable({ list, data, symbols, flags, pinned, historical, selected, selectSymbol, update, rowDragEnabled, emptyMessage, openGroup, apply, showCompare, onCompare, readOnly = false }: {
   list: WatchList | undefined;
   data: MarketData;
   symbols: string[];
@@ -45,6 +43,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   readOnly?: boolean;
   showCompare: boolean;
   onCompare: () => void;
+  openGroup?: (column: CompanyGroupColumn, label: string) => void;
 }) {
   const assets = useMultiSelect();
   const columnSelection = useMultiSelect();
@@ -62,7 +61,8 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   const [creatingTemplate, setCreatingTemplate] = useState(false);
   const [chooseColumn, setChooseColumn] = useState<HTMLButtonElement | null>(null);
   const [preview, setPreview] = useState<{ id: WatchColumnId; width: number } | null>(null);
-  const resizing = useRef<{ id: WatchColumnId; x: number; width: number } | null>(null);
+  const [resizeViewportEnd, setResizeViewportEnd] = useState(0);
+  const resizing = useRef<{ id: WatchColumnId; pointerId: number; x: number; width: number; scale: number; scrollLeft: number } | null>(null);
   const canEdit = Boolean(list) && !readOnly;
   const columns = list?.columns ?? DEFAULT_WATCH_COLUMNS;
   const widthOf = (id: WatchColumnId, saved?: number) => preview?.id === id ? preview.width : saved ?? WATCH_COLUMNS[watchColumnField(id)];
@@ -85,7 +85,8 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
     });
     assets.exit();
   }
-  const available = WATCH_COLUMN_IDS.filter(id => !columns.some(column => column.id === id));
+  const available = WATCH_COLUMN_IDS.filter(id => !columns.some(column => column.id === id) &&
+    (id === 'Ticker' || Object.keys(data.companies ?? {}).some(symbol => watchValue(id, symbol, data) !== undefined)));
   const columnSearch = normalizeSearch(columnQuery);
   const templates = (data.columnTemplates ?? []).filter(template => normalizeSearch(template.name).includes(columnSearch));
   const columnResults = filterMetricGroups(columnGroups, (id, group) =>
@@ -133,7 +134,8 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   }
 
   function changeList(change: (current: WatchList) => WatchList) {
-    if (list) void update(current => ({ ...current, lists: current.lists.map(item => item.id === list.id ? change(item) : item) }));
+    if (!list) return Promise.resolve(false);
+    return update(current => ({ ...current, lists: current.lists.map(item => item.id === list.id ? change(item) : item) }));
   }
 
   function duplicateEditedColumn(sourceId: WatchColumnId, appearance: ColumnAppearance) {
@@ -162,26 +164,40 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   }
 
   function setWidth(id: WatchColumnId, width: number) {
-    changeList(item => ({ ...item, columns: (item.columns ?? DEFAULT_WATCH_COLUMNS).map(column =>
+    return changeList(item => ({ ...item, columns: (item.columns ?? DEFAULT_WATCH_COLUMNS).map(column =>
       column.id === id ? { ...column, width } : column) }));
   }
 
   function startResize(event: PointerEvent<HTMLButtonElement>, id: WatchColumnId, width: number) {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || resizing.current) return;
     event.preventDefault();
     event.stopPropagation();
-    resizing.current = { id, x: event.clientX, width };
-    event.currentTarget.setPointerCapture(event.pointerId);
+    const handle = event.currentTarget;
+    const scale = handle.getBoundingClientRect().width / handle.offsetWidth;
+    const view = viewport.current;
+    const scrollLeft = view?.scrollLeft ?? 0;
+    setResizeViewportEnd(view && scrollLeft > 0 ? Math.ceil(scrollLeft + view.clientWidth) : 0);
+    resizing.current = {
+      id, pointerId: event.pointerId, x: event.clientX, width, scrollLeft,
+      scale: Number.isFinite(scale) && scale > 0 ? scale : 1,
+    };
+    handle.setPointerCapture(event.pointerId);
   }
 
   function handleResize(event: PointerEvent<HTMLButtonElement>, phase: 'move' | 'save' | 'cancel') {
     const start = resizing.current;
-    if (!start) return;
-    const width = columnWidth(start.width + event.clientX - start.x);
-    if (phase === 'move') { setPreview({ id: start.id, width }); return; }
+    if (!start || start.pointerId !== event.pointerId) return;
+    const scrollDelta = (viewport.current?.scrollLeft ?? start.scrollLeft) - start.scrollLeft;
+    const width = columnWidth(start.width + (event.clientX - start.x) / start.scale + scrollDelta);
+    const next = { id: start.id, width };
+    if (phase === 'move') { setPreview(next); return; }
     resizing.current = null;
-    setPreview(null);
-    if (phase === 'save' && width !== start.width) setWidth(start.id, width);
+    if (phase !== 'save' || width === start.width) {
+      setPreview(null);
+      return;
+    }
+    setPreview(next);
+    void setWidth(start.id, width).finally(() => setPreview(current => current === next ? null : current));
   }
 
   return <>
@@ -197,7 +213,14 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
       {openedAssets.map(symbol => <button key={symbol} type="button" aria-pressed={symbol === selected} onClick={() => selectSymbol(symbol)}>{symbol}</button>)}
       <button type="button" onClick={() => setOpenedAssets([])}>Close tabs</button>
     </div>}
-    <div ref={viewport} className="market-watch-table" data-watch-drag={drag.source ? true : undefined}>
+    <div ref={viewport} className="market-watch-table" data-watch-drag={drag.source ? true : undefined}
+      onScroll={event => {
+        if (resizing.current || resizeViewportEnd === 0) return;
+        const { scrollLeft, clientWidth } = event.currentTarget;
+        // Give back the trailing space as the user scrolls toward the actual columns.
+        const end = scrollLeft > 0 ? Math.ceil(scrollLeft + clientWidth) : 0;
+        if (end < resizeViewportEnd) setResizeViewportEnd(end);
+      }}>
     <table aria-label="Watchlist assets" style={{ width, minWidth: width }}>
       <colgroup>{showCompare && <col style={{ width: 24 }} />}{slots.map(column => <col key={column.id} style={{ width: column.id === 'Flag' ? 44 : widthOf(column.id, column.width) }} />)}
         <col style={{ width: 28 }} />
@@ -303,7 +326,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
               <option value="">—</option><option value="true">true</option><option value="false">false</option>
             </select>;
             const value = historical && isNumericWatchColumn(id) ? undefined : watchColumnValue(data, column, symbol);
-            const tone = typeof value === 'number' ? stockTone(value) : undefined;
+            const tone = typeof value === 'number' ? value < 0 ? 'negative' : value > 0 ? 'positive' : 'neutral' : undefined;
             const textColor = typeof value === 'number' && coloredText(column) ? cellColor(column.textRules, value) : undefined;
             const background = typeof value === 'number' && coloredBackground(column) ? cellColor(column.backgroundRules, value, true) : undefined;
             return id === 'Ticker' ? <th key={id} scope="row" data-column={id} data-divider={column.divider}>
@@ -312,7 +335,9 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
             </th> : <td key={id} data-column={id} data-divider={column.divider} data-tone={tone}
               data-colored-background={background ? true : undefined}
               style={background ? { '--background-rule-color': background } as CSSProperties : undefined}>
-              <StockValue value={value} color={textColor} />
+              {openGroup && (id === 'Sector' || id === 'Theme') && typeof value === 'string' && value.trim()
+                ? <button className="market-group-link" type="button" onClick={event => { event.stopPropagation(); openGroup(id, value); }}>{value}</button>
+                : <StockValue value={value} color={textColor} />}
               {booleanField}
             </td>;
           })}
@@ -325,6 +350,8 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
         </tr>;
       })}</tbody>
     </table>
+    {/* Keep the scroll origin fixed even if the table shrinks at the right edge. */}
+    {resizeViewportEnd > width && <div aria-hidden="true" style={{ width: resizeViewportEnd, height: 0 }} />}
     {assetMenu && <AssetContextMenu key={assetMenu.id} request={assetMenu} data={data} list={list} editableSource={rowDragEnabled}
       apply={apply} update={update} selectSymbol={selectSymbol} onClose={() => setAssetMenu(undefined)} onSelect={() => {
         assets.start(assetMenu.symbol); setAssetMenu(undefined);
@@ -420,7 +447,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
       </MetricGroup>)}
     </ActionMenu>}
     </div>
-    <WatchlistScrollbar viewport={viewport} contentWidth={width} />
+    <WatchlistScrollbar viewport={viewport} contentWidth={Math.max(width, resizeViewportEnd)} />
   </>;
 }
 
@@ -465,15 +492,15 @@ function ColumnEditor({ column, onSave, onClose }: { column: WatchColumn; onSave
       {background && <ColorRules label="Background" rules={backgroundRules} change={setBackgroundRules} />}
     </>}
     <label>Edit with <select aria-label="Formula method" value={formulaMode}
-      onChange={event => setFormulaMode(event.target.value === 'code' ? 'code' : 'calculation')}>
-      <option value="calculation">Calculation</option><option value="code">Code</option>
-    </select></label>
-    {formulaMode === 'code' ? <textarea aria-label="Column formula" rows={2} value={formula} maxLength={240}
-      placeholder="Enter code" onChange={event => setFormula(event.target.value)} />
-      : <input aria-label="Column formula" value={formula} maxLength={240} placeholder="Enter a calculation"
-        onChange={event => setFormula(event.target.value)} />}
+        onChange={event => setFormulaMode(event.target.value === 'code' ? 'code' : 'calculation')}>
+        <option value="calculation">Calculation</option><option value="code">Code</option>
+      </select></label>
+      {formulaMode === 'code' ? <textarea aria-label="Column formula" rows={2} value={formula} maxLength={240}
+        placeholder="return PRICE / MA200;" onChange={event => setFormula(event.target.value)} />
+        : <input aria-label="Column formula" value={formula} maxLength={240} placeholder="PRICE / MA200"
+          onChange={event => setFormula(event.target.value)} />}
     <label className="market-column-option"><input type="checkbox" checked={showBoolean} onChange={event => setShowBoolean(event.target.checked)} />Add true/false</label>
-    {showBoolean && <label>True/false condition<input aria-label="True/false condition" value={booleanFormula} maxLength={240} placeholder="Enter a condition"
+    {showBoolean && <label>True/false condition<input aria-label="True/false condition" value={booleanFormula} maxLength={240} placeholder="ADR > 5"
       onChange={event => setBooleanFormula(event.target.value)} /></label>}
     {invalid && <small role="alert">Invalid formula.</small>}
     <div className="market-popup-editor-actions"><button type="submit" disabled={invalid || invalidRules}>Save</button><button type="button" onClick={onClose}>Cancel</button></div>
@@ -514,10 +541,6 @@ function cellColor(rules: WatchColorRule[] | undefined, value: number, backgroun
 const coloredText = (column: WatchColumn) => column.coloredText ?? false;
 const coloredBackground = (column: WatchColumn) => column.coloredBackground ?? false;
 const number = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2, minimumFractionDigits: 2 });
-
-function stockTone(value: number) {
-  return value < 0 ? 'negative' : value > 0 ? 'positive' : 'neutral';
-}
 
 function StockValue({ value, color }: { value?: string | number; color?: string }) {
   if (typeof value !== 'number') return value ?? '—';

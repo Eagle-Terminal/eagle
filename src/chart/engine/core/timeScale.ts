@@ -24,12 +24,15 @@ export interface IndexRange {
   to: number
 }
 
+export type FixedViewport = IndexRange | { spacing: number }
+
 export class TimeScale {
   readonly options: TimeScaleOptions
   width = 0
   count = 0
   spacing: number
   rightOffset: number
+  private fixed: FixedViewport | null = null
 
   constructor(options: Partial<TimeScaleOptions> = {}) {
     this.options = { ...TIME_SCALE_DEFAULTS, ...options }
@@ -43,7 +46,7 @@ export class TimeScale {
 
   setWidth(width: number): void {
     this.width = Math.max(0, width)
-    this.clamp()
+    if (!this.applyFixedViewport()) this.clamp()
   }
 
   /**
@@ -74,8 +77,22 @@ export class TimeScale {
     return Math.round(this.xToIndex(x))
   }
 
+  setFixedViewport(view: FixedViewport | null): void {
+    this.fixed = view
+    if (!this.applyFixedViewport()) this.clamp()
+  }
+
+  private applyFixedViewport(): boolean {
+    const view = this.fixed
+    if (!view || !this.width) return false
+    this.spacing = 'spacing' in view ? view.spacing : this.width / (view.to - view.from + 1)
+    this.rightOffset = 'spacing' in view ? 0 : view.to - this.last
+    return true
+  }
+
   /** Índices com alguma parte na tela (inclui as barras vazias à direita). */
   visibleRange(): IndexRange {
+    if (this.fixed && 'from' in this.fixed) return this.fixed
     return { from: Math.floor(this.xToIndex(0) + 0.5), to: Math.ceil(this.xToIndex(this.width) - 0.5) }
   }
 
