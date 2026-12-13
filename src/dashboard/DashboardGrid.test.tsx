@@ -1784,6 +1784,7 @@ describe('painéis de Markets', () => {
     assert.doesNotMatch(metrics.querySelector('.market-metrics')!.textContent!, /Composite Rating/);
     await click(options);
     await click(keylessButton('Select', customize.querySelector('[role="menu"][aria-label="Metrics selection options"]')!));
+    await enterValue(byLabel('Search metrics', customize), 'Rating');
     await click(keylessButton('RS Rating', customize));
     await click(keylessButton('EPS Rating', customize));
     await click(keylessButton('Hide', byLabel('Selection actions', customize)));
@@ -2022,6 +2023,8 @@ describe('painéis de Markets', () => {
     assert.equal(byLabel('Unpin Deep research', profiles).getAttribute('aria-pressed'), 'true');
     assert.equal(profiles.querySelector('[role="menuitemradio"]')?.textContent, 'Deep research');
     assert.ok(keylessButton('Deep research', byLabel('Favorite Metrics templates', customize)));
+    await click(byLabel('Proprietary Ratings', customize).querySelector('button')!);
+    await click(byLabel('IBD Ratings', customize).querySelector('button')!);
     await click(keylessButton('Composite Rating', customize));
     assert.deepEqual([...metrics.querySelectorAll('.market-metrics dt')].map(item => item.textContent), ['Composite Rating']);
     await click(keylessButton('Results table', customize));
@@ -2503,12 +2506,12 @@ describe('painéis de Markets', () => {
     await key(searchMetrics, 'Escape');
     await click(byLabel('Customize', fundamentals));
     const groups = byLabel('Customize Metrics', fundamentals);
-    const growth = byLabel('Growth and profitability', groups).querySelector('button')!;
-    assert.equal(growth.getAttribute('aria-expanded'), 'true');
+    const growth = byLabel('Earnings', groups).querySelector('button')!;
+    assert.equal(growth.getAttribute('aria-expanded'), 'false');
     await click(growth);
     await key(byLabel('Search metrics', groups), 'Escape');
     await click(byLabel('Customize', fundamentals));
-    assert.equal(byLabel('Growth and profitability', fundamentals).querySelector('button')?.getAttribute('aria-expanded'), 'false');
+    assert.equal(byLabel('Earnings', fundamentals).querySelector('button')?.getAttribute('aria-expanded'), 'true');
     const results = byLabel('Customize Metrics', fundamentals).querySelector('[role="group"][aria-label="Results"]')!;
     assert.equal(results.querySelector('button')?.getAttribute('aria-expanded'), 'true');
     assert.equal([...results.querySelectorAll('button')].some(button => button.textContent === 'Annual'), false);
