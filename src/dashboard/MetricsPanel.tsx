@@ -1,7 +1,7 @@
 import { useWatchDrag } from './watchDrag.ts';
 import { MetricsSplit } from './MetricsSplit.tsx';
 import { MetricSeparator } from './MetricSeparator.tsx';
-import { Fragment, lazy, Suspense, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { findSeparatorPlacement } from './metricSeparatorPlacement.ts';
 import type { SeparatorPlacement } from './metricSeparatorPlacement.ts';
@@ -20,6 +20,9 @@ import { activeMetricResultTables, activeMetricsTemplate, changeMetricsPreferenc
 import type { CompanyProfileTab, MetricResultTable, MetricsCompanyProfile, MetricsPanelItem, MetricsPanelPlacement, MetricsPreferences, MetricsSplitSide, MetricDividerStyle } from './metricsProfilePreferences.ts';
 import { PickerHeader } from './PickerHeader.tsx';
 import { normalizeSearch } from './SearchField.tsx';
+import { MetricCatalogPicker } from '../metrics/MetricCatalogPicker.tsx';
+import { metricIdFromFormula } from '../metrics/formulaKey.ts';
+import { useMetricSnapshots } from '../metrics/useMetrics.ts';
 
 const resultTableNames = { 'Quarterly results': 'Quarter', 'Annual results': 'Annual' } as const;
 const instanceLabel = (id: string) => id.startsWith('metric:') ? id.slice(7, id.lastIndexOf(':')) : id;
@@ -43,16 +46,15 @@ const allMetricLabels = metrics.flat();
 const metricGroups = METRIC_GROUPS.map((name, index) => ({ name, fields: groupFields[index] }));
 const number = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const growth = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1, signDisplay: 'exceptZero' });
+const catalogNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 });
 
 function GrowthCell({ change }: { change?: number }) {
   const trend = change === undefined || change === 0 ? undefined : change > 0 ? 'up' : 'down';
   return <td data-trend={trend}>{change === undefined ? '—' : growth.format(change / 100)}</td>;
 }
 
-const MetricBrowser = lazy(() => import('../metrics/MetricBrowser.tsx').then(module => ({ default: module.MetricBrowser })));
-
 export function MetricsPanel({ symbol, data, update }: { symbol: string | null; data: MarketData; update: UpdateMarket }) {
-  const [catalogOpen, setCatalogOpen] = useState(false);
+  const [catalog, setCatalog] = useState<typeof import('../metrics/catalog.ts')>();
   const [manualTemplate, setManualTemplate] = useState<{ symbol: string | null; id?: string }>();
   const selected = manualTemplate?.symbol === symbol && (manualTemplate.id === undefined || data.metricsProfiles?.some(item => item.id === manualTemplate.id))
     ? manualTemplate.id : activeMetricsTemplate(data, symbol);
@@ -102,11 +104,34 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
   const search = normalizeSearch(query);
   const [resultsOpen, setResultsOpen] = useState(false);
   const [metricMenu, setMetricMenu] = useState<(MenuAnchor<HTMLDivElement> & { id: string })>();
-  const metricValues = symbol ? data.fundamentals?.[symbol] : undefined;
   const comparisons = symbol ? comparedSymbols(symbol, data) : [];
   const results = symbol ? data.financialResults?.[symbol] : undefined;
   const layout = savedLayout({ metricLayout });
   const visibleLayout = layout.map(column => column.filter(id => !hiddenFundamentals.includes(instanceLabel(id))));
+  const comparisonLabels = [...new Set(visibleLayout.flat().filter(id => !id.startsWith('separator:')).map(instanceLabel))];
+  const hasCatalogMetrics = comparisonLabels.some(metricIdFromFormula);
+  const needsCatalog = Boolean(customize) || hasCatalogMetrics;
+  useEffect(() => {
+    if (needsCatalog && !catalog) void import('../metrics/catalog.ts').then(setCatalog);
+  }, [needsCatalog, catalog]);
+  const catalogMatches = useMemo(() => catalog?.metricCatalog.filter(metric => [
+    metric.name, metric.marketSurgeName, metric.family, metric.category, metric.domain, metric.formulaKey,
+  ].some(value => normalizeSearch(value).includes(search))) ?? [], [catalog, search]);
+  const catalogSnapshots = useMetricSnapshots(symbol && hasCatalogMetrics ? [...new Set([symbol, ...comparisons])] : [], true);
+
+  function displayMetricName(label: string) {
+    return catalog?.metricById.get(metricIdFromFormula(label) ?? '')?.name ?? label;
+  }
+
+  function displayMetricValue(ticker: string | null, label: string) {
+    if (!ticker) return '-';
+    const catalogId = metricIdFromFormula(label);
+    if (!catalogId) return data.fundamentals?.[ticker]?.[label] ?? '-';
+    const value = catalogSnapshots[ticker]?.values[catalogId];
+    if (typeof value === 'number') return catalogNumber.format(value);
+    if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+    return value ?? '-';
+  }
   const draggingMetric = drag.source?.kind === 'column';
   const canAddColumn = draggingMetric && layout.length < METRIC_COLUMN_LIMIT;
   const displayedColumns = canAddColumn ? [...visibleLayout, []] : visibleLayout;
@@ -128,6 +153,7 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
       const tables = new Set(activeMetricResultTables(current));
       const hidden = new Set(current.hiddenFundamentals);
       const placed = new Set(next.flat().map(instanceLabel));
+      const removed = new Set<string>();
       for (const label of labels) {
         if (isMetricResultTable(label)) {
           if (show) tables.add(label);
@@ -135,11 +161,16 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
         } else if (show) {
           const wasHidden = hidden.delete(label);
           if (!placed.has(label) || repeat && !wasHidden) addMetric(next, `metric:${label}:${crypto.randomUUID()}`);
+        } else if (metricIdFromFormula(label)) {
+          removed.add(label);
         } else {
           hidden.add(label);
         }
       }
-      return { metricLayout: next, hiddenFundamentals: [...hidden], metricsResultTables: [...tables] };
+      return {
+        metricLayout: removed.size ? compactLayout(next.map(column => column.filter(id => !removed.has(instanceLabel(id))))) : next,
+        hiddenFundamentals: [...hidden], metricsResultTables: [...tables],
+      };
     });
   }
 
@@ -307,6 +338,7 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
                 {column.map(id => {
                   const divider = id.startsWith('separator:');
                   const label = instanceLabel(id);
+                  const name = displayMetricName(label);
                   const vertical = divider && metricDividerStyles?.[id]?.orientation === 'vertical';
                   return <div key={id} className={divider ? 'metric-divider-row' : undefined}
                     data-vertical-separator={vertical || undefined}
@@ -316,7 +348,7 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
                     {...drag.drop(id, source => source.kind === 'column' && source.id !== id,
                       (source, position) => moveMetric(source.id, side, id, position === 'after'))}>
                     {divider ? renderSeparator(id, side, side === layout.length - 1)
-                      : <><dt title={label}>{label}</dt><dd>{metricValues?.[label] ?? '—'}</dd></>}
+                      : <><dt title={name}>{name}</dt><dd>{displayMetricValue(symbol, label)}</dd></>}
                   </div>;
                 })}
                 {draggingMetric && !column.length && <span className="metric-drop-target">Drop metric here</span>}
@@ -349,8 +381,6 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
       data-orientation={separatorTarget.orientation} style={{ left: separatorTarget.x, top: separatorTarget.y,
         '--placement-length': separatorTarget.length + 'px' } as CSSProperties} />, panel.current.ownerDocument.body)}
     <div className="fundamentals-tools">
-      <button type="button" className="market-compact-button" aria-expanded={catalogOpen}
-        onClick={() => setCatalogOpen(open => !open)}>Metric catalog</button>
       <button type="button" className="market-compact-button market-plus" aria-label="Customize" title="Customize"
         aria-haspopup="menu" aria-expanded={Boolean(customize)}
         onClick={event => {
@@ -365,9 +395,6 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
         }}>+</button>
       {symbol && profileWidget.visible && <CompanyProfile key={symbol} symbol={symbol} company={company} tabs={profileTabs} />}
     </div>
-    {catalogOpen && <Suspense fallback={<p>Loading metric catalog…</p>}>
-      <MetricBrowser symbol={symbol} onClose={() => setCatalogOpen(false)} />
-    </Suspense>}
     {customize && <ActionMenu anchor={customize.anchor} maxHeight={customize.maxHeight} label="Customize Metrics" onClose={() => setCustomize(null)}
       pinnedHeader={<PickerHeader searchLabel="Search metrics" query={query} onSearch={setQuery}
         optionsLabel="Metrics selection options" options={options} openOptions={anchor => {
@@ -422,7 +449,11 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
       }))} />}
       {!search && !selection.active && <MetricsProfiles data={data} update={update} metricLabels={allMetricLabels} selected={selected} symbol={symbol}
         onChoose={chooseTemplate} editor={templateEditor} closeEditor={() => setTemplateEditor(undefined)} onClassChange={() => setManualTemplate(undefined)} />}
-      {!shownGroups.length && <p className="empty-list">No metrics found.</p>}
+      {catalog && <MetricCatalogPicker symbol={symbol} matches={catalogMatches} total={catalog.metricCatalog.length}
+        search={search} clearSearch={() => setQuery('')} selected={selection.active ? selection.ids : undefined}
+        onChoose={label => selection.active ? selection.toggle(label) : updateVisibility([label], true, true)} />}
+      {!catalog && <p className="empty-list" role="status">Loading Lab &amp; MarketSurge metrics…</p>}
+      {catalog && !catalogMatches.length && !shownGroups.length && <p className="empty-list">No metrics found.</p>}
       {shownGroups.map(({ name, fields }) => {
         const expanded = Boolean(search) || !closedMetricGroups.includes(name);
         return <MetricGroup key={name} name={name} expanded={expanded} toggle={() => {
@@ -455,9 +486,9 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
     {comparisons.length > 1 && <div className="market-metrics-scroll">
       <table className="metrics-comparison" aria-label="Metrics comparison">
         <thead><tr><th scope="col">Metric</th>{comparisons.map(ticker => <th scope="col" key={ticker}>{ticker}</th>)}</tr></thead>
-        <tbody>{[...new Set(visibleLayout.flat().filter(id => !id.startsWith('separator:')).map(instanceLabel))].map(label =>
-          <tr key={label}><th scope="row">{label}</th>{comparisons.map(ticker =>
-            <td key={ticker}>{data.fundamentals?.[ticker]?.[label] ?? '—'}</td>)}</tr>)}</tbody>
+        <tbody>{comparisonLabels.map(label =>
+          <tr key={label}><th scope="row">{displayMetricName(label)}</th>{comparisons.map(ticker =>
+            <td key={ticker}>{displayMetricValue(ticker, label)}</td>)}</tr>)}</tbody>
       </table>
     </div>}
     {metricMenu && <ActionMenu {...metricMenu} label="Metric actions" onClose={() => setMetricMenu(undefined)}>

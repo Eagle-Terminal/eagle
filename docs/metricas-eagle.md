@@ -1,6 +1,6 @@
 # Catálogo de métricas do Eagle
 
-A branch parte do commit `d0f675a`. O catálogo reúne 1.004 IDs canônicos, com os IDs e nomes do Lab e do MarketSurge. A watchlist e o screener aceitam as mesmas chaves que o painel **Metrics → Metric catalog**. Por exemplo, `LAB_3` é o último fechamento disponível e `MS_037` é o EPS acumulado em quatro trimestres.
+A branch parte do commit `d0f675a`. O catálogo reúne 1.004 IDs canônicos, com os IDs e nomes do Lab e do MarketSurge. Abra **Metrics → + → Lab & MarketSurge** para procurar e adicionar campos ao painel ou ao template ativo. A watchlist e o screener aceitam as mesmas chaves. Por exemplo, `LAB_3` é o último fechamento disponível e `MS_037` é o EPS acumulado em quatro trimestres.
 
 ## Camadas
 
