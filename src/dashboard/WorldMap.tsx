@@ -1,3 +1,4 @@
+import { MARKET_NEGATIVE, MARKET_POSITIVE } from '../appearance.ts';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   WORLD_BAND, WORLD_RANGES, defaultWorldMap, marketCountryOf, worldSpread, worldTone,
@@ -40,7 +41,7 @@ export function WorldMapControls({ settings = defaultWorldMap, onSettings }: {
 type Rgb = [number, number, number];
 type Palette = {
   ocean: Rgb; oceanEdge: Rgb; land: Rgb; quiet: Rgb; border: Rgb; grid: Rgb; glow: Rgb;
-  up: Rgb; upDim: Rgb; down: Rgb; downDim: Rgb; gold: Rgb; star: Rgb;
+  up: Rgb; down: Rgb; gold: Rgb; star: Rgb;
 };
 
 function parse(value: string, fallback: Rgb): Rgb {
@@ -60,18 +61,17 @@ function parse(value: string, fallback: Rgb): Rgb {
 function readPalette(element: HTMLElement): Palette {
   const style = getComputedStyle(element);
   const pick = (name: string, fallback: Rgb) => parse(style.getPropertyValue(name), fallback);
+  const land = pick('--map-land', [91, 96, 102]);
   return {
     ocean: pick('--map-ocean', [14, 43, 62]),
     oceanEdge: pick('--map-ocean-edge', [4, 13, 21]),
-    land: pick('--map-land', [91, 96, 102]),
+    land,
     quiet: pick('--map-quiet', [52, 56, 61]),
     border: pick('--map-border', [11, 13, 15]),
     grid: pick('--map-grid', [95, 144, 180]),
     glow: pick('--map-glow', [78, 168, 224]),
-    up: pick('--map-up', [58, 214, 126]),
-    upDim: pick('--map-up-dim', [15, 63, 40]),
-    down: pick('--map-down', [242, 96, 109]),
-    downDim: pick('--map-down-dim', [75, 22, 29]),
+    up: parse(MARKET_POSITIVE, land),
+    down: parse(MARKET_NEGATIVE, land),
     gold: pick('--gold', [224, 182, 105]),
     star: pick('--map-star', [196, 214, 230]),
   };
@@ -90,8 +90,9 @@ const blend = (from: Rgb, to: Rgb, part: number): Rgb =>
 function tint(palette: Palette, tone: number): Rgb {
   const strength = Math.abs(tone);
   if (!strength) return palette.land;
-  const base = blend(palette.land, tone > 0 ? palette.upDim : palette.downDim, Math.min(1, strength * 4));
-  return blend(base, tone > 0 ? palette.up : palette.down, strength);
+  const color = tone > 0 ? palette.up : palette.down;
+  const base = blend(palette.land, color, Math.min(1, strength * 4) * .35);
+  return blend(base, color, strength);
 }
 
 type Hit = { id: number; path: Path2D };

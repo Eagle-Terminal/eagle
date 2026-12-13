@@ -1,3 +1,4 @@
+import { MARKET_NEGATIVE, MARKET_POSITIVE } from '../appearance.ts';
 export const MA_TYPES = ['SMA', 'EMA', 'WMA'] as const;
 export const MA_SOURCES = ['Close', 'Open', 'High', 'Low', 'HL2', 'HLC3', 'OHLC4'] as const;
 export const RS_BENCHMARKS = ['SPY', 'QQQ', 'IWM', 'DIA'] as const;
@@ -45,7 +46,7 @@ export function defaultRs(): RsSettings {
   return {
     benchmark: 'SPY', months: 12, averages: [line(21, 'EMA', '#f59e0b'), line(50, 'SMA', '#8b5cf6', false)],
     newHigh: true, newHighBeforePrice: true, crossovers: true,
-    down: '#ef4444', newHighColor: '#22c55e', newHighBeforePriceColor: '#ec4899',
+    down: MARKET_NEGATIVE, newHighColor: MARKET_POSITIVE, newHighBeforePriceColor: '#ec4899',
   };
 }
 

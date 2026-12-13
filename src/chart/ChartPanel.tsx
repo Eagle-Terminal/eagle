@@ -1,3 +1,4 @@
+import { MARKET_NEGATIVE, MARKET_POSITIVE } from '../appearance.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { DrawingDialog } from './DrawingDialog.tsx';
@@ -357,8 +358,8 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Retu
     const columns = current.volumePane.series[0] ?? current.volumePane.addSeries('columns', { maxColumnWidth: 5 });
     const inputs = volume.study;
     const values = bars.map(bar => bar.volume);
-    const up = inputs?.customColors ? String(inputs.up ?? '#22c55e') : appearance.up;
-    const down = inputs?.customColors ? String(inputs.down ?? '#ef4444') : appearance.down;
+    const up = inputs?.customColors ? String(inputs.up ?? MARKET_POSITIVE) : appearance.up;
+    const down = inputs?.customColors ? String(inputs.down ?? MARKET_NEGATIVE) : appearance.down;
     columns.applyOptions(studyLineOptions(volume));
     columns.setData(bars.map((bar, i) => ({
       value: bar.volume,

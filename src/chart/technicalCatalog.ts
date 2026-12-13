@@ -1,3 +1,4 @@
+import { MARKET_NEGATIVE, MARKET_POSITIVE } from '../appearance.ts';
 import { CANDLE_PATTERNS, CANDLE_PATTERN_DEFAULTS } from './calc/candlePatterns.ts';
 import { MA_SOURCES, RS_BENCHMARKS } from './studySettings.ts';
 import { pivotMethods, pivotPeriods } from './calc/referenceStudies.ts';
@@ -21,7 +22,7 @@ export const averageSourceField = select('source', 'Price source', 'Close', MA_S
 const volumeFields = [
   flag('averageOn', 'Volume average'), number('average', 'MA Length', 20),
   color('averageColor', 'Average color', '#2563eb'), flag('previousClose', 'Color by previous close'),
-  flag('customColors', 'Use custom up/down colors', false), color('up', 'Up volume', '#22c55e'), color('down', 'Down volume', '#ef4444'),
+  flag('customColors', 'Use custom up/down colors', false), color('up', 'Up volume', MARKET_POSITIVE), color('down', 'Down volume', MARKET_NEGATIVE),
 ];
 const auxiliaryFields: Record<string, StudyField[]> = { sma: [averageSourceField], ema: [averageSourceField], volume: volumeFields };
 const source = averageSourceField;
@@ -31,7 +32,7 @@ export const guppyGroups = [
   { key: 'short', label: 'Short', periods: [3, 5, 8, 10, 12, 15] },
   { key: 'long', label: 'Long', periods: [30, 35, 40, 45, 50, 60] },
 ];
-const blue = '#7aa8f8', gold = '#e0b669', green = '#86edaa', red = '#ff989c', gray = '#888888';
+const blue = '#7aa8f8', gold = '#e0b669', green = MARKET_POSITIVE, red = MARKET_NEGATIVE, gray = '#888888';
 const profileFields = [
   number('rows', 'Price Rows', 24, 2, 80), number('area', 'Value Area %', 70, 1, 100),
   number('width', 'Profile width (%)', 32, 5, 100), select('placement', 'Placement', 'Right', ['Right', 'Left']),

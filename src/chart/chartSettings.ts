@@ -1,8 +1,9 @@
+import { MARKET_NEGATIVE, MARKET_POSITIVE } from '../appearance.ts';
 import { validIndicatorVisibility, visibleInRange } from './indicatorVisibility.ts';
 import type { IndicatorVisibility } from './indicatorVisibility.ts';
 import { validDrawingBook, validDrawingLibrary, validDrawingTemplates } from './drawingStorage.ts';
 import type { DrawingBook, DrawingLibrary, DrawingTemplates } from './drawingStorage.ts';
-import { APPLY_TOP_KEYS, applySectionKeys, validAdvancedAppearance, validDataBox } from './chartAppearance.ts';
+import { APPLY_TOP_KEYS, CHART_APPEARANCE_GROUPS, applySectionKeys, validAdvancedAppearance, validDataBox } from './chartAppearance.ts';
 import { validChartDataBar } from './chartDataBar.ts';
 import type { ChartDataBar } from './chartDataBar.ts';
 import type { AdvancedAppearance, ApplySection, DataBoxSettings } from './chartAppearance.ts';
@@ -83,14 +84,32 @@ export type ChartLibrary = { favorites: string[]; templates: ChartTemplate[]; fa
 const CHART_ACTION_KEYS = ['action:search', 'action:add'] as const;
 
 export const DEFAULT_APPEARANCE: Appearance = {
-  background: '#080808', up: '#86edaa', down: '#ff989c', grid: true, crosshair: true, scale: 'linear',
+  background: '#080808', up: MARKET_POSITIVE, down: MARKET_NEGATIVE, grid: true, crosshair: true, scale: 'linear',
   showLegend: true, showOhlc: true, showVolume: true,
 };
+
+export function restoreChartMarketColors<T extends TemplateSettings>(settings: T): T {
+  const legacyPositive = '#86edaa';
+  const legacyNegative = '#ff989c';
+  const { appearance } = settings;
+  const up = appearance.up.toLowerCase() === legacyPositive ? MARKET_POSITIVE : appearance.up;
+  const down = appearance.down.toLowerCase() === legacyNegative ? MARKET_NEGATIVE : appearance.down;
+  let advanced = appearance.advanced;
+  if (advanced) for (const { fields } of CHART_APPEARANCE_GROUPS) for (const field of fields) {
+    if (field.type !== 'color' || (field.initial !== MARKET_POSITIVE && field.initial !== MARKET_NEGATIVE)) continue;
+    const saved = advanced[field.key];
+    if (typeof saved === 'string' && saved.toLowerCase() === (field.initial === MARKET_POSITIVE ? legacyPositive : legacyNegative)) {
+      advanced = { ...advanced, [field.key]: field.initial };
+    }
+  }
+  return up === appearance.up && down === appearance.down && advanced === appearance.advanced ? settings :
+    { ...settings, appearance: { ...appearance, up, down, advanced } };
+}
 
 export function newIndicator(kind: IndicatorKind, id: string = crypto.randomUUID()): Indicator {
   return {
     id, kind, period: kind === 'sma' || kind === 'ema' ? 20 : 21,
-    color: kind === 'sma' ? '#e0b669' : kind === 'ema' ? '#7aa8f8' : kind === 'rsline' ? '#22c55e' : kind === 'volume' ? '#858585' : '#7aa8f8',
+    color: kind === 'sma' ? '#e0b669' : kind === 'ema' ? '#7aa8f8' : kind === 'rsline' ? MARKET_POSITIVE : kind === 'volume' ? '#858585' : '#7aa8f8',
     width: 1, behindPrice: true, colorByBar: true,
     ...(kind === 'kma' ? { kma: defaultKma() } : kind === 'rsline' ? { rs: defaultRs() } : {}),
   };

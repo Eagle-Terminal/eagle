@@ -1,3 +1,4 @@
+import { MARKET_POSITIVE } from '../appearance.ts';
 import { useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent } from 'react';
 import { AssetContextMenu } from './AssetContextMenu.tsx';
@@ -535,7 +536,7 @@ function ColorRules({ label, rules, change }: {
     </div>)}
     {rules.length > 1 && <small>First matching rule wins.</small>}
     <button type="button" disabled={rules.length >= WATCH_COLOR_RULE_LIMIT}
-      onClick={() => change([...rules, { condition: 'gte', threshold: 0, color: label === 'Number' ? '#3acc83' : '#244d42' }])}>
+      onClick={() => change([...rules, { condition: 'gte', threshold: 0, color: label === 'Number' ? MARKET_POSITIVE : '#244d42' }])}>
       Add {label.toLowerCase()} rule
     </button>
   </div>;

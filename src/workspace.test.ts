@@ -1,3 +1,4 @@
+import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY } from './chart/chartSettings.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { allDashboards, BRAND_DIVIDER, HOME_DASHBOARD_ID, MARKETS_DASHBOARD_ID, dashboardIsPinned, dashboardTabQualifiers, initialWorkspace, keepWorkspaceView, parseWorkspace, topbarDividerGaps, visibleDashboards, workspaceReducer as reduce } from './workspace.ts';
@@ -605,4 +606,21 @@ test('enforces preview roles per dashboard and excludes users from copies', () =
   assert.deepEqual(dashboards.find(dashboard => dashboard.id === 'd1')?.users?.map(user => user.status), ['admin', 'pending']);
   assert.equal(dashboards.find(dashboard => dashboard.id === 'd2')?.users, undefined);
   assert.equal(dashboards.find(dashboard => dashboard.id === 'd4')?.users, undefined);
+});
+
+test('updates saved chart defaults and preserves explicitly different colors', () => {
+  const appearance = { ...DEFAULT_CHART.appearance, up: '#86EDAA', down: '#123456',
+    advanced: { borderDown: '#ff989c', wickUp: '#abcdef', priceStrokeColor: '#86edaa' } };
+  const state = screener();
+  state.folders.find(folder => folder.id === 'screener')!.dashboards[0].panels = [{
+    id: 'chart', kind: 'chart', x: 0, y: 0, w: 12, h: 12, chartSettings: { ...DEFAULT_CHART, appearance },
+  }];
+  state.chartLibrary = { ...DEFAULT_CHART_LIBRARY, templates: [{
+    id: 'legacy', name: 'Legacy', settings: { ...DEFAULT_CHART, appearance },
+  }] };
+  const restored = parseWorkspace(JSON.stringify(state))!;
+  const dashboard = allDashboards(restored).find(item => item.id === 'd1');
+  const expected = { ...appearance, up: '#43a047', advanced: { borderDown: '#c62828', wickUp: '#abcdef', priceStrokeColor: '#43a047' } };
+  assert.deepEqual(dashboard?.panels?.[0].chartSettings?.appearance, expected);
+  assert.deepEqual(restored.chartLibrary?.templates[0].settings.appearance, expected);
 });

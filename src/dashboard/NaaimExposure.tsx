@@ -1,3 +1,4 @@
+import { MARKET_NEGATIVE, MARKET_POSITIVE } from '../appearance.ts';
 import { useEffect, useMemo, useState } from 'react';
 import { ChartView } from '../chart/engine/react/ChartView.tsx';
 import type { Chart } from '../chart/engine/index.ts';
@@ -64,7 +65,7 @@ function ExposureChart({ reports, context, prices, point, onPoint }: {
       exposure.applyOptions({ color: gold, topColor: top, bottomColor: 'transparent' });
       exposure.setMarkers(context.flatMap(({ extreme }, index) => extreme ? [{
         index, position: 'value', shape: 'circle', size: 4, color: extreme === 'low' ?
-          color('--market-positive', '#86edaa') : color('--market-negative', '#ff989c'),
+          color('--market-positive', MARKET_POSITIVE) : color('--market-negative', MARKET_NEGATIVE),
       }] : []));
       pane.setPriceLines([{ price: 100, color: text, style: 'dashed', autoscale: true }]);
       comparisons.forEach(({ symbol, series }) => series.applyOptions({

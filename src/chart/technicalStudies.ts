@@ -1,3 +1,4 @@
+import { MARKET_NEGATIVE, MARKET_POSITIVE } from '../appearance.ts';
 import { isIntraday, timeframeCount } from './timeframes.ts';
 import { adrPercent, bollinger, macd, marketCycle, marketTrend, rsi, sourcePrice, stochastic, vwap, yearHighLow } from './calc/indicators.ts';
 import { atr, atrMultiple } from './calc/atr.ts';
@@ -453,7 +454,7 @@ export function calculateTechnical(indicator: Indicator, bars: Bar[], timeframe:
       if (!on('table') || timeframe !== '1D') break;
       const result = trendTemplate(daily, { rsRating: null });
       const rows = result.criteria.map(item => [{ text: item.label, color: '#b8b8b8' },
-        { text: item.pass == null ? '—' : item.pass ? 'Yes' : 'No', color: item.pass ? '#86edaa' : item.pass === false ? '#ff989c' : '#b8b8b8' }]);
+        { text: item.pass == null ? '—' : item.pass ? 'Yes' : 'No', color: item.pass ? MARKET_POSITIVE : item.pass === false ? MARKET_NEGATIVE : '#b8b8b8' }]);
       out.tables.push({ corner: c('position') as Table['corner'], rows, borderColor: '#555555', fontSize: 10, padding: 4 });
       break;
     }

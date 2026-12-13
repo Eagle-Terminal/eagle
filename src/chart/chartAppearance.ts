@@ -1,3 +1,4 @@
+import { MARKET_NEGATIVE, MARKET_POSITIVE } from '../appearance.ts';
 import type { StudyField } from './technicalCatalog.ts';
 
 const color = (key: string, label: string, initial: string) => ({ key, label, initial, type: 'color' as const });
@@ -43,44 +44,44 @@ export const watermarkPlacements = {
 export const CHART_APPEARANCE_GROUPS = [
   { title: 'Candle styling', tab: 'Chart', apply: 'styling', types: ['candlestick', 'hollowCandles', 'heikinAshi'], fields: [
     flag('previousClose', 'Color bars based on previous close', false), flag('body', 'Body', true), flag('border', 'Borders', true), flag('wick', 'Wick', true),
-    color('borderUp', 'Up border', '#86edaa'), color('borderDown', 'Down border', '#ff989c'),
-    color('wickUp', 'Up wick', '#86edaa'), color('wickDown', 'Down wick', '#ff989c'),
+    color('borderUp', 'Up border', MARKET_POSITIVE), color('borderDown', 'Down border', MARKET_NEGATIVE),
+    color('wickUp', 'Up wick', MARKET_POSITIVE), color('wickDown', 'Down wick', MARKET_NEGATIVE),
   ]},
   { title: 'Bar styling', tab: 'Chart', apply: 'styling', types: ['classicHlc', 'ohlc', 'hlc'], fields: [
     flag('previousClose', 'Color bars based on previous close', false), select('barThickness', 'Bar thickness', 'Regular', BAR_THICKNESS),
-    color('barUp', 'Bars', '#86edaa'), color('barDown', 'Down bar color', '#ff989c'),
+    color('barUp', 'Bars', MARKET_POSITIVE), color('barDown', 'Down bar color', MARKET_NEGATIVE),
   ]},
   { title: 'Line styling', tab: 'Chart', apply: 'styling', types: ['line'], fields: [
-    color('priceStrokeColor', 'Line color', '#86edaa'),
+    color('priceStrokeColor', 'Line color', MARKET_POSITIVE),
     number('priceStrokeWidth', 'Line width', 2, 1, 5), select('priceStrokeStyle', 'Line style', 'solid', lineStyles),
     flag('priceSmoothing', 'Smoothing', false), flag('priceGlow', 'Glow', false), number('priceGlowOpacity', 'Glow opacity (%)', 25, 0, 100),
   ]},
   { title: 'Line with markers styling', tab: 'Chart', apply: 'styling', types: ['lineMarkers'], fields: [
-    select('priceSource', 'Price source', 'Close', PRICE_SOURCES), color('priceStrokeColor', 'Line color', '#86edaa'),
+    select('priceSource', 'Price source', 'Close', PRICE_SOURCES), color('priceStrokeColor', 'Line color', MARKET_POSITIVE),
     select('priceColorType', 'Color type', 'Solid', ['Solid', 'Gradient']), color('priceGradientColor', 'Gradient second color', '#00bce5'),
     number('priceStrokeWidth', 'Line width', 2, 1, 5), select('priceStrokeStyle', 'Line style', 'solid', lineStyles),
   ]},
   { title: 'Step line styling', tab: 'Chart', apply: 'styling', types: ['step'], fields: [
-    select('priceSource', 'Price source', 'Close', PRICE_SOURCES), color('priceStrokeColor', 'Line color', '#86edaa'),
+    select('priceSource', 'Price source', 'Close', PRICE_SOURCES), color('priceStrokeColor', 'Line color', MARKET_POSITIVE),
     select('priceColorType', 'Color type', 'Solid', ['Solid', 'Gradient']), color('priceGradientColor', 'Gradient second color', '#00bce5'),
     number('priceStrokeWidth', 'Line width', 2, 1, 5), select('priceStrokeStyle', 'Line style', 'solid', lineStyles),
   ]},
   { title: 'Area styling', tab: 'Chart', apply: 'styling', types: ['area'], fields: [
-    color('priceStrokeColor', 'Line color', '#86edaa'),
+    color('priceStrokeColor', 'Line color', MARKET_POSITIVE),
     number('priceStrokeWidth', 'Line width', 2, 1, 5), select('priceStrokeStyle', 'Line style', 'solid', lineStyles),
     flag('priceSmoothing', 'Smoothing', false), flag('priceGlow', 'Glow', false), number('priceGlowOpacity', 'Glow opacity (%)', 25, 0, 100),
-    color('areaFillTop', 'Fill top', '#86edaa'), color('areaFillBottom', 'Fill bottom', '#86edaa'),
+    color('areaFillTop', 'Fill top', MARKET_POSITIVE), color('areaFillBottom', 'Fill bottom', MARKET_POSITIVE),
     number('areaOpacity', 'Gradient opacity (%)', 28, 0, 100),
   ]},
   { title: 'Baseline styling', tab: 'Chart', apply: 'styling', types: ['baseline'], fields: [
     number('priceStrokeWidth', 'Line width', 2, 1, 5), select('priceStrokeStyle', 'Line style', 'solid', lineStyles),
-    color('baselineTopLine', 'Top line', '#86edaa'), color('baselineTopFill', 'Top fill', '#86edaa'),
-    color('baselineTopFillEnd', 'Top fill end', '#86edaa'), color('baselineBottomFillStart', 'Bottom fill start', '#ff989c'),
-    color('baselineBottomFill', 'Bottom fill', '#ff989c'), color('baselineBottomLine', 'Bottom line', '#ff989c'),
+    color('baselineTopLine', 'Top line', MARKET_POSITIVE), color('baselineTopFill', 'Top fill', MARKET_POSITIVE),
+    color('baselineTopFillEnd', 'Top fill end', MARKET_POSITIVE), color('baselineBottomFillStart', 'Bottom fill start', MARKET_NEGATIVE),
+    color('baselineBottomFill', 'Bottom fill', MARKET_NEGATIVE), color('baselineBottomLine', 'Bottom line', MARKET_NEGATIVE),
   ]},
   { title: 'Columns styling', tab: 'Chart', apply: 'styling', types: ['columns'], fields: [
     select('columnSource', 'Price source', 'Close', PRICE_SOURCES), flag('previousClose', 'Color bars based on previous close', false),
-    color('columnUp', 'Columns', '#86edaa'), color('columnDown', 'Down color', '#ff989c'),
+    color('columnUp', 'Columns', MARKET_POSITIVE), color('columnDown', 'Down color', MARKET_NEGATIVE),
   ]},
   { title: 'Chart styles', tab: 'Chart', apply: 'chartStyles', fields: [
     color('measurementBackground', 'Measurement Tool Background', '#333333'), color('measurementText', 'Measurement Tool Text', '#eaeaea'),

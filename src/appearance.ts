@@ -1,3 +1,6 @@
+export const MARKET_POSITIVE = '#43a047';
+export const MARKET_NEGATIVE = '#c62828';
+
 export const themes = ['dark', 'light', 'golden-hour'] as const;
 export type Theme = typeof themes[number];
 export const dashboardScales = [0.85, 1, 1.15] as const;

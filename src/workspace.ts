@@ -13,7 +13,7 @@ import { DEFAULT_PREFERENCES, validDashboardPreferences } from './dashboard/pref
 import type { DashboardPreference, DashboardPreferences, PreferenceScope } from './dashboard/preferences.ts';
 import { APP_CATALOG, APP_SECTIONS, CATALOG_SECTIONS, catalogSectionApps } from './dashboard/catalog.ts';
 import type { CatalogEntry, CatalogInsertion, CatalogPreferences, CatalogSection } from './dashboard/catalog.ts';
-import { copyAppearanceSection, DEFAULT_CHART, DEFAULT_CHART_LIBRARY, validChartLibrary, validChartSettings, withDefaultActions } from './chart/chartSettings.ts';
+import { copyAppearanceSection, DEFAULT_CHART, DEFAULT_CHART_LIBRARY, restoreChartMarketColors, validChartLibrary, validChartSettings, withDefaultActions } from './chart/chartSettings.ts';
 import { isApplySection } from './chart/chartAppearance.ts';
 import type { ApplySection } from './chart/chartAppearance.ts';
 import type { ChartLibrary, ChartSettings } from './chart/chartSettings.ts';
@@ -1276,6 +1276,11 @@ export function parseWorkspace(value: string): Workspace | null {
           return rest;
         });
       }
+      if (panels?.some(panel => panel.chartSettings)) panels = panels.map(panel => {
+        if (!panel.chartSettings) return panel;
+        const chartSettings = restoreChartMarketColors(panel.chartSettings);
+        return chartSettings === panel.chartSettings ? panel : { ...panel, chartSettings };
+      });
       if (marketData) marketData = updateLegacyMarket(marketData);
       return panels === item.panels && marketData === item.marketData ? item : { ...item, panels, marketData };
     };
@@ -1283,6 +1288,8 @@ export function parseWorkspace(value: string): Workspace | null {
     const looseDashboards = calendars ? [...restored.looseDashboards, ...releaseFolderDashboards(restored.looseDashboards, calendars.dashboards)] : restored.looseDashboards;
     const workspace = placeHomeDashboard({
       ...restored,
+      ...(restored.chartLibrary && { chartLibrary: { ...restored.chartLibrary, templates: restored.chartLibrary.templates.map(template =>
+        ({ ...template, settings: restoreChartMarketColors(template.settings) })) } }),
       activeFolderId: calendars?.id === restored.activeFolderId ? null : restored.activeFolderId,
       ...(restored.catalogPreferences && { catalogPreferences: removeCatalogPreference(restored.catalogPreferences, RETIRED_MINI_CHART) }),
       looseDashboards: looseDashboards.map(upgradeDashboard),
