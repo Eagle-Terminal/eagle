@@ -1,4 +1,4 @@
-import type { Bar } from '../demoBars.ts'
+import type { Bar } from '../barAggregation.ts'
 import { sma, type Series } from './ma.ts'
 import { yearHighLow } from './indicators.ts'
 

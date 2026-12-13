@@ -1,5 +1,5 @@
-import { barsForTimeframe, timeframeStart } from '../demoBars.ts';
-import type { Bar } from '../demoBars.ts';
+import { groupDailyBars, timeframeStart } from '../barAggregation.ts';
+import type { Bar } from '../barAggregation.ts';
 import type { Timeframe } from '../timeframes.ts';
 import { atr } from './atr.ts';
 import { highest, lowest } from './ma.ts';
@@ -47,7 +47,7 @@ export function periodLevels(bars: Bar[], daily: Bar[], period: Timeframe,
   periodsToShow: number,
   atRegularOpen = false,
 ) {
-  const aggregates = barsForTimeframe(daily, period);
+  const aggregates = groupDailyBars(daily, period);
   const byTime = new Map(aggregates.map((item, i) => [item.time, i]));
   const firstOpens = new Map<number, number>();
   if (atRegularOpen) for (const day of daily) {
@@ -72,7 +72,7 @@ export function periodLevels(bars: Bar[], daily: Bar[], period: Timeframe,
   return output;
 }
 
-export function openingRanges(bars: Bar[], minutes: Bar[], duration: number, sessions: number) {
+export function openingRanges(bars: Bar[], minutes: readonly Bar[], duration: number, sessions: number) {
   const ranges = new Map<number, { high: number; low: number; bars: number }>();
   const end = OPEN + duration * 60;
   for (const bar of minutes) {
@@ -100,7 +100,7 @@ export function openingRanges(bars: Bar[], minutes: Bar[], duration: number, ses
 }
 
 export function atrReferenceLevels(bars: Bar[], daily: Bar[], period: Timeframe, length: number, multiplier: number, history: number, intraday = false) {
-  const averages = atr(barsForTimeframe(daily, period), length);
+  const averages = atr(groupDailyBars(daily, period), length);
   return periodLevels(bars, daily, period, (_, current, i) => ({
     Open: current.open, Upper: current.open + averages[i - 1] * multiplier, Lower: current.open - averages[i - 1] * multiplier,
   }), history, intraday);

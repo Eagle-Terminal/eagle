@@ -13,11 +13,11 @@ import { CANDLE_PATTERNS, candlePatterns } from './calc/candlePatterns.ts';
 import { breakouts, rmvPivots } from './calc/favoriteLab.ts';
 import { navigatorSignals } from './calc/navigator.ts';
 import { trendTemplate } from './calc/trend.ts';
-import { barsForTimeframe, demoBars, exchangeChartTime } from './demoBars.ts';
+import { exchangeChartTime } from './barAggregation.ts';
 import { rmv } from './calc/rmv.ts';
 import { accumulation, avgDollarVolume, distribution, highVolumeLabels, pocketPivot, dryUp, udRatio, volumeColors, volumePeaks } from './calc/volume.ts';
 import { availableIndicator, type Indicator, type Timeframe } from './chartSettings.ts';
-import type { Bar } from './demoBars.ts';
+import type { Bar } from './barAggregation.ts';
 import { guppyGroups, technicalDefinition } from './technicalCatalog.ts';
 import type { Band, LineStyle, Marker, Pane, PriceBox, PriceLine, Segment, Series, SeriesOptions, SeriesType, Table, TextLabel, ValueDatum } from './engine/index.ts';
 
@@ -29,7 +29,7 @@ export type StudyOutput = {
 };
 
 export type BarRange = { from: number; to: number };
-export function calculateTechnical(indicator: Indicator, bars: Bar[], timeframe: Timeframe, daily = bars, extended = false, range?: BarRange): StudyOutput {
+export function calculateTechnical(indicator: Indicator, bars: Bar[], timeframe: Timeframe, daily = bars, range?: BarRange, benchmark?: readonly Bar[], openingMinutes: readonly Bar[] = []): StudyOutput {
   const values = Object.fromEntries(technicalDefinition(indicator.kind)?.fields.map(field => [field.key, indicator.study?.[field.key] ?? field.initial]) ?? []);
   const n = (key: string) => Number(values[key]);
   const c = (key: string) => String(values[key]);
@@ -177,7 +177,7 @@ export function calculateTechnical(indicator: Indicator, bars: Bar[], timeframe:
     }
     case 'openingRange': {
       if (!isIntraday(timeframe)) break;
-      for (const group of openingRanges(bars, barsForTimeframe(daily, '1m'), n('duration'), n('history'))) {
+      for (const group of openingRanges(bars, openingMinutes, n('duration'), n('history'))) {
         const { High, Low, Mid } = group.levels;
         addReference('High', High, group.from, group.to, c('upperColor'));
         addReference('Low', Low, group.from, group.to, c('lowerColor'));
@@ -427,7 +427,8 @@ export function calculateTechnical(indicator: Indicator, bars: Bar[], timeframe:
       levels(n('tight'), n('volatile'));
       break;
     case 'marketTrend': {
-      const bench = barsForTimeframe(demoBars(c('benchmark')), timeframe, extended);
+      if (!benchmark?.length) break;
+      const bench = benchmark;
       const type = c('type') === 'SMA' ? 'SMA' : 'EMA';
       const states = marketTrend(bench.map(bar => bar.close), n('length'), type);
       const byTime = new Map(bench.map((bar, i) => [bar.time, states[i]]));
@@ -439,7 +440,8 @@ export function calculateTechnical(indicator: Indicator, bars: Bar[], timeframe:
     }
     case 'marketCycle': {
       if (timeframe !== '1D') break;
-      const bench = demoBars(c('benchmark'));
+      if (!benchmark?.length) break;
+      const bench = benchmark;
       const counts = marketCycle(bench.map(bar => bar.close), n('length'), c('type') === 'SMA' ? 'SMA' : 'EMA');
       const byTime = new Map(bench.map((bar, i) => [bar.time, counts[i]]));
       const values = bars.map(bar => byTime.get(bar.time) ?? NaN);

@@ -1,4 +1,4 @@
-import { matchesRetiredSymbols, removeRetiredSamples } from './retiredMarketSamples.ts';
+import { matchesRetiredSymbols, removeRetiredMarketSnapshots, removeRetiredSamples } from './retiredMarketSamples.ts';
 import { validMarketHistory } from './marketHistory.ts';
 import type { MarketHistory } from './marketHistory.ts';
 import { validPinOrder } from '../pinOrder.ts';
@@ -160,6 +160,7 @@ export function updateLegacyMarket(data: MarketData): MarketData {
     data = { ...data, lists: [{ ...favorites, name: 'Favorites' }] };
   }
 
+  data = removeRetiredMarketSnapshots(data);
   if (!data.hasEmptyMarketDefaults) data = removeRetiredSamples(data, UNIVERSE_WATCHLIST_ID);
 
   for (const list of data.lists) {

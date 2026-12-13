@@ -1,4 +1,4 @@
-import type { Bar } from '../demoBars.ts'
+import type { Bar } from '../barAggregation.ts'
 import { ema, highest, lowest, rma, sma, stdev, type Series } from './ma.ts'
 
 /** Indicadores genéricos da paleta (grupos TREND, MOMENTUM, VOLATILITY e VOLUME do doc 04). */

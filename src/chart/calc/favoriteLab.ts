@@ -1,4 +1,4 @@
-import type { Bar } from '../demoBars.ts'
+import type { Bar } from '../barAggregation.ts'
 import { sma } from './ma.ts'
 import { rmv } from './rmv.ts'
 

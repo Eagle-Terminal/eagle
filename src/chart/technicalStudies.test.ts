@@ -1,16 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { barsForTimeframe, demoBars, displayChartTime, timeframeStart } from './demoBars.ts';
+import { displayChartTime, groupDailyBars, timeframeStart } from './barAggregation.ts';
+import { groupIntraday } from './intraday.ts';
+import { isIntraday, timeframeSeconds } from './timeframes.ts';
+import { sampleDailyBars, sampleMinuteBars } from '../../test/chartSamples.ts';
 import { newIndicator, validChartSettings, indicatorVisible, CHART_TYPES, DEFAULT_CHART, TIMEFRAMES } from './chartSettings.ts';
 import { engineSeriesType, isBarChart, isCandleChart, priceData } from './priceSeries.ts';
 import { resolveIndicatorVisibility } from './indicatorVisibility.ts';
 import { calculateTechnical } from './technicalStudies.ts';
 import { TECHNICAL_STUDIES } from './technicalCatalog.ts';
 
-test('simulated intraday rolls up to the daily OHLCV and localizes the exchange time across DST', () => {
-  const daily = demoBars('EAGLE');
+test('intraday aggregation preserves the daily OHLCV and localizes the exchange time across DST', () => {
+  const daily = sampleDailyBars('EAGLE');
   const day = daily.at(-1)!;
-  const regular = barsForTimeframe(daily, '5m').filter(bar => bar.time >= day.time);
+  const regular = groupIntraday(sampleMinuteBars(daily), 5, 'regular').filter(bar => bar.time >= day.time);
   assert.equal(regular.length, 78);
   assert.equal(regular[0].open, day.open);
   assert.equal(regular.at(-1)!.close, day.close);
@@ -23,8 +26,8 @@ test('simulated intraday rolls up to the daily OHLCV and localizes the exchange 
 });
 
 test('session VWAP restarts on each day and the volume profile uses the selected session', () => {
-  const daily = demoBars('EAGLE');
-  const bars = barsForTimeframe(daily, '5m', true);
+  const daily = sampleDailyBars('EAGLE');
+  const bars = groupIntraday(sampleMinuteBars(daily, true), 5, 'extended');
   const vwap = newIndicator('vwap', 'vwap');
   const profile = { ...newIndicator('sessionProfile', 'profile'), study: { session: 'Market' } };
   const study = calculateTechnical(vwap, bars, '5m');
@@ -47,11 +50,11 @@ test('session VWAP restarts on each day and the volume profile uses the selected
 });
 
 test('all twenty periods aggregate without crossing sessions or calendar boundaries', () => {
-  const daily = demoBars('EAGLE');
+  const daily = sampleDailyBars('EAGLE');
   const day = daily.at(-1)!;
   assert.equal(TIMEFRAMES.length, 20);
   for (const [timeframe, count] of [['1m', 390], ['3m', 130], ['39m', 10], ['65m', 6], ['1h', 7], ['4h', 2]] as const) {
-    const regular = barsForTimeframe(daily, timeframe).filter(bar => bar.time >= day.time);
+    const regular = groupIntraday(sampleMinuteBars(daily), timeframeSeconds(timeframe) / 60, 'regular').filter(bar => bar.time >= day.time);
     assert.equal(regular.length, count, timeframe);
     assert.equal(regular[0].open, day.open);
     assert.equal(regular.at(-1)!.close, day.close);
@@ -59,15 +62,29 @@ test('all twenty periods aggregate without crossing sessions or calendar boundar
     assert.equal(Math.min(...regular.map(bar => bar.low)), day.low);
     assert.equal(regular.reduce((sum, bar) => sum + bar.volume, 0), day.volume);
   }
-  const extended = barsForTimeframe(daily, '4h', true).filter(bar => bar.time >= day.time);
-  assert.deepEqual(extended.map(bar => (bar.time - day.time) / 3600), [4, 8, 9.5, 13.5, 16]);
+  const extended = groupIntraday(sampleMinuteBars(daily, true), 240, 'extended').filter(bar => bar.time >= day.time);
+  assert.deepEqual(extended.map(bar => (bar.time - day.time) / 3600), [4, 8, 12, 16]);
   assert.equal(timeframeStart(day.time, '3M'), Date.UTC(2026, 9, 1) / 1000);
   assert.equal(timeframeStart(day.time, '6M'), Date.UTC(2026, 6, 1) / 1000);
   assert.equal(timeframeStart(day.time, '12M'), Date.UTC(2026, 0, 1) / 1000);
 });
 
+test('opening range uses complete minute history instead of synthesizing prices from daily bars', () => {
+  const day = Date.UTC(2026, 10, 24) / 1000;
+  const daily = [{ time: day, open: 100, high: 180, low: 90, close: 110, volume: 350 }];
+  const minutes = [11, 12, 9, 15, 16, 20].map((price, index) => ({
+    time: day + (570 + index) * 60, open: price, close: price, low: price - 1, high: price + 1, volume: 10,
+  }));
+  const bars = groupIntraday(minutes, 5, 'regular');
+  const study = { ...newIndicator('openingRange', 'openingRange'), study: { duration: 3, showMid: true } };
+  const output = calculateTechnical(study, bars, '5m', daily, undefined, undefined, minutes);
+  assert.deepEqual(output.segments.map(line => line.price), [13, 8, 10.5]);
+  assert.deepEqual(calculateTechnical(study, bars, '5m', daily).segments, []);
+  assert.deepEqual(calculateTechnical(study, bars, '5m', daily, undefined, undefined, minutes.slice(1)).segments, []);
+});
+
 test('all enabled chart types use the price shape their renderer expects', () => {
-  const bars = demoBars('EAGLE').slice(-2);
+  const bars = sampleDailyBars('EAGLE').slice(-2);
   assert.equal(CHART_TYPES.length, 12);
   for (const { id } of CHART_TYPES) {
     const result = priceData(id, bars, '#ffffff', '#000000');
@@ -83,12 +100,15 @@ test('all enabled chart types use the price shape their renderer expects', () =>
 });
 
 test('every migrated technical study can be recalculated as chart intervals change', () => {
-  const daily = demoBars('EAGLE');
+  const daily = sampleDailyBars('EAGLE');
+  const minutes = sampleMinuteBars(daily);
   for (const timeframe of TIMEFRAMES) {
-    const bars = barsForTimeframe(daily, timeframe.id);
+    const bars = isIntraday(timeframe.id)
+      ? groupIntraday(minutes, timeframeSeconds(timeframe.id) / 60, 'regular')
+      : groupDailyBars(daily, timeframe.id);
     for (const definition of TECHNICAL_STUDIES) {
       const indicator = newIndicator(definition.id, definition.id);
-      const output = calculateTechnical(indicator, bars, timeframe.id, daily);
+      const output = calculateTechnical(indicator, bars, timeframe.id, daily, undefined, undefined, minutes);
       assert.ok(output.lines.every(line => line.data.length >= bars.length), definition.name);
       assert.ok(output.boxes.every(box => box.to > box.from && box.high >= box.low), definition.name);
       assert.ok(output.markers.every(marker => marker.index >= 0 && marker.index < bars.length), definition.name);

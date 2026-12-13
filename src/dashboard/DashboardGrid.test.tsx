@@ -869,7 +869,8 @@ describe('grade do dashboard no Eagle', () => {
     };
     assert.equal(header.querySelector('h2'), null);
     assert.deepEqual([...header.querySelectorAll('button')].map(button => button.getAttribute('aria-label')), ['Search symbol', 'Add', 'Move Chart', 'Options for Chart', 'Link color: Yellow']);
-    assert.match(chart.textContent!, /Simulated data/);
+    assert.ok(byLabel('Historical chart', chart));
+    assert.doesNotMatch(chart.textContent!, /Simulated data/);
 
     await openChartAction('Add');
     const picker = byLabel('Chart tools', panel);
@@ -1019,7 +1020,7 @@ describe('grade do dashboard no Eagle', () => {
     const grid = await open();
     const [first, second] = allByLabel('Chart', grid);
     const shownSymbol = (panel: Element) =>
-      panel.querySelector('[aria-label$="chart with simulated data"]')!.getAttribute('aria-label')!.split(' ')[0];
+      panel.querySelector('.chart-panel-canvas')!.getAttribute('aria-label')!.split(' ')[0];
     const pick = async (panel: Element, ticker: string) => {
       await click(byLabel('Search symbol', panel));
       await enterValue(byLabel('Symbol', panel), ticker);
@@ -1172,7 +1173,7 @@ describe('grade do dashboard no Eagle', () => {
     await click(daily);
     await click(keylessButton('Save as default', editor));
     await click(keylessButton('Close', editor));
-    await key(byLabel('DEMO chart with simulated data', grid), 'Escape');
+    await key(byLabel('Historical chart', grid), 'Escape');
 
     list = await drawingList();
     await click(byLabel('Lock Horizontal Line', list));
@@ -1210,6 +1211,7 @@ describe('grade do dashboard no Eagle', () => {
       return byLabel('Chart settings', panel);
     };
     const first = panelsIn(grid)[0];
+    const savedDataBar = (index: number) => savedPanels()?.[index].chartSettings?.appearance.dataBar;
     let drawer = await settings(first);
     await click(keylessButton('Data Bar', drawer));
     await enterValue(byLabel('Search data points', drawer), 'Volume');
@@ -1221,12 +1223,14 @@ describe('grade do dashboard no Eagle', () => {
     const custom = byLabel('Custom name for Dollar volume', drawer) as HTMLInputElement;
     await enterValue(custom, 'Turnover');
     await dispatch(custom, new window.FocusEvent('focusout', { bubbles: true }));
-    assert.match(byLabel('Chart data bar', first).textContent!, /^Turnover.*Volume/);
+    assert.deepEqual(savedDataBar(0)?.selected, ['dollarVolume', 'volume']);
+    assert.equal(savedDataBar(0)?.styles?.dollarVolume?.label, 'Turnover');
+    assert.equal(allByLabel('Chart data bar', first).length, 0);
     await click(byLabel('Add rule for Dollar volume', drawer));
     await enterValue(byLabel('Dollar volume rule 1 value', drawer), '1K');
     const ruleColor = [...drawer.querySelectorAll('label')].find(label => label.textContent?.trim() === 'Dollar volume rule 1 text')!.querySelector('input')!;
     await enterValue(ruleColor, '#ff0000');
-    assert.equal(byLabel('Chart data bar', first).querySelector('span')?.style.color, 'rgb(255, 0, 0)');
+    assert.partialDeepStrictEqual(savedDataBar(0)?.styles?.dollarVolume?.rules, [{ value: '1K', text: '#ff0000' }]);
     await click(keylessButton('Display', drawer));
     const sync = byLabel('Sync in dashboard', drawer);
     await click(sync.querySelector('label button')!);
@@ -1244,7 +1248,8 @@ describe('grade do dashboard no Eagle', () => {
     assert.equal(savedPanels()?.[1].chartSettings?.appearance.advanced?.countdown, true);
     assert.equal(savedPanels()?.[1].chartSettings?.appearance.advanced?.previousClose, undefined);
     await click(keylessButton('Apply All', drawer));
-    assert.match(byLabel('Chart data bar', panelsIn(grid)[1]).textContent!, /^Turnover.*Volume/);
+    assert.deepEqual(savedDataBar(1)?.selected, ['dollarVolume', 'volume']);
+    assert.equal(savedDataBar(1)?.styles?.dollarVolume?.label, 'Turnover');
     const priceScale = [...drawer.querySelectorAll('label')].find(label => label.textContent?.startsWith('Price scale'))!.querySelector('select')!;
     priceScale.value = 'log';
     await dispatch(priceScale, new window.Event('change', { bubbles: true }));
@@ -1253,16 +1258,17 @@ describe('grade do dashboard no Eagle', () => {
     await click(keylessButton('Confirm reset', drawer));
     assert.equal(savedPanels()?.[0].chartSettings?.appearance.scale, 'linear');
     assert.equal(savedPanels()?.[0].chartSettings?.timeframe, '1W');
-    assert.equal(allByLabel('Chart data bar', first).length, 1);
+    assert.deepEqual(savedDataBar(0)?.selected, ['dollarVolume', 'volume']);
 
     await cleanup();
     grid = await open();
-    assert.match(byLabel('Chart data bar', panelsIn(grid)[1]).textContent!, /^Turnover.*Volume/);
+    assert.deepEqual(savedDataBar(1)?.selected, ['dollarVolume', 'volume']);
+    assert.equal(savedDataBar(1)?.styles?.dollarVolume?.label, 'Turnover');
     drawer = await settings(panelsIn(grid)[0]);
     await click(keylessButton('Data Bar', drawer));
     await click(keylessButton('Clear Data Bar', drawer));
-    assert.equal(allByLabel('Chart data bar', panelsIn(grid)[0]).length, 0);
-    assert.equal(allByLabel('Chart data bar', panelsIn(grid)[1]).length, 1);
+    assert.deepEqual(savedDataBar(0)?.selected, []);
+    assert.deepEqual(savedDataBar(1)?.selected, ['dollarVolume', 'volume']);
     assert.equal(savedPanels()?.[0].chartSettings?.appearance.dataBar?.styles?.dollarVolume?.label, 'Turnover');
   });
 
@@ -1301,7 +1307,8 @@ describe('grade do dashboard no Eagle', () => {
     await click(keylessButton('Style', editor));
     const legend = [...editor.querySelectorAll('label')].find(label => label.textContent?.startsWith('Legend values'))!.querySelector('input')!;
     await click(legend);
-    assert.match(byLabel('SMA 32', chart).textContent!, /SMA 32 [0-9]/);
+    assert.equal(savedPanels()?.[0].chartSettings?.indicators[0].outputs?.legendValues, true);
+    assert.equal(byLabel('SMA 32', chart).textContent, 'SMA 32');
 
     await click(keylessButton('Visibility', editor));
     const daily = [...editor.querySelectorAll('label')].find(label => label.textContent?.trim() === 'Days')!.querySelector('input')!;
@@ -1357,7 +1364,7 @@ describe('grade do dashboard no Eagle', () => {
     await click(keylessButton('RS Line · SPY', chart));
     const rs = byLabel('RS Line · SPY settings', panel);
     assert.equal(rs.textContent?.includes('Behind Price'), false);
-    assert.match(rs.textContent!, /Simulated benchmark data/);
+    assert.doesNotMatch(rs.textContent!, /Simulated benchmark data/);
     const benchmark = [...rs.querySelectorAll('label')].find(label => label.textContent?.startsWith('Benchmark'))!.querySelector('select')!;
     benchmark.value = 'QQQ';
     await dispatch(benchmark, new window.Event('change', { bubbles: true }));
@@ -2381,7 +2388,7 @@ describe('painéis de Markets', () => {
     const grid = await open();
     assert.equal(grid.querySelector('[aria-label^="Symbol group for"]'), null);
     await click(keylessButton('NRTX', byLabel('Watchlist assets', grid)));
-    assert.ok(byLabel('NRTX chart with simulated data', byLabel('Chart', grid)));
+    assert.ok(byLabel('NRTX chart', byLabel('Chart', grid)));
     assert.equal(savedPanels()?.length, 2);
     assert.ok(savedPanels()?.every(panel => !('symbolGroup' in panel) && !('panelSymbol' in panel)));
   });
@@ -2395,7 +2402,7 @@ describe('painéis de Markets', () => {
 
     await click(keylessButton('ORBX', grid));
     assert.equal(byLabel('Metrics', grid).querySelector('footer'), null);
-    assert.ok(byLabel('ORBX chart with simulated data', byLabel('Chart', grid)));
+    assert.ok(byLabel('ORBX chart', byLabel('Chart', grid)));
     const notesPanel = byLabel('Notes', grid);
     await click(byLabel('Search notes', notesPanel));
     const noteSearch = byLabel('Note title search', notesPanel);

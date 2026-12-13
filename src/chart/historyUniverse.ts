@@ -66,7 +66,7 @@ export const isHistorySeries = (symbol: unknown, interval: unknown): interval is
 
 /**
  * Chart timeframes built in the browser from the stored daily bars of a symbol, with no series of their own on the
- * service: the daily bars are fetched once and grouped (timeframeStart in demoBars.ts).
+ * service: the daily bars are fetched once and grouped (timeframeStart in barAggregation.ts).
  */
 export const HISTORY_DAILY_TIMEFRAMES = ['1D', '2D', '3D', '1W', '2W', '1M', '2M', '3M', '6M', '12M'] as const;
 export type HistoryTimeframe = typeof HISTORY_DAILY_TIMEFRAMES[number] | IntradayTimeframe;

@@ -472,6 +472,51 @@ test('migrates legacy watchlists to Universe and Favorites without discarding us
   assert.equal(JSON.stringify(restore(restored)), JSON.stringify(restored));
 });
 
+test('restores a workspace without its retired preview data even after the first migration', () => {
+  const workspace = initialWorkspace();
+  const dashboard = workspace.folders.flatMap(folder => folder.dashboards).find(item => item.id === MARKETS_DASHBOARD_ID)!;
+  const universe = DEFAULT_MARKET.lists[0];
+  dashboard.marketData = {
+    ...DEFAULT_MARKET,
+    symbol: 'ORBX', linkSymbols: { red: 'ORBX', blue: 'AAPL' }, comparisonSymbols: ['ORBX', 'AAPL'],
+    pinnedWatchSymbols: ['ORBX', 'AAPL'], flags: { ORBX: 'red', AAPL: 'blue' },
+    notes: { ORBX: 'My note' },
+    noteBook: { folders: [], entries: {
+      checklist: { title: 'Checklist', text: 'Review fundamentals, technical context, and risk.', favorite: true },
+      personal: { title: 'Checklist', text: 'My own trading plan' },
+    } },
+    lists: [{ ...universe, symbols: ['ORBX', 'AAPL'], history: { '2026-10-12': ['ORBX', 'AAPL'] } }, ...DEFAULT_MARKET.lists.slice(1)],
+    companies: { ORBX: { sector: 'Aerospace' }, AAPL: { sector: 'Technology' } },
+    fundamentals: { ORBX: { 'RS Rating': 81 }, AAPL: { 'EPS Growth Rate': 5 } },
+    financialResults: {
+      ORBX: { quarter: [
+        { period: 'Q1 2025', eps: 2.6, epsChange: 16.8, sales: 4.5, salesChange: 15.4 },
+        { period: 'Q2 2025', eps: 2.44, epsChange: 18.9, sales: 4.32, salesChange: 10.4 },
+        { period: 'Q3 2025', eps: 2.28, epsChange: 11.5, sales: 4.14, salesChange: 10 },
+      ] },
+      AAPL: { quarter: [{ period: 'Q1 2025', eps: 2 }] },
+    },
+    priceHistory: { ORBX: { '2026-10-12': 108 }, AAPL: { '2026-10-12': 220 } },
+    watchMetrics: { ORBX: { PRICE: 108 }, AAPL: { PRICE: 220 } },
+  };
+  const restored = parseWorkspace(JSON.stringify(workspace))!;
+  const data = allDashboards(restored).find(item => item.id === MARKETS_DASHBOARD_ID)!.marketData!;
+  for (const field of ['companies', 'fundamentals', 'financialResults', 'priceHistory', 'watchMetrics'] as const) {
+    assert.equal(data[field]?.ORBX, undefined, field);
+    assert.deepEqual(data[field]?.AAPL, dashboard.marketData[field]?.AAPL, field);
+  }
+  assert.equal(data.symbol, undefined);
+  assert.deepEqual(data.linkSymbols, { blue: 'AAPL' });
+  assert.deepEqual(data.comparisonSymbols, ['AAPL']);
+  assert.deepEqual(data.pinnedWatchSymbols, ['AAPL']);
+  assert.deepEqual(data.flags, { AAPL: 'blue' });
+  assert.deepEqual(data.lists[0].symbols, ['AAPL']);
+  assert.deepEqual(data.lists[0].history, { '2026-10-12': ['AAPL'] });
+  assert.deepEqual(data.notes, { ORBX: 'My note' });
+  assert.deepEqual(data.noteBook?.entries, { personal: { title: 'Checklist', text: 'My own trading plan' } });
+  assert.deepEqual(parseWorkspace(JSON.stringify(restored)), JSON.parse(JSON.stringify(restored)));
+});
+
 test('a chart panel keeps its view per interval, apart from its settings, and a new panel starts without one', () => {
   const chart = { id: 'p1', kind: 'chart', x: 0, y: 0, w: 8, h: 8 };
   let state = reduce(screener(), { type: 'set-dashboard-panels', folderId: 'screener', id: 'd1', panels: [chart] });

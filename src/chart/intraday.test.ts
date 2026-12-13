@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { Bar } from './demoBars.ts';
+import type { Bar } from './barAggregation.ts';
 import { groupClock, groupIntraday, intradayBase, intradayNeed, intradayStretch, provisionalDaily, upsertBars } from './intraday.ts';
 import { historyIntervalOf } from './historyUniverse.ts';
 

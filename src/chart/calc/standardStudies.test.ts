@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { newIndicator } from '../chartSettings.ts';
 import { calculateTechnical } from '../technicalStudies.ts';
-import { demoBars } from '../demoBars.ts';
-import type { Bar } from '../demoBars.ts';
+import { sampleDailyBars } from '../../../test/chartSamples.ts';
+import type { Bar } from '../barAggregation.ts';
 import { volumeProfile } from './favoriteVolume.ts';
 import { atrReferenceLevels, baseCount, openingRanges, pivotMethods, standardPivots } from './referenceStudies.ts';
 import { arnaudLegoux, chaikinMoneyFlow, chaikinOscillator, commodityChannel, connorsRsi, donchian, hullAverage,
@@ -59,12 +59,12 @@ test('range profiles preserve allocated volume and respect fixed and visible bou
   const profile = volumeProfile(bars, 0, 1, 8, 70)!;
   near(profile.bins.reduce((sum, bin) => sum + bin.up + bin.down, 0), 300);
   const visible = newIndicator('visibleProfile', 'visible');
-  const first = calculateTechnical(visible, bars, '1D', bars, false, { from: 0, to: 1 });
-  const second = calculateTechnical(visible, bars, '1D', bars, false, { from: 2, to: 2 });
+  const first = calculateTechnical(visible, bars, '1D', bars, { from: 0, to: 1 });
+  const second = calculateTechnical(visible, bars, '1D', bars, { from: 2, to: 2 });
   assert.ok(first.boxes.length && second.boxes.length);
   assert.notDeepEqual(first.readout?.(0), second.readout?.(0));
   const fixed = { ...newIndicator('fixedProfile', 'fixed'), study: { start: '2026-11-23', end: '2026-11-24' } };
-  const same = calculateTechnical(fixed, bars, '1D', bars, false, { from: 2, to: 2 });
+  const same = calculateTechnical(fixed, bars, '1D', bars, { from: 2, to: 2 });
   assert.deepEqual(first.boxes, same.boxes);
   assert.deepEqual(calculateTechnical(fixed, [], '1D').boxes, []);
 });
@@ -91,6 +91,6 @@ test('base count only increments after a separate range breaks on the close, the
   const marks = baseCount(bars, 3, 5, 45, 20);
   assert.deepEqual(marks.map(item => item.total), [0, 0, 0, 1, 1, 1, 1, 2, 2, 0]);
   assert.deepEqual(marks.flatMap((item, i) => item.breakout ? [i] : []), [3, 7]);
-  const daily = demoBars('EAGLE');
+  const daily = sampleDailyBars('EAGLE');
   assert.deepEqual(baseCount(daily, 20, 5, 30, 20).slice(0, 90), baseCount(daily.slice(0, 90), 20, 5, 30, 20));
 });

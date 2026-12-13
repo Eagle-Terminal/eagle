@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { barsForTimeframe, exchangeChartTime, nextTimeframeStart } from './demoBars.ts';
-import type { Bar } from './demoBars.ts';
+import { groupDailyBars, exchangeChartTime, nextTimeframeStart } from './barAggregation.ts';
+import type { Bar } from './barAggregation.ts';
 import type { HistoryNeed } from './chartView.ts';
 import { HISTORY_INITIAL_BARS, HISTORY_SEARCH, historyIntervalOf, historyIntervalsFor, historySymbolFor,
   historyTimeframesFor, isHistorySeries, isHistorySymbol } from './historyUniverse.ts';
@@ -660,7 +660,7 @@ export function dailyNeed(need: HistoryNeed, timeframe: HistoryTimeframe, mode?:
  */
 export function groupDaily(daily: readonly Bar[], timeframe: HistoryTimeframe, from: number, to: number, mode?: SessionMode): Bar[] {
   const calendar = mode === 'continuous';
-  const grouped = barsForTimeframe(daily as Bar[], timeframe, false, calendar);
+  const grouped = groupDailyBars(daily, timeframe, calendar);
   if (timeframe === '1D' || !grouped.length) return grouped;
   const start = from <= grouped[0].time ? 0 : 1;
   const end = to === Infinity || to >= nextTimeframeStart(grouped.at(-1)!.time, timeframe, calendar) ? grouped.length : grouped.length - 1;

@@ -1,4 +1,4 @@
-import type { Bar } from '../demoBars.ts'
+import type { Bar } from '../barAggregation.ts'
 
 export const CANDLE_PATTERNS = {
   doji: ['Doji', 'neutral'],

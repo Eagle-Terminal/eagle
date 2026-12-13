@@ -66,12 +66,10 @@ export function DashboardGrid({ dashboard, apply, undo, catalogAnchor, onCatalog
   // Shows the new layout while the save waits for the storage lock, so the panel never jumps back.
   const [panels, showPanels] = useOptimistic(dashboard.panels ?? NO_PANELS);
   const market = dashboard.marketData ?? DEFAULT_MARKET;
-  const symbol = market.symbol ?? null;
   const updateMarket: UpdateMarket = useCallback((update, options) => apply({
     type: 'update-market-data', folderId: dashboard.folderId, id: dashboard.id, ...options,
     update: current => recordWatchlistHistory(update(current), watchLocalDate()),
   }), [apply, dashboard.folderId, dashboard.id]);
-  const selectSymbol = (symbol: string) => void updateMarket(current => current.symbol === symbol ? current : { ...current, symbol }, { undoable: false });
   const chartSync = useMemo(() => new ChartSyncGroup(), [dashboard.id]);
   const chartCount = panels.filter(panel => panel.kind === 'chart').length;
   const chartSymbols = useMemo(() => {

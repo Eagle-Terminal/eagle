@@ -2,7 +2,7 @@ import { cleanup, render } from '../../test/render.mjs';
 import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';
 import { act } from 'react';
-import type { Bar } from './demoBars.ts';
+import type { Bar } from './barAggregation.ts';
 import { configureHistoryCache, timeframeBars, useTimeframeRange } from './historyPilot.ts';
 import type { HistoryTimeframe } from './historyPilot.ts';
 import { configureLiveSessions, liveStats, refreshLiveSessions, useLiveSessions } from './liveSession.ts';
