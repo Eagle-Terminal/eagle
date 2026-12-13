@@ -19,17 +19,13 @@ test('o mapa plano põe o meridiano zero no meio e o polo no topo', () => {
   perto(projectFlat(180, -90, frame).y, 400);
 });
 
-test('o mapa plano cabe inteiro e centralizado em caixas largas e estreitas', () => {
-  assert.deepEqual(flatFrame(1000, 300), { kind: 'flat', x: 200, y: 0, w: 600, h: 300 });
-  assert.deepEqual(flatFrame(400, 600), { kind: 'flat', x: 0, y: 200, w: 400, h: 200 });
-  for (const [width, height] of [[800, 400], [973, 475], [300, 700], [120, 60]]) {
+test('o mapa plano preenche a caixa sem cortar os polos ou o meridiano de 180 graus', () => {
+  for (const [width, height] of [[1000, 300], [400, 600], [973, 475], [120, 60]]) {
     const frame = flatFrame(width, height);
-    const northWest = projectFlat(-180, 90, frame);
-    const southEast = projectFlat(180, -90, frame);
-    assert.ok(northWest.x >= 0 && northWest.y >= 0);
-    assert.ok(southEast.x <= width && southEast.y <= height);
-    perto(northWest.x, width - southEast.x);
-    perto(northWest.y, height - southEast.y);
+    assert.deepEqual(frame, { kind: 'flat', x: 0, y: 0, w: width, h: height });
+    assert.deepEqual(projectFlat(-180, 90, frame), { x: 0, y: 0, front: true });
+    assert.deepEqual(projectFlat(180, -90, frame), { x: width, y: height, front: true });
+    assert.deepEqual(projectFlat(0, 0, frame), { x: width / 2, y: height / 2, front: true });
   }
 });
 

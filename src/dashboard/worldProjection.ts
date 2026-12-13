@@ -26,11 +26,9 @@ export function globeFrame(width: number, height: number, spin: number, tilt: nu
   return { kind: 'globe', cx: width / 2, cy: height / 2, r, spin, tilt };
 }
 
-/** O maior retângulo de duas por uma que cabe inteiro na caixa. */
+/** A longitude e a latitude ocupam toda a largura e a altura disponíveis. */
 export function flatFrame(width: number, height: number): FlatFrame {
-  const w = Math.min(width, height * 2);
-  const h = w / 2;
-  return { kind: 'flat', x: (width - w) / 2, y: (height - h) / 2, w, h };
+  return { kind: 'flat', x: 0, y: 0, w: width, h: height };
 }
 
 export type Projected = { x: number; y: number; front: boolean };
