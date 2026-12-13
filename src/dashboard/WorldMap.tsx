@@ -166,7 +166,7 @@ function paint(
     context.clip();
   } else {
     context.fillStyle = css(palette.oceanEdge);
-    context.fillRect(frame.x, frame.y, frame.w, frame.h);
+    context.fillRect(0, 0, width, height);
     context.save();
     context.beginPath();
     context.rect(frame.x, frame.y, frame.w, frame.h);
