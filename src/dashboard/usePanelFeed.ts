@@ -12,7 +12,10 @@ export function usePanelFeed<T>(url: string | undefined, validate: (value: unkno
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
       try {
-        const response = await fetch(activeUrl, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(25_000)]) });
+        const response = await fetch(activeUrl, {
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(25_000)]),
+          referrerPolicy: 'same-origin',
+        });
         if (!response.ok) throw new Error('Feed unavailable');
         const value: unknown = await response.json();
         if (!validate(value)) throw new Error('Invalid feed response');

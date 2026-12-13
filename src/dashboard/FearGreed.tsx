@@ -28,10 +28,19 @@ const SCALE = SEGMENTS[SEGMENTS.length - 1].from + SEGMENTS[SEGMENTS.length - 1]
 /** A nota vira altura no gráfico, de 0 embaixo a 100 em cima. */
 const plotY = (score: number) => plotHeight * (1 - score / 100);
 
-function validReadings(value: unknown): value is { source: 'Feargreedflow'; series: FearGreedDay[] } {
+function validReadings(value: unknown): value is { source: 'Feargreedflow'; series: FearGreedDay[]; snapshot?: boolean } {
   const report = value as { source: string; series: FearGreedDay[] };
   return !!report && report.source === 'Feargreedflow' && Array.isArray(report.series) &&
     report.series.every(day => day && validCalendarDate(day.date) && Number.isFinite(day.score) && day.score >= 0 && day.score <= 100);
+}
+
+type PublishedIndex = { dates: string[]; values: number[] };
+function validPublishedIndex(value: unknown): value is PublishedIndex {
+  const index = value as PublishedIndex;
+  return !!index && Array.isArray(index.dates) && Array.isArray(index.values) &&
+    index.dates.length > 0 && index.dates.length === index.values.length &&
+    index.dates.every(date => validCalendarDate(date)) &&
+    index.values.every(score => Number.isFinite(score) && score >= 0 && score <= 100);
 }
 
 export function FearGreed({ series }: {
@@ -39,7 +48,15 @@ export function FearGreed({ series }: {
 }) {
   const clip = useId();
   const feed = usePanelFeed(historyPilot && !series ? '/api/research?feed=fear-greed' : undefined, validReadings, 1_800_000);
-  const days = useMemo(() => series ?? feed.data?.series ?? [], [series, feed.data]);
+  const fallback = feed.status === 'failed' || feed.data?.snapshot;
+  const published = usePanelFeed(fallback ? 'https://feargreedflow.com/api/fear-greed' : undefined, validPublishedIndex, 1_800_000);
+  const days = useMemo(() => {
+    if (series) return series;
+    const saved = feed.data?.series ?? [];
+    if (!published.data || (published.data.dates.at(-1) ?? '') < (saved.at(-1)?.date ?? '')) return saved;
+    const { dates, values } = published.data;
+    return dates.map((date, index) => ({ date, score: values[index] }));
+  }, [series, feed.data, published.data]);
   const history = useMemo(() => {
     const window = days.slice(-SPARK_DAYS);
     const step = window.length > 1 ? plotWidth / (window.length - 1) : plotWidth;
@@ -64,7 +81,7 @@ export function FearGreed({ series }: {
   </p>;
 
   const latest = days[days.length - 1];
-  const zone = fearGreedZoneOf(latest.score);
+  const zone = fearGreedZoneOf(Math.round(latest.score));
   const middle = plotY(FEAR_GREED_MIDDLE);
   const area = `0,${middle} ${history.line} ${(history.window.length - 1) * history.step},${middle}`;
   return <section className="fear-greed" aria-label="CNN Fear &amp; Greed Index">
@@ -73,7 +90,7 @@ export function FearGreed({ series }: {
       <div>
         <span data-zone={zone}>{FEAR_GREED_ZONE[zone].name}</span>
         <time dateTime={latest.date}>{dayLabel.format(calendarUTC(latest.date))}</time>
-        {feed.data && <small>CNN via Feargreedflow</small>}
+        {(feed.data || published.data) && <small>CNN via Feargreedflow{feed.data?.snapshot && !published.data ? ' · Last verified reading' : ''}</small>}
       </div>
     </div>
     <div className="fear-greed-band" role="img" aria-label={`${latest.score} out of 100, ${FEAR_GREED_ZONE[zone].name}`}>
