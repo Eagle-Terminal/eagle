@@ -12,6 +12,7 @@ import type { AssetClass, MetricsCompanyProfile, MetricsPreferences, MetricsProf
 import { normalizeSearch } from './SearchField.tsx';
 import { compileWatchFormula } from './watchFormula.ts';
 import { metricIdFromFormula } from '../metrics/formulaKey.ts';
+import { panelFields, panelFieldValue } from '../metrics/metricSections.ts';
 import type { MetricValues } from '../metrics/inputs.ts';
 import { validWatchColorRules } from './watchColumnColors.ts';
 import type { WatchColorRule } from './watchColumnColors.ts';
@@ -29,7 +30,7 @@ function validWatchColumnId(id: WatchColumnId) {
   return typeof id === 'string' && Object.hasOwn(WATCH_COLUMNS, watchColumnField(id)) &&
     (id.startsWith('custom:') ? /^custom:[^:]+:[0-9a-f-]{36}$/.test(id) : id !== 'Formula');
 }
-export type WatchColumn = { id: WatchColumnId; width?: number; label?: string; coloredText?: boolean; coloredBackground?: boolean; textRules?: WatchColorRule[]; backgroundRules?: WatchColorRule[]; showBoolean?: boolean; booleanValues?: Record<string, boolean>; formula?: string; booleanFormula?: string; formulaMode?: 'calculation' | 'code'; divider?: 'left' | 'right' };
+export type WatchColumn = { id: WatchColumnId; metricKey?: string; width?: number; label?: string; coloredText?: boolean; coloredBackground?: boolean; textRules?: WatchColorRule[]; backgroundRules?: WatchColorRule[]; showBoolean?: boolean; booleanValues?: Record<string, boolean>; formula?: string; booleanFormula?: string; formulaMode?: 'calculation' | 'code'; divider?: 'left' | 'right' };
 type WatchSortOrder = { id: WatchColumnId; direction: 'ascending' | 'descending' | 'alphabetical' };
 export type WatchSort = WatchSortOrder & { previous?: WatchSortOrder };
 export const COMPANY_GROUPS = { Sector: 'sector', Theme: 'theme' } as const;
@@ -233,6 +234,7 @@ export function recordWatchlistHistory(data: MarketData, date: string): MarketDa
 function validColumns(columns: WatchColumn[]) {
   return Array.isArray(columns) && columns.length > 0 && columns.every(column =>
     column && validWatchColumnId(column.id) &&
+    (column.metricKey === undefined || isNumericWatchColumn(column.id) && panelFields.has(column.metricKey)) &&
     (column.label === undefined || typeof column.label === 'string' && !!column.label.trim() && column.label.length <= 80) &&
     (column.showBoolean === undefined || typeof column.showBoolean === 'boolean') &&
     (column.booleanValues === undefined || !!column.booleanValues && typeof column.booleanValues === 'object' &&
@@ -563,6 +565,10 @@ export function watchFormulaValue(data: MarketData, symbol: string, formula: str
 }
 
 export function watchColumnValue(data: MarketData, column: WatchColumn, symbol: string) {
+  if (column.metricKey && !column.formula) {
+    const value = panelFieldValue(column.metricKey, symbol, data.resolvedMetrics?.[symbol], data.fundamentals?.[symbol]);
+    return typeof value === 'boolean' ? (value ? 'Yes' : 'No') : value;
+  }
   if (!column.formula) return watchValue(column.id, symbol);
   const key = column.formula.trim().toUpperCase();
   const metricId = Object.hasOwn(data.customWatchMetrics ?? {}, key) ? undefined : metricIdFromFormula(key);

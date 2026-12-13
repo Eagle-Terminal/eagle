@@ -24,6 +24,7 @@ import { useWatchDrag } from './watchDrag.ts';
 
 import { WatchActionIcon } from './WatchActionIcon.tsx';
 import { formulaUsesCatalog, useMetricSnapshots } from '../metrics/useMetrics.ts';
+import { metricIdFromFormula } from '../metrics/formulaKey.ts';
 
 type ExistingItem = { kind: 'folder'; item: WatchFolder } | { kind: 'list'; item: WatchList };
 type AnchoredItem = ExistingItem & { anchor: HTMLButtonElement };
@@ -84,6 +85,7 @@ export function WatchlistPanel({ data: savedData, symbol, selectSymbol, update, 
   const target = screener ?? (list && { kind: 'list' as const, id: list.id });
   const catalogFilters = usesCatalogInFilters(savedData, target);
   const catalogColumns = list?.columns?.some(column =>
+    (column.metricKey && !column.formula && metricIdFromFormula(column.metricKey)) ||
     formulaUsesCatalog(column.formula, savedData.customWatchMetrics) ||
     formulaUsesCatalog(column.booleanFormula, savedData.customWatchMetrics));
   const metricSymbols = !historical && !showCharts && target && (catalogColumns || catalogFilters)

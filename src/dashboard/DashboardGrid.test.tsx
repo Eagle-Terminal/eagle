@@ -1198,6 +1198,44 @@ describe('grade do dashboard no Eagle', () => {
     assert.doesNotMatch(list.textContent!, /Fibonacci/);
   });
 
+  it('compartilha o catálogo entre Watchlist e Data Bar e restaura os campos por ativo', async () => {
+    seed([
+      { id: 'list', kind: 'watchlist', x: 0, y: 0, w: 12, h: 12 },
+      { id: 'price', kind: 'chart', x: 12, y: 0, w: 16, h: 12 },
+    ]);
+    const state = JSON.parse(localStorage.getItem(storageKey)!) as Workspace;
+    state.looseDashboards.find(item => item.id === dashboardId)!.marketData = {
+      ...marketFixture(), symbol: 'ORBX', listId: 'favorites',
+    };
+    localStorage.setItem(storageKey, JSON.stringify(state));
+    let grid = await open();
+    await click(byLabel('Add column', grid));
+    const menu = grid.querySelector('[role=menu][aria-label="Add column"]')!;
+    const categories = (root: Element) => [...root.querySelectorAll('.apps-section-heading .metric-field-count')]
+      .map(count => count.closest('[role=group]')!.getAttribute('aria-label'));
+    const groups = categories(menu);
+    assert.equal(groups.length, 10);
+    await enterValue(byLabel('Search columns', menu), 'MS_003');
+    await click(keylessButton('RS Rating', menu));
+    const table = byLabel('Watchlist assets', grid);
+    assert.match(keylessButton('ORBX', table).closest('tr')!.textContent!, /78/);
+    await click(byLabel('Options for Chart', grid));
+    await click(keylessButton('Settings', byLabel('Actions for Chart', grid)));
+    const drawer = byLabel('Chart settings', grid);
+    await click(keylessButton('Data Bar', drawer));
+    assert.deepEqual(categories(drawer), groups);
+    await enterValue(byLabel('Search data points', drawer), 'MS_003');
+    await click(byLabel('RS Rating', drawer));
+    await key(drawer, 'Escape');
+    assert.match(byLabel('Chart data bar', grid).textContent!, /RS Rating 78/);
+    await click(keylessButton('NRTX', table));
+    assert.match(byLabel('Chart data bar', grid).textContent!, /RS Rating 92/);
+    await cleanup();
+    grid = await open();
+    assert.ok(keylessButton('RS Rating', byLabel('Watchlist assets', grid)));
+    assert.match(byLabel('Chart data bar', grid).textContent!, /RS Rating 92/);
+  });
+
   it('configura a Data Bar, sincroniza opções e restaura a aparência dos gráficos', async () => {
     seed([
       { id: 'chart-a', kind: 'chart', x: 0, y: 0, w: 16, h: 12 },
@@ -2573,9 +2611,11 @@ describe('painéis de Markets', () => {
     await click(byLabel('Add column', grid));
     const columnMenu = grid.querySelector('[role=menu][aria-label="Add column"]')!;
     const columnSearch = byLabel('Search columns', columnMenu);
-    for (const field of ['Theme', 'Sector', 'Industry', 'Sub-Industry']) {
+    await enterValue(columnSearch, 'unknown-column');
+    assert.match(columnMenu.textContent!, /No columns found/);
+    for (const field of ['Sector', 'Industry', 'Sub-Industry']) {
       await enterValue(columnSearch, field);
-      assert.match(columnMenu.textContent!, /No columns found/);
+      assert.ok(keylessButton(field, columnMenu));
     }
     await key(columnSearch, 'Escape');
     const table = byLabel('Watchlist assets', grid);

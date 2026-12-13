@@ -7,7 +7,11 @@ import { useChartDrawings } from './useChartDrawings.ts';
 import { chartClock24, chartTimezone, DEFAULT_CHART_TIMEZONE, DEFAULT_RIGHT_MARGIN, resolveDataBox } from './chartAppearance.ts';
 import { formatCrosshairTime } from './engine/core/timeTicks.ts';
 import type { ManualPriceView } from './engine/core/priceScale.ts';
-import { calculateDataBarATR, DATA_POINTS, dataBarValues, matchingRule } from './chartDataBar.ts';
+import { calculateDataBarATR, dataPointLabel, dataBarValues, isDailyPoint, matchingRule } from './chartDataBar.ts';
+import { formatPanelValue, panelFieldValue } from '../metrics/metricSections.ts';
+import type { Fundamentals } from '../metrics/metricSections.ts';
+import { useMetricSnapshots } from '../metrics/useMetrics.ts';
+import { metricIdFromFormula } from '../metrics/formulaKey.ts';
 import type { ChartSyncGroup, ChartSyncKey, ChartSyncSettings } from './chartSync.ts';
 import { sourcePrice } from './calc/indicators.ts';
 import { ema, sma } from './calc/ma.ts';
@@ -594,8 +598,9 @@ function studyLineOptions(indicator: ChartSettings['indicators'][number], defaul
   };
 }
 
-function ChartDataLine({ chart, bars, dailyBars, timeframe, appearance, indicators, seriesByStudy, selectedId, open, pilotControls, utc = false }: {
-  chart: Chart | null; bars: Bar[]; dailyBars: Bar[]; timeframe: Timeframe; appearance: Appearance; utc?: boolean;
+function ChartDataLine({ chart, bars, symbol, fundamentals, dataValues, timeframe, appearance, indicators, seriesByStudy, selectedId, open, pilotControls, utc = false }: {
+  chart: Chart | null; bars: Bar[]; timeframe: Timeframe; appearance: Appearance; utc?: boolean;
+  symbol: string | null; fundamentals?: Fundamentals; dataValues?: ReturnType<typeof dataBarValues>;
   indicators: ChartSettings['indicators']; seriesByStudy: Map<string, StudySeries>;
   selectedId?: string; open: (anchor: HTMLButtonElement, id: string) => void;
   pilotControls?: ReactNode;
@@ -613,10 +618,8 @@ function ChartDataLine({ chart, bars, dailyBars, timeframe, appearance, indicato
   const current = index !== null && bars[index] ? index : bars.length - 1;
   const activeBar = bars[current], previous = bars[current - 1];
   const dataBar = appearance.dataBar;
-  const needsAtr = dataBar?.show && dataBar.selected.includes('atrMultiple');
-  const dataBarAtr = useMemo(() => needsAtr ? calculateDataBarATR(dailyBars) : [], [dailyBars, needsAtr]);
-  const latest = dailyBars.at(-1);
-  const dataValues = latest && dataBar?.show && dataBar.selected.length ? dataBarValues(latest, dailyBars.at(-2), dataBarAtr.at(-1)) : null;
+  const needsMetrics = dataBar?.show && dataBar.selected.some(id => id !== 'LAB_0' && metricIdFromFormula(id));
+  const snapshot = useMetricSnapshots(symbol && needsMetrics ? [symbol] : [], true)[symbol ?? ''];
   const options = appearance.advanced;
   const fields = [['open', 'Open'], ['high', 'High'], ['low', 'Low'], ['close', 'Close']] as const;
   const shownTime = activeBar && isIntraday(timeframe) && options?.dataDate
@@ -650,15 +653,18 @@ function ChartDataLine({ chart, bars, dailyBars, timeframe, appearance, indicato
       Math.round((activeBar.close - activeBar.low) / (activeBar.high - activeBar.low) * 100) + '%' : undefined,
   };
   return <>
-    {dataBar && dataValues && <div className="chart-data-bar" role="group" aria-label="Chart data bar">
+    {dataBar?.show && dataBar.selected.length > 0 && <div className="chart-data-bar" role="group" aria-label="Chart data bar">
       {dataBar.selected.map(id => {
         const style = dataBar.styles?.[id];
-        const value = dataValues[id];
-        const rule = matchingRule(value, style?.rules);
-        const text = !Number.isFinite(value) ? '—' : id === 'volume' || id === 'dollarVolume' ? volumeFormat.format(value) :
-          value.toFixed(2) + (id === 'changePct' ? '%' : '');
+        const value = isDailyPoint(id) ? dataValues?.[id] : panelFieldValue(id, symbol, snapshot?.values, fundamentals);
+        const rule = typeof value === 'number' ? matchingRule(value, style?.rules) : undefined;
+        let text = formatPanelValue(value);
+        if (isDailyPoint(id) && typeof value === 'number' && Number.isFinite(value)) {
+          text = id === 'volume' || id === 'dollarVolume' ? volumeFormat.format(value) :
+            value.toFixed(2) + (id === 'changePct' ? '%' : '');
+        }
         return <span key={id} style={{ color: rule?.text ?? style?.text, backgroundColor: rule?.background ?? style?.background }}>
-          {style?.label || DATA_POINTS[id].label} <strong>{text}</strong>
+          {style?.label || dataPointLabel(id)} <strong>{text}</strong>
         </span>;
       })}
     </div>}
@@ -693,7 +699,7 @@ function ChartDataLine({ chart, bars, dailyBars, timeframe, appearance, indicato
   </>;
 }
 
-export default function ChartPanel({ symbol, header, settings, library, update, updateLibrary,
+export default function ChartPanel({ symbol, fundamentals, header, settings, library, update, updateLibrary,
   panelId, syncGroup, syncSettings, setSync, applyToDashboard, views, saveView, size = 'normal', selectSymbol, searchSymbols, company, events }: {
   symbol: string | null; header: (controls: ChartHeaderControls) => ReactNode;
   /** The panel's saved views by interval, and where a finished zoom or scroll is saved. */
@@ -706,6 +712,7 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
   selectSymbol?: (symbol: string) => void;
   searchSymbols?: ChartSearchSymbol[];
   company?: ChartCompany;
+  fundamentals?: Fundamentals;
   events?: ChartEvent[];
 }) {
   const scaleZoom = size === 'small' ? 0.85 : size === 'large' ? 1.15 : 1;
@@ -877,6 +884,17 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
     const end = need.end;
     return end === null ? studyDaily.bars : studyDaily.bars.filter(bar => bar.time <= end);
   }, [demo, grouped, history.daily, pilotInterval, bars, dailyCoverage, studyDaily.bars, need.end]);
+  // Current snapshots must not be shown over a historical segment.
+  const metricSymbol = !historyPilot || history.atHead ? symbol : null;
+  const dataBar = settings.appearance.dataBar;
+  const editingSettings = menu?.kind === 'settings';
+  const needsDaily = editingSettings || dataBar?.show && dataBar.selected.some(isDailyPoint);
+  const needsAtr = editingSettings || dataBar?.selected.includes('atrMultiple');
+  const dataValues = useMemo(() => {
+    const latest = dailyBars.at(-1);
+    if (!needsDaily || !latest) return undefined;
+    return dataBarValues(latest, dailyBars.at(-2), needsAtr ? calculateDataBarATR(dailyBars).at(-1) : undefined);
+  }, [dailyBars, needsDaily, needsAtr]);
   // Relative-strength benchmarks are series of their own: the dates of the chart's need, from the same stored series,
   // grouped like the chart's and followed by the session in progress. A thinly traded asset spans more dates than
   // the benchmark's bars of the same count, so the benchmark is asked for those dates (benchmarkNeed).
@@ -1218,7 +1236,8 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
         <ChartView className="chart-panel-canvas" options={CHART_OPTIONS} onChart={setChart}
           aria-label={historyPilot ? `${symbol ?? 'Historical'} chart` : `${symbol ?? 'DEMO'} chart with simulated data`} />
         <div className="chart-overlay">
-          <ChartDataLine chart={chart} bars={bars} dailyBars={dailyBars} timeframe={settings.timeframe} appearance={appearance} utc={cryptoPair}
+          <ChartDataLine chart={chart} bars={bars} symbol={metricSymbol} dataValues={dataValues}
+            fundamentals={metricSymbol ? fundamentals : undefined} timeframe={settings.timeframe} appearance={appearance} utc={cryptoPair}
             indicators={historyPilot ? activeIndicators : availableIndicators} seriesByStudy={studySeries} selectedId={selectedIndicator?.id}
             pilotControls={historyPilot ? <>
               {symbol && appearance.advanced?.dataSymbol !== false && <span>{symbol}</span>}
@@ -1282,6 +1301,8 @@ export default function ChartPanel({ symbol, header, settings, library, update, 
       openEditor(id);
     }} />}
     {menu?.kind === 'settings' && <ChartSettingsMenu anchor={menu.anchor} settings={settings} change={update} continuous={cryptoPair}
+      symbol={metricSymbol} fundamentals={metricSymbol ? fundamentals : undefined}
+      localValues={new Set(Object.keys(dataValues ?? {}).filter(id => isDailyPoint(id) && Number.isFinite(dataValues?.[id])))}
       applyToDashboard={applyToDashboard} syncSettings={syncSettings} setSync={setSync} onClose={() => close(true)} />}
     {menu && selectedIndicator && <IndicatorMenu key={selectedIndicator.id} anchor={menu.anchor} indicator={selectedIndicator} timeframe={settings.timeframe}
       chooseRange={selectedIndicator.kind === 'fixedProfile' && chart ? () => {

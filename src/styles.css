@@ -1302,5 +1302,9 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .chart-menu-body .chart-switch:disabled { opacity: .45; cursor: default; }
 .metric-field-count { margin-left: auto; color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
 .metric-family > button[aria-expanded] { font-weight: 600; }
+.chart-menu-body .metric-family > .chart-field { padding-left: 25px; }
+.chart-menu-body .metric-family > .chart-field .chart-switch { flex-shrink: 0; }
+.metric-catalog-option:disabled { color: var(--muted); }
+.chart-menu-body [role='checkbox'][aria-checked='true']::after { margin-left: auto; content: '✓'; color: var(--gold); }
 .action-menu:has(> .picker-header) .action-menu-scroll .metric-family > button.metric-catalog-option { padding-left: 25px; }
 .metric-catalog-option[data-added]::after { content: '✓'; margin-left: auto; color: var(--gold); }

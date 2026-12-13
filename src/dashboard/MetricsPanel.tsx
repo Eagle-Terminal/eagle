@@ -1,7 +1,7 @@
 import { useWatchDrag } from './watchDrag.ts';
 import { MetricsSplit } from './MetricsSplit.tsx';
 import { MetricSeparator } from './MetricSeparator.tsx';
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { findSeparatorPlacement } from './metricSeparatorPlacement.ts';
 import type { SeparatorPlacement } from './metricSeparatorPlacement.ts';
@@ -21,7 +21,7 @@ import type { CompanyProfileTab, MetricResultTable, MetricsCompanyProfile, Metri
 import { PickerHeader } from './PickerHeader.tsx';
 import { normalizeSearch } from './SearchField.tsx';
 import { MetricCatalogPicker } from '../metrics/MetricCatalogPicker.tsx';
-import { eagleLabels, eagleMetricIds, metricSections } from '../metrics/metricSections.ts';
+import { eagleLabels, eagleMetricIds, formatPanelValue, metricSections, panelFields, panelFieldValue } from '../metrics/metricSections.ts';
 import { metricIdFromFormula } from '../metrics/formulaKey.ts';
 import { useMetricSnapshots } from '../metrics/useMetrics.ts';
 
@@ -54,7 +54,6 @@ function closedGroups({ closedMetricGroups }: MetricsPreferences) {
 }
 const number = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const growth = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1, signDisplay: 'exceptZero' });
-const catalogNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 });
 
 function GrowthCell({ change }: { change?: number }) {
   const trend = change === undefined || change === 0 ? undefined : change > 0 ? 'up' : 'down';
@@ -62,7 +61,6 @@ function GrowthCell({ change }: { change?: number }) {
 }
 
 export function MetricsPanel({ symbol, data, update }: { symbol: string | null; data: MarketData; update: UpdateMarket }) {
-  const [catalog, setCatalog] = useState<typeof import('../metrics/catalog.ts')>();
   const [manualTemplate, setManualTemplate] = useState<{ symbol: string | null; id?: string }>();
   const selected = manualTemplate?.symbol === symbol && (manualTemplate.id === undefined || data.metricsProfiles?.some(item => item.id === manualTemplate.id))
     ? manualTemplate.id : activeMetricsTemplate(data, symbol);
@@ -119,27 +117,17 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
   const visibleLayout = layout.map(column => column.filter(id => !hiddenFundamentals.includes(instanceLabel(id))));
   const comparisonLabels = [...new Set(visibleLayout.flat().filter(id => !id.startsWith('separator:')).map(instanceLabel))];
   const hasCatalogMetrics = comparisonLabels.some(metricIdFromFormula);
-  const needsCatalog = Boolean(customize) || hasCatalogMetrics;
-  useEffect(() => {
-    if (needsCatalog && !catalog) void import('../metrics/catalog.ts').then(setCatalog);
-  }, [needsCatalog, catalog]);
   const needsValues = hasCatalogMetrics || (metricLayout && comparisonLabels.some(label => eagleMetricIds.has(label)));
   const catalogSnapshots = useMetricSnapshots(needsValues ? comparisons : [], true);
 
   function displayMetricName(label: string) {
-    const id = metricIdFromFormula(label);
-    return id ? eagleLabels.get(id) ?? catalog?.metricById.get(id)?.name ?? label : label;
+    return panelFields.get(label)?.label ?? label;
   }
 
   function displayMetricValue(ticker: string | null, label: string) {
     if (!ticker) return '-';
-    const catalogId = metricIdFromFormula(label) ?? eagleMetricIds.get(label);
     const saved = data.fundamentals?.[ticker]?.[label];
-    if (saved !== undefined || !catalogId) return saved ?? '-';
-    const value = catalogSnapshots[ticker]?.values[catalogId] ?? data.fundamentals?.[ticker]?.[eagleLabels.get(catalogId) ?? label];
-    if (typeof value === 'number') return catalogNumber.format(value);
-    if (typeof value === 'boolean') return value ? 'Yes' : 'No';
-    return value ?? '-';
+    return saved ?? formatPanelValue(panelFieldValue(fieldKey(label), ticker, catalogSnapshots[ticker]?.values, data.fundamentals?.[ticker]));
   }
   const draggingMetric = drag.source?.kind === 'column';
   const canAddColumn = draggingMetric && layout.length < METRIC_COLUMN_LIMIT;
@@ -482,12 +470,11 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
             </div>}
           </>}
       </MetricGroup>}
-      {catalog ? <MetricCatalogPicker symbol={symbol} catalog={catalog.metricCatalog} search={search}
+      <MetricCatalogPicker symbol={symbol} search={search}
         closed={closed} toggle={toggleGroup} hasResults={Boolean(shownTables.length)}
         visible={new Set(comparisonLabels.map(fieldKey))} fundamentals={symbol ? data.fundamentals?.[symbol] : undefined}
         selected={selection.active ? selection.ids : undefined}
         onChoose={key => selection.active ? selection.toggle(key) : updateVisibility([key], true, true)} />
-        : <p className="empty-list" role="status">Loading metrics…</p>}
     </ActionMenu>}
 
     <div className="metrics-panel-sections" data-resized={resized || undefined}>

@@ -14,6 +14,7 @@ import { EVENT_KINDS } from './chartAppearance.ts';
 import { EVENT_KEYS } from './chartInfo.ts';
 import { DEFAULT_DATA_BAR } from './chartDataBar.ts';
 import { DataBarSettings } from './DataBarSettings.tsx';
+import type { Fundamentals } from '../metrics/metricSections.ts';
 import { SYNC_FIELDS } from './chartSync.ts';
 import type { ChartSyncKey, ChartSyncSettings } from './chartSync.ts';
 import { DEFAULT_APPEARANCE, INDICATORS, indicatorLabel } from './chartSettings.ts';
@@ -229,7 +230,9 @@ export function ChartPicker({ anchor, onClose, shortcuts, library, toggleFavorit
 
 const SETTINGS_TABS = ['Chart', 'Display', 'Data Bar'] as const;
 
-export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDashboard, syncSettings, setSync, continuous = false }: MenuAnchor & {
+export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDashboard, syncSettings, setSync, continuous = false,
+  symbol = null, fundamentals, localValues }: MenuAnchor & {
+  symbol?: string | null; fundamentals?: Fundamentals; localValues?: ReadonlySet<string>;
   settings: ChartSettings; change: (update: (settings: ChartSettings) => ChartSettings) => void;
   /** A crypto chart: one 24h session, so no Regular or Extended choice. */
   continuous?: boolean;
@@ -472,6 +475,7 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
     </div>}>
     <div className="chart-menu-body">
       {tab === 'Data Bar' && <DataBarSettings bar={appearance.dataBar ?? DEFAULT_DATA_BAR} query={query}
+        symbol={symbol} fundamentals={fundamentals} localValues={localValues} clearSearch={() => setQuery('')}
         update={patch => change(current => ({ ...current, appearance: {
           ...current.appearance, dataBar: patch(current.appearance.dataBar ?? DEFAULT_DATA_BAR),
         } }))} />}

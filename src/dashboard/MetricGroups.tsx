@@ -8,12 +8,12 @@ export function filterMetricGroups<T>(groups: readonly MetricGroupData<T>[], mat
   })).filter(group => group.fields.length);
 }
 
-export function MetricGroup({ name, count, expanded, toggle, children }: {
-  name: string; count?: number; expanded: boolean; toggle: () => void; children: ReactNode;
+export function MetricGroup({ name, count, expanded, toggle, children, dialog }: {
+  name: string; count?: number; expanded: boolean; toggle: () => void; children: ReactNode; dialog?: boolean;
 }) {
   return <div role="group" aria-label={name}>
     <div className="section-heading apps-section-heading">
-      <button type="button" role="menuitem" tabIndex={-1} aria-expanded={expanded}
+      <button type="button" role={dialog ? undefined : 'menuitem'} tabIndex={dialog ? 0 : -1} aria-expanded={expanded}
         onClick={toggle}>{name}{count !== undefined && <span className="metric-field-count">{count}</span>}
         <span aria-hidden="true">{expanded ? '▾' : '▸'}</span></button>
     </div>

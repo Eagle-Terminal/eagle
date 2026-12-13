@@ -1,4 +1,6 @@
+import { metricCatalog } from './catalog.ts';
 import type { Metric } from './catalog.ts';
+import type { MetricValues } from './inputs.ts';
 import { normalizeSearch } from '../dashboard/SearchField.tsx';
 
 export const metricSections = [
@@ -122,7 +124,7 @@ function labFamily({ category, family, name }: Metric) {
 }
 
 export type PanelField = { label: string; key: string; metric?: Metric; search: string };
-export function groupPanelFields(catalog: readonly Metric[]) {
+function groupPanelFields(catalog: readonly Metric[]) {
   const sections = new Map(metricSections.map(section => [section, new Map<string, PanelField[]>()]));
   function add(section: Section, family: string, label: string, metric?: Metric) {
     const families = sections.get(section)!;
@@ -142,4 +144,24 @@ export function groupPanelFields(catalog: readonly Metric[]) {
   return [...sections].map(([name, families]) => ({
     name, families: [...families].map(([name, fields]) => ({ name, fields })),
   }));
+}
+
+export const panelSections = groupPanelFields(metricCatalog);
+export const panelFields = new Map(panelSections.flatMap(section =>
+  section.families.flatMap(family => family.fields.map(field => [field.key, field] as const))));
+
+export type Fundamentals = Record<string, string | number>;
+export function panelFieldValue(key: string, symbol: string | null, values?: MetricValues, fundamentals?: Fundamentals) {
+  const field = panelFields.get(key);
+  if (!field) return undefined;
+  if (key === 'LAB_0') return symbol ?? undefined;
+  const value = field.metric && values?.[field.metric.id];
+  return value ?? fundamentals?.[field.label];
+}
+
+const numberFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 });
+export function formatPanelValue(value: string | number | boolean | undefined) {
+  if (typeof value === 'number') return Number.isFinite(value) ? numberFormat.format(value) : '-';
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  return value ?? '-';
 }
