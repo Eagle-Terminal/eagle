@@ -1,10 +1,13 @@
 import { createHash } from 'node:crypto';
+import { validCalendarDate } from '../src/dashboard/calendarDates.ts';
 
 const feeds = [
   { url: 'https://www.federalreserve.gov/feeds/press_all.xml', source: 'Federal Reserve', region: 'US' },
   { url: 'https://www.ecb.europa.eu/rss/press.html', source: 'ECB', region: 'EU' },
 ];
 const aaiiUrl = 'https://www.aaii.com/sentimentsurvey/sent_results';
+const fearGreedUrl = 'https://feargreedflow.com/api/fear-greed';
+const beaUrl = 'https://apps.bea.gov/API/signup/release_dates.json';
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const entities = { amp: '&', lt: '<', gt: '>', apos: "'", quot: '"', nbsp: ' ' };
 const text = value => value.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/<[^>]*>/g, '')
@@ -63,6 +66,34 @@ export function aaiiSurveys(html, now = new Date()) {
   return [...reports.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
 
+export function beaSchedule(payload) {
+  const events = new Map();
+  for (const [name, entry] of Object.entries(payload ?? {})) {
+    if (!name || !Array.isArray(entry?.release_dates)) continue;
+    for (const release of entry.release_dates) {
+      if (typeof release !== 'string' || !/(?:Z|[+-]\d{2}:\d{2})$/.test(release)) continue;
+      const time = Date.parse(release);
+      if (!Number.isFinite(time)) continue;
+      const id = createHash('sha256').update(time + '|' + name).digest('hex');
+      events.set(id, { id, time, name, country: 'US' });
+    }
+  }
+  if (!events.size) throw new Error('Empty BEA calendar');
+  return [...events.values()].sort((a, b) => a.time - b.time);
+}
+
+export function fearGreedSeries(payload) {
+  if (!Array.isArray(payload?.dates) || !Array.isArray(payload?.values) || payload.dates.length !== payload.values.length)
+    throw new Error('Invalid Fear & Greed dataset');
+  const points = new Map();
+  payload.dates.forEach((date, index) => {
+    const score = payload.values[index];
+    if (validCalendarDate(date) && Number.isFinite(score) && score >= 0 && score <= 100) points.set(date, { date, score });
+  });
+  if (!points.size) throw new Error('Empty Fear & Greed dataset');
+  return [...points.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
+
 async function download(fetch, url) {
   const response = await fetch(url, { signal: AbortSignal.timeout(10_000), redirect: 'error' });
   if (!response.ok) throw new Error('Research feed returned HTTP ' + response.status);
@@ -88,6 +119,10 @@ export function createResearchRoute(fetch = globalThis.fetch) {
       };
     } }],
     ['aaii', { ttl: 3_600_000, load: async () => ({ series: aaiiSurveys(await download(fetch, aaiiUrl)) }) }],
+    ['bea', { ttl: 3_600_000, load: async () => ({ source: 'BEA schedule',
+      data: beaSchedule(JSON.parse(await download(fetch, beaUrl))) }) }],
+    ['fear-greed', { ttl: 1_800_000, load: async () => ({ source: 'Feargreedflow',
+      series: fearGreedSeries(JSON.parse(await download(fetch, fearGreedUrl))) }) }],
   ]);
   const cache = new Map();
   const inflight = new Map();

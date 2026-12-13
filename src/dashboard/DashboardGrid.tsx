@@ -153,7 +153,7 @@ function FmpStatus({ feed }: { feed: ReturnType<typeof useFmpResearch>[keyof Ret
   if (feed.status === 'idle') return null;
   const window = feed.data?.from && feed.data.to ? ` · ${feed.data.from}–${feed.data.to}` : '';
   return <span className="panel-price-source" role="status">
-    {feed.status === 'loading' ? 'Loading FMP…' : feed.data ? `FMP${window}` : 'FMP feed unavailable'}
+    {feed.status === 'loading' ? 'Loading feed…' : feed.data ? `${feed.data.source}${window}` : 'Research feed unavailable'}
     {feed.data && (feed.status === 'stale' || feed.status === 'failed') && ' · Last received'}
     {feed.status === 'failed' && <button type="button" onClick={feed.retry}>Retry</button>}
   </span>;
