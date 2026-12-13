@@ -6,6 +6,7 @@ import { isHistorySeries, isHistorySymbol } from '../src/chart/historyUniverse.t
 import { createMetricInputsRoute } from './metricInputsRoute.mjs';
 import { createAssetNamesRoute } from './assetNamesRoute.mjs';
 import { createCotRoute } from './cotRoute.mjs';
+import { createNewsRoute, newsSymbols } from './newsRoute.mjs';
 
 export const HISTORY_HEADERS = [
   'X-Eagle-History-Cache', 'X-Eagle-History-Symbol', 'X-Eagle-History-Interval', 'X-Eagle-History-Session',
@@ -43,9 +44,10 @@ export function historyServiceUrl(value) {
  * `live`: forwards /api/chart-live (symbols and after) instead of /api/chart-history. `notice`: forwards POST
  * /api/chart-notice, the service validating the notice.
  */
-export function createHistoryProxy({ base, token, fetch = globalThis.fetch, timeoutMs = 90_000, log = () => {}, live = false, notice = false, metrics = false, assetNames = false }) {
+export function createHistoryProxy({ base, token, fetch = globalThis.fetch, timeoutMs = 90_000, log = () => {}, live = false, notice = false, metrics = false, assetNames = false, news = false }) {
   if (!token || token.length < 32) throw new Error('The remote chart history requires EAGLE_HISTORY_TOKEN in the server environment');
   const origin = historyServiceUrl(String(base));
+  const unavailable = news ? '{"error":"Company news unavailable"}' : UNAVAILABLE;
   return async function historyProxy(req, res) {
     const reply = (code, body) => {
       if (res.destroyed || res.writableEnded) return;
@@ -59,6 +61,11 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
     if (notice) return forwardNotice(req, reply);
     if (assetNames) return forward('/api/asset-names', new URLSearchParams(), 'asset names', reply, res);
     const params = new URL(req.url ?? '/', 'http://localhost').searchParams;
+    if (news) {
+      const symbols = newsSymbols(params.get('symbols'));
+      if (!symbols) return reply(400, '{"error":"Invalid news symbols"}');
+      return forward('/api/news', new URLSearchParams(symbols.length ? { symbols: symbols.join(',') } : {}), 'news', reply, res);
+    }
     if (metrics) {
       const ticker = params.get('symbol');
       if (!ticker || !/^(?=.*[A-Z0-9])[A-Z0-9.-]{1,12}$/.test(ticker)) return reply(400, '{"error":"Invalid symbol"}');
@@ -128,7 +135,7 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
           return reply(404, NO_BARS);
         }
         log(`Chart history ${series}: history service HTTP ${upstream.status}` + (reason ? ` (${reason})` : ''));
-        return reply(502, reason ? JSON.stringify({ error: 'Chart history unavailable', reason }) : UNAVAILABLE);
+        return reply(502, reason && !news ? JSON.stringify({ error: 'Chart history unavailable', reason }) : unavailable);
       }
       for (const name of HISTORY_HEADERS) {
         const value = upstream.headers.get(name);
@@ -137,7 +144,7 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
       reply(200, body);
     } catch (error) {
       log(`Chart history ${series}: history service unreachable (${error.name})`);
-      reply(502, UNAVAILABLE);
+      reply(502, unavailable);
     }
   }
 }
@@ -155,6 +162,8 @@ export function createHistoryRoutes({
   const makeMetrics = options => separateMetrics ? createHistoryProxy({ base: metricsBase, token: metricsToken, log, ...options }) : make(options);
   return new Map([
     ['/api/cot', createCotRoute()],
+    ['/api/news', process.env.ALPACA_API_KEY_ID && process.env.ALPACA_API_SECRET
+      ? createNewsRoute() : makeMetrics({ news: true, timeoutMs: 20_000 })],
     ['/api/asset-names', process.env.ALPACA_API_KEY_ID && process.env.ALPACA_API_SECRET
       ? createAssetNamesRoute() : makeMetrics({ assetNames: true, timeoutMs: 15_000 })],
     ['/api/metric-inputs', separateMetrics || remoteMetrics ? makeMetrics({ metrics: true }) : createMetricInputsRoute()],

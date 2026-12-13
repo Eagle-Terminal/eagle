@@ -59,7 +59,7 @@ export const NEWS_FEEDS: { id: NewsFeed; name: string }[] = [
 ];
 export const NEWS_ALL = 'all';
 export const MAX_NEWS = 120;
-export const defaultNews: NewsSettings = { feed: 'macro', scope: NEWS_ALL };
+export const defaultNews: NewsSettings = { feed: 'companies', scope: NEWS_ALL };
 
 export function validNewsFeed(value: unknown): value is NewsFeed {
   return value === 'macro' || value === 'companies';

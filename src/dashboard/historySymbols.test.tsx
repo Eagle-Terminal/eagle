@@ -106,7 +106,8 @@ describe('history symbols in a saved dashboard', () => {
     const results = byLabel('Quarterly results');
     assert.match(results.textContent!, /Q4 2026/);
     assert.match(results.textContent!, /2\.15/);
-    assert.match(byLabel('Advance vs Decline', byLabel('Market Breadth')).textContent!, /- Advance- Decline/);
+    const breadthCounts = byLabel('Advance vs Decline', byLabel('Market Breadth')).querySelectorAll('.market-breadth-counts span');
+    assert.deepEqual([...breadthCounts].map(item => item.textContent), ['— Advance', '— Decline']);
     assert.equal(saved().priceBars, undefined);
     assert.equal(saved().financialResults, undefined);
   });
