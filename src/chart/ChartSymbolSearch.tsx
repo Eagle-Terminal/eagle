@@ -47,7 +47,7 @@ export function ChartSymbolSearch({ anchor, query, setQuery, symbols, selectSymb
         }} />
     </div>}>
     {results.length > 0
-      ? <div ref={list} id={resultsId} className="chart-search-results" role="listbox" aria-label="Symbol results">
+      ? <div ref={list} id={resultsId} className="chart-search-results asset-search-results" role="listbox" aria-label="Symbol results">
           {results.map((item, index) => <button type="button" role="option" tabIndex={-1}
             id={`${resultsId}-${index}`} key={item.ticker} aria-selected={index === active}
             onMouseDown={event => event.preventDefault()} onMouseEnter={() => setCursor(index)} onClick={() => choose(item.ticker)}>

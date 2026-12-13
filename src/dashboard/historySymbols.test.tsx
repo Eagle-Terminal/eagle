@@ -99,7 +99,11 @@ describe('history symbols in a saved dashboard', () => {
     await dispatch(input, new window.Event('input', { bubbles: true }));
     const suggestion = byLabel('Ticker suggestions').querySelector('button')!;
     assert.match(suggestion.textContent!, /NVDANVIDIA Corporation/);
-    await click(suggestion);
+    await key(input, 'ArrowDown');
+    assert.equal(input.getAttribute('aria-activedescendant'), suggestion.id);
+    assert.equal(document.activeElement, input);
+    await key(input, 'Enter');
+    assert.equal(input.value, 'NVDA, ');
     await click([...input.form!.querySelectorAll('button')].find(item => item.textContent === 'Add')!);
     await settle(service);
     assert.deepEqual(saved().lists.find(item => item.id === 'favorites')!.symbols, ['AAPL', 'NVDA']);

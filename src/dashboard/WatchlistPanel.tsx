@@ -600,7 +600,6 @@ export function WatchlistPanel({ data: savedData, symbol, selectSymbol, update, 
         <form className="market-ticker-form" onSubmit={event => { event.preventDefault(); void addTickers(); }}>
           <TickerSuggestions value={tickerText} onChange={setTickerText} symbols={assetCatalog} validTickers={canAdd}
             invalid={Boolean(invalidTicker)} normalizePaste={normalizeTickerPaste} />
-          <button type="submit" disabled={!canAdd}>Add</button>
           {invalidTicker && <small role="status">Invalid ticker: {invalidTicker}</small>}
         </form>
       </ActionMenu>}
