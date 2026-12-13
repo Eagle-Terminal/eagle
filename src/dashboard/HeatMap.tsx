@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChartTemplates } from './ChartTemplates.tsx';
 import { BubbleChartPicker } from './BubbleChartPicker.tsx';
-import { bubbleSourceGroups, bubbleSources, defaultBubbleSource } from './bubbleChart.ts';
-import { HEAT_FIELDS, heatGroups, heatLayout, isHeatField } from './heatMap.ts';
+import { historyPilot } from '../chart/historyPilot.ts';
+import { bubbleSourceGroups } from './bubbleChart.ts';
+import { HEAT_FIELDS, heatGroups, heatLayout, heatMapSymbols, heatMapView, isHeatField } from './heatMap.ts';
 import type { HeatField, HeatIndustry, HeatMapSettings, HeatMapView, HeatRect, HeatSector } from './heatMap.ts';
-import { watchSymbolsFor } from './marketData.ts';
 import type { MarketData } from './marketData.ts';
 
 type HeatMapProps = {
@@ -20,50 +20,44 @@ const format = (field: HeatField, value?: number) => value === undefined ? '—'
   field === 'PCT_D' || field === 'PCT_WTD' ? shortPercent.format(value) + '%' :
     field === 'DIVIDEND_YIELD' ? compact.format(value) + '%' : compact.format(value);
 
-function defaultView(source: string): HeatMapView {
-  return { source, color: 'PCT_D', size: 'MARKET_CAP' };
-}
-
-function useHeatMapView(data: MarketData, settings?: HeatMapSettings) {
-  const sources = useMemo(() => bubbleSources(data), [data]);
-  const source = sources.find(item => item.key === settings?.view.source) ?? defaultBubbleSource(sources);
-  const current: HeatMapView = { ...(settings?.view ?? defaultView(source?.key ?? 'list:favorites')), source: source?.key ?? 'list:favorites' };
-  return { sources, source, current };
-}
-
 export function HeatMapToolbar({ data, settings, onSettings }: HeatMapProps) {
-  const { sources, current } = useHeatMapView(data, settings);
+  const { options, view } = useMemo(() => heatMapView(data, settings, historyPilot), [data, settings]);
+  const fallback = useMemo(() => heatMapView(data, undefined, historyPilot).view, [data]);
   function update(patch: Partial<HeatMapView>) {
-    onSettings({ view: { ...current, ...patch }, templates: settings?.templates });
+    onSettings({ view: { ...view, ...patch }, templates: settings?.templates });
   }
 
   return <div className="market-tools heat-map-toolbar">
     <div className="heat-map-controls">
       <BubbleChartPicker label="Universe" marker={<svg viewBox="0 0 16 16"><path d="M2.5 3.5h11v9h-11zm0 4h11m-5.5-4v9" /></svg>}
-        value={current.source} options={sources} groups={bubbleSourceGroups} onSelect={source => update({ source })} />
+        value={view.source} options={options} groups={bubbleSourceGroups} onSelect={source => update({ source })} />
       <BubbleChartPicker label="Displayed Value" marker={<svg viewBox="0 0 16 16"><path d="m3 8 4-4 5 5-4 4zM6 4 5 2m4 8H5m8 0 1.5 2" /></svg>}
-        value={current.color} options={fields} onSelect={color => { if (isHeatField(color)) update({ color }); }} />
+        value={view.color} options={fields} onSelect={color => { if (isHeatField(color)) update({ color }); }} />
       <BubbleChartPicker label="Box Sizing" marker={<svg viewBox="0 0 16 16"><path d="M3 6V3h3m4 0h3v3m0 4v3h-3m-4 0H3v-3" /></svg>}
-        value={current.size} options={fields} onSelect={size => { if (isHeatField(size)) update({ size }); }} />
+        value={view.size} options={fields} onSelect={size => { if (isHeatField(size)) update({ size }); }} />
     </div>
-    <ChartTemplates label="Heat Map" settings={settings} fallback={defaultView(defaultBubbleSource(sources)?.key ?? 'list:favorites')} onSettings={onSettings} />
+    <ChartTemplates label="Heat Map" settings={settings} fallback={fallback} onSettings={onSettings} />
   </div>;
 }
 
-export function HeatMap({ data, settings, selected, selectSymbol }: Omit<HeatMapProps, 'onSettings'> & {
+export function HeatMap({ data, settings, selected, selectSymbol, failed }: Omit<HeatMapProps, 'onSettings'> & {
   selected: string | null;
   selectSymbol: (ticker: string) => void;
+  failed: boolean;
 }) {
-  const { source, current } = useHeatMapView(data, settings);
+  const { source, view } = useMemo(() => heatMapView(data, settings, historyPilot), [data, settings]);
   const groups = useMemo(() => {
-    return heatGroups(source ? watchSymbolsFor(data, source) : [], data.watchMetrics,
-      data.companies, { color: current.color, size: current.size });
-  }, [source, data, current.color, current.size]);
+    const symbols = heatMapSymbols(data, source);
+    const priced = source?.kind === 'overview' ? symbols.filter(symbol => Number.isFinite(data.watchMetrics?.[symbol]?.PRICE)) : symbols;
+    return heatGroups(priced, data.watchMetrics, data.companies, view);
+  }, [source, data, view]);
 
   return <section className="heat-map" aria-label="Heat Map">
-    {groups.length ? <HeatMapPlot key={source?.key ?? 'list:favorites'} groups={groups} color={current.color} size={current.size}
+    {groups.length ? <HeatMapPlot key={view.source} groups={groups} color={view.color} size={view.size}
       selected={selected} selectSymbol={selectSymbol} />
-      : <p className="grid-panel-placeholder">No assets in this universe.</p>}
+      : <p className="grid-panel-placeholder" role="status">{source?.kind === 'overview'
+        ? failed ? 'Daily prices unavailable.' : 'Loading daily prices…'
+        : 'No assets match this universe. Choose another watchlist or add tickers.'}</p>}
   </section>;
 }
 

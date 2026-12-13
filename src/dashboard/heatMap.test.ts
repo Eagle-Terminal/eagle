@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { heatGroups, heatLayout } from './heatMap.ts';
+import { heatGroups, heatLayout, heatMapSymbols, heatMapView } from './heatMap.ts';
+import { DEFAULT_MARKET } from './marketData.ts';
+
+test('uses the selected watchlist instead of the overview when the list is configured', () => {
+  const watchlist = { id: 'stocks', name: 'Stocks', folderId: null, symbols: ['AAPL', 'MSFT'] };
+  const data = { ...DEFAULT_MARKET, lists: [...DEFAULT_MARKET.lists, watchlist] };
+  const selected = heatMapView(data, { view: { source: 'list:stocks', color: 'PCT_WTD', size: 'PRICE' } }, true);
+  assert.deepEqual(selected.view, { source: 'list:stocks', color: 'PCT_WTD', size: 'PRICE' });
+  assert.deepEqual(heatMapSymbols(data, selected.source), watchlist.symbols);
+});
 
 test('groups assets and sizes each block independently of its color metric', () => {
   const groups = heatGroups(['AAA', 'BBB', 'CCC', 'AAA'], {

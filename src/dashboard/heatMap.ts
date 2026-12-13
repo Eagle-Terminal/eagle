@@ -1,4 +1,6 @@
-import { bubbleMetrics } from './bubbleChart.ts';
+import { HISTORY_PILOT_SYMBOLS } from '../chart/historyUniverse.ts';
+import { bubbleMetrics, bubbleSources, defaultBubbleSource } from './bubbleChart.ts';
+import { UNIVERSE_WATCHLIST_ID, watchSymbolsFor } from './marketData.ts';
 import type { MarketData } from './marketData.ts';
 import { validChartSettings } from './chartTemplates.ts';
 import type { ChartSettings } from './chartTemplates.ts';
@@ -7,6 +9,36 @@ export const HEAT_FIELDS = { ...bubbleMetrics, VOLUME: 'Volume' } as const;
 export type HeatField = keyof typeof HEAT_FIELDS;
 export type HeatMapView = { source: string; color: HeatField; size: HeatField };
 export type HeatMapSettings = ChartSettings<HeatMapView>;
+
+const overview = {
+  key: 'market:us-large-caps',
+  name: 'US Large Caps & ETFs',
+  group: 'Watchlist Presets',
+  kind: 'overview',
+} as const;
+type HeatMapSource = ReturnType<typeof bubbleSources>[number] | typeof overview;
+
+export function heatMapView(data: MarketData, settings: HeatMapSettings | undefined, livePrices: boolean) {
+  const lists = bubbleSources(data).filter(source =>
+    !livePrices || source.kind !== 'list' || source.id !== UNIVERSE_WATCHLIST_ID ||
+    watchSymbolsFor(data, source, true).length > 0);
+  const options: HeatMapSource[] = livePrices ? [overview, ...lists] : lists;
+  const saved = options.find(source => source.key === settings?.view.source);
+  const source = saved ?? (livePrices
+    ? defaultBubbleSource(lists.filter(list => watchSymbolsFor(data, list, true).length > 0)) ?? overview
+    : defaultBubbleSource(lists));
+  const view: HeatMapView = {
+    color: settings?.view.color ?? 'PCT_D',
+    size: settings?.view.size ?? (source?.kind === 'overview' ? 'VOLUME' : 'MARKET_CAP'),
+    source: source?.key ?? 'list:favorites',
+  };
+  return { options, source, view };
+}
+
+export function heatMapSymbols(data: MarketData, source: HeatMapSource | undefined, withoutConditions = false): string[] {
+  if (!source) return [];
+  return source.kind === 'overview' ? [...HISTORY_PILOT_SYMBOLS] : watchSymbolsFor(data, source, withoutConditions);
+}
 
 export function isHeatField(value: string): value is HeatField {
   return Object.hasOwn(HEAT_FIELDS, value);
