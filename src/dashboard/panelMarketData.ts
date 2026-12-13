@@ -7,6 +7,7 @@ import { historySymbolFor, isCryptoSymbol } from '../chart/historyUniverse.ts';
 import type { DashboardPanel } from '../workspace.ts';
 import { bubbleSources, defaultBubbleSource } from './bubbleChart.ts';
 import { defaultGrotection } from './grotection.ts';
+import { heatMapSymbols, heatMapView } from './heatMap.ts';
 import { hasWatchScreenRules, UNIVERSE_WATCHLIST_ID, watchSymbolsFor } from './marketData.ts';
 import type { MarketData } from './marketData.ts';
 import { priceBarDate } from './marketHistory.ts';
@@ -24,11 +25,12 @@ export function panelPriceSymbols(data: MarketData, panels: readonly DashboardPa
       case 'position-size-calculator':
         symbols = [positionSizeInputs(panel.positionSize ?? defaultPositionSize, selected).ticker];
         break;
-      case 'bubble-chart':
       case 'heat-map':
+        symbols = heatMapSymbols(data, heatMapView(data, panel.heatMap, true).source, true);
+        break;
+      case 'bubble-chart':
       case 'performance-chart': {
         const choice = panel.kind === 'bubble-chart' ? panel.bubbleChart?.source :
-          panel.kind === 'heat-map' ? panel.heatMap?.view.source :
           panel.performanceChart?.view.source ?? defaultPerformanceView(sources).source;
         const source = sources.find(item => item.key === choice) ?? defaultBubbleSource(sources);
         symbols = source ? watchSymbolsFor(data, source, true) : [];

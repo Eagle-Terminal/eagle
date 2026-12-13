@@ -630,7 +630,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : panel.kind === 'performance-chart' ? <PerformanceChart data={priceMarket}
                   settings={panel.performanceChart} selected={symbol} selectSymbol={selectSymbol} />
                 : panel.kind === 'heat-map' ? <HeatMap data={priceMarket} selected={symbol} selectSymbol={selectSymbol}
-                  settings={panel.heatMap} />
+                  settings={panel.heatMap} failed={panelPrices.failedSymbols.length > 0 &&
+                    (priceScopes.get(panel.id) ?? []).some(ticker => panelPrices.failedSymbols.includes(historySymbolFor(ticker) ?? ticker))} />
                 : extremes ? <NewHighsLows bars={dailyBars} companies={market.companies ?? {}}
                   data={market} selected={symbol} selectSymbol={selectSymbol} update={updateMarket} settings={extremes} onSettings={setExtremes} />
                 : marketStage ? <StageAnalysis key={marketStage.level} bars={dailyBars}
