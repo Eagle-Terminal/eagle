@@ -84,6 +84,20 @@ async function add(text: string) {
 }
 
 describe('history symbols in a saved dashboard', () => {
+  it('finds an asset by name in the watchlist when the asset names endpoint is unavailable', async () => {
+    mock.method(globalThis, 'fetch', (input: string, init?: RequestInit) =>
+      input === '/api/asset-names' ? Promise.resolve(new Response(null, { status: 503 })) : service.fetch(input, init));
+    seed();
+    await open();
+    await click(byLabel('Add asset', byLabel('Watchlist')));
+    const input = byLabel('Tickers') as HTMLInputElement;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'Apple Inc');
+    await dispatch(input, new window.Event('input', { bubbles: true }));
+    const suggestion = byLabel('Ticker suggestions').querySelector('button')!;
+    assert.equal(suggestion.querySelector('strong')?.textContent, 'AAPL');
+    assert.match(suggestion.querySelector('span')?.textContent ?? '', /Apple Inc/);
+  });
+
   it('finds an asset by company name in the chart and adds the same asset from the watchlist', async () => {
     seed();
     const chart = await open();

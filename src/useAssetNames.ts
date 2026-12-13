@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { assetNamesSnapshot } from './assetNamesSnapshot.ts';
 
 const cryptoNames: Record<string, string> = {
   AAVEUSD: 'Aave', ADAUSD: 'Cardano', AVAXUSD: 'Avalanche', BCHUSD: 'Bitcoin Cash', BTCUSD: 'Bitcoin',
@@ -6,7 +7,8 @@ const cryptoNames: Record<string, string> = {
   LTCUSD: 'Litecoin', SOLUSD: 'Solana', UNIUSD: 'Uniswap', XRPUSD: 'XRP', XTZUSD: 'Tezos',
 };
 
-let names = cryptoNames;
+const fallbackNames = { ...assetNamesSnapshot, ...cryptoNames };
+let names = fallbackNames;
 let request: Promise<Record<string, string>> | undefined;
 
 function fetchNames() {
@@ -14,7 +16,7 @@ function fetchNames() {
     if (!response.ok) return names;
     const data: unknown = await response.json();
     if (data && typeof data === 'object' && !Array.isArray(data)) {
-      names = { ...cryptoNames, ...Object.fromEntries(Object.entries(data).filter(([, value]) => typeof value === 'string')) };
+      names = { ...fallbackNames, ...Object.fromEntries(Object.entries(data).filter(([, value]) => typeof value === 'string' && value.trim())) };
     }
     return names;
   }).catch(() => names).finally(() => { request = undefined; });
