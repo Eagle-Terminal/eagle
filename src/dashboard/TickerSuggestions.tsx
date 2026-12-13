@@ -1,9 +1,10 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { CompanyData } from './marketData.ts';
+import { searchAssets, type SearchAsset } from '../assetSearch.ts';
+import { normalizeSearch } from './SearchField.tsx';
 
-export function TickerSuggestions({ value, onChange, symbols, companies, invalid, normalizePaste }: {
-  value: string; onChange: (value: string) => void; symbols: readonly string[];
-  companies?: Record<string, CompanyData>; invalid: boolean;
+export function TickerSuggestions({ value, onChange, symbols, validTickers, invalid, normalizePaste }: {
+  value: string; onChange: (value: string) => void; symbols: readonly SearchAsset[];
+  validTickers: boolean; invalid: boolean;
   normalizePaste: (text: string) => string;
 }) {
   const field = useRef<HTMLInputElement>(null);
@@ -11,9 +12,11 @@ export function TickerSuggestions({ value, onChange, symbols, companies, invalid
   const [caret, setCaret] = useState(value.length);
   const [open, setOpen] = useState(true);
   const prefix = value.slice(0, caret);
+  const phrase = prefix.match(/[^,;]+$/)?.[0].trimStart() ?? '';
   const token = prefix.match(/[^,;\s]+$/)?.[0] ?? '';
-  const query = token.toUpperCase();
-  const results = open && query ? symbols.filter(symbol => symbol.startsWith(query)).slice(0, 12) : [];
+  const phraseResults = open ? searchAssets(symbols, phrase, 12) : [];
+  const usePhrase = phraseResults.length > 0;
+  const results = usePhrase ? phraseResults : open && token !== phrase ? searchAssets(symbols, token, 12) : [];
 
   useLayoutEffect(() => {
     if (nextCaret.current === null) return;
@@ -29,17 +32,34 @@ export function TickerSuggestions({ value, onChange, symbols, companies, invalid
   }
 
   function choose(symbol: string) {
-    const before = prefix.slice(0, prefix.length - token.length);
-    const after = value.slice(caret).replace(/^[^,;\s]+/, '');
+    const before = prefix.slice(0, prefix.length - (usePhrase ? phrase.length : token.length));
+    const after = value.slice(caret).replace(usePhrase ? /^[^,;]*/ : /^[^,;\s]+/, '');
     const separator = after ? '' : ', ';
     const next = before + symbol + separator;
     replaceValue(next + after, next.length);
   }
 
+  function moveSuggestion(target: EventTarget | null, delta: number) {
+    const buttons = Array.from(field.current?.parentElement?.querySelectorAll('button') ?? []);
+    const index = buttons.findIndex(button => button === target);
+    if (delta < 0 && index === 0) field.current?.focus();
+    else buttons[index < 0 ? 0 : (index + delta) % buttons.length]?.focus();
+  }
+
   return <div className="market-ticker-input" onBlur={event => {
     if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+  }} onKeyDown={event => {
+    if (event.key === 'Escape' && open && results.length) {
+      event.stopPropagation();
+      field.current?.focus();
+      setOpen(false);
+    }
+    if (results.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+      event.preventDefault();
+      moveSuggestion(event.target, event.key === 'ArrowDown' ? 1 : -1);
+    }
   }}>
-    <input ref={field} aria-label="Tickers" placeholder="Type or paste tickers" value={value}
+    <input ref={field} aria-label="Tickers" placeholder="Search by ticker or name" value={value}
       aria-invalid={invalid} onFocus={() => setOpen(true)} onSelect={event => setCaret(event.currentTarget.selectionStart ?? event.currentTarget.value.length)}
       onPaste={event => {
         const text = event.clipboardData.getData('text/plain');
@@ -55,11 +75,17 @@ export function TickerSuggestions({ value, onChange, symbols, companies, invalid
         setOpen(true);
         onChange(event.target.value);
       }} onKeyDown={event => {
-        if (event.key === 'Escape') setOpen(false);
+        const first = results[0];
+        const query = normalizeSearch(usePhrase ? phrase : token);
+        const matchesTicker = first && [first.ticker, first.alias].some(value => value && normalizeSearch(value).includes(query));
+        if (event.key === 'Enter' && first && (!validTickers || !matchesTicker)) {
+          event.preventDefault();
+          choose(first.ticker);
+        }
       }} />
     {results.length > 0 && <div className="market-search-results market-ticker-suggestions" role="group" aria-label="Ticker suggestions">
-      {results.map(symbol => <button type="button" key={symbol} onClick={() => choose(symbol)}>
-        <strong>{symbol}</strong><span>{companies?.[symbol]?.theme ?? ''}</span>
+      {results.map(asset => <button type="button" key={asset.ticker} onClick={() => choose(asset.ticker)}>
+        <strong>{asset.ticker}</strong><span title={asset.name}>{asset.name ?? asset.theme ?? ''}</span>
       </button>)}
     </div>}
   </div>;

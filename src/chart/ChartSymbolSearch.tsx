@@ -1,10 +1,10 @@
 import { useMemo } from 'react';
 import { ActionMenu } from '../ActionMenu.tsx';
-import { normalizeSearch } from '../dashboard/SearchField.tsx';
+import { searchAssets, type SearchAsset } from '../assetSearch.ts';
 
 const MAX_RESULTS = 30;
 
-export type ChartSearchSymbol = { ticker: string; alias?: string; theme?: string };
+export type ChartSearchSymbol = SearchAsset;
 
 /** Busca de símbolo do cabeçalho do gráfico: abre uma caixinha estilo Eagle
  * ancorada no pin da lupa; digitar filtra o universo e Enter carrega a escolha. Um ativo cujo ticker ou alias é o texto
@@ -13,17 +13,11 @@ export function ChartSymbolSearch({ anchor, query, setQuery, symbols, selectSymb
   anchor: HTMLElement;
   query: string;
   setQuery: (query: string) => void;
-  symbols: ChartSearchSymbol[];
+  symbols: readonly SearchAsset[];
   selectSymbol: (symbol: string) => void;
   onClose: () => void;
 }) {
-  const results = useMemo(() => {
-    const filter = normalizeSearch(query);
-    if (!filter) return [];
-    const exact = (item: ChartSearchSymbol) => normalizeSearch(item.ticker) === filter || !!item.alias && normalizeSearch(item.alias) === filter;
-    const found = symbols.filter(item => normalizeSearch([item.ticker, item.alias, item.theme].filter(Boolean).join(' ')).includes(filter));
-    return [...found.filter(exact), ...found.filter(item => !exact(item))].slice(0, MAX_RESULTS);
-  }, [query, symbols]);
+  const results = useMemo(() => searchAssets(symbols, query, MAX_RESULTS), [query, symbols]);
 
   function choose(ticker: string) { selectSymbol(ticker); onClose(); }
 
@@ -54,7 +48,7 @@ export function ChartSymbolSearch({ anchor, query, setQuery, symbols, selectSymb
     }}>
       {!results.length && <p>No results.</p>}
       {results.map(item => <button type="button" key={item.ticker} onClick={() => choose(item.ticker)}>
-        <strong>{item.ticker}</strong><span>{item.theme ?? ''}</span></button>)}
+        <strong>{item.ticker}</strong><span title={item.name}>{item.name ?? item.theme ?? ''}</span></button>)}
     </div>}
   </ActionMenu>;
 }

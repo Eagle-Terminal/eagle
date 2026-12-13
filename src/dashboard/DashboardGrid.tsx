@@ -9,6 +9,7 @@ import type { ChartLibrary } from '../chart/chartSettings.ts';
 import type { ChartHeaderControls } from '../chart/ChartPanel.tsx';
 import type { ChartCompany } from '../chart/chartInfo.ts';
 import { AddAppsButton } from '../AddAppsButton.tsx';
+import { useAssetNames } from '../useAssetNames.ts';
 import { handleUndoShortcut } from '../useWorkspace.ts';
 import type { ApplyAction } from '../useWorkspace.ts';
 import type { Action, DashboardPanel, LocatedDashboard, PanelSize } from '../workspace.ts';
@@ -74,17 +75,17 @@ export function DashboardGrid({ dashboard, apply, undo, catalogAnchor, onCatalog
   const selectSymbol = (symbol: string) => void updateMarket(current => current.symbol === symbol ? current : { ...current, symbol }, { undoable: false });
   const chartSync = useMemo(() => new ChartSyncGroup(), [dashboard.id]);
   const chartCount = panels.filter(panel => panel.kind === 'chart').length;
+  const assetNames = useAssetNames(historyPilot && (chartCount > 0 || panels.some(panel => panel.kind === 'watchlist')));
   const chartSymbols = useMemo(() => {
     const companies = market.companies ?? {};
+    if (historyPilot) return historySearch.map(item => ({ ...item, name: assetNames[item.ticker], theme: companies[item.ticker]?.theme }));
     const tickers = new Set<string>([
       ...market.lists.flatMap(list => list.symbols),
       ...Object.keys(market.watchMetrics ?? {}),
       ...Object.keys(companies),
     ]);
-    // With the history service the search covers every asset with history, under the tickers the rest of the app uses.
-    if (historyPilot) return historySearch.map(item => ({ ...item, theme: companies[item.ticker]?.theme }));
     return [...tickers].sort().map(ticker => ({ ticker, theme: companies[ticker]?.theme }));
-  }, [market.lists, market.watchMetrics, market.companies]);
+  }, [assetNames, market.lists, market.watchMetrics, market.companies]);
   // Empresa do ativo para a marca d'água do gráfico. O Eagle não guarda nome de empresa;
   // Industry vem do tema e Type da classe do ativo, que são os campos equivalentes aqui.
   const chartCompany = (data: MarketData, ticker: string | null): ChartCompany | undefined => {
@@ -282,7 +283,7 @@ export function DashboardGrid({ dashboard, apply, undo, catalogAnchor, onCatalog
                 {panel.kind === 'fundamentals' ? <MetricsPanel symbol={panelSymbol} data={market} update={updateMarket} />
                   : panel.kind === 'notes' ? <NotesPanel symbol={panelSymbol} data={market} selectSymbol={panelSelectSymbol} update={updateMarket} />
                   : watchlist ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize}
-                    floating={popup?.mode === 'floating'} data={market} symbol={panelSymbol}
+                    floating={popup?.mode === 'floating'} data={market} symbol={panelSymbol} assetCatalog={chartSymbols} linkColor={linkColor}
                     selectSymbol={panelSelectSymbol} update={updateMarket} />
                   : <p className="grid-panel-placeholder">{content}</p>}
               </div>

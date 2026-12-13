@@ -2,11 +2,13 @@ import { comparePins, togglePin } from '../pinOrder.ts';
 import type { CSSProperties } from 'react';
 import type { PanelSize } from '../workspace.ts';
 import type { ApplyAction } from '../useWorkspace.ts';
-import { Fragment, useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ActionMenu, contextMenuHandlers, MoreActionsButton } from '../ActionMenu.tsx';
 import type { MenuAnchor } from '../ActionMenu.tsx';
 import { normalizeSearch } from './SearchField.tsx';
 import { TickerSuggestions } from './TickerSuggestions.tsx';
+import { searchAssets, type SearchAsset } from '../assetSearch.ts';
+import { DEFAULT_LINK_COLOR, type WatchFlag } from './marketData.ts';
 import { WatchSearch } from './WatchSearch.tsx';
 import type { WatchSearchResult } from './WatchSearch.tsx';
 import { BulkActions, SelectItem, useMultiSelect } from '../MultiSelect.tsx';
@@ -45,9 +47,10 @@ function usesCatalogInFilters(data: MarketData, target: WatchSource | undefined)
   return false;
 }
 
-export function WatchlistPanel({ data: savedData, symbol, selectSymbol, update, apply, floating = false, tableSize, sidebarSize }: {
+export function WatchlistPanel({ data: savedData, symbol, selectSymbol, update, apply, floating = false, tableSize, sidebarSize, assetCatalog, linkColor }: {
   data: MarketData; symbol: string | null; selectSymbol: (symbol: string) => void; update: UpdateMarket; apply: ApplyAction; floating?: boolean;
   tableSize: PanelSize; sidebarSize: PanelSize;
+  assetCatalog: readonly SearchAsset[]; linkColor: WatchFlag;
 }) {
   const symbolOptionsId = useId();
   const sidebarId = useId();
@@ -102,8 +105,18 @@ export function WatchlistPanel({ data: savedData, symbol, selectSymbol, update, 
   const grouped = groupView ? companyGroupSymbols(data, groupView.column, groupView.name) : [];
   const candidates = groupView ? (groupView.all ? grouped : grouped.slice(0, 20)) : historical ? datedSymbols ?? [] :
     screener ? watchSymbolsFor(data, screener) : list ? watchSymbolsFor(data, { kind: 'list', id: list.id }) : [];
-  const tickers = [...new Set(tickerText.toUpperCase().split(/[,;\s]+/).filter(Boolean))];
+  const typedTickers = tickerText.toUpperCase().split(/[,;\s]+/).filter(Boolean);
+  const knownTickers = useMemo(() => new Map(assetCatalog.flatMap(({ ticker, alias }) =>
+    alias ? [[ticker, ticker], [alias, ticker]] : [[ticker, ticker]])), [assetCatalog]);
+  const tickers = [...new Set(typedTickers.map(value => knownTickers.get(value) ?? value))];
   const invalidTicker = tickers.find(value => !validTicker(value));
+  const incompleteName = typedTickers.some(value => !knownTickers.has(value)) && tickerText.split(/[,;]/).some(part => {
+    const query = normalizeSearch(part);
+    const asset = searchAssets(assetCatalog, query, 1)[0];
+    return asset?.name && normalizeSearch(asset.name).includes(query) &&
+      ![asset.ticker, asset.alias].some(value => value && normalizeSearch(value).includes(query));
+  });
+  const canAdd = tickers.length > 0 && !incompleteName && !invalidTicker;
   const sort = groupView ? undefined : list?.sort;
   const symbols = sortWatchSymbols(candidates, historical && sort && isNumericWatchColumn(sort.id) ? undefined : sort, (id, ticker) => {
     const column = list?.columns?.find(item => item.id === id);
@@ -157,7 +170,7 @@ export function WatchlistPanel({ data: savedData, symbol, selectSymbol, update, 
     setMenu(null);
   }
   const searchAll = !showCharts && !groupView && data.searchAllAssets === true;
-  const searchableSymbols = searchAll || addAnchor ? [...new Set([
+  const searchableSymbols = searchAll ? [...new Set([
     ...candidates, ...data.lists.flatMap(item => [...listSymbols(item), ...item.symbols]), ...Object.keys(data.watchMetrics ?? {}), ...Object.keys(data.companies ?? {}),
   ])] : [];
   const assetResults: WatchSearchResult[] = (showCharts ? [] : searchAll ? searchableSymbols : symbols).flatMap(ticker => {
@@ -242,13 +255,13 @@ export function WatchlistPanel({ data: savedData, symbol, selectSymbol, update, 
   }
 
   async function addTickers() {
-    if (!list || historical || list.flag || screenedView || !tickers.length || invalidTicker) return;
+    if (!list || historical || list.flag || screenedView || !canAdd) return;
     const saved = await update(current => {
       const target = current.lists.find(item => item.id === list.id);
       if (!target || target.flag || target.screen) return current;
       return {
         ...current,
-        symbol: tickers[0],
+        ...(linkColor === DEFAULT_LINK_COLOR ? { symbol: tickers[0] } : { linkSymbols: { ...current.linkSymbols, [linkColor]: tickers[0] } }),
         lists: current.lists.map(item => item === target
           ? { ...item, symbols: [...new Set([...item.symbols, ...tickers])] } : item),
       };
@@ -585,9 +598,9 @@ export function WatchlistPanel({ data: savedData, symbol, selectSymbol, update, 
       </div>}
       {addAnchor && !historical && <ActionMenu anchor={addAnchor} dialog label="Add assets" onClose={closeAddAssets}>
         <form className="market-ticker-form" onSubmit={event => { event.preventDefault(); void addTickers(); }}>
-          <TickerSuggestions value={tickerText} onChange={setTickerText} symbols={searchableSymbols}
-            companies={data.companies} invalid={Boolean(invalidTicker)} normalizePaste={normalizeTickerPaste} />
-          <button type="submit" disabled={!tickers.length || Boolean(invalidTicker)}>Add</button>
+          <TickerSuggestions value={tickerText} onChange={setTickerText} symbols={assetCatalog} validTickers={canAdd}
+            invalid={Boolean(invalidTicker)} normalizePaste={normalizeTickerPaste} />
+          <button type="submit" disabled={!canAdd}>Add</button>
           {invalidTicker && <small role="status">Invalid ticker: {invalidTicker}</small>}
         </form>
       </ActionMenu>}

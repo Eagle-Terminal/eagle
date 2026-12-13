@@ -21,7 +21,10 @@ const realClientWidth = Object.getOwnPropertyDescriptor(window.Element.prototype
 beforeEach(() => {
   localStorage.clear();
   service = chartService();
-  mock.method(globalThis, 'fetch', service.fetch);
+  mock.method(globalThis, 'fetch', (input: string, init?: RequestInit) =>
+    input === '/api/asset-names' ? Promise.resolve(Response.json({
+      NVDA: 'NVIDIA Corporation', 'BF-B': 'Brown-Forman Corporation Class B',
+    })) : service.fetch(input, init));
   // jsdom reports 0 for clientWidth: a toolbar wide enough to show the search pin.
   mock.getter(window.Element.prototype, 'clientWidth', function (this: Element) {
     return this.classList?.contains('chart-shortcuts') ? 400 : realClientWidth.call(this);
@@ -81,6 +84,32 @@ async function add(text: string) {
 }
 
 describe('history symbols in a saved dashboard', () => {
+  it('finds an asset by company name in the chart and adds the same asset from the watchlist', async () => {
+    seed();
+    const chart = await open();
+    assert.equal((await search(chart, 'nvidia corporation'))[0], 'NVDA');
+    assert.match(byLabel('Symbol results', chart).textContent!, /NVIDIA Corporation/);
+    await enter(chart);
+    assert.equal(shown(chart), 'NVDA chart');
+    assert.deepEqual(saved().lists.find(item => item.id === 'favorites')!.symbols, ['AAPL']);
+
+    await click(byLabel('Add asset', byLabel('Watchlist')));
+    const input = byLabel('Tickers') as HTMLInputElement;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'nvidia corporation');
+    await dispatch(input, new window.Event('input', { bubbles: true }));
+    const suggestion = byLabel('Ticker suggestions').querySelector('button')!;
+    assert.match(suggestion.textContent!, /NVDANVIDIA Corporation/);
+    await click(suggestion);
+    await click([...input.form!.querySelectorAll('button')].find(item => item.textContent === 'Add')!);
+    await settle(service);
+    assert.deepEqual(saved().lists.find(item => item.id === 'favorites')!.symbols, ['AAPL', 'NVDA']);
+    assert.equal(shown(chart), 'NVDA chart');
+
+    await add('BF.B, BTCUSD');
+    assert.deepEqual(saved().lists.find(item => item.id === 'favorites')!.symbols, ['AAPL', 'NVDA', 'BF-B', 'BTCUSD']);
+    assert.equal(shown(chart), 'BF-B chart');
+  });
+
   it('adds BTCUSD and BRK.A with the + of the watchlist, and the linked chart opens each under the same spelling', async () => {
     seed();
     const chart = await open();
