@@ -96,6 +96,7 @@ describe('history symbols in a saved dashboard', () => {
     seed([
       { id: 'position', kind: 'position-size-calculator', x: 14, y: 0, w: 12, h: 8 },
       { id: 'metrics', kind: 'fundamentals', x: 0, y: 8, w: 8, h: 12 },
+      { id: 'breadth', kind: 'market-breadth', x: 8, y: 8, w: 12, h: 12 },
     ]);
     await open();
     const calculator = byLabel('Position Size Calculator');
@@ -105,6 +106,7 @@ describe('history symbols in a saved dashboard', () => {
     const results = byLabel('Quarterly results');
     assert.match(results.textContent!, /Q4 2026/);
     assert.match(results.textContent!, /2\.15/);
+    assert.match(byLabel('Advance vs Decline', byLabel('Market Breadth')).textContent!, /- Advance- Decline/);
     assert.equal(saved().priceBars, undefined);
     assert.equal(saved().financialResults, undefined);
   });
