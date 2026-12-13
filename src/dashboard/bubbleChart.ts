@@ -23,8 +23,7 @@ type BubbleSource = { key: string; name: string; group: BubbleSourceGroup; marke
 
 const marketPresets: Record<string, { name: string; symbols: readonly string[] }> = {
   [UNIVERSE_WATCHLIST_ID]: { name: 'US Large Caps & ETFs', symbols: HISTORY_PILOT_SYMBOLS },
-  'universe-indices': { name: 'US Index ETFs', symbols: ['SPY', 'QQQ', 'DIA', 'IWM', 'RSP'] },
-  'universe-sectors': { name: 'US Sector ETFs', symbols: ['XLC', 'XLY', 'XLP', 'XLE', 'XLF', 'XLV', 'XLI', 'XLB', 'XLRE', 'XLK', 'XLU'] },
+  'universe-indices': { name: 'US Index ETFs', symbols: ['SPY', 'QQQ'] },
 };
 
 export function validBubbleChart(settings: BubbleChartSettings) {
