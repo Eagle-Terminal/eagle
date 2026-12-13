@@ -145,6 +145,14 @@ describe('history symbols in a saved dashboard', () => {
     const forV = await search(chart, 'v');
     assert.equal(forV.length, 30);
     assert.equal(forV[0], 'V', 'Visa first');
+    const input = byLabel('Symbol', chart);
+    const options = byLabel('Symbol results', chart).querySelectorAll('[role="option"]');
+    assert.equal(options[0].getAttribute('aria-selected'), 'true');
+    await key(input, 'ArrowDown');
+    assert.equal(input.getAttribute('aria-activedescendant'), options[1].id);
+    assert.equal(document.activeElement, input, 'typing continues in the same field while navigating');
+    await key(input, 'ArrowUp');
+    assert.equal(options[0].getAttribute('aria-selected'), 'true');
     await enter(chart);
     assert.equal(saved().symbol, 'V');
     assert.equal(shown(chart), 'V chart');
