@@ -2004,4 +2004,3 @@ export const assetNamesSnapshot: Readonly<Record<string, string>> = {
   "ZWS": "Zurn Elkay Water Solutions Corporation",
   "ZYME": "Zymeworks Inc. Common Stock",
 };
-

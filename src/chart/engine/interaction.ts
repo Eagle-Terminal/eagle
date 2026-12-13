@@ -31,6 +31,24 @@ import type { PriceScale } from './core/priceScale.ts'
  * (menos `chart.plotLeft`).
  */
 export const ZOOM_STEP = 1.15
+
+export type TimeNavigation = 'left' | 'right' | 'zoomIn' | 'zoomOut'
+
+const navigationKeys = new Map<string, TimeNavigation>([
+  ['ArrowLeft', 'left'], ['ArrowRight', 'right'], ['+', 'zoomIn'], ['=', 'zoomIn'], ['-', 'zoomOut'],
+])
+
+export function navigateTime(chart: Chart, action: TimeNavigation): void {
+  if (!chart.interactive || chart.viewportLocked) return
+  if (action === 'left' || action === 'right') {
+    chart.timeScale.scrollBars(action === 'left' ? -1 : 1)
+  } else {
+    chart.drawings.noteView()
+    chart.timeScale.zoom(action === 'zoomIn' ? ZOOM_STEP : 1 / ZOOM_STEP, chart.plotWidth)
+  }
+  chart.emitView()
+  chart.invalidate('all')
+}
 /** pixels de arrasto por fator e (desenhado por nós) */
 const DRAG_SCALE = 200
 
@@ -93,12 +111,12 @@ export function attachInteraction(chart: Chart, el: HTMLElement): () => void {
     const px = x - chart.plotLeft
     const own = region.kind === 'plot' || drag?.kind === 'drawing' ? chart.drawings.hover(px, y) : null
     const line = !drag && !own && region.kind === 'plot' && chart.hitPriceLine(region.pane, y)
-    el.style.cursor = drag?.kind === 'pan' ? 'grabbing' : drag?.kind === 'line' || line ? 'ns-resize' : own ?? CURSORS[region.kind]
+    el.style.cursor = drag?.kind === 'pan' ? 'grabbing' : drag?.kind === 'line' || line ? 'ns-resize' : own ?? (chart.viewportLocked && region.kind !== 'plot' && region.kind !== 'separator' ? 'default' : CURSORS[region.kind])
     chart.setCrosshair(region.kind === 'plot' || drag?.kind === 'pan' || drag?.kind === 'drawing' || drag?.kind === 'line' ? { x: px, y } : null)
   }
 
   const onDown = (e: PointerEvent) => {
-    if (!chart.interactive) return
+    if (!chart.interactive || e.target !== el) return
     if (e.button !== 0) return
     const { x, y } = local(e)
     const region = chart.region(x, y)
@@ -112,6 +130,7 @@ export function attachInteraction(chart: Chart, el: HTMLElement): () => void {
     const line = region.kind === 'plot' ? chart.hitPriceLine(region.pane, y) : null
     if (region.kind === 'plot' && chart.drawings.pointerDown(x - chart.plotLeft, y, mods(e))) drag = { kind: 'drawing' }
     else if (region.kind === 'plot' && line) drag = { kind: 'line', pane: region.pane, id: line.dragId!, price: line.price }
+    else if (chart.viewportLocked && region.kind !== 'separator') { hover(x, y); return }
     else if (region.kind === 'plot') drag = { kind: 'pan', x, y, region }
     else if (region.kind === 'priceAxis') drag = { kind: 'price', y, scale: region.pane.scale }
     else if (region.kind === 'leftAxis') drag = { kind: 'price', y, scale: region.axis.scale }
@@ -125,6 +144,7 @@ export function attachInteraction(chart: Chart, el: HTMLElement): () => void {
     const { x, y } = local(e)
     // a prévia da criação e a régua seguem o mouse mesmo sem botão
     chart.drawings.pointerMove(x - chart.plotLeft, y, mods(e))
+    if (chart.viewportLocked && (drag?.kind === 'pan' || drag?.kind === 'price' || drag?.kind === 'time')) drag = null
     if (drag?.kind === 'pan') {
       chart.timeScale.pan(x - drag.x)
       const region = drag.region
@@ -190,6 +210,7 @@ export function attachInteraction(chart: Chart, el: HTMLElement): () => void {
     if (region.kind === 'none') return
     // listener não passivo: Ctrl+roda (e a pinça do touchpad, que chega assim) não dá zoom na página
     e.preventDefault()
+    if (chart.viewportLocked) return
     const horizontal = e.shiftKey ? e.deltaY || e.deltaX : Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : 0
     if (horizontal && !e.ctrlKey) chart.timeScale.pan(-horizontal)
     // sobre a escala de preço (sem Ctrl): estica o preço, como o arrasto; as colunas da esquerda seguem no tempo (observado)
@@ -212,10 +233,11 @@ export function attachInteraction(chart: Chart, el: HTMLElement): () => void {
   }
 
   const onDblClick = (e: MouseEvent) => {
-    if (!chart.interactive) return
+    if (!chart.interactive || e.target !== el) return
     const { x, y } = local(e)
     const region = chart.region(x, y)
     if (region.kind === 'plot') chart.drawings.doubleClick(x - chart.plotLeft, y)
+    else if (chart.viewportLocked) return
     else if (region.kind === 'priceAxis') {
       region.pane.autoFit()
       chart.emitScale()
@@ -238,22 +260,18 @@ export function attachInteraction(chart: Chart, el: HTMLElement): () => void {
       e.preventDefault()
       return
     }
-    if (e.altKey || e.ctrlKey || e.metaKey) return
-    const ts = chart.timeScale
-    let handled = true
-    if (e.key === '+' || e.key === '=') {
-      chart.drawings.noteView()
-      ts.zoom(ZOOM_STEP, chart.plotWidth)
-    } else if (e.key === '-') {
-      chart.drawings.noteView()
-      ts.zoom(1 / ZOOM_STEP, chart.plotWidth)
+    if (chart.viewportLocked || e.altKey || e.ctrlKey || e.metaKey) return
+    const action = e.shiftKey && e.key.startsWith('Arrow') ? undefined : navigationKeys.get(e.key)
+    if (action) {
+      e.preventDefault()
+      navigateTime(chart, action)
+      return
+      e.preventDefault()
+      return
     }
-    else if (e.key === 'ArrowLeft' && !e.shiftKey) ts.scrollBars(-1)
-    else if (e.key === 'ArrowRight' && !e.shiftKey) ts.scrollBars(1)
-    else if (e.key === 'End') ts.scrollToRealtime()
-    else if (e.key === 'Home') ts.scrollToFirst()
-    else handled = false
-    if (!handled) return
+    if (e.key === 'End') chart.timeScale.scrollToRealtime()
+    else if (e.key === 'Home') chart.timeScale.scrollToFirst()
+    else return
     e.preventDefault()
     chart.emitView()
     redraw()

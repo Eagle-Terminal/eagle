@@ -11,7 +11,7 @@ Serviço Node separado que entrega o histórico fechado de 2.017 instrumentos (2
 - `historyPilot.mjs`: calendário de sessões fechadas, cache por série, carga compartilhada, descarte e contadores.
 - `historyRoute.mjs`: validação e resposta de `/api/chart-history`, usada pelo serviço e pelo modo local do Vite.
 - `historyProxy.mjs`: middleware do modo conectado do Vite, que encaminha `/api/chart-history` e `/api/chart-live` a este serviço.
-- `chartTime.mjs`: a mesma conversão de horário de `exchangeChartTime` (`src/chart/demoBars.ts`), sem carregar os dados de demonstração.
+- `chartTime.mjs`: a mesma conversão de horário de `exchangeChartTime` (`src/chart/barAggregation.ts`).
 - `history-service.mjs`: servidor HTTP.
 - `historyPilot.test.mjs`: testes com uma Alpaca simulada e relógio controlado (incluídos no `npm test`).
 - `historyProxy.test.mjs`: testes do encaminhamento.

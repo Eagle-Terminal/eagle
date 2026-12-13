@@ -67,7 +67,6 @@ export function KmaFields({ settings, change }: { settings: KmaSettings; change:
 
 export function RsFields({ settings, change }: { settings: RsSettings; change: (value: RsSettings) => void }) {
   return <div className="chart-study-settings">
-    <p className="chart-menu-empty">Simulated benchmark data</p>
     <label className="chart-field">Benchmark<select value={settings.benchmark} onChange={event => {
       const benchmark = RS_BENCHMARKS.find(item => item === event.target.value);
       if (benchmark) change({ ...settings, benchmark });

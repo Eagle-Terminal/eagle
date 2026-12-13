@@ -1,17 +1,16 @@
 import { movingAverage } from '../chart/calc/ma.ts';
-import { barsForTimeframe } from '../chart/demoBars.ts';
-import type { Bar } from '../chart/demoBars.ts';
+import { groupDailyBars } from '../chart/barAggregation.ts';
+import type { Bar } from '../chart/barAggregation.ts';
 import type { Metric } from './catalog.ts';
 import { change, finite, mean } from './inputs.ts';
 
 const max = (rows: readonly Bar[]) => rows.reduce((v, bar) => Math.max(v, bar.high), -Infinity);
-const min = (rows: readonly Bar[]) => rows.reduce((v, bar) => Math.min(v, bar.low), Infinity);
 const body = (bar: Bar) => Math.abs(bar.close - bar.open);
 
 export function patternEvaluator(bars: Bar[]) {
   const b = bars.at(-1), prev = bars.at(-2), first = bars.at(-3);
   if (!b || !prev) return (_metric: Metric): boolean | number | string | undefined => undefined;
-  const weekly = barsForTimeframe(bars, '1W');
+  const weekly = groupDailyBars(bars, '1W');
   const ma = new Map<string, number[]>();
   const averages = (type: 'EMA' | 'SMA', n: number, rows = bars, highs = false) => {
     const key = `${type}:${n}:${rows === bars}:${highs}`;

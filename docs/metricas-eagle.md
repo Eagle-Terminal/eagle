@@ -1,6 +1,6 @@
 # Catálogo de métricas do Eagle
 
-A branch parte do commit `d0f675a`. O catálogo reúne 1.004 IDs canônicos, com os IDs e nomes do Lab e do MarketSurge. Em **Metrics → +**, abra uma categoria e escolha uma família ou pesquise diretamente pelo nome ou pela chave. A watchlist e o screener aceitam as mesmas chaves. Por exemplo, `LAB_3` é o último fechamento disponível e `MS_037` é o EPS acumulado em quatro trimestres.
+O catálogo reúne 1.004 IDs canônicos, com os IDs e nomes do Lab e do MarketSurge. Em **Metrics → +**, abra uma categoria e escolha uma família ou pesquise diretamente pelo nome ou pela chave. O catálogo também está disponível na Watchlist, na Data Bar e no Screener. Por exemplo, `LAB_3` é o último fechamento disponível e `MS_037` é o EPS acumulado em quatro trimestres.
 
 ## Camadas
 
@@ -17,6 +17,8 @@ node scripts/sync-metrics.mjs AAPL MSFT NVDA
 ```
 
 O importador atualiza um arquivo JSON por símbolo de forma atômica. As chaves ficam no processo de importação. O serviço web lê somente os datasets previstos e nunca encaminha consultas do navegador às APIs pagas. Ative a publicação dos snapshots onde a licença do dataset permitir a exibição.
+
+Em produção, `EAGLE_METRICS_REMOTE_URL` e `EAGLE_METRICS_REMOTE_TOKEN` configuram o serviço de métricas que atende `/api/metric-inputs` e atualiza os nomes de ativos. O token corresponde a `EAGLE_METRICS_ACCESS_TOKEN` no serviço Railway. Os candles continuam no serviço de histórico configurado por `EAGLE_HISTORY_REMOTE_URL` e `EAGLE_HISTORY_TOKEN`.
 
 ## Cobertura e valores ausentes
 

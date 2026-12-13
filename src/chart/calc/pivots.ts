@@ -1,4 +1,4 @@
-import type { Bar } from '../demoBars.ts'
+import type { Bar } from '../barAggregation.ts'
 
 /**
  * Price Labels (doc 04): topos e fundos marcados. Um pivô de alta precisa ter a máxima acima das

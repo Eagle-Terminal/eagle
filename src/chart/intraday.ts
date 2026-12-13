@@ -4,7 +4,7 @@
 // instants written as UTC seconds, so a bar's date and minute of the day come straight from its time. Crypto pairs use
 // the 'continuous' mode instead: UTC instants, and every day is one session from midnight to midnight.
 import { usRegularClose } from '../dashboard/marketSessions.ts';
-import type { Bar } from './demoBars.ts';
+import type { Bar } from './barAggregation.ts';
 import type { HistoryNeed } from './chartView.ts';
 
 export type SessionMode = 'regular' | 'extended' | 'continuous';

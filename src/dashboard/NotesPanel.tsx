@@ -409,7 +409,7 @@ export function NotesPanel({ data, symbol, selectSymbol, update, draftId }: {
     {creation?.mode === 'folder' && <ActionMenu anchor={creation.anchor} alignEnd dialog label="New note folder" onClose={() => setCreation(undefined)}>
       <NoteFolderForm label="Note folder name" onCancel={() => setCreation(undefined)} onSubmit={saveFolderName} />
     </ActionMenu>}
-    {periodAnchor && <ActionMenu anchor={periodAnchor} alignEnd label="Note period" onClose={() => setPeriodAnchor(undefined)}>
+    {periodAnchor && <ActionMenu anchor={periodAnchor} label="Note period" onClose={() => setPeriodAnchor(undefined)}>
       <button type="button" role="menuitemradio" tabIndex={-1} aria-checked={!period} onClick={() => {
         setPeriod(undefined); setDate(today); setPeriodAnchor(undefined);
       }}>Specific date</button>

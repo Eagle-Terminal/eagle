@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { Bar } from '../chart/demoBars.ts';
+import type { Bar } from '../chart/barAggregation.ts';
 import { historySymbolFor, isCryptoSymbol } from '../chart/historyUniverse.ts';
 import { metricIdFromFormula } from './formulaKey.ts';
 import { day } from './inputs.ts';

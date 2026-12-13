@@ -1,7 +1,7 @@
 import { heikinAshi } from './engine/index.ts';
 import type { Datum, SeriesType } from './engine/index.ts';
 import type { ChartType } from './chartSettings.ts';
-import type { Bar } from './demoBars.ts';
+import type { Bar } from './barAggregation.ts';
 
 export const isBarChart = (type: ChartType) => type === 'classicHlc' || type === 'ohlc' || type === 'hlc';
 export const isCandleChart = (type: ChartType) => type === 'candlestick' || type === 'hollowCandles' || type === 'heikinAshi';

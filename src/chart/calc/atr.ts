@@ -1,4 +1,4 @@
-import type { Bar } from '../demoBars.ts'
+import type { Bar } from '../barAggregation.ts'
 import { rma, sma, type Series } from './ma.ts'
 
 /** True range: a maior entre máxima − mínima e as distâncias ao fechamento anterior. */

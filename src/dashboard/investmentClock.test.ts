@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { CLOCK_PHASES, clockPhaseOf, investmentClock } from './investmentClock.ts';
+import type { ClockMonth, ClockPhase } from './investmentClock.ts';
+
+
+/** Os quatro cantos do mostrador, do jeito que o relatório os põe. */
+describe('relógio de investimento', () => {
+  it('cruza nível do crescimento com direção da inflação', () => {
+    assert.equal(clockPhaseOf(false, false), 'reflation');
+    assert.equal(clockPhaseOf(true, false), 'goldilocks');
+    assert.equal(clockPhaseOf(true, true), 'overheat');
+    assert.equal(clockPhaseOf(false, true), 'stagflation');
+  });
+
+  it('segura a fase enquanto a leitura nova não repete', () => {
+    // Crescimento firme acima da tendência e um único mês de inflação acelerando.
+    const series: ClockMonth[] = Array.from({ length: 10 }, (_, index) => ({
+      month: `2026-${String(index + 1).padStart(2, '0')}`,
+      gap: 1, inflation: index === 7 ? 3 : 2,
+    }));
+    const readings = investmentClock(series);
+    const last = readings[readings.length - 1];
+    assert.equal(readings[7].raw, 'overheat', 'o mês cru acusa a aceleração');
+    assert.equal(readings[7].phase, 'goldilocks', 'mas a fase não muda com um mês só');
+    assert.equal(last.phase, 'goldilocks');
+  });
+
+  it('troca de fase quando a leitura nova se confirma', () => {
+    const series: ClockMonth[] = Array.from({ length: 12 }, (_, index) => ({
+      month: `2026-${String(index + 1).padStart(2, '0')}`,
+      gap: 1, inflation: index < 6 ? 2 : 2 + (index - 5) * 0.4,
+    }));
+    const phases = investmentClock(series).map(item => item.phase as ClockPhase);
+    assert.equal(phases[0], 'goldilocks');
+    assert.equal(phases[phases.length - 1], 'overheat');
+  });
+});

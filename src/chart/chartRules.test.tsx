@@ -7,13 +7,13 @@ import { afterEach, describe, it, mock } from 'node:test';
 import { act, useState } from 'react';
 import ChartPanel from './ChartPanel.tsx';
 import { Chart } from './engine/chart.ts';
-import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, TIMEFRAMES, availableIndicator, indicatorVisible } from './chartSettings.ts';
+import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, TIMEFRAMES, availableIndicator, indicatorVisible, newIndicator } from './chartSettings.ts';
 import type { ChartSettings, Timeframe } from './chartSettings.ts';
 import { ChartSyncGroup } from './chartSync.ts';
 import { indicatorWarmup } from './chartView.ts';
 import type { ChartViews, SavedChartView } from './chartView.ts';
-import { timeframeStart } from './demoBars.ts';
-import type { Bar } from './demoBars.ts';
+import { timeframeStart } from './barAggregation.ts';
+import type { Bar } from './barAggregation.ts';
 import { configureHistoryCache, historyPilot, historySymbolFor, historyTimeframesFor } from './historyPilot.ts';
 import { configureLiveSessions, refreshLiveSessions } from './liveSession.ts';
 import { isIntraday, timeframeCount } from './timeframes.ts';
@@ -44,14 +44,14 @@ type Control = {
   setSession: (session: 'Regular' | 'Extended') => void;
   setAdvanced: (patch: Record<string, number | string | boolean>) => void;
 };
-function panel(symbol: string, timeframe: Timeframe, { views = {}, session = 'Regular', indicators = DEFAULT_CHART.indicators, advanced = {}, scale = 'linear' }:
+function panel(symbol: string, timeframe: Timeframe, { views = {}, session = 'Regular', indicators = DEFAULT_CHART.indicators, advanced = {}, scale = 'linear', dataBar }:
   { views?: ChartViews; session?: 'Regular' | 'Extended'; indicators?: ChartSettings['indicators'];
-    advanced?: Record<string, number | string | boolean>; scale?: ChartSettings['appearance']['scale'] } = {}) {
+    advanced?: Record<string, number | string | boolean>; scale?: ChartSettings['appearance']['scale']; dataBar?: ChartSettings['appearance']['dataBar'] } = {}) {
   const control = { views } as Control;
   function Panel() {
     const [current, setSymbol] = useState(symbol);
     const [settings, setSettings] = useState<ChartSettings>({ ...DEFAULT_CHART, timeframe, indicators,
-      appearance: { ...DEFAULT_CHART.appearance, scale, advanced: { ...DEFAULT_CHART.appearance.advanced, session, ...advanced } } });
+      appearance: { ...DEFAULT_CHART.appearance, scale, dataBar, advanced: { ...DEFAULT_CHART.appearance.advanced, session, ...advanced } } });
     const [views, setViews] = useState<ChartViews>(control.views);
     control.views = views;
     control.setSymbol = setSymbol;
@@ -179,6 +179,41 @@ const gestureSaved = () => act(async () => { await new Promise(resolve => setTim
 const viewOf = (chart: Chart) => ({ spacing: chart.timeScale.spacing, rightOffset: chart.timeScale.rightOffset });
 const timeAtX = (chart: Chart, x: number) => chart.timeAt(Math.round(chart.timeScale.xToIndex(x)));
 const priceRange = (chart: Chart) => [chart.panes[0].scale.yToPrice(0), chart.panes[0].scale.yToPrice(300)];
+
+it('uses minute history for opening ranges on coarser intraday charts', async () => {
+  const service = chartService();
+  try {
+    const indicator = { ...newIndicator('openingRange', 'open-range'), study: { duration: 15, history: 1 } };
+    const { control } = await open(service, 'AAPL', '30m', { indicators: [indicator] });
+    assert.ok(service.requests.some(params => params.get('interval') === '1m'));
+    const opening = minutes(service, 'AAPL', '2026-12-08', '2026-12-08').filter(bar => {
+      const minute = (bar.time % 86400) / 60;
+      return minute >= 570 && minute < 585;
+    });
+    assert.equal(opening.length, 15);
+    assert.deepEqual(control.chart!.panes[0].segments.map(line => line.price), [
+      Math.max(...opening.map(bar => bar.high)), Math.min(...opening.map(bar => bar.low)),
+    ]);
+  } finally { service.close(); }
+});
+
+it('renders data bar rules and legend values from loaded chart history', async () => {
+  const service = chartService();
+  try {
+    const { control } = await open(service, 'AAPL', '1D', {
+      indicators: [{ ...newIndicator('sma', 'data-sma'), period: 32, outputs: { legendValues: true } }],
+      dataBar: { show: true, selected: ['dollarVolume', 'volume'], styles: {
+        dollarVolume: { label: 'Turnover', rules: [{ operator: '>', value: '1K', text: '#ff0000' }] },
+      } },
+    });
+    const chart = byLabel('Interactive chart');
+    const bar = byLabel('Chart data bar', chart);
+    assert.match(bar.textContent!, /^Turnover.*Volume/);
+    assert.equal(bar.querySelector('span')?.style.color, 'rgb(255, 0, 0)');
+    assert.ok(control.chart!.times.length >= 32);
+    assert.match(byLabel('SMA 32', chart).textContent!, /SMA 32 [0-9]/);
+  } finally { service.close(); }
+});
 
 describe('the 20 timeframes of the Eagle', () => {
   it('are open to every symbol of the catalog, through the chart search and the history route', () => {

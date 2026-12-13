@@ -142,11 +142,20 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
 }
 
 /** Same-origin API routes for the development server and the built site. */
-export function createHistoryRoutes({ base, token, log, remoteMetrics = false } = {}) {
+export function createHistoryRoutes({
+  base, token, log,
+  remoteMetrics = process.env.EAGLE_METRICS_REMOTE === '1',
+  metricsBase = process.env.EAGLE_METRICS_REMOTE_URL,
+  metricsToken = process.env.EAGLE_METRICS_REMOTE_TOKEN,
+} = {}) {
   const make = options => base || token ? createHistoryProxy({ base, token, log, ...options }) : unavailableHistory;
+  const separateMetrics = Boolean(metricsBase && metricsToken);
+  if (Boolean(metricsBase) !== Boolean(metricsToken)) log?.('Metrics service URL and token must be configured together');
+  const makeMetrics = options => separateMetrics ? createHistoryProxy({ base: metricsBase, token: metricsToken, log, ...options }) : make(options);
   return new Map([
-    ['/api/asset-names', process.env.ALPACA_API_KEY_ID && process.env.ALPACA_API_SECRET ? createAssetNamesRoute() : make({ assetNames: true, timeoutMs: 15_000 })],
-    ['/api/metric-inputs', remoteMetrics ? make({ metrics: true }) : createMetricInputsRoute()],
+    ['/api/asset-names', process.env.ALPACA_API_KEY_ID && process.env.ALPACA_API_SECRET
+      ? createAssetNamesRoute() : makeMetrics({ assetNames: true, timeoutMs: 15_000 })],
+    ['/api/metric-inputs', separateMetrics || remoteMetrics ? makeMetrics({ metrics: true }) : createMetricInputsRoute()],
     ['/api/chart-history', make({})],
     ['/api/chart-live', make({ live: true })],
     ['/api/chart-notice', make({ notice: true })],

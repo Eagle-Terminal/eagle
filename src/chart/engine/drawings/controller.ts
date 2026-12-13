@@ -57,7 +57,7 @@ const VIEW_MERGE_MS = 800
 const AREA_FILL = 'rgba(41, 98, 255, 0.08)'
 const AREA_STROKE = '#2962FF'
 
-type DrawingHost = Pick<Chart, 'view' | 'invalidate' | 'selected' | 'emitPrimitive' | 'hitPrimitive'> & Partial<Pick<Chart, 'timeScale'>>
+type DrawingHost = Pick<Chart, 'view' | 'invalidate' | 'selected' | 'emitPrimitive' | 'hitPrimitive'> & Partial<Pick<Chart, 'timeScale' | 'viewportLocked'>>
 
 export class DrawingController {
   /** painel dos desenhos (o de preço) */
@@ -208,8 +208,9 @@ export class DrawingController {
   }
 
   undo(): boolean {
-    const e = this.undoStack.pop()
-    if (!e) return false
+    if (!this.canUndo) return false
+    const index = this.chart.viewportLocked ? this.undoStack.findLastIndex(e => !!e.drawingIds) : this.undoStack.length - 1
+    const [e] = this.undoStack.splice(index, 1)
     e.undo()
     this.redoStack.push(e)
     this.lastView = null
@@ -217,19 +218,20 @@ export class DrawingController {
   }
 
   redo(): boolean {
-    const e = this.redoStack.pop()
-    if (!e) return false
+    if (!this.canRedo) return false
+    const index = this.chart.viewportLocked ? this.redoStack.findLastIndex(e => !!e.drawingIds) : this.redoStack.length - 1
+    const [e] = this.redoStack.splice(index, 1)
     e.redo()
     this.undoStack.push(e)
     return true
   }
 
   get canUndo(): boolean {
-    return this.undoStack.length > 0
+    return this.chart.viewportLocked ? this.undoStack.some(e => !!e.drawingIds) : this.undoStack.length > 0
   }
 
   get canRedo(): boolean {
-    return this.redoStack.length > 0
+    return this.chart.viewportLocked ? this.redoStack.some(e => !!e.drawingIds) : this.redoStack.length > 0
   }
 
   /** Antes de um zoom: guarda a vista (passos seguidos em menos de 800 ms viram um só). */

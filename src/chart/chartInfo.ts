@@ -1,6 +1,6 @@
 import type { Marker } from './engine/index.ts';
-import type { Bar } from './demoBars.ts';
-import { timeframeStart } from './demoBars.ts';
+import type { Bar } from './barAggregation.ts';
+import { timeframeStart } from './barAggregation.ts';
 import type { Timeframe } from './timeframes.ts';
 import type { AdvancedAppearance } from './chartAppearance.ts';
 import { EVENT_KINDS } from './chartAppearance.ts';
@@ -49,7 +49,7 @@ export function watermarkLines(advanced: AdvancedAppearance, symbol: string, tim
   const small = Math.round(size * 0.45);
   const field = (choice: unknown) => choice === 'Sector' ? company?.sector : choice === 'Industry' ? company?.industry
     : choice === 'Type' ? company?.type : undefined;
-  const head = [advanced.watermarkSymbol !== false ? (symbol === 'DEMO' ? 'Simulated data' : symbol) : '',
+  const head = [advanced.watermarkSymbol !== false ? symbol : '',
     advanced.watermarkTimeframe ? timeframe : ''].filter(Boolean).join(' · ');
   const lines: { text: string; weight: number; size: number; leading?: number }[] = head ? [{ text: head, weight: 600, size }] : [];
   const extras = [

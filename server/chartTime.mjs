@@ -1,4 +1,4 @@
-// Same conversion as exchangeChartTime in src/chart/demoBars.ts, kept here so the service does not load the demo data.
+// Converts timestamps to exchange wall time on the history service.
 // Chart times are New York wall-clock instants written as UTC seconds.
 const marketClock = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', timeZoneName: 'shortOffset' });
 

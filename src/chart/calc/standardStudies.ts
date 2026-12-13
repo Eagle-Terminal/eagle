@@ -1,4 +1,4 @@
-import type { Bar } from '../demoBars.ts';
+import type { Bar } from '../barAggregation.ts';
 import { rsi } from './indicators.ts';
 import { ema, highest, lowest, sma, wma } from './ma.ts';
 

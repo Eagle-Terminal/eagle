@@ -78,6 +78,31 @@ test('missing history configuration answers with JSON unavailable on each chart 
   }
 });
 
+test('the web server routes production fundamentals to the metrics service and candles to the history service', async t => {
+  const calls = [];
+  const upstream = (service, body) => createServer((req, res) => {
+    calls.push([service, req.url, req.headers.authorization]);
+    res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
+  });
+  const metricsToken = 'm'.repeat(48);
+  const base = await listen(t, upstream('history', { bars: [] }));
+  const metricsBase = await listen(t, upstream('metrics', { profile: { name: 'Apple' } }));
+  const previous = [process.env.EAGLE_METRICS_REMOTE_URL, process.env.EAGLE_METRICS_REMOTE_TOKEN];
+  process.env.EAGLE_METRICS_REMOTE_URL = metricsBase;
+  process.env.EAGLE_METRICS_REMOTE_TOKEN = metricsToken;
+  t.after(() => ['EAGLE_METRICS_REMOTE_URL', 'EAGLE_METRICS_REMOTE_TOKEN'].forEach((key, index) => {
+    if (previous[index] === undefined) delete process.env[key];
+    else process.env[key] = previous[index];
+  }));
+  const local = await listen(t, createWebServer({ base, token: TOKEN }));
+  assert.deepEqual(await (await fetch(local + '/api/metric-inputs?symbol=AAPL')).json(), { profile: { name: 'Apple' } });
+  assert.deepEqual(await (await fetch(local + '/api/chart-history?symbol=AAPL&interval=1D')).json(), { bars: [] });
+  assert.deepEqual(calls, [
+    ['metrics', '/api/metric-inputs?symbol=AAPL', 'Bearer ' + metricsToken],
+    ['history', '/api/chart-history?symbol=AAPL&interval=1D', 'Bearer ' + TOKEN],
+  ]);
+});
+
 test('the Vercel function serves the same history, live and notice routes', async t => {
   const requests = [];
   const upstream = await listen(t, createServer(async (req, res) => {

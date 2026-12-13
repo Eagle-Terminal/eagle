@@ -3,9 +3,9 @@ import { candlePatterns, CANDLE_PATTERNS } from '../chart/calc/candlePatterns.ts
 import { adrPercent, bollinger, yearHighLow } from '../chart/calc/indicators.ts';
 import { movingAverage } from '../chart/calc/ma.ts';
 import { pocketPivot, udRatio } from '../chart/calc/volume.ts';
-import { barsForTimeframe } from '../chart/demoBars.ts';
+import { groupDailyBars } from '../chart/barAggregation.ts';
 import { sessionLimits } from '../chart/intraday.ts';
-import type { Bar } from '../chart/demoBars.ts';
+import type { Bar } from '../chart/barAggregation.ts';
 import type { Metric } from './catalog.ts';
 import { change, day, delta, finite, mean, number, numeric, ratio, sum } from './inputs.ts';
 import type { MetricInputs, MetricValue } from './inputs.ts';
@@ -55,8 +55,8 @@ export function priceEvaluator(input: MetricInputs) {
   const c = b.close;
   const at = b.time;
   const date = new Date(at * 1000);
-  const weekly = barsForTimeframe(bars, '1W');
-  const monthly = barsForTimeframe(bars, '1M');
+  const weekly = groupDailyBars(bars, '1W');
+  const monthly = groupDailyBars(bars, '1M');
   const week = weekly.at(-1);
   const month = monthly.at(-1);
   const close = bars.map(bar => bar.close);

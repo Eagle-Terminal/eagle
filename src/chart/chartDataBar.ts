@@ -1,5 +1,5 @@
 import { atrMultiple } from './calc/atr.ts';
-import type { Bar } from './demoBars.ts';
+import type { Bar } from './barAggregation.ts';
 import { panelFields, panelSections } from '../metrics/metricSections.ts';
 import type { PanelField } from '../metrics/metricSections.ts';
 

@@ -2,9 +2,14 @@ import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } fro
 import type { ReactNode } from 'react';
 import { DrawingDialog } from './DrawingDialog.tsx';
 import { DrawingList } from './DrawingList.tsx';
+import { ChartContextMenu } from './ChartContextMenu.tsx';
+import type { ChartContext } from './ChartContextMenu.tsx';
+import type { DrawingSource } from './DrawingTree.tsx';
+import { StaticChartControls } from './StaticChartControls.tsx';
+import { staticViewport } from './staticChart.ts';
 import { DrawingToolbar } from './DrawingToolbar.tsx';
 import { useChartDrawings } from './useChartDrawings.ts';
-import { chartClock24, chartTimezone, DEFAULT_CHART_TIMEZONE, DEFAULT_RIGHT_MARGIN, resolveDataBox } from './chartAppearance.ts';
+import { CHART_NAVIGATION_VISIBILITY, chartClock24, chartTimezone, DEFAULT_CHART_TIMEZONE, DEFAULT_RIGHT_MARGIN, resolveDataBox } from './chartAppearance.ts';
 import { formatCrosshairTime } from './engine/core/timeTicks.ts';
 import type { ManualPriceView } from './engine/core/priceScale.ts';
 import { calculateDataBarATR, dataPointLabel, dataBarValues, isDailyPoint, matchingRule } from './chartDataBar.ts';
@@ -22,14 +27,15 @@ import { ChartPicker, ChartSettingsMenu, drawingShortcuts } from './ChartMenus.t
 import { CHART_TYPE_ICONS, DRAWING_ICONS } from './chartIcons.tsx';
 import type { DrawingTemplate } from './drawingStorage.ts';
 import { IndicatorMenu } from './IndicatorMenu.tsx';
-import type { Shortcut } from './ChartMenus.tsx';
+import type { PickerSection, Shortcut } from './ChartMenus.tsx';
 import type { PanelSize } from '../workspace.ts';
 import { ChartSymbolSearch } from './ChartSymbolSearch.tsx';
 import type { ChartSearchSymbol } from './ChartSymbolSearch.tsx';
 import { LIGHT_THEME_COLORS, toolDefaults, type Chart, type Badge, type ChartColors, type CrosshairStyle, type Drawing, type DrawingStyle, type GridMode, type IndicatorLabelMode, type LineStyle, type Pane, type PriceLine, type Series, type ToolId } from './engine/index.ts';
 import { ChartView } from './engine/react/ChartView.tsx';
-import { barsForTimeframe, demoBars, displayChartTime, extendedSessionBands } from './demoBars.ts';
-import type { Bar } from './demoBars.ts';
+import { navigateTime } from './engine/interaction.ts';
+import { displayChartTime, extendedSessionBands } from './barAggregation.ts';
+import type { Bar } from './barAggregation.ts';
 import { HISTORY_RECENT_BARS, benchmarkNeed, coversStudyWindow, coversUtcWindow, emptyBars, historyIntervalOf, historyPilot, historySymbolFor, historyTimeframesFor,
   isHistorySeries, isHistorySymbol, useBenchmarkRanges, useChartHistory, useTimeframeRange, utcBenchmarkNeed, weekdaysPerBar } from './historyPilot.ts';
 import { intradayBase, intradayMinutes } from './intraday.ts';
@@ -47,7 +53,7 @@ import type { ChartCompany, ChartEvent } from './chartInfo.ts';
 import type { ApplySection } from './chartAppearance.ts';
 import { kmaSeries, updateRsSeries } from './studies.ts';
 import type { RsSeries } from './studies.ts';
-import { seriesOverlayHasLayer, technicalDefinition } from './technicalCatalog.ts';
+import { DEFAULT_OPENING_RANGE_SESSIONS, seriesOverlayHasLayer, technicalDefinition } from './technicalCatalog.ts';
 import { calculateTechnical, resolveStudyFills, updateStudyLines } from './technicalStudies.ts';
 import type { StudyOutput, StudyReadout } from './technicalStudies.ts';
 import { historyNotice, reportChartNotice, type ChartNotice } from './historyNotices.ts';
@@ -61,6 +67,41 @@ const THEME: ChartColors = {
 const translucency = (color: string, percent: number) => color + Math.round(255 * percent / 100).toString(16).padStart(2, '0');
 const CHART_OPTIONS = { fontFamily: 'Arial, sans-serif' };
 const volumeFormat = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 });
+const TIME_NAVIGATION_BUTTONS = [
+  ['left', <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m11 5-7 7 7 7M4 12h16" /></svg>, 'Scroll left'],
+  ['right', <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m13 5 7 7-7 7M20 12H4" /></svg>, 'Scroll right'],
+  ['zoomIn', '+', 'Zoom in'],
+  ['zoomOut', '−', 'Zoom out'],
+] as const;
+
+function ChartNavigation({ chart, visibility }: { chart: Chart; visibility: 'On hover' | 'Always' }) {
+  const [position, setPosition] = useState<{ left: string; top: string }>();
+
+  useEffect(() => {
+    function place() {
+      const pricePane = chart.panes[0];
+      if (!pricePane?.height || !chart.plotWidth) {
+        setPosition(undefined);
+        return;
+      }
+      setPosition({
+        left: `${100 * (chart.plotLeft + chart.plotWidth / 2) / chart.width}%`,
+        top: `${100 * (pricePane.top + pricePane.height) / chart.height}%`,
+      });
+    }
+
+    place();
+    return chart.on('layout', place);
+  }, [chart]);
+
+  if (!position) return null;
+  return <div className="chart-navigation" role="group" aria-label="Chart navigation" data-visibility={visibility} style={position}>
+    {TIME_NAVIGATION_BUTTONS.map(([action, icon, label]) =>
+      <button key={action} type="button" aria-label={label} title={label} onClick={() => navigateTime(chart, action)}>
+        {icon}
+      </button>)}
+  </div>;
+}
 
 function resetDrawing(drawing: Drawing) {
   const { style, options } = toolDefaults(drawing.type);
@@ -74,11 +115,12 @@ export type ChartHeaderAction = {
 };
 export type ChartHeaderControls = {
   shortcuts: ReactNode;
+  timeControls?: ReactNode;
   open: (menu: 'picker' | 'settings', anchor: HTMLButtonElement) => void;
   actions: ChartHeaderAction[];
 };
 type Update<T> = (update: (current: T) => T) => void;
-type OpenMenu = { kind: 'picker' | 'settings' | 'indicator' | 'drawingList' | 'search'; anchor: HTMLElement; id?: string };
+type OpenMenu = { kind: 'picker' | 'settings' | 'indicator' | 'drawingList' | 'search'; anchor: HTMLElement; id?: string; section?: PickerSection };
 
 type StudySeries = { series: Series[]; readout?: StudyReadout };
 
@@ -127,7 +169,7 @@ function barOutside(bars: Bar[], chart: Chart, low: number, high: number) {
 
 function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[], daily: Bar[], symbol: string,
   benchmarks: Partial<Record<HistorySymbol, Bar[]>> | undefined, placement: { current: Placement }, scaleZoom = 1,
-  liveSession?: string, company?: ChartCompany, events?: ChartEvent[], liveThrough?: number) {
+  liveSession?: string, company?: ChartCompany, events?: ChartEvent[], liveThrough?: number, openingMinutes = emptyBars) {
   const view = useRef<ChartSeries | null>(null);
   const { appearance, type, indicators, timeframe } = settings;
   const advanced = appearance.advanced;
@@ -292,7 +334,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
       color: typeof advanced?.gridColor === 'string' ? advanced.gridColor : colors.grid,
       horizontalStyle: advanced?.horizontalStyle as LineStyle | undefined,
       verticalStyle: advanced?.verticalStyle as LineStyle | undefined,
-      calendar: advanced?.gridMode === 'calendar' ? {
+      calendar: advanced?.gridMode === 'calendar' || advanced?.gridMode === 'periods' ? {
         verticalColor: translucency(String(advanced.calendarVerticalColor ?? '#676767'), Number(advanced.calendarVerticalOpacity ?? 50)),
         horizontalColor: translucency(String(advanced.calendarHorizontalColor ?? '#676767'), Number(advanced.calendarHorizontalOpacity ?? 40)),
         quarterColor: translucency(String(advanced.calendarQuarterColor ?? '#676767'), Number(advanced.calendarQuarterOpacity ?? 65)),
@@ -453,8 +495,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
           first: pane.addSeries('line', { lastValueBadge: true }), second: pane.addSeries('line', { lastValueBadge: true }) };
         current.relativeStrength.set(id, study);
       }
-      const benchmark = historyPilot ? (isHistorySymbol(rs.benchmark) ? benchmarks?.[rs.benchmark] ?? emptyBars : emptyBars) :
-        barsForTimeframe(demoBars(rs.benchmark), timeframe, extended);
+      const benchmark = isHistorySymbol(rs.benchmark) ? benchmarks?.[rs.benchmark] ?? emptyBars : emptyBars;
       // A crypto pair on an intraday timeframe is compared by instant with the benchmark's Regular base bars.
       const minutes = cryptoPair && isIntraday(timeframe) ? intradayMinutes(timeframe as IntradayTimeframe) : 0;
       updateRsSeries(study, rs, bars, benchmark, color, width,
@@ -519,7 +560,9 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
         study.readout = index => profileReadouts.get(indicator.id)?.(index) ?? [];
         continue;
       }
-      const output = calculateTechnical(indicator, bars, timeframe, daily, extended);
+      const benchmark = indicator.study?.benchmark;
+      const output = calculateTechnical(indicator, bars, timeframe, daily, undefined,
+        typeof benchmark === 'string' ? benchmarks?.[benchmark as HistorySymbol] : undefined, openingMinutes);
       study.readout = output.readout;
       updateStudyLines(study.pane, study.lines, output.lines.map(line => ({
         ...line, options: { ...line.options, ...studyLineOptions(indicator, line.options.lineStyle),
@@ -546,7 +589,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
     const segments = overlays.flatMap(output => output.segments);
     const refreshProfiles = (range: { from: number; to: number }) => {
       const rendered = visibleProfiles.map(indicator => {
-        const output = calculateTechnical(indicator, bars, timeframe, daily, extended, range);
+        const output = calculateTechnical(indicator, bars, timeframe, daily, range);
         profileReadouts.set(indicator.id, output.readout);
         return output;
       });
@@ -565,7 +608,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
       current.hasStudyBarColors = coloring.length > 0;
     }
     if (visibleProfiles.length) return chart.on('range', refreshProfiles);
-  }, [chart, bars, daily, indicators, timeframe, extended, prices, events, advanced]);
+  }, [chart, bars, daily, indicators, timeframe, extended, prices, events, advanced, benchmarks, openingMinutes]);
 
   useEffect(() => {
     const current = view.current;
@@ -598,11 +641,11 @@ function studyLineOptions(indicator: ChartSettings['indicators'][number], defaul
   };
 }
 
-function ChartDataLine({ chart, bars, symbol, fundamentals, dataValues, timeframe, appearance, indicators, seriesByStudy, selectedId, open, pilotControls, utc = false }: {
+function ChartDataLine({ chart, bars, staticEnd, symbol, fundamentals, dataValues, timeframe, appearance, indicators, seriesByStudy, selectedId, open, pilotControls, utc = false }: {
   chart: Chart | null; bars: Bar[]; timeframe: Timeframe; appearance: Appearance; utc?: boolean;
   symbol: string | null; fundamentals?: Fundamentals; dataValues?: ReturnType<typeof dataBarValues>;
   indicators: ChartSettings['indicators']; seriesByStudy: Map<string, StudySeries>;
-  selectedId?: string; open: (anchor: HTMLButtonElement, id: string) => void;
+  selectedId?: string; staticEnd?: number; open: (anchor: HTMLButtonElement, id: string) => void;
   pilotControls?: ReactNode;
 }) {
   const [index, setIndex] = useState<number | null>(null);
@@ -615,7 +658,7 @@ function ChartDataLine({ chart, bars, symbol, fundamentals, dataValues, timefram
     setIndex(null);
     return chart?.on('crosshair', event => setIndex(event.index));
   }, [chart, bars]);
-  const current = index !== null && bars[index] ? index : bars.length - 1;
+  const current = index !== null && bars[index] ? index : staticEnd ?? bars.length - 1;
   const activeBar = bars[current], previous = bars[current - 1];
   const dataBar = appearance.dataBar;
   const needsMetrics = dataBar?.show && dataBar.selected.some(id => id !== 'LAB_0' && metricIdFromFormula(id));
@@ -652,11 +695,14 @@ function ChartDataLine({ chart, bars, symbol, fundamentals, dataValues, timefram
     'Close Range': activeBar && activeBar.high > activeBar.low ?
       Math.round((activeBar.close - activeBar.low) / (activeBar.high - activeBar.low) * 100) + '%' : undefined,
   };
+  const points = dataBar?.show ? dataBar.selected.map(id => ({
+    id, value: isDailyPoint(id) ? dataValues?.[id] : panelFieldValue(id, symbol, snapshot?.values, fundamentals),
+  })) : [];
   return <>
-    {dataBar?.show && dataBar.selected.length > 0 && <div className="chart-data-bar" role="group" aria-label="Chart data bar">
-      {dataBar.selected.map(id => {
+    {dataBar && points.some(({ value }) => value !== undefined && (typeof value !== 'number' || Number.isFinite(value))) &&
+    <div className="chart-data-bar" role="group" aria-label="Chart data bar">
+      {points.map(({ id, value }) => {
         const style = dataBar.styles?.[id];
-        const value = isDailyPoint(id) ? dataValues?.[id] : panelFieldValue(id, symbol, snapshot?.values, fundamentals);
         const rule = typeof value === 'number' ? matchingRule(value, style?.rules) : undefined;
         let text = formatPanelValue(value);
         if (isDailyPoint(id) && typeof value === 'number' && Number.isFinite(value)) {
@@ -669,10 +715,7 @@ function ChartDataLine({ chart, bars, symbol, fundamentals, dataValues, timefram
       })}
     </div>}
     <div className="chart-data-line">
-      {pilotControls ?? <>
-        {options?.dataSymbol !== false && <span className="chart-panel-source">Simulated data</span>}
-        {options?.dataTimeframe !== false && <span>{timeframe}</span>}
-      </>}
+      {pilotControls ?? (options?.dataTimeframe !== false && <span>{timeframe}</span>)}
       {shownTime !== undefined && options?.dataDate && <span>{formatCrosshairTime(shownTime, isIntraday(timeframe), chartClock24(options.hourFormat))}</span>}
       {activeBar && fields.map(([field, name]) => (options?.['data' + name] ?? appearance.showOhlc) &&
         <span key={field}>{name[0]} {activeBar[field].toFixed(2)}</span>)}
@@ -700,7 +743,7 @@ function ChartDataLine({ chart, bars, symbol, fundamentals, dataValues, timefram
 }
 
 export default function ChartPanel({ symbol, fundamentals, header, settings, library, update, updateLibrary,
-  panelId, syncGroup, syncSettings, setSync, applyToDashboard, views, saveView, size = 'normal', selectSymbol, searchSymbols, company, events }: {
+  panelId, syncGroup, syncSettings, setSync, applyToDashboard, views, saveView, size = 'normal', selectSymbol, searchSymbols, company, events, dashboardId, drawingSources = [], openDrawingSource }: {
   symbol: string | null; header: (controls: ChartHeaderControls) => ReactNode;
   /** The panel's saved views by interval, and where a finished zoom or scroll is saved. */
   views?: ChartViews; saveView?: (view: SavedChartView) => void;
@@ -714,10 +757,14 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   company?: ChartCompany;
   fundamentals?: Fundamentals;
   events?: ChartEvent[];
+  dashboardId?: string;
+  drawingSources?: readonly DrawingSource[];
+  openDrawingSource?: (source: DrawingSource, key: string) => void;
 }) {
   const scaleZoom = size === 'small' ? 0.85 : size === 'large' ? 1.15 : 1;
   const [chart, setChart] = useState<Chart | null>(null);
   const [menu, setMenu] = useState<OpenMenu>();
+  const [context, setContext] = useState<ChartContext>();
   const [rangeSelection, setRangeSelection] = useState<{ id: string; first?: number }>();
   const toolbar = useRef<HTMLDivElement>(null);
   const capacity = useShortcutCapacity(toolbar);
@@ -825,15 +872,27 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   }
   const activeView = placement.current.target ?? (userView?.series === seriesId ? userView.view : null);
   // Bars for the view: the visible ones and the indicators' warm-up, from the browser cache and then the service.
-  const warmupIndicators = settings.indicators.filter(indicator => availableIndicator(indicator.kind) && indicatorVisible(indicator, settings.timeframe));
-  const warmup = indicatorWarmup(warmupIndicators, settings.timeframe);
+  const availableIndicators = useMemo(() => settings.indicators.filter(indicator => availableIndicator(indicator.kind)), [settings.indicators]);
+  const activeIndicators = useMemo(() => availableIndicators.filter(indicator => indicatorVisible(indicator, settings.timeframe)),
+  [availableIndicators, settings.timeframe]);
+  const warmup = indicatorWarmup(activeIndicators, settings.timeframe);
   // Bars the plot holds at its current width and spacing: what a new view of the newest bars shows.
   const plotBars = chart?.timeScale.width ? Math.ceil(chart.timeScale.width / chart.timeScale.spacing) : 0;
   const switching = !!placement.current.switchTo;
+  const range = settings.staticMode ? settings.staticRange : undefined;
   const need = useMemo(() => {
     // A switch out of an older stretch first asks for the destination's 300 newest bars (the rule counts them), then
     // for the bars of the view it places among them.
     if (switching) return { end: null, bars: HISTORY_SWITCH_BARS };
+    if (range && range.kind !== 'fill' && pilotTimeframe) {
+      const end = range.kind === 'dates' ? Date.parse(range.end) / 1000 + 86399 : null;
+      const days = range.kind === 'dates' ? (end! + 1 - Date.parse(range.start) / 1000) / 86400 :
+        range.years * 366 + range.months * 31 + range.days;
+      const perDay = intradayChart ? Math.ceil((cryptoPair ? 1440 : extended ? 960 : 390) /
+        intradayMinutes(pilotTimeframe as IntradayTimeframe)) : 1 / (weekdaysPerBar(pilotTimeframe, mode) ?? 1);
+      const bars = Math.ceil((cryptoPair ? days : Math.ceil(days / 7) * 5 + 2) * perDay) + warmup;
+      return { end, bars: Math.max(1, Math.min(bars, 100000)) };
+    }
     const view = viewNeed(activeView, warmup);
     if (view.end !== null) return view;
     // A grouped timeframe that follows the newest bar opens with at least the 300 newest bars, like the daily head.
@@ -842,7 +901,7 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     // holds them (`recent` below) and otherwise from Alpaca as the user scrolls towards them.
     if (intradayChart) return { end: null, bars: Math.max(view.bars, plotBars + warmup) };
     return view;
-  }, [switching, activeView, warmup, grouped, intradayChart, plotBars]);
+  }, [switching, range, pilotTimeframe, cryptoPair, extended, mode, activeView, warmup, grouped, intradayChart, plotBars]);
   // Validated first on the intraday timeframes: their scroll blocks follow the visible candles (scrollBlock).
   const history = useTimeframeRange(pilotSymbol, pilotTimeframe, need, userView?.series === seriesId && !placement.current.target, mode,
     intradayChart ? HISTORY_RECENT_BARS + warmup : 0, intradayChart ? plotBars : 0);
@@ -867,25 +926,22 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   const opening = historyPilot && (intradayChart && filled.current !== seriesId || !!placement.current.switchTo);
   // Daily studies on the intraday charts use the same symbol's daily series.
   const studyDaily = useChartHistory(intradayChart ? pilotSymbol : undefined, '1D');
-  const demo = useMemo(() => historyPilot ? emptyBars : demoBars(symbol ?? 'DEMO'), [symbol]);
-  const availableIndicators = useMemo(() => settings.indicators.filter(indicator => availableIndicator(indicator.kind)), [settings.indicators]);
-  const activeIndicators = useMemo(() => availableIndicators.filter(indicator => indicatorVisible(indicator, settings.timeframe)),
-  [availableIndicators, settings.timeframe]);
   const activeSettings = { ...settings, indicators: activeIndicators };
-  const simulatedBars = useMemo(() => historyPilot ? emptyBars : barsForTimeframe(demo, settings.timeframe, extended), [demo, settings.timeframe, extended]);
-  const bars = historyPilot ? opening ? emptyBars : history.bars ?? emptyBars : simulatedBars;
+  const bars = opening ? emptyBars : history.bars ?? emptyBars;
+  const openingSessions = intradayChart && !cryptoPair ? activeIndicators.reduce((sessions, indicator) =>
+    indicator.kind === 'openingRange' ? Math.max(sessions, Number(indicator.study?.history ?? DEFAULT_OPENING_RANGE_SESSIONS)) : sessions, 0) : 0;
+  const openingNeed = useMemo(() => openingSessions ? { end: need.end, bars: openingSessions * 390 } : undefined,
+    [openingSessions, need.end]);
+  const openingRange = useTimeframeRange(openingNeed ? pilotSymbol : undefined, openingNeed ? '1m' : undefined, openingNeed);
   const dailyCoverage = intradayChart && coversStudyWindow(bars, studyDaily.bars, need, true);
   const dailyBars = useMemo(() => {
-    if (!historyPilot) return demo;
     // Grouped timeframes: the daily bars they were grouped from.
     if (grouped) return history.daily ?? emptyBars;
     if (pilotInterval === '1D') return bars;
     if (!dailyCoverage || !studyDaily.bars) return emptyBars;
     const end = need.end;
     return end === null ? studyDaily.bars : studyDaily.bars.filter(bar => bar.time <= end);
-  }, [demo, grouped, history.daily, pilotInterval, bars, dailyCoverage, studyDaily.bars, need.end]);
-  // Current snapshots must not be shown over a historical segment.
-  const metricSymbol = !historyPilot || history.atHead ? symbol : null;
+  }, [grouped, history.daily, pilotInterval, bars, dailyCoverage, studyDaily.bars, need.end]);
   const dataBar = settings.appearance.dataBar;
   const editingSettings = menu?.kind === 'settings';
   const needsDaily = editingSettings || dataBar?.show && dataBar.selected.some(isDailyPoint);
@@ -898,8 +954,10 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   // Relative-strength benchmarks are series of their own: the dates of the chart's need, from the same stored series,
   // grouped like the chart's and followed by the session in progress. A thinly traded asset spans more dates than
   // the benchmark's bars of the same count, so the benchmark is asked for those dates (benchmarkNeed).
-  const benchmarkSymbols = pilotInterval ? activeIndicators.flatMap(indicator =>
-    isHistorySeries(indicator.rs?.benchmark, pilotInterval) ? [indicator.rs!.benchmark] : []) : [];
+  const benchmarkSymbols = pilotInterval ? activeIndicators.flatMap(indicator => {
+    const benchmark = indicator.rs?.benchmark ?? (['marketTrend', 'marketCycle'].includes(indicator.kind) ? indicator.study?.benchmark : undefined);
+    return typeof benchmark === 'string' && isHistorySeries(benchmark, pilotInterval) ? [benchmark] : [];
+  }) : [];
   // A crypto pair on an intraday timeframe: the benchmark's base bars of the Regular session, over the same instants.
   const utcRs = cryptoPair && intradayChart ? pilotTimeframe as IntradayTimeframe : undefined;
   const rsSource = useMemo(() => !pilotTimeframe || !benchmarkSymbols.length ? { timeframe: pilotTimeframe, need, mode } :
@@ -931,8 +989,8 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   useEffect(() => {
     if (noticeId) reportChartNotice(JSON.parse(noticeId) as ChartNotice);
   }, [noticeId]);
-  const studySeries = useChartSeries(chart, activeSettings, bars, dailyBars, symbol ?? (historyPilot ? '' : 'DEMO'), coveredBenchmarks, placement, scaleZoom,
-    historyPilot ? history.liveSession : undefined, company, events, historyPilot ? history.liveThrough : undefined);
+  const studySeries = useChartSeries(chart, activeSettings, bars, dailyBars, symbol ?? '', coveredBenchmarks, placement, scaleZoom,
+    historyPilot ? history.liveSession : undefined, company, events, historyPilot ? history.liveThrough : undefined, openingRange.bars);
   viewing.current = { ...viewing.current, symbol: symbol ?? '', timeframe: settings.timeframe, atHead: !historyPilot || history.atHead, saveView };
   useEffect(() => {
     if (!chart) return;
@@ -986,12 +1044,20 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
       viewing.current.pending = 0;
     };
   }, [chart]);
+  const fixed = useMemo(() => range ? staticViewport(range, bars) : null, [range, bars]);
+  const historicalStatic = typeof fixed?.to === 'number' && fixed.to < bars.length - 1;
+  const metricSymbol = (!historyPilot || history.atHead) && !historicalStatic ? symbol : null;
+  const emptyRange = !!range && !history.loading && !history.error && bars.length > 0 && !fixed;
+  useEffect(() => {
+    if (chart) chart.viewportLocked = !!settings.staticMode;
+  }, [chart, settings.staticMode]);
+  useEffect(() => { chart?.setFixedViewport(fixed); }, [chart, fixed]);
   useEffect(() => { setRangeSelection(undefined); }, [bars]);
   useEffect(() => {
     if (!chart || !rangeSelection) return;
     const element = chart.el;
     const choose = (event: PointerEvent) => {
-      if (event.button !== 0) return;
+      if (event.button !== 0 || event.target !== element) return;
       const index = chart.barAtClientPoint(event.clientX, event.clientY);
       if (index === null || !bars[index]) return;
       event.preventDefault();
@@ -1132,10 +1198,27 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   function removeIndicator(id: string) {
     void update(current => ({ ...current, indicators: current.indicators.filter(item => item.id !== id) }));
   }
+  function changeDrawingTemplate(tool: ToolId, previous: string | undefined, next: DrawingTemplate | undefined) {
+    updateLibrary(current => {
+      const templates = current.drawingTemplates?.[tool] ?? [];
+      if (next && templates.some(item => item.name !== previous && item.name.toLowerCase() === next.name.toLowerCase())) return current;
+      const updated = templates.flatMap(item => item.name !== previous ? [item] : next ? [next] : []);
+      if (next && !templates.some(item => item.name === previous)) updated.push(next);
+      const oldKey = previous === undefined ? undefined : 'drawingTemplate:' + tool + ':' + previous;
+      const nextKey = next ? 'drawingTemplate:' + tool + ':' + next.name : undefined;
+      const drawingFavorites = oldKey && oldKey !== nextKey ? Object.fromEntries(
+        Object.entries(current.drawingFavorites ?? {}).map(([symbol, favorites]) => [symbol,
+          favorites.flatMap(key => key !== oldKey ? [key] : nextKey ? [nextKey] : [])]),
+      ) : current.drawingFavorites;
+      return { ...current, drawingFavorites, drawingTemplates: { ...current.drawingTemplates, [tool]: updated } };
+    });
+  }
+
   function applyDrawingTemplate(tool: ToolId, template: DrawingTemplate) {
     updateLibrary(current => ({ ...current, drawingDefaults: { ...current.drawingDefaults,
       [tool]: { style: template.style, options: template.options } } }));
     if (chart?.drawings.tool !== tool) setDrawing(tool);
+    else close(true);
   }
   function addTimeframe(input: string) {
     const id = parseTimeframe(input);
@@ -1210,6 +1293,9 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     }));
   }
   const appearance = settings.appearance;
+  const savedNavigation = appearance.advanced?.navigationVisibility;
+  const navigationVisibility = savedNavigation === 'Always' || savedNavigation === 'Never'
+    ? savedNavigation : CHART_NAVIGATION_VISIBILITY[0];
   return <>
     {header({
       shortcuts: <ChartShortcuts toolbar={toolbar} capacity={capacity} shortcuts={shown} isActive={activeShortcut}
@@ -1217,11 +1303,25 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
         move={(key, slot) => updateLibrary(current => moveChartFavorite(current, key, slot))}
         toggleSeparator={slot => updateLibrary(current => toggleFavoriteSeparator(current, slot))}
         remove={toggleFavorite} />,
+      timeControls: settings.staticMode ? <StaticChartControls settings={settings} bars={bars} change={update} /> : undefined,
       open: (kind, anchor) => setMenu({ kind, anchor }),
       actions: headerActions,
     })}
     <div className="grid-panel-content">
-      <section className="chart-panel" data-choosing-range={!!rangeSelection || undefined} data-history-need={historyPilot ? `${need.bars} ${need.end ?? 'latest'}` : undefined} data-size={appearance.advanced?.displaySize} data-light={appearance.advanced?.theme === 'Light' || undefined} aria-label="Interactive chart"
+      <section className="chart-panel" data-static={settings.staticMode || undefined} data-choosing-range={!!rangeSelection || undefined} data-history-need={historyPilot ? `${need.bars} ${need.end ?? 'latest'}` : undefined} data-size={appearance.advanced?.displaySize} data-light={appearance.advanced?.theme === 'Light' || undefined} aria-label="Interactive chart"
+        onContextMenu={event => {
+          if (!chart || event.target !== chart.el) return;
+          const rect = chart.el.getBoundingClientRect();
+          if (!rect.width || !rect.height) return;
+          const hit = chart.region((event.clientX - rect.left) * chart.width / rect.width,
+            (event.clientY - rect.top) * chart.height / rect.height);
+          if (hit.kind === 'none') return;
+          const region = hit.kind === 'separator' ? { kind: 'plot' as const, pane: chart.panes[hit.index] } : hit;
+          event.preventDefault();
+          event.stopPropagation();
+          setMenu(undefined);
+          setContext({ anchor: chart.el, point: { x: event.clientX, y: event.clientY }, region });
+        }}
         onKeyDown={event => {
           if (menu?.kind === 'search' || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
           if (event.key.length !== 1 || !/[a-zA-Z0-9.]/.test(event.key)) return;
@@ -1233,19 +1333,25 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
           setSearchQuery(event.key);
           setMenu({ kind: 'search', anchor: pin });
         }}>
+        <div className="chart-plot">
         <ChartView className="chart-panel-canvas" options={CHART_OPTIONS} onChart={setChart}
-          aria-label={historyPilot ? `${symbol ?? 'Historical'} chart` : `${symbol ?? 'DEMO'} chart with simulated data`} />
-        <div className="chart-overlay">
-          <ChartDataLine chart={chart} bars={bars} symbol={metricSymbol} dataValues={dataValues}
+          aria-label={`${symbol ?? 'Historical'} chart`}>
+          {chart && !settings.staticMode && navigationVisibility !== 'Never' &&
+            <ChartNavigation chart={chart} visibility={navigationVisibility} />}
+        </ChartView>
+        {emptyRange && <div className="chart-static-empty" role="status">No bars in this range.</div>}
+        {!emptyRange && <div className="chart-overlay">
+          <ChartDataLine chart={chart} bars={bars} symbol={metricSymbol} dataValues={historicalStatic ? undefined : dataValues}
             fundamentals={metricSymbol ? fundamentals : undefined} timeframe={settings.timeframe} appearance={appearance} utc={cryptoPair}
             indicators={historyPilot ? activeIndicators : availableIndicators} seriesByStudy={studySeries} selectedId={selectedIndicator?.id}
+            staticEnd={fixed && 'to' in fixed ? fixed.to : undefined}
             pilotControls={historyPilot ? <>
               {symbol && appearance.advanced?.dataSymbol !== false && <span>{symbol}</span>}
               {appearance.advanced?.dataTimeframe !== false && <span>{settings.timeframe}</span>}
               <span className="chart-panel-source">{cryptoPair ? 'Alpaca Crypto · 24h UTC' : intradayChart ? `Alpaca SIP · ${extended ? 'extended hours' : 'regular hours'}` : 'Alpaca SIP'}</span>
             </> : undefined}
             open={(anchor, id) => toggle('indicator', anchor, id)} />
-        </div>
+        </div>}
         {historyPilot && !bars.length && historyStatus && <div className="chart-history-status">
           <span role="status">{historyStatus.text}</span>
           {historyStatus.retry && <button type="button" onClick={() => {
@@ -1274,18 +1380,22 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
           saveTemplate={name => {
             if (!selectedDrawing) return;
             const { type, style, options } = selectedDrawing.toSpec();
-            updateLibrary(current => ({ ...current, drawingTemplates: { ...current.drawingTemplates, [type]: [
-              ...(current.drawingTemplates?.[type] ?? []).filter(template => template.name !== name), { name, style, options },
-            ] } }));
+            changeDrawingTemplate(type, name, { name, style, options });
           }}
           applyTemplate={template => controller.update(editableIds, item => {
             item.style = structuredClone(template.style);
             item.options = structuredClone(template.options);
           })}
           reset={() => controller.update(editableIds, resetDrawing)} />}
+        </div>
       </section>
     </div>
-    {menu?.kind === 'picker' && <ChartPicker anchor={menu.anchor} shortcuts={shortcuts} library={library}
+    {context && chart && <ChartContextMenu request={context} chart={chart} settings={settings} change={update}
+      open={kind => setMenu({ kind: kind === 'tree' ? 'picker' : kind, anchor: context.anchor,
+        section: kind === 'tree' ? 'Drawings tree' : undefined })}
+      onClose={() => setContext(undefined)} />}
+    {menu?.kind === 'picker' && <ChartPicker key={menu.section ?? 'Indicators'} initialSection={menu.section}
+      anchor={menu.anchor} shortcuts={shortcuts} library={library}
       toggleFavorite={toggleFavorite} favorited={isFavorite} active={activeShortcut} settings={settings} symbol={symbol} addTimeframe={addTimeframe} deleteTimeframe={deleteTimeframe} openIndicator={openIndicator}
       templates={{ save: saveTemplate, update: (id, options) => updateTemplate(id, item => ({ ...item, ...options })),
         overwrite: id => updateTemplate(id, item => {
@@ -1293,7 +1403,21 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
           return { ...rest, settings: templateSnapshot(), ...templateWindow() };
         }), remove: removeTemplate, apply: applyTemplate }}
       changeDrawings={drawings => update(current => ({ ...current, drawings: { ...current.drawings, ...drawings } }))}
-      cursor={() => setDrawing(null)} manageDrawings={() => setMenu({ kind: 'drawingList', anchor: menu.anchor })} onClose={() => close()} />}
+      cursor={() => setDrawing(null)} tree={{
+        sources: drawingSources,
+        selected: controller?.selected()[0]?.toSpec(),
+        open: (source, key, id) => {
+          close();
+          if (source.dashboardId === dashboardId && source.chartId === panelId && key === (symbol ? 'symbol:' + symbol : 'demo') && controller?.find(id)) {
+            controller.selectIds([id]);
+            if (!controller.lockAll && !controller.find(id)?.locked) openEditor(id);
+          } else openDrawingSource?.(source, key);
+        },
+        manage: () => setMenu({ kind: 'drawingList', anchor: menu.anchor }),
+        save: (kind, template, previous) => changeDrawingTemplate(kind, previous, template),
+        apply: applyDrawingTemplate,
+        remove: (kind, name) => changeDrawingTemplate(kind, name, undefined),
+      }} onClose={() => close()} />}
     {menu?.kind === 'search' && selectSymbol && <ChartSymbolSearch anchor={menu.anchor} query={searchQuery} setQuery={setSearchQuery}
       symbols={searchSymbols ?? []} selectSymbol={selectSymbol} onClose={() => close(true)} />}
     {menu?.kind === 'drawingList' && chart && <DrawingList chart={chart} anchor={menu.anchor} close={() => close(true)} edit={id => {

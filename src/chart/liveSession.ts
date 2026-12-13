@@ -3,7 +3,7 @@
 // one request, and replaces bars by their time. The bars and the provisional daily stay here, apart from the stored
 // history; a chart uses them only while its stored history lacks that session.
 import { useEffect, useSyncExternalStore } from 'react';
-import type { Bar } from './demoBars.ts';
+import type { Bar } from './barAggregation.ts';
 import { upsertBars } from './intraday.ts';
 
 export type LiveSession = {

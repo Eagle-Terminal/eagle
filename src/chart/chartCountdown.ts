@@ -1,5 +1,5 @@
-import { exchangeChartTime, nextTimeframeStart } from './demoBars.ts';
-import type { Bar } from './demoBars.ts';
+import { exchangeChartTime, nextTimeframeStart } from './barAggregation.ts';
+import type { Bar } from './barAggregation.ts';
 import { isIntraday, timeframeCount, timeframeSeconds } from './timeframes.ts';
 import type { Timeframe } from './timeframes.ts';
 import { intradayBucket } from './intraday.ts';

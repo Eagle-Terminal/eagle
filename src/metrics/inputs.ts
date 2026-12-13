@@ -1,4 +1,4 @@
-import type { Bar } from '../chart/demoBars.ts';
+import type { Bar } from '../chart/barAggregation.ts';
 
 export type MetricValue = number | string | boolean;
 export type MetricValues = Record<string, MetricValue>;

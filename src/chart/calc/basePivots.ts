@@ -1,4 +1,4 @@
-import type { Bar } from '../demoBars.ts'
+import type { Bar } from '../barAggregation.ts'
 
 /**
  * Base Pivots, aproximação do Lab (hipótese em evidence/indicadores/base-pivots/hipotese.md).

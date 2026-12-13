@@ -1,4 +1,4 @@
-import type { Bar } from '../demoBars.ts'
+import type { Bar } from '../barAggregation.ts'
 
 /**
  * RMV do gráfico, aproximação do Lab (nível 3; hipótese em evidence/indicadores/rmv/plano-diario.md).
