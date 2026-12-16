@@ -260,34 +260,42 @@ export async function loadRange({ symbol, interval, session, now, before, after,
 }
 
 /**
- * 1Min bars of several symbols in [start, end] (instants), oldest first by symbol, in chart time. Each page is one counted
+ * Bars of several symbols in [start, end] (instants), oldest first by symbol, in chart time. Each page is one counted
  * request and waits for the limiter. Alpaca fills a page symbol after symbol, so the pages follow its token to the end.
  */
-async function fetchMinutes({ symbols, start, end, headers, fetch, timeoutMs, countRequest, beforePage, market = STOCKS }) {
+async function fetchMultiBars({ symbols, start, end, headers, fetch, timeoutMs, countRequest, beforePage, market, timeframe, cancel }) {
   const url = new URL(market.url);
   url.search = new URLSearchParams({
-    symbols: symbols.join(','), timeframe: '1Min', ...market.params, sort: 'asc', limit: String(PAGE_LIMIT),
+    symbols: symbols.join(','), timeframe, ...market.params, sort: 'asc', limit: String(PAGE_LIMIT),
     start: new Date(start).toISOString(), end: new Date(end).toISOString(),
   });
   const out = new Map(symbols.map(symbol => [symbol, []]));
   for (let page = 1; page <= MAX_RANGE_PAGES; page++) {
     await beforePage?.();
     countRequest();
-    const signal = AbortSignal.timeout(timeoutMs);
+    const signal = cancel ? AbortSignal.any([AbortSignal.timeout(timeoutMs), cancel]) : AbortSignal.timeout(timeoutMs);
     const response = await fetch(url, { headers, signal, redirect: 'error' });
-    if (!response.ok) throw new Error(`Alpaca HTTP ${response.status}`);
+    if (!response.ok) {
+      const retry = response.headers?.get?.('retry-after');
+      const retryMs = !retry ? 0 : /^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry) - Date.now();
+      throw Object.assign(new Error(`Alpaca HTTP ${response.status}`), {
+        status: response.status, retryMs: Number.isFinite(retryMs) ? Math.max(0, retryMs) : 0,
+      });
+    }
     const data = await response.json();
     for (const [symbol, source] of Object.entries(data.bars ?? {})) {
       const held = out.get(symbol);
       if (!held || !Array.isArray(source)) throw new Error('Invalid chart history response');
       for (const { t, o: open, h: high, l: low, c: close, v: volume } of source) {
         const time = market.chartTime(Date.parse(t) / 1000);
-        if (!(time > (held.at(-1)?.time ?? -Infinity)) || ![open, high, low, close, volume].every(Number.isFinite) ||
-          low <= 0 || volume < 0 || low > Math.min(open, close) || high < Math.max(open, close)) throw new Error('Invalid chart history');
+        // Daily validation happens per symbol at commit so one malformed series cannot block its neighbors.
+        if (timeframe === '1Min' && (!(time > (held.at(-1)?.time ?? -Infinity)) || ![open, high, low, close, volume].every(Number.isFinite) ||
+          low <= 0 || volume < 0 || low > Math.min(open, close) || high < Math.max(open, close))) throw new Error('Invalid chart history');
         held.push({ time, open, high, low, close, volume });
       }
     }
     if (!data.next_page_token) return out;
+    if (data.next_page_token === url.searchParams.get('page_token')) throw new Error('Repeated history page');
     url.searchParams.set('page_token', data.next_page_token);
   }
   throw new Error('History exceeded the page limit');
@@ -314,16 +322,20 @@ export function limiter(limit, perMinute = Infinity, clock = Date.now, reserve =
   const wait = (list, item, signal) => {
     if (signal?.aborted) return item.reject(signal.reason);
     list.push(item);
-    signal?.addEventListener('abort', () => {
+    if (!signal) return;
+    const abort = () => {
       const index = list.indexOf(item);
       if (index >= 0) { list.splice(index, 1); item.reject(signal.reason); }
-    }, { once: true });
+    };
+    signal.addEventListener('abort', abort, { once: true });
+    item.detach = () => signal.removeEventListener('abort', abort);
   };
   const next = () => {
     if (running >= limit || !queue.length) return;
     running++;
     peakRunning = Math.max(peakRunning, running);
-    const { task, resolve, reject } = queue.splice(first(queue), 1)[0];
+    const { task, resolve, reject, detach } = queue.splice(first(queue), 1)[0];
+    detach?.();
     Promise.resolve().then(task).then(resolve, reject).finally(() => { running--; next(); });
   };
   const run = (task, priority = PRIORITY.chart, { ticket, signal } = {}) => new Promise((resolve, reject) => {
@@ -340,6 +352,7 @@ export function limiter(limit, perMinute = Infinity, clock = Date.now, reserve =
       if (waitingPages[index].priority !== PRIORITY.live && recent.length >= perMinute - reserve) break;
       recent.push(at);
       const page = waitingPages.splice(index, 1)[0];
+      page.detach?.();
       const wait = pageWaits[names[page.priority]];
       if (wait) { wait.pages++; wait.maxWaitMs = Math.max(wait.maxWaitMs, at - page.queuedAt); if (at > page.queuedAt) wait.delayed++; }
       page.resolve();
@@ -383,7 +396,7 @@ const newCounters = () => ({
 
 // Prices equal (within rounding of a stored double) means the same adjustment; volume alone may be corrected later.
 const samePrice = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a));
-const sameAdjustment = (a, b) => a.time === b.time && ['open', 'high', 'low', 'close'].every(field => samePrice(a[field], b[field]));
+export const sameAdjustment = (a, b) => a.time === b.time && ['open', 'high', 'low', 'close'].every(field => samePrice(a[field], b[field]));
 
 /**
  * One cached series per symbol and interval, loaded on demand, with at most one upstream load per series and session
@@ -835,12 +848,31 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
     if (!close || at >= availableAt(today, settings.availableAfterMinutes)) return undefined;
     return today;
   }
+  // The engine shares the service's limits, feed and session policy. Only one background batch runs at a time.
+  async function dailyBars({ symbols, from, date, signal, onPage }) {
+    const market = marketOf(symbols[0]);
+    if (!symbols.length || symbols.some(s => !isHistorySymbol(s) || marketOf(s) !== market)) throw new Error('Invalid daily batch');
+    const start = market.instant(from);
+    const end = market.end(date, now());
+    return alpaca(() => fetchMultiBars({
+      symbols, timeframe: '1Day', start, end, market, headers, fetch, timeoutMs: settings.requestTimeoutMs, cancel: signal,
+      countRequest: () => { countersFor('daily').upstreamCalls++; onPage(); },
+      beforePage: () => alpaca.page(PRIORITY.background, { signal }),
+    }), PRIORITY.background, { signal });
+  }
+
+  const daily = {
+    bars: dailyBars,
+    busy: key => fetching.has(key) || loading(key),
+    invalidate(key) { forget(key); failures.delete(key); tallies.delete(key); },
+  };
+
   async function fetchLive(symbols, start, end, market) {
     const results = new Map();
     for (let index = 0; index < symbols.length; index += LIVE_SYMBOLS_PER_REQUEST) {
       const group = symbols.slice(index, index + LIVE_SYMBOLS_PER_REQUEST);
       // No place among the history loads: those may be waiting for the minute's budget, and the session goes first.
-      const bars = await fetchMinutes({ symbols: group, start, end, market, headers, fetch, timeoutMs: settings.requestTimeoutMs,
+      const bars = await fetchMultiBars({ symbols: group, timeframe: '1Min', start, end, market, headers, fetch, timeoutMs: settings.requestTimeoutMs,
         countRequest: () => { liveCounts.pages++; countersFor('live').upstreamCalls++; },
         beforePage: () => alpaca.page(PRIORITY.live) });
       for (const [symbol, list] of bars) results.set(symbol, list);
@@ -1010,5 +1042,5 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
   }
 
   const close = () => { if (liveTimer) clearInterval(liveTimer); liveTimer = undefined; };
-  return { get, range, live: liveGet, refreshLive, stats, storedBars, upstreamCalls, close };
+  return { get, range, daily, live: liveGet, refreshLive, stats, storedBars, upstreamCalls, close };
 }

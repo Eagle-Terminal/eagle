@@ -40,6 +40,7 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
     spans: db.prepare('SELECT start, end FROM spans WHERE series = ? ORDER BY start'),
     covering: db.prepare('SELECT start, end FROM spans WHERE series = ? AND start < ? AND end >= ? ORDER BY end DESC LIMIT 1'),
     top: db.prepare('SELECT start, end FROM spans WHERE series = ? ORDER BY end DESC LIMIT 1'),
+    hasDepth: db.prepare('SELECT 1 FROM bars WHERE series = ? AND time >= ? AND time < ? ORDER BY time DESC LIMIT 1 OFFSET ?'),
     range: db.prepare(`SELECT time, open, high, low, close, volume FROM bars
       WHERE series = ? AND time >= ? AND time < ? ORDER BY time DESC LIMIT ?`),
     below: db.prepare('SELECT start, end FROM spans WHERE series = ? AND end < ? ORDER BY end DESC LIMIT 1'),
@@ -96,6 +97,8 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
       counts.readRows += bars.length;
       return { span, bars };
     },
+    // Check an indicator window within a known span without materializing all its OHLCV rows.
+    hasDepth: (series, span, bars) => !!q.hasDepth.get(series, span.start, span.end, bars - 1),
     /** The stretch that ends latest below `time` (ends before it), if any. */
     below: (series, time) => q.below.get(series, time),
     /** The stretch that starts first at or after `time`, if any. */
@@ -108,9 +111,15 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
       return oldest ? q.oldest.all(series, low, high, limit) : q.range.all(series, low, high, limit).reverse();
     },
     /** Writes bars and marks [start, end) complete, joining it with the stretches it touches. All or nothing. */
-    write(series, bars, start, end, session) {
+    write(series, bars, start, end, session, { replace = false } = {}) {
       if (!(end > start)) return;
       transaction(() => {
+        // For a verified change in split adjustment, install the replacement and its revision atomically.
+        if (replace) {
+          q.deleteBars.run(series);
+          q.deleteSpans.run(series);
+          q.reset.run(series, new Date().toISOString());
+        }
         for (const b of bars) q.insert.run(series, b.time, b.open, b.high, b.low, b.close, b.volume);
         let merged = { start, end };
         const keep = [];
@@ -122,6 +131,7 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
         for (const s of [...keep, merged]) q.addSpan.run(series, s.start, s.end);
         if (session) q.setInfo.run(series, session.date, session.complete ? 1 : 0, new Date().toISOString());
       });
+      if (replace) counts.resets++;
       counts.writes++;
       counts.writtenRows += bars.length;
     },

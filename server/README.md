@@ -1,5 +1,7 @@
 # Serviço de histórico do piloto
 
+A [arquitetura do Eagle Engine e a carga automática diária](../docs/eagle-engine.md) descrevem o modo opcional `EAGLE_DAILY_SYNC=1` do serviço com SQLite. A configuração padrão mantém as solicitações sob demanda.
+
 Serviço Node separado que entrega o histórico fechado de 2.017 instrumentos (2.002 ações e fundos a partir das barras SIP da Alpaca e 15 pares de cripto a partir das barras de cripto da Alpaca), carregando cada série (ativo e intervalo) sob demanda. O universo fica em `src/chart/historyUniverse.ts` e é compartilhado com o gráfico:
 
 - **1D, 1m, 5m e 30m:** todos os 2.017 instrumentos. As bases intraday (1m, 5m e 30m) guardam o horário estendido, e o gráfico agrupa delas os dez intervalos intraday (`docs/requirements.md`, "Gráfico — intervalos intraday").

@@ -1,6 +1,7 @@
 // Standalone chart history service for the Eagle pilot (Railway test service).
 // Environment: ALPACA_API_KEY_ID, ALPACA_API_SECRET, EAGLE_HISTORY_TOKEN (>= 32 chars),
 // optional PORT (8787), HOST (127.0.0.1; use :: on Railway), EAGLE_HISTORY_AVAILABLE_AFTER_MINUTES (30),
+// EAGLE_DAILY_SYNC=1 enables automatic closed daily bars on the SQLite service,
 // EAGLE_HISTORY_CACHE_MB (24, serialized bars kept for all series), EAGLE_HISTORY_MAX_LOADS (4, Alpaca loads at once),
 // EAGLE_HISTORY_DB (SQLite file on a persistent volume; without it nothing is stored), EAGLE_HISTORY_DB_CACHE_KB (2048),
 // EAGLE_HISTORY_PAGES_PER_MINUTE (180, Alpaca pages in any minute, every caller together),
@@ -10,7 +11,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createAssetNamesRoute } from './assetNamesRoute.mjs';
-import { createHistoryPilot } from './historyPilot.mjs';
+import { createEagleEngine } from './engine/index.mjs';
 import { MAX_NOTICE_BYTES, historyLiveResponse, historyResponse, noticeResponse, noticesResponse, storedBarsResponse } from './historyRoute.mjs';
 import { NOTICE_DEFAULTS, openHistoryStore } from './historyStore.mjs';
 
@@ -41,10 +42,13 @@ const noticeWindowMinutes = Number(env.EAGLE_HISTORY_NOTICES_WINDOW_MINUTES ?? N
 if (!Number.isInteger(noticeWindowMinutes) || noticeWindowMinutes < 1 || noticeWindowMinutes > 1440) {
   fail('EAGLE_HISTORY_NOTICES_WINDOW_MINUTES must be an integer from 1 to 1440');
 }
+if (!['0', '1'].includes(env.EAGLE_DAILY_SYNC ?? '0')) fail('EAGLE_DAILY_SYNC must be 0 or 1');
+if (env.EAGLE_DAILY_SYNC === '1' && !env.EAGLE_HISTORY_DB) fail('Daily sync requires EAGLE_HISTORY_DB');
 const store = env.EAGLE_HISTORY_DB ? openHistoryStore(env.EAGLE_HISTORY_DB, { cacheKiB: dbCacheKiB, maxNotices,
   noticeWindowMs: noticeWindowMinutes * 60_000 }) : undefined;
 
-const pilot = createHistoryPilot({
+const engine = createEagleEngine({
+  dailySync: env.EAGLE_DAILY_SYNC === '1',
   store,
   headers: { 'APCA-API-KEY-ID': env.ALPACA_API_KEY_ID, 'APCA-API-SECRET-KEY': env.ALPACA_API_SECRET },
   availableAfterMinutes,
@@ -53,6 +57,7 @@ const pilot = createHistoryPilot({
   maxPagesPerMinute,
   log: message => console.warn(new Date().toISOString(), message),
 });
+const { history: pilot, daily } = engine.marketData;
 // Memory of the whole container (cgroup v2, then v1), when the service runs in one.
 function containerMiB() {
   for (const file of ['/sys/fs/cgroup/memory.current', '/sys/fs/cgroup/memory/memory.usage_in_bytes']) {
@@ -108,7 +113,7 @@ async function handle(req, res) {
     const memory = process.memoryUsage();
     const mib = bytes => +(bytes / 2 ** 20).toFixed(2);
     try {
-      return reply(200, JSON.stringify({ ...pilot.stats(), unauthorized, uptimeSeconds: Math.round(process.uptime()),
+      return reply(200, JSON.stringify({ ...pilot.stats(), dailySync: daily?.stats() ?? null, unauthorized, uptimeSeconds: Math.round(process.uptime()),
         memoryMiB: { rss: mib(memory.rss), heapUsed: mib(memory.heapUsed), external: mib(memory.external), container: containerMiB() } }));
     } catch (error) {
       return reply(500, JSON.stringify({ error: error.message }));
@@ -137,5 +142,11 @@ const server = createServer((req, res) => handle(req, res).catch(error => {
 
 const port = Number(env.PORT ?? 8787);
 const host = env.HOST ?? '127.0.0.1';
-server.listen(port, host, () => console.log(`Eagle history service listening on ${host}:${port}`));
-for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => server.close(() => { pilot.close(); store?.close(); process.exit(0); }));
+server.listen(port, host, () => {
+  console.log(`Eagle history service listening on ${host}:${port}`);
+  engine.start();
+});
+for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => {
+  const stopped = engine.stop();
+  server.close(async () => { await stopped; store?.close(); process.exit(0); });
+});
