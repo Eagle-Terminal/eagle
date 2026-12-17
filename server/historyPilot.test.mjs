@@ -500,8 +500,8 @@ describe('history pilot', () => {
   });
 
   it('serves the catalog in 1D under its Alpaca symbols', async () => {
-    assert.equal(HISTORY_SYMBOLS.length, 2017, 'the Deep Price × Alpaca catalog with BRK.B, USO and UNG, the pilot assets and 15 crypto pairs');
-    assert.equal(HISTORY_SYMBOLS.filter(symbol => !symbol.includes('/')).length, 2002, 'stocks and funds');
+    assert.equal(HISTORY_SYMBOLS.length, 3235, 'US catalog including additional index components plus 15 crypto pairs');
+    assert.equal(HISTORY_SYMBOLS.filter(symbol => !symbol.includes('/')).length, 3220, 'stocks and funds');
     const alpaca = fakeAlpaca();
     const { pilot } = pilotAt(et('2026-12-03', '17:00'), alpaca);
     const result = await historyResponse(pilot, new URLSearchParams('symbol=BRK.A&interval=1D'));

@@ -41,19 +41,19 @@ export function validWhaleBuckets(value: unknown): value is WhaleBucket[] {
 /** Agrupa na janela somando também os negócios, que o agrupador comum não conhece. */
 export function whaleWindowBuckets(buckets: WhaleBucket[], window: string, now?: Date): WhaleBucket[] {
   const range = dexWindowOf(window);
-  const counts = new Map<string, number>();
-  for (const item of buckets) counts.set(item.at, item.trades);
   const grouped = dexBucketsBy(buckets, range.bucket, range.hours, now);
-  const size = range.bucket * 3600_000;
-  return grouped.map(item => {
-    const from = Date.parse(item.at);
-    let trades = 0;
-    for (const [at, count] of counts) {
-      const time = Date.parse(at);
-      if (time >= from && time < from + size) trades += count;
-    }
-    return { ...item, trades };
-  });
+  // Apply the very same window boundaries to counts. A sparse first bar
+  // doesn't necessarily begin at the left edge of its four-hour slot.
+  const counts = dexBucketsBy(buckets.map(({ at, trades }) => ({ at, buy: trades, sell: 0 })), range.bucket, range.hours, now);
+  return grouped.map((item, index) => ({ ...item, trades: counts[index].buy }));
+}
+
+/** Match by hour, not position. A real swap hour with no qualifying trade
+ * contributes zero to that tier. Never synthesize hours without swaps. */
+export function alignWhales(flow: WhaleBucket[], all: DexBucket[]) {
+  const actual = new Set(flow.map(item => Date.parse(item.at)));
+  return [...flow, ...all.filter(item => !actual.has(Date.parse(item.at)))
+    .map(({ at }) => ({ at, buy: 0, sell: 0, trades: 0 }))];
 }
 
 export type WhaleTotals = {

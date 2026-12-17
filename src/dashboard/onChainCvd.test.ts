@@ -10,6 +10,11 @@ const hora = (horas: number, buy: number, sell: number, price?: number): DexBuck
 });
 
 describe('CVD on-chain', () => {
+  it('não afirma variação de preço com uma única barra ou sem preço de partida', () => {
+    assert.equal(cvdReading(cvdSeries([hora(1, 100, 50, 25)]))?.priceChange, undefined);
+    assert.equal(cvdReading(cvdSeries([hora(2, 100, 50), hora(1, 100, 50, 25)]))?.priceChange, undefined);
+  });
+
   it('soma o líquido de balde em balde, saindo do zero', () => {
     const pontos = cvdSeries([hora(3, 300, 100), hora(2, 100, 400), hora(1, 250, 50)]);
     assert.deepEqual(pontos.map(item => item.delta), [200, -300, 200]);

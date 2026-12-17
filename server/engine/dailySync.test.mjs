@@ -48,22 +48,22 @@ it('combines symbols, follows pagination, separates crypto and makes no redundan
   const result = await first;
   assert.equal(result.pending, 0);
   assert.equal(result.updated, 3);
-  assert.equal(result.pages, 5);
+  assert.equal(result.pages, 8);
   assert.equal(calls[0].searchParams.get('symbols'), 'AAPL,MSFT');
   assert.equal(calls[0].searchParams.get('feed'), 'sip');
   assert.equal(calls[0].searchParams.get('adjustment'), 'split');
   assert.equal(calls[1].searchParams.get('page_token'), '200');
   assert.equal(calls.at(-1).searchParams.get('symbols'), 'BTC/USD');
   assert(!calls.at(-1).searchParams.has('feed'));
-  assert.equal(history.stats().alpaca.pagesByPriority.background.pages, 5);
+  assert.equal(history.stats().alpaca.pagesByPriority.background.pages, 8);
   assert.equal(store.info(key).session, '2026-12-14');
-  assert.equal(history.storedBars('BTC/USD')[0].bars, 365);
+  assert.equal(history.storedBars('BTC/USD')[0].bars, 435);
   const chart = await history.get('AAPL', '1D');
   assert.equal(chart.entry.pages, 0);
   const again = await daily.run();
   assert.equal(again.current, 3);
   assert.equal(again.pages, 0);
-  assert.equal(calls.length, 5);
+  assert.equal(calls.length, 8);
 });
 
 it('keeps existing charts, appends the new day once and corrects volume in the overlap', async t => {
@@ -109,23 +109,23 @@ it('revalidates splits and replaces bar data only once the full previous span ca
   const options = {};
   const { daily, clock, store, history } = setup(t, ['AAPL'], options);
   await daily.run();
-  await history.range('AAPL', '1D', { before: wallTime('2026-12-15'), bars: 320 });
-  const old = store.head(key, 320);
-  assert.equal(old.bars.length, 320);
+  await history.range('AAPL', '1D', { before: wallTime('2026-12-15'), bars: 480 });
+  const old = store.head(key, 480);
+  assert.equal(old.bars.length, 480);
   clock.value += DAY;
   options.include = (_, date, bar) => {
     if (date === '2025-11-07') return false;
     bar.c = 10;
   };
   assert.equal((await daily.run()).pending, 1);
-  assert.deepEqual(store.head(key, 320), old);
+  assert.deepEqual(store.head(key, 480), old);
   assert.equal(store.revision(key), 0);
   options.include = (_, date, bar) => { bar.c = 10; };
   const result = await daily.run();
   assert.equal(result.replaced, 1);
   assert.equal(store.revision(key), 1);
-  const full = store.head(key, 500);
-  assert.equal(full.bars.length, 321);
+  const full = store.head(key, 600);
+  assert.equal(full.bars.length, 481);
   assert(full.bars.every(b => b.close === 10));
 });
 

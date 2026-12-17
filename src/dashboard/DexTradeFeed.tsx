@@ -7,6 +7,7 @@ import { validWhaleBuckets } from './whaleFlow.ts';
 import type { WhaleBucket } from './whaleFlow.ts';
 
 type DexTrades = {
+  source?: string;
   pool: string;
   network: string;
   count: number;
@@ -39,10 +40,10 @@ export function DexTradeFeed({ token, saved, children }: {
     Pool trade feed unavailable. <button type="button" onClick={feed.retry}>Retry</button>
   </p>;
   return <>
-    {data && <small className="panel-price-source" title="GeckoTerminal · Recent swaps from one pool">
-      {data.pool} · {data.network} · {data.count} swaps
+    {data && <small className="panel-price-source" title={`${data.source ?? 'GeckoTerminal'} · Recent swaps from one pool. Longer windows show the available sample only.`}>
+      {(feed.status === 'stale' || feed.status === 'failed') && 'Last received · '}
+      Sample · {data.pool} · {data.network} · {data.count} swaps
       {data.start && data.end ? ` · ${utc.format(new Date(data.start))}–${utc.format(new Date(data.end))} UTC` : ''}
-      {(feed.status === 'stale' || feed.status === 'failed') && ' · Last received'}
     </small>}
     {children(data)}
   </>;

@@ -1,17 +1,16 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
 import { historyPilot } from '../chart/historyPilot.ts';
-import { bubbleMetrics, bubblePoints, bubbleRadius, bubbleRange, bubbleSourceGroups, bubbleSources, bubbleTicks, chartSourceSymbols, defaultBubbleSource } from './bubbleChart.ts';
+import { bubbleMetrics, bubblePoints, bubbleRadius, bubbleRange, bubbleSourceGroups, bubbleSources, bubbleTicks, chartMetrics, chartSourceSymbols, defaultBubbleSource } from './bubbleChart.ts';
 import type { BubbleChartSettings, BubbleMetric } from './bubbleChart.ts';
 import type { MarketData } from './marketData.ts';
 import { BubbleChartPicker } from './BubbleChartPicker.tsx';
 
-const fields = Object.entries(bubbleMetrics).map(([key, name]) => ({ key, name }));
-const sizingFields = [{ key: '', name: 'Select' }, ...fields];
+const options = Object.entries(bubbleMetrics).map(([key, name]) => ({ key, name }));
 const initialView = { zoom: 1, x: 0, y: 0 };
 const formatter = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 });
 const displayValue = (metric: BubbleMetric, value: number) => formatter.format(value) +
-  (metric === 'PCT_D' || metric === 'PCT_WTD' || metric === 'DIVIDEND_YIELD' ? '%' : '');
+  (metric === 'PCT_D' || metric === 'PCT_WTD' || metric === 'DIVIDEND_YIELD' || metric === 'RUN_RATE_50D' ? '%' : '');
 
 export function BubbleChart({ data, symbol, selectSymbol, settings, onSettings }: {
   data: MarketData;
@@ -20,10 +19,13 @@ export function BubbleChart({ data, symbol, selectSymbol, settings, onSettings }
   settings?: BubbleChartSettings;
   onSettings: (settings: BubbleChartSettings) => void;
 }) {
-  const sources = bubbleSources(data, historyPilot);
+  const sources = useMemo(() => bubbleSources(data, historyPilot), [data]);
   const source = sources.find(item => item.key === settings?.source) ?? defaultBubbleSource(sources);
-  const values = data.watchMetrics;
-  const symbols = chartSourceSymbols(data, source);
+  const symbols = useMemo(() => chartSourceSymbols(data, source), [data, source]);
+  const values = useMemo(() => chartMetrics(data, symbols), [data, symbols]);
+  const fields = options.filter(({ key }) => key !== 'RS' || [settings?.x, settings?.y, settings?.size].includes(key)
+    || symbols.some(ticker => Number.isFinite(values?.[ticker]?.RS)));
+  const sizingFields = [{ key: '', name: 'Select' }, ...fields];
   const defaultX = symbols.some(ticker => Number.isFinite(values?.[ticker]?.RUN_RATE_50D)) ? 'RUN_RATE_50D' : 'PRICE';
   const current: BubbleChartSettings = {
     x: settings?.x ?? defaultX, y: settings?.y ?? 'PCT_D', size: settings?.size ?? null, source: source?.key ?? 'list:favorites',

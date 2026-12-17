@@ -70,7 +70,7 @@ export function MarketBreadth({ bars, close }: { bars: BreadthHistory; close?: M
         const trend = share === undefined || share === .5 ? 'neutral' : share > .5 ? 'up' : 'down';
         return <section className="market-breadth-gauge" key={gauge.label} data-trend={trend} aria-label={gauge.label}>
           <div className="market-breadth-gauge-title">
-            <strong>{gauge.label}</strong>
+            <strong title={gauge.label === 'Up on Volume vs Down on Volume' ? 'Above the previous 50 sessions’ average volume unless classified by the source' : undefined}>{gauge.label}</strong>
             <span>{share === undefined ? '—' : percent.format(share)}</span>
           </div>
           <div className="market-breadth-track" aria-hidden="true">

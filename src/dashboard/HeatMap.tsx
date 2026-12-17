@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChartTemplates } from './ChartTemplates.tsx';
 import { BubbleChartPicker } from './BubbleChartPicker.tsx';
 import { historyPilot } from '../chart/historyPilot.ts';
-import { bubbleSourceGroups } from './bubbleChart.ts';
+import { bubbleSourceGroups, chartMetrics } from './bubbleChart.ts';
 import { HEAT_FIELDS, heatGroups, heatLayout, heatMapSymbols, heatMapView, isHeatField } from './heatMap.ts';
 import type { HeatField, HeatIndustry, HeatMapSettings, HeatMapView, HeatRect, HeatSector } from './heatMap.ts';
 import type { MarketData } from './marketData.ts';
@@ -15,14 +15,16 @@ type HeatMapProps = {
 
 const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 });
 const shortPercent = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2, signDisplay: 'exceptZero' });
-const fields = Object.entries(HEAT_FIELDS).map(([key, name]) => ({ key, name }));
+const fieldOptions = Object.entries(HEAT_FIELDS).map(([key, name]) => ({ key, name }));
 const format = (field: HeatField, value?: number) => value === undefined ? '—' :
   field === 'PCT_D' || field === 'PCT_WTD' ? shortPercent.format(value) + '%' :
-    field === 'DIVIDEND_YIELD' ? compact.format(value) + '%' : compact.format(value);
+    field === 'DIVIDEND_YIELD' || field === 'RUN_RATE_50D' ? compact.format(value) + '%' : compact.format(value);
 
 export function HeatMapToolbar({ data, settings, onSettings }: HeatMapProps) {
-  const { options, view } = useMemo(() => heatMapView(data, settings, historyPilot), [data, settings]);
+  const { options, view, source } = useMemo(() => heatMapView(data, settings, historyPilot), [data, settings]);
   const fallback = useMemo(() => heatMapView(data, undefined, historyPilot).view, [data]);
+  const fields = fieldOptions.filter(({ key }) => key !== 'RS' || view.size === key || view.color === key
+    || heatMapSymbols(data, source).some(ticker => Number.isFinite(data.watchMetrics?.[ticker]?.RS)));
   function update(patch: Partial<HeatMapView>) {
     onSettings({ view: { ...view, ...patch }, templates: settings?.templates });
   }
@@ -49,7 +51,8 @@ export function HeatMap({ data, settings, selected, selectSymbol, failed }: Omit
   const groups = useMemo(() => {
     const symbols = heatMapSymbols(data, source);
     const priced = source?.kind === 'overview' ? symbols.filter(symbol => Number.isFinite(data.watchMetrics?.[symbol]?.PRICE)) : symbols;
-    return heatGroups(priced, data.watchMetrics, data.companies, view);
+    const values = view.color === 'RS_12M' || view.size === 'RS_12M' ? chartMetrics(data, priced) : data.watchMetrics;
+    return heatGroups(priced, values, data.companies, view);
   }, [source, data, view]);
 
   return <section className="heat-map" aria-label="Heat Map">

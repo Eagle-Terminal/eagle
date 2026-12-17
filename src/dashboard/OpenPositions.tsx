@@ -1,4 +1,6 @@
-import { useMemo, useState } from 'react';
+import { usePositionBars } from './useJournalPrices.ts';
+import { priceBarDate } from './marketHistory.ts';
+import { useState } from 'react';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
 import { DeleteForm } from '../WorkspaceForms.tsx';
 import type { ApplyAction } from '../useWorkspace.ts';
@@ -15,7 +17,7 @@ const asProfit = (value?: number) => value === undefined ? '—' : signedCurrenc
 const optionalNumber = (value: string) => value.trim() ? Number(value) : undefined;
 
 const explanations: Partial<Record<PositionColumn, string>> = {
-  currentPrice: 'Manually entered current price',
+  currentPrice: 'Manual price or most recent daily close',
   profit: 'Unrealized profit or loss in dollars',
   percent: 'Unrealized profit or loss as a percentage of entry cost',
   stop: 'Active stop price',
@@ -148,7 +150,9 @@ export function OpenPositions({ positions, selected, selectSymbol, apply, settin
   const [menu, setMenu] = useState<PositionMenu>();
   const [editingStop, setEditingStop] = useState<string>();
   const holdings = positions ?? [];
-  const rows = useMemo(() => sortOpenPositions(holdings.map(openPositionReading), settings.sort), [holdings, settings.sort]);
+  const quotes = usePositionBars(holdings.filter(p => p.currentPrice === undefined).map(p => p.ticker));
+  const rows = sortOpenPositions(holdings.map(position => openPositionReading(position.currentPrice !== undefined ? position
+    : { ...position, currentPrice: quotes[position.ticker]?.daily.at(-1)?.close })), settings.sort);
   const total = totalOpenPositions(rows);
   const columns = positionColumns.filter(column => settings.columns.includes(column));
   const active = positions?.find(position => position.id === menu?.id);
@@ -168,11 +172,17 @@ export function OpenPositions({ positions, selected, selectSymbol, apply, settin
     switch (column) {
       case 'side': return row.side === 'long' ? 'Long' : 'Short';
       case 'shares': return numeric.format(row.shares);
+      case 'currentPrice': {
+        const manual = holdings.find(position => position.id === row.id)?.currentPrice;
+        const bar = quotes[row.ticker]?.daily.at(-1);
+        if (manual !== undefined) return currency.format(manual);
+        return bar ? <span title={'Alpaca · Daily close · ' + priceBarDate(bar)}>{currency.format(bar.close)} *</span> : '—';
+      }
       case 'profit': return <span data-tone={direction(row.profit)}>{asProfit(row.profit)}</span>;
       case 'percent': return <span data-tone={direction(row.percent)}>{asPercent(row.percent)}</span>;
       case 'distance': return <span data-tone={direction(row.distance)}>{asPercent(row.distance)}</span>;
       case 'stop': {
-        if (editingStop === row.id) return <InlineStopEditor position={row} apply={apply} onClose={() => setEditingStop(undefined)} />;
+        if (editingStop === row.id) return <InlineStopEditor position={holdings.find(position => position.id === row.id)!} apply={apply} onClose={() => setEditingStop(undefined)} />;
         return <button type="button" className="open-position-stop" aria-label={'Edit stop for ' + row.ticker}
           onClick={() => setEditingStop(row.id)}>
           {row.stop === undefined ? 'Add Stop' : currency.format(row.stop)}

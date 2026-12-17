@@ -80,7 +80,8 @@ export function mergeRemoteEvents(state: Workspace, events: RemoteEvent[]) {
   const known = new Set(triggers.map(t => t.id));
   let alerts = state.assetAlerts;
   for (const { trigger, rule, ruleId, complete } of events) {
-    if (!validAssetAlertTrigger(trigger) || known.has(trigger.id)) continue;
+    if (!validAssetAlertTrigger(trigger) || known.has(trigger.id) ||
+        known.has(ruleId + ':' + trigger.at + ':0')) continue;
     known.add(trigger.id);
     triggers.push(trigger);
     if (complete) alerts = alerts?.map(item => item.id === ruleId && JSON.stringify(item) === JSON.stringify(rule)

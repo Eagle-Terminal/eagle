@@ -1,4 +1,6 @@
-const networks = new Map([
+import { createSwapReader, pools } from './engine/research/poolSwaps.mjs';
+
+export const networks = new Map([
   ['WETH', ['eth', '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2']],
   ['WBTC', ['eth', '0x2260fac5e5542a773aa44fbcfedf7c193bc2c599']],
   ['SOL', ['solana', 'So11111111111111111111111111111111111111112']],
@@ -9,10 +11,6 @@ const networks = new Map([
   ['PEPE', ['eth', '0x6982508145454ce325ddbe47a25d4ec3d2311933']],
 ]);
 const thresholds = { '100K': 100_000, '500K': 500_000, '1M': 1_000_000 };
-
-function isAddress(value, network) {
-  return typeof value === 'string' && (network === 'solana' ? /^[1-9A-HJ-NP-Za-km-z]{32,44}$/ : /^0x[0-9a-f]{40}$/i).test(value);
-}
 
 export function poolTrades(rows, tokenAddress, network) {
   const normalize = address => typeof address === 'string' ? network === 'solana' ? address : address.toLowerCase() : undefined;
@@ -28,6 +26,10 @@ export function poolTrades(rows, tokenAddress, network) {
     if (!Number.isFinite(at) || !Number.isFinite(volume) || volume <= 0) return [];
     return [[row.id, { at, volume, buy, price: Number.isFinite(price) && price > 0 ? price : undefined }]];
   })).values()].sort((a, b) => a.at - b.at);
+  return aggregate(trades);
+}
+
+function aggregate(trades) {
   const hours = new Map();
   const large = Object.fromEntries(Object.keys(thresholds).map(tier => [tier, new Map()]));
   for (const trade of trades) {
@@ -57,7 +59,8 @@ export function poolTrades(rows, tokenAddress, network) {
 export function createDexTradesRoute(fetch = globalThis.fetch) {
   const cache = new Map();
   const pending = new Map();
-  const pools = new Map();
+  const firstPages = new Map();
+  const swaps = createSwapReader(fetch);
   let requests = [];
   async function get(path) {
     requests = requests.filter(time => Date.now() - time < 60_000);
@@ -70,34 +73,52 @@ export function createDexTradesRoute(fetch = globalThis.fetch) {
     if (!out.ok) throw new Error('GeckoTerminal HTTP ' + out.status);
     return (await out.json()).data;
   }
-  async function load(token, kind) {
+  async function load(token, kind, extended) {
     const [network, address] = networks.get(token);
-    let pool = pools.get(token);
-    if (!pool || pool.until < Date.now()) {
-      const available = await get(`/networks/${network}/tokens/${address}/pools`);
-      if (!Array.isArray(available)) throw new Error('Invalid pool list');
-      const choice = available.find(item => isAddress(item?.attributes?.address, network));
-      if (!choice) throw new Error('No verified pool for token');
-      pool = { address: choice.attributes.address, name: String(choice.attributes.name ?? token).slice(0, 100), until: Date.now() + 3_600_000 };
-      pools.set(token, pool);
-    }
-    const path = `/networks/${network}/pools/${pool.address}`;
+    const [poolAddress, pool] = pools[token];
+    const path = `/networks/${network}/pools/${poolAddress}`;
     if (kind === 'volume') {
-      const candleData = await get(path + '/ohlcv/hour?aggregate=1&limit=1000&currency=usd&include_empty_intervals=true');
-      const candles = candleData?.attributes?.ohlcv_list;
-      if (!Array.isArray(candles)) throw new Error('Invalid pool OHLCV');
+      const series = path + '/ohlcv/hour?aggregate=1&limit=1000&currency=usd&include_empty_intervals=true';
+      if (!(firstPages.get(token)?.until > Date.now())) {
+        const page = get(series).then(data => {
+          const rows = data?.attributes?.ohlcv_list;
+          if (!Array.isArray(rows) || !rows.length) throw new Error('Invalid pool OHLCV');
+          return rows;
+        }).catch(error => { firstPages.delete(token); throw error; });
+        firstPages.set(token, { page, until: Date.now() + 900_000 });
+      }
+      const candles = [...await firstPages.get(token).page];
+      // 30 daily points plus up to 30 trailing days per point exceed a page.
+      const first = Math.min(...candles.map(row => row[0]));
+      if (extended && candles.length >= 999 && Number.isSafeInteger(first)) {
+        try {
+          const previous = await get(series + '&before_timestamp=' + first);
+          const older = previous?.attributes?.ohlcv_list;
+          if (Array.isArray(older)) candles.push(...older.filter(row => row[0] < first));
+        } catch { /* The first page still covers all periods with a shorter trailing profile. */ }
+      }
       const lastComplete = Math.floor(Date.now() / 3_600_000) * 3600;
       const volume = candles.flatMap(([time, , , , , usd]) =>
         Number.isSafeInteger(time) && time > 0 && time < lastComplete && Number.isFinite(usd) && usd >= 0
           ? [{ at: new Date(time * 1000).toISOString(), volume: usd }] : [])
         .sort((a, b) => a.at.localeCompare(b.at));
       const unique = [...new Map(volume.map(row => [row.at, row])).values()];
-      return { token, network, pool: pool.name, poolAddress: pool.address, source: 'GeckoTerminal',
+      if (!unique.length) throw new Error('No pool history');
+      return { token, network, pool, poolAddress, source: 'GeckoTerminal',
+        stale: Date.now() - Date.parse(unique.at(-1).at) > 2 * 3600_000,
         start: unique[0]?.at, end: unique.at(-1)?.at, count: unique.length, volume: unique };
+    }
+    if (network === 'eth') {
+      try {
+        const { trades, source } = await swaps(token);
+        return { token, network, pool, poolAddress, source, ...aggregate(trades) };
+      } catch { /* The same pool's recent GeckoTerminal sample is still useful. */ }
     }
     const trades = await get(path + '/trades');
     if (!Array.isArray(trades)) throw new Error('Invalid pool trades');
-    return { token, network, pool: pool.name, poolAddress: pool.address, source: 'GeckoTerminal', ...poolTrades(trades, address, network) };
+    const sample = poolTrades(trades, address, network);
+    if (trades.length && !sample.count) throw new Error('No valid trades');
+    return { token, network, pool, poolAddress, source: 'GeckoTerminal', ...sample };
   }
   return async (req, res) => {
     const reply = (status, data) => res.writeHead(status, {
@@ -109,11 +130,12 @@ export function createDexTradesRoute(fetch = globalThis.fetch) {
     const kind = query.get('kind') ?? 'trades';
     if (!networks.has(token)) return reply(400, { error: 'Unsupported DEX token' });
     if (kind !== 'trades' && kind !== 'volume') return reply(400, { error: 'Unsupported DEX data' });
-    const key = token + ':' + kind;
+    const extended = kind === 'volume' && query.get('history') !== 'short';
+    const key = token + ':' + kind + (extended ? ':extended' : '');
     const saved = cache.get(key);
     if (saved && Date.now() < saved.until) return reply(200, saved.body);
-    if (!pending.has(key)) pending.set(key, load(token, kind).then(body => {
-      cache.set(key, { body, until: Date.now() + (kind === 'volume' ? 900_000 : 180_000) });
+    if (!pending.has(key)) pending.set(key, load(token, kind, extended).then(body => {
+      cache.set(key, { body, until: kind === 'volume' ? firstPages.get(token).until : Date.now() + 180_000 });
       return body;
     }).finally(() => pending.delete(key)));
     try { return reply(200, await pending.get(key)); } catch {

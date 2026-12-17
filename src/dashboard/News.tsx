@@ -97,7 +97,7 @@ export function News({ settings = defaultNews, lists, items, onSymbol }: {
   const live = macro ? macroNews.data?.items ?? EMPTY_HEADLINES : companyNews.items;
   const feed = macro ? macroNews : companyNews;
   const label = macro ? 'macro' : 'company';
-  const now = useMemo(() => new Date(), []);
+  const now = new Date();
   const today = easternCalendarDate(now);
   const headlines = useMemo(() => {
     const saved = newsFor(items ?? [], settings.feed, { symbols: list?.symbols });

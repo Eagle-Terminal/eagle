@@ -1,3 +1,5 @@
+import { percentile, strengthScore } from '../metrics/strength.ts';
+import { priceBarDate } from './marketHistory.ts';
 import { HISTORY_PILOT_SYMBOLS, historySymbolFor } from '../chart/historyUniverse.ts';
 import { isFixedWatchlist, UNIVERSE_WATCHLIST_ID, watchSourceKey, watchSymbolsFor } from './marketData.ts';
 import type { MarketData, WatchSource } from './marketData.ts';
@@ -12,6 +14,7 @@ export const bubbleMetrics = {
   ATR: 'ATR',
   EPS: 'EPS',
   RS: 'RS Rating',
+  RS_12M: 'RS 12M · List (Eagle)',
   DIVIDEND_YIELD: 'Dividend Yield',
 } as const;
 
@@ -58,6 +61,25 @@ export function chartSourceSymbols(data: MarketData, source: BubbleSource | unde
 export function defaultBubbleSource(sources: ReturnType<typeof bubbleSources>) {
   return sources.find(source => source.name.replace(/\s/g, '').toUpperCase() === 'S&P500') ??
     sources.find(source => source.key === 'list:favorites') ?? sources[0];
+}
+
+/** Same weighted returns and tie handling as LAB-10503. Keep imported ratings separate.
+ * A list is the relevant universe, never all symbols requested by unrelated panels. */
+export function chartMetrics(data: MarketData, symbols: readonly string[]) {
+  const members = [...new Set(symbols)].flatMap(symbol => {
+    const bars = data.priceBars?.[symbol]?.daily;
+    return bars?.length ? [{ symbol, bars, date: priceBarDate(bars.at(-1)!) }] : [];
+  });
+  const latest = members.reduce((date, member) => member.date > date ? member.date : date, '');
+  const rows = members.flatMap(({ symbol, bars, date }) => {
+    const score = date === latest ? strengthScore({ bars }, 252, true) : undefined;
+    return score !== undefined && Number.isFinite(score) ? [{ symbol, score }] : [];
+  });
+  if (rows.length < 2) return data.watchMetrics;
+  const scores = rows.map(row => row.score);
+  const metrics = { ...data.watchMetrics };
+  for (const { symbol, score } of rows) metrics[symbol] = { ...metrics[symbol], RS_12M: percentile(score, scores) };
+  return metrics;
 }
 
 export function bubblePoints(values: MarketData['watchMetrics'], symbols: readonly string[], settings: BubbleChartSettings) {

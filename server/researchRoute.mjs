@@ -1,8 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import { cycleFeed } from './engine/research/cycles.mjs';
+import { delayedExposure, nasdaqWeek, publicRatings, weeklyEconomics } from './engine/research/publicCalendars.mjs';
 import { validNaaimReports } from '../src/dashboard/naaimExposure.ts';
 import { createHash } from 'node:crypto';
-import { validCalendarDate } from '../src/dashboard/calendarDates.ts';
+import { validCalendarDate, calendarWeekStart, easternCalendarDate, shiftCalendarDays } from '../src/dashboard/calendarDates.ts';
 import snapshots from './researchSnapshots.json' with { type: 'json' };
 
 const feeds = [
@@ -107,11 +108,12 @@ async function download(fetch, url) {
 }
 
 export function createResearchRoute(fetch = globalThis.fetch) {
+  const read = url => download(fetch, url);
   const loaders = new Map([
     ['clock', { ttl: 3_600_000, load: () => cycleFeed('clock', url => download(fetch, url)) }],
     ['credit', { ttl: 3_600_000, load: () => cycleFeed('credit', url => download(fetch, url)) }],
     ['naaim', { ttl: 3_600_000, load: async () => {
-      if (!process.env.EAGLE_NAAIM_FILE) throw new Error('No exposure reports configured');
+      if (!process.env.EAGLE_NAAIM_FILE) return delayedExposure(await read('https://index.naaim.org/embeddable/table'));
       const reports = JSON.parse(await readFile(process.env.EAGLE_NAAIM_FILE, 'utf8'));
       if (!validNaaimReports(reports) || !reports.length) throw new Error('Invalid exposure reports');
       return { source: 'NAAIM', reports };
@@ -133,6 +135,12 @@ export function createResearchRoute(fetch = globalThis.fetch) {
     ['aaii', { ttl: 3_600_000, load: async () => ({ series: aaiiSurveys(await download(fetch, aaiiUrl)) }) }],
     ['bea', { ttl: 3_600_000, load: async () => ({ source: 'BEA schedule',
       data: beaSchedule(JSON.parse(await download(fetch, beaUrl))) }) }],
+    ['ratings', { ttl: 1_800_000, load: () => publicRatings(read) }],
+    ['calendar', { ttl: 1_800_000, load: async () => {
+      const data = weeklyEconomics(JSON.parse(await read('https://nfs.faireconomy.media/ff_calendar_thisweek.json')));
+      if (!data.length) throw new Error('No weekly releases');
+      return { source: 'Forex Factory · weekly schedule', data };
+    } }],
     ['fear-greed', { ttl: 1_800_000, load: async () => ({ source: 'Feargreedflow',
       series: fearGreedSeries(JSON.parse(await download(fetch, fearGreedUrl))) }) }],
   ]);
@@ -144,11 +152,24 @@ export function createResearchRoute(fetch = globalThis.fetch) {
       'X-Content-Type-Options': 'nosniff',
     }).end(JSON.stringify(data));
     if (req.method !== 'GET' || ['cross-site', 'same-site'].includes(req.headers['sec-fetch-site'])) return reply(403, {});
-    const feed = new URL(req.url ?? '/', 'http://localhost').searchParams.get('feed');
-    const loader = loaders.get(feed);
+    const params = new URL(req.url ?? '/', 'http://localhost').searchParams;
+    let feed = params.get('feed');
+    let loader = loaders.get(feed);
+    if (feed === 'nasdaq') {
+      const week = params.get('week');
+      const today = easternCalendarDate();
+      if (!validCalendarDate(week) || calendarWeekStart(week) !== week ||
+          week < shiftCalendarDays(today, -365) || week > shiftCalendarDays(today, 90))
+        return reply(400, { error: 'Invalid earnings week' });
+      feed += ':' + week;
+      loader = { ttl: 3_600_000, load: () => nasdaqWeek(week, read) };
+    }
     if (!loader) return reply(400, { error: 'Invalid research feed' });
     const saved = cache.get(feed);
     if (saved && saved.until > Date.now()) return reply(200, saved.body);
+    if (feed.startsWith('nasdaq:') && !inflight.has(feed) &&
+        [...inflight.keys()].filter(key => key.startsWith('nasdaq:')).length >= 2)
+      return reply(503, { error: 'Calendar busy' });
     if (!inflight.has(feed)) inflight.set(feed, loader.load().then(body => {
       body = { ...body, collected: new Date().toISOString() };
       cache.set(feed, { body, until: Date.now() + loader.ttl });

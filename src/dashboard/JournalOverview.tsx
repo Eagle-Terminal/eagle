@@ -5,6 +5,7 @@ import type { MarketHistory } from './marketHistory.ts';
 import type { JournalTrade } from './journalTrades.ts';
 import { journalSummary } from './journalAnalytics.ts';
 import { JournalChart } from './JournalChart.tsx';
+import { usePositionBars } from './useJournalPrices.ts';
 import { journalDateLabel, journalPrices } from './journalLibrary.ts';
 
 export const journalOverviewKinds = ['journal-exposure', 'journal-open-risk', 'journal-recent-trades', 'journal-performance', 'journal-pnl-curve', 'journal-calendar'] as const;
@@ -52,6 +53,7 @@ function TradingCalendar({ closed, initial }: { closed: ReturnType<typeof journa
 
 export function JournalOverview({ kind, summary, endDate, history }: { kind: JournalOverviewKind; summary: ReturnType<typeof journalSummary>; endDate?: string; history?: MarketHistory }) {
   const { open, closed, total, longExposure, shortExposure, risk, tracked, winRate, profitFactor, expectancy, averageR, curve } = summary;
+  const positions = usePositionBars(kind === 'journal-exposure' ? open.map(trade => trade.ticker) : []);
   if (kind === 'journal-calendar') {
     const initial = journalMonth(endDate ?? closed.at(-1)?.date ?? easternCalendarDate());
     return <TradingCalendar key={initial} closed={closed} initial={initial} />;
@@ -78,7 +80,8 @@ export function JournalOverview({ kind, summary, endDate, history }: { kind: Jou
   if (kind === 'journal-exposure') return <div className="journal-table-scroll"><table className="journal-table" aria-label="Open journal positions">
     <thead><tr>{['Symbol', 'Side', 'Shares', 'Entry', 'Last Close', 'Open P/L', 'Stop'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
     <tbody>{open.map((trade: JournalTrade) => {
-      const close = journalPrices(history, trade.ticker).findLast(point => point.date >= trade.entryDate && (!endDate || point.date <= endDate));
+      const daily = [...positions[trade.ticker]?.daily ?? [], ...history?.priceBars?.[trade.ticker]?.daily ?? []];
+      const close = journalPrices({ priceHistory: history?.priceHistory, priceBars: { [trade.ticker]: { daily } } }, trade.ticker).findLast(point => point.date >= trade.entryDate && (!endDate || point.date <= endDate));
       const profit = close === undefined ? undefined : (close.value - trade.entryPrice) * trade.shares * (trade.side === 'long' ? 1 : -1);
       return <tr key={trade.id}><th scope="row">{trade.ticker}</th>
         <td>{trade.side === 'long' ? 'Long' : 'Short'}</td><td>{number(trade.shares)}</td>

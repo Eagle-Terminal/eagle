@@ -9,6 +9,7 @@ import { createChainRoute } from './engine/research/onChain.mjs';
 import { validCut, researchBatch } from './engine/research/revisions.mjs';
 import { createMetricInputsRoute } from './metricInputsRoute.mjs';
 import { createAssetNamesRoute } from './assetNamesRoute.mjs';
+import { createMarketReferenceRoute } from './marketReferenceRoute.mjs';
 import { createCotRoute } from './cotRoute.mjs';
 import { createNewsRoute, newsSymbols } from './newsRoute.mjs';
 import { createResearchRoute } from './researchRoute.mjs';
@@ -195,6 +196,7 @@ export function createHistoryRoutes({
     ['/api/private-workspace', createPrivateRoute({ origin: base && historyServiceUrl(base), token })],
     ['/api/chain', createChainRoute()],
     ['/api/cot', createCotRoute()],
+    ['/api/market-reference', createMarketReferenceRoute()],
     ['/api/research', createResearchRoute()],
     ['/api/dex-trades', createDexTradesRoute()],
     ['/api/fmp-research', process.env.FMP_API_KEY ? createFmpResearchRoute() : makeMetrics({ fmpResearch: true, timeoutMs: 20_000 })],

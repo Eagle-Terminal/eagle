@@ -1,9 +1,12 @@
 import { defineConfig } from 'vite';
-import { createHistoryPilot } from './server/historyPilot.mjs';
+import { createEagleEngine } from './server/engine/index.mjs';
+import { dailyQueryResponse } from './server/engine/marketData/dailyQuery.mjs';
+import { openHistoryStore } from './server/historyStore.mjs';
 import { historyLiveResponse, historyResponse } from './server/historyRoute.mjs';
 import { createHistoryRoutes } from './server/historyProxy.mjs';
 import { createMetricInputsRoute } from './server/metricInputsRoute.mjs';
 import { createAssetNamesRoute } from './server/assetNamesRoute.mjs';
+import { createMarketReferenceRoute } from './server/marketReferenceRoute.mjs';
 import { createCotRoute } from './server/cotRoute.mjs';
 import { createNewsRoute } from './server/newsRoute.mjs';
 import { createResearchRoute } from './server/researchRoute.mjs';
@@ -21,14 +24,27 @@ function chartHistoryPilot(headers) {
     if (!['1D', '1h', '1m', '5m', '30m'].includes(interval) || !/^\d+$/.test(bars) || +bars < 1 || +bars > 10_000) throw new Error('Invalid EAGLE_HISTORY_INITIAL_BARS');
     return [interval, Number(bars)];
   }));
-  const pilot = createHistoryPilot({ headers, initialBars, log: message => logger?.warn(message) });
+  const sync = process.env.EAGLE_DAILY_SYNC === '1';
+  const store = sync ? openHistoryStore(process.env.EAGLE_HISTORY_DB || ':memory:') : undefined;
+  const engine = createEagleEngine({ headers, initialBars, store, dailySync: sync, log: message => logger?.warn(message) });
+  const { history: pilot, query } = engine.marketData;
   return {
     name: 'eagle-local-chart-history',
     configureServer(server) {
       logger = server.config.logger;
+      engine.start();
+      server.httpServer?.once('close', () => void engine.stop().finally(() => store?.close()));
+      server.middlewares.use('/api/market-daily', async (req, res) => {
+        if (req.method !== 'GET' || ['cross-site', 'same-site'].includes(req.headers['sec-fetch-site'])) {
+          return res.writeHead(403).end();
+        }
+        const { status, body } = await dailyQueryResponse(query, new URL(req.url, 'http://localhost').searchParams);
+        res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(body);
+      });
       server.middlewares.use('/api/metric-inputs', createMetricInputsRoute());
       server.middlewares.use('/api/asset-names', createAssetNamesRoute());
       server.middlewares.use('/api/cot', createCotRoute());
+      server.middlewares.use('/api/market-reference', createMarketReferenceRoute());
       server.middlewares.use('/api/news', createNewsRoute());
       server.middlewares.use('/api/research', createResearchRoute());
       server.middlewares.use('/api/market-close', createMarketCloseRoute());

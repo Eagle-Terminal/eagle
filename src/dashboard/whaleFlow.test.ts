@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { dexWindowBuckets } from './dexFlow.ts';
 import {
-  WHALE_TIERS, defaultWhale, validWhale, validWhaleBuckets, whaleTierOf, whaleTotals, whaleWindowBuckets,
+  WHALE_TIERS, alignWhales, defaultWhale, validWhale, validWhaleBuckets, whaleTierOf, whaleTotals, whaleWindowBuckets,
 } from './whaleFlow.ts';
 import type { WhaleBucket } from './whaleFlow.ts';
 
@@ -12,6 +12,16 @@ const hora = (horas: number, buy: number, sell: number, trades = 1): WhaleBucket
 });
 
 describe('fluxo de baleia', () => {
+  it('não conta duas vezes negócios em janelas esparsas e alinha só as horas observadas', () => {
+    const big = [hora(4, 500, 0, 3), hora(3, 0, 300, 2)];
+    const sparse = whaleWindowBuckets(big, '7D', agora);
+    assert.deepEqual(sparse.map(item => item.trades), [3, 2]);
+    const all = [hora(5, 200, 0), ...big, hora(1, 10, 20)];
+    const rows = whaleWindowBuckets(alignWhales(big, all), '24H', agora);
+    assert.deepEqual(rows.map(item => item.at), all.map(item => item.at));
+    assert.deepEqual(rows.map(item => item.trades), [0, 3, 2, 0]);
+  });
+
   it('soma o dinheiro grande e conta os negócios', () => {
     const totals = whaleTotals([hora(2, 600, 200, 2), hora(1, 100, 300, 2)]);
     assert.equal(totals.buy, 700);

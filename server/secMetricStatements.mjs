@@ -18,6 +18,9 @@ const fields = {
   dividendsPaid: ['PaymentsOfDividendsCommonStock', 'PaymentsOfDividends'],
 };
 
+const balances = new Set(['cash', 'assets', 'liabilities', 'equity', 'currentAssets', 'currentLiabilities', 'longTermDebt']);
+const daysBetween = (end, start) => (Date.parse(end) - Date.parse(start)) / 86_400_000;
+
 function statementRows(facts, frequency) {
   const company = facts?.facts?.['us-gaap'];
   if (!company) return [];
@@ -26,30 +29,51 @@ function statementRows(facts, frequency) {
   for (const tag of fields.revenue) {
     for (const item of source(tag, 'revenue')) {
       if (!forms.has(item.form) || !day.test(item.start ?? '') || !day.test(item.end ?? '') || !day.test(item.filed ?? '')) continue;
-      const duration = (Date.parse(item.end) - Date.parse(item.start)) / 86_400_000;
-      if (frequency === 'annual' ? duration < 345 || duration > 385 : duration < 75 || duration > 105) continue;
+      const duration = daysBetween(item.end, item.start);
+      const annual = item.fp === 'FY';
+      if (frequency === 'annual' && !annual) continue;
+      if (annual ? duration < 345 || duration > 385 : duration < 75 || duration > 105) continue;
       // Repeated comparative observations may carry the filer’s current FY/FP. Only use the initial filing for the period.
       const delay = (Date.parse(item.filed) - Date.parse(item.end)) / 86_400_000;
-      if (delay < 0 || delay > 120 || frequency === 'annual' && item.fp !== 'FY' ||
-          frequency === 'quarter' && !/^Q[1-3]$/.test(item.fp ?? '')) continue;
+      if (delay < 0 || delay > 120 || (!annual && !/^Q[1-3]$/.test(item.fp ?? ''))) continue;
       const previous = reports.get(item.end);
       if (!previous || item.filed < previous.filed) reports.set(item.end, item);
     }
   }
   const result = [];
   for (const report of reports.values()) {
+    const quarter = frequency === 'annual' ? 0 : report.fp === 'FY' ? 4 : Number(report.fp[1]);
+    // A fiscal year may contain a 53rd week. Use the actual preceding filing, not a calendar quarter.
+    const prior = quarter > 1 && Number.isInteger(report.fy) ? [...reports.values()].find(item =>
+      item.fy === report.fy && item.fp === 'Q' + (quarter - 1) && item.filed <= report.filed &&
+      daysBetween(report.end, item.end) >= 75 && daysBetween(report.end, item.end) <= 106 &&
+      (quarter === 4 || daysBetween(report.start, item.end) === 1)) : undefined;
+    if (quarter === 4 && !prior) continue;
+    const start = quarter === 4 ? new Date(Date.parse(prior.end) + 86_400_000).toISOString().slice(0, 10) : report.start;
     const row = {
       date: report.end, published: report.filed, fiscalYear: report.fy,
-      quarter: frequency === 'annual' ? 0 : Number(report.fp[1]), currency: 'USD',
+      quarter, currency: 'USD',
     };
     for (const [field, tags] of Object.entries(fields)) {
+      const current = item => item.accn === report.accn && item.end === report.end && Number.isFinite(item.val);
+      const instant = balances.has(field);
       const matching = tags.flatMap(tag => source(tag, field)).find(item =>
-        item.accn === report.accn && item.end === report.end && typeof item.val === 'number' &&
-        (['cash', 'assets', 'liabilities', 'equity', 'currentAssets', 'currentLiabilities', 'longTermDebt'].includes(field)
-          ? !item.start : item.start === report.start));
-      if (matching) row[field] = matching.val;
+        current(item) && (instant ? !item.start : item.start === start));
+      if (matching) { row[field] = matching.val; continue; }
+      // EPS depends on weighted shares. Never subtract EPS or balance-sheet values.
+      if (!prior || instant || field === 'eps') continue;
+      for (const tag of tags) {
+        const values = source(tag, field);
+        const cumulative = values.find(item => current(item) && day.test(item.start) &&
+          (quarter === 4 ? item.start === report.start :
+            daysBetween(item.end, item.start) >= 85 * quarter && daysBetween(item.end, item.start) <= 97 * quarter));
+        if (!cumulative) continue;
+        const previous = values.find(item => item.accn === prior.accn && item.end === prior.end &&
+          item.start === cumulative.start && Number.isFinite(item.val));
+        if (previous) { row[field] = cumulative.val - previous.val; break; }
+      }
     }
-    result.push(row);
+    if (row.revenue !== undefined || row.eps !== undefined) result.push(row);
   }
   return result.sort((a, b) => b.date.localeCompare(a.date)).slice(0, frequency === 'annual' ? 20 : 60);
 }

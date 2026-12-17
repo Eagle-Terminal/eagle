@@ -6,7 +6,8 @@ import { journalDaysHeld, journalInitialRisk } from './journalView.ts';
 import { easternCalendarDate } from './calendarDates.ts';
 import { SearchField, normalizeSearch } from './SearchField.tsx';
 import { JournalChart } from './JournalChart.tsx';
-import { journalPrices, journalTags } from './journalLibrary.ts';
+import { useJournalPrices } from './useJournalPrices.ts';
+import { journalTags } from './journalLibrary.ts';
 import { pnlTone, tradeMoney } from './JournalOverview.tsx';
 import type { MarketHistory } from './marketHistory.ts';
 import { tradeResult, validJournalTrade } from './journalTrades.ts';
@@ -123,7 +124,7 @@ function TradeReview({ trade, history, apply, onBack, onNext }: {
   const [saving, setSaving] = useState(false);
   const result = tradeResult(trade);
   const markers = executions(trade);
-  const allPrices = journalPrices(history, trade.ticker);
+  const allPrices = useJournalPrices(history, trade.ticker, trade.entryDate, trade.exit?.date);
   const before = allPrices.filter(point => point.date < trade.entryDate).slice(-20);
   const during = allPrices.filter(point => point.date >= trade.entryDate && (!trade.exit || point.date <= trade.exit.date)).slice(-160);
   const after = trade.exit ? allPrices.filter(point => point.date > trade.exit!.date).slice(0, 10) : [];

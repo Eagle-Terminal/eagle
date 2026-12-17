@@ -1,3 +1,4 @@
+import { isStarterList, isStarterUniverse } from './marketDefaults.ts';
 import { HISTORY_PILOT_SYMBOLS } from '../chart/historyUniverse.ts';
 import { bubbleMetrics, bubbleSources, defaultBubbleSource } from './bubbleChart.ts';
 import { UNIVERSE_WATCHLIST_ID, watchSymbolsFor } from './marketData.ts';
@@ -21,11 +22,12 @@ type HeatMapSource = ReturnType<typeof bubbleSources>[number] | typeof overview;
 export function heatMapView(data: MarketData, settings: HeatMapSettings | undefined, livePrices: boolean) {
   const lists = bubbleSources(data).filter(source =>
     !livePrices || source.kind !== 'list' || source.id !== UNIVERSE_WATCHLIST_ID ||
-    watchSymbolsFor(data, source, true).length > 0);
+    (!data.lists.some(isStarterUniverse) && watchSymbolsFor(data, source, true).length > 0));
   const options: HeatMapSource[] = livePrices ? [overview, ...lists] : lists;
   const saved = options.find(source => source.key === settings?.view.source);
   const source = saved ?? (livePrices
-    ? defaultBubbleSource(lists.filter(list => watchSymbolsFor(data, list, true).length > 0)) ?? overview
+    ? defaultBubbleSource(lists.filter(list => watchSymbolsFor(data, list, true).length > 0 &&
+      !data.lists.some(item => item.id === list.id && isStarterList(item)))) ?? overview
     : defaultBubbleSource(lists));
   const view: HeatMapView = {
     color: settings?.view.color ?? 'PCT_D',

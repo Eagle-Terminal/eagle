@@ -54,6 +54,12 @@ export function validDexBuckets(value: unknown): value is DexBucket[] {
 
 export const dexWindowOf = (id: string) => DEX_WINDOWS.find(window => window.id === id) ?? DEX_WINDOWS[0];
 
+/** A selected window can exceed the history provided by a recent swaps feed. */
+export function dexPeriodLabel(buckets: DexBucket[] | undefined, range: DexWindow, now: Date) {
+  const firstHour = Math.floor(now.getTime() / 3600_000) - range.hours + 1;
+  return buckets?.some(item => Date.parse(item.at) <= firstHour * 3600_000) ? range.name : 'sample';
+}
+
 /**
  * A janela escolhida, já juntada no balde dela: 24H hora a hora, 7D de quatro em quatro,
  * 30D dia a dia. Os baldes andam a partir do último dado, não da meia-noite, para a barra

@@ -1,4 +1,5 @@
 // Assets and intervals of the on-demand history, shared by the history service, the dev server and the chart.
+import { INDEX_ASSETS } from './indexAssets.ts';
 import { HISTORY_ALIASES, HISTORY_CATALOG } from './historyCatalog.ts';
 import { INTRADAY_TIMEFRAMES, intradayBase, isIntradayTimeframe } from './intraday.ts';
 import type { IntradayTimeframe } from './intraday.ts';
@@ -8,6 +9,8 @@ import type { IntradayTimeframe } from './intraday.ts';
 export const HISTORY_PILOT_SYMBOLS = [
   'AAPL', 'MSFT', 'NVDA', 'AMZN', 'GOOGL', 'META', 'TSLA', 'AVGO', 'JPM', 'V', 'LLY', 'XOM', 'COST', 'NFLX', 'AMD', 'SPY', 'QQQ',
 ] as const;
+export const SECTOR_ETFS = ['XLB', 'XLC', 'XLE', 'XLF', 'XLI', 'XLK', 'XLP', 'XLRE', 'XLU', 'XLV', 'XLY'] as const;
+export const INDEX_ETFS = ['SPY', 'QQQ', 'DIA', 'IWM'] as const;
 /** Stored series: the daily bars, the three intraday bases of every asset and the pilot's hourly bars. */
 export const HISTORY_INTERVALS = ['1D', '1h', '1m', '5m', '30m'] as const;
 export type HistoryInterval = typeof HISTORY_INTERVALS[number];
@@ -29,7 +32,7 @@ const ALIASES: ReadonlyMap<string, string> = new Map([...HISTORY_ALIASES, ...CRY
  * Every symbol with history, sorted: the Deep Price × Alpaca catalog (daily bars only, scripts/history-catalog.mjs)
  * and the pilot assets. Bars are loaded only when a chart asks for them; nothing loads the whole list.
  */
-export const HISTORY_SYMBOLS: readonly string[] = [...new Set([...HISTORY_CATALOG, ...HISTORY_PILOT_SYMBOLS, ...crypto])].sort();
+export const HISTORY_SYMBOLS: readonly string[] = [...new Set([...HISTORY_CATALOG, ...HISTORY_PILOT_SYMBOLS, ...INDEX_ASSETS, ...SECTOR_ETFS, ...INDEX_ETFS, ...crypto])].sort();
 const known = new Set(HISTORY_SYMBOLS);
 const pilot = new Set<string>(HISTORY_PILOT_SYMBOLS);
 

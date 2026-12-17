@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  DEX_TOKENS, DEX_WINDOWS, defaultDexFlow, dexTotals, dexWindowBuckets, dexWindowOf, validDexBuckets, validDexFlow,
+  DEX_TOKENS, DEX_WINDOWS, defaultDexFlow, dexPeriodLabel, dexTotals, dexWindowBuckets, dexWindowOf, validDexBuckets, validDexFlow,
 } from './dexFlow.ts';
 import type { DexBucket } from './dexFlow.ts';
 
@@ -11,6 +11,12 @@ const hora = (horas: number, buy: number, sell: number): DexBucket => ({
 });
 
 describe('fluxo de DEX', () => {
+  it('identifica uma amostra menor que o período selecionado', () => {
+    const dia = Array.from({ length: 24 }, (_, i) => hora(i, 100, 50));
+    assert.equal(dexPeriodLabel(dia, dexWindowOf('24H'), agora), '24H');
+    assert.equal(dexPeriodLabel(dia, dexWindowOf('7D'), agora), 'sample');
+  });
+
   it('soma o que entrou comprando e o que saiu vendendo', () => {
     const totals = dexTotals([hora(2, 300, 100), hora(1, 100, 300)]);
     assert.equal(totals.buy, 400);

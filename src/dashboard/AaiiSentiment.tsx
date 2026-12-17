@@ -3,7 +3,7 @@ import { calendarUTC, validCalendarDate } from './calendarDates.ts';
 import { historyPilot } from '../chart/historyPilot.ts';
 import { usePanelFeed } from './usePanelFeed.ts';
 import {
-  AAII_AVERAGE, AAII_SLICES, AAII_SMOOTH, aaiiAgainstAverage, aaiiSmoothed, aaiiSpread, aaiiStats, aaiiWeekChange,
+  AAII_AVERAGE, AAII_SLICES, AAII_SMOOTH, AAII_WINDOW, aaiiAgainstAverage, aaiiSmoothed, aaiiSpread, aaiiStats, aaiiWeekChange,
 } from './aaiiSentiment.ts';
 import type { AaiiSurvey } from './aaiiSentiment.ts';
 
@@ -85,7 +85,7 @@ export function AaiiSentiment({ series }: {
       </div>
       {stats && <div className="aaii-extreme" data-extreme={stats.extreme}>
         <strong>{stats.extreme ? EXTREME[stats.extreme] : 'Normal range'}</strong>
-        <small>{Math.round(stats.percentile)}th percentile · {signed.format(stats.zScore)}σ over 3 years</small>
+        <small>{Math.round(stats.percentile)}th percentile · {signed.format(stats.zScore)}σ over {Math.min(AAII_WINDOW, surveys.length)} surveys</small>
       </div>}
     </div>
 

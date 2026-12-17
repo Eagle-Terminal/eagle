@@ -123,7 +123,8 @@ export function IndustryRanks({ data, settings, onSettings, selected, selectSymb
           <td>{row.symbols.length}</td>
         </tr>)}</tbody>
       </table>
-      {!rows.length && <p className="empty-list">No classifications available.</p>}
+      {!rows.length && <p className="empty-list">{data.dailyCoverage && (settings.level === 'industryGroup' || settings.level === 'subIndustry')
+        ? 'No data at this level. Select Sector or Industry.' : 'No classifications available.'}</p>}
     </div>
   </section>;
 }

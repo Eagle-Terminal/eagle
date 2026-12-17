@@ -40,8 +40,11 @@ export function marketBreadthGauges(histories: BreadthHistory) {
     if (!previous || !validPrice(previous.close)) continue;
     const change = last.close - previous.close;
     tally(advance, change);
-    // Qualification is provided by the data source.
-    if (last.onVolume !== undefined) tally(volume, last.onVolume ? change : 0);
+    // Respect provider flags. Raw OHLCV bars qualify above the prior 50-session average.
+    const baseline = bars.slice(-51, -1);
+    const onVolume = last.onVolume ?? (baseline.length === 50 && baseline.every(bar => Number.isFinite(bar.volume)) &&
+      Number.isFinite(last.volume) ? last.volume > baseline.reduce((sum, bar) => sum + bar.volume, 0) / 50 : undefined);
+    if (onVolume !== undefined) tally(volume, onVolume ? change : 0);
     const move = last.close / previous.close - 1;
     const threshold = .04 - Number.EPSILON;
     tally(bigMoves, Math.abs(move) >= threshold ? move : 0);

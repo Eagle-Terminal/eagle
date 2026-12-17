@@ -1,4 +1,5 @@
-import { terminalContextReply, terminalMetricSymbols } from './aiTerminalContext.ts';
+import { terminalResearch } from './terminalResearch.ts';
+import { terminalMetricSymbols } from './aiTerminalContext.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActionMenu, contextMenuHandlers } from '../ActionMenu.tsx';
 import type { ApplyAction } from '../useWorkspace.ts';
@@ -136,10 +137,15 @@ export function AiTerminal({ data, state = EMPTY_TERMINAL, selected, selectSymbo
   async function send(question = draft) {
     question = question.trim().slice(0, TERMINAL_INPUT_LIMIT);
     if (!question || busy) return;
-    const turn = { id: crypto.randomUUID(), question, ...terminalContextReply(data, attached, metricsSymbol) };
     setBusy(true);
-    const saved = await apply({ type: 'update-ai-terminal', command: { kind: 'send', chatId: activeId ?? crypto.randomUUID(), turn } });
-    setBusy(false);
+    let saved = false;
+    try {
+      const turn = { id: crypto.randomUUID(), question, ...await terminalResearch(data, attached, metricsSymbol, question) };
+      saved = await apply({ type: 'update-ai-terminal', command: { kind: 'send', chatId: activeId ?? crypto.randomUUID(), turn } });
+    } catch {
+      setStatus('Could not load market data. Try again.');
+      return;
+    } finally { setBusy(false); }
     if (saved) {
       setDraft('');
       setLibraryOpen(false);

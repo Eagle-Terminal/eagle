@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { DEX_TOKENS, defaultDexFlow, dexWindowBuckets, dexWindowOf } from './dexFlow.ts';
+import { DEX_TOKENS, defaultDexFlow, dexPeriodLabel, dexWindowBuckets, dexWindowOf } from './dexFlow.ts';
 import type { DexBucket, DexFlowSettings } from './dexFlow.ts';
 import { CVD_DIVERGENCE, cvdReading, cvdSeries } from './onChainCvd.ts';
 import type { CvdPoint } from './onChainCvd.ts';
@@ -117,8 +117,9 @@ export function OnChainCvd({ settings = defaultDexFlow, flow }: {
   flow?: DexBucket[];
 }) {
   const [point, setPoint] = useState<number>();
-  const now = useMemo(() => new Date(), []);
+  const now = useMemo(() => new Date(), [flow]);
   const range = dexWindowOf(settings.window);
+  const period = dexPeriodLabel(flow, range, now);
   const points = useMemo(() => {
     const source = flow ?? [];
     return cvdSeries(dexWindowBuckets(source, settings.window, now));
@@ -128,18 +129,18 @@ export function OnChainCvd({ settings = defaultDexFlow, flow }: {
   if (!reading) return <p className="news-empty" role="status">No on-chain flow for {settings.token} yet.</p>;
   const cursor = point === undefined ? undefined : points[Math.min(point, points.length - 1)];
   const shown = cursor?.cvd ?? reading.cvd;
-  const price = cursor?.price ?? points[points.length - 1].price;
+  const price = cursor ? cursor.price : points[points.length - 1].price;
   const state = CVD_DIVERGENCE[reading.divergence];
   return <section className="own-index dex-flow on-chain-cvd" aria-label={`${settings.token} cumulative volume delta`}>
     <div className="own-index-meta">
       <div className="own-index-reading">
         <span className="own-index-tag">{settings.token}</span>
         <strong data-tone={tone(shown)}>{signedMoney(shown)}</strong>
-        <small>{cursor ? 'cvd at this bar' : `cvd ${range.name}`}</small>
+        <small>{cursor ? 'cvd at this bar' : `cvd ${period}`}</small>
       </div>
       <div className="own-index-controls">
-        <span className="cvd-state" data-state={reading.divergence} title={state.note}>{state.name}</span>
-        {price !== undefined && <time dateTime={points[points.length - 1].at}>{quote.format(price)}</time>}
+        {reading.priceChange !== undefined && <span className="cvd-state" data-state={reading.divergence} title={state.note}>{state.name}</span>}
+        {price !== undefined && <time dateTime={cursor?.at ?? points[points.length - 1].at}>{quote.format(price)}</time>}
       </div>
     </div>
     <div className="own-index-legend">
@@ -154,7 +155,7 @@ export function OnChainCvd({ settings = defaultDexFlow, flow }: {
     </div>
     <Curve points={points} days={range.hours > 24} hours={range.bucket < 24} point={point} onPoint={setPoint} />
     <dl className="own-index-summary">
-      <div><dt>CVD {range.name}</dt><dd data-tone={tone(reading.cvd)}>{signedMoney(reading.cvd)}</dd></div>
+      <div><dt>CVD {period}</dt><dd data-tone={tone(reading.cvd)}>{signedMoney(reading.cvd)}</dd></div>
       <div><dt>Peak</dt><dd data-tone="up">
         {signedMoney(reading.peak.cvd)} <b>{(range.bucket < 24 ? hourFull : dayAxis).format(new Date(reading.peak.at))}</b>
       </dd></div>
@@ -162,7 +163,7 @@ export function OnChainCvd({ settings = defaultDexFlow, flow }: {
         {signedMoney(reading.trough.cvd)} <b>{(range.bucket < 24 ? hourFull : dayAxis).format(new Date(reading.trough.at))}</b>
       </dd></div>
       {reading.priceChange !== undefined && <div>
-        <dt>Price {range.name}</dt>
+        <dt>Price {period}</dt>
         <dd data-tone={tone(reading.priceChange)}>{percent(reading.priceChange)}</dd>
       </div>}
     </dl>

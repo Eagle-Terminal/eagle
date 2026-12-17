@@ -108,10 +108,11 @@ export function DexRelativeVolume({ settings = defaultDexFlow, flow }: {
   flow?: DexBucket[];
 }) {
   const [point, setPoint] = useState<number>();
-  const now = useMemo(() => new Date(), []);
+  const now = useMemo(() => new Date(), [flow]);
   const range = dexWindowOf(settings.window);
   const feed = usePanelFeed(historyPilot && !flow?.length ? '/api/dex-trades?' +
-    new URLSearchParams({ token: settings.token, kind: 'volume' }) : undefined, validPoolVolume, 900_000);
+    new URLSearchParams({ token: settings.token, kind: 'volume', history: range.hours > 168 ? 'long' : 'short' }) : undefined,
+    validPoolVolume, 900_000);
   const points = useMemo(() => {
     return feed.data ? rvolFromPoolVolume(feed.data.volume, settings.window) : rvolSeries(flow ?? [], settings.window, now);
   }, [flow, feed.data, settings.window, now]);
@@ -129,7 +130,7 @@ export function DexRelativeVolume({ settings = defaultDexFlow, flow }: {
       <div className="own-index-reading">
         <span className="own-index-tag">{settings.token}</span>
         <strong data-state={state}>{times(shown.ratio)}</strong>
-        <small>{cursor ? 'of the usual at this hour' : 'of the usual right now'}</small>
+        <small>{cursor ? 'of the usual at this hour' : 'of the usual for this bar'}</small>
       </div>
       <div className="own-index-controls">
         <span className="cvd-state" data-rvol={state}>{rvolStateName(state)}</span>
@@ -137,13 +138,13 @@ export function DexRelativeVolume({ settings = defaultDexFlow, flow }: {
       </div>
     </div>
     <div className="own-index-legend">
-      {feed.data ? <span>{feed.data.pool} · {feed.data.network} · GeckoTerminal</span> : <>
+      {feed.data ? <span>{feed.status !== 'ready' && 'Last received · '}{feed.data.pool} · {feed.data.network} · GeckoTerminal</span> : <>
         <span data-series="buy">Net buying</span>
         <span data-series="sell">Net selling</span>
       </>}
       <small>
         {tokenName(settings.token)} · {range.bucket === 24 ? 'daily' : `${range.bucket}h`} bars ·
-        {' '}usual is the median of the same hours over 30 days
+        {' '}usual is the median of the same hours over up to 30 days
       </small>
     </div>
     <Bars points={points} days={range.hours > 24} hours={range.bucket < 24} point={point} onPoint={setPoint} />

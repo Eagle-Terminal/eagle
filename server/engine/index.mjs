@@ -5,7 +5,7 @@ import { createDailySync } from './marketData/dailySync.mjs';
 import { createDailyQuery } from './marketData/dailyQuery.mjs';
 import { createAnalytics } from './analytics/index.mjs';
 
-// The daily window supports the dashboard's 260-session queries and 43-week stage analysis.
+// Include 420 sessions for long moving averages in addition to the usual 260-session dashboard.
 // An IPO can legitimately have fewer sessions. The chart may extend history beyond this window.
 export function dailyCalendar(symbols = HISTORY_SYMBOLS, availableAfterMinutes) {
   const groups = { us: [], crypto: [] };
@@ -16,7 +16,7 @@ export function dailyCalendar(symbols = HISTORY_SYMBOLS, availableAfterMinutes) 
   return at => Object.entries(groups).filter(([, list]) => list.length).map(([market, list]) => {
     const { date, nextChange } = market === 'us' ? closedSession(at, availableAfterMinutes) : closedCryptoDay(at);
     const target = Date.parse(date + 'T00:00:00Z') / 1000;
-    const days = market === 'us' ? 400 : 365;
+    const days = market === 'us' ? 650 : 435;
     return { market, symbols: list, date, nextChange, target, floor: target - (days - 1) * 86400 };
   });
 }

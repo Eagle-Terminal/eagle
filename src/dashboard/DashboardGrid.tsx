@@ -18,10 +18,11 @@ import type { DashboardPanel, LocatedDashboard, PanelOptions, PanelSize } from '
 import { AppsCatalog } from './AppsCatalog.tsx';
 import { dailyMarketBars } from './marketHistory.ts';
 import { dailyIndustryScores } from './industryRanks.ts';
-import { DEFAULT_LINK_COLOR, DEFAULT_MARKET, recordWatchlistHistory, UNIVERSE_WATCHLIST_ID, watchLocalDate, watchSourceKey } from './marketData.ts';
+import { DEFAULT_LINK_COLOR, DEFAULT_MARKET, recordWatchlistHistory, UNIVERSE_WATCHLIST_ID, watchLocalDate, watchSourceKey, watchSymbolsFor } from './marketData.ts';
 import type { MarketData, UpdateMarket, WatchFlag, WatchSource } from './marketData.ts';
 import { MetricsPanel } from './MetricsPanel.tsx';
 import { ChartComparison } from './MarketChart.tsx';
+import { liveMarketDefaults } from './marketDefaults.ts';
 import { usePanelMarketData } from './usePanelMarketData.ts';
 import { recordClosedScreenHistory } from './closedScreenHistory.ts';
 import { priceBarDate } from './marketHistory.ts';
@@ -34,6 +35,7 @@ import { AnalystRatings, AnalystRatingsToolbar } from './AnalystRatings.tsx';
 import { defaultAnalystRatings } from './analystRatings.ts';
 import type { AnalystRatingsSettings } from './analystRatings.ts';
 import { TopMovers, TopMoversToolbar } from './TopMovers.tsx';
+import { moverHistory } from './moverHistory.ts';
 import { defaultTopMovers } from './topMovers.ts';
 import { dailyMarketClose, marketCloseBrief, marketCloseMovers, validMarketClose } from './marketClose.ts';
 import { usePanelFeed } from './usePanelFeed.ts';
@@ -183,7 +185,7 @@ const EDGE_LABELS: Record<ResizeEdge, string> = {
 };
 
 /** Grade de painéis e catálogo de Add Apps. */
-function validExposureFeed(value: unknown): value is { reports: NaaimReport[] } {
+function validExposureFeed(value: unknown): value is { reports: NaaimReport[]; delayed?: boolean } {
   return !!value && validNaaimReports((value as { reports: NaaimReport[] }).reports);
 }
 type CycleData = { source: string; series: { month: string; spread: number; gap: number; inflation: number }[] };
@@ -245,8 +247,11 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
     ?? panels.find(panel => isJournalOverview(panel.kind))
   );
   const calendarToday = watchLocalDate();
-  const market = dashboard.marketData ?? DEFAULT_MARKET;
-  const { market: priceMarket, calculatorMarket, scopes: priceScopes, history: panelPrices } =
+  const market = useMemo(() => {
+    const data = dashboard.marketData ?? DEFAULT_MARKET;
+    return historyPilot ? liveMarketDefaults(data) : data;
+  }, [dashboard.marketData]);
+  const { market: priceMarket, calculatorMarket, scopes: priceScopes, history: panelPrices, indices: grotectionIndices, longPrices } =
     usePanelMarketData(market, panels, calendarToday);
   const symbol = market.symbol ?? null;
   const exposure = usePanelFeed(historyPilot && !market.naaimReports?.length && panels.some(p => p.kind === 'naaim-exposure')
@@ -257,7 +262,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   const closedScreenMode = !!priceMarket.dailyCoverage;
   const updateMarket: UpdateMarket = useCallback((update, options) => apply({
     type: 'update-market-data', folderId: dashboard.folderId, id: dashboard.id, ...options,
-    update: current => recordWatchlistHistory(update(current), watchLocalDate(), closedScreenMode),
+    update: current => recordWatchlistHistory(update(historyPilot ? liveMarketDefaults(current) : current), watchLocalDate(), closedScreenMode),
   }), [apply, dashboard.folderId, dashboard.id, closedScreenMode]);
   useEffect(() => {
     if (recordClosedScreenHistory(market, priceMarket, panels) === market) return;
@@ -312,43 +317,50 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
     return current.linkSymbols?.[color] === symbol ? current
       : { ...current, linkSymbols: { ...current.linkSymbols, [color]: symbol } };
   }, { undoable: false });
+  const stockPanel = panels.find(panel => ['market-breadth', 'new-highs-lows', 'stage-analysis', 'industry-ranks', 'top-movers', 'market-brief'].includes(panel.kind));
+  const stockMembers = stockPanel && priceScopes.get(stockPanel.id)?.join(',');
   const dailyBars = useMemo(() => {
-    const stockPanel = panels.find(panel => ['market-breadth', 'new-highs-lows', 'stage-analysis', 'industry-ranks', 'top-movers', 'market-brief'].includes(panel.kind));
-    const scope = stockPanel && priceScopes.get(stockPanel.id);
+    if (!stockPanel) return {};
     const series = priceMarket.priceBars;
-    return dailyMarketBars(scope ? Object.fromEntries(scope.flatMap(symbol => series?.[symbol] ? [[symbol, series[symbol]]] : [])) : series);
-  }, [priceMarket.priceBars, priceScopes, panels]);
+    return dailyMarketBars(stockMembers === undefined ? series : Object.fromEntries(stockMembers.split(',').flatMap(symbol =>
+      series?.[symbol] ? [[symbol, series[symbol]]] : [])));
+  }, [priceMarket.priceBars, stockMembers, !!stockPanel]);
   const wantsMarketClose = panels.some(panel =>
     panel.kind === 'market-breadth' || panel.kind === 'top-movers' || panel.kind === 'market-brief');
-  const engineClose = useMemo(() => priceMarket.dailyCoverage?.cutoff?.us
-    ? dailyMarketClose(dailyBars, priceMarket.dailyCoverage.cutoff.us, panels.find(panel => ['market-breadth', 'top-movers', 'market-brief'].includes(panel.kind))
-      ? priceScopes.get(panels.find(panel => ['market-breadth', 'top-movers', 'market-brief'].includes(panel.kind))!.id)?.length ?? 0 : 0) : undefined,
-    [dailyBars, priceMarket.dailyCoverage, panels, priceScopes]);
+  const cutoff = priceMarket.dailyCoverage?.cutoff?.us;
+  const engineClose = useMemo(() => cutoff && wantsMarketClose
+    ? dailyMarketClose(dailyBars, cutoff, stockMembers?.split(',').length ?? 0) : undefined,
+    [dailyBars, cutoff, stockMembers, wantsMarketClose]);
   const marketClose = usePanelFeed(historyPilot && wantsMarketClose && !engineClose && (!priceMarket.dailyCoverage || panelPrices.error) ? '/api/market-close' : undefined, validMarketClose);
   const closeData = engineClose ?? marketClose.data;
   const closingBrief = useMemo(() => closeData ? marketCloseBrief(closeData) : undefined, [closeData]);
   const moversMarket = useMemo(() => {
-    if (!closeData) return market;
-    const day = marketCloseMovers(closeData);
-    const saved = market.topMoverDays ?? [];
-    return { ...market, topMoverDays: [...saved.filter(item => item.date !== day.date), {
-      ...day, sessions: { ...day.sessions, ...saved.find(item => item.date === day.date)?.sessions },
-    }] };
-  }, [market, closeData]);
+    const movers = panels.filter(panel => panel.kind === 'top-movers');
+    if (!movers.length) return market;
+    const selected = movers.flatMap(panel => panel.topMovers?.date ?? []);
+    const fallback = !engineClose && closeData ? [marketCloseMovers(closeData)] : [];
+    const days = moverHistory(engineClose ? dailyBars : {}, priceMarket.watchMetrics, selected,
+      [...fallback, ...market.topMoverDays ?? []]);
+    return days.length ? { ...market, topMoverDays: days } : market;
+  }, [market, panels, dailyBars, priceMarket.watchMetrics, engineClose, closeData]);
   const themeBars = useMemo(() => {
     const scope = panels.find(panel => panel.kind === 'theme-tracker');
-    const symbols = scope && priceScopes.get(scope.id);
+    if (!scope) return {};
+    const symbols = priceScopes.get(scope.id);
     const series = priceMarket.priceBars;
     return dailyMarketBars(symbols ? Object.fromEntries(symbols.flatMap(symbol => series?.[symbol] ? [[symbol, series[symbol]]] : [])) : series);
   }, [priceMarket.priceBars, priceScopes, panels]);
-  const industryMarket = useMemo(() => panels.some(panel => panel.kind === 'industry-ranks') && priceMarket.dailyCoverage
-    ? { ...priceMarket, industryRankHistory: dailyIndustryScores(priceMarket.companies ?? {}, dailyBars) } : priceMarket, [priceMarket, dailyBars, panels]);
+  const wantsRanks = panels.some(panel => panel.kind === 'industry-ranks') && !!priceMarket.dailyCoverage;
+  const ranks = useMemo(() => wantsRanks ? dailyIndustryScores(priceMarket.companies ?? {}, dailyBars) : undefined,
+    [wantsRanks, priceMarket.companies, dailyBars]);
+  const industryMarket = useMemo(() => ranks ? { ...priceMarket, industryRankHistory: ranks } : priceMarket, [ranks, priceMarket]);
   const [insertion, setInsertion] = useState<DashboardPanel>();
   const reportOptions = useMemo(() => reportScreens(market), [market]);
   /* Só as watchlists com papéis servem de universo para o Grotection, My Indexes e News. */
-  const grotectionLists = useMemo(() =>
-    market.lists.filter(list => list.symbols.length)
-      .map(list => ({ id: list.id, name: list.name, symbols: list.symbols })), [market.lists]);
+  const grotectionLists = useMemo(() => market.lists.flatMap(list => {
+    const symbols = list.screen || list.flag ? watchSymbolsFor(priceMarket, { kind: 'list', id: list.id }) : list.symbols;
+    return symbols.length ? [{ id: list.id, name: list.name, symbols }] : [];
+  }), [market.lists, priceMarket]);
   const [reportPicker, setReportPicker] = useState<{ id: string; anchor: HTMLButtonElement; point?: { x: number; y: number } }>();
   const [separatorMenu, setSeparatorMenu] = useState<{ id: string; anchor: HTMLButtonElement }>();
   const apps = useMemo(() => appsWithCustomEntries(customApps), [customApps]);
@@ -510,7 +522,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             updateOptions(panel.id, { heatMap });
           const setPerformanceChart = (performanceChart: PerformanceSettings) =>
             updateOptions(panel.id, { performanceChart });
-          const seasonality = panel.kind === 'seasonality' ? panel.seasonality ?? defaultSeasonality : undefined;
+          const seasonality = panel.kind === 'seasonality' ? panel.seasonality ?? { ...defaultSeasonality, ticker: panelSymbol ?? undefined } : undefined;
           const setGrotection = (grotection: GrotectionSettings) =>
             updateOptions(panel.id, { grotection });
           const setNews = (news: NewsSettings) =>
@@ -602,7 +614,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                   <JournalControls range={journalRange} onRange={onJournalRange} />
                 </> : panel.kind === 'journal-trades' ? <AddJournalTrade apply={apply} />
                 : positionList ? <AddOpenPosition initialTicker={symbol ?? undefined} apply={apply} />
-                : industryRanks ? <IndustryRanksToolbar data={market} settings={industryRanks} onSettings={setIndustryRanks} />
+                : industryRanks ? <IndustryRanksToolbar data={industryMarket} settings={industryRanks} onSettings={setIndustryRanks} />
                 : seasonality ? <SeasonalityControls settings={seasonality} onSettings={setSeasonality} />
                 : panel.kind === 'grotection'
                   ? <GrotectionMarker settings={panel.grotection} lists={grotectionLists} />
@@ -637,7 +649,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
               settingsAction={panel.kind === 'market-status'
                 ? <MarketStatusSettings settings={panel.marketStatus} onSettings={setMarketStatus} />
                 : panel.kind === 'grotection'
-                ? <GrotectionSettingsPanel settings={panel.grotection} onSettings={setGrotection} lists={grotectionLists} />
+                ? <GrotectionSettingsPanel indices={grotectionIndices} settings={panel.grotection} onSettings={setGrotection} lists={grotectionLists} />
                 : panel.kind === 'custom-index'
                   ? <CustomIndexSettings indexes={market.customIndexes} selected={panel.customIndexId}
                     onSelect={setCustomIndexId} onIndexes={setCustomIndexes} lists={grotectionLists} />
@@ -686,18 +698,18 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : panel.kind === 'watchlist' ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={priceMarket} historicalCloses={market.priceHistory} symbol={panelSymbol} assetCatalog={chartSymbols} linkColor={linkColor} selectSymbol={panelSelectSymbol} update={updateMarket} />
                 : panel.kind === 'bubble-chart' ? <BubbleChart data={priceMarket} symbol={symbol} selectSymbol={selectSymbol} settings={panel.bubbleChart}
                   onSettings={bubbleChart => updateOptions(panel.id, { bubbleChart })} />
-                : panel.kind === 'ai-terminal' ? <AiTerminal data={market} state={aiTerminal} selected={symbol}
+                : panel.kind === 'ai-terminal' ? <AiTerminal data={priceMarket} state={aiTerminal} selected={symbol}
                   selectSymbol={selectSymbol} apply={apply} update={updateMarket} />
                 : panel.kind === 'naaim-exposure' ? <Suspense fallback={null}><NaaimExposure reports={market.naaimReports?.length ? market.naaimReports : exposure.data?.reports ?? []}
-                  prices={priceMarket.priceHistory} /></Suspense>
+                  prices={longPrices} delayed={exposure.data?.delayed === true} /></Suspense>
                 : panel.kind === 'investment-clock' ? <CyclePanel credit={false} />
                 : panel.kind === 'credit-cycle' ? <CyclePanel credit />
                 : panel.kind === 'fear-greed' ? <FearGreed />
                 : panel.kind === 'aaii-sentiment' ? <AaiiSentiment />
-                : panel.kind === 'grotection' ? <Grotection settings={panel.grotection}
+                : panel.kind === 'grotection' ? <Grotection indices={grotectionIndices} settings={panel.grotection}
                   lists={grotectionLists} prices={priceMarket.priceHistory} />
                 : panel.kind === 'custom-index' ? <CustomIndexPanel indexes={market.customIndexes}
-                  selected={panel.customIndexId} prices={priceMarket.priceHistory} />
+                  selected={panel.customIndexId} prices={longPrices} />
                 : panel.kind === 'news' ? <News settings={panel.news} lists={grotectionLists}
                   items={market.news} onSymbol={selectSymbol} />
                 : panel.kind === 'dex-volume' ? <DexTradeFeed token={panel.dexFlow?.token ?? 'WETH'}
@@ -743,10 +755,10 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : panel.kind === 'heat-map' ? <HeatMap data={priceMarket} selected={symbol} selectSymbol={selectSymbol}
                   settings={panel.heatMap} failed={panelPrices.failedSymbols.length > 0 &&
                     (priceScopes.get(panel.id) ?? []).some(ticker => panelPrices.failedSymbols.includes(historySymbolFor(ticker) ?? ticker))} />
-                : extremes ? <NewHighsLows bars={dailyBars} companies={market.companies ?? {}}
+                : extremes ? <NewHighsLows bars={dailyBars} companies={priceMarket.companies ?? {}}
                   data={priceMarket} selected={symbol} selectSymbol={selectSymbol} update={updateMarket} settings={extremes} onSettings={setExtremes} />
                 : marketStage ? <StageAnalysis key={marketStage.level} bars={dailyBars}
-                  companies={market.companies ?? {}} selected={symbol} selectSymbol={selectSymbol}
+                  companies={priceMarket.companies ?? {}} selected={symbol} selectSymbol={selectSymbol}
                   settings={marketStage} onSettings={setMarketStage} />
                 : themeTracker ? <ThemeTracker quotes={themeBars}
                   data={priceMarket} settings={themeTracker} selected={symbol} selectSymbol={selectSymbol} />
@@ -766,7 +778,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             </div>
             </>}
             {panel.kind === 'chart' && panelSymbol && market.comparisonSymbols?.some(ticker => ticker !== panelSymbol) &&
-              <div className="market-chart-content"><ChartComparison data={market} primary={panelSymbol} /></div>}
+              <div className="market-chart-content"><ChartComparison data={priceMarket} primary={panelSymbol} /></div>}
             {activeReportPicker && <ReportsPicker anchor={activeReportPicker.anchor} point={activeReportPicker.point}
               screens={reportOptions} selected={selectedReports} onChange={setReportSources} onClose={() => setReportPicker(undefined)} />}
             {!joined && !popup && RESIZE_EDGES.map(edge => <button key={edge} type="button" className={`grid-panel-resize grid-panel-resize-${edge}`}

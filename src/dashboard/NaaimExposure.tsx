@@ -127,7 +127,7 @@ function ExposureBacktest({ reports, prices }: { reports: NaaimReport[]; prices:
   </div>;
 }
 
-export default function NaaimExposure({ reports, prices = emptyPrices }: { reports: NaaimReport[]; prices?: NaaimPrices }) {
+export default function NaaimExposure({ reports, prices = emptyPrices, delayed }: { reports: NaaimReport[]; prices?: NaaimPrices; delayed?: boolean }) {
   const [view, setView] = useState('overview');
   const [range, setRange] = useState(260);
   const [point, setPoint] = useState<number>();
@@ -145,7 +145,7 @@ export default function NaaimExposure({ reports, prices = emptyPrices }: { repor
     <div className="naaim-exposure-meta">
       <div className="naaim-exposure-reading">
         <span className="naaim-exposure-status" data-extreme={latestExtreme}>{latestExtreme ? extremeLabels[latestExtreme] : 'NAAIM'}</span>
-        <strong>{exposureText(latest.exposure)}</strong><span>Exposure index</span>
+        <strong>{exposureText(latest.exposure)}</strong><span>{delayed ? '3-month delay' : 'Exposure index'}</span>
       </div>
       <div className="naaim-exposure-controls">
         <time dateTime={latest.date} title="Last report">{reportDate.format(calendarUTC(latest.date))}</time>
@@ -155,7 +155,9 @@ export default function NaaimExposure({ reports, prices = emptyPrices }: { repor
         }}><option value="overview">Overview</option><option value="backtest">Backtest</option></select>
         {view === 'overview' && <select className="market-compact-button" aria-label="NAAIM history period" value={range}
           onChange={event => { setRange(Number(event.target.value)); setPoint(undefined); }}>
-          {ranges.map(({ label, weeks }) => <option key={label} value={weeks}>{label}</option>)}
+          {ranges.map(({ label, weeks }) => <option key={label} value={weeks}>
+            {label}{reports.length < weeks ? ' · ' + reports.length + 'W available' : ''}
+          </option>)}
         </select>}
       </div>
     </div>

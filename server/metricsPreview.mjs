@@ -27,7 +27,8 @@ const matchesToken = (supplied, expected) => supplied.length === expected.length
 const disk = resolve(directory);
 await mkdir(disk, { recursive: true });
 const routes = createHistoryRoutes({ base: upstream, token: upstreamToken, log: message => console.warn(message) });
-const readMetrics = createMetricInputsRoute(disk);
+// collect() already owns this service's EDGAR requests and daily attempt budget.
+const readMetrics = createMetricInputsRoute(disk, { userAgent: '' });
 const pending = new Map();
 const dayMs = 86_400_000;
 const collectorVersion = 3;

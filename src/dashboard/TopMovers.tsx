@@ -38,6 +38,7 @@ export function TopMoversToolbar({ data, settings, onSettings }: MoversProps) {
   return <div className="top-movers-toolbar">
     <div className="top-movers-tabs" role="group" aria-label="Trading session">
       {tabs.filter(session => session !== 'Daily' || data.topMoverDays?.some(day => day.sessions.Daily) || settings.session === 'Daily').map(session => <button key={session} type="button" className="market-compact-button"
+        title={({ Pre: 'Pre-market vs previous close', Regular: 'Regular close vs open', Post: 'After hours vs regular close', Daily: 'Close vs previous close', All: 'All available sessions' })[session]}
         aria-pressed={settings.session === session} onClick={() => onSettings({ ...settings, session })}>{session}</button>)}
     </div>
     <div className="top-movers-dates" role="group" aria-label="Movers date">
@@ -102,7 +103,7 @@ export function TopMovers({ data, settings, onSettings, selected, selectSymbol, 
               <td><span className="top-mover-catalyst" data-empty={!row.catalyst || undefined} title={row.catalyst}>{row.catalyst || '—'}</span></td>
             </tr>;
           })}
-          {!rows.length && <tr><td className="top-movers-empty" colSpan={4}>No movers for this session.</td></tr>}
+          {!rows.length && <tr><td className="top-movers-empty" colSpan={4}>{day?.sessions[settings.session as keyof typeof day.sessions] || settings.session === 'All' ? 'No movers for this session.' : 'Session data unavailable for this date.'}</td></tr>}
         </tbody>
       </table>
     </div>

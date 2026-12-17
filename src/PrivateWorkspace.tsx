@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { useWorkspace, RemoteEvent } from './useWorkspace.ts';
+import { useLocalAlerts } from './dashboard/useLocalAlerts.ts';
 import { parseWorkspace } from './workspace.ts';
 import type { Workspace } from './workspace.ts';
 
@@ -32,6 +33,8 @@ export function PrivateWorkspace({ local, children }: { local: Local; children: 
   const mounted = useRef(false);
   const receive = local.receive;
   const secret = session?.active ? session.secret : undefined;
+  // A connected private workspace already has a server-side worker.
+  useLocalAlerts(secret ? undefined : local.state.assetAlerts, receive);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => {
     if (!secret) return;

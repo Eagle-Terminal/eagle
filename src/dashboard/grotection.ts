@@ -71,11 +71,22 @@ export type GrotectionRow = { id: string; test: GrotectionTest };
 export type GrotectionSource = { kind: 'index' | 'list'; id: string };
 export type GrotectionSettings = { source: GrotectionSource; leaders: boolean; rows: GrotectionRow[] };
 
+export type IndexComposition = Record<string, { symbols: string[]; total: number }>;
+export function validIndexComposition(value: unknown): value is { feed: 'indices'; data: IndexComposition } {
+  const snapshot = value as { feed: string; data: IndexComposition };
+  if (!snapshot || snapshot.feed !== 'indices' || !snapshot.data) return false;
+  const rows = Object.entries(snapshot.data);
+  return !!rows.length && rows.every(([id, entry]) => ['SPY', 'QQQ', 'IWM', 'DIA'].includes(id) && entry &&
+    Number.isInteger(entry.total) && Array.isArray(entry.symbols) && entry.symbols.length >= 5 &&
+    new Set(entry.symbols).size === entry.symbols.length && entry.symbols.length <= entry.total &&
+    entry.symbols.every(ticker => typeof ticker === 'string' && /^[A-Z0-9.\-]{1,12}$/.test(ticker)));
+}
+
 export const GROTECTION_LEADERS = 10;
 export const MAX_GROTECTION_ROWS = 8;
 
 export const defaultGrotection: GrotectionSettings = {
-  // Use the workspace Universe until verified index constituents are available.
+  // Keep the user's Universe as the default. Index ids correspond to saved settings.
   source: { kind: 'list', id: 'favorites' },
   leaders: true,
   rows: [

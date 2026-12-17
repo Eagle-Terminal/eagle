@@ -47,7 +47,8 @@ export function LargeTransferControls({ settings = defaultTransfers, onSettings 
   </div>;
 }
 
-function Moves({ buckets, days, hours, point, onPoint }: {
+function Moves({ buckets, days, hours, point, onPoint, sample }: {
+  sample?: boolean;
   buckets: TransferBucket[];
   days: boolean;
   hours: boolean;
@@ -112,7 +113,7 @@ function Moves({ buckets, days, hours, point, onPoint }: {
         <time dateTime={cursor.at}>{(hours ? hourFull : dayAxis).format(new Date(cursor.at))}</time>
         <span data-series="into">To exchanges <b>{money.format(cursor.toExchange)}</b></span>
         <span data-series="out">Off exchanges <b>{money.format(cursor.fromExchange)}</b></span>
-        <span data-series="between">Wallet to wallet <b>{money.format(cursor.between)}</b></span>
+        <span data-series="between">{sample ? 'Other / unclassified' : 'Wallet to wallet'} <b>{money.format(cursor.between)}</b></span>
         <span>{count.format(cursor.count)} transfers</span>
       </div>}
     </div>
@@ -130,12 +131,13 @@ function Moves({ buckets, days, hours, point, onPoint }: {
   </div>;
 }
 
-export function LargeTransfers({ settings = defaultTransfers, transfers }: {
+export function LargeTransfers({ settings = defaultTransfers, transfers, sample }: {
   settings?: TransferSettings;
   transfers?: TransferBucket[];
+  sample?: boolean;
 }) {
   const [point, setPoint] = useState<number>();
-  const now = useMemo(() => new Date(), []);
+  const now = useMemo(() => new Date(), [transfers]);
   const range = dexWindowOf(settings.window);
   const tier = whaleTierOf(settings.tier);
   const buckets = useMemo(() => {
@@ -144,15 +146,18 @@ export function LargeTransfers({ settings = defaultTransfers, transfers }: {
   }, [transfers, settings.token, settings.tier, settings.window, now]);
   const totals = useMemo(() => transferTotals(buckets), [buckets]);
 
-  if (!buckets.length) return <p className="news-empty" role="status">No large transfers for {settings.token} yet.</p>;
+  if (!buckets.length) return <p className="news-empty" role="status">
+    {sample ? `No matching ${settings.token} transfers in this sample.` : `No large transfers for ${settings.token} yet.`}
+  </p>;
   const cursor = point === undefined ? undefined : buckets[Math.min(point, buckets.length - 1)];
   const net = cursor ? cursor.toExchange - cursor.fromExchange : totals.net;
+  const noTags = sample && !(totals.toExchange || totals.fromExchange);
   return <section className="own-index dex-flow large-moves" aria-label={`${settings.token} large transfer volume`}>
     <div className="own-index-meta">
       <div className="own-index-reading">
         <span className="own-index-tag">{settings.token} {tier.name}</span>
-        <strong data-tone={supplyTone(net)}>{signedMoney(net)}</strong>
-        <small>{net >= 0 ? 'to exchanges' : 'off exchanges'} {cursor ? 'this bar' : range.name}</small>
+        <strong data-tone={supplyTone(net)}>{noTags ? money.format(cursor ? transferMoved(cursor) : totals.moved) : signedMoney(net)}</strong>
+        <small>{noTags ? 'moved' : net >= 0 ? 'to exchanges' : 'off exchanges'} {cursor ? 'this bar' : sample ? 'in sample' : range.name}</small>
       </div>
       <div className="own-index-controls">
         <span>{money.format(totals.moved)} moved</span>
@@ -164,20 +169,20 @@ export function LargeTransfers({ settings = defaultTransfers, transfers }: {
     <div className="own-index-legend">
       <span data-series="into">To exchanges <b>{money.format(totals.toExchange)}</b></span>
       <span data-series="out">Off <b>{money.format(totals.fromExchange)}</b></span>
-      <span data-series="between">Wallets</span>
+      <span data-series="between">{sample ? 'Other / unclassified' : 'Wallets'}</span>
       <small>
-        {tokenName(settings.token)} · {count.format(totals.count)} transfers ·
+        {noTags ? 'No exchange tags' : sample ? 'Tagged exchanges only' : tokenName(settings.token)} · {count.format(totals.count)} transfers ·
         {' '}{money.format(totals.print)} each on average
       </small>
     </div>
-    <Moves buckets={buckets} days={range.hours > 24} hours={range.bucket < 24} point={point} onPoint={setPoint} />
+    <Moves buckets={buckets} days={range.hours > 24} hours={range.bucket < 24} point={point} onPoint={setPoint} sample={sample} />
     <dl className="own-index-summary">
-      <div><dt>Moved {range.name}</dt><dd>{money.format(totals.moved)}</dd></div>
+      <div><dt>Moved {sample ? 'in sample' : range.name}</dt><dd>{money.format(totals.moved)}</dd></div>
       <div><dt title="Coin landing on exchanges is supply getting close to the sell button">To exchanges</dt>
         <dd data-tone="down">{money.format(totals.toExchange)}</dd></div>
       <div><dt title="Coin leaving exchanges is supply stepping away from the market">Off exchanges</dt>
         <dd data-tone="up">{money.format(totals.fromExchange)}</dd></div>
-      {totals.heaviest && <div>
+      {totals.heaviest && !noTags && <div>
         <dt>Heaviest</dt>
         <dd data-tone={supplyTone(totals.heaviest.toExchange - totals.heaviest.fromExchange)}>
           {(range.bucket < 24 ? hourFull : dayAxis).format(new Date(totals.heaviest.at))}{' '}

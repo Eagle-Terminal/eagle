@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ActionMenu } from '../ActionMenu.tsx';
-import { watchSymbolsFor } from './marketData.ts';
+import { historyPilot } from '../chart/historyPilot.ts';
+import { UNIVERSE_WATCHLIST_ID, watchSymbolsFor } from './marketData.ts';
 import type { MarketData, UpdateMarket } from './marketData.ts';
 import { rankThemes } from './themeTracker.ts';
 import type { ThemePeriod, ThemeQuotes, ThemeTrackerSettings } from './themeTracker.ts';
@@ -41,6 +42,10 @@ export function ThemeTrackerSettingsPanel({ data, update }: {
 
   return <section className="theme-tracker-settings" aria-label="Manage themes">
     <strong>Manage themes</strong>
+    {historyPilot && !linked.length && (data.themeWatchlists === undefined
+      ? <small>Showing sectors in Universe. Add a watchlist to use custom themes.</small>
+      : <button type="button" className="market-compact-button" onClick={() =>
+        void update(current => ({ ...current, themeWatchlists: undefined }))}>Use sectors in Universe</button>)}
     {linked.map(list => <div key={list.id} className="theme-tracker-setting-row">
       <span>{list.name}</span>
       <button type="button" className="market-compact-button" aria-label={`Remove theme ${list.name}`} onClick={() => {
@@ -73,6 +78,17 @@ export function ThemeTracker({ quotes, data, settings, selected, selectSymbol }:
     const custom = data.lists.filter(list => data.themeWatchlists?.includes(list.id)).map(list => ({
       id: 'watchlist:' + list.id, name: list.name, symbols: watchSymbolsFor(data, { kind: 'list', id: list.id }),
     }));
+    if (historyPilot && data.themeWatchlists === undefined) {
+      const sectors = new Map<string, string[]>();
+      for (const ticker of watchSymbolsFor(data, { kind: 'list', id: UNIVERSE_WATCHLIST_ID })) {
+        const name = data.companies?.[ticker]?.sector;
+        if (!name) continue;
+        const members = sectors.get(name) ?? [];
+        members.push(ticker);
+        sectors.set(name, members);
+      }
+      return rankThemes([...sectors].map(([name, symbols]) => ({ name, symbols, id: 'sector:' + name })), quotes, settings.period);
+    }
     return rankThemes(custom, quotes, settings.period);
   }, [data, quotes, settings.period]);
   const theme = rows.find(row => row.id === themeId);
@@ -103,6 +119,7 @@ export function ThemeTracker({ quotes, data, settings, selected, selectSymbol }:
         <span data-direction={direction(row.change)}>{formatChange(row.change)}</span>
       </button>)}
     </div>
-    <footer>{theme ? `${theme.members.length} stocks` : `${rows.length} results`}</footer>
+    <footer>{theme ? `${theme.members.length} stocks` : !rows.length ? 'Add themes in settings'
+      : historyPilot && data.themeWatchlists === undefined ? `${rows.length} sectors · Universe` : `${rows.length} results`}</footer>
   </section>;
 }

@@ -6,6 +6,7 @@ import { sma } from '../chart/calc/ma.ts';
 import { HISTORY_SEARCH, historySymbolFor, isCryptoSymbol } from '../chart/historyUniverse.ts';
 import type { DashboardPanel } from '../workspace.ts';
 import { bubbleSources, chartSourceSymbols, defaultBubbleSource } from './bubbleChart.ts';
+import type { IndexComposition } from './grotection.ts';
 import { defaultGrotection } from './grotection.ts';
 import { heatMapSymbols, heatMapView } from './heatMap.ts';
 import { UNIVERSE_WATCHLIST_ID, watchSymbolsFor } from './marketData.ts';
@@ -15,13 +16,23 @@ import type { PriceBar } from './marketHistory.ts';
 import { defaultPerformanceView } from './performanceChart.ts';
 import { defaultPositionSize, positionSizeInputs } from './positionSize.ts';
 
-export function panelPriceSymbols(data: MarketData, panels: readonly DashboardPanel[], today: string) {
+export function panelPriceSymbols(data: MarketData, panels: readonly DashboardPanel[], today: string, indices?: IndexComposition) {
   const sources = bubbleSources(data, true);
   const result = new Map<string, string[]>();
   const selected = data.symbol ?? null;
   for (const panel of panels) {
     let symbols: string[];
     switch (panel.kind) {
+      case 'chart': {
+        if (!data.comparisonSymbols?.length) continue;
+        const primary = panel.color && panel.color !== 'yellow' ? data.linkSymbols?.[panel.color] : selected;
+        symbols = primary ? [primary, ...data.comparisonSymbols] : [];
+        break;
+      }
+      case 'alerts':
+      case 'ai-terminal':
+        symbols = selected ? [selected] : [];
+        break;
       case 'naaim-exposure':
         symbols = ['SPY', 'QQQ'].filter(ticker => !Object.keys(data.priceHistory?.[ticker] ?? {}).length);
         break;
@@ -44,9 +55,12 @@ export function panelPriceSymbols(data: MarketData, panels: readonly DashboardPa
         symbols = index ? [...index.symbols, ...(index.benchmark ? [index.benchmark] : [])] : [];
         break;
       }
-      case 'grotection':
-        symbols = data.lists.find(item => item.id === (panel.grotection ?? defaultGrotection).source.id)?.symbols ?? [];
+      case 'grotection': {
+        const { source } = panel.grotection ?? defaultGrotection;
+        symbols = source.kind === 'index' ? indices?.[source.id]?.symbols ?? []
+          : watchSymbolsFor(data, { kind: 'list', id: source.id }, true);
         break;
+      }
       case 'reports':
         symbols = (panel.reportSources ?? []).flatMap(source => watchSymbolsFor(data, source, true));
         break;
@@ -59,7 +73,7 @@ export function panelPriceSymbols(data: MarketData, panels: readonly DashboardPa
         symbols = HISTORY_SEARCH.filter(item => !isCryptoSymbol(historySymbolFor(item.ticker))).map(item => item.ticker);
         break;
       case 'theme-tracker':
-        symbols = (data.themeWatchlists ?? []).flatMap(id => watchSymbolsFor(data, { kind: 'list', id }, true));
+        symbols = (data.themeWatchlists ?? [UNIVERSE_WATCHLIST_ID]).flatMap(id => watchSymbolsFor(data, { kind: 'list', id }, true));
         break;
       case 'watchlist': {
         if (data.watchDate && data.watchDate < today) continue;
@@ -77,14 +91,16 @@ export function panelPriceSymbols(data: MarketData, panels: readonly DashboardPa
   return result;
 }
 
-const DAILY_QUOTE_KEYS = ['PRICE', 'OPEN', 'HIGH', 'LOW', 'VOLUME', 'PREVIOUS_CLOSE', 'PCT_D', 'PCT_WTD', 'ATR', 'ADR', 'MA200'];
+const DAILY_QUOTE_KEYS = ['PRICE', 'OPEN', 'HIGH', 'LOW', 'VOLUME', 'PREVIOUS_CLOSE', 'PCT_D', 'PCT_WTD', 'ATR', 'ADR', 'MA200', 'RUN_RATE_50D'];
 
 function quoteFromDaily(bars: Bar[], crypto: boolean) {
   const last = bars.at(-1)!;
   const previous = bars.at(-2);
   const week = timeframeStart(last.time, '1W', crypto);
   const prevWeek = bars.findLast(bar => bar.time < week);
+  const volume50 = bars.length >= 51 ? bars.slice(-51, -1).reduce((sum, bar) => sum + bar.volume, 0) / 50 : 0;
   const values = {
+    RUN_RATE_50D: volume50 > 0 ? 100 * last.volume / volume50 : undefined,
     PRICE: last.close, OPEN: last.open, HIGH: last.high, LOW: last.low, VOLUME: last.volume,
     PREVIOUS_CLOSE: previous?.close,
     PCT_D: previous ? (last.close / previous.close - 1) * 100 : undefined,

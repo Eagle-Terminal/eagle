@@ -2,6 +2,8 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { validDepthBook } from '../../../src/dashboard/liquidityDepth.ts';
 import { WHALE_TIERS } from '../../../src/dashboard/whaleFlow.ts';
+import { networks } from '../../dexTradesRoute.mjs';
+import { readDepth, readTransfers } from './publicChain.mjs';
 
 export function normalizeChain(input, token, kind, tier, now) {
   const { network, source, pool } = input;
@@ -37,15 +39,35 @@ export function normalizeChain(input, token, kind, tier, now) {
     transfers: [...hours.values()].sort((a, b) => a.at.localeCompare(b.at)) };
 }
 
-export function createChainRoute(root = process.env.EAGLE_CHAIN_DIR, now = Date.now) {
+export function createChainRoute(root = process.env.EAGLE_CHAIN_DIR, now = Date.now, fetch = globalThis.fetch) {
+  const pending = new Map(), cache = new Map();
   return async (req, res) => {
     const reply = (code, body) => res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' }).end(JSON.stringify(body));
     if (req.method !== 'GET' || ['cross-site', 'same-site'].includes(req.headers['sec-fetch-site'])) return reply(403, {});
     const q = new URL(req.url, 'http://localhost').searchParams;
-    const kind = q.get('kind'), token = q.get('token'), tier = q.get('tier');
+    const kind = q.get('kind'), token = q.get('token'), tier = q.get('tier') ?? '100K';
     if (!['depth', 'transfers'].includes(kind) || !/^[A-Z0-9]{2,10}$/.test(token) ||
         (kind === 'transfers' && !WHALE_TIERS.some(t => t.id === tier))) return reply(400, {});
-    if (!root) return reply(503, { error: 'Chain feed not configured' });
+    if (!root) {
+      if (!networks.has(token) || (kind === 'transfers' && token === 'SOL')) return reply(503, { error: 'No public feed for this network' });
+      const key = [token, kind, kind === 'transfers' ? tier : ''].join(':');
+      const saved = cache.get(key);
+      if (saved && saved.until > now()) return reply(200, saved.body);
+      if (!pending.has(key)) {
+        const request = kind === 'depth' ? readDepth(fetch, token, now) : readTransfers(fetch, token, tier);
+        pending.set(key, request.then(input => {
+          const body = normalizeChain(input, token, kind, tier, now());
+          if (kind === 'transfers') body.sample = true;
+          cache.set(key, { body, until: now() + (kind === 'depth' ? 60_000 : 180_000) });
+          return body;
+        }).finally(() => pending.delete(key)));
+      }
+      try { return reply(200, await pending.get(key)); }
+      catch {
+        return saved && now() - saved.until < 300_000 ? reply(200, { ...saved.body, stale: true })
+          : reply(502, { error: 'Chain feed unavailable' });
+      }
+    }
     try {
       const file = await readFile(join(root, token + '.' + kind + '.json'));
       if (file.length > 8_000_000) return reply(413, {});

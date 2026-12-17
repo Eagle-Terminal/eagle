@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { BubbleChartPicker } from './BubbleChartPicker.tsx';
 import { historyPilot } from '../chart/historyPilot.ts';
-import { bubbleSourceGroups, bubbleSources, chartSourceSymbols } from './bubbleChart.ts';
+import { bubbleSourceGroups, bubbleSources, chartMetrics, chartSourceSymbols } from './bubbleChart.ts';
 import { ChartTemplates } from './ChartTemplates.tsx';
 import type { MarketData } from './marketData.ts';
 import { defaultPerformanceView, isPerformanceField, PERFORMANCE_FIELDS, performanceValue, rankPerformance } from './performanceChart.ts';
@@ -18,7 +18,7 @@ const signedDollars = new Intl.NumberFormat('en-US', { style: 'currency', curren
 function label(field: PerformanceField, value?: number) {
   if (value === undefined) return '—';
   if (field.startsWith('PCT_')) return rate.format(value) + '%';
-  if (field === 'DIVIDEND_YIELD') return number.format(value) + '%';
+  if (field === 'DIVIDEND_YIELD' || field === 'RUN_RATE_50D') return number.format(value) + '%';
   if (field.startsWith('CHANGE_')) return signedDollars.format(value);
   return field === 'PRICE' ? dollars.format(value) : number.format(value);
 }
@@ -28,8 +28,8 @@ function usePerformanceView(data: MarketData, settings?: PerformanceSettings) {
   const defaultView = useMemo(() => defaultPerformanceView(sources), [sources]);
   const source = sources.find(item => item.key === settings?.view.source) ?? sources.find(item => item.key === defaultView.source);
   const view = { ...(settings?.view ?? defaultView), source: source?.key ?? defaultView.source };
-  const metrics = data.watchMetrics;
   const symbols = useMemo(() => chartSourceSymbols(data, source), [source, data]);
+  const metrics = useMemo(() => chartMetrics(data, symbols), [data, symbols]);
   return { sources, defaultView, view, metrics, symbols };
 }
 

@@ -48,7 +48,7 @@ export function cvdReading(points: CvdPoint[]): CvdReading | undefined {
   if (!last) return undefined;
   const peak = points.reduce((found, point) => point.cvd > found.cvd ? point : found, points[0]);
   const trough = points.reduce((found, point) => point.cvd < found.cvd ? point : found, points[0]);
-  const first = points.find(point => point.price !== undefined);
+  const first = points.length > 1 ? points[0] : undefined;
   const priceChange = first?.price !== undefined && last.price !== undefined
     ? (last.price / first.price - 1) * 100 : undefined;
   const divergence: CvdDivergence = priceChange === undefined ? 'aligned'

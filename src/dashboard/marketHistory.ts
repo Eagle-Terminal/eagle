@@ -77,13 +77,22 @@ export function priceBarDate(bar: PriceBar) {
   return bar.session ?? new Date(timestamp).toISOString().slice(0, 10);
 }
 
+// Reuse immutable series when settings or membership changes. Stage calculations cache by array identity.
+const dailyBySeries = new WeakMap<PriceBar[], BreadthHistory[string]>();
+
 export function dailyMarketBars(series: MarketHistory['priceBars']): BreadthHistory {
   return Object.fromEntries(Object.entries(series ?? {}).flatMap(([symbol, history]) => {
-    const daily = history.daily?.flatMap(bar => {
+    if (!history.daily?.length) return [];
+    const cached = dailyBySeries.get(history.daily);
+    if (cached) return [[symbol, cached]];
+    const daily = history.daily.flatMap(bar => {
       if (bar.high === undefined || bar.low === undefined || bar.volume === undefined) return [];
       const date = priceBarDate(bar);
       return [{ date, open: bar.open, high: bar.high, low: bar.low, close: bar.close, volume: bar.volume, onVolume: bar.onVolume }];
     });
-    return daily?.length ? [[symbol, daily.sort((a, b) => a.date.localeCompare(b.date))]] : [];
+    if (!daily.length) return [];
+    daily.sort((a, b) => a.date.localeCompare(b.date));
+    dailyBySeries.set(history.daily, daily);
+    return [[symbol, daily]];
   }));
 }

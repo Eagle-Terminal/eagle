@@ -1,7 +1,7 @@
 {
   "functions": {
     "api/*.js": {
-      "includeFiles": "{src/chart/{historyUniverse,historyCatalog,intraday}.ts,src/dashboard/{marketSessions,calendarDates,liquidityDepth,whaleFlow,dexFlow,naaimExposure}.ts,server/researchSnapshots.json}"
+      "includeFiles": "{src/chart/{historyUniverse,historyCatalog,indexAssets,intraday}.ts,src/dashboard/{marketSessions,calendarDates,liquidityDepth,whaleFlow,dexFlow,naaimExposure}.ts,server/researchSnapshots.json}"
     }
   }
 }

@@ -80,6 +80,25 @@ export function earningsGrade(event: EarningsEvent) {
 
 export const earningsTiming = { BMO: 'Before Open', AMC: 'After Close', TBD: 'Time Unconfirmed' } as const;
 
+// Match by reporting day and symbol. An estimate must never replace a reported figure.
+export function mergeEarnings(primary: readonly EarningsEvent[], schedule: readonly EarningsEvent[]) {
+  const key = (event: EarningsEvent) => event.date + '|' + event.symbol;
+  const events = new Map(schedule.map(event => [key(event), event]));
+  for (const event of primary) {
+    const extra = events.get(key(event));
+    events.set(key(event), !extra ? event : {
+      ...event,
+      company: event.company === event.symbol ? extra.company : event.company,
+      timing: event.timing === 'TBD' ? extra.timing : event.timing,
+      marketCap: event.marketCap ?? extra.marketCap,
+      estimate: event.estimate?.eps === undefined && extra.estimate?.eps !== undefined
+        ? { ...event.estimate, eps: extra.estimate.eps } : event.estimate,
+      priorYear: event.priorYear ?? extra.priorYear,
+    });
+  }
+  return [...events.values()];
+}
+
 export function earningsWeek(events: readonly EarningsEvent[], monday: string, ranges: Ranges) {
   const end = shiftEarningsDate(monday, 6);
   const filters = Object.entries(ranges) as [EarningsRange, Bounds][];

@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { easternCalendarDate } from './calendarDates.ts';
-import { journalPrices, validJournalSymbol } from './journalLibrary.ts';
+import { useJournalPrices } from './useJournalPrices.ts';
+import { validJournalSymbol } from './journalLibrary.ts';
 import type { JournalSnapshot } from './journalLibrary.ts';
 import type { MarketHistory } from './marketHistory.ts';
 import { JournalChart } from './JournalChart.tsx';
@@ -12,7 +13,7 @@ export function SnapshotPicker({ history, initial, onSave, onCancel }: {
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState(false);
   const symbol = ticker.trim().toUpperCase();
-  const prices = useMemo(() => journalPrices(history, symbol).slice(-120), [history, symbol]);
+  const prices = useJournalPrices(history, symbol).slice(-120);
   return <form className="journal-form journal-snapshot-picker" onSubmit={async event => {
     event.preventDefault();
     if (saving || !validJournalSymbol(symbol) || !prices.length) return;

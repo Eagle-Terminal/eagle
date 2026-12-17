@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  WORLD_BAND, WORLD_RANGES, defaultWorldMap, marketCountryOf, worldSpread, worldTone,
+  WORLD_BAND, WORLD_MARKETS, WORLD_RANGES, countryQuotes, defaultWorldMap, marketCountryOf, validWorldFeed, worldSpread, worldTone,
 } from './worldMarkets.ts';
+import { historyPilot } from '../chart/historyPilot.ts';
+import { usePanelFeed } from './usePanelFeed.ts';
 import type { CountryQuote, WorldMapSettings, WorldRange } from './worldMarkets.ts';
 import { WORLD_SHAPES } from './worldShapes.ts';
 import { flatFrame, globeFrame, project, shapeRing } from './worldProjection.ts';
@@ -336,7 +338,9 @@ export function WorldMapBoard({ settings = defaultWorldMap, onSettings, quotes }
   const [hover, setHover] = useState<{ id: number; x: number; y: number }>();
   const [pinned, setPinned] = useState<number>();
 
-  const reading = quotes ?? emptyQuotes;
+  const feed = usePanelFeed(historyPilot && !quotes ? '/api/market-reference?feed=world' : undefined, validWorldFeed);
+  const reading = useMemo(() => quotes ?? (feed.data ? countryQuotes(feed.data, settings.range) : emptyQuotes),
+    [feed.data, settings.range, quotes]);
   const byId = useMemo(() => new Map(reading.map(quote => [quote.id, quote])), [reading]);
   const spread = useMemo(() => worldSpread(reading), [reading]);
   const ranked = useMemo(() => [...reading].sort((a, b) => b.change - a.change), [reading]);
@@ -601,7 +605,7 @@ export function WorldMapBoard({ settings = defaultWorldMap, onSettings, quotes }
         <strong>{country.name}<em data-tone={toneName(quote.change)}>{signed(quote.change)}</em></strong>
         <dl>
           {quote.indexes.map(item => <div key={item.symbol}>
-            <dt>{item.name}</dt>
+            <dt>{item.name}{item.time && <small> · {new Date(item.time * 1000).toISOString().slice(5, 10)}</small>}</dt>
             <dd data-tone={toneName(item.change)}>{signed(item.change)}</dd>
           </div>)}
         </dl>
@@ -631,7 +635,11 @@ export function WorldMapBoard({ settings = defaultWorldMap, onSettings, quotes }
     </div>}
     <div className="world-map-foot">
       <span className="world-map-spread">
-        {reading.length ? <><b data-tone="up">{spread.up}</b> up · <b data-tone="down">{spread.down}</b> down</> : 'World market quotes unavailable'}
+        {reading.length ? <><b data-tone="up">{spread.up}</b> up · <b data-tone="down">{spread.down}</b> down
+          {!quotes && <span title="TradingView · markets with a reference index · quotes may be delayed"> · {reading.length}/{WORLD_MARKETS.length}</span>}
+        </> : feed.status === 'loading' ? 'Loading world markets…' : 'World market quotes unavailable'}
+        {feed.status === 'failed' && <button className="market-compact-button" type="button" onClick={feed.retry}>
+          {reading.length ? 'Stale · Retry' : 'Retry'}</button>}
       </span>
       <span className="world-map-scale" aria-hidden="true">
         <i>−{band}%</i>

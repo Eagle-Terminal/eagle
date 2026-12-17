@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { DexBucket } from './dexFlow.ts';
-import { median, rvolProfile, rvolReading, rvolSeries, rvolState, rvolStateName } from './dexRelativeVolume.ts';
+import { median, rvolFromPoolVolume, rvolProfile, rvolReading, rvolSeries, rvolState, rvolStateName } from './dexRelativeVolume.ts';
 
 const agora = new Date('2026-12-10T18:00:00Z');
 const hora = (horas: number, buy: number, sell: number): DexBucket => ({
@@ -12,6 +12,18 @@ const serie = (volumes: number[]) =>
   volumes.map((volume, step) => hora(volumes.length - 1 - step, volume / 2, volume / 2));
 
 describe('volume relativo de DEX', () => {
+  it('a mediana histórica não usa barras futuras nem a própria barra', () => {
+    const rows = Array.from({ length: 61 * 24 }, (_, i) => ({
+      at: new Date(Date.UTC(2026, 8, 1, i)).toISOString(), volume: i < 31 * 24 ? 10 : 30,
+    }));
+    const result = rvolFromPoolVolume(rows, '30D');
+    assert.equal(result.length, 30);
+    assert.equal(result[0].ratio, 3);
+    assert.equal(result[29].ratio, 1);
+    assert.equal(rvolFromPoolVolume(rows, '7D').length, 42);
+    assert.equal(rvolFromPoolVolume(rows, '24H').length, 24);
+  });
+
   it('a mediana aguenta o estouro que a média não aguenta', () => {
     assert.equal(median([10, 12, 11, 9, 400]), 11);
     assert.equal(median([10, 20]), 15);

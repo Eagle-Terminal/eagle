@@ -136,9 +136,10 @@ function Depth({ curve, edge, price, point, onPoint }: {
   </div>;
 }
 
-export function LiquidityDepth({ settings = defaultDepth, book }: {
+export function LiquidityDepth({ settings = defaultDepth, book, pool }: {
   settings?: DepthSettings;
   book?: DepthBook;
+  pool?: string;
 }) {
   const [point, setPoint] = useState<{ side: 'bid' | 'ask'; index: number }>();
   const range = depthRangeOf(settings.range);
@@ -164,7 +165,7 @@ export function LiquidityDepth({ settings = defaultDepth, book }: {
     <div className="own-index-legend">
       <span data-series="bid">Bids <b>{money.format(totals.bid)}</b></span>
       <span data-series="ask">Asks <b>{money.format(totals.ask)}</b></span>
-      <small>{tokenName(settings.token)} · all pools · mid {quote.format(sheet.price)}</small>
+      <small>{tokenName(settings.token)} · {pool ?? 'saved book'} · mid {quote.format(sheet.price)}</small>
     </div>
     <Depth curve={curve} edge={range.bps} price={sheet.price} point={point} onPoint={setPoint} />
     <dl className="own-index-summary">

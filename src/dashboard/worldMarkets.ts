@@ -29,9 +29,9 @@ export const WORLD_MARKETS: MarketCountry[] = [
     index('IBOV', 'Ibovespa'), index('IBXX', 'IBrX 100'), index('SMLL', 'Small Cap')] },
   { id: 484, code: 'MX', name: 'Mexico', region: 'Americas', indexes: [index('IPC', 'S&P/BMV IPC')] },
   { id: 32, code: 'AR', name: 'Argentina', region: 'Americas', indexes: [index('MERV', 'S&P Merval')] },
-  { id: 152, code: 'CL', name: 'Chile', region: 'Americas', indexes: [index('IPSA', 'S&P IPSA')] },
+  { id: 152, code: 'CL', name: 'Chile', region: 'Americas', indexes: [index('IPSA', 'MSCI IPSA')] },
   { id: 170, code: 'CO', name: 'Colombia', region: 'Americas', indexes: [index('COLCAP', 'MSCI COLCAP')] },
-  { id: 604, code: 'PE', name: 'Peru', region: 'Americas', indexes: [index('SPBLPGPT', 'S&P/BVL Peru General')] },
+  { id: 604, code: 'PE', name: 'Peru', region: 'Americas', indexes: [index('SPBLPGPT', 'MSCI NUAM Peru General')] },
   { id: 826, code: 'GB', name: 'United Kingdom', region: 'Europe', indexes: [
     index('UKX', 'FTSE 100'), index('MCX', 'FTSE 250')] },
   { id: 276, code: 'DE', name: 'Germany', region: 'Europe', indexes: [
@@ -76,7 +76,7 @@ export const WORLD_MARKETS: MarketCountry[] = [
   { id: 376, code: 'IL', name: 'Israel', region: 'Middle East & Africa', indexes: [index('TA35', 'TA-35')] },
   { id: 682, code: 'SA', name: 'Saudi Arabia', region: 'Middle East & Africa', indexes: [index('TASI', 'Tadawul All Share')] },
   { id: 784, code: 'AE', name: 'United Arab Emirates', region: 'Middle East & Africa', indexes: [
-    index('ADXGI', 'ADX General'), index('DFMGI', 'DFM General')] },
+    index('ADXGI', 'FTSE ADX General'), index('DFMGI', 'DFM General')] },
   { id: 634, code: 'QA', name: 'Qatar', region: 'Middle East & Africa', indexes: [index('QSI', 'QE Index')] },
   { id: 414, code: 'KW', name: 'Kuwait', region: 'Middle East & Africa', indexes: [index('BKP', 'Boursa Kuwait All Share')] },
   { id: 710, code: 'ZA', name: 'South Africa', region: 'Middle East & Africa', indexes: [
@@ -92,12 +92,39 @@ export const WORLD_MARKETS: MarketCountry[] = [
 export const marketCountryOf = (id: number) => WORLD_MARKETS.find(country => country.id === id);
 
 /** A variação de um índice na janela escolhida, em por cento. */
-export type IndexQuote = MarketIndex & { change: number };
+export type IndexQuote = MarketIndex & { change: number; time?: number };
 /** O país na janela escolhida: a cor sai do índice de referência, o primeiro da lista. */
 export type CountryQuote = { id: number; change: number; indexes: IndexQuote[] };
 
 export const WORLD_RANGES = ['1D', '1W', '1M', 'YTD'] as const;
 export type WorldRange = typeof WORLD_RANGES[number];
+
+type WorldFeed = {
+  feed: 'world'; at: number;
+  data: Record<string, { time: number } & Partial<Record<WorldRange, number>>>;
+};
+export function validWorldFeed(value: unknown): value is WorldFeed {
+  const feed = value as WorldFeed;
+  return !!feed && feed.feed === 'world' && Number.isFinite(feed.at) && !!feed.data
+    && WORLD_MARKETS.some(({ indexes }) => {
+      const row = feed.data[indexes[0].symbol];
+      return Number.isFinite(row?.time) && WORLD_RANGES.some(range => Number.isFinite(row[range]));
+    });
+}
+
+export function countryQuotes(feed: WorldFeed, range: WorldRange): CountryQuote[] {
+  return WORLD_MARKETS.flatMap(country => {
+    const indexes = country.indexes.flatMap(item => {
+      const row = feed.data[item.symbol];
+      const change = row?.[range];
+      return Number.isFinite(change) && Number.isSafeInteger(row?.time) && row.time > 0 && row.time * 1000 <= feed.at + 60_000
+        ? [{ ...item, change: change!, time: row.time }] : [];
+    });
+    // Do not change the country's reference when only a secondary index has a reading.
+    return indexes[0]?.symbol === country.indexes[0].symbol
+      ? [{ id: country.id, change: indexes[0].change, indexes }] : [];
+  });
+}
 
 /**
  * Até onde a cor satura em cada janela. Um dia de 2% já é um dia pesado; um ano de 2%

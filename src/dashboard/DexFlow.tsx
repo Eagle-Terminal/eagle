@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { DEX_TOKENS, DEX_WINDOWS, defaultDexFlow, dexTotals, dexWindowBuckets, dexWindowOf } from './dexFlow.ts';
+import { DEX_TOKENS, DEX_WINDOWS, defaultDexFlow, dexPeriodLabel, dexTotals, dexWindowBuckets, dexWindowOf } from './dexFlow.ts';
 import type { DexBucket, DexFlowSettings } from './dexFlow.ts';
 
 const PLOT_WIDTH = 1000;
@@ -125,8 +125,9 @@ export function DexFlow({ settings = defaultDexFlow, flow }: {
   flow?: DexBucket[];
 }) {
   const [point, setPoint] = useState<number>();
-  const now = useMemo(() => new Date(), []);
+  const now = useMemo(() => new Date(), [flow]);
   const range = dexWindowOf(settings.window);
+  const period = dexPeriodLabel(flow, range, now);
   const buckets = useMemo(() => {
     const source = flow ?? [];
     return dexWindowBuckets(source, settings.window, now);
@@ -145,7 +146,7 @@ export function DexFlow({ settings = defaultDexFlow, flow }: {
       <div className="own-index-reading">
         <span className="own-index-tag">{settings.token}</span>
         <strong data-tone={tone(net)}>{signedMoney(net)}</strong>
-        <small>{cursor ? 'net this bar' : `net ${range.name}`}</small>
+        <small>{cursor ? 'net this bar' : `net ${period}`}</small>
       </div>
       <div className="own-index-controls">
         <span>{Math.round(share)}% bought</span>
@@ -158,13 +159,13 @@ export function DexFlow({ settings = defaultDexFlow, flow }: {
       <span data-series="buy">Bought <b>{money.format(totals.buy)}</b></span>
       <span data-series="sell">Sold <b>{money.format(totals.sell)}</b></span>
       <span data-series="net">Net</span>
-      <small>{tokenName(settings.token)} · {range.bucket === 24 ? 'daily' : `${range.bucket}h`} bars · all DEXes</small>
+      <small>{tokenName(settings.token)} · {range.bucket === 24 ? 'daily' : `${range.bucket}h`} bars</small>
     </div>
     <Flow buckets={buckets} days={range.hours > 24} hours={range.bucket < 24} point={point} onPoint={setPoint} />
     <dl className="own-index-summary">
       <div><dt>Bought</dt><dd data-tone="up">{money.format(totals.buy)}</dd></div>
       <div><dt>Sold</dt><dd data-tone="down">{money.format(totals.sell)}</dd></div>
-      <div><dt>Net {range.name}</dt><dd data-tone={tone(totals.net)}>{signedMoney(totals.net)}</dd></div>
+      <div><dt>Net {period}</dt><dd data-tone={tone(totals.net)}>{signedMoney(totals.net)}</dd></div>
       {heaviest && <div>
         <dt title="The bar with the biggest net flow in the window">Heaviest</dt>
         <dd data-tone={tone(heaviest.buy - heaviest.sell)}>

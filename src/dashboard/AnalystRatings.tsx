@@ -20,11 +20,13 @@ const filters = Object.keys(analystActions) as AnalystAction[];
 const columns = Object.keys(analystColumns) as AnalystColumn[];
 const formatTarget = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 
-function ratingDate(settings: AnalystRatingsSettings) {
+function ratingDate(settings: AnalystRatingsSettings, data: MarketData) {
   const today = easternCalendarDate();
   let session = today;
   while (!isWeekday(session)) session = shiftCalendarDays(session, -1);
-  const date = settings.date && settings.date <= today ? settings.date : session;
+  const latest = data.analystRatingDays?.filter(day => day.date <= session && day.rows.length)
+    .map(day => day.date).sort().at(-1);
+  const date = settings.date && settings.date <= today ? settings.date : latest ?? session;
   return { date, today, session };
 }
 
@@ -38,7 +40,7 @@ function RatingTransition({ before, after }: { before?: string; after: string })
 }
 
 export function AnalystRatingsToolbar({ data, settings, onSettings }: RatingsProps) {
-  const { date, today, session } = ratingDate(settings);
+  const { date, today, session } = ratingDate(settings, data);
   const [filterAnchor, setFilterAnchor] = useState<HTMLButtonElement>();
   const filterLabel = settings.action === 'All' ? 'All' : analystActions[settings.action];
   const firstDate = data.analystRatingDays?.reduce((first, day) => day.date < first ? day.date : first, date) ??
@@ -68,7 +70,7 @@ export function AnalystRatings({ data, settings, onSettings, selected, selectSym
   update: UpdateMarket;
   apply: ApplyAction;
 }) {
-  const { date, session } = ratingDate(settings);
+  const { date, session } = ratingDate(settings, data);
   const { analystRatingDays } = data;
   const [menu, setMenu] = useState<AssetMenuRequest>();
   const day = useMemo(() => analystRatingDays?.find(day => day.date === date),

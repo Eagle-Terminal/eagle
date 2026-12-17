@@ -28,7 +28,7 @@ async function get(path: string, params: Record<string, string>) {
   }
 }
 
-function metricProfile(symbol: string, asOf?: string) {
+export function metricProfile(symbol: string, asOf?: string) {
   const key = symbol + '|' + (asOf ?? 'latest');
   const cached = profiles.get(key);
   if (cached && cached.until > Date.now()) return cached.pending;

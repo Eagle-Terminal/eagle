@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { DEX_TOKENS, DEX_WINDOWS, dexWindowBuckets, dexWindowOf } from './dexFlow.ts';
-import { WHALE_TIERS, defaultWhale, whaleTierOf, whaleTotals, whaleWindowBuckets } from './whaleFlow.ts';
+import { DEX_TOKENS, DEX_WINDOWS, dexPeriodLabel, dexWindowBuckets, dexWindowOf } from './dexFlow.ts';
+import { WHALE_TIERS, alignWhales, defaultWhale, whaleTierOf, whaleTotals, whaleWindowBuckets } from './whaleFlow.ts';
 import type { WhaleBucket, WhaleSettings } from './whaleFlow.ts';
 
 const PLOT_WIDTH = 1000;
@@ -140,13 +140,14 @@ export function WhaleFlow({ settings = defaultWhale, flow, allFlow }: {
   allFlow?: import('./dexFlow.ts').DexBucket[];
 }) {
   const [point, setPoint] = useState<number>();
-  const now = useMemo(() => new Date(), []);
+  const now = useMemo(() => new Date(), [flow, allFlow]);
   const range = dexWindowOf(settings.window);
+  const period = dexPeriodLabel(allFlow ?? flow, range, now);
   const tier = whaleTierOf(settings.tier);
   const whale = useMemo(() => {
-    const source = flow ?? [];
+    const source = flow ? alignWhales(flow, allFlow ?? []) : [];
     return whaleWindowBuckets(source, settings.window, now);
-  }, [flow, settings.token, settings.tier, settings.window, now]);
+  }, [flow, allFlow, settings.token, settings.tier, settings.window, now]);
   const all = useMemo(() =>
     dexWindowBuckets(allFlow ?? [], settings.window, now),
     [allFlow, settings.window, now]);
@@ -160,7 +161,7 @@ export function WhaleFlow({ settings = defaultWhale, flow, allFlow }: {
       <div className="own-index-reading">
         <span className="own-index-tag">{settings.token} {tier.name}</span>
         <strong data-tone={tone(net)}>{signedMoney(net)}</strong>
-        <small>{cursor ? 'net this bar' : `net ${range.name}`}</small>
+        <small>{cursor ? 'net this bar' : `net ${period}`}</small>
       </div>
       <div className="own-index-controls">
         <span>{totals.share.toFixed(0)}% of volume</span>
@@ -175,7 +176,7 @@ export function WhaleFlow({ settings = defaultWhale, flow, allFlow }: {
       <span data-series="crowd">Everyone</span>
       <small>
         {tokenName(settings.token)} · {count.format(totals.trades)} prints ·
-        {' '}{money.format(totals.print)} each on average
+        {totals.trades ? ` ${money.format(totals.print)} each on average` : ' no trades above threshold'}
       </small>
     </div>
     <Flow whale={whale} all={all} days={range.hours > 24} hours={range.bucket < 24}
@@ -183,8 +184,8 @@ export function WhaleFlow({ settings = defaultWhale, flow, allFlow }: {
     <dl className="own-index-summary">
       <div><dt>Bought</dt><dd data-tone="up">{money.format(totals.buy)}</dd></div>
       <div><dt>Sold</dt><dd data-tone="down">{money.format(totals.sell)}</dd></div>
-      <div><dt>Net {range.name}</dt><dd data-tone={tone(totals.net)}>{signedMoney(totals.net)}</dd></div>
-      {totals.heaviest && <div>
+      <div><dt>Net {period}</dt><dd data-tone={tone(totals.net)}>{signedMoney(totals.net)}</dd></div>
+      {totals.heaviest && totals.trades > 0 && <div>
         <dt title="The bar where the large money moved the most">Heaviest</dt>
         <dd data-tone={tone(totals.heaviest.buy - totals.heaviest.sell)}>
           {(range.bucket < 24 ? hourFull : dayAxis).format(new Date(totals.heaviest.at))}{' '}

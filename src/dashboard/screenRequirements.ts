@@ -1,3 +1,7 @@
+import { bubbleSources, defaultBubbleSource } from './bubbleChart.ts';
+import { heatMapView } from './heatMap.ts';
+import { defaultPerformanceView } from './performanceChart.ts';
+import { defaultGrotection } from './grotection.ts';
 import { metricIdFromFormula } from '../metrics/formulaKey.ts';
 import type { MarketData, WatchSource } from './marketData.ts';
 import { UNIVERSE_WATCHLIST_ID, watchSourceItem, watchSourceKey, watchSymbolsFor } from './marketData.ts';
@@ -39,8 +43,25 @@ export function screenRequirements(data: MarketData, panels: readonly DashboardP
     const source = data.screener ?? (list && { kind: 'list' as const, id: list.id });
     if (source) sources.push({ source, columns: true });
   }
-  for (const panel of panels) if (panel.kind === 'reports')
-    for (const source of panel.reportSources ?? []) sources.push({ source, columns: false });
+  const charts = bubbleSources(data, true);
+  for (const panel of panels) {
+    if (panel.kind === 'reports') {
+      for (const source of panel.reportSources ?? []) sources.push({ source, columns: false });
+    } else if (panel.kind === 'theme-tracker') {
+      for (const id of data.themeWatchlists ?? [UNIVERSE_WATCHLIST_ID]) sources.push({ source: { id, kind: 'list' }, columns: false });
+    } else if (panel.kind === 'grotection') {
+      const source = (panel.grotection ?? defaultGrotection).source;
+      if (source.kind === 'list') sources.push({ source: { id: source.id, kind: 'list' }, columns: false });
+    } else if (panel.kind === 'heat-map') {
+      const source = heatMapView(data, panel.heatMap, true).source;
+      if (source && source.kind !== 'overview') sources.push({ source, columns: false });
+    } else if (panel.kind === 'bubble-chart' || panel.kind === 'performance-chart') {
+      const key = panel.kind === 'bubble-chart' ? panel.bubbleChart?.source :
+        panel.performanceChart?.view.source ?? defaultPerformanceView(charts).source;
+      const source = charts.find(item => item.key === key) ?? defaultBubbleSource(charts);
+      if (source) sources.push({ source, columns: false });
+    }
+  }
   for (const { source, columns } of sources) {
     const ids = screenMetricIds(data, source);
     if (columns) {

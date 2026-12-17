@@ -1,11 +1,13 @@
 import { useId, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ActionMenu } from '../ActionMenu.tsx';
+import { historyPilot } from '../chart/historyPilot.ts';
+import { usePanelFeed } from './usePanelFeed.ts';
 import { openWatchFolderPath } from './marketData.ts';
 import type { UpdateMarket } from './marketData.ts';
 import {
   earningsDayStats, earningsDisplays, earningsGrade, earningsMetrics, earningsMonday,
-  earningsRanges, earningsTiming, earningsWatchlistGroups, earningsWeek, shiftEarningsDate,
+  earningsRanges, earningsTiming, earningsWatchlistGroups, earningsWeek, shiftEarningsDate, mergeEarnings, validEarningsEvents,
 } from './earningsCalendar.ts';
 import type { EarningsDisplay, EarningsEvent, EarningsRange, EarningsSettings } from './earningsCalendar.ts';
 
@@ -216,6 +218,12 @@ function EarningsWatchlistMenu({ week, weekName, update }: { week: Day[]; weekNa
   </>;
 }
 
+type Schedule = { source: 'Nasdaq'; data: EarningsEvent[]; missing: string[] };
+function validSchedule(value: unknown): value is Schedule {
+  const schedule = value as Schedule;
+  return schedule?.source === 'Nasdaq' && validEarningsEvents(schedule.data) && Array.isArray(schedule.missing);
+}
+
 export function EarningsCalendar({ events, today, settings, onSettings, selected, selectSymbol, update }: {
   events: readonly EarningsEvent[]; today: string;
   settings: EarningsSettings; onSettings: (settings: EarningsSettings) => void;
@@ -224,7 +232,9 @@ export function EarningsCalendar({ events, today, settings, onSettings, selected
   const [sort, setSort] = useState<Sort>({ key: 'symbol', descending: false });
   const currentWeek = earningsMonday(today);
   const monday = settings.week ?? currentWeek;
-  const week = useMemo(() => earningsWeek(events, monday, settings.ranges), [events, monday, settings.ranges]);
+  const schedule = usePanelFeed(historyPilot ? '/api/research?feed=nasdaq&week=' + monday : undefined, validSchedule, 3_600_000);
+  const week = useMemo(() => earningsWeek(schedule.data ? mergeEarnings(events, schedule.data.data) : events,
+    monday, settings.ranges), [events, schedule.data, monday, settings.ranges]);
   const weekLabel = dateLabel.format(asDate(monday)) + ' – ' + dateLabel.format(asDate(week[6].date));
   const show: Display = key => !settings.hidden.includes(key);
   const step = (days: number) => {
@@ -247,11 +257,17 @@ export function EarningsCalendar({ events, today, settings, onSettings, selected
       <EarningsWatchlistMenu key={monday} week={week} weekName={'Earnings · ' + weekLabel + ', ' + monday.slice(0, 4)} update={update} />
     </div>
     <div className="earnings-scroll" key={monday + settings.view}>
+      {schedule.data && <small className="panel-price-source">Nasdaq · schedule and EPS estimates
+        {schedule.status !== 'ready' && ' · Last received'}
+        {!!schedule.data.missing.length && ' · Partial coverage'}</small>}
       <div className={settings.view === 'calendar' ? 'earnings-week-grid' : 'earnings-table-view'}>
         {week.map(day => <section key={day.date} className="earnings-day" aria-label={day.date}>
           <EarningsDayHeader day={day} today={today} show={show} />
           <div className="earnings-day-content">
-            {!day.events.length ? <p className="earnings-empty">No earnings scheduled</p>
+            {!day.events.length ? <p className="earnings-empty">{
+              schedule.status === 'loading' ? 'Loading schedule…' :
+              schedule.status === 'failed' || schedule.data?.missing.includes(day.date) ? 'Schedule unavailable' :
+              Object.keys(settings.ranges).length ? 'No matching earnings' : 'No earnings scheduled'}</p>
               : settings.view === 'calendar' ? <EarningsDayCards day={day} show={show} selected={selected} selectSymbol={selectSymbol} />
               : <EarningsDayTable day={day} show={show} selected={selected} selectSymbol={selectSymbol} sort={sort} onSort={setSort} />}
           </div>

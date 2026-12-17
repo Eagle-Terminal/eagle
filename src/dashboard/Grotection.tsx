@@ -5,7 +5,7 @@ import {
   MOVING_AVERAGE_TYPES, defaultGrotection, defaultTest, grotectionBreadth, grotectionReading, testLabel,
 } from './grotection.ts';
 import type {
-  GrotectionPrices, GrotectionReading, GrotectionRow, GrotectionSettings, GrotectionTest, GrotectionTestKind,
+  IndexComposition, GrotectionPrices, GrotectionReading, GrotectionRow, GrotectionSettings, GrotectionTest, GrotectionTestKind,
 } from './grotection.ts';
 const GROTECTION_INDEXES = [
   { id: 'SPY', name: 'S&P 500' }, { id: 'QQQ', name: 'Nasdaq 100' },
@@ -13,23 +13,27 @@ const GROTECTION_INDEXES = [
 ] as const;
 
 const changeDate = new Intl.DateTimeFormat('en-US', { month: '2-digit', day: '2-digit', year: '2-digit', timeZone: 'UTC' });
-/** Papéis com menos história que isso não dão média de 200 nem leitura honesta. */
-const ENOUGH_BARS = 220;
 
 export type GrotectionList = { id: string; name: string; symbols: string[] };
-type Universe = { name: string; symbols: string[]; prices: GrotectionPrices; leaders?: string[] };
+type Universe = { name: string; symbols: string[]; prices: GrotectionPrices; leaders?: string[]; total: number; latest: string };
 
 /** De onde saem os papéis e os preços da caixa. */
-function grotectionUniverse(settings: GrotectionSettings, lists: GrotectionList[], prices?: GrotectionPrices): Universe | undefined {
-  if (settings.source.kind === 'index') return undefined;
-  const list = lists.find(item => item.id === settings.source.id);
-  if (!list?.symbols.length) return undefined;
-
-  const real = Object.fromEntries(list.symbols
-    .map(symbol => [symbol, prices?.[symbol] ?? {}] as const)
-    .filter(([, closes]) => Object.keys(closes).length >= ENOUGH_BARS));
-  const symbols = Object.keys(real);
-  return symbols.length >= 5 ? { name: list.name, symbols, prices: real } : undefined;
+export function grotectionUniverse(settings: GrotectionSettings, lists: GrotectionList[], prices?: GrotectionPrices,
+  indices?: IndexComposition): Universe | undefined {
+  const { kind, id } = settings.source;
+  const index = kind === 'index' ? indices?.[id] : undefined;
+  const list = kind === 'list' ? lists.find(item => item.id === id) : undefined;
+  const name = list?.name ?? GROTECTION_INDEXES.find(item => item.id === id)?.name;
+  const members = index?.symbols ?? list?.symbols;
+  if (!name || !members?.length || !prices) return undefined;
+  const latest = members.reduce((date, symbol) => Object.keys(prices[symbol] ?? {})
+    .reduce((latest, day) => day > latest ? day : latest, date), '');
+  const symbols = members.filter(ticker => prices[ticker]?.[latest] > 0);
+  if (symbols.length < 5) return undefined;
+  // The Dow is price weighted. Current capitalization does not establish index weights for the other three.
+  const leaders = settings.leaders && id === 'DIA' && index?.total === 30 && symbols.length === 30
+    ? [...symbols].sort((a, b) => prices[b][latest] - prices[a][latest]).slice(0, GROTECTION_LEADERS) : undefined;
+  return { name, symbols, prices, leaders, latest, total: index?.total ?? members.length };
 }
 
 export function GrotectionMarker({ settings = defaultGrotection, lists }: {
@@ -83,7 +87,8 @@ function TestFields({ row, onRow, position, onRemove }: {
   </div>;
 }
 
-export function GrotectionSettingsPanel({ settings = defaultGrotection, onSettings, lists }: {
+export function GrotectionSettingsPanel({ settings = defaultGrotection, onSettings, lists, indices }: {
+  indices?: IndexComposition;
   settings?: GrotectionSettings;
   onSettings: (settings: GrotectionSettings) => void;
   lists: GrotectionList[];
@@ -97,17 +102,22 @@ export function GrotectionSettingsPanel({ settings = defaultGrotection, onSettin
         const [kind, id] = event.target.value.split(/:(.*)/s);
         onSettings({ ...settings, source: { kind: kind === 'list' ? 'list' : 'index', id } });
       }}>
-      <optgroup label="Indices (constituents unavailable)" disabled>
-        {GROTECTION_INDEXES.map(index => <option key={index.id} value={`index:${index.id}`}>{index.name}</option>)}
+      <optgroup label="Indices · current members">
+        {GROTECTION_INDEXES.map(({ id, name }) => {
+          const index = indices?.[id];
+          return <option key={id} disabled={!index} value={`index:${id}`}>
+            {name}{index ? ` · ${index.symbols.length}/${index.total}` : ' · unavailable'}
+          </option>;
+        })}
       </optgroup>
       {!!lists.length && <optgroup label="Watchlists">
         {lists.map(list => <option key={list.id} value={`list:${list.id}`}>{list.name}</option>)}
       </optgroup>}
     </select>
     {settings.source.kind === 'index' && <label className="grot-settings-check">
-      <input type="checkbox" checked={settings.leaders}
+      <input type="checkbox" checked={settings.leaders && settings.source.id === 'DIA'} disabled={settings.source.id !== 'DIA'}
         onChange={event => onSettings({ ...settings, leaders: event.currentTarget.checked })} />
-      Leaders row · the {GROTECTION_LEADERS} largest weights
+      Leaders row · {settings.source.id === 'DIA' ? `the ${GROTECTION_LEADERS} largest weights` : 'weights unavailable'}
     </label>}
 
     <strong>Rows</strong>
@@ -141,16 +151,19 @@ function Row({ name, note, reading }: { name: string; note?: string; reading?: G
   </>;
 }
 
-export function Grotection({ settings = defaultGrotection, lists, prices }: {
+export function Grotection({ settings = defaultGrotection, lists, prices, indices }: {
+  indices?: IndexComposition;
   settings?: GrotectionSettings;
   lists: GrotectionList[];
   prices?: GrotectionPrices;
 }) {
-  const universe = useMemo(() => grotectionUniverse(settings, lists, prices), [settings, lists, prices]);
+  const universe = useMemo(() => grotectionUniverse(settings, lists, prices, indices), [settings, lists, prices, indices]);
   const readings = useMemo(() => {
     if (!universe) return undefined;
-    const read = (symbols: string[], test: GrotectionTest) =>
-      grotectionReading(grotectionBreadth(symbols, universe.prices, test));
+    const read = (symbols: string[], test: GrotectionTest) => {
+      const reading = grotectionReading(grotectionBreadth(symbols, universe.prices, test));
+      return reading && reading.count >= 5 && reading.date === universe.latest ? reading : undefined;
+    };
     return {
       leaders: universe.leaders && read(universe.leaders, settings.rows[0].test),
       rows: settings.rows.map(row => read(universe.symbols, row.test)),
@@ -158,13 +171,15 @@ export function Grotection({ settings = defaultGrotection, lists, prices }: {
   }, [universe, settings.rows]);
 
   if (!universe || !readings) {
-    return <p className="grot-empty" role="status">{settings.source.kind === 'index'
+    return <p className="grot-empty" role="status">{settings.source.kind === 'index' && !indices?.[settings.source.id]
       ? 'Index constituents unavailable. Choose a watchlist in settings.'
-      : 'Choose a watchlist with at least 5 symbols with 220 daily closes each.'}</p>;
+      : 'At least 5 symbols with aligned daily prices are required.'}</p>;
   }
   return <section className="grot" aria-label={`Grotection for ${universe.name}`}>
     <div className="grot-table">
-      <span className="grot-th" />
+      <span className="grot-th" title={settings.source.kind === 'index' ? 'Daily prices · current index members' : 'Daily prices · list members'}>
+        {universe.symbols.length}/{universe.total}
+      </span>
       {GROTECTION_STATES.map(state => <span key={state} className="grot-th" data-state={state}>
         {GROTECTION_STATE[state].name}
       </span>)}

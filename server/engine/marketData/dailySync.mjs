@@ -45,7 +45,8 @@ export async function syncDaily({ sessions, repository, source, signal, progress
     const batches = [];
     for (const [from, jobs] of groups) {
       // Keep each cold page near 10k rows. Renewals usually request only the overlap and one session.
-      const size = session.target - from > 40 * 86400 ? (session.market === 'crypto' ? 15 : 32) : 120;
+      // Keep a 650-day US window below 10,000 rows per initial Alpaca page.
+      const size = session.target - from > 40 * 86400 ? (session.market === 'crypto' ? 15 : 21) : 120;
       for (let n = 0; n < jobs.length; n += size) batches.push(jobs.slice(n, n + size));
     }
     for (const jobs of batches) {
