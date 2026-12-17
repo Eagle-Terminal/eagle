@@ -499,7 +499,7 @@ export function WorldMapBoard({ settings = defaultWorldMap, onSettings, quotes }
   return <div className="world-map" ref={box} data-room={fits || undefined} data-aside={open || undefined}>
     <div className="world-map-plot">
       <canvas ref={canvas} className="world-map-canvas" tabIndex={0} role="img"
-        aria-label={`World markets, ${settings.range}: ${spread.up} up, ${spread.down} down`}
+        aria-label={!reading.length ? 'World markets, quotes unavailable' : `World markets, ${settings.range}: ${spread.up} up, ${spread.down} down`}
         onPointerDown={event => {
           cancelAnimationFrame(gliding.current);
           event.currentTarget.setPointerCapture(event.pointerId);
@@ -631,7 +631,7 @@ export function WorldMapBoard({ settings = defaultWorldMap, onSettings, quotes }
     </div>}
     <div className="world-map-foot">
       <span className="world-map-spread">
-        <b data-tone="up">{spread.up}</b> up · <b data-tone="down">{spread.down}</b> down
+        {reading.length ? <><b data-tone="up">{spread.up}</b> up · <b data-tone="down">{spread.down}</b> down</> : 'World market quotes unavailable'}
       </span>
       <span className="world-map-scale" aria-hidden="true">
         <i>−{band}%</i>

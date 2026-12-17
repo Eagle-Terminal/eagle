@@ -21,6 +21,7 @@ type Universe = { name: string; symbols: string[]; prices: GrotectionPrices; lea
 
 /** De onde saem os papéis e os preços da caixa. */
 function grotectionUniverse(settings: GrotectionSettings, lists: GrotectionList[], prices?: GrotectionPrices): Universe | undefined {
+  if (settings.source.kind === 'index') return undefined;
   const list = lists.find(item => item.id === settings.source.id);
   if (!list?.symbols.length) return undefined;
 
@@ -96,7 +97,7 @@ export function GrotectionSettingsPanel({ settings = defaultGrotection, onSettin
         const [kind, id] = event.target.value.split(/:(.*)/s);
         onSettings({ ...settings, source: { kind: kind === 'list' ? 'list' : 'index', id } });
       }}>
-      <optgroup label="Indices">
+      <optgroup label="Indices (constituents unavailable)" disabled>
         {GROTECTION_INDEXES.map(index => <option key={index.id} value={`index:${index.id}`}>{index.name}</option>)}
       </optgroup>
       {!!lists.length && <optgroup label="Watchlists">
@@ -157,7 +158,9 @@ export function Grotection({ settings = defaultGrotection, lists, prices }: {
   }, [universe, settings.rows]);
 
   if (!universe || !readings) {
-    return <p className="grot-empty" role="status">Pick an index or a watchlist with symbols in settings.</p>;
+    return <p className="grot-empty" role="status">{settings.source.kind === 'index'
+      ? 'Index constituents unavailable. Choose a watchlist in settings.'
+      : 'Choose a watchlist with at least 5 symbols with 220 daily closes each.'}</p>;
   }
   return <section className="grot" aria-label={`Grotection for ${universe.name}`}>
     <div className="grot-table">

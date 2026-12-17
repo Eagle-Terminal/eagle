@@ -75,7 +75,8 @@ export const GROTECTION_LEADERS = 10;
 export const MAX_GROTECTION_ROWS = 8;
 
 export const defaultGrotection: GrotectionSettings = {
-  source: { kind: 'index', id: 'SPY' },
+  // Use the workspace Universe until verified index constituents are available.
+  source: { kind: 'list', id: 'favorites' },
   leaders: true,
   rows: [
     { id: 'short', test: { kind: 'average', period: 21, type: 'ema' } },
