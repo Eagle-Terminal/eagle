@@ -3,12 +3,12 @@ import type { Bar } from '../chart/barAggregation.ts';
 import { atr } from '../chart/calc/atr.ts';
 import { adrPercent } from '../chart/calc/indicators.ts';
 import { sma } from '../chart/calc/ma.ts';
-import { historySymbolFor, isCryptoSymbol } from '../chart/historyUniverse.ts';
+import { HISTORY_SEARCH, historySymbolFor, isCryptoSymbol } from '../chart/historyUniverse.ts';
 import type { DashboardPanel } from '../workspace.ts';
 import { bubbleSources, chartSourceSymbols, defaultBubbleSource } from './bubbleChart.ts';
 import { defaultGrotection } from './grotection.ts';
 import { heatMapSymbols, heatMapView } from './heatMap.ts';
-import { hasWatchScreenRules, UNIVERSE_WATCHLIST_ID, watchSymbolsFor } from './marketData.ts';
+import { UNIVERSE_WATCHLIST_ID, watchSymbolsFor } from './marketData.ts';
 import type { MarketData } from './marketData.ts';
 import { priceBarDate } from './marketHistory.ts';
 import type { PriceBar } from './marketHistory.ts';
@@ -44,12 +44,25 @@ export function panelPriceSymbols(data: MarketData, panels: readonly DashboardPa
       case 'grotection':
         symbols = data.lists.find(item => item.id === (panel.grotection ?? defaultGrotection).source.id)?.symbols ?? [];
         break;
+      case 'reports':
+        symbols = (panel.reportSources ?? []).flatMap(source => watchSymbolsFor(data, source, true));
+        break;
+      case 'top-movers':
+      case 'market-brief':
+      case 'market-breadth':
+      case 'new-highs-lows':
+      case 'stage-analysis':
+      case 'industry-ranks':
+        symbols = HISTORY_SEARCH.filter(item => !isCryptoSymbol(historySymbolFor(item.ticker))).map(item => item.ticker);
+        break;
+      case 'theme-tracker':
+        symbols = (data.themeWatchlists ?? []).flatMap(id => watchSymbolsFor(data, { kind: 'list', id }, true));
+        break;
       case 'watchlist': {
         if (data.watchDate && data.watchDate < today) continue;
         const list = data.lists.find(item => item.id === (data.listId ?? UNIVERSE_WATCHLIST_ID)) ??
           data.lists.find(item => item.id === UNIVERSE_WATCHLIST_ID) ?? data.lists[0];
-        if (!data.screener && !hasWatchScreenRules(list?.screen) &&
-          !list?.columns?.some(column => column.formula || column.booleanFormula)) continue;
+        if (list?.view === 'charts') continue;
         const source = data.screener ?? (list && { kind: 'list' as const, id: list.id });
         symbols = source ? watchSymbolsFor(data, source, true) : [];
         break;
@@ -60,6 +73,8 @@ export function panelPriceSymbols(data: MarketData, panels: readonly DashboardPa
   }
   return result;
 }
+
+const DAILY_QUOTE_KEYS = ['PRICE', 'OPEN', 'HIGH', 'LOW', 'VOLUME', 'PREVIOUS_CLOSE', 'PCT_D', 'PCT_WTD', 'ATR', 'ADR', 'MA200'];
 
 function quoteFromDaily(bars: Bar[], crypto: boolean) {
   const last = bars.at(-1)!;
@@ -92,7 +107,7 @@ function snapshot(daily: Bar[], canonical: string) {
 }
 
 /** Project the shared server history into the existing panel data contracts, without writing it into workspace storage. */
-export function applyPanelPrices(data: MarketData, symbols: readonly string[], history: Readonly<Partial<Record<string, Bar[]>>>) {
+export function applyPanelPrices(data: MarketData, symbols: readonly string[], history: Readonly<Partial<Record<string, Bar[]>>>, authoritative = false) {
   const priceBars = { ...data.priceBars };
   const priceHistory = { ...data.priceHistory };
   const watchMetrics = { ...data.watchMetrics };
@@ -101,19 +116,24 @@ export function applyPanelPrices(data: MarketData, symbols: readonly string[], h
     const canonical = historySymbolFor(symbol);
     if (!canonical) continue;
     const daily = history[canonical];
-    if (!daily?.length) continue;
+    if (!daily?.length) {
+      if (authoritative) { delete priceBars[symbol]; delete priceHistory[symbol]; if (watchMetrics[symbol]) { const kept = { ...watchMetrics[symbol] }; for (const key of DAILY_QUOTE_KEYS) delete kept[key]; watchMetrics[symbol] = kept; } changed = true; }
+      continue;
+    }
     const saved = priceBars[symbol]?.daily;
     let combined: PriceBar[] = daily;
-    if (saved?.length) {
+    if (!authoritative && saved?.length) {
       const byDate = new Map<string, PriceBar>(saved.map(bar => [priceBarDate(bar), bar]));
       for (const bar of daily) byDate.set(priceBarDate(bar), bar);
       combined = [...byDate.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, bar]) => bar);
     }
     const incoming = snapshot(daily, canonical);
     priceBars[symbol] = { ...priceBars[symbol], daily: combined };
-    priceHistory[symbol] = priceHistory[symbol] ? { ...priceHistory[symbol], ...incoming.closes } : incoming.closes;
+    priceHistory[symbol] = !authoritative && priceHistory[symbol] ? { ...priceHistory[symbol], ...incoming.closes } : incoming.closes;
     // Imported or current-session quotes can be fresher than the last settled daily bar.
-    watchMetrics[symbol] = watchMetrics[symbol] ? { ...incoming.quote, ...watchMetrics[symbol] } : incoming.quote;
+    const existing = { ...watchMetrics[symbol] };
+    if (authoritative) for (const key of DAILY_QUOTE_KEYS) delete existing[key];
+    watchMetrics[symbol] = authoritative ? { ...existing, ...incoming.quote } : { ...incoming.quote, ...existing };
     changed = true;
   }
   return changed ? { ...data, priceBars, priceHistory, watchMetrics } : data;

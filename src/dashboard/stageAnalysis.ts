@@ -53,18 +53,29 @@ function classifyWeeklyCloses(prices: number[]): Stage | undefined {
   return mean >= average(13) ? 3 : 1;
 }
 
+const latestStage = new WeakMap<readonly DailyMarketBar[], Stage | undefined>();
+const stageSeries = new WeakMap<readonly DailyMarketBar[], { date: string; stage: Stage | undefined }[]>();
+
 export function classifyStage(bars: readonly DailyMarketBar[]): Stage | undefined {
+  if (latestStage.has(bars)) return latestStage.get(bars);
   const closes = new Map<number, number>();
   for (const bar of bars) recordWeeklyClose(closes, bar);
-  return classifyWeeklyCloses([...closes.values()]);
+  const stage = classifyWeeklyCloses([...closes.values()]);
+  latestStage.set(bars, stage);
+  return stage;
 }
 
 export function stageHistory(bars: readonly DailyMarketBar[]) {
+  const cached = stageSeries.get(bars);
+  if (cached) return cached;
   const closes = new Map<number, number>();
-  return bars.map(bar => {
+  const points = bars.map(bar => {
     recordWeeklyClose(closes, bar);
     return { date: bar.date, stage: classifyWeeklyCloses([...closes.values()]) };
   });
+  stageSeries.set(bars, points);
+  latestStage.set(bars, points.at(-1)?.stage);
+  return points;
 }
 
 export function stageMembers(bars: DailyMarketHistory): StageMember[] {

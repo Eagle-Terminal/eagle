@@ -44,7 +44,7 @@ import { compileWatchFormula } from './watchFormula.ts';
 import { metricIdFromFormula } from '../metrics/formulaKey.ts';
 import { panelFields, panelFieldValue } from '../metrics/metricSections.ts';
 import type { MetricValues } from '../metrics/inputs.ts';
-import { compileScanRule, scanValues, validScanRule } from './watchScreenRules.ts';
+import { compileScanRuleResult, scanValues, validScanRule } from './watchScreenRules.ts';
 import type { ScanRule } from './watchScreenRules.ts';
 import { validWatchColorRules } from './watchColumnColors.ts';
 import type { WatchColorRule } from './watchColumnColors.ts';
@@ -178,6 +178,8 @@ export type MarketData = MarketHistory & MetricsPreferences & {
   watchMetrics?: Record<string, Record<string, number>>;
   // Runtime results attached by WatchlistPanel. Persisted workspace values continue to use watchMetrics.
   resolvedMetrics?: Record<string, MetricValues>;
+  /** Runtime coverage for closed-session consumers; never persisted. */
+  dailyCoverage?: { requested: string[]; available: string[]; settled: boolean; cutoff?: { us: string; crypto: string } };
   hasWatchlistPages?: true;
   hasUniverseDefaults?: true;
   hasEmptyMarketDefaults?: true;
@@ -273,8 +275,9 @@ function validSymbols(symbols: unknown): symbols is string[] {
     new Set(symbols).size === symbols.length;
 }
 
-export function recordWatchlistHistory(data: MarketData, date: string): MarketData {
+export function recordWatchlistHistory(data: MarketData, date: string, skipScreened = false): MarketData {
   const lists = data.lists.map(list => {
+    if (skipScreened && list.screen) return list;
     const saved = list.history?.[date];
     const symbols = list.screen ? watchSymbolsFor(data, { kind: 'list', id: list.id }) : list.symbols;
     if (saved?.length === symbols.length && saved.every((symbol, index) => symbol === symbols[index])) return list;
@@ -671,7 +674,7 @@ export function watchColumnValue(data: MarketData, column: WatchColumn, symbol: 
   return typeof value === 'number' ? value : undefined;
 }
 
-function watchSourceItem(data: MarketData, source: WatchSource) {
+export function watchSourceItem(data: MarketData, source: WatchSource) {
   return (source.kind === 'folder' ? data.folders : data.lists).find(item => item.id === source.id);
 }
 
@@ -692,33 +695,55 @@ export function canUseWatchSource(data: MarketData, target: WatchSource, source:
   return true;
 }
 
-export function watchSymbolsFor(data: MarketData, target: WatchSource, withoutConditions = false): string[] {
+export type ScreenResult = { matches: string[]; total: number; evaluated: number; unavailable: number };
+const screenCache = new WeakMap<MarketData, Map<string, ScreenResult>>();
+function evaluateScreen(data: MarketData, target: WatchSource, withoutConditions: boolean): ScreenResult {
   const visited = new Set<string>();
   const conditions: Array<ReturnType<typeof compileWatchFormula>> = [];
-  const rules: Array<ReturnType<typeof compileScanRule>> = [];
+  const rules: Array<ReturnType<typeof compileScanRuleResult>> = [];
   let source = target;
   for (;;) {
     const key = watchSourceKey(source);
     const item = watchSourceItem(data, source);
-    if (!item || visited.has(key)) return [];
+    if (!item || visited.has(key)) return { matches: [], total: 0, evaluated: 0, unavailable: 0 };
     visited.add(key);
     if (!withoutConditions) {
       if (item.screen?.condition) conditions.push(compileWatchFormula(item.screen.condition));
-      if (item.screen?.rules) rules.push(...item.screen.rules.map(compileScanRule));
+      if (item.screen?.rules) rules.push(...item.screen.rules.map(compileScanRuleResult));
     }
-    if (item.screen?.source) {
-      source = item.screen.source;
-      continue;
-    }
+    if (item.screen?.source) { source = item.screen.source; continue; }
     const own = 'symbols' in item ? item.symbols : data.lists.filter(list =>
       watchFolderPath(data.folders, list.folderId).some(folder => folder.id === item.id)).flatMap(list => list.symbols);
     const symbols = [...new Set(own)];
-    if (!conditions.length && !rules.length) return symbols;
-    return symbols.filter(symbol => {
+    if (!conditions.length && !rules.length) return { matches: symbols, total: symbols.length, evaluated: symbols.length, unavailable: 0 };
+    const matches: string[] = [];
+    let unavailable = 0;
+    for (const symbol of symbols) {
       const lookup = watchFormulaLookup(data, symbol);
-      if (!conditions.every(condition => condition?.(lookup) === true)) return false;
+      const results = conditions.map(condition => condition?.(lookup));
+      if (results.includes(false)) continue;
       const values = scanValues(data, symbol, lookup);
-      return rules.every(rule => rule(values));
-    });
+      results.push(...rules.map(rule => rule(values)));
+      if (results.includes(false)) continue;
+      if (results.every(result => result === true)) matches.push(symbol);
+      else unavailable++;
+    }
+    return { matches, total: symbols.length, evaluated: symbols.length - unavailable, unavailable };
   }
+}
+
+/** All panels in a runtime projection share the same results. Source configuration and input version
+ * are represented by the immutable projection identity; changing either creates a new projection. */
+export function screenResultFor(data: MarketData, target: WatchSource, withoutConditions = false): ScreenResult {
+  if (!data.dailyCoverage) return evaluateScreen(data, target, withoutConditions);
+  let entries = screenCache.get(data);
+  if (!entries) { entries = new Map(); screenCache.set(data, entries); }
+  const key = watchSourceKey(target) + ':' + withoutConditions;
+  let result = entries.get(key);
+  if (!result) { result = evaluateScreen(data, target, withoutConditions); entries.set(key, result); }
+  return result;
+}
+
+export function watchSymbolsFor(data: MarketData, target: WatchSource, withoutConditions = false): string[] {
+  return [...screenResultFor(data, target, withoutConditions).matches];
 }

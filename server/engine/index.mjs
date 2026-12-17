@@ -2,6 +2,8 @@ import { HISTORY_SYMBOLS, isCryptoSymbol, isHistorySymbol } from '../../src/char
 import { closedCryptoDay, closedSession, createHistoryPilot } from '../historyPilot.mjs';
 import { createDailyRepository } from './marketData/historyAdapter.mjs';
 import { createDailySync } from './marketData/dailySync.mjs';
+import { createDailyQuery } from './marketData/dailyQuery.mjs';
+import { createAnalytics } from './analytics/index.mjs';
 
 // The daily window supports the dashboard's 260-session queries and 43-week stage analysis.
 // An IPO can legitimately have fewer sessions. The chart may extend history beyond this window.
@@ -30,8 +32,10 @@ export function createEagleEngine({ dailySync = false, symbols, ...historyOption
     repository: createDailyRepository(store, history.daily),
     now, log,
   }) : undefined;
+  const analytics = createAnalytics();
+  const query = createDailyQuery({ store, now, availableAfterMinutes, analytics });
   return {
-    marketData: { history, daily },
+    marketData: { history, daily, query }, analytics,
     start() { daily?.start(); },
     async stop() { await daily?.stop(); history.close(); },
   };

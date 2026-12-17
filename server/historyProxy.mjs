@@ -3,6 +3,7 @@
 // { reason: "no-bars" }, and a failure as 502 with the service's reason code only; POST /api/chart-notice (notice: true)
 // forwards a chart's notice, at most 2 KB.
 import { isHistorySeries, isHistorySymbol } from '../src/chart/historyUniverse.ts';
+import { dailyQueryParams } from './engine/marketData/dailyParams.mjs';
 import { createMetricInputsRoute } from './metricInputsRoute.mjs';
 import { createAssetNamesRoute } from './assetNamesRoute.mjs';
 import { createCotRoute } from './cotRoute.mjs';
@@ -48,7 +49,7 @@ export function historyServiceUrl(value) {
  * `live`: forwards /api/chart-live (symbols and after) instead of /api/chart-history. `notice`: forwards POST
  * /api/chart-notice, the service validating the notice.
  */
-export function createHistoryProxy({ base, token, fetch = globalThis.fetch, timeoutMs = 90_000, log = () => {}, live = false, notice = false, metrics = false, assetNames = false, news = false, marketClose = false, fmpResearch = false }) {
+export function createHistoryProxy({ base, token, fetch = globalThis.fetch, timeoutMs = 90_000, log = () => {}, live = false, dailyQuery = false, notice = false, metrics = false, assetNames = false, news = false, marketClose = false, fmpResearch = false }) {
   if (!token || token.length < 32) throw new Error('The remote chart history requires EAGLE_HISTORY_TOKEN in the server environment');
   const origin = historyServiceUrl(String(base));
   const unavailable = news ? '{"error":"Company news unavailable"}'
@@ -68,6 +69,12 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
     if (assetNames) return forward('/api/asset-names', new URLSearchParams(), 'asset names', reply, res);
     if (marketClose) return forward('/api/market-close', new URLSearchParams(), 'market close', reply, res);
     const params = new URL(req.url ?? '/', 'http://localhost').searchParams;
+    if (dailyQuery) {
+      const parsed = dailyQueryParams(params);
+      if (!parsed) return reply(400, '{"error":"Invalid daily query"}');
+      return forward('/api/market-daily', new URLSearchParams({ symbols: parsed.symbols.join(','), bars: String(parsed.bars),
+        at: String(parsed.at), metrics: parsed.metricIds.join(',') }), 'daily query', reply, res);
+    }
     if (fmpResearch) {
       const feed = params.get('feed');
       if (!isFmpResearchFeed(feed)) return reply(400, '{"error":"Invalid FMP research feed"}');
@@ -183,6 +190,7 @@ export function createHistoryRoutes({
     ['/api/asset-names', process.env.ALPACA_API_KEY_ID && process.env.ALPACA_API_SECRET
       ? createAssetNamesRoute() : makeMetrics({ assetNames: true, timeoutMs: 15_000 })],
     ['/api/metric-inputs', separateMetrics || remoteMetrics ? makeMetrics({ metrics: true }) : createMetricInputsRoute()],
+    ['/api/market-daily', make({ dailyQuery: true })],
     ['/api/chart-history', make({})],
     ['/api/chart-live', make({ live: true })],
     ['/api/chart-notice', make({ notice: true })],

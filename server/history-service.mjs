@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createAssetNamesRoute } from './assetNamesRoute.mjs';
 import { createEagleEngine } from './engine/index.mjs';
+import { dailyQueryResponse } from './engine/marketData/dailyQuery.mjs';
 import { MAX_NOTICE_BYTES, historyLiveResponse, historyResponse, noticeResponse, noticesResponse, storedBarsResponse } from './historyRoute.mjs';
 import { NOTICE_DEFAULTS, openHistoryStore } from './historyStore.mjs';
 
@@ -57,7 +58,7 @@ const engine = createEagleEngine({
   maxPagesPerMinute,
   log: message => console.warn(new Date().toISOString(), message),
 });
-const { history: pilot, daily } = engine.marketData;
+const { history: pilot, daily, query } = engine.marketData;
 // Memory of the whole container (cgroup v2, then v1), when the service runs in one.
 function containerMiB() {
   for (const file of ['/sys/fs/cgroup/memory.current', '/sys/fs/cgroup/memory/memory.usage_in_bytes']) {
@@ -98,6 +99,10 @@ async function handle(req, res) {
   if (req.method !== (notice ? 'POST' : 'GET')) return reply(405, '{"error":"Method not allowed"}', { Allow: notice ? 'POST' : 'GET' });
   if (url.pathname === '/health') return reply(200, '{"ok":true}');
   if (!authorized(req)) { unauthorized++; return reply(401, '{"error":"Unauthorized"}'); }
+  if (url.pathname === '/api/market-daily') {
+    const { status, body } = await dailyQueryResponse(query, url.searchParams);
+    return reply(status, body);
+  }
   if (url.pathname === '/api/asset-names') return assetNames(req, res);
   if (notice) {
     const body = await readBody(req, MAX_NOTICE_BYTES);
@@ -113,7 +118,7 @@ async function handle(req, res) {
     const memory = process.memoryUsage();
     const mib = bytes => +(bytes / 2 ** 20).toFixed(2);
     try {
-      return reply(200, JSON.stringify({ ...pilot.stats(), dailySync: daily?.stats() ?? null, unauthorized, uptimeSeconds: Math.round(process.uptime()),
+      return reply(200, JSON.stringify({ ...pilot.stats(), dailySync: daily?.stats() ?? null, analytics: engine.analytics.stats(), unauthorized, uptimeSeconds: Math.round(process.uptime()),
         memoryMiB: { rss: mib(memory.rss), heapUsed: mib(memory.heapUsed), external: mib(memory.external), container: containerMiB() } }));
     } catch (error) {
       return reply(500, JSON.stringify({ error: error.message }));

@@ -109,7 +109,7 @@ export function scanValues(data: MarketData, ticker: string, lookup: Lookup) {
   };
 }
 
-export function compileScanRule(rule: ScanRule) {
+export function compileScanRuleResult(rule: ScanRule) {
   const compare = rule.operator && compileWatchFormula(`LEFT ${rule.operator} RIGHT`);
   const expression = rule.mode === 'calculation' || rule.mode === 'code' ? compileWatchFormula(rule.value) : undefined;
   const value = rule.mode === 'value' ? Number(rule.value) : undefined;
@@ -118,6 +118,12 @@ export function compileScanRule(rule: ScanRule) {
     const right = rule.mode === 'metric' && validScanField(rule.value) ? values.field(rule.value) :
       expression ? expression(name => name === 'VALUE' && rule.field ? left : values.formula(name)) : value;
     if (rule.mode === 'code' && typeof right === 'boolean') return right;
-    return compare?.(name => name === 'LEFT' ? left : right) === true;
+    const result = compare?.(name => name === 'LEFT' ? left : right);
+    return typeof result === 'boolean' ? result : undefined;
   };
+}
+
+export function compileScanRule(rule: ScanRule) {
+  const evaluate = compileScanRuleResult(rule);
+  return (values: ReturnType<typeof scanValues>) => evaluate(values) === true;
 }

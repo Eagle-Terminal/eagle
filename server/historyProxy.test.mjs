@@ -105,3 +105,20 @@ describe('history proxy', () => {
     assert.throws(() => createHistoryProxy({ base: 'https://history.example', token: 'short' }), /EAGLE_HISTORY_TOKEN/);
   });
 });
+
+it('validates and forwards closed daily queries without leaking credentials', async () => {
+  const service = upstream();
+  const proxy = createHistoryProxy({ base: 'https://history.example', token: TOKEN, fetch: service.fetch, dailyQuery: true });
+  const at = Date.parse('2026-12-15T02:00:00Z');
+  const reply = await call(proxy, { url: '/?symbols=AAPL,MSFT&bars=260&at=' + at + '&metrics=LAB-3&extra=secret' });
+  assert.equal(reply.status, 200);
+  const forwarded = new URL(service.calls[0].url);
+  assert.equal(forwarded.pathname, '/api/market-daily');
+  assert.equal(forwarded.searchParams.get('symbols'), 'AAPL,MSFT');
+  assert.equal(forwarded.searchParams.get('extra'), null);
+  assert.equal(service.calls[0].init.headers.Authorization, 'Bearer ' + TOKEN);
+  assert.equal(reply.headers.Authorization, undefined);
+  assert.equal((await call(proxy, { url: '/?symbols=BAD!&at=' + at })).status, 400);
+  assert.equal((await call(proxy, { method: 'POST' })).status, 403);
+  assert.equal(service.calls.length, 1);
+});

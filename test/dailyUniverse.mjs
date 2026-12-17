@@ -29,6 +29,20 @@ async function run(date) {
     assert.equal(answer.entry.bars, 260);
     assert.equal(answer.entry.pages, 0);
     assert.equal(JSON.parse(answer.entry.json).bars.at(-1).time, before - 86400);
+    const pages = provider.calls.length;
+    const at = Date.parse(date + 'T02:00:00Z');
+    let ready = 0, rows = 0;
+    const queryStart = performance.now();
+    for (let i = 0; i < HISTORY_SYMBOLS.length; i += 64) {
+      const snapshot = await engine.marketData.query.query({ symbols: HISTORY_SYMBOLS.slice(i, i + 64), bars: 260, at, metricIds: ['LAB-3'] });
+      ready += snapshot.coverage.ready;
+      rows += snapshot.rows.reduce((sum, row) => sum + row.depth, 0);
+      assert.ok(snapshot.rows.every(row => row.metrics?.['LAB-3'] === row.bars.at(-1)?.close));
+    }
+    assert.equal(ready, size);
+    assert.equal(rows, 260 * size);
+    assert.equal(provider.calls.length, pages);
+    console.log('Daily query:', ready, 'symbols,', rows, 'bars,', Math.round(performance.now() - queryStart), 'ms, zero new provider pages');
     return result;
   } finally {
     await engine.stop();

@@ -99,3 +99,22 @@ export function industryRows(companies: Record<string, CompanyData>, history: In
     return rank || a.name.localeCompare(b.name);
   });
 }
+
+/** Equal-weight closed-session returns for the classified members, with a matching previous-session comparison.
+ * Assets without the complete requested horizon do not contribute. The input is the shared daily snapshot. */
+export function dailyIndustryScores(companies: Record<string, CompanyData>, bars: import('./marketBreadth.ts').BreadthHistory): IndustryRankHistory {
+  const horizons: Record<IndustryPeriod, number> = { '1D': 1, '1W': 5, '1M': 21, '3M': 63, '6M': 126, '12M': 252 };
+  const latest = Object.values(bars).reduce((date, history) => (history.at(-1)?.date ?? '') > date ? history.at(-1)!.date : date, '');
+  const snapshot = (offset: number): IndustryScores => Object.fromEntries(industryLevels.map(level => [level,
+    Object.fromEntries([...industryMembers(companies, level)].map(([name, members]) => [name,
+      Object.fromEntries(industryPeriods.flatMap(period => {
+        const values = members.flatMap(symbol => {
+          const history = bars[symbol];
+          if (!history || history.at(-1)?.date !== latest) return [];
+          const end = history.at(-1 - offset), start = history.at(-1 - offset - horizons[period]);
+          return end && start && start.close > 0 ? [100 * (end.close / start.close - 1)] : [];
+        });
+        return values.length ? [[period, values.reduce((sum, value) => sum + value, 0) / values.length]] : [];
+      }))]))]));
+  return { current: snapshot(0), previous: snapshot(1) };
+}

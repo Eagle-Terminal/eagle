@@ -130,3 +130,54 @@ export function useMetricSnapshots(symbols: readonly string[], detailed = false)
   }, [key, detailed]);
   return useMemo(() => state.key === key ? state.snapshots : {}, [state, key]);
 }
+
+type ClosedDailyInput = { symbol: string; asOf: string; bars: readonly Bar[]; version: string | null };
+const screenRequests = new Map<string, { until: number; pending: Promise<MetricValues> }>();
+function screenSnapshot(symbol: string, ids: readonly string[], input: ClosedDailyInput, benchmark: ClosedDailyInput | undefined, profile: boolean) {
+  const key = JSON.stringify([symbol, ids, input.asOf, input.version, benchmark?.version, profile]);
+  const cached = screenRequests.get(key);
+  if (cached && cached.until > Date.now()) return cached.pending;
+  if (screenRequests.size >= 300) screenRequests.delete(screenRequests.keys().next().value!);
+  const pending = Promise.all([profile ? metricProfile(symbol) : undefined, import('./evaluate.ts')]).then(([source, { createMetricEvaluator }]) => {
+    const evaluate = createMetricEvaluator({ ...source, symbol, bars: input.bars, asOf: input.asOf,
+      benchmark: benchmark?.asOf === input.asOf ? benchmark.bars : undefined,
+      profile: { ...source?.profile, benchmarkId: 'SPY', regularClosed: true, livePrice: undefined },
+      intraday: undefined, universe: undefined });
+    return Object.fromEntries(ids.flatMap(id => {
+      const value = evaluate(id);
+      return value === undefined ? [] : [[id, value]];
+    }));
+  }).catch(() => { screenRequests.delete(key); return {}; });
+  screenRequests.set(key, { until: Date.now() + ttl, pending });
+  return pending;
+}
+
+/** Additional catalog fields use the very same closed bars and cutoff as the dashboard.
+ * Only requested non-price inputs call the profile provider; intraday views retain the detailed chart path. */
+export function useDailyMetricDetails(symbols: readonly string[], ids: readonly string[],
+  inputs: Readonly<Record<string, ClosedDailyInput>>, profile: boolean) {
+  const members = symbols.filter(symbol => {
+    const key = historySymbolFor(symbol);
+    return key && inputs[key]?.version && inputs[key].bars.length;
+  });
+  const key = JSON.stringify([ids, profile, members.map(symbol => [symbol, inputs[historySymbolFor(symbol)!].version]), inputs.SPY?.version]);
+  const [state, set] = useState<{ key: string; values: Record<string, MetricValues> }>();
+  useEffect(() => {
+    if (!ids.length || !members.length) return;
+    let active = true;
+    const values: Record<string, MetricValues> = {};
+    let next = 0;
+    async function worker() {
+      while (active && next < members.length) {
+        const symbol = members[next++];
+        values[symbol] = await screenSnapshot(symbol, ids, inputs[historySymbolFor(symbol)!], inputs.SPY, profile);
+        // Keep the universe projection stable until all inputs have settled.
+      }
+    }
+    void Promise.all(Array.from({ length: Math.min(3, members.length) }, worker)).then(() => {
+      if (active) set({ key, values });
+    });
+    return () => { active = false; };
+  }, [key]);
+  return useMemo(() => state?.key === key ? state.values : {}, [state, key]);
+}

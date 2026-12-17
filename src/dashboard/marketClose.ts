@@ -6,7 +6,7 @@ import type { MarketBriefSnapshot } from './marketBrief.ts';
 export type MarketClose = {
   date: string;
   previous: string;
-  source: 'Massive';
+  source: 'Massive' | 'Alpaca';
   universe: 'Eagle US';
   total: number;
   bars: BreadthHistory;
@@ -57,11 +57,23 @@ export function marketCloseBrief(feed: MarketClose): MarketBriefSnapshot | undef
     `${number.format(counts.up)} advanced, ${number.format(counts.down)} declined and ${number.format(counts.flat)} were flat across ${number.format(compared)} Eagle US assets compared with ${feed.previous}.`,
   ];
   return {
-    asOf: feed.date, source: 'Massive · Eagle US daily close', updatedAt: Date.parse(feed.date + 'T00:00:00Z'),
+    asOf: feed.date, source: feed.source + ' · Eagle US daily close', updatedAt: Date.parse(feed.date + 'T00:00:00Z'),
     sentiment: counts.up > counts.down ? 'Bullish' : counts.up < counts.down ? 'Bearish' : 'Neutral',
     summary, headlines: leaders.flatMap(row => row ? [{
       sentiment: row.price > row.referenceClose ? 'Bullish' as const : 'Bearish' as const,
       text: row.symbol + ' ' + percent.format(row.price / row.referenceClose - 1),
     }] : []),
   };
+}
+
+/** Same daily universe and cutoff as the other technical boxes. Only aligned previous sessions are counted. */
+export function dailyMarketClose(bars: BreadthHistory, date: string, total: number): MarketClose | undefined {
+  const prior = Object.values(bars).reduce((latest, series) => {
+    const candidate = series.at(-2)?.date ?? '';
+    return series.at(-1)?.date === date && candidate > latest ? candidate : latest;
+  }, '');
+  if (!prior) return undefined;
+  const aligned = Object.fromEntries(Object.entries(bars).flatMap(([symbol, series]) =>
+    series.at(-1)?.date === date && series.at(-2)?.date === prior ? [[symbol, series.slice(-2)]] : []));
+  return Object.keys(aligned).length ? { date, previous: prior, source: 'Alpaca', universe: 'Eagle US', total, bars: aligned } : undefined;
 }

@@ -11,9 +11,9 @@ O processo de histórico do Eagle reúne o carregamento sob demanda, as atualiza
 | Resolver pregões, ajustes, prioridade e páginas da Alpaca | [server/historyPilot.mjs](../server/historyPilot.mjs) e catálogo de [instrumentos](../src/chart/historyUniverse.ts) | Reutilizado |
 | Agendar, agrupar, sincronizar e medir o progresso | [marketData/dailySync.mjs](../server/engine/marketData/dailySync.mjs) | Implementado |
 | Planejar a leitura e confirmar a gravação da série | [marketData/historyAdapter.mjs](../server/engine/marketData/historyAdapter.mjs) e [historyStore.mjs](../server/historyStore.mjs) | SQLite |
-| Centralizar leituras das caixas | Consulta por universo, data de corte, versão e cobertura | Próxima etapa |
-| Analytics | Avaliador existente por ID, janela, parâmetros, versão da fórmula e insumos | Integração futura |
-| Screener e alertas | Seleção por usuário e versão, histórico e eventos idempotentes | Integração futura |
+| Centralizar leituras das caixas | Consulta por universo, data de corte, versão e cobertura | Implementado |
+| Analytics | Avaliador existente por ID, janela, parâmetros, versão da fórmula e insumos | Integrado |
+| Screener, Watchlist e Reports | Escopos e avaliação comum, histórico idempotente de listas filtradas | Integrado |
 
 O motor expõe `marketData.history` e, quando habilitado, `marketData.daily`. Os demais módulos entram pelo mesmo ponto de composição quando tiverem consumidores. O servidor web e a interface não iniciam agendadores.
 
@@ -26,7 +26,7 @@ O motor expõe `marketData.history` e, quando habilitado, `marketData.daily`. Os
 5. Confirmar cada série em transação própria. Alteração apenas no volume atualiza a barra. Mudanças de preço na sobreposição exigem uma segunda consulta desde a observação mais antiga preservada. A troca da série e da revisão exige que todas as datas já salvas estejam presentes. Uma resposta malformada, falha de página ou falha da transação preserva os dados anteriores.
 6. Invalidar a entrada em memória correspondente. Se o gráfico estiver gravando, ou tiver mudado a revisão ou a última data durante a consulta, adiar o ativo. Ao reiniciar, usar as faixas persistidas como ponto de retomada.
 
-A sincronização é atômica por série, não por universo. Uma futura consulta de mercado precisa identificar a composição, o pregão, a cobertura e os símbolos ausentes antes de calcular rankings. A prontidão das 260 barras não garante a continuidade de todos os pregões nem a validade de indicadores com janelas maiores. O gráfico pode solicitar períodos anteriores e intraday normalmente.
+A sincronização é atômica por série, não por universo. A consulta de mercado identifica a composição, o pregão, a cobertura e os símbolos ausentes antes de calcular rankings. A prontidão das 260 barras não garante a continuidade de todos os pregões nem a validade de indicadores com janelas maiores. O gráfico pode solicitar períodos anteriores e intraday normalmente.
 
 ## Operação e validação
 
@@ -48,3 +48,40 @@ Para migrar, implementar um adaptador PostgreSQL, uma restrição de unicidade e
 - [System Design Primer](https://github.com/donnemartin/system-design-primer#refresh-ahead) orientou a atualização antecipada com limites de trabalho em segundo plano.
 - [VectorBT, fábrica de indicadores](https://github.com/polakowo/vectorbt/blob/master/vectorbt/indicators/factory.py) orientou a deduplicação de entradas equivalentes e os critérios de reuso futuro.
 - [Barras históricas da Alpaca](https://docs.alpaca.markets/reference/stockbars) documenta a paginação compartilhada pelos símbolos de uma consulta.
+
+## Etapas 3 a 6 — leitura, Analytics e consumidores
+
+### 3. Consulta diária compartilhada
+
+- O serviço de histórico continua sendo o único escritor de OHLCV. A rota autenticada GET /api/market-daily apenas consulta a base, sem chamar a Alpaca.
+- Parâmetros: symbols (até 64 símbolos canônicos), at (milissegundos UTC de uma consulta), bars (1–1600, até 20 mil linhas por pedido) e metrics (até 64 IDs canônicos). O proxy encaminha somente esses parâmetros e acrescenta o token no servidor. A rota funciona também pelo mesmo mapa em Vercel e no servidor web.
+- A resposta informa o corte dos EUA e o corte UTC de cripto, a origem, revisão de ajuste e SHA-256 do conteúdo de cada série, profundidade, lacunas observáveis e estado ready, short, missing ou gapped. A consulta só retorna barras até o corte. Uma série que não chega ao corte é missing; uma janela menor permanece short. O calendário atual só permite confirmar lacunas de ações em 2026–2027.
+- O adaptador createDailyReadRepository(store) implementa read(symbol, end, bars). createDailyQuery também aceita diretamente um repositório assíncrono que devolva span, bars, revision e source. Logo, um adaptador PostgreSQL pode preservar o contrato sem mudar os consumidores.
+- O cliente deduplica símbolos, separa as requisições com métricas das de OHLCV puro e agrupa em 64 ativos, com três pedidos simultâneos por coleção. Publica a coleção após os lotes, rejeita cortes contraditórios e indica falhas parciais. O cache de coleções tem limite de quatro entradas e 550 mil barras estimadas; revalidação periódica de 15 minutos. Não há transação única do universo inteiro: uma alteração de mesmo pregão durante vários lotes é identificada pelas versões de série. Um snapshot preserva o corte.
+- Em modo antigo ou sem SQLite, somente um pedido explícito pequeno (até 32 símbolos) pode voltar ao caminho sob demanda do gráfico. Não há carga automática de milhares de símbolos no modo legado. Quando houver uma caixa de universo e o serviço diário estiver totalmente indisponível, a calculadora pode obter até 32 símbolos explicitamente selecionados pelo caminho antigo, fora da coleção ampla; essas cotações não entram em breadth, rankings nem filtros.
+
+### 4. Analytics
+
+- O motor compõe createAnalytics, ligado à consulta diária. O avaliador existente do catálogo executa os IDs solicitados e reutiliza cálculos dentro de cada conjunto de insumos. A chave contém versão da fórmula, código canônico, corte, profundidade, hash dos dados e hash do benchmark SPY alinhado; a cache LRU é limitada a 256 avaliadores. Uma correção de preço ou volume invalida o resultado por conteúdo.
+- O dashboard só solicita cálculos para os símbolos que os usam. Campos adicionais usam a mesma série e benchmark e o provedor de cadastro/fundamentos existente. A cache de detalhes é limitada e os pedidos são agrupados em três fluxos. Os gráficos e o painel de métricas detalhadas preservam as rotas interativas com janelas próprias.
+- Métricas que precisam de insumos não disponíveis (intraday, opções, dados licenciados, mais histórico, ratings proprietários ou cobertura de universo próprio) continuam sem valor. Não são simuladas.
+- Stage Analysis e Market Breadth compartilham as classificações calculadas por série enquanto a janela é a mesma.
+
+### 5. Screener, Watchlist e Reports
+
+- Uma coleção reúne os candidatos da watchlist ativa e de todos os Reports selecionados, seguindo fontes encadeadas e deduplicando símbolos. Formas de coluna e filtros usam os mesmos IDs de métricas e as regras existentes.
+- screenResultFor separa aprovados, avaliados e sem dados suficientes. Watchlist e Reports consultam o mesmo resultado memorizado por projeção imutável. Reports indica contagens parciais quando faltam preços ou insumos; resultados incompletos não se tornam históricos de zero.
+- O histórico de listas filtradas é registrado sob o corte efetivo somente com cobertura, avaliação e composição compatíveis. Se a configuração mudar durante o pedido, se datas de mercados forem diferentes, ou se faltar um insumo, preserva-se o registro existente. A gravação é idempotente e guarda somente tickers, sem salvar OHLCV ou resultados transitórios no workspace. Listas comuns e o modo antigo mantêm seu histórico original. A execução é do dashboard aberto; alertas persistentes no servidor e scans em segundo plano por usuário precisam de autenticação e armazenamento próprios.
+
+### 6. Caixas com OHLCV diário
+
+- Stage Analysis, Market Breadth, New Highs/Lows, Industry Ranks, Top Movers e Market Brief usam a mesma coleção de ações e ETFs do catálogo Eagle, sem misturar cripto nem listas salvas fora do universo.
+- Heat Map, Bubble Chart, Performance Chart, Custom Index, Grotection, Theme Tracker, Position Size, Watchlist e Reports usam a coleção por escopo; o cabeçalho informa quantidade de séries e data de corte. Industry Ranks usa retornos médios de pesos iguais dos membros classificados, com comparação contra o pregão anterior e janela suficiente. Não se cria taxonomia artificial. Top Movers preserva sessões Pre/Regular/Post salvas; somente Daily é derivada de OHLCV diário. Mudança de universo ou classificação deve permanecer explícita.
+- Market Close Massive é mantido como fallback quando a coleção diária não está disponível. News, COT, dados macro, calendário, operações de journal, crypto on-chain, alertas intraday e a sazonalidade de 5/10/20 anos mantêm seus contratos e fontes específicas. A janela de 260 sessões não substitui histórico plurianual.
+- Os gráficos continuam independentes da consulta de universo, com cache, ajuste, intraday, prioridade e rotas originais.
+
+### Validação
+
+- npm test inclui testes unitários de cutoff, lacunas, revisão por conteúdo, cache, proxy, escopos e resultados comuns, histórico idempotente e rankings.
+- node test/dailyUniverse.mjs carrega o catálogo completo em SQLite temporário, testa consulta de 260 barras por ativo, mede páginas de sincronização e exige zero páginas de provedor nas leituras. Os dados são sintéticos; a validação de velocidade, autorização SIP e lacunas reais exige credenciais e volume de homologação.
+- A rotina continua opt-in por EAGLE_DAILY_SYNC=1. Para homologação, apontar o web para o serviço de teste com EAGLE_HISTORY_REMOTE_URL e EAGLE_HISTORY_TOKEN. Conferir respostas de cobertura, contagens e /stats.analytics. Não habilitar o agendador contra um volume de produção sem validação do operador.

@@ -27,36 +27,16 @@ import type { CompanyGroupColumn, DropSide, MarketData, Screener, WatchScreen, W
 import { useWatchDrag } from './watchDrag.ts';
 
 import { WatchActionIcon } from './WatchActionIcon.tsx';
-import { formulaUsesCatalog, useMetricSnapshots } from '../metrics/useMetrics.ts';
-import { metricIdFromFormula } from '../metrics/formulaKey.ts';
 
 type ExistingItem = { kind: 'folder'; item: WatchFolder } | { kind: 'list'; item: WatchList };
 type AnchoredItem = ExistingItem & { anchor: HTMLButtonElement };
 type Editor = AnchoredItem | { kind: 'folder' | 'list'; item?: undefined; anchor: HTMLButtonElement };
 type Menu = { type: 'new'; anchor: HTMLButtonElement } | (MenuAnchor & { type: 'item'; target: ExistingItem });
 
-function usesCatalogInFilters(data: MarketData, target: WatchSource | undefined) {
-  const visited = new Set<string>();
-  while (target) {
-    const items = target.kind === 'list' ? data.lists : data.folders;
-    const key = target.kind + ':' + target.id;
-    if (visited.has(key)) return false;
-    visited.add(key);
-    const screen: WatchScreen | undefined = items.find(item => item.id === target?.id)?.screen;
-    if (formulaUsesCatalog(screen?.condition, data.customWatchMetrics)) return true;
-    if (screen?.rules?.some(rule =>
-      (rule.field?.startsWith('metric:') && formulaUsesCatalog(rule.field.slice(7), data.customWatchMetrics)) ||
-      ((rule.mode === 'code' || rule.mode === 'calculation' || rule.mode === 'metric') &&
-        formulaUsesCatalog(rule.value, data.customWatchMetrics)))) return true;
-    target = screen?.source;
-  }
-  return false;
-}
-
-export function WatchlistPanel({ data: savedData, symbol, selectSymbol, update, apply, floating = false, tableSize, sidebarSize, assetCatalog, linkColor }: {
+export function WatchlistPanel({ data: savedData, symbol, selectSymbol, update, apply, floating = false, tableSize, sidebarSize, assetCatalog, linkColor, historicalCloses }: {
   data: MarketData; symbol: string | null; selectSymbol: (symbol: string) => void; update: UpdateMarket; apply: ApplyAction; floating?: boolean;
   tableSize: PanelSize; sidebarSize: PanelSize;
-  assetCatalog: readonly SearchAsset[]; linkColor: WatchFlag;
+  assetCatalog: readonly SearchAsset[]; linkColor: WatchFlag; historicalCloses?: MarketData['priceHistory'];
 }) {
   const symbolOptionsId = useId();
   const sidebarId = useId();
@@ -81,7 +61,7 @@ export function WatchlistPanel({ data: savedData, symbol, selectSymbol, update, 
   const [openedLists, setOpenedLists] = useState<string[]>([]);
   const today = watchLocalDate();
   const date = savedData.watchDate && savedData.watchDate < today ? savedData.watchDate : today;
-  const missingToday = savedData.lists.some(list => list.history?.[today] === undefined);
+  const missingToday = savedData.lists.some(list => (!savedData.dailyCoverage || !list.screen) && list.history?.[today] === undefined);
   useEffect(() => {
     if (missingToday) void update(current => current, { undoable: false });
   }, [missingToday, today, update]);
@@ -93,17 +73,7 @@ export function WatchlistPanel({ data: savedData, symbol, selectSymbol, update, 
   const historical = !showCharts && date !== today;
   const screener = historical ? undefined : savedData.screener;
   const target = screener ?? (list && { kind: 'list' as const, id: list.id });
-  const catalogFilters = usesCatalogInFilters(savedData, target);
-  const catalogColumns = list?.columns?.some(column =>
-    (column.metricKey && !column.formula && metricIdFromFormula(column.metricKey)) ||
-    formulaUsesCatalog(column.formula, savedData.customWatchMetrics) ||
-    formulaUsesCatalog(column.booleanFormula, savedData.customWatchMetrics));
-  const metricSymbols = !historical && !showCharts && target && (catalogColumns || catalogFilters)
-    ? watchSymbolsFor(savedData, target, true).sort() : [];
-  const snapshots = useMetricSnapshots(metricSymbols, true);
-  const data = Object.keys(snapshots).length ? {
-    ...savedData, resolvedMetrics: Object.fromEntries(Object.entries(snapshots).map(([ticker, entry]) => [ticker, entry.values])),
-  } : savedData;
+  const data = savedData;
   const filter = normalizeSearch(treeQuery);
   const assetFilter = normalizeSearch(assetQuery);
   const matches = (name: string) => normalizeSearch(name).includes(filter);
@@ -618,7 +588,7 @@ export function WatchlistPanel({ data: savedData, symbol, selectSymbol, update, 
           {invalidTicker && <small role="status">Invalid ticker: {invalidTicker}</small>}
         </form>
       </ActionMenu>}
-      {showSeasonality && list ? <WatchlistSeasonality closes={data.priceHistory} symbols={orderedSymbols} selected={symbol} settings={list.seasonality} />
+      {showSeasonality && list ? <WatchlistSeasonality closes={historicalCloses ?? data.priceHistory} symbols={orderedSymbols} selected={symbol} settings={list.seasonality} />
         : showCharts && list ? <WatchlistCharts symbols={orderedSymbols} selected={symbol} select={selectSymbol} settings={list.charts} />
         : <WatchlistTable key={list?.id ?? 'empty'} list={list} data={data} symbols={orderedSymbols} pinned={pinned} historical={historical} flags={historical ? undefined : data.flags} selected={symbol} selectSymbol={selectSymbol}
         showCompare={compareMode} onCompare={() => setCompareMode(true)}

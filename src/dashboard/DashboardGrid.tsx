@@ -1,5 +1,5 @@
 import { dashboardScale } from '../appearance.ts';
-import { lazy, Suspense, useCallback, startTransition, useMemo, useOptimistic, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, startTransition, useMemo, useOptimistic, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { MoreActionsButton } from '../ActionMenu.tsx';
 import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, withDefaultActions } from '../chart/chartSettings.ts';
@@ -17,11 +17,13 @@ import type { ApplyAction } from '../useWorkspace.ts';
 import type { DashboardPanel, LocatedDashboard, PanelOptions, PanelSize } from '../workspace.ts';
 import { AppsCatalog } from './AppsCatalog.tsx';
 import { dailyMarketBars } from './marketHistory.ts';
+import { dailyIndustryScores } from './industryRanks.ts';
 import { DEFAULT_LINK_COLOR, DEFAULT_MARKET, recordWatchlistHistory, UNIVERSE_WATCHLIST_ID, watchLocalDate, watchSourceKey } from './marketData.ts';
 import type { MarketData, UpdateMarket, WatchFlag, WatchSource } from './marketData.ts';
 import { MetricsPanel } from './MetricsPanel.tsx';
 import { ChartComparison } from './MarketChart.tsx';
 import { usePanelMarketData } from './usePanelMarketData.ts';
+import { recordClosedScreenHistory } from './closedScreenHistory.ts';
 import { priceBarDate } from './marketHistory.ts';
 import { AiTerminal, AiTerminalNewChat } from './AiTerminal.tsx';
 import type { AiTerminalState } from './aiTerminal.ts';
@@ -33,7 +35,7 @@ import { defaultAnalystRatings } from './analystRatings.ts';
 import type { AnalystRatingsSettings } from './analystRatings.ts';
 import { TopMovers, TopMoversToolbar } from './TopMovers.tsx';
 import { defaultTopMovers } from './topMovers.ts';
-import { marketCloseBrief, marketCloseMovers, validMarketClose } from './marketClose.ts';
+import { dailyMarketClose, marketCloseBrief, marketCloseMovers, validMarketClose } from './marketClose.ts';
 import { usePanelFeed } from './usePanelFeed.ts';
 import { DexTradeFeed } from './DexTradeFeed.tsx';
 import { useFmpResearch } from './useFmpResearch.ts';
@@ -142,9 +144,11 @@ function PanelPriceStatus({ symbols, prices }: {
     return bar ? [bar] : [];
   });
   const failed = known.some(symbol => prices.failedSymbols.includes(symbol));
-  const date = loaded.length === 1 && symbols.length === 1 ? priceBarDate(loaded[0]) : '';
+  const dates = [...new Set(loaded.map(priceBarDate))].sort();
+  const date = dates.join(' / ');
+  const short = known.filter(symbol => prices.shortSymbols.includes(symbol)).length;
   return <span className="panel-price-source" title="Alpaca · Completed daily bars">
-    {loaded.length ? `Daily close · ${date || `${loaded.length}/${symbols.length}`}`
+    {loaded.length ? `Daily close · ${date} · ${loaded.length}/${symbols.length}${short ? ` · ${short} short` : ""}`
       : failed ? 'Prices unavailable' : 'Loading prices…'}
     {failed && <button type="button" onClick={prices.retry}>Retry prices</button>}
   </span>;
@@ -216,29 +220,21 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   );
   const calendarToday = watchLocalDate();
   const market = dashboard.marketData ?? DEFAULT_MARKET;
-  const wantsMarketClose = panels.some(panel =>
-    panel.kind === 'market-breadth' || panel.kind === 'top-movers' || panel.kind === 'market-brief');
-  const marketClose = usePanelFeed(historyPilot && wantsMarketClose ? '/api/market-close' : undefined, validMarketClose);
-  const closeData = marketClose.data;
-  const closingBrief = useMemo(() => closeData ? marketCloseBrief(closeData) : undefined, [closeData]);
-  const moversMarket = useMemo(() => {
-    if (!closeData) return market;
-    const day = marketCloseMovers(closeData);
-    const saved = market.topMoverDays ?? [];
-    return { ...market, topMoverDays: [...saved.filter(item => item.date !== day.date), {
-      ...day, sessions: { ...day.sessions, ...saved.find(item => item.date === day.date)?.sessions },
-    }] };
-  }, [market, closeData]);
-  const { market: priceMarket, scopes: priceScopes, history: panelPrices } =
+  const { market: priceMarket, calculatorMarket, scopes: priceScopes, history: panelPrices } =
     usePanelMarketData(market, panels, calendarToday);
   const symbol = market.symbol ?? null;
   const cotPanels = panels.filter(panel => panel.kind === 'cot-positioning');
   const cotFeed = useCotMarkets(cotPanels.length > 0, cotPanels.map(panel => panel.cotMarketId ?? ''), market.cotMarkets);
   const cotMarkets = cotFeed.markets;
+  const closedScreenMode = !!priceMarket.dailyCoverage;
   const updateMarket: UpdateMarket = useCallback((update, options) => apply({
     type: 'update-market-data', folderId: dashboard.folderId, id: dashboard.id, ...options,
-    update: current => recordWatchlistHistory(update(current), watchLocalDate()),
-  }), [apply, dashboard.folderId, dashboard.id]);
+    update: current => recordWatchlistHistory(update(current), watchLocalDate(), closedScreenMode),
+  }), [apply, dashboard.folderId, dashboard.id, closedScreenMode]);
+  useEffect(() => {
+    if (recordClosedScreenHistory(market, priceMarket, panels) === market) return;
+    void updateMarket(current => recordClosedScreenHistory(current, priceMarket, panels), { undoable: false });
+  }, [market, priceMarket, panels, updateMarket]);
   const research = useFmpResearch({
     earnings: panels.some(panel => panel.kind === 'earnings-calendar'),
     economic: panels.some(panel => panel.kind === 'economic-calendar'),
@@ -288,7 +284,37 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
     return current.linkSymbols?.[color] === symbol ? current
       : { ...current, linkSymbols: { ...current.linkSymbols, [color]: symbol } };
   }, { undoable: false });
-  const dailyBars = useMemo(() => dailyMarketBars(market.priceBars), [market.priceBars]);
+  const dailyBars = useMemo(() => {
+    const stockPanel = panels.find(panel => ['market-breadth', 'new-highs-lows', 'stage-analysis', 'industry-ranks', 'top-movers', 'market-brief'].includes(panel.kind));
+    const scope = stockPanel && priceScopes.get(stockPanel.id);
+    const series = priceMarket.priceBars;
+    return dailyMarketBars(scope ? Object.fromEntries(scope.flatMap(symbol => series?.[symbol] ? [[symbol, series[symbol]]] : [])) : series);
+  }, [priceMarket.priceBars, priceScopes, panels]);
+  const wantsMarketClose = panels.some(panel =>
+    panel.kind === 'market-breadth' || panel.kind === 'top-movers' || panel.kind === 'market-brief');
+  const engineClose = useMemo(() => priceMarket.dailyCoverage?.cutoff?.us
+    ? dailyMarketClose(dailyBars, priceMarket.dailyCoverage.cutoff.us, panels.find(panel => ['market-breadth', 'top-movers', 'market-brief'].includes(panel.kind))
+      ? priceScopes.get(panels.find(panel => ['market-breadth', 'top-movers', 'market-brief'].includes(panel.kind))!.id)?.length ?? 0 : 0) : undefined,
+    [dailyBars, priceMarket.dailyCoverage, panels, priceScopes]);
+  const marketClose = usePanelFeed(historyPilot && wantsMarketClose && !engineClose && (!priceMarket.dailyCoverage || panelPrices.error) ? '/api/market-close' : undefined, validMarketClose);
+  const closeData = engineClose ?? marketClose.data;
+  const closingBrief = useMemo(() => closeData ? marketCloseBrief(closeData) : undefined, [closeData]);
+  const moversMarket = useMemo(() => {
+    if (!closeData) return market;
+    const day = marketCloseMovers(closeData);
+    const saved = market.topMoverDays ?? [];
+    return { ...market, topMoverDays: [...saved.filter(item => item.date !== day.date), {
+      ...day, sessions: { ...day.sessions, ...saved.find(item => item.date === day.date)?.sessions },
+    }] };
+  }, [market, closeData]);
+  const themeBars = useMemo(() => {
+    const scope = panels.find(panel => panel.kind === 'theme-tracker');
+    const symbols = scope && priceScopes.get(scope.id);
+    const series = priceMarket.priceBars;
+    return dailyMarketBars(symbols ? Object.fromEntries(symbols.flatMap(symbol => series?.[symbol] ? [[symbol, series[symbol]]] : [])) : series);
+  }, [priceMarket.priceBars, priceScopes, panels]);
+  const industryMarket = useMemo(() => panels.some(panel => panel.kind === 'industry-ranks') && priceMarket.dailyCoverage
+    ? { ...priceMarket, industryRankHistory: dailyIndustryScores(priceMarket.companies ?? {}, dailyBars) } : priceMarket, [priceMarket, dailyBars, panels]);
   const [insertion, setInsertion] = useState<DashboardPanel>();
   const reportOptions = useMemo(() => reportScreens(market), [market]);
   /* Só as watchlists com papéis servem de universo para o Grotection, My Indexes e News. */
@@ -537,7 +563,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : themeTracker ? <ThemeTrackerPeriods period={themeTracker.period} onPeriod={period => {
                   if (period !== themeTracker.period) setThemeTracker({ ...themeTracker, period });
                 }} /> : economic ? <EconomicCalendarControls events={economicEvents} today={calendarToday}
-                  settings={economic} onSettings={setEconomic} /> : positionSize ? <PositionSizeLink data={priceMarket}
+                  settings={economic} onSettings={setEconomic} /> : positionSize ? <PositionSizeLink data={calculatorMarket}
                   selected={symbol} settings={positionSize} onSettings={setPositionSize} />
                 : cotMarket ? <CotMarketPicker market={cotMarket} markets={cotMarkets}
                   onSelect={cotMarketId => updateOptions(panel.id, { cotMarketId })} />
@@ -629,7 +655,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             <div className="grid-panel-content">
               {panel.kind === 'fundamentals' ? <MetricsPanel symbol={panelSymbol} data={market} update={updateMarket} />
                 : panel.kind === 'notes' ? <NotesPanel symbol={panelSymbol} data={market} selectSymbol={panelSelectSymbol} update={updateMarket} />
-                : panel.kind === 'watchlist' ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={priceMarket} symbol={panelSymbol} assetCatalog={chartSymbols} linkColor={linkColor} selectSymbol={panelSelectSymbol} update={updateMarket} />
+                : panel.kind === 'watchlist' ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={priceMarket} historicalCloses={market.priceHistory} symbol={panelSymbol} assetCatalog={chartSymbols} linkColor={linkColor} selectSymbol={panelSelectSymbol} update={updateMarket} />
                 : panel.kind === 'bubble-chart' ? <BubbleChart data={priceMarket} symbol={symbol} selectSymbol={selectSymbol} settings={panel.bubbleChart}
                   onSettings={bubbleChart => updateOptions(panel.id, { bubbleChart })} />
                 : panel.kind === 'ai-terminal' ? <AiTerminal data={market} state={aiTerminal} selected={symbol}
@@ -682,7 +708,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                   history={journalMarket} />
                 : positionList ? <OpenPositions positions={openPositions} selected={symbol} selectSymbol={selectSymbol}
                   apply={apply} settings={positionList} onSettings={setPositionList} />
-                : industryRanks ? <IndustryRanks key={industryRanks.level} data={market} settings={industryRanks}
+                : industryRanks ? <IndustryRanks key={industryRanks.level} data={industryMarket} settings={industryRanks}
                   onSettings={setIndustryRanks} selected={symbol} selectSymbol={selectSymbol} update={updateMarket} />
                 : panel.kind === 'performance-chart' ? <PerformanceChart data={priceMarket}
                   settings={panel.performanceChart} selected={symbol} selectSymbol={selectSymbol} />
@@ -690,21 +716,21 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                   settings={panel.heatMap} failed={panelPrices.failedSymbols.length > 0 &&
                     (priceScopes.get(panel.id) ?? []).some(ticker => panelPrices.failedSymbols.includes(historySymbolFor(ticker) ?? ticker))} />
                 : extremes ? <NewHighsLows bars={dailyBars} companies={market.companies ?? {}}
-                  data={market} selected={symbol} selectSymbol={selectSymbol} update={updateMarket} settings={extremes} onSettings={setExtremes} />
+                  data={priceMarket} selected={symbol} selectSymbol={selectSymbol} update={updateMarket} settings={extremes} onSettings={setExtremes} />
                 : marketStage ? <StageAnalysis key={marketStage.level} bars={dailyBars}
                   companies={market.companies ?? {}} selected={symbol} selectSymbol={selectSymbol}
                   settings={marketStage} onSettings={setMarketStage} />
-                : themeTracker ? <ThemeTracker quotes={dailyBars}
-                  data={market} settings={themeTracker} selected={symbol} selectSymbol={selectSymbol} />
+                : themeTracker ? <ThemeTracker quotes={themeBars}
+                  data={priceMarket} settings={themeTracker} selected={symbol} selectSymbol={selectSymbol} />
                 : economic ? <EconomicCalendar events={economicEvents} today={calendarToday} settings={economic} />
                 : panel.kind === 'earnings-calendar' ? <EarningsCalendar events={earningsEvents} today={calendarToday}
                   settings={panel.earningsCalendar ?? defaultEarningsSettings}
                   onSettings={earningsCalendar => updateOptions(panel.id, { earningsCalendar })}
                   selected={symbol} selectSymbol={selectSymbol} update={updateMarket} />
-                : panel.kind === 'market-breadth' ? <MarketBreadth bars={dailyBars} close={closeData} />
-                : positionSize ? <PositionSizeCalculator data={priceMarket} selected={symbol}
+                : panel.kind === 'market-breadth' ? <MarketBreadth bars={dailyBars} close={engineClose ? undefined : closeData} />
+                : positionSize ? <PositionSizeCalculator data={calculatorMarket} selected={symbol}
                   settings={positionSize} onSettings={setPositionSize} />
-                : reports ? <ReportsPanel data={market} selected={selectedReports} expanded={!!activeReportPicker}
+                : reports ? <ReportsPanel data={priceMarket} selected={selectedReports} expanded={!!activeReportPicker}
                   onChoose={anchor => openReportPicker(anchor, true)} />
                 : panel.kind === 'alerts' ? <AlertsPanel alerts={alerts} history={alertHistory} data={market}
                   selected={symbol} selectSymbol={selectSymbol} apply={apply} />

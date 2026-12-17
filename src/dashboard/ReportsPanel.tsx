@@ -29,7 +29,7 @@ export function ReportsPanel({ data, selected, expanded, onChoose }: {
     <table aria-label="Screener results">
       <thead><tr><th scope="col">Name</th><th scope="col">Results</th></tr></thead>
       <tbody>{rows.map(row => <tr key={watchSourceKey(row)}>
-        <td title={row.name}>{row.name}</td><td>{countFormat.format(row.count)}</td>
+        <td title={row.name}>{row.name}</td><td title={row.partial ? `${row.covered}/${row.total} daily histories` : undefined}>{row.pending ? "…" : row.partial ? `${countFormat.format(row.count)} (partial)` : countFormat.format(row.count)}</td>
       </tr>)}</tbody>
     </table>
   </div>;

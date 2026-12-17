@@ -1,4 +1,4 @@
-import { hasWatchScreenRules, watchSourceKey, watchSymbolsFor } from './marketData.ts';
+import { hasWatchScreenRules, watchSourceKey, screenResultFor, watchSymbolsFor } from './marketData.ts';
 import type { MarketData, WatchSource } from './marketData.ts';
 
 export type ReportScreen = WatchSource & { name: string };
@@ -18,6 +18,15 @@ export function validReportSelection(value: unknown): value is WatchSource[] {
     new Set(value.map(watchSourceKey)).size === value.length;
 }
 
-export function reportResults(data: MarketData, screens: readonly ReportScreen[]) {
-  return screens.map(screen => ({ ...screen, count: watchSymbolsFor(data, screen).length }));
+export function reportResults(data: MarketData, screens: readonly ReportScreen[]): (ReportScreen & { count: number; covered?: number; total?: number; partial?: boolean; pending?: boolean })[] {
+  return screens.map(screen => {
+    const result = screenResultFor(data, screen);
+    const count = result.matches.length;
+    const coverage = data.dailyCoverage;
+    if (!coverage) return { ...screen, count };
+    const candidates = watchSymbolsFor(data, screen, true);
+    const available = new Set(coverage.available);
+    const covered = candidates.filter(symbol => available.has(symbol)).length;
+    return { ...screen, count, covered, total: candidates.length, partial: result.unavailable > 0 || covered < candidates.length, pending: !coverage.settled };
+  });
 }
