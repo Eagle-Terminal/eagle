@@ -37,7 +37,7 @@ export function AssetAlertForm({ data, symbol, alert, apply, onClose }: {
   const symbols = useMemo(() => [...new Set([
     ...data.lists.flatMap(list => list.symbols), ...Object.keys(data.watchMetrics ?? {}), ...Object.keys(data.companies ?? {}),
   ])].sort(), [data.lists, data.watchMetrics, data.companies]);
-  const keys = useMemo(() => [...new Set(Object.values(data.watchMetrics ?? {}).flatMap(Object.keys))]
+  const keys = useMemo(() => [...new Set(['PRICE', 'OPEN', 'HIGH', 'LOW', 'VOLUME', ...Object.values(data.watchMetrics ?? {}).flatMap(Object.keys)])]
     .sort((a, b) => alertFieldLabel(a).localeCompare(alertFieldLabel(b))), [data.watchMetrics]);
   const results = symbols.flatMap(key => {
     const detail = data.companies?.[key]?.theme ?? '';

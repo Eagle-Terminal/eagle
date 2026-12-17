@@ -1,3 +1,4 @@
+import { researchCache } from './researchCache.ts';
 import { useEffect, useState } from 'react';
 
 type PanelFeed<T> = { url: string; data?: T; status: 'ready' | 'stale' | 'failed' };
@@ -12,12 +13,7 @@ export function usePanelFeed<T>(url: string | undefined, validate: (value: unkno
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
       try {
-        const response = await fetch(activeUrl, {
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(25_000)]),
-          referrerPolicy: 'same-origin',
-        });
-        if (!response.ok) throw new Error('Feed unavailable');
-        const value: unknown = await response.json();
+        const value = await researchCache.load(activeUrl, refreshMs, attempt > 0);
         if (!validate(value)) throw new Error('Invalid feed response');
         const stale = typeof value === 'object' && value !== null && 'stale' in value && value.stale === true;
         if (!controller.signal.aborted) setSnapshot({ url: activeUrl, data: value, status: stale ? 'stale' : 'ready' });

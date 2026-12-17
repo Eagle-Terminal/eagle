@@ -1,3 +1,6 @@
+import { readFile } from 'node:fs/promises';
+import { cycleFeed } from './engine/research/cycles.mjs';
+import { validNaaimReports } from '../src/dashboard/naaimExposure.ts';
 import { createHash } from 'node:crypto';
 import { validCalendarDate } from '../src/dashboard/calendarDates.ts';
 import snapshots from './researchSnapshots.json' with { type: 'json' };
@@ -105,6 +108,14 @@ async function download(fetch, url) {
 
 export function createResearchRoute(fetch = globalThis.fetch) {
   const loaders = new Map([
+    ['clock', { ttl: 3_600_000, load: () => cycleFeed('clock', url => download(fetch, url)) }],
+    ['credit', { ttl: 3_600_000, load: () => cycleFeed('credit', url => download(fetch, url)) }],
+    ['naaim', { ttl: 3_600_000, load: async () => {
+      if (!process.env.EAGLE_NAAIM_FILE) throw new Error('No exposure reports configured');
+      const reports = JSON.parse(await readFile(process.env.EAGLE_NAAIM_FILE, 'utf8'));
+      if (!validNaaimReports(reports) || !reports.length) throw new Error('Invalid exposure reports');
+      return { source: 'NAAIM', reports };
+    } }],
     ['macro', { ttl: 300_000, load: async () => {
       const results = await Promise.allSettled(feeds.map(async config => {
         const items = macroHeadlines(await download(fetch, config.url), config);
@@ -139,13 +150,14 @@ export function createResearchRoute(fetch = globalThis.fetch) {
     const saved = cache.get(feed);
     if (saved && saved.until > Date.now()) return reply(200, saved.body);
     if (!inflight.has(feed)) inflight.set(feed, loader.load().then(body => {
+      body = { ...body, collected: new Date().toISOString() };
       cache.set(feed, { body, until: Date.now() + loader.ttl });
       return body;
     }).finally(() => inflight.delete(feed)));
     try {
       return reply(200, await inflight.get(feed));
     } catch (error) {
-      console.warn('Eagle research feed', feed, error.message);
+      console.warn('Eagle research feed', feed, error.name);
       if (saved && saved.until + 86_400_000 > Date.now()) return reply(200, { ...saved.body, stale: true });
       if (Object.hasOwn(snapshots, feed)) return reply(200, { ...snapshots[feed], stale: true, snapshot: true });
       return reply(502, { error: 'Research feed unavailable' });

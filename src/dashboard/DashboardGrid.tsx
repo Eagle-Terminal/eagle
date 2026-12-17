@@ -65,9 +65,12 @@ import { Grotection, GrotectionMarker, GrotectionSettingsPanel } from './Grotect
 import { DexFlow, DexFlowControls } from './DexFlow.tsx';
 import { DexRelativeVolume } from './DexRelativeVolume.tsx';
 import { News, NewsControls } from './News.tsx';
-import { LargeTransferControls, LargeTransfers } from './LargeTransfers.tsx';
+import { validNaaimReports } from './naaimExposure.ts';
+import type { NaaimReport } from './naaimExposure.ts';
+import { ChainFeed } from './ChainFeed.tsx';
+import { LargeTransferControls } from './LargeTransfers.tsx';
 import { MarketStatusBoard, MarketStatusMarker, MarketStatusSettings } from './MarketStatus.tsx';
-import { LiquidityDepth, LiquidityDepthControls } from './LiquidityDepth.tsx';
+import { LiquidityDepthControls } from './LiquidityDepth.tsx';
 import { OnChainCvd } from './OnChainCvd.tsx';
 import { WhaleFlow, WhaleFlowControls } from './WhaleFlow.tsx';
 import { CustomIndexMarker, CustomIndexPanel, CustomIndexSettings } from './CustomIndexPanel.tsx';
@@ -180,6 +183,29 @@ const EDGE_LABELS: Record<ResizeEdge, string> = {
 };
 
 /** Grade de painéis e catálogo de Add Apps. */
+function validExposureFeed(value: unknown): value is { reports: NaaimReport[] } {
+  return !!value && validNaaimReports((value as { reports: NaaimReport[] }).reports);
+}
+type CycleData = { source: string; series: { month: string; spread: number; gap: number; inflation: number }[] };
+function validCycle(value: unknown): value is CycleData {
+  const data = value as CycleData;
+  return !!data && typeof data.source === 'string' && Array.isArray(data.series) && data.series.length >= 4 &&
+    data.series.every(row => row && typeof row.month === 'string' && (Number.isFinite(row.spread) ||
+      (Number.isFinite(row.gap) && Number.isFinite(row.inflation))));
+}
+function CyclePanel({ credit }: { credit: boolean }) {
+  const feed = usePanelFeed(historyPilot ? '/api/research?feed=' + (credit ? 'credit' : 'clock') : undefined, validCycle, 3600000);
+  const data = feed.data;
+  const series = data?.series.every(row => credit ? Number.isFinite(row.spread) : Number.isFinite(row.gap) && Number.isFinite(row.inflation))
+    ? data.series : undefined;
+  return <>
+    {series && <small className="panel-price-source">{data?.source} · {series.at(-1)?.month}
+      {feed.status !== 'ready' && ' · Last received'}</small>}
+    {feed.status === 'failed' && !series && <small role="status">Cycle unavailable. <button onClick={feed.retry}>Retry</button></small>}
+    {credit ? <CreditQuadrants series={series} /> : <EconomicQuadrants series={series} />}
+  </>;
+}
+
 export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, openPositions, journalTrades, journalRange = allJournalDates, onJournalRange, journalNotebook, journalModelBooks, journalMarket, aiTerminal, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, chartLibrary = DEFAULT_CHART_LIBRARY, drawingSources = [], layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings, appSounds }: {
   dashboard: LocatedDashboard;
   alerts?: AssetAlert[];
@@ -223,6 +249,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   const { market: priceMarket, calculatorMarket, scopes: priceScopes, history: panelPrices } =
     usePanelMarketData(market, panels, calendarToday);
   const symbol = market.symbol ?? null;
+  const exposure = usePanelFeed(historyPilot && !market.naaimReports?.length && panels.some(p => p.kind === 'naaim-exposure')
+    ? '/api/research?feed=naaim' : undefined, validExposureFeed, 3600000);
   const cotPanels = panels.filter(panel => panel.kind === 'cot-positioning');
   const cotFeed = useCotMarkets(cotPanels.length > 0, cotPanels.map(panel => panel.cotMarketId ?? ''), market.cotMarkets);
   const cotMarkets = cotFeed.markets;
@@ -660,10 +688,10 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                   onSettings={bubbleChart => updateOptions(panel.id, { bubbleChart })} />
                 : panel.kind === 'ai-terminal' ? <AiTerminal data={market} state={aiTerminal} selected={symbol}
                   selectSymbol={selectSymbol} apply={apply} update={updateMarket} />
-                : panel.kind === 'naaim-exposure' ? <Suspense fallback={null}><NaaimExposure reports={market.naaimReports ?? []}
-                  prices={market.priceHistory} /></Suspense>
-                : panel.kind === 'investment-clock' ? <EconomicQuadrants />
-                : panel.kind === 'credit-cycle' ? <CreditQuadrants />
+                : panel.kind === 'naaim-exposure' ? <Suspense fallback={null}><NaaimExposure reports={market.naaimReports?.length ? market.naaimReports : exposure.data?.reports ?? []}
+                  prices={priceMarket.priceHistory} /></Suspense>
+                : panel.kind === 'investment-clock' ? <CyclePanel credit={false} />
+                : panel.kind === 'credit-cycle' ? <CyclePanel credit />
                 : panel.kind === 'fear-greed' ? <FearGreed />
                 : panel.kind === 'aaii-sentiment' ? <AaiiSentiment />
                 : panel.kind === 'grotection' ? <Grotection settings={panel.grotection}
@@ -683,10 +711,10 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : panel.kind === 'dex-rvol' ? <DexRelativeVolume settings={panel.rvol} flow={market.dexFlow?.[panel.rvol?.token ?? 'WETH']} />
                 : panel.kind === 'market-status' ? <MarketStatusBoard settings={panel.marketStatus} />
                 : panel.kind === 'world-map' ? <Suspense fallback={null}><WorldMapBoard settings={panel.worldMap} onSettings={setWorldMap} /></Suspense>
-                : panel.kind === 'large-transfers' ? <LargeTransfers settings={panel.transfers}
-                  transfers={market.largeTransfers?.[panel.transfers?.token ?? 'WETH']?.[panel.transfers?.tier ?? '100K']} />
-                : panel.kind === 'dex-depth' ? <LiquidityDepth settings={panel.depth}
-                  book={market.depthBooks?.[panel.depth?.token ?? 'WETH']} />
+                : panel.kind === 'large-transfers' ? <ChainFeed kind="transfers" settings={panel.transfers}
+                  saved={market.largeTransfers?.[panel.transfers?.token ?? 'WETH']?.[panel.transfers?.tier ?? '100K']} />
+                : panel.kind === 'dex-depth' ? <ChainFeed kind="depth" settings={panel.depth}
+                  saved={market.depthBooks?.[panel.depth?.token ?? 'WETH']} />
                 : panel.kind === 'whale-volume' ? <DexTradeFeed token={panel.whale?.token ?? 'WETH'}
                   saved={!!market.whaleFlow?.[panel.whale?.token ?? 'WETH']?.[panel.whale?.tier ?? '100K']?.length}>
                   {feed => <WhaleFlow settings={panel.whale} allFlow={feed?.flow ?? market.dexFlow?.[panel.whale?.token ?? 'WETH']}
@@ -732,7 +760,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                   settings={positionSize} onSettings={setPositionSize} />
                 : reports ? <ReportsPanel data={priceMarket} selected={selectedReports} expanded={!!activeReportPicker}
                   onChoose={anchor => openReportPicker(anchor, true)} />
-                : panel.kind === 'alerts' ? <AlertsPanel alerts={alerts} history={alertHistory} data={market}
+                : panel.kind === 'alerts' ? <AlertsPanel alerts={alerts} history={alertHistory} data={priceMarket}
                   selected={symbol} selectSymbol={selectSymbol} apply={apply} />
                 : <p className="grid-panel-placeholder">{content}</p>}
             </div>

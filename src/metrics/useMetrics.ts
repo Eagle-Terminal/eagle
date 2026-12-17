@@ -28,12 +28,13 @@ async function get(path: string, params: Record<string, string>) {
   }
 }
 
-function metricProfile(symbol: string) {
-  const cached = profiles.get(symbol);
+function metricProfile(symbol: string, asOf?: string) {
+  const key = symbol + '|' + (asOf ?? 'latest');
+  const cached = profiles.get(key);
   if (cached && cached.until > Date.now()) return cached.pending;
   if (profiles.size >= 300) profiles.delete(profiles.keys().next().value!);
-  const pending = get('/api/metric-inputs', { symbol }) as Promise<Partial<MetricInputs> | undefined>;
-  profiles.set(symbol, { until: Date.now() + ttl, pending });
+  const pending = get('/api/metric-inputs', { symbol, ...(asOf ? { asOf } : {}) }) as Promise<Partial<MetricInputs> | undefined>;
+  profiles.set(key, { until: Date.now() + ttl, pending });
   return pending;
 }
 
@@ -133,12 +134,28 @@ export function useMetricSnapshots(symbols: readonly string[], detailed = false)
 
 type ClosedDailyInput = { symbol: string; asOf: string; bars: readonly Bar[]; version: string | null };
 const screenRequests = new Map<string, { until: number; pending: Promise<MetricValues> }>();
-function screenSnapshot(symbol: string, ids: readonly string[], input: ClosedDailyInput, benchmark: ClosedDailyInput | undefined, profile: boolean) {
-  const key = JSON.stringify([symbol, ids, input.asOf, input.version, benchmark?.version, profile]);
+type Observation = Partial<MetricInputs> & { observation?: { version: string } };
+export async function researchBatch(symbols: string[], asOf: string, fetcher: typeof fetch = fetch): Promise<Record<string, Observation>> {
+  if (!symbols.length) return {};
+  try {
+    const response = await fetcher('/api/metric-inputs?' + new URLSearchParams({ symbols: symbols.join(','), asOf }),
+      { signal: AbortSignal.timeout(25000) });
+    if (response.status === 413 && symbols.length > 1) {
+      const mid = Math.ceil(symbols.length / 2);
+      return { ...await researchBatch(symbols.slice(0, mid), asOf, fetcher), ...await researchBatch(symbols.slice(mid), asOf, fetcher) };
+    }
+    if (!response.ok) return {};
+    const data = await response.json();
+    if (data.asOf !== asOf || !data.rows) return {};
+    return Object.fromEntries(symbols.flatMap(s => data.rows[s]?.observation?.version && data.rows[s].observation.cut === asOf ? [[s, data.rows[s]]] : []));
+  } catch { return {}; }
+}
+function screenSnapshot(symbol: string, ids: readonly string[], input: ClosedDailyInput, benchmark: ClosedDailyInput | undefined, source?: Observation) {
+  const key = JSON.stringify([symbol, ids, input.asOf, input.version, benchmark?.version, source?.observation?.version]);
   const cached = screenRequests.get(key);
   if (cached && cached.until > Date.now()) return cached.pending;
   if (screenRequests.size >= 300) screenRequests.delete(screenRequests.keys().next().value!);
-  const pending = Promise.all([profile ? metricProfile(symbol) : undefined, import('./evaluate.ts')]).then(([source, { createMetricEvaluator }]) => {
+  const pending = import('./evaluate.ts').then(({ createMetricEvaluator }) => {
     const evaluate = createMetricEvaluator({ ...source, symbol, bars: input.bars, asOf: input.asOf,
       benchmark: benchmark?.asOf === input.asOf ? benchmark.bars : undefined,
       profile: { ...source?.profile, benchmarkId: 'SPY', regularClosed: true, livePrice: undefined },
@@ -166,18 +183,29 @@ export function useDailyMetricDetails(symbols: readonly string[], ids: readonly 
     if (!ids.length || !members.length) return;
     let active = true;
     const values: Record<string, MetricValues> = {};
+    const groups = new Map<string, string[]>();
+    for (const ticker of members) {
+      const asOf = inputs[historySymbolFor(ticker)!].asOf;
+      if (!groups.has(asOf)) groups.set(asOf, []);
+      groups.get(asOf)!.push(ticker);
+    }
+    const batches = [...groups].flatMap(([asOf, list]) => Array.from({ length: Math.ceil(list.length / 32) },
+      (_, i) => ({ asOf, symbols: list.slice(i * 32, i * 32 + 32) })));
     let next = 0;
     async function worker() {
-      while (active && next < members.length) {
-        const symbol = members[next++];
-        values[symbol] = await screenSnapshot(symbol, ids, inputs[historySymbolFor(symbol)!], inputs.SPY, profile);
-        // Keep the universe projection stable until all inputs have settled.
+      while (active && next < batches.length) {
+        const { asOf, symbols } = batches[next++];
+        const observations = profile ? await researchBatch(symbols, asOf) : {};
+        for (const symbol of symbols) {
+          if (!active) return;
+          values[symbol] = await screenSnapshot(symbol, ids, inputs[historySymbolFor(symbol)!], inputs.SPY, observations[symbol]);
+        }
       }
     }
     void Promise.all(Array.from({ length: Math.min(3, members.length) }, worker)).then(() => {
       if (active) set({ key, values });
     });
     return () => { active = false; };
-  }, [key]);
+  }, [key, inputs]);
   return useMemo(() => state?.key === key ? state.values : {}, [state, key]);
 }

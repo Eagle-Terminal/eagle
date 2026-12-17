@@ -7,13 +7,13 @@ export type DailyRow = { symbol: string; asOf: string; market: 'us' | 'crypto'; 
 type Reply = { schema: number; at: number; cutoff: { us: string; crypto: string }; rows: DailyRow[] };
 type Snapshot = { rows: Record<string, DailyRow>; error: boolean; cutoff?: Reply['cutoff'] };
 const empty: Snapshot = { rows: {}, error: false };
-const requests = new Map<string, { until: number; weight: number; promise: Promise<Snapshot> }>();
+const requests = new Map<string, { consumers: number; controller: AbortController; pending: boolean; until: number; weight: number; promise: Promise<Snapshot> }>();
 const MAX_RETAINED_BARS = 550_000;
 const TTL = 60_000;
 const LIMIT = 64;
 
 export async function fetchDailySnapshot(symbols: readonly string[], metrics: readonly string[], at: number,
-  fetcher: typeof fetch = fetch, metricSymbols: readonly string[] = symbols): Promise<Snapshot> {
+  fetcher: typeof fetch = fetch, metricSymbols: readonly string[] = symbols, signal?: AbortSignal): Promise<Snapshot> {
   const members = [...new Set(symbols)].sort();
   const requestedMetrics = new Set(metricSymbols);
   const groups = [{ symbols: members.filter(s => metrics.length && requestedMetrics.has(s)), ids: metrics },
@@ -23,18 +23,25 @@ export async function fetchDailySnapshot(symbols: readonly string[], metrics: re
   const rows: Record<string, DailyRow> = {};
   let cutoff: Reply['cutoff'] | undefined, error = false, conflict = false, i = 0;
   async function worker() {
-    while (i < batches.length) {
+    while (!signal?.aborted && !conflict && i < batches.length) {
       const { symbols: batch, ids } = batches[i++];
       try {
         const response = await fetcher('/api/market-daily?' + new URLSearchParams({
-          symbols: batch.join(','), at: String(at), bars: '260', metrics: ids.join(','),
-        }), { signal: AbortSignal.timeout(45_000) });
+          symbols: batch.join(','), at: String(at), bars: '260', metrics: ids.join(','), format: 'tuple',
+        }), { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(45_000)]) : AbortSignal.timeout(45_000) });
         if (!response.ok) throw new Error('Daily query failed');
         const result: Reply = await response.json();
         if (result.schema !== 1 || result.at !== at || !result.cutoff || !Array.isArray(result.rows) ||
           result.rows.length !== batch.length || new Set(result.rows.map(row => row.symbol)).size !== batch.length ||
           result.rows.some(row => !batch.includes(row.symbol) || row.asOf !== result.cutoff[row.market] ||
             !['ready', 'short', 'missing', 'gapped'].includes(row.state) || !Array.isArray(row.bars))) throw new Error('Invalid snapshot');
+        if ('format' in result && result.format === 'tuple') {
+          for (const row of result.rows) row.bars = row.bars.map(tuple => {
+            if (!Array.isArray(tuple) || tuple.length !== 6 || !tuple.every(Number.isFinite)) throw new Error('Invalid OHLCV');
+            const [time, open, high, low, close, volume] = tuple;
+            return { time, open, high, low, close, volume };
+          });
+        }
         if (cutoff && (cutoff.us !== result.cutoff.us || cutoff.crypto !== result.cutoff.crypto)) { conflict = true; throw new Error('Cutoff changed'); }
         cutoff = result.cutoff;
         for (const row of result.rows) rows[row.symbol] = row;
@@ -42,20 +49,23 @@ export async function fetchDailySnapshot(symbols: readonly string[], metrics: re
     }
   }
   await Promise.all(Array.from({ length: Math.min(3, batches.length) }, worker));
-  return conflict ? { rows: {}, error: true } : { rows, cutoff, error };
+  return conflict || signal?.aborted ? { rows: {}, error: true } : { rows, cutoff, error };
 }
 
 function load(key: string, symbols: string[], ids: string[], metricSymbols: string[], refresh: boolean) {
   const saved = requests.get(key);
-  if (!refresh && saved && saved.until > Date.now()) { requests.delete(key); requests.set(key, saved); return saved.promise; }
+  if (saved && (saved.pending || (!refresh && saved.until > Date.now()))) { requests.delete(key); requests.set(key, saved); return saved; }
   requests.delete(key);
   const weight = symbols.length * 260;
   while (requests.size && (requests.size >= 4 || weight + [...requests.values()].reduce((sum, entry) => sum + entry.weight, 0) > MAX_RETAINED_BARS))
     requests.delete(requests.keys().next().value!);
-  const promise = fetchDailySnapshot(symbols, ids, Date.now(), fetch, metricSymbols);
-  requests.set(key, { until: Date.now() + TTL, weight, promise });
+  const controller = new AbortController();
+  const promise = fetchDailySnapshot(symbols, ids, Date.now(), fetch, metricSymbols, controller.signal);
+  const item = { consumers: 0, controller, pending: true, until: 0, weight, promise };
+  requests.set(key, item);
+  promise.then(() => { item.pending = false; item.until = Date.now() + TTL; });
   promise.then(result => { if (result.error && requests.get(key)?.promise === promise) requests.delete(key); });
-  return promise;
+  return item;
 }
 
 /** One bounded, closed-session collection per dashboard. Publish only after all batches settle. */
@@ -68,8 +78,19 @@ export function useMarketSnapshot(symbols: readonly string[], metricIds: readonl
     const [members, ids, metricMembers]: [string[], string[], string[]] = JSON.parse(key);
     if (!members.length) return;
     let active = true;
-    void load(key, members, ids, metricMembers, attempt > 0).then(value => { if (active) set({ key, value }); });
-    return () => { active = false; };
+    const item = load(key, members, ids, metricMembers, attempt > 0);
+    item.consumers++;
+    void item.promise.then(value => { if (active) set({ key, value }); });
+    return () => {
+      active = false;
+      item.consumers--;
+      // Allow a sibling or a StrictMode remount to subscribe before cancelling the shared work.
+      queueMicrotask(() => {
+        if (item.consumers || !item.pending) return;
+        if (requests.get(key) === item) requests.delete(key);
+        item.controller.abort();
+      });
+    };
   }, [key, attempt]);
   const result = state?.key === key ? state.value : empty;
   return useMemo(() => {

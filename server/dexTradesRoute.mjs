@@ -91,11 +91,13 @@ export function createDexTradesRoute(fetch = globalThis.fetch) {
         Number.isSafeInteger(time) && time > 0 && time < lastComplete && Number.isFinite(usd) && usd >= 0
           ? [{ at: new Date(time * 1000).toISOString(), volume: usd }] : [])
         .sort((a, b) => a.at.localeCompare(b.at));
-      return { token, network, pool: pool.name, volume };
+      const unique = [...new Map(volume.map(row => [row.at, row])).values()];
+      return { token, network, pool: pool.name, poolAddress: pool.address, source: 'GeckoTerminal',
+        start: unique[0]?.at, end: unique.at(-1)?.at, count: unique.length, volume: unique };
     }
     const trades = await get(path + '/trades');
     if (!Array.isArray(trades)) throw new Error('Invalid pool trades');
-    return { token, network, pool: pool.name, ...poolTrades(trades, address, network) };
+    return { token, network, pool: pool.name, poolAddress: pool.address, source: 'GeckoTerminal', ...poolTrades(trades, address, network) };
   }
   return async (req, res) => {
     const reply = (status, data) => res.writeHead(status, {

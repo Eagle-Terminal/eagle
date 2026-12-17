@@ -1,3 +1,4 @@
+import { validTicker } from './validTicker.ts';
 import { matchesRetiredSymbols, removeRetiredMarketSnapshots, removeRetiredSamples } from './retiredMarketSamples.ts';
 import { validEarningsEvents } from './earningsCalendar.ts';
 import type { EarningsEvent } from './earningsCalendar.ts';
@@ -126,7 +127,7 @@ export const WATCH_COLUMN_IDS = (Object.keys(WATCH_COLUMNS) as WatchFieldId[]).f
 export const DEFAULT_WATCH_COLUMNS: WatchColumn[] = [{ id: 'Ticker' }];
 export const MIN_WATCH_COLUMN_WIDTH = 44;
 export const MAX_WATCH_COLUMN_WIDTH = 480;
-export const validTicker = (symbol: string) => /^[A-Z0-9.-]{1,12}$/.test(symbol);
+export { validTicker };
 
 export type WatchSource = { kind: 'folder' | 'list'; id: string };
 export type WatchScreen = { source?: WatchSource } & ({ condition: string; rules?: never } | { condition?: never; rules: ScanRule[] });

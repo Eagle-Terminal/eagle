@@ -8,6 +8,7 @@ import { createCotRoute } from './server/cotRoute.mjs';
 import { createNewsRoute } from './server/newsRoute.mjs';
 import { createResearchRoute } from './server/researchRoute.mjs';
 import { createMarketCloseRoute } from './server/marketCloseRoute.mjs';
+import { createChainRoute } from './server/engine/research/onChain.mjs';
 import { createDexTradesRoute } from './server/dexTradesRoute.mjs';
 import { createFmpResearchRoute } from './server/fmpResearchRoute.mjs';
 
@@ -31,6 +32,7 @@ function chartHistoryPilot(headers) {
       server.middlewares.use('/api/news', createNewsRoute());
       server.middlewares.use('/api/research', createResearchRoute());
       server.middlewares.use('/api/market-close', createMarketCloseRoute());
+      server.middlewares.use('/api/chain', createChainRoute());
       server.middlewares.use('/api/dex-trades', createDexTradesRoute());
       server.middlewares.use('/api/fmp-research', createFmpResearchRoute());
       for (const [path, respond] of [['/api/chart-history', historyResponse], ['/api/chart-live', historyLiveResponse]]) {

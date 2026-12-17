@@ -1,4 +1,4 @@
-import { validTicker } from './marketData.ts';
+import { validTicker } from './validTicker.ts';
 import type { MarketData } from './marketData.ts';
 
 export const alertDurations = { forever: 'Forever', once: 'One time', '1m': '1 month', '3m': '3 months', '6m': '6 months', '9m': '9 months' } as const;

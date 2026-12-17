@@ -11,6 +11,9 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createAssetNamesRoute } from './assetNamesRoute.mjs';
+import { resolve } from 'node:path';
+import { openPrivateStore, alertWorker } from './engine/private/store.mjs';
+import { createPrivateRoute, privateOwners } from './engine/private/route.mjs';
 import { createEagleEngine } from './engine/index.mjs';
 import { dailyQueryResponse } from './engine/marketData/dailyQuery.mjs';
 import { MAX_NOTICE_BYTES, historyLiveResponse, historyResponse, noticeResponse, noticesResponse, storedBarsResponse } from './historyRoute.mjs';
@@ -59,6 +62,13 @@ const engine = createEagleEngine({
   log: message => console.warn(new Date().toISOString(), message),
 });
 const { history: pilot, daily, query } = engine.marketData;
+if (!!env.EAGLE_PRIVATE_DB !== !!env.EAGLE_PRIVATE_OWNERS) fail('Set both private database and owners');
+if (env.EAGLE_PRIVATE_DB && env.EAGLE_HISTORY_DB && resolve(env.EAGLE_PRIVATE_DB) === resolve(env.EAGLE_HISTORY_DB))
+  fail('Use a separate private database');
+const owners = env.EAGLE_PRIVATE_OWNERS && privateOwners(env.EAGLE_PRIVATE_OWNERS);
+const privateStore = env.EAGLE_PRIVATE_DB && openPrivateStore(env.EAGLE_PRIVATE_DB, Date.now, new Set(owners.values()));
+const privateRoute = privateStore && createPrivateRoute({ store: privateStore, keys: owners });
+const alerts = privateStore && alertWorker(privateStore, pilot);
 // Memory of the whole container (cgroup v2, then v1), when the service runs in one.
 function containerMiB() {
   for (const file of ['/sys/fs/cgroup/memory.current', '/sys/fs/cgroup/memory/memory.usage_in_bytes']) {
@@ -94,7 +104,10 @@ async function handle(req, res) {
     res.end(body);
   };
   const url = new URL(req.url ?? '/', 'http://history.local');
-  // Chart notices are the only writes, posted by the dev server's proxy with the token.
+  if (url.pathname === '/api/private-workspace') {
+    if (!authorized(req)) { unauthorized++; return reply(401, '{}'); }
+    return privateRoute ? privateRoute(req, res) : reply(503, '{}');
+  }
   const notice = url.pathname === '/api/chart-notice';
   if (req.method !== (notice ? 'POST' : 'GET')) return reply(405, '{"error":"Method not allowed"}', { Allow: notice ? 'POST' : 'GET' });
   if (url.pathname === '/health') return reply(200, '{"ok":true}');
@@ -118,7 +131,7 @@ async function handle(req, res) {
     const memory = process.memoryUsage();
     const mib = bytes => +(bytes / 2 ** 20).toFixed(2);
     try {
-      return reply(200, JSON.stringify({ ...pilot.stats(), dailySync: daily?.stats() ?? null, analytics: engine.analytics.stats(), unauthorized, uptimeSeconds: Math.round(process.uptime()),
+      return reply(200, JSON.stringify({ ...pilot.stats(), dailySync: daily?.stats() ?? null, analytics: engine.analytics.stats(), dailyReads: query.stats(), alerts: alerts?.stats() ?? null, unauthorized, uptimeSeconds: Math.round(process.uptime()),
         memoryMiB: { rss: mib(memory.rss), heapUsed: mib(memory.heapUsed), external: mib(memory.external), container: containerMiB() } }));
     } catch (error) {
       return reply(500, JSON.stringify({ error: error.message }));
@@ -150,8 +163,9 @@ const host = env.HOST ?? '127.0.0.1';
 server.listen(port, host, () => {
   console.log(`Eagle history service listening on ${host}:${port}`);
   engine.start();
+  alerts?.start();
 });
 for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => {
-  const stopped = engine.stop();
-  server.close(async () => { await stopped; store?.close(); process.exit(0); });
+  const stopped = Promise.resolve(alerts?.stop()).then(() => engine.stop());
+  server.close(async () => { await stopped; privateStore?.close(); store?.close(); process.exit(0); });
 });

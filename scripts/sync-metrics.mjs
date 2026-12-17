@@ -1,6 +1,6 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { publishInputs } from '../server/engine/research/revisions.mjs';
 import { collectMetricInputs } from '../server/metricProviders.mjs';
 import { collectSecStatements } from '../server/secMetricStatements.mjs';
 
@@ -19,12 +19,15 @@ let tickerIndex;
 for (const symbol of symbols) {
   const target = resolve(directory, symbol + '.json');
   const { snapshot, errors } = await collectMetricInputs(symbol, { fmpKey, massiveKey });
+  const sources = Object.fromEntries(Object.keys(snapshot).filter(k => k !== 'symbol' && snapshot[k] &&
+    (!Array.isArray(snapshot[k]) || snapshot[k].length)).map(field => [field, ['shortInterest', 'guidance'].includes(field) ? 'Massive' : 'FMP']));
   if (userAgent && (!snapshot.quarter || !snapshot.annual)) {
     try {
       const sec = await collectSecStatements(symbol, tickerIndex, { userAgent });
       tickerIndex = sec.index;
-      if (sec.snapshot.quarter?.length && !snapshot.quarter) snapshot.quarter = sec.snapshot.quarter;
-      if (sec.snapshot.annual?.length && !snapshot.annual) snapshot.annual = sec.snapshot.annual;
+      if (sec.snapshot.quarter?.length && !snapshot.quarter) { snapshot.quarter = sec.snapshot.quarter; sources.quarter = 'SEC'; }
+      if (sec.snapshot.annual?.length && !snapshot.annual) { snapshot.annual = sec.snapshot.annual; sources.annual = 'SEC'; }
+      if (sec.snapshot.profile) sources.profile = snapshot.profile ? 'SEC/FMP' : 'SEC';
       snapshot.profile = { ...sec.snapshot.profile, ...snapshot.profile };
     } catch (error) {
       errors.push({ dataset: 'SEC companyfacts', status: error.status ?? 'unavailable' });
@@ -39,6 +42,7 @@ for (const symbol of symbols) {
   const next = { ...previous, ...snapshot };
   next.profile = { ...previous.profile, ...Object.fromEntries(Object.entries(snapshot.profile ?? {}).filter(([, value]) => value != null)) };
   for (const name of ['quarter', 'annual', 'estimates', 'guidance', 'ownership', 'dividends', 'earnings', 'shortInterest']) {
+    if (!snapshot[name]?.length && previous[name]?.length) next[name] = previous[name];
     if (!snapshot[name]?.length || !previous[name]?.length) continue;
     const key = row => [row.date, row.fiscalYear, row.quarter].join('|');
     const combined = new Map(previous[name].map(row => [key(row), row]));
@@ -49,9 +53,7 @@ for (const symbol of symbols) {
     }
     next[name] = [...combined.values()];
   }
-  const staging = target + '.' + randomUUID() + '.tmp';
-  await writeFile(staging, JSON.stringify(next), { flag: 'wx' });
-  await rename(staging, target);
+  await publishInputs(directory, { ...next, sources: { ...previous.sources, ...sources } });
   console.log(symbol, errors.length ? errors : 'updated');
   if (errors.length) process.exitCode = 1;
 }

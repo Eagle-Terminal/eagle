@@ -1,3 +1,4 @@
+import { publishInputs } from './engine/research/revisions.mjs';
 import { timingSafeEqual } from 'node:crypto';
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -29,7 +30,7 @@ const routes = createHistoryRoutes({ base: upstream, token: upstreamToken, log: 
 const readMetrics = createMetricInputsRoute(disk);
 const pending = new Map();
 const dayMs = 86_400_000;
-const collectorVersion = 2;
+const collectorVersion = 3;
 let queue = Promise.resolve();
 let secTickerIndex;
 const secAttempts = new Map();
@@ -68,6 +69,10 @@ function collect(symbol) {
     const fetchCommercial = !recent && await admit();
     const { snapshot, errors } = fetchCommercial
       ? await collectMetricInputs(symbol, { fmpKey, massiveKey, basicFmp: true }) : { snapshot: { symbol }, errors: [] };
+    const sources = { ...existing?.sources };
+    for (const field of Object.keys(snapshot)) if (field !== 'symbol' && snapshot[field] &&
+        (!Array.isArray(snapshot[field]) || snapshot[field].length))
+      sources[field] = ['shortInterest', 'guidance'].includes(field) ? 'Massive' : 'FMP';
     if (secAgent && (fetchCommercial || (!existing?.quarter?.length || !existing?.annual?.length)) &&
         Date.now() - (secAttempts.get(symbol) ?? 0) >= dayMs) {
       secAttempts.set(symbol, Date.now());
@@ -75,8 +80,9 @@ function collect(symbol) {
         const { index, snapshot: statements } = await collectSecStatements(symbol, secTickerIndex,
           { userAgent: secAgent, knownCik: snapshot.profile?.cik ?? existing?.profile?.cik });
         secTickerIndex = index;
-        if (statements.quarter?.length > (snapshot.quarter?.length ?? 0)) snapshot.quarter = statements.quarter;
-        if (statements.annual?.length > (snapshot.annual?.length ?? 0)) snapshot.annual = statements.annual;
+        if (statements.quarter?.length > (snapshot.quarter?.length ?? 0)) { snapshot.quarter = statements.quarter; sources.quarter = 'SEC'; }
+        if (statements.annual?.length > (snapshot.annual?.length ?? 0)) { snapshot.annual = statements.annual; sources.annual = 'SEC'; }
+        if (statements.profile) sources.profile = snapshot.profile ? 'SEC/FMP' : 'SEC';
         if (statements.profile) snapshot.profile = {
           ...existing?.profile, ...statements.profile,
           ...Object.fromEntries(Object.entries(snapshot.profile ?? {}).filter(([, value]) => value != null)),
@@ -90,8 +96,7 @@ function collect(symbol) {
       ? snapshot[key].length > 0 : Object.values(snapshot[key] ?? {}).some(value => value != null)));
     if (fields.length) {
       const data = Object.fromEntries(fields.map(key => [key, snapshot[key]]));
-      await writeFile(target + '.tmp', JSON.stringify({ ...existing, ...data, symbol, collectorVersion }), { mode: 0o600 });
-      await rename(target + '.tmp', target);
+      await publishInputs(disk, { ...existing, ...data, sources, symbol, collectorVersion });
     }
     if (fetchCommercial || fields.length || errors.length) console.log(JSON.stringify({ kind: 'metric-sync', symbol, fields, errors }));
   }).catch(error => {
@@ -111,8 +116,8 @@ const server = createServer(async (req, res) => {
   }
   if (req.method === 'GET' && address.pathname === '/api/metric-inputs') {
     const symbol = address.searchParams.get('symbol');
-    const listed = historySymbolFor(symbol);
-    if (listed && !isCryptoSymbol(listed)) await collect(symbol);
+    const listed = symbol && historySymbolFor(symbol);
+    if (listed && !isCryptoSymbol(listed) && !address.searchParams.has('asOf')) await collect(symbol);
     return serveHistoryRoute(readMetrics, req, res);
   }
   const route = routes.get(address.pathname);
@@ -120,5 +125,13 @@ const server = createServer(async (req, res) => {
 });
 server.listen(Number(process.env.PORT ?? 8080), '::', () => {
   console.log('Eagle metrics service listening');
-  for (const ticker of ['AAPL', 'MSFT', 'NVDA']) void collect(ticker);
+  const watch = [...new Set((process.env.EAGLE_RESEARCH_SYMBOLS ?? 'AAPL,MSFT,NVDA').split(',')
+    .map(s => s.trim()).filter(s => historySymbolFor(s) && !isCryptoSymbol(historySymbolFor(s))))];
+  // Rotate large lists to avoid spending the entire daily allowance on the first symbols.
+  const refresh = () => {
+    const start = watch.length ? Math.floor(Date.now() / dayMs) * 15 % watch.length : 0;
+    for (const ticker of [...watch.slice(start), ...watch.slice(0, start)].slice(0, 15)) void collect(ticker);
+  };
+  refresh();
+  setInterval(refresh, dayMs).unref();
 });

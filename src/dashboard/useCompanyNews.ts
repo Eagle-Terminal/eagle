@@ -1,3 +1,4 @@
+import { researchCache } from './researchCache.ts';
 import { useEffect, useState } from 'react';
 import { historyPilot, historySymbolFor } from '../chart/historyPilot.ts';
 import { MAX_NEWS, validNewsItems } from './news.ts';
@@ -7,18 +8,15 @@ const EMPTY: NewsItem[] = [];
 const REFRESH_MS = 120_000;
 const SYMBOLS_PER_REQUEST = 50;
 
-async function loadCompanyNews(scope: string, signal: AbortSignal) {
+async function loadCompanyNews(scope: string, signal: AbortSignal, retry: boolean) {
   const symbols = scope ? scope.split(',') : [];
   const items = new Map<string, NewsItem>();
   let stale = false;
   for (let offset = 0; offset < Math.max(1, symbols.length); offset += SYMBOLS_PER_REQUEST) {
     const batch = symbols.slice(offset, offset + SYMBOLS_PER_REQUEST);
     const query = batch.length ? '?' + new URLSearchParams({ symbols: batch.join(',') }) : '';
-    const response = await fetch('/api/news' + query, {
-      signal: AbortSignal.any([signal, AbortSignal.timeout(22_000)]),
-    });
-    if (!response.ok) throw new Error('Company news unavailable');
-    const data = await response.json();
+    if (signal.aborted) throw new Error('Subscription ended');
+    const data = await researchCache.load('/api/news' + query, REFRESH_MS, retry) as { items: NewsItem[]; stale?: boolean };
     if (!validNewsItems(data?.items)) throw new Error('Invalid company news response');
     for (const item of data.items) {
       if (item.feed === 'companies') items.set(item.id, item);
@@ -45,7 +43,7 @@ export function useCompanyNews(enabled: boolean, symbols: string[] | undefined) 
     let timer: ReturnType<typeof setTimeout> | undefined;
     async function refresh() {
       try {
-        const { items, stale } = await loadCompanyNews(key, controller.signal);
+        const { items, stale } = await loadCompanyNews(key, controller.signal, attempt > 0);
         if (!controller.signal.aborted) setSnapshot({ key, items, status: stale ? 'stale' : 'ready' });
       } catch {
         if (!controller.signal.aborted) setSnapshot(previous =>

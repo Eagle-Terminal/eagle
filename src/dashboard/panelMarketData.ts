@@ -22,6 +22,9 @@ export function panelPriceSymbols(data: MarketData, panels: readonly DashboardPa
   for (const panel of panels) {
     let symbols: string[];
     switch (panel.kind) {
+      case 'naaim-exposure':
+        symbols = ['SPY', 'QQQ'].filter(ticker => !Object.keys(data.priceHistory?.[ticker] ?? {}).length);
+        break;
       case 'position-size-calculator':
         symbols = [positionSizeInputs(panel.positionSize ?? defaultPositionSize, selected).ticker];
         break;

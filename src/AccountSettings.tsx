@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { PrivateSettings } from './PrivateWorkspace.tsx';
 import { AccountDialog, currentPlan } from './AccountPages.tsx';
 import { profileFields } from './appearance.ts';
 import type { Profile } from './appearance.ts';
@@ -28,6 +29,7 @@ export function ProfileSettings({ profile, apply }: { profile?: Profile; apply: 
       </div>
     </fieldset>
     <ProfileDetails profile={profile} apply={apply} />
+    <PrivateSettings />
     <fieldset className="settings-card">
       <legend>Password</legend>
       <button type="button" className="settings-button" disabled>Change password</button>

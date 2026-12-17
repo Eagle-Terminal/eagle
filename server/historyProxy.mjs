@@ -4,6 +4,9 @@
 // forwards a chart's notice, at most 2 KB.
 import { isHistorySeries, isHistorySymbol } from '../src/chart/historyUniverse.ts';
 import { dailyQueryParams } from './engine/marketData/dailyParams.mjs';
+import { createPrivateRoute } from './engine/private/route.mjs';
+import { createChainRoute } from './engine/research/onChain.mjs';
+import { validCut, researchBatch } from './engine/research/revisions.mjs';
 import { createMetricInputsRoute } from './metricInputsRoute.mjs';
 import { createAssetNamesRoute } from './assetNamesRoute.mjs';
 import { createCotRoute } from './cotRoute.mjs';
@@ -73,7 +76,7 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
       const parsed = dailyQueryParams(params);
       if (!parsed) return reply(400, '{"error":"Invalid daily query"}');
       return forward('/api/market-daily', new URLSearchParams({ symbols: parsed.symbols.join(','), bars: String(parsed.bars),
-        at: String(parsed.at), metrics: parsed.metricIds.join(',') }), 'daily query', reply, res);
+        at: String(parsed.at), metrics: parsed.metricIds.join(','), ...(params.get('format') === 'tuple' ? { format: 'tuple' } : {}) }), 'daily query', reply, res);
     }
     if (fmpResearch) {
       const feed = params.get('feed');
@@ -86,9 +89,17 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
       return forward('/api/news', new URLSearchParams(symbols.length ? { symbols: symbols.join(',') } : {}), 'news', reply, res);
     }
     if (metrics) {
+      if (params.has('symbols')) {
+        const members = researchBatch(params);
+        if (!members) return reply(400, '{}');
+        return forward('/api/metric-inputs', new URLSearchParams({ symbols: members.join(','), asOf: params.get('asOf') }),
+          'fundamental batch', reply, res);
+      }
       const ticker = params.get('symbol');
       if (!ticker || !/^(?=.*[A-Z0-9])[A-Z0-9.-]{1,12}$/.test(ticker)) return reply(400, '{"error":"Invalid symbol"}');
-      return forward('/api/metric-inputs', new URLSearchParams({ symbol: ticker }), 'metrics ' + ticker, reply, res);
+      const cut = params.get('asOf');
+      if (cut !== null && !validCut(cut)) return reply(400, '{"error":"Invalid cutoff"}');
+      return forward('/api/metric-inputs', new URLSearchParams({ symbol: ticker, ...(cut ? { asOf: cut } : {}) }), 'metrics ' + ticker, reply, res);
     }
     if (live) return forward('/api/chart-live', liveParams(params), 'live', reply, res);
     const symbol = params.get('symbol');
@@ -147,6 +158,7 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
       });
       const body = await upstream.text();
       if (!upstream.ok) {
+        if (metrics && upstream.status === 413) return reply(413, '{}');
         const reason = upstreamReason(body);
         if (upstream.status === 404 && reason === 'no-bars') {
           const ttl = upstream.headers.get('X-Eagle-History-TTL');
@@ -180,6 +192,8 @@ export function createHistoryRoutes({
   if (Boolean(metricsBase) !== Boolean(metricsToken)) log?.('Metrics service URL and token must be configured together');
   const makeMetrics = options => separateMetrics ? createHistoryProxy({ base: metricsBase, token: metricsToken, log, ...options }) : make(options);
   return new Map([
+    ['/api/private-workspace', createPrivateRoute({ origin: base && historyServiceUrl(base), token })],
+    ['/api/chain', createChainRoute()],
     ['/api/cot', createCotRoute()],
     ['/api/research', createResearchRoute()],
     ['/api/dex-trades', createDexTradesRoute()],

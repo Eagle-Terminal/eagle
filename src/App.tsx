@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
 import { defaultAppearance } from './appearance.ts';
+import { PrivateWorkspace } from './PrivateWorkspace.tsx';
 import { MarketTicker } from './MarketTicker.tsx';
 import { contextMenuHandlers } from './ActionMenu.tsx';
 import { FlagPalettePreferences } from './dashboard/MarketFlags.tsx';
@@ -68,7 +69,7 @@ export function App() {
     </div>
   </main>;
 
-  return <Terminal workspace={workspace} onSignOut={() => changeSession(true)} />;
+  return <PrivateWorkspace local={workspace}><Terminal workspace={workspace} onSignOut={() => changeSession(true)} /></PrivateWorkspace>;
 }
 
 function Terminal({ workspace: { state, apply: applyWorkspace, undo, warning }, onSignOut }: {

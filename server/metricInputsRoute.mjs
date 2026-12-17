@@ -1,8 +1,8 @@
-import { readFile } from 'node:fs/promises';
+import { validCut, readInputs, researchBatch } from './engine/research/revisions.mjs';
 import { resolve } from 'node:path';
 
 const TICKER = /^[A-Z0-9.-]{1,12}$/;
-const limit = 2_000_000;
+
 
 /** Publishes generated per-symbol snapshots. Provider keys are used only by the importer. */
 export function createMetricInputsRoute(directory = process.env.EAGLE_METRICS_SNAPSHOT_DIR) {
@@ -12,19 +12,29 @@ export function createMetricInputsRoute(directory = process.env.EAGLE_METRICS_SN
       'Content-Type': 'application/json', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
     }).end(JSON.stringify(data));
     if (req.method !== 'GET' || ['cross-site', 'same-site'].includes(req.headers['sec-fetch-site'])) return reply(403, {});
-    const symbol = new URL(req.url ?? '/', 'http://localhost').searchParams.get('symbol');
+    const params = new URL(req.url ?? '/', 'http://localhost').searchParams;
+    const symbol = params.get('symbol');
+    const cut = params.get('asOf');
+    if (cut !== null && !validCut(cut)) return reply(400, { error: 'Invalid cutoff' });
+    if (params.has('symbols')) {
+      const members = researchBatch(params);
+      if (!members) return reply(400, {});
+      const rows = {};
+      let bytes = 0;
+      for (const ticker of members) {
+        try {
+          const value = root ? await readInputs(root, ticker, cut) : {};
+          bytes += Buffer.byteLength(JSON.stringify(value));
+          if (bytes > 3_900_000) return reply(413, {});
+          rows[ticker] = value;
+        } catch (e) { rows[ticker] = e.code === 'ENOENT' ? {} : null; }
+      }
+      return reply(200, { asOf: cut, rows });
+    }
     if (!symbol || !TICKER.test(symbol) || !/[A-Z0-9]/.test(symbol)) return reply(400, { error: 'Invalid symbol' });
     if (!root) return reply(200, {});
     try {
-      // The importer rejects path components in symbols and writes files atomically.
-      const file = await readFile(resolve(root, symbol + '.json'));
-      if (file.length > limit) return reply(502, { error: 'Snapshot too large' });
-      const data = JSON.parse(file);
-      if (data.symbol !== symbol) return reply(502, { error: 'Invalid snapshot' });
-      const { profile, quarter, annual, estimates, guidance, earnings, dividends, ownership, shortInterest, supplied, benchmark,
-        historyFromListing, optionMoves } = data;
-      return reply(200, { profile, quarter, annual, estimates, guidance, earnings, dividends, ownership, shortInterest, supplied, benchmark,
-        historyFromListing, optionMoves });
+      return reply(200, await readInputs(root, symbol, cut));
     } catch (error) {
       return error.code === 'ENOENT' ? reply(200, {}) : reply(502, { error: 'Snapshot unavailable' });
     }

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { allDashboards, initialWorkspace, keepWorkspaceView, parseWorkspace, workspaceReducer, workspaceView } from './workspace.ts';
+import { validAssetAlertTrigger } from './dashboard/assetAlerts.ts';
+import type { AssetAlert, AssetAlertTrigger } from './dashboard/assetAlerts.ts';
 import type { Action, Dashboard, Workspace } from './workspace.ts';
 
 const storageKey = 'eagle.workspace.v1'; // Keep the original key so saved workspaces can be upgraded.
@@ -70,6 +72,22 @@ function keepChartViews(previous: Workspace, current: Workspace): Workspace {
     looseDashboards: previous.looseDashboards.map(restoreDashboard),
     folders: previous.folders.map(folder => ({ ...folder, dashboards: folder.dashboards.map(restoreDashboard) })),
   };
+}
+
+export type RemoteEvent = { seq: number; rule: AssetAlert; ruleId: string; complete: boolean; trigger: AssetAlertTrigger };
+export function mergeRemoteEvents(state: Workspace, events: RemoteEvent[]) {
+  const triggers = [...state.assetAlertTriggers ?? []];
+  const known = new Set(triggers.map(t => t.id));
+  let alerts = state.assetAlerts;
+  for (const { trigger, rule, ruleId, complete } of events) {
+    if (!validAssetAlertTrigger(trigger) || known.has(trigger.id)) continue;
+    known.add(trigger.id);
+    triggers.push(trigger);
+    if (complete) alerts = alerts?.map(item => item.id === ruleId && JSON.stringify(item) === JSON.stringify(rule)
+      ? { ...item, enabled: false, completed: true } : item);
+  }
+  return triggers.length === (state.assetAlertTriggers?.length ?? 0) ? state :
+    { ...state, assetAlerts: alerts, assetAlertTriggers: triggers.sort((a, b) => a.at - b.at) };
 }
 
 export function useWorkspace() {
@@ -144,5 +162,21 @@ export function useWorkspace() {
     return persistWorkspace(current, keepChartViews(state, current.state), state === previous);
   }), [transact]);
 
-  return { state: snapshot.state, apply, undo, warning: snapshot.warning };
+  const restore = useCallback((data: Workspace, expected: string | null) => transact(current => {
+    const next = parseWorkspace(JSON.stringify(data));
+    if (!next || current.warning || current.saved !== expected) return current;
+    // Keep a rollback copy in this tab before replacing local data.
+    try { window.sessionStorage.setItem('eagle.before-restore.v1', JSON.stringify(current.state)); } catch { return current; }
+    const restored = persistWorkspace(current, next, true);
+    if (restored.warning) return current;
+    history.current = [];
+    return restored;
+  }), [transact]);
+  const receive = useCallback((events: RemoteEvent[]) => transact(current => {
+    const next = mergeRemoteEvents(current.state, events);
+    if (next === current.state) return current;
+    history.current = history.current.map(item => mergeRemoteEvents(item, events));
+    return persistWorkspace(current, next);
+  }), [transact]);
+  return { state: snapshot.state, saved: snapshot.saved, restore, receive, apply, undo, warning: snapshot.warning };
 }

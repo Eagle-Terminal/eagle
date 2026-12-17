@@ -23,6 +23,15 @@ export function createDailyReadRepository(store) {
 }
 
 export function createDailyQuery({ store, repository = store && createDailyReadRepository(store), now = Date.now, availableAfterMinutes, analytics }) {
+  const calendar = new Map();
+  let batches = 0, barsRead = 0;
+  function regularClose(time) {
+    if (!calendar.has(time)) {
+      if (calendar.size >= 4096) calendar.delete(calendar.keys().next().value);
+      calendar.set(time, usRegularClose(day(time)));
+    }
+    return calendar.get(time);
+  }
   function cutoffs(at) {
     return { us: closedSession(at, availableAfterMinutes).date, crypto: closedCryptoDay(at).date };
   }
@@ -46,7 +55,7 @@ export function createDailyQuery({ store, repository = store && createDailyReadR
       // Calendar is authoritative only for supported years; outside them report unknown coverage rather than invent days.
       let gaps = 0, calendarUnknown = false;
       for (let time = history[0].time; time <= target; time += DAY) {
-        const session = market === 'crypto' ? true : usRegularClose(day(time));
+        const session = market === 'crypto' ? true : regularClose(time);
         if (session === undefined) calendarUnknown = true;
         else if (session !== null && !observed.has(time)) gaps++;
       }
@@ -55,6 +64,7 @@ export function createDailyQuery({ store, repository = store && createDailyReadR
         depth: history.length, version: digest([source, result.revision, date, history]), bars: history };
     }
     const rows = await Promise.all(members.map(read));
+    batches++; barsRead += rows.reduce((count, row) => count + row.depth, 0);
     if (metricIds.length && analytics) {
       const benchmark = members.includes('SPY') ? rows.find(r => r.symbol === 'SPY') : await read('SPY');
       for (const row of rows) {
@@ -66,14 +76,21 @@ export function createDailyQuery({ store, repository = store && createDailyReadR
         missing: rows.filter(r => r.state === 'missing').length, gapped: rows.filter(r => r.state === 'gapped').length },
       version: digest([cutoff, rows.map(r => [r.symbol, r.version])]) };
   }
-  return { query, cutoffs, available: !!repository };
+  return { query, cutoffs, available: !!repository, stats: () => ({ batches, barsRead, calendarDays: calendar.size }) };
 }
 export async function dailyQueryResponse(query, params) {
   const parsed = dailyQueryParams(params);
   const result = (status, data) => ({ status, body: JSON.stringify(data) });
   if (!parsed) return result(400, { error: 'Invalid daily query' });
   if (!query.available) return result(503, { error: 'Daily store unavailable' });
-  try { return result(200, await query.query(parsed)); }
+  try {
+    const data = await query.query(parsed);
+    if (params.get('format') === 'tuple') {
+      data.format = 'tuple';
+      for (const row of data.rows) row.bars = row.bars.map(b => [b.time, b.open, b.high, b.low, b.close, b.volume]);
+    }
+    return result(200, data);
+  }
   catch (error) {
     if (error instanceof RangeError) return result(400, { error: 'Invalid daily query' });
     return result(503, { error: 'Daily query unavailable' });
