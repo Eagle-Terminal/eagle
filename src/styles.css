@@ -2917,18 +2917,8 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .news-tags b { color: var(--text-strong, #fff); font-weight: 600; letter-spacing: .5px; }
 .news-empty { margin: 0; padding: 10px; color: var(--muted); font-size: 11px; }
 
-.x-feed { display: flex; flex-direction: column; height: 100%; }
-.x-feed-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 3px 6px;
-  border-bottom: 1px solid var(--row-line, #242424);
-  white-space: nowrap;
-}
-.x-feed-actions a { color: var(--gold); font-size: 11px; }
-.x-feed iframe { display: block; flex: 1; width: 100%; min-height: 0; border: 0; }
+.grid-panel > .x-feed { overflow: hidden; }
+.x-feed > iframe { display: block; width: 100%; height: 100%; border: 0; }
 
 /* DEX Buy/Sell Volume: a barra sobe no que foi comprado e desce no que foi vendido, com
    a linha do líquido por cima. Aproveita a moldura do My Indexes — mesma cabeça, mesma

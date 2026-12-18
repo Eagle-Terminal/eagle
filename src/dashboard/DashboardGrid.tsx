@@ -444,7 +444,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             ? { left: popup.left / scale, top: popup.top / scale, width: popup.width / scale, height: popup.height / scale,
                 zIndex: 10 + [...panelPopups.popups.keys()].indexOf(panel.id) }
             : grid.position(rect);
-          const header = (controls?: ChartHeaderControls) => <PanelHeader title={title} chartTools={controls}
+          const header = (controls?: ChartHeaderControls, actions?: ReactNode) => <PanelHeader title={title} chartTools={controls}
               color={linkable ? linkColor : undefined} onColor={linkable ? setPanelColor : undefined}
               onPopup={(mode, anchor) => panelPopups.open(panel.id, title, mode, anchor)}
               onDock={popup ? () => panelPopups.dock(panel.id) : undefined}
@@ -452,7 +452,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
               onSize={watchlist ? size => setWatchlistSize('table', size) : joined ? undefined :
                 size => save(panels.map(item => item.id === panel.id ? { ...item, size, large: undefined } : item))}
               sidebarSize={watchlist ? { size: sidebarSize, setSize: size => setWatchlistSize('sidebar', size) } : undefined}
-              headerActions={panel.kind === 'ai-terminal' ? <AiTerminalNewChat apply={apply} />
+              headerActions={actions ?? (panel.kind === 'ai-terminal' ? <AiTerminalNewChat apply={apply} />
                 : extremes ? <NewHighsLowsFilter settings={extremes} onSettings={setExtremes} />
                 : marketStage ? <StageClassification settings={marketStage} onSettings={setMarketStage} />
                 : themeTracker ? <ThemeTrackerPeriods period={themeTracker.period} onPeriod={period => {
@@ -504,7 +504,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                   aria-haspopup="dialog" aria-expanded={!!activeReportPicker} onClick={event => openReportPicker(event.currentTarget)}>
                   {selectedReports.length} Selected
                   <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg>
-                </button> : undefined}
+                </button> : undefined)}
               settingsAction={panel.kind === 'market-status'
                 ? <MarketStatusSettings settings={panel.marketStatus} onSettings={setMarketStatus} />
                 : panel.kind === 'grotection'
@@ -546,7 +546,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 applyToDashboard={chartCount > 1 ? section => void apply({ type: 'apply-chart-appearance', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, section }) : undefined}
                 update={(update, symbol) => apply({ type: 'update-chart-settings', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, update, symbol })}
                 updateLibrary={update => void apply({ type: 'update-chart-library', update })} />
-            </Suspense> : <>
+            </Suspense> : panel.kind === 'x-feed' ? <XFeed header={actions => header(undefined, actions)} /> : <>
             {header()}
             <div className="grid-panel-content">
               {panel.kind === 'fundamentals' ? <MetricsPanel symbol={panelSymbol} data={market} update={updateMarket} />
@@ -569,7 +569,6 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                   selected={panel.customIndexId} prices={market.priceHistory} />
                 : panel.kind === 'news' ? <News settings={panel.news} lists={grotectionLists}
                   items={market.news} onSymbol={selectSymbol} />
-                : panel.kind === 'x-feed' ? <XFeed />
                 : panel.kind === 'dex-volume' ? <DexFlow settings={panel.dexFlow} flow={market.dexFlow?.[panel.dexFlow?.token ?? 'WETH']} />
                 : panel.kind === 'on-chain-cvd' ? <OnChainCvd settings={panel.cvd} flow={market.dexFlow?.[panel.cvd?.token ?? 'WETH']} />
                 : panel.kind === 'dex-rvol' ? <DexRelativeVolume settings={panel.rvol} flow={market.dexFlow?.[panel.rvol?.token ?? 'WETH']} />

@@ -849,7 +849,12 @@ describe('grade do dashboard no Eagle', () => {
     assert.match(frame.srcdoc, /https:\/\/x\.com\/mbergesch_\/lists\/2134025174383022255/);
     assert.match(frame.srcdoc, /https:\/\/platform\.twitter\.com\/widgets\.js/);
     assert.equal(frame.getAttribute('sandbox')?.includes('allow-same-origin'), false);
-    assert.equal(panel.querySelector('a')?.href, 'https://x.com/i/lists/2134025174383022255');
+    const header = panel.querySelector('header')!;
+    assert.equal(header.querySelector('a')?.href, 'https://x.com/i/lists/2134025174383022255');
+    assert.equal(panel.querySelectorAll('header').length, 1);
+    assert.equal(panel.querySelector('.grid-panel-content')?.firstElementChild, frame);
+    await click(byLabel('Refresh feed', header));
+    assert.notEqual(panel.querySelector('iframe'), frame);
     assert.partialDeepStrictEqual(savedPanels(), [{ kind: 'x-feed' }]);
 
     await cleanup();
