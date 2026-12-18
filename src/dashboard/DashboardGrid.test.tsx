@@ -2828,6 +2828,7 @@ describe('painéis de Markets', () => {
 
   it('mantém a sequência dos pins de notas e pastas separada da ordem manual', async () => {
     const state = initialWorkspace();
+    delete state.journalNotebook;
     const markets = state.folders.find(folder => folder.name === 'Markets')!;
     const dashboard = markets.dashboards[0];
     const data = marketFixture();
