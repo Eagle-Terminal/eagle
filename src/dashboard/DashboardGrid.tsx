@@ -57,6 +57,7 @@ import { Grotection, GrotectionMarker, GrotectionSettingsPanel } from './Grotect
 import { DexFlow, DexFlowControls } from './DexFlow.tsx';
 import { DexRelativeVolume } from './DexRelativeVolume.tsx';
 import { News, NewsControls } from './News.tsx';
+import { XFeed } from './XFeed.tsx';
 import { LargeTransferControls, LargeTransfers } from './LargeTransfers.tsx';
 import { MarketStatusBoard, MarketStatusMarker, MarketStatusSettings } from './MarketStatus.tsx';
 import { WorldMapBoard, WorldMapControls } from './WorldMap.tsx';
@@ -568,6 +569,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                   selected={panel.customIndexId} prices={market.priceHistory} />
                 : panel.kind === 'news' ? <News settings={panel.news} lists={grotectionLists}
                   items={market.news} onSymbol={selectSymbol} />
+                : panel.kind === 'x-feed' ? <XFeed />
                 : panel.kind === 'dex-volume' ? <DexFlow settings={panel.dexFlow} flow={market.dexFlow?.[panel.dexFlow?.token ?? 'WETH']} />
                 : panel.kind === 'on-chain-cvd' ? <OnChainCvd settings={panel.cvd} flow={market.dexFlow?.[panel.cvd?.token ?? 'WETH']} />
                 : panel.kind === 'dex-rvol' ? <DexRelativeVolume settings={panel.rvol} flow={market.dexFlow?.[panel.rvol?.token ?? 'WETH']} />

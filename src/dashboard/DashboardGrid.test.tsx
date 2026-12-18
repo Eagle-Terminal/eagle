@@ -839,6 +839,23 @@ describe('grade do dashboard no Eagle', () => {
     assert.partialDeepStrictEqual(savedPanels(), [{ kind: 'chart' }, { kind: 'watchlist', x: 8, y: 0, w: 6, h: 8 }]);
   });
 
+  it('adiciona a lista pública do X pelo catálogo e restaura a caixa ao reabrir', async () => {
+    seed();
+    const grid = await open();
+    await click(allByLabel('Apps')[0]);
+    await click(await catalogItem('X'));
+    const panel = byLabel('X', grid);
+    const frame = panel.querySelector('iframe')!;
+    assert.match(frame.srcdoc, /https:\/\/x\.com\/mbergesch_\/lists\/2134025174383022255/);
+    assert.match(frame.srcdoc, /https:\/\/platform\.twitter\.com\/widgets\.js/);
+    assert.equal(frame.getAttribute('sandbox')?.includes('allow-same-origin'), false);
+    assert.equal(panel.querySelector('a')?.href, 'https://x.com/i/lists/2134025174383022255');
+    assert.partialDeepStrictEqual(savedPanels(), [{ kind: 'x-feed' }]);
+
+    await cleanup();
+    assert.ok(byLabel('X', await open()).querySelector('iframe'));
+  });
+
   it('posiciona o navegador do gráfico no painel de preço acima do Volume', async t => {
     const measure = HTMLElement.prototype.getBoundingClientRect;
     t.mock.method(HTMLElement.prototype, 'getBoundingClientRect', function (this: HTMLElement) {
