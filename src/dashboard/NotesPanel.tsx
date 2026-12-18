@@ -1,13 +1,16 @@
 import { comparePins, togglePin } from '../pinOrder.ts';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
+import type { ApplyAction } from '../useWorkspace.ts';
+import { SharedNotes } from './SharedNotes.ts';
+import type { JournalNotebook } from './journalLibrary.ts';
 import { ActionMenu, MoreActionsButton, contextMenuHandlers } from '../ActionMenu.tsx';
 import type { MenuAnchor } from '../ActionMenu.tsx';
 import { DeleteForm } from '../WorkspaceForms.tsx';
 import type { MarketData, WatchFlag, UpdateMarket } from './marketData.ts';
 import { moveWatchItem, watchLocalDate, WATCH_FLAGS } from './marketData.ts';
 import { normalizeSearch, SearchField } from './SearchField.tsx';
-import { canMoveNoteFolder, isExampleNote, noteItemOrder, noteTicker, readNoteBook } from './marketNotes.ts';
-import type { MarketNote, NoteBook, NoteFolder, NoteItemKey } from './marketNotes.ts';
+import { canMoveNoteFolder, noteItemOrder, noteTicker } from './marketNotes.ts';
+import type { MarketNote, NoteFolder, NoteItemKey } from './marketNotes.ts';
 import { useWatchDrag } from './watchDrag.ts';
 import { FlagIcon, FlagPalette, FolderColor, PinIcon } from './MarketFlags.tsx';
 import { BulkActions, SelectItem, useMultiSelect } from '../MultiSelect.tsx';
@@ -43,10 +46,10 @@ function nameOf(id: string, note: MarketNote) {
   return title || (note.text || note.rightText || '').trim().slice(0, 45) || 'Untitled note';
 }
 
-export function NotesPanel({ data, symbol, selectSymbol, update, draftId }: {
-  data: MarketData; symbol: string | null; selectSymbol: (symbol: string) => void; update: UpdateMarket; draftId?: string;
+export function NotesPanel({ data, symbol, selectSymbol, update, apply, draftId }: {
+  data: MarketData; symbol: string | null; selectSymbol: (symbol: string) => void; update: UpdateMarket; apply: ApplyAction; draftId?: string;
 }) {
-  const book = readNoteBook(data.noteBook, data.notes);
+  const book = useContext(SharedNotes);
   const [view, setView] = useState(draftId && symbol ? 'current' : 'all');
   const [selectedFolderId, setFolder] = useState<string>();
   const [generalId, setGeneralId] = useState<string>();
@@ -67,8 +70,8 @@ export function NotesPanel({ data, symbol, selectSymbol, update, draftId }: {
   const drag = useWatchDrag();
   const selection = useMultiSelect();
   const [openedNotes, setOpenedNotes] = useState<string[]>([]);
-  const activeView = view === 'current' || view === 'new-general' || Object.hasOwn(book.entries, view) ? view : 'all';
-  const entries = Object.entries(book.entries);
+  const activeView = view === 'current' || view === 'new-general' || Object.hasOwn(book.entries, view) && !book.entries[view].trashed ? view : 'all';
+  const entries = Object.entries(book.entries).filter(([, note]) => !note.trashed);
   const currentId = currentNote?.ticker === symbol ? currentNote.id :
     entries.findLast(([id, note]) => noteTicker(id, note) === symbol)?.[0];
   const activeId = activeView === 'all' ? null : activeView === 'current' ? currentId ?? symbol : activeView === 'new-general' ? generalId : activeView;
@@ -78,8 +81,8 @@ export function NotesPanel({ data, symbol, selectSymbol, update, draftId }: {
   const foldersById = new Map(book.folders.map(item => [item.id, item]));
   const folder = selectedFolderId && foldersById.get(selectedFolderId)?.id;
   const noteRows = new Map(entries.filter(([id, note]) => {
-    const day = note.updatedOn ?? note.createdOn ?? (isExampleNote(id) ? today : undefined);
-    const matchesDate = rangeStart ? day !== undefined && day >= rangeStart && day <= today : !date || day === date;
+    const day = note.updatedOn ?? note.createdOn;
+    const matchesDate = rangeStart ? day ? day >= rangeStart && day <= today : period === 'year' : !date || day === date;
     return normalizeSearch(nameOf(id, note)).includes(titleQuery) && matchesDate && (!folder || note.folderId === folder) && (!flagFilter || note.flag === flagFilter) &&
       (scope === 'all' || Boolean(noteTicker(id, note)) === (scope === 'asset'));
   }));
@@ -93,20 +96,15 @@ export function NotesPanel({ data, symbol, selectSymbol, update, draftId }: {
   const menuFolder = menu?.kind === 'folder' ? book.folders.find(item => item.id === menu.id) : undefined;
   const menuFavorite = menu?.kind === 'folder' ? menuFolder?.favorite : menu && book.entries[menu.id]?.favorite;
 
-  function changeBook(change: (current: NoteBook) => NoteBook) {
-    return update(current => {
-      const saved = readNoteBook(current.noteBook, current.notes);
-      const next = change(saved);
-      if (next === saved) return current;
-      const order = noteItemOrder({ ...next, order: next.order ?? noteItemOrder(saved) });
-      return { ...current, notes: {}, noteBook: { ...next, order } };
-    });
+  function changeBook(change: (current: JournalNotebook) => JournalNotebook) {
+    return apply({ type: 'update-journal-notebook', update: change });
   }
 
   function changeNote(id: string, change: Partial<MarketNote> | ((note: MarketNote) => Partial<MarketNote>)) {
     const createdOn = watchLocalDate();
     return changeBook(current => {
       const previous = current.entries[id] ?? { ...emptyNote, createdOn };
+      if ('trashed' in previous && previous.trashed) return current;
       const fields = typeof change === 'function' ? change(previous) : change;
       if (Object.entries(fields).every(([key, value]) => previous[key as keyof MarketNote] === value)) return current;
       const editsContent = ['title', 'text', 'html', 'rightText', 'rightHtml', 'twoColumns', 'sheet'].some(key =>

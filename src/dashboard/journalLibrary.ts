@@ -1,17 +1,58 @@
 import { calendarUTC, validCalendarDate } from './calendarDates.ts';
 import { WATCH_FLAG_IDS } from './marketData.ts';
 import type { MarketHistory } from './marketHistory.ts';
-import { validNoteBook } from './marketNotes.ts';
-import type { MarketNote, NoteFolder } from './marketNotes.ts';
+import { noteItemOrder, noteTicker, validNoteBook } from './marketNotes.ts';
+import type { MarketNote, NoteBook, NoteItemKey } from './marketNotes.ts';
 
 export type JournalPoint = { date: string; value: number; candle?: { open: number; high: number; low: number } };
 export type JournalSnapshot = { ticker: string; capturedOn: string; prices: JournalPoint[]; demo?: true };
 export type NotebookEntry = MarketNote & { tags?: string[]; template?: true; trashed?: true; snapshot?: JournalSnapshot };
-export type JournalNotebook = { entries: Record<string, NotebookEntry>; folders: NoteFolder[] };
+export type JournalNotebook = Omit<NoteBook, 'entries'> & { entries: Record<string, NotebookEntry> };
 export type ModelExample = { id: string; title: string; notes: string; tags: string[]; snapshot: JournalSnapshot };
 export type ModelBook = { id: string; title: string; description: string; examples: ModelExample[] };
 export const emptyNotebook: JournalNotebook = { entries: {}, folders: [] };
 export const emptyModelBooks: ModelBook[] = [];
+
+function availableNoteId(id: string, reserved: Set<string>) {
+  if (!reserved.has(id)) { reserved.add(id); return id; }
+  for (let index = 2; ; index++) {
+    const suffix = `-migrated-${index}`;
+    const candidate = id.slice(0, 80 - suffix.length) + suffix;
+    if (!reserved.has(candidate)) { reserved.add(candidate); return candidate; }
+  }
+}
+
+export function mergeNoteBooks(current: JournalNotebook, legacy: NoteBook): JournalNotebook {
+  const entries = { ...current.entries };
+  const reservedNotes = new Set(Object.keys(entries));
+  const reservedFolders = new Set(current.folders.map(folder => folder.id));
+  const existingFolders = new Map(current.folders.map(folder => [folder.id, folder]));
+  const folderIds = new Map(legacy.folders.map(folder => [folder.id,
+    JSON.stringify(existingFolders.get(folder.id)) === JSON.stringify(folder) ? folder.id : availableNoteId(folder.id, reservedFolders)]));
+  const folders = [...current.folders];
+  for (const folder of legacy.folders) {
+    const id = folderIds.get(folder.id)!;
+    if (!existingFolders.has(id)) folders.push({ ...folder, id, ...(folder.parentId && { parentId: folderIds.get(folder.parentId) }) });
+  }
+  const noteIds = new Map<string, string>();
+  for (const [originalId, original] of Object.entries(legacy.entries)) {
+    const note = { ...original, ...(original.folderId && { folderId: folderIds.get(original.folderId) }) };
+    if (JSON.stringify(entries[originalId]) === JSON.stringify(note)) {
+      noteIds.set(originalId, originalId);
+      continue;
+    }
+    const id = availableNoteId(originalId, reservedNotes);
+    const ticker = noteTicker(originalId, note);
+    entries[id] = id !== originalId && ticker ? { ...note, ticker } : note;
+    noteIds.set(originalId, id);
+  }
+  const order = new Set<NoteItemKey>(noteItemOrder(current));
+  for (const item of noteItemOrder(legacy)) {
+    if (item.startsWith('note:')) order.add(`note:${noteIds.get(item.slice(5))!}`);
+    else order.add(`folder:${folderIds.get(item.slice(7))!}`);
+  }
+  return { entries, folders, order: [...order] };
+}
 export const validJournalSymbol = (value: string) => typeof value === 'string' && /^[A-Z0-9.-]{1,12}$/.test(value);
 export const journalTags = (input: string) => [...new Set(input.split(',').map(tag => tag.trim()).filter(Boolean))]
   .slice(0, 12).map(tag => tag.slice(0, 40));
@@ -49,7 +90,7 @@ export function validJournalSnapshot(snapshot: JournalSnapshot) {
 }
 
 export function validJournalNotebook(value: JournalNotebook) {
-  return validNoteBook(value, validCalendarDate, flag => WATCH_FLAG_IDS.includes(flag)) &&
+  return validNoteBook(value, validCalendarDate, flag => WATCH_FLAG_IDS.includes(flag), Infinity) &&
     Object.values(value.entries).every(entry =>
       (entry.tags === undefined || validJournalTags(entry.tags)) &&
       (entry.template === undefined || entry.template === true) &&

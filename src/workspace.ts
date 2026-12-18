@@ -32,8 +32,9 @@ import { validTopMoversSettings } from './dashboard/topMovers.ts';
 import type { TopMoversSettings } from './dashboard/topMovers.ts';
 import { validJournalRange } from './dashboard/journalView.ts';
 import type { JournalRange } from './dashboard/journalView.ts';
-import { emptyModelBooks, emptyNotebook, validJournalNotebook, validModelBooks } from './dashboard/journalLibrary.ts';
+import { emptyModelBooks, emptyNotebook, mergeNoteBooks, validJournalNotebook, validModelBooks } from './dashboard/journalLibrary.ts';
 import type { JournalNotebook, ModelBook } from './dashboard/journalLibrary.ts';
+import { noteItemOrder, readNoteBook } from './dashboard/marketNotes.ts';
 import { validJournalTrade, validJournalTrades, validJournalTradeReview } from './dashboard/journalTrades.ts';
 import type { JournalTrade, JournalTradeReview } from './dashboard/journalTrades.ts';
 import { validOpenPosition, validOpenPositionsSettings } from './dashboard/openPositions.ts';
@@ -341,10 +342,7 @@ function withJournalDashboards(state: Workspace): Workspace {
       };
       return order(left) - order(right);
     });
-  const oldNotebook = existing.find(dashboard => dashboard.id === 'eagle-journal:notebook' ||
-    dashboard.id.startsWith('eagle-journal:notebook:'))?.marketData?.noteBook;
-  const journalNotebook = state.journalNotebook ?? (oldNotebook && validJournalNotebook(oldNotebook) ? oldNotebook : undefined);
-  return { ...state, journalSetup: 4, ...(journalNotebook ? { journalNotebook } : {}), folders: state.folders.map(item => item === folder ? { ...item, dashboards } : item) };
+  return { ...state, journalSetup: 4, folders: state.folders.map(item => item === folder ? { ...item, dashboards } : item) };
 }
 
 export function initialWorkspace(): Workspace {
@@ -658,7 +656,9 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
     case 'update-journal-notebook': {
       const current = state.journalNotebook ?? emptyNotebook;
       const next = action.update(current);
-      return next !== current && validJournalNotebook(next) ? { ...state, journalNotebook: next } : state;
+      if (next === current) return state;
+      const notebook = { ...next, order: noteItemOrder({ ...next, order: next.order ?? current.order }) };
+      return validJournalNotebook(notebook) ? { ...state, journalNotebook: notebook } : state;
     }
     case 'update-journal-model-books': {
       const current = state.journalModelBooks ?? emptyModelBooks;
@@ -1258,6 +1258,7 @@ export function parseWorkspace(value: string): Workspace | null {
       : undefined;
     if (state.version === 2 && !classic) return null;
     const restored = state.version === 4 ? state : renameChartFolder(classic ? upgradeClassicWorkspace(state, classic) : state);
+    let notebook = restored.journalNotebook;
     const upgradeDashboard = (item: Dashboard) => {
       let { panels, marketData } = item;
       if (panels?.some(panel => panel.kind === RETIRED_MINI_CHART || Object.hasOwn(panel, 'title'))) {
@@ -1271,7 +1272,17 @@ export function parseWorkspace(value: string): Workspace | null {
         const chartSettings = restoreChartMarketColors(panel.chartSettings);
         return chartSettings === panel.chartSettings ? panel : { ...panel, chartSettings };
       });
-      if (marketData) marketData = updateLegacyMarket(marketData);
+      if (marketData) {
+        marketData = updateLegacyMarket(marketData);
+        const { noteBook, notes, ...remainingMarketData } = marketData;
+        if (noteBook || Object.keys(notes).length) {
+          if (noteBook) notebook = mergeNoteBooks(notebook ?? emptyNotebook, readNoteBook(noteBook, {}));
+          if (Object.keys(notes).length) notebook = mergeNoteBooks(notebook ?? emptyNotebook, {
+            folders: [], entries: Object.fromEntries(Object.entries(notes).map(([ticker, text]) => [ticker, { title: '', text }])),
+          });
+          marketData = { ...remainingMarketData, notes: {} };
+        }
+      }
       return panels === item.panels && marketData === item.marketData ? item : { ...item, panels, marketData };
     };
     const calendars = restored.folders.find(folder => folder.name === 'Calendars');
@@ -1290,9 +1301,7 @@ export function parseWorkspace(value: string): Workspace | null {
     const markets = workspace.folders.find(folder => folder.name === marketsFolder.name)!;
     const existing = allDashboards(workspace).find(item => item.id === MARKETS_DASHBOARD_ID);
     if (existing && existing.folderId !== markets.id) return null;
-    return withJournalDashboards(existing ? workspace : {
-      ...workspace,
-      folders: workspace.folders.map(withMarketsDashboard),
-    });
+    const initialized = existing ? workspace : { ...workspace, folders: workspace.folders.map(withMarketsDashboard) };
+    return withJournalDashboards(notebook ? { ...initialized, journalNotebook: notebook } : initialized);
   } catch { return null; }
 }

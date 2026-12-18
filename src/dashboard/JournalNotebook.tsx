@@ -7,6 +7,7 @@ import { NoteEditor } from './NoteEditor.tsx';
 import { SearchField, normalizeSearch } from './SearchField.tsx';
 import { emptyNotebook, journalDateLabel, journalTags } from './journalLibrary.ts';
 import type { JournalNotebook, NotebookEntry } from './journalLibrary.ts';
+import { noteTicker } from './marketNotes.ts';
 import type { NoteToolId } from './marketNotes.ts';
 import type { MarketHistory } from './marketHistory.ts';
 import { JournalChart } from './JournalChart.tsx';
@@ -14,9 +15,9 @@ import { SnapshotPicker } from './JournalSnapshot.tsx';
 
 const views = [['all', 'All Notes', '▤'], ['favorites', 'Favorites', '☆'], ['templates', 'Templates', '▧'], ['trash', 'Trash', '×']] as const;
 const initialTools: NoteToolId[] = ['bold', 'italic', 'underline', 'bullet', 'numbered'];
-const titleOf = (note: NotebookEntry) => note.title.trim() || 'Untitled';
+const titleOf = (id: string, note: NotebookEntry) => note.title.trim() || noteTicker(id, note) || 'Untitled';
 
-function NotebookChart({ snapshot, remove }: { snapshot: NonNullable<NotebookEntry['snapshot']>; remove?: () => void }) {
+export function NotebookChart({ snapshot, remove }: { snapshot: NonNullable<NotebookEntry['snapshot']>; remove?: () => void }) {
   return <div className="journal-note-chart">
     <div className="journal-bar"><strong>{snapshot.ticker} · Daily Snapshot</strong>
       <time className="journal-muted" dateTime={snapshot.capturedOn}>{journalDateLabel(snapshot.capturedOn)}</time>
@@ -39,11 +40,11 @@ export function JournalNotebookPanel({ notebook = emptyNotebook, apply, history,
   const [toolIds, setTools] = useState(initialTools);
   const [error, setError] = useState('');
   const search = normalizeSearch(query);
-  const rows = Object.entries(notebook.entries).filter(([, note]) => {
+  const rows = Object.entries(notebook.entries).filter(([noteId, note]) => {
     if (view === 'trash' ? !note.trashed : note.trashed) return false;
     if (view === 'favorites' && !note.favorite || view === 'templates' && !note.template) return false;
     if (view.startsWith('folder:') && note.folderId !== view.slice(7)) return false;
-    return normalizeSearch([note.title, note.text, ...(note.tags ?? [])].join(' ')).includes(search);
+    return normalizeSearch([note.title, note.text, noteTicker(noteId, note), ...(note.tags ?? [])].join(' ')).includes(search);
   }).sort(([, a], [, b]) => (b.updatedOn ?? '').localeCompare(a.updatedOn ?? ''));
   const activeFolder = notebook.folders.find(folder => view === 'folder:' + folder.id);
   const editedFolder = folderMenu?.id ? notebook.folders.find(folder => folder.id === folderMenu.id) : undefined;
@@ -97,7 +98,7 @@ export function JournalNotebookPanel({ notebook = emptyNotebook, apply, history,
       <SearchField label="Search notes" placeholder="Search notes" value={query} onChange={setQuery} />
       <div className="journal-library-list">
         {rows.map(([key, note]) => <button type="button" key={key} aria-pressed={key === id} onClick={() => setSelected(key)}>
-          <strong>{titleOf(note)}</strong><small>{note.updatedOn ? journalDateLabel(note.updatedOn) : ''}</small>
+          <strong>{titleOf(key, note)}</strong><small>{note.updatedOn ? journalDateLabel(note.updatedOn) : ''}</small>
           <span>{note.text || note.tags?.join(' · ') || '—'}</span>
           {note.snapshot && <small className="journal-note-ticker">{note.snapshot.ticker} · Chart</small>}
         </button>)}
@@ -107,7 +108,7 @@ export function JournalNotebookPanel({ notebook = emptyNotebook, apply, history,
     <div className="journal-notebook-editor" data-demo={readOnly || undefined} key={id ?? 'empty'}>
       {id && current ? readOnly ? <>
         <section className="journal-note-readonly journal-demo-note">
-          <h3>{titleOf(current)}</h3>
+          <h3>{titleOf(id, current)}</h3>
           <div className="journal-demo-meta">{current.tags?.map(tag => <span className="journal-pill" key={tag}>{tag}</span>)}
             {current.template && <span className="journal-pill">Template</span>}
             {current.updatedOn && <time dateTime={current.updatedOn}>{journalDateLabel(current.updatedOn)}</time>}</div>
@@ -125,7 +126,7 @@ export function JournalNotebookPanel({ notebook = emptyNotebook, apply, history,
             <button type="button" onClick={() => void editNote(id, { trashed: true })}>Trash</button>
           </>}
         </div>
-        {current.trashed ? <div className="journal-note-readonly"><strong>{titleOf(current)}</strong><p>{current.text}</p></div> : <>
+        {current.trashed ? <div className="journal-note-readonly"><strong>{titleOf(id, current)}</strong><p>{current.text}</p></div> : <>
           <div className="journal-notebook-fields">
             <label>Folder<select value={current.folderId ?? ''} onChange={event => void editNote(id, { folderId: event.target.value || undefined })}>
               <option value="">None</option>
@@ -137,7 +138,7 @@ export function JournalNotebookPanel({ notebook = emptyNotebook, apply, history,
                 if (tags.join(', ') !== (current.tags ?? []).join(', ')) void editNote(id, { tags });
               }} /></label>
           </div>
-          <NoteEditor note={current} saved favorites={toolIds}
+          <NoteEditor ticker={noteTicker(id, current)} note={current} saved favorites={toolIds}
             toggleFavorite={tool => setTools(previous => previous.includes(tool) ? previous.filter(item => item !== tool) : [...previous, tool])}
             onEdit={changes => editNote(id, changes)}
             onSheetCellChange={(cell, value) => apply({ type: 'update-journal-notebook', update: state => {

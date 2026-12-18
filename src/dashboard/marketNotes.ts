@@ -95,10 +95,10 @@ export function canMoveNoteFolder(folders: NoteFolder[], id: string, parentId?: 
   return true;
 }
 
-export function validNoteBook(value: unknown, validDate: (date: string) => boolean, validFlag: (flag: WatchFlag) => boolean): value is NoteBook {
+export function validNoteBook(value: unknown, validDate: (date: string) => boolean, validFlag: (flag: WatchFlag) => boolean, folderLimit = 100): value is NoteBook {
   if (!value || typeof value !== 'object') return false;
   const { entries, folders, order } = value as NoteBook;
-  if (!Array.isArray(folders) || folders.length > 100 || !folders.every(folder => folder &&
+  if (!Array.isArray(folders) || folders.length > folderLimit || !folders.every(folder => folder &&
     typeof folder.id === 'string' && folder.id.length <= 80 && typeof folder.name === 'string' &&
     folder.name.trim().length > 0 && folder.name.length <= 80 &&
     (folder.favorite === undefined || typeof folder.favorite === 'boolean') &&

@@ -137,7 +137,7 @@ export function AssetContextMenu({ request, data, list, editableSource, update, 
       onConfirm={() => transfer()} onCancel={onClose}><p>Remove {symbol} from {list?.name}?</p></DeleteForm>}
     {mode === 'alert' && <AssetAlertForm data={data} symbol={symbol} apply={apply} onClose={onClose} />}
     {mode === 'note' && noteId && <div className="asset-panel-preview">
-      <NotesPanel data={data} symbol={symbol} selectSymbol={selectSymbol} update={update} draftId={noteId} />
+      <NotesPanel data={data} symbol={symbol} selectSymbol={selectSymbol} update={update} apply={apply} draftId={noteId} />
     </div>}
     {mode === 'news' && <p className="empty-list">No news feed connected for {symbol}.</p>}
     {mode === 'seasonality' && <p className="empty-list">No seasonality data available for {symbol}.</p>}

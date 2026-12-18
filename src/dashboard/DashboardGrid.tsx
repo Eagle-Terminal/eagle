@@ -42,6 +42,8 @@ import { allJournalDates, journalTradesInRange } from './journalView.ts';
 import type { JournalRange } from './journalView.ts';
 import { journalSummary } from './journalAnalytics.ts';
 import { JournalNotebookPanel } from './JournalNotebook.tsx';
+import { SharedNotes } from './SharedNotes.ts';
+import { emptyNotebook } from './journalLibrary.ts';
 import { ModelBooksPanel } from './ModelBooks.tsx';
 import type { JournalNotebook, ModelBook } from './journalLibrary.ts';
 import { AddJournalTrade, JournalTrades } from './JournalTrades.tsx';
@@ -321,7 +323,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
     };
   }
 
-  return <>
+  return <SharedNotes value={journalNotebook ?? emptyNotebook}>
     {/* The scrollable viewport sets the row height; the grid container must be its direct child. */}
     <div className="dashboard-grid-viewport" data-catalog-open={catalogOpen || undefined} data-scroll={verticalScroll || undefined}>
       <section ref={grid.containerRef} className="dashboard-grid" aria-label={`Panels for ${dashboard.name}`}
@@ -550,7 +552,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             {header()}
             <div className="grid-panel-content">
               {panel.kind === 'fundamentals' ? <MetricsPanel symbol={panelSymbol} data={market} update={updateMarket} />
-                : panel.kind === 'notes' ? <NotesPanel symbol={panelSymbol} data={market} selectSymbol={panelSelectSymbol} update={updateMarket} />
+                : panel.kind === 'notes' ? <NotesPanel symbol={panelSymbol} data={market} selectSymbol={panelSelectSymbol} update={updateMarket} apply={apply} />
                 : panel.kind === 'watchlist' ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={market} symbol={panelSymbol} selectSymbol={panelSelectSymbol} update={updateMarket} />
                 : panel.kind === 'bubble-chart' ? <BubbleChart data={market} symbol={symbol} selectSymbol={selectSymbol} settings={panel.bubbleChart}
                   onSettings={bubbleChart => save(panels.map(item => item.id === panel.id ? { ...item, bubbleChart } : item))} />
@@ -588,8 +590,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : topMovers ? <TopMovers data={market} settings={topMovers} onSettings={setTopMovers}
                   selected={symbol} selectSymbol={selectSymbol} update={updateMarket} apply={apply} />
                 : panel.kind === 'journal-trades' ? <JournalTrades trades={journalRows} apply={apply} history={journalHistory} demo={journalDemo || !journalMarket} readOnly={journalDemo} />
-                : panel.kind === 'journal-notebook' ? <JournalNotebookPanel key={journalDemo ? 'demo' : 'saved'} notebook={demoJournal?.notebook ?? journalNotebook}
-                  apply={apply} history={journalHistory} symbol={journalSymbol} demo={journalDemo || !journalMarket} readOnly={journalDemo} />
+                : panel.kind === 'journal-notebook' ? <JournalNotebookPanel notebook={journalNotebook}
+                  apply={apply} history={journalHistory} symbol={journalSymbol} demo={journalDemo || !journalMarket} />
                 : panel.kind === 'journal-model-books' ? <ModelBooksPanel key={journalDemo ? 'demo' : 'saved'} books={demoJournal?.books ?? journalModelBooks}
                   apply={apply} history={journalHistory} symbol={journalSymbol} demo={journalDemo || !journalMarket} readOnly={journalDemo} />
                 : isJournalOverview(panel.kind) ? <JournalOverview kind={panel.kind} summary={journalStats} endDate={journalRange.to}
@@ -665,5 +667,5 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
       onMove={(kind, from, to, insertion) => apply({ type: 'move-catalog-app', kind, from, to, insertion })}
       onSetExpanded={(section, expanded) => apply({ type: 'set-catalog-section', section, expanded })}
       onDragStart={startCatalogDrag} onDragEnd={() => setInsertion(undefined)} />}
-  </>;
+  </SharedNotes>;
 }

@@ -601,3 +601,23 @@ test('updates saved chart defaults and preserves explicitly different colors', (
   assert.deepEqual(dashboard?.panels?.[0].chartSettings?.appearance, expected);
   assert.deepEqual(restored.chartLibrary?.templates[0].settings.appearance, expected);
 });
+
+
+test('merges old dashboard notes with Notebook without replacing notes that share an ID', () => {
+  const state = initialWorkspace();
+  state.journalNotebook = { entries: { ABC: { title: 'Notebook note', text: 'Journal' } }, folders: [] };
+  state.looseDashboards.push({ id: 'legacy-notes', name: 'Legacy', bookmarked: false, marketData: {
+    ...DEFAULT_MARKET, notes: { XYZ: 'An older note' }, noteBook: {
+      folders: [{ id: 'parent', name: 'Research' }, { id: 'child', name: 'Ideas', parentId: 'parent' }],
+      entries: { ABC: { title: 'Dashboard note', text: 'Market', folderId: 'child' } },
+    },
+  } });
+  const restored = parseWorkspace(JSON.stringify(state))!;
+  assert.equal(restored.journalNotebook?.entries.ABC.title, 'Notebook note');
+  assert.equal(restored.journalNotebook?.entries['ABC-migrated-2'].ticker, 'ABC');
+  assert.equal(restored.journalNotebook?.entries['ABC-migrated-2'].folderId, 'child');
+  assert.equal(restored.journalNotebook?.entries.XYZ.text, 'An older note');
+  assert.equal(restored.journalNotebook?.folders.find(folder => folder.id === 'child')?.parentId, 'parent');
+  assert.equal(restored.looseDashboards[0].marketData?.noteBook, undefined);
+  assert.deepEqual(parseWorkspace(JSON.stringify(restored))?.journalNotebook, restored.journalNotebook);
+});
