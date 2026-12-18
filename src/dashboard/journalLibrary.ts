@@ -27,16 +27,24 @@ export function mergeNoteBooks(current: JournalNotebook, legacy: NoteBook): Jour
   const reservedNotes = new Set(Object.keys(entries));
   const reservedFolders = new Set(current.folders.map(folder => folder.id));
   const existingFolders = new Map(current.folders.map(folder => [folder.id, folder]));
-  const folderIds = new Map(legacy.folders.map(folder => [folder.id,
-    JSON.stringify(existingFolders.get(folder.id)) === JSON.stringify(folder) ? folder.id : availableNoteId(folder.id, reservedFolders)]));
-  const folders = [...current.folders];
-  for (const folder of legacy.folders) {
-    const id = folderIds.get(folder.id)!;
-    if (!existingFolders.has(id)) folders.push({ ...folder, id, ...(folder.parentId && { parentId: folderIds.get(folder.parentId) }) });
+  const legacyFolders = new Map(legacy.folders.map(folder => [folder.id, folder]));
+  const migratedFolders = new Map<string, NoteBook['folders'][number]>();
+  function migrateFolder(original: NoteBook['folders'][number]): NoteBook['folders'][number] {
+    const cached = migratedFolders.get(original.id);
+    if (cached) return cached;
+    const parent = original.parentId ? legacyFolders.get(original.parentId) : undefined;
+    const folder = parent ? { ...original, parentId: migrateFolder(parent).id } : original;
+    const existing = existingFolders.get(folder.id);
+    const migrated = JSON.stringify(existing) === JSON.stringify(folder)
+      ? folder : { ...folder, id: availableNoteId(folder.id, reservedFolders) };
+    migratedFolders.set(original.id, migrated);
+    return migrated;
   }
+
+  const folders = [...current.folders, ...legacy.folders.map(migrateFolder).filter(folder => !existingFolders.has(folder.id))];
   const noteIds = new Map<string, string>();
   for (const [originalId, original] of Object.entries(legacy.entries)) {
-    const note = { ...original, ...(original.folderId && { folderId: folderIds.get(original.folderId) }) };
+    const note = { ...original, ...(original.folderId && { folderId: migratedFolders.get(original.folderId)?.id }) };
     if (JSON.stringify(entries[originalId]) === JSON.stringify(note)) {
       noteIds.set(originalId, originalId);
       continue;
@@ -49,7 +57,7 @@ export function mergeNoteBooks(current: JournalNotebook, legacy: NoteBook): Jour
   const order = new Set<NoteItemKey>(noteItemOrder(current));
   for (const item of noteItemOrder(legacy)) {
     if (item.startsWith('note:')) order.add(`note:${noteIds.get(item.slice(5))!}`);
-    else order.add(`folder:${folderIds.get(item.slice(7))!}`);
+    else order.add(`folder:${migratedFolders.get(item.slice(7))!.id}`);
   }
   return { entries, folders, order: [...order] };
 }

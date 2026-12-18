@@ -3,6 +3,23 @@ import type { Pin } from '../pinOrder.ts';
 import type { WatchFlag } from './marketData.ts';
 
 export const MAX_NOTE_HTML_LENGTH = 360_000;
+export const MAX_NOTE_IMAGE_LENGTH = 120_000;
+export const MAX_CLIP_TEXT_LENGTH = 10_000;
+export const MAX_CLIP_IMAGES = 4;
+export type NoteClip = { id: string; source: string; text: string; images: string[] };
+
+export function validNoteImage(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= MAX_NOTE_IMAGE_LENGTH &&
+    /^data:image\/(?:jpeg|png|webp);base64,[\da-z+/]+={0,2}$/i.test(value);
+}
+
+export function validNoteClips(clips: NoteClip[]) {
+  return Array.isArray(clips) && new Set(clips.map(clip => clip?.id)).size === clips.length && clips.every(clip => clip &&
+    typeof clip.id === 'string' && /^[a-zA-Z0-9.-]{1,80}$/.test(clip.id) &&
+    typeof clip.source === 'string' && clip.source.length <= 120 && typeof clip.text === 'string' && clip.text.length <= MAX_CLIP_TEXT_LENGTH &&
+    Array.isArray(clip.images) && clip.images.length <= MAX_CLIP_IMAGES && clip.images.every(validNoteImage) &&
+    (clip.text.trim().length > 0 || clip.images.length > 0)) && JSON.stringify(clips).length <= MAX_NOTE_HTML_LENGTH;
+}
 export const NOTE_TOOL_GROUPS = [
   { label: 'Text', tools: ['bold', 'italic', 'underline', 'smaller', 'larger', 'color'] },
   { label: 'Lists', tools: ['numbered', 'bullet', 'checklist'] },
@@ -32,7 +49,7 @@ export function noteSheetCoordinates(cell: string) {
 }
 
 export type MarketNote = Pin & {
-  title: string; text: string; sheet?: Record<string, string>; html?: string; rightText?: string; rightHtml?: string; favorite?: boolean; folderId?: string;
+  title: string; text: string; clips?: NoteClip[]; sheet?: Record<string, string>; html?: string; rightText?: string; rightHtml?: string; favorite?: boolean; folderId?: string;
   createdOn?: string; updatedOn?: string; manualDate?: true; dividerBefore?: boolean; dividerAfter?: boolean; flag?: WatchFlag; twoColumns?: boolean; ticker?: string;
 };
 export type NoteFolder = Pin & { id: string; name: string; parentId?: string; favorite?: boolean; color?: WatchFlag; colorTitle?: boolean };
@@ -47,22 +64,16 @@ export function noteItemOrder({ entries, folders, order }: NoteBook): NoteItemKe
   return [...(order ?? []).filter(key => keys.delete(key)), ...keys];
 }
 
-const exampleNotes: Record<string, MarketNote> = {
+export const exampleNotes: Record<string, MarketNote> = {
   'tale-of-tape': { title: 'Tale of tape', text: 'Review the asset’s trend, volume, and relative strength.', favorite: true },
   checklist: { title: 'Checklist', text: 'Review fundamentals, technical context, and risk.', favorite: true },
 };
-
-export const isExampleNote = (id: string) => Object.hasOwn(exampleNotes, id);
 
 export function noteTicker(id: string, note?: MarketNote) {
   return note?.ticker ?? (/^[A-Z0-9.-]{1,12}$/.test(id) ? id : undefined);
 }
 
-export function readNoteBook(book: NoteBook | undefined, legacy: Record<string, string>): NoteBook {
-  if (!book) return { folders: [], entries: {
-    ...exampleNotes,
-    ...Object.fromEntries(Object.entries(legacy).map(([ticker, text]) => [ticker, { title: '', text }])),
-  } };
+export function restoreNotePins(book: NoteBook): NoteBook {
   const needsPinOrder = (item: Pin) => item.pinned && item.pinOrder === undefined;
   if (!Object.values(book.entries).some(needsPinOrder) && !book.folders.some(needsPinOrder)) return book;
 
@@ -112,6 +123,7 @@ export function validNoteBook(value: unknown, validDate: (date: string) => boole
   return validOrder && folders.length === folderIds.size && folders.every(folder => canMoveNoteFolder(folders, folder.id, folder.parentId)) && !!entries && typeof entries === 'object' && !Array.isArray(entries) &&
     Object.entries(entries).every(([id, note]) => /^[a-zA-Z0-9.-]{1,80}$/.test(id) && note &&
       typeof note.title === 'string' && note.title.length <= 120 && typeof note.text === 'string' && note.text.length <= 5000 &&
+      (note.clips === undefined || validNoteClips(note.clips)) &&
       (note.sheet === undefined || !!note.sheet && typeof note.sheet === 'object' && !Array.isArray(note.sheet) &&
         Object.entries(note.sheet).every(([cell, value]) => noteSheetCoordinates(cell) !== undefined && typeof value === 'string' && value.length <= 500)) &&
       (note.html === undefined || typeof note.html === 'string' && note.html.length <= MAX_NOTE_HTML_LENGTH) &&

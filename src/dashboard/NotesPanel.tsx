@@ -2,7 +2,8 @@ import { comparePins, togglePin } from '../pinOrder.ts';
 import { useContext, useState } from 'react';
 import type { ApplyAction } from '../useWorkspace.ts';
 import { SharedNotes } from './SharedNotes.ts';
-import type { JournalNotebook } from './journalLibrary.ts';
+import type { JournalNotebook, NotebookEntry } from './journalLibrary.ts';
+import { NotebookChart } from './JournalNotebook.tsx';
 import { ActionMenu, MoreActionsButton, contextMenuHandlers } from '../ActionMenu.tsx';
 import type { MenuAnchor } from '../ActionMenu.tsx';
 import { DeleteForm } from '../WorkspaceForms.tsx';
@@ -76,6 +77,7 @@ export function NotesPanel({ data, symbol, selectSymbol, update, apply, draftId 
     entries.findLast(([id, note]) => noteTicker(id, note) === symbol)?.[0];
   const activeId = activeView === 'all' ? null : activeView === 'current' ? currentId ?? symbol : activeView === 'new-general' ? generalId : activeView;
   const activeTicker = activeView === 'current' ? symbol ?? undefined : activeId ? noteTicker(activeId, book.entries[activeId]) : undefined;
+  const activeNote: NotebookEntry | undefined = activeId ? book.entries[activeId] : undefined;
   const rangeStart = period ? periodStart(period) : undefined;
   const titleQuery = normalizeSearch(query);
   const foldersById = new Map(book.folders.map(item => [item.id, item]));
@@ -111,7 +113,7 @@ export function NotesPanel({ data, symbol, selectSymbol, update, apply, draftId 
         Object.hasOwn(fields, key) && previous[key as keyof MarketNote] !== fields[key as keyof MarketNote]);
       const next = { ...previous, ...(editsContent && !previous.manualDate && { updatedOn: createdOn }), ...fields };
       const entries = { ...current.entries };
-      if (next.title.trim() || next.text.trim() || next.html || next.rightText?.trim() || next.rightHtml || next.sheet || next.favorite || next.folderId || next.flag) entries[id] = next;
+      if (next.title.trim() || next.text.trim() || next.html || next.rightText?.trim() || next.rightHtml || next.sheet || next.clips?.length || ('snapshot' in next && next.snapshot) || next.favorite || next.folderId || next.flag) entries[id] = next;
       else delete entries[id];
       return { ...current, entries };
     });
@@ -362,7 +364,7 @@ export function NotesPanel({ data, symbol, selectSymbol, update, apply, draftId 
             data-divider-after={note.dividerAfter || undefined} {...rowMenu('note', id)} {...drag.drag('note', id)} {...dropOnRow('note', id)}>
             {selection.active && <SelectItem label={nameOf(id, note)} checked={selection.ids.has('note:' + id)} onChange={() => selection.toggle('note:' + id)} />}
             <button type="button" className="market-note-link" onClick={() => selection.active ? selection.toggle('note:' + id) : openNote(id, true)}>
-              <strong>{nameOf(id, note)}</strong><span>{note.text || note.rightText}</span>
+              <strong>{nameOf(id, note)}</strong><span>{note.text || note.rightText || note.clips?.[0]?.text}</span>
             </button>
             <button type="button" className="market-flag-button market-note-flag" data-flag={note.flag}
               aria-label={`Note flag ${nameOf(id, note)}`} title={note.flag ? WATCH_FLAGS[note.flag].label : 'Note flag'}
@@ -378,7 +380,7 @@ export function NotesPanel({ data, symbol, selectSymbol, update, apply, draftId 
       </div>
     </>}
     {activeView === 'current' && !activeId && <p className="empty-list">Select an asset in the Watchlist.</p>}
-    {activeId && <NoteEditor key={activeId} chooseFormat={activeView === 'new-general'} ticker={activeTicker} note={book.entries[activeId] ?? emptyNote} saved={Object.hasOwn(book.entries, activeId)}
+    {activeId && <><NoteEditor key={activeId} chooseFormat={activeView === 'new-general'} ticker={activeTicker} note={book.entries[activeId] ?? emptyNote} saved={Object.hasOwn(book.entries, activeId)}
       onNewNote={activeView === 'new-general' ? () => setGeneralId(`note-${crypto.randomUUID()}`) :
         activeView === 'current' && symbol && (!openedSavedNote || currentNote?.ticker !== symbol) ? () => setCurrentNote({ ticker: symbol, id: `note-${crypto.randomUUID()}` }) : undefined}
       onSheetCellChange={(cell, value) => changeNote(activeId, note => {
@@ -391,7 +393,9 @@ export function NotesPanel({ data, symbol, selectSymbol, update, apply, draftId 
       favorites={data.favoriteNoteTools ?? []} toggleFavorite={tool => void update(current => {
         const favorites = current.favoriteNoteTools ?? [];
         return { ...current, favoriteNoteTools: favorites.includes(tool) ? favorites.filter(id => id !== tool) : [...favorites, tool] };
-      })} onEdit={fields => changeNote(activeId, activeTicker ? { ...fields, ticker: activeTicker } : fields)} />}
+      })} onEdit={fields => changeNote(activeId, activeTicker ? { ...fields, ticker: activeTicker } : fields)} />
+      {activeNote?.snapshot && <NotebookChart snapshot={activeNote.snapshot} />}
+    </>}
     {searchAnchor && <ActionMenu anchor={searchAnchor} label="Search note titles" dialog onClose={() => setSearchAnchor(undefined)}>
       <SearchField label="Note title search" placeholder="Search" value={query} onChange={setQuery} />
     </ActionMenu>}

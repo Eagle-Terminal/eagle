@@ -4,10 +4,10 @@ import { createPortal } from 'react-dom';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
 import { NoteSpreadsheet } from './NoteSpreadsheet.tsx';
 import { watchLocalDate } from './marketData.ts';
-import { MAX_NOTE_HTML_LENGTH, NOTE_TOOL_GROUPS } from './marketNotes.ts';
+import { MAX_NOTE_HTML_LENGTH, NOTE_TOOL_GROUPS, validNoteImage } from './marketNotes.ts';
+import { prepareNotePhoto } from './noteCaptureMedia.ts';
 import type { MarketNote, NoteToolId } from './marketNotes.ts';
 
-const MAX_IMAGE_URL_LENGTH = 120_000;
 type NoteSide = 'left' | 'right';
 type EditorBody = { text: string; html?: string };
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -123,7 +123,7 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
       return;
     }
     try {
-      const source = await preparePhoto(file);
+      const source = await prepareNotePhoto(file);
       const element = focusEditor();
       if (!element) return;
       if (cleanNoteHtml(element.innerHTML).length + source.length + 64 > MAX_NOTE_HTML_LENGTH) {
@@ -186,8 +186,12 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
           ? range.getRangeAt(0).cloneRange() : null;
       }} onPaste={event => {
         event.preventDefault();
-        event.currentTarget.ownerDocument.execCommand('insertText', false, event.clipboardData.getData('text/plain'));
-        saveBody(event.currentTarget);
+        const photo = Array.from(event.clipboardData.files ?? []).find(file => IMAGE_TYPES.includes(file.type));
+        if (photo) void insertPhoto(photo);
+        else {
+          event.currentTarget.ownerDocument.execCommand('insertText', false, event.clipboardData.getData('text/plain'));
+          saveBody(event.currentTarget);
+        }
       }} onDrop={event => event.preventDefault()} />;
   }
 
@@ -260,6 +264,15 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
       {renderEditor('left', ticker ? 'Notes for this asset' : 'Note content')}
       {twoColumns && renderEditor('right', 'Right note column')}
     </div>}
+    {note.clips?.map(clip => <section key={clip.id} className="note-clip" aria-label={`Capture from ${clip.source}`}>
+      <header><span>{clip.source}</span><button type="button" className="market-compact-button" aria-label="Remove capture"
+        onClick={() => void editContent({ clips: note.clips!.filter(item => item !== clip) })}>×</button></header>
+      {clip.text && <p>{clip.text}</p>}
+      {clip.images.map((image, index) => <button type="button" className="note-clip-image" key={index} aria-label="Open captured image"
+        onClick={event => setOpenedPhoto(event.currentTarget.querySelector('img')!)}>
+        <img src={image} alt={`Capture from ${clip.source}`} tabIndex={-1} />
+      </button>)}
+    </section>)}
   </>;
 }
 
@@ -321,30 +334,8 @@ function AlignmentIcon({ start }: { start: number }) {
   return <svg viewBox="0 0 16 16" aria-hidden="true"><path d={`M2 4h12M${start} 8h8M2 12h12`} /></svg>;
 }
 
-async function preparePhoto(file: File) {
-  const bitmap = await createImageBitmap(file);
-  try {
-    const canvas = document.createElement('canvas');
-    const context = canvas.getContext('2d');
-    if (!context) throw new Error('Canvas unavailable');
-    let scale = Math.min(1, 1000 / Math.max(bitmap.width, bitmap.height));
-    for (let attempt = 0; attempt < 4; attempt++) {
-      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      const source = canvas.toDataURL('image/webp', .75);
-      if (source.length <= MAX_IMAGE_URL_LENGTH && imageSource.test(source)) return source;
-      scale *= .7;
-    }
-    throw new Error('Foto excede o limite');
-  } finally {
-    bitmap.close();
-  }
-}
-
 const noteTags = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'DIV', 'P', 'BR', 'FONT', 'SPAN', 'OL', 'UL', 'LI', 'IMG']);
 const colors = /^(#[\da-f]{3,8}|rgb\(\d{1,3},\s*\d{1,3},\s*\d{1,3}\))$/i;
-const imageSource = /^data:image\/(?:jpeg|png|webp);base64,[\da-z+/]+={0,2}$/i;
 
 function cleanNoteHtml(html: string) {
   const input = document.createElement('template');
@@ -359,7 +350,7 @@ function cleanNoteHtml(html: string) {
       const child = document.createElement(node.tagName.toLowerCase());
       if (node.tagName === 'IMG') {
         const source = node.getAttribute('src');
-        if (!source || source.length > MAX_IMAGE_URL_LENGTH || !imageSource.test(source)) return;
+        if (!validNoteImage(source)) return;
         noteImage(child as HTMLImageElement, source);
       }
       if (node.tagName === 'FONT') {

@@ -22,10 +22,11 @@ type PanelMove = {
   'aria-disabled': boolean;
 };
 
-export function PanelHeader({ title, move, onDelete, headerActions, settingsAction, size, onSize, sidebarSize, onPopup, onDock, chartTools, color, onColor }: {
+export function PanelHeader({ title, move, onDelete, headerActions, settingsAction, size, onSize, sidebarSize, onPopup, onDock, chartTools, color, onColor, noteCapture }: {
   title: string;
   onPopup: (mode: PanelPopupMode, anchor: HTMLElement) => boolean;
   onDock?: () => void;
+  noteCapture?: { arm?: (panel: HTMLElement) => void; paste: (panel: HTMLElement) => void };
   move?: PanelMove;
   onDelete?: () => void;
   headerActions?: ReactNode;
@@ -108,6 +109,18 @@ export function PanelHeader({ title, move, onDelete, headerActions, settingsActi
         <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M3 5h12M3 9h12M3 13h12M6 3v4m6 0v4m-5 0v4" /></svg>
         Settings
       </button>}
+      {noteCapture && <>
+        {noteCapture.arm && <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+          const panel = anchor.closest<HTMLElement>('.grid-panel');
+          setAnchor(null);
+          if (panel) noteCapture.arm?.(panel);
+        }}><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M3 6V3h3m4 0h3v3m0 4v3h-3m-4 0H3v-3" /></svg>Capture image area</button>}
+        <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+          const panel = anchor.closest<HTMLElement>('.grid-panel');
+          setAnchor(null);
+          if (panel) noteCapture.paste(panel);
+        }}><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M6 4H4v9h8V4h-2M6 3h4v3H6z" /></svg>Paste to Notes</button>
+      </>}
       {chartTools && onDock && <button type="button" role="menuitem" tabIndex={-1}
         onClick={() => { setAnchor(null); onDock(); }}>Return to dashboard</button>}
       {onSize && <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setSizeAnchor(anchor); setAnchor(null); }}>

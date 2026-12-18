@@ -34,7 +34,7 @@ import { validJournalRange } from './dashboard/journalView.ts';
 import type { JournalRange } from './dashboard/journalView.ts';
 import { emptyModelBooks, emptyNotebook, mergeNoteBooks, validJournalNotebook, validModelBooks } from './dashboard/journalLibrary.ts';
 import type { JournalNotebook, ModelBook } from './dashboard/journalLibrary.ts';
-import { noteItemOrder, readNoteBook } from './dashboard/marketNotes.ts';
+import { exampleNotes, noteItemOrder, restoreNotePins } from './dashboard/marketNotes.ts';
 import { validJournalTrade, validJournalTrades, validJournalTradeReview } from './dashboard/journalTrades.ts';
 import type { JournalTrade, JournalTradeReview } from './dashboard/journalTrades.ts';
 import { validOpenPosition, validOpenPositionsSettings } from './dashboard/openPositions.ts';
@@ -345,6 +345,8 @@ function withJournalDashboards(state: Workspace): Workspace {
   return { ...state, journalSetup: 4, folders: state.folders.map(item => item === folder ? { ...item, dashboards } : item) };
 }
 
+const defaultNotebook: JournalNotebook = { entries: exampleNotes, folders: [] };
+
 export function initialWorkspace(): Workspace {
   return withJournalDashboards({
     version: 4,
@@ -352,6 +354,7 @@ export function initialWorkspace(): Workspace {
     looseDashboards: [],
     activeFolderId: null,
     activeDashboardId: HOME_DASHBOARD_ID,
+    journalNotebook: defaultNotebook,
   });
 }
 
@@ -1276,7 +1279,7 @@ export function parseWorkspace(value: string): Workspace | null {
         marketData = updateLegacyMarket(marketData);
         const { noteBook, notes, ...remainingMarketData } = marketData;
         if (noteBook || Object.keys(notes).length) {
-          if (noteBook) notebook = mergeNoteBooks(notebook ?? emptyNotebook, readNoteBook(noteBook, {}));
+          if (noteBook) notebook = mergeNoteBooks(notebook ?? emptyNotebook, restoreNotePins(noteBook));
           if (Object.keys(notes).length) notebook = mergeNoteBooks(notebook ?? emptyNotebook, {
             folders: [], entries: Object.fromEntries(Object.entries(notes).map(([ticker, text]) => [ticker, { title: '', text }])),
           });
@@ -1302,6 +1305,6 @@ export function parseWorkspace(value: string): Workspace | null {
     const existing = allDashboards(workspace).find(item => item.id === MARKETS_DASHBOARD_ID);
     if (existing && existing.folderId !== markets.id) return null;
     const initialized = existing ? workspace : { ...workspace, folders: workspace.folders.map(withMarketsDashboard) };
-    return withJournalDashboards(notebook ? { ...initialized, journalNotebook: notebook } : initialized);
+    return withJournalDashboards({ ...initialized, journalNotebook: notebook ?? defaultNotebook });
   } catch { return null; }
 }

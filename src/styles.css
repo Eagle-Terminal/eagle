@@ -799,6 +799,21 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-note-editors { display: grid; flex: 1; min-height: 0; grid-template-columns: minmax(0, 1fr); overflow: auto; }
 .market-note-editors[data-two-columns] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .market-note-editors[data-two-columns] > .market-note-editor + .market-note-editor { border-inline-start: 1px solid var(--line); }
+.note-clip { flex: 0 0 auto; order: 5; margin: 4px 6px; padding: 6px; border: 1px solid var(--row-line, #242424); font-size: 11px; }
+.note-clip header { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--gold); }
+.note-clip p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.note-clip-image { display: block; max-width: 100%; background: none; border: 0; padding: 0; margin-top: 6px; }
+.note-clip-image img { display: block; max-width: 100%; height: auto; }
+.market-notes:has(.note-clip) { overflow-y: auto; }
+.market-notes:has(.note-clip) .market-note-editors { flex: 1 0 auto; }
+.note-capture-area { position: fixed; z-index: 450; border: 1px solid var(--gold); background: color-mix(in srgb, var(--gold) 13%, transparent); pointer-events: none; }
+.grid-panel[data-note-capture] :is(.grid-panel-content, .chart-panel-canvas),
+.grid-panel[data-note-capture] :is(.grid-panel-content, .chart-panel-canvas) * { cursor: crosshair !important; }
+.market-stock-row :is(.market-group-link, th[scope='row'] > button) { user-select: text; }
+.note-capture-menu { width: min(230px, calc(100vw - 28px)); }
+.note-capture-menu p { margin: 4px 6px; font-size: 11px; }
+.note-capture-summary { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.note-capture-menu textarea { display: block; width: calc(100% - 12px); min-height: 52px; margin: 6px; background: var(--surface-base); color: var(--text); }
 .market-note-editor:focus-visible { box-shadow: inset 0 0 0 1px var(--gold-dim); }
 
 @container (inline-size < 255px) {

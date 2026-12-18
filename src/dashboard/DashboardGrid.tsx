@@ -43,6 +43,7 @@ import type { JournalRange } from './journalView.ts';
 import { journalSummary } from './journalAnalytics.ts';
 import { JournalNotebookPanel } from './JournalNotebook.tsx';
 import { SharedNotes } from './SharedNotes.ts';
+import { useNoteCapture } from './NoteCapture.tsx';
 import { emptyNotebook } from './journalLibrary.ts';
 import { ModelBooksPanel } from './ModelBooks.tsx';
 import type { JournalNotebook, ModelBook } from './journalLibrary.ts';
@@ -233,6 +234,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   const catalogOpen = catalogAnchor !== null;
   const { joined, verticalScroll } = layout;
   const panelPopups = usePanelPopups(panels.map(panel => panel.id));
+  const noteCapture = useNoteCapture(journalNotebook ?? emptyNotebook, apply);
 
   const gaps = useMemo(() => panelGaps(panels.filter(panel => !panelPopups.popups.has(panel.id))), [panels, panelPopups.popups]);
   const save = (next: DashboardPanel[]) => startTransition(async () => {
@@ -446,7 +448,12 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             ? { left: popup.left / scale, top: popup.top / scale, width: popup.width / scale, height: popup.height / scale,
                 zIndex: 10 + [...panelPopups.popups.keys()].indexOf(panel.id) }
             : grid.position(rect);
+          const canCapture = panel.kind !== 'notes' && panel.kind !== 'journal-notebook';
           const header = (controls?: ChartHeaderControls, actions?: ReactNode) => <PanelHeader title={title} chartTools={controls}
+              noteCapture={canCapture ? {
+                arm: panel.kind === 'x-feed' ? undefined : anchor => noteCapture.arm(anchor, title),
+                paste: anchor => noteCapture.paste(anchor, title),
+              } : undefined}
               color={linkable ? linkColor : undefined} onColor={linkable ? setPanelColor : undefined}
               onPopup={(mode, anchor) => panelPopups.open(panel.id, title, mode, anchor)}
               onDock={popup ? () => panelPopups.dock(panel.id) : undefined}
@@ -531,10 +538,21 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 onClick={() => void updateMarket(current => ({ ...current, treeResizable: !current.treeResizable }))}>Resize sidebar by dragging</button></> : undefined}
               onDelete={joined ? undefined : () => { panelPopups.dock(panel.id); save(panels.filter(item => item.id !== panel.id)); }} />;
           const article = <article key={panel.id} className="grid-panel" data-kind={panel.kind} data-size={size}
-            onKeyDown={popup?.mode === 'window' && undo ? event => handleUndoShortcut(event.nativeEvent, undo) : undefined}
+            data-panel-id={panel.id} data-note-capture={noteCapture.isArmed(panel.id) || undefined}
+            onKeyDown={event => {
+              if (event.key === 'Escape') noteCapture.disarm();
+              if (popup?.mode === 'window' && undo) handleUndoShortcut(event.nativeEvent, undo);
+            }}
             aria-label={title} data-state={state} data-popup={popup?.mode} style={style}
-            onPointerDownCapture={floating?.raise} onPointerMove={floating?.onPointerMove} onPointerUp={floating?.finish}
-            onLostPointerCapture={floating?.finish} onPointerCancel={floating?.finish}>
+            onPointerDownCapture={event => { floating?.raise(); if (canCapture) noteCapture.start(event, title); }}
+            onPointerMoveCapture={canCapture ? noteCapture.drag : undefined}
+            onPointerUpCapture={canCapture ? noteCapture.finish : undefined}
+            onClickCapture={canCapture ? noteCapture.stopSelectionClick : undefined}
+            onDragStartCapture={canCapture ? event => {
+              if ((event.target as Element).closest('.grid-panel-content img')) event.preventDefault();
+            } : undefined}
+            onPointerMove={floating?.onPointerMove} onPointerUp={floating?.finish}
+            onLostPointerCapture={floating?.finish} onPointerCancel={event => { noteCapture.cancel(); floating?.finish(event); }}>
             {panel.kind === 'chart' ? <Suspense fallback={<>{header()}<p className="grid-panel-placeholder" role="status">Loading chart…</p></>}>
               <ChartPanel symbol={panelSymbol} header={header} settings={panel.chartSettings ?? DEFAULT_CHART} library={withDefaultActions(chartLibrary)}
                 panelId={panel.id} size={size} selectSymbol={panelSelectSymbol} searchSymbols={chartSymbols} syncGroup={chartSync} syncSettings={dashboard.chartSync}
@@ -667,5 +685,6 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
       onMove={(kind, from, to, insertion) => apply({ type: 'move-catalog-app', kind, from, to, insertion })}
       onSetExpanded={(section, expanded) => apply({ type: 'set-catalog-section', section, expanded })}
       onDragStart={startCatalogDrag} onDragEnd={() => setInsertion(undefined)} />}
+    {noteCapture.overlay}
   </SharedNotes>;
 }

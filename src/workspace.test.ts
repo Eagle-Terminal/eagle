@@ -462,24 +462,26 @@ test('migrates legacy watchlists to Universe and Favorites without discarding us
   };
   function restore(marketData: NonNullable<Workspace['looseDashboards'][number]['marketData']>) {
     const saved = { ...state, folders: [home, { ...folder, dashboards: [{ ...dashboard, marketData }] }, ...state.folders.slice(2)] };
-    return parseWorkspace(JSON.stringify(saved))!.folders[1].dashboards[0].marketData!;
+    return parseWorkspace(JSON.stringify(saved))!;
   }
-  const migrated = restore(legacy);
+  const restoredWorkspace = restore(legacy);
+  const migrated = restoredWorkspace.folders[1].dashboards[0].marketData!;
   assert.deepEqual(migrated.folders.map(item => item.name), ['Favorites', 'Universe', 'My watchlists']);
   assert.deepEqual(migrated.lists.map(item => item.name), DEFAULT_MARKET.lists.map(item => item.name));
   assert.deepEqual(migrated.lists[0].symbols, ['ORBX', 'NRTX']);
-  assert.deepEqual(migrated.notes, legacy.notes);
+  assert.equal(restoredWorkspace.journalNotebook?.entries.ORBX.text, legacy.notes.ORBX);
+  assert.deepEqual(migrated.notes, {});
   const customized = { ...legacy, hasEmptyMarketDefaults: true as const, lists: [
     { ...universe, name: 'Favorites', symbols: ['AAPL'] },
     { id: 'universe-sp500', name: 'S&P500', folderId: 'universe', symbols: [] },
     { id: 'universe-nasdaq', name: 'Nasdaq', folderId: 'universe', symbols: ['MSFT'] },
     { id: 'universe-dow-jones', name: 'Dow Jones', folderId: 'universe', symbols: [] },
   ] };
-  const restored = restore(customized);
+  const restored = restore(customized).folders[1].dashboards[0].marketData!;
   assert.deepEqual(restored.lists[0], { ...universe, symbols: ['AAPL'] });
   assert.deepEqual(restored.lists.find(item => item.name === 'Nasdaq')?.symbols, ['MSFT']);
   assert.ok(!restored.lists.some(item => item.name === 'S&P500' || item.name === 'Dow Jones'));
-  assert.equal(JSON.stringify(restore(restored)), JSON.stringify(restored));
+  assert.equal(JSON.stringify(restore(restored).folders[1].dashboards[0].marketData), JSON.stringify(restored));
 });
 
 test('adds the four Journal dashboards to older workspaces while preserving a custom Trades page', () => {
@@ -605,7 +607,9 @@ test('updates saved chart defaults and preserves explicitly different colors', (
 
 test('merges old dashboard notes with Notebook without replacing notes that share an ID', () => {
   const state = initialWorkspace();
-  state.journalNotebook = { entries: { ABC: { title: 'Notebook note', text: 'Journal' } }, folders: [] };
+  state.journalNotebook = { entries: { ABC: { title: 'Notebook note', text: 'Journal' } }, folders: [
+    { id: 'parent', name: 'Personal' }, { id: 'child', name: 'Ideas', parentId: 'parent' },
+  ] };
   state.looseDashboards.push({ id: 'legacy-notes', name: 'Legacy', bookmarked: false, marketData: {
     ...DEFAULT_MARKET, notes: { XYZ: 'An older note' }, noteBook: {
       folders: [{ id: 'parent', name: 'Research' }, { id: 'child', name: 'Ideas', parentId: 'parent' }],
@@ -615,9 +619,10 @@ test('merges old dashboard notes with Notebook without replacing notes that shar
   const restored = parseWorkspace(JSON.stringify(state))!;
   assert.equal(restored.journalNotebook?.entries.ABC.title, 'Notebook note');
   assert.equal(restored.journalNotebook?.entries['ABC-migrated-2'].ticker, 'ABC');
-  assert.equal(restored.journalNotebook?.entries['ABC-migrated-2'].folderId, 'child');
+  assert.equal(restored.journalNotebook?.entries['ABC-migrated-2'].folderId, 'child-migrated-2');
   assert.equal(restored.journalNotebook?.entries.XYZ.text, 'An older note');
   assert.equal(restored.journalNotebook?.folders.find(folder => folder.id === 'child')?.parentId, 'parent');
+  assert.equal(restored.journalNotebook?.folders.find(folder => folder.id === 'child-migrated-2')?.parentId, 'parent-migrated-2');
   assert.equal(restored.looseDashboards[0].marketData?.noteBook, undefined);
   assert.deepEqual(parseWorkspace(JSON.stringify(restored))?.journalNotebook, restored.journalNotebook);
 });

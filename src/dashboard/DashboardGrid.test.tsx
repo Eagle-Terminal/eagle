@@ -31,6 +31,7 @@ function marketFixture() {
 
 function seedMarkets() {
   const state = initialWorkspace();
+  delete state.journalNotebook;
   state.folders.find(folder => folder.name === 'Markets')!.dashboards[0].marketData = marketFixture();
   localStorage.setItem(storageKey, JSON.stringify(state));
 }
@@ -858,7 +859,90 @@ describe('grade do dashboard no Eagle', () => {
     assert.partialDeepStrictEqual(savedPanels(), [{ kind: 'x-feed' }]);
 
     await cleanup();
-    assert.ok(byLabel('X', await open()).querySelector('iframe'));
+    const reopened = byLabel('X', await open());
+    assert.ok(reopened.querySelector('iframe'));
+    await click(byLabel('Options for X', reopened));
+    await click(keylessButton('Paste to Notes', byLabel('Actions for X', reopened)));
+    const pasteField = byLabel('Paste copied content');
+    assert.equal(document.activeElement, pasteField);
+    await dispatch(pasteField, Object.assign(new window.Event('paste', { bubbles: true, cancelable: true }), {
+      clipboardData: { files: [], getData: () => 'Post copied from X' },
+    }));
+    await click(keylessButton('New note', byLabel('Save to Notes')));
+    const saved = JSON.parse(localStorage.getItem(storageKey)!) as Workspace;
+    assert.equal(Object.values(saved.journalNotebook!.entries).find(note => note.title === 'X')?.clips?.[0].text, 'Post copied from X');
+  });
+
+  it('saves selected text and a chart area to the same shared note', async t => {
+    seed([
+      { id: 'credit', kind: 'credit-cycle', x: 0, y: 0, w: 12, h: 10 },
+      { id: 'notes', kind: 'notes', x: 12, y: 0, w: 12, h: 10 },
+      { id: 'notebook', kind: 'journal-notebook', x: 0, y: 10, w: 24, h: 13 },
+    ]);
+    const grid = await open();
+    const credit = byLabel('Credit Quadrants', grid);
+    const [first, second] = [...credit.querySelectorAll('.quadrant strong')];
+    async function selectText(element: Element) {
+      await pointer(element, 'pointerdown', 20, 40);
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const selection = document.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+      await pointer(element, 'pointerup', 155, 44);
+      return byLabel('Save to Notes');
+    }
+
+    const create = await selectText(first);
+    await click(keylessButton('New note', create));
+    const notes = byLabel('Notes', grid);
+    const notebook = byLabel('Notebook', byLabel('Notebook', grid));
+    const openCaptureInNotebook = async (panel: Element) => {
+      const button = [...byLabel('Notebook notes', panel).querySelectorAll('button')].find(item => item.textContent?.includes('Credit Quadrants'));
+      assert.ok(button);
+      await click(button);
+    };
+    await openCaptureInNotebook(notebook);
+    const openNotes = byLabel('All notes', notes);
+    const link = [...openNotes.querySelectorAll<HTMLButtonElement>('.market-note-link')]
+      .find(button => button.querySelector('strong')?.textContent === 'Credit Quadrants');
+    assert.ok(link);
+    await click(link);
+    assert.match(byLabel('Capture from Credit Quadrants', notes).textContent!, /Expansion/);
+
+    const append = await selectText(second);
+    await click(keylessButton('Add to existing note', append));
+    await click(keylessButton('Credit Quadrants', append));
+    const saved = JSON.parse(localStorage.getItem(storageKey)!) as Workspace;
+    const items = Object.values(saved.journalNotebook!.entries).filter(note => note.clips);
+    assert.equal(items.length, 1);
+    assert.deepEqual(items[0].clips?.map(clip => clip.text), [first.textContent, second.textContent]);
+    assert.equal(allByLabel('Capture from Credit Quadrants', notebook).length, 2);
+    assert.equal(allByLabel('Capture from Credit Quadrants', notes).length, 2);
+
+    const image = 'data:image/png;base64,AAAA';
+    const drawing = { scale() {}, fillRect() {}, drawImage() {} };
+    t.mock.method(window.HTMLCanvasElement.prototype, 'getContext', () => drawing);
+    t.mock.method(window.HTMLCanvasElement.prototype, 'toDataURL', () => image);
+    const body = credit.querySelector('.grid-panel-content')!;
+    const canvas = body.appendChild(document.createElement('canvas'));
+    setBox(body, 400, 200);
+    setBox(canvas, 320, 160);
+    await click(byLabel('Options for Credit Quadrants', credit));
+    await click(keylessButton('Capture image area', byLabel('Actions for Credit Quadrants', credit)));
+    await pointer(canvas, 'pointerdown', 10, 10);
+    await pointer(credit, 'pointermove', 150, 100);
+    assert.ok(document.querySelector('.note-capture-area'));
+    await pointer(credit, 'pointerup', 150, 100);
+    const capture = byLabel('Save to Notes');
+    await click(keylessButton('Add to existing note', capture));
+    await click(keylessButton('Credit Quadrants', capture));
+    assert.equal(notes.querySelector('.note-clip img')?.getAttribute('src'), image);
+
+    await cleanup();
+    const reopened = byLabel('Notebook', await open());
+    await openCaptureInNotebook(reopened);
+    assert.equal(allByLabel('Capture from Credit Quadrants', reopened).length, 3);
   });
 
   it('posiciona o navegador do gráfico no painel de preço acima do Volume', async t => {
@@ -1269,7 +1353,7 @@ describe('grade do dashboard no Eagle', () => {
     async function action(title: string, label: string) {
       await click(byLabel(`Options for ${title}`));
       const items = [...byLabel(`Actions for ${title}`).querySelectorAll('[role=menuitem]')];
-      assert.deepEqual(items.map(item => item.textContent?.trim()), ['Search symbol', 'Add', 'Pop up', 'Settings', 'Size', 'Delete']);
+      assert.deepEqual(items.map(item => item.textContent?.trim()), ['Search symbol', 'Add', 'Pop up', 'Settings', 'Capture image area', 'Paste to Notes', 'Size', 'Delete']);
       return items.find(item => item.textContent?.trim() === label)!;
     }
 
