@@ -842,6 +842,9 @@ describe('grade do dashboard no Eagle', () => {
 
   it('opens Team from Apps and shares a note with an approved Analyst in the local preview', async () => {
     seed();
+    const initial = JSON.parse(localStorage.getItem(storageKey)!) as Workspace;
+    initial.profile = { name: 'Desk Manager', username: 'Manager.Eagle' };
+    localStorage.setItem(storageKey, JSON.stringify(initial));
     const grid = await open();
     await click(allByLabel('Apps')[0]);
     await click(await catalogItem('Team'));
@@ -855,7 +858,7 @@ describe('grade do dashboard no Eagle', () => {
 
     const profile = byLabel('Preview profile', app);
     await enterValue(profile, 'add-profile');
-    await enterValue(byLabel('Local profile name', app), 'Research analyst');
+    await enterValue(byLabel('Preview username', app), 'Research.Analyst');
     await click(keylessButton('Add profile', app));
     const analyst = (profile as HTMLSelectElement).value;
     assert.notEqual(analyst, 'local-user');
@@ -901,7 +904,11 @@ describe('grade do dashboard no Eagle', () => {
     assert.equal(globalChat.querySelector('summary')?.textContent, 'Checklist');
 
     await click(keylessButton('Messages', app));
-    await enterValue(byLabel('Private message recipient', app), 'local-user');
+    const recipient = byLabel('Private message username', app);
+    await enterValue(recipient, 'Desk Manager');
+    assert.match(app.textContent!, /No profile matches that username/);
+    await enterValue(recipient, '@MANAGER.EAGLE');
+    await click(keylessButton('Message @Manager.Eagle', app));
     await enterValue(byLabel('Message', app), 'Direct test message');
     await click(keylessButton('Send', app));
     assert.match(byLabel('Chat messages', app).textContent!, /Direct test message/);

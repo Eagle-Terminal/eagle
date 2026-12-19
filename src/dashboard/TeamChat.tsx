@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { prepareNotePhoto } from './noteCaptureMedia.ts';
+import { teamHandle } from './teams.ts';
 import type { TeamCommand, TeamContent, TeamProfile, TeamWorkspace } from './teams.ts';
 
 export type TeamRun = (command: TeamCommand) => Promise<boolean>;
@@ -62,7 +63,7 @@ export function TeamChat({ room, actor, people, messages, options, run }: {
     <div ref={feed} className="team-scroll team-messages" role="log" aria-label="Chat messages" aria-live="polite">
       {!messages.length && <p className="team-empty">No messages yet.</p>}
       {messages.map(message => <article key={message.id} className="team-message" data-own={message.senderId === actor || undefined}>
-        <header><strong>{people.find(profile => profile.id === message.senderId)?.name}</strong>
+        <header><strong>{teamHandle(people.find(profile => profile.id === message.senderId))}</strong>
           <time dateTime={new Date(message.sentAt).toISOString()}>{sentTime.format(message.sentAt)}</time>
         </header>
         {message.text && <p>{message.text}</p>}

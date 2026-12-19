@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { allDashboards, BRAND_DIVIDER, HOME_DASHBOARD_ID, MARKETS_DASHBOARD_ID, dashboardIsPinned, dashboardTabQualifiers, initialWorkspace, keepWorkspaceView, parseWorkspace, topbarDividerGaps, visibleDashboards, workspaceReducer as reduce } from './workspace.ts';
 import type { TopbarDivider, Workspace } from './workspace.ts';
 import { DEFAULT_MARKET } from './dashboard/marketData.ts';
+import { applyTeamCommand, localTeamProfileId } from './dashboard/teams.ts';
 
 function screener(): Workspace {
   let state = reduce(initialWorkspace(), { type: 'create-folder', id: 'screener', name: 'Screener' });
@@ -18,6 +19,23 @@ test('restores legacy Themes views on the dashboard and retains appearance witho
   assert.equal(restored.activeDashboardId, HOME_DASHBOARD_ID);
   assert.equal(restored.settingsSection, undefined);
   assert.deepEqual(restored.appearance, { theme: 'golden-hour', scale: 1.15 });
+});
+
+test('syncs the Team handle when Username changes in Eagle Profile', () => {
+  let state = reduce(initialWorkspace(), { type: 'update-profile', changes: { name: 'Desk Lead', username: 'Desk.Lead' } });
+  state = reduce(state, { type: 'update-teams', update: teams => applyTeamCommand(teams, localTeamProfileId, {
+    type: 'create', id: 'desk', name: 'Desk',
+  }) });
+  state = reduce(state, { type: 'update-teams', update: teams => applyTeamCommand(teams, localTeamProfileId, {
+    type: 'profile', id: 'analyst', username: 'Research.Analyst',
+  }) });
+  const unchanged = reduce(state, { type: 'update-profile', changes: { username: '@RESEARCH.ANALYST' } });
+  assert.equal(unchanged, state);
+  const updated = reduce(state, { type: 'update-profile', changes: { username: 'Desk.New' } });
+  const restored = parseWorkspace(JSON.stringify(updated))!;
+  assert.equal(restored.profile?.username, 'Desk.New');
+  assert.equal(restored.teams?.profiles.find(profile => profile.id === localTeamProfileId)?.username, 'Desk.New');
+  assert.equal(restored.teams?.teams[0].ownerId, localTeamProfileId);
 });
 
 test('drops retired Mini Chart panels and preferences without losing the saved dashboard', () => {

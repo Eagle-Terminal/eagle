@@ -1,8 +1,9 @@
+import type { Profile } from '../appearance.ts';
 import { validNoteImage } from './marketNotes.ts';
 
 export const teamRoles = ['Manager', 'Analyst', 'Trader'] as const;
 export type TeamRole = typeof teamRoles[number];
-export type TeamProfile = { id: string; name: string };
+export type TeamProfile = { id: string; name: string; username?: string };
 type Membership = { profileId: string; role: TeamRole };
 type PendingMembership = Membership & { direction: 'request' | 'invite' };
 export type TeamContent = { kind: 'note' | 'watchlist' | 'metrics'; title: string; text: string };
@@ -13,18 +14,49 @@ type TeamMessage = { id: string; room: string; senderId: string; sentAt: number;
 export type TeamWorkspace = { profiles: TeamProfile[]; teams: Team[]; messages: TeamMessage[] };
 export const emptyTeams: TeamWorkspace = { profiles: [], teams: [], messages: [] };
 export const privateAudience: TeamAudience = { everyone: false, roles: [], people: [] };
+export const localTeamProfileId = 'local-user';
+
+export function normalizeTeamUsername(value: string | undefined) {
+  const username = typeof value === 'string' ? value.trim().replace(/^@/, '') : undefined;
+  return username && /^[\p{L}\p{N}_.-]{1,40}$/u.test(username) ? username : undefined;
+}
+
+export function findTeamUsername(people: readonly TeamProfile[], input: string) {
+  const key = normalizeTeamUsername(input)?.toLowerCase();
+  return key ? people.find(profile => profile.username?.toLowerCase() === key) : undefined;
+}
+
+export function teamHandle(profile: TeamProfile | undefined) {
+  return profile?.username ? '@' + profile.username : 'Username not set';
+}
+
+export function eagleTeamProfile(profile?: Profile): TeamProfile {
+  return { id: localTeamProfileId, name: profile?.name?.trim() || 'You', username: normalizeTeamUsername(profile?.username) };
+}
+
+export function syncEagleTeamProfile(state: TeamWorkspace, profile?: Profile): TeamWorkspace {
+  const next = eagleTeamProfile(profile);
+  const old = state.profiles.find(item => item.id === localTeamProfileId);
+  if (!old) return next.username ? { ...state, profiles: [...state.profiles, next] } : state;
+  if (old.username === next.username && old.name === next.name) return state;
+  return { ...state, profiles: state.profiles.map(item => item === old ? next : item) };
+}
 
 type TeamCommandData =
   | { type: 'request'; role: TeamRole }
-  | { type: 'invite' | 'role'; profileId: string; role: TeamRole }
+  | { type: 'invite'; profileId: string; role: TeamRole }
+  | { type: 'role'; profileId: string; role: TeamRole }
   | { type: 'resolve'; profileId: string; accept: boolean }
   | { type: 'share'; id: string; content: TeamContent }
   | { type: 'access'; id: string; audience: TeamAudience }
   | { type: 'unshare'; id: string };
 
 export type TeamCommand =
-  | { type: 'profile' | 'create'; id: string; name: string }
-  | ({ teamId: string } & TeamCommandData)
+  | { type: 'profile'; id: string; username: string }
+  | { type: 'preview-username'; username: string }
+  | { type: 'create'; id: string; name: string }
+  | { type: 'invite'; teamId: string; username: string; role: TeamRole }
+  | ({ teamId: string } & Exclude<TeamCommandData, { type: 'invite' }>)
   | ({ type: 'send' } & Omit<TeamMessage, 'senderId'>);
 
 export const memberRole = (team: Team, profileId: string) => team.members.find(member => member.profileId === profileId)?.role;
@@ -88,12 +120,18 @@ function changeTeam(team: Team, actor: string, command: TeamCommandData): Team {
 }
 
 export function applyTeamCommand(state: TeamWorkspace, actor: string, command: TeamCommand): TeamWorkspace {
-  if (command.type === 'profile') {
-    const name = command.name.trim();
-    if (!name || state.profiles.some(profile => profile.id === command.id || profile.name.toLowerCase() === name.toLowerCase())) return state;
-    return { ...state, profiles: [...state.profiles, { id: command.id, name }] };
+  if (command.type === 'profile' || command.type === 'preview-username') {
+    const username = normalizeTeamUsername(command.username);
+    const id = command.type === 'profile' ? command.id : actor;
+    if (!username || id === localTeamProfileId || state.profiles.some(profile =>
+      profile.id !== id && profile.username?.toLowerCase() === username.toLowerCase())) return state;
+    const existing = state.profiles.find(profile => profile.id === id);
+    if (command.type === 'profile') return existing ? state
+      : { ...state, profiles: [...state.profiles, { id, name: username, username }] };
+    return existing ? { ...state, profiles: state.profiles.map(profile => profile === existing ? { ...profile, username } : profile) } : state;
   }
-  if (!state.profiles.some(profile => profile.id === actor)) return state;
+  const sender = state.profiles.find(profile => profile.id === actor);
+  if (!sender?.username) return state;
   if (command.type === 'create') {
     const name = command.name.trim();
     if (!name || state.teams.some(team => team.id === command.id)) return state;
@@ -103,12 +141,18 @@ export function applyTeamCommand(state: TeamWorkspace, actor: string, command: T
   if (command.type === 'send') {
     const { type: _, ...message } = command;
     if (!canOpenRoom(state, message.room, actor) || state.messages.some(item => item.id === message.id)) return state;
+    if (message.room.startsWith('direct:')) {
+      const recipient = message.room.split(':').slice(1).find(id => id !== actor);
+      if (!state.profiles.some(profile => profile.id === recipient && profile.username)) return state;
+    }
     return { ...state, messages: [...state.messages, { ...message, senderId: actor, text: message.text.trim() }] };
   }
   if (!('teamId' in command)) return state;
   const team = state.teams.find(item => item.id === command.teamId);
   if (!team) return state;
-  const next = changeTeam(team, actor, command);
+  const recipient = command.type === 'invite' ? findTeamUsername(state.profiles, command.username) : undefined;
+  if (command.type === 'invite' && !recipient) return state;
+  const next = changeTeam(team, actor, command.type === 'invite' ? { ...command, profileId: recipient!.id } : command);
   return next === team ? state : { ...state, teams: state.teams.map(item => item === team ? next : item) };
 }
 
@@ -121,7 +165,10 @@ const validContent = (content: TeamContent) => Boolean(content) && ['note', 'wat
 
 export function validTeamWorkspace(state: TeamWorkspace) {
   if (!state || !Array.isArray(state.profiles) || !Array.isArray(state.teams) || !Array.isArray(state.messages)) return false;
-  if (!state.profiles.every(profile => profile && validId(profile.id) && validName(profile.name))) return false;
+  if (!state.profiles.every(profile => profile && validId(profile.id) && validName(profile.name) &&
+    (profile.username === undefined || normalizeTeamUsername(profile.username) === profile.username))) return false;
+  const usernames = state.profiles.flatMap(profile => profile.username ? [profile.username.toLowerCase()] : []);
+  if (new Set(usernames).size !== usernames.length) return false;
   const profiles = new Set(state.profiles.map(profile => profile.id));
   const membership = (member: Membership) => member && profiles.has(member.profileId) && validRole(member.role);
   if (profiles.size !== state.profiles.length || !state.teams.every(team => team && validId(team.id) && validName(team.name) &&

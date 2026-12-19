@@ -82,7 +82,7 @@ function ProfileDetails({ profile, apply }: { profile?: Profile; apply: ApplyAct
               <button type="submit" className="settings-button account-primary" disabled={saving}>Save</button>
               <button type="button" className="settings-button" disabled={saving} onClick={closeEditor}>Cancel</button>
             </div>
-            {failed && <p role="alert">The profile could not be saved.</p>}
+            {failed && <p role="alert">{key === 'username' ? 'Use an available username with letters, numbers, dots, hyphens, or underscores.' : 'The profile could not be saved.'}</p>}
           </form>}
         </dd>
       </div>)}

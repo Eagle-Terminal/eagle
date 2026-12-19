@@ -34,7 +34,7 @@ import { validJournalRange } from './dashboard/journalView.ts';
 import type { JournalRange } from './dashboard/journalView.ts';
 import { emptyModelBooks, emptyNotebook, mergeNoteBooks, restoreInlineNotes, validJournalNotebook, validModelBooks } from './dashboard/journalLibrary.ts';
 import type { JournalNotebook, ModelBook } from './dashboard/journalLibrary.ts';
-import { emptyTeams, validTeamWorkspace } from './dashboard/teams.ts';
+import { emptyTeams, findTeamUsername, localTeamProfileId, normalizeTeamUsername, syncEagleTeamProfile, validTeamWorkspace } from './dashboard/teams.ts';
 import type { TeamWorkspace } from './dashboard/teams.ts';
 import { exampleNotes, noteItemOrder, restoreNotePins } from './dashboard/marketNotes.ts';
 import { validJournalTrade, validJournalTrades, validJournalTradeReview } from './dashboard/journalTrades.ts';
@@ -626,7 +626,15 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
     case 'update-profile': {
       const profile = { ...state.profile, ...action.changes };
       if (profile.photo === undefined) delete profile.photo;
-      return validProfile(profile) ? { ...state, profile } : state;
+      if (!validProfile(profile)) return state;
+      if (Object.hasOwn(action.changes, 'username')) {
+        const name = profile.username?.trim();
+        if (name && !normalizeTeamUsername(name)) return state;
+        const taken = findTeamUsername(state.teams?.profiles ?? [], name ?? '');
+        if (taken && taken.id !== localTeamProfileId) return state;
+      }
+      const teams = state.teams && syncEagleTeamProfile(state.teams, profile);
+      return teams ? { ...state, profile, teams } : { ...state, profile };
     }
     case 'update-ai-terminal': {
       const current = state.aiTerminal ?? EMPTY_TERMINAL;
@@ -661,7 +669,7 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       return { ...state, journalTrades: trades.map(trade => trade.id === action.id ? { ...trade, review: action.review } : trade) };
     }
     case 'update-teams': {
-      const current = state.teams ?? emptyTeams;
+      const current = syncEagleTeamProfile(state.teams ?? emptyTeams, state.profile);
       const next = action.update(current);
       return next !== current && validTeamWorkspace(next) ? { ...state, teams: next } : state;
     }
