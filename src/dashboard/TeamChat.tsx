@@ -11,8 +11,8 @@ const photoTypes = ['image/jpeg', 'image/png', 'image/webp'];
 const sentTime = new Intl.DateTimeFormat('en', { dateStyle: 'short', timeStyle: 'short' });
 const attachmentKinds = { note: 'Notes', watchlist: 'Watchlists', metrics: 'Metrics' } as const;
 
-export function TeamChat({ room, actor, people, messages, options, run }: {
-  room: string; actor: string; people: TeamProfile[]; messages: TeamWorkspace['messages'];
+export function TeamChat({ room, actor, people, messages, unavailable, options, run }: {
+  room: string; actor: string; people: TeamProfile[]; messages: Array<TeamWorkspace['messages'][number] & { senderUsername?: string }>; unavailable?: boolean;
   options: TeamDataOption[]; run: TeamRun;
 }) {
   const [text, setText] = useState('');
@@ -46,7 +46,7 @@ export function TeamChat({ room, actor, people, messages, options, run }: {
 
   async function send(event: FormEvent) {
     event.preventDefault();
-    if (sending || uploading || (!text.trim() && !photo && !attachment)) return;
+    if (unavailable || sending || uploading || (!text.trim() && !photo && !attachment)) return;
     setSending(true);
     try {
       if (await run({ type: 'send', room, id: crypto.randomUUID(), sentAt: Date.now(), text, photo, content: attachment?.read() })) {
@@ -61,9 +61,9 @@ export function TeamChat({ room, actor, people, messages, options, run }: {
 
   return <>
     <div ref={feed} className="team-scroll team-messages" role="log" aria-label="Chat messages" aria-live="polite">
-      {!messages.length && <p className="team-empty">No messages yet.</p>}
+      {unavailable ? <p className="team-empty" role="alert">Could not load this chat.</p> : !messages.length && <p className="team-empty">No messages yet.</p>}
       {messages.map(message => <article key={message.id} className="team-message" data-own={message.senderId === actor || undefined}>
-        <header><strong>{teamHandle(people.find(profile => profile.id === message.senderId))}</strong>
+        <header><strong>{message.senderUsername ? '@' + message.senderUsername : teamHandle(people.find(profile => profile.id === message.senderId))}</strong>
           <time dateTime={new Date(message.sentAt).toISOString()}>{sentTime.format(message.sentAt)}</time>
         </header>
         {message.text && <p>{message.text}</p>}
@@ -105,7 +105,7 @@ export function TeamChat({ room, actor, people, messages, options, run }: {
           if (picking) setSource('');
         }}>Attach Eagle data</button>
         <button type="submit" className="team-primary team-send"
-          disabled={sending || uploading || (!text.trim() && !photo && !attachment)}>Send</button>
+          disabled={unavailable || sending || uploading || (!text.trim() && !photo && !attachment)}>Send</button>
       </div>
     </form>
   </>;

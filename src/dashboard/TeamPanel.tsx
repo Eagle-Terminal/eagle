@@ -9,8 +9,10 @@ import { DEFAULT_MARKET, watchSymbolsFor } from './marketData.ts';
 import { noteTicker } from './marketNotes.ts';
 import { SearchField } from './SearchField.tsx';
 import { TeamChat } from './TeamChat.tsx';
+import { sendTeamCommand } from '../accounts/teamService.ts';
+import { useRemoteDirectory, useRemoteMessages, useUsernameLookup } from './useRemoteTeam.ts';
 import type { TeamDataOption, TeamRun } from './TeamChat.tsx';
-import { applyTeamCommand, canReadTeamItem, directRoom, eagleTeamProfile, emptyTeams, findTeamUsername, localTeamProfileId, memberRole, messagesFor, normalizeTeamUsername, teamHandle, teamRoles } from './teams.ts';
+import { applyTeamCommand, canReadTeamItem, directRoom, eagleTeamProfile, emptyTeams, localTeamProfileId, memberRole, messagesFor, normalizeTeamUsername, teamHandle, teamRoles } from './teams.ts';
 import type { Team, TeamAudience, TeamCommand, TeamContent, TeamItem, TeamProfile, TeamRole, TeamWorkspace } from './teams.ts';
 import './team.css';
 
@@ -48,33 +50,49 @@ function dataOptions(notebook: JournalNotebook | undefined, dashboards: readonly
   }] : [])];
 }
 
-export function TeamPanel({ state = emptyTeams, profile, onOpenProfile, notebook, dashboards, market, apply }: {
-  state?: TeamWorkspace; profile?: Profile; onOpenProfile?: () => void; notebook?: JournalNotebook; dashboards: readonly LocatedDashboard[];
+export function TeamPanel({ state: localState = emptyTeams, profile, account, onOpenProfile, notebook, dashboards, market, apply }: {
+  state?: TeamWorkspace; profile?: Profile; account?: TeamProfile; onOpenProfile?: () => void; notebook?: JournalNotebook; dashboards: readonly LocatedDashboard[];
   market: MarketData; apply: ApplyAction;
 }) {
   const [mainTab, setMainTab] = useState<MainTab>('Teams');
   const [teamTab, setTeamTab] = useState<TeamTab>('Chat');
   const [selectedTeam, setSelectedTeam] = useState<string>();
-  const [contact, setContact] = useState('');
+  const [contact, setContact] = useState<TeamProfile>();
   const [query, setQuery] = useState('');
   const [profileId, setProfileId] = useState(localTeamProfileId);
   const [addingProfile, setAddingProfile] = useState(false);
   const [previewUsername, setPreviewUsername] = useState('');
   const [error, setError] = useState('');
-  const localProfile = eagleTeamProfile(profile);
-  const people = [localProfile, ...state.profiles.filter(profile => profile.id !== localTeamProfileId)];
-  const actor = people.find(profile => profile.id === profileId) ?? localProfile;
-  const needsPreviewUsername = actor.id !== localTeamProfileId && !actor.username;
+  const directory = useRemoteDirectory(account?.id);
+  const state: TeamWorkspace = account ? { ...(directory.data ?? emptyTeams), messages: [] } : localState;
+  const localProfile = account ?? eagleTeamProfile(profile);
+  const people = [localProfile, ...state.profiles.filter(profile => profile.id !== localProfile.id)];
+  const actor = account ?? people.find(profile => profile.id === profileId) ?? localProfile;
+  const needsPreviewUsername = !account && actor.id !== localTeamProfileId && !actor.username;
   const recipients = people.filter(profile => profile.id !== actor.id);
-  const match = findTeamUsername(recipients, query);
-  const contactProfile = recipients.find(profile => profile.id === contact && profile.username);
+  const { match, pending, failed } = useUsernameLookup(query, recipients, Boolean(account));
+  const contactProfile = contact && (recipients.find(profile => profile.id === contact.id) ?? contact);
   const team = state.teams.find(item => item.id === selectedTeam && memberRole(item, actor.id));
   const options = useMemo(() => dataOptions(notebook, dashboards, market), [notebook, dashboards, market]);
 
+  const room = !actor.username ? undefined : mainTab === 'Global' ? 'global' : mainTab === 'Messages'
+    ? contactProfile && directRoom(actor.id, contactProfile.id) : team && teamTab === 'Chat' ? 'team:' + team.id : undefined;
+  const remoteChat = useRemoteMessages(account ? room : undefined);
+
   const run: TeamRun = async command => {
-    const changed = await apply({ type: 'update-teams', update: current => applyTeamCommand(current, actor.id, command) });
-    setError(changed ? '' : 'Could not save this change. Check the selection and try again.');
-    return changed;
+    try {
+      const changed = account ? await sendTeamCommand(command)
+        : await apply({ type: 'update-teams', update: current => applyTeamCommand(current, actor.id, command) });
+      setError(changed ? '' : 'Could not save this change. Check the selection and try again.');
+      if (account && changed) {
+        directory.reload();
+        if (command.type === 'send') remoteChat.reload();
+      }
+      return changed;
+    } catch {
+      setError('Could not save this change. Check your connection and permissions.');
+      return false;
+    }
   };
 
   function openTeam(id: string) {
@@ -85,7 +103,7 @@ export function TeamPanel({ state = emptyTeams, profile, onOpenProfile, notebook
 
   function switchProfile(id: string) {
     setSelectedTeam(undefined);
-    setContact('');
+    setContact(undefined);
     setQuery('');
     setPreviewUsername('');
     setError('');
@@ -109,8 +127,10 @@ export function TeamPanel({ state = emptyTeams, profile, onOpenProfile, notebook
     }
   }
 
-  const room = !actor.username ? undefined : mainTab === 'Global' ? 'global' : mainTab === 'Messages'
-    ? contactProfile && directRoom(actor.id, contactProfile.id) : team && teamTab === 'Chat' ? 'team:' + team.id : undefined;
+  if (account && !directory.data) return <section className="team-app" aria-label="Team workspace">
+    {directory.error ? <div className="team-form team-row"><p role="alert">Could not load Team.</p>
+      <button type="button" onClick={directory.reload}>Retry</button></div> : <p className="team-status" role="status">Loading Team…</p>}
+  </section>;
 
   return <section className="team-app" aria-label="Team workspace">
     <div className="team-top">
@@ -118,15 +138,15 @@ export function TeamPanel({ state = emptyTeams, profile, onOpenProfile, notebook
         {(['Teams', 'Global', 'Messages'] as const).map(tab => <button key={tab} type="button" aria-pressed={mainTab === tab}
           onClick={() => { setError(''); setMainTab(tab); }}>{tab}</button>)}
       </nav>
-      <label className="team-profile">
+      {account ? <span className="team-profile">{teamHandle(account)}</span> : <label className="team-profile">
         <span>Preview as</span>
         <select aria-label="Preview profile" value={addingProfile ? 'add-profile' : actor.id} onChange={event => switchProfile(event.currentTarget.value)}>
           {people.map(profile => <option key={profile.id} value={profile.id}>{profile.username ? teamHandle(profile) : profile.name}</option>)}
           <option value="add-profile">Add local profile…</option>
         </select>
-      </label>
+      </label>}
     </div>
-    <p className="team-status">Local preview · This browser only</p>
+    {!account && <p className="team-status">Local preview · This browser only</p>}
     {!actor.username && actor.id === localTeamProfileId && <div className="team-form team-row">
       <span>Set your Username in Profile to use Team.</span>
       {onOpenProfile && <button className="team-primary" type="button" onClick={onOpenProfile}>Open Profile</button>}
@@ -149,21 +169,29 @@ export function TeamPanel({ state = emptyTeams, profile, onOpenProfile, notebook
         {teamTabs.map(tab => <button type="button" key={tab} aria-pressed={teamTab === tab}
           onClick={() => { setError(''); setTeamTab(tab); }}>{tab}</button>)}
       </nav>
-      {teamTab === 'Members' && <TeamMembers key={team.id} team={team} actor={actor.id} people={people} run={run} />}
+      {teamTab === 'Members' && <TeamMembers key={team.id} team={team} actor={actor.id} people={people} run={run} connected={Boolean(account)} />}
       {(teamTab === 'Notes' || teamTab === 'Watchlists') && <TeamLibrary key={team.id + teamTab}
-        team={team} actor={actor.id} kind={teamTab === 'Notes' ? 'note' : 'watchlist'} people={people} options={options} run={run} />}
+        team={team} actor={actor.id} kind={teamTab === 'Notes' ? 'note' : 'watchlist'} people={people} options={options} run={run} connected={Boolean(account)} />}
     </>)}
     {actor.username && mainTab === 'Messages' && <div className="team-form team-contact">
       <SearchField label="Private message username" placeholder="Search @username" value={query} onChange={value => {
         setQuery(value);
-        setContact('');
+        setContact(undefined);
       }} />
-      {match && !contactProfile && <button className="team-primary" type="button" onClick={() => setContact(match.id)}>Message {teamHandle(match)}</button>}
+      {match && !contactProfile && <button className="team-primary" type="button" onClick={() => setContact(match)}>Message {teamHandle(match)}</button>}
       {contactProfile && <strong>{teamHandle(contactProfile)}</strong>}
-      {query.trim() && !match && !contactProfile && <p className="team-empty">No profile matches that username.</p>}
+      {pending && <p className="team-empty" role="status">Searching…</p>}
+      {query.trim() && !match && !contactProfile && !pending && <p className="team-empty">
+        {failed ? 'Could not look up that username.' : 'No profile matches that username.'}
+      </p>}
+      {!contactProfile && !query.trim() && directory.data?.contacts.flatMap(id => {
+        const profile = recipients.find(item => item.id === id);
+        return profile ? [<button type="button" key={id} onClick={() => setContact(profile)}>{teamHandle(profile)}</button>] : [];
+      })}
     </div>}
     {room && <TeamChat key={actor.id + room} room={room} actor={actor.id} people={people}
-      messages={messagesFor(state, room, actor.id)} options={options} run={run} />}
+      messages={account ? remoteChat.data ?? [] : messagesFor(state, room, actor.id)}
+      unavailable={account ? remoteChat.error : undefined} options={options} run={run} />}
   </section>;
 }
 
@@ -226,13 +254,16 @@ function TeamLobby({ state, actor, run, open }: { state: TeamWorkspace; actor: s
   </div>;
 }
 
-function TeamMembers({ team, actor, people, run }: { team: Team; actor: string; people: TeamProfile[]; run: TeamRun }) {
+function TeamMembers({ team, actor, people, run, connected }: {
+  team: Team; actor: string; people: TeamProfile[]; run: TeamRun; connected: boolean;
+}) {
   const [invitee, setInvitee] = useState('');
   const [role, setRole] = useState<TeamRole>('Analyst');
   const manager = memberRole(team, actor) === 'Manager';
   const handle = (id: string) => teamHandle(people.find(profile => profile.id === id));
   const available = people.filter(profile => !memberRole(team, profile.id) && !team.pending.some(item => item.profileId === profile.id));
-  const recipient = findTeamUsername(available, invitee);
+  const { match, pending, failed } = useUsernameLookup(invitee, available, connected && manager);
+  const recipient = match && !memberRole(team, match.id) && !team.pending.some(item => item.profileId === match.id) ? match : undefined;
 
   return <div className="team-scroll">
     {manager && <form className="team-form team-row" onSubmit={async event => {
@@ -243,7 +274,9 @@ function TeamMembers({ team, actor, people, run }: { team: Team; actor: string; 
       <label>Role<RoleSelect value={role} label="Invite role" change={setRole} /></label>
       <button className="team-primary" type="submit" disabled={!recipient}>{recipient ? 'Invite ' + teamHandle(recipient) : 'Invite'}</button>
     </form>}
-    {manager && invitee.trim() && !recipient && <p className="team-empty">No available profile matches that username.</p>}
+    {manager && invitee.trim() && !recipient && <p className="team-empty">
+      {pending ? 'Searching…' : failed ? 'Could not look up that username.' : 'No available profile matches that username.'}
+    </p>}
     {manager && team.pending.map(item => <div className="team-list-row" key={item.profileId}>
       <strong>{handle(item.profileId)}</strong><span>{item.role} · {item.direction === 'invite' ? 'Invited' : 'Request'}</span>
       {item.direction === 'request' && <>
@@ -259,15 +292,15 @@ function TeamMembers({ team, actor, people, run }: { team: Team; actor: string; 
   </div>;
 }
 
-function TeamLibrary({ team, actor, kind, people, options, run }: {
-  team: Team; actor: string; kind: 'note' | 'watchlist'; people: TeamProfile[]; options: TeamDataOption[]; run: TeamRun;
+function TeamLibrary({ team, actor, kind, people, options, run, connected }: {
+  team: Team; actor: string; kind: 'note' | 'watchlist'; people: TeamProfile[]; options: TeamDataOption[]; run: TeamRun; connected: boolean;
 }) {
   const [selected, setSelected] = useState('');
   const [editing, setEditing] = useState<string>();
   const manager = memberRole(team, actor) === 'Manager';
   const choices = options.filter(option => option.kind === kind);
   const choice = choices.find(option => option.id === selected);
-  const shared = team.library.filter(item => item.content.kind === kind && canReadTeamItem(team, item, actor));
+  const shared = team.library.filter(item => item.content.kind === kind && (connected || canReadTeamItem(team, item, actor)));
 
   return <div className="team-scroll">
     <form className="team-form team-row" onSubmit={async event => {

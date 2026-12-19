@@ -45,7 +45,7 @@ import { journalSummary } from './journalAnalytics.ts';
 import { JournalNotebookPanel } from './JournalNotebook.tsx';
 import { SharedNotes } from './SharedNotes.ts';
 import { TeamPanel } from './TeamPanel.tsx';
-import type { TeamWorkspace } from './teams.ts';
+import type { TeamProfile, TeamWorkspace } from './teams.ts';
 import { useNoteCapture } from './NoteCapture.tsx';
 import { emptyNotebook } from './journalLibrary.ts';
 import { ModelBooksPanel } from './ModelBooks.tsx';
@@ -147,7 +147,7 @@ const EDGE_LABELS: Record<ResizeEdge, string> = {
 };
 
 /** Grade de painéis e catálogo de Add Apps. */
-export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, openPositions, journalTrades, journalRange = allJournalDates, journalDemo, journalActions, journalNotebook, journalModelBooks, journalMarket, aiTerminal, teams, teamDashboards, teamProfile, onOpenTeamProfile, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, chartLibrary = DEFAULT_CHART_LIBRARY, drawingSources = [], layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings, appSounds }: {
+export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, openPositions, journalTrades, journalRange = allJournalDates, journalDemo, journalActions, journalNotebook, journalModelBooks, journalMarket, aiTerminal, teams, teamDashboards, teamProfile, teamAccount, onOpenTeamProfile, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, chartLibrary = DEFAULT_CHART_LIBRARY, drawingSources = [], layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings, appSounds }: {
   dashboard: LocatedDashboard;
   alerts?: AssetAlert[];
   alertHistory?: AssetAlertTrigger[];
@@ -163,6 +163,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   teams?: TeamWorkspace;
   teamDashboards?: readonly LocatedDashboard[];
   teamProfile?: Profile;
+  teamAccount?: TeamProfile;
   onOpenTeamProfile?: () => void;
   apply: ApplyAction;
   undo?: () => Promise<boolean>;
@@ -581,7 +582,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : panel.kind === 'watchlist' ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={market} symbol={panelSymbol} selectSymbol={panelSelectSymbol} update={updateMarket} />
                 : panel.kind === 'bubble-chart' ? <BubbleChart data={market} symbol={symbol} selectSymbol={selectSymbol} settings={panel.bubbleChart}
                   onSettings={bubbleChart => save(panels.map(item => item.id === panel.id ? { ...item, bubbleChart } : item))} />
-                : panel.kind === 'team' ? <TeamPanel state={teams} profile={teamProfile} onOpenProfile={onOpenTeamProfile} notebook={journalNotebook}
+                : panel.kind === 'team' ? <TeamPanel state={teams} profile={teamProfile} account={teamAccount} onOpenProfile={onOpenTeamProfile} notebook={journalNotebook}
                   dashboards={teamDashboards ?? [dashboard]} market={market} apply={apply} />
                 : panel.kind === 'ai-terminal' ? <AiTerminal data={market} state={aiTerminal} selected={symbol}
                   selectSymbol={selectSymbol} apply={apply} update={updateMarket} />

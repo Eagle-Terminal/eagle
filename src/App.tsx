@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
+import { AccountGate } from './accounts/AccountGate.tsx';
+import type { EagleAccount } from './accounts/AccountGate.tsx';
+import { accountServiceExpected } from './accounts/teamService.ts';
 import { defaultAppearance } from './appearance.ts';
 import { MarketTicker } from './MarketTicker.tsx';
 import { contextMenuHandlers } from './ActionMenu.tsx';
@@ -29,6 +32,24 @@ import type { Action } from './workspace.ts';
 const signedOutKey = 'eagle.signed-out';
 
 export function App() {
+  return accountServiceExpected ? <AccountGate>
+    {account => <ConnectedTerminal key={account.profile.id} account={account} />}
+  </AccountGate> : <LocalTerminal />;
+}
+
+function ConnectedTerminal({ account }: { account: EagleAccount }) {
+  const workspace = useWorkspace('eagle.workspace.account.' + account.profile.id);
+  const [signOutError, setSignOutError] = useState(false);
+  return <>
+    <Terminal workspace={workspace} account={account} onSignOut={async () => {
+      if (await account.signOut()) await workspace.apply({ type: 'reset-view' });
+      else setSignOutError(true);
+    }} />
+    {signOutError && <p className="storage-warning" role="alert">Could not sign out. Try again.</p>}
+  </>;
+}
+
+function LocalTerminal() {
   const workspace = useWorkspace();
   const [entering, setEntering] = useState(false);
   const [signedOut, setSignedOut] = useState(() => {
@@ -71,9 +92,16 @@ export function App() {
   return <Terminal workspace={workspace} onSignOut={() => changeSession(true)} />;
 }
 
-function Terminal({ workspace: { state, apply: applyWorkspace, undo, warning }, onSignOut }: {
-  workspace: ReturnType<typeof useWorkspace>; onSignOut: () => void;
+function Terminal({ workspace: { state, apply: applyWorkspace, undo, warning }, onSignOut, account }: {
+  workspace: ReturnType<typeof useWorkspace>; onSignOut: () => void; account?: EagleAccount;
 }) {
+  const profile = account ? { ...state.profile, username: account.profile.username, email: account.email } : state.profile;
+  const applyProfile = useCallback<ReturnType<typeof useWorkspace>['apply']>(action => {
+    if (!account || action.type !== 'update-profile') return applyWorkspace(action);
+    if (action.changes.username !== undefined) return account.setUsername(action.changes.username);
+    if (action.changes.email !== undefined) return account.setEmail(action.changes.email);
+    return applyWorkspace(action);
+  }, [account, applyWorkspace]);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => handleUndoShortcut(event, undo);
     document.addEventListener('keydown', onKeyDown);
@@ -265,7 +293,8 @@ function Terminal({ workspace: { state, apply: applyWorkspace, undo, warning }, 
         onChange={changes => void apply({ type: 'set-dashboard-ticker', id: dashboard.id, folderId: dashboard.folderId, changes })} />}
     </header>
     <main className="workspace" aria-busy={navigationLoading || undefined} aria-label={auxiliaryPage ?? (dashboard ? `Page ${dashboard.name}` : 'Eagle')}>
-      {settings && <SettingsPage section={settings} select={showSettings} apply={apply} profile={state.profile} supportHistory={state.supportHistory}
+      {settings && <SettingsPage section={settings} select={showSettings} apply={settings === 'profile' ? applyProfile : apply}
+        profile={profile} supportHistory={state.supportHistory}
         onStartTour={() => setAccountDialog('tour')} />}
       {appPage && <AppStudio key={appPage} page={appPage} dashboard={dashboard} apps={state.catalogApps ?? []} apply={apply} />}
       {hasPanelGrid && <DashboardGrid key={dashboard.id} dashboard={dashboard} apply={apply} undo={undo}
@@ -276,7 +305,7 @@ function Terminal({ workspace: { state, apply: applyWorkspace, undo, warning }, 
           else void apply({ type: 'set-journal-date-range', range });
         }} : undefined}
         journalNotebook={state.journalNotebook} journalModelBooks={state.journalModelBooks}
-        teams={state.teams} teamDashboards={allItems} teamProfile={state.profile} onOpenTeamProfile={() => showSettings('profile')}
+        teams={state.teams} teamDashboards={allItems} teamProfile={profile} teamAccount={account?.profile} onOpenTeamProfile={() => showSettings('profile')}
         journalMarket={allItems.find(item => item.id === MARKETS_DASHBOARD_ID)?.marketData} aiTerminal={state.aiTerminal}
         catalogAnchor={catalogAnchor} customApps={state.catalogApps} catalogPreferences={state.catalogPreferences} chartLibrary={state.chartLibrary} drawingSources={allItems.flatMap(item =>
           (item.panels ?? []).flatMap(panel => panel.kind === 'chart' && panel.chartSettings?.drawingBook ? [{
