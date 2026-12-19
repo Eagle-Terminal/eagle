@@ -840,6 +840,79 @@ describe('grade do dashboard no Eagle', () => {
     assert.partialDeepStrictEqual(savedPanels(), [{ kind: 'chart' }, { kind: 'watchlist', x: 8, y: 0, w: 6, h: 8 }]);
   });
 
+  it('opens Team from Apps and shares a note with an approved Analyst in the local preview', async () => {
+    seed();
+    const grid = await open();
+    await click(allByLabel('Apps')[0]);
+    await click(await catalogItem('Team'));
+    const app = byLabel('Team workspace', byLabel('Team', grid));
+    assert.equal(keylessButton('Teams', app).getAttribute('aria-pressed'), 'true');
+    assert.ok(keylessButton('Global', app));
+    assert.match(app.textContent!, /This browser only/);
+    await click(keylessButton('Create team', app));
+    await enterValue(app.querySelector('input')!, 'Research desk');
+    await click(keylessButton('Create', app));
+
+    const profile = byLabel('Preview profile', app);
+    await enterValue(profile, 'add-profile');
+    await enterValue(byLabel('Local profile name', app), 'Research analyst');
+    await click(keylessButton('Add profile', app));
+    const analyst = (profile as HTMLSelectElement).value;
+    assert.notEqual(analyst, 'local-user');
+    await click(keylessButton('Join team', app));
+    const teamChoice = [...app.querySelectorAll('select')].find(select => select !== profile && select.options[1]?.text === 'Research desk')!;
+    await enterValue(teamChoice, teamChoice.options[1].value);
+    await click(keylessButton('Request to join', app));
+    assert.match(app.textContent!, /Request pending/);
+
+    await enterValue(profile, 'local-user');
+    await click(keylessButton('Research deskManager', app));
+    await click(keylessButton('Members', app));
+    await click(keylessButton('Approve', app));
+    await click(keylessButton('Notes', app));
+    const notes = [...app.querySelectorAll('select')].find(select => [...select.options].some(option => option.text === 'Checklist'))!;
+    await enterValue(notes, [...notes.options].find(option => option.text === 'Checklist')!.value);
+    await click(keylessButton('Share', app));
+
+    await enterValue(profile, analyst);
+    await click(keylessButton('Research deskAnalyst', app));
+    await click(keylessButton('Notes', app));
+    assert.match(app.textContent!, /No shared notes/);
+    await enterValue(profile, 'local-user');
+    await click(keylessButton('Research deskManager', app));
+    await click(keylessButton('Notes', app));
+    await click(keylessButton('Access', app));
+    const analystAccess = [...app.querySelectorAll('fieldset label')].find(label => label.textContent?.trim() === 'Analyst')!.querySelector('input')!;
+    await click(analystAccess);
+    await click(keylessButton('Save access', app));
+
+    await enterValue(profile, analyst);
+    await click(keylessButton('Research deskAnalyst', app));
+    await click(keylessButton('Notes', app));
+    assert.equal(app.querySelector('summary')?.textContent, 'Checklist');
+    await click(keylessButton('Global', app));
+    await enterValue(byLabel('Message', app), 'Local test message');
+    await click(keylessButton('Attach Eagle data', app));
+    const attachment = app.querySelector('optgroup')!.parentElement as HTMLSelectElement;
+    await enterValue(attachment, [...attachment.options].find(option => option.text === 'Checklist')!.value);
+    await click(keylessButton('Send', app));
+    const globalChat = byLabel('Chat messages', app);
+    assert.match(globalChat.textContent!, /Local test message/);
+    assert.equal(globalChat.querySelector('summary')?.textContent, 'Checklist');
+
+    await click(keylessButton('Messages', app));
+    await enterValue(byLabel('Private message recipient', app), 'local-user');
+    await enterValue(byLabel('Message', app), 'Direct test message');
+    await click(keylessButton('Send', app));
+    assert.match(byLabel('Chat messages', app).textContent!, /Direct test message/);
+
+    await cleanup();
+    const reopened = byLabel('Team workspace', byLabel('Team', await open()));
+    await click(keylessButton('Global', reopened));
+    assert.match(byLabel('Chat messages', reopened).textContent!, /Local test message/);
+    assert.doesNotMatch(byLabel('Chat messages', reopened).textContent!, /Direct test message/);
+  });
+
   it('adiciona a lista pública do X pelo catálogo e restaura a caixa ao reabrir', async () => {
     seed();
     const grid = await open();

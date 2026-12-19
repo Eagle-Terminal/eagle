@@ -34,6 +34,8 @@ import { validJournalRange } from './dashboard/journalView.ts';
 import type { JournalRange } from './dashboard/journalView.ts';
 import { emptyModelBooks, emptyNotebook, mergeNoteBooks, restoreInlineNotes, validJournalNotebook, validModelBooks } from './dashboard/journalLibrary.ts';
 import type { JournalNotebook, ModelBook } from './dashboard/journalLibrary.ts';
+import { emptyTeams, validTeamWorkspace } from './dashboard/teams.ts';
+import type { TeamWorkspace } from './dashboard/teams.ts';
 import { exampleNotes, noteItemOrder, restoreNotePins } from './dashboard/marketNotes.ts';
 import { validJournalTrade, validJournalTrades, validJournalTradeReview } from './dashboard/journalTrades.ts';
 import type { JournalTrade, JournalTradeReview } from './dashboard/journalTrades.ts';
@@ -163,6 +165,7 @@ export type Workspace = {
   journalDateRange?: JournalRange;
   journalTrades?: JournalTrade[];
   journalNotebook?: JournalNotebook;
+  teams?: TeamWorkspace;
   journalModelBooks?: ModelBook[];
   assetAlerts?: AssetAlert[];
   assetAlertTriggers?: AssetAlertTrigger[];
@@ -191,6 +194,7 @@ export type Action =
   | { type: 'edit-journal-trade'; trade: JournalTrade; previous: JournalTrade }
   | { type: 'remove-journal-trade'; id: string }
   | { type: 'review-journal-trade'; id: string; review: JournalTradeReview }
+  | { type: 'update-teams'; update: (teams: TeamWorkspace) => TeamWorkspace }
   | { type: 'update-journal-notebook'; update: (notebook: JournalNotebook) => JournalNotebook }
   | { type: 'update-journal-model-books'; update: (books: ModelBook[]) => ModelBook[] }
   | { type: 'edit-open-position'; id: string; changes: Partial<OpenPositionDraft> }
@@ -655,6 +659,11 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       const trades = state.journalTrades ?? [];
       if (!validJournalTradeReview(action.review) || !trades.some(trade => trade.id === action.id)) return state;
       return { ...state, journalTrades: trades.map(trade => trade.id === action.id ? { ...trade, review: action.review } : trade) };
+    }
+    case 'update-teams': {
+      const current = state.teams ?? emptyTeams;
+      const next = action.update(current);
+      return next !== current && validTeamWorkspace(next) ? { ...state, teams: next } : state;
     }
     case 'update-journal-notebook': {
       const current = state.journalNotebook ?? emptyNotebook;
@@ -1226,6 +1235,7 @@ export function parseWorkspace(value: string): Workspace | null {
     }
     if (state.journalSetup !== undefined && state.journalSetup !== true && state.journalSetup !== 2 && state.journalSetup !== 3 && state.journalSetup !== 4) return null;
     if (state.journalDateRange !== undefined && !validJournalRange(state.journalDateRange)) return null;
+    if (state.teams !== undefined && !validTeamWorkspace(state.teams)) return null;
     if (state.journalNotebook !== undefined && !validJournalNotebook(state.journalNotebook)) return null;
     if (state.journalModelBooks !== undefined && !validModelBooks(state.journalModelBooks)) return null;
     if (state.journalTrades !== undefined && !validJournalTrades(state.journalTrades)) return null;

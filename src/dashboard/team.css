@@ -1,0 +1,55 @@
+.grid-panel[data-kind='team'] > .grid-panel-content { overflow: hidden; }
+.team-app { display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; font-size: 11px; color: var(--text); overflow: auto; }
+.team-app :is(button, input:not([type='checkbox']), textarea, select) {
+  box-sizing: border-box; min-width: 0; font: inherit; color: inherit;
+  border: 1px solid var(--control-line, #373737); border-radius: 2px; background: var(--surface-raised, #111);
+}
+.team-app :is(button, input:not([type='checkbox']), select) { min-height: 24px; padding: 3px 6px; }
+.team-app button { cursor: default; }
+.team-app button:disabled { opacity: .46; }
+.team-app button:not(:disabled):hover, .team-app .team-primary:not(:disabled) { color: var(--gold); border-color: var(--gold-dim); background: var(--gold-dim); }
+.team-app :is(button, input, textarea, select):focus-visible { outline: 1px solid var(--gold); outline-offset: -1px; }
+.team-app input[type='checkbox'] { accent-color: var(--gold); }
+.team-top, .team-tabs, .team-profile, .team-row, .team-team-heading, .team-list-row, .team-message header {
+  display: flex; align-items: center; gap: 5px;
+}
+.team-top { padding: 4px 6px; flex-wrap: wrap; justify-content: space-between; border-bottom: 1px solid var(--row-line, #242424); }
+.team-tabs { flex: none; flex-wrap: wrap; }
+.team-app > .team-tabs { padding: 2px 6px; border-bottom: 1px solid var(--row-line, #242424); }
+.team-app .team-tabs button { border-color: transparent; background: transparent; font-weight: 600; }
+.team-app .team-tabs button[aria-pressed='true'] { color: var(--gold); background: var(--gold-dim); border-color: var(--gold-dim); }
+.team-profile { color: var(--muted); }
+.team-profile select { max-width: 150px; color: var(--text); }
+.team-status, .team-error, .team-empty { margin: 0; padding: 5px 7px; color: var(--muted); }
+.team-status { flex: none; font-size: 10px; }
+.team-error { color: var(--danger, #c62828); }
+.team-app .team-team-heading { padding: 4px 6px; border-bottom: 1px solid var(--row-line, #242424); }
+.team-team-heading strong { min-width: 0; color: var(--gold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-team-heading span, .team-list-row > span, .team-message time, .team-library-item small { color: var(--muted); }
+.team-scroll { flex: 1 1 0; min-height: 48px; overflow: auto; padding: 6px; }
+.team-lobby h3 { margin: 10px 0 3px; padding: 4px 5px; font-size: 11px; color: var(--gold); background: var(--gold-dim); }
+.team-row, .team-list-row { flex-wrap: wrap; }
+.team-row label { min-width: 0; }
+.team-list-row { width: 100%; padding: 5px; justify-content: space-between; border-bottom: 1px solid var(--row-line, #242424); }
+.team-app button.team-list-row { text-align: left; background: transparent; border: 1px solid transparent; border-bottom-color: var(--row-line, #242424); }
+.team-form { display: grid; gap: 5px; padding: 4px 0; }
+.team-form.team-row { display: flex; align-items: end; }
+.team-app > .team-form { padding-inline: 6px; }
+.team-form label { display: grid; gap: 3px; }
+.team-form :is(select, input:not([type='checkbox'])) { max-width: 100%; }
+.team-form .team-row { align-items: end; }
+.team-library-item { display: grid; gap: 4px; padding: 6px; border-bottom: 1px solid var(--row-line, #242424); }
+.team-library-item strong, .team-message strong, .team-app summary { color: var(--gold); overflow-wrap: anywhere; }
+.team-library-item p, .team-message p { margin: 3px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.team-library-item .team-row small { margin-inline-end: auto; }
+.team-access fieldset { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; margin: 0; padding: 4px; border: 1px solid var(--row-line, #242424); }
+.team-access label { display: flex; align-items: center; gap: 3px; }
+.team-contact { align-self: flex-start; }
+.team-message { padding: 5px 6px; border-bottom: 1px solid var(--row-line, #242424); }
+.team-message header { justify-content: space-between; }
+.team-message[data-own] { border-inline-start: 1px solid var(--gold); }
+.team-message img { display: block; max-width: 100%; height: auto; max-height: 240px; object-fit: contain; }
+.team-compose { flex: none; border-top: 1px solid var(--row-line, #242424); }
+.team-compose textarea { width: 100%; min-height: 36px; max-height: 130px; padding: 4px 6px; resize: vertical; }
+.team-draft-photo img { max-width: 70px; max-height: 48px; object-fit: contain; }
+.team-send { margin-inline-start: auto; }

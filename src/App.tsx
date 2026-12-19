@@ -276,6 +276,7 @@ function Terminal({ workspace: { state, apply: applyWorkspace, undo, warning }, 
           else void apply({ type: 'set-journal-date-range', range });
         }} : undefined}
         journalNotebook={state.journalNotebook} journalModelBooks={state.journalModelBooks}
+        teams={state.teams} teamDashboards={allItems} teamProfileName={state.profile?.name ?? state.profile?.username}
         journalMarket={allItems.find(item => item.id === MARKETS_DASHBOARD_ID)?.marketData} aiTerminal={state.aiTerminal}
         catalogAnchor={catalogAnchor} customApps={state.catalogApps} catalogPreferences={state.catalogPreferences} chartLibrary={state.chartLibrary} drawingSources={allItems.flatMap(item =>
           (item.panels ?? []).flatMap(panel => panel.kind === 'chart' && panel.chartSettings?.drawingBook ? [{
