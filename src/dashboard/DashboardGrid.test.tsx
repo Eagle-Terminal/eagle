@@ -870,10 +870,10 @@ describe('grade do dashboard no Eagle', () => {
     }));
     await click(keylessButton('New note', byLabel('Save to Notes')));
     const saved = JSON.parse(localStorage.getItem(storageKey)!) as Workspace;
-    assert.equal(Object.values(saved.journalNotebook!.entries).find(note => note.title === 'X')?.clips?.[0].text, 'Post copied from X');
+    assert.equal(Object.values(saved.journalNotebook!.entries).find(note => note.title === 'X')?.text, 'Post copied from X');
   });
 
-  it('saves selected text and a chart area to the same shared note', async t => {
+  it('inserts selected text and a chart image in the editable body shared by Notes and Notebook', async t => {
     seed([
       { id: 'credit', kind: 'credit-cycle', x: 0, y: 0, w: 12, h: 10 },
       { id: 'notes', kind: 'notes', x: 12, y: 0, w: 12, h: 10 },
@@ -908,17 +908,20 @@ describe('grade do dashboard no Eagle', () => {
       .find(button => button.querySelector('strong')?.textContent === 'Credit Quadrants');
     assert.ok(link);
     await click(link);
-    assert.match(byLabel('Capture from Credit Quadrants', notes).textContent!, /Expansion/);
+    const editor = byLabel('Note content', notes);
+    assert.equal(editor.textContent, first.textContent);
+    editor.textContent += '\nEdited in Notes';
+    await dispatch(editor, new window.Event('input', { bubbles: true }));
+    assert.match(byLabel('Note content', notebook).textContent!, /Edited in Notes/);
 
     const append = await selectText(second);
     await click(keylessButton('Add to existing note', append));
     await click(keylessButton('Credit Quadrants', append));
     const saved = JSON.parse(localStorage.getItem(storageKey)!) as Workspace;
-    const items = Object.values(saved.journalNotebook!.entries).filter(note => note.clips);
+    const items = Object.values(saved.journalNotebook!.entries).filter(note => note.title === 'Credit Quadrants');
     assert.equal(items.length, 1);
-    assert.deepEqual(items[0].clips?.map(clip => clip.text), [first.textContent, second.textContent]);
-    assert.equal(allByLabel('Capture from Credit Quadrants', notebook).length, 2);
-    assert.equal(allByLabel('Capture from Credit Quadrants', notes).length, 2);
+    assert.equal(items[0].text, [first.textContent, 'Edited in Notes', second.textContent].join('\n'));
+    assert.equal(byLabel('Note content', notebook).textContent, editor.textContent);
 
     const image = 'data:image/png;base64,AAAA';
     const drawing = { scale() {}, fillRect() {}, drawImage() {} };
@@ -937,12 +940,17 @@ describe('grade do dashboard no Eagle', () => {
     const capture = byLabel('Save to Notes');
     await click(keylessButton('Add to existing note', capture));
     await click(keylessButton('Credit Quadrants', capture));
-    assert.equal(notes.querySelector('.note-clip img')?.getAttribute('src'), image);
+    assert.equal(editor.querySelector('img')?.getAttribute('src'), image);
+    assert.equal(notes.querySelector('.note-clip'), null);
+    await click(byLabel('Open note photo', editor));
+    assert.equal(byLabel('Note photo').querySelector('img')?.getAttribute('src'), image);
 
     await cleanup();
     const reopened = byLabel('Notebook', await open());
     await openCaptureInNotebook(reopened);
-    assert.equal(allByLabel('Capture from Credit Quadrants', reopened).length, 3);
+    const reopenedBody = byLabel('Note content', reopened);
+    assert.match(reopenedBody.textContent!, /Edited in Notes/);
+    assert.equal(reopenedBody.querySelector('img')?.getAttribute('src'), image);
   });
 
   it('posiciona o navegador do gráfico no painel de preço acima do Volume', async t => {

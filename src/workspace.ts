@@ -32,7 +32,7 @@ import { validTopMoversSettings } from './dashboard/topMovers.ts';
 import type { TopMoversSettings } from './dashboard/topMovers.ts';
 import { validJournalRange } from './dashboard/journalView.ts';
 import type { JournalRange } from './dashboard/journalView.ts';
-import { emptyModelBooks, emptyNotebook, mergeNoteBooks, validJournalNotebook, validModelBooks } from './dashboard/journalLibrary.ts';
+import { emptyModelBooks, emptyNotebook, mergeNoteBooks, restoreInlineNotes, validJournalNotebook, validModelBooks } from './dashboard/journalLibrary.ts';
 import type { JournalNotebook, ModelBook } from './dashboard/journalLibrary.ts';
 import { exampleNotes, noteItemOrder, restoreNotePins } from './dashboard/marketNotes.ts';
 import { validJournalTrade, validJournalTrades, validJournalTradeReview } from './dashboard/journalTrades.ts';
@@ -1305,6 +1305,6 @@ export function parseWorkspace(value: string): Workspace | null {
     const existing = allDashboards(workspace).find(item => item.id === MARKETS_DASHBOARD_ID);
     if (existing && existing.folderId !== markets.id) return null;
     const initialized = existing ? workspace : { ...workspace, folders: workspace.folders.map(withMarketsDashboard) };
-    return withJournalDashboards({ ...initialized, journalNotebook: notebook ?? defaultNotebook });
+    return withJournalDashboards({ ...initialized, journalNotebook: notebook ? restoreInlineNotes(notebook) : defaultNotebook });
   } catch { return null; }
 }

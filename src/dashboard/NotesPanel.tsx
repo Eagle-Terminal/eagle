@@ -113,7 +113,7 @@ export function NotesPanel({ data, symbol, selectSymbol, update, apply, draftId 
         Object.hasOwn(fields, key) && previous[key as keyof MarketNote] !== fields[key as keyof MarketNote]);
       const next = { ...previous, ...(editsContent && !previous.manualDate && { updatedOn: createdOn }), ...fields };
       const entries = { ...current.entries };
-      if (next.title.trim() || next.text.trim() || next.html || next.rightText?.trim() || next.rightHtml || next.sheet || next.clips?.length || ('snapshot' in next && next.snapshot) || next.favorite || next.folderId || next.flag) entries[id] = next;
+      if (next.title.trim() || next.text.trim() || next.html || next.rightText?.trim() || next.rightHtml || next.sheet || ('snapshot' in next && next.snapshot) || next.favorite || next.folderId || next.flag) entries[id] = next;
       else delete entries[id];
       return { ...current, entries };
     });
@@ -364,7 +364,7 @@ export function NotesPanel({ data, symbol, selectSymbol, update, apply, draftId 
             data-divider-after={note.dividerAfter || undefined} {...rowMenu('note', id)} {...drag.drag('note', id)} {...dropOnRow('note', id)}>
             {selection.active && <SelectItem label={nameOf(id, note)} checked={selection.ids.has('note:' + id)} onChange={() => selection.toggle('note:' + id)} />}
             <button type="button" className="market-note-link" onClick={() => selection.active ? selection.toggle('note:' + id) : openNote(id, true)}>
-              <strong>{nameOf(id, note)}</strong><span>{note.text || note.rightText || note.clips?.[0]?.text}</span>
+              <strong>{nameOf(id, note)}</strong><span>{note.text || note.rightText}</span>
             </button>
             <button type="button" className="market-flag-button market-note-flag" data-flag={note.flag}
               aria-label={`Note flag ${nameOf(id, note)}`} title={note.flag ? WATCH_FLAGS[note.flag].label : 'Note flag'}

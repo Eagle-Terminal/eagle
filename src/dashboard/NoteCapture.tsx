@@ -6,15 +6,16 @@ import type { ApplyAction } from '../useWorkspace.ts';
 import { watchLocalDate } from './marketData.ts';
 import { captureNoteImage, overlapBounds, prepareNotePhoto } from './noteCaptureMedia.ts';
 import type { CaptureBounds, CaptureImage } from './noteCaptureMedia.ts';
-import { MAX_CLIP_IMAGES, MAX_CLIP_TEXT_LENGTH, noteTicker, validNoteClips } from './marketNotes.ts';
-import type { NoteClip } from './marketNotes.ts';
+import { appendNoteContent, MAX_CLIP_IMAGES, MAX_CLIP_TEXT_LENGTH, noteTicker } from './marketNotes.ts';
+import type { NoteCaptureContent } from './marketNotes.ts';
 import type { JournalNotebook, NotebookEntry } from './journalLibrary.ts';
 import { normalizeSearch, SearchField } from './SearchField.tsx';
 
+type NoteSelection = NoteCaptureContent & { id: string; source: string };
 type Point = { x: number; y: number };
 type Source = { anchor: HTMLElement; label: string };
 type Gesture = Source & { body: HTMLElement; start: Point; area: boolean };
-type Capture = Source & { point?: Point; clip?: NoteClip; paste?: boolean; waiting?: boolean; notice?: string };
+type Capture = Source & { point?: Point; clip?: NoteSelection; paste?: boolean; waiting?: boolean; notice?: string };
 const editable = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), .action-menu, [role="dialog"]';
 const imageTypes = ['image/jpeg', 'image/png', 'image/webp'];
 const pointOf = (event: PointerEvent): Point => ({ x: event.clientX, y: event.clientY });
@@ -134,17 +135,15 @@ export function useNoteCapture(notebook: JournalNotebook, apply: ApplyAction) {
     prepare(where, text, files.map(file => () => prepareNotePhoto(file)));
   }
 
-  function saveClip(clip: NoteClip, target?: string) {
+  function saveClip(clip: NoteSelection, target?: string) {
     const date = watchLocalDate();
     const id = target ?? 'note-' + crypto.randomUUID();
     return apply({ type: 'update-journal-notebook', update: current => {
       const note = current.entries[id];
       if (target && (!note || note.trashed)) return current;
-      const clips = [...(note?.clips ?? []), clip];
-      if (!validNoteClips(clips)) return current;
+      const entry = note ?? { title: clip.source || 'New note', text: '', createdOn: date };
       return { ...current, entries: { ...current.entries, [id]: {
-        ...(note ?? { title: clip.source || 'New note', text: '', createdOn: date }),
-        clips, ...(!note?.manualDate && { updatedOn: date }),
+        ...entry, ...appendNoteContent(entry, clip), ...(!note?.manualDate && { updatedOn: date }),
       } } };
     } });
   }
@@ -166,7 +165,7 @@ export function useNoteCapture(notebook: JournalNotebook, apply: ApplyAction) {
 
 function CaptureMenu({ capture, notebook, cancel, save, onPaste }: {
   capture: Capture; notebook: JournalNotebook; cancel: () => void;
-  save: (clip: NoteClip, target?: string) => Promise<boolean>; onPaste: (event: ClipboardEvent) => void;
+  save: (clip: NoteSelection, target?: string) => Promise<boolean>; onPaste: (event: ClipboardEvent) => void;
 }) {
   const pasteField = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { pasteField.current?.focus({ preventScroll: true }); }, []);

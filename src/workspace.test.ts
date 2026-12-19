@@ -605,6 +605,31 @@ test('updates saved chart defaults and preserves explicitly different colors', (
 });
 
 
+test('moves saved captures into the existing note body when restoring a workspace', () => {
+  const state = initialWorkspace();
+  const image = 'data:image/png;base64,AAAA';
+  state.journalNotebook = { entries: { recap: {
+    title: 'Market recap', text: 'Original', html: '<b>Original</b>',
+    rightText: 'Other column', twoColumns: true, sheet: { A1: 'Keep this cell' },
+    updatedOn: '2026-12-18', manualDate: true,
+    clips: [
+      { id: 'legacy-text', source: 'Chart', text: '<b>Literal</b>\nNext line & value', images: [] },
+      { id: 'legacy-image', source: 'X', text: '', images: [image] },
+    ],
+  } }, folders: [] };
+  const migrated = parseWorkspace(JSON.stringify(state))!;
+  const note = migrated.journalNotebook!.entries.recap;
+  assert.equal(note.text, 'Original\n<b>Literal</b>\nNext line & value');
+  assert.match(note.html!, /^<b>Original<\/b>/);
+  assert.ok(note.html?.includes('&lt;b&gt;Literal&lt;/b&gt;'));
+  assert.ok(note.html?.includes('<img src="' + image + '">'));
+  assert.equal(note.rightText, 'Other column');
+  assert.deepEqual(note.sheet, { A1: 'Keep this cell' });
+  assert.equal(note.updatedOn, '2026-12-18');
+  assert.equal(Object.hasOwn(note, 'clips'), false);
+  assert.deepEqual(parseWorkspace(JSON.stringify(migrated))?.journalNotebook, migrated.journalNotebook);
+});
+
 test('merges old dashboard notes with Notebook without replacing notes that share an ID', () => {
   const state = initialWorkspace();
   state.journalNotebook = { entries: { ABC: { title: 'Notebook note', text: 'Journal' } }, folders: [

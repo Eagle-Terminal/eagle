@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
 import { NoteSpreadsheet } from './NoteSpreadsheet.tsx';
 import { watchLocalDate } from './marketData.ts';
-import { MAX_NOTE_HTML_LENGTH, NOTE_TOOL_GROUPS, validNoteImage } from './marketNotes.ts';
+import { MAX_NOTE_HTML_LENGTH, MAX_NOTE_TEXT_LENGTH, NOTE_TOOL_GROUPS, validNoteImage } from './marketNotes.ts';
 import { prepareNotePhoto } from './noteCaptureMedia.ts';
 import type { MarketNote, NoteToolId } from './marketNotes.ts';
 
@@ -37,9 +37,10 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
   const titleRevision = useRef(0);
   const selection = useRef<Range | null>(null);
   const twoColumns = draftColumns ?? note.twoColumns ?? false;
+  const showBody = !note.sheet || Boolean(note.text || note.html || (twoColumns && (note.rightText || note.rightHtml)));
 
   useLayoutEffect(() => {
-    if (note.sheet) { lastInput.current = {}; return; }
+    if (!showBody) { lastInput.current = {}; return; }
     const editors = [
       { side: 'left', element: leftEditor.current, text: note.text, html: note.html },
       { side: 'right', element: rightEditor.current, text: note.rightText ?? '', html: note.rightHtml },
@@ -52,7 +53,7 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
       else element.textContent = text;
     }
     if (!twoColumns) delete lastInput.current.right;
-  }, [note.html, note.text, note.rightHtml, note.rightText, note.sheet, twoColumns]);
+  }, [note.html, note.text, note.rightHtml, note.rightText, showBody, twoColumns]);
 
   function editContent(fields: Partial<MarketNote>) {
     return onEdit({
@@ -65,11 +66,11 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
   function saveBody(element: HTMLDivElement) {
     const text = element.innerText ?? element.textContent ?? '';
     const html = cleanNoteHtml(element.innerHTML);
-    if (text.length > 5000 || html.length > MAX_NOTE_HTML_LENGTH) {
+    const side = element === rightEditor.current ? 'right' : 'left';
+    if (text.length > (side === 'right' ? 5_000 : MAX_NOTE_TEXT_LENGTH) || html.length > MAX_NOTE_HTML_LENGTH) {
       setStatus('A nota atingiu o limite de texto ou fotos.');
       return;
     }
-    const side = element === rightEditor.current ? 'right' : 'left';
     const fields = { text: text.trim() ? text : '', html: text.trim() || html.includes('<img ') ? html : undefined };
     const previous = lastInput.current[side];
     if (previous?.text === fields.text && previous?.html === fields.html) return;
@@ -260,19 +261,11 @@ export function NoteEditor({ ticker, note, saved, onEdit, favorites, toggleFavor
     </div>
     {status && <p className="empty-list" role="status">{status}</p>}
     {openedPhoto && <NotePhotoPreview photo={openedPhoto} close={() => setOpenedPhoto(undefined)} />}
-    {note.sheet ? <NoteSpreadsheet cells={note.sheet} onChange={onSheetCellChange} /> : <div className="market-note-editors" data-two-columns={twoColumns || undefined}>
+    {note.sheet && <NoteSpreadsheet cells={note.sheet} onChange={onSheetCellChange} />}
+    {showBody && <div className="market-note-editors" data-two-columns={twoColumns || undefined}>
       {renderEditor('left', ticker ? 'Notes for this asset' : 'Note content')}
       {twoColumns && renderEditor('right', 'Right note column')}
     </div>}
-    {note.clips?.map(clip => <section key={clip.id} className="note-clip" aria-label={`Capture from ${clip.source}`}>
-      <header><span>{clip.source}</span><button type="button" className="market-compact-button" aria-label="Remove capture"
-        onClick={() => void editContent({ clips: note.clips!.filter(item => item !== clip) })}>×</button></header>
-      {clip.text && <p>{clip.text}</p>}
-      {clip.images.map((image, index) => <button type="button" className="note-clip-image" key={index} aria-label="Open captured image"
-        onClick={event => setOpenedPhoto(event.currentTarget.querySelector('img')!)}>
-        <img src={image} alt={`Capture from ${clip.source}`} tabIndex={-1} />
-      </button>)}
-    </section>)}
   </>;
 }
 

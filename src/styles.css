@@ -799,13 +799,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-note-editors { display: grid; flex: 1; min-height: 0; grid-template-columns: minmax(0, 1fr); overflow: auto; }
 .market-note-editors[data-two-columns] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .market-note-editors[data-two-columns] > .market-note-editor + .market-note-editor { border-inline-start: 1px solid var(--line); }
-.note-clip { flex: 0 0 auto; order: 5; margin: 4px 6px; padding: 6px; border: 1px solid var(--row-line, #242424); font-size: 11px; }
-.note-clip header { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--gold); }
-.note-clip p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.note-clip-image { display: block; max-width: 100%; background: none; border: 0; padding: 0; margin-top: 6px; }
-.note-clip-image img { display: block; max-width: 100%; height: auto; }
-.market-notes:has(.note-clip) { overflow-y: auto; }
-.market-notes:has(.note-clip) .market-note-editors { flex: 1 0 auto; }
+
 .note-capture-area { position: fixed; z-index: 450; border: 1px solid var(--gold); background: color-mix(in srgb, var(--gold) 13%, transparent); pointer-events: none; }
 .grid-panel[data-note-capture] :is(.grid-panel-content, .chart-panel-canvas),
 .grid-panel[data-note-capture] :is(.grid-panel-content, .chart-panel-canvas) * { cursor: crosshair !important; }
@@ -1469,6 +1463,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-notes:has(> .note-sheet-scroll) { height: 100%; min-height: 0; }
 .market-notes:has(> .note-sheet-scroll) > :is(.folder-list, .market-note-heading) { flex: none; }
 .note-sheet-scroll { flex: 1; min-height: 0; overflow: auto; }
+.note-sheet-scroll + .market-note-editors { flex: 0 1 32%; min-height: 50px; }
 .note-sheet { border-collapse: collapse; table-layout: fixed; width: 100%; min-height: 100%; }
 .note-sheet :is(th, td) { height: 22px; padding: 0; border: 1px solid var(--row-line, #242424); text-align: center; }
 .note-sheet th { color: var(--muted); background: var(--surface-raised, #111); }
@@ -2572,7 +2567,7 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .journal-notebook-editor > .market-note-heading .market-note-title { font-size: 15px; font-weight: 650; }
 .journal-notebook-editor > .journal-notebook-fields { order: 2; }
 .journal-notebook-editor > .market-note-toolbar { order: 3; min-height: 26px; }
-.journal-notebook-editor > :is(.market-note-editors, .journal-note-readonly) { order: 4; }
+.journal-notebook-editor > :is(.note-sheet-scroll, .market-note-editors, .journal-note-readonly) { order: 4; }
 .journal-notebook-editor > .journal-note-chart { order: 5; }
 .journal-model-feed > .journal-bar { min-height: 35px; }
 .journal-model-feed > .journal-bar .search-row { margin-inline-start: auto; }

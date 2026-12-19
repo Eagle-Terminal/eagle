@@ -44,7 +44,7 @@ export function JournalNotebookPanel({ notebook = emptyNotebook, apply, history,
     if (view === 'trash' ? !note.trashed : note.trashed) return false;
     if (view === 'favorites' && !note.favorite || view === 'templates' && !note.template) return false;
     if (view.startsWith('folder:') && note.folderId !== view.slice(7)) return false;
-    return normalizeSearch([note.title, note.text, noteTicker(noteId, note), ...(note.tags ?? []), ...(note.clips?.map(clip => clip.text) ?? [])].join(' ')).includes(search);
+    return normalizeSearch([note.title, note.text, noteTicker(noteId, note), ...(note.tags ?? [])].join(' ')).includes(search);
   }).sort(([, a], [, b]) => (b.updatedOn ?? '').localeCompare(a.updatedOn ?? ''));
   const activeFolder = notebook.folders.find(folder => view === 'folder:' + folder.id);
   const editedFolder = folderMenu?.id ? notebook.folders.find(folder => folder.id === folderMenu.id) : undefined;
@@ -65,7 +65,7 @@ export function JournalNotebookPanel({ notebook = emptyNotebook, apply, history,
     const entry: NotebookEntry = {
       title: template?.title ?? '', text: template?.text ?? '', html: template?.html,
       rightText: template?.rightText, rightHtml: template?.rightHtml, twoColumns: template?.twoColumns,
-      sheet: template?.sheet, tags: template?.tags, snapshot: template?.snapshot, clips: template?.clips,
+      sheet: template?.sheet, tags: template?.tags, snapshot: template?.snapshot,
       createdOn: date, updatedOn: date, folderId: view.startsWith('folder:') ? view.slice(7) : undefined,
     };
     if (await apply({ type: 'update-journal-notebook', update: state => ({ ...state, entries: { ...state.entries, [next]: entry } }) })) {
@@ -99,7 +99,7 @@ export function JournalNotebookPanel({ notebook = emptyNotebook, apply, history,
       <div className="journal-library-list">
         {rows.map(([key, note]) => <button type="button" key={key} aria-pressed={key === id} onClick={() => setSelected(key)}>
           <strong>{titleOf(key, note)}</strong><small>{note.updatedOn ? journalDateLabel(note.updatedOn) : ''}</small>
-          <span>{note.text || note.clips?.[0]?.text || note.tags?.join(' · ') || '—'}</span>
+          <span>{note.text || note.tags?.join(' · ') || '—'}</span>
           {note.snapshot && <small className="journal-note-ticker">{note.snapshot.ticker} · Chart</small>}
         </button>)}
         {!rows.length && <p className="journal-empty">No notes here yet.</p>}

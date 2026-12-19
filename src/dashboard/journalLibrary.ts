@@ -1,7 +1,7 @@
 import { calendarUTC, validCalendarDate } from './calendarDates.ts';
 import { WATCH_FLAG_IDS } from './marketData.ts';
 import type { MarketHistory } from './marketHistory.ts';
-import { noteItemOrder, noteTicker, validNoteBook } from './marketNotes.ts';
+import { appendNoteContent, noteItemOrder, noteTicker, validNoteBook } from './marketNotes.ts';
 import type { MarketNote, NoteBook, NoteItemKey } from './marketNotes.ts';
 
 export type JournalPoint = { date: string; value: number; candle?: { open: number; high: number; low: number } };
@@ -12,6 +12,18 @@ export type ModelExample = { id: string; title: string; notes: string; tags: str
 export type ModelBook = { id: string; title: string; description: string; examples: ModelExample[] };
 export const emptyNotebook: JournalNotebook = { entries: {}, folders: [] };
 export const emptyModelBooks: ModelBook[] = [];
+
+export function restoreInlineNotes(notebook: JournalNotebook): JournalNotebook {
+  const entries = Object.entries(notebook.entries);
+  if (!entries.some(([, note]) => note.clips)) return notebook;
+
+  return { ...notebook, entries: Object.fromEntries(entries.map(([id, note]) => {
+    const { clips, ...entry } = note;
+    if (!clips?.length) return [id, entry];
+    const body = clips.reduce(appendNoteContent, { text: note.text, html: note.html });
+    return [id, { ...entry, ...body }];
+  })) };
+}
 
 function availableNoteId(id: string, reserved: Set<string>) {
   if (!reserved.has(id)) { reserved.add(id); return id; }
