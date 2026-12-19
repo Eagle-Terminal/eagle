@@ -83,12 +83,17 @@ export function scanValues(data: MarketData, ticker: string, lookup: Lookup) {
   const cache = new Map<ScanField, number | boolean | undefined>();
   const bars = () => history ??= dailyBars(data, ticker);
 
+  function dailyMetric(name: string) {
+    if (name === 'PRICE') return bars().at(-1)?.close;
+    if (name === 'MA200') return sma(bars().map(bar => bar.close), 200).at(-1);
+  }
+
   function field(key: ScanField): number | boolean | undefined {
     if (cache.has(key)) return cache.get(key);
     const separator = key.indexOf(':');
     const type = key.slice(0, separator), name = key.slice(separator + 1);
     const indicator = type === 'indicator' ? INDICATORS.find(item => item.id === name) : undefined;
-    const value = type === 'metric' ? lookup(name) ?? (name === 'PRICE' ? bars().at(-1)?.close : undefined) :
+    const value = type === 'metric' ? lookup(name) ?? dailyMetric(name) :
       type === 'fundamental' ? numericFundamental(data.fundamentals?.[ticker]?.[name]) :
       indicator && !technicalDefinition(name)?.intradayOnly ?
         (indicator.id === 'volume' ? lookup('VOLUME') ?? indicatorValue(indicator.id, bars()) : indicatorValue(indicator.id, bars())) : undefined;
@@ -102,7 +107,7 @@ export function scanValues(data: MarketData, ticker: string, lookup: Lookup) {
     formula(name: string) {
       const current = lookup(name);
       if (current !== undefined) return current;
-      if (name === 'PRICE') return field('metric:PRICE');
+      if (name === 'PRICE' || name === 'MA200') return field(`metric:${name}`);
       const indicator = INDICATORS.find(item => item.short.toUpperCase() === name);
       return indicator ? field(`indicator:${indicator.id}`) : undefined;
     },

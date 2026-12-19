@@ -716,9 +716,8 @@ export function watchSymbolsFor(data: MarketData, target: WatchSource, withoutCo
     if (!conditions.length && !rules.length) return symbols;
     return symbols.filter(symbol => {
       const lookup = watchFormulaLookup(data, symbol);
-      if (!conditions.every(condition => condition?.(lookup) === true)) return false;
       const values = scanValues(data, symbol, lookup);
-      return rules.every(rule => rule(values));
+      return conditions.every(condition => condition?.(values.formula) === true) && rules.every(rule => rule(values));
     });
   }
 }

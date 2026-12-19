@@ -16,7 +16,7 @@ type Draft = ScanRule & { id: string };
 const categories = ['Metrics', 'Indicators'] as const;
 
 const metricNames: Record<string, string> = {
-  PRICE: 'Price', MA200: '200-day Moving Average', ADR: 'Average Daily Range (ADR)',
+  PRICE: 'Price', MA200: '200-day Simple Moving Average', ADR: 'Average Daily Range (ADR)',
   ATR: 'Average True Range (ATR)', RS: 'Relative Strength', PCT_D: 'Price % Change Today',
   PCT_WTD: 'Price % Change This Week', MARKET_CAP: 'Market Cap', DIVIDEND_YIELD: 'Dividend Yield',
   RS_COMPOSITE: 'RS Composite 1D', RS_EPS: 'RS EPS 1D', BARS_D: 'Bars 1D', BARS_W: 'Bars 1W',
@@ -25,6 +25,7 @@ const metricNames: Record<string, string> = {
 
 const metricChoice = (id: string): Choice => ({
   id: `metric:${id}`, name: Object.hasOwn(metricNames, id) ? metricNames[id] : id, short: id,
+  search: id === 'MA200' ? 'SMA 200' : undefined,
 });
 const basics = [
   ['EPS'], ['RS', 'RS_COMPOSITE', 'RS_EPS'], ['DIVIDEND_YIELD'], [], ['MARKET_CAP'],
@@ -78,6 +79,7 @@ export function WatchScreener({ data, target, screen, onSave, onClose }: {
   const groups = useMemo(() => scanGroups(data), [data]);
   const choices = useMemo(() => new Map(groups.flatMap(group => group.fields.map(field => [field.id, field] as const))), [groups]);
   const term = normalizeSearch(query);
+  const showSmaPreset = category === 'Metrics' && 'price above sma 200 day 200-day moving average ma200'.includes(term);
   const shown = filterMetricGroups(groups, (field, group) =>
     field.id.startsWith('indicator:') === (category === 'Indicators') &&
     normalizeSearch([field.name, field.short, field.search, group].join(' ')).includes(term));
@@ -88,9 +90,8 @@ export function WatchScreener({ data, target, screen, onSave, onClose }: {
   const selectedSource = options.find(item => watchSourceKey(item) === source);
   const canApply = rules.every(validScanRule) && (!source || !!selectedSource);
 
-  function add(field: Choice) {
-    const rule: Draft = { id: rowId(), field: field.id, operator: '>', mode: 'value', value: '' };
-    setRules(current => [...current, rule]);
+  function add(rule: ScanRule) {
+    setRules(current => [...current, { ...rule, id: rowId() }]);
     setPicking(false);
     picker.current?.focus({ preventScroll: true });
   }
@@ -142,9 +143,11 @@ export function WatchScreener({ data, target, screen, onSave, onClose }: {
               value={query} onChange={setQuery} />
           </div>
           <div className="market-screener-groups" role="menu" aria-label="Metrics and indicators">
+            {showSmaPreset && <button type="button" role="menuitem" onClick={() =>
+              add({ field: 'metric:PRICE', operator: '>', mode: 'metric', value: 'metric:MA200' })}>Price above SMA 200</button>}
             {shown.map(({ name, fields }) => {
               const items = fields.map(field => <button key={field.id} type="button" role="menuitem" disabled={field.disabled}
-                title={field.disabled ? 'Requires a chart context' : undefined} onClick={() => add(field)}>
+                title={field.disabled ? 'Requires a chart context' : undefined} onClick={() => add({ field: field.id, operator: '>', mode: 'value', value: '' })}>
                 {field.name}
               </button>);
               if (category === 'Indicators') return items;
@@ -154,7 +157,7 @@ export function WatchScreener({ data, target, screen, onSave, onClose }: {
                 {items}
               </MetricGroup>;
             })}
-            {!shown.length && <p className="empty-list">No results.</p>}
+            {!shown.length && !showSmaPreset && <p className="empty-list">No results.</p>}
           </div>
         </div>}
       </div>

@@ -3281,11 +3281,44 @@ describe('painéis de Markets', () => {
       .find(panel => panel.kind === 'notes')?.size, 'small');
   });
 
+  it('lets a new FTMO watchlist add assets after applying the SMA 200 screener', async () => {
+    seed([{ id: 'watch', kind: 'watchlist', x: 0, y: 0, w: 24, h: 16 }]);
+    const state = JSON.parse(localStorage.getItem(storageKey)!) as Workspace;
+    const dashboard = state.looseDashboards.find(item => item.id === dashboardId)!;
+    const data = marketFixture();
+    dashboard.marketData = { ...data, listId: 'ftmo',
+      lists: [...data.lists, { id: 'ftmo', name: 'FTMO', folderId: null, symbols: [] }],
+    };
+    localStorage.setItem(storageKey, JSON.stringify(state));
+    const grid = await open();
+
+    await click(byLabel('Options for FTMO', grid));
+    await click(keylessButton('Screener', byLabel('Watchlist options', grid)));
+    const form = byLabel('Configure Screener', grid);
+    await click(byLabel('Select metric or indicator', form));
+    await click(keylessButton('Price', byLabel('Metrics and indicators', form)));
+    await enterValue(byLabel('Compare rule 1 with', form), 'metric:MA200');
+    await click(keylessButton('Apply', form));
+
+    assert.equal((byLabel('Watchlist date', grid) as HTMLInputElement).value, watchLocalDate());
+    const add = byLabel('Add asset', grid) as HTMLButtonElement;
+    assert.equal(add.disabled, false);
+    await click(add);
+    await enterValue(byLabel('Tickers', grid), 'ORBX NRTX');
+    await click(keylessButton('Add', byLabel('Add assets', grid)));
+    const rows = [...byLabel('Watchlist assets', grid).querySelectorAll('tbody th')].map(row => row.textContent);
+    assert.deepEqual(rows, ['ORBX']);
+    const saved = JSON.parse(localStorage.getItem(storageKey)!) as Workspace;
+    assert.deepEqual(saved.looseDashboards.find(item => item.id === dashboardId)?.marketData?.lists.find(list => list.id === 'ftmo')?.symbols,
+      ['ORBX', 'NRTX']);
+  });
+
   it('configura um Screener com universo salvo e aplica fórmulas nas colunas', async () => {
     await render(<App />);
     await click(byLabel('Open pages and dashboards'));
     await openMarketsDashboard();
     const grid = byLabel('Panels for Markets');
+    await enterValue(byLabel('Watchlist date', grid), '2000-01-03');
     await click(byLabel('Options for Indices', grid));
     await click(keylessButton('Screener', byLabel('Watchlist options', grid)));
     await pointer(byLabel('Metrics', grid), 'pointerdown', 30, 30);
@@ -3303,8 +3336,8 @@ describe('painéis de Markets', () => {
     assert.ok(![...indicators.querySelectorAll('button')].some(item => item.textContent === 'Price'));
     assert.ok(keylessButton('Simple Moving Average', indicators));
     await click(keylessButton('Metrics', categories));
-    await click(keylessButton('Price', indicators));
-    await enterValue(byLabel('Compare rule 1 with', reopened), 'metric:MA200');
+    await enterValue(byLabel('Search metrics and indicators', reopened), 'SMA 200');
+    await click(keylessButton('Price above SMA 200', indicators));
     await click(choose);
     await enterValue(byLabel('Search metrics and indicators', reopened), 'ADR');
     await click(keylessButton('Average Daily Range (ADR)', byLabel('Metrics and indicators', reopened)));

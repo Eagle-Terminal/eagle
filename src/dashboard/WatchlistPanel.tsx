@@ -108,10 +108,13 @@ export function WatchlistPanel({ data: savedData, symbol, selectSymbol, update, 
   const assetFilter = normalizeSearch(assetQuery);
   const matches = (name: string) => normalizeSearch(name).includes(filter);
   const screenedView = Boolean(groupView || screener || !historical && list?.screen);
+  const editableUniverse = Boolean(list && !list.flag && !list.screen?.source && !historical && !groupView && !screener);
   const datedSymbols = historical ? list?.history?.[date] : undefined;
   const grouped = groupView ? companyGroupSymbols(data, groupView.column, groupView.name) : [];
   const candidates = groupView ? (groupView.all ? grouped : grouped.slice(0, 20)) : historical ? datedSymbols ?? [] :
     screener ? watchSymbolsFor(data, screener) : list ? watchSymbolsFor(data, { kind: 'list', id: list.id }) : [];
+  const emptyUniverse = !historical && !groupView && !candidates.length && target && (screener || list?.screen) &&
+    !watchSymbolsFor(data, target, true).length;
   const typedTickers = tickerText.toUpperCase().split(/[,;\s]+/).filter(Boolean);
   const knownTickers = useMemo(() => new Map(assetCatalog.flatMap(({ ticker, alias }) =>
     alias ? [[ticker, ticker], [alias, ticker]] : [[ticker, ticker]])), [assetCatalog]);
@@ -258,6 +261,7 @@ export function WatchlistPanel({ data: savedData, symbol, selectSymbol, update, 
       if (screen?.source && !canUseWatchSource(current, source, screen.source)) return current;
       const next = {
         ...current, listId: target.kind === 'list' ? source.id : current.listId,
+        watchDate: screen ? undefined : current.watchDate,
         screener: target.kind === 'folder' && screen ? { ...source, direction: 'all' as const } : undefined,
       };
       if (target.kind === 'folder') next.folders = current.folders.map(item => item.id === source.id ? { ...item, screen } : item);
@@ -266,14 +270,15 @@ export function WatchlistPanel({ data: savedData, symbol, selectSymbol, update, 
     });
     closeAddAssets();
     setAssetQuery('');
+    if (screen) setGroupView(null);
     setScreenEditor(undefined);
   }
 
   async function addTickers() {
-    if (!list || historical || list.flag || screenedView || !canAdd) return;
+    if (!list || !editableUniverse || !canAdd) return;
     const saved = await update(current => {
       const target = current.lists.find(item => item.id === list.id);
-      if (!target || target.flag || target.screen) return current;
+      if (!target || target.flag || target.screen?.source || current.screener) return current;
       return {
         ...current,
         ...(linkColor === DEFAULT_LINK_COLOR ? { symbol: tickers[0] } : { linkSymbols: { ...current.linkSymbols, [linkColor]: tickers[0] } }),
@@ -589,7 +594,7 @@ export function WatchlistPanel({ data: savedData, symbol, selectSymbol, update, 
           }}>{all ? 'All assets' : 'Current watchlist'}</button>)}
         </div>}>
         <button className="market-compact-button market-plus" type="button" aria-label="Add asset" aria-haspopup="dialog" aria-expanded={Boolean(addAnchor)}
-          disabled={historical || !list || !!list.flag || screenedView} onClick={event => addAnchor ? closeAddAssets() : setAddAnchor(event.currentTarget)}>+</button>
+          disabled={!editableUniverse} onClick={event => addAnchor ? closeAddAssets() : setAddAnchor(event.currentTarget)}>+</button>
         {showSeasonality ? list && <WatchlistSeasonalityControls settings={list.seasonality} change={changeSeasonalitySettings} />
           : showCharts ? list && <WatchlistChartControls settings={list.charts} change={changeChartSettings} /> : <>
           {!floating && !groupView && <input className="market-watch-date" type="date" aria-label="Watchlist date"
@@ -629,7 +634,7 @@ export function WatchlistPanel({ data: savedData, symbol, selectSymbol, update, 
           closeAddAssets();
         }}
         update={update} apply={apply} rowDragEnabled={!historical && !screenedView} emptyMessage={historical && list && !datedSymbols ? 'No history saved for this date.' :
-          assetFilter || screenedView ? 'No assets found.' :
+          emptyUniverse ? 'No assets in the Screener universe.' : assetFilter || screenedView ? 'No assets found.' :
           list ? 'This watchlist is empty.' : 'Create a watchlist to add assets.'} />}
     </div>
   </div>;
