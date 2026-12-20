@@ -66,7 +66,9 @@ export default function ProgramFrame({ header, code, report, dashboard, legacyPa
   const preview = useContext(PreviewMarket);
   const connection = usePanelConnection(panelChoices, preview?.symbol ?? undefined);
   const { symbol, period } = connection.select;
-  const needsHistory = config.needsChart || weeklyMode(code);
+  // Intraday reads of the selected symbol must see the chart's forming bar
+  // whether or not the script also refers to the bars prop.
+  const needsHistory = config.needsChart || weeklyMode(code) || (period !== 'D' && !!symbol && config.readsSelection);
   const history = useBuilderHistory(symbol, period, needsHistory && !config.errors.length, true);
   const { data, error } = useMemo(() => {
     if (!needsHistory) return { data: emptyPanelData(symbol, period) };
@@ -111,6 +113,10 @@ export default function ProgramFrame({ header, code, report, dashboard, legacyPa
       </div> :
       typeof Worker === 'undefined' ? <p role="status">Panel preview requires Web Workers.</p> :
       <ChartDefaultsProvider><ChartInstance.Provider value={dashboard ? { values, save } : null}>
+        {(data.incomplete || (data.universe && history.market?.dailyIncomplete)) && <div className="eb-controls">
+          <small role="status">Limited or unavailable history · {symbol}</small>
+          <button type="button" onClick={history.retry}>Retry</button>
+        </div>}
         <ProgramPanel {...data} link={connection.data} apply={connection.apply}
           native={config.native} controls={controls} filters={filters}
           accent="var(--eagle-accent)" code={code} report={report}>{children}</ProgramPanel>

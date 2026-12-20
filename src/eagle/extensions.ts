@@ -12,7 +12,10 @@ const active=new Set<string>();
 export const extensions:MarketField[]=[];
 export const extensionReaders=new Map<string,Reader>();
 export const inputTypes:Inputs=Object.create(null);
-function register(module:Register,inputs:Inputs) {
+// Candles alone cannot supply these fields. A missing financial snapshot
+// must not trigger a history download for every member of a mixed list.
+export const snapshotFields=new Set<string>();
+function register(module:Register,inputs:Inputs,requiresSnapshot=false) {
   for (const [key,type] of Object.entries(inputs)) {
     if (inputTypes[key] && inputTypes[key]!==type) throw Error('Insumo de tipos conflitantes: '+key);
     inputTypes[key]=type;
@@ -25,11 +28,12 @@ function register(module:Register,inputs:Inputs) {
     const {name,category}=source;
     extensions.push({id,canonicalId,name,category,description,type:'number',mode:'calculated',...options});
     extensionReaders.set(id,read);
+    if (requiresSnapshot) snapshotFields.add(id);
   });
 }
-register(company,companyInputs);
-register(fundamentals,fundamentalInputs);
+register(company,companyInputs,true);
+register(fundamentals,fundamentalInputs,true);
 register(priceExtras,priceInputs);
-register(estimates,estimateInputs);
+register(estimates,estimateInputs,true);
 register(rankings,ratingInputs);
 Object.freeze(inputTypes);

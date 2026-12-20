@@ -1,7 +1,8 @@
 import { useContext, useMemo, useState } from 'react';
 import { DEFAULT_MARKET, watchFormulaValue, type WatchList } from '../dashboard/marketData.ts';
 import { WatchlistTable } from '../dashboard/WatchlistTable.tsx';
-import { catalogDemand, useMetricSnapshots } from '../metrics/useMetrics.ts';
+import { catalogDemand } from '../metrics/useMetrics.ts';
+import { useWatchMetrics } from '../dashboard/useWatchlistMarket.ts';
 import { useWatchPrices } from '../dashboard/usePanelMarketData.ts';
 import { historyPilot } from '../chart/historyPilot.ts';
 import { SymbolOptions } from './SymbolOptions.tsx';
@@ -29,18 +30,12 @@ export default function MetricFrame({ code, header, name, projects }: FrameProps
     delete formulas[name.toUpperCase()];
     return formulas;
   }, [dashboard, projects, name]);
-  const demand = catalogDemand([code], customWatchMetrics);
-  const quotes = useMetricSnapshots(demand ? symbols : [], demand);
-  const market = useMemo(() => {
-    const resolvedMetrics = { ...dashboard.resolvedMetrics };
-    for (const [ticker, entry] of Object.entries(quotes)) {
-      resolvedMetrics[ticker] = { ...resolvedMetrics[ticker], ...entry.values };
-    }
-    return { ...dashboard, customWatchMetrics, resolvedMetrics };
-  }, [dashboard, customWatchMetrics, quotes]);
+  const demand = catalogDemand([code], customWatchMetrics, historyPilot);
+  const market = useMemo(() => ({ ...dashboard, customWatchMetrics }), [dashboard, customWatchMetrics]);
   // Use the same price demand as the Screener, including the two fixed preview columns.
   const columns = useMemo(() => ['PRICE', 'MA200', code], [code]);
-  const { watchMarket: data, history } = useWatchPrices(market, code && historyPilot ? symbols : [], [], columns);
+  const { watchMarket: priced, history } = useWatchPrices(market, code && historyPilot ? symbols : [], [], columns);
+  const data = useWatchMetrics(priced, symbols, demand);
   const rows = symbols.map(symbol => ({symbol, value: code ? watchFormulaValue(data, symbol, code) : undefined}));
   const boolean = rows.some(row => typeof row.value === 'boolean');
   const visible = rows.filter(row => row.symbol.includes(query.trim().toUpperCase()) &&

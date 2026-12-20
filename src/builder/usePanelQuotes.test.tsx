@@ -95,7 +95,7 @@ it('handles empty directory-only discovery, normalizes memberships and refreshes
   assert.deepEqual(paths, ['/api/metric-inputs?universe=1','/api/metric-inputs?universe=1']);
 });
 
-it('respects TTL in milliseconds and backs off on errors and missing or zero TTLs', async t => {
+it('respects TTL in milliseconds, backs off on errors and renews a zero TTL before returning data', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   let calls = 0;
   t.mock.method(globalThis, 'fetch', async () => {
@@ -113,9 +113,9 @@ it('respects TTL in milliseconds and backs off on errors and missing or zero TTL
   assert.equal(ok.data.rows[0].values.high, 2);
   assert.equal(ok.expiresAt, Date.now() + 30_000);
   t.mock.timers.tick(30_001);
-  assert.equal((await loadPanelQuotes(demand)).expiresAt, Date.now() + 30_000);
-  t.mock.timers.tick(30_001);
-  assert.equal((await loadPanelQuotes(demand)).expiresAt, Date.now() + 4_000);
+  const renewed = await loadPanelQuotes(demand);
+  assert.equal(renewed.data.rows[0].values.high, 4);
+  assert.equal(renewed.expiresAt, Date.now() + 4_000);
   t.mock.timers.tick(3_999);
   await loadPanelQuotes(demand);
   assert.equal(calls, 4);
@@ -490,4 +490,91 @@ it('splits a cross-panel union above the column limit without requesting or expo
   for (const [i, result] of results.entries()) {
     assert.deepEqual(Object.keys(result.data.rows[0].values).sort(), sets[i].sort());
   }
+});
+
+it('rechecks just the first 100 rows when a page expires as the next session starts', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2031, 0, 1) });
+  const members = HISTORY_SEARCH.slice(100, 201).map(s => s.ticker);
+  const pages: string[][] = [];
+  t.mock.method(globalThis, 'fetch', async (path: string) => {
+    const { symbols } = params(path);
+    pages.push(symbols);
+    const old = pages.length === 1;
+    return response(symbols.map(symbol => ({
+      ...row(symbol), asOf: old ? '2026-12-04' : '2026-12-07', revision: dailyRevision(symbol),
+    })), old ? 0 : 60_000);
+  });
+  const [watchlist, builder] = await Promise.all([loadPanelQuotes(query(members)), loadPanelQuotes(query(members))]);
+  assert.deepEqual(pages.map(page => page.length), [100, 1, 100]);
+  assert.deepEqual(pages[0], pages[2]);
+  assert.deepEqual(watchlist.data, builder.data);
+  assert.equal(watchlist.data.rows.length, members.length);
+  assert.ok(watchlist.data.rows.every(r => r.asOf === '2026-12-07'));
+});
+
+it('bounds retries for an always-expired page and retains the other market', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.UTC(2031, 0, 2) });
+  const sent: string[][] = [];
+  t.mock.method(globalThis, 'fetch', async (path: string) => {
+    const page = params(path);
+    sent.push(page.symbols);
+    return quoteResponse(page, '', page.symbols.includes('AAPL') ? 0 : 60_000);
+  });
+  const demand = query(['AAPL', 'BTCUSD'], ['price', 'open']);
+  demand.groups = [{ symbols: ['AAPL'], fields: ['price'] }, { symbols: ['BTCUSD'], fields: ['open'] }];
+  let active!: ReturnType<typeof usePanelQuotes>;
+  function Probe() { active = usePanelQuotes(demand); return null; }
+  await render(<Probe/>);
+  assert.deepEqual(active.data?.rows.map(r => r.symbol), ['BTCUSD']);
+  assert.deepEqual(active.missing, ['AAPL']);
+  assert.deepEqual(sent, [['AAPL'], ['BTC/USD'], ['AAPL']]);
+  await act(async () => t.mock.timers.tick(29_999));
+  assert.equal(sent.length, 3);
+});
+
+it('replans expired cached rows while another page is in flight without losing successful fields', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2031, 0, 3) });
+  const sent: string[][] = [];
+  const gate = Promise.withResolvers<void>();
+  t.mock.method(globalThis, 'fetch', async (path: string) => {
+    const page = params(path);
+    sent.push(page.symbols);
+    if (page.symbols.includes('QQQ')) await gate.promise;
+    return quoteResponse(page, '', sent.length === 1 ? 1_000 : 60_000);
+  });
+  await loadPanelQuotes(query(['AAPL']));
+  const pending = loadPanelQuotes(query(['AAPL', 'QQQ']));
+  await Promise.resolve();
+  t.mock.timers.tick(1_001);
+  gate.resolve();
+  const result = await pending;
+  assert.deepEqual(sent, [['AAPL'], ['QQQ'], ['AAPL']]);
+  assert.equal(result.data.rows.length, 2);
+  assert.equal(result.expiresAt, Date.now() + 60_000);
+});
+
+it('removes expired peers during an ongoing revision without cancelling its pending request', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.UTC(2031, 0, 4) });
+  const sent: string[][] = [];
+  const gate = Promise.withResolvers<void>();
+  t.mock.method(globalThis, 'fetch', async (path: string) => {
+    const page = params(path);
+    sent.push(page.symbols);
+    if (sent.length === 2) await gate.promise;
+    return quoteResponse(page, '', sent.length === 1 ? 1_000 : 60_000);
+  });
+  let active!: ReturnType<typeof usePanelQuotes>;
+  function Probe() { active = usePanelQuotes(query(['qqq', 'AAPL'])); return null; }
+  await render(<Probe/>);
+  assert.equal(active.data?.rows.length, 2);
+  await act(async () => { observeDailyRevision('QQQ', 11); });
+  assert.equal(active.loading, true);
+  assert.deepEqual(active.data?.rows.map(r => r.symbol), ['AAPL']);
+  await act(async () => t.mock.timers.tick(1_001));
+  assert.deepEqual(active.data?.rows, []);
+  await act(async () => gate.resolve());
+  assert.deepEqual(sent, [['AAPL', 'QQQ'], ['QQQ'], ['AAPL']]);
+  assert.equal(active.loading, false);
+  assert.deepEqual(active.data?.rows.map(r => r.symbol), ['AAPL', 'qqq']);
+  assert.equal(active.data?.rows[1].revision, 11);
 });

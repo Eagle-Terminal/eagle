@@ -83,7 +83,11 @@ Uma série sem nenhuma vela na janela recebe 404 `{"error":"No chart history","r
 
 O serviço reaproveita o histórico do gráfico e o SQLite. Pedidos simultâneos compartilham a carga de cada ativo. O servidor agrupa as consultas restantes por mercado e profundidade, em lotes de até 100 símbolos. As páginas usam a fila de baixa prioridade e o limite comum de chamadas à Alpaca. Um único pedido pode exigir várias páginas. Os indicadores de maior profundidade usam até 1.600 barras por ativo.
 
-Os valores calculados ficam em memória por ativo, campo, sessão e revisão. Depois de uma correção de preços no SQLite, a linha inclui `revision` com o número da revisão. A ausência do campo equivale a zero. Uma janela separada de até 8 MiB mantém as barras diárias dos lotes por cinco minutos. O diagnóstico `/stats` informa o consumo em `quoteWindows`. Com o SQLite ativo, o lote pode preencher uma série vazia ou estender dados com sobreposição verificada. Uma divergência na revisão ou nas barras impede a gravação. A reconciliação do gráfico continua responsável por substituir séries após ajustes.
+Os valores calculados ficam em memória por ativo, campo, sessão e revisão. Depois de uma correção de preços ou volume no SQLite, a linha inclui `revision`. A ausência do campo equivale a zero. Uma janela separada de até 8 MiB mantém as barras diárias dos lotes por cinco minutos. O diagnóstico `/stats` informa o consumo em `quoteWindows`.
+
+Na mudança de pregão, o lote procura o último fechamento completo no SQLite. Solicita o trecho novo com até cinco barras de sobreposição e busca a parte anterior no banco. Se a sobreposição exigir mais de 31 dias ou faltar histórico local, o serviço pode ampliar a consulta. Uma correção de volume incrementa a revisão e preserva a série. Correções anteriores ao trecho lido só são detectadas quando esse trecho é consultado novamente. Se um preço conflitar com o banco, o lote verifica a janela por uma nova leitura em ordem decrescente antes de substituir a série na mesma transação. Um conflito sem confirmação deixa o ativo pendente.
+
+O SQLite mantém o esquema existente. A coluna `series.resets` serve de revisão persistente, inclusive para correções sem descarte. Uma resposta vencida durante a leitura pode trazer `X-Eagle-History-TTL` igual a zero. O consumidor deve revalidá-la antes de exibir os valores como atuais.
 
 Uma estimativa por dias corridos pode deixar de fora barras de uma série com lacunas longas. Para as séries curtas com fechamento atual, o serviço amplia a consulta até o início do histórico usado pelo gráfico, mantendo a data final da sessão. O trecho recente precisa coincidir. Uma série que já chegou ao início disponível no SQLite pode ser usada mesmo com menos barras do que a janela solicitada.
 
@@ -92,6 +96,22 @@ Uma estimativa por dias corridos pode deixar de fora barras de uma série com la
 No SDK, `eagle.quotes` e `eagle.scan` com um universo nomeado permitem até 5.000 ativos e 120.000 valores de mercado por painel, com páginas de até 500 linhas. `eagle.history` tem orçamento separado de 120.000 barras, até 128 combinações de ativo e intervalo e até 5.000 barras por combinação. Estes limites continuam sujeitos ao tamanho máximo da resposta do SDK. A consulta em lote usa sessões encerradas. A sessão em andamento continua em `/api/chart-live`.
 
 Em instalações com serviços separados, atualize o histórico e as métricas antes do cliente web. As rotas de um único ativo continuam compatíveis. O serviço de histórico precisa incluir os módulos compartilhados em `src/eagle`, `src/metrics`, `src/builder`, `src/chart`, `src/stage` e `src/dashboard` no pacote de execução e nas regras de detecção de mudanças.
+
+### Verificação da publicação
+
+1. Prepare uma cópia consistente do volume SQLite e registre a versão anterior. Valide o novo serviço com a cópia em ambiente isolado, usando Node 24. Não monte o volume de produção simultaneamente em duas instâncias.
+2. Atualize primeiro o serviço de histórico e o de métricas. Confira a origem de cada implantação. O serviço `history-sqlite` pode exigir uma publicação separada, mesmo quando o cliente e as métricas acompanham a main. Para evitar uma corrida entre implantações automáticas, valide a versão candidata de cada serviço antes de promover o site.
+3. Execute as verificações diretas e depois a verificação do proxy na prévia. Cada comando lê as variáveis do respectivo destino no ambiente do processo. O modo web não encaminha tokens. Não coloque tokens no repositório, no endereço do site nem nos argumentos.
+
+| Comando | Variáveis de ambiente |
+|---|---|
+| `node scripts/verify-market-services.mjs history` | `EAGLE_HISTORY_REMOTE_URL`, `EAGLE_HISTORY_TOKEN` |
+| `node scripts/verify-market-services.mjs metrics` | `EAGLE_METRICS_REMOTE_URL`, `EAGLE_METRICS_REMOTE_TOKEN` |
+| `node scripts/verify-market-services.mjs web` | `EAGLE_WEB_URL` |
+
+O verificador faz apenas GET. O histórico individual de AAPL e o lote de AAPL e MSFT devem concordar em sessão, preço e revisão. A resposta precisa incluir valores válidos de SMA9, SMA50 e RSI14 e ter validade positiva. Para comprovar a disponibilidade das classificações, o verificador exige pelo menos uma classificação de AAPL ou MSFT. Um diretório vazio é possível numa instalação nova, porém não comprova a disponibilidade dos dados. Falhas resultam em código de saída 1.
+
+Promova o proxy e o cliente juntos e repita o modo web pelo domínio publicado. Se for preciso reverter, retorne primeiro o site e o proxy à versão anterior. Os serviços novos aceitam a consulta individual usada pelo cliente antigo.
 
 ### Avisos dos gráficos
 

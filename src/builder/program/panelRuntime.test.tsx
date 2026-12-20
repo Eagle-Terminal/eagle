@@ -202,3 +202,26 @@ it('drops former leaders between ranking refreshes without weakening the discove
   for (let i=0;i<MAX_HISTORY_EXPANSIONS;i++) expand();
   assert.throws(expand,/em ciclo/);
 });
+
+it('propagates stale and recovered heads through a worker without treating history as a quote',async t=>{
+  transport(t);
+  const values:string[]=[];
+  const base=emptyPanelData('AAPL','15');
+  const panel=attachPanel(base,result=>{
+    assert.ok('tree' in result && typeof result.tree==='object');
+    values.push(String(result.tree.children[0]));
+  });
+  t.after(()=>panel.close());
+  panel.open(`function Panel({eagle,symbol}) {
+    const price=eagle.get(symbol,'price');
+    const page=eagle.scan({universe:[symbol],fields:['symbol','price'],filters:{price:{gt:0}}});
+    const rows=eagle.history(symbol,{fields:['close'],limit:1});
+    return <p>{JSON.stringify([price,page.total,rows.length])}</p>;
+  }`,config);
+  const key={symbol:'AAPL',period:'15'};
+  panel.update({history:[{...key,bars:prices.bars.slice(-1)}]});
+  panel.update({history:[{...key,incomplete:true}]});
+  panel.update({history:[key]});
+  await Promise.resolve();
+  assert.deepEqual(values,['[null,0,0]','[10,1,1]','[null,0,1]','[10,1,1]']);
+});

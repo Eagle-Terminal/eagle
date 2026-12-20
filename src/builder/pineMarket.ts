@@ -2,7 +2,8 @@ import type { Bar } from './series.ts';
 import { fail } from './pine.ts';
 import { aggregate } from './pineTimeframe.ts';
 
-export type Feed = { symbol: string; period: string; bars: readonly Bar[] };
+// An incomplete head remains useful for time-aligned studies, never as the current quote.
+export type Feed = { symbol: string; period: string; bars: readonly Bar[]; incomplete?: boolean };
 export type Market = {
   symbol: string; period: string; feeds: readonly Feed[];
   /** Exclusive end of local live coverage in UTC milliseconds, independent of the client clock. */

@@ -48,7 +48,7 @@ function session(data:SDKData, shared?:ReturnType<typeof sdkMarket>, request?:(d
   const feeds=chartMarket(prices);
   const studies=createStudies(data.bars,feeds);
   const {symbols,resetFrames,cachedHistory,demandGet,...history}=createHistory(data,feeds,request);
-  const batch=createQuoteSession(prices,market,channel);
+  const batch=createQuoteSession(prices,market,channel,request ? demandGet : undefined);
   const integrations=createIntegrations(data,market,studies,channel ? batch : undefined);
   const api=Object.freeze({
     ...integrations.api,

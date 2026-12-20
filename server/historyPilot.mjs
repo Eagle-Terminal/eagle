@@ -425,6 +425,48 @@ const sameAdjustment = (a, b) => a.time === b.time && ['open', 'high', 'low', 'c
 const matchesTail = (bars, tail, count) => bars.length >= count &&
   bars.slice(-count).every((bar, i) => sameAdjustment(bar, tail[i]) && bar.volume === tail[i].volume);
 
+// Reopen a closed daily window using one batch of deltas, anchored by the
+// chart's overlap. Only hold the small anchors while waiting for the network.
+// A gap, an adjustment or insufficient depth falls back to a clean window.
+async function renewDaily({ db, market, symbols, date, depth, overlap, top, fetchDaily, bySymbol, renewals }) {
+  const anchors = new Map();
+  for (const symbol of symbols) {
+    const key = seriesKey(symbol, '1D');
+    const info = db.info(key);
+    if (!info?.complete || info.session >= date) continue;
+    const edge = db.head(key, overlap)?.bars;
+    if (!edge?.length || edge.at(-1).time !== utcMidnight(info.session) / 1000) continue;
+    // Do not widen a whole group to years of data for a single sparse ticker.
+    if (edge[0].time * 1000 >= top - 31 * DAY) anchors.set(symbol, edge);
+  }
+  if (!anchors.size) return top;
+  const from = market.instant(Math.min(...Array.from(anchors.values(), edge => edge[0].time)));
+  const fresh = await fetchDaily([...anchors.keys()], from, top);
+  let fallback = top;
+  for (const [symbol, edge] of anchors) {
+    const delta = fresh.get(symbol).filter(bar => bar.time >= edge[0].time);
+    if (delta.at(-1)?.time !== utcMidnight(date) / 1000) {
+      // Only a bar at the expected close can advance this series.
+      bySymbol.set(symbol, []);
+      continue;
+    }
+    if (!edge.every((bar, i) => delta[i] && sameAdjustment(bar, delta[i]))) {
+      fallback = from;
+      continue;
+    }
+    const kept = Math.max(0, depth - delta.length);
+    let prefix = [];
+    if (kept) {
+      const read = db.read(seriesKey(symbol, '1D'), edge[0].time, undefined, kept);
+      if (read.bars.length < kept && read.span?.start !== HISTORY_FLOOR) continue;
+      prefix = read.bars;
+    }
+    bySymbol.set(symbol, prefix.concat(delta));
+    renewals.set(symbol, delta);
+  }
+  return fallback;
+}
+
 /**
  * One cached series per symbol and interval, loaded on demand, with at most one upstream load per series and session
  * shared by every caller. `get` resolves to { state: hit | miss | joined | stale, entry, ttl } or rejects when nothing can be
@@ -633,7 +675,18 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
           const coverStart = result.reachedStart ? fetchLow : fetched[0].time;
           const atTop = upper === sessionTop;
           const coverEnd = !atTop ? fetchHigh : newest >= expectedNewest ? Math.max(fetchHigh, dayEnd) : newest === undefined ? coverStart : newest + 1;
-          timed('storeMs', () => db.write(key, fetched, coverStart, coverEnd, upper === sessionTop ? { date: session.date, complete: newest >= expectedNewest } : undefined));
+          const revise = interval === '1D' && corrected;
+          timed('storeMs', () => db.write(key, fetched, coverStart, coverEnd,
+            upper === sessionTop ? { date: session.date, complete: newest >= expectedNewest } : undefined,
+            revise ? { corrections: corrected } : undefined));
+          if (revise) {
+            // A previous part may still contain the old volume. Re-read the
+            // committed result and publish it under the new revision only.
+            forget(key);
+            batch.invalidate(symbol);
+            restart = true;
+            break;
+          }
           const served = fetched.filter(bar => bar.time >= low && bar.time < upper).slice(-need);
           if (served.length) { parts.push(served); need -= served.length; }
           if (need === 0) break;
@@ -747,7 +800,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
         loadedAt, lastAccess: loadedAt, retryAt: loadedAt + settings.incompleteRetryMs, attempts,
       };
       count.loads++;
-      if (outdated) return entry;
+      if (outdated || result.revision !== settings.store?.revision(key)) return entry;
       if (reload) count.reloads++;
       else if (!result.complete) count.incomplete++;
       if (!reload && !result.complete && attempts >= settings.maxIncompleteAttempts) {
@@ -796,15 +849,43 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
       }
       if (cached) return { bars: cached, reachedStart: !settings.store && entry.reachedStart && depth <= HISTORY_INITIAL_BARS['1D'] };
     },
-    persist(symbol, date, revision, bars, reachedStart) {
+    persist(symbol, date, revision, bars, reachedStart, signal) {
       const db = settings.store;
       if (!db) return;
       const key = seriesKey(symbol, '1D');
-      if (fetching.has(key) || cache.get(key)?.session > date) return;
       const start = reachedStart ? HISTORY_FLOOR : bars[0].time;
       const end = utcMidnight(addDays(date, 1)) / 1000;
-      db.write(key, bars, start, end, { date, complete: true }, {
-        revision, matches: (a, b) => sameAdjustment(a, b) && a.volume === b.volume,
+      function commit(confirmed) {
+        if (fetching.has(key) || cache.get(key)?.session > date) return;
+        const saved = db.write(key, bars, start, end, { date, complete: true }, {
+          revision, matches: sameAdjustment, confirmed,
+        });
+        if (saved === 'conflict') return saved;
+        if (saved && failures.get(key)?.session === date) failures.delete(key);
+        if (saved && cache.get(key)?.session === date && !cache.get(key).complete) forget(key);
+        if (saved?.reset || saved?.corrections) {
+          const count = countersFor(key);
+          count.resets += Number(saved.reset);
+          count.corrections += saved.corrections;
+          forget(key);
+          batch.invalidate(symbol, date);
+        }
+        return saved;
+      }
+      if (commit(false) !== 'conflict') return;
+      // Do not discard a chart because of a single bad page. Independently
+      // verify the replacement through the native, newest-first range reader.
+      return alpaca(() => loadRange({
+        symbol, interval: '1D', session: date, now: now(), before: LATEST_RANGE_TIME,
+        wanted: bars.length + Number(reachedStart), headers, fetch, timeoutMs: settings.requestTimeoutMs, cancel: signal,
+        countRequest: () => { countersFor('quotes').upstreamCalls++; },
+        beforePage: () => alpaca.page(PRIORITY.background, { signal }),
+      }), PRIORITY.background, { signal }).then(result => {
+        signal.throwIfAborted();
+        if (result.bars.length !== bars.length || reachedStart && !result.reachedStart || !matchesTail(result.bars, bars, bars.length)) {
+          throw Error('Chart history adjustment keeps changing');
+        }
+        if (!commit(true) && db.revision(key) === revision) throw Error('Chart history adjustment keeps changing');
       });
     },
     load(market, requested, date, depth, at, signal) {
@@ -833,8 +914,16 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
         beforePage: () => alpaca.page(PRIORITY.background, { signal }),
       });
       return alpaca(async () => {
-        const bySymbol = await fetchDaily(symbols, start, end);
+        const bySymbol = new Map(), renewals = new Map();
         const changed = [], exhausted = new Set(), failures = new Map();
+        const fallback = settings.store && overlap && !partial
+          ? await renewDaily({ db: settings.store, market, symbols, date, depth, overlap, top, fetchDaily, bySymbol, renewals })
+          : top;
+        const cold = symbols.filter(symbol => !bySymbol.has(symbol));
+        if (cold.length) {
+          const loaded = await fetchDaily(cold, Math.min(start, fallback), end);
+          for (const [symbol, bars] of loaded) bySymbol.set(symbol, bars);
+        }
         if (partial) for (const [symbol, tail] of requested) {
           const bars = bySymbol.get(symbol);
           const count = tail.filter(bar => bar.time <= join).length;
@@ -846,7 +935,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
         // the chart session: an older end can expose an unrelated history
         // for the same ticker. Never splice a disjoint prefix onto the head.
         const closingTime = utcMidnight(date) / 1000;
-        const short = symbols.filter(symbol => {
+        const short = cold.filter(symbol => {
           const bars = bySymbol.get(symbol);
           return bars.length < depth && bars.at(-1)?.time === closingTime;
         });
@@ -867,7 +956,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
             for (const symbol of short) failures.set(symbol, error);
           }
         } else for (const symbol of short) exhausted.add(symbol);
-        return { bySymbol, changed, exhausted, failures };
+        return { bySymbol, changed, exhausted, renewals, failures };
       }, PRIORITY.background, { signal });
     },
   });
@@ -892,7 +981,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
     const at = now();
     const session = marketOf(symbol).closed(at, settings.availableAfterMinutes);
     const cached = cache.get(key);
-    if (cached?.session === session.date && (settled(cached) || at < cached.retryAt)) {
+    if (cached?.session === session.date && cached.revision === settings.store?.revision(key) && (settled(cached) || at < cached.retryAt)) {
       count.hits++;
       cached.lastAccess = at;
       return { state: 'hit', entry: cached, ttl: ttl(cached, session, at) };

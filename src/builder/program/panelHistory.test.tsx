@@ -377,3 +377,51 @@ it('does not use a superseded daily close to calculate market capitalization',as
   await settle();
   assert.equal(snapshot.MSFT.values['LAB-10003'],5000);
 });
+
+it('marks a full but incomplete daily window as unavailable for market fields and permits a retry',async t=>{
+  const bars=Array.from({length:420},(_,i)=>({
+    time:Date.UTC(2026,11,16-(419-i))/1000,open:48,high:49,low:48,close:48.46,volume:20,
+  })).filter(b=>![0,6].includes(new Date(b.time*1000).getUTCDay()));
+  const requests=[{symbol:'IRDM',period:'D',limit:300}];
+  const base=emptyPanelData('IRDM');
+  let complete=false;
+  const fetch=t.mock.method(globalThis,'fetch',async()=>Response.json({bars,complete,reachedStart:true},
+    {headers:{'X-Eagle-History-TTL':'60000'}}));
+  let result!:ReturnType<typeof usePanelHistory>;
+  function Probe(){result=usePanelHistory(requests,base);return null;}
+  await render(<Probe/>);
+  assert.equal(result.feeds[0].bars.length,300);
+  assert.deepEqual(result.missing,['IRDM · D']);
+  assert.ok(result.retry);
+  function sdkRead(feeds:typeof result.feeds){
+    const rows=complete ? [{symbol:'IRDM',asOf:'2026-12-16',values:{price:48.46}}] : [];
+    const sdk=createSDKBridge({...base,feeds,originalSymbols:[]},undefined,()=>{}, {data:{rows},request:()=>{}});
+    sdk.reset();
+    return (...args:unknown[])=>JSON.parse(sdk.request(JSON.stringify(args))).result;
+  }
+  const read=sdkRead(result.feeds);
+  assert.deepEqual(read('get','IRDM',['beta']),{beta:null});
+  assert.deepEqual(read('history','IRDM',{limit:1,fields:['close']}),[{close:48.46}]);
+  assert.deepEqual(read('get','IRDM',['price','MARKET_CAP']),{price:null,MARKET_CAP:null});
+  const query={universe:['IRDM'],fields:['price','beta'],filters:{price:{gt:40}}};
+  assert.equal(read('scan',query).total,0);
+  complete=true;
+  await act(async()=>result.retry!());
+  assert.equal(fetch.mock.callCount(),2);
+  assert.deepEqual(result.missing,[]);
+  assert.equal(result.retry,undefined);
+  assert.equal(sdkRead(result.feeds)('scan',query).total,1);
+});
+
+it('sends changes of head status to workers even when every immutable candle is unchanged',()=>{
+  const current={symbol:'IRDM',period:'D',bars:[]};
+  const pending={...current,incomplete:true};
+  const update=historyUpdate([current],[pending])!;
+  assert.equal('bars' in update[0],false);
+  const old=applyHistoryUpdate([current],update);
+  assert.equal(old[0].incomplete,true);
+  assert.equal(old[0].bars,current.bars);
+  const recovered=applyHistoryUpdate(old,historyUpdate(old,[current])!);
+  assert.equal(recovered[0].incomplete,undefined);
+  assert.equal(recovered[0].bars,current.bars);
+});

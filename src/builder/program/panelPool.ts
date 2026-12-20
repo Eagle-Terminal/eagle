@@ -15,10 +15,10 @@ const barCount=(update:HistoryUpdate)=>update.reduce((sum,item)=>sum+(item.bars?
 // identidade mesmo quando coincide em símbolos, tamanho e última data.
 function sameSeries(a:Prices,b:Prices) {
   if (a.bars!==b.bars || a.symbol!==b.symbol || a.period!==b.period || a.source!==b.source ||
-      a.universe!==b.universe || a.snapshots!==b.snapshots) return false;
+      a.incomplete!==b.incomplete || a.universe!==b.universe || a.snapshots!==b.snapshots) return false;
   const feeds=b.feeds;
   return a.feeds===feeds || !!(feeds && a.feeds && a.feeds.length===feeds.length &&
-    a.feeds.every((f,i)=>f.symbol===feeds[i].symbol && f.period===feeds[i].period && f.bars===feeds[i].bars));
+    a.feeds.every((f,i)=>f.symbol===feeds[i].symbol && f.period===feeds[i].period && f.bars===feeds[i].bars && f.incomplete===feeds[i].incomplete));
 }
 function release(group:Group) {
   groups.delete(group);

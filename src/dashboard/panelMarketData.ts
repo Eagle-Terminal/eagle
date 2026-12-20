@@ -1,6 +1,7 @@
 import type { Bar } from '../chart/barAggregation.ts';
 import { quoteFromDaily } from './watchPriceFields.ts';
 import { historySymbolFor, isCryptoSymbol } from '../chart/historyUniverse.ts';
+import { metricIdFromFormula } from '../metrics/formulaKey.ts';
 import type { DashboardPanel } from '../workspace.ts';
 import { bubbleSources, chartSourceSymbols, defaultBubbleSource } from './bubbleChart.ts';
 import { defaultGrotection } from './grotection.ts';
@@ -46,7 +47,8 @@ export function panelPriceSymbols(data: MarketData, panels: readonly DashboardPa
         if (data.watchDate && data.watchDate < today) continue;
         const list = activeWatchlist(data);
         if (!data.screener && !hasWatchScreenRules(list?.screen) &&
-          !list?.columns?.some(column => column.formula || column.booleanFormula)) continue;
+          !list?.columns?.some(column => column.formula || column.booleanFormula ||
+            (column.metricKey && metricIdFromFormula(column.metricKey)))) continue;
         const source = data.screener ?? (list && { kind: 'list' as const, id: list.id });
         symbols = source ? watchSymbolsFor(data, source, true) : [];
         break;

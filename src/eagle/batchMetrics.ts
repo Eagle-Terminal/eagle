@@ -1,8 +1,8 @@
 import type { Bar } from '../chart/barAggregation.ts';
 import { day, finite, isoDate, type MetricInputs } from '../metrics/inputs.ts';
 import { HISTORY_INITIAL_BARS } from '../chart/historyUniverse.ts';
-import { METRIC_DAILY_BARS } from '../metrics/historyDepth.ts';
-import { createMarket, marketFieldName, marketFields, marketRowScanner, quoteReaders, type Query } from './market.ts';
+import { METRIC_DAILY_BARS, simpleWindow } from '../metrics/historyDepth.ts';
+import { createMarket, lastSimpleAverage, marketFieldName, marketFields, marketRowScanner, quoteReaders, type Query } from './market.ts';
 import { extraMetrics } from './metricFields.ts';
 import { profileFields } from './quoteSpec.ts';
 import { resolveField } from './registry.ts';
@@ -43,6 +43,8 @@ for (const { id } of extraMetrics) {
 export function resolveBatchField(name: string): string {
   if (typeof name !== 'string' || name.length > 256 || !name.trim()) throw Error('Campo de cotação inválido.');
   if (depth.has(name)) return name;
+  const window = simpleWindow(name);
+  if (window) return 'sma' + window;
   const id = resolveField(marketFieldName(name));
   if (!depth.has(id)) throw Error('Campo indisponível nas cotações em lote: ' + name + '.');
   return id;
@@ -56,7 +58,7 @@ export function planBatchMetrics(names: readonly string[]) {
     try { id = resolveBatchField(name); }
     catch { unsupported.add(name); continue; }
     fields.add(id);
-    bars = Math.max(bars, depth.get(id)!);
+    bars = Math.max(bars, depth.get(id) ?? simpleWindow(id)!);
     if (profileFields.has(id)) profile = true;
   }
   return { fields: [...fields], bars, profile, benchmark: false, intraday: false, unsupported: [...unsupported] };
@@ -110,6 +112,8 @@ export function createBatchProjector(input: MetricInputs) {
       if (id === 'symbol') return input.symbol;
       if (profileFields.has(id)) return profileValue(input, id);
       if (Object.hasOwn(quoteReaders, id)) return quoteReaders[id as keyof typeof quoteReaders](quotes);
+      const period = simpleWindow(id);
+      if (period) return lastSimpleAverage(quotes.bars, period);
       // Only calendar-dependent/extended SDK readers need dated SDK candles.
       candles ??= bars.map(sdkBar);
       const market = depth.get(id) !== METRIC_DAILY_BARS && candles.length > annualDepth

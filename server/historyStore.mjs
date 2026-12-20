@@ -53,6 +53,10 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
     info: db.prepare('SELECT session, complete, resets FROM series WHERE series = ?'),
     setInfo: db.prepare(`INSERT INTO series (series, session, complete, resets, updated) VALUES (?, ?, ?, 0, ?)
       ON CONFLICT (series) DO UPDATE SET session = excluded.session, complete = excluded.complete, updated = excluded.updated`),
+    // The pilot's existing "resets" column is also its persistent revision.
+    // Volume corrections advance it without deleting otherwise valid bars.
+    revise: db.prepare(`INSERT INTO series (series, resets, updated) VALUES (?, 1, ?)
+      ON CONFLICT (series) DO UPDATE SET resets = resets + 1, updated = excluded.updated`),
     reset: db.prepare(`INSERT INTO series (series, resets, updated) VALUES (?, 1, ?)
       ON CONFLICT (series) DO UPDATE SET session = NULL, complete = NULL, resets = resets + 1, updated = excluded.updated`),
     // Only for the bar diagnostics (storedBars): it reads every bar of a series, so the default stats never run it.
@@ -100,7 +104,7 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
     below: (series, time) => q.below.get(series, time),
     /** The stretch that starts first at or after `time`, if any. */
     above: (series, time) => q.above.get(series, time),
-    /** Times the series was dropped for a new adjustment: answers of different revisions must not be joined. */
+    /** Data revision. Answers of different revisions must not be joined. */
     revision: series => q.info.get(series)?.resets ?? 0,
     /** Up to `limit` stored bars in [low, high), oldest first: the newest of them, or with `oldest` the oldest. */
     edge(series, low, high, limit, oldest = false) {
@@ -108,14 +112,15 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
       return oldest ? q.oldest.all(series, low, high, limit) : q.range.all(series, low, high, limit).reverse();
     },
     /** Writes bars and marks [start, end) complete, joining it with the stretches it touches. All or nothing.
-     * A batch may seed an empty series or extend a confirmed overlap. Only the chart's own
-     * reconciliation can replace a conflicting adjustment. Validate and write under one lock.
+     * A batch may seed an empty series or extend a verified overlap. A changed adjustment
+     * requires independent confirmation. Validate and replace under the same lock.
      */
     write(series, bars, start, end, session, guard) {
       if (!(end > start)) return;
+      let corrections = guard?.corrections ?? 0, reset = false;
       const saved = transaction(() => {
-        const spans = q.spans.all(series);
-        if (guard) {
+        let spans = q.spans.all(series);
+        if (guard?.matches) {
           const current = q.info.get(series);
           if ((current?.resets ?? 0) !== guard.revision || current?.session > session.date) return false;
           let joined = false;
@@ -124,10 +129,22 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
             const low = Math.max(start, span.start), high = Math.min(end, span.end);
             const overlap = q.oldest.all(series, low, high, bars.length + 1);
             const fresh = bars.filter(b => b.time >= low && b.time < high);
-            if (!overlap.length && !fresh.length) return false;
+            // Touching spans and disjoint listings cannot establish a common
+            // adjustment. Leave the existing store untouched in that case.
+            if (!overlap.length || !fresh.length) return false;
             if (overlap.length !== fresh.length || !overlap.every((bar, i) => guard.matches(bar, fresh[i]))) {
-              throw Error('Chart history adjustment keeps changing');
+              const dates = new Set(fresh.map(bar => bar.time));
+              if (!overlap.some(bar => dates.has(bar.time))) return false;
+              if (!guard.confirmed) return 'conflict';
+              q.deleteBars.run(series);
+              q.deleteSpans.run(series);
+              q.reset.run(series, new Date().toISOString());
+              spans = [];
+              reset = true;
+              corrections = 0;
+              break;
             }
+            corrections += overlap.filter((bar, i) => bar.volume !== fresh[i].volume).length;
             joined = true;
           }
           if (spans.length && !joined) return false;
@@ -142,12 +159,14 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
         q.deleteSpans.run(series);
         for (const s of [...keep, merged]) q.addSpan.run(series, s.start, s.end);
         if (session) q.setInfo.run(series, session.date, session.complete ? 1 : 0, new Date().toISOString());
+        if (corrections) q.revise.run(series, new Date().toISOString());
         return true;
       });
-      if (!saved) return false;
+      if (saved !== true) return saved;
       counts.writes++;
+      if (reset) counts.resets++;
       counts.writtenRows += bars.length;
-      return true;
+      return guard?.matches ? { reset, corrections } : true;
     },
     /** Drops every bar of a series (its adjustment changed). */
     reset(series) {

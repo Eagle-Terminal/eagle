@@ -24,13 +24,14 @@ function fixture(t, { sqlite, ...overrides } = {}) {
   const store = sqlite ? openHistoryStore(':memory:') : undefined;
   const calls = [];
   const clock = { now: Date.parse('2026-12-06T16:00:00Z') };
-  let scale = 1, gate;
+  let scale = 1, chartScale = 1, volume = 300, gate;
   const pilot = createHistoryPilot({
     headers: {}, store, now: () => clock.now, liveIntervalMs: 0, ...overrides,
     fetch: async (url, { signal }) => {
       const q = url.searchParams, symbols = q.get('symbols').split(',');
       const entries = dates.filter(d => d >= q.get('start') && d <= q.get('end'));
-      if (q.get('sort') === 'desc') entries.reverse();
+      const desc = q.get('sort') === 'desc';
+      if (desc) entries.reverse();
       const offset = Number(q.get('page_token')), limit = Number(q.get('limit'));
       const total = entries.length * symbols.length;
       const end = Math.min(total, offset + limit);
@@ -38,8 +39,8 @@ function fixture(t, { sqlite, ...overrides } = {}) {
       for (let index = offset; index < end; index++) {
         const symbol = symbols[Math.floor(index / entries.length)];
         const stamp = entries[index % entries.length];
-        const c = (stamp.startsWith('2026-12-07') ? 150 : stamp.startsWith(date) ? 100 : 80) * scale;
-        (bars[symbol] ??= []).push({ t: stamp, c, o: c, h: c + 1, l: c - 1, v: 300 });
+        const c = (stamp.startsWith('2026-12-07') ? 150 : stamp.startsWith(date) ? 100 : 80) * (desc ? chartScale : scale);
+        (bars[symbol] ??= []).push({ t: stamp, c, o: c, h: c + 1, l: c - 1, v: stamp.startsWith(date) ? volume : 300 });
       }
       calls.push({ symbols, count: end - offset, sort: q.get('sort'), signal });
       if (gate) {
@@ -53,7 +54,8 @@ function fixture(t, { sqlite, ...overrides } = {}) {
     },
   });
   t.after(() => { pilot.close(); store?.close(); });
-  return { pilot, calls, clock, store, split() { scale = 0.5; }, pause() {
+  return { pilot, calls, clock, store, correctVolume() { volume = 700; },
+    split({ confirmed = true } = {}) { scale = 0.5; if (confirmed) chartScale = scale; }, pause() {
     gate = { started: Promise.withResolvers(), release: Promise.withResolvers() };
     return { started: gate.started.promise, release: gate.release.resolve };
   } };
@@ -244,10 +246,11 @@ function sparseMarket(t, { sqlite = true, failPrefix = false } = {}) {
     IRDM: dates.slice(0, -3),
   };
   const calls = [];
+  const clock = { now: Date.parse('2026-12-06T16:00:00Z') };
   const pilots = [];
   function start() {
     const pilot = createHistoryPilot({
-      store, headers: {}, now: () => Date.parse('2026-12-06T16:00:00Z'), liveIntervalMs: 0,
+      store, headers: {}, now: () => clock.now, liveIntervalMs: 0,
       fetch: async url => {
         const q = url.searchParams, symbols = q.get('symbols').split(',');
         const desc = q.get('sort') === 'desc';
@@ -275,7 +278,7 @@ function sparseMarket(t, { sqlite = true, failPrefix = false } = {}) {
     return pilot;
   }
   t.after(() => { for (const pilot of pilots) pilot.close(); store?.close(); });
-  return { start, universe, source, calls, store, fields: ['price', 'sma50', 'sma200', 'rsi14'] };
+  return { start, universe, source, calls, clock, store, fields: ['price', 'sma50', 'sma200', 'rsi14'] };
 }
 
 for (const sqlite of [false, true]) {
@@ -394,19 +397,170 @@ test('a later native window invalidates a short-series projection even if the la
   assert.ok(Number.isFinite(latest.rows[0].values.rsi14));
 });
 
-test('a scan never overwrites a conflicting adjustment or invents continuity for non-overlapping data', async t => {
-  const { pilot, store, split, clock } = fixture(t, { sqlite: true });
+test('a batch cannot replace an adjustment on a single conflicting reading', async t => {
+  const { pilot, store, split, calls } = fixture(t, { sqlite: true });
   const key = seriesKey('AAPL', '1D');
   await pilot.quotes(['AAPL'], ['sma50']);
   const old = store.head(key, 500);
-  split();
+  split({ confirmed: false });
   await assert.rejects(pilot.quotes(['AAPL'], long), /adjustment/);
   assert.deepEqual(store.head(key, 500), old);
   assert.equal(store.revision(key), 0);
-  clock.now = Date.parse('2026-12-08T03:00:00Z');
+  assert.equal(calls.at(-1).sort, 'desc');
+  split();
+  const result = await pilot.quotes(['AAPL'], long);
+  assert.deepEqual(result.rows[0].values, { price: 50, sma200: 40.05 });
+  assert.equal(result.rows[0].revision, 1);
+  assert.equal(store.revision(key), 1);
+  assert.equal(store.stats().resets, 1);
+  assert.ok(store.head(key, 500).bars.every(bar => bar.close <= 50));
+  assert.equal((await pilot.quotes(['AAPL'], ['sma50'])).rows[0].values.sma50, 40.2);
+});
+
+test('a scan never invents continuity for non-overlapping data', async t => {
+  const { pilot, store } = fixture(t, { sqlite: true });
+  const key = seriesKey('AAPL', '1D');
+  const time = day - 120 * 86400;
+  store.write(key, [{ time, open: 8, high: 9, low: 7, close: 8, volume: 300 }], time, time + 86400);
+  const old = store.head(key, 500);
   const next = await pilot.quotes(['AAPL'], ['price']);
-  assert.equal(next.rows[0].asOf, '2026-12-07');
+  assert.equal(next.rows[0].asOf, date);
   assert.deepEqual(store.head(key, 500), old);
+});
+
+test('SQLite renews the next session in one batch, checking only five bars per symbol', async t => {
+  const { pilot, calls, store, clock } = fixture(t, { sqlite: true });
+  const fields = [...long, 'rsi14', 'sma50'];
+  const symbols = ['AAPL', 'MSFT', 'TSLA'];
+  await pilot.quotes(symbols, fields);
+  const before = store.stats();
+  clock.now = Date.parse('2026-12-08T03:00:00Z');
+  const next = await pilot.quotes(symbols, fields);
+  assert.equal(next.rows.length, symbols.length);
+  assert.equal(store.stats().writtenRows - before.writtenRows, symbols.length * 6);
+  assert.deepEqual(calls.slice(1).map(call => call.count), [symbols.length * 6]);
+  for (const row of next.rows) {
+    const { entry } = await pilot.get(row.symbol, '1D');
+    assert.equal(entry.pages, 0);
+    assert.deepEqual(row.values, projectBatchMetrics({ ...JSON.parse(entry.json), asOf: '2026-12-07' }, fields));
+  }
+  assert.deepEqual(await pilot.quotes(symbols, fields), next);
+  assert.equal(calls.length, 2);
+});
+
+test('daily batch reconciles volume corrections across sessions and invalidates chart caches', async t => {
+  const { pilot, store, calls, clock, correctVolume } = fixture(t, { sqlite: true });
+  const symbols = ['AAPL', 'MSFT'];
+  await Promise.all(symbols.map(symbol => pilot.get(symbol, '1D')));
+  const fields = [...long, 'avgVolume20', 'rsi14'];
+  const friday = await pilot.quotes(symbols, fields);
+  assert.equal(friday.rows[0].values.avgVolume20, 300);
+  correctVolume();
+  clock.now = Date.parse('2026-12-08T03:00:00Z');
+  const monday = await pilot.quotes(symbols, fields);
+  assert.equal(monday.rows.length, 2);
+  assert.equal(calls.at(-1).count, 12);
+  for (const row of monday.rows) {
+    assert.equal(row.revision, 1);
+    assert.equal(row.values.price, 150);
+    assert.equal(row.values.avgVolume20, 320);
+    const { entry } = await pilot.get(row.symbol, '1D');
+    assert.equal(entry.pages, 0);
+    assert.equal(entry.revision, 1);
+    const bars = JSON.parse(entry.json).bars;
+    assert.equal(bars.at(-2).volume, 700);
+    assert.deepEqual(row.values, projectBatchMetrics({ symbol: row.symbol, asOf: row.asOf, bars }, fields));
+    const key = seriesKey(row.symbol, '1D');
+    assert.equal(store.head(key, 1000).bars.length, 751);
+    assert.equal(pilot.stats().series[key].corrections, 1);
+  }
+  assert.equal(store.stats().resets, 0);
+  assert.equal(calls.length, 3);
+});
+
+test('a same-session volume correction refreshes a shallow chart and existing projections', async t => {
+  const { pilot, store, correctVolume } = fixture(t, { sqlite: true, initialBars: { '1D': 2 } });
+  await pilot.get('AAPL', '1D');
+  assert.equal((await pilot.quotes(['AAPL'], ['volume'])).rows[0].values.volume, 300);
+  correctVolume();
+  const after = await pilot.quotes(['AAPL'], ['volume', 'sma50']);
+  assert.equal(after.rows[0].revision, 1);
+  assert.equal(after.rows[0].values.volume, 700);
+  const chart = await pilot.get('AAPL', '1D');
+  assert.equal(chart.entry.pages, 0);
+  assert.equal(JSON.parse(chart.entry.json).bars.at(-1).volume, 700);
+  assert.equal(store.stats().resets, 0);
+});
+
+test('a native chart correction invalidates the batch and the cached head without another page', async t => {
+  const { pilot, calls, correctVolume } = fixture(t, { sqlite: true, initialBars: { '1D': 2 } });
+  await pilot.get('AAPL', '1D');
+  assert.equal((await pilot.quotes(['AAPL'], ['volume'])).rows[0].values.volume, 300);
+  correctVolume();
+  const older = await pilot.range('AAPL', '1D', { before: day - 86400, bars: 2 });
+  assert.equal(JSON.parse(older.entry.json).revision, 1);
+  const updated = (await pilot.quotes(['AAPL'], ['volume'])).rows[0];
+  assert.equal(updated.revision, 1);
+  assert.equal(updated.values.volume, 700);
+  const chart = await pilot.get('AAPL', '1D');
+  assert.equal(chart.entry.revision, 1);
+  assert.equal(JSON.parse(chart.entry.json).bars.at(-1).volume, 700);
+  assert.equal(calls.length, 2);
+});
+
+test('one-bar listings renew from the floor and a missing close leaves the previous session intact', async t => {
+  const { start, calls, clock, source, store, fields } = sparseMarket(t);
+  const symbols = ['MSGR', 'PS'];
+  for (const symbol of symbols) source[symbol] = dates.slice(-2, -1);
+  const prior = await start().quotes(symbols, fields);
+  assert.equal(prior.rows.length, 2);
+  assert.equal(calls.length, 2);
+  source.MSGR.push(dates.at(-1));
+  clock.now = Date.parse('2026-12-08T03:00:00Z');
+  const current = await start().quotes(symbols, fields);
+  assert.deepEqual(current.rows.map(row => row.symbol), ['MSGR']);
+  assert.equal(current.rows[0].values.sma50, null);
+  assert.equal(current.rows[0].values.price, 101);
+  assert.equal(current.retry, 900_000);
+  assert.equal(store.info(seriesKey('PS', '1D')).session, date);
+  const head = store.head(seriesKey('MSGR', '1D'), 100);
+  assert.equal(head.span.start, 0);
+  assert.equal(head.bars.length, 2);
+  assert.equal(calls.length, 3);
+  assert.equal((await start().quotes(['MSGR'], fields)).rows.length, 1);
+  assert.equal(calls.length, 3);
+});
+
+test('a disjoint new listing never overwrites a previous range, even if both reach the floor', async t => {
+  const { start, clock, source, store, fields } = sparseMarket(t);
+  const key = seriesKey('PS', '1D');
+  source.PS = dates.slice(-4, -1);
+  await start().quotes(['PS'], fields);
+  const old = store.head(key, 500);
+  source.PS = dates.slice(-1);
+  clock.now = Date.parse('2026-12-08T03:00:00Z');
+  const result = await start().quotes(['PS'], fields);
+  assert.equal(result.rows[0].asOf, '2026-12-07');
+  assert.equal(result.rows[0].values.sma50, null);
+  assert.deepEqual(store.head(key, 500), old);
+  assert.equal(store.stats().resets, 0);
+});
+
+test('an overnight split requires a clean read and a separate confirmation, never a splice', async t => {
+  const { pilot, calls, store, clock, split } = fixture(t, { sqlite: true });
+  const symbol = 'AAPL';
+  const key = seriesKey(symbol, '1D');
+  await pilot.get(symbol, '1D');
+  clock.now = Date.parse('2026-12-08T03:00:00Z');
+  split();
+  const next = await pilot.quotes([symbol], [...long, 'previousClose']);
+  assert.equal(next.rows[0].revision, 1);
+  assert.equal(next.rows[0].values.price, 75);
+  assert.equal(next.rows[0].values.previousClose, 50);
+  assert.equal(next.rows[0].values.sma200, 40.225);
+  assert.deepEqual(calls.map(c => c.sort), ['desc', 'asc', 'asc', 'desc']);
+  assert.equal(calls[1].count, 6);
+  assert.ok(store.head(key, 1000).bars.every(bar => bar.close <= 75));
 });
 
 test('a delayed response after a newer session has persisted cannot regress SQLite', async t => {

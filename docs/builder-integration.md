@@ -135,6 +135,12 @@ e bloqueia a cópia na interface, mas não garante sigilo no cliente.
   120.000 no total. O tamanho real das páginas do serviço pode ser maior.
   As cargas de históricos suplementares e as páginas de cotações dividem
   três vagas por aba. O gráfico nativo tem prioridade no serviço.
+- Uma lista explícita de símbolos em `eagle.scan` ou `eagle.query` segue
+  o intervalo do painel, como `eagle.get`. Ler `bars` no código não muda
+  esse intervalo. Use `eagle.quotes` para pedir o fechamento diário
+  mesmo em um painel intradiário. Os universos nomeados do painel local
+  usam a consulta diária. Para as listas que precisam de históricos
+  individuais, valem os limites de séries e barras acima.
 - Para rankings diários, `eagle.quotes` recebe até 5.000 ativos e 32
   campos de mercado, com um orçamento de 120.000 pares de ativo e campo.
   O limite de cada página de resultados é de 500 linhas. Solicitar o preço
@@ -148,6 +154,18 @@ e bloqueia a cópia na interface, mas não garante sigilo no cliente.
   valores exige a mesma sessão e revisão. O gráfico e os painéis que
   precisam de barras continuam com acesso ao histórico.
   Ajustes do histórico diário invalidam os valores da revisão anterior.
+- As médias simples aceitam períodos inteiros de 1 a 750. Por exemplo,
+  `MA9`, `SMA9` e `sma9` usam a mesma coluna no lote. Em uma tabela com
+  preço e campos financeiros, o perfil continua separado. Uma empresa
+  sem dados financeiros pode ter preço válido e EPS ausente. As métricas
+  que dependem do fechamento, como capitalização calculada a partir da
+  quantidade de ações, aguardam um preço válido. O valor informado
+  diretamente pela fonte tem precedência.
+- Uma série incompleta pode continuar visível no gráfico e nos estudos.
+  Seu último preço não deve entrar como fechamento atual na classificação.
+  Ao expirar uma página durante a leitura, o cliente tenta renová-la uma
+  vez, preservando as linhas válidas. Se continuar vencida, a cobertura
+  fica parcial até a próxima tentativa.
 - Os cálculos diários usam sessões encerradas. O RSI14 e a EMA20 das
   cotações usam até 750 barras. Métricas do catálogo como a distância
   para a EMA200 usam até 1.600. Uma consulta extensa com cache vazio

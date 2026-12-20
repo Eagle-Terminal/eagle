@@ -137,7 +137,7 @@ export function usePanelHistory(requests: readonly HistoryDemand[], base: Prices
   const cutoff = Math.min(base.bars.at(-1)?.closeTime ?? Infinity, (base.liveThrough ?? Infinity) - 1);
   const key = useMemo(() => demandKey(requests, base, cutoff), [requests, base, cutoff]);
   const { ranges, items, error } = useMemo(() => planRanges(key), [key]);
-  const { segments, loading, retry } = useStoredRanges(ranges);
+  const { segments, loading, retry, incomplete: stale } = useStoredRanges(ranges);
   return useMemo(() => {
     const feeds: Feed[] = [], missing: string[] = error ? [error] : [];
     const incomplete = new Set<number>();
@@ -152,8 +152,8 @@ export function usePanelHistory(requests: readonly HistoryDemand[], base: Prices
         const { symbol, period, limit } = request;
         const bars = closedBars(segment, ranges[index].symbol, frame, limit, cutoff);
         const end = confirmedEnd(bars, cutoff);
-        if (end) feeds.push({ symbol, period, bars: windowOf(bars, end, limit) });
-        if (end >= limit) continue;
+        if (end) feeds.push({ symbol, period, bars: windowOf(bars, end, limit), ...(stale.has(index) && { incomplete: true }) });
+        if (end >= limit && !stale.has(index)) continue;
       } catch {
         // A malformed or unavailable series must not suppress the other symbols.
       }
@@ -161,5 +161,5 @@ export function usePanelHistory(requests: readonly HistoryDemand[], base: Prices
       incomplete.add(index);
     }
     return { feeds, loading, missing, retry: incomplete.size ? () => retry(incomplete) : undefined };
-  }, [ranges, items, error, segments, loading, retry, cutoff]);
+  }, [ranges, items, error, segments, loading, retry, cutoff, stale]);
 }

@@ -1,6 +1,7 @@
 import { historySymbolFor } from '../chart/historyUniverse.ts';
-import { MAX_QUOTE_SYMBOLS, MAX_QUOTE_VALUES, type QuoteData, type QuoteDemand } from '../eagle/quoteSpec.ts';
-import { metricIdFromFormula } from '../metrics/formulaKey.ts';
+import { MAX_QUOTE_FIELDS, MAX_QUOTE_SYMBOLS, MAX_QUOTE_VALUES, type QuoteData, type QuoteDemand } from '../eagle/quoteSpec.ts';
+import { metricIdFromFormula, watchAliases, watchMetricId } from '../metrics/formulaKey.ts';
+import { simpleWindow } from '../metrics/historyDepth.ts';
 import { UNIVERSE_WATCHLIST_ID, watchSourceKey, type MarketData, type WatchScreen, type WatchSource } from './marketData.ts';
 import { rewriteWatchField, watchFieldNames } from './watchFormula.ts';
 import { watchPriceName } from './watchPriceFields.ts';
@@ -77,11 +78,22 @@ function priceColumns(data: MarketData, mode: WatchPriceMode) {
       const name = watchPriceName(token);
       // An alias like RSI must not turn a custom RSI14 into a built-in value.
       if (name !== token && Object.hasOwn(data.customWatchMetrics ?? {}, name)) return;
-      const field = columns.get(name);
+      // The catalog has its own inputs. A profile column next to PRICE does
+      // not require a separate chart history for every row in the table.
+      const id = watchMetricId(token);
+      if (id) {
+        if (id === watchAliases.MARKET_CAP || id === watchAliases.DIVIDEND_YIELD) fields.set('PRICE', 'price');
+        if (id === 'LAB-10103') fields.set('PCT_WTD', 'changePctWtd');
+        continue;
+      }
+      const window = simpleWindow(name);
+      const field = columns.get(name) ?? (window ? 'sma' + window : undefined);
       if (!field) return;
       fields.set(name, field);
     }
   }
+  // A catalog-only table still shows the date of the last available close.
+  if (!fields.size && seen.size) fields.set('PRICE', 'price');
   return fields.size ? fields : undefined;
 }
 
@@ -104,7 +116,7 @@ export function pricePlan(data: MarketData, table: readonly string[], series: re
   let demand: QuoteDemand | undefined;
   if (fields && symbols.length) {
     const ids = [...new Set(fields.values())];
-    if (symbols.length <= MAX_QUOTE_SYMBOLS && symbols.length * ids.length <= MAX_QUOTE_VALUES) {
+    if (ids.length <= MAX_QUOTE_FIELDS && symbols.length <= MAX_QUOTE_SYMBOLS && symbols.length * ids.length <= MAX_QUOTE_VALUES) {
       demand = { symbols, fields: ids, directory: false };
     } else for (const symbol of symbols) history.add(symbol);
   }

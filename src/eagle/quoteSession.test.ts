@@ -164,3 +164,94 @@ test('sparse requests consume their actual cells and reservations fail atomicall
   assert.equal(atLimit?.groups?.length,3);
   assert.equal(atLimit?.directory,false);
 });
+
+test('explicit query and scan stay on the selected interval, with and without a mounted chart',()=>{
+  const bars=[100,101.25].map((close,i)=>({
+    date:'',openTime:Date.parse('2026-12-07T14:30Z')+i*900000,closeTime:Date.parse('2026-12-07T14:45Z')+i*900000-1,
+    open:close,high:close,low:close,close,volume:22,
+  }));
+  const query={universe:['AAPL'],fields:['symbol','price']};
+  const initial=session(data,{symbol:'AAPL',period:'15'});
+  assert.equal(initial.call('query',query)[0].price,null);
+  assert.deepEqual(initial.history,['AAPL']);
+  assert.equal(initial.demand(),undefined);
+  for (const mounted of [true,false]) {
+    const sdk=session(data,{symbol:'AAPL',period:'15',bars:mounted ? bars : [],
+      originalSymbols:mounted ? ['AAPL'] : [], feeds:[{symbol:'AAPL',period:'15',bars}]});
+    assert.equal(sdk.call('get','AAPL','price'),101.25);
+    assert.deepEqual(sdk.call('query',query),[{symbol:'AAPL',price:101.25}]);
+    assert.deepEqual(sdk.call('scan',{...query,filters:{price:{gt:100}}}).rows,[{symbol:'AAPL',price:101.25}]);
+    assert.equal(sdk.demand(),undefined);
+    assert.equal(sdk.call('quotes',['AAPL'],{fields:['price']}).rows[0].price,80);
+    assert.deepEqual(sdk.demand(),{symbols:['AAPL'],fields:['price'],directory:false});
+  }
+});
+
+test('legacy lists can use local fields like beta, while explicit daily quotes keep their field contract',()=>{
+  const sdk=session(data,{symbol:'AAPL'});
+  const args={universe:['AAPL'],fields:['symbol','beta']};
+  assert.deepEqual(sdk.call('query',args),[{symbol:'AAPL',beta:null}]);
+  assert.deepEqual(sdk.history,['AAPL']);
+  assert.equal(sdk.demand(),undefined);
+  assert.throws(()=>sdk.call('quotes',['AAPL'],{fields:args.fields}),/indisponível/);
+  const invalid=session(data,{period:'15'});
+  assert.throws(()=>invalid.call('scan',{...args,limit:501}),/500/);
+  assert.deepEqual(invalid.history,[]);
+});
+
+test('adding a non-batch field does not replace a missing daily quote with a historical price',()=>{
+  const bars=[{date:asOf,openTime:Date.parse(asOf),closeTime:Date.parse(asOf)+86400000-1,
+    open:48,high:49,low:48,close:48.46,volume:10}];
+  const sdk=session(data,{originalSymbols:[],feeds:[{symbol:'IRDM',period:'D',bars},{symbol:'AAPL',period:'D',bars}]});
+  assert.equal(sdk.call('get','IRDM','price'),null);
+  assert.deepEqual(sdk.call('get','IRDM',['price','MARKET_CAP']),{price:null,MARKET_CAP:null});
+  assert.deepEqual(sdk.call('get','AAPL',['close','beta']),{close:80,beta:null});
+  const args={universe:['IRDM','AAPL'],fields:['symbol','close','beta','MARKET_CAP'],filters:{price:{gt:40}}};
+  assert.deepEqual(sdk.call('query',args),[{symbol:'AAPL',close:80,beta:null,MARKET_CAP:null}]);
+  const scan=sdk.call('scan',args);
+  assert.equal(scan.coverage.missing,1);
+  assert.equal(scan.total,1);
+  assert.throws(()=>sdk.call('quotes',args.universe,{fields:args.fields}),/indisponível/);
+  assert.deepEqual(sdk.demand(),{symbols:['AAPL','IRDM'],fields:['price'],directory:false});
+});
+
+test('adding financial fields without snapshots to a full catalog does not request individual charts',()=>{
+  const sdk=session(data);
+  const symbols=HISTORY_SEARCH.map(s=>s.ticker);
+  const query={universe:symbols,fields:['symbol','price','MARKET_CAP','EPS']};
+  const page=sdk.call('scan',query);
+  assert.equal(page.rows.length,2);
+  assert.equal(page.rows[0].MARKET_CAP,null);
+  assert.equal(page.rows[0].EPS,null);
+  assert.deepEqual(sdk.call('get','AAPL',['price','MARKET_CAP','EPS']),{price:80,MARKET_CAP:null,EPS:null});
+  assert.equal(sdk.call('get','MSFT','EPS'),null);
+  assert.deepEqual(sdk.history,[]);
+  assert.equal(sdk.demand()?.symbols.length,symbols.length);
+  assert.deepEqual(sdk.demand()?.fields,['price']);
+  const withFacts=session(data,{snapshots:{AAPL:{asOf,values:{sharesOutstanding:100}}}});
+  withFacts.call('scan',query);
+  assert.deepEqual(withFacts.history,['AAPL']);
+});
+
+test('simple averages use one bounded field for local and batch reads including mixed filters',()=>{
+  const bars=Array.from({length:10},(_,i)=>({
+    date:'',openTime:Date.parse(asOf)+(i-9)*86400000,closeTime:Date.parse(asOf)+(i-8)*86400000-1,
+    open:i+1,high:i+1,low:i+1,close:i+1,volume:22,
+  }));
+  const quotes={rows:[{symbol:'AAPL',asOf,values:{sma9:6,sma1:10,sma750:null}}]};
+  const query={universe:['AAPL'],fields:['symbol','SMA9','MA9','sma9','SMA1','SMA750'],filters:{MA9:{gt:5}},sort:'sma9'};
+  const expected={symbol:'AAPL',SMA9:6,MA9:6,sma9:6,SMA1:10,SMA750:null};
+  for (const base of [{symbol:'AAPL',bars},{}]) {
+    const sdk=session(quotes,base);
+    assert.deepEqual(sdk.call('get','AAPL',query.fields),expected);
+    assert.deepEqual(sdk.call('query',query),[expected]);
+    assert.deepEqual(sdk.call('scan',{...query,fields:['SMA9','EPS']}).rows,[{SMA9:6,EPS:null}]);
+    const {universe,...params}=query;
+    assert.deepEqual(sdk.call('quotes',universe,params).rows,[expected]);
+    assert.deepEqual(sdk.demand()?.fields,['sma1','sma750','sma9']);
+    for (const field of ['SMA0','MA009','sma751','SMA99999']) {
+      assert.throws(()=>sdk.call('get','AAPL',field));
+      assert.throws(()=>sdk.call('quotes',universe,{fields:[field]}));
+    }
+  }
+});

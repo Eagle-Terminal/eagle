@@ -7,7 +7,7 @@ export type AliasDemand = 'profile' | 'capitalization' | 'dividends' | 'both';
 // Keep only scalar values, never thousands of company histories or financial reports.
 export function watchSummary(input: MetricInputs) {
   const supplied: MetricValues = {};
-  for (const id of Object.values(ids)) {
+  for (const id of [...Object.values(ids), 'LAB-10103']) {
     const value = input.supplied?.[id];
     if (value != null) supplied[id] = value;
   }

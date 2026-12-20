@@ -1,7 +1,8 @@
 import { periodKey, type Feed } from '../builder/pineMarket.ts';
 import { atr } from '../chart/calc/atr.ts';
 import { rsi } from '../chart/calc/indicators.ts';
-import { ema, sma } from '../chart/calc/ma.ts';
+import { ema } from '../chart/calc/ma.ts';
+import { simpleWindow } from '../metrics/historyDepth.ts';
 import { watchMetricId } from '../metrics/formulaKey.ts';
 import { completeBars, maxWeeks, weekFriday, type Member } from '../builder/program/universe.ts';
 import { latestStage } from '../stage/stage.ts';
@@ -56,14 +57,24 @@ function averageVolume(source: QuoteSource) {
   return sum / 20;
 }
 
+// Only the latest window is requested. Sum it in the same chronological
+// order on native, supplemental and batched reads without allocating a series.
+export function lastSimpleAverage(bars: readonly Pick<QuoteBar, 'close'>[], period: number) {
+  if (bars.length < period) return null;
+  let sum = 0;
+  for (let i = bars.length - period; i < bars.length; i++) sum += bars[i].close;
+  return Number.isFinite(sum) ? sum / period : null;
+}
+
 function technical(method: 'sma' | 'ema' | 'rsi', period: number) {
   return (source: QuoteSource) => {
     const bars = observations(source);
+    if (method === 'sma') return lastSimpleAverage(bars, period);
     if (bars.length < period) return null;
     // Market columns follow the native chart and Screener. Pine has its
     // own streaming semantics, including how it treats a flat RSI.
-    const closes = (method === 'sma' ? bars.slice(-period) : bars).map(bar => bar.close);
-    const calculate = method === 'sma' ? sma : method === 'ema' ? ema : rsi;
+    const closes = bars.map(bar => bar.close);
+    const calculate = method === 'ema' ? ema : rsi;
     const value = calculate(closes, period).at(-1);
     return value !== undefined && Number.isFinite(value) ? value : null;
   };
@@ -205,6 +216,14 @@ export function marketFieldName(name: string) {
 function fieldResolver(resolveField?: (field: string) => string) {
   return (name: string) => {
     if (typeof name !== 'string' || name.length > 256 || !name.trim()) throw Error('Use um nome de campo de até 256 caracteres.');
+    // The period is bounded by the daily history window. Only create a
+    // descriptor for a requested period, never hundreds of Registry fields.
+    const period = simpleWindow(name);
+    if (period) {
+      const id = 'sma' + period;
+      return byId.get(id) ?? { id, name: 'SMA ' + period, type: 'number' as const,
+        category: 'Indicadores', description: 'Média simples dos últimos ' + period + ' fechamentos.' };
+    }
     const id = marketFieldName(name);
     const field = byId.get(resolveField ? resolveField(id) : id);
     if (!field) throw Error('Campo desconhecido ou indisponível no Eagle: ' + name + '.');
@@ -219,6 +238,9 @@ export function createMarket(data: MarketData, resolveField?: (field: string) =>
   function add(source: Source) {
     // Keep an explicitly listed symbol even when prices are missing. Its values stay null.
     if (!source.symbol.trim()) return;
+    // Only the market projection needs a confirmed head. Keep the original
+    // bars for history/security and prevent a stale benchmark feeding peers.
+    if (source.incomplete) source = 'weeks' in source ? { ...source, weeks: [] } : { ...source, bars: [] };
     const index = bySymbol.get(source.symbol);
     if (index !== undefined) {
       // No universo semanal prevalece a última definição. Nos feeds prevalece o gráfico.
@@ -310,8 +332,11 @@ export function createMarket(data: MarketData, resolveField?: (field: string) =>
       const sector = snapshotAt(i)?.values.sector;
       return typeof sector === 'string' ? sector : basic.sector(sources[i], metricsAt(i));
     };
-    const read = readers.get(id)!;
-    return i => read(sources[i], metricsAt(i));
+    const read = readers.get(id);
+    if (read) return i => read(sources[i], metricsAt(i));
+    const period = simpleWindow(id);
+    if (period) return i => lastSimpleAverage(observations(sources[i]), period);
+    throw Error('Campo sem leitor no Eagle: ' + id + '.');
   }
 
   // Cada campo consultado compartilha seus valores escalares entre get, filtros,

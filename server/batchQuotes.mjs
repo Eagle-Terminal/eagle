@@ -103,23 +103,27 @@ export function createBatchQuotes({ now, marketOf, sessionOf, revisionOf, stored
     }
     running++;
     try {
-      const { bySymbol, changed, exhausted, failures } = await load(market, requested, date, depth, at, batch.cancel.signal);
-      for (const job of jobs) {
+      const { bySymbol, changed, exhausted, renewals, failures } = await load(market, requested, date, depth, at, batch.cancel.signal);
+      await Promise.all(jobs.map(async job => {
         const { state } = job, { symbol } = state;
-        if (failures.has(symbol)) { finish(job, undefined, failures.get(symbol)); continue; }
+        if (failures.has(symbol)) return finish(job, undefined, failures.get(symbol));
         const bars = bySymbol.get(symbol);
         if (job.users && versions.get(symbol) === state && state.revision === revisionOf(symbol)) {
           if (bars?.at(-1)?.time !== Date.parse(date) / 1000) {
             unavailable(symbol, date);
-            finish(job);
-            continue;
+            return finish(job);
           }
           const window = bars.slice(-MAX_BATCH_BARS);
           try {
-            persist(symbol, date, state.revision, window, exhausted.has(symbol) && window.length === bars.length);
+            const delta = renewals.get(symbol);
+            const confirmation = persist(symbol, date, state.revision, delta ?? window,
+              !delta && exhausted.has(symbol) && window.length === bars.length, batch.cancel.signal);
+            if (confirmation) await confirmation;
+            // A revision publishes neither old projections nor the old input
+            // window. The waiter re-reads the new revision from SQLite.
+            if (versions.get(symbol) !== state || state.revision !== revisionOf(symbol)) return finish(job);
           } catch (error) {
-            finish(job, undefined, error);
-            continue;
+            return finish(job, undefined, error);
           }
           observe(state, bars);
           if (changed?.includes(symbol)) {
@@ -130,7 +134,7 @@ export function createBatchQuotes({ now, marketOf, sessionOf, revisionOf, stored
           windows.put(symbol, state, window, exhausted.has(symbol) ? depth : 0);
         }
         finish(job, bars);
-      }
+      }));
     } catch (error) {
       for (const job of jobs) finish(job, undefined, error);
     } finally { batch.done = true; running--; }

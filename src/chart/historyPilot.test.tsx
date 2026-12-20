@@ -2,7 +2,7 @@ import { byLabel, cleanup, click, render } from '../../test/render.mjs';
 import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';
 import { act, useState } from 'react';
-import { configureHistoryCache, coversStudyWindow, historyCacheStats, historyIntervalsFor, historySearch, historySymbolFor, mergeSegment, planHistory, useChartHistory, useChartRange, useHistorySeries } from './historyPilot.ts';
+import { configureHistoryCache, coversStudyWindow, historyCacheStats, historyIntervalsFor, historySearch, historySymbolFor, mergeSegment, planHistory, useChartHistory, useChartRange, useHistorySeries, useStoredRanges } from './historyPilot.ts';
 import { HISTORY_PILOT_SYMBOLS, HISTORY_SYMBOLS } from './historyUniverse.ts';
 import type { HistoryNeed } from './chartView.ts';
 import type { HistoryInterval, HistorySymbol } from './historyPilot.ts';
@@ -72,6 +72,52 @@ describe('chart history', () => {
     await settle();
     assert.equal(byLabel('renew').textContent, '1/0');
     assert.deepEqual(requests, ['AAPL', 'MSFT', 'AAPL']);
+  });
+
+  it('shares an incomplete status with the Builder, including a stale cache or a zero TTL, until Retry', async () => {
+    let count = 0;
+    mock.method(globalThis, 'fetch', async () => {
+      count++;
+      return Response.json({ bars: [bar], complete: true, reachedStart: true }, { headers: {
+        'X-Eagle-History-TTL': count === 1 ? '0' : '60000',
+        'X-Eagle-History-Cache': count === 2 ? 'stale' : 'hit',
+      } });
+    });
+    let ranges!: ReturnType<typeof useStoredRanges>, chart!: ReturnType<typeof useChartRange>,
+      head!: ReturnType<typeof useChartHistory>;
+    const demand = [{ symbol: 'AAPL', interval: '1D' as const, bars: 1 }];
+    function Probe() {
+      head = useChartHistory('AAPL', '1D');
+      chart = useChartRange('AAPL', '1D', { end: null, bars: 1 });
+      ranges = useStoredRanges(demand);
+      return null;
+    }
+    await render(<Probe/>);
+    for (let n = 1; n <= 3; n++) {
+      await settle();
+      assert.equal(count, n);
+      assert.equal(chart.incomplete, n < 3);
+      assert.equal(head.incomplete, n < 3);
+      assert.equal(ranges.incomplete.has(0), n < 3);
+      assert.equal(ranges.segments?.[0]?.bars.length, 1);
+      assert.equal(chart.bars?.length, 1);
+      if (n < 3) await act(async () => chart.retry());
+    }
+  });
+
+  it('does not renew the lifetime of a head that expired before its body was decoded', async () => {
+    mock.timers.enable({ apis: ['Date'], now: Date.UTC(2032, 0, 1) });
+    mock.method(globalThis, 'fetch', async () => {
+      const result = Response.json({ bars: [bar] }, { headers: { 'X-Eagle-History-TTL': '100' } });
+      const decode = result.json.bind(result);
+      result.json = () => { mock.timers.tick(101); return decode(); };
+      return result;
+    });
+    let head!: ReturnType<typeof useChartHistory>;
+    function Probe() { head = useChartHistory('AAPL', '1D'); return null; }
+    await render(<Probe/>);
+    assert.equal(head.bars?.length, 1);
+    assert.equal(head.incomplete, true);
   });
 
   it('recovers every chart showing the series with one request when one of them retries', async () => {

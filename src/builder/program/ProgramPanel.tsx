@@ -283,7 +283,7 @@ function sameLink(a:LinkData|undefined,b:LinkData) {
 const noRequests:HistoryDemand[]=[];
 type Display={tree:View; revision:number; requests:HistoryDemand[]; quotes?:QuoteDemand; notice?:string; logs?:string[]};
 
-export function ProgramPanel({code,symbol,period,bars,accent,report,universe,feeds,source,snapshots,liveThrough,link,apply,controls,native=false,filters,children}:Omit<Data,keyof PanelSize> & {
+export function ProgramPanel({code,symbol,period,bars,incomplete,accent,report,universe,feeds,source,snapshots,liveThrough,link,apply,controls,native=false,filters,children}:Omit<Data,keyof PanelSize> & {
   children?:React.ReactNode;
   native?:boolean;
   filters?:React.ReactNode;
@@ -296,8 +296,8 @@ export function ProgramPanel({code,symbol,period,bars,accent,report,universe,fee
   const [root,setRoot]=useState<ShadowRoot>();
   const [display,setDisplay]=useState<Display>();
   const [reply,setReply]=useState<Display>();
-  const prices=useMemo<Prices>(()=>({symbol,period,bars,universe,feeds,source,snapshots,liveThrough}),
-    [symbol,period,bars,universe,feeds,source,snapshots,liveThrough]);
+  const prices=useMemo<Prices>(()=>({symbol,period,bars,incomplete,universe,feeds,source,snapshots,liveThrough}),
+    [symbol,period,bars,incomplete,universe,feeds,source,snapshots,liveThrough]);
   // Only the local market can publish newer snapshots for the same chart.
   // A replaced CSV still starts a new worker session, even with equal labels.
   const fixedPrices=source==='local' ? undefined : prices;

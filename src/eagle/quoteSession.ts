@@ -3,8 +3,11 @@ import { exchangeInstant } from '../chart/barAggregation.ts';
 import { CRYPTO_PAIRS, historySymbolFor } from '../chart/historyUniverse.ts';
 import { sessionLimits } from '../chart/intraday.ts';
 import { batchTable, planBatchMetrics, resolveBatchField, type BatchRow } from './batchMetrics.ts';
+import type { createHistory } from './history.ts';
+import { snapshotFields } from './extensions.ts';
 import type { LinkData } from './connection.ts';
-import type { createMarket, Query } from './market.ts';
+import { marketFieldName, marketRowScanner, type createMarket, type Query } from './market.ts';
+import { resolveField } from './registry.ts';
 import { MAX_QUOTE_SYMBOLS, profileFields, type QuoteChannel } from './quoteSpec.ts';
 import type { SDKData } from './sdk.ts';
 import { needsUniverseDirectory, resolveUniverse, type UniverseSelection } from './universes.ts';
@@ -39,7 +42,8 @@ function quotesAt(data:SDKData, channel?:QuoteChannel) {
   return {rows,dates};
 }
 
-export function createQuoteSession(data:SDKData, market:ReturnType<typeof createMarket>, channel?:QuoteChannel) {
+export function createQuoteSession(data:SDKData, market:ReturnType<typeof createMarket>, channel?:QuoteChannel,
+  demandGet?:ReturnType<typeof createHistory>['demandGet']) {
   let link=data.link;
   let {rows,dates}=quotesAt(data,channel);
   const loaded=market.universe();
@@ -75,10 +79,20 @@ export function createQuoteSession(data:SDKData, market:ReturnType<typeof create
   // Reuse a single projection and its sort across consecutive pages. Never
   // retain a growing set of results or share an author's filters with a peer.
   let last:ReturnType<typeof prepare>|undefined;
-  function prepare(key:string, selection:UniverseSelection, query:Options) {
+  function prepare(key:string, selection:UniverseSelection, query:Options, legacyList:boolean) {
     const info=universeInfo(selection);
     const plan=planBatchMetrics([...query.fields,...Object.keys(query.filters??{}),...(query.sort ? [query.sort] : [])]);
-    if (plan.unsupported.length) throw Error('Campos indisponíveis em lote: '+plan.unsupported.join(', '));
+    if (!legacyList && plan.unsupported.length) throw Error('Campos indisponíveis em lote: '+plan.unsupported.join(', '));
+    // Legacy lists may also ask for fields that have no daily batch reader.
+    // Apply filters and sorting to one projection, preserving the quote source
+    // of each supported field even in a mixed query.
+    const extra=plan.unsupported.map(name=>resolveField(marketFieldName(name)));
+    const factsOnly=extra.every(id=>snapshotFields.has(id));
+    function requestHistory() {
+      if (!extra.length || (factsOnly && !data.snapshots)) return;
+      for (const symbol of info.symbols) if (!local.has(symbol) && (!factsOnly || data.snapshots?.[symbol])) demandGet?.(symbol,extra);
+    }
+    requestHistory();
     const fields=plan.fields.filter(f=>f!=='symbol' && !profileFields.has(f));
     const profiles=plan.fields.filter(f=>profileFields.has(f));
     const demand={symbols:fields.length ? info.symbols : [], fields,
@@ -91,6 +105,7 @@ export function createQuoteSession(data:SDKData, market:ReturnType<typeof create
       if (fields.length && (!values || fields.some(f=>!Object.hasOwn(values,f)))) continue;
       const row:BatchRow={symbol,...values};
       for (const f of profiles) row[f]=profile(symbol,f);
+      for (const f of extra) row[f]=market.get(symbol,f);
       projected.push(row);
       if (fields.length) sessions.add(dates.get(symbol)!);
     }
@@ -99,7 +114,8 @@ export function createQuoteSession(data:SDKData, market:ReturnType<typeof create
       status:missing ? (projected.length ? 'partial' : 'unavailable') : info.status,
       reason:info.reason ?? (missing ? 'Daily quotes unavailable.' : undefined),
       classified:info.covered, catalog:info.total, sessions:[...sessions].sort()};
-    return {key,demand,coverage,reason:info.reason,page:batchTable(projected)};
+    const page=extra.length ? marketRowScanner(projected,resolveField) : batchTable(projected);
+    return {key,demand,requestHistory,coverage,reason:info.reason,page};
   }
   function page(query:UniverseQuery, daily:boolean) {
     if (query?.universe===undefined) return market.scan(query as Query);
@@ -110,10 +126,23 @@ export function createQuoteSession(data:SDKData, market:ReturnType<typeof create
       if (Array.isArray(universe) && universe.length<=500) return market.scan(query as Query);
       return market.scanList(params,universeInfo(universe).symbols);
     }
-    emptyTable(params); // Validate fields, predicates and pagination before scheduling any request.
-    const key=JSON.stringify([universe,params.fields,Object.keys(params.filters??{}),params.sort]);
-    if (last?.key!==key) last=prepare(key,universe,params);
+    // An explicit list in a legacy query follows the panel interval. Hydrate
+    // missing tickers through the same bounded history path as get(). Never
+    // switch to daily quotes because a script did not read the bars prop.
+    const legacyList=!daily && Array.isArray(universe);
+    if (legacyList) {
+      market.scanList(params,[]); // Validate before scheduling any request.
+      if (periodKey(data.period)!=='D') {
+        const names=[...params.fields,...Object.keys(params.filters??{}),...(params.sort ? [params.sort] : [])];
+        const {symbols}=universeInfo(universe);
+        for (const symbol of symbols) if (!local.has(symbol)) demandGet?.(symbol,names);
+        return market.scanList(params,symbols);
+      }
+    } else emptyTable(params);
+    const key=JSON.stringify([legacyList,universe,params.fields,Object.keys(params.filters??{}),params.sort]);
+    if (last?.key!==key) last=prepare(key,universe,params,legacyList);
     else {
+      last.requestHistory();
       channel.request(last.demand);
       if (last.reason && (!last.demand.directory || directory)) channel.notice?.(last.reason);
     }
@@ -133,11 +162,16 @@ export function createQuoteSession(data:SDKData, market:ReturnType<typeof create
     const keys=typeof names==='string' ? [names] : names;
     if (!Array.isArray(keys) || !keys.length || keys.length>64) return;
     const plan=planBatchMetrics(keys);
-    if (plan.unsupported.length) return;
+    // A profile/benchmark column cannot redirect a current quote to an
+    // older history window. Only those extra fields use the local market.
+    if (!plan.fields.length) return;
+    const extra=plan.unsupported.length ? market.get(symbol,plan.unsupported) : undefined;
+    if (extra) demandGet?.(symbol,plan.unsupported);
     const fields=plan.fields.filter(f=>f!=='symbol' && !profileFields.has(f));
     channel.request({symbols:fields.length ? [symbol] : [],fields,directory:plan.profile});
     const result:BatchRow={};
     for (const name of keys) {
+      if (extra && Object.hasOwn(extra,name)) { result[name]=extra[name]; continue; }
       const f=resolveBatchField(name);
       result[name]=f==='symbol' ? symbol : profileFields.has(f) ? profile(symbol,f) : rows.get(symbol)?.[f]??null;
     }

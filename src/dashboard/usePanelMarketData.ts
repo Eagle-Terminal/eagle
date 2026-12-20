@@ -39,7 +39,7 @@ export function useWatchPrices(saved: MarketData, table: readonly string[], seri
   }, [hasSeries, refresh, plan.demand, quotes.retry]);
 
   const priced = useMemo(() => applyWatchQuotes(saved, plan.fields, quotes.data), [saved, plan.fields, quotes.data]);
-  const unavailable = useMemo(() => new Set(incomplete), [incomplete]);
+  const unavailable = useMemo(() => new Set([...failures, ...incomplete]), [failures, incomplete]);
   const market = useMemo(() => plan.tickers.length ? applyPanelPrices(priced, plan.tickers, bars, unavailable) : priced,
     [priced, plan.tickers, bars, unavailable]);
   const watchMarket = useMemo(() => {
@@ -52,12 +52,12 @@ export function useWatchPrices(saved: MarketData, table: readonly string[], seri
   const history = useMemo(() => {
     const quoteDates: Record<string, string> = {};
     for (const row of quotes.data?.rows ?? []) quoteDates[historySymbolFor(row.symbol)!] = row.asOf;
-    const failed = new Set([...failures, ...incomplete]);
+    const failed = new Set(unavailable);
     for (const ticker of quotes.missing) failed.add(historySymbolFor(ticker) ?? ticker);
     for (const symbol of plan.canonical) if (bars[symbol]?.length === 0) failed.add(symbol);
     const loading = quotes.loading || plan.canonical.some(symbol => !bars[symbol] && !failed.has(symbol));
     return { bars, quoteDates, loading, incompleteSymbols: incomplete, error: failed.size > 0, failedSymbols: [...failed], retry };
-  }, [bars, plan.canonical, quotes.data, quotes.loading, quotes.missing, failures, incomplete, retry]);
+  }, [bars, plan.canonical, quotes.data, quotes.loading, quotes.missing, unavailable, incomplete, retry]);
   return useMemo(() => ({ market, watchMarket, history }), [market, watchMarket, history]);
 }
 

@@ -35,7 +35,7 @@ export const methods = {
   quotes: {
     name:'Cotações diárias em lote', type:'{total, rows, offset, coverage?}',
     signature:'eagle.quotes(universe, {fields?, filters?, sort?, order?, limit?, offset?}?)',
-    description:'No painel local, consulta a última sessão diária encerrada. Campos padrão symbol, price, changePct e volume. Até 5.000 símbolos, 32 colunas de mercado e 120.000 valores. Campos de preço, médias, RSI, volume e classificação. coverage detalha sessões, ativos recebidos e ausentes antes dos filtros. Sem dados, a linha não entra no ranking.',
+    description:'No painel local, consulta a última sessão diária encerrada. Campos padrão symbol, price, changePct e volume. Até 5.000 símbolos, 32 colunas de mercado e 120.000 valores. Campos de preço, médias, RSI, volume e classificação. Use SMA9 ou MA9 para uma média simples de 9 fechamentos. Períodos de 1 a 750. coverage detalha sessões, ativos recebidos e ausentes antes dos filtros. Sem dados, a linha não entra no ranking.',
     example:'eagle.quotes(["AAPL","MSFT"], {fields:["symbol","price","sma50","rsi14"]})',
   },
   universeInfo: {
@@ -53,7 +53,7 @@ export const methods = {
   scan: {
     name:'Varrer e paginar o mercado', type:'{total, rows, offset}',
     signature:'eagle.scan({fields, universe?, filters?, sort?, order?, limit?, offset?})',
-    description:'Filtra e ordena até 5.000 ativos antes de paginar. total conta os resultados antes do corte, rows contém os campos solicitados e offset é o número de linhas puladas (0 a 5.000). Use de 1 a 64 campos, limit de 1 a 500 (padrão 100). Mesmos filtros de query. Omita universe para percorrer as séries carregadas. Para cotações diárias em lote, informe universe como em eagle.universeInfo.',
+    description:'Filtra e ordena até 5.000 ativos antes de paginar. total conta os resultados antes do corte, rows contém os campos solicitados e offset é o número de linhas puladas (0 a 5.000). Use de 1 a 64 campos, limit de 1 a 500 (padrão 100). Mesmos filtros de query. Omita universe para percorrer as séries carregadas. Uma lista de símbolos segue o intervalo do painel, com os limites de history quando exige séries. Universos nomeados usam cotações diárias no painel local. Para pedir o fechamento diário de uma lista, use eagle.quotes.',
     example:'eagle.scan({universe:"SP500",fields:["symbol","changePct","volume"], sort:"changePct", order:"desc", limit:25, offset:0})',
   },
   universe: {

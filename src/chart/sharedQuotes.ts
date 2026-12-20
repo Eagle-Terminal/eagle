@@ -5,7 +5,12 @@ import { acceptsQuoteBatch, MAX_QUOTE_FIELDS, MAX_QUOTE_SYMBOLS, MAX_QUOTE_VALUE
   type QuoteData, type QuoteDemand, type QuoteRow } from '../eagle/quoteSpec.ts';
 import { universeTicker, type UniverseDirectory } from '../eagle/universes.ts';
 
-export type Snapshot = { data: QuoteData; missing: string[]; expiresAt: number };
+export type Snapshot = {
+  data: QuoteData; missing: string[]; expiresAt: number;
+  // Parallel to rows, kept on the client only. One short-lived member must
+  // not flush valid peers during a refresh.
+  validUntil: number[]; directoryUntil?: number;
+};
 type Options = { retry?: boolean; signal?: AbortSignal };
 type Entry = { row?: QuoteRow; directory?: UniverseDirectory; expiresAt: number; absent?: boolean };
 type Page = Map<string, Entry>;
@@ -14,6 +19,9 @@ const recoveryMs = 30_000;
 const cache = new Map<string, Entry>();
 const failures = new Map<string, { fields?: string[]; revision: number; expiresAt: number }>();
 const recoveries = new Set<(key: string) => void>();
+
+// Demands keep the author's spelling, cache revisions use the service key.
+export const quoteSymbol = (ticker: string) => historySymbolFor(ticker.trim().toUpperCase());
 
 export function onQuoteRecovery(listener: (key: string) => void) {
   recoveries.add(listener);
@@ -114,15 +122,17 @@ async function fetchPage(keys: Set<string>, fields: string[], signal: AbortSigna
     new URLSearchParams({ symbols: [...keys].join(','), interval: '1D', fields: fields.join(',') });
   const response = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(90_000)]) });
   if (!response.ok) throw Error('Market data unavailable.');
-  const value: unknown = await response.json();
-  const ttl = Number(response.headers.get('X-Eagle-History-TTL'));
   const now = Date.now();
+  const ttl = Number(response.headers.get('X-Eagle-History-TTL') ?? NaN);
+  const value: unknown = await response.json();
+  // Zero is an explicit session boundary, not a missing header. Count
+  // decoding time against the validity returned with the response.
+  const validTtl = Number.isSafeInteger(ttl) && ttl >= 0;
   if (directory) {
-    const life = Number.isSafeInteger(ttl) && ttl > 0 ? Math.min(ttl, 300_000) : 300_000;
+    const life = validTtl ? Math.min(ttl, 300_000) : 300_000;
     return new Map([[directoryKey, { directory: parseDirectory(value), expiresAt: now + life }]]);
   }
   if (!record(value) || !Array.isArray(value.rows) || value.rows.length > QUOTE_BATCH_SIZE) throw Error('Invalid quote page.');
-  const validTtl = Number.isSafeInteger(ttl) && ttl > 0;
   const expiresAt = now + (validTtl ? Math.min(ttl, 2 ** 31 - 100) : recoveryMs);
   const retry = Number(response.headers.get('X-Eagle-History-Retry'));
   // The missing symbol may trade on another calendar than the valid rows.
@@ -238,7 +248,7 @@ async function send() {
   for (const job of flight.jobs) {
     if (job.users.size) {
       job.entry = page.get(job.key) ?? { expiresAt: Date.now() + recoveryMs };
-      remember(job.key, job.entry, fields, revisions.get(job.key)!);
+      if (job.entry.expiresAt > Date.now()) remember(job.key, job.entry, fields, revisions.get(job.key)!);
     }
     job.users.clear();
     finish(job);
@@ -301,7 +311,11 @@ function combine(previous: Entry | undefined, next: Entry) {
   return { expiresAt, row: { ...b, values: { ...a.values, ...b.values } } };
 }
 
-export async function loadPanelQuotes(demand: QuoteDemand, { retry, signal }: Options = {}): Promise<Snapshot> {
+export function loadPanelQuotes(demand: QuoteDemand, options: Options = {}): Promise<Snapshot> {
+  return loadProjection(demand, options, true);
+}
+
+async function loadProjection(demand: QuoteDemand, { retry, signal }: Options, renew: boolean): Promise<Snapshot> {
   signal?.throwIfAborted();
   const { symbols, plan, directory } = normalized(demand);
   const targets = new Map<string, string>();
@@ -310,7 +324,7 @@ export async function loadPanelQuotes(demand: QuoteDemand, { retry, signal }: Op
   const bySymbol = new Map<string, string[]>();
   if (directory) bySymbol.set(directoryKey, []);
   for (const [ticker, fields] of plan) {
-    const symbol = historySymbolFor(ticker.trim().toUpperCase());
+    const symbol = quoteSymbol(ticker);
     if (!symbol) continue;
     targets.set(ticker, symbol);
     const prior = bySymbol.get(symbol);
@@ -355,13 +369,22 @@ export async function loadPanelQuotes(demand: QuoteDemand, { retry, signal }: Op
     signal?.removeEventListener('abort', release);
     release();
   }
-  const data: QuoteData = { rows: [] }, missing: string[] = [];
-  let expiresAt = Infinity;
+  // A slow page can cross a session boundary after another page was
+  // cached. Replan once, reusing fresh rows and respecting missing-symbol
+  // cooldowns. A second expired result stays partial until recovery.
+  const now = Date.now();
+  if (renew) for (const entry of entries.values()) {
+    if ((entry.row || entry.directory) && entry.expiresAt <= now) return loadProjection(demand, { signal }, false);
+  }
+  const data: QuoteData = { rows: [] }, missing: string[] = [], validUntil: number[] = [];
+  let expiresAt = Infinity, directoryUntil: number | undefined;
   if (directory) {
     const entry = entries.get(directoryKey)!;
-    if (entry.directory) data.directory = entry.directory;
-    else missing.push('Directory');
-    expiresAt = entry.expiresAt;
+    if (entry.directory && entry.expiresAt > now) {
+      data.directory = entry.directory;
+      directoryUntil = entry.expiresAt;
+    } else missing.push('Directory');
+    expiresAt = entry.expiresAt > now ? entry.expiresAt : now + recoveryMs;
   }
   for (const ticker of symbols) {
     const fields = plan.get(ticker);
@@ -370,9 +393,9 @@ export async function loadPanelQuotes(demand: QuoteDemand, { retry, signal }: Op
     if (!symbol) { missing.push(ticker); continue; }
     const entry = entries.get(symbol)!;
     const row = entry.row;
-    expiresAt = Math.min(expiresAt, entry.expiresAt);
-    if (!row || (row.revision ?? 0) < dailyRevision(symbol) || (cache.get(symbol)?.row?.asOf ?? '') > row.asOf) {
-      if (row) expiresAt = Math.min(expiresAt, Date.now() + recoveryMs);
+    expiresAt = Math.min(expiresAt, entry.expiresAt > now ? entry.expiresAt : now + recoveryMs);
+    if (!row || entry.expiresAt <= now || (row.revision ?? 0) < dailyRevision(symbol) || (cache.get(symbol)?.row?.asOf ?? '') > row.asOf) {
+      if (row) expiresAt = Math.min(expiresAt, now + recoveryMs);
       missing.push(ticker);
       continue;
     }
@@ -380,6 +403,7 @@ export async function loadPanelQuotes(demand: QuoteDemand, { retry, signal }: Op
     const values = fields.length === Object.keys(row.values).length ? row.values
       : Object.fromEntries(fields.map(field => [field, row.values[field]]));
     data.rows.push({ ...row, symbol: ticker, values });
+    validUntil.push(entry.expiresAt);
   }
-  return { data, missing, expiresAt };
+  return { data, missing, expiresAt, validUntil, directoryUntil };
 }

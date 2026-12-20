@@ -1,4 +1,7 @@
 import { planBatchMetrics } from './batchMetrics.ts';
+import { snapshotFields } from './extensions.ts';
+import { marketFieldName } from './market.ts';
+import { resolveField } from './registry.ts';
 import { INTRADAY_TIMEFRAMES, intradayMinutes } from '../chart/intraday.ts';
 import { minutes, periodKey, resolveFrame, validTimes, type Frame, type Market } from '../builder/pineMarket.ts';
 import type { Bar } from '../builder/series.ts';
@@ -76,7 +79,7 @@ function withPast(base:readonly Bar[],extra:readonly Bar[]) {
 export function demandMarketData(data:SDKData):SDKData {
   if (!data.feeds?.length) return data;
   const cutoff=Math.min(data.bars.at(-1)?.closeTime??Infinity,(data.liveThrough??Infinity)-1);
-  let bars=data.bars,changed=false;
+  let bars=data.bars,incomplete=data.incomplete,changed=false;
   const feeds=new Map<string,Market['feeds'][number]>();
   for (const feed of data.feeds) {
     if (feed.bars.length>50000) throw Error('Limite de 50.000 barras por série.');
@@ -90,6 +93,7 @@ export function demandMarketData(data:SDKData):SDKData {
       changed=true;
     }
     if (same) {
+      if (!bars.length && rows.length) incomplete=feed.incomplete;
       bars=withPast(bars,rows);
       continue;
     }
@@ -97,11 +101,13 @@ export function demandMarketData(data:SDKData):SDKData {
     const current=feeds.get(key);
     if (current) {
       rows=withPast(current.bars,rows);
+      feeds.set(key,{...(current.bars.length ? current : feed),bars:rows});
       changed=true;
+      continue;
     }
     feeds.set(key,rows===feed.bars ? feed : {...feed,bars:rows});
   }
-  return changed || bars!==data.bars ? {...data,bars,feeds:[...feeds.values()]} : data;
+  return changed || bars!==data.bars ? {...data,bars,incomplete,feeds:[...feeds.values()]} : data;
 }
 
 export function createHistory(data:SDKData, market:Market, request?:(demand:HistoryDemand)=>void) {
@@ -282,7 +288,9 @@ export function createHistory(data:SDKData, market:Market, request?:(demand:Hist
     demandGet(symbol:string,fields:string|readonly string[]) {
       if (data.universe) return;
       const plan=planBatchMetrics(typeof fields==='string' ? [fields] : fields);
-      const limit=plan.unsupported.length ? Math.max(plan.bars,300) : plan.bars;
+      const fallback=plan.unsupported.length && (data.snapshots?.[symbol] ||
+        plan.unsupported.some(name=>!snapshotFields.has(resolveField(marketFieldName(name)))));
+      const limit=fallback ? Math.max(plan.bars,300) : plan.bars;
       if (limit) demand(symbol,data.period,limit);
     },
     resetFrames:()=>used.clear(),

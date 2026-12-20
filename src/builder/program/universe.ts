@@ -4,7 +4,7 @@ import type { WeeklyClose } from '../../stage/stage.ts';
 import type { Bar } from '../series.ts';
 
 type Week=WeeklyClose & Partial<Bar>;
-export type Member = {symbol:string; sector:string|null; weeks:Week[]};
+export type Member = {symbol:string; sector:string|null; weeks:Week[]; incomplete?:boolean};
 export const maxWeeks=260;
 // O dia 1 da época Unix foi sexta-feira, 02/01/1970.
 export const weekFriday=(utcDay:number)=>1+7*Math.ceil((utcDay-1)/7);
@@ -50,12 +50,12 @@ export function weeklyUniverse(feeds:readonly Feed[],liveThrough?:number):Member
     const key=periodKey(feed.period);
     if (key==='W' || (key==='D' && !sources.has(feed.symbol))) sources.set(feed.symbol,feed);
   }
-  return [...sources.values()].map(({symbol,bars:raw,period})=>{
+  return [...sources.values()].map(({symbol,bars:raw,period,incomplete})=>{
     const bars=liveThrough===undefined ? raw : raw.filter(bar=>bar.closeTime!<liveThrough);
     const weeks=periodKey(period)==='D' ? completeWeeks(bars) : bars.slice(-maxWeeks).map(b=>{
       const date=new Date(b.closeTime!).toISOString().slice(0,10);
       return {...b,week:date,date};
     });
-    return {symbol,sector:null,weeks};
+    return {symbol,sector:null,weeks,...(incomplete && {incomplete:true})};
   }).filter(member=>member.symbol && member.weeks.length);
 }

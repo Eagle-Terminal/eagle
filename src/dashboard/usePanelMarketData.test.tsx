@@ -5,6 +5,7 @@ import { afterEach, test, type TestContext } from 'node:test';
 import { act, useState } from 'react';
 import { usePanelQuotes } from '../builder/usePanelQuotes.ts';
 import { configureHistoryCache } from '../chart/historyPilot.ts';
+import { observeDailyRevision } from '../chart/dailyRevision.ts';
 import { projectBatchMetrics } from '../eagle/batchMetrics.ts';
 import type { DashboardPanel } from '../workspace.ts';
 import { DEFAULT_MARKET, watchFormulaValue, watchSelection, type MarketData } from './marketData.ts';
@@ -136,7 +137,7 @@ test('a preview resolves nested active filters without loading table columns or 
 
 test('incompatible studies and imported histories keep their original bars, historical lists request nothing', async t => {
   const calls = fixture(t);
-  const saved = list(['NFLX'], 'SMA9');
+  const saved = list(['NFLX'], 'EMA99');
   const past = { ...saved, watchDate: '2000-01-01' };
   let result!: ReturnType<typeof usePanelMarketData>;
   function Probe() {
@@ -148,7 +149,7 @@ test('incompatible studies and imported histories keep their original bars, hist
   await render(<Probe/>);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].get('symbol'), 'NFLX');
-  assert.equal(typeof watchFormulaValue(result.watchMarket, 'NFLX', 'SMA9'), 'number');
+  assert.equal(typeof watchFormulaValue(result.watchMarket, 'NFLX', 'EMA99'), 'number');
   const imported = list(['AAPL', 'MSFT']);
   imported.priceHistory = { MSFT: { '2025-01-01': 80 } };
   assert.deepEqual(pricePlan(imported, imported.lists[0].symbols, [], 'dashboard').canonical, ['MSFT']);
@@ -193,4 +194,69 @@ test('native price aliases preserve formula values across the series and scalar 
     assert.ok(typeof actual === 'number' && typeof expected === 'number' && Math.abs(actual - expected) < 1e-9,
       name + ': ' + actual + ' vs ' + expected);
   }
+});
+
+test('keeps expired bars for charts, excludes old prices from a screen through a 502, and retries just that symbol', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.UTC(2032, 0, 1) });
+  const calls: string[] = [];
+  const waiting = Promise.withResolvers<Response>();
+  t.mock.method(globalThis, 'fetch', async (input: string) => {
+    const symbol = new URL(input, 'https://local.test').searchParams.get('symbol')!;
+    calls.push(symbol);
+    if (symbol === 'AAPL' && calls.length === 3) return waiting.promise;
+    const ttl = symbol === 'AAPL' && calls.length < 3 ? 1000 : 60_000;
+    return Response.json({ bars, complete: true, reachedStart: true },
+      { headers: { 'X-Eagle-History-TTL': String(ttl) } });
+  });
+  const saved = list(['AAPL', 'MSFT'], 'EMA99');
+  saved.lists[0].screen = { condition: 'PRICE > 100' };
+  let result!: ReturnType<typeof usePanelMarketData>;
+  const prices = () => watchSelection(result.watchMarket, { kind: 'list', id: 'desk' });
+  function Probe() { result = usePanelMarketData(saved, panels, today); return null; }
+  await render(<Probe/>);
+  assert.deepEqual(prices().symbols, ['AAPL', 'MSFT']);
+  await act(async () => t.mock.timers.tick(1001));
+  assert.deepEqual(prices(), { symbols: ['MSFT'], excluded: 0, unresolved: 1 });
+  assert.equal(result.history.bars.AAPL?.length, 750);
+  await act(async () => waiting.resolve(new Response(null, { status: 502 })));
+  assert.equal(result.history.error, true);
+  assert.deepEqual(result.history.failedSymbols, ['AAPL']);
+  assert.deepEqual(result.history.incompleteSymbols, ['AAPL']);
+  assert.equal(watchFormulaValue(result.watchMarket, 'AAPL', 'PRICE'), undefined);
+  assert.equal(result.market.priceBars?.AAPL.daily?.length, 750);
+  assert.deepEqual(prices(), { symbols: ['MSFT'], excluded: 0, unresolved: 1 });
+  await act(async () => result.history.retry());
+  assert.deepEqual(prices().symbols, ['AAPL', 'MSFT']);
+  assert.equal(result.history.error, false);
+  assert.deepEqual(calls, ['AAPL', 'MSFT', 'AAPL', 'AAPL']);
+});
+
+test('excludes a revised price immediately, keeps valid peers and recomputes the filter after renewal', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2032, 0, 2) });
+  const updated = Promise.withResolvers<Response>();
+  const calls: string[][] = [];
+  t.mock.method(globalThis, 'fetch', async (input: string) => {
+    const symbols = new URL(input, 'https://local.test').searchParams.get('symbols')!.split(',');
+    calls.push(symbols);
+    if (calls.length > 1) return updated.promise;
+    return Response.json({ rows: symbols.map(symbol => ({ symbol, asOf: today, values: { price: 119 } })) },
+      { headers: { 'X-Eagle-History-TTL': '60000' } });
+  });
+  const saved = list(['AAPL', 'MSFT']);
+  saved.lists[0].screen = { condition: 'PRICE > 100' };
+  let result!: ReturnType<typeof usePanelMarketData>;
+  const prices = () => watchSelection(result.watchMarket, { kind: 'list', id: 'desk' });
+  function Probe() { result = usePanelMarketData(saved, panels, today); return null; }
+  await render(<Probe/>);
+  assert.deepEqual(prices().symbols, ['AAPL', 'MSFT']);
+  await act(async () => { observeDailyRevision('AAPL', 1); });
+  assert.equal(result.history.loading, true);
+  assert.deepEqual(result.history.quoteDates, { MSFT: today });
+  assert.deepEqual(prices(), { symbols: ['MSFT'], excluded: 0, unresolved: 1 });
+  await act(async () => updated.resolve(Response.json({
+    rows: [{ symbol: 'AAPL', revision: 1, asOf: today, values: { price: 59 } }],
+  }, { headers: { 'X-Eagle-History-TTL': '60000' } })));
+  assert.equal(result.history.loading, false);
+  assert.deepEqual(prices(), { symbols: ['MSFT'], excluded: 1, unresolved: 0 });
+  assert.deepEqual(calls, [['AAPL', 'MSFT'], ['AAPL']]);
 });
