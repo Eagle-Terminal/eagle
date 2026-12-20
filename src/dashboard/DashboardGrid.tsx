@@ -113,6 +113,7 @@ import { defaultStageAnalysis } from './stageAnalysis.ts';
 import type { StageAnalysisSettings } from './stageAnalysis.ts';
 import { NotesPanel } from './NotesPanel.tsx';
 import { WatchlistPanel } from './WatchlistPanel.tsx';
+import { useWatchlistMarket } from './useWatchlistMarket.ts';
 import { usePanelPopups } from './usePanelPopups.ts';
 import { closestGap, panelGaps } from './engine/joinedDividers.ts';
 import type { JoinedDivider } from './engine/joinedDividers.ts';
@@ -302,7 +303,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   const [separatorMenu, setSeparatorMenu] = useState<{ id: string; anchor: HTMLButtonElement }>();
   const apps = useMemo(() => appsWithCustomEntries(customApps), [customApps]);
   const byKind = useMemo(() => new Map(apps.map(app => [app.kind, app])), [apps]);
-  const connections = useDashboardConnections(dashboard.id, dashboard.panels ?? NO_PANELS, byKind, market.lists, market.companies);
+  const watchlistMarket = useWatchlistMarket(priceMarket, panels.some(panel => panel.kind === 'watchlist') ? 'dashboard' : undefined);
+  const connections = useDashboardConnections(dashboard.id, dashboard.panels ?? NO_PANELS, byKind, watchlistMarket);
   const appName = (kind: string) => byKind.get(kind)?.name ?? kind;
   const catalogOpen = catalogAnchor !== null;
   const { joined, verticalScroll } = layout;
@@ -641,7 +643,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             <div className="grid-panel-content">
               {panel.kind === 'fundamentals' ? <MetricsPanel symbol={panelSymbol} data={market} update={updateMarket} />
                 : panel.kind === 'notes' ? <NotesPanel symbol={panelSymbol} data={market} selectSymbol={panelSelectSymbol} update={updateMarket} />
-                : panel.kind === 'watchlist' ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={priceMarket} symbol={panelSymbol} assetCatalog={chartSymbols} linkColor={linkColor} selectSymbol={panelSelectSymbol} update={updateMarket} />
+                : panel.kind === 'watchlist' ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={watchlistMarket} symbol={panelSymbol} assetCatalog={chartSymbols} linkColor={linkColor} selectSymbol={panelSelectSymbol} update={updateMarket} />
                 : panel.kind === 'bubble-chart' ? <BubbleChart data={priceMarket} symbol={symbol} selectSymbol={selectSymbol} settings={panel.bubbleChart}
                   onSettings={bubbleChart => updateOptions(panel.id, { bubbleChart })} />
                 : panel.kind === 'ai-terminal' ? <AiTerminal data={market} state={aiTerminal} selected={symbol}

@@ -2,13 +2,19 @@ import type { QuickJSWASMModule } from 'quickjs-emscripten-core';
 import { sdkMarket } from '../../eagle/sdk.ts';
 import { startPanel, type Response } from './runtime.ts';
 import { panelsPerWorker, type Prices, type HostRequest, type HostReply } from './panelMessages.ts';
+import { applyHistoryUpdate } from './panelHistory.ts';
+import type { Feed } from '../pineMarket.ts';
+import { panelChoices } from './panelChoices.ts';
 
-// Um worker atende apenas um conjunto imutável de dados de mercado. A segunda
-// instância usa as mesmas séries e o mesmo cache de campos, nunca o mesmo runtime.
+// The most recently posted snapshot and its field cache can be adopted by
+// another panel. A peer still on the previous snapshot retains its own view.
 export function panelHost(engine:QuickJSWASMModule) {
   let inputs:Prices|undefined;
   let cache:ReturnType<typeof sdkMarket>|undefined;
   const panels=new Map<number,ReturnType<typeof startPanel>>();
+  // Keep the last transmitted windows until the explicit close message:
+  // another panel may already have queued a reference before a render error.
+  const windows=new Map<number,Feed[]>();
   function close(id:number) {
     const panel=panels.get(id);
     panels.delete(id);
@@ -16,9 +22,13 @@ export function panelHost(engine:QuickJSWASMModule) {
   }
   function handle(message:HostRequest):HostReply|undefined {
     const {id}=message;
-    if ('close' in message) { close(id); return; }
+    if ('close' in message) { windows.delete(id); close(id); return; }
     let logs:string[]=[];
     try {
+      if (message.catalog) {
+        const options='code' in message ? message.config : 'update' in message && 'link' in message.update ? message.update : undefined;
+        if (options?.link) options.link.choices=panelChoices;
+      }
       if ('code' in message) {
         if (panels.has(id) || panels.size>=panelsPerWorker) throw Error('Instância de painel inválida.');
         if (message.prices) {
@@ -32,8 +42,26 @@ export function panelHost(engine:QuickJSWASMModule) {
       const panel=panels.get(id);
       if (!panel) throw Error('Painel encerrado.');
       logs=panel.logs;
-      const update='update' in message ? message.update : undefined;
-      const tree=panel.render(update);
+      if ('refresh' in message) {
+        if (!inputs) throw Error('Dados de mercado indisponíveis.');
+        if (message.prices) {
+          inputs=message.prices;
+          cache=sdkMarket(inputs);
+        } else if ('clock' in message) inputs={...inputs,liveThrough:message.clock};
+      }
+      let update='update' in message ? message.update : 'refresh' in message ? {prices:inputs!} : undefined;
+      if ('update' in message && 'history' in message.update) {
+        const {historyFrom}=message;
+        const sent=message.update.history;
+        if (sent || historyFrom!==undefined) {
+          const prior=windows.get(historyFrom??id);
+          if (historyFrom!==undefined && !prior) throw Error('Série compartilhada indisponível.');
+          const history=sent ? applyHistoryUpdate(prior??[],sent) : prior!;
+          windows.set(id,history);
+          update={...message.update,history};
+        }
+      }
+      const tree=panel.render(update,cache);
       const result:Response={tree,revision:panel.revision(),effects:panel.effects()};
       const requests=panel.requests();
       if (requests.length) result.requests=requests;
@@ -58,6 +86,6 @@ export function panelHost(engine:QuickJSWASMModule) {
   }
   return {
     handle,
-    dispose:()=>{for(const id of panels.keys()) close(id);},
+    dispose:()=>{windows.clear();for(const id of panels.keys()) close(id);},
   };
 }

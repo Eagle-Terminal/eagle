@@ -18,7 +18,7 @@ import { WatchlistSeasonality, WatchlistSeasonalityControls } from './WatchlistS
 import type { WatchSeasonality } from './watchSeasonalitySettings.ts';
 import type { WatchCharts } from './watchChartSettings.ts';
 import { WatchlistTable } from './WatchlistTable.tsx';
-import { UNIVERSE_WATCHLIST_ID, companyGroupSymbols, moveWatchItem, validTicker, sortWatchSymbols, deleteWatchItem, duplicateWatchItem, watchLocalDate, isNumericWatchColumn, watchSymbolsFor, watchColumnValue, watchValue, canUseWatchSource, hasWatchScreenRules, isFixedWatchlist, canDeleteWatchItem, canTransferWatchItem, transferWatchItem, watchFolderPath, openWatchFolderPath } from './marketData.ts';
+import { companyGroupSymbols, moveWatchItem, validTicker, sortWatchSymbols, deleteWatchItem, duplicateWatchItem, watchLocalDate, isNumericWatchColumn, watchSymbolsFor, watchColumnValue, watchValue, canUseWatchSource, hasWatchScreenRules, isFixedWatchlist, canDeleteWatchItem, canTransferWatchItem, transferWatchItem, watchFolderPath, openWatchFolderPath } from './marketData.ts';
 import { DeleteForm } from '../WorkspaceForms.tsx';
 import { WatchScreener } from './WatchScreener.tsx';
 import { FolderColor, PinIcon } from './MarketFlags.tsx';
@@ -27,38 +27,14 @@ import type { CompanyGroupColumn, DropSide, MarketData, Screener, WatchScreen, W
 import { useWatchDrag } from './watchDrag.ts';
 
 import { WatchActionIcon } from './WatchActionIcon.tsx';
-import { catalogDemand, useMetricSnapshots } from '../metrics/useMetrics.ts';
-import { metricIdFromFormula } from '../metrics/formulaKey.ts';
+import { activeWatchlist } from './useWatchlistMarket.ts';
 
 type ExistingItem = { kind: 'folder'; item: WatchFolder } | { kind: 'list'; item: WatchList };
 type AnchoredItem = ExistingItem & { anchor: HTMLButtonElement };
 type Editor = AnchoredItem | { kind: 'folder' | 'list'; item?: undefined; anchor: HTMLButtonElement };
 type Menu = { type: 'new'; anchor: HTMLButtonElement } | (MenuAnchor & { type: 'item'; target: ExistingItem });
 
-function watchDemand(data: MarketData, target: WatchSource | undefined, list: WatchList | undefined) {
-  const formulas: (string | undefined)[] = [];
-  for (const column of list?.columns ?? []) {
-    if (column.metricKey && !column.formula && metricIdFromFormula(column.metricKey)) formulas.push(column.metricKey);
-    formulas.push(column.formula, column.booleanFormula);
-  }
-  const visited = new Set<string>();
-  while (target) {
-    const items = target.kind === 'list' ? data.lists : data.folders;
-    const key = target.kind + ':' + target.id;
-    if (visited.has(key)) break;
-    visited.add(key);
-    const screen: WatchScreen | undefined = items.find(item => item.id === target?.id)?.screen;
-    formulas.push(screen?.condition);
-    for (const rule of screen?.rules ?? []) {
-      if (rule.field?.startsWith('metric:')) formulas.push(rule.field.slice(7));
-      if (rule.mode === 'code' || rule.mode === 'calculation' || rule.mode === 'metric') formulas.push(rule.value);
-    }
-    target = screen?.source;
-  }
-  return catalogDemand(formulas, data.customWatchMetrics);
-}
-
-export function WatchlistPanel({ data: savedData, symbol, selectSymbol, update, apply, floating = false, tableSize, sidebarSize, assetCatalog, linkColor }: {
+export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floating = false, tableSize, sidebarSize, assetCatalog, linkColor }: {
   data: MarketData; symbol: string | null; selectSymbol: (symbol: string) => void; update: UpdateMarket; apply: ApplyAction; floating?: boolean;
   tableSize: PanelSize; sidebarSize: PanelSize;
   assetCatalog: readonly SearchAsset[]; linkColor: WatchFlag;
@@ -67,7 +43,7 @@ export function WatchlistPanel({ data: savedData, symbol, selectSymbol, update, 
   const sidebarId = useId();
   const treeRef = useRef<HTMLElement>(null);
   const resizeStart = useRef<number | undefined>(undefined);
-  const collapsed = savedData.treeCollapsed === true;
+  const collapsed = data.treeCollapsed === true;
   const [treeQuery, setTreeQuery] = useState('');
   const [assetQuery, setAssetQuery] = useState('');
   const [menu, setMenu] = useState<Menu | null>(null);
@@ -85,26 +61,17 @@ export function WatchlistPanel({ data: savedData, symbol, selectSymbol, update, 
   const [compareMode, setCompareMode] = useState(false);
   const [openedLists, setOpenedLists] = useState<string[]>([]);
   const today = watchLocalDate();
-  const date = savedData.watchDate && savedData.watchDate < today ? savedData.watchDate : today;
-  const missingToday = savedData.lists.some(list => list.history?.[today] === undefined);
+  const date = data.watchDate && data.watchDate < today ? data.watchDate : today;
+  const missingToday = data.lists.some(list => list.history?.[today] === undefined);
   useEffect(() => {
     if (missingToday) void update(current => current, { undoable: false });
   }, [missingToday, today, update]);
 
-  const list = savedData.lists.find(item => item.id === (savedData.listId ?? UNIVERSE_WATCHLIST_ID)) ??
-    savedData.lists.find(item => item.id === UNIVERSE_WATCHLIST_ID) ?? savedData.lists[0];
+  const list = activeWatchlist(data);
   const showCharts = groupView?.charts ?? (list?.view === 'charts');
   const showSeasonality = !groupView && list?.view === 'seasonality';
   const historical = !showCharts && date !== today;
-  const screener = historical ? undefined : savedData.screener;
-  const target = screener ?? (list && { kind: 'list' as const, id: list.id });
-  const demand = watchDemand(savedData, target, list);
-  const metricSymbols = !historical && !showCharts && target && demand
-    ? watchSymbolsFor(savedData, target, true).sort() : [];
-  const snapshots = useMetricSnapshots(metricSymbols, demand);
-  const data = Object.keys(snapshots).length ? {
-    ...savedData, resolvedMetrics: Object.fromEntries(Object.entries(snapshots).map(([ticker, entry]) => [ticker, entry.values])),
-  } : savedData;
+  const screener = historical ? undefined : data.screener;
   const filter = normalizeSearch(treeQuery);
   const assetFilter = normalizeSearch(assetQuery);
   const matches = (name: string) => normalizeSearch(name).includes(filter);
@@ -129,12 +96,7 @@ export function WatchlistPanel({ data: savedData, symbol, selectSymbol, update, 
   const symbols = sortWatchSymbols(candidates, historical && sort && isNumericWatchColumn(sort.id) ? undefined : sort, (id, ticker) => {
     const column = list?.columns?.find(item => item.id === id);
     return column ? watchColumnValue(data, column, ticker) : watchValue(id, ticker, data);
-  }).filter(value => {
-    if (!showCharts && !normalizeSearch(value + ' ' + (data.companies?.[value]?.theme ?? '')).includes(assetFilter)) return false;
-    if (groupView || !screener || screener.direction === 'all') return true;
-    const daily = data.watchMetrics?.[value]?.PCT_D;
-    return daily !== undefined && (screener.direction === 'up' ? daily > 0 : daily < 0);
-  });
+  }).filter(value => showCharts || normalizeSearch(value + ' ' + (data.companies?.[value]?.theme ?? '')).includes(assetFilter));
   const pinPositions = new Map((data.pinnedWatchSymbols ?? []).map((ticker, index) => [ticker, index]));
   const pinned = new Set(pinPositions.keys());
   const orderedSymbols = symbols.sort((a, b) => (pinPositions.get(a) ?? pinPositions.size) - (pinPositions.get(b) ?? pinPositions.size));

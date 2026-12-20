@@ -179,7 +179,7 @@ export type MarketData = MarketHistory & MetricsPreferences & {
   /** Builder ownership is optional for existing dashboards and non-Builder formulas. */
   customWatchMetricOwners?: Record<string, string>;
   watchMetrics?: Record<string, Record<string, number>>;
-  // Runtime results attached by WatchlistPanel. Persisted workspace values continue to use watchMetrics.
+  // Runtime results attached by useWatchlistMarket. Persisted workspace values continue to use watchMetrics.
   resolvedMetrics?: Record<string, MetricValues>;
   hasWatchlistPages?: true;
   hasUniverseDefaults?: true;
@@ -703,14 +703,19 @@ export function canUseWatchSource(data: MarketData, target: WatchSource, source:
 }
 
 export function watchSymbolsFor(data: MarketData, target: WatchSource, withoutConditions = false): string[] {
+  return watchSelection(data, target, withoutConditions).symbols;
+}
+
+export function watchSelection(data: MarketData, target: WatchSource | Screener, withoutConditions = false) {
   const visited = new Set<string>();
   const conditions: Array<ReturnType<typeof compileWatchFormula>> = [];
   const rules: Array<ReturnType<typeof compileScanRule>> = [];
+  const direction = !withoutConditions && 'direction' in target ? target.direction : 'all';
   let source = target;
   for (;;) {
     const key = watchSourceKey(source);
     const item = watchSourceItem(data, source);
-    if (!item || visited.has(key)) return [];
+    if (!item || visited.has(key)) return { symbols: [] as string[], unresolved: 0, excluded: 0, invalid: true };
     visited.add(key);
     if (!withoutConditions) {
       if (item.screen?.condition) conditions.push(compileWatchFormula(item.screen.condition));
@@ -723,12 +728,30 @@ export function watchSymbolsFor(data: MarketData, target: WatchSource, withoutCo
     const own = 'symbols' in item ? item.symbols : data.lists.filter(list =>
       watchFolderPath(data.folders, list.folderId).some(folder => folder.id === item.id)).flatMap(list => list.symbols);
     const symbols = [...new Set(own)];
-    if (!conditions.length && !rules.length) return symbols;
-    return symbols.filter(symbol => {
+    if (!conditions.length && !rules.length && direction === 'all') return { symbols, unresolved: 0, excluded: 0 };
+    let unresolved = 0;
+    const matches = symbols.filter(symbol => {
+      let missing = false;
+      if (direction !== 'all') {
+        const daily = data.watchMetrics?.[symbol]?.PCT_D;
+        if (daily === undefined) missing = true;
+        else if (!(direction === 'up' ? daily > 0 : daily < 0)) return false;
+      }
       const lookup = watchFormulaLookup(data, symbol);
-      if (!conditions.every(condition => condition?.(lookup) === true)) return false;
+      for (const condition of conditions) {
+        const result = condition?.(lookup);
+        if (result === false) return false;
+        if (result !== true) missing = true;
+      }
       const values = scanValues(data, symbol, lookup);
-      return rules.every(rule => rule(values));
+      for (const rule of rules) {
+        const result = rule(values);
+        if (result === false) return false;
+        if (result === undefined) missing = true;
+      }
+      if (missing) unresolved++;
+      return !missing;
     });
+    return { symbols: matches, unresolved, excluded: symbols.length - matches.length - unresolved };
   }
 }

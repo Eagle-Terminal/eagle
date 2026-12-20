@@ -115,3 +115,52 @@ test('large explicit queries fit the bridge and reserve only the union of column
   assert.equal(budget.current()?.fields.length,24);
   assert.equal(budget.current()?.directory,false);
 });
+
+test('hydrating a two-bar history never changes the source of a daily field or its aliases',()=>{
+  const bars=[49,50].map((close,i)=>({
+    date:'',openTime:Date.parse(asOf)+(i-1)*86400000,closeTime:Date.parse(asOf)+i*86400000-1,
+    open:close,high:close,low:close,close,volume:22,
+  }));
+  const sdk=session(data,{symbol:'',originalSymbols:[],feeds:[{symbol:'AAPL',period:'D',bars}]});
+  const fields=['symbol','MA200','sector'];
+  const query={fields,filters:{sector:{eq:'Technology'}}};
+  assert.deepEqual(sdk.call('scan',{...query,universe:['AAPL']}).rows,[{symbol:'AAPL',MA200:70,sector:'Technology'}]);
+  assert.deepEqual(sdk.call('quotes',['AAPL'],query).rows,sdk.call('query',{...query,universe:['AAPL']}));
+  assert.deepEqual(sdk.call('get','AAPL',['MA200','sector']),{MA200:70,sector:'Technology'});
+  assert.deepEqual(sdk.history,[]);
+});
+
+test('a later snapshot does not change universe membership at the panel cutoff',()=>{
+  const sdk=session({...data,directory:{AAPL:{sp500:0}}},{
+    liveThrough:Date.parse(asOf+'T22:00Z'),snapshots:{AAPL:{asOf:'2026-12-05',values:{sp500:1}}},
+  });
+  assert.deepEqual(sdk.call('universe','SP500'),[]);
+});
+
+test('custom 10-minute intervals keep working from available 5-minute bars without a host request',()=>{
+  const bars=Array.from({ length:6 },(_,i)=>({
+    date:'',openTime:i*300000,closeTime:(i+1)*300000-1,
+    open:i+1,high:i+1,low:i+1,close:i+1,volume:3,
+  }));
+  const sdk=session(undefined,{symbol:'MSFT',period:'5',bars});
+  for (let i=0;i<2;i++) {
+    sdk.reset();
+    assert.deepEqual(sdk.call('history','MSFT',{fields:['close'],period:'10'}),[{close:2},{close:4},{close:6}]);
+    assert.deepEqual(sdk.call('security','MSFT','10','close'),[null,2,2,4,4,6]);
+    assert.deepEqual(sdk.history,[]);
+  }
+});
+
+test('sparse requests consume their actual cells and reservations fail atomically at the value limit',()=>{
+  const budget=quoteBudget();
+  const symbols=Array.from({length:5000},(_,i)=>String(i));
+  const fields=Array.from({length:24},(_,i)=>'f'+i);
+  budget.add({symbols,fields:fields.slice(0,23),directory:false});
+  budget.add({symbols:symbols.slice(0,4999),fields:[fields[23]],directory:false});
+  budget.add({symbols:['0'],fields:['other'],directory:false});
+  const atLimit=budget.current();
+  assert.throws(()=>budget.add({symbols:['1'],fields:['other'],directory:true}),/120.000/);
+  assert.deepEqual(budget.current(),atLimit);
+  assert.equal(atLimit?.groups?.length,3);
+  assert.equal(atLimit?.directory,false);
+});

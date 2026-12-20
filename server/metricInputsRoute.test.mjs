@@ -5,10 +5,10 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createMetricInputsRoute } from './metricInputsRoute.mjs';
 
-async function request(route, params = 'universe=1', request = {}) {
+async function request(route, params = 'universe=1', request = {}, headers) {
   const response = {};
   await route({ method: 'GET', url: '/api/metric-inputs?' + params, headers: {}, ...request }, {
-    writeHead(status) { response.status = status; return this; },
+    writeHead(status, sent) { response.status = status; if (headers) Object.assign(headers, sent); return this; },
     end(data) { response.data = JSON.parse(data); },
   });
   return response;
@@ -48,8 +48,11 @@ test('same-origin reads share a bounded TTL without caching individual profile u
   assert.deepEqual(readers, Array(3).fill({ status: 200, data: {} }));
   await save('AAPL', { profile: { sp500: 1 } });
   assert.deepEqual((await request(route, 'symbol=AAPL')).data.profile, { sp500: 1 });
-  assert.deepEqual((await request(route)).data, {});
-  t.mock.timers.tick(300_001);
+  const headers = {};
+  t.mock.timers.tick(290_000);
+  assert.deepEqual((await request(route, 'universe=1', {}, headers)).data, {});
+  assert.equal(headers['X-Eagle-History-TTL'], '10000');
+  t.mock.timers.tick(10_001);
   assert.deepEqual((await request(route)).data, { AAPL: { sp500: 1 } });
 });
 

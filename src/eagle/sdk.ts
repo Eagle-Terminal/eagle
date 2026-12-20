@@ -12,9 +12,12 @@ import { createStudies, listTemplates } from './studies.ts';
 import { CRYPTO_PAIRS, historySymbolFor } from '../chart/historyUniverse.ts';
 import { HISTORY_ALIASES } from '../chart/historyCatalog.ts';
 import { intradayMinutes, isIntradayTimeframe } from '../chart/intraday.ts';
+import { periodKey } from '../builder/pineMarket.ts';
 
 export type SDKData = MarketData & {
   source?:'csv'|'local'; link?:LinkData;
+  /** Membership before on-demand history was attached to the local panel. */
+  originalSymbols?:readonly string[];
   /** Exclusive end of session coverage in UTC milliseconds, as in Pine's market. */
   liveThrough?:number;
 };
@@ -29,7 +32,17 @@ export function createEagle(data:SDKData) {
 export function sdkMarket(data:Omit<SDKData,'link'>) {
   return createMarket(data,resolveField);
 }
+export function originalSymbols(data:SDKData) {
+  if (data.universe) return data.universe.map(member=>member.symbol);
+  const symbols=new Set<string>();
+  const period=periodKey(data.period);
+  for (const feed of [data,...(data.feeds??[])]) {
+    if (feed.symbol && feed.bars.length && periodKey(feed.period)===period) symbols.add(feed.symbol);
+  }
+  return [...symbols];
+}
 function session(data:SDKData, shared?:ReturnType<typeof sdkMarket>, request?:(demand:HistoryDemand)=>void, channel?:QuoteChannel) {
+  if (request && !data.originalSymbols) data={...data,originalSymbols:originalSymbols(data)};
   const prices=request ? demandMarketData(data) : data;
   const market=shared && prices===data ? shared : sdkMarket(prices);
   const feeds=chartMarket(prices);
@@ -46,7 +59,7 @@ function session(data:SDKData, shared?:ReturnType<typeof sdkMarket>, request?:(d
       const point=batch.point(symbol,fields);
       if (point!==undefined) return point;
       const value=market.get(symbol,fields);
-      if (request) demandGet(symbol);
+      if (request) demandGet(symbol,fields);
       return value;
     }) as typeof market.get,
     quotes:batch.quotes,
@@ -91,7 +104,8 @@ function demandArguments(data:SDKData) {
     const app=appTickers.get(stored)??stored;
     return listed.has(stored) && !listed.has(app) ? stored : app;
   }
-  const period=(value:unknown)=>isIntradayTimeframe(value) ? String(intradayMinutes(value)) : value;
+  const period=(value:unknown)=>isIntradayTimeframe(value) ? String(intradayMinutes(value)) :
+    typeof value==='string' && /^[1-9]\d{0,3}m$/.test(value) ? value.slice(0,-1) : value;
   return (key:string,args:unknown[])=>{
     if (key!=='history' && key!=='security' && key!=='securityLowerTF' && key!=='get') return;
     if (typeof args[0]==='string' && args[0]!=='') args[0]=ticker(args[0]);
@@ -122,6 +136,7 @@ export function createSDKBridge(data:SDKData, shared?:ReturnType<typeof sdkMarke
   }
   return {
     chart,
+    refreshQuotes:batch.refresh,
     begin:integrations.begin, end:integrations.end, update(link:LinkData) { integrations.update(link); batch.update(link); },
     reset() { calls=0; remaining=1000000; resetFrames(); },
     request(input:string):string {

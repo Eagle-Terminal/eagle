@@ -1,5 +1,8 @@
 import { periodKey, type Feed } from '../builder/pineMarket.ts';
-import { createTaStep } from '../builder/pineTa.ts';
+import { atr } from '../chart/calc/atr.ts';
+import { ema } from '../chart/calc/ma.ts';
+import { METRIC_DAILY_BARS } from '../metrics/historyDepth.ts';
+import { change as changePercent, delta } from '../metrics/inputs.ts';
 import { completeBars, type Member } from '../builder/program/universe.ts';
 import type { Bar } from '../builder/series.ts';
 
@@ -47,8 +50,7 @@ function atOrBefore(bars: readonly Bar[], time: number) {
 
 // Ausência numérica interna propaga-se nas fórmulas. A fronteira do SDK a converte em null.
 function change(price: number, base: number, percent = true) {
-  if (!percent) return price - base;
-  return base === 0 ? NaN : 100 * (price - base) / Math.abs(base);
+  return (percent ? changePercent : delta)(price, base) ?? NaN;
 }
 function ratio(amount: number, base: number) {
   return base > 0 ? amount / base : NaN;
@@ -288,11 +290,9 @@ export class MarketMetrics {
   priceVs(method: 'sma' | 'ema', period: number, weekly: boolean) {
     const bars = weekly ? this.weekly(false) : this.daily;
     if (bars.length < period) return NaN;
-    let average = sma(bars, period);
-    if (method === 'ema') {
-      const step = createTaStep('ta.ema', period);
-      for (const bar of bars) average = step(bar.close, true) ?? NaN;
-    }
+    const average = method === 'ema'
+      ? ema(bars.slice(-METRIC_DAILY_BARS).map(b => b.close), period).at(-1)!
+      : sma(bars, period);
     return change(bars.at(-1)!.close, average);
   }
 
@@ -344,15 +344,8 @@ export class MarketMetrics {
 
   atr(n: number, pct: boolean, offset = 0) {
     const result = this.memo('atr' + n, () => {
-      const step = createTaStep('ta.atr', n);
-      let latest = NaN, previous = NaN;
-      for (let i = 0; i < this.daily.length; i++) {
-        const bar = this.daily[i], prior = this.daily[i - 1]?.close;
-        const tr = i === 0 ? range(bar) : Math.max(range(bar), Math.abs(bar.high - prior), Math.abs(bar.low - prior));
-        previous = latest;
-        latest = step(tr, true) ?? NaN;
-      }
-      return [latest, previous];
+      const values = atr(this.daily.slice(-METRIC_DAILY_BARS), n);
+      return [values.at(-1) ?? NaN, values.at(-2) ?? NaN];
     })[offset];
     return pct ? 100 * ratio(result, this.daily.at(-1 - offset)?.close ?? NaN) : result;
   }

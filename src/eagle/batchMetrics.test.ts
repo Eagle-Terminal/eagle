@@ -2,6 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { day } from '../metrics/inputs.ts';
 import { createMetricEvaluator } from '../metrics/evaluate.ts';
+import { METRIC_DAILY_BARS } from '../metrics/historyDepth.ts';
+import { HISTORY_INITIAL_BARS } from '../chart/historyUniverse.ts';
+import { newIndicator } from '../chart/chartSettings.ts';
+import { calculateTechnical } from '../chart/technicalStudies.ts';
+import { watchFormulaValue, watchSymbolsFor, DEFAULT_MARKET, type MarketData } from '../dashboard/marketData.ts';
+import { calculateTechnical as pineTechnical } from './technicals.ts';
+import { resolveField } from './registry.ts';
 import { createMarket, marketFields } from './market.ts';
 import { batchPage, batchTable, createBatchProjector, planBatchMetrics, projectBatchMetrics } from './batchMetrics.ts';
 
@@ -21,7 +28,8 @@ test('batch plans canonicalize aliases and mark unsupported dependencies before 
   assert.equal(planBatchMetrics(['MA50', 'SMA 200']).bars, 200);
   assert.deepEqual(planBatchMetrics(['CHANGE', 'PCT_D']).fields, ['change', 'changePct']);
   assert.deepEqual(planBatchMetrics(['ADR', 'adrPct20d']).unsupported, ['ADR']);
-  assert.equal(planBatchMetrics(['RSI 14', 'ema20']).bars, 300);
+  assert.equal(planBatchMetrics(['RSI 14', 'ema20']).bars, HISTORY_INITIAL_BARS['1D']);
+  assert.equal(planBatchMetrics(['LAB_10246']).bars, METRIC_DAILY_BARS);
   assert.equal(planBatchMetrics(['high52w']).bars, 367);
   const unavailable = ['MARKET_CAP', 'EPS', 'beta', 'vwapDaily', 'changePct2y', 'unknown'];
   assert.deepEqual(planBatchMetrics(unavailable).unsupported, unavailable);
@@ -53,21 +61,65 @@ test('quote readers agree with the Screener and never use bars after the request
 test('every supported daily field agrees with the SDK for the declared history and warm-up', () => {
   const all = planBatchMetrics(marketFields.map(field => field.id));
   const fields = all.fields.filter(id => !planBatchMetrics([id]).profile);
-  for (const n of [0, 1, 21, 200, 300, 367]) {
+  for (const n of [0, 1, 21, 200, 300, 367, 750, 1600]) {
     const bars = daily(n);
     const sdk = bars.map(bar => ({ ...bar, date: day(bar.time), openTime: bar.time * 1000 }));
-    const market = createMarket({ symbol: 'A', period: 'D', bars: sdk });
-    const warmed = createMarket({ symbol: 'A', period: 'D', bars: sdk.slice(-300) });
+    const markets = new Map<number, ReturnType<typeof createMarket>>();
     const row = projectBatchMetrics({ symbol: 'A', bars }, fields);
     for (const field of fields) {
       const depth = planBatchMetrics([field]).bars;
-      assert.equal(row[field], (depth === 300 ? warmed : market).get('A', field), field + ' at ' + n);
-      if (n === 367) {
+      if (!markets.has(depth)) markets.set(depth, createMarket({ symbol: 'A', period: 'D', bars: sdk.slice(-depth) }));
+      assert.equal(row[field], markets.get(depth)!.get('A', field), field + ' at ' + n);
+      if (n === 1600) {
         const alone = projectBatchMetrics({ symbol: 'A', bars: bars.slice(-depth) }, [field]);
         assert.equal(row[field], alone[field], field + ' changed when combined with other columns');
       }
     }
   }
+});
+
+test('flat RSI and threshold filters agree with the chart, watchlist and native Screener without altering Pine', () => {
+  const bars = daily(15).map(bar => ({ ...bar, close: 100 }));
+  const data: MarketData = {
+    ...DEFAULT_MARKET, priceBars: { AAPL: { daily: bars } },
+    lists: [{ id: 'desk', name: 'Desk', folderId: null, symbols: ['AAPL'],
+      screen: { rules: [{ field: 'indicator:rsi', operator: '>=', mode: 'value', value: '50' }] } }],
+  };
+  const sdkBars = bars.map(b => ({ ...b, date: day(b.time), openTime: b.time * 1000 }));
+  const market = createMarket({ symbol: 'AAPL', period: 'D', bars: sdkBars }, resolveField);
+  const row = projectBatchMetrics({ symbol: 'AAPL', bars }, ['symbol', 'rsi14']);
+  const expected = calculateTechnical(newIndicator('rsi', 'rsi'), bars, '1D').lines[0].data.at(-1)?.value;
+  assert.equal(expected, 50);
+  assert.equal(watchFormulaValue(data, 'AAPL', 'RSI14'), expected);
+  assert.equal(row.rsi14, expected);
+  assert.equal(market.get('AAPL', 'RSI'), expected);
+  const filtered = batchPage({ fields: ['symbol'], filters: { RSI: { gte: 50 } } }, [row]);
+  assert.equal(filtered.total, 1);
+  assert.deepEqual(filtered.rows.map(r => r.symbol), watchSymbolsFor(data, { kind: 'list', id: 'desk' }));
+  assert.equal(pineTechnical(sdkBars, 'rsi', [14]).at(-1), null);
+});
+
+test('the 200-day EMA uses the Screener seed for short and full histories, even with other columns', () => {
+  for (const count of [367, 750, METRIC_DAILY_BARS]) {
+    const bars = daily(count).map((b, i) => ({ ...b, close: i < count - 300 ? 200 : i === count - 1 ? 103 : 100 }));
+    const input = { symbol: 'AAPL', bars };
+    const native = createMetricEvaluator(input)('LAB-10246');
+    const market = createMarket({ symbol: input.symbol, period: 'D', bars: bars.map(b => ({ ...b, date: day(b.time), openTime: b.time * 1000 })) }, resolveField);
+    assert.ok(typeof native === 'number' && native < 0);
+    assert.equal(market.get('AAPL', 'LAB_10246'), native);
+    assert.equal(projectBatchMetrics(input, ['priceVsEma200d']).priceVsEma200d, native);
+    assert.equal(projectBatchMetrics(input, ['RSI', 'LAB_10246', 'high52w']).LAB_10246, native);
+  }
+});
+
+test('daily percentage thresholds and absolute changes retain explicit SDK units after local hydration', () => {
+  const bars = daily(2).map((bar, i) => ({ ...bar, close: 200 + i * 10 }));
+  const fields = ['price', 'LAB_3', 'CHANGE', 'changePct', 'PCT_D', 'PREVIOUS_CLOSE'];
+  const market = createMarket({ symbol: 'AAPL', period: 'D', bars: bars.map(b => ({ ...b, date: day(b.time) })) }, resolveField);
+  const row = projectBatchMetrics({ symbol: 'AAPL', bars }, fields);
+  assert.deepEqual(row, { price: 210, LAB_3: 210, CHANGE: 10, changePct: 5, PCT_D: 5, PREVIOUS_CLOSE: 200 });
+  assert.deepEqual(market.get('AAPL', fields), row);
+  assert.equal(watchFormulaValue({ ...DEFAULT_MARKET, priceBars: { AAPL: { daily: bars } } }, 'AAPL', 'PCT_D > 5'), false);
 });
 
 test('the same immutable input reuses calculated values across panels and returns separate rows', () => {

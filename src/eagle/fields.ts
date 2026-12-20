@@ -39,7 +39,7 @@ const definitions = [
     description: 'Volume atual dividido pela média das 20 barras anteriores. Exige volume e média positiva.' },
   { id: 'rsi14', name: 'Índice de força relativa (RSI 14)', category: 'Indicadores', type: 'number',
     aliases:['RSI 14'],
-    description: 'RSI de Wilder de 14 períodos, de 0 a 100. Exige 15 fechamentos e alguma variação.' },
+    description: 'RSI de Wilder de 14 períodos, de 0 a 100. Exige 15 fechamentos. Uma série constante retorna 50, como no gráfico.' },
   { id: 'sma20', name: 'Média móvel simples de 20 barras', category: 'Indicadores', type: 'number',
     aliases:['SMA 20'],
     description: 'Média aritmética dos últimos 20 fechamentos do intervalo consultado.' },

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { dailyRevision, observeDailyRevision, onDailyRevision } from '../chart/dailyRevision.ts';
+import { panelRequest } from '../chart/panelRequests.ts';
 import { historySymbolFor } from '../chart/historyUniverse.ts';
 import { acceptsQuoteBatch, MAX_QUOTE_FIELDS, MAX_QUOTE_SYMBOLS, MAX_QUOTE_VALUES, profileFields, QUOTE_BATCH_SIZE,
   type QuoteData, type QuoteDemand, type QuoteRow } from '../eagle/quoteSpec.ts';
@@ -6,32 +8,65 @@ import { universeTicker, type UniverseDirectory } from '../eagle/universes.ts';
 
 type Snapshot = { data: QuoteData; missing: string[]; expiresAt: number };
 type Options = { retry?: boolean; signal?: AbortSignal };
-type Entry = { row?: QuoteRow; directory?: UniverseDirectory; expiresAt: number };
+type Entry = { row?: QuoteRow; failed?: string[]; directory?: UniverseDirectory; expiresAt: number };
 type Page = Map<string, Entry>;
-type Job = { controller: AbortController; users: number; settled: boolean; promise: Promise<Page> };
+type Job = { fields: string[]; controller: AbortController; users: number; settled: boolean; promise: Promise<Page> };
 const directoryKey = 'directory';
 const recoveryMs = 30_000;
 const cache = new Map<string, Entry>();
-const pending = new Map<string, Job>();
-const queue: (() => void)[] = [];
-let running = 0;
+const pending = new Map<string, Set<Job>>();
+let outstanding = 0;
+const maxPending = 2 * Math.ceil(MAX_QUOTE_SYMBOLS / QUOTE_BATCH_SIZE) + 4;
+const waiting = new Set<() => void>();
 
-// Share individual rows across differently ordered, overlapping lists. Match
-// projections exactly, so columns from different daily sessions never mix.
-function normalized({ symbols, fields, directory }: QuoteDemand): QuoteDemand {
+function waitForPage(signal?: AbortSignal) {
+  return new Promise<void>(resolve => {
+    const resume = () => {
+      waiting.delete(resume);
+      signal?.removeEventListener('abort', resume);
+      resolve();
+    };
+    waiting.add(resume);
+    signal?.addEventListener('abort', resume, { once: true });
+  });
+}
+
+// The grouped shape crosses the worker boundary. Check the partition and
+// count real cells here too, before allowing any request to reach the service.
+function normalized({ symbols, fields, directory, groups }: QuoteDemand) {
   if (!Array.isArray(symbols) || !Array.isArray(fields) || typeof directory !== 'boolean' ||
       symbols.length > MAX_QUOTE_SYMBOLS || fields.length > MAX_QUOTE_FIELDS ||
       fields.some(f => typeof f !== 'string' || Object.hasOwn(Object.prototype, f)) ||
       symbols.some(s => typeof s !== 'string' || !s.trim() || s.length > 60)) throw Error('Invalid quote request.');
   symbols = [...new Set(symbols)].sort();
-  // An index/sector query may have columns but no members until the first
-  // directory response. It must not send an empty quote batch.
   fields = symbols.length ? [...new Set(fields)].sort() : [];
-  if (symbols.length * fields.length > MAX_QUOTE_VALUES || (fields.length &&
-      !acceptsQuoteBatch(symbols.slice(0, QUOTE_BATCH_SIZE), fields))) {
-    throw Error('Invalid quote columns or limit.');
+  if (fields.length && !acceptsQuoteBatch(symbols.slice(0, QUOTE_BATCH_SIZE), fields)) throw Error('Invalid quote columns.');
+  const plan = new Map<string, string[]>();
+  if (groups === undefined) {
+    if (symbols.length * fields.length > MAX_QUOTE_VALUES) throw Error('Invalid quote limit.');
+    if (fields.length) for (const ticker of symbols) plan.set(ticker, fields);
+  } else {
+    if (!Array.isArray(groups) || groups.length > symbols.length) throw Error('Invalid quote groups.');
+    const remaining = new Set(symbols), used = new Set<string>();
+    let total = 0;
+    for (const group of groups) {
+      if (!Array.isArray(group?.symbols) || !group.symbols.length || group.symbols.length > remaining.size ||
+          !Array.isArray(group.fields) || !group.fields.length || group.fields.length > fields.length ||
+          new Set(group.fields).size !== group.fields.length || group.fields.some(f => !fields.includes(f))) {
+        throw Error('Invalid quote group.');
+      }
+      const cols = [...group.fields].sort();
+      total += cols.length * group.symbols.length;
+      if (total > MAX_QUOTE_VALUES) throw Error('Invalid quote limit.');
+      for (const field of cols) used.add(field);
+      for (const symbol of group.symbols) {
+        if (!remaining.delete(symbol)) throw Error('Invalid quote member.');
+        plan.set(symbol, cols);
+      }
+    }
+    if (remaining.size || used.size !== fields.length) throw Error('Incomplete quote groups.');
   }
-  return { symbols, fields, directory };
+  return { symbols, plan, directory };
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -54,7 +89,8 @@ function parseDirectory(value: unknown): UniverseDirectory {
 }
 
 function readRow(row: Record<string, unknown>, fields: string[]): QuoteRow | undefined {
-  const { symbol, asOf, values } = row;
+  const { symbol, asOf, values, revision } = row;
+  if (revision !== undefined && (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0)) return;
   if (typeof symbol !== 'string' || typeof asOf !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(asOf) ||
       !Number.isFinite(Date.parse(asOf)) || new Date(asOf).toISOString().slice(0, 10) !== asOf ||
       !record(values) || Object.keys(values).length !== fields.length) return;
@@ -63,7 +99,7 @@ function readRow(row: Record<string, unknown>, fields: string[]): QuoteRow | und
     if (!Object.hasOwn(values, key) || !(value === null || Number.isFinite(value) ||
         (typeof value === 'string' && value.length <= 256))) return;
   }
-  return { symbol, asOf, values: values as QuoteRow['values'] };
+  return { symbol, asOf, ...(revision ? { revision } : {}), values: values as QuoteRow['values'] };
 }
 
 async function fetchPage(keys: Map<string, string>, fields: string[], signal: AbortSignal): Promise<Page> {
@@ -73,10 +109,13 @@ async function fetchPage(keys: Map<string, string>, fields: string[], signal: Ab
   const response = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(90_000)]) });
   if (!response.ok) throw Error('Market data unavailable.');
   const value: unknown = await response.json();
-  if (directory) return new Map([[directoryKey, { directory: parseDirectory(value), expiresAt: Date.now() + 300_000 }]]);
-  if (!record(value) || !Array.isArray(value.rows) || value.rows.length > QUOTE_BATCH_SIZE) throw Error('Invalid quote page.');
   const ttl = Number(response.headers.get('X-Eagle-History-TTL'));
   const now = Date.now();
+  if (directory) {
+    const life = Number.isSafeInteger(ttl) && ttl > 0 ? Math.min(ttl, 300_000) : 300_000;
+    return new Map([[directoryKey, { directory: parseDirectory(value), expiresAt: now + life }]]);
+  }
+  if (!record(value) || !Array.isArray(value.rows) || value.rows.length > QUOTE_BATCH_SIZE) throw Error('Invalid quote page.');
   const expiresAt = now + (Number.isSafeInteger(ttl) && ttl > 0 ? Math.min(ttl, 2 ** 31 - 100) : recoveryMs);
   const rows = new Map<string, QuoteRow | undefined>();
   for (const row of value.rows) {
@@ -86,97 +125,144 @@ async function fetchPage(keys: Map<string, string>, fields: string[], signal: Ab
   const result: Page = new Map();
   for (const [symbol, key] of keys) {
     const row = rows.get(symbol);
-    result.set(key, { row, expiresAt: row ? expiresAt : Math.min(expiresAt, now + recoveryMs) });
+    result.set(key, { row, failed: row ? undefined : fields, expiresAt: row ? expiresAt : Math.min(expiresAt, now + recoveryMs) });
   }
   return result;
 }
 
-// Three slots across all mounted panels, including directory reads. Bound the
-// waiting list too, and skip abandoned work as soon as its turn arrives.
-async function run(keys: Map<string, string>, fields: string[], signal: AbortSignal): Promise<Page> {
-  if (running >= 3) await new Promise<void>(resume => queue.push(resume));
-  else running++;
-  try {
-    signal.throwIfAborted();
-    const page = await fetchPage(keys, fields, signal).catch(() => {
-      const failed: Page = new Map();
-      const expiresAt = Date.now() + recoveryMs;
-      for (const key of keys.values()) failed.set(key, { expiresAt });
-      return failed;
-    });
-    signal.throwIfAborted();
-    for (const [key, entry] of page) {
-      cache.delete(key);
-      if (cache.size >= MAX_QUOTE_SYMBOLS + 1) cache.delete(cache.keys().next().value!);
-      cache.set(key, entry);
+// Cache one bounded projection per canonical symbol. A failed request for
+// extra fields must not overwrite previously successful columns.
+function remember(key: string, entry: Entry) {
+  const prior = cache.get(key);
+  const old = prior?.row, row = entry.row;
+  if (row && !observeDailyRevision(key, row.revision ?? 0)) return;
+  if (old && prior.expiresAt > Date.now()) {
+    if (!row || row.asOf < old.asOf) return;
+    if (row.asOf === old.asOf && (row.revision ?? 0) === (old.revision ?? 0)) {
+      const values = { ...old.values, ...row.values };
+      if (Object.keys(values).length <= MAX_QUOTE_FIELDS) {
+        entry = { row: { ...row, values }, expiresAt: Math.min(entry.expiresAt, prior.expiresAt) };
+      }
     }
-    return page;
-  } catch {
-    return new Map();
-  } finally {
-    const next = queue.shift();
-    if (next) next();
-    else running--;
   }
+  cache.delete(key);
+  if (cache.size >= MAX_QUOTE_SYMBOLS + 1) cache.delete(cache.keys().next().value!);
+  cache.set(key, entry);
+}
+
+function covers(fields: string[], offered: string[]) {
+  return fields.every(field => offered.includes(field));
 }
 
 function enqueue(keys: Map<string, string>, fields: string[]) {
-  if (queue.length >= 2 * Math.ceil(MAX_QUOTE_SYMBOLS / QUOTE_BATCH_SIZE) + 2) return;
+  outstanding++;
   const controller = new AbortController();
-  const promise = run(keys, fields, controller.signal).finally(() => {
+  const { signal } = controller;
+  const promise = panelRequest(async (): Promise<Page> => {
+    if (signal.aborted) return new Map();
+    const page = await fetchPage(keys, fields, signal).catch(() => {
+      const failed: Page = new Map();
+      const expiresAt = Date.now() + recoveryMs;
+      for (const key of keys.values()) failed.set(key, { expiresAt, failed: fields });
+      return failed;
+    });
+    if (signal.aborted) return new Map();
+    for (const [key, entry] of page) remember(key, entry);
+    return page;
+  }).finally(() => {
+    outstanding--;
+    waiting.values().next().value?.();
     job.settled = true;
-    for (const key of keys.values()) if (pending.get(key) === job) pending.delete(key);
+    for (const key of keys.values()) {
+      const jobs = pending.get(key);
+      jobs?.delete(job);
+      if (!jobs?.size) pending.delete(key);
+    }
   });
-  const job: Job = { controller, users: 0, settled: false, promise };
-  for (const key of keys.values()) pending.set(key, job);
+  const job: Job = { controller, fields, users: 0, settled: false, promise };
+  for (const key of keys.values()) {
+    const jobs = pending.get(key) ?? new Set<Job>();
+    jobs.add(job);
+    pending.set(key, jobs);
+  }
   return job;
 }
 
 export async function loadPanelQuotes(demand: QuoteDemand, { retry, signal }: Options = {}): Promise<Snapshot> {
   signal?.throwIfAborted();
-  const { symbols, fields, directory } = normalized(demand);
+  const { symbols, plan, directory } = normalized(demand);
   const targets = new Map<string, string>();
   const entries: Page = new Map();
   const jobs = new Set<Job>();
-  const wanted = new Map<string, string>();
-  function need(key: string) {
-    const job = pending.get(key);
-    if (job && !job.controller.signal.aborted) {
-      jobs.add(job);
-      return false;
-    }
+  const wanted = new Map<string, { fields: string[]; keys: Map<string, string> }>();
+  const sources = new Map<string, Job>();
+  function join(job: Job) {
+    if (!jobs.has(job)) job.users++;
+    jobs.add(job);
+  }
+  function reuse(key: string, fields: string[]) {
     const cached = cache.get(key);
-    if (cached && cached.expiresAt > Date.now() && (!retry || cached.row || cached.directory)) {
+    if (cached && cached.expiresAt > Date.now() && (cached.directory ||
+        (cached.row && (cached.row.revision ?? 0) >= dailyRevision(key) && fields.every(f => Object.hasOwn(cached.row!.values, f))) ||
+        (!retry && cached.failed?.join(',') === fields.join(',')))) {
       entries.set(key, cached);
-      return false;
+      return true;
     }
-    return true;
+    for (const job of pending.get(key) ?? []) {
+      if (!job.controller.signal.aborted && covers(fields, job.fields)) {
+        sources.set(key, job);
+        join(job);
+        return true;
+      }
+    }
+    return false;
   }
-  function schedule(group: Map<string, string>) {
-    const job = enqueue(group, fields);
-    if (job) jobs.add(job);
+  function need(key: string, fields: string[]) {
+    if (reuse(key, fields)) return;
+    const projection = fields.join(',');
+    let group = wanted.get(projection);
+    if (!group) wanted.set(projection, group = { fields, keys: new Map() });
+    group.keys.set(key, key);
   }
-  if (directory && need(directoryKey)) schedule(new Map([[directoryKey, directoryKey]]));
-  const projection = fields.join(',');
-  if (fields.length) for (const ticker of symbols) {
+  if (directory) need(directoryKey, []);
+  const bySymbol = new Map<string, string[]>();
+  for (const [ticker, fields] of plan) {
     const symbol = historySymbolFor(ticker.trim().toUpperCase());
     if (!symbol) continue;
-    const key = symbol + '|' + projection;
-    targets.set(ticker, key);
-    if (need(key)) wanted.set(symbol, key);
+    targets.set(ticker, symbol);
+    const prior = bySymbol.get(symbol);
+    bySymbol.set(symbol, prior ? [...new Set([...prior, ...fields])].sort() : fields);
   }
-  const batch = [...wanted];
-  for (let i = 0; i < batch.length; i += QUOTE_BATCH_SIZE) schedule(new Map(batch.slice(i, i + QUOTE_BATCH_SIZE)));
-  for (const job of jobs) job.users++;
+  for (const [symbol, fields] of bySymbol) need(symbol, fields);
   const release = () => {
     for (const job of jobs) if (--job.users === 0 && !job.settled) job.controller.abort();
     jobs.clear();
   };
   signal?.addEventListener('abort', release, { once: true });
   try {
-    const pages = await Promise.all([...jobs].map(job => job.promise));
+    let delayed = false;
+    for (const { fields, keys } of wanted.values()) {
+      const batch = [...keys];
+      for (let i = 0; i < batch.length; i += QUOTE_BATCH_SIZE) {
+        while (outstanding >= maxPending) {
+          delayed = true;
+          await waitForPage(signal);
+          signal?.throwIfAborted();
+        }
+        // Another panel may have loaded a subset while this one waited.
+        const page = new Map(batch.slice(i, i + QUOTE_BATCH_SIZE));
+        if (delayed) for (const symbol of page.keys()) if (reuse(symbol, fields)) page.delete(symbol);
+        if (!page.size) continue;
+        const job = enqueue(page, fields);
+        join(job);
+        for (const symbol of page.keys()) sources.set(symbol, job);
+      }
+    }
+    await Promise.all([...jobs].map(async job => {
+      const page = await job.promise;
+      for (const [key, entry] of page) if (sources.get(key) === job) entries.set(key, entry);
+    }));
     signal?.throwIfAborted();
-    for (const page of pages) for (const [key, value] of page) entries.set(key, value);
   } finally {
     signal?.removeEventListener('abort', release);
     release();
@@ -193,11 +279,24 @@ export async function loadPanelQuotes(demand: QuoteDemand, { retry, signal }: Op
       expiresAt = entry?.expiresAt ?? Date.now() + recoveryMs;
     }
   }
-  if (fields.length) for (const ticker of symbols) {
-    const entry = entries.get(targets.get(ticker) ?? '');
-    if (targets.has(ticker)) expiresAt = Math.min(expiresAt, entry?.expiresAt ?? Date.now() + recoveryMs);
-    if (entry?.row) data.rows.push({ ...entry.row, symbol: ticker });
-    else missing.push(ticker);
+  for (const ticker of symbols) {
+    const fields = plan.get(ticker);
+    if (!fields) continue;
+    const symbol = targets.get(ticker);
+    if (!symbol) { missing.push(ticker); continue; }
+    const entry = entries.get(symbol);
+    const row = entry?.row;
+    const latest = cache.get(symbol)?.row;
+    if (!row || (row.revision ?? 0) < dailyRevision(symbol) || (latest && latest.asOf > row.asOf)) {
+      expiresAt = Math.min(expiresAt, entry?.expiresAt ?? Infinity, Date.now() + recoveryMs);
+      missing.push(ticker);
+      continue;
+    }
+    expiresAt = Math.min(expiresAt, entry.expiresAt);
+    // A caller asking for a subset sees only its own requested columns.
+    const values = fields.length === Object.keys(row.values).length ? row.values
+      : Object.fromEntries(fields.map(field => [field, row.values[field]]));
+    data.rows.push({ ...row, symbol: ticker, values });
   }
   return { data, missing, expiresAt };
 }
@@ -205,7 +304,7 @@ export async function loadPanelQuotes(demand: QuoteDemand, { retry, signal }: Op
 const empty: string[] = [];
 export function usePanelQuotes(d?: QuoteDemand) {
   const key = useMemo(() => d && JSON.stringify({
-    symbols: [...new Set(d.symbols)].sort(), fields: [...new Set(d.fields)].sort(), directory: d.directory,
+    symbols: [...new Set(d.symbols)].sort(), fields: [...new Set(d.fields)].sort(), directory: d.directory, groups: d.groups,
   }), [d]);
   const [attempt, setAttempt] = useState<{ retry?: boolean; key?: string }>({});
   const retry = useCallback(() => setAttempt({ retry: true, key }), [key]);
@@ -223,6 +322,16 @@ export function usePanelQuotes(d?: QuoteDemand) {
   }, [key, attempt]);
   const current = result?.key === key ? result : undefined;
   const loading = !!key && current?.attempt !== attempt;
+  useEffect(() => {
+    if (!current || loading) return;
+    const revisions = new Map(current.data.rows.map(row => [historySymbolFor(row.symbol), row.revision ?? 0]));
+    for (const [symbol, revision] of revisions) {
+      if (symbol && revision < dailyRevision(symbol)) { setAttempt({}); return; }
+    }
+    return onDailyRevision((symbol, revision) => {
+      if ((revisions.get(symbol) ?? Infinity) < revision) setAttempt({});
+    });
+  }, [current, loading]);
   useEffect(() => {
     if (!current || loading || !Number.isFinite(current.expiresAt) || typeof window === 'undefined') return;
     const refresh = () => {

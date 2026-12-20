@@ -2,15 +2,22 @@ import { useMemo } from 'react';
 import { builderPineMarket } from '../chart/builderPineMarket.ts';
 import { historyPilot, sourceNeed, timeframeBars, useStoredRanges, type Segment, type StoredRange } from '../chart/historyPilot.ts';
 import { HISTORY_DAILY_TIMEFRAMES, historyIntervalOf, historySymbolFor, isCryptoSymbol, type HistoryTimeframe } from '../chart/historyUniverse.ts';
-import { INTRADAY_TIMEFRAMES, intradayMinutes } from '../chart/intraday.ts';
-import { confirmedEnd, MAX_HISTORY_BARS, reserveHistory, type HistoryDemand } from '../eagle/historyDemand.ts';
+import { INTRADAY_BASES, INTRADAY_TIMEFRAMES, intradayMinutes, intradayStretch, type IntradayBase } from '../chart/intraday.ts';
+import { confirmedEnd, MAX_HISTORY_BARS, MAX_HISTORY_DEMANDS, reserveHistory, type HistoryDemand } from '../eagle/historyDemand.ts';
 import { periodKey, type Feed } from './pineMarket.ts';
 import type { Prices } from './program/panelMessages.ts';
 
 const frames = new Map<string, HistoryTimeframe>();
+type PanelFrame = HistoryTimeframe | number;
 const maxSourceBars = 12_500;
 for (const frame of HISTORY_DAILY_TIMEFRAMES) frames.set(periodKey(frame), frame);
 for (const frame of INTRADAY_TIMEFRAMES) frames.set(String(intradayMinutes(frame)), frame);
+
+// A custom minute count never crosses the network. Only a native base whose
+// candles fit wholly inside the requested buckets can supply the aggregation.
+function minuteBase(minutes: number): IntradayBase {
+  return minutes % 30 === 0 ? '30m' : minutes % 5 === 0 ? '5m' : '1m';
+}
 
 // Only request windows not already covered by the chart. Canonicalizing the list
 // keeps repeated worker replies (including different orderings) from restarting it.
@@ -35,12 +42,16 @@ function planRanges(key: string) {
   const ranges: (StoredRange & { minimum: number })[] = [];
   const items = requests.map(request => {
     const symbol = historySymbolFor(request.symbol.trim().toUpperCase());
-    const frame = frames.get(periodKey(request.period));
+    // reserveHistory has already validated whole minutes in [1, 1440].
+    const frame = frames.get(periodKey(request.period)) ?? (/^\d+$/.test(request.period) ? Number(request.period) : undefined);
     const label = request.symbol + ' · ' + request.period;
     if (!historyPilot || !symbol || !frame) return { label };
-    const interval = historyIntervalOf(frame);
+    const base = typeof frame === 'number' ? minuteBase(frame) : frame;
+    const interval = historyIntervalOf(base);
     const mode = isCryptoSymbol(symbol) ? 'continuous' : 'regular';
-    const { bars } = sourceNeed({ end: null, bars: request.limit }, frame, mode).need;
+    const session = mode === 'continuous' ? 1440 : 390;
+    const multiple = typeof frame === 'number' ? Math.min(frame, session) / INTRADAY_BASES[minuteBase(frame)] : 1;
+    const bars = sourceNeed({ end: null, bars: request.limit }, base, mode).need.bars * multiple;
     let index = ranges.findIndex(r => r.symbol === symbol && r.interval === interval);
     if (index < 0) index = ranges.push({ symbol, interval, bars, minimum: request.limit }) - 1;
     else {
@@ -64,7 +75,7 @@ function planRanges(key: string) {
 
 // Identical panels use the same converted candles until the cache replaces the
 // segment. A daily series shared by D/W/M only needs one set of network pages.
-const converted = new WeakMap<Segment, Map<HistoryTimeframe, { bars: Feed['bars']; all: boolean }>>();
+const converted = new WeakMap<Segment, Map<PanelFrame, { bars: Feed['bars']; all: boolean }>>();
 const windows = new WeakMap<Feed['bars'], Map<string, Feed['bars']>>();
 
 // Keep references across additions to the requested set. The host then only
@@ -83,7 +94,7 @@ function windowOf(bars: Feed['bars'], end: number, limit: number) {
   return slice;
 }
 
-function closedBars(segment: Segment, symbol: string, frame: HistoryTimeframe, limit: number, cutoff: number) {
+function closedBars(segment: Segment, symbol: string, frame: PanelFrame, limit: number, cutoff: number) {
   let cache = converted.get(segment);
   const prior = cache?.get(frame);
   if (prior && (prior.all || confirmedEnd(prior.bars, cutoff) >= limit)) return prior.bars;
@@ -91,16 +102,23 @@ function closedBars(segment: Segment, symbol: string, frame: HistoryTimeframe, l
   const mode = utc ? 'continuous' : 'regular';
   const recent = segment.bars.slice(-maxSourceBars);
   const from = recent.length < segment.bars.length ? recent[0].time : segment.from;
-  const { bars } = timeframeBars(recent, frame, mode, from, segment.to);
+  const interval = typeof frame === 'number' ? minuteBase(frame) : historyIntervalOf(frame);
+  if (typeof frame === 'number') {
+    const step = INTRADAY_BASES[minuteBase(frame)] * 60;
+    if (recent.some((bar, i) => !Number.isSafeInteger(bar.time) || bar.time % step !== 0 ||
+        (i > 0 && bar.time <= recent[i-1].time) || ![bar.open,bar.high,bar.low,bar.close,bar.volume].every(Number.isFinite))) return [];
+  }
+  const bars = typeof frame === 'number' ? intradayStretch(recent, frame, mode, from, segment.to)
+    : timeframeBars(recent, frame, mode, from, segment.to).bars;
   if (!bars.length) return [];
   // A native page can be much larger than the requested window. Convert just
   // the newest rows plus a possibly open candle. A historical chart cutoff
   // or a subsequent deeper request can still use the full cached page.
-  const input = { symbol, timeframe: frame, utc, extended: false, bars: bars.slice(-limit - 1), daily: [] };
+  const timeframe = typeof frame === 'number' ? `${frame}m` as const : frame;
+  const input = { symbol, timeframe, utc, extended: false, bars: bars.slice(-limit - 1), daily: [] };
   let series = builderPineMarket(input).bars;
   // A grouped week must not close just because Friday has elapsed if the
   // underlying daily history currently ends on Thursday.
-  const interval = historyIntervalOf(frame);
   const end = interval === frame ? series.at(-1)!.closeTime! : builderPineMarket({
     ...input, timeframe: interval, bars: recent.slice(-1), extended: true,
   }).bars[0].closeTime!;
@@ -110,6 +128,7 @@ function closedBars(segment: Segment, symbol: string, frame: HistoryTimeframe, l
   }
   const closed = series.slice(0, confirmedEnd(series, through));
   if (!cache) converted.set(segment, cache = new Map());
+  if (cache.size >= MAX_HISTORY_DEMANDS && !cache.has(frame)) cache.delete(cache.keys().next().value!);
   cache.set(frame, { bars: closed, all: series.length === bars.length });
   return closed;
 }

@@ -1,3 +1,5 @@
+import { planBatchMetrics } from './batchMetrics.ts';
+import { INTRADAY_TIMEFRAMES, intradayMinutes } from '../chart/intraday.ts';
 import { minutes, periodKey, resolveFrame, validTimes, type Frame, type Market } from '../builder/pineMarket.ts';
 import type { Bar } from '../builder/series.ts';
 import { weeklyUniverse } from '../builder/program/universe.ts';
@@ -10,6 +12,7 @@ import { confirmedEnd, MAX_HISTORY_DEMANDS, MAX_HISTORY_LOOKBACK, reserveHistory
 
 type HistoryOptions = {period?:string; limit?:number;fields?:readonly (typeof historyFields)[number][]};
 type Selection = string | {ta:string; args?:readonly (number|string|boolean)[]; output?:number};
+const nativeMinutes=new Set<number>(INTRADAY_TIMEFRAMES.map(intradayMinutes));
 const sources=['open','high','low','close','volume','price','hl2','hlc3','ohlc4','openTime','closeTime'];
 
 function options(value:unknown,keys:string[]) {
@@ -131,11 +134,22 @@ export function createHistory(data:SDKData, market:Market, request?:(demand:Hist
     return rows.get(symbol);
   }
 
+  // Preserve custom intervals supported by Pine (e.g. 10 from 5 minutes)
+  // even when the host only knows how to load its native chart timeframes.
+  function derived(symbol:string,period:string) {
+    if (!request || !data.bars.length || !/^\d+$/.test(period)) return false;
+    const target=minutes(period);
+    return !nativeMinutes.has(target) && market.feeds.some(feed=>{
+      if (feed.symbol!==symbol) return false;
+      const base=minutes(feed.period);
+      return base<target && target%base===0;
+    });
+  }
   function demand(symbol:string,period:string,limit:number) {
     if (!symbol) return;
     const next={symbol,period:periodKey(period),limit};
     reserveHistory(used,next);
-    request?.(next);
+    if (!derived(symbol,period)) request?.(next);
   }
   function frameFor(symbol:string,period:string) {
     const key=JSON.stringify([symbol,periodKey(period)]);
@@ -155,7 +169,7 @@ export function createHistory(data:SDKData, market:Market, request?:(demand:Hist
     if (cached) return cached;
     const exact=exactFeed(symbol,period);
     if (!exact) {
-      if (request) return;
+      if (request && !derived(symbol,period)) return;
       const frame=frameFor(symbol,period);
       return frame && {bars:frame.bars,end:(frame.confirmed.at(-1)??-1)+1};
     }
@@ -222,7 +236,7 @@ export function createHistory(data:SDKData, market:Market, request?:(demand:Hist
     const base=request ? minutes(data.period) : 0;
     if (request && lower && interval>=base) throw Error('securityLowerTF exige um intervalo menor que o do gráfico.');
     const limit=Math.min(MAX_HISTORY_LOOKBACK,Math.max(300,Math.ceil(data.bars.length*base/interval)));
-    if (!data.bars.length || (request && !exactFeed(symbol,period))) {
+    if (!data.bars.length || (request && !exactFeed(symbol,period) && !derived(symbol,period))) {
       selectSeries([],field);
       demand(symbol,period,limit);
       return [];
@@ -265,8 +279,11 @@ export function createHistory(data:SDKData, market:Market, request?:(demand:Hist
   }
   return {
     history, stages, symbols,
-    demandGet(symbol:string) {
-      if (!data.universe) demand(symbol,data.period,300);
+    demandGet(symbol:string,fields:string|readonly string[]) {
+      if (data.universe) return;
+      const plan=planBatchMetrics(typeof fields==='string' ? [fields] : fields);
+      const limit=plan.unsupported.length ? Math.max(plan.bars,300) : plan.bars;
+      if (limit) demand(symbol,data.period,limit);
     },
     resetFrames:()=>used.clear(),
     cachedHistory(symbol=historySymbol(),params:HistoryOptions={}) {

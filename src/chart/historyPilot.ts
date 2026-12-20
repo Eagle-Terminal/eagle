@@ -1,3 +1,5 @@
+import { dailyRevision, observeDailyRevision, onDailyRevision, resetDailyRevisions } from './dailyRevision.ts';
+import { panelRequest } from './panelRequests.ts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { groupDailyBars, exchangeChartTime, nextTimeframeStart } from './barAggregation.ts';
 import type { Bar } from './barAggregation.ts';
@@ -48,7 +50,7 @@ const PREFETCH: Record<HistoryInterval, { threshold: number; reserve: number }> 
 let maxSeries = DEFAULT_MAX_SERIES;
 let maxBars = DEFAULT_MAX_BARS;
 // `revision`: the service's adjustment revision of the bars held (when it stores history); bars of two revisions never meet.
-type CachedSeries = { expiresAt: number; segments: Segment[]; answered: Set<string>; revision?: number };
+type CachedSeries = { trimmed?: boolean; expiresAt: number; segments: Segment[]; answered: Set<string>; revision?: number };
 // From the least to the most recently used. `expiresAt` applies to the head; older stretches belong to closed sessions.
 const series = new Map<SeriesKey, CachedSeries>();
 const inFlight = new Map<string, Promise<void>>();
@@ -174,7 +176,7 @@ function protectedSegments(key: SeriesKey, entry: CachedSeries) {
     if (!segment) continue;
     const end = need.end === null ? segment.bars.length : countUntil(segment.bars, need.end);
     // Keep the normal opening window for a live view, including when a new panel has yet to measure its plot.
-    const initial = HISTORY_INITIAL_BARS[key.split('|')[1] as HistoryInterval];
+    const initial = 'supplemental' in need ? 0 : HISTORY_INITIAL_BARS[key.split('|')[1] as HistoryInterval];
     const start = Math.max(0, end - Math.max(Math.ceil(need.bars), need.end === null ? initial : 0));
     if (start === 0 && end === segment.bars.length) {
       retained = mergeSegment(retained, segment);
@@ -202,7 +204,9 @@ function evict() {
     const segments = protectedSegments(key, entry);
     const removed = barCount(entry.segments) - barCount(segments);
     if (removed <= 0) continue;
-    series.set(key, { ...entry, segments, answered: new Set() });
+    const initial = HISTORY_INITIAL_BARS[key.split('|')[1] as HistoryInterval];
+    const trimmed = entry.trimmed || (head(segments)?.bars.length ?? 0) < Math.min(initial,head(entry.segments)?.bars.length ?? 0);
+    series.set(key, { ...entry, trimmed, segments, answered: new Set() });
     total -= removed;
     evictions++;
     listeners.get(key)?.forEach((_, receive) => receive());
@@ -259,6 +263,9 @@ function load(key: SeriesKey, request: 'head' | RangeRequest): Promise<void> {
     const body: { bars: Bar[]; reachedStart?: boolean; coveredUntil?: number; after?: number; revision?: number } =
       empty ? { bars: [], reachedStart: true } : await response.json();
     const { bars, revision } = body;
+    if (interval === '1D' && !empty && !observeDailyRevision(symbol, revision ?? 0)) {
+      throw new HistoryLoadError('stale-revision');
+    }
     let current = series.get(key);
     // A new split adjustment: everything held of the series goes, and the charts ask again for what they show.
     if (current && revision !== undefined && current.revision !== undefined && current.revision !== revision) {
@@ -281,7 +288,7 @@ function load(key: SeriesKey, request: 'head' | RangeRequest): Promise<void> {
     log.push({ series: key, request: request === 'head' ? 'head' : `before ${request.before}${request.after ? ' after ' + request.after : ''} bars ${request.bars}`,
       received: bars.length, ms: Math.round(performance.now() - startedAt) });
     if (log.length > 200) log.shift();
-    remember(key, { expiresAt, segments: next, answered, revision: revision ?? current?.revision });
+    remember(key, { expiresAt, trimmed: request !== 'head' && current?.trimmed, segments: next, answered, revision: revision ?? current?.revision });
     evict();
     listeners.get(key)?.forEach((_, listener) => listener());
   }).finally(() => {
@@ -291,6 +298,51 @@ function load(key: SeriesKey, request: 'head' | RangeRequest): Promise<void> {
   inFlight.set(pendingId, promise);
   cancels.set(pendingId, cancel);
   return promise;
+}
+
+// The service may notice an adjustment while serving another consumer.
+// Wait for the current load to publish its own revision before invalidating.
+onDailyRevision((symbol, revision) => {
+  const key = keyOf(symbol, '1D');
+  queueMicrotask(() => {
+    const current = series.get(key);
+    if (current && (current.revision ?? 0) >= revision) return;
+    if (current) series.delete(key);
+    listeners.get(key)?.forEach((_, receive) => receive());
+    if (listeners.get(key)?.size) {
+      const reload = () => {
+        const native = [...listeners.get(key)?.values() ?? []].some(getNeed => {
+          const need = getNeed();
+          return need && !('supplemental' in need);
+        });
+        if (native && !fresh(key)) void load(key, 'head').catch(() => {});
+      };
+      const prior = inFlight.get(key);
+      if (prior) void prior.then(reload, reload);
+      else reload();
+    }
+  });
+});
+
+// Metric consumers of the initial page can join a chart load without
+// subscribing to the live stream or opening a second HTTP request.
+export async function metricHistoryHead(symbol: HistorySymbol, interval: HistoryInterval) {
+  const key = keyOf(symbol, interval);
+  // Keep the head pinned while the metrics consumer awaits it, even when
+  // a chart for the same ticker is closed or a large screen is open.
+  const subscribers = listeners.get(key) ?? new Map();
+  const receive = () => {};
+  listeners.set(key, subscribers.set(receive, () => recentNeed));
+  try {
+    if (!fresh(key) || series.get(key)?.trimmed) await load(key, 'head');
+    const page = head(series.get(key)?.segments ?? []);
+    if (page) return { bars: page.bars.length <= HISTORY_INITIAL_BARS[interval]
+      ? page.bars : page.bars.slice(-HISTORY_INITIAL_BARS[interval]) };
+  } finally {
+    subscribers.delete(receive);
+    if (!subscribers.size && listeners.get(key) === subscribers) listeners.delete(key);
+    evict();
+  }
 }
 
 // Stretches asked of SQLite only (`source=stored`), by series and start: each is asked once per page.
@@ -377,12 +429,12 @@ export function useHistorySeries(symbols: readonly HistorySymbol[], interval?: H
     if (!id) return;
     let active = true;
     setFailed(undefined);
-    const queue = (id.split(',') as SeriesKey[]).filter(key => !fresh(key));
+    const queue = (id.split(',') as SeriesKey[]).filter(key => !fresh(key) || series.get(key)?.trimmed);
     let next = 0;
     async function worker() {
       while (active && next < queue.length) {
         const key = queue[next++];
-        if (fresh(key)) continue;
+        if (fresh(key) && !series.get(key)?.trimmed) continue;
         // Success reaches this chart through the listeners, like every other chart showing the series.
         await load(key, 'head').catch(() => {
           if (active) setFailed(current => ({ id, keys: [...current?.id === id ? current.keys : [], key] }));
@@ -422,13 +474,11 @@ export function useChartHistory(symbol?: HistorySymbol, interval?: HistoryInterv
 // Supplemental series are snapshots, not chart views. Share the native cache and
 // in-flight pages, but don't subscribe each requested asset to the live service.
 export type StoredRange = { symbol: HistorySymbol; interval: HistoryInterval; bars: number };
-const rangeQueue: (() => void)[] = [];
-let rangeSlots = 3;
 // Share the queued job itself. Otherwise a second panel that gets a slot after
 // the first finishes could repeat a failed or immediately expired request.
 const queued = new Map<string, { viewers: (() => boolean)[]; task: Promise<Segment | undefined> }>();
 function sharedSnapshot(key: SeriesKey, bars: number, active: () => boolean, force: boolean) {
-  const id = key + '|' + bars;
+  const id = key + '|' + bars + '|' + (key.endsWith('|1D') ? dailyRevision(key.split('|')[0]) : 0);
   const existing = queued.get(id);
   if (existing) {
     existing.viewers.push(active);
@@ -442,9 +492,7 @@ function sharedSnapshot(key: SeriesKey, bars: number, active: () => boolean, for
 }
 
 async function loadSnapshot(key: SeriesKey, bars: number, active: () => boolean, force: boolean) {
-  if (rangeSlots) rangeSlots--;
-  else await new Promise<void>(resume => rangeQueue.push(resume));
-  try {
+  return panelRequest(async () => {
     if (!active()) return;
     if (force || !fresh(key)) await load(key, 'head');
     const need = { end: null, bars };
@@ -456,13 +504,13 @@ async function loadSnapshot(key: SeriesKey, bars: number, active: () => boolean,
       const plan = planHistory(entry.segments, need, true, range => entry.answered.has(requestId(key, range)));
       if (!plan.request || plan.request === 'head' || page === 3) return plan.segment;
       try { await load(key, { ...plan.request, background: true }); }
-      catch { return plan.segment; } // Keep the recent bars when an older page fails.
+      catch {
+        // Only keep the previous window when the failure is unrelated to a
+        // new adjustment. A late prefix must never resurrect invalid bars.
+        return active() && series.get(key) === entry ? plan.segment : undefined;
+      }
     }
-  } finally {
-    const next = rangeQueue.shift();
-    if (next) next();
-    else rangeSlots++;
-  }
+  });
 }
 
 // The caller groups equal series and memoizes the request list. Publish only a
@@ -471,24 +519,27 @@ export function useStoredRanges(ranges: readonly StoredRange[]) {
   const keys = useMemo(() => ranges.map(({ symbol, interval }) => keyOf(symbol, interval)), [ranges]);
   // Pin each requested window independently. One deep series in a broad screen
   // must not pin that same depth for every other asset already in the cache.
-  const needs = useMemo(() => new Map(keys.map((key, i) => [key, { end: null, bars: ranges[i].bars }])), [keys, ranges]);
+  const needs = useMemo(() => new Map(keys.map((key, i) => [key, { end: null, bars: ranges[i].bars, supplemental: true }])), [keys, ranges]);
   useSeriesListeners(keys, key => needs.get(key));
   const [attempt, setAttempt] = useState<{ ranges?: readonly StoredRange[]; force?: ReadonlySet<number> }>({});
   const retry = useCallback((force: ReadonlySet<number>) => {
     if (force.size) setAttempt({ ranges, force });
   }, [ranges]);
-  const [batch, setBatch] = useState<{ ranges: readonly StoredRange[]; attempt: typeof attempt; segments: (Segment | undefined)[] }>();
+  // A quote can announce a split before these candles are reloaded. Retire
+  // old windows immediately, even when reloading the adjusted series fails.
+  const versions = ranges.map(r => r.interval === '1D' ? dailyRevision(r.symbol) : 0).join(',');
+  const [batch, setBatch] = useState<{ ranges: readonly StoredRange[]; versions: string; attempt: typeof attempt; segments: (Segment | undefined)[] }>();
   useEffect(() => {
     if (!ranges.length) { setBatch(undefined); return; }
     let active = true;
     const pending = ranges.map(({ bars }, i) =>
       sharedSnapshot(keys[i], bars, () => active, attempt.ranges === ranges && !!attempt.force?.has(i)));
     void Promise.all(pending).then(segments => {
-      if (active) setBatch({ ranges, attempt, segments });
+      if (active) setBatch({ ranges, versions, attempt, segments });
     });
     return () => { active = false; };
-  }, [keys, ranges, attempt]);
-  const segments = batch?.ranges === ranges && batch.attempt === attempt ? batch.segments : undefined;
+  }, [keys, ranges, attempt, versions]);
+  const segments = batch?.ranges === ranges && batch.versions === versions && batch.attempt === attempt ? batch.segments : undefined;
   // Follow refreshes from another chart and the service TTL. No polling in
   // hidden tabs or if an error / missing TTL leaves no future expiration.
   const changed = segments?.some((segment, i) => fresh(keys[i]) && head(series.get(keys[i])!.segments) !== segment);
@@ -823,6 +874,7 @@ export function configureHistoryCache({ maxSeries: limit = DEFAULT_MAX_SERIES, m
   maxSeries = limit;
   maxBars = barLimit;
   if (reset) {
+    resetDailyRevisions();
     series.clear();
     storedAsked.clear();
     log.length = 0;

@@ -1,5 +1,8 @@
 import { periodKey, type Feed } from '../builder/pineMarket.ts';
-import { createTaStep, PineTa } from '../builder/pineTa.ts';
+import { atr } from '../chart/calc/atr.ts';
+import { rsi } from '../chart/calc/indicators.ts';
+import { ema, sma } from '../chart/calc/ma.ts';
+import { watchMetricId } from '../metrics/formulaKey.ts';
 import { completeBars, maxWeeks, weekFriday, type Member } from '../builder/program/universe.ts';
 import { latestStage } from '../stage/stage.ts';
 import { marketFields, type BasicFieldId, type MarketField } from './fields.ts';
@@ -57,27 +60,17 @@ function technical(method: 'sma' | 'ema' | 'rsi', period: number) {
   return (source: QuoteSource) => {
     const bars = observations(source);
     if (bars.length < period) return null;
-    if (method === 'sma') {
-      let sum = 0;
-      for (let i = bars.length - period; i < bars.length; i++) sum += bars[i].close;
-      return sum / period;
-    }
-    const step = createTaStep('ta.' + method, period);
-    let value = null;
-    for (let i = 0; i < bars.length; i++) value = step(bars[i].close, true);
-    return value;
+    // Market columns follow the native chart and Screener. Pine has its
+    // own streaming semantics, including how it treats a flat RSI.
+    const closes = (method === 'sma' ? bars.slice(-period) : bars).map(bar => bar.close);
+    const calculate = method === 'sma' ? sma : method === 'ema' ? ema : rsi;
+    const value = calculate(closes, period).at(-1);
+    return value !== undefined && Number.isFinite(value) ? value : null;
   };
 }
 
 function atr14(source: Source) {
-  const bars=candles(source);
-  if (!bars.length) return null;
-  const ta = new PineTa();
-  let value = null;
-  for (const [i, bar] of bars.entries()) {
-    value = ta.call('ta.atr', [14], bar, bars[i - 1], i, 'atr14');
-  }
-  return value;
+  return atr(candles(source), 14).at(-1) ?? null;
 }
 
 function stageAnalysis(source: Source) {
@@ -198,10 +191,22 @@ function compare(a: Value, b: Value, descending: boolean) {
   return descending ? -delta : delta;
 }
 
+// CHANGE means an absolute move in the Registry, ADR denotes a security
+// type. Their watchlist meanings use PCT_D and adrPct20d in the SDK.
+const aliases = new Map(Object.entries({
+  PREVIOUS_CLOSE: 'previousClose', PCT_D: 'changePct', PCT_WTD: 'changePctWtd',
+  MA20: 'sma20', MA50: 'sma50', MA200: 'sma200', RSI: 'rsi14', ATR: 'atr14',
+}));
+export function marketFieldName(name: string) {
+  const key = name.trim().toUpperCase();
+  return aliases.get(key) ?? watchMetricId(key) ?? name;
+}
+
 function fieldResolver(resolveField?: (field: string) => string) {
   return (name: string) => {
     if (typeof name !== 'string' || name.length > 256 || !name.trim()) throw Error('Use um nome de campo de até 256 caracteres.');
-    const field = byId.get(resolveField ? resolveField(name) : name);
+    const id = marketFieldName(name);
+    const field = byId.get(resolveField ? resolveField(id) : id);
     if (!field) throw Error('Campo desconhecido ou indisponível no Eagle: ' + name + '.');
     return field;
   };

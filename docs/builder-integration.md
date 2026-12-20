@@ -128,11 +128,30 @@ e bloqueia a cópia na interface, mas não garante sigilo no cliente.
 - O Eagle usa o catálogo, o calendário e o cache do gráfico oficial.
   Séries adicionais usam barras fechadas, com atualização conforme a
   validade do cache. Consultas de `security` e `securityLowerTF` são
-  alinhadas às barras do gráfico. O limite é de 24 pares de ativo e
-  período e até 5.000 barras por consulta, conforme a cobertura disponível.
-  Cada painel pode consultar até 120.000 barras de origem por lote,
-  com até 12.500 por série antes da agregação. Até três carregamentos
-  adicionais rodam em paralelo entre painéis.
+  alinhadas às barras do gráfico. O limite é de 128 pares de ativo e
+  período, com até 5.000 barras por série e até 120.000 barras pedidas
+  pelo painel. A maior janela de cada série conta uma vez. A seleção de
+  barras de origem para agrupar períodos usa até 12.500 por série e
+  120.000 no total. O tamanho real das páginas do serviço pode ser maior.
+  As cargas de históricos suplementares e as páginas de cotações dividem
+  três vagas por aba. O gráfico nativo tem prioridade no serviço.
+- Para rankings diários, `eagle.quotes` recebe até 5.000 ativos e 32
+  campos de mercado, com um orçamento de 120.000 pares de ativo e campo.
+  O limite de cada página de resultados é de 500 linhas. Solicitar o preço
+  de todos e dois indicadores para um deles consome 5.002 valores. O
+  cliente agrupa as colunas de cada ativo em lotes de até 100 símbolos.
+  Uma resposta válida pode servir a outro painel que pede menos colunas.
+  Ajustes do histórico diário invalidam os valores da revisão anterior.
+- Os cálculos diários usam sessões encerradas. O RSI14 e a EMA20 das
+  cotações usam até 750 barras. Métricas do catálogo como a distância
+  para a EMA200 usam até 1.600. Uma consulta extensa com cache vazio
+  pode aguardar várias janelas de cota do serviço. Use a cobertura da
+  resposta para distinguir ativos ausentes de ativos que não passaram
+  pelo filtro. A lista filtrada usa os resultados disponíveis no
+  dashboard e pode ficar incompleta enquanto as regras são avaliadas.
+- `change` no SDK é a variação em unidades de preço. Para a variação
+  percentual da Watchlist, peça `changePct` ou `PCT_D`. Os cálculos
+  explícitos em Pine continuam com a semântica da linguagem.
 - O código do painel não recebe URLs nem credenciais. O histórico é
   solicitado pelo Eagle apenas para ativos e períodos do catálogo.
   CSV continua isolado. Se faltar uma série, as demais permanecem
@@ -149,6 +168,24 @@ e bloqueia a cópia na interface, mas não garante sigilo no cliente.
 - O pool compartilha cálculos entre painéis compatíveis. Se um worker
   compartilhado travar, o painel vizinho reinicia isolado e recupera as
   preferências salvas. Eventos pendentes e estado temporário são descartados.
+
+## Ensaio local com 5.000 ativos
+
+Use o Node 24 e execute cada cenário em seu próprio processo. O ensaio
+estende o catálogo apenas na memória do processo de teste, simula a fonte
+de barras e usa a paginação e os limites normais do serviço. Não requer
+chaves de API. Mede uma sessão encerrada, sem latência de rede real.
+
+```sh
+node --import ./test/register-tsx.mjs test/builderScale.mjs
+node --import ./test/register-tsx.mjs test/builderScale.mjs --full
+```
+
+O primeiro cenário pede preço para todos e SMA200 e RSI14 para um ativo.
+O segundo pede preço, SMA50, SMA200 e RSI14 para todos com um gráfico
+aberto em paralelo. Ambos conferem dois consumidores, o filtro e a
+ordenação, os acertos de cache e as páginas da fonte. O cenário completo
+pode levar mais de dois minutos devido à cota compartilhada.
 
 ## Retorno à versão anterior
 

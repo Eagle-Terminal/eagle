@@ -3,7 +3,10 @@ import { afterEach, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, useState } from 'react';
 import { cleanup, render } from '../../../test/render.mjs';
-import { configureHistoryCache } from '../../chart/historyPilot.ts';
+import { loadPanelQuotes } from '../usePanelQuotes.ts';
+import { observeDailyRevision } from '../../chart/dailyRevision.ts';
+import { useMetricSnapshots } from '../../metrics/useMetrics.ts';
+import { configureHistoryCache, historyCacheStats, useHistorySeries } from '../../chart/historyPilot.ts';
 import { HISTORY_SEARCH, HISTORY_PILOT_SYMBOLS } from '../../chart/historyUniverse.ts';
 import { createSDKBridge } from '../../eagle/sdk.ts';
 import { MAX_HISTORY_BARS, MAX_HISTORY_DEMANDS, reserveHistory, type HistoryDemand } from '../../eagle/historyDemand.ts';
@@ -244,4 +247,133 @@ it('bounds grouped native lookbacks before requesting older pages', async t => {
   assert.equal(older.length,requests.length);
   assert.equal(older.reduce((sum,n)=>sum+n,requests.length),MAX_HISTORY_BARS);
   assert.equal(result.missing.length,requests.length);
+});
+
+it('shares three slots between quotes and history and never shows pre-adjustment bars after a failed reload', async t => {
+  const base=emptyPanelData();
+  const stocks=HISTORY_PILOT_SYMBOLS.slice(0,12);
+  const demands=stocks.map(symbol=>({symbol,period:'D',limit:1}));
+  const bars=[{time: Date.parse('2026-10-12')/1000,open:100,high:100,low:100,close:100,volume:15}];
+  let revision=1, active=0, peak=0, calls=0;
+  t.mock.method(globalThis,'fetch',async (path:string)=>{
+    const params=new URL(path,'http://localhost').searchParams;
+    peak=Math.max(peak,++active);
+    await Promise.resolve();
+    active--;
+    const headers={'X-Eagle-History-TTL':'60000'};
+    if (params.has('symbols')) {
+      const rows=stocks.map(symbol=>({symbol,asOf:'2026-10-12',values:{price:50},revision:2}));
+      return Response.json({rows},{headers});
+    }
+    calls++;
+    if (revision===2) return new Response(null,{status:503});
+    return Response.json({bars,revision},{headers});
+  });
+  let result!:ReturnType<typeof usePanelHistory>;
+  function Probe(){ result=usePanelHistory(demands,base);return null; }
+  await render(<Probe/>);
+  assert.equal(result.feeds.length,12);
+  assert.equal(calls,12);
+  revision=2;
+  await act(async()=>{ await loadPanelQuotes({symbols:stocks,fields:['price'],directory:false}); });
+  assert.equal(result.feeds.length,0);
+  assert.equal(result.missing.length,12);
+  assert.ok(result.retry);
+  assert.equal(calls,24);
+  assert.equal(peak,3);
+  assert.equal(historyCacheStats().bars,0);
+  assert.equal(observeDailyRevision(stocks[0],1),false);
+});
+
+it('does not pin 128 full intraday opening pages for tiny supplemental windows',async t=>{
+  const stocks=HISTORY_SEARCH.filter(x=>!x.ticker.endsWith('USD')).slice(0,128);
+  const base=emptyPanelData();
+  const demands=stocks.map(({ticker})=>({symbol:ticker,period:'5',limit:1}));
+  const bars=Array.from({length:1920},(_,i)=>({
+    time:Date.parse('2026-10-16T16:00:00Z')/1000-(1920-i)*300,open:1,high:2,low:1,close:2,volume:3,
+  }));
+  let peak=0, active=0;
+  t.mock.method(globalThis,'fetch',async (path:string)=>{
+    const symbols=new URL(path,'http://localhost').searchParams.get('symbols');
+    const headers={'X-Eagle-History-TTL':'60000'};
+    peak=Math.max(peak,++active);
+    await new Promise(resolve=>setImmediate(resolve));
+    active--;
+    return symbols ? Response.json({rows:symbols.split(',').map(symbol=>({
+      symbol,values:{volume:3},asOf:'2026-10-16',
+    }))},{headers}) : Response.json({bars},{headers});
+  });
+  let result!:ReturnType<typeof usePanelHistory>;
+  function Probe(){ result=usePanelHistory(demands,base); return null; }
+  await Promise.all([render(<Probe/>),loadPanelQuotes({symbols:stocks.map(s=>s.ticker),fields:['volume'],directory:false})]);
+  assert.equal(peak,3);
+  assert.equal(result.feeds.length,128);
+  const {bars:held,maxBars}=historyCacheStats();
+  assert.ok(held<=maxBars, 'retained '+held+' of '+maxBars+' bars');
+});
+
+it('rejects a late historical prefix when a quote advances the split revision',async t=>{
+  const base=emptyPanelData();
+  const requests=[{symbol:'MSFT',period:'D',limit:2}];
+  const bars=[{time:Date.parse('2026-10-12')/1000,open:100,high:100,low:100,close:100,volume:15}];
+  let revision=1;
+  let finish!:(r:Response)=>void;
+  const headers={'X-Eagle-History-TTL':'60000'};
+  t.mock.method(globalThis,'fetch',async (path:string)=>{
+    if (path.includes('before=')) return new Promise<Response>(resolve=>{finish=resolve;});
+    if (revision===1) return Response.json({bars,revision},{headers});
+    const adjusted=bars.map(b=>({...b,open:50,high:50,low:50,close:50}));
+    return Response.json({bars:[{...adjusted[0],time:adjusted[0].time-86400},...adjusted],revision},{headers});
+  });
+  let result!:ReturnType<typeof usePanelHistory>;
+  function Probe(){ result=usePanelHistory(requests,base);return null; }
+  await render(<Probe/>);
+  assert.ok(result.loading);
+  revision=2;
+  await act(async()=>{ observeDailyRevision('MSFT',revision); });
+  await act(async()=>{ finish(Response.json({bars:[{...bars[0],time:bars[0].time-86400}],revision:1},{headers})); });
+  assert.deepEqual(result.feeds[0].bars.map(b=>b.close),[50,50]);
+  assert.equal(result.loading,false);
+});
+
+it('shares the daily SPY head with catalog benchmarks, the native chart and panel histories',async t=>{
+  const paths:string[]=[];
+  const base=emptyPanelData();
+  const requests=[{symbol:'SPY',period:'D',limit:1}];
+  t.mock.method(globalThis,'fetch',async (path:string)=>{
+    paths.push(path);
+    const bars=[{time:Date.parse('2026-10-12')/1000,open:90,high:100,low:90,close:100,volume:15}];
+    const value=path.startsWith('/api/chart-history') ? {bars} : {};
+    return Response.json(value,{headers:{'X-Eagle-History-TTL':'60000'}});
+  });
+  function Probe(){
+    useHistorySeries(['SPY'],'1D');
+    usePanelHistory(requests,base);
+    useMetricSnapshots(['SPY'],true);
+    return null;
+  }
+  await render(<><Probe/><Probe/></>);
+  assert.equal(paths.filter(path=>path==='/api/chart-history?symbol=SPY&interval=1D').length,1);
+  assert.equal(paths.filter(path=>path.includes('bars=1600')).length,1);
+});
+
+it('does not use a superseded daily close to calculate market capitalization',async t=>{
+  observeDailyRevision('MSFT',2);
+  let snapshot!:ReturnType<typeof useMetricSnapshots>;
+  let closeRequests=0;
+  t.mock.method(globalThis,'fetch',async (path:string)=>{
+    if (path.includes('metric-inputs')) return Response.json({profile:{sharesOutstanding:100}});
+    closeRequests++;
+    const close=closeRequests===1 ? 100 : 50;
+    return Response.json({revision:closeRequests===1 ? 1 : 3,bars:[{time:Date.parse('2026-10-12')/1000,close}]});
+  });
+  function Probe(){snapshot=useMetricSnapshots(['MSFT'],'capitalization');return null;}
+  await render(<Probe/>);
+  const settle=async()=>{ for(let i=0;i<100 && !snapshot.MSFT;i++) await act(async()=>{ await new Promise(resolve=>setTimeout(resolve,5)); }); };
+  await settle();
+  assert.equal(closeRequests,1);
+  assert.equal(snapshot.MSFT.values['LAB-10003'],undefined);
+  await act(async()=>{observeDailyRevision('MSFT',3);});
+  await settle();
+  assert.equal(snapshot.MSFT.values['LAB-10003'],5000);
 });

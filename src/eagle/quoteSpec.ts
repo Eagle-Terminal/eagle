@@ -6,8 +6,9 @@ export const QUOTE_BATCH_SIZE=100;
 export const MAX_QUOTE_FIELDS=32;
 export const MAX_QUOTE_SYMBOLS=5_000;
 export const MAX_QUOTE_VALUES=120_000;
-export type QuoteDemand={symbols:string[]; fields:string[]; directory:boolean};
-export type QuoteRow={symbol:string; asOf:string; values:Record<string,number|string|null>};
+export type QuoteGroup={symbols:string[]; fields:string[]};
+export type QuoteDemand=QuoteGroup & {directory:boolean; groups?:QuoteGroup[]};
+export type QuoteRow={symbol:string; asOf:string; revision?:number; values:Record<string,number|string|null>};
 export type QuoteData={rows:QuoteRow[]; directory?:UniverseDirectory};
 export const profileFields=new Set(['sector','industry','sp500','nasdaq100','dowJones','russell2000']);
 
@@ -26,29 +27,60 @@ export function quoteParams(params: URLSearchParams) {
 
 export type QuoteChannel={data?:QuoteData; request:(query:QuoteDemand)=>void; notice?:(message:string)=>void};
 
-// Account for the union sent over the wire, including queries in different
-// branches of a script. Failed reservations must leave the previous set intact.
+// Reserve only the requested cells. A request for a long moving average on one
+// ticker must not expand the history of every member of an unrelated ranking.
 export function quoteBudget() {
-  const members=new Set<string>(), columns=new Set<string>();
-  let directory=false;
+  const members=new Map<string,readonly string[]>(), columns=new Set<string>();
+  let directory=false, cells=0;
+  let cached:QuoteDemand|undefined;
   return {
     add(d:QuoteDemand) {
       const fields=new Set(d.symbols.length ? [...columns,...d.fields] : columns);
-      const added=d.symbols.filter(s=>!members.has(s));
-      const count=members.size+added.length;
-      if (count>MAX_QUOTE_SYMBOLS || fields.size>MAX_QUOTE_FIELDS || fields.size*count>MAX_QUOTE_VALUES) {
+      const updates=new Map<string,readonly string[]>();
+      // Each existing projection only needs one union per request.
+      const unions=new Map<readonly string[]|undefined,readonly string[]>();
+      let count=members.size, total=cells;
+      for (const symbol of d.symbols) {
+        if (updates.has(symbol)) continue;
+        const prior=members.get(symbol);
+        let next=unions.get(prior);
+        if (!next) {
+          next=[...new Set([...(prior??[]),...d.fields])].sort();
+          unions.set(prior,next);
+        }
+        if (prior?.length===next.length) continue;
+        if (!prior) count++;
+        total+=next.length-(prior?.length??0);
+        updates.set(symbol,next);
+      }
+      if (count>MAX_QUOTE_SYMBOLS || fields.size>MAX_QUOTE_FIELDS || total>MAX_QUOTE_VALUES) {
         throw Error('Limite por painel de 5.000 ativos, 32 campos de mercado ou 120.000 valores. Reduza a seleção.');
       }
-      const grew=added.length>0 || columns.size<fields.size || (!directory && d.directory);
-      directory ||= d.directory;
-      for (const s of added) members.add(s);
+      if (!updates.size && (!d.directory || directory)) return false;
+      for (const [symbol,projection] of updates) members.set(symbol,projection);
       for (const f of fields) columns.add(f);
-      return grew;
+      directory ||= d.directory;
+      cells=total;
+      cached=undefined;
+      return true;
     },
     current():QuoteDemand|undefined {
-      if (!directory && !members.size) return;
-      return {symbols:[...members].sort(),fields:members.size ? [...columns].sort() : [],directory};
+      if (cached || (!directory && !members.size)) return cached;
+      const symbols=[...members.keys()].sort(), fields=[...columns].sort();
+      cached={symbols,fields,directory};
+      if (cells!==symbols.length*fields.length) {
+        const groups=new Map<string,QuoteGroup>();
+        for (const symbol of symbols) {
+          const projection=members.get(symbol)!;
+          const key=projection.join(',');
+          let group=groups.get(key);
+          if (!group) groups.set(key,group={symbols:[],fields:[...projection]});
+          group.symbols.push(symbol);
+        }
+        cached.groups=[...groups.values()];
+      }
+      return cached;
     },
-    clear() { members.clear(); columns.clear(); directory=false; },
+    clear() { members.clear(); columns.clear(); cells=0; directory=false; cached=undefined; },
   };
 }

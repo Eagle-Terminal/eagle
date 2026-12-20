@@ -1,15 +1,17 @@
 import type { Bar } from '../chart/barAggregation.ts';
 import { day, finite, isoDate, type MetricInputs } from '../metrics/inputs.ts';
-import { watchMetricId } from '../metrics/formulaKey.ts';
-import { createMarket, marketFields, marketRowScanner, quoteReaders, type Query } from './market.ts';
+import { HISTORY_INITIAL_BARS } from '../chart/historyUniverse.ts';
+import { METRIC_DAILY_BARS } from '../metrics/historyDepth.ts';
+import { createMarket, marketFieldName, marketFields, marketRowScanner, quoteReaders, type Query } from './market.ts';
 import { extraMetrics } from './metricFields.ts';
 import { profileFields } from './quoteSpec.ts';
 import { resolveField } from './registry.ts';
 
 type Value = number | string | null;
 export type BatchRow = Record<string, Value>;
-const warmUp = 300;
-const maxDepth = 367;
+export const MAX_BATCH_BARS = METRIC_DAILY_BARS;
+const warmUp = HISTORY_INITIAL_BARS['1D'];
+const annualDepth = 367;
 
 const quoteBars = {
   price: 1, open: 1, high: 1, low: 1, volume: 1, previousClose: 2, change: 2, changePct: 2,
@@ -21,8 +23,8 @@ const quoteBars = {
 const depth = new Map<string, number>(Object.entries(quoteBars));
 depth.set('symbol', 0);
 for (const name of profileFields) depth.set(name, 0);
-for (const name of ['high52w', 'low52w', 'stageAnalysis']) depth.set(name, maxDepth);
-depth.set('atr14', warmUp);
+for (const name of ['high52w', 'low52w', 'stageAnalysis']) depth.set(name, annualDepth);
+depth.set('atr14', METRIC_DAILY_BARS);
 for (const { id } of extraMetrics) {
   // Multi-year returns, a benchmark, intraday volume and session VWAP require
   // data outside the daily batch. Do not silently substitute shorter windows.
@@ -34,22 +36,14 @@ for (const { id } of extraMetrics) {
   else if (/^(?:dcr|dollarVolume|openAt|change(?:Pct)?From(?:Open|High|Low))/.test(id)) depth.set(id, 1);
   else if (/^(?:gap|unfilledGap|close(?:Above|Below)|high(?:Above|Below)|low(?:Above|Below))/.test(id)) depth.set(id, 2);
   else if (/^change(?:Pct)?(?:Wtd|FromWeekOpen)$/.test(id)) depth.set(id, 15);
-  else if (/^(?:atr|priceVsEma|previousRange.*Atr)/.test(id)) depth.set(id, warmUp);
-  else depth.set(id, maxDepth);
+  else if (/^(?:atr|priceVsEma|previousRange.*Atr)/.test(id)) depth.set(id, METRIC_DAILY_BARS);
+  else depth.set(id, annualDepth);
 }
-
-// Avoid watchlist shorthands that have a different Registry meaning (CHANGE,
-// ADR). Use PCT_D for the percentage and adrPct20d for the average daily range.
-const aliases = new Map(Object.entries({
-  PREVIOUS_CLOSE: 'previousClose', PCT_D: 'changePct', PCT_WTD: 'changePctWtd',
-  MA20: 'sma20', MA50: 'sma50', MA200: 'sma200', RSI: 'rsi14', ATR: 'atr14',
-}));
 
 export function resolveBatchField(name: string): string {
   if (typeof name !== 'string' || name.length > 256 || !name.trim()) throw Error('Campo de cotação inválido.');
   if (depth.has(name)) return name;
-  const key = name.trim().toUpperCase();
-  const id = aliases.get(key) ?? resolveField(watchMetricId(key) ?? name);
+  const id = resolveField(marketFieldName(name));
   if (!depth.has(id)) throw Error('Campo indisponível nas cotações em lote: ' + name + '.');
   return id;
 }
@@ -83,7 +77,7 @@ function dailyBars({ bars = [], asOf }: MetricInputs) {
     if (!isoDate(asOf) || !finite(time) || day(time) !== asOf) throw Error('Informe asOf em AAAA-MM-DD.');
     while (end && bars[end - 1].time >= time + 86_400) end--;
   }
-  return end === bars.length && end <= maxDepth ? bars : bars.slice(Math.max(0, end - maxDepth), end);
+  return end === bars.length && end <= MAX_BATCH_BARS ? bars : bars.slice(Math.max(0, end - MAX_BATCH_BARS), end);
 }
 
 // Thousands of symbols share the same session dates. Cache just their labels.
@@ -105,21 +99,22 @@ const dailyEquivalents = new Map(Object.entries({
 // panels and pages. Only scalar results are memoized, never a second bar cache.
 export function createBatchProjector(input: MetricInputs) {
   const bars = dailyBars(input);
-  // An unrelated 52-week column must not change the seed of an EMA or RSI.
+  // The chart's default daily series seeds RSI/EMA quotes. Catalog EMA
+  // and ATR metrics use the longer window requested by the native Screener.
   const quotes = { bars: bars.length > warmUp ? bars.slice(-warmUp) : bars };
   const values = new Map<string, Value>();
   return (fields: readonly string[]): BatchRow => {
     let candles: ReturnType<typeof sdkBar>[] | undefined;
-    let annual: ReturnType<typeof createMarket> | undefined, warm: typeof annual;
+    let annual: ReturnType<typeof createMarket> | undefined, detailed: typeof annual;
     function read(id: string): Value {
       if (id === 'symbol') return input.symbol;
       if (profileFields.has(id)) return profileValue(input, id);
       if (Object.hasOwn(quoteReaders, id)) return quoteReaders[id as keyof typeof quoteReaders](quotes);
       // Only calendar-dependent/extended SDK readers need dated SDK candles.
       candles ??= bars.map(sdkBar);
-      const market = depth.get(id) === warmUp && candles.length > warmUp
-        ? warm ??= createMarket({ symbol: input.symbol, period: 'D', bars: candles.slice(-warmUp) })
-        : annual ??= createMarket({ symbol: input.symbol, period: 'D', bars: candles });
+      const market = depth.get(id) !== METRIC_DAILY_BARS && candles.length > annualDepth
+        ? annual ??= createMarket({ symbol: input.symbol, period: 'D', bars: candles.slice(-annualDepth) })
+        : detailed ??= createMarket({ symbol: input.symbol, period: 'D', bars: candles });
       return market.get(input.symbol, id);
     }
     const row: BatchRow = {};

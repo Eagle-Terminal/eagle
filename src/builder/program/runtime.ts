@@ -3,9 +3,10 @@ import type { QuickJSWASMModule } from 'quickjs-emscripten-core';
 import { quoteBudget, type QuoteDemand, type QuoteData } from '../../eagle/quoteSpec.ts';
 import { MAX_HISTORY_DEMANDS, MAX_HISTORY_EXPANSIONS, reserveHistory, type HistoryDemand } from '../../eagle/historyDemand.ts';
 import { applyHistoryUpdate, type HistoryUpdate } from './panelHistory.ts';
+import type { Prices } from './panelMessages.ts';
 import type { Feed } from '../pineMarket.ts';
 import { weeklyUniverse } from './universe.ts';
-import { createSDKBridge, type SDKData, type sdkMarket } from '../../eagle/sdk.ts';
+import { createSDKBridge, originalSymbols, type SDKData, type sdkMarket } from '../../eagle/sdk.ts';
 import { integrationMethods, methods } from '../../eagle/contract.ts';
 import { widgetBridge } from './widgetBridge.ts';
 import { eagleUIBridge } from './eagleUI.ts';
@@ -31,7 +32,8 @@ export type Interaction = Partial<ChartEventData> & {
   shiftKey?:boolean; altKey?:boolean; ctrlKey?:boolean; metaKey?:boolean;
   button?:number; buttons?:number; pointerType?:string; deltaX?:number; deltaY?:number; deltaMode?:number;
 };
-export type Command = {code:string; data:Data} | {event:Interaction} | PanelSize | {controls:PanelControls} | {link:LinkData} | {events:SDKEvent[]} | {history:HistoryUpdate|undefined; quotes?:QuoteData};
+export type Command = {code:string; data:Data} | {event:Interaction} | PanelSize | {controls:PanelControls} | {link:LinkData} | {events:SDKEvent[]} |
+  {prices:Prices} | {history:HistoryUpdate|undefined; quotes?:QuoteData; renewal?:boolean};
 export type Response = ({tree:View;revision:number;requests?:HistoryDemand[];quotes?:QuoteDemand;notice?:string;effects?:PanelEffect[];events?:SDKEvent[];subscriptions?:string[]} | {error:string}) & {logs?:string[]};
 
 // O autor e os callbacks vivem no mesmo contexto QuickJS. Só a descrição serializada
@@ -45,7 +47,10 @@ const state = Object.create(null);
 // as barras do gráfico uma única vez, somente se o autor as acessar.
 const panelBars = ((load,parse)=>{
   let bars;
-  return ()=>bars ??= parse(load());
+  return reset=>{
+    if (reset) { bars=undefined; return; }
+    return bars ??= parse(load());
+  };
 })(__readBars,JSON.parse);
 delete globalThis.__readBars;
 ${authorBridge}
@@ -207,15 +212,29 @@ export function startPanel(engine:QuickJSWASMModule, code:string, data:Data, log
   let supplemental:Feed[]=[];
   let universe=data.universe;
   let link=data.link;
+  if (request) data={...data,originalSymbols:originalSymbols(data)};
   let sdk=createSDKBridge(data,market,request,channel);
-  function refreshHistory(update?:HistoryUpdate, batch?:QuoteData) {
+  function refreshHistory(update?:HistoryUpdate, batch?:QuoteData, prices?:Prices, shared?:typeof market) {
     if (!request || !channel || (update && update.length>MAX_HISTORY_DEMANDS)) throw Error('Atualização de histórico inválida.');
+    if (prices) {
+      if (prices.source!==data.source || prices.symbol!==data.symbol || prices.period!==data.period) {
+        throw Error('A seleção de mercado mudou. Reinicie o painel.');
+      }
+      if (prices.bars!==data.bars) evaluate('panelBars(true);cache.clear();').dispose();
+      data={...data,...prices,originalSymbols:originalSymbols(prices)};
+      market=shared;
+    }
     if (update) supplemental=applyHistoryUpdate(supplemental,update);
     if (batch) channel.data=batch;
+    if (!update && !prices) {
+      // Quote TTLs do not invalidate immutable history, technicals or Pine.
+      sdk.refreshQuotes();
+      return;
+    }
     const feeds=[...(data.feeds ?? []),...supplemental];
-    if (update && data.universe) universe=supplemental.length ? weeklyUniverse(feeds,data.liveThrough) : data.universe;
+    universe=data.universe && supplemental.length ? weeklyUniverse(feeds,data.liveThrough) : data.universe;
     sdk=createSDKBridge({...data,feeds,link,universe},supplemental.length ? undefined : market,request,channel);
-    if (universe && update) {
+    if (universe) {
       if (universe.length>eagerWeeklyMembers) {
         evaluate('members=undefined;data.lazyWeekly=true;data.universe=undefined;').dispose();
         return;
@@ -271,8 +290,8 @@ export function startPanel(engine:QuickJSWASMModule, code:string, data:Data, log
     vm.setProp(vm.global,'readSeries',series);
     series.dispose();
     // Os outros feeds ficam no worker. O autor só recebe o resultado das consultas.
-    const {symbol,period,bars,width,height=0,areas,controls={},accent}=data;
-    const readBars=vm.newFunction('__readBars',()=>vm.newString(JSON.stringify(bars)));
+    const {symbol,period,width,height=0,areas,controls={},accent}=data;
+    const readBars=vm.newFunction('__readBars',()=>vm.newString(JSON.stringify(data.bars)));
     vm.setProp(vm.global,'__readBars',readBars);
     readBars.dispose();
     // O universo JSX e as consultas do Registry usam a mesma data de corte.
@@ -307,13 +326,15 @@ export function startPanel(engine:QuickJSWASMModule, code:string, data:Data, log
     events() { return outgoing; },
     subscriptions() { return subscriptions; },
     logs,
-    render(command:Exclude<Command,{code:string}>|Record<string,never> = {}): View {
+    render(command:Exclude<Command,{code:string}>|Record<string,never> = {}, shared?:typeof market): View {
       pending=[];
       outgoing=[];
-      // A completion redraw may depend on the result of earlier queries.
-      // Keep that chain bounded and restart discovery on a new interaction.
+      // Count all reservations in one discovery chain, including nested
+      // queries. A settled view starts a new budget on its next TTL refresh.
+      const continuation='history' in command && !command.renewal && grew;
+      if (!continuation) { requests.clear(); quotes.clear(); expansions=0; }
       if ('history' in command) refreshHistory(command.history,command.quotes);
-      else { requests.clear(); quotes.clear(); expansions=0; }
+      if ('prices' in command) refreshHistory(undefined,undefined,command.prices,shared);
       grew=false;
       notice=undefined;
       if ('link' in command) {
@@ -347,7 +368,7 @@ export function startPanel(engine:QuickJSWASMModule, code:string, data:Data, log
       if (raw.length>1000000) throw Error('Interface acima de 1 MB.');
       const output=JSON.parse(raw);
       // Bound self-expanding lookbacks without counting normal TTL refreshes.
-      if ('history' in command && grew && ++expansions>MAX_HISTORY_EXPANSIONS) {
+      if (continuation && grew && ++expansions>MAX_HISTORY_EXPANSIONS) {
         throw Error('Consultas de histórico em ciclo. Defina um limite estável.');
       }
       const tree=validateTree(output.tree,sdk.chart);

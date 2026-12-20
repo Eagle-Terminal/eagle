@@ -5,9 +5,17 @@ type IndexField = 'sp500' | 'nasdaq100' | 'dowJones' | 'russell2000';
 type Classification = { sector?: string; industry?: string } & Partial<Record<IndexField, 0 | 1>>;
 export type UniverseDirectory = Record<string, Classification>;
 export type UniverseSelection = string | readonly string[];
+export type LinkedWatchlist = {
+  name: string;
+  symbols: readonly string[];
+  missing?: number;
+  excluded?: number;
+  unresolved?: number;
+  unavailable?: string;
+};
 export type UniverseOptions = {
   catalog?: readonly string[];
-  watchlists?: readonly { name: string; symbols: readonly string[]; missing?: number }[];
+  watchlists?: readonly LinkedWatchlist[];
   directory?: UniverseDirectory;
   companies?: UniverseDirectory;
   members?: readonly { symbol: string; sector?: string | null; industry?: string | null }[];
@@ -64,9 +72,13 @@ function result(symbols: string[], total: number, covered: number, reason?: stri
 // Local membership only. A sector ETF, a benchmark or a similarly named custom
 // watchlist cannot prove that a company belongs to an index.
 export function resolveUniverse(selection: UniverseSelection, options: UniverseOptions = {}): UniverseResult {
-  const catalog = options.catalog ? new Set(options.catalog.map(universeTicker).filter(Boolean)) : all;
+  // An injected catalog may contain user-defined CSV symbols. Keep the actual
+  // source key for lookups, using the exchange spelling only as a fallback.
+  const catalog = options.catalog ? new Set(options.catalog.filter(Boolean)) : all;
+  const aliases = options.catalog && new Map(options.catalog.map(symbol => [universeTicker(symbol), symbol]));
+  const keyOf = (value: string) => catalog.has(value) ? value : aliases?.get(universeTicker(value)) ?? universeTicker(value);
   function explicit(values: readonly string[], missing = 0) {
-    const unique = new Set(values.map(universeTicker));
+    const unique = new Set(values.map(keyOf));
     const symbols = [...unique].filter(symbol => catalog.has(symbol));
     const total = unique.size + missing;
     return result(symbols, total, symbols.length, symbols.length < total ? 'Symbols outside the Eagle catalog.' : undefined);
@@ -82,14 +94,19 @@ export function resolveUniverse(selection: UniverseSelection, options: UniverseO
     const exact = lists.filter(list => list.name.trim() === key);
     const matches = exact.length ? exact : lists.filter(list => list.name.trim().toLowerCase() === key.toLowerCase());
     if (matches.length !== 1) return result([], 0, 0, matches.length ? 'Ambiguous watchlist name.' : 'Universe not found.');
-    return explicit(matches[0].symbols, matches[0].missing);
+    const list = matches[0];
+    if (list.unavailable) return result([], 0, 0, list.unavailable);
+    const members = explicit(list.symbols, list.missing);
+    const { excluded = 0, unresolved = 0 } = list;
+    return result(members.symbols, members.total + excluded + unresolved, members.covered + excluded,
+      unresolved ? 'Some watchlist filters could not be evaluated.' : members.reason);
   }
 
-  const eligible = catalog === all ? securities : new Set([...catalog].filter(ticker => !CRYPTO_PAIRS.has(ticker)));
+  const eligible = catalog === all ? securities : new Set([...catalog].filter(ticker => !CRYPTO_PAIRS.has(universeTicker(ticker))));
   const values = new Map<string, string | number>();
   const { field, match } = filter;
   function record(symbol: string, value: unknown) {
-    const ticker = universeTicker(symbol);
+    const ticker = keyOf(symbol);
     if (!eligible.has(ticker)) return;
     if (typeof match === 'string') {
       if (typeof value === 'string' && value.trim()) values.set(ticker, value.trim().toLowerCase());

@@ -4,7 +4,8 @@ import { applyEffect, checkKey, emptyLink, validAlert, validFilter, type LinkDat
 import { universeTicker, type UniverseDirectory } from '../eagle/universes.ts';
 import type { DashboardPanel } from '../workspace.ts';
 import type { CatalogEntry } from './catalog.ts';
-import { DEFAULT_LINK_COLOR, WATCH_FLAG_IDS, type WatchFlag, type WatchList } from './marketData.ts';
+import { DEFAULT_LINK_COLOR, DEFAULT_MARKET, WATCH_FLAG_IDS, watchLocalDate, watchSelection, type MarketData, type WatchFlag } from './marketData.ts';
+import { useWatchlistMarket } from './useWatchlistMarket.ts';
 import { createPanelEventHub } from './PanelEvents.ts';
 
 type Group = Pick<LinkData, 'filters' | 'alerts'> & { period: string; symbol?: string };
@@ -95,7 +96,7 @@ type Connection = {
   id: string;
   color: WatchFlag;
   panels: LinkData['panels'];
-  lists: readonly WatchList[];
+  market?: MarketData;
   companies?: UniverseDirectory;
   symbol: string | null;
   onSymbol: (symbol: string) => void;
@@ -103,7 +104,7 @@ type Connection = {
 export const PanelConnectionContext = createContext<Connection | undefined>(undefined);
 
 export function useDashboardConnections(dashboardId: string, panels: readonly DashboardPanel[],
-  catalog: ReadonlyMap<string, CatalogEntry>, lists: readonly WatchList[], companies?: UniverseDirectory) {
+  catalog: ReadonlyMap<string, CatalogEntry>, market: MarketData) {
   const session = useMemo(() => createSession('eagle.builder.links.v1.' + dashboardId), [dashboardId]);
   const members = useMemo(() => {
     const groups = new Map<WatchFlag, LinkData['panels']>();
@@ -124,15 +125,41 @@ export function useDashboardConnections(dashboardId: string, panels: readonly Da
     hub: session.hub,
     connect(id: string, color: WatchFlag, symbol: string | null, onSymbol: Connection['onSymbol']): Connection {
       const peers = members.get(color) ?? [];
-      return { session, id, color, symbol, onSymbol, panels: peers, companies, lists: peers.some(p => p.kind === 'watchlist') ? lists : [] };
+      return { session, id, color, symbol, onSymbol, panels: peers, companies: market.companies,
+        market: peers.some(p => p.kind === 'watchlist') ? market : undefined };
     },
   };
+}
+
+// Resolve on the host. A panel gets the resulting membership and coverage,
+// never a private formula, source folder, or the underlying price history.
+const selections = new WeakMap<MarketData, LinkData['watchlists']>();
+function linkedWatchlists(market: MarketData) {
+  const cached = selections.get(market);
+  if (cached) return cached;
+  const date = market.watchDate && market.watchDate < watchLocalDate() ? market.watchDate : undefined;
+  const lists = market.lists.filter(list => list.name !== 'Todos').map(list => {
+    const { name } = list;
+    if (date) {
+      const saved = list.history?.[date];
+      return saved ? { name, symbols: saved } : { name, symbols: [], unavailable: 'No watchlist history for this date.' };
+    }
+    const active = market.screener?.kind === 'list' && market.screener.id === list.id;
+    if (!list.screen && !active) return { name, symbols: list.symbols };
+    const target = active ? market.screener! : { kind: 'list' as const, id: list.id };
+    const { symbols, excluded, unresolved, invalid } = watchSelection(market, target);
+    return { name, symbols, ...(excluded ? { excluded } : {}), ...(unresolved ? { unresolved } : {}),
+      ...(invalid ? { unavailable: 'Invalid watchlist source.' } : {}) };
+  });
+  selections.set(market, lists);
+  return lists;
 }
 
 export function usePanelConnection(choices: Selection[], initialSymbol?: string): PanelLink & { unavailable: boolean } {
   const host = useContext(PanelConnectionContext);
   const preview = useContext(PreviewMarket);
-  const lists = host ? host.lists : preview?.lists;
+  const previewData = useWatchlistMarket(preview ?? DEFAULT_MARKET, !host && preview ? 'preview' : undefined);
+  const market = host ? host.market : preview && previewData;
   const profiles = host ? host.companies : preview?.companies;
   const { id = 'preview', color = DEFAULT_LINK_COLOR } = host ?? {};
   const session = useMemo(() => host?.session ?? createSession(), [host?.session]);
@@ -146,12 +173,12 @@ export function usePanelConnection(choices: Selection[], initialSymbol?: string)
     return () => { owner.active = false; };
   }, [owner]);
   const eligible = useMemo(() => new Set(choices.map(choice => choice.symbol)), [choices]);
-  const watchlists = useMemo(() => lists?.filter(list => list.name !== 'Todos').map(list => {
+  const watchlists = useMemo(() => market ? linkedWatchlists(market).map(list => {
     const tickers = new Set(list.symbols.map(universeTicker));
     const symbols = [...tickers].filter(symbol => eligible.has(symbol));
     const missing = tickers.size - symbols.length;
-    return { name: list.name, symbols, ...(missing ? { missing } : {}) };
-  }) ?? [], [lists, eligible]);
+    return { ...list, symbols, ...(missing ? { missing } : {}) };
+  }) : [], [market, eligible]);
   const companies = useMemo(() => {
     if (!profiles) return;
     const rows: UniverseDirectory = {};

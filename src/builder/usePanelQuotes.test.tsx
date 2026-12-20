@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { act, useState } from 'react';
 import { cleanup, render } from '../../test/render.mjs';
 import { HISTORY_SEARCH, historySymbolFor } from '../chart/historyUniverse.ts';
-import { quoteParams, type QuoteDemand } from '../eagle/quoteSpec.ts';
+import { observeDailyRevision } from '../chart/dailyRevision.ts';
+import { quoteBudget, quoteParams, type QuoteDemand } from '../eagle/quoteSpec.ts';
 import { loadPanelQuotes, usePanelQuotes } from './usePanelQuotes.ts';
 
 afterEach(cleanup);
@@ -23,6 +24,8 @@ const response = (rows: unknown[], ttl = 60_000) =>
   new Response(JSON.stringify({ rows }), { headers: { 'X-Eagle-History-TTL': String(ttl) } });
 
 it('shares overlapping projections, sends groups of at most 100, and limits concurrent fetches to three', async t => {
+  // Do not leak projected columns from this mock into unrelated tests.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2020, 0, 1) });
   const symbols = HISTORY_SEARCH.slice(0, 307).map(s => s.ticker);
   const fields = ['price', 'open'];
   const pages: string[][] = [];
@@ -75,7 +78,7 @@ it('maps aliases back, discards unrequested rows and malformed projections, and 
 });
 
 it('handles empty directory-only discovery, normalizes memberships and refreshes the directory independently', async t => {
-  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2020, 0, 2) });
   const paths: string[] = [];
   t.mock.method(globalThis, 'fetch', async (path: string) => {
     paths.push(path);
@@ -201,4 +204,92 @@ it('rejects invalid columns and budgets before contacting the service', async t 
   await assert.rejects(loadPanelQuotes(query(Array.from({length:5001},(_,i)=>'X'+i))));
   await assert.rejects(loadPanelQuotes(query(Array.from({length:5000},(_,i)=>'X'+i),Array.from({length:25},(_,i)=>'value'+i))));
   assert.equal(fetch.mock.callCount(), 0);
+});
+
+it('sends long indicators only for their own tickers and projects smaller queries from cache or a pending batch', async t => {
+  const members = HISTORY_SEARCH.slice(-500).map(s => s.ticker);
+  const target = members[0];
+  const budget = quoteBudget();
+  budget.add(query(members, ['price']));
+  budget.add(query([target], ['sma200', 'rsi14']));
+  const sent: { symbols: string[]; fields: string[] }[] = [];
+  t.mock.method(globalThis, 'fetch', async (path: string) => {
+    const page = params(path);
+    sent.push(page);
+    return response(page.symbols.map(symbol => row(symbol, Object.fromEntries(page.fields.map(f => [f, 20])))));
+  });
+  const full = budget.current()!;
+  const [a, b] = await Promise.all([loadPanelQuotes(full), loadPanelQuotes(query(members))]);
+  assert.equal(sent.length, 6);
+  assert.deepEqual(sent.filter(page => page.fields.length > 1), [{
+    symbols: [historySymbolFor(target)], fields: ['price','rsi14','sma200'],
+  }]);
+  assert.equal(a.data.rows.reduce((n, r) => n + Object.keys(r.values).length, 0), 502);
+  assert.equal(b.data.rows.length, members.length);
+  assert.ok(b.data.rows.every(r => Object.keys(r.values).join() === 'price'));
+  await loadPanelQuotes(query(members));
+  await loadPanelQuotes(full);
+  assert.equal(sent.length, 6);
+  const groups = [{ symbols: [target], fields: ['price'] }, { symbols: members, fields: full.fields }];
+  await assert.rejects(loadPanelQuotes({ ...full, groups }));
+  assert.equal(sent.length, 6);
+});
+
+it('does not combine an adjusted close with old columns or accept a delayed older revision', async t => {
+  const first = query(['LLY'], ['low']);
+  const next = query(['LLY'], ['high']);
+  let finish!: (value: Response) => void;
+  const calls = t.mock.method(globalThis, 'fetch', async (path: string) => {
+    const { fields } = params(path);
+    if (fields[0] === 'low') return new Promise<Response>(resolve => { finish = resolve; });
+    return response([{ ...row('LLY', { high: 50 }), revision: 1 }]);
+  });
+  const pending = loadPanelQuotes(first);
+  const adjusted = await loadPanelQuotes(next);
+  finish(response([row('LLY', { low: 98 })]));
+  assert.deepEqual((await pending).missing, ['LLY']);
+  assert.deepEqual((await loadPanelQuotes(next)).data, adjusted.data);
+  assert.equal(calls.mock.callCount(), 2);
+});
+
+it('refreshes a mounted quote on chart adjustment and respects remaining directory validity', async t => {
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async (path: string) => {
+    if (path.includes('universe=1')) return Response.json({}, { headers: { 'X-Eagle-History-TTL': '1500' } });
+    return response([calls++ ? { ...row('COST', { price: 50 }), revision: 2 } : row('COST', { price: 100 })]);
+  });
+  let active!: ReturnType<typeof usePanelQuotes>;
+  function Probe() { active = usePanelQuotes(query(['COST'])); return null; }
+  await render(<Probe/>);
+  assert.equal(active.data?.rows[0].values.price, 100);
+  await act(async () => { observeDailyRevision('COST', 2); });
+  assert.equal(active.data?.rows[0].values.price, 50);
+  assert.equal(calls, 2);
+  const directory = await loadPanelQuotes(query([], [], true));
+  assert.ok(directory.expiresAt <= Date.now() + 1500);
+});
+
+it('waits for capacity without dropping the tail of a sparse plan or scheduling it twice', async t => {
+  const members = HISTORY_SEARCH.slice(500,627).map(s => s.ticker);
+  const fields = ['price','open','high','low','volume','sma50','sma200'];
+  const budget = quoteBudget();
+  for (const [i,symbol] of members.entries()) {
+    budget.add(query([symbol], fields.filter((_,bit) => (i + 1) & (1 << bit))));
+  }
+  const sent = new Set<string>();
+  const fetch = t.mock.method(globalThis,'fetch',async (path:string) => {
+    const { symbols, fields } = params(path);
+    await Promise.resolve();
+    return response(symbols.map(symbol => {
+      sent.add(symbol);
+      return row(symbol,Object.fromEntries(fields.map(field => [field,75])));
+    }));
+  });
+  const a = budget.current()!;
+  const [first, other] = await Promise.all([loadPanelQuotes(a),loadPanelQuotes(a)]);
+  assert.deepEqual(first.missing,[]);
+  assert.deepEqual(other.data,first.data);
+  assert.equal(first.data.rows.length,127);
+  assert.equal(sent.size,127);
+  assert.equal(fetch.mock.callCount(),127);
 });

@@ -1,3 +1,5 @@
+import { historyPilot, metricHistoryHead } from '../chart/historyPilot.ts';
+import { observeDailyRevision, onDailyRevision } from '../chart/dailyRevision.ts';
 import { watchFieldNames } from '../dashboard/watchFormula.ts';
 import { useEffect, useMemo, useState } from 'react';
 import type { Bar } from '../chart/barAggregation.ts';
@@ -5,6 +7,7 @@ import { historySymbolFor, isCryptoSymbol } from '../chart/historyUniverse.ts';
 import { watchAliases, watchMetricId } from './formulaKey.ts';
 import type { AliasDemand, watchSummary } from './watchAliases.ts';
 import { day } from './inputs.ts';
+import { METRIC_DAILY_BARS } from './historyDepth.ts';
 import type { MetricInputs, MetricValues } from './inputs.ts';
 import { financialResultsFromInputs } from './reportedResults.ts';
 
@@ -15,9 +18,14 @@ const ttl = 5 * 60_000;
 const tradingDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/New_York' });
 let spy: { until: number; response: Promise<unknown> } | undefined;
 
+function initialHistory(symbol: string, interval: '1D' | '1m') {
+  return historyPilot ? metricHistoryHead(symbol, interval).catch(() => undefined)
+    : get('/api/chart-history', { symbol, interval });
+}
+
 function spyHistory() {
   if (!spy || spy.until < Date.now()) {
-    spy = { until: Date.now() + ttl, response: get('/api/chart-history', { symbol: 'SPY', interval: '1D' }) };
+    spy = { until: Date.now() + ttl, response: initialHistory('SPY', '1D') };
   }
   return spy.response as Promise<{ bars?: Bar[] } | undefined>;
 }
@@ -59,15 +67,16 @@ function barsFrom(payload: { bars?: Bar[] } | undefined): Bar[] | undefined {
 
 async function load(symbol: string, detailed: boolean): Promise<Snapshot> {
   const ticker = historySymbolFor(symbol);
-  const params = detailed && ticker ? { symbol: ticker, interval: '1D', before: String(Math.floor(Date.now() / 1000) + 86_400), bars: '1600' } : undefined;
+  const params = detailed && ticker ? { symbol: ticker, interval: '1D', before: String(Math.floor(Date.now() / 1000) + 86_400), bars: String(METRIC_DAILY_BARS) } : undefined;
   const [daily, benchmark, intraday, profile, live, { evaluateMetrics }] = await Promise.all([
-    ticker ? get('/api/chart-history', params ?? { symbol: ticker, interval: '1D' }) : undefined,
+    params ? get('/api/chart-history', params) : ticker ? initialHistory(ticker, '1D') : undefined,
     ticker ? spyHistory() : undefined,
-    detailed && ticker && !isCryptoSymbol(ticker) ? get('/api/chart-history', { symbol: ticker, interval: '1m' }) : undefined,
+    detailed && ticker && !isCryptoSymbol(ticker) ? initialHistory(ticker, '1m') : undefined,
     metricProfile(symbol),
     detailed && ticker ? get('/api/chart-live', { symbols: ticker }) : undefined,
     import('./evaluate.ts'),
   ]);
+  if (params && ticker && daily && !observeDailyRevision(ticker, daily.revision ?? 0)) throw Error('Stale daily metric history.');
   const bars = barsFrom(daily);
   const asOf = tradingDay.format(new Date());
   const latest = bars?.at(-1);
@@ -87,6 +96,16 @@ async function load(symbol: string, detailed: boolean): Promise<Snapshot> {
 type AliasEntry = { asOf: string; summary: ReturnType<typeof watchSummary>; close?: Promise<Bar | undefined> };
 const summaries = new Map<string, { until: number; pending: Promise<AliasEntry> }>();
 const maxSummaries = 5_000;
+onDailyRevision(symbol => {
+  if (symbol === 'SPY') {
+    spy = undefined;
+    requests.clear(); // SPY is the shared benchmark for relative metrics.
+  }
+  for (const key of requests.keys()) {
+    if (historySymbolFor(key.split(':')[0]) === symbol) requests.delete(key);
+  }
+  for (const ticker of summaries.keys()) if (historySymbolFor(ticker) === symbol) summaries.delete(ticker);
+});
 let aliasesModule: Promise<typeof import('./watchAliases.ts')> | undefined;
 async function aliasSnapshot(symbol: string, demand: AliasDemand): Promise<Snapshot> {
   const { watchSummary, needsDailyClose, watchAliasValues } = await (aliasesModule ??= import('./watchAliases.ts'));
@@ -103,7 +122,10 @@ async function aliasSnapshot(symbol: string, demand: AliasDemand): Promise<Snaps
   const ticker = needsDailyClose(item.summary, demand) ? historySymbolFor(symbol) : undefined;
   if (ticker) {
     item.close ??= get('/api/chart-history', { symbol: ticker, interval: '1D', bars: '1',
-      before: String(Math.floor(Date.now() / 1000) + 86_400) }).then(response => barsFrom(response)?.at(-1));
+      before: String(Math.floor(Date.now() / 1000) + 86_400) }).then(response => {
+        if (!response || !observeDailyRevision(ticker, response.revision ?? 0)) return;
+        return barsFrom(response)?.at(-1);
+      });
   }
   const latest = ticker ? await item.close : undefined;
   return { values: watchAliasValues(item.summary, latest?.close), asOf: latest ? day(latest.time) : item.asOf };
@@ -163,7 +185,15 @@ export function formulaUsesCatalog(formula: string | undefined, custom?: Record<
 
 export function useMetricSnapshots(symbols: readonly string[], detailed: boolean | AliasDemand = false) {
   const list = symbols.join(',');
-  const key = detailed + ':' + list;
+  const [revision, refresh] = useState(0);
+  useEffect(() => {
+    if (!list) return;
+    const tracked = new Set(list.split(',').map(historySymbolFor));
+    return onDailyRevision(symbol => {
+      if (tracked.has(symbol) || (symbol === 'SPY' && typeof detailed === 'boolean')) refresh(value => value + 1);
+    });
+  }, [list, detailed]);
+  const key = revision + ':' + detailed + ':' + list;
   const [state, set] = useState<{ key: string; snapshots: Record<string, Snapshot> }>({ key: '', snapshots: {} });
   useEffect(() => {
     if (!list) return;

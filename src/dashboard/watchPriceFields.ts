@@ -3,6 +3,7 @@ import { atr } from '../chart/calc/atr.ts';
 import { adrPercent, rsi } from '../chart/calc/indicators.ts';
 import { ema, sma } from '../chart/calc/ma.ts';
 import { historySymbolFor, isCryptoSymbol } from '../chart/historyUniverse.ts';
+import { change } from '../metrics/inputs.ts';
 import type { MarketData } from './marketData.ts';
 
 export function dailyBars(data: MarketData, ticker: string): Bar[] {
@@ -25,8 +26,8 @@ export function quoteFromDaily(bars: Bar[], crypto: boolean) {
   const values = {
     PRICE: last.close, OPEN: last.open, HIGH: last.high, LOW: last.low, VOLUME: last.volume,
     PREVIOUS_CLOSE: previous?.close,
-    PCT_D: previous ? (last.close / previous.close - 1) * 100 : undefined,
-    PCT_WTD: prevWeek ? (last.close / prevWeek.close - 1) * 100 : undefined,
+    PCT_D: change(last.close, previous?.close),
+    PCT_WTD: change(last.close, prevWeek?.close),
     ATR: atr(bars, 14).at(-1), ADR: adrPercent(bars, 20).at(-1),
     MA200: sma(bars.map(bar => bar.close), 200).at(-1),
   };

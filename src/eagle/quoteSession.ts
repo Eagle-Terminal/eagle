@@ -41,13 +41,17 @@ function quotesAt(data:SDKData, channel?:QuoteChannel) {
 
 export function createQuoteSession(data:SDKData, market:ReturnType<typeof createMarket>, channel?:QuoteChannel) {
   let link=data.link;
-  const {rows,dates}=quotesAt(data,channel);
+  let {rows,dates}=quotesAt(data,channel);
   const loaded=market.universe();
-  const local=new Set(loaded);
+  // A supplemental window can be shorter than a metric's lookback. Loading it
+  // must not change which engine owns a daily quote, alias or classification.
+  const local=new Set(data.originalSymbols ?? loaded);
   if (!data.bars.length && !data.feeds?.some(f=>f.symbol===data.symbol && f.bars.length)) local.delete(data.symbol);
-  const directory=channel?.data?.directory;
+  let directory=channel?.data?.directory;
+  const end=Math.min(data.bars.at(-1)?.closeTime??Infinity,(data.liveThrough??Infinity)-1,Date.now());
+  const asOf=new Date(end).toISOString().slice(0,10);
   const options=()=>({watchlists:link?.watchlists,companies:link?.companies,directory,
-    snapshots:data.snapshots,members:data.universe,catalog:channel ? undefined : loaded});
+    snapshots:data.snapshots,asOf,members:data.universe,catalog:channel ? undefined : loaded});
   function universeInfo(selection:UniverseSelection) {
     if (Array.isArray(selection)) {
       if (selection.length>MAX_QUOTE_SYMBOLS || selection.some(s=>typeof s!=='string' || !s.trim() || s.length>60))
@@ -63,7 +67,7 @@ export function createQuoteSession(data:SDKData, market:ReturnType<typeof create
   function profile(symbol:string,field:string) {
     const key=field as keyof NonNullable<LinkData['companies']>[string];
     const snapshot=data.snapshots?.[symbol];
-    const value=(snapshot && snapshot.asOf===dates.get(symbol) ? snapshot.values[field] : undefined)
+    const value=(snapshot && snapshot.asOf===(dates.get(symbol) ?? asOf) ? snapshot.values[field] : undefined)
       ?? link?.companies?.[symbol]?.[key] ?? directory?.[symbol]?.[key];
     return typeof value==='string' || typeof value==='number' ? value : null;
   }
@@ -139,5 +143,10 @@ export function createQuoteSession(data:SDKData, market:ReturnType<typeof create
     }
     return typeof names==='string' ? result[names] : result;
   }
-  return {scan,query,quotes,universeInfo,point,update(next:LinkData) { link=next; last=undefined; }};
+  function refresh() {
+    ({rows,dates}=quotesAt(data,channel));
+    directory=channel?.data?.directory;
+    last=undefined;
+  }
+  return {scan,query,quotes,universeInfo,point,refresh,update(next:LinkData) { link=next; last=undefined; }};
 }

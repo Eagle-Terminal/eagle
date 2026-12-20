@@ -57,21 +57,24 @@ export function createMetricInputsRoute(directory = process.env.EAGLE_METRICS_SN
   const root = directory ? resolve(directory) : undefined;
   let universe, until = 0;
   return async (req, res) => {
-    const reply = (status, data) => res.writeHead(status, {
-      'Content-Type': 'application/json', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
+    const reply = (status, data, headers) => res.writeHead(status, {
+      'Content-Type': 'application/json', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', ...headers,
     }).end(JSON.stringify(data));
     if (req.method !== 'GET' || ['cross-site', 'same-site'].includes(req.headers['sec-fetch-site'])) return reply(403, {});
     const params = new URL(req.url ?? '/', 'http://localhost').searchParams;
     if (params.has('universe')) {
       if (params.get('universe') !== '1' || params.size !== 1) return reply(400, { error: 'Invalid universe' });
-      if (!root) return reply(200, {});
+      const directoryReply = rows => reply(200, rows, {
+        'X-Eagle-History-TTL': String(root ? Math.max(0, until - Date.now()) : directoryTtl),
+      });
+      if (!root) return directoryReply({});
       if (!universe || Date.now() >= until) {
         until = Infinity;
         universe = readDirectory(root).finally(() => { until = Date.now() + directoryTtl; });
       }
-      try { return reply(200, await universe); }
+      try { return directoryReply(await universe); }
       catch (error) {
-        return error.code === 'ENOENT' ? reply(200, {}) : reply(502, { error: 'Snapshot directory unavailable' });
+        return error.code === 'ENOENT' ? directoryReply({}) : reply(502, { error: 'Snapshot directory unavailable' });
       }
     }
     const symbol = params.get('symbol');

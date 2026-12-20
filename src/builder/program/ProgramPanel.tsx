@@ -298,10 +298,19 @@ export function ProgramPanel({code,symbol,period,bars,accent,report,universe,fee
   const [reply,setReply]=useState<Display>();
   const prices=useMemo<Prices>(()=>({symbol,period,bars,universe,feeds,source,snapshots,liveThrough}),
     [symbol,period,bars,universe,feeds,source,snapshots,liveThrough]);
+  // Only the local market can publish newer snapshots for the same chart.
+  // A replaced CSV still starts a new worker session, even with equal labels.
+  const fixedPrices=source==='local' ? undefined : prices;
+  const latestPrices=useRef(prices);
+  useLayoutEffect(()=>{
+    latestPrices.current=prices;
+    if (source==='local') post.current({prices});
+  },[prices,source]);
   const history=usePanelHistory(reply?.requests ?? noRequests,prices);
   const quotes=usePanelQuotes(reply?.quotes);
   const deliveredQuotes=useRef<QuoteData|undefined>(undefined);
   const delivered=useRef<readonly Feed[]>([]);
+  const settled=useRef<number|undefined>(undefined);
   const loading=history.loading || quotes.loading;
   useLayoutEffect(()=>{
     if (!reply) return;
@@ -313,9 +322,11 @@ export function ProgramPanel({code,symbol,period,bars,accent,report,universe,fee
       delivered.current=history.feeds;
       deliveredQuotes.current=quotes.data;
       // Hydrate both inputs atomically. Release a previous selection on deselect.
-      post.current({history:update,quotes:changed ? quotes.data ?? {rows:[]} : undefined});
+      post.current({history:update,quotes:changed ? quotes.data ?? {rows:[]} : undefined,
+        renewal:settled.current===reply.revision});
     } else if (!loading) {
       // Never show a new period label over a shorter, provisional series.
+      settled.current=reply.revision;
       setDisplay(reply);
     }
     report?.({pending:loading || !!update || changed,logs:reply.logs});
@@ -354,6 +365,7 @@ export function ProgramPanel({code,symbol,period,bars,accent,report,universe,fee
     setError('');
     delivered.current=[];
     deliveredQuotes.current=undefined;
+    settled.current=undefined;
     setReply(undefined);
     setDisplay(undefined);
     let worker:ReturnType<typeof attachPanel>|undefined, clock:number|undefined;
@@ -406,7 +418,7 @@ export function ProgramPanel({code,symbol,period,bars,accent,report,universe,fee
         const previous=recovery.current;
         recovery.current=undefined;
         let rendered=false;
-        worker=attachPanel(prices,data=>{
+        worker=attachPanel(latestPrices.current,data=>{
           if (!active) return;
           window.clearTimeout(clock);
           clock=undefined;
@@ -445,7 +457,7 @@ export function ProgramPanel({code,symbol,period,bars,accent,report,universe,fee
     },report ? 240 : 0);
     return ()=>{window.clearTimeout(timer);stop();};
   // Ao trocar de grupo descarte também as respostas em voo e o estado local da VM anterior.
-  },[code,prices,accent,report,retry,link?.linked,native,hub,panelId,color]);
+  },[code,source,symbol,period,fixedPrices,accent,report,retry,link?.linked,native,hub,panelId,color]);
   const missing=[...history.missing,...quotes.missing];
   const retryMissing=()=>{
     if (history.missing.length) history.retry?.();

@@ -109,9 +109,12 @@ export function compileScanRule(rule: ScanRule) {
     if (rule.mode === 'code' && typeof right === 'boolean') return right;
     // The value input is numeric. Boolean metrics use 1 for a match and 0
     // for a miss, while code rules still receive the original typed VALUE.
-    return compare?.(name => {
+    const result = compare?.(name => {
       const current = name === 'LEFT' ? left : right;
       return typeof current === 'boolean' ? Number(current) : current;
-    }) === true;
+    });
+    // Unknown inputs fail the filter, but are distinct from a definite miss
+    // when reporting how much of a linked list could be evaluated.
+    return typeof result === 'boolean' ? result : undefined;
   };
 }

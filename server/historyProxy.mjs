@@ -150,6 +150,9 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
       });
       const body = await upstream.text();
       if (!upstream.ok) {
+        if (upstream.status === 400 && path === '/api/chart-history' && forwarded.has('symbols')) {
+          return reply(400, '{"error":"Invalid quote batch"}');
+        }
         const reason = upstreamReason(body);
         if (upstream.status === 404 && reason === 'no-bars') {
           const ttl = upstream.headers.get('X-Eagle-History-TTL');

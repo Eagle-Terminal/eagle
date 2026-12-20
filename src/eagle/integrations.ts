@@ -21,7 +21,7 @@ const screeners:Record<string,Query>={
 const load=(obj:Record<string,unknown>,key:string,fallback:unknown=null)=>
   Object.hasOwn(obj,checkKey(key)) ? obj[key] : fallback;
 
-export function createIntegrations(data:Selection & {link?:LinkData},market:ReturnType<typeof createMarket>,studies:ReturnType<typeof createStudies>, batch?:ReturnType<typeof createQuoteSession>) {
+export function createIntegrations(data:Selection & {link?:LinkData; originalSymbols?:readonly string[]},market:ReturnType<typeof createMarket>,studies:ReturnType<typeof createStudies>, batch?:ReturnType<typeof createQuoteSession>) {
   let link=data.link ?? emptyLink(data.symbol ? [{symbol:data.symbol,period:data.period}] : []);
   let current={symbol:data.symbol,period:data.period};
   let effects:PanelEffect[]=[];
@@ -37,10 +37,12 @@ export function createIntegrations(data:Selection & {link?:LinkData},market:Retu
   }
   function members(name:string) {
     if (typeof name!=='string' || name.length>80) throw Error('Nome de lista inválido.');
+    if (!link.watchlists.some(list=>list.name===name)) return [];
+    if (batch) return batch.universeInfo('watchlist:'+name).symbols;
     return link.watchlists.find(list=>list.name===name)?.symbols ?? [];
   }
   function favorites(name:string) {
-    if (name==='Todos') return market.universe();
+    if (name==='Todos') return data.originalSymbols ? [...data.originalSymbols] : market.universe();
     const listed=members(name);
     if (batch) return [...listed];
     const universe=new Set(market.universe());
@@ -70,12 +72,21 @@ export function createIntegrations(data:Selection & {link?:LinkData},market:Retu
         const query=typeof nameOrQuery==='string' ? (Object.hasOwn(screeners,nameOrQuery) ? screeners[nameOrQuery] : null) : nameOrQuery;
         if (!query || Array.isArray(query) || typeof query!=='object') throw Error('Use Momentum, Alta, Queda ou um objeto de eagle.query.');
         if (batch) {
-          if (watchlist===undefined || watchlist==='Todos') return batch.query(query);
+          if (watchlist===undefined || watchlist==='Todos') {
+            // A detail read must not expand the default Screener universe.
+            if (query.universe===undefined && data.originalSymbols) return market.queryList(query as Query,data.originalSymbols);
+            return batch.query(query);
+          }
           const symbols=members(watchlist);
           if (!symbols.length) return [];
           if (query.universe===undefined) return batch.query({...query,universe:symbols});
-          const allowed=new Set(batch.universeInfo(query.universe).symbols);
-          return batch.query({...query,universe:symbols.filter(s=>allowed.has(s))});
+          const {universe,...params}=query;
+          const allowed=new Set(symbols);
+          const filtered=batch.universeInfo(universe).symbols.filter(s=>allowed.has(s));
+          // A named universe still needs its daily directory after the
+          // intersection, even if it leaves only the current chart ticker.
+          return typeof universe==='string' ? batch.quotes(filtered,{limit:500,...params}).rows :
+            batch.query({...params,universe:filtered});
         }
         if (watchlist===undefined || watchlist==='Todos') return market.query(query as Query);
         return market.queryList(query as Query,members(watchlist));

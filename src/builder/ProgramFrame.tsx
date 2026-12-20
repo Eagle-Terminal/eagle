@@ -80,6 +80,7 @@ export default function ProgramFrame({ header, code, report, dashboard, legacyPa
   const controls = useMemo(() => controlValues(config, selection, symbol, period), [config, selection, symbol, period]);
   const filters = config.controls.length ? <div className="eb-controls">
     {config.controls.map(key => <select key={key} aria-label={key} value={controls[key]}
+      disabled={key === 'interval' && !config.options.interval && connection.unavailable}
       onChange={event => {
         const value = event.target.value;
         // Author-defined options are parameters, never a request to change the market feed.

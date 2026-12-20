@@ -1,13 +1,13 @@
 import { useMemo } from 'react';
-import { HISTORY_SEARCH, historySymbolFor, isCryptoSymbol, type HistoryTimeframe } from '../chart/historyUniverse.ts';
+import { historySymbolFor, isCryptoSymbol } from '../chart/historyUniverse.ts';
 import { emptyBars, historyPilot, pineLiveDaily, useChartHistory, useTimeframeRange } from '../chart/historyPilot.ts';
 import { builderPineMarket, type BuilderPineMarket } from '../chart/builderPineMarket.ts';
+import { exchangeInstant } from '../chart/barAggregation.ts';
 import { weeklyMode, weeklyUniverse } from './program/universe.ts';
 import type { Prices } from './program/panelMessages.ts';
+import { periods } from './program/panelChoices.ts';
+export { panelChoices, periods, symbols } from './program/panelChoices.ts';
 
-export const periods: Record<string, HistoryTimeframe> = { D: '1D', W: '1W', '5': '5m', '15': '15m', '60': '1h' };
-export const symbols = HISTORY_SEARCH.map(entry => entry.ticker);
-export const panelChoices = symbols.flatMap(symbol => Object.keys(periods).map(period => ({ symbol, period })));
 const recent = { end: null, bars: 300 };
 
 // Use the same calendar, history cache and session coverage as the native chart.
@@ -31,17 +31,41 @@ export function useBuilderHistory(symbol: string, period: string, enabled: boole
   return { market, message, loading, error, retry };
 }
 
+const noSeries = Object.freeze([]);
 export function emptyPanelData(symbol = '', period = 'D'): Prices {
-  return { source: 'local', symbol, period, bars: [], feeds: [] };
+  return { source: 'local', symbol, period, bars: noSeries, feeds: noSeries };
 }
 
+// Immutable native arrays are replaced on corrections. Reuse the conversion
+// across frames without retaining an evicted chart or mixing session calendars.
+type Input = BuilderPineMarket;
+const conversions = new WeakMap<Input['bars'], { key: string; bars: Prices['bars'] }>();
+function convert(input: Input) {
+  const key = [input.timeframe, input.utc, input.extended].join('|');
+  const cached = conversions.get(input.bars);
+  if (cached?.key === key) return cached.bars;
+  const { bars } = builderPineMarket(input);
+  conversions.set(input.bars, { key, bars });
+  return bars;
+}
+
+const weekly = new WeakMap<Prices['bars'], Prices>();
+
 export function panelData(input: BuilderPineMarket, period: string, code: string): Prices {
-  const { symbol } = input;
-  const { bars, market } = builderPineMarket(input);
+  const { symbol, utc } = input;
+  const bars = convert(input);
+  const liveThrough = input.liveThrough === undefined ? undefined :
+    (utc ? input.liveThrough : exchangeInstant(input.liveThrough)) * 1000;
   const feeds = [{ symbol, period, bars }];
   if (period !== 'D' && input.daily.length) {
-    feeds.push({ symbol, period: 'D', bars: builderPineMarket({ ...input, timeframe: '1D', bars: input.daily }).bars });
+    feeds.push({ symbol, period: 'D', bars: convert({ ...input, timeframe: '1D', bars: input.daily }) });
   }
-  const universe = weeklyMode(code) ? weeklyUniverse(feeds, market.liveThrough) : undefined;
-  return { symbol, period, bars, feeds, universe, source: 'local', liveThrough: market.liveThrough };
+  const result: Prices = { symbol, period, bars, feeds, source: 'local', liveThrough };
+  if (!weeklyMode(code)) return result;
+  const prior = weekly.get(bars);
+  if (prior?.symbol === symbol && prior.period === period && prior.liveThrough === liveThrough &&
+      prior.feeds?.[1]?.bars === feeds[1]?.bars) return prior;
+  result.universe = weeklyUniverse(feeds, liveThrough);
+  weekly.set(bars, result);
+  return result;
 }

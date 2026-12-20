@@ -125,12 +125,15 @@ test('a full 100-symbol batch shares a warm-up and rejects oversized requests be
   assert.equal(calls.length, 1);
 });
 
-test('adding one field to a cached ranking only fetches the incremental daily input', async t => {
-  const { calls, read } = setup(t, params => reply({ AAPL: params.get('start').startsWith('2026-12-04') ? stocks.slice(-1) : stocks }));
+test('adding a field shares recent bars, then only fetches the incremental input once the window expires', async t => {
+  const { calls, read, clock } = setup(t, params => reply({ AAPL: params.get('start').startsWith('2026-12-04') ? stocks.slice(-1) : stocks }));
   const first = await read('AAPL', 'changePct');
   assert.equal(first.rows[0].values.changePct, 25);
   const extended = await read('AAPL', 'changePct,volume');
   assert.deepEqual(extended.rows[0].values, { changePct: 25, volume: 300 });
+  assert.equal(calls.length, 1);
+  clock.now += 300_001;
+  assert.deepEqual((await read('AAPL', 'changePct,open')).rows[0].values, { changePct: 25, open: 124 });
   assert.equal(calls.length, 2);
   assert.equal(calls[1].searchParams.get('start'), '2026-12-04T05:00:00.000Z');
   assert.equal((await read('AAPL', 'PRICE')).status, 400);

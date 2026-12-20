@@ -53,7 +53,7 @@ export async function historyResponse(pilot, params, signal) {
     const query = quoteParams(params);
     if (!query || !query.symbols.every(isHistorySymbol)) return json(400, 'Invalid quote batch');
     try {
-      const { rows, ttl } = await pilot.quotes(query.symbols, query.fields);
+      const { rows, ttl } = await pilot.quotes(query.symbols, query.fields, signal);
       return { status: 200, body: JSON.stringify({ rows }), headers: { 'X-Eagle-History-TTL': String(ttl) } };
     } catch (error) {
       if (error?.message === 'Unsupported quote columns') return json(400, error.message);

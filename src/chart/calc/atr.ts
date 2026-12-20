@@ -2,7 +2,7 @@ import type { Bar } from '../barAggregation.ts'
 import { rma, sma, type Series } from './ma.ts'
 
 /** True range: a maior entre máxima − mínima e as distâncias ao fechamento anterior. */
-export function trueRange(bars: Bar[]): Series {
+export function trueRange(bars: readonly Pick<Bar, 'high' | 'low' | 'close'>[]): Series {
   return bars.map((b, i) => {
     if (i === 0) return b.high - b.low
     const pc = bars[i - 1].close
@@ -11,7 +11,7 @@ export function trueRange(bars: Bar[]): Series {
 }
 
 /** ATR de Wilder (o mesmo das plataformas de gráfico em geral). */
-export const atr = (bars: Bar[], n: number): Series => rma(trueRange(bars), n)
+export const atr = (bars: readonly Pick<Bar, 'high' | 'low' | 'close'>[], n: number): Series => rma(trueRange(bars), n)
 
 export interface AtrMultiple {
   ma: Series
