@@ -23,7 +23,7 @@ import { DeleteForm } from '../WorkspaceForms.tsx';
 import { WatchScreener } from './WatchScreener.tsx';
 import { FolderColor, PinIcon } from './MarketFlags.tsx';
 import { WatchlistDivider } from './WatchlistDivider.tsx';
-import type { CompanyGroupColumn, DropSide, MarketData, Screener, WatchScreen, WatchFolder, WatchList, UpdateMarket, WatchTransfer, WatchSource } from './marketData.ts';
+import type { CompanyGroupColumn, DropSide, MarketData, Screener, WatchScreen, WatchFolder, WatchList, UpdateMarket, WatchTransfer } from './marketData.ts';
 import { useWatchDrag } from './watchDrag.ts';
 
 import { WatchActionIcon } from './WatchActionIcon.tsx';

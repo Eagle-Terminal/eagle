@@ -5,7 +5,8 @@ import { cleanup, render } from '../../test/render.mjs';
 import { HISTORY_SEARCH, historySymbolFor } from '../chart/historyUniverse.ts';
 import { dailyRevision, observeDailyRevision } from '../chart/dailyRevision.ts';
 import { quoteBudget, quoteParams, type QuoteDemand } from '../eagle/quoteSpec.ts';
-import { loadPanelQuotes, usePanelQuotes } from './usePanelQuotes.ts';
+import { loadPanelQuotes } from '../chart/sharedQuotes.ts';
+import { usePanelQuotes } from './usePanelQuotes.ts';
 
 afterEach(cleanup);
 

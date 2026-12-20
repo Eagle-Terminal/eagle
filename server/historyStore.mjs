@@ -137,7 +137,6 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
               if (!overlap.some(bar => dates.has(bar.time))) return false;
               if (!guard.confirmed) return 'conflict';
               q.deleteBars.run(series);
-              q.deleteSpans.run(series);
               q.reset.run(series, new Date().toISOString());
               spans = [];
               reset = true;

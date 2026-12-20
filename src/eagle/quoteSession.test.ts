@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { HISTORY_SEARCH } from '../chart/historyUniverse.ts';
+import { HISTORY_SEARCH, historySymbolFor } from '../chart/historyUniverse.ts';
 import { emptyLink } from './connection.ts';
 import { quoteBudget, type QuoteData } from './quoteSpec.ts';
 import { createSDKBridge, type SDKData } from './sdk.ts';
@@ -28,6 +28,18 @@ const data:QuoteData={
     {symbol:'AAPL',asOf,values:{price:80,changePct:-1,volume:11,sma200:70}},
   ],
 };
+
+test('daily get and universes agree on equity and crypto aliases across the catalog', () => {
+  const sdk=session();
+  for (const {ticker} of HISTORY_SEARCH) {
+    const symbol=historySymbolFor(ticker)!;
+    if (symbol===ticker) continue;
+    sdk.reset();
+    sdk.call('get',symbol,'price');
+    assert.deepEqual(sdk.demand()?.symbols,[ticker]);
+    assert.deepEqual(sdk.call('universe',[symbol,ticker]),[ticker]);
+  }
+});
 
 test('a named index first resolves membership, then loads ranked fields without an ETF or a chart request',()=>{
   const query={universe:'SP500',fields:['symbol','MA200'],sort:'price',order:'desc',filters:{volume:{gte:10}},limit:1};

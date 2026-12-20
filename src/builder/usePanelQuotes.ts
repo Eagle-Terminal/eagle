@@ -3,8 +3,6 @@ import { dailyRevision, onDailyRevision } from '../chart/dailyRevision.ts';
 import { loadPanelQuotes, onQuoteRecovery, quoteSymbol, type Snapshot } from '../chart/sharedQuotes.ts';
 import type { QuoteDemand } from '../eagle/quoteSpec.ts';
 
-export { loadPanelQuotes };
-
 const empty: string[] = [];
 export function usePanelQuotes(d?: QuoteDemand) {
   const key = useMemo(() => d && JSON.stringify({

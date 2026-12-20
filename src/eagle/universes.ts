@@ -22,7 +22,7 @@ export type UniverseOptions = {
   snapshots?: Snapshots;
   asOf?: string;
 };
-export type UniverseResult = {
+type UniverseResult = {
   symbols: string[];
   status: 'complete' | 'partial' | 'unavailable';
   // Coverage of the selection inputs, not the number of stocks passing a filter.

@@ -210,7 +210,6 @@ export function startPanel(engine:QuickJSWASMModule, code:string, data:Data, log
     request(d:QuoteDemand) { grew=quotes.add(d) || grew; },
   } : undefined;
   let supplemental:Feed[]=[];
-  let universe=data.universe;
   let link=data.link;
   if (request) data={...data,originalSymbols:originalSymbols(data)};
   let sdk=createSDKBridge(data,market,request,channel);
@@ -232,7 +231,7 @@ export function startPanel(engine:QuickJSWASMModule, code:string, data:Data, log
       return;
     }
     const feeds=[...(data.feeds ?? []),...supplemental];
-    universe=data.universe && supplemental.length ? weeklyUniverse(feeds,data.liveThrough) : data.universe;
+    const universe=data.universe && supplemental.length ? weeklyUniverse(feeds,data.liveThrough) : data.universe;
     sdk=createSDKBridge({...data,feeds,link,universe},supplemental.length ? undefined : market,request,channel);
     if (universe) {
       if (universe.length>eagerWeeklyMembers) {

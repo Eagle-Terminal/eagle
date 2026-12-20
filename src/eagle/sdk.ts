@@ -1,6 +1,6 @@
 import { createQuoteSession } from './quoteSession.ts';
 import type { QuoteChannel } from './quoteSpec.ts';
-import type { UniverseSelection } from './universes.ts';
+import { universeTicker, type UniverseSelection } from './universes.ts';
 import { createMarket, type MarketData } from './market.ts';
 import { integrationMethods, methods, version } from './contract.ts';
 import { createIntegrations } from './integrations.ts';
@@ -9,8 +9,7 @@ import { describe, discover, resolveField, type DiscoveryOptions } from './regis
 import { createHistory, chartMarket, demandMarketData } from './history.ts';
 import type { HistoryDemand } from './historyDemand.ts';
 import { createStudies, listTemplates } from './studies.ts';
-import { CRYPTO_PAIRS, historySymbolFor } from '../chart/historyUniverse.ts';
-import { HISTORY_ALIASES } from '../chart/historyCatalog.ts';
+import { historySymbolFor } from '../chart/historyUniverse.ts';
 import { intradayMinutes, isIntradayTimeframe } from '../chart/intraday.ts';
 import { periodKey } from '../builder/pineMarket.ts';
 
@@ -90,7 +89,6 @@ const arity:Record<keyof typeof methods,[number,number]>={
   history:[0,2], security:[2,3], securityLowerTF:[2,3],
 };
 
-const appTickers=new Map([...HISTORY_ALIASES,...CRYPTO_PAIRS].map(([ticker,symbol])=>[symbol,ticker]));
 function demandArguments(data:SDKData) {
   // Preserve exact names supplied by the host. Translate only catalogued aliases.
   const listed=new Set([data.symbol]);
@@ -101,7 +99,7 @@ function demandArguments(data:SDKData) {
     if (listed.has(value)) return value;
     const stored=historySymbolFor(value.trim().toUpperCase());
     if (!stored) return value;
-    const app=appTickers.get(stored)??stored;
+    const app=universeTicker(stored);
     return listed.has(stored) && !listed.has(app) ? stored : app;
   }
   const period=(value:unknown)=>isIntradayTimeframe(value) ? String(intradayMinutes(value)) :

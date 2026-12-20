@@ -21,6 +21,69 @@ const bars = Array.from({ length: 60 }, (_, i) => ({
   time: Date.UTC(2026, 11, 18 - 59 + i) / 1000, close: 60 + i, open: 60, low: 60, high: 119, volume: 1000,
 }));
 
+test('a Builder preview with local fundamentals skips all price requests across the catalog', async t => {
+  const saved: MarketData = { ...DEFAULT_MARKET, listId: 'desk', lists: [{
+    id: 'desk', name: 'Desk', folderId: null, symbols,
+    columns: [{ id: 'Ticker' }, { id: 'custom:Formula:one', formula: 'MA50' }],
+    screen: { rules: [{ field: 'fundamental:Annual EPS', operator: '>', mode: 'value', value: '10' }] },
+  }], fundamentals: { AAPL: { 'Annual EPS': 12 }, MSFT: { 'Annual EPS': 8 } },
+    priceHistory: { MSFT: { '2025-01-01': 80 } } };
+  const preview = pricePlan(saved, symbols, [], 'preview');
+  assert.equal(preview.canonical.length, 0);
+  assert.equal(preview.demand, undefined);
+  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 404 }));
+  let market!: MarketData;
+  function Probe() { market = useWatchlistMarket(saved, 'preview'); return null; }
+  await render(<Probe/>);
+  assert.equal(fetch.mock.callCount(), 0);
+  assert.deepEqual(watchSelection(market, { kind: 'list', id: 'desk' }),
+    { symbols: ['AAPL'], excluded: 1, unresolved: symbols.length - 2 });
+  const table = pricePlan(saved, symbols, [], 'dashboard');
+  assert.deepEqual(table.demand?.fields, ['sma50']);
+  assert.deepEqual(table.canonical, ['MSFT']);
+});
+
+test('a Builder EPS filter needs only profiles while the dashboard still shows the last close date', async t => {
+  const saved: MarketData = { ...DEFAULT_MARKET, listId: 'desk', lists: [{
+    id: 'desk', name: 'Desk', folderId: null, symbols: ['COST', 'NFLX'],
+    screen: { condition: 'POSITIVE' },
+  }], customWatchMetrics: { POSITIVE: 'EPS > 0' } };
+  const calls: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (path: string) => {
+    const url = new URL(path, 'https://local.test');
+    calls.push(url.pathname);
+    return Response.json({ supplied: { 'MS-037': url.searchParams.get('symbol') === 'COST' ? 1 : -1 } });
+  });
+  let market!: MarketData;
+  function Probe() { market = useWatchlistMarket(saved, 'preview'); return null; }
+  await render(<Probe/>);
+  for (let i = 0; i < 80 && !market.resolvedMetrics?.NFLX; i++) {
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 5)); });
+  }
+  assert.deepEqual(calls, ['/api/metric-inputs', '/api/metric-inputs']);
+  assert.deepEqual(watchSelection(market, { kind: 'list', id: 'desk' }).symbols, ['COST']);
+  const tickers = saved.lists[0].symbols;
+  assert.deepEqual(pricePlan(saved, tickers, [], 'dashboard').demand?.fields, ['price']);
+  assert.deepEqual(pricePlan(saved, tickers, ['BF-B'], 'preview').canonical, ['BF.B']);
+  const down: MarketData = { ...saved, screener: { kind: 'list', id: 'desk', direction: 'down' } };
+  assert.deepEqual(pricePlan(down, tickers, [], 'preview').demand?.fields, ['changePct']);
+});
+
+test('a preview follows price dependencies in the active filter independently of the table view', () => {
+  const tickers = ['AAPL'];
+  const saved: MarketData = { ...DEFAULT_MARKET, listId: 'desk', lists: [{
+    id: 'desk', name: 'Desk', folderId: null, symbols: tickers, view: 'seasonality',
+    screen: { condition: 'EPS > 0 && FILTER' },
+  }] };
+  const plan = (formula: string) => pricePlan({ ...saved, customWatchMetrics: { FILTER: formula } }, tickers, [], 'preview');
+  for (const formula of ['MARKET_CAP > 100', 'DIVIDEND_YIELD > 0']) {
+    assert.deepEqual(plan(formula).demand?.fields, ['price']);
+  }
+  assert.deepEqual(plan('LAB_10103 > 0').demand?.fields, ['changePctWtd']);
+  assert.deepEqual(plan('EMA99 > 0').canonical, tickers);
+  assert.deepEqual(pricePlan(saved, tickers, [], 'dashboard').canonical, tickers);
+});
+
 test('profile columns and daily formulas share projections across the full universe', () => {
   for (const column of ['MARKET_CAP', 'EPS', 'SMA9', 'LAB_10103', 'RS', 'DIVIDEND_YIELD']) {
     const plan = pricePlan(DEFAULT_MARKET, symbols, [], ['PRICE', 'MA50', column]);

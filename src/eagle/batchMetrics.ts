@@ -2,7 +2,7 @@ import type { Bar } from '../chart/barAggregation.ts';
 import { day, finite, isoDate, type MetricInputs } from '../metrics/inputs.ts';
 import { HISTORY_INITIAL_BARS } from '../chart/historyUniverse.ts';
 import { METRIC_DAILY_BARS, simpleWindow } from '../metrics/historyDepth.ts';
-import { createMarket, lastSimpleAverage, marketFieldName, marketFields, marketRowScanner, quoteReaders, type Query } from './market.ts';
+import { createMarket, lastSimpleAverage, marketFieldName, marketFields, marketRowScanner, quoteReaders } from './market.ts';
 import { extraMetrics } from './metricFields.ts';
 import { profileFields } from './quoteSpec.ts';
 import { resolveField } from './registry.ts';
@@ -61,7 +61,7 @@ export function planBatchMetrics(names: readonly string[]) {
     bars = Math.max(bars, depth.get(id) ?? simpleWindow(id)!);
     if (profileFields.has(id)) profile = true;
   }
-  return { fields: [...fields], bars, profile, benchmark: false, intraday: false, unsupported: [...unsupported] };
+  return { fields: [...fields], bars, profile, unsupported: [...unsupported] };
 }
 
 const profiles = new Map(marketFields.filter(field => profileFields.has(field.id)).map(field => [field.id, field]));
@@ -139,10 +139,6 @@ export function createBatchProjector(input: MetricInputs) {
 
 export function projectBatchMetrics(input: MetricInputs, fields: readonly string[]) {
   return createBatchProjector(input)(fields);
-}
-
-export function batchPage(query: Omit<Query, 'universe'>, rows: readonly BatchRow[]) {
-  return batchTable(rows)(query);
 }
 
 /** Rows must use the canonical IDs returned by planBatchMetrics and stay immutable across pages. */

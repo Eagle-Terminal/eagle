@@ -94,10 +94,30 @@ for (const sqlite of [false, true]) {
     if (sqlite) assert.equal(store.head(seriesKey('AAPL', '1D'), 1000).bars.length, 750);
     await pilot.quotes(['MSFT'], ['rsi14']);
     if (sqlite) assert.equal(store.info(seriesKey('MSFT', '1D')).complete, 1, 'a completed batch can seed the chart store');
+    assert.equal(pilot.stats().quoteWindows.series, sqlite ? 0 : 2);
     assert.equal((await pilot.get('MSFT', '1D')).entry.bars, 750);
+    assert.equal((await pilot.quotes(['MSFT'], ['price'])).rows[0].values.price, 100);
     assert.equal(calls.length, 3, 'a full daily window does not need another page');
   });
 }
+
+test('a deep quote reads SQLite without decoding the shorter chart or repeating metadata reads', async t => {
+  const { pilot, store, calls } = fixture(t, { sqlite: true });
+  const { entry } = await pilot.get('AAPL', '1D');
+  const range = await pilot.range('AAPL', '1D', recent);
+  const json = entry.json;
+  const readChart = t.mock.fn(() => json);
+  Object.defineProperty(entry, 'json', { get: readChart });
+  const info = t.mock.method(store, 'info');
+  const revision = t.mock.method(store, 'revision');
+  const fields = ['price', 'atr14'];
+  const { rows } = await pilot.quotes(['AAPL'], fields);
+  assert.deepEqual(rows[0].values, projectBatchMetrics({ ...JSON.parse(range.entry.json), asOf: date }, fields));
+  assert.equal(readChart.mock.callCount(), 0);
+  // Initial version, queued work, resolved acquisition and final publication.
+  assert.ok(info.mock.callCount() + revision.mock.callCount() <= 4);
+  assert.equal(calls.length, 2);
+});
 
 test('overlapping requests share rows and fields, keep projections private and never exceed the batch size', async t => {
   const { pilot, calls } = fixture(t);
@@ -418,7 +438,7 @@ test('a batch cannot replace an adjustment on a single conflicting reading', asy
 });
 
 test('a scan never invents continuity for non-overlapping data', async t => {
-  const { pilot, store } = fixture(t, { sqlite: true });
+  const { pilot, store, calls } = fixture(t, { sqlite: true });
   const key = seriesKey('AAPL', '1D');
   const time = day - 120 * 86400;
   store.write(key, [{ time, open: 8, high: 9, low: 7, close: 8, volume: 300 }], time, time + 86400);
@@ -426,6 +446,9 @@ test('a scan never invents continuity for non-overlapping data', async t => {
   const next = await pilot.quotes(['AAPL'], ['price']);
   assert.equal(next.rows[0].asOf, date);
   assert.deepEqual(store.head(key, 500), old);
+  assert.equal(pilot.stats().quoteWindows.series, 1, 'an uncommitted window is still reusable');
+  assert.equal((await pilot.quotes(['AAPL'], ['volume'])).rows[0].values.volume, 300);
+  assert.equal(calls.length, 1);
 });
 
 test('SQLite renews the next session in one batch, checking only five bars per symbol', async t => {
@@ -438,6 +461,7 @@ test('SQLite renews the next session in one batch, checking only five bars per s
   const next = await pilot.quotes(symbols, fields);
   assert.equal(next.rows.length, symbols.length);
   assert.equal(store.stats().writtenRows - before.writtenRows, symbols.length * 6);
+  assert.equal(pilot.stats().quoteWindows.bytes, 0);
   assert.deepEqual(calls.slice(1).map(call => call.count), [symbols.length * 6]);
   for (const row of next.rows) {
     const { entry } = await pilot.get(row.symbol, '1D');

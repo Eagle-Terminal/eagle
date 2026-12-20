@@ -182,7 +182,7 @@ test('a Metric preview with literal arrays reuses projections and keeps results 
 
 test('native price aliases preserve formula values across the series and scalar paths', () => {
   const names = ['PRICE', 'CLOSE', 'OPEN', 'LOW', 'HIGH', 'VOLUME', 'PREVIOUS_CLOSE', 'PCT_D', 'CHANGE', 'PCT_WTD',
-    'SMA20', 'SMA50', 'MA50', 'MA200', 'SMA200', 'EMA20', 'RSI14', 'RSI', 'ATR', 'ADR'];
+    'MA20', 'SMA20', 'SMA50', 'MA50', 'MA200', 'SMA200', 'EMA20', 'RSI14', 'RSI', 'ATR', 'ADR'];
   const saved = list(['SPY']);
   const plan = pricePlan(saved, ['SPY'], [], names);
   const projected = projectBatchMetrics({ symbol: 'SPY', bars }, plan.demand!.fields);

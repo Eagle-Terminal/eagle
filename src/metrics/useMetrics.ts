@@ -1,5 +1,5 @@
-import { historyPilot, metricHistoryHead } from '../chart/historyPilot.ts';
-import { observeDailyRevision, onDailyRevision } from '../chart/dailyRevision.ts';
+import { historyPilot, metricHistoryHead, useChartHistory } from '../chart/historyPilot.ts';
+import { dailyRevision, observeDailyRevision, onDailyRevision } from '../chart/dailyRevision.ts';
 import { watchFieldNames } from '../dashboard/watchFormula.ts';
 import { useEffect, useMemo, useState } from 'react';
 import type { Bar } from '../chart/barAggregation.ts';
@@ -17,11 +17,14 @@ type Snapshot = {
   // quote or an invalidation can then update the row without reloading it.
   withClose?: (price: number | undefined) => MetricValues;
 };
-const requests = new Map<string, { until: number; pending: Promise<Snapshot> }>();
+// A pending read has no benchmark yet. A settled read with no usable close has null.
+type Benchmark = { latest?: Bar | null; page: Promise<{ bars?: Bar[] } | undefined> };
+type Version = { revision: number; benchmark?: Bar | null };
+const requests = new Map<string, { until: number; pending: Promise<Snapshot>; version: Version }>();
 const profiles = new Map<string, { until: number; pending: Promise<Partial<MetricInputs> | undefined> }>();
 const ttl = 5 * 60_000;
 const tradingDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/New_York' });
-let spy: { until: number; response: Promise<unknown> } | undefined;
+let fallbackSpy: { until: number; response: Benchmark['page'] } | undefined;
 
 function initialHistory(symbol: string, interval: '1D' | '1m') {
   return historyPilot ? metricHistoryHead(symbol, interval).catch(() => undefined)
@@ -29,10 +32,11 @@ function initialHistory(symbol: string, interval: '1D' | '1m') {
 }
 
 function spyHistory() {
-  if (!spy || spy.until < Date.now()) {
-    spy = { until: Date.now() + ttl, response: initialHistory('SPY', '1D') };
+  if (historyPilot) return initialHistory('SPY', '1D');
+  if (!fallbackSpy || fallbackSpy.until <= Date.now()) {
+    fallbackSpy = { until: Date.now() + ttl, response: initialHistory('SPY', '1D') };
   }
-  return spy.response as Promise<{ bars?: Bar[] } | undefined>;
+  return fallbackSpy.response;
 }
 
 async function get(path: string, params: Record<string, string>) {
@@ -78,18 +82,27 @@ function barsFrom(payload: { bars?: Bar[] } | undefined): Bar[] | undefined {
   return Array.isArray(payload?.bars) ? payload.bars : undefined;
 }
 
-async function load(symbol: string, detailed: boolean): Promise<Snapshot> {
+async function load(symbol: string, detailed: boolean, version: Version, spy?: Benchmark): Promise<Snapshot> {
   const ticker = historySymbolFor(symbol);
   const params = detailed && ticker ? { symbol: ticker, interval: '1D', before: String(Math.floor(Date.now() / 1000) + 86_400), bars: String(METRIC_DAILY_BARS) } : undefined;
   const [daily, benchmark, intraday, profile, live, { evaluateMetrics }] = await Promise.all([
     params ? get('/api/chart-history', params) : ticker ? initialHistory(ticker, '1D') : undefined,
-    ticker ? spyHistory() : undefined,
+    ticker && spy ? spy.page.then(data => {
+      version.benchmark = barsFrom(data)?.at(-1) ?? null;
+      if (ticker === 'SPY') version.revision = dailyRevision(ticker);
+      return data;
+    }) : undefined,
     detailed && ticker && !isCryptoSymbol(ticker) ? initialHistory(ticker, '1m') : undefined,
     metricProfile(symbol),
     detailed && ticker ? get('/api/chart-live', { symbols: ticker }) : undefined,
     import('./evaluate.ts'),
   ]);
-  if (params && ticker && daily && !observeDailyRevision(ticker, daily.revision ?? 0)) throw Error('Stale daily metric history.');
+  if (params && ticker && daily) {
+    // Publish the version on this request before notifying subscribers. Their
+    // refresh can join the request that supplied the adjusted bars.
+    version.revision = daily.revision ?? 0;
+    if (!observeDailyRevision(ticker, version.revision)) throw Error('Stale daily metric history.');
+  }
   const bars = barsFrom(daily);
   const asOf = tradingDay.format(new Date());
   const latest = bars?.at(-1);
@@ -106,19 +119,12 @@ async function load(symbol: string, detailed: boolean): Promise<Snapshot> {
   return { values: evaluateMetrics(inputs), asOf: latest ? day(latest.time) : asOf };
 }
 
-type AliasEntry = { asOf: string; summary: ReturnType<typeof watchSummary>; close?: Promise<Bar | undefined> };
+type AliasEntry = {
+  asOf: string; summary: ReturnType<typeof watchSummary>;
+  close?: { revision: number; pending: Promise<Bar | undefined> };
+};
 const summaries = new Map<string, { until: number; pending: Promise<AliasEntry> }>();
 const maxSummaries = 5_000;
-onDailyRevision(symbol => {
-  if (symbol === 'SPY') {
-    spy = undefined;
-    requests.clear(); // SPY is the shared benchmark for relative metrics.
-  }
-  for (const key of requests.keys()) {
-    if (historySymbolFor(key.split(':')[0]) === symbol) requests.delete(key);
-  }
-  for (const ticker of summaries.keys()) if (historySymbolFor(ticker) === symbol) summaries.delete(ticker);
-});
 let aliasesModule: Promise<typeof import('./watchAliases.ts')> | undefined;
 async function aliasSnapshot(symbol: string, demand: AliasDemand, projected: boolean): Promise<Snapshot> {
   const { watchSummary, needsDailyClose, watchAliasValues } = await (aliasesModule ??= import('./watchAliases.ts'));
@@ -135,40 +141,49 @@ async function aliasSnapshot(symbol: string, demand: AliasDemand, projected: boo
   if (projected) {
     // Missing/expired rows must never fall back to a price embedded in an old profile.
     const summary = { ...item.summary, price: undefined };
-    return { asOf: item.asOf, values: watchAliasValues(summary),
-      withClose: close => watchAliasValues(summary, close) };
+    let values: MetricValues | undefined;
+    const withClose = (close?: number) => close === undefined
+      ? values ??= watchAliasValues(summary) : watchAliasValues(summary, close);
+    return { asOf: item.asOf, get values() { return withClose(); }, withClose };
   }
   const ticker = needsDailyClose(item.summary, demand) ? historySymbolFor(symbol) : undefined;
-  if (ticker) {
-    item.close ??= get('/api/chart-history', { symbol: ticker, interval: '1D', bars: '1',
+  if (ticker && item.close?.revision !== dailyRevision(ticker)) {
+    const pending = get('/api/chart-history', { symbol: ticker, interval: '1D', bars: '1',
       before: String(Math.floor(Date.now() / 1000) + 86_400) }).then(response => {
-        if (!response || !observeDailyRevision(ticker, response.revision ?? 0)) return;
+        if (!response || item.close?.pending !== pending) return;
+        const revision = response.revision ?? 0;
+        if (revision < dailyRevision(ticker)) return;
+        item.close.revision = revision;
+        if (!observeDailyRevision(ticker, revision)) return;
         return barsFrom(response)?.at(-1);
       });
+    item.close = { revision: dailyRevision(ticker), pending };
   }
-  const latest = ticker ? await item.close : undefined;
+  const latest = ticker ? await item.close?.pending : undefined;
   const summary = ticker && !latest ? { ...item.summary, price: undefined } : item.summary;
   return { values: watchAliasValues(summary, latest?.close), asOf: latest ? day(latest.time) : item.asOf };
 }
 
-function getSnapshot(symbol: string, detailed: boolean | AliasDemand, projected: boolean) {
+function getSnapshot(symbol: string, detailed: boolean | AliasDemand, projected: boolean, spy?: Benchmark) {
+  const ticker = historySymbolFor(symbol);
+  const revision = ticker ? dailyRevision(ticker) : 0;
+  const key = symbol + (detailed ? ':full' : ':list');
+  const entry = projected && typeof detailed === 'string' ? undefined : requests.get(key);
+  if (entry && entry.until > Date.now() && entry.version.revision === revision &&
+    (spy?.latest === undefined || entry.version.benchmark === undefined || entry.version.benchmark === spy.latest)) return entry.pending;
   if (typeof detailed === 'string') {
-    const full = requests.get(symbol + ':full');
-    if (!projected && full && full.until > Date.now()) return full.pending;
     return aliasSnapshot(symbol, detailed, projected).catch(() => {
       summaries.delete(symbol);
       return { values: {}, asOf: '' };
     });
   }
-  const key = symbol + (detailed ? ':full' : ':list');
-  const entry = requests.get(key);
-  if (entry && entry.until > Date.now()) return entry.pending;
   if (requests.size >= 300) requests.delete(requests.keys().next().value!);
-  const pending = load(symbol, detailed).catch(() => {
-    requests.delete(key);
+  const version: Version = { revision };
+  const pending = load(symbol, detailed, version, spy).catch(() => {
+    if (requests.get(key)?.pending === pending) requests.delete(key);
     return { values: {}, asOf: '' };
   });
-  requests.set(key, { until: Date.now() + ttl, pending });
+  requests.set(key, { until: Date.now() + ttl, pending, version });
   return pending;
 }
 
@@ -200,43 +215,47 @@ export function catalogDemand(formulas: readonly (string | undefined)[], custom?
   return cap && dividends ? 'both' : cap ? 'capitalization' : dividends ? 'dividends' : 'profile';
 }
 
-export function formulaUsesCatalog(formula: string | undefined, custom?: Record<string, string>): boolean {
-  return !!catalogDemand([formula], custom);
-}
-
 export function useMetricSnapshots(symbols: readonly string[], detailed: boolean | AliasDemand = false, projected = false) {
   const list = symbols.join(',');
+  // Follow the same expiry, recovery and adjustment notifications as the chart.
+  // An older page prepended to the series leaves its last bar unchanged.
+  const needsSpy = typeof detailed === 'boolean' && symbols.some(historySymbolFor);
+  const spy = useChartHistory(needsSpy && historyPilot ? 'SPY' : undefined, '1D');
+  const latest = needsSpy && historyPilot ? (spy.incomplete ? null : spy.bars?.at(-1) ?? null) : undefined;
   const [revision, refresh] = useState(0);
   useEffect(() => {
     if (!list) return;
     const tracked = new Set(list.split(',').map(historySymbolFor));
     return onDailyRevision(symbol => {
-      if (tracked.has(symbol) || (symbol === 'SPY' && typeof detailed === 'boolean')) refresh(value => value + 1);
+      if (tracked.has(symbol)) refresh(value => value + 1);
     });
-  }, [list, detailed]);
+  }, [list]);
   const key = revision + ':' + detailed + ':' + projected + ':' + list;
-  const [state, set] = useState<{ key: string; snapshots: Record<string, Snapshot> }>({ key: '', snapshots: {} });
+  const [state, set] = useState<{ key: string; latest?: Bar | null; snapshots: Record<string, Snapshot> }>();
   useEffect(() => {
     if (!list) return;
     const tickers = list.split(',');
+    // Share failures as well as successes across batches. A later mount can
+    // retry through the chart without a second five-minute negative cache.
+    const benchmark = needsSpy ? { latest, page: spy.error ? Promise.resolve(undefined) : spyHistory() } : undefined;
     let active = true;
     async function populate() {
       const results: Record<string, Snapshot> = {};
       let rendered = 0;
       for (let start = 0; active && start < tickers.length; start += 3) {
         const batch = tickers.slice(start, start + 3);
-        const responses = await Promise.all(batch.map(ticker => getSnapshot(ticker, detailed, projected)));
+        const responses = await Promise.all(batch.map(ticker => getSnapshot(ticker, detailed, projected, benchmark)));
         if (!active) return;
         for (const [i, ticker] of batch.entries()) results[ticker] = responses[i];
         // Avoid copying and rendering the entire Screener after every three cached symbols.
         if (!start || start + batch.length === tickers.length || Date.now() - rendered >= 100) {
           rendered = Date.now();
-          set({ key, snapshots: { ...results } });
+          set({ key, latest, snapshots: { ...results } });
         }
       }
     }
     void populate();
     return () => { active = false; };
-  }, [key, list, detailed, projected]);
-  return useMemo(() => state.key === key ? state.snapshots : {}, [state, key]);
+  }, [key, list, detailed, projected, needsSpy, latest, spy.error]);
+  return useMemo(() => state?.key === key && state.latest === latest ? state.snapshots : {}, [state, key, latest]);
 }

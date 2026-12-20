@@ -26,7 +26,7 @@ export const sdkEntries: SdkEntry[] = [
       'eagle.quotes(["AAPL", "MSFT"], { fields: ["symbol", "price", "changePct"] })'],
     ['eagle.universe', 'List the tickers loaded for a period or resolve a named universe without downloading prices.',
       'eagle.universe({ period: "D" })'],
-    ['eagle.scan', 'Filter and rank before paging. Set universe to a list or name for daily quotes. Omit it for loaded data. Returns rows, offset and total. Use limit (1–500) and offset to page.',
+    ['eagle.scan', 'Filter and rank before paging. Symbol lists follow the panel interval. Named universes use daily quotes in local panels. Use eagle.quotes for daily prices on a list. Omit universe for loaded data. Returns rows, offset and total. Use limit (1–500) and offset to page.',
       `eagle.scan({
   universe: "SP500",
   fields: ["symbol", "price", "changePct"],

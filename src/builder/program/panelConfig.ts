@@ -5,7 +5,6 @@ export type PanelConfig = {
   native:boolean;
   controls:PanelControl[];
   options:Partial<Record<PanelControl,string[]>>;
-  usesFeed:boolean;
   needsChart:boolean;
   readsSelection:boolean;
   errors:{offset:number;token:string;message:string}[];
@@ -86,7 +85,7 @@ export function panelConfig(code:string):PanelConfig {
   controls ??= fields.filter(key=>options[key] || (usesFeed && key!=='expiration'));
   if (controls.includes('expiration')) options.expiration ??= ['0DTE','1DTE','7DTE','30DTE'];
   const readsSelection=/\beagle\s*\.\s*(?:get|scan|query)\b/.test(source) && /\bsymbol\b/.test(source);
-  return {native,controls,options,usesFeed,needsChart,readsSelection,errors};
+  return {native,controls,options,needsChart,readsSelection,errors};
 }
 
 // Uma opção personalizada é um parâmetro do autor. Ela nunca substitui a

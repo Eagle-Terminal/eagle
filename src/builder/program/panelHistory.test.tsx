@@ -3,7 +3,7 @@ import { afterEach, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, useState } from 'react';
 import { cleanup, render } from '../../../test/render.mjs';
-import { loadPanelQuotes } from '../usePanelQuotes.ts';
+import { loadPanelQuotes } from '../../chart/sharedQuotes.ts';
 import { observeDailyRevision } from '../../chart/dailyRevision.ts';
 import { useMetricSnapshots } from '../../metrics/useMetrics.ts';
 import { configureHistoryCache, historyCacheStats, useHistorySeries } from '../../chart/historyPilot.ts';

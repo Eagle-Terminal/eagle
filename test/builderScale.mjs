@@ -9,7 +9,7 @@ const symbols = Array.from({length: 5000}, (_, i) => 'ZT' + String(i).padStart(5
 HISTORY_CATALOG.push(...symbols);
 const { createSDKBridge } = await import('../src/eagle/sdk.ts');
 const { quoteBudget } = await import('../src/eagle/quoteSpec.ts');
-const { loadPanelQuotes } = await import('../src/builder/usePanelQuotes.ts');
+const { loadPanelQuotes } = await import('../src/chart/sharedQuotes.ts');
 const { createHistoryPilot } = await import('../server/historyPilot.mjs');
 const { historyResponse } = await import('../server/historyRoute.mjs');
 const { exchangeChartTime } = await import('../server/chartTime.mjs');

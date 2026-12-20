@@ -10,7 +10,7 @@ import { watchFormulaValue, watchSymbolsFor, DEFAULT_MARKET, type MarketData } f
 import { calculateTechnical as pineTechnical } from './technicals.ts';
 import { resolveField } from './registry.ts';
 import { createMarket, marketFields } from './market.ts';
-import { batchPage, batchTable, createBatchProjector, planBatchMetrics, projectBatchMetrics } from './batchMetrics.ts';
+import { batchTable, createBatchProjector, planBatchMetrics, projectBatchMetrics } from './batchMetrics.ts';
 
 function daily(count: number) {
   return Array.from({ length: count }, (_, i) => ({
@@ -21,7 +21,7 @@ function daily(count: number) {
 
 test('batch plans canonicalize aliases and mark unsupported dependencies before loading history', () => {
   assert.deepEqual(planBatchMetrics(['price', 'CLOSE', 'LAB_3', 'volume', 'PCT_D', 'changePct']), {
-    fields: ['price', 'volume', 'changePct'], bars: 2, profile: false, benchmark: false, intraday: false, unsupported: [],
+    fields: ['price', 'volume', 'changePct'], bars: 2, profile: false, unsupported: [],
   });
   assert.equal(planBatchMetrics(['symbol', 'sector', 'industry', 'sp500', 'nasdaq100']).bars, 0);
   assert.equal(planBatchMetrics(['sector']).profile, true);
@@ -93,7 +93,7 @@ test('flat RSI and threshold filters agree with the chart, watchlist and native 
   assert.equal(watchFormulaValue(data, 'AAPL', 'RSI14'), expected);
   assert.equal(row.rsi14, expected);
   assert.equal(market.get('AAPL', 'RSI'), expected);
-  const filtered = batchPage({ fields: ['symbol'], filters: { RSI: { gte: 50 } } }, [row]);
+  const filtered = batchTable([row])({ fields: ['symbol'], filters: { RSI: { gte: 50 } } });
   assert.equal(filtered.total, 1);
   assert.deepEqual(filtered.rows.map(r => r.symbol), watchSymbolsFor(data, { kind: 'list', id: 'desk' }));
   assert.equal(pineTechnical(sdkBars, 'rsi', [14]).at(-1), null);
@@ -145,7 +145,7 @@ test('batch filtering, null ordering and stable ties match the single market sca
     assert.deepEqual(page(query), sdk.scan(query));
     const filtered = { ...query, filters: { price: { gte: 20 } }, offset: 0 };
     assert.deepEqual(page(filtered), sdk.scan(filtered));
-    assert.deepEqual(batchPage(filtered, rows), sdk.scan(filtered));
+    assert.deepEqual(page(query), sdk.scan(query)); // Switching filters must not alter a cached page.
   }
   assert.throws(() => page({ fields: ['symbol'], limit: 501 }));
   assert.throws(() => page({ fields: ['symbol'], filters: { price: { contains: 's' } } }));

@@ -831,23 +831,23 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
     now, marketOf, maxBytes: settings.maxQuoteBytes, ttl: settings.quoteWindowMs, overlap: settings.overlapBars,
     incompleteRetryMs: settings.incompleteRetryMs, failureRetryMs: settings.failureRetryMs,
     sessionOf: (market, at) => market.closed(at, settings.availableAfterMinutes),
-    revisionOf: symbol => settings.store?.revision(seriesKey(symbol, '1D')) ?? 0,
+    infoOf: symbol => settings.store?.info(seriesKey(symbol, '1D')),
     chartPending(symbol, date) {
       const id = loadKey(seriesKey(symbol, '1D'), date);
       return pending.get(id) ?? dailyRanges.get(id);
     },
-    stored(symbol, date, depth) {
+    stored(symbol, date, depth, info) {
       const key = seriesKey(symbol, '1D');
       const entry = cache.get(key);
-      const cached = entry?.session === date && entry.complete && entry.revision === settings.store?.revision(key)
-        ? JSON.parse(entry.json).bars.slice(-depth) : undefined;
-      if (cached?.length >= depth) return { bars: cached };
-      const info = settings.store?.info(key);
-      if (info?.session === date && info.complete) {
+      const cached = entry?.session === date && entry.complete && (entry.revision ?? 0) === (info?.resets ?? 0);
+      // Check the serialized head's length before decoding it. A deeper
+      // projection can read its full input in one pass from SQLite.
+      if ((!cached || entry.bars < depth) && info?.session === date && info.complete) {
         const head = settings.store.head(key, depth);
         if (head) return { bars: head.bars, reachedStart: head.span.start <= HISTORY_FLOOR };
       }
-      if (cached) return { bars: cached, reachedStart: !settings.store && entry.reachedStart && depth <= HISTORY_INITIAL_BARS['1D'] };
+      if (cached) return { bars: JSON.parse(entry.json).bars.slice(-depth),
+        reachedStart: !settings.store && entry.reachedStart && depth <= HISTORY_INITIAL_BARS['1D'] };
     },
     persist(symbol, date, revision, bars, reachedStart, signal) {
       const db = settings.store;
@@ -872,7 +872,8 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
         }
         return saved;
       }
-      if (commit(false) !== 'conflict') return;
+      const saved = commit(false);
+      if (saved !== 'conflict') return saved;
       // Do not discard a chart because of a single bad page. Independently
       // verify the replacement through the native, newest-first range reader.
       return alpaca(() => loadRange({
@@ -885,7 +886,9 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
         if (result.bars.length !== bars.length || reachedStart && !result.reachedStart || !matchesTail(result.bars, bars, bars.length)) {
           throw Error('Chart history adjustment keeps changing');
         }
-        if (!commit(true) && db.revision(key) === revision) throw Error('Chart history adjustment keeps changing');
+        const confirmed = commit(true);
+        if (!confirmed && db.revision(key) === revision) throw Error('Chart history adjustment keeps changing');
+        return confirmed;
       });
     },
     load(market, requested, date, depth, at, signal) {

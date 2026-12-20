@@ -6,9 +6,10 @@ Serviço Node separado que entrega o histórico fechado de 2.017 instrumentos (2
 - **1h:** só os 17 ativos do piloto (AAPL, MSFT, NVDA, AMZN, GOOGL, META, TSLA, AVGO, JPM, V, LLY, XOM, COST, NFLX, AMD, SPY e QQQ).
 - **Catálogo:** os 1.999 ativos do cruzamento do Deep Price.xlsx (SCREENER UNIVERSE e SECTORS) com o catálogo da Alpaca de 04/12/2026, ativos e negociáveis, com o símbolo da Alpaca. O serviço só aceita o símbolo da Alpaca. A Berkshire usa a grafia da Alpaca nas duas classes (BRK.A e BRK.B) também no app, sem alias (`OWN_SPELLING` no gerador). Os quatro tickers que a planilha grafa de outro jeito (BF-B, BH-A, MOG-A e UHAL-B) ficam em `HISTORY_ALIASES`, e o gráfico os abre pela série do símbolo da Alpaca (`historySymbolFor`); a watchlist e o resto do app mantêm o ticker da planilha. GOOGL, SPY e QQQ estão fora do cruzamento e entram pelo piloto. A lista é gerada em `src/chart/historyCatalog.ts` por `node scripts/history-catalog.mjs <alpaca-cobertura-screener-universe.csv> <alpaca-cobertura-sectors.csv>`, que acrescenta a cada geração as adições explícitas `ADDITIONS` (BRK.B, USO e UNG): 1.996 do cruzamento mais as três.
 - **Cripto:** 15 pares em dólar (`CRYPTO_PAIRS`: AAVE, ADA, AVAX, BCH, BTC, DOGE, DOT, ETH, GRT, LINK, LTC, SOL, UNI, XRP e XTZ), pedidos com o símbolo da Alpaca (BTC/USD) a `/v1beta3/crypto/us/bars`, sem feed nem ajuste. O dia UTC é a sessão, inclusive no fim de semana: o dia fecha 5 min depois da meia-noite UTC (`CRYPTO_AVAILABLE_MINUTES`), sem atraso SIP, e o tempo do gráfico é o instante UTC. No app, o ticker é o par sem barra (BTCUSD), mostrado e salvo assim; a barra só vai à Alpaca. Regras em `docs/requirements.md`, "Gráfico — cripto".
-- Nada carrega o universo inteiro: cada série é buscada quando um gráfico a pede.
+- O serviço carrega apenas os ativos solicitados pelos gráficos e pelas consultas do Builder. Uma consulta pode percorrer o catálogo em lotes.
 
 - `historyPilot.mjs`: calendário de sessões fechadas, cache por série, carga compartilhada, descarte e contadores.
+- `batchQuotes.mjs` e `dailyWindows.mjs` agrupam pedidos de cotações e reutilizam as barras diárias disponíveis.
 - `historyRoute.mjs`: validação e resposta de `/api/chart-history`, usada pelo serviço e pelo modo local do Vite.
 - `historyProxy.mjs`: middleware do modo conectado do Vite, que encaminha `/api/chart-history` e `/api/chart-live` a este serviço.
 - `chartTime.mjs`: a mesma conversão de horário de `exchangeChartTime` (`src/chart/barAggregation.ts`).
@@ -20,14 +21,14 @@ Serviço Node separado que entrega o histórico fechado de 2.017 instrumentos (2
 ## Política de cache
 
 - Uma série por ativo e intervalo, com a chave `v1|sip|split|<ATIVO>|<INTERVALO>`, ou `v1|crypto|us|<PAR>|<INTERVALO>` num par de cripto. Mercado, feed e ajuste fazem parte da chave para que uma mudança futura não misture dados, e `v1` permite invalidar o formato.
-- A série só é carregada quando algum gráfico a pede. Pedidos simultâneos da mesma série e sessão compartilham uma única carga; séries diferentes carregam separadamente.
+- Pedidos simultâneos da mesma série e sessão compartilham a carga. Os lotes diários agrupam ativos do mesmo mercado quando precisam da mesma quantidade de barras.
 - Um pedido feito depois da virada da sessão nunca se junta a uma carga da sessão anterior ainda em andamento: ele inicia a carga da sessão nova. Se a carga antiga terminar depois, ela só responde a quem a pediu e não substitui a série mais nova no cache.
 - **Quantidade provisória de velas** (`HISTORY_INITIAL_BARS`): 750 no 1D (cerca de dois anos mais 200 de aquecimento) e 380 no 1h (cerca de dez sessões com pré e pós-mercado mais 200 de aquecimento). A consulta pede as velas mais recentes primeiro (`sort=desc`), até completar a quantidade. Numa próxima rodada, a faixa visível ou o zoom salvo e os indicadores ativos definem a quantidade (`docs/requirements.md`).
 - **Limite de memória:** 24 MiB de séries serializadas (`EAGLE_HISTORY_CACHE_MB`). Ao passar do limite, saem primeiro as séries de uma sessão anterior e depois as menos usadas recentemente. Uma série em carga nunca sai, e a recém-carregada fica mesmo que sozinha passe do limite. O descarte remove a série inteira.
 - **Concorrência:** no máximo 4 consultas à Alpaca ao mesmo tempo (`EAGLE_HISTORY_MAX_LOADS`); as demais esperam a vez, pela prioridade (sessão em curso, gráficos abertos, busca antecipada com `priority=background`) e depois por ordem de chegada. Cada página também espera vaga no limite por minuto (`EAGLE_HISTORY_PAGES_PER_MINUTE`, padrão 180, todas as consultas juntas), e as 10 últimas de cada minuto ficam para a sessão em curso. A sessão em curso não ocupa vaga entre as cargas. O tempo limite (15 s) vale por página, sem contar a espera; o proxy do Vite espera até 90 s. `/stats` mostra em `alpaca.pagesByPriority` as páginas, as atrasadas e a maior espera de cada prioridade. Só as consultas à Alpaca ocupam vaga: o que já está no SQLite ou no cache responde mesmo com a fila cheia. Com o SQLite, um pedido que encontra uma busca em andamento na mesma série espera por ela e relê o banco, em vez de consultar a Alpaca de novo; as buscas de uma série correm uma de cada vez. `/stats` mostra a fila em `alpaca` (`running`, `waiting`, `peakRunning`, `peakWaiting`) e as esperas por série em `sharedFetches`; o `Server-Timing` traz `queue` com o tempo de espera.
 - A série cobre até a última sessão da NYSE considerada fechada, segundo o calendário de `src/dashboard/marketSessions.ts`, que já inclui feriados e pregões reduzidos.
 - **Política do piloto: uma sessão é considerada fechada às 20:30 ET.** Isso equivale ao fim do pós-mercado (20:00 ET) mais 30 min de margem. Num pregão reduzido, o pós-mercado termina às 17:00 ET e a sessão fecha às 17:30 ET. A margem é uma hipótese ainda não medida na Alpaca e pode ser ajustada em `EAGLE_HISTORY_AVAILABLE_AFTER_MINUTES`.
-- A série é reutilizada até a próxima sessão ser considerada fechada e só é renovada quando volta a ser pedida, recarregada inteira. Em fim de semana e feriado não há chamadas.
+- Uma série completa pode ser reutilizada até o fechamento da próxima sessão. Quando chega um pedido para a nova sessão, o serviço aproveita os trechos já verificados no SQLite. Sem o banco, o serviço busca de novo a janela solicitada.
 - O cabeçalho `X-Eagle-History-TTL` informa quanto falta para a próxima renovação.
 - Uma série só é completa quando traz a última barra esperada da sessão. No 1D é a barra do dia. No 1h é a hora final do pós-mercado: a barra das 19:00 ET num pregão normal, ou das 16:00 ET num reduzido. Ter uma barra com a data certa não basta.
 - Uma série incompleta é servida, e a carga é repetida após 15 min. Cada série e sessão tem no máximo três cargas incompletas: a inicial e duas novas tentativas.
@@ -57,7 +58,7 @@ O calendário cobre 2026 e 2027. Fora disso o serviço recusa a consulta (HTTP 5
 
 ## Rotas
 
-Todas as rotas aceitam só `GET`. Com exceção de `/health`, exigem `Authorization: Bearer <EAGLE_HISTORY_TOKEN>`.
+As rotas do serviço de histórico usam `GET`, exceto `POST /api/chart-notice`. Com exceção de `/health`, exigem `Authorization: Bearer <EAGLE_HISTORY_TOKEN>`.
 
 | Rota | Resposta |
 |---|---|
@@ -83,7 +84,9 @@ Uma série sem nenhuma vela na janela recebe 404 `{"error":"No chart history","r
 
 O serviço reaproveita o histórico do gráfico e o SQLite. Pedidos simultâneos compartilham a carga de cada ativo. O servidor agrupa as consultas restantes por mercado e profundidade, em lotes de até 100 símbolos. As páginas usam a fila de baixa prioridade e o limite comum de chamadas à Alpaca. Um único pedido pode exigir várias páginas. Os indicadores de maior profundidade usam até 1.600 barras por ativo.
 
-Os valores calculados ficam em memória por ativo, campo, sessão e revisão. Depois de uma correção de preços ou volume no SQLite, a linha inclui `revision`. A ausência do campo equivale a zero. Uma janela separada de até 8 MiB mantém as barras diárias dos lotes por cinco minutos. O diagnóstico `/stats` informa o consumo em `quoteWindows`.
+Os valores calculados ficam em memória por ativo, campo, sessão e revisão. Depois de uma correção de preços ou volume no SQLite, a linha inclui `revision`. A ausência do campo equivale a zero.
+
+Quando o SQLite confirma a gravação, gráficos e lotes reutilizam as barras do banco. Sem SQLite ou quando a gravação é recusada, por exemplo por falta de sobreposição, uma janela separada mantém as barras diárias por até cinco minutos. O limite total dessas janelas é de 8 MiB. O diagnóstico `/stats` informa o consumo em `quoteWindows`.
 
 Na mudança de pregão, o lote procura o último fechamento completo no SQLite. Solicita o trecho novo com até cinco barras de sobreposição e busca a parte anterior no banco. Se a sobreposição exigir mais de 31 dias ou faltar histórico local, o serviço pode ampliar a consulta. Uma correção de volume incrementa a revisão e preserva a série. Correções anteriores ao trecho lido só são detectadas quando esse trecho é consultado novamente. Se um preço conflitar com o banco, o lote verifica a janela por uma nova leitura em ordem decrescente antes de substituir a série na mesma transação. Um conflito sem confirmação deixa o ativo pendente.
 

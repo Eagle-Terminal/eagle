@@ -16,7 +16,7 @@ export function activeWatchlist(data: MarketData) {
 export function watchInputs(data: MarketData, preview: boolean) {
   const list = activeWatchlist(data);
   const formulas: string[] = [];
-  let needsSeries = list?.view === 'charts' || list?.view === 'seasonality';
+  let needsSeries = !preview && (list?.view === 'charts' || list?.view === 'seasonality');
   if (!preview) for (const column of list?.columns ?? []) {
     if (column.metricKey && !column.formula && metricIdFromFormula(column.metricKey)) formulas.push(column.metricKey);
     if (column.formula) formulas.push(column.formula);
@@ -54,7 +54,6 @@ export function watchInputs(data: MarketData, preview: boolean) {
 const columns = new Map(Object.entries({
   PRICE: 'price', OPEN: 'open', HIGH: 'high', LOW: 'low', VOLUME: 'volume', PREVIOUS_CLOSE: 'previousClose',
   PCT_D: 'changePct', PCT_WTD: 'changePctWtd', ADR: 'adrPct20d', ATR: 'atr14',
-  MA20: 'sma20', SMA20: 'sma20', MA50: 'sma50', SMA50: 'sma50', MA200: 'sma200', SMA200: 'sma200',
   EMA20: 'ema20', RSI14: 'rsi14',
 }));
 
@@ -92,20 +91,22 @@ function priceColumns(data: MarketData, mode: WatchPriceMode) {
       fields.set(name, field);
     }
   }
-  // A catalog-only table still shows the date of the last available close.
-  if (!fields.size && seen.size) fields.set('PRICE', 'price');
-  return fields.size ? fields : undefined;
+  // Only the dashboard shows the date of the last close for a catalog-only table.
+  if (!fields.size && mode === 'dashboard') fields.set('PRICE', 'price');
+  return fields;
 }
 
 export function pricePlan(data: MarketData, table: readonly string[], series: readonly string[], mode: WatchPriceMode) {
   const fields = table.length ? priceColumns(data, mode) : undefined;
+  // An empty projection needs no prices. Undefined means a study requires real bars.
+  const rows = fields?.size === 0 ? [] : table;
   const history = new Set(series);
-  for (const ticker of table) {
+  for (const ticker of rows) {
     if (!fields || data.priceBars?.[ticker]?.daily?.length || data.priceHistory?.[ticker]) history.add(ticker);
   }
   const requested = new Set([...history].flatMap(ticker => historySymbolFor(ticker) ?? []));
   const symbols: string[] = [];
-  for (const ticker of table) {
+  for (const ticker of rows) {
     const symbol = historySymbolFor(ticker);
     if (!symbol) continue;
     // Keep imported histories on the merge path. An overlapping chart-dependent
