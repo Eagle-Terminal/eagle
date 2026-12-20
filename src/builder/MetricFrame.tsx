@@ -2,8 +2,8 @@ import { useContext, useMemo, useState } from 'react';
 import { DEFAULT_MARKET, watchFormulaValue, type WatchList } from '../dashboard/marketData.ts';
 import { WatchlistTable } from '../dashboard/WatchlistTable.tsx';
 import { catalogDemand, useMetricSnapshots } from '../metrics/useMetrics.ts';
-import { applyPanelPrices } from '../dashboard/panelMarketData.ts';
-import { historyPilot, historySymbolFor, useHistorySeries } from '../chart/historyPilot.ts';
+import { useWatchPrices } from '../dashboard/usePanelMarketData.ts';
+import { historyPilot } from '../chart/historyPilot.ts';
 import { SymbolOptions } from './SymbolOptions.tsx';
 import { PreviewMarket } from './previewMarket.ts';
 import type { FrameProps } from './ProgramFrame.tsx';
@@ -31,15 +31,16 @@ export default function MetricFrame({ code, header, name, projects }: FrameProps
   }, [dashboard, projects, name]);
   const demand = catalogDemand([code], customWatchMetrics);
   const quotes = useMetricSnapshots(demand ? symbols : [], demand);
-  const tickers = code && historyPilot ? symbols.flatMap(symbol => historySymbolFor(symbol) ?? []) : [];
-  const history = useHistorySeries(tickers, '1D', 4, 260);
-  const data = useMemo(() => {
+  const market = useMemo(() => {
     const resolvedMetrics = { ...dashboard.resolvedMetrics };
     for (const [ticker, entry] of Object.entries(quotes)) {
       resolvedMetrics[ticker] = { ...resolvedMetrics[ticker], ...entry.values };
     }
-    return applyPanelPrices({ ...dashboard, customWatchMetrics, resolvedMetrics }, symbols, history.bars);
-  }, [dashboard, customWatchMetrics, quotes, symbols, history.bars]);
+    return { ...dashboard, customWatchMetrics, resolvedMetrics };
+  }, [dashboard, customWatchMetrics, quotes]);
+  // Use the same price demand as the Screener, including the two fixed preview columns.
+  const columns = useMemo(() => ['PRICE', 'MA200', code], [code]);
+  const { watchMarket: data, history } = useWatchPrices(market, code && historyPilot ? symbols : [], [], columns);
   const rows = symbols.map(symbol => ({symbol, value: code ? watchFormulaValue(data, symbol, code) : undefined}));
   const boolean = rows.some(row => typeof row.value === 'boolean');
   const visible = rows.filter(row => row.symbol.includes(query.trim().toUpperCase()) &&
@@ -69,6 +70,6 @@ export default function MetricFrame({ code, header, name, projects }: FrameProps
     <WatchlistTable readOnly data={data} list={list} symbols={visible.map(r => r.symbol)} flags={data.flags} pinned={pinned}
       selected={selected} selectSymbol={select} historical={false} update={async () => false} apply={async () => false}
       rowDragEnabled={false} showCompare={false} onCompare={() => {}} emptyMessage={symbols.length ? "No matching stocks." : "Choose a symbol or open a dashboard watchlist."}/>
-    {code && !!rows.length && rows.every(row => row.value === undefined) && <p className="eb-warning">No values available for this formula.</p>}
+    {code && !history.loading && !!rows.length && rows.every(row => row.value === undefined) && <p className="eb-warning">No values available for this formula.</p>}
   </>;
 }

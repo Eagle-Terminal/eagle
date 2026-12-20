@@ -107,23 +107,47 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
       counts.reads++;
       return oldest ? q.oldest.all(series, low, high, limit) : q.range.all(series, low, high, limit).reverse();
     },
-    /** Writes bars and marks [start, end) complete, joining it with the stretches it touches. All or nothing. */
-    write(series, bars, start, end, session) {
+    /** Writes bars and marks [start, end) complete, joining it with the stretches it touches. All or nothing.
+     * A batch may seed an empty series or extend a confirmed overlap. Only the chart's own
+     * reconciliation can replace a conflicting adjustment. Validate and write under one lock.
+     */
+    write(series, bars, start, end, session, guard) {
       if (!(end > start)) return;
-      transaction(() => {
+      const saved = transaction(() => {
+        const spans = q.spans.all(series);
+        if (guard) {
+          const current = q.info.get(series);
+          if ((current?.resets ?? 0) !== guard.revision || current?.session > session.date) return false;
+          let joined = false;
+          for (const span of spans) {
+            if (span.end < start || end < span.start) continue;
+            const low = Math.max(start, span.start), high = Math.min(end, span.end);
+            const overlap = q.oldest.all(series, low, high, bars.length + 1);
+            const fresh = bars.filter(b => b.time >= low && b.time < high);
+            if (!overlap.length && !fresh.length) return false;
+            if (overlap.length !== fresh.length || !overlap.every((bar, i) => guard.matches(bar, fresh[i]))) {
+              throw Error('Chart history adjustment keeps changing');
+            }
+            joined = true;
+          }
+          if (spans.length && !joined) return false;
+        }
         for (const b of bars) q.insert.run(series, b.time, b.open, b.high, b.low, b.close, b.volume);
         let merged = { start, end };
         const keep = [];
-        for (const s of q.spans.all(series)) {
+        for (const s of spans) {
           if (s.end < merged.start || merged.end < s.start) keep.push(s);
           else merged = { start: Math.min(s.start, merged.start), end: Math.max(s.end, merged.end) };
         }
         q.deleteSpans.run(series);
         for (const s of [...keep, merged]) q.addSpan.run(series, s.start, s.end);
         if (session) q.setInfo.run(series, session.date, session.complete ? 1 : 0, new Date().toISOString());
+        return true;
       });
+      if (!saved) return false;
       counts.writes++;
       counts.writtenRows += bars.length;
+      return true;
     },
     /** Drops every bar of a series (its adjustment changed). */
     reset(series) {

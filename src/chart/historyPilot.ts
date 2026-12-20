@@ -50,7 +50,7 @@ const PREFETCH: Record<HistoryInterval, { threshold: number; reserve: number }> 
 let maxSeries = DEFAULT_MAX_SERIES;
 let maxBars = DEFAULT_MAX_BARS;
 // `revision`: the service's adjustment revision of the bars held (when it stores history); bars of two revisions never meet.
-type CachedSeries = { trimmed?: boolean; expiresAt: number; segments: Segment[]; answered: Set<string>; revision?: number };
+type CachedSeries = { incomplete?: boolean; trimmed?: boolean; expiresAt: number; segments: Segment[]; answered: Set<string>; revision?: number };
 // From the least to the most recently used. `expiresAt` applies to the head; older stretches belong to closed sessions.
 const series = new Map<SeriesKey, CachedSeries>();
 const inFlight = new Map<string, Promise<void>>();
@@ -260,7 +260,7 @@ function load(key: SeriesKey, request: 'head' | RangeRequest): Promise<void> {
     // A series with no bar at all: its head is empty, and the chart says so until the service's TTL ends.
     const empty = !response.ok && request === 'head' && response.status === 404 && await failureOf(response.clone()) === 'no-bars';
     if (!response.ok && !empty) throw new HistoryLoadError(await failureOf(response));
-    const body: { bars: Bar[]; reachedStart?: boolean; coveredUntil?: number; after?: number; revision?: number } =
+    const body: { bars: Bar[]; complete?: boolean; reachedStart?: boolean; coveredUntil?: number; after?: number; revision?: number } =
       empty ? { bars: [], reachedStart: true } : await response.json();
     const { bars, revision } = body;
     if (interval === '1D' && !empty && !observeDailyRevision(symbol, revision ?? 0)) {
@@ -288,7 +288,12 @@ function load(key: SeriesKey, request: 'head' | RangeRequest): Promise<void> {
     log.push({ series: key, request: request === 'head' ? 'head' : `before ${request.before}${request.after ? ' after ' + request.after : ''} bars ${request.bars}`,
       received: bars.length, ms: Math.round(performance.now() - startedAt) });
     if (log.length > 200) log.shift();
-    remember(key, { expiresAt, trimmed: request !== 'head' && current?.trimmed, segments: next, answered, revision: revision ?? current?.revision });
+    // Range pages never certify the newest session. Preserve the head's status
+    // when an older page is merged into the chart.
+    const incomplete = request === 'head'
+      ? body.complete === false || response.headers.get('X-Eagle-History-Cache') === 'stale'
+      : current?.incomplete;
+    remember(key, { expiresAt, incomplete, trimmed: request !== 'head' && current?.trimmed, segments: next, answered, revision: revision ?? current?.revision });
     evict();
     listeners.get(key)?.forEach((_, listener) => listener());
   }).finally(() => {
@@ -424,7 +429,16 @@ export function useHistorySeries(symbols: readonly HistorySymbol[], interval?: H
   useSeriesListeners(keys, { end: null, bars: retainedBars });
   const [failed, setFailed] = useState<{ id: string; keys: SeriesKey[] }>();
   const [attempt, setAttempt] = useState(0);
-  const retry = useCallback(() => setAttempt(value => value + 1), []);
+  const retry = useCallback(() => {
+    // Let an explicit retry recheck only unfinished heads. The service still
+    // enforces the upstream cooldown for the missing session.
+    if (!id) return;
+    for (const key of id.split(',') as SeriesKey[]) {
+      const current = series.get(key);
+      if (current && (current.incomplete || head(current.segments)?.bars.length === 0)) current.expiresAt = 0;
+    }
+    setAttempt(value => value + 1);
+  }, [id]);
   useEffect(() => {
     if (!id) return;
     let active = true;
@@ -445,9 +459,14 @@ export function useHistorySeries(symbols: readonly HistorySymbol[], interval?: H
     return () => { active = false; };
   }, [id, attempt, concurrency]);
   const next: Partial<Record<HistorySymbol, Bar[]>> = {};
+  const incompleteSymbols: HistorySymbol[] = [];
   for (const key of keys) {
-    const loaded = head(series.get(key)?.segments ?? [])?.bars;
-    if (loaded) next[key.split('|')[0] as HistorySymbol] = loaded;
+    const entry = series.get(key);
+    const loaded = head(entry?.segments ?? [])?.bars;
+    if (!loaded) continue;
+    const symbol = key.split('|')[0];
+    next[symbol] = loaded;
+    if (entry?.incomplete) incompleteSymbols.push(symbol);
   }
   // The same object while the series are unchanged, so charts redraw only when bars arrive.
   const previous = useRef(next);
@@ -461,6 +480,7 @@ export function useHistorySeries(symbols: readonly HistorySymbol[], interval?: H
     // A failed series that another chart has loaded since then is no longer an error.
     error: errors.length > 0,
     failedSymbols: errors.map(key => key.split('|')[0]),
+    incompleteSymbols,
     retry,
   };
 }

@@ -5,7 +5,8 @@ import type { DashboardPanel } from '../workspace.ts';
 import { bubbleSources, chartSourceSymbols, defaultBubbleSource } from './bubbleChart.ts';
 import { defaultGrotection } from './grotection.ts';
 import { heatMapSymbols, heatMapView } from './heatMap.ts';
-import { hasWatchScreenRules, UNIVERSE_WATCHLIST_ID, watchSymbolsFor } from './marketData.ts';
+import { hasWatchScreenRules, watchSymbolsFor } from './marketData.ts';
+import { activeWatchlist } from './watchPricePlan.ts';
 import type { MarketData } from './marketData.ts';
 import { priceBarDate } from './marketHistory.ts';
 import type { PriceBar } from './marketHistory.ts';
@@ -43,8 +44,7 @@ export function panelPriceSymbols(data: MarketData, panels: readonly DashboardPa
         break;
       case 'watchlist': {
         if (data.watchDate && data.watchDate < today) continue;
-        const list = data.lists.find(item => item.id === (data.listId ?? UNIVERSE_WATCHLIST_ID)) ??
-          data.lists.find(item => item.id === UNIVERSE_WATCHLIST_ID) ?? data.lists[0];
+        const list = activeWatchlist(data);
         if (!data.screener && !hasWatchScreenRules(list?.screen) &&
           !list?.columns?.some(column => column.formula || column.booleanFormula)) continue;
         const source = data.screener ?? (list && { kind: 'list' as const, id: list.id });
@@ -72,7 +72,8 @@ function snapshot(daily: Bar[], canonical: string) {
 }
 
 /** Project the shared server history into the existing panel data contracts, without writing it into workspace storage. */
-export function applyPanelPrices(data: MarketData, symbols: readonly string[], history: Readonly<Partial<Record<string, Bar[]>>>) {
+export function applyPanelPrices(data: MarketData, symbols: readonly string[], history: Readonly<Partial<Record<string, Bar[]>>>,
+  incomplete?: ReadonlySet<string>) {
   const priceBars = { ...data.priceBars };
   const priceHistory = { ...data.priceHistory };
   const watchMetrics = { ...data.watchMetrics };
@@ -93,7 +94,9 @@ export function applyPanelPrices(data: MarketData, symbols: readonly string[], h
     priceBars[symbol] = { ...priceBars[symbol], daily: combined };
     priceHistory[symbol] = priceHistory[symbol] ? { ...priceHistory[symbol], ...incoming.closes } : incoming.closes;
     // Imported or current-session quotes can be fresher than the last settled daily bar.
-    watchMetrics[symbol] = watchMetrics[symbol] ? { ...incoming.quote, ...watchMetrics[symbol] } : incoming.quote;
+    if (!incomplete?.has(canonical)) {
+      watchMetrics[symbol] = watchMetrics[symbol] ? { ...incoming.quote, ...watchMetrics[symbol] } : incoming.quote;
+    }
     changed = true;
   }
   return changed ? { ...data, priceBars, priceHistory, watchMetrics } : data;

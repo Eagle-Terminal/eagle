@@ -141,13 +141,22 @@ e bloqueia a cópia na interface, mas não garante sigilo no cliente.
   de todos e dois indicadores para um deles consome 5.002 valores. O
   cliente agrupa as colunas de cada ativo em lotes de até 100 símbolos.
   Uma resposta válida pode servir a outro painel que pede menos colunas.
+  A Watchlist, o Screener e a prévia de métricas compartilham a fila e o
+  cache dessas projeções para campos diários compatíveis. Se a página
+  ainda estiver na fila, os consumidores podem juntar as colunas de cada
+  ativo. Depois do envio, pedem apenas as colunas que faltam. A união de
+  valores exige a mesma sessão e revisão. O gráfico e os painéis que
+  precisam de barras continuam com acesso ao histórico.
   Ajustes do histórico diário invalidam os valores da revisão anterior.
 - Os cálculos diários usam sessões encerradas. O RSI14 e a EMA20 das
   cotações usam até 750 barras. Métricas do catálogo como a distância
   para a EMA200 usam até 1.600. Uma consulta extensa com cache vazio
   pode aguardar várias janelas de cota do serviço. Use a cobertura da
   resposta para distinguir ativos ausentes de ativos que não passaram
-  pelo filtro. A lista filtrada usa os resultados disponíveis no
+  pelo filtro. Uma série sem o último fechamento fica fora das cotações
+  atuais. O cliente preserva o prazo das linhas válidas e repete apenas
+  os símbolos pendentes no prazo de recuperação informado pelo serviço.
+  A lista filtrada usa os resultados disponíveis no
   dashboard e pode ficar incompleta enquanto as regras são avaliadas.
 - `change` no SDK é a variação em unidades de preço. Para a variação
   percentual da Watchlist, peça `changePct` ou `PCT_D`. Os cálculos

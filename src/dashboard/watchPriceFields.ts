@@ -43,8 +43,12 @@ export const isPriceField = (name: string) => fields.has(name) || study.test(nam
 // Market history is immutable. Reuse derived daily values while sorting or
 // evaluating several saved formulas on the same series.
 const derived = new WeakMap<object, { closes: number[]; values: Record<string, number> }>();
+export function watchPriceName(field: string) {
+  return field === 'CLOSE' ? 'PRICE' : field === 'CHANGE' ? 'PCT_D' : field === 'RSI' ? 'RSI14' : field;
+}
+
 export function watchPriceField(data: MarketData, ticker: string, field: string) {
-  const name = field === 'CLOSE' ? 'PRICE' : field === 'CHANGE' ? 'PCT_D' : field === 'RSI' ? 'RSI14' : field;
+  const name = watchPriceName(field);
   const live = data.watchMetrics?.[ticker]?.[name];
   if (typeof live === 'number') return live;
   const daily = data.priceBars?.[ticker]?.daily;

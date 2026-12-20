@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { HISTORY_SYMBOLS, isCryptoSymbol } from '../src/chart/historyUniverse.ts';
+import { projectBatchMetrics } from '../src/eagle/batchMetrics.ts';
 import { createHistoryPilot, newYorkInstant, seriesKey } from './historyPilot.mjs';
 import { openHistoryStore } from './historyStore.mjs';
 import { historyResponse } from './historyRoute.mjs';
@@ -90,7 +91,7 @@ for (const sqlite of [false, true]) {
     assert.equal(calls[0].count + calls[1].count, 755);
     if (sqlite) assert.equal(store.head(seriesKey('AAPL', '1D'), 1000).bars.length, 750);
     await pilot.quotes(['MSFT'], ['rsi14']);
-    if (sqlite) assert.equal(store.info(seriesKey('MSFT', '1D')), undefined, 'a scan alone never writes the chart store');
+    if (sqlite) assert.equal(store.info(seriesKey('MSFT', '1D')).complete, 1, 'a completed batch can seed the chart store');
     assert.equal((await pilot.get('MSFT', '1D')).entry.bars, 750);
     assert.equal(calls.length, 3, 'a full daily window does not need another page');
   });
@@ -228,4 +229,198 @@ test('the public proxy preserves a remote invalid-column 400 without exposing up
   });
   assert.equal(status, 400);
   assert.deepEqual(JSON.parse(data), { error: 'Invalid quote batch' });
+});
+
+// Synthetic sparse daily histories, including symbols with long gaps and
+// short listings. Both services see exactly the same data in opposite orders.
+function sparseMarket(t, { sqlite = true, failPrefix = false } = {}) {
+  const store = sqlite ? openHistoryStore(':memory:') : undefined;
+  const universe = ['MSGR', 'DRAM', 'PS', 'AAPL', 'IRDM'];
+  const source = {
+    MSGR: dates.slice(0, 360).concat(dates.slice(-22, -1)),
+    DRAM: dates.slice(0, 500).concat(dates.slice(-54, -1)),
+    PS: dates.slice(0, 900).concat(dates.slice(-15, -1)),
+    AAPL: dates.slice(0, -1),
+    IRDM: dates.slice(0, -3),
+  };
+  const calls = [];
+  const pilots = [];
+  function start() {
+    const pilot = createHistoryPilot({
+      store, headers: {}, now: () => Date.parse('2026-12-06T16:00:00Z'), liveIntervalMs: 0,
+      fetch: async url => {
+        const q = url.searchParams, symbols = q.get('symbols').split(',');
+        const desc = q.get('sort') === 'desc';
+        const prefix = q.get('start').startsWith('2015') && !desc;
+        calls.push({ symbols, desc, prefix, end: q.get('end') });
+        if (failPrefix === 'malformed' && prefix) return Response.json({ next_page_token: null });
+        if (failPrefix === 'missingHead' && prefix) return Response.json({ bars: {} });
+        if (failPrefix && prefix) return new Response('', { status: 503 });
+        const all = symbols.flatMap(symbol => {
+          const points = symbol === 'TEVA' && q.get('end') < source.TEVA[0] ? dates.slice(0, 750) : source[symbol];
+          const series = points.map((t, i) => {
+            const c = 100 + i % 19;
+            return { symbol, t, c, o: c, h: c + 1, l: c - 1, v: i + 1 };
+          }).filter(bar => bar.t >= q.get('start') && bar.t <= q.get('end'));
+          return desc ? series.reverse() : series;
+        });
+        const offset = Number(q.get('page_token'));
+        const size = Math.min(Number(q.get('limit')), prefix ? 1000 : 10_000);
+        const bars = {};
+        for (const bar of all.slice(offset, offset + size)) (bars[bar.symbol] ??= []).push(bar);
+        return Response.json({ bars, next_page_token: offset + size < all.length ? String(offset + size) : null });
+      },
+    });
+    pilots.push(pilot);
+    return pilot;
+  }
+  t.after(() => { for (const pilot of pilots) pilot.close(); store?.close(); });
+  return { start, universe, source, calls, store, fields: ['price', 'sma50', 'sma200', 'rsi14'] };
+}
+
+for (const sqlite of [false, true]) {
+  test((sqlite ? 'SQLite' : 'memory') + ': sparse scan agrees with native candles and never enriches a stale symbol', async t => {
+    const native = sparseMarket(t, { sqlite }), market = sparseMarket(t, { sqlite });
+    const reference = native.start(), pilot = market.start();
+    const { universe, fields, calls, store } = market;
+    const result = await pilot.quotes(universe, fields);
+    assert.equal(result.retry, 900_000);
+    assert.deepEqual(result.rows.map(row => row.symbol), ['AAPL', 'DRAM', 'MSGR', 'PS']);
+    for (const row of result.rows) {
+      const { entry } = await reference.get(row.symbol, '1D');
+      const input = JSON.parse(entry.json);
+      assert.deepEqual(row.values, projectBatchMetrics({ ...input, asOf: date }, fields), row.symbol);
+    }
+    if (sqlite) {
+      assert.equal(calls.length, 3, 'one initial batch and two pages of one grouped extension');
+      for (const call of calls.slice(1)) {
+        assert.deepEqual(call.symbols, ['DRAM', 'MSGR', 'PS']);
+        assert.equal(call.end, calls[0].end, 'a ticker must be resolved at the same session as the chart');
+      }
+      assert.equal(store.info(seriesKey('IRDM', '1D')), undefined);
+      for (const [symbol, count] of [['DRAM', 553], ['MSGR', 381]]) {
+        const head = store.head(seriesKey(symbol, '1D'), 750);
+        assert.equal(head.bars.length, count);
+        assert.equal(head.span.start, 0);
+      }
+      const restarted = market.start();
+      assert.deepEqual((await restarted.quotes(universe.slice(0, -1), fields)).rows, result.rows);
+      assert.equal((await restarted.get('MSGR', '1D')).entry.pages, 0);
+      assert.equal(calls.length, 3, 'full and provably short histories survive restart');
+    } else assert.equal(calls.length, 1, 'same 1200-day floor as the in-memory chart');
+  });
+}
+
+test('a symbol with an unrelated older history is never joined across a gap', async t => {
+  const { start, source, store, fields, calls } = sparseMarket(t);
+  source.TEVA = dates.slice(-70, -1);
+  const row = (await start().quotes(['TEVA'], fields)).rows[0];
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].end, calls[1].end);
+  assert.equal(row.values.sma200, null);
+  const head = store.head(seriesKey('TEVA', '1D'), 750);
+  assert.equal(head.bars.length, 69);
+  assert.deepEqual(row.values, projectBatchMetrics({ symbol: 'TEVA', bars: head.bars, asOf: date }, fields));
+});
+
+test('a short native history already reaching the SQLite floor needs no extra warm-up', async t => {
+  const { start, calls, fields, store } = sparseMarket(t);
+  const pilot = start();
+  const chart = await pilot.get('MSGR', '1D');
+  assert.equal(chart.entry.reachedStart, true);
+  assert.equal(chart.entry.bars, 381);
+  const row = (await start().quotes(['MSGR'], fields)).rows[0];
+  assert.equal(calls.length, 1);
+  assert.deepEqual(row.values, projectBatchMetrics({ ...JSON.parse(chart.entry.json), asOf: date }, fields));
+  assert.equal(store.stats().writes, 1);
+});
+
+test('an unavailable older page never certifies a short listing, and complete rows still work', async t => {
+  const { start, store, fields } = sparseMarket(t, { failPrefix: true });
+  const result = await start().quotes(['MSGR', 'AAPL'], fields);
+  assert.deepEqual(result.rows.map(row => row.symbol), ['AAPL']);
+  assert.equal(result.retry, 30_000);
+  assert.equal(store.info(seriesKey('MSGR', '1D')), undefined);
+  assert.equal(store.info(seriesKey('AAPL', '1D')).complete, 1);
+});
+
+test('an extension missing its original head cannot certify history', async t => {
+  const { start, fields, store } = sparseMarket(t, { failPrefix: 'missingHead' });
+  await assert.rejects(start().quotes(['MSGR'], fields), /Invalid chart history response/);
+  assert.equal(store.stats().writes, 0);
+});
+
+test('a malformed older page cannot certify an empty prefix in SQLite', async t => {
+  const { start, store, fields } = sparseMarket(t, { failPrefix: 'malformed' });
+  await assert.rejects(start().quotes(['MSGR'], fields), /Invalid chart history response/);
+  assert.equal(store.info(seriesKey('MSGR', '1D')), undefined);
+  assert.equal(store.stats().writes, 0);
+});
+
+test('an incomplete chart suppresses the matching batch until a revision or a new close', async t => {
+  const { start, calls, store, fields, source } = sparseMarket(t);
+  const pilot = start();
+  const { entry } = await pilot.get('IRDM', '1D');
+  assert.equal(entry.bars, 750);
+  assert.equal(entry.complete, false);
+  const missing = await pilot.quotes(['IRDM'], fields);
+  assert.equal(missing.retry, 900_000);
+  assert.equal(missing.rows.length, 0);
+  assert.equal(calls.length, 1);
+  store.reset(seriesKey('IRDM', '1D'));
+  source.IRDM = source.AAPL;
+  const fresh = await pilot.quotes(['IRDM'], fields);
+  assert.equal(fresh.rows[0].revision, 1);
+  assert.equal(calls.length, 2);
+});
+
+test('a later native window invalidates a short-series projection even if the latest candle did not change', async t => {
+  const { start, source, fields, store } = sparseMarket(t);
+  const pilot = start(), key = seriesKey('PS', '1D');
+  source.PS = source.PS.slice(-10);
+  const first = await pilot.quotes(['PS'], fields);
+  assert.equal(first.rows[0].values.rsi14, null);
+  assert.equal(first.rows[0].values.sma200, null);
+  const prefix = dates.slice(-751, -11).map((stamp, i) => ({
+    time: Date.parse(stamp.slice(0, 10)) / 1000, open: 100, close: 100 + i % 2, high: 102, low: 99, volume: 300,
+  }));
+  store.write(key, prefix, 0, prefix.at(-1).time + 1);
+  const { entry } = await pilot.get('PS', '1D');
+  assert.equal(entry.bars, 750);
+  assert.equal(entry.pages, 0);
+  const latest = await pilot.quotes(['PS'], fields);
+  assert.equal(latest.rows[0].values.price, first.rows[0].values.price);
+  assert.ok(Number.isFinite(latest.rows[0].values.sma200));
+  assert.ok(Number.isFinite(latest.rows[0].values.rsi14));
+});
+
+test('a scan never overwrites a conflicting adjustment or invents continuity for non-overlapping data', async t => {
+  const { pilot, store, split, clock } = fixture(t, { sqlite: true });
+  const key = seriesKey('AAPL', '1D');
+  await pilot.quotes(['AAPL'], ['sma50']);
+  const old = store.head(key, 500);
+  split();
+  await assert.rejects(pilot.quotes(['AAPL'], long), /adjustment/);
+  assert.deepEqual(store.head(key, 500), old);
+  assert.equal(store.revision(key), 0);
+  clock.now = Date.parse('2026-12-08T03:00:00Z');
+  const next = await pilot.quotes(['AAPL'], ['price']);
+  assert.equal(next.rows[0].asOf, '2026-12-07');
+  assert.deepEqual(store.head(key, 500), old);
+});
+
+test('a delayed response after a newer session has persisted cannot regress SQLite', async t => {
+  const { pilot, store, clock, pause } = fixture(t, { sqlite: true });
+  clock.now = Date.parse('2026-12-08T01:29:59Z');
+  const first = pause();
+  const earlier = pilot.quotes(['AAPL'], ['price']);
+  await first.started;
+  clock.now += 1000;
+  await pilot.quotes(['AAPL'], ['price']);
+  first.release();
+  await earlier;
+  const key = seriesKey('AAPL', '1D');
+  assert.equal(store.info(key).session, '2026-12-07');
+  assert.equal(store.head(key, 1).bars[0].close, 150);
+  assert.equal(store.stats().writes, 1);
 });

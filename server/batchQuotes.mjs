@@ -5,7 +5,8 @@ import { createDailyWindows } from './dailyWindows.mjs';
 
 // Each catalog symbol has one current version. Old requests may finish for
 // their callers but cannot publish into another session or adjustment.
-export function createBatchQuotes({ now, marketOf, sessionOf, revisionOf, stored, chartPending, load, maxBytes, ttl, overlap }) {
+export function createBatchQuotes({ now, marketOf, sessionOf, revisionOf, stored, chartPending, load, persist,
+  maxBytes, ttl, overlap, incompleteRetryMs, failureRetryMs }) {
   const versions = new Map(), queue = new Set();
   const windows = createDailyWindows({ now, maxBytes, ttl });
   let running = 0;
@@ -13,7 +14,7 @@ export function createBatchQuotes({ now, marketOf, sessionOf, revisionOf, stored
     const current = versions.get(symbol);
     const revision = revisionOf(symbol);
     if (current?.date === date && current.revision === revision) return current;
-    const state = { symbol, date, revision, values: {} };
+    const state = { symbol, date, revision, values: {}, short: new Map() };
     if (!current || current.date <= date) {
       windows.drop(symbol);
       versions.set(symbol, state);
@@ -29,26 +30,41 @@ export function createBatchQuotes({ now, marketOf, sessionOf, revisionOf, stored
     const state = versions.get(symbol);
     if (state?.date === date && state.revision === revisionOf(symbol)) return windows.get(symbol, state, depth);
   }
-  function observe(state, latest) {
+  function observe(state, bars) {
+    const latest = bars.at(-1);
+    state.retryAt = undefined;
     if (state.latest && ['open', 'high', 'low', 'close', 'volume'].some(key => state.latest[key] !== latest[key])) {
       state.values = {};
+      state.short.clear();
       if (versions.get(state.symbol) === state) windows.drop(state.symbol);
     }
+    // A longer native history can change an earlier RSI seed or turn null
+    // into a value, even if the latest candle did not change.
+    for (const [field, length] of state.short) {
+      if (bars.length <= length) continue;
+      state.short.delete(field);
+      delete state.values[field];
+    }
     state.latest = latest;
+  }
+  function unavailable(symbol, date, delay = incompleteRetryMs) {
+    const state = version(symbol, date);
+    if (!state.latest) state.retryAt = now() + delay;
   }
   function observeChart(symbol, date, bars, retain = false) {
     if (bars.at(-1)?.time !== Date.parse(date) / 1000) return;
     const state = version(symbol, date);
     if (state !== versions.get(symbol)) return;
-    observe(state, bars.at(-1));
+    observe(state, bars);
     if (retain) windows.put(symbol, state, bars.slice(-MAX_BATCH_BARS));
   }
   function inputs(state, depth) {
     const { symbol, date } = state;
     const chart = stored(symbol, date, depth);
-    if (chart?.length >= depth) return chart;
+    if (chart?.bars.length >= depth || chart?.reachedStart) return chart;
     const held = windows.get(symbol, state, depth);
-    return held && held.length > (chart?.length ?? 0) ? held : chart;
+    return held && held.length >= (chart?.bars.length ?? 0)
+      ? { bars: held, reachedStart: windows.covered(symbol, state, depth) } : chart;
   }
 
   function cancelUnused(job) {
@@ -87,18 +103,31 @@ export function createBatchQuotes({ now, marketOf, sessionOf, revisionOf, stored
     }
     running++;
     try {
-      const { bySymbol, changed } = await load(market, requested, date, depth, at, batch.cancel.signal);
+      const { bySymbol, changed, exhausted, failures } = await load(market, requested, date, depth, at, batch.cancel.signal);
       for (const job of jobs) {
         const { state } = job, { symbol } = state;
+        if (failures.has(symbol)) { finish(job, undefined, failures.get(symbol)); continue; }
         const bars = bySymbol.get(symbol);
-        if (job.users && versions.get(symbol) === state && state.revision === revisionOf(symbol)
-            && bars?.at(-1)?.time === Date.parse(date) / 1000) {
-          observe(state, bars.at(-1));
+        if (job.users && versions.get(symbol) === state && state.revision === revisionOf(symbol)) {
+          if (bars?.at(-1)?.time !== Date.parse(date) / 1000) {
+            unavailable(symbol, date);
+            finish(job);
+            continue;
+          }
+          const window = bars.slice(-MAX_BATCH_BARS);
+          try {
+            persist(symbol, date, state.revision, window, exhausted.has(symbol) && window.length === bars.length);
+          } catch (error) {
+            finish(job, undefined, error);
+            continue;
+          }
+          observe(state, bars);
           if (changed?.includes(symbol)) {
             state.values = {};
+            state.short.clear();
             windows.drop(symbol);
           }
-          windows.put(symbol, state, bars.slice(-MAX_BATCH_BARS));
+          windows.put(symbol, state, window, exhausted.has(symbol) ? depth : 0);
         }
         finish(job, bars);
       }
@@ -123,8 +152,10 @@ export function createBatchQuotes({ now, marketOf, sessionOf, revisionOf, stored
           chart.then(() => enqueue(job), () => enqueue(job));
           continue;
         }
-        job.held = inputs(state, job.depth);
-        if (job.held?.length >= job.depth) {
+        if (state.retryAt > now() || state.revision !== revisionOf(state.symbol)) { finish(job); continue; }
+        const source = inputs(state, job.depth);
+        job.held = source?.bars;
+        if (source?.reachedStart || job.held?.length >= job.depth) {
           job.sent = job.depth;
           finish(job, job.held);
           continue;
@@ -158,6 +189,7 @@ export function createBatchQuotes({ now, marketOf, sessionOf, revisionOf, stored
     for (let attempt = 0; attempt < 3; attempt++) {
       signal?.throwIfAborted();
       const state = version(symbol, date);
+      if (state.retryAt > now()) return;
       const missing = fields.filter(f => !Object.hasOwn(state.values, f));
       if (missing.length) {
         const plan = planBatchMetrics(missing);
@@ -168,13 +200,16 @@ export function createBatchQuotes({ now, marketOf, sessionOf, revisionOf, stored
         if (!bars?.length || bars.at(-1).time !== closingTime) return;
         // A deeper consumer joined after dispatch. Only it needs more input.
         if (result.depth < plan.bars && bars.length < plan.bars) continue;
-        observe(state, bars.at(-1));
+        observe(state, bars);
         const fresh = fields.filter(f => !Object.hasOwn(state.values, f));
         if (fresh.length) {
           const wanted = planBatchMetrics(fresh).bars;
           if (wanted > result.depth && bars.length < wanted) continue;
           const values = projectBatchMetrics({ symbol, asOf: date, bars: bars.slice(-wanted) }, fresh);
           Object.assign(state.values, values);
+          if (bars.length < wanted) for (const field of fresh) {
+            if (planBatchMetrics([field]).bars > bars.length) state.short.set(field, bars.length);
+          }
         }
       }
       return { symbol, asOf: date, ...(state.revision ? { revision: state.revision } : {}),
@@ -194,17 +229,31 @@ export function createBatchQuotes({ now, marketOf, sessionOf, revisionOf, stored
     const leave = () => { for (const job of users) cancelUnused(job); users.clear(); };
     signal?.addEventListener('abort', leave, { once: true });
     try {
-      const results = await Promise.allSettled([...symbols].sort().map(async symbol => {
+      const ordered = [...symbols].sort();
+      const results = await Promise.allSettled(ordered.map(async symbol => {
         const market = marketOf(symbol);
         if (!sessions.has(market)) sessions.set(market, sessionOf(market, at));
         return row(symbol, market, sessions.get(market).date, fields, at, users, signal);
       }));
       signal?.throwIfAborted();
       if (results.every(r => r.status === 'rejected')) throw results[0].reason;
-      const rows = results.flatMap(r => r.value && revisionOf(r.value.symbol) === (r.value.revision ?? 0) ? [r.value] : []);
-      const until = Math.min(...[...sessions.values()].map(s => s.nextChange));
-      return { rows, ttl: Math.max(0, Math.min(until - now(), rows.length === symbols.length ? Infinity : 30_000)) };
+      const rows = [], done = now();
+      let until = Infinity, retryAt = Infinity;
+      for (const [i, result] of results.entries()) {
+        const symbol = ordered[i], session = sessions.get(marketOf(symbol));
+        if (result.value && revisionOf(symbol) === (result.value.revision ?? 0)) {
+          rows.push(result.value);
+          until = Math.min(until, session.nextChange);
+        } else {
+          const state = versions.get(symbol);
+          const retry = state?.date === session?.date ? state?.retryAt : undefined;
+          retryAt = Math.min(retryAt, session?.nextChange ?? Infinity, retry ?? done + failureRetryMs);
+        }
+      }
+      const retry = Number.isFinite(retryAt) ? Math.max(0, retryAt - done) : undefined;
+      const lifetime = Number.isFinite(until) ? Math.max(0, until - done) : retry;
+      return { rows, ttl: lifetime, retry };
     } finally { signal?.removeEventListener('abort', leave); leave(); }
   }
-  return { quotes, active, recent, observeChart, invalidate, stats: windows.stats };
+  return { quotes, active, recent, observeChart, unavailable, invalidate, stats: windows.stats };
 }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { act, useState } from 'react';
 import { cleanup, render } from '../../test/render.mjs';
 import { HISTORY_SEARCH, historySymbolFor } from '../chart/historyUniverse.ts';
-import { observeDailyRevision } from '../chart/dailyRevision.ts';
+import { dailyRevision, observeDailyRevision } from '../chart/dailyRevision.ts';
 import { quoteBudget, quoteParams, type QuoteDemand } from '../eagle/quoteSpec.ts';
 import { loadPanelQuotes, usePanelQuotes } from './usePanelQuotes.ts';
 
@@ -134,6 +134,7 @@ it('preserves a shared in-flight request after one panel leaves', async t => {
   const demand = query(['SPY'], ['low']);
   const first = loadPanelQuotes(demand, { signal: controller.signal });
   const second = loadPanelQuotes(demand);
+  await Promise.resolve(); // let the shared page leave the queue
   controller.abort();
   assert.equal(signal.aborted, false);
   complete(response([row('SPY', { low: 10 })]));
@@ -245,6 +246,7 @@ it('does not combine an adjusted close with old columns or accept a delayed olde
     return response([{ ...row('LLY', { high: 50 }), revision: 1 }]);
   });
   const pending = loadPanelQuotes(first);
+  await Promise.resolve(); // the earlier revision must already be in flight
   const adjusted = await loadPanelQuotes(next);
   finish(response([row('LLY', { low: 98 })]));
   assert.deepEqual((await pending).missing, ['LLY']);
@@ -292,4 +294,200 @@ it('waits for capacity without dropping the tail of a sparse plan or scheduling 
   assert.equal(first.data.rows.length,127);
   assert.equal(sent.size,127);
   assert.equal(fetch.mock.callCount(),127);
+});
+
+// Separate the daily cache from the tests above, including under mocked timers.
+function quoteResponse(page: ReturnType<typeof params>, omit = '', ttl = 3_600_000, retry = 900_000) {
+  const values = Object.fromEntries(page.fields.map(f => [f, f === 'price' ? 100 : 55]));
+  const rows = page.symbols.filter(s => s !== omit).map(s => ({ ...row(s, values), revision: dailyRevision(s) }));
+  return Response.json({ rows }, {
+    headers: { 'X-Eagle-History-TTL': String(ttl), 'X-Eagle-History-Retry': String(retry) },
+  });
+}
+
+it('coalesces a native watchlist with a later worker scan per symbol, including aliases and private columns', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2030,0,1) });
+  const members = HISTORY_SEARCH.map(s => s.ticker);
+  const pages: ReturnType<typeof params>[] = [];
+  t.mock.method(globalThis, 'fetch', async (path: string) => {
+    const page = params(path);
+    pages.push(page);
+    return quoteResponse(page);
+  });
+  const list = loadPanelQuotes(query(members, ['price','volume']));
+  assert.equal(pages.length, 0);
+  const worker = loadPanelQuotes(query(members, ['price','sma50','sma200','rsi14']));
+  const [a,b] = await Promise.all([list,worker]);
+  assert.equal(pages.length, Math.ceil(members.length/100));
+  assert.equal(new Set(pages.flatMap(p => p.symbols)).size, members.length);
+  assert.ok(pages.every(p => p.fields.join() === 'price,rsi14,sma200,sma50,volume'));
+  assert.equal(a.data.rows.length, members.length);
+  assert.equal(b.data.rows.length, members.length);
+  assert.ok(a.data.rows.every(r => Object.keys(r.values).join() === 'price,volume'));
+  assert.ok(b.data.rows.every(r => Object.keys(r.values).join() === 'price,rsi14,sma200,sma50'));
+});
+
+it('limits long studies to the overlap and drops a cancelled upgrade before dispatch', async t => {
+  t.mock.timers.enable({ apis:['Date'], now:Date.UTC(2030,0,2) });
+  const sent: ReturnType<typeof params>[] = [];
+  t.mock.method(globalThis,'fetch',async (path:string) => {
+    const page = params(path);
+    sent.push(page);
+    return quoteResponse(page);
+  });
+  const one = loadPanelQuotes(query(['AAPL','MSFT','NVDA']));
+  const two = loadPanelQuotes(query(['AAPL','TSLA'], ['price','rsi14']));
+  const controller = new AbortController();
+  const three = loadPanelQuotes(query(['MSFT','AMD'], ['sma200']), { signal:controller.signal });
+  controller.abort();
+  await assert.rejects(three, { name:'AbortError' });
+  assert.deepEqual((await one).missing, []);
+  assert.deepEqual((await two).missing, []);
+  assert.deepEqual(sent, [
+    { symbols:['NVDA','MSFT'], fields:['price'] },
+    { symbols:['AAPL','TSLA'], fields:['price','rsi14'] },
+  ]);
+});
+
+it('adds only missing columns after dispatch and widens queued pages before starting them', async t => {
+  t.mock.timers.enable({ apis:['Date'], now:Date.UTC(2030,0,3) });
+  const members = HISTORY_SEARCH.slice(300,705).map(s => s.ticker);
+  const sent: ReturnType<typeof params>[] = [];
+  const first = Promise.withResolvers<void>();
+  t.mock.method(globalThis,'fetch',async (path:string) => {
+    const page = params(path);
+    sent.push(page);
+    if (page.fields.join()==='price') await first.promise;
+    return quoteResponse(page);
+  });
+  const list = loadPanelQuotes(query(members));
+  await Promise.resolve();
+  assert.equal(sent.length, 3);
+  const worker = loadPanelQuotes(query(members,['price','sma50','sma200','rsi14']));
+  first.resolve();
+  const [a,b] = await Promise.all([list,worker]);
+  assert.equal(a.data.rows.length,405);
+  assert.equal(b.data.rows.length,405);
+  assert.ok(b.data.rows.every(r=>r.values.price===100 && r.values.rsi14===55));
+  assert.equal(sent.filter(p=>p.fields.join()==='rsi14,sma200,sma50').length,3);
+  assert.equal(sent.filter(p=>p.fields.length===4).flatMap(p=>p.symbols).length,105);
+  const cells = sent.flatMap(p=>p.symbols.flatMap(s=>p.fields.map(f=>s+'/'+f)));
+  assert.equal(cells.length,405*4);
+  assert.equal(new Set(cells).size,cells.length);
+});
+
+it('honours the separate retry interval for a missing ticker and keeps its successful peers until session TTL', async t => {
+  t.mock.timers.enable({ apis:['Date','setTimeout'], now:Date.UTC(2030,0,4) });
+  const started=Date.now();
+  const sent: string[][] = [];
+  t.mock.method(globalThis,'fetch',async (path:string) => {
+    const page = params(path);
+    sent.push(page.symbols);
+    return quoteResponse(page,sent.length<3?'IRDM':'',3_600_000,2_000_000);
+  });
+  const demand=query(['IRDM','SPY','MSFT'],['price','rsi14']);
+  let active!: ReturnType<typeof usePanelQuotes>;
+  function Probe() { active=usePanelQuotes(demand); return null; }
+  await render(<Probe/>);
+  assert.deepEqual(active.missing,['IRDM']);
+  assert.equal((await loadPanelQuotes(query(['IRDM']))).expiresAt,started+900_000);
+  await act(async()=>t.mock.timers.tick(899_999));
+  assert.equal(sent.length,1);
+  await act(async()=>t.mock.timers.tick(20));
+  assert.deepEqual(active.missing,['IRDM']);
+  await act(async()=>active.retry());
+  assert.deepEqual(active.missing,[]);
+  assert.deepEqual(sent,[['IRDM','MSFT','SPY'],['IRDM'],['IRDM']]);
+  assert.equal((await loadPanelQuotes(demand)).expiresAt,started+3_600_000);
+});
+
+it('keeps partial successes across failed extensions, respects session TTL and never mixes sessions', async t => {
+  t.mock.timers.enable({ apis:['Date'], now:Date.UTC(2030,0,5) });
+  const sent: string[][]=[];
+  t.mock.method(globalThis,'fetch',async (path:string) => {
+    const page=params(path);
+    sent.push(page.fields);
+    if (sent.length===2) return quoteResponse(page,'MSFT',1000,1000);
+    if (sent.length===3) return response([{...row('MSFT',{rsi14:55}),asOf:'2025-03-11'}]);
+    if (sent.length===4) return response([{...row('MSFT'),asOf:'2025-03-11'}]);
+    return quoteResponse(page);
+  });
+  const price=query(['MSFT']), extra=query(['MSFT'],['price','rsi14']);
+  await loadPanelQuotes(price);
+  const first=await loadPanelQuotes(extra);
+  assert.deepEqual(first.missing,['MSFT']);
+  assert.equal(first.expiresAt,Date.now()+1000);
+  assert.equal((await loadPanelQuotes(price)).data.rows[0].values.price,100);
+  await loadPanelQuotes(extra);
+  assert.equal(sent.length,2);
+  t.mock.timers.tick(1001);
+  assert.deepEqual((await loadPanelQuotes(extra)).missing,['MSFT']);
+  assert.deepEqual((await loadPanelQuotes(extra)).data.rows,[{...row('MSFT',{price:42,rsi14:55}),asOf:'2025-03-11'}]);
+  assert.deepEqual(sent,[['price'],['rsi14'],['rsi14'],['price']]);
+});
+
+it('keeps a missing market on its own retry calendar and shares a successful manual recovery across hooks', async t => {
+  t.mock.timers.enable({ apis: ['Date','setTimeout'], now: Date.UTC(2030,0,6) });
+  const sent: ReturnType<typeof params>[] = [];
+  t.mock.method(globalThis, 'fetch', async (path: string) => {
+    const page = params(path);
+    sent.push(page);
+    return quoteResponse(page, sent.length === 1 ? 'BTC/USD' : '', sent.length === 1 ? 1000 : 60_000, 30_000);
+  });
+  let list!: ReturnType<typeof usePanelQuotes>, builder!: ReturnType<typeof usePanelQuotes>;
+  function Probe() {
+    list = usePanelQuotes(query(['BTCUSD','AAPL']));
+    builder = usePanelQuotes(query(['BTCUSD','AAPL'], ['price','rsi14']));
+    return null;
+  }
+  await render(<Probe/>);
+  assert.deepEqual(builder.missing, ['BTCUSD']);
+  await act(async () => t.mock.timers.tick(1010));
+  assert.deepEqual(sent.map(page => page.symbols), [['AAPL','BTC/USD'],['AAPL']]);
+  assert.deepEqual(list.missing, ['BTCUSD']);
+  await act(async () => list.retry());
+  assert.deepEqual(list.missing, []);
+  assert.deepEqual(builder.missing, []);
+  assert.deepEqual(builder.data?.rows[1].values, { price:100, rsi14:55 });
+  assert.deepEqual(sent.slice(2), [
+    { symbols:['BTC/USD'], fields:['price'] },
+    { symbols:['BTC/USD'], fields:['rsi14'] },
+  ]);
+});
+
+it('invalidates a negative cache entry when a daily adjustment arrives', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2030,0,7) });
+  const sent: string[][] = [];
+  t.mock.method(globalThis, 'fetch', async (path: string) => {
+    const page = params(path);
+    sent.push(page.symbols);
+    return quoteResponse(page, sent.length === 1 ? 'IRDM' : '');
+  });
+  let active!: ReturnType<typeof usePanelQuotes>;
+  function Probe() { active = usePanelQuotes(query(['IRDM','SPY'])); return null; }
+  await render(<Probe/>);
+  assert.deepEqual(active.missing, ['IRDM']);
+  await act(async () => { observeDailyRevision('IRDM', 1); });
+  assert.deepEqual(sent, [['IRDM','SPY'],['IRDM']]);
+  assert.deepEqual(active.missing, []);
+  assert.equal(active.data?.rows[0].revision, 1);
+});
+
+it('splits a cross-panel union above the column limit without requesting or exposing duplicates', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2030,0,8) });
+  const fields = Array.from({length: 33}, (_, i) => 'value' + i);
+  const sent: string[][] = [];
+  t.mock.method(globalThis, 'fetch', async (path: string) => {
+    const page = params(path);
+    sent.push(page.fields);
+    return quoteResponse(page);
+  });
+  const sets = [fields.slice(0,30),fields.slice(25),fields.slice(31)];
+  const results = await Promise.all(sets.map(cols => loadPanelQuotes(query(['AAPL'], cols))));
+  assert.equal(sent.length, 2);
+  assert.ok(sent.every(page => page.length <= 32));
+  assert.deepEqual(sent.flat().sort(), fields.sort());
+  for (const [i, result] of results.entries()) {
+    assert.deepEqual(Object.keys(result.data.rows[0].values).sort(), sets[i].sort());
+  }
 });

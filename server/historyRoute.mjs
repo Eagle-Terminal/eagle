@@ -4,6 +4,10 @@
 //   { symbol, interval, session, complete, bars: [{ time, open, high, low, close, volume }] }
 // The amount is fixed per interval (HISTORY_INITIAL_BARS, provisional) and the answer is cached per series and session.
 //
+// Closed daily projections use ?symbols=AAPL,MSFT&interval=1D&fields=price,sma50.
+// X-Eagle-History-TTL applies to the returned rows. A partial response also carries
+// X-Eagle-History-Retry in milliseconds for the omitted symbols only.
+//
 // Ranges, for what the browser cache lacks: ?symbol=&interval=&before=&bars=[&after=]
 // - `before` (chart time, exclusive): the bars end before it. A historical view asks for its dates directly.
 // - `bars` (1 to MAX_RANGE_BARS): at most this many, the newest first; the visible bars plus the indicators' warm-up.
@@ -53,8 +57,10 @@ export async function historyResponse(pilot, params, signal) {
     const query = quoteParams(params);
     if (!query || !query.symbols.every(isHistorySymbol)) return json(400, 'Invalid quote batch');
     try {
-      const { rows, ttl } = await pilot.quotes(query.symbols, query.fields, signal);
-      return { status: 200, body: JSON.stringify({ rows }), headers: { 'X-Eagle-History-TTL': String(ttl) } };
+      const { rows, ttl, retry } = await pilot.quotes(query.symbols, query.fields, signal);
+      const headers = { 'X-Eagle-History-TTL': String(ttl) };
+      if (retry !== undefined) headers['X-Eagle-History-Retry'] = String(retry);
+      return { status: 200, body: JSON.stringify({ rows }), headers };
     } catch (error) {
       if (error?.message === 'Unsupported quote columns') return json(400, error.message);
       return { status: 502, body: JSON.stringify({ error: 'Quotes unavailable', reason: failureReason(error) }), headers: {} };

@@ -27,13 +27,14 @@ function setup(t, respond) {
   t.after(() => pilot.close());
   const read = async (symbols, fields) => {
     const { status, body, headers } = await historyResponse(pilot, batch(symbols, fields));
-    return { status, ...JSON.parse(body), ttl: Number(headers['X-Eagle-History-TTL']) };
+    return { status, ...JSON.parse(body), ttl: Number(headers['X-Eagle-History-TTL']),
+      retry: headers['X-Eagle-History-Retry'] === undefined ? undefined : Number(headers['X-Eagle-History-Retry']) };
   };
   return { calls, clock, pilot, read };
 }
 
 test('concurrent permutations share the same paged daily load and cache only projected columns', async t => {
-  const { calls, pilot, read } = setup(t, params => params.has('page_token')
+  const { calls, pilot, read } = setup(t, params => params.get('symbols') === 'MSFT' ? reply({ MSFT: stocks.slice(-1) }) : params.has('page_token')
     ? reply({ MSFT: stocks.slice(-1) }) : reply({ AAPL: stocks }, 'more'));
   const [first, second] = await Promise.all([
     read('MSFT,AAPL', 'price,volume,changePct,previousClose'),
@@ -47,10 +48,11 @@ test('concurrent permutations share the same paged daily load and cache only pro
   ]);
   assert.ok(first.ttl > 30_000);
   assert.deepEqual((await read('AAPL', 'price')).rows[0].values, { price: 125 });
-  assert.equal(calls.length, 2);
-  assert.equal(pilot.stats().upstreamCalls, 2);
+  assert.equal(calls.length, 3);
+  assert.equal(pilot.stats().upstreamCalls, 3);
   assert.equal(calls[1].searchParams.get('page_token'), 'more');
-  for (const { searchParams: params } of calls) {
+  assert.equal(calls[2].searchParams.get('symbols'), 'MSFT', 'only the short series needs an extended window');
+  for (const { searchParams: params } of calls.slice(0, 2)) {
     assert.equal(params.get('symbols'), 'AAPL,MSFT');
     assert.equal(params.get('timeframe'), '1Day');
     assert.equal(params.get('sort'), 'asc');
@@ -146,7 +148,8 @@ test('stale and missing tickers are omitted, a failed market does not hide avail
   const partial = await read('NVDA,MSFT,AAPL,BTC/USD', 'price');
   assert.equal(partial.status, 200);
   assert.deepEqual(partial.rows, [{ symbol: 'AAPL', asOf: '2026-12-04', values: { price: 125 } }]);
-  assert.equal(partial.ttl, 30_000);
+  assert.ok(partial.ttl > 900_000);
+  assert.equal(partial.retry, 30_000);
   const failed = await read('BTC/USD', 'price');
   assert.equal(failed.status, 502);
   assert.equal(failed.reason, 'alpaca-http-429');
@@ -165,10 +168,45 @@ test('a same-market failure keeps warm rows available and clears the pending loa
   const partial = await read('AAPL,MSFT', 'price');
   assert.equal(partial.status, 200);
   assert.deepEqual(partial.rows.map(row => row.symbol), ['AAPL']);
-  assert.equal(partial.ttl, 30_000);
+  assert.ok(partial.ttl > 900_000);
+  assert.equal(partial.retry, 30_000);
   const recovered = await read('AAPL,MSFT', 'price');
   assert.deepEqual(recovered.rows.map(row => row.symbol).sort(), ['AAPL', 'MSFT']);
   assert.deepEqual(calls.map(url => url.searchParams.get('symbols')), ['AAPL', 'MSFT', 'MSFT']);
+});
+
+test('one absent close has its own cooldown and never shortens a good row’s lifetime', async t => {
+  let published = false;
+  const { calls, clock, read } = setup(t, params => reply(Object.fromEntries(
+    params.get('symbols').split(',').map(s => [s, s === 'IRDM' && !published ? stocks.slice(0, 1) : stocks]))));
+  const first = await read('AAPL,IRDM', 'price');
+  assert.equal(first.status, 200);
+  assert.deepEqual(first.rows.map(row => row.symbol), ['AAPL']);
+  assert.equal(first.ttl, (await read('AAPL', 'price')).ttl);
+  assert.equal(first.retry, 900_000);
+  clock.now += 899_000;
+  assert.equal((await read('IRDM', 'volume')).retry, 1000);
+  assert.equal(calls.length, 1);
+  published = true;
+  clock.now += 1000;
+  const second = await read('AAPL,IRDM', 'price');
+  assert.equal(second.rows.length, 2);
+  assert.equal(second.retry, undefined);
+  assert.equal(calls[1].searchParams.get('symbols'), 'IRDM');
+});
+
+test('a session change releases missing symbols and only the missing market sets the retry deadline', async t => {
+  const { calls, clock, read } = setup(t, (params, path) => path.includes('/crypto/')
+    ? reply({ 'BTC/USD': [candle('2026-12-06', 90, true)] }) : reply({ AAPL: stocks }));
+  clock.now = Date.parse('2026-12-07T00:04:59Z');
+  const first = await read('BTC/USD,AAPL', 'price');
+  assert.equal(first.retry, 1000);
+  assert.ok(first.ttl > 1000);
+  clock.now += 1000;
+  const second = await read('BTC/USD,AAPL', 'price');
+  assert.equal(second.rows.length, 2);
+  assert.equal(second.retry, undefined);
+  assert.equal(calls.length, 3);
 });
 
 function proxy(metrics, calls) {

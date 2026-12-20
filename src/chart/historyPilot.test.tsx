@@ -2,7 +2,7 @@ import { byLabel, cleanup, click, render } from '../../test/render.mjs';
 import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';
 import { act, useState } from 'react';
-import { configureHistoryCache, coversStudyWindow, historyCacheStats, historyIntervalsFor, historySearch, historySymbolFor, mergeSegment, planHistory, useChartHistory, useChartRange } from './historyPilot.ts';
+import { configureHistoryCache, coversStudyWindow, historyCacheStats, historyIntervalsFor, historySearch, historySymbolFor, mergeSegment, planHistory, useChartHistory, useChartRange, useHistorySeries } from './historyPilot.ts';
 import { HISTORY_PILOT_SYMBOLS, HISTORY_SYMBOLS } from './historyUniverse.ts';
 import type { HistoryNeed } from './chartView.ts';
 import type { HistoryInterval, HistorySymbol } from './historyPilot.ts';
@@ -49,6 +49,31 @@ afterEach(async () => {
 });
 
 describe('chart history', () => {
+  it('retains the bars of an incomplete session but reports it separately until renewal', async () => {
+    const requests: string[] = [];
+    let complete = false;
+    mock.method(globalThis, 'fetch', async (url: string) => {
+      const symbol = new URL(url, 'http://localhost').searchParams.get('symbol')!;
+      requests.push(symbol);
+      return Response.json({ bars: [bar], complete: symbol === 'MSFT' || complete },
+        { headers: { 'X-Eagle-History-TTL': '900000' } });
+    });
+    function Series() {
+      const result = useHistorySeries(['AAPL', 'MSFT'], '1D');
+      return <button aria-label="renew" onClick={result.retry}>
+        {[result.bars.AAPL?.length, result.failedSymbols.length, ...result.incompleteSymbols].join('/')}
+      </button>;
+    }
+    await render(<Series />);
+    await settle();
+    assert.equal(byLabel('renew').textContent, '1/0/AAPL');
+    complete = true;
+    await click(byLabel('renew'));
+    await settle();
+    assert.equal(byLabel('renew').textContent, '1/0');
+    assert.deepEqual(requests, ['AAPL', 'MSFT', 'AAPL']);
+  });
+
   it('recovers every chart showing the series with one request when one of them retries', async () => {
     const { calls, down } = service();
     down.add('*');

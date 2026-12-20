@@ -302,9 +302,17 @@ async function fetchBatch({ symbols, start, end, headers, fetch, timeoutMs, coun
     const response = await fetch(url, { headers, signal, redirect: 'error' });
     if (!response.ok) throw new Error(`Alpaca HTTP ${response.status}`);
     const data = await response.json();
+    // An absent or malformed page must never certify a history floor in SQLite.
+    if (days && (!data?.bars || typeof data.bars !== 'object' || Array.isArray(data.bars) ||
+      data.next_page_token != null && typeof data.next_page_token !== 'string')) {
+      throw new Error('Invalid chart history response');
+    }
+    let rows = 0;
     for (const [symbol, source] of Object.entries(data.bars ?? {})) {
       const held = out.get(symbol);
       if (!held || !Array.isArray(source)) throw new Error('Invalid chart history response');
+      rows += source.length;
+      if (days && rows > PAGE_LIMIT) throw new Error('Invalid chart history response');
       for (const { t, o: open, h: high, l: low, c: close, v: volume } of source) {
         const instant = Date.parse(t);
         if (days && (instant < start || instant > end)) continue;
@@ -317,6 +325,7 @@ async function fetchBatch({ symbols, start, end, headers, fetch, timeoutMs, coun
       }
     }
     if (!data.next_page_token) return out;
+    if (days && data.next_page_token === url.searchParams.get('page_token')) throw new Error('History exceeded the page limit');
     url.searchParams.set('page_token', data.next_page_token);
   }
   throw new Error('History exceeded the page limit');
@@ -747,6 +756,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
       }
       tallies.set(key, { session: session.date, attempts, complete: result.complete });
       if (interval === '1D' && result.complete) batch.observeChart(symbol, session.date, result.bars);
+      if (interval === '1D' && !result.complete) batch.unavailable(symbol, session.date, ttl(entry, session, loadedAt));
       if (failures.get(key)?.session <= session.date) failures.delete(key);
       store(key, entry);
       return entry;
@@ -766,6 +776,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
   // budget as charts. A cold scan never fills (or evicts) the open charts' cache.
   const batch = createBatchQuotes({
     now, marketOf, maxBytes: settings.maxQuoteBytes, ttl: settings.quoteWindowMs, overlap: settings.overlapBars,
+    incompleteRetryMs: settings.incompleteRetryMs, failureRetryMs: settings.failureRetryMs,
     sessionOf: (market, at) => market.closed(at, settings.availableAfterMinutes),
     revisionOf: symbol => settings.store?.revision(seriesKey(symbol, '1D')) ?? 0,
     chartPending(symbol, date) {
@@ -777,43 +788,86 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
       const entry = cache.get(key);
       const cached = entry?.session === date && entry.complete && entry.revision === settings.store?.revision(key)
         ? JSON.parse(entry.json).bars.slice(-depth) : undefined;
-      if (cached?.length >= depth) return cached;
+      if (cached?.length >= depth) return { bars: cached };
       const info = settings.store?.info(key);
-      if (info?.session === date && info.complete) return settings.store.head(key, depth)?.bars;
-      return cached;
+      if (info?.session === date && info.complete) {
+        const head = settings.store.head(key, depth);
+        if (head) return { bars: head.bars, reachedStart: head.span.start <= HISTORY_FLOOR };
+      }
+      if (cached) return { bars: cached, reachedStart: !settings.store && entry.reachedStart && depth <= HISTORY_INITIAL_BARS['1D'] };
+    },
+    persist(symbol, date, revision, bars, reachedStart) {
+      const db = settings.store;
+      if (!db) return;
+      const key = seriesKey(symbol, '1D');
+      if (fetching.has(key) || cache.get(key)?.session > date) return;
+      const start = reachedStart ? HISTORY_FLOOR : bars[0].time;
+      const end = utcMidnight(addDays(date, 1)) / 1000;
+      db.write(key, bars, start, end, { date, complete: true }, {
+        revision, matches: (a, b) => sameAdjustment(a, b) && a.volume === b.volume,
+      });
     },
     load(market, requested, date, depth, at, signal) {
       const symbols = [...requested.keys()].sort();
       const top = market.end(date, at);
       // The newest bar alone needs no historical warm-up. Crypto has a
       // daily bar every day. Equity lookbacks allow for weekends and holidays.
-      const start = market === CRYPTO ? utcMidnight(addDays(date, 1 - depth))
+      const floor = !settings.store && depth <= HISTORY_INITIAL_BARS['1D']
+        ? top - INTERVALS.get('1D').lookbackDays * DAY
+        : market.instant(utcMidnight(HISTORY_START_DATE) / 1000);
+      const initial = market === CRYPTO ? utcMidnight(addDays(date, 1 - depth))
         : depth === 1 ? newYorkInstant(date, 0)
         : top - (depth === 2 ? 10 : Math.ceil(depth * 1.65) + 12) * DAY;
       const overlap = settings.overlapBars;
       const tails = [...requested.values()];
       const partial = overlap && tails.every(bars => bars?.length > overlap);
+      const start = Math.max(floor, partial
+        ? Math.min(initial, market.instant(Math.min(...tails.map(bars => bars[0].time)))) : initial);
       const join = partial && Math.max(...tails.map(bars => bars[overlap - 1].time));
       const end = partial ? market.instant(join) : top;
-      const fetchDaily = (symbols, end) => fetchBatch({
+      const fetchDaily = (symbols, start, end) => fetchBatch({
         market, symbols, start, end, timeframe: '1Day', cancel: signal,
-        maxPages: Math.max(9, Math.ceil((end - start + DAY) / DAY * symbols.length / PAGE_LIMIT) + 2),
+        maxPages: Math.min(MAX_RANGE_PAGES, Math.max(9, Math.ceil((end - start + DAY) / DAY * symbols.length / PAGE_LIMIT) + 2)),
         headers, fetch, timeoutMs: settings.requestTimeoutMs,
         countRequest: () => { countersFor('quotes').upstreamCalls++; },
         beforePage: () => alpaca.page(PRIORITY.background, { signal }),
       });
       return alpaca(async () => {
-        const bySymbol = await fetchDaily(symbols, end);
-        if (!partial) return { bySymbol };
-        const changed = [];
-        for (const [symbol, tail] of requested) {
+        const bySymbol = await fetchDaily(symbols, start, end);
+        const changed = [], exhausted = new Set(), failures = new Map();
+        if (partial) for (const [symbol, tail] of requested) {
           const bars = bySymbol.get(symbol);
           const count = tail.filter(bar => bar.time <= join).length;
           if (matchesTail(bars, tail, count)) bySymbol.set(symbol, bars.concat(tail.slice(count)));
           else changed.push(symbol);
         }
-        if (changed.length) for (const [symbol, bars] of await fetchDaily(changed, top)) bySymbol.set(symbol, bars);
-        return { bySymbol, changed };
+        if (changed.length) for (const [symbol, bars] of await fetchDaily(changed, start, top)) bySymbol.set(symbol, bars);
+        // A sparse ticker may have years of gaps. Keep the end anchored at
+        // the chart session: an older end can expose an unrelated history
+        // for the same ticker. Never splice a disjoint prefix onto the head.
+        const closingTime = utcMidnight(date) / 1000;
+        const short = symbols.filter(symbol => {
+          const bars = bySymbol.get(symbol);
+          return bars.length < depth && bars.at(-1)?.time === closingTime;
+        });
+        if (short.length && start > floor) {
+          try {
+            const extended = await fetchDaily(short, floor, top);
+            for (const symbol of short) {
+              const bars = extended.get(symbol);
+              const recent = bySymbol.get(symbol);
+              if (!matchesTail(bars, recent, recent.length)) {
+                failures.set(symbol, Error('Invalid chart history response'));
+                continue;
+              }
+              bySymbol.set(symbol, bars);
+              exhausted.add(symbol);
+            }
+          } catch (error) {
+            for (const symbol of short) failures.set(symbol, error);
+          }
+        } else for (const symbol of short) exhausted.add(symbol);
+        return { bySymbol, changed, exhausted, failures };
       }, PRIORITY.background, { signal });
     },
   });

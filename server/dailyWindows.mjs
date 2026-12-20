@@ -1,6 +1,6 @@
-// Short-lived daily inputs are independent of the chart LRU. A scan can never
-// evict a chart or claim a covered span in SQLite. Pack only the six numbers
-// used by the chart so the byte limit is independent of object layout.
+// Short-lived inputs are independent of the chart LRU and the persistent
+// store. Pack only the six numbers used by the chart so the byte limit is
+// independent of object layout. A truncated window cannot prove coverage.
 const width = 6;
 export function createDailyWindows({ now, maxBytes, ttl }) {
   const entries = new Map();
@@ -11,7 +11,7 @@ export function createDailyWindows({ now, maxBytes, ttl }) {
     entries.delete(symbol);
     bytes -= held.data.byteLength;
   }
-  function put(symbol, version, bars) {
+  function put(symbol, version, bars, covered = 0) {
     const current = entries.get(symbol);
     if (current?.version === version && current.expires > now() && current.data.length > bars.length * width) return;
     const length = Math.min(bars.length, Math.floor(maxBytes / (width * Float64Array.BYTES_PER_ELEMENT)));
@@ -29,7 +29,7 @@ export function createDailyWindows({ now, maxBytes, ttl }) {
       data[offset++] = bar.close;
       data[offset++] = bar.volume;
     }
-    entries.set(symbol, { version, data, expires: now() + ttl });
+    entries.set(symbol, { version, data, expires: now() + ttl, covered: length === bars.length ? covered : 0 });
     bytes += data.byteLength;
   }
   function get(symbol, version, depth) {
@@ -45,5 +45,9 @@ export function createDailyWindows({ now, maxBytes, ttl }) {
     }
     return bars;
   }
-  return { put, get, drop, stats: () => ({ series: entries.size, bytes, maxBytes }) };
+  function covered(symbol, version, depth) {
+    const entry = entries.get(symbol);
+    return entry?.version === version && entry.expires > now() && entry.covered >= depth;
+  }
+  return { put, get, covered, drop, stats: () => ({ series: entries.size, bytes, maxBytes }) };
 }

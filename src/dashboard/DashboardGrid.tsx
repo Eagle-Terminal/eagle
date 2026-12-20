@@ -141,12 +141,15 @@ function PanelPriceStatus({ symbols, prices }: {
     return ticker ? [ticker] : [];
   });
   if (!known.length) return null;
+  const unavailable = new Set(prices.failedSymbols);
   const loaded = known.flatMap(symbol => {
+    if (unavailable.has(symbol)) return [];
+    if (prices.quoteDates[symbol]) return [prices.quoteDates[symbol]];
     const bar = prices.bars[symbol]?.at(-1);
-    return bar ? [bar] : [];
+    return bar ? [priceBarDate(bar)] : [];
   });
-  const failed = known.some(symbol => prices.failedSymbols.includes(symbol));
-  const date = loaded.length === 1 && symbols.length === 1 ? priceBarDate(loaded[0]) : '';
+  const failed = known.some(symbol => unavailable.has(symbol));
+  const date = loaded.length === 1 && symbols.length === 1 ? loaded[0] : '';
   return <span className="panel-price-source" title="Alpaca · Completed daily bars">
     {loaded.length ? `Daily close · ${date || `${loaded.length}/${symbols.length}`}`
       : failed ? 'Prices unavailable' : 'Loading prices…'}
@@ -233,7 +236,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
       ...day, sessions: { ...day.sessions, ...saved.find(item => item.date === day.date)?.sessions },
     }] };
   }, [market, closeData]);
-  const { market: priceMarket, scopes: priceScopes, history: panelPrices } =
+  const { market: priceMarket, watchMarket, scopes: priceScopes, history: panelPrices } =
     usePanelMarketData(market, panels, calendarToday);
   const symbol = market.symbol ?? null;
   const cotPanels = panels.filter(panel => panel.kind === 'cot-positioning');
@@ -303,7 +306,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   const [separatorMenu, setSeparatorMenu] = useState<{ id: string; anchor: HTMLButtonElement }>();
   const apps = useMemo(() => appsWithCustomEntries(customApps), [customApps]);
   const byKind = useMemo(() => new Map(apps.map(app => [app.kind, app])), [apps]);
-  const watchlistMarket = useWatchlistMarket(priceMarket, panels.some(panel => panel.kind === 'watchlist') ? 'dashboard' : undefined);
+  const watchlistMarket = useWatchlistMarket(watchMarket, panels.some(panel => panel.kind === 'watchlist') ? 'dashboard' : undefined);
   const connections = useDashboardConnections(dashboard.id, dashboard.panels ?? NO_PANELS, byKind, watchlistMarket);
   const appName = (kind: string) => byKind.get(kind)?.name ?? kind;
   const catalogOpen = catalogAnchor !== null;
