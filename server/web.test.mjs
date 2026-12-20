@@ -126,11 +126,14 @@ test('the Vercel function serves the same history, live and notice routes', asyn
     res.setHeader('X-Eagle-History-Cache', 'stored');
     return res.end('{"bars":[]}');
   }));
-  const previous = { base: process.env.EAGLE_HISTORY_REMOTE_URL, token: process.env.EAGLE_HISTORY_TOKEN };
-  process.env.EAGLE_HISTORY_REMOTE_URL = upstream;
-  process.env.EAGLE_HISTORY_TOKEN = TOKEN;
+  const env = {
+    EAGLE_HISTORY_REMOTE_URL: upstream, EAGLE_HISTORY_TOKEN: TOKEN,
+    EAGLE_METRICS_REMOTE_URL: upstream, EAGLE_METRICS_REMOTE_TOKEN: TOKEN,
+  };
+  const previous = Object.keys(env).map(key => [key, process.env[key]]);
+  Object.assign(process.env, env);
   t.after(() => {
-    for (const [key, value] of [['EAGLE_HISTORY_REMOTE_URL', previous.base], ['EAGLE_HISTORY_TOKEN', previous.token]]) {
+    for (const [key, value] of previous) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
@@ -151,4 +154,21 @@ test('the Vercel function serves the same history, live and notice routes', asyn
     ['GET', '/api/chart-live?symbols=AAPL', 'Bearer ' + TOKEN],
     ['POST', '/api/chart-notice', 'Bearer ' + TOKEN],
   ]);
+
+  await t.test('Vercel path parameters stay out of strict batch and profile queries', async () => {
+    const start = requests.length;
+    const batch = '/api/chart-history?symbols=AAPL,MSFT&interval=1D&fields=price,sma50';
+    const directory = '/api/metric-inputs?universe=1';
+    for (const [path, name] of [[batch, 'chart-history'], [directory, 'metric-inputs']]) {
+      const routed = path + '&route=' + name;
+      assert.equal((await fetch(preview + routed)).status, 200);
+      assert.equal((await fetch(preview + path + '&route=other')).status, 400);
+      assert.equal((await fetch(preview + routed + '&route=' + name)).status, 400);
+      assert.equal((await fetch(preview + routed + '&extra=1')).status, 400);
+    }
+    assert.deepEqual(requests.slice(start), [
+      ['GET', '/api/chart-history?symbols=AAPL%2CMSFT&interval=1D&fields=price%2Csma50', 'Bearer ' + TOKEN],
+      ['GET', directory, 'Bearer ' + TOKEN],
+    ]);
+  });
 });
