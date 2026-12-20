@@ -6,12 +6,13 @@ export type PanelConfig = {
   controls:PanelControl[];
   options:Partial<Record<PanelControl,string[]>>;
   usesFeed:boolean;
+  needsChart:boolean;
   errors:{offset:number;token:string;message:string}[];
 };
 
 // Um modelo pode listar todas as props sem usar nenhuma série. Campos como
 // controls.symbol ou config.period não são o ativo e o período do gráfico.
-function readsFeed(source:string) {
+function readsFeed(source:string, requireBars=false) {
   const args=/\bfunction\s+Panel\s*\(\s*(?:\{([^{}]*)\}\s*,?\s*)?\)/.exec(source);
   const params=args?.[1] ?? '';
   if (!args || /\.\.\.|\b(?:symbol|period|bars|universe|ta|eagle|ui)\s*:/.test(params)) return true;
@@ -19,7 +20,9 @@ function readsFeed(source:string) {
     .replace(/\b(?:ui\s*\.\s*(?!chart\b)\w+|eagle\s*\.\s*(?:dashboard|filters|storage|templates|describe|list|search)\b)/g,' ')
     .replace(/(?<!\.)\.\s*(?:symbol|period|bars|universe)\b/g,' ');
   if (/\b(?:eagle|ta|ui)\b/.test(body)) return true;
-  return ['bars','symbol','period','universe'].some(name=>{
+  // A symbol and a period are also valid arguments before any bars arrive.
+  const inputs=requireBars ? ['bars','universe'] : ['bars','symbol','period','universe'];
+  return inputs.some(name=>{
     const ref=new RegExp('\\b'+name+'\\b');
     return ref.test(params) && ref.test(body);
   });
@@ -69,10 +72,16 @@ export function panelConfig(code:string):PanelConfig {
 
   const source=code.replace(/\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g,' ');
   const usesFeed=readsFeed(source);
+  // A standalone history reader can start before a dashboard ticker exists.
+  // This is only a hint for mounting the chart. The SDK discovers the actual
+  // symbols and intervals at runtime, even for calls made inside a loop.
+  const withoutQueries=source.replace(/\beagle\s*\.\s*(?:history|get)\b/g,' ');
+  const standalone=withoutQueries.replace(/\beagle\s*\.\s*(?:watchlists|context)\b/g,' ');
+  const needsChart=usesFeed && (withoutQueries===source || readsFeed(standalone,true));
   const native=seen.size>0 || /<Eagle\.(?:Panel|Chart|ChartArea|ScrollArea)\b/.test(source);
   controls ??= fields.filter(key=>options[key] || (usesFeed && key!=='expiration'));
   if (controls.includes('expiration')) options.expiration ??= ['0DTE','1DTE','7DTE','30DTE'];
-  return {native,controls,options,usesFeed,errors};
+  return {native,controls,options,usesFeed,needsChart,errors};
 }
 
 // Uma opção personalizada é um parâmetro do autor. Ela nunca substitui a

@@ -1,5 +1,9 @@
 import { transform } from 'sucrase';
 import type { QuickJSWASMModule } from 'quickjs-emscripten-core';
+import { MAX_HISTORY_DEMANDS, type HistoryDemand } from '../../eagle/historyDemand.ts';
+import { applyHistoryUpdate, type HistoryUpdate } from './panelHistory.ts';
+import type { Feed } from '../pineMarket.ts';
+import { weeklyUniverse } from './universe.ts';
 import { createSDKBridge, type SDKData, type sdkMarket } from '../../eagle/sdk.ts';
 import { integrationMethods, methods } from '../../eagle/contract.ts';
 import { widgetBridge } from './widgetBridge.ts';
@@ -26,8 +30,8 @@ export type Interaction = Partial<ChartEventData> & {
   shiftKey?:boolean; altKey?:boolean; ctrlKey?:boolean; metaKey?:boolean;
   button?:number; buttons?:number; pointerType?:string; deltaX?:number; deltaY?:number; deltaMode?:number;
 };
-export type Command = {code:string; data:Data} | {event:Interaction} | PanelSize | {controls:PanelControls} | {link:LinkData} | {events:SDKEvent[]};
-export type Response = ({tree:View;revision:number;effects?:PanelEffect[];events?:SDKEvent[];subscriptions?:string[]} | {error:string}) & {logs?:string[]};
+export type Command = {code:string; data:Data} | {event:Interaction} | PanelSize | {controls:PanelControls} | {link:LinkData} | {events:SDKEvent[]} | {history:HistoryUpdate};
+export type Response = ({tree:View;revision:number;requests?:HistoryDemand[];effects?:PanelEffect[];events?:SDKEvent[];subscriptions?:string[]} | {error:string}) & {logs?:string[]};
 
 // O autor e os callbacks vivem no mesmo contexto QuickJS. Só a descrição serializada
 // da interface atravessa a fronteira. Não exporte o contexto real do navegador.
@@ -182,7 +186,36 @@ export function startPanel(engine:QuickJSWASMModule, code:string, data:Data, log
     const location = message.match(/\((\d+):(\d+)\)$/);
     throw Error((location ? 'Linha '+location[1]+' · ' : '') + message);
   }
-  const sdk = createSDKBridge(data,market);
+  // The host resolves only actual SDK calls. The VM never sees a network
+  // client and cannot send an arbitrary address, credentials or provider ID.
+  const requests=new Map<string,HistoryDemand>();
+  let expansions=0, grew=false;
+  const request=data.source==='local' ? (demand:HistoryDemand)=>{
+    const key=JSON.stringify([demand.symbol,demand.period]);
+    const prior=requests.get(key);
+    if (!prior && requests.size>=MAX_HISTORY_DEMANDS) throw Error('Limite de séries por painel excedido.');
+    if (!prior || prior.limit<demand.limit) {
+      grew=true;
+      requests.set(key,demand);
+    }
+  } : undefined;
+  let supplemental:Feed[]=[];
+  let link=data.link;
+  let sdk=createSDKBridge(data,market,request);
+  function refreshHistory(update:HistoryUpdate) {
+    if (!request || update.length>MAX_HISTORY_DEMANDS) throw Error('Atualização de histórico inválida.');
+    supplemental=applyHistoryUpdate(supplemental,update);
+    const feeds=[...(data.feeds ?? []),...supplemental];
+    const universe=data.universe ? weeklyUniverse(feeds,data.liveThrough) : undefined;
+    sdk=createSDKBridge({...data,feeds,link,universe},supplemental.length ? undefined : market,request);
+    if (universe) {
+      const value=vm.newString(JSON.stringify(universe));
+      try {
+        vm.setProp(vm.global,'__eagleWeeks',value);
+        evaluate('members=undefined;data.universe=JSON.parse(__eagleWeeks);delete globalThis.__eagleWeeks;').dispose();
+      } finally { value.dispose(); }
+    }
+  }
   const vm = engine.newContext();
   let deadline = 0, count = 0;
   vm.runtime.setMemoryLimit(24*1024*1024);
@@ -256,6 +289,7 @@ export function startPanel(engine:QuickJSWASMModule, code:string, data:Data, log
   }
   return {
     revision:()=>revision,
+    requests:()=>Array.from(requests.values()),
     effects() { return pending; },
     events() { return outgoing; },
     subscriptions() { return subscriptions; },
@@ -263,7 +297,15 @@ export function startPanel(engine:QuickJSWASMModule, code:string, data:Data, log
     render(command:Exclude<Command,{code:string}>|Record<string,never> = {}): View {
       pending=[];
       outgoing=[];
-      if ('link' in command) sdk.update(command.link!);
+      // A completion redraw may depend on the result of earlier queries.
+      // Keep that chain bounded and restart discovery on a new interaction.
+      if ('history' in command) refreshHistory(command.history!);
+      else { requests.clear(); expansions=0; }
+      grew=false;
+      if ('link' in command) {
+        link=command.link!;
+        sdk.update(link);
+      }
       let writes:PanelEffect[]=[];
       let emitted:SDKEvent[]=[];
       // Receber uma mensagem só pode atualizar a VM local. Efeitos e emissões
@@ -290,6 +332,10 @@ export function startPanel(engine:QuickJSWASMModule, code:string, data:Data, log
       } finally { value.dispose(); }
       if (raw.length>1000000) throw Error('Interface acima de 1 MB.');
       const output=JSON.parse(raw);
+      // Bound self-expanding lookbacks without counting normal TTL refreshes.
+      if ('history' in command && grew && ++expansions>MAX_HISTORY_DEMANDS) {
+        throw Error('Consultas de histórico em ciclo. Defina um limite estável.');
+      }
       const tree=validateTree(output.tree,sdk.chart);
       subscriptions=validateEventNames(output.subscriptions);
       revision++;

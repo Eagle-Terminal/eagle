@@ -119,10 +119,27 @@ e bloqueia a cópia na interface, mas não garante sigilo no cliente.
   períodos disponíveis. Sem ativo ou histórico, a interface orienta a
   seleção ou informa a indisponibilidade. Um painel independente de preços
   pode executar com séries vazias.
-- O SDK consulta as séries recebidas pela instância. O universo semanal
-  usa essas mesmas séries. Um campo no Registry descreve uma capacidade,
-  sem garantir cobertura de dados para cada ativo. Um símbolo solicitado
-  sem observações conserva valores nulos. O SDK não escolhe outro ticker.
+- Dentro de `Panel`, chamadas de `eagle.history` e `eagle.get` para símbolos
+  explícitos podem carregar históricos mesmo sem ativo selecionado. Uma
+  lista fixa pode usar `//@controls none`. O Builder registra as consultas
+  executadas, inclusive em laços. Uma série pode começar vazia. Trate
+  `[]` e `null` a cada renderização e alinhe retornos pela data comum.
+  Quando o lote chega, o painel é recalculado com o mesmo `state`.
+- O Eagle usa o catálogo, o calendário e o cache do gráfico oficial.
+  Séries adicionais usam barras fechadas, com atualização conforme a
+  validade do cache. Consultas de `security` e `securityLowerTF` são
+  alinhadas às barras do gráfico. O limite é de 24 pares de ativo e
+  período e até 5.000 barras por consulta, conforme a cobertura disponível.
+  Cada painel pode consultar até 120.000 barras de origem por lote,
+  com até 12.500 por série antes da agregação. Até três carregamentos
+  adicionais rodam em paralelo entre painéis.
+- O código do painel não recebe URLs nem credenciais. O histórico é
+  solicitado pelo Eagle apenas para ativos e períodos do catálogo.
+  CSV continua isolado. Se faltar uma série, as demais permanecem
+  disponíveis e a interface informa as limitações. `eagle.universe()`
+  reflete o conjunto carregado. O universo semanal usa as séries
+  disponíveis. Um campo no Registry descreve uma capacidade, sem
+  garantir cobertura para cada ativo. O SDK não escolhe outro ticker.
 - A prévia de métricas usa a watchlist do dashboard ou o ativo escolhido,
   o histórico e o catálogo de campos do Eagle. A consulta de fundamentos
   depende da fórmula e das suas dependências.

@@ -416,6 +416,96 @@ export function useChartHistory(symbol?: HistorySymbol, interval?: HistoryInterv
   return { bars: symbol ? bars[symbol] : undefined, error, retry };
 }
 
+// Supplemental series are snapshots, not chart views. Share the native cache and
+// in-flight pages, but don't subscribe each requested asset to the live service.
+export type StoredRange = { symbol: HistorySymbol; interval: HistoryInterval; bars: number };
+const rangeQueue: (() => void)[] = [];
+let rangeSlots = 3;
+// Share the queued job itself. Otherwise a second panel that gets a slot after
+// the first finishes could repeat a failed or immediately expired request.
+const queued = new Map<string, { viewers: (() => boolean)[]; task: Promise<Segment | undefined> }>();
+function sharedSnapshot(key: SeriesKey, bars: number, active: () => boolean, force: boolean) {
+  const id = key + '|' + bars;
+  const existing = queued.get(id);
+  if (existing) {
+    existing.viewers.push(active);
+    return existing.task;
+  }
+  const viewers = [active];
+  const task = loadSnapshot(key, bars, () => viewers.some(viewing => viewing()), force)
+    .catch(() => undefined).finally(() => queued.delete(id));
+  queued.set(id, { viewers, task });
+  return task;
+}
+
+async function loadSnapshot(key: SeriesKey, bars: number, active: () => boolean, force: boolean) {
+  if (rangeSlots) rangeSlots--;
+  else await new Promise<void>(resume => rangeQueue.push(resume));
+  try {
+    if (!active()) return;
+    if (force || !fresh(key)) await load(key, 'head');
+    const need = { end: null, bars };
+    // At most three older pages of 5,000 bars. A sparse response must not
+    // turn a single panel refresh into an unbounded chain of small requests.
+    for (let page = 0; active(); page++) {
+      const entry = series.get(key);
+      if (!entry) return;
+      const plan = planHistory(entry.segments, need, true, range => entry.answered.has(requestId(key, range)));
+      if (!plan.request || plan.request === 'head' || page === 3) return plan.segment;
+      try { await load(key, { ...plan.request, background: true }); }
+      catch { return plan.segment; } // Keep the recent bars when an older page fails.
+    }
+  } finally {
+    const next = rangeQueue.shift();
+    if (next) next();
+    else rangeSlots++;
+  }
+}
+
+// The caller groups equal series and memoizes the request list. Publish only a
+// coherent batch: resolving an older set of symbols cannot replace a newer one.
+export function useStoredRanges(ranges: readonly StoredRange[]) {
+  const keys = useMemo(() => ranges.map(({ symbol, interval }) => keyOf(symbol, interval)), [ranges]);
+  useSeriesListeners(keys, { end: null, bars: Math.max(1, ...ranges.map(r => r.bars)) });
+  const [attempt, setAttempt] = useState<{ ranges?: readonly StoredRange[]; force?: ReadonlySet<number> }>({});
+  const retry = useCallback((force: ReadonlySet<number>) => {
+    if (force.size) setAttempt({ ranges, force });
+  }, [ranges]);
+  const [batch, setBatch] = useState<{ ranges: readonly StoredRange[]; attempt: typeof attempt; segments: (Segment | undefined)[] }>();
+  useEffect(() => {
+    if (!ranges.length) { setBatch(undefined); return; }
+    let active = true;
+    const pending = ranges.map(({ bars }, i) =>
+      sharedSnapshot(keys[i], bars, () => active, attempt.ranges === ranges && !!attempt.force?.has(i)));
+    void Promise.all(pending).then(segments => {
+      if (active) setBatch({ ranges, attempt, segments });
+    });
+    return () => { active = false; };
+  }, [keys, ranges, attempt]);
+  const segments = batch?.ranges === ranges && batch.attempt === attempt ? batch.segments : undefined;
+  // Follow refreshes from another chart and the service TTL. No polling in
+  // hidden tabs or if an error / missing TTL leaves no future expiration.
+  const changed = segments?.some((segment, i) => fresh(keys[i]) && head(series.get(keys[i])!.segments) !== segment);
+  useEffect(() => {
+    if (!segments || typeof window === 'undefined') return;
+    const refresh = () => {
+      if (!document.hidden && (changed || keys.some(key => !fresh(key)))) setAttempt({});
+    };
+    if (changed) refresh();
+    const now = Date.now();
+    const next = Math.min(...keys.map(key => series.get(key)?.expiresAt ?? 0).filter(time => time > now));
+    const timer = Number.isFinite(next) ? setTimeout(refresh, Math.min(next - now + 100, 2 ** 31 - 1)) : undefined;
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [keys, segments, changed]);
+  return { segments, loading: !!ranges.length && !segments, retry };
+}
+
 /**
  * Bars of one series for a view: the stretch that holds the need, completed with what the cache lacks, one request at
  * a time. While a request is out the bars already held stay on screen (`loading`); `limited` tells that the history

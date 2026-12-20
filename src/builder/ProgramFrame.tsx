@@ -66,7 +66,7 @@ export default function ProgramFrame({ header, code, report, dashboard, legacyPa
   const preview = useContext(PreviewMarket);
   const connection = usePanelConnection(panelChoices, preview?.symbol ?? undefined);
   const { symbol, period } = connection.select;
-  const needsHistory = config.usesFeed || weeklyMode(code);
+  const needsHistory = config.needsChart || weeklyMode(code);
   const history = useBuilderHistory(symbol, period, needsHistory && !config.errors.length, true);
   const { data, error } = useMemo(() => {
     if (!needsHistory) return { data: emptyPanelData(symbol, period) };
@@ -87,6 +87,7 @@ export default function ProgramFrame({ header, code, report, dashboard, legacyPa
         else connection.apply([{ type: 'chart', selection: key === 'symbol'
           ? { symbol: value, period } : { symbol, period: value } }]);
       }}>
+      {key === 'symbol' && !config.options.symbol && !symbol && <option value="" disabled>Choose symbol</option>}
       {key === 'symbol' && !config.options.symbol ? <SymbolOptions/> : (config.options[key] ?? Object.keys(periods)).map(value =>
         <option key={value} value={value}>{key === 'interval' ? periods[value as keyof typeof periods] ?? value : value}</option>)}
     </select>)}

@@ -29,7 +29,7 @@ export const methods = {
   get: {
     name:'Consultar um ativo', type:'number | string | null | objeto',
     signature:'eagle.get(symbol, field | fields)',
-    description:'Retorna um valor ou um objeto com as chaves solicitadas. Sem dados para o ativo ou histórico suficiente, o valor é null.',
+    description:'Retorna um valor ou um objeto com as chaves solicitadas. No painel local, uma consulta explícita pode carregar o histórico do ativo no período atual. Sem dados para o ativo ou histórico suficiente, o valor é null.',
     example:'eagle.get(eagle.universe()[0], ["price", "rsi14"])',
   },
   query: {
@@ -53,7 +53,7 @@ export const methods = {
   history: {
     name:'Histórico de um ativo', type:'Bar[] | WeeklyClose[]',
     signature:'eagle.history(symbol?, {period?, limit?, fields?}?)',
-    description:'Até 5000 barras confirmadas (200 por padrão). Em //@universe weekly retorna semanas com OHLCV. Peça campos com fields:["date","close"] para economizar espaço. Aceita week, date, openTime, closeTime, open, high, low, close e volume. Ao pedir date em fields, D e W usam AAAA-MM-DD. Os dados diários explícitos alcançam o fim do gráfico, inclusive dias da semana ainda aberta.',
+    description:'Até 5000 barras confirmadas (200 por padrão). Em painéis locais, consulte um ou vários símbolos do catálogo e trate uma resposta inicial vazia. O painel é recalculado quando o histórico chega. Em //@universe weekly retorna semanas com OHLCV. Peça campos com fields:["date","close"] para economizar espaço. Aceita week, date, openTime, closeTime, open, high, low, close e volume. Ao pedir date em fields, D e W usam AAAA-MM-DD. Os dados diários explícitos alcançam o fim do gráfico, inclusive dias da semana ainda aberta.',
     example:'eagle.history(eagle.universe()[0], {limit: 60})',
   },
   security: {
@@ -163,9 +163,9 @@ export const functions:readonly Entry[] = [
 ];
 
 export const sdkGuide = [
-  'Eagle SDK '+version+' está disponível globalmente como eagle e nas props de Panel. As chamadas são síncronas e locais.',
-  'Use eagle.universe() para descobrir os símbolos. Em //@universe weekly, use os símbolos desse conjunto e as métricas por barra em semanas. A série bars e ta continuam no intervalo do gráfico.',
-  'Para milhares de ativos, filtre e classifique com eagle.scan e pagine com offset. Consulte eagle.history apenas para os detalhes da seleção. Para até 24 séries diárias, use eagle.universe({period:"D"}).slice(0,24).map(s=>eagle.history(s,{period:"D",limit:60,fields:["date","close"]})). Apenas os símbolos do gráfico aceitam eagle.chart.setSymbol.',
+  'Eagle SDK '+version+' está disponível globalmente como eagle e nas props de Panel. As chamadas são síncronas dentro do painel. O Eagle carrega em segundo plano as séries solicitadas ao histórico do gráfico.',
+  'Use eagle.universe() para descobrir os símbolos já carregados no período atual. Em //@universe weekly, use os símbolos desse conjunto e as métricas por barra em semanas. A série bars e ta continuam no intervalo do gráfico.',
+  'Para milhares de ativos, filtre e classifique com eagle.scan e pagine com offset. Consulte eagle.history apenas para os detalhes da seleção. Para uma lista própria de até 24 séries, use tickers.map(s=>eagle.history(s,{period:"D",limit:60,fields:["date","close"]})) dentro de Panel. Alinhe as datas em comum antes de comparar retornos. Use //@controls none para ocultar os seletores se a lista e o período forem fixos. Apenas os símbolos do gráfico aceitam eagle.chart.setSymbol.',
   'Por execução use até 256 chamadas ao SDK, 1 milhão de caracteres de respostas no total, 24 combinações de ativo e intervalo e 64 séries técnicas. Se uma consulta for grande, reduza limit e use fields. Evite ler o histórico novamente a cada clique quando os dados não mudaram.',
   'Use somente campos disponíveis. Trate null antes de formatar. Não invente símbolos ou valores. Cada filtro exige que todas as suas condições sejam verdadeiras.',
   ...Object.values({...methods,...integrationMethods,...panelMethods}).map(m => m.signature+' → '+m.type+'. '+m.description+' Exemplo '+m.example),

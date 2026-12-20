@@ -16,7 +16,11 @@ import { usePanelSettings } from '../../dashboard/PanelSettings.ts';
 import { PanelEventContext, type PanelEventPort } from '../../dashboard/PanelEvents.ts';
 import { useChartPreferences } from './ChartPreferences.tsx';
 import type { ChartSpec } from './chartSpec.ts';
-import type { Update } from './panelMessages.ts';
+import type { Prices, Update } from './panelMessages.ts';
+import { historyUpdate, sameRequests } from './panelHistory.ts';
+import type { HistoryDemand } from '../../eagle/historyDemand.ts';
+import type { Feed } from '../pineMarket.ts';
+import { usePanelHistory } from '../usePanelHistory.ts';
 import { attachPanel } from './panelPool.ts';
 import type { RuntimeStatus } from '../usePine.ts';
 import { SDKWidget, widgetCSS } from './SDKWidget.tsx';
@@ -274,6 +278,9 @@ function sameLink(a:LinkData|undefined,b:LinkData) {
       a[k]===b[k] || JSON.stringify(a[k])===JSON.stringify(b[k]));
 }
 
+const noRequests:HistoryDemand[]=[];
+type Display={tree:View; revision:number; requests:HistoryDemand[]; logs?:string[]};
+
 export function ProgramPanel({code,symbol,period,bars,accent,report,universe,feeds,source,snapshots,liveThrough,link,apply,controls,native=false,filters,children}:Omit<Data,keyof PanelSize> & {
   children?:React.ReactNode;
   native?:boolean;
@@ -285,7 +292,26 @@ export function ProgramPanel({code,symbol,period,bars,accent,report,universe,fee
   const post=useRef<(command:Update,name?:string)=>void>(()=>{});
   const sizing=useRef<ReturnType<typeof panelSizing> | undefined>(undefined);
   const [root,setRoot]=useState<ShadowRoot>();
-  const [display,setDisplay]=useState<{tree:View; revision:number}>();
+  const [display,setDisplay]=useState<Display>();
+  const [reply,setReply]=useState<Display>();
+  const prices=useMemo<Prices>(()=>({symbol,period,bars,universe,feeds,source,snapshots,liveThrough}),
+    [symbol,period,bars,universe,feeds,source,snapshots,liveThrough]);
+  const history=usePanelHistory(reply?.requests ?? noRequests,prices);
+  const delivered=useRef<readonly Feed[]>([]);
+  useLayoutEffect(()=>{
+    if (!reply) return;
+    // Keep the worker and its UI state alive while the native history cache
+    // resolves this batch. The next revision contains the hydrated chart.
+    const update=history.loading ? undefined : historyUpdate(delivered.current,history.feeds);
+    if (update) {
+      delivered.current=history.feeds;
+      post.current({history:update});
+    } else if (!history.loading) {
+      // Never show a new period label over a shorter, provisional series.
+      setDisplay(reply);
+    }
+    report?.({pending:history.loading || !!update,logs:reply.logs});
+  },[reply,history.feeds,history.loading,report]);
   // Os seletores pertencem ao Eagle. O slot só os alinha com os controles
   // do autor, sem compartilhar DOM ou callbacks com o código QuickJS.
   const tree=display?.tree;
@@ -303,8 +329,8 @@ export function ProgramPanel({code,symbol,period,bars,accent,report,universe,fee
   const recovery=useRef<{rendered:boolean}|undefined>(undefined);
   const channel=useRef({link,apply,controls});
   useLayoutEffect(()=>{
-    if (display) sizing.current?.sync();
-  },[display]);
+    if (content) sizing.current?.sync();
+  },[content]);
   useLayoutEffect(()=>{
     const {link:previous,controls:prev}=channel.current;
     channel.current={link,apply,controls};
@@ -318,6 +344,8 @@ export function ProgramPanel({code,symbol,period,bars,accent,report,universe,fee
     setRoot(target.shadowRoot ?? target.attachShadow({mode:'open'}));
     report?.({pending:true});
     setError('');
+    delivered.current=[];
+    setReply(undefined);
     setDisplay(undefined);
     let worker:ReturnType<typeof attachPanel>|undefined, clock:number|undefined;
     let port:PanelEventPort|undefined;
@@ -340,6 +368,7 @@ export function ProgramPanel({code,symbol,period,bars,accent,report,universe,fee
     }
     function fail(message:string,logs?:string[]) {
       stop();
+      setReply(undefined);
       setDisplay(undefined);
       setError(message);
       report?.({pending:false,error:message,logs});
@@ -368,7 +397,7 @@ export function ProgramPanel({code,symbol,period,bars,accent,report,universe,fee
         const previous=recovery.current;
         recovery.current=undefined;
         let rendered=false;
-        worker=attachPanel({symbol,period,bars,universe,feeds,source,snapshots,liveThrough},data=>{
+        worker=attachPanel(prices,data=>{
           if (!active) return;
           window.clearTimeout(clock);
           clock=undefined;
@@ -383,8 +412,9 @@ export function ProgramPanel({code,symbol,period,bars,accent,report,universe,fee
               if (localAction && data.events?.length) port.publish(data.events);
             }
           } catch (e) { return fail(e instanceof Error ? e.message : 'Ação rejeitada pelo dashboard.',data.logs); }
-          setDisplay({tree:data.tree,revision:data.revision});
-          report?.({pending:false,logs:data.logs});
+          const requests=data.requests ?? noRequests;
+          setReply(last=>({tree:data.tree,revision:data.revision,logs:data.logs,
+            requests:last && sameRequests(last.requests,requests) ? last.requests : requests}));
           flush();
         },{isolated:!!previous,recover:()=>{
           if (!active) return;
@@ -406,11 +436,18 @@ export function ProgramPanel({code,symbol,period,bars,accent,report,universe,fee
     },report ? 240 : 0);
     return ()=>{window.clearTimeout(timer);stop();};
   // Ao trocar de grupo descarte também as respostas em voo e o estado local da VM anterior.
-  },[code,symbol,period,bars,accent,report,retry,universe,feeds,source,snapshots,liveThrough,link?.linked,native,hub,panelId,color]);
+  },[code,prices,accent,report,retry,link?.linked,native,hub,panelId,color]);
   return <>
     {!toolbar && filters}
     {error ? <div role="alert">{error} <button type="button" onClick={()=>restart(retry+1)}>Retry</button></div>
-      : !display && <p role="status">Running panel…</p>}
+      : !reply && <p role="status">Running panel…</p>}
+    {reply && (reply!==display || history.loading || history.missing.length>0) && <div className="eb-controls">
+      {reply!==display || history.loading ? <small role="status">Loading market data…</small> :
+        <><small role="status" title={history.missing.join(', ')}>
+          Limited or unavailable history · {history.missing.slice(0,3).join(', ')}
+          {history.missing.length>3 ? ' +' + (history.missing.length-3) : ''}
+        </small>{history.retry && <button type="button" onClick={history.retry}>Retry</button>}</>}
+    </div>}
     <div ref={host} className="jsx-view" aria-label="Programmable panel">
       {toolbar && <div slot="panel-filters">{filters}</div>}
       {root && content && createPortal(<ProgramSurface.Provider value={root}>

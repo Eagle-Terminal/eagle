@@ -35,6 +35,8 @@ export function panelHost(engine:QuickJSWASMModule) {
       const update='update' in message ? message.update : undefined;
       const tree=panel.render(update);
       const result:Response={tree,revision:panel.revision(),effects:panel.effects()};
+      const requests=panel.requests();
+      if (requests.length) result.requests=requests;
       const names=panel.subscriptions();
       if (names.length) result.subscriptions=names;
       if (update && 'event' in update) {

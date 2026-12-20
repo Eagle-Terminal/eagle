@@ -3,8 +3,12 @@ import { integrationMethods, methods, version } from './contract.ts';
 import { createIntegrations } from './integrations.ts';
 import type { LinkData } from './connection.ts';
 import { describe, discover, resolveField, type DiscoveryOptions } from './registry.ts';
-import { createHistory, chartMarket } from './history.ts';
+import { createHistory, chartMarket, demandMarketData } from './history.ts';
+import type { HistoryDemand } from './historyDemand.ts';
 import { createStudies, listTemplates } from './studies.ts';
+import { CRYPTO_PAIRS, historySymbolFor } from '../chart/historyUniverse.ts';
+import { HISTORY_ALIASES } from '../chart/historyCatalog.ts';
+import { intradayMinutes, isIntradayTimeframe } from '../chart/intraday.ts';
 
 export type SDKData = MarketData & {
   source?:'csv'|'local'; link?:LinkData;
@@ -22,11 +26,13 @@ export function createEagle(data:SDKData) {
 export function sdkMarket(data:Omit<SDKData,'link'>) {
   return createMarket(data,resolveField);
 }
-function session(data:SDKData, market=sdkMarket(data)) {
-  const feeds=chartMarket(data);
+function session(data:SDKData, shared?:ReturnType<typeof sdkMarket>, request?:(demand:HistoryDemand)=>void) {
+  const prices=request ? demandMarketData(data) : data;
+  const market=shared && prices===data ? shared : sdkMarket(prices);
+  const feeds=chartMarket(prices);
   const studies=createStudies(data.bars,feeds);
   const integrations=createIntegrations(data,market,studies);
-  const {symbols,resetFrames,cachedHistory,...history}=createHistory(data,feeds);
+  const {symbols,resetFrames,cachedHistory,demandGet,...history}=createHistory(data,feeds,request);
   const api=Object.freeze({
     ...integrations.api,
     ...history,
@@ -47,7 +53,7 @@ function session(data:SDKData, market=sdkMarket(data)) {
     search:(text:string, options?:DiscoveryOptions)=>discover('search',text,options),
     list:(category='', options?:DiscoveryOptions)=>discover('list',category,options),
   } satisfies Record<keyof typeof methods,unknown>);
-  return {api,chart:studies.chart,integrations,resetFrames,cachedHistory};
+  return {api,chart:studies.chart,integrations,resetFrames,cachedHistory,demandGet};
 }
 
 export type EagleSDK = ReturnType<typeof createEagle>;
@@ -58,10 +64,38 @@ const arity:Record<keyof typeof methods,[number,number]>={
   history:[0,2], security:[2,3], securityLowerTF:[2,3],
 };
 
+const appTickers=new Map([...HISTORY_ALIASES,...CRYPTO_PAIRS].map(([ticker,symbol])=>[symbol,ticker]));
+function demandArguments(data:SDKData) {
+  // Preserve exact names supplied by the host. Translate only catalogued aliases.
+  const listed=new Set([data.symbol]);
+  for (const feed of data.feeds??[]) listed.add(feed.symbol);
+  for (const row of data.universe??[]) listed.add(row.symbol);
+  function ticker(value:string) {
+    if (value.length>60 || !value.trim()) throw Error('Símbolo inválido.');
+    if (listed.has(value)) return value;
+    const stored=historySymbolFor(value.trim().toUpperCase());
+    if (!stored) return value;
+    const app=appTickers.get(stored)??stored;
+    return listed.has(stored) && !listed.has(app) ? stored : app;
+  }
+  const period=(value:unknown)=>isIntradayTimeframe(value) ? String(intradayMinutes(value)) : value;
+  return (key:string,args:unknown[])=>{
+    if (key!=='history' && key!=='security' && key!=='securityLowerTF' && key!=='get') return;
+    if (typeof args[0]==='string' && args[0]!=='') args[0]=ticker(args[0]);
+    if (key==='history') {
+      if (args[0]==='') args[0]=undefined;
+      const options=args[1];
+      if (options && typeof options==='object' && 'period' in options) options.period=period(options.period);
+    } else if (key!=='get') args[1]=period(args[1]);
+  };
+}
+
 // O código do usuário só envia argumentos JSON. A lista de operações é fechada
 // e o orçamento de chamadas é renovado pelo host, nunca pelo script.
-export function createSDKBridge(data:SDKData, shared?:ReturnType<typeof sdkMarket>) {
-  const {api:sdk,chart,integrations,resetFrames,cachedHistory}=session(data,shared);
+export function createSDKBridge(data:SDKData, shared?:ReturnType<typeof sdkMarket>, request?:(demand:HistoryDemand)=>void) {
+  const discover=data.source==='csv' ? undefined : request;
+  const normalize=discover && demandArguments(data);
+  const {api:sdk,chart,integrations,resetFrames,cachedHistory,demandGet}=session(data,shared,discover);
   let calls=0, remaining=0;
   // Séries imutáveis nesta instância. Cada chamada recebe uma cópia no QuickJS,
   // inclusive em um acerto de cache, e consome o mesmo orçamento de saída.
@@ -87,6 +121,7 @@ export function createSDKBridge(data:SDKData, shared?:ReturnType<typeof sdkMarke
           throw Error('Operação desconhecida no SDK.');
         }
         const [name,...args]=message;
+        normalize?.(name,args);
         const cached=series.get(input);
         if (cached!==undefined) {
           if (name==='history') cachedHistory(args[0],args[1]);
@@ -99,6 +134,7 @@ export function createSDKBridge(data:SDKData, shared?:ReturnType<typeof sdkMarke
           const [min,max]=arity[key];
           if (args.length<min || args.length>max) throw Error('Use '+methods[key].signature+'.');
           result=Reflect.apply(sdk[key],undefined,args);
+          if (discover && key==='get') demandGet(args[0]);
         }
         const output=charge(JSON.stringify({result}));
         if (name==='history' || name==='stages' || name==='scan' || name==='query') {

@@ -13,14 +13,14 @@ function group(kind: SdkEntry['kind'], group: string, rows: [string, string, str
 // The editor and reference use the same names. Panel snippets belong inside Panel().
 export const sdkEntries: SdkEntry[] = [
   ...group('Panel', 'Market data', [
-    ['eagle.history', 'Read up to 5,000 confirmed bars. Request just the fields you need.',
+    ['eagle.history', 'Read up to 5,000 closed bars. Call inside Panel for up to 24 symbol and interval pairs. Handle an empty array while Eagle loads the series and redraws.',
       `eagle.history(symbol, {
   period: "D", limit: 63,
   fields: ["openTime", "close"]
 })`],
-    ['eagle.get', 'Read one field or several for a symbol. Missing values return null.',
+    ['eagle.get', 'Read fields for a symbol in the current timeframe. Eagle can load its history on demand. Missing values return null.',
       'eagle.get(symbol, ["price", "changePct", "rsi14"])'],
-    ['eagle.universe', 'Find the symbols with daily history in this data source.',
+    ['eagle.universe', 'List symbols with daily history already loaded.',
       'eagle.universe({ period: "D" })'],
     ['eagle.scan', 'Filter and rank a universe before paging. Returns rows, offset and total.',
       `eagle.scan({
