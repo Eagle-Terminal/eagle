@@ -3,6 +3,26 @@ type Value = number | boolean;
 type Lookup = (name: string) => Value | undefined;
 type Expression = (lookup: Lookup) => Value | undefined;
 const tokenPattern = /\s+|(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?|[a-z_][a-z_0-9]*|>=|<=|==|!=|&&|\|\||[()+*/%^-]|[<>!]/giy;
+export const MAX_WATCH_DEPTH = 20;
+export const MAX_WATCH_FORMULA_LENGTH = 240;
+
+// Use the evaluator's token boundaries so MY_RATIO, MY_RATIO_2 and the E in 1e-3
+// cannot be confused. Preserve the author's case, spacing and return statement.
+export function watchFieldNames(source: string) {
+  const names = new Set<string>();
+  const input = source.trim().replace(/^return\s+/i, '');
+  tokenPattern.lastIndex = 0;
+  for (const [token] of input.matchAll(tokenPattern)) {
+    const name = token.toUpperCase();
+    if (/^[A-Z_]/.test(name) && name !== 'TRUE' && name !== 'FALSE') names.add(name);
+  }
+  return names;
+}
+
+export function rewriteWatchField(source: string, field: string, replacement: string) {
+  const key = field.toUpperCase();
+  return source.replace(tokenPattern, token => token.toUpperCase() === key ? replacement : token);
+}
 const precedence: Record<string, number> = { '||': 1, '&&': 2, '==': 3, '!=': 3, '>': 3, '>=': 3, '<': 3, '<=': 3, '+': 4, '-': 4, '*': 5, '/': 5, '%': 5, '^': 6 };
 
 function combine(op: string, a: Value | undefined, b: Value | undefined): Value | undefined {
@@ -23,7 +43,7 @@ function combine(op: string, a: Value | undefined, b: Value | undefined): Value 
 
 export function compileWatchFormula(source: string): Expression | undefined {
   const formula = source.trim().replace(/^return\s+/i, '').replace(/;$/, '').trim();
-  if (!formula || formula.length > 240) return undefined;
+  if (!formula || formula.length > MAX_WATCH_FORMULA_LENGTH) return undefined;
   const tokens: string[] = [];
   tokenPattern.lastIndex = 0;
   while (tokenPattern.lastIndex < formula.length) {

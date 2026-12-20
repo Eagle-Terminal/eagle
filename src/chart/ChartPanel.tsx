@@ -20,13 +20,16 @@ import { metricIdFromFormula } from '../metrics/formulaKey.ts';
 import type { ChartSyncGroup, ChartSyncKey, ChartSyncSettings } from './chartSync.ts';
 import { sourcePrice } from './calc/indicators.ts';
 import { ema, sma } from './calc/ma.ts';
-import { addCustomTimeframe, removeCustomTimeframe, CHART_TYPES, INDICATORS, TIMEFRAMES, availableIndicator, favoritePositions, indicatorLabel, indicatorShowsLegendValues, indicatorVisible, moveChartFavorite, newIndicator, toggleChartFavorite, toggleDrawingFavorite, toggleFavoriteSeparator } from './chartSettings.ts';
+import { addCustomTimeframe, removeCustomTimeframe, CHART_TYPES, INDICATORS, TIMEFRAMES, availableIndicator, favoritePositions, indicatorLabel, indicatorShowsLegendValues, indicatorVisible, moveChartFavorite, newBuilderIndicator, newIndicator, toggleChartFavorite, toggleDrawingFavorite, toggleFavoriteSeparator } from './chartSettings.ts';
 import type { Appearance, ChartLibrary, ChartSettings, ChartTemplate, ChartTemplateOptions, IndicatorKind, TemplateSettings, Timeframe } from './chartSettings.ts';
 import { ChartShortcuts, useShortcutCapacity } from './ChartShortcuts.tsx';
 import { ChartPicker, ChartSettingsMenu, drawingShortcuts } from './ChartMenus.tsx';
 import { CHART_TYPE_ICONS, DRAWING_ICONS } from './chartIcons.tsx';
 import type { DrawingTemplate } from './drawingStorage.ts';
 import { IndicatorMenu } from './IndicatorMenu.tsx';
+import { useBuilderIndicators, type SavedIndicator } from '../builder/savedIndicators.ts';
+import { useBuilderPine, type BuilderPineStudy } from './builderPine.ts';
+import { PineOverlay } from '../builder/PineOverlay.tsx';
 import type { PickerSection, Shortcut } from './ChartMenus.tsx';
 import type { PanelSize } from '../workspace.ts';
 import { ChartSymbolSearch } from './ChartSymbolSearch.tsx';
@@ -37,7 +40,7 @@ import { navigateTime } from './engine/interaction.ts';
 import { displayChartTime, extendedSessionBands } from './barAggregation.ts';
 import type { Bar } from './barAggregation.ts';
 import { HISTORY_RECENT_BARS, benchmarkNeed, coversStudyWindow, coversUtcWindow, emptyBars, historyIntervalOf, historyPilot, historySymbolFor, historyTimeframesFor,
-  isHistorySeries, isHistorySymbol, useBenchmarkRanges, useChartHistory, useTimeframeRange, utcBenchmarkNeed, weekdaysPerBar } from './historyPilot.ts';
+  isHistorySeries, isHistorySymbol, pineLiveDaily, useBenchmarkRanges, useChartHistory, useTimeframeRange, utcBenchmarkNeed, weekdaysPerBar } from './historyPilot.ts';
 import { intradayBase, intradayMinutes } from './intraday.ts';
 import type { IntradayTimeframe, SessionMode } from './intraday.ts';
 import { HISTORY_SWITCH_BARS, anchorView, barsAfter, captureView, carryView, followingNow, indicatorWarmup, keepAnchor, leaveFraming, openingView, placeFraming,
@@ -122,7 +125,8 @@ export type ChartHeaderControls = {
 type Update<T> = (update: (current: T) => T) => void;
 type OpenMenu = { kind: 'picker' | 'settings' | 'indicator' | 'drawingList' | 'search'; anchor: HTMLElement; id?: string; section?: PickerSection };
 
-type StudySeries = { series: Series[]; readout?: StudyReadout };
+type StudySeries = { series: Series[]; readout?: StudyReadout; pane?: Pane; inputs?: string[] };
+type BuilderResults = ReturnType<typeof useBuilderPine>;
 
 /**
  * The view to place while bars arrive (saved, or from a template), until the user moves the chart; null: the default.
@@ -167,7 +171,7 @@ function barOutside(bars: Bar[], chart: Chart, low: number, high: number) {
   return bars[to];
 }
 
-function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[], daily: Bar[], symbol: string,
+function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[], daily: Bar[], symbol: string, builderResults: BuilderResults,
   benchmarks: Partial<Record<HistorySymbol, Bar[]>> | undefined, placement: { current: Placement }, scaleZoom = 1,
   liveSession?: string, company?: ChartCompany, events?: ChartEvent[], liveThrough?: number, openingMinutes = emptyBars) {
   const view = useRef<ChartSeries | null>(null);
@@ -532,9 +536,16 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
   useEffect(() => {
     const current = view.current;
     if (!chart || !current) return;
-    const active = new Set(indicators.filter(item => technicalDefinition(item.kind)).map(item => item.id));
+    const active = new Map<string, boolean>();
+    for (const item of indicators) {
+      const def = technicalDefinition(item.kind);
+      if (def) active.set(item.id, def.placement === 'price');
+      const pine = item.builder && builderResults.get(item.id);
+      if (pine?.output) active.set(item.id, !!pine.overlay);
+    }
     for (const [id, study] of current.technical) {
-      if (active.has(id)) continue;
+      // Reusing a chart template or editing overlay= can change the target pane.
+      if (active.get(id) === (study.pane === current.pane)) continue;
       if (study.pane === current.pane) {
         for (const series of study.lines.values()) current.pane.removeSeries(series);
       } else chart.removePane(study.pane);
@@ -545,11 +556,11 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
     const profileReadouts = new Map<string, StudyReadout | undefined>();
     const priceFills: ReturnType<typeof resolveStudyFills> = [];
     for (const indicator of indicators) {
-      const definition = technicalDefinition(indicator.kind);
-      if (!definition) continue;
+      const overlay = active.get(indicator.id);
+      if (overlay === undefined) continue;
       let study = current.technical.get(indicator.id);
       if (!study) {
-        const pane = definition.placement === 'price' ? current.pane : chart.addPane({
+        const pane = overlay ? current.pane : chart.addPane({
           ratio: 1.15, minHeight: 0.1, format: ['evol', 'obv', 'chaikin'].includes(indicator.kind) ? 'volume' : 'price',
         });
         study = { pane, lines: new Map() };
@@ -561,12 +572,17 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
         continue;
       }
       const benchmark = indicator.study?.benchmark;
-      const output = calculateTechnical(indicator, bars, timeframe, daily, undefined,
+      const output = builderResults.get(indicator.id)?.output ?? calculateTechnical(indicator, bars, timeframe, daily, undefined,
         typeof benchmark === 'string' ? benchmarks?.[benchmark as HistorySymbol] : undefined, openingMinutes);
       study.readout = output.readout;
       updateStudyLines(study.pane, study.lines, output.lines.map(line => ({
-        ...line, options: { ...line.options, ...studyLineOptions(indicator, line.options.lineStyle),
-          ...(definition.placement === 'price' && seriesOverlayHasLayer(indicator.kind) && { behindPrice: indicator.behindPrice }) },
+        ...line,
+        data: indicator.builder?.overrideColor ? line.data.map(({ value }) => ({ value })) : line.data,
+        options: { ...line.options, ...studyLineOptions(indicator, line.options.lineStyle),
+          ...(indicator.builder?.overrideColor && { color: indicator.color,
+            ...(line.type === 'area' && { topColor: indicator.color.slice(0, 7) + '55', bottomColor: indicator.color.slice(0, 7) + '00' }) }),
+          ...(indicator.builder?.overrideWidth && { lineWidth: indicator.width }),
+          ...(overlay && (indicator.builder || seriesOverlayHasLayer(indicator.kind)) && { behindPrice: indicator.behindPrice }) },
       })));
       const fills = resolveStudyFills(study.lines, output.fills);
       if (study.pane === current.pane) {
@@ -608,7 +624,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
       current.hasStudyBarColors = coloring.length > 0;
     }
     if (visibleProfiles.length) return chart.on('range', refreshProfiles);
-  }, [chart, bars, daily, indicators, timeframe, extended, prices, events, advanced, benchmarks, openingMinutes]);
+  }, [chart, bars, daily, indicators, timeframe, extended, prices, events, advanced, benchmarks, openingMinutes, builderResults]);
 
   useEffect(() => {
     const current = view.current;
@@ -619,7 +635,8 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
       const rs = current.relativeStrength.get(id);
       const technical = current.technical.get(id);
       if (rs) seriesByStudy.set(id, { series: [rs.line, rs.first, rs.second] });
-      else if (technical) seriesByStudy.set(id, { series: [...technical.lines.values()], readout: technical.readout });
+      else if (technical) seriesByStudy.set(id, { series: [...technical.lines.values()], readout: technical.readout,
+        pane: technical.pane, inputs: builderResults.get(id)?.inputs });
       else if (kind === 'volume') seriesByStudy.set(id, { series: [...(current.volumePane?.series ?? [])] });
       else if (kind === 'kma') seriesByStudy.set(id, { series: [...current.averages].filter(([key]) => key.startsWith(id + ':')).map(([, series]) => series) });
       else {
@@ -628,7 +645,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
       }
     }
     setStudySeries(seriesByStudy);
-  }, [chart, bars, daily, indicators, timeframe, extended, type, appearance.up, appearance.down]);
+  }, [chart, bars, daily, indicators, timeframe, extended, type, appearance.up, appearance.down, builderResults]);
   return studySeries;
 }
 
@@ -680,9 +697,9 @@ function ChartDataLine({ chart, bars, staticEnd, symbol, fundamentals, dataValue
     const readout = source?.readout ? source.readout(current).filter(({ value }) => Number.isFinite(value))
       .map(({ label, value, suffix }) => `${label ? label + ' ' : ''}${format(value)}${suffix ?? ''}`).join(' / ') :
       source?.series.filter(item => item.options.visible).map(item => item.valueAt(current)).filter(Number.isFinite).map(format).join(' / ');
-    const inputs = outputs?.hideInputs === false ? Object.entries(indicator.study ?? {})
+    const inputs = outputs?.hideInputs !== false ? '' : indicator.builder ? seriesByStudy.get(indicator.id)?.inputs?.join(', ') : Object.entries(indicator.study ?? {})
       .filter(([, value]) => typeof value === 'number' || typeof value === 'string' && !value.startsWith('#'))
-      .map(([, value]) => value).join(', ') : '';
+      .map(([, value]) => value).join(', ');
     return { indicator, label, readout, inputs, shown, showValues };
   });
   const studyData = studies.filter(item => item.indicator.outputs?.dataBox && item.readout);
@@ -727,7 +744,8 @@ function ChartDataLine({ chart, bars, staticEnd, symbol, fundamentals, dataValue
     {appearance.showLegend && <div className="chart-panel-legend" aria-label="Indicators"
       data-layout={options?.legendLayout === 'Stacked' ? 'stacked' : undefined}>
       {studies.map(({ indicator, label, readout, inputs, shown, showValues }) =>
-        <button key={indicator.id} type="button" style={{ color: indicator.color }} aria-haspopup="dialog" aria-label={label}
+        <button key={indicator.id} type="button" style={{ color: indicator.builder
+          ? seriesByStudy.get(indicator.id)?.series[0]?.options.color ?? indicator.color : indicator.color }} aria-haspopup="dialog" aria-label={label}
           aria-expanded={selectedId === indicator.id} data-off-timeframe={!shown || undefined}
           title={shown ? `Edit ${label}` : `${label} is hidden on this timeframe`}
           onClick={event => open(event.currentTarget, indicator.id)}>{label}
@@ -875,7 +893,17 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   const availableIndicators = useMemo(() => settings.indicators.filter(indicator => availableIndicator(indicator.kind)), [settings.indicators]);
   const activeIndicators = useMemo(() => availableIndicators.filter(indicator => indicatorVisible(indicator, settings.timeframe)),
   [availableIndicators, settings.timeframe]);
-  const warmup = indicatorWarmup(activeIndicators, settings.timeframe);
+  // Avoid reading the script catalog on charts that only use native studies.
+  const saved = useBuilderIndicators(menu?.kind === 'picker' || availableIndicators.some(item => item.builder) ||
+    library.favorites.some(key => key.startsWith('indicator:builder:')));
+  const scripts = useMemo(() => new Map(saved.map(item => [item.id, item])), [saved]);
+  const studies = useMemo(() => activeIndicators.flatMap<BuilderPineStudy>(item => {
+    const project = item.builder && scripts.get(item.builder.id);
+    return project ? [{ id: item.id, source: project.source, inputs: item.builder?.inputs }] : [];
+  }), [activeIndicators, scripts]);
+  // Pine lookbacks can be dynamic. Keep a recent window ahead of the visible
+  // range, so common rolling studies also have values at the left edge.
+  const warmup = Math.max(indicatorWarmup(activeIndicators, settings.timeframe), studies.length ? HISTORY_RECENT_BARS : 0);
   // Bars the plot holds at its current width and spacing: what a new view of the newest bars shows.
   const plotBars = chart?.timeScale.width ? Math.ceil(chart.timeScale.width / chart.timeScale.spacing) : 0;
   const switching = !!placement.current.switchTo;
@@ -989,7 +1017,17 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   useEffect(() => {
     if (noticeId) reportChartNotice(JSON.parse(noticeId) as ChartNotice);
   }, [noticeId]);
-  const studySeries = useChartSeries(chart, activeSettings, bars, dailyBars, symbol ?? '', coveredBenchmarks, placement, scaleZoom,
+  const pineDaily = useMemo(() => studies.length && intradayChart && !dailyCoverage && history.live && studyDaily.bars
+    ? pineLiveDaily(bars, studyDaily.bars, need, history.live) : dailyBars,
+  [studies.length, intradayChart, dailyCoverage, history.live, studyDaily.bars, bars, need, dailyBars]);
+  const builderResults = useBuilderPine(studies, bars, symbol ?? '', settings.timeframe, pineDaily, cryptoPair, extended,
+    history.live?.through);
+  const errors = activeIndicators.flatMap(item => {
+    if (!item.builder) return [];
+    const error = !scripts.has(item.builder.id) ? 'Script unavailable.' : builderResults.get(item.id)?.error;
+    return error ? [item.builder.name + ' · ' + error] : [];
+  });
+  const studySeries = useChartSeries(chart, activeSettings, bars, dailyBars, symbol ?? '', builderResults, coveredBenchmarks, placement, scaleZoom,
     historyPilot ? history.liveSession : undefined, company, events, historyPilot ? history.liveThrough : undefined, openingRange.bars);
   viewing.current = { ...viewing.current, symbol: symbol ?? '', timeframe: settings.timeframe, atHead: !historyPilot || history.atHead, saveView };
   useEffect(() => {
@@ -1144,6 +1182,14 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     choose(current => kind === 'volume' && current.indicators.some(item => item.kind === kind) ? current :
       { ...current, indicators: [...current.indicators, indicator] });
   }
+  function addBuilderIndicator(project: SavedIndicator) {
+    const defaults = library.builderDefaults?.[project.id];
+    const fresh = newBuilderIndicator(project);
+    const indicator = defaults?.builder?.id === project.id ? {
+      ...structuredClone(defaults), id: fresh.id, kind: fresh.kind, builder: { ...defaults.builder, name: project.name },
+    } : fresh;
+    choose(current => ({ ...current, indicators: [...current.indicators, indicator] }));
+  }
   function setDrawing(next: ToolId | null) {
     close();
     if (!chart) return;
@@ -1249,6 +1295,8 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     ...actionItems,
     ...library.templates.map(item => ({ key: 'template:' + item.id, label: item.name, short: item.icon || item.name.slice(0, 3).toUpperCase(), activate: () => applyTemplate(item) })),
     ...INDICATORS.map(item => ({ key: 'indicator:' + item.id, label: item.name, short: item.short, activate: () => addIndicator(item.id) })),
+    ...saved.map(item => ({ key: 'indicator:builder:' + item.id, label: item.name,
+      short: item.name.slice(0, 3).toUpperCase(), activate: () => addBuilderIndicator(item) })),
     ...CHART_TYPES.map(item => ({ key: 'type:' + item.id, label: item.name, short: item.short, icon: CHART_TYPE_ICONS[item.id], activate: () => choose(current => ({ ...current, type: item.id })) })),
     ...[...TIMEFRAMES, ...(library.customTimeframes ?? []).map(timeframeInfo)].filter(item => !historyPilot || symbolTimeframes.some(timeframe => timeframe === item.id)).map(item => ({
       key: 'timeframe:' + item.id, label: item.name, short: item.short,
@@ -1339,6 +1387,10 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
           {chart && !settings.staticMode && navigationVisibility !== 'Never' &&
             <ChartNavigation chart={chart} visibility={navigationVisibility} />}
         </ChartView>
+        {chart && Array.from(builderResults, ([id, result]) => {
+          const pane = studySeries.get(id)?.pane;
+          return pane && result.graphics ? <PineOverlay key={id} chart={chart} pane={pane} result={result.graphics} /> : null;
+        })}
         {emptyRange && <div className="chart-static-empty" role="status">No bars in this range.</div>}
         {!emptyRange && <div className="chart-overlay">
           <ChartDataLine chart={chart} bars={bars} symbol={metricSymbol} dataValues={historicalStatic ? undefined : dataValues}
@@ -1359,7 +1411,8 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
             studyDaily.retry();
           }}>Retry</button>}
         </div>}
-        {historyPilot && bars.length > 0 && (historyStatus || missingRS || missingDailyStudies) && <div className="chart-history-note">
+        {bars.length > 0 && (historyStatus || missingRS || missingDailyStudies || errors.length > 0) && <div className="chart-history-note">
+          {errors.map((error, index) => <span role="status" key={index}>{error}</span>)}
           {historyStatus && <span role="status">{historyStatus.text}</span>}
           {missingRS && <span role="status">RS Line unavailable for this range</span>}
           {missingDailyStudies && <span role="status">Daily studies unavailable for this range</span>}
@@ -1394,7 +1447,7 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
       open={kind => setMenu({ kind: kind === 'tree' ? 'picker' : kind, anchor: context.anchor,
         section: kind === 'tree' ? 'Drawings tree' : undefined })}
       onClose={() => setContext(undefined)} />}
-    {menu?.kind === 'picker' && <ChartPicker key={menu.section ?? 'Indicators'} initialSection={menu.section}
+    {menu?.kind === 'picker' && <ChartPicker key={menu.section ?? 'Indicators'} initialSection={menu.section} builderResults={builderResults}
       anchor={menu.anchor} shortcuts={shortcuts} library={library}
       toggleFavorite={toggleFavorite} favorited={isFavorite} active={activeShortcut} settings={settings} symbol={symbol} addTimeframe={addTimeframe} deleteTimeframe={deleteTimeframe} openIndicator={openIndicator}
       templates={{ save: saveTemplate, update: (id, options) => updateTemplate(id, item => ({ ...item, ...options })),
@@ -1434,13 +1487,25 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
         close();
         chart.el.focus({ preventScroll: true });
       } : undefined}
-      defaults={library.indicatorDefaults?.[selectedIndicator.kind]}
+      builderSource={selectedIndicator.builder && scripts.get(selectedIndicator.builder.id)?.source}
+      builderResult={builderResults.get(selectedIndicator.id)}
+      defaults={selectedIndicator.builder ? library.builderDefaults?.[selectedIndicator.builder.id] : library.indicatorDefaults?.[selectedIndicator.kind]}
       onClose={() => close()} change={changes => editIndicator(item => ({ ...item, ...changes }))} replace={value => editIndicator(() => value)}
       save={() => {
         const { id: _, kind, ...value } = selectedIndicator;
+        if (value.builder) {
+          const scriptId = value.builder.id;
+          updateLibrary(current => ({ ...current, builderDefaults: { ...current.builderDefaults, [scriptId]: value } }));
+          return;
+        }
         updateLibrary(current => ({ ...current, indicatorDefaults: { ...current.indicatorDefaults, [kind]: value } }));
       }}
       clear={() => updateLibrary(current => {
+        if (selectedIndicator.builder) {
+          const builderDefaults = { ...current.builderDefaults };
+          delete builderDefaults[selectedIndicator.builder.id];
+          return { ...current, builderDefaults };
+        }
         const indicatorDefaults = { ...current.indicatorDefaults };
         delete indicatorDefaults[selectedIndicator.kind];
         return { ...current, indicatorDefaults };

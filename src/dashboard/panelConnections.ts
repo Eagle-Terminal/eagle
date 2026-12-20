@@ -1,0 +1,162 @@
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
+import { applyEffect, checkKey, emptyLink, validAlert, validFilter, type LinkData, type PanelEffect, type PanelLink, type Selection } from '../eagle/connection.ts';
+import type { DashboardPanel } from '../workspace.ts';
+import type { CatalogEntry } from './catalog.ts';
+import { DEFAULT_LINK_COLOR, WATCH_FLAG_IDS, type WatchFlag, type WatchList } from './marketData.ts';
+import { createPanelEventHub } from './PanelEvents.ts';
+
+type Group = Pick<LinkData, 'filters' | 'alerts'> & { period: string; symbol?: string };
+type Storage = LinkData['storage'];
+type Preferences = { groups: Partial<Record<WatchFlag, Group>>; panels: Record<string, Storage> };
+const initial: Group = { period: 'D', filters: {}, alerts: [] };
+const emptyStorage: Storage = {};
+
+function validKeys(value: Storage, max: number) {
+  return value && typeof value === 'object' && !Array.isArray(value) &&
+    Object.keys(value).length <= max && Object.keys(value).every(checkKey);
+}
+
+function restore(key?: string): Preferences {
+  if (key) try {
+    const raw = localStorage.getItem(key);
+    if (raw) {
+      const { groups, panels } = JSON.parse(raw) as Preferences;
+      const result: Preferences = { groups: {}, panels: {} };
+      for (const color of WATCH_FLAG_IDS) {
+        const group = groups[color];
+        if (group && typeof group.period === 'string' && validKeys(group.filters, 32) &&
+          Object.values(group.filters).every(validFilter) && Array.isArray(group.alerts) && group.alerts.length <= 50 &&
+          group.alerts.every(rule => typeof rule?.symbol === 'string' && validAlert(rule, [{ symbol: rule.symbol, period: group.period }]))) {
+          result.groups[color] = { filters: group.filters, alerts: group.alerts, period: group.period };
+        }
+      }
+      result.panels = Object.fromEntries(Object.entries(panels).filter(([, values]) =>
+        validKeys(values, 64) && JSON.stringify(values).length <= 16_384));
+      return result;
+    }
+  } catch { /* An invalid or unavailable preference store never blocks a dashboard. */ }
+  return { groups: {}, panels: {} };
+}
+
+// Each mounted dashboard owns the bus and preferences. A preview has its own in-memory
+// session. Never persist events, quotes, list membership or another panel's source.
+function createSession(key?: string) {
+  let state = restore(key);
+  const listeners = new Set<() => void>();
+  const group = (color: WatchFlag) => state.groups[color] ?? initial;
+  const storage = (id: string) => Object.hasOwn(state.panels, id) ? state.panels[id] : emptyStorage;
+  function commit(next: Preferences) {
+    if (key) try { localStorage.setItem(key, JSON.stringify(next)); }
+    catch { /* Keep the live session usable when browser storage is full or disabled. */ }
+    state = next;
+    listeners.forEach(listener => listener());
+  }
+  return {
+    hub: createPanelEventHub(), group, storage,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    prune(ids: Set<string>) {
+      if (Object.keys(state.panels).some(id => !ids.has(id))) {
+        commit({ ...state, panels: Object.fromEntries(Object.entries(state.panels).filter(([id]) => ids.has(id))) });
+      }
+    },
+    apply(id: string, color: WatchFlag, choices: Selection[], effects: PanelEffect[]) {
+      if (!effects.length || effects.length > 16) return;
+      const before = group(color);
+      const own = storage(id);
+      let next = { ...emptyLink(choices), filters: before.filters, alerts: before.alerts, storage: own };
+      let selected: Selection | undefined;
+      // Revalidate the whole batch against the current group, including changes
+      // received while the worker was busy. Do not commit partial operations.
+      for (const effect of effects) {
+        next = applyEffect(next, effect);
+        if (effect.type === 'chart') selected = effect.selection;
+      }
+      const period = selected?.period ?? before.period;
+      // In a dashboard the authoritative ticker is the native color selection.
+      const symbol = key ? undefined : selected?.symbol ?? before.symbol;
+      const changed = before.period !== period || before.symbol !== symbol ||
+        before.filters !== next.filters || before.alerts !== next.alerts;
+      if (changed || next.storage !== own) commit({
+        groups: changed ? { ...state.groups, [color]: { period, symbol, filters: next.filters, alerts: next.alerts } } : state.groups,
+        panels: next.storage === own ? state.panels : { ...state.panels, [id]: next.storage },
+      });
+      return selected;
+    },
+  };
+}
+
+type Connection = {
+  session: ReturnType<typeof createSession>;
+  id: string;
+  color: WatchFlag;
+  panels: LinkData['panels'];
+  lists: readonly WatchList[];
+  symbol: string | null;
+  onSymbol: (symbol: string) => void;
+};
+export const PanelConnectionContext = createContext<Connection | undefined>(undefined);
+
+export function useDashboardConnections(dashboardId: string, panels: readonly DashboardPanel[],
+  catalog: ReadonlyMap<string, CatalogEntry>, lists: readonly WatchList[]) {
+  const session = useMemo(() => createSession('eagle.builder.links.v1.' + dashboardId), [dashboardId]);
+  const members = useMemo(() => {
+    const groups = new Map<WatchFlag, LinkData['panels']>();
+    for (const panel of panels) {
+      const app = catalog.get(panel.kind);
+      if (!app || !(app.engine === 'jsx' || ['watchlist', 'chart', 'fundamentals', 'notes'].includes(panel.kind))) continue;
+      const color = panel.color ?? DEFAULT_LINK_COLOR;
+      const group = groups.get(color) ?? [];
+      group.push({ name: app.name, kind: app.engine === 'jsx' ? 'panel' : panel.kind });
+      groups.set(color, group);
+    }
+    return groups;
+  }, [panels, catalog]);
+  useEffect(() => {
+    session.prune(new Set(panels.map(panel => panel.id)));
+  }, [panels, session]);
+  return {
+    hub: session.hub,
+    connect(id: string, color: WatchFlag, symbol: string | null, onSymbol: Connection['onSymbol']): Connection {
+      const peers = members.get(color) ?? [];
+      return { session, id, color, symbol, onSymbol, panels: peers, lists: peers.some(p => p.kind === 'watchlist') ? lists : [] };
+    },
+  };
+}
+
+export function usePanelConnection(choices: Selection[], initialSymbol?: string): PanelLink & { unavailable: boolean } {
+  const host = useContext(PanelConnectionContext);
+  const { id = 'preview', color = DEFAULT_LINK_COLOR } = host ?? {};
+  const session = useMemo(() => host?.session ?? createSession(), [host?.session]);
+  const group = useSyncExternalStore(session.subscribe, () => session.group(color));
+  const storage = useSyncExternalStore(session.subscribe, () => session.storage(id));
+  const ticker = host?.symbol ?? group.symbol ?? initialSymbol;
+  // Discard late worker replies after changing symbols or groups, replacing a panel or closing a dashboard.
+  const owner = useMemo(() => ({ active: false }), [session, id, color, ticker]);
+  useLayoutEffect(() => {
+    owner.active = true;
+    return () => { owner.active = false; };
+  }, [owner]);
+  const watchlists = useMemo(() => {
+    const available = new Set(choices.map(choice => choice.symbol));
+    return host?.lists.filter(list => list.name !== 'Todos').map(list => ({
+      name: list.name, symbols: list.symbols.filter(symbol => available.has(symbol)),
+    })) ?? [];
+  }, [host?.lists, choices]);
+  // Preserve the actual linked ticker, even if it is outside the history catalog.
+  const available = ticker ? choices.filter(c => c.symbol === ticker) : [];
+  const select = available.find(c => c.period === group.period) ?? available.find(c => c.period === 'D') ??
+    available[0] ?? { symbol: ticker ?? '', period: group.period };
+  return {
+    select, unavailable: !available.length,
+    data: { ...emptyLink(choices), linked: !!host, panels: host?.panels ?? [], watchlists,
+      filters: group.filters, alerts: group.alerts.filter(alert => validAlert(alert, choices)), storage },
+    apply(effects) {
+      if (!owner.active) return;
+      const next = session.apply(id, color, choices, effects);
+      if (next && next.symbol !== select.symbol) host?.onSymbol(next.symbol);
+    },
+  };
+}

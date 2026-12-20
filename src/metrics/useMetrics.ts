@@ -1,7 +1,9 @@
+import { watchFieldNames } from '../dashboard/watchFormula.ts';
 import { useEffect, useMemo, useState } from 'react';
 import type { Bar } from '../chart/barAggregation.ts';
 import { historySymbolFor, isCryptoSymbol } from '../chart/historyUniverse.ts';
-import { metricIdFromFormula } from './formulaKey.ts';
+import { watchAliases, watchMetricId } from './formulaKey.ts';
+import type { AliasDemand, watchSummary } from './watchAliases.ts';
 import { day } from './inputs.ts';
 import type { MetricInputs, MetricValues } from './inputs.ts';
 import { financialResultsFromInputs } from './reportedResults.ts';
@@ -10,6 +12,7 @@ type Snapshot = { values: MetricValues; asOf: string };
 const requests = new Map<string, { until: number; pending: Promise<Snapshot> }>();
 const profiles = new Map<string, { until: number; pending: Promise<Partial<MetricInputs> | undefined> }>();
 const ttl = 5 * 60_000;
+const tradingDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/New_York' });
 let spy: { until: number; response: Promise<unknown> } | undefined;
 
 function spyHistory() {
@@ -66,7 +69,7 @@ async function load(symbol: string, detailed: boolean): Promise<Snapshot> {
     import('./evaluate.ts'),
   ]);
   const bars = barsFrom(daily);
-  const asOf = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/New_York' }).format(new Date());
+  const asOf = tradingDay.format(new Date());
   const latest = bars?.at(-1);
   const sessionBars = ticker ? barsFrom(live?.symbols?.[ticker]) : undefined;
   const intradayByTime = new Map((barsFrom(intraday) ?? []).map(bar => [bar.time, bar]));
@@ -81,7 +84,40 @@ async function load(symbol: string, detailed: boolean): Promise<Snapshot> {
   return { values: evaluateMetrics(inputs), asOf: latest ? day(latest.time) : asOf };
 }
 
-function getSnapshot(symbol: string, detailed: boolean) {
+type AliasEntry = { asOf: string; summary: ReturnType<typeof watchSummary>; close?: Promise<Bar | undefined> };
+const summaries = new Map<string, { until: number; pending: Promise<AliasEntry> }>();
+const maxSummaries = 5_000;
+let aliasesModule: Promise<typeof import('./watchAliases.ts')> | undefined;
+async function aliasSnapshot(symbol: string, demand: AliasDemand): Promise<Snapshot> {
+  const { watchSummary, needsDailyClose, watchAliasValues } = await (aliasesModule ??= import('./watchAliases.ts'));
+  let cached = summaries.get(symbol);
+  if (!cached || cached.until <= Date.now()) {
+    if (cached) summaries.delete(symbol);
+    if (summaries.size >= maxSummaries) summaries.delete(summaries.keys().next().value!);
+    const asOf = tradingDay.format(new Date());
+    const pending = metricProfile(symbol).then(data => ({ asOf, summary: watchSummary({ ...data, symbol, asOf }) }));
+    cached = { until: Date.now() + ttl, pending };
+    summaries.set(symbol, cached);
+  }
+  const item = await cached.pending;
+  const ticker = needsDailyClose(item.summary, demand) ? historySymbolFor(symbol) : undefined;
+  if (ticker) {
+    item.close ??= get('/api/chart-history', { symbol: ticker, interval: '1D', bars: '1',
+      before: String(Math.floor(Date.now() / 1000) + 86_400) }).then(response => barsFrom(response)?.at(-1));
+  }
+  const latest = ticker ? await item.close : undefined;
+  return { values: watchAliasValues(item.summary, latest?.close), asOf: latest ? day(latest.time) : item.asOf };
+}
+
+function getSnapshot(symbol: string, detailed: boolean | AliasDemand) {
+  if (typeof detailed === 'string') {
+    const full = requests.get(symbol + ':full');
+    if (full && full.until > Date.now()) return full.pending;
+    return aliasSnapshot(symbol, detailed).catch(() => {
+      summaries.delete(symbol);
+      return { values: {}, asOf: '' };
+    });
+  }
   const key = symbol + (detailed ? ':full' : ':list');
   const entry = requests.get(key);
   if (entry && entry.until > Date.now()) return entry.pending;
@@ -94,39 +130,62 @@ function getSnapshot(symbol: string, detailed: boolean) {
   return pending;
 }
 
-export function formulaUsesCatalog(formula: string | undefined, custom?: Record<string, string>, visited = new Set<string>()): boolean {
-  if (visited.size >= 20) return false;
-  for (const token of formula?.toUpperCase().match(/[A-Z_][A-Z_\d]*/g) ?? []) {
-    if (custom && Object.hasOwn(custom, token) && !visited.has(token)) {
+export function catalogDemand(formulas: readonly (string | undefined)[], custom?: Record<string, string>): boolean | AliasDemand {
+  // Several saved studies can share the same inputs. Visit each formula once,
+  // including when looking at an old workspace with circular references.
+  const pending = formulas.filter((formula): formula is string => !!formula);
+  const visited = new Set<string>();
+  const ids = new Set<string>();
+  while (pending.length) {
+    const expression = pending.pop()!.replace(/^metric:/i, '');
+    for (const token of watchFieldNames(expression)) {
+      if (visited.has(token)) continue;
       visited.add(token);
-      if (formulaUsesCatalog(custom[token], custom, visited)) return true;
-      visited.delete(token);
-    } else if (metricIdFromFormula(token)) {
-      return true;
+      if (custom && Object.hasOwn(custom, token)) pending.push(custom[token]);
+      else {
+        const id = watchMetricId(token);
+        if (id) ids.add(id);
+      }
     }
   }
-  return false;
+  if (!ids.size) return false;
+  for (const id of ids) {
+    if (!Object.values(watchAliases).some(known => known === id)) return true;
+  }
+  const cap = ids.has(watchAliases.MARKET_CAP);
+  const dividends = ids.has(watchAliases.DIVIDEND_YIELD);
+  return cap && dividends ? 'both' : cap ? 'capitalization' : dividends ? 'dividends' : 'profile';
 }
 
-export function useMetricSnapshots(symbols: readonly string[], detailed = false) {
-  const key = symbols.join(',');
+export function formulaUsesCatalog(formula: string | undefined, custom?: Record<string, string>): boolean {
+  return !!catalogDemand([formula], custom);
+}
+
+export function useMetricSnapshots(symbols: readonly string[], detailed: boolean | AliasDemand = false) {
+  const list = symbols.join(',');
+  const key = detailed + ':' + list;
   const [state, set] = useState<{ key: string; snapshots: Record<string, Snapshot> }>({ key: '', snapshots: {} });
   useEffect(() => {
-    if (!key) return;
-    const tickers = key.split(',');
+    if (!list) return;
+    const tickers = list.split(',');
     let active = true;
     async function populate() {
       const results: Record<string, Snapshot> = {};
-      while (active && tickers.length) {
-        const batch = tickers.splice(0, 3);
+      let rendered = 0;
+      for (let start = 0; active && start < tickers.length; start += 3) {
+        const batch = tickers.slice(start, start + 3);
         const responses = await Promise.all(batch.map(ticker => getSnapshot(ticker, detailed)));
         if (!active) return;
         for (const [i, ticker] of batch.entries()) results[ticker] = responses[i];
-        set({ key, snapshots: { ...results } });
+        // Avoid copying and rendering the entire Screener after every three cached symbols.
+        if (!start || start + batch.length === tickers.length || Date.now() - rendered >= 100) {
+          rendered = Date.now();
+          set({ key, snapshots: { ...results } });
+        }
       }
     }
     void populate();
     return () => { active = false; };
-  }, [key, detailed]);
+  }, [key, list, detailed]);
   return useMemo(() => state.key === key ? state.snapshots : {}, [state, key]);
 }

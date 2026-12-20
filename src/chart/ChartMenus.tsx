@@ -17,7 +17,7 @@ import { DataBarSettings } from './DataBarSettings.tsx';
 import type { Fundamentals } from '../metrics/metricSections.ts';
 import { SYNC_FIELDS } from './chartSync.ts';
 import type { ChartSyncKey, ChartSyncSettings } from './chartSync.ts';
-import { DEFAULT_APPEARANCE, INDICATORS, indicatorLabel } from './chartSettings.ts';
+import { DEFAULT_APPEARANCE, availableIndicator, indicatorLabel } from './chartSettings.ts';
 import type { Appearance, ChartLibrary, ChartSettings, ChartTemplate, ChartTemplateOptions } from './chartSettings.ts';
 import { ChartTemplates } from './ChartTemplates.tsx';
 import { DrawingTree } from './DrawingTree.tsx';
@@ -91,7 +91,8 @@ const indicatorGroups = {
 } as const;
 
 export function ChartPicker({ anchor, onClose, shortcuts, library, toggleFavorite, favorited, active, templates, settings,
-  symbol, addTimeframe, deleteTimeframe, openIndicator, changeDrawings, cursor, tree, initialSection = 'Indicators' }: MenuAnchor & {
+  symbol, addTimeframe, deleteTimeframe, openIndicator, changeDrawings, cursor, tree, initialSection = 'Indicators', builderResults }: MenuAnchor & {
+  builderResults?: ReadonlyMap<string, { overlay?: boolean }>;
   shortcuts: Shortcut[]; library: ChartLibrary; toggleFavorite: (key: string) => void; favorited: (key: string) => boolean;
   active: (item: Shortcut) => boolean | undefined;
   templates: { save: (options: ChartTemplateOptions) => void; update: (id: string, options: ChartTemplateOptions) => void;
@@ -109,17 +110,27 @@ export function ChartPicker({ anchor, onClose, shortcuts, library, toggleFavorit
   const list = useRef<HTMLDivElement>(null);
   const search = query.trim().toLowerCase();
   const matches = (label: string) => search.split(/\s+/).every(word => label.toLowerCase().includes(word));
-  const termFor = (item: Shortcut) => item.key.startsWith('indicator:') ?
-    Object.entries(indicatorGroups).find(([, members]) => members.some(id => 'indicator:' + id === item.key))?.[0] ?? '' : drawingGroups.find(group => group.tools.some(tool => item.key === 'drawing:' + tool))?.name ?? '';
-  const results = shortcuts.filter(item =>
-    item.key.startsWith(groups[section]) && matches(`${item.label} ${item.short} ${termFor(item)}`));
+  const termFor = (item: Shortcut) => {
+    if (item.key.startsWith('indicator:builder:')) return 'My indicators';
+    if (item.key.startsWith('indicator:')) {
+      return Object.entries(indicatorGroups).find(([, members]) => members.some(id => 'indicator:' + id === item.key))?.[0] ?? '';
+    }
+    return drawingGroups.find(group => group.tools.some(tool => item.key === 'drawing:' + tool))?.name ?? '';
+  };
+  const results = shortcuts.filter(item => {
+    if (!item.key.startsWith(groups[section])) return false;
+    const aliases = item.key.startsWith('indicator:builder:') ? 'Builder Pine' : '';
+    return matches(`${item.label} ${item.short} ${termFor(item)} ${aliases}`);
+  });
   const drawingOptions = settings.drawings;
   const timeframeParsed = query.trim() ? parseTimeframe(query) : null;
   const timeframeDraft = timeframeParsed && !shortcuts.some(item => item.key === 'timeframe:' + timeframeParsed) ? timeframeParsed : null;
   const render = (item: Shortcut) => <ShortcutRow key={item.key} item={item} favorite={favorited(item.key)}
     active={active(item)} toggle={() => toggleFavorite(item.key)} />;
-  const applied = settings.indicators.filter(item => INDICATORS.some(entry => entry.id === item.kind) && matches(indicatorLabel(item)));
-  const paneIndicator = (kind: string) => kind === 'rsline' || kind === 'volume' || technicalDefinition(kind)?.placement === 'panel';
+  const applied = settings.indicators.filter(item => availableIndicator(item.kind) && matches(indicatorLabel(item)));
+  const paneIndicator = ({ id, kind }: ChartSettings['indicators'][number]) => kind === 'builder'
+    ? builderResults?.get(id)?.overlay === false
+    : kind === 'rsline' || kind === 'volume' || technicalDefinition(kind)?.placement === 'panel';
   const jumpWithKey = (key: string) => {
     const buttons = list.current?.querySelectorAll<HTMLButtonElement>('[data-chart-choice]');
     if (!buttons?.length) return;
@@ -177,7 +188,7 @@ export function ChartPicker({ anchor, onClose, shortcuts, library, toggleFavorit
         return <section aria-label={section}>
           {section === 'Indicators' ? <>
             {['Main chart', 'Subpanels'].map((label, index) => {
-              const rows = applied.filter(item => paneIndicator(item.kind) === Boolean(index));
+              const rows = applied.filter(item => paneIndicator(item) === Boolean(index));
               return rows.length > 0 && <section key={label} aria-label={label}>
                 <h3>{label}</h3>
                 {rows.map(item => <div className="chart-applied-indicator" key={item.id}>
@@ -189,7 +200,7 @@ export function ChartPicker({ anchor, onClose, shortcuts, library, toggleFavorit
             {items.some(item => favorited(item.key)) && <section aria-label="Pinned indicators">
               <h3>Pinned indicators</h3>{items.filter(item => favorited(item.key)).map(render)}
             </section>}
-            {[...Object.keys(indicatorGroups), 'Other'].map(group => {
+            {['My indicators', ...Object.keys(indicatorGroups), 'Other'].map(group => {
               const entries = items.filter(item => (termFor(item) || 'Other') === group);
               const open = !!search || !collapsed.includes(group);
               return entries.length > 0 && <section key={group} aria-label={group}>

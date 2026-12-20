@@ -1,87 +1,96 @@
 import { useState } from 'react';
-import { APP_SECTIONS } from './catalog.ts';
-import type { AppSection, CatalogEntry } from './catalog.ts';
-import type { LocatedDashboard } from '../workspace.ts';
-import { validWatchMetricName } from './marketData.ts';
-import { compileWatchFormula } from './watchFormula.ts';
-import type { ApplyAction } from '../useWorkspace.ts';
-
-import { appPages } from '../settingsNavigation.ts';
+import { Builder } from '../builder/Builder.tsx';
+import { initialSession, originalSession, projectKey, readProjects, sessionKey } from '../builder/scripts.ts';
+import { copyScript } from '../builder/scriptTabs.ts';
+import { notifyBuilderProjects } from '../builder/savedIndicators.ts';
+import { validateSave } from '../builder/validateSave.ts';
+import { PublicLibrary } from '../builder/library/PublicLibrary.tsx';
+import { useLibrary } from '../builder/library/useLibrary.ts';
+import type { Project } from '../builder/scripts.ts';
+import { allDashboards, type Workspace } from '../workspace.ts';
+import { PreviewMarket } from '../builder/previewMarket.ts';
+import type { CommitBuilderProject } from '../useWorkspace.ts';
+import { prepareProjectChange, projectUsage } from './builderStorage.ts';
 import type { AppPage } from '../settingsNavigation.ts';
-const artifactTypes = ['Panel', 'Metric', 'Indicator'] as const;
-type Project = { id: string; name: string; type: typeof artifactTypes[number]; source: string; section: AppSection };
-const projectKey = 'eagle.builder.v1';
-const newProject = (): Project => ({ id: '', name: '', type: 'Panel', source: '', section: 'RESEARCH' });
 
-function readProjects(): Project[] {
-  try {
-    const saved: unknown = JSON.parse(localStorage.getItem(projectKey) ?? '[]');
-    return Array.isArray(saved) ? saved.filter(project => project && typeof project.id === 'string' &&
-      typeof project.name === 'string' && artifactTypes.includes(project.type) && typeof project.source === 'string' &&
-      APP_SECTIONS.includes(project.section)) : [];
-  } catch { return []; }
+type StudioProps = { page: AppPage; state: Workspace; commit: CommitBuilderProject; openBuilder: () => void };
+
+function builderProject(item: Project): Project {
+  if (item.type !== 'Metric') return item;
+  const name = item.name.normalize('NFD').replace(/\p{M}/gu, '')
+    .toUpperCase().replace(/[^A-Z0-9_]+/g, '_').replace(/^(?=\d)/, '_').slice(0, 32);
+  return { ...item, name };
 }
 
-export function AppStudio({ page, apply, apps, dashboard }: { page: AppPage; apply: ApplyAction; apps: CatalogEntry[]; dashboard?: LocatedDashboard }) {
-  const [projects, setProjects] = useState(readProjects);
-  const [draft, setDraft] = useState<Project>(newProject);
-  const [status, setStatus] = useState('');
-  async function save() {
-    const item = { ...draft, id: draft.id || crypto.randomUUID(), name: draft.name.trim() };
-    if (!item.name) return;
-    if (item.type === 'Metric') {
-      const field = item.name.toUpperCase();
-      const formula = item.source.trim();
-      if (!dashboard || !validWatchMetricName(field) || !compileWatchFormula(formula)) {
-        setStatus('Open Builder from a dashboard and use a valid metric name and formula, such as PRICE / MA200.');
-        return;
+export function AppStudio(props: StudioProps) {
+  const dashboard = allDashboards(props.state).find(item => item.id === props.state.activeDashboardId);
+  return <PreviewMarket.Provider value={dashboard?.marketData}><Studio {...props}/></PreviewMarket.Provider>;
+}
+
+function Studio({ page, state, commit, openBuilder }: StudioProps) {
+  const [projects, setProjects] = useState(() => {
+    try { return readProjects(); } catch { return null; }
+  });
+
+  const library = useLibrary(state, commit);
+  if (page === 'public-library') return <>
+    {library.error && <div role="alert" className="storage-warning">{library.error}</div>}
+    <PublicLibrary projects={projects ?? []} view={library.view} actions={library.actions} openBuilder={openBuilder}
+      editOriginal={publication => {
+        const item = builderProject(library.originalSource(publication));
+        const saved = readProjects().find(p => p.id === item.id);
+        window.sessionStorage.setItem(sessionKey, JSON.stringify(originalSession(item, saved)));
+        openBuilder();
+      }}
+      openCopy={publication => {
+        const item = builderProject(library.copySource(publication));
+        const fallback = { ...item, baseline: '' };
+        const files = initialSession(fallback).files.filter(f => f !== fallback);
+        const draft = copyScript(item, [...files, ...(projects ?? [])]);
+        window.sessionStorage.setItem(sessionKey, JSON.stringify({ files: [...files, draft], active: draft.id }));
+        openBuilder();
+      }}/>
+  </>;
+
+  async function save({ id, type, name, section, source }: Project, metadata = false) {
+    const item = { id, type, name, section, source };
+    const previous = projects?.find(project => project.id === id);
+    const checked = metadata ? undefined : await validateSave(item);
+    let updated = new Map<string, Project>();
+    await commit(projectKey, current => {
+      const change = prepareProjectChange(current, previous, item, undefined, checked);
+      if ('rewritten' in change) {
+        const before = change.rewritten;
+        const after = readProjects(change.value);
+        for (const [otherId, original] of before) {
+          if (JSON.stringify(projects?.find(p => p.id === otherId)) !== JSON.stringify(original))
+            throw Error('A dependent formula changed in another tab. Reopen the Builder before renaming this field.');
+        }
+        updated = new Map(after.filter(p => before.has(p.id)).map(p => [p.id, p]));
       }
-      const saved = await apply({ type: 'update-market-data', id: dashboard.id, folderId: dashboard.folderId, update: current => ({
-        ...current, customWatchMetrics: { ...current.customWatchMetrics, [field]: formula },
-      }) });
-      if (!saved) { setStatus('The dashboard could not save this metric.'); return; }
-    }
-    if (item.type === 'Panel') {
-      const kind = 'custom:' + item.id;
-      const app = { kind, name: item.name, section: item.section, source: item.source };
-      const saved = await apply({ type: apps.some(entry => entry.kind === kind) ? 'edit-catalog-app' : 'create-catalog-app', app });
-      if (!saved) { setStatus('This panel could not be saved. Check its name.'); return; }
-    }
-    const next = [...projects.filter(project => project.id !== item.id), item];
-    try {
-      localStorage.setItem(projectKey, JSON.stringify(next));
-      setProjects(next);
-      setDraft(item);
-      setStatus(item.type === 'Panel' ? 'Saved to Apps.' : item.type === 'Metric' ? 'Saved to the dashboard Screener.' : 'Draft saved in this browser.');
-    } catch { setStatus('This browser could not save the draft.'); }
+      return change;
+    });
+    // Keep the original versions of unrelated scripts for stale-write detection.
+    setProjects(list => [...(list ?? []).filter(project => project.id !== id)
+      .map(project => updated.get(project.id) ?? project), item]);
+    if (type === 'Indicator') notifyBuilderProjects();
+    return updated;
   }
 
-  return <section className="settings-content" aria-label={appPages[page]}>
-    <h1>{appPages[page]}</h1>
-    {page === 'public-library' ? <fieldset className="settings-card">
-      <legend>Panels, metrics and indicators</legend>
-      <p>Shared publishing is awaiting setup.</p>
-    </fieldset> : <form className="settings-card" aria-label="Create panel" onSubmit={event => {
-      event.preventDefault();
-      void save();
-    }}>
-      <label>Project<select value={draft.id} onChange={event => {
-        setDraft(projects.find(project => project.id === event.target.value) ?? newProject());
-        setStatus('');
-      }}><option value="">New project</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
-      <label>Type<select value={draft.type} disabled={Boolean(draft.id)} onChange={event => setDraft({ ...draft, type: event.target.value as Project['type'] })}>
-        {artifactTypes.map(type => <option key={type}>{type}</option>)}
-      </select></label>
-      <label>App name<input aria-label="App name" value={draft.name} maxLength={80}
-        onChange={event => setDraft({ ...draft, name: event.target.value })} /></label>
-      {draft.type === 'Panel' && <label>App category<select aria-label="App category" value={draft.section} onChange={event => setDraft({ ...draft, section: event.target.value as AppSection })}>
-        {APP_SECTIONS.map(section => <option key={section}>{section}</option>)}
-      </select></label>}
-      <label>Source code<textarea className="builder-source" spellCheck={false} rows={10} value={draft.source} maxLength={10000}
-        onChange={event => setDraft({ ...draft, source: event.target.value })} /></label>
-      <p>{draft.type === 'Metric' ? 'Use a formula over market fields, for example PRICE / MA200.' : 'Source is stored as text. Running custom code is awaiting setup.'}</p>
-      <button type="submit" className="settings-button" disabled={!draft.name.trim()}>Save</button>
-      {status && <p role="status">{status}</p>}
-    </form>}
-  </section>;
+  async function remove({ id }: Project) {
+    const previous = projects?.find(project => project.id === id);
+    if (!previous) throw new Error('This script is no longer saved.');
+    const usage = projectUsage(state, previous);
+    await commit(projectKey, current => prepareProjectChange(current, previous, previous, usage));
+    setProjects(list => list?.filter(project => project.id !== id) ?? null);
+    if (previous.type === 'Indicator') notifyBuilderProjects();
+  }
+
+  const scripts = (projects ?? []).map(item => {
+    const section = item.type === 'Panel' && state.catalogPreferences?.sections?.['custom:' + item.id];
+    return section ? { ...item, section } : item;
+  });
+  return <Builder projects={scripts} author={state.profile?.username?.trim()} storageError={!projects} onSave={save} onDelete={remove}
+    published={library.published} onPublish={library.publish}
+    usageCount={item => projectUsage(state, item).length} />;
 }

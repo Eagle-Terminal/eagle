@@ -1,0 +1,149 @@
+.eb-sdk {
+  --sdk-font: 'Roboto Condensed', 'Arial Narrow', sans-serif;
+  --sdk-secondary: color-mix(in srgb, var(--text) 32%, var(--muted));
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  color: var(--text);
+  background: var(--surface-base, #000);
+  font: 12px/1.45 Arial, sans-serif;
+  container-type: inline-size;
+}
+.eb-sdk button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 6px;
+  color: var(--sdk-secondary);
+  background: none;
+  border: none;
+}
+.eb-sdk button:hover, .eb-sdk button:focus-visible {
+  background: var(--surface-hover, #171717);
+  color: var(--text);
+}
+.eb-sdk :is(button, summary):focus-visible {
+  outline: 1px solid var(--gold);
+  outline-offset: -2px;
+}
+.eb-sdk-tabs {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 36px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.eb-sdk-tabs button { font: 500 13px var(--sdk-font); height: 100%; }
+.eb-sdk-tabs button[aria-pressed=true] {
+  box-shadow: inset 0 -2px var(--gold);
+  color: var(--gold);
+}
+.eb-sdk-tabs .eb-sdk-copy {
+  height: 24px;
+  margin-left: auto;
+  color: var(--text);
+  border: 1px solid var(--control-line, #343434);
+}
+.eb-sdk-search {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 6px;
+  margin: 10px 12px;
+  border: 1px solid var(--control-line, #343434);
+  color: var(--sdk-secondary);
+  background: var(--surface-panel, #080808);
+}
+.eb-sdk-search:focus-within { border-color: var(--gold); }
+.eb-sdk-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  color: var(--text);
+  background: none;
+  outline: 0;
+}
+.eb-sdk-search input:focus-visible { outline: none; }
+.eb-sdk-search input::placeholder { color: var(--muted); }
+.eb-sdk-search button { height: 24px; padding: 0 3px; }
+.eb-sdk-manual { display: flex; padding: 5px 12px; align-items: flex-start; }
+.eb-sdk-manual label { flex: 1; }
+.eb-sdk-manual textarea {
+  display: block;
+  width: 100%;
+  margin: 4px 0;
+  border: 1px solid var(--line);
+  color: var(--text);
+  background: var(--surface-panel, #080808);
+}
+.eb-sdk-results {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.eb-sdk-results p { margin: 10px 12px; color: var(--sdk-secondary); }
+.eb-sdk-results h3 {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 0;
+  padding: 5px 12px;
+  font: 600 11.5px/1.2 var(--sdk-font);
+  text-transform: uppercase;
+  letter-spacing: .045em;
+  color: var(--text);
+  background: var(--panel-header, var(--surface-raised, #101010));
+  border-block: 1px solid var(--line);
+}
+.eb-sdk-results h3 span { color: var(--muted); }
+.eb-sdk-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 35px;
+  align-items: start;
+}
+.eb-sdk-entry + .eb-sdk-entry { border-top: 1px solid var(--row-line, #1a1a1a); }
+.eb-sdk-entry summary {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr);
+  gap: 3px 6px;
+  padding: 9px 4px 9px 12px;
+  list-style: none;
+  cursor: pointer;
+}
+.eb-sdk-entry summary::-webkit-details-marker { display: none; }
+.eb-sdk-entry summary svg { color: var(--muted); margin-top: 2px; transform: rotate(-90deg); }
+.eb-sdk-entry details[open] summary svg { transform: none; }
+.eb-sdk-entry code {
+  font: 12px/1.45 Consolas, 'Courier New', monospace;
+  color: var(--gold);
+  overflow-wrap: anywhere;
+}
+.eb-sdk-entry summary span { grid-column: 2; color: var(--sdk-secondary); }
+.eb-sdk-entry summary:hover span { color: var(--text); }
+.eb-sdk-entry pre {
+  padding: 7px 10px;
+  margin: 0 0 10px 30px;
+  white-space: pre-wrap;
+  background: var(--surface-panel, #0b0b0b);
+  border-inline-start: 2px solid var(--control-line, #343434);
+}
+.eb-sdk-entry pre code { color: var(--text); }
+.eb-sdk-entry button { margin: 5px 6px 0 0; height: 24px; }
+@container (max-width: 360px) {
+  .eb-sdk-tabs button[aria-pressed] svg { display: none; }
+  .eb-sdk-tabs button { padding: 0 4px; }
+  .eb-sdk-entry pre { margin-left: 12px; }
+}

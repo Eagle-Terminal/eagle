@@ -1,0 +1,37 @@
+.action-menu .eb-preview-settings-head {
+  background: var(--surface-panel, #080808); border-bottom-color: var(--row-line, var(--line));
+}
+.eb-preview-settings-head .chart-settings-search input[type=search] {
+  background: var(--surface-base, #000); color: var(--text-strong, #fff);
+}
+.eb-preview-settings-head .chart-settings-search input[type=search]:not(:focus) {
+  border-color: var(--row-line, var(--line));
+}
+.eb-preview-settings-head .chart-settings-search input[type=search]::placeholder { color: inherit; }
+.eb-preview-settings .chart-field { border-bottom-color: var(--row-line, var(--line)); }
+.eb-preview-settings .chart-field select, .eb-preview-settings .chart-switch[aria-checked=false] {
+  background: var(--surface-panel, #080808); border-color: var(--control-line, #2c2c2c); color: var(--text);
+}
+.eb-preview-settings .chart-field > span { min-width: 0; overflow-wrap: anywhere; }
+.eb-preview-settings .chart-field-value { max-width: 64%; min-width: 0; }
+.eb-preview-settings .chart-field-value :is(select, input) { min-width: 0; max-width: 100%; }
+.eb-preview-settings .chart-field-value :is(input[type=number], input[type=text]) {
+  width: 110px; background: var(--surface-panel, #080808); color: var(--text);
+  border: 1px solid var(--control-line, #2c2c2c); font: inherit; padding: 3px 4px;
+}
+.eb-preview-settings .chart-slider output { font-size: 10px; color: var(--muted); }
+.eb-preview-settings .chart-shade > span {
+  width: 22px; height: 22px; border-radius: 2px; border: 1px solid var(--control-line, #2c2c2c);
+}
+.eb-preview-settings .chart-shade input[type=color] { width: 100%; height: 100%; cursor: pointer; }
+.eb-preview-settings .chart-shade span:focus-within { outline-color: var(--gold); }
+.action-menu .eb-preview-settings .eb-inherit {
+  width: 18px; padding: 2px; justify-content: center; color: var(--muted); font-size: 14px;
+}
+.eb-preview-settings button:disabled { opacity: .4; cursor: default; }
+.eb-preview-settings footer {
+  display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding: 8px 4px 3px;
+}
+.action-menu .eb-preview-settings footer button { width: auto; height: 22px; border: 1px solid var(--control-line, #2c2c2c); }
+.action-menu .eb-preview-settings footer button:first-child { margin-right: auto; border-color: transparent; padding-left: 0; }
+.action-menu .eb-preview-settings footer .create-submit { color: var(--gold); background: var(--gold-dim); border-color: var(--gold); }

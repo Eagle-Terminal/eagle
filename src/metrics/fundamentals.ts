@@ -57,6 +57,29 @@ function returnOn(row: FinancialPeriod | undefined, previous: FinancialPeriod | 
   return ratio(valueOf(row, 'netIncome'), mean([valueOf(row, denominator), valueOf(previous, denominator)]), 100);
 }
 
+// Keep the Screener's compact cache and the full catalog on the same fiscal
+// calendar, published-period rules and dividend window.
+export function financialSummary(input: MetricInputs,
+  quarter = knownPeriods(input.quarter, input.asOf, true), dividends = knownPeriods(input.dividends, input.asOf, true)) {
+  const at = input.asOf;
+  let dividendAnnual: number | undefined;
+  if (at && dividends.length) {
+    const start = new Date(at + 'T00:00:00Z');
+    start.setUTCFullYear(start.getUTCFullYear() - 1);
+    const from = start.toISOString().slice(0, 10);
+    const window = dividends.filter(row => row.date > from && row.date <= at && row.special !== true);
+    dividendAnnual = sum(window.map(row => valueOf(row, 'adjustedAmount') ?? valueOf(row, 'amount')));
+  }
+  return {
+    trailingEps: trailing(quarter, 'eps'), dividendAnnual, shares: number(input.profile, 'sharesOutstanding'),
+    reportedCap: number(input.profile, 'marketCap'), price: input.bars?.at(-1)?.close ?? number(input.profile, 'price'),
+  };
+}
+
+export function marketCapitalization(summary: ReturnType<typeof financialSummary>, price = summary.price) {
+  return summary.reportedCap ?? (finite(price) && finite(summary.shares) ? price * summary.shares : undefined);
+}
+
 export function financialEvaluator(input: MetricInputs) {
   const at = input.asOf;
   const available = (periods: readonly FinancialPeriod[] | undefined) => knownPeriods(periods, at, true);
@@ -68,12 +91,11 @@ export function financialEvaluator(input: MetricInputs) {
   const guidance = available(input.guidance);
   const latest = quarter[0];
   const year = annual[0];
-  const last = input.bars?.at(-1)?.close ?? number(input.profile, 'price');
-  const trailingEps = trailing(quarter, 'eps');
+  const summary = financialSummary(input, quarter, dividends);
+  const { price: last, trailingEps, shares, dividendAnnual } = summary;
   const trailingSales = trailing(quarter, 'revenue');
   const float = number(input.profile, 'floatShares');
-  const shares = number(input.profile, 'sharesOutstanding');
-  const cap = number(input.profile, 'marketCap') ?? (finite(last) && finite(shares) ? last * shares : undefined);
+  const cap = marketCapitalization(summary);
   const pe = ratio(last, trailingEps);
   const grow = (periods: readonly FinancialPeriod[], i: number, field: string, yearly: boolean) => {
     const row = fiscalSlots(periods, i, yearly);
@@ -100,13 +122,6 @@ export function financialEvaluator(input: MetricInputs) {
   const nextQuarter = forward(estimates, false)[0];
   const upcomingDividends = dividends.filter(row => at && row.date >= at).reverse();
   const referenceDividend = upcomingDividends[0] ?? dividends.find(row => !at || row.date <= at);
-  const dividendAnnual = (() => {
-    if (!at || !dividends.length) return undefined;
-    const start = new Date(at + 'T00:00:00Z');
-    start.setUTCFullYear(start.getUTCFullYear() - 1);
-    const window = dividends.filter(row => row.date > start.toISOString().slice(0, 10) && row.date <= at && row.special !== true);
-    return sum(window.map(row => valueOf(row, 'adjustedAmount') ?? valueOf(row, 'amount')));
-  })();
   const book = ratio(valueOf(latest, 'equity'), valueOf(latest, 'endShares') ?? shares);
   const epsGrowth = (years: number) => logGrowth(quarter, 'eps', years);
   const ev = sum([cap, valueOf(latest, 'totalDebt'), delta(0, valueOf(latest, 'cash'))]);

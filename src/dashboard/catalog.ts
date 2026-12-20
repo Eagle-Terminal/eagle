@@ -12,7 +12,8 @@ export type CatalogPreferences = {
   sections?: Partial<Record<string, AppSection>>;
   order?: Partial<Record<CatalogSection, string[]>>;
 };
-export type CatalogEntry = { kind: string; name: string; section: AppSection; source?: string };
+export const MAX_PANEL_SOURCE = 100_000;
+export type CatalogEntry = { kind: string; name: string; section: AppSection; source?: string; engine?: 'jsx' };
 
 export type CatalogApp = CatalogEntry & {
   /** Tamanho de entrada em colunas × linhas. */
@@ -76,7 +77,8 @@ export const APP_CATALOG: CatalogApp[] = [
 ];
 
 export function appsWithCustomEntries(custom: CatalogEntry[] = []): CatalogApp[] {
-  return [...APP_CATALOG, ...custom.map(app => ({ ...app, w: 8, h: 8 }))];
+  return [...APP_CATALOG, ...custom.map(app => app.engine === 'jsx'
+    ? { ...app, w: 20, h: 20 } : { ...app, w: 8, h: 8 })];
 }
 
 export function catalogSectionApps<T extends CatalogEntry>(apps: T[], section: CatalogSection, preferences?: CatalogPreferences) {

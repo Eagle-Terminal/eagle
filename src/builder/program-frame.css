@@ -1,0 +1,35 @@
+:root {
+  --eagle-accent: var(--gold);
+  --eagle-background: var(--surface-panel, #080808);
+  --eagle-surface: var(--surface-raised, #161616);
+  --eagle-text: var(--text);
+  --eagle-muted: var(--muted);
+  --eagle-border: var(--line);
+  --eagle-positive: var(--market-positive);
+  --eagle-negative: var(--market-negative);
+  --eagle-info: #71acfa;
+  --eagle-warning: var(--gold);
+  --eagle-font: Arial, 'Segoe UI', sans-serif;
+}
+.grid-panel > .jsx-view { min-width: 0; min-height: 0; flex: 1; max-height: none; color-scheme: inherit; }
+.grid-panel[data-size=small] > .jsx-view { zoom: .85; }
+.grid-panel[data-size=large] > .jsx-view { zoom: 1.15; }
+.grid-panel:has(> .jsx-view) > :is(p[role=status],[role=alert]) { padding: 8px; overflow: auto; font-size: 12px; }
+.eb-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; padding: 4px 6px; font-size: 11px; }
+.eb-controls :is(select,input,button) {
+  background: var(--surface-raised,#141414); color: var(--text); border: 1px solid var(--control-line,#303030);
+  padding: 3px 4px; max-width: 100%; font: inherit; border-radius: 2px;
+}
+.eb-controls :is(button,select) { cursor: pointer; }
+.eb-controls button:hover, .eb-controls button[aria-pressed=true] { color: var(--gold); }
+.eb-controls input[type=search] { width: 90px; }
+.eb-controls input[type=number] { width: 68px; }
+.eb-controls small { margin-left: auto; color: var(--muted); font-size: 11px; }
+/* A grade controla o título, a largura útil e as ações da plataforma. */
+.sdk-topbar-slot {
+  display:block;flex:0 1 auto;min-width:0;max-width:100%;height:100%;
+}
+.sdk-topbar-slot:empty {display:none}
+.sdk-topbar-view {max-width:100%;height:100%}
+.grid-panel-header:has(.sdk-topbar-view) .panel-header-actions {min-width:22px}
+.grid-panel-header:has(.sdk-topbar-view) h2 {flex:0 0 auto;max-width:min(40%,100% - 104px)}

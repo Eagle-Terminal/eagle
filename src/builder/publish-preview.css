@@ -1,0 +1,25 @@
+.eb-publish-preview {
+  container: publication / inline-size;
+  --el-inset: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font: 12px Arial, 'Segoe UI', sans-serif;
+}
+.eb-publish-preview .el-actions { padding-inline: 0; }
+.eb-publish-preview .el-actions h2 { font-size: 16px; margin-right: auto; }
+.eb-publish-preview .el-access { margin-right: 0; }
+.eb-publish-preview .el-byline { padding-inline: 0; }
+.eb-publish-preview .el-author { min-width: 0; }
+.eb-publish-preview .el-portrait { font-weight: bold; }
+.eb-publish-preview .eb-publish-cover {
+  display: block;
+  width: 100%;
+  max-height: min(65cqw, max(165px, 100cqh - 235px));
+  margin-top: 10px;
+  object-fit: contain;
+  border: 1px solid var(--eb-edge);
+  background: var(--eb-panel);
+}
+.eb-publish-preview .el-guide :is(p, dd) { white-space: pre-wrap; }
+.eb-publish-preview .el-guide dt { min-width: 0; }
+.eb-publish-preview .el-guide dt span { box-shadow: inset 0 0 0 1px var(--line); }

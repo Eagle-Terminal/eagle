@@ -1,8 +1,5 @@
-import { timeframeStart } from '../chart/barAggregation.ts';
 import type { Bar } from '../chart/barAggregation.ts';
-import { atr } from '../chart/calc/atr.ts';
-import { adrPercent } from '../chart/calc/indicators.ts';
-import { sma } from '../chart/calc/ma.ts';
+import { quoteFromDaily } from './watchPriceFields.ts';
 import { historySymbolFor, isCryptoSymbol } from '../chart/historyUniverse.ts';
 import type { DashboardPanel } from '../workspace.ts';
 import { bubbleSources, chartSourceSymbols, defaultBubbleSource } from './bubbleChart.ts';
@@ -59,23 +56,6 @@ export function panelPriceSymbols(data: MarketData, panels: readonly DashboardPa
     result.set(panel.id, [...new Set(symbols.filter(Boolean))]);
   }
   return result;
-}
-
-function quoteFromDaily(bars: Bar[], crypto: boolean) {
-  const last = bars.at(-1)!;
-  const previous = bars.at(-2);
-  const week = timeframeStart(last.time, '1W', crypto);
-  const prevWeek = bars.findLast(bar => bar.time < week);
-  const values = {
-    PRICE: last.close, OPEN: last.open, HIGH: last.high, LOW: last.low, VOLUME: last.volume,
-    PREVIOUS_CLOSE: previous?.close,
-    PCT_D: previous ? (last.close / previous.close - 1) * 100 : undefined,
-    PCT_WTD: prevWeek ? (last.close / prevWeek.close - 1) * 100 : undefined,
-    ATR: atr(bars, 14).at(-1), ADR: adrPercent(bars, 20).at(-1),
-    MA200: sma(bars.map(bar => bar.close), 200).at(-1),
-  };
-  return Object.fromEntries(Object.entries(values).filter((entry): entry is [string, number] =>
-    typeof entry[1] === 'number' && Number.isFinite(entry[1])));
 }
 
 const dailySnapshots = new WeakMap<Bar[], { closes: Record<string, number>; quote: Record<string, number> }>();

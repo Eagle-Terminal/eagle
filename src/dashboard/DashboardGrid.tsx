@@ -1,4 +1,5 @@
 import { dashboardScale } from '../appearance.ts';
+const ProgramFrame = lazy(() => import('../builder/ProgramFrame.tsx'));
 import { lazy, Suspense, useCallback, startTransition, useMemo, useOptimistic, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { MoreActionsButton } from '../ActionMenu.tsx';
@@ -119,6 +120,8 @@ import { useJoinedResize } from './useJoinedResize.ts';
 import { SeparatorActions } from './SeparatorActions.tsx';
 import type { SeparatorOrientation } from './SeparatorActions.tsx';
 import { PanelHeader } from './PanelHeader.tsx';
+import { PanelEventContext } from './PanelEvents.ts';
+import { PanelConnectionContext, useDashboardConnections } from './panelConnections.ts';
 import { DEFAULT_PREFERENCES } from './preferences.ts';
 import type { DashboardPreference, PreferenceScope } from './preferences.ts';
 import { appsWithCustomEntries } from './catalog.ts';
@@ -299,6 +302,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   const [separatorMenu, setSeparatorMenu] = useState<{ id: string; anchor: HTMLButtonElement }>();
   const apps = useMemo(() => appsWithCustomEntries(customApps), [customApps]);
   const byKind = useMemo(() => new Map(apps.map(app => [app.kind, app])), [apps]);
+  const connections = useDashboardConnections(dashboard.id, dashboard.panels ?? NO_PANELS, byKind, market.lists);
   const appName = (kind: string) => byKind.get(kind)?.name ?? kind;
   const catalogOpen = catalogAnchor !== null;
   const { joined, verticalScroll } = layout;
@@ -425,12 +429,13 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             </article>;
           }
           const app = byKind.get(panel.kind);
+          const program = panel.kind.startsWith('custom:') && app?.engine === 'jsx' && app.source;
           const name = app?.name ?? panel.kind;
           const title = name;
           const content = app ? `${title} under construction` : `App "${panel.kind}" unavailable`;
           const size = panel.size ?? (panel.large ? 'large' : 'normal');
           const watchlist = panel.kind === 'watchlist';
-          const linkable = watchlist || panel.kind === 'chart' || panel.kind === 'fundamentals' || panel.kind === 'notes';
+          const linkable = !!program || watchlist || panel.kind === 'chart' || panel.kind === 'fundamentals' || panel.kind === 'notes';
           const linkColor = panel.color ?? DEFAULT_LINK_COLOR;
           const panelSymbol = symbolFor(linkColor);
           const panelSelectSymbol = linkColor === DEFAULT_LINK_COLOR ? selectSymbol : selectSymbolFor(linkColor);
@@ -624,6 +629,13 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 views={panel.chartView}
                 saveView={view => void apply({ type: 'set-chart-view', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, view })}
                 updateLibrary={update => void apply({ type: 'update-chart-library', update })} />
+            </Suspense> : program ? <Suspense fallback={header()}>
+              <PanelEventContext.Provider value={{ hub: connections.hub, id: panel.id, color: linkColor }}>
+                <PanelConnectionContext.Provider value={connections.connect(panel.id, linkColor, panelSymbol, panelSelectSymbol)}>
+                  <ProgramFrame key={program} header={header()} code={program} dashboard={dashboard.id + '.' + panel.id}
+                    legacyPanelId={panel.id} />
+                </PanelConnectionContext.Provider>
+              </PanelEventContext.Provider>
             </Suspense> : <>
             {header()}
             <div className="grid-panel-content">

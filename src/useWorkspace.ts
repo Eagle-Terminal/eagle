@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { allDashboards, initialWorkspace, keepWorkspaceView, parseWorkspace, workspaceReducer, workspaceView } from './workspace.ts';
 import type { Action, Dashboard, Workspace } from './workspace.ts';
+import { serializeWorkspace } from './dashboard/workspaceCompatibility.ts';
 
 const storageKey = 'eagle.workspace.v1'; // Keep the original key so saved workspaces can be upgraded.
 const invalidWarning = 'Saved settings could not be restored. They are still in storage, and changes will apply in this tab.';
@@ -10,6 +11,8 @@ const sessionWarning = 'Changes could not be saved in this browser. They will ap
 
 type Snapshot = { state: Workspace; saved: string | null; warning: string; savedView?: ReturnType<typeof workspaceView> };
 export type ApplyAction = (action: Action) => Promise<boolean>;
+type BuilderChange = { state: Workspace; value: string; reconcile: (previous: Workspace) => Workspace };
+export type CommitBuilderProject = (key: string, prepare: (state: Workspace) => BuilderChange) => Promise<void>;
 
 export function readWorkspace(previous?: Snapshot): Snapshot {
   const current = previous ?? { state: initialWorkspace(), saved: null, warning: '' };
@@ -29,7 +32,7 @@ function persistWorkspace(current: Snapshot, state: Workspace, changedView = fal
   try {
     // A background tab can save changes without replacing the last page opened in another tab.
     const persisted = changedView || !current.savedView ? state : keepWorkspaceView(state, current.savedView);
-    const saved = JSON.stringify(persisted);
+    const saved = serializeWorkspace(persisted);
     localStorage.setItem(storageKey, saved);
     return { state, saved, warning: '', savedView: workspaceView(persisted) };
   } catch {
@@ -136,6 +139,35 @@ export function useWorkspace() {
     return next;
   }), [transact]);
 
+  // Builder scripts and the corresponding catalog entries share the workspace lock.
+  // A stale tab must check both records after acquiring it, before either write.
+  const commitBuilderProject: CommitBuilderProject = useCallback(async (key, prepare) => {
+    await transact(current => {
+      const { state, value, reconcile } = prepare(current.state);
+      if (state !== current.state && current.warning) throw new Error('Cannot save changes to this workspace.');
+      const previous = localStorage.getItem(key);
+      try { localStorage.setItem(key, value); }
+      catch { throw new Error('This browser could not save your scripts. Copy your code before leaving.'); }
+      // Even if the current layout no longer contains the app/indicator, older
+      // undo entries may still refer to it. Reconcile those entries too.
+      const next = state === current.state ? current : persistWorkspace(current, state);
+      if (state !== current.state && next.warning) {
+        if (previous === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, previous);
+        throw new Error('Could not save the workspace. Your scripts were not changed.');
+      }
+      // Keep unrelated dashboard edits undoable without restoring deleted scripts.
+      // Stop at the first incompatible snapshot (e.g. a conflicting app name).
+      const compatible: Workspace[] = [];
+      for (let index = history.current.length - 1; index >= 0; index--) {
+        try { compatible.push(reconcile(history.current[index])); }
+        catch { break; }
+      }
+      history.current = compatible.reverse();
+      return next;
+    });
+  }, [transact]);
+
   const undo = useCallback(() => transact(current => {
     const previous = history.current.pop();
     if (!previous) return current;
@@ -144,5 +176,5 @@ export function useWorkspace() {
     return persistWorkspace(current, keepChartViews(state, current.state), state === previous);
   }), [transact]);
 
-  return { state: snapshot.state, apply, undo, warning: snapshot.warning };
+  return { state: snapshot.state, apply, commitBuilderProject, undo, warning: snapshot.warning };
 }

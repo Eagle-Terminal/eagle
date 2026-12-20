@@ -19,12 +19,16 @@ test('the built site serves assets and forwards only the chart routes to the his
   const assets = join(distDir, 'assets');
   const index = join(distDir, 'index.html');
   const script = join(assets, 'index-Abcdef12.js');
+  const editorFont = join(assets, 'codicon-Abcdef12.ttf');
+  const engine = join(assets, 'quickjs-Abcdef12.wasm');
   const html = '<script type="module" src="/assets/index-Abcdef12.js"></script>';
   await mkdir(assets);
   await writeFile(index, html);
   await writeFile(script, 'export {};');
+  await writeFile(editorFont, 'editor icons');
+  await writeFile(engine, new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]));
   t.after(async () => {
-    await Promise.all([unlink(index), unlink(script)]);
+    await Promise.all([unlink(index), unlink(script), unlink(editorFont), unlink(engine)]);
     await rmdir(assets);
     await rmdir(distDir);
   });
@@ -48,6 +52,12 @@ test('the built site serves assets and forwards only the chart routes to the his
   const home = await fetch(local);
   assert.equal(await home.text(), html);
   assert.equal(home.headers.get('Cache-Control'), 'no-cache');
+  const font = await fetch(local + '/assets/codicon-Abcdef12.ttf');
+  assert.equal(font.headers.get('Content-Type'), 'font/ttf');
+  assert.equal(await font.text(), 'editor icons');
+  const wasm = await fetch(local + '/assets/quickjs-Abcdef12.wasm');
+  assert.equal(wasm.headers.get('Content-Type'), 'application/wasm');
+  await WebAssembly.compileStreaming(wasm);
   assert.match((await fetch(local + '/assets/index-Abcdef12.js', { method: 'HEAD' })).headers.get('Cache-Control'), /immutable/);
   assert.equal((await fetch(local + '/assets/missing.js')).status, 404);
   assert.equal((await fetch(local + '/stats')).status, 404);

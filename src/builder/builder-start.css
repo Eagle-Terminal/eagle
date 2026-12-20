@@ -1,0 +1,63 @@
+.eb-start { display: flex; flex: 0 0 clamp(230px,17cqw,324px); min-width: 0; background: var(--eb-base); }
+.eb-browser { flex: 1; }
+.eb-browser { min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; overflow: auto; scrollbar-width: thin; }
+.eb-builder .grid-panel-header { cursor: default; touch-action: auto; }
+.eb-create { flex: none; }
+.eb-guide {
+  display: inline-flex; align-items: center; gap: 5px; background: none; border: 0; padding: 0 5px;
+  color: var(--eb-secondary); font-size: 11px; height: 20px; margin-left: auto;
+}
+.eb-guide svg { color: var(--gold); }
+.eb-guide:is(:hover,[aria-pressed=true]) { color: var(--gold); }
+.eb-create-choices button, .eb-script-row {
+  display: flex; align-items: center; width: 100%; gap: 11px; padding: 0 12px;
+  background: var(--eb-base); border: 0; border-bottom: 1px solid var(--row-line, #161616);
+  text-align: left; font-size: 12px;
+}
+.eb-create-choices button { min-height: 49px; padding-block: 6px; }
+.eb-create-choices button:last-child { border-bottom: 0; }
+.eb-create-choices button > svg:first-child { color: var(--gold); flex: none; }
+.eb-create-choices button > span { flex: 1; min-width: 0; font-weight: 600; }
+.eb-create-choices small { display: block; color: var(--eb-secondary); font-weight: 400; font-size: 11px; margin-top: 3px; line-height: 1.3; }
+.eb-create-choices button > svg:last-child { color: var(--muted); flex: none; }
+.eb-create-choices button:hover, .eb-script-entry:hover .eb-script-row,
+.eb-library .eb-script-row:hover, .eb-script-row[aria-pressed=true] {
+  color: var(--gold);
+  background: color-mix(in srgb, var(--gold) 9%, var(--eb-base));
+}
+.eb-script-row[aria-pressed=true] { box-shadow: inset 2px 0 var(--gold); }
+.eb-start button:focus-visible { outline-offset: -2px; }
+.eb-browser .eb-library { flex: 1 0 185px; min-height: 0; background: var(--eb-base); }
+.eb-library-list { flex: 1; overflow: auto; scrollbar-width: thin; }
+.eb-library .market-tree-row { padding-inline: 8px; }
+.eb-library .market-tree-name { min-height: 23px; }
+.eb-library .market-tree-name small { float: right; font-size: 11px; font-weight: normal; }
+.eb-script-row { min-height: 32px; padding: 5px 10px; }
+.eb-script-row svg { color: var(--gold); flex: none; }
+.eb-script-row span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.eb-script-row small { font-size: 10.5px; color: var(--eb-secondary); }
+.eb-script-entry { position: relative; }
+.eb-script-entry > .dashboard-more {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  width: 26px; height: 24px;
+}
+@media (hover: hover) {
+  .eb-script-entry:not(:hover):not(:has(:focus-visible)) > .dashboard-more[aria-expanded=false] {
+    opacity: 0; pointer-events: none;
+  }
+  .eb-script-entry:is(:hover, :has(:focus-visible), :has(.dashboard-more[aria-expanded=true])) .eb-script-row small {
+    visibility: hidden;
+  }
+}
+@media (hover: none) {
+  .eb-script-row { padding-right: 36px; }
+}
+.eb-library-note { margin: 11px; color: var(--eb-secondary); line-height: 1.4; font-size: 11px; }
+.eb-library-note[role=alert] { color: var(--market-negative); }
+.eb-dialog.eb-paste { width: min(520px, calc(var(--layout-width) - 24px)); }
+.eb-paste textarea {
+  display: block; margin: 14px; padding: 10px; width: calc(100% - 28px);
+  height: min(230px, 35dvh); resize: vertical; font: 13px/1.5 Consolas, monospace;
+  color: var(--text); background: var(--eb-base); border: 1px solid var(--eb-edge);
+}
+.eb-paste textarea:focus { outline: 1px solid var(--gold); }

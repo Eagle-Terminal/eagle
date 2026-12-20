@@ -69,14 +69,18 @@ function chartHistoryRemote(base, token) {
 export default defineConfig(({ command, isPreview }) => {
   // A real-data chart is the only mode in every served or built version of Eagle.
   const define = { 'import.meta.env.EAGLE_HISTORY_PILOT': 'true' };
-  if (command === 'build') return { define };
+  const config = {
+    define, worker: { format: 'es' },
+    optimizeDeps: { include: ['sucrase', 'quickjs-emscripten-core', '@jitl/quickjs-wasmfile-release-sync'] },
+  };
+  if (command === 'build') return config;
 
   const remote = process.env.EAGLE_HISTORY_REMOTE_URL;
   if (!remote && !isPreview && process.env.EAGLE_HISTORY_PILOT === '1') {
     const key = process.env.ALPACA_API_KEY_ID;
     const secret = process.env.ALPACA_API_SECRET;
     if (!key || !secret) throw new Error('The local chart history requires Alpaca credentials in the server environment');
-    return { define, plugins: [chartHistoryPilot({ 'APCA-API-KEY-ID': key, 'APCA-API-SECRET-KEY': secret })] };
+    return { ...config, plugins: [chartHistoryPilot({ 'APCA-API-KEY-ID': key, 'APCA-API-SECRET-KEY': secret })] };
   }
-  return { define, plugins: [chartHistoryRemote(remote, process.env.EAGLE_HISTORY_TOKEN)] };
+  return { ...config, plugins: [chartHistoryRemote(remote, process.env.EAGLE_HISTORY_TOKEN)] };
 });

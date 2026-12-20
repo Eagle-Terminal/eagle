@@ -185,6 +185,7 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
               const active = control?.kind === app.kind && control.section === section ? control : null;
               const menuOpen = active?.action === 'menu';
               const favorite = preferences?.favorites?.includes(app.kind) ?? false;
+              const publication = app.kind.startsWith('custom:library-') && app.kind.slice('custom:library-'.length);
               const originalSection = preferences?.sections?.[app.kind] ?? app.section;
               return <Fragment key={app.kind}>
                 <div className="dashboard-row"
@@ -213,16 +214,24 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
                     onClick={event => setControl(menuOpen ? null : { kind: app.kind, section, action: 'menu', anchor: event.currentTarget })} />}
                 </div>
                 {menuOpen && <ActionMenu anchor={active.anchor} alignEnd label={`Actions for ${app.name}`} onClose={closeMenu}>
+                  {publication ? <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+                    closeMenu();
+                    const target = new URL(window.location.href);
+                    target.searchParams.set('publication', publication);
+                    window.history.replaceState(window.history.state, '', target);
+                    onOpenAppPage('public-library');
+                  }}><AppsPreferenceIcon kind="library" />Manage in Public Library</button> :
                   <button type="button" role="menuitem" tabIndex={-1} className="menu-delete" onClick={() => setControl({ ...active, action: 'delete' })}>
                     <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M3 5h12M6 5V3h6v2M4 5l1 10h8l1-10M7 8v4m4-4v4" /></svg>
                     Delete
-                  </button>
+                  </button>}
                 </ActionMenu>}
                 {active?.action === 'delete' && <DeleteForm label={`Delete ${app.name}`} confirmLabel="Delete"
                   onCancel={() => { setControl(null); active.anchor.focus(); }}
                   onConfirm={async () => { await onDelete(app.kind); setControl(null); search.current?.focus(); }}>
                   <p>Delete “{app.name}”?</p>
                   <p>The app will also be removed from the dashboards that use it.</p>
+                  {app.engine === 'jsx' && <p>The private script stays in My Scripts. Save it again to restore the app.</p>}
                 </DeleteForm>}
               </Fragment>;
             })}

@@ -27,7 +27,7 @@ import type { CompanyGroupColumn, DropSide, MarketData, Screener, WatchScreen, W
 import { useWatchDrag } from './watchDrag.ts';
 
 import { WatchActionIcon } from './WatchActionIcon.tsx';
-import { formulaUsesCatalog, useMetricSnapshots } from '../metrics/useMetrics.ts';
+import { catalogDemand, useMetricSnapshots } from '../metrics/useMetrics.ts';
 import { metricIdFromFormula } from '../metrics/formulaKey.ts';
 
 type ExistingItem = { kind: 'folder'; item: WatchFolder } | { kind: 'list'; item: WatchList };
@@ -35,22 +35,27 @@ type AnchoredItem = ExistingItem & { anchor: HTMLButtonElement };
 type Editor = AnchoredItem | { kind: 'folder' | 'list'; item?: undefined; anchor: HTMLButtonElement };
 type Menu = { type: 'new'; anchor: HTMLButtonElement } | (MenuAnchor & { type: 'item'; target: ExistingItem });
 
-function usesCatalogInFilters(data: MarketData, target: WatchSource | undefined) {
+function watchDemand(data: MarketData, target: WatchSource | undefined, list: WatchList | undefined) {
+  const formulas: (string | undefined)[] = [];
+  for (const column of list?.columns ?? []) {
+    if (column.metricKey && !column.formula && metricIdFromFormula(column.metricKey)) formulas.push(column.metricKey);
+    formulas.push(column.formula, column.booleanFormula);
+  }
   const visited = new Set<string>();
   while (target) {
     const items = target.kind === 'list' ? data.lists : data.folders;
     const key = target.kind + ':' + target.id;
-    if (visited.has(key)) return false;
+    if (visited.has(key)) break;
     visited.add(key);
     const screen: WatchScreen | undefined = items.find(item => item.id === target?.id)?.screen;
-    if (formulaUsesCatalog(screen?.condition, data.customWatchMetrics)) return true;
-    if (screen?.rules?.some(rule =>
-      (rule.field?.startsWith('metric:') && formulaUsesCatalog(rule.field.slice(7), data.customWatchMetrics)) ||
-      ((rule.mode === 'code' || rule.mode === 'calculation' || rule.mode === 'metric') &&
-        formulaUsesCatalog(rule.value, data.customWatchMetrics)))) return true;
+    formulas.push(screen?.condition);
+    for (const rule of screen?.rules ?? []) {
+      if (rule.field?.startsWith('metric:')) formulas.push(rule.field.slice(7));
+      if (rule.mode === 'code' || rule.mode === 'calculation' || rule.mode === 'metric') formulas.push(rule.value);
+    }
     target = screen?.source;
   }
-  return false;
+  return catalogDemand(formulas, data.customWatchMetrics);
 }
 
 export function WatchlistPanel({ data: savedData, symbol, selectSymbol, update, apply, floating = false, tableSize, sidebarSize, assetCatalog, linkColor }: {
@@ -93,14 +98,10 @@ export function WatchlistPanel({ data: savedData, symbol, selectSymbol, update, 
   const historical = !showCharts && date !== today;
   const screener = historical ? undefined : savedData.screener;
   const target = screener ?? (list && { kind: 'list' as const, id: list.id });
-  const catalogFilters = usesCatalogInFilters(savedData, target);
-  const catalogColumns = list?.columns?.some(column =>
-    (column.metricKey && !column.formula && metricIdFromFormula(column.metricKey)) ||
-    formulaUsesCatalog(column.formula, savedData.customWatchMetrics) ||
-    formulaUsesCatalog(column.booleanFormula, savedData.customWatchMetrics));
-  const metricSymbols = !historical && !showCharts && target && (catalogColumns || catalogFilters)
+  const demand = watchDemand(savedData, target, list);
+  const metricSymbols = !historical && !showCharts && target && demand
     ? watchSymbolsFor(savedData, target, true).sort() : [];
-  const snapshots = useMetricSnapshots(metricSymbols, true);
+  const snapshots = useMetricSnapshots(metricSymbols, demand);
   const data = Object.keys(snapshots).length ? {
     ...savedData, resolvedMetrics: Object.fromEntries(Object.entries(snapshots).map(([ticker, entry]) => [ticker, entry.values])),
   } : savedData;

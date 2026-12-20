@@ -1,0 +1,98 @@
+import type { Entry } from './contract.ts';
+
+const series = '(number | null)[]';
+const triple = `[${series}, ${series}, ${series}]`;
+
+function technical(method: string, name: string, params: string, args: string, description: string, type = series): Entry {
+  const id = 'ta.' + method;
+  return {
+    id, name, type, description, kind: 'function', category: 'Séries técnicas', status: 'available',
+    signature: id + '(' + params + ')', example: id + '(' + args + ')',
+    // O ID "change" já identifica um campo consultável com eagle.get.
+    aliases: method === 'change' ? [] : [method],
+  };
+}
+
+function rolling(method: string, name: string, description: string, args = '14, "close"') {
+  return technical(method, name, 'period, source?', args, description + ' A fonte padrão é close.');
+}
+
+export const technicals: readonly Entry[] = [
+  rolling('sma', 'Média móvel simples', 'Média aritmética dos últimos N valores válidos.', '20'),
+  rolling('ema', 'Média móvel exponencial', 'Começa com a média dos primeiros N valores válidos e usa peso 2/(N+1).', '21, "hlc3"'),
+  rolling('wma', 'Média móvel ponderada', 'Aplica pesos de 1 a N, do valor mais antigo ao mais recente.'),
+  rolling('hma', 'Média móvel de Hull', 'Combina médias ponderadas de dois períodos e suaviza pela raiz do período.', '9'),
+  technical('swma', 'Média móvel simétrica', 'source?', '"close"',
+    'Aplica pesos 1, 2, 2 e 1 a quatro barras. A fonte padrão é close.'),
+  rolling('rma', 'Média móvel de Wilder', 'Suaviza os valores com peso 1/N após a primeira média simples.'),
+  rolling('vwma', 'Média móvel ponderada por volume', 'Pondera pelo volume de cada barra. Retorna null quando a soma dos volumes é zero.', '20, "hl2"'),
+  rolling('rsi', 'Índice de força relativa', 'RSI de Wilder de 0 a 100. Exige N variações e retorna null se todos os preços forem iguais.', '14'),
+  rolling('roc', 'Taxa de variação percentual (ROC)', 'Variação percentual em N barras. Retorna null se o valor inicial for zero.', '5'),
+  rolling('mom', 'Momentum', 'Diferença entre o valor atual e o de N barras atrás.', '10'),
+  rolling('cmo', 'Oscilador de Chande', 'Diferença entre ganhos e perdas dividida pela soma, em porcentagem.'),
+  technical('cci', 'Índice de canal de commodities (CCI)', 'period, source?', '20, "hlc3"',
+    'Distância à média dividida por 0,015 vezes o desvio médio absoluto. A fonte padrão é hlc3.'),
+  technical('mfi', 'Índice de fluxo financeiro (MFI)', 'period, source?', '14, "hlc3"',
+    'Compara fluxos positivos e negativos ponderados pelo volume. A fonte padrão é hlc3.'),
+  technical('stoch', 'Estocástico %K', 'period?, source?, high?, low?', '14',
+    'Posição da fonte entre mínima e máxima em porcentagem, sem suavização. Usa 14 barras, close, high e low por padrão.'),
+  technical('wpr', 'Williams %R', 'period?', '14',
+    'Posição do fechamento em relação à máxima, de −100 a 0. Usa 14 barras por padrão.'),
+  technical('dmi', 'Movimento direcional e ADX', 'diLength?, adxSmoothing?', '14, 14',
+    'Retorna [+DI, −DI, ADX] com suavização de Wilder. Usa 14 barras nos dois períodos por padrão.', triple),
+  technical('supertrend', 'Supertrend', 'factor?, atrPeriod?', '3, 10',
+    'Retorna [linha, direção]. A direção é −1 em alta e 1 em baixa. Usa fator 3 e ATR de 10 barras por padrão.', `[${series}, ${series}]`),
+  technical('kc', 'Canais de Keltner', 'period?, mult?, source?, useTrueRange?', '20, 2, "close", true',
+    'Retorna [média exponencial, banda superior, banda inferior]. Usa 20 barras, fator 2, close e amplitude verdadeira por padrão.', triple),
+  technical('kcw', 'Largura dos canais de Keltner', 'period?, mult?, source?, useTrueRange?', '20, 2, "close", false',
+    'Distância entre bandas sobre a média. Usa os padrões de ta.kc. Com false, a amplitude é máxima menos mínima.'),
+  rolling('highest', 'Máxima da janela', 'Maior valor nas últimas N barras consecutivas.', '20, "high"'),
+  rolling('lowest', 'Mínima da janela', 'Menor valor nas últimas N barras consecutivas.', '20, "low"'),
+  technical('highestbars', 'Deslocamento da máxima', 'period, source?', '20, "high"',
+    'Retorna 0 na máxima e valores negativos para barras anteriores. Em empate usa a mais recente. A fonte padrão é high.'),
+  technical('lowestbars', 'Deslocamento da mínima', 'period, source?', '20, "low"',
+    'Retorna 0 na mínima e valores negativos para barras anteriores. Em empate usa a mais recente. A fonte padrão é low.'),
+  rolling('range', 'Amplitude da janela', 'Diferença entre o maior e o menor valor nas últimas N barras.'),
+  rolling('rising', 'Altas consecutivas', 'Retorna 1 se houver pelo menos N altas consecutivas e 0 nos demais casos.'),
+  rolling('falling', 'Quedas consecutivas', 'Retorna 1 se houver pelo menos N quedas consecutivas e 0 nos demais casos.'),
+  rolling('dev', 'Desvio médio absoluto', 'Média dos desvios absolutos em relação à média da janela.'),
+  technical('variance', 'Variância', 'period, source?, biased?', '20, "close", false',
+    'Variância populacional. Use false para a amostral, com divisor N−1. A fonte padrão é close.'),
+  rolling('sum', 'Soma da janela', 'Soma os valores das últimas N barras consecutivas.', '10, "volume"'),
+  technical('change', 'Diferença entre barras', 'period?, source?', '1, "close"',
+    'Subtrai do valor atual o de N barras atrás. Usa uma barra e close por padrão.'),
+  technical('stdev', 'Desvio padrão', 'period, source?, biased?', '20, "close", false',
+    'Desvio padrão populacional da janela. Use false para o amostral, com divisor N−1. A fonte padrão é close.'),
+  technical('linreg', 'Regressão linear', 'period, offset?, source?', '20, 0, "ohlc4"',
+    'Avalia a reta ajustada a pelo menos duas barras. O deslocamento inteiro padrão é zero, no fim da janela. A fonte padrão é close.'),
+  technical('correlation', 'Correlação de Pearson', 'period, a, b', '20, "close", "volume"',
+    'Correlação entre duas séries na janela, de −1 a 1. Retorna null se uma delas não tiver variância.'),
+  technical('atr', 'Amplitude verdadeira média', 'period', '14',
+    'Média de Wilder da amplitude verdadeira. Na primeira barra usa a máxima menos a mínima.'),
+  technical('tr', 'Amplitude verdadeira', 'handleNa?', 'true',
+    'Considera a máxima, a mínima e o fechamento anterior. Sem fechamento anterior retorna null, ou máxima menos mínima se handleNa for true.'),
+  technical('obv', 'Saldo de volume (OBV)', '', '',
+    'Parte de zero. Soma o volume quando o fechamento sobe e subtrai quando cai.'),
+  technical('cum', 'Soma acumulada', 'source?', '"volume"',
+    'Acumula desde a primeira barra. Uma lacuna retorna null sem zerar a soma. A fonte padrão é close.'),
+  technical('macd', 'MACD com sinal e histograma', 'fast?, slow?, signal?, source?', '12, 26, 9',
+    'Retorna [linha, sinal, histograma]. A linha subtrai a EMA lenta da rápida e o sinal é a EMA da linha. Usa 12, 26, 9 e close por padrão.', triple),
+  technical('bb', 'Bandas de Bollinger', 'period?, mult?, source?', '20, 2',
+    'Retorna [média simples, banda superior, banda inferior]. Usa 20 barras, 2 desvios padrão e close por padrão.', triple),
+  technical('bbw', 'Largura das Bandas de Bollinger', 'period?, mult?, source?', '20, 2, "hlc3"',
+    'Distância entre as bandas dividida pela média. Retorna null se a média for zero. Usa 20 barras, 2 desvios padrão e close por padrão.'),
+  technical('pivothigh', 'Pivô de máxima confirmado', 'left, right, source?', '3, 3',
+    'Retorna a máxima na barra de confirmação, após right barras à direita do pivô. A fonte padrão é high.'),
+  technical('pivotlow', 'Pivô de mínima confirmado', 'left, right, source?', '3, 3',
+    'Retorna a mínima na barra de confirmação, após right barras à direita do pivô. A fonte padrão é low.'),
+  technical('cross', 'Cruzamento em qualquer direção', 'a, b', '"close", ta.sma(20)',
+    'Retorna 1 no cruzamento e 0 nas demais barras. Aceita duas séries ou uma série e um nível numérico.', '(0 | 1)[]'),
+  technical('crossover', 'Cruzamento para cima', 'a, b', 'ta.rsi(14), 50',
+    'Retorna 1 quando a passa de menor ou igual a b para maior que b. Nos demais casos retorna 0.', '(0 | 1)[]'),
+  technical('crossunder', 'Cruzamento para baixo', 'a, b', 'ta.rsi(14), 50',
+    'Retorna 1 quando a passa de maior ou igual a b para menor que b. Nos demais casos retorna 0.', '(0 | 1)[]'),
+  technical('barssince', 'Barras desde a última ocorrência', 'condition', 'ta.crossover("close", ta.sma(20))',
+    'Conta as barras desde a última condição verdadeira. Retorna zero na ocorrência e null antes da primeira. Aceita booleanos, 0, 1 ou null por barra.'),
+  technical('valuewhen', 'Valor na ocorrência', 'condition, source?, occurrence?', 'ta.cross("close", ta.ema(20)), "close", 0',
+    'Consulta o valor da fonte na ocorrência indicada, de 0 a 5000. Usa close e a ocorrência mais recente (0) por padrão.'),
+];

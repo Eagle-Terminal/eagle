@@ -99,6 +99,15 @@ export function coversStudyWindow(bars: readonly Bar[], auxiliary: readonly Bar[
   return auxiliary[0].time <= start && auxiliary.at(-1)!.time >= stop;
 }
 
+// The stored daily series normally ends yesterday when today's minutes arrive.
+// Pine needs the current day for alignment, but releases it only at its session close.
+export function pineLiveDaily(bars: readonly Bar[], stored: readonly Bar[], need: HistoryNeed, live: LiveSession) {
+  const daily = withProvisionalDaily(stored, live);
+  if (!coversStudyWindow(bars, daily, need, true)) return emptyBars;
+  const end = need.end;
+  return end === null ? daily : daily.filter(bar => bar.time <= end);
+}
+
 /** Adds a stretch, joining it with every stretch it overlaps or touches; on the same time the added bar wins. */
 export function mergeSegment(segments: readonly Segment[], added: Segment): Segment[] {
   let merged = added;
@@ -696,6 +705,7 @@ export function useTimeframeRange(symbol?: HistorySymbol, timeframe?: HistoryTim
   // `liveSession`: the session in progress joined to the bars, once its first answer is in; `liveReady`: that answer,
   // with or without a session, is in (or the bars are not at the head, where no session joins them).
   return { ...range, bars: result?.bars, daily: result?.daily, baseBars: range.bars?.length, liveSession: live?.session, liveThrough: live?.through,
+    live: range.atHead ? live : undefined,
     liveReady: !symbol || !range.atHead || liveAnswered(symbol) };
 }
 
