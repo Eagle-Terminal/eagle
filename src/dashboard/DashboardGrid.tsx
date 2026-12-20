@@ -302,7 +302,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   const [separatorMenu, setSeparatorMenu] = useState<{ id: string; anchor: HTMLButtonElement }>();
   const apps = useMemo(() => appsWithCustomEntries(customApps), [customApps]);
   const byKind = useMemo(() => new Map(apps.map(app => [app.kind, app])), [apps]);
-  const connections = useDashboardConnections(dashboard.id, dashboard.panels ?? NO_PANELS, byKind, market.lists);
+  const connections = useDashboardConnections(dashboard.id, dashboard.panels ?? NO_PANELS, byKind, market.lists, market.companies);
   const appName = (kind: string) => byKind.get(kind)?.name ?? kind;
   const catalogOpen = catalogAnchor !== null;
   const { joined, verticalScroll } = layout;

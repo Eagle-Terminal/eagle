@@ -34,7 +34,7 @@ export const integrationMethods = {
     'Nomes das listas disponíveis. Todos usa o universo atual. Favoritos pertence ao dashboard vinculado.',
     'eagle.watchlists.list()'),
   'watchlists.get':method('Ativos da lista','watchlists.get(name)','string[]',
-    'Símbolos da lista que pertencem ao universo atual. Lista desconhecida retorna uma lista vazia.',
+    'No painel local, retorna os símbolos da lista vinculada disponíveis no catálogo. Lista desconhecida retorna uma lista vazia.',
     'eagle.watchlists.get("Favoritos")'),
   'screener.run':method('Executar seleção','screener.run(nameOrQuery, watchlist?)','objeto[]',
     'Executa Momentum, Alta ou Queda ou um objeto de eagle.query. O segundo argumento restringe a lista.',

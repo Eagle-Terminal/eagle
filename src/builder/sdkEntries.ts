@@ -13,17 +13,22 @@ function group(kind: SdkEntry['kind'], group: string, rows: [string, string, str
 // The editor and reference use the same names. Panel snippets belong inside Panel().
 export const sdkEntries: SdkEntry[] = [
   ...group('Panel', 'Market data', [
-    ['eagle.history', 'Read up to 5,000 closed bars. Call inside Panel for up to 24 symbol and interval pairs. Handle an empty array while Eagle loads the series and redraws.',
+    ['eagle.history', 'Read up to 5,000 closed bars. Up to 128 symbol and interval pairs sharing 120,000 bars per panel. Handle an empty array while Eagle loads the series and redraws.',
       `eagle.history(symbol, {
   period: "D", limit: 63,
   fields: ["openTime", "close"]
 })`],
     ['eagle.get', 'Read fields for a symbol in the current timeframe. Eagle can load its history on demand. Missing values return null.',
       'eagle.get(symbol, ["price", "changePct", "rsi14"])'],
-    ['eagle.universe', 'List symbols with daily history already loaded.',
+    ['eagle.universeInfo', 'Inspect membership and coverage (complete, partial or unavailable). Use all, SP500, NASDAQ100, DowJones, Russell2000, sector:Name, industry:Name or watchlist:Name. Membership depends on the Eagle directory.',
+      'eagle.universeInfo("SP500")'],
+    ['eagle.quotes', 'Page through the latest closed daily quotes. Request up to 5,000 symbols and 32 market fields, with 120,000 values in total. Check coverage.received, missing and sessions. Use daily price, changePct, volume, sma50, sma200, rsi14, sector or industry.',
+      'eagle.quotes(["AAPL", "MSFT"], { fields: ["symbol", "price", "changePct"] })'],
+    ['eagle.universe', 'List the tickers loaded for a period or resolve a named universe without downloading prices.',
       'eagle.universe({ period: "D" })'],
-    ['eagle.scan', 'Filter and rank a universe before paging. Returns rows, offset and total.',
+    ['eagle.scan', 'Filter and rank before paging. Set universe to a list or name for daily quotes. Omit it for loaded data. Returns rows, offset and total. Use limit (1–500) and offset to page.',
       `eagle.scan({
+  universe: "SP500",
   fields: ["symbol", "price", "changePct"],
   filters: { changePct: { gt: 0 } },
   sort: "changePct", order: "desc", limit: 10

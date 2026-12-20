@@ -18,6 +18,19 @@ export type BuilderPineMarket = {
 const day = 86_400;
 export const pineBarLimit = 50_000;
 
+// All New York instruments share the same adjustment for a trading day.
+// Retain whole dates (including the year), never a single offset across DST.
+const exchangeDays = new Map<number, number>();
+function exchangeAdjustment(date: number) {
+  const cached = exchangeDays.get(date);
+  if (cached !== undefined) return cached;
+  const noon = date * day + day / 2;
+  const adjustment = exchangeInstant(noon) - noon;
+  if (exchangeDays.size >= 8192) exchangeDays.delete(exchangeDays.keys().next().value!);
+  exchangeDays.set(date, adjustment);
+  return adjustment;
+}
+
 // Chart bars use wall-clock seconds in New York (UTC for crypto). Pine uses UTC
 // milliseconds and closed intervals. Derive each end from the session calendar:
 // using the next trade would bridge market closures and gaps in illiquid symbols.
@@ -32,9 +45,7 @@ function convert(series: readonly Bar[], frame: Timeframe, mode: SessionMode): P
     const date = Math.floor(seconds / day);
     if (cachedDay !== date) {
       cachedDay = date;
-      // Trading hours always follow the US daylight-saving time change.
-      const noon = date * day + day / 2;
-      adjustment = exchangeInstant(noon) - noon;
+      adjustment = exchangeAdjustment(date);
     }
     return (seconds + adjustment) * 1000;
   }

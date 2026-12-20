@@ -1,3 +1,6 @@
+import { createQuoteSession } from './quoteSession.ts';
+import type { QuoteChannel } from './quoteSpec.ts';
+import type { UniverseSelection } from './universes.ts';
 import { createMarket, type MarketData } from './market.ts';
 import { integrationMethods, methods, version } from './contract.ts';
 import { createIntegrations } from './integrations.ts';
@@ -26,22 +29,32 @@ export function createEagle(data:SDKData) {
 export function sdkMarket(data:Omit<SDKData,'link'>) {
   return createMarket(data,resolveField);
 }
-function session(data:SDKData, shared?:ReturnType<typeof sdkMarket>, request?:(demand:HistoryDemand)=>void) {
+function session(data:SDKData, shared?:ReturnType<typeof sdkMarket>, request?:(demand:HistoryDemand)=>void, channel?:QuoteChannel) {
   const prices=request ? demandMarketData(data) : data;
   const market=shared && prices===data ? shared : sdkMarket(prices);
   const feeds=chartMarket(prices);
   const studies=createStudies(data.bars,feeds);
-  const integrations=createIntegrations(data,market,studies);
   const {symbols,resetFrames,cachedHistory,demandGet,...history}=createHistory(data,feeds,request);
+  const batch=createQuoteSession(prices,market,channel);
+  const integrations=createIntegrations(data,market,studies,channel ? batch : undefined);
   const api=Object.freeze({
     ...integrations.api,
     ...history,
     pine:studies.pine,
     templates:listTemplates,
-    get:market.get,
-    query:market.query,
-    scan:market.scan,
-    universe:(params?:{period:string})=>params===undefined ? market.universe() : symbols(params),
+    get:((symbol:string, fields:string|readonly string[])=>{
+      const point=batch.point(symbol,fields);
+      if (point!==undefined) return point;
+      const value=market.get(symbol,fields);
+      if (request) demandGet(symbol);
+      return value;
+    }) as typeof market.get,
+    quotes:batch.quotes,
+    query:batch.query,
+    scan:batch.scan,
+    universeInfo:batch.universeInfo,
+    universe:(params?:{period:string}|UniverseSelection)=>params===undefined ? market.universe()
+      : typeof params==='string' || Array.isArray(params) ? batch.universeInfo(params).symbols : symbols(params as {period:string}),
     context:()=>({
       version, source:data.source ?? 'local',
       period:data.universe ? 'W' : data.period, weekly:data.universe!==undefined,
@@ -53,13 +66,13 @@ function session(data:SDKData, shared?:ReturnType<typeof sdkMarket>, request?:(d
     search:(text:string, options?:DiscoveryOptions)=>discover('search',text,options),
     list:(category='', options?:DiscoveryOptions)=>discover('list',category,options),
   } satisfies Record<keyof typeof methods,unknown>);
-  return {api,chart:studies.chart,integrations,resetFrames,cachedHistory,demandGet};
+  return {api,chart:studies.chart,integrations,resetFrames,cachedHistory,batch};
 }
 
 export type EagleSDK = ReturnType<typeof createEagle>;
 
 const arity:Record<keyof typeof methods,[number,number]>={
-  universe:[0,1], context:[0,0], templates:[0,0], get:[2,2], query:[1,1], scan:[1,1],
+  quotes:[1,2], universeInfo:[1,1], universe:[0,1], context:[0,0], templates:[0,0], get:[2,2], query:[1,1], scan:[1,1],
   describe:[1,1], list:[0,2], search:[1,2], pine:[1,1], stages:[0,2],
   history:[0,2], security:[2,3], securityLowerTF:[2,3],
 };
@@ -92,10 +105,10 @@ function demandArguments(data:SDKData) {
 
 // O código do usuário só envia argumentos JSON. A lista de operações é fechada
 // e o orçamento de chamadas é renovado pelo host, nunca pelo script.
-export function createSDKBridge(data:SDKData, shared?:ReturnType<typeof sdkMarket>, request?:(demand:HistoryDemand)=>void) {
+export function createSDKBridge(data:SDKData, shared?:ReturnType<typeof sdkMarket>, request?:(demand:HistoryDemand)=>void, channel?:QuoteChannel) {
   const discover=data.source==='csv' ? undefined : request;
   const normalize=discover && demandArguments(data);
-  const {api:sdk,chart,integrations,resetFrames,cachedHistory,demandGet}=session(data,shared,discover);
+  const {api:sdk,chart,integrations,resetFrames,cachedHistory,batch}=session(data,shared,discover,data.source==='csv' ? undefined : channel);
   let calls=0, remaining=0;
   // Séries imutáveis nesta instância. Cada chamada recebe uma cópia no QuickJS,
   // inclusive em um acerto de cache, e consome o mesmo orçamento de saída.
@@ -109,12 +122,12 @@ export function createSDKBridge(data:SDKData, shared?:ReturnType<typeof sdkMarke
   }
   return {
     chart,
-    begin:integrations.begin, end:integrations.end, update:integrations.update,
+    begin:integrations.begin, end:integrations.end, update(link:LinkData) { integrations.update(link); batch.update(link); },
     reset() { calls=0; remaining=1000000; resetFrames(); },
     request(input:string):string {
       try {
         if (++calls>256 || remaining<=0) throw Error('Limite do SDK por execução. Agrupe os campos com eagle.query.');
-        if (input.length>16384 && !(input.startsWith('["pine",') && input.length<=200010)) throw Error('Consulta do SDK acima de 16.384 caracteres.');
+        if (input.length>16384 && !(input.length<=128000 && /^\["(?:scan|query|quotes|universe|universeInfo)",/.test(input)) && !(input.startsWith('["pine",') && input.length<=200010)) throw Error('Consulta do SDK acima de 16.384 caracteres.');
         const message:unknown=JSON.parse(input);
         if (!Array.isArray(message) || typeof message[0]!=='string' ||
           (!Object.hasOwn(methods,message[0]) && !Object.hasOwn(integrationMethods,message[0]))) {
@@ -134,10 +147,9 @@ export function createSDKBridge(data:SDKData, shared?:ReturnType<typeof sdkMarke
           const [min,max]=arity[key];
           if (args.length<min || args.length>max) throw Error('Use '+methods[key].signature+'.');
           result=Reflect.apply(sdk[key],undefined,args);
-          if (discover && key==='get') demandGet(args[0]);
         }
         const output=charge(JSON.stringify({result}));
-        if (name==='history' || name==='stages' || name==='scan' || name==='query') {
+        if (name==='history' || name==='stages' || (!channel && args[0]?.universe===undefined && (name==='scan' || name==='query'))) {
           const size=input.length+output.length;
           if (series.size<96 && size+retained<=seriesLimit) {
             series.set(input,output);

@@ -23,6 +23,7 @@
 // through } } }. `bars` are 1m bars newer than `after`; `provisional` is the session's daily bar so far.
 //
 // POST /api/chart-notice — a chart's notice, kept in SQLite (noticeResponse); GET /stats/notices reads them.
+import { quoteParams } from '../src/eagle/quoteSpec.ts';
 import { MAX_RANGE_BARS } from './historyPilot.mjs';
 import { historyIntervalOf, historySymbolFor, historyTimeframesFor, isHistoryInterval, isHistorySeries, isHistorySymbol } from '../src/chart/historyUniverse.ts';
 
@@ -48,6 +49,17 @@ export function failureReason(error) {
 /** Validates a history query and answers it from the pilot. Resolves to { status, body, headers }. */
 /** `signal`: the browser went away; a range nobody else waits for is withdrawn. */
 export async function historyResponse(pilot, params, signal) {
+  if (params.has('symbols')) {
+    const query = quoteParams(params);
+    if (!query || !query.symbols.every(isHistorySymbol)) return json(400, 'Invalid quote batch');
+    try {
+      const { rows, ttl } = await pilot.quotes(query.symbols, query.fields);
+      return { status: 200, body: JSON.stringify({ rows }), headers: { 'X-Eagle-History-TTL': String(ttl) } };
+    } catch (error) {
+      if (error?.message === 'Unsupported quote columns') return json(400, error.message);
+      return { status: 502, body: JSON.stringify({ error: 'Quotes unavailable', reason: failureReason(error) }), headers: {} };
+    }
+  }
   const symbol = params.get('symbol');
   const interval = params.get('interval');
   if (!isHistorySymbol(symbol)) return json(400, 'Unsupported symbol');

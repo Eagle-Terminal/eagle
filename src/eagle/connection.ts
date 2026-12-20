@@ -1,10 +1,13 @@
+import type { UniverseDirectory } from './universes.ts';
+
 export type Selection={symbol:string;period:string};
 export type AlertRule={symbol:string;condition:'above'|'below';price:number};
 export type Scalar=number|string|boolean;
 export type LinkData={
   linked:boolean;
   panels:{name:string;kind:string}[];
-  watchlists:{name:string;symbols:string[]}[];
+  watchlists:{name:string;symbols:string[];missing?:number}[];
+  companies?:UniverseDirectory;
   indicators:{name:string;code:string}[];
   filters:Record<string,Scalar>;
   storage:Record<string,unknown>;

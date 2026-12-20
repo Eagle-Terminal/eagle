@@ -1,12 +1,12 @@
 import '../../../test/historyPilotEnv.mjs';
 import { afterEach, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { act } from 'react';
+import { act, useState } from 'react';
 import { cleanup, render } from '../../../test/render.mjs';
 import { configureHistoryCache } from '../../chart/historyPilot.ts';
 import { HISTORY_SEARCH, HISTORY_PILOT_SYMBOLS } from '../../chart/historyUniverse.ts';
 import { createSDKBridge } from '../../eagle/sdk.ts';
-import { MAX_HISTORY_DEMANDS, type HistoryDemand } from '../../eagle/historyDemand.ts';
+import { MAX_HISTORY_BARS, MAX_HISTORY_DEMANDS, reserveHistory, type HistoryDemand } from '../../eagle/historyDemand.ts';
 import { emptyPanelData } from '../panelData.ts';
 import { usePanelHistory } from '../usePanelHistory.ts';
 import { applyHistoryUpdate, historyUpdate, sameRequests } from './panelHistory.ts';
@@ -46,13 +46,59 @@ it('limits distinct series, rejects malformed reads before discovery and keeps C
   assert.ok(read(' ', 10).error);
   assert.equal(calls.length, 0);
   for (const { ticker } of HISTORY_SEARCH.slice(0, MAX_HISTORY_DEMANDS)) {
-    assert.deepEqual(read(ticker, 5000), { result: [] });
+    assert.deepEqual(read(ticker, 100), { result: [] });
   }
-  assert.ok(read(HISTORY_SEARCH[MAX_HISTORY_DEMANDS].ticker, 1).error);
+  assert.match(read(HISTORY_SEARCH[MAX_HISTORY_DEMANDS].ticker, 1).error, /128 combinações/);
   assert.equal(calls.length, MAX_HISTORY_DEMANDS);
   const csv = createSDKBridge({ ...data, source: 'csv' }, undefined, () => assert.fail('Unexpected online read'));
   csv.reset();
   assert.deepEqual(JSON.parse(csv.request(JSON.stringify(['history', HISTORY_SEARCH[0].ticker]))), { result: [] });
+});
+
+it('reserves the largest lookback per canonical interval, rejecting excess atomically', () => {
+  const requests = new Map<string, HistoryDemand>();
+  const reserve = (symbol: string, period: string, limit: number) => reserveHistory(requests, { symbol, period, limit });
+  const [first, ...others] = HISTORY_SEARCH.slice(0, 24).map(row => row.ticker);
+  assert.equal(reserve(first, '1D', 500), true);
+  assert.equal(reserve(first, 'D', 100), false);
+  assert.equal(reserve(first, 'D', 4999), true);
+  for (const ticker of others) reserve(ticker, 'D', 5000);
+  assert.equal(reserve(first, '1440', 1), true); // A 1440-minute candle is not a daily session.
+  assert.throws(() => reserve(first, '1D', 5000), /120.000 barras/);
+  assert.equal(requests.size, 25);
+  assert.deepEqual([...requests.values()][0], {symbol:first, period:'D', limit:4999});
+  assert.equal([...requests.values()].reduce((sum,r) => sum + r.limit, 0), MAX_HISTORY_BARS);
+  assert.throws(() => reserve(first, '0', 1), /Intervalo/);
+  assert.throws(() => reserve(first, '1W', 1.1), /limit/);
+});
+
+it('admits 24 large histories on discovery and cache hits, sharing different projections without reserving twice', () => {
+  const calls: HistoryDemand[] = [];
+  const sdk = createSDKBridge(emptyPanelData(), undefined, demand => calls.push(demand));
+  const read = (index: number, limit: number, fields?: string[]) =>
+    JSON.parse(sdk.request(JSON.stringify(['history', HISTORY_SEARCH[index].ticker, { limit, fields }])));
+  for (let pass = 0; pass < 2; pass++) {
+    calls.length = 0;
+    sdk.reset();
+    for (let i = 0; i < 24; i++) assert.deepEqual(read(i, 5000), { result: [] });
+    assert.deepEqual(read(0, 5000, ['close']), { result: [] });
+    assert.match(read(24, 1).error, /120.000 barras/);
+    assert.equal(calls.length, 25);
+  }
+});
+
+it('charges projected output even on a cached series, independently from the candle budget', () => {
+  const symbol = HISTORY_SEARCH[0].ticker;
+  const bars = Array.from({length:5000}, (_,i) => ({
+    date:'', openTime:2*i, closeTime:2*i+1, open:i, high:i, low:i, close:i, volume:i,
+  }));
+  const sdk = createSDKBridge({ ...emptyPanelData(symbol), bars }, undefined, () => {});
+  const read = (fields: string[]) => JSON.parse(sdk.request(JSON.stringify(['history', symbol, {limit:5000,fields}])));
+  sdk.reset();
+  for (let i = 0; i < 10; i++) assert.equal(read(['close']).result.length, 5000);
+  assert.match(read(['open','high','low','close','volume']).error, /Resposta do SDK/);
+  sdk.reset();
+  assert.equal(read(['open','high','low','close','volume']).result.length, 5000);
 });
 
 it('transfers only changed series to the panel, discarding deselected symbols', () => {
@@ -99,4 +145,103 @@ it('groups requests by native series, ignores unknown tickers and retries unavai
   assert.ok(result.retry);
   await act(async () => result.retry!());
   assert.deepEqual(calls.slice(symbols.length).sort(), expected);
+});
+
+it('shares 100 small series between panels without shrinking a separate 5000-bar lookback', async t => {
+  const requests = HISTORY_SEARCH.slice(0, 101).map(({ticker},i) =>
+    ({ symbol:ticker, period:'D', limit:i ? 100 : 5000 }));
+  const base = emptyPanelData();
+  const days = Array.from({length:7000}, (_,i) => ({
+    time:Date.UTC(2000,0,i+3)/1000, open:i, high:i, low:i, close:i, volume:i,
+  })).filter((_,i) => i%7<5);
+  const calls: string[] = [];
+  let active=0, peak=0;
+  t.mock.method(globalThis, 'fetch', async (path:string) => {
+    peak=Math.max(peak,++active);
+    calls.push(path);
+    await Promise.resolve();
+    active--;
+    const params=new URL(path,'http://localhost').searchParams;
+    const before=Number(params.get('before'))||Infinity;
+    const amount=Number(params.get('bars'))||750;
+    const bars=days.filter(b=>b.time<before).slice(-amount);
+    return new Response(JSON.stringify({bars}), {headers:{'X-Eagle-History-TTL':'60000'}});
+  });
+  const results: ReturnType<typeof usePanelHistory>[] = [];
+  function Probe({id}:{id:number}) {
+    results[id]=usePanelHistory(requests,base);
+    return null;
+  }
+  await render(<><Probe id={0}/><Probe id={1}/></>);
+  assert.equal(calls.length,102);
+  assert.equal(peak,3);
+  assert.equal(calls.filter(url => url.includes('bars=4250')).length,1);
+  for (const result of results) {
+    assert.deepEqual(result.missing,[]);
+    assert.equal(result.feeds.length,101);
+    assert.equal(result.feeds.filter(feed=>feed.bars.length===100).length,100);
+    assert.equal(result.feeds.find(feed=>feed.symbol===requests[0].symbol)!.bars.length,5000);
+  }
+  assert.ok(results[0].feeds.every((feed,i)=>feed.bars===results[1].feeds[i].bars));
+});
+
+it('rejects an oversized worker batch as a whole before starting any fetch', async t => {
+  const fetch=t.mock.method(globalThis,'fetch',async () => new Response(null,{status:503}));
+  const requests=HISTORY_SEARCH.slice(0,25).map(({ticker})=>({symbol:ticker,period:'D',limit:5000}));
+  let result!:ReturnType<typeof usePanelHistory>;
+  function Probe() {
+    result=usePanelHistory(requests,emptyPanelData());
+    return null;
+  }
+  await render(<Probe/>);
+  assert.equal(fetch.mock.callCount(),0);
+  assert.deepEqual(result.feeds,[]);
+  assert.match(result.missing[0],/120.000 barras/);
+  assert.equal(result.retry,undefined);
+});
+
+it('preserves an earlier chart cutoff across DST and shares the daily page with complete weeks', async t => {
+  const symbol=HISTORY_PILOT_SYMBOLS[0];
+  const requests=['D','W'].map(period=>({symbol,period,limit:2}));
+  const days=Array.from({length:15},(_,i)=>({
+    time:Date.UTC(2025,2,3+i)/1000,open:i,high:i,low:i,close:i,volume:i,
+  })).filter((_,i)=>i%7<5);
+  const fetch=t.mock.method(globalThis,'fetch',async () =>
+    new Response(JSON.stringify({bars:days,reachedStart:true}), {headers:{'X-Eagle-History-TTL':'60000'}}));
+  let result!:ReturnType<typeof usePanelHistory>;
+  let rewind!:(instant:number)=>void;
+  function Probe() {
+    const [liveThrough,set]=useState<number>();
+    rewind=set;
+    result=usePanelHistory(requests,{...emptyPanelData(),liveThrough});
+    return null;
+  }
+  await render(<Probe/>);
+  assert.deepEqual(result.feeds.find(f=>f.period==='W')!.bars.map(bar=>bar.closeTime),
+    [Date.UTC(2025,2,7,21)-1,Date.UTC(2025,2,14,20)-1]);
+  await act(async () => rewind(Date.UTC(2025,2,7,20,59)));
+  assert.deepEqual(result.feeds.find(f=>f.period==='D')!.bars.map(bar=>bar.date),['2025-03-05','2025-03-06']);
+  assert.deepEqual(result.missing,[symbol+' · W']);
+  assert.equal(fetch.mock.callCount(),1);
+});
+
+it('bounds grouped native lookbacks before requesting older pages', async t => {
+  const requests=HISTORY_SEARCH.slice(0,30).map(({ticker})=>({symbol:ticker,period:'12M',limit:30}));
+  const older:number[]=[];
+  t.mock.method(globalThis,'fetch',async (path:string)=>{
+    const params=new URL(path,'http://localhost').searchParams;
+    const before=params.has('before');
+    if (before) older.push(Number(params.get('bars')));
+    const bars=before ? [] : [{time:Date.UTC(2025,2,3)/1000,open:1,high:1,low:1,close:1,volume:0}];
+    return new Response(JSON.stringify({bars,reachedStart:before}),{headers:{'X-Eagle-History-TTL':'60000'}});
+  });
+  let result!:ReturnType<typeof usePanelHistory>;
+  function Probe() {
+    result=usePanelHistory(requests,emptyPanelData());
+    return null;
+  }
+  await render(<Probe/>);
+  assert.equal(older.length,requests.length);
+  assert.equal(older.reduce((sum,n)=>sum+n,requests.length),MAX_HISTORY_BARS);
+  assert.equal(result.missing.length,requests.length);
 });

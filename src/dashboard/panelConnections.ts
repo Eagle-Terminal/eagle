@@ -1,5 +1,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
+import { PreviewMarket } from '../builder/previewMarket.ts';
 import { applyEffect, checkKey, emptyLink, validAlert, validFilter, type LinkData, type PanelEffect, type PanelLink, type Selection } from '../eagle/connection.ts';
+import { universeTicker, type UniverseDirectory } from '../eagle/universes.ts';
 import type { DashboardPanel } from '../workspace.ts';
 import type { CatalogEntry } from './catalog.ts';
 import { DEFAULT_LINK_COLOR, WATCH_FLAG_IDS, type WatchFlag, type WatchList } from './marketData.ts';
@@ -94,13 +96,14 @@ type Connection = {
   color: WatchFlag;
   panels: LinkData['panels'];
   lists: readonly WatchList[];
+  companies?: UniverseDirectory;
   symbol: string | null;
   onSymbol: (symbol: string) => void;
 };
 export const PanelConnectionContext = createContext<Connection | undefined>(undefined);
 
 export function useDashboardConnections(dashboardId: string, panels: readonly DashboardPanel[],
-  catalog: ReadonlyMap<string, CatalogEntry>, lists: readonly WatchList[]) {
+  catalog: ReadonlyMap<string, CatalogEntry>, lists: readonly WatchList[], companies?: UniverseDirectory) {
   const session = useMemo(() => createSession('eagle.builder.links.v1.' + dashboardId), [dashboardId]);
   const members = useMemo(() => {
     const groups = new Map<WatchFlag, LinkData['panels']>();
@@ -121,13 +124,16 @@ export function useDashboardConnections(dashboardId: string, panels: readonly Da
     hub: session.hub,
     connect(id: string, color: WatchFlag, symbol: string | null, onSymbol: Connection['onSymbol']): Connection {
       const peers = members.get(color) ?? [];
-      return { session, id, color, symbol, onSymbol, panels: peers, lists: peers.some(p => p.kind === 'watchlist') ? lists : [] };
+      return { session, id, color, symbol, onSymbol, panels: peers, companies, lists: peers.some(p => p.kind === 'watchlist') ? lists : [] };
     },
   };
 }
 
 export function usePanelConnection(choices: Selection[], initialSymbol?: string): PanelLink & { unavailable: boolean } {
   const host = useContext(PanelConnectionContext);
+  const preview = useContext(PreviewMarket);
+  const lists = host ? host.lists : preview?.lists;
+  const profiles = host ? host.companies : preview?.companies;
   const { id = 'preview', color = DEFAULT_LINK_COLOR } = host ?? {};
   const session = useMemo(() => host?.session ?? createSession(), [host?.session]);
   const group = useSyncExternalStore(session.subscribe, () => session.group(color));
@@ -139,19 +145,31 @@ export function usePanelConnection(choices: Selection[], initialSymbol?: string)
     owner.active = true;
     return () => { owner.active = false; };
   }, [owner]);
-  const watchlists = useMemo(() => {
-    const available = new Set(choices.map(choice => choice.symbol));
-    return host?.lists.filter(list => list.name !== 'Todos').map(list => ({
-      name: list.name, symbols: list.symbols.filter(symbol => available.has(symbol)),
-    })) ?? [];
-  }, [host?.lists, choices]);
+  const eligible = useMemo(() => new Set(choices.map(choice => choice.symbol)), [choices]);
+  const watchlists = useMemo(() => lists?.filter(list => list.name !== 'Todos').map(list => {
+    const tickers = new Set(list.symbols.map(universeTicker));
+    const symbols = [...tickers].filter(symbol => eligible.has(symbol));
+    const missing = tickers.size - symbols.length;
+    return { name: list.name, symbols, ...(missing ? { missing } : {}) };
+  }) ?? [], [lists, eligible]);
+  const companies = useMemo(() => {
+    if (!profiles) return;
+    const rows: UniverseDirectory = {};
+    for (const [symbol, profile] of Object.entries(profiles)) {
+      const ticker = universeTicker(symbol);
+      if (!eligible.has(ticker)) continue;
+      const { sector, industry } = profile;
+      if (sector || industry) rows[ticker] = { sector, industry };
+    }
+    return rows;
+  }, [profiles, eligible]);
   // Preserve the actual linked ticker, even if it is outside the history catalog.
   const available = ticker ? choices.filter(c => c.symbol === ticker) : [];
   const select = available.find(c => c.period === group.period) ?? available.find(c => c.period === 'D') ??
     available[0] ?? { symbol: ticker ?? '', period: group.period };
   return {
     select, unavailable: !available.length,
-    data: { ...emptyLink(choices), linked: !!host, panels: host?.panels ?? [], watchlists,
+    data: { ...emptyLink(choices), linked: !!host, panels: host?.panels ?? [], watchlists, companies,
       filters: group.filters, alerts: group.alerts.filter(alert => validAlert(alert, choices)), storage },
     apply(effects) {
       if (!owner.active) return;

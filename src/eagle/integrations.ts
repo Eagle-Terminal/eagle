@@ -1,4 +1,5 @@
 import type { createMarket, Query } from './market.ts';
+import type { createQuoteSession, UniverseQuery } from './quoteSession.ts';
 import type { createStudies } from './studies.ts';
 import { applyEffect, checkKey, emptyLink, type AlertRule, type LinkData, type PanelEffect, type Scalar, type Selection } from './connection.ts';
 import type { integrationMethods } from './integrationContract.ts';
@@ -20,7 +21,7 @@ const screeners:Record<string,Query>={
 const load=(obj:Record<string,unknown>,key:string,fallback:unknown=null)=>
   Object.hasOwn(obj,checkKey(key)) ? obj[key] : fallback;
 
-export function createIntegrations(data:Selection & {link?:LinkData},market:ReturnType<typeof createMarket>,studies:ReturnType<typeof createStudies>) {
+export function createIntegrations(data:Selection & {link?:LinkData},market:ReturnType<typeof createMarket>,studies:ReturnType<typeof createStudies>, batch?:ReturnType<typeof createQuoteSession>) {
   let link=data.link ?? emptyLink(data.symbol ? [{symbol:data.symbol,period:data.period}] : []);
   let current={symbol:data.symbol,period:data.period};
   let effects:PanelEffect[]=[];
@@ -41,6 +42,7 @@ export function createIntegrations(data:Selection & {link?:LinkData},market:Retu
   function favorites(name:string) {
     if (name==='Todos') return market.universe();
     const listed=members(name);
+    if (batch) return [...listed];
     const universe=new Set(market.universe());
     return listed.filter(s=>universe.has(s));
   }
@@ -64,11 +66,19 @@ export function createIntegrations(data:Selection & {link?:LinkData},market:Retu
       get:favorites,
     },
     screener:{
-      run(nameOrQuery:string|Query,watchlist?:string) {
+      run(nameOrQuery:string|UniverseQuery,watchlist?:string) {
         const query=typeof nameOrQuery==='string' ? (Object.hasOwn(screeners,nameOrQuery) ? screeners[nameOrQuery] : null) : nameOrQuery;
         if (!query || Array.isArray(query) || typeof query!=='object') throw Error('Use Momentum, Alta, Queda ou um objeto de eagle.query.');
-        if (watchlist===undefined || watchlist==='Todos') return market.query(query);
-        return market.queryList(query,members(watchlist));
+        if (batch) {
+          if (watchlist===undefined || watchlist==='Todos') return batch.query(query);
+          const symbols=members(watchlist);
+          if (!symbols.length) return [];
+          if (query.universe===undefined) return batch.query({...query,universe:symbols});
+          const allowed=new Set(batch.universeInfo(query.universe).symbols);
+          return batch.query({...query,universe:symbols.filter(s=>allowed.has(s))});
+        }
+        if (watchlist===undefined || watchlist==='Todos') return market.query(query as Query);
+        return market.queryList(query as Query,members(watchlist));
       },
     },
     indicators:{

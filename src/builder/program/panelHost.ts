@@ -37,6 +37,10 @@ export function panelHost(engine:QuickJSWASMModule) {
       const result:Response={tree,revision:panel.revision(),effects:panel.effects()};
       const requests=panel.requests();
       if (requests.length) result.requests=requests;
+      const quotes=panel.quotes();
+      if (quotes) result.quotes=quotes;
+      const notice=panel.notice();
+      if (notice) result.notice=notice;
       const names=panel.subscriptions();
       if (names.length) result.subscriptions=names;
       if (update && 'event' in update) {

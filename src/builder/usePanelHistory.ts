@@ -3,11 +3,12 @@ import { builderPineMarket } from '../chart/builderPineMarket.ts';
 import { historyPilot, sourceNeed, timeframeBars, useStoredRanges, type Segment, type StoredRange } from '../chart/historyPilot.ts';
 import { HISTORY_DAILY_TIMEFRAMES, historyIntervalOf, historySymbolFor, isCryptoSymbol, type HistoryTimeframe } from '../chart/historyUniverse.ts';
 import { INTRADAY_TIMEFRAMES, intradayMinutes } from '../chart/intraday.ts';
-import { confirmedEnd, MAX_HISTORY_DEMANDS, type HistoryDemand } from '../eagle/historyDemand.ts';
+import { confirmedEnd, MAX_HISTORY_BARS, reserveHistory, type HistoryDemand } from '../eagle/historyDemand.ts';
 import { periodKey, type Feed } from './pineMarket.ts';
 import type { Prices } from './program/panelMessages.ts';
 
 const frames = new Map<string, HistoryTimeframe>();
+const maxSourceBars = 12_500;
 for (const frame of HISTORY_DAILY_TIMEFRAMES) frames.set(periodKey(frame), frame);
 for (const frame of INTRADAY_TIMEFRAMES) frames.set(String(intradayMinutes(frame)), frame);
 
@@ -15,47 +16,55 @@ for (const frame of INTRADAY_TIMEFRAMES) frames.set(String(intradayMinutes(frame
 // keeps repeated worker replies (including different orderings) from restarting it.
 function demandKey(requests: readonly HistoryDemand[], base: Prices, cutoff: number) {
   const unique = new Map<string, HistoryDemand>();
-  for (const { symbol, period, limit } of requests) {
-    const key = JSON.stringify([symbol, periodKey(period)]);
-    const old = unique.get(key);
-    if (!old && unique.size >= MAX_HISTORY_DEMANDS) continue;
-    if (!old || old.limit < limit) unique.set(key, { symbol, period, limit });
+  try {
+    for (const request of requests) reserveHistory(unique, request);
+  } catch (error) {
+    // Reject the whole invalid batch before starting any network work.
+    return JSON.stringify({ error: error instanceof Error ? error.message : 'Invalid history request.' });
   }
   const feeds = [base, ...(base.feeds ?? [])];
   const pending = [...unique].filter(([, request]) => !feeds.some(feed => {
     if (feed.symbol !== request.symbol || periodKey(feed.period) !== periodKey(request.period)) return false;
     return confirmedEnd(feed.bars, cutoff) >= request.limit;
   }));
-  return JSON.stringify(pending.sort(([a], [b]) => a.localeCompare(b)).map(([, request]) => request));
+  return JSON.stringify({ requests: pending.sort(([a], [b]) => a.localeCompare(b)).map(([, request]) => request) });
 }
 
 function planRanges(key: string) {
-  const requests: HistoryDemand[] = JSON.parse(key);
-  const ranges: StoredRange[] = [];
+  const { requests = [], error }: { requests?: HistoryDemand[]; error?: string } = JSON.parse(key);
+  const ranges: (StoredRange & { minimum: number })[] = [];
   const items = requests.map(request => {
     const symbol = historySymbolFor(request.symbol.trim().toUpperCase());
     const frame = frames.get(periodKey(request.period));
     const label = request.symbol + ' · ' + request.period;
-    if (!historyPilot || !symbol || !frame || !Number.isInteger(request.limit) || request.limit < 1 || request.limit > 5000) {
-      return { label };
-    }
+    if (!historyPilot || !symbol || !frame) return { label };
     const interval = historyIntervalOf(frame);
     const mode = isCryptoSymbol(symbol) ? 'continuous' : 'regular';
     const { bars } = sourceNeed({ end: null, bars: request.limit }, frame, mode).need;
     let index = ranges.findIndex(r => r.symbol === symbol && r.interval === interval);
-    if (index < 0) index = ranges.push({ symbol, interval, bars }) - 1;
-    else ranges[index].bars = Math.max(ranges[index].bars, bars);
+    if (index < 0) index = ranges.push({ symbol, interval, bars, minimum: request.limit }) - 1;
+    else {
+      ranges[index].bars = Math.max(ranges[index].bars, bars);
+      ranges[index].minimum = Math.max(ranges[index].minimum, request.limit);
+    }
     return { label, request, frame, index };
   });
-  // Bound expansion into raw minutes/days for very long grouped timeframes.
-  const budget = Math.min(12_500, Math.floor(120_000 / Math.max(1, ranges.length)));
-  for (const range of ranges) range.bars = Math.min(range.bars, budget);
-  return { ranges, items };
+  // Reserve each lookback first. Only the extra raw bars needed for grouping
+  // compete for the remaining budget, so short series cannot starve a long one.
+  let spare = MAX_HISTORY_BARS - ranges.reduce((sum, range) => sum + range.minimum, 0);
+  const extra = (r: typeof ranges[number]) => Math.min(r.bars, maxSourceBars) - r.minimum;
+  const grouped = ranges.filter(range => extra(range) > 0).sort((a, b) => extra(a) - extra(b));
+  grouped.forEach((range, i) => {
+    const granted = Math.min(extra(range), Math.floor(spare / (grouped.length - i)));
+    range.bars = range.minimum + granted;
+    spare -= granted;
+  });
+  return { ranges, items, error };
 }
 
 // Identical panels use the same converted candles until the cache replaces the
 // segment. A daily series shared by D/W/M only needs one set of network pages.
-const converted = new WeakMap<Segment, Map<HistoryTimeframe, Feed['bars']>>();
+const converted = new WeakMap<Segment, Map<HistoryTimeframe, { bars: Feed['bars']; all: boolean }>>();
 const windows = new WeakMap<Feed['bars'], Map<string, Feed['bars']>>();
 
 // Keep references across additions to the requested set. The host then only
@@ -74,37 +83,44 @@ function windowOf(bars: Feed['bars'], end: number, limit: number) {
   return slice;
 }
 
-function closedBars(segment: Segment, symbol: string, frame: HistoryTimeframe) {
+function closedBars(segment: Segment, symbol: string, frame: HistoryTimeframe, limit: number, cutoff: number) {
   let cache = converted.get(segment);
   const prior = cache?.get(frame);
-  if (prior) return prior;
+  if (prior && (prior.all || confirmedEnd(prior.bars, cutoff) >= limit)) return prior.bars;
   const utc = isCryptoSymbol(symbol);
   const mode = utc ? 'continuous' : 'regular';
-  const recent = segment.bars.slice(-12_500);
+  const recent = segment.bars.slice(-maxSourceBars);
   const from = recent.length < segment.bars.length ? recent[0].time : segment.from;
   const { bars } = timeframeBars(recent, frame, mode, from, segment.to);
   if (!bars.length) return [];
-  const input = { symbol, timeframe: frame, utc, extended: false, bars, daily: [] };
-  const series = builderPineMarket(input).bars;
+  // A native page can be much larger than the requested window. Convert just
+  // the newest rows plus a possibly open candle. A historical chart cutoff
+  // or a subsequent deeper request can still use the full cached page.
+  const input = { symbol, timeframe: frame, utc, extended: false, bars: bars.slice(-limit - 1), daily: [] };
+  let series = builderPineMarket(input).bars;
   // A grouped week must not close just because Friday has elapsed if the
   // underlying daily history currently ends on Thursday.
   const interval = historyIntervalOf(frame);
   const end = interval === frame ? series.at(-1)!.closeTime! : builderPineMarket({
     ...input, timeframe: interval, bars: recent.slice(-1), extended: true,
   }).bars[0].closeTime!;
-  const closed = series.slice(0, confirmedEnd(series, Math.min(end, Date.now() - 1)));
+  const through = Math.min(end, Date.now() - 1);
+  if (series.length < bars.length && confirmedEnd(series, Math.min(through, cutoff)) < limit) {
+    series = builderPineMarket({ ...input, bars }).bars;
+  }
+  const closed = series.slice(0, confirmedEnd(series, through));
   if (!cache) converted.set(segment, cache = new Map());
-  cache.set(frame, closed);
+  cache.set(frame, { bars: closed, all: series.length === bars.length });
   return closed;
 }
 
 export function usePanelHistory(requests: readonly HistoryDemand[], base: Prices) {
   const cutoff = Math.min(base.bars.at(-1)?.closeTime ?? Infinity, (base.liveThrough ?? Infinity) - 1);
-  const key = demandKey(requests, base, cutoff);
-  const { ranges, items } = useMemo(() => planRanges(key), [key]);
+  const key = useMemo(() => demandKey(requests, base, cutoff), [requests, base, cutoff]);
+  const { ranges, items, error } = useMemo(() => planRanges(key), [key]);
   const { segments, loading, retry } = useStoredRanges(ranges);
   return useMemo(() => {
-    const feeds: Feed[] = [], missing: string[] = [];
+    const feeds: Feed[] = [], missing: string[] = error ? [error] : [];
     const incomplete = new Set<number>();
     if (!loading) for (const item of items) {
       const { request, frame, index, label } = item;
@@ -115,7 +131,7 @@ export function usePanelHistory(requests: readonly HistoryDemand[], base: Prices
       }
       if (segment?.bars.length) try {
         const { symbol, period, limit } = request;
-        const bars = closedBars(segment, ranges[index].symbol, frame);
+        const bars = closedBars(segment, ranges[index].symbol, frame, limit, cutoff);
         const end = confirmedEnd(bars, cutoff);
         if (end) feeds.push({ symbol, period, bars: windowOf(bars, end, limit) });
         if (end >= limit) continue;
@@ -126,5 +142,5 @@ export function usePanelHistory(requests: readonly HistoryDemand[], base: Prices
       incomplete.add(index);
     }
     return { feeds, loading, missing, retry: incomplete.size ? () => retry(incomplete) : undefined };
-  }, [ranges, items, segments, loading, retry, cutoff]);
+  }, [ranges, items, error, segments, loading, retry, cutoff]);
 }

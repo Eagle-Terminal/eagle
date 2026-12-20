@@ -2,6 +2,7 @@
 // from Alpaca SIP bars. A series is reused until a newer NYSE session has closed and Alpaca has had time to publish
 // it; the least recently used series are dropped when the cache reaches its byte limit. Crypto pairs (BTC/USD) come
 // from Alpaca's crypto bars instead, on the UTC day: each day is a session, weekends included (CRYPTO).
+import { createBatchQuotes } from './batchQuotes.mjs';
 import { exchangeChartTime } from './chartTime.mjs';
 import { HISTORY_FLOOR } from './historyStore.mjs';
 import { usRegularClose } from '../src/dashboard/marketSessions.ts';
@@ -260,17 +261,20 @@ export async function loadRange({ symbol, interval, session, now, before, after,
 }
 
 /**
- * 1Min bars of several symbols in [start, end] (instants), oldest first by symbol, in chart time. Each page is one counted
+ * Minute or daily bars of several symbols in [start, end] (instants), oldest first by symbol, in chart time. Each page is one counted
  * request and waits for the limiter. Alpaca fills a page symbol after symbol, so the pages follow its token to the end.
  */
-async function fetchMinutes({ symbols, start, end, headers, fetch, timeoutMs, countRequest, beforePage, market = STOCKS }) {
+async function fetchBatch({ symbols, start, end, headers, fetch, timeoutMs, countRequest, beforePage, market = STOCKS, timeframe = '1Min', maxPages = MAX_RANGE_PAGES }) {
   const url = new URL(market.url);
   url.search = new URLSearchParams({
-    symbols: symbols.join(','), timeframe: '1Min', ...market.params, sort: 'asc', limit: String(PAGE_LIMIT),
+    symbols: symbols.join(','), timeframe, ...market.params, sort: 'asc', limit: String(PAGE_LIMIT),
     start: new Date(start).toISOString(), end: new Date(end).toISOString(),
   });
+  // A page repeats each daily timestamp for many instruments. Convert once
+  // per load rather than repeating the New York timezone lookup per candle.
+  const days = timeframe === '1Day' ? new Map() : undefined;
   const out = new Map(symbols.map(symbol => [symbol, []]));
-  for (let page = 1; page <= MAX_RANGE_PAGES; page++) {
+  for (let page = 1; page <= maxPages; page++) {
     await beforePage?.();
     countRequest();
     const signal = AbortSignal.timeout(timeoutMs);
@@ -281,7 +285,8 @@ async function fetchMinutes({ symbols, start, end, headers, fetch, timeoutMs, co
       const held = out.get(symbol);
       if (!held || !Array.isArray(source)) throw new Error('Invalid chart history response');
       for (const { t, o: open, h: high, l: low, c: close, v: volume } of source) {
-        const time = market.chartTime(Date.parse(t) / 1000);
+        const time = days?.get(t) ?? market.chartTime(Date.parse(t) / 1000);
+        if (days && days.size < 1024) days.set(t, time);
         if (!(time > (held.at(-1)?.time ?? -Infinity)) || ![open, high, low, close, volume].every(Number.isFinite) ||
           low <= 0 || volume < 0 || low > Math.min(open, close) || high < Math.max(open, close)) throw new Error('Invalid chart history');
         held.push({ time, open, high, low, close, volume });
@@ -698,6 +703,34 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
     return request;
   }
 
+  // Multi-asset panels use the same session clocks, adjusted feed and request
+  // budget as charts. A cold scan never fills (or evicts) the open charts' cache.
+  const quotes = createBatchQuotes({
+    now, marketOf,
+    sessionOf: (market, at) => market.closed(at, settings.availableAfterMinutes),
+    stored(symbol, date, depth) {
+      const key = seriesKey(symbol, '1D');
+      const entry = cache.get(key);
+      if (entry?.session === date && entry.complete && entry.bars >= depth) return JSON.parse(entry.json).bars.slice(-depth);
+      const info = settings.store?.info(key);
+      if (info?.session === date && info.complete) return settings.store.head(key, depth)?.bars;
+    },
+    load(market, symbols, date, depth, at) {
+      const end = market.end(date, at);
+      // The newest bar alone needs no historical warm-up. Crypto has a
+      // daily bar every day. Equity lookbacks allow for weekends and holidays.
+      const start = market === CRYPTO ? utcMidnight(addDays(date, 1 - depth))
+        : depth === 1 ? newYorkInstant(date, 0)
+        : end - (depth === 2 ? 10 : Math.ceil(depth * 1.65) + 12) * DAY;
+      return alpaca(() => fetchBatch({
+        market, symbols, start, end, timeframe: '1Day', maxPages: 9,
+        headers, fetch, timeoutMs: settings.requestTimeoutMs,
+        countRequest: () => { countersFor('quotes').upstreamCalls++; },
+        beforePage: () => alpaca.page(PRIORITY.background),
+      }), PRIORITY.background);
+    },
+  });
+
   // The stored newest bars of a series, served as `stale` when Alpaca fails and the cache no longer holds the series.
   function storedHead(key, symbol, interval) {
     const head = settings.store?.head(key, initialBars(interval));
@@ -840,7 +873,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
     for (let index = 0; index < symbols.length; index += LIVE_SYMBOLS_PER_REQUEST) {
       const group = symbols.slice(index, index + LIVE_SYMBOLS_PER_REQUEST);
       // No place among the history loads: those may be waiting for the minute's budget, and the session goes first.
-      const bars = await fetchMinutes({ symbols: group, start, end, market, headers, fetch, timeoutMs: settings.requestTimeoutMs,
+      const bars = await fetchBatch({ symbols: group, start, end, market, headers, fetch, timeoutMs: settings.requestTimeoutMs,
         countRequest: () => { liveCounts.pages++; countersFor('live').upstreamCalls++; },
         beforePage: () => alpaca.page(PRIORITY.live) });
       for (const [symbol, list] of bars) results.set(symbol, list);
@@ -1010,5 +1043,5 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
   }
 
   const close = () => { if (liveTimer) clearInterval(liveTimer); liveTimer = undefined; };
-  return { get, range, live: liveGet, refreshLive, stats, storedBars, upstreamCalls, close };
+  return { get, range, quotes, live: liveGet, refreshLive, stats, storedBars, upstreamCalls, close };
 }

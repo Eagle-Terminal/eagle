@@ -2,6 +2,7 @@
 // The token is added here, on the server, and never reaches the browser. A series without bars passes through as 404
 // { reason: "no-bars" }, and a failure as 502 with the service's reason code only; POST /api/chart-notice (notice: true)
 // forwards a chart's notice, at most 2 KB.
+import { quoteParams } from '../src/eagle/quoteSpec.ts';
 import { isHistorySeries, isHistorySymbol } from '../src/chart/historyUniverse.ts';
 import { createMetricInputsRoute } from './metricInputsRoute.mjs';
 import { createAssetNamesRoute } from './assetNamesRoute.mjs';
@@ -79,11 +80,20 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
       return forward('/api/news', new URLSearchParams(symbols.length ? { symbols: symbols.join(',') } : {}), 'news', reply, res);
     }
     if (metrics) {
+      if (params.get('universe') === '1' && params.size === 1) {
+        return forward('/api/metric-inputs', new URLSearchParams({ universe: '1' }), 'catalog', reply, res);
+      }
+      if (params.has('universe')) return reply(400, '{"error":"Invalid universe"}');
       const ticker = params.get('symbol');
       if (!ticker || !/^(?=.*[A-Z0-9])[A-Z0-9.-]{1,12}$/.test(ticker)) return reply(400, '{"error":"Invalid symbol"}');
       return forward('/api/metric-inputs', new URLSearchParams({ symbol: ticker }), 'metrics ' + ticker, reply, res);
     }
     if (live) return forward('/api/chart-live', liveParams(params), 'live', reply, res);
+    if (params.has('symbols')) {
+      const query = quoteParams(params);
+      if (!query || !query.symbols.every(isHistorySymbol)) return reply(400, '{"error":"Invalid quote batch"}');
+      return forward('/api/chart-history', params, 'daily quotes', reply, res);
+    }
     const symbol = params.get('symbol');
     const interval = params.get('interval');
     if (!isHistorySymbol(symbol)) return reply(400, '{"error":"Unsupported symbol"}');

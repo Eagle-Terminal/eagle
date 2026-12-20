@@ -6,7 +6,7 @@ import type { SDKData } from './sdk.ts';
 import { calculateTechnical } from './technicals.ts';
 import { technicals } from './technicalContract.ts';
 import { historyFields } from './contract.ts';
-import { confirmedEnd, MAX_HISTORY_DEMANDS, type HistoryDemand } from './historyDemand.ts';
+import { confirmedEnd, MAX_HISTORY_DEMANDS, MAX_HISTORY_LOOKBACK, reserveHistory, type HistoryDemand } from './historyDemand.ts';
 
 type HistoryOptions = {period?:string; limit?:number;fields?:readonly (typeof historyFields)[number][]};
 type Selection = string | {ta:string; args?:readonly (number|string|boolean)[]; output?:number};
@@ -104,7 +104,7 @@ export function demandMarketData(data:SDKData):SDKData {
 export function createHistory(data:SDKData, market:Market, request?:(demand:HistoryDemand)=>void) {
   const frames=new Map<string,Frame>();
   const windows=new Map<string,{bars:readonly Bar[];end:number}>();
-  const used=new Set<string>();
+  const used=new Map<string,HistoryDemand>();
   const series=new Map<string,readonly (number|null)[]>();
   const active=()=>data.universe?.[0]?.symbol ?? data.symbol;
   const historySymbol=()=>request && data.symbol ? data.symbol : active();
@@ -131,20 +131,14 @@ export function createHistory(data:SDKData, market:Market, request?:(demand:Hist
     return rows.get(symbol);
   }
 
-  function frameKey(symbol:string,period:string) {
-    checkSymbol(symbol);
-    checkPeriod(period);
-    const key=JSON.stringify([symbol,periodKey(period)]);
-    if (!used.has(key) && used.size>=MAX_HISTORY_DEMANDS) throw Error('Limite de '+MAX_HISTORY_DEMANDS+' combinações de ativo e intervalo por execução. Use eagle.scan para filtrar o universo.');
-    return key;
-  }
   function demand(symbol:string,period:string,limit:number) {
-    if (!request || !symbol) return;
-    used.add(frameKey(symbol,period));
-    request({symbol,period:periodKey(period),limit});
+    if (!symbol) return;
+    const next={symbol,period:periodKey(period),limit};
+    reserveHistory(used,next);
+    request?.(next);
   }
   function frameFor(symbol:string,period:string) {
-    const key=frameKey(symbol,period);
+    const key=JSON.stringify([symbol,periodKey(period)]);
     let frame=frames.get(key);
     if (!frame) {
       frame=resolveFrame(data.bars,market,symbol,period);
@@ -153,13 +147,12 @@ export function createHistory(data:SDKData, market:Market, request?:(demand:Hist
         frames.set(key,frame);
       }
     }
-    if (frame && !request) used.add(key);
     return frame;
   }
   function historyWindow(symbol:string,period:string) {
-    const key=frameKey(symbol,period);
+    const key=JSON.stringify([symbol,periodKey(period)]);
     const cached=windows.get(key);
-    if (cached) { used.add(key); return cached; }
+    if (cached) return cached;
     const exact=exactFeed(symbol,period);
     if (!exact) {
       if (request) return;
@@ -177,7 +170,6 @@ export function createHistory(data:SDKData, market:Market, request?:(demand:Hist
     const result={bars,end};
     if (windows.size>=MAX_HISTORY_DEMANDS) windows.delete(windows.keys().next().value!);
     windows.set(key,result);
-    used.add(key);
     return result;
   }
   function history(symbol=historySymbol(),params:HistoryOptions={}) {
@@ -199,9 +191,9 @@ export function createHistory(data:SDKData, market:Market, request?:(demand:Hist
           }
           return [key,b[key]??null];
         })) : {...b});
-    if (!Number.isInteger(limit) || limit<1 || limit>5000) throw Error('Use limit entre 1 e 5000.');
+    if (!Number.isInteger(limit) || limit<1 || limit>MAX_HISTORY_LOOKBACK) throw Error('Use limit entre 1 e 5000.');
     if (period!==undefined) checkPeriod(period);
-    demand(symbol,framePeriod,limit);
+    if (request || !data.universe || periodKey(framePeriod)!=='W') demand(symbol,framePeriod,limit);
     if (data.universe && (!period || periodKey(period)==='W')) {
       const match=weekly?.get(symbol);
       if (match || !request) return select(match?.weeks.slice(-limit) ?? []);
@@ -229,7 +221,7 @@ export function createHistory(data:SDKData, market:Market, request?:(demand:Hist
     const interval=checkPeriod(period);
     const base=request ? minutes(data.period) : 0;
     if (request && lower && interval>=base) throw Error('securityLowerTF exige um intervalo menor que o do gráfico.');
-    const limit=Math.min(5000,Math.max(300,Math.ceil(data.bars.length*base/interval)));
+    const limit=Math.min(MAX_HISTORY_LOOKBACK,Math.max(300,Math.ceil(data.bars.length*base/interval)));
     if (!data.bars.length || (request && !exactFeed(symbol,period))) {
       selectSeries([],field);
       demand(symbol,period,limit);
@@ -278,10 +270,8 @@ export function createHistory(data:SDKData, market:Market, request?:(demand:Hist
     },
     resetFrames:()=>used.clear(),
     cachedHistory(symbol=historySymbol(),params:HistoryOptions={}) {
-      if (request) return demand(symbol,params.period??historyPeriod(),params.limit??200);
-      if (data.universe && (!params.period || periodKey(params.period)==='W')) return;
-      const period=params.period??data.period;
-      if (symbol!==data.symbol || periodKey(period)!==periodKey(data.period)) used.add(frameKey(symbol,period));
+      const period=params.period??historyPeriod();
+      if (request || !data.universe || periodKey(period)!=='W') demand(symbol,period,params.limit??200);
     },
     security:(symbol:string,period:string,field:Selection='close')=>aligned(symbol,period,field,false),
     securityLowerTF:(symbol:string,period:string,field:Selection='close')=>aligned(symbol,period,field,true),

@@ -20,6 +20,8 @@ import type { Prices, Update } from './panelMessages.ts';
 import { historyUpdate, sameRequests } from './panelHistory.ts';
 import type { HistoryDemand } from '../../eagle/historyDemand.ts';
 import type { Feed } from '../pineMarket.ts';
+import type { QuoteData, QuoteDemand } from '../../eagle/quoteSpec.ts';
+import { usePanelQuotes } from '../usePanelQuotes.ts';
 import { usePanelHistory } from '../usePanelHistory.ts';
 import { attachPanel } from './panelPool.ts';
 import type { RuntimeStatus } from '../usePine.ts';
@@ -274,12 +276,12 @@ function sameLink(a:LinkData|undefined,b:LinkData) {
   if (a===b) return true;
   return a.indicators.length===b.indicators.length &&
     a.indicators.every((item,i)=>item.name===b.indicators[i].name && item.code===b.indicators[i].code) &&
-    (['filters','storage','alerts','choices','watchlists','panels'] as const).every(k=>
+    (['filters','storage','alerts','choices','watchlists','companies','panels'] as const).every(k=>
       a[k]===b[k] || JSON.stringify(a[k])===JSON.stringify(b[k]));
 }
 
 const noRequests:HistoryDemand[]=[];
-type Display={tree:View; revision:number; requests:HistoryDemand[]; logs?:string[]};
+type Display={tree:View; revision:number; requests:HistoryDemand[]; quotes?:QuoteDemand; notice?:string; logs?:string[]};
 
 export function ProgramPanel({code,symbol,period,bars,accent,report,universe,feeds,source,snapshots,liveThrough,link,apply,controls,native=false,filters,children}:Omit<Data,keyof PanelSize> & {
   children?:React.ReactNode;
@@ -297,21 +299,27 @@ export function ProgramPanel({code,symbol,period,bars,accent,report,universe,fee
   const prices=useMemo<Prices>(()=>({symbol,period,bars,universe,feeds,source,snapshots,liveThrough}),
     [symbol,period,bars,universe,feeds,source,snapshots,liveThrough]);
   const history=usePanelHistory(reply?.requests ?? noRequests,prices);
+  const quotes=usePanelQuotes(reply?.quotes);
+  const deliveredQuotes=useRef<QuoteData|undefined>(undefined);
   const delivered=useRef<readonly Feed[]>([]);
+  const loading=history.loading || quotes.loading;
   useLayoutEffect(()=>{
     if (!reply) return;
     // Keep the worker and its UI state alive while the native history cache
     // resolves this batch. The next revision contains the hydrated chart.
-    const update=history.loading ? undefined : historyUpdate(delivered.current,history.feeds);
-    if (update) {
+    const update=historyUpdate(delivered.current,history.feeds);
+    const changed=quotes.data!==deliveredQuotes.current;
+    if (!loading && (update || changed)) {
       delivered.current=history.feeds;
-      post.current({history:update});
-    } else if (!history.loading) {
+      deliveredQuotes.current=quotes.data;
+      // Hydrate both inputs atomically. Release a previous selection on deselect.
+      post.current({history:update,quotes:changed ? quotes.data ?? {rows:[]} : undefined});
+    } else if (!loading) {
       // Never show a new period label over a shorter, provisional series.
       setDisplay(reply);
     }
-    report?.({pending:history.loading || !!update,logs:reply.logs});
-  },[reply,history.feeds,history.loading,report]);
+    report?.({pending:loading || !!update || changed,logs:reply.logs});
+  },[reply,history.feeds,quotes.data,loading,report]);
   // Os seletores pertencem ao Eagle. O slot só os alinha com os controles
   // do autor, sem compartilhar DOM ou callbacks com o código QuickJS.
   const tree=display?.tree;
@@ -345,6 +353,7 @@ export function ProgramPanel({code,symbol,period,bars,accent,report,universe,fee
     report?.({pending:true});
     setError('');
     delivered.current=[];
+    deliveredQuotes.current=undefined;
     setReply(undefined);
     setDisplay(undefined);
     let worker:ReturnType<typeof attachPanel>|undefined, clock:number|undefined;
@@ -413,7 +422,7 @@ export function ProgramPanel({code,symbol,period,bars,accent,report,universe,fee
             }
           } catch (e) { return fail(e instanceof Error ? e.message : 'Ação rejeitada pelo dashboard.',data.logs); }
           const requests=data.requests ?? noRequests;
-          setReply(last=>({tree:data.tree,revision:data.revision,logs:data.logs,
+          setReply(last=>({tree:data.tree,revision:data.revision,logs:data.logs,quotes:data.quotes,notice:data.notice,
             requests:last && sameRequests(last.requests,requests) ? last.requests : requests}));
           flush();
         },{isolated:!!previous,recover:()=>{
@@ -437,16 +446,22 @@ export function ProgramPanel({code,symbol,period,bars,accent,report,universe,fee
     return ()=>{window.clearTimeout(timer);stop();};
   // Ao trocar de grupo descarte também as respostas em voo e o estado local da VM anterior.
   },[code,prices,accent,report,retry,link?.linked,native,hub,panelId,color]);
+  const missing=[...history.missing,...quotes.missing];
+  const retryMissing=()=>{
+    if (history.missing.length) history.retry?.();
+    if (quotes.missing.length) quotes.retry();
+  };
   return <>
     {!toolbar && filters}
     {error ? <div role="alert">{error} <button type="button" onClick={()=>restart(retry+1)}>Retry</button></div>
       : !reply && <p role="status">Running panel…</p>}
-    {reply && (reply!==display || history.loading || history.missing.length>0) && <div className="eb-controls">
-      {reply!==display || history.loading ? <small role="status">Loading market data…</small> :
-        <><small role="status" title={history.missing.join(', ')}>
-          Limited or unavailable history · {history.missing.slice(0,3).join(', ')}
-          {history.missing.length>3 ? ' +' + (history.missing.length-3) : ''}
-        </small>{history.retry && <button type="button" onClick={history.retry}>Retry</button>}</>}
+    {reply && (reply!==display || loading || missing.length>0 || reply.notice) && <div className="eb-controls">
+      {reply!==display || loading ? <small role="status">Loading market data…</small> :
+        !missing.length ? <small role="status">{reply.notice}</small> :
+        <><small role="status" title={missing.slice(0,20).join(', ')}>
+          {quotes.missing.length ? 'Limited or unavailable market data' : 'Limited or unavailable history'} · {missing.slice(0,3).join(', ')}
+          {missing.length>3 ? ' +' + (missing.length-3) : ''}
+        </small>{(history.retry || quotes.missing.length>0) && <button type="button" onClick={retryMissing}>Retry</button>}</>}
     </div>}
     <div ref={host} className="jsx-view" aria-label="Programmable panel">
       {toolbar && <div slot="panel-filters">{filters}</div>}

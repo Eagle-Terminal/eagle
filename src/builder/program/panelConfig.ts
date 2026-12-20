@@ -70,14 +70,17 @@ export function panelConfig(code:string):PanelConfig {
     options[key as PanelControl]=values;
   }
 
-  const source=code.replace(/\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g,' ');
+  const source=code.replace(/\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g,match=>match[0]==='/' ? ' ' : '""');
   const usesFeed=readsFeed(source);
   // A standalone history reader can start before a dashboard ticker exists.
   // This is only a hint for mounting the chart. The SDK discovers the actual
   // symbols and intervals at runtime, even for calls made inside a loop.
-  const withoutQueries=source.replace(/\beagle\s*\.\s*(?:history|get)\b/g,' ');
-  const standalone=withoutQueries.replace(/\beagle\s*\.\s*(?:watchlists|context)\b/g,' ');
-  const needsChart=usesFeed && (withoutQueries===source || readsFeed(standalone,true));
+  const withoutQueries=source.replace(/\beagle\s*\.\s*(?:history|get|quotes|universeInfo)\b/g,' ')
+    .replace(/\beagle\s*\.\s*universe\s*(?=\(\s*["\w$\[])/g,' ')
+    .replace(/\beagle\s*\.\s*(?:scan|query)\s*(?=\(\s*\{[^)]*?\buniverse\s*[:,}])/g,' ')
+    .replace(/\beagle\s*\.\s*screener\s*\.\s*run\s*(?=\([^)]*,)/g,' ');
+  const standalone=withoutQueries.replace(/\buniverse\s*:/g,' ').replace(/\beagle\s*\.\s*(?:watchlists|context)\b/g,' ');
+  const needsChart=usesFeed && (standalone===source || readsFeed(standalone,true));
   const native=seen.size>0 || /<Eagle\.(?:Panel|Chart|ChartArea|ScrollArea)\b/.test(source);
   controls ??= fields.filter(key=>options[key] || (usesFeed && key!=='expiration'));
   if (controls.includes('expiration')) options.expiration ??= ['0DTE','1DTE','7DTE','30DTE'];

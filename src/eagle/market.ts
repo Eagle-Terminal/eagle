@@ -8,6 +8,7 @@ import { MarketMetrics, spyLookup, type WorkingSeries } from './marketMetrics.ts
 import { cutoff, type Context, type Snapshots } from './extension.ts';
 import { extensionReaders } from './extensions.ts';
 import { maxMarketSymbols, validateSnapshots } from './snapshots.ts';
+import { change as changePercent, delta } from '../metrics/inputs.ts';
 
 export { marketFields };
 
@@ -27,20 +28,24 @@ type Source = Member | Feed;
 type Value = number | string | null;
 type Row = Record<string, Value>;
 type Column = (index: number) => Value;
+const cleanValue = (value: Value) => typeof value === 'number' && !Number.isFinite(value) ? null : value;
 
-const observations = (source: Source) => 'weeks' in source ? source.weeks : source.bars;
-const lastBar = (source: Source) => observations(source).at(-1);
-const candles = (source: Source) => 'bars' in source ? source.bars : completeBars(source.weeks) ? source.weeks : [];
+// These calculations only read OHLCV. Native chart bars and SDK bars have
+// different clocks but can share these readers without copying their history.
+type QuoteBar = Pick<Feed['bars'][number], 'open' | 'high' | 'low' | 'close' | 'volume'>;
+type QuoteSource = Member | { bars: readonly QuoteBar[] };
+const observations = (source: QuoteSource) => 'weeks' in source ? source.weeks : source.bars;
+const lastBar = (source: QuoteSource) => observations(source).at(-1);
+const candles = <T extends QuoteBar>(source: Member | { bars: readonly T[] }) =>
+  'bars' in source ? source.bars : completeBars(source.weeks) ? source.weeks : [];
 
-function change(source: Source, percent: boolean) {
+function change(source: QuoteSource, percent: boolean) {
   const series = observations(source);
   const current = series.at(-1)?.close, previous = series.at(-2)?.close;
-  if (current == null || previous == null) return null;
-  if (!percent) return current - previous;
-  return previous === 0 ? null : 100 * (current - previous) / Math.abs(previous);
+  return (percent ? changePercent : delta)(current, previous) ?? null;
 }
 
-function averageVolume(source: Source) {
+function averageVolume(source: QuoteSource) {
   const bars=candles(source);
   if (bars.length < 21) return null;
   let sum = 0;
@@ -49,7 +54,7 @@ function averageVolume(source: Source) {
 }
 
 function technical(method: 'sma' | 'ema' | 'rsi', period: number) {
-  return (source: Source) => {
+  return (source: QuoteSource) => {
     const bars = observations(source);
     if (bars.length < period) return null;
     if (method === 'sma') {
@@ -103,10 +108,7 @@ function utcDay(time?: number) {
   return Math.floor(time / 86400000);
 }
 
-type Reader = (source: Source, metrics: MarketMetrics) => Value;
-const basic: Record<BasicFieldId, Reader> = {
-  symbol: s => s.symbol,
-  sector: s => 'sector' in s ? s.sector : null,
+export const quoteReaders = {
   price: s => observations(s).at(-1)?.close ?? null,
   previousClose: s => observations(s).at(-2)?.close ?? null,
   open: s => lastBar(s)?.open ?? null,
@@ -114,8 +116,6 @@ const basic: Record<BasicFieldId, Reader> = {
   low: s => lastBar(s)?.low ?? null,
   change: s => change(s, false),
   changePct: s => change(s, true),
-  high52w: (_, m) => m.extreme('high', 'value'),
-  low52w: (_, m) => m.extreme('low', 'value'),
   volume: s => lastBar(s)?.volume ?? null,
   avgVolume20: averageVolume,
   relativeVolume20: s => {
@@ -127,6 +127,15 @@ const basic: Record<BasicFieldId, Reader> = {
   sma50: technical('sma', 50),
   sma200: technical('sma', 200),
   ema20: technical('ema', 20),
+} satisfies Record<string, (source: QuoteSource) => number | null>;
+
+type Reader = (source: Source, metrics: MarketMetrics) => Value;
+const basic: Record<BasicFieldId, Reader> = {
+  ...quoteReaders,
+  symbol: s => s.symbol,
+  sector: s => 'sector' in s ? s.sector : null,
+  high52w: (_, m) => m.extreme('high', 'value'),
+  low52w: (_, m) => m.extreme('low', 'value'),
   atr14: (s, m) => m.period === 'D' ? m.atr(14, false) : atr14(s),
   stageAnalysis,
 };
@@ -189,7 +198,17 @@ function compare(a: Value, b: Value, descending: boolean) {
   return descending ? -delta : delta;
 }
 
+function fieldResolver(resolveField?: (field: string) => string) {
+  return (name: string) => {
+    if (typeof name !== 'string' || name.length > 256 || !name.trim()) throw Error('Use um nome de campo de até 256 caracteres.');
+    const field = byId.get(resolveField ? resolveField(name) : name);
+    if (!field) throw Error('Campo desconhecido ou indisponível no Eagle: ' + name + '.');
+    return field;
+  };
+}
+
 export function createMarket(data: MarketData, resolveField?: (field: string) => string) {
+  const resolve = fieldResolver(resolveField);
   const sources: Source[] = [];
   const bySymbol = new Map<string, number>();
   function add(source: Source) {
@@ -224,7 +243,6 @@ export function createMarket(data: MarketData, resolveField?: (field: string) =>
     return date;
   });
 
-  const indices = sources.map((_, i) => i);
   const columns = new Map<string, Column>();
   const dependencies = new Map<string, Column>();
   const contexts: Context[] = [];
@@ -280,13 +298,6 @@ export function createMarket(data: MarketData, resolveField?: (field: string) =>
     return contexts[i] = ctx;
   }
 
-  function resolve(name: string) {
-    if (typeof name !== 'string' || name.length > 256 || !name.trim()) throw Error('Use um nome de campo de até 256 caracteres.');
-    const field = byId.get(resolveField ? resolveField(name) : name);
-    if (!field) throw Error('Campo desconhecido ou indisponível no Eagle: ' + name + '.');
-    return field;
-  }
-
   function reader(id: string): Column {
     const extension = extensionReaders.get(id);
     if (extension) return i => extension(context(i));
@@ -309,18 +320,13 @@ export function createMarket(data: MarketData, resolveField?: (field: string) =>
       if (i < 0) return null;
       const previous = values[i];
       if (previous !== undefined) return previous;
-      const result = read(i);
-      return values[i] = typeof result === 'number' && !Number.isFinite(result) ? null : result;
+      return values[i] = cleanValue(read(i));
     };
     columns.set(field.id, value);
     return value;
   }
 
-  function select(fields: readonly string[]) {
-    if (!Array.isArray(fields) || !fields.length || fields.length > 64) throw Error('Informe de 1 a 64 campos em fields.');
-    const selected = Array.from(fields, name => [name, column(resolve(name))] as const);
-    return (i: number): Row => Object.fromEntries(selected.map(([name, read]) => [name, read(i)]));
-  }
+  const { select, page } = marketTable(sources.length, resolve, column, bySymbol);
 
   function get(symbol: string, fields: string): Value;
   function get(symbol: string, fields: readonly string[]): Row;
@@ -331,6 +337,38 @@ export function createMarket(data: MarketData, resolveField?: (field: string) =>
   }
 
   const universe = () => [...bySymbol.keys()];
+  const query = (options: Query) => page(options, maxRows).rows;
+  const scan = (options: Query) => page(options, 100);
+  const queryList = (options: Query, members: readonly string[]) => page(options, maxRows, members).rows;
+  const scanList = (options: Query, members: readonly string[]) => page(options, 100, members);
+  return { get, universe, query, scan, queryList, scanList };
+}
+
+// Batch rows are already restricted to the requested universe. Do not apply a
+// second member selection supplied by the script or expose unrequested columns.
+export function marketRowScanner(rows: readonly Row[], resolveField: (id: string) => string) {
+  if (rows.length > maxMarketSymbols) throw Error('Limite de 5.000 ativos por universo.');
+  const columns = new Map<string, Column>();
+  const column = ({ id }: MarketField) => {
+    let read = columns.get(id);
+    if (!read) {
+      read = i => cleanValue(rows[i][id] ?? null);
+      columns.set(id, read);
+    }
+    return read;
+  };
+  const table = marketTable(rows.length, fieldResolver(resolveField), column);
+  return (query: Omit<Query, 'universe'>) => table.page(query, 100);
+}
+
+function marketTable(size: number, resolve: (name: string) => MarketField, column: (field: MarketField) => Column,
+  bySymbol?: ReadonlyMap<string, number>) {
+  const indices = Array.from({ length: size }, (_, i) => i);
+  function select(fields: readonly string[]) {
+    if (!Array.isArray(fields) || !fields.length || fields.length > 64) throw Error('Informe de 1 a 64 campos em fields.');
+    const selected = Array.from(fields, name => [name, column(resolve(name))] as const);
+    return (i: number): Row => Object.fromEntries(selected.map(([name, read]) => [name, read(i)]));
+  }
 
   // Retenha só a última ordenação. Páginas consecutivas reaproveitam os índices
   // somente se todos os membros e sua ordem de entrada continuarem idênticos.
@@ -369,6 +407,7 @@ export function createMarket(data: MarketData, resolveField?: (field: string) =>
     let matched = indices;
     const subset = requested ?? watchlist;
     if (subset) {
+      if (!bySymbol) throw Error('O universo já foi selecionado para esta consulta.');
       const allowed = requested && watchlist ? new Set(watchlist) : undefined;
       const seen = new Set<number>();
       for (const symbol of subset) {
@@ -384,8 +423,5 @@ export function createMarket(data: MarketData, resolveField?: (field: string) =>
     return { total, rows, offset };
   }
 
-  const query = (options: Query) => page(options, maxRows).rows;
-  const scan = (options: Query) => page(options, 100);
-  const queryList = (options: Query, members: readonly string[]) => page(options, maxRows, members).rows;
-  return { get, universe, query, scan, queryList };
+  return { select, page };
 }

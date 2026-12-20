@@ -329,7 +329,7 @@ function loadStored(key: SeriesKey, before: number, bars: number) {
 /** Tells this component when any chart loads part of the given series, and keeps them out of the eviction. */
 const recentNeed: HistoryNeed = { end: null, bars: 1 };
 
-function useSeriesListeners(keys: readonly SeriesKey[], need: HistoryNeed | undefined = recentNeed) {
+function useSeriesListeners(keys: readonly SeriesKey[], need: HistoryNeed | ((key: SeriesKey) => HistoryNeed | undefined) = recentNeed) {
   const [, render] = useState(0);
   const wantedWindow = useRef(need);
   wantedWindow.current = need;
@@ -340,7 +340,10 @@ function useSeriesListeners(keys: readonly SeriesKey[], need: HistoryNeed | unde
     const receive = () => { if (active) render(value => value + 1); };
     const subscriptions = (id.split(',') as SeriesKey[]).map(key => {
       const subscribers = listeners.get(key) ?? new Map();
-      listeners.set(key, subscribers.set(receive, () => wantedWindow.current));
+      listeners.set(key, subscribers.set(receive, () => {
+        const window = wantedWindow.current;
+        return typeof window === 'function' ? window(key) : window;
+      }));
       const cached = series.get(key);
       if (cached) remember(key, cached);
       return [key, subscribers] as const;
@@ -466,7 +469,10 @@ async function loadSnapshot(key: SeriesKey, bars: number, active: () => boolean,
 // coherent batch: resolving an older set of symbols cannot replace a newer one.
 export function useStoredRanges(ranges: readonly StoredRange[]) {
   const keys = useMemo(() => ranges.map(({ symbol, interval }) => keyOf(symbol, interval)), [ranges]);
-  useSeriesListeners(keys, { end: null, bars: Math.max(1, ...ranges.map(r => r.bars)) });
+  // Pin each requested window independently. One deep series in a broad screen
+  // must not pin that same depth for every other asset already in the cache.
+  const needs = useMemo(() => new Map(keys.map((key, i) => [key, { end: null, bars: ranges[i].bars }])), [keys, ranges]);
+  useSeriesListeners(keys, key => needs.get(key));
   const [attempt, setAttempt] = useState<{ ranges?: readonly StoredRange[]; force?: ReadonlySet<number> }>({});
   const retry = useCallback((force: ReadonlySet<number>) => {
     if (force.size) setAttempt({ ranges, force });

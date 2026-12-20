@@ -77,6 +77,18 @@ Uma faixa inválida e os antigos `from`/`to` recebem 400. A faixa sem limite inf
 
 Uma série sem nenhuma vela na janela recebe 404 `{"error":"No chart history","reason":"no-bars"}`, com `X-Eagle-History-TTL`; o gráfico mostra "No <timeframe> bars for <ativo>" e só pergunta de novo depois do TTL. Uma falha recebe 502 `{"error":"Chart history unavailable","reason":"<código>"}`, com `alpaca-http-<status>`, `timeout`, `page-limit`, `invalid-response`, `adjustment` ou `unavailable`, nunca o texto do erro.
 
+### Cotações em lote no Builder
+
+`GET /api/chart-history?symbols=AAPL,MSFT&interval=1D&fields=price,sma50,rsi14` aceita de 1 a 100 símbolos do catálogo e até 32 campos diários canônicos. A resposta contém `rows`. Cada linha tem `symbol`, `asOf` (data da sessão encerrada no mercado do ativo) e `values` (somente os campos pedidos). A validade em milissegundos vem em `X-Eagle-History-TTL`. Uma série sem fechamento da sessão fica fora do resultado. Um indicador sem barras suficientes retorna `null`.
+
+O serviço reaproveita o histórico do gráfico e o SQLite. Para dados ausentes, agrupa os símbolos por mercado e consulta o mesmo provedor pela fila de baixa prioridade, com o limite compartilhado de páginas. Uma solicitação do Builder pode gerar várias páginas no provedor. Os cálculos ficam em memória por ativo, campo e sessão. O navegador compartilha as linhas pedidas e mantém até três lotes simultâneos entre painéis.
+
+`GET /api/metric-inputs?universe=1` lê somente classificações disponíveis nos arquivos locais do serviço de métricas. A leitura não dispara coletas. Listas do usuário, ordenação e filtros ficam no cliente. Um índice sem composição conhecida retorna cobertura indisponível. A cobertura representa o cadastro elegível do Eagle.
+
+No SDK, `eagle.quotes` e `eagle.scan` com um universo nomeado permitem até 5.000 ativos e 120.000 valores de mercado por painel, com páginas de até 500 linhas. `eagle.history` tem orçamento separado de 120.000 barras, até 128 combinações de ativo e intervalo e até 5.000 barras por combinação. Estes limites continuam sujeitos ao tamanho máximo da resposta do SDK. A consulta em lote usa sessões encerradas. A sessão em andamento continua em `/api/chart-live`.
+
+Em instalações com serviços separados, atualize o histórico e as métricas antes do cliente web. As rotas de um único ativo continuam compatíveis. O serviço de histórico precisa incluir os módulos compartilhados em `src/eagle`, `src/metrics`, `src/builder`, `src/chart`, `src/stage` e `src/dashboard` no pacote de execução e nas regras de detecção de mudanças.
+
 ### Avisos dos gráficos
 
 O gráfico grava dois tipos de aviso, sem consultar a Alpaca para isso:
@@ -137,7 +149,7 @@ Com `EAGLE_HISTORY_DB`, o serviço grava as velas num SQLite (`historyStore.mjs`
 
 ## Railway
 
-O Railway não aceita mais `railway.json` (config-as-code). As configurações abaixo ficam na própria instância do serviço `history-pilot`, no ambiente `production`, que ainda roda a versão com lotes de AAPL e MSFT. Para publicar esta versão, os arquivos observados também precisam incluir `src/chart/historyUniverse.ts`:
+O Railway não aceita mais `railway.json` (config-as-code). As configurações abaixo ficam na própria instância do serviço `history-pilot`, no ambiente `production`, que ainda roda a versão com lotes de AAPL e MSFT. Para a versão com cotações em lote, inclua os módulos compartilhados do SDK entre os arquivos observados.
 
 - **Fonte:** `Eagle-Terminal/eagle`, branch `pilot/history-service`, com o builder Railpack.
 - **Build:** `node --test server/historyPilot.test.mjs`.
@@ -145,7 +157,7 @@ O Railway não aceita mais `railway.json` (config-as-code). As configurações a
 - **Healthcheck:** `/health`, com 30 s de tempo limite.
 - **Reinício:** `ON_FAILURE`, até 3 vezes.
 - **Réplicas:** 1.
-- **Arquivos observados:** `server/**`, `src/dashboard/marketSessions.ts`, `package.json` e `package-lock.json`.
+- Os arquivos observados para esta versão incluem `server/**`, `src/eagle/**`, `src/metrics/**`, `src/builder/**`, `src/chart/**`, `src/stage/**`, `src/dashboard/**`, `package.json` e `package-lock.json`.
 - **Variáveis:** `ALPACA_API_KEY_ID=${{dashboard.ALPACA_API_KEY_ID}}` e `ALPACA_API_SECRET=${{dashboard.ALPACA_API_SECRET}}` (referências), `EAGLE_HISTORY_TOKEN` (só no servidor), `HOST=::` e `EAGLE_HISTORY_AVAILABLE_AFTER_MINUTES=30`.
 
 ## Executar localmente
