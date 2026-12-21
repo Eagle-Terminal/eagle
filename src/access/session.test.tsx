@@ -118,6 +118,18 @@ test('uninvited user needs server acceptance followed by approval, with no ident
   assert.deepEqual(calls, ['GET', 'POST', 'GET']);
 });
 
+test('invite acceptance reports session expiry and rechecks a concurrent acceptance before granting access', async t => {
+  const queue = [
+    response('uninvited'), new Response(null, { status: 401 }),
+    response('uninvited'), new Response(null, { status: 409 }), response('pending'),
+  ];
+  t.mock.method(globalThis, 'fetch', async () => queue.shift());
+  const read = () => checkAccess(alice, new AbortController().signal);
+  assert.equal((await read()).status, 'expired');
+  assert.equal((await read()).status, 'pending');
+  assert.equal(queue.length, 0);
+});
+
 test('revoked sessions, missing invitations and malformed account data fail closed', async t => {
   const queue = [
     new Response(null, { status: 401 }),
@@ -396,11 +408,11 @@ test('an unconfirmed local logout allows only an explicit sign-out retry', async
   assert.equal(reload.mock.callCount(), 1);
 });
 
-test('a late sign-out click cannot remove the replacement account from another tab', async t => {
+for (const status of ['pending', 'active']) test('late sign-out cannot remove a replacement session after ' + status, async t => {
   const { auth, emit, setShared } = stubAuth();
   const reload = t.mock.fn();
   const signOut = t.mock.method(auth, 'signOut');
-  t.mock.method(globalThis, 'fetch', async () => response('active'));
+  t.mock.method(globalThis, 'fetch', async () => response(status));
   const watcher = watchAccess(auth, project, () => {}, reload);
   t.after(() => watcher.close());
   emit(alice);

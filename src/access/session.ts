@@ -38,6 +38,7 @@ export async function checkAccess(session: Session, signal: AbortSignal, confirm
     ...options, method: 'POST', headers: { ...options.headers, 'Content-Type': 'application/json' },
     body: JSON.stringify({ action: 'acceptInvite', commandId: crypto.randomUUID() }),
   });
+  if (response.status === 401) return { ...account, status: 'expired' };
   if (response.status === 403) return account;
   if (!response.ok && response.status !== 409) throw new Error('Invite unavailable');
   return read();
@@ -56,7 +57,8 @@ function sameSession(current: Session | null, verified: Session) {
 export function watchAccess(auth: Auth, project: string, notify: (state: AccessState, actor?: Actor) => void,
   reload = () => window.location.reload(), prepare?: () => Promise<void>) {
   const sessionKey = authStorageKey(project);
-  let opened: string | undefined;
+  let checkedId: string | undefined;
+  let opened = false;
   let checking: AbortController | undefined;
   let actor: Actor | undefined;
   let allowed = false;
@@ -108,8 +110,11 @@ export function watchAccess(auth: Auth, project: string, notify: (state: AccessS
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
       let session = await currentSession();
       while (run === revision) {
-        if (opened && opened !== session?.user.id) return changeDocument();
-        if (!session) return lock('login');
+        if (opened && checkedId !== session?.user.id) return changeDocument();
+        if (!session) {
+          checkedId = undefined;
+          return lock('login');
+        }
         signal.throwIfAborted();
         const verified = session;
         const account = await checkAccess(verified, signal, async () => sameSession(await currentSession(), verified));
@@ -126,6 +131,8 @@ export function watchAccess(auth: Auth, project: string, notify: (state: AccessS
           session = current;
           continue;
         }
+        // A pending account can sign out even though App has never opened.
+        checkedId = account.id;
         if (account.status !== 'active') return lock(account.status);
         return activate(account);
       }
@@ -149,7 +156,7 @@ export function watchAccess(auth: Auth, project: string, notify: (state: AccessS
       return;
     }
     setAccountStorageScope(project, account.id);
-    opened = account.id;
+    opened = true;
     actor = account;
     allowed = true;
     setAccessTokenProvider(async () => {
@@ -175,10 +182,10 @@ export function watchAccess(auth: Auth, project: string, notify: (state: AccessS
     try {
       // Another tab may already have signed in as someone else. A temporary
       // read failure must still allow the SDK to clear this device offline.
-      if (opened) {
+      if (checkedId) {
         const current = await currentSession().catch(() => undefined);
         if (disposed) return;
-        if (current && current.user.id !== opened) return changeDocument();
+        if (current && current.user.id !== checkedId) return changeDocument();
       }
       const { error } = await auth.signOut({ scope: 'local' });
       if (disposed) return;

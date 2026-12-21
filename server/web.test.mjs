@@ -115,6 +115,35 @@ test('the web server routes production fundamentals to the metrics service and c
   ]);
 });
 
+test('a malformed market environment cannot disable authentication or redirect metrics to history', async t => {
+  const calls = [];
+  const upstream = await listen(t, createServer((req, res) => {
+    calls.push(req.url);
+    res.end('{"bars":[]}');
+  }));
+  const previous = process.env;
+  t.after(() => { process.env = previous; });
+  const warnings = [];
+  t.mock.method(console, 'warn', message => warnings.push(message));
+  t.mock.method(console, 'error', () => {});
+  process.env = { EAGLE_HISTORY_REMOTE_URL: 'https://private-value@invalid.test', EAGLE_HISTORY_TOKEN: TOKEN };
+  const { createApiHandler } = await import('../api/[route].js?invalid-history');
+  const gate = {
+    handle(_req, res) { res.writeHead(401).end(); },
+    allowData: () => true,
+  };
+  const api = await listen(t, createServer(createApiHandler(gate)));
+  assert.equal((await fetch(api + '/api/access?route=access')).status, 401);
+  assert.equal((await fetch(api + '/api/chart-history?symbol=AAPL&interval=1D')).status, 503);
+  process.env = { EAGLE_METRICS_REMOTE_URL: upstream };
+  const web = await listen(t, createWebServer({ base: upstream, token: TOKEN, access: localAccess() }));
+  assert.equal((await fetch(web + '/api/metric-inputs?universe=1')).status, 503);
+  assert.equal((await fetch(web + '/api/chart-history?symbol=AAPL&interval=1D')).status, 200);
+  assert.deepEqual(calls, ['/api/chart-history?symbol=AAPL&interval=1D']);
+  assert.equal(warnings.length, 2);
+  assert.doesNotMatch(warnings.join(' '), /private-value|tttttt/);
+});
+
 test('the Vercel function serves the same history, live and notice routes', async t => {
   const requests = [];
   const upstream = await listen(t, createServer(async (req, res) => {

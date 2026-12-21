@@ -1,0 +1,140 @@
+-- Run as the migration owner after all three Eagle migrations, on an empty
+-- or populated project. One read-only statement. No calls to Eagle routines.
+-- Only fixed check names and aggregate results leave the database.
+-- fail = investigate before proceeding. pending = first owner still needed.
+-- review = inspect unclaimed Auth identities privately (e.g. cancelled invites).
+-- This does not test credentials, SMTP, redirects, link expiry or live sessions.
+with
+data_roles(role_name) as (
+  values ('anon'::name), ('authenticated'), ('service_role')
+),
+app_roles as (
+  select oid, rolname, rolcanlogin, rolinherit, rolsuper, rolbypassrls,
+    rolcreaterole, rolcreatedb, rolreplication, rolconnlimit, rolvaliduntil
+  from pg_roles where rolname in ('eagle_api','eagle_engine')
+),
+-- pg_policy commands in sorted order: a = insert, r = select, w = update.
+expected_tables(rel, commands) as (
+  values ('iam.accounts','arw'), ('iam.invites','arw'), ('iam.files','r'),
+    ('iam.profiles','arw'), ('ops.audit_events','a'), ('ops.sync_heads','arw'),
+    ('ops.changes','ar'), ('ops.receipts','ar')
+),
+tables as (
+  select c.oid, c.relrowsecurity, c.relowner, e.commands,
+    (select string_agg(p.polcmd::text,'' order by p.polcmd)
+      from pg_policy p where p.polrelid=c.oid) as policies
+  from pg_class c left join expected_tables e on c.oid=to_regclass(e.rel)
+  where c.relnamespace in ('iam'::regnamespace,'ops'::regnamespace) and c.relkind in ('r','p')
+),
+expected_functions(signature, kind) as (
+  values ('iam.access_state()','api'), ('iam.can_access()','api'), ('iam.command(jsonb)','api'),
+    ('iam.identity()','bridge'), ('iam.identity_at(timestamptz)','bridge'),
+    ('iam.actor()','internal'), ('iam.managing()','internal'), ('ops.in_scope(uuid)','internal'),
+    ('ops.record_change(uuid,text,uuid,bigint)','internal'),
+    ('iam.registration_guard()','auth_trigger'), ('iam.require_auth_invitation()','auth_trigger'),
+    ('iam.reset_session_cutoff()','private'), ('iam.bootstrap_invite(text)','private'),
+    ('iam.bootstrap_owner(uuid)','private'), ('ops.prune_sync(uuid)','private')
+),
+functions as (
+  select p.oid, p.proowner, p.prosecdef, p.proconfig, p.provolatile, e.kind, e.signature
+  from pg_proc p left join expected_functions e on p.oid=to_regprocedure(e.signature)
+  where p.pronamespace in ('iam'::regnamespace,'ops'::regnamespace)
+),
+triggers as (
+  select tgname, tgrelid, tgfoid, tgtype, tgdeferrable, tginitdeferred, tgattr
+  from pg_trigger where not tgisinternal and tgenabled in ('O','A') and tgqual is null
+),
+checks(check_name, ok) as (
+  values
+  ('roles.restricted', (select count(*)=2 and bool_and(
+    rolcanlogin=(rolname='eagle_api') and not (rolinherit or rolsuper or rolbypassrls
+      or rolcreaterole or rolcreatedb or rolreplication)
+    and not exists (select from pg_auth_members m where m.member=r.oid)
+    and (not rolcanlogin or (rolconnlimit<>0 and (rolvaliduntil is null or rolvaliduntil>statement_timestamp())
+      and has_database_privilege(r.oid,current_database(),'connect')))) from app_roles r)),
+  ('schemas.restricted',
+    has_schema_privilege('eagle_api','iam','usage') and not has_schema_privilege('eagle_api','iam','create')
+    and not has_schema_privilege('eagle_api','ops','usage,create')
+    and has_schema_privilege('eagle_engine','iam','usage') and has_schema_privilege('eagle_engine','ops','usage')
+    and not has_schema_privilege('eagle_engine','iam','create') and not has_schema_privilege('eagle_engine','ops','create')),
+  ('data_api.isolated', not exists (select from data_roles where
+    has_schema_privilege(role_name,'iam','usage,create') or has_schema_privilege(role_name,'ops','usage,create')
+    or pg_has_role(role_name,'eagle_api','member') or pg_has_role(role_name,'eagle_engine','member')
+    or exists (select from functions f where has_function_privilege(role_name,f.oid,'execute')))),
+  ('tables.no_direct_access', not exists (
+    select from tables t cross join (select role_name from data_roles union all select 'eagle_api') r
+    where has_any_column_privilege(r.role_name,t.oid,'select,insert,update,references')
+      or has_table_privilege(r.role_name,t.oid,'delete,truncate,trigger'))),
+  ('auth.no_direct_access', not exists (
+    select from app_roles r cross join (values ('auth.users'),('auth.sessions')) a(rel)
+    where has_any_column_privilege(r.oid,a.rel,'select,insert,update,references')
+      or has_table_privilege(r.oid,a.rel,'delete,truncate,trigger'))),
+  ('tables.rls', (select count(*)=(select count(*) from expected_tables)
+    and bool_and(commands is not null and relrowsecurity and relowner<>'eagle_engine'::regrole
+      and policies is not distinct from commands) from tables)
+    and not exists (select from pg_policy p join tables t on p.polrelid=t.oid
+      where p.polroles<>array['eagle_engine'::regrole::oid] or not p.polpermissive
+        or (p.polcmd in ('r','w') and p.polqual is null)
+        or (p.polcmd in ('a','w') and p.polwithcheck is null))),
+  ('tables.engine_grants', (select bool_and(
+    case when strpos(commands,cmd)>0 then has_table_privilege('eagle_engine',oid,priv)
+      else not has_any_column_privilege('eagle_engine',oid,priv) end
+    and not has_table_privilege('eagle_engine',oid,'delete,truncate,trigger'))
+    from tables cross join (values ('r','select'),('a','insert'),('w','update'),('x','references')) g(cmd,priv))),
+  ('functions.definers', (select count(*)=(select count(*) from expected_functions)
+    and bool_and(kind is not null and coalesce(proconfig @> array['search_path=""'],false)
+      and prosecdef=(kind in ('api','bridge','auth_trigger'))
+      and proowner=case when kind='api' then 'eagle_engine'::regrole::oid
+        else (select relowner from tables where oid='iam.accounts'::regclass) end) from functions)),
+  ('functions.execute', (select bool_and(
+    has_function_privilege('eagle_api',oid,'execute')=(kind='api')
+    and has_function_privilege('eagle_engine',oid,'execute')=(kind in ('api','bridge','internal'))) from functions)),
+  ('migration.revalidation',
+    exists (select from functions where signature='iam.command(jsonb)' and provolatile='v')
+    and exists (select from functions where signature='iam.identity_at(timestamptz)')
+    and to_regprocedure('auth.uid()') is not null
+    and (select count(*)=4 from pg_attribute where attrelid='auth.sessions'::regclass
+      and attname in ('id','user_id','created_at','not_after'))
+    and exists (select from pg_attribute where attrelid='iam.accounts'::regclass and attname='session_valid_after')
+    and (select count(*)=3 from pg_attribute where attrelid='ops.audit_events'::regclass
+      and attname in ('invite_id','role_before','role_after'))
+    and exists (select from pg_attrdef d join pg_attribute a on a.attrelid=d.adrelid and a.attnum=d.adnum
+      where adrelid='iam.invites'::regclass and attname='created_at' and pg_get_expr(adbin,adrelid)='clock_timestamp()')),
+  -- tgtype bit mask: row 1, before 2, insert 4, update 16.
+  ('triggers.reservation', exists (select from triggers where tgrelid='auth.users'::regclass
+    and tgname='eagle_invite_required' and tgfoid=to_regprocedure('iam.registration_guard()') and tgtype=7)),
+  ('triggers.deferred_invite', exists (select from triggers where tgrelid='auth.users'::regclass
+    and tgname='eagle_auth_invite_only' and tgfoid=to_regprocedure('iam.require_auth_invitation()')
+    and tgtype=5 and tgdeferrable and tginitdeferred)),
+  ('triggers.reinstatement', exists (select from triggers where tgrelid='iam.accounts'::regclass
+    and tgname='require_new_session' and tgfoid=to_regprocedure('iam.reset_session_cutoff()') and tgtype=19
+    and (select attnum from pg_attribute where attrelid=tgrelid and attname='status')=any(tgattr))),
+  ('accounts.linked', not exists (select from iam.accounts a where
+    not exists (select from iam.profiles p where p.owner_id=a.id)
+    or not exists (select from ops.sync_heads h where h.owner_id=a.id)
+    or not exists (select from iam.invites i join auth.users u on u.id=i.accepted_by
+      where i.accepted_by=a.id and i.state='accepted' and u.email_confirmed_at is not null
+        and u.invited_at>=i.created_at and u.invited_at<i.expires_at)))
+)
+select check_name, case when ok then 'ok' else 'fail' end as result from checks
+union all
+select 'bootstrap.owner', case
+  when exists (select from iam.accounts a join auth.users u on u.id=a.id
+    where a.role='owner' and a.status='active' and a.expires_at is null and u.deleted_at is null
+      and not u.is_anonymous and u.email is not null and u.email_confirmed_at is not null
+      and u.invited_at is not null and (u.banned_until is null or u.banned_until<=statement_timestamp())) then 'ok'
+  when not exists (select from iam.accounts) then 'pending'
+  when not exists (select from iam.accounts where role='owner')
+    and exists (select from iam.accounts a join iam.invites i on i.accepted_by=a.id join auth.users u on u.id=a.id
+      where a.status='pending' and i.state='accepted' and i.invited_by is null
+        and i.email_norm=lower(btrim(u.email)) and u.email_confirmed_at is not null and u.deleted_at is null
+        and not u.is_anonymous and (u.banned_until is null or u.banned_until<=statement_timestamp())) then 'pending'
+  else 'fail' end
+union all
+select 'auth.unclaimed', case when exists (
+  select from auth.users u where u.deleted_at is null
+    and not exists (select from iam.accounts a where a.id=u.id)
+    and not exists (select from iam.invites i where i.state='pending' and i.email_norm=lower(btrim(u.email))
+      and u.invited_at>=i.created_at and u.invited_at<i.expires_at and i.expires_at>statement_timestamp())
+) then 'review' else 'ok' end
+order by check_name;

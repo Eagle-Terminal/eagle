@@ -1,5 +1,6 @@
 {
   "regions": ["gru1"],
+  "buildCommand": "node scripts/verify-release-environment.mjs vercel && npm run build",
   "functions": {
     "api/*.js": {
       "includeFiles": "{src/access/configuration.ts,src/eagle/quoteSpec.ts,src/chart/historyUniverse.ts,src/chart/historyCatalog.ts,src/chart/intraday.ts,src/dashboard/marketSessions.ts,src/dashboard/calendarDates.ts,server/researchSnapshots.json}"

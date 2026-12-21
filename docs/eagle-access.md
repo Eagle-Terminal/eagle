@@ -26,9 +26,12 @@ O build exige configuração válida e gera o marcador `eagle-access.required`. 
 ### Homologação e publicação
 
 1. Prepare um Supabase de homologação vazio, aplique as migrações e configure Auth e o login restrito. Confira a referência no projeto antes de definir a permissão de homologação.
-2. Na Vercel, separe as variáveis de Preview por branch e as de Production. Configure o mesmo destino no build e nas funções. Se presentes, `VERCEL_ENV` e `VERCEL_TARGET_ENV` precisam concordar com o ambiente escolhido. Confira também os [serviços de mercado](../server/README.md#conectar-o-site-ao-histórico) em cada ambiente. As funções estão configuradas para `gru1`.
-3. Na prévia isolada, confirme HTTP 401 sem sessão, HTTP 403 para dados com conta pendente e sucesso para uma conta aprovada. Valide o convite por e-mail, a saída e a recuperação de senha.
-4. Após aprovação, gere outro build com a configuração exclusiva de produção. Confira a recusa anônima e o acesso autorizado antes de mudar o tráfego. Não reutilize o bundle de homologação.
+2. Na Vercel, separe as variáveis de Preview por branch e as de Production. Configure o mesmo destino no build e nas funções. Habilite as variáveis de sistema. O comando de build em [vercel.json](../vercel.json) exige `VERCEL_ENV=preview` para homologação e `VERCEL_ENV=production` para produção. Se presente, `VERCEL_TARGET_ENV` também precisa concordar. As funções estão configuradas para `gru1`.
+3. Configure os [serviços de mercado](../server/README.md#conectar-o-site-ao-histórico) em cada ambiente. Use origens HTTPS distintas em `EAGLE_HISTORY_REMOTE_URL` e `EAGLE_METRICS_REMOTE_URL` e credenciais Bearer exclusivas, com pelo menos 32 caracteres, em `EAGLE_HISTORY_TOKEN` e `EAGLE_METRICS_REMOTE_TOKEN`. Mantenha os quatro valores fora do cliente.
+4. Com as variáveis no processo, execute `node scripts/verify-release-environment.mjs staging` ou `node scripts/verify-release-environment.mjs production`. A verificação é local, sem ler arquivos de ambiente nem testar as credenciais na rede. Na Vercel, o argumento `vercel` escolhe o destino pela plataforma antes de iniciar o build.
+5. Execute [readiness.sql](../supabase/tests/readiness.sql) como proprietário das migrações no projeto escolhido. A consulta é somente leitura. Investigue qualquer `fail` ou `review`. O estado `pending` em `bootstrap.owner` é esperado antes de provisionar o primeiro proprietário. Repita após a ativação e exija todos os itens em `ok` antes de liberar o acesso.
+6. Na prévia isolada, confirme HTTP 401 sem sessão, HTTP 403 para dados com conta pendente e sucesso para uma conta aprovada. Valide o convite por e-mail, a saída e a recuperação de senha com as URLs de retorno do ambiente. Teste os serviços de mercado com a sessão autorizada.
+7. Após aprovação, gere outro build com a configuração exclusiva de produção. Confira a recusa anônima e o acesso autorizado antes de mudar o tráfego. Não reutilize o bundle de homologação.
 
 ## Primeiro proprietário
 

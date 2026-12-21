@@ -181,10 +181,22 @@ export function createHistoryRoutes({
   metricsBase = process.env.EAGLE_METRICS_REMOTE_URL,
   metricsToken = process.env.EAGLE_METRICS_REMOTE_TOKEN,
 } = {}) {
-  const make = options => base || token ? createHistoryProxy({ base, token, log, ...options }) : unavailableHistory;
-  const separateMetrics = Boolean(metricsBase && metricsToken);
-  if (Boolean(metricsBase) !== Boolean(metricsToken)) log?.('Metrics service URL and token must be configured together');
-  const makeMetrics = options => separateMetrics ? createHistoryProxy({ base: metricsBase, token: metricsToken, log, ...options }) : make(options);
+  // Keep the access API and the other service available during a partial
+  // rollout. Never redirect a misconfigured service to another credential.
+  function service(name, address, credential) {
+    if (!address && !credential) return () => unavailableHistory;
+    try {
+      historyServiceUrl(address);
+      if (typeof credential !== 'string' || credential.length < 32) throw new Error();
+    } catch {
+      log?.('Invalid Eagle ' + name + ' service configuration');
+      return () => unavailableHistory;
+    }
+    return options => createHistoryProxy({ base: address, token: credential, log, ...options });
+  }
+  const make = service('history', base, token);
+  const separateMetrics = Boolean(metricsBase || metricsToken);
+  const makeMetrics = separateMetrics ? service('metrics', metricsBase, metricsToken) : make;
   return new Map([
     ['/api/cot', createCotRoute()],
     ['/api/research', createResearchRoute()],
