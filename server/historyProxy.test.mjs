@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { historyResponse } from './historyRoute.mjs';
 import { createHistoryProxy, HISTORY_HEADERS, historyServiceUrl } from './historyProxy.mjs';
 
 const TOKEN = 't'.repeat(64);
@@ -42,11 +43,31 @@ describe('history proxy', () => {
     assert.equal(service.calls[0].url, 'https://history.example/api/chart-history?symbol=NVDA&interval=1h');
     assert.equal(service.calls[0].init.headers.Authorization, 'Bearer ' + TOKEN);
     assert.equal(service.calls[0].init.redirect, 'error');
-    for (const name of HISTORY_HEADERS) assert.ok(reply.headers[name], name);
+    for (const name of HISTORY_HEADERS) {
+      if (name === 'X-Eagle-History-Retry') assert.equal(reply.headers[name], undefined);
+      else assert.ok(reply.headers[name], name);
+    }
     assert.equal(reply.headers['X-Eagle-History-TTL'], '12345');
     assert.equal(reply.headers['Cache-Control'], 'no-store');
     assert.equal(reply.headers['Set-Cookie'], undefined);
     assert.equal(reply.headers['X-Internal'], undefined);
+  });
+
+  it('keeps the session TTL of valid quotes separate from the retry for missing symbols', async () => {
+    const rows = [{ symbol: 'AAPL', asOf: '2026-12-18', values: { price: 100 } }];
+    const pilot = { quotes: async () => ({ rows, ttl: 3_600_000, retry: 900_000 }) };
+    const proxy = createHistoryProxy({
+      base: 'https://history.example', token: TOKEN,
+      async fetch(url) {
+        const { body, status, headers } = await historyResponse(pilot, url.searchParams);
+        return new Response(body, { status, headers });
+      },
+    });
+    const reply = await call(proxy, { url: '/?symbols=AAPL,MSFT&interval=1D&fields=price' });
+    assert.equal(reply.status, 200);
+    assert.deepEqual(JSON.parse(reply.body), { rows });
+    assert.equal(reply.headers['X-Eagle-History-TTL'], '3600000');
+    assert.equal(reply.headers['X-Eagle-History-Retry'], '900000');
   });
 
   it('forwards the range parameters and leaves their validation to the service', async () => {

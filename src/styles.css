@@ -106,7 +106,17 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .brand:focus-visible { outline-offset: -2px; }
 .topnav { display: flex; flex: 1; align-items: center; align-self: stretch; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .topnav::-webkit-scrollbar { display: none; }
-.topnav-item, .add-apps { font: 600 15px/19px 'Roboto Condensed', 'Arial Narrow', sans-serif; letter-spacing: .045em; text-transform: uppercase; white-space: nowrap; }
+.topnav-item, .add-apps, .studio-page-link { font: 600 15px/19px 'Roboto Condensed', 'Arial Narrow', sans-serif; letter-spacing: .045em; text-transform: uppercase; white-space: nowrap; }
+.studio-page-link {
+  display: inline-flex; align-items: center; flex: none; gap: 7px; padding: 0 6px; height: 28px;
+  background: transparent; color: var(--text); border: none;
+}
+.studio-page-link::after { content: ''; margin-left: 9px; height: 19px; width: 1px; background: var(--separator, #555); }
+.studio-page-link svg, .studio-page-link:hover { color: var(--gold); }
+@media (max-width: 720px) {
+  .studio-page-link { padding-inline: 3px; }
+  .studio-page-link span, .studio-page-link::after { display: none; }
+}
 .topnav-item { flex: none; height: 41px; max-width: 240px; margin: 0 6px; padding: 2px 0 0; border: 0; background: transparent; color: var(--text, #eaeaeaeb); overflow: hidden; text-overflow: ellipsis; }
 .topnav-item[aria-current='page'], .topnav-item:hover { color: var(--gold); }
 .topnav-item:focus-visible { outline-offset: -4px; }
@@ -1485,7 +1495,6 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .watch-chart-card { min-height: var(--chart-card-height); padding: 6px; border: 1px solid var(--line); background: var(--surface-base, #000); }
 .watch-chart-card button { padding: 0; border: 0; background: none; color: var(--gold); }
 .watch-chart-card p { color: var(--muted); }
-.builder-source { padding: 6px; background: var(--surface-base, #000); color: var(--text); border: 1px solid var(--line); font: 12px monospace; }
 .multi-select-share textarea { width: 100%; min-height: 65px; background: var(--surface-raised, #111); color: var(--text); border: 1px solid var(--line); font: inherit; }
 .market-note-row[data-divider-before] { border-top: 1px solid var(--gold); }
 .market-note-row[data-divider-after] { border-bottom-color: var(--gold); }

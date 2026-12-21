@@ -1,0 +1,53 @@
+.eb-code-workspace:not([hidden]) {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  flex-direction: column;
+}
+
+/* Mode choices share the native panel header without changing its dimensions. */
+.eb-modes {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  font: 600 11.5px/1.2 var(--eb-condensed);
+  letter-spacing: .045em;
+}
+.eb-modes button {
+  height: 20px;
+  padding: 2px 0 0;
+  background: none;
+  border: none;
+  color: var(--eb-secondary);
+  text-transform: uppercase;
+  letter-spacing: inherit;
+}
+.eb-modes button + button {
+  padding-left: 8px;
+  border-left: 1px solid var(--eb-edge);
+  height: 14px;
+}
+.eb-modes button[aria-pressed=true] { color: var(--text); }
+.eb-modes button:hover, .eb-builder .eb-head > .eb-publish { color: var(--gold); }
+@container editor (width < 365px) {
+  .eb-builder .eb-left .eb-head > .eb-publish { padding-inline: 2px; }
+  .eb-publish svg { display: none; }
+  .eb-modes { gap: 6px; }
+  .eb-modes button + button { padding-left: 6px; }
+}
+@container editor (width < 336px) {
+  .eb-modes span, .eb-copy span { display: none; }
+}
+@container editor (width < 275px) {
+  .eb-publish span { display: none; }
+  .eb-publish svg { display: block; }
+  .eb-modes { gap: 4px; }
+  .eb-modes button + button { padding-left: 4px; }
+  .eb-builder .eb-left .eb-head > button { padding-inline: 3px; }
+}
+@container editor (width < 215px) {
+  .eb-builder .eb-left .eb-head { gap: 2px; padding-inline: 2px; }
+  .eb-builder .eb-left .eb-head > button { padding-inline: 1px; }
+}

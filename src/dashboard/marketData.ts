@@ -40,8 +40,9 @@ import type { NoteBook, NoteToolId } from './marketNotes.ts';
 import { assetClasses, validAssetPreferences, validMetricsCompanyProfile, validMetricsPreferences, validMetricsProfiles } from './metricsProfilePreferences.ts';
 import type { AssetClass, MetricsCompanyProfile, MetricsPreferences, MetricsProfile } from './metricsProfilePreferences.ts';
 import { normalizeSearch } from './SearchField.tsx';
-import { compileWatchFormula } from './watchFormula.ts';
-import { metricIdFromFormula } from '../metrics/formulaKey.ts';
+import { compileWatchFormula, MAX_WATCH_DEPTH, MAX_WATCH_FORMULA_LENGTH } from './watchFormula.ts';
+import { watchPriceField } from './watchPriceFields.ts';
+import { metricIdFromFormula, watchMetricId } from '../metrics/formulaKey.ts';
 import { panelFields, panelFieldValue } from '../metrics/metricSections.ts';
 import type { MetricValues } from '../metrics/inputs.ts';
 import { compileScanRule, scanValues, validScanRule } from './watchScreenRules.ts';
@@ -175,8 +176,10 @@ export type MarketData = MarketHistory & MetricsPreferences & {
   flags?: Record<string, WatchFlag>;
   pinnedWatchSymbols?: string[];
   customWatchMetrics?: Record<string, string>;
+  /** Builder ownership is optional for existing dashboards and non-Builder formulas. */
+  customWatchMetricOwners?: Record<string, string>;
   watchMetrics?: Record<string, Record<string, number>>;
-  // Runtime results attached by WatchlistPanel. Persisted workspace values continue to use watchMetrics.
+  // Runtime results attached by useWatchlistMarket. Persisted workspace values continue to use watchMetrics.
   resolvedMetrics?: Record<string, MetricValues>;
   hasWatchlistPages?: true;
   hasUniverseDefaults?: true;
@@ -356,7 +359,7 @@ export function restoreWatchColumns(data: MarketData): MarketData {
 
 export function validMarketData(value: unknown): value is MarketData {
   if (!value || typeof value !== 'object') return false;
-  const { folders, lists, columnTemplates, themeWatchlists, earningsEvents, economicEvents, companies, industryRankHistory, topMoverDays, analystRatingDays, marketBrief, cotMarkets, customIndexes, news, dexFlow, whaleFlow, depthBooks, largeTransfers, naaimReports, customWatchMetrics, watchMetrics, notes, noteBook, favoriteNoteTools, metricsProfiles, activeMetricsProfile, metricsCompanyProfile, listId, symbol, linkSymbols, screener, flags, pinnedWatchSymbols, hasWatchlistPages, hasUniverseDefaults, hasEmptyMarketDefaults, treeCollapsed, treeOnRight, treeResizable, treeWidth, searchAllAssets, watchDate } = value as MarketData;
+  const { folders, lists, columnTemplates, themeWatchlists, earningsEvents, economicEvents, companies, industryRankHistory, topMoverDays, analystRatingDays, marketBrief, cotMarkets, customIndexes, news, dexFlow, whaleFlow, depthBooks, largeTransfers, naaimReports, customWatchMetrics, customWatchMetricOwners, watchMetrics, notes, noteBook, favoriteNoteTools, metricsProfiles, activeMetricsProfile, metricsCompanyProfile, listId, symbol, linkSymbols, screener, flags, pinnedWatchSymbols, hasWatchlistPages, hasUniverseDefaults, hasEmptyMarketDefaults, treeCollapsed, treeOnRight, treeResizable, treeWidth, searchAllAssets, watchDate } = value as MarketData;
   const validItem = (item: WatchFolder | WatchList) => item && typeof item.id === 'string' && item.id.length > 0 &&
     typeof item.name === 'string' && item.name.trim().length > 0 && item.name.length <= 80;
   if (!Array.isArray(folders) || !folders.every(folder =>
@@ -419,6 +422,10 @@ export function validMarketData(value: unknown): value is MarketData {
         !Array.isArray(values) && Object.entries(values).every(([name, value]) => /^[A-Z_][A-Z_0-9]{0,31}$/.test(name) && Number.isFinite(value)))) &&
     (customWatchMetrics === undefined || customWatchMetrics && typeof customWatchMetrics === 'object' && !Array.isArray(customWatchMetrics) &&
       Object.keys(customWatchMetrics).length <= 50 && Object.entries(customWatchMetrics).every(([name, formula]) => validWatchMetricName(name) && validFormula(formula))) &&
+    (customWatchMetricOwners === undefined || customWatchMetricOwners &&
+      typeof customWatchMetricOwners === 'object' && !Array.isArray(customWatchMetricOwners) &&
+      Object.entries(customWatchMetricOwners).every(([name, id]) => typeof id === 'string' && id.length > 0 &&
+        Object.hasOwn(customWatchMetrics ?? {}, name))) &&
     (pinnedWatchSymbols === undefined || validSymbols(pinnedWatchSymbols)) &&
     (hasWatchlistPages === undefined || hasWatchlistPages === true) &&
     (hasUniverseDefaults === undefined || hasUniverseDefaults === true) &&
@@ -614,7 +621,7 @@ export function validWatchMetricName(name: string) {
     !baseWatchMetrics.some(metric => metric === name);
 }
 function validFormula(formula: unknown) {
-  return typeof formula === 'string' && formula.length <= 240 && Boolean(compileWatchFormula(formula));
+  return typeof formula === 'string' && formula.length <= MAX_WATCH_FORMULA_LENGTH && Boolean(compileWatchFormula(formula));
 }
 function validWatchScreen(screen?: WatchScreen) {
   return screen === undefined || Boolean(screen &&
@@ -630,15 +637,17 @@ function watchFormulaLookup(data: MarketData, symbol: string) {
   const active = new Set<string>();
   function lookup(name: string): number | boolean | undefined {
     if (cache.has(name)) return cache.get(name);
-    if (active.has(name) || active.size >= 20) return undefined;
+    if (active.has(name)) return undefined;
     const builtIn = Object.hasOwn(live ?? {}, name) ? live?.[name] : undefined;
     if (typeof builtIn === 'number') return builtIn;
     const custom = Object.hasOwn(data.customWatchMetrics ?? {}, name) ? data.customWatchMetrics?.[name] : undefined;
     if (!custom) {
-      const metricId = metricIdFromFormula(name);
-      const resolved = metricId && data.resolvedMetrics?.[symbol]?.[metricId];
-      return typeof resolved === 'number' || typeof resolved === 'boolean' ? resolved : undefined;
+      const metricId = watchMetricId(name);
+      const resolved = metricId && panelFieldValue(metricId.replace('-', '_'), symbol,
+        data.resolvedMetrics?.[symbol], data.fundamentals?.[symbol]);
+      return typeof resolved === 'number' || typeof resolved === 'boolean' ? resolved : watchPriceField(data, symbol, name);
     }
+    if (active.size >= MAX_WATCH_DEPTH) return undefined;
     active.add(name);
     const value = compileWatchFormula(custom)?.(lookup);
     active.delete(name);
@@ -668,6 +677,7 @@ export function watchColumnValue(data: MarketData, column: WatchColumn, symbol: 
   if (typeof resolved === 'string') return resolved;
   if (typeof resolved === 'boolean') return resolved ? 'Yes' : 'No';
   const value = watchFormulaValue(data, symbol, column.formula);
+  if (typeof value === 'boolean' && !column.showBoolean) return value ? 'Yes' : 'No';
   return typeof value === 'number' ? value : undefined;
 }
 
@@ -693,14 +703,19 @@ export function canUseWatchSource(data: MarketData, target: WatchSource, source:
 }
 
 export function watchSymbolsFor(data: MarketData, target: WatchSource, withoutConditions = false): string[] {
+  return watchSelection(data, target, withoutConditions).symbols;
+}
+
+export function watchSelection(data: MarketData, target: WatchSource | Screener, withoutConditions = false) {
   const visited = new Set<string>();
   const conditions: Array<ReturnType<typeof compileWatchFormula>> = [];
   const rules: Array<ReturnType<typeof compileScanRule>> = [];
+  const direction = !withoutConditions && 'direction' in target ? target.direction : 'all';
   let source = target;
   for (;;) {
     const key = watchSourceKey(source);
     const item = watchSourceItem(data, source);
-    if (!item || visited.has(key)) return [];
+    if (!item || visited.has(key)) return { symbols: [] as string[], unresolved: 0, excluded: 0, invalid: true };
     visited.add(key);
     if (!withoutConditions) {
       if (item.screen?.condition) conditions.push(compileWatchFormula(item.screen.condition));
@@ -713,12 +728,30 @@ export function watchSymbolsFor(data: MarketData, target: WatchSource, withoutCo
     const own = 'symbols' in item ? item.symbols : data.lists.filter(list =>
       watchFolderPath(data.folders, list.folderId).some(folder => folder.id === item.id)).flatMap(list => list.symbols);
     const symbols = [...new Set(own)];
-    if (!conditions.length && !rules.length) return symbols;
-    return symbols.filter(symbol => {
+    if (!conditions.length && !rules.length && direction === 'all') return { symbols, unresolved: 0, excluded: 0 };
+    let unresolved = 0;
+    const matches = symbols.filter(symbol => {
+      let missing = false;
+      if (direction !== 'all') {
+        const daily = data.watchMetrics?.[symbol]?.PCT_D;
+        if (daily === undefined) missing = true;
+        else if (!(direction === 'up' ? daily > 0 : daily < 0)) return false;
+      }
       const lookup = watchFormulaLookup(data, symbol);
-      if (!conditions.every(condition => condition?.(lookup) === true)) return false;
+      for (const condition of conditions) {
+        const result = condition?.(lookup);
+        if (result === false) return false;
+        if (result !== true) missing = true;
+      }
       const values = scanValues(data, symbol, lookup);
-      return rules.every(rule => rule(values));
+      for (const rule of rules) {
+        const result = rule(values);
+        if (result === false) return false;
+        if (result === undefined) missing = true;
+      }
+      if (missing) unresolved++;
+      return !missing;
     });
+    return { symbols: matches, unresolved, excluded: symbols.length - matches.length - unresolved };
   }
 }

@@ -1,0 +1,113 @@
+.eb-dialog.eb-script-dialog {
+  width: min(374px, calc(var(--layout-width) - 24px));
+  border-radius: 4px;
+  background: var(--eb-panel);
+  border-color: color-mix(in srgb, var(--eb-edge) 80%, var(--text));
+}
+.eb-script-dialog.eb-dialog header {
+  height: 38px;
+  gap: 10px;
+  text-transform: none;
+  font: 600 15px var(--eb-condensed);
+  letter-spacing: normal;
+}
+.eb-script-dialog.eb-dialog form > label {
+  font: 13px var(--eb-condensed);
+}
+.eb-script-dialog.eb-dialog :is(input[type=text], select) {
+  width: 100%;
+  min-width: 0;
+  border-radius: 3px;
+  font: 12.5px Arial, 'Segoe UI', sans-serif;
+}
+.eb-script-dialog .eb-category {
+  display: flex;
+  align-items: center;
+  position: relative;
+}
+.eb-script-dialog .eb-category svg {
+  position: absolute;
+  pointer-events: none;
+}
+.eb-script-dialog .eb-category svg:first-child { left: 8px; color: var(--gold); }
+.eb-script-dialog .eb-category svg:last-child { right: 8px; }
+.eb-script-dialog.eb-dialog .eb-category select {
+  appearance: none;
+  padding-inline: 32px;
+  cursor: pointer;
+  text-transform: uppercase;
+}
+.eb-script-dialog .eb-personal {
+  display: inline-flex;
+  align-items: center;
+  margin-right: auto;
+  gap: 6px;
+  color: var(--eb-secondary);
+}
+.eb-dialog.eb-script-dialog footer button { font: 500 13px var(--eb-condensed); border-radius: 3px; }
+
+.eb-project-dialog.panel-settings {
+  width: min(346px, calc(var(--layout-width) - 24px));
+  max-height: calc(var(--layout-height) - 24px);
+  background: var(--eb-base);
+  overflow: auto;
+}
+.eb-project-dialog .grid-panel-header, .eb-project-dialog > footer, .eb-project-dialog > form > footer { height: 22px; }
+.eb-project-dialog .grid-panel-header { padding-inline: 8px 3px; }
+.eb-project-dialog .grid-panel-header button {
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+  background: none;
+  border-color: transparent;
+  color: var(--eb-secondary);
+}
+.eb-project-dialog .grid-panel-header button:hover { color: var(--gold); background: var(--gold-dim); }
+.eb-project-dialog form > :is(label, .eb-category-field) {
+  display: grid;
+  grid-template-columns: minmax(88px, 33%) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+}
+.eb-project-dialog form > label:first-of-type { padding-top: 12px; }
+.eb-project-dialog form > :is(label, .eb-category-field):not(:has(+ .eb-category-field)) { padding-bottom: 12px; }
+.eb-project-dialog :is(input[type=text], .eb-category) {
+  width: 100%; min-width: 0; height: 24px;
+  padding: 3px 6px;
+  border: 1px solid var(--eb-edge);
+  border-radius: 2px;
+  background: var(--eb-panel);
+  color: var(--text-strong, var(--text));
+  font: inherit;
+}
+.eb-project-dialog :is(input, .eb-category):focus-visible { outline: 1px solid var(--gold); outline-offset: -1px; }
+.eb-project-dialog button.eb-category { padding: 0 25px; line-height: normal; }
+.eb-project-dialog .eb-category:is(:hover, [aria-expanded=true]) { border-color: var(--gold); }
+.eb-project-dialog .eb-category span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.eb-project-dialog .eb-category svg { width: 13px; height: 13px; }
+.eb-category-field .action-menu button { position: relative; padding-inline-end: 24px; }
+.eb-category-field .action-menu button[aria-checked=true]::after { position: absolute; inset-inline-end: 7px; }
+.eb-project-dialog > p, .eb-project-dialog > form > p { margin: 0 10px 10px; color: var(--eb-secondary); line-height: 1.4; overflow-wrap: anywhere; }
+.eb-project-dialog [role=alert] { color: var(--danger); }
+.eb-project-dialog > footer, .eb-project-dialog > form > footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-left: 10px;
+  box-shadow: inset 0 1px var(--line);
+  background: var(--eb-header);
+}
+.eb-project-dialog footer button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  height: 100%; padding: 0 12px; border: 0; border-radius: 0; font: inherit;
+  background: transparent; color: var(--text);
+}
+.eb-project-dialog footer .eb-primary {
+  border-left: 1px solid var(--eb-edge); background: var(--gold-dim); color: var(--gold);
+}
+.eb-project-dialog footer .eb-primary svg { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+.eb-project-dialog footer button:enabled:hover { color: var(--gold); background: var(--gold-dim); }
+.eb-project-dialog footer .eb-primary:enabled:hover { background: color-mix(in srgb, var(--gold) 24%, var(--eb-base)); }
+.eb-project-dialog footer button:focus-visible { outline-offset: -2px; }
+.eb-project-dialog footer button:disabled { opacity: .48; cursor: default; }

@@ -1,4 +1,5 @@
 import { dashboardScale } from '../appearance.ts';
+const ProgramFrame = lazy(() => import('../builder/ProgramFrame.tsx'));
 import { lazy, Suspense, useCallback, startTransition, useMemo, useOptimistic, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { MoreActionsButton } from '../ActionMenu.tsx';
@@ -112,6 +113,7 @@ import { defaultStageAnalysis } from './stageAnalysis.ts';
 import type { StageAnalysisSettings } from './stageAnalysis.ts';
 import { NotesPanel } from './NotesPanel.tsx';
 import { WatchlistPanel } from './WatchlistPanel.tsx';
+import { useWatchlistMarket } from './useWatchlistMarket.ts';
 import { usePanelPopups } from './usePanelPopups.ts';
 import { closestGap, panelGaps } from './engine/joinedDividers.ts';
 import type { JoinedDivider } from './engine/joinedDividers.ts';
@@ -119,6 +121,8 @@ import { useJoinedResize } from './useJoinedResize.ts';
 import { SeparatorActions } from './SeparatorActions.tsx';
 import type { SeparatorOrientation } from './SeparatorActions.tsx';
 import { PanelHeader } from './PanelHeader.tsx';
+import { PanelEventContext } from './PanelEvents.ts';
+import { PanelConnectionContext, useDashboardConnections } from './panelConnections.ts';
 import { DEFAULT_PREFERENCES } from './preferences.ts';
 import type { DashboardPreference, PreferenceScope } from './preferences.ts';
 import { appsWithCustomEntries } from './catalog.ts';
@@ -137,12 +141,15 @@ function PanelPriceStatus({ symbols, prices }: {
     return ticker ? [ticker] : [];
   });
   if (!known.length) return null;
+  const unavailable = new Set(prices.failedSymbols);
   const loaded = known.flatMap(symbol => {
+    if (unavailable.has(symbol)) return [];
+    if (prices.quoteDates[symbol]) return [prices.quoteDates[symbol]];
     const bar = prices.bars[symbol]?.at(-1);
-    return bar ? [bar] : [];
+    return bar ? [priceBarDate(bar)] : [];
   });
-  const failed = known.some(symbol => prices.failedSymbols.includes(symbol));
-  const date = loaded.length === 1 && symbols.length === 1 ? priceBarDate(loaded[0]) : '';
+  const failed = known.some(symbol => unavailable.has(symbol));
+  const date = loaded.length === 1 && symbols.length === 1 ? loaded[0] : '';
   return <span className="panel-price-source" title="Alpaca · Completed daily bars">
     {loaded.length ? `Daily close · ${date || `${loaded.length}/${symbols.length}`}`
       : failed ? 'Prices unavailable' : 'Loading prices…'}
@@ -229,7 +236,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
       ...day, sessions: { ...day.sessions, ...saved.find(item => item.date === day.date)?.sessions },
     }] };
   }, [market, closeData]);
-  const { market: priceMarket, scopes: priceScopes, history: panelPrices } =
+  const { market: priceMarket, watchMarket, scopes: priceScopes, history: panelPrices } =
     usePanelMarketData(market, panels, calendarToday);
   const symbol = market.symbol ?? null;
   const cotPanels = panels.filter(panel => panel.kind === 'cot-positioning');
@@ -299,6 +306,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   const [separatorMenu, setSeparatorMenu] = useState<{ id: string; anchor: HTMLButtonElement }>();
   const apps = useMemo(() => appsWithCustomEntries(customApps), [customApps]);
   const byKind = useMemo(() => new Map(apps.map(app => [app.kind, app])), [apps]);
+  const watchlistMarket = useWatchlistMarket(watchMarket, panels.some(panel => panel.kind === 'watchlist') ? 'dashboard' : undefined);
+  const connections = useDashboardConnections(dashboard.id, dashboard.panels ?? NO_PANELS, byKind, watchlistMarket);
   const appName = (kind: string) => byKind.get(kind)?.name ?? kind;
   const catalogOpen = catalogAnchor !== null;
   const { joined, verticalScroll } = layout;
@@ -426,12 +435,13 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             </article>;
           }
           const app = byKind.get(panel.kind);
+          const program = panel.kind.startsWith('custom:') && app?.engine === 'jsx' && app.source;
           const name = app?.name ?? panel.kind;
           const title = name;
           const content = app ? `${title} under construction` : `App "${panel.kind}" unavailable`;
           const size = panel.size ?? (panel.large ? 'large' : 'normal');
           const watchlist = panel.kind === 'watchlist';
-          const linkable = watchlist || panel.kind === 'chart' || panel.kind === 'fundamentals' || panel.kind === 'notes';
+          const linkable = !!program || watchlist || panel.kind === 'chart' || panel.kind === 'fundamentals' || panel.kind === 'notes';
           const linkColor = panel.color ?? DEFAULT_LINK_COLOR;
           const panelSymbol = symbolFor(linkColor);
           const panelSelectSymbol = linkColor === DEFAULT_LINK_COLOR ? selectSymbol : selectSymbolFor(linkColor);
@@ -625,12 +635,19 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 views={panel.chartView}
                 saveView={view => void apply({ type: 'set-chart-view', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, view })}
                 updateLibrary={update => void apply({ type: 'update-chart-library', update })} />
+            </Suspense> : program ? <Suspense fallback={header()}>
+              <PanelEventContext.Provider value={{ hub: connections.hub, id: panel.id, color: linkColor }}>
+                <PanelConnectionContext.Provider value={connections.connect(panel.id, linkColor, panelSymbol, panelSelectSymbol)}>
+                  <ProgramFrame key={program} header={header()} code={program} dashboard={dashboard.id + '.' + panel.id}
+                    legacyPanelId={panel.id} />
+                </PanelConnectionContext.Provider>
+              </PanelEventContext.Provider>
             </Suspense> : <>
             {header()}
             <div className="grid-panel-content">
               {panel.kind === 'fundamentals' ? <MetricsPanel symbol={panelSymbol} data={market} update={updateMarket} />
                 : panel.kind === 'notes' ? <NotesPanel symbol={panelSymbol} data={market} selectSymbol={panelSelectSymbol} update={updateMarket} />
-                : panel.kind === 'watchlist' ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={priceMarket} symbol={panelSymbol} assetCatalog={chartSymbols} linkColor={linkColor} selectSymbol={panelSelectSymbol} update={updateMarket} />
+                : panel.kind === 'watchlist' ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={watchlistMarket} symbol={panelSymbol} assetCatalog={chartSymbols} linkColor={linkColor} selectSymbol={panelSelectSymbol} update={updateMarket} />
                 : panel.kind === 'bubble-chart' ? <BubbleChart data={priceMarket} symbol={symbol} selectSymbol={selectSymbol} settings={panel.bubbleChart}
                   onSettings={bubbleChart => updateOptions(panel.id, { bubbleChart })} />
                 : panel.kind === 'ai-terminal' ? <AiTerminal data={market} state={aiTerminal} selected={symbol}

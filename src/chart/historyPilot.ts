@@ -1,3 +1,5 @@
+import { dailyRevision, observeDailyRevision, onDailyRevision, resetDailyRevisions } from './dailyRevision.ts';
+import { panelRequest } from './panelRequests.ts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { groupDailyBars, exchangeChartTime, nextTimeframeStart } from './barAggregation.ts';
 import type { Bar } from './barAggregation.ts';
@@ -48,7 +50,7 @@ const PREFETCH: Record<HistoryInterval, { threshold: number; reserve: number }> 
 let maxSeries = DEFAULT_MAX_SERIES;
 let maxBars = DEFAULT_MAX_BARS;
 // `revision`: the service's adjustment revision of the bars held (when it stores history); bars of two revisions never meet.
-type CachedSeries = { expiresAt: number; segments: Segment[]; answered: Set<string>; revision?: number };
+type CachedSeries = { incomplete?: boolean; trimmed?: boolean; expiresAt: number; segments: Segment[]; answered: Set<string>; revision?: number };
 // From the least to the most recently used. `expiresAt` applies to the head; older stretches belong to closed sessions.
 const series = new Map<SeriesKey, CachedSeries>();
 const inFlight = new Map<string, Promise<void>>();
@@ -97,6 +99,15 @@ export function coversStudyWindow(bars: readonly Bar[], auxiliary: readonly Bar[
   const start = daily ? Math.floor(first.time / 86400) * 86400 : first.time;
   const stop = daily ? Math.floor(last.time / 86400) * 86400 : last.time;
   return auxiliary[0].time <= start && auxiliary.at(-1)!.time >= stop;
+}
+
+// The stored daily series normally ends yesterday when today's minutes arrive.
+// Pine needs the current day for alignment, but releases it only at its session close.
+export function pineLiveDaily(bars: readonly Bar[], stored: readonly Bar[], need: HistoryNeed, live: LiveSession) {
+  const daily = withProvisionalDaily(stored, live);
+  if (!coversStudyWindow(bars, daily, need, true)) return emptyBars;
+  const end = need.end;
+  return end === null ? daily : daily.filter(bar => bar.time <= end);
 }
 
 /** Adds a stretch, joining it with every stretch it overlaps or touches; on the same time the added bar wins. */
@@ -165,7 +176,7 @@ function protectedSegments(key: SeriesKey, entry: CachedSeries) {
     if (!segment) continue;
     const end = need.end === null ? segment.bars.length : countUntil(segment.bars, need.end);
     // Keep the normal opening window for a live view, including when a new panel has yet to measure its plot.
-    const initial = HISTORY_INITIAL_BARS[key.split('|')[1] as HistoryInterval];
+    const initial = 'supplemental' in need ? 0 : HISTORY_INITIAL_BARS[key.split('|')[1] as HistoryInterval];
     const start = Math.max(0, end - Math.max(Math.ceil(need.bars), need.end === null ? initial : 0));
     if (start === 0 && end === segment.bars.length) {
       retained = mergeSegment(retained, segment);
@@ -193,7 +204,9 @@ function evict() {
     const segments = protectedSegments(key, entry);
     const removed = barCount(entry.segments) - barCount(segments);
     if (removed <= 0) continue;
-    series.set(key, { ...entry, segments, answered: new Set() });
+    const initial = HISTORY_INITIAL_BARS[key.split('|')[1] as HistoryInterval];
+    const trimmed = entry.trimmed || (head(segments)?.bars.length ?? 0) < Math.min(initial,head(entry.segments)?.bars.length ?? 0);
+    series.set(key, { ...entry, trimmed, segments, answered: new Set() });
     total -= removed;
     evictions++;
     listeners.get(key)?.forEach((_, receive) => receive());
@@ -244,12 +257,16 @@ function load(key: SeriesKey, request: 'head' | RangeRequest): Promise<void> {
   const promise = fetch('/api/chart-history?' + params, { signal: AbortSignal.any([AbortSignal.timeout(HISTORY_TIMEOUT_MS), cancel.signal]) }).catch((error: unknown) => {
     throw new HistoryLoadError(cancel.signal.aborted ? 'cancelled' : (error as Error)?.name === 'TimeoutError' ? 'timeout' : 'network');
   }).then(async response => {
+    const receivedAt = Date.now();
     // A series with no bar at all: its head is empty, and the chart says so until the service's TTL ends.
     const empty = !response.ok && request === 'head' && response.status === 404 && await failureOf(response.clone()) === 'no-bars';
     if (!response.ok && !empty) throw new HistoryLoadError(await failureOf(response));
-    const body: { bars: Bar[]; reachedStart?: boolean; coveredUntil?: number; after?: number; revision?: number } =
+    const body: { bars: Bar[]; complete?: boolean; reachedStart?: boolean; coveredUntil?: number; after?: number; revision?: number } =
       empty ? { bars: [], reachedStart: true } : await response.json();
     const { bars, revision } = body;
+    if (interval === '1D' && !empty && !observeDailyRevision(symbol, revision ?? 0)) {
+      throw new HistoryLoadError('stale-revision');
+    }
     let current = series.get(key);
     // A new split adjustment: everything held of the series goes, and the charts ask again for what they show.
     if (current && revision !== undefined && current.revision !== undefined && current.revision !== revision) {
@@ -261,18 +278,29 @@ function load(key: SeriesKey, request: 'head' | RangeRequest): Promise<void> {
       { from: body.reachedStart ? -Infinity : bars[0]?.time ?? Infinity, to: Infinity, bars } :
       { from: body.reachedStart ? request.after ?? -Infinity : bars[0]?.time ?? body.coveredUntil ?? request.before,
         to: body.coveredUntil ?? request.before, bars };
-    const next = mergeSegment(segments, segment);
+    // A definitive empty head must not revive the preceding session's bars.
+    const next = request === 'head' && !bars.length ? [segment] : mergeSegment(segments, segment);
     const answered = current?.answered ?? new Set<string>();
     if (request !== 'head') {
       answered.add(id);
       if (answered.size > MAX_ANSWERED_RANGES) answered.delete(answered.values().next().value!);
     }
-    const expiresAt = request === 'head' ? Date.now() + Number(response.headers.get('X-Eagle-History-TTL')) : current?.expiresAt ?? 0;
+    const ttl = Number(response.headers.get('X-Eagle-History-TTL') ?? 30_000);
+    // Expired heads may still be useful as history. Never expose them as a
+    // current quote, or loop through a zero-duration renewal in the chart.
+    const now = Date.now();
+    const valid = Number.isSafeInteger(ttl) && receivedAt + ttl > now;
+    const expiresAt = request === 'head' ? (valid ? receivedAt + ttl : now + 30_000) : current?.expiresAt ?? 0;
     receivedBars += bars.length;
     log.push({ series: key, request: request === 'head' ? 'head' : `before ${request.before}${request.after ? ' after ' + request.after : ''} bars ${request.bars}`,
       received: bars.length, ms: Math.round(performance.now() - startedAt) });
     if (log.length > 200) log.shift();
-    remember(key, { expiresAt, segments: next, answered, revision: revision ?? current?.revision });
+    // Range pages never certify the newest session. Preserve the head's status
+    // when an older page is merged into the chart.
+    const incomplete = request === 'head'
+      ? !valid || body.complete === false || response.headers.get('X-Eagle-History-Cache') === 'stale'
+      : current?.incomplete;
+    remember(key, { expiresAt, incomplete, trimmed: request !== 'head' && current?.trimmed, segments: next, answered, revision: revision ?? current?.revision });
     evict();
     listeners.get(key)?.forEach((_, listener) => listener());
   }).finally(() => {
@@ -282,6 +310,51 @@ function load(key: SeriesKey, request: 'head' | RangeRequest): Promise<void> {
   inFlight.set(pendingId, promise);
   cancels.set(pendingId, cancel);
   return promise;
+}
+
+// The service may notice an adjustment while serving another consumer.
+// Wait for the current load to publish its own revision before invalidating.
+onDailyRevision((symbol, revision) => {
+  const key = keyOf(symbol, '1D');
+  queueMicrotask(() => {
+    const current = series.get(key);
+    if (current && (current.revision ?? 0) >= revision) return;
+    if (current) series.delete(key);
+    listeners.get(key)?.forEach((_, receive) => receive());
+    if (listeners.get(key)?.size) {
+      const reload = () => {
+        const native = [...listeners.get(key)?.values() ?? []].some(getNeed => {
+          const need = getNeed();
+          return need && !('supplemental' in need);
+        });
+        if (native && !fresh(key)) void load(key, 'head').catch(() => {});
+      };
+      const prior = inFlight.get(key);
+      if (prior) void prior.then(reload, reload);
+      else reload();
+    }
+  });
+});
+
+// Metric consumers of the initial page can join a chart load without
+// subscribing to the live stream or opening a second HTTP request.
+export async function metricHistoryHead(symbol: HistorySymbol, interval: HistoryInterval) {
+  const key = keyOf(symbol, interval);
+  // Keep the head pinned while the metrics consumer awaits it, even when
+  // a chart for the same ticker is closed or a large screen is open.
+  const subscribers = listeners.get(key) ?? new Map();
+  const receive = () => {};
+  listeners.set(key, subscribers.set(receive, () => recentNeed));
+  try {
+    if (!fresh(key) || series.get(key)?.trimmed) await load(key, 'head');
+    const page = head(series.get(key)?.segments ?? []);
+    if (page && fresh(key) && !series.get(key)?.incomplete) return { bars: page.bars.length <= HISTORY_INITIAL_BARS[interval]
+      ? page.bars : page.bars.slice(-HISTORY_INITIAL_BARS[interval]) };
+  } finally {
+    subscribers.delete(receive);
+    if (!subscribers.size && listeners.get(key) === subscribers) listeners.delete(key);
+    evict();
+  }
 }
 
 // Stretches asked of SQLite only (`source=stored`), by series and start: each is asked once per page.
@@ -320,7 +393,7 @@ function loadStored(key: SeriesKey, before: number, bars: number) {
 /** Tells this component when any chart loads part of the given series, and keeps them out of the eviction. */
 const recentNeed: HistoryNeed = { end: null, bars: 1 };
 
-function useSeriesListeners(keys: readonly SeriesKey[], need: HistoryNeed | undefined = recentNeed) {
+function useSeriesListeners(keys: readonly SeriesKey[], need: HistoryNeed | ((key: SeriesKey) => HistoryNeed | undefined) = recentNeed) {
   const [, render] = useState(0);
   const wantedWindow = useRef(need);
   wantedWindow.current = need;
@@ -331,7 +404,10 @@ function useSeriesListeners(keys: readonly SeriesKey[], need: HistoryNeed | unde
     const receive = () => { if (active) render(value => value + 1); };
     const subscriptions = (id.split(',') as SeriesKey[]).map(key => {
       const subscribers = listeners.get(key) ?? new Map();
-      listeners.set(key, subscribers.set(receive, () => wantedWindow.current));
+      listeners.set(key, subscribers.set(receive, () => {
+        const window = wantedWindow.current;
+        return typeof window === 'function' ? window(key) : window;
+      }));
       const cached = series.get(key);
       if (cached) remember(key, cached);
       return [key, subscribers] as const;
@@ -360,17 +436,26 @@ export function useHistorySeries(symbols: readonly HistorySymbol[], interval?: H
   useSeriesListeners(keys, { end: null, bars: retainedBars });
   const [failed, setFailed] = useState<{ id: string; keys: SeriesKey[] }>();
   const [attempt, setAttempt] = useState(0);
-  const retry = useCallback(() => setAttempt(value => value + 1), []);
+  const retry = useCallback(() => {
+    // Let an explicit retry recheck only unfinished heads. The service still
+    // enforces the upstream cooldown for the missing session.
+    if (!id) return;
+    for (const key of id.split(',') as SeriesKey[]) {
+      const current = series.get(key);
+      if (current && (current.incomplete || head(current.segments)?.bars.length === 0)) current.expiresAt = 0;
+    }
+    setAttempt(value => value + 1);
+  }, [id]);
   useEffect(() => {
     if (!id) return;
     let active = true;
     setFailed(undefined);
-    const queue = (id.split(',') as SeriesKey[]).filter(key => !fresh(key));
+    const queue = (id.split(',') as SeriesKey[]).filter(key => !fresh(key) || series.get(key)?.trimmed);
     let next = 0;
     async function worker() {
       while (active && next < queue.length) {
         const key = queue[next++];
-        if (fresh(key)) continue;
+        if (fresh(key) && !series.get(key)?.trimmed) continue;
         // Success reaches this chart through the listeners, like every other chart showing the series.
         await load(key, 'head').catch(() => {
           if (active) setFailed(current => ({ id, keys: [...current?.id === id ? current.keys : [], key] }));
@@ -381,30 +466,154 @@ export function useHistorySeries(symbols: readonly HistorySymbol[], interval?: H
     return () => { active = false; };
   }, [id, attempt, concurrency]);
   const next: Partial<Record<HistorySymbol, Bar[]>> = {};
+  const incompleteSymbols: HistorySymbol[] = [];
+  let nextExpiry = Infinity;
+  const now = Date.now();
   for (const key of keys) {
-    const loaded = head(series.get(key)?.segments ?? [])?.bars;
-    if (loaded) next[key.split('|')[0] as HistorySymbol] = loaded;
+    const entry = series.get(key);
+    if (!entry) continue;
+    const loaded = head(entry.segments)?.bars;
+    if (!loaded) continue;
+    const symbol = key.split('|')[0];
+    next[symbol] = loaded;
+    if (entry.incomplete || entry.expiresAt <= now) incompleteSymbols.push(symbol);
+    if (entry.expiresAt > now) nextExpiry = Math.min(nextExpiry, entry.expiresAt);
   }
+  // An old close leaves filters as soon as its validity ends, including
+  // while a refresh is pending or unavailable. Charts keep their candles.
+  useEffect(() => {
+    if (!Number.isFinite(nextExpiry)) return;
+    const renew = () => {
+      if (!document.hidden && Date.now() >= nextExpiry) setAttempt(value => value + 1);
+    };
+    const timer = setTimeout(renew, Math.min(Math.max(0, nextExpiry - Date.now()), 2 ** 31 - 1));
+    document.addEventListener('visibilitychange', renew);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', renew);
+    };
+  }, [nextExpiry]);
   // The same object while the series are unchanged, so charts redraw only when bars arrive.
   const previous = useRef(next);
   const same = Object.keys(next).length === Object.keys(previous.current).length &&
     Object.entries(next).every(([symbol, value]) => previous.current[symbol as HistorySymbol] === value);
   if (!same) previous.current = next;
   const bars = previous.current;
-  const errors = (failed?.id === id ? failed.keys : []).filter(key => !head(series.get(key)?.segments ?? []));
+  const errors = (failed?.id === id ? failed.keys : []).filter(key => !fresh(key));
   return {
     bars,
     // A failed series that another chart has loaded since then is no longer an error.
     error: errors.length > 0,
     failedSymbols: errors.map(key => key.split('|')[0]),
+    incompleteSymbols,
     retry,
   };
 }
 
 /** Newest bars of one series, or undefined while they load or after they failed. */
 export function useChartHistory(symbol?: HistorySymbol, interval?: HistoryInterval) {
-  const { bars, error, retry } = useHistorySeries(symbol ? [symbol] : [], symbol ? interval : undefined);
-  return { bars: symbol ? bars[symbol] : undefined, error, retry };
+  const { bars, error, retry, incompleteSymbols } = useHistorySeries(symbol ? [symbol] : [], symbol ? interval : undefined);
+  return { bars: symbol ? bars[symbol] : undefined, error, retry, incomplete: incompleteSymbols.length > 0 };
+}
+
+// Supplemental series are snapshots, not chart views. Share the native cache and
+// in-flight pages, but don't subscribe each requested asset to the live service.
+export type StoredRange = { symbol: HistorySymbol; interval: HistoryInterval; bars: number };
+// Share the queued job itself. Otherwise a second panel that gets a slot after
+// the first finishes could repeat a failed or immediately expired request.
+const queued = new Map<string, { viewers: (() => boolean)[]; task: Promise<Segment | undefined> }>();
+function sharedSnapshot(key: SeriesKey, bars: number, active: () => boolean, force: boolean) {
+  const id = key + '|' + bars + '|' + (key.endsWith('|1D') ? dailyRevision(key.split('|')[0]) : 0);
+  const existing = queued.get(id);
+  if (existing) {
+    existing.viewers.push(active);
+    return existing.task;
+  }
+  const viewers = [active];
+  const task = loadSnapshot(key, bars, () => viewers.some(viewing => viewing()), force)
+    .catch(() => undefined).finally(() => queued.delete(id));
+  queued.set(id, { viewers, task });
+  return task;
+}
+
+async function loadSnapshot(key: SeriesKey, bars: number, active: () => boolean, force: boolean) {
+  return panelRequest(async () => {
+    if (!active()) return;
+    if (force || !fresh(key)) await load(key, 'head');
+    const need = { end: null, bars };
+    // At most three older pages of 5,000 bars. A sparse response must not
+    // turn a single panel refresh into an unbounded chain of small requests.
+    for (let page = 0; active(); page++) {
+      const entry = series.get(key);
+      if (!entry) return;
+      const plan = planHistory(entry.segments, need, true, range => entry.answered.has(requestId(key, range)));
+      if (!plan.request || plan.request === 'head' || page === 3) return plan.segment;
+      try { await load(key, { ...plan.request, background: true }); }
+      catch {
+        // Only keep the previous window when the failure is unrelated to a
+        // new adjustment. A late prefix must never resurrect invalid bars.
+        return active() && series.get(key) === entry ? plan.segment : undefined;
+      }
+    }
+  });
+}
+
+// The caller groups equal series and memoizes the request list. Publish only a
+// coherent batch: resolving an older set of symbols cannot replace a newer one.
+export function useStoredRanges(ranges: readonly StoredRange[]) {
+  const keys = useMemo(() => ranges.map(({ symbol, interval }) => keyOf(symbol, interval)), [ranges]);
+  // Pin each requested window independently. One deep series in a broad screen
+  // must not pin that same depth for every other asset already in the cache.
+  const needs = useMemo(() => new Map(keys.map((key, i) => [key, { end: null, bars: ranges[i].bars, supplemental: true }])), [keys, ranges]);
+  useSeriesListeners(keys, key => needs.get(key));
+  const [attempt, setAttempt] = useState<{ ranges?: readonly StoredRange[]; force?: ReadonlySet<number> }>({});
+  const retry = useCallback((force: ReadonlySet<number>) => {
+    if (force.size) setAttempt({ ranges, force });
+  }, [ranges]);
+  // A quote can announce a split before these candles are reloaded. Retire
+  // old windows immediately, even when reloading the adjusted series fails.
+  const versions = ranges.map(r => r.interval === '1D' ? dailyRevision(r.symbol) : 0).join(',');
+  const [batch, setBatch] = useState<{ ranges: readonly StoredRange[]; versions: string; attempt: typeof attempt; segments: (Segment | undefined)[] }>();
+  useEffect(() => {
+    if (!ranges.length) { setBatch(undefined); return; }
+    let active = true;
+    const pending = ranges.map(({ bars }, i) =>
+      sharedSnapshot(keys[i], bars, () => active, attempt.ranges === ranges && !!attempt.force?.has(i)));
+    void Promise.all(pending).then(segments => {
+      if (active) setBatch({ ranges, versions, attempt, segments });
+    });
+    return () => { active = false; };
+  }, [keys, ranges, attempt, versions]);
+  const segments = batch?.ranges === ranges && batch.versions === versions && batch.attempt === attempt ? batch.segments : undefined;
+  // Follow refreshes from another chart and the service TTL. No polling in
+  // hidden tabs or if an error / missing TTL leaves no future expiration.
+  const changed = segments?.some((segment, i) => fresh(keys[i]) && head(series.get(keys[i])!.segments) !== segment);
+  useEffect(() => {
+    if (!segments || typeof window === 'undefined') return;
+    const refresh = () => {
+      if (!document.hidden && (changed || keys.some(key => !fresh(key)))) setAttempt({});
+    };
+    if (changed) refresh();
+    const now = Date.now();
+    const next = Math.min(...keys.map(key => series.get(key)?.expiresAt ?? 0).filter(time => time > now));
+    const timer = Number.isFinite(next) ? setTimeout(refresh, Math.min(next - now + 100, 2 ** 31 - 1)) : undefined;
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [keys, segments, changed]);
+  // A full-length window can still end before the last closed session.
+  // Keep the window for studies but expose its status separately to the SDK.
+  const unavailable = segments?.flatMap((segment, i) => {
+    const entry = series.get(keys[i]);
+    return !segment || !entry || entry.incomplete || !fresh(keys[i]) || head(entry.segments) !== segment ? [i] : [];
+  }).join(',') ?? '';
+  const incomplete = useMemo<ReadonlySet<number>>(() =>
+    new Set(unavailable ? unavailable.split(',').map(Number) : []), [unavailable]);
+  return { segments, loading: !!ranges.length && !segments, retry, incomplete };
 }
 
 /**
@@ -465,6 +674,7 @@ export function useChartRange(symbol?: HistorySymbol, interval?: HistoryInterval
   return {
     bars: plan?.segment?.bars,
     atHead: plan?.segment?.to === Infinity,
+    incomplete: !!key && segment?.to === Infinity && (!!entry?.incomplete || !fresh(key)),
     // The dates the stretch covers with no bar missing: [from, to).
     from: plan?.segment?.from,
     to: plan?.segment?.to,
@@ -474,7 +684,11 @@ export function useChartRange(symbol?: HistorySymbol, interval?: HistoryInterval
     // What failed, while `error`: the reason and the request, "head" or "before <date>" (the older bars of a scroll).
     failure: required && !!id && failure?.id === id ? { reason: failure.reason, range: request === 'head' ? 'head' :
       `before ${new Date(request!.before * 1000).toISOString().slice(0, 10)}` } : undefined,
-    retry: () => { setFailure(undefined); setAttempt(value => value + 1); },
+    retry: () => {
+      if (key && segment?.to === Infinity && entry?.incomplete && series.get(key) === entry) entry.expiresAt = 0;
+      setFailure(undefined);
+      setAttempt(value => value + 1);
+    },
   };
 }
 
@@ -696,6 +910,7 @@ export function useTimeframeRange(symbol?: HistorySymbol, timeframe?: HistoryTim
   // `liveSession`: the session in progress joined to the bars, once its first answer is in; `liveReady`: that answer,
   // with or without a session, is in (or the bars are not at the head, where no session joins them).
   return { ...range, bars: result?.bars, daily: result?.daily, baseBars: range.bars?.length, liveSession: live?.session, liveThrough: live?.through,
+    live: range.atHead ? live : undefined,
     liveReady: !symbol || !range.atHead || liveAnswered(symbol) };
 }
 
@@ -717,6 +932,7 @@ export function configureHistoryCache({ maxSeries: limit = DEFAULT_MAX_SERIES, m
   maxSeries = limit;
   maxBars = barLimit;
   if (reset) {
+    resetDailyRevisions();
     series.clear();
     storedAsked.clear();
     log.length = 0;

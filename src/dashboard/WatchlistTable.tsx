@@ -93,11 +93,14 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   const templates = (data.columnTemplates ?? []).filter(template => normalizeSearch(template.name).includes(columnSearch));
   const columnResults = filterMetricGroups(columnGroups, (id, group) =>
     available.includes(id) && normalizeSearch(group + ' ' + defaultColumnLabel(id)).includes(columnSearch));
+  const savedFields = Object.keys(data.customWatchMetrics ?? {}).filter(field =>
+    normalizeSearch('Saved metrics ' + field).includes(columnSearch));
+  const savedKey = (name: string) => 'saved:' + name;
   function columnKey(column: WatchColumn) {
     if (column.id === 'Ticker') return 'LAB_0';
     if (!column.formula) return column.metricKey;
     const key = column.formula.trim().toUpperCase();
-    return Object.hasOwn(data.customWatchMetrics ?? {}, key) ? undefined : key;
+    return Object.hasOwn(data.customWatchMetrics ?? {}, key) ? savedKey(key) : key;
   }
 
   function addColumns(keys: Iterable<string>) {
@@ -105,6 +108,14 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
     for (const key of keys) {
       if (key === 'LAB_0' || key === 'Ticker') {
         additions.push({ id: 'Ticker' });
+        continue;
+      }
+      if (key.startsWith('saved:')) {
+        const name = key.slice(6);
+        if (Object.hasOwn(data.customWatchMetrics ?? {}, name)) additions.push({
+          id: `custom:Formula:${crypto.randomUUID()}`, formula: name, label: name,
+          width: Math.min(240, Math.max(WATCH_COLUMNS.Formula, name.length * 7 + 20)),
+        });
         continue;
       }
       const field = panelFields.get(key);
@@ -470,12 +481,26 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
             onClick={() => columnSelection.active ? columnSelection.toggle(key) : addColumns([key])}>{defaultColumnLabel(id)}</button>;
         })}
       </MetricGroup>)}
+      {savedFields.length > 0 && <MetricGroup name="Saved metrics"
+        expanded={Boolean(columnSearch) || !closedColumnGroups.includes('Saved metrics')} toggle={() => {
+          if (columnSearch) setColumnQuery('');
+          else setClosedColumnGroups(current => current.includes('Saved metrics') ?
+            current.filter(group => group !== 'Saved metrics') : [...current, 'Saved metrics']);
+        }}>
+        {savedFields.map(name => {
+          const key = savedKey(name);
+          return <button key={key} type="button" role={columnSelection.active ? 'menuitemcheckbox' : 'menuitem'}
+            aria-checked={columnSelection.active ? columnSelection.ids.has(key) : undefined} tabIndex={-1}
+            disabled={columns.some(column => columnKey(column) === key)}
+            onClick={() => columnSelection.active ? columnSelection.toggle(key) : addColumns([key])}>{name}</button>;
+        })}
+      </MetricGroup>}
       <MetricCatalogPicker symbol={historical ? null : selected} search={columnSearch} closed={closedColumnGroups}
         toggle={name => {
           if (columnSearch) setColumnQuery('');
           else setClosedColumnGroups(current => current.includes(name) ? current.filter(group => group !== name) : [...current, name]);
         }}
-        hasResults={Boolean(columnResults.length || !columnSelection.active && templates.length)} emptyMessage="No columns found."
+        hasResults={Boolean(savedFields.length || columnResults.length || !columnSelection.active && templates.length)} emptyMessage="No columns found."
         visible={new Set(columns.map(columnKey).filter(key => key !== undefined))} disableAdded
         fundamentals={selected ? data.fundamentals?.[selected] : undefined}
         selected={columnSelection.active ? columnSelection.ids : undefined}

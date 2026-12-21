@@ -81,7 +81,11 @@ export function timeframeStart(time: number, timeframe: Timeframe, calendar = fa
     const index = Math.round(weekStart / ONE_DAY - EPOCH_MONDAY) / 7;
     return (EPOCH_MONDAY + (index - floorMod(index, weeks)) * 7) * ONE_DAY;
   }
-  return Date.UTC(date.getUTCFullYear(), Math.floor(date.getUTCMonth() / timeframeCount(timeframe)) * timeframeCount(timeframe), 1) / 1000;
+  // Match Pine's continuous month index. Restarting in January overlaps the
+  // preceding block whenever its length does not divide twelve (e.g. 5M).
+  const month = date.getUTCMonth();
+  const index = date.getUTCFullYear() * 12 + month;
+  return Date.UTC(date.getUTCFullYear(), month - floorMod(index, timeframeCount(timeframe)), 1) / 1000;
 }
 
 const floorMod = (value: number, span: number) => ((value % span) + span) % span;

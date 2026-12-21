@@ -1,7 +1,7 @@
 {
   "functions": {
     "api/*.js": {
-      "includeFiles": "{src/chart/historyUniverse.ts,src/chart/historyCatalog.ts,src/chart/intraday.ts,src/dashboard/marketSessions.ts,src/dashboard/calendarDates.ts,server/researchSnapshots.json}"
+      "includeFiles": "{src/eagle/quoteSpec.ts,src/chart/historyUniverse.ts,src/chart/historyCatalog.ts,src/chart/intraday.ts,src/dashboard/marketSessions.ts,src/dashboard/calendarDates.ts,server/researchSnapshots.json}"
     }
   }
 }

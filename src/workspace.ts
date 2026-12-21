@@ -9,8 +9,9 @@ import { isSupportChannel, validSupportHistory, validSupportMessage } from './su
 import type { SupportChannel, SupportHistory, SupportMessage } from './supportHistory.ts';
 import { DEFAULT_PREFERENCES, validDashboardPreferences } from './dashboard/preferences.ts';
 import type { DashboardPreference, DashboardPreferences, PreferenceScope } from './dashboard/preferences.ts';
-import { APP_CATALOG, APP_SECTIONS, CATALOG_SECTIONS, catalogSectionApps } from './dashboard/catalog.ts';
+import { APP_CATALOG, APP_SECTIONS, CATALOG_SECTIONS, catalogSectionApps, MAX_PANEL_SOURCE } from './dashboard/catalog.ts';
 import type { CatalogEntry, CatalogInsertion, CatalogPreferences, CatalogSection } from './dashboard/catalog.ts';
+import { restoreBuilderFields } from './dashboard/workspaceCompatibility.ts';
 import { copyAppearanceSection, DEFAULT_CHART, DEFAULT_CHART_LIBRARY, validChartLibrary, validChartSettings, withDefaultActions } from './chart/chartSettings.ts';
 import { isApplySection } from './chart/chartAppearance.ts';
 import { validChartView, validChartViews } from './chart/chartView.ts';
@@ -525,7 +526,9 @@ function validPanels(panels: DashboardPanel[]) {
 }
 
 function validCatalogEntry(app: CatalogEntry) {
-  return app && (app.source === undefined || typeof app.source === 'string' && app.source.length <= 10000) && typeof app.kind === 'string' && app.kind.startsWith('custom:') && app.kind.length > 'custom:'.length &&
+  return app && (app.engine === undefined || app.engine === 'jsx' && typeof app.source === 'string') &&
+    (app.source === undefined || typeof app.source === 'string' && app.source.length <= (app.engine ? MAX_PANEL_SOURCE : 10000)) &&
+    typeof app.kind === 'string' && app.kind.startsWith('custom:') && app.kind.length > 'custom:'.length &&
     typeof app.name === 'string' && validName(app.name) && APP_SECTIONS.includes(app.section);
 }
 
@@ -1237,6 +1240,7 @@ export function parseWorkspace(value: string): Workspace | null {
     if (!Array.isArray(saved?.folders)) return null;
     const state = saved.version === 1 ? upgradeLegacyWorkspace(saved) : saved;
     if (state?.version !== 2 && state?.version !== 3 && state?.version !== 4) return null;
+    if (state.version === 4) restoreBuilderFields(state);
     const ids = new Set<string>();
     const validIdentity = (item: { id: string; name: string }) => {
       if (!item || typeof item.id !== 'string' || !item.id || ids.has(item.id) || typeof item.name !== 'string' || !validName(item.name)) return false;

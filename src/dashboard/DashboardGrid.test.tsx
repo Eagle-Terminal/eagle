@@ -1448,6 +1448,10 @@ describe('grade do dashboard no Eagle', () => {
 
   it('a busca abre resultados e abas personalizadas podem ser excluídas pelo menu de ações', async () => {
     seed();
+    // Existing catalog entries from the previous release remain manageable without an executable script.
+    const prior = JSON.parse(localStorage.getItem(storageKey)!);
+    prior.catalogApps = [{ kind: 'custom:legacy', name: 'Mapa de opções', section: 'RESEARCH' }];
+    localStorage.setItem(storageKey, JSON.stringify(prior));
     let grid = await open();
     await click(allByLabel('Apps')[0]);
     assert.ok([...catalog().querySelectorAll('.apps-section-heading button')].every(button =>
@@ -1480,21 +1484,24 @@ describe('grade do dashboard no Eagle', () => {
     await click(settings);
     await click(keylessButton('Builder', byLabel('Add Apps settings', catalog())));
     assert.ok(keylessButton('Builder', byLabel('Main navigation')));
+    const builder = byLabel('Code workspace');
+    assert.ok(byLabel('Source code', builder));
+    assert.ok(byLabel('Preview', builder));
+    await click(keylessButton('Save', builder));
     const name = byLabel('App name') as HTMLInputElement;
     setValue.call(name, 'Mapa de opções');
     await dispatch(name, new window.Event('input', { bubbles: true }));
-    const section = byLabel('App category') as HTMLSelectElement;
-    section.value = 'RESEARCH';
-    await dispatch(section, new window.Event('change', { bubbles: true }));
-    await click(byLabel('Create panel').querySelector('button[type=submit]'));
-    const builder = byLabel('Create panel');
-    assert.match(builder.textContent ?? '', /Saved to Apps/);
-    const [projectSelect, typeSelect] = builder.querySelectorAll('select');
-    await enterValue(projectSelect, '');
-    await enterValue(typeSelect, 'Metric');
-    await enterValue(byLabel('App name', builder), 'PRICE_RATIO');
-    await enterValue(builder.querySelector('textarea')!, 'PRICE / MA200');
+    await click(byLabel('App category'));
+    await click(keylessButton('Research', byLabel('App category options')));
+    await click(byLabel('Save script').querySelector('button[type=submit]'));
+    assert.match(byLabel('Save script').textContent ?? '', /empty/i);
+    await click(keylessButton('Cancel', byLabel('Save script')));
+    await click(byLabel('New', builder));
+    await click(byLabel('New menu').querySelectorAll('[role=menuitem]')[2]);
+    await enterValue(byLabel('Source code', builder), 'PRICE / MA200');
     await click(keylessButton('Save', builder));
+    await enterValue(byLabel('App name', builder), 'PRICE_RATIO');
+    await click(keylessButton('Save', byLabel('Save script')));
     assert.match(builder.textContent ?? '', /Saved to the dashboard Screener/);
     const workspace: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
     assert.equal(workspace.looseDashboards.find(item => item.id === dashboardId)?.marketData?.customWatchMetrics?.PRICE_RATIO, 'PRICE / MA200');

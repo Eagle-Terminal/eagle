@@ -43,14 +43,19 @@ export const INDICATORS = [
   { id: 'rsline', name: 'Relative Strength Line', short: 'RS' },
   ...TECHNICAL_STUDIES,
 ] as const;
-export const availableIndicator = (id: string) => INDICATORS.some(item => item.id === id);
+export const availableIndicator = (id: string) => id === 'builder' || INDICATORS.some(item => item.id === id);
 
 export type ChartType = typeof CHART_TYPES[number]['id'];
-export type IndicatorKind = typeof INDICATORS[number]['id'] | TechnicalStudyId;
+export type IndicatorKind = typeof INDICATORS[number]['id'] | TechnicalStudyId | 'builder';
+// Saved views and templates reference the private project. Only parameters and
+// presentation overrides belong to an individual instance of that indicator.
+export type BuilderIndicator = {
+  id: string; name: string; inputs?: Record<string, string>; overrideColor?: boolean; overrideWidth?: boolean;
+};
 export type IndicatorOutput = { legendValues?: boolean; dataBox?: boolean; hideInputs?: boolean; lineStyle?: LineStyle | 'default'; precision?: number; axisBadges?: boolean };
-export type Indicator = { id: string; kind: IndicatorKind; period: number; color: string; width: number; behindPrice: boolean; colorByBar: boolean; kma?: KmaSettings; rs?: RsSettings; study?: StudyValues; outputs?: IndicatorOutput; visibleOn?: Timeframe[]; visibility?: IndicatorVisibility };
+export type Indicator = { id: string; kind: IndicatorKind; period: number; color: string; width: number; behindPrice: boolean; colorByBar: boolean; kma?: KmaSettings; rs?: RsSettings; study?: StudyValues; builder?: BuilderIndicator; outputs?: IndicatorOutput; visibleOn?: Timeframe[]; visibility?: IndicatorVisibility };
 export const indicatorShowsLegendValues = ({ kind, outputs }: Indicator) =>
-  outputs?.legendValues ?? ['sessionProfile', 'visibleProfile', 'fixedProfile', 'baseCount', 'vwap', 'offHigh', 'roc'].includes(kind);
+  outputs?.legendValues ?? ['builder', 'sessionProfile', 'visibleProfile', 'fixedProfile', 'baseCount', 'vwap', 'offHigh', 'roc'].includes(kind);
 export type Appearance = {
   background: string; up: string; down: string; grid: boolean; crosshair: boolean; scale: PriceMode;
   showLegend: boolean; showOhlc: boolean; showVolume: boolean; advanced?: AdvancedAppearance; dataBox?: DataBoxSettings; dataBar?: ChartDataBar;
@@ -79,7 +84,7 @@ export type ChartTemplateOptions = { name: string; icon?: string; symbol?: strin
 // `view`: the window extent of the chart the template was made from, when it followed the newest bar (optional).
 export type ChartTemplate = ChartTemplateOptions & { id: string; settings: TemplateSettings; view?: TemplateView };
 export type IndicatorDefaults = Omit<Indicator, 'id' | 'kind'>;
-export type ChartLibrary = { favorites: string[]; templates: ChartTemplate[]; favoriteSlots?: Record<string, number>; favoriteSeparators?: number[]; drawingFavorites?: Record<string, string[]>; customTimeframes?: Timeframe[]; drawingDefaults?: DrawingLibrary; drawingTemplates?: DrawingTemplates; indicatorDefaults?: Partial<Record<IndicatorKind, IndicatorDefaults>>; actionsMigrated?: boolean };
+export type ChartLibrary = { favorites: string[]; templates: ChartTemplate[]; favoriteSlots?: Record<string, number>; favoriteSeparators?: number[]; drawingFavorites?: Record<string, string[]>; customTimeframes?: Timeframe[]; drawingDefaults?: DrawingLibrary; drawingTemplates?: DrawingTemplates; indicatorDefaults?: Partial<Record<IndicatorKind, IndicatorDefaults>>; builderDefaults?: Record<string, IndicatorDefaults>; actionsMigrated?: boolean };
 
 // A lupa (busca) e o + (adicionar) são pins normais: ficam nos favoritos, podem
 // ser arrastados entre os outros e pinados/despinados pelo menu de ⋯.
@@ -97,6 +102,10 @@ export function newIndicator(kind: IndicatorKind, id: string = crypto.randomUUID
     width: 1, behindPrice: true, colorByBar: true,
     ...(kind === 'kma' ? { kma: defaultKma() } : kind === 'rsline' ? { rs: defaultRs() } : {}),
   };
+}
+
+export function newBuilderIndicator(project: Pick<BuilderIndicator, 'id' | 'name'>, id?: string): Indicator {
+  return { ...newIndicator('builder', id), builder: { id: project.id, name: project.name } };
 }
 
 export const DEFAULT_CHART: ChartSettings = {
@@ -129,6 +138,7 @@ export function withDefaultActions(library: ChartLibrary): ChartLibrary {
 }
 
 export function indicatorLabel(indicator: Indicator) {
+  if (indicator.kind === 'builder') return indicator.builder?.name ?? 'Builder indicator';
   if (indicator.kind === 'volume') return 'Volume';
   if (indicator.kind === 'kma') return 'Key Moving Averages';
   if (indicator.kind === 'rsline') return `RS Line · ${indicator.rs?.benchmark ?? 'SPY'}`;
@@ -163,12 +173,26 @@ export function indicatorVisible(indicator: Indicator, timeframe: Timeframe) {
     !indicator.visibleOn || indicator.visibleOn.includes(timeframe);
 }
 
+function validBuilderIndicator(value?: BuilderIndicator) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) ||
+      typeof value.id !== 'string' || !value.id.trim() || value.id.length > 256 ||
+      typeof value.name !== 'string' || !value.name.trim() || value.name.length > 80 ||
+      value.overrideColor !== undefined && !flag(value.overrideColor) ||
+      value.overrideWidth !== undefined && !flag(value.overrideWidth) ||
+      !Object.keys(value).every(key => ['id', 'name', 'inputs', 'overrideColor', 'overrideWidth'].includes(key))) return false;
+  const { inputs } = value;
+  return inputs === undefined || !!inputs && typeof inputs === 'object' && !Array.isArray(inputs) &&
+    Object.keys(inputs).length <= 128 && Object.entries(inputs).every(([key, input]) =>
+      /^[a-zA-Z_]\w*\.[a-z]+$/.test(key) && typeof input === 'string' && input.length <= 120);
+}
+
 function validIndicator(indicator: Indicator) {
   return indicator && typeof indicator.id === 'string' && !!indicator.id &&
       (availableIndicator(indicator.kind) || !!technicalDefinition(indicator.kind)) && Number.isSafeInteger(indicator.period) && indicator.period > 0 &&
       color(indicator.color) && Number.isInteger(indicator.width) && indicator.width >= 1 && indicator.width <= 5 &&
       flag(indicator.behindPrice) && flag(indicator.colorByBar) && validIndicatorOutput(indicator.outputs) &&
       (indicator.kind === 'kma' ? validKma(indicator.kma) : indicator.kma === undefined) &&
+      (indicator.kind === 'builder' ? validBuilderIndicator(indicator.builder) : indicator.builder === undefined) &&
       (indicator.kind === 'rsline' ? validRs(indicator.rs) : indicator.rs === undefined) && validTechnicalValues(indicator.kind, indicator.study) &&
     validIndicatorVisibility(indicator.visibility) &&
     (indicator.visibleOn === undefined || Array.isArray(indicator.visibleOn) &&
@@ -179,7 +203,13 @@ function validIndicator(indicator: Indicator) {
 function validIndicatorDefaults(defaults?: ChartLibrary['indicatorDefaults']) {
   return defaults === undefined || !!defaults && typeof defaults === 'object' && !Array.isArray(defaults) &&
     Object.entries(defaults).every(([kind, value]) => !!value && typeof value === 'object' && !Array.isArray(value) &&
-      validIndicator({ ...value, id: 'default', kind: kind as IndicatorKind }));
+      kind !== 'builder' && validIndicator({ ...value, id: 'default', kind: kind as IndicatorKind }));
+}
+
+function validBuilderDefaults(defaults?: ChartLibrary['builderDefaults']) {
+  return defaults === undefined || !!defaults && typeof defaults === 'object' && !Array.isArray(defaults) &&
+    Object.entries(defaults).every(([id, value]) => value?.builder?.id === id &&
+      validIndicator({ ...value, id: 'default', kind: 'builder' }));
 }
 
 function validTemplateSettings(value: TemplateSettings) {
@@ -291,7 +321,7 @@ function validFavoriteSlots(favorites: string[], slots?: Record<string, number>)
 
 export function validChartLibrary(value: ChartLibrary) {
   return !!value && (value.actionsMigrated === undefined || typeof value.actionsMigrated === 'boolean') &&
-    validIndicatorDefaults(value.indicatorDefaults) && validDrawingLibrary(value.drawingDefaults) &&
+    validIndicatorDefaults(value.indicatorDefaults) && validBuilderDefaults(value.builderDefaults) && validDrawingLibrary(value.drawingDefaults) &&
     validDrawingTemplates(value.drawingTemplates) && Array.isArray(value.favorites) && value.favorites.every(id => typeof id === 'string' && !!id) &&
     new Set(value.favorites).size === value.favorites.length && validFavoriteSlots(value.favorites, value.favoriteSlots) &&
     validFavoriteSeparators(value.favoriteSeparators) && validDrawingFavorites(value.drawingFavorites) &&

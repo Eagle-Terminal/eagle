@@ -1,0 +1,72 @@
+.eb-tabs {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 100%;
+  overflow: auto hidden;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: none;
+  user-select: none;
+}
+.eb-tab {
+  container: script-tab / inline-size;
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 0 1 auto;
+  width: 170px;
+  min-width: 45px;
+  border-right: 1px solid var(--line);
+  color: var(--eb-secondary);
+}
+.eb-tab[data-active=true] { color: var(--gold); background: var(--gold-dim); }
+.eb-tab > button:first-child {
+  justify-content: flex-start;
+  min-width: 0;
+  height: 100%;
+  flex: 1;
+  padding: 0 2px 0 5px;
+  gap: 4px;
+}
+.eb-tab > button:first-child[aria-pressed=true] { background: transparent; }
+.eb-tab > button:first-child i {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--gold);
+}
+.eb-tab button span { overflow: hidden; text-overflow: ellipsis; }
+.eb-tab > button + button {
+  width: 18px;
+  padding: 0;
+  margin-right: 2px;
+  color: var(--eb-secondary);
+}
+.eb-tab[data-pinned=true] { width: 45px; }
+.eb-tab[data-pinned=true] > button:first-child { padding-left: 3px; justify-content: center; }
+.eb-tab[data-pinned=true] span { display: none; }
+.eb-tab[data-drop]::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  inset: 1px auto 1px 0;
+  width: 2px;
+  background: var(--gold);
+}
+.eb-tab[data-drop=after]::after { left: auto; right: 0; }
+
+@container script-tab (width < 125px) {
+  .eb-tab[data-pinned=false] > button:first-child svg { display: none; }
+}
+@container script-tab (width < 80px) {
+  .eb-tab > button:first-child { padding-inline: 2px 0; }
+  .eb-tab > button:first-child i { position: absolute; top: 1px; left: 1px; width: 5px; height: 5px; }
+  .eb-tab > button + button { margin-right: 0; width: 16px; }
+}
+@container script-tab (width < 60px) {
+  .eb-tab button span {
+    text-overflow: clip;
+    mask-image: linear-gradient(to right, #000 calc(100% - 6px), transparent);
+  }
+}

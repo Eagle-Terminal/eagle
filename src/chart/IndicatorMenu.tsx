@@ -1,12 +1,13 @@
 import { isIntraday } from './timeframes.ts';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { ActionMenu } from '../ActionMenu.tsx';
-import { INDICATORS, indicatorLabel, indicatorShowsLegendValues, newIndicator, studyIntervals } from './chartSettings.ts';
+import { INDICATORS, indicatorLabel, indicatorShowsLegendValues, newBuilderIndicator, newIndicator, studyIntervals } from './chartSettings.ts';
 import type { Indicator, IndicatorDefaults, IndicatorOutput, Timeframe } from './chartSettings.ts';
 import { hasIntervalInUnit, resolveIndicatorVisibility, visibilityLimits, visibilityUnits } from './indicatorVisibility.ts';
 import type { VisibilityRange, VisibilityUnit } from './indicatorVisibility.ts';
 import { KmaFields, PeriodInput, RsFields, RsStyleFields, StudySettingField, Switch } from './StudyFields.tsx';
 import { guppyGroups, indicatorFields, seriesOverlayHasLayer, studyFieldTab, technicalDefinition } from './technicalCatalog.ts';
+import type { StudyOutput } from './technicalStudies.ts';
 
 const calculationControls = new Set([
   'sma', 'ema', 'wma', 'yearhl', 'rsi', 'macd', 'bb', 'atr', 'vwap', 'volume', 'guppy',
@@ -14,8 +15,10 @@ const calculationControls = new Set([
 ]);
 
 const tabs = ['Inputs', 'Style', 'Visibility'] as const;
+const BuilderInputs = lazy(() => import('./BuilderInputs.tsx'));
 
-export function IndicatorMenu({ anchor, indicator, timeframe, defaults, onClose, change, replace, save, clear, remove, chooseRange }: {
+export function IndicatorMenu({ anchor, indicator, timeframe, defaults, onClose, change, replace, save, clear, remove, chooseRange,
+  builderSource, builderResult }: {
   anchor: HTMLElement;
   indicator: Indicator;
   timeframe: Timeframe;
@@ -27,10 +30,15 @@ export function IndicatorMenu({ anchor, indicator, timeframe, defaults, onClose,
   clear: () => void;
   remove: () => void;
   chooseRange?: () => void;
+  builderSource?: string;
+  builderResult?: { overlay?: boolean; output?: StudyOutput };
 }) {
   const [tab, setTab] = useState<typeof tabs[number]>('Inputs');
   const [showDefaults, setShowDefaults] = useState(false);
-  const { kind, id } = indicator;
+  const { kind, id, builder } = indicator;
+  const authored = builderResult?.output?.lines[0]?.options;
+  const color = builder?.overrideColor ? indicator.color : authored?.color?.slice(0, 7) ?? indicator.color;
+  const width = builder?.overrideWidth ? indicator.width : authored?.lineWidth ?? indicator.width;
   const study = technicalDefinition(kind);
   const output = indicator.outputs ?? {};
   const intervals = studyIntervals(kind);
@@ -63,7 +71,7 @@ export function IndicatorMenu({ anchor, indicator, timeframe, defaults, onClose,
 
   return <ActionMenu anchor={anchor} label={`${indicatorLabel(indicator)} settings`} dialog onClose={onClose} maxHeight={460}
     pinnedHeader={<div className="chart-menu-head indicator-settings-head">
-      <h3>{INDICATORS.find(item => item.id === kind)?.name}</h3>
+      <h3>{builder?.name ?? INDICATORS.find(item => item.id === kind)?.name}</h3>
       <nav className="chart-menu-tabs" role="tablist" aria-label="Indicator settings tabs">
         {tabs.map(name => <button key={name} type="button" role="tab" aria-selected={tab === name} onClick={() => setTab(name)}>{name}</button>)}
       </nav>
@@ -84,6 +92,9 @@ export function IndicatorMenu({ anchor, indicator, timeframe, defaults, onClose,
           <PeriodInput period={indicator.period} onChange={period => change({ period })} />
         </label>}
         {genericFields}
+        {builder && (builderSource ? <Suspense fallback={<p className="chart-menu-empty">Loading inputs…</p>}>
+          <BuilderInputs source={builderSource} builder={builder} change={next => change({ builder: next })} />
+        </Suspense> : <p className="chart-menu-empty" role="status">Script unavailable.</p>)}
         {indicator.kma && <KmaFields settings={indicator.kma} change={kma => change({ kma })} />}
         {indicator.rs && <RsFields settings={indicator.rs} change={rs => change({ rs })} />}
         {showsCalculation && <section aria-label="Calculation">
@@ -94,20 +105,22 @@ export function IndicatorMenu({ anchor, indicator, timeframe, defaults, onClose,
         {kind === 'vwap' && !isIntraday(timeframe) && <p className="chart-menu-empty">
           Uses chart bars. With one bar per day or longer, the value is the bar's typical price.
         </p>}
-        {!showsCalculation && !fields.length && !singleAverage && !indicator.kma && !indicator.rs &&
+        {!showsCalculation && !fields.length && !singleAverage && !indicator.kma && !indicator.rs && !builder &&
           <p className="chart-menu-empty">This indicator uses the current chart interval.</p>}
       </>}
       {tab === 'Style' && <>
         {hasColor && <label className="chart-field">{indicator.rs ? 'Above MA 1' : kind === 'volume' ? 'Single-color bars' : 'Color'}
-          <input type="color" value={indicator.color} onChange={event => change({ color: event.target.value })} />
+          <input type="color" value={color} onChange={event => change({ color: event.target.value,
+            ...(builder && { builder: { ...builder, overrideColor: true } }) })} />
         </label>}
-        {hasWidth && <label className="chart-field">Line width<select value={indicator.width} onChange={event => change({ width: Number(event.target.value) })}>
-          {[1, 2, 3, 4, 5].map(width => <option key={width}>{width}</option>)}
+        {hasWidth && <label className="chart-field">Line width<select value={width} onChange={event => change({
+          width: Number(event.target.value), ...(builder && { builder: { ...builder, overrideWidth: true } }) })}>
+          {[1, 2, 3, 4, 5].map(value => <option key={value}>{value}</option>)}
         </select></label>}
         {kind === 'volume' && <label className="chart-field">Color by bar
           <input type="checkbox" checked={indicator.colorByBar} onChange={event => change({ colorByBar: event.target.checked })} />
         </label>}
-        {(singleAverage || seriesOverlayHasLayer(kind)) && <label className="chart-field">Behind Price
+        {(singleAverage || builderResult?.overlay || seriesOverlayHasLayer(kind)) && <label className="chart-field">Behind Price
           <input type="checkbox" checked={indicator.behindPrice} onChange={event => change({ behindPrice: event.target.checked })} />
         </label>}
         {genericFields}
@@ -166,7 +179,7 @@ export function IndicatorMenu({ anchor, indicator, timeframe, defaults, onClose,
       <div className="indicator-settings-footer">
         <button type="button" aria-expanded={showDefaults} onClick={() => setShowDefaults(current => !current)}>Defaults</button>
         {showDefaults && <div role="group" aria-label="Indicator defaults" className="indicator-defaults">
-          <button type="button" onClick={() => { replace(newIndicator(kind, id)); setShowDefaults(false); }}>Reset to factory</button>
+          <button type="button" onClick={() => { replace(builder ? newBuilderIndicator(builder, id) : newIndicator(kind, id)); setShowDefaults(false); }}>Reset to factory</button>
           <button type="button" onClick={() => { save(); setShowDefaults(false); }}>Save as default</button>
           <button type="button" disabled={!defaults} onClick={() => {
             if (defaults) replace({ ...structuredClone(defaults), id, kind });

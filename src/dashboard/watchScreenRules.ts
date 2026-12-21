@@ -6,6 +6,7 @@ import { technicalDefinition } from '../chart/technicalCatalog.ts';
 import type { Bar } from '../chart/barAggregation.ts';
 import type { MarketData } from './marketData.ts';
 import { compileWatchFormula } from './watchFormula.ts';
+import { dailyBars } from './watchPriceFields.ts';
 
 export const SCAN_OPERATORS = ['>', '>=', '<', '<=', '==', '!='] as const;
 export type ScanOperator = typeof SCAN_OPERATORS[number];
@@ -51,18 +52,6 @@ function numericFundamental(value: string | number | undefined): number | undefi
   if (!match) return undefined;
   const scale = fundamentalScale[match[2]?.toUpperCase() ?? ''] ?? 1;
   return Number(match[1].replace(',', '.')) * scale;
-}
-
-function dailyBars(data: MarketData, ticker: string): Bar[] {
-  const provided = data.priceBars?.[ticker]?.daily;
-  if (provided?.length) {
-    return [...provided].sort((a, b) => a.time - b.time).map(bar => ({
-      time: Math.abs(bar.time) >= 1e11 ? bar.time / 1000 : bar.time, close: bar.close,
-      open: bar.open ?? NaN, high: bar.high ?? NaN, low: bar.low ?? NaN, volume: bar.volume ?? NaN,
-    }));
-  }
-  return Object.entries(data.priceHistory?.[ticker] ?? {}).sort(([a], [b]) => a.localeCompare(b))
-    .map(([date, close]) => ({ time: Date.parse(date) / 1000, close, open: NaN, high: NaN, low: NaN, volume: NaN }));
 }
 
 function indicatorValue(kind: IndicatorKind, bars: Bar[]) {
@@ -118,6 +107,14 @@ export function compileScanRule(rule: ScanRule) {
     const right = rule.mode === 'metric' && validScanField(rule.value) ? values.field(rule.value) :
       expression ? expression(name => name === 'VALUE' && rule.field ? left : values.formula(name)) : value;
     if (rule.mode === 'code' && typeof right === 'boolean') return right;
-    return compare?.(name => name === 'LEFT' ? left : right) === true;
+    // The value input is numeric. Boolean metrics use 1 for a match and 0
+    // for a miss, while code rules still receive the original typed VALUE.
+    const result = compare?.(name => {
+      const current = name === 'LEFT' ? left : right;
+      return typeof current === 'boolean' ? Number(current) : current;
+    });
+    // Unknown inputs fail the filter, but are distinct from a definite miss
+    // when reporting how much of a linked list could be evaluated.
+    return typeof result === 'boolean' ? result : undefined;
   };
 }

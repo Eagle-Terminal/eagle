@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
 import { defaultAppearance } from './appearance.ts';
 import { MarketTicker } from './MarketTicker.tsx';
 import { contextMenuHandlers } from './ActionMenu.tsx';
 import { FlagPalettePreferences } from './dashboard/MarketFlags.tsx';
-import { AppStudio } from './dashboard/AppStudio.tsx';
 import { appPages, isAppPage, isSettingsPageId } from './settingsNavigation.ts';
 import { allJournalDates } from './dashboard/journalView.ts';
 import { DashboardGrid } from './dashboard/DashboardGrid.tsx';
@@ -27,6 +26,7 @@ import { allDashboards, dashboardPreferences, MARKETS_DASHBOARD_ID, visibleDashb
 import type { Action } from './workspace.ts';
 
 const signedOutKey = 'eagle.signed-out';
+const AppStudio = lazy(async () => ({ default: (await import('./dashboard/AppStudio.tsx')).AppStudio }));
 
 export function App() {
   const workspace = useWorkspace();
@@ -71,7 +71,7 @@ export function App() {
   return <Terminal workspace={workspace} onSignOut={() => changeSession(true)} />;
 }
 
-function Terminal({ workspace: { state, apply: applyWorkspace, undo, warning }, onSignOut }: {
+function Terminal({ workspace: { state, apply: applyWorkspace, commitBuilderProject, undo, warning }, onSignOut }: {
   workspace: ReturnType<typeof useWorkspace>; onSignOut: () => void;
 }) {
   useEffect(() => {
@@ -138,9 +138,35 @@ function Terminal({ workspace: { state, apply: applyWorkspace, undo, warning }, 
   }, [applyWorkspace, settings, state.activeDashboardId]);
   const [menuRequest, setMenuRequest] = useState<NavigationMenuRequest | null>(null);
   const [catalogAnchor, setCatalogAnchor] = useState<HTMLElement | null>(null);
+  const openAppPage = useCallback((page: keyof typeof appPages) => {
+    setCatalogAnchor(null);
+    void applyWorkspace({ type: 'open-settings', section: page });
+  }, [applyWorkspace]);
+  // Direct studio links use the same workspace navigation as Apps → Settings.
+  useEffect(() => {
+    function openStudioLink() {
+      const page = window.location.hash.slice(1);
+      if (!isAppPage(page)) return;
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+      openAppPage(page);
+    }
+    openStudioLink();
+    window.addEventListener('hashchange', openStudioLink);
+    return () => window.removeEventListener('hashchange', openStudioLink);
+  }, [openAppPage]);
   const brand = useRef<HTMLButtonElement>(null);
   const arrow = useRef<SVGSVGElement>(null);
   const nav = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (!appPage || !nav.current) return;
+    const navigation = nav.current;
+    const reveal = () => {
+      if (navigation.scrollWidth > navigation.clientWidth) navigation.scrollLeft = navigation.scrollWidth;
+    };
+    reveal();
+    window.addEventListener('resize', reveal);
+    return () => window.removeEventListener('resize', reveal);
+  }, [appPage]);
   const panel = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const returnFocus = useRef<HTMLButtonElement | null>(null);
@@ -237,7 +263,7 @@ function Terminal({ workspace: { state, apply: applyWorkspace, undo, warning }, 
     toggleFavorite: flag => void applyWorkspace({ type: 'toggle-favorite-flag', flag }),
   }}>
     <header className="site-header">
-      <div className="topbar">
+      <div className="topbar" data-studio={appPage}>
         <button ref={brand} type="button" className="brand" aria-label="Open pages and dashboards" aria-expanded={open}
           aria-controls="workspace-dropdown" aria-haspopup="dialog" title="Pages and dashboards" onClick={() => setOpen(value => !value)}
           onContextMenu={brandMenu?.onContextMenu} onKeyDown={event => {
@@ -252,6 +278,16 @@ function Terminal({ workspace: { state, apply: applyWorkspace, undo, warning }, 
           </svg>
         </button>
         <TopNavigation state={state} dashboardTabs={dashboardTabs} navRef={nav} apply={apply} auxiliaryPage={auxiliaryPage} onMenu={setMenuRequest} />
+        {appPage && <button className="studio-page-link" type="button"
+          onClick={() => openAppPage(appPage === 'builder' ? 'public-library' : 'builder')}
+          aria-label={appPage === 'builder' ? 'Public Library' : 'Back to Builder'}
+          title={appPage === 'builder' ? 'Public Library' : 'Back to Builder'}>
+          <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round"
+            strokeLinecap="round" viewBox="0 0 24 24" aria-hidden="true">
+            <path d={appPage === 'builder' ? 'M2 5Q7 3 12 6Q17 3 22 5V20Q17 18 12 21Q7 18 2 20ZM12 6V21' : 'm8 6-6 6 6 6m8-12 6 6-6 6M14 4l-4 16'}/>
+          </svg>
+          <span>{appPage === 'builder' ? 'Public Library' : 'Builder'}</span>
+        </button>}
         <TopbarTools showAddApps={hasPanelGrid} catalogOpen={catalogAnchor !== null} onAddApps={toggleCatalog}
           onSettings={showSettings} alerts={state.assetAlerts} alertHistory={state.assetAlertTriggers}
           dashboard={dashboard} apply={apply} photo={state.profile?.photo} />
@@ -262,7 +298,8 @@ function Terminal({ workspace: { state, apply: applyWorkspace, undo, warning }, 
     <main className="workspace" aria-busy={navigationLoading || undefined} aria-label={auxiliaryPage ?? (dashboard ? `Page ${dashboard.name}` : 'Eagle')}>
       {settings && <SettingsPage section={settings} select={showSettings} apply={apply} profile={state.profile} supportHistory={state.supportHistory}
         onStartTour={() => setAccountDialog('tour')} />}
-      {appPage && <AppStudio key={appPage} page={appPage} dashboard={dashboard} apps={state.catalogApps ?? []} apply={apply} />}
+      {appPage && <Suspense fallback={null}><AppStudio key={appPage} page={appPage} state={state} commit={commitBuilderProject}
+        openBuilder={() => openAppPage('builder')} /></Suspense>}
       {hasPanelGrid && <DashboardGrid key={dashboard.id} dashboard={dashboard} apply={apply} undo={undo}
         alerts={state.assetAlerts} alertHistory={state.assetAlertTriggers} openPositions={state.openPositions} journalTrades={state.journalTrades}
         journalRange={inJournal ? journalRange : undefined}
@@ -276,10 +313,7 @@ function Terminal({ workspace: { state, apply: applyWorkspace, undo, warning }, 
           }] : []))} layout={layout} onPreference={savePreference}
         appSounds={appearance.appSounds !== false}
         themeSettings={<ThemeSettings appearance={appearance} dashboardId={dashboard.id} dashboards={allItems} apply={applyWorkspace} />}
-        onCatalog={setCatalogAnchor} onToggleCatalog={toggleCatalog} onOpenAppPage={page => {
-          setCatalogAnchor(null);
-          void applyWorkspace({ type: 'open-settings', section: page });
-        }} />}
+        onCatalog={setCatalogAnchor} onToggleCatalog={toggleCatalog} onOpenAppPage={openAppPage} />}
     </main>
     <AssetAlertNotice history={state.assetAlertTriggers} />
     {accountDialog === 'sign-out' && <AccountDialog title="Sign out of Eagle" onCancel={() => setAccountDialog(undefined)}>

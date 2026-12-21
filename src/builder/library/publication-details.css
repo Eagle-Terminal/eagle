@@ -1,0 +1,137 @@
+.el-publication.grid-panel {
+  container: publication / inline-size;
+  background: var(--eb-base);
+  --el-inset: 10px;
+}
+.el-publication .el-access {
+  display: inline-flex; gap: 6px; align-items: center;
+  font-size: 11px; color: var(--gold); margin-right: 7px;
+}
+.el-actions.eb-toolbar {
+  height: auto; min-height: 36px; padding: 6px var(--el-inset); gap: 7px;
+  flex-wrap: wrap; border-bottom: 0;
+}
+.el-actions h2 {
+  margin: 0 auto 0 0;
+  font: 700 16px/1.2 Arial, sans-serif;
+  overflow-wrap: anywhere;
+}
+.el-actions.eb-toolbar > .eb-save { padding-inline: 8px; }
+.el-actions.eb-toolbar [aria-pressed=true] { color: var(--gold); }
+.el-actions.eb-toolbar > .eb-save:hover { border-color: var(--gold); }
+.el-byline {
+  display: flex; align-items: center; flex: none;
+  padding-inline: var(--el-inset); gap: 10px;
+}
+.el-portrait {
+  display: grid; place-items: center; flex: none;
+  width: 42px; height: 42px; border-radius: 50%;
+  background: var(--eb-panel);
+  box-shadow: inset 0 0 0 1px var(--line); color: var(--gold);
+}
+.el-author { display: grid; gap: 5px; font-size: 11px; }
+.el-author > div { display: flex; align-items: center; gap: 12px; }
+.el-author strong { color: var(--gold); font-size: 13px; }
+.el-author b { margin-left: 8px; }
+.el-author button, .el-publication-stats > * {
+  display: inline-flex; gap: 6px; align-items: center; white-space: nowrap;
+}
+.el-author button {
+  height: 20px; padding: 0 8px; border: 1px solid var(--eb-edge);
+  border-radius: 2px; background: var(--eb-header);
+}
+.el-author button svg, .el-publication-stats svg, .el-author button[aria-pressed=true] { color: var(--gold); }
+.el-author button:hover { color: var(--gold); background: var(--gold-dim); }
+.el-publication-stats {
+  display: flex; align-items: center; align-self: flex-end; gap: 18px; margin-left: auto;
+  font-size: 11px; font-variant-numeric: tabular-nums;
+}
+.el-publication-stats button { padding: 0; border: none; background: transparent; }
+.el-publication-stats button:hover { color: var(--gold); }
+.el-dates {
+  display: flex; gap: 12px; padding: 6px var(--el-inset) 7px;
+  color: var(--eb-secondary); font-size: 11px; line-height: 1.15;
+}
+.el-dates span + span { padding-left: 12px; border-left: 1px solid var(--eb-edge); }
+.el-publication .el-tabs {
+  flex: none; padding: 0 var(--el-inset); gap: clamp(9px, 3cqw, 22px);
+  border-block: 1px solid var(--line); flex-wrap: wrap; row-gap: 0;
+}
+.el-tabs.eb-modes > button {
+  position: relative; border: none; padding: 1px 5px 0; height: 30px;
+  color: var(--text); font-weight: 600;
+}
+.el-tabs.eb-modes > button[aria-pressed=true] { color: var(--gold); }
+.el-tabs.eb-modes > button:hover { color: var(--gold); }
+.el-tabs.eb-modes button:focus-visible { outline-offset: -2px; }
+.el-article, .el-updates {
+  flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin;
+  padding: 0 var(--el-inset); overflow-wrap: anywhere;
+}
+.el-publication[data-view=Overview] .el-article { container-type: size; }
+.el-cover {
+  display: block; position: relative; width: fit-content; max-width: min(100%, 900px); margin: 10px auto 0;
+  padding: 0; border: 1px solid var(--eb-edge); background: #080808;
+}
+.el-cover img { display: block; max-width: 100%; max-height: max(180px, 60cqh); }
+.el-cover span {
+  position: absolute; top: 0; right: 0; padding: 0 7px;
+  height: clamp(17px, 3.5cqw, 28px); display: inline-flex; gap: 3px; align-items: center;
+  background: #080808; color: #e0b669; font-size: 11.5px;
+}
+.el-cover:hover { border-color: var(--gold); }
+.el-cover:hover span { text-decoration: underline; }
+.el-view .el-copy { justify-content: flex-end; height: 29px; }
+.el-view .source-editor { flex: 1; }
+.el-view .source-editor textarea { line-height: 1.5; font-size: 12px; }
+.el-updates { margin: 0; line-height: 1.4; }
+.el-updates li {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 5px 16px;
+  padding: 9px 0; border-bottom: 1px solid var(--row-line, var(--line));
+}
+.el-updates time { color: var(--eb-secondary); }
+.el-updates strong { color: var(--gold); }
+.el-updates li > span { flex: 1 1 170px; }
+.el-workbench[data-expanded=true] .el-publication[data-view=Preview] :is(.el-byline, .el-dates) { display: none; }
+
+@container publication (max-width: 555px) {
+  .el-actions.eb-toolbar { gap: 5px; }
+  .el-actions.eb-toolbar > .eb-save { gap: 4px; padding-inline: 5px; }
+  .el-actions h2 { font-size: 14px; }
+  .el-actions button[aria-label=Favorite] span { display: none; }
+  .el-publication-stats { gap: 10px; }
+  .el-tabs.eb-modes { justify-content: space-between; gap: 2px; }
+  .el-tabs.eb-modes > button { padding-inline: 2px; }
+}
+@container publication (max-width: 465px) {
+  .el-actions button[aria-label="Open in Builder"] span { display: none; }
+  .el-byline, .el-dates, .el-actions.eb-toolbar, .el-article, .el-tabs.eb-modes { padding-inline: 7px; }
+  .el-tabs.eb-modes { font-size: 11px; }
+  .el-portrait { width: 36px; height: 36px; }
+  .el-byline, .el-author > div { gap: 7px; }
+  .el-publication-stats, .el-dates { gap: 7px; }
+  .el-dates span + span { padding-left: 7px; }
+  .el-publication-stats > * { gap: 3px; }
+  .el-cover span { font-size: 10px; padding-inline: 4px; }
+}
+@container publication (max-width: 385px) {
+  .el-actions h2 { font-size: 13px; }
+  .el-actions.eb-toolbar { gap: 4px; }
+  .el-actions.eb-toolbar > .eb-save { padding-inline: 4px; }
+  .el-byline { flex-wrap: wrap; }
+  .el-publication-stats { font-size: 10.5px; }
+  .el-author button { padding-inline: 4px; }
+  .el-author b { margin-left: 3px; }
+  .el-dates { font-size: 10.5px; }
+  .el-tabs.eb-modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; }
+  .el-tabs.eb-modes > button { height: 24px; }
+}
+@container publication (max-width: 335px) {
+  .el-actions h2 { flex-basis: 100%; }
+  .el-actions button[aria-label="Open in Builder"] span, .el-actions button[aria-label=Favorite] span { display: inline; }
+  .el-publication-stats { margin-left: 0; }
+  .el-dates { flex-wrap: wrap; }
+}
+@container publication (max-width: 305px) {
+  .el-actions button[aria-label=Favorite] span { display: none; }
+}

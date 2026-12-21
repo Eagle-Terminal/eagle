@@ -110,6 +110,8 @@ const server = createServer(async (req, res) => {
     return res.writeHead(401, { 'Cache-Control': 'no-store' }).end();
   }
   if (req.method === 'GET' && address.pathname === '/api/metric-inputs') {
+    // Group discovery is read-only, including malformed requests with both parameters.
+    if (address.searchParams.has('universe')) return serveHistoryRoute(readMetrics, req, res);
     const symbol = address.searchParams.get('symbol');
     const listed = historySymbolFor(symbol);
     if (listed && !isCryptoSymbol(listed)) await collect(symbol);
