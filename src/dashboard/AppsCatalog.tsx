@@ -20,7 +20,7 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
   preferences?: CatalogPreferences;
   layout?: typeof DEFAULT_PREFERENCES;
   onPreference?: SavePreference;
-  onAdd: (app: CatalogApp) => void | Promise<boolean | undefined>;
+  onAdd: (app: CatalogApp) => Promise<boolean>;
   onDelete: (kind: string) => Promise<boolean>;
   onMove: (kind: string, from: CatalogSection, to: CatalogSection, insertion?: CatalogInsertion) => Promise<boolean>;
   onSetExpanded: (section: CatalogSection, expanded: boolean) => Promise<boolean>;
@@ -202,7 +202,7 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
                     onClick={() => {
                       if (layout.joined) return;
                       if (soundsEnabled) playAppSound('click');
-                      void Promise.resolve(onAdd(app)).then(added => setAddFailed(added === false));
+                      void onAdd(app).then(added => setAddFailed(!added));
                     }} onDragStart={event => {
                       setDragSource({ kind: app.kind, section });
                       setControl(null);

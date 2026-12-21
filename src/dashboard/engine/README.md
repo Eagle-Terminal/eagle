@@ -42,22 +42,7 @@ Um painel é qualquer objeto com `{ id, x, y, w, h }` em **células**; o motor p
 
 ## Ligando o "Add Apps"
 
-Cada app do catálogo declara o tamanho com que entra. Os valores de referência, em colunas × linhas:
-
-| Tamanho | Apps |
-| --- | --- |
-| 8 × 8 | Gráfico, mapa de calor, gráfico de bolhas, ranking de temas |
-| 6 × 8 | Screener, watchlist |
-| 6 × 6 | Painel de dados, alertas |
-
-```tsx
-// Clique no catálogo
-const placement = newPanelPlacement(panels, app.w, app.h)
-if (placement) save(addPanel(panels, { id: crypto.randomUUID(), kind: app.kind, ...placement.rect }, placement.split))
-
-// Ponteiro ou foco sobre o item do catálogo: só mostra o destino, sem mexer em ninguém
-const grid = useGridGestures({ panels, onChange: save, suggestion: { id: 'preview', kind: app.kind, ...rect } })
-```
+Um clique no catálogo envia `add-dashboard-panel`. O estado do workspace calcula o encaixe sobre a disposição salva mais recente e aplica `addPanel` na mesma alteração. O catálogo fornece a largura e a altura preferidas. Para o gráfico, o clique parte de 20 × 16 células.
 
 Para arrastar um item do catálogo até a grade, use o arrasto nativo do navegador. No `dragstart`, faça `event.dataTransfer.setData(GRID_PANEL_DRAG, panel.id)` e passe o painel em `insertion`. A grade mostra o destino sob o ponteiro e grava ao soltar.
 

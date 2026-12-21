@@ -366,21 +366,20 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
     return { ...panel, seasonality: { ...defaultSeasonality, ticker } };
   }
 
-  async function add(app: CatalogApp) {
-    if (app.kind === 'separator') {
-      const gap = selectableGaps.find(candidate => !panels.some(panel => panel.kind === 'separator' && separatorGap(panel, selectableGaps)?.id === candidate.id))
-        ?? selectableGaps[0];
-      if (!gap) return;
-      const vertical = gap.axis === 'x';
-      const w = vertical ? 1 : Math.max(1, gap.end - gap.start);
-      const h = vertical ? Math.max(1, gap.end - gap.start) : 1;
-      const x = vertical ? Math.min(DEFAULT_GRID.columns - 1, Math.floor(gap.position)) : gap.start;
-      const y = vertical ? gap.start : Math.min(grid.rows - 1, Math.floor(gap.position));
-      save([...panels, { id: crypto.randomUUID(), kind: app.kind, overlay: true, separatorBetween: gap.id,
-        separatorOrientation: vertical ? 'vertical' : 'horizontal', x, y, w, h }]);
-      return;
-    }
-    if (joined) return;
+  function addSeparator() {
+    const gap = selectableGaps.find(candidate => !panels.some(panel => panel.kind === 'separator' && separatorGap(panel, selectableGaps)?.id === candidate.id))
+      ?? selectableGaps[0];
+    if (!gap) return;
+    const vertical = gap.axis === 'x';
+    const w = vertical ? 1 : Math.max(1, gap.end - gap.start);
+    const h = vertical ? Math.max(1, gap.end - gap.start) : 1;
+    const x = vertical ? Math.min(DEFAULT_GRID.columns - 1, Math.floor(gap.position)) : gap.start;
+    const y = vertical ? gap.start : Math.min(grid.rows - 1, Math.floor(gap.position));
+    save([...panels, { id: crypto.randomUUID(), kind: 'separator', overlay: true, separatorBetween: gap.id,
+      separatorOrientation: vertical ? 'vertical' : 'horizontal', x, y, w, h }]);
+  }
+
+  function add(app: CatalogApp) {
     const size = app.kind === 'chart' ? { w: 20, h: 16 } : { w: app.w, h: app.h };
     const panel = newAppPanel(app, { x: 0, y: 0, ...size });
     return apply({ type: 'add-dashboard-panel', folderId: dashboard.folderId, id: dashboard.id, panel });
@@ -765,7 +764,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
       orientation={selectedSeparator.separatorOrientation ?? 'horizontal'} canRotate={direction => gaps.some(gap => gap.axis === (direction === 'vertical' ? 'x' : 'y'))}
       onRotate={direction => rotateSeparator(selectedSeparator, direction)}
       onDelete={() => save(panels.filter(panel => panel.id !== selectedSeparator.id))} onClose={() => setSeparatorMenu(undefined)} />}
-    {catalogOpen && <AppsCatalog onAddSeparator={selectableGaps.length ? () => add(byKind.get('separator')!) : undefined} themeSettings={themeSettings} soundsEnabled={appSounds} onOpenAppPage={onOpenAppPage} apps={apps} preferences={catalogPreferences} layout={layout} onPreference={onPreference} onAdd={add}
+    {catalogOpen && <AppsCatalog onAddSeparator={selectableGaps.length ? addSeparator : undefined} themeSettings={themeSettings} soundsEnabled={appSounds} onOpenAppPage={onOpenAppPage} apps={apps} preferences={catalogPreferences} layout={layout} onPreference={onPreference} onAdd={add}
       onDelete={kind => apply({ type: 'delete-catalog-app', kind })} onClose={closeCatalog}
       onMove={(kind, from, to, insertion) => apply({ type: 'move-catalog-app', kind, from, to, insertion })}
       onSetExpanded={(section, expanded) => apply({ type: 'set-catalog-section', section, expanded })}
