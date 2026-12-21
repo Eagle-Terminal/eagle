@@ -1,0 +1,13 @@
+.notebook-row { display: flex; align-items: center; min-width: 0; border-bottom: 1px solid var(--row-line, #242424); }
+.notebook-row-target { flex: 1; cursor: default; }
+.notebook-row .notebook-row-target:is(:hover, [aria-pressed='true']) { color: var(--gold); }
+.notebook-row-target[aria-pressed='true'] { box-shadow: inset 2px 0 var(--gold); }
+.notebook-row-target > span { overflow: hidden; text-overflow: ellipsis; }
+.notebook-row-target > svg { flex: none; fill: none; stroke: var(--gold); }
+.notebook-row > :is(.pin-button, .dashboard-more) { display: grid; place-items: center; flex: 0 0 22px; height: 23px; color: var(--gold); }
+.notebook-row > :is(.pin-button, .dashboard-more):is(:hover, :focus-visible) { background: var(--gold-dim); }
+@media (hover: hover) {
+  .notebook-row:not(:hover):not(:focus-within) > :is(.pin-button:not([aria-pressed='true']), .dashboard-more:not([aria-expanded='true'])) {
+    opacity: 0;
+  }
+}

@@ -107,6 +107,20 @@ begin
     'audience', '{"everyone":false,"roles":[],"people":[]}'::jsonb));
   perform set_config('request.jwt.claim.sub', analyst, true);
   assert jsonb_array_length(public.eagle_team_state()->'teams'->0->'library') = 0, 'Revoked note omitted';
+
+  perform set_config('request.jwt.claim.sub', manager, true);
+  assert public.eagle_team_command(jsonb_build_object('type', 'share', 'teamId', desk,
+    'id', '00000000-0000-0000-0000-000000000075', 'content', '{"kind":"thesis","title":"Thesis","text":"{}"}'::jsonb));
+  assert public.eagle_team_thesis_reviews('00000000-0000-0000-0000-000000000075', 'Approved', 'Reviewed as manager')->0->>'actor' = '@Renamed.Manager';
+  assert public.eagle_team_command(jsonb_build_object('type', 'access', 'teamId', desk, 'id', '00000000-0000-0000-0000-000000000075',
+    'audience', '{"everyone":false,"roles":["Analyst"],"people":[]}'::jsonb));
+  perform set_config('request.jwt.claim.sub', analyst, true);
+  assert public.eagle_team_thesis_reviews('00000000-0000-0000-0000-000000000075')->0->>'action' = 'Approved';
+  begin
+    perform public.eagle_team_thesis_reviews('00000000-0000-0000-0000-000000000075', 'Declined', 'Analyst review');
+    raise exception 'Analyst recorded a manager decision';
+  exception when insufficient_privilege then null;
+  end;
 end;
 $$;
 

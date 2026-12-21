@@ -334,7 +334,8 @@ function Terminal({ workspace: { state, apply: applyWorkspace, commitBuilderProj
         alerts={state.assetAlerts} alertHistory={state.assetAlertTriggers} openPositions={state.openPositions} journalTrades={state.journalTrades}
         journalRange={inJournal ? journalRange : undefined}
         onJournalRange={inJournal ? range => { void apply({ type: 'set-journal-date-range', range }); } : undefined}
-        journalNotebook={state.journalNotebook} journalModelBooks={state.journalModelBooks}
+        journalNotebook={state.journalNotebook} journalModelBooks={state.journalModelBooks} journalTheses={state.journalTheses}
+        journalAuthor={account ? '@' + account.profile.username : profile?.name?.trim() || 'Notebook owner'}
         team={account ? { profile: account.profile, dashboards: allItems } : undefined}
         journalMarket={allItems.find(item => item.id === MARKETS_DASHBOARD_ID)?.marketData} aiTerminal={state.aiTerminal}
         catalogAnchor={catalogAnchor} customApps={state.catalogApps} catalogPreferences={state.catalogPreferences} chartLibrary={state.chartLibrary} drawingSources={allItems.flatMap(item =>

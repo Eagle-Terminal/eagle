@@ -1,0 +1,49 @@
+.notebook-theses { grid-column: 2 / -1; min-height: 0; min-width: 0; display: flex; flex-direction: column; overflow: auto; }
+.thesis-scope { border-bottom: 1px solid var(--row-line, #242424); }
+.thesis-scope button[aria-pressed='true'], .thesis-report-actions button[aria-pressed='true'] { color: var(--gold); background: var(--gold-dim); }
+.thesis-shelf { display: grid; grid-template-columns: minmax(130px, 1fr) minmax(220px, 3fr); min-height: 0; flex: 1; }
+.thesis-report-list { overflow: auto; border-inline-end: 1px solid var(--row-line, #242424); }
+.thesis-report-list > button { display: grid; width: 100%; gap: 5px; padding: 8px; border: 0; border-bottom: 1px solid var(--row-line, #242424); background: none; color: var(--text); text-align: left; font: inherit; overflow-wrap: anywhere; }
+.thesis-report-list > button:is(:hover, [aria-pressed='true']) { color: var(--gold); }
+.thesis-report-list > button[aria-pressed='true'] { box-shadow: inset 2px 0 var(--gold); background: var(--gold-dim); }
+.thesis-report { min-width: 0; overflow: auto; padding: 12px; }
+.thesis-report header { border-top: 2px solid var(--gold); padding-block: 9px; }
+.thesis-report header > span, .thesis-report h3 { color: var(--gold); }
+.thesis-report :is(h2,h3,p) { margin: 0; overflow-wrap: anywhere; }
+.thesis-report h2 { font-size: 19px; line-height: 1.25; margin-block: 4px; }
+.thesis-report small, .thesis-report-list small, .thesis-entry-source small { color: var(--muted); }
+.thesis-report-actions { padding-inline: 0; flex-wrap: wrap; }
+.thesis-report-sections, .thesis-edit-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.thesis-report-sections > section { border-top: 1px solid var(--row-line, #242424); padding-block: 7px; }
+.thesis-report-sections > section:first-child { grid-column: 1 / -1; }
+.thesis-report-sections p, .thesis-audit li p { white-space: pre-wrap; margin-block-start: 4px; }
+.thesis-report:is([data-template='investment'], [data-template='trade']) .thesis-report-sections { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.thesis-report[data-template='risk'] .thesis-report-sections > section { background: var(--surface-raised, #111); padding-inline: 6px; }
+.thesis-report[data-template='portfolio'] .thesis-report-sections > section:first-child { grid-column: auto; grid-row: span 3; }
+.thesis-report[data-template='client'] header { background: var(--surface-raised, #111); padding-inline: 9px; }
+.thesis-report[data-template='client'] .thesis-report-sections { grid-template-columns: 1fr; }
+.notebook-thesis-editor { display: grid; gap: 9px; padding: 9px; }
+.notebook-thesis-editor :is(label, fieldset) { display: grid; gap: 4px; min-width: 0; }
+.notebook-thesis-editor fieldset { margin: 0; padding: 0; border: 0; }
+.notebook-thesis-editor legend { margin-bottom: 5px; color: var(--gold); font-weight: 600; }
+.notebook-thesis-editor :is(input,textarea,select), .thesis-share select { box-sizing: border-box; width: 100%; min-width: 0; padding: 5px; border: 1px solid var(--control-line, #373737); background: var(--surface-raised, #111); color: var(--text); font: inherit; }
+.notebook-thesis-editor textarea { resize: vertical; }
+.thesis-template-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 5px; }
+.thesis-template-option { display: grid; justify-items: start; gap: 6px; padding: 6px; border: 1px solid var(--row-line, #242424); background: var(--surface-panel, #080808); color: var(--text); font: inherit; text-align: start; }
+.thesis-template-option:is(:hover, [aria-pressed='true']) { border-color: var(--gold); color: var(--gold); }
+.thesis-template-thumb { display: grid; grid-template-columns: repeat(2, 1fr); gap: 2px; width: 44px; height: 26px; padding: 3px; border: 1px solid var(--control-line, #373737); }
+.thesis-template-thumb i { border-top: 1px solid var(--muted); background: var(--gold-dim); }
+.thesis-template-thumb i:first-child { grid-column: 1 / -1; border-color: var(--gold); }
+.thesis-template-option:is([data-template='investment'], [data-template='trade']) .thesis-template-thumb { grid-template-columns: repeat(3, 1fr); }
+.thesis-template-option[data-template='trade'] .thesis-template-thumb i:first-child { grid-column: 1 / 3; }
+.thesis-template-option[data-template='risk'] .thesis-template-thumb i:first-child { grid-row: span 2; }
+.thesis-template-option[data-template='portfolio'] .thesis-template-thumb i:first-child { grid-column: auto; grid-row: span 3; }
+.thesis-template-option[data-template='client'] .thesis-template-thumb { grid-template-columns: 1fr; grid-template-rows: 2fr repeat(3, 1fr); }
+.thesis-audit dl { margin: 6px 0; }
+.thesis-audit dl > div, .thesis-share { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.thesis-audit dd { margin: 0; color: var(--gold); }
+.thesis-audit ol { list-style: none; margin: 0 0 8px; padding: 0; }
+.thesis-audit li { border-top: 1px solid var(--row-line, #242424); padding: 6px 0; overflow-wrap: anywhere; }
+.thesis-audit time { color: var(--muted); }
+.thesis-audit .notebook-thesis-editor { padding-inline: 0; }
+.thesis-share select { width: auto; max-width: 100%; }

@@ -18,3 +18,5 @@ No ambiente de produção, configure as mesmas variáveis com o projeto Supabase
 ## Verificação do banco
 
 O arquivo `supabase/tests/team_accounts.sql` executa em uma transação que é revertida no fim. Ele verifica confirmação de e-mail, unicidade de username, convites, identidade do autor, separação dos chats e liberação e revogação de notas. Execute em um banco de teste após a migração.
+
+Para a prévia do Notebook em `codex/notebook-theses`, aplique também `supabase/migrations/20261221000100_team_theses.sql` e configure as variáveis de Preview para essa branch. A suíte SQL inclui a leitura do histórico de uma tese compartilhada e o registro de decisões por gestores. O Notebook compartilha uma cópia da versão salva. A equipe pode ajustar o acesso em **Team → Theses** e auditar no **Notebook → Team Reports**.

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { findAccountUsername, getTeamDirectory, getTeamMessages } from '../accounts/teamService.ts';
+import { findAccountUsername, getTeamDirectory, getTeamMessages, getThesisReviews } from '../accounts/teamService.ts';
 import { normalizeTeamUsername } from './teams.ts';
 import type { TeamProfile } from './teams.ts';
 
@@ -34,6 +34,7 @@ function useTeamResource<T>(key: string | undefined, fetch: (key: string, signal
 const directoryFor = (_id: string, signal: AbortSignal) => getTeamDirectory(signal);
 export const useRemoteDirectory = (id?: string) => useTeamResource(id, directoryFor);
 export const useRemoteMessages = (room?: string) => useTeamResource(room, getTeamMessages);
+export const useRemoteThesisReviews = (id: string) => useTeamResource(id, getThesisReviews);
 
 export function useUsernameLookup(query: string) {
   const username = normalizeTeamUsername(query);

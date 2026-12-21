@@ -13,10 +13,11 @@ import { useRemoteDirectory, useRemoteMessages, useUsernameLookup } from './useR
 import type { TeamDataOption, TeamRun } from './TeamChat.tsx';
 import { directRoom, memberRole, teamHandle, teamRoles } from './teams.ts';
 import type { Team, TeamAudience, TeamCommand, TeamContent, TeamItem, TeamProfile, TeamRole } from './teams.ts';
+import { parseSharedThesis, thesisTemplate } from './theses.ts';
 import './team.css';
 
 type MainTab = 'Teams' | 'Global' | 'Messages';
-const teamTabs = ['Chat', 'Notes', 'Watchlists', 'Members'] as const;
+const teamTabs = ['Chat', 'Notes', 'Watchlists', 'Theses', 'Members'] as const;
 type TeamTab = typeof teamTabs[number];
 
 
@@ -121,8 +122,8 @@ export function TeamPanel({ account, notebook, dashboards, market }: {
           onClick={() => { setError(''); setTeamTab(tab); }}>{tab}</button>)}
       </nav>
       {teamTab === 'Members' && <TeamMembers key={team.id} team={team} actor={account.id} people={people} run={run} />}
-      {(teamTab === 'Notes' || teamTab === 'Watchlists') && <TeamLibrary key={team.id + teamTab}
-        team={team} actor={account.id} kind={teamTab === 'Notes' ? 'note' : 'watchlist'} people={people} options={options} run={run} />}
+      {(teamTab === 'Notes' || teamTab === 'Watchlists' || teamTab === 'Theses') && <TeamLibrary key={team.id + teamTab}
+        team={team} actor={account.id} kind={teamTab === 'Notes' ? 'note' : teamTab === 'Watchlists' ? 'watchlist' : 'thesis'} people={people} options={options} run={run} />}
     </>)}
     {mainTab === 'Messages' && <div className="team-form team-contact">
       <SearchField label="Private message username" placeholder="Search @username" value={query} onChange={value => {
@@ -242,7 +243,7 @@ function TeamMembers({ team, actor, people, run }: {
 }
 
 function TeamLibrary({ team, actor, kind, people, options, run }: {
-  team: Team; actor: string; kind: 'note' | 'watchlist'; people: TeamProfile[]; options: TeamDataOption[]; run: TeamRun;
+  team: Team; actor: string; kind: 'note' | 'watchlist' | 'thesis'; people: TeamProfile[]; options: TeamDataOption[]; run: TeamRun;
 }) {
   const [selected, setSelected] = useState('');
   const [editing, setEditing] = useState<string>();
@@ -252,7 +253,7 @@ function TeamLibrary({ team, actor, kind, people, options, run }: {
   const shared = team.library.filter(item => item.content.kind === kind);
 
   return <div className="team-scroll">
-    <form className="team-form team-row" onSubmit={async event => {
+    {kind !== 'thesis' && <form className="team-form team-row" onSubmit={async event => {
       event.preventDefault();
       if (choice && await run({ type: 'share', teamId: team.id, id: crypto.randomUUID(), content: choice.read() })) setSelected('');
     }}>
@@ -261,8 +262,8 @@ function TeamLibrary({ team, actor, kind, people, options, run }: {
         {choices.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
       </select></label>
       <button className="team-primary" type="submit" disabled={!choice}>Share</button>
-    </form>
-    {!shared.length && <p className="team-empty">{kind === 'note' ? 'No shared notes.' : 'No shared watchlists.'}</p>}
+    </form>}
+    {!shared.length && <p className="team-empty">{kind === 'note' ? 'No shared notes.' : kind === 'watchlist' ? 'No shared watchlists.' : 'No shared theses.'}</p>}
     {shared.map(item => <article className="team-library-item" key={item.id}>
       <div className="team-row">
         <small>{teamHandle(people.find(profile => profile.id === item.ownerId))}</small>
@@ -271,7 +272,7 @@ function TeamLibrary({ team, actor, kind, people, options, run }: {
       </div>
       <details>
         <summary>{item.content.title}</summary>
-        <p>{item.content.text}</p>
+        {kind === 'thesis' ? <ThesisSummary text={item.content.text} /> : <p>{item.content.text}</p>}
       </details>
       {editing === item.id && manager && <AccessForm item={item} people={people.filter(profile => memberRole(team, profile.id))}
         cancel={() => setEditing(undefined)} save={async audience => {
@@ -279,6 +280,12 @@ function TeamLibrary({ team, actor, kind, people, options, run }: {
         }} />}
     </article>)}
   </div>;
+}
+
+function ThesisSummary({ text }: { text: string }) {
+  const report = parseSharedThesis(text);
+  return report ? <p>{thesisTemplate(report.template).name} · Version {report.revision}<br />Review in Notebook → Team Reports.</p>
+    : <p>Report unavailable.</p>;
 }
 
 function AccessForm({ item, people, save, cancel }: {
