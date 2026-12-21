@@ -3,7 +3,11 @@ import { createRoot } from 'react-dom/client';
 import { accessConfig, takePasswordLink } from './access/configuration.ts';
 import './styles.css';
 
-const config = accessConfig(import.meta.env.VITE_EAGLE_SUPABASE_URL, import.meta.env.VITE_EAGLE_SUPABASE_PUBLISHABLE_KEY);
+const config = accessConfig(
+  import.meta.env.VITE_EAGLE_SUPABASE_URL, import.meta.env.VITE_EAGLE_SUPABASE_PUBLISHABLE_KEY,
+  import.meta.env.EAGLE_ACCESS_ENV, import.meta.env.EAGLE_STAGING_PROJECT_REF,
+);
+const local = config === 'local' && import.meta.env.DEV && ['127.0.0.1', 'localhost', '[::1]'].includes(window.location.hostname);
 const passwordLink = takePasswordLink();
 const LocalApp = lazy(async () => ({ default: (await import('./App.tsx')).App }));
 const Access = lazy(async () => {
@@ -15,7 +19,7 @@ const Access = lazy(async () => {
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <Suspense fallback={<div className="eagle-loading" role="status" aria-label="Loading Eagle"><img src="/assets/eagle.png" alt="" /></div>}>
-      {config === 'local' && !passwordLink ? <LocalApp />
+      {local && !passwordLink ? <LocalApp />
         : config === 'invalid' || config === 'local' ? <main className="eagle-start" role="alert">Eagle access is not configured.</main>
         : <Access />}
     </Suspense>

@@ -1,9 +1,17 @@
 export type AccessConfig = { url: string; key: string };
 
-export function accessConfig(url?: string, key?: string): AccessConfig | 'local' | 'invalid' {
-  if (url === undefined && key === undefined) return 'local';
-  // Keep the new terminal isolated from the lab, even with an outdated environment file.
-  const project = 'https://fbslneizynkxartimtdw.supabase.co';
+const CORE = 'fbslneizynkxartimtdw';
+const RESERVED = new Set([CORE, 'tvrkpoulnyyjlhfgraeh', 'skiyoymazgsedmpprfar']);
+
+// Shared by the browser and the API. Staging trusts a single independently
+// configured project ref, never a project inferred from the submitted URL.
+export function accessConfig(url?: string, key?: string, environment?: string, stagingRef?: string): AccessConfig | 'local' | 'invalid' {
+  if (environment === 'local' && url === undefined && key === undefined && stagingRef === undefined) return 'local';
+  let ref: string;
+  if (environment === 'production' && stagingRef === undefined) ref = CORE;
+  else if (environment === 'staging' && stagingRef && /^[a-z0-9]{20}$/.test(stagingRef) && !RESERVED.has(stagingRef)) ref = stagingRef;
+  else return 'invalid';
+  const project = 'https://' + ref + '.supabase.co';
   if ((url !== project && url !== project + '/') || !key || !/^sb_publishable_[A-Za-z0-9_-]+$/.test(key)) return 'invalid';
   return { url: project, key };
 }

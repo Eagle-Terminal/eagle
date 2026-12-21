@@ -43,6 +43,7 @@ select pg_temp.expect_error('select iam.access_state()','PT401');
 select pg_temp.login('1');
 select pg_temp.check_ok(iam.access_state()#>>'{account,status}'='uninvited','uninvited user');
 select pg_temp.expect_error('select * from iam.accounts','42501');
+select pg_temp.expect_error('select * from iam.identity_at(clock_timestamp())','42501');
 select pg_temp.expect_error('select iam.bootstrap_invite(''e@e.invalid'')','42501');
 select iam.command('{"action":"acceptInvite","commandId":"40000000-0000-4000-8000-000000000001"}');
 select pg_temp.check_ok(not iam.can_access() and iam.access_state()#>>'{account,role}'='member','metadata cannot set role');
@@ -80,6 +81,18 @@ begin
   perform pg_temp.check_ok(jsonb_array_length(sync_data->'batches')=1 and sync_data#>>'{state,sync,cursor}'='3','delta');
   perform pg_temp.check_ok(iam.command('{"action":"changes","cursor":1}')->>'reset'='true','unknown generation');
 end $$;
+savepoint missing_batch;
+reset role;
+delete from ops.changes where owner_id='10000000-0000-4000-8000-000000000002' and cursor=2;
+set local role eagle_api;
+do $$
+declare snapshot jsonb:=iam.access_state(); delta jsonb;
+begin
+  delta:=iam.command(jsonb_build_object('action','changes','generation',snapshot#>>'{sync,generation}','cursor',0));
+  perform pg_temp.check_ok(delta->>'reset'='true' and delta->'batches'='[]'::jsonb
+    and delta->'state'=snapshot,'missing intermediate change requires a complete reset');
+end $$;
+rollback to savepoint missing_batch;
 select pg_temp.login('1');
 select pg_temp.check_ok(iam.access_state()#>>'{profile,displayName}'='Eagle','owner cannot read member profile');
 select pg_temp.expect_error('select iam.command(''{"action":"suspend","targetId":"10000000-0000-4000-8000-000000000001","commandId":"40000000-0000-4000-8000-000000000005","expectedRev":2}'')','42501');
@@ -99,6 +112,39 @@ begin
 end $$;
 reset role;
 select pg_temp.expect_error('select pg_temp.register(''3'')','42501');
+select pg_temp.check_ok((select count(*)=2 from ops.audit_events e join iam.invites i on i.id=e.invite_id
+  where i.email_norm='eagle-3@example.invalid' and e.action in ('invite','cancelInvite')), 'invite and cancellation share an audit ID');
+select pg_temp.check_ok((select count(*)=2 from ops.audit_events e join iam.invites i on i.id=e.invite_id
+  where i.email_norm='eagle-2@example.invalid' and e.action in ('invite','acceptInvite')), 'acceptance keeps the original invite ID');
+select pg_temp.check_ok((select count(*)=2 from ops.audit_events where action='setRole'
+  and ((role_before='member' and role_after='admin') or (role_before='admin' and role_after='member'))),
+  'audit includes both sides of each role change');
+
+-- A verified user can outlive a reservation. Neither cancellation nor expiry
+-- allows that user's old Auth invitation to claim a replacement reservation.
+savepoint replaced_invites;
+set local role eagle_api;
+select iam.command(jsonb_build_object('action','invite','email','eagle-4@example.invalid','commandId',gen_random_uuid()));
+select iam.command(jsonb_build_object('action','invite','email','eagle-5@example.invalid','commandId',gen_random_uuid()));
+reset role;
+select pg_temp.register('4'),pg_temp.register('5');
+update iam.invites set expires_at=clock_timestamp() where email_norm='eagle-5@example.invalid';
+select iam.command(jsonb_build_object('action','cancelInvite','commandId',gen_random_uuid(),'expectedRev',1,'targetId',id))
+  from iam.invites where email_norm='eagle-4@example.invalid';
+select pg_sleep(0.01);
+set local role eagle_api;
+select iam.command(jsonb_build_object('action','invite','email','eagle-4@example.invalid','commandId',gen_random_uuid()));
+select iam.command(jsonb_build_object('action','invite','email','eagle-5@example.invalid','commandId',gen_random_uuid()));
+select pg_temp.login('4');
+select pg_temp.expect_error('select iam.command(''{"action":"acceptInvite","commandId":"40000000-0000-4000-8000-000000000044"}'')','42501');
+select pg_temp.login('5');
+select pg_temp.expect_error('select iam.command(''{"action":"acceptInvite","commandId":"40000000-0000-4000-8000-000000000045"}'')','42501');
+reset role;
+update auth.users set invited_at=clock_timestamp() where email='eagle-5@example.invalid';
+set local role eagle_api;
+select pg_temp.check_ok(iam.command(jsonb_build_object('action','acceptInvite','commandId',gen_random_uuid()))->>'status'='pending',
+  'fresh Auth invitation still requires approval');
+rollback to savepoint replaced_invites;
 update ops.changes set created_at=now()-interval '31 days' where cursor<3;
 select ops.prune_sync('10000000-0000-4000-8000-000000000002');
 set local role eagle_api;
@@ -109,15 +155,19 @@ select iam.command('{"action":"suspend","targetId":"10000000-0000-4000-8000-0000
 select pg_temp.login('2');
 select pg_temp.check_ok(not iam.can_access() and iam.access_state()#>>'{account,status}'='suspended','suspended immediately');
 select pg_temp.expect_error('select iam.command(''{"action":"changes"}'')','42501');
+select pg_temp.expect_error('select iam.command(''{"action":"updateProfile","commandId":"40000000-0000-4000-8000-000000000041"}'')','42501');
 select pg_temp.login('1');
 select iam.command('{"action":"approve","commandId":"40000000-0000-4000-8000-000000000030","targetId":"10000000-0000-4000-8000-000000000002","expectedRev":5}');
 select pg_temp.login('2');
 select pg_temp.expect_error('select iam.access_state()','PT401');
+select pg_temp.expect_error('select iam.command(''{"action":"changes"}'')','PT401');
+select pg_temp.expect_error('select iam.command(''{"action":"updateProfile","commandId":"40000000-0000-4000-8000-000000000042"}'')','PT401');
 reset role;
 insert into auth.sessions(id,user_id,created_at) values ('30000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000002',clock_timestamp());
 set local role eagle_api;
 select set_config('eagle.session_id','30000000-0000-4000-8000-000000000002',true);
 select pg_temp.check_ok(iam.can_access(),'reactivation requires fresh login');
+select pg_temp.check_ok(iam.command('{"action":"changes"}')#>>'{state,account,status}'='active','new session can run commands');
 select set_config('eagle.session_id','20000000-0000-4000-8000-000000000001',true);
 select pg_temp.expect_error('select iam.access_state()','PT401');
 reset role;

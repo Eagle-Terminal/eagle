@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { mkdtemp, writeFile, unlink, rmdir } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -10,6 +11,7 @@ import { createWebServer } from './web.mjs';
 const PROJECT = 'fbslneizynkxartimtdw';
 const ORIGIN = 'https://' + PROJECT + '.supabase.co';
 const env = {
+  EAGLE_ACCESS_ENV: 'production',
   VITE_EAGLE_SUPABASE_URL: ORIGIN,
   VITE_EAGLE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test',
   EAGLE_DATABASE_URL: 'postgresql://eagle_api.' + PROJECT + ':example@aws-1-sa-east-1.pooler.supabase.com:6543/postgres',
@@ -46,23 +48,26 @@ function fixture(settings = env) {
       return { data: { user: state.user } };
     },
   };
-  const client = {
+  const client = Object.assign(new EventEmitter(), {
     async query(sql, params) {
       state.queries.push([sql, params]);
-      if (sql.includes('set_config')) return { rowCount: Number(state.role) };
+      if (sql.startsWith('SELECT set_config')) return { rowCount: Number(state.role) };
       if (sql === 'ROLLBACK' && state.broken) throw new Error('test rollback failure');
       if (sql.includes('iam.')) {
+        if (state.disconnect) client.emit('error', new Error('disconnected'));
+        if (state.onRead) state.onRead();
         if (state.error) throw Object.assign(new Error('private database details'), { code: state.error });
-        return { rows: [{ data: state.result, allowed: state.allowed }] };
+        return { rows: state.role ? [{ data: state.result, allowed: state.allowed }] : [] };
       }
     },
     release(discard) { state.releases.push(discard); },
-  };
+  });
+  state.client = client;
   state.access = createAccessGate(settings, {
     createAuth: () => ({ auth }),
     createPool: config => {
       state.config = config;
-      return { connect: async () => client, on() {}, end() {} };
+      return { connect: async () => client, query: client.query, on() {}, end() {} };
     },
   });
   return state;
@@ -86,7 +91,7 @@ test('access is opt-in and all partially configured or mismatched deployments fa
   t.mock.method(console, 'error', () => {});
   assert.equal(validateAccessConfig(env), true);
   assert.equal(validateAccessConfig({}), false);
-  const disabled = fixture({});
+  const disabled = fixture({ EAGLE_ACCESS_ENV: 'local' });
   const local = await listen(t, createWebServer({ access: disabled.access }));
   assert.equal((await fetch(local + '/api/access')).status, 404);
   for (const settings of [
@@ -136,14 +141,15 @@ test('access checks session and user, binds the actor to this transaction, and r
   assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
   assert.deepEqual(await response.json(), state.result);
   assert.equal(state.getUserCalls, 1);
-  const [begin, context, read, commit] = state.queries;
-  assert.equal(begin[0], 'BEGIN');
+  assert.equal(state.queries.length, 1);
+  const [context] = state.queries;
+  assert.match(context[0], /^WITH actor AS MATERIALIZED/);
+  assert.match(context[0], /current_user = 'eagle_api'.*session_user = current_user.*NOT rolsuper AND NOT rolbypassrls/);
   assert.match(context[0], /set_config\('eagle\.actor_id', \$1, true\)/);
   assert.match(context[0], /set_config\('eagle\.session_id', \$2, true\)/);
   assert.deepEqual(context[1], [claims.sub, claims.session_id]);
-  assert.equal(read[0], 'SELECT iam.access_state() AS data');
-  assert.equal(commit[0], 'COMMIT');
-  assert.deepEqual(state.releases, [false]);
+  assert.match(context[0], /SELECT iam\.access_state\(\) AS data FROM actor$/);
+  assert.deepEqual(state.releases, []);
 });
 
 test('signed claims from another project, stale sessions and server-side user mismatch never reach SQL', async t => {
@@ -182,6 +188,8 @@ test('JSON writes require a stable command ID, query actions do not, and repeate
   assert.deepEqual(state.queries, []);
   const commands = [command, command, { action: 'listAccounts' }];
   for (const item of commands) assert.equal((await fetch(url, json(item))).status, 200);
+  assert.equal(state.queries[0][0], 'BEGIN ISOLATION LEVEL READ COMMITTED');
+  assert.match(state.queries[1][0], /set_config\('statement_timeout', '5000', true\)/);
   assert.deepEqual(state.queries.filter(([sql]) => sql.includes('iam.')),
     commands.map(item => ['SELECT iam.command($1::jsonb) AS data', [item]]));
 });
@@ -203,8 +211,31 @@ test('a failed SQL operation rolls back and never exposes database errors or reu
   state.role = false;
   state.error = null;
   assert.equal((await fetch(url, { headers })).status, 503);
+  assert.equal((await fetch(url, json(command))).status, 503);
   assert.equal(state.queries.at(-1)[0], 'ROLLBACK');
   assert.equal(state.releases.at(-1), true);
+});
+
+test('a disconnect during a command discards the connection and removes its error listener', async t => {
+  const state = fixture();
+  const url = await listen(t, createWebServer({ access: state.access })) + '/api/access';
+  state.disconnect = true;
+  assert.equal((await fetch(url, json(command))).status, 503);
+  assert.deepEqual(state.releases, [true]);
+  assert.equal(state.queries.some(([sql]) => sql === 'COMMIT'), false);
+  assert.equal(state.client.listenerCount('error'), 0);
+});
+
+test('an aborted market request never starts an upstream call even if authorization succeeds', async () => {
+  const state = fixture();
+  state.allowed = true;
+  const req = { headers: { authorization: headers.Authorization } };
+  const res = {};
+  state.onRead = () => { res.destroyed = true; };
+  assert.equal(await state.access.allowData(req, res), false);
+  assert.equal(await state.access.allowData(req, res), false);
+  assert.equal(state.queries.length, 1);
+  assert.equal(req.eaglePrivate, undefined);
 });
 
 test('market routes recheck account access on each call and never send the user token upstream', async t => {
@@ -230,5 +261,12 @@ test('market routes recheck account access on each call and never send the user 
   assert.equal((await fetch(url, { headers })).status, 403);
   assert.deepEqual(requests, [['/api/asset-names', 'Bearer ' + token]]);
   assert.equal(state.getUserCalls, 0);
-  assert.equal(state.queries.filter(([sql]) => sql.includes('iam.can_access()')).length, 3);
+  assert.equal(state.queries.length, 3);
+  for (const [sql, params] of state.queries) {
+    assert.match(sql, /^WITH actor AS MATERIALIZED .* SELECT iam\.can_access\(\) AS allowed FROM actor$/);
+    assert.deepEqual(params, [claims.sub, claims.session_id]);
+  }
+  state.role = false;
+  assert.equal((await fetch(url, { headers })).status, 503);
+  assert.equal(requests.length, 1);
 });

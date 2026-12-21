@@ -181,8 +181,16 @@ export function PublishDialog({ file, author, thumbnail, publication, onPublish,
   publication?: PublishedDraft; onPublish?: (request: PublishRequest) => Promise<void>;
 }) {
   const [draft, setDraft] = useState(() => publication?.draft ?? newPublishDraft(file));
-  const [custom, setCustom] = useState<CustomThumbnail | undefined>(() =>
-    publication?.thumbnail ? { url: publication.thumbnail } : undefined);
+  const [custom, setCustom] = useState<CustomThumbnail | undefined>(publication?.thumbnail);
+  const [previewUrl, setPreviewUrl] = useState<string>();
+  const image = typeof custom === 'string' ? custom : custom ? previewUrl : thumbnail;
+  // Keep the file in the draft and renew its URL when the terminal is shown again.
+  useLayoutEffect(() => {
+    if (!custom || typeof custom === 'string') return;
+    const url = URL.createObjectURL(custom);
+    setPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [custom]);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -254,7 +262,7 @@ export function PublishDialog({ file, author, thumbnail, publication, onPublish,
           <CategoryField library value={draft.section} change={section => change({ section })}/>
           <PublishTags tags={draft.tags} setTags={tags => change({ tags })}/>
         </div>
-        <PublishThumbnail thumbnail={thumbnail} custom={custom} setCustom={image => { setCustom(image); setError(''); }}/>
+        <PublishThumbnail image={image} custom={custom} setCustom={image => { setCustom(image); setError(''); }}/>
       </div>
       <div role="radiogroup" aria-label="Source code access" className="eb-source-options">
         <label>
@@ -278,7 +286,7 @@ export function PublishDialog({ file, author, thumbnail, publication, onPublish,
         changeNote={publication ? value => { setNote(value); setError(''); } : undefined}/>
     </div>
     <div {...panel('Preview')} tabIndex={0}>
-      {tab === 'Preview' && <PublishPreview draft={draft} type={file.type} author={creator} thumbnail={custom?.url ?? thumbnail}/>}
+      {tab === 'Preview' && <PublishPreview draft={draft} type={file.type} author={creator} thumbnail={image}/>}
     </div>
     <footer style={error ? { height: 'auto', minHeight: 22 } : undefined}>
       <span id="eb-publish-notice" aria-live="polite">

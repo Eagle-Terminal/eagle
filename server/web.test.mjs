@@ -8,6 +8,7 @@ import { createAccessGate } from './access.mjs';
 import { createWebServer } from './web.mjs';
 
 const TOKEN = 't'.repeat(48);
+const localAccess = () => createAccessGate({ EAGLE_ACCESS_ENV: 'local' });
 
 async function listen(t, server) {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -48,7 +49,7 @@ test('the built site serves assets and forwards only the chart routes to the his
     return res.writeHead(202).end('{}');
   });
   const base = await listen(t, service);
-  const local = await listen(t, createWebServer({ distDir, base, token: TOKEN, access: createAccessGate({}) }));
+  const local = await listen(t, createWebServer({ distDir, base, token: TOKEN, access: localAccess() }));
 
   const home = await fetch(local);
   assert.equal(await home.text(), html);
@@ -81,7 +82,7 @@ test('the built site serves assets and forwards only the chart routes to the his
 });
 
 test('missing history configuration answers with JSON unavailable on each chart route', async t => {
-  const local = await listen(t, createWebServer({ access: createAccessGate({}) }));
+  const local = await listen(t, createWebServer({ access: localAccess() }));
   for (const [route, method] of [['chart-history', 'GET'], ['chart-live', 'GET'], ['chart-notice', 'POST']]) {
     const response = await fetch(local + '/api/' + route, { method });
     assert.equal(response.status, 503);
@@ -105,7 +106,7 @@ test('the web server routes production fundamentals to the metrics service and c
     if (previous[index] === undefined) delete process.env[key];
     else process.env[key] = previous[index];
   }));
-  const local = await listen(t, createWebServer({ base, token: TOKEN, access: createAccessGate({}) }));
+  const local = await listen(t, createWebServer({ base, token: TOKEN, access: localAccess() }));
   assert.deepEqual(await (await fetch(local + '/api/metric-inputs?symbol=AAPL')).json(), { profile: { name: 'Apple' } });
   assert.deepEqual(await (await fetch(local + '/api/chart-history?symbol=AAPL&interval=1D')).json(), { bars: [] });
   assert.deepEqual(calls, [
@@ -139,7 +140,9 @@ test('the Vercel function serves the same history, live and notice routes', asyn
       else process.env[key] = value;
     }
   });
-  const { default: handler } = await import('../api/[route].js');
+  t.mock.method(console, 'error', () => {});
+  const { createApiHandler } = await import('../api/[route].js');
+  const handler = createApiHandler(localAccess());
   const preview = await listen(t, createServer(handler));
   const history = await fetch(preview + '/api/chart-history?symbol=AAPL&interval=30m');
   assert.equal(history.status, 200);

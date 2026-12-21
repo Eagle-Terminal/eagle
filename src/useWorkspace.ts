@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { accountLocal, accountStorageKey, matchesStorageChange, storageGeneration } from './accountStorage.ts';
+import { accountLocal, accountStorageKey, isAccountStorageLocked, matchesStorageChange, storageGeneration } from './accountStorage.ts';
 import { allDashboards, initialWorkspace, keepWorkspaceView, parseWorkspace, workspaceReducer, workspaceView } from './workspace.ts';
 import type { Action, Dashboard, Workspace } from './workspace.ts';
 import { serializeWorkspace } from './dashboard/workspaceCompatibility.ts';
@@ -107,7 +107,7 @@ export function useWorkspace() {
 
   const transact = useCallback(async (operation: (current: Snapshot) => Snapshot, requireSave = false) => {
     function expired() {
-      if (generation === storageGeneration()) return false;
+      if (generation === storageGeneration() && !isAccountStorageLocked()) return false;
       if (requireSave) throw new Error('Your session changed. Reopen the Builder before saving.');
       return true;
     }

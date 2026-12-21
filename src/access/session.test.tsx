@@ -1,12 +1,13 @@
-import { cleanup, dispatch, render } from '../../test/render.mjs';
+import { byLabel, cleanup, click, dispatch, render } from '../../test/render.mjs';
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { act } from 'react';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
-import { accountStorageKey } from '../accountStorage.ts';
+import { accountLocal, accountStorageKey, setAccountStorageScope, storageGeneration } from '../accountStorage.ts';
+import { initialWorkspace } from '../workspace.ts';
 import { eagleFetch } from '../eagleFetch.ts';
 import { accessConfig, takePasswordLink } from './configuration.ts';
-import { checkAccess, watchAccess } from './session.ts';
+import { authStorageKey, checkAccess, watchAccess } from './session.ts';
 import type { AccessState } from './session.ts';
 import { createAccess, TerminalAccess } from './Access.tsx';
 
@@ -21,7 +22,9 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
 function stubAuth() {
   let session: Session | null = null;
   let listener: (event: string, next: Session | null) => void = () => {};
-  const emit = (next: Session | null) => { session = next; listener(next ? 'SIGNED_IN' : 'SIGNED_OUT', session); };
+  const setShared = (next: Session | null) => { session = next; };
+  const announce = (next: Session | null) => listener(next ? 'SIGNED_IN' : 'SIGNED_OUT', next);
+  const emit = (next: Session | null) => { setShared(next); announce(next); };
   const auth = {
     getSession: async () => ({ data: { session } }),
     onAuthStateChange: (cb: typeof listener) => {
@@ -35,7 +38,7 @@ function stubAuth() {
       return { error: null };
     },
   } as unknown as SupabaseClient['auth'];
-  return { emit, auth };
+  return { emit, auth, setShared, announce };
 }
 
 afterEach(async () => {
@@ -43,15 +46,16 @@ afterEach(async () => {
   window.history.replaceState(null, '', '/');
 });
 
-test('only an unconfigured build uses the local terminal', () => {
-  assert.equal(accessConfig(), 'local');
-  assert.equal(accessConfig('', ''), 'invalid');
-  assert.equal(accessConfig(project), 'invalid');
-  assert.equal(accessConfig(undefined, key), 'invalid');
-  assert.equal(accessConfig(project + '.example', key), 'invalid');
-  assert.equal(accessConfig('https://other.supabase.co', key), 'invalid');
-  assert.equal(accessConfig(project, 'sb_secret_forbidden'), 'invalid');
-  assert.deepEqual(accessConfig(project + '/', key), { url: project, key });
+test('missing configuration cannot enable the local terminal', () => {
+  assert.equal(accessConfig(), 'invalid');
+  assert.equal(accessConfig(project, key), 'invalid');
+  assert.equal(accessConfig('', '', 'production'), 'invalid');
+  assert.equal(accessConfig(project, undefined, 'production'), 'invalid');
+  assert.equal(accessConfig(undefined, key, 'production'), 'invalid');
+  assert.equal(accessConfig(project + '.example', key, 'production'), 'invalid');
+  assert.equal(accessConfig('https://other.supabase.co', key, 'production'), 'invalid');
+  assert.equal(accessConfig(project, 'sb_secret_forbidden', 'production'), 'invalid');
+  assert.deepEqual(accessConfig(project + '/', key, 'production'), { url: project, key });
 });
 
 test('password fragment is consumed once and errors or unrelated credentials never authorize access', () => {
@@ -158,6 +162,7 @@ test('session revocation stops private writes and API requests, account switch d
   assert.throws(() => accountStorageKey('draft'));
   await assert.rejects(eagleFetch('/api/chart-history'));
   emit(bob);
+  await flush();
   assert.equal(reload.mock.callCount(), 1);
   assert.throws(() => accountStorageKey('draft'));
 });
@@ -185,8 +190,13 @@ test('expired access and a stale active reply after logout cannot reopen the ter
   const states: AccessState[] = [];
   const reload = t.mock.fn();
   const deferred = Promise.withResolvers<Response>();
+  const started = Promise.withResolvers<void>();
   let expired = true;
-  t.mock.method(globalThis, 'fetch', async () => expired ? response('active', 'alice', '2000-01-01T00:00:00Z') : deferred.promise);
+  t.mock.method(globalThis, 'fetch', async () => {
+    if (expired) return response('active', 'alice', '2000-01-01T00:00:00Z');
+    started.resolve();
+    return deferred.promise;
+  });
   const watcher = watchAccess(auth, project, s => states.push(s), reload);
   t.after(() => watcher.close());
   emit(alice);
@@ -194,6 +204,7 @@ test('expired access and a stale active reply after logout cannot reopen the ter
   assert.equal(states.at(-1), 'expired');
   expired = false;
   emit(alice);
+  await started.promise;
   await watcher.signOut();
   deferred.resolve(response('active'));
   await flush();
@@ -217,4 +228,225 @@ test('login uses password sign-in only and a pending account cannot mount App', 
   assert.equal(container.querySelector('.site-header'), null);
   await act(async () => emit(null));
   assert.ok(container.querySelector('form'));
+});
+
+test('a stale sign-in notification cannot select storage for the wrong account', async t => {
+  const { auth, setShared, announce } = stubAuth();
+  const tokens: string[] = [];
+  const opened: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const token = new Headers(init.headers).get('authorization')!;
+    tokens.push(token);
+    return response('active', token === 'Bearer bob-token' ? 'bob' : 'alice');
+  });
+  const watcher = watchAccess(auth, project, (state, actor) => {
+    if (state === 'active') opened.push(actor!.id);
+  });
+  t.after(() => watcher.close());
+  setShared(alice);
+  announce(bob);
+  await flush();
+  assert.deepEqual(tokens, ['Bearer alice-token']);
+  assert.deepEqual(opened, ['alice']);
+  assert.match(accountStorageKey('draft'), /alice/);
+});
+
+test('a silent account switch while loading App and a rotated token both require a fresh decision', async t => {
+  const { auth, emit, setShared } = stubAuth();
+  const preparing = Promise.withResolvers<void>();
+  const ready = Promise.withResolvers<void>();
+  const tokens: string[] = [];
+  const opened: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const token = new Headers(init.headers).get('authorization')!;
+    tokens.push(token);
+    if (token === 'Bearer bob-token') return response('active', 'bob');
+    if (token === 'Bearer alice-token') {
+      setShared({ ...alice, access_token: 'fresh' });
+      return response('suspended');
+    }
+    return response('active');
+  });
+  const watcher = watchAccess(auth, project, (state, actor) => {
+    if (state === 'active') opened.push(actor!.id);
+  }, undefined, () => { preparing.resolve(); return ready.promise; });
+  t.after(() => watcher.close());
+  emit(bob);
+  await preparing.promise;
+  assert.throws(() => accountStorageKey('draft'));
+  setShared(alice);
+  ready.resolve();
+  await flush();
+  assert.deepEqual(tokens, ['Bearer bob-token', 'Bearer alice-token', 'Bearer fresh']);
+  assert.deepEqual(opened, ['alice']);
+  assert.match(accountStorageKey('draft'), /alice/);
+});
+
+test('a late uninvited response cannot accept an invitation after a silent account switch', async t => {
+  const { auth, emit, setShared } = stubAuth();
+  const calls: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    calls.push(init.method ?? 'GET');
+    if (calls.length === 1) {
+      setShared(alice);
+      return response('uninvited', 'bob');
+    }
+    return response('active');
+  });
+  const watcher = watchAccess(auth, project, () => {});
+  t.after(() => watcher.close());
+  emit(bob);
+  await flush();
+  assert.deepEqual(calls, ['GET', 'GET']);
+  assert.match(accountStorageKey('draft'), /alice/);
+});
+
+test('storage changes and history restoration close the gate before rechecking the shared identity', async t => {
+  const { auth, emit, setShared } = stubAuth();
+  const reload = t.mock.fn();
+  const states: AccessState[] = [];
+  t.mock.method(globalThis, 'fetch', async () => response('active'));
+  const watcher = watchAccess(auth, project, state => states.push(state), reload);
+  t.after(() => watcher.close());
+  emit(alice);
+  await flush();
+  const generation = storageGeneration();
+  window.dispatchEvent(new window.StorageEvent('storage', { key: authStorageKey(project) }));
+  assert.throws(() => accountStorageKey('draft'));
+  await assert.rejects(eagleFetch('/api/chart-history'));
+  await flush();
+  assert.equal(states.at(-1), 'active');
+  assert.equal(storageGeneration(), generation);
+  window.dispatchEvent(new window.PageTransitionEvent('pagehide', { persisted: true }));
+  assert.throws(() => accountStorageKey('draft'));
+  emit(alice);
+  await flush();
+  assert.equal(states.at(-1), 'checking');
+  setShared(bob);
+  window.dispatchEvent(new window.PageTransitionEvent('pageshow', { persisted: true }));
+  await flush();
+  assert.equal(reload.mock.callCount(), 1);
+  assert.equal(states.at(-1), 'checking');
+  assert.throws(() => accountStorageKey('draft'));
+  assert.notEqual(storageGeneration(), generation);
+});
+
+test('a verification timeout during App loading or the final session read cannot open the terminal', async t => {
+  const { auth, emit } = stubAuth();
+  const states: AccessState[] = [];
+  let deadline = new AbortController();
+  t.mock.method(AbortSignal, 'timeout', () => deadline.signal);
+  t.mock.method(globalThis, 'fetch', async () => response('active'));
+  let slowImport = true;
+  const watcher = watchAccess(auth, project, state => states.push(state), undefined, async () => {
+    if (slowImport) deadline.abort();
+  });
+  t.after(() => watcher.close());
+  emit(alice);
+  await flush();
+  assert.equal(states.at(-1), 'error');
+  slowImport = false;
+  deadline = new AbortController();
+  let reads = 0;
+  t.mock.method(auth, 'getSession', async () => {
+    if (++reads === 2) deadline.abort();
+    return { data: { session: alice }, error: null };
+  });
+  await watcher.retry();
+  assert.equal(reads, 2);
+  assert.equal(states.at(-1), 'error');
+  assert.equal(states.includes('active'), false);
+  assert.throws(() => accountStorageKey('draft'));
+});
+
+test('a failed remote sign-out after local removal stays locked and warns before leaving', async t => {
+  const { auth, emit } = stubAuth();
+  t.mock.method(auth, 'signOut', async () => { emit(null); return { error: Error('Offline') }; });
+  t.mock.method(globalThis, 'fetch', async () => response('pending'));
+  const { container } = await render(<TerminalAccess auth={auth} project={project} isolated={() => auth} />);
+  await act(async () => emit(alice));
+  await click(container.querySelector('button')!);
+  assert.match(container.querySelector('[role=alert]')!.textContent!, /Signed out on this device.*could not confirm/);
+  assert.equal(container.querySelector('a')!.getAttribute('href'), '/');
+  await dispatch(window, new window.Event('focus'));
+  assert.equal(container.querySelector('form'), null);
+  assert.throws(() => accountStorageKey('draft'));
+  await assert.rejects(eagleFetch('/api/chart-history'));
+});
+
+test('an unconfirmed local logout allows only an explicit sign-out retry', async t => {
+  const { auth, emit } = stubAuth();
+  const reload = t.mock.fn();
+  const states: AccessState[] = [];
+  t.mock.method(globalThis, 'fetch', async () => response('active'));
+  const signOut = t.mock.method(auth, 'signOut', async () => { throw Error('Storage unavailable'); });
+  const watcher = watchAccess(auth, project, state => states.push(state), reload);
+  t.after(() => watcher.close());
+  emit(alice);
+  await flush();
+  await watcher.signOut();
+  await watcher.retry();
+  emit(alice);
+  await flush();
+  assert.equal(states.at(-1), 'signOutFailed');
+  assert.equal(reload.mock.callCount(), 0);
+  assert.throws(() => accountStorageKey('draft'));
+  signOut.mock.restore();
+  await watcher.signOut();
+  assert.equal(reload.mock.callCount(), 1);
+});
+
+test('a late sign-out click cannot remove the replacement account from another tab', async t => {
+  const { auth, emit, setShared } = stubAuth();
+  const reload = t.mock.fn();
+  const signOut = t.mock.method(auth, 'signOut');
+  t.mock.method(globalThis, 'fetch', async () => response('active'));
+  const watcher = watchAccess(auth, project, () => {}, reload);
+  t.after(() => watcher.close());
+  emit(alice);
+  await flush();
+  setShared(bob);
+  await watcher.signOut();
+  assert.equal(signOut.mock.callCount(), 0);
+  assert.equal(reload.mock.callCount(), 1);
+  assert.throws(() => accountStorageKey('draft'));
+});
+
+test('a profile draft is hidden and blocked during an outage, then restored for the verified owner', async t => {
+  await import('../App.tsx');
+  const { auth, emit } = stubAuth();
+  let status = 'active';
+  t.mock.method(globalThis, 'fetch', async () => status !== 'offline' ? Response.json({
+    account: { id: 'alice', status, expiresAt: null, role: 'member' },
+    profile: { id: 'profile', displayName: 'Original', country: 'PT', rev: 1 },
+    sync: { generation: 'first-generation' },
+  }) : new Response(null, { status: 503 }));
+  setAccountStorageScope(project, 'alice');
+  accountLocal.setItem('eagle.workspace.v1', JSON.stringify({ ...initialWorkspace(), settingsSection: 'profile' }));
+  t.after(() => localStorage.clear());
+  const { container } = await render(<TerminalAccess auth={auth} project={project} isolated={() => auth} />);
+  await act(async () => { emit(alice); await flush(); });
+  await click(byLabel('Edit Name'));
+  const input = byLabel('Name') as HTMLInputElement;
+  Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(input, 'Unsaved name');
+  await dispatch(input, new window.Event('input', { bubbles: true }));
+  const generation = storageGeneration();
+  status = 'offline';
+  await dispatch(window, new window.Event('focus'));
+  assert.match(container.querySelector('.eagle-access')!.textContent!, /Could not verify access/);
+  assert.equal(container.querySelector<HTMLElement>('.workspace')!.style.display, 'none');
+  assert.throws(() => accountLocal.setItem('draft', 'unverified'));
+  await assert.rejects(eagleFetch('/api/chart-history'));
+  status = 'active';
+  await click(container.querySelector('.eagle-access .account-primary')!);
+  assert.equal(container.querySelector('.eagle-access'), null);
+  assert.equal(storageGeneration(), generation);
+  assert.equal(byLabel('Name'), input);
+  assert.equal(input.value, 'Unsaved name');
+  assert.equal(accountLocal.getItem('draft'), null);
+  status = 'suspended';
+  await dispatch(window, new window.Event('focus'));
+  assert.equal(input.isConnected, false);
+  assert.match(container.textContent!, /access has been suspended/);
+  assert.notEqual(storageGeneration(), generation);
 });

@@ -1,8 +1,19 @@
 // The standalone build keeps the original unprefixed keys. Once authentication
 // starts, signing out must never switch a late callback back to those keys.
 let prefix: string | null = '';
+let paused = false;
 let documentOwner: string | undefined;
 let generation = 0;
+
+// Keep the same workspace generation for a temporary outage. No reads or
+// writes are possible until the same document owner is verified again.
+export function pauseAccountStorageScope() {
+  paused = true;
+}
+
+export function isAccountStorageLocked() {
+  return paused || prefix === null;
+}
 
 export function clearAccountStorageScope() {
   if (prefix !== null) generation++;
@@ -23,6 +34,7 @@ export function setAccountStorageScope(project: string, accountId: string) {
   }
   if (prefix !== next) generation++;
   documentOwner = prefix = next;
+  paused = false;
 }
 
 export function storageGeneration() {
@@ -30,12 +42,12 @@ export function storageGeneration() {
 }
 
 export function accountStorageKey(key: string) {
-  if (prefix === null) throw new Error('Account storage is locked.');
+  if (isAccountStorageLocked()) throw new Error('Account storage is locked.');
   return prefix + key;
 }
 
 export function matchesStorageChange(event: StorageEvent, ...keys: string[]) {
-  return prefix !== null && (event.key === null || keys.some(key => event.key === accountStorageKey(key)));
+  return !isAccountStorageLocked() && (event.key === null || keys.some(key => event.key === accountStorageKey(key)));
 }
 
 // Scope Eagle's own data only. The authentication client manages its session

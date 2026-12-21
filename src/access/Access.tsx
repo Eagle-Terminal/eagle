@@ -1,9 +1,10 @@
-import { lazy, useEffect, useRef, useState } from 'react';
+import { Activity, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { FormEvent, ReactNode } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { clearAccountStorageScope, storageGeneration } from '../accountStorage.ts';
-import { watchAccess } from './session.ts';
+import { authStorageKey, watchAccess } from './session.ts';
 import type { AccessState } from './session.ts';
 import type { AccessConfig, takePasswordLink } from './configuration.ts';
 import { AccessActor } from './actor.ts';
@@ -12,7 +13,7 @@ import { changePassword, PasswordChange } from './PasswordSettings.tsx';
 import './access.css';
 
 type Auth = SupabaseClient['auth'];
-const App = lazy(async () => ({ default: (await import('../App.tsx')).App }));
+type Terminal = typeof import('../App.tsx').App;
 
 function Page({ children }: { children: ReactNode }) {
   return <main className="eagle-start eagle-access">
@@ -77,14 +78,22 @@ const notices = {
   uninvited: 'An invitation is required to access Eagle.',
   checking: 'Checking access…',
   signingOut: 'Signing out…',
+  signedOutLocally: 'Signed out on this device. Eagle could not confirm that the session ended on the server.',
+  signOutFailed: 'Eagle is locked. Could not confirm sign-out on this device. Please try signing out again.',
   error: 'Could not verify access. Check your connection and try again.',
 };
 
 export function TerminalAccess({ auth, project, isolated }: { auth: Auth; project: string; isolated: () => Auth }) {
-  const [{ state, actor }, setState] = useState<{ state: AccessState; actor?: Actor }>({ state: 'checking' });
+  const [{ state, actor, App }, setState] = useState<{ state: AccessState; actor?: Actor; App?: Terminal }>({ state: 'checking' });
   const session = useRef<ReturnType<typeof watchAccess> | null>(null);
   useEffect(() => {
-    const watcher = watchAccess(auth, project, (state, actor) => setState({ state, actor }));
+    let App: Terminal | undefined;
+    const watcher = watchAccess(auth, project, (state, actor) => {
+      const update = () => setState({ state, actor, App });
+      // Apply the gate before the next paint, including the back/forward cache.
+      if (App) flushSync(update);
+      else update();
+    }, undefined, async () => { App = (await import('../App.tsx')).App; });
     session.current = watcher;
     return () => { watcher.close(); session.current = null; };
   }, [auth, project]);
@@ -92,24 +101,35 @@ export function TerminalAccess({ auth, project, isolated }: { auth: Auth; projec
     if (state !== 'active') document.title = 'Eagle Terminal';
   }, [state]);
 
-  if (state === 'active' && actor) return <AccessActor value={actor}>
-    <PasswordChange value={async (current, next) => {
-      const result = await changePassword(auth, isolated, actor.id, current, next);
-      if (result === 'updated' && (await auth.getSession()).data.session?.user.id === actor.id) await session.current?.signOut();
-      return result;
-    }}>
-      <App key={storageGeneration()} onSignOut={() => { void session.current?.signOut(); }} />
-    </PasswordChange>
-  </AccessActor>;
-  if (state === 'active') return <Page><p role="alert">{notices.error}</p></Page>;
   if (state === 'login') return <Credentials auth={auth} />;
-  return <Page>
-    <p role="status">{notices[state]}</p>
-    {state !== 'checking' && state !== 'signingOut' && <div className="eagle-access-actions">
-      <button className="settings-button" onClick={() => session.current?.signOut()}>Sign out</button>
-      <button className="settings-button account-primary" onClick={() => session.current?.retry()}>Retry</button>
-    </div>}
+  if (state === 'signedOutLocally') return <Page>
+    <p role="alert">{notices[state]}</p>
+    <a className="settings-button account-primary" href="/">Return to sign in</a>
   </Page>;
+  if (state === 'signOutFailed') return <Page>
+    <p role="alert">{notices[state]}</p>
+    <button className="settings-button" onClick={() => session.current?.signOut()}>Retry sign out</button>
+  </Page>;
+  return <>
+    {App && actor && <Activity mode={state === 'active' ? 'visible' : 'hidden'}>
+      <AccessActor value={actor}>
+        <PasswordChange value={async (current, next) => {
+          const result = await changePassword(auth, isolated, actor.id, current, next);
+          if (result === 'updated' && (await auth.getSession()).data.session?.user.id === actor.id) await session.current?.signOut();
+          return result;
+        }}>
+          <App key={storageGeneration()} onSignOut={() => { void session.current?.signOut(); }} />
+        </PasswordChange>
+      </AccessActor>
+    </Activity>}
+    {state !== 'active' && <Page>
+      <p role="status">{notices[state]}</p>
+      {state !== 'checking' && state !== 'signingOut' && <div className="eagle-access-actions">
+        <button className="settings-button" onClick={() => session.current?.signOut()}>Sign out</button>
+        <button className="settings-button account-primary" onClick={() => session.current?.retry()}>Retry</button>
+      </div>}
+    </Page>}
+  </>;
 }
 
 function InvalidLink() {
@@ -131,7 +151,9 @@ export async function createAccess(config: AccessConfig, link: ReturnType<typeof
       return fetch(input, { ...init, signal, cache: 'no-store', credentials: 'omit', redirect: 'error' });
     },
   };
-  const regular = () => createClient(config.url, config.key, { global, auth: { detectSessionInUrl: false } }).auth;
+  const regular = () => createClient(config.url, config.key, {
+    global, auth: { detectSessionInUrl: false, storageKey: authStorageKey(config.url) },
+  }).auth;
   const isolated = () => createClient(config.url, config.key, {
     global,
     auth: { detectSessionInUrl: false, persistSession: false, autoRefreshToken: false, storageKey: crypto.randomUUID() },

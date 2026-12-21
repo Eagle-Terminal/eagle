@@ -37,6 +37,7 @@ export function JournalNotebookPanel({ notebook = emptyNotebook, apply, history,
   const [chartAnchor, setChartAnchor] = useState<HTMLButtonElement>();
   const [toolIds, setTools] = useState(initialTools);
   const [error, setError] = useState('');
+  const [drafts, setDrafts] = useState(new Map<string, Partial<NotebookEntry>>());
   const search = normalizeSearch(query);
   const rows = Object.entries(notebook.entries).filter(([, note]) => {
     if (view === 'trash' ? !note.trashed : note.trashed) return false;
@@ -47,6 +48,7 @@ export function JournalNotebookPanel({ notebook = emptyNotebook, apply, history,
   const activeFolder = notebook.folders.find(folder => view === 'folder:' + folder.id);
   const editedFolder = folderMenu?.id ? notebook.folders.find(folder => folder.id === folderMenu.id) : undefined;
   const [id, current] = rows.find(([key]) => key === selected) ?? rows[0] ?? [];
+  const draft = drafts.get(id);
 
   function editNote(noteId: string, changes: Partial<NotebookEntry>) {
     return apply({ type: 'update-journal-notebook', update: state => {
@@ -55,6 +57,24 @@ export function JournalNotebookPanel({ notebook = emptyNotebook, apply, history,
       return { ...state, entries: { ...state.entries, [noteId]: { ...existing,
         updatedOn: existing.manualDate ? existing.updatedOn : easternCalendarDate(), ...changes } } };
     } });
+  }
+
+  // The account can pause while an autosave is waiting for the workspace lock.
+  // Keep only interrupted fields in this tab, without replaying them on resume.
+  async function saveFields(noteId: string, changes: Partial<NotebookEntry>) {
+    const saved = await editNote(noteId, changes);
+    setDrafts(previous => {
+      if (saved && !previous.has(noteId)) return previous;
+      const fields = { ...previous.get(noteId) };
+      if (saved) {
+        for (const key of Object.keys(changes) as (keyof NotebookEntry)[]) delete fields[key];
+      } else Object.assign(fields, changes);
+      const next = new Map(previous);
+      if (Object.keys(fields).length) next.set(noteId, fields);
+      else next.delete(noteId);
+      return next;
+    });
+    return saved;
   }
 
   async function createNote(template?: NotebookEntry) {
@@ -121,15 +141,19 @@ export function JournalNotebookPanel({ notebook = emptyNotebook, apply, history,
               <option value="">None</option>
               {notebook.folders.map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
             </select></label>
-            <label>Tags<input defaultValue={current.tags?.join(', ')} maxLength={500} placeholder="Separate with commas"
+            <label>Tags<input defaultValue={(draft?.tags ?? current.tags)?.join(', ')} maxLength={500} placeholder="Separate with commas"
               onBlur={event => {
                 const tags = journalTags(event.target.value);
-                if (tags.join(', ') !== (current.tags ?? []).join(', ')) void editNote(id, { tags });
+                if (tags.join(', ') !== (draft?.tags ?? current.tags ?? []).join(', ')) void saveFields(id, { tags });
               }} /></label>
           </div>
-          <NoteEditor note={current} saved favorites={toolIds}
+          {draft && <div role="status" className="journal-bar">
+            Unsaved changes in this tab.
+            <button type="button" onClick={() => void saveFields(id, draft)}>Retry save</button>
+          </div>}
+          <NoteEditor note={draft ? { ...current, ...draft } : current} saved favorites={toolIds}
             toggleFavorite={tool => setTools(previous => previous.includes(tool) ? previous.filter(item => item !== tool) : [...previous, tool])}
-            onEdit={changes => editNote(id, changes)}
+            onEdit={changes => saveFields(id, changes)}
             onSheetCellChange={(cell, value) => apply({ type: 'update-journal-notebook', update: state => {
               const note = state.entries[id];
               if (!note?.sheet) return state;

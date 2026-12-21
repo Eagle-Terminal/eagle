@@ -1,10 +1,9 @@
 import { readFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHistoryRoutes, serveHistoryRoute } from './historyProxy.mjs';
-import { ACCESS_MARKER, createAccessGate } from './access.mjs';
+import { createAccessGate } from './access.mjs';
 
 const BUILD_DIR = fileURLToPath(new URL('../dist/', import.meta.url));
 const TYPES = {
@@ -21,7 +20,7 @@ const TYPES = {
 
 export function createWebServer({
   distDir = BUILD_DIR, base, token, env = process.env,
-  access = createAccessGate(env, { required: existsSync(join(distDir, ACCESS_MARKER)) }),
+  access = createAccessGate(env, { required: true }),
 } = {}) {
   const routes = createHistoryRoutes({ base, token, log: message => console.warn(message) });
   const server = createServer(async (req, res) => {

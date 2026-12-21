@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { accountSession } from '../accountStorage.ts';
+import { accountSession, isAccountStorageLocked, storageGeneration } from '../accountStorage.ts';
 import { BuilderStart, type ProjectAction } from './BuilderStart.tsx';
 import type { RuntimeStatus } from './usePine.ts';
 import { BuilderToolbar, Icon } from './BuilderToolbar.tsx';
@@ -44,6 +44,12 @@ function refreshCleanTab(open: OpenScript, current?: Project): OpenScript {
 }
 
 export function Builder({ projects, author, storageError, onSave, onDelete, usageCount, published, onPublish }: Props) {
+  const [generation] = useState(storageGeneration);
+  function checkSession() {
+    if (generation !== storageGeneration() || isAccountStorageLocked()) {
+      throw new Error('Your session changed. Check your drafts before trying again.');
+    }
+  }
   const [session, setSession] = useState(() => {
     // The session belongs to this tab, but another one may have saved a newer revision.
     const restored = initialSession();
@@ -90,11 +96,16 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
   const [reset, setReset] = useState(0);
   const snapshots = useRef(new Map<string, OpenScript>());
   const checkId = useRef(0);
-  useEffect(() => () => { checkId.current++; analyzer.dispose(); }, [analyzer]);
   useEffect(() => {
+    // Restoring an Activity recreates effects after the previous run was cancelled.
+    setChecking(false);
+    return () => { checkId.current++; analyzer.dispose(); };
+  }, [analyzer]);
+  useEffect(() => {
+    if (generation !== storageGeneration() || isAccountStorageLocked()) return;
     try { accountSession.setItem(sessionKey, JSON.stringify(session)); setSessionError(false); }
     catch { setSessionError(true); }
-  }, [session]);
+  }, [session, generation]);
   function resetCheck() {
     checkId.current++;
     setChecking(false);
@@ -204,6 +215,7 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
     }
   }
   async function save(item: Project, mode: EditMode) {
+    checkSession();
     const tab = files.find(f => f.id === item.id);
     const saved = projects.find(p => p.id === item.id);
     const metadata = mode === 'rename' || mode === 'move';
@@ -214,6 +226,7 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
     try {
       if (!metadata || saved) changed = await onSave(item, metadata);
     } catch (reason) {
+      checkSession();
       if (metadata || !tab || item.source === tab.baseline) throw reason;
       const draft = { ...tab, ...item };
       update(draft);
@@ -221,6 +234,7 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
       const error = reason instanceof Error ? reason.message : 'Could not save this script.';
       throw new Error(error + (recovered ? ' Draft kept in the Builder.' : ' Keep this tab open or copy your edits.'));
     }
+    checkSession();
     if (!metadata) clearFailedSave(item.id);
     if (tab) {
       if (metadata) update({ ...tab, name: item.name, section: item.section });
@@ -241,10 +255,12 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
       item.type === 'Panel' ? 'Saved to Apps.' : item.type === 'Metric' ? 'Saved to the dashboard Screener.' : 'Saved to My Scripts and Chart indicators.');
   }
   async function deleteScript(target: Extract<Dialog, { mode: 'delete' }>) {
+    checkSession();
     if (target.saved) {
       if (!onDelete) throw new Error('Cannot delete saved scripts right now.');
       if ((usageCount?.(target.file) ?? 0) !== target.count) throw new Error('Dashboard usage changed. Cancel and check again.');
       await onDelete(target.file);
+      checkSession();
       clearFailedSave(target.file.id);
     }
     setClosed(previous => previous.filter(tab => tab.file.id !== target.file.id));
@@ -481,7 +497,9 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
       <PublishDialog file={dialog.file} author={author} thumbnail={dialog.thumbnail}
         publication={dialog.publication} onCancel={cancel}
         onPublish={!onPublish ? undefined : async request => {
+          checkSession();
           const version = await onPublish(request);
+          checkSession();
           const saved = projects.some(p => p.id === request.file.id && p.source === request.file.source);
           setDialog(undefined);
           setMessage('Published v' + version + (saved ? ' to the local library.' : ' · Save privately to keep it in My scripts.'));

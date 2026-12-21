@@ -1,16 +1,20 @@
 import { createHistoryRoutes, serveHistoryRoute } from '../server/historyProxy.mjs';
 import { createAccessGate } from '../server/access.mjs';
 
-// The standalone demo is local only. A deployment missing its configuration
-// must never silently expose the market routes.
-const access = createAccessGate(process.env, { required: process.env.VERCEL === '1' });
 const routes = createHistoryRoutes({
   base: process.env.EAGLE_HISTORY_REMOTE_URL,
   token: process.env.EAGLE_HISTORY_TOKEN,
   log: message => console.warn(message),
 });
 
-export default async function handleChartRequest(req, res) {
+// A deployed handler always requires identity, even with no system variables.
+export default createApiHandler(createAccessGate(process.env, { required: true }));
+
+export function createApiHandler(access) {
+  return (req, res) => handleChartRequest(req, res, access);
+}
+
+async function handleChartRequest(req, res, access) {
   const path = req.url?.split('?', 1)[0];
   const route = routes.get(path);
   if (!route && path !== '/api/access') return res.writeHead(404).end();
