@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { accountLocal, matchesStorageChange } from './accountStorage.ts';
 import type { MouseEvent } from 'react';
 import { defaultAppearance } from './appearance.ts';
 import { MarketTicker } from './MarketTicker.tsx';
@@ -28,28 +29,30 @@ import type { Action } from './workspace.ts';
 const signedOutKey = 'eagle.signed-out';
 const AppStudio = lazy(async () => ({ default: (await import('./dashboard/AppStudio.tsx')).AppStudio }));
 
-export function App() {
+export function App({ onSignOut }: { onSignOut?: () => void } = {}) {
   const workspace = useWorkspace();
   const [entering, setEntering] = useState(false);
   const [signedOut, setSignedOut] = useState(() => {
-    try { return localStorage.getItem(signedOutKey) === '1'; }
+    if (onSignOut) return false;
+    try { return accountLocal.getItem(signedOutKey) === '1'; }
     catch { return false; }
   });
   useEffect(() => {
+    if (onSignOut) return;
     function sync(event: StorageEvent) {
-      if (event.key === signedOutKey || event.key === null) setSignedOut(event.newValue === '1');
+      if (matchesStorageChange(event, signedOutKey)) setSignedOut(event.newValue === '1');
     }
     window.addEventListener('storage', sync);
     return () => window.removeEventListener('storage', sync);
-  }, []);
+  }, [onSignOut]);
   useEffect(() => {
     if (signedOut) document.title = 'Eagle Terminal';
   }, [signedOut]);
 
   function changeSession(signedOut: boolean) {
     try {
-      if (signedOut) localStorage.setItem(signedOutKey, '1');
-      else localStorage.removeItem(signedOutKey);
+      if (signedOut) accountLocal.setItem(signedOutKey, '1');
+      else accountLocal.removeItem(signedOutKey);
     } catch { /* Keep the exit state in this tab when storage is unavailable. */ }
     setSignedOut(signedOut);
   }
@@ -68,7 +71,7 @@ export function App() {
     </div>
   </main>;
 
-  return <Terminal workspace={workspace} onSignOut={() => changeSession(true)} />;
+  return <Terminal workspace={workspace} onSignOut={onSignOut ?? (() => changeSession(true))} />;
 }
 
 function Terminal({ workspace: { state, apply: applyWorkspace, commitBuilderProject, undo, warning }, onSignOut }: {

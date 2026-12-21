@@ -1,4 +1,5 @@
 import { useMemo, useSyncExternalStore } from 'react';
+import { accountLocal, matchesStorageChange } from '../../accountStorage.ts';
 import type { Workspace } from '../../workspace.ts';
 import type { CommitBuilderProject } from '../../useWorkspace.ts';
 import { emptyLibrary, libraryKey, readLibrary, type LibraryRepository } from './libraryStore.ts';
@@ -6,7 +7,7 @@ import { libraryChanged, localLibrary } from './localLibrary.ts';
 
 function subscribe(refresh: () => void) {
   function storage(event: StorageEvent) {
-    if (event.key === libraryKey || event.key === null) refresh();
+    if (matchesStorageChange(event, libraryKey)) refresh();
   }
   window.addEventListener('storage', storage);
   window.addEventListener(libraryChanged, refresh);
@@ -17,7 +18,7 @@ function subscribe(refresh: () => void) {
 }
 
 function snapshot() {
-  try { return localStorage.getItem(libraryKey); }
+  try { return accountLocal.getItem(libraryKey); }
   catch { return undefined; }
 }
 

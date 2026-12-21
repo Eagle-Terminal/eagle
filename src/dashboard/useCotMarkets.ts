@@ -1,3 +1,4 @@
+import { eagleFetch } from '../eagleFetch.ts';
 import { useEffect, useMemo, useState } from 'react';
 import { historyPilot } from '../chart/historyPilot.ts';
 import { validCotMarkets } from './cotPositioning.ts';
@@ -11,7 +12,7 @@ function cotRequest(market: string) {
   const cached = cache.get(market);
   if (cached && Date.now() < cached.until) return cached.pending;
   if (cache.size >= 64) cache.delete(cache.keys().next().value!);
-  const pending = fetch('/api/cot' + (market ? '?' + new URLSearchParams({ market }) : ''), { signal: AbortSignal.timeout(25_000) })
+  const pending = eagleFetch('/api/cot' + (market ? '?' + new URLSearchParams({ market }) : ''), { signal: AbortSignal.timeout(25_000) })
     .then(async response => {
       if (!response.ok) throw new Error('COT report unavailable');
       return await response.json() as unknown;

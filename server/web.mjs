@@ -1,8 +1,10 @@
 import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHistoryRoutes, serveHistoryRoute } from './historyProxy.mjs';
+import { ACCESS_MARKER, createAccessGate } from './access.mjs';
 
 const BUILD_DIR = fileURLToPath(new URL('../dist/', import.meta.url));
 const TYPES = {
@@ -17,13 +19,20 @@ const TYPES = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
-export function createWebServer({ distDir = BUILD_DIR, base, token } = {}) {
+export function createWebServer({
+  distDir = BUILD_DIR, base, token, env = process.env,
+  access = createAccessGate(env, { required: existsSync(join(distDir, ACCESS_MARKER)) }),
+} = {}) {
   const routes = createHistoryRoutes({ base, token, log: message => console.warn(message) });
-  return createServer(async (req, res) => {
+  const server = createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     const pathname = req.url?.split('?', 1)[0];
+    if (pathname === '/api/access') return access.handle(req, res);
     const api = routes.get(pathname);
-    if (api) return serveHistoryRoute(api, req, res);
+    if (api) {
+      if (await access.allowData(req, res)) return serveHistoryRoute(api, req, res);
+      return;
+    }
     if (req.method !== 'GET' && req.method !== 'HEAD') return res.writeHead(405, { Allow: 'GET, HEAD' }).end();
 
     const index = pathname === '/' || pathname === '/index.html';
@@ -45,6 +54,8 @@ export function createWebServer({ distDir = BUILD_DIR, base, token } = {}) {
       return res.writeHead(index ? 503 : 404).end();
     }
   });
+  server.once('close', () => access.close());
+  return server;
 }
 
 if (import.meta.main) {

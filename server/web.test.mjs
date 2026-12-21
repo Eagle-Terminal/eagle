@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { createAccessGate } from './access.mjs';
 import { createWebServer } from './web.mjs';
 
 const TOKEN = 't'.repeat(48);
@@ -47,7 +48,7 @@ test('the built site serves assets and forwards only the chart routes to the his
     return res.writeHead(202).end('{}');
   });
   const base = await listen(t, service);
-  const local = await listen(t, createWebServer({ distDir, base, token: TOKEN }));
+  const local = await listen(t, createWebServer({ distDir, base, token: TOKEN, access: createAccessGate({}) }));
 
   const home = await fetch(local);
   assert.equal(await home.text(), html);
@@ -80,7 +81,7 @@ test('the built site serves assets and forwards only the chart routes to the his
 });
 
 test('missing history configuration answers with JSON unavailable on each chart route', async t => {
-  const local = await listen(t, createWebServer());
+  const local = await listen(t, createWebServer({ access: createAccessGate({}) }));
   for (const [route, method] of [['chart-history', 'GET'], ['chart-live', 'GET'], ['chart-notice', 'POST']]) {
     const response = await fetch(local + '/api/' + route, { method });
     assert.equal(response.status, 503);
@@ -104,7 +105,7 @@ test('the web server routes production fundamentals to the metrics service and c
     if (previous[index] === undefined) delete process.env[key];
     else process.env[key] = previous[index];
   }));
-  const local = await listen(t, createWebServer({ base, token: TOKEN }));
+  const local = await listen(t, createWebServer({ base, token: TOKEN, access: createAccessGate({}) }));
   assert.deepEqual(await (await fetch(local + '/api/metric-inputs?symbol=AAPL')).json(), { profile: { name: 'Apple' } });
   assert.deepEqual(await (await fetch(local + '/api/chart-history?symbol=AAPL&interval=1D')).json(), { bars: [] });
   assert.deepEqual(calls, [

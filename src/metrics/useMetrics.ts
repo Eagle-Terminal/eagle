@@ -1,3 +1,4 @@
+import { eagleFetch } from '../eagleFetch.ts';
 import { historyPilot, metricHistoryHead, useChartHistory } from '../chart/historyPilot.ts';
 import { dailyRevision, observeDailyRevision, onDailyRevision } from '../chart/dailyRevision.ts';
 import { watchFieldNames } from '../dashboard/watchFormula.ts';
@@ -41,7 +42,7 @@ function spyHistory() {
 
 async function get(path: string, params: Record<string, string>) {
   try {
-    const response = await fetch(path + '?' + new URLSearchParams(params), { signal: AbortSignal.timeout(45_000) });
+    const response = await eagleFetch(path + '?' + new URLSearchParams(params), { signal: AbortSignal.timeout(45_000) });
     if (!response.ok) return;
     const body = await response.json();
     // The snapshots here ask for the newest daily window, unlike a chart

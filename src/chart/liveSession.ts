@@ -1,3 +1,4 @@
+import { eagleFetch } from '../eagleFetch.ts';
 // The session in progress for the charts of this page (docs/requirements.md, "Gráfico — intervalos intraday"): one
 // routine asks the service once a minute for the 1m bars of every symbol a chart or an indicator shows, all symbols in
 // one request, and replaces bars by their time. The bars and the provisional daily stay here, apart from the stored
@@ -42,7 +43,7 @@ async function request(symbols: string[], after?: number) {
   const params = new URLSearchParams({ symbols: symbols.join(',') });
   if (after !== undefined) params.set('after', String(after));
   counts.requests++;
-  const response = await fetch('/api/chart-live?' + params, { signal: AbortSignal.timeout(20_000) });
+  const response = await eagleFetch('/api/chart-live?' + params, { signal: AbortSignal.timeout(20_000) });
   if (!response.ok) throw new Error('Chart live session unavailable');
   return await response.json() as { session: string | null;
     symbols: Record<string, { session?: string; bars: Bar[]; provisional: Bar | null; through: number }> };

@@ -94,7 +94,7 @@ e bloqueia a cópia na interface, mas não garante sigilo no cliente.
   `localLibrary.ts` ao AppStudio. `src/dashboard/libraryInstall.ts` aplica
   uma instalação ao workspace. O adaptador remoto deverá usar a sessão
   autenticada como identidade e separar os dados por usuário.
-- A migração `supabase/migrations/20261220000100_public_library.sql` está
+- A proposta histórica `docs/20261220000100_public_library.sql` permanece fora das migrações. Não aplicar ao Eagle novo. Foi
   preparada para um projeto com `auth.users` e `auth.uid()`. A função
   `library_publish` grava metadados e código na mesma transação e recebe
   a revisão esperada, zero para publicação inicial. A revisão 1 corresponde

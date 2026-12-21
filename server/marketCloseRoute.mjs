@@ -63,7 +63,7 @@ export function createMarketCloseRoute({ key = process.env.MASSIVE_API_KEY, fetc
   }
   return async (req, res) => {
     const reply = (status, data) => res.writeHead(status, {
-      'Content-Type': 'application/json', 'Cache-Control': status === 200 ? 'public, max-age=120' : 'no-store',
+      'Content-Type': 'application/json', 'Cache-Control': status === 200 && !req.eaglePrivate ? 'public, max-age=120' : 'no-store',
     }).end(JSON.stringify(data));
     if (req.method !== 'GET' || ['cross-site', 'same-site'].includes(req.headers['sec-fetch-site'])) return reply(403, {});
     if (!key) return reply(503, { error: 'Massive market close unavailable' });

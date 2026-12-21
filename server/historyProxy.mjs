@@ -59,7 +59,7 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
     const reply = (code, body) => {
       if (res.destroyed || res.writableEnded) return;
       res.writeHead(code, { 'Content-Type': 'application/json',
-        'Cache-Control': assetNames && code === 200 ? 'private, max-age=3600' : 'no-store' });
+        'Cache-Control': assetNames && code === 200 && !req.eaglePrivate ? 'private, max-age=3600' : 'no-store' });
       res.end(body);
     };
     if (req.method !== (notice ? 'POST' : 'GET') || ['cross-site', 'same-site'].includes(req.headers['sec-fetch-site'])) {

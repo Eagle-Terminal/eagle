@@ -69,7 +69,7 @@ export function createCotRoute(fetch = globalThis.fetch) {
   }
   return async (req, res) => {
     const reply = (status, body) => res.writeHead(status, {
-      'Content-Type': 'application/json', 'Cache-Control': status === 200 ? 'public, max-age=900' : 'no-store',
+      'Content-Type': 'application/json', 'Cache-Control': status === 200 && !req.eaglePrivate ? 'public, max-age=900' : 'no-store',
       'X-Content-Type-Options': 'nosniff',
     }).end(JSON.stringify(body));
     if (req.method !== 'GET' || ['cross-site', 'same-site'].includes(req.headers['sec-fetch-site'])) return reply(403, {});

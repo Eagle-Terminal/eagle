@@ -1,3 +1,4 @@
+import { eagleFetch } from '../eagleFetch.ts';
 import { useEffect, useState } from 'react';
 
 type PanelFeed<T> = { url: string; data?: T; status: 'ready' | 'stale' | 'failed' };
@@ -12,7 +13,7 @@ export function usePanelFeed<T>(url: string | undefined, validate: (value: unkno
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
       try {
-        const response = await fetch(activeUrl, {
+        const response = await eagleFetch(activeUrl, {
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(25_000)]),
           referrerPolicy: 'same-origin',
         });

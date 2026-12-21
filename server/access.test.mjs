@@ -1,0 +1,234 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, writeFile, unlink, rmdir } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { ACCESS_MARKER, createAccessGate, validateAccessConfig } from './access.mjs';
+import { createWebServer } from './web.mjs';
+
+const PROJECT = 'fbslneizynkxartimtdw';
+const ORIGIN = 'https://' + PROJECT + '.supabase.co';
+const env = {
+  VITE_EAGLE_SUPABASE_URL: ORIGIN,
+  VITE_EAGLE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test',
+  EAGLE_DATABASE_URL: 'postgresql://eagle_api.' + PROJECT + ':example@aws-1-sa-east-1.pooler.supabase.com:6543/postgres',
+};
+const claims = {
+  sub: '00000000-0000-4000-8000-000000000001', session_id: '00000000-0000-4000-8000-000000000002',
+  iss: ORIGIN + '/auth/v1', aud: 'authenticated', role: 'authenticated', exp: Math.floor(Date.now() / 1000) + 3600,
+};
+const headers = { Authorization: 'Bearer example.test.token' };
+const command = { action: 'acceptInvite', commandId: '00000000-0000-4000-8000-000000000003' };
+const json = body => ({
+  method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+});
+
+async function listen(t, server) {
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  return 'http://127.0.0.1:' + server.address().port;
+}
+
+function fixture(settings = env) {
+  const state = {
+    claims: { ...claims }, user: { id: claims.sub }, result: { account: { id: claims.sub, status: 'pending' } },
+    getUserCalls: 0, queries: [], releases: [], role: true, allowed: false,
+  };
+  const auth = {
+    async getClaims(token) {
+      assert.equal(token, 'example.test.token');
+      return { data: { claims: state.claims }, error: state.authError };
+    },
+    async getUser(token) {
+      assert.equal(token, 'example.test.token');
+      state.getUserCalls++;
+      return { data: { user: state.user } };
+    },
+  };
+  const client = {
+    async query(sql, params) {
+      state.queries.push([sql, params]);
+      if (sql.includes('set_config')) return { rowCount: Number(state.role) };
+      if (sql === 'ROLLBACK' && state.broken) throw new Error('test rollback failure');
+      if (sql.includes('iam.')) {
+        if (state.error) throw Object.assign(new Error('private database details'), { code: state.error });
+        return { rows: [{ data: state.result, allowed: state.allowed }] };
+      }
+    },
+    release(discard) { state.releases.push(discard); },
+  };
+  state.access = createAccessGate(settings, {
+    createAuth: () => ({ auth }),
+    createPool: config => {
+      state.config = config;
+      return { connect: async () => client, on() {}, end() {} };
+    },
+  });
+  return state;
+}
+
+test('Vercel cannot downgrade to anonymous market access with all settings missing', async t => {
+  const saved = process.env;
+  t.mock.method(console, 'error', () => {});
+  let handler;
+  try {
+    process.env = { VERCEL: '1' };
+    handler = (await import('../api/[route].js?missing-config')).default;
+  } finally { process.env = saved; }
+  const root = await listen(t, createServer(handler));
+  for (const route of ['/api/asset-names', '/api/access', '/api/chart-history']) {
+    assert.equal((await fetch(root + route)).status, 503);
+  }
+});
+
+test('access is opt-in and all partially configured or mismatched deployments fail closed', async t => {
+  t.mock.method(console, 'error', () => {});
+  assert.equal(validateAccessConfig(env), true);
+  assert.equal(validateAccessConfig({}), false);
+  const disabled = fixture({});
+  const local = await listen(t, createWebServer({ access: disabled.access }));
+  assert.equal((await fetch(local + '/api/access')).status, 404);
+  for (const settings of [
+    { EAGLE_DATABASE_URL: '' }, { EAGLE_DATABASE_URL: env.EAGLE_DATABASE_URL },
+    { VITE_EAGLE_SUPABASE_URL: ORIGIN }, { EAGLE_DATABASE_CA: '' },
+    { VITE_EAGLE_SUPABASE_SERVICE_ROLE_KEY: 'forbidden' }, { VITE_EAGLE_DATABASE_URL: 'forbidden' },
+    { ...env, VITE_EAGLE_SUPABASE_URL: 'https://other.supabase.co' },
+    { ...env, VITE_EAGLE_SUPABASE_PUBLISHABLE_KEY: 'sb_secret_forbidden' },
+    { ...env, EAGLE_DATABASE_URL: env.EAGLE_DATABASE_URL.replace('eagle_api', 'postgres') },
+    { ...env, EAGLE_DATABASE_URL: env.EAGLE_DATABASE_URL.replace(PROJECT, 'other') },
+    { ...env, EAGLE_DATABASE_URL: env.EAGLE_DATABASE_URL + '?sslmode=disable' },
+    { ...env, EAGLE_DATABASE_URL: env.EAGLE_DATABASE_URL.replace('.com', '.com.example.org') },
+  ]) {
+    assert.throws(() => validateAccessConfig(settings), /^(Error: )?(Unsupported public Eagle access variable|Incomplete or invalid Eagle access configuration)$/);
+    const state = fixture(settings);
+    const base = await listen(t, createWebServer({ access: state.access }));
+    for (const route of ['/api/access', '/api/cot']) {
+      const response = await fetch(base + route, { headers });
+      assert.equal(response.status, 503);
+      assert.deepEqual(await response.json(), { error: 'unavailable' });
+    }
+    assert.equal(state.config, undefined);
+  }
+});
+
+test('a protected build cannot silently downgrade its API when the runtime environment is absent', async t => {
+  t.mock.method(console, 'error', () => {});
+  const dir = await mkdtemp(join(tmpdir(), 'eagle-access-'));
+  const marker = join(dir, ACCESS_MARKER);
+  await writeFile(marker, 'required');
+  t.after(async () => { await unlink(marker); await rmdir(dir); });
+  const base = await listen(t, createWebServer({ distDir: dir, env: {} }));
+  for (const route of ['/api/access', '/api/cot']) {
+    const response = await fetch(base + route);
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { error: 'unavailable' });
+  }
+});
+
+test('access checks session and user, binds the actor to this transaction, and returns the account unchanged', async t => {
+  const state = fixture({ ...env, EAGLE_DATABASE_CA: 'ca\\ntext', EAGLE_DATABASE_URL: env.EAGLE_DATABASE_URL + '?sslmode=require' });
+  assert.equal(state.config.connectionString, undefined);
+  assert.deepEqual(state.config.ssl, { rejectUnauthorized: true, ca: 'ca\ntext' });
+  const base = await listen(t, createWebServer({ access: state.access }));
+  const response = await fetch(base + '/api/access', { headers });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
+  assert.deepEqual(await response.json(), state.result);
+  assert.equal(state.getUserCalls, 1);
+  const [begin, context, read, commit] = state.queries;
+  assert.equal(begin[0], 'BEGIN');
+  assert.match(context[0], /set_config\('eagle\.actor_id', \$1, true\)/);
+  assert.match(context[0], /set_config\('eagle\.session_id', \$2, true\)/);
+  assert.deepEqual(context[1], [claims.sub, claims.session_id]);
+  assert.equal(read[0], 'SELECT iam.access_state() AS data');
+  assert.equal(commit[0], 'COMMIT');
+  assert.deepEqual(state.releases, [false]);
+});
+
+test('signed claims from another project, stale sessions and server-side user mismatch never reach SQL', async t => {
+  const state = fixture();
+  const url = await listen(t, createWebServer({ access: state.access })) + '/api/access';
+  assert.equal((await fetch(url)).status, 401);
+  for (const patch of [
+    { iss: ORIGIN + '/other' }, { aud: 'other' }, { role: 'service_role' }, { exp: 0 },
+    { session_id: null }, { sub: 'unknown' }, { is_anonymous: true },
+  ]) {
+    state.claims = { ...claims, ...patch };
+    assert.equal((await fetch(url, { headers })).status, 401);
+  }
+  state.claims = claims;
+  state.authError = { status: 401 };
+  assert.equal((await fetch(url, { headers })).status, 401);
+  state.authError = { status: 503 };
+  assert.equal((await fetch(url, { headers })).status, 503);
+  state.authError = null;
+  state.user = { id: 'mismatch' };
+  assert.equal((await fetch(url, { headers })).status, 401);
+  assert.deepEqual(state.queries, []);
+});
+
+test('JSON writes require a stable command ID, query actions do not, and repeated commands reach the receipt lookup', async t => {
+  const state = fixture();
+  const url = await listen(t, createWebServer({ access: state.access })) + '/api/access';
+  assert.equal((await fetch(url + '?token=forbidden', { headers })).status, 400);
+  assert.equal((await fetch(url, { headers, method: 'PUT' })).status, 405);
+  assert.equal((await fetch(url, { headers, method: 'POST', body: 'invalid' })).status, 415);
+  assert.equal((await fetch(url, { ...json(command), body: '{invalid' })).status, 400);
+  assert.equal((await fetch(url, json({ ...command, extra: 'x'.repeat(16_384) }))).status, 413);
+  for (const invalid of [null, [], { action: 'approve' }, { ...command, action: 'unknown' }]) {
+    assert.equal((await fetch(url, json(invalid))).status, 400);
+  }
+  assert.deepEqual(state.queries, []);
+  const commands = [command, command, { action: 'listAccounts' }];
+  for (const item of commands) assert.equal((await fetch(url, json(item))).status, 200);
+  assert.deepEqual(state.queries.filter(([sql]) => sql.includes('iam.')),
+    commands.map(item => ['SELECT iam.command($1::jsonb) AS data', [item]]));
+});
+
+test('a failed SQL operation rolls back and never exposes database errors or reuses a broken client', async t => {
+  const state = fixture();
+  const url = await listen(t, createWebServer({ access: state.access })) + '/api/access';
+  for (const [code, status] of Object.entries({
+    PT401: 401, '42501': 403, '22023': 400, '22P02': 400, '40001': 409, '23505': 409, PT409: 409, X: 503,
+  })) {
+    state.error = code;
+    state.broken = code === 'X';
+    const response = await fetch(url, json(command));
+    assert.equal(response.status, status);
+    assert.doesNotMatch(await response.text(), /private database details/);
+    assert.equal(state.queries.at(-1)[0], 'ROLLBACK');
+    assert.equal(state.releases.at(-1), state.broken);
+  }
+  state.role = false;
+  state.error = null;
+  assert.equal((await fetch(url, { headers })).status, 503);
+  assert.equal(state.queries.at(-1)[0], 'ROLLBACK');
+  assert.equal(state.releases.at(-1), true);
+});
+
+test('market routes recheck account access on each call and never send the user token upstream', async t => {
+  const requests = [];
+  const service = await listen(t, createServer((req, res) => {
+    requests.push([req.url, req.headers.authorization]);
+    res.end('{}');
+  }));
+  const state = fixture();
+  const token = 's'.repeat(48);
+  const base = await listen(t, createWebServer({ access: state.access, base: service, token }));
+  for (const route of ['cot', 'asset-names', 'chart-history', 'chart-live', 'chart-notice', 'metric-inputs',
+    'research', 'dex-trades', 'fmp-research', 'market-close', 'news']) {
+    assert.equal((await fetch(base + '/api/' + route)).status, 401);
+  }
+  const url = base + '/api/asset-names';
+  assert.equal((await fetch(url, { headers })).status, 403);
+  state.allowed = true;
+  const response = await fetch(url, { headers });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('Cache-Control'), 'no-store');
+  state.allowed = false;
+  assert.equal((await fetch(url, { headers })).status, 403);
+  assert.deepEqual(requests, [['/api/asset-names', 'Bearer ' + token]]);
+  assert.equal(state.getUserCalls, 0);
+  assert.equal(state.queries.filter(([sql]) => sql.includes('iam.can_access()')).length, 3);
+});

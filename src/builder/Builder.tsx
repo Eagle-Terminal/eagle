@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { accountSession } from '../accountStorage.ts';
 import { BuilderStart, type ProjectAction } from './BuilderStart.tsx';
 import type { RuntimeStatus } from './usePine.ts';
 import { BuilderToolbar, Icon } from './BuilderToolbar.tsx';
@@ -91,7 +92,7 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
   const checkId = useRef(0);
   useEffect(() => () => { checkId.current++; analyzer.dispose(); }, [analyzer]);
   useEffect(() => {
-    try { window.sessionStorage.setItem(sessionKey, JSON.stringify(session)); setSessionError(false); }
+    try { accountSession.setItem(sessionKey, JSON.stringify(session)); setSessionError(false); }
     catch { setSessionError(true); }
   }, [session]);
   function resetCheck() {

@@ -33,7 +33,7 @@ export function createAssetNamesRoute({
   return async (req, res) => {
     const reply = (status, body) => res.writeHead(status, {
       'Content-Type': 'application/json',
-      'Cache-Control': status === 200 ? 'private, max-age=3600' : 'no-store',
+      'Cache-Control': status === 200 && !req.eaglePrivate ? 'private, max-age=3600' : 'no-store',
       'X-Content-Type-Options': 'nosniff',
     }).end(body);
     if (req.method !== 'GET' || ['cross-site', 'same-site'].includes(req.headers['sec-fetch-site'])) return reply(403, '{}');

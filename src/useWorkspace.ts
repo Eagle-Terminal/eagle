@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { accountLocal, accountStorageKey, matchesStorageChange, storageGeneration } from './accountStorage.ts';
 import { allDashboards, initialWorkspace, keepWorkspaceView, parseWorkspace, workspaceReducer, workspaceView } from './workspace.ts';
 import type { Action, Dashboard, Workspace } from './workspace.ts';
 import { serializeWorkspace } from './dashboard/workspaceCompatibility.ts';
@@ -17,7 +18,7 @@ export type CommitBuilderProject = (key: string, prepare: (state: Workspace) => 
 export function readWorkspace(previous?: Snapshot): Snapshot {
   const current = previous ?? { state: initialWorkspace(), saved: null, warning: '' };
   try {
-    const saved = localStorage.getItem(storageKey);
+    const saved = accountLocal.getItem(storageKey);
     if (saved === current.saved) return current;
     const state = saved === null ? initialWorkspace() : parseWorkspace(saved);
     if (!state) return { ...current, warning: invalidWarning };
@@ -33,7 +34,7 @@ function persistWorkspace(current: Snapshot, state: Workspace, changedView = fal
     // A background tab can save changes without replacing the last page opened in another tab.
     const persisted = changedView || !current.savedView ? state : keepWorkspaceView(state, current.savedView);
     const saved = serializeWorkspace(persisted);
-    localStorage.setItem(storageKey, saved);
+    accountLocal.setItem(storageKey, saved);
     return { state, saved, warning: '', savedView: workspaceView(persisted) };
   } catch {
     return { ...current, state, warning: sessionWarning };
@@ -77,6 +78,7 @@ function keepChartViews(previous: Workspace, current: Workspace): Workspace {
 
 export function useWorkspace() {
   const [snapshot, setSnapshot] = useState(() => readWorkspace());
+  const [generation] = useState(storageGeneration);
   const latest = useRef(snapshot);
   const history = useRef<Workspace[]>([]);
 
@@ -96,27 +98,35 @@ export function useWorkspace() {
       if (!latest.current.warning) update(syncSnapshot(latest.current));
     }
     const sync = (event: StorageEvent) => {
-      if (!latest.current.warning && event.storageArea === localStorage && (event.key === storageKey || event.key === null)) refresh();
+      if (!latest.current.warning && event.storageArea === localStorage && matchesStorageChange(event, storageKey)) refresh();
     };
     window.addEventListener('storage', sync);
     refresh();
     return () => window.removeEventListener('storage', sync);
   }, [syncSnapshot, update]);
 
-  const transact = useCallback(async (operation: (current: Snapshot) => Snapshot) => {
+  const transact = useCallback(async (operation: (current: Snapshot) => Snapshot, requireSave = false) => {
+    function expired() {
+      if (generation === storageGeneration()) return false;
+      if (requireSave) throw new Error('Your session changed. Reopen the Builder before saving.');
+      return true;
+    }
     function applyTo(current: Snapshot) {
+      if (expired()) return false;
       const next = operation(current);
       update(next);
       return next.state !== current.state;
     }
 
+    if (expired()) return false;
     if (latest.current.warning) return applyTo(latest.current);
     const locks = navigator.locks;
     if (locks) {
       let entered = false;
       try {
-        return await locks.request(storageKey, () => {
+        return await locks.request(accountStorageKey(storageKey), () => {
           entered = true;
+          if (expired()) return false;
           const current = latest.current;
           return applyTo(current.warning ? current : syncSnapshot(current));
         });
@@ -126,7 +136,7 @@ export function useWorkspace() {
       }
     }
     return applyTo({ ...latest.current, warning: sessionWarning });
-  }, [syncSnapshot, update]);
+  }, [generation, syncSnapshot, update]);
 
   const apply: ApplyAction = useCallback(action => transact(current => {
     const next = applyWorkspaceAction(current, action);
@@ -145,15 +155,15 @@ export function useWorkspace() {
     await transact(current => {
       const { state, value, reconcile } = prepare(current.state);
       if (state !== current.state && current.warning) throw new Error('Cannot save changes to this workspace.');
-      const previous = localStorage.getItem(key);
-      try { localStorage.setItem(key, value); }
+      const previous = accountLocal.getItem(key);
+      try { accountLocal.setItem(key, value); }
       catch { throw new Error('This browser could not save your scripts. Copy your code before leaving.'); }
       // Even if the current layout no longer contains the app/indicator, older
       // undo entries may still refer to it. Reconcile those entries too.
       const next = state === current.state ? current : persistWorkspace(current, state);
       if (state !== current.state && next.warning) {
-        if (previous === null) localStorage.removeItem(key);
-        else localStorage.setItem(key, previous);
+        if (previous === null) accountLocal.removeItem(key);
+        else accountLocal.setItem(key, previous);
         throw new Error('Could not save the workspace. Your scripts were not changed.');
       }
       // Keep unrelated dashboard edits undoable without restoring deleted scripts.
@@ -165,7 +175,7 @@ export function useWorkspace() {
       }
       history.current = compatible.reverse();
       return next;
-    });
+    }, true);
   }, [transact]);
 
   const undo = useCallback(() => transact(current => {

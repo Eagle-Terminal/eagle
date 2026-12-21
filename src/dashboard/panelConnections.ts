@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
+import { accountLocal } from '../accountStorage.ts';
 import { PreviewMarket } from '../builder/previewMarket.ts';
 import { applyEffect, checkKey, emptyLink, validAlert, validFilter, type LinkData, type PanelEffect, type PanelLink, type Selection } from '../eagle/connection.ts';
 import { universeTicker, type UniverseDirectory } from '../eagle/universes.ts';
@@ -21,7 +22,7 @@ function validKeys(value: Storage, max: number) {
 
 function restore(key?: string): Preferences {
   if (key) try {
-    const raw = localStorage.getItem(key);
+    const raw = accountLocal.getItem(key);
     if (raw) {
       const { groups, panels } = JSON.parse(raw) as Preferences;
       const result: Preferences = { groups: {}, panels: {} };
@@ -49,7 +50,7 @@ function createSession(key?: string) {
   const group = (color: WatchFlag) => state.groups[color] ?? initial;
   const storage = (id: string) => Object.hasOwn(state.panels, id) ? state.panels[id] : emptyStorage;
   function commit(next: Preferences) {
-    if (key) try { localStorage.setItem(key, JSON.stringify(next)); }
+    if (key) try { accountLocal.setItem(key, JSON.stringify(next)); }
     catch { /* Keep the live session usable when browser storage is full or disabled. */ }
     state = next;
     listeners.forEach(listener => listener());

@@ -91,7 +91,7 @@ export function createFmpResearchRoute({ key = process.env.FMP_API_KEY, fetch = 
   }
   return async (req, res) => {
     const reply = (status, data) => res.writeHead(status, {
-      'Content-Type': 'application/json', 'Cache-Control': status === 200 ? 'public, max-age=120' : 'no-store',
+      'Content-Type': 'application/json', 'Cache-Control': status === 200 && !req.eaglePrivate ? 'public, max-age=120' : 'no-store',
     }).end(JSON.stringify(data));
     if (req.method !== 'GET' || ['cross-site', 'same-site'].includes(req.headers['sec-fetch-site'])) return reply(403, {});
     const feed = new URL(req.url ?? '/', 'http://localhost').searchParams.get('feed');

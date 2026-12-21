@@ -5,3 +5,5 @@ dist/
 *.local
 artifacts/
 .claude/
+supabase/.temp/
+supabase/.branches/
