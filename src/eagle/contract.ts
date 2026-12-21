@@ -160,8 +160,8 @@ export const panelMethods={
     example:'eagle.events.on("ativo", data=>{ if (typeof data?.symbol==="string") state.ativo=data.symbol })',
   },
   'events.emit':{
-    name:'Enviar evento aos painéis vinculados',signature:'eagle.events.emit(name, data)',type:'void',
-    description:'Em uma interação local, envie uma mensagem JSON transitória de até 4096 caracteres. Até 8 por interação. A prévia isolada não transmite ao dashboard. Assinantes não podem reenviar a mensagem.',
+    name:'Enviar evento aos painéis vinculados',signature:'eagle.events.emit(name, data?)',type:'void',
+    description:'Em uma interação local, envie uma mensagem JSON transitória de até 4096 caracteres. Se omitir data, o assinante recebe null. Até 8 por interação. A prévia isolada não transmite ao dashboard. Assinantes não podem reenviar a mensagem.',
     example:'() => eagle.events.emit("ativo",{symbol})',
   },
 } as const;

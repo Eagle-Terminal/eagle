@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { BuilderStart, type ProjectAction } from './BuilderStart.tsx';
 import type { RuntimeStatus } from './usePine.ts';
 import { BuilderToolbar, Icon } from './BuilderToolbar.tsx';
@@ -6,13 +6,15 @@ import type { ViewSettings } from './BuilderToolbar.tsx';
 import { BuilderTabs } from './BuilderTabs.tsx';
 import { copyScript, insertTab, rememberClosed, togglePinned, type ClosedTab } from './scriptTabs.ts';
 import { ConfirmScriptDialog, PublishDialog, ScriptDialog, type EditMode } from './ScriptDialog.tsx';
-import { SourceEditor } from './SourceEditor.tsx';
+import { SourceEditor, type SourceActions } from './SourceEditor.tsx';
+import { isError, orderedProblems, problemFromMessage, problemLocation, problemSummary, problemText } from './diagnostics.ts';
+import { createEditorAnalyzer } from './editorAnalysisClient.ts';
 import { Preview } from './Preview.tsx';
 import { Splitter } from './Splitter.tsx';
 import { previewThumbnail } from './previewThumbnail.ts';
 import { validCover, type PublishedDraft, type PublishRequest } from './library/libraryStore.ts';
 import { SdkReference } from './SdkReference.tsx';
-import { checkSource, clearFailedSave, initialSession, keepFailedSave, newScript, sessionKey } from './scripts.ts';
+import { clearFailedSave, initialSession, keepFailedSave, newScript, sessionKey } from './scripts.ts';
 import type { OpenScript, Problem, Project } from './scripts.ts';
 
 import './builder.css';
@@ -32,7 +34,7 @@ type Dialog =
   | { mode: 'publish'; file: Project; thumbnail?: string; publication?: PublishedDraft }
   | { mode: 'discard'; files: OpenScript[]; dirty: OpenScript[] }
   | { mode: 'delete'; file: Project; saved: boolean; dirty: boolean; count: number };
-const defaultView: ViewSettings = { fontSize: 13, wrap: true };
+const defaultView: ViewSettings = { fontSize: 13, wrap: true, minimap: false };
 const defaultSplit = 47;
 
 function refreshCleanTab(open: OpenScript, current?: Project): OpenScript {
@@ -65,8 +67,21 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
   const [sdk, setSdk] = useState(false);
   const [consoleOpen, setConsoleOpen] = useState(false);
   const [cursor, setCursor] = useState({ line: 1, column: 1 });
-  const [jump, setJump] = useState<{line: number; column: number; id: number}>();
-  const [problem, setProblem] = useState<Problem>();
+  const editor = useRef<SourceActions>(null);
+  const [analyzer] = useState(createEditorAnalyzer);
+  const [diagnostics, setDiagnostics] = useState<Problem[]>([]);
+  const [runtimeIssue, setRuntimeIssue] = useState<Problem>();
+  const problems = useMemo(() => runtimeIssue ? orderedProblems([runtimeIssue, ...diagnostics]) : diagnostics,
+    [runtimeIssue, diagnostics]);
+  const problem = problems.find(isError);
+  const first = problems[0];
+  const [errorTime, setErrorTime] = useState('');
+  function locateProblem(issue: Problem) {
+    if (consoleOpen) return editor.current?.goToProblem(issue);
+    setConsoleOpen(true);
+    // Reveal against the smaller editor viewport after the console opens.
+    requestAnimationFrame(() => editor.current?.goToProblem(issue));
+  }
   const [message, setMessage] = useState('');
   const [sessionError, setSessionError] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -74,6 +89,7 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
   const [reset, setReset] = useState(0);
   const snapshots = useRef(new Map<string, OpenScript>());
   const checkId = useRef(0);
+  useEffect(() => () => { checkId.current++; analyzer.dispose(); }, [analyzer]);
   useEffect(() => {
     try { window.sessionStorage.setItem(sessionKey, JSON.stringify(session)); setSessionError(false); }
     catch { setSessionError(true); }
@@ -81,9 +97,9 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
   function resetCheck() {
     checkId.current++;
     setChecking(false);
-    setProblem(undefined);
+    setDiagnostics(old => old.length ? [] : old);
+    setRuntimeIssue(undefined);
     setMessage('');
-    setJump(undefined);
   }
   function select(next: OpenScript, list = files) {
     if (active !== next.id && list.some(item => item.id === active)) {
@@ -91,6 +107,7 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
     }
     if (expanded === 'preview') setExpanded(undefined);
     setSdk(false);
+    if (active === next.id) return;
     setClosed(previous => previous.filter(tab => tab.file.id !== next.id));
     if (rendered && list.some(item => item.id === rendered.id)) snapshots.current.set(rendered.id, rendered);
     setRendered(snapshots.current.get(next.id));
@@ -120,8 +137,8 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
     });
     return () => { active = false; };
   }, [dialog, preview, pending, checking, status.pending, status.error, problem]);
-  const pendingRef = useRef(pending);
-  useLayoutEffect(() => { pendingRef.current = pending; }, [pending]);
+  const previewKey = active + ':' + reset + ':' + revision;
+  const currentPreview = useRef<{ key: string; pending: boolean; deferred?: RuntimeStatus }>({ key: previewKey, pending });
   function closeFiles(targets: OpenScript[], remember = true) {
     const ids = new Set(targets.map(item => item.id));
     if (remember) setClosed(previous => rememberClosed(previous, files, ids, projects));
@@ -271,42 +288,79 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
     return () => window.removeEventListener('keydown', shortcuts);
   });
   const report = useCallback((result: RuntimeStatus) => {
+    const current = currentPreview.current;
+    if (previewKey !== current.key) return;
+    // The preview stays interactive while its source is being edited. Only
+    // show its latest result in the editor if undo restores that exact code.
+    if (current.pending) {
+      current.deferred = result;
+      return;
+    }
     setStatus(result);
-    if (pendingRef.current) return;
     if (result.error) {
-      const match = /(?:line|linha)\s+(\d+)/i.exec(result.error);
-      setProblem({line: Number(match?.[1] ?? 1), column: 1, message: result.error});
-      setMessage('1 error');
+      const issue = problemFromMessage(result.error);
+      setRuntimeIssue(old => old && problemText(old) === problemText(issue) ? old : issue);
+      setErrorTime(new Date().toLocaleTimeString('en-GB'));
       setConsoleOpen(true);
     } else {
-      setProblem(undefined);
+      setRuntimeIssue(undefined);
       setMessage(result.pending ? 'Running…' : 'Ready');
     }
-  }, []);
-  const run = useCallback(async (manual = true, script = file) => {
+  }, [previewKey]);
+  useLayoutEffect(() => {
+    const previous = currentPreview.current;
+    currentPreview.current = { key: previewKey, pending };
+    if (!pending && previous.key === previewKey && previous.deferred) report(previous.deferred);
+  }, [previewKey, pending, report]);
+  const run = useCallback((manual = true, script = file) => {
     const request = ++checkId.current;
     setChecking(true);
-    const result = await checkSource(script);
-    if (request !== checkId.current) return;
-    setChecking(false);
-    setProblem(result);
-    if (manual) {
-      setSdk(false);
-      setExpanded(value => value === 'editor' ? undefined : value);
-    }
-    setMessage(result ? '1 error' : 'Preview updated');
-    if (result) setConsoleOpen(true);
-    else {
-      setStatus({pending:false});
-      setRendered(script);
-      setRevision(v => v + 1);
-    }
-  }, [file]);
+    void analyzer.analyze(script).then(issues => {
+      if (request !== checkId.current) return;
+      setChecking(false);
+      setDiagnostics(issues);
+      setRuntimeIssue(undefined);
+      if (issues.length) setErrorTime(new Date().toLocaleTimeString('en-GB'));
+      if (manual) {
+        setSdk(false);
+        setExpanded(value => value === 'editor' ? undefined : value);
+      }
+      if (issues.some(isError)) {
+        setConsoleOpen(true);
+      } else {
+        setMessage('Preview updated');
+        setStatus({pending:false});
+        setRendered(script);
+        setRevision(v => v + 1);
+      }
+    });
+    // Cancel only this execution. A manual Run may already be awaiting the
+    // same analysis and should still be able to use it.
+    return () => {
+      if (request !== checkId.current) return;
+      checkId.current++;
+      setChecking(false);
+    };
+  }, [analyzer, file]);
   useEffect(() => {
-    if (visual || !auto || !pending || !file.source.trim()) return;
-    const timer = setTimeout(() => void run(false), 600);
-    return () => clearTimeout(timer);
-  }, [auto, pending, file, run, visual]);
+    if (visual || !file.source.trim()) return;
+    // Analyze edits without running any author code or requesting market data.
+    const request = checkId.current;
+    let current = true;
+    let cancelRun: (() => void) | undefined;
+    const timer = setTimeout(async () => {
+      if (request !== checkId.current) return;
+      if (auto && pending) {
+        cancelRun = run(false);
+        return;
+      }
+      const issues = await analyzer.analyze(file);
+      if (!current || request !== checkId.current) return;
+      setDiagnostics(issues);
+      if (issues.length) setErrorTime(new Date().toLocaleTimeString('en-GB'));
+    }, 500);
+    return () => { current = false; clearTimeout(timer); cancelRun?.(); };
+  }, [analyzer, auto, pending, file, run, visual]);
   function expandButton(pane: Pane) {
     const label = expanded === pane ? 'Restore split view' : 'Maximize ' + pane;
     return <button aria-label={label} title={label} onClick={() => setExpanded(expanded === pane ? undefined : pane)}>
@@ -331,6 +385,8 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
               </button>}
             </div>
             <div className="eb-spacer" />
+            {!visual && <button type="button" className="eb-find" aria-label="Find in code" title="Find in code (Ctrl+F)"
+              onClick={() => editor.current?.find()}><Icon name="find"/></button>}
             <button type="button" className="eb-publish" aria-label="Publish" title="Publish to Public Library"
               onClick={() => openPublish(file)}>
               <svg width="14" height="14" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6"
@@ -356,7 +412,7 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
           </div>}
           <div className="eb-code-workspace" hidden={visual}>
             <div className="eb-editor">
-              <SourceEditor documentId={active} openFiles={files} kind={file.type} value={file.source} {...view} problem={problem} jump={jump}
+              <SourceEditor ref={editor} documentId={active} openFiles={files} kind={file.type} value={file.source} {...view} problems={problems}
                 onChange={source => { update({ ...file, source }); resetCheck(); }}
                 onRun={source => void run(true, { ...file, source })} onSave={saveAction}
                 onCursor={(line, column) => setCursor({ line, column })} />
@@ -366,10 +422,15 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
                 <Icon name="terminal" size={15}/>Console<Icon name={consoleOpen ? 'down' : 'up'} size={12}/>
               </button>
               <span className="eb-divider"/>
-              <span className="eb-message" role="status" data-error={!!problem || !!storageNotice}>
-                <Icon name={problem || storageNotice ? 'error' : 'check'} size={14} />
+              {first && !storageNotice ? <button className="eb-message eb-problem" data-level={first.severity ?? 'error'}
+                title={problemText(first)} onClick={() => locateProblem(first)}>
+                <Icon name={first.severity ?? 'error'} size={14}/>
+                <span>{problemSummary(problems)}{problems.length === 1 && first.line ? ' · Ln ' + first.line : ''}</span>
+                {!consoleOpen && <span className="eb-error-summary">{first.message}</span>}
+              </button> : <span className="eb-message" role="status" data-error={!!storageNotice}>
+                <Icon name={storageNotice ? 'error' : 'check'} size={14} />
                 {storageNotice || message || (pending ? 'Changes pending · Run' : status.pending ? 'Running…' : preview ? 'Preview' : 'Ready')}
-              </span>
+              </span>}
               <div className="eb-spacer" />
               <span className="eb-coords">Ln {cursor.line}, Col {cursor.column}</span>
               <span className="eb-language">{file.type === 'Panel' ? 'JSX' : file.type === 'Metric' ? 'Formula' : 'Pine'}</span>
@@ -377,11 +438,17 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
               <button title="Open SDK reference" onClick={() => { setSdk(true); if (expanded === 'editor') setExpanded(undefined); }}>Eagle SDK 2.9.0</button>
             </footer>
             {consoleOpen && <div className="eb-console" aria-label="Console output">
-              {problem ? <button onClick={() => {
-                setExpanded(undefined);
-                setJump({ line: problem.line, column: problem.column, id: Date.now() });
-              }}><Icon name="error"/>Line {problem.line}, column {problem.column} · {problem.message}</button>
-                : <p>{status.logs?.join('\n') || message || (pending ? 'Run the script to update the preview.' : 'No console output.')}</p>}
+              {problems.map((issue, index) => {
+                const level = issue.severity ?? 'error';
+                return <div key={index} className="eb-diagnostic" data-level={level} role={isError(issue) ? 'alert' : 'status'}>
+                  <time>{errorTime}</time>
+                  {issue.line ? <button type="button" title="Go to problem (F8 / Shift+F8)" onClick={() => locateProblem(issue)}>
+                    <Icon name={level}/><span><strong>{problemLocation(issue)}</strong> · {issue.message}</span>
+                  </button> : <span><Icon name={level}/>{issue.message}</span>}
+                </div>;
+              })}
+              {(!first || (!pending && status.logs?.length)) ? <p>{!pending && status.logs?.join('\n') || message ||
+                (pending ? 'Run the script to update the preview.' : 'No console output.')}</p> : null}
             </div>}
           </div>
         </section>
@@ -403,7 +470,7 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
           <div className="eb-output">
             {sdk && <SdkReference kind={file.type}/>}
             <div className="eb-preview-host" ref={previewHost} hidden={sdk}><Preview key={active + ':' + reset} revision={revision} file={file}
-              code={preview?.source ?? ''} report={report} projects={projects} size={size} setSize={setSize} setDimensions={setDimensions}
+              code={pending && status.error ? '' : preview?.source ?? ''} report={report} projects={projects} size={size} setSize={setSize} setDimensions={setDimensions}
               run={() => void run()}/></div>
           </div>
         </section>

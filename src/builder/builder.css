@@ -63,9 +63,36 @@
 .eb-coords { margin-right: 10px; }
 .eb-message[data-error=true], .eb-message[data-error=true] svg, .eb-builder .eb-console button, .eb-dialog [role=alert] { color: var(--market-negative); }
 .eb-console { flex: none; overflow: auto; padding: 8px 14px; height: clamp(60px, 12%, 145px); font: 12px/1.55 Consolas, monospace; border-top: 1px solid var(--line); }
+.eb-console:has(.eb-diagnostic + .eb-diagnostic) {
+  height: auto;
+  min-height: clamp(60px, 12%, 145px);
+  max-height: min(28%, 216px);
+}
 .eb-console p { margin: 4px; color: var(--eb-secondary); }
-.eb-builder .eb-console > button { white-space: normal; height: auto; text-align: left; }
-.eb-console > button:hover { text-decoration: underline; }
+.eb-builder .eb-status > .eb-problem {
+  flex: 0 1 auto; min-width: 0; justify-content: flex-start; padding-inline: 3px;
+}
+.eb-problem > span { overflow: hidden; text-overflow: ellipsis; }
+.eb-problem > span:first-of-type { flex: none; }
+.eb-error-summary { color: var(--eb-secondary); }
+.eb-diagnostic { display: flex; align-items: baseline; gap: 10px; }
+.eb-diagnostic + .eb-diagnostic { margin-top: 5px; }
+.eb-builder .eb-code-workspace [data-level="error"] { --diagnostic: var(--market-negative); }
+.eb-builder .eb-code-workspace [data-level="warning"] { --diagnostic: #edac48; }
+.eb-builder .eb-code-workspace [data-level="info"] { --diagnostic: #68b9ff; }
+.eb-builder .eb-code-workspace .eb-problem, .eb-builder .eb-code-workspace .eb-problem svg,
+.eb-builder .eb-code-workspace .eb-diagnostic > :is(button, span) { color: var(--diagnostic); }
+.eb-diagnostic time { color: var(--muted); font-size: 11px; }
+.eb-diagnostic > :is(button, span) {
+  display: flex; text-align: left; gap: 6px; align-items: flex-start; overflow-wrap: anywhere;
+  min-width: 0; white-space: pre-wrap; border: 0; padding: 0; font: inherit; background: none;
+}
+.eb-diagnostic svg { flex: none; margin-top: 2px; }
+.eb-diagnostic strong { font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.eb-diagnostic button:hover strong { color: var(--gold); }
+@container editor (width < 400px) {
+  .eb-diagnostic time, .eb-error-summary { display: none; }
+}
 .eb-placeholder {
   margin: auto; display: flex; flex-direction: column; align-items: center; text-align: center; padding: 16px;
   color: var(--eb-secondary); max-width: 310px; max-height: 100%; overflow: auto; line-height: 1.5;

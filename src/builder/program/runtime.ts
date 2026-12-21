@@ -250,11 +250,13 @@ export function startPanel(engine:QuickJSWASMModule, code:string, data:Data, log
   vm.runtime.setMemoryLimit(24*1024*1024);
   vm.runtime.setMaxStackSize(320*1024);
   vm.runtime.setInterruptHandler(()=>Date.now()>deadline);
-  function evaluate(code:string) {
+  // Only frames from the compiled author module refer to lines in the editor.
+  // SDK helpers and the event dispatcher have their own unrelated line numbers.
+  function evaluate(code:string, filename='eagle-runtime.js') {
     sdk.reset();
     count=0;
     deadline = Date.now()+350;
-    const result = vm.evalCode(code,'painel.jsx',{type:'global'});
+    const result = vm.evalCode(code,filename,{type:'global'});
     if (result.error) {
       const error = vm.dump(result.error);
       result.error.dispose();
@@ -306,7 +308,7 @@ export function startPanel(engine:QuickJSWASMModule, code:string, data:Data, log
     try { vm.setProp(vm.global,'__eagleInput',payload); }
     finally { payload.dispose(); }
     evaluate('const data = JSON.parse(__eagleInput); delete globalThis.__eagleInput;'+bridge+consoleBridge).dispose();
-    evaluate('const __EaglePanel = (()=>{"use strict";'+js+'\n;return typeof Panel==="function" ? Panel : null;})();').dispose();
+    evaluate('const __EaglePanel = (()=>{"use strict";'+js+'\n;return typeof Panel==="function" ? Panel : null;})();','painel.jsx').dispose();
   } catch (error) {
     vm.dispose();
     throw error;

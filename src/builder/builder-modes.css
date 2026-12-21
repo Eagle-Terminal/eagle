@@ -37,10 +37,10 @@
   .eb-modes { gap: 6px; }
   .eb-modes button + button { padding-left: 6px; }
 }
-@container editor (width < 318px) {
+@container editor (width < 336px) {
   .eb-modes span, .eb-copy span { display: none; }
 }
-@container editor (width < 255px) {
+@container editor (width < 275px) {
   .eb-publish span { display: none; }
   .eb-publish svg { display: block; }
   .eb-modes { gap: 4px; }

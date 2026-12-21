@@ -25,6 +25,49 @@
   tab-size: 2;
 }
 
+.source-editor .eb-level-warning { --marker: #edac48; }
+.source-editor .eb-level-info { --marker: #68b9ff; }
+.source-editor .eb-problem-line {
+  background: color-mix(in srgb, var(--marker, var(--market-negative)) 10%, transparent);
+}
+.source-editor .eb-problem-gutter {
+  border-left: 3px solid var(--marker, var(--market-negative));
+  margin-left: 5px;
+}
+.source-editor .monaco-editor .line-numbers.eb-problem-number { color: var(--marker, var(--market-negative)); }
+
+/* Search tooltips must not cover the X or spill above the editor into the tabs. */
+.source-editor-host:has(.find-widget.visible:is(:hover, :focus-within)) > .context-view:has(.workbench-hover-container) {
+  top: var(--find-y, 41px) !important;
+  left: 0 !important;
+  translate: clamp(4px, var(--find-x, 50%) - 50%, var(--find-width, 450px) - 100% - 4px) 0;
+  width: max-content !important;
+  max-width: calc(100% - 8px);
+  pointer-events: none;
+}
+.source-editor-host:has(.find-widget.visible) > .context-view .workbench-hover-container * { pointer-events: none; }
+.source-editor-host:has(.find-widget.visible) > .context-view .workbench-hover-pointer { display: none; }
+
+.eb-plain-find {
+  position: absolute;
+  top: 3px;
+  right: 12px;
+  background: var(--eb-header);
+  border: 1px solid var(--eb-edge);
+  display: flex;
+  padding: 3px;
+  max-width: calc(100% - 20px);
+}
+.eb-plain-find :is(input, button) {
+  min-width: 0;
+  background: var(--eb-panel);
+  border: 1px solid var(--eb-edge);
+  color: var(--text);
+  height: 23px;
+}
+.eb-plain-find button { flex: none; width: 23px; }
+.eb-plain-find button:hover { color: var(--gold); }
+
 .source-editor > textarea:focus-visible {
   outline: 1px solid var(--gold);
   outline-offset: -1px;

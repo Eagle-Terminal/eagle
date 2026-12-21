@@ -70,7 +70,7 @@ for (const name of ['ta.hma','ta.highestbars','ta.lowestbars','ta.cci','ta.dev',
 }
 
 type Row = { line: number; indent: number; tokens: string[] };
-function rowsOf(code: string) {
+export function rowsOf(code: string) {
   const rows: Row[] = [];
   let depth = 0, continued = false, budget = 24000;
   for (const [i, raw] of code.split('\n').entries()) {

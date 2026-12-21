@@ -1,3 +1,5 @@
+import { isError, problemText } from './diagnostics.ts';
+import { createEditorAnalyzer } from './editorAnalysisClient.ts';
 import { emptyLink } from '../eagle/connection.ts';
 import type { HostReply, HostRequest } from './program/panelMessages.ts';
 import { controlValues, panelConfig } from './program/panelConfig.ts';
@@ -33,16 +35,22 @@ async function trialPanel(code: string) {
   }
 }
 
-// Finish parsing and trial rendering before acquiring the workspace's write lock.
-export async function validateSave(project: Project) {
-  if (project.type === 'Metric') return; // Resolved against the current dashboard inside the lock.
-  if (project.type === 'Indicator') {
-    const { builderPinePlan } = await import('../chart/builderPinePlan.ts');
-    builderPinePlan(project.source);
-  } else {
-    const problem = await checkSource(project);
-    if (problem) throw Error('Line ' + problem.line + ', column ' + problem.column + ' · ' + problem.message);
-    await trialPanel(project.source);
+// A later edit can cancel a preview check. A save, publication or installation
+// must instead finish checking its own immutable revision before taking the lock.
+async function checkPanel(source: string) {
+  const analyzer = createEditorAnalyzer();
+  try {
+    const problems = await analyzer.analyze({ type: 'Panel', source });
+    return problems.find(isError);
+  } finally {
+    analyzer.dispose();
   }
-  return { type: project.type, source: project.source };
+}
+
+export async function validateSave({ type, source }: Project) {
+  const problem = type === 'Panel' ? await checkPanel(source) : await checkSource({ type, source });
+  if (problem) throw Error(problemText(problem));
+  if (type === 'Metric') return; // Also resolve references against the current dashboard under the lock.
+  if (type === 'Panel') await trialPanel(source);
+  return { type, source };
 }

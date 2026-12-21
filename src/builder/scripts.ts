@@ -1,3 +1,4 @@
+import { problemFromMessage, type Problem } from './diagnostics.ts';
 import { APP_SECTIONS, MAX_PANEL_SOURCE } from '../dashboard/catalog.ts';
 import { panelConfig } from './program/panelConfig.ts';
 import type { AppSection } from '../dashboard/catalog.ts';
@@ -98,24 +99,30 @@ export function suggestKind(source: string): Kind {
   return compileWatchFormula(source) ? 'Metric' : 'Panel';
 }
 
-export type Problem = { line: number; column: number; message: string };
-export async function checkSource({ source, type }: Project): Promise<Problem | undefined> {
-  const issue = (message: string): Problem => ({ line: 1, column: 1, message });
+export type { Problem } from './diagnostics.ts';
+export async function checkSource({ source, type }: Pick<Project, 'source' | 'type'>): Promise<Problem | undefined> {
+  const issue = (message: string): Problem => ({ message });
   if (!source.trim()) return issue('The script is empty. Write or paste code to continue.');
   if (type === 'Metric') {
-    if (source.trim().length > MAX_WATCH_FORMULA_LENGTH || !compileWatchFormula(source))
-      return issue('Enter a valid formula with up to ' + MAX_WATCH_FORMULA_LENGTH + ' characters.');
+    if (source.trim().length > MAX_WATCH_FORMULA_LENGTH)
+      return issue('Metric formulas support up to ' + MAX_WATCH_FORMULA_LENGTH + ' characters.');
+    let problem: Problem | undefined;
+    const compiled = compileWatchFormula(source, (offset, message) => {
+      const prefix = source.slice(0, offset);
+      problem = { line: prefix.split('\n').length, column: offset - prefix.lastIndexOf('\n'), message };
+    });
+    if (!compiled) return problem ?? issue('Enter a field, number or expression.');
   } else if (type === 'Panel') {
     if (source.length > MAX_PANEL_SOURCE) return issue('Panel scripts support up to 100,000 characters.');
     const invalid = panelConfig(source).errors[0];
-    if (invalid) return { ...issue(invalid.message), line: source.slice(0, invalid.offset).split('\n').length };
+    if (invalid) return { message: invalid.message, line: source.slice(0, invalid.offset).split('\n').length };
     // Parse JSX only. Never run author source in the browser's main JavaScript context.
     try {
       const { transform } = await import('sucrase');
       transform(source, { transforms: ['jsx'] });
     } catch (error) {
       const e = error as { loc?: { line: number; column: number }; message?: string };
-      return { line: e.loc?.line ?? 1, column: e.loc?.column ?? 1,
+      return { line: e.loc?.line, column: e.loc?.column,
         message: e.message?.replace(/ \(\d+:\d+\)$/, '') ?? 'Could not check the JSX syntax.' };
     }
   } else {
@@ -124,7 +131,7 @@ export async function checkSource({ source, type }: Project): Promise<Problem | 
       builderPinePlan(source);
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : 'Invalid indicator.';
-      return { ...issue(message), line: Number(/(?:line|linha)\s+(\d+)/i.exec(message)?.[1] ?? 1) };
+      return problemFromMessage(message);
     }
   }
 }

@@ -18,10 +18,12 @@ type Selection = string | {ta:string; args?:readonly (number|string|boolean)[]; 
 const nativeMinutes=new Set<number>(INTRADAY_TIMEFRAMES.map(intradayMinutes));
 const sources=['open','high','low','close','volume','price','hl2','hlc3','ohlc4','openTime','closeTime'];
 
-function options(value:unknown,keys:string[]) {
-  if (!value || Array.isArray(value) || typeof value!=='object' || Object.keys(value).some(k=>!keys.includes(k))) {
-    throw Error('Opções aceitas — '+keys.join(', ')+'.');
+function options(value:unknown,keys:string[],hint='') {
+  if (!value || Array.isArray(value) || typeof value!=='object') {
+    throw Error('Informe as opções em um objeto. Opções aceitas — '+keys.join(', ')+'.'+hint);
   }
+  const invalidKey=Object.keys(value).find(k=>!keys.includes(k));
+  if (invalidKey!==undefined) throw Error('Opção inválida “'+invalidKey.slice(0,60)+'”. Opções aceitas — '+keys.join(', ')+'.'+hint);
 }
 function checkSymbol(value:string) {
   if (typeof value!=='string' || value.length>60) throw Error('Símbolo inválido.');
@@ -194,7 +196,7 @@ export function createHistory(data:SDKData, market:Market, request?:(demand:Hist
   }
   function history(symbol=historySymbol(),params:HistoryOptions={}) {
     checkSymbol(symbol);
-    options(params,['limit','period','fields']);
+    options(params,['limit','period','fields'],'\nExemplo — eagle.history(symbol, { period: "D" }).');
     const {period,limit=200,fields}=params;
     const framePeriod=period ?? historyPeriod();
     if (fields!==undefined && (!Array.isArray(fields) || !fields.length || fields.length>historyFields.length ||

@@ -12,6 +12,7 @@ import { emptyPanelData, panelChoices, panelData } from '../panelData.ts';
 import ProgramFrame from '../ProgramFrame.tsx';
 import { ProgramPanel } from './ProgramPanel.tsx';
 import { panelHost } from './panelHost.ts';
+import { panelConfig } from './panelConfig.ts';
 import { attachPanel } from './panelPool.ts';
 import { startPanel, type Response } from './runtime.ts';
 import type { HostRequest } from './panelMessages.ts';
@@ -50,6 +51,30 @@ function transport(t: TestContext) {
   });
   return { sent, created: () => created, stopped: () => stopped };
 }
+
+it('allows events with independent histories before a chart is linked and still waits for chart-dependent code', () => {
+  const source = (read: string) => 'function Panel({eagle, bars, ta}) { ' +
+    'eagle.events.on("pick", () => {}); ' + read +
+    'return <button onClick={()=>eagle.events.emit("refresh")}>Refresh</button> }';
+  assert.equal(panelConfig(source('')).needsChart, false);
+  assert.equal(panelConfig(source('eagle.history("AAPL");')).needsChart, false);
+  assert.equal(panelConfig(source('const last = bars.at(-1);')).needsChart, true);
+  assert.equal(panelConfig(source('ta.sma(20);')).needsChart, true);
+  assert.deepEqual(panelConfig('//@controls none\n' + source('')).controls, []);
+});
+
+it('points to the author call site when an SDK helper rejects a panel request', () => {
+  const panel = startPanel(engine, [
+    'function Panel({ eagle }) {',
+    '  const ticker = "AAPL";',
+    '  const bars = eagle.history(ticker, "1D");',
+    '  return <p>{bars.length}</p>;',
+    '}',
+  ].join('\n'), { ...prices, ...config });
+  try {
+    assert.throws(() => panel.render(), /^Error: Linha 3 · Informe as opções em um objeto\..*eagle\.history/s);
+  } finally { panel.dispose(); }
+});
 
 it('reuses immutable converted candles, checking the calendar and replacing corrected prices', () => {
   assert.equal(emptyPanelData().bars, emptyPanelData().bars);

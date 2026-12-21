@@ -79,7 +79,8 @@ export function panelConfig(code:string):PanelConfig {
     .replace(/\beagle\s*\.\s*universe\s*(?=\(\s*["\w$\[])/g,' ')
     .replace(/\beagle\s*\.\s*(?:scan|query)\s*(?=\(\s*\{[^)]*?\buniverse\s*[:,}])/g,' ')
     .replace(/\beagle\s*\.\s*screener\s*\.\s*run\s*(?=\([^)]*,)/g,' ');
-  const standalone=withoutQueries.replace(/\buniverse\s*:/g,' ').replace(/\beagle\s*\.\s*(?:watchlists|context)\b/g,' ');
+  // Sending or subscribing to an event does not require the linked chart's bars.
+  const standalone=withoutQueries.replace(/\buniverse\s*:/g,' ').replace(/\beagle\s*\.\s*(?:watchlists|context|events)\b/g,' ');
   const needsChart=usesFeed && (standalone===source || readsFeed(standalone,true));
   const native=seen.size>0 || /<Eagle\.(?:Panel|Chart|ChartArea|ScrollArea)\b/.test(source);
   controls ??= fields.filter(key=>options[key] || (usesFeed && key!=='expiration'));

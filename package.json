@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "build": "tsc --noEmit && vite build",
+    "build": "node ./node_modules/typescript/bin/tsc --noEmit && vite build",
     "preview": "node server/web.mjs",
     "start": "node server/web.mjs",
     "registry:generate": "node scripts/generate-eagle-inventory.mjs",
@@ -22,7 +22,8 @@
     "quickjs-emscripten-core": "0.32.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "sucrase": "3.35.1"
+    "sucrase": "3.35.1",
+    "typescript-js": "npm:typescript@5.9.3"
   },
   "devDependencies": {
     "@types/react": "19.3.3",

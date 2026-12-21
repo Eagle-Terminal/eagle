@@ -5,6 +5,8 @@ import type { Kind } from './scripts.ts';
 import './builder-toolbar.css';
 
 const icons = {
+  find: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6',
+  minimap: 'M3 4h18v16H3zM15 4v16M6 8h6M6 12h4M6 16h6M17 7h2M17 10h2M17 13h2',
   back: 'm10 5-7 7 7 7M3 12h18',
   paste: 'M8 5H5v16h14V5h-3M8 3h8v4H8zM9 12h6m-6 4h6',
   right: 'm9 6 6 6-6 6',
@@ -29,6 +31,8 @@ const icons = {
   terminal: 'm4 5 7 7-7 7m9-1h7',
   copy: 'M8 8h12v13H8zM4 16H3V3h12v1',
   check: 'm4 12 5 5L20 6',
+  warning: 'M12 3 2 21H22ZM12 9V14M12 17V18',
+  info: 'M12 3a9 9 0 1 1-.01 0M12 11V17M12 7V8',
   error: 'M12 3a9 9 0 1 0 .01 0M9 9l6 6m0-6-6 6',
   Panel: 'M3 4h18v16H3zM3 9h18m-11 0v11',
   Indicator: 'M3 18l6-8 5 4 7-10',
@@ -40,7 +44,7 @@ export function Icon({ name, size = 15 }: { name: keyof typeof icons; size?: num
 }
 
 type Menu = 'New' | 'Editor options';
-export type ViewSettings = { fontSize: number; wrap: boolean };
+export type ViewSettings = { fontSize: number; wrap: boolean; minimap: boolean };
 type Props = {
   children: React.ReactNode; visual: boolean; auto: boolean; toggleAuto: () => void;
   onNew: (type: Kind) => void;
@@ -104,6 +108,9 @@ export function BuilderToolbar({ children, visual, auto, toggleAuto, onNew, onSa
           </button>
           <button type="button" role="menuitemcheckbox" tabIndex={-1} aria-checked={settings.wrap} onClick={() => onView({wrap: !settings.wrap})}>
             <Icon name="wrap" size={12}/>Word wrap
+          </button>
+          <button type="button" role="menuitemcheckbox" tabIndex={-1} aria-checked={settings.minimap} onClick={() => onView({minimap: !settings.minimap})}>
+            <Icon name="minimap" size={12}/>Minimap
           </button>
           <div className="eb-font"><Icon name="font" size={12}/>Font size
             <button type="button" role="menuitem" tabIndex={-1} aria-label="Decrease font size" disabled={settings.fontSize <= 10} onClick={() => onView({fontSize: settings.fontSize - 1})}>−</button>

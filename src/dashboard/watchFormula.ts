@@ -41,24 +41,38 @@ function combine(op: string, a: Value | undefined, b: Value | undefined): Value 
   return Number.isFinite(result) ? result : undefined;
 }
 
-export function compileWatchFormula(source: string): Expression | undefined {
-  const formula = source.trim().replace(/^return\s+/i, '').replace(/;$/, '').trim();
+// Only the Builder asks for source locations. Calculating market rows needs no offset table.
+export function compileWatchFormula(source: string, report?: (offset: number, message: string) => void): Expression | undefined {
+  const input = source.trim().replace(/^return\s+/i, '');
+  const formula = input.replace(/;$/, '').trim();
   if (!formula || formula.length > MAX_WATCH_FORMULA_LENGTH) return undefined;
   const tokens: string[] = [];
+  const offsets: number[] | undefined = report ? [] : undefined;
+  const start = report ? source.trimEnd().length - input.length : 0;
   tokenPattern.lastIndex = 0;
   while (tokenPattern.lastIndex < formula.length) {
+    const offset = tokenPattern.lastIndex;
     const match = tokenPattern.exec(formula);
-    if (!match) return undefined;
-    if (match[0].trim()) tokens.push(match[0].toUpperCase());
+    if (!match) {
+      report?.(start + offset, 'Unexpected character “' + formula[offset] + '”.');
+      return undefined;
+    }
+    if (match[0].trim()) {
+      offsets?.push(start + offset);
+      tokens.push(match[0].toUpperCase());
+    }
   }
   let index = 0;
-  const fail = () => { throw new Error('Fórmula inválida'); };
+  function fail(message: string): never {
+    report?.(offsets?.[index - 1] ?? start + formula.length, message);
+    throw new Error('Fórmula inválida');
+  }
   function expression(minimum = 1): Expression {
     const token = tokens[index++];
     let left: Expression;
     if (token === '(') {
       left = expression();
-      if (tokens[index++] !== ')') fail();
+      if (tokens[index++] !== ')') fail('Expected a closing parenthesis.');
     } else if (token === '-' || token === '+' || token === '!') {
       const argument = expression(6);
       left = lookup => {
@@ -73,7 +87,7 @@ export function compileWatchFormula(source: string): Expression | undefined {
     } else if (token && /^[A-Z_][A-Z_0-9]*$/.test(token)) {
       left = lookup => lookup(token);
     } else {
-      return fail();
+      return fail('Expected a field, number or expression.');
     }
     while ((precedence[tokens[index]] ?? 0) >= minimum) {
       const op = tokens[index++];
@@ -91,7 +105,9 @@ export function compileWatchFormula(source: string): Expression | undefined {
 
   try {
     const compiled = expression();
-    return index === tokens.length ? compiled : undefined;
+    if (index === tokens.length) return compiled;
+    if (offsets) report?.(offsets[index], 'Unexpected token “' + tokens[index] + '”.');
+    return undefined;
   } catch {
     return undefined;
   }

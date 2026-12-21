@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import { editor, MarkerSeverity, Range } from 'monaco-editor/editor';
+import { editor, MarkerSeverity, Range, Uri } from 'monaco-editor/editor';
 import 'monaco-editor/features/codicon/register';
 import 'monaco-editor/features/clipboard/register';
 import 'monaco-editor/features/comment/register';
@@ -14,6 +14,8 @@ import 'monaco-editor/features/wordOperations/register';
 import 'monaco-editor/features/gotoError/register';
 import EditorWorker from 'monaco-editor/editor/editor.worker.js?worker';
 import { languageIds, registerLanguage } from './sourceLanguages.ts';
+import { markerMessage, problemColumns, type Problem } from './diagnostics.ts';
+import { extensions } from './scripts.ts';
 import type { SourceProps } from './SourceEditor.tsx';
 
 self.MonacoEnvironment ??= { getWorker: () => new EditorWorker() };
@@ -59,6 +61,23 @@ function themeName(host: HTMLElement) {
       'editorIndentGuide.activeBackground1': css('separator', '#494949'),
       'editor.selectionBackground': light ? '#E6CEA0' : '#554122',
       'editorWidget.background': raised,
+      'editorWidget.border': css('line', '#333333'),
+      'input.background': base,
+      'input.foreground': css('text', '#eaeaea'),
+      'inputOption.activeBorder': gold,
+      'editor.findMatchBackground': light ? '#E1AF50' : '#88631B',
+      'editor.findMatchHighlightBackground': light ? '#F3D69E88' : '#DFAC5140',
+      'editorOverviewRuler.findMatchForeground': gold,
+      'minimap.findMatchHighlight': gold,
+      'editorWarning.foreground': light ? '#A35C00' : '#F6AE4C',
+      'editorOverviewRuler.warningForeground': light ? '#A35C00' : '#F6AE4C',
+      'minimap.warningHighlight': light ? '#A35C00' : '#F6AE4C',
+      'editorInfo.foreground': light ? '#215CB6' : '#68B9FF',
+      'editorOverviewRuler.infoForeground': light ? '#215CB6' : '#68B9FF',
+      'minimap.infoHighlight': light ? '#215CB6' : '#68B9FF',
+      'editorError.foreground': light ? '#B52A3B' : '#FF6676',
+      'editorOverviewRuler.errorForeground': light ? '#CA2536' : '#FF435C',
+      'minimap.errorHighlight': light ? '#CA2536' : '#FF435C',
       'editorSuggestWidget.selectedBackground': css('surface-hover', '#292929'),
       'editorSuggestWidget.highlightForeground': gold,
       'focusBorder': gold,
@@ -68,7 +87,8 @@ function themeName(host: HTMLElement) {
 }
 
 function viewOptions(props: SourceProps): editor.IEditorOptions {
-  return { fontSize: props.fontSize, lineHeight: props.fontSize + 8, wordWrap: props.wrap ? 'on' : 'off' };
+  return { minimap: { enabled: !!props.minimap, maxColumn: 64, renderCharacters: false, size: 'fit' },
+    fontSize: props.fontSize, lineHeight: props.fontSize + 8, wordWrap: props.wrap ? 'on' : 'off' };
 }
 
 export function mountSource(host: HTMLElement, initial: SourceProps) {
@@ -79,7 +99,9 @@ export function mountSource(host: HTMLElement, initial: SourceProps) {
     const key = props.documentId ?? '';
     const cached = documents.get(key);
     if (cached) return cached;
-    const model = editor.createModel(props.value, languageIds[props.kind]);
+    // Monaco shows the URI basename in the inline problem widget.
+    const uri = Uri.from({ scheme: 'inmemory', path: '/' + crypto.randomUUID() + '/' + props.kind + '.' + extensions[props.kind] });
+    const model = editor.createModel(props.value, languageIds[props.kind], uri);
     model.updateOptions({
       tabSize: props.kind === 'Indicator' ? 4 : 2, insertSpaces: true,
       bracketColorizationOptions: { enabled: false, independentColorPoolPerBracketType: false },
@@ -94,11 +116,11 @@ export function mountSource(host: HTMLElement, initial: SourceProps) {
     model, theme: themeName(host), ariaLabel: 'Source code',
     placeholder: 'Type or paste code here',
     ...viewOptions(initial), fontFamily: 'Consolas, "Courier New", monospace', fontLigatures: false,
-    automaticLayout: true, minimap: { enabled: false }, stickyScroll: { enabled: false },
+    automaticLayout: true, stickyScroll: { enabled: false },
     padding: { top: 10, bottom: 10 }, lineNumbersMinChars: 3, lineDecorationsWidth: 13,
     glyphMargin: false, folding: false,
-    scrollBeyondLastLine: false, overviewRulerLanes: 0, overviewRulerBorder: false,
-    scrollbar: { verticalScrollbarSize: 8, horizontalScrollbarSize: 8, alwaysConsumeMouseWheel: false },
+    scrollBeyondLastLine: false, overviewRulerLanes: 2, overviewRulerBorder: false,
+    scrollbar: { verticalScrollbarSize: 11, horizontalScrollbarSize: 8, alwaysConsumeMouseWheel: false },
     suggest: { showStatusBar: false }, wordBasedSuggestions: 'off', fixedOverflowWidgets: true,
     tabSize: initial.kind === 'Indicator' ? 4 : 2, detectIndentation: false, insertSpaces: true,
     unicodeHighlight: { ambiguousCharacters: false, nonBasicASCII: false },
@@ -113,33 +135,98 @@ export function mountSource(host: HTMLElement, initial: SourceProps) {
   });
   const cursor = instance.onDidChangeCursorPosition(({ position }) => props.onCursor(position.lineNumber, position.column));
 
-  function mark(problem: SourceProps['problem']) {
-    if (!problem) return editor.setModelMarkers(model, 'builder', []);
-    const { lineNumber, column } = model.validatePosition({ lineNumber: problem.line, column: problem.column });
-    const word = model.getWordAtPosition({ lineNumber, column });
-    editor.setModelMarkers(model, 'builder', [{
-      severity: MarkerSeverity.Error, message: problem.message,
-      startLineNumber: lineNumber, startColumn: column, endLineNumber: lineNumber,
-      endColumn: Math.max(column + 1, word?.endColumn ?? 1),
-    }]);
+  // Monaco places these hovers in a clipped context view. Anchor them below
+  // the search controls, including when Replace expands or the dashboard is zoomed.
+  function positionFindTip(event: Event) {
+    if (!(event.target instanceof Element)) return;
+    const control = event.target.closest<HTMLElement>('.find-widget [aria-label]');
+    const widget = control?.closest('.find-widget');
+    if (!control || !widget) return;
+    const rect = host.getBoundingClientRect();
+    const scale = host.clientWidth / rect.width;
+    const bounds = control.getBoundingClientRect();
+    host.style.setProperty('--find-x', ((bounds.left + bounds.width / 2 - rect.left) * scale) + 'px');
+    host.style.setProperty('--find-y', ((widget.getBoundingClientRect().bottom - rect.top) * scale + 4) + 'px');
+    host.style.setProperty('--find-width', host.clientWidth + 'px');
+  }
+  host.addEventListener('pointerover', positionFindTip, true);
+  host.addEventListener('focusin', positionFindTip, true);
+
+  const decoration = instance.createDecorationsCollection();
+  const ranges = new Map<Problem, Range>();
+  function closeProblem() {
+    // Removing markers alone leaves Monaco's "stale" peek open.
+    instance.getContribution<editor.IEditorContribution & { close(focus: boolean): void }>(
+      'editor.contrib.markerController')?.close(false);
+  }
+  function markerWidth() {
+    // Match Monaco's marker popup measurement, including its horizontal scroll allowance.
+    const charWidth = instance.getOption(editor.EditorOption.fontInfo).typicalFullwidthCharacterWidth * 0.75;
+    return Math.max(20, Math.floor((instance.getLayoutInfo().contentWidth - 16) / charWidth));
+  }
+  const severity = { error: MarkerSeverity.Error, warning: MarkerSeverity.Warning, info: MarkerSeverity.Info };
+  function mark(problems: SourceProps['problems']) {
+    ranges.clear();
+    const markers: editor.IMarkerData[] = [];
+    const lines = new Map<number, editor.IModelDeltaDecoration>();
+    const width = markerWidth();
+    for (const problem of problems) {
+      const line = problem.line;
+      if (!line || line < 1 || line > model.getLineCount()) continue;
+      const level = problem.severity ?? 'error';
+      const { startColumn, endColumn } = problemColumns(model.getLineContent(line), problem.column, problem.endColumn);
+      const range = new Range(line, startColumn, line, endColumn);
+      ranges.set(problem, range);
+      markers.push({ ...range, severity: severity[level], message: markerMessage(problem.message, width) });
+      // One background per line. Higher-severity diagnostics are sorted first.
+      if (!lines.has(line)) lines.set(line, { range, options: {
+        isWholeLine: true, className: 'eb-problem-line eb-level-' + level,
+        linesDecorationsClassName: 'eb-problem-gutter eb-level-' + level,
+        lineNumberClassName: 'eb-problem-number eb-level-' + level,
+      }});
+    }
+    decoration.set([...lines.values()]);
+    editor.setModelMarkers(model, 'builder', markers);
   }
 
-  function goTo(jump: NonNullable<SourceProps['jump']>) {
-    const position = model.validatePosition({ lineNumber: jump.line, column: jump.column });
-    instance.setPosition(position);
-    instance.revealPositionInCenter(position);
-    instance.focus();
-  }
-
-  if (initial.problem) mark(initial.problem);
-  if (initial.jump) goTo(initial.jump);
+  let previousWidth = markerWidth();
+  const resize = instance.onDidLayoutChange(() => {
+    const columns = markerWidth();
+    if (previousWidth === columns) return;
+    previousWidth = columns;
+    if (props.problems.length) mark(props.problems);
+  });
+  if (initial.problems.length) mark(initial.problems);
   return {
     value: () => model.getValue(),
+    find() {
+      const controller = instance.getContribution<editor.IEditorContribution & {
+        getState(): { isRevealed: boolean }; closeFindWidget(): void;
+      }>('editor.contrib.findController');
+      if (controller?.getState().isRevealed) {
+        controller.closeFindWidget();
+        return;
+      }
+      instance.focus();
+      void instance.getAction('actions.find')?.run();
+    },
+    goToProblem(problem: Problem) {
+      instance.layout();
+      const range = ranges.get(problem);
+      if (!range) return;
+      closeProblem();
+      instance.focus();
+      instance.setPosition(range.getStartPosition());
+      instance.revealRangeInCenter(range);
+      void instance.getAction('editor.action.marker.next')?.run();
+    },
     sync(next: SourceProps) {
       const prev = props;
       props = next;
       const switching = prev.documentId !== next.documentId;
       if (switching) {
+        closeProblem();
+        mark([]);
         active.view = instance.saveViewState();
         active = documentFor(next);
         model = active.model;
@@ -162,7 +249,7 @@ export function mountSource(host: HTMLElement, initial: SourceProps) {
         editor.setModelLanguage(model, languageIds[next.kind]);
         model.updateOptions({ tabSize: next.kind === 'Indicator' ? 4 : 2 });
       }
-      if (prev.fontSize !== next.fontSize || prev.wrap !== next.wrap) instance.updateOptions(viewOptions(next));
+      if (prev.fontSize !== next.fontSize || prev.wrap !== next.wrap || prev.minimap !== next.minimap) instance.updateOptions(viewOptions(next));
       if ((switching || prev.value !== next.value) && model.getValue() !== next.value) {
         external = true;
         try {
@@ -171,16 +258,21 @@ export function mountSource(host: HTMLElement, initial: SourceProps) {
           instance.pushUndoStop();
         } finally { external = false; }
       }
-      if (switching || prev.problem !== next.problem) mark(next.problem);
+      if (switching || prev.problems !== next.problems) {
+        if (ranges.size) closeProblem();
+        mark(next.problems);
+      }
       if (switching) instance.render(true);
-      if (next.jump && next.jump.id !== prev.jump?.id) goTo(next.jump);
     },
     restoreSelection(start: number, end: number) {
       instance.setSelection(Range.fromPositions(model.getPositionAt(start), model.getPositionAt(end)));
       instance.focus();
     },
     dispose() {
+      host.removeEventListener('pointerover', positionFindTip, true);
+      host.removeEventListener('focusin', positionFindTip, true);
       themes.disconnect();
+      resize.dispose();
       cursor.dispose();
       content.dispose();
       instance.dispose();
