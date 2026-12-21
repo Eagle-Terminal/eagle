@@ -170,28 +170,65 @@ export function applyGesture<T extends GridRect>(
   return gesture === 'move' ? placePanel(layout, target, grid, rows) : resizePanel(layout, panel, target, rows, grid)
 }
 
-/**
- * Lugar de um painel novo de `w`×`h`: o primeiro vão livre que comporta esse tamanho, de cima para baixo e da
- * esquerda para a direita. Sem vão, o painel novo fica com a metade de baixo do painel de maior área (no empate,
- * o mais alto), que encolhe para a metade de cima e vem em `split`.
- */
+/** Encaixa um painel novo em um vão livre antes de ampliar ou dividir a grade. */
 export function newPanelPlacement<T extends GridRect>(
-  layout: T[], w: number, h: number, grid: GridConfig = DEFAULT_GRID,
-): { rect: Omit<GridRect, 'id'>; split?: T } {
-  const rows = gridRows(layout, grid)
-  const xs = [...new Set([0, ...layout.map((box) => box.x + box.w)])].sort((a, b) => a - b)
-  const ys = [...new Set([0, ...layout.map((box) => box.y + box.h)])].sort((a, b) => a - b)
-  for (const y of ys) {
+  layout: T[], w: number, h: number, grid: GridConfig = DEFAULT_GRID, allowScroll = false,
+): { rect: Omit<GridRect, 'id'>; split?: T } | null {
+  const panels = layout.filter(box => !box.overlay).sort((a, b) => a.y - b.y)
+  const rows = gridRows(panels, grid)
+  const width = clamp(w, grid.minWidth, grid.columns)
+  const height = clamp(h, grid.minHeight, grid.rows)
+  if (!panels.length) return { rect: { x: 0, y: 0,
+    w: Math.min(grid.columns, Math.ceil(width * 1.25)), h: Math.min(rows, Math.ceil(height * 1.25)) } }
+
+  const xs = new Set([0, ...panels.map(box => box.x + box.w)])
+  const ends = new Set([grid.columns, ...panels.map(box => box.x)])
+  const fit = (available: number, preferred: number, minimum: number) =>
+    available - preferred <= Math.max(minimum, Math.floor(preferred / 4)) ? available : preferred
+  let best: { rect: Omit<GridRect, 'id'>; area: number; proportion: number } | undefined
+  function consider(x: number, y: number, freeWidth: number, freeHeight: number) {
+    if (freeHeight < grid.minHeight) return
+    const w = fit(freeWidth, width, grid.minWidth)
+    const h = fit(freeHeight, height, grid.minHeight)
+    const area = Math.min(w, width) * Math.min(h, height)
+    const proportion = Math.min(w * height, h * width, width * height)
+    if (best) {
+      const rank = area - best.area || proportion - best.proportion || best.rect.y - y || best.rect.x - x ||
+        w * h - best.rect.w * best.rect.h
+      if (rank <= 0) return
+    }
+    best = { rect: { x, y, w, h }, area, proportion }
+  }
+
+  // Free rectangles end at a panel edge or the grid boundary, even in tall saved layouts.
+  for (const end of ends) {
     for (const x of xs) {
-      const rect = { id: '', x, y, w, h }
-      if (inside(rect, rows, grid) && !layout.some((box) => overlaps(box, rect))) return { rect: { x, y, w, h } }
+      const freeWidth = end - x
+      if (freeWidth < grid.minWidth || end > grid.columns) continue
+      let y = 0
+      for (const box of panels) {
+        if (!spans(x, freeWidth, box.x, box.w)) continue
+        consider(x, y, freeWidth, box.y - y)
+        y = Math.max(y, box.y + box.h)
+      }
+      consider(x, y, freeWidth, rows - y)
     }
   }
-  const largest = [...layout].sort((a, b) => b.w * b.h - a.w * a.h || b.h - a.h)[0]
-  // shortcut: sem painel que possa ser dividido, o novo vai abaixo de tudo e a grade passa de `rows` linhas
-  if (!largest || largest.h < 2 * grid.minHeight) return { rect: { x: 0, y: rows, w, h } }
-  const top = Math.floor(largest.h / 2)
-  return { rect: { x: largest.x, y: largest.y + top, w: largest.w, h: largest.h - top }, split: { ...largest, h: top } }
+  if (best) return { rect: best.rect }
+  if (allowScroll) return { rect: { x: 0, y: rows, w: width, h: height } }
+
+  panels.sort((a, b) => b.w * b.h - a.w * a.h || b.h - a.h)
+  for (const box of panels) {
+    const top = Math.floor(box.h / 2)
+    const left = Math.floor(box.w / 2)
+    const bottom = { x: box.x, y: box.y + top, w: box.w, h: box.h - top }
+    const right = { x: box.x + left, y: box.y, w: box.w - left, h: box.h }
+    const fits = (rect: Omit<GridRect, 'id'>) =>
+      !panels.some(panel => panel !== box && overlaps(panel, { id: '', ...rect }))
+    if (top >= grid.minHeight && box.w >= grid.minWidth && fits(bottom)) return { rect: bottom, split: { ...box, h: top } }
+    if (left >= grid.minWidth && box.h >= grid.minHeight && fits(right)) return { rect: right, split: { ...box, w: left } }
+  }
+  return null
 }
 
 /** Disposição depois de adicionar `panel`, aplicando a divisão sugerida por `newPanelPlacement`. */

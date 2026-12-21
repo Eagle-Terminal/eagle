@@ -1128,6 +1128,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 
 .apps-catalog { inset: var(--header-height) 0 0 auto; width: var(--apps-catalog-width); max-width: none; max-height: none; border-radius: 0; }
 .apps-catalog .apps-catalog-sections { flex: 1; max-height: none; }
+.apps-add-notice { margin: 0; padding: 8px; color: var(--gold); }
 .section-heading.apps-section-heading { margin: 0; padding: 0; }
 .apps-section-heading button { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 3px 8px; border: 0; background: none; text-align: left; font: 700 10.5px Arial, sans-serif; }
 .apps-section-heading button:focus-visible, .apps-settings-button:focus-visible { outline-offset: -2px; }

@@ -123,7 +123,7 @@ import { DEFAULT_PREFERENCES } from './preferences.ts';
 import type { DashboardPreference, PreferenceScope } from './preferences.ts';
 import { appsWithCustomEntries } from './catalog.ts';
 import type { CatalogApp, CatalogEntry, CatalogPreferences } from './catalog.ts';
-import { addPanel, DEFAULT_GRID, GRID_PANEL_DRAG, newPanelPlacement, RESIZE_EDGES, useGridGestures, type ResizeEdge } from './engine/index.ts';
+import { DEFAULT_GRID, GRID_PANEL_DRAG, RESIZE_EDGES, useGridGestures, type ResizeEdge } from './engine/index.ts';
 
 const ChartPanel = lazy(() => import('../chart/ChartPanel.tsx'));
 
@@ -357,7 +357,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
     return { ...panel, seasonality: { ...defaultSeasonality, ticker } };
   }
 
-  function add(app: CatalogApp) {
+  async function add(app: CatalogApp) {
     if (app.kind === 'separator') {
       const gap = selectableGaps.find(candidate => !panels.some(panel => panel.kind === 'separator' && separatorGap(panel, selectableGaps)?.id === candidate.id))
         ?? selectableGaps[0];
@@ -372,8 +372,9 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
       return;
     }
     if (joined) return;
-    const { rect, split } = newPanelPlacement(panels, app.w, app.h, verticalScroll ? { ...DEFAULT_GRID, rows: grid.rows } : DEFAULT_GRID);
-    save(addPanel(panels, newAppPanel(app, rect), split));
+    const size = app.kind === 'chart' ? { w: 20, h: 16 } : { w: app.w, h: app.h };
+    const panel = newAppPanel(app, { x: 0, y: 0, ...size });
+    return apply({ type: 'add-dashboard-panel', folderId: dashboard.folderId, id: dashboard.id, panel });
   }
 
   function startCatalogDrag(event: DragEvent<HTMLButtonElement>, app: CatalogApp) {

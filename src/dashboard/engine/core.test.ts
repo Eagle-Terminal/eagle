@@ -83,17 +83,29 @@ describe('encaixe dos painéis do Dashboard', () => {
     assert.equal(placePanel([left], { ...left, id: 'new', y: 30 }), null)
   })
 
-  it('painel novo entra no primeiro vão com o tamanho padrão; sem vão, divide o maior painel', () => {
+  it('adapta o painel novo ao vão livre antes de dividir um painel em uso', () => {
     const wide = { ...screener, w: 6 }
     // Gráfico com 18 linhas: o vão de baixo comporta painéis de 6×6 e de 8×8.
     assert.deepEqual(newPanelPlacement([info, wide, chart, list], 6, 6), { rect: { x: 6, y: 18, w: 6, h: 6 } })
     assert.deepEqual(newPanelPlacement([info, wide, chart, list], 8, 8), { rect: { x: 6, y: 18, w: 8, h: 8 } })
-    // Vão de 5 linhas não comporta 6×6: o gráfico (maior área) cede a metade de baixo.
     const tall = { ...chart, h: 31 }
-    assert.deepEqual(newPanelPlacement([info, wide, tall, list], 6, 6), { rect: { x: 6, y: 15, w: 20, h: 16 }, split: { ...tall, h: 15 } })
+    assert.deepEqual(newPanelPlacement([info, wide, tall, list], 6, 6), { rect: { x: 6, y: 31, w: 6, h: 5 } })
+    const bounded = { id: 'broad', x: 0, y: 0, w: 24, h: 36 }
+    assert.deepEqual(newPanelPlacement([bounded], 10, 30), { rect: { x: 24, y: 0, w: 12, h: 36 } })
     // Grade cheia; no empate de área, cede o mais alto (a lista da direita).
     const full = { ...chart, h: 36 }
     assert.deepEqual(newPanelPlacement([info, wide, full, list], 6, 6), { rect: { x: 6, y: 18, w: 20, h: 18 }, split: { ...full, h: 18 } })
     assert.deepEqual(newPanelPlacement([info, wide, chart, alerts, list], 6, 8), { rect: { x: 26, y: 18, w: 10, h: 18 }, split: { ...list, h: 18 } })
+  })
+
+  it('amplia o primeiro app e usa a rolagem antes de redimensionar a grade cheia', () => {
+    const overlay: GridRect = { id: 'separator', overlay: true, x: 0, y: 0, w: 3, h: 36 }
+    assert.deepEqual(newPanelPlacement([overlay], 20, 16), { rect: { x: 0, y: 0, w: 25, h: 20 } })
+    const full = { ...chart, x: 0, w: 36, h: 36 }
+    assert.deepEqual(newPanelPlacement([full], 20, 16, DEFAULT_GRID, true), { rect: { x: 0, y: 36, w: 20, h: 16 } })
+    const compact = { ...DEFAULT_GRID, columns: 6, rows: 3 }
+    assert.equal(newPanelPlacement([{ ...left, w: 3, h: 3 }, { ...right, x: 3, w: 3, h: 3 }], 6, 6, compact), null)
+    const wide = { ...left, w: 6, h: 3 }
+    assert.deepEqual(newPanelPlacement([wide], 6, 6, compact), { rect: { x: 3, y: 0, w: 3, h: 3 }, split: { ...wide, w: 3 } })
   })
 })

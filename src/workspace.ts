@@ -24,7 +24,7 @@ import { DEFAULT_FLAG_FAVORITES, DEFAULT_LINK_COLOR, DEFAULT_MARKET, restoreWatc
 import { DEFAULT_WIDGETS, validWidgetPreferences } from './dashboard/widgetPreferences.ts';
 import type { WidgetPreferences } from './dashboard/widgetPreferences.ts';
 import type { MarketData, WatchFlag, WatchSource } from './dashboard/marketData.ts';
-import { DEFAULT_GRID } from './dashboard/engine/core.ts';
+import { addPanel, DEFAULT_GRID, newPanelPlacement } from './dashboard/engine/core.ts';
 import { joinedDividers, resizeJoinedDivider } from './dashboard/engine/joinedDividers.ts';
 import { validCotMarketId } from './dashboard/cotPositioning.ts';
 import { validAnalystRatingsSettings } from './dashboard/analystRatings.ts';
@@ -234,7 +234,8 @@ export type Action =
   | { type: 'set-watchlist-size'; folderId: string | null; id: string; panelId: string; part: 'table' | 'sidebar'; size: PanelSize }
   | { type: 'set-panel-color'; folderId: string | null; id: string; panelId: string; color: WatchFlag }
   | { type: 'resize-joined-divider'; folderId: string | null; id: string; dividerId: string; position: number; delta: number }
-  | { type: 'set-dashboard-panels'; folderId: string | null; id: string; panels: DashboardPanel[] };
+  | { type: 'set-dashboard-panels'; folderId: string | null; id: string; panels: DashboardPanel[] }
+  | { type: 'add-dashboard-panel'; folderId: string | null; id: string; panel: DashboardPanel };
 
 function marketsDashboard(dashboards: Dashboard[]): Dashboard {
   let name = marketsFolder.name;
@@ -907,6 +908,7 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
     case 'set-panel-color':
     case 'set-watchlist-size':
     case 'resize-joined-divider':
+    case 'add-dashboard-panel':
     case 'set-dashboard-panels': {
       const dashboards = dashboardGroup(state, action.folderId);
       const dashboard = dashboards?.find(item => item.id === action.id);
@@ -1056,15 +1058,26 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
         const next = resizeJoinedDivider(panels, dividers, divider, action.delta);
         return next === panels || !validPanels(next) ? state : replace({ ...dashboard, panels: next });
       }
-      if (action.type === 'set-dashboard-panels') {
-        if (!validPanels(action.panels)) return state;
+      if (action.type === 'set-dashboard-panels' || action.type === 'add-dashboard-panel') {
         const currentPanels = dashboard.panels ?? [];
         const savedPanels = new Map(currentPanels.map(panel => [panel.id, panel]));
-        const joined = dashboardPreferences(state, dashboard).joined;
+        const { joined, verticalScroll } = dashboardPreferences(state, dashboard);
+        let requested: DashboardPanel[];
+        if (action.type === 'add-dashboard-panel') {
+          const { panel } = action;
+          if (joined || panel.overlay || savedPanels.has(panel.id) || !validPanels([panel]) ||
+            panel.kind.startsWith('custom:') && !state.catalogApps?.some(app => app.kind === panel.kind)) return state;
+          const placement = newPanelPlacement(currentPanels, panel.w, panel.h, DEFAULT_GRID, verticalScroll);
+          if (!placement) return state;
+          requested = addPanel(currentPanels, { ...panel, ...placement.rect }, placement.split);
+        } else {
+          requested = action.panels;
+        }
+        if (!validPanels(requested)) return state;
         const geometry = (panels: DashboardPanel[]) => panels.filter(panel => !panel.overlay)
           .map(({ id, kind, x, y, w, h }) => [id, kind, x, y, w, h]);
-        if (joined && JSON.stringify(geometry(action.panels)) !== JSON.stringify(geometry(currentPanels))) return state;
-        if (action.panels.some(panel => {
+        if (joined && JSON.stringify(geometry(requested)) !== JSON.stringify(geometry(currentPanels))) return state;
+        if (requested.some(panel => {
           const saved = savedPanels.get(panel.id);
           return saved && panel.kind !== saved.kind;
         })) return state;
@@ -1076,7 +1089,7 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
           type: sync.type ? sourceSettings.type : DEFAULT_CHART.type,
           drawingBook: sync.drawings ? sourceSettings.drawingBook : undefined,
         } : undefined;
-        const panels = action.panels.filter(panel =>
+        const panels = requested.filter(panel =>
           !panel.kind.startsWith('custom:') || state.catalogApps?.some(app => app.kind === panel.kind)).map(panel => {
           const saved = savedPanels.get(panel.id);
           if (!saved) {

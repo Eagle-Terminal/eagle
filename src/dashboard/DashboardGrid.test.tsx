@@ -888,7 +888,7 @@ describe('grade do dashboard no Eagle', () => {
     await click(await catalogItem('Chart'));
     assert.ok(catalog());
     assert.equal(panelsIn(grid).length, 1);
-    assert.partialDeepStrictEqual(savedPanels(), [{ kind: 'chart', x: 0, y: 0, w: 8, h: 8 }]);
+    assert.partialDeepStrictEqual(savedPanels(), [{ kind: 'chart', x: 0, y: 0, w: 25, h: 20 }]);
     const chart = byLabel('Interactive chart', grid);
     assert.equal(chart.querySelectorAll('canvas').length, 3);
     const panel = byLabel('Chart', grid);
@@ -969,7 +969,7 @@ describe('grade do dashboard no Eagle', () => {
 
     await click(await catalogItem('Watchlist'));
     assert.equal(panelsIn(grid).length, 2);
-    assert.partialDeepStrictEqual(savedPanels(), [{ kind: 'chart' }, { kind: 'watchlist', x: 8, y: 0, w: 6, h: 8 }]);
+    assert.partialDeepStrictEqual(savedPanels(), [{ kind: 'chart', x: 0, y: 0, w: 25, h: 20 }, { kind: 'watchlist', x: 25, y: 0, w: 6, h: 8 }]);
   });
 
   it('gerencia templates do Add com ícone, ticker, período, sobrescrita e exclusão do pin', async () => {
@@ -1829,7 +1829,7 @@ describe('grade do dashboard no Eagle', () => {
     await cleanup();
     grid = await open();
     assert.deepEqual(styles(), before);
-    assert.partialDeepStrictEqual(savedPanels(), [{ kind: 'chart', x: 0, y: 0, w: 12, h: 10 }, { kind: 'alerts', x: 12, y: 0, w: 6, h: 6 }]);
+    assert.partialDeepStrictEqual(savedPanels(), [{ kind: 'chart', x: 0, y: 0, w: 29, h: 22 }, { kind: 'alerts', x: 29, y: 0, w: 6, h: 6 }]);
   });
 });
 

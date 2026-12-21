@@ -35,7 +35,9 @@ export function ExampleGrid({ initial, onSave }: { initial: ExamplePanel[]; onSa
   const grid = useGridGestures({ panels, onChange: save })
 
   const add = () => {
-    const { rect, split } = newPanelPlacement(panels, 6, 6)
+    const placement = newPanelPlacement(panels, 6, 6)
+    if (!placement) return
+    const { rect, split } = placement
     save(addPanel(panels, { id: crypto.randomUUID(), title: 'New app', ...rect }, split))
   }
 
