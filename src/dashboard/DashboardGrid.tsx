@@ -127,9 +127,11 @@ import { DEFAULT_PREFERENCES } from './preferences.ts';
 import type { DashboardPreference, PreferenceScope } from './preferences.ts';
 import { appsWithCustomEntries } from './catalog.ts';
 import type { CatalogApp, CatalogEntry, CatalogPreferences } from './catalog.ts';
+import type { TeamProfile } from './teams.ts';
 import { DEFAULT_GRID, GRID_PANEL_DRAG, RESIZE_EDGES, useGridGestures, type ResizeEdge } from './engine/index.ts';
 
 const ChartPanel = lazy(() => import('../chart/ChartPanel.tsx'));
+const TeamPanel = lazy(async () => ({ default: (await import('./TeamPanel.tsx')).TeamPanel }));
 
 function PanelPriceStatus({ symbols, prices }: {
   symbols: readonly string[] | undefined;
@@ -183,7 +185,7 @@ const EDGE_LABELS: Record<ResizeEdge, string> = {
 };
 
 /** Grade de painéis e catálogo de Add Apps. */
-export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, openPositions, journalTrades, journalRange = allJournalDates, onJournalRange, journalNotebook, journalModelBooks, journalMarket, aiTerminal, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, chartLibrary = DEFAULT_CHART_LIBRARY, drawingSources = [], layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings, appSounds }: {
+export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, openPositions, journalTrades, journalRange = allJournalDates, onJournalRange, journalNotebook, journalModelBooks, journalMarket, aiTerminal, team, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, chartLibrary = DEFAULT_CHART_LIBRARY, drawingSources = [], layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings, appSounds }: {
   dashboard: LocatedDashboard;
   alerts?: AssetAlert[];
   alertHistory?: AssetAlertTrigger[];
@@ -195,6 +197,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   journalModelBooks?: ModelBook[];
   journalMarket?: MarketData;
   aiTerminal?: AiTerminalState;
+  team?: { profile: TeamProfile; dashboards: readonly LocatedDashboard[] };
   apply: ApplyAction;
   undo?: () => Promise<boolean>;
   catalogAnchor: HTMLElement | null;
@@ -649,6 +652,11 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : panel.kind === 'watchlist' ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={watchlistMarket} symbol={panelSymbol} assetCatalog={chartSymbols} linkColor={linkColor} selectSymbol={panelSelectSymbol} update={updateMarket} />
                 : panel.kind === 'bubble-chart' ? <BubbleChart data={priceMarket} symbol={symbol} selectSymbol={selectSymbol} settings={panel.bubbleChart}
                   onSettings={bubbleChart => updateOptions(panel.id, { bubbleChart })} />
+                : panel.kind === 'team' ? team
+                  ? <Suspense fallback={<p className="grid-panel-placeholder" role="status">Loading Team…</p>}>
+                    <TeamPanel account={team.profile} dashboards={team.dashboards} notebook={journalNotebook} market={market} />
+                  </Suspense>
+                  : <p className="grid-panel-placeholder" role="status">Team collaboration is unavailable on this deployment.</p>
                 : panel.kind === 'ai-terminal' ? <AiTerminal data={market} state={aiTerminal} selected={symbol}
                   selectSymbol={selectSymbol} apply={apply} update={updateMarket} />
                 : panel.kind === 'naaim-exposure' ? <Suspense fallback={null}><NaaimExposure reports={market.naaimReports ?? []}

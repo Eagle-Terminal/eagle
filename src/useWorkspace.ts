@@ -3,7 +3,7 @@ import { allDashboards, initialWorkspace, keepWorkspaceView, parseWorkspace, wor
 import type { Action, Dashboard, Workspace } from './workspace.ts';
 import { serializeWorkspace } from './dashboard/workspaceCompatibility.ts';
 
-const storageKey = 'eagle.workspace.v1'; // Keep the original key so saved workspaces can be upgraded.
+const defaultStorageKey = 'eagle.workspace.v1'; // Keep the original key so saved workspaces can be upgraded.
 const invalidWarning = 'Saved settings could not be restored. They are still in storage, and changes will apply in this tab.';
 const historyLimit = 50;
 const actionsOutsideUndo = new Set<Action['type']>(['select-folder', 'select-dashboard', 'open-settings', 'set-chart-view']);
@@ -14,7 +14,7 @@ export type ApplyAction = (action: Action) => Promise<boolean>;
 type BuilderChange = { state: Workspace; value: string; reconcile: (previous: Workspace) => Workspace };
 export type CommitBuilderProject = (key: string, prepare: (state: Workspace) => BuilderChange) => Promise<void>;
 
-export function readWorkspace(previous?: Snapshot): Snapshot {
+export function readWorkspace(previous?: Snapshot, storageKey = defaultStorageKey): Snapshot {
   const current = previous ?? { state: initialWorkspace(), saved: null, warning: '' };
   try {
     const saved = localStorage.getItem(storageKey);
@@ -27,7 +27,7 @@ export function readWorkspace(previous?: Snapshot): Snapshot {
   }
 }
 
-function persistWorkspace(current: Snapshot, state: Workspace, changedView = false): Snapshot {
+function persistWorkspace(current: Snapshot, state: Workspace, storageKey: string, changedView = false): Snapshot {
   if (current.warning) return { ...current, state };
   try {
     // A background tab can save changes without replacing the last page opened in another tab.
@@ -40,12 +40,12 @@ function persistWorkspace(current: Snapshot, state: Workspace, changedView = fal
   }
 }
 
-export function applyWorkspaceAction(current: Snapshot, action: Action): Snapshot {
+export function applyWorkspaceAction(current: Snapshot, action: Action, storageKey = defaultStorageKey): Snapshot {
   const state = workspaceReducer(current.state, action);
   if (state === current.state) return current;
   const changedView = action.type === 'reset-view' || state.activeDashboardId !== current.state.activeDashboardId ||
     state.activeFolderId !== current.state.activeFolderId || state.settingsSection !== current.state.settingsSection;
-  return persistWorkspace(current, state, changedView);
+  return persistWorkspace(current, state, storageKey, changedView);
 }
 
 export function handleUndoShortcut(event: KeyboardEvent, undo: () => Promise<boolean>) {
@@ -75,16 +75,16 @@ function keepChartViews(previous: Workspace, current: Workspace): Workspace {
   };
 }
 
-export function useWorkspace() {
-  const [snapshot, setSnapshot] = useState(() => readWorkspace());
+export function useWorkspace(storageKey = defaultStorageKey) {
+  const [snapshot, setSnapshot] = useState(() => readWorkspace(undefined, storageKey));
   const latest = useRef(snapshot);
   const history = useRef<Workspace[]>([]);
 
   const syncSnapshot = useCallback((current: Snapshot) => {
-    const synced = readWorkspace(current);
+    const synced = readWorkspace(current, storageKey);
     if (synced.saved !== current.saved || synced.warning) history.current = [];
     return synced;
-  }, []);
+  }, [storageKey]);
 
   const update = useCallback((next: Snapshot) => {
     latest.current = next;
@@ -101,7 +101,7 @@ export function useWorkspace() {
     window.addEventListener('storage', sync);
     refresh();
     return () => window.removeEventListener('storage', sync);
-  }, [syncSnapshot, update]);
+  }, [storageKey, syncSnapshot, update]);
 
   const transact = useCallback(async (operation: (current: Snapshot) => Snapshot) => {
     function applyTo(current: Snapshot) {
@@ -115,7 +115,8 @@ export function useWorkspace() {
     if (locks) {
       let entered = false;
       try {
-        return await locks.request(storageKey, () => {
+        // Builder storage remains browser-wide, including across account workspaces.
+        return await locks.request(defaultStorageKey, () => {
           entered = true;
           const current = latest.current;
           return applyTo(current.warning ? current : syncSnapshot(current));
@@ -126,10 +127,10 @@ export function useWorkspace() {
       }
     }
     return applyTo({ ...latest.current, warning: sessionWarning });
-  }, [syncSnapshot, update]);
+  }, [storageKey, syncSnapshot, update]);
 
   const apply: ApplyAction = useCallback(action => transact(current => {
-    const next = applyWorkspaceAction(current, action);
+    const next = applyWorkspaceAction(current, action, storageKey);
     if (action.type === 'reset-view') history.current = [];
     else if (next.state !== current.state && !actionsOutsideUndo.has(action.type) &&
       (action.type !== 'update-market-data' || action.undoable !== false)) {
@@ -137,7 +138,7 @@ export function useWorkspace() {
       if (history.current.length > historyLimit) history.current.shift();
     }
     return next;
-  }), [transact]);
+  }), [storageKey, transact]);
 
   // Builder scripts and the corresponding catalog entries share the workspace lock.
   // A stale tab must check both records after acquiring it, before either write.
@@ -150,7 +151,7 @@ export function useWorkspace() {
       catch { throw new Error('This browser could not save your scripts. Copy your code before leaving.'); }
       // Even if the current layout no longer contains the app/indicator, older
       // undo entries may still refer to it. Reconcile those entries too.
-      const next = state === current.state ? current : persistWorkspace(current, state);
+      const next = state === current.state ? current : persistWorkspace(current, state, storageKey);
       if (state !== current.state && next.warning) {
         if (previous === null) localStorage.removeItem(key);
         else localStorage.setItem(key, previous);
@@ -166,15 +167,15 @@ export function useWorkspace() {
       history.current = compatible.reverse();
       return next;
     });
-  }, [transact]);
+  }, [storageKey, transact]);
 
   const undo = useCallback(() => transact(current => {
     const previous = history.current.pop();
     if (!previous) return current;
     const viewed = keepWorkspaceView(previous, workspaceView(current.state));
     const state = current.state.activeDashboardId && !viewed.activeDashboardId ? previous : viewed;
-    return persistWorkspace(current, keepChartViews(state, current.state), state === previous);
-  }), [transact]);
+    return persistWorkspace(current, keepChartViews(state, current.state), storageKey, state === previous);
+  }), [storageKey, transact]);
 
   return { state: snapshot.state, apply, commitBuilderProject, undo, warning: snapshot.warning };
 }

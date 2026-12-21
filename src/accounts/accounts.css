@@ -1,0 +1,5 @@
+.eagle-account-form { display: grid; gap: 9px; width: min(320px, calc(100vw - 32px)); text-align: left; }
+.eagle-account-form label { display: grid; gap: 4px; color: var(--text); font-size: 13px; }
+.eagle-account-form input { box-sizing: border-box; width: 100%; padding: 7px; color: var(--text); background: var(--surface-raised, #111); border: 1px solid var(--control-line, #373737); }
+.eagle-account-form .account-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.eagle-account-form p[role='alert'] { color: var(--danger, #c62828); }
