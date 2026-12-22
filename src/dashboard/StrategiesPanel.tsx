@@ -166,7 +166,7 @@ export function StrategiesPanel({ strategies, folders, lists, selected, onSelect
   apply: ApplyAction;
   symbol: string | null;
   columns: readonly StrategyColumnState[];
-  onColumns: (columns: StrategyColumnState[]) => void;
+  onColumns: (columns: StrategyColumnState[]) => unknown;
   /** Null é a raiz: a lista mostra tudo. A pasta aberta é de cada painel. */
   folderId: string | null;
   onFolder: (id: string | null) => void;
@@ -323,7 +323,7 @@ export function StrategiesPanel({ strategies, folders, lists, selected, onSelect
         </SearchField>
       </div>
 
-      <ColumnStrip<StrategyColumn> sizing={colunas} columns={columns} onColumns={onColumns}
+      <ColumnStrip<StrategyColumn> sizing={colunas} onColumns={onColumns}
         names={STRATEGY_COLUMN_NAMES} short={STRATEGY_COLUMN_SHORT} groups={STRATEGY_COLUMN_GROUPS}
         className="strategies-columns" cellClass="strategy-cell"
         lead={<span className="strategy-pin-cell" aria-hidden="true" />} />
@@ -337,7 +337,7 @@ export function StrategiesPanel({ strategies, folders, lists, selected, onSelect
           <button type="button" className="pin-button strategy-pin-cell" aria-label={'Pin strategy ' + item.name}
             aria-pressed={Boolean(item.pinned)}
             onClick={() => void change({ ...item, pinned: !item.pinned })}><PinIcon /></button>
-          {columns.map(column => {
+          {colunas.list.map(column => {
             if (column.id === 'name') return <button key="name" type="button" style={{ width: largura(column) }}
               className="strategy-cell strategies-row-name" onClick={() => onSelect(item.id)}
               title={erro ?? strategySummary(item)}>{item.name}</button>;

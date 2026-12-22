@@ -421,9 +421,13 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
     showPanels(full);
     await apply({ type: 'set-dashboard-panels', folderId: dashboard.folderId, id: dashboard.id, panels: full });
   });
-  const updateOptions = (panelId: string, options: PanelOptions) => void apply({
+  /* Quem precisa saber quando a gravação chegou usa esta; o resto do dash não espera
+     por ela. Sem a promessa, a caixa que mostra o arrasto antes de salvar não teria como
+     saber a hora de parar de mostrar, e voltava à ordem velha por um quadro. */
+  const applyOptions = (panelId: string, options: PanelOptions) => apply({
     type: 'update-panel-options', folderId: dashboard.folderId, id: dashboard.id, panelId, options,
   });
+  const updateOptions = (panelId: string, options: PanelOptions) => void applyOptions(panelId, options);
   const joinedResize = useJoinedResize(joined ? panels : NO_PANELS, (divider, delta, next) => startTransition(async () => {
     showPanels(next);
     await apply({ type: 'resize-joined-divider', folderId: dashboard.folderId, id: dashboard.id,
@@ -769,7 +773,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             lists={market.lists} selected={strategyFor(linkColor)} onSelect={selectStrategyFor(linkColor)}
             apply={apply} symbol={panelSymbol}
             columns={readStrategyColumns(panel.strategyColumns)}
-            onColumns={strategyColumns => updateOptions(panel.id, { strategyColumns })}
+            onColumns={strategyColumns => applyOptions(panel.id, { strategyColumns })}
             folderId={panel.strategyFolderId ?? null}
             onFolder={strategyFolderId => updateOptions(panel.id, { strategyFolderId })}
             treeCollapsed={panel.strategyTreeCollapsed === true}
@@ -777,7 +781,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
           : panel.kind === 'strategy-results' ? <StrategyResultsPanel lists={market.lists}
             strategy={strategies.find(item => item.id === strategyFor(linkColor))}
             columns={readResultColumns(panel.resultColumns)}
-            onColumns={resultColumns => updateOptions(panel.id, { resultColumns })}
+            onColumns={resultColumns => applyOptions(panel.id, { resultColumns })}
             period={panel.resultPeriod ?? 'months'}
             onPeriod={resultPeriod => updateOptions(panel.id, { resultPeriod })} />
           : panel.kind === 'ai-terminal' ? <AiTerminal data={market} state={aiTerminal} selected={symbol}

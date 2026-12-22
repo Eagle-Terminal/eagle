@@ -13,6 +13,8 @@ export type ColumnState<Id extends string> = { id: Id; width?: number };
 export type ColumnGroup<Id extends string> = { name: string; columns: readonly Id[] };
 
 export type ColumnSizing<Id extends string> = {
+  /** As colunas como a tela as mostra agora: o salvo, ou o arrasto que ainda não chegou lá. */
+  list: readonly ColumnState<Id>[];
   width: (column: ColumnState<Id>) => number;
   setWidth: (id: Id, width: number) => void;
   reorder: (from: Id, to: Id, side: 'before' | 'after' | 'inside') => void;
@@ -30,22 +32,30 @@ export function useColumnSizing<Id extends string>({ columns, onColumns, widthOf
   /* Enquanto arrasta, a largura vive aqui: gravar a cada pixel escreveria no espaço de
      trabalho dezenas de vezes por segundo. Só ao soltar é que vira estado salvo. */
   const [preview, setPreview] = useState<{ id: Id; width: number }>();
+  /* A ordem que a pessoa acabou de pedir, enquanto o estado salvo não chega. Gravar no
+     espaço de trabalho leva meio segundo; sem isto a coluna ficava parada onde estava e
+     só pulava depois, que é a piscada de quem soltou o arrasto. */
+  const [ordem, setOrdem] = useState<readonly ColumnState<Id>[]>();
   const resizing = useRef<{ id: Id; pointerId: number; x: number; width: number; scale: number }>(null);
+  const list = ordem ?? columns;
 
   const width = (column: ColumnState<Id>) =>
     preview?.id === column.id ? preview.width : widthOf(column);
 
   const setWidth = (id: Id, value: number) =>
-    onColumns(columns.map(column => column.id === id ? { ...column, width: value } : column));
+    onColumns(list.map(column => column.id === id ? { ...column, width: value } : column));
 
   /* Reordenar é tirar da posição antiga e pôr do lado pedido da coluna alvo. */
   const reorder = (from: Id, to: Id, side: 'before' | 'after' | 'inside') => {
-    const resto = columns.filter(column => column.id !== from);
-    const movida = columns.find(column => column.id === from);
+    const resto = list.filter(column => column.id !== from);
+    const movida = list.find(column => column.id === from);
     const alvo = resto.findIndex(column => column.id === to);
     if (!movida || alvo < 0) return;
     const at = side === 'before' ? alvo : alvo + 1;
-    onColumns([...resto.slice(0, at), movida, ...resto.slice(at)]);
+    const next = [...resto.slice(0, at), movida, ...resto.slice(at)];
+    setOrdem(next);
+    void Promise.resolve(onColumns(next))
+      .finally(() => setOrdem(current => current === next ? undefined : current));
   };
 
   const start = (event: PointerEvent<HTMLButtonElement>, column: ColumnState<Id>) => {
@@ -75,13 +85,12 @@ export function useColumnSizing<Id extends string>({ columns, onColumns, widthOf
       .finally(() => setPreview(current => current === next ? undefined : current));
   };
 
-  return { width, setWidth, reorder, start, drag, clamp };
+  return { list, width, setWidth, reorder, start, drag, clamp };
 }
 
-export function ColumnStrip<Id extends string>({ sizing, columns, onColumns, names, short, groups,
+export function ColumnStrip<Id extends string>({ sizing, onColumns, names, short, groups,
   className, cellClass, lead }: {
   sizing: ColumnSizing<Id>;
-  columns: readonly ColumnState<Id>[];
   onColumns: (columns: ColumnState<Id>[]) => unknown;
   names: Record<Id, string>;
   /** O que cabe na coluna estreita; o nome inteiro fica no rótulo do hover. */
@@ -98,6 +107,7 @@ export function ColumnStrip<Id extends string>({ sizing, columns, onColumns, nam
   const [fechados, setFechados] = useState<string[]>([]);
   const busca = normalizeSearch(query);
   const arrasto = useWatchDrag();
+  const columns = sizing.list;
 
   return <div className={`market-tree-row ${className}`}>
     {lead}

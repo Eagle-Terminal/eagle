@@ -52,7 +52,7 @@ export function StrategyResultsPanel({ strategy, lists, columns, onColumns, peri
   strategy: Strategy | undefined;
   lists: readonly WatchList[];
   columns: readonly ColumnState<ResultColumn>[];
-  onColumns: (columns: ColumnState<ResultColumn>[]) => void;
+  onColumns: (columns: ColumnState<ResultColumn>[]) => unknown;
   period: ResultPeriod;
   onPeriod: (period: ResultPeriod) => void;
 }) {
@@ -111,12 +111,12 @@ export function StrategyResultsPanel({ strategy, lists, columns, onColumns, peri
       </button>
     </div>
 
-    <ColumnStrip<ResultColumn> sizing={colunas} columns={columns} onColumns={onColumns}
+    <ColumnStrip<ResultColumn> sizing={colunas} onColumns={onColumns}
       names={RESULT_COLUMN_NAMES} short={RESULT_COLUMN_SHORT} groups={RESULT_COLUMN_GROUPS}
       className="strategies-columns" cellClass="strategy-cell" />
 
     {linhas.map(linha => <div key={linha.key} className="market-tree-row strategy-row">
-      {columns.map(column => <span key={column.id} className="strategy-cell"
+      {colunas.list.map(column => <span key={column.id} className="strategy-cell"
         style={{ width: colunas.width(column) }}
         title={column.id === 'period' ? linha.label : `${RESULT_COLUMN_NAMES[column.id]} · ${linha.label}`}
         data-tone={tone(column.id, linha.stats)}>
