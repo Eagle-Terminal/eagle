@@ -131,6 +131,7 @@ begin
     perform public.eagle_team_thesis_reviews(thesis);
     raise exception 'A non-member read the thesis audit';
   exception when insufficient_privilege then null;
+  end;
 end;
 $$;
 
