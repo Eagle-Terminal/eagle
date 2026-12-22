@@ -784,6 +784,7 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   const scaleZoom = size === 'small' ? 0.85 : size === 'large' ? 1.15 : 1;
   const [chart, setChart] = useState<Chart | null>(null);
   const [layout, setLayout] = useState<LayoutEvent>();
+  const [hoveredPane, setHoveredPane] = useState(-1);
   useLayoutEffect(() => chart?.on('layout', setLayout), [chart]);
   const [menu, setMenu] = useState<OpenMenu>();
   const [context, setContext] = useState<ChartContext>();
@@ -1466,7 +1467,15 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
         }}>
         <div className="chart-plot">
         <ChartView className="chart-panel-canvas" options={CHART_OPTIONS} onChart={setChart}
-          aria-label={`${symbol ?? 'Historical'} chart`}>
+          aria-label={`${symbol ?? 'Historical'} chart`}
+          onPointerMove={event => {
+            if (!chart || !layout || event.pointerType === 'touch') return;
+            const rect = event.currentTarget.getBoundingClientRect();
+            const y = chart.height * (event.clientY - rect.top) / rect.height;
+            setHoveredPane(event.clientX < rect.left || event.clientX >= rect.right ? -1 :
+              layout.panes.findIndex(pane => y >= pane.top && y < pane.top + pane.height));
+          }}
+          onPointerLeave={() => setHoveredPane(-1)}>
           {chart && layout && chart.width > 0 && chart.height > 0 && pricePane && pricePane.height > 0 &&
             !settings.staticMode && navigationVisibility !== 'Never' &&
             <ChartNavigation chart={chart} visibility={navigationVisibility}
@@ -1479,6 +1488,7 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
             if (index === priceIndex || !bounds?.height || !layout.plotWidth || !chart.width || !chart.height) return null;
             const label = indicatorLabel(indicator);
             return <div key={indicator.id} className="chart-indicator-move" role="group" aria-label={`${label} position`}
+              data-hovered={index === hoveredPane || undefined}
               style={{ left: `${100 * (layout.plotLeft + layout.plotWidth) / chart.width}%`, top: `${100 * bounds.top / chart.height}%` }}>
               <button type="button" aria-label={`Move ${label} up`} title="Move up" disabled={index === 0}
                 onClick={() => moveStudy(indicator.id, -1)}>↑</button>
