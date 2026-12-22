@@ -576,7 +576,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .stage-constituent-change { color: var(--stage-move); text-align: right; font-variant-numeric: tabular-nums; }
 
 /* Markets panels */
-.market-fundamentals, .market-notes, .market-watchlist { font: 11px/1.35 Inter, Arial, sans-serif; }
+.market-fundamentals, .market-notes, .market-watchlist, .strategies-panel { font: 11px/1.35 Inter, Arial, sans-serif; }
 .market-fundamentals, .market-notes { display: flex; flex-direction: column; min-height: 100%; }
 .market-notes { container-type: inline-size; }
 .market-fundamentals { --results-width: 520px; --metric-row-padding: 3px; --metric-column-gap: 8px; display: block; padding: 0 8px; }
@@ -3550,9 +3550,16 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
    janela por cima esconderia justamente o que se está editando. */
 .strategies-panel { display: flex; flex-direction: column; min-height: 0; overflow: auto; }
 .strategies-panel .market-tree-row { flex: none; }
-.strategies-new { flex: none; width: auto; height: 15px; padding: 0 5px; font-size: 10px; letter-spacing: .04em; text-transform: uppercase; }
+.strategies-new { flex: none; margin-right: auto; width: auto; height: 15px; padding: 0 5px; font-size: 10px; letter-spacing: .04em; text-transform: uppercase; }
 .strategies-columns { background: transparent; color: var(--muted); font-size: 10px; letter-spacing: .04em; text-transform: uppercase; }
 .strategy-row[data-active], .strategy-row:hover { background: var(--stock-hover, #1b1b1b); }
+/* O ⋯ da casa sai do fluxo fora do hover; aqui ele guarda o lugar, debaixo do +, senão
+   os rótulos e os números ficariam em colunas diferentes. */
+@media (hover: hover) and (pointer: fine) {
+  .strategy-row:not(:hover):not(:has(:focus-visible)) > .dashboard-more:not([aria-expanded='true']) { position: static; }
+}
+.strategies-panel .market-tree-row > :is(.dashboard-more, .market-plus) { flex: none; width: 17px; }
+.strategy-row > .strategies-row-name { font-weight: 700; }
 .strategies-row-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; }
 /* O ativo não encolhe junto com o nome: um ticker de quatro letras cabe sempre, e quem
@@ -3563,15 +3570,15 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 /* Cada número tem largura própria e não encolhe. Numa caixa estreita quem aperta é o
    nome, que se reconhece pelo começo; um valor cortado no fim não diz nada. */
 .strategy-cell { flex: none; overflow: hidden; text-align: right; font-variant-numeric: tabular-nums; }
-.strategy-col-profit { width: 54px; }
-.strategy-col-drawdown { width: 42px; }
-.strategy-col-history { width: 26px; }
+/* A largura de cada coluna vem do estado, em style, porque a pessoa arrasta a alça. */
+.strategy-column { position: relative; display: flex; align-items: center; justify-content: flex-end; }
+.strategy-column-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: grab; }
+.strategy-column-label:active { cursor: grabbing; }
+.strategies-columns [data-watch-drop='before'] { box-shadow: inset 2px 0 var(--gold); }
+.strategies-columns [data-watch-drop='after'] { box-shadow: inset -2px 0 var(--gold); }
 .strategy-cell[data-tone='up'] { color: var(--market-positive); }
 .strategy-cell[data-tone='down'] { color: var(--market-negative); }
-/* O + fecha o grupo da esquerda: o resto da linha são os rótulos, que caem sobre os
-   números, e o ⋯ de cada linha é absoluto, fora do fluxo. */
-.strategies-columns .market-plus { margin-right: auto; }
-.strategies-panel .market-compact-button.market-plus { flex: none; width: 16px; height: 16px; border-color: transparent; }
+.strategies-panel .market-compact-button.market-plus { height: 16px; border-color: transparent; }
 .strategy-run-note { margin: 6px 2px 0; color: var(--muted); font-size: 11px; }
 
 .strategy-editor { display: grid; gap: 8px; padding: 8px; font-size: 12px; }

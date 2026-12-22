@@ -1,9 +1,13 @@
-import { useId, useMemo, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
+import type { PointerEvent } from 'react';
 import type { ApplyAction } from '../useWorkspace.ts';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
-import { emptyStrategy, MAX_STRATEGIES, MAX_STRATEGY_RULES, RULE_OPS, STRATEGY_COLUMN_NAMES, STRATEGY_COLUMNS,
-  STRATEGY_MODES, strategySummary, validStrategy, windowShort, WINDOW_UNITS } from './strategies.ts';
-import type { Strategy, StrategyColumn, StrategyMode, StrategyRule, StrategyUniverse, WindowUnit } from './strategies.ts';
+import { useWatchDrag } from './watchDrag.ts';
+import { clampColumn, emptyStrategy, MAX_STRATEGIES, MAX_STRATEGY_RULES, RULE_OPS, STRATEGY_COLUMN_NAMES,
+  STRATEGY_COLUMNS, STRATEGY_MODES, strategyColumnWidth, strategySummary, validStrategy, windowShort,
+  WINDOW_UNITS } from './strategies.ts';
+import type { Strategy, StrategyColumn, StrategyColumnState, StrategyMode, StrategyRule, StrategyUniverse,
+  WindowUnit } from './strategies.ts';
 import type { WatchList } from './marketData.ts';
 import { runBacktest } from './backtestHistory.ts';
 
@@ -150,8 +154,8 @@ export function StrategiesPanel({ strategies, lists, selected, onSelect, apply, 
   onSelect: (id: string) => void;
   apply: ApplyAction;
   symbol: string | null;
-  columns: readonly StrategyColumn[];
-  onColumns: (columns: StrategyColumn[]) => void;
+  columns: readonly StrategyColumnState[];
+  onColumns: (columns: StrategyColumnState[]) => void;
 }) {
   const [draft, setDraft] = useState<Strategy>();
   const [error, setError] = useState('');
@@ -159,6 +163,49 @@ export function StrategiesPanel({ strategies, lists, selected, onSelect, apply, 
   const [failed, setFailed] = useState<Record<string, string>>({});
   const [menu, setMenu] = useState<{ id: string; anchor: HTMLElement }>();
   const [metrics, setMetrics] = useState<HTMLElement>();
+  /* Enquanto arrasta, a largura vive aqui: gravar a cada pixel escreveria no espaço de
+     trabalho dezenas de vezes por segundo. Só ao soltar é que vira estado salvo. */
+  const [preview, setPreview] = useState<{ id: StrategyColumn; width: number }>();
+  const resizing = useRef<{ id: StrategyColumn; pointerId: number; x: number; width: number; scale: number }>(null);
+  const drag = useWatchDrag();
+
+  const largura = (column: StrategyColumnState) =>
+    preview?.id === column.id ? preview.width : strategyColumnWidth(column);
+
+  const defineLargura = (id: StrategyColumn, width: number) =>
+    onColumns(columns.map(column => column.id === id ? { ...column, width } : column));
+
+  /* Reordenar é tirar da posição antiga e pôr do lado pedido da coluna alvo. */
+  function mover(from: StrategyColumn, to: StrategyColumn, side: 'before' | 'after' | 'inside') {
+    const resto = columns.filter(column => column.id !== from);
+    const movida = columns.find(column => column.id === from);
+    const alvo = resto.findIndex(column => column.id === to);
+    if (!movida || alvo < 0) return;
+    const at = side === 'before' ? alvo : alvo + 1;
+    onColumns([...resto.slice(0, at), movida, ...resto.slice(at)]);
+  }
+
+  function comecaLargura(event: PointerEvent<HTMLButtonElement>, column: StrategyColumnState) {
+    if (event.button !== 0 || resizing.current) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const alca = event.currentTarget;
+    // A grade do dash tem zoom; sem a escala o ponteiro anda mais que a coluna.
+    const scale = alca.getBoundingClientRect().width / alca.offsetWidth;
+    resizing.current = { id: column.id, pointerId: event.pointerId, x: event.clientX,
+      width: strategyColumnWidth(column), scale: Number.isFinite(scale) && scale > 0 ? scale : 1 };
+    alca.setPointerCapture(event.pointerId);
+  }
+
+  function mexeLargura(event: PointerEvent<HTMLButtonElement>, phase: 'move' | 'save' | 'cancel') {
+    const inicio = resizing.current;
+    if (!inicio || inicio.pointerId !== event.pointerId) return;
+    const width = clampColumn(inicio.width + (event.clientX - inicio.x) / inicio.scale);
+    if (phase === 'move') { setPreview({ id: inicio.id, width }); return; }
+    resizing.current = null;
+    setPreview(undefined);
+    if (phase === 'save' && width !== inicio.width) defineLargura(inicio.id, width);
+  }
   const sorted = useMemo(() => [...strategies].sort((a, b) => a.name.localeCompare(b.name)), [strategies]);
   const full = strategies.length >= MAX_STRATEGIES;
 
@@ -222,13 +269,31 @@ export function StrategiesPanel({ strategies, lists, selected, onSelect, apply, 
     <div className="market-tree-row strategies-columns">
       <button type="button" className="market-compact-button strategies-new" disabled={full}
         onClick={() => start()}>New</button>
+      <span className="strategy-on">On</span>
+      {columns.map(column => {
+        const nome = STRATEGY_COLUMN_NAMES[column.id];
+        return <span key={column.id} className="strategy-cell strategy-column" style={{ width: largura(column) }}
+          {...drag.drop(`column:${column.id}`, source => source.kind === 'column' && source.id !== column.id,
+            (source, side) => mover(source.id as StrategyColumn, column.id, side), 'horizontal')}>
+          <span className="strategy-column-label" title={nome} {...drag.drag('column', column.id)}>
+            {column.id === 'profit' ? 'P/L' : column.id === 'drawdown' ? 'DD' : 'Hist'}
+          </span>
+          <button type="button" className="market-column-resize" aria-label={`Resize column ${nome}`} title={`Resize column ${nome}`}
+            onPointerDown={event => comecaLargura(event, column)}
+            onPointerMove={event => mexeLargura(event, 'move')}
+            onPointerUp={event => mexeLargura(event, 'save')}
+            onPointerCancel={event => mexeLargura(event, 'cancel')}
+            onLostPointerCapture={event => mexeLargura(event, 'cancel')}
+            onKeyDown={event => {
+              if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+              event.preventDefault();
+              defineLargura(column.id, clampColumn(largura(column) + (event.key === 'ArrowRight' ? 8 : -8)));
+            }} />
+        </span>;
+      })}
       <button type="button" className="market-compact-button market-plus" aria-label="Add metric" title="Add metric"
         aria-haspopup="menu" aria-expanded={!!metrics}
         onClick={event => setMetrics(metrics ? undefined : event.currentTarget)}>+</button>
-      <span className="strategy-on">On</span>
-      {columns.map(column => <span key={column} className={'strategy-cell strategy-col-' + column}>
-        {column === 'profit' ? 'P/L' : column === 'drawdown' ? 'DD' : 'Hist'}
-      </span>)}
     </div>
 
     {sorted.map(item => {
@@ -241,13 +306,14 @@ export function StrategiesPanel({ strategies, lists, selected, onSelect, apply, 
         <span className="strategy-on" title={item.mode === 'manual' ? 'Journal' : universeText(item.universe, lists)}>
           {item.mode === 'manual' ? 'Journal' : universeText(item.universe, lists)}
         </span>
-        {columns.map(column => <span key={column} className={'strategy-cell strategy-col-' + column} title={cellTitle(item, erro, rodando)}
-          data-tone={column === 'profit' && run?.trades ? (run.profit > 0 ? 'up' : run.profit < 0 ? 'down' : undefined) : undefined}>
-          {column === 'history' ? (item.mode === 'manual' ? '—' : windowShort(item.window))
+        {columns.map(column => <span key={column.id} className="strategy-cell" style={{ width: largura(column) }}
+          title={cellTitle(item, erro, rodando)}
+          data-tone={column.id === 'profit' && run?.trades ? (run.profit > 0 ? 'up' : run.profit < 0 ? 'down' : undefined) : undefined}>
+          {column.id === 'history' ? (item.mode === 'manual' ? '—' : windowShort(item.window))
             /* Sem trade nenhum não há resultado: um "0.00%" aqui se leria como estratégia
                que ficou no zero, quando ela não chegou a entrar. */
             : rodando ? '…' : erro ? '!' : !run?.trades ? '—'
-              : column === 'profit' ? sinal(run.profit) : run.maxDrawdown.toFixed(1) + '%'}
+              : column.id === 'profit' ? sinal(run.profit) : run.maxDrawdown.toFixed(1) + '%'}
         </span>)}
         <MoreActionsButton label={`Options for ${item.name}`} expanded={menu?.id === item.id}
           onClick={event => setMenu(menu?.id === item.id ? undefined : { id: item.id, anchor: event.currentTarget })} />
@@ -274,10 +340,11 @@ export function StrategiesPanel({ strategies, lists, selected, onSelect, apply, 
 
     {metrics && <ActionMenu anchor={metrics} alignEnd label="Metrics shown" onClose={() => setMetrics(undefined)}>
       {STRATEGY_COLUMNS.map(column => <button key={column} type="button" role="menuitemcheckbox" tabIndex={-1}
-        aria-checked={columns.includes(column)}
-        onClick={() => onColumns(columns.includes(column) ? columns.filter(item => item !== column)
-          : STRATEGY_COLUMNS.filter(item => item === column || columns.includes(item)))}>
-        {columns.includes(column) ? '✓ ' : ''}{STRATEGY_COLUMN_NAMES[column]}
+        aria-checked={columns.some(item => item.id === column)}
+        onClick={() => onColumns(columns.some(item => item.id === column)
+          ? columns.filter(item => item.id !== column)
+          : [...columns, { id: column }])}>
+        {columns.some(item => item.id === column) ? '✓ ' : ''}{STRATEGY_COLUMN_NAMES[column]}
       </button>)}
     </ActionMenu>}
   </div>;

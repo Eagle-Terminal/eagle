@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { emptyStrategy, MAX_STRATEGIES, MAX_STRATEGY_CODE, MAX_STRATEGY_RULES, RULE_OPS, STRATEGY_MODES,
-  strategySummary, validStrategies, validStrategy, validStrategyColumns, windowShort, windowText } from './strategies.ts';
+import { clampColumn, DEFAULT_STRATEGY_COLUMNS, emptyStrategy, MAX_STRATEGIES, MAX_STRATEGY_CODE,
+  MAX_STRATEGY_COLUMN_WIDTH, MAX_STRATEGY_RULES, MIN_STRATEGY_COLUMN_WIDTH, readStrategyColumns, RULE_OPS,
+  STRATEGY_MODES, strategyColumnWidth, strategySummary, validStrategies, validStrategy, validStrategyColumns,
+  windowShort, windowText } from './strategies.ts';
 import type { StrategyColumn } from './strategies.ts';
 import type { Strategy } from './strategies.ts';
 
@@ -80,11 +82,26 @@ test('a janela aparece no singular quando é uma só', () => {
 });
 
 test('as colunas da lista e o resumo guardado só aceitam o que sabem mostrar', () => {
-  assert.equal(validStrategyColumns(['profit', 'history']), true);
+  assert.equal(validStrategyColumns([{ id: 'profit' }, { id: 'history', width: 40 }]), true);
   assert.equal(validStrategyColumns([]), true);
   // Repetida desenharia a mesma coluna duas vezes; inventada não desenharia nada.
-  assert.equal(validStrategyColumns(['profit', 'profit']), false);
-  assert.equal(validStrategyColumns(['sharpe' as StrategyColumn]), false);
+  assert.equal(validStrategyColumns([{ id: 'profit' }, { id: 'profit' }]), false);
+  assert.equal(validStrategyColumns([{ id: 'sharpe' as StrategyColumn }]), false);
+  // Largura fora do limite não é desenhável: ou some, ou come a linha inteira.
+  assert.equal(validStrategyColumns([{ id: 'profit', width: 2 }]), false);
+  assert.equal(validStrategyColumns([{ id: 'profit', width: 9999 }]), false);
+
+  /* O formato da primeira versão era só o nome. Um painel que o validador recusa
+     derruba o dashboard inteiro, e com ele o espaço de trabalho de quem já usou. */
+  assert.equal(validStrategyColumns(['profit', 'history']), true);
+  assert.deepEqual(readStrategyColumns(['profit', 'history']), [{ id: 'profit' }, { id: 'history' }]);
+  assert.deepEqual(readStrategyColumns(undefined), DEFAULT_STRATEGY_COLUMNS);
+
+  // A largura de fábrica vale enquanto ninguém arrastou, e o arrasto é limitado.
+  assert.equal(strategyColumnWidth({ id: 'history' }), 26);
+  assert.equal(strategyColumnWidth({ id: 'history', width: 90 }), 90);
+  assert.equal(clampColumn(5), MIN_STRATEGY_COLUMN_WIDTH);
+  assert.equal(clampColumn(9999), MAX_STRATEGY_COLUMN_WIDTH);
 
   const resumo = { at: '2026-12-22T10:00:00.000Z', from: '2025-12-22', trades: 3, winRate: 66.7,
     profit: 12.5, maxDrawdown: 4.2, symbols: 1, skipped: 0 };

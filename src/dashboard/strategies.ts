@@ -28,13 +28,41 @@ export type StrategyUniverse = { kind: 'symbol'; symbol: string } | { kind: 'wat
    as que o + acrescenta e tira, como as colunas da watchlist. */
 export const STRATEGY_COLUMNS = ['profit', 'drawdown', 'history'] as const;
 export type StrategyColumn = typeof STRATEGY_COLUMNS[number];
-export const DEFAULT_STRATEGY_COLUMNS: readonly StrategyColumn[] = STRATEGY_COLUMNS;
 export const STRATEGY_COLUMN_NAMES: Record<StrategyColumn, string> =
   { profit: 'Profit', drawdown: 'Drawdown', history: 'History' };
 
-export function validStrategyColumns(value: readonly StrategyColumn[]) {
+/* Guarda a ordem e a largura, como as colunas da watchlist: a posição no vetor é a
+   ordem na tela, e a largura ausente quer dizer "a de fábrica", para a caixa nascer
+   arrumada e só guardar o que a pessoa mexeu. */
+export type StrategyColumnState = { id: StrategyColumn; width?: number };
+export const MIN_STRATEGY_COLUMN_WIDTH = 24;
+export const MAX_STRATEGY_COLUMN_WIDTH = 200;
+const COLUMN_WIDTH: Record<StrategyColumn, number> = { profit: 54, drawdown: 42, history: 26 };
+export const DEFAULT_STRATEGY_COLUMNS: readonly StrategyColumnState[] = STRATEGY_COLUMNS.map(id => ({ id }));
+
+export const strategyColumnWidth = (column: StrategyColumnState) =>
+  clampColumn(column.width ?? COLUMN_WIDTH[column.id]);
+export const clampColumn = (width: number) =>
+  Math.min(MAX_STRATEGY_COLUMN_WIDTH, Math.max(MIN_STRATEGY_COLUMN_WIDTH, Math.round(width)));
+
+/* A primeira versão guardava só os nomes, sem largura. Um painel que o validador
+   recusa derruba o dashboard inteiro no parseWorkspace, e com ele o espaço de
+   trabalho salvo, então o formato antigo continua valendo e é convertido na leitura. */
+type SavedColumn = StrategyColumnState | StrategyColumn;
+
+export function validStrategyColumns(value: readonly SavedColumn[]) {
   return Array.isArray(value) && value.length <= STRATEGY_COLUMNS.length &&
-    value.every(item => STRATEGY_COLUMNS.includes(item)) && new Set(value).size === value.length;
+    new Set(value.map(item => typeof item === 'string' ? item : item?.id)).size === value.length &&
+    value.every(item => typeof item === 'string' ? STRATEGY_COLUMNS.includes(item as StrategyColumn)
+      : !!item && typeof item === 'object' && STRATEGY_COLUMNS.includes(item.id) &&
+        (item.width === undefined || Number.isFinite(item.width) &&
+          item.width >= MIN_STRATEGY_COLUMN_WIDTH && item.width <= MAX_STRATEGY_COLUMN_WIDTH));
+}
+
+/** O que foi salvo, no formato de hoje. Sem nada salvo, as colunas de fábrica. */
+export function readStrategyColumns(saved: readonly SavedColumn[] | undefined): readonly StrategyColumnState[] {
+  if (!saved) return DEFAULT_STRATEGY_COLUMNS;
+  return saved.map(item => typeof item === 'string' ? { id: item } : item);
 }
 
 /* O resumo da última corrida fica guardado com a estratégia: sem ele a lista abriria

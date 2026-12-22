@@ -16,7 +16,7 @@ import { useAssetNames } from '../useAssetNames.ts';
 import { handleUndoShortcut } from '../useWorkspace.ts';
 import type { ApplyAction } from '../useWorkspace.ts';
 import type { DashboardPanel, LocatedDashboard, PanelOptions, PanelSize, PanelWing, WingSide } from '../workspace.ts';
-import { DEFAULT_STRATEGY_COLUMNS } from './strategies.ts';
+import { readStrategyColumns } from './strategies.ts';
 import type { Strategy } from './strategies.ts';
 import { AppsCatalog } from './AppsCatalog.tsx';
 import { dailyMarketBars } from './marketHistory.ts';
@@ -764,7 +764,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             : <p className="grid-panel-placeholder" role="status">Team collaboration is unavailable on this deployment.</p>
           : panel.kind === 'strategies' ? <StrategiesPanel strategies={strategies} lists={market.lists}
             selected={strategyFor(linkColor)} onSelect={selectStrategyFor(linkColor)} apply={apply} symbol={panelSymbol}
-            columns={panel.strategyColumns ?? DEFAULT_STRATEGY_COLUMNS}
+            columns={readStrategyColumns(panel.strategyColumns)}
             onColumns={strategyColumns => updateOptions(panel.id, { strategyColumns })} />
           : panel.kind === 'ai-terminal' ? <AiTerminal data={market} state={aiTerminal} selected={symbol}
             selectSymbol={selectSymbol} apply={apply} update={updateMarket} />

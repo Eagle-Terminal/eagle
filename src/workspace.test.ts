@@ -700,3 +700,27 @@ test('as estratégias ficam na conta, e uma inválida não derruba o que já est
   assert.equal(parseWorkspace(texto), null);
   assert.deepEqual(parseWorkspace(JSON.stringify(state))?.strategies, [valida]);
 });
+
+test('as colunas salvas no formato da primeira versão não derrubam o espaço de trabalho', () => {
+  const base = initialWorkspace();
+  const painel = { id: 'p-strat', kind: 'strategies', x: 0, y: 0, w: 24, h: 18 };
+  const comPainel = (strategyColumns: unknown) => JSON.stringify({ ...base, looseDashboards: [
+    { id: 'd-strat', name: 'Sistemática', bookmarked: false, panels: [{ ...painel, strategyColumns }] }] });
+
+  /* Um painel que o validador recusa invalida o dashboard, e o dashboard inválido
+     invalida a conta inteira: quem tivesse as colunas no formato antigo abriria o
+     Eagle com tudo zerado. Por isso os dois formatos continuam sendo lidos. */
+  const antigo = parseWorkspace(comPainel(['profit', 'history']));
+  assert.ok(antigo, 'o formato antigo tem de continuar legível');
+  assert.equal(allDashboards(antigo).length, allDashboards(base).length + 1);
+
+  const novo = parseWorkspace(comPainel([{ id: 'profit' }, { id: 'history', width: 70 }]));
+  assert.ok(novo, 'o formato de hoje tem de ser legível');
+  const guardado = allDashboards(novo).find(d => d.id === 'd-strat');
+  assert.equal(guardado?.panels?.[0].strategyColumns?.length, 2);
+
+  // Uma largura que não caberia na tela continua sendo recusada.
+  assert.equal(parseWorkspace(comPainel([{ id: 'profit', width: 9999 }])), null);
+  // E a coluna que esta versão não conhece também.
+  assert.equal(parseWorkspace(comPainel(['sharpe'])), null);
+});
