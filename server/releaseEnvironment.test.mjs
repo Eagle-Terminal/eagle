@@ -58,6 +58,13 @@ test('the intended release must agree with Eagle, Vercel, Auth and the database'
   ]) assert.equal(verifyReleaseEnvironment(target, env).ok, false);
 });
 
+test('Vercel framework hash metadata is permitted without exposing a credential', () => {
+  const check = value => verifyReleaseEnvironment('vercel', { ...staging, VITE_VERCEL_HASH_SALT: value }).ok;
+  assert.equal(check('buildHashMetadata'), true);
+  assert.equal(check('dbMarker123'), false);
+  assert.equal(check(staging.EAGLE_HISTORY_TOKEN), false);
+});
+
 test('public aliases, provider credentials and private values in public settings block release', () => {
   for (const patch of [
     { VITE_EAGLE_DATABASE_URL: staging.EAGLE_DATABASE_URL },
