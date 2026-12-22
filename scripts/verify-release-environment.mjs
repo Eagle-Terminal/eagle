@@ -6,6 +6,7 @@ import { historyServiceUrl } from '../server/historyProxy.mjs';
 const publicAccess = new Set(['VITE_EAGLE_SUPABASE_URL', 'VITE_EAGLE_SUPABASE_PUBLISHABLE_KEY']);
 const clientPrefix = /^(?:VITE|NEXT_PUBLIC|REACT_APP|NUXT_PUBLIC|PUBLIC)_/i;
 const vercelMetadata = new Set([
+  'VERCEL_PROJECT_ID', 'VERCEL_DEPLOYMENT_ID', 'VERCEL_OBSERVABILITY_CLIENT_CONFIG',
   'VERCEL_ENV', 'VERCEL_TARGET_ENV', 'VERCEL_URL', 'VERCEL_BRANCH_URL', 'VERCEL_PROJECT_PRODUCTION_URL', 'VERCEL_HASH_SALT',
   'VERCEL_GIT_PROVIDER', 'VERCEL_GIT_REPO_SLUG', 'VERCEL_GIT_REPO_OWNER', 'VERCEL_GIT_REPO_ID',
   'VERCEL_GIT_COMMIT_REF', 'VERCEL_GIT_COMMIT_SHA', 'VERCEL_GIT_COMMIT_MESSAGE', 'VERCEL_GIT_COMMIT_AUTHOR_LOGIN',
@@ -22,7 +23,7 @@ function publicSettingIssues(env, config) {
     if (!clientPrefix.test(name)) continue;
     if (!publicAccess.has(name) && !vercelMetadata.has(name.replace(clientPrefix, ''))) {
       // Only identify conventional platform variable names. Never log values.
-      const label = /^(VITE|NEXT_PUBLIC|REACT_APP|NUXT_PUBLIC|PUBLIC)_[A-Z][A-Z_]{1,60}$/.test(name) ? ' (' + name + ')' : '';
+      const label = /^(VITE|NEXT_PUBLIC|REACT_APP|NUXT_PUBLIC|PUBLIC)_VERCEL_[A-Z][A-Z_]{1,60}$/.test(name) ? ' (' + name + ')' : '';
       issues.add('Variável pública não permitida' + label + '.');
     }
     if (credentials.some(secret => env[name] === secret || (secret.length >= 8 && env[name]?.includes(secret)))) {
