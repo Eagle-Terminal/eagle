@@ -140,7 +140,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   }
   const flagIndex = Math.max(0, columns.findIndex(column => column.id === 'Ticker'));
   const slots = [...columns.slice(0, flagIndex), { id: 'Flag' } as const, ...columns.slice(flagIndex)];
-  const flagWidth = 36;
+  const flagWidth = 32;
   const actionsWidth = 28;
   const compareWidth = 24;
   const width = columns.reduce((sum, column) => sum + widthOf(column.id, column.width), flagWidth + actionsWidth + (showCompare ? compareWidth : 0));
