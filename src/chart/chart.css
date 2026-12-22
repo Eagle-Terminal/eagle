@@ -51,18 +51,19 @@
 .chart-shortcut:not(:has(svg)) { padding-top: 1px; }
 /* O ícone de um pin tem o mesmo peso visual das letras dos outros, que saem a 9px. */
 .chart-shortcut svg { width: 11px; height: 11px; }
-.chart-overlay { position: absolute; z-index: 1; inset: 5px 62px auto 6px; pointer-events: none; zoom: var(--panel-zoom, 1); }
+.chart-price-overlay { position: absolute; z-index: 1; inset: 0 0 auto; pointer-events: none; }
+.chart-overlay { position: absolute; inset: 5px 62px auto 6px; pointer-events: none; zoom: var(--panel-zoom, 1); }
 .chart-data-line, .chart-panel-legend { display: flex; align-items: center; gap: 7px; color: #aaa; font-size: 10px; white-space: nowrap; }
 .chart-data-line { overflow: hidden; min-height: 15px; }
 .chart-panel-source { color: var(--gold); }
 .chart-panel-legend { flex-wrap: wrap; gap: 2px 6px; margin-top: 2px; }
 .chart-panel-legend[data-layout='stacked'] { flex-direction: column; flex-wrap: nowrap; align-items: flex-start; }
-.chart-indicator-label { display: inline-flex; align-items: center; pointer-events: auto; }
-.chart-panel-legend button { padding: 1px 3px; border: 1px solid transparent; background: transparent; font-size: inherit; }
+.chart-panel-legend button { pointer-events: auto; padding: 1px 3px; border: 1px solid transparent; background: transparent; font-size: inherit; }
 .chart-panel-legend button:is(:hover, :focus-visible) { border-color: var(--gold); }
-.chart-indicator-move { display: inline-flex; visibility: hidden; color: var(--gold); }
-.chart-indicator-label:is(:hover, :focus-within) .chart-indicator-move { visibility: visible; }
-.chart-indicator-move button:disabled { visibility: hidden; }
+.chart-indicator-move { position: absolute; z-index: 2; display: flex; gap: 2px; margin: 2px 0 0 -4px; transform: translateX(-100%); color: var(--gold); }
+.chart-indicator-move button { display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 1px solid transparent; background: var(--surface-panel); color: inherit; font: bold 13px/1 Arial, sans-serif; }
+.chart-indicator-move button:disabled { opacity: .35; }
+.chart-indicator-move button:not(:disabled):is(:hover, :focus-visible) { border-color: var(--gold); }
 .chart-panel-canvas { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 .chart-panel-canvas:focus-visible { box-shadow: inset 0 0 0 1px var(--gold); }
 .chart-panel[data-choosing-range] .chart-panel-canvas { cursor: crosshair !important; }

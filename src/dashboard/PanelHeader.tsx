@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
+import type { MenuAnchor } from '../ActionMenu.tsx';
 import { FlagIcon, FlagPalette, PinIcon } from './MarketFlags.tsx';
 import { WatchActionIcon } from './WatchActionIcon.tsx';
 import type { PanelSetting } from './PanelSettings.ts';
@@ -42,7 +43,8 @@ export function PanelHeader({ title, move, onDelete, headerActions, settingsActi
   onSize?: (size: PanelSize) => void;
   sidebarSize?: { size: PanelSize; setSize: (size: PanelSize) => void };
 }) {
-  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const [menu, setMenu] = useState<MenuAnchor | null>(null);
+  const anchor = menu?.anchor;
   const [popupAnchor, setPopupAnchor] = useState<HTMLButtonElement | null>(null);
   const [sizeAnchor, setSizeAnchor] = useState<HTMLButtonElement | null>(null);
   const [settingsAnchor, setSettingsAnchor] = useState<HTMLButtonElement | null>(null);
@@ -59,10 +61,10 @@ export function PanelHeader({ title, move, onDelete, headerActions, settingsActi
       }}>{sidebarSize && next === 'normal' ? 'Medium' : sizeLabels[next]}</button>);
   }
 
-  const more = <MoreActionsButton label={`Options for ${title}`} expanded={anchor !== null}
+  const more = <MoreActionsButton label={`Options for ${title}`} expanded={!!anchor}
     onClick={event => {
       setPopupBlocked(false);
-      setAnchor(anchor ? null : event.currentTarget);
+      setMenu(menu && !menu.point ? null : { anchor: event.currentTarget });
     }} />;
 
   return <>
@@ -72,7 +74,7 @@ export function PanelHeader({ title, move, onDelete, headerActions, settingsActi
       event.preventDefault();
       event.stopPropagation();
       setPopupBlocked(false);
-      setAnchor(button);
+      setMenu({ anchor: button, point: { x: event.clientX, y: event.clientY } });
     } : undefined} onPointerDown={event => {
       const ViewElement = event.currentTarget.ownerDocument.defaultView?.Element ?? Element;
       if (event.target instanceof ViewElement && !event.target.closest('h2, .dashboard-more, .panel-dock, .panel-header-actions, .panel-link-color, .chart-head-button, .chart-static-tools')) move?.onPointerDown(event);
@@ -96,13 +98,13 @@ export function PanelHeader({ title, move, onDelete, headerActions, settingsActi
         </button>
       </div> : more}
     </header>
-    {anchor && <ActionMenu anchor={anchor} alignEnd label={`Actions for ${title}`} onClose={() => setAnchor(null)}>
+    {anchor && <ActionMenu anchor={anchor} point={menu?.point} alignEnd label={`Actions for ${title}`} onClose={() => setMenu(null)}>
       {menuActions?.map(item => <button key={item.id} type="button" role="menuitem" tabIndex={-1}
-        onClick={() => { setAnchor(null); item.open(anchor); }}>{item.label}</button>)}
+        onClick={() => { setMenu(null); item.open(anchor); }}>{item.label}</button>)}
       {chartTools && chartTools.actions.length > 0 && <>
         {chartTools.actions.map(action => <div key={action.key} className="chart-action-row">
           <button type="button" role="menuitem" tabIndex={-1} className="chart-action-open" onClick={() => {
-            setAnchor(null);
+            setMenu(null);
             action.open(anchor);
           }}><span className="chart-menu-icon" aria-hidden="true">{action.icon}</span>{action.label}</button>
           <button type="button" className="pin-button chart-action-pin" aria-pressed={action.pinned}
@@ -112,13 +114,13 @@ export function PanelHeader({ title, move, onDelete, headerActions, settingsActi
         </div>)}
         <div className="action-menu-separator" role="separator" />
       </>}
-      {onPopup && <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="menu" onClick={() => { setPopupAnchor(anchor); setAnchor(null); }}>
+      {onPopup && <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="menu" onClick={() => { setPopupAnchor(anchor); setMenu(null); }}>
         <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M9 3h6v6m0-6-7 7m5 1v4H3V5h4" /></svg>
         Pop up
       </button>}
       {(chartTools || settingsAction || !!chartSettings?.length) && <button type="button" role="menuitem" tabIndex={-1}
         aria-haspopup={chooseChart ? 'menu' : undefined} onClick={() => {
-          setAnchor(null);
+          setMenu(null);
           if (chartTools) chartTools.open('settings', anchor);
           else if (chartSettings?.length === 1) chartSettings[0].open(anchor);
           else setSettingsAnchor(anchor);
@@ -129,8 +131,8 @@ export function PanelHeader({ title, move, onDelete, headerActions, settingsActi
           <path d="m6 4 4 4-4 4" /></svg>}
       </button>}
       {chartTools && onDock && <button type="button" role="menuitem" tabIndex={-1}
-        onClick={() => { setAnchor(null); onDock(); }}>Return to dashboard</button>}
-      {onSize && <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setSizeAnchor(anchor); setAnchor(null); }}>
+        onClick={() => { setMenu(null); onDock(); }}>Return to dashboard</button>}
+      {onSize && <button type="button" role="menuitem" tabIndex={-1} onClick={() => { setSizeAnchor(anchor); setMenu(null); }}>
         <svg viewBox="0 0 18 18" width="12" height="12" aria-hidden="true"><path d="M3 8V3h5m2 0h5v5m0 2v5h-5m-2 0H3v-5M3 3l4 4m8 8-4-4" /></svg>
         Size
       </button>}

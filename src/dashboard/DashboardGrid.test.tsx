@@ -935,7 +935,13 @@ describe('grade do dashboard no Eagle', () => {
     assert.deepEqual([...header.querySelectorAll('button')].map(button => button.getAttribute('aria-label')), ['Search symbol', 'Add', 'Move Chart', 'Options for Chart', 'Link color: Yellow']);
     assert.ok(byLabel('Historical chart', chart));
     assert.doesNotMatch(chart.textContent!, /Simulated data/);
-    await dispatch(header, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    await dispatch(header, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 180, clientY: 28 }));
+    const headerMenu = byLabel('Actions for Chart', panel) as HTMLElement;
+    assert.equal(headerMenu.style.left, '180px');
+    assert.equal(headerMenu.style.top, '28px');
+    options.getBoundingClientRect = () => ({ left: 18, right: 38, top: 10, bottom: 30, width: 20, height: 20, x: 18, y: 10, toJSON() {} });
+    await click(options);
+    assert.equal((byLabel('Actions for Chart', panel) as HTMLElement).style.top, '30px');
     await key(byLabel('Actions for Chart', panel), 'Escape');
 
     await openChartAction('Add');
