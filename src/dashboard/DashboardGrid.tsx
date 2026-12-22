@@ -75,11 +75,15 @@ import { WhaleFlow, WhaleFlowControls } from './WhaleFlow.tsx';
 import { CustomIndexMarker, CustomIndexPanel, CustomIndexSettings } from './CustomIndexPanel.tsx';
 import type { CustomIndex } from './customIndex.ts';
 import type { GrotectionSettings } from './grotection.ts';
+import { defaultDexFlow, dexToken, dexTokenTicker } from './dexFlow.ts';
 import type { DexFlowSettings } from './dexFlow.ts';
+import { defaultTransfers } from './largeTransfers.ts';
 import type { TransferSettings } from './largeTransfers.ts';
 import type { MarketStatusSettings as MarketStatusChoice } from './marketHours.ts';
 import type { WorldMapSettings } from './worldMarkets.ts';
+import { defaultDepth } from './liquidityDepth.ts';
 import type { DepthSettings } from './liquidityDepth.ts';
+import { defaultWhale } from './whaleFlow.ts';
 import type { WhaleSettings } from './whaleFlow.ts';
 import type { NewsSettings } from './news.ts';
 import { CreditQuadrants } from './CreditQuadrants.tsx';
@@ -210,7 +214,7 @@ function separatorGap(panel: DashboardPanel, gaps: readonly JoinedDivider[]) {
    pode mover um app de seção, e mudar de seção não pode tirar a bandeira dele. */
 const LINKED_KINDS = new Set([
   'chart', 'watchlist', 'fundamentals', 'notes',
-  'bubble-chart', 'heat-map', 'performance-chart', 'news', 'grotection', 'seasonality',
+  'bubble-chart', 'heat-map', 'performance-chart', 'news', 'seasonality',
   'dex-volume', 'on-chain-cvd', 'dex-rvol', 'whale-volume', 'dex-depth', 'large-transfers',
   'open-positions', 'journal-trades', 'strategies', 'strategy-results', 'journal-notebook',
   'journal-model-books', 'journal-exposure', 'journal-open-risk', 'journal-recent-trades',
@@ -579,22 +583,37 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
     const setPerformanceChart = (performanceChart: PerformanceSettings) =>
       updateOptions(panel.id, { performanceChart });
     const seasonality = panel.kind === 'seasonality' ? panel.seasonality ?? defaultSeasonality : undefined;
+    /* O ativo da sazonalidade é o da bandeira: apertar num ticker da watchlist daquela
+       cor entra nele. O salvo no painel só vale enquanto a cor não tem ativo nenhum. */
+    const seasonalityTicker = (panelSymbol ?? seasonality?.ticker ?? '').trim().toUpperCase();
     const setGrotection = (grotection: GrotectionSettings) =>
       updateOptions(panel.id, { grotection });
     const setNews = (news: NewsSettings) =>
       updateOptions(panel.id, { news });
-    const setDexFlow = (dexFlow: DexFlowSettings) =>
-      updateOptions(panel.id, { dexFlow });
-    const setCvd = (cvd: DexFlowSettings) =>
-      updateOptions(panel.id, { cvd });
-    const setRvol = (rvol: DexFlowSettings) =>
-      updateOptions(panel.id, { rvol });
-    const setWhale = (whale: WhaleSettings) =>
-      updateOptions(panel.id, { whale });
-    const setDepth = (depth: DepthSettings) =>
-      updateOptions(panel.id, { depth });
-    const setTransfers = (transfers: TransferSettings) =>
-      updateOptions(panel.id, { transfers });
+    /* Os seis de on-chain rodam em bitcoin e ethereum: quando o ativo da cor é um dos
+       dois, é ele que a caixa mostra; fora disso vale o token que ela guardou. */
+    const onChain = <T extends { token: string }>(saved: T | undefined, padrao: T): T =>
+      ({ ...padrao, ...saved, token: dexToken(panelSymbol, saved?.token) });
+    const dexFlow = onChain(panel.dexFlow, defaultDexFlow);
+    const cvd = onChain(panel.cvd, defaultDexFlow);
+    const rvol = onChain(panel.rvol, defaultDexFlow);
+    const whale = onChain(panel.whale, defaultWhale);
+    const depth = onChain(panel.depth, defaultDepth);
+    const transfers = onChain(panel.transfers, defaultTransfers);
+    /* Trocar o token no seletor move a cor inteira, como a lupa do gráfico move: o token
+       vira o ticker da bandeira. O escolhido fica guardado no painel para valer de novo
+       quando a cor sair do bitcoin e do ethereum. */
+    const onChainSetter = <T extends { token: string }>(atual: T, write: (settings: T) => void) =>
+      (settings: T) => {
+        if (settings.token !== atual.token) panelSelectSymbol(dexTokenTicker(settings.token));
+        write(settings);
+      };
+    const setDexFlow = onChainSetter<DexFlowSettings>(dexFlow, dexFlow => updateOptions(panel.id, { dexFlow }));
+    const setCvd = onChainSetter<DexFlowSettings>(cvd, cvd => updateOptions(panel.id, { cvd }));
+    const setRvol = onChainSetter<DexFlowSettings>(rvol, rvol => updateOptions(panel.id, { rvol }));
+    const setWhale = onChainSetter<WhaleSettings>(whale, whale => updateOptions(panel.id, { whale }));
+    const setDepth = onChainSetter<DepthSettings>(depth, depth => updateOptions(panel.id, { depth }));
+    const setTransfers = onChainSetter<TransferSettings>(transfers, transfers => updateOptions(panel.id, { transfers }));
     const setMarketStatus = (marketStatus: MarketStatusChoice) =>
       updateOptions(panel.id, { marketStatus });
     const setWorldMap = (worldMap: WorldMapSettings) =>
@@ -678,23 +697,24 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
           </> : panel.kind === 'journal-trades' ? <AddJournalTrade apply={apply} />
           : positionList ? <AddOpenPosition initialTicker={symbol ?? undefined} apply={apply} />
           : industryRanks ? <IndustryRanksToolbar data={market} settings={industryRanks} onSettings={setIndustryRanks} />
-          : seasonality ? <SeasonalityControls settings={seasonality} onSettings={setSeasonality} />
+          : seasonality ? <SeasonalityControls settings={seasonality} onSettings={setSeasonality}
+            ticker={seasonalityTicker} symbols={chartSymbols} onTicker={panelSelectSymbol} />
           : panel.kind === 'grotection'
             ? <GrotectionMarker settings={panel.grotection} lists={grotectionLists} />
           : panel.kind === 'news'
             ? <NewsControls settings={panel.news} onSettings={setNews} lists={grotectionLists} />
           : panel.kind === 'dex-volume'
-            ? <DexFlowControls settings={panel.dexFlow} onSettings={setDexFlow} />
+            ? <DexFlowControls settings={dexFlow} onSettings={setDexFlow} />
           : panel.kind === 'on-chain-cvd'
-            ? <DexFlowControls settings={panel.cvd} onSettings={setCvd} />
+            ? <DexFlowControls settings={cvd} onSettings={setCvd} />
           : panel.kind === 'dex-rvol'
-            ? <DexFlowControls settings={panel.rvol} onSettings={setRvol} />
+            ? <DexFlowControls settings={rvol} onSettings={setRvol} />
           : panel.kind === 'whale-volume'
-            ? <WhaleFlowControls settings={panel.whale} onSettings={setWhale} />
+            ? <WhaleFlowControls settings={whale} onSettings={setWhale} />
           : panel.kind === 'dex-depth'
-            ? <LiquidityDepthControls settings={panel.depth} onSettings={setDepth} />
+            ? <LiquidityDepthControls settings={depth} onSettings={setDepth} />
           : panel.kind === 'large-transfers'
-            ? <LargeTransferControls settings={panel.transfers} onSettings={setTransfers} />
+            ? <LargeTransferControls settings={transfers} onSettings={setTransfers} />
           : panel.kind === 'market-status'
             ? <MarketStatusMarker settings={panel.marketStatus} />
           : panel.kind === 'world-map'
@@ -811,27 +831,28 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             selected={panel.customIndexId} prices={priceMarket.priceHistory} />
           : panel.kind === 'news' ? <News settings={panel.news} lists={grotectionLists}
             items={market.news} onSymbol={panelSelectSymbol} />
-          : panel.kind === 'dex-volume' ? <DexTradeFeed token={panel.dexFlow?.token ?? 'WETH'}
-            saved={!!market.dexFlow?.[panel.dexFlow?.token ?? 'WETH']?.length}>
-            {feed => <DexFlow settings={panel.dexFlow} flow={feed?.flow ?? market.dexFlow?.[panel.dexFlow?.token ?? 'WETH']} />}
+          : panel.kind === 'dex-volume' ? <DexTradeFeed token={dexFlow.token}
+            saved={!!market.dexFlow?.[dexFlow.token]?.length}>
+            {feed => <DexFlow settings={dexFlow} flow={feed?.flow ?? market.dexFlow?.[dexFlow.token]} />}
           </DexTradeFeed>
-          : panel.kind === 'on-chain-cvd' ? <DexTradeFeed token={panel.cvd?.token ?? 'WETH'}
-            saved={!!market.dexFlow?.[panel.cvd?.token ?? 'WETH']?.length}>
-            {feed => <OnChainCvd settings={panel.cvd} flow={feed?.flow ?? market.dexFlow?.[panel.cvd?.token ?? 'WETH']} />}
+          : panel.kind === 'on-chain-cvd' ? <DexTradeFeed token={cvd.token}
+            saved={!!market.dexFlow?.[cvd.token]?.length}>
+            {feed => <OnChainCvd settings={cvd} flow={feed?.flow ?? market.dexFlow?.[cvd.token]} />}
           </DexTradeFeed>
-          : panel.kind === 'dex-rvol' ? <DexRelativeVolume settings={panel.rvol} flow={market.dexFlow?.[panel.rvol?.token ?? 'WETH']} />
+          : panel.kind === 'dex-rvol' ? <DexRelativeVolume settings={rvol} flow={market.dexFlow?.[rvol.token]} />
           : panel.kind === 'market-status' ? <MarketStatusBoard settings={panel.marketStatus} />
           : panel.kind === 'world-map' ? <Suspense fallback={null}><WorldMapBoard settings={panel.worldMap} onSettings={setWorldMap} /></Suspense>
           : panel.kind === 'large-transfers' ? <LargeTransfers settings={panel.transfers}
-            transfers={market.largeTransfers?.[panel.transfers?.token ?? 'WETH']?.[panel.transfers?.tier ?? '100K']} />
+            transfers={market.largeTransfers?.[transfers.token]?.[transfers.tier]} />
           : panel.kind === 'dex-depth' ? <LiquidityDepth settings={panel.depth}
-            book={market.depthBooks?.[panel.depth?.token ?? 'WETH']} />
-          : panel.kind === 'whale-volume' ? <DexTradeFeed token={panel.whale?.token ?? 'WETH'}
-            saved={!!market.whaleFlow?.[panel.whale?.token ?? 'WETH']?.[panel.whale?.tier ?? '100K']?.length}>
-            {feed => <WhaleFlow settings={panel.whale} allFlow={feed?.flow ?? market.dexFlow?.[panel.whale?.token ?? 'WETH']}
-              flow={feed?.large[panel.whale?.tier ?? '100K'] ?? market.whaleFlow?.[panel.whale?.token ?? 'WETH']?.[panel.whale?.tier ?? '100K']} />}
+            book={market.depthBooks?.[depth.token]} />
+          : panel.kind === 'whale-volume' ? <DexTradeFeed token={whale.token}
+            saved={!!market.whaleFlow?.[whale.token]?.[whale.tier]?.length}>
+            {feed => <WhaleFlow settings={whale} allFlow={feed?.flow ?? market.dexFlow?.[whale.token]}
+              flow={feed?.large[whale.tier] ?? market.whaleFlow?.[whale.token]?.[whale.tier]} />}
           </DexTradeFeed>
-          : seasonality ? <Seasonality settings={seasonality} closes={seasonality.ticker ? market.priceHistory?.[seasonality.ticker] : undefined} />
+          : seasonality ? <Seasonality settings={seasonality} ticker={seasonalityTicker}
+            closes={seasonalityTicker ? market.priceHistory?.[seasonalityTicker] : undefined} />
           : panel.kind === 'cot-positioning' ? <CotPositioning market={cotMarket} loading={cotFeed.loading} retry={cotFeed.retry} />
           : panel.kind === 'market-brief' ? <MarketBrief snapshot={market.marketBrief ?? closingBrief} />
           : analystRatings ? <AnalystRatings data={ratingsMarket} settings={analystRatings} onSettings={setAnalystRatings}

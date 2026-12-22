@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { historyPilot, useChartRange } from '../chart/historyPilot.ts';
 import { historySymbolFor, isCryptoSymbol } from '../chart/historyUniverse.ts';
+import { ChartSymbolSearch } from '../chart/ChartSymbolSearch.tsx';
+import type { SearchAsset } from '../assetSearch.ts';
 import { priceBarDate } from './marketHistory.ts';
 import { ALL_MONTHS, MONTH_NAMES, SEASONALITY_ROW, SEASONALITY_STYLES, seasonalityModelLabel, seasonalityPlot, seasonalityShape } from './seasonality.ts';
 import type { SeasonalityCloses, SeasonalityModel, SeasonalityPlot, SeasonalitySettings, SeasonalityShape, SeasonalityStyle } from './seasonality.ts';
@@ -114,20 +116,27 @@ export function SeasonalityStyleSetting({ settings, onSettings }: {
   </label>;
 }
 
-export function SeasonalityControls({ settings, onSettings }: {
+export function SeasonalityControls({ settings, onSettings, ticker, symbols, onTicker }: {
   settings: SeasonalitySettings; onSettings: (settings: SeasonalitySettings) => void;
+  /** O ativo da bandeira, que é o que a caixa mostra. */
+  ticker: string;
+  symbols: readonly SearchAsset[];
+  onTicker: (ticker: string) => void;
 }) {
-  const [draft, setDraft] = useState<string>();
+  const [busca, setBusca] = useState<HTMLButtonElement>();
+  const [query, setQuery] = useState('');
   return <div className="seasonality-controls">
-    <input type="text" aria-label="Seasonality ticker" placeholder="Ticker" spellCheck={false}
-      value={draft ?? settings.ticker ?? ''}
-      onChange={event => setDraft(event.target.value.toUpperCase())}
-      onBlur={() => { if (draft !== undefined) { onSettings({ ...settings, ticker: draft.trim() || undefined }); setDraft(undefined); } }}
-      onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} />
+    {/* A mesma busca do gráfico, com os mesmos ativos da watchlist: escolher aqui muda
+        o ativo da bandeira, e as caixas daquela cor vão junto. */}
+    <button type="button" className="seasonality-ticker" aria-label="Seasonality ticker"
+      title="Search symbol" aria-haspopup="dialog" aria-expanded={!!busca}
+      onClick={event => setBusca(busca ? undefined : event.currentTarget)}>{ticker || 'Ticker'}</button>
     <select aria-label="Intra-month month" value={settings.month}
       onChange={event => onSettings({ ...settings, month: Number(event.target.value) })}>
       <MonthOptions />
     </select>
+    {busca && <ChartSymbolSearch anchor={busca} query={query} setQuery={setQuery} symbols={symbols}
+      selectSymbol={onTicker} onClose={() => { setBusca(undefined); setQuery(''); }} />}
   </div>;
 }
 
@@ -153,11 +162,13 @@ export function SeasonalityChart({ closes, ticker, model, month, style }: {
   </figure>;
 }
 
-export function Seasonality({ settings, closes }: {
+export function Seasonality({ settings, ticker: escolhido, closes }: {
   settings: SeasonalitySettings;
+  /** O ativo da bandeira; o salvo no painel só vale enquanto a cor não tem nenhum. */
+  ticker?: string;
   closes?: SeasonalityCloses;
 }) {
-  const ticker = settings.ticker?.trim().toUpperCase() ?? '';
+  const ticker = (escolhido ?? settings.ticker)?.trim().toUpperCase() ?? '';
   const canonical = historyPilot ? historySymbolFor(ticker) : undefined;
   const history = useChartRange(canonical, '1D', canonical ? { end: null, bars: isCryptoSymbol(canonical) ? 7_500 : 5_500 } : undefined);
   const historicalCloses = useMemo(() => history.bars?.length

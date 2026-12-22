@@ -20,16 +20,32 @@ export const DEX_WINDOWS: DexWindow[] = [
   { id: '30D', name: '30D', hours: 720, bucket: 24 },
 ];
 
+/* Os seis apps de on-chain rodam em bitcoin e ethereum e em mais nada: é o que o
+   indexador de pools cobre de verdade. São estes dois que o seletor oferece. */
 export const DEX_TOKENS = [
-  { symbol: 'WETH', name: 'Ethereum', daily: 1_240_000_000, price: 3_180 },
-  { symbol: 'WBTC', name: 'Bitcoin', daily: 320_000_000, price: 96_400 },
-  { symbol: 'SOL', name: 'Solana', daily: 540_000_000, price: 184 },
-  { symbol: 'LINK', name: 'Chainlink', daily: 96_000_000, price: 21.4 },
-  { symbol: 'UNI', name: 'Uniswap', daily: 78_000_000, price: 11.8 },
-  { symbol: 'AAVE', name: 'Aave', daily: 54_000_000, price: 243 },
-  { symbol: 'ARB', name: 'Arbitrum', daily: 61_000_000, price: 0.78 },
-  { symbol: 'PEPE', name: 'Pepe', daily: 143_000_000, price: 0.0000123 },
+  { symbol: 'WETH', name: 'Ethereum' },
+  { symbol: 'WBTC', name: 'Bitcoin' },
 ];
+
+/** O ticker de cada um no resto do Eagle, que é como a bandeira guarda o ativo. */
+const TOKEN_TICKER: Record<string, string> = { WETH: 'ETHUSD', WBTC: 'BTCUSD' };
+export const dexTokenTicker = (token: string) => TOKEN_TICKER[token] ?? TOKEN_TICKER.WETH;
+
+/* O token do ativo da bandeira, quando ela está num dos dois. Vale escrito de qualquer
+   jeito que o Eagle use: ETHUSD na busca, ETH/USD na história, WETH na pool. */
+export function dexTokenFor(symbol: string | null | undefined) {
+  const limpo = (symbol ?? '').toUpperCase().replace(/[-/]?USDT?$/, '');
+  if (limpo === 'ETH' || limpo === 'WETH') return 'WETH';
+  if (limpo === 'BTC' || limpo === 'WBTC' || limpo === 'XBT') return 'WBTC';
+  return undefined;
+}
+
+/* O token que a caixa mostra: o da bandeira manda; fora do bitcoin e do ethereum vale
+   o que ela guardou, e um token de antes que não existe mais cai no ethereum. */
+export function dexToken(flag: string | null | undefined, saved?: string) {
+  return dexTokenFor(flag)
+    ?? (DEX_TOKENS.some(token => token.symbol === saved) ? saved as string : 'WETH');
+}
 
 export type DexFlowSettings = { token: string; window: string };
 export const defaultDexFlow: DexFlowSettings = { token: 'WETH', window: '7D' };
