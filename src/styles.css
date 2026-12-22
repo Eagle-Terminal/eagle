@@ -3550,8 +3550,8 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
    janela por cima esconderia justamente o que se está editando. */
 /* Três faixas lado a lado, como na watchlist: as pastas, a divisória que as abre e
    fecha, e a lista. Só a lista rola; a barra das pastas rola sozinha. */
-.strategies-panel { display: grid; grid-template-columns: minmax(0, 132px) 5px minmax(0, 1fr); min-height: 0; }
-.strategies-panel[data-tree-collapsed] { grid-template-columns: 0 5px minmax(0, 1fr); }
+.strategies-panel { display: grid; grid-template-columns: minmax(0, 132px) 9px minmax(0, 1fr); min-height: 0; }
+.strategies-panel[data-tree-collapsed] { grid-template-columns: 0 9px minmax(0, 1fr); }
 .strategies-tree { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; min-width: 0;
   overflow: hidden auto; scrollbar-width: thin; border-right: 0; }
 .strategies-tree > .search-row { flex: none; gap: 4px; padding: 2px 3px; background: var(--surface-raised, #151515); }
