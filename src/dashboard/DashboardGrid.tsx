@@ -120,6 +120,8 @@ import { useWatchlistMarket } from './useWatchlistMarket.ts';
 import { usePanelPopups } from './usePanelPopups.ts';
 import { useCloseWingsOutside, WingTab } from './Wing.tsx';
 import { StrategiesPanel } from './StrategiesPanel.tsx';
+import { StrategyResultsPanel } from './StrategyResultsPanel.tsx';
+import { readResultColumns } from './strategyResults.ts';
 import { WingSettings } from './WingSettings.tsx';
 import { closestGap, panelGaps } from './engine/joinedDividers.ts';
 import type { JoinedDivider } from './engine/joinedDividers.ts';
@@ -772,6 +774,12 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             onFolder={strategyFolderId => updateOptions(panel.id, { strategyFolderId })}
             treeCollapsed={panel.strategyTreeCollapsed === true}
             onTreeCollapsed={collapsed => updateOptions(panel.id, { strategyTreeCollapsed: collapsed || undefined })} />
+          : panel.kind === 'strategy-results' ? <StrategyResultsPanel lists={market.lists}
+            strategy={strategies.find(item => item.id === strategyFor(linkColor))}
+            columns={readResultColumns(panel.resultColumns)}
+            onColumns={resultColumns => updateOptions(panel.id, { resultColumns })}
+            period={panel.resultPeriod ?? 'months'}
+            onPeriod={resultPeriod => updateOptions(panel.id, { resultPeriod })} />
           : panel.kind === 'ai-terminal' ? <AiTerminal data={market} state={aiTerminal} selected={symbol}
             selectSymbol={selectSymbol} apply={apply} update={updateMarket} />
           : panel.kind === 'naaim-exposure' ? <Suspense fallback={null}><NaaimExposure reports={market.naaimReports ?? []}

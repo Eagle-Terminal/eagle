@@ -156,7 +156,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .dashboard-grid-empty { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
 .dashboard-grid-empty .add-apps { pointer-events: auto; }
 .grid-panel { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--row-line, #1f1f1f); border-radius: 2px; background: var(--surface-panel, #050505); overflow: hidden; }
-:root[data-theme='dark'] .grid-panel:is([data-kind='watchlist'], [data-kind='notes'], [data-kind='fundamentals'], [data-kind='strategies']) { background: #000; }
+:root[data-theme='dark'] .grid-panel:is([data-kind='watchlist'], [data-kind='notes'], [data-kind='fundamentals'], [data-kind='strategies'], [data-kind='strategy-results']) { background: #000; }
 .grid-panel[data-popup='floating'] { position: fixed; box-shadow: 0 6px 24px #000b; }
 .panel-popup-window > .grid-panel { height: var(--layout-height); }
 .panel-dock { display: grid; place-items: center; flex: none; width: 22px; height: 20px; padding: 0; border: 0; background: none; color: var(--muted); }
@@ -576,7 +576,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .stage-constituent-change { color: var(--stage-move); text-align: right; font-variant-numeric: tabular-nums; }
 
 /* Markets panels */
-.market-fundamentals, .market-notes, .market-watchlist, .strategies-panel { font: 11px/1.35 Inter, Arial, sans-serif; }
+.market-fundamentals, .market-notes, .market-watchlist, .strategies-panel, .strategy-results { font: 11px/1.35 Inter, Arial, sans-serif; }
 .market-fundamentals, .market-notes { display: flex; flex-direction: column; min-height: 100%; }
 .market-notes { container-type: inline-size; }
 .market-fundamentals { --results-width: 520px; --metric-row-padding: 3px; --metric-column-gap: 8px; display: block; padding: 0 8px; }
@@ -3615,19 +3615,19 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
    Sem overflow escondido: a alça fica em cima da divisa, meio para fora da coluna. */
 /* Esticada na altura da linha: sem isto a alça tem a altura da palavra, uns treze
    pixels, e pegar a divisa vira pontaria. */
-.strategy-column { position: relative; overflow: visible; align-self: stretch;
+.panel-column { position: relative; overflow: visible; align-self: stretch;
   display: flex; align-items: center; justify-content: center; }
 /* O alvo é maior que a barra: errar a alça por um pixel caía no rótulo, que é
    arrastável, e a coluna trocava de lugar sem ninguém pedir. A barra amarela fica
    onde a da watchlist fica, nos seis últimos pixels da coluna. */
-.strategy-column > .market-column-resize { z-index: 1; right: -2px; width: 10px; background: transparent; }
-.strategy-column > .market-column-resize::before { content: ''; position: absolute; top: 0; bottom: 0; left: 2px; width: 6px; }
-.strategy-column > .market-column-resize:is(:hover, :active, :focus-visible) { background: transparent; outline: none; }
-.strategy-column > .market-column-resize:is(:hover, :active, :focus-visible)::before { background: var(--gold); }
-.strategy-column-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: grab; }
-.strategy-column-label:active { cursor: grabbing; }
-.strategies-columns [data-watch-drop='before'] { box-shadow: inset 2px 0 var(--gold); }
-.strategies-columns [data-watch-drop='after'] { box-shadow: inset -2px 0 var(--gold); }
+.panel-column > .market-column-resize { z-index: 1; right: -2px; width: 10px; background: transparent; }
+.panel-column > .market-column-resize::before { content: ''; position: absolute; top: 0; bottom: 0; left: 2px; width: 6px; }
+.panel-column > .market-column-resize:is(:hover, :active, :focus-visible) { background: transparent; outline: none; }
+.panel-column > .market-column-resize:is(:hover, :active, :focus-visible)::before { background: var(--gold); }
+.panel-column-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: grab; }
+.panel-column-label:active { cursor: grabbing; }
+.panel-column[data-watch-drop='before'] { box-shadow: inset 2px 0 var(--gold); }
+.panel-column[data-watch-drop='after'] { box-shadow: inset -2px 0 var(--gold); }
 .strategy-cell[data-tone='up'] { color: var(--market-positive); }
 .strategy-cell[data-tone='down'] { color: var(--market-negative); }
 .strategies-panel .market-compact-button.market-plus { height: 16px; border-color: transparent; }
@@ -3652,3 +3652,16 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .strategy-editor-actions { display: flex; gap: 6px; }
 .strategy-editor-actions .market-compact-button { width: auto; padding: 0 9px; }
 .strategy-editor-actions .market-compact-button[data-active] { border-color: var(--gold); color: var(--gold); }
+
+/* Resultados da estratégia: as linhas são os períodos, as colunas são as métricas. A
+   faixa de cima e as colunas são as mesmas da Strategies, que é a caixa irmã desta. */
+.strategy-results { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: auto; }
+.strategy-results > .market-tree-row { flex: none; background: transparent; }
+.strategy-results > :is(.strategies-columns, .strategies-tools) { background: var(--surface-raised, #151515); }
+.strategy-results > .market-tree-row > .market-plus { flex: none; width: 17px; }
+/* O nome cede espaço antes do período: o período é curto e a pessoa precisa dele à mão. */
+.strategy-results-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; margin-right: auto; padding-left: 2px; color: var(--gold); }
+.strategy-results-period { flex: none; width: auto; height: 16px; padding: 0 7px;
+  font-size: 10px; letter-spacing: .04em; text-transform: uppercase; }
+.strategy-results .strategy-row:hover { background: var(--row-hover, #141414); }

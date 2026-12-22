@@ -1,11 +1,9 @@
-import { useId, useMemo, useRef, useState } from 'react';
-import type { PointerEvent } from 'react';
+import { useId, useMemo, useState } from 'react';
 import type { ApplyAction } from '../useWorkspace.ts';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
 import { WatchlistDivider } from './WatchlistDivider.tsx';
-import { useWatchDrag } from './watchDrag.ts';
-import { MetricGroup } from './MetricGroups.tsx';
 import { PinIcon } from './MarketFlags.tsx';
+import { ColumnStrip, useColumnSizing } from './panelColumns.tsx';
 import { normalizeSearch, SearchField } from './SearchField.tsx';
 import { clampColumn, emptyStrategy, MAX_STRATEGIES, MAX_STRATEGY_FOLDERS, MAX_STRATEGY_RULES, RULE_OPS, STRATEGY_COLUMN_NAMES,
   STRATEGY_COLUMN_GROUPS, STRATEGY_COLUMN_SHORT, STRATEGY_MODES, strategyColumnWidth, strategySummary, validStrategy, windowShort,
@@ -185,58 +183,8 @@ export function StrategiesPanel({ strategies, folders, lists, selected, onSelect
   const [running, setRunning] = useState<string>();
   const [failed, setFailed] = useState<Record<string, string>>({});
   const [menu, setMenu] = useState<{ id: string; anchor: HTMLElement }>();
-  const [metrics, setMetrics] = useState<HTMLElement>();
-  /* Enquanto arrasta, a largura vive aqui: gravar a cada pixel escreveria no espaço de
-     trabalho dezenas de vezes por segundo. Só ao soltar é que vira estado salvo. */
-  const [metricQuery, setMetricQuery] = useState('');
-  const [fechados, setFechados] = useState<string[]>([]);
-  const busca = normalizeSearch(metricQuery);
-  const [preview, setPreview] = useState<{ id: StrategyColumn; width: number }>();
-  const resizing = useRef<{ id: StrategyColumn; pointerId: number; x: number; width: number; scale: number }>(null);
-  const drag = useWatchDrag();
-
-  const largura = (column: StrategyColumnState) =>
-    preview?.id === column.id ? preview.width : strategyColumnWidth(column);
-
-  const defineLargura = (id: StrategyColumn, width: number) =>
-    onColumns(columns.map(column => column.id === id ? { ...column, width } : column));
-
-  /* Reordenar é tirar da posição antiga e pôr do lado pedido da coluna alvo. */
-  function mover(from: StrategyColumn, to: StrategyColumn, side: 'before' | 'after' | 'inside') {
-    const resto = columns.filter(column => column.id !== from);
-    const movida = columns.find(column => column.id === from);
-    const alvo = resto.findIndex(column => column.id === to);
-    if (!movida || alvo < 0) return;
-    const at = side === 'before' ? alvo : alvo + 1;
-    onColumns([...resto.slice(0, at), movida, ...resto.slice(at)]);
-  }
-
-  function comecaLargura(event: PointerEvent<HTMLButtonElement>, column: StrategyColumnState) {
-    if (event.button !== 0 || resizing.current) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const alca = event.currentTarget;
-    // A grade do dash tem zoom; sem a escala o ponteiro anda mais que a coluna.
-    const scale = alca.getBoundingClientRect().width / alca.offsetWidth;
-    resizing.current = { id: column.id, pointerId: event.pointerId, x: event.clientX,
-      width: strategyColumnWidth(column), scale: Number.isFinite(scale) && scale > 0 ? scale : 1 };
-    alca.setPointerCapture(event.pointerId);
-  }
-
-  function mexeLargura(event: PointerEvent<HTMLButtonElement>, phase: 'move' | 'save' | 'cancel') {
-    const inicio = resizing.current;
-    if (!inicio || inicio.pointerId !== event.pointerId) return;
-    const width = clampColumn(inicio.width + (event.clientX - inicio.x) / inicio.scale);
-    const next = { id: inicio.id, width };
-    if (phase === 'move') { setPreview(next); return; }
-    resizing.current = null;
-    if (phase !== 'save' || width === inicio.width) { setPreview(undefined); return; }
-    /* O preview fica até o valor salvo chegar. Limpá-lo antes dava um quadro com a
-       largura velha, que é a piscada de volta ao ponto de onde se puxou. */
-    setPreview(next);
-    void Promise.resolve(defineLargura(inicio.id, width))
-      .finally(() => setPreview(current => current === next ? undefined : current));
-  }
+  const colunas = useColumnSizing<StrategyColumn>({ columns, onColumns, widthOf: strategyColumnWidth, clamp: clampColumn });
+  const largura = colunas.width;
   /* A lista é a da pasta aberta, filtrada pela busca, com as fixadas na frente. */
   const sorted = useMemo(() => {
     const procura = normalizeSearch(query);
@@ -375,33 +323,10 @@ export function StrategiesPanel({ strategies, folders, lists, selected, onSelect
         </SearchField>
       </div>
 
-      <div className="market-tree-row strategies-columns">
-        <span className="strategy-pin-cell" aria-hidden="true" />
-        {columns.map(column => {
-          const nome = STRATEGY_COLUMN_NAMES[column.id];
-          return <span key={column.id} className="strategy-cell strategy-column" style={{ width: largura(column) }}
-            {...drag.drop(`column:${column.id}`, source => source.kind === 'column' && source.id !== column.id,
-              (source, side) => mover(source.id as StrategyColumn, column.id, side), 'horizontal')}>
-            <span className="strategy-column-label" title={nome} {...drag.drag('column', column.id)}>
-              {STRATEGY_COLUMN_SHORT[column.id]}
-            </span>
-            <button type="button" className="market-column-resize" aria-label={`Resize column ${nome}`} title={`Resize column ${nome}`}
-              onPointerDown={event => comecaLargura(event, column)}
-              onPointerMove={event => mexeLargura(event, 'move')}
-              onPointerUp={event => mexeLargura(event, 'save')}
-              onPointerCancel={event => mexeLargura(event, 'cancel')}
-              onLostPointerCapture={event => mexeLargura(event, 'cancel')}
-              onKeyDown={event => {
-                if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-                event.preventDefault();
-                defineLargura(column.id, clampColumn(largura(column) + (event.key === 'ArrowRight' ? 8 : -8)));
-              }} />
-          </span>;
-        })}
-        <button type="button" className="market-compact-button market-plus" aria-label="Add metric" title="Add metric"
-          aria-haspopup="menu" aria-expanded={!!metrics}
-          onClick={event => setMetrics(metrics ? undefined : event.currentTarget)}>+</button>
-      </div>
+      <ColumnStrip<StrategyColumn> sizing={colunas} columns={columns} onColumns={onColumns}
+        names={STRATEGY_COLUMN_NAMES} short={STRATEGY_COLUMN_SHORT} groups={STRATEGY_COLUMN_GROUPS}
+        className="strategies-columns" cellClass="strategy-cell"
+        lead={<span className="strategy-pin-cell" aria-hidden="true" />} />
 
       {sorted.map(item => {
         const run = item.lastRun;
@@ -462,29 +387,6 @@ export function StrategiesPanel({ strategies, folders, lists, selected, onSelect
         {' · since ' + open.lastRun.from}
         {open.lastRun.skipped ? ' · ' + open.lastRun.skipped + ' skipped' : ''}
       </p>}
-    </ActionMenu>}
-
-    {metrics && <ActionMenu anchor={metrics} alignEnd label="Add metric" maxHeight={280}
-      onClose={() => { setMetrics(undefined); setMetricQuery(''); }}
-      pinnedHeader={<div className="picker-header">
-        <SearchField label="Search metrics" placeholder="Search" value={metricQuery} onChange={setMetricQuery} />
-      </div>}>
-      {STRATEGY_COLUMN_GROUPS.map(({ name, columns: doGrupo }) => {
-        const achados = doGrupo.filter(id => !busca || normalizeSearch(STRATEGY_COLUMN_NAMES[id]).includes(busca));
-        if (!achados.length) return null;
-        return <MetricGroup key={name} name={name} count={achados.length}
-          expanded={!!busca || !fechados.includes(name)}
-          toggle={() => busca ? setMetricQuery('') : setFechados(current =>
-            current.includes(name) ? current.filter(group => group !== name) : [...current, name])}>
-          {achados.map(id => {
-            const posta = columns.some(item => item.id === id);
-            return <button key={id} type="button" role="menuitemcheckbox" aria-checked={posta} tabIndex={-1}
-              onClick={() => onColumns(posta ? columns.filter(item => item.id !== id) : [...columns, { id }])}>
-              {posta ? '✓ ' : ''}{STRATEGY_COLUMN_NAMES[id]}
-            </button>;
-          })}
-        </MetricGroup>;
-      })}
     </ActionMenu>}
   </div>;
 }

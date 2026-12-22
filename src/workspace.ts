@@ -1,6 +1,9 @@
 import { validTheses } from './dashboard/theses.ts';
 import type { Thesis } from './dashboard/theses.ts';
 import { validStrategies, validStrategyColumns, validStrategyFolders } from './dashboard/strategies.ts';
+import { validResultColumns, validResultPeriod } from './dashboard/strategyResults.ts';
+import type { ResultColumn, ResultPeriod } from './dashboard/strategyResults.ts';
+import type { ColumnState } from './dashboard/panelColumns.tsx';
 import type { Strategy, StrategyColumn, StrategyColumnState, StrategyFolder } from './dashboard/strategies.ts';
 import type { SeparatorOrientation } from './dashboard/SeparatorActions.tsx';
 import { isAppPage, isSettingsPageId } from './settingsNavigation.ts';
@@ -135,7 +138,8 @@ export type PanelSize = typeof PANEL_SIZES[number];
 export const WING_SIDES = ['left', 'right', 'top', 'bottom'] as const;
 export type WingSide = typeof WING_SIDES[number];
 export type PanelWing = { side: WingSide; of: string; at: number };
-export type DashboardPanel = { id: string; kind: string; wing?: PanelWing; x: number; y: number; w: number; h: number; overlay?: true; separatorOrientation?: SeparatorOrientation; separatorBetween?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; watchlist?: WatchlistState; watchlistSelection?: string | null; large?: true; bubbleChart?: BubbleChartSettings; heatMap?: HeatMapSettings; performanceChart?: PerformanceSettings; seasonality?: SeasonalitySettings; grotection?: GrotectionSettings; news?: NewsSettings; dexFlow?: DexFlowSettings; cvd?: DexFlowSettings; rvol?: DexFlowSettings; whale?: WhaleSettings; depth?: DepthSettings; transfers?: TransferSettings; marketStatus?: MarketStatusSettings; worldMap?: WorldMapSettings; industryRanks?: IndustryRanksSettings; topMovers?: TopMoversSettings; analystRatings?: AnalystRatingsSettings; cotMarketId?: string; customIndexId?: string; openPositions?: OpenPositionsSettings; newHighsLows?: NewHighsLowsSettings; stageAnalysis?: StageAnalysisSettings; themeTracker?: ThemeTrackerSettings; earningsCalendar?: EarningsSettings; economicCalendar?: EconomicSettings; positionSize?: PositionSizeSettings; reportSources?: WatchSource[]; strategyColumns?: (StrategyColumnState | StrategyColumn)[]; strategyFolderId?: string | null; strategyTreeCollapsed?: true; chartSettings?: ChartSettings; color?: WatchFlag; chartView?: ChartViews; };
+export type DashboardPanel = { id: string; kind: string; wing?: PanelWing; x: number; y: number; w: number; h: number; overlay?: true; separatorOrientation?: SeparatorOrientation; separatorBetween?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; watchlist?: WatchlistState; watchlistSelection?: string | null; large?: true; bubbleChart?: BubbleChartSettings; heatMap?: HeatMapSettings; performanceChart?: PerformanceSettings; seasonality?: SeasonalitySettings; grotection?: GrotectionSettings; news?: NewsSettings; dexFlow?: DexFlowSettings; cvd?: DexFlowSettings; rvol?: DexFlowSettings; whale?: WhaleSettings; depth?: DepthSettings; transfers?: TransferSettings; marketStatus?: MarketStatusSettings; worldMap?: WorldMapSettings; industryRanks?: IndustryRanksSettings; topMovers?: TopMoversSettings; analystRatings?: AnalystRatingsSettings; cotMarketId?: string; customIndexId?: string; openPositions?: OpenPositionsSettings; newHighsLows?: NewHighsLowsSettings; stageAnalysis?: StageAnalysisSettings; themeTracker?: ThemeTrackerSettings; earningsCalendar?: EarningsSettings; economicCalendar?: EconomicSettings; positionSize?: PositionSizeSettings; reportSources?: WatchSource[]; strategyColumns?: (StrategyColumnState | StrategyColumn)[]; strategyFolderId?: string | null; strategyTreeCollapsed?: true;
+  resultColumns?: ColumnState<ResultColumn>[]; resultPeriod?: ResultPeriod; chartSettings?: ChartSettings; color?: WatchFlag; chartView?: ChartViews; };
 export type PanelOptions = Partial<Omit<DashboardPanel, 'id' | 'kind' | 'x' | 'y' | 'w' | 'h' |
   'overlay' | 'separatorOrientation' | 'separatorBetween' | 'chartSettings' | 'chartView' | 'color' | 'watchlistSidebarSize' | 'watchlist' | 'watchlistSelection'>>;
 export type Dashboard = {
@@ -547,6 +551,8 @@ function validPanels(panels: DashboardPanel[]) {
       (panel.strategyFolderId === undefined || panel.kind === 'strategies' &&
         (panel.strategyFolderId === null || typeof panel.strategyFolderId === 'string' && panel.strategyFolderId.length <= 80)) &&
       (panel.strategyTreeCollapsed === undefined || panel.kind === 'strategies' && panel.strategyTreeCollapsed === true) &&
+      (panel.resultColumns === undefined || panel.kind === 'strategy-results' && validResultColumns(panel.resultColumns)) &&
+      (panel.resultPeriod === undefined || panel.kind === 'strategy-results' && validResultPeriod(panel.resultPeriod)) &&
       (panel.stageAnalysis === undefined || panel.kind === 'stage-analysis' && validStageAnalysis(panel.stageAnalysis)) &&
       (panel.themeTracker === undefined || panel.kind === 'theme-tracker' && validThemeTracker(panel.themeTracker)) &&
       (panel.earningsCalendar === undefined || panel.kind === 'earnings-calendar' && validEarningsSettings(panel.earningsCalendar)) &&
