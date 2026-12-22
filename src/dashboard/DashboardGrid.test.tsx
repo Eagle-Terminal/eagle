@@ -904,6 +904,29 @@ describe('grade do dashboard no Eagle', () => {
     assert.equal(savedPanels()!.find(panel => panel.id === 'wing-list')?.watchlist?.listId, undefined);
   });
 
+  it('a asa aberta não se fecha por clique fora: quem a fecha é a própria asa', async () => {
+    seed([
+      { id: 'chart', kind: 'chart', x: 0, y: 0, w: 18, h: 18 },
+      { id: 'wing-list', kind: 'watchlist', wing: { side: 'left', of: 'chart', at: 0.5 }, x: 0, y: 0, w: 1, h: 1 },
+    ]);
+    const grid = await open();
+    const asa = byLabel('Watchlist wing', grid);
+    await click(asa);
+    assert.ok(grid.querySelector('.grid-panel[data-wing]'), 'a asa abriu');
+
+    /* A gaveta abre por cima do gráfico, e mexer no gráfico com ela aberta é o uso
+       normal dela: o clique ali não pode levar a asa embora. */
+    await pointer(panelsIn(grid)[0], 'pointerdown', 400, 300);
+    assert.ok(grid.querySelector('.grid-panel[data-wing]'), 'o clique no gráfico deixa a asa aberta');
+
+    await click(asa);
+    assert.equal(grid.querySelector('.grid-panel[data-wing]'), null, 'a mesma asa fecha');
+
+    await click(asa);
+    await key(grid, 'Escape');
+    assert.equal(grid.querySelector('.grid-panel[data-wing]'), null, 'Escape também fecha');
+  });
+
   it('mantém a lateral, a lista e o ativo selecionado independentes em duas caixas de Watchlist', async () => {
     seed([
       { id: 'first', kind: 'watchlist', x: 0, y: 0, w: 18, h: 18 },

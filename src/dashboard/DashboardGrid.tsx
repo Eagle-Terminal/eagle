@@ -118,7 +118,7 @@ import { NotesPanel } from './NotesPanel.tsx';
 import { WatchlistPanel } from './WatchlistPanel.tsx';
 import { useWatchlistMarket } from './useWatchlistMarket.ts';
 import { usePanelPopups } from './usePanelPopups.ts';
-import { useCloseWingsOutside, WingTab } from './Wing.tsx';
+import { useCloseWingsOnEscape, WingTab } from './Wing.tsx';
 import { StrategiesPanel } from './StrategiesPanel.tsx';
 import { StrategyResultsPanel } from './StrategyResultsPanel.tsx';
 import { readResultColumns } from './strategyResults.ts';
@@ -377,7 +377,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   const { joined, verticalScroll } = layout;
   const panelPopups = usePanelPopups(panels.map(panel => panel.id));
   const closeAllWings = useCallback(() => setOpenWings(current => Object.keys(current).length ? {} : current), []);
-  useCloseWingsOutside(Object.keys(openWings).length > 0, closeAllWings);
+  useCloseWingsOnEscape(Object.keys(openWings).length > 0, closeAllWings);
   /* O lugar novo entra na lista na hora, como nos outros movimentos da página: esperar
      a gravação voltar deixaria a asa um quadro no lugar antigo. */
   function moveWing(id: string, side: WingSide, at: number) {

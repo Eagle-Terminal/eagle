@@ -96,24 +96,16 @@ export function WingTab({ panel, open, appName, onToggle, onGrab, onMove }: {
     }}><WingIcon /></button>;
 }
 
-/** Fecha as asas abertas ao apertar Escape ou ao clicar fora delas e das próprias asas. */
-export function useCloseWingsOutside(hasOpen: boolean, closeAll: () => void) {
+/* Fecha as asas abertas ao apertar Escape. Clicar fora não fecha: a gaveta abre por
+   cima do gráfico, e mexer no gráfico com a watchlist da asa aberta é o uso normal
+   dela. Quem abriu pela asa fecha pela mesma asa. */
+export function useCloseWingsOnEscape(hasOpen: boolean, closeAll: () => void) {
   useEffect(() => {
     if (!hasOpen) return;
-    function onPointerDown(event: PointerEvent) {
-      const target = event.target;
-      if (!(target instanceof Element)) return;
-      if (target.closest('.chart-wing, .grid-panel[data-wing], .action-menu, dialog')) return;
-      closeAll();
-    }
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape' && !event.defaultPrevented) closeAll();
     }
-    document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
+    return () => document.removeEventListener('keydown', onKeyDown);
   }, [hasOpen, closeAll]);
 }
