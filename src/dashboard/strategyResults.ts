@@ -42,9 +42,10 @@ const COLUMN_WIDTH: Record<ResultColumn, number> = {
   period: 64, trades: 30, winRate: 44, riskReward: 44, profit: 54, drawdown: 46,
   wins: 30, losses: 30, avgWin: 50, avgLoss: 50, best: 50, worst: 50,
 };
-/* O que a caixa mostra antes de alguém mexer: o que o pedido pede, nessa ordem. */
+/* O que a caixa mostra antes de alguém mexer: só o período. Toda métrica entra pelo +,
+   para a pessoa montar a tabela que quer em vez de apagar a que veio pronta. */
 export const DEFAULT_RESULT_COLUMNS: readonly ColumnState<ResultColumn>[] =
-  (['period', 'trades', 'winRate', 'riskReward', 'profit', 'drawdown'] as ResultColumn[]).map(id => ({ id }));
+  (['period'] as ResultColumn[]).map(id => ({ id }));
 
 export const clampResultColumn = (width: number) =>
   Math.min(MAX_RESULT_COLUMN_WIDTH, Math.max(MIN_RESULT_COLUMN_WIDTH, Math.round(width)));

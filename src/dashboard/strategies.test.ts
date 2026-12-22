@@ -102,6 +102,7 @@ test('as colunas da lista e o resumo guardado só aceitam o que sabem mostrar', 
   assert.deepEqual(readStrategyColumns([{ id: 'profit' }, { id: 'name', width: 90 }, { id: 'universe' }]),
     [{ id: 'profit' }, { id: 'name', width: 90 }, { id: 'universe' }]);
   assert.deepEqual(readStrategyColumns(undefined), DEFAULT_STRATEGY_COLUMNS);
+  assert.deepEqual(DEFAULT_STRATEGY_COLUMNS.map(column => column.id), ['name', 'universe', 'profit']);
 
   // A largura de fábrica vale enquanto ninguém arrastou, e o arrasto é limitado.
   assert.equal(strategyColumnWidth({ id: 'history' }), 32);

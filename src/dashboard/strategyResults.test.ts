@@ -56,7 +56,7 @@ test('as colunas dos resultados só aceitam o que a caixa sabe mostrar', () => {
   assert.deepEqual(readResultColumns([{ id: 'profit' }]), [{ id: 'period' }, { id: 'profit' }]);
   assert.deepEqual(readResultColumns(undefined), DEFAULT_RESULT_COLUMNS);
   assert.deepEqual(readResultColumns([]), DEFAULT_RESULT_COLUMNS);
-  assert.equal(DEFAULT_RESULT_COLUMNS[0].id, 'period');
+  assert.deepEqual(DEFAULT_RESULT_COLUMNS.map(column => column.id), ['period']);
   assert.ok(DEFAULT_RESULT_COLUMNS.length < ALL_RESULT_COLUMNS.length);
 
   assert.equal(resultColumnWidth({ id: 'period' }), 64);

@@ -55,7 +55,10 @@ export const MIN_STRATEGY_COLUMN_WIDTH = 24;
 export const MAX_STRATEGY_COLUMN_WIDTH = 200;
 const COLUMN_WIDTH: Record<StrategyColumn, number> =
   { name: 118, universe: 58, profit: 54, drawdown: 42, history: 32 };
-export const DEFAULT_STRATEGY_COLUMNS: readonly StrategyColumnState[] = ALL_STRATEGY_COLUMNS.map(id => ({ id }));
+/* O que a caixa mostra antes de alguém mexer: o nome, onde ela roda e o lucro.
+   Drawdown e history continuam no +, para quem quiser. */
+export const DEFAULT_STRATEGY_COLUMNS: readonly StrategyColumnState[] =
+  (['name', 'universe', 'profit'] as StrategyColumn[]).map(id => ({ id }));
 
 export const strategyColumnWidth = (column: StrategyColumnState) =>
   clampColumn(column.width ?? COLUMN_WIDTH[column.id]);
