@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
+import type { EagleAccount } from './accounts/AccountGate.tsx';
 import { defaultAppearance } from './appearance.ts';
 import { MarketTicker } from './MarketTicker.tsx';
 import { contextMenuHandlers } from './ActionMenu.tsx';
@@ -27,8 +28,28 @@ import type { Action } from './workspace.ts';
 
 const signedOutKey = 'eagle.signed-out';
 const AppStudio = lazy(async () => ({ default: (await import('./dashboard/AppStudio.tsx')).AppStudio }));
+const AccountGate = lazy(async () => ({ default: (await import('./accounts/AccountGate.tsx')).AccountGate }));
 
 export function App() {
+  if (!import.meta.env?.VITE_SUPABASE_URL || !import.meta.env?.VITE_SUPABASE_PUBLISHABLE_KEY) return <LocalTerminal />;
+  return <Suspense fallback={<main className="eagle-start"><p role="status">Loading your account…</p></main>}>
+    <AccountGate>{account => <ConnectedTerminal key={account.profile.id} account={account} />}</AccountGate>
+  </Suspense>;
+}
+
+function ConnectedTerminal({ account }: { account: EagleAccount }) {
+  const workspace = useWorkspace('eagle.workspace.account.' + account.profile.id);
+  const [signOutError, setSignOutError] = useState(false);
+  return <>
+    <Terminal workspace={workspace} account={account} onSignOut={async () => {
+      if (await account.signOut()) await workspace.apply({ type: 'reset-view' });
+      else setSignOutError(true);
+    }} />
+    {signOutError && <p className="storage-warning" role="alert">Could not sign out. Try again.</p>}
+  </>;
+}
+
+function LocalTerminal() {
   const workspace = useWorkspace();
   const [entering, setEntering] = useState(false);
   const [signedOut, setSignedOut] = useState(() => {
@@ -71,9 +92,18 @@ export function App() {
   return <Terminal workspace={workspace} onSignOut={() => changeSession(true)} />;
 }
 
-function Terminal({ workspace: { state, apply: applyWorkspace, commitBuilderProject, undo, warning }, onSignOut }: {
-  workspace: ReturnType<typeof useWorkspace>; onSignOut: () => void;
+function Terminal({ workspace: { state, apply: applyWorkspace, commitBuilderProject, undo, warning }, onSignOut, account }: {
+  workspace: ReturnType<typeof useWorkspace>; onSignOut: () => void; account?: EagleAccount;
 }) {
+  const profile = account ? { ...state.profile, username: account.profile.username, email: account.email } : state.profile;
+  const applyProfile: typeof applyWorkspace = action => {
+    if (account && action.type === 'update-profile') {
+      const { username, email } = action.changes;
+      if (username !== undefined) return account.setUsername(username);
+      if (email !== undefined) return account.setEmail(email);
+    }
+    return applyWorkspace(action);
+  };
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => handleUndoShortcut(event, undo);
     document.addEventListener('keydown', onKeyDown);
@@ -296,7 +326,7 @@ function Terminal({ workspace: { state, apply: applyWorkspace, commitBuilderProj
         onChange={changes => void apply({ type: 'set-dashboard-ticker', id: dashboard.id, folderId: dashboard.folderId, changes })} />}
     </header>
     <main className="workspace" aria-busy={navigationLoading || undefined} aria-label={auxiliaryPage ?? (dashboard ? `Page ${dashboard.name}` : 'Eagle')}>
-      {settings && <SettingsPage section={settings} select={showSettings} apply={apply} profile={state.profile} supportHistory={state.supportHistory}
+      {settings && <SettingsPage section={settings} select={showSettings} apply={settings === 'profile' ? applyProfile : apply} profile={profile} supportHistory={state.supportHistory}
         onStartTour={() => setAccountDialog('tour')} />}
       {appPage && <Suspense fallback={null}><AppStudio key={appPage} page={appPage} state={state} commit={commitBuilderProject}
         openBuilder={() => openAppPage('builder')} /></Suspense>}
@@ -305,7 +335,8 @@ function Terminal({ workspace: { state, apply: applyWorkspace, commitBuilderProj
         journalRange={inJournal ? journalRange : undefined}
         onJournalRange={inJournal ? range => { void apply({ type: 'set-journal-date-range', range }); } : undefined}
         journalNotebook={state.journalNotebook} journalModelBooks={state.journalModelBooks}
-        journalTheses={state.journalTheses} journalAuthor={state.profile?.name?.trim() || 'Notebook owner'}
+        journalTheses={state.journalTheses} journalAuthor={account ? '@' + account.profile.username : state.profile?.name?.trim() || 'Notebook owner'}
+        team={account ? { profile: account.profile, dashboards: allItems } : undefined}
         journalMarket={allItems.find(item => item.id === MARKETS_DASHBOARD_ID)?.marketData} aiTerminal={state.aiTerminal}
         catalogAnchor={catalogAnchor} customApps={state.catalogApps} catalogPreferences={state.catalogPreferences} chartLibrary={state.chartLibrary} drawingSources={allItems.flatMap(item =>
           (item.panels ?? []).flatMap(panel => panel.kind === 'chart' && panel.chartSettings?.drawingBook ? [{

@@ -35,6 +35,13 @@ export function validTheses(values: Thesis[]) {
   return Array.isArray(values) && values.every(validThesis) && new Set(values.map(value => value.id)).size === values.length;
 }
 
+export function parseSharedThesis(text: string): Thesis | undefined {
+  try {
+    const report = JSON.parse(text);
+    return validThesis(report) ? report : undefined;
+  } catch { return undefined; }
+}
+
 export function latestThesisDecision(audit: readonly ThesisAudit[]) {
   const action = audit.at(-1)?.action;
   return action && action !== 'Created' && action !== 'Updated' ? action : 'Pending review';

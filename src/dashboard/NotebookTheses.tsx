@@ -1,10 +1,14 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
+import { saveThesisReview, sendTeamCommand } from '../accounts/teamService.ts';
 import type { ApplyAction } from '../useWorkspace.ts';
 import type { NotebookEntry } from './journalLibrary.ts';
 import { downloadThesis } from './thesisDocument.ts';
-import { latestThesisDecision, thesisDecisions, thesisSections, thesisTemplate, thesisTemplates, validThesis } from './theses.ts';
+import { latestThesisDecision, parseSharedThesis, thesisDecisions, thesisSections, thesisTemplate, thesisTemplates, validThesis } from './theses.ts';
 import type { Thesis, ThesisAudit, ThesisDecision, ThesisDraft } from './theses.ts';
+import { memberRole } from './teams.ts';
+import type { Team, TeamProfile } from './teams.ts';
+import { useRemoteDirectory, useRemoteThesisReviews } from './useRemoteTeam.ts';
 import './notebookTheses.css';
 
 export type ThesisSource = { id: string; note: NotebookEntry };
@@ -92,9 +96,8 @@ function ThesisEditor({ initial, sourceTitle, save, close }: {
   </form>;
 }
 
-type SaveReview = (decision: ThesisDecision, comment: string) => Promise<boolean>;
-
-function AuditPanel({ events, status, save }: { events: readonly ThesisAudit[]; status: string; save: SaveReview }) {
+function AuditPanel({ events, status, save }: { events: readonly ThesisAudit[]; status: string;
+  save?: (decision: ThesisDecision, comment: string) => Promise<boolean> }) {
   const [decision, setDecision] = useState<ThesisDecision>('Approved');
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
@@ -105,7 +108,7 @@ function AuditPanel({ events, status, save }: { events: readonly ThesisAudit[]; 
       <strong>{event.action} · {event.actor}</strong> <time dateTime={event.at}>{new Date(event.at).toLocaleString('en')}</time>
       {event.comment && <p>{event.comment}</p>}
     </li>)}</ol>
-    <form className="notebook-thesis-editor" onSubmit={async event => {
+    {save && <form className="notebook-thesis-editor" onSubmit={async event => {
       event.preventDefault();
       if (busy || !comment.trim()) return;
       setBusy(true);
@@ -121,35 +124,91 @@ function AuditPanel({ events, status, save }: { events: readonly ThesisAudit[]; 
       <label>Audit comment<textarea required value={comment} maxLength={2000} rows={3} onChange={event => setComment(event.target.value)} /></label>
       {error && <p role="alert">Could not save the review.</p>}
       <button type="submit" className="journal-primary" disabled={busy || !comment.trim()}>Record Review</button>
-    </form>
+    </form>}
   </section>;
 }
 
-function Report({ report, saveReview, edit }: {
-  report: Thesis; saveReview: SaveReview; edit: () => void;
+function Report({ report, reviews, saveReview, edit, share }: {
+  report: Thesis; reviews?: readonly ThesisAudit[]; saveReview?: (decision: ThesisDecision, comment: string) => Promise<boolean>;
+  edit?: () => void; share?: ReactNode;
 }) {
   const [audit, setAudit] = useState(false);
-  const status = latestThesisDecision(report.audit);
+  const events = reviews ?? report.audit;
+  const status = latestThesisDecision(events);
   return <div className="thesis-report" data-template={report.template}>
     <ReportHeading draft={report} caption={`Version ${report.revision}`} title={<h2>{report.title}</h2>}
       source={`${report.source.title} · ${status}`} />
     <div className="journal-bar thesis-report-actions">
-      <button type="button" onClick={edit}>Edit Report</button>
-      <button type="button" className="journal-primary" onClick={() => downloadThesis(report)}>Download Document</button>
+      {edit && <button type="button" onClick={edit}>Edit Report</button>}
+      <button type="button" className="journal-primary" onClick={() => downloadThesis(report, reviews)}>Download Document</button>
       <button type="button" aria-pressed={audit} onClick={() => setAudit(value => !value)}>Audit</button>
+      {share}
     </div>
-    {audit ? <AuditPanel events={report.audit} status={status} save={saveReview} /> : <ReportSections draft={report} />}
+    {audit ? <AuditPanel events={events} status={status} save={saveReview} /> : <ReportSections draft={report} />}
   </div>;
 }
 
-export default function NotebookTheses({ reports, source, author, apply }: {
-  reports: readonly Thesis[]; source?: ThesisSource; author: string; apply: ApplyAction;
+function SharedReport({ report, libraryId, manager }: { report: Thesis; libraryId: string; manager: boolean }) {
+  const { data: reviews, error, reload } = useRemoteThesisReviews(libraryId);
+  if (!reviews) return error ? <div className="journal-bar"><p role="alert">Could not load the Team report audit.</p>
+    <button type="button" onClick={reload}>Retry</button></div>
+    : <p className="journal-empty" role="status">Loading report audit…</p>;
+  return <Report report={report} reviews={reviews} saveReview={manager ? async (decision, comment) => {
+    await saveThesisReview(libraryId, decision, comment);
+    reload();
+    return true;
+  } : undefined} />;
+}
+
+function ShareReport({ report, teams, account, reload }: { report: Thesis; teams: Team[]; account: TeamProfile; reload: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [target, setTarget] = useState('');
+  const [status, setStatus] = useState('');
+  const [saving, setSaving] = useState(false);
+  const selected = teams.find(team => team.id === target);
+  const published = selected?.library.some(item => {
+    if (item.ownerId !== account.id || item.content.kind !== 'thesis') return false;
+    const shared = parseSharedThesis(item.content.text);
+    return shared?.id === report.id && shared.revision === report.revision;
+  });
+  return open ? <form className="thesis-share" onSubmit={async event => {
+    event.preventDefault();
+    if (!selected || saving || published) return;
+    setSaving(true);
+    try {
+      const snapshot = { ...report, audit: [auditEvent('@' + account.username, 'Created')] };
+      const saved = await sendTeamCommand({ type: 'share', teamId: selected.id, id: crypto.randomUUID(),
+        content: { kind: 'thesis', title: report.title, text: JSON.stringify(snapshot) } });
+      if (saved) reload();
+      setStatus(saved ? 'Shared with the team managers.' : 'Could not share the report.');
+    } catch { setStatus('Could not share the report.'); }
+    finally { setSaving(false); }
+  }}>
+    <select aria-label="Team to share with" value={target} onChange={event => { setTarget(event.target.value); setStatus(''); }}>
+      <option value="">Choose a team</option>{teams.map(team => <option value={team.id} key={team.id}>{team.name}</option>)}
+    </select>
+    <button type="submit" disabled={saving || !selected || published}>{published ? 'Version shared' : 'Share Version'}</button>
+    <button type="button" onClick={() => setOpen(false)}>Close</button>
+    {status && <span role="status">{status}</span>}
+  </form> : <button type="button" onClick={() => setOpen(true)}>Share with Team</button>;
+}
+
+export default function NotebookTheses({ reports, source, author, account, apply }: {
+  reports: readonly Thesis[]; source?: ThesisSource; author: string; account?: TeamProfile; apply: ApplyAction;
 }) {
   const [scope, setScope] = useState<'mine' | 'team'>('mine');
   const [selected, setSelected] = useState<string>();
   const [editing, setEditing] = useState<ThesisDraft | undefined>(() => source && fromNote(source.note));
+  const directory = useRemoteDirectory(account?.id);
+  const teams = account ? (directory.data?.teams ?? []).filter(team => memberRole(team, account.id)) : [];
+  const shared = scope === 'team' ? teams.flatMap(team => team.library.flatMap(item => {
+    if (item.content.kind !== 'thesis') return [];
+    const report = parseSharedThesis(item.content.text);
+    return report ? [{ id: item.id, report, team }] : [];
+  })) : [];
   const sorted = [...reports].sort((a, b) => b.audit.at(-1)!.at.localeCompare(a.audit.at(-1)!.at));
   const mine = sorted.find(report => report.id === selected) ?? sorted[0];
+  const remote = shared.find(item => item.id === selected) ?? shared[0];
 
   async function save(draft: ThesisDraft) {
     const previous = source && !selected ? undefined : mine;
@@ -183,16 +242,23 @@ export default function NotebookTheses({ reports, source, author, apply }: {
           onClick={() => { setSelected(undefined); setScope(key); }}>{label}</button>
       </span>)}
     </div>
-    {scope === 'team' ? <p className="journal-empty">Team reports will be available when Team is connected.</p> : <div className="thesis-shelf">
-      <div className="thesis-report-list" aria-label="My thesis reports">
-        {sorted.map(report => <div key={report.id} className="dashboard-row"><button type="button" className="dashboard-link"
+    <div className="thesis-shelf">
+      <div className="thesis-report-list" aria-label={scope === 'mine' ? 'My thesis reports' : 'Shared thesis reports'}>
+        {scope === 'mine' ? sorted.map(report => <div key={report.id} className="dashboard-row"><button type="button" className="dashboard-link"
           aria-current={report.id === mine?.id ? 'page' : undefined} onClick={() => setSelected(report.id)}>
-          <strong>{report.title}</strong><small>{latestThesisDecision(report.audit)}</small></button></div>)}
+          <strong>{report.title}</strong><small>{latestThesisDecision(report.audit)}</small></button></div>)
+          : shared.map(({ id, report, team }) => <div key={id} className="dashboard-row"><button type="button" className="dashboard-link"
+            aria-current={id === remote?.id ? 'page' : undefined} onClick={() => setSelected(id)}>
+            <strong>{report.title}</strong><small>{team.name} · Version {report.revision}</small></button></div>)}
       </div>
-      {mine ? <Report key={mine.id} report={mine} edit={() => { setSelected(mine.id); setEditing(mine); }}
+      {scope === 'mine' ? mine ? <Report key={mine.id} report={mine} edit={() => { setSelected(mine.id); setEditing(mine); }}
         saveReview={(decision, comment) => apply({ type: 'update-journal-theses', update: current => current.some(item => item.id === mine.id && item.revision === mine.revision)
-          ? current.map(item => item.id === mine.id ? { ...item, audit: [...item.audit, auditEvent(author, decision, comment)] } : item) : current })} />
-        : <p className="journal-empty">Open a note and choose Create Thesis to generate your first report.</p>}
-    </div>}
+          ? current.map(item => item.id === mine.id ? { ...item, audit: [...item.audit, auditEvent(author, decision, comment)] } : item) : current })}
+        share={account && teams.length > 0 && <ShareReport key={mine.revision} report={mine} teams={teams} account={account} reload={directory.reload} />} />
+        : <p className="journal-empty">Open a note and choose Create Thesis to generate your first report.</p>
+        : remote && account ? <SharedReport key={remote.id} libraryId={remote.id} report={remote.report} manager={memberRole(remote.team, account.id) === 'Manager'} />
+          : <p className="journal-empty">{!account ? 'Team reports are available with connected Eagle accounts.' : directory.error
+            ? 'Could not load Team reports.' : !directory.data ? 'Loading Team reports…' : 'No thesis reports shared with you.'}</p>}
+    </div>
   </section>;
 }

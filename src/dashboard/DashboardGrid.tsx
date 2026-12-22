@@ -130,9 +130,11 @@ import { DEFAULT_PREFERENCES } from './preferences.ts';
 import type { DashboardPreference, PreferenceScope } from './preferences.ts';
 import { appsWithCustomEntries } from './catalog.ts';
 import type { CatalogApp, CatalogEntry, CatalogPreferences } from './catalog.ts';
+import type { TeamProfile } from './teams.ts';
 import { DEFAULT_GRID, GRID_PANEL_DRAG, RESIZE_EDGES, useGridGestures, type ResizeEdge } from './engine/index.ts';
 
 const ChartPanel = lazy(() => import('../chart/ChartPanel.tsx'));
+const TeamPanel = lazy(async () => ({ default: (await import('./TeamPanel.tsx')).TeamPanel }));
 
 function IndependentWatchlist({ panel, market, today, ...props }: Omit<ComponentProps<typeof WatchlistPanel>, 'data'> & {
   panel: DashboardPanel; market: MarketData; today: string;
@@ -204,7 +206,7 @@ const EDGE_LABELS: Record<ResizeEdge, string> = {
 };
 
 /** Grade de painéis e catálogo de Add Apps. */
-export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, openPositions, journalTrades, journalRange = allJournalDates, onJournalRange, journalNotebook, journalModelBooks, journalTheses, journalAuthor = 'Notebook owner', journalMarket, aiTerminal, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, chartLibrary = DEFAULT_CHART_LIBRARY, drawingSources = [], layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings, appSounds }: {
+export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, openPositions, journalTrades, journalRange = allJournalDates, onJournalRange, journalNotebook, journalModelBooks, journalTheses, journalAuthor = 'Notebook owner', journalMarket, aiTerminal, team, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, chartLibrary = DEFAULT_CHART_LIBRARY, drawingSources = [], layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings, appSounds }: {
   dashboard: LocatedDashboard;
   alerts?: AssetAlert[];
   alertHistory?: AssetAlertTrigger[];
@@ -218,6 +220,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   journalModelBooks?: ModelBook[];
   journalMarket?: MarketData;
   aiTerminal?: AiTerminalState;
+  team?: { profile: TeamProfile; dashboards: readonly LocatedDashboard[] };
   apply: ApplyAction;
   undo?: () => Promise<boolean>;
   catalogAnchor: HTMLElement | null;
@@ -744,6 +747,11 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             : <WatchlistPanel {...watchlistProps} floating={popup?.mode === 'floating'} data={watchlistMarket} />
           : panel.kind === 'bubble-chart' ? <BubbleChart data={priceMarket} symbol={symbol} selectSymbol={selectSymbol} settings={panel.bubbleChart}
             onSettings={bubbleChart => updateOptions(panel.id, { bubbleChart })} />
+          : panel.kind === 'team' ? team
+            ? <Suspense fallback={<p className="grid-panel-placeholder" role="status">Loading Team…</p>}>
+              <TeamPanel account={team.profile} dashboards={team.dashboards} notebook={journalNotebook} market={market} />
+            </Suspense>
+            : <p className="grid-panel-placeholder" role="status">Team collaboration is unavailable on this deployment.</p>
           : panel.kind === 'ai-terminal' ? <AiTerminal data={market} state={aiTerminal} selected={symbol}
             selectSymbol={selectSymbol} apply={apply} update={updateMarket} />
           : panel.kind === 'naaim-exposure' ? <Suspense fallback={null}><NaaimExposure reports={market.naaimReports ?? []}
@@ -786,7 +794,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
           : topMovers ? <TopMovers data={moversMarket} settings={topMovers} onSettings={setTopMovers}
             selected={symbol} selectSymbol={selectSymbol} update={updateMarket} apply={apply} />
           : panel.kind === 'journal-trades' ? <JournalTrades trades={journalRows} apply={apply} history={journalHistory} />
-          : panel.kind === 'journal-notebook' ? <JournalNotebookPanel notebook={journalNotebook} theses={journalTheses} author={journalAuthor}
+          : panel.kind === 'journal-notebook' ? <JournalNotebookPanel notebook={journalNotebook} theses={journalTheses} author={journalAuthor} account={team?.profile}
             apply={apply} history={journalHistory} symbol={journalSymbol} />
           : panel.kind === 'journal-model-books' ? <ModelBooksPanel books={journalModelBooks}
             apply={apply} history={journalHistory} symbol={journalSymbol} />
