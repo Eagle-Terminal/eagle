@@ -3493,9 +3493,12 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .chart-wings-right .chart-wing .wing-icon { scale: -1 1; }
 .wing-icon { fill: currentColor; }
 
+/* Meia altura do gráfico, centrada na aba que a abriu, e estreita: a gaveta é para
+   dar uma olhada sem tapar o gráfico. Encolhe junto com o painel e nunca passa dele. */
 .grid-panel[data-wing] {
-  position: absolute; top: 22px; bottom: 0; z-index: 6;
-  width: min(380px, calc(100% - 44px));
+  position: absolute; top: 50%; translate: 0 -50%; z-index: 6;
+  width: min(300px, calc(100% - 44px));
+  height: min(50%, calc(100% - 28px));
   box-shadow: 0 6px 28px #000c;
 }
 .grid-panel[data-wing='left'] { left: 22px; }
