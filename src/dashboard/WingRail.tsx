@@ -3,16 +3,18 @@ import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
 import { WING_SIDES } from '../workspace.ts';
 import type { DashboardPanel, WingSide } from '../workspace.ts';
 
-/* Asa de águia vista de lado: o ombro em cima, a ponta em baixo e três penas
-   abrindo para dentro da tela. Nas outras bordas é a mesma, girada pelo CSS.
-   É uma silhueta só, com os entalhes entre as penas recortados nela: penas soltas,
-   neste tamanho, viram um pente. O viewBox é apertado em volta do desenho para a
-   asa ocupar a aba inteira. */
+/* A asa esquerda da águia do logo do Eagle: o ombro embaixo à direita e cinco penas
+   longas e pontudas abrindo em leque para cima e para a esquerda, cada uma afinando
+   até a ponta. São cinco, e não as doze do desenho grande, porque neste tamanho penas
+   mais finas que isto encostam umas nas outras e o leque vira um borrão. O viewBox é
+   apertado em volta do desenho para a asa ocupar a aba inteira; nas outras bordas é a
+   mesma asa, virada pelo CSS. */
 export function WingIcon() {
-  return <svg className="wing-icon" viewBox="3 2 12 24.4" width="12" height="24" aria-hidden="true">
-    <path d="M3.4 2.6C5.1 8.4 6.4 16 7.8 25.4 10.2 23.8 11.8 21.9 12.8 19.6 11.6 19.9 10.4
-      19.9 9.2 19.6 12 17.8 13.8 15.4 14.6 12.4 13.4 12.9 12.2 13.2 11 13.2 13.1 11 14.1 8.4
-      13.9 5.4 12.9 6.2 11.8 6.8 10.6 7.2 11.4 5.6 11.3 4.1 10.4 2.8Z" />
+  return <svg className="wing-icon" viewBox="1.6 1.4 15.6 37" width="14" height="33" aria-hidden="true">
+    <path d="M16.2 35.2Q15.15 20 4.6 2.2Q11.78 21.18 16.2 35.2ZM16.4 35.9Q13.87 23.28 2.4
+      10.2Q10.85 24.93 16.4 35.9ZM16.4 36.5Q13.37 26.73 2.6 18.2Q10.85 28.62 16.4 36.5ZM16.1
+      37.1Q13.28 29.97 4.2 25.4Q11.28 32.01 16.1 37.1ZM15.6 37.6Q13.72 32.94 7.4 31.6Q12.29
+      34.9 15.6 37.6Z" />
   </svg>;
 }
 
