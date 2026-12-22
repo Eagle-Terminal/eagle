@@ -3447,6 +3447,31 @@ describe('painéis de Markets', () => {
     } }, target), ['NRTX']);
   });
 
+  it('adiciona ativos com o Screener ligado ao universo da própria watchlist', async () => {
+    const state = initialWorkspace();
+    const markets = state.folders.find(folder => folder.name === 'Markets')!;
+    const dashboard = markets.dashboards[0];
+    const data = marketFixture();
+    const condition = 'PRICE > MA200';
+    dashboard.marketData = { ...data, listId: 'favorites', lists: data.lists.map(list => list.id === 'favorites' ?
+      { ...list, name: 'FTMO', symbols: ['NRTX'], screen: { condition } } : list) };
+    state.activeFolderId = markets.id;
+    state.activeDashboardId = dashboard.id;
+    localStorage.setItem(storageKey, JSON.stringify(state));
+    await render(<App />);
+    const grid = byLabel('Panels for Markets');
+    await click(byLabel('Add asset', grid));
+    const dialog = byLabel('Add assets', grid);
+    await enterValue(byLabel('Tickers', dialog), 'ORBX, VELX');
+    await click(keylessButton('Add', dialog));
+    const table = byLabel('Watchlist assets', grid);
+    assert.deepEqual([...table.querySelectorAll('tbody th')].map(row => row.textContent), ['ORBX']);
+    const saved: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
+    const list = saved.folders.find(folder => folder.id === markets.id)!.dashboards[0].marketData!.lists.find(item => item.id === 'favorites')!;
+    assert.deepEqual(list.symbols, ['NRTX', 'ORBX', 'VELX']);
+    assert.equal(list.screen?.condition, condition);
+  });
+
   it('consulta a composição da watchlist por data sem usar cotações atuais', async () => {
     const state = initialWorkspace();
     const markets = state.folders.find(folder => folder.name === 'Markets')!;

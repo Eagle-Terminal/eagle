@@ -208,6 +208,7 @@ it('renders data bar rules and legend values from loaded chart history', async (
       } },
     });
     const chart = byLabel('Interactive chart');
+    assert.doesNotMatch(chart.querySelector('.chart-data-line')!.textContent!, /Alpaca/i);
     const bar = byLabel('Chart data bar', chart);
     assert.match(bar.textContent!, /^Turnover.*Volume/);
     assert.equal(bar.querySelector('span')?.style.color, 'rgb(255, 0, 0)');
@@ -649,7 +650,7 @@ describe('switching the ticker and the timeframe', () => {
     session.value = 'Extended';
     await dispatch(session, new window.Event('change', { bubbles: true }));
     await settle(service);
-    assert.match(document.querySelector('.chart-panel-source')!.textContent!, /extended hours/);
+    assert.doesNotMatch(document.querySelector('.chart-data-line')!.textContent!, /Alpaca/i);
     assert.equal(service.requests.length, asked, 'Extended needs fewer 30m bars per candle: nothing new');
     assert.equal(service.alpaca.calls.length, alpaca);
     await act(async () => control.setSession('Regular'));
@@ -1597,7 +1598,7 @@ describe('crypto pairs through the flow', () => {
         }
         if (timeframe === '4h') assert.ok(bars.every(bar => bar.time % 14_400 === 0), '4h: buckets of the UTC clock from midnight');
         if (timeframe === '1m') {
-          assert.match(document.querySelector('.chart-panel-source')!.textContent!, /Alpaca Crypto · 24h UTC/);
+          assert.doesNotMatch(document.querySelector('.chart-data-line')!.textContent!, /Alpaca/i);
           assert.ok([...document.querySelectorAll('.chart-overlay span')].some(item => item.textContent === ticker), 'the pair under its ticker, with no slash');
           await click(byLabel('Open chart settings'));
           const settings = byLabel('Chart settings');

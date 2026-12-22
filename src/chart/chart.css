@@ -55,7 +55,6 @@
 .chart-overlay { position: absolute; inset: 5px 62px auto 6px; pointer-events: none; zoom: var(--panel-zoom, 1); }
 .chart-data-line, .chart-panel-legend { display: flex; align-items: center; gap: 7px; color: #aaa; font-size: 10px; white-space: nowrap; }
 .chart-data-line { overflow: hidden; min-height: 15px; }
-.chart-panel-source { color: var(--gold); }
 .chart-panel-legend { flex-wrap: wrap; gap: 2px 6px; margin-top: 2px; }
 .chart-panel-legend[data-layout='stacked'] { flex-direction: column; flex-wrap: nowrap; align-items: flex-start; }
 .chart-panel-legend button { pointer-events: auto; padding: 1px 3px; border: 1px solid transparent; background: transparent; font-size: inherit; }
@@ -165,7 +164,6 @@
 .chart-average-fields input[type='number'] { width: 52px; }
 .chart-average-fields input[type='color'] { width: 21px; height: 17px; padding: 0; background: none; border: 0; }
 .chart-panel[data-light] .chart-data-line { color: #363636; }
-.chart-panel[data-light] .chart-panel-source { color: #87591c; }
 
 .chart-panel[data-size='S'] :is(.chart-data-line, .chart-panel-legend) { font-size: 9px; }
 .chart-panel[data-size='L'] :is(.chart-data-line, .chart-panel-legend) { font-size: 12px; }

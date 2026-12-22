@@ -1513,7 +1513,6 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
             pilotControls={historyPilot ? <>
               {symbol && appearance.advanced?.dataSymbol !== false && <span>{symbol}</span>}
               {appearance.advanced?.dataTimeframe !== false && <span>{settings.timeframe}</span>}
-              <span className="chart-panel-source">{cryptoPair ? 'Alpaca Crypto · 24h UTC' : intradayChart ? `Alpaca SIP · ${extended ? 'extended hours' : 'regular hours'}` : 'Alpaca SIP'}</span>
             </> : undefined}
             open={(anchor, id) => { setContext(undefined); toggle('indicator', anchor, id); }} />
           </div>
