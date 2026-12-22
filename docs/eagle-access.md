@@ -60,7 +60,7 @@ Não crie uma conta de exemplo para preencher a base. O arquivo `supabase/tests/
 
 ## Banco, API e sincronização
 
-As seis migrações estão em `supabase/migrations`. A primeira cria as tabelas e as regras de acesso. A segunda exige um convite do Auth e uma sessão nova ao reativar uma conta. A terceira confere o prazo do convite, verifica novamente as sessões após esperas por bloqueios, amplia a auditoria e detecta lacunas na sincronização. As três seguintes vinculam Team, teses e catálogo ao mesmo controle de sessão. Aplique as seis em ordem em bases novas. Em bases com IAM instalado, confira as versões e aplique apenas as pendentes. Veja [permissões do Team](team-accounts.md). O SQL histórico da biblioteca está em `docs` para consulta. Não o aplique ao projeto novo.
+As migrações estão em `supabase/migrations`. As primeiras três implantam o controle de acesso e a auditoria. As seguintes vinculam Team, teses e catálogo ao mesmo controle de sessão e adicionam o compartilhamento por link de dashboards do Journal. Aplique todas em ordem em bases novas. Em bases com IAM instalado, confira as versões e aplique apenas as pendentes. Veja [permissões do Team](team-accounts.md). O SQL histórico da biblioteca está em `docs` para consulta. Não o aplique ao projeto novo.
 
 - `iam.accounts`, `iam.invites`, `iam.profiles` e `iam.files` guardam acesso, convites, perfil e metadados de arquivos. A fase 2 não habilita uploads remotos.
 - `ops.audit_events` registra decisões sem corpo de comandos. Novos eventos de criação, cancelamento e aceitação de convites incluem `invite_id`. As mudanças via `setRole` registram `role_before` e `role_after`. `ops.sync_heads`, `ops.changes` e `ops.receipts` separam posição da conta, lotes e comprovantes de reenvio.
@@ -73,7 +73,7 @@ As seis migrações estão em `supabase/migrations`. A primeira cria as tabelas 
 ## Testes locais de acesso
 
 1. Execute `node --import ./test/register-tsx.mjs --test src/access/session.test.tsx src/accountStorage.test.tsx` para conferir troca de sessão, retorno pelo histórico, queda de rede, recuperação do perfil e saída parcial com respostas simuladas.
-2. Em uma base PostgreSQL local descartável, vazia, com Auth e as seis migrações, execute `supabase/tests/access.sql` e `supabase/tests/team_accounts.sql` como proprietário das migrações. A transação finaliza com `rollback`. Ela cobre, entre outros casos, a troca de reserva de convite, a auditoria, a reativação de uma conta e um lote intermediário ausente.
+2. Em uma base PostgreSQL local descartável, vazia, com Auth e todas as migrações, execute `supabase/tests/access.sql` e `supabase/tests/team_accounts.sql` como proprietário das migrações. A transação finaliza com `rollback`. Ela cobre, entre outros casos, a troca de reserva de convite, a auditoria, a reativação de uma conta e um lote intermediário ausente.
 3. Na mesma base vazia, defina `PGDATABASE` com um nome iniciado por `eagle_test`, `PGPORT` com a porta local e `PGUSER` com o proprietário das migrações (padrão `postgres`). Execute `node supabase/tests/access-concurrency.mjs`. O script conecta a `127.0.0.1`, confirma dados temporários para duas conexões e remove os registros de teste ao terminar. Aguarda a comprovação do bloqueio com `pg_blocking_pids` antes de liberar cada transação. Cobre gravação do perfil, comando administrativo e revogação da sessão durante a espera pela conta de destino. Descarte a base após o teste.
 
 Os testes locais simulam os registros do Auth. A entrega dos e-mails e o processamento do link precisam ser verificados em homologação.
