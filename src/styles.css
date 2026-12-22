@@ -156,7 +156,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .dashboard-grid-empty { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
 .dashboard-grid-empty .add-apps { pointer-events: auto; }
 .grid-panel { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--row-line, #1f1f1f); border-radius: 2px; background: var(--surface-panel, #050505); overflow: hidden; }
-:root[data-theme='dark'] .grid-panel:is([data-kind='watchlist'], [data-kind='notes'], [data-kind='fundamentals']) { background: #000; }
+:root[data-theme='dark'] .grid-panel:is([data-kind='watchlist'], [data-kind='notes'], [data-kind='fundamentals'], [data-kind='strategies']) { background: #000; }
 .grid-panel[data-popup='floating'] { position: fixed; box-shadow: 0 6px 24px #000b; }
 .panel-popup-window > .grid-panel { height: var(--layout-height); }
 .panel-dock { display: grid; place-items: center; flex: none; width: 22px; height: 20px; padding: 0; border: 0; background: none; color: var(--muted); }
@@ -3549,10 +3549,11 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
    uma tabela de colunas largas não cabe ali. O editor abre no lugar da lista: uma
    janela por cima esconderia justamente o que se está editando. */
 .strategies-panel { display: flex; flex-direction: column; min-height: 0; overflow: auto; }
-.strategies-panel .market-tree-row { flex: none; }
+.strategies-panel .market-tree-row { flex: none; background: transparent; }
 .strategies-new { flex: none; margin-right: auto; width: auto; height: 15px; padding: 0 5px; font-size: 10px; letter-spacing: .04em; text-transform: uppercase; }
 .strategies-columns { background: transparent; color: var(--muted); font-size: 10px; letter-spacing: .04em; text-transform: uppercase; }
-.strategy-row[data-active], .strategy-row:hover { background: var(--stock-hover, #1b1b1b); }
+.strategy-row[data-active] > .strategies-row-name,
+.strategy-row:hover > .strategies-row-name { color: var(--gold); }
 /* O ⋯ da casa sai do fluxo fora do hover; aqui ele guarda o lugar, debaixo do +, senão
    os rótulos e os números ficariam em colunas diferentes. */
 @media (hover: hover) and (pointer: fine) {
@@ -3570,9 +3571,21 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 /* Cada número tem largura própria e não encolhe. Numa caixa estreita quem aperta é o
    nome, que se reconhece pelo começo; um valor cortado no fim não diz nada. */
 .strategy-cell { flex: none; overflow: hidden; text-align: right; font-variant-numeric: tabular-nums; }
-/* A largura de cada coluna vem do estado, em style, porque a pessoa arrasta a alça. */
-.strategy-column { position: relative; display: flex; align-items: center; justify-content: flex-end; }
-.strategy-column-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: grab; }
+/* A largura de cada coluna vem do estado, em style, porque a pessoa arrasta a alça.
+   Sem overflow escondido: a alça fica em cima da divisa, meio para fora da coluna. */
+/* Esticada na altura da linha: sem isto a alça tem a altura da palavra, uns treze
+   pixels, e pegar a divisa vira pontaria. */
+.strategy-column { position: relative; overflow: visible; align-self: stretch;
+  display: flex; align-items: center; justify-content: flex-end; }
+/* Dez pixels de alvo para um traço de dois: acertar uma borda de 6px com o mouse numa
+   linha de 15px de altura é sorte, e redimensionar não pode depender de sorte. */
+.strategy-column > .market-column-resize { z-index: 1; right: -5px; width: 10px; background: transparent; }
+.strategy-column > .market-column-resize::before { content: ''; position: absolute; top: 0; bottom: 0; left: 2px; width: 6px; }
+.strategy-column > .market-column-resize:is(:hover, :active, :focus-visible) { background: transparent; outline: none; }
+.strategy-column > .market-column-resize:is(:hover, :active, :focus-visible)::before { background: var(--gold); }
+/* Afastado da divisa para a barra amarela do hover não passar por cima da palavra.
+   Vale para todos os rótulos, então eles continuam alinhados entre si. */
+.strategy-column-label { padding-right: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: grab; }
 .strategy-column-label:active { cursor: grabbing; }
 .strategies-columns [data-watch-drop='before'] { box-shadow: inset 2px 0 var(--gold); }
 .strategies-columns [data-watch-drop='after'] { box-shadow: inset -2px 0 var(--gold); }

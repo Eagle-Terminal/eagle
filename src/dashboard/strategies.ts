@@ -37,7 +37,7 @@ export const STRATEGY_COLUMN_NAMES: Record<StrategyColumn, string> =
 export type StrategyColumnState = { id: StrategyColumn; width?: number };
 export const MIN_STRATEGY_COLUMN_WIDTH = 24;
 export const MAX_STRATEGY_COLUMN_WIDTH = 200;
-const COLUMN_WIDTH: Record<StrategyColumn, number> = { profit: 54, drawdown: 42, history: 26 };
+const COLUMN_WIDTH: Record<StrategyColumn, number> = { profit: 54, drawdown: 42, history: 32 };
 export const DEFAULT_STRATEGY_COLUMNS: readonly StrategyColumnState[] = STRATEGY_COLUMNS.map(id => ({ id }));
 
 export const strategyColumnWidth = (column: StrategyColumnState) =>
