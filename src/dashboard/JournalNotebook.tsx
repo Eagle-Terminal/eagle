@@ -16,6 +16,7 @@ import { JournalChart } from './JournalChart.tsx';
 import { SnapshotPicker } from './JournalSnapshot.tsx';
 import { FolderIcon, PinIcon } from './MarketFlags.tsx';
 import type { Thesis } from './theses.ts';
+import type { TeamProfile } from './teams.ts';
 import type { ThesisSource } from './NotebookTheses.tsx';
 import './journalNotebook.css';
 
@@ -35,8 +36,8 @@ function NotebookChart({ snapshot, remove }: { snapshot: NonNullable<NotebookEnt
   </div>;
 }
 
-export function JournalNotebookPanel({ notebook = emptyNotebook, apply, history, symbol, theses = [], author }: {
-  notebook?: JournalNotebook; apply: ApplyAction; history?: MarketHistory; symbol?: string; theses?: Thesis[]; author: string;
+export function JournalNotebookPanel({ notebook = emptyNotebook, apply, history, symbol, theses = [], author, account }: {
+  notebook?: JournalNotebook; apply: ApplyAction; history?: MarketHistory; symbol?: string; theses?: Thesis[]; author: string; account?: TeamProfile;
 }) {
   const [view, setView] = useState('all');
   const [selected, setSelected] = useState<string>();
@@ -124,7 +125,7 @@ export function JournalNotebookPanel({ notebook = emptyNotebook, apply, history,
       </div>
     </aside>
     {view === 'theses' ? <Suspense fallback={<p className="journal-empty" role="status">Loading reports…</p>}>
-      <NotebookTheses key={thesisSource?.id ?? 'library'} source={thesisSource} reports={theses} author={author} apply={apply} />
+      <NotebookTheses key={thesisSource?.id ?? 'library'} source={thesisSource} reports={theses} author={author} account={account} apply={apply} />
     </Suspense> : <>
     <section className="journal-notebook-list" aria-label="Notebook notes">
       {activeFolder && <div className="journal-library-heading"><strong>{activeFolder.name}</strong></div>}

@@ -6,8 +6,8 @@ import { NoteSpreadsheet } from './NoteSpreadsheet.tsx';
 import { watchLocalDate } from './marketData.ts';
 import { MAX_NOTE_HTML_LENGTH, NOTE_TOOL_GROUPS } from './marketNotes.ts';
 import type { MarketNote, NoteToolId } from './marketNotes.ts';
+import { imageSource, MAX_IMAGE_URL_LENGTH, preparePhoto } from './notePhoto.ts';
 
-const MAX_IMAGE_URL_LENGTH = 120_000;
 type NoteSide = 'left' | 'right';
 type EditorBody = { text: string; html?: string };
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -321,30 +321,8 @@ function AlignmentIcon({ start }: { start: number }) {
   return <svg viewBox="0 0 16 16" aria-hidden="true"><path d={`M2 4h12M${start} 8h8M2 12h12`} /></svg>;
 }
 
-async function preparePhoto(file: File) {
-  const bitmap = await createImageBitmap(file);
-  try {
-    const canvas = document.createElement('canvas');
-    const context = canvas.getContext('2d');
-    if (!context) throw new Error('Canvas unavailable');
-    let scale = Math.min(1, 1000 / Math.max(bitmap.width, bitmap.height));
-    for (let attempt = 0; attempt < 4; attempt++) {
-      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      const source = canvas.toDataURL('image/webp', .75);
-      if (source.length <= MAX_IMAGE_URL_LENGTH && imageSource.test(source)) return source;
-      scale *= .7;
-    }
-    throw new Error('Foto excede o limite');
-  } finally {
-    bitmap.close();
-  }
-}
-
 const noteTags = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'DIV', 'P', 'BR', 'FONT', 'SPAN', 'OL', 'UL', 'LI', 'IMG']);
 const colors = /^(#[\da-f]{3,8}|rgb\(\d{1,3},\s*\d{1,3},\s*\d{1,3}\))$/i;
-const imageSource = /^data:image\/(?:jpeg|png|webp);base64,[\da-z+/]+={0,2}$/i;
 
 function cleanNoteHtml(html: string) {
   const input = document.createElement('template');

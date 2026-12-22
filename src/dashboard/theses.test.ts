@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { thesisDocument } from './thesisDocument.ts';
-import { thesisSections, thesisTemplates, validThesis } from './theses.ts';
+import { parseSharedThesis, thesisSections, thesisTemplates, validThesis } from './theses.ts';
 import type { Thesis } from './theses.ts';
 
 const report: Thesis = {
@@ -26,6 +26,17 @@ test('exports escaped content and the recorded review', () => {
   assert.match(document, /Research &amp; observations/);
   assert.match(document, /<span>Approved<\/span>/);
   assert.match(document, /Personal review/);
+});
+
+test('a Team export treats only the server reviews as audit decisions', () => {
+  assert.deepEqual(parseSharedThesis(JSON.stringify(report)), report);
+  assert.equal(parseSharedThesis('{}'), undefined);
+  const pending = thesisDocument(report, []);
+  assert.match(pending, /<span>Pending review<\/span>/);
+  assert.doesNotMatch(pending, /Personal review/);
+  const reviewed = thesisDocument(report, [{ ...report.audit[0], actor: '@manager', action: 'Changes requested', comment: 'Needs evidence' }]);
+  assert.match(reviewed, /<span>Changes requested<\/span>/);
+  assert.match(reviewed, /Needs evidence/);
 });
 
 test('uses custom section headings in saved and exported reports while keeping template defaults', () => {

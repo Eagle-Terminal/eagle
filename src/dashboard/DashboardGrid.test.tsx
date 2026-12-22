@@ -874,6 +874,7 @@ describe('grade do dashboard no Eagle', () => {
     assert.doesNotMatch(grid.textContent!, /under construction|Simulated data|Demo data|Demo prices|Preview Demo|Tale of tape|\b(?:ORBX|NRTX)\b/i);
     assert.match(grid.textContent!, /No holdings|No open positions/);
     assert.match(grid.textContent!, /No NAAIM exposure reports available/);
+    assert.match(byLabel('Team', grid).textContent!, /Team collaboration is unavailable on this deployment/);
   });
 
   it('mantém a lateral, a lista e o ativo selecionado independentes em duas caixas de Watchlist', async () => {

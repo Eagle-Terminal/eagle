@@ -1,14 +1,14 @@
 import { latestThesisDecision, thesisSections, thesisTemplate } from './theses.ts';
-import type { Thesis } from './theses.ts';
+import type { Thesis, ThesisAudit } from './theses.ts';
 
 const entities: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const escape = (value: string) => value.replace(/[&<>"']/g, character => entities[character]);
 
-export function thesisDocument(report: Thesis) {
+export function thesisDocument(report: Thesis, audit: readonly ThesisAudit[] = report.audit) {
   const template = thesisTemplate(report.template);
   const sections = thesisSections(report).filter(section => section.text.trim()).map(({ title, text }) =>
     `<section><h2>${escape(title)}</h2><p>${escape(text)}</p></section>`).join('');
-  const events = report.audit.map(event => `<tr><td>${escape(event.at)}</td><td>${escape(event.actor)}</td><td>${escape(event.action)}</td><td>${escape(event.comment ?? '')}</td></tr>`).join('');
+  const events = audit.map(event => `<tr><td>${escape(event.at)}</td><td>${escape(event.actor)}</td><td>${escape(event.action)}</td><td>${escape(event.comment ?? '')}</td></tr>`).join('');
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escape(report.title)}</title><style>
@@ -20,13 +20,13 @@ footer{margin-top:24px;padding-top:12px;border-top:2px solid #aa6d1d}table{width
 @media(max-width:580px){.sections,.trade .sections,.investment .sections{display:block}.sections section{margin-bottom:12px}}@media print{body{margin:0;padding:0}header,h2{break-after:avoid}}
 </style></head>
 <body class="${template.id}"><header><small>EAGLE TERMINAL · ${escape(template.name)}</small><h1>${escape(report.title)}</h1>
-<p class="meta"><span>Version ${report.revision}</span><span>${latestThesisDecision(report.audit)}</span><span>Source: ${escape(report.source.title)}</span></p></header>
+<p class="meta"><span>Version ${report.revision}</span><span>${latestThesisDecision(audit)}</span><span>Source: ${escape(report.source.title)}</span></p></header>
 <main class="sections">${sections}</main>
 <footer><h2>Audit history</h2><table><thead><tr><th>Date (UTC)</th><th>Reviewer</th><th>Action</th><th>Comment</th></tr></thead><tbody>${events}</tbody></table></footer></body></html>`;
 }
 
-export function downloadThesis(report: Thesis) {
-  const url = URL.createObjectURL(new Blob([thesisDocument(report)], { type: 'text/html;charset=utf-8' }));
+export function downloadThesis(report: Thesis, audit?: readonly ThesisAudit[]) {
+  const url = URL.createObjectURL(new Blob([thesisDocument(report, audit)], { type: 'text/html;charset=utf-8' }));
   const link = document.createElement('a');
   link.href = url;
   link.download = (report.title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 100) || 'thesis') + '.html';

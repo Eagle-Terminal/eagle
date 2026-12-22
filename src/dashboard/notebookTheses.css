@@ -24,7 +24,7 @@
 .thesis-report[data-template='client'] .thesis-report-sections { grid-template-columns: 1fr; }
 .notebook-thesis-editor { display: grid; gap: 9px; padding: 9px; }
 .notebook-thesis-editor label { display: grid; gap: 4px; min-width: 0; }
-.notebook-thesis-editor :is(input,textarea,select) { box-sizing: border-box; width: 100%; min-width: 0; padding: 5px; border: 1px solid var(--control-line, #373737); background: var(--surface-raised, #111); color: var(--text); font: inherit; }
+.notebook-thesis-editor :is(input,textarea,select), .thesis-share select { box-sizing: border-box; width: 100%; min-width: 0; padding: 5px; border: 1px solid var(--control-line, #373737); background: var(--surface-raised, #111); color: var(--text); font: inherit; }
 .notebook-thesis-editor textarea { resize: vertical; }
 .notebook-thesis-editor.thesis-compose { display: block; padding: 0; }
 .thesis-compose > .section-heading { position: static; }
@@ -42,9 +42,10 @@
 .thesis-edit-report .thesis-report-sections textarea { display: block; margin-top: 4px; line-height: 1.45; }
 .thesis-edit-report .thesis-extra-field { margin-top: 8px; }
 .thesis-audit dl { margin: 6px 0; }
-.thesis-audit dl > div { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.thesis-audit dl > div, .thesis-share { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .thesis-audit dd { margin: 0; color: var(--gold); }
 .thesis-audit ol { list-style: none; margin: 0 0 8px; padding: 0; }
 .thesis-audit li { border-top: 1px solid var(--row-line, #242424); padding: 6px 0; overflow-wrap: anywhere; }
 .thesis-audit time { color: var(--muted); }
 .thesis-audit .notebook-thesis-editor { padding-inline: 0; }
+.thesis-share select { width: auto; max-width: 100%; }
