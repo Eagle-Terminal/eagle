@@ -104,6 +104,8 @@ test('uninvited user needs server acceptance followed by approval, with no ident
   const calls: string[] = [];
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     assert.equal(url, '/api/access');
+    assert.equal(init.mode, 'same-origin');
+    assert.equal(init.credentials, 'same-origin');
     assert.equal(init.redirect, 'error');
     assert.equal(init.cache, 'no-store');
     assert.equal(new Headers(init.headers).get('authorization'), 'Bearer alice-token');
@@ -253,6 +255,7 @@ test('Team requests require an active session and discard responses after a sess
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     if (url === '/api/access') return response('active');
     assert.equal(url, project + '/rest/v1/rpc/eagle_team_profile');
+    assert.equal(init.mode, 'cors');
     assert.equal(init.redirect, 'error');
     assert.equal(init.credentials, 'omit');
     assert.equal(init.cache, 'no-store');

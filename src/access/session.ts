@@ -12,7 +12,8 @@ type Auth = Pick<SupabaseClient['auth'], 'getSession' | 'onAuthStateChange' | 's
 export async function checkAccess(session: Session, signal: AbortSignal, confirmInvite?: () => Promise<boolean>): Promise<Account> {
   const options = {
     headers: { Authorization: 'Bearer ' + session.access_token },
-    signal, mode: 'same-origin', redirect: 'error', cache: 'no-store', credentials: 'omit',
+    // The protected Preview also needs its Vercel cookie to reach the API.
+    signal, mode: 'same-origin', redirect: 'error', cache: 'no-store', credentials: 'same-origin',
   } as const;
   const read = async (): Promise<Account> => {
     const response = await fetch('/api/access', options);

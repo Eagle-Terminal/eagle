@@ -16,11 +16,14 @@ test('API client sends the session only to local Eagle routes and fails closed o
     for (const path of ['https://outside.invalid/api/news', '//outside.invalid', '/api/../external', '/api/other/nested', '/api/%2f']) {
       await assert.rejects(eagleFetch(path), /Invalid Eagle/);
     }
-    await eagleFetch('/api/metric-inputs?universe=1', { headers: { Accept: 'application/json' } });
+    await eagleFetch('/api/metric-inputs?universe=1', {
+      headers: { Accept: 'application/json' }, credentials: 'include', mode: 'cors',
+    });
     assert.equal(calls.length, 2);
     const options = calls[1].options!;
     assert.equal(options.redirect, 'error');
-    assert.equal(options.credentials, 'omit');
+    assert.equal(options.mode, 'same-origin');
+    assert.equal(options.credentials, 'same-origin');
     assert.equal(options.cache, 'no-store');
     assert.equal(new Headers(options.headers).get('authorization'), 'Bearer current');
     assert.equal(new Headers(options.headers).get('accept'), 'application/json');

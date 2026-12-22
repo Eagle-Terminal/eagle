@@ -48,7 +48,12 @@ function authorizedFetch(session: TokenProvider, path: string, init?: RequestIni
     init?.signal?.throwIfAborted();
     const headers = new Headers(init?.headers);
     headers.set('Authorization', 'Bearer ' + token);
-    const response = await fetch(path, { ...init, headers, redirect: 'error', cache: 'no-store', credentials: 'omit' });
+    const internal = path.startsWith('/api/');
+    const response = await fetch(path, {
+      ...init, headers, redirect: 'error', cache: 'no-store',
+      mode: internal ? 'same-origin' : 'cors',
+      credentials: internal ? 'same-origin' : 'omit',
+    });
     if (session !== provider) throw new Error('Eagle session changed');
     return response;
   });
