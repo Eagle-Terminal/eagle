@@ -1,7 +1,7 @@
 import { dailyRevision, observeDailyRevision, onDailyRevision, resetDailyRevisions } from './dailyRevision.ts';
 import { panelRequest } from './panelRequests.ts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { groupDailyBars, exchangeChartTime, nextTimeframeStart } from './barAggregation.ts';
+import { groupDailyBars, exchangeChartTime, nextTimeframeStart, sameBar } from './barAggregation.ts';
 import type { Bar } from './barAggregation.ts';
 import type { HistoryNeed } from './chartView.ts';
 import { HISTORY_INITIAL_BARS, HISTORY_SEARCH, historyIntervalOf, historyIntervalsFor, historySymbolFor,
@@ -709,13 +709,18 @@ export function timeframeBars(stored: readonly Bar[], timeframe: HistoryTimefram
   return { bars: groupDaily(daily, timeframe, from, to, mode), daily };
 }
 
-// Bars of a cached stretch in a timeframe, by the stretch's bar array: recomputed only when the stretch, the mode or
-// the session in progress changes.
+// Reuse the plotted data when a live reply only advances the clock or repeats the same bars.
 const groupedStretches = new WeakMap<readonly Bar[], { id: string; live?: LiveSession; result: ReturnType<typeof timeframeBars> }>();
 function groupedStretch(segment: Segment, timeframe: HistoryTimeframe, mode: SessionMode, live?: LiveSession) {
   const id = `${timeframe}|${mode}|${segment.from}|${segment.to}`;
   const cached = groupedStretches.get(segment.bars);
-  if (cached?.id === id && cached.live === live) return cached.result;
+  if (cached?.id === id) {
+    const previous = cached.live;
+    const unchanged = isIntradayTimeframe(timeframe)
+      ? previous?.bars === live?.bars || !previous?.bars.length && !live?.bars.length
+      : sameBar(previous?.previous, live?.previous) && sameBar(previous?.provisional, live?.provisional);
+    if (unchanged) return cached.result;
+  }
   const result = timeframeBars(segment.bars, timeframe, mode, segment.from, segment.to, live);
   groupedStretches.set(segment.bars, { id, live, result });
   return result;

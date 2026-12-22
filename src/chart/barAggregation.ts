@@ -3,6 +3,11 @@ import type { Timeframe } from './timeframes.ts';
 
 export type Bar = { time: number; open: number; high: number; low: number; close: number; volume: number };
 
+export function sameBar(a: Bar | undefined, b: Bar | undefined): boolean {
+  return a === b || !!a && !!b && a.time === b.time && a.open === b.open && a.high === b.high &&
+    a.low === b.low && a.close === b.close && a.volume === b.volume;
+}
+
 const ONE_DAY = 86400;
 const MARKET_OPEN = 9.5 * 3600;
 const MARKET_CLOSE = 16 * 3600;

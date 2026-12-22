@@ -4,6 +4,7 @@
 // instants written as UTC seconds, so a bar's date and minute of the day come straight from its time. Crypto pairs use
 // the 'continuous' mode instead: UTC instants, and every day is one session from midnight to midnight.
 import { usRegularClose } from '../dashboard/marketSessions.ts';
+import { sameBar } from './barAggregation.ts';
 import type { Bar } from './barAggregation.ts';
 import type { HistoryNeed } from './chartView.ts';
 
@@ -170,6 +171,11 @@ export function provisionalDaily(minutes: readonly Bar[], day: number, mode: 're
 export function upsertBars(held: readonly Bar[], received: readonly Bar[]): Bar[] {
   if (!received.length) return held as Bar[];
   const byTime = new Map(held.map(bar => [bar.time, bar]));
-  for (const bar of received) byTime.set(bar.time, bar);
-  return [...byTime.values()].sort((a, b) => a.time - b.time);
+  let changed = false;
+  for (const bar of received) {
+    if (sameBar(byTime.get(bar.time), bar)) continue;
+    byTime.set(bar.time, bar);
+    changed = true;
+  }
+  return changed ? [...byTime.values()].sort((a, b) => a.time - b.time) : held as Bar[];
 }

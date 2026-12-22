@@ -37,7 +37,7 @@ import type { ChartSearchSymbol } from './ChartSymbolSearch.tsx';
 import { LIGHT_THEME_COLORS, toolDefaults, type Chart, type Badge, type ChartColors, type CrosshairStyle, type Drawing, type DrawingStyle, type GridMode, type IndicatorLabelMode, type LineStyle, type Pane, type PriceLine, type Series, type ToolId } from './engine/index.ts';
 import { ChartView } from './engine/react/ChartView.tsx';
 import { navigateTime } from './engine/interaction.ts';
-import { displayChartTime, extendedSessionBands } from './barAggregation.ts';
+import { displayChartTime, extendedSessionBands, sameBar } from './barAggregation.ts';
 import type { Bar } from './barAggregation.ts';
 import { HISTORY_RECENT_BARS, benchmarkNeed, coversStudyWindow, coversUtcWindow, emptyBars, historyIntervalOf, historyPilot, historySymbolFor, historyTimeframesFor,
   isHistorySeries, isHistorySymbol, pineLiveDaily, useBenchmarkRanges, useChartHistory, useTimeframeRange, utcBenchmarkNeed, weekdaysPerBar } from './historyPilot.ts';
@@ -146,10 +146,6 @@ type ChartSeries = {
   relativeStrength: Map<string, RsSeries>;
   technical: Map<string, { pane: Pane; lines: Map<string, Series>; readout?: StudyReadout }>;
 };
-
-/** The same bar with the same prices and volume: an arrival that leaves the newest bar as it was. */
-const sameBar = (a: Bar, b: Bar) =>
-  a.time === b.time && a.open === b.open && a.high === b.high && a.low === b.low && a.close === b.close && a.volume === b.volume;
 
 function priceWindow(bars: Bar[], chart: Chart) {
   const { from, to } = chart.timeScale.visibleDataRange();
@@ -390,7 +386,8 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
     chart.setTimeLanguage({ displayTime, clock24: chartClock24(advanced?.hourFormat) });
   }, [chart, advanced?.timezone, advanced?.hourFormat, cryptoPair]);
 
-  useEffect(() => {
+  // The timeline and its series need to reach the canvas together on a history update.
+  useLayoutEffect(() => {
     const current = view.current;
     if (!chart || !current) return;
     const priceOptions = { upColor, downColor, color: String(advanced?.priceStrokeColor ?? appearance.up),
@@ -448,7 +445,9 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
     current.pane.setPriceLines(lines);
   }, [chart, bars, type, timeframe, symbol, extended, appearance.up, advanced, prices, barType, upColor, downColor, countdown]);
 
-  useEffect(() => {
+  const rsMinutes = cryptoPair && isIntraday(timeframe) ? intradayMinutes(timeframe as IntradayTimeframe) : 0;
+  const rsThrough = rsMinutes ? liveThrough : undefined;
+  useLayoutEffect(() => {
     const current = view.current;
     if (!chart || !current) return;
       const averages = indicators.flatMap(indicator => {
@@ -501,9 +500,8 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
       }
       const benchmark = isHistorySymbol(rs.benchmark) ? benchmarks?.[rs.benchmark] ?? emptyBars : emptyBars;
       // A crypto pair on an intraday timeframe is compared by instant with the benchmark's Regular base bars.
-      const minutes = cryptoPair && isIntraday(timeframe) ? intradayMinutes(timeframe as IntradayTimeframe) : 0;
       updateRsSeries(study, rs, bars, benchmark, color, width,
-        minutes ? { step: minutes * 60, benchStep: intradayMinutes(intradayBase(timeframe as IntradayTimeframe)) * 60, through: liveThrough } : undefined);
+        rsMinutes ? { step: rsMinutes * 60, benchStep: intradayMinutes(intradayBase(timeframe as IntradayTimeframe)) * 60, through: rsThrough } : undefined);
       const offset = Math.min(0.35, (rs.offset ?? 30) / Math.max(100, chart.el.clientHeight * 0.2));
       study.pane.setMargins(offset, offset);
       for (const series of [study.line, study.first, study.second]) series.applyOptions(studyLineOptions(indicator));
@@ -532,8 +530,8 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
       average.applyOptions({ color, lineWidth: volume.width, ...studyLineOptions(volume) });
       average.setData(sma(values, Number(inputs?.average ?? 20)).map(value => ({ value })));
     } else if (existing) current.volumePane.removeSeries(existing);
-  }, [chart, bars, daily, timeframe, extended, indicators, appearance.up, appearance.down, benchmarks, liveThrough]);
-  useEffect(() => {
+  }, [chart, bars, daily, timeframe, extended, indicators, appearance.up, appearance.down, benchmarks, rsMinutes, rsThrough]);
+  useLayoutEffect(() => {
     const current = view.current;
     if (!chart || !current) return;
     const active = new Map<string, boolean>();
