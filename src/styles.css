@@ -3550,7 +3550,13 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
    janela por cima esconderia justamente o que se está editando. */
 /* Três faixas lado a lado, como na watchlist: as pastas, a divisória que as abre e
    fecha, e a lista. Só a lista rola; a barra das pastas rola sozinha. */
-.strategies-panel { display: grid; grid-template-columns: minmax(0, 132px) 9px minmax(0, 1fr); min-height: 0; }
+/* A caixa inteira, como a watchlist: altura cheia e uma linha só que ocupa tudo. Sem
+   isso a grade parava na altura do conteúdo e a divisória morria no meio da caixa.
+   A barra das pastas nunca passa de 56px antes do fim: numa caixa estreita a lista
+   ainda tem onde aparecer. */
+.strategies-panel { display: grid; height: 100%; min-height: 0;
+  grid-template-columns: min(132px, max(0px, calc(100% - 56px))) 9px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr); }
 .strategies-panel[data-tree-collapsed] { grid-template-columns: 0 9px minmax(0, 1fr); }
 .strategies-tree { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; min-width: 0;
   overflow: hidden auto; scrollbar-width: thin; border-right: 0; }
