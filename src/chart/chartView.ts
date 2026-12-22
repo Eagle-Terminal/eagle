@@ -59,7 +59,7 @@ const round = (value: number) => Math.round(value * 100) / 100;
 
 /** The mode of the chart's price scale, with the prices at the bottom and top of a manual one. */
 function priceScaleOf(chart: Chart): Pick<SavedChartView, 'scale' | 'priceLow' | 'priceHigh'> {
-  const scale = chart.panes?.[0]?.scale;
+  const scale = (chart.drawings?.pane ?? chart.panes?.[0])?.scale;
   if (!scale) return {};
   if (scale.autoScale || !scale.ready) return { scale: 'auto' };
   const { low, high } = scale.priceRange();

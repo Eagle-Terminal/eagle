@@ -47,8 +47,8 @@ import { panelFields, panelFieldValue } from '../metrics/metricSections.ts';
 import type { MetricValues } from '../metrics/inputs.ts';
 import { compileScanRule, scanValues, validScanRule } from './watchScreenRules.ts';
 import type { ScanRule } from './watchScreenRules.ts';
-import { validWatchColorRules } from './watchColumnColors.ts';
-import type { WatchColorRule } from './watchColumnColors.ts';
+import { validWatchColorRules, validWatchComparison } from './watchColumnColors.ts';
+import type { WatchColorRule, WatchComparison } from './watchColumnColors.ts';
 
 export const WATCH_COLUMNS = { Ticker: 66, Formula: 96, Theme: 126, Sector: 150, Industry: 160, 'Sub-Industry': 180 } as const;
 
@@ -63,7 +63,7 @@ function validWatchColumnId(id: WatchColumnId) {
   return typeof id === 'string' && Object.hasOwn(WATCH_COLUMNS, watchColumnField(id)) &&
     (id.startsWith('custom:') ? /^custom:[^:]+:[0-9a-f-]{36}$/.test(id) : id !== 'Formula');
 }
-export type WatchColumn = { id: WatchColumnId; metricKey?: string; width?: number; label?: string; coloredText?: boolean; coloredBackground?: boolean; textRules?: WatchColorRule[]; backgroundRules?: WatchColorRule[]; showBoolean?: boolean; booleanValues?: Record<string, boolean>; formula?: string; booleanFormula?: string; formulaMode?: 'calculation' | 'code'; divider?: 'left' | 'right' };
+export type WatchColumn = { id: WatchColumnId; metricKey?: string; width?: number; label?: string; coloredText?: boolean; coloredBackground?: boolean; textRules?: WatchColorRule[]; backgroundRules?: WatchColorRule[]; showBoolean?: boolean; booleanValues?: Record<string, boolean>; formula?: string; booleanFormula?: string; booleanComparison?: WatchComparison; formulaMode?: 'calculation' | 'code'; divider?: 'left' | 'right' };
 type WatchSortOrder = { id: WatchColumnId; direction: 'ascending' | 'descending' | 'alphabetical' };
 export type WatchSort = WatchSortOrder & { previous?: WatchSortOrder };
 export const COMPANY_COLUMNS = { Theme: 'theme', Sector: 'sector', Industry: 'industry', 'Sub-Industry': 'subIndustry' } as const;
@@ -312,6 +312,7 @@ function validColumns(columns: WatchColumn[]) {
     (column.formulaMode === undefined || column.formulaMode === 'calculation' || column.formulaMode === 'code') &&
     (column.formula === undefined || validFormula(column.formula)) &&
     (column.booleanFormula === undefined || validFormula(column.booleanFormula)) &&
+    (column.booleanComparison === undefined || validWatchComparison(column.booleanComparison)) &&
     (column.textRules === undefined || validWatchColorRules(column.textRules)) &&
     (column.backgroundRules === undefined || validWatchColorRules(column.backgroundRules)) &&
     (column.coloredText === undefined || typeof column.coloredText === 'boolean') &&

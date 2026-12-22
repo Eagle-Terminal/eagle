@@ -7,9 +7,10 @@ import { afterEach, describe, it, mock } from 'node:test';
 import { act, useState } from 'react';
 import ChartPanel from './ChartPanel.tsx';
 import { Chart } from './engine/chart.ts';
-import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, TIMEFRAMES, availableIndicator, indicatorVisible, newIndicator } from './chartSettings.ts';
+import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, TIMEFRAMES, availableIndicator, indicatorLabel, indicatorVisible, newIndicator } from './chartSettings.ts';
 import type { ChartSettings, Timeframe } from './chartSettings.ts';
 import { ChartSyncGroup } from './chartSync.ts';
+import { drawSeries } from './engine/render/seriesRender.ts';
 import { indicatorWarmup } from './chartView.ts';
 import type { ChartViews, SavedChartView } from './chartView.ts';
 import { timeframeStart } from './barAggregation.ts';
@@ -212,6 +213,76 @@ it('renders data bar rules and legend values from loaded chart history', async (
     assert.equal(bar.querySelector('span')?.style.color, 'rgb(255, 0, 0)');
     assert.ok(control.chart!.times.length >= 32);
     assert.match(byLabel('SMA 32', chart).textContent!, /SMA 32 [0-9]/);
+  } finally { service.close(); }
+});
+
+it('reorders indicator panes across price and starts a ruler with a double click', async () => {
+  const service = chartService();
+  try {
+    const indicator = newIndicator('rsi', 'rsi');
+    const { control } = await open(service, 'AAPL', '1D', {
+      indicators: [newIndicator('volume', 'volume'), indicator],
+    });
+    const chart = control.chart!;
+    const price = chart.drawings.pane!;
+    const volume = chart.panes.find(pane => pane.series.some(series => series.type === 'columns'))!;
+    const rsi = chart.panes.find(pane => pane !== price && pane !== volume)!;
+    assert.ok(rsi);
+    assert.equal((volume.series[0].data.at(-1) as { color: string }).color, '#858585');
+    const controls = byLabel(`${indicatorLabel(indicator)} position`, chart.el) as HTMLElement;
+    const moveUp = byLabel(`Move ${indicatorLabel(indicator)} up`, controls) as HTMLButtonElement;
+    const moveDown = byLabel(`Move ${indicatorLabel(indicator)} down`, controls) as HTMLButtonElement;
+    assert.equal(controls.style.top, `${100 * rsi.top / chart.height}%`);
+    assert.equal(byLabel('Indicators').contains(controls), false);
+    assert.equal(moveDown.disabled, true);
+    assert.equal(controls.hasAttribute('data-hovered'), false);
+    await dispatch(chart.el, new MouseEvent('pointermove', { bubbles: true,
+      clientX: chart.plotLeft + 100, clientY: rsi.top + rsi.height / 2 }));
+    assert.equal(controls.hasAttribute('data-hovered'), true);
+    await dispatch(chart.el, new MouseEvent('pointerout', { bubbles: true }));
+    assert.equal(controls.hasAttribute('data-hovered'), false);
+    await click(moveUp);
+    assert.deepEqual(chart.panes, [price, rsi, volume]);
+    await click(moveUp);
+    assert.deepEqual(chart.panes, [rsi, price, volume]);
+    assert.equal(chart.drawings.pane, price);
+    await settle(service);
+    assert.equal(controls.style.top, '0%');
+    assert.equal(moveUp.disabled, true);
+    assert.equal(moveDown.disabled, false);
+    const priceOverlay = document.querySelector<HTMLElement>('.chart-price-overlay')!;
+    const navigation = byLabel('Chart navigation', chart.el) as HTMLElement;
+    assert.equal(priceOverlay.style.top, `${100 * price.top / chart.height}%`);
+    assert.equal(navigation.style.top, `${100 * (price.top + price.height) / chart.height}%`);
+    const event = mock.fn();
+    const off = chart.drawings.on(event);
+    await dispatch(chart.el, new MouseEvent('dblclick', { bubbles: true, button: 0,
+      clientX: chart.plotLeft + 100, clientY: price.top + price.height / 2 }));
+    assert.ok(event.mock.calls.some(call => call.arguments[0]?.type === 'ruler' && call.arguments[0]?.active === true));
+    off();
+    await click(moveDown);
+    assert.deepEqual(chart.panes, [price, rsi, volume]);
+  } finally { service.close(); }
+});
+
+it('draws different OHLC stroke widths for the three thickness settings', async () => {
+  const service = chartService();
+  try {
+    const { control } = await open(service, 'AAPL', '1D', { indicators: [] });
+    const pane = control.chart!.drawings.pane!;
+    const series = pane.addSeries('ohlc');
+    series.setData([{ open: 10, high: 12, low: 8, close: 11 }]);
+    const rect = mock.fn();
+    const ctx = { beginPath() {}, fill() {}, rect } as unknown as CanvasRenderingContext2D;
+    const frame = { ctx, dpr: 1, from: 0, to: 0, spacing: 16, x: () => 20, y: (value: number) => 20 - value, top: 0, bottom: 30 };
+    const widths = (['regular', 'thin', 'ultraThin'] as const).map(barThickness => {
+      rect.mock.resetCalls();
+      series.applyOptions({ barThickness });
+      drawSeries(frame, series);
+      return rect.mock.calls[0]?.arguments[2];
+    });
+    assert.deepEqual(widths, [6, 3, 2]);
+    pane.removeSeries(series);
   } finally { service.close(); }
 });
 

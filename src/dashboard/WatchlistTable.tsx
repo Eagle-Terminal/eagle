@@ -20,10 +20,10 @@ import { compileWatchFormula } from './watchFormula.ts';
 import { WatchlistScrollbar } from './WatchlistScrollbar.tsx';
 import { WatchlistColumnTemplates } from './WatchlistColumnTemplates.tsx';
 import { WatchActionIcon } from './WatchActionIcon.tsx';
-import { validWatchColorRules, WATCH_COLOR_CONDITIONS, WATCH_COLOR_RULE_LIMIT, watchRuleColor } from './watchColumnColors.ts';
-import type { WatchColorRule } from './watchColumnColors.ts';
+import { validWatchColorRules, WATCH_COLOR_CONDITIONS, WATCH_COLOR_RULE_LIMIT, watchComparisonMatches, watchRuleColor } from './watchColumnColors.ts';
+import type { WatchColorRule, WatchComparison } from './watchColumnColors.ts';
 
-type ColumnAppearance = Pick<WatchColumn, 'label' | 'coloredText' | 'coloredBackground' | 'textRules' | 'backgroundRules' | 'showBoolean' | 'formula' | 'booleanFormula' | 'formulaMode'>;
+type ColumnAppearance = Pick<WatchColumn, 'label' | 'coloredText' | 'coloredBackground' | 'textRules' | 'backgroundRules' | 'showBoolean' | 'formula' | 'booleanFormula' | 'booleanComparison' | 'formulaMode'>;
 type ColumnMenu = { mode: 'sort' | 'edit'; id: WatchColumnId; anchor: HTMLButtonElement; point?: { x: number; y: number } };
 const columnGroups = [{ name: 'Asset', fields: WATCH_COLUMN_IDS }];
 const defaultColumnLabel = watchColumnField;
@@ -357,8 +357,10 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
               onClick={event => { event.stopPropagation(); setFlagMenu(flagMenu?.symbol === symbol ? null : { symbol, anchor: event.currentTarget }); }}>
               <FlagIcon />
             </button></div>}</td>;
-            const rule = !historical && column.showBoolean && column.booleanFormula;
-            const outcome = rule ? watchFormulaValue(data, symbol, rule) : undefined;
+            const value = historical && isNumericWatchColumn(id) ? undefined : watchColumnValue(data, column, symbol);
+            const rule = !historical && column.showBoolean && (column.booleanComparison ?? column.booleanFormula);
+            const outcome = typeof rule === 'string' ? watchFormulaValue(data, symbol, rule) :
+              rule && typeof value === 'number' && Number.isFinite(value) ? watchComparisonMatches(rule, value) : undefined;
             const booleanField = rule ? <strong className="market-boolean-mark" data-pass={typeof outcome === 'boolean' ? outcome : undefined}
               aria-label={outcome === true ? 'Passed' : outcome === false ? 'Failed' : 'No data'}>{outcome === true ? '✓' : outcome === false ? '✕' : '—'}</strong>
               : !historical && rowDragEnabled && column.showBoolean && <select className="market-column-boolean" draggable={false}
@@ -375,15 +377,16 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
               }}>
               <option value="">—</option><option value="true">true</option><option value="false">false</option>
             </select>;
-            const value = historical && isNumericWatchColumn(id) ? undefined : watchColumnValue(data, column, symbol);
             const tone = typeof value === 'number' ? value < 0 ? 'negative' : value > 0 ? 'positive' : 'neutral' : undefined;
             const textColor = typeof value === 'number' && coloredText(column) ? cellColor(column.textRules, value) : undefined;
-            const background = typeof value === 'number' && coloredBackground(column) ? cellColor(column.backgroundRules, value, true) : undefined;
+            const colorBackground = typeof value === 'number' && coloredBackground(column);
+            const background = colorBackground && column.backgroundRules?.length ? watchRuleColor(column.backgroundRules, value) : undefined;
+            const fill = colorBackground && (Boolean(background) || !column.backgroundRules?.length && value !== 0);
             return id === 'Ticker' ? <th key={id} scope="row" data-column={id} data-divider={column.divider}>
               <button type="button" aria-pressed={selected === symbol} onClick={event => { event.stopPropagation(); if (assets.active) assets.toggle(symbol); else selectSymbol(symbol); }}>{symbol}</button>
               {booleanField}
             </th> : <td key={id} data-column={id} data-divider={column.divider} data-tone={tone}
-              data-colored-background={background ? true : undefined}
+              data-colored-background={fill || undefined}
               style={background ? { '--background-rule-color': background } as CSSProperties : undefined}>
               {openGroup && (id === 'Sector' || id === 'Theme') && typeof value === 'string' && value.trim()
                 ? <button className="market-group-link" type="button" onClick={event => { event.stopPropagation(); openGroup(id, value); }}>{value}</button>
@@ -521,22 +524,32 @@ function ColumnEditor({ column, onSave, onClose }: { column: WatchColumn; onSave
   const [background, setBackground] = useState(coloredBackground(column));
   const [textRules, setTextRules] = useState(column.textRules ?? []);
   const [backgroundRules, setBackgroundRules] = useState(column.backgroundRules ?? []);
-  const numeric = isNumericWatchColumn(column.id);
-  const [showBoolean, setShowBoolean] = useState(column.showBoolean ?? false);
   const [formula, setFormula] = useState(column.formula ?? '');
+  const numeric = isNumericWatchColumn(column.id) || Boolean(formula.trim());
+  const [showBoolean, setShowBoolean] = useState(column.showBoolean ?? false);
   const [formulaMode, setFormulaMode] = useState(column.formulaMode ?? 'calculation');
   const [booleanFormula, setBooleanFormula] = useState(column.booleanFormula ?? '');
-  const invalid = [formula, showBoolean ? booleanFormula : ''].some(value => value.trim() && !compileWatchFormula(value));
+  const [booleanMode, setBooleanMode] = useState(!column.showBoolean && numeric || column.booleanComparison ? 'comparison' :
+    column.booleanFormula ? 'formula' : 'manual');
+  const [condition, setCondition] = useState<WatchComparison['condition']>(column.booleanComparison?.condition ?? 'gt');
+  const [threshold, setThreshold] = useState(String(column.booleanComparison?.threshold ?? 0));
+  const ruleMode = booleanMode === 'comparison' && !numeric ? 'manual' : booleanMode;
+  const comparing = showBoolean && ruleMode === 'comparison';
+  const formulaCheck = showBoolean && ruleMode === 'formula';
+  const invalid = (Boolean(formula.trim()) && !compileWatchFormula(formula)) ||
+    (formulaCheck && !compileWatchFormula(booleanFormula)) || (comparing && (!threshold.trim() || !Number.isFinite(Number(threshold))));
   const invalidRules = numeric && (text && !validWatchColorRules(textRules) || background && !validWatchColorRules(backgroundRules));
   return <form className="market-popup-editor market-column-editor" aria-label="Edit column" onSubmit={event => {
     event.preventDefault();
     const label = name.trim() === defaultName ? undefined : name.trim() || undefined;
     if (invalid || invalidRules) return;
     const appearance = { label, showBoolean, formula: formula.trim() || undefined, formulaMode,
-      booleanFormula: showBoolean ? booleanFormula.trim() || undefined : column.booleanFormula };
+      booleanFormula: showBoolean ? formulaCheck ? booleanFormula.trim() : undefined : column.booleanFormula,
+      booleanComparison: showBoolean ? comparing ? { condition, threshold: Number(threshold) } : undefined : column.booleanComparison };
     const previous = { label: column.label, showBoolean: column.showBoolean ?? false, formula: column.formula?.trim() || undefined,
-      formulaMode: column.formulaMode ?? 'calculation', booleanFormula: column.booleanFormula?.trim() || undefined };
-    const changed = Object.entries(appearance).some(([field, value]) => value !== previous[field as keyof typeof previous]);
+      formulaMode: column.formulaMode ?? 'calculation', booleanFormula: column.booleanFormula?.trim() || undefined,
+      booleanComparison: column.booleanComparison };
+    const changed = JSON.stringify(appearance) !== JSON.stringify(previous);
     const nextTextRules = validWatchColorRules(textRules) ? textRules : column.textRules ?? [];
     const nextBackgroundRules = validWatchColorRules(backgroundRules) ? backgroundRules : column.backgroundRules ?? [];
     const colorsChanged = numeric && (text !== coloredText(column) || background !== coloredBackground(column) ||
@@ -550,22 +563,37 @@ function ColumnEditor({ column, onSave, onClose }: { column: WatchColumn; onSave
     <input aria-label="Column name" value={name} maxLength={80} onChange={event => setName(event.target.value)} />
     {numeric && <>
       <label className="market-column-option"><input type="checkbox" checked={text} onChange={event => setText(event.target.checked)} />Colored number</label>
-      {text && <ColorRules label="Number" rules={textRules} change={setTextRules} />}
       <label className="market-column-option"><input type="checkbox" checked={background} onChange={event => setBackground(event.target.checked)} />Colored background</label>
-      {background && <ColorRules label="Background" rules={backgroundRules} change={setBackgroundRules} />}
+      {(text || background) && <details>
+        <summary>Custom color rules</summary>
+        {text && <ColorRules label="Number" rules={textRules} change={setTextRules} />}
+        {background && <ColorRules label="Background" rules={backgroundRules} change={setBackgroundRules} />}
+      </details>}
     </>}
     <label>Edit with <select aria-label="Formula method" value={formulaMode}
         onChange={event => setFormulaMode(event.target.value === 'code' ? 'code' : 'calculation')}>
         <option value="calculation">Calculation</option><option value="code">Code</option>
       </select></label>
       {formulaMode === 'code' ? <textarea aria-label="Column formula" rows={2} value={formula} maxLength={240}
-        placeholder="return PRICE / MA200;" onChange={event => setFormula(event.target.value)} />
-        : <input aria-label="Column formula" value={formula} maxLength={240} placeholder="PRICE / MA200"
+        onChange={event => setFormula(event.target.value)} />
+        : <input aria-label="Column formula" value={formula} maxLength={240}
           onChange={event => setFormula(event.target.value)} />}
     <label className="market-column-option"><input type="checkbox" checked={showBoolean} onChange={event => setShowBoolean(event.target.checked)} />Add true/false</label>
-    {showBoolean && <label>True/false condition<input aria-label="True/false condition" value={booleanFormula} maxLength={240} placeholder="ADR > 5"
-      onChange={event => setBooleanFormula(event.target.value)} /></label>}
-    {invalid && <small role="alert">Invalid formula.</small>}
+    {showBoolean && <>
+      <label>Rule<select aria-label="True/false rule" value={ruleMode} onChange={event => setBooleanMode(event.target.value)}>
+        {numeric && <option value="comparison">Compare column value</option>}
+        <option value="formula">Formula</option><option value="manual">Manual</option>
+      </select></label>
+      {comparing && <div className="market-column-comparison">
+        <select aria-label="Comparison" value={condition} onChange={event => setCondition(event.target.value as WatchComparison['condition'])}>
+          {Object.entries(WATCH_COLOR_CONDITIONS).map(([key, title]) => <option key={key} value={key}>{title}</option>)}
+        </select>
+        <input type="number" step="any" aria-label="Comparison value" value={threshold} onChange={event => setThreshold(event.target.value)} />
+      </div>}
+      {formulaCheck && <label>True/false condition<input aria-label="True/false condition" value={booleanFormula} maxLength={240}
+        onChange={event => setBooleanFormula(event.target.value)} /></label>}
+    </>}
+    {invalid && <small role="alert">Enter a valid {comparing ? 'value' : 'formula'}.</small>}
     <div className="market-popup-editor-actions"><button type="submit" disabled={invalid || invalidRules}>Save</button><button type="button" onClick={onClose}>Cancel</button></div>
   </form>;
 }
@@ -597,8 +625,8 @@ function ColorRules({ label, rules, change }: {
   </div>;
 }
 
-function cellColor(rules: WatchColorRule[] | undefined, value: number, background = false) {
-  return rules?.length ? watchRuleColor(rules, value) : background ? 'var(--value-background)' : 'var(--value-color)';
+function cellColor(rules: WatchColorRule[] | undefined, value: number) {
+  return rules?.length ? watchRuleColor(rules, value) : 'var(--value-color)';
 }
 
 const coloredText = (column: WatchColumn) => column.coloredText ?? false;
