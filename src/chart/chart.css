@@ -60,7 +60,8 @@
 .chart-panel-legend[data-layout='stacked'] { flex-direction: column; flex-wrap: nowrap; align-items: flex-start; }
 .chart-panel-legend button { pointer-events: auto; padding: 1px 3px; border: 1px solid transparent; background: transparent; font-size: inherit; }
 .chart-panel-legend button:is(:hover, :focus-visible) { border-color: var(--gold); }
-.chart-indicator-move { position: absolute; z-index: 2; display: flex; gap: 2px; margin: 2px 0 0 -4px; transform: translateX(-100%); color: var(--gold); }
+.chart-indicator-move { position: absolute; z-index: 2; display: flex; gap: 2px; margin: 2px 0 0 -4px; transform: translateX(-100%); color: var(--gold); opacity: 0; pointer-events: none; }
+.chart-indicator-move:is([data-hovered], :has(:focus-visible)) { opacity: 1; pointer-events: auto; }
 .chart-indicator-move button { display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 1px solid transparent; background: var(--surface-panel); color: inherit; font: bold 13px/1 Arial, sans-serif; }
 .chart-indicator-move button:disabled { opacity: .35; }
 .chart-indicator-move button:not(:disabled):is(:hover, :focus-visible) { border-color: var(--gold); }

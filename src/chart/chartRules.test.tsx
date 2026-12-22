@@ -235,6 +235,12 @@ it('reorders indicator panes across price and starts a ruler with a double click
     assert.equal(controls.style.top, `${100 * rsi.top / chart.height}%`);
     assert.equal(byLabel('Indicators').contains(controls), false);
     assert.equal(moveDown.disabled, true);
+    assert.equal(controls.hasAttribute('data-hovered'), false);
+    await dispatch(chart.el, new MouseEvent('pointermove', { bubbles: true,
+      clientX: chart.plotLeft + 100, clientY: rsi.top + rsi.height / 2 }));
+    assert.equal(controls.hasAttribute('data-hovered'), true);
+    await dispatch(chart.el, new MouseEvent('pointerout', { bubbles: true }));
+    assert.equal(controls.hasAttribute('data-hovered'), false);
     await click(moveUp);
     assert.deepEqual(chart.panes, [price, rsi, volume]);
     await click(moveUp);
