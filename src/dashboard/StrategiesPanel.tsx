@@ -4,6 +4,8 @@ import { emptyStrategy, MAX_STRATEGIES, MAX_STRATEGY_RULES, RULE_OPS, STRATEGY_M
   validStrategy, windowText, WINDOW_UNITS } from './strategies.ts';
 import type { Strategy, StrategyMode, StrategyRule, StrategyUniverse, WindowUnit } from './strategies.ts';
 import type { WatchList } from './marketData.ts';
+import { runBacktest } from './backtestHistory.ts';
+import type { BacktestRun } from './backtestHistory.ts';
 
 const modeNames: Record<StrategyMode, string> = { rules: 'Rules', code: 'Code', manual: 'Manual' };
 const modeHints: Record<StrategyMode, string> = {
@@ -12,6 +14,21 @@ const modeHints: Record<StrategyMode, string> = {
   manual: 'Discretionary: the results come from the trades in your Journal.',
 };
 const newRule = (): StrategyRule => ({ left: 'close', op: '>', right: 'sma(200)' });
+const sinal = (value: number) => (value > 0 ? '+' : '') + value.toFixed(2) + '%';
+
+/* O resumo da corrida em uma linha. A caixa de resultados é que abre isto por período;
+   aqui cabe só o bastante para a pessoa ver se vale olhar. */
+function RunCell({ run }: { run: BacktestRun | string | undefined }) {
+  if (run === undefined) return <span className="strategy-idle">Not tested yet</span>;
+  if (typeof run === 'string') return <span className="strategy-error-cell" title={run}>{run}</span>;
+  if (!run.stats.trades) return <span className="strategy-idle">No trades in this window</span>;
+  const { trades, winRate, profit, maxDrawdown } = run.stats;
+  return <span title={'Since ' + run.from + (run.failures.length ? ' · ' + run.failures.join(' · ') : '')}>
+    {trades} {trades === 1 ? 'trade' : 'trades'} · {winRate.toFixed(0)}% win ·{' '}
+    <b data-tone={profit > 0 ? 'up' : profit < 0 ? 'down' : undefined}>{sinal(profit)}</b> · {maxDrawdown.toFixed(1)}% DD
+    {run.failures.length ? ' · ' + run.failures.length + ' skipped' : ''}
+  </span>;
+}
 
 /** Onde o backtest roda, em uma linha, para a coluna da lista. */
 function universeText(universe: StrategyUniverse, lists: readonly WatchList[]) {
@@ -133,6 +150,10 @@ export function StrategiesPanel({ strategies, lists, selected, onSelect, apply, 
 }) {
   const [draft, setDraft] = useState<Strategy>();
   const [error, setError] = useState('');
+  /* O resultado fica na tela, e não na conta: a corrida é sobre o preço de hoje e
+     envelhece sozinha. Quem guarda resultado por período é a caixa de resultados. */
+  const [runs, setRuns] = useState<Record<string, BacktestRun | string>>({});
+  const [running, setRunning] = useState<string>();
   const sorted = useMemo(() => [...strategies].sort((a, b) => a.name.localeCompare(b.name)), [strategies]);
   const full = strategies.length >= MAX_STRATEGIES;
 
@@ -163,6 +184,16 @@ export function StrategiesPanel({ strategies, lists, selected, onSelect, apply, 
     onSelect(next.id);
   }
 
+  async function run(item: Strategy) {
+    setRunning(item.id);
+    const universe = item.universe;
+    const symbols = universe.kind === 'symbol' ? [universe.symbol].filter(Boolean)
+      : lists.find(list => list.id === universe.id)?.symbols ?? [];
+    const result = await runBacktest(item, symbols);
+    setRuns(current => ({ ...current, [item.id]: result }));
+    setRunning(undefined);
+  }
+
   const remove = (item: Strategy) => void apply({ type: 'update-strategies',
     update: current => current.filter(entry => entry.id !== item.id) });
 
@@ -178,15 +209,20 @@ export function StrategiesPanel({ strategies, lists, selected, onSelect, apply, 
     </div>
     {sorted.length ? <table aria-label="Strategies">
       <thead><tr>
-        <th scope="col">Name</th><th scope="col">Rules</th><th scope="col">Runs on</th><th scope="col">History</th><th scope="col" aria-label="Actions" />
+        <th scope="col">Name</th><th scope="col">Rules</th><th scope="col">Runs on</th><th scope="col">History</th><th scope="col">Last run</th><th scope="col" aria-label="Actions" />
       </tr></thead>
       <tbody>{sorted.map(item => <tr key={item.id} className="market-stock-row" data-selected={selected === item.id || undefined}
         onClick={() => onSelect(item.id)}>
         <th scope="row">{item.name}</th>
         <td className="strategy-summary">{strategySummary(item)}</td>
-        <td>{item.mode === 'manual' ? 'Journal' : universeText(item.universe, lists)}</td>
-        <td>{item.mode === 'manual' ? '—' : windowText(item.window)}</td>
+        <td className="strategy-universe-cell">{item.mode === 'manual' ? 'Journal' : universeText(item.universe, lists)}</td>
+        <td className="strategy-window-cell">{item.mode === 'manual' ? '—' : windowText(item.window)}</td>
+        <td className="strategy-run">{item.mode === 'manual'
+          ? <span className="strategy-idle">From your Journal</span>
+          : running === item.id ? <span className="strategy-idle">Running…</span> : <RunCell run={runs[item.id]} />}</td>
         <td className="market-stock-actions">
+          {item.mode === 'rules' && <button type="button" className="market-compact-button" aria-label={`Run ${item.name}`}
+            disabled={!!running} onClick={event => { event.stopPropagation(); void run(item); }}>Run</button>}
           <button type="button" className="market-compact-button" aria-label={`Edit ${item.name}`}
             onClick={event => { event.stopPropagation(); start(item); }}>Edit</button>
           <button type="button" className="market-compact-button" aria-label={`Delete ${item.name}`}

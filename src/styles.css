@@ -3548,12 +3548,17 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
    para quem conhece uma conhecer a outra; o editor abre no lugar da lista, porque a
    caixa é estreita e uma janela por cima esconderia justamente o que se está editando. */
 .strategies-panel { display: flex; flex-direction: column; min-height: 0; overflow: auto; }
-.strategies-panel table { width: 100%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
-.strategies-panel th, .strategies-panel td { overflow: hidden; padding: 3px 7px; border-bottom: 1px solid var(--row-line, #272727); white-space: nowrap; text-align: left; }
+/* Travada na largura da caixa: sem isto a tabela cresce com o texto e as ações sobram
+   para fora da vista, justamente os botões de rodar e editar. */
+.strategies-panel table { table-layout: fixed; width: 100%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
+.strategies-panel th, .strategies-panel td { overflow: hidden; text-overflow: ellipsis; padding: 3px 7px; border-bottom: 1px solid var(--row-line, #272727); white-space: nowrap; text-align: left; }
 .strategies-panel thead th { position: sticky; top: 0; z-index: 1; background: var(--surface-raised, #151515); color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .04em; }
 .strategies-panel tbody th { font-weight: 600; }
-.strategies-panel .strategy-summary { max-width: 0; width: 45%; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
-.strategies-panel .market-stock-actions { width: 1%; text-align: right; }
+.strategies-panel tbody th { width: 22%; }
+.strategies-panel .strategy-summary { width: 24%; color: var(--muted); }
+.strategies-panel .strategy-universe-cell { width: 11%; }
+.strategies-panel .strategy-window-cell { width: 10%; }
+.strategies-panel .market-stock-actions { width: 108px; text-align: right; }
 .strategies-panel .market-stock-actions button { display: inline-block; width: auto; padding: 0 5px; }
 .strategies-tools { display: flex; align-items: center; gap: 6px; padding: 4px 6px; }
 .strategies-tools .market-compact-button { width: auto; padding: 0 7px; }
@@ -3578,3 +3583,9 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .strategy-editor-actions { display: flex; gap: 6px; }
 .strategy-editor-actions .market-compact-button { width: auto; padding: 0 9px; }
 .strategy-editor-actions .market-compact-button[data-active] { border-color: var(--gold); color: var(--gold); }
+.strategies-panel .strategy-run { width: 33%; }
+.strategies-panel .strategy-idle { color: var(--muted); }
+.strategies-panel .strategy-error-cell { color: var(--danger, #e2544a); }
+.strategies-panel .strategy-run b { font-weight: 600; }
+.strategies-panel .strategy-run b[data-tone='up'] { color: var(--market-positive); }
+.strategies-panel .strategy-run b[data-tone='down'] { color: var(--market-negative); }
