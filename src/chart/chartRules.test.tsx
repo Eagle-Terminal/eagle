@@ -215,6 +215,40 @@ it('renders data bar rules and legend values from loaded chart history', async (
   } finally { service.close(); }
 });
 
+it('keeps loaded studies while zooming and flushes the latest view before leaving', async () => {
+  const service = chartService();
+  const original = Object.getOwnPropertyDescriptor(window, 'requestIdleCallback');
+  const callbacks: IdleRequestCallback[] = [];
+  Object.defineProperty(window, 'requestIdleCallback', { configurable: true, value: (callback: IdleRequestCallback) => callbacks.push(callback) });
+  try {
+    const saved: SavedChartView = { symbol: 'AAPL', interval: '1D', follow: true, bars: 40, offset: 10, from: 0, to: 0 };
+    const { control } = await open(service, 'AAPL', '1D', { views: { '1D': saved } });
+    const chart = control.chart!;
+    const studies = [...chart.panes[0].series.slice(1), ...chart.panes[1].series].map(series => mock.method(series, 'setData'));
+    assert.ok(studies.length >= 3);
+    const spacing = chart.timeScale.spacing;
+    await wheel(chart, { deltaY: 100 });
+    await gestureSaved();
+    assert.ok(chart.timeScale.spacing < spacing);
+    assert.equal(callbacks.length, 1);
+    assert.equal(control.views['1D'], saved);
+    assert.ok(studies.every(study => study.mock.callCount() === 0));
+
+    await wheel(chart, { deltaY: 100 });
+    await gestureSaved();
+    assert.equal(callbacks.length, 2);
+    await act(async () => callbacks[0]({ didTimeout: false, timeRemaining: () => 10 }));
+    assert.equal(control.views['1D'], saved);
+    await dispatch(window, new window.Event('pagehide'));
+    assert.ok(control.views['1D']!.bars > saved.bars);
+    assert.ok(studies.every(study => study.mock.callCount() === 0));
+  } finally {
+    if (original) Object.defineProperty(window, 'requestIdleCallback', original);
+    else Reflect.deleteProperty(window, 'requestIdleCallback');
+    service.close();
+  }
+});
+
 describe('the 20 timeframes of the Eagle', () => {
   it('are open to every symbol of the catalog, through the chart search and the history route', () => {
     assert.equal(historyPilot, true);

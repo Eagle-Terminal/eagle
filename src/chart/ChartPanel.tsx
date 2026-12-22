@@ -808,6 +808,7 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   const lastView = useRef<SavedChartView | null>(null);
   const templateView = useRef<{ timeframe: Timeframe; view: SavedChartView } | null>(null);
   const viewing = useRef({ symbol: symbol ?? '', timeframe: settings.timeframe, atHead: true, saveView, pending: 0 });
+  const pendingViewSave = useRef<() => void>(undefined);
   const [userView, setUserView] = useState<{ series: string; view: SavedChartView }>();
   const [, rerender] = useReducer((count: number) => count + 1, 0);
   const stored = views?.[settings.timeframe];
@@ -817,7 +818,7 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   // The saved view of the timeframe on screen changed elsewhere (another panel, a sync): it replaces the one placed.
   // A switch to another timeframe is not such a change.
   const sharedViewChanged = stored && lastStored.current.timeframe === settings.timeframe && storedSignature !== lastStored.current.signature &&
-    !viewing.current.pending && storedSignature !== JSON.stringify(localWrites.current[settings.timeframe]);
+    !viewing.current.pending && !pendingViewSave.current && storedSignature !== JSON.stringify(localWrites.current[settings.timeframe]);
   lastStored.current = { timeframe: settings.timeframe, signature: storedSignature };
   // A view saved on an earlier page (opening the chart, F5) opens at the present with the configured margin and its zoom;
   // the views written on this page keep the space chosen on it.
@@ -832,11 +833,13 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
       clearTimeout(viewing.current.pending);
       viewing.current.pending = 0;
       if (previousView) {
+        pendingViewSave.current = undefined;
         localWrites.current[previousView.interval] = previousView;
         const save = viewing.current.saveView;
         queueMicrotask(() => save?.(previousView));
       }
     }
+    if (pendingViewSave.current) queueMicrotask(pendingViewSave.current);
     const fromTemplate = templateView.current?.timeframe === settings.timeframe ? templateView.current.view : undefined;
     templateView.current = null;
     const current = placement.current.target;
@@ -994,9 +997,17 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [bars, need, pilotTimeframe, mode, utcRs, benchmarkSymbols.join(',')]);
   const benchmarkBars = useBenchmarkRanges(benchmarkSymbols, rsSource.timeframe, rsSource.need, rsSource.mode);
-  const coveredBenchmarks = useMemo(() => Object.fromEntries(Object.entries(benchmarkBars)
-    .filter(([, benchmark]) => utcRs ? coversUtcWindow(bars, benchmark, need, utcRs) : coversStudyWindow(bars, benchmark, need))),
-  [benchmarkBars, bars, need, utcRs]);
+  const previousCoverage = useRef<Partial<Record<HistorySymbol, Bar[]>>>({});
+  const coveredBenchmarks = useMemo(() => {
+    const covered = Object.entries(benchmarkBars).filter(([, benchmark]) =>
+      utcRs ? coversUtcWindow(bars, benchmark, need, utcRs) : coversStudyWindow(bars, benchmark, need));
+    const previous = previousCoverage.current;
+    // A zoom can change the requested window without changing the studies' inputs.
+    if (covered.length !== Object.keys(previous).length || covered.some(([ticker, series]) => previous[ticker] !== series)) {
+      previousCoverage.current = Object.fromEntries(covered);
+    }
+    return previousCoverage.current;
+  }, [benchmarkBars, bars, need, utcRs]);
   const missingRS = historyPilot && activeIndicators.some(indicator => indicator.rs &&
     !Object.hasOwn(coveredBenchmarks, indicator.rs.benchmark));
   const missingDailyStudies = intradayChart && !dailyCoverage &&
@@ -1032,9 +1043,8 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   viewing.current = { ...viewing.current, symbol: symbol ?? '', timeframe: settings.timeframe, atHead: !historyPilot || history.atHead, saveView };
   useEffect(() => {
     if (!chart) return;
-    const state = viewing.current;
-    const commit = () => {
-      state.pending = 0;
+    const viewWindow = chart.el.ownerDocument.defaultView ?? window;
+    const commit = (deferSave = false) => {
       const current = viewing.current;
       current.pending = 0;
       const view = captureView(chart, current.symbol, current.timeframe, current.atHead);
@@ -1042,14 +1052,29 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
       lastView.current = view;
       localWrites.current[view.interval] = view;
       setUserView({ series: `${current.symbol}|${current.timeframe}`, view });
-      current.saveView?.(view);
+      const save = current.saveView;
+      if (!save) return;
+      if (!deferSave) {
+        pendingViewSave.current = undefined;
+        save(view);
+        return;
+      }
+      // Fetch any missing bars now; save the workspace when the browser has time after rendering.
+      const persist = () => {
+        if (pendingViewSave.current !== persist || viewing.current.pending) return;
+        pendingViewSave.current = undefined;
+        save(view);
+      };
+      pendingViewSave.current = persist;
+      if (viewWindow.requestIdleCallback) viewWindow.requestIdleCallback(persist, { timeout: 350 });
+      else viewWindow.setTimeout(persist, 0);
     };
     const offView = chart.on('view', () => {
       // The user's view replaces the saved one at once; it is saved when the gesture has settled.
       placement.current.target = null;
       placement.current.scale = undefined;
       clearTimeout(viewing.current.pending);
-      viewing.current.pending = window.setTimeout(commit, 120);
+      viewing.current.pending = window.setTimeout(() => commit(true), 120);
     });
     // A change of the price scale is saved the same way, with the view on screen.
     const offScale = chart.on('scale', () => {
@@ -1057,11 +1082,12 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
       clearTimeout(viewing.current.pending);
       viewing.current.pending = window.setTimeout(commit, 120);
     });
-    const viewWindow = chart.el.ownerDocument.defaultView ?? window;
     const flush = () => {
-      if (!viewing.current.pending) return;
-      window.clearTimeout(viewing.current.pending);
-      commit();
+      if (viewing.current.pending) {
+        window.clearTimeout(viewing.current.pending);
+        commit();
+      }
+      pendingViewSave.current?.();
     };
     viewWindow.addEventListener('blur', flush);
     viewWindow.addEventListener('pagehide', flush);
@@ -1080,6 +1106,7 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
       viewWindow.removeEventListener('pagehide', flush);
       clearTimeout(viewing.current.pending);
       viewing.current.pending = 0;
+      pendingViewSave.current?.();
     };
   }, [chart]);
   const fixed = useMemo(() => range ? staticViewport(range, bars) : null, [range, bars]);
