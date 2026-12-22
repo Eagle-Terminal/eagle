@@ -1,0 +1,26 @@
+name: Chart panels release verification
+
+on:
+  push:
+    branches: [codex/chart-panels-main-checks]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm run build
+      - name: Dashboard, Watchlist and workspace
+        run: node --import ./test/register-tsx.mjs --test src/dashboard/DashboardGrid.test.tsx src/dashboard/historySymbols.test.tsx src/useWorkspace.test.ts src/workspace.test.ts
+      - name: Chart controls and zoom
+        if: ${{ !cancelled() }}
+        run: |
+          node --import ./test/register-tsx.mjs --test src/chart/chartView.test.ts src/chart/intraday.test.ts src/chart/liveSession.test.tsx
+          node --import ./test/register-tsx.mjs --test --test-name-pattern='reorders indicator panes|draws different OHLC|renders data bar rules|keeps loaded studies while zooming|keeps the chart and its studies intact|preserves and saves a zoom made before|carries the visible bars and the space on the right' src/chart/chartRules.test.tsx
