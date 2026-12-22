@@ -176,8 +176,9 @@ function ShareReport({ report, teams, account, reload }: { report: Thesis; teams
     if (!selected || saving || published) return;
     setSaving(true);
     try {
+      const snapshot = { ...report, audit: [auditEvent('@' + account.username, 'Created')] };
       const saved = await sendTeamCommand({ type: 'share', teamId: selected.id, id: crypto.randomUUID(),
-        content: { kind: 'thesis', title: report.title, text: JSON.stringify(report) } });
+        content: { kind: 'thesis', title: report.title, text: JSON.stringify(snapshot) } });
       if (saved) reload();
       setStatus(saved ? 'Shared with the team managers.' : 'Could not share the report.');
     } catch { setStatus('Could not share the report.'); }
