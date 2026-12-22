@@ -2903,7 +2903,7 @@ describe('painéis de Markets', () => {
     assert.ok(byLabel('Flag ORBX, Blue', restored));
     assert.equal((byLabel('Signal (2): true/false for ORBX', restored) as HTMLSelectElement).value, 'true');
     assert.equal((byLabel('Signal (2): true/false for NRTX', restored) as HTMLSelectElement).value, 'false');
-    assert.equal(restoredTable.querySelector<HTMLElement>('tbody td[data-column^="custom:"][data-colored-background]')?.style
+    assert.equal(restoredTable.querySelector<HTMLElement>('tbody td[data-colored-background]:has(.market-column-boolean)')?.style
       .getPropertyValue('--background-rule-color'), '#315820');
   });
 

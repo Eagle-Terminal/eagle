@@ -50,7 +50,10 @@ export function IndicatorMenu({ anchor, point, indicator, timeframe, defaults, o
   const referenceLines = ['standardPivots', 'openingRange', 'levels', 'baseCount'].includes(kind);
   const hasSeries = !profile && !referenceLines && !['atrMultiple', 'priceLabels', 'candlePatterns', 'breakouts'].includes(kind);
   const hasValues = hasSeries || profile || kind === 'baseCount';
-  const hasColor = !profile && !['kma', 'yearhl', 'guppy', 'supertrend', 'priceLabels', 'candlePatterns', 'breakouts', 'openingRange'].includes(kind);
+  const hasColor = !profile && !['kma', 'yearhl', 'guppy', 'supertrend', 'priceLabels', 'candlePatterns', 'breakouts', 'openingRange',
+    'marketTrend', 'marketCycle', 'trendTemplate', 'navigator'].includes(kind);
+  const colorLabel = indicator.rs ? 'Above MA 1' : kind === 'volume' ? 'Single-color bars' :
+    kind === 'evol' ? 'Table value color' : kind === 'atrMultiple' ? 'Table border color' : 'Color';
   const hasWidth = hasSeries || referenceLines;
   const setOutput = (value: Partial<IndicatorOutput>) => change({ outputs: { ...output, ...value } });
   const fields = indicatorFields(kind).filter(field => studyFieldTab(kind, field) === tab);
@@ -112,7 +115,7 @@ export function IndicatorMenu({ anchor, point, indicator, timeframe, defaults, o
           <p className="chart-menu-empty">This indicator uses the current chart interval.</p>}
       </>}
       {tab === 'Style' && <>
-        {hasColor && <label className="chart-field">{indicator.rs ? 'Above MA 1' : kind === 'volume' ? 'Single-color bars' : 'Color'}
+        {hasColor && <label className="chart-field">{colorLabel}
           <input type="color" value={color} onChange={event => change({ color: event.target.value,
             ...(kind === 'volume' && { colorByBar: false }),
             ...(builder && { builder: { ...builder, overrideColor: true } }) })} />

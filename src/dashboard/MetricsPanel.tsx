@@ -503,18 +503,18 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
         onChoose={chooseTemplate} editor={templateEditor} closeEditor={() => setTemplateEditor(undefined)} onClassChange={() => setManualTemplate(undefined)} />}
       {(!search || shownTables.length > 0) && <MetricGroup name="Default" expanded={Boolean(search) || !closed.includes('Default')}
         toggle={() => toggleGroup('Default')}>
-        <div role="group" aria-label="Results">
-        {selection.active ? shownTables.map(table => <button key={table} type="button" role="menuitemcheckbox"
-          aria-checked={selection.ids.has(table)} tabIndex={-1} onClick={() => selection.toggle(table)}>{table}</button>)
-          : <>
-            {!search && <button type="button" role="menuitem" tabIndex={-1} aria-expanded={resultsOpen}
-              onClick={() => setResultsOpen(open => !open)}>Results table</button>}
-            {(search || resultsOpen) && <div className="metric-result-options">
-              {shownTables.map(table => <button key={table} type="button" role="menuitemcheckbox" tabIndex={-1}
-                aria-checked={resultTables.includes(table)} onClick={() => toggleResultTable(table)}>{resultTableNames[table]}</button>)}
-            </div>}
-          </>}
-        </div>
+        <MetricGroup name="Results" expanded={Boolean(search) || !closed.includes('Results')} toggle={() => toggleGroup('Results')}>
+          {selection.active ? shownTables.map(table => <button key={table} type="button" role="menuitemcheckbox"
+            aria-checked={selection.ids.has(table)} tabIndex={-1} onClick={() => selection.toggle(table)}>{table}</button>)
+            : <>
+              {!search && <button type="button" role="menuitem" tabIndex={-1} aria-expanded={resultsOpen}
+                onClick={() => setResultsOpen(open => !open)}>Results table</button>}
+              {(search || resultsOpen) && <div className="metric-result-options">
+                {shownTables.map(table => <button key={table} type="button" role="menuitemcheckbox" tabIndex={-1}
+                  aria-checked={resultTables.includes(table)} onClick={() => toggleResultTable(table)}>{resultTableNames[table]}</button>)}
+              </div>}
+            </>}
+        </MetricGroup>
         {!search && allMetricLabels.map(label => {
           const key = fieldKey(label);
           return <button key={key} type="button" tabIndex={-1}
