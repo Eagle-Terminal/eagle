@@ -24,6 +24,36 @@ export type StrategyWindow = { unit: WindowUnit; amount: number };
 /** Sobre o que o backtest roda: um ticker só, ou uma watchlist inteira de ativos. */
 export type StrategyUniverse = { kind: 'symbol'; symbol: string } | { kind: 'watchlist'; id: string };
 
+/* O que a lista mostra ao lado do nome. Nome e onde roda estão sempre lá; estas são
+   as que o + acrescenta e tira, como as colunas da watchlist. */
+export const STRATEGY_COLUMNS = ['profit', 'drawdown', 'history'] as const;
+export type StrategyColumn = typeof STRATEGY_COLUMNS[number];
+export const DEFAULT_STRATEGY_COLUMNS: readonly StrategyColumn[] = STRATEGY_COLUMNS;
+export const STRATEGY_COLUMN_NAMES: Record<StrategyColumn, string> =
+  { profit: 'Profit', drawdown: 'Drawdown', history: 'History' };
+
+export function validStrategyColumns(value: readonly StrategyColumn[]) {
+  return Array.isArray(value) && value.length <= STRATEGY_COLUMNS.length &&
+    value.every(item => STRATEGY_COLUMNS.includes(item)) && new Set(value).size === value.length;
+}
+
+/* O resumo da última corrida fica guardado com a estratégia: sem ele a lista abriria
+   vazia toda vez, e a pergunta "quanto ela fez até agora" ficaria sem resposta até a
+   pessoa rodar de novo. Guarda o resumo, não os trades: quem precisa de trade por
+   período é a caixa de resultados, e ela roda por conta própria. */
+export type StrategyRun = {
+  at: string; from: string;
+  trades: number; winRate: number; profit: number; maxDrawdown: number;
+  /** Quantos papéis entraram na conta, e quantos ficaram de fora por falta de história. */
+  symbols: number; skipped: number;
+};
+
+export function validRun(value: StrategyRun) {
+  return !!value && typeof value === 'object' && dateValid(value.at) && textWithin(value.from, 30) &&
+    [value.trades, value.winRate, value.profit, value.maxDrawdown, value.symbols, value.skipped]
+      .every(number => Number.isFinite(number));
+}
+
 export type Strategy = {
   id: string;
   name: string;
@@ -35,6 +65,7 @@ export type Strategy = {
   window: StrategyWindow;
   created: string;
   updated: string;
+  lastRun?: StrategyRun;
 };
 
 export const MAX_STRATEGIES = 200;
@@ -67,7 +98,8 @@ export function validStrategy(value: Strategy) {
   if (!value || typeof value !== 'object' || !textWithin(value.id, 80) || !value.id ||
     !textWithin(value.name, 80) || !value.name.trim() || !STRATEGY_MODES.includes(value.mode) ||
     !textWithin(value.code, MAX_STRATEGY_CODE) || !dateValid(value.created) || !dateValid(value.updated) ||
-    !validWindow(value.window) || !validUniverse(value.universe)) return false;
+    !validWindow(value.window) || !validUniverse(value.universe) ||
+    (value.lastRun !== undefined && !validRun(value.lastRun))) return false;
   for (const side of [value.entry, value.exit]) {
     if (!Array.isArray(side) || side.length > MAX_STRATEGY_RULES || !side.every(validRule)) return false;
   }
@@ -89,6 +121,10 @@ export function emptyStrategy(id: string, name: string, symbol: string, at: stri
   return { id, name, mode: 'rules', entry: [], exit: [], code: '',
     universe: { kind: 'symbol', symbol }, window: { unit: 'years', amount: 1 }, created: at, updated: at };
 }
+
+/** A janela curta, para caber numa caixa pequena: "1Y", "6M". */
+export const windowShort = (window: StrategyWindow) =>
+  window.amount + (window.unit === 'years' ? 'Y' : 'M');
 
 /** A janela em palavras: "1 year", "6 months". */
 export const windowText = (window: StrategyWindow) =>

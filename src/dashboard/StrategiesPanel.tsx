@@ -1,11 +1,11 @@
 import { useId, useMemo, useState } from 'react';
 import type { ApplyAction } from '../useWorkspace.ts';
-import { emptyStrategy, MAX_STRATEGIES, MAX_STRATEGY_RULES, RULE_OPS, STRATEGY_MODES, strategySummary,
-  validStrategy, windowText, WINDOW_UNITS } from './strategies.ts';
-import type { Strategy, StrategyMode, StrategyRule, StrategyUniverse, WindowUnit } from './strategies.ts';
+import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
+import { emptyStrategy, MAX_STRATEGIES, MAX_STRATEGY_RULES, RULE_OPS, STRATEGY_COLUMN_NAMES, STRATEGY_COLUMNS,
+  STRATEGY_MODES, strategySummary, validStrategy, windowShort, WINDOW_UNITS } from './strategies.ts';
+import type { Strategy, StrategyColumn, StrategyMode, StrategyRule, StrategyUniverse, WindowUnit } from './strategies.ts';
 import type { WatchList } from './marketData.ts';
 import { runBacktest } from './backtestHistory.ts';
-import type { BacktestRun } from './backtestHistory.ts';
 
 const modeNames: Record<StrategyMode, string> = { rules: 'Rules', code: 'Code', manual: 'Manual' };
 const modeHints: Record<StrategyMode, string> = {
@@ -14,23 +14,24 @@ const modeHints: Record<StrategyMode, string> = {
   manual: 'Discretionary: the results come from the trades in your Journal.',
 };
 const newRule = (): StrategyRule => ({ left: 'close', op: '>', right: 'sma(200)' });
-const sinal = (value: number) => (value > 0 ? '+' : '') + value.toFixed(2) + '%';
+/* Uma casa decimal, e nenhuma quando o número passa de cem: num backtest a diferença
+   entre 249,4% e 249% não decide nada, e a coluna é estreita. */
+const sinal = (value: number) =>
+  (value > 0 ? '+' : '') + value.toFixed(Math.abs(value) < 100 ? 1 : 0) + '%';
 
-/* O resumo da corrida em uma linha. A caixa de resultados é que abre isto por período;
-   aqui cabe só o bastante para a pessoa ver se vale olhar. */
-function RunCell({ run }: { run: BacktestRun | string | undefined }) {
-  if (run === undefined) return <span className="strategy-idle">Not tested yet</span>;
-  if (typeof run === 'string') return <span className="strategy-error-cell" title={run}>{run}</span>;
-  if (!run.stats.trades) return <span className="strategy-idle">No trades in this window</span>;
-  const { trades, winRate, profit, maxDrawdown } = run.stats;
-  return <span title={'Since ' + run.from + (run.failures.length ? ' · ' + run.failures.join(' · ') : '')}>
-    {trades} {trades === 1 ? 'trade' : 'trades'} · {winRate.toFixed(0)}% win ·{' '}
-    <b data-tone={profit > 0 ? 'up' : profit < 0 ? 'down' : undefined}>{sinal(profit)}</b> · {maxDrawdown.toFixed(1)}% DD
-    {run.failures.length ? ' · ' + run.failures.length + ' skipped' : ''}
-  </span>;
+/** O que o traço quer dizer, que numa coluna estreita só cabe no hover. */
+function cellTitle(item: Strategy, erro: string | undefined, rodando: boolean) {
+  if (rodando) return 'Running…';
+  if (erro) return erro;
+  if (item.mode === 'manual') return 'Measured by the Journal trades tagged with this strategy.';
+  const run = item.lastRun;
+  if (!run) return 'Not tested yet.';
+  if (!run.trades) return `Ran on ${run.at.slice(0, 10)}: no trades since ${run.from}.`;
+  return `${run.trades} ${run.trades === 1 ? 'trade' : 'trades'} since ${run.from}, ` +
+    `${run.winRate.toFixed(0)}% win. Ran on ${run.at.slice(0, 10)}.`;
 }
 
-/** Onde o backtest roda, em uma linha, para a coluna da lista. */
+/** Onde o backtest roda, em uma palavra, para a coluna estreita da lista. */
 function universeText(universe: StrategyUniverse, lists: readonly WatchList[]) {
   if (universe.kind === 'symbol') return universe.symbol;
   return lists.find(list => list.id === universe.id)?.name ?? 'Watchlist';
@@ -137,24 +138,27 @@ function StrategyEditor({ draft, lists, onChange, onSave, onCancel, error }: {
   </form>;
 }
 
-/* A watchlist de estratégias. Apertar numa linha escolhe a estratégia, e as outras
-   caixas da mesma bandeira de cor passam a mostrar aquela — é o mesmo caminho que o
-   ticker já faz entre os painéis. A estratégia é criada e editada aqui, e em mais
-   lugar nenhum: ela não é um projeto do Builder. */
-export function StrategiesPanel({ strategies, lists, selected, onSelect, apply, symbol }: {
+/* A watchlist de estratégias. A lista é a mesma do menu de watchlists: uma linha por
+   estratégia, nome à esquerda e os números à direita, para caber numa caixa estreita.
+   Apertar numa linha escolhe a estratégia, e as outras caixas da mesma bandeira de cor
+   passam a mostrar aquela — é o mesmo caminho que o ticker já faz entre os painéis.
+   A estratégia é criada e editada aqui, e em mais lugar nenhum. */
+export function StrategiesPanel({ strategies, lists, selected, onSelect, apply, symbol, columns, onColumns }: {
   strategies: readonly Strategy[];
   lists: readonly WatchList[];
   selected: string | null;
   onSelect: (id: string) => void;
   apply: ApplyAction;
   symbol: string | null;
+  columns: readonly StrategyColumn[];
+  onColumns: (columns: StrategyColumn[]) => void;
 }) {
   const [draft, setDraft] = useState<Strategy>();
   const [error, setError] = useState('');
-  /* O resultado fica na tela, e não na conta: a corrida é sobre o preço de hoje e
-     envelhece sozinha. Quem guarda resultado por período é a caixa de resultados. */
-  const [runs, setRuns] = useState<Record<string, BacktestRun | string>>({});
   const [running, setRunning] = useState<string>();
+  const [failed, setFailed] = useState<Record<string, string>>({});
+  const [menu, setMenu] = useState<{ id: string; anchor: HTMLElement }>();
+  const [metrics, setMetrics] = useState<HTMLElement>();
   const sorted = useMemo(() => [...strategies].sort((a, b) => a.name.localeCompare(b.name)), [strategies]);
   const full = strategies.length >= MAX_STRATEGIES;
 
@@ -164,6 +168,12 @@ export function StrategiesPanel({ strategies, lists, selected, onSelect, apply, 
     const novo = emptyStrategy(crypto.randomUUID(), '', symbol ?? '', new Date().toISOString());
     setDraft({ ...novo, entry: [newRule()] });
   }
+
+  const change = (next: Strategy) => apply({ type: 'update-strategies', update: current => {
+    const index = current.findIndex(item => item.id === next.id);
+    if (index < 0) return current.length >= MAX_STRATEGIES ? current : [...current, next];
+    return current.map((item, i) => i === index ? next : item);
+  } });
 
   async function save() {
     if (!draft) return;
@@ -175,23 +185,27 @@ export function StrategiesPanel({ strategies, lists, selected, onSelect, apply, 
             : 'Check the universe and the history window.');
       return;
     }
-    const saved = await apply({ type: 'update-strategies', update: current => {
-      const index = current.findIndex(item => item.id === next.id);
-      if (index < 0) return current.length >= MAX_STRATEGIES ? current : [...current, next];
-      return current.map((item, i) => i === index ? next : item);
-    } });
-    if (!saved) { setError('This strategy could not be saved.'); return; }
+    if (!await change(next)) { setError('This strategy could not be saved.'); return; }
     setDraft(undefined);
     onSelect(next.id);
   }
 
+  /* O resultado é gravado na estratégia, e não só na tela: a pergunta "quanto ela fez
+     até agora" tem de ter resposta assim que a página abre. */
   async function run(item: Strategy) {
     setRunning(item.id);
+    setFailed(current => { const next = { ...current }; delete next[item.id]; return next; });
     const universe = item.universe;
     const symbols = universe.kind === 'symbol' ? [universe.symbol].filter(Boolean)
       : lists.find(list => list.id === universe.id)?.symbols ?? [];
     const result = await runBacktest(item, symbols);
-    setRuns(current => ({ ...current, [item.id]: result }));
+    if (typeof result === 'string') setFailed(current => ({ ...current, [item.id]: result }));
+    else {
+      const { stats } = result;
+      await change({ ...item, lastRun: { at: result.ranAt, from: result.from, trades: stats.trades,
+        winRate: stats.winRate, profit: stats.profit, maxDrawdown: stats.maxDrawdown,
+        symbols: result.symbols.length, skipped: result.failures.length } });
+    }
     setRunning(undefined);
   }
 
@@ -203,33 +217,68 @@ export function StrategiesPanel({ strategies, lists, selected, onSelect, apply, 
       onCancel={() => { setDraft(undefined); setError(''); }} />
   </div>;
 
+  const open = menu && strategies.find(item => item.id === menu.id);
   return <div className="strategies-panel">
-    <div className="market-tools strategies-tools">
-      <button type="button" className="market-compact-button market-plus" onClick={() => start()}
-        disabled={full} title={full ? 'You have reached ' + MAX_STRATEGIES + ' strategies.' : undefined}>New strategy</button>
+    <div className="market-tree-row strategies-columns">
+      <button type="button" className="market-compact-button strategies-new" disabled={full}
+        onClick={() => start()}>New</button>
+      <button type="button" className="market-compact-button market-plus" aria-label="Add metric" title="Add metric"
+        aria-haspopup="menu" aria-expanded={!!metrics}
+        onClick={event => setMetrics(metrics ? undefined : event.currentTarget)}>+</button>
+      <span className="strategy-on">On</span>
+      {columns.map(column => <span key={column} className={'strategy-cell strategy-col-' + column}>
+        {column === 'profit' ? 'P/L' : column === 'drawdown' ? 'DD' : 'Hist'}
+      </span>)}
     </div>
-    {sorted.length ? <table aria-label="Strategies">
-      <thead><tr>
-        <th scope="col">Name</th><th scope="col">Rules</th><th scope="col">Runs on</th><th scope="col">History</th><th scope="col">Last run</th><th scope="col" aria-label="Actions" />
-      </tr></thead>
-      <tbody>{sorted.map(item => <tr key={item.id} className="market-stock-row" data-selected={selected === item.id || undefined}
-        onClick={() => onSelect(item.id)}>
-        <th scope="row">{item.name}</th>
-        <td className="strategy-summary">{strategySummary(item)}</td>
-        <td className="strategy-universe-cell">{item.mode === 'manual' ? 'Journal' : universeText(item.universe, lists)}</td>
-        <td className="strategy-window-cell">{item.mode === 'manual' ? '—' : windowText(item.window)}</td>
-        <td className="strategy-run">{item.mode === 'manual'
-          ? <span className="strategy-idle">From your Journal</span>
-          : running === item.id ? <span className="strategy-idle">Running…</span> : <RunCell run={runs[item.id]} />}</td>
-        <td className="market-stock-actions">
-          {item.mode !== 'manual' && <button type="button" className="market-compact-button" aria-label={`Run ${item.name}`}
-            disabled={!!running} onClick={event => { event.stopPropagation(); void run(item); }}>Run</button>}
-          <button type="button" className="market-compact-button" aria-label={`Edit ${item.name}`}
-            onClick={event => { event.stopPropagation(); start(item); }}>Edit</button>
-          <button type="button" className="market-compact-button" aria-label={`Delete ${item.name}`}
-            onClick={event => { event.stopPropagation(); remove(item); }}>Delete</button>
-        </td>
-      </tr>)}</tbody>
-    </table> : <p className="market-table-empty">No strategies yet. Create one to backtest it or to follow it by hand.</p>}
+
+    {sorted.map(item => {
+      const run = item.lastRun;
+      const erro = failed[item.id];
+      const rodando = running === item.id;
+      return <div key={item.id} className="market-tree-row strategy-row" data-active={selected === item.id || undefined}>
+        <button type="button" className="strategies-row-name" onClick={() => onSelect(item.id)}
+          title={erro ?? strategySummary(item)}>{item.name}</button>
+        <span className="strategy-on" title={item.mode === 'manual' ? 'Journal' : universeText(item.universe, lists)}>
+          {item.mode === 'manual' ? 'Journal' : universeText(item.universe, lists)}
+        </span>
+        {columns.map(column => <span key={column} className={'strategy-cell strategy-col-' + column} title={cellTitle(item, erro, rodando)}
+          data-tone={column === 'profit' && run?.trades ? (run.profit > 0 ? 'up' : run.profit < 0 ? 'down' : undefined) : undefined}>
+          {column === 'history' ? (item.mode === 'manual' ? '—' : windowShort(item.window))
+            /* Sem trade nenhum não há resultado: um "0.00%" aqui se leria como estratégia
+               que ficou no zero, quando ela não chegou a entrar. */
+            : rodando ? '…' : erro ? '!' : !run?.trades ? '—'
+              : column === 'profit' ? sinal(run.profit) : run.maxDrawdown.toFixed(1) + '%'}
+        </span>)}
+        <MoreActionsButton label={`Options for ${item.name}`} expanded={menu?.id === item.id}
+          onClick={event => setMenu(menu?.id === item.id ? undefined : { id: item.id, anchor: event.currentTarget })} />
+      </div>;
+    })}
+
+    {!sorted.length && <p className="market-table-empty">No strategies yet. Use + to create one.</p>}
+
+    {open && menu && <ActionMenu anchor={menu.anchor} alignEnd label={`Options for ${open.name}`}
+      onClose={() => setMenu(undefined)}>
+      {open.mode !== 'manual' && <button type="button" role="menuitem" tabIndex={-1} disabled={!!running}
+        onClick={() => { setMenu(undefined); void run(open); }}>Run backtest</button>}
+      <button type="button" role="menuitem" tabIndex={-1}
+        onClick={() => { setMenu(undefined); start(open); }}>Edit</button>
+      <button type="button" role="menuitem" tabIndex={-1} className="menu-remove"
+        onClick={() => { setMenu(undefined); remove(open); }}>Delete</button>
+      {failed[open.id] && <p className="strategy-error" role="alert">{failed[open.id]}</p>}
+      {open.lastRun && <p className="strategy-run-note">
+        {open.lastRun.trades} {open.lastRun.trades === 1 ? 'trade' : 'trades'} · {open.lastRun.winRate.toFixed(0)}% win
+        {' · since ' + open.lastRun.from}
+        {open.lastRun.skipped ? ' · ' + open.lastRun.skipped + ' skipped' : ''}
+      </p>}
+    </ActionMenu>}
+
+    {metrics && <ActionMenu anchor={metrics} alignEnd label="Metrics shown" onClose={() => setMetrics(undefined)}>
+      {STRATEGY_COLUMNS.map(column => <button key={column} type="button" role="menuitemcheckbox" tabIndex={-1}
+        aria-checked={columns.includes(column)}
+        onClick={() => onColumns(columns.includes(column) ? columns.filter(item => item !== column)
+          : STRATEGY_COLUMNS.filter(item => item === column || columns.includes(item)))}>
+        {columns.includes(column) ? '✓ ' : ''}{STRATEGY_COLUMN_NAMES[column]}
+      </button>)}
+    </ActionMenu>}
   </div>;
 }

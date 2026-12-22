@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { emptyStrategy, MAX_STRATEGIES, MAX_STRATEGY_CODE, MAX_STRATEGY_RULES, RULE_OPS, STRATEGY_MODES,
-  strategySummary, validStrategies, validStrategy, windowText } from './strategies.ts';
+  strategySummary, validStrategies, validStrategy, validStrategyColumns, windowShort, windowText } from './strategies.ts';
+import type { StrategyColumn } from './strategies.ts';
 import type { Strategy } from './strategies.ts';
 
 const at = '2026-12-22T00:00:00.000Z';
@@ -76,4 +77,25 @@ test('a janela aparece no singular quando é uma só', () => {
   assert.equal(windowText({ unit: 'years', amount: 3 }), '3 years');
   assert.equal(windowText({ unit: 'months', amount: 1 }), '1 month');
   assert.equal(windowText({ unit: 'months', amount: 6 }), '6 months');
+});
+
+test('as colunas da lista e o resumo guardado só aceitam o que sabem mostrar', () => {
+  assert.equal(validStrategyColumns(['profit', 'history']), true);
+  assert.equal(validStrategyColumns([]), true);
+  // Repetida desenharia a mesma coluna duas vezes; inventada não desenharia nada.
+  assert.equal(validStrategyColumns(['profit', 'profit']), false);
+  assert.equal(validStrategyColumns(['sharpe' as StrategyColumn]), false);
+
+  const resumo = { at: '2026-12-22T10:00:00.000Z', from: '2025-12-22', trades: 3, winRate: 66.7,
+    profit: 12.5, maxDrawdown: 4.2, symbols: 1, skipped: 0 };
+  const base = emptyStrategy('s1', 'Teste', 'AAPL', '2026-12-22T10:00:00.000Z');
+  const comRegra = { ...base, entry: [{ left: 'close', op: '>' as const, right: 'sma(200)' }] };
+  assert.equal(validStrategy({ ...comRegra, lastRun: resumo }), true);
+  // Um número que não é número derrubaria a lista inteira na hora de desenhar.
+  assert.equal(validStrategy({ ...comRegra, lastRun: { ...resumo, profit: Number.NaN } }), false);
+  assert.equal(validStrategy({ ...comRegra, lastRun: { ...resumo, at: 'ontem' } }), false);
+
+  // A janela curta é o que cabe na coluna estreita.
+  assert.equal(windowShort({ unit: 'years', amount: 1 }), '1Y');
+  assert.equal(windowShort({ unit: 'months', amount: 6 }), '6M');
 });

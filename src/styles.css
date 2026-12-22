@@ -3544,24 +3544,35 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .wing-settings-add label { display: grid; gap: 3px; font-size: 11px; color: var(--muted); }
 .wing-settings-add select { width: 100%; }
 
-/* Strategies: a watchlist de estratégias. A lista usa a mesma mesa das watchlists,
-   para quem conhece uma conhecer a outra; o editor abre no lugar da lista, porque a
-   caixa é estreita e uma janela por cima esconderia justamente o que se está editando. */
+/* Strategies: a watchlist de estratégias. A lista é a mesma do menu de watchlists,
+   linha a linha, porque esta é uma caixa para ficar estreita ao lado do gráfico, e
+   uma tabela de colunas largas não cabe ali. O editor abre no lugar da lista: uma
+   janela por cima esconderia justamente o que se está editando. */
 .strategies-panel { display: flex; flex-direction: column; min-height: 0; overflow: auto; }
-/* Travada na largura da caixa: sem isto a tabela cresce com o texto e as ações sobram
-   para fora da vista, justamente os botões de rodar e editar. */
-.strategies-panel table { table-layout: fixed; width: 100%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
-.strategies-panel th, .strategies-panel td { overflow: hidden; text-overflow: ellipsis; padding: 3px 7px; border-bottom: 1px solid var(--row-line, #272727); white-space: nowrap; text-align: left; }
-.strategies-panel thead th { position: sticky; top: 0; z-index: 1; background: var(--surface-raised, #151515); color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .04em; }
-.strategies-panel tbody th { font-weight: 600; }
-.strategies-panel tbody th { width: 22%; }
-.strategies-panel .strategy-summary { width: 24%; color: var(--muted); }
-.strategies-panel .strategy-universe-cell { width: 11%; }
-.strategies-panel .strategy-window-cell { width: 10%; }
-.strategies-panel .market-stock-actions { width: 108px; text-align: right; }
-.strategies-panel .market-stock-actions button { display: inline-block; width: auto; padding: 0 5px; }
-.strategies-tools { display: flex; align-items: center; gap: 6px; padding: 4px 6px; }
-.strategies-tools .market-compact-button { width: auto; padding: 0 7px; }
+.strategies-panel .market-tree-row { flex: none; }
+.strategies-new { flex: none; width: auto; height: 15px; padding: 0 5px; font-size: 10px; letter-spacing: .04em; text-transform: uppercase; }
+.strategies-columns { background: transparent; color: var(--muted); font-size: 10px; letter-spacing: .04em; text-transform: uppercase; }
+.strategy-row[data-active], .strategy-row:hover { background: var(--stock-hover, #1b1b1b); }
+.strategies-row-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; }
+/* O ativo não encolhe junto com o nome: um ticker de quatro letras cabe sempre, e quem
+   cede espaço é o nome, que se reconhece pelo começo. Só uma watchlist de nome longo
+   passa dos 84px e é cortada. */
+.strategy-on { flex: none; max-width: 84px; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; color: var(--muted); }
+/* Cada número tem largura própria e não encolhe. Numa caixa estreita quem aperta é o
+   nome, que se reconhece pelo começo; um valor cortado no fim não diz nada. */
+.strategy-cell { flex: none; overflow: hidden; text-align: right; font-variant-numeric: tabular-nums; }
+.strategy-col-profit { width: 54px; }
+.strategy-col-drawdown { width: 42px; }
+.strategy-col-history { width: 26px; }
+.strategy-cell[data-tone='up'] { color: var(--market-positive); }
+.strategy-cell[data-tone='down'] { color: var(--market-negative); }
+/* O + fecha o grupo da esquerda: o resto da linha são os rótulos, que caem sobre os
+   números, e o ⋯ de cada linha é absoluto, fora do fluxo. */
+.strategies-columns .market-plus { margin-right: auto; }
+.strategies-panel .market-compact-button.market-plus { flex: none; width: 16px; height: 16px; border-color: transparent; }
+.strategy-run-note { margin: 6px 2px 0; color: var(--muted); font-size: 11px; }
 
 .strategy-editor { display: grid; gap: 8px; padding: 8px; font-size: 12px; }
 .strategy-field { display: grid; gap: 3px; color: var(--muted); font-size: 11px; }
@@ -3575,17 +3586,10 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .strategy-rules legend { padding: 0 4px; color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .04em; }
 /* Lado esquerdo, comparação e lado direito na mesma linha: é como a regra se lê. */
 .strategy-rule { display: grid; grid-template-columns: 1fr auto 1fr auto; gap: 4px; align-items: center; }
-.strategy-rules .market-compact-button.market-plus,
-.strategies-tools .market-compact-button.market-plus { width: auto; justify-self: start; padding: 0 7px; border-color: var(--control-line, #303030); font: inherit; }
+.strategy-rules .market-compact-button.market-plus { width: auto; justify-self: start; padding: 0 7px; border-color: var(--control-line, #303030); font: inherit; }
 .strategy-universe, .strategy-window { display: grid; grid-template-columns: auto 1fr; gap: 4px; }
 .strategy-window input { width: 72px; }
 .strategy-error { margin: 0; color: var(--danger, #e2544a); font-size: 11px; }
 .strategy-editor-actions { display: flex; gap: 6px; }
 .strategy-editor-actions .market-compact-button { width: auto; padding: 0 9px; }
 .strategy-editor-actions .market-compact-button[data-active] { border-color: var(--gold); color: var(--gold); }
-.strategies-panel .strategy-run { width: 33%; }
-.strategies-panel .strategy-idle { color: var(--muted); }
-.strategies-panel .strategy-error-cell { color: var(--danger, #e2544a); }
-.strategies-panel .strategy-run b { font-weight: 600; }
-.strategies-panel .strategy-run b[data-tone='up'] { color: var(--market-positive); }
-.strategies-panel .strategy-run b[data-tone='down'] { color: var(--market-negative); }
