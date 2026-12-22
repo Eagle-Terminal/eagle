@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { clampColumn, DEFAULT_STRATEGY_COLUMNS, emptyStrategy, MAX_STRATEGIES, MAX_STRATEGY_CODE,
   MAX_STRATEGY_COLUMN_WIDTH, MAX_STRATEGY_RULES, MIN_STRATEGY_COLUMN_WIDTH, readStrategyColumns, RULE_OPS,
   MAX_STRATEGY_FOLDERS, STRATEGY_MODES, strategyColumnWidth, strategySummary, validStrategies, validStrategy,
-  validStrategyColumns, validStrategyFolders, windowShort, windowText } from './strategies.ts';
+  validStrategyColumns, validStrategyFolders, windowShort } from './strategies.ts';
 import type { StrategyColumn } from './strategies.ts';
 import type { Strategy } from './strategies.ts';
 
@@ -72,13 +72,6 @@ test('nome, regra, janela e universo têm limite, e o id não se repete', () => 
   assert.ok(validStrategies([rules, { ...code, id: 's2' }]));
   assert.equal(validStrategies([rules, { ...code, id: 's1' }]), false);
   assert.equal(validStrategies(Array.from({ length: MAX_STRATEGIES + 1 }, (_, i) => ({ ...rules, id: 's' + i }))), false);
-});
-
-test('a janela aparece no singular quando é uma só', () => {
-  assert.equal(windowText({ unit: 'years', amount: 1 }), '1 year');
-  assert.equal(windowText({ unit: 'years', amount: 3 }), '3 years');
-  assert.equal(windowText({ unit: 'months', amount: 1 }), '1 month');
-  assert.equal(windowText({ unit: 'months', amount: 6 }), '6 months');
 });
 
 test('as colunas da lista e o resumo guardado só aceitam o que sabem mostrar', () => {

@@ -24,10 +24,9 @@ export type StrategyWindow = { unit: WindowUnit; amount: number };
 /** Sobre o que o backtest roda: um ticker só, ou uma watchlist inteira de ativos. */
 export type StrategyUniverse = { kind: 'symbol'; symbol: string } | { kind: 'watchlist'; id: string };
 
-/* O que a lista mostra ao lado do nome. Nome e onde roda estão sempre lá; estas são
-   as que o + acrescenta e tira, como as colunas da watchlist. */
-/* Nome e ativo também são colunas: têm barra dos dois lados e se arrastam como as
-   outras. O que elas não têm é o + — tirar o nome da lista não faria sentido. */
+/* O que a lista mostra. Nome e ativo também são colunas: têm barra dos dois lados e
+   se arrastam como as outras. O que elas não têm é o + — tirar o nome da lista não
+   faria sentido —, e por isso ficam separadas das que o + acrescenta e tira. */
 export const STRATEGY_FIXED_COLUMNS = ['name', 'universe'] as const;
 /** As que o + põe e tira. */
 export const STRATEGY_COLUMNS = ['profit', 'drawdown', 'history'] as const;
@@ -40,8 +39,7 @@ export const STRATEGY_COLUMN_NAMES: Record<StrategyColumn, string> =
 export const STRATEGY_COLUMN_SHORT: Record<StrategyColumn, string> =
   { name: 'Name', universe: 'On', profit: 'P/L', drawdown: 'DD', history: 'Hist' };
 
-/* Em grupos, como o + das colunas da watchlist. Hoje são três, mas a caixa de
-   métricas da estratégia traz as pesadas, e elas entram aqui pelo mesmo caminho. */
+/* Em grupos, como o + das colunas da watchlist. */
 export const STRATEGY_COLUMN_GROUPS: { name: string; columns: StrategyMetricColumn[] }[] = [
   { name: 'Result', columns: ['profit', 'drawdown'] },
   { name: 'Test', columns: ['history'] },
@@ -197,10 +195,6 @@ export function emptyStrategy(id: string, name: string, symbol: string, at: stri
 /** A janela curta, para caber numa caixa pequena: "1Y", "6M". */
 export const windowShort = (window: StrategyWindow) =>
   window.amount + (window.unit === 'years' ? 'Y' : 'M');
-
-/** A janela em palavras: "1 year", "6 months". */
-export const windowText = (window: StrategyWindow) =>
-  window.amount + ' ' + (window.amount === 1 ? window.unit.slice(0, -1) : window.unit);
 
 /** A regra em uma linha, do jeito que a lista mostra: "close > sma(200)". */
 export const ruleText = (rule: StrategyRule) => rule.left + ' ' + rule.op + ' ' + rule.right;

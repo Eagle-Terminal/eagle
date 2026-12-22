@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { codeOutputs, emptyStats, parseSide, ruleReads, runStrategyOn, strategyStats } from './backtest.ts';
+import { codeOutputs, emptyStats, parseSide, runStrategyOn, strategyStats } from './backtest.ts';
 import type { BacktestTrade } from './backtest.ts';
 import { emptyStrategy } from './strategies.ts';
 import type { Bar } from '../builder/series.ts';
@@ -31,8 +31,6 @@ test('cada lado da regra lê preço, número e chamada de método', () => {
     'sma(close, high, 20)', 'close > 10', 'drop table']) {
     assert.equal(parseSide(texto), undefined, texto);
   }
-  assert.equal(ruleReads(regra('close', '>', 'sma(200)')), true);
-  assert.equal(ruleReads(regra('close', '>', 'rsi(14)')), false);
 });
 
 test('entra e sai na abertura da barra seguinte ao sinal, nunca no fechamento que o gerou', () => {
@@ -92,8 +90,6 @@ test('as métricas da estratégia saem dos trades, com o capital somando um sobr
   perto(stats.maxDrawdown, 9.75, 'drawdown');
   assert.equal(stats.best, 20);
   assert.equal(stats.worst, -5);
-  assert.equal(stats.winStreak, 1);
-  assert.equal(stats.lossStreak, 2);
 
   // Sem perda nenhuma não há risco/retorno para mostrar, e inventar um seria mentira.
   assert.equal(strategyStats([trade(5), trade(7)]).riskReward, undefined);
@@ -102,7 +98,6 @@ test('as métricas da estratégia saem dos trades, com o capital somando um sobr
   const neutro = strategyStats([trade(0), trade(0)]);
   assert.equal(neutro.wins, 0);
   assert.equal(neutro.losses, 0);
-  assert.equal(neutro.winStreak, 0);
 });
 
 test('as barras de aquecimento alimentam o indicador mas não abrem trade na janela', () => {

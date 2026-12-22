@@ -743,10 +743,11 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       /* Pasta apagada não leva a estratégia junto: ela volta para a raiz, onde continua
          à vista. Sumir com o trabalho da pessoa por causa de uma pasta seria pior. */
       const ids = new Set(next.map(folder => folder.id));
-      const strategies = (state.strategies ?? []).map(item =>
-        item.folderId && !ids.has(item.folderId) ? { ...item, folderId: null } : item);
-      return { ...state, strategyFolders: next,
-        ...(state.strategies && { strategies: strategies.some((item, i) => item !== state.strategies![i]) ? strategies : state.strategies }) };
+      const orfa = (item: Strategy) => !!item.folderId && !ids.has(item.folderId);
+      const strategies = state.strategies?.some(orfa)
+        ? state.strategies.map(item => orfa(item) ? { ...item, folderId: null } : item)
+        : state.strategies;
+      return { ...state, strategyFolders: next, ...(strategies && { strategies }) };
     }
     case 'update-journal-model-books': {
       const current = state.journalModelBooks ?? emptyModelBooks;

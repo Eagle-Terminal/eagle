@@ -109,7 +109,3 @@ export function resultRows(trades: readonly BacktestTrade[], period: ResultPerio
     .sort((a, b) => b[0].localeCompare(a[0]))
     .map(([key, doPeriodo]) => ({ key, label: periodLabel(key, period), stats: strategyStats(doPeriodo) }));
 }
-
-/** A janela da estratégia em uma linha, para saber quando ela mudou. */
-export const windowOf = (strategy: { window: { unit: string; amount: number } }) =>
-  strategy.window.amount + strategy.window.unit;

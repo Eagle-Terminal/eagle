@@ -36,9 +36,6 @@ export function parseSide(text: string): Side | undefined {
   return { kind: 'metric', metric: { source, method, period } };
 }
 
-/** O texto de uma regra entra no motor? Serve ao editor, para avisar antes de salvar. */
-export const ruleReads = (rule: StrategyRule) => !!parseSide(rule.left) && !!parseSide(rule.right);
-
 type Series = readonly (number | null)[];
 type Evaluate = (metric: Metric) => Series;
 
@@ -110,6 +107,7 @@ export function runStrategyOn(strategy: Strategy, symbol: string, bars: readonly
   if (strategy.mode === 'manual') return 'A manual strategy is measured by its Journal trades, not by a backtest.';
   if (bars.length < 2) return 'Not enough history to test this strategy.';
   const evaluateMetric = createSeriesCalculator(bars);
+  // O calculador aceita Output, que é mais largo que Metric: aqui ele entra pelo tipo das regras.
   const evaluate: Evaluate = metric => evaluateMetric(metric);
   let entries: boolean[] | undefined;
   let exits: boolean[] = [];
@@ -165,27 +163,23 @@ export type StrategyStats = {
   /** Maior queda do pico ao vale da curva de capital, em por cento. */
   maxDrawdown: number;
   best: number; worst: number;
-  winStreak: number; lossStreak: number;
 };
 
 export const emptyStats: StrategyStats = { trades: 0, wins: 0, losses: 0, winRate: 0, avgWin: 0, avgLoss: 0,
-  profit: 0, maxDrawdown: 0, best: 0, worst: 0, winStreak: 0, lossStreak: 0 };
+  profit: 0, maxDrawdown: 0, best: 0, worst: 0 };
 
-/* As métricas dos três apps saem daqui: a caixa de resultados corta os trades por
-   período e pede isto de cada corte, e a de métricas pesadas usa as sequências. */
+/* As métricas das duas caixas saem daqui: a de resultados corta os trades por período
+   e pede isto de cada corte. */
 export function strategyStats(trades: readonly BacktestTrade[]): StrategyStats {
   if (!trades.length) return emptyStats;
   const wins = trades.filter(trade => trade.percent > 0);
   const losses = trades.filter(trade => trade.percent < 0);
   const sum = (list: readonly BacktestTrade[]) => list.reduce((total, trade) => total + trade.percent, 0);
-  let equity = 1, peak = 1, drawdown = 0, run = 0, loseRun = 0, winStreak = 0, lossStreak = 0;
+  let equity = 1, peak = 1, drawdown = 0;
   for (const trade of trades) {
     equity *= 1 + trade.percent / 100;
     peak = Math.max(peak, equity);
     drawdown = Math.max(drawdown, (peak - equity) / peak * 100);
-    if (trade.percent > 0) { run++; loseRun = 0; } else if (trade.percent < 0) { loseRun++; run = 0; }
-    winStreak = Math.max(winStreak, run);
-    lossStreak = Math.max(lossStreak, loseRun);
   }
   const avgWin = wins.length ? sum(wins) / wins.length : 0;
   const avgLoss = losses.length ? Math.abs(sum(losses)) / losses.length : 0;
@@ -198,6 +192,5 @@ export function strategyStats(trades: readonly BacktestTrade[]): StrategyStats {
     maxDrawdown: round(drawdown),
     best: round(Math.max(...trades.map(trade => trade.percent))),
     worst: round(Math.min(...trades.map(trade => trade.percent))),
-    winStreak, lossStreak,
   };
 }

@@ -323,7 +323,7 @@ export function StrategiesPanel({ strategies, folders, lists, selected, onSelect
         </SearchField>
       </div>
 
-      <ColumnStrip<StrategyColumn> sizing={colunas} onColumns={onColumns}
+      <ColumnStrip<StrategyColumn> sizing={colunas}
         names={STRATEGY_COLUMN_NAMES} short={STRATEGY_COLUMN_SHORT} groups={STRATEGY_COLUMN_GROUPS}
         className="strategies-columns" cellClass="strategy-cell"
         lead={<span className="strategy-pin-cell" aria-hidden="true" />} />

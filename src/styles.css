@@ -3547,13 +3547,13 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 /* Strategies: a watchlist de estratégias. A lista é a mesma do menu de watchlists,
    linha a linha, porque esta é uma caixa para ficar estreita ao lado do gráfico, e
    uma tabela de colunas largas não cabe ali. O editor abre no lugar da lista: uma
-   janela por cima esconderia justamente o que se está editando. */
-/* Três faixas lado a lado, como na watchlist: as pastas, a divisória que as abre e
-   fecha, e a lista. Só a lista rola; a barra das pastas rola sozinha. */
-/* A caixa inteira, como a watchlist: altura cheia e uma linha só que ocupa tudo. Sem
-   isso a grade parava na altura do conteúdo e a divisória morria no meio da caixa.
-   A barra das pastas nunca passa de 56px antes do fim: numa caixa estreita a lista
-   ainda tem onde aparecer. */
+   janela por cima esconderia justamente o que se está editando.
+
+   Três faixas lado a lado, como na watchlist: as pastas, a divisória que as abre e
+   fecha, e a lista; só a lista rola. A grade ocupa a caixa inteira, com altura cheia
+   e uma linha só: sem isso ela parava na altura do conteúdo e a divisória morria no
+   meio da caixa. A barra das pastas nunca passa de 56px antes do fim, para a lista
+   ter onde aparecer numa caixa estreita. */
 .strategies-panel { display: grid; height: 100%; min-height: 0;
   grid-template-columns: min(132px, max(0px, calc(100% - 56px))) 9px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr); }
@@ -3584,15 +3584,13 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .strategies-tree .pin-button svg, .strategy-row > .pin-button svg { width: 11px; height: 11px; }
 .strategies-tree .market-watch-editor { flex: none; padding: 3px; }
 .strategies-main > .market-tree-row { flex: none; background: transparent; }
-.strategies-new { flex: none; width: auto; height: 16px; padding: 0 7px; font-size: 10px; letter-spacing: .04em; text-transform: uppercase; }
-/* As duas faixas de cima, New e nomes, no cinza do cabeçalho da tabela da watchlist. */
+/* As duas faixas de cima, a da busca e a dos nomes das colunas, no cinza do cabeçalho
+   da tabela da watchlist. */
 .strategies-main > :is(.strategies-columns, .strategies-tools) { background: var(--surface-raised, #151515); }
 .strategies-columns { color: var(--muted); font-size: 10px; letter-spacing: .04em; text-transform: uppercase; }
 .strategies-tools { min-height: 20px; border-bottom: 0; }
 .strategy-row[data-active] > .strategies-row-name,
 .strategy-row:hover > .strategies-row-name { color: var(--gold); }
-/* O ⋯ da casa sai do fluxo fora do hover; aqui ele guarda o lugar, debaixo do +, senão
-   os rótulos e os números ficariam em colunas diferentes. */
 /* A casa tira o pin e o ⋯ do fluxo enquanto o ponteiro não está na linha. Aqui o lugar
    dos dois fica guardado: sem isso as colunas andavam dezessete pixels a cada hover, e
    o cabeçalho deixava de bater com os valores. Continuam invisíveis até o ponteiro vir. */
@@ -3630,7 +3628,7 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .panel-column[data-watch-drop='after'] { box-shadow: inset -2px 0 var(--gold); }
 .strategy-cell[data-tone='up'] { color: var(--market-positive); }
 .strategy-cell[data-tone='down'] { color: var(--market-negative); }
-.strategies-panel .market-compact-button.market-plus { height: 16px; border-color: transparent; }
+:is(.strategies-panel, .strategy-results) .market-compact-button.market-plus { height: 16px; border-color: transparent; }
 .strategy-run-note { margin: 6px 2px 0; color: var(--muted); font-size: 11px; }
 
 .strategy-editor { display: grid; gap: 8px; padding: 8px; font-size: 12px; }

@@ -16,11 +16,13 @@ export type ColumnSizing<Id extends string> = {
   /** As colunas como a tela as mostra agora: o salvo, ou o arrasto que ainda não chegou lá. */
   list: readonly ColumnState<Id>[];
   width: (column: ColumnState<Id>) => number;
+  /** A largura de uma coluna, já presa nos limites da caixa. */
   setWidth: (id: Id, width: number) => void;
+  /** A faixa inteira, que é o que o + põe e tira. */
+  setList: (columns: ColumnState<Id>[]) => unknown;
   reorder: (from: Id, to: Id, side: 'before' | 'after' | 'inside') => void;
   start: (event: PointerEvent<HTMLButtonElement>, column: ColumnState<Id>) => void;
   drag: (event: PointerEvent<HTMLButtonElement>, phase: 'move' | 'save' | 'cancel') => void;
-  clamp: (width: number) => number;
 };
 
 export function useColumnSizing<Id extends string>({ columns, onColumns, widthOf, clamp }: {
@@ -43,7 +45,7 @@ export function useColumnSizing<Id extends string>({ columns, onColumns, widthOf
     preview?.id === column.id ? preview.width : widthOf(column);
 
   const setWidth = (id: Id, value: number) =>
-    onColumns(list.map(column => column.id === id ? { ...column, width: value } : column));
+    onColumns(list.map(column => column.id === id ? { ...column, width: clamp(value) } : column));
 
   /* Reordenar é tirar da posição antiga e pôr do lado pedido da coluna alvo. */
   const reorder = (from: Id, to: Id, side: 'before' | 'after' | 'inside') => {
@@ -85,13 +87,12 @@ export function useColumnSizing<Id extends string>({ columns, onColumns, widthOf
       .finally(() => setPreview(current => current === next ? undefined : current));
   };
 
-  return { list, width, setWidth, reorder, start, drag, clamp };
+  return { list, width, setWidth, setList: onColumns, reorder, start, drag };
 }
 
-export function ColumnStrip<Id extends string>({ sizing, onColumns, names, short, groups,
+export function ColumnStrip<Id extends string>({ sizing, names, short, groups,
   className, cellClass, lead }: {
   sizing: ColumnSizing<Id>;
-  onColumns: (columns: ColumnState<Id>[]) => unknown;
   names: Record<Id, string>;
   /** O que cabe na coluna estreita; o nome inteiro fica no rótulo do hover. */
   short: Record<Id, string>;
@@ -126,7 +127,7 @@ export function ColumnStrip<Id extends string>({ sizing, onColumns, names, short
           onKeyDown={event => {
             if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
             event.preventDefault();
-            sizing.setWidth(column.id, sizing.clamp(sizing.width(column) + (event.key === 'ArrowRight' ? 8 : -8)));
+            sizing.setWidth(column.id, sizing.width(column) + (event.key === 'ArrowRight' ? 8 : -8));
           }} />
       </span>;
     })}
@@ -149,7 +150,7 @@ export function ColumnStrip<Id extends string>({ sizing, onColumns, names, short
           {achados.map(id => {
             const posta = columns.some(item => item.id === id);
             return <button key={id} type="button" role="menuitemcheckbox" aria-checked={posta} tabIndex={-1}
-              onClick={() => onColumns(posta ? columns.filter(item => item.id !== id) : [...columns, { id }])}>
+              onClick={() => sizing.setList(posta ? columns.filter(item => item.id !== id) : [...columns, { id }])}>
               {posta ? '✓ ' : ''}{names[id]}
             </button>;
           })}

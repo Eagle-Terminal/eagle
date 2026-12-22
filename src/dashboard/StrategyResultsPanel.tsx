@@ -6,7 +6,7 @@ import type { StrategyStats } from './backtest.ts';
 import { ColumnStrip, useColumnSizing } from './panelColumns.tsx';
 import type { ColumnState } from './panelColumns.tsx';
 import { clampResultColumn, RESULT_COLUMN_GROUPS, RESULT_COLUMN_NAMES, RESULT_COLUMN_SHORT,
-  RESULT_PERIOD_NAMES, RESULT_PERIODS, resultColumnWidth, resultRows, windowOf } from './strategyResults.ts';
+  RESULT_PERIOD_NAMES, RESULT_PERIODS, resultColumnWidth, resultRows } from './strategyResults.ts';
 import type { ResultColumn, ResultPeriod } from './strategyResults.ts';
 import type { Strategy } from './strategies.ts';
 import type { WatchList } from './marketData.ts';
@@ -73,7 +73,8 @@ export function StrategyResultsPanel({ strategy, lists, columns, onColumns, peri
   /* Roda sozinha quando a estratégia escolhida muda, ou quando ela é editada: a caixa
      existe para mostrar o resultado sem ninguém pedir duas vezes. A corrida anterior é
      abandonada, senão a resposta lenta de uma estratégia velha chegaria por cima. */
-  const marca = strategy && `${strategy.id}|${strategy.updated}|${windowOf(strategy)}|${symbols.join(',')}`;
+  // "updated" muda em toda edição, janela inclusive, então ele já cobre as regras e a janela.
+  const marca = strategy && `${strategy.id}|${strategy.updated}|${symbols.join(',')}`;
   useEffect(() => {
     setRun(undefined);
     setErro('');
@@ -111,7 +112,7 @@ export function StrategyResultsPanel({ strategy, lists, columns, onColumns, peri
       </button>
     </div>
 
-    <ColumnStrip<ResultColumn> sizing={colunas} onColumns={onColumns}
+    <ColumnStrip<ResultColumn> sizing={colunas}
       names={RESULT_COLUMN_NAMES} short={RESULT_COLUMN_SHORT} groups={RESULT_COLUMN_GROUPS}
       className="strategies-columns" cellClass="strategy-cell" />
 
