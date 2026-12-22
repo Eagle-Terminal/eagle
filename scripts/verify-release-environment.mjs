@@ -12,16 +12,24 @@ const vercelMetadata = new Set([
   'VERCEL_GIT_COMMIT_AUTHOR_NAME', 'VERCEL_GIT_PREVIOUS_SHA', 'VERCEL_GIT_PULL_REQUEST_ID',
 ]);
 
-function publicSettingsSafe(env, config) {
+function publicSettingIssues(env, config) {
   const credentials = [
     env.EAGLE_DATABASE_URL, config?.pg.password, env.EAGLE_DATABASE_CA,
     env.EAGLE_HISTORY_TOKEN, env.EAGLE_METRICS_REMOTE_TOKEN,
   ].filter(Boolean);
-  return Object.keys(env).every(name => {
-    if (!clientPrefix.test(name)) return true;
-    if (!publicAccess.has(name) && !vercelMetadata.has(name.replace(clientPrefix, ''))) return false;
-    return !credentials.some(secret => env[name] === secret || (secret.length >= 8 && env[name]?.includes(secret)));
-  });
+  const issues = new Set();
+  for (const name of Object.keys(env)) {
+    if (!clientPrefix.test(name)) continue;
+    if (!publicAccess.has(name) && !vercelMetadata.has(name.replace(clientPrefix, ''))) {
+      // Only identify conventional platform variable names. Never log values.
+      const label = /^(VITE|NEXT_PUBLIC|REACT_APP|NUXT_PUBLIC|PUBLIC)_[A-Z][A-Z_]{1,60}$/.test(name) ? ' (' + name + ')' : '';
+      issues.add('Variável pública não permitida' + label + '.');
+    }
+    if (credentials.some(secret => env[name] === secret || (secret.length >= 8 && env[name]?.includes(secret)))) {
+      issues.add('Credencial privada em variável pública.');
+    }
+  }
+  return [...issues];
 }
 
 function remoteOrigin(value) {
@@ -60,7 +68,7 @@ export function verifyReleaseEnvironment(target, env) {
   let config;
   try { config = accessConfig(env); } catch { /* Never print parser diagnostics. */ }
   if (!config) issues.push('Confira o ambiente da Vercel, o projeto Supabase e a conexão de eagle_api.');
-  if (!publicSettingsSafe(env, config)) issues.push('Variável pública não permitida ou com credencial privada.');
+  issues.push(...publicSettingIssues(env, config));
 
   if (target === 'staging' && env.EAGLE_ACCESS_PREVIEW_ONLY === '1') {
     if (Object.keys(env).some(name => /^(EAGLE_(HISTORY_|METRICS_)|ALPACA_|FMP_API_KEY$|MASSIVE_API_KEY$)/.test(name))) {
