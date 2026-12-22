@@ -1,0 +1,23 @@
+name: Chart zoom release verification
+
+on:
+  push:
+    branches: [codex/chart-zoom-main-checks]
+
+permissions:
+  contents: read
+
+jobs:
+  chart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - name: Check zoom, history and persistence
+        run: |
+          node --import ./test/register-tsx.mjs --test src/chart/chartView.test.ts src/chart/intraday.test.ts src/chart/liveSession.test.tsx src/useWorkspace.test.ts src/dashboard/DashboardGrid.test.tsx
+          node --import ./test/register-tsx.mjs --test --test-name-pattern='keeps loaded studies while zooming|keeps the chart and its studies intact|preserves and saves a zoom made before|carries the visible bars and the space on the right|a space of 20 is taken up|carried to another ticker, it is framed' src/chart/chartRules.test.tsx
+      - run: npm run build
