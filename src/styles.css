@@ -3470,17 +3470,26 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
    o gráfico quando ele é movido ou redimensionado, e o painel a recorta. */
 .chart-wings {
   position: absolute; top: 50%; translate: 0 -50%; z-index: 7;
-  display: flex; flex-direction: column; gap: 10px;
+  display: flex; flex-direction: column; gap: 6px;
 }
 .chart-wings-left { left: 0; }
 .chart-wings-right { right: 0; }
+/* Uma aba de verdade, não um desenho solto: o lado colado na borda do gráfico é reto,
+   o de dentro é arredondado, e abrir preenche de dourado. */
 .chart-wing {
-  display: grid; place-items: center; width: 22px; height: 40px; padding: 0;
-  border: 0; background: none; color: var(--gold); opacity: .7; cursor: pointer;
+  display: grid; place-items: center; width: 18px; height: 44px; padding: 0;
+  border: 1px solid color-mix(in srgb, var(--gold) 30%, transparent);
+  background: color-mix(in srgb, var(--gold) 11%, var(--surface-panel, #050505));
+  color: var(--gold); cursor: pointer;
+  transition: background-color .12s ease, border-color .12s ease, color .12s ease;
 }
-.chart-wing:hover, .chart-wing[data-open] {
-  opacity: 1; filter: drop-shadow(0 0 6px color-mix(in srgb, var(--gold) 50%, transparent));
+.chart-wings-left .chart-wing { border-left: 0; border-radius: 0 8px 8px 0; }
+.chart-wings-right .chart-wing { border-right: 0; border-radius: 8px 0 0 8px; }
+.chart-wing:hover {
+  background: color-mix(in srgb, var(--gold) 22%, var(--surface-panel, #050505));
+  border-color: color-mix(in srgb, var(--gold) 55%, transparent);
 }
+.chart-wing[data-open] { background: var(--gold); border-color: var(--gold); color: var(--surface-panel, #050505); }
 .chart-wings-right .chart-wing .wing-icon { scale: -1 1; }
 .wing-icon { fill: currentColor; }
 
@@ -3500,7 +3509,7 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
   display: flex; align-items: center; gap: 4px; padding: 0 4px; color: var(--gold);
   font: 600 10.5px/1 'Roboto Condensed', 'Arial Narrow', sans-serif; letter-spacing: .12em; text-transform: uppercase;
 }
-.wing-settings-side legend .wing-icon { width: 8px; height: 16px; }
+.wing-settings-side legend .wing-icon { width: 7px; height: 14px; }
 .wing-settings-empty { margin: 0 0 6px; color: var(--muted); font-size: 11px; }
 .wing-settings-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-size: 12px; }
 .wing-settings-add { display: grid; gap: 6px; }

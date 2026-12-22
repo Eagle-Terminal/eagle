@@ -1,16 +1,16 @@
 import { useEffect } from 'react';
 import type { DashboardPanel, WingSide } from '../workspace.ts';
 
-/* A asa é uma asa de águia vista de lado, com o ombro em cima e a ponta em baixo,
-   apontando para dentro da tela. A do lado direito é a mesma, espelhada pelo CSS.
-   São penas separadas porque um bico só, nesse tamanho, vira um borrão. */
+/* Asa de águia vista de lado: o ombro em cima, a ponta em baixo e três penas
+   abrindo para dentro da tela. A do lado direito é a mesma, espelhada pelo CSS.
+   É uma silhueta só, com os entalhes entre as penas recortados nela: penas soltas,
+   neste tamanho, viram um pente. O viewBox é apertado em volta do desenho para a
+   asa ocupar a aba inteira. */
 export function WingIcon() {
-  return <svg className="wing-icon" viewBox="0 0 22 46" width="16" height="34" aria-hidden="true">
-    <path d="M0 1h3v44H0z" />
-    <path d="M3 2c7 1 12 6 14 13-4-4-8-6-14-7z" />
-    <path d="M3 14c9 1 15 6 18 14-5-5-11-7-18-8z" />
-    <path d="M3 27c7 1 12 4 15 11-4-4-9-6-15-6z" />
-    <path d="M3 38c5 0 8 2 10 6-3-2-6-3-10-3z" />
+  return <svg className="wing-icon" viewBox="3 2 12 24.4" width="12" height="24" aria-hidden="true">
+    <path d="M3.4 2.6C5.1 8.4 6.4 16 7.8 25.4 10.2 23.8 11.8 21.9 12.8 19.6 11.6 19.9 10.4
+      19.9 9.2 19.6 12 17.8 13.8 15.4 14.6 12.4 13.4 12.9 12.2 13.2 11 13.2 13.1 11 14.1 8.4
+      13.9 5.4 12.9 6.2 11.8 6.8 10.6 7.2 11.4 5.6 11.3 4.1 10.4 2.8Z" />
   </svg>;
 }
 

@@ -560,9 +560,12 @@ function initializeWatchlists(panels: DashboardPanel[], source: MarketData) {
   let first = true;
   let changed = false;
   const next = panels.map(panel => {
-    if (panel.kind !== 'watchlist' || panel.wing) return panel;
-    const primary = first;
-    first = false;
+    if (panel.kind !== 'watchlist') return panel;
+    /* A watchlist de uma asa nunca é a principal da página nem divide o estado dela:
+       a lista escolhida na asa é só da asa. Sem estado próprio ela escreveria na
+       watchlist da página, que foi o bug de fechar a lateral de uma e fechar a outra. */
+    const primary = !panel.wing && first;
+    if (!panel.wing) first = false;
     if (primary || panel.watchlist) return panel;
     changed = true;
     return { ...panel, watchlist: watchlistState(source) };

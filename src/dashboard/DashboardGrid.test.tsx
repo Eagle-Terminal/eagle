@@ -876,6 +876,33 @@ describe('grade do dashboard no Eagle', () => {
     assert.match(grid.textContent!, /No NAAIM exposure reports available/);
   });
 
+  it('a asa do gráfico tem watchlist própria: fechar a lateral dela não mexe na da página', async () => {
+    seed([
+      { id: 'chart', kind: 'chart', x: 0, y: 0, w: 18, h: 18 },
+      { id: 'page-list', kind: 'watchlist', x: 18, y: 0, w: 18, h: 18 },
+      { id: 'wing-list', kind: 'watchlist', wing: { side: 'left', of: 'chart' }, x: 0, y: 0, w: 1, h: 1 },
+    ]);
+    const grid = await open();
+    // A asa fica fora da grade: na página só aparecem o gráfico e a watchlist dela.
+    assert.equal(panelsIn(grid).length, 2);
+    const page = [...panelsIn(grid)][1];
+
+    await click(byLabel('Watchlist wing', grid));
+    const wing = grid.querySelector('.grid-panel[data-wing]')!;
+    assert.equal(wing.getAttribute('data-wing'), 'left');
+
+    await click(byLabel('Folders and Watchlist divider', wing));
+    assert.equal(byLabel('Folders and watchlists', wing).hasAttribute('hidden'), true);
+    assert.equal(byLabel('Folders and watchlists', page).hasAttribute('hidden'), false);
+    // O que a asa escreve fica na asa; a watchlist da página usa o estado do painel.
+    const saved = savedPanels()!;
+    assert.equal(saved.find(panel => panel.id === 'wing-list')?.watchlist?.treeCollapsed, true);
+    assert.equal(saved.find(panel => panel.id === 'page-list')?.watchlist, undefined);
+
+    await click(keylessButton('Sectors', byLabel('Folders and watchlists', page)));
+    assert.equal(savedPanels()!.find(panel => panel.id === 'wing-list')?.watchlist?.listId, undefined);
+  });
+
   it('mantém a lateral, a lista e o ativo selecionado independentes em duas caixas de Watchlist', async () => {
     seed([
       { id: 'first', kind: 'watchlist', x: 0, y: 0, w: 18, h: 18 },
