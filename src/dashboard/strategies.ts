@@ -31,6 +31,13 @@ export type StrategyColumn = typeof STRATEGY_COLUMNS[number];
 export const STRATEGY_COLUMN_NAMES: Record<StrategyColumn, string> =
   { profit: 'Profit', drawdown: 'Drawdown', history: 'History' };
 
+/* Em grupos, como o + das colunas da watchlist. Hoje são três, mas a caixa de
+   métricas da estratégia traz as pesadas, e elas entram aqui pelo mesmo caminho. */
+export const STRATEGY_COLUMN_GROUPS: { name: string; columns: StrategyColumn[] }[] = [
+  { name: 'Result', columns: ['profit', 'drawdown'] },
+  { name: 'Test', columns: ['history'] },
+];
+
 /* Guarda a ordem e a largura, como as colunas da watchlist: a posição no vetor é a
    ordem na tela, e a largura ausente quer dizer "a de fábrica", para a caixa nascer
    arrumada e só guardar o que a pessoa mexeu. */

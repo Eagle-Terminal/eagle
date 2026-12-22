@@ -3551,7 +3551,7 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .strategies-panel { display: flex; flex-direction: column; min-height: 0; overflow: auto; }
 .strategies-panel .market-tree-row { flex: none; background: transparent; }
 .strategies-new { flex: none; margin-right: auto; width: auto; height: 15px; padding: 0 5px; font-size: 10px; letter-spacing: .04em; text-transform: uppercase; }
-.strategies-columns { background: transparent; color: var(--muted); font-size: 10px; letter-spacing: .04em; text-transform: uppercase; }
+.strategies-panel .strategies-columns { background: var(--surface-raised, #151515); color: var(--muted); font-size: 10px; letter-spacing: .04em; text-transform: uppercase; }
 .strategy-row[data-active] > .strategies-row-name,
 .strategy-row:hover > .strategies-row-name { color: var(--gold); }
 /* O ⋯ da casa sai do fluxo fora do hover; aqui ele guarda o lugar, debaixo do +, senão
@@ -3567,25 +3567,18 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
    cede espaço é o nome, que se reconhece pelo começo. Só uma watchlist de nome longo
    passa dos 84px e é cortada. */
 .strategy-on { flex: none; max-width: 84px; overflow: hidden; text-overflow: ellipsis;
-  white-space: nowrap; color: var(--muted); }
+  white-space: nowrap; text-align: center; color: var(--muted); }
 /* Cada número tem largura própria e não encolhe. Numa caixa estreita quem aperta é o
    nome, que se reconhece pelo começo; um valor cortado no fim não diz nada. */
-.strategy-cell { flex: none; overflow: hidden; text-align: right; font-variant-numeric: tabular-nums; }
+.strategy-cell { flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; font-variant-numeric: tabular-nums; }
 /* A largura de cada coluna vem do estado, em style, porque a pessoa arrasta a alça.
    Sem overflow escondido: a alça fica em cima da divisa, meio para fora da coluna. */
 /* Esticada na altura da linha: sem isto a alça tem a altura da palavra, uns treze
    pixels, e pegar a divisa vira pontaria. */
 .strategy-column { position: relative; overflow: visible; align-self: stretch;
-  display: flex; align-items: center; justify-content: flex-end; }
-/* Dez pixels de alvo para um traço de dois: acertar uma borda de 6px com o mouse numa
-   linha de 15px de altura é sorte, e redimensionar não pode depender de sorte. */
-.strategy-column > .market-column-resize { z-index: 1; right: -5px; width: 10px; background: transparent; }
-.strategy-column > .market-column-resize::before { content: ''; position: absolute; top: 0; bottom: 0; left: 2px; width: 6px; }
-.strategy-column > .market-column-resize:is(:hover, :active, :focus-visible) { background: transparent; outline: none; }
-.strategy-column > .market-column-resize:is(:hover, :active, :focus-visible)::before { background: var(--gold); }
-/* Afastado da divisa para a barra amarela do hover não passar por cima da palavra.
-   Vale para todos os rótulos, então eles continuam alinhados entre si. */
-.strategy-column-label { padding-right: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: grab; }
+  display: flex; align-items: center; justify-content: center; }
+.strategy-column > .market-column-resize { z-index: 1; }
+.strategy-column-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: grab; }
 .strategy-column-label:active { cursor: grabbing; }
 .strategies-columns [data-watch-drop='before'] { box-shadow: inset 2px 0 var(--gold); }
 .strategies-columns [data-watch-drop='after'] { box-shadow: inset -2px 0 var(--gold); }

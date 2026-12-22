@@ -3,8 +3,10 @@ import type { PointerEvent } from 'react';
 import type { ApplyAction } from '../useWorkspace.ts';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
 import { useWatchDrag } from './watchDrag.ts';
+import { MetricGroup } from './MetricGroups.tsx';
+import { normalizeSearch, SearchField } from './SearchField.tsx';
 import { clampColumn, emptyStrategy, MAX_STRATEGIES, MAX_STRATEGY_RULES, RULE_OPS, STRATEGY_COLUMN_NAMES,
-  STRATEGY_COLUMNS, STRATEGY_MODES, strategyColumnWidth, strategySummary, validStrategy, windowShort,
+  STRATEGY_COLUMN_GROUPS, STRATEGY_MODES, strategyColumnWidth, strategySummary, validStrategy, windowShort,
   WINDOW_UNITS } from './strategies.ts';
 import type { Strategy, StrategyColumn, StrategyColumnState, StrategyMode, StrategyRule, StrategyUniverse,
   WindowUnit } from './strategies.ts';
@@ -165,6 +167,9 @@ export function StrategiesPanel({ strategies, lists, selected, onSelect, apply, 
   const [metrics, setMetrics] = useState<HTMLElement>();
   /* Enquanto arrasta, a largura vive aqui: gravar a cada pixel escreveria no espaço de
      trabalho dezenas de vezes por segundo. Só ao soltar é que vira estado salvo. */
+  const [metricQuery, setMetricQuery] = useState('');
+  const [fechados, setFechados] = useState<string[]>([]);
+  const busca = normalizeSearch(metricQuery);
   const [preview, setPreview] = useState<{ id: StrategyColumn; width: number }>();
   const resizing = useRef<{ id: StrategyColumn; pointerId: number; x: number; width: number; scale: number }>(null);
   const drag = useWatchDrag();
@@ -338,14 +343,27 @@ export function StrategiesPanel({ strategies, lists, selected, onSelect, apply, 
       </p>}
     </ActionMenu>}
 
-    {metrics && <ActionMenu anchor={metrics} alignEnd label="Metrics shown" onClose={() => setMetrics(undefined)}>
-      {STRATEGY_COLUMNS.map(column => <button key={column} type="button" role="menuitemcheckbox" tabIndex={-1}
-        aria-checked={columns.some(item => item.id === column)}
-        onClick={() => onColumns(columns.some(item => item.id === column)
-          ? columns.filter(item => item.id !== column)
-          : [...columns, { id: column }])}>
-        {columns.some(item => item.id === column) ? '✓ ' : ''}{STRATEGY_COLUMN_NAMES[column]}
-      </button>)}
+    {metrics && <ActionMenu anchor={metrics} alignEnd label="Add metric" maxHeight={280}
+      onClose={() => { setMetrics(undefined); setMetricQuery(''); }}
+      pinnedHeader={<div className="picker-header">
+        <SearchField label="Search metrics" placeholder="Search" value={metricQuery} onChange={setMetricQuery} />
+      </div>}>
+      {STRATEGY_COLUMN_GROUPS.map(({ name, columns: doGrupo }) => {
+        const achados = doGrupo.filter(id => !busca || normalizeSearch(STRATEGY_COLUMN_NAMES[id]).includes(busca));
+        if (!achados.length) return null;
+        return <MetricGroup key={name} name={name} count={achados.length}
+          expanded={!!busca || !fechados.includes(name)}
+          toggle={() => busca ? setMetricQuery('') : setFechados(current =>
+            current.includes(name) ? current.filter(group => group !== name) : [...current, name])}>
+          {achados.map(id => {
+            const posta = columns.some(item => item.id === id);
+            return <button key={id} type="button" role="menuitemcheckbox" aria-checked={posta} tabIndex={-1}
+              onClick={() => onColumns(posta ? columns.filter(item => item.id !== id) : [...columns, { id }])}>
+              {posta ? '✓ ' : ''}{STRATEGY_COLUMN_NAMES[id]}
+            </button>;
+          })}
+        </MetricGroup>;
+      })}
     </ActionMenu>}
   </div>;
 }
