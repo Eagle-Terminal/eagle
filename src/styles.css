@@ -962,6 +962,8 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .action-menu .market-column-rule button { justify-content: center; padding: 3px 0; }
 .market-column-editor label:has(input:not([type]), select) { display: grid; gap: 3px; }
 .market-column-editor :is(label input:not([type]), textarea) { min-width: 0; padding: 3px 5px; border: 1px solid var(--control-line, #373737); border-radius: 2px; background: var(--surface-raised, #111); color: inherit; font: inherit; }
+.market-column-comparison { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 72px); gap: 4px; }
+.market-column-comparison :is(input, select) { min-width: 0; }
 .market-boolean-mark { display: block; font-size: 15px; font-weight: 900; line-height: 1; color: var(--muted); }
 .market-boolean-mark[data-pass='true'] { color: var(--market-positive); }
 .market-boolean-mark[data-pass='false'] { color: var(--market-negative); }

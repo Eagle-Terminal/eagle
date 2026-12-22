@@ -43,7 +43,7 @@ function addMetric(layout: string[][], id: string) {
   column?.push(id);
 }
 const allMetricLabels = metrics.flat();
-const groupNames = new Set<string>(['Results', ...metricSections]);
+const groupNames = new Set<string>(['Default', 'Results', ...metricSections]);
 const fieldKey = (label: string) => eagleMetricIds.get(label)?.replace('-', '_') ?? label;
 
 function closedGroups({ closedMetricGroups }: MetricsPreferences) {
@@ -501,8 +501,9 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
       }))} />}
       {!search && !selection.active && <MetricsProfiles data={data} update={update} metricLabels={allMetricLabels} selected={selected} symbol={symbol}
         onChoose={chooseTemplate} editor={templateEditor} closeEditor={() => setTemplateEditor(undefined)} onClassChange={() => setManualTemplate(undefined)} />}
-      {shownTables.length > 0 && <MetricGroup name="Results" expanded={Boolean(search) || !closed.includes('Results')}
-        toggle={() => toggleGroup('Results')}>
+      {(!search || shownTables.length > 0) && <MetricGroup name="Default" expanded={Boolean(search) || !closed.includes('Default')}
+        toggle={() => toggleGroup('Default')}>
+        <div role="group" aria-label="Results">
         {selection.active ? shownTables.map(table => <button key={table} type="button" role="menuitemcheckbox"
           aria-checked={selection.ids.has(table)} tabIndex={-1} onClick={() => selection.toggle(table)}>{table}</button>)
           : <>
@@ -513,6 +514,14 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
                 aria-checked={resultTables.includes(table)} onClick={() => toggleResultTable(table)}>{resultTableNames[table]}</button>)}
             </div>}
           </>}
+        </div>
+        {!search && allMetricLabels.map(label => {
+          const key = fieldKey(label);
+          return <button key={key} type="button" tabIndex={-1}
+            role={selection.active ? 'menuitemcheckbox' : 'menuitem'}
+            aria-checked={selection.active ? selection.ids.has(key) : undefined}
+            onClick={() => selection.active ? selection.toggle(key) : updateVisibility([key], true, true)}>{label}</button>;
+        })}
       </MetricGroup>}
       <MetricCatalogPicker symbol={symbol} search={search}
         closed={closed} toggle={toggleGroup} hasResults={Boolean(shownTables.length)}
