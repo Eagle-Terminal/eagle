@@ -3474,7 +3474,7 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
    dentro é arredondado; abrir preenche de dourado. */
 .grid-panel { --wing-head: 23px; --wing-tab: 20px; }
 .chart-wing {
-  position: absolute; z-index: 7; display: grid; place-items: center; padding: 0;
+  position: absolute; z-index: 7; display: grid; place-items: center; place-content: center; padding: 0;
   border: 1px solid color-mix(in srgb, var(--gold) 30%, transparent);
   background: color-mix(in srgb, var(--gold) 11%, var(--surface-panel, #050505));
   color: var(--gold); cursor: grab; touch-action: none;
@@ -3484,13 +3484,13 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
   width: 18px; height: 44px; translate: 0 -50%;
   top: calc(var(--wing-head) + var(--wing-at, .5) * (100% - var(--wing-head)));
 }
-.chart-wing[data-side='left'] { left: 0; border-left: 0; border-radius: 0 8px 8px 0; }
-.chart-wing[data-side='right'] { right: 0; border-right: 0; border-radius: 8px 0 0 8px; }
+.chart-wing[data-side='left'] { left: -1px; border-left-color: transparent; border-radius: 0 8px 8px 0; }
+.chart-wing[data-side='right'] { right: -1px; border-right-color: transparent; border-radius: 8px 0 0 8px; }
 .chart-wing[data-side='top'], .chart-wing[data-side='bottom'] {
   width: 44px; height: 18px; translate: -50% 0; left: calc(var(--wing-at, .5) * 100%);
 }
-.chart-wing[data-side='top'] { top: var(--wing-head); border-top: 0; border-radius: 0 0 8px 8px; }
-.chart-wing[data-side='bottom'] { bottom: 0; border-bottom: 0; border-radius: 8px 8px 0 0; }
+.chart-wing[data-side='top'] { top: calc(var(--wing-head) - 1px); border-top-color: transparent; border-radius: 0 0 8px 8px; }
+.chart-wing[data-side='bottom'] { bottom: -1px; border-bottom-color: transparent; border-radius: 8px 8px 0 0; }
 .chart-wing:hover {
   background: color-mix(in srgb, var(--gold) 22%, var(--surface-panel, #050505));
   border-color: color-mix(in srgb, var(--gold) 55%, transparent);
