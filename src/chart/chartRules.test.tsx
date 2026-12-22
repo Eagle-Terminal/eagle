@@ -229,18 +229,33 @@ it('reorders indicator panes across price and starts a ruler with a double click
     const rsi = chart.panes.find(pane => pane !== price && pane !== volume)!;
     assert.ok(rsi);
     assert.equal((volume.series[0].data.at(-1) as { color: string }).color, '#858585');
-    const moveUp = byLabel(`Move ${indicatorLabel(indicator)} up`);
+    const controls = byLabel(`${indicatorLabel(indicator)} position`, chart.el) as HTMLElement;
+    const moveUp = byLabel(`Move ${indicatorLabel(indicator)} up`, controls) as HTMLButtonElement;
+    const moveDown = byLabel(`Move ${indicatorLabel(indicator)} down`, controls) as HTMLButtonElement;
+    assert.equal(controls.style.top, `${100 * rsi.top / chart.height}%`);
+    assert.equal(byLabel('Indicators').contains(controls), false);
+    assert.equal(moveDown.disabled, true);
     await click(moveUp);
     assert.deepEqual(chart.panes, [price, rsi, volume]);
     await click(moveUp);
     assert.deepEqual(chart.panes, [rsi, price, volume]);
     assert.equal(chart.drawings.pane, price);
+    await settle(service);
+    assert.equal(controls.style.top, '0%');
+    assert.equal(moveUp.disabled, true);
+    assert.equal(moveDown.disabled, false);
+    const priceOverlay = document.querySelector<HTMLElement>('.chart-price-overlay')!;
+    const navigation = byLabel('Chart navigation', chart.el) as HTMLElement;
+    assert.equal(priceOverlay.style.top, `${100 * price.top / chart.height}%`);
+    assert.equal(navigation.style.top, `${100 * (price.top + price.height) / chart.height}%`);
     const event = mock.fn();
     const off = chart.drawings.on(event);
     await dispatch(chart.el, new MouseEvent('dblclick', { bubbles: true, button: 0,
       clientX: chart.plotLeft + 100, clientY: price.top + price.height / 2 }));
     assert.ok(event.mock.calls.some(call => call.arguments[0]?.type === 'ruler' && call.arguments[0]?.active === true));
     off();
+    await click(moveDown);
+    assert.deepEqual(chart.panes, [price, rsi, volume]);
   } finally { service.close(); }
 });
 

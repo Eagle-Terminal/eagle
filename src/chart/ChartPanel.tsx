@@ -36,6 +36,7 @@ import { ChartSymbolSearch } from './ChartSymbolSearch.tsx';
 import type { ChartSearchSymbol } from './ChartSymbolSearch.tsx';
 import { LIGHT_THEME_COLORS, toolDefaults, type Chart, type Badge, type ChartColors, type CrosshairStyle, type Drawing, type DrawingStyle, type GridMode, type IndicatorLabelMode, type LineStyle, type Pane, type PriceLine, type Series, type ToolId } from './engine/index.ts';
 import { ChartView } from './engine/react/ChartView.tsx';
+import type { LayoutEvent } from './engine/types.ts';
 import { navigateTime } from './engine/interaction.ts';
 import { displayChartTime, extendedSessionBands } from './barAggregation.ts';
 import type { Bar } from './barAggregation.ts';
@@ -77,28 +78,10 @@ const TIME_NAVIGATION_BUTTONS = [
   ['zoomOut', '−', 'Zoom out'],
 ] as const;
 
-function ChartNavigation({ chart, visibility }: { chart: Chart; visibility: 'On hover' | 'Always' }) {
-  const [position, setPosition] = useState<{ left: string; top: string }>();
-
-  useEffect(() => {
-    function place() {
-      const pricePane = chart.panes[0];
-      if (!pricePane?.height || !chart.plotWidth) {
-        setPosition(undefined);
-        return;
-      }
-      setPosition({
-        left: `${100 * (chart.plotLeft + chart.plotWidth / 2) / chart.width}%`,
-        top: `${100 * (pricePane.top + pricePane.height) / chart.height}%`,
-      });
-    }
-
-    place();
-    return chart.on('layout', place);
-  }, [chart]);
-
-  if (!position) return null;
-  return <div className="chart-navigation" role="group" aria-label="Chart navigation" data-visibility={visibility} style={position}>
+function ChartNavigation({ chart, visibility, left, top }: {
+  chart: Chart; visibility: 'On hover' | 'Always'; left: string; top: string;
+}) {
+  return <div className="chart-navigation" role="group" aria-label="Chart navigation" data-visibility={visibility} style={{ left, top }}>
     {TIME_NAVIGATION_BUTTONS.map(([action, icon, label]) =>
       <button key={action} type="button" aria-label={label} title={label} onClick={() => navigateTime(chart, action)}>
         {icon}
@@ -671,12 +654,11 @@ function studyLineOptions(indicator: ChartSettings['indicators'][number], defaul
   };
 }
 
-function ChartDataLine({ chart, bars, staticEnd, symbol, fundamentals, dataValues, timeframe, appearance, indicators, seriesByStudy, selectedId, open, move, pilotControls, utc = false }: {
+function ChartDataLine({ chart, bars, staticEnd, symbol, fundamentals, dataValues, timeframe, appearance, indicators, seriesByStudy, selectedId, open, pilotControls, utc = false }: {
   chart: Chart | null; bars: Bar[]; timeframe: Timeframe; appearance: Appearance; utc?: boolean;
   symbol: string | null; fundamentals?: Fundamentals; dataValues?: ReturnType<typeof dataBarValues>;
   indicators: ChartSettings['indicators']; seriesByStudy: Map<string, StudySeries>;
   selectedId?: string; staticEnd?: number; open: (anchor: HTMLButtonElement, id: string) => void;
-  move: (id: string, direction: -1 | 1) => void;
   pilotControls?: ReactNode;
 }) {
   const [index, setIndex] = useState<number | null>(null);
@@ -757,11 +739,8 @@ function ChartDataLine({ chart, bars, staticEnd, symbol, fundamentals, dataValue
     </div>
     {appearance.showLegend && <div className="chart-panel-legend" aria-label="Indicators"
       data-layout={options?.legendLayout === 'Stacked' ? 'stacked' : undefined}>
-      {studies.map(({ indicator, label, readout, inputs, shown, showValues }) => {
-        const pane = seriesByStudy.get(indicator.id)?.pane;
-        const paneIndex = chart && pane && pane !== chart.drawings.pane ? chart.panes.indexOf(pane) : -1;
-        return <span className="chart-indicator-label" key={indicator.id}>
-        <button type="button" style={{ color: indicator.builder
+      {studies.map(({ indicator, label, readout, inputs, shown, showValues }) =>
+        <button key={indicator.id} type="button" style={{ color: indicator.builder
           ? seriesByStudy.get(indicator.id)?.series[0]?.options.color ?? indicator.color : indicator.color }} aria-haspopup="dialog" aria-label={label}
           aria-expanded={selectedId === indicator.id} data-off-timeframe={!shown || undefined}
           title={shown ? `Edit ${label}` : `${label} is hidden on this timeframe`}
@@ -773,15 +752,7 @@ function ChartDataLine({ chart, bars, staticEnd, symbol, fundamentals, dataValue
           }}>{label}
           {inputs && <span> ({inputs})</span>}
           {showValues && readout && <span> {readout}</span>}
-        </button>
-        {paneIndex >= 0 && chart && <span className="chart-indicator-move">
-          <button type="button" aria-label={`Move ${label} up`} title="Move up" disabled={paneIndex === 0}
-            onClick={() => move(indicator.id, -1)}>↑</button>
-          <button type="button" aria-label={`Move ${label} down`} title="Move down" disabled={paneIndex === chart.panes.length - 1}
-            onClick={() => move(indicator.id, 1)}>↓</button>
-        </span>}
-        </span>;
-      })}
+        </button>)}
     </div>}
     {dataBox && (dataBox.length > 0 || studyData.length > 0) && <dl className="chart-data-box" aria-label="Candle data">
       {dataBox.map(({ field }) => <div key={field}><dt>{field}</dt><dd>{values[field] ?? '-'}</dd></div>)}
@@ -812,6 +783,8 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
 }) {
   const scaleZoom = size === 'small' ? 0.85 : size === 'large' ? 1.15 : 1;
   const [chart, setChart] = useState<Chart | null>(null);
+  const [layout, setLayout] = useState<LayoutEvent>();
+  useLayoutEffect(() => chart?.on('layout', setLayout), [chart]);
   const [menu, setMenu] = useState<OpenMenu>();
   const [context, setContext] = useState<ChartContext>();
   const [rangeSelection, setRangeSelection] = useState<{ id: string; first?: number }>();
@@ -1439,6 +1412,9 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   const savedNavigation = appearance.advanced?.navigationVisibility;
   const navigationVisibility = savedNavigation === 'Always' || savedNavigation === 'Never'
     ? savedNavigation : CHART_NAVIGATION_VISIBILITY[0];
+  const priceIndex = chart?.panes.findIndex(pane => pane === chart.drawings.pane) ?? -1;
+  const pricePane = layout?.panes[priceIndex];
+  const priceTop = chart?.height && pricePane ? `${100 * pricePane.top / chart.height}%` : undefined;
   return <>
     {header({
       shortcuts: <ChartShortcuts toolbar={toolbar} capacity={capacity} shortcuts={shown} isActive={activeShortcut}
@@ -1491,15 +1467,33 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
         <div className="chart-plot">
         <ChartView className="chart-panel-canvas" options={CHART_OPTIONS} onChart={setChart}
           aria-label={`${symbol ?? 'Historical'} chart`}>
-          {chart && !settings.staticMode && navigationVisibility !== 'Never' &&
-            <ChartNavigation chart={chart} visibility={navigationVisibility} />}
+          {chart && layout && chart.width > 0 && chart.height > 0 && pricePane && pricePane.height > 0 &&
+            !settings.staticMode && navigationVisibility !== 'Never' &&
+            <ChartNavigation chart={chart} visibility={navigationVisibility}
+              left={`${100 * (layout.plotLeft + layout.plotWidth / 2) / chart.width}%`}
+              top={`${100 * (pricePane.top + pricePane.height) / chart.height}%`} />}
+          {chart && layout && activeIndicators.map(indicator => {
+            const pane = studySeries.get(indicator.id)?.pane;
+            const index = pane ? chart.panes.indexOf(pane) : -1;
+            const bounds = layout.panes[index];
+            if (index === priceIndex || !bounds?.height || !layout.plotWidth || !chart.width || !chart.height) return null;
+            const label = indicatorLabel(indicator);
+            return <div key={indicator.id} className="chart-indicator-move" role="group" aria-label={`${label} position`}
+              style={{ left: `${100 * (layout.plotLeft + layout.plotWidth) / chart.width}%`, top: `${100 * bounds.top / chart.height}%` }}>
+              <button type="button" aria-label={`Move ${label} up`} title="Move up" disabled={index === 0}
+                onClick={() => moveStudy(indicator.id, -1)}>↑</button>
+              <button type="button" aria-label={`Move ${label} down`} title="Move down" disabled={index === chart.panes.length - 1}
+                onClick={() => moveStudy(indicator.id, 1)}>↓</button>
+            </div>;
+          })}
         </ChartView>
         {chart && Array.from(builderResults, ([id, result]) => {
           const pane = studySeries.get(id)?.pane;
           return pane && result.graphics ? <PineOverlay key={id} chart={chart} pane={pane} result={result.graphics} /> : null;
         })}
         {emptyRange && <div className="chart-static-empty" role="status">No bars in this range.</div>}
-        {!emptyRange && <div className="chart-overlay">
+        {!emptyRange && <div className="chart-price-overlay" style={{ top: priceTop }}>
+          <div className="chart-overlay">
           <ChartDataLine chart={chart} bars={bars} symbol={metricSymbol} dataValues={historicalStatic ? undefined : dataValues}
             fundamentals={metricSymbol ? fundamentals : undefined} timeframe={settings.timeframe} appearance={appearance} utc={cryptoPair}
             indicators={historyPilot ? activeIndicators : availableIndicators} seriesByStudy={studySeries} selectedId={selectedIndicator?.id}
@@ -1509,7 +1503,8 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
               {appearance.advanced?.dataTimeframe !== false && <span>{settings.timeframe}</span>}
               <span className="chart-panel-source">{cryptoPair ? 'Alpaca Crypto · 24h UTC' : intradayChart ? `Alpaca SIP · ${extended ? 'extended hours' : 'regular hours'}` : 'Alpaca SIP'}</span>
             </> : undefined}
-            open={(anchor, id) => { setContext(undefined); toggle('indicator', anchor, id); }} move={moveStudy} />
+            open={(anchor, id) => { setContext(undefined); toggle('indicator', anchor, id); }} />
+          </div>
         </div>}
         {historyPilot && !bars.length && historyStatus && <div className="chart-history-status">
           <span role="status">{historyStatus.text}</span>

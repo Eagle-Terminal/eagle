@@ -34,7 +34,7 @@ export function ChartContextMenu({ request, chart, settings, change, open, onClo
       <hr className="action-menu-divider" />
       {([['Linear', 'linear'], ['Logarithmic', 'log'], ['Percentage', 'percent']] as const).map(([label, mode]) =>
         item(label, mode === 'percent' ? '%' : '╱', () => {
-          if (region.kind === 'priceAxis' && region.pane === chart.panes[0]) {
+          if (region.kind === 'priceAxis' && region.pane === chart.drawings.pane) {
             change(current => ({ ...current, appearance: { ...current.appearance, scale: mode } }));
           } else {
             scale.setMode(mode);
