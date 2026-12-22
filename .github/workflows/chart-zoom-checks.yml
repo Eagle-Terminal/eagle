@@ -12,12 +12,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 5
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
       - run: npm ci
       - name: Check zoom, history and persistence
         run: |
-          node --import ./test/register-tsx.mjs --test src/chart/chartView.test.ts src/chart/liveSession.test.tsx src/useWorkspace.test.ts
-          node --import ./test/register-tsx.mjs --test --test-name-pattern='keeps loaded studies while zooming|carries the visible bars and the space on the right' src/chart/chartRules.test.tsx
+          node --import ./test/register-tsx.mjs --test src/chart/chartView.test.ts src/chart/intraday.test.ts src/chart/liveSession.test.tsx src/useWorkspace.test.ts
+          node --import ./test/register-tsx.mjs --test --test-name-pattern='keeps loaded studies while zooming|keeps the chart and its studies intact|carries the visible bars and the space on the right|a space of 20 is taken up|carried to another ticker, it is framed' src/chart/chartRules.test.tsx
       - run: npm run build
+      - name: Confirm the previous preview reproduced the redundant live redraw
+        run: |
+          git restore --source b3c7df75a2925a28fc6ac5f7aa79d8ca7a4d94b2 --worktree -- src/chart/ChartPanel.tsx src/chart/barAggregation.ts src/chart/historyPilot.ts src/chart/intraday.ts
+          if node --import ./test/register-tsx.mjs --test --test-name-pattern='keeps the chart and its studies intact' src/chart/chartRules.test.tsx > /tmp/eagle-chart-baseline.log 2>&1; then
+            cat /tmp/eagle-chart-baseline.log
+            exit 1
+          fi
+          grep -m 1 'the same bars do not replace the timeline' /tmp/eagle-chart-baseline.log
