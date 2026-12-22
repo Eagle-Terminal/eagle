@@ -1,13 +1,13 @@
 import { dailyRevision, observeDailyRevision, onDailyRevision, resetDailyRevisions } from './dailyRevision.ts';
 import { panelRequest } from './panelRequests.ts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { groupDailyBars, exchangeChartTime, nextTimeframeStart, sameBar } from './barAggregation.ts';
+import { groupDailyBars, exchangeChartTime, nextTimeframeStart } from './barAggregation.ts';
 import type { Bar } from './barAggregation.ts';
 import type { HistoryNeed } from './chartView.ts';
 import { HISTORY_INITIAL_BARS, HISTORY_SEARCH, historyIntervalOf, historyIntervalsFor, historySymbolFor,
   historyTimeframesFor, isHistorySeries, isHistorySymbol } from './historyUniverse.ts';
 import type { HistoryInterval, HistoryTimeframe } from './historyUniverse.ts';
-import { INTRADAY_BASES, basePerBar, groupClock, intradayBase, intradayMinutes, intradayNeed, intradayStretch, isIntradayTimeframe, sessionLimits } from './intraday.ts';
+import { INTRADAY_BASES, basePerBar, groupClock, intradayBase, intradayMinutes, intradayNeed, intradayStretch, isIntradayTimeframe, sameBar, sessionLimits } from './intraday.ts';
 import type { IntradayTimeframe, SessionMode } from './intraday.ts';
 import { liveAnswered, useLiveSessions, withLiveSession, withProvisionalDaily } from './liveSession.ts';
 import type { LiveSession } from './liveSession.ts';

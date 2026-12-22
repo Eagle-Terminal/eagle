@@ -273,6 +273,38 @@ it('keeps the chart and its studies intact when the new ticker repeats the live 
   } finally { service.close(); }
 });
 
+it('preserves and saves a zoom made before the new ticker finishes loading', async () => {
+  const service = chartService();
+  const head = Promise.withResolvers<void>();
+  const fetch = service.fetch;
+  service.fetch = async (url, init) => {
+    const request = new URL(url, 'http://localhost');
+    if (request.pathname === '/api/chart-history' && request.searchParams.get('symbol') === 'AVGO') await head.promise;
+    return fetch(url, init);
+  };
+  try {
+    const saved: SavedChartView = { symbol: 'AAPL', interval: '1D', follow: true, bars: 40, offset: 10, from: 0, to: 0 };
+    const { control } = await open(service, 'AAPL', '1D', { views: { '1D': saved } });
+    await act(async () => control.setSymbol('AVGO'));
+    const chart = control.chart!;
+    assert.equal(chart.times.length, 0);
+    const slots = () => chart.timeScale.width / chart.timeScale.spacing;
+    assert.ok(Math.abs(slots() - 50) < 0.1, 'keeps the carried zoom while waiting');
+    await wheel(chart, { deltaY: 100 });
+    const requested = slots();
+    assert.ok(requested > 50);
+
+    head.resolve();
+    await settle(service);
+    await gestureSaved();
+    assert.ok(chart.times.length > 40);
+    assert.ok(Math.abs(slots() - requested) < 0.1, 'applies the zoom to the loaded ticker');
+    const view = control.views['1D']!;
+    assert.equal(view.symbol, 'AVGO');
+    assert.ok(Math.abs(view.bars + view.offset - requested) < 0.1, 'persists the zoom requested during loading');
+  } finally { head.resolve(); service.close(); }
+});
+
 describe('the 20 timeframes of the Eagle', () => {
   it('are open to every symbol of the catalog, through the chart search and the history route', () => {
     assert.equal(historyPilot, true);
