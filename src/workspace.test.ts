@@ -724,3 +724,24 @@ test('as colunas salvas no formato da primeira versão não derrubam o espaço d
   // E a coluna que esta versão não conhece também.
   assert.equal(parseWorkspace(comPainel(['sharpe'])), null);
 });
+
+test('apagar uma pasta de estratégias devolve as estratégias dela à raiz', () => {
+  const base = initialWorkspace();
+  const feita = (overrides: Record<string, unknown>) => ({
+    id: 's1', name: 'Breakout', mode: 'rules', code: '', entry: [{ left: 'close', op: '>', right: 'sma(200)' }],
+    exit: [], universe: { kind: 'symbol', symbol: 'AAPL' }, window: { unit: 'years', amount: 1 },
+    created: '2026-12-22T10:00:00.000Z', updated: '2026-12-22T10:00:00.000Z', ...overrides,
+  });
+  const comPasta = reduce(reduce(base,
+    { type: 'update-strategy-folders', update: () => [{ id: 'f1', name: 'Sistemáticas' }] }),
+    { type: 'update-strategies', update: () => [feita({ folderId: 'f1' }) as never] });
+  assert.equal(comPasta.strategies?.[0].folderId, 'f1');
+
+  const semPasta = reduce(comPasta, { type: 'update-strategy-folders', update: () => [] });
+  assert.deepEqual(semPasta.strategyFolders, []);
+  /* A estratégia continua inteira, só que fora de pasta: sumir com o trabalho da pessoa
+     porque ela apagou uma pasta seria perder o que ela escreveu. */
+  assert.equal(semPasta.strategies?.length, 1);
+  assert.equal(semPasta.strategies?.[0].folderId, null);
+  assert.equal(semPasta.strategies?.[0].name, 'Breakout');
+});

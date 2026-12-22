@@ -1,7 +1,7 @@
 import { validTheses } from './dashboard/theses.ts';
 import type { Thesis } from './dashboard/theses.ts';
-import { validStrategies, validStrategyColumns } from './dashboard/strategies.ts';
-import type { Strategy, StrategyColumn, StrategyColumnState } from './dashboard/strategies.ts';
+import { validStrategies, validStrategyColumns, validStrategyFolders } from './dashboard/strategies.ts';
+import type { Strategy, StrategyColumn, StrategyColumnState, StrategyFolder } from './dashboard/strategies.ts';
 import type { SeparatorOrientation } from './dashboard/SeparatorActions.tsx';
 import { isAppPage, isSettingsPageId } from './settingsNavigation.ts';
 import type { AppPage, SettingsPageId } from './settingsNavigation.ts';
@@ -135,7 +135,7 @@ export type PanelSize = typeof PANEL_SIZES[number];
 export const WING_SIDES = ['left', 'right', 'top', 'bottom'] as const;
 export type WingSide = typeof WING_SIDES[number];
 export type PanelWing = { side: WingSide; of: string; at: number };
-export type DashboardPanel = { id: string; kind: string; wing?: PanelWing; x: number; y: number; w: number; h: number; overlay?: true; separatorOrientation?: SeparatorOrientation; separatorBetween?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; watchlist?: WatchlistState; watchlistSelection?: string | null; large?: true; bubbleChart?: BubbleChartSettings; heatMap?: HeatMapSettings; performanceChart?: PerformanceSettings; seasonality?: SeasonalitySettings; grotection?: GrotectionSettings; news?: NewsSettings; dexFlow?: DexFlowSettings; cvd?: DexFlowSettings; rvol?: DexFlowSettings; whale?: WhaleSettings; depth?: DepthSettings; transfers?: TransferSettings; marketStatus?: MarketStatusSettings; worldMap?: WorldMapSettings; industryRanks?: IndustryRanksSettings; topMovers?: TopMoversSettings; analystRatings?: AnalystRatingsSettings; cotMarketId?: string; customIndexId?: string; openPositions?: OpenPositionsSettings; newHighsLows?: NewHighsLowsSettings; stageAnalysis?: StageAnalysisSettings; themeTracker?: ThemeTrackerSettings; earningsCalendar?: EarningsSettings; economicCalendar?: EconomicSettings; positionSize?: PositionSizeSettings; reportSources?: WatchSource[]; strategyColumns?: (StrategyColumnState | StrategyColumn)[]; chartSettings?: ChartSettings; color?: WatchFlag; chartView?: ChartViews; };
+export type DashboardPanel = { id: string; kind: string; wing?: PanelWing; x: number; y: number; w: number; h: number; overlay?: true; separatorOrientation?: SeparatorOrientation; separatorBetween?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; watchlist?: WatchlistState; watchlistSelection?: string | null; large?: true; bubbleChart?: BubbleChartSettings; heatMap?: HeatMapSettings; performanceChart?: PerformanceSettings; seasonality?: SeasonalitySettings; grotection?: GrotectionSettings; news?: NewsSettings; dexFlow?: DexFlowSettings; cvd?: DexFlowSettings; rvol?: DexFlowSettings; whale?: WhaleSettings; depth?: DepthSettings; transfers?: TransferSettings; marketStatus?: MarketStatusSettings; worldMap?: WorldMapSettings; industryRanks?: IndustryRanksSettings; topMovers?: TopMoversSettings; analystRatings?: AnalystRatingsSettings; cotMarketId?: string; customIndexId?: string; openPositions?: OpenPositionsSettings; newHighsLows?: NewHighsLowsSettings; stageAnalysis?: StageAnalysisSettings; themeTracker?: ThemeTrackerSettings; earningsCalendar?: EarningsSettings; economicCalendar?: EconomicSettings; positionSize?: PositionSizeSettings; reportSources?: WatchSource[]; strategyColumns?: (StrategyColumnState | StrategyColumn)[]; strategyFolderId?: string | null; strategyTreeCollapsed?: true; chartSettings?: ChartSettings; color?: WatchFlag; chartView?: ChartViews; };
 export type PanelOptions = Partial<Omit<DashboardPanel, 'id' | 'kind' | 'x' | 'y' | 'w' | 'h' |
   'overlay' | 'separatorOrientation' | 'separatorBetween' | 'chartSettings' | 'chartView' | 'color' | 'watchlistSidebarSize' | 'watchlist' | 'watchlistSelection'>>;
 export type Dashboard = {
@@ -181,6 +181,8 @@ export type Workspace = {
   journalTheses?: Thesis[];
   /* Da conta, como as watchlists: a estratégia criada numa página existe em todas. */
   strategies?: Strategy[];
+  /** As pastas de estratégia, como as watchlists: criadas numa página, existem em todas. */
+  strategyFolders?: StrategyFolder[];
   journalModelBooks?: ModelBook[];
   assetAlerts?: AssetAlert[];
   assetAlertTriggers?: AssetAlertTrigger[];
@@ -211,6 +213,7 @@ export type Action =
   | { type: 'update-journal-notebook'; update: (notebook: JournalNotebook) => JournalNotebook }
   | { type: 'update-journal-theses'; update: (reports: Thesis[]) => Thesis[] }
   | { type: 'update-strategies'; update: (strategies: Strategy[]) => Strategy[] }
+  | { type: 'update-strategy-folders'; update: (folders: StrategyFolder[]) => StrategyFolder[] }
   | { type: 'update-journal-model-books'; update: (books: ModelBook[]) => ModelBook[] }
   | { type: 'edit-open-position'; id: string; changes: Partial<OpenPositionDraft> }
   | { type: 'remove-open-position'; id: string }
@@ -541,6 +544,9 @@ function validPanels(panels: DashboardPanel[]) {
       (panel.bubbleChart === undefined || panel.kind === 'bubble-chart' && validBubbleChart(panel.bubbleChart)) &&
       (panel.newHighsLows === undefined || panel.kind === 'new-highs-lows' && validNewHighsLows(panel.newHighsLows)) &&
       (panel.strategyColumns === undefined || panel.kind === 'strategies' && validStrategyColumns(panel.strategyColumns)) &&
+      (panel.strategyFolderId === undefined || panel.kind === 'strategies' &&
+        (panel.strategyFolderId === null || typeof panel.strategyFolderId === 'string' && panel.strategyFolderId.length <= 80)) &&
+      (panel.strategyTreeCollapsed === undefined || panel.kind === 'strategies' && panel.strategyTreeCollapsed === true) &&
       (panel.stageAnalysis === undefined || panel.kind === 'stage-analysis' && validStageAnalysis(panel.stageAnalysis)) &&
       (panel.themeTracker === undefined || panel.kind === 'theme-tracker' && validThemeTracker(panel.themeTracker)) &&
       (panel.earningsCalendar === undefined || panel.kind === 'earnings-calendar' && validEarningsSettings(panel.earningsCalendar)) &&
@@ -723,6 +729,18 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       const current = state.strategies ?? [];
       const next = action.update(current);
       return next !== current && validStrategies(next) ? { ...state, strategies: next } : state;
+    }
+    case 'update-strategy-folders': {
+      const current = state.strategyFolders ?? [];
+      const next = action.update(current);
+      if (next === current || !validStrategyFolders(next)) return state;
+      /* Pasta apagada não leva a estratégia junto: ela volta para a raiz, onde continua
+         à vista. Sumir com o trabalho da pessoa por causa de uma pasta seria pior. */
+      const ids = new Set(next.map(folder => folder.id));
+      const strategies = (state.strategies ?? []).map(item =>
+        item.folderId && !ids.has(item.folderId) ? { ...item, folderId: null } : item);
+      return { ...state, strategyFolders: next,
+        ...(state.strategies && { strategies: strategies.some((item, i) => item !== state.strategies![i]) ? strategies : state.strategies }) };
     }
     case 'update-journal-model-books': {
       const current = state.journalModelBooks ?? emptyModelBooks;
@@ -1441,6 +1459,7 @@ export function parseWorkspace(value: string): Workspace | null {
     if (state.journalNotebook !== undefined && !validJournalNotebook(state.journalNotebook)) return null;
     if (state.journalTheses !== undefined && !validTheses(state.journalTheses)) return null;
     if (state.strategies !== undefined && !validStrategies(state.strategies)) return null;
+    if (state.strategyFolders !== undefined && !validStrategyFolders(state.strategyFolders)) return null;
     if (state.journalModelBooks !== undefined && !validModelBooks(state.journalModelBooks)) return null;
     if (state.journalTrades !== undefined && !validJournalTrades(state.journalTrades)) return null;
     if (state.openPositions !== undefined && (!Array.isArray(state.openPositions) || !state.openPositions.every(validOpenPosition) ||

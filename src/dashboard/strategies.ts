@@ -105,6 +105,19 @@ export function validRun(value: StrategyRun) {
       .every(number => Number.isFinite(number));
 }
 
+/* Pastas de estratégia, como as da watchlist: planas, sem pasta dentro de pasta.
+   Vivem na conta junto com as estratégias, e cada painel lembra em qual está. */
+export type StrategyFolder = { id: string; name: string; pinned?: boolean };
+export const MAX_STRATEGY_FOLDERS = 100;
+
+export function validStrategyFolders(folders: readonly StrategyFolder[]) {
+  return Array.isArray(folders) && folders.length <= MAX_STRATEGY_FOLDERS &&
+    new Set(folders.map(folder => folder?.id)).size === folders.length &&
+    folders.every(folder => !!folder && typeof folder === 'object' &&
+      textWithin(folder.id, 80) && textWithin(folder.name, 80) && folder.name.trim().length > 0 &&
+      (folder.pinned === undefined || typeof folder.pinned === 'boolean'));
+}
+
 export type Strategy = {
   id: string;
   name: string;
@@ -117,6 +130,9 @@ export type Strategy = {
   created: string;
   updated: string;
   lastRun?: StrategyRun;
+  /** Null, ou ausente, é a raiz: a estratégia aparece fora de qualquer pasta. */
+  folderId?: string | null;
+  pinned?: boolean;
 };
 
 export const MAX_STRATEGIES = 200;
@@ -150,7 +166,9 @@ export function validStrategy(value: Strategy) {
     !textWithin(value.name, 80) || !value.name.trim() || !STRATEGY_MODES.includes(value.mode) ||
     !textWithin(value.code, MAX_STRATEGY_CODE) || !dateValid(value.created) || !dateValid(value.updated) ||
     !validWindow(value.window) || !validUniverse(value.universe) ||
-    (value.lastRun !== undefined && !validRun(value.lastRun))) return false;
+    (value.lastRun !== undefined && !validRun(value.lastRun)) ||
+    (value.folderId !== undefined && value.folderId !== null && !textWithin(value.folderId, 80)) ||
+    (value.pinned !== undefined && typeof value.pinned !== 'boolean')) return false;
   for (const side of [value.entry, value.exit]) {
     if (!Array.isArray(side) || side.length > MAX_STRATEGY_RULES || !side.every(validRule)) return false;
   }

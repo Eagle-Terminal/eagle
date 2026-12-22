@@ -3548,27 +3548,59 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
    linha a linha, porque esta é uma caixa para ficar estreita ao lado do gráfico, e
    uma tabela de colunas largas não cabe ali. O editor abre no lugar da lista: uma
    janela por cima esconderia justamente o que se está editando. */
-.strategies-panel { display: flex; flex-direction: column; min-height: 0; overflow: auto; }
-.strategies-panel .market-tree-row { flex: none; background: transparent; }
+/* Três faixas lado a lado, como na watchlist: as pastas, a divisória que as abre e
+   fecha, e a lista. Só a lista rola; a barra das pastas rola sozinha. */
+.strategies-panel { display: grid; grid-template-columns: minmax(0, 132px) 5px minmax(0, 1fr); min-height: 0; }
+.strategies-panel[data-tree-collapsed] { grid-template-columns: 0 5px minmax(0, 1fr); }
+.strategies-tree { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; min-width: 0;
+  overflow: hidden auto; scrollbar-width: thin; border-right: 0; }
+.strategies-tree > .search-row { flex: none; gap: 4px; padding: 2px 3px; background: var(--surface-raised, #151515); }
+.strategies-tree > .search-row input[type='search'] { flex: 0 1 60px; min-width: 0; }
+.strategies-panel > .market-watch-divider { grid-column: 2; grid-row: 1; }
+.strategies-main { grid-column: 3; grid-row: 1; display: flex; flex-direction: column; min-width: 0; overflow: auto; }
+/* A busca é a caixinha da watchlist, com o + do lado, não uma faixa esticada. */
+.strategies-tools > .search-row { flex: 0 1 auto; gap: 4px; min-width: 0; margin-right: auto; }
+.strategies-tools > .search-row input[type='search'] { flex: 0 1 86px; min-width: 0; }
+/* O + das colunas fica no canto, não colado na última coluna: é onde a pessoa procura
+   por ele, e as colunas podem encolher sem que ele ande. */
+.strategies-columns > .market-plus { margin-left: auto; position: sticky; right: 0;
+  background: var(--surface-raised, #151515); }
+/* A casa do pin, para o rótulo da coluna cair em cima do valor mesmo com o pin na frente. */
+.strategy-pin-cell { flex: none; width: 17px; }
+.strategies-tree .market-tree-row { flex: none; }
+.strategies-tree .market-tree-name { flex: 1 1 auto; display: flex; justify-content: space-between; gap: 6px;
+  min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; }
+.strategies-tree .market-tree-name > span { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.strategies-tree .market-tree-row[data-active] > .market-tree-name,
+.strategies-tree .market-tree-row:hover > .market-tree-name { color: var(--gold); }
+.strategies-tree .market-tree-name:first-child { padding-left: 4px; }
+.strategies-tree .pin-button, .strategy-row > .pin-button { width: 17px; height: 17px; }
+.strategies-tree .pin-button svg, .strategy-row > .pin-button svg { width: 11px; height: 11px; }
+.strategies-tree .market-watch-editor { flex: none; padding: 3px; }
+.strategies-main > .market-tree-row { flex: none; background: transparent; }
 .strategies-new { flex: none; width: auto; height: 16px; padding: 0 7px; font-size: 10px; letter-spacing: .04em; text-transform: uppercase; }
 /* As duas faixas de cima, New e nomes, no cinza do cabeçalho da tabela da watchlist. */
-.strategies-panel :is(.strategies-columns, .strategies-tools) { background: var(--surface-raised, #151515); }
+.strategies-main > :is(.strategies-columns, .strategies-tools) { background: var(--surface-raised, #151515); }
 .strategies-columns { color: var(--muted); font-size: 10px; letter-spacing: .04em; text-transform: uppercase; }
 .strategies-tools { min-height: 20px; border-bottom: 0; }
 .strategy-row[data-active] > .strategies-row-name,
 .strategy-row:hover > .strategies-row-name { color: var(--gold); }
 /* O ⋯ da casa sai do fluxo fora do hover; aqui ele guarda o lugar, debaixo do +, senão
    os rótulos e os números ficariam em colunas diferentes. */
+/* A casa tira o pin e o ⋯ do fluxo enquanto o ponteiro não está na linha. Aqui o lugar
+   dos dois fica guardado: sem isso as colunas andavam dezessete pixels a cada hover, e
+   o cabeçalho deixava de bater com os valores. Continuam invisíveis até o ponteiro vir. */
 @media (hover: hover) and (pointer: fine) {
-  .strategy-row:not(:hover):not(:has(:focus-visible)) > .dashboard-more:not([aria-expanded='true']) { position: static; }
+  .strategy-row:not(:hover):not(:has(:focus-visible)) > .dashboard-more:not([aria-expanded='true']),
+  .strategy-row:not(:hover):not(:has(:focus-visible)) > .pin-button:not([aria-pressed='true']) { position: static; }
 }
-.strategies-panel .market-tree-row > :is(.dashboard-more, .market-plus) { flex: none; width: 17px; }
+.strategies-main > .market-tree-row > :is(.dashboard-more, .market-plus) { flex: none; width: 17px; }
 .strategy-row > .strategies-row-name { font-weight: 700; }
 .strategies-row-name { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; }
 /* A folga da linha fica à direita das colunas, e o ⋯ no fim: é isso que faz a barra
    puxada andar com o mouse. Com a folga à esquerda quem cedia era o nome, e alargar
    para a direita crescia para a esquerda. */
-.strategies-panel .market-tree-row > .dashboard-more { margin-left: auto; }
+.strategies-main > .market-tree-row > .dashboard-more { margin-left: auto; }
 .strategy-on { color: var(--muted); }
 /* Cada número tem largura própria e não encolhe. Numa caixa estreita quem aperta é o
    nome, que se reconhece pelo começo; um valor cortado no fim não diz nada. */
@@ -3579,7 +3611,13 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
    pixels, e pegar a divisa vira pontaria. */
 .strategy-column { position: relative; overflow: visible; align-self: stretch;
   display: flex; align-items: center; justify-content: center; }
-.strategy-column > .market-column-resize { z-index: 1; }
+/* O alvo é maior que a barra: errar a alça por um pixel caía no rótulo, que é
+   arrastável, e a coluna trocava de lugar sem ninguém pedir. A barra amarela fica
+   onde a da watchlist fica, nos seis últimos pixels da coluna. */
+.strategy-column > .market-column-resize { z-index: 1; right: -2px; width: 10px; background: transparent; }
+.strategy-column > .market-column-resize::before { content: ''; position: absolute; top: 0; bottom: 0; left: 2px; width: 6px; }
+.strategy-column > .market-column-resize:is(:hover, :active, :focus-visible) { background: transparent; outline: none; }
+.strategy-column > .market-column-resize:is(:hover, :active, :focus-visible)::before { background: var(--gold); }
 .strategy-column-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: grab; }
 .strategy-column-label:active { cursor: grabbing; }
 .strategies-columns [data-watch-drop='before'] { box-shadow: inset 2px 0 var(--gold); }

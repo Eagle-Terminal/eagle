@@ -17,7 +17,7 @@ import { handleUndoShortcut } from '../useWorkspace.ts';
 import type { ApplyAction } from '../useWorkspace.ts';
 import type { DashboardPanel, LocatedDashboard, PanelOptions, PanelSize, PanelWing, WingSide } from '../workspace.ts';
 import { readStrategyColumns } from './strategies.ts';
-import type { Strategy } from './strategies.ts';
+import type { Strategy, StrategyFolder } from './strategies.ts';
 import { AppsCatalog } from './AppsCatalog.tsx';
 import { dailyMarketBars } from './marketHistory.ts';
 import { DEFAULT_LINK_COLOR, DEFAULT_MARKET, recordWatchlistHistory, UNIVERSE_WATCHLIST_ID, watchLocalDate, watchlistState, watchSourceKey } from './marketData.ts';
@@ -209,7 +209,7 @@ const EDGE_LABELS: Record<ResizeEdge, string> = {
 };
 
 /** Grade de painéis e catálogo de Add Apps. */
-export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, openPositions, journalTrades, journalRange = allJournalDates, onJournalRange, journalNotebook, journalModelBooks, journalTheses, journalAuthor = 'Notebook owner', journalMarket, aiTerminal, team, strategies = [], catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, chartLibrary = DEFAULT_CHART_LIBRARY, drawingSources = [], layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings, appSounds }: {
+export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, openPositions, journalTrades, journalRange = allJournalDates, onJournalRange, journalNotebook, journalModelBooks, journalTheses, journalAuthor = 'Notebook owner', journalMarket, aiTerminal, team, strategies = [], strategyFolders = [], catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, chartLibrary = DEFAULT_CHART_LIBRARY, drawingSources = [], layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings, appSounds }: {
   dashboard: LocatedDashboard;
   alerts?: AssetAlert[];
   alertHistory?: AssetAlertTrigger[];
@@ -220,6 +220,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   journalNotebook?: JournalNotebook;
   journalTheses?: Thesis[];
   strategies?: readonly Strategy[];
+  strategyFolders?: readonly StrategyFolder[];
   journalAuthor?: string;
   journalModelBooks?: ModelBook[];
   journalMarket?: MarketData;
@@ -762,10 +763,15 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
               <TeamPanel account={team.profile} dashboards={team.dashboards} notebook={journalNotebook} market={market} />
             </Suspense>
             : <p className="grid-panel-placeholder" role="status">Team collaboration is unavailable on this deployment.</p>
-          : panel.kind === 'strategies' ? <StrategiesPanel strategies={strategies} lists={market.lists}
-            selected={strategyFor(linkColor)} onSelect={selectStrategyFor(linkColor)} apply={apply} symbol={panelSymbol}
+          : panel.kind === 'strategies' ? <StrategiesPanel strategies={strategies} folders={strategyFolders}
+            lists={market.lists} selected={strategyFor(linkColor)} onSelect={selectStrategyFor(linkColor)}
+            apply={apply} symbol={panelSymbol}
             columns={readStrategyColumns(panel.strategyColumns)}
-            onColumns={strategyColumns => updateOptions(panel.id, { strategyColumns })} />
+            onColumns={strategyColumns => updateOptions(panel.id, { strategyColumns })}
+            folderId={panel.strategyFolderId ?? null}
+            onFolder={strategyFolderId => updateOptions(panel.id, { strategyFolderId })}
+            treeCollapsed={panel.strategyTreeCollapsed === true}
+            onTreeCollapsed={collapsed => updateOptions(panel.id, { strategyTreeCollapsed: collapsed || undefined })} />
           : panel.kind === 'ai-terminal' ? <AiTerminal data={market} state={aiTerminal} selected={symbol}
             selectSymbol={selectSymbol} apply={apply} update={updateMarket} />
           : panel.kind === 'naaim-exposure' ? <Suspense fallback={null}><NaaimExposure reports={market.naaimReports ?? []}

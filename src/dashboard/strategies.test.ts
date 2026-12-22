@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { clampColumn, DEFAULT_STRATEGY_COLUMNS, emptyStrategy, MAX_STRATEGIES, MAX_STRATEGY_CODE,
   MAX_STRATEGY_COLUMN_WIDTH, MAX_STRATEGY_RULES, MIN_STRATEGY_COLUMN_WIDTH, readStrategyColumns, RULE_OPS,
-  STRATEGY_MODES, strategyColumnWidth, strategySummary, validStrategies, validStrategy, validStrategyColumns,
-  windowShort, windowText } from './strategies.ts';
+  MAX_STRATEGY_FOLDERS, STRATEGY_MODES, strategyColumnWidth, strategySummary, validStrategies, validStrategy,
+  validStrategyColumns, validStrategyFolders, windowShort, windowText } from './strategies.ts';
 import type { StrategyColumn } from './strategies.ts';
 import type { Strategy } from './strategies.ts';
 
@@ -121,4 +121,23 @@ test('as colunas da lista e o resumo guardado só aceitam o que sabem mostrar', 
   // A janela curta é o que cabe na coluna estreita.
   assert.equal(windowShort({ unit: 'years', amount: 1 }), '1Y');
   assert.equal(windowShort({ unit: 'months', amount: 6 }), '6M');
+});
+
+test('as pastas e o pin só valem com o que a barra lateral consegue mostrar', () => {
+  assert.equal(validStrategyFolders([]), true);
+  assert.equal(validStrategyFolders([{ id: 'f1', name: 'Sistemáticas' }, { id: 'f2', name: 'Testes', pinned: true }]), true);
+  // Pasta sem nome não teria no que a pessoa apertar.
+  assert.equal(validStrategyFolders([{ id: 'f1', name: '   ' }]), false);
+  // Duas com o mesmo id: a lista não saberia qual abrir.
+  assert.equal(validStrategyFolders([{ id: 'f1', name: 'Uma' }, { id: 'f1', name: 'Outra' }]), false);
+  assert.equal(validStrategyFolders(Array.from({ length: MAX_STRATEGY_FOLDERS + 1 },
+    (_, i) => ({ id: 'f' + i, name: 'Pasta ' + i }))), false);
+
+  const base = emptyStrategy('s1', 'Teste', 'AAPL', '2026-12-22T10:00:00.000Z');
+  const comRegra = { ...base, entry: [{ left: 'close', op: '>' as const, right: 'sma(200)' }] };
+  // Fora de pasta é o normal, e vale tanto ausente como null.
+  assert.equal(validStrategy(comRegra), true);
+  assert.equal(validStrategy({ ...comRegra, folderId: null, pinned: true }), true);
+  assert.equal(validStrategy({ ...comRegra, folderId: 'f1' }), true);
+  assert.equal(validStrategy({ ...comRegra, folderId: 'x'.repeat(200) }), false);
 });

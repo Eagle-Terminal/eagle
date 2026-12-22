@@ -2,14 +2,16 @@ import { useId, useMemo, useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
 import type { ApplyAction } from '../useWorkspace.ts';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
+import { WatchlistDivider } from './WatchlistDivider.tsx';
 import { useWatchDrag } from './watchDrag.ts';
 import { MetricGroup } from './MetricGroups.tsx';
+import { PinIcon } from './MarketFlags.tsx';
 import { normalizeSearch, SearchField } from './SearchField.tsx';
-import { clampColumn, emptyStrategy, MAX_STRATEGIES, MAX_STRATEGY_RULES, RULE_OPS, STRATEGY_COLUMN_NAMES,
+import { clampColumn, emptyStrategy, MAX_STRATEGIES, MAX_STRATEGY_FOLDERS, MAX_STRATEGY_RULES, RULE_OPS, STRATEGY_COLUMN_NAMES,
   STRATEGY_COLUMN_GROUPS, STRATEGY_COLUMN_SHORT, STRATEGY_MODES, strategyColumnWidth, strategySummary, validStrategy, windowShort,
   WINDOW_UNITS } from './strategies.ts';
-import type { Strategy, StrategyColumn, StrategyColumnState, StrategyMode, StrategyRule, StrategyUniverse,
-  WindowUnit } from './strategies.ts';
+import type { Strategy, StrategyColumn, StrategyColumnState, StrategyFolder, StrategyMode, StrategyRule,
+  StrategyUniverse, WindowUnit } from './strategies.ts';
 import type { WatchList } from './marketData.ts';
 import { runBacktest } from './backtestHistory.ts';
 
@@ -67,8 +69,8 @@ function RuleRows({ rules, label, onChange }: {
   </fieldset>;
 }
 
-function StrategyEditor({ draft, lists, onChange, onSave, onCancel, error }: {
-  draft: Strategy; lists: readonly WatchList[]; error: string;
+function StrategyEditor({ draft, lists, folders, onChange, onSave, onCancel, error }: {
+  draft: Strategy; lists: readonly WatchList[]; folders: readonly StrategyFolder[]; error: string;
   onChange: (draft: Strategy) => void; onSave: () => void; onCancel: () => void;
 }) {
   const id = useId();
@@ -78,6 +80,13 @@ function StrategyEditor({ draft, lists, onChange, onSave, onCancel, error }: {
     ? { ...draft, mode, code: '', entry: draft.entry.length ? draft.entry : [newRule()] }
     : { ...draft, mode, entry: [], exit: [], code: mode === 'code' ? draft.code : '' });
   return <form className="strategy-editor" onSubmit={event => { event.preventDefault(); onSave(); }}>
+    {folders.length > 0 && <label className="strategy-field" htmlFor={id + 'folder'}>Folder
+      <select id={id + 'folder'} value={draft.folderId ?? ''}
+        onChange={event => onChange({ ...draft, folderId: event.target.value || null })}>
+        <option value="">No folder</option>
+        {folders.map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
+      </select>
+    </label>}
     <label className="strategy-field" htmlFor={id + 'name'}>Name
       <input id={id + 'name'} value={draft.name} maxLength={80} autoFocus
         onChange={event => onChange({ ...draft, name: event.target.value })} />
@@ -149,8 +158,10 @@ function StrategyEditor({ draft, lists, onChange, onSave, onCancel, error }: {
    Apertar numa linha escolhe a estratégia, e as outras caixas da mesma bandeira de cor
    passam a mostrar aquela — é o mesmo caminho que o ticker já faz entre os painéis.
    A estratégia é criada e editada aqui, e em mais lugar nenhum. */
-export function StrategiesPanel({ strategies, lists, selected, onSelect, apply, symbol, columns, onColumns }: {
+export function StrategiesPanel({ strategies, folders, lists, selected, onSelect, apply, symbol, columns, onColumns,
+  folderId, onFolder, treeCollapsed, onTreeCollapsed }: {
   strategies: readonly Strategy[];
+  folders: readonly StrategyFolder[];
   lists: readonly WatchList[];
   selected: string | null;
   onSelect: (id: string) => void;
@@ -158,7 +169,17 @@ export function StrategiesPanel({ strategies, lists, selected, onSelect, apply, 
   symbol: string | null;
   columns: readonly StrategyColumnState[];
   onColumns: (columns: StrategyColumnState[]) => void;
+  /** Null é a raiz: a lista mostra tudo. A pasta aberta é de cada painel. */
+  folderId: string | null;
+  onFolder: (id: string | null) => void;
+  treeCollapsed: boolean;
+  onTreeCollapsed: (collapsed: boolean) => void;
 }) {
+  const treeId = useId();
+  const [query, setQuery] = useState('');
+  const [folderQuery, setFolderQuery] = useState('');
+  const [newFolder, setNewFolder] = useState<string>();
+  const [folderMenu, setFolderMenu] = useState<{ id: string; anchor: HTMLElement }>();
   const [draft, setDraft] = useState<Strategy>();
   const [error, setError] = useState('');
   const [running, setRunning] = useState<string>();
@@ -206,19 +227,52 @@ export function StrategiesPanel({ strategies, lists, selected, onSelect, apply, 
     const inicio = resizing.current;
     if (!inicio || inicio.pointerId !== event.pointerId) return;
     const width = clampColumn(inicio.width + (event.clientX - inicio.x) / inicio.scale);
-    if (phase === 'move') { setPreview({ id: inicio.id, width }); return; }
+    const next = { id: inicio.id, width };
+    if (phase === 'move') { setPreview(next); return; }
     resizing.current = null;
-    setPreview(undefined);
-    if (phase === 'save' && width !== inicio.width) defineLargura(inicio.id, width);
+    if (phase !== 'save' || width === inicio.width) { setPreview(undefined); return; }
+    /* O preview fica até o valor salvo chegar. Limpá-lo antes dava um quadro com a
+       largura velha, que é a piscada de volta ao ponto de onde se puxou. */
+    setPreview(next);
+    void Promise.resolve(defineLargura(inicio.id, width))
+      .finally(() => setPreview(current => current === next ? undefined : current));
   }
-  const sorted = useMemo(() => [...strategies].sort((a, b) => a.name.localeCompare(b.name)), [strategies]);
+  /* A lista é a da pasta aberta, filtrada pela busca, com as fixadas na frente. */
+  const sorted = useMemo(() => {
+    const procura = normalizeSearch(query);
+    return strategies
+      .filter(item => (folderId === null || (item.folderId ?? null) === folderId) &&
+        (!procura || normalizeSearch(item.name).includes(procura)))
+      .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || a.name.localeCompare(b.name));
+  }, [strategies, folderId, query]);
+
+  const pastasAVista = useMemo(() => {
+    const procura = normalizeSearch(folderQuery);
+    return [...folders]
+      .filter(folder => !procura || normalizeSearch(folder.name).includes(procura))
+      .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || a.name.localeCompare(b.name));
+  }, [folders, folderQuery]);
+
   const full = strategies.length >= MAX_STRATEGIES;
+
+  const mudaPasta = (id: string, muda: (folder: StrategyFolder) => StrategyFolder) =>
+    void apply({ type: 'update-strategy-folders',
+      update: current => current.map(folder => folder.id === id ? muda(folder) : folder) });
+
+  async function criaPasta() {
+    const name = (newFolder ?? '').trim();
+    if (!name) return;
+    const id = crypto.randomUUID();
+    const ok = await apply({ type: 'update-strategy-folders', update: current => [...current, { id, name }] });
+    setNewFolder(undefined);
+    if (ok) onFolder(id);
+  }
 
   function start(item?: Strategy) {
     setError('');
     if (item) { setDraft(item); return; }
     const novo = emptyStrategy(crypto.randomUUID(), '', symbol ?? '', new Date().toISOString());
-    setDraft({ ...novo, entry: [newRule()] });
+    setDraft({ ...novo, entry: [newRule()], folderId });
   }
 
   const change = (next: Strategy) => apply({ type: 'update-strategies', update: current => {
@@ -265,72 +319,134 @@ export function StrategiesPanel({ strategies, lists, selected, onSelect, apply, 
     update: current => current.filter(entry => entry.id !== item.id) });
 
   if (draft) return <div className="strategies-panel">
-    <StrategyEditor draft={draft} lists={lists} error={error} onChange={setDraft} onSave={save}
+    <StrategyEditor draft={draft} lists={lists} folders={folders} error={error} onChange={setDraft} onSave={save}
       onCancel={() => { setDraft(undefined); setError(''); }} />
   </div>;
 
   const open = menu && strategies.find(item => item.id === menu.id);
-  return <div className="strategies-panel">
-    <div className="market-tree-row strategies-tools">
-      <button type="button" className="market-compact-button strategies-new" disabled={full}
-        onClick={() => start()}>New strategy</button>
-    </div>
+  const daPasta = (id: string | null) => strategies.filter(item => (item.folderId ?? null) === id).length;
 
-    <div className="market-tree-row strategies-columns">
-      {columns.map(column => {
-        const nome = STRATEGY_COLUMN_NAMES[column.id];
-        return <span key={column.id} className="strategy-cell strategy-column" style={{ width: largura(column) }}
-          {...drag.drop(`column:${column.id}`, source => source.kind === 'column' && source.id !== column.id,
-            (source, side) => mover(source.id as StrategyColumn, column.id, side), 'horizontal')}>
-          <span className="strategy-column-label" title={nome} {...drag.drag('column', column.id)}>
-            {STRATEGY_COLUMN_SHORT[column.id]}
-          </span>
-          <button type="button" className="market-column-resize" aria-label={`Resize column ${nome}`} title={`Resize column ${nome}`}
-            onPointerDown={event => comecaLargura(event, column)}
-            onPointerMove={event => mexeLargura(event, 'move')}
-            onPointerUp={event => mexeLargura(event, 'save')}
-            onPointerCancel={event => mexeLargura(event, 'cancel')}
-            onLostPointerCapture={event => mexeLargura(event, 'cancel')}
-            onKeyDown={event => {
-              if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-              event.preventDefault();
-              defineLargura(column.id, clampColumn(largura(column) + (event.key === 'ArrowRight' ? 8 : -8)));
-            }} />
-        </span>;
-      })}
-      <button type="button" className="market-compact-button market-plus" aria-label="Add metric" title="Add metric"
-        aria-haspopup="menu" aria-expanded={!!metrics}
-        onClick={event => setMetrics(metrics ? undefined : event.currentTarget)}>+</button>
-    </div>
+  return <div className="strategies-panel" data-tree-collapsed={treeCollapsed || undefined}>
+    <aside id={treeId} className="market-watch-tree strategies-tree" aria-label="Strategy folders" hidden={treeCollapsed}>
+      <SearchField label="Search folders" placeholder="Search" value={folderQuery} onChange={setFolderQuery}>
+        <button type="button" className="market-compact-button market-plus" aria-label="Create folder" title="Create folder"
+          disabled={folders.length >= MAX_STRATEGY_FOLDERS} onClick={() => setNewFolder('')}>+</button>
+      </SearchField>
 
-    {sorted.map(item => {
-      const run = item.lastRun;
-      const erro = failed[item.id];
-      const rodando = running === item.id;
-      const onde = item.mode === 'manual' ? 'Journal' : universeText(item.universe, lists);
-      return <div key={item.id} className="market-tree-row strategy-row" data-active={selected === item.id || undefined}>
+      {newFolder !== undefined && <form className="market-watch-editor" onSubmit={event => {
+        event.preventDefault();
+        criaPasta();
+      }}>
+        <SearchField label="New folder name" placeholder="Folder name" value={newFolder} onChange={setNewFolder} />
+        <div className="strategy-editor-actions">
+          <button type="submit" className="market-compact-button" disabled={!newFolder.trim()}>Create</button>
+          <button type="button" className="market-compact-button" onClick={() => setNewFolder(undefined)}>Cancel</button>
+        </div>
+      </form>}
+
+      <div className="market-tree-row market-list-row" data-active={folderId === null || undefined}>
+        <button type="button" className="market-tree-name" onClick={() => onFolder(null)}>
+          All strategies<span>{strategies.length}</span>
+        </button>
+      </div>
+      {pastasAVista.map(folder => <div key={folder.id} className="market-tree-row market-list-row"
+        data-active={folderId === folder.id || undefined}>
+        <button type="button" className="pin-button" title="Pin folder" aria-label={'Pin folder ' + folder.name}
+          aria-pressed={Boolean(folder.pinned)}
+          onClick={() => mudaPasta(folder.id, item => ({ ...item, pinned: !item.pinned }))}><PinIcon /></button>
+        <button type="button" className="market-tree-name" onClick={() => onFolder(folder.id)}>
+          {folder.name}<span>{daPasta(folder.id)}</span>
+        </button>
+        <MoreActionsButton label={`Options for ${folder.name}`} expanded={folderMenu?.id === folder.id}
+          onClick={event => setFolderMenu(folderMenu?.id === folder.id ? undefined
+            : { id: folder.id, anchor: event.currentTarget })} />
+      </div>)}
+      {!pastasAVista.length && folders.length > 0 && <p className="market-table-empty">No folder by that name.</p>}
+    </aside>
+
+    <WatchlistDivider sidebarId={treeId} collapsed={treeCollapsed} onToggle={() => onTreeCollapsed(!treeCollapsed)}
+      onCancelResize={() => {}} label="Folders and strategies divider" name="Strategy folders" />
+
+    <div className="strategies-main">
+      <div className="market-tree-row strategies-tools">
+        <SearchField label="Search strategies" placeholder="Search" value={query} onChange={setQuery}>
+          <button type="button" className="market-compact-button market-plus" aria-label="New strategy" title="New strategy"
+            disabled={full} onClick={() => start()}>+</button>
+        </SearchField>
+      </div>
+
+      <div className="market-tree-row strategies-columns">
+        <span className="strategy-pin-cell" aria-hidden="true" />
         {columns.map(column => {
-          if (column.id === 'name') return <button key="name" type="button" style={{ width: largura(column) }}
-            className="strategy-cell strategies-row-name" onClick={() => onSelect(item.id)}
-            title={erro ?? strategySummary(item)}>{item.name}</button>;
-          if (column.id === 'universe') return <span key="universe" style={{ width: largura(column) }}
-            className="strategy-cell strategy-on" title={onde}>{onde}</span>;
-          return <span key={column.id} className="strategy-cell" style={{ width: largura(column) }}
-            title={cellTitle(item, erro, rodando)}
-            data-tone={column.id === 'profit' && run?.trades ? (run.profit > 0 ? 'up' : run.profit < 0 ? 'down' : undefined) : undefined}>
-            {column.id === 'history' ? (item.mode === 'manual' ? '—' : windowShort(item.window))
-              /* Sem trade nenhum não há resultado: um "0.00%" aqui se leria como estratégia
-                 que ficou no zero, quando ela não chegou a entrar. */
-              : rodando ? '…' : erro ? '!' : !run?.trades ? '—'
-                : column.id === 'profit' ? sinal(run.profit) : run.maxDrawdown.toFixed(1) + '%'}
+          const nome = STRATEGY_COLUMN_NAMES[column.id];
+          return <span key={column.id} className="strategy-cell strategy-column" style={{ width: largura(column) }}
+            {...drag.drop(`column:${column.id}`, source => source.kind === 'column' && source.id !== column.id,
+              (source, side) => mover(source.id as StrategyColumn, column.id, side), 'horizontal')}>
+            <span className="strategy-column-label" title={nome} {...drag.drag('column', column.id)}>
+              {STRATEGY_COLUMN_SHORT[column.id]}
+            </span>
+            <button type="button" className="market-column-resize" aria-label={`Resize column ${nome}`} title={`Resize column ${nome}`}
+              onPointerDown={event => comecaLargura(event, column)}
+              onPointerMove={event => mexeLargura(event, 'move')}
+              onPointerUp={event => mexeLargura(event, 'save')}
+              onPointerCancel={event => mexeLargura(event, 'cancel')}
+              onLostPointerCapture={event => mexeLargura(event, 'cancel')}
+              onKeyDown={event => {
+                if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+                event.preventDefault();
+                defineLargura(column.id, clampColumn(largura(column) + (event.key === 'ArrowRight' ? 8 : -8)));
+              }} />
           </span>;
         })}
-        <MoreActionsButton label={`Options for ${item.name}`} expanded={menu?.id === item.id}
-          onClick={event => setMenu(menu?.id === item.id ? undefined : { id: item.id, anchor: event.currentTarget })} />
-      </div>;
-    })}
+        <button type="button" className="market-compact-button market-plus" aria-label="Add metric" title="Add metric"
+          aria-haspopup="menu" aria-expanded={!!metrics}
+          onClick={event => setMetrics(metrics ? undefined : event.currentTarget)}>+</button>
+      </div>
 
-    {!sorted.length && <p className="market-table-empty">No strategies yet. Use + to create one.</p>}
+      {sorted.map(item => {
+        const run = item.lastRun;
+        const erro = failed[item.id];
+        const rodando = running === item.id;
+        const onde = item.mode === 'manual' ? 'Journal' : universeText(item.universe, lists);
+        return <div key={item.id} className="market-tree-row strategy-row" data-active={selected === item.id || undefined}>
+          <button type="button" className="pin-button strategy-pin-cell" aria-label={'Pin strategy ' + item.name}
+            aria-pressed={Boolean(item.pinned)}
+            onClick={() => void change({ ...item, pinned: !item.pinned })}><PinIcon /></button>
+          {columns.map(column => {
+            if (column.id === 'name') return <button key="name" type="button" style={{ width: largura(column) }}
+              className="strategy-cell strategies-row-name" onClick={() => onSelect(item.id)}
+              title={erro ?? strategySummary(item)}>{item.name}</button>;
+            if (column.id === 'universe') return <span key="universe" style={{ width: largura(column) }}
+              className="strategy-cell strategy-on" title={onde}>{onde}</span>;
+            return <span key={column.id} className="strategy-cell" style={{ width: largura(column) }}
+              title={cellTitle(item, erro, rodando)}
+              data-tone={column.id === 'profit' && run?.trades ? (run.profit > 0 ? 'up' : run.profit < 0 ? 'down' : undefined) : undefined}>
+              {column.id === 'history' ? (item.mode === 'manual' ? '—' : windowShort(item.window))
+                /* Sem trade nenhum não há resultado: um "0.00%" aqui se leria como estratégia
+                   que ficou no zero, quando ela não chegou a entrar. */
+                : rodando ? '…' : erro ? '!' : !run?.trades ? '—'
+                  : column.id === 'profit' ? sinal(run.profit) : run.maxDrawdown.toFixed(1) + '%'}
+            </span>;
+          })}
+          <MoreActionsButton label={`Options for ${item.name}`} expanded={menu?.id === item.id}
+            onClick={event => setMenu(menu?.id === item.id ? undefined : { id: item.id, anchor: event.currentTarget })} />
+        </div>;
+      })}
+
+      {!sorted.length && <p className="market-table-empty">
+        {query ? 'No strategy by that name.' : 'No strategies here. Use + to create one.'}
+      </p>}
+    </div>
+
+    {folderMenu && <ActionMenu anchor={folderMenu.anchor} alignEnd label="Folder options"
+      onClose={() => setFolderMenu(undefined)}>
+      <button type="button" role="menuitem" tabIndex={-1} className="menu-remove" onClick={() => {
+        const id = folderMenu.id;
+        setFolderMenu(undefined);
+        if (folderId === id) onFolder(null);
+        void apply({ type: 'update-strategy-folders', update: current => current.filter(folder => folder.id !== id) });
+      }}>Delete folder</button>
+    </ActionMenu>}
 
     {open && menu && <ActionMenu anchor={menu.anchor} alignEnd label={`Options for ${open.name}`}
       onClose={() => setMenu(undefined)}>
