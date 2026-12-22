@@ -201,6 +201,12 @@ export class Chart implements Host {
     this.invalidate('all')
   }
 
+  orderPanes(panes: readonly Pane[]): void {
+    if (panes.length !== this.panes.length || panes.every((pane, index) => pane === this.panes[index])) return
+    this.panes.splice(0, this.panes.length, ...panes)
+    this.invalidate('all')
+  }
+
   /** Tema: cores por cima do claro da conta (Marco 8c). */
   setTheme(colors: Partial<ChartColors>): void {
     this.colors = { ...LIGHT_COLORS, ...colors }
@@ -1101,25 +1107,30 @@ export class Chart implements Host {
    */
   hoveredSeries(): { pane: Pane; series: Series } | null {
     const c = this.cross
-    if (!c || this.crossEcho || c.x < 0 || c.x > this.plotWidth) return null
-    const pane = this.panes.find((p) => c.y >= p.top && c.y < p.top + p.height)
+    if (!c || this.crossEcho) return null
+    return this.seriesAt(c.x, c.y, true)
+  }
+
+  seriesAt(x: number, y: number, highlightOnly = false): { pane: Pane; series: Series } | null {
+    if (x < 0 || x > this.plotWidth) return null
+    const pane = this.panes.find((p) => y >= p.top && y < p.top + p.height)
     if (!pane) return null
     const ts = this.timeScale
-    const at = Math.round(ts.xToIndex(c.x))
+    const at = Math.round(ts.xToIndex(x))
     let best: { pane: Pane; series: Series } | null = null
     let bestD = Infinity
     for (const s of pane.series) {
-      if (!s.options.hoverHighlight || !s.options.visible || s.isOhlc) continue
-      const y = this.seriesY(pane, s)
-      if (!y) continue
+      if (highlightOnly && !s.options.hoverHighlight || !s.options.visible || s.isOhlc) continue
+      const ordinate = this.seriesY(pane, s)
+      if (!ordinate) continue
       const points: { x: number; y: number }[] = []
       // os segmentos que cruzam a coluna do cursor (um passo de folga para cada lado)
       for (let i = Math.max(0, at - 2); i <= Math.min(s.data.length - 1, at + 2); i++) {
         const v = s.valueAt(i)
-        if (Number.isFinite(v)) points.push({ x: ts.indexToX(i), y: y(v) })
+        if (Number.isFinite(v)) points.push({ x: ts.indexToX(i), y: ordinate(v) })
       }
       if (!points.length) continue
-      const d = distanceToPolyline(points, c.x, c.y)
+      const d = distanceToPolyline(points, x, y)
       if (d <= s.options.lineWidth / 2 + HIT_TOLERANCE && d < bestD) [best, bestD] = [{ pane, series: s }, d]
     }
     return best

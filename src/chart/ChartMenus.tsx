@@ -91,7 +91,7 @@ const indicatorGroups = {
 } as const;
 
 export function ChartPicker({ anchor, onClose, shortcuts, library, toggleFavorite, favorited, active, templates, settings,
-  symbol, addTimeframe, deleteTimeframe, openIndicator, changeDrawings, cursor, tree, initialSection = 'Indicators', builderResults }: MenuAnchor & {
+  symbol, addTimeframe, deleteTimeframe, openIndicator, openPublicLibrary, changeDrawings, cursor, tree, initialSection = 'Indicators', builderResults }: MenuAnchor & {
   builderResults?: ReadonlyMap<string, { overlay?: boolean }>;
   shortcuts: Shortcut[]; library: ChartLibrary; toggleFavorite: (key: string) => void; favorited: (key: string) => boolean;
   active: (item: Shortcut) => boolean | undefined;
@@ -99,6 +99,7 @@ export function ChartPicker({ anchor, onClose, shortcuts, library, toggleFavorit
     overwrite: (id: string) => void; remove: (id: string) => void; apply: (template: ChartTemplate) => void };
   settings: ChartSettings; symbol: string | null; addTimeframe: (input: string) => boolean; deleteTimeframe: (id: Timeframe) => void;
   openIndicator: (id: string) => void;
+  openPublicLibrary?: () => void;
   changeDrawings: (value: Partial<ChartSettings['drawings']>) => void; cursor: () => void;
   tree: DrawingTreeActions; initialSection?: PickerSection;
 }) {
@@ -182,6 +183,8 @@ export function ChartPicker({ anchor, onClose, shortcuts, library, toggleFavorit
         <button type="button" onClick={tree.manage}>Drawings on this chart</button>
       </>}
       {section === 'Drawings tree' && <DrawingTree query={query} library={library} actions={tree} favorite={favorited} toggle={toggleFavorite} />}
+      {section === 'Indicators' && openPublicLibrary && (!search || 'public library'.includes(search)) &&
+        <button type="button" className="chart-picker-group" onClick={openPublicLibrary}>Public Library</button>}
       {section !== 'Templates' && section !== 'Drawings tree' && (() => {
         const items = results.filter(item => item.key.startsWith(groups[section]));
         if (!items.length && (section !== 'Indicators' || !applied.length) && !(section === 'Timeframes' && timeframeDraft)) return null;

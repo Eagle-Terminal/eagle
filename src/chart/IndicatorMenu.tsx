@@ -17,9 +17,10 @@ const calculationControls = new Set([
 const tabs = ['Inputs', 'Style', 'Visibility'] as const;
 const BuilderInputs = lazy(() => import('./BuilderInputs.tsx'));
 
-export function IndicatorMenu({ anchor, indicator, timeframe, defaults, onClose, change, replace, save, clear, remove, chooseRange,
+export function IndicatorMenu({ anchor, point, indicator, timeframe, defaults, onClose, change, replace, save, clear, remove, chooseRange,
   builderSource, builderResult }: {
   anchor: HTMLElement;
+  point?: { x: number; y: number };
   indicator: Indicator;
   timeframe: Timeframe;
   defaults?: IndicatorDefaults;
@@ -57,7 +58,9 @@ export function IndicatorMenu({ anchor, indicator, timeframe, defaults, onClose,
     const group = kind === 'guppy' && guppyGroups.find(group => field.key.startsWith(group.key + 'Color'));
     const value = indicator.study?.[field.key] ?? (group ? indicator.study?.[group.key] : undefined);
     return <StudySettingField key={field.key} field={field} value={value}
-      change={next => change({ study: { ...indicator.study, [field.key]: next } })} />;
+      change={next => change({ study: { ...indicator.study, [field.key]: next,
+        ...(kind === 'volume' && (field.key === 'up' || field.key === 'down') && { customColors: true }) },
+        ...(kind === 'volume' && (field.key === 'up' || field.key === 'down' || field.key === 'customColors' && next === true) && { colorByBar: true }) })} />;
   });
 
   function setVisibility(unit: VisibilityUnit, patch: Partial<VisibilityRange>) {
@@ -69,7 +72,7 @@ export function IndicatorMenu({ anchor, indicator, timeframe, defaults, onClose,
     change({ visibleOn: undefined, visibility: { ...visibility, [unit]: next } });
   }
 
-  return <ActionMenu anchor={anchor} label={`${indicatorLabel(indicator)} settings`} dialog onClose={onClose} maxHeight={460}
+  return <ActionMenu anchor={anchor} point={point} dismissOnAnchor={!!point} label={`${indicatorLabel(indicator)} settings`} dialog onClose={onClose} maxHeight={460}
     pinnedHeader={<div className="chart-menu-head indicator-settings-head">
       <h3>{builder?.name ?? INDICATORS.find(item => item.id === kind)?.name}</h3>
       <nav className="chart-menu-tabs" role="tablist" aria-label="Indicator settings tabs">
@@ -111,13 +114,14 @@ export function IndicatorMenu({ anchor, indicator, timeframe, defaults, onClose,
       {tab === 'Style' && <>
         {hasColor && <label className="chart-field">{indicator.rs ? 'Above MA 1' : kind === 'volume' ? 'Single-color bars' : 'Color'}
           <input type="color" value={color} onChange={event => change({ color: event.target.value,
+            ...(kind === 'volume' && { colorByBar: false }),
             ...(builder && { builder: { ...builder, overrideColor: true } }) })} />
         </label>}
         {hasWidth && <label className="chart-field">Line width<select value={width} onChange={event => change({
           width: Number(event.target.value), ...(builder && { builder: { ...builder, overrideWidth: true } }) })}>
           {[1, 2, 3, 4, 5].map(value => <option key={value}>{value}</option>)}
         </select></label>}
-        {kind === 'volume' && <label className="chart-field">Color by bar
+        {kind === 'volume' && <label className="chart-field">Color by candle
           <input type="checkbox" checked={indicator.colorByBar} onChange={event => change({ colorByBar: event.target.checked })} />
         </label>}
         {(singleAverage || builderResult?.overlay || seriesOverlayHasLayer(kind)) && <label className="chart-field">Behind Price

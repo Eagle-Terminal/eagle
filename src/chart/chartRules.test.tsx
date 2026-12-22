@@ -215,6 +215,33 @@ it('renders data bar rules and legend values from loaded chart history', async (
   } finally { service.close(); }
 });
 
+it('reorders indicator panes across price and starts a ruler with a double click', async () => {
+  const service = chartService();
+  try {
+    const { control } = await open(service, 'AAPL', '1D', {
+      indicators: [newIndicator('volume', 'volume'), newIndicator('rsi', 'rsi')],
+    });
+    const chart = control.chart!;
+    const price = chart.drawings.pane!;
+    const volume = chart.panes.find(pane => pane.series.some(series => series.type === 'columns'))!;
+    const rsi = chart.panes.find(pane => pane !== price && pane !== volume)!;
+    assert.ok(rsi);
+    assert.equal((volume.series[0].data.at(-1) as { color: string }).color, '#858585');
+    const moveUp = document.querySelector<HTMLButtonElement>('[aria-label^="Move RSI"][aria-label$=" up"]')!;
+    await click(moveUp);
+    assert.deepEqual(chart.panes, [price, rsi, volume]);
+    await click(moveUp);
+    assert.deepEqual(chart.panes, [rsi, price, volume]);
+    assert.equal(chart.drawings.pane, price);
+    const event = mock.fn();
+    const off = chart.drawings.on(event);
+    await dispatch(chart.el, new MouseEvent('dblclick', { bubbles: true, button: 0,
+      clientX: chart.plotLeft + 100, clientY: price.top + price.height / 2 }));
+    assert.ok(event.mock.calls.some(call => call.arguments[0]?.type === 'ruler' && call.arguments[0]?.active === true));
+    off();
+  } finally { service.close(); }
+});
+
 it('keeps loaded studies while zooming and flushes the latest view before leaving', async () => {
   const service = chartService();
   const original = Object.getOwnPropertyDescriptor(window, 'requestIdleCallback');

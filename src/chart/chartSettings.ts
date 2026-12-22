@@ -53,7 +53,7 @@ export type BuilderIndicator = {
   id: string; name: string; inputs?: Record<string, string>; overrideColor?: boolean; overrideWidth?: boolean;
 };
 export type IndicatorOutput = { legendValues?: boolean; dataBox?: boolean; hideInputs?: boolean; lineStyle?: LineStyle | 'default'; precision?: number; axisBadges?: boolean };
-export type Indicator = { id: string; kind: IndicatorKind; period: number; color: string; width: number; behindPrice: boolean; colorByBar: boolean; kma?: KmaSettings; rs?: RsSettings; study?: StudyValues; builder?: BuilderIndicator; outputs?: IndicatorOutput; visibleOn?: Timeframe[]; visibility?: IndicatorVisibility };
+export type Indicator = { id: string; kind: IndicatorKind; period: number; color: string; width: number; behindPrice: boolean; colorByBar: boolean; abovePrice?: boolean; kma?: KmaSettings; rs?: RsSettings; study?: StudyValues; builder?: BuilderIndicator; outputs?: IndicatorOutput; visibleOn?: Timeframe[]; visibility?: IndicatorVisibility };
 export const indicatorShowsLegendValues = ({ kind, outputs }: Indicator) =>
   outputs?.legendValues ?? ['builder', 'sessionProfile', 'visibleProfile', 'fixedProfile', 'baseCount', 'vwap', 'offHigh', 'roc'].includes(kind);
 export type Appearance = {
@@ -99,7 +99,7 @@ export function newIndicator(kind: IndicatorKind, id: string = crypto.randomUUID
   return {
     id, kind, period: kind === 'sma' || kind === 'ema' ? 20 : 21,
     color: kind === 'sma' ? '#e0b669' : kind === 'ema' ? '#7aa8f8' : kind === 'rsline' ? '#22c55e' : kind === 'volume' ? '#858585' : '#7aa8f8',
-    width: 1, behindPrice: true, colorByBar: true,
+    width: 1, behindPrice: true, colorByBar: kind !== 'volume',
     ...(kind === 'kma' ? { kma: defaultKma() } : kind === 'rsline' ? { rs: defaultRs() } : {}),
   };
 }
@@ -191,6 +191,7 @@ function validIndicator(indicator: Indicator) {
       (availableIndicator(indicator.kind) || !!technicalDefinition(indicator.kind)) && Number.isSafeInteger(indicator.period) && indicator.period > 0 &&
       color(indicator.color) && Number.isInteger(indicator.width) && indicator.width >= 1 && indicator.width <= 5 &&
       flag(indicator.behindPrice) && flag(indicator.colorByBar) && validIndicatorOutput(indicator.outputs) &&
+      (indicator.abovePrice === undefined || flag(indicator.abovePrice)) &&
       (indicator.kind === 'kma' ? validKma(indicator.kma) : indicator.kma === undefined) &&
       (indicator.kind === 'builder' ? validBuilderIndicator(indicator.builder) : indicator.builder === undefined) &&
       (indicator.kind === 'rsline' ? validRs(indicator.rs) : indicator.rs === undefined) && validTechnicalValues(indicator.kind, indicator.study) &&

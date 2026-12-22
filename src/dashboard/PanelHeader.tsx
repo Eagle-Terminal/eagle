@@ -66,7 +66,14 @@ export function PanelHeader({ title, move, onDelete, headerActions, settingsActi
     }} />;
 
   return <>
-    <header className="grid-panel-header" onPointerDown={event => {
+    <header className="grid-panel-header" onContextMenu={chartTools ? event => {
+      const button = event.currentTarget.querySelector<HTMLButtonElement>('.dashboard-more');
+      if (!button) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setPopupBlocked(false);
+      setAnchor(button);
+    } : undefined} onPointerDown={event => {
       const ViewElement = event.currentTarget.ownerDocument.defaultView?.Element ?? Element;
       if (event.target instanceof ViewElement && !event.target.closest('h2, .dashboard-more, .panel-dock, .panel-header-actions, .panel-link-color, .chart-head-button, .chart-static-tools')) move?.onPointerDown(event);
     }}>
