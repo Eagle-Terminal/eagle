@@ -1,6 +1,8 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { accountLocal, matchesStorageChange } from './accountStorage.ts';
 import type { MouseEvent } from 'react';
-import type { EagleAccount } from './accounts/AccountGate.tsx';
+import { AccessActor } from './access/actor.ts';
+import { AccountGate, type EagleAccount } from './accounts/AccountGate.tsx';
 import { defaultAppearance } from './appearance.ts';
 import { MarketTicker } from './MarketTicker.tsx';
 import { contextMenuHandlers } from './ActionMenu.tsx';
@@ -28,37 +30,33 @@ import type { Action } from './workspace.ts';
 
 const signedOutKey = 'eagle.signed-out';
 const AppStudio = lazy(async () => ({ default: (await import('./dashboard/AppStudio.tsx')).AppStudio }));
-const AccountGate = lazy(async () => ({ default: (await import('./accounts/AccountGate.tsx')).AccountGate }));
 
-export function App() {
-  if (!import.meta.env?.VITE_SUPABASE_URL || !import.meta.env?.VITE_SUPABASE_PUBLISHABLE_KEY) return <LocalTerminal />;
-  return <Suspense fallback={<main className="eagle-start"><p role="status">Loading your account…</p></main>}>
-    <AccountGate>{account => <ConnectedTerminal key={account.profile.id} account={account} />}</AccountGate>
-  </Suspense>;
+// Only the IAM gate supplies an actor. The standalone development terminal
+// is selected by main.tsx on loopback, never by a missing Team setting.
+export function App({ onSignOut }: { onSignOut?: () => void } = {}) {
+  const actor = useContext(AccessActor);
+  if (!actor && !onSignOut) return <LocalTerminal />;
+  if (!actor || !onSignOut) return <main className="eagle-start" role="alert">Could not verify access.</main>;
+  return <AccountGate key={actor.id} id={actor.id} signOut={onSignOut}>
+    {account => <ConnectedTerminal account={account} onSignOut={onSignOut} />}
+  </AccountGate>;
 }
 
-function ConnectedTerminal({ account }: { account: EagleAccount }) {
-  const workspace = useWorkspace('eagle.workspace.account.' + account.profile.id);
-  const [signOutError, setSignOutError] = useState(false);
-  return <>
-    <Terminal workspace={workspace} account={account} onSignOut={async () => {
-      if (await account.signOut()) await workspace.apply({ type: 'reset-view' });
-      else setSignOutError(true);
-    }} />
-    {signOutError && <p className="storage-warning" role="alert">Could not sign out. Try again.</p>}
-  </>;
+function ConnectedTerminal({ account, onSignOut }: { account: EagleAccount; onSignOut: () => void }) {
+  const workspace = useWorkspace();
+  return <Terminal workspace={workspace} account={account} onSignOut={onSignOut} />;
 }
 
 function LocalTerminal() {
   const workspace = useWorkspace();
   const [entering, setEntering] = useState(false);
   const [signedOut, setSignedOut] = useState(() => {
-    try { return localStorage.getItem(signedOutKey) === '1'; }
+    try { return accountLocal.getItem(signedOutKey) === '1'; }
     catch { return false; }
   });
   useEffect(() => {
     function sync(event: StorageEvent) {
-      if (event.key === signedOutKey || event.key === null) setSignedOut(event.newValue === '1');
+      if (matchesStorageChange(event, signedOutKey)) setSignedOut(event.newValue === '1');
     }
     window.addEventListener('storage', sync);
     return () => window.removeEventListener('storage', sync);
@@ -69,8 +67,8 @@ function LocalTerminal() {
 
   function changeSession(signedOut: boolean) {
     try {
-      if (signedOut) localStorage.setItem(signedOutKey, '1');
-      else localStorage.removeItem(signedOutKey);
+      if (signedOut) accountLocal.setItem(signedOutKey, '1');
+      else accountLocal.removeItem(signedOutKey);
     } catch { /* Keep the exit state in this tab when storage is unavailable. */ }
     setSignedOut(signedOut);
   }
@@ -95,12 +93,15 @@ function LocalTerminal() {
 function Terminal({ workspace: { state, apply: applyWorkspace, commitBuilderProject, undo, warning }, onSignOut, account }: {
   workspace: ReturnType<typeof useWorkspace>; onSignOut: () => void; account?: EagleAccount;
 }) {
-  const profile = account ? { ...state.profile, username: account.profile.username, email: account.email } : state.profile;
+  // Builder and Library read the same verified handle as Team. Keep it out
+  // of local workspace writes so it cannot overwrite a later account change.
+  const username = account?.profile.username;
+  const studioState = useMemo(() => username ? { ...state, profile: { ...state.profile, username } } : state, [state, username]);
+  const profile = studioState.profile;
   const applyProfile: typeof applyWorkspace = action => {
     if (account && action.type === 'update-profile') {
-      const { username, email } = action.changes;
+      const { username } = action.changes;
       if (username !== undefined) return account.setUsername(username);
-      if (email !== undefined) return account.setEmail(email);
     }
     return applyWorkspace(action);
   };
@@ -328,7 +329,7 @@ function Terminal({ workspace: { state, apply: applyWorkspace, commitBuilderProj
     <main className="workspace" aria-busy={navigationLoading || undefined} aria-label={auxiliaryPage ?? (dashboard ? `Page ${dashboard.name}` : 'Eagle')}>
       {settings && <SettingsPage section={settings} select={showSettings} apply={settings === 'profile' ? applyProfile : apply} profile={profile} supportHistory={state.supportHistory}
         onStartTour={() => setAccountDialog('tour')} />}
-      {appPage && <Suspense fallback={null}><AppStudio key={appPage} page={appPage} state={state} commit={commitBuilderProject}
+      {appPage && <Suspense fallback={null}><AppStudio key={appPage} page={appPage} state={studioState} commit={commitBuilderProject}
         openBuilder={() => openAppPage('builder')} /></Suspense>}
       {hasPanelGrid && <DashboardGrid key={dashboard.id} dashboard={dashboard} apply={apply} undo={undo}
         alerts={state.assetAlerts} alertHistory={state.assetAlertTriggers} openPositions={state.openPositions} journalTrades={state.journalTrades}

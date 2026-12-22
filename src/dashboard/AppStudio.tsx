@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { accountSession } from '../accountStorage.ts';
 import { Builder } from '../builder/Builder.tsx';
 import { initialSession, originalSession, projectKey, readProjects, sessionKey } from '../builder/scripts.ts';
 import { copyScript } from '../builder/scriptTabs.ts';
@@ -39,7 +40,7 @@ function Studio({ page, state, commit, openBuilder }: StudioProps) {
       editOriginal={publication => {
         const item = builderProject(library.originalSource(publication));
         const saved = readProjects().find(p => p.id === item.id);
-        window.sessionStorage.setItem(sessionKey, JSON.stringify(originalSession(item, saved)));
+        accountSession.setItem(sessionKey, JSON.stringify(originalSession(item, saved)));
         openBuilder();
       }}
       openCopy={publication => {
@@ -47,7 +48,7 @@ function Studio({ page, state, commit, openBuilder }: StudioProps) {
         const fallback = { ...item, baseline: '' };
         const files = initialSession(fallback).files.filter(f => f !== fallback);
         const draft = copyScript(item, [...files, ...(projects ?? [])]);
-        window.sessionStorage.setItem(sessionKey, JSON.stringify({ files: [...files, draft], active: draft.id }));
+        accountSession.setItem(sessionKey, JSON.stringify({ files: [...files, draft], active: draft.id }));
         openBuilder();
       }}/>
   </>;

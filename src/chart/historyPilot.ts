@@ -1,3 +1,4 @@
+import { eagleFetch } from '../eagleFetch.ts';
 import { dailyRevision, observeDailyRevision, onDailyRevision, resetDailyRevisions } from './dailyRevision.ts';
 import { panelRequest } from './panelRequests.ts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -254,7 +255,7 @@ function load(key: SeriesKey, request: 'head' | RangeRequest): Promise<void> {
   fetches++;
   const startedAt = performance.now();
   const cancel = new AbortController();
-  const promise = fetch('/api/chart-history?' + params, { signal: AbortSignal.any([AbortSignal.timeout(HISTORY_TIMEOUT_MS), cancel.signal]) }).catch((error: unknown) => {
+  const promise = eagleFetch('/api/chart-history?' + params, { signal: AbortSignal.any([AbortSignal.timeout(HISTORY_TIMEOUT_MS), cancel.signal]) }).catch((error: unknown) => {
     throw new HistoryLoadError(cancel.signal.aborted ? 'cancelled' : (error as Error)?.name === 'TimeoutError' ? 'timeout' : 'network');
   }).then(async response => {
     const receivedAt = Date.now();
@@ -374,7 +375,7 @@ function loadStored(key: SeriesKey, before: number, bars: number) {
   const params = new URLSearchParams({ symbol, interval, before: String(before), bars: String(Math.min(MAX_REQUEST_BARS, bars)), source: 'stored' });
   storedFetches++;
   const startedAt = performance.now();
-  void fetch('/api/chart-history?' + params, { signal: AbortSignal.timeout(HISTORY_TIMEOUT_MS) }).then(async response => {
+  void eagleFetch('/api/chart-history?' + params, { signal: AbortSignal.timeout(HISTORY_TIMEOUT_MS) }).then(async response => {
     if (!response.ok) return;
     const body: { bars: Bar[]; reachedStart?: boolean; revision?: number } = await response.json();
     const current = series.get(key);

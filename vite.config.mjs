@@ -1,4 +1,7 @@
 import { defineConfig } from 'vite';
+import { existsSync, readFileSync } from 'node:fs';
+import { parseEnv } from 'node:util';
+import { ACCESS_MARKER, createAccessGate, validateAccessConfig } from './server/access.mjs';
 import { createHistoryPilot } from './server/historyPilot.mjs';
 import { historyLiveResponse, historyResponse } from './server/historyRoute.mjs';
 import { createHistoryRoutes } from './server/historyProxy.mjs';
@@ -66,21 +69,85 @@ function chartHistoryRemote(base, token) {
   return { name: 'eagle-remote-chart-history', configureServer: mount, configurePreviewServer: mount };
 }
 
-export default defineConfig(({ command, isPreview }) => {
+function accessRoutes(env) {
+  function mount(server) {
+    if (env.EAGLE_ACCESS_ENV === 'local' && ![undefined, false, 'localhost', '127.0.0.1', '::1'].includes(server.config.server.host)) {
+      throw new Error('Local Eagle development requires a loopback host');
+    }
+    const access = createAccessGate(env);
+    server.httpServer?.once('close', () => access.close());
+    server.middlewares.use('/api', async (req, res, next) => {
+      if (req.url?.split('?', 1)[0] === '/access') return access.handle(req, res);
+      if (await access.allowData(req, res)) next();
+    });
+  }
+  return { name: 'eagle-access', configureServer: mount, configurePreviewServer: mount };
+}
+
+// Monaco 0.58 embeds a separate copy that npm overrides cannot replace.
+// The development pre-bundler resolves relative imports independently of Vite.
+const editorAlias = { './dompurify/dompurify.js': 'dompurify' };
+export const dependencyConfig = {
+  resolve: { alias: editorAlias },
+  optimizeDeps: {
+    include: ['sucrase', 'quickjs-emscripten-core', '@jitl/quickjs-wasmfile-release-sync'],
+    rolldownOptions: { resolve: { alias: editorAlias } },
+  },
+};
+
+// Vite's environment diagnostics can print both parsed files and resolved
+// values. Keep both inputs out of its loader, including server-side .env.local.
+// Node parses values literally, without interpolating secrets into public keys.
+function readAccessEnv(mode) {
+  const env = {};
+  function merge(source) {
+    for (const key of Object.keys(source)) {
+      if (/^(VITE_EAGLE_|EAGLE_DATABASE_|EAGLE_ACCESS_ENV$|EAGLE_ACCESS_PREVIEW_ONLY$|EAGLE_STAGING_PROJECT_REF$|VERCEL(?:_ENV|_TARGET_ENV)?$|NODE_ENV$)/.test(key)) {
+        env[key] = source[key];
+      }
+    }
+  }
+  for (const file of ['.env', '.env.local', '.env.' + mode, '.env.' + mode + '.local']) {
+    if (existsSync(file)) merge(parseEnv(readFileSync(file, 'utf8')));
+  }
+  merge(process.env);
+  return env;
+}
+
+export default defineConfig(({ command, isPreview, mode }) => {
+  const env = readAccessEnv(mode);
+  if (!validateAccessConfig(env)) {
+    if (command !== 'serve' || isPreview || mode !== 'development') throw new Error('Eagle access is required');
+    env.EAGLE_ACCESS_ENV = 'local';
+  }
   // A real-data chart is the only mode in every served or built version of Eagle.
   const define = { 'import.meta.env.EAGLE_HISTORY_PILOT': 'true' };
+  for (const key of ['VITE_EAGLE_SUPABASE_URL', 'VITE_EAGLE_SUPABASE_PUBLISHABLE_KEY', 'EAGLE_ACCESS_ENV', 'EAGLE_STAGING_PROJECT_REF']) {
+    if (env[key] !== undefined) define['import.meta.env.' + key] = JSON.stringify(env[key]);
+  }
   const config = {
+    envDir: false, envPrefix: [],
     define, worker: { format: 'es' },
-    optimizeDeps: { include: ['sucrase', 'quickjs-emscripten-core', '@jitl/quickjs-wasmfile-release-sync'] },
+    ...dependencyConfig,
   };
-  if (command === 'build') return config;
+  if (command === 'build') {
+    // The standalone Node server may run without Vite's .env files. Do not
+    // silently downgrade a protected bundle when runtime variables are absent.
+    config.plugins = [{
+      name: 'eagle-access-required',
+      generateBundle() {
+        this.emitFile({ type: 'asset', fileName: ACCESS_MARKER, source: 'required' });
+      },
+    }];
+    return config;
+  }
 
   const remote = process.env.EAGLE_HISTORY_REMOTE_URL;
   if (!remote && !isPreview && process.env.EAGLE_HISTORY_PILOT === '1') {
     const key = process.env.ALPACA_API_KEY_ID;
     const secret = process.env.ALPACA_API_SECRET;
     if (!key || !secret) throw new Error('The local chart history requires Alpaca credentials in the server environment');
-    return { ...config, plugins: [chartHistoryPilot({ 'APCA-API-KEY-ID': key, 'APCA-API-SECRET-KEY': secret })] };
+    return { ...config, plugins: [accessRoutes(env), chartHistoryPilot({ 'APCA-API-KEY-ID': key, 'APCA-API-SECRET-KEY': secret })] };
   }
-  return { ...config, plugins: [chartHistoryRemote(remote, process.env.EAGLE_HISTORY_TOKEN)] };
+  return { ...config, plugins: [accessRoutes(env), chartHistoryRemote(remote, process.env.EAGLE_HISTORY_TOKEN)] };
 });

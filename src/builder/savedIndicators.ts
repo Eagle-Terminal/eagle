@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { accountLocal, matchesStorageChange } from '../accountStorage.ts';
 import { projectKey, readProjects } from './scripts.ts';
 import { libraryKey, readLibraryInstallations } from './library/libraryStore.ts';
 
@@ -14,7 +15,7 @@ export function notifyBuilderProjects() {
 
 function subscribe(refresh: () => void) {
   const onStorage = (event: StorageEvent) => {
-    if (event.key === null || event.key === projectKey || event.key === libraryKey) refresh();
+    if (matchesStorageChange(event, projectKey, libraryKey)) refresh();
   };
   window.addEventListener('storage', onStorage);
   window.addEventListener(changed, refresh);
@@ -31,8 +32,8 @@ let lastLibrary: string | null = null;
 let indicators = none;
 function snapshot() {
   try {
-    const raw = localStorage.getItem(projectKey);
-    const library = localStorage.getItem(libraryKey);
+    const raw = accountLocal.getItem(projectKey);
+    const library = accountLocal.getItem(libraryKey);
     if (raw === last && library === lastLibrary) return indicators;
     // Both catalogs are independent. If one record is corrupt the other must
     // continue to work. A private script always wins on an unexpected ID clash.

@@ -59,7 +59,9 @@ describe('session in progress on the chart', () => {
     assert.equal(timeframeBars(base, '1h', 'regular', -Infinity, Infinity, undefined).bars.length, 2);
   });
 
-  it('asks for every chart of the page in one request a minute and stops when the last chart closes', async () => {
+  it('asks for every chart of the page in one request a minute and stops when the last chart closes', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+    const advance = (ms: number) => act(async () => { t.mock.timers.tick(ms); });
     const requests: URLSearchParams[] = [];
     mock.method(globalThis, 'fetch', async (url: string) => {
       const params = new URL(url, 'http://localhost').searchParams;
@@ -68,25 +70,28 @@ describe('session in progress on the chart', () => {
         [symbol, { bars: [minute(at('2026-12-08', '09:30'), 100)], provisional: null, through: at('2026-12-08', '09:44') }]));
       return new Response(JSON.stringify({ session: '2026-12-08', symbols }), { status: 200 });
     });
-    configureLiveSessions({ refreshMs: 400 });
     function Live({ symbol }: { symbol: string }) {
       const sessions = useLiveSessions([symbol]);
       return <p>{sessions.get(symbol)?.bars.length ?? 0}</p>;
     }
     const same = Array.from({ length: 20 }, (_, index) => <Live key={index} symbol="SPY" />);
-    const different = ['AAPL', 'MSFT', 'NVDA', 'ZTS', 'MU', 'CAT', 'JNJ', 'QQQ', 'AMD', 'KO'].map(symbol => <Live key={symbol} symbol={symbol} />);
+    const tickers = ['AAPL', 'MSFT', 'NVDA', 'ZTS', 'MU', 'CAT', 'JNJ', 'QQQ', 'AMD', 'KO'];
+    const different = tickers.map(symbol => <Live key={symbol} symbol={symbol} />);
     const { unmount } = await render(<>{same}{different}</>);
-    await settle();
+    await advance(0);
     assert.equal(requests.length, 1, 'thirty charts, eleven symbols, one request');
-    assert.equal(requests[0].get('symbols')!.split(',').length, 11);
+    const expected = ['SPY', ...tickers].sort();
+    assert.deepEqual(requests[0].get('symbols')!.split(',').sort(), expected);
     assert.equal(requests[0].has('after'), false);
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 450)); });
-    await settle();
+    await advance(59_999);
+    assert.equal(requests.length, 1, 'no early refresh');
+    await advance(1);
     assert.equal(requests.length, 2);
+    assert.deepEqual(requests[1].get('symbols')!.split(',').sort(), expected);
     assert.equal(requests[1].get('after'), String(at('2026-12-08', '09:44') - 15 * 60), 'the last 15 minutes again');
     await unmount();
     assert.deepEqual([liveStats().symbols, liveStats().held, liveStats().polling], [0, 0, false], 'nothing held or asked once the charts close');
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 450)); });
+    await advance(60_000);
     assert.equal(requests.length, 2);
   });
 

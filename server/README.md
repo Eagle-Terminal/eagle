@@ -104,13 +104,13 @@ Em instalações com serviços separados, atualize o histórico e as métricas a
 
 1. Prepare uma cópia consistente do volume SQLite e registre a versão anterior. Valide o novo serviço com a cópia em ambiente isolado, usando Node 24. Não monte o volume de produção simultaneamente em duas instâncias.
 2. Atualize primeiro o serviço de histórico e o de métricas. Confira a origem de cada implantação. O serviço `history-sqlite` pode exigir uma publicação separada, mesmo quando o cliente e as métricas acompanham a main. Para evitar uma corrida entre implantações automáticas, valide a versão candidata de cada serviço antes de promover o site.
-3. Execute as verificações diretas e depois a verificação do proxy na prévia. Cada comando lê as variáveis do respectivo destino no ambiente do processo. O modo web não encaminha tokens. Não coloque tokens no repositório, no endereço do site nem nos argumentos.
+3. Execute as verificações diretas e depois a do proxy na prévia. Confira a origem exata de homologação antes de fornecer a sessão. O modo web verifica a recusa anônima com HTTP 401 e desafio Bearer em cada rota antes de enviar o token de acesso de uma conta de teste aprovada. Forneça somente o JWT de curta duração pela entrada padrão, por um pipe de um processo confiável. Não use o refresh token. As credenciais dos serviços ficam restritas a seus próprios destinos. Não grave tokens no repositório, em logs, no endereço do site ou nos argumentos.
 
 | Comando | Variáveis de ambiente |
 |---|---|
 | `node scripts/verify-market-services.mjs history` | `EAGLE_HISTORY_REMOTE_URL`, `EAGLE_HISTORY_TOKEN` |
 | `node scripts/verify-market-services.mjs metrics` | `EAGLE_METRICS_REMOTE_URL`, `EAGLE_METRICS_REMOTE_TOKEN` |
-| `node scripts/verify-market-services.mjs web` | `EAGLE_WEB_URL` |
+| `node scripts/verify-market-services.mjs web` | `EAGLE_WEB_URL` e sessão de teste pela entrada padrão |
 
 O verificador faz apenas GET. O histórico individual de AAPL e o lote de AAPL e MSFT devem concordar em sessão, preço e revisão. A resposta precisa incluir valores válidos de SMA9, SMA50 e RSI14 e ter validade positiva. Para comprovar a disponibilidade das classificações, o verificador exige pelo menos uma classificação de AAPL ou MSFT. Um diretório vazio é possível numa instalação nova, porém não comprova a disponibilidade dos dados. Falhas resultam em código de saída 1.
 
@@ -196,11 +196,13 @@ curl -H "Authorization: Bearer <token local>" http://127.0.0.1:8787/stats
 
 ## Conectar o site ao histórico
 
-O build do Eagle usa histórico real. No serviço web do Railway, use `npm run build` para gerar `dist/` e `npm start` para servir o site. Configure `HOST=0.0.0.0` e use o `PORT` fornecido pelo Railway. Defina `EAGLE_HISTORY_REMOTE_URL` com a origem HTTPS do serviço de histórico e `EAGLE_HISTORY_TOKEN` com o token desse serviço. Configure e atualize o `history-sqlite` separadamente.
+O build e o servidor web exigem a [configuração de acesso do mesmo ambiente](../docs/eagle-access.md#ambiente), inclusive `EAGLE_ACCESS_ENV`, as duas variáveis públicas do Supabase e `EAGLE_DATABASE_URL`. Em homologação, defina também `EAGLE_STAGING_PROJECT_REF` com a referência do projeto isolado. Sem configuração válida, o build falha e as APIs do servidor respondem HTTP 503. Mantenha os segredos do banco apenas no serviço web, fora dos serviços de histórico e métricas.
 
-Na prévia da Vercel, a função `api/[route].js` serve as mesmas três rotas. Defina `EAGLE_HISTORY_REMOTE_URL` e `EAGLE_HISTORY_TOKEN` no ambiente Preview para a branch a validar. Um novo deploy de prévia aplica as variáveis.
+No serviço web do Railway, use `npm run build` para gerar `dist/` e `npm start` para servir o site. Configure `HOST=0.0.0.0` e use o `PORT` fornecido pelo Railway. Defina `EAGLE_HISTORY_REMOTE_URL` com a origem HTTPS do serviço de histórico e `EAGLE_HISTORY_TOKEN` com o token desse serviço. Configure e atualize o `history-sqlite` separadamente.
 
-Para testar o build localmente, rode `npm run build` e `npm run preview` com as mesmas variáveis de histórico no ambiente. O endereço padrão é `http://127.0.0.1:4173`. Com elas, `npm run dev` também usa o mesmo proxy. As três rotas do gráfico ficam na mesma origem do site: `/api/chart-history`, `/api/chart-live` e `/api/chart-notice`.
+Na Vercel, a função `api/[route].js` exige autenticação em todas as rotas do mercado. Use `EAGLE_ACCESS_ENV=staging` no Preview da branch a validar. Defina `EAGLE_HISTORY_REMOTE_URL` e `EAGLE_HISTORY_TOKEN` e confira a configuração de métricas para essa branch. Valide o acesso anônimo e autenticado na prévia antes de gerar o build com `EAGLE_ACCESS_ENV=production` e as credenciais de produção separadas.
+
+Para testar o build localmente, rode `npm run build` e `npm run preview` com as mesmas variáveis de acesso e histórico no processo. Se usar `.env.local`, inicie o servidor com `node --env-file=.env.local server/web.mjs`. O endereço padrão é `http://127.0.0.1:4173`. Em `npm run dev`, configure as variáveis de histórico no processo. Apenas o desenvolvimento local sem configuração de acesso dispensa o login. As três rotas do gráfico ficam na mesma origem do site em `/api/chart-history`, `/api/chart-live` e `/api/chart-notice`.
 
 - O token é lido de `EAGLE_HISTORY_TOKEN` no ambiente do servidor local e enviado como `Authorization: Bearer`. Ele não entra no `define` nem no bundle.
 - Só `symbol` e `interval` validados são encaminhados. A resposta mantém o corpo e os cabeçalhos `X-Eagle-History-*`, `X-Eagle-Alpaca-*` e `Server-Timing`, incluindo cache e TTL. Outros cabeçalhos do serviço não são repassados.

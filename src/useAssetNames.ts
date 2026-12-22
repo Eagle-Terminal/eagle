@@ -1,3 +1,4 @@
+import { eagleFetch } from './eagleFetch.ts';
 import { useEffect, useState } from 'react';
 import { assetNamesSnapshot } from './assetNamesSnapshot.ts';
 
@@ -12,7 +13,7 @@ let names = fallbackNames;
 let request: Promise<Record<string, string>> | undefined;
 
 function fetchNames() {
-  request ??= fetch('/api/asset-names').then(async response => {
+  request ??= eagleFetch('/api/asset-names').then(async response => {
     if (!response.ok) return names;
     const data: unknown = await response.json();
     if (data && typeof data === 'object' && !Array.isArray(data)) {

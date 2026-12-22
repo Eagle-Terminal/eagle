@@ -1,0 +1,267 @@
+import type { Session, SupabaseClient } from '@supabase/supabase-js';
+import { clearAccountStorageScope, pauseAccountStorageScope, setAccountStorageScope } from '../accountStorage.ts';
+import { setAccessTokenProvider } from '../eagleFetch.ts';
+import type { Actor } from './actor.ts';
+import type { AccessConfig } from './configuration.ts';
+
+type AccountStatus = 'pending' | 'active' | 'suspended' | 'expired' | 'revoked' | 'uninvited';
+type Account = Actor & { status: AccountStatus; expiresAt: string | null };
+export type AccessState = AccountStatus | 'checking' | 'login' | 'error' | 'signingOut' | 'signedOutLocally' | 'signOutFailed';
+type Auth = Pick<SupabaseClient['auth'], 'getSession' | 'onAuthStateChange' | 'signOut'>;
+
+export async function checkAccess(session: Session, signal: AbortSignal, confirmInvite?: () => Promise<boolean>): Promise<Account> {
+  const options = {
+    headers: { Authorization: 'Bearer ' + session.access_token },
+    // The protected Preview also needs its Vercel cookie to reach the API.
+    signal, mode: 'same-origin', redirect: 'error', cache: 'no-store', credentials: 'same-origin',
+  } as const;
+  const read = async (): Promise<Account> => {
+    const response = await fetch('/api/access', options);
+    if (response.status === 401) return { id: session.user.id, status: 'expired', expiresAt: null, role: 'member' };
+    if (!response.ok) throw new Error('Access unavailable');
+    const { account } = await response.json();
+    if (!account?.id || account.id !== session.user.id
+      || !['owner', 'admin', 'member'].includes(account.role)
+      || !['active', 'pending', 'suspended', 'expired', 'revoked', 'uninvited'].includes(account.status)
+      || (account.expiresAt !== null && (typeof account.expiresAt !== 'string' || !Number.isFinite(Date.parse(account.expiresAt))))) {
+      throw new Error('Invalid Eagle account');
+    }
+    return account;
+  };
+  const account = await read();
+  if (account.status !== 'uninvited') return account;
+  signal.throwIfAborted();
+  // Don't accept an invitation on behalf of an account that has left this
+  // browser while the first read was pending.
+  if (confirmInvite && !await confirmInvite()) return account;
+  signal.throwIfAborted();
+  // Only the API can match a verified address to a pending invitation.
+  const response = await fetch('/api/access', {
+    ...options, method: 'POST', headers: { ...options.headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'acceptInvite', commandId: crypto.randomUUID() }),
+  });
+  if (response.status === 401) return { ...account, status: 'expired' };
+  if (response.status === 403) return account;
+  if (!response.ok && response.status !== 409) throw new Error('Invite unavailable');
+  return read();
+}
+
+// Use the existing Supabase key explicitly so the storage listener and the
+// Auth client always watch the same project, even without BroadcastChannel.
+export function authStorageKey(project: string) {
+  return 'sb-' + new URL(project).hostname.split('.')[0] + '-auth-token';
+}
+
+function sameSession(current: Session | null, verified: Session) {
+  return current?.user.id === verified.user.id && current.access_token === verified.access_token;
+}
+
+export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: AccessState, actor?: Actor) => void,
+  reload = () => window.location.reload(), prepare?: () => Promise<void>) {
+  const project = config.url;
+  const sessionKey = authStorageKey(project);
+  let checkedId: string | undefined;
+  let opened = false;
+  let checking: AbortController | undefined;
+  let actor: Actor | undefined;
+  let allowed = false;
+  let allowedUntil = 0;
+  let disposed = false;
+  let leaving = false;
+  let retrySignOut = false;
+  let parked = false;
+  let expiry: number | undefined;
+  let revision = 0;
+
+  function lock(state: AccessState) {
+    allowed = false;
+    setAccessTokenProvider(null);
+    if (actor && (state === 'error' || state === 'checking')) {
+      // Hide and disconnect the mounted tree but retain in-memory drafts.
+      pauseAccountStorageScope();
+      notify(state, actor);
+      return;
+    }
+    actor = undefined;
+    window.clearTimeout(expiry);
+    clearAccountStorageScope();
+    notify(state);
+  }
+
+  function changeDocument() {
+    // Never let an old module cache, chart worker or timer run for another user.
+    leaving = true;
+    ++revision;
+    checking?.abort();
+    actor = undefined;
+    lock('checking');
+    reload();
+  }
+
+  async function currentSession() {
+    const { data, error } = await auth.getSession();
+    if (error) throw error;
+    return data.session;
+  }
+
+  async function check() {
+    if (disposed || leaving || parked) return;
+    const run = ++revision;
+    checking?.abort();
+    const controller = checking = new AbortController();
+    try {
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
+      let session = await currentSession();
+      while (run === revision) {
+        if (opened && checkedId !== session?.user.id) return changeDocument();
+        if (!session) {
+          checkedId = undefined;
+          return lock('login');
+        }
+        signal.throwIfAborted();
+        const verified = session;
+        const account = await checkAccess(verified, signal, async () => sameSession(await currentSession(), verified));
+        if (run !== revision) return;
+        if (account.status === 'active' && !opened && prepare) await prepare();
+        if (run !== revision) return;
+        signal.throwIfAborted();
+        // A shared session may change without a timely auth event, including
+        // while loading App. Bind the decision to the exact token we verified.
+        const current = await currentSession();
+        if (run !== revision) return;
+        signal.throwIfAborted();
+        if (!sameSession(current, verified)) {
+          session = current;
+          continue;
+        }
+        // A pending account can sign out even though App has never opened.
+        checkedId = account.id;
+        if (account.status !== 'active') return lock(account.status);
+        return activate(account);
+      }
+    } catch {
+      if (run === revision) lock('error');
+    }
+  }
+
+  function activate(account: Account) {
+    const end = account.expiresAt ? Date.parse(account.expiresAt) : Infinity;
+    if (end <= Date.now()) return lock('expired');
+    allowedUntil = end;
+    window.clearTimeout(expiry);
+    if (end - Date.now() < 2_147_483_647) {
+      expiry = window.setTimeout(() => lock('expired'), end - Date.now());
+    }
+    // Don't invalidate pending requests on routine same-user checks.
+    if (allowed) {
+      if (actor?.role !== account.role) notify('active', account);
+      actor = account;
+      return;
+    }
+    setAccountStorageScope(project, account.id);
+    opened = true;
+    actor = account;
+    allowed = true;
+    setAccessTokenProvider(async () => {
+      if (!allowed || Date.now() >= allowedUntil) return null;
+      const current = await currentSession();
+      if (!allowed || Date.now() >= allowedUntil) return null;
+      if (current?.user.id !== account.id) {
+        changeDocument();
+        return null;
+      }
+      return current.access_token;
+    }, config);
+    notify('active', account);
+  }
+
+  async function signOut() {
+    if ((leaving && !retrySignOut) || disposed) return;
+    retrySignOut = false;
+    leaving = true;
+    ++revision;
+    checking?.abort();
+    lock('signingOut');
+    try {
+      // Another tab may already have signed in as someone else. A temporary
+      // read failure must still allow the SDK to clear this device offline.
+      if (checkedId) {
+        const current = await currentSession().catch(() => undefined);
+        if (disposed) return;
+        if (current && current.user.id !== checkedId) return changeDocument();
+      }
+      const { error } = await auth.signOut({ scope: 'local' });
+      if (disposed) return;
+      if (error) throw error;
+      reload();
+    } catch {
+      // Local logout clears the client before contacting Auth. Never silently
+      // reload or let a focus event reopen a session after a failed sign-out.
+      const cleared = await currentSession().then(session => !session, () => false);
+      if (disposed) return;
+      retrySignOut = !cleared;
+      lock(cleared ? 'signedOutLocally' : 'signOutFailed');
+    }
+  }
+
+  function refresh() {
+    if (!document.hidden) void check();
+  }
+
+  function pageHide(event: PageTransitionEvent) {
+    if (!event.persisted || leaving) return;
+    parked = true;
+    ++revision;
+    checking?.abort();
+    lock('checking');
+  }
+
+  function pageShow() {
+    parked = false;
+    refresh();
+  }
+
+  function sessionChanged() {
+    if (leaving || parked || disposed) return;
+    if (allowed) lock('checking');
+    void check();
+  }
+
+  function storage(event: StorageEvent) {
+    if (event.key === null || event.key === sessionKey) sessionChanged();
+  }
+
+  function visibility() {
+    if (!document.hidden) sessionChanged();
+  }
+
+  lock('checking');
+  // Events can arrive out of order. They can close the gate, never open it.
+  const { data: { subscription } } = auth.onAuthStateChange(sessionChanged);
+  const interval = window.setInterval(refresh, 60_000);
+  document.addEventListener('visibilitychange', visibility);
+  window.addEventListener('pagehide', pageHide);
+  window.addEventListener('pageshow', pageShow);
+  window.addEventListener('storage', storage);
+  window.addEventListener('focus', refresh);
+  return {
+    signOut,
+    retry: () => check(),
+    close() {
+      disposed = true;
+      ++revision;
+      checking?.abort();
+      window.clearTimeout(expiry);
+      window.clearInterval(interval);
+      subscription.unsubscribe();
+      document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('pagehide', pageHide);
+      window.removeEventListener('pageshow', pageShow);
+      window.removeEventListener('storage', storage);
+      window.removeEventListener('focus', refresh);
+      allowed = false;
+      setAccessTokenProvider(null);
+      clearAccountStorageScope();
+    },
+  };
+}

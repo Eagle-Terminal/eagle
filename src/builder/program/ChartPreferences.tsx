@@ -1,5 +1,6 @@
 import {createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
+import {accountLocal, matchesStorageChange} from '../../accountStorage.ts';
 import {chartColor, chartDefaults, chartPalette, chartPositions, parseChartOptions, resolveChartOptions,
   type ChartOptions, type ChartPreferences, type OptionKey, type PanelCharts} from './chartOptions.ts';
 import type {ChartSpec} from './chartSpec.ts';
@@ -12,14 +13,14 @@ const ChartDefaults=createContext<ChartPreferences>({});
 export const ChartInstance=createContext<{values:PanelCharts;save:(id:string,v:ChartPreferences)=>void}|null>(null);
 
 function readDefaults() {
-  try {return parseChartOptions(JSON.parse(localStorage.getItem(defaultsKey) || '{}'));}
+  try {return parseChartOptions(JSON.parse(accountLocal.getItem(defaultsKey) || '{}'));}
   catch {return {};}
 }
 export function ChartDefaultsProvider({children}:{children:ReactNode}) {
   const [values,setValues]=useState<ChartPreferences>(readDefaults);
   useEffect(()=>{
     function refresh(e:StorageEvent) {
-      if (!e.key || e.key===defaultsKey) setValues(readDefaults());
+      if (matchesStorageChange(e, defaultsKey)) setValues(readDefaults());
     }
     window.addEventListener('storage',refresh);
     return ()=>window.removeEventListener('storage',refresh);
