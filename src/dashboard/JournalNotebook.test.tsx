@@ -18,7 +18,7 @@ test('Journal preserves interrupted autosaves until explicit retry in the same w
   let toggle!: (hidden: boolean) => void;
   function Notebook() {
     const { state, apply } = useWorkspace();
-    return <JournalNotebookPanel notebook={state.journalNotebook} apply={apply} />;
+    return <JournalNotebookPanel notebook={state.journalNotebook} apply={apply} author="@writer" />;
   }
   function Workspace() {
     const [hidden, setHidden] = useState(false);
@@ -26,7 +26,7 @@ test('Journal preserves interrupted autosaves until explicit retry in the same w
     return <Activity mode={hidden ? 'hidden' : 'visible'}><Notebook /></Activity>;
   }
   const { container } = await render(<Workspace />);
-  await click(container.querySelector('button.journal-primary'));
+  await click(byLabel('New Note'));
   const saved = () => Object.values(readWorkspace().state.journalNotebook!.entries)[0];
   assert.equal(saved().text, '');
   const gate = Promise.withResolvers<void>();
@@ -54,4 +54,39 @@ test('Journal preserves interrupted autosaves until explicit retry in the same w
   assert.equal(saved().title, 'Private title');
   assert.equal(saved().text, 'Text still being edited');
   assert.doesNotMatch(container.textContent!, /Unsaved changes/);
+});
+
+test('pinning a note and saving a thesis keep the author and content in the signed-in workspace', async () => {
+  const project = 'https://test.invalid';
+  setAccountStorageScope(project, 'writer');
+  const other = await import('../accountStorage.ts?other-writer');
+  other.setAccountStorageScope(project, 'reader');
+  function Notebook() {
+    const { state, apply } = useWorkspace();
+    return <JournalNotebookPanel notebook={state.journalNotebook} apply={apply} author="@writer" theses={state.journalTheses} />;
+  }
+  const { container } = await render(<Notebook />);
+  await click(byLabel('New Note'));
+  const title = byLabel('Note title');
+  Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(title, 'Private research');
+  await dispatch(title, new window.Event('input', { bubbles: true }));
+  const body = byLabel('Note content');
+  body.textContent = 'Text for a private report';
+  await dispatch(body, new window.Event('input', { bubbles: true }));
+  await click(byLabel('Pin note Private research'));
+  assert.equal(byLabel('Pin note Private research').getAttribute('aria-pressed'), 'true');
+  await act(async () => {
+    await click([...container.querySelectorAll('button')].find(item => item.textContent === 'Create Thesis'));
+    await import('./NotebookTheses.tsx');
+  });
+  const editor = byLabel('Thesis editor');
+  assert.equal((byLabel('Summary', editor) as HTMLTextAreaElement).value, 'Text for a private report');
+  await click(editor.querySelector('button[type="submit"]'));
+  const state = readWorkspace().state;
+  const report = state.journalTheses![0];
+  assert.equal(report.audit[0].actor, '@writer');
+  assert.equal(report.source.id, Object.keys(state.journalNotebook!.entries)[0]);
+  assert.equal(report.body, 'Text for a private report');
+  assert.equal(localStorage.getItem('eagle.workspace.v1'), null);
+  assert.equal(other.accountLocal.getItem('eagle.workspace.v1'), null);
 });

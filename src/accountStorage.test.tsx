@@ -1,6 +1,8 @@
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { byLabel, cleanup, click, render } from '../test/render.mjs';
+import { AccessActor } from './access/actor.ts';
+import { setAccessTokenProvider } from './eagleFetch.ts';
 import { App } from './App.tsx';
 import {
   accountLocal, accountSession, accountStorageKey, clearAccountStorageScope, matchesStorageChange,
@@ -64,6 +66,24 @@ test('workspace, Builder recovery, tabs and library stay separate across project
   assert.equal(matchesStorageChange(storageEvent(accountStorageKey(projectKey)), libraryKey, projectKey), true);
 });
 
+test('signed-in workspaces ignore standalone keys and legacy Team account keys from unknown projects', async () => {
+  const anonymous = JSON.stringify(initialWorkspace());
+  const other = await import('./accountStorage.ts?team-member');
+  other.setAccountStorageScope(project, 'b');
+  other.accountLocal.setItem(workspaceKey, anonymous);
+  localStorage.setItem(workspaceKey, anonymous);
+  const formerKey = 'eagle.workspace.account.a';
+  const previous = JSON.stringify({ ...initialWorkspace(), profile: { name: 'Other project' } });
+  localStorage.setItem(formerKey, previous);
+  setAccountStorageScope(project, 'a');
+  assert.equal(readWorkspace().state.profile?.name, undefined);
+  applyWorkspaceAction(readWorkspace(), { type: 'create-folder', id: 'ideas', name: 'Ideias' });
+  assert.equal(readWorkspace().state.folders.some(folder => folder.id === 'ideas'), true);
+  assert.equal(other.accountLocal.getItem(workspaceKey), anonymous);
+  assert.equal(localStorage.getItem(workspaceKey), anonymous);
+  assert.equal(localStorage.getItem(formerKey), previous);
+});
+
 test('sign-out locks storage and stale callbacks cannot switch accounts in the same document', () => {
   setAccountStorageScope(project, 'a');
   const generation = storageGeneration();
@@ -115,7 +135,14 @@ test('authenticated sign-out delegates to the session owner and ignores the loca
   accountLocal.setItem('eagle.signed-out', '1');
   localStorage.setItem('eagle.signed-out', '1');
   const exit = t.mock.fn();
-  await render(<App onSignOut={exit} />);
+  setAccessTokenProvider(async () => 'test-only', { url: project, key: 'test-only' });
+  t.after(() => setAccessTokenProvider(null));
+  const requests = t.mock.method(globalThis, 'fetch', async (url: string) => {
+    assert.equal(url, project + '/rest/v1/rpc/eagle_team_profile');
+    return Response.json({ id: 'a', username: 'writer' });
+  });
+  await render(<AccessActor value={{ id: 'a', role: 'member' }}><App onSignOut={exit} /></AccessActor>);
+  assert.equal(requests.mock.callCount(), 1);
   await click(byLabel('Profile picture'));
   for (const name of ['Account menu', 'Sign out of Eagle']) {
     const button = [...byLabel(name).querySelectorAll('button')].find(item => item.textContent?.trim() === 'Sign out');

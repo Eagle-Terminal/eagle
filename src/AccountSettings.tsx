@@ -95,7 +95,7 @@ function ProfileDetails({ profile, apply }: { profile?: Profile; apply: ApplyAct
 
   return <fieldset className="settings-card">
     <legend>Personal details</legend>
-    {connected && <p className="account-status">Name and country sync across devices. Other details stay in this browser.</p>}
+    {connected && <p className="account-status">Name, Team username and country sync across devices. Other details stay in this browser.</p>}
     {connected && <p className="account-status">Supabase Auth manages your sign-in email. Editing the contact email here only changes this browser.</p>}
     {connected && remote === 'loading' && <p role="status">Loading profile…</p>}
     {connected && remote === 'failed' && <p role="alert">Could not load your profile.{' '}

@@ -64,6 +64,28 @@ test('a password login before email confirmation does not create an Eagle sessio
   assert.throws(() => accountStorageKey('draft'));
 });
 
+test('the only login form offers password recovery for the current origin and no signup', async t => {
+  const { config, storage } = authFixture(t, 'forgot');
+  const calls = t.mock.method(globalThis, 'fetch', async () => Response.json({}));
+  const Login = await createAccess(config, null);
+  const { container } = await render(<Login />);
+  assert.doesNotMatch(container.textContent!, /sign up|create account/i);
+  await click(container.querySelector('button[type=button]')!);
+  assert.equal(container.querySelector('input[type=password]'), null);
+  const form = container.querySelector('form')!;
+  form.querySelector<HTMLInputElement>('[name=email]')!.value = invited.email;
+  await dispatch(form, new window.Event('submit', { bubbles: true, cancelable: true }));
+  assert.match(container.textContent!, /check your email/);
+  assert.equal(calls.mock.callCount(), 1);
+  const [url, init] = calls.mock.calls[0].arguments;
+  assert.equal(new URL(url).pathname, '/auth/v1/recover');
+  assert.equal(new URL(url).searchParams.get('redirect_to'), window.location.origin + '/');
+  assert.equal(JSON.parse(init.body).email, invited.email);
+  assert.equal(localStorage.getItem(storage), null);
+  await click(container.querySelector('button[type=button]')!);
+  assert.ok(container.querySelector('input[type=password]'));
+});
+
 test('the verified invitation sets the password before acceptance and opens Eagle only after approval', async t => {
   await import('../App.tsx');
   const { config, storage, latest } = authFixture(t, 'invite');
@@ -76,6 +98,12 @@ test('the verified invitation sets the password before acceptance and opens Eagl
       calls.push(init.method!);
       if (init.method === 'PUT') assert.equal(JSON.parse(String(init.body)).password, password);
       return Response.json(verified);
+    }
+    if (url === config.url + '/rest/v1/rpc/eagle_team_profile') {
+      assert.equal(status, 'active');
+      assert.equal(new Headers(init.headers).get('apikey'), config.key);
+      calls.push('Team');
+      return Response.json({ id: invited.id, username: 'Guest' });
     }
     assert.equal(url, '/api/access');
     if (init.method === 'POST') {
@@ -98,7 +126,7 @@ test('the verified invitation sets the password before acceptance and opens Eagl
   assert.deepEqual(calls, ['GET', 'PUT', 'GET']);
   assert.equal(JSON.parse(localStorage.getItem(storage)!).user.id, invited.id);
   await view.unmount();
-  const { container } = await render(<TerminalAccess auth={latest()} project={config.url} isolated={latest} />);
+  const { container } = await render(<TerminalAccess auth={latest()} config={config} isolated={latest} />);
   assert.match(container.textContent!, /waiting for approval/);
   assert.deepEqual(calls.slice(3), ['uninvited', 'acceptInvite', 'pending']);
   assert.throws(() => accountStorageKey('draft'));
@@ -109,6 +137,7 @@ test('the verified invitation sets the password before acceptance and opens Eagl
   assert.ok(container.querySelector('.workspace'));
   assert.match(accountStorageKey('draft'), /:guest:/);
   assert.equal(calls.filter(action => action === 'acceptInvite').length, 1);
+  assert.equal(calls.filter(action => action === 'Team').length, 1);
 });
 
 test('a rejected recovery link cannot open password setup for a previously signed-in account', async t => {

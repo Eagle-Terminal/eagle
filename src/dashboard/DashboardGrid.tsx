@@ -1,6 +1,6 @@
 import { dashboardScale } from '../appearance.ts';
 const ProgramFrame = lazy(() => import('../builder/ProgramFrame.tsx'));
-import { lazy, Suspense, useCallback, startTransition, useMemo, useOptimistic, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
+import { Fragment, lazy, Suspense, useCallback, useEffect, startTransition, useMemo, useOptimistic, useState, type ComponentProps, type DragEvent, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { MoreActionsButton } from '../ActionMenu.tsx';
 import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, withDefaultActions } from '../chart/chartSettings.ts';
@@ -15,10 +15,10 @@ import { AddAppsButton } from '../AddAppsButton.tsx';
 import { useAssetNames } from '../useAssetNames.ts';
 import { handleUndoShortcut } from '../useWorkspace.ts';
 import type { ApplyAction } from '../useWorkspace.ts';
-import type { DashboardPanel, LocatedDashboard, PanelOptions, PanelSize } from '../workspace.ts';
+import type { DashboardPanel, LocatedDashboard, PanelOptions, PanelSize, PanelWing, WingSide } from '../workspace.ts';
 import { AppsCatalog } from './AppsCatalog.tsx';
 import { dailyMarketBars } from './marketHistory.ts';
-import { DEFAULT_LINK_COLOR, DEFAULT_MARKET, recordWatchlistHistory, UNIVERSE_WATCHLIST_ID, watchLocalDate, watchSourceKey } from './marketData.ts';
+import { DEFAULT_LINK_COLOR, DEFAULT_MARKET, recordWatchlistHistory, UNIVERSE_WATCHLIST_ID, watchLocalDate, watchlistState, watchSourceKey } from './marketData.ts';
 import type { MarketData, UpdateMarket, WatchFlag, WatchSource } from './marketData.ts';
 import { MetricsPanel } from './MetricsPanel.tsx';
 import { ChartComparison } from './MarketChart.tsx';
@@ -51,6 +51,7 @@ import { journalSummary } from './journalAnalytics.ts';
 import { JournalNotebookPanel } from './JournalNotebook.tsx';
 import { ModelBooksPanel } from './ModelBooks.tsx';
 import type { JournalNotebook, ModelBook } from './journalLibrary.ts';
+import type { Thesis } from './theses.ts';
 import { AddJournalTrade, JournalTrades } from './JournalTrades.tsx';
 import type { JournalTrade } from './journalTrades.ts';
 import { defaultOpenPositions } from './openPositions.ts';
@@ -115,6 +116,8 @@ import { NotesPanel } from './NotesPanel.tsx';
 import { WatchlistPanel } from './WatchlistPanel.tsx';
 import { useWatchlistMarket } from './useWatchlistMarket.ts';
 import { usePanelPopups } from './usePanelPopups.ts';
+import { useCloseWingsOutside, WingTab } from './Wing.tsx';
+import { WingSettings } from './WingSettings.tsx';
 import { closestGap, panelGaps } from './engine/joinedDividers.ts';
 import type { JoinedDivider } from './engine/joinedDividers.ts';
 import { useJoinedResize } from './useJoinedResize.ts';
@@ -127,9 +130,21 @@ import { DEFAULT_PREFERENCES } from './preferences.ts';
 import type { DashboardPreference, PreferenceScope } from './preferences.ts';
 import { appsWithCustomEntries } from './catalog.ts';
 import type { CatalogApp, CatalogEntry, CatalogPreferences } from './catalog.ts';
-import { addPanel, DEFAULT_GRID, GRID_PANEL_DRAG, newPanelPlacement, RESIZE_EDGES, useGridGestures, type ResizeEdge } from './engine/index.ts';
+import type { TeamProfile } from './teams.ts';
+import { DEFAULT_GRID, GRID_PANEL_DRAG, RESIZE_EDGES, useGridGestures, type ResizeEdge } from './engine/index.ts';
 
 const ChartPanel = lazy(() => import('../chart/ChartPanel.tsx'));
+const TeamPanel = lazy(async () => ({ default: (await import('./TeamPanel.tsx')).TeamPanel }));
+
+function IndependentWatchlist({ panel, market, today, ...props }: Omit<ComponentProps<typeof WatchlistPanel>, 'data'> & {
+  panel: DashboardPanel; market: MarketData; today: string;
+}) {
+  const saved = useMemo(() => ({ ...market, ...watchlistState(panel.watchlist!) }), [market, panel.watchlist]);
+  const panels = useMemo(() => [panel], [panel]);
+  const { watchMarket } = usePanelMarketData(saved, panels, today);
+  const data = useWatchlistMarket(watchMarket, 'dashboard');
+  return <WatchlistPanel {...props} data={data} />;
+}
 
 function PanelPriceStatus({ symbols, prices }: {
   symbols: readonly string[] | undefined;
@@ -169,6 +184,14 @@ const NaaimExposure = lazy(() => import('./NaaimExposure.tsx'));
 const WorldMapBoard = lazy(() => import('./WorldMap.tsx').then(module => ({ default: module.WorldMapBoard })));
 const WorldMapControls = lazy(() => import('./WorldMap.tsx').then(module => ({ default: module.WorldMapControls })));
 
+/** Tira uma asa da lista das abertas, sem trocar o objeto quando ela já estava fechada. */
+function closed(open: Record<string, string>, slot: string) {
+  if (open[slot] === undefined) return open;
+  const next = { ...open };
+  delete next[slot];
+  return next;
+}
+
 const separatorAxis = (panel: DashboardPanel) => panel.separatorOrientation === 'vertical' ? 'x' : 'y';
 
 function separatorGap(panel: DashboardPanel, gaps: readonly JoinedDivider[]) {
@@ -183,7 +206,7 @@ const EDGE_LABELS: Record<ResizeEdge, string> = {
 };
 
 /** Grade de painéis e catálogo de Add Apps. */
-export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, openPositions, journalTrades, journalRange = allJournalDates, onJournalRange, journalNotebook, journalModelBooks, journalMarket, aiTerminal, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, chartLibrary = DEFAULT_CHART_LIBRARY, drawingSources = [], layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings, appSounds }: {
+export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, openPositions, journalTrades, journalRange = allJournalDates, onJournalRange, journalNotebook, journalModelBooks, journalTheses, journalAuthor = 'Notebook owner', journalMarket, aiTerminal, team, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, chartLibrary = DEFAULT_CHART_LIBRARY, drawingSources = [], layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings, appSounds }: {
   dashboard: LocatedDashboard;
   alerts?: AssetAlert[];
   alertHistory?: AssetAlertTrigger[];
@@ -192,9 +215,12 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   journalRange?: JournalRange;
   onJournalRange?: (range: JournalRange) => void;
   journalNotebook?: JournalNotebook;
+  journalTheses?: Thesis[];
+  journalAuthor?: string;
   journalModelBooks?: ModelBook[];
   journalMarket?: MarketData;
   aiTerminal?: AiTerminalState;
+  team?: { profile: TeamProfile; dashboards: readonly LocatedDashboard[] };
   apply: ApplyAction;
   undo?: () => Promise<boolean>;
   catalogAnchor: HTMLElement | null;
@@ -216,14 +242,32 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   const journalHistory = journalMarket ?? DEFAULT_MARKET;
   const journalSymbol = journalMarket?.symbol ?? Object.keys(journalHistory.priceHistory ?? journalHistory.priceBars ?? {})[0];
   // Shows the new layout while the save waits for the storage lock, so the panel never jumps back.
-  const [panels, showPanels] = useOptimistic(dashboard.panels ?? NO_PANELS);
+  const [savedPanels, showPanels] = useOptimistic(dashboard.panels ?? NO_PANELS);
+  /* As asas ficam na mesma lista dos painéis para herdarem todo o encanamento de dados
+     (mercado, link por cor, watchlist própria), mas vivem presas à borda do gráfico dono,
+     fora da grade. Por isso layout, gestos e salvamento usam `panels`, só a grade, e tudo
+     que é dado usa `savedPanels`, a página inteira: uma asa de fora dessa conta acabaria
+     escrevendo no painel da grade, que é o que `updateMarket` faz quando o id não está
+     no mapa das watchlists. */
+  const wings = useMemo(() => savedPanels.filter(panel => panel.wing !== undefined), [savedPanels]);
+  const panels = useMemo(() => savedPanels.filter(panel => panel.wing === undefined), [savedPanels]);
+  /* Cada gráfico abre uma asa por lado; a chave junta o gráfico e o lado. */
+  const wingSlot = (wing: PanelWing) => wing.of + '|' + wing.side;
+  const [openWings, setOpenWings] = useState<Record<string, string>>({});
+  const closeWing = useCallback((slot: string) => setOpenWings(current => closed(current, slot)), []);
+  // Uma asa apagada, ou cujo gráfico saiu, não pode continuar aberta.
+  useEffect(() => setOpenWings(current => {
+    const next = Object.fromEntries(Object.entries(current)
+      .filter(([slot, id]) => wings.some(panel => panel.id === id && panel.wing && wingSlot(panel.wing) === slot)));
+    return Object.keys(next).length === Object.keys(current).length ? current : next;
+  }), [wings]);
   const primaryJournalPanel = onJournalRange && (
     panels.find(panel => panel.kind === 'journal-performance' || panel.kind === 'journal-trades')
     ?? panels.find(panel => isJournalOverview(panel.kind))
   );
   const calendarToday = watchLocalDate();
   const market = dashboard.marketData ?? DEFAULT_MARKET;
-  const wantsMarketClose = panels.some(panel =>
+  const wantsMarketClose = savedPanels.some(panel =>
     panel.kind === 'market-breadth' || panel.kind === 'top-movers' || panel.kind === 'market-brief');
   const marketClose = usePanelFeed(historyPilot && wantsMarketClose ? '/api/market-close' : undefined, validMarketClose);
   const closeData = marketClose.data;
@@ -237,24 +281,31 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
     }] };
   }, [market, closeData]);
   const { market: priceMarket, watchMarket, scopes: priceScopes, history: panelPrices } =
-    usePanelMarketData(market, panels, calendarToday);
+    usePanelMarketData(market, savedPanels, calendarToday);
   const symbol = market.symbol ?? null;
-  const cotPanels = panels.filter(panel => panel.kind === 'cot-positioning');
+  const cotPanels = savedPanels.filter(panel => panel.kind === 'cot-positioning');
   const cotFeed = useCotMarkets(cotPanels.length > 0, cotPanels.map(panel => panel.cotMarketId ?? ''), market.cotMarkets);
   const cotMarkets = cotFeed.markets;
   const updateMarket: UpdateMarket = useCallback((update, options) => apply({
     type: 'update-market-data', folderId: dashboard.folderId, id: dashboard.id, ...options,
     update: current => recordWatchlistHistory(update(current), watchLocalDate()),
   }), [apply, dashboard.folderId, dashboard.id]);
+  const watchlistUpdates = useMemo(() => new Map(savedPanels.filter(panel => panel.kind === 'watchlist').map(panel => {
+    const update: UpdateMarket = (change, options) => apply({
+      type: 'update-market-data', folderId: dashboard.folderId, id: dashboard.id, watchlistPanelId: panel.id, ...options,
+      update: current => recordWatchlistHistory(change(current), watchLocalDate()),
+    });
+    return [panel.id, update] as const;
+  })), [apply, dashboard.folderId, dashboard.id, savedPanels]);
   const research = useFmpResearch({
-    earnings: panels.some(panel => panel.kind === 'earnings-calendar'),
-    economic: panels.some(panel => panel.kind === 'economic-calendar'),
-    ratings: panels.some(panel => panel.kind === 'upgrades-downgrades'),
+    earnings: savedPanels.some(panel => panel.kind === 'earnings-calendar'),
+    economic: savedPanels.some(panel => panel.kind === 'economic-calendar'),
+    ratings: savedPanels.some(panel => panel.kind === 'upgrades-downgrades'),
   });
   const selectSymbol = (symbol: string) => void updateMarket(current => current.symbol === symbol ? current : { ...current, symbol }, { undoable: false });
   const chartSync = useMemo(() => new ChartSyncGroup(), [dashboard.id]);
-  const chartCount = panels.filter(panel => panel.kind === 'chart').length;
-  const assetNames = useAssetNames(historyPilot && (chartCount > 0 || panels.some(panel =>
+  const chartCount = savedPanels.filter(panel => panel.kind === 'chart').length;
+  const assetNames = useAssetNames(historyPilot && (chartCount > 0 || savedPanels.some(panel =>
     panel.kind === 'watchlist' || panel.kind === 'earnings-calendar' || panel.kind === 'upgrades-downgrades')));
   const earningsEvents = useMemo(() => [...new Map([
     ...(research.earnings.data?.data ?? []).map(event => ({ ...event, company: assetNames[event.symbol] ?? event.company })),
@@ -306,12 +357,40 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   const [separatorMenu, setSeparatorMenu] = useState<{ id: string; anchor: HTMLButtonElement }>();
   const apps = useMemo(() => appsWithCustomEntries(customApps), [customApps]);
   const byKind = useMemo(() => new Map(apps.map(app => [app.kind, app])), [apps]);
-  const watchlistMarket = useWatchlistMarket(watchMarket, panels.some(panel => panel.kind === 'watchlist') ? 'dashboard' : undefined);
+  const watchlistMarket = useWatchlistMarket(watchMarket, savedPanels.some(panel => panel.kind === 'watchlist') ? 'dashboard' : undefined);
   const connections = useDashboardConnections(dashboard.id, dashboard.panels ?? NO_PANELS, byKind, watchlistMarket);
   const appName = (kind: string) => byKind.get(kind)?.name ?? kind;
   const catalogOpen = catalogAnchor !== null;
   const { joined, verticalScroll } = layout;
   const panelPopups = usePanelPopups(panels.map(panel => panel.id));
+  const closeAllWings = useCallback(() => setOpenWings(current => Object.keys(current).length ? {} : current), []);
+  useCloseWingsOutside(Object.keys(openWings).length > 0, closeAllWings);
+  /* O lugar novo entra na lista na hora, como nos outros movimentos da página: esperar
+     a gravação voltar deixaria a asa um quadro no lugar antigo. */
+  function moveWing(id: string, side: WingSide, at: number) {
+    const wing = wings.find(panel => panel.id === id)?.wing;
+    if (!wing) return;
+    startTransition(async () => {
+      showPanels(savedPanels.map(panel => panel.id === id ? { ...panel, wing: { ...wing, side, at } } : panel));
+      await apply({ type: 'move-wing', folderId: dashboard.folderId, id: dashboard.id, panelId: id, side, at });
+    });
+  }
+
+  function grabWing(id: string) {
+    const wing = wings.find(panel => panel.id === id)?.wing;
+    if (wing) closeWing(wingSlot(wing));
+  }
+
+  function toggleWing(id: string) {
+    const wing = wings.find(panel => panel.id === id)?.wing;
+    if (!wing) return;
+    // Um lado do gráfico mostra uma asa de cada vez: apertar a outra troca, apertar a mesma fecha.
+    const slot = wingSlot(wing);
+    setOpenWings(current => {
+      if (current[slot] === id) return closed(current, slot);
+      return { ...current, [slot]: id };
+    });
+  }
 
   const gaps = useMemo(() => panelGaps(panels.filter(panel => !panelPopups.popups.has(panel.id))), [panels, panelPopups.popups]);
   const save = (next: DashboardPanel[]) => startTransition(async () => {
@@ -324,8 +403,10 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
           previous.separatorOrientation === panel.separatorOrientation)) return panel;
       return { ...panel, separatorBetween: closestGap(panel, separatorAxis(panel), nextGaps)?.id };
     });
-    showPanels(next);
-    await apply({ type: 'set-dashboard-panels', folderId: dashboard.folderId, id: dashboard.id, panels: next });
+    const kept = wings.filter(wing => next.some(panel => panel.id === wing.wing?.of));
+    const full = kept.length ? [...next, ...kept] : next;
+    showPanels(full);
+    await apply({ type: 'set-dashboard-panels', folderId: dashboard.folderId, id: dashboard.id, panels: full });
   });
   const updateOptions = (panelId: string, options: PanelOptions) => void apply({
     type: 'update-panel-options', folderId: dashboard.folderId, id: dashboard.id, panelId, options,
@@ -366,23 +447,23 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
     return { ...panel, seasonality: { ...defaultSeasonality, ticker } };
   }
 
+  function addSeparator() {
+    const gap = selectableGaps.find(candidate => !panels.some(panel => panel.kind === 'separator' && separatorGap(panel, selectableGaps)?.id === candidate.id))
+      ?? selectableGaps[0];
+    if (!gap) return;
+    const vertical = gap.axis === 'x';
+    const w = vertical ? 1 : Math.max(1, gap.end - gap.start);
+    const h = vertical ? Math.max(1, gap.end - gap.start) : 1;
+    const x = vertical ? Math.min(DEFAULT_GRID.columns - 1, Math.floor(gap.position)) : gap.start;
+    const y = vertical ? gap.start : Math.min(grid.rows - 1, Math.floor(gap.position));
+    save([...panels, { id: crypto.randomUUID(), kind: 'separator', overlay: true, separatorBetween: gap.id,
+      separatorOrientation: vertical ? 'vertical' : 'horizontal', x, y, w, h }]);
+  }
+
   function add(app: CatalogApp) {
-    if (app.kind === 'separator') {
-      const gap = selectableGaps.find(candidate => !panels.some(panel => panel.kind === 'separator' && separatorGap(panel, selectableGaps)?.id === candidate.id))
-        ?? selectableGaps[0];
-      if (!gap) return;
-      const vertical = gap.axis === 'x';
-      const w = vertical ? 1 : Math.max(1, gap.end - gap.start);
-      const h = vertical ? Math.max(1, gap.end - gap.start) : 1;
-      const x = vertical ? Math.min(DEFAULT_GRID.columns - 1, Math.floor(gap.position)) : gap.start;
-      const y = vertical ? gap.start : Math.min(grid.rows - 1, Math.floor(gap.position));
-      save([...panels, { id: crypto.randomUUID(), kind: app.kind, overlay: true, separatorBetween: gap.id,
-        separatorOrientation: vertical ? 'vertical' : 'horizontal', x, y, w, h }]);
-      return;
-    }
-    if (joined) return;
-    const { rect, split } = newPanelPlacement(panels, app.w, app.h, verticalScroll ? { ...DEFAULT_GRID, rows: grid.rows } : DEFAULT_GRID);
-    save(addPanel(panels, newAppPanel(app, rect), split));
+    const size = app.kind === 'chart' ? { w: 20, h: 16 } : { w: app.w, h: app.h };
+    const panel = newAppPanel(app, { x: 0, y: 0, ...size });
+    return apply({ type: 'add-dashboard-panel', folderId: dashboard.folderId, id: dashboard.id, panel });
   }
 
   function startCatalogDrag(event: DragEvent<HTMLButtonElement>, app: CatalogApp) {
@@ -405,6 +486,368 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
     };
   }
 
+  /* Um painel por vez, da grade ou de uma asa. Fica em função para o gráfico poder
+     desenhar aqui dentro as asas dele, com o mesmo cabeçalho e o mesmo conteúdo. */
+  function renderPanel({ panel, rect, state }: (typeof grid.items)[number]) {
+    if (panel.kind === 'separator') {
+      if (joined) return null;
+      const current = state === 'resize' ? { ...panel, separatorBetween: undefined } : { ...panel, ...rect };
+      const gap = separatorGap(current, gaps);
+      if (!gap) return null;
+      const active = separatorMenu?.id === panel.id;
+      const orientation = panel.separatorOrientation ?? 'horizontal';
+      return <article key={panel.id} className="dashboard-grid-separator" style={linePosition(current, gap)} data-state={state} data-orientation={orientation}
+        aria-label="Separator" data-kind="separator">
+        <hr aria-label="Dashboard separator" aria-orientation={orientation} />
+        <button type="button" className="separator-move" aria-label="Move separator" {...grid.moveHandleProps(panel.id)} />
+        {(orientation === 'vertical' ? ['n', 's'] as const : ['w', 'e'] as const).map(edge => <button key={edge} type="button"
+          className={`grid-panel-resize grid-panel-resize-${edge}`} aria-label={`Resize separator ${EDGE_LABELS[edge]}`}
+          {...grid.resizeHandleProps(panel.id, edge)} />)}
+        <MoreActionsButton label="Separator options" expanded={active} onClick={event => {
+          setSeparatorMenu(active ? undefined : { id: panel.id, anchor: event.currentTarget });
+        }} />
+      </article>;
+    }
+    /* Uma asa só existe na tela enquanto está aberta; fechada, nem monta. */
+    const wing = panel.wing;
+    const wingSide = wing?.side;
+    // As asas deste gráfico: a barra fica na borda dele e o painel abre por cima.
+    const chartWings = panel.kind === 'chart' ? wings.filter(item => item.wing?.of === panel.id) : [];
+    const app = byKind.get(panel.kind);
+    const program = panel.kind.startsWith('custom:') && app?.engine === 'jsx' && app.source;
+    const name = app?.name ?? panel.kind;
+    const title = name;
+    const content = app ? `${title} under construction` : `App "${panel.kind}" unavailable`;
+    const size = panel.size ?? (panel.large ? 'large' : 'normal');
+    const watchlist = panel.kind === 'watchlist';
+    const linkable = !!program || watchlist || panel.kind === 'chart' || panel.kind === 'fundamentals' || panel.kind === 'notes';
+    const linkColor = panel.color ?? DEFAULT_LINK_COLOR;
+    const panelSymbol = symbolFor(linkColor);
+    const panelSelectSymbol = linkColor === DEFAULT_LINK_COLOR ? selectSymbol : selectSymbolFor(linkColor);
+    const watchPreferences = panel.watchlist ?? market;
+    const updateWatchlist = watchlistUpdates.get(panel.id) ?? updateMarket;
+    const setPanelColor = (color: WatchFlag) => void apply({
+      type: 'set-panel-color', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, color,
+    });
+    const extremes = panel.kind === 'new-highs-lows' ? panel.newHighsLows ?? defaultNewHighsLows : undefined;
+    const setExtremes = (newHighsLows: NewHighsLowsSettings) =>
+      updateOptions(panel.id, { newHighsLows });
+    const marketStage = panel.kind === 'stage-analysis' ? panel.stageAnalysis ?? defaultStageAnalysis : undefined;
+    const setMarketStage = (stageAnalysis: StageAnalysisSettings) =>
+      updateOptions(panel.id, { stageAnalysis });
+    const themeTracker = panel.kind === 'theme-tracker' ? panel.themeTracker ?? defaultThemeTracker : undefined;
+    const setThemeTracker = (themeTracker: ThemeTrackerSettings) =>
+      updateOptions(panel.id, { themeTracker });
+    const economic = panel.kind === 'economic-calendar' ? panel.economicCalendar ?? defaultEconomicSettings : undefined;
+    const setEconomic = (economicCalendar: EconomicSettings) =>
+      updateOptions(panel.id, { economicCalendar });
+    const positionSize = panel.kind === 'position-size-calculator' ? panel.positionSize ?? defaultPositionSize : undefined;
+    const setPositionSize = (positionSize: PositionSizeSettings) =>
+      updateOptions(panel.id, { positionSize });
+    const setHeatMap = (heatMap: HeatMapSettings) =>
+      updateOptions(panel.id, { heatMap });
+    const setPerformanceChart = (performanceChart: PerformanceSettings) =>
+      updateOptions(panel.id, { performanceChart });
+    const seasonality = panel.kind === 'seasonality' ? panel.seasonality ?? defaultSeasonality : undefined;
+    const setGrotection = (grotection: GrotectionSettings) =>
+      updateOptions(panel.id, { grotection });
+    const setNews = (news: NewsSettings) =>
+      updateOptions(panel.id, { news });
+    const setDexFlow = (dexFlow: DexFlowSettings) =>
+      updateOptions(panel.id, { dexFlow });
+    const setCvd = (cvd: DexFlowSettings) =>
+      updateOptions(panel.id, { cvd });
+    const setRvol = (rvol: DexFlowSettings) =>
+      updateOptions(panel.id, { rvol });
+    const setWhale = (whale: WhaleSettings) =>
+      updateOptions(panel.id, { whale });
+    const setDepth = (depth: DepthSettings) =>
+      updateOptions(panel.id, { depth });
+    const setTransfers = (transfers: TransferSettings) =>
+      updateOptions(panel.id, { transfers });
+    const setMarketStatus = (marketStatus: MarketStatusChoice) =>
+      updateOptions(panel.id, { marketStatus });
+    const setWorldMap = (worldMap: WorldMapSettings) =>
+      updateOptions(panel.id, { worldMap });
+    const setCustomIndexId = (customIndexId: string) =>
+      updateOptions(panel.id, { customIndexId });
+    const setCustomIndexes = (customIndexes: CustomIndex[]) =>
+      void updateMarket(current => ({ ...current, customIndexes }));
+    const setSeasonality = (seasonality: SeasonalitySettings) =>
+      updateOptions(panel.id, { seasonality });
+    const industryRanks = panel.kind === 'industry-ranks' ? panel.industryRanks ?? defaultIndustryRanks : undefined;
+    const setIndustryRanks = (industryRanks: IndustryRanksSettings) =>
+      updateOptions(panel.id, { industryRanks });
+    const positionList = panel.kind === 'open-positions' ? panel.openPositions ?? defaultOpenPositions : undefined;
+    const setPositionList = (openPositions: OpenPositionsSettings) =>
+      updateOptions(panel.id, { openPositions });
+    const cotMarket = panel.kind === 'cot-positioning'
+      ? cotMarkets.find(item => item.id === panel.cotMarketId) ?? cotMarkets[0] : undefined;
+    const analystRatings = panel.kind === 'upgrades-downgrades' ? panel.analystRatings ?? defaultAnalystRatings : undefined;
+    const setAnalystRatings = (analystRatings: AnalystRatingsSettings) =>
+      updateOptions(panel.id, { analystRatings });
+    const topMovers = panel.kind === 'top-movers' ? panel.topMovers ?? defaultTopMovers : undefined;
+    const setTopMovers = (topMovers: TopMoversSettings) =>
+      updateOptions(panel.id, { topMovers });
+    const reports = panel.kind === 'reports';
+    const reportSourceKeys = panel.reportSources && new Set(panel.reportSources.map(watchSourceKey));
+    const selectedReports = reportSourceKeys ? reportOptions.filter(source => reportSourceKeys.has(watchSourceKey(source))) : [];
+    const activeReportPicker = reportPicker?.id === panel.id ? reportPicker : undefined;
+    const setReportSources = (reportSources: WatchSource[]) =>
+      updateOptions(panel.id, { reportSources });
+    const openReportPicker = (anchor: HTMLButtonElement, fromBody = false) => {
+      if (activeReportPicker) { setReportPicker(undefined); return; }
+      const rect = fromBody ? anchor.getBoundingClientRect() : undefined;
+      setReportPicker({ id: panel.id, anchor, point: rect && { x: rect.left, y: rect.bottom } });
+    };
+    const sidebarSize = panel.watchlistSidebarSize ?? size;
+    const watchlistProps = {
+      apply, tableSize: size, sidebarSize, assetCatalog: chartSymbols, linkColor, update: updateWatchlist,
+      symbol: panel.watchlistSelection === undefined ? panelSymbol : panel.watchlistSelection,
+      selectSymbol: (symbol: string) => void apply({
+        type: 'select-watchlist-symbol', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, symbol,
+      }),
+    };
+    const setWatchlistSize = (part: 'table' | 'sidebar', size: PanelSize) => void apply({
+      type: 'set-watchlist-size', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, part, size,
+    });
+    const popup = panelPopups.popups.get(panel.id);
+    const floating = popup?.mode === 'floating' ? panelPopups.floatingHandlers(panel.id, popup) : undefined;
+    const scale = dashboardScale(document);
+    const style = wingSide !== undefined ? undefined : popup?.mode === 'window' ? undefined : popup?.mode === 'floating'
+      ? { left: popup.left / scale, top: popup.top / scale, width: popup.width / scale, height: popup.height / scale,
+          zIndex: 10 + [...panelPopups.popups.keys()].indexOf(panel.id) }
+      : grid.position(rect);
+    const header = (controls?: ChartHeaderControls) => <PanelHeader title={title} chartTools={controls}
+        dataSource={panel.kind === 'earnings-calendar' ? <FmpStatus feed={research.earnings} />
+          : economic ? <FmpStatus feed={research.economic} />
+          : analystRatings ? <FmpStatus feed={research.ratings} />
+          : watchlist ? undefined : <PanelPriceStatus symbols={priceScopes.get(panel.id)} prices={panelPrices} />}
+        color={linkable ? linkColor : undefined} onColor={linkable ? setPanelColor : undefined}
+        onPopup={wingSide !== undefined ? undefined : (mode, anchor) => panelPopups.open(panel.id, title, mode, anchor)}
+        onDock={wing ? () => closeWing(wingSlot(wing)) : popup ? () => panelPopups.dock(panel.id) : undefined}
+        move={wingSide !== undefined ? undefined : floating?.move ?? (joined || popup ? undefined : grid.moveHandleProps(panel.id))} size={size}
+        onSize={watchlist ? size => setWatchlistSize('table', size) : joined ? undefined :
+          size => updateOptions(panel.id, { size, large: undefined })}
+        sidebarSize={watchlist ? { size: sidebarSize, setSize: size => setWatchlistSize('sidebar', size) } : undefined}
+        headerActions={panel.kind === 'ai-terminal' ? <AiTerminalNewChat apply={apply} />
+          : extremes ? <NewHighsLowsFilter settings={extremes} onSettings={setExtremes} />
+          : marketStage ? <StageClassification settings={marketStage} onSettings={setMarketStage} />
+          : themeTracker ? <ThemeTrackerPeriods period={themeTracker.period} onPeriod={period => {
+            if (period !== themeTracker.period) setThemeTracker({ ...themeTracker, period });
+          }} /> : economic ? <EconomicCalendarControls events={economicEvents} today={calendarToday}
+            settings={economic} onSettings={setEconomic} /> : positionSize ? <PositionSizeLink data={priceMarket}
+            selected={symbol} settings={positionSize} onSettings={setPositionSize} />
+          : cotMarket ? <CotMarketPicker market={cotMarket} markets={cotMarkets}
+            onSelect={cotMarketId => updateOptions(panel.id, { cotMarketId })} />
+          : analystRatings ? <AnalystRatingsToolbar data={ratingsMarket} settings={analystRatings} onSettings={setAnalystRatings} />
+          : topMovers ? <TopMoversToolbar data={moversMarket} settings={topMovers} onSettings={setTopMovers} />
+          : primaryJournalPanel?.id === panel.id && onJournalRange ? <>
+            {panel.kind === 'journal-trades' && <AddJournalTrade apply={apply} />}
+            <JournalControls range={journalRange} onRange={onJournalRange} />
+          </> : panel.kind === 'journal-trades' ? <AddJournalTrade apply={apply} />
+          : positionList ? <AddOpenPosition initialTicker={symbol ?? undefined} apply={apply} />
+          : industryRanks ? <IndustryRanksToolbar data={market} settings={industryRanks} onSettings={setIndustryRanks} />
+          : seasonality ? <SeasonalityControls settings={seasonality} onSettings={setSeasonality} />
+          : panel.kind === 'grotection'
+            ? <GrotectionMarker settings={panel.grotection} lists={grotectionLists} />
+          : panel.kind === 'news'
+            ? <NewsControls settings={panel.news} onSettings={setNews} lists={grotectionLists} />
+          : panel.kind === 'dex-volume'
+            ? <DexFlowControls settings={panel.dexFlow} onSettings={setDexFlow} />
+          : panel.kind === 'on-chain-cvd'
+            ? <DexFlowControls settings={panel.cvd} onSettings={setCvd} />
+          : panel.kind === 'dex-rvol'
+            ? <DexFlowControls settings={panel.rvol} onSettings={setRvol} />
+          : panel.kind === 'whale-volume'
+            ? <WhaleFlowControls settings={panel.whale} onSettings={setWhale} />
+          : panel.kind === 'dex-depth'
+            ? <LiquidityDepthControls settings={panel.depth} onSettings={setDepth} />
+          : panel.kind === 'large-transfers'
+            ? <LargeTransferControls settings={panel.transfers} onSettings={setTransfers} />
+          : panel.kind === 'market-status'
+            ? <MarketStatusMarker settings={panel.marketStatus} />
+          : panel.kind === 'world-map'
+            ? <Suspense fallback={null}><WorldMapControls settings={panel.worldMap} onSettings={setWorldMap} /></Suspense>
+          : panel.kind === 'custom-index'
+            ? <CustomIndexMarker indexes={market.customIndexes} selected={panel.customIndexId} />
+          : panel.kind === 'performance-chart' ? <PerformanceChartToolbar data={priceMarket}
+            settings={panel.performanceChart} onSettings={setPerformanceChart} />
+          : panel.kind === 'heat-map' ? <HeatMapToolbar data={priceMarket} settings={panel.heatMap} onSettings={setHeatMap} />
+          : reports && (selectedReports.length > 0 || activeReportPicker && !activeReportPicker.point) ? <button type="button" className="market-compact-button reports-select reports-count"
+            aria-haspopup="dialog" aria-expanded={!!activeReportPicker} onClick={event => openReportPicker(event.currentTarget)}>
+            {selectedReports.length} Selected
+            <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg>
+          </button> : undefined}
+        settingsAction={panel.kind === 'market-status'
+          ? <MarketStatusSettings settings={panel.marketStatus} onSettings={setMarketStatus} />
+          : panel.kind === 'grotection'
+          ? <GrotectionSettingsPanel settings={panel.grotection} onSettings={setGrotection} lists={grotectionLists} />
+          : panel.kind === 'custom-index'
+            ? <CustomIndexSettings indexes={market.customIndexes} selected={panel.customIndexId}
+              onSelect={setCustomIndexId} onIndexes={setCustomIndexes} lists={grotectionLists} />
+          : seasonality ? <SeasonalityStyleSetting settings={seasonality} onSettings={setSeasonality} />
+          : extremes ? <label className="market-extremes-view-setting">View
+          <select aria-label="View" value={extremes.view} onChange={event => {
+            setExtremes({ ...extremes, view: event.currentTarget.value === 'chart' ? 'chart' : 'list' });
+          }}>
+            <option value="list">List</option><option value="chart">Chart</option>
+          </select>
+        </label> : marketStage ? <StageDisplaySettings settings={marketStage} onSettings={setMarketStage} />
+          : positionList ? <OpenPositionColumns settings={positionList} onSettings={setPositionList} />
+          : themeTracker ? <ThemeTrackerSettingsPanel data={market} update={updateMarket} />
+          : watchlist ? <><button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+          void updateWatchlist(current => ({ ...current, treeOnRight: !current.treeOnRight }));
+        }}>Move sidebar to the {watchPreferences.treeOnRight ? 'left' : 'right'}</button>
+        <button type="button" role="menuitemcheckbox" aria-checked={Boolean(watchPreferences.treeResizable)} tabIndex={-1}
+          onClick={() => void updateWatchlist(current => ({ ...current, treeResizable: !current.treeResizable }))}>Resize sidebar by dragging</button></> : undefined}
+        onDelete={wingSide !== undefined
+          ? () => void apply({ type: 'remove-wing', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id })
+          : joined ? undefined : () => { panelPopups.dock(panel.id); save(panels.filter(item => item.id !== panel.id)); }} />;
+    const article = <article key={panel.id} className="grid-panel" data-kind={panel.kind} data-size={size}
+      onKeyDown={popup?.mode === 'window' && undo ? event => handleUndoShortcut(event.nativeEvent, undo) : undefined}
+      aria-label={title} data-state={state} data-popup={popup?.mode} data-wing={wingSide}
+      style={wing ? { ...style, ['--wing-at' as string]: wing.at } : style}
+      onPointerDownCapture={floating?.raise} onPointerMove={floating?.onPointerMove} onPointerUp={floating?.finish}
+      onLostPointerCapture={floating?.finish} onPointerCancel={floating?.finish}>
+      {panel.kind === 'chart' ? <Suspense fallback={<>{header()}<p className="grid-panel-placeholder" role="status">Loading chart…</p></>}>
+        <ChartPanel symbol={panelSymbol} header={header} settings={panel.chartSettings ?? DEFAULT_CHART} library={withDefaultActions(chartLibrary)}
+          panelId={panel.id} size={size} selectSymbol={panelSelectSymbol} searchSymbols={chartSymbols} syncGroup={chartSync} syncSettings={dashboard.chartSync}
+          company={chartCompany(market, panelSymbol)} dashboardId={dashboard.id} drawingSources={drawingSources}
+          openDrawingSource={async (source, key) => {
+            if (key.startsWith('symbol:')) await apply({ type: 'update-chart-settings', folderId: source.folderId,
+              id: source.dashboardId, panelId: source.chartId, update: current => current, symbol: key.slice(7) });
+            if (source.dashboardId !== dashboard.id) await apply({ type: 'select-dashboard', id: source.dashboardId });
+          }}
+          fundamentals={panelSymbol ? market.fundamentals?.[panelSymbol] : undefined}
+          setSync={chartCount > 1 ? (key, enabled) => void apply({ type: 'set-chart-sync', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, key, enabled }) : undefined}
+          applyToDashboard={chartCount > 1 ? section => void apply({ type: 'apply-chart-appearance', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, section }) : undefined}
+          update={(update, symbol) => apply({ type: 'update-chart-settings', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, update, symbol })}
+          views={panel.chartView}
+          saveView={view => void apply({ type: 'set-chart-view', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, view })}
+          updateLibrary={update => void apply({ type: 'update-chart-library', update })}
+          wingSettings={<WingSettings wings={chartWings} apps={apps}
+            onAdd={kind => void apply({ type: 'add-wing', folderId: dashboard.folderId, id: dashboard.id,
+              panelId: crypto.randomUUID(), chartId: panel.id, kind })}
+            onRemove={panelId => void apply({ type: 'remove-wing', folderId: dashboard.folderId, id: dashboard.id, panelId })} />} />
+      </Suspense> : program ? <Suspense fallback={header()}>
+        <PanelEventContext.Provider value={{ hub: connections.hub, id: panel.id, color: linkColor }}>
+          <PanelConnectionContext.Provider value={connections.connect(panel.id, linkColor, panelSymbol, panelSelectSymbol)}>
+            <ProgramFrame key={program} header={header()} code={program} dashboard={dashboard.id + '.' + panel.id}
+              legacyPanelId={panel.id} />
+          </PanelConnectionContext.Provider>
+        </PanelEventContext.Provider>
+      </Suspense> : <>
+      {header()}
+      <div className="grid-panel-content">
+        {panel.kind === 'fundamentals' ? <MetricsPanel symbol={panelSymbol} data={market} update={updateMarket} />
+          : panel.kind === 'notes' ? <NotesPanel symbol={panelSymbol} data={market} selectSymbol={panelSelectSymbol} update={updateMarket} />
+          : watchlist ? panel.watchlist
+            ? <IndependentWatchlist {...watchlistProps} floating={popup?.mode === 'floating'} panel={panel} market={market} today={calendarToday} />
+            : <WatchlistPanel {...watchlistProps} floating={popup?.mode === 'floating'} data={watchlistMarket} />
+          : panel.kind === 'bubble-chart' ? <BubbleChart data={priceMarket} symbol={symbol} selectSymbol={selectSymbol} settings={panel.bubbleChart}
+            onSettings={bubbleChart => updateOptions(panel.id, { bubbleChart })} />
+          : panel.kind === 'team' ? team
+            ? <Suspense fallback={<p className="grid-panel-placeholder" role="status">Loading Team…</p>}>
+              <TeamPanel account={team.profile} dashboards={team.dashboards} notebook={journalNotebook} market={market} />
+            </Suspense>
+            : <p className="grid-panel-placeholder" role="status">Team collaboration is unavailable on this deployment.</p>
+          : panel.kind === 'ai-terminal' ? <AiTerminal data={market} state={aiTerminal} selected={symbol}
+            selectSymbol={selectSymbol} apply={apply} update={updateMarket} />
+          : panel.kind === 'naaim-exposure' ? <Suspense fallback={null}><NaaimExposure reports={market.naaimReports ?? []}
+            prices={market.priceHistory} /></Suspense>
+          : panel.kind === 'investment-clock' ? <EconomicQuadrants />
+          : panel.kind === 'credit-cycle' ? <CreditQuadrants />
+          : panel.kind === 'fear-greed' ? <FearGreed />
+          : panel.kind === 'aaii-sentiment' ? <AaiiSentiment />
+          : panel.kind === 'grotection' ? <Grotection settings={panel.grotection}
+            lists={grotectionLists} prices={priceMarket.priceHistory} />
+          : panel.kind === 'custom-index' ? <CustomIndexPanel indexes={market.customIndexes}
+            selected={panel.customIndexId} prices={priceMarket.priceHistory} />
+          : panel.kind === 'news' ? <News settings={panel.news} lists={grotectionLists}
+            items={market.news} onSymbol={selectSymbol} />
+          : panel.kind === 'dex-volume' ? <DexTradeFeed token={panel.dexFlow?.token ?? 'WETH'}
+            saved={!!market.dexFlow?.[panel.dexFlow?.token ?? 'WETH']?.length}>
+            {feed => <DexFlow settings={panel.dexFlow} flow={feed?.flow ?? market.dexFlow?.[panel.dexFlow?.token ?? 'WETH']} />}
+          </DexTradeFeed>
+          : panel.kind === 'on-chain-cvd' ? <DexTradeFeed token={panel.cvd?.token ?? 'WETH'}
+            saved={!!market.dexFlow?.[panel.cvd?.token ?? 'WETH']?.length}>
+            {feed => <OnChainCvd settings={panel.cvd} flow={feed?.flow ?? market.dexFlow?.[panel.cvd?.token ?? 'WETH']} />}
+          </DexTradeFeed>
+          : panel.kind === 'dex-rvol' ? <DexRelativeVolume settings={panel.rvol} flow={market.dexFlow?.[panel.rvol?.token ?? 'WETH']} />
+          : panel.kind === 'market-status' ? <MarketStatusBoard settings={panel.marketStatus} />
+          : panel.kind === 'world-map' ? <Suspense fallback={null}><WorldMapBoard settings={panel.worldMap} onSettings={setWorldMap} /></Suspense>
+          : panel.kind === 'large-transfers' ? <LargeTransfers settings={panel.transfers}
+            transfers={market.largeTransfers?.[panel.transfers?.token ?? 'WETH']?.[panel.transfers?.tier ?? '100K']} />
+          : panel.kind === 'dex-depth' ? <LiquidityDepth settings={panel.depth}
+            book={market.depthBooks?.[panel.depth?.token ?? 'WETH']} />
+          : panel.kind === 'whale-volume' ? <DexTradeFeed token={panel.whale?.token ?? 'WETH'}
+            saved={!!market.whaleFlow?.[panel.whale?.token ?? 'WETH']?.[panel.whale?.tier ?? '100K']?.length}>
+            {feed => <WhaleFlow settings={panel.whale} allFlow={feed?.flow ?? market.dexFlow?.[panel.whale?.token ?? 'WETH']}
+              flow={feed?.large[panel.whale?.tier ?? '100K'] ?? market.whaleFlow?.[panel.whale?.token ?? 'WETH']?.[panel.whale?.tier ?? '100K']} />}
+          </DexTradeFeed>
+          : seasonality ? <Seasonality settings={seasonality} closes={seasonality.ticker ? market.priceHistory?.[seasonality.ticker] : undefined} />
+          : panel.kind === 'cot-positioning' ? <CotPositioning market={cotMarket} loading={cotFeed.loading} retry={cotFeed.retry} />
+          : panel.kind === 'market-brief' ? <MarketBrief snapshot={market.marketBrief ?? closingBrief} />
+          : analystRatings ? <AnalystRatings data={ratingsMarket} settings={analystRatings} onSettings={setAnalystRatings}
+            selected={symbol} selectSymbol={selectSymbol} update={updateMarket} apply={apply} />
+          : topMovers ? <TopMovers data={moversMarket} settings={topMovers} onSettings={setTopMovers}
+            selected={symbol} selectSymbol={selectSymbol} update={updateMarket} apply={apply} />
+          : panel.kind === 'journal-trades' ? <JournalTrades trades={journalRows} apply={apply} history={journalHistory} />
+          : panel.kind === 'journal-notebook' ? <JournalNotebookPanel notebook={journalNotebook} theses={journalTheses} author={journalAuthor} account={team?.profile}
+            apply={apply} history={journalHistory} symbol={journalSymbol} />
+          : panel.kind === 'journal-model-books' ? <ModelBooksPanel books={journalModelBooks}
+            apply={apply} history={journalHistory} symbol={journalSymbol} />
+          : isJournalOverview(panel.kind) ? <JournalOverview kind={panel.kind} summary={journalStats} endDate={journalRange.to}
+            history={journalMarket} />
+          : positionList ? <OpenPositions positions={openPositions} selected={symbol} selectSymbol={selectSymbol}
+            apply={apply} settings={positionList} onSettings={setPositionList} />
+          : industryRanks ? <IndustryRanks key={industryRanks.level} data={market} settings={industryRanks}
+            onSettings={setIndustryRanks} selected={symbol} selectSymbol={selectSymbol} update={updateMarket} />
+          : panel.kind === 'performance-chart' ? <PerformanceChart data={priceMarket}
+            settings={panel.performanceChart} selected={symbol} selectSymbol={selectSymbol} />
+          : panel.kind === 'heat-map' ? <HeatMap data={priceMarket} selected={symbol} selectSymbol={selectSymbol}
+            settings={panel.heatMap} failed={panelPrices.failedSymbols.length > 0 &&
+              (priceScopes.get(panel.id) ?? []).some(ticker => panelPrices.failedSymbols.includes(historySymbolFor(ticker) ?? ticker))} />
+          : extremes ? <NewHighsLows bars={dailyBars} companies={market.companies ?? {}}
+            data={market} selected={symbol} selectSymbol={selectSymbol} update={updateMarket} settings={extremes} onSettings={setExtremes} />
+          : marketStage ? <StageAnalysis key={marketStage.level} bars={dailyBars}
+            companies={market.companies ?? {}} selected={symbol} selectSymbol={selectSymbol}
+            settings={marketStage} onSettings={setMarketStage} />
+          : themeTracker ? <ThemeTracker quotes={dailyBars}
+            data={market} settings={themeTracker} selected={symbol} selectSymbol={selectSymbol} />
+          : economic ? <EconomicCalendar events={economicEvents} today={calendarToday} settings={economic} />
+          : panel.kind === 'earnings-calendar' ? <EarningsCalendar events={earningsEvents} today={calendarToday}
+            settings={panel.earningsCalendar ?? defaultEarningsSettings}
+            onSettings={earningsCalendar => updateOptions(panel.id, { earningsCalendar })}
+            selected={symbol} selectSymbol={selectSymbol} update={updateMarket} />
+          : panel.kind === 'market-breadth' ? <MarketBreadth bars={dailyBars} close={closeData} />
+          : positionSize ? <PositionSizeCalculator data={priceMarket} selected={symbol}
+            settings={positionSize} onSettings={setPositionSize} />
+          : reports ? <ReportsPanel data={market} selected={selectedReports} expanded={!!activeReportPicker}
+            onChoose={anchor => openReportPicker(anchor, true)} />
+          : panel.kind === 'alerts' ? <AlertsPanel alerts={alerts} history={alertHistory} data={market}
+            selected={symbol} selectSymbol={selectSymbol} apply={apply} />
+          : <p className="grid-panel-placeholder">{content}</p>}
+      </div>
+      </>}
+      {panel.kind === 'chart' && panelSymbol && market.comparisonSymbols?.some(ticker => ticker !== panelSymbol) &&
+        <div className="market-chart-content"><ChartComparison data={market} primary={panelSymbol} /></div>}
+      {activeReportPicker && <ReportsPicker anchor={activeReportPicker.anchor} point={activeReportPicker.point}
+        screens={reportOptions} selected={selectedReports} onChange={setReportSources} onClose={() => setReportPicker(undefined)} />}
+{/* A asa anda sozinha pela borda, então cada uma se desenha no lugar dela; a gaveta
+          sai logo depois para abrir por cima do gráfico, uma por borda. */}
+      {chartWings.map(item => <Fragment key={item.id}>
+        <WingTab panel={item} open={openWings[wingSlot(item.wing!)] === item.id} appName={appName}
+          onToggle={toggleWing} onGrab={grabWing} onMove={moveWing} />
+        {openWings[wingSlot(item.wing!)] === item.id && renderPanel({ panel: item, rect: item })}
+      </Fragment>)}
+      {!joined && !popup && wingSide === undefined && RESIZE_EDGES.map(edge => <button key={edge} type="button" className={`grid-panel-resize grid-panel-resize-${edge}`}
+        aria-label={`Resize ${title} ${EDGE_LABELS[edge]}`} {...grid.resizeHandleProps(panel.id, edge)} />)}
+    </article>;
+    return popup?.mode === 'window' ? createPortal(article, popup.host, panel.id) : article;
+  }
+
   return <>
     {/* The scrollable viewport sets the row height; the grid container must be its direct child. */}
     <div className="dashboard-grid-viewport" data-catalog-open={catalogOpen || undefined} data-scroll={verticalScroll || undefined}>
@@ -413,330 +856,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
         {!panels.length && !grid.adding && <div className="dashboard-grid-empty">
           <AddAppsButton placement="empty-dashboard" expanded={catalogOpen} onOpen={onToggleCatalog} />
         </div>}
-        {grid.items.map(({ panel, rect, state }) => {
-          if (panel.kind === 'separator') {
-            if (joined) return null;
-            const current = state === 'resize' ? { ...panel, separatorBetween: undefined } : { ...panel, ...rect };
-            const gap = separatorGap(current, gaps);
-            if (!gap) return null;
-            const active = separatorMenu?.id === panel.id;
-            const orientation = panel.separatorOrientation ?? 'horizontal';
-            return <article key={panel.id} className="dashboard-grid-separator" style={linePosition(current, gap)} data-state={state} data-orientation={orientation}
-              aria-label="Separator" data-kind="separator">
-              <hr aria-label="Dashboard separator" aria-orientation={orientation} />
-              <button type="button" className="separator-move" aria-label="Move separator" {...grid.moveHandleProps(panel.id)} />
-              {(orientation === 'vertical' ? ['n', 's'] as const : ['w', 'e'] as const).map(edge => <button key={edge} type="button"
-                className={`grid-panel-resize grid-panel-resize-${edge}`} aria-label={`Resize separator ${EDGE_LABELS[edge]}`}
-                {...grid.resizeHandleProps(panel.id, edge)} />)}
-              <MoreActionsButton label="Separator options" expanded={active} onClick={event => {
-                setSeparatorMenu(active ? undefined : { id: panel.id, anchor: event.currentTarget });
-              }} />
-            </article>;
-          }
-          const app = byKind.get(panel.kind);
-          const program = panel.kind.startsWith('custom:') && app?.engine === 'jsx' && app.source;
-          const name = app?.name ?? panel.kind;
-          const title = name;
-          const content = app ? `${title} under construction` : `App "${panel.kind}" unavailable`;
-          const size = panel.size ?? (panel.large ? 'large' : 'normal');
-          const watchlist = panel.kind === 'watchlist';
-          const linkable = !!program || watchlist || panel.kind === 'chart' || panel.kind === 'fundamentals' || panel.kind === 'notes';
-          const linkColor = panel.color ?? DEFAULT_LINK_COLOR;
-          const panelSymbol = symbolFor(linkColor);
-          const panelSelectSymbol = linkColor === DEFAULT_LINK_COLOR ? selectSymbol : selectSymbolFor(linkColor);
-          const setPanelColor = (color: WatchFlag) => void apply({
-            type: 'set-panel-color', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, color,
-          });
-          const extremes = panel.kind === 'new-highs-lows' ? panel.newHighsLows ?? defaultNewHighsLows : undefined;
-          const setExtremes = (newHighsLows: NewHighsLowsSettings) =>
-            updateOptions(panel.id, { newHighsLows });
-          const marketStage = panel.kind === 'stage-analysis' ? panel.stageAnalysis ?? defaultStageAnalysis : undefined;
-          const setMarketStage = (stageAnalysis: StageAnalysisSettings) =>
-            updateOptions(panel.id, { stageAnalysis });
-          const themeTracker = panel.kind === 'theme-tracker' ? panel.themeTracker ?? defaultThemeTracker : undefined;
-          const setThemeTracker = (themeTracker: ThemeTrackerSettings) =>
-            updateOptions(panel.id, { themeTracker });
-          const economic = panel.kind === 'economic-calendar' ? panel.economicCalendar ?? defaultEconomicSettings : undefined;
-          const setEconomic = (economicCalendar: EconomicSettings) =>
-            updateOptions(panel.id, { economicCalendar });
-          const positionSize = panel.kind === 'position-size-calculator' ? panel.positionSize ?? defaultPositionSize : undefined;
-          const setPositionSize = (positionSize: PositionSizeSettings) =>
-            updateOptions(panel.id, { positionSize });
-          const setHeatMap = (heatMap: HeatMapSettings) =>
-            updateOptions(panel.id, { heatMap });
-          const setPerformanceChart = (performanceChart: PerformanceSettings) =>
-            updateOptions(panel.id, { performanceChart });
-          const seasonality = panel.kind === 'seasonality' ? panel.seasonality ?? defaultSeasonality : undefined;
-          const setGrotection = (grotection: GrotectionSettings) =>
-            updateOptions(panel.id, { grotection });
-          const setNews = (news: NewsSettings) =>
-            updateOptions(panel.id, { news });
-          const setDexFlow = (dexFlow: DexFlowSettings) =>
-            updateOptions(panel.id, { dexFlow });
-          const setCvd = (cvd: DexFlowSettings) =>
-            updateOptions(panel.id, { cvd });
-          const setRvol = (rvol: DexFlowSettings) =>
-            updateOptions(panel.id, { rvol });
-          const setWhale = (whale: WhaleSettings) =>
-            updateOptions(panel.id, { whale });
-          const setDepth = (depth: DepthSettings) =>
-            updateOptions(panel.id, { depth });
-          const setTransfers = (transfers: TransferSettings) =>
-            updateOptions(panel.id, { transfers });
-          const setMarketStatus = (marketStatus: MarketStatusChoice) =>
-            updateOptions(panel.id, { marketStatus });
-          const setWorldMap = (worldMap: WorldMapSettings) =>
-            updateOptions(panel.id, { worldMap });
-          const setCustomIndexId = (customIndexId: string) =>
-            updateOptions(panel.id, { customIndexId });
-          const setCustomIndexes = (customIndexes: CustomIndex[]) =>
-            void updateMarket(current => ({ ...current, customIndexes }));
-          const setSeasonality = (seasonality: SeasonalitySettings) =>
-            updateOptions(panel.id, { seasonality });
-          const industryRanks = panel.kind === 'industry-ranks' ? panel.industryRanks ?? defaultIndustryRanks : undefined;
-          const setIndustryRanks = (industryRanks: IndustryRanksSettings) =>
-            updateOptions(panel.id, { industryRanks });
-          const positionList = panel.kind === 'open-positions' ? panel.openPositions ?? defaultOpenPositions : undefined;
-          const setPositionList = (openPositions: OpenPositionsSettings) =>
-            updateOptions(panel.id, { openPositions });
-          const cotMarket = panel.kind === 'cot-positioning'
-            ? cotMarkets.find(item => item.id === panel.cotMarketId) ?? cotMarkets[0] : undefined;
-          const analystRatings = panel.kind === 'upgrades-downgrades' ? panel.analystRatings ?? defaultAnalystRatings : undefined;
-          const setAnalystRatings = (analystRatings: AnalystRatingsSettings) =>
-            updateOptions(panel.id, { analystRatings });
-          const topMovers = panel.kind === 'top-movers' ? panel.topMovers ?? defaultTopMovers : undefined;
-          const setTopMovers = (topMovers: TopMoversSettings) =>
-            updateOptions(panel.id, { topMovers });
-          const reports = panel.kind === 'reports';
-          const reportSourceKeys = panel.reportSources && new Set(panel.reportSources.map(watchSourceKey));
-          const selectedReports = reportSourceKeys ? reportOptions.filter(source => reportSourceKeys.has(watchSourceKey(source))) : [];
-          const activeReportPicker = reportPicker?.id === panel.id ? reportPicker : undefined;
-          const setReportSources = (reportSources: WatchSource[]) =>
-            updateOptions(panel.id, { reportSources });
-          const openReportPicker = (anchor: HTMLButtonElement, fromBody = false) => {
-            if (activeReportPicker) { setReportPicker(undefined); return; }
-            const rect = fromBody ? anchor.getBoundingClientRect() : undefined;
-            setReportPicker({ id: panel.id, anchor, point: rect && { x: rect.left, y: rect.bottom } });
-          };
-          const sidebarSize = panel.watchlistSidebarSize ?? size;
-          const setWatchlistSize = (part: 'table' | 'sidebar', size: PanelSize) => void apply({
-            type: 'set-watchlist-size', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, part, size,
-          });
-          const popup = panelPopups.popups.get(panel.id);
-          const floating = popup?.mode === 'floating' ? panelPopups.floatingHandlers(panel.id, popup) : undefined;
-          const scale = dashboardScale(document);
-          const style = popup?.mode === 'window' ? undefined : popup?.mode === 'floating'
-            ? { left: popup.left / scale, top: popup.top / scale, width: popup.width / scale, height: popup.height / scale,
-                zIndex: 10 + [...panelPopups.popups.keys()].indexOf(panel.id) }
-            : grid.position(rect);
-          const header = (controls?: ChartHeaderControls) => <PanelHeader title={title} chartTools={controls}
-              dataSource={panel.kind === 'earnings-calendar' ? <FmpStatus feed={research.earnings} />
-                : economic ? <FmpStatus feed={research.economic} />
-                : analystRatings ? <FmpStatus feed={research.ratings} />
-                : <PanelPriceStatus symbols={priceScopes.get(panel.id)} prices={panelPrices} />}
-              color={linkable ? linkColor : undefined} onColor={linkable ? setPanelColor : undefined}
-              onPopup={(mode, anchor) => panelPopups.open(panel.id, title, mode, anchor)}
-              onDock={popup ? () => panelPopups.dock(panel.id) : undefined}
-              move={floating?.move ?? (joined || popup ? undefined : grid.moveHandleProps(panel.id))} size={size}
-              onSize={watchlist ? size => setWatchlistSize('table', size) : joined ? undefined :
-                size => updateOptions(panel.id, { size, large: undefined })}
-              sidebarSize={watchlist ? { size: sidebarSize, setSize: size => setWatchlistSize('sidebar', size) } : undefined}
-              headerActions={panel.kind === 'ai-terminal' ? <AiTerminalNewChat apply={apply} />
-                : extremes ? <NewHighsLowsFilter settings={extremes} onSettings={setExtremes} />
-                : marketStage ? <StageClassification settings={marketStage} onSettings={setMarketStage} />
-                : themeTracker ? <ThemeTrackerPeriods period={themeTracker.period} onPeriod={period => {
-                  if (period !== themeTracker.period) setThemeTracker({ ...themeTracker, period });
-                }} /> : economic ? <EconomicCalendarControls events={economicEvents} today={calendarToday}
-                  settings={economic} onSettings={setEconomic} /> : positionSize ? <PositionSizeLink data={priceMarket}
-                  selected={symbol} settings={positionSize} onSettings={setPositionSize} />
-                : cotMarket ? <CotMarketPicker market={cotMarket} markets={cotMarkets}
-                  onSelect={cotMarketId => updateOptions(panel.id, { cotMarketId })} />
-                : analystRatings ? <AnalystRatingsToolbar data={ratingsMarket} settings={analystRatings} onSettings={setAnalystRatings} />
-                : topMovers ? <TopMoversToolbar data={moversMarket} settings={topMovers} onSettings={setTopMovers} />
-                : primaryJournalPanel?.id === panel.id && onJournalRange ? <>
-                  {panel.kind === 'journal-trades' && <AddJournalTrade apply={apply} />}
-                  <JournalControls range={journalRange} onRange={onJournalRange} />
-                </> : panel.kind === 'journal-trades' ? <AddJournalTrade apply={apply} />
-                : positionList ? <AddOpenPosition initialTicker={symbol ?? undefined} apply={apply} />
-                : industryRanks ? <IndustryRanksToolbar data={market} settings={industryRanks} onSettings={setIndustryRanks} />
-                : seasonality ? <SeasonalityControls settings={seasonality} onSettings={setSeasonality} />
-                : panel.kind === 'grotection'
-                  ? <GrotectionMarker settings={panel.grotection} lists={grotectionLists} />
-                : panel.kind === 'news'
-                  ? <NewsControls settings={panel.news} onSettings={setNews} lists={grotectionLists} />
-                : panel.kind === 'dex-volume'
-                  ? <DexFlowControls settings={panel.dexFlow} onSettings={setDexFlow} />
-                : panel.kind === 'on-chain-cvd'
-                  ? <DexFlowControls settings={panel.cvd} onSettings={setCvd} />
-                : panel.kind === 'dex-rvol'
-                  ? <DexFlowControls settings={panel.rvol} onSettings={setRvol} />
-                : panel.kind === 'whale-volume'
-                  ? <WhaleFlowControls settings={panel.whale} onSettings={setWhale} />
-                : panel.kind === 'dex-depth'
-                  ? <LiquidityDepthControls settings={panel.depth} onSettings={setDepth} />
-                : panel.kind === 'large-transfers'
-                  ? <LargeTransferControls settings={panel.transfers} onSettings={setTransfers} />
-                : panel.kind === 'market-status'
-                  ? <MarketStatusMarker settings={panel.marketStatus} />
-                : panel.kind === 'world-map'
-                  ? <Suspense fallback={null}><WorldMapControls settings={panel.worldMap} onSettings={setWorldMap} /></Suspense>
-                : panel.kind === 'custom-index'
-                  ? <CustomIndexMarker indexes={market.customIndexes} selected={panel.customIndexId} />
-                : panel.kind === 'performance-chart' ? <PerformanceChartToolbar data={priceMarket}
-                  settings={panel.performanceChart} onSettings={setPerformanceChart} />
-                : panel.kind === 'heat-map' ? <HeatMapToolbar data={priceMarket} settings={panel.heatMap} onSettings={setHeatMap} />
-                : reports && (selectedReports.length > 0 || activeReportPicker && !activeReportPicker.point) ? <button type="button" className="market-compact-button reports-select reports-count"
-                  aria-haspopup="dialog" aria-expanded={!!activeReportPicker} onClick={event => openReportPicker(event.currentTarget)}>
-                  {selectedReports.length} Selected
-                  <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg>
-                </button> : undefined}
-              settingsAction={panel.kind === 'market-status'
-                ? <MarketStatusSettings settings={panel.marketStatus} onSettings={setMarketStatus} />
-                : panel.kind === 'grotection'
-                ? <GrotectionSettingsPanel settings={panel.grotection} onSettings={setGrotection} lists={grotectionLists} />
-                : panel.kind === 'custom-index'
-                  ? <CustomIndexSettings indexes={market.customIndexes} selected={panel.customIndexId}
-                    onSelect={setCustomIndexId} onIndexes={setCustomIndexes} lists={grotectionLists} />
-                : seasonality ? <SeasonalityStyleSetting settings={seasonality} onSettings={setSeasonality} />
-                : extremes ? <label className="market-extremes-view-setting">View
-                <select aria-label="View" value={extremes.view} onChange={event => {
-                  setExtremes({ ...extremes, view: event.currentTarget.value === 'chart' ? 'chart' : 'list' });
-                }}>
-                  <option value="list">List</option><option value="chart">Chart</option>
-                </select>
-              </label> : marketStage ? <StageDisplaySettings settings={marketStage} onSettings={setMarketStage} />
-                : positionList ? <OpenPositionColumns settings={positionList} onSettings={setPositionList} />
-                : themeTracker ? <ThemeTrackerSettingsPanel data={market} update={updateMarket} />
-                : watchlist ? <><button type="button" role="menuitem" tabIndex={-1} onClick={() => {
-                void updateMarket(current => ({ ...current, treeOnRight: !current.treeOnRight }));
-              }}>Move sidebar to the {market.treeOnRight ? 'left' : 'right'}</button>
-              <button type="button" role="menuitemcheckbox" aria-checked={Boolean(market.treeResizable)} tabIndex={-1}
-                onClick={() => void updateMarket(current => ({ ...current, treeResizable: !current.treeResizable }))}>Resize sidebar by dragging</button></> : undefined}
-              onDelete={joined ? undefined : () => { panelPopups.dock(panel.id); save(panels.filter(item => item.id !== panel.id)); }} />;
-          const article = <article key={panel.id} className="grid-panel" data-kind={panel.kind} data-size={size}
-            onKeyDown={popup?.mode === 'window' && undo ? event => handleUndoShortcut(event.nativeEvent, undo) : undefined}
-            aria-label={title} data-state={state} data-popup={popup?.mode} style={style}
-            onPointerDownCapture={floating?.raise} onPointerMove={floating?.onPointerMove} onPointerUp={floating?.finish}
-            onLostPointerCapture={floating?.finish} onPointerCancel={floating?.finish}>
-            {panel.kind === 'chart' ? <Suspense fallback={<>{header()}<p className="grid-panel-placeholder" role="status">Loading chart…</p></>}>
-              <ChartPanel symbol={panelSymbol} header={header} settings={panel.chartSettings ?? DEFAULT_CHART} library={withDefaultActions(chartLibrary)}
-                panelId={panel.id} size={size} selectSymbol={panelSelectSymbol} searchSymbols={chartSymbols} syncGroup={chartSync} syncSettings={dashboard.chartSync}
-                company={chartCompany(market, panelSymbol)} dashboardId={dashboard.id} drawingSources={drawingSources}
-                openDrawingSource={async (source, key) => {
-                  if (key.startsWith('symbol:')) await apply({ type: 'update-chart-settings', folderId: source.folderId,
-                    id: source.dashboardId, panelId: source.chartId, update: current => current, symbol: key.slice(7) });
-                  if (source.dashboardId !== dashboard.id) await apply({ type: 'select-dashboard', id: source.dashboardId });
-                }}
-                fundamentals={panelSymbol ? market.fundamentals?.[panelSymbol] : undefined}
-                setSync={chartCount > 1 ? (key, enabled) => void apply({ type: 'set-chart-sync', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, key, enabled }) : undefined}
-                applyToDashboard={chartCount > 1 ? section => void apply({ type: 'apply-chart-appearance', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, section }) : undefined}
-                update={(update, symbol) => apply({ type: 'update-chart-settings', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, update, symbol })}
-                views={panel.chartView}
-                saveView={view => void apply({ type: 'set-chart-view', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, view })}
-                updateLibrary={update => void apply({ type: 'update-chart-library', update })} />
-            </Suspense> : program ? <Suspense fallback={header()}>
-              <PanelEventContext.Provider value={{ hub: connections.hub, id: panel.id, color: linkColor }}>
-                <PanelConnectionContext.Provider value={connections.connect(panel.id, linkColor, panelSymbol, panelSelectSymbol)}>
-                  <ProgramFrame key={program} header={header()} code={program} dashboard={dashboard.id + '.' + panel.id}
-                    legacyPanelId={panel.id} />
-                </PanelConnectionContext.Provider>
-              </PanelEventContext.Provider>
-            </Suspense> : <>
-            {header()}
-            <div className="grid-panel-content">
-              {panel.kind === 'fundamentals' ? <MetricsPanel symbol={panelSymbol} data={market} update={updateMarket} />
-                : panel.kind === 'notes' ? <NotesPanel symbol={panelSymbol} data={market} selectSymbol={panelSelectSymbol} update={updateMarket} />
-                : panel.kind === 'watchlist' ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={watchlistMarket} symbol={panelSymbol} assetCatalog={chartSymbols} linkColor={linkColor} selectSymbol={panelSelectSymbol} update={updateMarket} />
-                : panel.kind === 'bubble-chart' ? <BubbleChart data={priceMarket} symbol={symbol} selectSymbol={selectSymbol} settings={panel.bubbleChart}
-                  onSettings={bubbleChart => updateOptions(panel.id, { bubbleChart })} />
-                : panel.kind === 'ai-terminal' ? <AiTerminal data={market} state={aiTerminal} selected={symbol}
-                  selectSymbol={selectSymbol} apply={apply} update={updateMarket} />
-                : panel.kind === 'naaim-exposure' ? <Suspense fallback={null}><NaaimExposure reports={market.naaimReports ?? []}
-                  prices={market.priceHistory} /></Suspense>
-                : panel.kind === 'investment-clock' ? <EconomicQuadrants />
-                : panel.kind === 'credit-cycle' ? <CreditQuadrants />
-                : panel.kind === 'fear-greed' ? <FearGreed />
-                : panel.kind === 'aaii-sentiment' ? <AaiiSentiment />
-                : panel.kind === 'grotection' ? <Grotection settings={panel.grotection}
-                  lists={grotectionLists} prices={priceMarket.priceHistory} />
-                : panel.kind === 'custom-index' ? <CustomIndexPanel indexes={market.customIndexes}
-                  selected={panel.customIndexId} prices={priceMarket.priceHistory} />
-                : panel.kind === 'news' ? <News settings={panel.news} lists={grotectionLists}
-                  items={market.news} onSymbol={selectSymbol} />
-                : panel.kind === 'dex-volume' ? <DexTradeFeed token={panel.dexFlow?.token ?? 'WETH'}
-                  saved={!!market.dexFlow?.[panel.dexFlow?.token ?? 'WETH']?.length}>
-                  {feed => <DexFlow settings={panel.dexFlow} flow={feed?.flow ?? market.dexFlow?.[panel.dexFlow?.token ?? 'WETH']} />}
-                </DexTradeFeed>
-                : panel.kind === 'on-chain-cvd' ? <DexTradeFeed token={panel.cvd?.token ?? 'WETH'}
-                  saved={!!market.dexFlow?.[panel.cvd?.token ?? 'WETH']?.length}>
-                  {feed => <OnChainCvd settings={panel.cvd} flow={feed?.flow ?? market.dexFlow?.[panel.cvd?.token ?? 'WETH']} />}
-                </DexTradeFeed>
-                : panel.kind === 'dex-rvol' ? <DexRelativeVolume settings={panel.rvol} flow={market.dexFlow?.[panel.rvol?.token ?? 'WETH']} />
-                : panel.kind === 'market-status' ? <MarketStatusBoard settings={panel.marketStatus} />
-                : panel.kind === 'world-map' ? <Suspense fallback={null}><WorldMapBoard settings={panel.worldMap} onSettings={setWorldMap} /></Suspense>
-                : panel.kind === 'large-transfers' ? <LargeTransfers settings={panel.transfers}
-                  transfers={market.largeTransfers?.[panel.transfers?.token ?? 'WETH']?.[panel.transfers?.tier ?? '100K']} />
-                : panel.kind === 'dex-depth' ? <LiquidityDepth settings={panel.depth}
-                  book={market.depthBooks?.[panel.depth?.token ?? 'WETH']} />
-                : panel.kind === 'whale-volume' ? <DexTradeFeed token={panel.whale?.token ?? 'WETH'}
-                  saved={!!market.whaleFlow?.[panel.whale?.token ?? 'WETH']?.[panel.whale?.tier ?? '100K']?.length}>
-                  {feed => <WhaleFlow settings={panel.whale} allFlow={feed?.flow ?? market.dexFlow?.[panel.whale?.token ?? 'WETH']}
-                    flow={feed?.large[panel.whale?.tier ?? '100K'] ?? market.whaleFlow?.[panel.whale?.token ?? 'WETH']?.[panel.whale?.tier ?? '100K']} />}
-                </DexTradeFeed>
-                : seasonality ? <Seasonality settings={seasonality} closes={seasonality.ticker ? market.priceHistory?.[seasonality.ticker] : undefined} />
-                : panel.kind === 'cot-positioning' ? <CotPositioning market={cotMarket} loading={cotFeed.loading} retry={cotFeed.retry} />
-                : panel.kind === 'market-brief' ? <MarketBrief snapshot={market.marketBrief ?? closingBrief} />
-                : analystRatings ? <AnalystRatings data={ratingsMarket} settings={analystRatings} onSettings={setAnalystRatings}
-                  selected={symbol} selectSymbol={selectSymbol} update={updateMarket} apply={apply} />
-                : topMovers ? <TopMovers data={moversMarket} settings={topMovers} onSettings={setTopMovers}
-                  selected={symbol} selectSymbol={selectSymbol} update={updateMarket} apply={apply} />
-                : panel.kind === 'journal-trades' ? <JournalTrades trades={journalRows} apply={apply} history={journalHistory} />
-                : panel.kind === 'journal-notebook' ? <JournalNotebookPanel notebook={journalNotebook}
-                  apply={apply} history={journalHistory} symbol={journalSymbol} />
-                : panel.kind === 'journal-model-books' ? <ModelBooksPanel books={journalModelBooks}
-                  apply={apply} history={journalHistory} symbol={journalSymbol} />
-                : isJournalOverview(panel.kind) ? <JournalOverview kind={panel.kind} summary={journalStats} endDate={journalRange.to}
-                  history={journalMarket} />
-                : positionList ? <OpenPositions positions={openPositions} selected={symbol} selectSymbol={selectSymbol}
-                  apply={apply} settings={positionList} onSettings={setPositionList} />
-                : industryRanks ? <IndustryRanks key={industryRanks.level} data={market} settings={industryRanks}
-                  onSettings={setIndustryRanks} selected={symbol} selectSymbol={selectSymbol} update={updateMarket} />
-                : panel.kind === 'performance-chart' ? <PerformanceChart data={priceMarket}
-                  settings={panel.performanceChart} selected={symbol} selectSymbol={selectSymbol} />
-                : panel.kind === 'heat-map' ? <HeatMap data={priceMarket} selected={symbol} selectSymbol={selectSymbol}
-                  settings={panel.heatMap} failed={panelPrices.failedSymbols.length > 0 &&
-                    (priceScopes.get(panel.id) ?? []).some(ticker => panelPrices.failedSymbols.includes(historySymbolFor(ticker) ?? ticker))} />
-                : extremes ? <NewHighsLows bars={dailyBars} companies={market.companies ?? {}}
-                  data={market} selected={symbol} selectSymbol={selectSymbol} update={updateMarket} settings={extremes} onSettings={setExtremes} />
-                : marketStage ? <StageAnalysis key={marketStage.level} bars={dailyBars}
-                  companies={market.companies ?? {}} selected={symbol} selectSymbol={selectSymbol}
-                  settings={marketStage} onSettings={setMarketStage} />
-                : themeTracker ? <ThemeTracker quotes={dailyBars}
-                  data={market} settings={themeTracker} selected={symbol} selectSymbol={selectSymbol} />
-                : economic ? <EconomicCalendar events={economicEvents} today={calendarToday} settings={economic} />
-                : panel.kind === 'earnings-calendar' ? <EarningsCalendar events={earningsEvents} today={calendarToday}
-                  settings={panel.earningsCalendar ?? defaultEarningsSettings}
-                  onSettings={earningsCalendar => updateOptions(panel.id, { earningsCalendar })}
-                  selected={symbol} selectSymbol={selectSymbol} update={updateMarket} />
-                : panel.kind === 'market-breadth' ? <MarketBreadth bars={dailyBars} close={closeData} />
-                : positionSize ? <PositionSizeCalculator data={priceMarket} selected={symbol}
-                  settings={positionSize} onSettings={setPositionSize} />
-                : reports ? <ReportsPanel data={market} selected={selectedReports} expanded={!!activeReportPicker}
-                  onChoose={anchor => openReportPicker(anchor, true)} />
-                : panel.kind === 'alerts' ? <AlertsPanel alerts={alerts} history={alertHistory} data={market}
-                  selected={symbol} selectSymbol={selectSymbol} apply={apply} />
-                : <p className="grid-panel-placeholder">{content}</p>}
-            </div>
-            </>}
-            {panel.kind === 'chart' && panelSymbol && market.comparisonSymbols?.some(ticker => ticker !== panelSymbol) &&
-              <div className="market-chart-content"><ChartComparison data={market} primary={panelSymbol} /></div>}
-            {activeReportPicker && <ReportsPicker anchor={activeReportPicker.anchor} point={activeReportPicker.point}
-              screens={reportOptions} selected={selectedReports} onChange={setReportSources} onClose={() => setReportPicker(undefined)} />}
-            {!joined && !popup && RESIZE_EDGES.map(edge => <button key={edge} type="button" className={`grid-panel-resize grid-panel-resize-${edge}`}
-              aria-label={`Resize ${title} ${EDGE_LABELS[edge]}`} {...grid.resizeHandleProps(panel.id, edge)} />)}
-          </article>;
-          return popup?.mode === 'window' ? createPortal(article, popup.host, panel.id) : article;
-        })}
+        {grid.items.map(renderPanel)}
         {joinedResize.dividers.map(divider => {
           if (panelPopups.popups.has(divider.before) || panelPopups.popups.has(divider.after)) return null;
           const { id, axis, position, start, end } = divider;
@@ -764,7 +884,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
       orientation={selectedSeparator.separatorOrientation ?? 'horizontal'} canRotate={direction => gaps.some(gap => gap.axis === (direction === 'vertical' ? 'x' : 'y'))}
       onRotate={direction => rotateSeparator(selectedSeparator, direction)}
       onDelete={() => save(panels.filter(panel => panel.id !== selectedSeparator.id))} onClose={() => setSeparatorMenu(undefined)} />}
-    {catalogOpen && <AppsCatalog onAddSeparator={selectableGaps.length ? () => add(byKind.get('separator')!) : undefined} themeSettings={themeSettings} soundsEnabled={appSounds} onOpenAppPage={onOpenAppPage} apps={apps} preferences={catalogPreferences} layout={layout} onPreference={onPreference} onAdd={add}
+    {catalogOpen && <AppsCatalog onAddSeparator={selectableGaps.length ? addSeparator : undefined} themeSettings={themeSettings}
+ soundsEnabled={appSounds} onOpenAppPage={onOpenAppPage} apps={apps} preferences={catalogPreferences} layout={layout} onPreference={onPreference} onAdd={add}
       onDelete={kind => apply({ type: 'delete-catalog-app', kind })} onClose={closeCatalog}
       onMove={(kind, from, to, insertion) => apply({ type: 'move-catalog-app', kind, from, to, insertion })}
       onSetExpanded={(section, expanded) => apply({ type: 'set-catalog-section', section, expanded })}

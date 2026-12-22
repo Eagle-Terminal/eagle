@@ -70,6 +70,18 @@ test('public aliases, provider credentials and private values in public settings
   ]) assert.equal(verifyReleaseEnvironment('staging', { ...staging, ...patch }).ok, false);
 });
 
+test('only an explicit staging preview can run without market credentials and forbids mixed configuration', () => {
+  const preview = { ...staging, EAGLE_ACCESS_PREVIEW_ONLY: '1' };
+  for (const key of Object.keys(preview)) if (/^EAGLE_(HISTORY|METRICS)_/.test(key)) delete preview[key];
+  assert.equal(verifyReleaseEnvironment('vercel', preview).ok, true);
+  for (const patch of [
+    { EAGLE_HISTORY_TOKEN: production.EAGLE_HISTORY_TOKEN }, { ALPACA_API_KEY_ID: 'test' },
+    { EAGLE_ACCESS_PREVIEW_ONLY: '0' }, { EAGLE_DATABASE_URL: production.EAGLE_DATABASE_URL },
+    { VERCEL_ENV: 'production' }, { VITE_SUPABASE_URL: 'https://other.invalid' },
+  ]) assert.equal(verifyReleaseEnvironment('vercel', { ...preview, ...patch }).ok, false);
+  assert.equal(verifyReleaseEnvironment('production', { ...production, EAGLE_ACCESS_PREVIEW_ONLY: '1' }).ok, false);
+});
+
 test('both market services require separate remote HTTPS origins and strong Bearer credentials', () => {
   for (const [url, token] of [
     ['EAGLE_HISTORY_REMOTE_URL', 'EAGLE_HISTORY_TOKEN'],

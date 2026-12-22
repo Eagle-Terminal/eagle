@@ -215,6 +215,96 @@ it('renders data bar rules and legend values from loaded chart history', async (
   } finally { service.close(); }
 });
 
+it('keeps loaded studies while zooming and flushes the latest view before leaving', async () => {
+  const service = chartService();
+  const original = Object.getOwnPropertyDescriptor(window, 'requestIdleCallback');
+  const callbacks: IdleRequestCallback[] = [];
+  Object.defineProperty(window, 'requestIdleCallback', { configurable: true, value: (callback: IdleRequestCallback) => callbacks.push(callback) });
+  try {
+    const saved: SavedChartView = { symbol: 'AAPL', interval: '1D', follow: true, bars: 40, offset: 10, from: 0, to: 0 };
+    const { control } = await open(service, 'AAPL', '1D', { views: { '1D': saved } });
+    const chart = control.chart!;
+    const studies = [...chart.panes[0].series.slice(1), ...chart.panes[1].series].map(series => mock.method(series, 'setData'));
+    assert.ok(studies.length >= 3);
+    const spacing = chart.timeScale.spacing;
+    await wheel(chart, { deltaY: 100 });
+    await gestureSaved();
+    assert.ok(chart.timeScale.spacing < spacing);
+    assert.equal(callbacks.length, 1);
+    assert.equal(control.views['1D'], saved);
+    assert.ok(studies.every(study => study.mock.callCount() === 0));
+
+    await wheel(chart, { deltaY: 100 });
+    await gestureSaved();
+    assert.equal(callbacks.length, 2);
+    await act(async () => callbacks[0]({ didTimeout: false, timeRemaining: () => 10 }));
+    assert.equal(control.views['1D'], saved);
+    await dispatch(window, new window.Event('pagehide'));
+    assert.ok(control.views['1D']!.bars > saved.bars);
+    assert.ok(studies.every(study => study.mock.callCount() === 0));
+  } finally {
+    if (original) Object.defineProperty(window, 'requestIdleCallback', original);
+    else Reflect.deleteProperty(window, 'requestIdleCallback');
+    service.close();
+  }
+});
+
+it('keeps the chart and its studies intact when the new ticker repeats the live bars after a zoom', async () => {
+  const service = chartService();
+  try {
+    const saved: SavedChartView = { symbol: 'AAPL', interval: '1D', follow: true, bars: 40, offset: 10, from: 0, to: 0 };
+    const { control } = await open(service, 'AAPL', '1D', { views: { '1D': saved } });
+    await act(async () => control.setSymbol('AVGO'));
+    await settle(service);
+    const chart = control.chart!;
+    await wheel(chart, { deltaY: 100 });
+    await gestureSaved();
+    const zoom = viewOf(chart);
+    const timeline = chart.times;
+    const series = chart.panes.flatMap(pane => pane.series);
+    assert.ok(timeline.length > 40 && series.length >= 4);
+    const data = series.map(line => line.data);
+
+    await act(async () => { await refreshLiveSessions(); });
+    await settle(service);
+    assert.equal(chart.times, timeline, 'the same bars do not replace the timeline');
+    assert.deepEqual(viewOf(chart), zoom);
+    series.forEach((line, index) => assert.equal(line.data, data[index], 'the same bars do not replace indicator or candle data'));
+  } finally { service.close(); }
+});
+
+it('preserves and saves a zoom made before the new ticker finishes loading', async () => {
+  const service = chartService();
+  const head = Promise.withResolvers<void>();
+  const fetch = service.fetch;
+  service.fetch = async (url, init) => {
+    const request = new URL(url, 'http://localhost');
+    if (request.pathname === '/api/chart-history' && request.searchParams.get('symbol') === 'AVGO') await head.promise;
+    return fetch(url, init);
+  };
+  try {
+    const saved: SavedChartView = { symbol: 'AAPL', interval: '1D', follow: true, bars: 40, offset: 10, from: 0, to: 0 };
+    const { control } = await open(service, 'AAPL', '1D', { views: { '1D': saved } });
+    await act(async () => control.setSymbol('AVGO'));
+    const chart = control.chart!;
+    assert.equal(chart.times.length, 0);
+    const slots = () => chart.timeScale.width / chart.timeScale.spacing;
+    assert.ok(Math.abs(slots() - 50) < 0.1, 'keeps the carried zoom while waiting');
+    await wheel(chart, { deltaY: 100 });
+    const requested = slots();
+    assert.ok(requested > 50);
+
+    head.resolve();
+    await settle(service);
+    await gestureSaved();
+    assert.ok(chart.times.length > 40);
+    assert.ok(Math.abs(slots() - requested) < 0.1, 'applies the zoom to the loaded ticker');
+    const view = control.views['1D']!;
+    assert.equal(view.symbol, 'AVGO');
+    assert.ok(Math.abs(view.bars + view.offset - requested) < 0.1, 'persists the zoom requested during loading');
+  } finally { head.resolve(); service.close(); }
+});
+
 describe('the 20 timeframes of the Eagle', () => {
   it('are open to every symbol of the catalog, through the chart search and the history route', () => {
     assert.equal(historyPilot, true);

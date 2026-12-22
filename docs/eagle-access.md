@@ -1,6 +1,6 @@
 # Acesso ao Eagle · fase 2
 
-Produção usa exclusivamente o projeto `eagle-core` (`fbslneizynkxartimtdw`, São Paulo). Homologação exige um projeto próprio. Tanto o navegador quanto a API recusam `eagle-core`, `eagle-terminal` e `Lab` como destinos de homologação. Mantenha separados os usuários, bancos, domínios e segredos de cada ambiente. Nunca restaure dados de produção em outro ambiente para testar o login.
+Produção usa exclusivamente o projeto `eagle-core` (`fbslneizynkxartimtdw`, São Paulo). Homologação usa `eagle-staging` (`cuprdnyatjwaneeaibye`, São Paulo). Tanto o navegador quanto a API recusam `eagle-core`, `eagle-terminal` e `Lab` como destinos de homologação. Mantenha separados os usuários, bancos, domínios e segredos de cada ambiente. Nunca restaure dados de produção em outro ambiente para testar o login.
 
 ## Ambiente
 
@@ -22,6 +22,10 @@ O login PostgreSQL nasce sem senha na migração. Provisione uma senha exclusiva
 O build valida o destino do banco no processo do servidor. O Node lê os arquivos de ambiente sem expandir referências a outras variáveis. O carregador automático do Vite fica desativado. Apenas os quatro campos públicos acima entram no cliente. Depois de alterar os arquivos de ambiente, reinicie o Vite.
 
 O build exige configuração válida e gera o marcador `eagle-access.required`. Tanto o servidor Node quanto a função da Vercel recusam as APIs com HTTP 503 quando a configuração de acesso está ausente ou inválida, mesmo sem marcador ou sem `VERCEL`.
+
+### Preview privada de contas
+
+Somente em homologação, `EAGLE_ACCESS_PREVIEW_ONLY=1` permite validar identidade e colaboração sem acesso ao mercado. Configure a variável apenas em Preview na branch de integração. Remova as variáveis de mercado desse escopo, incluindo histórico, métricas e provedores. O build rejeita credenciais misturadas e recusa esta opção em produção. A API preserva o acesso a contas e responde 503 nas rotas de mercado para membros aprovados. Os bloqueios de sessão ausente (401) e conta pendente (403) continuam valendo. A validação completa dos serviços de mercado exige uma segunda prévia com essa variável removida e as credenciais de teste configuradas.
 
 ### Homologação e publicação
 
@@ -56,7 +60,7 @@ Não crie uma conta de exemplo para preencher a base. O arquivo `supabase/tests/
 
 ## Banco, API e sincronização
 
-As três migrações estão em `supabase/migrations`. A primeira cria as tabelas e as regras de acesso. A segunda exige um convite do Auth e uma sessão nova ao reativar uma conta. A terceira confere o prazo do convite, verifica novamente as sessões após esperas por bloqueios, amplia a auditoria e detecta lacunas na sincronização. Aplique-as em ordem em bases novas. O SQL histórico da biblioteca está em `docs` para consulta. Não o aplique ao projeto novo.
+As seis migrações estão em `supabase/migrations`. A primeira cria as tabelas e as regras de acesso. A segunda exige um convite do Auth e uma sessão nova ao reativar uma conta. A terceira confere o prazo do convite, verifica novamente as sessões após esperas por bloqueios, amplia a auditoria e detecta lacunas na sincronização. As três seguintes vinculam Team, teses e catálogo ao mesmo controle de sessão. Aplique as seis em ordem em bases novas. Em bases com IAM instalado, confira as versões e aplique apenas as pendentes. Veja [permissões do Team](team-accounts.md). O SQL histórico da biblioteca está em `docs` para consulta. Não o aplique ao projeto novo.
 
 - `iam.accounts`, `iam.invites`, `iam.profiles` e `iam.files` guardam acesso, convites, perfil e metadados de arquivos. A fase 2 não habilita uploads remotos.
 - `ops.audit_events` registra decisões sem corpo de comandos. Novos eventos de criação, cancelamento e aceitação de convites incluem `invite_id`. As mudanças via `setRole` registram `role_before` e `role_after`. `ops.sync_heads`, `ops.changes` e `ops.receipts` separam posição da conta, lotes e comprovantes de reenvio.
@@ -69,7 +73,7 @@ As três migrações estão em `supabase/migrations`. A primeira cria as tabelas
 ## Testes locais de acesso
 
 1. Execute `node --import ./test/register-tsx.mjs --test src/access/session.test.tsx src/accountStorage.test.tsx` para conferir troca de sessão, retorno pelo histórico, queda de rede, recuperação do perfil e saída parcial com respostas simuladas.
-2. Em uma base PostgreSQL local descartável, vazia, com Auth e as três migrações, execute `supabase/tests/access.sql` como proprietário das migrações. A transação finaliza com `rollback`. Ela cobre, entre outros casos, a troca de reserva de convite, a auditoria, a reativação de uma conta e um lote intermediário ausente.
+2. Em uma base PostgreSQL local descartável, vazia, com Auth e as seis migrações, execute `supabase/tests/access.sql` e `supabase/tests/team_accounts.sql` como proprietário das migrações. A transação finaliza com `rollback`. Ela cobre, entre outros casos, a troca de reserva de convite, a auditoria, a reativação de uma conta e um lote intermediário ausente.
 3. Na mesma base vazia, defina `PGDATABASE` com um nome iniciado por `eagle_test`, `PGPORT` com a porta local e `PGUSER` com o proprietário das migrações (padrão `postgres`). Execute `node supabase/tests/access-concurrency.mjs`. O script conecta a `127.0.0.1`, confirma dados temporários para duas conexões e remove os registros de teste ao terminar. Aguarda a comprovação do bloqueio com `pg_blocking_pids` antes de liberar cada transação. Cobre gravação do perfil, comando administrativo e revogação da sessão durante a espera pela conta de destino. Descarte a base após o teste.
 
 Os testes locais simulam os registros do Auth. A entrega dos e-mails e o processamento do link precisam ser verificados em homologação.

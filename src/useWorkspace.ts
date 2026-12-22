@@ -7,7 +7,7 @@ import { serializeWorkspace } from './dashboard/workspaceCompatibility.ts';
 const storageKey = 'eagle.workspace.v1'; // Keep the original key so saved workspaces can be upgraded.
 const invalidWarning = 'Saved settings could not be restored. They are still in storage, and changes will apply in this tab.';
 const historyLimit = 50;
-const actionsOutsideUndo = new Set<Action['type']>(['select-folder', 'select-dashboard', 'open-settings', 'set-chart-view']);
+const actionsOutsideUndo = new Set<Action['type']>(['select-folder', 'select-dashboard', 'open-settings', 'set-chart-view', 'select-watchlist-symbol']);
 const sessionWarning = 'Changes could not be saved in this browser. They will apply in this tab.';
 
 type Snapshot = { state: Workspace; saved: string | null; warning: string; savedView?: ReturnType<typeof workspaceView> };

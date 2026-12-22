@@ -1,10 +1,14 @@
+import type { AccessConfig } from './access/configuration.ts';
+
 // The anonymous terminal keeps the original fetch behaviour until access is configured.
 // Once a session has existed, clearing it must not allow stale workers to fall back.
 type TokenProvider = () => Promise<string | null>;
 let provider: TokenProvider | null | undefined;
+let project: AccessConfig | undefined;
 
-export function setAccessTokenProvider(next: TokenProvider | null) {
+export function setAccessTokenProvider(next: TokenProvider | null, config?: AccessConfig) {
   provider = next;
+  project = next ? config : undefined;
 }
 
 export function hasAccessSession() {
@@ -17,6 +21,28 @@ export function eagleFetch(path: string, init?: RequestInit): Promise<Response> 
   if (!session || !/^\/api\/[a-z0-9-]+(?:\?[^#]*)?$/.test(path)) {
     return Promise.reject(new Error('Invalid Eagle API request'));
   }
+  return authorizedFetch(session, path, init);
+}
+
+const teamProcedures = new Set([
+  'eagle_team_profile', 'eagle_team_set_username', 'eagle_team_find_username', 'eagle_team_state',
+  'eagle_team_messages', 'eagle_team_command', 'eagle_team_thesis_reviews',
+]);
+
+// Only the approved IAM session can reach Team. Never accept a URL or token
+// from a caller, or read a second Supabase session from browser storage.
+export function eagleTeamFetch(name: string, args?: Record<string, unknown>, signal?: AbortSignal): Promise<Response> {
+  if (!provider || !project || !teamProcedures.has(name)) {
+    return Promise.reject(new Error('Invalid Eagle Team request'));
+  }
+  const timeout = AbortSignal.timeout(20_000);
+  return authorizedFetch(provider, project.url + '/rest/v1/rpc/' + name, {
+    method: 'POST', headers: { apikey: project.key, 'Content-Type': 'application/json' },
+    body: JSON.stringify(args ?? {}), signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  });
+}
+
+function authorizedFetch(session: TokenProvider, path: string, init?: RequestInit) {
   return session().then(async token => {
     if (!token || session !== provider) throw new Error('Eagle session changed');
     init?.signal?.throwIfAborted();

@@ -625,3 +625,59 @@ test('fits default Journal grids to one screen and keeps custom layouts', () => 
   assert.deepEqual(parseWorkspace(JSON.stringify(ranged))?.journalDateRange, range);
   assert.equal(reduce(ranged, { type: 'set-journal-date-range', range: { from: range.to, to: range.from } }), ranged);
 });
+
+test('wings ride any edge of their chart, as many as wanted, and go when the chart goes', () => {
+  let state = initialWorkspace();
+  const id = HOME_DASHBOARD_ID;
+  const dashboard = () => allDashboards(state).find(item => item.id === id)!;
+  const folderId = dashboard().folderId;
+  const panels = () => dashboard().panels ?? [];
+  const wings = () => panels().filter(panel => panel.wing !== undefined);
+  const add = (panelId: string, chartId: string, kind: string) =>
+    reduce(state, { type: 'add-wing', folderId, id, panelId, chartId, kind });
+
+  state = reduce(state, { type: 'add-dashboard-panel', folderId, id, panel: { id: 'c1', kind: 'chart', x: 0, y: 0, w: 8, h: 8 } });
+  state = reduce(state, { type: 'add-dashboard-panel', folderId, id, panel: { id: 'c2', kind: 'chart', x: 0, y: 0, w: 8, h: 8 } });
+  state = reduce(state, { type: 'add-dashboard-panel', folderId, id, panel: { id: 'n1', kind: 'notes', x: 0, y: 0, w: 8, h: 8 } });
+
+  // Nasce na esquerda, descendo a partir do topo: não há teto, e a pessoa arrasta depois.
+  for (const [panelId, kind] of [['w1', 'notes'], ['w2', 'fundamentals'], ['w3', 'watchlist'], ['w4', 'alerts'], ['w5', 'notes']] as const) {
+    state = add(panelId, 'c1', kind);
+  }
+  assert.deepEqual(wings().map(panel => [panel.id, panel.wing!.side, Number(panel.wing!.at.toFixed(2))]),
+    [['w1', 'left', 0.08], ['w2', 'left', 0.18], ['w3', 'left', 0.28], ['w4', 'left', 0.38], ['w5', 'left', 0.48]]);
+
+  // Só gráfico recebe asa, e só com um id livre e um app de verdade.
+  assert.equal(add('w6', 'n1', 'notes'), state);
+  assert.equal(add('w6', 'ausente', 'notes'), state);
+  assert.equal(add('w1', 'c2', 'notes'), state);
+  assert.equal(add('w6', 'c1', 'separator'), state);
+
+  // A asa anda para qualquer das quatro bordas, menos para o meio.
+  const move = (panelId: string, side: string, at: number) =>
+    reduce(state, { type: 'move-wing', folderId, id, panelId, side: side as 'left', at });
+  state = move('w1', 'bottom', 0.3);
+  state = move('w2', 'top', 0.75);
+  state = move('w3', 'right', 0.1);
+  assert.deepEqual(wings().filter(panel => panel.id < 'w4').map(panel => [panel.wing!.side, panel.wing!.at]),
+    [['bottom', 0.3], ['top', 0.75], ['right', 0.1]]);
+  assert.equal(move('w1', 'middle', 0.3), state);
+  assert.equal(move('n1', 'top', 0.3), state);
+  // Fora da borda não existe: o lugar é preso entre as pontas.
+  state = move('w4', 'right', 9);
+  assert.equal(wings().find(panel => panel.id === 'w4')!.wing!.at, 1);
+
+  // A watchlist de uma asa nasce própria: é ali que a pessoa escolhe a lista que quer ver.
+  assert.ok(wings().find(panel => panel.id === 'w3')!.watchlist);
+  // A asa não ocupa célula da página, mas guarda uma célula válida porque é o mesmo formato gravado.
+  assert.deepEqual([...new Set(wings().map(panel => [panel.x, panel.y, panel.w, panel.h].join(',')))], ['0,0,1,1']);
+
+  state = reduce(state, { type: 'remove-wing', folderId, id, panelId: 'w2' });
+  assert.deepEqual(wings().map(panel => panel.id), ['w1', 'w3', 'w4', 'w5']);
+  // remove-wing só apaga asa: um painel da página fica onde está.
+  assert.equal(reduce(state, { type: 'remove-wing', folderId, id, panelId: 'n1' }), state);
+
+  // Apagar o gráfico leva as asas dele junto.
+  state = reduce(state, { type: 'set-dashboard-panels', folderId, id, panels: panels().filter(panel => panel.id !== 'c1') });
+  assert.deepEqual(panels().map(panel => panel.id), ['c2', 'n1']);
+});

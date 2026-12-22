@@ -249,16 +249,18 @@ export function ChartPicker({ anchor, onClose, shortcuts, library, toggleFavorit
   </ActionMenu>;
 }
 
-const SETTINGS_TABS = ['Chart', 'Display', 'Data Bar'] as const;
+const SETTINGS_TABS = ['Chart', 'Display', 'Data Bar', 'Wings'] as const;
 
 export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDashboard, syncSettings, setSync, continuous = false,
-  symbol = null, fundamentals, localValues }: MenuAnchor & {
+  symbol = null, fundamentals, localValues, wingSettings }: MenuAnchor & {
   symbol?: string | null; fundamentals?: Fundamentals; localValues?: ReadonlySet<string>;
   settings: ChartSettings; change: (update: (settings: ChartSettings) => ChartSettings) => void;
   /** A crypto chart: one 24h session, so no Regular or Extended choice. */
   continuous?: boolean;
   applyToDashboard?: (section?: ApplySection) => void;
   syncSettings?: ChartSyncSettings; setSync?: (key: ChartSyncKey, enabled: boolean) => void;
+  /** As asas são painéis da página, então quem as monta é a página; aqui elas só ganham uma aba. */
+  wingSettings?: ReactNode;
 }) {
   const [tab, setTab] = useState<typeof SETTINGS_TABS[number]>('Chart');
   const [query, setQuery] = useState('');
@@ -268,11 +270,11 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
   const appearance = settings.appearance;
   const options = appearance.advanced ?? {};
   const dataBox = resolveDataBox(appearance.dataBox);
-  const looking = tab === 'Data Bar' ? '' : query.trim().toLowerCase();
+  const looking = tab === 'Data Bar' || tab === 'Wings' ? '' : query.trim().toLowerCase();
   const matches = (label: string, section: typeof tab) => looking ? label.toLowerCase().includes(looking) : tab === section;
   function resetTab() {
     const { grid, crosshair, up, down, scale, background, showLegend, showOhlc, showVolume } = DEFAULT_APPEARANCE;
-    if (tab === 'Data Bar') return;
+    if (tab === 'Data Bar' || tab === 'Wings') return;
     const defaults = tab === 'Chart' ? { grid, crosshair, up, down, scale, background } :
       tab === 'Display' ? { showLegend, dataBox: undefined } : { showOhlc, showVolume };
     change(current => ({ ...current, appearance: { ...current.appearance, ...defaults,
@@ -495,18 +497,19 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
       </nav>
     </div>}>
     <div className="chart-menu-body">
-      {matches('Chart mode Static Interactive', 'Chart') && <label className="chart-field">Chart mode
+      {tab !== 'Wings' && matches('Chart mode Static Interactive', 'Chart') && <label className="chart-field">Chart mode
         <select value={settings.staticMode ? 'static' : 'interactive'} onChange={event => {
           const staticMode = event.target.value === 'static';
           change(current => ({ ...current, staticMode: staticMode || undefined, staticRange: undefined }));
         }}><option value="interactive">Interactive</option><option value="static">Static</option></select>
       </label>}
+      {tab === 'Wings' && wingSettings}
       {tab === 'Data Bar' && <DataBarSettings bar={appearance.dataBar ?? DEFAULT_DATA_BAR} query={query}
         symbol={symbol} fundamentals={fundamentals} localValues={localValues} clearSearch={() => setQuery('')}
         update={patch => change(current => ({ ...current, appearance: {
           ...current.appearance, dataBar: patch(current.appearance.dataBar ?? DEFAULT_DATA_BAR),
         } }))} />}
-      {looking ? <div className="chart-settings-results">
+      {tab === 'Wings' ? null : looking ? <div className="chart-settings-results">
         {results.map(result => <button key={result.section + result.key} type="button"
           onClick={() => goTo(result)}>{result.label} · {result.section}</button>)}
         {!results.length && !matches('Chart mode Static Interactive', 'Chart') && <p className="chart-menu-empty">No results found</p>}
@@ -517,10 +520,10 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
         {syncSection}
         {renderGroups(title => AFTER_SYNC.includes(title))}
       </>}
-      {tab !== 'Data Bar' && !looking && applyToDashboard && <button type="button"
+      {tab !== 'Data Bar' && tab !== 'Wings' && !looking && applyToDashboard && <button type="button"
         title="Apply every setting of this chart to all charts on this dashboard."
         onClick={() => applyToDashboard()}>Apply All</button>}
-      {tab !== 'Data Bar' && !looking && (reset ? <div role="group" aria-label="Confirm reset">
+      {tab !== 'Data Bar' && tab !== 'Wings' && !looking && (reset ? <div role="group" aria-label="Confirm reset">
         <p className="chart-menu-empty">Restore the default {tab.toLowerCase()} settings?</p>
         <button type="button" onClick={resetTab}>Confirm reset</button>
         <button type="button" onClick={() => setReset(false)}>Cancel</button>

@@ -165,7 +165,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .grid-panel[data-state='origin'] { opacity: .35; border-style: dashed; border-color: var(--separator, #555); }
 .grid-panel[data-state='resize'] { border-color: var(--gold); }
 .grid-panel[data-state='displaced'] { border-color: #4b3e26; }
-.grid-panel-header { display: flex; flex: none; align-items: center; gap: 4px; height: 22px; padding: 0 3px 0 6px; border-bottom: 1px solid var(--row-line, #1a1a1a); background: var(--panel-header, var(--surface-raised, #0b0b0b)); cursor: grab; touch-action: none; user-select: none; }
+.grid-panel-header { display: flex; flex: none; align-items: center; gap: 4px; height: var(--panel-head, 22px); padding: 0 3px 0 6px; border-bottom: 1px solid var(--row-line, #1a1a1a); background: var(--panel-header, var(--surface-raised, #0b0b0b)); cursor: grab; touch-action: none; user-select: none; }
 .dashboard-grid[data-joined] > .grid-panel { border-radius: 0; }
 .dashboard-grid[data-joined] .grid-panel-header { cursor: default; touch-action: auto; }
 .joined-panel-divider { z-index: 4; padding: 0; border: 0; background: transparent; touch-action: none; }
@@ -918,8 +918,9 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 
 
 .market-watch-table [data-column] { text-align: center; }
-.market-stock-row [data-column='Ticker'] button { margin-inline: auto; text-align: center; }
 .market-column-label { display: block; overflow: hidden; text-overflow: ellipsis; user-select: none; width: 100%; padding: 0 5px; border: 0; color: inherit; background: transparent; font: inherit; text-align: center; }
+.market-watch-table [data-column='Ticker'] { padding-inline-start: 3px; }
+.market-watch-table [data-column='Ticker'] > .market-column-label { padding-inline-start: 0; text-align: start; }
 .market-group-link { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; border: 0; background: none; color: inherit; font: inherit; }
 .market-group-link:is(:hover, :focus-visible) { color: var(--gold); text-decoration: underline; }
 .market-company-group .market-compact-button { display: grid; place-items: center; padding: 0; }
@@ -965,12 +966,12 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-boolean-mark[data-pass='true'] { color: var(--market-positive); }
 .market-boolean-mark[data-pass='false'] { color: var(--market-negative); }
 .market-column-boolean { display: block; max-width: 100%; margin: 2px auto 0; padding: 0 2px; border: 1px solid var(--control-line, #373737); border-radius: 2px; background: var(--surface-raised, #111); color: inherit; font: inherit; }
-.market-watch-row-actions { display: flex; align-items: center; justify-content: center; }
-.market-watch-row-actions .pin-button { display: grid; place-items: center; width: 19px; height: 21px; }
+.market-watch-row-actions { display: flex; align-items: center; padding-inline-start: 2px; }
+.market-watch-row-actions .pin-button { display: grid; place-items: center; width: 14px; height: 21px; }
 .market-list-row > .pin-button { align-self: center; width: 16px; }
 .market-list-row > .pin-button + .dashboard-more { width: 16px; }
 .market-watch-table .market-flag-cell { padding: 0; text-align: center; vertical-align: middle; }
-.market-watch-table .market-flag-button { display: inline-grid; width: 22px; height: 21px; place-items: center; color: #7e7e7e; }
+.market-watch-table .market-flag-button { display: inline-grid; width: 16px; height: 21px; place-items: center; color: #7e7e7e; }
 .market-watch-table .market-stock-actions {
   position: sticky;
   inset-inline-end: 0;
@@ -981,7 +982,6 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-stock-actions > .dashboard-more { display: grid; margin-inline: auto; }
 .market-stock-row:is(:hover, [data-selected]) .market-stock-actions { background: var(--stock-hover, #1b1b1b); }
 @media (hover: hover) and (pointer: fine) {
-  .market-stock-row:not(:hover):not(:has(:focus-visible)) .pin-button:not([aria-pressed='true']) { position: static; }
   .market-stock-row:not(:hover):not(:has(:focus-visible)) .market-stock-actions .dashboard-more:not([aria-expanded='true']) { opacity: 0; pointer-events: none; }
 }
 .market-flag-button { display: inline-flex; flex: none; align-items: center; justify-content: center; align-self: center; line-height: 1; }
@@ -1138,6 +1138,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 
 .apps-catalog { inset: var(--header-height) 0 0 auto; width: var(--apps-catalog-width); max-width: none; max-height: none; border-radius: 0; }
 .apps-catalog .apps-catalog-sections { flex: 1; max-height: none; }
+.apps-add-notice { margin: 0; padding: 8px; color: var(--gold); }
 .section-heading.apps-section-heading { margin: 0; padding: 0; }
 .apps-section-heading button { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 3px 8px; border: 0; background: none; text-align: left; font: 700 10.5px Arial, sans-serif; }
 .apps-section-heading button:focus-visible, .apps-settings-button:focus-visible { outline-offset: -2px; }
@@ -1404,7 +1405,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .settings-card legend { padding-inline: 4px; color: var(--gold); font-weight: 600; }
 .settings-card p { margin: 0; color: var(--muted); }
 .settings-card label { display: grid; gap: 4px; }
-:is(.settings-card, .ticker-settings, .apps-theme-settings) :is(input:not([type="checkbox"]), select, .settings-button) { min-width: 0; min-height: 27px; padding: 4px 7px; border: 1px solid var(--line); background: var(--surface-base, #000); color: var(--text); font: inherit; }
+:is(.settings-card, .ticker-settings, .apps-theme-settings, .wing-settings) :is(input:not([type="checkbox"]), select, .settings-button) { min-width: 0; min-height: 27px; padding: 4px 7px; border: 1px solid var(--line); background: var(--surface-base, #000); color: var(--text); font: inherit; }
 .settings-button { justify-self: start; }
 .action-menu:is([aria-label='Themes'], [aria-label='Shortcuts']) { width: 300px; }
 .apps-shortcuts { width: 100%; border-collapse: collapse; }
@@ -2455,23 +2456,17 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
   border-inline-end: 1px solid var(--row-line, #242424); background: var(--surface-panel, #080808);
 }
 .journal-library-list { display: flex; flex-direction: column; min-width: 0; }
-:is(.journal-library-list, .journal-library-navigation .journal-library-list) button {
+.journal-library-list > button {
   display: flex; align-items: center; gap: 3px; min-width: 0; height: auto;
   border: 0; border-radius: 0; padding: 6px 5px; background: none; color: var(--text); font: inherit;
   text-align: start; text-overflow: ellipsis; overflow: hidden; white-space: nowrap;
 }
-.journal-library-list button:is(:hover, [aria-pressed='true']) { color: var(--gold); background: var(--gold-dim); }
-.journal-library-list button[aria-pressed='true'] { box-shadow: inset 2px 0 var(--gold); }
+.journal-library-list > button:is(:hover, [aria-pressed='true']) { color: var(--gold); background: var(--gold-dim); }
+.journal-library-list > button[aria-pressed='true'] { box-shadow: inset 2px 0 var(--gold); }
 .journal-library-list button small { margin-inline-start: auto; color: var(--muted); }
 .journal-library-heading { display: flex; justify-content: space-between; align-items: center; color: var(--gold); padding-inline: 5px 0; }
 .journal-notebook-list .search-row { flex: none; }
 .journal-notebook-list .search-row input { width: 100%; }
-.journal-notebook-list .journal-library-list button {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; border-bottom: 1px solid var(--row-line, #242424);
-}
-.journal-notebook-list button strong, .journal-notebook-list button span { overflow: hidden; text-overflow: ellipsis; }
-.journal-notebook-list button span { grid-column: 1 / -1; color: var(--muted); }
-.journal-notebook-list .journal-note-ticker { grid-column: 1 / -1; margin-inline-start: 0; color: var(--gold); }
 .journal-notebook-editor { min-height: 0; min-width: 0; overflow: auto; display: flex; flex-direction: column; }
 .journal-notebook-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; padding: 4px 8px; }
 .journal-note-readonly { padding: 8px; }
@@ -2562,7 +2557,6 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .journal-notebook-list { padding: 8px; }
 .journal-library-heading { margin-top: 4px; padding-top: 5px; border-top: 1px solid var(--row-line, #242424); }
 .journal-library-navigation .journal-library-list button { gap: 7px; }
-.journal-note-icon { flex: 0 0 13px; text-align: center; font-size: 13px; color: var(--gold); }
 .journal-notebook-editor { padding-block-start: 0; }
 .journal-notebook-editor > .journal-bar { order: 0; min-height: 33px; }
 .journal-notebook-editor > .market-note-heading { order: 1; padding: 7px 8px; }
@@ -3469,3 +3463,83 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
   text-decoration: none;
   background: linear-gradient(to right, var(--map-down), var(--map-land), var(--map-up));
 }
+
+/* Asas
+   Ficam na borda de um gráfico, dentro do painel dele, e abrem uma gaveta pequena
+   por cima do gráfico. Tudo é absoluto dentro do painel, então a gaveta acompanha
+   o gráfico quando ele é movido ou redimensionado, e o painel a recorta. */
+/* A asa é uma aba presa a uma das quatro bordas do gráfico, e a pessoa arrasta de
+   borda em borda. --wing-at diz onde ela para ao longo da borda, de 0 a 1; --panel-head
+   é o cabeçalho do painel, que a asa não invade. O lado colado na borda é reto e o de
+   dentro é arredondado; abrir preenche de dourado. */
+/* A altura do cabeçalho mora aqui e em mais lugar nenhum: a regra do próprio
+   cabeçalho a usa, as asas se afastam dela e o arrasto mede o elemento. */
+.grid-panel { --panel-head: 22px; --wing-tab: 20px; }
+.chart-wing {
+  position: absolute; z-index: 7; display: grid; place-items: center; place-content: center; padding: 0;
+  border: 1px solid color-mix(in srgb, var(--gold) 30%, transparent);
+  background: color-mix(in srgb, var(--gold) 11%, var(--surface-panel, #050505));
+  color: var(--gold); cursor: grab; touch-action: none;
+  transition: background-color .12s ease, border-color .12s ease, color .12s ease;
+}
+.chart-wing[data-side='left'], .chart-wing[data-side='right'] {
+  width: 18px; height: 44px; translate: 0 -50%;
+  top: calc(var(--panel-head) + var(--wing-at, .5) * (100% - var(--panel-head)));
+}
+.chart-wing[data-side='left'] { left: -1px; border-left-color: transparent; border-radius: 0 8px 8px 0; }
+.chart-wing[data-side='right'] { right: -1px; border-right-color: transparent; border-radius: 8px 0 0 8px; }
+.chart-wing[data-side='top'], .chart-wing[data-side='bottom'] {
+  width: 44px; height: 18px; translate: -50% 0; left: calc(var(--wing-at, .5) * 100%);
+}
+.chart-wing[data-side='top'] { top: calc(var(--panel-head) - 1px); border-top-color: transparent; border-radius: 0 0 8px 8px; }
+.chart-wing[data-side='bottom'] { bottom: -1px; border-bottom-color: transparent; border-radius: 8px 8px 0 0; }
+.chart-wing:hover {
+  background: color-mix(in srgb, var(--gold) 22%, var(--surface-panel, #050505));
+  border-color: color-mix(in srgb, var(--gold) 55%, transparent);
+}
+.chart-wing[data-open] { background: var(--gold); border-color: var(--gold); color: var(--surface-panel, #050505); }
+.chart-wing[data-dragging] { z-index: 9; cursor: grabbing; transition: none; }
+/* A asa aponta sempre para dentro do gráfico. */
+.chart-wing[data-side='right'] .wing-icon { scale: -1 1; }
+.chart-wing[data-side='top'] .wing-icon { rotate: 90deg; }
+.chart-wing[data-side='bottom'] .wing-icon { rotate: -90deg; }
+.wing-icon { fill: currentColor; }
+
+/* Meia altura do gráfico, encostada na borda da asa e centrada nela, e estreita: a
+   gaveta é para dar uma olhada sem tapar o gráfico. Encolhe junto com o painel e
+   nunca passa dele, por isso o lugar é preso entre as pontas. */
+.grid-panel[data-wing] {
+  position: absolute; z-index: 6;
+  --wing-box: min(300px, calc(100% - 44px));
+  width: var(--wing-box);
+  height: min(50%, calc(100% - var(--panel-head) - 8px));
+  box-shadow: 0 6px 28px #000c;
+}
+.grid-panel[data-wing='left'], .grid-panel[data-wing='right'] {
+  translate: 0 -50%;
+  top: clamp(calc(var(--panel-head) + 25%), calc(var(--panel-head) + var(--wing-at, .5) * (100% - var(--panel-head))), 75%);
+}
+.grid-panel[data-wing='left'] { left: var(--wing-tab); }
+.grid-panel[data-wing='right'] { right: var(--wing-tab); }
+.grid-panel[data-wing='top'], .grid-panel[data-wing='bottom'] {
+  translate: -50% 0;
+  left: clamp(calc(var(--wing-box) / 2), calc(var(--wing-at, .5) * 100%), calc(100% - var(--wing-box) / 2));
+}
+.grid-panel[data-wing='top'] { top: calc(var(--panel-head) + var(--wing-tab)); }
+.grid-panel[data-wing='bottom'] { bottom: var(--wing-tab); }
+
+.action-menu:has(> .wing-settings) { width: min(250px, calc(100vw - 16px)); }
+.wing-settings { display: grid; gap: 10px; padding: 6px; }
+.wing-settings-intro { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.45; }
+.wing-settings-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.wing-settings-name { flex: 1 1 auto; display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wing-settings-name .wing-icon { flex: none; width: 7px; height: 14px; color: var(--gold); }
+.wing-settings-where {
+  margin-left: auto; color: var(--muted); font: 600 9.5px/1 'Roboto Condensed', 'Arial Narrow', sans-serif;
+  letter-spacing: .12em; text-transform: uppercase;
+}.wing-settings-empty { margin: 0 0 6px; color: var(--muted); font-size: 11px; }
+.wing-settings-row { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.wing-settings-row .settings-button { flex: none; width: auto; padding: 1px 7px; }
+.wing-settings-add { display: grid; gap: 6px; }
+.wing-settings-add label { display: grid; gap: 3px; font-size: 11px; color: var(--muted); }
+.wing-settings-add select { width: 100%; }

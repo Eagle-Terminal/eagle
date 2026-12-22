@@ -151,6 +151,7 @@ async function command(pool, identity, body) {
 export function createAccessGate(env = process.env, {
   createAuth = createClient, createPool = config => new Pool(config), required = false,
 } = {}) {
+  const accessOnly = env.EAGLE_ACCESS_PREVIEW_ONLY === '1';
   let services;
   try {
     const config = accessConfig(env);
@@ -187,6 +188,8 @@ export function createAccessGate(env = process.env, {
         const row = await read(services.pool, identity, marketSql);
         if (res.destroyed || res.writableEnded) return false;
         if (row?.allowed !== true) return fail(res, 403);
+        // A private identity preview must not reach even a local market handler.
+        if (accessOnly) return fail(res, 503);
         req.eaglePrivate = true;
         return true;
       } catch (error) {

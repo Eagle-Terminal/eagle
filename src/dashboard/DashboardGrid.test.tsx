@@ -874,6 +874,65 @@ describe('grade do dashboard no Eagle', () => {
     assert.doesNotMatch(grid.textContent!, /under construction|Simulated data|Demo data|Demo prices|Preview Demo|Tale of tape|\b(?:ORBX|NRTX)\b/i);
     assert.match(grid.textContent!, /No holdings|No open positions/);
     assert.match(grid.textContent!, /No NAAIM exposure reports available/);
+    assert.match(byLabel('Team', grid).textContent!, /Team collaboration is unavailable on this deployment/);
+  });
+
+  it('a asa do gráfico tem watchlist própria: fechar a lateral dela não mexe na da página', async () => {
+    seed([
+      { id: 'chart', kind: 'chart', x: 0, y: 0, w: 18, h: 18 },
+      { id: 'page-list', kind: 'watchlist', x: 18, y: 0, w: 18, h: 18 },
+      { id: 'wing-list', kind: 'watchlist', wing: { side: 'left', of: 'chart', at: 0.5 }, x: 0, y: 0, w: 1, h: 1 },
+    ]);
+    const grid = await open();
+    // A asa fica fora da grade: na página só aparecem o gráfico e a watchlist dela.
+    assert.equal(panelsIn(grid).length, 2);
+    const page = [...panelsIn(grid)][1];
+
+    await click(byLabel('Watchlist wing', grid));
+    const wing = grid.querySelector('.grid-panel[data-wing]')!;
+    assert.equal(wing.getAttribute('data-wing'), 'left');
+
+    await click(byLabel('Folders and Watchlist divider', wing));
+    assert.equal(byLabel('Folders and watchlists', wing).hasAttribute('hidden'), true);
+    assert.equal(byLabel('Folders and watchlists', page).hasAttribute('hidden'), false);
+    // O que a asa escreve fica na asa; a watchlist da página usa o estado do painel.
+    const saved = savedPanels()!;
+    assert.equal(saved.find(panel => panel.id === 'wing-list')?.watchlist?.treeCollapsed, true);
+    assert.equal(saved.find(panel => panel.id === 'page-list')?.watchlist, undefined);
+
+    await click(keylessButton('Sectors', byLabel('Folders and watchlists', page)));
+    assert.equal(savedPanels()!.find(panel => panel.id === 'wing-list')?.watchlist?.listId, undefined);
+  });
+
+  it('mantém a lateral, a lista e o ativo selecionado independentes em duas caixas de Watchlist', async () => {
+    seed([
+      { id: 'first', kind: 'watchlist', x: 0, y: 0, w: 18, h: 18 },
+      { id: 'second', kind: 'watchlist', x: 18, y: 0, w: 18, h: 18 },
+    ]);
+    const stored = JSON.parse(localStorage.getItem(storageKey)!) as Workspace;
+    stored.looseDashboards.find(dashboard => dashboard.id === dashboardId)!.marketData = { ...marketFixture(), symbol: 'ORBX' };
+    localStorage.setItem(storageKey, JSON.stringify(stored));
+
+    const grid = await open();
+    const [first, second] = [...panelsIn(grid)];
+    await click(byLabel('Folders and Watchlist divider', first));
+    assert.equal(byLabel('Folders and watchlists', first).hasAttribute('hidden'), true);
+    assert.equal(byLabel('Folders and watchlists', second).hasAttribute('hidden'), false);
+
+    await click(keylessButton('NRTX', byLabel('Watchlist assets', second)));
+    assert.equal(keylessButton('ORBX', byLabel('Watchlist assets', first)).getAttribute('aria-pressed'), 'true');
+    assert.equal(keylessButton('NRTX', byLabel('Watchlist assets', second)).getAttribute('aria-pressed'), 'true');
+    assert.doesNotMatch(first.textContent!, /Daily close/);
+    assert.doesNotMatch(second.textContent!, /Daily close/);
+
+    await click(keylessButton('Sectors', byLabel('Folders and watchlists', second)));
+    assert.ok(keylessButton('ORBX', byLabel('Watchlist assets', first)));
+    assert.equal(savedPanels()?.[1].watchlist?.listId, 'universe-sectors');
+    await cleanup();
+    const [restoredFirst, restoredSecond] = [...panelsIn(await open())];
+    assert.equal(byLabel('Folders and watchlists', restoredFirst).hasAttribute('hidden'), true);
+    assert.equal(byLabel('Folders and watchlists', restoredSecond).hasAttribute('hidden'), false);
+    assert.ok(keylessButton('ORBX', byLabel('Watchlist assets', restoredFirst)));
   });
 
   it('começa vazia e cada clique no catálogo cria exatamente um painel, gravado na hora', async () => {
@@ -888,7 +947,7 @@ describe('grade do dashboard no Eagle', () => {
     await click(await catalogItem('Chart'));
     assert.ok(catalog());
     assert.equal(panelsIn(grid).length, 1);
-    assert.partialDeepStrictEqual(savedPanels(), [{ kind: 'chart', x: 0, y: 0, w: 8, h: 8 }]);
+    assert.partialDeepStrictEqual(savedPanels(), [{ kind: 'chart', x: 0, y: 0, w: 25, h: 20 }]);
     const chart = byLabel('Interactive chart', grid);
     assert.equal(chart.querySelectorAll('canvas').length, 3);
     const panel = byLabel('Chart', grid);
@@ -969,7 +1028,7 @@ describe('grade do dashboard no Eagle', () => {
 
     await click(await catalogItem('Watchlist'));
     assert.equal(panelsIn(grid).length, 2);
-    assert.partialDeepStrictEqual(savedPanels(), [{ kind: 'chart' }, { kind: 'watchlist', x: 8, y: 0, w: 6, h: 8 }]);
+    assert.partialDeepStrictEqual(savedPanels(), [{ kind: 'chart', x: 0, y: 0, w: 25, h: 20 }, { kind: 'watchlist', x: 25, y: 0, w: 6, h: 8 }]);
   });
 
   it('gerencia templates do Add com ícone, ticker, período, sobrescrita e exclusão do pin', async () => {
@@ -1836,7 +1895,7 @@ describe('grade do dashboard no Eagle', () => {
     await cleanup();
     grid = await open();
     assert.deepEqual(styles(), before);
-    assert.partialDeepStrictEqual(savedPanels(), [{ kind: 'chart', x: 0, y: 0, w: 12, h: 10 }, { kind: 'alerts', x: 12, y: 0, w: 6, h: 6 }]);
+    assert.partialDeepStrictEqual(savedPanels(), [{ kind: 'chart', x: 0, y: 0, w: 29, h: 22 }, { kind: 'alerts', x: 29, y: 0, w: 6, h: 6 }]);
   });
 });
 

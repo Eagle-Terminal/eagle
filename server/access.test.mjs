@@ -73,6 +73,24 @@ function fixture(settings = env) {
   return state;
 }
 
+test('identity preview allows account commands but never serves market data', async t => {
+  const ref = 's'.repeat(20);
+  const state = fixture({
+    ...env, EAGLE_ACCESS_ENV: 'staging', EAGLE_STAGING_PROJECT_REF: ref, EAGLE_ACCESS_PREVIEW_ONLY: '1',
+    VITE_EAGLE_SUPABASE_URL: ORIGIN.replace(PROJECT, ref),
+    EAGLE_DATABASE_URL: env.EAGLE_DATABASE_URL.replace(PROJECT, ref),
+  });
+  state.claims.iss = claims.iss.replace(PROJECT, ref);
+  const base = await listen(t, createWebServer({ access: state.access }));
+  assert.equal((await fetch(base + '/api/access', json(command))).status, 200);
+  assert.equal((await fetch(base + '/api/research')).status, 401);
+  assert.equal((await fetch(base + '/api/research', { headers })).status, 403);
+  state.allowed = true;
+  assert.equal((await fetch(base + '/api/research', { headers })).status, 503);
+  assert.equal((await fetch(base + '/api/chart-history', { headers })).status, 503);
+  assert.equal((await fetch(base + '/api/access', { headers })).status, 200);
+});
+
 test('Vercel cannot downgrade to anonymous market access with all settings missing', async t => {
   const saved = process.env;
   t.mock.method(console, 'error', () => {});

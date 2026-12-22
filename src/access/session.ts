@@ -2,6 +2,7 @@ import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { clearAccountStorageScope, pauseAccountStorageScope, setAccountStorageScope } from '../accountStorage.ts';
 import { setAccessTokenProvider } from '../eagleFetch.ts';
 import type { Actor } from './actor.ts';
+import type { AccessConfig } from './configuration.ts';
 
 type AccountStatus = 'pending' | 'active' | 'suspended' | 'expired' | 'revoked' | 'uninvited';
 type Account = Actor & { status: AccountStatus; expiresAt: string | null };
@@ -54,8 +55,9 @@ function sameSession(current: Session | null, verified: Session) {
   return current?.user.id === verified.user.id && current.access_token === verified.access_token;
 }
 
-export function watchAccess(auth: Auth, project: string, notify: (state: AccessState, actor?: Actor) => void,
+export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: AccessState, actor?: Actor) => void,
   reload = () => window.location.reload(), prepare?: () => Promise<void>) {
+  const project = config.url;
   const sessionKey = authStorageKey(project);
   let checkedId: string | undefined;
   let opened = false;
@@ -168,7 +170,7 @@ export function watchAccess(auth: Auth, project: string, notify: (state: AccessS
         return null;
       }
       return current.access_token;
-    });
+    }, config);
     notify('active', account);
   }
 

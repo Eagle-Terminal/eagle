@@ -102,7 +102,7 @@ function readAccessEnv(mode) {
   const env = {};
   function merge(source) {
     for (const key of Object.keys(source)) {
-      if (/^(VITE_EAGLE_|EAGLE_DATABASE_|EAGLE_ACCESS_ENV$|EAGLE_STAGING_PROJECT_REF$|VERCEL(?:_ENV|_TARGET_ENV)?$|NODE_ENV$)/.test(key)) {
+      if (/^(VITE_EAGLE_|EAGLE_DATABASE_|EAGLE_ACCESS_ENV$|EAGLE_ACCESS_PREVIEW_ONLY$|EAGLE_STAGING_PROJECT_REF$|VERCEL(?:_ENV|_TARGET_ENV)?$|NODE_ENV$)/.test(key)) {
         env[key] = source[key];
       }
     }

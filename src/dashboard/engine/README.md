@@ -37,27 +37,12 @@ Um painel é qualquer objeto com `{ id, x, y, w, h }` em **células**; o motor p
 - **Redimensionar.** Por 4 bordas e 4 cantos (`resizeHandleProps`), em passos de célula. O vizinho coberto se afasta no sentido do gesto; ao bater num painel ou no limite da grade, ele encolhe por esse lado. Quando chegaria abaixo do mínimo, o gesto trava no maior tamanho válido.
 - **Gravar.** `onChange(disposiçãoCompleta)` é chamado **uma vez**, ao soltar um gesto válido. Esc, perda de foco da janela ou cancelamento do ponteiro descartam o gesto. Soltar fora da área visível descarta um movimento, mas um redimensionamento grava o tamanho já travado no limite da grade. Cada passo de seta no teclado grava na hora.
 - **Vãos.** Não há gravidade: os vãos deixados por um movimento ou uma remoção continuam vazios.
-- **Painel novo.** `newPanelPlacement(painéis, w, h)` procura o primeiro vão livre que comporte `w × h`, de cima para baixo e da esquerda para a direita. Sem vão, o painel novo fica com a metade de baixo do painel de maior área (no empate, o mais alto), que encolhe para a metade de cima e vem em `split`. Aplique com `addPanel(painéis, novo, split)`.
+- **Painel novo.** `newPanelPlacement(painéis, w, h)` amplia o primeiro painel e adapta os seguintes ao melhor vão livre. Quando falta espaço, a rolagem permite adicionar abaixo dos painéis. No modo fixo, a função procura um painel que possa ser dividido e retorna `null` se nenhum comportar a divisão. Aplique a posição e a possível divisão com `addPanel(painéis, novo, split)`.
 - **Remover.** A aplicação filtra o painel e chama a própria persistência; o motor não precisa de nada.
 
 ## Ligando o "Add Apps"
 
-Cada app do catálogo declara o tamanho com que entra. Os valores de referência, em colunas × linhas:
-
-| Tamanho | Apps |
-| --- | --- |
-| 8 × 8 | Gráfico, mapa de calor, gráfico de bolhas, ranking de temas |
-| 6 × 8 | Screener, watchlist |
-| 6 × 6 | Painel de dados, alertas |
-
-```tsx
-// Clique no catálogo
-const { rect, split } = newPanelPlacement(panels, app.w, app.h)
-save(addPanel(panels, { id: crypto.randomUUID(), kind: app.kind, ...rect }, split))
-
-// Ponteiro ou foco sobre o item do catálogo: só mostra o destino, sem mexer em ninguém
-const grid = useGridGestures({ panels, onChange: save, suggestion: { id: 'preview', kind: app.kind, ...rect } })
-```
+Um clique no catálogo envia `add-dashboard-panel`. O estado do workspace calcula o encaixe sobre a disposição salva mais recente e aplica `addPanel` na mesma alteração. O catálogo fornece a largura e a altura preferidas. Para o gráfico, o clique parte de 20 × 16 células.
 
 Para arrastar um item do catálogo até a grade, use o arrasto nativo do navegador. No `dragstart`, faça `event.dataTransfer.setData(GRID_PANEL_DRAG, panel.id)` e passe o painel em `insertion`. A grade mostra o destino sob o ponteiro e grava ao soltar.
 

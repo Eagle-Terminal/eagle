@@ -62,6 +62,13 @@ export function verifyReleaseEnvironment(target, env) {
   if (!config) issues.push('Confira o ambiente da Vercel, o projeto Supabase e a conexão de eagle_api.');
   if (!publicSettingsSafe(env, config)) issues.push('Variável pública não permitida ou com credencial privada.');
 
+  if (target === 'staging' && env.EAGLE_ACCESS_PREVIEW_ONLY === '1') {
+    if (Object.keys(env).some(name => /^(EAGLE_(HISTORY_|METRICS_)|ALPACA_|FMP_API_KEY$|MASSIVE_API_KEY$)/.test(name))) {
+      issues.push('A prévia de contas deve ficar sem serviços e credenciais de mercado.');
+    }
+    return { ok: issues.length === 0, issues };
+  }
+
   const history = remoteOrigin(env.EAGLE_HISTORY_REMOTE_URL);
   const metrics = remoteOrigin(env.EAGLE_METRICS_REMOTE_URL);
   if (!history) issues.push('EAGLE_HISTORY_REMOTE_URL exige uma origem HTTPS remota.');

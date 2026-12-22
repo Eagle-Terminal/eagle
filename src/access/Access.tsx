@@ -30,6 +30,8 @@ function Page({ children }: { children: ReactNode }) {
 function Credentials({ auth, setup }: { auth: Auth; setup?: { email: string; accept: () => Promise<void> } }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [reset, setReset] = useState(false);
+  const [sent, setSent] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -40,7 +42,13 @@ function Credentials({ auth, setup }: { auth: Auth; setup?: { email: string; acc
     setBusy(true);
     setError('');
     try {
-      if (setup) {
+      if (reset) {
+        const { error } = await auth.resetPasswordForEmail(String(form.get('email')).trim(), {
+          redirectTo: window.location.origin + '/',
+        });
+        if (error) setError('Could not send the reset link. Try again.');
+        else setSent(true);
+      } else if (setup) {
         const { error } = await auth.updateUser({ password });
         if (error) return setError('Could not set your password. Choose a stronger password or request a new link.');
         await setup.accept();
@@ -60,12 +68,20 @@ function Credentials({ auth, setup }: { auth: Auth; setup?: { email: string; acc
       {setup
         ? <p>{setup.email}</p>
         : <label>Email<input required type="email" name="email" autoComplete="username" /></label>}
-      <label>{setup ? 'New password' : 'Password'}
+      {!reset && <label>{setup ? 'New password' : 'Password'}
         <input required type="password" name="password" autoComplete={setup ? 'new-password' : 'current-password'} />
-      </label>
+      </label>}
       {setup && <label>Confirm password<input required type="password" name="confirm" autoComplete="new-password" /></label>}
       {error && <p role="alert">{error}</p>}
-      <button className="settings-button account-primary" disabled={busy}>{setup ? 'Set password' : 'Sign in'}</button>
+      {sent && <p role="status">If an account exists for this address, check your email for a reset link.</p>}
+      <button className="settings-button account-primary" disabled={busy || sent}>
+        {setup ? 'Set password' : reset ? 'Send reset link' : 'Sign in'}
+      </button>
+      {!setup && <button className="settings-button" type="button" disabled={busy} onClick={() => {
+        setError('');
+        setSent(false);
+        setReset(!reset);
+      }}>{reset ? 'Back to sign in' : 'Forgot password'}</button>}
     </form>
   </Page>;
 }
@@ -83,12 +99,12 @@ const notices = {
   error: 'Could not verify access. Check your connection and try again.',
 };
 
-export function TerminalAccess({ auth, project, isolated }: { auth: Auth; project: string; isolated: () => Auth }) {
+export function TerminalAccess({ auth, config, isolated }: { auth: Auth; config: AccessConfig; isolated: () => Auth }) {
   const [{ state, actor, App }, setState] = useState<{ state: AccessState; actor?: Actor; App?: Terminal }>({ state: 'checking' });
   const session = useRef<ReturnType<typeof watchAccess> | null>(null);
   useEffect(() => {
     let App: Terminal | undefined;
-    const watcher = watchAccess(auth, project, (state, actor) => {
+    const watcher = watchAccess(auth, config, (state, actor) => {
       const update = () => setState({ state, actor, App });
       // Apply the gate before the next paint, including the back/forward cache.
       if (App) flushSync(update);
@@ -96,7 +112,7 @@ export function TerminalAccess({ auth, project, isolated }: { auth: Auth; projec
     }, undefined, async () => { App = (await import('../App.tsx')).App; });
     session.current = watcher;
     return () => { watcher.close(); session.current = null; };
-  }, [auth, project]);
+  }, [auth, config]);
   useEffect(() => {
     if (state !== 'active') document.title = 'Eagle Terminal';
   }, [state]);
@@ -160,7 +176,7 @@ export async function createAccess(config: AccessConfig, link: ReturnType<typeof
   }).auth;
   if (!link) {
     const auth = regular();
-    return function Login() { return <TerminalAccess auth={auth} project={config.url} isolated={isolated} />; };
+    return function Login() { return <TerminalAccess auth={auth} config={config} isolated={isolated} />; };
   }
 
   const auth = isolated();

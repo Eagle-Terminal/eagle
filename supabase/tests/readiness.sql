@@ -1,4 +1,4 @@
--- Run as the migration owner after all three Eagle migrations, on an empty
+-- Run as the migration owner after all six Eagle migrations, on an empty
 -- or populated project. One read-only statement. No calls to Eagle routines.
 -- Only fixed check names and aggregate results leave the database.
 -- fail = investigate before proceeding. pending = first owner still needed.
@@ -44,8 +44,52 @@ triggers as (
   select tgname, tgrelid, tgfoid, tgtype, tgdeferrable, tginitdeferred, tgattr
   from pg_trigger where not tgisinternal and tgenabled in ('O','A') and tgqual is null
 ),
+-- Team and Library use public invoker entry points. Their implementations
+-- and the IAM bridge must stay outside the PostgREST exposed schemas.
+rpc_functions as (
+  select p.oid, p.pronamespace='public'::regnamespace as exposed,
+         p.proname, p.prosecdef, p.proconfig
+  from pg_proc p where p.pronamespace='eagle_rpc'::regnamespace
+    or (p.pronamespace='public'::regnamespace and p.proname ~ '^(eagle_team_|library_)')
+),
+community_tables as (
+  select c.oid, c.relname, c.relrowsecurity, c.relnamespace='public'::regnamespace as exposed
+  from pg_class c where c.relkind in ('r','p') and (
+    c.relnamespace in ('eagle_team'::regnamespace,'eagle_private'::regnamespace)
+    or (c.relnamespace='public'::regnamespace and c.relname ~ '^library_'))
+),
 checks(check_name, ok) as (
   values
+  ('community.private_schemas', not exists (select from data_roles where
+    has_schema_privilege(role_name,'eagle_team','usage,create')
+    or has_schema_privilege(role_name,'eagle_private','usage,create')
+    or has_schema_privilege(role_name,'eagle_rpc','create')
+    or has_schema_privilege(role_name,'eagle_rpc','usage') <> (role_name='authenticated'))),
+  ('community.rpc', (select count(*)=21 and count(*) filter (where exposed)=10
+    and count(*) filter (where not exposed and proname='member_id')=1
+    and bool_and(prosecdef<>exposed and coalesce(proconfig @> array['search_path=""'],false)
+      and has_function_privilege('authenticated',oid,'execute')
+      and not has_function_privilege('anon',oid,'execute')
+      and not has_function_privilege('service_role',oid,'execute')
+      and not has_function_privilege('eagle_api',oid,'execute')) from rpc_functions)),
+  ('community.private_data', (select count(*)=15 and count(*) filter (where exposed)=7
+      and bool_and(relrowsecurity) from community_tables)
+    and not exists (select from community_tables t cross join data_roles r
+      where (not t.exposed or r.role_name<>'authenticated')
+      and (has_any_column_privilege(r.role_name,t.oid,'select,insert,update,references')
+        or has_table_privilege(r.role_name,t.oid,'delete,truncate,trigger')))),
+  ('community.catalogue', (select bool_and(has_table_privilege('authenticated',t.oid,'select')
+    and not has_table_privilege('authenticated',t.oid,'truncate,trigger')
+    and has_any_column_privilege('authenticated',t.oid,'update')=(relname='library_installs')
+    and has_any_column_privilege('authenticated',t.oid,'insert')=
+      (relname in ('library_installs','library_favorites','library_comments','library_follows'))
+    and has_table_privilege('authenticated',t.oid,'delete')=
+      (relname in ('library_installs','library_favorites','library_comments','library_follows'))
+    and exists (select from pg_policy p where p.polrelid=t.oid and not p.polpermissive
+      and p.polname='require_active_member' and p.polcmd='*' and p.polroles=array['authenticated'::regrole::oid]
+      and pg_get_expr(p.polqual,p.polrelid) like '%eagle_rpc.member_id()%'
+      and pg_get_expr(p.polwithcheck,p.polrelid) like '%eagle_rpc.member_id()%'))
+    from community_tables t where t.exposed)),
   ('roles.restricted', (select count(*)=2 and bool_and(
     rolcanlogin=(rolname='eagle_api') and not (rolinherit or rolsuper or rolbypassrls
       or rolcreaterole or rolcreatedb or rolreplication)

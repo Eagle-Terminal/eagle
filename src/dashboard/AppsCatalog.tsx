@@ -20,7 +20,7 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
   preferences?: CatalogPreferences;
   layout?: typeof DEFAULT_PREFERENCES;
   onPreference?: SavePreference;
-  onAdd: (app: CatalogApp) => void;
+  onAdd: (app: CatalogApp) => Promise<boolean>;
   onDelete: (kind: string) => Promise<boolean>;
   onMove: (kind: string, from: CatalogSection, to: CatalogSection, insertion?: CatalogInsertion) => Promise<boolean>;
   onSetExpanded: (section: CatalogSection, expanded: boolean) => Promise<boolean>;
@@ -33,6 +33,7 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
   onOpenAppPage: (page: 'builder' | 'public-library') => void;
 }) {
   const [query, setQuery] = useState('');
+  const [addFailed, setAddFailed] = useState(false);
   const [searchClosed, setSearchClosed] = useState<CatalogSection[]>([]);
   const [dragSource, setDragSource] = useState<CatalogPosition | null>(null);
   const [dropTarget, setDropTarget] = useState<CatalogDropTarget | null>(null);
@@ -108,6 +109,7 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
   return <aside id="apps-catalog" className="workspace-dropdown apps-catalog" role="dialog" aria-label="Add Apps">
     <SearchField id="apps-search" inputRef={search} placeholder="Search" value={query} onChange={value => {
       setQuery(value);
+      setAddFailed(false);
       setControl(null);
       setSearchClosed([]);
     }}>
@@ -117,6 +119,7 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
         <SettingsIcon />
       </button>
     </SearchField>
+    {addFailed && <p className="apps-add-notice" role="status">No space for another panel. Resize a panel or enable page overflow.</p>}
     {settings?.mode === 'menu' && <ActionMenu anchor={settings.anchor} alignEnd label="Add Apps settings" onClose={closeSettings}>
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
         closeSettings();
@@ -199,7 +202,7 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
                     onClick={() => {
                       if (layout.joined) return;
                       if (soundsEnabled) playAppSound('click');
-                      onAdd(app);
+                      void onAdd(app).then(added => setAddFailed(!added));
                     }} onDragStart={event => {
                       setDragSource({ kind: app.kind, section });
                       setControl(null);

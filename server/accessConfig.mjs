@@ -2,11 +2,13 @@ import { accessConfig as publicConfig } from '../src/access/configuration.ts';
 
 export const ACCESS_MARKER = 'eagle-access.required';
 const PUBLIC = ['VITE_EAGLE_SUPABASE_URL', 'VITE_EAGLE_SUPABASE_PUBLISHABLE_KEY'];
-const SETTINGS = [...PUBLIC, 'EAGLE_DATABASE_URL', 'EAGLE_DATABASE_CA', 'EAGLE_STAGING_PROJECT_REF'];
+const SETTINGS = [...PUBLIC, 'EAGLE_DATABASE_URL', 'EAGLE_DATABASE_CA', 'EAGLE_STAGING_PROJECT_REF', 'EAGLE_ACCESS_PREVIEW_ONLY'];
 
 function configuration(env) {
   const { EAGLE_ACCESS_ENV: target, EAGLE_STAGING_PROJECT_REF: stagingRef } = env;
   if (target !== 'production' && target !== 'staging') return null;
+  const accessOnly = env.EAGLE_ACCESS_PREVIEW_ONLY;
+  if (accessOnly !== undefined && (accessOnly !== '1' || target !== 'staging')) return null;
   const allowedDeployments = target === 'production' ? ['production'] : ['preview', 'staging'];
   for (const deployment of [env.VERCEL_ENV, env.VERCEL_TARGET_ENV]) {
     if (deployment !== undefined && !allowedDeployments.includes(deployment)) return null;

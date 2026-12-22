@@ -1,6 +1,8 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { accountLocal, matchesStorageChange } from './accountStorage.ts';
 import type { MouseEvent } from 'react';
+import { AccessActor } from './access/actor.ts';
+import { AccountGate, type EagleAccount } from './accounts/AccountGate.tsx';
 import { defaultAppearance } from './appearance.ts';
 import { MarketTicker } from './MarketTicker.tsx';
 import { contextMenuHandlers } from './ActionMenu.tsx';
@@ -29,22 +31,36 @@ import type { Action } from './workspace.ts';
 const signedOutKey = 'eagle.signed-out';
 const AppStudio = lazy(async () => ({ default: (await import('./dashboard/AppStudio.tsx')).AppStudio }));
 
+// Only the IAM gate supplies an actor. The standalone development terminal
+// is selected by main.tsx on loopback, never by a missing Team setting.
 export function App({ onSignOut }: { onSignOut?: () => void } = {}) {
+  const actor = useContext(AccessActor);
+  if (!actor && !onSignOut) return <LocalTerminal />;
+  if (!actor || !onSignOut) return <main className="eagle-start" role="alert">Could not verify access.</main>;
+  return <AccountGate key={actor.id} id={actor.id} signOut={onSignOut}>
+    {account => <ConnectedTerminal account={account} onSignOut={onSignOut} />}
+  </AccountGate>;
+}
+
+function ConnectedTerminal({ account, onSignOut }: { account: EagleAccount; onSignOut: () => void }) {
+  const workspace = useWorkspace();
+  return <Terminal workspace={workspace} account={account} onSignOut={onSignOut} />;
+}
+
+function LocalTerminal() {
   const workspace = useWorkspace();
   const [entering, setEntering] = useState(false);
   const [signedOut, setSignedOut] = useState(() => {
-    if (onSignOut) return false;
     try { return accountLocal.getItem(signedOutKey) === '1'; }
     catch { return false; }
   });
   useEffect(() => {
-    if (onSignOut) return;
     function sync(event: StorageEvent) {
       if (matchesStorageChange(event, signedOutKey)) setSignedOut(event.newValue === '1');
     }
     window.addEventListener('storage', sync);
     return () => window.removeEventListener('storage', sync);
-  }, [onSignOut]);
+  }, []);
   useEffect(() => {
     if (signedOut) document.title = 'Eagle Terminal';
   }, [signedOut]);
@@ -71,12 +87,24 @@ export function App({ onSignOut }: { onSignOut?: () => void } = {}) {
     </div>
   </main>;
 
-  return <Terminal workspace={workspace} onSignOut={onSignOut ?? (() => changeSession(true))} />;
+  return <Terminal workspace={workspace} onSignOut={() => changeSession(true)} />;
 }
 
-function Terminal({ workspace: { state, apply: applyWorkspace, commitBuilderProject, undo, warning }, onSignOut }: {
-  workspace: ReturnType<typeof useWorkspace>; onSignOut: () => void;
+function Terminal({ workspace: { state, apply: applyWorkspace, commitBuilderProject, undo, warning }, onSignOut, account }: {
+  workspace: ReturnType<typeof useWorkspace>; onSignOut: () => void; account?: EagleAccount;
 }) {
+  // Builder and Library read the same verified handle as Team. Keep it out
+  // of local workspace writes so it cannot overwrite a later account change.
+  const username = account?.profile.username;
+  const studioState = useMemo(() => username ? { ...state, profile: { ...state.profile, username } } : state, [state, username]);
+  const profile = studioState.profile;
+  const applyProfile: typeof applyWorkspace = action => {
+    if (account && action.type === 'update-profile') {
+      const { username } = action.changes;
+      if (username !== undefined) return account.setUsername(username);
+    }
+    return applyWorkspace(action);
+  };
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => handleUndoShortcut(event, undo);
     document.addEventListener('keydown', onKeyDown);
@@ -299,15 +327,17 @@ function Terminal({ workspace: { state, apply: applyWorkspace, commitBuilderProj
         onChange={changes => void apply({ type: 'set-dashboard-ticker', id: dashboard.id, folderId: dashboard.folderId, changes })} />}
     </header>
     <main className="workspace" aria-busy={navigationLoading || undefined} aria-label={auxiliaryPage ?? (dashboard ? `Page ${dashboard.name}` : 'Eagle')}>
-      {settings && <SettingsPage section={settings} select={showSettings} apply={apply} profile={state.profile} supportHistory={state.supportHistory}
+      {settings && <SettingsPage section={settings} select={showSettings} apply={settings === 'profile' ? applyProfile : apply} profile={profile} supportHistory={state.supportHistory}
         onStartTour={() => setAccountDialog('tour')} />}
-      {appPage && <Suspense fallback={null}><AppStudio key={appPage} page={appPage} state={state} commit={commitBuilderProject}
+      {appPage && <Suspense fallback={null}><AppStudio key={appPage} page={appPage} state={studioState} commit={commitBuilderProject}
         openBuilder={() => openAppPage('builder')} /></Suspense>}
       {hasPanelGrid && <DashboardGrid key={dashboard.id} dashboard={dashboard} apply={apply} undo={undo}
         alerts={state.assetAlerts} alertHistory={state.assetAlertTriggers} openPositions={state.openPositions} journalTrades={state.journalTrades}
         journalRange={inJournal ? journalRange : undefined}
         onJournalRange={inJournal ? range => { void apply({ type: 'set-journal-date-range', range }); } : undefined}
         journalNotebook={state.journalNotebook} journalModelBooks={state.journalModelBooks}
+        journalTheses={state.journalTheses} journalAuthor={account ? '@' + account.profile.username : state.profile?.name?.trim() || 'Notebook owner'}
+        team={account ? { profile: account.profile, dashboards: allItems } : undefined}
         journalMarket={allItems.find(item => item.id === MARKETS_DASHBOARD_ID)?.marketData} aiTerminal={state.aiTerminal}
         catalogAnchor={catalogAnchor} customApps={state.catalogApps} catalogPreferences={state.catalogPreferences} chartLibrary={state.chartLibrary} drawingSources={allItems.flatMap(item =>
           (item.panels ?? []).flatMap(panel => panel.kind === 'chart' && panel.chartSettings?.drawingBook ? [{
