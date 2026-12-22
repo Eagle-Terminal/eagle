@@ -533,8 +533,9 @@ function ColumnEditor({ column, onSave, onClose }: { column: WatchColumn; onSave
     column.booleanFormula ? 'formula' : 'manual');
   const [condition, setCondition] = useState<WatchComparison['condition']>(column.booleanComparison?.condition ?? 'gt');
   const [threshold, setThreshold] = useState(String(column.booleanComparison?.threshold ?? 0));
-  const comparing = showBoolean && booleanMode === 'comparison';
-  const formulaCheck = showBoolean && booleanMode === 'formula';
+  const ruleMode = booleanMode === 'comparison' && !numeric ? 'manual' : booleanMode;
+  const comparing = showBoolean && ruleMode === 'comparison';
+  const formulaCheck = showBoolean && ruleMode === 'formula';
   const invalid = (Boolean(formula.trim()) && !compileWatchFormula(formula)) ||
     (formulaCheck && !compileWatchFormula(booleanFormula)) || (comparing && (!threshold.trim() || !Number.isFinite(Number(threshold))));
   const invalidRules = numeric && (text && !validWatchColorRules(textRules) || background && !validWatchColorRules(backgroundRules));
@@ -579,7 +580,7 @@ function ColumnEditor({ column, onSave, onClose }: { column: WatchColumn; onSave
           onChange={event => setFormula(event.target.value)} />}
     <label className="market-column-option"><input type="checkbox" checked={showBoolean} onChange={event => setShowBoolean(event.target.checked)} />Add true/false</label>
     {showBoolean && <>
-      <label>Rule<select aria-label="True/false rule" value={booleanMode} onChange={event => setBooleanMode(event.target.value)}>
+      <label>Rule<select aria-label="True/false rule" value={ruleMode} onChange={event => setBooleanMode(event.target.value)}>
         {numeric && <option value="comparison">Compare column value</option>}
         <option value="formula">Formula</option><option value="manual">Manual</option>
       </select></label>
