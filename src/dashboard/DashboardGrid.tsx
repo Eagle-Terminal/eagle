@@ -51,6 +51,7 @@ import { journalSummary } from './journalAnalytics.ts';
 import { JournalNotebookPanel } from './JournalNotebook.tsx';
 import { ModelBooksPanel } from './ModelBooks.tsx';
 import type { JournalNotebook, ModelBook } from './journalLibrary.ts';
+import type { Thesis } from './theses.ts';
 import { AddJournalTrade, JournalTrades } from './JournalTrades.tsx';
 import type { JournalTrade } from './journalTrades.ts';
 import { defaultOpenPositions } from './openPositions.ts';
@@ -193,7 +194,7 @@ const EDGE_LABELS: Record<ResizeEdge, string> = {
 };
 
 /** Grade de painéis e catálogo de Add Apps. */
-export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, openPositions, journalTrades, journalRange = allJournalDates, onJournalRange, journalNotebook, journalModelBooks, journalMarket, aiTerminal, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, chartLibrary = DEFAULT_CHART_LIBRARY, drawingSources = [], layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings, appSounds }: {
+export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, openPositions, journalTrades, journalRange = allJournalDates, onJournalRange, journalNotebook, journalModelBooks, journalTheses, journalAuthor = 'Notebook owner', journalMarket, aiTerminal, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, chartLibrary = DEFAULT_CHART_LIBRARY, drawingSources = [], layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings, appSounds }: {
   dashboard: LocatedDashboard;
   alerts?: AssetAlert[];
   alertHistory?: AssetAlertTrigger[];
@@ -202,6 +203,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   journalRange?: JournalRange;
   onJournalRange?: (range: JournalRange) => void;
   journalNotebook?: JournalNotebook;
+  journalTheses?: Thesis[];
+  journalAuthor?: string;
   journalModelBooks?: ModelBook[];
   journalMarket?: MarketData;
   aiTerminal?: AiTerminalState;
@@ -719,7 +722,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : topMovers ? <TopMovers data={moversMarket} settings={topMovers} onSettings={setTopMovers}
                   selected={symbol} selectSymbol={selectSymbol} update={updateMarket} apply={apply} />
                 : panel.kind === 'journal-trades' ? <JournalTrades trades={journalRows} apply={apply} history={journalHistory} />
-                : panel.kind === 'journal-notebook' ? <JournalNotebookPanel notebook={journalNotebook}
+                : panel.kind === 'journal-notebook' ? <JournalNotebookPanel notebook={journalNotebook} theses={journalTheses} author={journalAuthor}
                   apply={apply} history={journalHistory} symbol={journalSymbol} />
                 : panel.kind === 'journal-model-books' ? <ModelBooksPanel books={journalModelBooks}
                   apply={apply} history={journalHistory} symbol={journalSymbol} />

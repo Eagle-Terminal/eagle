@@ -305,6 +305,7 @@ function Terminal({ workspace: { state, apply: applyWorkspace, commitBuilderProj
         journalRange={inJournal ? journalRange : undefined}
         onJournalRange={inJournal ? range => { void apply({ type: 'set-journal-date-range', range }); } : undefined}
         journalNotebook={state.journalNotebook} journalModelBooks={state.journalModelBooks}
+        journalTheses={state.journalTheses} journalAuthor={state.profile?.name?.trim() || 'Notebook owner'}
         journalMarket={allItems.find(item => item.id === MARKETS_DASHBOARD_ID)?.marketData} aiTerminal={state.aiTerminal}
         catalogAnchor={catalogAnchor} customApps={state.catalogApps} catalogPreferences={state.catalogPreferences} chartLibrary={state.chartLibrary} drawingSources={allItems.flatMap(item =>
           (item.panels ?? []).flatMap(panel => panel.kind === 'chart' && panel.chartSettings?.drawingBook ? [{
