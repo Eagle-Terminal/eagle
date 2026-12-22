@@ -1,6 +1,6 @@
 import { dashboardScale } from '../appearance.ts';
 const ProgramFrame = lazy(() => import('../builder/ProgramFrame.tsx'));
-import { lazy, Suspense, useCallback, startTransition, useMemo, useOptimistic, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, startTransition, useMemo, useOptimistic, useState, type ComponentProps, type DragEvent, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { MoreActionsButton } from '../ActionMenu.tsx';
 import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, withDefaultActions } from '../chart/chartSettings.ts';
@@ -18,7 +18,7 @@ import type { ApplyAction } from '../useWorkspace.ts';
 import type { DashboardPanel, LocatedDashboard, PanelOptions, PanelSize } from '../workspace.ts';
 import { AppsCatalog } from './AppsCatalog.tsx';
 import { dailyMarketBars } from './marketHistory.ts';
-import { DEFAULT_LINK_COLOR, DEFAULT_MARKET, recordWatchlistHistory, UNIVERSE_WATCHLIST_ID, watchLocalDate, watchSourceKey } from './marketData.ts';
+import { DEFAULT_LINK_COLOR, DEFAULT_MARKET, recordWatchlistHistory, UNIVERSE_WATCHLIST_ID, watchLocalDate, watchlistState, watchSourceKey } from './marketData.ts';
 import type { MarketData, UpdateMarket, WatchFlag, WatchSource } from './marketData.ts';
 import { MetricsPanel } from './MetricsPanel.tsx';
 import { ChartComparison } from './MarketChart.tsx';
@@ -130,6 +130,16 @@ import type { CatalogApp, CatalogEntry, CatalogPreferences } from './catalog.ts'
 import { DEFAULT_GRID, GRID_PANEL_DRAG, RESIZE_EDGES, useGridGestures, type ResizeEdge } from './engine/index.ts';
 
 const ChartPanel = lazy(() => import('../chart/ChartPanel.tsx'));
+
+function IndependentWatchlist({ panel, market, today, ...props }: Omit<ComponentProps<typeof WatchlistPanel>, 'data'> & {
+  panel: DashboardPanel; market: MarketData; today: string;
+}) {
+  const saved = useMemo(() => ({ ...market, ...watchlistState(panel.watchlist!) }), [market, panel.watchlist]);
+  const panels = useMemo(() => [panel], [panel]);
+  const { watchMarket } = usePanelMarketData(saved, panels, today);
+  const data = useWatchlistMarket(watchMarket, 'dashboard');
+  return <WatchlistPanel {...props} data={data} />;
+}
 
 function PanelPriceStatus({ symbols, prices }: {
   symbols: readonly string[] | undefined;
@@ -246,6 +256,13 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
     type: 'update-market-data', folderId: dashboard.folderId, id: dashboard.id, ...options,
     update: current => recordWatchlistHistory(update(current), watchLocalDate()),
   }), [apply, dashboard.folderId, dashboard.id]);
+  const watchlistUpdates = useMemo(() => new Map(panels.filter(panel => panel.kind === 'watchlist').map(panel => {
+    const update: UpdateMarket = (change, options) => apply({
+      type: 'update-market-data', folderId: dashboard.folderId, id: dashboard.id, watchlistPanelId: panel.id, ...options,
+      update: current => recordWatchlistHistory(change(current), watchLocalDate()),
+    });
+    return [panel.id, update] as const;
+  })), [apply, dashboard.folderId, dashboard.id, panels]);
   const research = useFmpResearch({
     earnings: panels.some(panel => panel.kind === 'earnings-calendar'),
     economic: panels.some(panel => panel.kind === 'economic-calendar'),
@@ -444,6 +461,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
           const linkColor = panel.color ?? DEFAULT_LINK_COLOR;
           const panelSymbol = symbolFor(linkColor);
           const panelSelectSymbol = linkColor === DEFAULT_LINK_COLOR ? selectSymbol : selectSymbolFor(linkColor);
+          const watchPreferences = panel.watchlist ?? market;
+          const updateWatchlist = watchlistUpdates.get(panel.id) ?? updateMarket;
           const setPanelColor = (color: WatchFlag) => void apply({
             type: 'set-panel-color', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, color,
           });
@@ -519,6 +538,13 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             setReportPicker({ id: panel.id, anchor, point: rect && { x: rect.left, y: rect.bottom } });
           };
           const sidebarSize = panel.watchlistSidebarSize ?? size;
+          const watchlistProps = {
+            apply, tableSize: size, sidebarSize, assetCatalog: chartSymbols, linkColor, update: updateWatchlist,
+            symbol: panel.watchlistSelection === undefined ? panelSymbol : panel.watchlistSelection,
+            selectSymbol: (symbol: string) => void apply({
+              type: 'select-watchlist-symbol', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, symbol,
+            }),
+          };
           const setWatchlistSize = (part: 'table' | 'sidebar', size: PanelSize) => void apply({
             type: 'set-watchlist-size', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, part, size,
           });
@@ -533,7 +559,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
               dataSource={panel.kind === 'earnings-calendar' ? <FmpStatus feed={research.earnings} />
                 : economic ? <FmpStatus feed={research.economic} />
                 : analystRatings ? <FmpStatus feed={research.ratings} />
-                : <PanelPriceStatus symbols={priceScopes.get(panel.id)} prices={panelPrices} />}
+                : watchlist ? undefined : <PanelPriceStatus symbols={priceScopes.get(panel.id)} prices={panelPrices} />}
               color={linkable ? linkColor : undefined} onColor={linkable ? setPanelColor : undefined}
               onPopup={(mode, anchor) => panelPopups.open(panel.id, title, mode, anchor)}
               onDock={popup ? () => panelPopups.dock(panel.id) : undefined}
@@ -608,10 +634,10 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
                 : positionList ? <OpenPositionColumns settings={positionList} onSettings={setPositionList} />
                 : themeTracker ? <ThemeTrackerSettingsPanel data={market} update={updateMarket} />
                 : watchlist ? <><button type="button" role="menuitem" tabIndex={-1} onClick={() => {
-                void updateMarket(current => ({ ...current, treeOnRight: !current.treeOnRight }));
-              }}>Move sidebar to the {market.treeOnRight ? 'left' : 'right'}</button>
-              <button type="button" role="menuitemcheckbox" aria-checked={Boolean(market.treeResizable)} tabIndex={-1}
-                onClick={() => void updateMarket(current => ({ ...current, treeResizable: !current.treeResizable }))}>Resize sidebar by dragging</button></> : undefined}
+                void updateWatchlist(current => ({ ...current, treeOnRight: !current.treeOnRight }));
+              }}>Move sidebar to the {watchPreferences.treeOnRight ? 'left' : 'right'}</button>
+              <button type="button" role="menuitemcheckbox" aria-checked={Boolean(watchPreferences.treeResizable)} tabIndex={-1}
+                onClick={() => void updateWatchlist(current => ({ ...current, treeResizable: !current.treeResizable }))}>Resize sidebar by dragging</button></> : undefined}
               onDelete={joined ? undefined : () => { panelPopups.dock(panel.id); save(panels.filter(item => item.id !== panel.id)); }} />;
           const article = <article key={panel.id} className="grid-panel" data-kind={panel.kind} data-size={size}
             onKeyDown={popup?.mode === 'window' && undo ? event => handleUndoShortcut(event.nativeEvent, undo) : undefined}
@@ -646,7 +672,9 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             <div className="grid-panel-content">
               {panel.kind === 'fundamentals' ? <MetricsPanel symbol={panelSymbol} data={market} update={updateMarket} />
                 : panel.kind === 'notes' ? <NotesPanel symbol={panelSymbol} data={market} selectSymbol={panelSelectSymbol} update={updateMarket} />
-                : panel.kind === 'watchlist' ? <WatchlistPanel apply={apply} tableSize={size} sidebarSize={sidebarSize} floating={popup?.mode === 'floating'} data={watchlistMarket} symbol={panelSymbol} assetCatalog={chartSymbols} linkColor={linkColor} selectSymbol={panelSelectSymbol} update={updateMarket} />
+                : watchlist ? panel.watchlist
+                  ? <IndependentWatchlist {...watchlistProps} floating={popup?.mode === 'floating'} panel={panel} market={market} today={calendarToday} />
+                  : <WatchlistPanel {...watchlistProps} floating={popup?.mode === 'floating'} data={watchlistMarket} />
                 : panel.kind === 'bubble-chart' ? <BubbleChart data={priceMarket} symbol={symbol} selectSymbol={selectSymbol} settings={panel.bubbleChart}
                   onSettings={bubbleChart => updateOptions(panel.id, { bubbleChart })} />
                 : panel.kind === 'ai-terminal' ? <AiTerminal data={market} state={aiTerminal} selected={symbol}

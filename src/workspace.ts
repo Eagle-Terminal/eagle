@@ -21,10 +21,10 @@ import type { ChartLibrary, ChartSettings } from './chart/chartSettings.ts';
 import { SYNC_FIELDS, validChartSync } from './chart/chartSync.ts';
 import type { ChartSyncKey, ChartSyncSettings } from './chart/chartSync.ts';
 import { mergeDrawingBooks } from './chart/drawingStorage.ts';
-import { DEFAULT_FLAG_FAVORITES, DEFAULT_LINK_COLOR, DEFAULT_MARKET, restoreWatchColumns, updateLegacyMarket, validMarketData, validTicker, WATCH_FLAG_IDS } from './dashboard/marketData.ts';
+import { DEFAULT_FLAG_FAVORITES, DEFAULT_LINK_COLOR, DEFAULT_MARKET, restoreWatchColumns, updateLegacyMarket, validMarketData, validTicker, WATCH_FLAG_IDS, watchlistState } from './dashboard/marketData.ts';
 import { DEFAULT_WIDGETS, validWidgetPreferences } from './dashboard/widgetPreferences.ts';
 import type { WidgetPreferences } from './dashboard/widgetPreferences.ts';
-import type { MarketData, WatchFlag, WatchSource } from './dashboard/marketData.ts';
+import type { MarketData, WatchFlag, WatchSource, WatchlistState } from './dashboard/marketData.ts';
 import { addPanel, DEFAULT_GRID, newPanelPlacement } from './dashboard/engine/core.ts';
 import { joinedDividers, resizeJoinedDivider } from './dashboard/engine/joinedDividers.ts';
 import { validCotMarketId } from './dashboard/cotPositioning.ts';
@@ -123,9 +123,9 @@ export type TopbarDivider = DashboardDivider | (typeof BRAND_DIVIDER & { shape?:
 /** Painel da grade de um dashboard, em células. `kind` aponta para um app do catálogo de Add Apps. */
 export const PANEL_SIZES = ['small', 'normal', 'large'] as const;
 export type PanelSize = typeof PANEL_SIZES[number];
-export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; overlay?: true; separatorOrientation?: SeparatorOrientation; separatorBetween?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; large?: true; bubbleChart?: BubbleChartSettings; heatMap?: HeatMapSettings; performanceChart?: PerformanceSettings; seasonality?: SeasonalitySettings; grotection?: GrotectionSettings; news?: NewsSettings; dexFlow?: DexFlowSettings; cvd?: DexFlowSettings; rvol?: DexFlowSettings; whale?: WhaleSettings; depth?: DepthSettings; transfers?: TransferSettings; marketStatus?: MarketStatusSettings; worldMap?: WorldMapSettings; industryRanks?: IndustryRanksSettings; topMovers?: TopMoversSettings; analystRatings?: AnalystRatingsSettings; cotMarketId?: string; customIndexId?: string; openPositions?: OpenPositionsSettings; newHighsLows?: NewHighsLowsSettings; stageAnalysis?: StageAnalysisSettings; themeTracker?: ThemeTrackerSettings; earningsCalendar?: EarningsSettings; economicCalendar?: EconomicSettings; positionSize?: PositionSizeSettings; reportSources?: WatchSource[]; chartSettings?: ChartSettings; color?: WatchFlag; chartView?: ChartViews; };
+export type DashboardPanel = { id: string; kind: string; x: number; y: number; w: number; h: number; overlay?: true; separatorOrientation?: SeparatorOrientation; separatorBetween?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; watchlist?: WatchlistState; watchlistSelection?: string | null; large?: true; bubbleChart?: BubbleChartSettings; heatMap?: HeatMapSettings; performanceChart?: PerformanceSettings; seasonality?: SeasonalitySettings; grotection?: GrotectionSettings; news?: NewsSettings; dexFlow?: DexFlowSettings; cvd?: DexFlowSettings; rvol?: DexFlowSettings; whale?: WhaleSettings; depth?: DepthSettings; transfers?: TransferSettings; marketStatus?: MarketStatusSettings; worldMap?: WorldMapSettings; industryRanks?: IndustryRanksSettings; topMovers?: TopMoversSettings; analystRatings?: AnalystRatingsSettings; cotMarketId?: string; customIndexId?: string; openPositions?: OpenPositionsSettings; newHighsLows?: NewHighsLowsSettings; stageAnalysis?: StageAnalysisSettings; themeTracker?: ThemeTrackerSettings; earningsCalendar?: EarningsSettings; economicCalendar?: EconomicSettings; positionSize?: PositionSizeSettings; reportSources?: WatchSource[]; chartSettings?: ChartSettings; color?: WatchFlag; chartView?: ChartViews; };
 export type PanelOptions = Partial<Omit<DashboardPanel, 'id' | 'kind' | 'x' | 'y' | 'w' | 'h' |
-  'overlay' | 'separatorOrientation' | 'separatorBetween' | 'chartSettings' | 'chartView' | 'color' | 'watchlistSidebarSize'>>;
+  'overlay' | 'separatorOrientation' | 'separatorBetween' | 'chartSettings' | 'chartView' | 'color' | 'watchlistSidebarSize' | 'watchlist' | 'watchlistSelection'>>;
 export type Dashboard = {
   id: string;
   name: string;
@@ -231,7 +231,8 @@ export type Action =
   | { type: 'rename-dashboard'; folderId: string | null; id: string; name: string }
   | { type: 'move-dashboard'; folderId: string | null; id: string; destinationId: string | null }
   | { type: 'delete-dashboard'; folderId: string | null; id: string }
-  | { type: 'update-market-data'; folderId: string | null; id: string; undoable?: boolean; update: (current: MarketData) => MarketData }
+  | { type: 'update-market-data'; folderId: string | null; id: string; watchlistPanelId?: string; undoable?: boolean; update: (current: MarketData) => MarketData }
+  | { type: 'select-watchlist-symbol'; folderId: string | null; id: string; panelId: string; symbol: string }
   | { type: 'set-watchlist-size'; folderId: string | null; id: string; panelId: string; part: 'table' | 'sidebar'; size: PanelSize }
   | { type: 'set-panel-color'; folderId: string | null; id: string; panelId: string; color: WatchFlag }
   | { type: 'resize-joined-divider'; folderId: string | null; id: string; dividerId: string; position: number; delta: number }
@@ -490,6 +491,10 @@ function validPanels(panels: DashboardPanel[]) {
       : panel.overlay === undefined && panel.separatorOrientation === undefined && panel.separatorBetween === undefined) &&
       (panel.size === undefined || PANEL_SIZES.includes(panel.size)) &&
       (panel.watchlistSidebarSize === undefined || panel.kind === 'watchlist' && PANEL_SIZES.includes(panel.watchlistSidebarSize)) &&
+      (panel.watchlist === undefined || panel.kind === 'watchlist' && !!panel.watchlist &&
+        validMarketData({ ...DEFAULT_MARKET, ...watchlistState(panel.watchlist) })) &&
+      (panel.watchlistSelection === undefined || panel.kind === 'watchlist' &&
+        (panel.watchlistSelection === null || typeof panel.watchlistSelection === 'string' && validTicker(panel.watchlistSelection))) &&
       (panel.openPositions === undefined || panel.kind === 'open-positions' && validOpenPositionsSettings(panel.openPositions)) &&
       (panel.cotMarketId === undefined || panel.kind === 'cot-positioning' && validCotMarketId(panel.cotMarketId)) &&
       (panel.analystRatings === undefined || panel.kind === 'upgrades-downgrades' && validAnalystRatingsSettings(panel.analystRatings)) &&
@@ -523,6 +528,20 @@ function validPanels(panels: DashboardPanel[]) {
       (panel.large === undefined || panel.large === true) &&
       cell(panel.x, 0) && cell(panel.y, 0) && cell(panel.w, 1) && cell(panel.h, 1) && panel.x + panel.w <= DEFAULT_GRID.columns;
   });
+}
+
+function initializeWatchlists(panels: DashboardPanel[], source: MarketData) {
+  let first = true;
+  let changed = false;
+  const next = panels.map(panel => {
+    if (panel.kind !== 'watchlist') return panel;
+    const primary = first;
+    first = false;
+    if (primary || panel.watchlist) return panel;
+    changed = true;
+    return { ...panel, watchlist: watchlistState(source) };
+  });
+  return changed ? next : panels;
 }
 
 function validCatalogEntry(app: CatalogEntry) {
@@ -903,6 +922,7 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
     case 'move-dashboard':
     case 'delete-dashboard':
     case 'update-market-data':
+    case 'select-watchlist-symbol':
     case 'update-chart-settings':
     case 'set-chart-view':
     case 'update-panel-options':
@@ -950,12 +970,42 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
         return replace({ ...dashboard, [flag]: true, [order]: nextPinOrder(state) });
       }
       if (action.type === 'update-market-data') {
-        const current = dashboard.marketData ?? DEFAULT_MARKET;
+        const shared = dashboard.marketData ?? DEFAULT_MARKET;
+        const panel = dashboard.panels?.find(item => item.kind === 'watchlist' && item.id === action.watchlistPanelId);
+        if (action.watchlistPanelId !== undefined && !panel) return state;
+        const current = panel?.watchlist ? { ...shared, ...watchlistState(panel.watchlist), symbol: panel.watchlistSelection ?? undefined } : shared;
         const marketData = action.update(current);
         if (marketData === current || !validMarketData(marketData)) return state;
+        if (panel?.watchlist) {
+          return replace({ ...dashboard, panels: dashboard.panels!.map(item => item === panel
+            ? { ...panel, watchlist: watchlistState(marketData) } : item) });
+        }
         const updated = replace({ ...dashboard, marketData });
         const captured = checkAssetAlerts(state.assetAlerts ?? [], state.assetAlertTriggers ?? [], current.watchMetrics, marketData.watchMetrics, Date.now());
         return captured ? { ...updated, assetAlerts: captured.alerts, assetAlertTriggers: captured.history } : updated;
+      }
+      if (action.type === 'select-watchlist-symbol') {
+        const { symbol } = action;
+        const panels = dashboard.panels;
+        const panel = panels?.find(item => item.id === action.panelId && item.kind === 'watchlist');
+        if (!panels || !panel || !validTicker(symbol)) return state;
+        const market = dashboard.marketData ?? DEFAULT_MARKET;
+        const color = panel.color ?? DEFAULT_LINK_COLOR;
+        const linked = color === DEFAULT_LINK_COLOR ? market.symbol : market.linkSymbols?.[color];
+        if (linked === symbol && (panel.watchlistSelection === undefined || panel.watchlistSelection === symbol)) return state;
+        const marketData = color === DEFAULT_LINK_COLOR ? { ...market, symbol }
+          : { ...market, linkSymbols: { ...market.linkSymbols, [color]: symbol } };
+        if (panels.filter(item => item.kind === 'watchlist').length === 1 && panel.watchlistSelection === undefined) {
+          return replace({ ...dashboard, marketData });
+        }
+        const next = panels.map(item => {
+          if (item.kind !== 'watchlist') return item;
+          if (item === panel) return { ...item, watchlistSelection: symbol };
+          if (item.watchlistSelection !== undefined) return item;
+          const ownColor = item.color ?? DEFAULT_LINK_COLOR;
+          return { ...item, watchlistSelection: (ownColor === DEFAULT_LINK_COLOR ? market.symbol : market.linkSymbols?.[ownColor]) ?? null };
+        });
+        return replace({ ...dashboard, marketData, panels: next });
       }
       if (action.type === 'set-chart-view') {
         const panel = dashboard.panels?.find(item => item.id === action.panelId && item.kind === 'chart');
@@ -1106,7 +1156,7 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
           if (panel.kind === 'separator') return { ...layout, separatorOrientation: panel.separatorOrientation, separatorBetween: panel.separatorBetween };
           return layout;
         });
-        return validPanels(panels) ? replace({ ...dashboard, panels }) : state;
+        return validPanels(panels) ? replace({ ...dashboard, panels: initializeWatchlists(panels, DEFAULT_MARKET) }) : state;
       }
       if (isFixedDashboard(dashboard.id)) return state;
       if (action.type === 'toggle-dashboard-separator') {
@@ -1336,6 +1386,7 @@ export function parseWorkspace(value: string): Workspace | null {
           if (restoredBook !== book) marketData = { ...marketData, noteBook: restoredBook };
         }
       }
+      if (panels) panels = initializeWatchlists(panels, marketData ?? DEFAULT_MARKET);
       return panels === item.panels && marketData === item.marketData ? item : { ...item, panels, marketData };
     };
     const calendars = restored.folders.find(folder => folder.name === 'Calendars');

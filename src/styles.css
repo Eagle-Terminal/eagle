@@ -965,12 +965,12 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-boolean-mark[data-pass='true'] { color: var(--market-positive); }
 .market-boolean-mark[data-pass='false'] { color: var(--market-negative); }
 .market-column-boolean { display: block; max-width: 100%; margin: 2px auto 0; padding: 0 2px; border: 1px solid var(--control-line, #373737); border-radius: 2px; background: var(--surface-raised, #111); color: inherit; font: inherit; }
-.market-watch-row-actions { display: flex; align-items: center; justify-content: center; }
-.market-watch-row-actions .pin-button { display: grid; place-items: center; width: 19px; height: 21px; }
+.market-watch-row-actions { display: flex; align-items: center; padding-inline: 1px; }
+.market-watch-row-actions .pin-button { display: grid; place-items: center; width: 16px; height: 21px; }
 .market-list-row > .pin-button { align-self: center; width: 16px; }
 .market-list-row > .pin-button + .dashboard-more { width: 16px; }
 .market-watch-table .market-flag-cell { padding: 0; text-align: center; vertical-align: middle; }
-.market-watch-table .market-flag-button { display: inline-grid; width: 22px; height: 21px; place-items: center; color: #7e7e7e; }
+.market-watch-table .market-flag-button { display: inline-grid; width: 18px; height: 21px; place-items: center; color: #7e7e7e; }
 .market-watch-table .market-stock-actions {
   position: sticky;
   inset-inline-end: 0;
@@ -981,7 +981,6 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-stock-actions > .dashboard-more { display: grid; margin-inline: auto; }
 .market-stock-row:is(:hover, [data-selected]) .market-stock-actions { background: var(--stock-hover, #1b1b1b); }
 @media (hover: hover) and (pointer: fine) {
-  .market-stock-row:not(:hover):not(:has(:focus-visible)) .pin-button:not([aria-pressed='true']) { position: static; }
   .market-stock-row:not(:hover):not(:has(:focus-visible)) .market-stock-actions .dashboard-more:not([aria-expanded='true']) { opacity: 0; pointer-events: none; }
 }
 .market-flag-button { display: inline-flex; flex: none; align-items: center; justify-content: center; align-self: center; line-height: 1; }

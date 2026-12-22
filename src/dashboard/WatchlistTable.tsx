@@ -140,7 +140,10 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   }
   const flagIndex = Math.max(0, columns.findIndex(column => column.id === 'Ticker'));
   const slots = [...columns.slice(0, flagIndex), { id: 'Flag' } as const, ...columns.slice(flagIndex)];
-  const width = columns.reduce((sum, column) => sum + widthOf(column.id, column.width), showCompare ? 96 : 72);
+  const flagWidth = 36;
+  const actionsWidth = 28;
+  const compareWidth = 24;
+  const width = columns.reduce((sum, column) => sum + widthOf(column.id, column.width), flagWidth + actionsWidth + (showCompare ? compareWidth : 0));
   const sort = list?.sort;
   const activeSort = readOnly || historical && sort && isNumericWatchColumn(sort.id) ? undefined : sort;
   const menuColumn = columns.find(column => column.id === columnMenu?.id);
@@ -269,8 +272,8 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
         if (end < resizeViewportEnd) setResizeViewportEnd(end);
       }}>
     <table aria-label="Watchlist assets" style={{ width, minWidth: width }}>
-      <colgroup>{showCompare && <col style={{ width: 24 }} />}{slots.map(column => <col key={column.id} style={{ width: column.id === 'Flag' ? 44 : widthOf(column.id, column.width) }} />)}
-        <col style={{ width: 28 }} />
+      <colgroup>{showCompare && <col style={{ width: compareWidth }} />}{slots.map(column => <col key={column.id} style={{ width: column.id === 'Flag' ? flagWidth : widthOf(column.id, column.width) }} />)}
+        <col style={{ width: actionsWidth }} />
       </colgroup>
       <thead><tr>{showCompare && <th className="market-compare-cell" scope="col" aria-label="Compare assets" />}{slots.map(column => {
         if (column.id === 'Flag') return <th key="flag" scope="col" aria-label="Pin and flag" />;

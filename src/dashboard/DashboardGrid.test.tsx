@@ -876,6 +876,37 @@ describe('grade do dashboard no Eagle', () => {
     assert.match(grid.textContent!, /No NAAIM exposure reports available/);
   });
 
+  it('mantém a lateral, a lista e o ativo selecionado independentes em duas caixas de Watchlist', async () => {
+    seed([
+      { id: 'first', kind: 'watchlist', x: 0, y: 0, w: 18, h: 18 },
+      { id: 'second', kind: 'watchlist', x: 18, y: 0, w: 18, h: 18 },
+    ]);
+    const stored = JSON.parse(localStorage.getItem(storageKey)!) as Workspace;
+    stored.looseDashboards.find(dashboard => dashboard.id === dashboardId)!.marketData = { ...marketFixture(), symbol: 'ORBX' };
+    localStorage.setItem(storageKey, JSON.stringify(stored));
+
+    const grid = await open();
+    const [first, second] = [...panelsIn(grid)];
+    await click(byLabel('Folders and Watchlist divider', first));
+    assert.equal(byLabel('Folders and watchlists', first).hasAttribute('hidden'), true);
+    assert.equal(byLabel('Folders and watchlists', second).hasAttribute('hidden'), false);
+
+    await click(keylessButton('NRTX', byLabel('Watchlist assets', second)));
+    assert.equal(keylessButton('ORBX', byLabel('Watchlist assets', first)).getAttribute('aria-pressed'), 'true');
+    assert.equal(keylessButton('NRTX', byLabel('Watchlist assets', second)).getAttribute('aria-pressed'), 'true');
+    assert.doesNotMatch(first.textContent!, /Daily close/);
+    assert.doesNotMatch(second.textContent!, /Daily close/);
+
+    await click(keylessButton('Sectors', byLabel('Folders and watchlists', second)));
+    assert.ok(keylessButton('ORBX', byLabel('Watchlist assets', first)));
+    assert.equal(savedPanels()?.[1].watchlist?.listId, 'universe-sectors');
+    await cleanup();
+    const [restoredFirst, restoredSecond] = [...panelsIn(await open())];
+    assert.equal(byLabel('Folders and watchlists', restoredFirst).hasAttribute('hidden'), true);
+    assert.equal(byLabel('Folders and watchlists', restoredSecond).hasAttribute('hidden'), false);
+    assert.ok(keylessButton('ORBX', byLabel('Watchlist assets', restoredFirst)));
+  });
+
   it('começa vazia e cada clique no catálogo cria exatamente um painel, gravado na hora', async () => {
     seed();
     const grid = await open();

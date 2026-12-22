@@ -194,6 +194,19 @@ export type MarketData = MarketHistory & MetricsPreferences & {
 
 export type UpdateMarket = (update: (current: MarketData) => MarketData, options?: { undoable: false }) => Promise<boolean>;
 
+const watchlistStateKeys = [
+  'folders', 'lists', 'columnTemplates', 'themeWatchlists', 'listId', 'screener', 'flags', 'pinnedWatchSymbols',
+  'customWatchMetrics', 'customWatchMetricOwners', 'comparisonSymbols', 'hasWatchlistPages', 'hasUniverseDefaults',
+  'hasEmptyMarketDefaults', 'treeCollapsed', 'treeOnRight', 'treeResizable', 'treeWidth', 'searchAllAssets', 'watchDate',
+] as const satisfies readonly (keyof MarketData)[];
+
+export type WatchlistState = Pick<MarketData, typeof watchlistStateKeys[number]>;
+
+export function watchlistState(data: WatchlistState): WatchlistState {
+  // Keep optional keys explicit so clearing a panel setting cannot inherit another panel's saved value.
+  return Object.fromEntries(watchlistStateKeys.map(key => [key, data[key]])) as WatchlistState;
+}
+
 export const DEFAULT_MARKET: MarketData = {
   folders: [FAVORITES_FOLDER, { id: UNIVERSE_ID, name: 'Universe' }, MY_WATCHLISTS],
   hasWatchlistPages: true,
