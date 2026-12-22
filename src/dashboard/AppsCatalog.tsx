@@ -15,7 +15,7 @@ type CatalogPosition = { kind: string; section: CatalogSection };
 type CatalogDropTarget = { section: CatalogSection; insertion?: CatalogInsertion };
 type CatalogControl = CatalogPosition & { action: 'menu' | 'delete'; anchor: HTMLButtonElement };
 
-export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, onPreference, onAdd, onDelete, onMove, onSetExpanded, onDragStart, onDragEnd, onClose, onOpenAppPage, themeSettings, onAddSeparator, soundsEnabled = true }: {
+export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, onPreference, onAdd, onDelete, onMove, onSetExpanded, onDragStart, onDragEnd, onClose, onOpenAppPage, themeSettings, wingSettings, onAddSeparator, soundsEnabled = true }: {
   apps: CatalogApp[];
   preferences?: CatalogPreferences;
   layout?: typeof DEFAULT_PREFERENCES;
@@ -28,6 +28,7 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
   onDragEnd: () => void;
   onClose: () => void;
   themeSettings: ReactNode;
+  wingSettings: ReactNode;
   soundsEnabled?: boolean;
   onAddSeparator?: () => void;
   onOpenAppPage: (page: 'builder' | 'public-library') => void;
@@ -37,7 +38,7 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
   const [searchClosed, setSearchClosed] = useState<CatalogSection[]>([]);
   const [dragSource, setDragSource] = useState<CatalogPosition | null>(null);
   const [dropTarget, setDropTarget] = useState<CatalogDropTarget | null>(null);
-  const [settings, setSettings] = useState<{ anchor: HTMLButtonElement; mode: 'menu' | 'themes' | 'shortcuts' | PreferenceMenu } | null>(null);
+  const [settings, setSettings] = useState<{ anchor: HTMLButtonElement; mode: 'menu' | 'themes' | 'wings' | 'shortcuts' | PreferenceMenu } | null>(null);
   const [control, setControl] = useState<CatalogControl | null>(null);
   const closeMenu = useCallback(() => setControl(current => current?.action === 'menu' ? null : current), []);
   const search = useRef<HTMLInputElement>(null);
@@ -133,6 +134,9 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
         closeSettings();
         onAddSeparator?.();
       }}><AppsPreferenceIcon kind="separator" />Separator</button>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'wings' })}>
+        <AppsPreferenceIcon kind="wings" />Wings
+      </button>
       <hr className="action-menu-divider" />
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'themes' })}><AppsPreferenceIcon kind="themes" />Themes</button>
       {onPreference && <>
@@ -149,13 +153,16 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
     {settings?.mode === 'themes' && <ActionMenu anchor={settings.anchor} alignEnd dialog label="Themes" onClose={closeSettings}>
       {themeSettings}
     </ActionMenu>}
+    {settings?.mode === 'wings' && <ActionMenu anchor={settings.anchor} alignEnd dialog label="Wings" onClose={closeSettings}>
+      {wingSettings}
+    </ActionMenu>}
     {settings?.mode === 'shortcuts' && <ActionMenu anchor={settings.anchor} alignEnd dialog label="Shortcuts" onClose={closeSettings}>
       <table className="apps-shortcuts">
         <thead><tr><th scope="col">Action</th><th scope="col">Keyboard</th><th scope="col">Mouse</th></tr></thead>
         <tbody />
       </table>
     </ActionMenu>}
-    {settings && settings.mode !== 'menu' && settings.mode !== 'themes' && settings.mode !== 'shortcuts' && onPreference &&
+    {settings && settings.mode !== 'menu' && settings.mode !== 'themes' && settings.mode !== 'wings' && settings.mode !== 'shortcuts' && onPreference &&
       <DashboardPreferenceMenu anchor={settings.anchor} mode={settings.mode} settings={layout} save={onPreference} onClose={closeSettings} />}
     <div className="dropdown-content apps-catalog-sections">
       {groups.map(({ section, categoryMatches, matches }, index) => {
@@ -255,6 +262,7 @@ const preferenceGlyphs = {
   verticalScroll: 'm5 5 3-3 3 3m-3-3v12m-3-3 3 3 3-3',
   widgets: 'M3 3h4v4H3zM9 3h4v4H9zM3 9h4v4H3zM9 9h4v4H9z',
   shortcuts: 'M1.5 4h13v8h-13zM4 6.5h.2m2.5 0h.2m2.5 0h.2m2.4 0h.2M5 9.5h6',
+  wings: 'M2 2h2v12H2zm3 1c4 1 7 3 8.5 6H10c1 2 .8 3.5 0 4.5L8 12.5c0 1.5-1 2.5-3 3.5z',
 };
 
 function AppsPreferenceIcon({ kind }: { kind: keyof typeof preferenceGlyphs }) {

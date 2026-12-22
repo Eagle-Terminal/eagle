@@ -625,3 +625,38 @@ test('fits default Journal grids to one screen and keeps custom layouts', () => 
   assert.deepEqual(parseWorkspace(JSON.stringify(ranged))?.journalDateRange, range);
   assert.equal(reduce(ranged, { type: 'set-journal-date-range', range: { from: range.to, to: range.from } }), ranged);
 });
+
+test('wings live beside the grid: two to a side, each watchlist its own', () => {
+  let state = initialWorkspace();
+  const id = HOME_DASHBOARD_ID;
+  const dashboard = () => allDashboards(state).find(item => item.id === id)!;
+  const folderId = dashboard().folderId;
+  const wings = () => (dashboard().panels ?? []).filter(panel => panel.wing !== undefined);
+  const add = (panelId: string, side: 'left' | 'right', kind: string) =>
+    reduce(state, { type: 'add-wing', folderId, id, panelId, side, kind });
+
+  state = add('w1', 'left', 'notes');
+  state = add('w2', 'left', 'fundamentals');
+  assert.deepEqual(wings().map(panel => [panel.id, panel.kind, panel.wing]),
+    [['w1', 'notes', 'left'], ['w2', 'fundamentals', 'left']]);
+  // A terceira do mesmo lado não entra, e um lado cheio não impede o outro.
+  assert.equal(add('w3', 'left', 'notes'), state);
+  // Id repetido, lado inventado e separador não viram asa.
+  assert.equal(add('w1', 'right', 'notes'), state);
+  assert.equal(reduce(state, { type: 'add-wing', folderId, id, panelId: 'w5', side: 'middle' as 'left', kind: 'notes' }), state);
+  assert.equal(add('w6', 'right', 'separator'), state);
+
+  state = add('w4', 'right', 'watchlist');
+  // A watchlist de uma asa nasce própria: é ali que a pessoa escolhe a lista que quer ver.
+  assert.ok(wings().find(panel => panel.id === 'w4')!.watchlist);
+  // A asa não ocupa célula da página, mas guarda uma célula válida porque é o mesmo formato gravado.
+  assert.deepEqual(wings().map(panel => [panel.x, panel.y, panel.w, panel.h]), [[0, 0, 1, 1], [0, 0, 1, 1], [0, 0, 1, 1]]);
+
+  state = reduce(state, { type: 'remove-wing', folderId, id, panelId: 'w2' });
+  assert.deepEqual(wings().map(panel => panel.id), ['w1', 'w4']);
+  // remove-wing só apaga asa: um painel da página fica onde está.
+  const grid = { id: 'p1', kind: 'chart', x: 0, y: 0, w: 8, h: 8 };
+  state = reduce(state, { type: 'add-dashboard-panel', folderId, id, panel: grid });
+  assert.equal(reduce(state, { type: 'remove-wing', folderId, id, panelId: 'p1' }), state);
+  assert.ok((dashboard().panels ?? []).some(panel => panel.id === 'p1' && panel.wing === undefined));
+});
