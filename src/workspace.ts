@@ -125,14 +125,14 @@ export type TopbarDivider = DashboardDivider | (typeof BRAND_DIVIDER & { shape?:
 /** Painel da grade de um dashboard, em células. `kind` aponta para um app do catálogo de Add Apps. */
 export const PANEL_SIZES = ['small', 'normal', 'large'] as const;
 export type PanelSize = typeof PANEL_SIZES[number];
-/* Uma asa pertence a um gráfico: fica presa à borda daquele painel, fora da grade,
-   no máximo duas de cada lado. A asa é um painel comum, por isso guarda os mesmos
-   ajustes (watchlist própria, cor de link, tamanho) e passa pelas mesmas ações.
-   Em PanelWing, "of" é o id do gráfico dono. */
-export const WING_SIDES = ['left', 'right'] as const;
+/* Uma asa pertence a um gráfico: fica presa a uma das quatro bordas daquele painel,
+   fora da grade, e a pessoa arrasta de borda em borda. A asa é um painel comum, por
+   isso guarda os mesmos ajustes (watchlist própria, cor de link, tamanho) e passa
+   pelas mesmas ações. Em PanelWing, "of" é o id do gráfico dono e "at" é onde ela
+   fica ao longo da borda, de 0 (começo) a 1 (fim) — nunca no meio do gráfico. */
+export const WING_SIDES = ['left', 'right', 'top', 'bottom'] as const;
 export type WingSide = typeof WING_SIDES[number];
-export const MAX_WINGS_PER_SIDE = 2;
-export type PanelWing = { side: WingSide; of: string };
+export type PanelWing = { side: WingSide; of: string; at: number };
 export type DashboardPanel = { id: string; kind: string; wing?: PanelWing; x: number; y: number; w: number; h: number; overlay?: true; separatorOrientation?: SeparatorOrientation; separatorBetween?: string; size?: PanelSize; watchlistSidebarSize?: PanelSize; watchlist?: WatchlistState; watchlistSelection?: string | null; large?: true; bubbleChart?: BubbleChartSettings; heatMap?: HeatMapSettings; performanceChart?: PerformanceSettings; seasonality?: SeasonalitySettings; grotection?: GrotectionSettings; news?: NewsSettings; dexFlow?: DexFlowSettings; cvd?: DexFlowSettings; rvol?: DexFlowSettings; whale?: WhaleSettings; depth?: DepthSettings; transfers?: TransferSettings; marketStatus?: MarketStatusSettings; worldMap?: WorldMapSettings; industryRanks?: IndustryRanksSettings; topMovers?: TopMoversSettings; analystRatings?: AnalystRatingsSettings; cotMarketId?: string; customIndexId?: string; openPositions?: OpenPositionsSettings; newHighsLows?: NewHighsLowsSettings; stageAnalysis?: StageAnalysisSettings; themeTracker?: ThemeTrackerSettings; earningsCalendar?: EarningsSettings; economicCalendar?: EconomicSettings; positionSize?: PositionSizeSettings; reportSources?: WatchSource[]; chartSettings?: ChartSettings; color?: WatchFlag; chartView?: ChartViews; };
 export type PanelOptions = Partial<Omit<DashboardPanel, 'id' | 'kind' | 'x' | 'y' | 'w' | 'h' |
   'overlay' | 'separatorOrientation' | 'separatorBetween' | 'chartSettings' | 'chartView' | 'color' | 'watchlistSidebarSize' | 'watchlist' | 'watchlistSelection'>>;
@@ -249,7 +249,8 @@ export type Action =
   | { type: 'set-panel-color'; folderId: string | null; id: string; panelId: string; color: WatchFlag }
   | { type: 'resize-joined-divider'; folderId: string | null; id: string; dividerId: string; position: number; delta: number }
   | { type: 'set-dashboard-panels'; folderId: string | null; id: string; panels: DashboardPanel[] }
-  | { type: 'add-wing'; folderId: string | null; id: string; panelId: string; chartId: string; side: WingSide; kind: string }
+  | { type: 'add-wing'; folderId: string | null; id: string; panelId: string; chartId: string; kind: string }
+  | { type: 'move-wing'; folderId: string | null; id: string; panelId: string; side: WingSide; at: number }
   | { type: 'remove-wing'; folderId: string | null; id: string; panelId: string }
   | { type: 'add-dashboard-panel'; folderId: string | null; id: string; panel: DashboardPanel };
 
@@ -497,15 +498,6 @@ function validPanels(panels: DashboardPanel[]) {
   const ids = new Set<string>();
   const cell = (value: number, min: number) => Number.isSafeInteger(value) && value >= min;
   if (!Array.isArray(panels)) return false;
-  // Duas asas por lado, contadas por gráfico: outro gráfico tem as suas.
-  const perHost = new Map<string, number>();
-  for (const panel of panels) {
-    if (!panel?.wing?.of) continue;
-    const key = panel.wing.of + '|' + panel.wing.side;
-    const count = (perHost.get(key) ?? 0) + 1;
-    if (count > MAX_WINGS_PER_SIDE) return false;
-    perHost.set(key, count);
-  }
   return panels.every(panel => {
     if (!panel || typeof panel.id !== 'string' || !panel.id || ids.has(panel.id) || typeof panel.kind !== 'string' || !panel.kind) return false;
     ids.add(panel.id);
@@ -551,7 +543,8 @@ function validPanels(panels: DashboardPanel[]) {
       (panel.positionSize === undefined || panel.kind === 'position-size-calculator' && validPositionSize(panel.positionSize)) &&
       (panel.large === undefined || panel.large === true) &&
       (panel.wing === undefined || panel.kind !== 'separator' && !!panel.wing &&
-        WING_SIDES.includes(panel.wing.side) && typeof panel.wing.of === 'string' && panel.wing.of !== panel.id) &&
+        WING_SIDES.includes(panel.wing.side) && typeof panel.wing.of === 'string' && panel.wing.of !== panel.id &&
+        typeof panel.wing.at === 'number' && panel.wing.at >= 0 && panel.wing.at <= 1) &&
       cell(panel.x, 0) && cell(panel.y, 0) && cell(panel.w, 1) && cell(panel.h, 1) && panel.x + panel.w <= DEFAULT_GRID.columns;
   });
 }
@@ -966,6 +959,7 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
     case 'set-watchlist-size':
     case 'resize-joined-divider':
     case 'add-wing':
+    case 'move-wing':
     case 'remove-wing':
     case 'add-dashboard-panel':
     case 'set-dashboard-panels': {
@@ -1149,21 +1143,33 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       }
       if (action.type === 'add-wing') {
         const panels = dashboard.panels ?? [];
-        if (!WING_SIDES.includes(action.side) || !action.panelId || panels.some(panel => panel.id === action.panelId)) return state;
+        if (!action.panelId || panels.some(panel => panel.id === action.panelId)) return state;
         // A asa só existe junto de um gráfico da página: é a borda dele que ela ocupa.
         if (!panels.some(panel => panel.id === action.chartId && panel.kind === 'chart')) return state;
         if (!action.kind || action.kind === 'separator') return state;
         if (action.kind.startsWith('custom:') && !state.catalogApps?.some(app => app.kind === action.kind)) return state;
-        if (panels.filter(panel => panel.wing?.of === action.chartId && panel.wing.side === action.side).length >= MAX_WINGS_PER_SIDE) return state;
+        /* Nasce encostada na borda esquerda, descendo a partir do topo, porque é de lá
+           que a pessoa arrasta para a borda que quiser. */
+        const onLeft = panels.filter(panel => panel.wing?.of === action.chartId && panel.wing.side === 'left').length;
+        const wing: PanelWing = { side: 'left', of: action.chartId, at: Math.min(0.94, 0.08 + onLeft * 0.1) };
         /* A asa mora fora da grade, mas o painel guarda uma célula válida porque é o
            mesmo formato gravado: quem desenha a grade filtra as asas antes. */
-        const wing: DashboardPanel = { id: action.panelId, kind: action.kind,
-          wing: { side: action.side, of: action.chartId }, x: 0, y: 0, w: 1, h: 1 };
+        const made: DashboardPanel = { id: action.panelId, kind: action.kind, wing, x: 0, y: 0, w: 1, h: 1 };
         // A watchlist de uma asa é sempre própria: a pessoa escolhe ali a lista que quer ver.
         const panel = action.kind === 'watchlist'
-          ? { ...wing, watchlist: watchlistState(dashboard.marketData ?? DEFAULT_MARKET) } : wing;
+          ? { ...made, watchlist: watchlistState(dashboard.marketData ?? DEFAULT_MARKET) } : made;
         const next = [...panels, panel];
         return validPanels(next) ? replace({ ...dashboard, panels: next }) : state;
+      }
+      if (action.type === 'move-wing') {
+        const panels = dashboard.panels;
+        const panel = panels?.find(item => item.id === action.panelId && item.wing !== undefined);
+        if (!panels || !panel || !WING_SIDES.includes(action.side) || !Number.isFinite(action.at)) return state;
+        const at = Math.min(1, Math.max(0, action.at));
+        const wing = panel.wing!;
+        if (wing.side === action.side && Math.abs(wing.at - at) < 0.002) return state;
+        return replace({ ...dashboard, panels: panels.map(item => item === panel
+          ? { ...item, wing: { ...wing, side: action.side, at } } : item) });
       }
       if (action.type === 'remove-wing') {
         const panels = dashboard.panels;
@@ -1353,12 +1359,22 @@ function placeHomeDashboard(workspace: Workspace): Workspace | null {
    sozinha: perder uma asa não pode custar a página inteira a quem abriu o Eagle antes. */
 function dropStrayWings(dashboard: Dashboard) {
   const panels = dashboard.panels!;
-  const kept = panels.filter(panel => {
+  let changed = false;
+  const kept: DashboardPanel[] = [];
+  const placed = new Map<string, number>();
+  for (const panel of panels) {
     const wing = panel?.wing as PanelWing | string | undefined;
-    if (wing === undefined) return true;
-    return typeof wing === 'object' && typeof wing.of === 'string' && panels.some(host => host?.id === wing.of);
-  });
-  if (kept.length !== panels.length) dashboard.panels = kept;
+    if (wing === undefined) { kept.push(panel); continue; }
+    if (typeof wing !== 'object' || typeof wing.of !== 'string' || !panels.some(host => host?.id === wing.of)) { changed = true; continue; }
+    if (typeof wing.at === 'number') { kept.push(panel); continue; }
+    /* Gravada antes de a asa poder andar pela borda: entra descendo a borda, como as
+       novas, para duas não caírem exatamente uma em cima da outra. */
+    changed = true;
+    const slot = placed.get(wing.of + '|' + wing.side) ?? 0;
+    placed.set(wing.of + '|' + wing.side, slot + 1);
+    kept.push({ ...panel, wing: { ...wing, at: Math.min(0.94, 0.08 + slot * 0.1) } });
+  }
+  if (changed) dashboard.panels = kept;
   return dashboard.panels!;
 }
 

@@ -15,7 +15,7 @@ import { AddAppsButton } from '../AddAppsButton.tsx';
 import { useAssetNames } from '../useAssetNames.ts';
 import { handleUndoShortcut } from '../useWorkspace.ts';
 import type { ApplyAction } from '../useWorkspace.ts';
-import type { DashboardPanel, LocatedDashboard, PanelOptions, PanelSize, PanelWing } from '../workspace.ts';
+import type { DashboardPanel, LocatedDashboard, PanelOptions, PanelSize, PanelWing, WingSide } from '../workspace.ts';
 import { AppsCatalog } from './AppsCatalog.tsx';
 import { dailyMarketBars } from './marketHistory.ts';
 import { DEFAULT_LINK_COLOR, DEFAULT_MARKET, recordWatchlistHistory, UNIVERSE_WATCHLIST_ID, watchLocalDate, watchlistState, watchSourceKey } from './marketData.ts';
@@ -116,9 +116,8 @@ import { NotesPanel } from './NotesPanel.tsx';
 import { WatchlistPanel } from './WatchlistPanel.tsx';
 import { useWatchlistMarket } from './useWatchlistMarket.ts';
 import { usePanelPopups } from './usePanelPopups.ts';
-import { useCloseWingsOutside, WingRail } from './WingRail.tsx';
+import { useCloseWingsOutside, WingTab } from './WingRail.tsx';
 import { WingSettings } from './WingSettings.tsx';
-import { WING_SIDES } from '../workspace.ts';
 import { closestGap, panelGaps } from './engine/joinedDividers.ts';
 import type { JoinedDivider } from './engine/joinedDividers.ts';
 import { useJoinedResize } from './useJoinedResize.ts';
@@ -364,6 +363,12 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   const panelPopups = usePanelPopups(panels.map(panel => panel.id));
   const closeAllWings = useCallback(() => setOpenWings(current => Object.keys(current).length ? {} : current), []);
   useCloseWingsOutside(Object.keys(openWings).length > 0, closeAllWings);
+  function moveWing(id: string, side: WingSide, at: number) {
+    const wing = wings.find(panel => panel.id === id)?.wing;
+    if (wing) closeWing(wingSlot(wing));
+    void apply({ type: 'move-wing', folderId: dashboard.folderId, id: dashboard.id, panelId: id, side, at });
+  }
+
   function toggleWing(id: string) {
     const wing = wings.find(panel => panel.id === id)?.wing;
     if (!wing) return;
@@ -689,7 +694,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
           : joined ? undefined : () => { panelPopups.dock(panel.id); save(panels.filter(item => item.id !== panel.id)); }} />;
     const article = <article key={panel.id} className="grid-panel" data-kind={panel.kind} data-size={size}
       onKeyDown={popup?.mode === 'window' && undo ? event => handleUndoShortcut(event.nativeEvent, undo) : undefined}
-      aria-label={title} data-state={state} data-popup={popup?.mode} data-wing={wingSide} style={style}
+      aria-label={title} data-state={state} data-popup={popup?.mode} data-wing={wingSide}
+      style={wing ? { ...style, ['--wing-at' as string]: wing.at } : style}
       onPointerDownCapture={floating?.raise} onPointerMove={floating?.onPointerMove} onPointerUp={floating?.finish}
       onLostPointerCapture={floating?.finish} onPointerCancel={floating?.finish}>
       {panel.kind === 'chart' ? <Suspense fallback={<>{header()}<p className="grid-panel-placeholder" role="status">Loading chart…</p></>}>
@@ -709,8 +715,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
           saveView={view => void apply({ type: 'set-chart-view', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, view })}
           updateLibrary={update => void apply({ type: 'update-chart-library', update })}
           wingSettings={<WingSettings wings={chartWings} apps={apps}
-            onAdd={(side, kind) => void apply({ type: 'add-wing', folderId: dashboard.folderId, id: dashboard.id,
-              panelId: crypto.randomUUID(), chartId: panel.id, side, kind })}
+            onAdd={kind => void apply({ type: 'add-wing', folderId: dashboard.folderId, id: dashboard.id,
+              panelId: crypto.randomUUID(), chartId: panel.id, kind })}
             onRemove={panelId => void apply({ type: 'remove-wing', folderId: dashboard.folderId, id: dashboard.id, panelId })} />} />
       </Suspense> : program ? <Suspense fallback={header()}>
         <PanelEventContext.Provider value={{ hub: connections.hub, id: panel.id, color: linkColor }}>
@@ -812,16 +818,13 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
         <div className="market-chart-content"><ChartComparison data={market} primary={panelSymbol} /></div>}
       {activeReportPicker && <ReportsPicker anchor={activeReportPicker.anchor} point={activeReportPicker.point}
         screens={reportOptions} selected={selectedReports} onChange={setReportSources} onClose={() => setReportPicker(undefined)} />}
-      {chartWings.length > 0 && WING_SIDES.map(side => {
-        const sideWings = chartWings.filter(item => item.wing?.side === side);
-        if (!sideWings.length) return null;
-        const openId = openWings[panel.id + '|' + side];
-        const open = sideWings.find(item => item.id === openId);
-        return <Fragment key={side}>
-          <WingRail side={side} wings={sideWings} open={openId} appName={appName} onToggle={toggleWing} />
-          {open && renderPanel({ panel: open, rect: open })}
-        </Fragment>;
-      })}
+{/* A asa anda sozinha pela borda, então cada uma se desenha no lugar dela; a gaveta
+          sai logo depois para abrir por cima do gráfico, uma por borda. */}
+      {chartWings.map(item => <Fragment key={item.id}>
+        <WingTab panel={item} open={openWings[wingSlot(item.wing!)] === item.id} appName={appName}
+          onToggle={toggleWing} onMove={moveWing} />
+        {openWings[wingSlot(item.wing!)] === item.id && renderPanel({ panel: item, rect: item })}
+      </Fragment>)}
       {!joined && !popup && wingSide === undefined && RESIZE_EDGES.map(edge => <button key={edge} type="button" className={`grid-panel-resize grid-panel-resize-${edge}`}
         aria-label={`Resize ${title} ${EDGE_LABELS[edge]}`} {...grid.resizeHandleProps(panel.id, edge)} />)}
     </article>;

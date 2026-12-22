@@ -880,7 +880,7 @@ describe('grade do dashboard no Eagle', () => {
     seed([
       { id: 'chart', kind: 'chart', x: 0, y: 0, w: 18, h: 18 },
       { id: 'page-list', kind: 'watchlist', x: 18, y: 0, w: 18, h: 18 },
-      { id: 'wing-list', kind: 'watchlist', wing: { side: 'left', of: 'chart' }, x: 0, y: 0, w: 1, h: 1 },
+      { id: 'wing-list', kind: 'watchlist', wing: { side: 'left', of: 'chart', at: 0.5 }, x: 0, y: 0, w: 1, h: 1 },
     ]);
     const grid = await open();
     // A asa fica fora da grade: na página só aparecem o gráfico e a watchlist dela.
