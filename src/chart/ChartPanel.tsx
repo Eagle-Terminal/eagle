@@ -37,11 +37,11 @@ import type { ChartSearchSymbol } from './ChartSymbolSearch.tsx';
 import { LIGHT_THEME_COLORS, toolDefaults, type Chart, type Badge, type ChartColors, type CrosshairStyle, type Drawing, type DrawingStyle, type GridMode, type IndicatorLabelMode, type LineStyle, type Pane, type PriceLine, type Series, type ToolId } from './engine/index.ts';
 import { ChartView } from './engine/react/ChartView.tsx';
 import { navigateTime } from './engine/interaction.ts';
-import { displayChartTime, extendedSessionBands, sameBar } from './barAggregation.ts';
+import { displayChartTime, extendedSessionBands } from './barAggregation.ts';
 import type { Bar } from './barAggregation.ts';
 import { HISTORY_RECENT_BARS, benchmarkNeed, coversStudyWindow, coversUtcWindow, emptyBars, historyIntervalOf, historyPilot, historySymbolFor, historyTimeframesFor,
   isHistorySeries, isHistorySymbol, pineLiveDaily, useBenchmarkRanges, useChartHistory, useTimeframeRange, utcBenchmarkNeed, weekdaysPerBar } from './historyPilot.ts';
-import { intradayBase, intradayMinutes } from './intraday.ts';
+import { intradayBase, intradayMinutes, sameBar } from './intraday.ts';
 import type { IntradayTimeframe, SessionMode } from './intraday.ts';
 import { HISTORY_SWITCH_BARS, anchorView, barsAfter, captureView, carryView, followingNow, indicatorWarmup, keepAnchor, leaveFraming, openingView, placeFraming,
   placeView, restoreView, switchPlacement, switchRequest, untouchedFraming, viewNeed } from './chartView.ts';
@@ -135,7 +135,7 @@ type BuilderResults = ReturnType<typeof useBuilderPine>;
  * `switchTo`: a switch out of an older stretch, placed once the destination's newest bars are in (switchPlacement).
  */
 type Placement = { series: string; target: PlacedView | null; scale?: { series: string; low: number; high: number; exact?: true };
-  switchTo?: SwitchRequest };
+  switchTo?: SwitchRequest; zoomedWhileLoading?: true };
 
 type ChartSeries = {
   pane: Pane;
@@ -292,6 +292,15 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
       else if (viewport) chart.setViewport(viewport);
       else if (pendingPriceView.current) chart.resetTimeView();
       else chart.resetView();
+    }
+    if (!bars.length && targetView?.follow && chart.timeScale.width) {
+      chart.setSpacing(chart.timeScale.width / (targetView.bars + targetView.offset));
+    }
+    if (bars.length && targetView && placement.current.zoomedWhileLoading) {
+      placement.current.zoomedWhileLoading = undefined;
+      queueMicrotask(() => {
+        if (placement.current.series === series && placement.current.target === targetView) chart.emitView();
+      });
     }
     // The manual price range of the view the panel opened with comes back once there are bars, moved or widened as
     // little as needed for the newest bar to fit; placed again on the arrivals of the opening, until the user moves the
@@ -1068,6 +1077,17 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
       else viewWindow.setTimeout(persist, 0);
     };
     const offView = chart.on('view', () => {
+      // When a ticker is still loading, keep zooming its pending view instead of discarding it.
+      if (!chart.timeScale.count) {
+        const target = placement.current.target;
+        const { width, spacing } = chart.timeScale;
+        if (target?.follow && width) {
+          placement.current.zoomedWhileLoading = true;
+          placement.current.target = { ...target, bars: Math.max(1, width / spacing - target.offset) };
+          rerender();
+        }
+        return;
+      }
       // The user's view replaces the saved one at once; it is saved when the gesture has settled.
       placement.current.target = null;
       placement.current.scale = undefined;
