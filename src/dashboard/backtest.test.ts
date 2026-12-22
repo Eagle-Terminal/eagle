@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { emptyStats, parseSide, ruleReads, runStrategyOn, strategyStats } from './backtest.ts';
+import { codeOutputs, emptyStats, parseSide, ruleReads, runStrategyOn, strategyStats } from './backtest.ts';
 import type { BacktestTrade } from './backtest.ts';
 import { emptyStrategy } from './strategies.ts';
 import type { Bar } from '../builder/series.ts';
@@ -69,8 +69,6 @@ test('o cruzamento só vale na barra em que atravessa, não enquanto fica acima'
 test('uma regra que o motor não lê não vira backtest torto: vira recado', () => {
   assert.equal(runStrategyOn({ ...base, entry: [regra('close', '>', 'rsi(14)')] }, 'AAPL', barras([1, 2, 3])),
     'One of the entry rules could not be read.');
-  assert.equal(runStrategyOn({ ...base, mode: 'manual' }, 'AAPL', barras([1, 2, 3])),
-    'Only rule strategies run here.');
   assert.equal(runStrategyOn({ ...base, entry: [regra('close', '>', '1')] }, 'AAPL', barras([1])),
     'Not enough history to test this strategy.');
 });
@@ -119,4 +117,33 @@ test('as barras de aquecimento alimentam o indicador mas não abrem trade na jan
   const janela = runStrategyOn(strategy, 'AAPL', barras(precos), dia(5));
   assert.ok(Array.isArray(janela), String(janela));
   assert.deepEqual(janela.map(trade => trade.entryDate), [dia(6)]);
+});
+
+test('a estratégia de código roda pelo compilador do Builder, e dá o mesmo que a de regras', () => {
+  const precos = [8, 9, 11, 12, 9, 8, 13, 14];
+  const porRegra = runStrategyOn(
+    { ...base, entry: [regra('close', '>', '10')], exit: [regra('close', '<', '10')] }, 'AAPL', barras(precos, 16));
+  // A primeira saída do script é a entrada; a segunda, a saída.
+  const porCodigo = runStrategyOn(
+    { ...base, mode: 'code', entry: [], exit: [], code: 'indicator("T")\nplot(close > 10)\nplot(close < 10)' },
+    'AAPL', barras(precos, 16));
+  assert.ok(Array.isArray(porRegra) && Array.isArray(porCodigo), String(porRegra) + ' | ' + String(porCodigo));
+  assert.deepEqual(porCodigo, porRegra);
+
+  // Sem a segunda saída, a posição só fecha no fim da janela.
+  const semSaida = runStrategyOn({ ...base, mode: 'code', entry: [], exit: [], code: 'plot(close > 10)' },
+    'AAPL', barras(precos, 16));
+  assert.ok(Array.isArray(semSaida), String(semSaida));
+  assert.equal(semSaida.length, 1);
+  assert.equal(semSaida[0].open, true);
+  assert.equal(semSaida[0].entryDate, dia(4));
+
+  // Script que não compila, ou que não desenha nada, vira recado.
+  assert.equal(runStrategyOn({ ...base, mode: 'code', entry: [], exit: [], code: 'isto não é pine' }, 'AAPL', barras(precos)),
+    'Linha 1 · Esperado “=”.');
+  assert.equal(codeOutputs(''), 'Use plot(expressão) ou metric("Rótulo", expressão).');
+
+  // A discricionária não é medida por backtest, e dizer isso é melhor que rodar vazio.
+  assert.equal(runStrategyOn({ ...base, mode: 'manual' }, 'AAPL', barras(precos)),
+    'A manual strategy is measured by its Journal trades, not by a backtest.');
 });

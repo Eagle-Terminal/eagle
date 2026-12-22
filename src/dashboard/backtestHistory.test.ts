@@ -74,5 +74,5 @@ test('um papel sem histórico não apaga o resultado dos outros da watchlist', a
   assert.equal(await runBacktest(strategy, ['A', 'B'], undefined, hoje), 'A: the history service is unavailable right now.');
   assert.equal(await runBacktest(strategy, [], undefined, hoje), 'This strategy has nothing to run on.');
   assert.equal(await runBacktest({ ...strategy, mode: 'manual', entry: [], exit: [] }, ['A'], undefined, hoje),
-    'Only rule strategies run here.');
+    'A manual strategy is measured by its Journal trades, not by a backtest.');
 });

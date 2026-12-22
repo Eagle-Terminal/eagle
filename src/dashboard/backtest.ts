@@ -1,6 +1,7 @@
 import { createSeriesCalculator } from '../builder/series.ts';
 import type { Bar } from '../builder/series.ts';
-import { MAX_PERIOD, methods, sources } from '../builder/script.ts';
+import { compile, MAX_PERIOD, methods, sources } from '../builder/script.ts';
+import type { Output } from '../builder/script.ts';
 import type { Metric } from '../builder/model.ts';
 import type { Strategy, StrategyRule } from './strategies.ts';
 
@@ -74,6 +75,22 @@ function sideHits(rules: readonly StrategyRule[], evaluate: Evaluate, length: nu
   return Array.from({ length }, (_, i) => each.every(hits => hits![i]));
 }
 
+/* O modo código não ganha linguagem nova: é o mesmo script do Builder, compilado pelo
+   mesmo compilador. A primeira saída do script é o sinal de entrada e a segunda, se
+   houver, o de saída; qualquer valor acima de zero conta como verdadeiro. Sem a
+   segunda, a posição só fecha no fim da janela. */
+export function codeOutputs(code: string): Output[] | string {
+  const { program, error } = compile(code);
+  if (error || !program) return error ?? 'This script could not be read.';
+  const outputs = program.type === 'panel' ? program.blocks
+    : program.type === 'indicator' ? (program.plots ?? [{ metric: program.metric }]).map(plot => plot.metric) : [];
+  if (!outputs.length) return 'This script plots nothing, so there is no signal to trade.';
+  return outputs;
+}
+
+const truthy = (series: Series, length: number) =>
+  Array.from({ length }, (_, i) => (series[i] ?? 0) > 0);
+
 export type BacktestTrade = {
   symbol: string;
   entryDate: string; entryPrice: number;
@@ -90,14 +107,24 @@ const round = (value: number) => Math.round(value * 1e6) / 1e6;
    no fechamento daquela barra o sinal ainda não existia, e contar assim faria o
    resultado parecer melhor do que a estratégia é. */
 export function runStrategyOn(strategy: Strategy, symbol: string, bars: readonly Bar[], from?: string): BacktestTrade[] | string {
-  if (strategy.mode !== 'rules') return 'Only rule strategies run here.';
+  if (strategy.mode === 'manual') return 'A manual strategy is measured by its Journal trades, not by a backtest.';
   if (bars.length < 2) return 'Not enough history to test this strategy.';
   const evaluateMetric = createSeriesCalculator(bars);
   const evaluate: Evaluate = metric => evaluateMetric(metric);
-  const entries = sideHits(strategy.entry, evaluate, bars.length);
-  if (!entries) return 'One of the entry rules could not be read.';
-  const exits = strategy.exit.length ? sideHits(strategy.exit, evaluate, bars.length) : [];
-  if (!exits) return 'One of the exit rules could not be read.';
+  let entries: boolean[] | undefined;
+  let exits: boolean[] = [];
+  if (strategy.mode === 'code') {
+    const outputs = codeOutputs(strategy.code);
+    if (typeof outputs === 'string') return outputs;
+    entries = truthy(evaluateMetric(outputs[0]), bars.length);
+    if (outputs[1]) exits = truthy(evaluateMetric(outputs[1]), bars.length);
+  } else {
+    entries = sideHits(strategy.entry, evaluate, bars.length);
+    if (!entries) return 'One of the entry rules could not be read.';
+    const saidas = strategy.exit.length ? sideHits(strategy.exit, evaluate, bars.length) : [];
+    if (!saidas) return 'One of the exit rules could not be read.';
+    exits = saidas;
+  }
 
   const trades: BacktestTrade[] = [];
   let open: { date: string; price: number } | undefined;

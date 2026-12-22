@@ -70,7 +70,7 @@ export type BacktestRun = {
    aparece à parte, para o número na tela nunca passar por completo sem ser. */
 export async function runBacktest(strategy: Strategy, symbols: readonly string[],
   signal?: AbortSignal, today = new Date()): Promise<BacktestRun | string> {
-  if (strategy.mode !== 'rules') return 'Only rule strategies run here.';
+  if (strategy.mode === 'manual') return 'A manual strategy is measured by its Journal trades, not by a backtest.';
   if (!symbols.length) return 'This strategy has nothing to run on.';
   const from = windowStart(strategy.window, today);
   const trades: BacktestTrade[] = [];

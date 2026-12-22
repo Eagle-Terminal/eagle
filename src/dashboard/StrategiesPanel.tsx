@@ -10,7 +10,7 @@ import type { BacktestRun } from './backtestHistory.ts';
 const modeNames: Record<StrategyMode, string> = { rules: 'Rules', code: 'Code', manual: 'Manual' };
 const modeHints: Record<StrategyMode, string> = {
   rules: 'Build the entry and exit from Eagle metrics and indicators.',
-  code: 'Write the strategy yourself when the rules are not enough.',
+  code: 'Eagle script: the first plot is the entry signal, the second the exit.',
   manual: 'Discretionary: the results come from the trades in your Journal.',
 };
 const newRule = (): StrategyRule => ({ left: 'close', op: '>', right: 'sma(200)' });
@@ -90,6 +90,7 @@ function StrategyEditor({ draft, lists, onChange, onSave, onCancel, error }: {
 
     {draft.mode === 'code' && <label className="strategy-field" htmlFor={id + 'code'}>Code
       <textarea id={id + 'code'} value={draft.code} rows={8} spellCheck={false}
+        placeholder={'indicator("My strategy")\nplot(close > ta.sma(close, 200))\nplot(close < ta.sma(close, 200))'}
         onChange={event => onChange({ ...draft, code: event.target.value })} />
     </label>}
 
@@ -221,7 +222,7 @@ export function StrategiesPanel({ strategies, lists, selected, onSelect, apply, 
           ? <span className="strategy-idle">From your Journal</span>
           : running === item.id ? <span className="strategy-idle">Running…</span> : <RunCell run={runs[item.id]} />}</td>
         <td className="market-stock-actions">
-          {item.mode === 'rules' && <button type="button" className="market-compact-button" aria-label={`Run ${item.name}`}
+          {item.mode !== 'manual' && <button type="button" className="market-compact-button" aria-label={`Run ${item.name}`}
             disabled={!!running} onClick={event => { event.stopPropagation(); void run(item); }}>Run</button>}
           <button type="button" className="market-compact-button" aria-label={`Edit ${item.name}`}
             onClick={event => { event.stopPropagation(); start(item); }}>Edit</button>
