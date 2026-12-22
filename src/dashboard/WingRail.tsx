@@ -1,5 +1,4 @@
 import { useEffect } from 'react';
-import { WING_SIDES } from '../workspace.ts';
 import type { DashboardPanel, WingSide } from '../workspace.ts';
 
 /* A asa é uma asa de águia vista de lado, com o ombro em cima e a ponta em baixo,
@@ -23,26 +22,25 @@ export function WingRail({ side, wings, open, appName, onToggle }: {
   onToggle: (id: string) => void;
 }) {
   if (!wings.length) return null;
-  return <div className={`dashboard-wings dashboard-wings-${side}`} role="group"
+  return <div className={`chart-wings chart-wings-${side}`} role="group"
     aria-label={side === 'left' ? 'Left wings' : 'Right wings'}>
     {wings.map(panel => {
       const name = appName(panel.kind);
-      return <button key={panel.id} type="button" className="dashboard-wing" data-open={panel.id === open || undefined}
+      return <button key={panel.id} type="button" className="chart-wing" data-open={panel.id === open || undefined}
         aria-expanded={panel.id === open} aria-label={`${name} wing`} title={name}
         onClick={() => onToggle(panel.id)}><WingIcon /></button>;
     })}
   </div>;
 }
 
-/** Fecha a asa aberta ao apertar Escape ou ao clicar fora dela e da própria asa. */
-export function useCloseWingsOutside(hasOpen: boolean, close: (side: WingSide) => void) {
+/** Fecha as asas abertas ao apertar Escape ou ao clicar fora delas e das próprias asas. */
+export function useCloseWingsOutside(hasOpen: boolean, closeAll: () => void) {
   useEffect(() => {
     if (!hasOpen) return;
-    const closeAll = () => WING_SIDES.forEach(close);
     function onPointerDown(event: PointerEvent) {
       const target = event.target;
       if (!(target instanceof Element)) return;
-      if (target.closest('.dashboard-wings, .grid-panel[data-wing], .action-menu, dialog')) return;
+      if (target.closest('.chart-wings, .grid-panel[data-wing], .action-menu, dialog')) return;
       closeAll();
     }
     function onKeyDown(event: KeyboardEvent) {
@@ -54,5 +52,5 @@ export function useCloseWingsOutside(hasOpen: boolean, close: (side: WingSide) =
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [hasOpen, close]);
+  }, [hasOpen, closeAll]);
 }

@@ -3465,29 +3465,28 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 }
 
 /* Asas
-   Ficam presas à borda da página, fora da grade, e abrem um painel pequeno por cima
-   dela. O painel é fixo, como o flutuante, para a rolagem da grade não o cortar; a
-   barra fica acima dele para a asa continuar clicável e fechar com o mesmo toque. */
-.dashboard-wings {
-  position: fixed; top: 50%; translate: 0 -50%; z-index: 21;
+   Ficam na borda de um gráfico, dentro do painel dele, e abrem uma gaveta pequena
+   por cima do gráfico. Tudo é absoluto dentro do painel, então a gaveta acompanha
+   o gráfico quando ele é movido ou redimensionado, e o painel a recorta. */
+.chart-wings {
+  position: absolute; top: 50%; translate: 0 -50%; z-index: 7;
   display: flex; flex-direction: column; gap: 10px;
 }
-.dashboard-wings-left { left: 0; }
-.dashboard-wings-right { right: 0; }
-.dashboard-wing {
+.chart-wings-left { left: 0; }
+.chart-wings-right { right: 0; }
+.chart-wing {
   display: grid; place-items: center; width: 22px; height: 40px; padding: 0;
   border: 0; background: none; color: var(--gold); opacity: .7; cursor: pointer;
 }
-.dashboard-wing:hover, .dashboard-wing[data-open] {
+.chart-wing:hover, .chart-wing[data-open] {
   opacity: 1; filter: drop-shadow(0 0 6px color-mix(in srgb, var(--gold) 50%, transparent));
 }
-.dashboard-wings-right .dashboard-wing .wing-icon { scale: -1 1; }
+.chart-wings-right .chart-wing .wing-icon { scale: -1 1; }
 .wing-icon { fill: currentColor; }
 
 .grid-panel[data-wing] {
-  position: fixed; top: 50%; translate: 0 -50%; z-index: 20;
-  width: min(380px, calc(var(--layout-width, 100vw) - 60px));
-  height: min(480px, calc(var(--layout-height, 100dvh) - 90px));
+  position: absolute; top: 22px; bottom: 0; z-index: 6;
+  width: min(380px, calc(100% - 44px));
   box-shadow: 0 6px 28px #000c;
 }
 .grid-panel[data-wing='left'] { left: 22px; }
@@ -3502,7 +3501,6 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
   font: 600 10.5px/1 'Roboto Condensed', 'Arial Narrow', sans-serif; letter-spacing: .12em; text-transform: uppercase;
 }
 .wing-settings-side legend .wing-icon { width: 8px; height: 16px; }
-.wing-settings-right legend .wing-icon { scale: -1 1; }
 .wing-settings-empty { margin: 0 0 6px; color: var(--muted); font-size: 11px; }
 .wing-settings-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-size: 12px; }
 .wing-settings-add { display: grid; gap: 6px; }

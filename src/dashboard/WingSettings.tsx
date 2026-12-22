@@ -7,7 +7,7 @@ import { WingIcon } from './WingRail.tsx';
 const sideNames: Record<WingSide, string> = { left: 'Left', right: 'Right' };
 
 /* Os apps mais usados em asa ficam no topo da lista: a asa é estreita, e são eles
-   que a pessoa costuma querer sempre à mão sem gastar espaço da página. */
+   que a pessoa costuma querer ao lado do gráfico sem gastar espaço da página. */
 const FIRST = ['notes', 'watchlist', 'fundamentals', 'alerts', 'reports'];
 
 export function WingSettings({ wings, apps, onAdd, onRemove }: {
@@ -25,10 +25,10 @@ export function WingSettings({ wings, apps, onAdd, onRemove }: {
   const appName = (kind: string) => apps.find(app => app.kind === kind)?.name ?? kind;
 
   return <div className="wing-settings">
-    <p className="wing-settings-intro">Wings sit on the edge of the page. Press one to open a small panel over the
-      dashboard, press it again to close. Up to {MAX_WINGS_PER_SIDE} on each side.</p>
+    <p className="wing-settings-intro">Wings sit on the edge of this chart. Press one to open a small panel over the
+      chart, press it again to close. Up to {MAX_WINGS_PER_SIDE} on each side.</p>
     {WING_SIDES.map(side => {
-      const mine = wings.filter(panel => panel.wing === side);
+      const mine = wings.filter(panel => panel.wing?.side === side);
       const full = mine.length >= MAX_WINGS_PER_SIDE;
       const selected = choice[side] ?? options[0]?.kind ?? '';
       return <fieldset key={side} className="wing-settings-side">

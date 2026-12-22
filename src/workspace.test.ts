@@ -626,37 +626,49 @@ test('fits default Journal grids to one screen and keeps custom layouts', () => 
   assert.equal(reduce(ranged, { type: 'set-journal-date-range', range: { from: range.to, to: range.from } }), ranged);
 });
 
-test('wings live beside the grid: two to a side, each watchlist its own', () => {
+test('wings belong to a chart: two to a side, and they go when the chart goes', () => {
   let state = initialWorkspace();
   const id = HOME_DASHBOARD_ID;
   const dashboard = () => allDashboards(state).find(item => item.id === id)!;
   const folderId = dashboard().folderId;
-  const wings = () => (dashboard().panels ?? []).filter(panel => panel.wing !== undefined);
-  const add = (panelId: string, side: 'left' | 'right', kind: string) =>
-    reduce(state, { type: 'add-wing', folderId, id, panelId, side, kind });
+  const panels = () => dashboard().panels ?? [];
+  const wings = () => panels().filter(panel => panel.wing !== undefined);
+  const add = (panelId: string, chartId: string, side: 'left' | 'right', kind: string) =>
+    reduce(state, { type: 'add-wing', folderId, id, panelId, chartId, side, kind });
 
-  state = add('w1', 'left', 'notes');
-  state = add('w2', 'left', 'fundamentals');
-  assert.deepEqual(wings().map(panel => [panel.id, panel.kind, panel.wing]),
-    [['w1', 'notes', 'left'], ['w2', 'fundamentals', 'left']]);
-  // A terceira do mesmo lado não entra, e um lado cheio não impede o outro.
-  assert.equal(add('w3', 'left', 'notes'), state);
-  // Id repetido, lado inventado e separador não viram asa.
-  assert.equal(add('w1', 'right', 'notes'), state);
-  assert.equal(reduce(state, { type: 'add-wing', folderId, id, panelId: 'w5', side: 'middle' as 'left', kind: 'notes' }), state);
-  assert.equal(add('w6', 'right', 'separator'), state);
+  state = reduce(state, { type: 'add-dashboard-panel', folderId, id, panel: { id: 'c1', kind: 'chart', x: 0, y: 0, w: 8, h: 8 } });
+  state = reduce(state, { type: 'add-dashboard-panel', folderId, id, panel: { id: 'c2', kind: 'chart', x: 0, y: 0, w: 8, h: 8 } });
+  state = reduce(state, { type: 'add-dashboard-panel', folderId, id, panel: { id: 'n1', kind: 'notes', x: 0, y: 0, w: 8, h: 8 } });
 
-  state = add('w4', 'right', 'watchlist');
+  state = add('w1', 'c1', 'left', 'notes');
+  state = add('w2', 'c1', 'left', 'fundamentals');
+  assert.deepEqual(wings().map(panel => [panel.id, panel.kind, panel.wing!.of, panel.wing!.side]),
+    [['w1', 'notes', 'c1', 'left'], ['w2', 'fundamentals', 'c1', 'left']]);
+  // A terceira do mesmo lado do mesmo gráfico não entra...
+  assert.equal(add('w3', 'c1', 'left', 'notes'), state);
+  // ...mas o outro lado e o outro gráfico têm as suas.
+  state = add('w3', 'c1', 'right', 'watchlist');
+  state = add('w4', 'c2', 'left', 'notes');
+  assert.equal(wings().length, 4);
+
+  // Só gráfico recebe asa, e só com um lado, um id e um app de verdade.
+  assert.equal(add('w5', 'n1', 'left', 'notes'), state);
+  assert.equal(add('w5', 'ausente', 'left', 'notes'), state);
+  assert.equal(add('w1', 'c2', 'right', 'notes'), state);
+  assert.equal(reduce(state, { type: 'add-wing', folderId, id, panelId: 'w5', chartId: 'c1', side: 'middle' as 'left', kind: 'notes' }), state);
+  assert.equal(add('w5', 'c1', 'right', 'separator'), state);
+
   // A watchlist de uma asa nasce própria: é ali que a pessoa escolhe a lista que quer ver.
-  assert.ok(wings().find(panel => panel.id === 'w4')!.watchlist);
+  assert.ok(wings().find(panel => panel.id === 'w3')!.watchlist);
   // A asa não ocupa célula da página, mas guarda uma célula válida porque é o mesmo formato gravado.
-  assert.deepEqual(wings().map(panel => [panel.x, panel.y, panel.w, panel.h]), [[0, 0, 1, 1], [0, 0, 1, 1], [0, 0, 1, 1]]);
+  assert.deepEqual([...new Set(wings().map(panel => [panel.x, panel.y, panel.w, panel.h].join(',')))], ['0,0,1,1']);
 
   state = reduce(state, { type: 'remove-wing', folderId, id, panelId: 'w2' });
-  assert.deepEqual(wings().map(panel => panel.id), ['w1', 'w4']);
+  assert.deepEqual(wings().map(panel => panel.id), ['w1', 'w3', 'w4']);
   // remove-wing só apaga asa: um painel da página fica onde está.
-  const grid = { id: 'p1', kind: 'chart', x: 0, y: 0, w: 8, h: 8 };
-  state = reduce(state, { type: 'add-dashboard-panel', folderId, id, panel: grid });
-  assert.equal(reduce(state, { type: 'remove-wing', folderId, id, panelId: 'p1' }), state);
-  assert.ok((dashboard().panels ?? []).some(panel => panel.id === 'p1' && panel.wing === undefined));
+  assert.equal(reduce(state, { type: 'remove-wing', folderId, id, panelId: 'n1' }), state);
+
+  // Apagar o gráfico leva as asas dele junto; as do outro gráfico ficam.
+  state = reduce(state, { type: 'set-dashboard-panels', folderId, id, panels: panels().filter(panel => panel.id !== 'c1') });
+  assert.deepEqual(panels().map(panel => panel.id), ['c2', 'n1', 'w4']);
 });

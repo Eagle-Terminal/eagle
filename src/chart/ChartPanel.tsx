@@ -761,7 +761,7 @@ function ChartDataLine({ chart, bars, staticEnd, symbol, fundamentals, dataValue
 }
 
 export default function ChartPanel({ symbol, fundamentals, header, settings, library, update, updateLibrary,
-  panelId, syncGroup, syncSettings, setSync, applyToDashboard, views, saveView, size = 'normal', selectSymbol, searchSymbols, company, events, dashboardId, drawingSources = [], openDrawingSource }: {
+  panelId, syncGroup, syncSettings, setSync, applyToDashboard, views, saveView, size = 'normal', selectSymbol, searchSymbols, company, events, dashboardId, drawingSources = [], openDrawingSource, wingSettings }: {
   symbol: string | null; header: (controls: ChartHeaderControls) => ReactNode;
   /** The panel's saved views by interval, and where a finished zoom or scroll is saved. */
   views?: ChartViews; saveView?: (view: SavedChartView) => void;
@@ -778,6 +778,8 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   dashboardId?: string;
   drawingSources?: readonly DrawingSource[];
   openDrawingSource?: (source: DrawingSource, key: string) => void;
+  /** A aba Wings das settings: quem monta é a página, que é dona dos painéis. */
+  wingSettings?: ReactNode;
 }) {
   const scaleZoom = size === 'small' ? 0.85 : size === 'large' ? 1.15 : 1;
   const [chart, setChart] = useState<Chart | null>(null);
@@ -1480,7 +1482,8 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     {menu?.kind === 'settings' && <ChartSettingsMenu anchor={menu.anchor} settings={settings} change={update} continuous={cryptoPair}
       symbol={metricSymbol} fundamentals={metricSymbol ? fundamentals : undefined}
       localValues={new Set(Object.keys(dataValues ?? {}).filter(id => isDailyPoint(id) && Number.isFinite(dataValues?.[id])))}
-      applyToDashboard={applyToDashboard} syncSettings={syncSettings} setSync={setSync} onClose={() => close(true)} />}
+      applyToDashboard={applyToDashboard} syncSettings={syncSettings} setSync={setSync} wingSettings={wingSettings}
+      onClose={() => close(true)} />}
     {menu && selectedIndicator && <IndicatorMenu key={selectedIndicator.id} anchor={menu.anchor} indicator={selectedIndicator} timeframe={settings.timeframe}
       chooseRange={selectedIndicator.kind === 'fixedProfile' && chart ? () => {
         setRangeSelection({ id: selectedIndicator.id });
