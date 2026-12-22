@@ -18,15 +18,15 @@ export function WingIcon() {
   </svg>;
 }
 
-/** Quanto do topo do painel é cabeçalho: a asa anda pela área do gráfico, não por ele. */
-const WING_HEAD = 23;
-
 /* Vale a borda mais perto do dedo, nunca o meio do gráfico, e a asa fica longe das
-   pontas para não vazar pelo canto. Como a conta é razão entre pontos do mesmo
-   espaço, o zoom da página não entra nela. */
-function edgeAt(host: DOMRect, x: number, y: number) {
-  const top = host.top + WING_HEAD;
-  const height = Math.max(1, host.height - WING_HEAD);
+   pontas para não vazar pelo canto. O cabeçalho, por onde a asa não anda, é medido no
+   próprio elemento: assim há um número só, e ele já vem na mesma escala do resto da
+   conta. Como tudo aqui é razão entre pontos do mesmo espaço, o zoom não entra nela. */
+function edgeAt(painel: Element, x: number, y: number) {
+  const host = painel.getBoundingClientRect();
+  const cabecalho = painel.querySelector(':scope > .grid-panel-header')?.getBoundingClientRect().height ?? 0;
+  const top = host.top + cabecalho;
+  const height = Math.max(1, host.height - cabecalho);
   const gaps: Record<WingSide, number> = {
     left: x - host.left, right: host.right - x, top: y - top, bottom: host.bottom - y,
   };
@@ -67,7 +67,7 @@ export function WingTab({ panel, open, appName, onToggle, onGrab, onMove }: {
     if (!start.moved) onGrab(panel.id);
     start.moved = true;
     const host = event.currentTarget.closest('.grid-panel');
-    if (host) setDragging(edgeAt(host.getBoundingClientRect(), event.clientX, event.clientY));
+    if (host) setDragging(edgeAt(host, event.clientX, event.clientY));
   }
 
   function up() {

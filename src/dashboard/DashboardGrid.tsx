@@ -116,7 +116,7 @@ import { NotesPanel } from './NotesPanel.tsx';
 import { WatchlistPanel } from './WatchlistPanel.tsx';
 import { useWatchlistMarket } from './useWatchlistMarket.ts';
 import { usePanelPopups } from './usePanelPopups.ts';
-import { useCloseWingsOutside, WingTab } from './WingRail.tsx';
+import { useCloseWingsOutside, WingTab } from './Wing.tsx';
 import { WingSettings } from './WingSettings.tsx';
 import { closestGap, panelGaps } from './engine/joinedDividers.ts';
 import type { JoinedDivider } from './engine/joinedDividers.ts';
@@ -241,14 +241,13 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   // Shows the new layout while the save waits for the storage lock, so the panel never jumps back.
   const [savedPanels, showPanels] = useOptimistic(dashboard.panels ?? NO_PANELS);
   /* As asas ficam na mesma lista dos painéis para herdarem todo o encanamento de dados
-     (mercado, link por cor, watchlist própria), mas vivem presas à borda da tela. Quem
-     calcula layout, vãos e gestos só enxerga os painéis da página. */
+     (mercado, link por cor, watchlist própria), mas vivem presas à borda do gráfico dono,
+     fora da grade. Por isso layout, gestos e salvamento usam `panels`, só a grade, e tudo
+     que é dado usa `savedPanels`, a página inteira: uma asa de fora dessa conta acabaria
+     escrevendo no painel da grade, que é o que `updateMarket` faz quando o id não está
+     no mapa das watchlists. */
   const wings = useMemo(() => savedPanels.filter(panel => panel.wing !== undefined), [savedPanels]);
-  /* Layout, gestos e salvamento só enxergam a grade; preço, feed e watchlist própria
-     valem para todo painel da página, asa inclusive — senão a asa acaba escrevendo
-     no painel da grade, que é o que `updateMarket` faz quando o id não está no mapa. */
   const panels = useMemo(() => savedPanels.filter(panel => panel.wing === undefined), [savedPanels]);
-  const livePanels = savedPanels;
   /* Cada gráfico abre uma asa por lado; a chave junta o gráfico e o lado. */
   const wingSlot = (wing: PanelWing) => wing.of + '|' + wing.side;
   const [openWings, setOpenWings] = useState<Record<string, string>>({});
@@ -265,7 +264,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   );
   const calendarToday = watchLocalDate();
   const market = dashboard.marketData ?? DEFAULT_MARKET;
-  const wantsMarketClose = livePanels.some(panel =>
+  const wantsMarketClose = savedPanels.some(panel =>
     panel.kind === 'market-breadth' || panel.kind === 'top-movers' || panel.kind === 'market-brief');
   const marketClose = usePanelFeed(historyPilot && wantsMarketClose ? '/api/market-close' : undefined, validMarketClose);
   const closeData = marketClose.data;
@@ -279,31 +278,31 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
     }] };
   }, [market, closeData]);
   const { market: priceMarket, watchMarket, scopes: priceScopes, history: panelPrices } =
-    usePanelMarketData(market, livePanels, calendarToday);
+    usePanelMarketData(market, savedPanels, calendarToday);
   const symbol = market.symbol ?? null;
-  const cotPanels = livePanels.filter(panel => panel.kind === 'cot-positioning');
+  const cotPanels = savedPanels.filter(panel => panel.kind === 'cot-positioning');
   const cotFeed = useCotMarkets(cotPanels.length > 0, cotPanels.map(panel => panel.cotMarketId ?? ''), market.cotMarkets);
   const cotMarkets = cotFeed.markets;
   const updateMarket: UpdateMarket = useCallback((update, options) => apply({
     type: 'update-market-data', folderId: dashboard.folderId, id: dashboard.id, ...options,
     update: current => recordWatchlistHistory(update(current), watchLocalDate()),
   }), [apply, dashboard.folderId, dashboard.id]);
-  const watchlistUpdates = useMemo(() => new Map(livePanels.filter(panel => panel.kind === 'watchlist').map(panel => {
+  const watchlistUpdates = useMemo(() => new Map(savedPanels.filter(panel => panel.kind === 'watchlist').map(panel => {
     const update: UpdateMarket = (change, options) => apply({
       type: 'update-market-data', folderId: dashboard.folderId, id: dashboard.id, watchlistPanelId: panel.id, ...options,
       update: current => recordWatchlistHistory(change(current), watchLocalDate()),
     });
     return [panel.id, update] as const;
-  })), [apply, dashboard.folderId, dashboard.id, livePanels]);
+  })), [apply, dashboard.folderId, dashboard.id, savedPanels]);
   const research = useFmpResearch({
-    earnings: livePanels.some(panel => panel.kind === 'earnings-calendar'),
-    economic: livePanels.some(panel => panel.kind === 'economic-calendar'),
-    ratings: livePanels.some(panel => panel.kind === 'upgrades-downgrades'),
+    earnings: savedPanels.some(panel => panel.kind === 'earnings-calendar'),
+    economic: savedPanels.some(panel => panel.kind === 'economic-calendar'),
+    ratings: savedPanels.some(panel => panel.kind === 'upgrades-downgrades'),
   });
   const selectSymbol = (symbol: string) => void updateMarket(current => current.symbol === symbol ? current : { ...current, symbol }, { undoable: false });
   const chartSync = useMemo(() => new ChartSyncGroup(), [dashboard.id]);
-  const chartCount = livePanels.filter(panel => panel.kind === 'chart').length;
-  const assetNames = useAssetNames(historyPilot && (chartCount > 0 || livePanels.some(panel =>
+  const chartCount = savedPanels.filter(panel => panel.kind === 'chart').length;
+  const assetNames = useAssetNames(historyPilot && (chartCount > 0 || savedPanels.some(panel =>
     panel.kind === 'watchlist' || panel.kind === 'earnings-calendar' || panel.kind === 'upgrades-downgrades')));
   const earningsEvents = useMemo(() => [...new Map([
     ...(research.earnings.data?.data ?? []).map(event => ({ ...event, company: assetNames[event.symbol] ?? event.company })),
@@ -355,7 +354,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   const [separatorMenu, setSeparatorMenu] = useState<{ id: string; anchor: HTMLButtonElement }>();
   const apps = useMemo(() => appsWithCustomEntries(customApps), [customApps]);
   const byKind = useMemo(() => new Map(apps.map(app => [app.kind, app])), [apps]);
-  const watchlistMarket = useWatchlistMarket(watchMarket, livePanels.some(panel => panel.kind === 'watchlist') ? 'dashboard' : undefined);
+  const watchlistMarket = useWatchlistMarket(watchMarket, savedPanels.some(panel => panel.kind === 'watchlist') ? 'dashboard' : undefined);
   const connections = useDashboardConnections(dashboard.id, dashboard.panels ?? NO_PANELS, byKind, watchlistMarket);
   const appName = (kind: string) => byKind.get(kind)?.name ?? kind;
   const catalogOpen = catalogAnchor !== null;

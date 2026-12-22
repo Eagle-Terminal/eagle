@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { DashboardPanel, WingSide } from '../workspace.ts';
 import type { CatalogApp } from './catalog.ts';
-import { WingIcon } from './WingRail.tsx';
+import { WingIcon } from './Wing.tsx';
 
 const sideNames: Record<WingSide, string> = { left: 'Left', right: 'Right', top: 'Top', bottom: 'Bottom' };
 

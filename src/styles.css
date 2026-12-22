@@ -165,7 +165,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .grid-panel[data-state='origin'] { opacity: .35; border-style: dashed; border-color: var(--separator, #555); }
 .grid-panel[data-state='resize'] { border-color: var(--gold); }
 .grid-panel[data-state='displaced'] { border-color: #4b3e26; }
-.grid-panel-header { display: flex; flex: none; align-items: center; gap: 4px; height: 22px; padding: 0 3px 0 6px; border-bottom: 1px solid var(--row-line, #1a1a1a); background: var(--panel-header, var(--surface-raised, #0b0b0b)); cursor: grab; touch-action: none; user-select: none; }
+.grid-panel-header { display: flex; flex: none; align-items: center; gap: 4px; height: var(--panel-head, 22px); padding: 0 3px 0 6px; border-bottom: 1px solid var(--row-line, #1a1a1a); background: var(--panel-header, var(--surface-raised, #0b0b0b)); cursor: grab; touch-action: none; user-select: none; }
 .dashboard-grid[data-joined] > .grid-panel { border-radius: 0; }
 .dashboard-grid[data-joined] .grid-panel-header { cursor: default; touch-action: auto; }
 .joined-panel-divider { z-index: 4; padding: 0; border: 0; background: transparent; touch-action: none; }
@@ -3469,10 +3469,12 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
    por cima do gráfico. Tudo é absoluto dentro do painel, então a gaveta acompanha
    o gráfico quando ele é movido ou redimensionado, e o painel a recorta. */
 /* A asa é uma aba presa a uma das quatro bordas do gráfico, e a pessoa arrasta de
-   borda em borda. --wing-at diz onde ela para ao longo da borda, de 0 a 1; --wing-head
+   borda em borda. --wing-at diz onde ela para ao longo da borda, de 0 a 1; --panel-head
    é o cabeçalho do painel, que a asa não invade. O lado colado na borda é reto e o de
    dentro é arredondado; abrir preenche de dourado. */
-.grid-panel { --wing-head: 23px; --wing-tab: 20px; }
+/* A altura do cabeçalho mora aqui e em mais lugar nenhum: a regra do próprio
+   cabeçalho a usa, as asas se afastam dela e o arrasto mede o elemento. */
+.grid-panel { --panel-head: 22px; --wing-tab: 20px; }
 .chart-wing {
   position: absolute; z-index: 7; display: grid; place-items: center; place-content: center; padding: 0;
   border: 1px solid color-mix(in srgb, var(--gold) 30%, transparent);
@@ -3482,14 +3484,14 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 }
 .chart-wing[data-side='left'], .chart-wing[data-side='right'] {
   width: 18px; height: 44px; translate: 0 -50%;
-  top: calc(var(--wing-head) + var(--wing-at, .5) * (100% - var(--wing-head)));
+  top: calc(var(--panel-head) + var(--wing-at, .5) * (100% - var(--panel-head)));
 }
 .chart-wing[data-side='left'] { left: -1px; border-left-color: transparent; border-radius: 0 8px 8px 0; }
 .chart-wing[data-side='right'] { right: -1px; border-right-color: transparent; border-radius: 8px 0 0 8px; }
 .chart-wing[data-side='top'], .chart-wing[data-side='bottom'] {
   width: 44px; height: 18px; translate: -50% 0; left: calc(var(--wing-at, .5) * 100%);
 }
-.chart-wing[data-side='top'] { top: calc(var(--wing-head) - 1px); border-top-color: transparent; border-radius: 0 0 8px 8px; }
+.chart-wing[data-side='top'] { top: calc(var(--panel-head) - 1px); border-top-color: transparent; border-radius: 0 0 8px 8px; }
 .chart-wing[data-side='bottom'] { bottom: -1px; border-bottom-color: transparent; border-radius: 8px 8px 0 0; }
 .chart-wing:hover {
   background: color-mix(in srgb, var(--gold) 22%, var(--surface-panel, #050505));
@@ -3510,12 +3512,12 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
   position: absolute; z-index: 6;
   --wing-box: min(300px, calc(100% - 44px));
   width: var(--wing-box);
-  height: min(50%, calc(100% - var(--wing-head) - 8px));
+  height: min(50%, calc(100% - var(--panel-head) - 8px));
   box-shadow: 0 6px 28px #000c;
 }
 .grid-panel[data-wing='left'], .grid-panel[data-wing='right'] {
   translate: 0 -50%;
-  top: clamp(calc(var(--wing-head) + 25%), calc(var(--wing-head) + var(--wing-at, .5) * (100% - var(--wing-head))), 75%);
+  top: clamp(calc(var(--panel-head) + 25%), calc(var(--panel-head) + var(--wing-at, .5) * (100% - var(--panel-head))), 75%);
 }
 .grid-panel[data-wing='left'] { left: var(--wing-tab); }
 .grid-panel[data-wing='right'] { right: var(--wing-tab); }
@@ -3523,7 +3525,7 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
   translate: -50% 0;
   left: clamp(calc(var(--wing-box) / 2), calc(var(--wing-at, .5) * 100%), calc(100% - var(--wing-box) / 2));
 }
-.grid-panel[data-wing='top'] { top: calc(var(--wing-head) + var(--wing-tab)); }
+.grid-panel[data-wing='top'] { top: calc(var(--panel-head) + var(--wing-tab)); }
 .grid-panel[data-wing='bottom'] { bottom: var(--wing-tab); }
 
 .action-menu:has(> .wing-settings) { width: min(250px, calc(100vw - 16px)); }
