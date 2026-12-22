@@ -27,3 +27,11 @@ test('exports escaped content and shows the Team review status separately', () =
   assert.match(document, /Pending review/);
   assert.match(document, /Personal review/);
 });
+
+test('uses custom section headings in saved and exported reports while keeping template defaults', () => {
+  const customized = { ...report, sectionTitles: ['', 'Research <notes>', 'Next steps'] };
+  assert.deepEqual(parseSharedThesis(JSON.stringify(customized)), customized);
+  assert.deepEqual(thesisSections(customized).map(section => section.title), ['Summary', 'Research <notes>', 'Next steps']);
+  assert.match(thesisDocument(customized), /<h2>Research &lt;notes&gt;<\/h2>/);
+  assert.equal(parseSharedThesis(JSON.stringify({ ...customized, sectionTitles: ['Too few'] })), undefined);
+});

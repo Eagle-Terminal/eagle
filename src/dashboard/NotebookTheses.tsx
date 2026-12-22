@@ -22,14 +22,40 @@ function fromNote(note: NotebookEntry): ThesisDraft {
   return { title: note.title.trim(), template: 'brief', body: [note.text, note.rightText, cells].filter(Boolean).join('\n\n'), fields: ['', ''] };
 }
 
-function ThesisEditor({ initial, save, close }: {
-  initial: ThesisDraft; save: (draft: ThesisDraft) => Promise<boolean>; close: () => void;
+function ReportHeading({ draft, title, caption, source }: { draft: ThesisDraft; title: ReactNode; caption: string; source: string }) {
+  return <header><span>{thesisTemplate(draft.template).name} · {caption}</span>{title}
+    <small>Source note: {source}</small>
+  </header>;
+}
+
+function ReportSections({ draft, change }: { draft: ThesisDraft; change?: (draft: ThesisDraft) => void }) {
+  return <div className="thesis-report-sections">{thesisSections(draft).map(({ title, text }, index) => <section key={index}>
+    {change ? <>
+      <input className="thesis-section-title" aria-label={`Section ${index + 1} title`} placeholder={title}
+        value={draft.sectionTitles?.[index] ?? ''} maxLength={80} onChange={event => {
+          const value = event.currentTarget.value;
+          const sections = Math.max(draft.fields.length + 1, draft.sectionTitles?.length ?? 0);
+          change({ ...draft, sectionTitles: Array.from({ length: sections }, (_, position) =>
+            position === index ? value : draft.sectionTitles?.[position] ?? '') });
+        }} />
+      <textarea aria-label={title} value={text} placeholder="Write here…" rows={index === 0 ? 5 : 3}
+        maxLength={index === 0 ? 40_000 : 5000} onChange={event => {
+          const value = event.currentTarget.value;
+          change(index === 0 ? { ...draft, body: value } : { ...draft, fields: draft.fields.map((field, position) => position === index - 1 ? value : field) });
+        }} />
+    </> : <><h3>{title}</h3><p>{text || '—'}</p></>}
+  </section>)}</div>;
+}
+
+function ThesisEditor({ initial, sourceTitle, save, close }: {
+  initial: ThesisDraft; sourceTitle: string; save: (draft: ThesisDraft) => Promise<boolean>; close: () => void;
 }) {
   const [draft, setDraft] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const layout = thesisTemplate(draft.template);
-  return <form className="notebook-thesis-editor" onSubmit={async event => {
+  const extraFields = draft.fields.slice(layout.fields.length);
+  return <form className="notebook-thesis-editor thesis-compose" onSubmit={async event => {
     event.preventDefault();
     if (busy) return;
     setBusy(true);
@@ -37,32 +63,36 @@ function ThesisEditor({ initial, save, close }: {
     catch { setError(true); }
     finally { setBusy(false); }
   }}>
-    <fieldset disabled={busy}>
-      <legend>Choose a template</legend>
-      <div className="thesis-template-grid">{thesisTemplates.map(template => <button key={template.id} type="button"
-        className="thesis-template-option" data-template={template.id} aria-pressed={draft.template === template.id}
-        onClick={() => setDraft(value => ({ ...value, template: template.id,
-          fields: Array.from({ length: Math.max(value.fields.length, template.fields.length) }, (_, index) => value.fields[index] ?? '') }))}>
-        <span className="thesis-template-thumb" aria-hidden="true"><i /><i /><i /><i /></span>
-        <strong>{template.name}</strong>
-      </button>)}</div>
-    </fieldset>
-    <div className="journal-bar thesis-entry-source"><button type="button" disabled>Import Journal Entry</button><small>Coming soon</small></div>
-    <label>Report title<input value={draft.title} maxLength={160} required onChange={event => setDraft({ ...draft, title: event.target.value })} /></label>
-    <label>{layout.section}<textarea value={draft.body} maxLength={40_000} rows={7} onChange={event => setDraft({ ...draft, body: event.target.value })} /></label>
-    <div className="thesis-edit-fields">{layout.fields.map((field, index) => <label key={field}>{field}
-      <textarea rows={3} value={draft.fields[index] ?? ''} maxLength={5000} onChange={event => setDraft(value => ({ ...value,
-        fields: value.fields.map((text, position) => position === index ? event.target.value : text) }))} /></label>)}</div>
-    {draft.fields.slice(layout.fields.length).map((text, index) => {
-      const position = layout.fields.length + index;
-      return text.trim() && <label key={position}>Text from the previous template
-        <textarea value={text} rows={3} onChange={event => setDraft(value => ({ ...value,
-          fields: value.fields.map((field, fieldIndex) => fieldIndex === position ? event.target.value : field) }))} /></label>;
-    })}
-    {error && <p role="alert">Could not save the report. Reopen it and try again.</p>}
-    <div className="journal-bar"><button type="submit" className="journal-primary"
-      disabled={busy || !draft.title.trim() || draft.fields.slice(layout.fields.length).some(value => value.trim())}>
-      {busy ? 'Saving…' : 'Save Report'}</button><button type="button" onClick={close}>Cancel</button></div>
+    <div className="section-heading"><h2>Thesis Templates</h2></div>
+    <div className="folder-list thesis-template-links" role="group" aria-label="Thesis templates">
+      {thesisTemplates.map((template, index) => <span className="folder-choice" key={template.id}>
+        {index > 0 && <span className="folder-dot" aria-hidden="true">·</span>}
+        <button type="button" className={`folder-link${draft.template === template.id ? ' is-selected' : ''}`}
+          aria-pressed={draft.template === template.id} disabled={busy}
+          onClick={() => setDraft(value => ({ ...value, template: template.id,
+            fields: Array.from({ length: Math.max(value.fields.length, template.fields.length) }, (_, position) => value.fields[position] ?? '') }))}>
+          {template.name}
+        </button>
+      </span>)}
+    </div>
+    <div className="thesis-report thesis-edit-report" data-template={draft.template}>
+      <ReportHeading draft={draft} caption="Draft" source={sourceTitle} title={<input className="thesis-edit-title" aria-label="Report title"
+        value={draft.title} placeholder="Report title" maxLength={160} required onChange={event => setDraft({ ...draft, title: event.target.value })} />} />
+      <div className="journal-bar thesis-report-actions">
+        <button type="submit" className="journal-primary" disabled={busy || !draft.title.trim() || extraFields.some(value => value.trim())}>
+          {busy ? 'Saving…' : 'Save Report'}</button>
+        <button type="button" onClick={close} disabled={busy}>Cancel</button>
+        <button type="button" disabled title="Coming soon">Import Journal Entry</button>
+      </div>
+      <ReportSections draft={draft} change={setDraft} />
+      {extraFields.map((text, index) => {
+        const position = layout.fields.length + index;
+        return text.trim() && <label className="thesis-extra-field" key={position}>Text from the previous template
+          <textarea value={text} rows={3} onChange={event => setDraft(value => ({ ...value,
+            fields: value.fields.map((field, fieldIndex) => fieldIndex === position ? event.target.value : field) }))} /></label>;
+      })}
+      {error && <p role="alert">Could not save the report. Reopen it and try again.</p>}
+    </div>
   </form>;
 }
 
@@ -106,16 +136,15 @@ function Report({ report, reviews, saveReview, edit, share }: {
   const events = [...report.audit, ...(reviews ?? [])];
   const status = latestThesisDecision(reviews ?? report.audit);
   return <div className="thesis-report" data-template={report.template}>
-    <header><span>{thesisTemplate(report.template).name} · Version {report.revision}</span><h2>{report.title}</h2>
-      <small>Source note: {report.source.title} · {status}</small></header>
+    <ReportHeading draft={report} caption={`Version ${report.revision}`} title={<h2>{report.title}</h2>}
+      source={`${report.source.title} · ${status}`} />
     <div className="journal-bar thesis-report-actions">
       {edit && <button type="button" onClick={edit}>Edit Report</button>}
       <button type="button" className="journal-primary" onClick={() => downloadThesis(report, reviews)}>Download Document</button>
       <button type="button" aria-pressed={audit} onClick={() => setAudit(value => !value)}>Audit</button>
       {share}
     </div>
-    {audit ? <AuditPanel events={events} status={status} save={saveReview} /> : <div className="thesis-report-sections">{thesisSections(report).map(section =>
-      <section key={section.title}><h3>{section.title}</h3><p>{section.text || '—'}</p></section>)}</div>}
+    {audit ? <AuditPanel events={events} status={status} save={saveReview} /> : <ReportSections draft={report} />}
   </div>;
 }
 
@@ -184,7 +213,9 @@ export default function NotebookTheses({ reports, source, author, account, apply
     const previous = source && !selected ? undefined : mine;
     const from = previous?.source ?? (source && { id: source.id, title: source.note.title.trim() || 'Untitled note' });
     if (!from) return false;
-    const report = { ...draft, fields: draft.fields.slice(0, thesisTemplate(draft.template).fields.length),
+    const fieldCount = thesisTemplate(draft.template).fields.length;
+    const sectionTitles = Array.from({ length: fieldCount + 1 }, (_, index) => draft.sectionTitles?.[index]?.trim() ?? '');
+    const report = { ...draft, fields: draft.fields.slice(0, fieldCount), sectionTitles: sectionTitles.some(Boolean) ? sectionTitles : undefined,
       id: previous?.id ?? crypto.randomUUID(), source: from, revision: (previous?.revision ?? 0) + 1,
       audit: [...(previous?.audit ?? []), auditEvent(author, previous ? 'Updated' : 'Created')] };
     if (!validThesis(report)) return false;
@@ -198,20 +229,26 @@ export default function NotebookTheses({ reports, source, author, account, apply
   }
 
   if (editing) return <section className="notebook-theses" aria-label="Thesis editor">
-    <ThesisEditor initial={editing} save={save} close={() => setEditing(undefined)} />
+    <ThesisEditor initial={editing} sourceTitle={(source && !selected ? source.note.title.trim() : mine?.source.title) || 'Untitled note'}
+      save={save} close={() => setEditing(undefined)} />
   </section>;
 
   return <section className="notebook-theses" aria-label="Thesis reports">
-    <div className="journal-bar thesis-scope" role="group" aria-label="Report source">
-      <button type="button" aria-pressed={scope === 'mine'} onClick={() => { setSelected(undefined); setScope('mine'); }}>My Reports</button>
-      <button type="button" aria-pressed={scope === 'team'} onClick={() => { setSelected(undefined); setScope('team'); }}>Team Reports</button>
+    <div className="folder-list thesis-scope" role="group" aria-label="Report source">
+      {([['mine', 'My Reports'], ['team', 'Team Reports']] as const).map(([key, label], index) => <span className="folder-choice" key={key}>
+        {index > 0 && <span className="folder-dot" aria-hidden="true">·</span>}
+        <button type="button" className={`folder-link${scope === key ? ' is-selected' : ''}`} aria-pressed={scope === key}
+          onClick={() => { setSelected(undefined); setScope(key); }}>{label}</button>
+      </span>)}
     </div>
     <div className="thesis-shelf">
       <div className="thesis-report-list" aria-label={scope === 'mine' ? 'My thesis reports' : 'Shared thesis reports'}>
-        {scope === 'mine' ? sorted.map(report => <button key={report.id} type="button" aria-pressed={report.id === mine?.id} onClick={() => setSelected(report.id)}>
-          <strong>{report.title}</strong><small>{latestThesisDecision(report.audit)}</small></button>)
-          : shared.map(({ id, report, team }) => <button key={id} type="button" aria-pressed={id === remote?.id} onClick={() => setSelected(id)}>
-            <strong>{report.title}</strong><small>{team.name} · Version {report.revision}</small></button>)}
+        {scope === 'mine' ? sorted.map(report => <div key={report.id} className="dashboard-row"><button type="button" className="dashboard-link"
+          aria-current={report.id === mine?.id ? 'page' : undefined} onClick={() => setSelected(report.id)}>
+          <strong>{report.title}</strong><small>{latestThesisDecision(report.audit)}</small></button></div>)
+          : shared.map(({ id, report, team }) => <div key={id} className="dashboard-row"><button type="button" className="dashboard-link"
+            aria-current={id === remote?.id ? 'page' : undefined} onClick={() => setSelected(id)}>
+            <strong>{report.title}</strong><small>{team.name} · Version {report.revision}</small></button></div>)}
       </div>
       {scope === 'mine' ? mine ? <Report key={mine.id} report={mine} edit={() => { setSelected(mine.id); setEditing(mine); }}
         saveReview={(decision, comment) => apply({ type: 'update-journal-theses', update: current => current.some(item => item.id === mine.id && item.revision === mine.revision)

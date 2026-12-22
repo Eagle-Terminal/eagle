@@ -10,7 +10,7 @@ export const thesisTemplates = [
 export const thesisDecisions = ['Approved', 'Changes requested', 'Declined'] as const;
 export type ThesisDecision = typeof thesisDecisions[number];
 export type ThesisTemplateId = typeof thesisTemplates[number]['id'];
-export type ThesisDraft = { title: string; template: ThesisTemplateId; body: string; fields: string[] };
+export type ThesisDraft = { title: string; template: ThesisTemplateId; body: string; fields: string[]; sectionTitles?: string[] };
 export type ThesisAudit = { id: string; at: string; actor: string; action: 'Created' | 'Updated' | ThesisDecision; comment?: string };
 export type Thesis = ThesisDraft & { id: string; source: { id: string; title: string }; revision: number; audit: ThesisAudit[] };
 
@@ -24,6 +24,8 @@ export function validThesis(value: Thesis) {
       !Number.isSafeInteger(value.revision) || value.revision < 1 || !Array.isArray(value.audit) || !value.audit.length) return false;
   const template = thesisTemplates.find(item => item.id === value.template);
   return !!template && Array.isArray(value.fields) && value.fields.length === template.fields.length &&
+    (value.sectionTitles === undefined || Array.isArray(value.sectionTitles) && value.sectionTitles.length === template.fields.length + 1 &&
+      value.sectionTitles.every(title => textWithin(title, 80))) &&
     value.fields.every(field => textWithin(field, 5000)) && value.audit.every(event => event && textWithin(event.id, 80) &&
       dateValid(event.at) && textWithin(event.actor, 80) && (event.action === 'Created' || event.action === 'Updated' ||
         thesisDecisions.includes(event.action)) && (event.comment === undefined || textWithin(event.comment, 2000)));
@@ -47,8 +49,8 @@ export function latestThesisDecision(audit: readonly ThesisAudit[]) {
 
 export function thesisSections(draft: ThesisDraft) {
   const template = thesisTemplate(draft.template);
-  return [
-    { title: template.section, text: draft.body },
-    ...template.fields.map((title, index) => ({ title, text: draft.fields[index] ?? '' })),
-  ];
+  return [template.section, ...template.fields].map((title, index) => ({
+    title: draft.sectionTitles?.[index]?.trim() || title,
+    text: index === 0 ? draft.body : draft.fields[index - 1] ?? '',
+  }));
 }

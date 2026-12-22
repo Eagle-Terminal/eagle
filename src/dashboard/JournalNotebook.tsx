@@ -2,6 +2,7 @@ import { lazy, Suspense, useState } from 'react';
 import { DeleteForm, NameForm } from '../WorkspaceForms.tsx';
 import { ActionMenu, contextMenuHandlers, MoreActionsButton } from '../ActionMenu.tsx';
 import type { MenuAnchor } from '../ActionMenu.tsx';
+import { AccountDialog } from '../AccountPages.tsx';
 import { comparePins, togglePin } from '../pinOrder.ts';
 import type { ApplyAction } from '../useWorkspace.ts';
 import { easternCalendarDate } from './calendarDates.ts';
@@ -19,8 +20,8 @@ import type { TeamProfile } from './teams.ts';
 import type { ThesisSource } from './NotebookTheses.tsx';
 import './journalNotebook.css';
 
-const views = [['all', 'All Notes', '▤'], ['favorites', 'Favorites', '☆'], ['templates', 'Templates', '▧'],
-  ['theses', 'Thesis Reports', '▥'], ['trash', 'Trash', '×']] as const;
+const views = [['all', 'All Notes'], ['favorites', 'Favorites'], ['templates', 'Templates'],
+  ['theses', 'Thesis Reports'], ['trash', 'Trash']] as const;
 const NotebookTheses = lazy(() => import('./NotebookTheses.tsx'));
 const initialTools: NoteToolId[] = ['bold', 'italic', 'underline', 'bullet', 'numbered'];
 const titleOf = (note: NotebookEntry) => note.title.trim() || 'Untitled';
@@ -41,8 +42,8 @@ export function JournalNotebookPanel({ notebook = emptyNotebook, apply, history,
   const [view, setView] = useState('all');
   const [selected, setSelected] = useState<string>();
   const [query, setQuery] = useState('');
-  const [folderMenu, setFolderMenu] = useState<{ anchor: HTMLButtonElement; id?: string }>();
-  const [removeFolder, setRemoveFolder] = useState(false);
+  const [folderMenu, setFolderMenu] = useState<{ anchor: HTMLButtonElement; id: string }>();
+  const [folderDialog, setFolderDialog] = useState<{ id?: string; remove?: true }>();
   const [noteMenu, setNoteMenu] = useState<(MenuAnchor & { id: string })>();
   const [thesisSource, setThesisSource] = useState<ThesisSource>();
   const [chartAnchor, setChartAnchor] = useState<HTMLButtonElement>();
@@ -55,7 +56,7 @@ export function JournalNotebookPanel({ notebook = emptyNotebook, apply, history,
     return normalizeSearch([note.title, note.text, ...(note.tags ?? [])].join(' ')).includes(search);
   }).sort(([, a], [, b]) => comparePins(a, b) || (b.updatedOn ?? '').localeCompare(a.updatedOn ?? ''));
   const activeFolder = notebook.folders.find(folder => view === 'folder:' + folder.id);
-  const editedFolder = folderMenu?.id ? notebook.folders.find(folder => folder.id === folderMenu.id) : undefined;
+  const editedFolder = folderDialog?.id ? notebook.folders.find(folder => folder.id === folderDialog.id) : undefined;
   const [id, current] = rows.find(([key]) => key === selected) ?? rows[0] ?? [];
   const menuNote = noteMenu && notebook.entries[noteMenu.id];
 
@@ -99,23 +100,25 @@ export function JournalNotebookPanel({ notebook = emptyNotebook, apply, history,
   }
 
   return <section className="journal-notebook" aria-label="Notebook">
-    <aside className="journal-library-navigation" aria-label="Notebook navigation">
-      <button type="button" className="journal-primary" onClick={() => void createNote()}>+ New Note</button>
-      <div className="journal-library-list">
-        {views.map(([key, label, icon]) => <button key={key} type="button" aria-pressed={view === key}
-          onClick={() => { setView(key); setSelected(undefined); setThesisSource(undefined); }}><span className="journal-note-icon" aria-hidden="true">{icon}</span>{label}</button>)}
+    <aside className="notebook-navigation" aria-label="Notebook navigation">
+      <div className="section-heading notebook-heading"><h2>Notes</h2>
+        <button type="button" className="market-compact-button market-plus" title="New Note" aria-label="New Note"
+          onClick={() => void createNote()}>+</button>
       </div>
-      <div className="journal-library-heading"><span>Folders</span>
+      <div className="notebook-links">
+        {views.map(([key, label]) => <div key={key} className="dashboard-row"><button type="button" className="dashboard-link"
+          aria-current={view === key ? 'page' : undefined}
+          onClick={() => { setView(key); setSelected(undefined); setThesisSource(undefined); }}>{label}</button></div>)}
+      </div>
+      <div className="section-heading notebook-heading"><h2>Folders</h2>
         <button type="button" className="market-compact-button market-plus" title="New Folder" aria-label="New Folder" aria-haspopup="dialog"
-          aria-expanded={Boolean(folderMenu && !folderMenu.id)}
-          onClick={event => { setRemoveFolder(false); setFolderMenu(folderMenu && !folderMenu.id ? undefined : { anchor: event.currentTarget }); }}>+</button>
+          onClick={() => setFolderDialog({})}>+</button>
       </div>
-      <div className="journal-library-list">
-        {notebook.folders.map(folder => <div key={folder.id} className="notebook-row">
-          <button type="button" className="notebook-row-target" aria-pressed={view === 'folder:' + folder.id}
+      <div className="notebook-links">
+        {notebook.folders.map(folder => <div key={folder.id} className="dashboard-row notebook-row">
+          <button type="button" className="dashboard-link notebook-folder-link" aria-current={view === 'folder:' + folder.id ? 'page' : undefined}
             onClick={() => { setView('folder:' + folder.id); setSelected(undefined); }}><FolderIcon /><span>{folder.name}</span></button>
           <MoreActionsButton label={`Folder options ${folder.name}`} expanded={folderMenu?.id === folder.id} onClick={event => {
-            setRemoveFolder(false);
             setFolderMenu(folderMenu?.id === folder.id ? undefined : { id: folder.id, anchor: event.currentTarget });
           }} />
         </div>)}
@@ -127,9 +130,9 @@ export function JournalNotebookPanel({ notebook = emptyNotebook, apply, history,
     <section className="journal-notebook-list" aria-label="Notebook notes">
       {activeFolder && <div className="journal-library-heading"><strong>{activeFolder.name}</strong></div>}
       <SearchField label="Search notes" placeholder="Search" value={query} onChange={setQuery} />
-      <div className="journal-library-list">
-        {rows.map(([key, note]) => <div key={key} className="notebook-row">
-          <button type="button" className="notebook-row-target" aria-pressed={key === id} onClick={() => setSelected(key)}
+      <div className="notebook-links">
+        {rows.map(([key, note]) => <div key={key} className="dashboard-row notebook-row market-note-row">
+          <button type="button" className="dashboard-link notebook-note-link" aria-current={key === id ? 'page' : undefined} onClick={() => setSelected(key)}
             {...contextMenuHandlers(anchor => setNoteMenu({ ...anchor, id: key }))}>
             <strong>{titleOf(note)}</strong><small>{note.updatedOn ? journalDateLabel(note.updatedOn) : ''}</small>
             <span>{note.text || note.tags?.join(' · ') || '—'}</span>
@@ -177,8 +180,7 @@ export function JournalNotebookPanel({ notebook = emptyNotebook, apply, history,
           {current.snapshot && <NotebookChart snapshot={current.snapshot} remove={() => void editNote(id, { snapshot: undefined })} />}
         </>}
       </> : <div className="journal-library-empty">
-        <strong>Trading Notebook</strong>
-        <button type="button" className="journal-primary" onClick={() => void createNote()}>New Note</button>
+        <p>Create or select a note.</p>
       </div>}
     </div></>}
     {noteMenu && menuNote && <ActionMenu anchor={noteMenu.anchor} point={noteMenu.point} label="Notebook note options" onClose={() => setNoteMenu(undefined)}>
@@ -201,22 +203,27 @@ export function JournalNotebookPanel({ notebook = emptyNotebook, apply, history,
         }}>Move to Trash</button>
       </>}
     </ActionMenu>}
-    {folderMenu && <ActionMenu anchor={folderMenu.anchor} dialog label={editedFolder ? 'Folder Settings' : 'New Folder'}
-      onClose={() => setFolderMenu(undefined)}>
-      {removeFolder && editedFolder ? <DeleteForm label="Remove Notebook Folder" confirmLabel="Remove Folder"
-        onCancel={() => setRemoveFolder(false)} onConfirm={async () => {
+    {folderMenu && <ActionMenu anchor={folderMenu.anchor} label="Notebook folder options" onClose={() => setFolderMenu(undefined)}>
+      <button type="button" role="menuitem" onClick={() => { setFolderDialog({ id: folderMenu.id }); setFolderMenu(undefined); }}>Rename</button>
+      <hr className="action-menu-divider" />
+      <button type="button" role="menuitem" onClick={() => { setFolderDialog({ id: folderMenu.id, remove: true }); setFolderMenu(undefined); }}>Remove Folder</button>
+    </ActionMenu>}
+    {folderDialog && <AccountDialog title={folderDialog.remove ? 'Remove Folder' : editedFolder ? 'Rename Folder' : 'New Folder'}
+      onCancel={() => setFolderDialog(undefined)}>
+      {folderDialog.remove && editedFolder ? <DeleteForm label="Remove Notebook Folder" confirmLabel="Remove Folder"
+        onCancel={() => setFolderDialog(undefined)} onConfirm={async () => {
           const saved = await apply({ type: 'update-journal-notebook', update: state => ({
             folders: state.folders.filter(folder => folder.id !== editedFolder.id).map(folder =>
               folder.parentId === editedFolder.id ? { ...folder, parentId: editedFolder.parentId } : folder),
             entries: Object.fromEntries(Object.entries(state.entries).map(([key, entry]) =>
               [key, entry.folderId === editedFolder.id ? { ...entry, folderId: editedFolder.parentId } : entry])),
           }) });
-          if (saved) { setView('all'); setFolderMenu(undefined); }
+          if (saved) { setView('all'); setFolderDialog(undefined); }
         }}>
         <strong>Remove {editedFolder.name}?</strong>
         <p>Its notes stay in All Notes.</p>
-      </DeleteForm> : <>
-        <NameForm noun="folder" items={notebook.folders} item={editedFolder} onClose={() => setFolderMenu(undefined)} onSave={async name => {
+      </DeleteForm> : <div className="notebook-folder-form">
+        <NameForm noun="folder" items={notebook.folders} item={editedFolder} onClose={() => setFolderDialog(undefined)} onSave={async name => {
           const folderId = editedFolder?.id ?? crypto.randomUUID();
           const saved = await apply({ type: 'update-journal-notebook', update: state =>
             state.folders.some(folder => folder.id !== folderId && folder.name.toLowerCase() === name.toLowerCase()) ? state
@@ -225,9 +232,8 @@ export function JournalNotebookPanel({ notebook = emptyNotebook, apply, history,
           if (saved) setView('folder:' + folderId);
           return saved;
         }} />
-        {editedFolder && <button type="button" onClick={() => setRemoveFolder(true)}>Remove Folder</button>}
-      </>}
-    </ActionMenu>}
+      </div>}
+    </AccountDialog>}
     {chartAnchor && id && <ActionMenu anchor={chartAnchor} dialog label="Add Chart to Note" alignEnd onClose={() => setChartAnchor(undefined)}>
       <SnapshotPicker history={history} initial={symbol} onSave={snapshot => editNote(id, { snapshot })} onCancel={() => setChartAnchor(undefined)} />
     </ActionMenu>}
