@@ -23,4 +23,4 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           node --import ./test/register-tsx.mjs --test src/chart/chartView.test.ts src/chart/intraday.test.ts src/chart/liveSession.test.tsx
-          node --import ./test/register-tsx.mjs --test --test-name-pattern='reorders indicator panes|renders data bar rules|keeps loaded studies while zooming|keeps the chart and its studies intact|preserves and saves a zoom made before|carries the visible bars and the space on the right' src/chart/chartRules.test.tsx
+          node --import ./test/register-tsx.mjs --test --test-name-pattern='reorders indicator panes|draws different OHLC|renders data bar rules|keeps loaded studies while zooming|keeps the chart and its studies intact|preserves and saves a zoom made before|carries the visible bars and the space on the right' src/chart/chartRules.test.tsx
