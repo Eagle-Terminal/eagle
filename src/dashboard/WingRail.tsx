@@ -34,11 +34,12 @@ function edgeAt(host: DOMRect, x: number, y: number) {
   return { side, at: Math.min(0.94, Math.max(0.06, along)) };
 }
 
-export function WingTab({ panel, open, appName, onToggle, onMove }: {
+export function WingTab({ panel, open, appName, onToggle, onGrab, onMove }: {
   panel: DashboardPanel;
   open: boolean;
   appName: (kind: string) => string;
   onToggle: (id: string) => void;
+  onGrab: (id: string) => void;
   onMove: (id: string, side: WingSide, at: number) => void;
 }) {
   const wing = panel.wing!;
@@ -60,6 +61,8 @@ export function WingTab({ panel, open, appName, onToggle, onMove }: {
     if (!start) return;
     // Um tremido de dedo ainda é um toque: só vira arrasto depois de sair do lugar.
     if (!start.moved && Math.abs(event.clientX - start.x) < 4 && Math.abs(event.clientY - start.y) < 4) return;
+    // A gaveta abre centrada na asa, então sai de cena assim que a asa começa a andar.
+    if (!start.moved) onGrab(panel.id);
     start.moved = true;
     const host = event.currentTarget.closest('.grid-panel');
     if (host) setDragging(edgeAt(host.getBoundingClientRect(), event.clientX, event.clientY));
@@ -69,12 +72,17 @@ export function WingTab({ panel, open, appName, onToggle, onMove }: {
     const start = from.current;
     const place = dragging;
     from.current = null;
-    setDragging(null);
-    if (!start?.moved) return;
+    if (!start?.moved || !place) { setDragging(null); return; }
     // O clique vem logo depois de soltar: este não pode abrir a asa que acabou de andar.
     dragged.current = true;
-    if (place) onMove(panel.id, place.side, place.at);
+    // Soltou onde já estava: não há nada para gravar, e esperar a volta travaria a prévia.
+    if (place.side === wing.side && Math.abs(place.at - wing.at) < 1e-6) { setDragging(null); return; }
+    onMove(panel.id, place.side, place.at);
   }
+
+  /* A prévia só sai quando o lugar gravado chega. Largá-la ao soltar devolve a asa ao
+     ponto de onde ela saiu por um quadro, e é isso que se vê como uma piscada. */
+  useEffect(() => setDragging(null), [wing.side, wing.at]);
 
   return <button type="button" className="chart-wing" data-side={spot.side} data-open={open || undefined}
     data-dragging={dragging ? '' : undefined} style={{ '--wing-at': spot.at } as CSSProperties}

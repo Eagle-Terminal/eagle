@@ -363,10 +363,20 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   const panelPopups = usePanelPopups(panels.map(panel => panel.id));
   const closeAllWings = useCallback(() => setOpenWings(current => Object.keys(current).length ? {} : current), []);
   useCloseWingsOutside(Object.keys(openWings).length > 0, closeAllWings);
+  /* O lugar novo entra na lista na hora, como nos outros movimentos da página: esperar
+     a gravação voltar deixaria a asa um quadro no lugar antigo. */
   function moveWing(id: string, side: WingSide, at: number) {
     const wing = wings.find(panel => panel.id === id)?.wing;
+    if (!wing) return;
+    startTransition(async () => {
+      showPanels(savedPanels.map(panel => panel.id === id ? { ...panel, wing: { ...wing, side, at } } : panel));
+      await apply({ type: 'move-wing', folderId: dashboard.folderId, id: dashboard.id, panelId: id, side, at });
+    });
+  }
+
+  function grabWing(id: string) {
+    const wing = wings.find(panel => panel.id === id)?.wing;
     if (wing) closeWing(wingSlot(wing));
-    void apply({ type: 'move-wing', folderId: dashboard.folderId, id: dashboard.id, panelId: id, side, at });
   }
 
   function toggleWing(id: string) {
@@ -822,7 +832,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
           sai logo depois para abrir por cima do gráfico, uma por borda. */}
       {chartWings.map(item => <Fragment key={item.id}>
         <WingTab panel={item} open={openWings[wingSlot(item.wing!)] === item.id} appName={appName}
-          onToggle={toggleWing} onMove={moveWing} />
+          onToggle={toggleWing} onGrab={grabWing} onMove={moveWing} />
         {openWings[wingSlot(item.wing!)] === item.id && renderPanel({ panel: item, rect: item })}
       </Fragment>)}
       {!joined && !popup && wingSide === undefined && RESIZE_EDGES.map(edge => <button key={edge} type="button" className={`grid-panel-resize grid-panel-resize-${edge}`}
