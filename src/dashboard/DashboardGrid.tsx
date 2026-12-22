@@ -54,6 +54,9 @@ import type { JournalNotebook, ModelBook } from './journalLibrary.ts';
 import type { Thesis } from './theses.ts';
 import { AddJournalTrade, JournalTrades } from './JournalTrades.tsx';
 import type { JournalTrade } from './journalTrades.ts';
+import { journalShareApps, type JournalShareData } from './journalShare.ts';
+import { JournalGuestLibrary } from './JournalGuestLibrary.tsx';
+import type { Theme } from '../appearance.ts';
 import { defaultOpenPositions } from './openPositions.ts';
 import type { OpenPosition, OpenPositionsSettings } from './openPositions.ts';
 import { IndustryRanks, IndustryRanksToolbar } from './IndustryRanks.tsx';
@@ -206,7 +209,7 @@ const EDGE_LABELS: Record<ResizeEdge, string> = {
 };
 
 /** Grade de painéis e catálogo de Add Apps. */
-export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, openPositions, journalTrades, journalRange = allJournalDates, onJournalRange, journalNotebook, journalModelBooks, journalTheses, journalAuthor = 'Notebook owner', journalMarket, aiTerminal, team, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, chartLibrary = DEFAULT_CHART_LIBRARY, drawingSources = [], layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings, appSounds }: {
+export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, openPositions, journalTrades, journalRange = allJournalDates, onJournalRange, journalNotebook, journalModelBooks, journalTheses, journalAuthor = 'Notebook owner', journalMarket, aiTerminal, team, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, chartLibrary = DEFAULT_CHART_LIBRARY, drawingSources = [], layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings, appSounds, guestJournal }: {
   dashboard: LocatedDashboard;
   alerts?: AssetAlert[];
   alertHistory?: AssetAlertTrigger[];
@@ -219,8 +222,9 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   journalAuthor?: string;
   journalModelBooks?: ModelBook[];
   journalMarket?: MarketData;
+  guestJournal?: JournalShareData;
   aiTerminal?: AiTerminalState;
-  team?: { profile: TeamProfile; dashboards: readonly LocatedDashboard[] };
+  team?: { profile: TeamProfile; dashboards: readonly LocatedDashboard[]; theme: Theme };
   apply: ApplyAction;
   undo?: () => Promise<boolean>;
   catalogAnchor: HTMLElement | null;
@@ -355,7 +359,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
       .map(list => ({ id: list.id, name: list.name, symbols: list.symbols })), [market.lists]);
   const [reportPicker, setReportPicker] = useState<{ id: string; anchor: HTMLButtonElement; point?: { x: number; y: number } }>();
   const [separatorMenu, setSeparatorMenu] = useState<{ id: string; anchor: HTMLButtonElement }>();
-  const apps = useMemo(() => appsWithCustomEntries(customApps), [customApps]);
+  const apps = useMemo(() => guestJournal ? journalShareApps : appsWithCustomEntries(customApps), [customApps, guestJournal]);
   const byKind = useMemo(() => new Map(apps.map(app => [app.kind, app])), [apps]);
   const watchlistMarket = useWatchlistMarket(watchMarket, savedPanels.some(panel => panel.kind === 'watchlist') ? 'dashboard' : undefined);
   const connections = useDashboardConnections(dashboard.id, dashboard.panels ?? NO_PANELS, byKind, watchlistMarket);
@@ -520,7 +524,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
     const content = app ? `${title} under construction` : `App "${panel.kind}" unavailable`;
     const size = panel.size ?? (panel.large ? 'large' : 'normal');
     const watchlist = panel.kind === 'watchlist';
-    const linkable = !!program || watchlist || panel.kind === 'chart' || panel.kind === 'fundamentals' || panel.kind === 'notes';
+    const linkable = !guestJournal && (!!program || watchlist || panel.kind === 'chart' || panel.kind === 'fundamentals' || panel.kind === 'notes');
     const linkColor = panel.color ?? DEFAULT_LINK_COLOR;
     const panelSymbol = symbolFor(linkColor);
     const panelSelectSymbol = linkColor === DEFAULT_LINK_COLOR ? selectSymbol : selectSymbolFor(linkColor);
@@ -643,10 +647,10 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
           : analystRatings ? <AnalystRatingsToolbar data={ratingsMarket} settings={analystRatings} onSettings={setAnalystRatings} />
           : topMovers ? <TopMoversToolbar data={moversMarket} settings={topMovers} onSettings={setTopMovers} />
           : primaryJournalPanel?.id === panel.id && onJournalRange ? <>
-            {panel.kind === 'journal-trades' && <AddJournalTrade apply={apply} />}
+            {!guestJournal && panel.kind === 'journal-trades' && <AddJournalTrade apply={apply} />}
             <JournalControls range={journalRange} onRange={onJournalRange} />
-          </> : panel.kind === 'journal-trades' ? <AddJournalTrade apply={apply} />
-          : positionList ? <AddOpenPosition initialTicker={symbol ?? undefined} apply={apply} />
+          </> : panel.kind === 'journal-trades' ? !guestJournal && <AddJournalTrade apply={apply} />
+          : positionList ? !guestJournal && <AddOpenPosition initialTicker={symbol ?? undefined} apply={apply} />
           : industryRanks ? <IndustryRanksToolbar data={market} settings={industryRanks} onSettings={setIndustryRanks} />
           : seasonality ? <SeasonalityControls settings={seasonality} onSettings={setSeasonality} />
           : panel.kind === 'grotection'
@@ -742,6 +746,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
       {header()}
       <div className="grid-panel-content">
         {panel.kind === 'fundamentals' ? <MetricsPanel symbol={panelSymbol} data={market} update={updateMarket} />
+          : guestJournal && (panel.kind === 'notes' || panel.kind === 'journal-notebook' || panel.kind === 'journal-model-books')
+            ? <JournalGuestLibrary data={guestJournal} kind={panel.kind} />
           : panel.kind === 'notes' ? <NotesPanel symbol={panelSymbol} data={market} selectSymbol={panelSelectSymbol} update={updateMarket} />
           : watchlist ? panel.watchlist
             ? <IndependentWatchlist {...watchlistProps} floating={popup?.mode === 'floating'} panel={panel} market={market} today={calendarToday} />
@@ -750,7 +756,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             onSettings={bubbleChart => updateOptions(panel.id, { bubbleChart })} />
           : panel.kind === 'team' ? team
             ? <Suspense fallback={<p className="grid-panel-placeholder" role="status">Loading Team…</p>}>
-              <TeamPanel account={team.profile} dashboards={team.dashboards} notebook={journalNotebook} market={market} />
+              <TeamPanel account={team.profile} dashboards={team.dashboards} notebook={journalNotebook} market={market}
+                journal={{ trades: journalTrades, positions: openPositions, notebook: journalNotebook, books: journalModelBooks, theme: team.theme }} />
             </Suspense>
             : <p className="grid-panel-placeholder" role="status">Team collaboration is unavailable on this deployment.</p>
           : panel.kind === 'ai-terminal' ? <AiTerminal data={market} state={aiTerminal} selected={symbol}
@@ -794,7 +801,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             selected={symbol} selectSymbol={selectSymbol} update={updateMarket} apply={apply} />
           : topMovers ? <TopMovers data={moversMarket} settings={topMovers} onSettings={setTopMovers}
             selected={symbol} selectSymbol={selectSymbol} update={updateMarket} apply={apply} />
-          : panel.kind === 'journal-trades' ? <JournalTrades trades={journalRows} apply={apply} history={journalHistory} />
+          : panel.kind === 'journal-trades' ? <JournalTrades trades={journalRows} apply={guestJournal ? undefined : apply} history={journalHistory} />
           : panel.kind === 'journal-notebook' ? <JournalNotebookPanel notebook={journalNotebook} theses={journalTheses} author={journalAuthor} account={team?.profile}
             apply={apply} history={journalHistory} symbol={journalSymbol} />
           : panel.kind === 'journal-model-books' ? <ModelBooksPanel books={journalModelBooks}
@@ -802,7 +809,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
           : isJournalOverview(panel.kind) ? <JournalOverview kind={panel.kind} summary={journalStats} endDate={journalRange.to}
             history={journalMarket} />
           : positionList ? <OpenPositions positions={openPositions} selected={symbol} selectSymbol={selectSymbol}
-            apply={apply} settings={positionList} onSettings={setPositionList} />
+            apply={guestJournal ? undefined : apply} settings={positionList} onSettings={setPositionList} />
           : industryRanks ? <IndustryRanks key={industryRanks.level} data={market} settings={industryRanks}
             onSettings={setIndustryRanks} selected={symbol} selectSymbol={selectSymbol} update={updateMarket} />
           : panel.kind === 'performance-chart' ? <PerformanceChart data={priceMarket}
@@ -885,7 +892,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
       orientation={selectedSeparator.separatorOrientation ?? 'horizontal'} canRotate={direction => gaps.some(gap => gap.axis === (direction === 'vertical' ? 'x' : 'y'))}
       onRotate={direction => rotateSeparator(selectedSeparator, direction)}
       onDelete={() => save(panels.filter(panel => panel.id !== selectedSeparator.id))} onClose={() => setSeparatorMenu(undefined)} />}
-    {catalogOpen && <AppsCatalog onAddSeparator={selectableGaps.length ? addSeparator : undefined} themeSettings={themeSettings}
+    {catalogOpen && <AppsCatalog journalOnly={!!guestJournal} onAddSeparator={selectableGaps.length ? addSeparator : undefined} themeSettings={themeSettings}
  soundsEnabled={appSounds} onOpenAppPage={onOpenAppPage} apps={apps} preferences={catalogPreferences} layout={layout} onPreference={onPreference} onAdd={add}
       onDelete={kind => apply({ type: 'delete-catalog-app', kind })} onClose={closeCatalog}
       onMove={(kind, from, to, insertion) => apply({ type: 'move-catalog-app', kind, from, to, insertion })}

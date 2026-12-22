@@ -1,6 +1,7 @@
 import { eagleTeamFetch } from '../eagleFetch.ts';
 import type { Team, TeamCommand, TeamMessage, TeamProfile } from '../dashboard/teams.ts';
 import type { ThesisAudit, ThesisDecision } from '../dashboard/theses.ts';
+import type { JournalShare, JournalShareSummary } from '../dashboard/journalShare.ts';
 
 export type TeamDirectory = { teams: Team[]; profiles: TeamProfile[]; contacts: string[] };
 
@@ -28,3 +29,9 @@ export const sendTeamCommand = (command: TeamCommand) => rpc<boolean>('eagle_tea
 export const getThesisReviews = (id: string, signal?: AbortSignal) => rpc<ThesisAudit[]>('eagle_team_thesis_reviews', { item_id: id }, signal);
 export const saveThesisReview = (id: string, decision: ThesisDecision, comment: string) =>
   rpc<ThesisAudit[]>('eagle_team_thesis_reviews', { item_id: id, decision, comment });
+export const getJournalShares = (team: string, signal?: AbortSignal) =>
+  rpc<JournalShareSummary[]>('eagle_team_journal_shares', { action: 'list', team, share: null, snapshot: null, source: null }, signal);
+export const publishJournalShare = (team: string, share: string | null, source: string, snapshot: JournalShare) =>
+  rpc<string | null>('eagle_team_journal_shares', { action: 'publish', team, share, snapshot, source });
+export const revokeJournalShare = (team: string, share: string) =>
+  rpc<boolean>('eagle_team_journal_shares', { action: 'revoke', team, share, snapshot: null, source: null });

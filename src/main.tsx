@@ -8,7 +8,9 @@ const config = accessConfig(
   import.meta.env.EAGLE_ACCESS_ENV, import.meta.env.EAGLE_STAGING_PROJECT_REF,
 );
 const local = config === 'local' && import.meta.env.DEV && ['127.0.0.1', 'localhost', '[::1]'].includes(window.location.hostname);
-const passwordLink = takePasswordLink();
+const journalLink = new URLSearchParams(window.location.hash.slice(1)).get('journal-share');
+const passwordLink = journalLink === null ? takePasswordLink() : null;
+const JournalGuest = lazy(() => import('./dashboard/JournalGuest.tsx'));
 const LocalApp = lazy(async () => ({ default: (await import('./App.tsx')).App }));
 const Access = lazy(async () => {
   if (typeof config === 'string') throw new Error('Invalid Eagle access configuration');
@@ -19,7 +21,8 @@ const Access = lazy(async () => {
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <Suspense fallback={<div className="eagle-loading" role="status" aria-label="Loading Eagle"><img src="/assets/eagle.png" alt="" /></div>}>
-      {local && !passwordLink ? <LocalApp />
+      {journalLink !== null && typeof config !== 'string' ? <JournalGuest config={config} link={journalLink} />
+        : local && !passwordLink ? <LocalApp />
         : config === 'invalid' || config === 'local' ? <main className="eagle-start" role="alert">Eagle access is not configured.</main>
         : <Access />}
     </Suspense>

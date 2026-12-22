@@ -181,6 +181,7 @@ begin
   perform pg_temp.denied('select public.eagle_team_state()');
   perform pg_temp.denied('select public.eagle_team_command(''{}''::jsonb)');
   perform pg_temp.denied('select public.eagle_team_thesis_reviews(''00000000-0000-0000-0000-100000000005'')');
+  perform pg_temp.denied('select public.eagle_team_journal_shares(''list'',''00000000-0000-0000-0000-100000000001'',null,null,null)');
   perform pg_temp.denied('select * from public.library_publish(''blocked'',''Panel'',false,0,''{}'',''source'')');
   perform pg_temp.denied('select * from public.library_counts()');
   perform pg_temp.denied('select * from public.library_my_projects()');
@@ -190,6 +191,57 @@ begin
   perform pg_temp.denied('select * from public.library_sources');
   perform pg_temp.denied('insert into public.library_favorites(publication_id) values (gen_random_uuid())');
 end $$;
+
+set local role authenticated;
+do $$
+declare
+  manager constant text := '00000000-0000-0000-0000-000000000001';
+  analyst constant text := '00000000-0000-0000-0000-000000000002';
+  desk constant uuid := '00000000-0000-0000-0000-100000000001';
+  snapshot constant jsonb := '{"name":"Client Journal","theme":"golden-hour","panels":[{"id":"p","kind":"journal-trades","x":0,"y":0,"w":36,"h":36}],"data":{}}';
+  link uuid;
+begin
+  perform pg_temp.login(manager);
+  begin
+    perform public.eagle_team_journal_shares('publish', desk, null,
+      jsonb_set(snapshot, '{panels,0,kind}', '"watchlist"'), 'journal');
+    raise exception 'An unsupported app was published';
+  exception when invalid_parameter_value then null;
+  end;
+  link := (public.eagle_team_journal_shares('publish', desk, null, snapshot, 'journal') #>> '{}')::uuid;
+  assert public.eagle_team_journal_shares('list', desk, null, null, null)->0->>'source' = 'journal';
+  perform set_config('eagle.test_guest_link', link::text, true);
+
+  perform pg_temp.login(analyst);
+  perform pg_temp.denied(format('select public.eagle_team_journal_shares(''list'',%L,null,null,null)', desk));
+  perform pg_temp.denied(format('select public.eagle_team_journal_shares(''publish'',%L,null,%L,''journal'')', desk, snapshot));
+  perform pg_temp.denied(format('select public.eagle_team_journal_shares(''revoke'',%L,%L,null,null)', desk, link));
+end $$;
+reset role;
+set local role anon;
+do $$
+begin
+  assert public.eagle_guest_journal(current_setting('eagle.test_guest_link')::uuid)->>'name' = 'Client Journal';
+  assert public.eagle_guest_journal(current_setting('eagle.test_guest_link')::uuid)->'source' is null;
+  assert public.eagle_guest_journal('00000000-0000-0000-0000-000000000001') is null;
+  perform pg_temp.denied('select * from eagle_team.journal_shares');
+  perform pg_temp.denied('select public.eagle_team_journal_shares(''list'',''00000000-0000-0000-0000-100000000001'',null,null,null)');
+end $$;
+reset role;
+set local role authenticated;
+select pg_temp.login('00000000-0000-0000-0000-000000000001');
+do $$
+begin
+  assert public.eagle_team_journal_shares('revoke','00000000-0000-0000-0000-100000000001',
+    current_setting('eagle.test_guest_link')::uuid,null,null) = 'true'::jsonb;
+end $$;
+reset role;
+set local role anon;
+do $$
+begin
+  assert public.eagle_guest_journal(current_setting('eagle.test_guest_link')::uuid) is null;
+end $$;
+reset role;
 
 set local role authenticated;
 do $$
