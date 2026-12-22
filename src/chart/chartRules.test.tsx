@@ -249,6 +249,30 @@ it('keeps loaded studies while zooming and flushes the latest view before leavin
   }
 });
 
+it('keeps the chart and its studies intact when the new ticker repeats the live bars after a zoom', async () => {
+  const service = chartService();
+  try {
+    const saved: SavedChartView = { symbol: 'AAPL', interval: '1D', follow: true, bars: 40, offset: 10, from: 0, to: 0 };
+    const { control } = await open(service, 'AAPL', '1D', { views: { '1D': saved } });
+    await act(async () => control.setSymbol('AVGO'));
+    await settle(service);
+    const chart = control.chart!;
+    await wheel(chart, { deltaY: 100 });
+    await gestureSaved();
+    const zoom = viewOf(chart);
+    const timeline = chart.times;
+    const series = chart.panes.flatMap(pane => pane.series);
+    assert.ok(timeline.length > 40 && series.length >= 4);
+    const data = series.map(line => line.data);
+
+    await act(async () => { await refreshLiveSessions(); });
+    await settle(service);
+    assert.equal(chart.times, timeline, 'the same bars do not replace the timeline');
+    assert.deepEqual(viewOf(chart), zoom);
+    series.forEach((line, index) => assert.equal(line.data, data[index], 'the same bars do not replace indicator or candle data'));
+  } finally { service.close(); }
+});
+
 describe('the 20 timeframes of the Eagle', () => {
   it('are open to every symbol of the catalog, through the chart search and the history route', () => {
     assert.equal(historyPilot, true);
