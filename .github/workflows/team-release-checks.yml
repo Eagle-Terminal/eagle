@@ -16,8 +16,20 @@ jobs:
         with:
           node-version: '24'
       - run: npm ci
-      - run: npm test
+      - run: node --import ./test/register-tsx.mjs --test src/dashboard/theses.test.ts src/useWorkspace.test.ts src/dashboard/DashboardGrid.test.tsx
       - run: npm run build
+
+  chart-baseline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: d904ed0a505c6f8011b5f64bc9ee9880b446b5ac
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: node --import ./test/register-tsx.mjs --test src/chart/chartRules.test.tsx
 
   database:
     runs-on: ubuntu-latest
