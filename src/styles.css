@@ -3543,3 +3543,38 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .wing-settings-add { display: grid; gap: 6px; }
 .wing-settings-add label { display: grid; gap: 3px; font-size: 11px; color: var(--muted); }
 .wing-settings-add select { width: 100%; }
+
+/* Strategies: a watchlist de estratégias. A lista usa a mesma mesa das watchlists,
+   para quem conhece uma conhecer a outra; o editor abre no lugar da lista, porque a
+   caixa é estreita e uma janela por cima esconderia justamente o que se está editando. */
+.strategies-panel { display: flex; flex-direction: column; min-height: 0; overflow: auto; }
+.strategies-panel table { width: 100%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
+.strategies-panel th, .strategies-panel td { overflow: hidden; padding: 3px 7px; border-bottom: 1px solid var(--row-line, #272727); white-space: nowrap; text-align: left; }
+.strategies-panel thead th { position: sticky; top: 0; z-index: 1; background: var(--surface-raised, #151515); color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .04em; }
+.strategies-panel tbody th { font-weight: 600; }
+.strategies-panel .strategy-summary { max-width: 0; width: 45%; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.strategies-panel .market-stock-actions { width: 1%; text-align: right; }
+.strategies-panel .market-stock-actions button { display: inline-block; width: auto; padding: 0 5px; }
+.strategies-tools { display: flex; align-items: center; gap: 6px; padding: 4px 6px; }
+.strategies-tools .market-compact-button { width: auto; padding: 0 7px; }
+
+.strategy-editor { display: grid; gap: 8px; padding: 8px; font-size: 12px; }
+.strategy-field { display: grid; gap: 3px; color: var(--muted); font-size: 11px; }
+.strategy-field input, .strategy-field select, .strategy-field textarea { color: var(--text, #eaeaea); font: inherit; }
+.strategy-editor textarea { resize: vertical; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11px; }
+.strategy-modes { display: flex; gap: 4px; }
+.strategy-modes .market-compact-button { width: auto; padding: 0 9px; }
+.strategy-modes .market-compact-button[data-active] { border-color: var(--gold); color: var(--gold); }
+.strategy-hint { margin: 0; color: var(--muted); font-size: 11px; }
+.strategy-rules { display: grid; gap: 4px; margin: 0; padding: 6px; border: 1px solid var(--line, #232323); border-radius: 3px; }
+.strategy-rules legend { padding: 0 4px; color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .04em; }
+/* Lado esquerdo, comparação e lado direito na mesma linha: é como a regra se lê. */
+.strategy-rule { display: grid; grid-template-columns: 1fr auto 1fr auto; gap: 4px; align-items: center; }
+.strategy-rules .market-compact-button.market-plus,
+.strategies-tools .market-compact-button.market-plus { width: auto; justify-self: start; padding: 0 7px; border-color: var(--control-line, #303030); font: inherit; }
+.strategy-universe, .strategy-window { display: grid; grid-template-columns: auto 1fr; gap: 4px; }
+.strategy-window input { width: 72px; }
+.strategy-error { margin: 0; color: var(--danger, #e2544a); font-size: 11px; }
+.strategy-editor-actions { display: flex; gap: 6px; }
+.strategy-editor-actions .market-compact-button { width: auto; padding: 0 9px; }
+.strategy-editor-actions .market-compact-button[data-active] { border-color: var(--gold); color: var(--gold); }

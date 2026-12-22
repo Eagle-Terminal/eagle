@@ -1,5 +1,7 @@
 import { validTheses } from './dashboard/theses.ts';
 import type { Thesis } from './dashboard/theses.ts';
+import { validStrategies } from './dashboard/strategies.ts';
+import type { Strategy } from './dashboard/strategies.ts';
 import type { SeparatorOrientation } from './dashboard/SeparatorActions.tsx';
 import { isAppPage, isSettingsPageId } from './settingsNavigation.ts';
 import type { AppPage, SettingsPageId } from './settingsNavigation.ts';
@@ -177,6 +179,8 @@ export type Workspace = {
   journalTrades?: JournalTrade[];
   journalNotebook?: JournalNotebook;
   journalTheses?: Thesis[];
+  /* Da conta, como as watchlists: a estratégia criada numa página existe em todas. */
+  strategies?: Strategy[];
   journalModelBooks?: ModelBook[];
   assetAlerts?: AssetAlert[];
   assetAlertTriggers?: AssetAlertTrigger[];
@@ -206,6 +210,7 @@ export type Action =
   | { type: 'review-journal-trade'; id: string; review: JournalTradeReview }
   | { type: 'update-journal-notebook'; update: (notebook: JournalNotebook) => JournalNotebook }
   | { type: 'update-journal-theses'; update: (reports: Thesis[]) => Thesis[] }
+  | { type: 'update-strategies'; update: (strategies: Strategy[]) => Strategy[] }
   | { type: 'update-journal-model-books'; update: (books: ModelBook[]) => ModelBook[] }
   | { type: 'edit-open-position'; id: string; changes: Partial<OpenPositionDraft> }
   | { type: 'remove-open-position'; id: string }
@@ -712,6 +717,11 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       const current = state.journalTheses ?? [];
       const next = action.update(current);
       return next !== current && validTheses(next) ? { ...state, journalTheses: next } : state;
+    }
+    case 'update-strategies': {
+      const current = state.strategies ?? [];
+      const next = action.update(current);
+      return next !== current && validStrategies(next) ? { ...state, strategies: next } : state;
     }
     case 'update-journal-model-books': {
       const current = state.journalModelBooks ?? emptyModelBooks;
@@ -1429,6 +1439,7 @@ export function parseWorkspace(value: string): Workspace | null {
     if (state.journalDateRange !== undefined && !validJournalRange(state.journalDateRange)) return null;
     if (state.journalNotebook !== undefined && !validJournalNotebook(state.journalNotebook)) return null;
     if (state.journalTheses !== undefined && !validTheses(state.journalTheses)) return null;
+    if (state.strategies !== undefined && !validStrategies(state.strategies)) return null;
     if (state.journalModelBooks !== undefined && !validModelBooks(state.journalModelBooks)) return null;
     if (state.journalTrades !== undefined && !validJournalTrades(state.journalTrades)) return null;
     if (state.openPositions !== undefined && (!Array.isArray(state.openPositions) || !state.openPositions.every(validOpenPosition) ||

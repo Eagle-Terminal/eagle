@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { allDashboards, BRAND_DIVIDER, HOME_DASHBOARD_ID, MARKETS_DASHBOARD_ID, dashboardIsPinned, dashboardTabQualifiers, initialWorkspace, keepWorkspaceView, parseWorkspace, topbarDividerGaps, visibleDashboards, workspaceReducer as reduce } from './workspace.ts';
 import type { TopbarDivider, Workspace } from './workspace.ts';
 import { DEFAULT_MARKET } from './dashboard/marketData.ts';
+import { emptyStrategy } from './dashboard/strategies.ts';
 
 function screener(): Workspace {
   let state = reduce(initialWorkspace(), { type: 'create-folder', id: 'screener', name: 'Screener' });
@@ -680,4 +681,22 @@ test('wings ride any edge of their chart, as many as wanted, and go when the cha
   // Apagar o gráfico leva as asas dele junto.
   state = reduce(state, { type: 'set-dashboard-panels', folderId, id, panels: panels().filter(panel => panel.id !== 'c1') });
   assert.deepEqual(panels().map(panel => panel.id), ['c2', 'n1']);
+});
+
+test('as estratégias ficam na conta, e uma inválida não derruba o que já estava lá', () => {
+  const at = '2026-12-22T00:00:00.000Z';
+  const breakout = emptyStrategy('s1', 'Breakout', 'AAPL', at);
+  const valida = { ...breakout, entry: [{ left: 'close', op: '>' as const, right: 'sma(200)' }] };
+  const state = reduce(initialWorkspace(), { type: 'update-strategies', update: () => [valida] });
+  assert.deepEqual(state.strategies, [valida]);
+
+  // Uma estratégia de regras sem regra nenhuma é recusada, e o estado fica como estava.
+  assert.equal(reduce(state, { type: 'update-strategies', update: () => [breakout] }), state);
+  // Id repetido também não entra.
+  assert.equal(reduce(state, { type: 'update-strategies', update: list => [...list, valida] }), state);
+
+  // Gravada em formato que esta versão não conhece, a conta inteira não é lida.
+  const texto = JSON.stringify({ ...state, strategies: [{ ...valida, window: { unit: 'weeks', amount: 2 } }] });
+  assert.equal(parseWorkspace(texto), null);
+  assert.deepEqual(parseWorkspace(JSON.stringify(state))?.strategies, [valida]);
 });

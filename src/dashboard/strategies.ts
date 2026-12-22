@@ -1,0 +1,105 @@
+/* Uma estratégia é da conta, não da página: quem cria uma no Markets encontra a mesma
+   no Journal, como as watchlists. Ela nasce na caixa Strategies e só lá é editada.
+
+   São três jeitos de dizer o que ela faz. Em "rules" a pessoa monta a regra sem
+   escrever nada: métrica da casa, comparação e valor. Em "code" ela escreve, para o
+   que as regras não alcançam. Em "manual" não há regra nenhuma — é a estratégia
+   discricionária, cujos resultados saem dos trades que já estão no Journal. */
+
+export const STRATEGY_MODES = ['rules', 'code', 'manual'] as const;
+export type StrategyMode = typeof STRATEGY_MODES[number];
+
+export const RULE_OPS = ['>', '>=', '<', '<=', 'crosses above', 'crosses below'] as const;
+export type RuleOp = typeof RULE_OPS[number];
+/* Os dois lados são texto porque o lado direito tanto pode ser um número quanto outra
+   métrica: "close > sma(200)" e "rsi(14) < 30" são a mesma forma. */
+export type StrategyRule = { left: string; op: RuleOp; right: string };
+
+export const WINDOW_UNITS = ['months', 'years'] as const;
+export type WindowUnit = typeof WINDOW_UNITS[number];
+/* Quanto de história o backtest usa. Guardado como unidade e quantidade, e não como
+   datas, para a mesma estratégia render o mesmo recorte amanhã. */
+export type StrategyWindow = { unit: WindowUnit; amount: number };
+
+/** Sobre o que o backtest roda: um ticker só, ou uma watchlist inteira de ativos. */
+export type StrategyUniverse = { kind: 'symbol'; symbol: string } | { kind: 'watchlist'; id: string };
+
+export type Strategy = {
+  id: string;
+  name: string;
+  mode: StrategyMode;
+  entry: StrategyRule[];
+  exit: StrategyRule[];
+  code: string;
+  universe: StrategyUniverse;
+  window: StrategyWindow;
+  created: string;
+  updated: string;
+};
+
+export const MAX_STRATEGIES = 200;
+export const MAX_STRATEGY_RULES = 20;
+/* O mesmo limite dos painéis do Builder: é o mesmo editor e a mesma ordem de grandeza. */
+export const MAX_STRATEGY_CODE = 100_000;
+const WINDOW_LIMIT: Record<WindowUnit, number> = { months: 600, years: 50 };
+
+const textWithin = (value: unknown, length: number): value is string =>
+  typeof value === 'string' && value.length <= length;
+const dateValid = (value: unknown): value is string => textWithin(value, 30) && Number.isFinite(Date.parse(value));
+
+export function validRule(value: StrategyRule) {
+  return !!value && typeof value === 'object' && RULE_OPS.includes(value.op) &&
+    textWithin(value.left, 120) && !!value.left.trim() && textWithin(value.right, 120) && !!value.right.trim();
+}
+
+export function validWindow(value: StrategyWindow) {
+  return !!value && typeof value === 'object' && WINDOW_UNITS.includes(value.unit) &&
+    Number.isSafeInteger(value.amount) && value.amount >= 1 && value.amount <= WINDOW_LIMIT[value.unit];
+}
+
+export function validUniverse(value: StrategyUniverse) {
+  if (!value || typeof value !== 'object') return false;
+  if (value.kind === 'symbol') return textWithin(value.symbol, 12) && !!value.symbol.trim();
+  return value.kind === 'watchlist' && textWithin(value.id, 80) && !!value.id;
+}
+
+export function validStrategy(value: Strategy) {
+  if (!value || typeof value !== 'object' || !textWithin(value.id, 80) || !value.id ||
+    !textWithin(value.name, 80) || !value.name.trim() || !STRATEGY_MODES.includes(value.mode) ||
+    !textWithin(value.code, MAX_STRATEGY_CODE) || !dateValid(value.created) || !dateValid(value.updated) ||
+    !validWindow(value.window) || !validUniverse(value.universe)) return false;
+  for (const side of [value.entry, value.exit]) {
+    if (!Array.isArray(side) || side.length > MAX_STRATEGY_RULES || !side.every(validRule)) return false;
+  }
+  /* Uma estratégia de regras sem nenhuma regra de entrada não tem o que rodar, e uma de
+     código sem código também não. A discricionária, ao contrário, não leva nem um nem
+     outro: guardar regra nela seria regra que ninguém executa. */
+  if (value.mode === 'rules') return value.entry.length > 0 && !value.code;
+  if (value.mode === 'code') return !!value.code.trim() && !value.entry.length && !value.exit.length;
+  return !value.code && !value.entry.length && !value.exit.length;
+}
+
+export function validStrategies(values: Strategy[]) {
+  return Array.isArray(values) && values.length <= MAX_STRATEGIES && values.every(validStrategy) &&
+    new Set(values.map(value => value.id)).size === values.length;
+}
+
+/** Uma estratégia nova: de regras, sobre o ticker aberto, com um ano de história. */
+export function emptyStrategy(id: string, name: string, symbol: string, at: string): Strategy {
+  return { id, name, mode: 'rules', entry: [], exit: [], code: '',
+    universe: { kind: 'symbol', symbol }, window: { unit: 'years', amount: 1 }, created: at, updated: at };
+}
+
+/** A janela em palavras: "1 year", "6 months". */
+export const windowText = (window: StrategyWindow) =>
+  window.amount + ' ' + (window.amount === 1 ? window.unit.slice(0, -1) : window.unit);
+
+/** A regra em uma linha, do jeito que a lista mostra: "close > sma(200)". */
+export const ruleText = (rule: StrategyRule) => rule.left + ' ' + rule.op + ' ' + rule.right;
+
+/** O que a estratégia faz, em uma linha, para a coluna da lista. */
+export function strategySummary(strategy: Strategy) {
+  if (strategy.mode === 'manual') return 'Manual';
+  if (strategy.mode === 'code') return 'Code';
+  return strategy.entry.map(ruleText).join(' and ');
+}

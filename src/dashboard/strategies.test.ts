@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { emptyStrategy, MAX_STRATEGIES, MAX_STRATEGY_CODE, MAX_STRATEGY_RULES, RULE_OPS, STRATEGY_MODES,
+  strategySummary, validStrategies, validStrategy, windowText } from './strategies.ts';
+import type { Strategy } from './strategies.ts';
+
+const at = '2026-12-22T00:00:00.000Z';
+const base = emptyStrategy('s1', 'Breakout', 'AAPL', at);
+const rules: Strategy = { ...base, entry: [{ left: 'close', op: '>', right: 'sma(200)' }] };
+const code: Strategy = { ...base, mode: 'code', code: 'entry(close > sma(200));' };
+const manual: Strategy = { ...base, mode: 'manual' };
+
+test('uma estratégia só vale se o jeito dela combinar com o que ela carrega', () => {
+  assert.deepEqual([...STRATEGY_MODES], ['rules', 'code', 'manual']);
+  for (const item of [rules, code, manual]) assert.ok(validStrategy(item), item.mode);
+
+  // De regras sem regra de entrada não tem o que rodar.
+  assert.equal(validStrategy(base), false);
+  // De código sem código, idem.
+  assert.equal(validStrategy({ ...base, mode: 'code' }), false);
+  assert.equal(validStrategy({ ...base, mode: 'code', code: '   ' }), false);
+  // Os três jeitos não se misturam: regra guardada numa de código ninguém executa.
+  assert.equal(validStrategy({ ...code, entry: rules.entry }), false);
+  assert.equal(validStrategy({ ...code, exit: rules.entry }), false);
+  assert.equal(validStrategy({ ...manual, entry: rules.entry }), false);
+  assert.equal(validStrategy({ ...manual, code: 'x' }), false);
+  assert.equal(validStrategy({ ...rules, code: 'x' }), false);
+});
+
+test('o que a caixa mostra em cada linha diz o jeito ou a própria regra', () => {
+  assert.equal(strategySummary(manual), 'Manual');
+  assert.equal(strategySummary(code), 'Code');
+  assert.equal(strategySummary(rules), 'close > sma(200)');
+  assert.equal(strategySummary({ ...rules, entry: [...rules.entry, { left: 'rsi(14)', op: '<', right: '30' }] }),
+    'close > sma(200) and rsi(14) < 30');
+});
+
+test('nome, regra, janela e universo têm limite, e o id não se repete', () => {
+  assert.equal(validStrategy({ ...rules, name: '' }), false);
+  assert.equal(validStrategy({ ...rules, name: ' ' }), false);
+  assert.equal(validStrategy({ ...rules, name: 'a'.repeat(81) }), false);
+  assert.ok(validStrategy({ ...rules, name: 'a'.repeat(80) }));
+  assert.equal(validStrategy({ ...rules, id: '' }), false);
+
+  for (const op of RULE_OPS) assert.ok(validStrategy({ ...rules, entry: [{ left: 'close', op, right: '1' }] }));
+  assert.equal(validStrategy({ ...rules, entry: [{ left: 'close', op: '!=' as never, right: '1' }] }), false);
+  assert.equal(validStrategy({ ...rules, entry: [{ left: '', op: '>', right: '1' }] }), false);
+  const muitas = Array.from({ length: MAX_STRATEGY_RULES + 1 }, () => rules.entry[0]);
+  assert.equal(validStrategy({ ...rules, entry: muitas }), false);
+  assert.ok(validStrategy({ ...rules, entry: muitas.slice(1) }));
+
+  assert.equal(validStrategy({ ...code, code: 'x'.repeat(MAX_STRATEGY_CODE + 1) }), false);
+
+  // A janela é unidade e quantidade, para o mesmo recorte valer amanhã.
+  assert.ok(validStrategy({ ...rules, window: { unit: 'months', amount: 6 } }));
+  assert.equal(validStrategy({ ...rules, window: { unit: 'years', amount: 0 } }), false);
+  assert.equal(validStrategy({ ...rules, window: { unit: 'years', amount: 51 } }), false);
+  assert.equal(validStrategy({ ...rules, window: { unit: 'months', amount: 601 } }), false);
+  assert.equal(validStrategy({ ...rules, window: { unit: 'weeks' as never, amount: 2 } }), false);
+
+  // O backtest roda num ticker ou numa watchlist inteira, e em mais nada.
+  assert.ok(validStrategy({ ...rules, universe: { kind: 'watchlist', id: 'lista' } }));
+  assert.equal(validStrategy({ ...rules, universe: { kind: 'symbol', symbol: '' } }), false);
+  assert.equal(validStrategy({ ...rules, universe: { kind: 'folder' as never, id: 'x' } }), false);
+
+  assert.equal(validStrategy({ ...rules, created: 'ontem' }), false);
+  assert.equal(validStrategy({ ...rules, updated: 'ontem' }), false);
+
+  assert.ok(validStrategies([rules, { ...code, id: 's2' }]));
+  assert.equal(validStrategies([rules, { ...code, id: 's1' }]), false);
+  assert.equal(validStrategies(Array.from({ length: MAX_STRATEGIES + 1 }, (_, i) => ({ ...rules, id: 's' + i }))), false);
+});
+
+test('a janela aparece no singular quando é uma só', () => {
+  assert.equal(windowText({ unit: 'years', amount: 1 }), '1 year');
+  assert.equal(windowText({ unit: 'years', amount: 3 }), '3 years');
+  assert.equal(windowText({ unit: 'months', amount: 1 }), '1 month');
+  assert.equal(windowText({ unit: 'months', amount: 6 }), '6 months');
+});

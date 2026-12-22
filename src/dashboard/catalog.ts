@@ -61,6 +61,7 @@ export const APP_CATALOG: CatalogApp[] = [
   { kind: 'notes', name: 'Notes', section: 'JOURNAL', w: 8, h: 10 },
   { kind: 'open-positions', name: 'Open Positions', section: 'JOURNAL', w: 22, h: 11 },
   { kind: 'journal-trades', name: 'Trades', section: 'JOURNAL', w: 30, h: 22 },
+  { kind: 'strategies', name: 'Strategies', section: 'JOURNAL', w: 24, h: 18 },
   { kind: 'journal-notebook', name: 'Notebook', section: 'JOURNAL', w: 30, h: 26 },
   { kind: 'journal-model-books', name: 'Model Books', section: 'JOURNAL', w: 28, h: 26 },
   { kind: 'journal-exposure', name: 'Open Journal Positions', section: 'JOURNAL', w: 14, h: 12 },

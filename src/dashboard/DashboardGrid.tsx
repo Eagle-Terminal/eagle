@@ -16,6 +16,7 @@ import { useAssetNames } from '../useAssetNames.ts';
 import { handleUndoShortcut } from '../useWorkspace.ts';
 import type { ApplyAction } from '../useWorkspace.ts';
 import type { DashboardPanel, LocatedDashboard, PanelOptions, PanelSize, PanelWing, WingSide } from '../workspace.ts';
+import type { Strategy } from './strategies.ts';
 import { AppsCatalog } from './AppsCatalog.tsx';
 import { dailyMarketBars } from './marketHistory.ts';
 import { DEFAULT_LINK_COLOR, DEFAULT_MARKET, recordWatchlistHistory, UNIVERSE_WATCHLIST_ID, watchLocalDate, watchlistState, watchSourceKey } from './marketData.ts';
@@ -117,6 +118,7 @@ import { WatchlistPanel } from './WatchlistPanel.tsx';
 import { useWatchlistMarket } from './useWatchlistMarket.ts';
 import { usePanelPopups } from './usePanelPopups.ts';
 import { useCloseWingsOutside, WingTab } from './Wing.tsx';
+import { StrategiesPanel } from './StrategiesPanel.tsx';
 import { WingSettings } from './WingSettings.tsx';
 import { closestGap, panelGaps } from './engine/joinedDividers.ts';
 import type { JoinedDivider } from './engine/joinedDividers.ts';
@@ -206,7 +208,7 @@ const EDGE_LABELS: Record<ResizeEdge, string> = {
 };
 
 /** Grade de painéis e catálogo de Add Apps. */
-export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, openPositions, journalTrades, journalRange = allJournalDates, onJournalRange, journalNotebook, journalModelBooks, journalTheses, journalAuthor = 'Notebook owner', journalMarket, aiTerminal, team, catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, chartLibrary = DEFAULT_CHART_LIBRARY, drawingSources = [], layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings, appSounds }: {
+export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, openPositions, journalTrades, journalRange = allJournalDates, onJournalRange, journalNotebook, journalModelBooks, journalTheses, journalAuthor = 'Notebook owner', journalMarket, aiTerminal, team, strategies = [], catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, chartLibrary = DEFAULT_CHART_LIBRARY, drawingSources = [], layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings, appSounds }: {
   dashboard: LocatedDashboard;
   alerts?: AssetAlert[];
   alertHistory?: AssetAlertTrigger[];
@@ -216,6 +218,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   onJournalRange?: (range: JournalRange) => void;
   journalNotebook?: JournalNotebook;
   journalTheses?: Thesis[];
+  strategies?: readonly Strategy[];
   journalAuthor?: string;
   journalModelBooks?: ModelBook[];
   journalMarket?: MarketData;
@@ -346,6 +349,12 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
     return current.linkSymbols?.[color] === symbol ? current
       : { ...current, linkSymbols: { ...current.linkSymbols, [color]: symbol } };
   }, { undoable: false });
+  /* A estratégia escolhida segue a mesma bandeira de cor que o ticker, e por isso mora
+     no mesmo lugar: quem aperta numa estratégia muda só o grupo daquela cor. */
+  const strategyFor = (color: WatchFlag): string | null => market.linkStrategies?.[color] ?? null;
+  const selectStrategyFor = (color: WatchFlag) => (id: string) => void updateMarket(current =>
+    current.linkStrategies?.[color] === id ? current
+      : { ...current, linkStrategies: { ...current.linkStrategies, [color]: id } }, { undoable: false });
   const dailyBars = useMemo(() => dailyMarketBars(market.priceBars), [market.priceBars]);
   const [insertion, setInsertion] = useState<DashboardPanel>();
   const reportOptions = useMemo(() => reportScreens(market), [market]);
@@ -752,6 +761,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
               <TeamPanel account={team.profile} dashboards={team.dashboards} notebook={journalNotebook} market={market} />
             </Suspense>
             : <p className="grid-panel-placeholder" role="status">Team collaboration is unavailable on this deployment.</p>
+          : panel.kind === 'strategies' ? <StrategiesPanel strategies={strategies} lists={market.lists}
+            selected={strategyFor(linkColor)} onSelect={selectStrategyFor(linkColor)} apply={apply} symbol={panelSymbol} />
           : panel.kind === 'ai-terminal' ? <AiTerminal data={market} state={aiTerminal} selected={symbol}
             selectSymbol={selectSymbol} apply={apply} update={updateMarket} />
           : panel.kind === 'naaim-exposure' ? <Suspense fallback={null}><NaaimExposure reports={market.naaimReports ?? []}
