@@ -3550,8 +3550,11 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
    janela por cima esconderia justamente o que se está editando. */
 .strategies-panel { display: flex; flex-direction: column; min-height: 0; overflow: auto; }
 .strategies-panel .market-tree-row { flex: none; background: transparent; }
-.strategies-new { flex: none; margin-right: auto; width: auto; height: 15px; padding: 0 5px; font-size: 10px; letter-spacing: .04em; text-transform: uppercase; }
-.strategies-panel .strategies-columns { background: var(--surface-raised, #151515); color: var(--muted); font-size: 10px; letter-spacing: .04em; text-transform: uppercase; }
+.strategies-new { flex: none; width: auto; height: 16px; padding: 0 7px; font-size: 10px; letter-spacing: .04em; text-transform: uppercase; }
+/* As duas faixas de cima, New e nomes, no cinza do cabeçalho da tabela da watchlist. */
+.strategies-panel :is(.strategies-columns, .strategies-tools) { background: var(--surface-raised, #151515); }
+.strategies-columns { color: var(--muted); font-size: 10px; letter-spacing: .04em; text-transform: uppercase; }
+.strategies-tools { min-height: 20px; border-bottom: 0; }
 .strategy-row[data-active] > .strategies-row-name,
 .strategy-row:hover > .strategies-row-name { color: var(--gold); }
 /* O ⋯ da casa sai do fluxo fora do hover; aqui ele guarda o lugar, debaixo do +, senão
@@ -3561,13 +3564,12 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 }
 .strategies-panel .market-tree-row > :is(.dashboard-more, .market-plus) { flex: none; width: 17px; }
 .strategy-row > .strategies-row-name { font-weight: 700; }
-.strategies-row-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; }
-/* O ativo não encolhe junto com o nome: um ticker de quatro letras cabe sempre, e quem
-   cede espaço é o nome, que se reconhece pelo começo. Só uma watchlist de nome longo
-   passa dos 84px e é cortada. */
-.strategy-on { flex: none; max-width: 84px; overflow: hidden; text-overflow: ellipsis;
-  white-space: nowrap; text-align: center; color: var(--muted); }
+.strategies-row-name { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; }
+/* A folga da linha fica à direita das colunas, e o ⋯ no fim: é isso que faz a barra
+   puxada andar com o mouse. Com a folga à esquerda quem cedia era o nome, e alargar
+   para a direita crescia para a esquerda. */
+.strategies-panel .market-tree-row > .dashboard-more { margin-left: auto; }
+.strategy-on { color: var(--muted); }
 /* Cada número tem largura própria e não encolhe. Numa caixa estreita quem aperta é o
    nome, que se reconhece pelo começo; um valor cortado no fim não diz nada. */
 .strategy-cell { flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; font-variant-numeric: tabular-nums; }

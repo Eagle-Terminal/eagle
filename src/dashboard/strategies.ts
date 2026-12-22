@@ -26,14 +26,23 @@ export type StrategyUniverse = { kind: 'symbol'; symbol: string } | { kind: 'wat
 
 /* O que a lista mostra ao lado do nome. Nome e onde roda estão sempre lá; estas são
    as que o + acrescenta e tira, como as colunas da watchlist. */
+/* Nome e ativo também são colunas: têm barra dos dois lados e se arrastam como as
+   outras. O que elas não têm é o + — tirar o nome da lista não faria sentido. */
+export const STRATEGY_FIXED_COLUMNS = ['name', 'universe'] as const;
+/** As que o + põe e tira. */
 export const STRATEGY_COLUMNS = ['profit', 'drawdown', 'history'] as const;
-export type StrategyColumn = typeof STRATEGY_COLUMNS[number];
+export const ALL_STRATEGY_COLUMNS = [...STRATEGY_FIXED_COLUMNS, ...STRATEGY_COLUMNS] as const;
+export type StrategyColumn = typeof ALL_STRATEGY_COLUMNS[number];
+export type StrategyMetricColumn = typeof STRATEGY_COLUMNS[number];
 export const STRATEGY_COLUMN_NAMES: Record<StrategyColumn, string> =
-  { profit: 'Profit', drawdown: 'Drawdown', history: 'History' };
+  { name: 'Name', universe: 'Runs on', profit: 'Profit', drawdown: 'Drawdown', history: 'History' };
+/** O rótulo curto, que é o que cabe na faixa de cima. */
+export const STRATEGY_COLUMN_SHORT: Record<StrategyColumn, string> =
+  { name: 'Name', universe: 'On', profit: 'P/L', drawdown: 'DD', history: 'Hist' };
 
 /* Em grupos, como o + das colunas da watchlist. Hoje são três, mas a caixa de
    métricas da estratégia traz as pesadas, e elas entram aqui pelo mesmo caminho. */
-export const STRATEGY_COLUMN_GROUPS: { name: string; columns: StrategyColumn[] }[] = [
+export const STRATEGY_COLUMN_GROUPS: { name: string; columns: StrategyMetricColumn[] }[] = [
   { name: 'Result', columns: ['profit', 'drawdown'] },
   { name: 'Test', columns: ['history'] },
 ];
@@ -44,8 +53,9 @@ export const STRATEGY_COLUMN_GROUPS: { name: string; columns: StrategyColumn[] }
 export type StrategyColumnState = { id: StrategyColumn; width?: number };
 export const MIN_STRATEGY_COLUMN_WIDTH = 24;
 export const MAX_STRATEGY_COLUMN_WIDTH = 200;
-const COLUMN_WIDTH: Record<StrategyColumn, number> = { profit: 54, drawdown: 42, history: 32 };
-export const DEFAULT_STRATEGY_COLUMNS: readonly StrategyColumnState[] = STRATEGY_COLUMNS.map(id => ({ id }));
+const COLUMN_WIDTH: Record<StrategyColumn, number> =
+  { name: 118, universe: 58, profit: 54, drawdown: 42, history: 32 };
+export const DEFAULT_STRATEGY_COLUMNS: readonly StrategyColumnState[] = ALL_STRATEGY_COLUMNS.map(id => ({ id }));
 
 export const strategyColumnWidth = (column: StrategyColumnState) =>
   clampColumn(column.width ?? COLUMN_WIDTH[column.id]);
@@ -57,19 +67,25 @@ export const clampColumn = (width: number) =>
    trabalho salvo, então o formato antigo continua valendo e é convertido na leitura. */
 type SavedColumn = StrategyColumnState | StrategyColumn;
 
+const knownColumn = (id: string): id is StrategyColumn =>
+  (ALL_STRATEGY_COLUMNS as readonly string[]).includes(id);
+
 export function validStrategyColumns(value: readonly SavedColumn[]) {
-  return Array.isArray(value) && value.length <= STRATEGY_COLUMNS.length &&
+  return Array.isArray(value) && value.length <= ALL_STRATEGY_COLUMNS.length &&
     new Set(value.map(item => typeof item === 'string' ? item : item?.id)).size === value.length &&
-    value.every(item => typeof item === 'string' ? STRATEGY_COLUMNS.includes(item as StrategyColumn)
-      : !!item && typeof item === 'object' && STRATEGY_COLUMNS.includes(item.id) &&
+    value.every(item => typeof item === 'string' ? knownColumn(item)
+      : !!item && typeof item === 'object' && knownColumn(item.id) &&
         (item.width === undefined || Number.isFinite(item.width) &&
           item.width >= MIN_STRATEGY_COLUMN_WIDTH && item.width <= MAX_STRATEGY_COLUMN_WIDTH));
 }
 
-/** O que foi salvo, no formato de hoje. Sem nada salvo, as colunas de fábrica. */
+/* O que foi salvo, no formato de hoje. Nome e ativo entram sempre, mesmo em conta
+   salva antes de eles serem colunas: sem eles a lista não teria o que mostrar. */
 export function readStrategyColumns(saved: readonly SavedColumn[] | undefined): readonly StrategyColumnState[] {
   if (!saved) return DEFAULT_STRATEGY_COLUMNS;
-  return saved.map(item => typeof item === 'string' ? { id: item } : item);
+  const lidas = saved.map(item => typeof item === 'string' ? { id: item } : item);
+  const faltando = STRATEGY_FIXED_COLUMNS.filter(id => !lidas.some(column => column.id === id));
+  return [...faltando.map(id => ({ id })), ...lidas];
 }
 
 /* O resumo da última corrida fica guardado com a estratégia: sem ele a lista abriria

@@ -6,7 +6,7 @@ import { useWatchDrag } from './watchDrag.ts';
 import { MetricGroup } from './MetricGroups.tsx';
 import { normalizeSearch, SearchField } from './SearchField.tsx';
 import { clampColumn, emptyStrategy, MAX_STRATEGIES, MAX_STRATEGY_RULES, RULE_OPS, STRATEGY_COLUMN_NAMES,
-  STRATEGY_COLUMN_GROUPS, STRATEGY_MODES, strategyColumnWidth, strategySummary, validStrategy, windowShort,
+  STRATEGY_COLUMN_GROUPS, STRATEGY_COLUMN_SHORT, STRATEGY_MODES, strategyColumnWidth, strategySummary, validStrategy, windowShort,
   WINDOW_UNITS } from './strategies.ts';
 import type { Strategy, StrategyColumn, StrategyColumnState, StrategyMode, StrategyRule, StrategyUniverse,
   WindowUnit } from './strategies.ts';
@@ -271,17 +271,19 @@ export function StrategiesPanel({ strategies, lists, selected, onSelect, apply, 
 
   const open = menu && strategies.find(item => item.id === menu.id);
   return <div className="strategies-panel">
-    <div className="market-tree-row strategies-columns">
+    <div className="market-tree-row strategies-tools">
       <button type="button" className="market-compact-button strategies-new" disabled={full}
-        onClick={() => start()}>New</button>
-      <span className="strategy-on">On</span>
+        onClick={() => start()}>New strategy</button>
+    </div>
+
+    <div className="market-tree-row strategies-columns">
       {columns.map(column => {
         const nome = STRATEGY_COLUMN_NAMES[column.id];
         return <span key={column.id} className="strategy-cell strategy-column" style={{ width: largura(column) }}
           {...drag.drop(`column:${column.id}`, source => source.kind === 'column' && source.id !== column.id,
             (source, side) => mover(source.id as StrategyColumn, column.id, side), 'horizontal')}>
           <span className="strategy-column-label" title={nome} {...drag.drag('column', column.id)}>
-            {column.id === 'profit' ? 'P/L' : column.id === 'drawdown' ? 'DD' : 'Hist'}
+            {STRATEGY_COLUMN_SHORT[column.id]}
           </span>
           <button type="button" className="market-column-resize" aria-label={`Resize column ${nome}`} title={`Resize column ${nome}`}
             onPointerDown={event => comecaLargura(event, column)}
@@ -305,21 +307,24 @@ export function StrategiesPanel({ strategies, lists, selected, onSelect, apply, 
       const run = item.lastRun;
       const erro = failed[item.id];
       const rodando = running === item.id;
+      const onde = item.mode === 'manual' ? 'Journal' : universeText(item.universe, lists);
       return <div key={item.id} className="market-tree-row strategy-row" data-active={selected === item.id || undefined}>
-        <button type="button" className="strategies-row-name" onClick={() => onSelect(item.id)}
-          title={erro ?? strategySummary(item)}>{item.name}</button>
-        <span className="strategy-on" title={item.mode === 'manual' ? 'Journal' : universeText(item.universe, lists)}>
-          {item.mode === 'manual' ? 'Journal' : universeText(item.universe, lists)}
-        </span>
-        {columns.map(column => <span key={column.id} className="strategy-cell" style={{ width: largura(column) }}
-          title={cellTitle(item, erro, rodando)}
-          data-tone={column.id === 'profit' && run?.trades ? (run.profit > 0 ? 'up' : run.profit < 0 ? 'down' : undefined) : undefined}>
-          {column.id === 'history' ? (item.mode === 'manual' ? '—' : windowShort(item.window))
-            /* Sem trade nenhum não há resultado: um "0.00%" aqui se leria como estratégia
-               que ficou no zero, quando ela não chegou a entrar. */
-            : rodando ? '…' : erro ? '!' : !run?.trades ? '—'
-              : column.id === 'profit' ? sinal(run.profit) : run.maxDrawdown.toFixed(1) + '%'}
-        </span>)}
+        {columns.map(column => {
+          if (column.id === 'name') return <button key="name" type="button" style={{ width: largura(column) }}
+            className="strategy-cell strategies-row-name" onClick={() => onSelect(item.id)}
+            title={erro ?? strategySummary(item)}>{item.name}</button>;
+          if (column.id === 'universe') return <span key="universe" style={{ width: largura(column) }}
+            className="strategy-cell strategy-on" title={onde}>{onde}</span>;
+          return <span key={column.id} className="strategy-cell" style={{ width: largura(column) }}
+            title={cellTitle(item, erro, rodando)}
+            data-tone={column.id === 'profit' && run?.trades ? (run.profit > 0 ? 'up' : run.profit < 0 ? 'down' : undefined) : undefined}>
+            {column.id === 'history' ? (item.mode === 'manual' ? '—' : windowShort(item.window))
+              /* Sem trade nenhum não há resultado: um "0.00%" aqui se leria como estratégia
+                 que ficou no zero, quando ela não chegou a entrar. */
+              : rodando ? '…' : erro ? '!' : !run?.trades ? '—'
+                : column.id === 'profit' ? sinal(run.profit) : run.maxDrawdown.toFixed(1) + '%'}
+          </span>;
+        })}
         <MoreActionsButton label={`Options for ${item.name}`} expanded={menu?.id === item.id}
           onClick={event => setMenu(menu?.id === item.id ? undefined : { id: item.id, anchor: event.currentTarget })} />
       </div>;

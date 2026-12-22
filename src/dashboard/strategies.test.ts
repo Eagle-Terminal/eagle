@@ -94,7 +94,13 @@ test('as colunas da lista e o resumo guardado só aceitam o que sabem mostrar', 
   /* O formato da primeira versão era só o nome. Um painel que o validador recusa
      derruba o dashboard inteiro, e com ele o espaço de trabalho de quem já usou. */
   assert.equal(validStrategyColumns(['profit', 'history']), true);
-  assert.deepEqual(readStrategyColumns(['profit', 'history']), [{ id: 'profit' }, { id: 'history' }]);
+  /* Nome e ativo viraram colunas depois; entram sempre na frente, senão uma conta
+     salva antes disso abriria a lista sem nome e sem onde a estratégia roda. */
+  assert.deepEqual(readStrategyColumns(['profit', 'history']),
+    [{ id: 'name' }, { id: 'universe' }, { id: 'profit' }, { id: 'history' }]);
+  // Já salvas, ficam onde a pessoa pôs, com a largura que ela deu.
+  assert.deepEqual(readStrategyColumns([{ id: 'profit' }, { id: 'name', width: 90 }, { id: 'universe' }]),
+    [{ id: 'profit' }, { id: 'name', width: 90 }, { id: 'universe' }]);
   assert.deepEqual(readStrategyColumns(undefined), DEFAULT_STRATEGY_COLUMNS);
 
   // A largura de fábrica vale enquanto ninguém arrastou, e o arrasto é limitado.
