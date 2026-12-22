@@ -204,6 +204,19 @@ function separatorGap(panel: DashboardPanel, gaps: readonly JoinedDivider[]) {
   return gaps.find(gap => gap.axis === axis && gap.id === panel.separatorBetween) ?? closestGap(panel, axis, gaps);
 }
 
+/* Os apps que têm bandeira no cabeçalho. A cor liga o painel a um grupo, e o grupo
+   diz qual ativo ele mostra: é o mesmo caminho do chart, da watchlist, do Notes e do
+   Metrics. A lista é escrita aqui e não tirada da seção do catálogo porque a pessoa
+   pode mover um app de seção, e mudar de seção não pode tirar a bandeira dele. */
+const LINKED_KINDS = new Set([
+  'chart', 'watchlist', 'fundamentals', 'notes',
+  'bubble-chart', 'heat-map', 'performance-chart', 'news', 'grotection', 'seasonality',
+  'dex-volume', 'on-chain-cvd', 'dex-rvol', 'whale-volume', 'dex-depth', 'large-transfers',
+  'open-positions', 'journal-trades', 'strategies', 'strategy-results', 'journal-notebook',
+  'journal-model-books', 'journal-exposure', 'journal-open-risk', 'journal-recent-trades',
+  'journal-performance', 'journal-pnl-curve', 'journal-calendar',
+]);
+
 const NO_PANELS: DashboardPanel[] = [];
 const EDGE_LABELS: Record<ResizeEdge, string> = {
   n: 'from the top edge', s: 'from the bottom edge', e: 'from the right edge', w: 'from the left edge',
@@ -537,7 +550,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
     const content = app ? `${title} under construction` : `App "${panel.kind}" unavailable`;
     const size = panel.size ?? (panel.large ? 'large' : 'normal');
     const watchlist = panel.kind === 'watchlist';
-    const linkable = !!program || watchlist || panel.kind === 'chart' || panel.kind === 'fundamentals' || panel.kind === 'notes';
+    const linkable = !!program || LINKED_KINDS.has(panel.kind);
     const linkColor = panel.color ?? DEFAULT_LINK_COLOR;
     const panelSymbol = symbolFor(linkColor);
     const panelSelectSymbol = linkColor === DEFAULT_LINK_COLOR ? selectSymbol : selectSymbolFor(linkColor);
@@ -762,7 +775,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
           : watchlist ? panel.watchlist
             ? <IndependentWatchlist {...watchlistProps} floating={popup?.mode === 'floating'} panel={panel} market={market} today={calendarToday} />
             : <WatchlistPanel {...watchlistProps} floating={popup?.mode === 'floating'} data={watchlistMarket} />
-          : panel.kind === 'bubble-chart' ? <BubbleChart data={priceMarket} symbol={symbol} selectSymbol={selectSymbol} settings={panel.bubbleChart}
+          : panel.kind === 'bubble-chart' ? <BubbleChart data={priceMarket} symbol={panelSymbol} selectSymbol={panelSelectSymbol} settings={panel.bubbleChart}
             onSettings={bubbleChart => updateOptions(panel.id, { bubbleChart })} />
           : panel.kind === 'team' ? team
             ? <Suspense fallback={<p className="grid-panel-placeholder" role="status">Loading Team…</p>}>
@@ -797,7 +810,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
           : panel.kind === 'custom-index' ? <CustomIndexPanel indexes={market.customIndexes}
             selected={panel.customIndexId} prices={priceMarket.priceHistory} />
           : panel.kind === 'news' ? <News settings={panel.news} lists={grotectionLists}
-            items={market.news} onSymbol={selectSymbol} />
+            items={market.news} onSymbol={panelSelectSymbol} />
           : panel.kind === 'dex-volume' ? <DexTradeFeed token={panel.dexFlow?.token ?? 'WETH'}
             saved={!!market.dexFlow?.[panel.dexFlow?.token ?? 'WETH']?.length}>
             {feed => <DexFlow settings={panel.dexFlow} flow={feed?.flow ?? market.dexFlow?.[panel.dexFlow?.token ?? 'WETH']} />}
@@ -827,18 +840,18 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             selected={symbol} selectSymbol={selectSymbol} update={updateMarket} apply={apply} />
           : panel.kind === 'journal-trades' ? <JournalTrades trades={journalRows} apply={apply} history={journalHistory} />
           : panel.kind === 'journal-notebook' ? <JournalNotebookPanel notebook={journalNotebook} theses={journalTheses} author={journalAuthor} account={team?.profile}
-            apply={apply} history={journalHistory} symbol={journalSymbol} />
+            apply={apply} history={journalHistory} symbol={panelSymbol ?? journalSymbol} />
           : panel.kind === 'journal-model-books' ? <ModelBooksPanel books={journalModelBooks}
-            apply={apply} history={journalHistory} symbol={journalSymbol} />
+            apply={apply} history={journalHistory} symbol={panelSymbol ?? journalSymbol} />
           : isJournalOverview(panel.kind) ? <JournalOverview kind={panel.kind} summary={journalStats} endDate={journalRange.to}
             history={journalMarket} />
-          : positionList ? <OpenPositions positions={openPositions} selected={symbol} selectSymbol={selectSymbol}
+          : positionList ? <OpenPositions positions={openPositions} selected={panelSymbol} selectSymbol={panelSelectSymbol}
             apply={apply} settings={positionList} onSettings={setPositionList} />
           : industryRanks ? <IndustryRanks key={industryRanks.level} data={market} settings={industryRanks}
             onSettings={setIndustryRanks} selected={symbol} selectSymbol={selectSymbol} update={updateMarket} />
           : panel.kind === 'performance-chart' ? <PerformanceChart data={priceMarket}
-            settings={panel.performanceChart} selected={symbol} selectSymbol={selectSymbol} />
-          : panel.kind === 'heat-map' ? <HeatMap data={priceMarket} selected={symbol} selectSymbol={selectSymbol}
+            settings={panel.performanceChart} selected={panelSymbol} selectSymbol={panelSelectSymbol} />
+          : panel.kind === 'heat-map' ? <HeatMap data={priceMarket} selected={panelSymbol} selectSymbol={panelSelectSymbol}
             settings={panel.heatMap} failed={panelPrices.failedSymbols.length > 0 &&
               (priceScopes.get(panel.id) ?? []).some(ticker => panelPrices.failedSymbols.includes(historySymbolFor(ticker) ?? ticker))} />
           : extremes ? <NewHighsLows bars={dailyBars} companies={market.companies ?? {}}
