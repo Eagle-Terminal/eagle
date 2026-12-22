@@ -43,13 +43,13 @@ export default function JournalGuest({ config, link }: { config: AccessConfig; l
 export function JournalGuestDashboard({ snapshot }: { snapshot: JournalShare }) {
   const id = 'shared-journal';
   const [workspace, setWorkspace] = useState<Workspace>(() => ({
-    ...initialWorkspace(), folders: [], dashboards: [{ id, name: snapshot.name, bookmarked: false, panels: snapshot.panels }],
+    ...initialWorkspace(), folders: [], looseDashboards: [{ id, name: snapshot.name, bookmarked: false, panels: snapshot.panels }],
     activeFolderId: null, activeDashboardId: id,
   }));
   const currentWorkspace = useRef(workspace);
   const [catalog, setCatalog] = useState<HTMLElement | null>(null);
   const [range, setRange] = useState(allJournalDates);
-  const dashboard = workspace.dashboards[0];
+  const dashboard = workspace.looseDashboards[0];
   useEffect(() => {
     const root = document.documentElement;
     const previous = root.dataset.theme;

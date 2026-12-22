@@ -11,7 +11,7 @@ const notebookPanel = { id: 'notes', kind: 'journal-notebook', x: 0, y: 0, w: 15
 const snapshot: JournalShare = { name: 'Client Journal', theme: 'golden-hour', panels: [notebookPanel],
   data: { notebook: [{ id: 'visible', title: 'Market review', text: 'Approved summary' }] } };
 
-it('projects only Journal panels and explicitly selected data, omitting draft and trashed notes', () => {
+it('projects only Journal panels and explicitly selected data, omitting trashed notes', () => {
   const saved = journalShareSnapshot('Client Journal', {
     id: 'manager', folderId: 'journal', name: 'Manager dashboard', theme: 'light', bookmarked: false,
     panels: [
@@ -48,7 +48,7 @@ it('allows visitors to add Journal apps while retaining read-only data and a res
   assert.match(byLabel('Shared entries').textContent!, /Approved summary/);
   await click(document.querySelector('button.topbar-add-apps')!);
   const catalog = byLabel('Add Apps');
-  assert.deepEqual([...catalog.querySelectorAll('h2')].map(heading => heading.textContent), ['JOURNAL']);
+  assert.deepEqual([...catalog.querySelectorAll('h2')].map(heading => heading.textContent), ['Journal']);
   assert.equal(catalog.querySelector('[aria-label="Settings"]'), null);
   await click([...catalog.querySelectorAll('button')].find(button => button.textContent === 'Trades')!);
   const trades = byLabel('Trades', byLabel('Panels for Client Journal'));
