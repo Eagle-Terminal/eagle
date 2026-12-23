@@ -163,12 +163,12 @@ function validate(entries: unknown, createdAt: string): { entries: Entry[]; plan
   return { entries, plan };
 }
 
-export async function exportLocalBackup(identity: BackupIdentity): Promise<string> {
+export async function exportLocalBackup(identity: BackupIdentity, previousWorkspace?: string): Promise<string> {
   const { project, actorId } = identity;
   return withWorkspaceLock({ project, actorId }, () => {
     const entries: Entry[] = [];
     for (const key of [...fixedKeys, ...prefixes.flatMap(prefix => accountLocal.keysStartingWith(prefix))]) {
-      const value = accountLocal.getItem(key);
+      const value = key === workspaceKey && previousWorkspace !== undefined ? previousWorkspace : accountLocal.getItem(key);
       if (value !== null) entries.push({ key, value });
     }
     const createdAt = new Date().toISOString();

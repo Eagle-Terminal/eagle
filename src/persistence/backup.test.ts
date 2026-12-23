@@ -24,6 +24,18 @@ afterEach(() => {
   window.sessionStorage.clear();
 });
 
+test('exporting the previous workspace is read-only and uses current preferences', async () => {
+  signIn();
+  accountLocal.setItem(workspace, saved);
+  accountLocal.setItem(defaults, '{"priceAxis":"right"}');
+  const earlier = JSON.stringify({ ...initialWorkspace(), profile: { username: 'Earlier' } });
+  const json = await exportLocalBackup(owner, earlier);
+  assert.match(json, /Earlier/);
+  assert.match(json, /priceAxis/);
+  assert.equal(accountLocal.getItem(workspace), saved);
+  assert.equal(inspectLocalBackup(owner, json).canRestore, false);
+});
+
 test('standalone, paused and signed-out contexts cannot use account backups', async () => {
   localStorage.setItem(workspace, saved);
   assert.equal(currentBackupIdentity(), undefined);

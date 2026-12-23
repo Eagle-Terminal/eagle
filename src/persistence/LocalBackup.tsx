@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { storageGeneration } from '../accountStorage.ts';
+import { openWorkspaceStore } from './workspaceStore.ts';
 import { currentBackupIdentity, exportLocalBackup, inspectLocalBackup, maxBackupBytes, restoreLocalBackup,
   type BackupPlan } from './backup.ts';
 
@@ -14,17 +15,25 @@ export function LocalBackup() {
   const [restored, setRestored] = useState(false);
   if (!identity) return null;
 
-  async function download() {
+  async function download(previous = false) {
     if (!identity || busy) return;
     setError('');
     setBusy(true);
     try {
-      const json = await exportLocalBackup(identity);
+      const generation = storageGeneration();
+      let earlier: string | null = null;
+      if (previous) {
+        const store = await openWorkspaceStore(identity.actorId, new AbortController().signal);
+        try { earlier = await store.recovery(); } finally { store.close(); }
+        if (!earlier) { setError('No previous workspace available in this browser.'); return; }
+      }
+      const json = await exportLocalBackup(identity, earlier ?? undefined);
+      if (generation !== storageGeneration()) throw Error();
       const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
       try {
         const link = document.createElement('a');
         link.href = url;
-        link.download = 'eagle-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+        link.download = (previous ? 'eagle-before-sync-' : 'eagle-backup-') + new Date().toISOString().slice(0, 10) + '.json';
         link.click();
       } finally { window.setTimeout(() => URL.revokeObjectURL(url), 1000); }
     } catch { setError('Could not export a complete backup. Check that you are signed in and local data is readable.'); }
@@ -80,7 +89,10 @@ export function LocalBackup() {
         if (file) void review(file);
       }} />
       {!plan ? <div className="account-actions">
-        <button type="button" className="settings-button" onClick={download}>Download backup</button>
+        <button type="button" className="settings-button" onClick={() => void download()}>Download backup</button>
+        {globalThis.indexedDB && <button type="button" className="settings-button"
+          title="Workspace before the last incoming change, plus current local scripts and preferences"
+          onClick={() => void download(true)}>Download previous workspace</button>}
         <button type="button" className="settings-button" onClick={() => input.current?.click()}>Choose backup</button>
       </div> : <>
         <p role="status">Backup from {new Date(plan.createdAt).toLocaleString()} · {plan.entries} records<br />

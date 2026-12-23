@@ -6,6 +6,8 @@ export { ACCESS_MARKER, validateAccessConfig } from './accessConfig.mjs';
 const UUID = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i;
 const MAX_BODY_BYTES = 16_384;
 const MAX_SYNC_BYTES = 68 * 1024;
+const MAX_WORKSPACE_BYTES = 3584 * 1024;
+const WORKSPACE = new Set(['workspacePull', 'workspaceWrite']);
 const SYNC = new Set(['syncPull', 'syncWrite']);
 const READS = new Set(['changes', 'listAccounts', 'listInvites']);
 const MUTATIONS = new Set(['acceptInvite', 'invite', 'cancelInvite', 'approve', 'suspend', 'revoke', 'setRole', 'updateProfile']);
@@ -80,7 +82,8 @@ async function authenticate(req, { auth, issuer }, sensitive) {
 
 async function commandBody(req) {
   if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') throw new RequestError(415);
-  const limit = req.headers['x-eagle-sync'] === '1' ? MAX_SYNC_BYTES : MAX_BODY_BYTES;
+  const channel = req.headers['x-eagle-sync'];
+  const limit = channel === 'workspace' ? MAX_WORKSPACE_BYTES : channel === '1' ? MAX_SYNC_BYTES : MAX_BODY_BYTES;
   if (Number(req.headers['content-length']) > limit) throw new RequestError(413);
   let body;
   try {
@@ -101,9 +104,30 @@ async function commandBody(req) {
       body = JSON.parse(body.toString());
     }
     const bytes = Buffer.byteLength(JSON.stringify(body));
-    if (bytes > limit || (body?.action !== 'syncWrite' && bytes > MAX_BODY_BYTES)) throw new RequestError(413);
+    const actionLimit = body?.action === 'workspaceWrite' ? MAX_WORKSPACE_BYTES
+      : body?.action === 'syncWrite' ? MAX_SYNC_BYTES : MAX_BODY_BYTES;
+    if (bytes > Math.min(limit, actionLimit)) throw new RequestError(413);
   } catch (error) {
     throw error instanceof RequestError ? error : new RequestError(400);
+  }
+  if (WORKSPACE.has(body?.action)) {
+    if (channel !== 'workspace' || typeof body.accountId !== 'string' || !UUID.test(body.accountId))
+      throw new RequestError(400);
+    if (body.action === 'workspacePull') {
+      if ((body.generation !== undefined && (typeof body.generation !== 'string' || !UUID.test(body.generation))) ||
+          (body.afterRev !== undefined && (!Number.isSafeInteger(body.afterRev) || body.afterRev < 0)))
+        throw new RequestError(400);
+    } else {
+      if (typeof body.commandId !== 'string' || !UUID.test(body.commandId) ||
+          typeof body.generation !== 'string' || !UUID.test(body.generation) ||
+          !Number.isSafeInteger(body.expectedRev) || body.expectedRev < 0 ||
+          !body.changes || typeof body.changes !== 'object' || Array.isArray(body.changes)) throw new RequestError(400);
+      const entries = Object.entries(body.changes);
+      if (entries.length > 4096) throw new RequestError(413);
+      if (!entries.length || entries.some(([key, value]) => !/^[a-z][A-Za-z0-9._:-]{0,199}$/.test(key) ||
+          typeof value !== 'object' || Array.isArray(value))) throw new RequestError(400);
+    }
+    return body;
   }
   if (SYNC.has(body?.action)) {
     if (typeof body.accountId !== 'string' || !UUID.test(body.accountId)) throw new RequestError(400);
@@ -144,7 +168,8 @@ async function read(pool, identity, sql) {
 // and keep a listener while the connection is checked out of the pool.
 async function command(pool, identity, body) {
   const sync = SYNC.has(body.action);
-  if (sync && body.accountId !== identity[0]) throw new RequestError(403);
+  const workspace = WORKSPACE.has(body.action);
+  if ((sync || workspace) && body.accountId !== identity[0]) throw new RequestError(403);
   const client = await pool.connect();
   let discard = false;
   const broken = () => { discard = true; };
@@ -154,7 +179,8 @@ async function command(pool, identity, body) {
     await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');
     const context = await client.query(contextSql + ", set_config('statement_timeout', '5000', true)" + roleGuard, identity);
     if (context.rowCount !== 1) throw new RequestError(503);
-    const sql = sync ? 'SELECT persistence.sync($1::jsonb) AS data' : 'SELECT iam.command($1::jsonb) AS data';
+    const sql = workspace ? 'SELECT persistence.workspace($1::jsonb) AS data'
+      : sync ? 'SELECT persistence.sync($1::jsonb) AS data' : 'SELECT iam.command($1::jsonb) AS data';
     const { rows } = await client.query(sql, [body]);
     if (discard) throw new RequestError(503);
     await client.query('COMMIT');

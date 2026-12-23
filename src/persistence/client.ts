@@ -2,18 +2,28 @@ import { accountLocal, accountStorageKey, storageGeneration } from '../accountSt
 import { eagleFetch } from '../eagleFetch.ts';
 import { createSyncEngine } from './engine.ts';
 import type { PullRequest, WriteRequest, SyncTransport } from './protocol.ts';
+import type { WorkspacePull, WorkspaceTransport, WorkspaceWrite } from './workspaceProtocol.ts';
 
 export const cacheKey = 'eagle.sync.v1';
 
-export function apiTransport(signal: AbortSignal): SyncTransport {
-  async function send(command: PullRequest | WriteRequest) {
+function sender(signal: AbortSignal, channel: '1' | 'workspace') {
+  return async (command: PullRequest | WriteRequest | WorkspacePull | WorkspaceWrite) => {
     const response = await eagleFetch('/api/access', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Eagle-Sync': '1' },
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Eagle-Sync': channel },
       body: JSON.stringify(command), signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
     });
     if (!response.ok) throw Object.assign(new Error('Synchronization failed.'), { status: response.status });
     return response.json();
-  }
+  };
+}
+
+export function workspaceTransport(signal: AbortSignal): WorkspaceTransport {
+  const send = sender(signal, 'workspace');
+  return { pull: send, write: send };
+}
+
+export function apiTransport(signal: AbortSignal): SyncTransport {
+  const send = sender(signal, '1');
   return { pull: send, write: send };
 }
 

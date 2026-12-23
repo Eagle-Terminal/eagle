@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { accountLocal, accountStorageKey, matchesStorageChange } from '../accountStorage.ts';
 import { readWorkspace, type useWorkspace } from '../useWorkspace.ts';
 import { browserEngine } from './client.ts';
+import { WorkspaceSync, WorkspaceSyncSettings } from './WorkspaceSyncSettings.tsx';
 import { exchangeAppearance, signature, type AppearanceResult, type Resolution } from './appearanceSync.ts';
 
 const LocalBackup = lazy(async () => ({ default: (await import('./LocalBackup.tsx')).LocalBackup }));
@@ -133,7 +134,9 @@ export function Persistence({ accountId, workspace, children }: {
     } catch { setStatus({ state: 'error' }); }
   }
   return <Context value={{ enabled, toggle, status: warning ? { state: 'paused' } : status,
-    sync: choice => trigger.current(choice, true) }}>{children}</Context>;
+    sync: choice => trigger.current(choice, true) }}>
+    <WorkspaceSync accountId={accountId} workspace={workspace}>{children}</WorkspaceSync>
+  </Context>;
 }
 
 function describe(data: string) {
@@ -154,7 +157,7 @@ export function PersistenceSettings() {
   return <div className="settings-content">
     <fieldset className="settings-card">
       <legend>Appearance sync</legend>
-      <p>Sync your global theme, scale and sounds across enabled browsers. Dashboards and scripts stay local.</p>
+      <p>Sync your global theme, scale and sounds across enabled browsers.</p>
       <div className="account-actions">
         <button type="button" className="settings-button" onClick={toggle}>{enabled ? 'Pause on this browser' : 'Enable on this browser'}</button>
         {enabled && status.state !== 'conflict' && <button type="button" className="settings-button"
@@ -169,6 +172,7 @@ export function PersistenceSettings() {
           </button>)}</div>
       </div> : status.state !== 'conflict' && (enabled || status.state === 'error') && <p role="status">{messages[status.state]}</p>}
     </fieldset>
+    <WorkspaceSyncSettings />
     <Suspense fallback={null}><LocalBackup /></Suspense>
   </div>;
 }

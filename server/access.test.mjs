@@ -53,7 +53,7 @@ function fixture(settings = env) {
       state.queries.push([sql, params]);
       if (sql.startsWith('SELECT set_config')) return { rowCount: Number(state.role) };
       if (sql === 'ROLLBACK' && state.broken) throw new Error('test rollback failure');
-      if (sql.includes('iam.') || sql.includes('persistence.sync(')) {
+      if (sql.includes('iam.') || sql.includes('persistence.sync(') || sql.includes('persistence.workspace(')) {
         if (state.disconnect) client.emit('error', new Error('disconnected'));
         if (state.onRead) state.onRead();
         if (state.error) throw Object.assign(new Error('private database details'), { code: state.error });
@@ -101,6 +101,32 @@ test('persistence binds writes to the authenticated actor and retains IAM limits
     assert.equal(response.status, status);
     if (status === 429) assert.equal(response.headers.get('retry-after'), '60');
     assert.equal(state.queries.at(-1)[0], 'ROLLBACK');
+  }
+});
+
+test('only the authenticated workspace channel accepts large delta writes', async t => {
+  const state = fixture();
+  const url = await listen(t, createWebServer({ access: state.access })) + '/api/access';
+  const send = body => {
+    const request = json(body);
+    request.headers['X-Eagle-Sync'] = 'workspace';
+    return fetch(url, request);
+  };
+  const pull = { action: 'workspacePull', accountId: claims.sub };
+  const write = { ...pull, action: 'workspaceWrite', commandId: command.commandId, generation: claims.session_id,
+    expectedRev: 0, changes: { layout: { text: 'a'.repeat(90_000) } } };
+  assert.equal((await send({ ...write, accountId: command.commandId })).status, 403);
+  assert.equal((await send({ ...write, changes: { '../x': {} } })).status, 400);
+  assert.equal((await send({ ...write, changes: { key: [] } })).status, 400);
+  assert.equal((await send({ ...pull, afterRev: -1 })).status, 400);
+  assert.equal((await send({ ...command, extra: write.changes })).status, 413);
+  assert.equal((await send({ ...write, action: 'syncWrite' })).status, 413);
+  assert.equal((await fetch(url, json(write))).status, 413);
+  assert.equal(state.queries.length, 0);
+  for (const body of [pull, write, { ...write, changes: { layout: null } }]) {
+    assert.equal((await send(body)).status, 200);
+    assert.deepEqual(state.queries.at(-2), ['SELECT persistence.workspace($1::jsonb) AS data', [body]]);
+    assert.equal(state.queries.at(-1)[0], 'COMMIT');
   }
 });
 

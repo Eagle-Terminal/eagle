@@ -197,5 +197,16 @@ export function useWorkspace() {
     return next;
   }), [transact]);
 
-  return { state: snapshot.state, apply, commitBuilderProject, undo, warning: snapshot.warning, replaceAppearance };
+  // The download was prepared from a specific raw snapshot. Compare it again
+  // under the workspace lock before touching any current or tab-local state.
+  const replaceWorkspace = useCallback((expected: string | null, incoming: Workspace) => transact(current => {
+    if (current.warning || current.saved !== expected) return current;
+    const state = keepWorkspaceView(incoming, workspaceView(current.state));
+    const next = persistWorkspace(current, state);
+    if (next.warning) return { ...current, warning: next.warning };
+    history.current = [];
+    return next;
+  }), [transact]);
+
+  return { state: snapshot.state, apply, commitBuilderProject, undo, warning: snapshot.warning, replaceAppearance, replaceWorkspace };
 }
