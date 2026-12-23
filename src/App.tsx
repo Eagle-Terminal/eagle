@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, us
 import { accountLocal, matchesStorageChange } from './accountStorage.ts';
 import type { MouseEvent } from 'react';
 import { AccessActor } from './access/actor.ts';
+import { Persistence } from './persistence/Persistence.tsx';
 import { AccountGate, type EagleAccount } from './accounts/AccountGate.tsx';
 import { defaultAppearance } from './appearance.ts';
 import { MarketTicker } from './MarketTicker.tsx';
@@ -45,7 +46,9 @@ export function App({ onSignOut }: { onSignOut?: () => void } = {}) {
 
 function ConnectedTerminal({ account, onSignOut }: { account: EagleAccount; onSignOut: () => void }) {
   const workspace = useWorkspace();
-  return <Terminal workspace={workspace} account={account} onSignOut={onSignOut} />;
+  return <Persistence accountId={account.profile.id} workspace={workspace}>
+    <Terminal workspace={workspace} account={account} onSignOut={onSignOut} />
+  </Persistence>;
 }
 
 function LocalTerminal() {

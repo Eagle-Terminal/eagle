@@ -4,6 +4,7 @@ import type { SettingsPageId, SettingsSection } from './settingsNavigation.ts';
 import { HelpCenter, ReferralSettings, SubscriptionSettings } from './AccountPages.tsx';
 import { ProfileSettings } from './AccountSettings.tsx';
 import { MemberAccess } from './access/MemberAccess.tsx';
+import { PersistenceSettings } from './persistence/Persistence.tsx';
 import type { Profile } from './appearance.ts';
 import type { ApplyAction } from './useWorkspace.ts';
 import type { SupportHistory } from './supportHistory.ts';
@@ -28,6 +29,7 @@ export function SettingsPage({ section, select, profile, supportHistory, apply, 
     <section aria-label={settingsSections.find(({ id }) => id === section)?.label}>
       {section === 'profile' && <ProfileSettings profile={profile} apply={apply} />}
       {section === 'profile' && <MemberAccess />}
+      {section === 'profile' && <PersistenceSettings />}
       {section === 'subscription' && <SubscriptionSettings />}
       {section === 'tell-a-friend' && <ReferralSettings />}
       {section === 'help-center' && <HelpCenter startTour={onStartTour} history={supportHistory} apply={apply} />}

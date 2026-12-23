@@ -3,6 +3,8 @@ import { accountLocal, accountStorageKey, isAccountStorageLocked, matchesStorage
 import { allDashboards, initialWorkspace, keepWorkspaceView, parseWorkspace, workspaceReducer, workspaceView } from './workspace.ts';
 import type { Action, Dashboard, Workspace } from './workspace.ts';
 import { serializeWorkspace } from './dashboard/workspaceCompatibility.ts';
+import type { Appearance } from './appearance.ts';
+import { signature } from './persistence/appearanceSync.ts';
 
 const storageKey = 'eagle.workspace.v1'; // Keep the original key so saved workspaces can be upgraded.
 const invalidWarning = 'Saved settings could not be restored. They are still in storage, and changes will apply in this tab.';
@@ -115,7 +117,9 @@ export function useWorkspace() {
       if (expired()) return false;
       const next = operation(current);
       update(next);
-      return next.state !== current.state;
+      // The edit remains visible on quota failure, but callers must keep drafts
+      // and never report a successful save for an in-memory change.
+      return next.state !== current.state && !next.warning;
     }
 
     if (expired()) return false;
@@ -186,5 +190,12 @@ export function useWorkspace() {
     return persistWorkspace(current, keepChartViews(state, current.state), state === previous);
   }), [transact]);
 
-  return { state: snapshot.state, apply, commitBuilderProject, undo, warning: snapshot.warning };
+  const replaceAppearance = useCallback((expected: string, appearance: Appearance) => transact(current => {
+    if (current.warning || signature(current.state.appearance) !== expected) return current;
+    const next = persistWorkspace(current, { ...current.state, appearance });
+    if (!next.warning) history.current = history.current.map(entry => ({ ...entry, appearance }));
+    return next;
+  }), [transact]);
+
+  return { state: snapshot.state, apply, commitBuilderProject, undo, warning: snapshot.warning, replaceAppearance };
 }
