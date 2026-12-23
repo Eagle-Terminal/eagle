@@ -4,8 +4,8 @@ import { ActionMenu, MoreActionsButton, SettingsIcon } from '../ActionMenu.tsx';
 import { FlagIcon } from './MarketFlags.tsx';
 import { SearchField, normalizeSearch } from './SearchField.tsx';
 import { DeleteForm } from '../WorkspaceForms.tsx';
-import { DashboardPreferenceMenu } from './DashboardPreferenceMenu.tsx';
-import type { PreferenceMenu, SavePreference } from './DashboardPreferenceMenu.tsx';
+import { AppsPreferenceIcon, AppsSettingsMenu } from './AppsSettingsMenu.tsx';
+import type { SavePreference } from './DashboardPreferenceMenu.tsx';
 import { playAppSound, prepareAppSounds } from './appSounds.ts';
 import { DEFAULT_PREFERENCES } from './preferences.ts';
 import { CATALOG_SECTIONS, catalogSectionApps, sectionLabel } from './catalog.ts';
@@ -37,7 +37,7 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
   const [searchClosed, setSearchClosed] = useState<CatalogSection[]>([]);
   const [dragSource, setDragSource] = useState<CatalogPosition | null>(null);
   const [dropTarget, setDropTarget] = useState<CatalogDropTarget | null>(null);
-  const [settings, setSettings] = useState<{ anchor: HTMLButtonElement; mode: 'menu' | 'themes' | 'shortcuts' | PreferenceMenu } | null>(null);
+  const [settings, setSettings] = useState<HTMLButtonElement | null>(null);
   const [control, setControl] = useState<CatalogControl | null>(null);
   const closeMenu = useCallback(() => setControl(current => current?.action === 'menu' ? null : current), []);
   const search = useRef<HTMLInputElement>(null);
@@ -115,48 +115,13 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
     }}>
       <button type="button" className="apps-settings-button" aria-label="Settings" title="Settings"
         aria-haspopup="menu" aria-expanded={Boolean(settings)}
-        onClick={event => setSettings(settings ? null : { anchor: event.currentTarget, mode: 'menu' })}>
+        onClick={event => setSettings(settings ? null : event.currentTarget)}>
         <SettingsIcon />
       </button>
     </SearchField>
     {addFailed && <p className="apps-add-notice" role="status">No space for another panel. Resize a panel or enable page overflow.</p>}
-    {settings?.mode === 'menu' && <ActionMenu anchor={settings.anchor} alignEnd label="Add Apps settings" onClose={closeSettings}>
-      <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
-        closeSettings();
-        onOpenAppPage('public-library');
-      }}><AppsPreferenceIcon kind="library" />Public Library</button>
-      <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
-        closeSettings();
-        onOpenAppPage('builder');
-      }}><AppsPreferenceIcon kind="builder" />Builder</button>
-      <button type="button" role="menuitem" tabIndex={-1} disabled={!onAddSeparator} title={!onAddSeparator ? 'Place two panels next to each other' : undefined} onClick={() => {
-        closeSettings();
-        onAddSeparator?.();
-      }}><AppsPreferenceIcon kind="separator" />Separator</button>
-      <hr className="action-menu-divider" />
-      <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'themes' })}><AppsPreferenceIcon kind="themes" />Themes</button>
-      {onPreference && <>
-        <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'joined' })}><AppsPreferenceIcon kind="joined" />Panels</button>
-        <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'verticalScroll' })}><AppsPreferenceIcon kind="verticalScroll" />Page overflow</button>
-      </>}
-      <hr className="action-menu-divider" />
-      {onPreference && <button type="button" role="menuitem" tabIndex={-1}
-        onClick={() => setSettings({ ...settings, mode: 'widgets' })}><AppsPreferenceIcon kind="widgets" />Widgets</button>}
-      <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSettings({ ...settings, mode: 'shortcuts' })}>
-        <AppsPreferenceIcon kind="shortcuts" />Shortcuts
-      </button>
-    </ActionMenu>}
-    {settings?.mode === 'themes' && <ActionMenu anchor={settings.anchor} alignEnd dialog label="Themes" onClose={closeSettings}>
-      {themeSettings}
-    </ActionMenu>}
-    {settings?.mode === 'shortcuts' && <ActionMenu anchor={settings.anchor} alignEnd dialog label="Shortcuts" onClose={closeSettings}>
-      <table className="apps-shortcuts">
-        <thead><tr><th scope="col">Action</th><th scope="col">Keyboard</th><th scope="col">Mouse</th></tr></thead>
-        <tbody />
-      </table>
-    </ActionMenu>}
-    {settings && settings.mode !== 'menu' && settings.mode !== 'themes' && settings.mode !== 'shortcuts' && onPreference &&
-      <DashboardPreferenceMenu anchor={settings.anchor} mode={settings.mode} settings={layout} save={onPreference} onClose={closeSettings} />}
+    {settings && <AppsSettingsMenu anchor={settings} alignEnd layout={layout} onPreference={onPreference}
+      themeSettings={themeSettings} onAddSeparator={onAddSeparator} onOpenAppPage={onOpenAppPage} onClose={closeSettings} />}
     <div className="dropdown-content apps-catalog-sections">
       {groups.map(({ section, categoryMatches, matches }, index) => {
         const open = term ? !searchClosed.includes(section) : !preferences?.closed?.includes(section);
@@ -246,17 +211,3 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
   </aside>;
 }
 
-const preferenceGlyphs = {
-  separator: 'M2 8h12',
-  themes: 'M8 14a6 6 0 1 1 0-12 6 6 0 0 1 0 12Zm0-12v12',
-  library: 'M2 3h3v10H2zm4 0h3v10H6zm4 1 2.5-1 3 9-2.5 1z',
-  builder: 'm5 4-4 4 4 4m6-8 4 4-4 4M9 2 7 14',
-  joined: 'M2.5 3h11v10h-11zM7 3v10m0-5h6.5',
-  verticalScroll: 'm5 5 3-3 3 3m-3-3v12m-3-3 3 3 3-3',
-  widgets: 'M3 3h4v4H3zM9 3h4v4H9zM3 9h4v4H3zM9 9h4v4H9z',
-  shortcuts: 'M1.5 4h13v8h-13zM4 6.5h.2m2.5 0h.2m2.5 0h.2m2.4 0h.2M5 9.5h6',
-};
-
-function AppsPreferenceIcon({ kind }: { kind: keyof typeof preferenceGlyphs }) {
-  return <svg className="apps-preference-icon" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d={preferenceGlyphs[kind]} /></svg>;
-}

@@ -6,13 +6,15 @@ export type MenuAnchor<Element extends HTMLElement = HTMLButtonElement> = {
   point?: { x: number; y: number };
 };
 
+export const pointOf = (event: { clientX: number; clientY: number }) =>
+  event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : undefined;
+
 export function contextMenuHandlers<Element extends HTMLElement = HTMLButtonElement>(open: (anchor: MenuAnchor<Element>) => void):
   Pick<ButtonHTMLAttributes<Element>, 'onContextMenu' | 'onKeyDown'> {
   return {
     onContextMenu(event) {
       event.preventDefault();
-      const point = event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : undefined;
-      open({ anchor: event.currentTarget, point });
+      open({ anchor: event.currentTarget, point: pointOf(event) });
     },
     onKeyDown(event) {
       if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {

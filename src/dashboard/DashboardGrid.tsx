@@ -2,7 +2,9 @@ import { dashboardScale } from '../appearance.ts';
 const ProgramFrame = lazy(() => import('../builder/ProgramFrame.tsx'));
 import { Fragment, lazy, Suspense, useCallback, useEffect, startTransition, useMemo, useOptimistic, useState, type ComponentProps, type DragEvent, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { MoreActionsButton } from '../ActionMenu.tsx';
+import { MoreActionsButton, pointOf } from '../ActionMenu.tsx';
+import type { MenuAnchor } from '../ActionMenu.tsx';
+import { AppsSettingsMenu } from './AppsSettingsMenu.tsx';
 import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, withDefaultActions } from '../chart/chartSettings.ts';
 import { ChartSyncGroup } from '../chart/chartSync.ts';
 import { historyPilot, historySearch, historySymbolFor } from '../chart/historyPilot.ts';
@@ -228,7 +230,7 @@ const EDGE_LABELS: Record<ResizeEdge, string> = {
 };
 
 /** Grade de painéis e catálogo de Add Apps. */
-export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, openPositions, journalTrades, journalRange = allJournalDates, onJournalRange, journalNotebook, journalModelBooks, journalTheses, journalAuthor = 'Notebook owner', journalMarket, aiTerminal, team, strategies = [], strategyFolders = [], catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, chartLibrary = DEFAULT_CHART_LIBRARY, drawingSources = [], layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings, appSounds }: {
+export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, openPositions, journalTrades, journalRange = allJournalDates, onJournalRange, journalNotebook, journalModelBooks, journalTheses, journalAuthor = 'Notebook owner', journalMarket, aiTerminal, team, strategies = [], strategyFolders = [], catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, chartLibrary = DEFAULT_CHART_LIBRARY, drawingSources = [], layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings, appSounds, appsMenu, onAppsMenu }: {
   dashboard: LocatedDashboard;
   alerts?: AssetAlert[];
   alertHistory?: AssetAlertTrigger[];
@@ -256,6 +258,10 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   onPreference?: (key: DashboardPreference, value: boolean, scope: PreferenceScope) => void;
   onCatalog: (anchor: HTMLElement | null) => void;
   themeSettings: ReactNode;
+  /* O menu da engrenagem do Add Apps mora na App porque o vazio da barra de cima também
+     o abre; quem o desenha é esta caixa, que é de onde sai o Separator. */
+  appsMenu?: MenuAnchor<HTMLElement>;
+  onAppsMenu?: (request?: MenuAnchor<HTMLElement>) => void;
   appSounds?: boolean;
   onOpenAppPage: (page: 'builder' | 'public-library') => void;
   onToggleCatalog: (event: MouseEvent<HTMLButtonElement>) => void;
@@ -915,9 +921,20 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
     return popup?.mode === 'window' ? createPortal(article, popup.host, panel.id) : article;
   }
 
+  /* O botão direito no fundo do dashboard abre o menu da engrenagem do Add Apps, que é
+     o menu da página. Dentro de uma caixa não: ali o botão direito é do app que mora
+     nela, e quem já tratou o clique o marca como tratado. */
+  function backgroundMenu(event: MouseEvent<HTMLDivElement>) {
+    if (!onAppsMenu || event.defaultPrevented) return;
+    if ((event.target as HTMLElement).closest('.grid-panel, .dashboard-grid-separator')) return;
+    event.preventDefault();
+    onAppsMenu({ anchor: event.currentTarget, point: pointOf(event) });
+  }
+
   return <>
     {/* The scrollable viewport sets the row height; the grid container must be its direct child. */}
-    <div className="dashboard-grid-viewport" data-catalog-open={catalogOpen || undefined} data-scroll={verticalScroll || undefined}>
+    <div className="dashboard-grid-viewport" data-catalog-open={catalogOpen || undefined} data-scroll={verticalScroll || undefined}
+      onContextMenu={backgroundMenu}>
       <section ref={grid.containerRef} className="dashboard-grid" aria-label={`Panels for ${dashboard.name}`}
         data-gesture={grid.gesture} data-joined={joined || undefined} style={grid.containerStyle} {...grid.containerProps}>
         {!panels.length && !grid.adding && <div className="dashboard-grid-empty">
@@ -957,5 +974,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
       onMove={(kind, from, to, insertion) => apply({ type: 'move-catalog-app', kind, from, to, insertion })}
       onSetExpanded={(section, expanded) => apply({ type: 'set-catalog-section', section, expanded })}
       onDragStart={startCatalogDrag} onDragEnd={() => setInsertion(undefined)} />}
+    {appsMenu && <AppsSettingsMenu {...appsMenu} themeSettings={themeSettings} layout={layout} onPreference={onPreference}
+      onAddSeparator={selectableGaps.length ? addSeparator : undefined} onOpenAppPage={onOpenAppPage}
+      onClose={() => onAppsMenu?.()} />}
   </>;
 }

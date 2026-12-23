@@ -5,7 +5,8 @@ import { AccessActor } from './access/actor.ts';
 import { AccountGate, type EagleAccount } from './accounts/AccountGate.tsx';
 import { defaultAppearance } from './appearance.ts';
 import { MarketTicker } from './MarketTicker.tsx';
-import { contextMenuHandlers } from './ActionMenu.tsx';
+import { contextMenuHandlers, pointOf } from './ActionMenu.tsx';
+import type { MenuAnchor } from './ActionMenu.tsx';
 import { FlagPalettePreferences } from './dashboard/MarketFlags.tsx';
 import { appPages, isAppPage, isSettingsPageId } from './settingsNavigation.ts';
 import { allJournalDates } from './dashboard/journalView.ts';
@@ -169,6 +170,7 @@ function Terminal({ workspace: { state, apply: applyWorkspace, commitBuilderProj
   }, [applyWorkspace, settings, state.activeDashboardId]);
   const [menuRequest, setMenuRequest] = useState<NavigationMenuRequest | null>(null);
   const [catalogAnchor, setCatalogAnchor] = useState<HTMLElement | null>(null);
+  const [appsMenu, setAppsMenu] = useState<MenuAnchor<HTMLElement> | null>(null);
   const openAppPage = useCallback((page: keyof typeof appPages) => {
     setCatalogAnchor(null);
     void applyWorkspace({ type: 'open-settings', section: page });
@@ -225,7 +227,10 @@ function Terminal({ workspace: { state, apply: applyWorkspace, commitBuilderProj
   const inJournal = hasPanelGrid && dashboard.folderName === 'Journal';
   const brandMenu = state.brandDivider === false ? contextMenuHandlers(anchor => setMenuRequest({ ...anchor, kind: 'brand' })) : undefined;
   useEffect(() => { document.title = auxiliaryPage ? auxiliaryPage + ' · Eagle' : dashboard ? `${dashboard.name} · Eagle` : 'Eagle'; }, [dashboard?.name, auxiliaryPage]);
-  useEffect(() => setCatalogAnchor(null), [state.activeDashboardId]);
+  useEffect(() => {
+    setCatalogAnchor(null);
+    setAppsMenu(null);
+  }, [state.activeDashboardId]);
 
   const savePreference: SavePreference = (key, value, scope) => {
     if (dashboard) void applyWorkspace({ type: 'set-dashboard-preference', id: dashboard.id, folderId: dashboard.folderId, key, value, scope });
@@ -236,6 +241,16 @@ function Terminal({ workspace: { state, apply: applyWorkspace, commitBuilderProj
     else void applyWorkspace({ type: 'open-settings', section });
     setOpen(false);
     setCatalogAnchor(null);
+  }
+
+  /* No vazio da barra de cima o botão direito abre o mesmo menu da engrenagem do Add
+     Apps: é o menu da página, e a barra é dela. Em cima de um botão não, que lá o menu
+     é o daquele botão, e numa página sem grade nenhuma também não. */
+  function topbarMenu(event: MouseEvent<HTMLDivElement>) {
+    if (!hasPanelGrid || event.defaultPrevented) return;
+    if ((event.target as HTMLElement).closest('button, a, input, select, textarea')) return;
+    event.preventDefault();
+    setAppsMenu({ anchor: event.currentTarget, point: pointOf(event) });
   }
 
   function toggleCatalog(event: MouseEvent<HTMLButtonElement>) {
@@ -294,7 +309,7 @@ function Terminal({ workspace: { state, apply: applyWorkspace, commitBuilderProj
     toggleFavorite: flag => void applyWorkspace({ type: 'toggle-favorite-flag', flag }),
   }}>
     <header className="site-header">
-      <div className="topbar" data-studio={appPage}>
+      <div className="topbar" data-studio={appPage} onContextMenu={topbarMenu}>
         <button ref={brand} type="button" className="brand" aria-label="Open pages and dashboards" aria-expanded={open}
           aria-controls="workspace-dropdown" aria-haspopup="dialog" title="Pages and dashboards" onClick={() => setOpen(value => !value)}
           onContextMenu={brandMenu?.onContextMenu} onKeyDown={event => {
@@ -346,6 +361,7 @@ function Terminal({ workspace: { state, apply: applyWorkspace, commitBuilderProj
           }] : []))} layout={layout} onPreference={savePreference}
         appSounds={appearance.appSounds !== false}
         themeSettings={<ThemeSettings appearance={appearance} dashboardId={dashboard.id} dashboards={allItems} apply={applyWorkspace} />}
+        appsMenu={appsMenu ?? undefined} onAppsMenu={request => setAppsMenu(request ?? null)}
         onCatalog={setCatalogAnchor} onToggleCatalog={toggleCatalog} onOpenAppPage={openAppPage} />}
     </main>
     <AssetAlertNotice history={state.assetAlertTriggers} />

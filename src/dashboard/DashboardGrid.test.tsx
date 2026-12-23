@@ -927,6 +927,33 @@ describe('grade do dashboard no Eagle', () => {
     assert.equal(grid.querySelector('.grid-panel[data-wing]'), null, 'Escape também fecha');
   });
 
+  it('o botão direito no fundo da página e no vazio da barra abre o menu da engrenagem', async () => {
+    seed([{ id: 'chart', kind: 'chart', x: 0, y: 0, w: 18, h: 18 }]);
+    const grid = await open();
+    const direito = (element: Element) => dispatch(element,
+      new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 240, clientY: 180 }));
+    const menu = () => document.querySelector<HTMLElement>('.action-menu[aria-label="Add Apps settings"]');
+
+    /* Dentro de uma caixa o botão direito é do app que mora nela. */
+    await direito(panelsIn(grid)[0]);
+    assert.equal(menu(), null, 'dentro da caixa o menu da página não entra');
+
+    await direito(grid.parentElement!);
+    assert.ok(menu(), 'no fundo da página abre o menu da engrenagem');
+    assert.ok(keylessButton('Themes', menu()!), 'com os mesmos itens da engrenagem');
+    await key(menu()!, 'Escape');
+    assert.equal(menu(), null, 'e Escape fecha');
+
+    /* A barra de cima é da página do mesmo jeito que o fundo dela. */
+    await direito(document.querySelector('.topbar')!);
+    assert.ok(menu(), 'no vazio da barra de cima também abre');
+    await key(menu()!, 'Escape');
+
+    /* Em cima de um botão da barra não: ali o menu é o daquele botão. */
+    await direito(byLabel('Open pages and dashboards'));
+    assert.equal(menu(), null, 'em cima de um botão da barra o menu da página não entra');
+  });
+
   it('mantém a lateral, a lista e o ativo selecionado independentes em duas caixas de Watchlist', async () => {
     seed([
       { id: 'first', kind: 'watchlist', x: 0, y: 0, w: 18, h: 18 },
@@ -2046,7 +2073,7 @@ describe('painéis de Markets', () => {
   });
   beforeEach(seedMarkets);
 
-  it('abre o menu do ativo e deixa o botão direito padrão no fundo do dashboard', async () => {
+  it('abre o menu do ativo, e no fundo do dashboard o menu da engrenagem', async () => {
     await render(<App />);
     await click(byLabel('Open pages and dashboards'));
     await openMarketsDashboard();
@@ -2108,9 +2135,12 @@ describe('painéis de Markets', () => {
     await click(keylessButton('Delete', byLabel('Actions for ORBX', grid)));
     await click(keylessButton('Delete', byLabel('Remove ORBX from After hours', grid)));
     assert.ok(byLabel('0 assets in After hours', grid));
+    /* O fundo do dashboard não é mais do navegador: ali o botão direito abre o menu da
+       engrenagem do Add Apps, que é o menu da página inteira. */
     const background = new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true });
     await dispatch(grid, background);
-    assert.equal(background.defaultPrevented, false);
+    assert.equal(background.defaultPrevented, true);
+    assert.ok(document.querySelector('.action-menu[aria-label="Add Apps settings"]'));
     assert.equal(document.querySelector('[aria-label="Dashboard actions"]'), null);
   });
 

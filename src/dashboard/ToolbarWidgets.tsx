@@ -24,12 +24,12 @@ const toolbarWidgets = [
 export type ToolbarWidget = typeof toolbarWidgets[number]['key'];
 export type OpenWidgetMenu = (widget: ToolbarWidget, anchor: MenuAnchor) => void;
 
-export function WidgetMenu({ anchor, onClose }: MenuAnchor & { onClose: () => void }) {
+export function WidgetMenu({ anchor, point, dismissOnAnchor, onClose }: MenuAnchor<HTMLElement> & { dismissOnAnchor?: boolean; onClose: () => void }) {
   const { settings, save } = useContext(ToolbarWidgetContext);
   const [actions, setActions] = useState<ToolbarWidget>();
-  if (actions) return <WidgetActions widget={actions} anchor={anchor} onClose={onClose} onBack={() => setActions(undefined)} />;
+  if (actions) return <WidgetActions widget={actions} anchor={anchor} point={point} dismissOnAnchor={dismissOnAnchor} onClose={onClose} onBack={() => setActions(undefined)} />;
 
-  return <ActionMenu anchor={anchor} alignEnd label="Widgets" onClose={onClose}>
+  return <ActionMenu anchor={anchor} point={point} dismissOnAnchor={dismissOnAnchor} alignEnd label="Widgets" onClose={onClose}>
     <button type="button" role="menuitemcheckbox" aria-checked="true" disabled>Alerts</button>
     {toolbarWidgets.map(({ key, label }) => <div key={key} className="widget-menu-row">
       <button type="button" role="menuitemcheckbox" tabIndex={-1} aria-checked={settings[key]}
@@ -40,14 +40,14 @@ export function WidgetMenu({ anchor, onClose }: MenuAnchor & { onClose: () => vo
   </ActionMenu>;
 }
 
-export function WidgetActions({ widget, anchor, point, onClose, onBack }: MenuAnchor & {
-  widget: ToolbarWidget; onClose: () => void; onBack?: () => void;
+export function WidgetActions({ widget, anchor, point, dismissOnAnchor, onClose, onBack }: MenuAnchor<HTMLElement> & {
+  widget: ToolbarWidget; dismissOnAnchor?: boolean; onClose: () => void; onBack?: () => void;
 }) {
   const [mode, setMode] = useState<ToolbarWidget>();
   const { settings, save, fullScreen, toggleFullScreen, fullScreenAvailable } = useContext(ToolbarWidgetContext);
   const label = toolbarWidgets.find(item => item.key === widget)!.label;
 
-  if (mode) return <ActionMenu anchor={anchor} point={point} alignEnd dialog label={label + ' settings'} onClose={onClose}>
+  if (mode) return <ActionMenu anchor={anchor} point={point} dismissOnAnchor={dismissOnAnchor} alignEnd dialog label={label + ' settings'} onClose={onClose}>
     <div className="widget-settings">
       {mode === 'marketStatus' && <>
         <label>Market<select value={settings.market} onChange={event => save({ market: event.target.value as WidgetPreferences['market'] })}>
@@ -70,7 +70,7 @@ export function WidgetActions({ widget, anchor, point, onClose, onBack }: MenuAn
     </div>
   </ActionMenu>;
 
-  return <ActionMenu anchor={anchor} point={point} alignEnd label={label + ' actions'} onClose={onClose}>
+  return <ActionMenu anchor={anchor} point={point} dismissOnAnchor={dismissOnAnchor} alignEnd label={label + ' actions'} onClose={onClose}>
     {onBack && <button type="button" role="menuitem" tabIndex={-1} onClick={onBack}>Back to widgets</button>}
     <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="dialog" onClick={() => setMode(widget)}>
       <SettingsIcon />Settings
