@@ -7,9 +7,10 @@ import { afterEach, describe, it, mock } from 'node:test';
 import { act, useState } from 'react';
 import ChartPanel from './ChartPanel.tsx';
 import { Chart } from './engine/chart.ts';
-import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, TIMEFRAMES, availableIndicator, indicatorVisible, newIndicator } from './chartSettings.ts';
+import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, TIMEFRAMES, availableIndicator, indicatorLabel, indicatorVisible, newIndicator } from './chartSettings.ts';
 import type { ChartSettings, Timeframe } from './chartSettings.ts';
 import { ChartSyncGroup } from './chartSync.ts';
+import { drawSeries } from './engine/render/seriesRender.ts';
 import { indicatorWarmup } from './chartView.ts';
 import type { ChartViews, SavedChartView } from './chartView.ts';
 import { timeframeStart } from './barAggregation.ts';
@@ -207,12 +208,173 @@ it('renders data bar rules and legend values from loaded chart history', async (
       } },
     });
     const chart = byLabel('Interactive chart');
+    assert.doesNotMatch(chart.querySelector('.chart-data-line')!.textContent!, /Alpaca/i);
     const bar = byLabel('Chart data bar', chart);
     assert.match(bar.textContent!, /^Turnover.*Volume/);
     assert.equal(bar.querySelector('span')?.style.color, 'rgb(255, 0, 0)');
     assert.ok(control.chart!.times.length >= 32);
     assert.match(byLabel('SMA 32', chart).textContent!, /SMA 32 [0-9]/);
   } finally { service.close(); }
+});
+
+it('reorders indicator panes across price and starts a ruler with a double click', async () => {
+  const service = chartService();
+  try {
+    const indicator = newIndicator('rsi', 'rsi');
+    const { control } = await open(service, 'AAPL', '1D', {
+      indicators: [newIndicator('volume', 'volume'), indicator],
+    });
+    const chart = control.chart!;
+    const price = chart.drawings.pane!;
+    const volume = chart.panes.find(pane => pane.series.some(series => series.type === 'columns'))!;
+    const rsi = chart.panes.find(pane => pane !== price && pane !== volume)!;
+    assert.ok(rsi);
+    assert.equal((volume.series[0].data.at(-1) as { color: string }).color, '#858585');
+    const controls = byLabel(`${indicatorLabel(indicator)} position`, chart.el) as HTMLElement;
+    const moveUp = byLabel(`Move ${indicatorLabel(indicator)} up`, controls) as HTMLButtonElement;
+    const moveDown = byLabel(`Move ${indicatorLabel(indicator)} down`, controls) as HTMLButtonElement;
+    assert.equal(controls.style.top, `${100 * rsi.top / chart.height}%`);
+    assert.equal(byLabel('Indicators').contains(controls), false);
+    assert.equal(moveDown.disabled, true);
+    assert.equal(controls.hasAttribute('data-hovered'), false);
+    await dispatch(chart.el, new MouseEvent('pointermove', { bubbles: true,
+      clientX: chart.plotLeft + 100, clientY: rsi.top + rsi.height / 2 }));
+    assert.equal(controls.hasAttribute('data-hovered'), true);
+    await dispatch(chart.el, new MouseEvent('pointerout', { bubbles: true }));
+    assert.equal(controls.hasAttribute('data-hovered'), false);
+    await click(moveUp);
+    assert.deepEqual(chart.panes, [price, rsi, volume]);
+    await click(moveUp);
+    assert.deepEqual(chart.panes, [rsi, price, volume]);
+    assert.equal(chart.drawings.pane, price);
+    await settle(service);
+    assert.equal(controls.style.top, '0%');
+    assert.equal(moveUp.disabled, true);
+    assert.equal(moveDown.disabled, false);
+    const priceOverlay = document.querySelector<HTMLElement>('.chart-price-overlay')!;
+    const navigation = byLabel('Chart navigation', chart.el) as HTMLElement;
+    assert.equal(priceOverlay.style.top, `${100 * price.top / chart.height}%`);
+    assert.equal(navigation.style.top, `${100 * (price.top + price.height) / chart.height}%`);
+    const event = mock.fn();
+    const off = chart.drawings.on(event);
+    await dispatch(chart.el, new MouseEvent('dblclick', { bubbles: true, button: 0,
+      clientX: chart.plotLeft + 100, clientY: price.top + price.height / 2 }));
+    assert.ok(event.mock.calls.some(call => call.arguments[0]?.type === 'ruler' && call.arguments[0]?.active === true));
+    off();
+    await click(moveDown);
+    assert.deepEqual(chart.panes, [price, rsi, volume]);
+  } finally { service.close(); }
+});
+
+it('draws different OHLC stroke widths for the three thickness settings', async () => {
+  const service = chartService();
+  try {
+    const { control } = await open(service, 'AAPL', '1D', { indicators: [] });
+    const pane = control.chart!.drawings.pane!;
+    const series = pane.addSeries('ohlc');
+    series.setData([{ open: 10, high: 12, low: 8, close: 11 }]);
+    const rect = mock.fn();
+    const ctx = { beginPath() {}, fill() {}, rect } as unknown as CanvasRenderingContext2D;
+    const frame = { ctx, dpr: 1, from: 0, to: 0, spacing: 16, x: () => 20, y: (value: number) => 20 - value, top: 0, bottom: 30 };
+    const widths = (['regular', 'thin', 'ultraThin'] as const).map(barThickness => {
+      rect.mock.resetCalls();
+      series.applyOptions({ barThickness });
+      drawSeries(frame, series);
+      return rect.mock.calls[0]?.arguments[2];
+    });
+    assert.deepEqual(widths, [6, 3, 2]);
+    pane.removeSeries(series);
+  } finally { service.close(); }
+});
+
+it('keeps loaded studies while zooming and flushes the latest view before leaving', async () => {
+  const service = chartService();
+  const original = Object.getOwnPropertyDescriptor(window, 'requestIdleCallback');
+  const callbacks: IdleRequestCallback[] = [];
+  Object.defineProperty(window, 'requestIdleCallback', { configurable: true, value: (callback: IdleRequestCallback) => callbacks.push(callback) });
+  try {
+    const saved: SavedChartView = { symbol: 'AAPL', interval: '1D', follow: true, bars: 40, offset: 10, from: 0, to: 0 };
+    const { control } = await open(service, 'AAPL', '1D', { views: { '1D': saved } });
+    const chart = control.chart!;
+    const studies = [...chart.panes[0].series.slice(1), ...chart.panes[1].series].map(series => mock.method(series, 'setData'));
+    assert.ok(studies.length >= 3);
+    const spacing = chart.timeScale.spacing;
+    await wheel(chart, { deltaY: 100 });
+    await gestureSaved();
+    assert.ok(chart.timeScale.spacing < spacing);
+    assert.equal(callbacks.length, 1);
+    assert.equal(control.views['1D'], saved);
+    assert.ok(studies.every(study => study.mock.callCount() === 0));
+
+    await wheel(chart, { deltaY: 100 });
+    await gestureSaved();
+    assert.equal(callbacks.length, 2);
+    await act(async () => callbacks[0]({ didTimeout: false, timeRemaining: () => 10 }));
+    assert.equal(control.views['1D'], saved);
+    await dispatch(window, new window.Event('pagehide'));
+    assert.ok(control.views['1D']!.bars > saved.bars);
+    assert.ok(studies.every(study => study.mock.callCount() === 0));
+  } finally {
+    if (original) Object.defineProperty(window, 'requestIdleCallback', original);
+    else Reflect.deleteProperty(window, 'requestIdleCallback');
+    service.close();
+  }
+});
+
+it('keeps the chart and its studies intact when the new ticker repeats the live bars after a zoom', async () => {
+  const service = chartService();
+  try {
+    const saved: SavedChartView = { symbol: 'AAPL', interval: '1D', follow: true, bars: 40, offset: 10, from: 0, to: 0 };
+    const { control } = await open(service, 'AAPL', '1D', { views: { '1D': saved } });
+    await act(async () => control.setSymbol('AVGO'));
+    await settle(service);
+    const chart = control.chart!;
+    await wheel(chart, { deltaY: 100 });
+    await gestureSaved();
+    const zoom = viewOf(chart);
+    const timeline = chart.times;
+    const series = chart.panes.flatMap(pane => pane.series);
+    assert.ok(timeline.length > 40 && series.length >= 4);
+    const data = series.map(line => line.data);
+
+    await act(async () => { await refreshLiveSessions(); });
+    await settle(service);
+    assert.equal(chart.times, timeline, 'the same bars do not replace the timeline');
+    assert.deepEqual(viewOf(chart), zoom);
+    series.forEach((line, index) => assert.equal(line.data, data[index], 'the same bars do not replace indicator or candle data'));
+  } finally { service.close(); }
+});
+
+it('preserves and saves a zoom made before the new ticker finishes loading', async () => {
+  const service = chartService();
+  const head = Promise.withResolvers<void>();
+  const fetch = service.fetch;
+  service.fetch = async (url, init) => {
+    const request = new URL(url, 'http://localhost');
+    if (request.pathname === '/api/chart-history' && request.searchParams.get('symbol') === 'AVGO') await head.promise;
+    return fetch(url, init);
+  };
+  try {
+    const saved: SavedChartView = { symbol: 'AAPL', interval: '1D', follow: true, bars: 40, offset: 10, from: 0, to: 0 };
+    const { control } = await open(service, 'AAPL', '1D', { views: { '1D': saved } });
+    await act(async () => control.setSymbol('AVGO'));
+    const chart = control.chart!;
+    assert.equal(chart.times.length, 0);
+    const slots = () => chart.timeScale.width / chart.timeScale.spacing;
+    assert.ok(Math.abs(slots() - 50) < 0.1, 'keeps the carried zoom while waiting');
+    await wheel(chart, { deltaY: 100 });
+    const requested = slots();
+    assert.ok(requested > 50);
+
+    head.resolve();
+    await settle(service);
+    await gestureSaved();
+    assert.ok(chart.times.length > 40);
+    assert.ok(Math.abs(slots() - requested) < 0.1, 'applies the zoom to the loaded ticker');
+    const view = control.views['1D']!;
+    assert.equal(view.symbol, 'AVGO');
+    assert.ok(Math.abs(view.bars + view.offset - requested) < 0.1, 'persists the zoom requested during loading');
+  } finally { head.resolve(); service.close(); }
 });
 
 describe('the 20 timeframes of the Eagle', () => {
@@ -488,7 +650,7 @@ describe('switching the ticker and the timeframe', () => {
     session.value = 'Extended';
     await dispatch(session, new window.Event('change', { bubbles: true }));
     await settle(service);
-    assert.match(document.querySelector('.chart-panel-source')!.textContent!, /extended hours/);
+    assert.doesNotMatch(document.querySelector('.chart-data-line')!.textContent!, /Alpaca/i);
     assert.equal(service.requests.length, asked, 'Extended needs fewer 30m bars per candle: nothing new');
     assert.equal(service.alpaca.calls.length, alpaca);
     await act(async () => control.setSession('Regular'));
@@ -1436,7 +1598,7 @@ describe('crypto pairs through the flow', () => {
         }
         if (timeframe === '4h') assert.ok(bars.every(bar => bar.time % 14_400 === 0), '4h: buckets of the UTC clock from midnight');
         if (timeframe === '1m') {
-          assert.match(document.querySelector('.chart-panel-source')!.textContent!, /Alpaca Crypto · 24h UTC/);
+          assert.doesNotMatch(document.querySelector('.chart-data-line')!.textContent!, /Alpaca/i);
           assert.ok([...document.querySelectorAll('.chart-overlay span')].some(item => item.textContent === ticker), 'the pair under its ticker, with no slash');
           await click(byLabel('Open chart settings'));
           const settings = byLabel('Chart settings');

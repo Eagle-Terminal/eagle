@@ -45,17 +45,6 @@ for (const [description, saved] of [
   });
 }
 
-test('signed-in accounts keep separate browser workspaces', t => {
-  const anonymous = JSON.stringify(initialWorkspace());
-  const storage = mockStorage(t, anonymous);
-  const first = 'eagle.workspace.account.first';
-  const second = 'eagle.workspace.account.second';
-  applyWorkspaceAction(readWorkspace(undefined, first), createFolder, first);
-  assert.equal(readWorkspace(undefined, first).state.folders.some(folder => folder.id === 'ideas'), true);
-  assert.equal(readWorkspace(undefined, second).state.folders.some(folder => folder.id === 'ideas'), false);
-  assert.equal(storage.getItem(storageKey), anonymous);
-});
-
 test('an edit is saved when storage is available', t => {
   const storage = mockStorage(t, null);
   const result = applyWorkspaceAction(readWorkspace(), createFolder);

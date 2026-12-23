@@ -1,6 +1,6 @@
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
+import { useEffect, useImperativeHandle, useInsertionEffect, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import { problemColumns, type Problem } from './diagnostics.ts';
-import type { mountSource } from './sourceMonaco.ts';
+import type { mountSource, SourceDocument } from './sourceMonaco.ts';
 import './source-editor.css';
 
 export type SourceActions = { find(): void; goToProblem(problem?: Problem): void };
@@ -25,10 +25,21 @@ export function SourceEditor(props: SourceProps) {
   const host = useRef<HTMLDivElement>(null);
   const fallback = useRef<HTMLTextAreaElement>(null);
   const editor = useRef<ReturnType<typeof mountSource> | null>(null);
+  const [documents] = useState(() => new Map<string, SourceDocument>());
   const latest = useRef(props);
   const [ready, setReady] = useState(false);
   const [plainFind, setPlainFind] = useState<string>();
   const search = useRef<HTMLInputElement>(null);
+
+  // Activity disconnects layout/passive effects while access is being rechecked.
+  // The insertion cleanup runs only when React removes this workspace, including
+  // sign-out while hidden. Keep undo stacks local to this component's lifetime.
+  useInsertionEffect(() => () => {
+    editor.current?.dispose();
+    editor.current = null;
+    for (const doc of documents.values()) doc.model.dispose();
+    documents.clear();
+  }, [documents]);
 
   useLayoutEffect(() => {
     latest.current = props;
@@ -45,7 +56,7 @@ export function SourceEditor(props: SourceProps) {
     let active = true;
     void import('./sourceMonaco.ts').then(({ mountSource }) => {
       if (!active || !host.current) return;
-      editor.current = mountSource(host.current, latest.current);
+      editor.current = mountSource(host.current, latest.current, documents);
       const input = fallback.current;
       if (input && input === document.activeElement) {
         editor.current.restoreSelection(input.selectionStart, input.selectionEnd);
@@ -55,14 +66,17 @@ export function SourceEditor(props: SourceProps) {
       setPlainFind(undefined);
       if (finding) editor.current.find();
     }).catch(error => {
-      if (active) console.warn('Using the plain text editor.', error);
+      if (active) {
+        setReady(false);
+        console.warn('Using the plain text editor.', error);
+      }
     });
     return () => {
       active = false;
       editor.current?.dispose();
       editor.current = null;
     };
-  }, []);
+  }, [documents]);
 
   useEffect(() => setPlainFind(undefined), [props.documentId]);
 

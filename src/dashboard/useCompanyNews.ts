@@ -1,3 +1,4 @@
+import { eagleFetch } from '../eagleFetch.ts';
 import { useEffect, useState } from 'react';
 import { historyPilot, historySymbolFor } from '../chart/historyPilot.ts';
 import { MAX_NEWS, validNewsItems } from './news.ts';
@@ -14,7 +15,7 @@ async function loadCompanyNews(scope: string, signal: AbortSignal) {
   for (let offset = 0; offset < Math.max(1, symbols.length); offset += SYMBOLS_PER_REQUEST) {
     const batch = symbols.slice(offset, offset + SYMBOLS_PER_REQUEST);
     const query = batch.length ? '?' + new URLSearchParams({ symbols: batch.join(',') }) : '';
-    const response = await fetch('/api/news' + query, {
+    const response = await eagleFetch('/api/news' + query, {
       signal: AbortSignal.any([signal, AbortSignal.timeout(22_000)]),
     });
     if (!response.ok) throw new Error('Company news unavailable');

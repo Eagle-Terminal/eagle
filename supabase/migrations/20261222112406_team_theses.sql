@@ -1,5 +1,3 @@
-begin;
-
 create or replace function eagle_team.valid_content(content jsonb) returns boolean
 language sql immutable set search_path = '' as $$
   select coalesce(jsonb_typeof(content) = 'object'
@@ -18,16 +16,18 @@ create table eagle_team.thesis_reviews (
   reviewed_at timestamptz not null default clock_timestamp()
 );
 create index eagle_team_thesis_reviews_item on eagle_team.thesis_reviews (library_id, reviewed_at, id);
+create index eagle_team_thesis_reviewer on eagle_team.thesis_reviews (reviewer_id);
 alter table eagle_team.thesis_reviews enable row level security;
-revoke all on eagle_team.thesis_reviews from public, anon, authenticated;
+revoke all on eagle_team.thesis_reviews from public, anon, authenticated, service_role;
 
-create function public.eagle_team_thesis_reviews(item_id uuid, decision text default null, comment text default null) returns jsonb
+create function eagle_rpc.eagle_team_thesis_reviews(item_id uuid, decision text default null, comment text default null) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare viewer uuid := eagle_team.actor(); viewer_role text;
 begin
   if decision is not null then
     perform 1 from eagle_team.teams t join eagle_team.library l on l.team_id = t.id
       where l.id = item_id for update of t;
+    perform eagle_team.actor();
   end if;
   select member_access.role_name into viewer_role
   from eagle_team.library l
@@ -52,7 +52,16 @@ begin
 end;
 $$;
 
-revoke all on function public.eagle_team_thesis_reviews(uuid, text, text) from public, anon, authenticated;
-grant execute on function public.eagle_team_thesis_reviews(uuid, text, text) to authenticated;
+-- Only invoker wrappers live in the Data API schema. The same IAM checks
+-- protect the underlying implementations even for direct SQL calls.
+create function public.eagle_team_thesis_reviews(item_id uuid, decision text default null, comment text default null) returns jsonb
+language sql security invoker set search_path = '' as $$
+  select eagle_rpc.eagle_team_thesis_reviews($1, $2, $3);
+$$;
 
-commit;
+revoke all on function eagle_rpc.eagle_team_thesis_reviews(uuid,text,text),
+  public.eagle_team_thesis_reviews(uuid,text,text)
+  from public, anon, authenticated, service_role;
+grant execute on function eagle_rpc.eagle_team_thesis_reviews(uuid,text,text),
+  public.eagle_team_thesis_reviews(uuid,text,text)
+  to authenticated;

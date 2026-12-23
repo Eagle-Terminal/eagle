@@ -1,4 +1,5 @@
 import { problemFromMessage, type Problem } from './diagnostics.ts';
+import { accountLocal, accountSession } from '../accountStorage.ts';
 import { APP_SECTIONS, MAX_PANEL_SOURCE } from '../dashboard/catalog.ts';
 import { panelConfig } from './program/panelConfig.ts';
 import type { AppSection } from '../dashboard/catalog.ts';
@@ -18,7 +19,7 @@ function isProject(item: unknown): item is Project {
     kinds.some(kind => kind === p.type) && APP_SECTIONS.some(section => section === p.section);
 }
 
-export function readProjects(raw = localStorage.getItem(projectKey)): Project[] {
+export function readProjects(raw = accountLocal.getItem(projectKey)): Project[] {
   const saved: unknown = JSON.parse(raw ?? '[]');
   if (!Array.isArray(saved) || !saved.every(isProject) || new Set(saved.map(p => p.id)).size !== saved.length)
     throw new Error('Unreadable scripts');
@@ -30,23 +31,21 @@ export function readProjects(raw = localStorage.getItem(projectKey)): Project[] 
 const recoveryPrefix = 'eagle.builder.failed-save.v1.';
 export function keepFailedSave(file: OpenScript) {
   try {
-    localStorage.setItem(recoveryPrefix + file.id, JSON.stringify(file));
+    accountLocal.setItem(recoveryPrefix + file.id, JSON.stringify(file));
     return true;
   } catch { return false; }
 }
 
 export function clearFailedSave(id: string) {
-  try { localStorage.removeItem(recoveryPrefix + id); }
+  try { accountLocal.removeItem(recoveryPrefix + id); }
   catch { /* A storage error must not roll back an already committed save. */ }
 }
 
 function recoveredFiles() {
   const files: OpenScript[] = [];
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
-    if (!key?.startsWith(recoveryPrefix)) continue;
+  for (const key of accountLocal.keysStartingWith(recoveryPrefix)) {
     try {
-      const file = JSON.parse(localStorage.getItem(key) ?? 'null');
+      const file = JSON.parse(accountLocal.getItem(key) ?? 'null');
       if (isProject(file) && key === recoveryPrefix + file.id && 'baseline' in file && typeof file.baseline === 'string') {
         files.push({ ...file, baseline: file.baseline });
       }
@@ -59,7 +58,7 @@ export const sessionKey = 'eagle.builder.tabs.v1';
 export type Session = { files: OpenScript[]; active: string };
 export function initialSession(fallback?: OpenScript): Session {
   try {
-    const saved = JSON.parse(window.sessionStorage.getItem(sessionKey) ?? 'null');
+    const saved = JSON.parse(accountSession.getItem(sessionKey) ?? 'null');
     if (Array.isArray(saved?.files) && saved.files.every((f: OpenScript) => isProject(f) && typeof f.baseline === 'string') &&
         saved.files.some((f: OpenScript) => f.id === saved.active)) {
       return { files: saved.files, active: saved.active };

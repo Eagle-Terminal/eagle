@@ -91,14 +91,15 @@ function viewOptions(props: SourceProps): editor.IEditorOptions {
     fontSize: props.fontSize, lineHeight: props.fontSize + 8, wordWrap: props.wrap ? 'on' : 'off' };
 }
 
-export function mountSource(host: HTMLElement, initial: SourceProps) {
-  // Keep the editor surface mounted. Each visited tab owns its model, undo stack and view.
-  type Document = { model: editor.ITextModel; view?: editor.ICodeEditorViewState | null };
-  const documents = new Map<string, Document>();
-  function documentFor(props: SourceProps): Document {
+export type SourceDocument = { model: editor.ITextModel; view?: editor.ICodeEditorViewState | null };
+
+export function mountSource(host: HTMLElement, initial: SourceProps, documents: Map<string, SourceDocument>) {
+  function documentFor(props: SourceProps, restoring = false): SourceDocument {
     const key = props.documentId ?? '';
     const cached = documents.get(key);
-    if (cached) return cached;
+    // A save or reload can replace the active file while Activity is hidden.
+    if (cached && (!restoring || cached.model.getValue() === props.value)) return cached;
+    cached?.model.dispose();
     // Monaco shows the URI basename in the inline problem widget.
     const uri = Uri.from({ scheme: 'inmemory', path: '/' + crypto.randomUUID() + '/' + props.kind + '.' + extensions[props.kind] });
     const model = editor.createModel(props.value, languageIds[props.kind], uri);
@@ -110,7 +111,18 @@ export function mountSource(host: HTMLElement, initial: SourceProps) {
     documents.set(key, doc);
     return doc;
   }
-  let active = documentFor(initial);
+  function prune(props: SourceProps) {
+    if (!props.openFiles) return;
+    const ids = new Set(props.openFiles.map(file => file.id));
+    for (const [id, doc] of documents) {
+      if (id !== (props.documentId ?? '') && !ids.has(id)) {
+        doc.model.dispose();
+        documents.delete(id);
+      }
+    }
+  }
+  prune(initial);
+  let active = documentFor(initial, true);
   let model = active.model;
   const instance = editor.create(host, {
     model, theme: themeName(host), ariaLabel: 'Source code',
@@ -125,6 +137,7 @@ export function mountSource(host: HTMLElement, initial: SourceProps) {
     tabSize: initial.kind === 'Indicator' ? 4 : 2, detectIndentation: false, insertSpaces: true,
     unicodeHighlight: { ambiguousCharacters: false, nonBasicASCII: false },
   });
+  if (active.view) instance.restoreViewState(active.view);
   const themes = new MutationObserver(() => editor.setTheme(themeName(host)));
   themes.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
@@ -196,7 +209,7 @@ export function mountSource(host: HTMLElement, initial: SourceProps) {
     previousWidth = columns;
     if (props.problems.length) mark(props.problems);
   });
-  if (initial.problems.length) mark(initial.problems);
+  if (initial.problems.length || active.view) mark(initial.problems);
   return {
     value: () => model.getValue(),
     find() {
@@ -236,15 +249,7 @@ export function mountSource(host: HTMLElement, initial: SourceProps) {
         const pos = instance.getPosition();
         if (pos) props.onCursor(pos.lineNumber, pos.column);
       }
-      if (next.openFiles && (switching || prev.openFiles?.length !== next.openFiles.length)) {
-        const ids = new Set(next.openFiles.map(file => file.id));
-        for (const [id, doc] of documents) {
-          if (doc !== active && !ids.has(id)) {
-            doc.model.dispose();
-            documents.delete(id);
-          }
-        }
-      }
+      if (switching || prev.openFiles?.length !== next.openFiles?.length) prune(next);
       if (!switching && prev.kind !== next.kind) {
         editor.setModelLanguage(model, languageIds[next.kind]);
         model.updateOptions({ tabSize: next.kind === 'Indicator' ? 4 : 2 });
@@ -269,6 +274,7 @@ export function mountSource(host: HTMLElement, initial: SourceProps) {
       instance.focus();
     },
     dispose() {
+      active.view = instance.saveViewState();
       host.removeEventListener('pointerover', positionFindTip, true);
       host.removeEventListener('focusin', positionFindTip, true);
       themes.disconnect();
@@ -276,8 +282,6 @@ export function mountSource(host: HTMLElement, initial: SourceProps) {
       cursor.dispose();
       content.dispose();
       instance.dispose();
-      for (const doc of documents.values()) doc.model.dispose();
-      documents.clear();
     },
   };
 }

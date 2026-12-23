@@ -1,3 +1,4 @@
+import { eagleFetch } from '../eagleFetch.ts';
 // Notices of the history charts (docs/requirements.md, "Gráfico — avisos e registro"): what the panel tells the user
 // about its bars, and the notices it records on the history service (POST /api/chart-notice, kept in SQLite).
 
@@ -70,7 +71,7 @@ export function reportChartNotice(notice: ChartNotice, now = Date.now()) {
   sent.set(id, now);
   if (sent.size > 200) sent.delete(sent.keys().next().value!);
   posted++;
-  void fetch('/api/chart-notice', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: id, keepalive: true }).catch(() => {});
+  void eagleFetch('/api/chart-notice', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: id, keepalive: true }).catch(() => {});
   return true;
 }
 

@@ -1,0 +1,583 @@
+import { byLabel, cleanup, click, dispatch, render } from '../../test/render.mjs';
+import assert from 'node:assert/strict';
+import { afterEach, test } from 'node:test';
+import { act } from 'react';
+import type { Session, SupabaseClient } from '@supabase/supabase-js';
+import { accountLocal, accountStorageKey, setAccountStorageScope, storageGeneration } from '../accountStorage.ts';
+import { initialWorkspace } from '../workspace.ts';
+import { getAccountProfile } from '../accounts/teamService.ts';
+import { eagleFetch, eagleTeamFetch } from '../eagleFetch.ts';
+import { accessConfig, takePasswordLink } from './configuration.ts';
+import { authStorageKey, checkAccess, watchAccess } from './session.ts';
+import type { AccessState } from './session.ts';
+import { createAccess, TerminalAccess } from './Access.tsx';
+
+const project = 'https://fbslneizynkxartimtdw.supabase.co';
+const key = 'sb_publishable_test';
+const config = { url: project, key };
+const alice = { user: { id: 'alice' }, access_token: 'alice-token' } as Session;
+const bob = { user: { id: 'bob' }, access_token: 'bob-token' } as Session;
+const response = (status: string, id = 'alice', expiresAt: string | null = null) =>
+  Response.json({ account: { id, status, expiresAt, role: 'member' } });
+const flush = () => new Promise(resolve => setImmediate(resolve));
+
+function stubAuth() {
+  let session: Session | null = null;
+  let listener: (event: string, next: Session | null) => void = () => {};
+  const setShared = (next: Session | null) => { session = next; };
+  const announce = (next: Session | null) => listener(next ? 'SIGNED_IN' : 'SIGNED_OUT', next);
+  const emit = (next: Session | null) => { setShared(next); announce(next); };
+  const auth = {
+    getSession: async () => ({ data: { session } }),
+    onAuthStateChange: (cb: typeof listener) => {
+      listener = cb;
+      cb('INITIAL_SESSION', session);
+      return { data: { subscription: { unsubscribe() { listener = () => {}; } } } };
+    },
+    signOut: async ({ scope }: { scope: string }) => {
+      assert.equal(scope, 'local');
+      emit(null);
+      return { error: null };
+    },
+  } as unknown as SupabaseClient['auth'];
+  return { emit, auth, setShared, announce };
+}
+
+afterEach(async () => {
+  await cleanup();
+  window.history.replaceState(null, '', '/');
+});
+
+test('missing configuration cannot enable the local terminal', () => {
+  assert.equal(accessConfig(), 'invalid');
+  assert.equal(accessConfig(project, key), 'invalid');
+  assert.equal(accessConfig('', '', 'production'), 'invalid');
+  assert.equal(accessConfig(project, undefined, 'production'), 'invalid');
+  assert.equal(accessConfig(undefined, key, 'production'), 'invalid');
+  assert.equal(accessConfig(project + '.example', key, 'production'), 'invalid');
+  assert.equal(accessConfig('https://other.supabase.co', key, 'production'), 'invalid');
+  assert.equal(accessConfig(project, 'sb_secret_forbidden', 'production'), 'invalid');
+  assert.deepEqual(accessConfig(project + '/', key, 'production'), { url: project, key });
+});
+
+test('password fragment is consumed once and errors or unrelated credentials never authorize access', () => {
+  window.history.replaceState(null, '', '/?page=2#type=invite&access_token=t&refresh_token=r');
+  assert.deepEqual(takePasswordLink(), { access_token: 't', refresh_token: 'r' });
+  assert.equal(window.location.search, '?page=2');
+  assert.equal(window.location.hash, '');
+  assert.equal(takePasswordLink(), null);
+  for (const fragment of ['error_code=otp_expired', 'type=invite&access_token=t', 'type=login&access_token=t&refresh_token=r']) {
+    window.history.replaceState(null, '', '/#' + fragment);
+    assert.equal(takePasswordLink(), 'invalid');
+    assert.equal(window.location.hash, '');
+  }
+});
+
+test('the password setup uses the isolated invitation session, never the existing browser account', async t => {
+  const oldKey = 'sb-fbslneizynkxartimtdw-auth-token';
+  localStorage.setItem(oldKey, 'previous-account');
+  t.after(() => localStorage.removeItem(oldKey));
+  const payload = Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url');
+  const access_token = 'e30.' + payload + '.dGVzdA';
+  const calls: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    assert.equal(url, project + '/auth/v1/user');
+    assert.equal(new Headers(init.headers).get('authorization'), 'Bearer ' + access_token);
+    calls.push(init.method!);
+    return init.method === 'GET'
+      ? Response.json({ id: 'alice', email: 'alice@example.com' })
+      : Response.json({ message: 'Weak password' }, { status: 422 });
+  });
+  const Setup = await createAccess({ url: project, key }, { access_token, refresh_token: 'refresh' });
+  const { container } = await render(<Setup />);
+  assert.match(container.textContent, /alice@example\.com/);
+  const form = container.querySelector('form')!;
+  form.querySelector('input[name=password]')!.value = 'short';
+  form.querySelector('input[name=confirm]')!.value = 'short';
+  await dispatch(form, new window.Event('submit', { bubbles: true, cancelable: true }));
+  assert.deepEqual(calls, ['GET', 'PUT']);
+  assert.match(container.textContent, /stronger password/);
+  assert.equal(localStorage.getItem(oldKey), 'previous-account');
+});
+
+test('uninvited user needs server acceptance followed by approval, with no identity in the request body', async t => {
+  const calls: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    assert.equal(url, '/api/access');
+    assert.equal(init.mode, 'same-origin');
+    assert.equal(init.credentials, 'same-origin');
+    assert.equal(init.redirect, 'error');
+    assert.equal(init.cache, 'no-store');
+    assert.equal(new Headers(init.headers).get('authorization'), 'Bearer alice-token');
+    calls.push(init.method ?? 'GET');
+    if (init.method === 'POST') {
+      const body = JSON.parse(String(init.body));
+      assert.match(body.commandId, /^[0-9a-f-]{36}$/);
+      assert.deepEqual(body, { action: 'acceptInvite', commandId: body.commandId });
+      return new Response(null, { status: 204 });
+    }
+    return response(calls.length === 1 ? 'uninvited' : 'pending');
+  });
+  assert.equal((await checkAccess(alice, new AbortController().signal)).status, 'pending');
+  assert.deepEqual(calls, ['GET', 'POST', 'GET']);
+});
+
+test('invite acceptance reports session expiry and rechecks a concurrent acceptance before granting access', async t => {
+  const queue = [
+    response('uninvited'), new Response(null, { status: 401 }),
+    response('uninvited'), new Response(null, { status: 409 }), response('pending'),
+  ];
+  t.mock.method(globalThis, 'fetch', async () => queue.shift());
+  const read = () => checkAccess(alice, new AbortController().signal);
+  assert.equal((await read()).status, 'expired');
+  assert.equal((await read()).status, 'pending');
+  assert.equal(queue.length, 0);
+});
+
+test('revoked sessions, missing invitations and malformed account data fail closed', async t => {
+  const queue = [
+    new Response(null, { status: 401 }),
+    response('uninvited'), new Response(null, { status: 403 }),
+    response('active', 'bob'), response('unknown'), response('active', 'alice', 'invalid'), new Response('', { status: 500 }),
+  ];
+  t.mock.method(globalThis, 'fetch', async () => queue.shift());
+  const read = () => checkAccess(alice, new AbortController().signal);
+  assert.equal((await read()).status, 'expired');
+  assert.equal((await read()).status, 'uninvited');
+  for (let i = 0; i < 4; i++) await assert.rejects(read());
+});
+
+test('session revocation stops private writes and API requests, account switch destroys the document', async t => {
+  const { auth, emit } = stubAuth();
+  const states: AccessState[] = [];
+  const reload = t.mock.fn();
+  let status = 'active';
+  const deferred = Promise.withResolvers<Response>();
+  const started = Promise.withResolvers<void>();
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url === '/api/access') return response(status);
+    assert.equal(new Headers(init.headers).get('authorization'), 'Bearer alice-token');
+    started.resolve();
+    return deferred.promise;
+  });
+  const watcher = watchAccess(auth, config, s => states.push(s), reload);
+  t.after(() => watcher.close());
+  emit(alice);
+  await flush();
+  assert.equal(states.at(-1), 'active');
+  assert.match(accountStorageKey('draft'), /alice/);
+  const request = eagleFetch('/api/chart-history');
+  await started.promise;
+  await watcher.retry();
+  deferred.resolve(new Response('ok'));
+  assert.equal(await (await request).text(), 'ok');
+  status = 'suspended';
+  window.dispatchEvent(new window.Event('focus'));
+  await flush();
+  assert.equal(states.at(-1), 'suspended');
+  assert.throws(() => accountStorageKey('draft'));
+  await assert.rejects(eagleFetch('/api/chart-history'));
+  emit(bob);
+  await flush();
+  assert.equal(reload.mock.callCount(), 1);
+  assert.throws(() => accountStorageKey('draft'));
+});
+
+test('permission changes are delivered even when the approved account stays the same', async t => {
+  const { auth, emit } = stubAuth();
+  const roles: string[] = [];
+  let role = 'owner';
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    account: { id: 'alice', status: 'active', expiresAt: null, role },
+  }));
+  const watcher = watchAccess(auth, config, (state, actor) => {
+    if (state === 'active') roles.push(actor!.role);
+  });
+  t.after(() => watcher.close());
+  emit(alice);
+  await flush();
+  role = 'member';
+  await watcher.retry();
+  assert.deepEqual(roles, ['owner', 'member']);
+});
+
+test('expired access and a stale active reply after logout cannot reopen the terminal', async t => {
+  const { auth, emit } = stubAuth();
+  const states: AccessState[] = [];
+  const reload = t.mock.fn();
+  const deferred = Promise.withResolvers<Response>();
+  const started = Promise.withResolvers<void>();
+  let expired = true;
+  t.mock.method(globalThis, 'fetch', async () => {
+    if (expired) return response('active', 'alice', '2000-01-01T00:00:00Z');
+    started.resolve();
+    return deferred.promise;
+  });
+  const watcher = watchAccess(auth, config, s => states.push(s), reload);
+  t.after(() => watcher.close());
+  emit(alice);
+  await flush();
+  assert.equal(states.at(-1), 'expired');
+  expired = false;
+  emit(alice);
+  await started.promise;
+  await watcher.signOut();
+  deferred.resolve(response('active'));
+  await flush();
+  assert.equal(reload.mock.callCount(), 1);
+  assert.equal(states.includes('active'), false);
+  assert.throws(() => accountStorageKey('draft'));
+});
+
+test('login uses password sign-in only and a pending account cannot mount App', async t => {
+  const { auth, emit } = stubAuth();
+  const signIn = t.mock.fn(async () => { emit(alice); return { error: null }; });
+  Object.assign(auth, { signInWithPassword: signIn });
+  t.mock.method(globalThis, 'fetch', async () => response('pending'));
+  const { container } = await render(<TerminalAccess auth={auth} config={config} isolated={() => { throw Error('unexpected'); }} />);
+  const form = container.querySelector('form')!;
+  form.querySelector('input[type=email]')!.value = 'alice@example.com';
+  form.querySelector('input[type=password]')!.value = 'pass';
+  await dispatch(form, new window.Event('submit', { bubbles: true, cancelable: true }));
+  assert.deepEqual(signIn.mock.calls[0].arguments[0], { email: 'alice@example.com', password: 'pass' });
+  assert.match(container.textContent, /waiting for approval/);
+  assert.equal(container.querySelector('.site-header'), null);
+  await act(async () => emit(null));
+  assert.ok(container.querySelector('form'));
+});
+
+test('Team requests require an active session and discard responses after a session change', async t => {
+  const { auth, emit, setShared } = stubAuth();
+  const started = Promise.withResolvers<void>();
+  const reply = Promise.withResolvers<Response>();
+  const reload = t.mock.fn();
+  const calls: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url === '/api/access') return response('active');
+    assert.equal(url, project + '/rest/v1/rpc/eagle_team_profile');
+    assert.equal(init.mode, 'cors');
+    assert.equal(init.redirect, 'error');
+    assert.equal(init.credentials, 'omit');
+    assert.equal(init.cache, 'no-store');
+    assert.equal(new Headers(init.headers).get('authorization'), 'Bearer alice-token');
+    assert.equal(new Headers(init.headers).get('apikey'), key);
+    calls.push(url);
+    started.resolve();
+    return reply.promise;
+  });
+  const watcher = watchAccess(auth, config, () => {}, reload);
+  t.after(() => watcher.close());
+  await assert.rejects(getAccountProfile());
+  emit(alice);
+  await flush();
+  for (const path of ['https://elsewhere.invalid', 'eagle_team_profile/../../../', 'eagle_team_profile?x', 'eagle_team_profile#x', 'eagle_team_other']) {
+    await assert.rejects(eagleTeamFetch(path), /Invalid Eagle Team/);
+  }
+  const pending = getAccountProfile();
+  await started.promise;
+  setShared(bob);
+  await assert.rejects(getAccountProfile(), /session changed/);
+  reply.resolve(Response.json({ id: 'alice', username: 'Alice' }));
+  await assert.rejects(pending, /session changed/);
+  assert.equal(reload.mock.callCount(), 1);
+  assert.equal(calls.length, 1);
+});
+
+test('an active user must choose a Team username before opening the workspace', async t => {
+  await import('../App.tsx');
+  const { auth, emit } = stubAuth();
+  const handles: string[] = [];
+  let firstProfile = true;
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url === '/api/access') return response('active');
+    if (url === project + '/rest/v1/rpc/eagle_team_profile') {
+      if (!firstProfile) return Response.json(null);
+      firstProfile = false;
+      return Response.json({ id: 'bob', username: 'AnotherAccount' });
+    }
+    assert.equal(url, project + '/rest/v1/rpc/eagle_team_set_username');
+    const handle = JSON.parse(String(init.body)).value;
+    handles.push(handle);
+    if (handles.length === 1) return Response.json({ code: '23505' }, { status: 409 });
+    return Response.json({ id: 'alice', username: handle });
+  });
+  const { container } = await render(<TerminalAccess auth={auth} config={config} isolated={() => auth} />);
+  await act(async () => { emit(alice); await flush(); });
+  assert.match(container.textContent!, /Could not load your profile/);
+  assert.doesNotMatch(container.textContent!, /AnotherAccount/);
+  assert.equal(container.querySelector('.workspace'), null);
+  await click(container.querySelector('button')!);
+  assert.equal(container.querySelector('.workspace'), null);
+  const input = container.querySelector<HTMLInputElement>('[name=username]')!;
+  for (const handle of ['@Taken', '@Alice']) {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(input, handle);
+    await dispatch(input, new window.Event('input', { bubbles: true }));
+    await dispatch(input.form!, new window.Event('submit', { bubbles: true, cancelable: true }));
+    if (handle === '@Taken') assert.match(container.textContent!, /already taken/);
+  }
+  assert.deepEqual(handles, ['Taken', 'Alice']);
+  assert.ok(container.querySelector('.workspace'));
+});
+
+test('a stale sign-in notification cannot select storage for the wrong account', async t => {
+  const { auth, setShared, announce } = stubAuth();
+  const tokens: string[] = [];
+  const opened: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const token = new Headers(init.headers).get('authorization')!;
+    tokens.push(token);
+    return response('active', token === 'Bearer bob-token' ? 'bob' : 'alice');
+  });
+  const watcher = watchAccess(auth, config, (state, actor) => {
+    if (state === 'active') opened.push(actor!.id);
+  });
+  t.after(() => watcher.close());
+  setShared(alice);
+  announce(bob);
+  await flush();
+  assert.deepEqual(tokens, ['Bearer alice-token']);
+  assert.deepEqual(opened, ['alice']);
+  assert.match(accountStorageKey('draft'), /alice/);
+});
+
+test('a silent account switch while loading App and a rotated token both require a fresh decision', async t => {
+  const { auth, emit, setShared } = stubAuth();
+  const preparing = Promise.withResolvers<void>();
+  const ready = Promise.withResolvers<void>();
+  const tokens: string[] = [];
+  const opened: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const token = new Headers(init.headers).get('authorization')!;
+    tokens.push(token);
+    if (token === 'Bearer bob-token') return response('active', 'bob');
+    if (token === 'Bearer alice-token') {
+      setShared({ ...alice, access_token: 'fresh' });
+      return response('suspended');
+    }
+    return response('active');
+  });
+  const watcher = watchAccess(auth, config, (state, actor) => {
+    if (state === 'active') opened.push(actor!.id);
+  }, undefined, () => { preparing.resolve(); return ready.promise; });
+  t.after(() => watcher.close());
+  emit(bob);
+  await preparing.promise;
+  assert.throws(() => accountStorageKey('draft'));
+  setShared(alice);
+  ready.resolve();
+  await flush();
+  assert.deepEqual(tokens, ['Bearer bob-token', 'Bearer alice-token', 'Bearer fresh']);
+  assert.deepEqual(opened, ['alice']);
+  assert.match(accountStorageKey('draft'), /alice/);
+});
+
+test('a late uninvited response cannot accept an invitation after a silent account switch', async t => {
+  const { auth, emit, setShared } = stubAuth();
+  const calls: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    calls.push(init.method ?? 'GET');
+    if (calls.length === 1) {
+      setShared(alice);
+      return response('uninvited', 'bob');
+    }
+    return response('active');
+  });
+  const watcher = watchAccess(auth, config, () => {});
+  t.after(() => watcher.close());
+  emit(bob);
+  await flush();
+  assert.deepEqual(calls, ['GET', 'GET']);
+  assert.match(accountStorageKey('draft'), /alice/);
+});
+
+test('storage changes and history restoration close the gate before rechecking the shared identity', async t => {
+  const { auth, emit, setShared } = stubAuth();
+  const reload = t.mock.fn();
+  const states: AccessState[] = [];
+  t.mock.method(globalThis, 'fetch', async () => response('active'));
+  const watcher = watchAccess(auth, config, state => states.push(state), reload);
+  t.after(() => watcher.close());
+  emit(alice);
+  await flush();
+  const generation = storageGeneration();
+  window.dispatchEvent(new window.StorageEvent('storage', { key: authStorageKey(project) }));
+  assert.throws(() => accountStorageKey('draft'));
+  await assert.rejects(eagleFetch('/api/chart-history'));
+  await flush();
+  assert.equal(states.at(-1), 'active');
+  assert.equal(storageGeneration(), generation);
+  window.dispatchEvent(new window.PageTransitionEvent('pagehide', { persisted: true }));
+  assert.throws(() => accountStorageKey('draft'));
+  emit(alice);
+  await flush();
+  assert.equal(states.at(-1), 'checking');
+  setShared(bob);
+  window.dispatchEvent(new window.PageTransitionEvent('pageshow', { persisted: true }));
+  await flush();
+  assert.equal(reload.mock.callCount(), 1);
+  assert.equal(states.at(-1), 'checking');
+  assert.throws(() => accountStorageKey('draft'));
+  assert.notEqual(storageGeneration(), generation);
+});
+
+test('a verification timeout during App loading or the final session read cannot open the terminal', async t => {
+  const { auth, emit } = stubAuth();
+  const states: AccessState[] = [];
+  let deadline = new AbortController();
+  t.mock.method(AbortSignal, 'timeout', () => deadline.signal);
+  t.mock.method(globalThis, 'fetch', async () => response('active'));
+  let slowImport = true;
+  const watcher = watchAccess(auth, config, state => states.push(state), undefined, async () => {
+    if (slowImport) deadline.abort();
+  });
+  t.after(() => watcher.close());
+  emit(alice);
+  await flush();
+  assert.equal(states.at(-1), 'error');
+  slowImport = false;
+  deadline = new AbortController();
+  let reads = 0;
+  t.mock.method(auth, 'getSession', async () => {
+    if (++reads === 2) deadline.abort();
+    return { data: { session: alice }, error: null };
+  });
+  await watcher.retry();
+  assert.equal(reads, 2);
+  assert.equal(states.at(-1), 'error');
+  assert.equal(states.includes('active'), false);
+  assert.throws(() => accountStorageKey('draft'));
+});
+
+test('a failed remote sign-out after local removal stays locked and warns before leaving', async t => {
+  const { auth, emit } = stubAuth();
+  t.mock.method(auth, 'signOut', async () => { emit(null); return { error: Error('Offline') }; });
+  t.mock.method(globalThis, 'fetch', async () => response('pending'));
+  const { container } = await render(<TerminalAccess auth={auth} config={config} isolated={() => auth} />);
+  await act(async () => emit(alice));
+  await click(container.querySelector('button')!);
+  assert.match(container.querySelector('[role=alert]')!.textContent!, /Signed out on this device.*could not confirm/);
+  assert.equal(container.querySelector('a')!.getAttribute('href'), '/');
+  await dispatch(window, new window.Event('focus'));
+  assert.equal(container.querySelector('form'), null);
+  assert.throws(() => accountStorageKey('draft'));
+  await assert.rejects(eagleFetch('/api/chart-history'));
+});
+
+test('an unconfirmed local logout allows only an explicit sign-out retry', async t => {
+  const { auth, emit } = stubAuth();
+  const reload = t.mock.fn();
+  const states: AccessState[] = [];
+  t.mock.method(globalThis, 'fetch', async () => response('active'));
+  const signOut = t.mock.method(auth, 'signOut', async () => { throw Error('Storage unavailable'); });
+  const watcher = watchAccess(auth, config, state => states.push(state), reload);
+  t.after(() => watcher.close());
+  emit(alice);
+  await flush();
+  await watcher.signOut();
+  await watcher.retry();
+  emit(alice);
+  await flush();
+  assert.equal(states.at(-1), 'signOutFailed');
+  assert.equal(reload.mock.callCount(), 0);
+  assert.throws(() => accountStorageKey('draft'));
+  signOut.mock.restore();
+  await watcher.signOut();
+  assert.equal(reload.mock.callCount(), 1);
+});
+
+for (const status of ['pending', 'active']) test('late sign-out cannot remove a replacement session after ' + status, async t => {
+  const { auth, emit, setShared } = stubAuth();
+  const reload = t.mock.fn();
+  const signOut = t.mock.method(auth, 'signOut');
+  t.mock.method(globalThis, 'fetch', async () => response(status));
+  const watcher = watchAccess(auth, config, () => {}, reload);
+  t.after(() => watcher.close());
+  emit(alice);
+  await flush();
+  setShared(bob);
+  await watcher.signOut();
+  assert.equal(signOut.mock.callCount(), 0);
+  assert.equal(reload.mock.callCount(), 1);
+  assert.throws(() => accountStorageKey('draft'));
+});
+
+test('a profile draft is hidden and blocked during an outage, then restored for the verified owner', async t => {
+  await import('../App.tsx');
+  const { auth, emit } = stubAuth();
+  let status = 'active';
+  t.mock.method(globalThis, 'fetch', async (url: string) => url === project + '/rest/v1/rpc/eagle_team_profile'
+    ? Response.json({ id: 'alice', username: 'Alice' })
+    : status !== 'offline' ? Response.json({
+      account: { id: 'alice', status, expiresAt: null, role: 'member' },
+      profile: { id: 'profile', displayName: 'Original', country: 'PT', rev: 1 },
+      sync: { generation: 'first-generation' },
+    }) : new Response(null, { status: 503 }));
+  setAccountStorageScope(project, 'alice');
+  accountLocal.setItem('eagle.workspace.v1', JSON.stringify({ ...initialWorkspace(), settingsSection: 'profile' }));
+  t.after(() => localStorage.clear());
+  const { container } = await render(<TerminalAccess auth={auth} config={config} isolated={() => auth} />);
+  await act(async () => { emit(alice); await flush(); });
+  await click(byLabel('Edit Name'));
+  const input = byLabel('Name') as HTMLInputElement;
+  Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(input, 'Unsaved name');
+  await dispatch(input, new window.Event('input', { bubbles: true }));
+  const generation = storageGeneration();
+  status = 'offline';
+  await dispatch(window, new window.Event('focus'));
+  assert.match(container.querySelector('.eagle-access')!.textContent!, /Could not verify access/);
+  assert.equal(container.querySelector<HTMLElement>('.workspace')!.style.display, 'none');
+  assert.throws(() => accountLocal.setItem('draft', 'unverified'));
+  await assert.rejects(eagleFetch('/api/chart-history'));
+  status = 'active';
+  await click(container.querySelector('.eagle-access .account-primary')!);
+  assert.equal(container.querySelector('.eagle-access'), null);
+  assert.equal(storageGeneration(), generation);
+  assert.equal(byLabel('Name'), input);
+  assert.equal(input.value, 'Unsaved name');
+  assert.equal(accountLocal.getItem('draft'), null);
+  status = 'suspended';
+  await dispatch(window, new window.Event('focus'));
+  assert.equal(input.isConnected, false);
+  assert.match(container.textContent!, /access has been suspended/);
+  assert.notEqual(storageGeneration(), generation);
+});
+
+test('IAM revalidation closes detached panels and restores them on the verified dashboard', async t => {
+  await import('../App.tsx');
+  const { auth, emit } = stubAuth();
+  const verification = Promise.withResolvers<Response>();
+  let rechecking = false;
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url === project + '/rest/v1/rpc/eagle_team_profile') return Response.json({ id: 'alice', username: 'Alice' });
+    assert.equal(url, '/api/access');
+    return rechecking ? verification.promise : response('active');
+  });
+  const popup = Object.assign(new window.EventTarget(), {
+    document: document.implementation.createHTMLDocument(), opener: window,
+    close: t.mock.fn(() => popup.dispatchEvent(new window.Event('pagehide'))),
+  });
+  t.mock.method(window, 'open', () => popup);
+  setAccountStorageScope(project, 'alice');
+  const state = initialWorkspace();
+  const dashboard = { id: 'private', name: 'Private', bookmarked: false, panels: [{ id: 'notes', kind: 'notes', x: 0, y: 0, w: 8, h: 8 }] };
+  accountLocal.setItem('eagle.workspace.v1', JSON.stringify({
+    ...state, looseDashboards: [...state.looseDashboards, dashboard], activeDashboardId: dashboard.id,
+  }));
+  t.after(() => localStorage.clear());
+  const { container } = await render(<TerminalAccess auth={auth} config={config} isolated={() => auth} />);
+  await act(async () => { emit(alice); await flush(); });
+  const action = (menu: string, label: string) => [...byLabel(menu).querySelectorAll('button')].find(item => item.textContent?.trim() === label)!;
+  await click(byLabel('Options for Notes'));
+  await click(action('Actions for Notes', 'Pop up'));
+  await click(action('Pop up Notes', 'Open in separate window'));
+  assert.ok(byLabel('Notes', popup.document));
+  assert.equal(container.querySelector('[aria-label="Notes"]'), null);
+
+  rechecking = true;
+  await dispatch(document, new window.Event('visibilitychange'));
+  assert.equal(popup.close.mock.callCount(), 1);
+  assert.throws(() => accountStorageKey('draft'));
+  await act(async () => verification.resolve(response('active')));
+  assert.ok(byLabel('Notes', byLabel('Panels for Private')));
+  assert.equal(popup.document.querySelector('[aria-label="Notes"]'), null);
+});

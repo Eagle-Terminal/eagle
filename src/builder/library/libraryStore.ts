@@ -1,4 +1,5 @@
 import { APP_SECTIONS, MAX_PANEL_SOURCE } from '../../dashboard/catalog.ts';
+import { accountLocal } from '../../accountStorage.ts';
 import { MAX_WATCH_FORMULA_LENGTH } from '../../dashboard/watchFormula.ts';
 import type { PublishDraft } from '../publishDraft.ts';
 import type { Project } from '../scripts.ts';
@@ -139,7 +140,7 @@ export function serializeLibrary(data: LocalLibrary) {
   return raw;
 }
 
-export function readLibrary(raw: string | null = localStorage.getItem(libraryKey)): LocalLibrary {
+export function readLibrary(raw: string | null = accountLocal.getItem(libraryKey)): LocalLibrary {
   if (raw === null) return emptyLibrary();
   try {
     const data: LocalLibrary = JSON.parse(raw);
@@ -157,6 +158,6 @@ export function readLibrary(raw: string | null = localStorage.getItem(libraryKey
   throw Error('Cannot read this browser’s library. The saved data has not been changed.');
 }
 
-export function readLibraryInstallations(raw: string | null = localStorage.getItem(libraryKey)): readonly LibraryInstallation[] {
+export function readLibraryInstallations(raw: string | null = accountLocal.getItem(libraryKey)): readonly LibraryInstallation[] {
   return raw === null ? [] : readLibrary(raw).installations;
 }

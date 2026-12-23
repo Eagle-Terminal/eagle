@@ -1,19 +1,17 @@
 # Contas e Team
 
-O Team conectado usa Supabase Auth e PostgreSQL. O cadastro confirma o e-mail e o primeiro acesso pede o username do Eagle. A busca de usuário é pelo username, sem distinguir maiúsculas de minúsculas. Mensagens, convites e permissões são vinculados ao ID da conta, que permanece estável quando o username muda.
+O Team usa a sessão do Eagle. A aprovação no IAM precede a escolha de username. A busca ignora diferenças entre maiúsculas e minúsculas. Mensagens, convites e permissões pertencem ao ID da conta e sobrevivem à troca de nome. A função de um membro no Team não concede privilégios administrativos no Eagle.
 
-## Ativar a prévia
+## Configuração
 
-1. Use um projeto Supabase de testes. Aplique, nesta ordem, `supabase/migrations/20261219000100_team_accounts.sql` e `supabase/migrations/20261221000100_team_theses.sql`. Preserve a confirmação de e-mail e a limitação de requisições do Auth.
-2. Em **Authentication → URL Configuration**, autorize a URL da branch. A página inicial do Eagle recebe os links de confirmação e recuperação. Para testar com e-mails externos à organização, configure o SMTP do projeto antes de abrir o cadastro. [URLs do Auth](https://supabase.com/docs/guides/auth/redirect-urls) · [SMTP do Supabase](https://supabase.com/docs/guides/auth/auth-smtp)
-3. Adicione `VITE_SUPABASE_URL` e `VITE_SUPABASE_PUBLISHABLE_KEY` no Vercel, com escopo **Preview** para a branch a publicar, e gere outro deploy. Os dois valores são públicos. A chave de serviço fica fora do navegador. [Variáveis por branch no Vercel](https://vercel.com/docs/environment-variables#preview-environment-variables) · [Chaves públicas do Supabase](https://supabase.com/docs/guides/database/secure-data)
-4. Use dois perfis de navegador, com contas confirmadas distintas. Abra **Apps → Tools → Team**, procure o segundo username em **Messages**, envie uma mensagem e confira a caixa de conversas do destinatário. Crie uma equipe e teste o convite pelo mesmo username em **Members**. Verifique que um terceiro usuário não consegue abrir a conversa privada nem ver uma nota restrita.
+1. Siga o [roteiro de acesso](eagle-access.md). O navegador usa apenas a configuração pública `VITE_EAGLE_SUPABASE_*` do ambiente. Remova as antigas variáveis de login `VITE_SUPABASE_*`. Nunca compartilhe credenciais entre Preview e Production.
+2. Aplique as migrações em ordem. As versões de Team e de teses dependem do IAM. Foram renumeradas antes de entrar em homologação. Se uma base de testes tiver as antigas versões `20261219000100` ou `20261221000100`, pare e reconcilie o histórico e as permissões antes de qualquer implantação. Não execute as duas versões sobre as mesmas tabelas.
+3. Deixe `iam`, `ops`, `eagle_team`, `eagle_private` e `eagle_rpc` fora dos esquemas expostos pela Data API. As funções públicas delegam às implementações privadas que conferem a sessão do Auth, a conta ativa e as permissões da equipe.
+4. Em dois perfis de navegador com contas aprovadas, abra **Apps → Tools → Team**, procure o outro username e teste mensagens e convites. Confirme que uma terceira conta não consegue abrir a conversa privada nem ver uma nota restrita. Suspenda uma das contas de teste e repita as chamadas com a sessão anterior.
 
-Sem a configuração do Supabase, o terminal abre com o workspace local existente e o app Team mostra que a colaboração está indisponível. Com o serviço configurado, o terminal pede login e abre um workspace local por conta. O workspace anterior ao login continua salvo sob a chave original do navegador. Os projetos do Builder continuam no armazenamento local do navegador. Quando um usuário compartilha uma nota ou watchlist pelo Team, o servidor guarda uma cópia do conteúdo selecionado com a permissão concedida.
+## Armazenamento
 
-## Produção
-
-Aplique as duas migrações e autorize `https://eagle-gamma-ten.vercel.app/` no Auth do projeto Supabase de produção antes de configurar as variáveis no escopo **Production** do Vercel. A configuração coloca o terminal no modo de contas. O workspace salvo antes do login continua no próprio navegador e cada conta usa seu workspace separado. Ao mudar para `https://eagleterminal.com/`, adicione o novo endereço às URLs autorizadas do Auth e defina-o como **Site URL**. O mesmo projeto Supabase preserva as contas, conversas e teses compartilhadas quando muda o domínio.
+Somente o desenvolvimento local sem configuração de acesso permite abrir o terminal sem login. Nesse modo a colaboração fica indisponível. Workspaces e projetos do Builder ficam no navegador com chaves por projeto e usuário. O Eagle preserva as chaves locais antigas sem importar seu conteúdo para uma conta. A separação por chave não criptografa o armazenamento. Ao compartilhar uma nota ou watchlist, o Team guarda uma cópia com a permissão concedida.
 
 ## Verificação do banco
 

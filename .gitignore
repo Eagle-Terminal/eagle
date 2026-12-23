@@ -2,6 +2,9 @@ node_modules/
 dist/
 .env
 .env.*
+.vercel/
 *.local
 artifacts/
 .claude/
+supabase/.temp/
+supabase/.branches/

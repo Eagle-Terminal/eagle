@@ -985,9 +985,18 @@ describe('grade do dashboard no Eagle', () => {
     assert.deepEqual([...header.querySelectorAll('button')].map(button => button.getAttribute('aria-label')), ['Search symbol', 'Add', 'Move Chart', 'Options for Chart', 'Link color: Yellow']);
     assert.ok(byLabel('Historical chart', chart));
     assert.doesNotMatch(chart.textContent!, /Simulated data/);
+    await dispatch(header, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 180, clientY: 28 }));
+    const headerMenu = byLabel('Actions for Chart', panel) as HTMLElement;
+    assert.equal(headerMenu.style.left, '180px');
+    assert.equal(headerMenu.style.top, '28px');
+    options.getBoundingClientRect = () => ({ left: 18, right: 38, top: 10, bottom: 30, width: 20, height: 20, x: 18, y: 10, toJSON() {} });
+    await click(options);
+    assert.equal((byLabel('Actions for Chart', panel) as HTMLElement).style.top, '30px');
+    await key(byLabel('Actions for Chart', panel), 'Escape');
 
     await openChartAction('Add');
     const picker = byLabel('Chart tools', panel);
+    assert.ok(keylessButton('Public Library', picker));
     await click(keylessButton('Chart Types', picker));
     await click(byLabel('Pin Candles', picker));
     assert.equal(byLabel('Unpin Candles', picker).getAttribute('aria-pressed'), 'true');
@@ -995,7 +1004,7 @@ describe('grade do dashboard no Eagle', () => {
     assert.equal(panel.querySelector('[aria-label="Chart tools"]'), null);
     assert.equal(savedPanels()?.[0].chartSettings?.type, 'candlestick');
 
-    await click(keylessButton('SMA 50', chart));
+    await dispatch(keylessButton('SMA 50', chart), new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     const sma = byLabel('SMA 50 settings', panel);
     await click(keylessButton('Style', sma));
     const behind = [...sma.querySelectorAll('label')].find(label => label.textContent?.includes('Behind Price'))!.querySelector('input')!;
@@ -2678,6 +2687,8 @@ describe('painéis de Markets', () => {
     await key(byLabel('Search metrics', groups), 'Escape');
     await click(byLabel('Customize', fundamentals));
     assert.equal(byLabel('Earnings', fundamentals).querySelector('button')?.getAttribute('aria-expanded'), 'true');
+    const defaults = byLabel('Customize Metrics', fundamentals).querySelector('[role="group"][aria-label="Default"]')!;
+    assert.ok(keylessButton('EPS Rating', defaults));
     const results = byLabel('Customize Metrics', fundamentals).querySelector('[role="group"][aria-label="Results"]')!;
     assert.equal(results.querySelector('button')?.getAttribute('aria-expanded'), 'true');
     assert.equal([...results.querySelectorAll('button')].some(button => button.textContent === 'Annual'), false);
@@ -2858,6 +2869,7 @@ describe('painéis de Markets', () => {
     await enterValue(byLabel('Number threshold 1', colorEditor), '3');
     await enterValue(byLabel('Number color 1', colorEditor), '#4a7be4');
     await click(colorToggle('Add true/false'));
+    await enterValue(byLabel('True/false rule', colorEditor), 'manual');
     await click(keylessButton('Save', colorEditor));
     const mark = byLabel('Signal (2): true/false for ORBX', grid) as HTMLSelectElement;
     await enterValue(mark, 'true');
@@ -2868,6 +2880,16 @@ describe('painéis de Markets', () => {
     assert.equal(customCells[1].hasAttribute('data-colored-background'), false);
     assert.equal(customCells[1].querySelector<HTMLElement>('[data-colored-text]')?.style.color, 'rgb(74, 123, 228)');
     assert.equal(table.querySelectorAll(`tbody td[data-column="${testSignal}"][data-colored-background]`).length, 0);
+    await dispatch(day, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    await click(keylessButton('Edit column', byLabel('Column options', grid)));
+    const comparison = byLabel('Edit column', grid);
+    await click([...comparison.querySelectorAll('label')].find(label => label.textContent === 'Colored background')!.querySelector('input')!);
+    await click([...comparison.querySelectorAll('label')].find(label => label.textContent === 'Add true/false')!.querySelector('input')!);
+    await enterValue(byLabel('Comparison value', comparison), '3');
+    await click(keylessButton('Save', comparison));
+    const compared = [...table.querySelectorAll<HTMLElement>('[data-colored-background]')].filter(cell => cell.querySelector('.market-boolean-mark'));
+    assert.equal(compared.length, 2);
+    assert.deepEqual(compared.map(cell => cell.querySelector('.market-boolean-mark')?.getAttribute('data-pass')), ['true', 'false']);
     const tickerHeader = table.querySelector('thead [data-column="Ticker"]')!;
     await click(keylessButton('Ticker', tickerHeader));
     const sortMenu = byLabel('Sort column', grid);
@@ -2937,7 +2959,7 @@ describe('painéis de Markets', () => {
     assert.ok(byLabel('Flag ORBX, Blue', restored));
     assert.equal((byLabel('Signal (2): true/false for ORBX', restored) as HTMLSelectElement).value, 'true');
     assert.equal((byLabel('Signal (2): true/false for NRTX', restored) as HTMLSelectElement).value, 'false');
-    assert.equal(restoredTable.querySelector<HTMLElement>('tbody td[data-column^="custom:"][data-colored-background]')?.style
+    assert.equal(restoredTable.querySelector<HTMLElement>('tbody td[data-colored-background]:has(.market-column-boolean)')?.style
       .getPropertyValue('--background-rule-color'), '#315820');
   });
 
@@ -3414,6 +3436,7 @@ describe('painéis de Markets', () => {
     await enterValue(byLabel('Formula method', editor), 'code');
     await enterValue(byLabel('Column formula', editor), 'return PRICE - MA200;');
     await click([...editor.querySelectorAll('label')].find(label => label.textContent === 'Add true/false')!.querySelector('input')!);
+    await enterValue(byLabel('True/false rule', editor), 'formula');
     await enterValue(byLabel('True/false condition', editor), 'ADR > 5');
     await click(keylessButton('Save', editor));
     assert.equal(table.querySelector('tbody [data-column="Ticker"]')?.textContent, 'ORBX');
@@ -3445,6 +3468,31 @@ describe('painéis de Markets', () => {
     assert.deepEqual(watchSymbolsFor({ ...data, watchMetrics: {
       ORBX: { PRICE: 90, MA200: 100, ADR: 6 }, NRTX: { PRICE: 110, MA200: 100, ADR: 6 },
     } }, target), ['NRTX']);
+  });
+
+  it('adiciona ativos com o Screener ligado ao universo da própria watchlist', async () => {
+    const state = initialWorkspace();
+    const markets = state.folders.find(folder => folder.name === 'Markets')!;
+    const dashboard = markets.dashboards[0];
+    const data = marketFixture();
+    const condition = 'PRICE > MA200';
+    dashboard.marketData = { ...data, listId: 'favorites', lists: data.lists.map(list => list.id === 'favorites' ?
+      { ...list, name: 'FTMO', symbols: ['NRTX'], screen: { condition } } : list) };
+    state.activeFolderId = markets.id;
+    state.activeDashboardId = dashboard.id;
+    localStorage.setItem(storageKey, JSON.stringify(state));
+    await render(<App />);
+    const grid = byLabel('Panels for Markets');
+    await click(byLabel('Add asset', grid));
+    const dialog = byLabel('Add assets', grid);
+    await enterValue(byLabel('Tickers', dialog), 'ORBX, VELX');
+    await click(keylessButton('Add', dialog));
+    const table = byLabel('Watchlist assets', grid);
+    assert.deepEqual([...table.querySelectorAll('tbody th')].map(row => row.textContent), ['ORBX']);
+    const saved: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
+    const list = saved.folders.find(folder => folder.id === markets.id)!.dashboards[0].marketData!.lists.find(item => item.id === 'favorites')!;
+    assert.deepEqual(list.symbols, ['NRTX', 'ORBX', 'VELX']);
+    assert.equal(list.screen?.condition, condition);
   });
 
   it('consulta a composição da watchlist por data sem usar cotações atuais', async () => {

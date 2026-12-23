@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
 
 export type PanelPopupMode = 'floating' | 'window';
@@ -111,8 +111,12 @@ export function usePanelPopups(panelIds: readonly string[]) {
     };
   }, []);
 
-  useEffect(() => {
-    for (const id of popups.keys()) if (!panelIds.includes(id)) dock(id);
+  useLayoutEffect(() => {
+    // IAM revalidation hides the tree. Activity preserves state but closes
+    // external windows, so return their panels to the grid before repainting.
+    for (const [id, popup] of popups) {
+      if (!panelIds.includes(id) || (popup.mode === 'window' && !windows.current.has(id))) dock(id);
+    }
   }, [panelIds, popups]);
 
   useEffect(() => {

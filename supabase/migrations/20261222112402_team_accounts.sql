@@ -1,7 +1,5 @@
-begin;
-
 create schema eagle_team;
-revoke all on schema eagle_team from public, anon, authenticated;
+revoke all on schema eagle_team from public, anon, authenticated, service_role;
 
 create table eagle_team.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
@@ -14,6 +12,7 @@ create table eagle_team.teams (
   name text not null check (char_length(btrim(name)) between 1 and 80),
   owner_id uuid not null references eagle_team.profiles on delete cascade
 );
+create index eagle_team_owner on eagle_team.teams (owner_id);
 create table eagle_team.members (
   team_id uuid references eagle_team.teams on delete cascade,
   profile_id uuid references eagle_team.profiles on delete cascade,
@@ -48,6 +47,7 @@ create table eagle_team.library (
   roles text[] not null default '{}',
   people uuid[] not null default '{}'
 );
+create index eagle_team_library_owner on eagle_team.library (owner_id);
 create index eagle_team_library_team on eagle_team.library (team_id);
 create table eagle_team.messages (
   id uuid primary key,
@@ -61,7 +61,7 @@ create table eagle_team.messages (
   check (text <> '' or photo is not null or content is not null)
 );
 create index eagle_team_message_room on eagle_team.messages (room, sent_at desc, id);
-create index eagle_team_message_sender on eagle_team.messages (sender_id) where recipient_id is not null;
+create index eagle_team_message_sender on eagle_team.messages (sender_id);
 create index eagle_team_message_recipient on eagle_team.messages (recipient_id);
 
 alter table eagle_team.profiles enable row level security;
@@ -70,18 +70,53 @@ alter table eagle_team.members enable row level security;
 alter table eagle_team.pending enable row level security;
 alter table eagle_team.library enable row level security;
 alter table eagle_team.messages enable row level security;
-revoke all on all tables in schema eagle_team from public, anon, authenticated;
-revoke execute on all functions in schema eagle_team from public, anon, authenticated;
+revoke all on all tables in schema eagle_team from public, anon, authenticated, service_role;
+revoke execute on all functions in schema eagle_team from public, anon, authenticated, service_role;
 
--- The private schema has no browser grants. These narrow RPCs check the caller on each request.
+-- JWT claims come from PostgREST, never from a command, user metadata or HTTP headers.
+-- Scope both GUCs to this call. In particular a missing session cannot inherit a value
+-- from another transaction or a server request. Reuse the same IAM check as /api/access.
+create schema eagle_rpc;
+revoke all on schema eagle_rpc from public, anon, authenticated, service_role;
+grant usage on schema eagle_rpc to authenticated;
+
+create function eagle_rpc.member_id() returns uuid
+language plpgsql stable security definer set search_path = '' as $$
+declare
+  claims jsonb := nullif(current_setting('request.jwt.claims', true), '')::jsonb;
+  viewer uuid := auth.uid();
+  previous_actor text := current_setting('eagle.actor_id', true);
+  previous_session text := current_setting('eagle.session_id', true);
+  allowed boolean;
+begin
+  if viewer is null or claims->>'sub' is distinct from viewer::text
+    or claims->>'role' is distinct from 'authenticated'
+    or nullif(claims->>'session_id', '') is null then
+    raise exception 'Session required' using errcode = '42501';
+  end if;
+  perform set_config('eagle.actor_id', viewer::text, true),
+          set_config('eagle.session_id', claims->>'session_id', true);
+  allowed := iam.can_access();
+  -- Restore the caller's context explicitly. Hosted Postgres restricts
+  -- custom parameters in CREATE FUNCTION ... SET. Errors roll back SET LOCAL.
+  perform set_config('eagle.actor_id', coalesce(previous_actor, ''), true),
+          set_config('eagle.session_id', coalesce(previous_session, ''), true);
+  if allowed is not true then
+    raise exception 'Active membership required' using errcode = '42501';
+  end if;
+  return viewer;
+end;
+$$;
+revoke all on function eagle_rpc.member_id() from public, anon, authenticated, service_role;
+grant execute on function eagle_rpc.member_id() to authenticated;
+
+-- Every private Team implementation, including username creation, checks IAM.
 create function eagle_team.actor(require_profile boolean default true) returns uuid
 language plpgsql stable set search_path = '' as $$
-declare viewer uuid := auth.uid();
+declare viewer uuid := eagle_rpc.member_id();
 begin
-  if viewer is null or not exists (
-    select 1 from auth.users u where u.id = viewer and u.email_confirmed_at is not null and not coalesce(u.is_anonymous, false)
-  ) or (require_profile and not exists (select 1 from eagle_team.profiles p where p.id = viewer)) then
-    raise exception 'An Eagle account with a confirmed email and username is required' using errcode = '42501';
+  if require_profile and not exists (select from eagle_team.profiles p where p.id = viewer) then
+    raise exception 'Team username required' using errcode = '42501';
   end if;
   return viewer;
 end;
@@ -110,14 +145,14 @@ begin
 end;
 $$;
 
-create function public.eagle_team_profile() returns jsonb
+create function eagle_rpc.eagle_team_profile() returns jsonb
 language sql stable security definer set search_path = '' as $$
   select (select jsonb_build_object('id', p.id, 'username', p.username, 'name', p.username)
     from eagle_team.profiles p where p.id = v.id)
   from (select eagle_team.actor(false) as id) v;
 $$;
 
-create function public.eagle_team_set_username(value text) returns jsonb
+create function eagle_rpc.eagle_team_set_username(value text) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare viewer uuid := eagle_team.actor(false); handle text := regexp_replace(btrim(value), '^@', '');
 begin
@@ -130,7 +165,7 @@ begin
 end;
 $$;
 
-create function public.eagle_team_find_username(value text) returns jsonb
+create function eagle_rpc.eagle_team_find_username(value text) returns jsonb
 language sql stable security definer set search_path = '' as $$
   select (select jsonb_build_object('id', p.id, 'username', p.username, 'name', p.username)
     from eagle_team.profiles p
@@ -138,7 +173,7 @@ language sql stable security definer set search_path = '' as $$
   from (select eagle_team.actor() as id) v;
 $$;
 
-create function public.eagle_team_state() returns jsonb
+create function eagle_rpc.eagle_team_state() returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 declare viewer uuid := eagle_team.actor();
 begin
@@ -184,7 +219,7 @@ begin
 end;
 $$;
 
-create function public.eagle_team_messages(room_name text) returns jsonb
+create function eagle_rpc.eagle_team_messages(room_name text) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 declare viewer uuid := eagle_team.actor();
 begin
@@ -200,7 +235,7 @@ begin
 end;
 $$;
 
-create function public.eagle_team_command(command jsonb) returns boolean
+create function eagle_rpc.eagle_team_command(command jsonb) returns boolean
 language plpgsql security definer set search_path = '' as $$
 declare
   viewer uuid := eagle_team.actor();
@@ -241,6 +276,7 @@ begin
   -- Serialize membership and sharing decisions within a team.
   perform 1 from eagle_team.teams t where t.id = team for update;
   if not found then return false; end if;
+  perform eagle_team.actor(); -- Recheck after a potentially blocking lock.
   viewer_role := eagle_team.role_for(viewer, team);
 
   if operation in ('request', 'invite') then
@@ -299,12 +335,57 @@ begin
 end;
 $$;
 
-revoke execute on all functions in schema eagle_team from public, anon, authenticated;
-revoke all on function public.eagle_team_profile(), public.eagle_team_set_username(text),
-  public.eagle_team_find_username(text), public.eagle_team_state(), public.eagle_team_messages(text),
-  public.eagle_team_command(jsonb) from public, anon, authenticated;
-grant execute on function public.eagle_team_profile(), public.eagle_team_set_username(text),
-  public.eagle_team_find_username(text), public.eagle_team_state(), public.eagle_team_messages(text),
-  public.eagle_team_command(jsonb) to authenticated;
+revoke execute on all functions in schema eagle_team from public, anon, authenticated, service_role;
+-- Only invoker wrappers live in the Data API schema. The same IAM checks
+-- protect the underlying implementations even for direct SQL calls.
+create function public.eagle_team_profile() returns jsonb
+language sql stable security invoker set search_path = '' as $$
+  select eagle_rpc.eagle_team_profile();
+$$;
+create function public.eagle_team_set_username(value text) returns jsonb
+language sql security invoker set search_path = '' as $$
+  select eagle_rpc.eagle_team_set_username($1);
+$$;
+create function public.eagle_team_find_username(value text) returns jsonb
+language sql stable security invoker set search_path = '' as $$
+  select eagle_rpc.eagle_team_find_username($1);
+$$;
+create function public.eagle_team_state() returns jsonb
+language sql stable security invoker set search_path = '' as $$
+  select eagle_rpc.eagle_team_state();
+$$;
+create function public.eagle_team_messages(room_name text) returns jsonb
+language sql stable security invoker set search_path = '' as $$
+  select eagle_rpc.eagle_team_messages($1);
+$$;
+create function public.eagle_team_command(command jsonb) returns boolean
+language sql security invoker set search_path = '' as $$
+  select eagle_rpc.eagle_team_command($1);
+$$;
 
-commit;
+revoke all on function eagle_rpc.eagle_team_profile(),
+  eagle_rpc.eagle_team_set_username(text),
+  eagle_rpc.eagle_team_find_username(text),
+  eagle_rpc.eagle_team_state(),
+  eagle_rpc.eagle_team_messages(text),
+  eagle_rpc.eagle_team_command(jsonb),
+  public.eagle_team_profile(),
+  public.eagle_team_set_username(text),
+  public.eagle_team_find_username(text),
+  public.eagle_team_state(),
+  public.eagle_team_messages(text),
+  public.eagle_team_command(jsonb)
+  from public, anon, authenticated, service_role;
+grant execute on function eagle_rpc.eagle_team_profile(),
+  eagle_rpc.eagle_team_set_username(text),
+  eagle_rpc.eagle_team_find_username(text),
+  eagle_rpc.eagle_team_state(),
+  eagle_rpc.eagle_team_messages(text),
+  eagle_rpc.eagle_team_command(jsonb),
+  public.eagle_team_profile(),
+  public.eagle_team_set_username(text),
+  public.eagle_team_find_username(text),
+  public.eagle_team_state(),
+  public.eagle_team_messages(text),
+  public.eagle_team_command(jsonb)
+  to authenticated;

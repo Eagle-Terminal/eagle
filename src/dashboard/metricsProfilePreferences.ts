@@ -114,7 +114,7 @@ export function canCreateMetricsProfile(name: string, profiles: readonly Metrics
 
 export function validMetricsPreferences(preferences: MetricsPreferences) {
   const { closedMetricGroups, hiddenFundamentals, metricsAnnual, metricsResultTables, metricLayout, metricResultSeparators, metricsPanelLayout, metricDividerStyles, metricsResultHeights, metricBoundarySeparators } = preferences;
-  return (closedMetricGroups === undefined || Array.isArray(closedMetricGroups) && closedMetricGroups.length <= metricSections.length + 1 &&
+  return (closedMetricGroups === undefined || Array.isArray(closedMetricGroups) && closedMetricGroups.length <= metricSections.length + 2 &&
       closedMetricGroups.every(group => typeof group === 'string')) &&
     (hiddenFundamentals === undefined || Array.isArray(hiddenFundamentals) && hiddenFundamentals.length <= 30 &&
       hiddenFundamentals.every(label => typeof label === 'string' && label.length <= 80)) &&

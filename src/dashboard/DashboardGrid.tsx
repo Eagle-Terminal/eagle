@@ -762,6 +762,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
       onLostPointerCapture={floating?.finish} onPointerCancel={floating?.finish}>
       {panel.kind === 'chart' ? <Suspense fallback={<>{header()}<p className="grid-panel-placeholder" role="status">Loading chart…</p></>}>
         <ChartPanel symbol={panelSymbol} header={header} settings={panel.chartSettings ?? DEFAULT_CHART} library={withDefaultActions(chartLibrary)}
+          openPublicLibrary={() => onOpenAppPage('public-library')}
           panelId={panel.id} size={size} selectSymbol={panelSelectSymbol} searchSymbols={chartSymbols} syncGroup={chartSync} syncSettings={dashboard.chartSync}
           company={chartCompany(market, panelSymbol)} dashboardId={dashboard.id} drawingSources={drawingSources}
           openDrawingSource={async (source, key) => {

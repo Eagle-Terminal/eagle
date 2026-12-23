@@ -3,6 +3,9 @@ import { AccountDialog, currentPlan } from './AccountPages.tsx';
 import { profileFields } from './appearance.ts';
 import type { Profile } from './appearance.ts';
 import type { ApplyAction } from './useWorkspace.ts';
+import { hasAccessSession } from './eagleFetch.ts';
+import { PasswordSettings } from './access/PasswordSettings.tsx';
+import { readAccountProfile, saveAccountProfile, type AccountProfile } from './accountProfile.ts';
 
 const fields = [
   ['name', 'Name', 'text', 'name'],
@@ -28,58 +31,112 @@ export function ProfileSettings({ profile, apply }: { profile?: Profile; apply: 
       </div>
     </fieldset>
     <ProfileDetails profile={profile} apply={apply} />
-    <fieldset className="settings-card">
-      <legend>Password</legend>
-      <button type="button" className="settings-button" disabled>Change password</button>
-      <p>Available when account sign-in is connected.</p>
-    </fieldset>
+    <PasswordSettings />
   </div>;
 }
 
 function ProfileDetails({ profile, apply }: { profile?: Profile; apply: ApplyAction }) {
+  const [connected] = useState(hasAccessSession);
+  const [remote, setRemote] = useState<AccountProfile | 'loading' | 'failed'>('loading');
+  const synced = connected && typeof remote === 'object' ? remote : undefined;
+  const details = connected ? { ...profile, name: synced?.name, country: synced?.country } : profile;
   const [editing, setEditing] = useState<keyof typeof profileFields>();
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [conflict, setConflict] = useState(false);
+  const commandId = useRef<string | undefined>(undefined);
   const editButton = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!connected || remote !== 'loading') return;
+    const request = new AbortController();
+    void readAccountProfile(request.signal).then(
+      profile => { if (!request.signal.aborted) setRemote(profile); },
+      () => { if (!request.signal.aborted) setRemote('failed'); },
+    );
+    return () => request.abort();
+  }, [connected, remote]);
 
   function closeEditor() {
     setEditing(undefined);
     setFailed(false);
+    setConflict(false);
+    commandId.current = undefined;
     editButton.current?.focus({ preventScroll: true });
+  }
+
+  async function save(key: keyof typeof profileFields) {
+    if (saving) return;
+    const value = connected && key === 'country' ? draft.trim().toUpperCase() : draft.trim();
+    if (value === (details?.[key] ?? '')) { closeEditor(); return; }
+    setSaving(true);
+    setFailed(false);
+    try {
+      if (connected && (key === 'name' || key === 'country')) {
+        if (!synced) return;
+        // A retry after a lost response must reuse the original receipt.
+        const updated = await saveAccountProfile(synced, key, value, commandId.current ??= crypto.randomUUID());
+        if (updated === 'conflict') {
+          commandId.current = undefined;
+          setConflict(true);
+          setRemote('loading');
+          return;
+        }
+        setRemote(updated);
+      } else if (!await apply({ type: 'update-profile', changes: { [key]: value } })) {
+        setFailed(true);
+        return;
+      }
+      closeEditor();
+    } catch { setFailed(true); }
+    finally { setSaving(false); }
   }
 
   return <fieldset className="settings-card">
     <legend>Personal details</legend>
+    {connected && <p className="account-status">Name, Team username and country sync across devices. Other details stay in this browser.</p>}
+    {connected && <p className="account-status">Supabase Auth manages your sign-in email. Editing the contact email here only changes this browser.</p>}
+    {connected && remote === 'loading' && <p role="status">Loading profile…</p>}
+    {connected && remote === 'failed' && <p role="alert">Could not load your profile.{' '}
+      <button type="button" className="settings-button" onClick={() => setRemote('loading')}>Retry</button>
+    </p>}
     <dl className="profile-details">
       {fields.map(([key, label, type, autoComplete]) => <div key={key}>
-        <dt>{label}</dt>
+        <dt>{connected && key === 'email' ? 'Contact email' : label}</dt>
         <dd>
           <div className="profile-detail-value">
-            <span>{profile?.[key] || '—'}</span>
+            <span>{details?.[key] || '—'}</span>
             <button type="button" className="settings-button" aria-label={'Edit ' + label} aria-expanded={editing === key}
-              ref={editing === key ? editButton : undefined} disabled={saving} onClick={() => {
+              ref={editing === key ? editButton : undefined}
+              disabled={saving || (connected && !synced && (key === 'name' || key === 'country')) || (conflict && editing !== key)}
+              onClick={() => {
                 if (editing === key) { closeEditor(); return; }
-                setDraft(profile?.[key] ?? '');
+                setDraft(details?.[key] ?? '');
+                commandId.current = undefined;
                 setFailed(false);
                 setEditing(key);
               }}>Edit</button>
           </div>
-          {editing === key && <form className="profile-detail-editor" onSubmit={async event => {
+          {editing === key && <form className="profile-detail-editor" onSubmit={event => {
             event.preventDefault();
-            if (saving) return;
-            const value = draft.trim();
-            if (value === (profile?.[key] ?? '')) { closeEditor(); return; }
-            setSaving(true);
-            const saved = await apply({ type: 'update-profile', changes: { [key]: value } });
-            setSaving(false);
-            if (saved) closeEditor();
-            else setFailed(true);
+            void save(key);
           }}>
-            <input autoFocus aria-label={label} type={type} autoComplete={autoComplete} maxLength={profileFields[key]}
-              value={draft} disabled={saving} onChange={event => { setDraft(event.target.value); setFailed(false); }} />
+            {connected && key === 'country' && <span className="account-status">Two-letter country code such as PT or BR. Leave blank to clear.</span>}
+            <input autoFocus aria-label={label} type={type} autoComplete={connected && key === 'country' ? 'country' : autoComplete}
+              maxLength={connected && key === 'country' ? 2 : profileFields[key]}
+              pattern={connected && key === 'country' ? '[a-zA-Z]{2}' : undefined} required={connected && key === 'name'}
+              value={draft} disabled={saving} onChange={event => {
+                commandId.current = undefined;
+                setDraft(event.target.value);
+                setFailed(false);
+              }} />
+            {conflict && synced && <p role="alert">Your profile changed elsewhere. Compare the latest value above with your edit before saving.</p>}
             <div className="account-actions">
-              <button type="submit" className="settings-button account-primary" disabled={saving}>Save</button>
+              <button type="submit" className="settings-button account-primary"
+                disabled={saving || (conflict && !synced) || (connected && key === 'name' && !draft.trim())}>
+                {conflict ? 'Save my edit' : 'Save'}
+              </button>
               <button type="button" className="settings-button" disabled={saving} onClick={closeEditor}>Cancel</button>
             </div>
             {failed && <p role="alert">The profile could not be saved.</p>}

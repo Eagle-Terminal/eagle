@@ -11,7 +11,9 @@ npm install
 npm run dev
 ```
 
-Abra o endereço local exibido pelo Vite. O gráfico requer um serviço de histórico real configurado no ambiente do servidor, conforme [server/README.md](server/README.md). Para verificar, gerar e abrir o build de produção:
+Abra o endereço local exibido pelo Vite. O gráfico requer um serviço de histórico real configurado no ambiente do servidor, conforme [server/README.md](server/README.md).
+
+O desenvolvimento sem login fica restrito ao próprio computador e exige a ausência das configurações de acesso. Antes de compilar ou executar a prévia, configure o ambiente de homologação ou produção conforme [Acesso ao Eagle](docs/eagle-access.md). Forneça as variáveis ao processo do servidor também ao iniciar a prévia.
 
 ```sh
 npm test

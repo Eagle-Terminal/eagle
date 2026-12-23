@@ -1,10 +1,6 @@
-import { createClient } from '@supabase/supabase-js';
+import { eagleTeamFetch } from '../eagleFetch.ts';
 import type { Team, TeamCommand, TeamMessage, TeamProfile } from '../dashboard/teams.ts';
 import type { ThesisAudit, ThesisDecision } from '../dashboard/theses.ts';
-
-const url = import.meta.env?.VITE_SUPABASE_URL;
-const key = import.meta.env?.VITE_SUPABASE_PUBLISHABLE_KEY;
-export const supabase = url && key ? createClient(url, key, { auth: { flowType: 'pkce' } }) : undefined;
 
 export type TeamDirectory = { teams: Team[]; profiles: TeamProfile[]; contacts: string[] };
 
@@ -17,11 +13,9 @@ export class TeamServiceError extends Error {
 }
 
 async function rpc<T>(name: string, args?: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
-  if (!supabase) throw new Error('The Eagle account service is unavailable.');
-  let query = supabase.rpc(name, args);
-  if (signal) query = query.abortSignal(signal);
-  const { data, error } = await query;
-  if (error) throw new TeamServiceError(error.message, error.code);
+  const response = await eagleTeamFetch(name, args, signal);
+  const data = await response.json();
+  if (!response.ok) throw new TeamServiceError('The Eagle Team request failed.', data?.code ?? '');
   return data as T;
 }
 

@@ -35,6 +35,12 @@ function validReadings(value: unknown): value is { source: 'Feargreedflow'; seri
 }
 
 type PublishedIndex = { dates: string[]; values: number[] };
+function readPublishedIndex(signal: AbortSignal) {
+  return fetch('https://feargreedflow.com/api/fear-greed', {
+    signal, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
+  });
+}
+
 function validPublishedIndex(value: unknown): value is PublishedIndex {
   const index = value as PublishedIndex;
   return !!index && Array.isArray(index.dates) && Array.isArray(index.values) &&
@@ -48,8 +54,8 @@ export function FearGreed({ series }: {
 }) {
   const clip = useId();
   const feed = usePanelFeed(historyPilot && !series ? '/api/research?feed=fear-greed' : undefined, validReadings, 1_800_000);
-  const fallback = feed.status === 'failed' || feed.data?.snapshot;
-  const published = usePanelFeed(fallback ? 'https://feargreedflow.com/api/fear-greed' : undefined, validPublishedIndex, 1_800_000);
+  const fallback = !feed.denied && (feed.status === 'failed' || feed.data?.snapshot);
+  const published = usePanelFeed(fallback ? readPublishedIndex : undefined, validPublishedIndex, 1_800_000);
   const days = useMemo(() => {
     if (series) return series;
     const saved = feed.data?.series ?? [];

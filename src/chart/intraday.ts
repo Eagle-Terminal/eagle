@@ -166,10 +166,20 @@ export function provisionalDaily(minutes: readonly Bar[], day: number, mode: 're
   return daily && { ...daily, volume };
 }
 
-/** Replaces bars by their time (a repeated or corrected minute replaces the one held, never adds to it). */
+export function sameBar(a: Bar | undefined, b: Bar | undefined): boolean {
+  return a === b || !!a && !!b && a.time === b.time && a.open === b.open && a.high === b.high &&
+    a.low === b.low && a.close === b.close && a.volume === b.volume;
+}
+
+/** Replaces corrected bars by their time and keeps the existing data on an identical reply. */
 export function upsertBars(held: readonly Bar[], received: readonly Bar[]): Bar[] {
   if (!received.length) return held as Bar[];
   const byTime = new Map(held.map(bar => [bar.time, bar]));
-  for (const bar of received) byTime.set(bar.time, bar);
-  return [...byTime.values()].sort((a, b) => a.time - b.time);
+  let changed = false;
+  for (const bar of received) {
+    if (sameBar(byTime.get(bar.time), bar)) continue;
+    byTime.set(bar.time, bar);
+    changed = true;
+  }
+  return changed ? [...byTime.values()].sort((a, b) => a.time - b.time) : held as Bar[];
 }

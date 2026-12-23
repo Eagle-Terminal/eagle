@@ -647,10 +647,17 @@ export class DrawingController {
     return prim instanceof Drawing && prim.type === 'text' ? 'move' : 'grab'
   }
 
-  /** Double-click opens the properties for the drawing under the pointer. */
-  doubleClick(x: number, y: number): boolean {
+  /** Edit an existing drawing, or measure from an empty point on the price pane. */
+  doubleClick(x: number, y: number, measure = false, snap = false): boolean {
     const hit = this.chart.hitPrimitive(x, y)
-    if (!(hit?.primitive instanceof Drawing) || hit.primitive.locked || this.lockAll) return false
+    if (!(hit?.primitive instanceof Drawing)) {
+      if (!hit && measure && !this.tool && !this.creating && !this.ruler && this.pane) {
+        this.startRuler(x, y, { ctrl: snap, shift: false })
+        return true
+      }
+      return false
+    }
+    if (hit.primitive.locked || this.lockAll) return false
     this.select([hit.primitive])
     this.emit({ type: 'edit', drawing: hit.primitive })
     return true

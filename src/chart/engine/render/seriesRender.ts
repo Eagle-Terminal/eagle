@@ -80,17 +80,17 @@ function byColor(f: Frame, s: Series, color: (d: OhlcDatum, i: number) => string
 function drawBars(f: Frame, s: Series): void {
   const { ctx, dpr } = f
   const { upColor, downColor } = s.options
+  const factor = s.options.barThickness === 'thin' ? 0.5 : s.options.barThickness === 'ultraThin' ? 0.25 : 1
   let thick: number
   let tick: number
   if (s.type === 'classicHlc') {
     const g = classicHlcGeometry(f.spacing)
-    const factor = s.options.barThickness === 'thin' ? 0.5 : s.options.barThickness === 'ultraThin' ? 0.25 : 1
     thick = Math.max(1, D(g.thickness * factor, dpr))
     tick = Math.max(thick, D(g.tick, dpr))
     // mesma paridade da haste: o traço sobra igual dos dois lados em todo zoom (antes pulava 1 px de lado)
     tick += (tick - thick) & 1
   } else {
-    thick = Math.max(1, Math.floor(dpr))
+    thick = Math.max(1, D(classicHlcGeometry(f.spacing).thickness * factor, dpr))
     tick = Math.max(1, Math.floor(f.spacing * 0.4 * dpr))
   }
   const groups = byColor(f, s, (d, i) => d.color ?? (up(s, d, i) ? upColor : downColor))

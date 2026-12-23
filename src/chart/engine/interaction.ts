@@ -236,7 +236,7 @@ export function attachInteraction(chart: Chart, el: HTMLElement): () => void {
     if (!chart.interactive || e.target !== el) return
     const { x, y } = local(e)
     const region = chart.region(x, y)
-    if (region.kind === 'plot') chart.drawings.doubleClick(x - chart.plotLeft, y)
+    if (region.kind === 'plot') chart.drawings.doubleClick(x - chart.plotLeft, y, region.pane === chart.drawings.pane, e.ctrlKey || e.metaKey)
     else if (chart.viewportLocked) return
     else if (region.kind === 'priceAxis') {
       region.pane.autoFit()

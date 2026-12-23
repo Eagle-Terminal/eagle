@@ -76,6 +76,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
   const assetFilter = normalizeSearch(assetQuery);
   const matches = (name: string) => normalizeSearch(name).includes(filter);
   const screenedView = Boolean(groupView || screener || !historical && list?.screen);
+  const addTarget = !historical && !groupView && !screener && list && !list.flag && !list.screen?.source ? list : undefined;
   const datedSymbols = historical ? list?.history?.[date] : undefined;
   const grouped = groupView ? companyGroupSymbols(data, groupView.column, groupView.name) : [];
   const candidates = groupView ? (groupView.all ? grouped : grouped.slice(0, 20)) : historical ? datedSymbols ?? [] :
@@ -233,10 +234,10 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
   }
 
   async function addTickers() {
-    if (!list || historical || list.flag || screenedView || !canAdd) return;
+    if (!addTarget || !canAdd) return;
     const saved = await update(current => {
-      const target = current.lists.find(item => item.id === list.id);
-      if (!target || target.flag || target.screen) return current;
+      const target = current.lists.find(item => item.id === addTarget.id);
+      if (!target || target.flag || target.screen?.source) return current;
       return {
         ...current,
         ...(linkColor === DEFAULT_LINK_COLOR ? { symbol: tickers[0] } : { linkSymbols: { ...current.linkSymbols, [linkColor]: tickers[0] } }),
@@ -552,7 +553,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
           }}>{all ? 'All assets' : 'Current watchlist'}</button>)}
         </div>}>
         <button className="market-compact-button market-plus" type="button" aria-label="Add asset" aria-haspopup="dialog" aria-expanded={Boolean(addAnchor)}
-          disabled={historical || !list || !!list.flag || screenedView} onClick={event => addAnchor ? closeAddAssets() : setAddAnchor(event.currentTarget)}>+</button>
+          disabled={!addTarget} onClick={event => addAnchor ? closeAddAssets() : setAddAnchor(event.currentTarget)}>+</button>
         {showSeasonality ? list && <WatchlistSeasonalityControls settings={list.seasonality} change={changeSeasonalitySettings} />
           : showCharts ? list && <WatchlistChartControls settings={list.charts} change={changeChartSettings} /> : <>
           {!floating && !groupView && <input className="market-watch-date" type="date" aria-label="Watchlist date"

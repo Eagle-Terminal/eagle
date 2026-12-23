@@ -1,29 +1,35 @@
+import { eagleFetch } from '../eagleFetch.ts';
 import { useEffect, useState } from 'react';
 
-type PanelFeed<T> = { url: string; data?: T; status: 'ready' | 'stale' | 'failed' };
+type Source = string | ((signal: AbortSignal) => Promise<Response>);
+type PanelFeed<T> = { source: Source; data?: T; status: 'ready' | 'stale' | 'failed'; denied?: boolean };
 
-export function usePanelFeed<T>(url: string | undefined, validate: (value: unknown) => value is T, refreshMs = 300_000) {
+export function usePanelFeed<T>(source: Source | undefined, validate: (value: unknown) => value is T, refreshMs = 300_000) {
   const [snapshot, setSnapshot] = useState<PanelFeed<T>>();
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (!url) return;
-    const activeUrl = url;
+    if (!source) return;
+    const active = source;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
       try {
-        const response = await fetch(activeUrl, {
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(25_000)]),
-          referrerPolicy: 'same-origin',
-        });
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(25_000)]);
+        const response = typeof active === 'string'
+          ? await eagleFetch(active, { signal, referrerPolicy: 'same-origin' })
+          : await active(signal);
+        if (response.status === 401 || response.status === 403) {
+          if (!controller.signal.aborted) setSnapshot({ source: active, status: 'failed', denied: true });
+          return;
+        }
         if (!response.ok) throw new Error('Feed unavailable');
         const value: unknown = await response.json();
         if (!validate(value)) throw new Error('Invalid feed response');
         const stale = typeof value === 'object' && value !== null && 'stale' in value && value.stale === true;
-        if (!controller.signal.aborted) setSnapshot({ url: activeUrl, data: value, status: stale ? 'stale' : 'ready' });
+        if (!controller.signal.aborted) setSnapshot({ source: active, data: value, status: stale ? 'stale' : 'ready' });
       } catch {
         if (!controller.signal.aborted) setSnapshot(current =>
-          ({ url: activeUrl, data: current?.url === activeUrl ? current.data : undefined, status: 'failed' }));
+          ({ source: active, data: current?.source === active ? current.data : undefined, status: 'failed' }));
       } finally {
         if (!controller.signal.aborted) timer = setTimeout(refresh, refreshMs);
       }
@@ -33,11 +39,12 @@ export function usePanelFeed<T>(url: string | undefined, validate: (value: unkno
       controller.abort();
       clearTimeout(timer);
     };
-  }, [url, validate, refreshMs, attempt]);
-  const current = url && snapshot?.url === url ? snapshot : undefined;
+  }, [source, validate, refreshMs, attempt]);
+  const current = source && snapshot?.source === source ? snapshot : undefined;
   return {
     data: current?.data,
-    status: !url ? 'idle' : current?.status ?? 'loading',
+    status: !source ? 'idle' : current?.status ?? 'loading',
+    denied: current?.denied,
     retry: () => setAttempt(value => value + 1),
   } as const;
 }

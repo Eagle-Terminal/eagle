@@ -1,3 +1,4 @@
+import { eagleFetch } from '../eagleFetch.ts';
 import { dailyRevision, observeDailyRevision } from './dailyRevision.ts';
 import { panelRequest } from './panelRequests.ts';
 import { historySymbolFor } from './historyUniverse.ts';
@@ -120,7 +121,7 @@ async function fetchPage(keys: Set<string>, fields: string[], signal: AbortSigna
   const directory = keys.has(directoryKey);
   const url = directory ? '/api/metric-inputs?universe=1' : '/api/chart-history?' +
     new URLSearchParams({ symbols: [...keys].join(','), interval: '1D', fields: fields.join(',') });
-  const response = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(90_000)]) });
+  const response = await eagleFetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(90_000)]) });
   if (!response.ok) throw Error('Market data unavailable.');
   const now = Date.now();
   const ttl = Number(response.headers.get('X-Eagle-History-TTL') ?? NaN);

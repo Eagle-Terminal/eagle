@@ -1,3 +1,4 @@
+import { eagleFetch } from '../eagleFetch.ts';
 import { dailyRevision, observeDailyRevision, onDailyRevision, resetDailyRevisions } from './dailyRevision.ts';
 import { panelRequest } from './panelRequests.ts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -7,7 +8,7 @@ import type { HistoryNeed } from './chartView.ts';
 import { HISTORY_INITIAL_BARS, HISTORY_SEARCH, historyIntervalOf, historyIntervalsFor, historySymbolFor,
   historyTimeframesFor, isHistorySeries, isHistorySymbol } from './historyUniverse.ts';
 import type { HistoryInterval, HistoryTimeframe } from './historyUniverse.ts';
-import { INTRADAY_BASES, basePerBar, groupClock, intradayBase, intradayMinutes, intradayNeed, intradayStretch, isIntradayTimeframe, sessionLimits } from './intraday.ts';
+import { INTRADAY_BASES, basePerBar, groupClock, intradayBase, intradayMinutes, intradayNeed, intradayStretch, isIntradayTimeframe, sameBar, sessionLimits } from './intraday.ts';
 import type { IntradayTimeframe, SessionMode } from './intraday.ts';
 import { liveAnswered, useLiveSessions, withLiveSession, withProvisionalDaily } from './liveSession.ts';
 import type { LiveSession } from './liveSession.ts';
@@ -254,7 +255,7 @@ function load(key: SeriesKey, request: 'head' | RangeRequest): Promise<void> {
   fetches++;
   const startedAt = performance.now();
   const cancel = new AbortController();
-  const promise = fetch('/api/chart-history?' + params, { signal: AbortSignal.any([AbortSignal.timeout(HISTORY_TIMEOUT_MS), cancel.signal]) }).catch((error: unknown) => {
+  const promise = eagleFetch('/api/chart-history?' + params, { signal: AbortSignal.any([AbortSignal.timeout(HISTORY_TIMEOUT_MS), cancel.signal]) }).catch((error: unknown) => {
     throw new HistoryLoadError(cancel.signal.aborted ? 'cancelled' : (error as Error)?.name === 'TimeoutError' ? 'timeout' : 'network');
   }).then(async response => {
     const receivedAt = Date.now();
@@ -374,7 +375,7 @@ function loadStored(key: SeriesKey, before: number, bars: number) {
   const params = new URLSearchParams({ symbol, interval, before: String(before), bars: String(Math.min(MAX_REQUEST_BARS, bars)), source: 'stored' });
   storedFetches++;
   const startedAt = performance.now();
-  void fetch('/api/chart-history?' + params, { signal: AbortSignal.timeout(HISTORY_TIMEOUT_MS) }).then(async response => {
+  void eagleFetch('/api/chart-history?' + params, { signal: AbortSignal.timeout(HISTORY_TIMEOUT_MS) }).then(async response => {
     if (!response.ok) return;
     const body: { bars: Bar[]; reachedStart?: boolean; revision?: number } = await response.json();
     const current = series.get(key);
@@ -709,13 +710,18 @@ export function timeframeBars(stored: readonly Bar[], timeframe: HistoryTimefram
   return { bars: groupDaily(daily, timeframe, from, to, mode), daily };
 }
 
-// Bars of a cached stretch in a timeframe, by the stretch's bar array: recomputed only when the stretch, the mode or
-// the session in progress changes.
+// Reuse the plotted data when a live reply only advances the clock or repeats the same bars.
 const groupedStretches = new WeakMap<readonly Bar[], { id: string; live?: LiveSession; result: ReturnType<typeof timeframeBars> }>();
 function groupedStretch(segment: Segment, timeframe: HistoryTimeframe, mode: SessionMode, live?: LiveSession) {
   const id = `${timeframe}|${mode}|${segment.from}|${segment.to}`;
   const cached = groupedStretches.get(segment.bars);
-  if (cached?.id === id && cached.live === live) return cached.result;
+  if (cached?.id === id) {
+    const previous = cached.live;
+    const unchanged = isIntradayTimeframe(timeframe)
+      ? previous?.bars === live?.bars || !previous?.bars.length && !live?.bars.length
+      : sameBar(previous?.previous, live?.previous) && sameBar(previous?.provisional, live?.provisional);
+    if (unchanged) return cached.result;
+  }
   const result = timeframeBars(segment.bars, timeframe, mode, segment.from, segment.to, live);
   groupedStretches.set(segment.bars, { id, live, result });
   return result;

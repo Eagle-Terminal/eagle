@@ -1,4 +1,5 @@
 import { cloneElement, useCallback, useContext, useEffect, useMemo, useState, type ComponentProps, type ReactElement } from 'react';
+import { accountLocal } from '../accountStorage.ts';
 import type { PanelHeader } from '../dashboard/PanelHeader.tsx';
 import { PanelSettings, type PanelSetting } from '../dashboard/PanelSettings.ts';
 import { usePanelConnection } from '../dashboard/panelConnections.ts';
@@ -44,15 +45,15 @@ export default function ProgramFrame({ header, code, report, dashboard, legacyPa
   const preferencesKey = 'eagle.builder.charts.' + dashboard;
   const [values, setValues] = useState(() => {
     try {
-      const saved = dashboard && (localStorage.getItem(preferencesKey) ??
-        (legacyPanelId ? localStorage.getItem('eagle.builder.charts.' + legacyPanelId) : null));
+      const saved = dashboard && (accountLocal.getItem(preferencesKey) ??
+        (legacyPanelId ? accountLocal.getItem('eagle.builder.charts.' + legacyPanelId) : null));
       return readPanelCharts(saved ? JSON.parse(saved) : {});
     }
     catch { return {}; }
   });
   function save(id: string, preferences: ChartPreferences) {
     const next = { ...values, [id]: preferences };
-    localStorage.setItem(preferencesKey, JSON.stringify(next));
+    accountLocal.setItem(preferencesKey, JSON.stringify(next));
     setValues(next);
   }
   const slot = useMemo(() => ({ target }), [target]);
