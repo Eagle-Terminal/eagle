@@ -53,7 +53,7 @@ function fixture(settings = env) {
       state.queries.push([sql, params]);
       if (sql.startsWith('SELECT set_config')) return { rowCount: Number(state.role) };
       if (sql === 'ROLLBACK' && state.broken) throw new Error('test rollback failure');
-      if (sql.includes('iam.')) {
+      if (sql.includes('iam.') || sql.includes('persistence.sync(') || sql.includes('persistence.workspace(') || sql.includes('persistence.journal(') || sql.includes('persistence.builder(')) {
         if (state.disconnect) client.emit('error', new Error('disconnected'));
         if (state.onRead) state.onRead();
         if (state.error) throw Object.assign(new Error('private database details'), { code: state.error });
@@ -72,6 +72,112 @@ function fixture(settings = env) {
   });
   return state;
 }
+
+test('persistence binds writes to the authenticated actor and retains IAM limits', async t => {
+  const state = fixture();
+  const url = await listen(t, createWebServer({ access: state.access })) + '/api/access';
+  const send = body => {
+    const request = json(body);
+    request.headers['X-Eagle-Sync'] = '1';
+    return fetch(url, request);
+  };
+  const pull = { action: 'syncPull', accountId: claims.sub };
+  const write = { ...pull, action: 'syncWrite', commandId: command.commandId, generation: claims.session_id,
+    expectedRev: 0, key: 'preferences.appearance', value: { text: 'a'.repeat(20_000) } };
+  assert.equal((await send({ ...write, accountId: command.commandId })).status, 403);
+  assert.equal((await send({ ...write, expectedRev: -1 })).status, 400);
+  assert.equal((await send({ ...write, value: [] })).status, 400);
+  assert.equal((await send({ ...command, extra: write.value })).status, 413);
+  assert.equal((await send({ ...write, value: { text: 'a'.repeat(70_000) } })).status, 413);
+  assert.equal(state.queries.length, 0);
+  for (const body of [pull, write]) {
+    assert.equal((await send(body)).status, 200);
+    assert.deepEqual(state.queries.at(-2), ['SELECT persistence.sync($1::jsonb) AS data', [body]]);
+    assert.equal(state.queries.at(-1)[0], 'COMMIT');
+  }
+  for (const status of [409, 413, 429]) {
+    state.error = 'PT' + status;
+    const response = await send(write);
+    assert.equal(response.status, status);
+    if (status === 429) assert.equal(response.headers.get('retry-after'), '60');
+    assert.equal(state.queries.at(-1)[0], 'ROLLBACK');
+  }
+});
+
+test('only the authenticated workspace channel accepts large delta writes', async t => {
+  const state = fixture();
+  const url = await listen(t, createWebServer({ access: state.access })) + '/api/access';
+  const send = body => {
+    const request = json(body);
+    request.headers['X-Eagle-Sync'] = 'workspace';
+    return fetch(url, request);
+  };
+  const pull = { action: 'workspacePull', accountId: claims.sub };
+  const write = { ...pull, action: 'workspaceWrite', commandId: command.commandId, generation: claims.session_id,
+    expectedRev: 0, changes: { layout: { text: 'a'.repeat(90_000) } } };
+  assert.equal((await send({ ...write, accountId: command.commandId })).status, 403);
+  assert.equal((await send({ ...write, changes: { '../x': {} } })).status, 400);
+  assert.equal((await send({ ...write, changes: { key: [] } })).status, 400);
+  assert.equal((await send({ ...pull, afterRev: -1 })).status, 400);
+  assert.equal((await send({ ...command, extra: write.changes })).status, 413);
+  assert.equal((await send({ ...write, action: 'syncWrite' })).status, 413);
+  assert.equal((await fetch(url, json(write))).status, 413);
+  assert.equal(state.queries.length, 0);
+  for (const body of [pull, write, { ...write, changes: { layout: null } }]) {
+    assert.equal((await send(body)).status, 200);
+    assert.deepEqual(state.queries.at(-2), ['SELECT persistence.workspace($1::jsonb) AS data', [body]]);
+    assert.equal(state.queries.at(-1)[0], 'COMMIT');
+  }
+});
+
+test('private builder writes never accept foreign keys, channels or owners', async t => {
+  const state = fixture();
+  const url = await listen(t, createWebServer({ access: state.access })) + '/api/access';
+  const send = (body, channel = 'builder') => {
+    const request = json(body);
+    request.headers['X-Eagle-Sync'] = channel;
+    return fetch(url, request);
+  };
+  const pull = { action: 'builderPull', accountId: claims.sub };
+  const write = { ...pull, action: 'builderWrite', commandId: command.commandId, generation: claims.session_id,
+    expectedRev: 0, changes: { 'builder.projects.x': { source: 'a'.repeat(90_000) }, 'builder.apps.y': null } };
+  assert.equal((await send({ ...write, accountId: command.commandId })).status, 403);
+  for (const key of ['notes.x', 'journal.x', 'navigation', 'builder.'])
+    assert.equal((await send({ ...write, changes: { [key]: {} } })).status, 400);
+  for (const channel of ['workspace', 'journal']) {
+    assert.equal((await send(write, channel)).status, 400);
+    assert.equal((await send({ ...write, action: channel + 'Write' }, channel)).status, 400);
+  }
+  assert.equal((await send(command)).status, 400);
+  for (const body of [pull, write]) {
+    assert.equal((await send(body)).status, 200);
+    assert.deepEqual(state.queries.at(-2), ['SELECT persistence.builder($1::jsonb) AS data', [body]]);
+  }
+});
+
+test('private journal commands are restricted to the matching account, channel and key space', async t => {
+  const state = fixture();
+  const url = await listen(t, createWebServer({ access: state.access })) + '/api/access';
+  const send = (body, channel = 'journal') => {
+    const request = json(body);
+    request.headers['X-Eagle-Sync'] = channel;
+    return fetch(url, request);
+  };
+  const pull = { action: 'journalPull', accountId: claims.sub };
+  const write = { ...pull, action: 'journalWrite', commandId: command.commandId, generation: claims.session_id,
+    expectedRev: 0, changes: { 'journal.trades.x': { text: 'a'.repeat(90_000) }, 'notes.journal': null } };
+  assert.equal((await send({ ...write, accountId: command.commandId })).status, 403);
+  for (const key of ['notes.', 'journal.']) assert.equal((await send({ ...write, changes: { [key]: {} } })).status, 400);
+  assert.equal((await send({ ...write, changes: { navigation: {} } })).status, 400);
+  assert.equal((await send(write, 'workspace')).status, 400);
+  assert.equal((await send({ ...write, action: 'workspaceWrite' }, 'workspace')).status, 400);
+  assert.equal((await send({ ...pull, afterRev: -1 })).status, 400);
+  assert.equal((await send(command)).status, 400);
+  for (const body of [pull, write]) {
+    assert.equal((await send(body)).status, 200);
+    assert.deepEqual(state.queries.at(-2), ['SELECT persistence.journal($1::jsonb) AS data', [body]]);
+  }
+});
 
 test('identity preview allows account commands but never serves market data', async t => {
   const ref = 's'.repeat(20);

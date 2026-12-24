@@ -12,8 +12,10 @@ export type PublishRequest = {
 };
 export type LibraryInstallation = Project & { publicationId: string; version: string };
 export type UnavailableInstallation = Omit<LibraryInstallation, 'id' | 'source'>;
-export type LibraryComment = { id: string; text: string; created: number; author: string; owned: boolean };
+export type LibraryComment = { id: string; text: string; created: number; author: string; owned: boolean; byAuthor?: boolean };
 export type LibraryView = {
+  loadCover?: (item: Publication) => Promise<string | undefined>;
+  loadDetails?: (item: Publication, signal: AbortSignal) => Promise<{ comments: LibraryComment[]; updates: Publication['updates'] }>;
   items: readonly Publication[];
   favorites: readonly string[];
   following: readonly string[];
@@ -22,6 +24,7 @@ export type LibraryView = {
   comments: Readonly<Record<string, readonly LibraryComment[]>>;
 };
 export type LibraryActions = {
+  loadSource?: (item: Publication, signal: AbortSignal) => Promise<string>;
   favorite: (id: string, value: boolean) => Promise<void>;
   follow: (authorId: string, value: boolean) => Promise<void>;
   install: (item: Publication, section?: Project['section']) => Promise<void>;
@@ -30,6 +33,7 @@ export type LibraryActions = {
   removeComment: (id: string, commentId: string) => Promise<void>;
 };
 export type LibraryRepository = {
+  publishBlocked?: string;
   view: LibraryView;
   actions: LibraryActions;
   published: ReadonlyMap<string, PublishedDraft>;
@@ -84,7 +88,7 @@ export function validDraft(d: PublishDraft) {
 
 // Only outer whitespace can be discarded. Older builds persisted it on metrics
 // even when it exceeded the raw script limit and made the whole store unreadable.
-function validSource(type: Project['type'], source: string) {
+export function validSource(type: Project['type'], source: string) {
   return text(source) && (type === 'Metric' ? source.trim().length <= MAX_WATCH_FORMULA_LENGTH
     : source.length <= MAX_PANEL_SOURCE);
 }

@@ -5,13 +5,14 @@ import { Icon } from '../BuilderToolbar.tsx';
 import { kinds } from '../scripts.ts';
 import { LibraryIcon } from './LibraryIcon.tsx';
 import { LibraryMenu } from './LibraryMenu.tsx';
-import type { UnavailableInstallation } from './libraryStore.ts';
+import type { LibraryView, UnavailableInstallation } from './libraryStore.ts';
 import { PublicationThumbnail } from './PublicationThumbnail.tsx';
 import { librarySorts, type Filters, type Publication } from './publications.ts';
 import '../builder-start.css';
 import './community-list.css';
 
 type Props = {
+  loadCover?: LibraryView['loadCover'];
   items: readonly Publication[];
   selected?: string;
   emptyMessage: string;
@@ -39,7 +40,7 @@ const sources = [
 ] as const;
 const sorts = librarySorts.map(value => ({ value, name: value }));
 
-export function CommunityList({ items, selected, filters, emptyMessage, change, onSelect, onReset, unavailable, onRemove }: Props) {
+export function CommunityList({ items, selected, filters, emptyMessage, change, onSelect, onReset, unavailable, onRemove, loadCover }: Props) {
   const list = useRef<HTMLDivElement>(null);
   const current = useRef<HTMLButtonElement>(null);
   const index = items.findIndex(item => item.id === selected);
@@ -80,10 +81,10 @@ export function CommunityList({ items, selected, filters, emptyMessage, change, 
           aria-label={'Preview ' + item.name}
           aria-description={`${item.type} by ${item.author}, ${item.protected ? 'protected' : 'open'} source, ${item.installs} installs, ${item.stars} favorites`}
           onClick={() => onSelect(item.id)}>
-          <PublicationThumbnail item={item}/>
+          <PublicationThumbnail item={item} loadCover={loadCover}/>
           <span className="el-description">
             <strong title={item.name}>{item.name}</strong>
-            <small>by {item.author}</small>
+            <small>{item.localOnly ? 'Local only · ' : 'by '}{item.author}</small>
             <small>{item.type} · {sectionLabel(item.section)}</small>
           </span>
           <span className="el-stats">

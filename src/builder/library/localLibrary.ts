@@ -31,8 +31,7 @@ function resolveRelease(data: LocalLibrary, requested: Publication) {
   return item;
 }
 
-function projectView(data: LocalLibrary, state: Workspace): LibraryView {
-  const ids = new Set(data.publications.map(p => p.id));
+export function installedView(data: LocalLibrary, state: Workspace, ids: Set<string>) {
   const unavailable: UnavailableInstallation[] = [];
   const installed: Record<string, LibraryView['installed'][string]> = Object.create(null);
   const active = allDashboards(state).find(dashboard => dashboard.id === state.activeDashboardId);
@@ -50,6 +49,12 @@ function projectView(data: LocalLibrary, state: Workspace): LibraryView {
       onDashboard: current.type === 'Metric' && active ? ownsMetric(active, current) : undefined,
     };
   }
+  return { installed, unavailable };
+}
+
+function projectView(data: LocalLibrary, state: Workspace): LibraryView {
+  const ids = new Set(data.publications.map(p => p.id));
+  const { installed, unavailable } = installedView(data, state, ids);
   const comments: Record<string, LibraryComment[]> = Object.create(null);
   for (const { publicationId, ...entry } of data.comments) {
     if (!ids.has(publicationId)) continue;
@@ -94,7 +99,8 @@ export const libraryChanged = 'eagle:library-changed';
 // Local adapter. Reads and writes share the workspace lock with Save. Only the
 // installation step can change dashboard records. A failed workspace write
 // rolls back the library record too, including the version pinned by the user.
-export function localLibrary(data: LocalLibrary, state: Workspace, commit: CommitBuilderProject): LibraryRepository {
+export function localLibrary(data: LocalLibrary, state: Workspace, commit: CommitBuilderProject,
+  hostedRelease?: (item: Publication) => Publication): LibraryRepository {
   const author = state.profile?.username?.trim() || 'You';
   const published = new Map<string, PublishedDraft>();
   for (const item of data.publications) {
@@ -183,11 +189,11 @@ export function localLibrary(data: LocalLibrary, state: Workspace, commit: Commi
         if (previous?.type === 'Indicator') notifyBuilderProjects();
       },
       async install(requested, section) {
-        const selected = resolveRelease(data, requested);
+        const selected = hostedRelease ? hostedRelease(requested) : resolveRelease(data, requested);
         const previous = data.installations.find(i => i.publicationId === selected.id);
         if (section) await validateSave(selected);
         await write((latest, workspace) => {
-          const item = resolveRelease(latest, selected);
+          const item = hostedRelease ? hostedRelease(selected) : resolveRelease(latest, selected);
           const saved = latest.installations.find(i => i.publicationId === item.id);
           if (JSON.stringify(previous) !== JSON.stringify(saved) || !section && !saved ||
               selected.source !== item.source || selected.type !== item.type) {

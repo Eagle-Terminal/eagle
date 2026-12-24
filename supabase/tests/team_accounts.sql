@@ -184,6 +184,8 @@ begin
   perform pg_temp.denied('select * from public.library_publish(''blocked'',''Panel'',false,0,''{}'',''source'')');
   perform pg_temp.denied('select * from public.library_counts()');
   perform pg_temp.denied('select * from public.library_my_projects()');
+  perform pg_temp.denied('select * from public.library_authors()');
+  perform pg_temp.denied('select * from public.library_latest');
   perform pg_temp.denied('select * from public.library_publications');
   perform pg_temp.denied('select * from public.library_releases');
   perform pg_temp.denied('select * from public.library_comments');
@@ -223,7 +225,8 @@ begin
   perform pg_temp.denied('select * from iam.accounts');
   perform pg_temp.denied('update public.library_sources set source=''rewritten''');
   perform pg_temp.denied(format('insert into public.library_favorites(user_id,publication_id) values (%L,%L)',manager,private_id));
-  insert into public.library_installs(publication_id,revision,local_name,section) values(private_id,1,'My copy','RESEARCH');
+  perform pg_temp.denied(format('insert into public.library_installs(publication_id,revision,local_name,section)
+    values(%L,1,''My copy'',''RESEARCH'')',private_id));
   insert into public.library_favorites(publication_id) values(private_id);
   insert into public.library_comments(publication_id,body) values(private_id,'Example');
   insert into public.library_follows(author_id) values(manager::uuid);
@@ -232,11 +235,11 @@ begin
   assert not exists (select from public.library_favorites);
   assert not exists (select from public.library_installs);
   assert not exists (select from public.library_follows);
-  assert (select installs=1 and stars=1 from public.library_counts() where publication_id=private_id);
+  assert (select installs=0 and stars=1 from public.library_counts() where publication_id=private_id);
   delete from public.library_comments;
   assert not found, 'A different account could delete comments';
   perform pg_temp.login(analyst);
-  assert (select revision=1 from public.library_installs), 'Install should be pinned to the chosen revision';
+  assert not exists (select from public.library_installs);
   perform pg_temp.login(manager, analyst);
   perform pg_temp.check_blocked(); -- Valid user and session, different owners.
   perform set_config('request.jwt.claims', jsonb_build_object('sub',manager,'role','authenticated')::text,true);

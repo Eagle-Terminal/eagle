@@ -27,11 +27,12 @@ type Props = {
   projects: Project[]; storageError: boolean;
   onSave: (item: Project, metadata?: boolean) => Promise<void | ReadonlyMap<string, Project>>;
   published?: ReadonlyMap<string, PublishedDraft>;
+  publishBlocked?: string;
   onPublish?: (request: PublishRequest) => Promise<string>;
   onDelete?: (item: Project) => Promise<void>; usageCount?: (item: Project) => number;
 };
 type Dialog =
-  | { mode: EditMode; file: Project }
+  | { mode: EditMode; file: Project; original?: Project }
   | { mode: 'publish'; file: Project; thumbnail?: string; publication?: PublishedDraft }
   | { mode: 'discard'; files: OpenScript[]; dirty: OpenScript[] }
   | { mode: 'delete'; file: Project; saved: boolean; dirty: boolean; count: number };
@@ -43,7 +44,7 @@ function refreshCleanTab(open: OpenScript, current?: Project): OpenScript {
   return { ...open, ...current, baseline: current.source };
 }
 
-export function Builder({ projects, author, storageError, onSave, onDelete, usageCount, published, onPublish }: Props) {
+export function Builder({ projects, author, storageError, onSave, onDelete, usageCount, published, onPublish, publishBlocked }: Props) {
   const [generation] = useState(storageGeneration);
   function checkSession() {
     if (generation !== storageGeneration() || isAccountStorageLocked()) {
@@ -58,6 +59,23 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
   });
   const [dialog, setDialog] = useState<Dialog>();
   const { files, active } = session;
+  // A downloaded revision may arrive while the editor is open. Refresh only
+  // clean tabs. An edited tab keeps its baseline for the stale-save check.
+  useEffect(() => {
+    const saved = new Map(projects.map(item => [item.id, item]));
+    setSession(previous => {
+      let changed = false;
+      const next = previous.files.map(open => {
+        const current = saved.get(open.id);
+        if (!current || (current.source === open.baseline && current.name === open.name && current.section === open.section))
+          return open;
+        const refreshed = refreshCleanTab(open, current);
+        if (refreshed !== open) changed = true;
+        return refreshed;
+      });
+      return changed ? { ...previous, files: next } : previous;
+    });
+  }, [projects]);
   const file = files.find(item => item.id === active)!;
   const [auto, setAuto] = useState(false);
   const [closed, setClosed] = useState<ClosedTab[]>([]);
@@ -184,6 +202,7 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
     setSession(old => ({ ...old, files: old.files.map(item => item.id === next.id ? next : item) }));
   }
   function openPublish({ id, type, name, section, source }: Project) {
+    if (publishBlocked) { setMessage(publishBlocked); return; }
     // Capture only the current code, never editor state (including the private baseline).
     // Keep the original version even if another tab publishes while the dialog is open.
     setDialog({ mode: 'publish', file: { id, type, name, section, source }, publication: published?.get(id) });
@@ -200,7 +219,7 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
       case 'copy': void copy(source); break;
       case 'publish': openPublish(source); break;
       case 'rename': case 'move':
-        setDialog({ mode: action, file: saved ?? source });
+        setDialog({ mode: action, file: saved ?? source, original: saved });
         break;
       case 'duplicate': {
         const duplicate = copyScript(source, [...files, ...projects]);
@@ -214,8 +233,13 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
         break;
     }
   }
-  async function save(item: Project, mode: EditMode) {
+  function checkDialogRevision(id: string, original?: Project) {
+    if (JSON.stringify(projects.find(p => p.id === id)) !== JSON.stringify(original))
+      throw new Error('This script changed while the dialog was open. Cancel and review the latest version.');
+  }
+  async function save(item: Project, mode: EditMode, original?: Project) {
     checkSession();
+    checkDialogRevision(item.id, original);
     const tab = files.find(f => f.id === item.id);
     const saved = projects.find(p => p.id === item.id);
     const metadata = mode === 'rename' || mode === 'move';
@@ -256,6 +280,7 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
   }
   async function deleteScript(target: Extract<Dialog, { mode: 'delete' }>) {
     checkSession();
+    checkDialogRevision(target.file.id, target.saved ? target.file : undefined);
     if (target.saved) {
       if (!onDelete) throw new Error('Cannot delete saved scripts right now.');
       if ((usageCount?.(target.file) ?? 0) !== target.count) throw new Error('Dashboard usage changed. Cancel and check again.');
@@ -278,7 +303,7 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
   }
   const saveAction = () => {
     const current = projects.find(p => p.id === file.id);
-    setDialog({ mode: 'save', file: current ? { ...file, section: current.section } : file });
+    setDialog({ mode: 'save', file: current ? { ...file, section: current.section } : file, original: current });
   };
   useEffect(() => {
     function shortcuts(event: KeyboardEvent) {
@@ -404,7 +429,8 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
             <div className="eb-spacer" />
             {!visual && <button type="button" className="eb-find" aria-label="Find in code" title="Find in code (Ctrl+F)"
               onClick={() => editor.current?.find()}><Icon name="find"/></button>}
-            <button type="button" className="eb-publish" aria-label="Publish" title="Publish to Public Library"
+            <button type="button" className="eb-publish" aria-label="Publish" disabled={!!publishBlocked}
+              title={publishBlocked ?? 'Publish to Public Library'}
               onClick={() => openPublish(file)}>
               <svg width="14" height="14" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6"
                 strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 12V2M5.5 5.5 9 2l3.5 3.5M2 11v4h14v-4"/></svg>
@@ -502,7 +528,7 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
           checkSession();
           const saved = projects.some(p => p.id === request.file.id && p.source === request.file.source);
           setDialog(undefined);
-          setMessage('Published v' + version + (saved ? ' to the local library.' : ' · Save privately to keep it in My scripts.'));
+          setMessage('Published v' + version + (saved ? ' to the Public Library.' : ' · Save privately to keep it in My scripts.'));
         }}/> :
       dialog.mode === 'discard' ?
         <ConfirmScriptDialog title="Unsaved changes" action="Discard changes" onCancel={cancel}
@@ -522,6 +548,6 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
           {published?.has(dialog.file.id) && <p>The published version stays in the Public Library.</p>}
           <p>This cannot be undone.</p>
         </ConfirmScriptDialog> :
-        <ScriptDialog file={dialog.file} mode={dialog.mode} onCancel={cancel} save={item => save(item, dialog.mode)}/>)}
+        <ScriptDialog file={dialog.file} mode={dialog.mode} onCancel={cancel} save={item => save(item, dialog.mode, dialog.original)}/>)}
   </section>;
 }

@@ -1,4 +1,5 @@
 import { readProjects, type Project } from '../builder/scripts.ts';
+import { readLibraryInstallations } from '../builder/library/libraryStore.ts';
 import { allDashboards, workspaceReducer, MAX_NAME_LENGTH, type Workspace } from '../workspace.ts';
 import { MAX_PANEL_SOURCE } from './catalog.ts';
 import { ownsMetric, prepareMetricChange } from './builderMetrics.ts';
@@ -61,7 +62,11 @@ export function prepareProjectChange(state: Workspace, previous: Project | undef
     if (item.type !== 'Metric' && (!previous || item.source !== previous.source) && !activate) {
       throw new Error('Validate the script before saving it.');
     }
-    if (rest.some(project => project.type === item.type && project.name.toUpperCase() === item.name.toUpperCase())) {
+    if (readLibraryInstallations().some(project => project.id === item.id ||
+        project.type === item.type && project.name.trim().toUpperCase() === item.name.trim().toUpperCase())) {
+      throw new Error('A library installation already uses this name. Choose a different name for your private script.');
+    }
+    if (rest.some(project => project.type === item.type && project.name.trim().toUpperCase() === item.name.trim().toUpperCase())) {
       throw new Error('Another ' + item.type.toLowerCase() + ' already uses this ' + (item.type === 'Metric' ? 'field ' : '') + 'name.');
     }
     rest.push(item);

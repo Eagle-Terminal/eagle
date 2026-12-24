@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { sectionLabel } from '../../dashboard/catalog.ts';
 import { Icon } from '../BuilderToolbar.tsx';
 import { Preview } from '../Preview.tsx';
@@ -7,6 +7,7 @@ import type { Project } from '../scripts.ts';
 import { LibraryIcon } from './LibraryIcon.tsx';
 import { Overview, PublicationByline, PublicationSource, PublicationTabs, Updates, type PublicationView } from './PublicationDetails.tsx';
 import { usePublicationComments } from './PublicationComments.tsx';
+import { useCover } from './PublicationThumbnail.tsx';
 import { PublicationAnalysis } from './PublicationGuide.tsx';
 import type { Publication } from './publications.ts';
 import type { LibraryActions, LibraryView } from './libraryStore.ts';
@@ -101,7 +102,41 @@ function InteractivePreview({ item, projects }: Pick<Props, 'item' | 'projects'>
   </div>;
 }
 
-export function LibraryPreview({ item, projects, library, actions, expanded, expand, back, openCopy, editOriginal }: Props) {
+export function LibraryPreview({ item: selected, projects, library, actions, expanded, expand, back, openCopy, editOriginal }: Props) {
+  const blocked = selected.protected && !selected.owned;
+  const thumbnail = useCover({ item: selected, loadCover: library.loadCover });
+  const loadDetails = library.loadDetails;
+  type Details = Awaited<ReturnType<NonNullable<typeof loadDetails>>>;
+  const [details, setDetails] = useState<{ item: Publication; data?: Details }>();
+  useEffect(() => {
+    if (!loadDetails || selected.localOnly) return;
+    const controller = new AbortController();
+    loadDetails(selected, controller.signal).then(data => {
+      if (!controller.signal.aborted) setDetails({ item: selected, data });
+    }, () => {
+      if (!controller.signal.aborted) setDetails({ item: selected });
+    });
+    return () => controller.abort();
+  }, [selected, loadDetails]);
+  const selectedDetails = details?.item === selected ? details.data : undefined;
+  const detailsNotice = loadDetails && !selected.localOnly && !selectedDetails
+    ? details?.item === selected ? 'Unable to load comments and updates. Reopen this publication.' : 'Loading…' : '';
+  const [loaded, setLoaded] = useState<{ item: Publication; source?: string; error?: string }>();
+  const loadSource = actions.loadSource;
+  useEffect(() => {
+    if (!loadSource || selected.source || blocked) return;
+    const controller = new AbortController();
+    loadSource(selected, controller.signal).then(source => {
+      if (!controller.signal.aborted) setLoaded({ item: selected, source });
+    }, () => {
+      if (!controller.signal.aborted) setLoaded({ item: selected, error: 'Source unavailable. Reopen this release.' });
+    });
+    return () => controller.abort();
+  }, [selected, loadSource, blocked]);
+  const current = loaded?.item === selected ? loaded : undefined;
+  const item = current?.source ? { ...selected, source: current.source } : selected;
+  const unavailable = blocked ? 'Only the author can run this protected release.'
+    : item.source ? '' : current?.error ?? 'Loading source…';
   const [tab, setView] = useState<PublicationView>('Overview');
   const view = tab === 'Code' && item.protected ? 'Overview' : tab;
   const [showInstall, setShowInstall] = useState(false);
@@ -111,7 +146,7 @@ export function LibraryPreview({ item, projects, library, actions, expanded, exp
   const author = item.authorId ?? item.author;
   const following = library.following.includes(author);
   const installed = library.installed[item.id];
-  const comments = usePublicationComments(item, library.comments[item.id] ?? [], actions);
+  const comments = usePublicationComments(item, selectedDetails?.comments ?? library.comments[item.id] ?? [], actions);
   const addLabel = installed && installed.version !== item.version ? 'Update'
     : installed && installed.onDashboard !== false ? 'Installed' : destinations[item.type];
   const expandLabel = expanded ? 'Restore split view' : 'Maximize preview';
@@ -131,7 +166,7 @@ export function LibraryPreview({ item, projects, library, actions, expanded, exp
         <div className="eb-spacer"/>
         <span className="el-access">
           {item.protected ? <LibraryIcon name="lock" size={13}/> : <Icon name="code" size={14}/>}
-          {item.protected ? 'Protected source' : 'Open source'}
+          {item.localOnly && 'Local only · '}{item.protected ? 'Protected source' : 'Open source'}
         </span>
         <button type="button" title={expandLabel} aria-label={expandLabel} onClick={expand}>
           <Icon name={expanded ? 'restore' : 'expand'} size={13}/>
@@ -145,14 +180,14 @@ export function LibraryPreview({ item, projects, library, actions, expanded, exp
           <LibraryIcon name="star" filled={favorite} size={13}/><span>Favorite</span>
         </button>
         {item.owned && editOriginal && <button type="button" className="eb-save" aria-label="Edit original"
-          title="Resume the linked script in Builder" disabled={busy} onClick={() => void run(() => editOriginal(item))}>
+          title="Resume the linked script in Builder" disabled={busy || !!unavailable} onClick={() => void run(() => editOriginal(item))}>
           <Icon name="code" size={13}/><span>Edit original</span>
         </button>}
         {!item.protected && <button type="button" className="eb-save" aria-label="Open in Builder"
-          title="Open an editable copy in Builder" disabled={busy} onClick={() => void run(() => openCopy(item))}>
+          title="Open an editable copy in Builder" disabled={busy || !!unavailable} onClick={() => void run(() => openCopy(item))}>
           <Icon name={item.owned ? 'copy' : 'code'} size={13}/><span>Open in Builder</span>
         </button>}
-        <button type="button" className="eb-save" title={installed ? 'Manage installation' : addLabel}
+        <button type="button" className="eb-save" disabled={!!unavailable} title={unavailable || (installed ? 'Manage installation' : addLabel)}
           aria-label={addLabel} onClick={() => setShowInstall(true)} aria-pressed={!!installed}>
           <Icon name={installed ? 'check' : 'new'} size={13}/><span>{addLabel}</span>
         </button>
@@ -162,12 +197,13 @@ export function LibraryPreview({ item, projects, library, actions, expanded, exp
         comments={comments.count} openComments={() => setView('Comments')}/>
       <PublicationTabs item={item} view={view} change={setView} comments={comments.count}/>
       <div className="eb-pane el-view" aria-label="Publication details">
-        {view === 'Overview' && <Overview item={item} open={() => setView('Preview')}/>}
-        {view === 'Preview' && <InteractivePreview item={item} projects={projects}/>}
+        {view === 'Overview' && <Overview item={{ ...item, thumbnail }} open={() => setView('Preview')}/>}
+        {(view === 'Code' || view === 'Preview') && unavailable && <p className="eb-library-note">{unavailable}</p>}
+        {view === 'Preview' && !unavailable && <InteractivePreview item={item} projects={projects}/>}
         {view === 'Analysis' && <div className="el-article"><PublicationAnalysis item={item}/></div>}
-        {view === 'Comments' && comments.content}
-        {view === 'Code' && !item.protected && <PublicationSource item={item}/>}
-        {view === 'Updates' && <Updates item={item}/>}
+        {view === 'Comments' && (detailsNotice || comments.content)}
+        {view === 'Code' && !item.protected && !unavailable && <PublicationSource item={item}/>}
+        {view === 'Updates' && (detailsNotice || <Updates item={{ ...item, updates: selectedDetails?.updates ?? item.updates }}/>)}
       </div>
     </section>
     {showInstall && <InstallDialog item={item} installed={installed} install={section => actions.install(item, section)}

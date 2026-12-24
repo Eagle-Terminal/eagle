@@ -184,6 +184,8 @@ export type MarketData = MarketHistory & MetricsPreferences & {
   watchMetrics?: Record<string, Record<string, number>>;
   // Runtime results attached by useWatchlistMarket. Persisted workspace values continue to use watchMetrics.
   resolvedMetrics?: Record<string, MetricValues>;
+  // A synced layout can arrive before this browser has any company data.
+  retainCompanyColumns?: true;
   hasWatchlistPages?: true;
   hasUniverseDefaults?: true;
   hasEmptyMarketDefaults?: true;
@@ -348,7 +350,7 @@ export function restoreWatchColumns(data: MarketData): MarketData {
     const available = columns.filter(column => {
       if (!column || typeof column.id !== 'string') return true;
       if (!validWatchColumnId(column.id)) return false;
-      if (column.id.startsWith('custom:') || column.id === 'Ticker') return true;
+      if (column.id.startsWith('custom:') || column.id === 'Ticker' || data.retainCompanyColumns === true) return true;
       const field = COMPANY_COLUMNS[column.id as keyof typeof COMPANY_COLUMNS];
       return Object.values(data.companies ?? {}).some(company => !!company?.[field]);
     });
@@ -376,7 +378,7 @@ export function restoreWatchColumns(data: MarketData): MarketData {
 
 export function validMarketData(value: unknown): value is MarketData {
   if (!value || typeof value !== 'object') return false;
-  const { folders, lists, columnTemplates, themeWatchlists, earningsEvents, economicEvents, companies, industryRankHistory, topMoverDays, analystRatingDays, marketBrief, cotMarkets, customIndexes, news, dexFlow, whaleFlow, depthBooks, largeTransfers, naaimReports, customWatchMetrics, customWatchMetricOwners, watchMetrics, notes, noteBook, favoriteNoteTools, metricsProfiles, activeMetricsProfile, metricsCompanyProfile, listId, symbol, linkSymbols, linkStrategies, screener, flags, pinnedWatchSymbols, hasWatchlistPages, hasUniverseDefaults, hasEmptyMarketDefaults, treeCollapsed, treeOnRight, treeResizable, treeWidth, searchAllAssets, watchDate } = value as MarketData;
+  const { folders, lists, columnTemplates, themeWatchlists, earningsEvents, economicEvents, companies, industryRankHistory, topMoverDays, analystRatingDays, marketBrief, cotMarkets, customIndexes, news, dexFlow, whaleFlow, depthBooks, largeTransfers, naaimReports, customWatchMetrics, customWatchMetricOwners, watchMetrics, notes, noteBook, favoriteNoteTools, metricsProfiles, activeMetricsProfile, metricsCompanyProfile, listId, symbol, linkSymbols, linkStrategies, screener, flags, pinnedWatchSymbols, retainCompanyColumns, hasWatchlistPages, hasUniverseDefaults, hasEmptyMarketDefaults, treeCollapsed, treeOnRight, treeResizable, treeWidth, searchAllAssets, watchDate } = value as MarketData;
   const validItem = (item: WatchFolder | WatchList) => item && typeof item.id === 'string' && item.id.length > 0 &&
     typeof item.name === 'string' && item.name.trim().length > 0 && item.name.length <= 80;
   if (!Array.isArray(folders) || !folders.every(folder =>
@@ -446,6 +448,7 @@ export function validMarketData(value: unknown): value is MarketData {
       Object.entries(customWatchMetricOwners).every(([name, id]) => typeof id === 'string' && id.length > 0 &&
         Object.hasOwn(customWatchMetrics ?? {}, name))) &&
     (pinnedWatchSymbols === undefined || validSymbols(pinnedWatchSymbols)) &&
+    (retainCompanyColumns === undefined || retainCompanyColumns === true) &&
     (hasWatchlistPages === undefined || hasWatchlistPages === true) &&
     (hasUniverseDefaults === undefined || hasUniverseDefaults === true) &&
     (hasEmptyMarketDefaults === undefined || hasEmptyMarketDefaults === true) &&
