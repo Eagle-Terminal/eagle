@@ -1,5 +1,5 @@
 import '../../../test/dom.mjs';
-import { createElement } from 'react';
+import { act, createElement } from 'react';
 import { byLabel, render } from '../../../test/render.mjs';
 import { AppStudio } from '../../dashboard/AppStudio.tsx';
 import { setAccountStorageScope, clearAccountStorageScope } from '../../accountStorage.ts';
@@ -132,9 +132,31 @@ test('community actions use the signed-in user and cannot remove another authorâ
   assert.equal(calls.at(-1)?.url.searchParams.get('author_id'), 'eq.' + other);
 });
 
-test('authenticated Studio renders remote releases without installing scripts or modifying local data', async t => {
+test('Publish waits for the authorâ€™s release index before capturing the dialog version', async t => {
   const { calls } = await fixture(t);
   setAccountStorageScope('https://test.invalid', actor);
+  const ready = Promise.withResolvers<string>();
+  setAccessTokenProvider(() => ready.promise, { url: 'https://test.invalid', key: 'public' });
+  const unexpected = () => { throw Error('Should not save'); };
+  const page = await render(createElement(AppStudio, { page: 'builder',
+    state: initialWorkspace(), commit: unexpected, openBuilder: unexpected }));
+  try {
+    const publish = () => page.container.querySelector<HTMLButtonElement>('.eb-publish')!;
+    assert.ok(publish().disabled);
+    await act(async () => { ready.resolve('verified'); });
+    assert.equal(publish().disabled, false);
+    assert.equal(calls.at(-1)?.url.pathname, '/rest/v1/library_latest');
+    assert.ok(!calls.some(call => call.url.pathname.endsWith('library_publish')));
+  } finally {
+    await page.unmount();
+    clearAccountStorageScope();
+    sessionStorage.clear();
+  }
+});
+
+test('authenticated Studio renders remote releases without installing scripts or modifying local data', async t => {
+  setAccountStorageScope('https://test.invalid', actor);
+  const { calls } = await fixture(t);
   calls.length = 0;
   const unexpected = () => { throw Error('Should not install or open a script'); };
   const page = await render(createElement(AppStudio, { page: 'public-library',

@@ -103,6 +103,6 @@ function Studio({ page, state, commit, openBuilder }: StudioProps) {
     return section ? { ...item, section } : item;
   });
   return <Builder projects={scripts} author={state.profile?.username?.trim()} storageError={!projects} onSave={save} onDelete={remove}
-    published={library.published} onPublish={library.publish}
+    published={library.published} onPublish={library.publish} publishBlocked={library.publishBlocked}
     usageCount={item => projectUsage(state, item).length} />;
 }

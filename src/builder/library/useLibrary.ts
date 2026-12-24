@@ -79,6 +79,10 @@ export function useLibrary(state: Workspace, commit: CommitBuilderProject, commu
   return useMemo(() => {
     const repository = hosted ? hostedLibrary(stored.data, state, commit, current?.data, reload)
       : localLibrary(stored.data, state, commit);
-    return { ...repository, error: stored.error ?? current?.error };
+    // Capture a draft only after we know if the project already has a
+    // publication. A missing response is not a new project at revision zero.
+    const publishBlocked = hosted && !current?.data
+      ? current?.error ?? 'Loading your publications…' : undefined;
+    return { ...repository, publishBlocked, error: stored.error ?? current?.error };
   }, [stored, state, commit, current, hosted, reload]);
 }

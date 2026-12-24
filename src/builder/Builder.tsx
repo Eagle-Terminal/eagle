@@ -27,6 +27,7 @@ type Props = {
   projects: Project[]; storageError: boolean;
   onSave: (item: Project, metadata?: boolean) => Promise<void | ReadonlyMap<string, Project>>;
   published?: ReadonlyMap<string, PublishedDraft>;
+  publishBlocked?: string;
   onPublish?: (request: PublishRequest) => Promise<string>;
   onDelete?: (item: Project) => Promise<void>; usageCount?: (item: Project) => number;
 };
@@ -43,7 +44,7 @@ function refreshCleanTab(open: OpenScript, current?: Project): OpenScript {
   return { ...open, ...current, baseline: current.source };
 }
 
-export function Builder({ projects, author, storageError, onSave, onDelete, usageCount, published, onPublish }: Props) {
+export function Builder({ projects, author, storageError, onSave, onDelete, usageCount, published, onPublish, publishBlocked }: Props) {
   const [generation] = useState(storageGeneration);
   function checkSession() {
     if (generation !== storageGeneration() || isAccountStorageLocked()) {
@@ -201,6 +202,7 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
     setSession(old => ({ ...old, files: old.files.map(item => item.id === next.id ? next : item) }));
   }
   function openPublish({ id, type, name, section, source }: Project) {
+    if (publishBlocked) { setMessage(publishBlocked); return; }
     // Capture only the current code, never editor state (including the private baseline).
     // Keep the original version even if another tab publishes while the dialog is open.
     setDialog({ mode: 'publish', file: { id, type, name, section, source }, publication: published?.get(id) });
@@ -421,7 +423,8 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
             <div className="eb-spacer" />
             {!visual && <button type="button" className="eb-find" aria-label="Find in code" title="Find in code (Ctrl+F)"
               onClick={() => editor.current?.find()}><Icon name="find"/></button>}
-            <button type="button" className="eb-publish" aria-label="Publish" title="Publish to Public Library"
+            <button type="button" className="eb-publish" aria-label="Publish" disabled={!!publishBlocked}
+              title={publishBlocked ?? 'Publish to Public Library'}
               onClick={() => openPublish(file)}>
               <svg width="14" height="14" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6"
                 strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 12V2M5.5 5.5 9 2l3.5 3.5M2 11v4h14v-4"/></svg>

@@ -31,6 +31,7 @@ export type LibraryActions = {
   removeComment: (id: string, commentId: string) => Promise<void>;
 };
 export type LibraryRepository = {
+  publishBlocked?: string;
   view: LibraryView;
   actions: LibraryActions;
   published: ReadonlyMap<string, PublishedDraft>;
