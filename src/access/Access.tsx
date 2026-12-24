@@ -48,7 +48,7 @@ function isRateLimit(error: AuthError) {
 
 const RATE_LIMIT = 'Too many attempts. Wait a few minutes and try again.';
 
-function PasswordSetup({ auth, email, accept }: { auth: Auth; email: string; accept: () => Promise<void> }) {
+function PasswordSetup({ auth, email, confirmed, accept }: { auth: Auth; email: string; confirmed: boolean; accept: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -73,6 +73,7 @@ function PasswordSetup({ auth, email, accept }: { auth: Auth; email: string; acc
 
   return <Page>
     <form onSubmit={submit}>
+      {confirmed && <p role="status">Email confirmed. Choose a password to finish creating your account.</p>}
       <p>{email}</p>
       <PasswordFields label="New password" />
       {error && <p role="alert">{error}</p>}
@@ -115,13 +116,15 @@ function Credentials({ auth, config, problem = '' }: { auth: Auth; config: Acces
     } else setError(isRateLimit(error) ? RATE_LIMIT : 'Could not sign in. Check your email and password.');
   }
 
-  async function signUp(email: string, password: string) {
+  async function signUp(email: string) {
+    // The person chooses a password only after opening the link. Auth requires
+    // one here, so send a throwaway: the database discards it on confirmation.
+    const password = crypto.randomUUID() + 'Aa1!';
     const { error } = await auth.signUp({ email, password, options: { emailRedirectTo: redirect } });
     // An address that already has an account must look the same as a new one.
     if (!error || error.code === 'user_already_exists' || error.code === 'email_exists') {
-      setNotice('Check your email to confirm your address. After that, an administrator must approve your access. If you already have an account, sign in or reset your password.');
+      setNotice('Check your email to confirm your address and choose a password. After that, an administrator must approve your access. If you already have an account, sign in or reset your password.');
     } else setError(isRateLimit(error) ? RATE_LIMIT
-      : error.code === 'weak_password' ? 'Choose a stronger password.'
       : 'Could not create your account. Check your details and try again.');
   }
 
@@ -144,8 +147,7 @@ function Credentials({ auth, config, problem = '' }: { auth: Auth; config: Acces
     const form = new FormData(event.currentTarget);
     const email = String(form.get('email')).trim();
     const password = String(form.get('password'));
-    if (mode === 'signUp' && password !== form.get('confirm')) return setError('The passwords do not match.');
-    void run(() => mode === 'reset' ? sendReset(email) : mode === 'signUp' ? signUp(email, password) : signIn(email, password));
+    void run(() => mode === 'reset' ? sendReset(email) : mode === 'signUp' ? signUp(email) : signIn(email, password));
   }
 
   function change(next: typeof mode) {
@@ -159,7 +161,6 @@ function Credentials({ auth, config, problem = '' }: { auth: Auth; config: Acces
     <form onSubmit={submit}>
       <label>Email<input required type="email" name="email" autoComplete="username" /></label>
       {mode === 'signIn' && <label>Password<input required type="password" name="password" autoComplete="current-password" /></label>}
-      {mode === 'signUp' && <PasswordFields label="Password" />}
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
       {unconfirmed && <button className="settings-button" type="button" disabled={busy}
@@ -262,16 +263,9 @@ export function TerminalAccess({ auth, config, isolated, problem }: {
   </>;
 }
 
-function EmailConfirmed() {
-  return <Page>
-    <p role="status">Email confirmed. Sign in to continue.</p>
-    <a className="settings-button account-primary" href="/">Go to sign in</a>
-  </Page>;
-}
-
 function InvalidLink() {
   return <Page>
-    <p role="alert">This link could not be verified. Request a new link.</p>
+    <p role="alert">This link could not be verified. Request a new link, or use Forgot password if you already opened it.</p>
     <a className="settings-button account-primary" href="/">Back to Eagle</a>
   </Page>;
 }
@@ -306,18 +300,15 @@ export async function createAccess(config: AccessConfig, link: AuthLink) {
     const { data, error } = await auth.setSession(link.tokens);
     const email = data.user?.email;
     if (error || !email) return InvalidLink;
-    if (link.kind === 'confirmed') {
-      // Never adopt these tokens: a crafted link could otherwise sign this
-      // browser in to someone else's account. Confirming needs no session here.
-      await auth.signOut({ scope: 'local' }).catch(() => undefined);
-      return EmailConfirmed;
-    }
     const accept = async () => {
       const current = (await auth.getSession()).data.session;
       if (!current || (await regular().setSession(current)).error) throw new Error('Session unavailable');
       window.location.replace('/');
     };
-    return function Setup() { return <PasswordSetup auth={auth} email={email} accept={accept} />; };
+    // The address stays visible and this browser's saved session is untouched
+    // until the person sets a password, so a crafted link cannot switch accounts.
+    const confirmed = link.kind === 'confirmed';
+    return function Setup() { return <PasswordSetup auth={auth} email={email} confirmed={confirmed} accept={accept} />; };
   } catch {
     return InvalidLink;
   }

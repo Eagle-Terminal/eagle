@@ -30,7 +30,7 @@ expected_functions(signature, kind) as (
     ('iam.identity()','bridge'), ('iam.identity_at(timestamptz)','bridge'),
     ('iam.actor()','internal'), ('iam.managing()','internal'), ('ops.in_scope(uuid)','internal'),
     ('ops.record_change(uuid,text,uuid,bigint)','internal'),
-    ('iam.directory()','bridge'), ('iam.reset_session_cutoff()','private'),
+    ('iam.directory()','bridge'), ('iam.reset_session_cutoff()','private'), ('iam.protect_email_ownership()','private'),
     ('iam.bootstrap_owner(uuid)','private'), ('ops.prune_sync(uuid)','private')
 ),
 functions as (
@@ -228,12 +228,16 @@ checks(check_name, ok) as (
       where adrelid='iam.invites'::regclass and attname='created_at' and pg_get_expr(adbin,adrelid)='clock_timestamp()')),
   -- tgtype bit mask: row 1, before 2, insert 4, update 16.
   ('registration.open', not exists (select from pg_trigger t join pg_proc p on p.oid=t.tgfoid
-    where t.tgrelid='auth.users'::regclass and not t.tgisinternal and p.pronamespace='iam'::regnamespace)
+    where t.tgrelid='auth.users'::regclass and not t.tgisinternal and p.pronamespace='iam'::regnamespace
+      and t.tgname<>'eagle_email_ownership')
     and exists (select from functions where signature='iam.directory()'
       and pg_get_functiondef(oid) like '%iam.managing()%')
     and exists (select from functions where signature='iam.identity_at(timestamptz)'
       and pg_get_functiondef(oid) like '%email_confirmed_at is not null%'
+      and pg_get_functiondef(oid) like '%s.created_at>=u.email_confirmed_at%'
       and pg_get_functiondef(oid) not like '%invited_at is not null%')),
+  ('triggers.email_ownership', exists (select from triggers where tgrelid='auth.users'::regclass
+    and tgname='eagle_email_ownership' and tgfoid=to_regprocedure('iam.protect_email_ownership()') and tgtype=19)),
   ('triggers.reinstatement', exists (select from triggers where tgrelid='iam.accounts'::regclass
     and tgname='require_new_session' and tgfoid=to_regprocedure('iam.reset_session_cutoff()') and tgtype=19
     and (select attnum from pg_attribute where attrelid=tgrelid and attname='status')=any(tgattr))),

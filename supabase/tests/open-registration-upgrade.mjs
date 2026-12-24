@@ -41,7 +41,7 @@ async function invited(name) {
   const person = { name, id: randomUUID(), session: randomUUID(), email: name + '@example.invalid' };
   await db.query('begin');
   await db.query('insert into auth.users(id,email,email_confirmed_at,is_anonymous) values ($1,$2,now(),false)', [person.id, person.email]);
-  await db.query('update auth.users set invited_at=clock_timestamp() where id=$1', [person.id]);
+  await db.query('update auth.users set invited_at=clock_timestamp(),encrypted_password=$2 where id=$1', [person.id, 'hash of ' + name]);
   await db.query('commit');
   await db.query('insert into auth.sessions(id,user_id,created_at) values ($1,$2,clock_timestamp())', [person.session, person.id]);
   await command(person, 'acceptInvite');
@@ -123,6 +123,11 @@ try {
   await assert.rejects(command(people.member, 'acceptInvite'), { code: 'PT409' });
   await command(owner, 'approve', { targetId: people.pending.id, expectedRev: 1 });
   assert.equal((await state(people.pending)).account.status, 'active');
+
+  // Existing members keep their password after ordinary Auth updates.
+  await db.query("update auth.users set raw_app_meta_data='{}'");
+  assert.deepEqual((await db.query('select encrypted_password as kept from auth.users order by 1')).rows.map(row => row.kept),
+    Object.keys(people).map(name => 'hash of ' + name).sort());
 
   // Someone with neither an invitation nor a reservation.
   const fresh = { id: randomUUID(), session: randomUUID() };

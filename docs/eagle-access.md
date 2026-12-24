@@ -50,11 +50,19 @@ Faça isso antes de divulgar o endereço. O arquivo `supabase/tests/access.sql` 
 
 Qualquer pessoa pode criar uma conta por e-mail e senha ou pelo Google. O cadastro não dá acesso ao terminal.
 
-1. O Auth cria a identidade e envia o e-mail de confirmação. Sem endereço confirmado, o banco não reconhece a sessão e a conta não aparece em **Users**.
+1. A pessoa informa somente o e-mail. O Auth cria a identidade e envia a confirmação. Sem endereço confirmado, o banco não reconhece a sessão e a conta não aparece em **Users**.
 2. No primeiro login confirmado, a API executa `register` e cria a conta como `pending`. O comando antigo `acceptInvite` tem o mesmo efeito e existe apenas para o cliente publicado antes desta versão.
 3. Proprietário ou administrador decide em **Users**. A tela de espera verifica o acesso a cada minuto, ao voltar à janela e pelo botão **Check approval status**. A aprovação abre o terminal sem novo login.
 
-O link de confirmação não inicia sessão: a pessoa volta à tela de login. Isso impede que um link recebido de terceiros troque a conta aberta no navegador. O retorno do Google usa PKCE e só é aceito na aba que iniciou o processo.
+### Posse do e-mail
+
+A senha só é escolhida depois de abrir o link recebido. O gatilho `eagle_email_ownership` apaga, no momento da confirmação, qualquer senha definida antes. Assim, quem cadastrar o e-mail de outra pessoa, inclusive chamando o Auth diretamente, não mantém acesso. O banco também recusa sessões anteriores à confirmação e impede trocar o e-mail de uma identidade existente. Contas já confirmadas não mudam.
+
+- O link mostra o endereço e só substitui a sessão salva no navegador depois que a senha é definida.
+- Se o link for aberto e a senha não for concluída, use **Forgot password**.
+- Uma conta criada pelo painel ou pela API administrativa já confirmada também perde a senha inicial. Defina-a em uma atualização posterior ou pela recuperação.
+
+ O retorno do Google usa PKCE e só é aceito na aba que iniciou o processo.
 
 | Estado | Acesso | Volta atrás? |
 |---|---|---|
@@ -107,7 +115,7 @@ As onze migrações estão em `supabase/migrations`. A primeira cria as tabelas 
 ## Testes locais de acesso
 
 1. Execute `node --import ./test/register-tsx.mjs --test src/access/session.test.tsx src/accountStorage.test.tsx` para conferir troca de sessão, retorno pelo histórico, queda de rede, recuperação do perfil e saída parcial com respostas simuladas.
-2. Em uma base PostgreSQL local descartável, vazia, com Auth e as onze migrações, execute `supabase/tests/access.sql`, `supabase/tests/registration.sql`, `supabase/tests/team_accounts.sql`, `supabase/tests/persistence.sql`, `supabase/tests/workspace.sql`, `supabase/tests/journal.sql` e `supabase/tests/builder.sql` como proprietário das migrações. A transação finaliza com `rollback`. Ela cobre, entre outros casos, o cadastro aberto, a auditoria, a reativação de uma conta e um lote intermediário ausente.
+2. Em uma base PostgreSQL local descartável, vazia, com Auth e as onze migrações, execute `supabase/tests/access.sql`, `supabase/tests/registration.sql`, `supabase/tests/email_ownership.sql`, `supabase/tests/team_accounts.sql`, `supabase/tests/persistence.sql`, `supabase/tests/workspace.sql`, `supabase/tests/journal.sql` e `supabase/tests/builder.sql` como proprietário das migrações. A transação finaliza com `rollback`. Ela cobre, entre outros casos, o cadastro aberto, a auditoria, a reativação de uma conta e um lote intermediário ausente.
 3. Na mesma base vazia, defina `PGDATABASE` com um nome iniciado por `eagle_test`, `PGPORT` com a porta local e `PGUSER` com o proprietário das migrações (padrão `postgres`). Execute `node supabase/tests/access-concurrency.mjs`. O script conecta a `127.0.0.1`, confirma dados temporários para duas conexões e remove os registros de teste ao terminar. Aguarda a comprovação do bloqueio com `pg_blocking_pids` antes de liberar cada transação. Cobre gravação do perfil, comando administrativo e revogação da sessão durante a espera pela conta de destino. Descarte a base após o teste. O script `supabase/tests/open-registration-upgrade.mjs` confere, em uma base só com o Auth e sem nenhuma migração do Eagle, que a décima primeira migração preserva contas, papéis, convites e dados sincronizados.
 
 Os testes locais simulam os registros do Auth. A entrega dos e-mails e o processamento do link precisam ser verificados em homologação.

@@ -28,11 +28,9 @@ const labelled = (container: HTMLElement, label: string) => {
   return match;
 };
 
-function fill(container: HTMLElement, confirm = password) {
+function fill(container: HTMLElement) {
   const form = container.querySelector('form')!;
   form.querySelector<HTMLInputElement>('[name=email]')!.value = email;
-  form.querySelector<HTMLInputElement>('[name=password]')!.value = password;
-  form.querySelector<HTMLInputElement>('[name=confirm]')!.value = confirm;
   return dispatch(form, new window.Event('submit', { bubbles: true, cancelable: true }));
 }
 
@@ -45,7 +43,7 @@ afterEach(async () => {
   window.history.replaceState(null, '', '/');
 });
 
-test('sign-up needs no invitation and never reveals an existing account', async t => {
+test('sign-up needs no invitation, asks for no password and never reveals an existing account', async t => {
   const { config, storage } = setup(t, 'signup');
   const replies = [
     Response.json({ ...user, email_confirmed_at: null, identities: [{ id: 'x' }] }),
@@ -58,10 +56,8 @@ test('sign-up needs no invitation and never reveals an existing account', async 
   for (let index = 1; index <= 3; index++) {
     const view = await render(<Login />);
     await click(labelled(view.container, 'Create account'));
-    assert.ok([...view.container.querySelectorAll<HTMLInputElement>('[type=password]')].every(input => input.minLength === 8));
-    await fill(view.container, 'different');
-    assert.match(view.container.textContent!, /do not match/);
-    assert.equal(calls.mock.callCount(), index - 1);
+    // A password chosen before the address is confirmed proves nothing.
+    assert.equal(view.container.querySelector('[type=password]'), null);
     await fill(view.container);
     assert.equal(calls.mock.callCount(), index);
     assert.equal(view.container.querySelector('[role=alert]'), null);
@@ -69,19 +65,21 @@ test('sign-up needs no invitation and never reveals an existing account', async 
     await view.unmount();
   }
   assert.equal(shown.size, 1);
-  assert.match([...shown][0], /confirm your address.*administrator must approve/);
+  assert.match([...shown][0], /confirm your address and choose a password.*administrator must approve/);
   const [url, init] = calls.mock.calls[0].arguments;
   assert.equal(new URL(url).pathname, '/auth/v1/signup');
   assert.equal(new URL(url).searchParams.get('redirect_to'), window.location.origin + '/');
   assert.equal(JSON.parse(init.body).code_challenge ?? null, null);
+  const throwaways = calls.mock.calls.map(call => JSON.parse(call.arguments[1].body).password);
+  assert.ok(new Set(throwaways).size === 3 && throwaways.every(value => value.length >= 36));
   assert.equal(localStorage.getItem(storage), null);
 });
 
-test('rate limits and weak passwords have distinct messages', async t => {
+test('rate limits have a distinct message and private errors stay private', async t => {
   const { config } = setup(t, 'limits');
   const replies = [
     Response.json({ error_code: 'over_email_send_rate_limit', msg: 'private' }, { status: 429 }),
-    Response.json({ error_code: 'weak_password', msg: 'private', weak_password: { reasons: ['length'] } }, { status: 422 }),
+    Response.json({ error_code: 'unexpected_failure', msg: 'private' }, { status: 422 }),
   ];
   t.mock.method(globalThis, 'fetch', async () => replies.shift());
   const Login = await createAccess(config, null);
@@ -90,11 +88,11 @@ test('rate limits and weak passwords have distinct messages', async t => {
   await fill(container);
   assert.match(container.textContent!, /Too many attempts/);
   await fill(container);
-  assert.match(container.textContent!, /stronger password/);
+  assert.match(container.textContent!, /Could not create your account/);
   assert.doesNotMatch(container.textContent!, /private/);
 });
 
-test('an email confirmation never signs this browser in or replaces its saved session', async t => {
+test('an email confirmation requires a new password before it can replace the saved session', async t => {
   const { config, storage } = setup(t, 'confirm');
   localStorage.setItem(storage, 'another-account');
   window.history.replaceState(null, '', '/#' + new URLSearchParams({ type: 'signup', access_token, refresh_token: 'refresh' }));
@@ -102,16 +100,32 @@ test('an email confirmation never signs this browser in or replaces its saved se
   assert.equal(window.location.hash, '');
   const calls: string[] = [];
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
-    calls.push(init.method + ' ' + new URL(url).pathname + new URL(url).search);
+    calls.push(init.method + ' ' + new URL(url).pathname);
     assert.equal(new Headers(init.headers).get('authorization'), 'Bearer ' + access_token);
-    return url.includes('/logout') ? new Response(null, { status: 204 }) : Response.json(user);
+    if (init.method === 'PUT') {
+      assert.equal(JSON.parse(String(init.body)).password, password);
+      assert.equal(localStorage.getItem(storage), 'another-account');
+    }
+    return Response.json(user);
   });
   const Confirmed = await createAccess(config, link);
   const { container } = await render(<Confirmed />);
-  assert.deepEqual(calls, ['GET /auth/v1/user', 'POST /auth/v1/logout?scope=local']);
-  assert.match(container.textContent!, /Email confirmed/);
-  assert.equal(container.querySelector('a')!.getAttribute('href'), '/');
+  assert.match(container.textContent!, /Email confirmed.*Choose a password.*new@example\.com/);
+  assert.deepEqual(calls, ['GET /auth/v1/user']);
   assert.equal(localStorage.getItem(storage), 'another-account');
+  const form = container.querySelector('form')!;
+  const send = async (confirm: string) => {
+    form.querySelector<HTMLInputElement>('[name=password]')!.value = password;
+    form.querySelector<HTMLInputElement>('[name=confirm]')!.value = confirm;
+    await dispatch(form, new window.Event('submit', { bubbles: true, cancelable: true }));
+  };
+  assert.ok([...form.querySelectorAll<HTMLInputElement>('[type=password]')].every(input => input.minLength === 8));
+  await send('different');
+  assert.match(container.textContent!, /do not match/);
+  assert.equal(calls.length, 1);
+  await send(password);
+  assert.deepEqual(calls, ['GET /auth/v1/user', 'PUT /auth/v1/user', 'GET /auth/v1/user']);
+  assert.equal(JSON.parse(localStorage.getItem(storage)!).user.id, user.id);
 });
 
 test('codes and errors leave the address at once and count only for the tab that started Google', () => {

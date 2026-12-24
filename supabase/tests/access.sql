@@ -99,6 +99,24 @@ set local role eagle_api;
 select iam.command('{"action":"setRole","role":"admin","targetId":"10000000-0000-4000-8000-000000000002","expectedRev":2,"commandId":"40000000-0000-4000-8000-000000000020"}');
 select pg_temp.login('2');
 select pg_temp.expect_error('select iam.command(''{"action":"setRole","role":"member","targetId":"10000000-0000-4000-8000-000000000001","commandId":"40000000-0000-4000-8000-000000000021","expectedRev":2}'')','42501');
+-- No command from an administrator can reach the only owner, whatever the revision.
+do $$
+declare change jsonb; revision bigint;
+begin
+  foreach change in array array['{"action":"suspend"}','{"action":"revoke"}','{"action":"approve"}','{"action":"setRole","role":"member"}',
+      '{"action":"setRole","role":"admin"}']::jsonb[] loop
+    for revision in 1..3 loop
+      begin
+        perform iam.command(change||jsonb_build_object('targetId','10000000-0000-4000-8000-000000000001','commandId',gen_random_uuid(),'expectedRev',revision));
+        raise exception 'FAIL administrator changed the owner with %',change;
+      exception when insufficient_privilege or sqlstate 'PT409' then null;
+      end;
+    end loop;
+  end loop;
+  perform pg_temp.expect_error('select iam.command(''{"action":"revoke","targetId":"10000000-0000-4000-8000-000000000001","commandId":"40000000-0000-4000-8000-000000000061","expectedRev":2}'')','42501');
+  perform pg_temp.expect_error('select iam.command(''{"action":"suspend","targetId":"10000000-0000-4000-8000-000000000001","commandId":"40000000-0000-4000-8000-000000000062","expectedRev":2}'')','42501');
+  perform pg_temp.expect_error('select iam.command(''{"action":"setRole","role":"owner","targetId":"10000000-0000-4000-8000-000000000002","commandId":"40000000-0000-4000-8000-000000000063","expectedRev":3}'')','42501');
+end $$;
 select pg_temp.check_ok(jsonb_array_length(iam.command('{"action":"listAccounts"}'))=2,'admin sees access roster');
 select pg_temp.login('1');
 select iam.command('{"action":"setRole","role":"member","targetId":"10000000-0000-4000-8000-000000000002","expectedRev":3,"commandId":"40000000-0000-4000-8000-000000000022"}');

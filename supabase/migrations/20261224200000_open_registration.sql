@@ -17,8 +17,32 @@ begin
 end $$;
 drop function iam.bootstrap_invite(text);
 
+-- Anyone can sign up with someone else's address and a password they know.
+-- Auth keeps that password when the real owner opens the confirmation link, so
+-- it must be discarded here: only a password set after proving control of the
+-- address is valid. The publishable key can call Auth directly, therefore the
+-- sign-up form cannot enforce this. Accounts already confirmed are not touched.
+-- For the same reason an existing identity cannot move to another address. That
+-- would hand the new address to whoever still holds the old password or session.
+create function iam.protect_email_ownership() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  -- Auth replaces the address with a hash when an operator soft-deletes a user.
+  if new.deleted_at is null and lower(btrim(new.email)) is distinct from lower(btrim(old.email)) then
+    raise exception 'The sign-in address cannot be changed' using errcode='42501';
+  end if;
+  if old.email_confirmed_at is null and new.email_confirmed_at is not null then
+    new.encrypted_password:=null;
+  end if;
+  return new;
+end $$;
+revoke all on function iam.protect_email_ownership() from public, anon, authenticated, service_role, eagle_api;
+create trigger eagle_email_ownership before update on auth.users
+  for each row execute function iam.protect_email_ownership();
+
 -- Same checks as before, except for the Auth invitation. An address must still
--- be confirmed, and sessions older than a reinstatement remain invalid.
+-- be confirmed. Sessions older than that confirmation or than a reinstatement
+-- are invalid.
 create or replace function iam.identity_at(checked_at timestamptz) returns table (actor uuid, email_norm text, auth_invited_at timestamptz)
 language sql stable security definer set search_path = '' as $$
   select u.id, lower(btrim(u.email)), u.invited_at from auth.sessions s join auth.users u on u.id=s.user_id
@@ -29,7 +53,7 @@ language sql stable security definer set search_path = '' as $$
     and (a.session_valid_after is null or s.created_at>a.session_valid_after)
     and (s.not_after is null or s.not_after>checked_at) and u.deleted_at is null
     and (u.banned_until is null or u.banned_until<=checked_at) and not u.is_anonymous
-    and u.email_confirmed_at is not null and u.email is not null
+    and u.email_confirmed_at is not null and u.email is not null and s.created_at>=u.email_confirmed_at
 $$;
 
 -- Contact details for the administrative list only. Private to the engine, and
