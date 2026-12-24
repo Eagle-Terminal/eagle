@@ -3,11 +3,12 @@ import type { ReactNode } from 'react';
 import { accountLocal, accountStorageKey, matchesStorageChange } from '../accountStorage.ts';
 import { readWorkspace, type useWorkspace } from '../useWorkspace.ts';
 import { browserEngine } from './client.ts';
+import { checkedSince, syncEnabled, syncPreference } from './syncPreferences.ts';
 import { WorkspaceSync, WorkspaceSyncSettings } from './WorkspaceSyncSettings.tsx';
 import { exchangeAppearance, signature, type AppearanceResult, type Resolution } from './appearanceSync.ts';
 
 const LocalBackup = lazy(async () => ({ default: (await import('./LocalBackup.tsx')).LocalBackup }));
-const enabledKey = 'eagle.sync.appearance.enabled.v1';
+const enabledKey = syncPreference('appearance');
 const baseKey = 'eagle.sync.appearance.base.v1';
 const checkKey = 'eagle.sync.appearance.checked.v1';
 type Status = AppearanceResult | { state: 'paused' | 'error' | 'busy' | 'offline' | 'limited' };
@@ -15,13 +16,15 @@ type Controls = { enabled: boolean; toggle(): void; status: Status; sync(choice?
 const Context = createContext<Controls | null>(null);
 
 function enabledHere() {
-  try { return accountLocal.getItem(enabledKey) === '1'; } catch { return false; }
+  return syncEnabled(enabledKey);
 }
 
 export function Persistence({ accountId, workspace, children }: {
   accountId: string; workspace: ReturnType<typeof useWorkspace>; children: ReactNode;
 }) {
   const [enabled, setEnabled] = useState(enabledHere);
+  // Activity reconnects effects on tab revalidation without a new login.
+  const [started] = useState(Date.now);
   const [status, setStatus] = useState<Status>({ state: 'pending' });
   const trigger = useRef<(choice?: Resolution, force?: boolean) => void>(() => {});
   const current = signature(workspace.state.appearance);
@@ -69,8 +72,7 @@ export function Persistence({ accountId, workspace, children }: {
             if (snapshot.warning) throw Error('Workspace unavailable.');
             return snapshot.state.appearance;
           };
-          const elapsed = Date.now() - Number(accountLocal.getItem(checkKey));
-          if (!force && elapsed >= 0 && elapsed < 55_000 && signature(read()) === accountLocal.getItem(baseKey)
+          if (!force && checkedSince(checkKey, started) && signature(read()) === accountLocal.getItem(baseKey)
               && !engine.status().pending && !engine.status().conflicts.length) {
             report({ state: 'synced' });
             return;
@@ -116,7 +118,7 @@ export function Persistence({ accountId, workspace, children }: {
       window.removeEventListener('online', wake);
       window.removeEventListener('offline', wake);
     };
-  }, [enabled, warning, accountId, replaceAppearance]);
+  }, [enabled, warning, accountId, replaceAppearance, started]);
 
   useEffect(() => {
     if (!enabled || warning) return;
@@ -128,6 +130,7 @@ export function Persistence({ accountId, workspace, children }: {
   function toggle() {
     try {
       if (!navigator.locks) throw Error('Locks unavailable.');
+      if (!enabled) accountLocal.removeItem(checkKey);
       accountLocal.setItem(enabledKey, enabled ? '0' : '1');
       setEnabled(!enabled);
       setStatus({ state: 'pending' });
@@ -157,7 +160,7 @@ export function PersistenceSettings() {
   return <div className="settings-content">
     <fieldset className="settings-card">
       <legend>Appearance sync</legend>
-      <p>Sync your global theme, scale and sounds across enabled browsers.</p>
+      <p>Global theme, scale and sounds sync automatically when you sign in.</p>
       <div className="account-actions">
         <button type="button" className="settings-button" onClick={toggle}>{enabled ? 'Pause on this browser' : 'Enable on this browser'}</button>
         {enabled && status.state !== 'conflict' && <button type="button" className="settings-button"

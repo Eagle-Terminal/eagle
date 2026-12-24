@@ -48,6 +48,9 @@ for (const codec of [dashboardCodec, journalCodec]) {
 async function setup(t: TestContext, onPull?: (index: number) => Promise<number>, journal = false) {
   const project = 'https://test.invalid';
   setAccountStorageScope(project, accountId);
+  // Isolate this channel using pauses saved by an earlier release.
+  for (const scope of ['appearance', 'builder', journal ? 'workspace' : 'journal'])
+    accountLocal.setItem('eagle.sync.' + scope + '.enabled.v1', '0');
   setAccessTokenProvider(async () => 'test-only', { url: project, key: 'test-only' });
   Object.defineProperty(globalThis, 'indexedDB', { value: new IDBFactory(), configurable: true });
   const commands: string[] = [];
@@ -100,14 +103,12 @@ async function setup(t: TestContext, onPull?: (index: number) => Promise<number>
   await act(async () => { assert.ok(await workspace.apply({ type: 'create-folder', id: 'keep', name: 'My folder' })); });
   assert.equal(commands.length, 0);
   if (journal) return { button, waitFor, commands, accountId };
-  await click(button('Enable workspace sync'));
-  await click(button('Sync workspace now'));
   await waitFor('Use account version');
   assert.ok(readWorkspace().state.folders.some(folder => folder.id === 'keep'));
   return { button, waitFor, commands, accountId };
 }
 
-test('workspace settings require opt-in, confirm conflicts, checkpoint and pause independently', async t => {
+test('automatic workspace sync requires confirmation, keeps a checkpoint and respects per-channel pauses', async t => {
   const { button, waitFor, commands, accountId } = await setup(t);
   await click(button('Use account version'));
   await waitFor('Workspace synced');
@@ -120,10 +121,8 @@ test('workspace settings require opt-in, confirm conflicts, checkpoint and pause
   assert.deepEqual(commands, ['workspacePull', 'workspacePull']);
 });
 
-test('journal opt-in and recovery are independent from dashboard sync', async t => {
+test('journal starts automatically even when dashboard sync was explicitly paused', async t => {
   const { button, waitFor, commands } = await setup(t, undefined, true);
-  await click(button('Enable journal sync'));
-  await click(button('Sync journal now'));
   await waitFor('Journal synced');
   const local = readWorkspace().state;
   assert.equal(local.journalNotebook?.entries.one.text, 'Review');
