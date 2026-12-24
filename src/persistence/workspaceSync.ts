@@ -163,7 +163,7 @@ export async function exchangeResources<T>(accountId: string, replica: Replica<T
   const { scope, project, hydrate, validate } = codec;
   const { flight, ...saved } = await store.load();
   let base = saved;
-  const confirmedEmpty = scope !== 'workspace' && !!base.generation && !base.rev;
+  const confirmedEmpty = !!base.generation && !base.rev;
   if (recentlyChecked && !decision && !flight && (base.rev || confirmedEmpty)) {
     const snapshot = replica.read();
     if (snapshot.saved !== null && !snapshot.lostRecords?.(base.documents) &&
@@ -205,7 +205,9 @@ export async function exchangeResources<T>(accountId: string, replica: Replica<T
   if (rev && (page.reset || rev !== base.rev || scope !== 'workspace' && !same(remote.documents, local)))
     validate(state, remote.documents);
   if (initial && rev) codec.assertInitial?.(state, remote.documents);
-  if (scope !== 'workspace' && empty && !rev) {
+  // Signing in on a new browser must not make its default dashboards the
+  // account's first revision before a device with saved work connects.
+  if (empty && !rev) {
     if (page.reset) await store.commit(remote);
     return { state: 'synced' };
   }

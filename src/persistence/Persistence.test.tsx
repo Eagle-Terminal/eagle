@@ -11,7 +11,7 @@ import { cacheKey } from './client.ts';
 const accountId = crypto.randomUUID();
 const project = 'https://test.invalid';
 
-test('profile pilot is opt-in, applies account appearance only and pauses on request', async t => {
+test('appearance sync starts at login, preserves local data and pauses on request', async t => {
   setAccountStorageScope(project, accountId);
   setAccessTokenProvider(async () => 'test-only', { url: project, key: 'test-only' });
   t.after(() => { setAccessTokenProvider(null); clearAccountStorageScope(); localStorage.clear(); });
@@ -39,8 +39,8 @@ test('profile pilot is opt-in, applies account appearance only and pauses on req
   };
   await act(async () => { assert.ok(await workspace.apply({ type: 'create-folder', id: 'keep', name: 'Private notes' })); });
   assert.equal(commands.length, 0);
-  await click(button('Enable on this browser'));
-  await click(button('Sync now'));
+  assert.ok(button('Pause on this browser'));
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 1300)); });
   assert.deepEqual(commands, [{ action: 'syncPull', accountId, cursor: 0 }]);
   assert.equal(workspace.state.appearance?.theme, 'golden-hour');
   assert.equal(readWorkspace().state.folders.find(f => f.id === 'keep')?.name, 'Private notes');

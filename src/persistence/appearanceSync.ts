@@ -32,7 +32,7 @@ export function signature(value: Appearance | undefined) {
 // throughout a network request. A concurrent edit wins over a late download.
 export async function exchangeAppearance(engine: SyncEngine, replica: Replica, resolution?: Resolution): Promise<AppearanceResult> {
   const local = replica.current();
-  const before = signature(local);
+  let before = signature(local);
   const base = replica.baseline();
   let doc = engine.read(key);
   if (resolution) {
@@ -43,8 +43,10 @@ export async function exchangeAppearance(engine: SyncEngine, replica: Replica, r
       replica.remember(before);
     }
     await engine.resolve(key, resolution.choice, doc.version);
-  } else if ((before !== base || doc?.pending) && (local || base !== null)) {
-    const next = local ? pick(local) : null;
+  } else if (local && (before !== base || doc?.pending)) {
+    // Missing workspace data is not a reset. An explicit reset supplies
+    // defaultAppearance, so it still participates in conflict detection.
+    const next = pick(local);
     const stored = doc && signature(pick(doc.value));
     if (!doc || stored !== before) {
       await engine.stage(key, next, doc?.version, !!doc && stored !== base);
@@ -58,6 +60,13 @@ export async function exchangeAppearance(engine: SyncEngine, replica: Replica, r
   doc = engine.read(key);
   if (doc?.conflict) {
     const remote = signature(pick(doc.conflict.value));
+    if (!local) {
+      // The durable queue may be the only copy of the user's pending edit.
+      // Restore it before asking them to choose between the two versions.
+      const queued = pick(doc.value);
+      if (!await replica.replace(before, queued)) return { state: 'pending' };
+      before = signature(queued);
+    }
     if (remote !== before) return { state: 'conflict', version: doc.version, local: before, remote };
     await engine.resolve(key, 'remote', doc.version);
   }

@@ -3,6 +3,34 @@ import assert from 'node:assert/strict';
 import { initialWorkspace } from '../workspace.ts';
 import { pair } from '../../test/syncPair.ts';
 
+test('an empty browser can sign in first without publishing defaults or blocking existing work', async () => {
+  const { a, b, history } = pair();
+  b.cleared = true;
+  assert.equal((await b.run()).state, 'synced');
+  b.cleared = false;
+  assert.equal((await b.run()).state, 'synced');
+  assert.equal(history.length, 0);
+  assert.equal((await b.store.load()).rev, 0);
+  assert.equal((await a.run()).state, 'synced');
+  assert.equal((await b.run()).state, 'synced');
+  assert.equal(history.length, 1);
+  assert.deepEqual(b.state.looseDashboards, a.state.looseDashboards);
+});
+
+test('the first edit after an empty login syncs, as does a deliberate return to defaults', async () => {
+  const { b, history } = pair();
+  await b.run();
+  b.state.looseDashboards.push({ id: 'desk', name: 'Research', bookmarked: false });
+  assert.equal((await b.run()).state, 'synced');
+  assert.equal(history.length, 1);
+  assert.equal(history[0].expectedRev, 0);
+  assert.ok(history[0].changes['dashboard.desk']);
+  b.state = initialWorkspace();
+  assert.equal((await b.run()).state, 'synced');
+  assert.equal(history.length, 2);
+  assert.equal(history[1].changes['dashboard.desk'], null);
+});
+
 test('different edits combine, deletions propagate and missing local storage does not erase the account', async () => {
   const { a, b, history } = pair();
   await a.run();

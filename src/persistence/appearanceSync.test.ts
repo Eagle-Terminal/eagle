@@ -56,6 +56,76 @@ test('sync sends only global appearance and rehydrates another browser without e
   assert.deepEqual(writes.map(x => x.value), [gold]);
 });
 
+test('a fresh login with no appearance anywhere never writes defaults', async () => {
+  const { browser, writes } = setup();
+  const a = browser();
+  assert.equal((await a.sync()).state, 'synced');
+  assert.equal((await a.sync()).state, 'synced');
+  assert.equal(a.replica.value, undefined);
+  assert.equal(writes.length, 0);
+});
+
+test('a missing workspace restores the last appearance without sending a reset', async () => {
+  const { browser, writes } = setup();
+  const a = browser(gold);
+  const b = browser();
+  await a.sync();
+  await b.sync();
+  b.replica.value = undefined;
+  assert.equal((await b.sync()).state, 'synced');
+  assert.deepEqual(b.replica.value, gold);
+  assert.deepEqual(writes.map(x => x.value), [gold]);
+
+  // An explicit switch back to the default is still a real user edit.
+  b.replica.value = dark;
+  await b.sync();
+  await a.sync();
+  assert.deepEqual(a.replica.value, dark);
+  assert.deepEqual(writes.map(x => x.value), [gold, dark]);
+});
+
+test('a newer account appearance is restored when local settings are missing', async () => {
+  const { browser, writes } = setup();
+  const a = browser(gold);
+  const b = browser();
+  await a.sync();
+  await b.sync();
+  b.replica.value = undefined;
+  a.replica.value = white;
+  await a.sync();
+  assert.equal((await b.sync()).state, 'synced');
+  assert.deepEqual(b.replica.value, white);
+  assert.deepEqual(writes.map(x => x.value), [gold, white]);
+});
+
+test('a queued offline theme survives loss of the local workspace', async () => {
+  const { browser, writes, transport } = setup();
+  const a = browser(gold);
+  const pull = transport.pull;
+  transport.pull = async () => { throw Error('offline'); };
+  await assert.rejects(a.sync(), /offline/);
+  a.replica.value = undefined;
+  transport.pull = pull;
+  assert.equal((await a.sync()).state, 'synced');
+  assert.deepEqual(a.replica.value, gold);
+  assert.deepEqual(writes.map(x => x.value), [gold]);
+});
+
+test('a missing workspace preserves both sides of an unresolved appearance conflict', async () => {
+  const { browser, writes } = setup();
+  const a = browser(gold);
+  const b = browser(white);
+  await a.sync();
+  const conflict = await b.sync();
+  assert.equal(conflict.state, 'conflict');
+  b.replica.value = undefined;
+  assert.deepEqual(await b.sync(), conflict);
+  assert.deepEqual(b.replica.value, white);
+  assert.equal(writes.length, 1);
+  await b.sync({ ...conflict, choice: 'local' });
+  assert.deepEqual(writes.map(x => x.value), [gold, white]);
+});
+
 for (const choice of ['local', 'remote'] as const) {
   test('existing device must choose before changing appearance: ' + choice, async () => {
     const { browser, writes } = setup();
