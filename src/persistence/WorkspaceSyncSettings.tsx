@@ -24,6 +24,7 @@ export function WorkspaceSync({ accountId, workspace, children }: {
   const [status, setStatus] = useState<Status>({ state: 'pending' });
   const trigger = useRef<(force: boolean, decision?: Decision) => void>(() => {});
   const { state, warning, replaceWorkspace } = workspace;
+  const previous = useRef(state);
 
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
@@ -42,6 +43,7 @@ export function WorkspaceSync({ accountId, workspace, children }: {
     let timer: number;
     let busy = false;
     let again = false;
+    let queuedDecision: Decision | undefined;
     let failures = 0;
     let notBefore = 0;
     function later(ms: number) {
@@ -51,11 +53,16 @@ export function WorkspaceSync({ accountId, workspace, children }: {
     function report(status: Status) {
       if (!signal.aborted) setStatus(status);
     }
-    async function run(force: boolean, decision?: Decision) {
+    async function run(force: boolean) {
       if (signal.aborted || document.hidden) return;
       if (navigator.onLine === false) { report({ state: 'offline' }); return; }
       if (!force && Date.now() < notBefore) { later(notBefore - Date.now()); return; }
       if (busy) { again = true; return; }
+      window.clearTimeout(timer);
+      // A choice made during a poll must go through a fresh exchange. The
+      // coordinator rechecks both versions before applying that exact choice.
+      const decision = queuedDecision;
+      queuedDecision = undefined;
       busy = true;
       let delay = 60_000;
       try {
@@ -64,8 +71,12 @@ export function WorkspaceSync({ accountId, workspace, children }: {
           const store = await openWorkspaceStore(accountId, signal);
           try {
             const elapsed = Date.now() - Number(accountLocal.getItem(checkedKey));
-            const recent = !force && elapsed >= 0 && elapsed < 55_000;
-            if (!recent) report({ state: 'busy' });
+            const recent = !force && !decision && elapsed >= 0 && elapsed < 55_000;
+            if (!recent && !signal.aborted) {
+              // Keep the prompt clickable and in place while checking for updates.
+              setStatus(current => current.state === 'conflict' || current.state === 'protected'
+                ? current : { state: 'busy' });
+            }
             const result = await exchangeWorkspace(accountId, {
               read() {
                 signal.throwIfAborted();
@@ -82,7 +93,7 @@ export function WorkspaceSync({ accountId, workspace, children }: {
             if (result.state === 'synced' && !recent) accountLocal.setItem(checkedKey, String(Date.now()));
             if (result.state === 'pending') delay = 1500;
             failures = notBefore = 0;
-            report(result);
+            if (!queuedDecision) report(result);
           } finally { store.close(); }
         });
       } catch (error) {
@@ -93,11 +104,21 @@ export function WorkspaceSync({ accountId, workspace, children }: {
         report({ state: full ? 'full' : code === 429 ? 'limited' : 'failed' });
       } finally {
         busy = false;
-        if (!signal.aborted) later(again ? 1500 : delay);
+        const nextDelay = again ? 1500 : delay;
         again = false;
+        if (!signal.aborted) {
+          if (queuedDecision) void run(false);
+          else later(nextDelay);
+        }
       }
     }
-    trigger.current = (force, decision) => void run(force, decision);
+    trigger.current = (force, decision) => {
+      if (decision) {
+        queuedDecision = decision;
+        report({ state: 'busy' });
+      }
+      void run(force);
+    };
     const wake = () => { notBefore = 0; later(400); };
     window.addEventListener('online', wake);
     window.addEventListener('offline', wake);
@@ -116,7 +137,9 @@ export function WorkspaceSync({ accountId, workspace, children }: {
   // Read the latest durable value after a burst. Avoid serializing drawings
   // on every render, pointer movement, or chart zoom event.
   useEffect(() => {
-    if (!enabled || warning) return;
+    const changed = previous.current !== state;
+    previous.current = state;
+    if (!changed || !enabled || warning) return;
     const id = window.setTimeout(() => trigger.current(false), 1500);
     return () => window.clearTimeout(id);
   }, [state, enabled, warning]);

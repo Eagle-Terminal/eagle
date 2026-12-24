@@ -1,6 +1,6 @@
 import { render, click } from '../../test/render.mjs';
 import { act } from 'react';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { IDBFactory } from 'fake-indexeddb';
 import { clearAccountStorageScope, setAccountStorageScope } from '../accountStorage.ts';
@@ -11,8 +11,9 @@ import { Persistence, PersistenceSettings } from './Persistence.tsx';
 import { projectWorkspace } from './workspaceProjection.ts';
 import { openWorkspaceStore } from './workspaceStore.ts';
 
-test('workspace settings require opt-in, confirm conflicts, checkpoint and pause independently', async t => {
-  const accountId = crypto.randomUUID();
+const accountId = crypto.randomUUID();
+
+async function setup(t: TestContext, onPull?: (index: number) => Promise<number>) {
   const project = 'https://test.invalid';
   setAccountStorageScope(project, accountId);
   setAccessTokenProvider(async () => 'test-only', { url: project, key: 'test-only' });
@@ -28,7 +29,8 @@ test('workspace settings require opt-in, confirm conflicts, checkpoint and pause
     const body = JSON.parse(init.body);
     assert.equal(body.accountId, accountId);
     commands.push(body.action);
-    return Response.json({ generation, rev: 1, reset: true, changes: projectWorkspace(remote) });
+    const rev = onPull ? await onPull(commands.length) : 1;
+    return Response.json({ generation, rev, reset: true, changes: projectWorkspace(remote) });
   });
   t.mock.method(navigator.locks, 'request', async (_key, ...args) => args.at(-1)({}));
   let workspace!: ReturnType<typeof useWorkspace>;
@@ -62,6 +64,11 @@ test('workspace settings require opt-in, confirm conflicts, checkpoint and pause
   await click(button('Sync workspace now'));
   await waitFor('Use account version');
   assert.ok(readWorkspace().state.folders.some(folder => folder.id === 'keep'));
+  return { button, waitFor, commands, accountId };
+}
+
+test('workspace settings require opt-in, confirm conflicts, checkpoint and pause independently', async t => {
+  const { button, waitFor, commands, accountId } = await setup(t);
   await click(button('Use account version'));
   await waitFor('Workspace synced');
   assert.equal(readWorkspace().state.looseDashboards[0].name, 'Research');
@@ -71,4 +78,52 @@ test('workspace settings require opt-in, confirm conflicts, checkpoint and pause
   assert.ok(button('Enable workspace sync'));
   assert.ok(button('Enable on this browser'));
   assert.deepEqual(commands, ['workspacePull', 'workspacePull']);
+});
+
+async function pollDuringConflict(t: TestContext, newer = false) {
+  const started = Promise.withResolvers<void>();
+  const response = Promise.withResolvers<void>();
+  const ui = await setup(t, async index => {
+    if (index === 2) {
+      started.resolve();
+      await response.promise;
+    }
+    return newer && index > 1 ? 2 : 1;
+  });
+  const choice = ui.button('Use account version');
+  await act(async () => {
+    document.dispatchEvent(new window.Event('visibilitychange'));
+    await started.promise;
+  });
+  assert.equal(ui.button('Use account version'), choice, 'poll must leave the existing prompt mounted');
+  await click(choice);
+  assert.deepEqual(ui.commands, ['workspacePull', 'workspacePull']);
+  return { ...ui, release: () => act(async () => { response.resolve(); }) };
+}
+
+test('a single decision made during an automatic refresh survives the poll', { timeout: 8000 }, async t => {
+  const { waitFor, commands, release } = await pollDuringConflict(t);
+  await release();
+  await waitFor('Workspace synced');
+  assert.equal(readWorkspace().state.looseDashboards[0].name, 'Research');
+  assert.deepEqual(commands, ['workspacePull', 'workspacePull', 'workspacePull']);
+});
+
+test('a queued decision does not apply to a newer remote revision', { timeout: 8000 }, async t => {
+  const { waitFor, commands, release } = await pollDuringConflict(t, true);
+  await release();
+  await waitFor('Use account version');
+  assert.ok(readWorkspace().state.folders.some(folder => folder.id === 'keep'));
+  assert.deepEqual(commands, ['workspacePull', 'workspacePull', 'workspacePull']);
+});
+
+test('pausing discards a decision queued during a poll', { timeout: 8000 }, async t => {
+  const { button, waitFor, commands, release } = await pollDuringConflict(t);
+  await click(button('Pause workspace sync'));
+  await release();
+  await click(button('Enable workspace sync'));
+  await click(button('Sync workspace now'));
+  await waitFor('Use account version');
+  assert.ok(readWorkspace().state.folders.some(folder => folder.id === 'keep'));
+  assert.deepEqual(commands, ['workspacePull', 'workspacePull', 'workspacePull']);
 });

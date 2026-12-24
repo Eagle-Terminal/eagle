@@ -1,6 +1,7 @@
 import { initialWorkspace, type Workspace } from '../workspace.ts';
 import { serializeWorkspace } from '../dashboard/workspaceCompatibility.ts';
 import { hydrateWorkspace, LocalDependencyError, projectWorkspace } from './workspaceProjection.ts';
+import { mergeNavigation } from './workspaceNavigation.ts';
 import { isSyncUUID, isWorkspaceKey, stableJson } from './workspaceProtocol.ts';
 import type { WorkspaceBase, WorkspaceDelta, WorkspaceDocuments, WorkspacePage, WorkspaceStore,
   WorkspaceTransport, WorkspaceWrite } from './workspaceProtocol.ts';
@@ -51,6 +52,61 @@ function receive(base: WorkspaceBase, page: WorkspacePage): WorkspaceBase {
   return { rev: page.rev, generation: page.generation, documents: docs };
 }
 
+// Name uniqueness is scoped to a folder in the editor. Older workspaces
+// can already contain duplicates, so only reject newly introduced pairs.
+function addsDuplicateNames(current: Workspace, next: Workspace) {
+  function names(items: { id: string; name: string }[]) {
+    return new Map(items.map(item => [item.id, item.name.toLocaleLowerCase()]));
+  }
+  function duplicate(items: { id: string; name: string }[], previous: Map<string, string>) {
+    const seen = new Map<string, string>();
+    for (const [id, name] of names(items)) {
+      const other = seen.get(name);
+      if (other && (previous.get(other) !== name || previous.get(id) !== name)) return true;
+      seen.set(name, id);
+    }
+    return false;
+  }
+  const groups = new Map(current.folders.map(folder => [folder.id, folder.dashboards]));
+  return duplicate(next.folders, names(current.folders)) ||
+    duplicate(next.looseDashboards, names(current.looseDashboards)) ||
+    next.folders.some(folder => duplicate(folder.dashboards, names(groups.get(folder.id) ?? [])));
+}
+
+type MergePlan = { target: WorkspaceDocuments } | { whole: true } |
+  { keys: string[]; local: WorkspaceDocuments; remote: WorkspaceDocuments };
+
+function mergePlan(base: WorkspaceDocuments, local: WorkspaceDocuments, remote: WorkspaceDocuments,
+  state: Workspace): MergePlan {
+  const mine = difference(base, local);
+  const theirs = difference(base, remote);
+  if (!Object.keys(mine).length) return { target: remote };
+  if (!Object.keys(theirs).length) return { target: local };
+  if (mine.navigation && theirs.navigation && !same(mine.navigation, theirs.navigation)) {
+    const navigation = mergeNavigation(base.navigation, mine.navigation, theirs.navigation);
+    if (navigation) {
+      mine.navigation = navigation;
+      delete theirs.navigation;
+    }
+  }
+  const keys = Object.keys(mine).filter(key => Object.hasOwn(theirs, key) && !same(mine[key], theirs[key])).sort();
+  const keepLocal = patch(remote, mine);
+  for (const key of keys) delete mine[key];
+  const keepRemote = keys.length ? patch(remote, mine) : keepLocal;
+
+  // A dashboard and its position, charts and lists span several documents.
+  // Validate both choices before asking so one click cannot lead to a
+  // second, broader request to overwrite the account.
+  for (const docs of new Set([keepLocal, keepRemote])) {
+    if (same(docs, local)) continue;
+    try {
+      const result = hydrateWorkspace(state, docs);
+      if (addsDuplicateNames(state, result)) return { whole: true };
+    } catch { return { whole: true }; }
+  }
+  return keys.length ? { keys, local: keepLocal, remote: keepRemote } : { target: keepLocal };
+}
+
 // Local edits continue in the existing workspace while requests are in flight.
 // Keep the exact transmitted delta until its receipt is safely committed.
 async function deliver(base: WorkspaceBase, body: WorkspaceWrite, store: WorkspaceStore, api: WorkspaceTransport) {
@@ -98,41 +154,44 @@ export async function exchangeWorkspace(accountId: string, replica: Replica, sto
   const localSignature = () => stableJson(local);
   const collision = (keys: string[], whole: boolean): Collision =>
     ({ state: 'conflict', keys, rev, generation, local: localSignature(), whole });
-  const choice = decision && decision.collision.generation === generation && decision.collision.rev === rev &&
-    decision.collision.local === localSignature() ? decision.choice : undefined;
+  const choose = (prompt: Collision) => {
+    const seen = decision?.collision;
+    return seen && seen.generation === generation && seen.rev === rev && seen.local === prompt.local &&
+      seen.whole === prompt.whole && same(seen.keys, prompt.keys) ? decision.choice : undefined;
+  };
 
   let target = local;
+  let whole: Collision | undefined;
   if (rev && !same(local, remote.documents)) {
-    if (initial) {
-      if (!empty && !choice) return collision(['workspace'], true);
-      target = empty || choice === 'remote' ? remote.documents : local;
+    const plan: MergePlan = initial
+      ? (empty ? { target: remote.documents } : { whole: true })
+      : mergePlan(base.documents, local, remote.documents, state);
+    if ('target' in plan) target = plan.target;
+    else if ('whole' in plan) {
+      whole = collision(['workspace'], true);
+      target = choose(whole) === 'local' ? local : remote.documents;
     } else {
-      const mine = difference(base.documents, local);
-      const theirs = difference(base.documents, remote.documents);
-      const overlap = Object.keys(mine).filter(key => Object.hasOwn(theirs, key) && !same(mine[key], theirs[key]));
-      if (overlap.length && !choice) return collision(overlap, false);
-      if (decision?.collision.whole && choice) target = choice === 'remote' ? remote.documents : local;
-      else {
-        if (choice === 'remote') for (const key of overlap) delete mine[key];
-        target = patch(remote.documents, mine);
-        // Disjoint documents can still be dependent (deleted parent and edited
-        // child). Refuse a partial merge and request an explicit whole choice.
-        if (!same(target, remote.documents) && !same(target, local)) {
-          try { hydrateWorkspace(initialWorkspace(), target); }
-          catch { return collision(['workspace'], true); }
-        }
-      }
+      const prompt = collision(plan.keys, false);
+      const choice = choose(prompt);
+      if (!choice) return prompt;
+      target = plan[choice];
     }
   }
 
   let raw = expected;
+  let next: Workspace | undefined;
   if (!same(local, target)) {
-    let next: Workspace;
+    // Check device-only dependencies before offering a full replacement.
     try { next = hydrateWorkspace(state, target); }
     catch (error) {
-      if (error instanceof LocalDependencyError) return { state: 'protected', collision: collision(['workspace'], true) };
-      throw error;
+      if (!(error instanceof LocalDependencyError)) throw error;
+      const prompt = whole ?? collision(['workspace'], true);
+      if (choose(prompt) !== 'local') return { state: 'protected', collision: prompt };
+      target = local;
     }
+  }
+  if (whole && !choose(whole)) return whole;
+  if (next) {
     await store.checkpoint(expected ?? serializeWorkspace(state));
     if (!await replica.replace(expected, next)) return { state: 'pending' };
     const updated = replica.read();
