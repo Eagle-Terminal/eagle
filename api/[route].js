@@ -17,7 +17,7 @@ export function createApiHandler(access) {
 async function handleChartRequest(req, res, access) {
   const path = req.url?.split('?', 1)[0];
   const route = routes.get(path);
-  if (!route && path !== '/api/access') return res.writeHead(404).end();
+  if (!route && path !== '/api/access' && path !== '/api/monitor') return res.writeHead(404).end();
   // Vercel can append the [route] path segment to the API query.
   // Strip only one matching segment. Leave all client parameters for validation.
   const url = new URL(req.url, 'http://localhost');
@@ -27,5 +27,6 @@ async function handleChartRequest(req, res, access) {
     req.url = path + url.search;
   }
   if (path === '/api/access') return access.handle(req, res);
+  if (path === '/api/monitor') return access.monitor(req, res);
   if (await access.allowData(req, res)) return serveHistoryRoute(route, req, res);
 }

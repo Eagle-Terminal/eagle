@@ -1,3 +1,4 @@
+import { useDelivery } from './monitor/delivery.ts';
 import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { accountLocal, matchesStorageChange } from './accountStorage.ts';
 import type { MouseEvent } from 'react';
@@ -38,6 +39,7 @@ const navigationActions = new Set<Action['type']>(['select-dashboard', 'select-f
 // Only the IAM gate supplies an actor. The standalone development terminal
 // is selected by main.tsx on loopback, never by a missing Team setting.
 export function App({ onSignOut }: { onSignOut?: () => void } = {}) {
+  useDelivery('auth', 'terminal', 'ok');
   const actor = useContext(AccessActor);
   if (!actor && !onSignOut) return <LocalTerminal />;
   if (!actor || !onSignOut) return <main className="eagle-start" role="alert">Could not verify access.</main>;

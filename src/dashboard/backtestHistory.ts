@@ -1,3 +1,5 @@
+import { delivered } from '../monitor/delivery.ts';
+import { historySymbolFor, isCryptoSymbol } from '../chart/historyUniverse.ts';
 import { MAX_PERIOD } from '../builder/script.ts';
 import type { Bar } from '../builder/series.ts';
 import { runStrategyOn, strategyStats } from './backtest.ts';
@@ -78,6 +80,8 @@ export async function runBacktest(strategy: Strategy, symbols: readonly string[]
   const done: string[] = [];
   for (const symbol of symbols) {
     const bars = await fetchDailyBars(symbol, strategy.window, signal);
+    if (!signal?.aborted) delivered(isCryptoSymbol(historySymbolFor(symbol)) ? 'crypto' : 'stocks',
+      'strategy-results', typeof bars === 'string' ? 'error' : bars.length ? 'ok' : 'partial');
     if (typeof bars === 'string') { failures.push(bars); continue; }
     const result = runStrategyOn(strategy, symbol, bars, from);
     if (typeof result === 'string') { failures.push(symbol + ': ' + result); continue; }

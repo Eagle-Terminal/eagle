@@ -1,3 +1,4 @@
+import { delivered, feedState } from '../monitor/delivery.ts';
 import { dashboardScale } from '../appearance.ts';
 const ProgramFrame = lazy(() => import('../builder/ProgramFrame.tsx'));
 import { Fragment, lazy, Suspense, useCallback, useEffect, startTransition, useMemo, useOptimistic, useState, type ComponentProps, type DragEvent, type MouseEvent, type ReactNode } from 'react';
@@ -297,10 +298,20 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   );
   const calendarToday = watchLocalDate();
   const market = dashboard.marketData ?? DEFAULT_MARKET;
+  // A collapsed wing can preload data without delivering it to a visible panel.
+  const visiblePanels = useMemo(() => savedPanels.filter(p => !p.wing ||
+    openWings[wingSlot(p.wing)] === p.id), [savedPanels, openWings]);
   const wantsMarketClose = savedPanels.some(panel =>
     panel.kind === 'market-breadth' || panel.kind === 'top-movers' || panel.kind === 'market-brief');
   const marketClose = usePanelFeed(historyPilot && wantsMarketClose ? '/api/market-close' : undefined, validMarketClose);
   const closeData = marketClose.data;
+  useEffect(() => {
+    if (marketClose.denied) return;
+    const state = feedState(marketClose.status, !!closeData && Object.keys(closeData.bars).length > 0);
+    for (const {kind} of visiblePanels) {
+      if (['market-breadth','top-movers','market-brief'].includes(kind)) delivered('close', kind, state);
+    }
+  }, [visiblePanels, closeData, marketClose.status, marketClose.denied]);
   const closingBrief = useMemo(() => closeData ? marketCloseBrief(closeData) : undefined, [closeData]);
   const moversMarket = useMemo(() => {
     if (!closeData) return market;
@@ -311,10 +322,11 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
     }] };
   }, [market, closeData]);
   const { market: priceMarket, watchMarket, scopes: priceScopes, history: panelPrices } =
-    usePanelMarketData(market, savedPanels, calendarToday);
+    usePanelMarketData(market, savedPanels, calendarToday, visiblePanels);
   const symbol = market.symbol ?? null;
   const cotPanels = savedPanels.filter(panel => panel.kind === 'cot-positioning');
-  const cotFeed = useCotMarkets(cotPanels.length > 0, cotPanels.map(panel => panel.cotMarketId ?? ''), market.cotMarkets);
+  const cotFeed = useCotMarkets(cotPanels.length > 0, cotPanels.map(panel => panel.cotMarketId ?? ''), market.cotMarkets,
+    visiblePanels.filter(p => p.kind === 'cot-positioning').map(p => p.cotMarketId ?? ''));
   const cotMarkets = cotFeed.markets;
   const updateMarket: UpdateMarket = useCallback((update, options) => apply({
     type: 'update-market-data', folderId: dashboard.folderId, id: dashboard.id, ...options,
@@ -331,6 +343,10 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
     earnings: savedPanels.some(panel => panel.kind === 'earnings-calendar'),
     economic: savedPanels.some(panel => panel.kind === 'economic-calendar'),
     ratings: savedPanels.some(panel => panel.kind === 'upgrades-downgrades'),
+  }, {
+    earnings: visiblePanels.some(p => p.kind === 'earnings-calendar'),
+    economic: visiblePanels.some(p => p.kind === 'economic-calendar'),
+    ratings: visiblePanels.some(p => p.kind === 'upgrades-downgrades'),
   });
   const selectSymbol = (symbol: string) => void updateMarket(current => current.symbol === symbol ? current : { ...current, symbol }, { undoable: false });
   const chartSync = useMemo(() => new ChartSyncGroup(), [dashboard.id]);
@@ -393,7 +409,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   const [separatorMenu, setSeparatorMenu] = useState<{ id: string; anchor: HTMLButtonElement }>();
   const apps = useMemo(() => appsWithCustomEntries(customApps), [customApps]);
   const byKind = useMemo(() => new Map(apps.map(app => [app.kind, app])), [apps]);
-  const watchlistMarket = useWatchlistMarket(watchMarket, savedPanels.some(panel => panel.kind === 'watchlist') ? 'dashboard' : undefined);
+  const watchlistMarket = useWatchlistMarket(watchMarket, savedPanels.some(panel => panel.kind === 'watchlist') ? 'dashboard' : undefined,
+    visiblePanels.some(p => p.kind === 'watchlist' && !p.watchlist));
   const connections = useDashboardConnections(dashboard.id, dashboard.panels ?? NO_PANELS, byKind, watchlistMarket);
   const appName = (kind: string) => byKind.get(kind)?.name ?? kind;
   const catalogOpen = catalogAnchor !== null;
@@ -838,11 +855,11 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             selected={panel.customIndexId} prices={priceMarket.priceHistory} />
           : panel.kind === 'news' ? <News settings={panel.news} lists={grotectionLists}
             items={market.news} onSymbol={panelSelectSymbol} />
-          : panel.kind === 'dex-volume' ? <DexTradeFeed token={dexFlow.token}
+          : panel.kind === 'dex-volume' ? <DexTradeFeed monitorPanel="dex-volume" token={dexFlow.token}
             saved={!!market.dexFlow?.[dexFlow.token]?.length}>
             {feed => <DexFlow settings={dexFlow} flow={feed?.flow ?? market.dexFlow?.[dexFlow.token]} />}
           </DexTradeFeed>
-          : panel.kind === 'on-chain-cvd' ? <DexTradeFeed token={cvd.token}
+          : panel.kind === 'on-chain-cvd' ? <DexTradeFeed monitorPanel="on-chain-cvd" token={cvd.token}
             saved={!!market.dexFlow?.[cvd.token]?.length}>
             {feed => <OnChainCvd settings={cvd} flow={feed?.flow ?? market.dexFlow?.[cvd.token]} />}
           </DexTradeFeed>
@@ -853,7 +870,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             transfers={market.largeTransfers?.[transfers.token]?.[transfers.tier]} />
           : panel.kind === 'dex-depth' ? <LiquidityDepth settings={panel.depth}
             book={market.depthBooks?.[depth.token]} />
-          : panel.kind === 'whale-volume' ? <DexTradeFeed token={whale.token}
+          : panel.kind === 'whale-volume' ? <DexTradeFeed monitorPanel="whale-volume" token={whale.token}
             saved={!!market.whaleFlow?.[whale.token]?.[whale.tier]?.length}>
             {feed => <WhaleFlow settings={whale} allFlow={feed?.flow ?? market.dexFlow?.[whale.token]}
               flow={feed?.large[whale.tier] ?? market.whaleFlow?.[whale.token]?.[whale.tier]} />}

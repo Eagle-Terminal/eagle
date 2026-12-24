@@ -1,0 +1,102 @@
+import {act} from 'react';
+import {cleanup, render, click} from '../../test/render.mjs';
+import assert from 'node:assert/strict';
+import {test,afterEach} from 'node:test';
+import {AccessActor} from '../access/actor.ts';
+import {Monitor} from './Monitor.tsx';
+import {ApiMonitor} from './ApiMonitor.tsx';
+import {sourceIds, type Delivery, type Sample} from './catalog.ts';
+import {createQueue, storageState} from './delivery.ts';
+import {stateOf, liveRows, splitLinks} from './status.ts';
+
+afterEach(cleanup);
+
+test('access and editing conflicts do not mark a storage integration as down', () => {
+  for (const status of [401, 403, 409]) assert.equal(storageState(status, false), undefined);
+  assert.equal(storageState(503, false), 'error');
+  assert.equal(storageState(200, false), 'partial');
+  assert.equal(storageState(200, true), 'ok');
+});
+
+const now = Date.now();
+const samples:Sample[] = [
+  {source:'stocks',panel:'',observed:now,state:'ok',origin:'upstream'},
+  {source:'stocks',panel:'chart',observed:now,state:'ok'},
+  {source:'stocks',panel:'seasonality',observed:now,state:'error'},
+  {source:'short',panel:'',observed:now,state:'error'},
+];
+
+test('the first row is a failed source, while hidden panel failures stay visible on a working feed', async () => {
+  let reloads = 0;
+  const {container} = await render(<ApiMonitor now={now} samples={samples} failed={false}
+    refreshing={false} reload={()=>reloads++}/>);
+  const rows = container.querySelectorAll('.lineButton');
+  assert.equal(rows.length,sourceIds.length);
+  assert.equal(rows[0].getAttribute('aria-controls'),'detail-short');
+  const line = container.querySelector('[aria-controls="detail-stocks"]')!;
+  assert.ok(line.querySelector('.sourceHealth.health-ok'));
+  assert.ok(line.querySelector('.hiddenTag .health-error'));
+  await click(line);
+  assert.equal(line.getAttribute('aria-expanded'),'true');
+  assert.equal(line.querySelector('.hiddenTag'),null);
+  assert.match(line.textContent!,/Seasonality/);
+  await click(container.querySelector('.allRows'));
+  assert.equal(container.querySelectorAll('.isOpen').length,sourceIds.length);
+  await click(container.querySelector('.allRows'));
+  assert.equal(container.querySelectorAll('.isOpen').length,0);
+  await click(container.querySelector('.statusFilters .health-error')!.parentElement);
+  assert.equal(container.querySelectorAll('.lineButton').length,1);
+  await click(container.querySelector('.renew'));
+  assert.equal(reloads,1);
+});
+
+test('silence, cache and API failures cannot produce a green provider by default', () => {
+  assert.equal(stateOf(undefined,now),'unknown');
+  assert.equal(stateOf(samples[0],now+11*60_000),'unknown');
+  assert.equal(stateOf({...samples[0],origin:'cache'},now),'partial');
+  assert.equal(stateOf(samples[3],now),'error');
+  const row = liveRows(samples,now).find(r=>r.id==='stocks')!;
+  assert.ok(splitLinks(row.links,false,'season').visible[0].name.includes('Season'));
+});
+
+test('queue is limited to declared pairs and retains the worst state per batch', async () => {
+  const batches:Delivery[][] = [];
+  const queue = createQueue(async batch=>{batches.push(batch);return true;});
+  queue.record('stocks','chart','error');
+  queue.record('stocks','chart','ok');
+  queue.record('auth','chart','ok');
+  queue.record('stocks','chart');
+  await queue.flush();
+  assert.deepEqual(batches,[[{source:'stocks',panel:'chart',state:'error'}]]);
+  queue.record('stocks','chart','ok');
+  queue.close();
+  await queue.flush();
+  assert.equal(batches.length,1);
+});
+
+test('members never request the admin feed', async t => {
+  const request = t.mock.method(globalThis,'fetch',async()=>new Response('{}'));
+  const {container} = await render(<AccessActor value={{id:'A',role:'member'}}><Monitor/></AccessActor>);
+  assert.match(container.textContent!,/restrito/);
+  assert.equal(request.mock.callCount(),0);
+  assert.equal(container.querySelector('.apiMonitor'),null);
+});
+
+test('administrator sees the feed and a failed refresh removes all previous green statuses',async t=>{
+  let reads = 0;
+  t.mock.method(globalThis,'fetch',async (path:string)=>{
+    assert.equal(path,'/api/monitor');
+    return ++reads === 1 ? Response.json({now,samples}) : new Response(null,{status:503});
+  });
+  const visibility = Object.getOwnPropertyDescriptor(document,'visibilityState');
+  Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'});
+  t.after(()=>{ if (visibility) Object.defineProperty(document,'visibilityState',visibility);
+    else Reflect.deleteProperty(document,'visibilityState'); });
+  const {container} = await render(<AccessActor value={{id:'A',role:'owner'}}><Monitor/></AccessActor>);
+  assert.equal(reads,1);
+  assert.ok(container.querySelector('.lineButton .sourceHealth.health-ok'));
+  await act(async()=>{container.querySelector<HTMLButtonElement>('.renew')!.click();});
+  assert.equal(reads,2);
+  assert.equal(container.querySelector('.lineButton .sourceHealth.health-ok'),null);
+  assert.match(container.querySelector('[role=alert]')!.textContent!,/indisponível/);
+});

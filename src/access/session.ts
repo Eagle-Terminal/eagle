@@ -1,6 +1,7 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { clearAccountStorageScope, pauseAccountStorageScope, setAccountStorageScope } from '../accountStorage.ts';
-import { setAccessTokenProvider } from '../eagleFetch.ts';
+import { setAccessTokenProvider, eagleFetch } from '../eagleFetch.ts';
+import { observeDeliveries } from '../monitor/delivery.ts';
 import type { Actor } from './actor.ts';
 import type { AccessConfig } from './configuration.ts';
 
@@ -9,7 +10,7 @@ type Account = Actor & { status: AccountStatus; expiresAt: string | null };
 export type AccessState = AccountStatus | 'checking' | 'login' | 'error' | 'signingOut' | 'signedOutLocally' | 'signOutFailed';
 type Auth = Pick<SupabaseClient['auth'], 'getSession' | 'onAuthStateChange' | 'signOut'>;
 
-export async function checkAccess(session: Session, signal: AbortSignal, confirmRegistration?: () => Promise<boolean>): Promise<Account> {
+export async function checkAccess(session: Session, signal: AbortSignal, confirmRegistration?: () => Promise<boolean>, onMonitor?: (enabled: boolean) => void): Promise<Account> {
   const options = {
     headers: { Authorization: 'Bearer ' + session.access_token },
     // The protected Preview also needs its Vercel cookie to reach the API.
@@ -26,6 +27,7 @@ export async function checkAccess(session: Session, signal: AbortSignal, confirm
       || (account.expiresAt !== null && (typeof account.expiresAt !== 'string' || !Number.isFinite(Date.parse(account.expiresAt))))) {
       throw new Error('Invalid Eagle account');
     }
+    onMonitor?.(response.headers?.get?.('X-Eagle-Monitor') === '1');
     return account;
   };
   const account = await read();
@@ -76,6 +78,7 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
 
   function lock(state: AccessState, email?: string) {
     allowed = false;
+    observeDeliveries();
     setAccessTokenProvider(null);
     if (actor && (state === 'error' || state === 'checking')) {
       // Hide and disconnect the mounted tree but retain in-memory drafts.
@@ -121,7 +124,9 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
         }
         signal.throwIfAborted();
         const verified = session;
-        const account = await checkAccess(verified, signal, async () => sameSession(await currentSession(), verified));
+        let monitor = false;
+        const account = await checkAccess(verified, signal, async () => sameSession(await currentSession(), verified),
+          enabled => { monitor = enabled; });
         if (run !== revision) return;
         if (account.status === 'active' && !opened && prepare) await prepare();
         if (run !== revision) return;
@@ -138,6 +143,11 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
         // A pending account can sign out even though App has never opened.
         checkedId = account.id;
         if (account.status !== 'active') return lock(account.status, verified.user.email);
+        observeDeliveries(monitor ? async events => {
+          const result = await eagleFetch('/api/monitor', {method:'POST', headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({events}), signal:AbortSignal.timeout(8000)});
+          return result.ok;
+        } : undefined);
         return activate(account);
       }
     } catch {
@@ -261,6 +271,7 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
       window.removeEventListener('storage', storage);
       window.removeEventListener('focus', refresh);
       allowed = false;
+      observeDeliveries();
       setAccessTokenProvider(null);
       clearAccountStorageScope();
     },

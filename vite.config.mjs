@@ -39,7 +39,8 @@ function chartHistoryPilot(headers) {
       for (const [path, respond] of [['/api/chart-history', historyResponse], ['/api/chart-live', historyLiveResponse]]) {
         server.middlewares.use(path, async (req, res) => {
           const reply = (code, body, headers = {}) => {
-            res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers });
+            for (const [key, value] of Object.entries(headers)) res.setHeader(key, value);
+            res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
             res.end(body);
           };
           if (req.method !== 'GET' || ['cross-site', 'same-site'].includes(req.headers['sec-fetch-site'])) {
@@ -78,6 +79,9 @@ function accessRoutes(env) {
     server.httpServer?.once('close', () => access.close());
     server.middlewares.use('/api', async (req, res, next) => {
       if (req.url?.split('?', 1)[0] === '/access') return access.handle(req, res);
+      if (req.url?.split('?', 1)[0] === '/monitor') {
+        return access.monitor ? access.monitor(req,res) : res.writeHead(403).end();
+      }
       if (await access.allowData(req, res)) next();
     });
   }
@@ -102,7 +106,7 @@ function readAccessEnv(mode) {
   const env = {};
   function merge(source) {
     for (const key of Object.keys(source)) {
-      if (/^(VITE_EAGLE_|EAGLE_DATABASE_|EAGLE_ACCESS_ENV$|EAGLE_ACCESS_PREVIEW_ONLY$|EAGLE_STAGING_PROJECT_REF$|VERCEL(?:_ENV|_TARGET_ENV)?$|NODE_ENV$)/.test(key)) {
+      if (/^(VITE_EAGLE_|EAGLE_DATABASE_|EAGLE_ACCESS_ENV$|EAGLE_MONITOR_ENABLED$|EAGLE_ACCESS_PREVIEW_ONLY$|EAGLE_STAGING_PROJECT_REF$|VERCEL(?:_ENV|_TARGET_ENV)?$|NODE_ENV$)/.test(key)) {
         env[key] = source[key];
       }
     }

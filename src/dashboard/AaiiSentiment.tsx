@@ -2,6 +2,7 @@ import { useId, useMemo } from 'react';
 import { calendarUTC, validCalendarDate } from './calendarDates.ts';
 import { historyPilot } from '../chart/historyPilot.ts';
 import { usePanelFeed } from './usePanelFeed.ts';
+import { feedState, useDelivery } from '../monitor/delivery.ts';
 import {
   AAII_AVERAGE, AAII_SLICES, AAII_SMOOTH, aaiiAgainstAverage, aaiiSmoothed, aaiiSpread, aaiiStats, aaiiWeekChange,
 } from './aaiiSentiment.ts';
@@ -34,6 +35,9 @@ export function AaiiSentiment({ series }: {
 }) {
   const clip = useId();
   const feed = usePanelFeed(historyPilot && !series ? '/api/research?feed=aaii' : undefined, validSurveys, 3_600_000);
+  // The snapshot shipped with Eagle is old data, even when the route does not say so.
+  useDelivery('aaii', 'aaii-sentiment', feed.denied ? undefined :
+    feedState(feed.data?.snapshot && feed.status === 'ready' ? 'stale' : feed.status, !!feed.data?.series.length), feed.data);
   const surveys = useMemo(() => series ?? feed.data?.series ?? [], [series, feed.data]);
   const chart = useMemo(() => {
     const window = surveys.slice(-HISTORY_WEEKS);

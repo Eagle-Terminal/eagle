@@ -4,6 +4,7 @@ import { NEWS_ALL, NEWS_FEEDS, defaultNews, newsAge, newsDays, newsFor, newsGrou
 import type { NewsItem, NewsSettings } from './news.ts';
 import { useCompanyNews } from './useCompanyNews.ts';
 import { usePanelFeed } from './usePanelFeed.ts';
+import { feedState, useDelivery } from '../monitor/delivery.ts';
 import { historyPilot } from '../chart/historyPilot.ts';
 
 export type NewsList = { id: string; name: string; symbols: string[] };
@@ -79,9 +80,18 @@ function Headline({ item, macro, now, onSymbol }: {
 }
 
 const EMPTY_HEADLINES: NewsItem[] = [];
-function validMacroHeadlines(value: unknown): value is { items: NewsItem[] } {
+type MacroHeadlines = { items: NewsItem[]; sources?: unknown };
+function validMacroHeadlines(value: unknown): value is MacroHeadlines {
   return !!value && typeof value === 'object' && 'items' in value && validNewsItems(value.items)
     && value.items.every(item => item.feed === 'macro');
+}
+
+/** One central bank's part of the macro feed. `sources` names the banks that loaded: one left out has failed. */
+function bankState(feed: { data?: MacroHeadlines; status: string; denied?: boolean }, name: string) {
+  if (feed.denied) return undefined;
+  if (feed.data?.items.some(item => item.source === name)) return feedState(feed.status, true);
+  const sources = feed.data?.sources;
+  return feedState(Array.isArray(sources) && !sources.includes(name) ? 'failed' : feed.status, false);
 }
 
 export function News({ settings = defaultNews, lists, items, onSymbol }: {
@@ -94,6 +104,9 @@ export function News({ settings = defaultNews, lists, items, onSymbol }: {
   const list = macro ? undefined : scopeList(lists, settings.scope);
   const companyNews = useCompanyNews(!macro, list?.symbols);
   const macroNews = usePanelFeed(historyPilot && macro ? '/api/research?feed=macro' : undefined, validMacroHeadlines);
+  useDelivery('news', 'news', companyNews.denied ? undefined : feedState(companyNews.status, companyNews.items.length > 0), companyNews.items);
+  useDelivery('fed', 'news', bankState(macroNews, 'Federal Reserve'), macroNews.data);
+  useDelivery('ecb', 'news', bankState(macroNews, 'ECB'), macroNews.data);
   const live = macro ? macroNews.data?.items ?? EMPTY_HEADLINES : companyNews.items;
   const feed = macro ? macroNews : companyNews;
   const label = macro ? 'macro' : 'company';

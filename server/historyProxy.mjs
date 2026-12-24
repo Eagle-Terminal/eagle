@@ -2,6 +2,7 @@
 // The token is added here, on the server, and never reaches the browser. A series without bars passes through as 404
 // { reason: "no-bars" }, and a failure as 502 with the service's reason code only; POST /api/chart-notice (notice: true)
 // forwards a chart's notice, at most 2 KB.
+import { parseProviders } from './metricHealth.mjs';
 import { quoteParams } from '../src/eagle/quoteSpec.ts';
 import { isHistorySeries, isHistorySymbol } from '../src/chart/historyUniverse.ts';
 import { createMetricInputsRoute } from './metricInputsRoute.mjs';
@@ -149,6 +150,17 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
         signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), gone.signal]), redirect: 'error',
       });
       const body = await upstream.text();
+      if (assetNames || news || marketClose) {
+        const outcome = upstream.headers?.get?.('X-Eagle-Source-Status');
+        if (outcome === 'stale' || outcome === 'failed') res.setHeader('X-Eagle-Source-Status', outcome);
+      }
+      if (metrics && path === '/api/metric-inputs') {
+        res.monitorProviders = parseProviders(upstream.headers?.get?.('x-eagle-collector'));
+        const tags = upstream.headers?.get?.('x-eagle-metric-sources');
+        if (tags && /^(?:fmp|sec|short):\d{13}(?:,(?:fmp|sec|short):\d{13}){0,2}$/.test(tags)) {
+          res.setHeader('X-Eagle-Metric-Sources',tags);
+        }
+      }
       if (!upstream.ok) {
         if (upstream.status === 400 && path === '/api/chart-history' && forwarded.has('symbols')) {
           return reply(400, '{"error":"Invalid quote batch"}');

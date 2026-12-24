@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { Pool } from 'pg';
+import { createReporter, deliveries } from './monitor.mjs';
 import { accessConfig } from './accessConfig.mjs';
 export { ACCESS_MARKER, validateAccessConfig } from './accessConfig.mjs';
 
@@ -82,7 +83,7 @@ async function authenticate(req, { auth, issuer }, sensitive) {
   return [claims.sub, claims.session_id];
 }
 
-async function commandBody(req) {
+async function commandBody(req, monitor = false) {
   if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') throw new RequestError(415);
   const channel = req.headers['x-eagle-sync'];
   const limit = channel === 'workspace' || channel === 'journal' || channel === 'builder' ? MAX_WORKSPACE_BYTES : channel === '1' ? MAX_SYNC_BYTES : MAX_BODY_BYTES;
@@ -111,6 +112,11 @@ async function commandBody(req) {
     if (bytes > Math.min(limit, actionLimit)) throw new RequestError(413);
   } catch (error) {
     throw error instanceof RequestError ? error : new RequestError(400);
+  }
+  if (monitor) {
+    const events = deliveries(body);
+    if (!events) throw new RequestError(400);
+    return events;
   }
   const journal = JOURNAL.has(body?.action);
   const builder = BUILDER.has(body?.action);
@@ -212,6 +218,7 @@ export function createAccessGate(env = process.env, {
   createAuth = createClient, createPool = config => new Pool(config), required = false,
 } = {}) {
   const accessOnly = env.EAGLE_ACCESS_PREVIEW_ONLY === '1';
+  const enabled = !accessOnly && env.EAGLE_MONITOR_ENABLED === '1';
   let services;
   try {
     const config = accessConfig(env);
@@ -224,17 +231,53 @@ export function createAccessGate(env = process.env, {
     if (config) services = configure(config, createAuth, createPool);
   } catch { /* fail closed without logging credentials */ }
   if (!services) console.error('Incomplete or invalid Eagle access configuration');
+  async function write(identity,events) {
+    const result = await read(services.pool, [...identity, JSON.stringify(events)],
+      readContext + 'iam.monitor_record($3::jsonb) AS data FROM actor');
+    if (result.data !== true) throw new RequestError(503);
+  }
+  const reporter = enabled && services ? createReporter(write) : null;
   return {
+    async monitor(req,res) {
+      if (!services || accessOnly) return fail(res,503);
+      if (req.url.includes('?') || req.headers['x-eagle-sync'] !== undefined) return fail(res,400);
+      if (!['GET','POST'].includes(req.method)) return fail(res,405);
+      try {
+        const identity = await authenticate(req,services,req.method === 'GET');
+        if (req.method === 'GET') {
+          const row = await read(services.pool,identity,stateSql);
+          const account = row.data?.account;
+          if (account?.status !== 'active' || !['owner','admin'].includes(account.role)) return fail(res,403);
+          if (!reporter) return fail(res,503);
+          const {data} = await read(services.pool,identity,readContext + 'iam.monitor_read() AS data FROM actor');
+          if (!Array.isArray(data)) return fail(res,503);
+          return respond(res,200,{now:Date.now(),samples:data});
+        }
+        if (!reporter) return fail(res,503);
+        const events = await commandBody(req,true);
+        if (!reporter.admit(identity[0])) return fail(res,429);
+        await write(identity,events);
+        return res.writeHead(204,{'Cache-Control':'private, no-store'}).end();
+      } catch (error) { return fail(res,statusOf(error)); }
+    },
     async handle(req, res) {
       if (!services) return fail(res, 503);
       if (!['GET', 'POST'].includes(req.method)) return fail(res, 405);
       if (req.url.includes('?')) return fail(res, 400);
       try {
+        const started = performance.now();
         const identity = await authenticate(req, services, true);
         const row = req.method === 'POST'
           ? await command(services.pool, identity, await commandBody(req))
           : await read(services.pool, identity, stateSql);
         if (!row?.data) return fail(res, 503);
+        if (reporter) {
+          res.setHeader('X-Eagle-Monitor','1');
+          const source = req.method === 'GET' ? 'auth' : req.headers['x-eagle-sync'] ? 'storage' : null;
+          if (source && (source === 'storage' || row.data.account?.status === 'active')) {
+            reporter.report(identity,[{source,state:'ok',origin:'upstream'}],200,performance.now()-started);
+          }
+        }
         respond(res, 200, row.data);
       } catch (error) {
         return fail(res, statusOf(error));
@@ -251,6 +294,7 @@ export function createAccessGate(env = process.env, {
         // A private identity preview must not reach even a local market handler.
         if (accessOnly) return fail(res, 503);
         req.eaglePrivate = true;
+        reporter?.observe(req,res,identity);
         return true;
       } catch (error) {
         return fail(res, statusOf(error));

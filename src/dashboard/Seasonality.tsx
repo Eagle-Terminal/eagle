@@ -1,3 +1,4 @@
+import { useDelivery } from '../monitor/delivery.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { historyPilot, useChartRange } from '../chart/historyPilot.ts';
 import { historySymbolFor, isCryptoSymbol } from '../chart/historyUniverse.ts';
@@ -171,6 +172,9 @@ export function Seasonality({ settings, ticker: escolhido, closes }: {
   const ticker = (escolhido ?? settings.ticker)?.trim().toUpperCase() ?? '';
   const canonical = historyPilot ? historySymbolFor(ticker) : undefined;
   const history = useChartRange(canonical, '1D', canonical ? { end: null, bars: isCryptoSymbol(canonical) ? 7_500 : 5_500 } : undefined);
+  useDelivery(isCryptoSymbol(canonical) ? 'crypto' : 'stocks', 'seasonality',
+    !canonical ? undefined : history.error ? 'error' : history.bars?.length ?
+      (history.incomplete ? 'stale' : 'ok') : history.loading ? undefined : 'partial', history.bars);
   const historicalCloses = useMemo(() => history.bars?.length
     ? { ...closes, ...Object.fromEntries(history.bars.map(bar => [priceBarDate(bar), bar.close])) } : closes,
   [closes, history.bars]);

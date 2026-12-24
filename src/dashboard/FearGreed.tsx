@@ -2,6 +2,7 @@ import { useId, useMemo } from 'react';
 import { calendarUTC, validCalendarDate } from './calendarDates.ts';
 import { historyPilot } from '../chart/historyPilot.ts';
 import { usePanelFeed } from './usePanelFeed.ts';
+import { feedState, useDelivery } from '../monitor/delivery.ts';
 import {
   FEAR_GREED_BACK, FEAR_GREED_MIDDLE, FEAR_GREED_SMOOTH, FEAR_GREED_ZONE, FEAR_GREED_ZONES,
   fearGreedBack, fearGreedZoneOf,
@@ -56,13 +57,20 @@ export function FearGreed({ series }: {
   const feed = usePanelFeed(historyPilot && !series ? '/api/research?feed=fear-greed' : undefined, validReadings, 1_800_000);
   const fallback = !feed.denied && (feed.status === 'failed' || feed.data?.snapshot);
   const published = usePanelFeed(fallback ? readPublishedIndex : undefined, validPublishedIndex, 1_800_000);
+  const newerPublished = !!published.data &&
+    (published.data.dates.at(-1) ?? '') >= (feed.data?.series.at(-1)?.date ?? '');
+  // One source, two paths: judge what the panel shows once the public index, when needed, has answered.
+  useDelivery('fear', 'fear-greed', feed.denied || fallback && published.status === 'loading' ? undefined :
+    newerPublished ? feedState(published.status, true) :
+    feedState(feed.data?.snapshot && feed.status === 'ready' ? 'stale' : feed.status, !!feed.data?.series.length),
+  newerPublished ? published.data : feed.data);
   const days = useMemo(() => {
     if (series) return series;
     const saved = feed.data?.series ?? [];
-    if (!published.data || (published.data.dates.at(-1) ?? '') < (saved.at(-1)?.date ?? '')) return saved;
+    if (!published.data || !newerPublished) return saved;
     const { dates, values } = published.data;
     return dates.map((date, index) => ({ date, score: values[index] }));
-  }, [series, feed.data, published.data]);
+  }, [series, feed.data, published.data, newerPublished]);
   const history = useMemo(() => {
     const window = days.slice(-SPARK_DAYS);
     const step = window.length > 1 ? plotWidth / (window.length - 1) : plotWidth;

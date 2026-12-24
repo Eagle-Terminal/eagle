@@ -124,7 +124,7 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
   const comparisonLabels = [...new Set(visibleLayout.flat().filter(id => !id.startsWith('separator:')).map(instanceLabel))];
   const hasCatalogMetrics = comparisonLabels.some(metricIdFromFormula);
   const needsValues = hasCatalogMetrics || ((historyPilot || metricLayout) && comparisonLabels.some(label => eagleMetricIds.has(label)));
-  const catalogSnapshots = useMetricSnapshots(needsValues ? comparisons : [], true);
+  const catalogSnapshots = useMetricSnapshots(needsValues ? comparisons : [], true, false, 'fundamentals');
 
   function displayMetricName(label: string) {
     return panelFields.get(label)?.label ?? label;

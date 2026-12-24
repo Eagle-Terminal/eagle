@@ -1,4 +1,5 @@
 import { open, opendir, readFile } from 'node:fs/promises';
+import { sourceHeader } from './metricHealth.mjs';
 import { resolve } from 'node:path';
 
 const TICKER = /^[A-Z0-9.-]{1,12}$/;
@@ -86,6 +87,8 @@ export function createMetricInputsRoute(directory = process.env.EAGLE_METRICS_SN
       if (file.length > limit) return reply(502, { error: 'Snapshot too large' });
       const data = JSON.parse(file);
       if (data.symbol !== symbol) return reply(502, { error: 'Invalid snapshot' });
+      const tags = sourceHeader(data);
+      if (tags) res.setHeader('X-Eagle-Metric-Sources',tags);
       const { profile, quarter, annual, estimates, guidance, earnings, dividends, ownership, shortInterest, supplied, benchmark,
         historyFromListing, optionMoves } = data;
       return reply(200, { profile, quarter, annual, estimates, guidance, earnings, dividends, ownership, shortInterest, supplied, benchmark,

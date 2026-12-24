@@ -27,6 +27,7 @@ export function createWebServer({
     res.setHeader('X-Content-Type-Options', 'nosniff');
     const pathname = req.url?.split('?', 1)[0];
     if (pathname === '/api/access') return access.handle(req, res);
+    if (pathname === '/api/monitor') return access.monitor(req,res);
     const api = routes.get(pathname);
     if (api) {
       if (await access.allowData(req, res)) return serveHistoryRoute(api, req, res);
@@ -34,7 +35,7 @@ export function createWebServer({
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return res.writeHead(405, { Allow: 'GET, HEAD' }).end();
 
-    const index = pathname === '/' || pathname === '/index.html';
+    const index = pathname === '/' || pathname === '/index.html' || pathname === '/admin/monitor';
     const file = index ? 'index.html' : /^\/assets\/[a-z\d][a-z\d._-]*$/i.test(pathname) ? pathname.slice(1) : '';
     const type = TYPES[extname(file)];
     if (!type) return res.writeHead(404).end();

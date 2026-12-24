@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { historySymbolFor, isCryptoSymbol } from '../src/chart/historyUniverse.ts';
 import { createHistoryRoutes, serveHistoryRoute } from './historyProxy.mjs';
 import { createMetricInputsRoute } from './metricInputsRoute.mjs';
+import { commercialSignals, provenance } from './metricHealth.mjs';
 import { collectMetricInputs } from './metricProviders.mjs';
 import { collectSecStatements } from './secMetricStatements.mjs';
 
@@ -68,6 +69,8 @@ function collect(symbol) {
     const fetchCommercial = !recent && await admit();
     const { snapshot, errors } = fetchCommercial
       ? await collectMetricInputs(symbol, { fmpKey, massiveKey, basicFmp: true }) : { snapshot: { symbol }, errors: [] };
+    const signals = fetchCommercial ? commercialSignals(snapshot,errors,!!fmpKey,!!massiveKey) : [];
+    const secFields = new Set();
     if (secAgent && (fetchCommercial || (!existing?.quarter?.length || !existing?.annual?.length)) &&
         Date.now() - (secAttempts.get(symbol) ?? 0) >= dayMs) {
       secAttempts.set(symbol, Date.now());
@@ -75,6 +78,11 @@ function collect(symbol) {
         const { index, snapshot: statements } = await collectSecStatements(symbol, secTickerIndex,
           { userAgent: secAgent, knownCik: snapshot.profile?.cik ?? existing?.profile?.cik });
         secTickerIndex = index;
+        signals.push({source:'sec', origin:'upstream',
+          state:statements.quarter?.length && statements.annual?.length ? 'ok' : 'partial'});
+        for (const key of ['quarter','annual']) {
+          if (statements[key]?.length > (snapshot[key]?.length ?? 0)) secFields.add(key);
+        }
         if (statements.quarter?.length > (snapshot.quarter?.length ?? 0)) snapshot.quarter = statements.quarter;
         if (statements.annual?.length > (snapshot.annual?.length ?? 0)) snapshot.annual = statements.annual;
         if (statements.profile) snapshot.profile = {
@@ -83,6 +91,8 @@ function collect(symbol) {
         };
         if (!statements.quarter?.length && !statements.annual?.length) errors.push({ dataset: 'SEC companyfacts', status: 'no-data' });
       } catch (error) {
+        signals.push({source:'sec',origin:'upstream',state:'error',
+          code: Number.isInteger(error.status) ? error.status : undefined});
         errors.push({ dataset: error.dataset ?? 'SEC companyfacts', status: error.status ?? 'unavailable' });
       }
     }
@@ -90,10 +100,12 @@ function collect(symbol) {
       ? snapshot[key].length > 0 : Object.values(snapshot[key] ?? {}).some(value => value != null)));
     if (fields.length) {
       const data = Object.fromEntries(fields.map(key => [key, snapshot[key]]));
-      await writeFile(target + '.tmp', JSON.stringify({ ...existing, ...data, symbol, collectorVersion }), { mode: 0o600 });
+      const monitorFields = provenance(existing?.monitorFields, fields, secFields, Date.now());
+      await writeFile(target + '.tmp', JSON.stringify({ ...existing, ...data, symbol, collectorVersion, monitorFields }), { mode: 0o600 });
       await rename(target + '.tmp', target);
     }
     if (fetchCommercial || fields.length || errors.length) console.log(JSON.stringify({ kind: 'metric-sync', symbol, fields, errors }));
+    return signals;
   }).catch(error => {
     console.error(JSON.stringify({ kind: 'metric-sync-error', symbol, reason: error.code ?? error.name }));
   }).finally(() => pending.delete(symbol));
@@ -114,7 +126,10 @@ const server = createServer(async (req, res) => {
     if (address.searchParams.has('universe')) return serveHistoryRoute(readMetrics, req, res);
     const symbol = address.searchParams.get('symbol');
     const listed = historySymbolFor(symbol);
-    if (listed && !isCryptoSymbol(listed)) await collect(symbol);
+    if (listed && !isCryptoSymbol(listed)) {
+      const signals = await collect(symbol);
+      if (signals?.length) res.setHeader('X-Eagle-Collector',JSON.stringify(signals));
+    }
     return serveHistoryRoute(readMetrics, req, res);
   }
   const route = routes.get(address.pathname);

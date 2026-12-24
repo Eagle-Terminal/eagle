@@ -69,12 +69,14 @@ export function createMarketCloseRoute({ key = process.env.MASSIVE_API_KEY, fetc
     if (!key) return reply(503, { error: 'Massive market close unavailable' });
     const day = settledDate(now()).toISOString().slice(0, 10);
     if (saved?.newestAllowed === day) return reply(200, saved);
+    if (Date.now() < retryAfter && !saved) res.setHeader?.('X-Eagle-Source-Status', 'failed');
     if (Date.now() < retryAfter) return saved ? reply(200, { ...saved, stale: true }) : reply(502, { error: 'Market close unavailable' });
     pending ??= load().then(body => saved = body).catch(error => {
       retryAfter = Date.now() + 120_000;
       throw error;
     }).finally(() => { pending = undefined; });
     try { return reply(200, await pending); } catch {
+      if (!saved) res.setHeader?.('X-Eagle-Source-Status', 'failed');
       return saved ? reply(200, { ...saved, stale: true }) : reply(502, { error: 'Market close unavailable' });
     }
   };

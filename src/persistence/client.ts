@@ -1,3 +1,4 @@
+import { delivered, storageState } from '../monitor/delivery.ts';
 import { accountLocal, accountStorageKey, storageGeneration } from '../accountStorage.ts';
 import { eagleFetch } from '../eagleFetch.ts';
 import { createSyncEngine } from './engine.ts';
@@ -12,8 +13,14 @@ function sender(signal: AbortSignal, channel: '1' | SyncScope) {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Eagle-Sync': channel },
       body: JSON.stringify(command), signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
     });
-    if (!response.ok) throw Object.assign(new Error('Synchronization failed.'), { status: response.status });
-    return response.json();
+    const panel = channel === '1' ? 'workspace' : channel;
+    if (!response.ok) {
+      if (!signal.aborted) delivered('storage', panel, storageState(response.status, false));
+      throw Object.assign(new Error('Synchronization failed.'), { status: response.status });
+    }
+    const result = await response.json();
+    if (!signal.aborted) delivered('storage', panel, storageState(response.status, !!result && typeof result === 'object'));
+    return result;
   };
 }
 

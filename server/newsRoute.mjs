@@ -80,6 +80,7 @@ export function createNewsRoute({
     try {
       return reply(200, { items: await pending.get(cacheKey) });
     } catch {
+      if (!saved || Date.now() >= saved.until + 3_600_000) res.setHeader?.('X-Eagle-Source-Status', 'failed');
       return saved && Date.now() < saved.until + 3_600_000
         ? reply(200, { items: saved.items, stale: true }) : reply(502, { error: 'Alpaca News unavailable' });
     }

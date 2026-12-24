@@ -3,6 +3,7 @@ import { historyPilot } from '../chart/historyPilot.ts';
 import { validDexBuckets } from './dexFlow.ts';
 import type { DexBucket } from './dexFlow.ts';
 import { usePanelFeed } from './usePanelFeed.ts';
+import { feedState, useDelivery } from '../monitor/delivery.ts';
 import { validWhaleBuckets } from './whaleFlow.ts';
 import type { WhaleBucket } from './whaleFlow.ts';
 
@@ -26,14 +27,17 @@ function validTrades(value: unknown): value is DexTrades {
 
 const utc = new Intl.DateTimeFormat('en-GB', { dateStyle: 'short', timeStyle: 'short', timeZone: 'UTC' });
 
-export function DexTradeFeed({ token, saved, children }: {
+export function DexTradeFeed({ token, saved, monitorPanel, children }: {
   token: string;
   saved?: boolean;
+  monitorPanel?: 'dex-volume' | 'on-chain-cvd' | 'whale-volume';
   children: (data: DexTrades | undefined) => ReactNode;
 }) {
   const feed = usePanelFeed(historyPilot && !saved ? '/api/dex-trades?' + new URLSearchParams({ token }) : undefined,
     validTrades, 180_000);
   const data = feed.data;
+  useDelivery('dex', monitorPanel ?? '', !monitorPanel || feed.denied ? undefined :
+    feedState(feed.status, !!data && data.count > 0 && data.flow.length > 0), data);
   if (!data && feed.status === 'loading') return <p className="news-empty" role="status">Loading pool trades…</p>;
   if (!data && feed.status === 'failed') return <p className="news-empty" role="status">
     Pool trade feed unavailable. <button type="button" onClick={feed.retry}>Retry</button>

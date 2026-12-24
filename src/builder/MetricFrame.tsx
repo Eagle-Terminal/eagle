@@ -35,7 +35,7 @@ export default function MetricFrame({ code, header, name, projects }: FrameProps
   // Use the same price demand as the Screener, including the two fixed preview columns.
   const columns = useMemo(() => ['PRICE', 'MA200', code], [code]);
   const { watchMarket: priced, history } = useWatchPrices(market, code && historyPilot ? symbols : [], [], columns);
-  const data = useWatchMetrics(priced, symbols, demand);
+  const data = useWatchMetrics(priced, symbols, demand, 'builder');
   const rows = symbols.map(symbol => ({symbol, value: code ? watchFormulaValue(data, symbol, code) : undefined}));
   const boolean = rows.some(row => typeof row.value === 'boolean');
   const visible = rows.filter(row => row.symbol.includes(query.trim().toUpperCase()) &&

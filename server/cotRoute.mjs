@@ -81,6 +81,7 @@ export function createCotRoute(fetch = globalThis.fetch) {
       return body ? reply(200, body) : reply(404, { error: 'No COT reports for this contract' });
     } catch {
       const saved = cache.get(key);
+      if (saved) res.setHeader?.('X-Eagle-Source-Status', 'stale');
       return saved ? reply(200, saved.body) : reply(502, { error: 'CFTC report unavailable' });
     }
   };

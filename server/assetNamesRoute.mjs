@@ -11,6 +11,7 @@ export function createAssetNamesRoute({
 } = {}) {
   let cached;
   let nextRefresh = 0;
+  let refreshFailed = false;
   let pending;
   async function refresh() {
     const host = key.startsWith('PK') ? 'paper-api.alpaca.markets' : 'api.alpaca.markets';
@@ -28,6 +29,7 @@ export function createAssetNamesRoute({
     }
     if (!names.size) throw new Error('Empty asset catalog');
     cached = JSON.stringify(Object.fromEntries(names));
+    refreshFailed = false;
     nextRefresh = Date.now() + DAY;
   }
   return async (req, res) => {
@@ -38,9 +40,10 @@ export function createAssetNamesRoute({
     }).end(body);
     if (req.method !== 'GET' || ['cross-site', 'same-site'].includes(req.headers['sec-fetch-site'])) return reply(403, '{}');
     if (key && secret && Date.now() >= nextRefresh) {
-      pending ??= refresh().catch(() => { nextRefresh = Date.now() + 60_000; }).finally(() => { pending = undefined; });
+      pending ??= refresh().catch(() => { refreshFailed = true; nextRefresh = Date.now() + 60_000; }).finally(() => { pending = undefined; });
       await pending;
     }
+    if (refreshFailed) res.setHeader?.('X-Eagle-Source-Status', cached ? 'stale' : 'failed');
     return cached ? reply(200, cached) : reply(503, '{}');
   };
 }
