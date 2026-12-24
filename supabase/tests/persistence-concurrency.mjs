@@ -29,7 +29,7 @@ async function setup() {
 
 async function cleanup() {
   await blocker.query('begin');
-  for (const table of ['persistence.workspace_resources', 'persistence.documents', 'ops.receipts', 'ops.changes', 'ops.sync_heads']) {
+  for (const table of ['persistence.journal_resources', 'persistence.workspace_resources', 'persistence.documents', 'ops.receipts', 'ops.changes', 'ops.sync_heads']) {
     await blocker.query('delete from ' + table + ' where owner_id=$1', [accountId]);
   }
   await blocker.query('delete from iam.invites where email_norm=$1', [email]);
@@ -48,6 +48,7 @@ async function login(client, session) {
 async function sync(client, body) {
   const sql = body.action.startsWith('workspace')
     ? 'select persistence.workspace($1::jsonb) as result'
+    : body.action.startsWith('journal') ? 'select persistence.journal($1::jsonb) as result'
     : 'select persistence.sync($1::jsonb) as result';
   return (await client.query(sql, [body])).rows[0].result;
 }
@@ -117,6 +118,21 @@ try {
   assert.deepEqual(await sync(blocker, replace), { rev: 3 });
   await race(third, pull, { generation, rev: 3, reset: false, changes: replace.changes });
 
+  // The journal shares the account lock but has its own optimistic revision.
+  const journal = { action: 'journalWrite', commandId: randomUUID(), accountId, generation,
+    expectedRev: 0, changes: { 'journal.meta': { version: 1 }, 'notes.journal': { entries: [], folders: [] } } };
+  await login(blocker, first);
+  assert.deepEqual(await sync(blocker, journal), { rev: 1 });
+  await race(third, { ...journal, commandId: randomUUID() }, 'PT409');
+  const remove = { ...journal, commandId: randomUUID(), expectedRev: 1, changes: { 'notes.journal': null } };
+  await login(blocker, first);
+  assert.deepEqual(await sync(blocker, remove), { rev: 2 });
+  await race(third, remove, { rev: 2 });
+  await login(blocker, first);
+  assert.deepEqual(await sync(blocker, { ...pull, action: 'journalPull', afterRev: 1 }),
+    { generation, rev: 2, reset: false, changes: remove.changes });
+  await blocker.query('commit');
+
   // Revoke while a multi-row write waits for a resource, after its initial session check.
   await blocker.query('begin');
   await blocker.query("select from persistence.workspace_resources where owner_id=$1 and key='panel.b' for update", [accountId]);
@@ -132,7 +148,7 @@ try {
       (select count(*)::integer from ops.receipts where owner_id=$1) as receipts,
       (select count(*)::integer from ops.changes where owner_id=$1) as changes
     from ops.sync_heads where owner_id=$1`, [accountId]);
-  assert.deepEqual(head.rows, [{ cursor: 5, receipts: 5, changes: 5 }]);
+  assert.deepEqual(head.rows, [{ cursor: 7, receipts: 7, changes: 7 }]);
 
   await blocker.query('begin');
   await blocker.query('select from ops.sync_heads where owner_id=$1 for update', [accountId]);
@@ -147,4 +163,4 @@ try {
     await Promise.all([blocker.end(), waiter.end()]);
   }
 }
-console.log('Passed concurrent document and workspace revision, replay, revocation and suspension checks.');
+console.log('Passed concurrent document, workspace and journal revision, replay, revocation and suspension checks.');

@@ -1,5 +1,5 @@
 import { accountStorageKey, storageGeneration } from '../accountStorage.ts';
-import { isSyncUUID, isWorkspaceKey, stableJson, type WorkspaceStore, type WorkspaceWrite } from './workspaceProtocol.ts';
+import { isSyncUUID, isWorkspaceKey, stableJson, type SyncScope, type WorkspaceStore, type WorkspaceWrite } from './workspaceProtocol.ts';
 
 type Head = { owner: string; generation?: string; rev: number; count: number };
 type Resource = { key: string; json: string };
@@ -21,11 +21,12 @@ function jsonValue(value: unknown): boolean {
   return value === null || typeof value === 'string' || typeof value === 'boolean' || Number.isFinite(value);
 }
 
-function checkResources(values: unknown, delta: boolean) {
+function checkResources(values: unknown, delta: boolean, scope: SyncScope) {
   check(record(values));
   const entries = Object.entries(values);
   check(entries.length <= 4096 && (!delta || entries.length > 0));
   for (const [key, value] of entries) {
+    check(/^(journal|notes)\./.test(key) === (scope === 'journal'));
     check(isWorkspaceKey(key) && ((delta && value === null) || (record(value) && jsonValue(value))));
   }
   check(new Blob([JSON.stringify(values)]).size <= 3 * 1024 * 1024);
@@ -37,11 +38,11 @@ function checkHead(head: Head, owner: string) {
     && (head.rev > 0 || !head.count) && (isSyncUUID(head.generation) || (!head.rev && head.generation === undefined)));
 }
 
-function checkWrite(write: WorkspaceWrite, head: Head, accountId: string) {
-  check(record(write) && Object.keys(write).length === 6 && write.action === 'workspaceWrite'
+function checkWrite(write: WorkspaceWrite, head: Head, accountId: string, scope: SyncScope) {
+  check(record(write) && Object.keys(write).length === 6 && write.action === scope + 'Write'
     && write.accountId === accountId && isSyncUUID(write.commandId) && isSyncUUID(write.generation)
     && write.generation === head.generation && write.expectedRev === head.rev);
-  checkResources(write.changes, true);
+  checkResources(write.changes, true, scope);
 }
 
 function request<T>(req: IDBRequest<T>): Promise<T> {
@@ -51,7 +52,7 @@ function request<T>(req: IDBRequest<T>): Promise<T> {
   });
 }
 
-export async function openWorkspaceStore(accountId: string, signal: AbortSignal): Promise<WorkspaceStore> {
+export async function openWorkspaceStore(accountId: string, signal: AbortSignal, scope: SyncScope = 'workspace'): Promise<WorkspaceStore> {
   const owner = accountStorageKey('');
   const generation = storageGeneration();
   if (!accountId || !owner.endsWith(':' + encodeURIComponent(accountId) + ':')) throw Error('Missing workspace owner.');
@@ -60,7 +61,7 @@ export async function openWorkspaceStore(accountId: string, signal: AbortSignal)
     if (generation !== storageGeneration() || accountStorageKey('') !== owner) throw Error('Workspace account changed.');
   }
   guard();
-  const open = indexedDB.open(owner + 'eagle.workspace.replica', 1);
+  const open = indexedDB.open(owner + 'eagle.' + scope + '.replica', 1);
   open.onupgradeneeded = () => {
     open.result.createObjectStore('meta');
     open.result.createObjectStore('resources', { keyPath: 'key' });
@@ -119,8 +120,8 @@ export async function openWorkspaceStore(accountId: string, signal: AbortSignal)
         check(isWorkspaceKey(key) && typeof json === 'string');
         return [key, JSON.parse(json)];
       }));
-      checkResources(documents, false);
-      if (flight !== undefined) checkWrite(flight, head, accountId);
+      checkResources(documents, false, scope);
+      if (flight !== undefined) checkWrite(flight, head, accountId, scope);
       return { rev: head.rev, documents, ...(head.generation && { generation: head.generation }), ...(flight && { flight }) };
     }),
 
@@ -130,13 +131,13 @@ export async function openWorkspaceStore(accountId: string, signal: AbortSignal)
       const head: Head = await request(meta.get('head'));
       guard();
       checkHead(head, owner);
-      checkWrite(copy, head, accountId);
+      checkWrite(copy, head, accountId, scope);
       // An uncertain command must survive unchanged until commit.
       meta.add(copy, 'flight');
     }),
 
     commit: base => transact(['meta', 'resources'], 'readwrite', async tx => {
-      checkResources(base.documents, false);
+      checkResources(base.documents, false, scope);
       const next = new Map(Object.entries(base.documents).map(([key, value]) => [key, stableJson(value)]));
       const head = { owner, generation: base.generation, rev: base.rev, count: next.size };
       checkHead(head, owner);

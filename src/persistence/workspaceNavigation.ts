@@ -25,7 +25,7 @@ function valid(doc: Document): doc is Navigation {
 
 // Every common ID is an anchor. Between anchors, take the smaller available
 // ID first so either browser gets the same order without sorting either list.
-function additions(base: string[], left: string[], right: string[]): string[] | undefined {
+export function mergeAdditions(base: string[], left: string[], right: string[]): string[] | undefined {
   const l = new Set(left);
   const r = new Set(right);
   if (base.some(id => !l.has(id) || !r.has(id))) return;
@@ -51,10 +51,10 @@ function additions(base: string[], left: string[], right: string[]): string[] | 
 
 export function mergeNavigation(base: Document, local: Document, remote: Document): Navigation | undefined {
   if (!valid(base) || !valid(local) || !valid(remote)) return;
-  const looseDashboards = additions(base.looseDashboards, local.looseDashboards, remote.looseDashboards);
+  const looseDashboards = mergeAdditions(base.looseDashboards, local.looseDashboards, remote.looseDashboards);
   const byId = (nav: Navigation) => new Map(nav.folders.map(folder => [folder.id, folder]));
   const before = byId(base), left = byId(local), right = byId(remote);
-  const order = additions([...before.keys()], [...left.keys()], [...right.keys()]);
+  const order = mergeAdditions([...before.keys()], [...left.keys()], [...right.keys()]);
   if (!looseDashboards || !order) return;
 
   const folders: Folder[] = [];
@@ -62,7 +62,7 @@ export function mergeNavigation(base: Document, local: Document, remote: Documen
     const old = before.get(id), a = left.get(id), b = right.get(id);
     const name = a?.name ?? b!.name;
     if ((old && old.name !== name) || (b && b.name !== name)) return;
-    const dashboards = additions(old?.dashboards ?? [], a?.dashboards ?? [], b?.dashboards ?? []);
+    const dashboards = mergeAdditions(old?.dashboards ?? [], a?.dashboards ?? [], b?.dashboards ?? []);
     if (!dashboards) return;
     folders.push({ id, name, dashboards });
   }

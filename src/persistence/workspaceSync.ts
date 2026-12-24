@@ -3,7 +3,7 @@ import { serializeWorkspace } from '../dashboard/workspaceCompatibility.ts';
 import { hydrateWorkspace, LocalDependencyError, projectWorkspace } from './workspaceProjection.ts';
 import { mergeNavigation } from './workspaceNavigation.ts';
 import { isSyncUUID, isWorkspaceKey, stableJson } from './workspaceProtocol.ts';
-import type { WorkspaceBase, WorkspaceDelta, WorkspaceDocuments, WorkspacePage, WorkspaceStore,
+import type { SyncScope, WorkspaceBase, WorkspaceDelta, WorkspaceDocuments, WorkspacePage, WorkspaceStore,
   WorkspaceTransport, WorkspaceWrite } from './workspaceProtocol.ts';
 
 type Replica = {
@@ -73,22 +73,41 @@ function addsDuplicateNames(current: Workspace, next: Workspace) {
     next.folders.some(folder => duplicate(folder.dashboards, names(groups.get(folder.id) ?? [])));
 }
 
+export interface SyncCodec {
+  scope: SyncScope;
+  project(state: Workspace): WorkspaceDocuments;
+  hydrate(state: Workspace, documents: WorkspaceDocuments): Workspace;
+  validate(state: Workspace, documents: WorkspaceDocuments): void;
+  assertInitial?(state: Workspace, documents: WorkspaceDocuments): void;
+  combine(base: WorkspaceDocuments, mine: WorkspaceDelta, theirs: WorkspaceDelta): void;
+}
+
+export const dashboardCodec: SyncCodec = {
+  scope: 'workspace',
+  project: projectWorkspace,
+  hydrate: hydrateWorkspace,
+  validate: (_state, documents) => { hydrateWorkspace(initialWorkspace(), documents); },
+  combine(base, mine, theirs) {
+    if (mine.navigation && theirs.navigation && !same(mine.navigation, theirs.navigation)) {
+      const navigation = mergeNavigation(base.navigation, mine.navigation, theirs.navigation);
+      if (navigation) {
+        mine.navigation = navigation;
+        delete theirs.navigation;
+      }
+    }
+  },
+};
+
 type MergePlan = { target: WorkspaceDocuments } | { whole: true } |
   { keys: string[]; local: WorkspaceDocuments; remote: WorkspaceDocuments };
 
 function mergePlan(base: WorkspaceDocuments, local: WorkspaceDocuments, remote: WorkspaceDocuments,
-  state: Workspace): MergePlan {
+  state: Workspace, codec: SyncCodec): MergePlan {
   const mine = difference(base, local);
   const theirs = difference(base, remote);
   if (!Object.keys(mine).length) return { target: remote };
   if (!Object.keys(theirs).length) return { target: local };
-  if (mine.navigation && theirs.navigation && !same(mine.navigation, theirs.navigation)) {
-    const navigation = mergeNavigation(base.navigation, mine.navigation, theirs.navigation);
-    if (navigation) {
-      mine.navigation = navigation;
-      delete theirs.navigation;
-    }
-  }
+  codec.combine(base, mine, theirs);
   const keys = Object.keys(mine).filter(key => Object.hasOwn(theirs, key) && !same(mine[key], theirs[key])).sort();
   const keepLocal = patch(remote, mine);
   for (const key of keys) delete mine[key];
@@ -100,8 +119,8 @@ function mergePlan(base: WorkspaceDocuments, local: WorkspaceDocuments, remote: 
   for (const docs of new Set([keepLocal, keepRemote])) {
     if (same(docs, local)) continue;
     try {
-      const result = hydrateWorkspace(state, docs);
-      if (addsDuplicateNames(state, result)) return { whole: true };
+      const result = codec.hydrate(state, docs);
+      if (codec.scope === 'workspace' && addsDuplicateNames(state, result)) return { whole: true };
     } catch { return { whole: true }; }
   }
   return keys.length ? { keys, local: keepLocal, remote: keepRemote } : { target: keepLocal };
@@ -125,31 +144,41 @@ async function deliver(base: WorkspaceBase, body: WorkspaceWrite, store: Workspa
 }
 
 export async function exchangeWorkspace(accountId: string, replica: Replica, store: WorkspaceStore,
-  api: WorkspaceTransport, decision?: Decision, recentlyChecked = false): Promise<WorkspaceResult> {
+  api: WorkspaceTransport, decision?: Decision, recentlyChecked = false,
+  codec: SyncCodec = dashboardCodec): Promise<WorkspaceResult> {
+  const { scope, project, hydrate, validate } = codec;
   const { flight, ...saved } = await store.load();
   let base = saved;
-  if (recentlyChecked && !decision && !flight && base.rev && same(projectWorkspace(replica.read().state), base.documents))
+  const confirmedEmpty = scope === 'journal' && !!base.generation && !base.rev;
+  if (recentlyChecked && !decision && !flight && (base.rev || confirmedEmpty) &&
+      same(project(replica.read().state), confirmedEmpty ? project(initialWorkspace()) : base.documents))
     return { state: 'synced' };
   if (flight) {
-    if (flight.accountId !== accountId || flight.expectedRev !== base.rev || flight.generation !== base.generation)
+    if (flight.action !== scope + 'Write' || flight.accountId !== accountId || flight.expectedRev !== base.rev || flight.generation !== base.generation)
       throw Error('Invalid queued request.');
     // Check an interrupted payload against the same schema as a fresh download.
-    hydrateWorkspace(initialWorkspace(), patch(base.documents, flight.changes));
+    validate(replica.read().state, patch(base.documents, flight.changes));
     await deliver(base, flight, store, api);
     const { generation, rev, documents } = await store.load();
     base = { generation, rev, documents };
   }
-  const page = await api.pull({ action: 'workspacePull', accountId, generation: base.generation, afterRev: base.rev });
+  const page = await api.pull({ action: `${scope}Pull`, accountId, generation: base.generation, afterRev: base.rev });
   const remote = receive(base, page);
   const { state, saved: expected } = replica.read();
-  const local = projectWorkspace(state);
+  const local = project(state);
   const generation = page.generation;
   const rev = page.rev;
   // localStorage can be cleared independently of IndexedDB. A missing
   // workspace is never a request to delete the account's dashboards.
-  const initial = page.reset || !base.rev || expected === null;
-  const empty = initial && same(local, projectWorkspace(initialWorkspace()));
-  if (rev && (page.reset || rev !== base.rev)) hydrateWorkspace(initialWorkspace(), remote.documents);
+  const initial = page.reset || (!base.rev && scope === 'workspace') || expected === null;
+  const empty = (initial || !rev) && same(local, project(initialWorkspace()));
+  if (rev && (page.reset || rev !== base.rev || scope === 'journal' && !same(remote.documents, local)))
+    validate(state, remote.documents);
+  if (initial && rev) codec.assertInitial?.(state, remote.documents);
+  if (scope === 'journal' && empty && !rev) {
+    if (page.reset) await store.commit(remote);
+    return { state: 'synced' };
+  }
 
   const localSignature = () => stableJson(local);
   const collision = (keys: string[], whole: boolean): Collision =>
@@ -165,10 +194,10 @@ export async function exchangeWorkspace(accountId: string, replica: Replica, sto
   if (rev && !same(local, remote.documents)) {
     const plan: MergePlan = initial
       ? (empty ? { target: remote.documents } : { whole: true })
-      : mergePlan(base.documents, local, remote.documents, state);
+      : mergePlan(base.documents, local, remote.documents, state, codec);
     if ('target' in plan) target = plan.target;
     else if ('whole' in plan) {
-      whole = collision(['workspace'], true);
+      whole = collision([scope], true);
       target = choose(whole) === 'local' ? local : remote.documents;
     } else {
       const prompt = collision(plan.keys, false);
@@ -182,10 +211,10 @@ export async function exchangeWorkspace(accountId: string, replica: Replica, sto
   let next: Workspace | undefined;
   if (!same(local, target)) {
     // Check device-only dependencies before offering a full replacement.
-    try { next = hydrateWorkspace(state, target); }
+    try { next = hydrate(state, target); }
     catch (error) {
       if (!(error instanceof LocalDependencyError)) throw error;
-      const prompt = whole ?? collision(['workspace'], true);
+      const prompt = whole ?? collision([scope], true);
       if (choose(prompt) !== 'local') return { state: 'protected', collision: prompt };
       target = local;
     }
@@ -195,7 +224,7 @@ export async function exchangeWorkspace(accountId: string, replica: Replica, sto
     await store.checkpoint(expected ?? serializeWorkspace(state));
     if (!await replica.replace(expected, next)) return { state: 'pending' };
     const updated = replica.read();
-    if (!same(projectWorkspace(updated.state), target)) return { state: 'pending' };
+    if (!same(project(updated.state), target)) return { state: 'pending' };
     raw = updated.saved;
   }
 
@@ -203,8 +232,8 @@ export async function exchangeWorkspace(accountId: string, replica: Replica, sto
   const changes = difference(remote.documents, target);
   if (!Object.keys(changes).length) return { state: 'synced' };
   if (replica.read().saved !== raw) return { state: 'pending' };
-  hydrateWorkspace(initialWorkspace(), target);
-  const write: WorkspaceWrite = { action: 'workspaceWrite', accountId, generation, expectedRev: rev,
+  validate(state, target);
+  const write: WorkspaceWrite = { action: `${scope}Write`, accountId, generation, expectedRev: rev,
     commandId: crypto.randomUUID(), changes };
   await store.reserve(write);
   if (!await deliver(remote, write, store, api)) return { state: 'pending' };

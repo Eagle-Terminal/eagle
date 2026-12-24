@@ -13,7 +13,7 @@ import { openWorkspaceStore } from './workspaceStore.ts';
 
 const accountId = crypto.randomUUID();
 
-async function setup(t: TestContext, onPull?: (index: number) => Promise<number>) {
+async function setup(t: TestContext, onPull?: (index: number) => Promise<number>, journal = false) {
   const project = 'https://test.invalid';
   setAccountStorageScope(project, accountId);
   setAccessTokenProvider(async () => 'test-only', { url: project, key: 'test-only' });
@@ -25,10 +25,17 @@ async function setup(t: TestContext, onPull?: (index: number) => Promise<number>
   t.mock.method(globalThis, 'fetch', async (path, init) => {
     assert.equal(path, '/api/access');
     assert.equal(init?.headers.get('Authorization'), 'Bearer test-only');
-    assert.equal(init?.headers.get('X-Eagle-Sync'), 'workspace');
+    assert.equal(init?.headers.get('X-Eagle-Sync'), journal ? 'journal' : 'workspace');
     const body = JSON.parse(init.body);
     assert.equal(body.accountId, accountId);
     commands.push(body.action);
+    if (journal) {
+      assert.equal(body.action, 'journalPull');
+      return Response.json({ generation, rev: 1, reset: true, changes: {
+        'journal.meta': { version: 1 }, 'notes.journal': { entries: ['one'], folders: [] },
+        'notes.journal.item.one': { title: 'Private', text: 'Review' },
+      } });
+    }
     const rev = onPull ? await onPull(commands.length) : 1;
     return Response.json({ generation, rev, reset: true, changes: projectWorkspace(remote) });
   });
@@ -60,6 +67,7 @@ async function setup(t: TestContext, onPull?: (index: number) => Promise<number>
   }
   await act(async () => { assert.ok(await workspace.apply({ type: 'create-folder', id: 'keep', name: 'My folder' })); });
   assert.equal(commands.length, 0);
+  if (journal) return { button, waitFor, commands, accountId };
   await click(button('Enable workspace sync'));
   await click(button('Sync workspace now'));
   await waitFor('Use account version');
@@ -78,6 +86,28 @@ test('workspace settings require opt-in, confirm conflicts, checkpoint and pause
   assert.ok(button('Enable workspace sync'));
   assert.ok(button('Enable on this browser'));
   assert.deepEqual(commands, ['workspacePull', 'workspacePull']);
+});
+
+test('journal opt-in and recovery are independent from dashboard sync', async t => {
+  const { button, waitFor, commands } = await setup(t, undefined, true);
+  await click(button('Enable journal sync'));
+  await click(button('Sync journal now'));
+  await waitFor('Journal synced');
+  const local = readWorkspace().state;
+  assert.equal(local.journalNotebook?.entries.one.text, 'Review');
+  assert.ok(local.folders.some(folder => folder.id === 'keep'));
+  for (const scope of ['workspace', 'journal'] as const) {
+    const store = await openWorkspaceStore(accountId, new AbortController().signal, scope);
+    try {
+      const previous = await store.recovery();
+      if (scope === 'workspace') assert.equal(previous, null);
+      else assert.match(previous!, /My folder/);
+    } finally { store.close(); }
+  }
+  await click(button('Pause journal sync'));
+  assert.ok(button('Enable journal sync'));
+  assert.ok(button('Enable workspace sync'));
+  assert.deepEqual(commands, ['journalPull']);
 });
 
 async function pollDuringConflict(t: TestContext, newer = false) {

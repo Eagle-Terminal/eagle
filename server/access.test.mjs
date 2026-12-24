@@ -53,7 +53,7 @@ function fixture(settings = env) {
       state.queries.push([sql, params]);
       if (sql.startsWith('SELECT set_config')) return { rowCount: Number(state.role) };
       if (sql === 'ROLLBACK' && state.broken) throw new Error('test rollback failure');
-      if (sql.includes('iam.') || sql.includes('persistence.sync(') || sql.includes('persistence.workspace(')) {
+      if (sql.includes('iam.') || sql.includes('persistence.sync(') || sql.includes('persistence.workspace(') || sql.includes('persistence.journal(')) {
         if (state.disconnect) client.emit('error', new Error('disconnected'));
         if (state.onRead) state.onRead();
         if (state.error) throw Object.assign(new Error('private database details'), { code: state.error });
@@ -127,6 +127,30 @@ test('only the authenticated workspace channel accepts large delta writes', asyn
     assert.equal((await send(body)).status, 200);
     assert.deepEqual(state.queries.at(-2), ['SELECT persistence.workspace($1::jsonb) AS data', [body]]);
     assert.equal(state.queries.at(-1)[0], 'COMMIT');
+  }
+});
+
+test('private journal commands are restricted to the matching account, channel and key space', async t => {
+  const state = fixture();
+  const url = await listen(t, createWebServer({ access: state.access })) + '/api/access';
+  const send = (body, channel = 'journal') => {
+    const request = json(body);
+    request.headers['X-Eagle-Sync'] = channel;
+    return fetch(url, request);
+  };
+  const pull = { action: 'journalPull', accountId: claims.sub };
+  const write = { ...pull, action: 'journalWrite', commandId: command.commandId, generation: claims.session_id,
+    expectedRev: 0, changes: { 'journal.trades.x': { text: 'a'.repeat(90_000) }, 'notes.journal': null } };
+  assert.equal((await send({ ...write, accountId: command.commandId })).status, 403);
+  for (const key of ['notes.', 'journal.']) assert.equal((await send({ ...write, changes: { [key]: {} } })).status, 400);
+  assert.equal((await send({ ...write, changes: { navigation: {} } })).status, 400);
+  assert.equal((await send(write, 'workspace')).status, 400);
+  assert.equal((await send({ ...write, action: 'workspaceWrite' }, 'workspace')).status, 400);
+  assert.equal((await send({ ...pull, afterRev: -1 })).status, 400);
+  assert.equal((await send(command)).status, 400);
+  for (const body of [pull, write]) {
+    assert.equal((await send(body)).status, 200);
+    assert.deepEqual(state.queries.at(-2), ['SELECT persistence.journal($1::jsonb) AS data', [body]]);
   }
 });
 

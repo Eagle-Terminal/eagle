@@ -8,6 +8,7 @@ const MAX_BODY_BYTES = 16_384;
 const MAX_SYNC_BYTES = 68 * 1024;
 const MAX_WORKSPACE_BYTES = 3584 * 1024;
 const WORKSPACE = new Set(['workspacePull', 'workspaceWrite']);
+const JOURNAL = new Set(['journalPull', 'journalWrite']);
 const SYNC = new Set(['syncPull', 'syncWrite']);
 const READS = new Set(['changes', 'listAccounts', 'listInvites']);
 const MUTATIONS = new Set(['acceptInvite', 'invite', 'cancelInvite', 'approve', 'suspend', 'revoke', 'setRole', 'updateProfile']);
@@ -83,7 +84,7 @@ async function authenticate(req, { auth, issuer }, sensitive) {
 async function commandBody(req) {
   if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') throw new RequestError(415);
   const channel = req.headers['x-eagle-sync'];
-  const limit = channel === 'workspace' ? MAX_WORKSPACE_BYTES : channel === '1' ? MAX_SYNC_BYTES : MAX_BODY_BYTES;
+  const limit = channel === 'workspace' || channel === 'journal' ? MAX_WORKSPACE_BYTES : channel === '1' ? MAX_SYNC_BYTES : MAX_BODY_BYTES;
   if (Number(req.headers['content-length']) > limit) throw new RequestError(413);
   let body;
   try {
@@ -104,16 +105,17 @@ async function commandBody(req) {
       body = JSON.parse(body.toString());
     }
     const bytes = Buffer.byteLength(JSON.stringify(body));
-    const actionLimit = body?.action === 'workspaceWrite' ? MAX_WORKSPACE_BYTES
+    const actionLimit = body?.action === 'workspaceWrite' || body?.action === 'journalWrite' ? MAX_WORKSPACE_BYTES
       : body?.action === 'syncWrite' ? MAX_SYNC_BYTES : MAX_BODY_BYTES;
     if (bytes > Math.min(limit, actionLimit)) throw new RequestError(413);
   } catch (error) {
     throw error instanceof RequestError ? error : new RequestError(400);
   }
-  if (WORKSPACE.has(body?.action)) {
-    if (channel !== 'workspace' || typeof body.accountId !== 'string' || !UUID.test(body.accountId))
+  const journal = JOURNAL.has(body?.action);
+  if (journal || WORKSPACE.has(body?.action)) {
+    if (channel !== (journal ? 'journal' : 'workspace') || typeof body.accountId !== 'string' || !UUID.test(body.accountId))
       throw new RequestError(400);
-    if (body.action === 'workspacePull') {
+    if (body.action === 'workspacePull' || body.action === 'journalPull') {
       if ((body.generation !== undefined && (typeof body.generation !== 'string' || !UUID.test(body.generation))) ||
           (body.afterRev !== undefined && (!Number.isSafeInteger(body.afterRev) || body.afterRev < 0)))
         throw new RequestError(400);
@@ -124,11 +126,14 @@ async function commandBody(req) {
           !body.changes || typeof body.changes !== 'object' || Array.isArray(body.changes)) throw new RequestError(400);
       const entries = Object.entries(body.changes);
       if (entries.length > 4096) throw new RequestError(413);
-      if (!entries.length || entries.some(([key, value]) => !/^[a-z][A-Za-z0-9._:-]{0,199}$/.test(key) ||
+      if (!entries.length || entries.some(([key, value]) =>
+          /^(journal|notes)\./.test(key) !== journal || key === 'journal.' || key === 'notes.' ||
+          !/^[a-z][A-Za-z0-9._:-]{0,199}$/.test(key) ||
           typeof value !== 'object' || Array.isArray(value))) throw new RequestError(400);
     }
     return body;
   }
+  if (channel === 'journal') throw new RequestError(400);
   if (SYNC.has(body?.action)) {
     if (typeof body.accountId !== 'string' || !UUID.test(body.accountId)) throw new RequestError(400);
     if (body.action === 'syncWrite' && (typeof body.commandId !== 'string' || !UUID.test(body.commandId) ||
@@ -169,7 +174,8 @@ async function read(pool, identity, sql) {
 async function command(pool, identity, body) {
   const sync = SYNC.has(body.action);
   const workspace = WORKSPACE.has(body.action);
-  if ((sync || workspace) && body.accountId !== identity[0]) throw new RequestError(403);
+  const journal = JOURNAL.has(body.action);
+  if ((sync || workspace || journal) && body.accountId !== identity[0]) throw new RequestError(403);
   const client = await pool.connect();
   let discard = false;
   const broken = () => { discard = true; };
@@ -179,7 +185,8 @@ async function command(pool, identity, body) {
     await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');
     const context = await client.query(contextSql + ", set_config('statement_timeout', '5000', true)" + roleGuard, identity);
     if (context.rowCount !== 1) throw new RequestError(503);
-    const sql = workspace ? 'SELECT persistence.workspace($1::jsonb) AS data'
+    const sql = journal ? 'SELECT persistence.journal($1::jsonb) AS data'
+      : workspace ? 'SELECT persistence.workspace($1::jsonb) AS data'
       : sync ? 'SELECT persistence.sync($1::jsonb) AS data' : 'SELECT iam.command($1::jsonb) AS data';
     const { rows } = await client.query(sql, [body]);
     if (discard) throw new RequestError(503);

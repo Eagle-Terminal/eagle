@@ -1,10 +1,11 @@
 export type WorkspaceDocuments = Record<string, Record<string, unknown>>;
 export type WorkspaceDelta = Record<string, Record<string, unknown> | null>;
 export type WorkspaceBase = { generation?: string; rev: number; documents: WorkspaceDocuments };
-export type WorkspacePull = { action: 'workspacePull'; accountId: string; generation?: string; afterRev?: number };
+export type SyncScope = 'workspace' | 'journal';
+export type WorkspacePull = { action: `${SyncScope}Pull`; accountId: string; generation?: string; afterRev?: number };
 export type WorkspacePage = { generation: string; rev: number; reset: boolean; changes: WorkspaceDelta };
 export type WorkspaceWrite = {
-  action: 'workspaceWrite'; accountId: string; generation: string; commandId: string;
+  action: `${SyncScope}Write`; accountId: string; generation: string; commandId: string;
   expectedRev: number; changes: WorkspaceDelta;
 };
 export type ReplicaState = WorkspaceBase & { flight?: WorkspaceWrite };

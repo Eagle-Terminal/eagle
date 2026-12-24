@@ -1,6 +1,6 @@
-# Persistência privada · fases 3 e 4
+# Persistência privada · fases 3 a 5
 
-O terminal continua gravando o workspace no navegador. Em **Settings → Profile**, ative **Appearance sync** para tema global, escala da interface e sons. Ative **Workspace sync** para sincronizar a organização e os estudos do terminal. As duas opções começam desligadas e são independentes por navegador, origem, projeto e conta. Pausar conserva os dados locais e remotos.
+O terminal continua gravando o workspace no navegador. Em **Settings → Profile**, ative **Appearance sync** para tema global, escala da interface e sons. Ative **Workspace sync** para sincronizar a organização e os estudos do terminal. Ative **Journal sync** para incluir o diário e as anotações privadas. As três opções começam desligadas e são independentes por navegador, origem, projeto e conta. Pausar conserva os dados locais e remotos.
 
 ## Antes de ativar
 
@@ -12,14 +12,22 @@ O terminal continua gravando o workspace no navegador. Em **Settings → Profile
 ## Workspace sync
 
 - Entram pastas, dashboards, posições dos painéis nativos, tema por dashboard, barra de ferramentas, favoritos de gráficos, indicadores nativos, desenhos, escalas, modelos, listas, colunas, filtros, índices personalizados, preferências de métricas e definições de alertas. O alerta continua sendo executado pelo terminal aberto.
-- Permanecem locais os scripts e as instalações do Builder, as preferências de Add Apps, métricas privadas, Journal, estratégias, posições, notas, históricos das listas e disparos de alertas. Cotações e caches de mercado ficam fora da sincronização. Um painel privado existente no navegador permanece nele. Um navegador novo recebe o layout nativo.
+- Permanecem locais os scripts e as instalações do Builder, as preferências de Add Apps, métricas privadas, históricos das listas e disparos de alertas. Cotações e caches de mercado ficam fora da sincronização. Um painel privado existente no navegador permanece nele. Um navegador novo recebe o layout nativo.
 - No primeiro uso, uma cópia inicial sem personalizações recebe o conteúdo da conta. Se ambas as cópias já têm alterações, escolha explicitamente qual manter. Se não existir cópia remota, o navegador cria a primeira. Perder a chave de armazenamento local não solicita uma exclusão remota.
 - Depois da primeira sincronização, o cliente compara o último estado confirmado, a versão local e as mudanças remotas. Dashboards e pastas criados independentemente são combinados quando a ordem dos itens existentes foi preservada e os nomes no mesmo grupo continuam únicos.
 - Se dois navegadores renomearem o mesmo dashboard, escolha qual edição manter. As demais mudanças compatíveis são combinadas. O Eagle verifica os dois resultados antes de pedir a decisão. Quando há dependências incompatíveis, como excluir um dashboard em um navegador e editar seu gráfico no outro, a escolha já abrange o workspace inteiro. Uma nova revisão ou edição local pode exigir nova confirmação.
 - Se uma atualização removeria um item privado dependente, o cliente bloqueia a substituição. Mova o item ou escolha explicitamente repor a versão completa do navegador na conta.
 - Antes de aplicar uma mudança recebida, o IndexedDB guarda uma cópia local de recuperação. **Download previous workspace** combina essa cópia com os scripts e as demais preferências atuais. Há um único ponto de recuperação, substituído antes da próxima aplicação remota. Ele não substitui um arquivo de backup externo.
 - O navegador requer IndexedDB e Web Locks. A sincronização agrupa edições por 1,5 s, consulta em primeiro plano a cada minuto e pode ser solicitada em **Sync workspace now**. O bloqueio por conta coordena abas. Uma verificação do valor salvo dentro do bloqueio de gravação evita substituir edições feitas durante a consulta. O estado local e o comando em trânsito sobrevivem a falhas de conexão. O histórico de desfazer da aba reinicia após uma substituição.
-- O cabeçalho `X-Eagle-Sync: workspace` identifica as ações autenticadas em `/api/access`. A função `persistence.workspace(jsonb)` usa a mesma sessão e o mesmo bloqueio por proprietário do núcleo de persistência. A ação `workspacePull` retorna as últimas versões dos documentos alterados desde a revisão solicitada. A ação `workspaceWrite` aplica um lote atômico, com geração da conta, revisão esperada e recibo idempotente. Exclusões mantêm a chave com valor nulo. O limite do workspace é de 4.096 chaves e 3 MiB por conta, incluindo exclusões e a reserva do protocolo. O teto de 120 gravações bem-sucedidas por minuto é compartilhado com a aparência.
+- O cabeçalho `X-Eagle-Sync: workspace` identifica as ações autenticadas em `/api/access`. A função `persistence.workspace(jsonb)` usa a mesma sessão e o mesmo bloqueio por proprietário do núcleo de persistência. A ação `workspacePull` retorna as últimas versões dos documentos alterados desde a revisão solicitada. A ação `workspaceWrite` aplica um lote atômico, com geração da conta, revisão esperada e recibo idempotente. Exclusões mantêm a chave com valor nulo. O limite do workspace é de 4.096 chaves e 3 MiB por conta, incluindo exclusões e a reserva do protocolo. O teto de 120 gravações bem-sucedidas por minuto é compartilhado com a aparência e o Journal.
+
+## Journal sync
+
+- A ativação é independente, mesmo para quem já sincroniza o workspace. Inclui operações e revisões, intervalo do diário, teses privadas, livros de modelos, estratégias nativas com código, pastas e último resultado, posições abertas, caderno, notas de dashboards e de alertas. Inclui capturas manuais anexadas, sem assinar dados de mercado. O código de estratégia é texto privado. Não há publicação ou execução automática.
+- Para notas de dashboards e alertas, sincronize primeiro o workspace correspondente. Se o vínculo estiver ausente durante a restauração, o Eagle interrompe a atualização até o item ser sincronizado ou restaurado. As referências a listas de uma estratégia também dependem da presença dessas listas.
+- O cliente envia apenas os registros alterados e índices de ordem. No primeiro encontro de duas versões preenchidas sem uma base comum, a decisão vale para todo o Journal privado. Em edições posteriores, mudanças independentes são combinadas quando compatíveis e o cliente exige confirmação para conflitos. Uma exclusão com dependências incompatíveis pode exigir uma escolha sobre todo o Journal.
+- **Download before Journal sync** exporta o workspace anterior à última aplicação remota do Journal, junto com os scripts e as preferências atuais. A cópia, a fila e a revisão são separadas das de **Workspace sync**. Para atualizar imediatamente use **Sync journal now**.
+- O canal autenticado `X-Eagle-Sync: journal` usa `journalPull` e `journalWrite` em `/api/access`. A função `persistence.journal(jsonb)` verifica conta, sessão, geração, revisão e recibos. A tabela `persistence.journal_resources` aceita apenas chaves `journal.*` e `notes.*` do proprietário. O limite do Journal é de 4.096 chaves e 3 MiB por conta, incluindo exclusões e reserva do protocolo. Se faltar espaço, as alterações continuam locais.
 
 ## Appearance sync
 
@@ -33,8 +41,8 @@ O cliente usa POST em `/api/access` com sessão autenticada. O servidor usa a id
 
 ## Validação e implantação
 
-1. Depois das seis migrações de acesso, aplique `20261223070058_persistence_core.sql` e `20261223073056_workspace_sync.sql`. Verifique `supabase/tests/readiness.sql` no destino antes de implantar o cliente. A revisão anterior do terminal ignora a nova estrutura.
-2. Em homologação execute `supabase/tests/persistence.sql` e `supabase/tests/workspace.sql` como proprietário das migrações. Cada teste reverte usuários temporários, documentos, testes de permissão e cotas na própria transação.
+1. Depois das seis migrações de acesso, aplique `20261223070058_persistence_core.sql`, `20261223073056_workspace_sync.sql` e `20261224115422_journal_sync.sql`. Verifique `supabase/tests/readiness.sql` no destino antes de implantar o cliente. A revisão anterior do terminal ignora a nova estrutura.
+2. Em homologação execute `supabase/tests/persistence.sql`, `supabase/tests/workspace.sql` e `supabase/tests/journal.sql` como proprietário das migrações. Cada teste reverte usuários temporários, documentos, testes de permissão e cotas na própria transação.
 3. Somente no PostgreSQL local descartável e vazio com nome iniciado em `eagle_test`, use `node supabase/tests/persistence-concurrency.mjs` para disputar revisões e reenvios entre conexões reais.
 4. Execute `npm test` e `npm run build` com configuração de homologação. Confira em dois navegadores autenticados a ativação, a edição, a pausa e a escolha em caso de conflito. Teste o backup em uma origem limpa antes da mudança de domínio.
 

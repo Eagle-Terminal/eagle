@@ -4,23 +4,32 @@ import { accountLocal, accountStorageKey, matchesStorageChange } from '../accoun
 import { readWorkspace, type useWorkspace } from '../useWorkspace.ts';
 import { workspaceTransport } from './client.ts';
 import { openWorkspaceStore } from './workspaceStore.ts';
-import { exchangeWorkspace, type Decision, type WorkspaceResult } from './workspaceSync.ts';
+import { journalCodec } from './journalSync.ts';
+import { MissingNoteOwnerError } from './notesProjection.ts';
+import { dashboardCodec, exchangeWorkspace, type SyncCodec, type Decision, type WorkspaceResult } from './workspaceSync.ts';
 
-const enabledKey = 'eagle.sync.workspace.enabled.v1';
-const checkedKey = 'eagle.sync.workspace.check.v1';
-type Status = WorkspaceResult | { state: 'paused' | 'offline' | 'limited' | 'full' | 'failed' | 'busy' };
+type Status = WorkspaceResult | { state: 'paused' | 'missing' | 'offline' | 'limited' | 'full' | 'failed' | 'busy' };
 type Controls = {
   enabled: boolean; status: Status; accountId: string; toggle(): void; request(decision?: Decision): void;
 };
-const Context = createContext<Controls | null>(null);
-function enabledHere() {
+const Context = createContext<{ workspace: Controls; journal: Controls } | null>(null);
+function enabledHere(enabledKey: string) {
   try { return accountLocal.getItem(enabledKey) === '1'; } catch { return false; }
 }
 
 export function WorkspaceSync({ accountId, workspace, children }: {
   accountId: string; workspace: ReturnType<typeof useWorkspace>; children: ReactNode;
 }) {
-  const [enabled, setEnabled] = useState(enabledHere);
+  const layout = useSyncControls(accountId, workspace, dashboardCodec);
+  const journal = useSyncControls(accountId, workspace, journalCodec);
+  return <Context value={{ workspace: layout, journal }}>{children}</Context>;
+}
+
+function useSyncControls(accountId: string, workspace: ReturnType<typeof useWorkspace>, codec: SyncCodec): Controls {
+  const { scope } = codec;
+  const enabledKey = 'eagle.sync.' + scope + '.enabled.v1';
+  const checkedKey = 'eagle.sync.' + scope + '.check.v1';
+  const [enabled, setEnabled] = useState(() => enabledHere(enabledKey));
   const [status, setStatus] = useState<Status>({ state: 'pending' });
   const trigger = useRef<(force: boolean, decision?: Decision) => void>(() => {});
   const { state, warning, replaceWorkspace } = workspace;
@@ -28,12 +37,12 @@ export function WorkspaceSync({ accountId, workspace, children }: {
 
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
-      if (matchesStorageChange(event, enabledKey)) setEnabled(enabledHere());
+      if (matchesStorageChange(event, enabledKey)) setEnabled(enabledHere(enabledKey));
     };
-    setEnabled(enabledHere());
+    setEnabled(enabledHere(enabledKey));
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
-  }, []);
+  }, [enabledKey]);
 
   useEffect(() => {
     if (!enabled || warning) return;
@@ -67,8 +76,8 @@ export function WorkspaceSync({ accountId, workspace, children }: {
       let delay = 60_000;
       try {
         await navigator.locks.request(accountStorageKey(checkedKey), { signal }, async () => {
-          if (!enabledHere()) return;
-          const store = await openWorkspaceStore(accountId, signal);
+          if (!enabledHere(enabledKey)) return;
+          const store = await openWorkspaceStore(accountId, signal, scope);
           try {
             const elapsed = Date.now() - Number(accountLocal.getItem(checkedKey));
             const recent = !force && !decision && elapsed >= 0 && elapsed < 55_000;
@@ -88,7 +97,7 @@ export function WorkspaceSync({ accountId, workspace, children }: {
                 signal.throwIfAborted();
                 return replaceWorkspace(expected, next);
               },
-            }, store, workspaceTransport(signal), decision, recent);
+            }, store, workspaceTransport(signal, scope), decision, recent, codec);
             signal.throwIfAborted();
             if (result.state === 'synced' && !recent) accountLocal.setItem(checkedKey, String(Date.now()));
             if (result.state === 'pending') delay = 1500;
@@ -97,6 +106,10 @@ export function WorkspaceSync({ accountId, workspace, children }: {
           } finally { store.close(); }
         });
       } catch (error) {
+        if (error instanceof MissingNoteOwnerError) {
+          report({ state: 'missing' });
+          return;
+        }
         const code = (error as { status?: number })?.status;
         const full = code === 413 || (error instanceof DOMException && error.name === 'QuotaExceededError');
         delay = full ? 120_000 : code === 429 ? 60_000 : Math.min(120_000, 2500 * 2 ** Math.min(failures++, 6));
@@ -132,7 +145,7 @@ export function WorkspaceSync({ accountId, workspace, children }: {
       window.removeEventListener('offline', wake);
       document.removeEventListener('visibilitychange', wake);
     };
-  }, [enabled, warning, accountId, replaceWorkspace]);
+  }, [enabled, warning, accountId, replaceWorkspace, enabledKey, checkedKey, scope, codec]);
 
   // Read the latest durable value after a burst. Avoid serializing drawings
   // on every render, pointer movement, or chart zoom event.
@@ -152,13 +165,14 @@ export function WorkspaceSync({ accountId, workspace, children }: {
       setStatus({ state: 'pending' });
     } catch { setStatus({ state: 'failed' }); }
   }
-  return <Context value={{ accountId, enabled, status: warning ? { state: 'paused' } : status,
-    toggle, request: decision => trigger.current(true, decision) }}>{children}</Context>;
+  return { accountId, enabled, status: warning ? { state: 'paused' } : status,
+    toggle, request: decision => trigger.current(true, decision) };
 }
 
 const messages = {
   synced: 'Workspace synced', pending: 'Changes pending', offline: 'Offline. Will retry when connected.',
   busy: 'Syncing…', limited: 'Rate limit reached. Retrying shortly.',
+  missing: 'Some notes belong to dashboards or alerts missing here. Sync or restore the workspace before retrying.',
   paused: 'Paused until local storage is available.', full: 'Storage limit reached. Your changes remain local.',
   failed: 'Sync failed. Check your connection and browser storage. Your local workspace is still available.',
   protected: 'Sync blocked to protect local-only items. Move them first, or replace the entire account workspace with this browser’s version. Download a backup first.',
@@ -167,29 +181,41 @@ const messages = {
 export function WorkspaceSyncSettings() {
   const controls = useContext(Context);
   if (!controls) return null;
+  return <>
+    <SyncSettings controls={controls.workspace} />
+    <SyncSettings controls={controls.journal} journal />
+  </>;
+}
+
+function SyncSettings({ controls, journal = false }: { controls: Controls; journal?: boolean }) {
   const { enabled, status, toggle, request } = controls;
+  const name = journal ? 'journal' : 'workspace';
   return <fieldset className="settings-card">
-    <legend>Workspace sync</legend>
-    <p>Sync dashboards, charts, drawings, watchlists, screeners and alert settings.
-      Journal entries, strategies and Builder scripts stay local. Download a backup before enabling.</p>
+    <legend>{journal ? 'Journal sync' : 'Workspace sync'}</legend>
+    {journal ? <p>Sync private trades, reviews, theses, model books, strategies including code, open positions and notes
+      across your browsers. For notes linked to dashboards or alerts, sync your workspace first. Download a backup before enabling.</p>
+      : <p>Sync dashboards, charts, drawings, watchlists, screeners and alert settings.
+        Builder scripts stay local. Download a backup before enabling.</p>}
     <div className="account-actions">
       <button type="button" className="settings-button" onClick={toggle}>
-        {enabled ? 'Pause workspace sync' : 'Enable workspace sync'}
+        {(enabled ? 'Pause ' : 'Enable ') + name + ' sync'}
       </button>
       {enabled && <button type="button" className="settings-button"
-        disabled={status.state === 'busy' || status.state === 'paused'} onClick={() => request()}>Sync workspace now</button>}
+        disabled={status.state === 'busy' || status.state === 'paused'} onClick={() => request()}>Sync {name} now</button>}
     </div>
     {enabled && status.state === 'conflict' ? <div role="alert">
-      <p>{status.whole ? 'Two different workspaces. Choose which version to use across devices.' :
+      <p>{status.whole ? (journal ? 'Journal data differs. Choose which entire private journal to keep, including positions and notes.' :
+        'Two different workspaces. Choose which version to use across devices.') :
         'Both devices edited the same resources. Choose which edits to keep. Other changes will be combined.'}</p>
-      {!status.whole && <p>{status.keys.length} conflicting item(s) · {status.keys.slice(0, 3).map(key => key.split('.')[0]).join(', ')}</p>}
+      {!status.whole && <p>{status.keys.length} conflicting item(s) · {status.keys.slice(0, 3).map(key =>
+        journal && key.startsWith('journal.') ? key.split('.')[1] : key.split('.')[0]).join(', ')}</p>}
       <p>Download a local backup first. Choosing this browser can replace saved changes on the account.</p>
       <div className="account-actions">{(['local', 'remote'] as const).map(choice =>
         <button type="button" key={choice} className="settings-button"
           onClick={() => request({ collision: status, choice })}>
           {choice === 'local' ? 'Keep this browser' : 'Use account version'}
         </button>)}</div>
-    </div> : status.state !== 'conflict' && (enabled || status.state === 'failed') && <p role="status">{messages[status.state]}</p>}
+    </div> : status.state !== 'conflict' && (enabled || status.state === 'failed') && <p role="status">{journal && status.state === 'synced' ? 'Journal synced' : messages[status.state]}</p>}
     {enabled && status.state === 'protected' && <button type="button" className="settings-button"
       onClick={() => request({ collision: status.collision, choice: 'local' })}>Replace account workspace with this browser</button>}
   </fieldset>;

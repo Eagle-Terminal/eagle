@@ -2,11 +2,11 @@ import { accountLocal, accountStorageKey, storageGeneration } from '../accountSt
 import { eagleFetch } from '../eagleFetch.ts';
 import { createSyncEngine } from './engine.ts';
 import type { PullRequest, WriteRequest, SyncTransport } from './protocol.ts';
-import type { WorkspacePull, WorkspaceTransport, WorkspaceWrite } from './workspaceProtocol.ts';
+import type { SyncScope, WorkspacePull, WorkspaceTransport, WorkspaceWrite } from './workspaceProtocol.ts';
 
 export const cacheKey = 'eagle.sync.v1';
 
-function sender(signal: AbortSignal, channel: '1' | 'workspace') {
+function sender(signal: AbortSignal, channel: '1' | SyncScope) {
   return async (command: PullRequest | WriteRequest | WorkspacePull | WorkspaceWrite) => {
     const response = await eagleFetch('/api/access', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Eagle-Sync': channel },
@@ -17,8 +17,8 @@ function sender(signal: AbortSignal, channel: '1' | 'workspace') {
   };
 }
 
-export function workspaceTransport(signal: AbortSignal): WorkspaceTransport {
-  const send = sender(signal, 'workspace');
+export function workspaceTransport(signal: AbortSignal, scope: SyncScope = 'workspace'): WorkspaceTransport {
+  const send = sender(signal, scope);
   return { pull: send, write: send };
 }
 

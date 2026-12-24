@@ -96,6 +96,24 @@ checks(check_name, ok) as (
       and not has_schema_privilege('eagle_engine',p.pronamespace,'create')
       and not exists (select from data_roles where has_schema_privilege(role_name,p.pronamespace,'usage,create')
         or has_function_privilege(role_name,p.oid,'execute')))),
+  ('journal.private_data', exists (
+    select from pg_class c where c.oid=to_regclass('persistence.journal_resources')
+      and c.relrowsecurity and c.relowner<>'eagle_engine'::regrole
+      and (select string_agg(polcmd::text,'' order by polcmd) from pg_policy
+           where polrelid=c.oid and polroles=array['eagle_engine'::regrole::oid])='arw'
+      and not exists (select from (select role_name from data_roles union all select 'eagle_api') r
+        where has_any_column_privilege(r.role_name,c.oid,'select,insert,update,references')
+           or has_table_privilege(r.role_name,c.oid,'delete,truncate,trigger')))),
+  ('journal.server_only', exists (
+    select from pg_proc p where p.oid=to_regprocedure('persistence.journal(jsonb)')
+      and p.prosecdef and p.provolatile='v' and p.proowner='eagle_engine'::regrole
+      and p.proconfig @> array['search_path=""']
+      and has_schema_privilege('eagle_api',p.pronamespace,'usage')
+      and has_function_privilege('eagle_api',p.oid,'execute')
+      and not has_schema_privilege('eagle_api',p.pronamespace,'create')
+      and not has_schema_privilege('eagle_engine',p.pronamespace,'create')
+      and not exists (select from data_roles where has_schema_privilege(role_name,p.pronamespace,'usage,create')
+        or has_function_privilege(role_name,p.oid,'execute')))),
   ('community.private_schemas', not exists (select from data_roles where
     has_schema_privilege(role_name,'eagle_team','usage,create')
     or has_schema_privilege(role_name,'eagle_private','usage,create')

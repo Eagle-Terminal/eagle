@@ -15,7 +15,7 @@ export function LocalBackup() {
   const [restored, setRestored] = useState(false);
   if (!identity) return null;
 
-  async function download(previous = false) {
+  async function download(previous?: 'workspace' | 'journal') {
     if (!identity || busy) return;
     setError('');
     setBusy(true);
@@ -23,7 +23,7 @@ export function LocalBackup() {
       const generation = storageGeneration();
       let earlier: string | null = null;
       if (previous) {
-        const store = await openWorkspaceStore(identity.actorId, new AbortController().signal);
+        const store = await openWorkspaceStore(identity.actorId, new AbortController().signal, previous);
         try { earlier = await store.recovery(); } finally { store.close(); }
         if (!earlier) { setError('No previous workspace available in this browser.'); return; }
       }
@@ -33,7 +33,7 @@ export function LocalBackup() {
       try {
         const link = document.createElement('a');
         link.href = url;
-        link.download = (previous ? 'eagle-before-sync-' : 'eagle-backup-') + new Date().toISOString().slice(0, 10) + '.json';
+        link.download = (previous ? 'eagle-before-' + previous + '-sync-' : 'eagle-backup-') + new Date().toISOString().slice(0, 10) + '.json';
         link.click();
       } finally { window.setTimeout(() => URL.revokeObjectURL(url), 1000); }
     } catch { setError('Could not export a complete backup. Check that you are signed in and local data is readable.'); }
@@ -92,7 +92,10 @@ export function LocalBackup() {
         <button type="button" className="settings-button" onClick={() => void download()}>Download backup</button>
         {globalThis.indexedDB && <button type="button" className="settings-button"
           title="Workspace before the last incoming change, plus current local scripts and preferences"
-          onClick={() => void download(true)}>Download previous workspace</button>}
+          onClick={() => void download('workspace')}>Download previous workspace</button>}
+        {globalThis.indexedDB && <button type="button" className="settings-button"
+          title="Full workspace before the last incoming Journal change, plus current local scripts and preferences"
+          onClick={() => void download('journal')}>Download before Journal sync</button>}
         <button type="button" className="settings-button" onClick={() => input.current?.click()}>Choose backup</button>
       </div> : <>
         <p role="status">Backup from {new Date(plan.createdAt).toLocaleString()} · {plan.entries} records<br />
