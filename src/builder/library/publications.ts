@@ -11,6 +11,7 @@ export type Publication = Project & {
   draft?: PublishDraft;
   thumbnail?: string;
   owned?: boolean;
+  localOnly?: boolean;
   installs: number;
   stars: number;
   protected: boolean;

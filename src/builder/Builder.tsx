@@ -58,6 +58,23 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
   });
   const [dialog, setDialog] = useState<Dialog>();
   const { files, active } = session;
+  // A downloaded revision may arrive while the editor is open. Refresh only
+  // clean tabs. An edited tab keeps its baseline for the stale-save check.
+  useEffect(() => {
+    const saved = new Map(projects.map(item => [item.id, item]));
+    setSession(previous => {
+      let changed = false;
+      const next = previous.files.map(open => {
+        const current = saved.get(open.id);
+        if (!current || (current.source === open.baseline && current.name === open.name && current.section === open.section))
+          return open;
+        const refreshed = refreshCleanTab(open, current);
+        if (refreshed !== open) changed = true;
+        return refreshed;
+      });
+      return changed ? { ...previous, files: next } : previous;
+    });
+  }, [projects]);
   const file = files.find(item => item.id === active)!;
   const [auto, setAuto] = useState(false);
   const [closed, setClosed] = useState<ClosedTab[]>([]);
@@ -502,7 +519,7 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
           checkSession();
           const saved = projects.some(p => p.id === request.file.id && p.source === request.file.source);
           setDialog(undefined);
-          setMessage('Published v' + version + (saved ? ' to the local library.' : ' · Save privately to keep it in My scripts.'));
+          setMessage('Published v' + version + (saved ? ' to the Public Library.' : ' · Save privately to keep it in My scripts.'));
         }}/> :
       dialog.mode === 'discard' ?
         <ConfirmScriptDialog title="Unsaved changes" action="Discard changes" onCancel={cancel}

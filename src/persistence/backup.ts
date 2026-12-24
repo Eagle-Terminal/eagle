@@ -163,12 +163,16 @@ function validate(entries: unknown, createdAt: string): { entries: Entry[]; plan
   return { entries, plan };
 }
 
-export async function exportLocalBackup(identity: BackupIdentity, previousWorkspace?: string): Promise<string> {
+export type BuilderCheckpoint = { workspace: string | null; projects: string | null; library: string | null };
+
+export async function exportLocalBackup(identity: BackupIdentity, previousWorkspace?: string, builder?: BuilderCheckpoint): Promise<string> {
   const { project, actorId } = identity;
   return withWorkspaceLock({ project, actorId }, () => {
     const entries: Entry[] = [];
+    const originals = builder ? new Map([[workspaceKey, builder.workspace], [projectKey, builder.projects], [libraryKey, builder.library]]) : undefined;
     for (const key of [...fixedKeys, ...prefixes.flatMap(prefix => accountLocal.keysStartingWith(prefix))]) {
-      const value = key === workspaceKey && previousWorkspace !== undefined ? previousWorkspace : accountLocal.getItem(key);
+      const value = originals?.has(key) ? originals.get(key)!
+        : key === workspaceKey && previousWorkspace !== undefined ? previousWorkspace : accountLocal.getItem(key);
       if (value !== null) entries.push({ key, value });
     }
     const createdAt = new Date().toISOString();

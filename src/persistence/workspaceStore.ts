@@ -27,6 +27,7 @@ function checkResources(values: unknown, delta: boolean, scope: SyncScope) {
   check(entries.length <= 4096 && (!delta || entries.length > 0));
   for (const [key, value] of entries) {
     check(/^(journal|notes)\./.test(key) === (scope === 'journal'));
+    check(/^builder\./.test(key) === (scope === 'builder'));
     check(isWorkspaceKey(key) && ((delta && value === null) || (record(value) && jsonValue(value))));
   }
   check(new Blob([JSON.stringify(values)]).size <= 3 * 1024 * 1024);

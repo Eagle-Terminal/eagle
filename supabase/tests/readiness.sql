@@ -114,12 +114,42 @@ checks(check_name, ok) as (
       and not has_schema_privilege('eagle_engine',p.pronamespace,'create')
       and not exists (select from data_roles where has_schema_privilege(role_name,p.pronamespace,'usage,create')
         or has_function_privilege(role_name,p.oid,'execute')))),
+  ('builder.private_data', exists (
+    select from pg_class c where c.oid=to_regclass('persistence.builder_resources')
+      and c.relrowsecurity and c.relowner<>'eagle_engine'::regrole
+      and (select string_agg(polcmd::text,'' order by polcmd) from pg_policy
+           where polrelid=c.oid and polroles=array['eagle_engine'::regrole::oid])='arw'
+      and not exists (select from (select role_name from data_roles union all select 'eagle_api') r
+        where has_any_column_privilege(r.role_name,c.oid,'select,insert,update,references')
+           or has_table_privilege(r.role_name,c.oid,'delete,truncate,trigger')))),
+  ('builder.server_only', exists (
+    select from pg_proc p where p.oid=to_regprocedure('persistence.builder(jsonb)')
+      and p.prosecdef and p.provolatile='v' and p.proowner='eagle_engine'::regrole
+      and p.proconfig @> array['search_path=""']
+      and has_schema_privilege('eagle_api',p.pronamespace,'usage')
+      and has_function_privilege('eagle_api',p.oid,'execute')
+      and not has_schema_privilege('eagle_api',p.pronamespace,'create')
+      and not has_schema_privilege('eagle_engine',p.pronamespace,'create')
+      and not exists (select from data_roles where has_schema_privilege(role_name,p.pronamespace,'usage,create')
+        or has_function_privilege(role_name,p.oid,'execute')))),
+  ('builder.install_mirror', exists (
+    select from pg_trigger where tgname='sync_builder_install' and tgenabled in ('O','A')
+      and tgrelid=to_regclass('persistence.builder_resources')
+      and tgfoid=to_regprocedure('eagle_private.sync_builder_install()') and tgtype=21)
+    and not exists (select from data_roles where
+      has_function_privilege(role_name,'eagle_private.sync_builder_install()','execute'))),
+  ('community.latest', exists (
+    select from pg_class c where c.oid=to_regclass('public.library_latest')
+      and c.relkind='v' and c.reloptions @> array['security_invoker=true']
+      and has_table_privilege('authenticated',c.oid,'select')
+      and not exists (select from data_roles r where r.role_name<>'authenticated'
+        and has_any_column_privilege(r.role_name,c.oid,'select')))),
   ('community.private_schemas', not exists (select from data_roles where
     has_schema_privilege(role_name,'eagle_team','usage,create')
     or has_schema_privilege(role_name,'eagle_private','usage,create')
     or has_schema_privilege(role_name,'eagle_rpc','create')
     or has_schema_privilege(role_name,'eagle_rpc','usage') <> (role_name='authenticated'))),
-  ('community.rpc', (select count(*)=21 and count(*) filter (where exposed)=10
+  ('community.rpc', (select count(*)=23 and count(*) filter (where exposed)=11
     and count(*) filter (where not exposed and proname='member_id')=1
     and bool_and(prosecdef<>exposed and coalesce(proconfig @> array['search_path=""'],false)
       and has_function_privilege('authenticated',oid,'execute')
@@ -134,11 +164,11 @@ checks(check_name, ok) as (
         or has_table_privilege(r.role_name,t.oid,'delete,truncate,trigger')))),
   ('community.catalogue', (select bool_and(has_table_privilege('authenticated',t.oid,'select')
     and not has_table_privilege('authenticated',t.oid,'truncate,trigger')
-    and has_any_column_privilege('authenticated',t.oid,'update')=(relname='library_installs')
+    and not has_any_column_privilege('authenticated',t.oid,'update')
     and has_any_column_privilege('authenticated',t.oid,'insert')=
-      (relname in ('library_installs','library_favorites','library_comments','library_follows'))
+      (relname in ('library_favorites','library_comments','library_follows'))
     and has_table_privilege('authenticated',t.oid,'delete')=
-      (relname in ('library_installs','library_favorites','library_comments','library_follows'))
+      (relname in ('library_favorites','library_comments','library_follows'))
     and exists (select from pg_policy p where p.polrelid=t.oid and not p.polpermissive
       and p.polname='require_active_member' and p.polcmd='*' and p.polroles=array['authenticated'::regrole::oid]
       and pg_get_expr(p.polqual,p.polrelid) like '%eagle_rpc.member_id()%'

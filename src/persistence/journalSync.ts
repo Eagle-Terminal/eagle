@@ -1,4 +1,4 @@
-import { parseWorkspace, type Workspace } from '../workspace.ts';
+import { initialWorkspace, parseWorkspace, type Workspace } from '../workspace.ts';
 import { serializeWorkspace } from '../dashboard/workspaceCompatibility.ts';
 import { hydrateJournal, projectJournal } from './journalProjection.ts';
 import { assertNoteOwners, hydrateNotes, projectNotes, validateNotes } from './notesProjection.ts';
@@ -47,6 +47,8 @@ function mergeIndex(before: Index | undefined, left: Index, right: Index, lists:
 
 export const journalCodec: SyncCodec = {
   scope: 'journal',
+  empty: initialWorkspace,
+  recovery: serializeWorkspace,
   project,
   hydrate(state, documents) {
     const { journal, notes } = split(documents);

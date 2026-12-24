@@ -72,7 +72,7 @@ export function PublicLibrary({ projects, openBuilder, openCopy, editOriginal, v
             unavailable={unavailable} onRemove={setRemoving}
             onSelect={id => { select(id); setReading(true); }} onReset={empty ? undefined : resetFilters}/>
         </div>
-        {item ? <LibraryPreview key={item.id} item={item} projects={projects}
+        {item ? <LibraryPreview key={item.id + ':' + item.version} item={item} projects={projects}
           actions={actions} library={view} openCopy={openCopy} editOriginal={editOriginal}
           expanded={expanded} expand={() => setExpanded(!expanded)}
           back={() => { setExpanded(false); setReading(false); }}/> :

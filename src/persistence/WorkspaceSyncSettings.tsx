@@ -1,18 +1,18 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { accountLocal, accountStorageKey, matchesStorageChange } from '../accountStorage.ts';
-import { readWorkspace, type useWorkspace } from '../useWorkspace.ts';
+import { builderStorageChanged, readWorkspace, type useWorkspace } from '../useWorkspace.ts';
 import { workspaceTransport } from './client.ts';
 import { openWorkspaceStore } from './workspaceStore.ts';
 import { journalCodec } from './journalSync.ts';
 import { MissingNoteOwnerError } from './notesProjection.ts';
 import { dashboardCodec, exchangeWorkspace, type SyncCodec, type Decision, type WorkspaceResult } from './workspaceSync.ts';
 
-type Status = WorkspaceResult | { state: 'paused' | 'missing' | 'offline' | 'limited' | 'full' | 'failed' | 'busy' };
+type Status = WorkspaceResult | { state: 'paused' | 'builderMissing' | 'missing' | 'offline' | 'limited' | 'full' | 'failed' | 'busy' };
 type Controls = {
   enabled: boolean; status: Status; accountId: string; toggle(): void; request(decision?: Decision): void;
 };
-const Context = createContext<{ workspace: Controls; journal: Controls } | null>(null);
+const Context = createContext<{ workspace: Controls; journal: Controls; builder: Controls } | null>(null);
 function enabledHere(enabledKey: string) {
   try { return accountLocal.getItem(enabledKey) === '1'; } catch { return false; }
 }
@@ -22,11 +22,12 @@ export function WorkspaceSync({ accountId, workspace, children }: {
 }) {
   const layout = useSyncControls(accountId, workspace, dashboardCodec);
   const journal = useSyncControls(accountId, workspace, journalCodec);
-  return <Context value={{ workspace: layout, journal }}>{children}</Context>;
+  const builder = useSyncControls(accountId, workspace, 'builder');
+  return <Context value={{ workspace: layout, journal, builder }}>{children}</Context>;
 }
 
-function useSyncControls(accountId: string, workspace: ReturnType<typeof useWorkspace>, codec: SyncCodec): Controls {
-  const { scope } = codec;
+function useSyncControls(accountId: string, workspace: ReturnType<typeof useWorkspace>, codec: SyncCodec | 'builder'): Controls {
+  const scope = codec === 'builder' ? codec : codec.scope;
   const enabledKey = 'eagle.sync.' + scope + '.enabled.v1';
   const checkedKey = 'eagle.sync.' + scope + '.check.v1';
   const [enabled, setEnabled] = useState(() => enabledHere(enabledKey));
@@ -86,7 +87,10 @@ function useSyncControls(accountId: string, workspace: ReturnType<typeof useWork
               setStatus(current => current.state === 'conflict' || current.state === 'protected'
                 ? current : { state: 'busy' });
             }
-            const result = await exchangeWorkspace(accountId, {
+            const api = workspaceTransport(signal, scope);
+            const result = codec === 'builder'
+              ? await (await import('./builderSync.ts')).exchangeBuilder(accountId, replaceWorkspace, store, api, signal, decision, recent)
+              : await exchangeWorkspace(accountId, {
               read() {
                 signal.throwIfAborted();
                 const current = readWorkspace();
@@ -97,7 +101,7 @@ function useSyncControls(accountId: string, workspace: ReturnType<typeof useWork
                 signal.throwIfAborted();
                 return replaceWorkspace(expected, next);
               },
-            }, store, workspaceTransport(signal, scope), decision, recent, codec);
+            }, store, api, decision, recent, codec);
             signal.throwIfAborted();
             if (result.state === 'synced' && !recent) accountLocal.setItem(checkedKey, String(Date.now()));
             if (result.state === 'pending') delay = 1500;
@@ -106,6 +110,10 @@ function useSyncControls(accountId: string, workspace: ReturnType<typeof useWork
           } finally { store.close(); }
         });
       } catch (error) {
+        if (scope === 'builder' && error instanceof Error && error.name === 'MissingBuilderOwnerError') {
+          report({ state: 'builderMissing' });
+          return;
+        }
         if (error instanceof MissingNoteOwnerError) {
           report({ state: 'missing' });
           return;
@@ -133,6 +141,14 @@ function useSyncControls(accountId: string, workspace: ReturnType<typeof useWork
       void run(force);
     };
     const wake = () => { notBefore = 0; later(400); };
+    const saved = () => { if (!busy) later(1500); else again = true; };
+    const storage = (event: StorageEvent) => {
+      if (matchesStorageChange(event, 'eagle.builder.v1', 'eagle.library.v1')) saved();
+    };
+    if (scope === 'builder') {
+      window.addEventListener(builderStorageChanged, saved);
+      window.addEventListener('storage', storage);
+    }
     window.addEventListener('online', wake);
     window.addEventListener('offline', wake);
     document.addEventListener('visibilitychange', wake);
@@ -141,6 +157,8 @@ function useSyncControls(accountId: string, workspace: ReturnType<typeof useWork
       controller.abort();
       trigger.current = () => {};
       window.clearTimeout(timer);
+      window.removeEventListener(builderStorageChanged, saved);
+      window.removeEventListener('storage', storage);
       window.removeEventListener('online', wake);
       window.removeEventListener('offline', wake);
       document.removeEventListener('visibilitychange', wake);
@@ -172,6 +190,7 @@ function useSyncControls(accountId: string, workspace: ReturnType<typeof useWork
 const messages = {
   synced: 'Workspace synced', pending: 'Changes pending', offline: 'Offline. Will retry when connected.',
   busy: 'Syncing…', limited: 'Rate limit reached. Retrying shortly.',
+  builderMissing: 'Some scripts need dashboards or charts missing here. Sync or restore the workspace before retrying.',
   missing: 'Some notes belong to dashboards or alerts missing here. Sync or restore the workspace before retrying.',
   paused: 'Paused until local storage is available.', full: 'Storage limit reached. Your changes remain local.',
   failed: 'Sync failed. Check your connection and browser storage. Your local workspace is still available.',
@@ -184,18 +203,21 @@ export function WorkspaceSyncSettings() {
   return <>
     <SyncSettings controls={controls.workspace} />
     <SyncSettings controls={controls.journal} journal />
+    <SyncSettings controls={controls.builder} builder />
   </>;
 }
 
-function SyncSettings({ controls, journal = false }: { controls: Controls; journal?: boolean }) {
+function SyncSettings({ controls, journal = false, builder = false }: { controls: Controls; journal?: boolean; builder?: boolean }) {
   const { enabled, status, toggle, request } = controls;
-  const name = journal ? 'journal' : 'workspace';
+  const name = builder ? 'Builder' : journal ? 'journal' : 'workspace';
   return <fieldset className="settings-card">
-    <legend>{journal ? 'Journal sync' : 'Workspace sync'}</legend>
-    {journal ? <p>Sync private trades, reviews, theses, model books, strategies including code, open positions and notes
+    <legend>{builder ? 'Builder sync' : journal ? 'Journal sync' : 'Workspace sync'}</legend>
+    {builder ? <p>Sync saved scripts, Add Apps and library installations privately. Sync the workspace first for dashboard links.
+      Drafts stay on this browser. Only Publish shares a script with the community. Download a backup before enabling.</p>
+      : journal ? <p>Sync private trades, reviews, theses, model books, strategies including code, open positions and notes
       across your browsers. For notes linked to dashboards or alerts, sync your workspace first. Download a backup before enabling.</p>
       : <p>Sync dashboards, charts, drawings, watchlists, screeners and alert settings.
-        Builder scripts stay local. Download a backup before enabling.</p>}
+        Builder scripts have a separate sync option. Download a backup before enabling.</p>}
     <div className="account-actions">
       <button type="button" className="settings-button" onClick={toggle}>
         {(enabled ? 'Pause ' : 'Enable ') + name + ' sync'}
@@ -204,18 +226,20 @@ function SyncSettings({ controls, journal = false }: { controls: Controls; journ
         disabled={status.state === 'busy' || status.state === 'paused'} onClick={() => request()}>Sync {name} now</button>}
     </div>
     {enabled && status.state === 'conflict' ? <div role="alert">
-      <p>{status.whole ? (journal ? 'Journal data differs. Choose which entire private journal to keep, including positions and notes.' :
+      <p>{status.whole ? (builder ? 'Builder data differs. Choose which full set of private scripts, apps and installations to keep.' :
+        journal ? 'Journal data differs. Choose which entire private journal to keep, including positions and notes.' :
         'Two different workspaces. Choose which version to use across devices.') :
         'Both devices edited the same resources. Choose which edits to keep. Other changes will be combined.'}</p>
       {!status.whole && <p>{status.keys.length} conflicting item(s) · {status.keys.slice(0, 3).map(key =>
-        journal && key.startsWith('journal.') ? key.split('.')[1] : key.split('.')[0]).join(', ')}</p>}
+        (builder || journal) && key.includes('.') ? key.split('.')[1] : key.split('.')[0]).join(', ')}</p>}
       <p>Download a local backup first. Choosing this browser can replace saved changes on the account.</p>
       <div className="account-actions">{(['local', 'remote'] as const).map(choice =>
         <button type="button" key={choice} className="settings-button"
           onClick={() => request({ collision: status, choice })}>
           {choice === 'local' ? 'Keep this browser' : 'Use account version'}
         </button>)}</div>
-    </div> : status.state !== 'conflict' && (enabled || status.state === 'failed') && <p role="status">{journal && status.state === 'synced' ? 'Journal synced' : messages[status.state]}</p>}
+    </div> : status.state !== 'conflict' && (enabled || status.state === 'failed') && <p role="status">{status.state === 'synced' && builder ? 'Builder synced' :
+      journal && status.state === 'synced' ? 'Journal synced' : messages[status.state]}</p>}
     {enabled && status.state === 'protected' && <button type="button" className="settings-button"
       onClick={() => request({ collision: status.collision, choice: 'local' })}>Replace account workspace with this browser</button>}
   </fieldset>;

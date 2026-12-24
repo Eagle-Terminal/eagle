@@ -37,15 +37,15 @@ export function usePublicationComments(item: Publication, comments: readonly Lib
           disabled={busy} maxLength={1000} placeholder="Write a comment…" rows={2}/>
         <div className="eb-toolbar">
           {error ? <span role="alert">{error}</span> :
-            <span>Comments are saved on this browser.</span>}
+            <span>{actions.loadSource && !item.localOnly ? 'Comments are visible to other members.' : 'Comments are saved on this browser.'}</span>}
           <button type="submit" className="eb-save" disabled={busy || !message.trim()}>Add comment</button>
         </div>
       </form>
       <ol ref={list} aria-label="Publication comments">
-        {comments.map(({ id, text, created, owned, author }) => <li key={id}>
+        {comments.map(({ id, text, created, owned, author, byAuthor }) => <li key={id}>
           <div>
             <strong>{author}</strong>
-            {owned && item.owned && <span>Author</span>}
+            {(byAuthor ?? (owned && item.owned)) && <span>Author</span>}
             <time dateTime={new Date(created).toISOString()}>{formatDate.format(created)}</time>
             {owned && <button type="button" aria-label="Remove comment" title="Remove comment" disabled={busy}
               onClick={() => void submit(id)}><Icon name="close" size={13}/></button>}

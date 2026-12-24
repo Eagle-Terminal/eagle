@@ -83,7 +83,7 @@ export function CommunityList({ items, selected, filters, emptyMessage, change, 
           <PublicationThumbnail item={item}/>
           <span className="el-description">
             <strong title={item.name}>{item.name}</strong>
-            <small>by {item.author}</small>
+            <small>{item.localOnly ? 'Local only · ' : 'by '}{item.author}</small>
             <small>{item.type} · {sectionLabel(item.section)}</small>
           </span>
           <span className="el-stats">

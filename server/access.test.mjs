@@ -53,7 +53,7 @@ function fixture(settings = env) {
       state.queries.push([sql, params]);
       if (sql.startsWith('SELECT set_config')) return { rowCount: Number(state.role) };
       if (sql === 'ROLLBACK' && state.broken) throw new Error('test rollback failure');
-      if (sql.includes('iam.') || sql.includes('persistence.sync(') || sql.includes('persistence.workspace(') || sql.includes('persistence.journal(')) {
+      if (sql.includes('iam.') || sql.includes('persistence.sync(') || sql.includes('persistence.workspace(') || sql.includes('persistence.journal(') || sql.includes('persistence.builder(')) {
         if (state.disconnect) client.emit('error', new Error('disconnected'));
         if (state.onRead) state.onRead();
         if (state.error) throw Object.assign(new Error('private database details'), { code: state.error });
@@ -127,6 +127,31 @@ test('only the authenticated workspace channel accepts large delta writes', asyn
     assert.equal((await send(body)).status, 200);
     assert.deepEqual(state.queries.at(-2), ['SELECT persistence.workspace($1::jsonb) AS data', [body]]);
     assert.equal(state.queries.at(-1)[0], 'COMMIT');
+  }
+});
+
+test('private builder writes never accept foreign keys, channels or owners', async t => {
+  const state = fixture();
+  const url = await listen(t, createWebServer({ access: state.access })) + '/api/access';
+  const send = (body, channel = 'builder') => {
+    const request = json(body);
+    request.headers['X-Eagle-Sync'] = channel;
+    return fetch(url, request);
+  };
+  const pull = { action: 'builderPull', accountId: claims.sub };
+  const write = { ...pull, action: 'builderWrite', commandId: command.commandId, generation: claims.session_id,
+    expectedRev: 0, changes: { 'builder.projects.x': { source: 'a'.repeat(90_000) }, 'builder.apps.y': null } };
+  assert.equal((await send({ ...write, accountId: command.commandId })).status, 403);
+  for (const key of ['notes.x', 'journal.x', 'navigation', 'builder.'])
+    assert.equal((await send({ ...write, changes: { [key]: {} } })).status, 400);
+  for (const channel of ['workspace', 'journal']) {
+    assert.equal((await send(write, channel)).status, 400);
+    assert.equal((await send({ ...write, action: channel + 'Write' }, channel)).status, 400);
+  }
+  assert.equal((await send(command)).status, 400);
+  for (const body of [pull, write]) {
+    assert.equal((await send(body)).status, 200);
+    assert.deepEqual(state.queries.at(-2), ['SELECT persistence.builder($1::jsonb) AS data', [body]]);
   }
 });
 

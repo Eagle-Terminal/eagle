@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { accountSession } from '../accountStorage.ts';
+import { useEffect, useState } from 'react';
+import { accountSession, matchesStorageChange } from '../accountStorage.ts';
 import { Builder } from '../builder/Builder.tsx';
 import { initialSession, originalSession, projectKey, readProjects, sessionKey } from '../builder/scripts.ts';
 import { copyScript } from '../builder/scriptTabs.ts';
@@ -29,11 +29,22 @@ export function AppStudio(props: StudioProps) {
 }
 
 function Studio({ page, state, commit, openBuilder }: StudioProps) {
-  const [projects, setProjects] = useState(() => {
+  function loadSaved() {
     try { return readProjects(); } catch { return null; }
-  });
+  }
+  const [projects, setProjects] = useState(loadSaved);
+  useEffect(() => {
+    const refresh = () => setProjects(loadSaved());
+    const storage = (event: StorageEvent) => { if (matchesStorageChange(event, projectKey)) refresh(); };
+    window.addEventListener('eagle:builder-received', refresh);
+    window.addEventListener('storage', storage);
+    return () => {
+      window.removeEventListener('eagle:builder-received', refresh);
+      window.removeEventListener('storage', storage);
+    };
+  }, []);
 
-  const library = useLibrary(state, commit);
+  const library = useLibrary(state, commit, page === 'public-library');
   if (page === 'public-library') return <>
     {library.error && <div role="alert" className="storage-warning">{library.error}</div>}
     <PublicLibrary projects={projects ?? []} view={library.view} actions={library.actions} openBuilder={openBuilder}

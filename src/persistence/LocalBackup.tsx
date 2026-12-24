@@ -15,7 +15,7 @@ export function LocalBackup() {
   const [restored, setRestored] = useState(false);
   if (!identity) return null;
 
-  async function download(previous?: 'workspace' | 'journal') {
+  async function download(previous?: 'workspace' | 'journal' | 'builder') {
     if (!identity || busy) return;
     setError('');
     setBusy(true);
@@ -27,7 +27,9 @@ export function LocalBackup() {
         try { earlier = await store.recovery(); } finally { store.close(); }
         if (!earlier) { setError('No previous workspace available in this browser.'); return; }
       }
-      const json = await exportLocalBackup(identity, earlier ?? undefined);
+      const json = previous === 'builder' && earlier
+        ? await exportLocalBackup(identity, undefined, JSON.parse(earlier))
+        : await exportLocalBackup(identity, earlier ?? undefined);
       if (generation !== storageGeneration()) throw Error();
       const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
       try {
@@ -96,6 +98,9 @@ export function LocalBackup() {
         {globalThis.indexedDB && <button type="button" className="settings-button"
           title="Full workspace before the last incoming Journal change, plus current local scripts and preferences"
           onClick={() => void download('journal')}>Download before Journal sync</button>}
+        {globalThis.indexedDB && <button type="button" className="settings-button"
+          title="Workspace, saved scripts and local library before the last incoming Builder change"
+          onClick={() => void download('builder')}>Download before Builder sync</button>}
         <button type="button" className="settings-button" onClick={() => input.current?.click()}>Choose backup</button>
       </div> : <>
         <p role="status">Backup from {new Date(plan.createdAt).toLocaleString()} · {plan.entries} records<br />

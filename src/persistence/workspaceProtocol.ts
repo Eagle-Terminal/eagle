@@ -1,7 +1,7 @@
 export type WorkspaceDocuments = Record<string, Record<string, unknown>>;
 export type WorkspaceDelta = Record<string, Record<string, unknown> | null>;
 export type WorkspaceBase = { generation?: string; rev: number; documents: WorkspaceDocuments };
-export type SyncScope = 'workspace' | 'journal';
+export type SyncScope = 'workspace' | 'journal' | 'builder';
 export type WorkspacePull = { action: `${SyncScope}Pull`; accountId: string; generation?: string; afterRev?: number };
 export type WorkspacePage = { generation: string; rev: number; reset: boolean; changes: WorkspaceDelta };
 export type WorkspaceWrite = {

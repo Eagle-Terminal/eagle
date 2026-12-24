@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { hasAccessSession } from '../eagleFetch.ts';
 import { ActionMenu } from '../ActionMenu.tsx';
 import { WatchActionIcon } from '../dashboard/WatchActionIcon.tsx';
 import { APP_SECTIONS, sectionLabel } from '../dashboard/catalog.ts';
@@ -277,7 +278,7 @@ export function PublishDialog({ file, author, thumbnail, publication, onPublish,
             onChange={() => change({ protected: true })} aria-labelledby="eb-protected-source" aria-describedby="eb-protected-description"/>
           <DialogIcon name="shield" size={19}/>
           <span><strong id="eb-protected-source">Protected source</strong>
-            <small id="eb-protected-description">Hidden from readers in the UI. Stored on this device.</small></span>
+            <small id="eb-protected-description">{hasAccessSession() ? 'Only you can run or install this version.' : 'Hidden from readers in the UI. Stored on this device.'}</small></span>
         </label>
       </div>
     </div>
@@ -290,7 +291,8 @@ export function PublishDialog({ file, author, thumbnail, publication, onPublish,
     </div>
     <footer style={error ? { height: 'auto', minHeight: 22 } : undefined}>
       <span id="eb-publish-notice" aria-live="polite">
-        {error ? <span role="alert">{error}</span> : missing || (busy ? 'Publishing…' : 'Local only · Access is fixed on first publish.')}
+        {error ? <span role="alert">{error}</span> : missing || (busy ? 'Publishing…' :
+          (hasAccessSession() ? 'Visible to members' : 'Local only') + ' · Access is fixed on first publish.')}
       </span>
       <button type="button" onClick={onCancel} disabled={busy}>Cancel</button>
       <button type="button" className="eb-primary" aria-describedby="eb-publish-notice" disabled={!!missing || busy}

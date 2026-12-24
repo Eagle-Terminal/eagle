@@ -42,6 +42,31 @@ export function eagleTeamFetch(name: string, args?: Record<string, unknown>, sig
   });
 }
 
+const libraryReads = new Set([
+  'library_publications', 'library_releases', 'library_latest', 'library_sources',
+  'library_comments', 'library_follows', 'library_favorites',
+]);
+const libraryWrites = new Set(['library_comments', 'library_follows', 'library_favorites']);
+const libraryCalls = new Set(['library_my_projects', 'library_counts', 'library_authors', 'library_publish']);
+
+// Use the existing verified session and the project's publishable key. Only
+// the approved catalog operations are reachable here, never a caller's URL.
+export function eagleLibraryFetch(target: string, method: 'GET' | 'DELETE' | 'POST',
+  query: Record<string, string>, data?: Record<string, unknown>, signal?: AbortSignal): Promise<Response> {
+  const rpc = libraryCalls.has(target);
+  if (!provider || !project || (rpc ? method !== 'POST' :
+      !(method === 'GET' ? libraryReads : libraryWrites).has(target))) {
+    return Promise.reject(new Error('Invalid Eagle Library request'));
+  }
+  const path = project.url + '/rest/v1/' + (rpc ? 'rpc/' : '') + target;
+  const timeout = AbortSignal.timeout(20_000);
+  return authorizedFetch(provider, path + '?' + new URLSearchParams(query), {
+    method, headers: { apikey: project.key, 'Content-Type': 'application/json' },
+    body: method === 'POST' ? JSON.stringify(data ?? {}) : undefined,
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  });
+}
+
 function authorizedFetch(session: TokenProvider, path: string, init?: RequestInit) {
   return session().then(async token => {
     if (!token || session !== provider) throw new Error('Eagle session changed');

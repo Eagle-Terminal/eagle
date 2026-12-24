@@ -14,6 +14,10 @@ const sessionWarning = 'Changes could not be saved in this browser. They will ap
 
 type Snapshot = { state: Workspace; saved: string | null; warning: string; savedView?: ReturnType<typeof workspaceView> };
 export type ApplyAction = (action: Action) => Promise<boolean>;
+export type BuilderStoreChange = {
+  key: 'eagle.builder.v1' | 'eagle.library.v1'; before: string | null; after: string | null;
+};
+export const builderStorageChanged = 'eagle:builder-storage-changed';
 type BuilderChange = { state: Workspace; value: string; reconcile: (previous: Workspace) => Workspace };
 export type CommitBuilderProject = (key: string, prepare: (state: Workspace) => BuilderChange) => Promise<void>;
 
@@ -180,6 +184,7 @@ export function useWorkspace() {
       history.current = compatible.reverse();
       return next;
     }, true);
+    window.dispatchEvent(new window.Event(builderStorageChanged));
   }, [transact]);
 
   const undo = useCallback(() => transact(current => {
@@ -199,10 +204,32 @@ export function useWorkspace() {
 
   // The download was prepared from a specific raw snapshot. Compare it again
   // under the workspace lock before touching any current or tab-local state.
-  const replaceWorkspace = useCallback((expected: string | null, incoming: Workspace) => transact(current => {
-    if (current.warning || current.saved !== expected) return current;
+  const replaceWorkspace = useCallback((expected: string | null, incoming: Workspace,
+    records: BuilderStoreChange[] = []) => transact(current => {
+    if (current.warning || current.saved !== expected ||
+        records.some(record => accountLocal.getItem(record.key) !== record.before)) return current;
     const state = keepWorkspaceView(incoming, workspaceView(current.state));
-    const next = persistWorkspace(current, state);
+    // No awaits inside the workspace lock. Shrink first so that a full store
+    // can still accept a replacement. Restore exact bytes on a quota failure.
+    const writes = records.filter(r => r.after !== r.before)
+      .sort((a, b) => ((a.after?.length ?? 0) - (a.before?.length ?? 0)) - ((b.after?.length ?? 0) - (b.before?.length ?? 0)));
+    const written: BuilderStoreChange[] = [];
+    function set(key: string, value: string | null) {
+      if (value === null) accountLocal.removeItem(key);
+      else accountLocal.setItem(key, value);
+    }
+    let next: Snapshot;
+    try {
+      for (const record of writes) {
+        set(record.key, record.after);
+        written.push(record);
+      }
+      next = persistWorkspace(current, state);
+      if (next.warning && writes.length) throw new DOMException('Cannot save Builder workspace.', 'QuotaExceededError');
+    } catch (reason) {
+      for (const record of written.reverse()) set(record.key, record.before);
+      throw reason;
+    }
     if (next.warning) return { ...current, warning: next.warning };
     history.current = [];
     return next;
