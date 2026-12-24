@@ -42,19 +42,14 @@ begin
     sid := gen_random_uuid();
     address := person::text||'@example.invalid';
     perform set_config('fixture.'||who,person::text,true),set_config('fixture.'||who||'_session',sid::text,true);
-    insert into iam.invites(email_norm,expires_at,invited_by)
-      values(address,clock_timestamp()+interval '1 hour',(select id from iam.accounts limit 1));
-    insert into auth.users(id,email,email_confirmed_at,invited_at,is_anonymous)
-      values(person,address,now(),clock_timestamp(),false);
+    insert into auth.users(id,email,email_confirmed_at,is_anonymous)
+      values(person,address,now(),false);
     insert into auth.sessions(id,user_id,created_at) values(sid,person,clock_timestamp());
     insert into iam.accounts(id,status,role,approved_at)
       values(person,'active',case when who='bob' then 'admin' else 'member' end,now());
     insert into ops.sync_heads(owner_id) values(person);
-    update iam.invites set accepted_by=person,state='accepted',accepted_at=clock_timestamp()
-      where email_norm=address;
   end loop;
 end $$;
-set constraints auth.eagle_auth_invite_only immediate;
 
 set local role eagle_api;
 do $$

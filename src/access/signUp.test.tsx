@@ -1,0 +1,246 @@
+import { cleanup, click, dispatch, render } from '../../test/render.mjs';
+import assert from 'node:assert/strict';
+import { afterEach, test } from 'node:test';
+import type { TestContext } from 'node:test';
+import { AuthClient } from '@supabase/supabase-js';
+import { accountStorageKey } from '../accountStorage.ts';
+import { createAccess } from './Access.tsx';
+import { googleFlowStarted, takeAuthLink } from './configuration.ts';
+import { startGoogle } from './google.ts';
+import { authStorageKey } from './session.ts';
+
+const email = 'new@example.com';
+const password = 'example-password';
+const payload = Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url');
+const access_token = 'e30.' + payload + '.dGVzdA';
+const user = { id: 'newcomer', email, email_confirmed_at: '2026-01-01T10:05:00Z' };
+
+function setup(t: TestContext, name: string) {
+  const config = { url: 'https://eagle-' + name + '.invalid', key: 'sb_publishable_test' };
+  const init = t.mock.method(AuthClient.prototype, 'initialize');
+  t.after(async () => { for (const call of init.mock.calls) await call.this.dispose(); });
+  return { config, storage: authStorageKey(config.url) };
+}
+
+const labelled = (container: HTMLElement, label: string) => {
+  const match = [...container.querySelectorAll('button')].find(item => item.textContent === label);
+  assert.ok(match, 'Missing button ' + label);
+  return match;
+};
+
+function fill(container: HTMLElement, confirm = password) {
+  const form = container.querySelector('form')!;
+  form.querySelector<HTMLInputElement>('[name=email]')!.value = email;
+  form.querySelector<HTMLInputElement>('[name=password]')!.value = password;
+  form.querySelector<HTMLInputElement>('[name=confirm]')!.value = confirm;
+  return dispatch(form, new window.Event('submit', { bubbles: true, cancelable: true }));
+}
+
+const account = (status: string) => Response.json({ account: { id: user.id, status, role: 'member', expiresAt: null } });
+
+afterEach(async () => {
+  await cleanup();
+  localStorage.clear();
+  sessionStorage.clear();
+  window.history.replaceState(null, '', '/');
+});
+
+test('sign-up needs no invitation and never reveals an existing account', async t => {
+  const { config, storage } = setup(t, 'signup');
+  const replies = [
+    Response.json({ ...user, email_confirmed_at: null, identities: [{ id: 'x' }] }),
+    Response.json({ ...user, email_confirmed_at: null, identities: [] }),
+    Response.json({ error_code: 'user_already_exists', msg: 'User already registered' }, { status: 422 }),
+  ];
+  const calls = t.mock.method(globalThis, 'fetch', async () => replies.shift());
+  const Login = await createAccess(config, null);
+  const shown = new Set<string>();
+  for (let index = 1; index <= 3; index++) {
+    const view = await render(<Login />);
+    await click(labelled(view.container, 'Create account'));
+    assert.ok([...view.container.querySelectorAll<HTMLInputElement>('[type=password]')].every(input => input.minLength === 8));
+    await fill(view.container, 'different');
+    assert.match(view.container.textContent!, /do not match/);
+    assert.equal(calls.mock.callCount(), index - 1);
+    await fill(view.container);
+    assert.equal(calls.mock.callCount(), index);
+    assert.equal(view.container.querySelector('[role=alert]'), null);
+    shown.add(view.container.querySelector('[role=status]')!.textContent!);
+    await view.unmount();
+  }
+  assert.equal(shown.size, 1);
+  assert.match([...shown][0], /confirm your address.*administrator must approve/);
+  const [url, init] = calls.mock.calls[0].arguments;
+  assert.equal(new URL(url).pathname, '/auth/v1/signup');
+  assert.equal(new URL(url).searchParams.get('redirect_to'), window.location.origin + '/');
+  assert.equal(JSON.parse(init.body).code_challenge ?? null, null);
+  assert.equal(localStorage.getItem(storage), null);
+});
+
+test('rate limits and weak passwords have distinct messages', async t => {
+  const { config } = setup(t, 'limits');
+  const replies = [
+    Response.json({ error_code: 'over_email_send_rate_limit', msg: 'private' }, { status: 429 }),
+    Response.json({ error_code: 'weak_password', msg: 'private', weak_password: { reasons: ['length'] } }, { status: 422 }),
+  ];
+  t.mock.method(globalThis, 'fetch', async () => replies.shift());
+  const Login = await createAccess(config, null);
+  const { container } = await render(<Login />);
+  await click(labelled(container, 'Create account'));
+  await fill(container);
+  assert.match(container.textContent!, /Too many attempts/);
+  await fill(container);
+  assert.match(container.textContent!, /stronger password/);
+  assert.doesNotMatch(container.textContent!, /private/);
+});
+
+test('an email confirmation never signs this browser in or replaces its saved session', async t => {
+  const { config, storage } = setup(t, 'confirm');
+  localStorage.setItem(storage, 'another-account');
+  window.history.replaceState(null, '', '/#' + new URLSearchParams({ type: 'signup', access_token, refresh_token: 'refresh' }));
+  const link = takeAuthLink();
+  assert.equal(window.location.hash, '');
+  const calls: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    calls.push(init.method + ' ' + new URL(url).pathname + new URL(url).search);
+    assert.equal(new Headers(init.headers).get('authorization'), 'Bearer ' + access_token);
+    return url.includes('/logout') ? new Response(null, { status: 204 }) : Response.json(user);
+  });
+  const Confirmed = await createAccess(config, link);
+  const { container } = await render(<Confirmed />);
+  assert.deepEqual(calls, ['GET /auth/v1/user', 'POST /auth/v1/logout?scope=local']);
+  assert.match(container.textContent!, /Email confirmed/);
+  assert.equal(container.querySelector('a')!.getAttribute('href'), '/');
+  assert.equal(localStorage.getItem(storage), 'another-account');
+});
+
+test('codes and errors leave the address at once and count only for the tab that started Google', () => {
+  window.history.replaceState(null, '', '/?page=2&code=forged#section');
+  assert.equal(takeAuthLink(), 'invalid');
+  assert.equal(window.location.search + window.location.hash, '?page=2#section');
+  sessionStorage.setItem('eagle-google-code-verifier', 'verifier');
+  window.history.replaceState(null, '', '/?code=mine&page=2');
+  assert.deepEqual(takeAuthLink(), { kind: 'google', code: 'mine' });
+  assert.equal(window.location.search, '?page=2');
+  window.history.replaceState(null, '', '/?error=access_denied&error_description=x#error=access_denied&error_description=x');
+  assert.deepEqual(takeAuthLink(), { kind: 'googleFailed' });
+  assert.equal(window.location.search + window.location.hash, '');
+  window.history.replaceState(null, '', '/#error=access_denied&error_code=otp_expired');
+  assert.equal(takeAuthLink(), 'invalid');
+});
+
+test('Google uses PKCE, keeps tokens out of session storage and ends in a pending account', async t => {
+  const { config, storage } = setup(t, 'google');
+  const calls: string[] = [];
+  let verifier = '';
+  let registered = false;
+  t.mock.method(globalThis, 'fetch', async (input: string, init: RequestInit) => {
+    const url = new URL(input, window.location.origin);
+    calls.push(url.pathname);
+    if (url.pathname === '/auth/v1/settings') {
+      assert.equal(new Headers(init.headers).get('apikey'), config.key);
+      return Response.json({ external: { google: true } });
+    }
+    if (url.pathname === '/auth/v1/token') {
+      assert.equal(url.search, '?grant_type=pkce');
+      assert.deepEqual(JSON.parse(String(init.body)), { auth_code: 'returned', code_verifier: verifier });
+      return Response.json({ access_token, refresh_token: 'refresh', token_type: 'bearer', expires_in: 3600, user });
+    }
+    if (url.pathname === '/auth/v1/user') return Response.json(user);
+    assert.equal(url.pathname, '/api/access');
+    if (init.method === 'POST') {
+      assert.equal(JSON.parse(String(init.body)).action, 'register');
+      registered = true;
+      return Response.json({});
+    }
+    return account(registered ? 'pending' : 'uninvited');
+  });
+  let destination: URL | undefined;
+  assert.equal(await startGoogle(config, url => { destination = new URL(url); }), 'started');
+  assert.equal(destination!.origin + destination!.pathname, config.url + '/auth/v1/authorize');
+  assert.equal(destination!.searchParams.get('provider'), 'google');
+  assert.equal(destination!.searchParams.get('redirect_to'), window.location.origin + '/');
+  assert.equal(destination!.searchParams.get('code_challenge_method'), 's256');
+  verifier = JSON.parse(sessionStorage.getItem('eagle-google-code-verifier')!);
+  assert.ok(verifier.length > 40);
+
+  window.history.replaceState(null, '', '/?code=returned');
+  const Returned = await createAccess(config, takeAuthLink());
+  assert.equal(googleFlowStarted(), false);
+  assert.equal(sessionStorage.length, 0);
+  assert.equal(JSON.parse(localStorage.getItem(storage)!).user.id, user.id);
+  const { container } = await render(<Returned />);
+  assert.match(container.textContent!, /new@example\.com.*waiting for approval/);
+  assert.equal(calls.filter(path => path === '/auth/v1/token').length, 1);
+  assert.throws(() => accountStorageKey('draft'));
+});
+
+test('a disabled provider, a cancelled flow and a rejected code all stay on the sign-in screen', async t => {
+  const { config, storage } = setup(t, 'google-failed');
+  const calls = t.mock.method(globalThis, 'fetch', async (url: string) => url.includes('/settings')
+    ? Response.json({ external: { google: false } })
+    : Response.json({ error_code: 'bad_code_verifier', msg: 'private' }, { status: 400 }));
+  const Login = await createAccess(config, null);
+  const first = await render(<Login />);
+  await click(labelled(first.container, 'Continue with Google'));
+  assert.match(first.container.textContent!, /not available yet/);
+  assert.equal(googleFlowStarted(), false);
+  await first.unmount();
+  for (const search of ['?error=access_denied', '?code=rejected']) {
+    sessionStorage.setItem('eagle-google-code-verifier', JSON.stringify('verifier'));
+    window.history.replaceState(null, '', '/' + search);
+    const Failed = await createAccess(config, takeAuthLink());
+    const view = await render(<Failed />);
+    assert.match(view.container.querySelector('[role=alert]')!.textContent!, /Could not sign in with Google/);
+    assert.ok(view.container.querySelector('form'));
+    assert.equal(sessionStorage.length, 0);
+    await view.unmount();
+  }
+  assert.equal(calls.mock.callCount(), 2);
+  assert.equal(localStorage.getItem(storage), null);
+});
+
+test('a pending account gets feedback, then opens by itself on approval with the same session', async t => {
+  await import('../App.tsx');
+  const { config, storage } = setup(t, 'pending');
+  localStorage.setItem(storage, JSON.stringify({
+    access_token, refresh_token: 'refresh', token_type: 'bearer', expires_in: 3600,
+    expires_at: Math.floor(Date.now() / 1000) + 3600, user,
+  }));
+  let status = 'pending';
+  const paths: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    paths.push(url);
+    return url === '/api/access' ? account(status) : Response.json({ id: user.id, username: 'Newcomer' });
+  });
+  const Login = await createAccess(config, null);
+  const { container } = await render(<Login />);
+  assert.match(container.textContent!, /new@example\.com/);
+  assert.doesNotMatch(container.textContent!, /Not approved yet/);
+  await click(labelled(container, 'Check approval status'));
+  assert.match(container.textContent!, /Not approved yet/);
+  labelled(container, 'Sign out');
+  status = 'active';
+  await dispatch(window, new window.Event('focus'));
+  for (let i = 0; i < 5; i++) await dispatch(document.body, new window.Event('noop'));
+  assert.equal(container.querySelector('.eagle-access'), null);
+  assert.ok(container.querySelector('.workspace'));
+  assert.ok(!paths.some(path => path.includes('/auth/v1/')));
+});
+
+test('suspension is described as reversible and revocation as permanent without a retry', async t => {
+  const { config, storage } = setup(t, 'blocked');
+  localStorage.setItem(storage, JSON.stringify({
+    access_token, refresh_token: 'refresh', token_type: 'bearer', expires_in: 3600,
+    expires_at: Math.floor(Date.now() / 1000) + 3600, user,
+  }));
+  let status = 'suspended';
+  t.mock.method(globalThis, 'fetch', async () => account(status));
+  const Login = await createAccess(config, null);
+  const { container } = await render(<Login />);
+  assert.match(container.textContent!, /administrator can reinstate/);
+  status = 'revoked';
+  await click(labelled(container, 'Retry'));
+  assert.match(container.textContent!, /permanently revoked/);
+  assert.deepEqual([...container.querySelectorAll('button')].map(item => item.textContent), ['Sign out']);
+});

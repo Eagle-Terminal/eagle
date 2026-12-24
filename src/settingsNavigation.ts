@@ -1,3 +1,6 @@
+import type { Actor } from './access/actor.ts';
+import { hasAccessSession } from './eagleFetch.ts';
+
 export const settingsSections = [
   { id: 'profile', label: 'Profile', icon: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2' },
   { id: 'subscription', label: 'Subscription', icon: 'M3 6h18v12H3zM3 10h18m-15 5h4' },
@@ -7,6 +10,22 @@ export const settingsSections = [
 ] as const;
 
 export type SettingsSection = typeof settingsSections[number]['id'];
+
+// Users is never a workspace section. Released versions of Eagle reject a whole
+// saved workspace that contains a section they do not know, so App keeps this
+// page in memory and isSettingsPageId must continue to refuse it.
+const usersSection = { id: 'users', label: 'Users', icon: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm-7 9v-1.5A4.5 4.5 0 0 1 6.5 14h5a4.5 4.5 0 0 1 4.5 4.5V20m0-15.7a3.5 3.5 0 0 1 0 6.4m2.5 3.6a4.5 4.5 0 0 1 3.5 4.2V20' } as const;
+export type NavigationSection = SettingsSection | typeof usersSection.id;
+
+// Presentation only. The API authorizes every listing and change again.
+export function managesUsers(actor: Actor | null) {
+  return actor?.role === 'owner' || actor?.role === 'admin';
+}
+
+export function navigationSections(actor: Actor | null) {
+  return managesUsers(actor) && hasAccessSession()
+    ? [settingsSections[0], usersSection, ...settingsSections.slice(1)] : settingsSections;
+}
 
 export const appPages = { builder: 'Builder', 'public-library': 'Public Library' } as const;
 export type AppPage = keyof typeof appPages;

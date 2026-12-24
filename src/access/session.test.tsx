@@ -7,7 +7,7 @@ import { accountLocal, accountStorageKey, setAccountStorageScope, storageGenerat
 import { initialWorkspace } from '../workspace.ts';
 import { getAccountProfile } from '../accounts/teamService.ts';
 import { eagleFetch, eagleTeamFetch } from '../eagleFetch.ts';
-import { accessConfig, takePasswordLink } from './configuration.ts';
+import { accessConfig, takeAuthLink } from './configuration.ts';
 import { authStorageKey, checkAccess, watchAccess } from './session.ts';
 import type { AccessState } from './session.ts';
 import { createAccess, TerminalAccess } from './Access.tsx';
@@ -62,13 +62,13 @@ test('missing configuration cannot enable the local terminal', () => {
 
 test('password fragment is consumed once and errors or unrelated credentials never authorize access', () => {
   window.history.replaceState(null, '', '/?page=2#type=invite&access_token=t&refresh_token=r');
-  assert.deepEqual(takePasswordLink(), { access_token: 't', refresh_token: 'r' });
+  assert.deepEqual(takeAuthLink(), { kind: 'password', tokens: { access_token: 't', refresh_token: 'r' } });
   assert.equal(window.location.search, '?page=2');
   assert.equal(window.location.hash, '');
-  assert.equal(takePasswordLink(), null);
+  assert.equal(takeAuthLink(), null);
   for (const fragment of ['error_code=otp_expired', 'type=invite&access_token=t', 'type=login&access_token=t&refresh_token=r']) {
     window.history.replaceState(null, '', '/#' + fragment);
-    assert.equal(takePasswordLink(), 'invalid');
+    assert.equal(takeAuthLink(), 'invalid');
     assert.equal(window.location.hash, '');
   }
 });
@@ -88,7 +88,7 @@ test('the password setup uses the isolated invitation session, never the existin
       ? Response.json({ id: 'alice', email: 'alice@example.com' })
       : Response.json({ message: 'Weak password' }, { status: 422 });
   });
-  const Setup = await createAccess({ url: project, key }, { access_token, refresh_token: 'refresh' });
+  const Setup = await createAccess({ url: project, key }, { kind: 'password', tokens: { access_token, refresh_token: 'refresh' } });
   const { container } = await render(<Setup />);
   assert.match(container.textContent, /alice@example\.com/);
   const form = container.querySelector('form')!;
@@ -100,7 +100,7 @@ test('the password setup uses the isolated invitation session, never the existin
   assert.equal(localStorage.getItem(oldKey), 'previous-account');
 });
 
-test('uninvited user needs server acceptance followed by approval, with no identity in the request body', async t => {
+test('a new user registers without an invitation and still needs approval, with no identity in the request body', async t => {
   const calls: string[] = [];
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     assert.equal(url, '/api/access');
@@ -113,7 +113,7 @@ test('uninvited user needs server acceptance followed by approval, with no ident
     if (init.method === 'POST') {
       const body = JSON.parse(String(init.body));
       assert.match(body.commandId, /^[0-9a-f-]{36}$/);
-      assert.deepEqual(body, { action: 'acceptInvite', commandId: body.commandId });
+      assert.deepEqual(body, { action: 'register', commandId: body.commandId });
       return new Response(null, { status: 204 });
     }
     return response(calls.length === 1 ? 'uninvited' : 'pending');
@@ -122,7 +122,7 @@ test('uninvited user needs server acceptance followed by approval, with no ident
   assert.deepEqual(calls, ['GET', 'POST', 'GET']);
 });
 
-test('invite acceptance reports session expiry and rechecks a concurrent acceptance before granting access', async t => {
+test('registration reports session expiry and rechecks a concurrent registration before granting access', async t => {
   const queue = [
     response('uninvited'), new Response(null, { status: 401 }),
     response('uninvited'), new Response(null, { status: 409 }), response('pending'),
@@ -134,7 +134,7 @@ test('invite acceptance reports session expiry and rechecks a concurrent accepta
   assert.equal(queue.length, 0);
 });
 
-test('revoked sessions, missing invitations and malformed account data fail closed', async t => {
+test('revoked sessions, refused registrations and malformed account data fail closed', async t => {
   const queue = [
     new Response(null, { status: 401 }),
     response('uninvited'), new Response(null, { status: 403 }),
@@ -371,7 +371,7 @@ test('a silent account switch while loading App and a rotated token both require
   assert.match(accountStorageKey('draft'), /alice/);
 });
 
-test('a late uninvited response cannot accept an invitation after a silent account switch', async t => {
+test('a late uninvited response cannot register an account after a silent account switch', async t => {
   const { auth, emit, setShared } = stubAuth();
   const calls: string[] = [];
   t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {

@@ -34,24 +34,58 @@ Somente em homologação, `EAGLE_ACCESS_PREVIEW_ONLY=1` permite validar identida
 3. Configure os [serviços de mercado](../server/README.md#conectar-o-site-ao-histórico) em cada ambiente. Use origens HTTPS distintas em `EAGLE_HISTORY_REMOTE_URL` e `EAGLE_METRICS_REMOTE_URL` e credenciais Bearer exclusivas, com pelo menos 32 caracteres, em `EAGLE_HISTORY_TOKEN` e `EAGLE_METRICS_REMOTE_TOKEN`. Mantenha os quatro valores fora do cliente.
 4. Com as variáveis no processo, execute `node scripts/verify-release-environment.mjs staging` ou `node scripts/verify-release-environment.mjs production`. A verificação é local, sem ler arquivos de ambiente nem testar as credenciais na rede. Na Vercel, o argumento `vercel` escolhe o destino pela plataforma antes de iniciar o build.
 5. Execute [readiness.sql](../supabase/tests/readiness.sql) como proprietário das migrações no projeto escolhido. A consulta é somente leitura. Investigue qualquer `fail` ou `review`. O estado `pending` em `bootstrap.owner` é esperado antes de provisionar o primeiro proprietário. Repita após a ativação e exija todos os itens em `ok` antes de liberar o acesso.
-6. Na prévia isolada, confirme HTTP 401 sem sessão, HTTP 403 para dados com conta pendente e sucesso para uma conta aprovada. Valide o convite por e-mail, a saída e a recuperação de senha com as URLs de retorno do ambiente. Teste os serviços de mercado com a sessão autorizada.
+6. Na prévia isolada, confirme HTTP 401 sem sessão, HTTP 403 para dados com conta pendente e sucesso para uma conta aprovada. Valide o cadastro, a confirmação de e-mail, o Google, a saída e a recuperação de senha com as URLs de retorno do ambiente. Teste os serviços de mercado com a sessão autorizada.
 7. Após aprovação, gere outro build com a configuração exclusiva de produção. Confira a recusa anônima e o acesso autorizado antes de mudar o tráfego. Não reutilize o bundle de homologação.
 
 ## Primeiro proprietário
 
-1. Confirme o projeto, a URL de retorno do Auth, as URLs permitidas e a entrega de e-mail. Em desenvolvimento, a origem da página deve coincidir com a origem aprovada para o link. Use o fluxo de convite por e-mail do Supabase, com redirecionamento para a raiz do Eagle. A interface trata os fragmentos de convite e recuperação e os retira da URL.
-2. Como operador do projeto novo, execute a função privada `iam.bootstrap_invite(email)` com o endereço previamente autorizado. A reserva inicial vale 24 horas. O gatilho em `auth.users` exige uma reserva válida e, ao concluir a transação, o registro de convite do Auth. O cadastro comum não cria identidade, mesmo com endereço reservado. Um novo bootstrap antes de haver conta cancela a reserva anterior.
-3. Após confirmar a criação da reserva, envie o convite ao mesmo endereço pelo painel do Supabase Auth. O destinatário define a senha pelo link e abre o Eagle. O aplicativo valida a sessão e aceita a reserva, criando uma conta pendente. Confira se o horário `auth.users.invited_at` está dentro da validade da reserva.
-4. Confira o UUID, o endereço confirmado e o destinatário da reserva. Execute `iam.bootstrap_owner(uuid)` com esse UUID como operador. A função confere o vínculo, requer uma conta pendente e só funciona enquanto não houver proprietário. Nenhum privilégio é atribuído pela ordem de cadastro ou por metadados editáveis.
-5. O primeiro proprietário pode aprovar os demais membros e dar a outro membro ativo o papel de proprietário. A troca de papel requer confirmação explícita.
+1. Confirme o projeto, as URLs de retorno do Auth e a entrega de e-mail.
+2. Abra o Eagle, crie a conta do proprietário pela tela de cadastro, confirme o e-mail e entre uma vez. A conta fica pendente.
+3. Como operador do projeto, confira em `auth.users` o UUID e o endereço confirmado. Execute `iam.bootstrap_owner(uuid)`. A função exige e-mail confirmado e conta pendente, e só funciona enquanto não houver proprietário. Nem a ordem de cadastro nem os metadados do usuário atribuem privilégios.
+4. O proprietário aprova os demais em **Users** e pode promover outro membro ativo a proprietário.
 
-Não crie uma conta de exemplo para preencher a base. O arquivo `supabase/tests/access.sql` exige ambiente de testes vazio e usa uma transação revertida ao final.
+Faça isso antes de divulgar o endereço. O arquivo `supabase/tests/access.sql` exige ambiente de testes vazio e usa uma transação revertida ao final.
+
+## Cadastro e aprovação
+
+Qualquer pessoa pode criar uma conta por e-mail e senha ou pelo Google. O cadastro não dá acesso ao terminal.
+
+1. O Auth cria a identidade e envia o e-mail de confirmação. Sem endereço confirmado, o banco não reconhece a sessão e a conta não aparece em **Users**.
+2. No primeiro login confirmado, a API executa `register` e cria a conta como `pending`. O comando antigo `acceptInvite` tem o mesmo efeito e existe apenas para o cliente publicado antes desta versão.
+3. Proprietário ou administrador decide em **Users**. A tela de espera verifica o acesso a cada minuto, ao voltar à janela e pelo botão **Check approval status**. A aprovação abre o terminal sem novo login.
+
+O link de confirmação não inicia sessão: a pessoa volta à tela de login. Isso impede que um link recebido de terceiros troque a conta aberta no navegador. O retorno do Google usa PKCE e só é aceito na aba que iniciou o processo.
+
+| Estado | Acesso | Volta atrás? |
+|---|---|---|
+| `pending` | Nenhum | Aprovar ou rejeitar |
+| `active` | Conforme o papel | Suspender ou revogar |
+| `suspended` | Bloqueado na próxima requisição | Sim. Após reativar, exige novo login |
+| `revoked` | Bloqueado na próxima requisição | Não. Rejeitar um pedido também leva a este estado |
+
+### Configuração do Supabase Auth
+
+Configure cada projeto separadamente, sempre **depois** de aplicar a migração `20261224200000_open_registration.sql`.
+
+- **Sign In / Providers → Email:** cadastro habilitado e **Confirm email** ligado. Com a confirmação desligada, o Auth marca qualquer endereço como confirmado.
+- **URL Configuration:** Site URL e Redirect URLs com a origem exata do ambiente seguida de `/`. Não use curingas em produção.
+- **Google:** no Google Cloud, crie um cliente OAuth do tipo Web com a URI de redirecionamento `https://<ref>.supabase.co/auth/v1/callback` e apenas os escopos `openid`, `email` e `profile`. Informe Client ID e Client Secret no provedor Google do Supabase. O segredo não entra no repositório, na Vercel nem em variável `VITE_`.
+- **SMTP:** o remetente padrão do Supabase serve apenas para testes e tem limite baixo. Produção precisa de SMTP próprio com SPF, DKIM e DMARC.
+- **Rate Limits e senha:** revise os limites de cadastro e envio, e defina o tamanho mínimo da senha em pelo menos 8 caracteres.
+
+### Ordem de publicação
+
+1. Aplique a migração. O cliente anterior continua funcionando.
+2. Execute `supabase/tests/readiness.sql`.
+3. Publique o novo cliente e a API.
+4. Habilite o cadastro e o Google no Auth.
+
+Para interromper novos cadastros, desligue o cadastro no Auth. Isso não afeta as contas existentes. Não recrie os gatilhos de convite: eles bloqueariam as identidades sem `invited_at`.
 
 ## Membros e privacidade
 
-- Em Settings → Profile → Member access, o proprietário ou administrador reserva um endereço por sete dias. O operador envia o convite pelo Supabase Auth. A reserva isolada não envia e-mails. Se a entrega falhar, confira a reserva e o estado do Auth antes de repetir. Cancele a reserva para impedir aceitação.
-- Uma reserva cancelada ou vencida exige nova reserva e convite do Auth emitido dentro do novo prazo. O vínculo usa o endereço confirmado e o horário da emissão. Um convite anterior ao início da nova reserva é recusado. Se o Auth não permitir novo convite para uma identidade já criada, interrompa o processo e confira essa identidade com o operador. Não edite os horários no banco para liberar acesso.
-- Após o primeiro acesso, o membro fica pendente até aprovação. Apenas proprietários alteram papéis. Administradores gerenciam membros comuns. Nenhum operador altera a própria conta pelo menu. Rebaixar outro proprietário exige que o solicitante continue proprietário ativo.
+- A página **Users**, no menu do perfil, aparece para proprietários e administradores. Lista e-mail, nome de usuário, data de cadastro, estado e papel. Esconder a página é apenas apresentação: o banco autoriza cada comando.
+- Apenas proprietários alteram papéis. Administradores gerenciam membros comuns. Nenhum operador altera a própria conta pelo menu. Rebaixar outro proprietário exige que o solicitante continue proprietário ativo.
 - Suspender bloqueia a próxima requisição. O navegador também revalida ao voltar à janela, ao receber uma mudança de sessão e a cada minuto quando visível. Ao reativar, sessões antigas permanecem bloqueadas e o usuário precisa fazer login novamente. Revogar é definitivo no fluxo da aplicação. Suspensão não apaga a identidade Auth ou a cópia local de arquivos já entregues.
 - O perfil permite alterar a senha com nova verificação e sincroniza nome e país. Telefone, contato, foto, gráficos, dashboards, Journal, scripts e biblioteca continuam armazenados no navegador na fase 2. Para as opções introduzidas depois, veja [persistência privada](persistence.md). O campo de contato não troca o endereço de login.
 - O armazenamento do terminal fica separado por projeto e UUID. A sessão compartilhada é consultada antes da validação e de novo após carregar o aplicativo, antes de escolher o armazenamento. Se o usuário ou token mudou, o navegador descarta a resposta. Trocar de titular depois da abertura força um recarregamento. Essa separação lógica não impede acesso por quem controla o perfil do navegador. O login não importa dados de chaves antigas.
@@ -60,7 +94,7 @@ Não crie uma conta de exemplo para preencher a base. O arquivo `supabase/tests/
 
 ## Banco, API e sincronização
 
-As dez migrações estão em `supabase/migrations`. A primeira cria as tabelas e as regras de acesso. A segunda exige um convite do Auth e uma sessão nova ao reativar uma conta. A terceira confere o prazo do convite, verifica novamente as sessões após esperas por bloqueios, amplia a auditoria e detecta lacunas na sincronização. As três seguintes vinculam Team, teses e catálogo ao mesmo controle de sessão. A sétima cria o [núcleo de persistência](persistence.md). A oitava cria os documentos de workspace. A nona cria os registros privados do Journal. A décima cria os registros privados do Builder e integra a Biblioteca Pública. Aplique as dez em ordem em bases novas. Em bases com IAM instalado, confira as versões e aplique apenas as pendentes. Veja [permissões do Team](team-accounts.md). O SQL histórico da biblioteca está em `docs` para consulta. Não o aplique ao projeto novo.
+As onze migrações estão em `supabase/migrations`. A primeira cria as tabelas e as regras de acesso. A segunda exige um convite do Auth e uma sessão nova ao reativar uma conta. A terceira confere o prazo do convite, verifica novamente as sessões após esperas por bloqueios, amplia a auditoria e detecta lacunas na sincronização. As três seguintes vinculam Team, teses e catálogo ao mesmo controle de sessão. A sétima cria o [núcleo de persistência](persistence.md). A oitava cria os documentos de workspace. A nona cria os registros privados do Journal. A décima cria os registros privados do Builder e integra a Biblioteca Pública. A décima primeira abre o cadastro, retira os gatilhos de convite e mantém a aprovação manual. Aplique as onze em ordem em bases novas. Em bases com IAM instalado, confira as versões e aplique apenas as pendentes. Veja [permissões do Team](team-accounts.md). O SQL histórico da biblioteca está em `docs` para consulta. Não o aplique ao projeto novo.
 
 - `iam.accounts`, `iam.invites`, `iam.profiles` e `iam.files` guardam acesso, convites, perfil e metadados de arquivos. A fase 2 não habilita uploads remotos.
 - `ops.audit_events` registra decisões sem corpo de comandos. Novos eventos de criação, cancelamento e aceitação de convites incluem `invite_id`. As mudanças via `setRole` registram `role_before` e `role_after`. `ops.sync_heads`, `ops.changes` e `ops.receipts` separam posição da conta, lotes e comprovantes de reenvio.
@@ -73,8 +107,8 @@ As dez migrações estão em `supabase/migrations`. A primeira cria as tabelas e
 ## Testes locais de acesso
 
 1. Execute `node --import ./test/register-tsx.mjs --test src/access/session.test.tsx src/accountStorage.test.tsx` para conferir troca de sessão, retorno pelo histórico, queda de rede, recuperação do perfil e saída parcial com respostas simuladas.
-2. Em uma base PostgreSQL local descartável, vazia, com Auth e as dez migrações, execute `supabase/tests/access.sql`, `supabase/tests/team_accounts.sql`, `supabase/tests/persistence.sql`, `supabase/tests/workspace.sql`, `supabase/tests/journal.sql` e `supabase/tests/builder.sql` como proprietário das migrações. A transação finaliza com `rollback`. Ela cobre, entre outros casos, a troca de reserva de convite, a auditoria, a reativação de uma conta e um lote intermediário ausente.
-3. Na mesma base vazia, defina `PGDATABASE` com um nome iniciado por `eagle_test`, `PGPORT` com a porta local e `PGUSER` com o proprietário das migrações (padrão `postgres`). Execute `node supabase/tests/access-concurrency.mjs`. O script conecta a `127.0.0.1`, confirma dados temporários para duas conexões e remove os registros de teste ao terminar. Aguarda a comprovação do bloqueio com `pg_blocking_pids` antes de liberar cada transação. Cobre gravação do perfil, comando administrativo e revogação da sessão durante a espera pela conta de destino. Descarte a base após o teste.
+2. Em uma base PostgreSQL local descartável, vazia, com Auth e as onze migrações, execute `supabase/tests/access.sql`, `supabase/tests/registration.sql`, `supabase/tests/team_accounts.sql`, `supabase/tests/persistence.sql`, `supabase/tests/workspace.sql`, `supabase/tests/journal.sql` e `supabase/tests/builder.sql` como proprietário das migrações. A transação finaliza com `rollback`. Ela cobre, entre outros casos, o cadastro aberto, a auditoria, a reativação de uma conta e um lote intermediário ausente.
+3. Na mesma base vazia, defina `PGDATABASE` com um nome iniciado por `eagle_test`, `PGPORT` com a porta local e `PGUSER` com o proprietário das migrações (padrão `postgres`). Execute `node supabase/tests/access-concurrency.mjs`. O script conecta a `127.0.0.1`, confirma dados temporários para duas conexões e remove os registros de teste ao terminar. Aguarda a comprovação do bloqueio com `pg_blocking_pids` antes de liberar cada transação. Cobre gravação do perfil, comando administrativo e revogação da sessão durante a espera pela conta de destino. Descarte a base após o teste. O script `supabase/tests/open-registration-upgrade.mjs` confere, em uma base só com o Auth e sem nenhuma migração do Eagle, que a décima primeira migração preserva contas, papéis, convites e dados sincronizados.
 
 Os testes locais simulam os registros do Auth. A entrega dos e-mails e o processamento do link precisam ser verificados em homologação.
 

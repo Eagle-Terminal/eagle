@@ -13,18 +13,17 @@ const blocker = new Client(options);
 const waiter = new Client(options);
 const owner = randomUUID(), member = randomUUID(), generation = randomUUID();
 const ownerSession = randomUUID(), oldSession = randomUUID();
-const people = [owner, member];
+const applicant = randomUUID(), applicantSession = randomUUID();
+const people = [owner, member, applicant];
 
 async function setup() {
   await blocker.query('begin');
   const { rows } = await blocker.query(`select exists(select from auth.users) or exists(select from iam.accounts)
     or exists(select from iam.invites) as occupied`);
   assert.equal(rows[0].occupied, false, 'An empty test environment is required');
-  for (const id of people) {
+  for (const id of [owner, member]) {
     const email = id + '@example.invalid';
-    await blocker.query(`insert into iam.invites(email_norm,invited_by,expires_at)
-      values ($1,$2,now()+interval '1 day')`, [email, id === owner ? null : owner]);
-    await blocker.query('insert into auth.users(id,email,invited_at,email_confirmed_at) values ($1,$2,clock_timestamp(),now())', [id, email]);
+    await blocker.query('insert into auth.users(id,email,email_confirmed_at) values ($1,$2,now())', [id, email]);
     await blocker.query('insert into auth.sessions(id,user_id,created_at) values ($1,$2,clock_timestamp())',
       [id === owner ? ownerSession : oldSession, id]);
     await blocker.query("insert into iam.accounts(id,status,role,approved_at) values ($1,'active',$2,now())",
@@ -41,7 +40,6 @@ async function cleanup() {
     await blocker.query('delete from ' + table + ' where owner_id=any($1)', [people]);
   }
   await blocker.query('delete from ops.audit_events where actor_id=any($1)', [people]);
-  await blocker.query('delete from iam.invites where email_norm=any($1)', [people.map(id => id + '@example.invalid')]);
   await blocker.query('delete from iam.accounts where id=any($1)', [people]);
   await blocker.query('delete from auth.sessions where user_id=any($1)', [people]);
   await blocker.query('delete from auth.users where id=any($1)', [people]);
@@ -65,7 +63,7 @@ async function reinstate(rev) {
   }
 }
 
-async function expectBlockedThenDenied(body) {
+async function expectBlockedThenDenied(body, expected = 'PT401') {
   const pending = command(waiter, body).then(() => 'allowed', error => error.code);
   // Observe the actual lock wait. A timeout or an immediate rejection is a failure.
   const deadline = Date.now() + 5000;
@@ -76,7 +74,7 @@ async function expectBlockedThenDenied(body) {
     await delay(10);
   }
   await blocker.query('commit');
-  assert.equal(await pending, 'PT401', 'Stale session must be rejected for ' + body.action);
+  assert.equal(await pending, expected, 'Unexpected result after waiting for ' + body.action);
   await waiter.query('rollback');
 }
 
@@ -108,12 +106,33 @@ try {
   assert.equal((await command(waiter, { action: 'listAccounts' })).length, 2);
   await waiter.query('commit');
 
+  // Two tabs register the same new person at once. Only one account is created.
+  await blocker.query('insert into auth.users(id,email,email_confirmed_at) values ($1,$2,now())', [applicant, applicant + '@example.invalid']);
+  await blocker.query('insert into auth.sessions(id,user_id,created_at) values ($1,$2,clock_timestamp())', [applicantSession, applicant]);
+  await login(blocker, applicant, applicantSession);
+  assert.equal((await command(blocker, { action: 'register', commandId: randomUUID() })).status, 'pending');
+  await login(waiter, applicant, applicantSession);
+  await expectBlockedThenDenied({ action: 'register', commandId: randomUUID() }, 'PT409');
+
+  // Two owners demote each other at once. The second is no longer an owner
+  // when its turn comes, so the last owner always remains.
+  const memberSession = await newLogin();
+  await waiter.query('rollback');
+  await login(blocker, owner, ownerSession);
+  await command(blocker, { action: 'setRole', role: 'owner', targetId: member, expectedRev: 5, commandId: randomUUID() });
+  await blocker.query('commit');
+  await login(blocker, owner, ownerSession);
+  await command(blocker, { action: 'setRole', role: 'admin', targetId: member, expectedRev: 6, commandId: randomUUID() });
+  await login(waiter, member, memberSession);
+  await expectBlockedThenDenied({ action: 'setRole', role: 'member', targetId: owner, expectedRev: 1, commandId: randomUUID() }, '42501');
+  assert.deepEqual((await blocker.query("select id from iam.accounts where role='owner' and status='active'")).rows, [{ id: owner }]);
+
   // This wait happens after authorizing the administrator and locking their own head.
   await blocker.query('begin');
   await blocker.query('select from ops.sync_heads where owner_id=$1 for update', [member]);
   await blocker.query('delete from auth.sessions where id=$1', [ownerSession]);
   await login(waiter, owner, ownerSession);
-  await expectBlockedThenDenied({ action: 'suspend', targetId: member, expectedRev: 5, commandId: randomUUID() });
+  await expectBlockedThenDenied({ action: 'suspend', targetId: member, expectedRev: 7, commandId: randomUUID() });
   assert.equal((await blocker.query('select status from iam.accounts where id=$1', [member])).rows[0].status, 'active');
 } finally {
   try {
@@ -124,4 +143,4 @@ try {
     await Promise.all([blocker.end(), waiter.end()]);
   }
 }
-console.log('Passed concurrent profile, administrative and target lock checks.');
+console.log('Passed concurrent profile, registration, last owner, administrative and target lock checks.');

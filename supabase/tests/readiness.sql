@@ -2,7 +2,6 @@
 -- or populated project. One read-only statement. No calls to Eagle routines.
 -- Only fixed check names and aggregate results leave the database.
 -- fail = investigate before proceeding. pending = first owner still needed.
--- review = inspect unclaimed Auth identities privately (e.g. cancelled invites).
 -- This does not test credentials, SMTP, redirects, link expiry or live sessions.
 with
 data_roles(role_name) as (
@@ -31,8 +30,7 @@ expected_functions(signature, kind) as (
     ('iam.identity()','bridge'), ('iam.identity_at(timestamptz)','bridge'),
     ('iam.actor()','internal'), ('iam.managing()','internal'), ('ops.in_scope(uuid)','internal'),
     ('ops.record_change(uuid,text,uuid,bigint)','internal'),
-    ('iam.registration_guard()','auth_trigger'), ('iam.require_auth_invitation()','auth_trigger'),
-    ('iam.reset_session_cutoff()','private'), ('iam.bootstrap_invite(text)','private'),
+    ('iam.directory()','bridge'), ('iam.reset_session_cutoff()','private'),
     ('iam.bootstrap_owner(uuid)','private'), ('ops.prune_sync(uuid)','private')
 ),
 functions as (
@@ -211,7 +209,7 @@ checks(check_name, ok) as (
     from tables cross join (values ('r','select'),('a','insert'),('w','update'),('x','references')) g(cmd,priv))),
   ('functions.definers', (select count(*)=(select count(*) from expected_functions)
     and bool_and(kind is not null and coalesce(proconfig @> array['search_path=""'],false)
-      and prosecdef=(kind in ('api','bridge','auth_trigger'))
+      and prosecdef=(kind in ('api','bridge'))
       and proowner=case when kind='api' then 'eagle_engine'::regrole::oid
         else (select relowner from tables where oid='iam.accounts'::regclass) end) from functions)),
   ('functions.execute', (select bool_and(
@@ -229,20 +227,20 @@ checks(check_name, ok) as (
     and exists (select from pg_attrdef d join pg_attribute a on a.attrelid=d.adrelid and a.attnum=d.adnum
       where adrelid='iam.invites'::regclass and attname='created_at' and pg_get_expr(adbin,adrelid)='clock_timestamp()')),
   -- tgtype bit mask: row 1, before 2, insert 4, update 16.
-  ('triggers.reservation', exists (select from triggers where tgrelid='auth.users'::regclass
-    and tgname='eagle_invite_required' and tgfoid=to_regprocedure('iam.registration_guard()') and tgtype=7)),
-  ('triggers.deferred_invite', exists (select from triggers where tgrelid='auth.users'::regclass
-    and tgname='eagle_auth_invite_only' and tgfoid=to_regprocedure('iam.require_auth_invitation()')
-    and tgtype=5 and tgdeferrable and tginitdeferred)),
+  ('registration.open', not exists (select from pg_trigger t join pg_proc p on p.oid=t.tgfoid
+    where t.tgrelid='auth.users'::regclass and not t.tgisinternal and p.pronamespace='iam'::regnamespace)
+    and exists (select from functions where signature='iam.directory()'
+      and pg_get_functiondef(oid) like '%iam.managing()%')
+    and exists (select from functions where signature='iam.identity_at(timestamptz)'
+      and pg_get_functiondef(oid) like '%email_confirmed_at is not null%'
+      and pg_get_functiondef(oid) not like '%invited_at is not null%')),
   ('triggers.reinstatement', exists (select from triggers where tgrelid='iam.accounts'::regclass
     and tgname='require_new_session' and tgfoid=to_regprocedure('iam.reset_session_cutoff()') and tgtype=19
     and (select attnum from pg_attribute where attrelid=tgrelid and attname='status')=any(tgattr))),
   ('accounts.linked', not exists (select from iam.accounts a where
     not exists (select from iam.profiles p where p.owner_id=a.id)
     or not exists (select from ops.sync_heads h where h.owner_id=a.id)
-    or not exists (select from iam.invites i join auth.users u on u.id=i.accepted_by
-      where i.accepted_by=a.id and i.state='accepted' and u.email_confirmed_at is not null
-        and u.invited_at>=i.created_at and u.invited_at<i.expires_at)))
+    or not exists (select from auth.users u where u.id=a.id and u.email_confirmed_at is not null)))
 )
 select check_name, case when ok then 'ok' else 'fail' end as result from checks
 union all
@@ -250,19 +248,11 @@ select 'bootstrap.owner', case
   when exists (select from iam.accounts a join auth.users u on u.id=a.id
     where a.role='owner' and a.status='active' and a.expires_at is null and u.deleted_at is null
       and not u.is_anonymous and u.email is not null and u.email_confirmed_at is not null
-      and u.invited_at is not null and (u.banned_until is null or u.banned_until<=statement_timestamp())) then 'ok'
+      and (u.banned_until is null or u.banned_until<=statement_timestamp())) then 'ok'
   when not exists (select from iam.accounts) then 'pending'
   when not exists (select from iam.accounts where role='owner')
-    and exists (select from iam.accounts a join iam.invites i on i.accepted_by=a.id join auth.users u on u.id=a.id
-      where a.status='pending' and i.state='accepted' and i.invited_by is null
-        and i.email_norm=lower(btrim(u.email)) and u.email_confirmed_at is not null and u.deleted_at is null
+    and exists (select from iam.accounts a join auth.users u on u.id=a.id
+      where a.status='pending' and u.email is not null and u.email_confirmed_at is not null and u.deleted_at is null
         and not u.is_anonymous and (u.banned_until is null or u.banned_until<=statement_timestamp())) then 'pending'
   else 'fail' end
-union all
-select 'auth.unclaimed', case when exists (
-  select from auth.users u where u.deleted_at is null
-    and not exists (select from iam.accounts a where a.id=u.id)
-    and not exists (select from iam.invites i where i.state='pending' and i.email_norm=lower(btrim(u.email))
-      and u.invited_at>=i.created_at and u.invited_at<i.expires_at and i.expires_at>statement_timestamp())
-) then 'review' else 'ok' end
 order by check_name;

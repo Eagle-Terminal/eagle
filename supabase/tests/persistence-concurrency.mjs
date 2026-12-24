@@ -19,8 +19,7 @@ async function setup() {
   const { rows } = await blocker.query(`select exists(select from auth.users) or exists(select from iam.accounts)
     or exists(select from iam.invites) as occupied`);
   assert.equal(rows[0].occupied, false, 'An empty test environment is required');
-  await blocker.query("insert into iam.invites(email_norm,expires_at) values ($1,now()+interval '1 day')", [email]);
-  await blocker.query('insert into auth.users(id,email,invited_at,email_confirmed_at,is_anonymous) values ($1,$2,clock_timestamp(),now(),false)', [accountId, email]);
+  await blocker.query('insert into auth.users(id,email,email_confirmed_at,is_anonymous) values ($1,$2,now(),false)', [accountId, email]);
   await blocker.query('insert into auth.sessions(id,user_id,created_at) values ($1,$4,clock_timestamp()), ($2,$4,clock_timestamp()), ($3,$4,clock_timestamp())', [first, second, third, accountId]);
   await blocker.query("insert into iam.accounts(id,status,approved_at) values ($1,'active',now())", [accountId]);
   await blocker.query('insert into ops.sync_heads(owner_id,generation) values ($1,$2)', [accountId, generation]);
@@ -32,7 +31,6 @@ async function cleanup() {
   for (const table of ['persistence.journal_resources', 'persistence.workspace_resources', 'persistence.documents', 'ops.receipts', 'ops.changes', 'ops.sync_heads']) {
     await blocker.query('delete from ' + table + ' where owner_id=$1', [accountId]);
   }
-  await blocker.query('delete from iam.invites where email_norm=$1', [email]);
   await blocker.query('delete from iam.accounts where id=$1', [accountId]);
   await blocker.query('delete from auth.sessions where user_id=$1', [accountId]);
   await blocker.query('delete from auth.users where id=$1', [accountId]);

@@ -26,27 +26,24 @@ declare uid uuid:=('10000000-0000-4000-8000-00000000000'||who)::uuid;
 begin
   insert into auth.users(id,email,email_confirmed_at,raw_user_meta_data)
     values (uid,'eagle-'||who||'@example.invalid',now(),'{"role":"owner"}');
-  update auth.users set invited_at=clock_timestamp() where id=uid;
-  set constraints auth.eagle_auth_invite_only immediate;
-  set constraints auth.eagle_auth_invite_only deferred;
   insert into auth.sessions(id,user_id,created_at) values(('20000000-0000-4000-8000-00000000000'||who)::uuid,uid,clock_timestamp());
 end $$;
-select pg_temp.expect_error('select pg_temp.register(''1'')','42501');
-select iam.bootstrap_invite('Eagle-1@example.invalid');
-set constraints auth.eagle_auth_invite_only immediate;
-select pg_temp.expect_error('insert into auth.users(id,email) values(gen_random_uuid(),''eagle-1@example.invalid'')','42501');
-set constraints auth.eagle_auth_invite_only deferred;
+-- Open sign-up: no reservation exists. invited_at stays null.
 select pg_temp.register('1');
+select pg_temp.expect_error('select iam.bootstrap_owner(''10000000-0000-4000-8000-000000000001'')','PT409');
 set local role eagle_api;
 select pg_temp.check_ok(not iam.can_access(),'no session');
 select pg_temp.expect_error('select iam.access_state()','PT401');
 select pg_temp.login('1');
-select pg_temp.check_ok(iam.access_state()#>>'{account,status}'='uninvited','uninvited user');
+select pg_temp.check_ok(iam.access_state()#>>'{account,status}'='uninvited','not registered yet');
 select pg_temp.expect_error('select * from iam.accounts','42501');
 select pg_temp.expect_error('select * from iam.identity_at(clock_timestamp())','42501');
-select pg_temp.expect_error('select iam.bootstrap_invite(''e@e.invalid'')','42501');
-select iam.command('{"action":"acceptInvite","commandId":"40000000-0000-4000-8000-000000000001"}');
-select pg_temp.check_ok(not iam.can_access() and iam.access_state()#>>'{account,role}'='member','metadata cannot set role');
+select pg_temp.expect_error('select iam.bootstrap_owner(''10000000-0000-4000-8000-000000000001'')','42501');
+select pg_temp.expect_error('select * from iam.directory()','42501');
+select iam.command('{"action":"register","role":"owner","status":"active","commandId":"40000000-0000-4000-8000-000000000001"}');
+select pg_temp.check_ok(iam.command('{"action":"register","role":"owner","status":"active","commandId":"40000000-0000-4000-8000-000000000001"}')->>'status'='pending','registration retry is idempotent');
+select pg_temp.expect_error('select iam.command(''{"action":"register","commandId":"40000000-0000-4000-8000-000000000011"}'')','PT409');
+select pg_temp.check_ok(not iam.can_access() and iam.access_state()#>>'{account,role}'='member','neither metadata nor the request can set role or status');
 select pg_temp.expect_error('select iam.command(''{"action":"listAccounts"}'')','42501');
 reset role;
 select iam.bootstrap_owner('10000000-0000-4000-8000-000000000001');
@@ -60,8 +57,9 @@ reset role;
 select pg_temp.register('2');
 set local role eagle_api;
 select pg_temp.login('2');
+-- The verb sent by clients released before open registration.
 select iam.command('{"action":"acceptInvite","commandId":"40000000-0000-4000-8000-000000000003"}');
-select pg_temp.check_ok(not iam.can_access() and iam.access_state()->'profile'='null'::jsonb,'pending account');
+select pg_temp.check_ok(not iam.can_access() and iam.access_state()->'profile'='null'::jsonb,'a reservation does not skip approval');
 select pg_temp.login('1');
 select iam.command('{"action":"approve","commandId":"40000000-0000-4000-8000-000000000004","targetId":"10000000-0000-4000-8000-000000000002","expectedRev":1}');
 select pg_temp.login('2');
@@ -111,40 +109,82 @@ begin
   perform iam.command(jsonb_build_object('action','cancelInvite','targetId',inv->>'id','commandId',gen_random_uuid(),'expectedRev',1));
 end $$;
 reset role;
-select pg_temp.expect_error('select pg_temp.register(''3'')','42501');
 select pg_temp.check_ok((select count(*)=2 from ops.audit_events e join iam.invites i on i.id=e.invite_id
   where i.email_norm='eagle-3@example.invalid' and e.action in ('invite','cancelInvite')), 'invite and cancellation share an audit ID');
-select pg_temp.check_ok((select count(*)=2 from ops.audit_events e join iam.invites i on i.id=e.invite_id
-  where i.email_norm='eagle-2@example.invalid' and e.action in ('invite','acceptInvite')), 'acceptance keeps the original invite ID');
+select pg_temp.check_ok((select count(*)=2 from ops.audit_events where action='register' and actor_id=target_id),'each registration is audited');
 select pg_temp.check_ok((select count(*)=2 from ops.audit_events where action='setRole'
   and ((role_before='member' and role_after='admin') or (role_before='admin' and role_after='member'))),
   'audit includes both sides of each role change');
 
--- A verified user can outlive a reservation. Neither cancellation nor expiry
--- allows that user's old Auth invitation to claim a replacement reservation.
-savepoint replaced_invites;
+-- Open registration, the administrative list and rejection.
+savepoint open_registration;
+select pg_temp.register('4'),pg_temp.register('5'),pg_temp.register('6'),pg_temp.register('7'),pg_temp.register('8');
+update auth.users set email_confirmed_at=null where id='10000000-0000-4000-8000-000000000004';
+update auth.users set is_anonymous=true where id='10000000-0000-4000-8000-000000000007';
+update auth.users set banned_until=now()+interval '1 day' where id='10000000-0000-4000-8000-000000000008';
+insert into eagle_team.profiles(id,username) values ('10000000-0000-4000-8000-000000000002','second.member');
+-- A duplicated historical acceptance must not duplicate a person in the list.
+insert into iam.invites(email_norm,invited_by,expires_at,state,accepted_by,accepted_at)
+  select 'old-'||n||'@example.invalid','10000000-0000-4000-8000-000000000001',now(),'accepted',
+    '10000000-0000-4000-8000-000000000002',now()-n*interval '1 day' from generate_series(1,2) n;
 set local role eagle_api;
-select iam.command(jsonb_build_object('action','invite','email','eagle-4@example.invalid','commandId',gen_random_uuid()));
-select iam.command(jsonb_build_object('action','invite','email','eagle-5@example.invalid','commandId',gen_random_uuid()));
-reset role;
-select pg_temp.register('4'),pg_temp.register('5');
-update iam.invites set expires_at=clock_timestamp() where email_norm='eagle-5@example.invalid';
-select iam.command(jsonb_build_object('action','cancelInvite','commandId',gen_random_uuid(),'expectedRev',1,'targetId',id))
-  from iam.invites where email_norm='eagle-4@example.invalid';
-select pg_sleep(0.01);
-set local role eagle_api;
-select iam.command(jsonb_build_object('action','invite','email','eagle-4@example.invalid','commandId',gen_random_uuid()));
-select iam.command(jsonb_build_object('action','invite','email','eagle-5@example.invalid','commandId',gen_random_uuid()));
-select pg_temp.login('4');
-select pg_temp.expect_error('select iam.command(''{"action":"acceptInvite","commandId":"40000000-0000-4000-8000-000000000044"}'')','42501');
+do $$
+declare who text;
+begin
+  foreach who in array array['4','7','8'] loop
+    perform pg_temp.login(who);
+    perform pg_temp.expect_error('select iam.access_state()','PT401');
+    perform pg_temp.expect_error('select iam.command(jsonb_build_object(''action'',''register'',''commandId'',gen_random_uuid()))','PT401');
+  end loop;
+  foreach who in array array['5','6'] loop
+    perform pg_temp.login(who);
+    perform iam.command(jsonb_build_object('action','register','commandId',gen_random_uuid()));
+    perform pg_temp.check_ok(not iam.can_access(),'new account waits for approval');
+    perform pg_temp.expect_error('select iam.command(''{"action":"listAccounts"}'')','42501');
+    perform pg_temp.expect_error('select iam.command(''{"action":"approve","targetId":"10000000-0000-4000-8000-000000000005","expectedRev":1,"commandId":"40000000-0000-4000-8000-000000000050"}'')','42501');
+  end loop;
+end $$;
+select pg_temp.login('1');
+do $$
+declare roster jsonb:=iam.command('{"action":"listAccounts"}'); person jsonb;
+begin
+  perform pg_temp.check_ok(jsonb_array_length(roster)=4
+    and (select count(distinct value->>'id') from jsonb_array_elements(roster))=4,'each registered account is listed once');
+  select value into person from jsonb_array_elements(roster) where value->>'id'='10000000-0000-4000-8000-000000000002';
+  perform pg_temp.check_ok(person->>'email'='eagle-2@example.invalid' and person->>'username'='second.member'
+    and person->>'invitedEmail'='old-1@example.invalid' and person->>'createdAt' is not null,'contact details come from Auth and Team');
+  select value into person from jsonb_array_elements(roster) where value->>'id'='10000000-0000-4000-8000-000000000005';
+  perform pg_temp.check_ok(person->>'status'='pending' and person->>'role'='member'
+    and person->'username'='null'::jsonb and person->'invitedEmail'='null'::jsonb,'request without a username or invitation');
+end $$;
+-- Rejection is terminal: neither approval nor a new registration restores it.
+select iam.command('{"action":"revoke","targetId":"10000000-0000-4000-8000-000000000005","expectedRev":1,"commandId":"40000000-0000-4000-8000-000000000051"}');
+select pg_temp.expect_error('select iam.command(''{"action":"approve","targetId":"10000000-0000-4000-8000-000000000005","expectedRev":2,"commandId":"40000000-0000-4000-8000-000000000052"}'')','42501');
+select pg_temp.expect_error('select iam.command(''{"action":"setRole","role":"admin","targetId":"10000000-0000-4000-8000-000000000006","expectedRev":1,"commandId":"40000000-0000-4000-8000-000000000053"}'')','22023');
 select pg_temp.login('5');
-select pg_temp.expect_error('select iam.command(''{"action":"acceptInvite","commandId":"40000000-0000-4000-8000-000000000045"}'')','42501');
+select pg_temp.check_ok(not iam.can_access() and iam.access_state()#>>'{account,status}'='revoked','rejected');
+select pg_temp.expect_error('select iam.command(''{"action":"register","commandId":"40000000-0000-4000-8000-000000000054"}'')','PT409');
+-- Administrators approve members, but never touch other administrators or roles.
+select pg_temp.login('1');
+select iam.command('{"action":"approve","targetId":"10000000-0000-4000-8000-000000000006","expectedRev":1,"commandId":"40000000-0000-4000-8000-000000000055"}');
+select iam.command('{"action":"setRole","role":"admin","targetId":"10000000-0000-4000-8000-000000000006","expectedRev":2,"commandId":"40000000-0000-4000-8000-000000000056"}');
+select iam.command('{"action":"setRole","role":"admin","targetId":"10000000-0000-4000-8000-000000000002","expectedRev":4,"commandId":"40000000-0000-4000-8000-000000000057"}');
+select pg_temp.login('6');
+do $$
+declare verb text;
+begin
+  foreach verb in array array['suspend','revoke','approve','setRole'] loop
+    perform pg_temp.expect_error(format('select iam.command(%L)',jsonb_build_object('action',verb,'role','member',
+      'targetId','10000000-0000-4000-8000-000000000002','expectedRev',5,'commandId',gen_random_uuid())),'42501');
+    perform pg_temp.expect_error(format('select iam.command(%L)',jsonb_build_object('action',verb,'role','owner',
+      'targetId','10000000-0000-4000-8000-000000000006','expectedRev',3,'commandId',gen_random_uuid())),'42501');
+  end loop;
+end $$;
+-- The list is empty outside a verified administrative command.
 reset role;
-update auth.users set invited_at=clock_timestamp() where email='eagle-5@example.invalid';
-set local role eagle_api;
-select pg_temp.check_ok(iam.command(jsonb_build_object('action','acceptInvite','commandId',gen_random_uuid()))->>'status'='pending',
-  'fresh Auth invitation still requires approval');
-rollback to savepoint replaced_invites;
+select set_config('eagle.manage','off',true);
+select pg_temp.check_ok(not exists(select from iam.directory()),'directory requires the management scope');
+rollback to savepoint open_registration;
 update ops.changes set created_at=now()-interval '31 days' where cursor<3;
 select ops.prune_sync('10000000-0000-4000-8000-000000000002');
 set local role eagle_api;

@@ -9,7 +9,7 @@ type Account = Actor & { status: AccountStatus; expiresAt: string | null };
 export type AccessState = AccountStatus | 'checking' | 'login' | 'error' | 'signingOut' | 'signedOutLocally' | 'signOutFailed';
 type Auth = Pick<SupabaseClient['auth'], 'getSession' | 'onAuthStateChange' | 'signOut'>;
 
-export async function checkAccess(session: Session, signal: AbortSignal, confirmInvite?: () => Promise<boolean>): Promise<Account> {
+export async function checkAccess(session: Session, signal: AbortSignal, confirmRegistration?: () => Promise<boolean>): Promise<Account> {
   const options = {
     headers: { Authorization: 'Bearer ' + session.access_token },
     // The protected Preview also needs its Vercel cookie to reach the API.
@@ -31,18 +31,19 @@ export async function checkAccess(session: Session, signal: AbortSignal, confirm
   const account = await read();
   if (account.status !== 'uninvited') return account;
   signal.throwIfAborted();
-  // Don't accept an invitation on behalf of an account that has left this
-  // browser while the first read was pending.
-  if (confirmInvite && !await confirmInvite()) return account;
+  // Don't register an account that has left this browser while the first read
+  // was pending.
+  if (confirmRegistration && !await confirmRegistration()) return account;
   signal.throwIfAborted();
-  // Only the API can match a verified address to a pending invitation.
+  // Creates a pending account for the verified session. Only an administrator
+  // can approve it. The API reads the identity from the token alone.
   const response = await fetch('/api/access', {
     ...options, method: 'POST', headers: { ...options.headers, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'acceptInvite', commandId: crypto.randomUUID() }),
+    body: JSON.stringify({ action: 'register', commandId: crypto.randomUUID() }),
   });
   if (response.status === 401) return { ...account, status: 'expired' };
   if (response.status === 403) return account;
-  if (!response.ok && response.status !== 409) throw new Error('Invite unavailable');
+  if (!response.ok && response.status !== 409) throw new Error('Registration unavailable');
   return read();
 }
 
@@ -56,7 +57,7 @@ function sameSession(current: Session | null, verified: Session) {
   return current?.user.id === verified.user.id && current.access_token === verified.access_token;
 }
 
-export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: AccessState, actor?: Actor) => void,
+export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: AccessState, actor?: Actor, email?: string) => void,
   reload = () => window.location.reload(), prepare?: () => Promise<void>) {
   const project = config.url;
   const sessionKey = authStorageKey(project);
@@ -73,7 +74,7 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
   let expiry: number | undefined;
   let revision = 0;
 
-  function lock(state: AccessState) {
+  function lock(state: AccessState, email?: string) {
     allowed = false;
     setAccessTokenProvider(null);
     if (actor && (state === 'error' || state === 'checking')) {
@@ -85,7 +86,7 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
     actor = undefined;
     window.clearTimeout(expiry);
     clearAccountStorageScope();
-    notify(state);
+    notify(state, undefined, email);
   }
 
   function changeDocument() {
@@ -136,7 +137,7 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
         }
         // A pending account can sign out even though App has never opened.
         checkedId = account.id;
-        if (account.status !== 'active') return lock(account.status);
+        if (account.status !== 'active') return lock(account.status, verified.user.email);
         return activate(account);
       }
     } catch {

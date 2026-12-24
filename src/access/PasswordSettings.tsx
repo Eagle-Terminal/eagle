@@ -69,9 +69,10 @@ export function PasswordSettings() {
       {!change && <p>Available when account sign-in is connected.</p>}
     </> : <form className="profile-detail-editor" onSubmit={submit}>
       <label>Current password<input type="password" autoComplete="current-password" name="current" required disabled={busy} /></label>
-      <label>New password<input type="password" autoComplete="new-password" name="next" required disabled={busy} /></label>
-      <label>Confirm new password<input type="password" autoComplete="new-password" name="confirm" required disabled={busy} /></label>
+      <label>New password<input type="password" autoComplete="new-password" name="next" required minLength={8} disabled={busy} /></label>
+      <label>Confirm new password<input type="password" autoComplete="new-password" name="confirm" required minLength={8} disabled={busy} /></label>
       <p>After saving, sign in again with your new password.</p>
+      <p>If you only use Google, you have no current password. Sign out and choose Forgot password on the sign-in screen to create one.</p>
       {error && <p role="alert">{error}</p>}
       <div className="account-actions">
         <button type="submit" className="settings-button account-primary" disabled={busy}>Save password</button>

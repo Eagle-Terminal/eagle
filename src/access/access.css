@@ -11,7 +11,3 @@
 .eagle-access input { min-width: 0; height: 32px; border: 1px solid var(--control-line, #303030); background: var(--surface-raised, #0d0d0d); padding: 4px 8px; color: var(--text); }
 .eagle-access .settings-button { text-decoration: none; }
 .eagle-access .settings-button:hover { background: var(--gold-dim); }
-.settings-content.member-access { padding-top: 0; overflow-wrap: anywhere; }
-.member-access .profile-details dd { display: grid; gap: 5px; }
-.member-access .account-actions input { flex: 1 1 180px; }
-.member-access [role="alert"] { color: var(--market-negative); }

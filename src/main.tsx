@@ -1,6 +1,6 @@
 import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
-import { accessConfig, takePasswordLink } from './access/configuration.ts';
+import { accessConfig, takeAuthLink } from './access/configuration.ts';
 import './styles.css';
 
 const config = accessConfig(
@@ -8,18 +8,18 @@ const config = accessConfig(
   import.meta.env.EAGLE_ACCESS_ENV, import.meta.env.EAGLE_STAGING_PROJECT_REF,
 );
 const local = config === 'local' && import.meta.env.DEV && ['127.0.0.1', 'localhost', '[::1]'].includes(window.location.hostname);
-const passwordLink = takePasswordLink();
+const authLink = takeAuthLink();
 const LocalApp = lazy(async () => ({ default: (await import('./App.tsx')).App }));
 const Access = lazy(async () => {
   if (typeof config === 'string') throw new Error('Invalid Eagle access configuration');
   const { createAccess } = await import('./access/Access.tsx');
-  return { default: await createAccess(config, passwordLink) };
+  return { default: await createAccess(config, authLink) };
 });
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <Suspense fallback={<div className="eagle-loading" role="status" aria-label="Loading Eagle"><img src="/assets/eagle.png" alt="" /></div>}>
-      {local && !passwordLink ? <LocalApp />
+      {local && !authLink ? <LocalApp />
         : config === 'invalid' || config === 'local' ? <main className="eagle-start" role="alert">Eagle access is not configured.</main>
         : <Access />}
     </Suspense>

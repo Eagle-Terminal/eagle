@@ -12,7 +12,7 @@ const BUILDER = new Set(['builderPull', 'builderWrite']);
 const JOURNAL = new Set(['journalPull', 'journalWrite']);
 const SYNC = new Set(['syncPull', 'syncWrite']);
 const READS = new Set(['changes', 'listAccounts', 'listInvites']);
-const MUTATIONS = new Set(['acceptInvite', 'invite', 'cancelInvite', 'approve', 'suspend', 'revoke', 'setRole', 'updateProfile']);
+const MUTATIONS = new Set(['register', 'acceptInvite', 'invite', 'cancelInvite', 'approve', 'suspend', 'revoke', 'setRole', 'updateProfile']);
 
 function configure({ url, key, pg }, createAuth, createPool) {
   const auth = createAuth(url, key, {

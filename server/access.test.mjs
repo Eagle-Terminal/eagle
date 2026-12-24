@@ -21,7 +21,7 @@ const claims = {
   iss: ORIGIN + '/auth/v1', aud: 'authenticated', role: 'authenticated', exp: Math.floor(Date.now() / 1000) + 3600,
 };
 const headers = { Authorization: 'Bearer example.test.token' };
-const command = { action: 'acceptInvite', commandId: '00000000-0000-4000-8000-000000000003' };
+const command = { action: 'register', commandId: '00000000-0000-4000-8000-000000000003' };
 const json = body => ({
   method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
 });
@@ -310,7 +310,7 @@ test('JSON writes require a stable command ID, query actions do not, and repeate
     assert.equal((await fetch(url, json(invalid))).status, 400);
   }
   assert.deepEqual(state.queries, []);
-  const commands = [command, command, { action: 'listAccounts' }];
+  const commands = [command, command, { ...command, action: 'acceptInvite' }, { action: 'listAccounts' }];
   for (const item of commands) assert.equal((await fetch(url, json(item))).status, 200);
   assert.equal(state.queries[0][0], 'BEGIN ISOLATION LEVEL READ COMMITTED');
   assert.match(state.queries[1][0], /set_config\('statement_timeout', '5000', true\)/);

@@ -9,7 +9,7 @@ import { MarketTicker } from './MarketTicker.tsx';
 import { contextMenuHandlers, pointOf } from './ActionMenu.tsx';
 import type { MenuAnchor } from './ActionMenu.tsx';
 import { FlagPalettePreferences } from './dashboard/MarketFlags.tsx';
-import { appPages, isAppPage, isSettingsPageId } from './settingsNavigation.ts';
+import { appPages, isAppPage, isSettingsPageId, managesUsers } from './settingsNavigation.ts';
 import { allJournalDates } from './dashboard/journalView.ts';
 import { DashboardGrid } from './dashboard/DashboardGrid.tsx';
 import { AssetAlertNotice } from './dashboard/AlertsPanel.tsx';
@@ -24,7 +24,7 @@ import type { NavigationMenuRequest } from './TopNavigation.tsx';
 import { WorkspaceMenu } from './WorkspaceMenu.tsx';
 import { AccountDialog, DashboardTour } from './AccountPages.tsx';
 import { SettingsPage } from './SettingsPage.tsx';
-import type { SettingsSection } from './settingsNavigation.ts';
+import type { NavigationSection } from './settingsNavigation.ts';
 import type { SavePreference } from './dashboard/DashboardPreferenceMenu.tsx';
 import { handleUndoShortcut, useWorkspace } from './useWorkspace.ts';
 import { allDashboards, dashboardPreferences, MARKETS_DASHBOARD_ID, visibleDashboards } from './workspace.ts';
@@ -32,6 +32,8 @@ import type { Action } from './workspace.ts';
 
 const signedOutKey = 'eagle.signed-out';
 const AppStudio = lazy(async () => ({ default: (await import('./dashboard/AppStudio.tsx')).AppStudio }));
+
+const navigationActions = new Set<Action['type']>(['select-dashboard', 'select-folder', 'create-dashboard', 'open-settings', 'reset-view']);
 
 // Only the IAM gate supplies an actor. The standalone development terminal
 // is selected by main.tsx on loopback, never by a missing Team setting.
@@ -94,9 +96,19 @@ function LocalTerminal() {
   return <Terminal workspace={workspace} onSignOut={() => changeSession(true)} />;
 }
 
-function Terminal({ workspace: { state, apply: applyWorkspace, commitBuilderProject, undo, warning }, onSignOut, account }: {
+function Terminal({ workspace: { state, apply: saveWorkspace, commitBuilderProject, undo, warning }, onSignOut, account }: {
   workspace: ReturnType<typeof useWorkspace>; onSignOut: () => void; account?: EagleAccount;
 }) {
+  // Users lives in this tab only and never in the saved or synced workspace.
+  // Any navigation closes it, even back to the page that was open underneath.
+  const [usersOpen, setUsersOpen] = useState(false);
+  const canManageUsers = managesUsers(useContext(AccessActor));
+  const showUsers = usersOpen && canManageUsers;
+  useEffect(() => { if (!canManageUsers) setUsersOpen(false); }, [canManageUsers]);
+  const applyWorkspace = useCallback((action: Action) => {
+    if (navigationActions.has(action.type)) setUsersOpen(false);
+    return saveWorkspace(action);
+  }, [saveWorkspace]);
   // Builder and Library read the same verified handle as Team. Keep it out
   // of local workspace writes so it cannot overwrite a later account change.
   const username = account?.profile.username;
@@ -141,9 +153,9 @@ function Terminal({ workspace: { state, apply: applyWorkspace, commitBuilderProj
   }
   const journalRange = state.journalDateRange ?? allJournalDates;
   const [openedDashboards, setOpenedDashboards] = useState<string[]>([]);
-  const appPage = isAppPage(state.settingsSection) ? state.settingsSection : undefined;
-  const settings = isSettingsPageId(state.settingsSection) ? state.settingsSection : undefined;
-  const auxiliaryPage = appPage ? appPages[appPage] : settings ? 'Settings' : undefined;
+  const appPage = !showUsers && isAppPage(state.settingsSection) ? state.settingsSection : undefined;
+  const settings = showUsers ? 'users' : isSettingsPageId(state.settingsSection) ? state.settingsSection : undefined;
+  const auxiliaryPage = appPage ? appPages[appPage] : showUsers ? 'Users' : settings ? 'Settings' : undefined;
   const [accountDialog, setAccountDialog] = useState<'sign-out' | 'tour'>();
   const [open, setOpen] = useState(false);
   const [navigationLoading, setNavigationLoading] = useState(false);
@@ -239,8 +251,9 @@ function Terminal({ workspace: { state, apply: applyWorkspace, commitBuilderProj
     if (dashboard) void applyWorkspace({ type: 'set-dashboard-preference', id: dashboard.id, folderId: dashboard.folderId, key, value, scope });
   };
 
-  function showSettings(section: SettingsSection) {
+  function showSettings(section: NavigationSection) {
     if (section === 'sign-out') setAccountDialog('sign-out');
+    else if (section === 'users') setUsersOpen(true);
     else void applyWorkspace({ type: 'open-settings', section });
     setOpen(false);
     setCatalogAnchor(null);

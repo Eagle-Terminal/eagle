@@ -6,7 +6,7 @@ import { AuthClient } from '@supabase/supabase-js';
 import { accountStorageKey } from '../accountStorage.ts';
 import { eagleFetch } from '../eagleFetch.ts';
 import { createAccess, TerminalAccess } from './Access.tsx';
-import { takePasswordLink } from './configuration.ts';
+import { takeAuthLink } from './configuration.ts';
 import { authStorageKey } from './session.ts';
 
 const invited = { id: 'guest', email: 'guest@example.com', invited_at: '2026-01-01T10:00:00Z' };
@@ -27,10 +27,10 @@ function passwordLink(type: 'invite' | 'recovery') {
   const payload = Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url');
   const access_token = 'e30.' + payload + '.dGVzdA';
   window.history.replaceState(null, '', '/#' + new URLSearchParams({ type, access_token, refresh_token: 'refresh', token_type: 'bearer' }));
-  const link = takePasswordLink();
+  const link = takeAuthLink();
   assert.equal(window.location.hash, '');
-  assert.deepEqual(link, { access_token, refresh_token: 'refresh' });
-  return link;
+  assert.deepEqual(link, { kind: 'password', tokens: { access_token, refresh_token: 'refresh' } });
+  return { kind: 'password' as const, tokens: { access_token, refresh_token: 'refresh' } };
 }
 
 function submit(container: HTMLElement, confirm?: string) {
@@ -47,7 +47,7 @@ afterEach(async () => {
   window.history.replaceState(null, '', '/');
 });
 
-test('a password login before email confirmation does not create an Eagle session or accept an invitation', async t => {
+test('a password login before email confirmation does not create an Eagle session and offers a new confirmation email', async t => {
   const { config, storage } = authFixture(t, 'login');
   const calls = t.mock.method(globalThis, 'fetch', async () => Response.json({
     error_code: 'email_not_confirmed', msg: 'Email not confirmed',
@@ -59,18 +59,23 @@ test('a password login before email confirmation does not create an Eagle sessio
   const [url, init] = calls.mock.calls[0].arguments;
   assert.equal(url, config.url + '/auth/v1/token?grant_type=password');
   assert.equal(JSON.parse(init.body).email, invited.email);
-  assert.match(container.textContent!, /Could not sign in/);
+  assert.match(container.textContent!, /Confirm your email address/);
+  await click([...container.querySelectorAll('button')].find(item => item.textContent === 'Resend confirmation email')!);
+  const [resendUrl, resendInit] = calls.mock.calls[1].arguments;
+  assert.equal(new URL(resendUrl).pathname, '/auth/v1/resend');
+  assert.equal(new URL(resendUrl).searchParams.get('redirect_to'), window.location.origin + '/');
+  assert.equal(JSON.parse(resendInit.body).type, 'signup');
+  assert.equal(JSON.parse(resendInit.body).email, invited.email);
   assert.equal(localStorage.getItem(storage), null);
   assert.throws(() => accountStorageKey('draft'));
 });
 
-test('the only login form offers password recovery for the current origin and no signup', async t => {
+test('password recovery returns to the current origin', async t => {
   const { config, storage } = authFixture(t, 'forgot');
   const calls = t.mock.method(globalThis, 'fetch', async () => Response.json({}));
   const Login = await createAccess(config, null);
   const { container } = await render(<Login />);
-  assert.doesNotMatch(container.textContent!, /sign up|create account/i);
-  await click(container.querySelector('button[type=button]')!);
+  await click([...container.querySelectorAll('button')].find(item => item.textContent === 'Forgot password')!);
   assert.equal(container.querySelector('input[type=password]'), null);
   const form = container.querySelector('form')!;
   form.querySelector<HTMLInputElement>('[name=email]')!.value = invited.email;
@@ -93,7 +98,7 @@ test('the verified invitation sets the password before acceptance and opens Eagl
   const calls: string[] = [];
   let status = 'uninvited';
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
-    assert.equal(new Headers(init.headers).get('authorization'), 'Bearer ' + link.access_token);
+    assert.equal(new Headers(init.headers).get('authorization'), 'Bearer ' + link.tokens.access_token);
     if (url === config.url + '/auth/v1/user') {
       calls.push(init.method!);
       if (init.method === 'PUT') assert.equal(JSON.parse(String(init.body)).password, password);
@@ -128,7 +133,7 @@ test('the verified invitation sets the password before acceptance and opens Eagl
   await view.unmount();
   const { container } = await render(<TerminalAccess auth={latest()} config={config} isolated={latest} />);
   assert.match(container.textContent!, /waiting for approval/);
-  assert.deepEqual(calls.slice(3), ['uninvited', 'acceptInvite', 'pending']);
+  assert.deepEqual(calls.slice(3), ['uninvited', 'register', 'pending']);
   assert.throws(() => accountStorageKey('draft'));
   await assert.rejects(eagleFetch('/api/chart-history'));
   status = 'active';
@@ -136,7 +141,7 @@ test('the verified invitation sets the password before acceptance and opens Eagl
   assert.equal(container.querySelector('.eagle-access'), null);
   assert.ok(container.querySelector('.workspace'));
   assert.match(accountStorageKey('draft'), /:guest:/);
-  assert.equal(calls.filter(action => action === 'acceptInvite').length, 1);
+  assert.equal(calls.filter(action => action === 'register').length, 1);
   assert.equal(calls.filter(action => action === 'Team').length, 1);
 });
 
@@ -163,7 +168,7 @@ test('recovery cannot replace the saved browser session before the password upda
   localStorage.setItem(storage, 'another-account');
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     assert.equal(url, config.url + '/auth/v1/user');
-    assert.equal(new Headers(init.headers).get('authorization'), 'Bearer ' + link.access_token);
+    assert.equal(new Headers(init.headers).get('authorization'), 'Bearer ' + link.tokens.access_token);
     calls.push(init.method!);
     if (init.method === 'PUT') assert.equal(localStorage.getItem(storage), 'another-account');
     return Response.json(verified);

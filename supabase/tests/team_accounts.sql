@@ -13,7 +13,7 @@ begin
     'session_id', overlay(coalesce(session_owner,who) placing '1' from 1 for 1))::text, true);
 end $$;
 
--- Use the actual invite triggers. The IAM approval state is varied below.
+-- The IAM approval state is varied below.
 do $$
 declare
   person uuid;
@@ -22,18 +22,14 @@ begin
   for i in 1..5 loop
     person := ('00000000-0000-0000-0000-00000000000' || i)::uuid;
     address := 'team-' || i || '@example.invalid';
-    insert into iam.invites(email_norm, expires_at) values(address, clock_timestamp()+interval '1 hour');
-    insert into auth.users(id, email, email_confirmed_at, invited_at, is_anonymous)
-      values(person, address, case when i <> 4 then now() end, clock_timestamp(), false);
+    insert into auth.users(id, email, email_confirmed_at, is_anonymous)
+      values(person, address, case when i <> 4 then now() end,false);
     insert into auth.sessions(id,user_id,created_at)
       values(overlay(person::text placing '1' from 1 for 1)::uuid,person,clock_timestamp());
     insert into iam.accounts(id,status,approved_at)
       values (person, case when i = 5 then 'pending' else 'active' end, case when i <> 5 then now() end);
-    update iam.invites set accepted_by=person, state='accepted', accepted_at=clock_timestamp()
-      where email_norm = address;
   end loop;
 end $$;
-set constraints auth.eagle_auth_invite_only immediate;
 
 set local role anon;
 do $$

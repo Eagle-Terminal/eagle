@@ -3,8 +3,9 @@ import type { AssetAlertTrigger } from './dashboard/assetAlerts.ts';
 import { AlertsPanel } from './dashboard/AlertsPanel.tsx';
 import { Fragment, useContext, useEffect, useRef, useState } from 'react';
 import type { MouseEvent, RefObject } from 'react';
-import { settingsSections } from './settingsNavigation.ts';
-import type { SettingsSection } from './settingsNavigation.ts';
+import { AccessActor } from './access/actor.ts';
+import { navigationSections } from './settingsNavigation.ts';
+import type { NavigationSection } from './settingsNavigation.ts';
 import { MarketStatusWidget, ToolbarFullScreen, ToolbarMagnifier, ToolbarWidgetContext, WidgetActions } from './dashboard/ToolbarWidgets.tsx';
 import type { OpenWidgetMenu, ToolbarWidget } from './dashboard/ToolbarWidgets.tsx';
 import { AddAppsButton } from './AddAppsButton.tsx';
@@ -98,7 +99,7 @@ type TopbarDropdown = 'alerts' | 'profile';
 
 export function TopbarTools({ showAddApps, catalogOpen, onAddApps, onSettings, alerts, alertHistory, dashboard, apply, photo }: {
   showAddApps: boolean; catalogOpen: boolean; onAddApps: (event: MouseEvent<HTMLButtonElement>) => void;
-  onSettings: (section: SettingsSection) => void;
+  onSettings: (section: NavigationSection) => void;
   alerts?: AssetAlert[];
   alertHistory?: AssetAlertTrigger[];
   dashboard?: LocatedDashboard;
@@ -112,6 +113,7 @@ export function TopbarTools({ showAddApps, catalogOpen, onAddApps, onSettings, a
     setActive(null);
   };
   const { settings: widgets } = useContext(ToolbarWidgetContext);
+  const actor = useContext(AccessActor);
   const [widgetSettings, setWidgetSettings] = useState<HTMLButtonElement>();
   const [now, setNow] = useState(() => new Date());
   const [active, setActive] = useState<{ kind: TopbarDropdown; anchor: HTMLButtonElement } | null>(null);
@@ -193,7 +195,7 @@ export function TopbarTools({ showAddApps, catalogOpen, onAddApps, onSettings, a
       {active.kind === 'alerts' ? <AlertsPanel alerts={alerts} history={alertHistory} apply={apply}
         data={dashboard?.marketData ?? DEFAULT_MARKET}
         selected={dashboard?.marketData?.symbol ?? null} selectSymbol={selectAlertSymbol} />
-        : settingsSections.map(({ id, label, icon }) => <button type="button" className="dashboard-link topbar-profile-link" key={id}
+        : navigationSections(actor).map(({ id, label, icon }) => <button type="button" className="dashboard-link topbar-profile-link" key={id}
           onClick={() => {
             if (id === 'sign-out') active.anchor.focus({ preventScroll: true });
             setActive(null);

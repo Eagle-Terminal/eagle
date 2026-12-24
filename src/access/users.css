@@ -1,0 +1,20 @@
+.settings-content.users-page { max-width: 1040px; container-type: inline-size; }
+.users-page [role="alert"] { color: var(--market-negative); }
+.users-page .account-actions > p { margin-inline-end: auto; }
+.users-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.users-filters .search-row { flex: 1 1 200px; padding: 0; }
+.users-page table { width: 100%; border-collapse: collapse; }
+.users-page :is(th, td) { padding: 7px 8px 7px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; font-weight: 400; }
+.users-page tbody th { overflow-wrap: anywhere; }
+.users-page thead th { color: var(--muted); }
+.users-page td small { display: block; color: var(--muted); }
+.user-status:is([data-status="pending"], [data-status="suspended"]) { color: var(--gold); }
+.user-status:is([data-status="expired"], [data-status="revoked"]) { color: var(--market-negative); }
+@container (max-width: 700px) {
+  .users-page thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .users-page :is(table, tbody, tr, tbody th, td) { display: block; }
+  .users-page tr { padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .users-page :is(tbody th, td) { padding: 2px 0; border: 0; }
+  .users-page td[data-label]::before { content: attr(data-label) ": "; color: var(--muted); }
+  .users-page td small { display: inline; margin-inline-start: 6px; }
+}
