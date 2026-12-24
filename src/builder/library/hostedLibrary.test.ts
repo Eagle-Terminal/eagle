@@ -120,8 +120,12 @@ test('installation uses the selected own revision and preserves local history an
 });
 
 test('community actions use the signed-in user and cannot remove another author’s comment', async t => {
-  const { repository, calls } = await fixture(t, other);
-  assert.equal(repository.view.comments[id][0].owned, false);
+  const { repository, calls, item } = await fixture(t, other);
+  assert.ok(!calls.some(call => call.url.pathname.endsWith('library_comments')));
+  const details = await repository.view.loadDetails!(item, signal);
+  assert.equal(details.comments[0].owned, false);
+  assert.equal(details.updates[0].description, 'Initial');
+  assert.equal(calls.find(call => call.url.pathname.endsWith('library_comments'))?.url.searchParams.get('publication_id'), 'eq.' + id);
   await assert.rejects(repository.actions.removeComment(id, 'first'), /Only the author/);
   await repository.actions.comment(id, '  Good  ');
   assert.deepEqual(calls.at(-1)?.body, { publication_id: id, body: 'Good' });
@@ -130,6 +134,23 @@ test('community actions use the signed-in user and cannot remove another author�
   await repository.actions.follow(other, false);
   assert.equal(calls.at(-1)?.method, 'DELETE');
   assert.equal(calls.at(-1)?.url.searchParams.get('author_id'), 'eq.' + other);
+});
+
+test('a concurrent first publication is handled as a revision conflict even without HTTP 409', async t => {
+  const { repository } = await fixture(t, other);
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ code: '23505' }, { status: 400 }));
+  await assert.rejects(repository.publish({ file, draft }), /publication changed/);
+});
+
+test('community covers load only on demand and share preview and row requests', async t => {
+  const { repository, calls, item } = await fixture(t, other);
+  const latest = () => calls.filter(c => c.url.pathname.endsWith('library_latest'));
+  assert.equal(latest()[0].url.searchParams.get('select'), 'publication_id,revision,draft');
+  const cover = repository.view.loadCover!;
+  assert.deepEqual(await Promise.all([cover(item), cover(item)]), [thumbnail, thumbnail]);
+  assert.equal(await cover(item), thumbnail);
+  assert.equal(latest().length, 2);
+  assert.equal(latest()[1].url.searchParams.get('publication_id'), 'in.(' + id + ')');
 });
 
 test('Publish waits for the author’s release index before capturing the dialog version', async t => {

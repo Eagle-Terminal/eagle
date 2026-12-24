@@ -69,7 +69,7 @@ export function PublicLibrary({ projects, openBuilder, openCopy, editOriginal, v
       <div className="el-main">
         <div className="el-results">
           <CommunityList items={items} selected={item?.id} filters={filters} change={change} emptyMessage={emptyMessage}
-            unavailable={unavailable} onRemove={setRemoving}
+            unavailable={unavailable} onRemove={setRemoving} loadCover={view.loadCover}
             onSelect={id => { select(id); setReading(true); }} onReset={empty ? undefined : resetFilters}/>
         </div>
         {item ? <LibraryPreview key={item.id + ':' + item.version} item={item} projects={projects}

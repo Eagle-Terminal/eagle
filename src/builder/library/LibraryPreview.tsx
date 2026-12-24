@@ -7,6 +7,7 @@ import type { Project } from '../scripts.ts';
 import { LibraryIcon } from './LibraryIcon.tsx';
 import { Overview, PublicationByline, PublicationSource, PublicationTabs, Updates, type PublicationView } from './PublicationDetails.tsx';
 import { usePublicationComments } from './PublicationComments.tsx';
+import { useCover } from './PublicationThumbnail.tsx';
 import { PublicationAnalysis } from './PublicationGuide.tsx';
 import type { Publication } from './publications.ts';
 import type { LibraryActions, LibraryView } from './libraryStore.ts';
@@ -103,6 +104,23 @@ function InteractivePreview({ item, projects }: Pick<Props, 'item' | 'projects'>
 
 export function LibraryPreview({ item: selected, projects, library, actions, expanded, expand, back, openCopy, editOriginal }: Props) {
   const blocked = selected.protected && !selected.owned;
+  const thumbnail = useCover({ item: selected, loadCover: library.loadCover });
+  const loadDetails = library.loadDetails;
+  type Details = Awaited<ReturnType<NonNullable<typeof loadDetails>>>;
+  const [details, setDetails] = useState<{ item: Publication; data?: Details }>();
+  useEffect(() => {
+    if (!loadDetails || selected.localOnly) return;
+    const controller = new AbortController();
+    loadDetails(selected, controller.signal).then(data => {
+      if (!controller.signal.aborted) setDetails({ item: selected, data });
+    }, () => {
+      if (!controller.signal.aborted) setDetails({ item: selected });
+    });
+    return () => controller.abort();
+  }, [selected, loadDetails]);
+  const selectedDetails = details?.item === selected ? details.data : undefined;
+  const detailsNotice = loadDetails && !selected.localOnly && !selectedDetails
+    ? details?.item === selected ? 'Unable to load comments and updates. Reopen this publication.' : 'Loading…' : '';
   const [loaded, setLoaded] = useState<{ item: Publication; source?: string; error?: string }>();
   const loadSource = actions.loadSource;
   useEffect(() => {
@@ -128,7 +146,7 @@ export function LibraryPreview({ item: selected, projects, library, actions, exp
   const author = item.authorId ?? item.author;
   const following = library.following.includes(author);
   const installed = library.installed[item.id];
-  const comments = usePublicationComments(item, library.comments[item.id] ?? [], actions);
+  const comments = usePublicationComments(item, selectedDetails?.comments ?? library.comments[item.id] ?? [], actions);
   const addLabel = installed && installed.version !== item.version ? 'Update'
     : installed && installed.onDashboard !== false ? 'Installed' : destinations[item.type];
   const expandLabel = expanded ? 'Restore split view' : 'Maximize preview';
@@ -179,13 +197,13 @@ export function LibraryPreview({ item: selected, projects, library, actions, exp
         comments={comments.count} openComments={() => setView('Comments')}/>
       <PublicationTabs item={item} view={view} change={setView} comments={comments.count}/>
       <div className="eb-pane el-view" aria-label="Publication details">
-        {view === 'Overview' && <Overview item={item} open={() => setView('Preview')}/>}
+        {view === 'Overview' && <Overview item={{ ...item, thumbnail }} open={() => setView('Preview')}/>}
         {(view === 'Code' || view === 'Preview') && unavailable && <p className="eb-library-note">{unavailable}</p>}
         {view === 'Preview' && !unavailable && <InteractivePreview item={item} projects={projects}/>}
         {view === 'Analysis' && <div className="el-article"><PublicationAnalysis item={item}/></div>}
-        {view === 'Comments' && comments.content}
+        {view === 'Comments' && (detailsNotice || comments.content)}
         {view === 'Code' && !item.protected && !unavailable && <PublicationSource item={item}/>}
-        {view === 'Updates' && <Updates item={item}/>}
+        {view === 'Updates' && (detailsNotice || <Updates item={{ ...item, updates: selectedDetails?.updates ?? item.updates }}/>)}
       </div>
     </section>
     {showInstall && <InstallDialog item={item} installed={installed} install={section => actions.install(item, section)}

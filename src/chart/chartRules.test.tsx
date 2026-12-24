@@ -177,6 +177,18 @@ const axisDrag = async (chart: Chart, dy: number) => {
   await act(async () => { send('pointerdown', 150); send('pointermove', 150 + dy); send('pointerup', 150 + dy); });
 };
 const gestureSaved = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 160)); });
+
+// ChartPanel debounces for 120 ms and may defer the write to an idle
+// callback. Observe the committed revision after React has flushed it.
+async function waitForSavedView(control: Control, timeframe: Timeframe, previous?: SavedChartView) {
+  const deadline = performance.now() + 1500;
+  do {
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+    const saved = control.views[timeframe];
+    if (saved && saved !== previous) return saved;
+  } while (performance.now() < deadline);
+  assert.fail(timeframe + ': no new saved chart view after the gesture');
+}
 const viewOf = (chart: Chart) => ({ spacing: chart.timeScale.spacing, rightOffset: chart.timeScale.rightOffset });
 const timeAtX = (chart: Chart, x: number) => chart.timeAt(Math.round(chart.timeScale.xToIndex(x)));
 const priceRange = (chart: Chart) => [chart.panes[0].scale.yToPrice(0), chart.panes[0].scale.yToPrice(300)];
@@ -403,8 +415,7 @@ describe('the 20 timeframes of the Eagle', () => {
 
       // Zoom and space on the right, saved and restored by a new panel.
       await wheel(chart, { deltaY: -240 });
-      await gestureSaved();
-      const followed = control.views[timeframe]!;
+      const followed = await waitForSavedView(control, timeframe);
       assert.ok(followed, `${timeframe}: the view is saved`);
       await view.unmount();
       configureHistoryCache({ reset: true });
@@ -453,8 +464,7 @@ describe('the 20 timeframes of the Eagle', () => {
         release();
         assert.match(notice(), /History starts/, `${timeframe}: no older bar to ask for`);
       }
-      await gestureSaved();
-      const detached = again.control.views[timeframe]!;
+      const detached = await waitForSavedView(again.control, timeframe, followed);
       assert.equal(detached.follow, false, `${timeframe}: a view of older bars is saved by its dates`);
       assert.equal(detached.scale, 'manual', `${timeframe}: with the manual price scale`);
       await again.view.unmount();

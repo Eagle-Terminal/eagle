@@ -5,7 +5,8 @@ import { projectKey, readProjects } from '../builder/scripts.ts';
 import { WATCH_FLAG_IDS } from '../dashboard/marketData.ts';
 import { checkKey, validAlert, validFilter } from '../eagle/connection.ts';
 import { serializeWorkspace } from '../dashboard/workspaceCompatibility.ts';
-import { initialWorkspace, parseWorkspace, workspaceView } from '../workspace.ts';
+import { allDashboards, initialWorkspace, parseWorkspace, workspaceView } from '../workspace.ts';
+import { markBuilderCreation, newWorkspaceEpoch } from './continuity.ts';
 
 export type BackupIdentity = { project: string; actorId: string };
 export type BackupPlan = {
@@ -165,6 +166,41 @@ function validate(entries: unknown, createdAt: string): { entries: Entry[]; plan
 
 export type BuilderCheckpoint = { workspace: string | null; projects: string | null; library: string | null };
 
+export function captureCheckpoint(workspace: string | null): BuilderCheckpoint {
+  return { workspace, projects: accountLocal.getItem(projectKey), library: accountLocal.getItem(libraryKey) };
+}
+
+// Check references before import, but keep raw exports available even for a
+// damaged device. Legacy backups without linked Builder items remain valid.
+function checkBuilderLinks(entries: Entry[]) {
+  const values = new Map(entries.map(({ key, value }) => [key, value]));
+  const raw = values.get(workspaceKey);
+  if (!raw) return;
+  const state = parseWorkspace(raw);
+  check(state);
+  const files = new Map([...readProjects(values.get(projectKey) ?? null),
+    ...readLibrary(values.get(libraryKey) ?? null).installations].map(file => [file.id, file]));
+  for (const app of state.catalogApps ?? []) {
+    if (app.engine !== 'jsx') continue;
+    const file = files.get(app.kind.slice(7));
+    check(file?.type === 'Panel' && file.source === app.source && file.name === app.name);
+  }
+  for (const page of allDashboards(state)) {
+    for (const data of [page.marketData, ...(page.panels ?? []).map(panel => panel.watchlist)]) {
+      for (const [name, id] of Object.entries(data?.customWatchMetricOwners ?? {})) {
+        const file = files.get(id);
+        check(file?.type === 'Metric' && file.name.toUpperCase() === name &&
+          file.source.trim() === data?.customWatchMetrics?.[name]);
+      }
+    }
+    for (const panel of page.panels ?? []) {
+      for (const study of panel.chartSettings?.indicators ?? []) {
+        if (study.kind === 'builder') check(study.builder && files.get(study.builder.id)?.type === 'Indicator');
+      }
+    }
+  }
+}
+
 export async function exportLocalBackup(identity: BackupIdentity, previousWorkspace?: string, builder?: BuilderCheckpoint): Promise<string> {
   const { project, actorId } = identity;
   return withWorkspaceLock({ project, actorId }, () => {
@@ -176,7 +212,10 @@ export async function exportLocalBackup(identity: BackupIdentity, previousWorksp
       if (value !== null) entries.push({ key, value });
     }
     const createdAt = new Date().toISOString();
-    try { validate(entries, createdAt); }
+    try {
+      validate(entries, createdAt);
+      if (previousWorkspace !== undefined || builder) checkBuilderLinks(entries);
+    }
     catch { throw Error('Some local data is unreadable or unsafe to export. Nothing has been changed.'); }
     const json = JSON.stringify({ format, version, createdAt, project, actorId, entries });
     check(withinLimit(json));
@@ -203,6 +242,7 @@ function prepare(identity: BackupIdentity, json: string) {
       data.actorId === identity.actorId && data.project === identity.project &&
       typeof data.createdAt === 'string' && new Date(data.createdAt).toISOString() === data.createdAt);
     result = validate(data.entries, data.createdAt);
+    checkBuilderLinks(result.entries);
   } catch { throw Error('Invalid or incompatible backup for this account and project.'); }
   const { entries, plan } = result;
   let previousWorkspace: string | null = null;
@@ -230,6 +270,10 @@ export async function restoreLocalBackup(identity: BackupIdentity, json: string)
     if (!plan.canRestore) throw Error('This backup has no data to restore.');
     const written: Entry[] = [];
     try {
+      if (plan.workspace) newWorkspaceEpoch();
+      for (const { key } of entries) {
+        if (key === projectKey || key === libraryKey) markBuilderCreation(key);
+      }
       entries.sort((a, b) => Number(a.key === workspaceKey) - Number(b.key === workspaceKey));
       for (const entry of entries) {
         check(accountLocal.getItem(entry.key) === (entry.key === workspaceKey ? previousWorkspace : null));

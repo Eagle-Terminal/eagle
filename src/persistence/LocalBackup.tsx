@@ -27,8 +27,9 @@ export function LocalBackup() {
         try { earlier = await store.recovery(); } finally { store.close(); }
         if (!earlier) { setError('No previous workspace available in this browser.'); return; }
       }
-      const json = previous === 'builder' && earlier
-        ? await exportLocalBackup(identity, undefined, JSON.parse(earlier))
+      const snapshot = earlier && JSON.parse(earlier);
+      const json = snapshot && Object.hasOwn(snapshot, 'workspace')
+        ? await exportLocalBackup(identity, undefined, snapshot)
         : await exportLocalBackup(identity, earlier ?? undefined);
       if (generation !== storageGeneration()) throw Error();
       const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));

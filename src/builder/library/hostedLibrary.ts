@@ -18,7 +18,7 @@ type Release = { publication_id: string; revision: number; released_at: string; 
 type Counts = { publication_id: string; installs: number; stars: number };
 type Comment = { id: string; publication_id: string; user_id: string; created_at: string; body: string };
 type Author = { user_id: string; username: string };
-type Catalog = Pick<LibraryView, 'comments' | 'favorites' | 'following'> & {
+type Catalog = Pick<LibraryView, 'comments' | 'favorites' | 'following' | 'loadCover' | 'loadDetails'> & {
   items: Map<string, Publication>;
   published: Map<string, PublishedDraft>;
   originals: Map<string, string>;
@@ -34,8 +34,10 @@ async function request(path: string, method: 'GET' | 'POST' | 'DELETE', query: Q
   body?: Record<string, unknown>, signal?: AbortSignal) {
   const response = await eagleLibraryFetch(path, method, query, body, signal).catch(() => { throw Error(offline); });
   if (!response.ok) {
-    if (path === 'library_publish' && (response.status === 409 || (await response.json().catch(() => null))?.message === 'Publication changed'))
-      throw Error(changed);
+    if (path === 'library_publish') {
+      const error = await response.json().catch(() => null);
+      if (response.status === 409 || error?.code === '23505' || error?.message === 'Publication changed') throw Error(changed);
+    }
     if (response.status === 401 || response.status === 403) throw Error('Sign in again to use the Public Library.');
     throw Error('Could not complete the library request. Check the latest version and try again.');
   }
@@ -54,6 +56,50 @@ async function list<T>(path: string, order: string, signal: AbortSignal, query: 
   }
 }
 
+// One queue per authenticated catalog. Coalesce visible rows and the selected
+// preview, cap concurrent payloads and discard images when switching accounts.
+function coverLoader(items: Map<string, Publication>, signal: AbortSignal) {
+  type Resolve = (value: string | undefined) => void;
+  const pending = new Map<string, Resolve[]>();
+  const cache = new Map<string, string | undefined>();
+  let running = false;
+  async function flush() {
+    while (pending.size) {
+      const ids = [...pending.keys()].slice(0, 8);
+      const covers = new Map<string, string>();
+      try {
+        signal.throwIfAborted();
+        const response = await request('library_latest', 'GET', {
+          select: 'publication_id,revision,thumbnail_path', publication_id: 'in.(' + ids.join(',') + ')',
+        }, undefined, signal);
+        for (const row of await response.json()) {
+          if (items.get(row.publication_id)?.version === version(row.revision) && validCover(row.thumbnail_path))
+            covers.set(row.publication_id, row.thumbnail_path);
+        }
+        for (const id of ids) {
+          cache.set(id, covers.get(id));
+          if (cache.size > 24) cache.delete(cache.keys().next().value!);
+        }
+      } catch { /* Optional covers must not block opening a publication. */ }
+      for (const id of ids) {
+        for (const resolve of pending.get(id)!) resolve(signal.aborted ? undefined : covers.get(id));
+        pending.delete(id);
+      }
+    }
+    running = false;
+  }
+  return async (item: Publication) => {
+    if (signal.aborted || items.get(item.id)?.version !== item.version) return;
+    if (cache.has(item.id)) return cache.get(item.id);
+    return new Promise<string | undefined>(resolve => {
+      const waiters = pending.get(item.id) ?? [];
+      waiters.push(resolve);
+      pending.set(item.id, waiters);
+      if (!running) { running = true; queueMicrotask(() => void flush()); }
+    });
+  };
+}
+
 // Builder only needs the release forms for this author's own projects.
 // Fetch the community feed only when the Public Library is actually open.
 export async function fetchCatalog(actor: string, community: boolean, signal: AbortSignal): Promise<Catalog> {
@@ -63,7 +109,7 @@ export async function fetchCatalog(actor: string, community: boolean, signal: Ab
   const items = new Map<string, Publication>();
   const comments: Record<string, LibraryComment[]> = Object.create(null);
   const covers = (filter: Query = {}) => list<Latest>('library_latest', 'publication_id', signal,
-    { select: 'publication_id,revision,draft,thumbnail_path', ...filter }, 25);
+    { select: community ? 'publication_id,revision,draft' : 'publication_id,revision,draft,thumbnail_path', ...filter }, 25);
   let latest: Latest[] = [];
   if (community) latest = await covers();
   else for (let i = 0; i < links.length; i += 50) {
@@ -81,14 +127,13 @@ export async function fetchCatalog(actor: string, community: boolean, signal: Ab
   }
   if (!community) return { published, originals, items, comments, favorites: [], following: [] };
 
-  const [headers, releases, authors, counts, favorites, following, discussion] = await Promise.all([
+  const [headers, releases, authors, counts, favorites, following] = await Promise.all([
     list<Header>('library_publications', 'created_at.desc,id', signal, { select: 'id,kind,protected,author_id' }),
-    list<Release>('library_releases', 'publication_id,revision.desc', signal, { select: 'publication_id,revision,released_at,note' }),
+    list<Release>('library_releases', 'publication_id,revision.desc', signal, { select: 'publication_id,revision,released_at' }),
     list<Author>('library_authors', 'user_id', signal),
     list<Counts>('library_counts', 'publication_id', signal),
     list<{ publication_id: string }>('library_favorites', 'publication_id', signal, { select: 'publication_id' }),
     list<{ author_id: string }>('library_follows', 'author_id', signal, { select: 'author_id' }),
-    list<Comment>('library_comments', 'created_at.desc,id', signal, { select: 'id,publication_id,user_id,body,created_at' }),
   ]);
   const usernames = new Map(authors.map(row => [row.user_id, row.username]));
   const stats = new Map(counts.map(row => [row.publication_id, row]));
@@ -102,24 +147,39 @@ export async function fetchCatalog(actor: string, community: boolean, signal: Ab
     const newest = valid.get(id);
     const updates = history.get(id);
     if (!newest || !updates || updates[0].revision !== newest.revision || newest.draft.protected !== hidden) continue;
-    const { draft, revision, thumbnail_path } = newest;
-    const thumbnail = thumbnail_path ?? undefined;
+    const { draft, revision } = newest;
     items.set(id, {
       id, type: kind, name: draft.name, section: draft.section, draft, source: '',
-      thumbnail: validCover(thumbnail) ? thumbnail : undefined, protected: hidden,
+      protected: hidden,
       author: usernames.get(author_id) ?? 'Member', authorId: author_id, owned: actor === author_id && originals.has(id),
       version: version(revision), description: draft.description, tags: draft.tags,
       installs: stats.get(id)?.installs ?? 0, stars: stats.get(id)?.stars ?? 0,
-      updates: updates.map(r => ({ version: version(r.revision), date: r.released_at, description: r.note })),
+      updates: updates.map(r => ({ version: version(r.revision), date: r.released_at, description: '' })),
     });
   }
-  for (const row of discussion) {
-    const item = items.get(row.publication_id);
-    if (!item) continue;
-    (comments[item.id] ??= []).push({ id: row.id, author: usernames.get(row.user_id) ?? 'Member',
-      created: Date.parse(row.created_at), text: row.body, owned: actor === row.user_id, byAuthor: row.user_id === item.authorId });
+  async function loadDetails(selected: Publication, active: AbortSignal) {
+    const item = items.get(selected.id);
+    if (!item || item.version !== selected.version) throw Error(changed);
+    const filter = { publication_id: 'eq.' + item.id };
+    const stop = AbortSignal.any([signal, active]);
+    const [discussion, revisions] = await Promise.all([
+      list<Comment>('library_comments', 'created_at.desc,id', stop, { ...filter, select: 'id,publication_id,user_id,body,created_at' }),
+      list<Release>('library_releases', 'revision.desc', stop, { ...filter, select: 'publication_id,revision,released_at,note' }),
+    ]);
+    stop.throwIfAborted();
+    const updates = revisions.filter(row => row.publication_id === item.id && row.revision <= valid.get(item.id)!.revision)
+      .map(row => ({ version: version(row.revision), date: row.released_at, description: row.note }));
+    if (updates[0]?.version !== item.version) throw Error(changed);
+    const entries = discussion.filter(row => row.publication_id === item.id).map(row => ({
+      id: row.id, author: usernames.get(row.user_id) ?? 'Member', created: Date.parse(row.created_at),
+      text: row.body, owned: actor === row.user_id, byAuthor: row.user_id === item.authorId,
+    }));
+    for (const id of Object.keys(comments)) delete comments[id];
+    comments[item.id] = entries;
+    return { updates, comments: entries };
   }
-  return { published, originals, items, comments, favorites: favorites.map(f => f.publication_id),
+  return { published, originals, items, comments, loadCover: coverLoader(items, signal), loadDetails,
+    favorites: favorites.map(f => f.publication_id),
     following: following.map(f => f.author_id) };
 }
 
@@ -185,6 +245,7 @@ export function hostedLibrary(data: LocalLibrary, state: Workspace, commit: Comm
   return {
     published: catalog?.published ?? new Map(),
     view: {
+      loadCover: catalog?.loadCover, loadDetails: catalog?.loadDetails,
       items: all, installed: view.installed, unavailable: catalog ? view.unavailable : [],
       comments: { ...Object.fromEntries(Object.entries(local.view.comments).filter(([id]) => isLegacy(id))), ...catalog?.comments },
       following: catalog?.following ?? [], favorites: [...local.view.favorites.filter(isLegacy), ...(catalog?.favorites ?? [])],

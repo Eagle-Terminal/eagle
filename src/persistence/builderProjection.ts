@@ -1,9 +1,9 @@
 import { readProjects, type Project } from '../builder/scripts.ts';
 import { emptyLibrary, readLibrary, type LibraryInstallation, type LocalLibrary } from '../builder/library/libraryStore.ts';
 import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, validChartSettings, type ChartLibrary, type Indicator, type IndicatorDefaults, type TemplateSettings } from '../chart/chartSettings.ts';
-import { assertPublicationMetric, validBuilderMetricName } from '../dashboard/builderMetrics.ts';
+import { assertPublicationMetric, builtInField, validBuilderMetricName } from '../dashboard/builderMetrics.ts';
 import { MAX_PANEL_SOURCE, type CatalogEntry } from '../dashboard/catalog.ts';
-import { DEFAULT_MARKET, type WatchlistState } from '../dashboard/marketData.ts';
+import { DEFAULT_MARKET, type WatchlistState, type MarketData } from '../dashboard/marketData.ts';
 import { compileWatchFormula, MAX_WATCH_DEPTH, MAX_WATCH_FORMULA_LENGTH, watchFieldNames } from '../dashboard/watchFormula.ts';
 import { serializeWorkspace } from '../dashboard/workspaceCompatibility.ts';
 import { allDashboards, initialWorkspace, MAX_NAME_LENGTH, parseWorkspace, type Dashboard, type DashboardPanel, type Workspace } from '../workspace.ts';
@@ -68,8 +68,13 @@ function filesFor(projects: Project[], installations: LibraryInstallation[]): Fi
   const files: Files = new Map();
   const names = new Set<string>();
   for (const item of [...projects, ...installations]) {
-    const name = item.type + ':' + item.name.toUpperCase();
-    check(!files.has(item.id) && !names.has(name));
+    const name = item.type + ':' + item.name.trim().toUpperCase();
+    if (names.has(name)) {
+      const error = new Error('Two scripts share a name. Rename the private script before syncing.');
+      error.name = 'DuplicateBuilderName';
+      throw error;
+    }
+    check(!files.has(item.id));
     names.add(name);
     files.set(item.id, item);
   }
@@ -123,12 +128,36 @@ function studies(value: TemplateSettings, files: Files) {
 
 // Legacy formulas without a matching owner belong to this browser only.
 // Never infer that a same-name field belongs to a downloaded script.
+function checkMetricBindings(ids: string[], files: Files, data?: WatchlistState & Pick<MarketData, 'watchMetrics'>) {
+  const bound = new Map<string, Project>();
+  const localFields = new Set(Object.values(data?.watchMetrics ?? {}).flatMap(Object.keys));
+  for (const id of ids) {
+    const file = files.get(id);
+    check(file?.type === 'Metric');
+    bound.set(file.name.toUpperCase(), file);
+  }
+  // Every referenced custom field must travel in this exact set of ID-based
+  // bindings. Never resolve a downloaded expression against local names.
+  for (const [field, file] of bound) {
+    for (const name of [field, ...watchFieldNames(file.source)]) {
+      if (bound.has(name) ? localFields.has(name) :
+          !builtInField(name) || Object.hasOwn(data?.customWatchMetrics ?? {}, name)) {
+        const error = new Error('Save ' + name + ' as a Builder metric or inline its formula before syncing.');
+        error.name = 'MetricDependencyError';
+        throw error;
+      }
+    }
+  }
+}
+
 function metricIds(data: WatchlistState | undefined, files: Files) {
-  return Object.entries(data?.customWatchMetricOwners ?? {}).flatMap(([name, id]) => {
+  const ids = Object.entries(data?.customWatchMetricOwners ?? {}).flatMap(([name, id]) => {
     const file = files.get(id);
     return file?.type === 'Metric' && file.name.toUpperCase() === name &&
       data?.customWatchMetrics?.[name] === file.source.trim() ? [id] : [];
   }).sort();
+  if (ids.length) checkMetricBindings(ids, files, data);
+  return ids;
 }
 
 function links(page: Dashboard, files: Files, installed: Set<string>): Links | undefined {
@@ -332,6 +361,13 @@ function restoreChart(local: ChartLibrary, chart?: ChartLinks): ChartLibrary {
   return result;
 }
 
+export function recoverBuilderFiles(local: BuilderState, docs: WorkspaceDocuments, projectsLost: boolean, libraryLost: boolean) {
+  if (!projectsLost && !libraryLost) return;
+  const confirmed = decode(docs);
+  return { ...local, projects: projectsLost ? confirmed.projects : local.projects,
+    library: libraryLost ? { ...local.library, installations: confirmed.installations } : local.library };
+}
+
 export function hydrateBuilder(local: BuilderState, docs: WorkspaceDocuments): BuilderState {
   const old = filesFor(local.projects, local.library.installations);
   const parsed = decode(docs);
@@ -384,7 +420,7 @@ export function validateBuilder(docs: WorkspaceDocuments) {
   }
   function metrics(ids: string[]) {
     check(Array.isArray(ids) && ids.length <= 50 && new Set(ids).size === ids.length);
-    for (const id of ids) check(files.get(id)?.type === 'Metric');
+    checkMetricBindings(ids, files);
     return [...ids].sort();
   }
   for (const [id, page] of pages) {

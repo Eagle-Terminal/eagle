@@ -2,14 +2,31 @@ import type { Project } from '../builder/scripts.ts';
 import { metricIdFromFormula } from '../metrics/formulaKey.ts';
 import { panelFields } from '../metrics/metricSections.ts';
 import { allDashboards, workspaceReducer, type LocatedDashboard, type Workspace } from '../workspace.ts';
-import { baseWatchMetrics, validWatchMetricName, type MarketData, type WatchColumn, type WatchScreen } from './marketData.ts';
+import { baseWatchMetrics, validWatchMetricName, type MarketData, type WatchColumn, type WatchlistState, type WatchScreen } from './marketData.ts';
 import { compileWatchFormula, MAX_WATCH_DEPTH, MAX_WATCH_FORMULA_LENGTH, rewriteWatchField, watchFieldNames } from './watchFormula.ts';
 import { isPriceField } from './watchPriceFields.ts';
 
-export function ownsMetric(dashboard: LocatedDashboard, item: Project) {
+// A secondary watchlist or chart wing can keep its own snapshot of a
+// dashboard's fields. Only explicit project bindings travel with the script.
+function* metricTargets(dashboards: LocatedDashboard[]) {
+  for (const dashboard of dashboards) {
+    yield { dashboard, data: dashboard.marketData, watchlistPanelId: undefined };
+    for (const panel of dashboard.panels ?? []) {
+      if (panel.kind === 'watchlist' && panel.watchlist)
+        yield { dashboard, data: panel.watchlist, watchlistPanelId: panel.id };
+    }
+  }
+}
+
+function matchesMetric(data: WatchlistState | undefined, item: Project) {
   const name = item.name.toUpperCase();
-  return dashboard.marketData?.customWatchMetricOwners?.[name] === item.id &&
-    dashboard.marketData.customWatchMetrics?.[name] === item.source.trim();
+  return data?.customWatchMetricOwners?.[name] === item.id &&
+    data.customWatchMetrics?.[name] === item.source.trim();
+}
+
+export function ownsMetric(dashboard: LocatedDashboard, item: Project) {
+  for (const { data } of metricTargets([dashboard])) if (matchesMetric(data, item)) return true;
+  return false;
 }
 
 function assertFormula(source: string) {
@@ -23,7 +40,7 @@ export function validBuilderMetricName(name: string) {
     !metricIdFromFormula(name) && !isPriceField(name);
 }
 
-function builtInField(name: string) {
+export function builtInField(name: string) {
   return isPriceField(name) || baseWatchMetrics.some(key => key === name) || panelFields.has(name);
 }
 
@@ -84,16 +101,16 @@ export function prepareMetricChange(state: Workspace, previous: Project | undefi
   // Resolve by field name only in formulas, by project ID everywhere else.
   // Compute one mutation for the current workspace and all compatible undo records.
   const rewritten = new Map<string, Project>();
-  const dashboards = allDashboards(state);
+  const targets = [...metricTargets(allDashboards(state))];
   const projects = rest.map(project => {
     if (!from || !rename && !deleting || project.type !== 'Metric' || project.id === item.id ||
         !watchFieldNames(project.source).has(from)) return project;
     // Field names are local to a dashboard. A private script can use a namesake
     // of an installed field elsewhere. Keep the guard for unresolved references.
-    const uses = dashboards.filter(dashboard => ownsMetric(dashboard, project));
-    if (uses.length && uses.every(({marketData}) =>
-      Object.hasOwn(marketData?.customWatchMetrics ?? {}, from) &&
-      marketData?.customWatchMetricOwners?.[from] !== item.id)) return project;
+    const uses = targets.filter(({ data }) => matchesMetric(data, project));
+    if (uses.length && uses.every(({ data }) =>
+      Object.hasOwn(data?.customWatchMetrics ?? {}, from) &&
+      data?.customWatchMetricOwners?.[from] !== item.id)) return project;
     if (deleting) throw new Error(from + ' is used by ' + project.name + '. Update that formula before deleting it.');
     const source = rewriteWatchField(project.source, from, field);
     assertFormula(source);
@@ -103,12 +120,11 @@ export function prepareMetricChange(state: Workspace, previous: Project | undefi
   const scripts = new Map(projects.filter(p => p.type === 'Metric').map(p => [p.name.toUpperCase(), p]));
 
   function reconcile(snapshot: Workspace) {
-    for (const dashboard of allDashboards(snapshot)) {
-      const current = dashboard.marketData;
-      const linked = previous && ownsMetric(dashboard, previous);
+    for (const { dashboard, data: current, watchlistPanelId } of metricTargets(allDashboards(snapshot))) {
+      const linked = previous && matchesMetric(current, previous);
       const owners = { ...current?.customWatchMetricOwners };
       const formulas = { ...current?.customWatchMetrics };
-      const isTarget = !deleting && dashboard.id === active;
+      const isTarget = !deleting && dashboard.id === active && watchlistPanelId === undefined;
       if (!linked && Object.values(owners).includes(item.id)) throw new Error('This metric has changed in the Screener.');
       const updatedFields = Object.keys(owners).filter(key => rewritten.has(owners[key]));
       if (!linked && !isTarget && !updatedFields.length) continue;
@@ -136,14 +152,14 @@ export function prepareMetricChange(state: Workspace, previous: Project | undefi
       }
       for (const name of updatedFields) {
         const before = rewritten.get(owners[name])!;
-        if (!ownsMetric(dashboard, before) || !updateReferences && from && Object.hasOwn(formulas, from)) throw conflict(name);
+        if (!matchesMetric(current, before) || !updateReferences && from && Object.hasOwn(formulas, from)) throw conflict(name);
         formulas[name] = scripts.get(name)!.source.trim();
       }
 
       if (!deleting) {
         // A metric may be saved on a second dashboard. Install its transitive
         // dependencies there too, without replacing an existing local formula.
-        const existingFields = new Set(Object.values(current?.watchMetrics ?? {}).flatMap(Object.keys));
+        const existingFields = new Set(Object.values(dashboard.marketData?.watchMetrics ?? {}).flatMap(Object.keys));
         const activeNames = new Set<string>();
         const depths = new Map<string, number>();
         function install(name: string): number {
@@ -157,9 +173,11 @@ export function prepareMetricChange(state: Workspace, previous: Project | undefi
             owners[name] = script.id;
           }
           if (!Object.hasOwn(formulas, name)) {
-            if (existingFields.has(name) || builtInField(name)) return 0;
+            if (builtInField(name)) return 0;
+            if (existingFields.has(name)) throw new Error('Field ' + name + ' exists only in this browser. Use a built-in field or save a Builder metric first.');
             throw new Error('Unknown field ' + name + '. Save its metric first or check the field name.');
           }
+          if (!owners[name]) throw new Error('Save ' + name + ' as a Builder metric or inline its formula before saving.');
           if (activeNames.has(name)) throw new Error('Circular metric reference involving ' + name + '.');
           if (activeNames.size >= MAX_WATCH_DEPTH) throw new Error('Too many nested metric references.');
           activeNames.add(name);
@@ -195,7 +213,7 @@ export function prepareMetricChange(state: Workspace, previous: Project | undefi
       }
 
       const updated = workspaceReducer(snapshot, {
-        type: 'update-market-data', id: dashboard.id, folderId: dashboard.folderId, update: data => ({
+        type: 'update-market-data', id: dashboard.id, folderId: dashboard.folderId, watchlistPanelId, update: data => ({
           ...(updateReferences ? changeReferences(data, from, deleting ? undefined : field) : data),
           customWatchMetrics: formulas, customWatchMetricOwners: owners,
         }),

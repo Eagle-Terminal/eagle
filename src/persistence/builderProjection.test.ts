@@ -7,6 +7,10 @@ import { initialWorkspace } from '../workspace.ts';
 import { hydrateBuilder, MissingBuilderOwnerError, projectBuilder, validateBuilder, validateBuilderActivation, type BuilderState } from './builderProjection.ts';
 import { stableJson } from './workspaceProtocol.ts';
 import { projectWorkspace } from './workspaceProjection.ts';
+import { prepareProjectChange } from '../dashboard/builderStorage.ts';
+import { libraryKey, serializeLibrary } from '../builder/library/libraryStore.ts';
+import { accountLocal } from '../accountStorage.ts';
+import '../../test/dom.mjs';
 
 function fresh(): BuilderState {
   const state = initialWorkspace();
@@ -153,4 +157,44 @@ test('incomplete or recursive metric bindings cannot replace saved formulas', ()
   const docs = projectBuilder(sample());
   docs['builder.projects.c'].source = 'RATIO + 1';
   assert.throws(() => hydrateBuilder(fresh(), docs));
+});
+
+test('a remote metric never borrows a local formula by name', () => {
+  const origin = sample();
+  const docs = projectBuilder(origin);
+  const expression = 'LEGACY * 2';
+  origin.projects[2].source = expression;
+  for (const data of [origin.state.looseDashboards[0].marketData!, origin.state.looseDashboards[0].panels![2].watchlist!]) {
+    Object.assign(data.customWatchMetrics!, { LEGACY: 'PRICE * 3', RATIO: expression });
+  }
+  assert.throws(() => projectBuilder(origin), /LEGACY/);
+  const local = fresh().state;
+  local.activeDashboardId = 'my-page';
+  local.looseDashboards[0].marketData!.customWatchMetrics = { LEGACY: 'PRICE * 3' };
+  assert.throws(() => prepareProjectChange(local, undefined, origin.projects[2]), /LEGACY/);
+  docs['builder.projects.c'].source = expression;
+  assert.throws(() => validateBuilder(docs), /LEGACY/);
+  const destination = fresh();
+  assert.throws(() => hydrateBuilder(destination, docs), /LEGACY/);
+  destination.state.looseDashboards[0].marketData!.customWatchMetrics = { LEGACY: 'PRICE * 8' };
+  assert.throws(() => hydrateBuilder(destination, docs), /LEGACY/);
+  const good = sample();
+  good.state.looseDashboards[0].marketData!.watchMetrics = { AAPL: { PRICE: 10 } };
+  good.projects[2].source = 'DOUBLE_FIELD * 2';
+  for (const data of [good.state.looseDashboards[0].marketData!, good.state.looseDashboards[0].panels![2].watchlist!])
+    data.customWatchMetrics!.RATIO = good.projects[2].source;
+  const linked = projectBuilder(good);
+  validateBuilder(linked);
+  assert.deepEqual(projectBuilder(hydrateBuilder(fresh(), linked)), linked);
+});
+
+test('private Save checks installed script aliases inside the same lock', () => {
+  const library = emptyLibrary();
+  const indicator = { ...sample().projects[1], name: 'Alpha' };
+  library.installations.push({ ...indicator, id: 'library-pub', publicationId: 'pub', version: '1.0.0' });
+  accountLocal.setItem(libraryKey, serializeLibrary(library));
+  try {
+    assert.throws(() => prepareProjectChange(initialWorkspace(), undefined, { ...indicator, name: 'alpha' },
+      undefined, { type: 'Indicator', source: indicator.source }), /library installation/);
+  } finally { accountLocal.removeItem(libraryKey); }
 });

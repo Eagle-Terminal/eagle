@@ -5,6 +5,7 @@ import type { Action, Dashboard, Workspace } from './workspace.ts';
 import { serializeWorkspace } from './dashboard/workspaceCompatibility.ts';
 import type { Appearance } from './appearance.ts';
 import { signature } from './persistence/appearanceSync.ts';
+import { markBuilderCreation, newWorkspaceEpoch } from './persistence/continuity.ts';
 
 const storageKey = 'eagle.workspace.v1'; // Keep the original key so saved workspaces can be upgraded.
 const invalidWarning = 'Saved settings could not be restored. They are still in storage, and changes will apply in this tab.';
@@ -40,6 +41,7 @@ function persistWorkspace(current: Snapshot, state: Workspace, changedView = fal
     // A background tab can save changes without replacing the last page opened in another tab.
     const persisted = changedView || !current.savedView ? state : keepWorkspaceView(state, current.savedView);
     const saved = serializeWorkspace(persisted);
+    if (current.saved === null) newWorkspaceEpoch();
     accountLocal.setItem(storageKey, saved);
     return { state, saved, warning: '', savedView: workspaceView(persisted) };
   } catch {
@@ -164,7 +166,10 @@ export function useWorkspace() {
       const { state, value, reconcile } = prepare(current.state);
       if (state !== current.state && current.warning) throw new Error('Cannot save changes to this workspace.');
       const previous = accountLocal.getItem(key);
-      try { accountLocal.setItem(key, value); }
+      try {
+        if (previous === null) markBuilderCreation(key);
+        accountLocal.setItem(key, value);
+      }
       catch { throw new Error('This browser could not save your scripts. Copy your code before leaving.'); }
       // Even if the current layout no longer contains the app/indicator, older
       // undo entries may still refer to it. Reconcile those entries too.

@@ -4,11 +4,14 @@ import { accountLocal, accountStorageKey, matchesStorageChange } from '../accoun
 import { builderStorageChanged, readWorkspace, type useWorkspace } from '../useWorkspace.ts';
 import { workspaceTransport } from './client.ts';
 import { openWorkspaceStore } from './workspaceStore.ts';
-import { journalCodec } from './journalSync.ts';
+import { journalCodec, resolveLinkedNotes } from './journalSync.ts';
+import { captureCheckpoint } from './backup.ts';
+import { continuity } from './continuity.ts';
 import { MissingNoteOwnerError } from './notesProjection.ts';
 import { dashboardCodec, exchangeWorkspace, type SyncCodec, type Decision, type WorkspaceResult } from './workspaceSync.ts';
 
-type Status = WorkspaceResult | { state: 'paused' | 'builderMissing' | 'missing' | 'offline' | 'limited' | 'full' | 'failed' | 'busy' };
+type Status = WorkspaceResult | { state: 'dependency'; message: string } |
+  { state: 'paused' | 'builderMissing' | 'missing' | 'offline' | 'limited' | 'full' | 'failed' | 'busy' };
 type Controls = {
   enabled: boolean; status: Status; accountId: string; toggle(): void; request(decision?: Decision): void;
 };
@@ -88,14 +91,30 @@ function useSyncControls(accountId: string, workspace: ReturnType<typeof useWork
                 ? current : { state: 'busy' });
             }
             const api = workspaceTransport(signal, scope);
+            const epoch = continuity(scope);
             const result = codec === 'builder'
-              ? await (await import('./builderSync.ts')).exchangeBuilder(accountId, replaceWorkspace, store, api, signal, decision, recent)
+              ? await (await import('./builderSync.ts')).exchangeBuilder(accountId, replaceWorkspace, store, api, signal, decision, recent, epoch.missing)
               : await exchangeWorkspace(accountId, {
               read() {
                 signal.throwIfAborted();
                 const current = readWorkspace();
                 if (current.warning) throw Error('Cannot read this workspace.');
-                return current;
+                return { ...current, lostRecords: epoch.missing,
+                  checkpoint: () => JSON.stringify(captureCheckpoint(current.saved)) };
+              },
+              async resolveLinked(local, expected, remote) {
+                const journalEnabled = () => enabledHere('eagle.sync.journal.enabled.v1') && enabledHere(enabledKey);
+                if (scope !== 'workspace' || !journalEnabled()) return;
+                const checkpoint = JSON.stringify(captureCheckpoint(expected));
+                return navigator.locks.request(accountStorageKey('eagle.sync.journal.check.v1'), { signal }, async () => {
+                  if (!journalEnabled() || continuity('journal').missing()) return;
+                  const journal = await openWorkspaceStore(accountId, signal, 'journal');
+                  try {
+                    return await resolveLinkedNotes(accountId, local, expected, remote, store, journal,
+                      workspaceTransport(signal, 'journal'), (before, next) => journalEnabled() && !signal.aborted
+                        ? replaceWorkspace(before, next) : Promise.resolve(false), checkpoint);
+                  } finally { journal.close(); }
+                });
               },
               replace(expected, next) {
                 signal.throwIfAborted();
@@ -103,6 +122,7 @@ function useSyncControls(accountId: string, workspace: ReturnType<typeof useWork
               },
             }, store, api, decision, recent, codec);
             signal.throwIfAborted();
+            if (result.state === 'synced') epoch.confirm();
             if (result.state === 'synced' && !recent) accountLocal.setItem(checkedKey, String(Date.now()));
             if (result.state === 'pending') delay = 1500;
             failures = notBefore = 0;
@@ -110,6 +130,10 @@ function useSyncControls(accountId: string, workspace: ReturnType<typeof useWork
           } finally { store.close(); }
         });
       } catch (error) {
+        if (scope === 'builder' && error instanceof Error && ['MetricDependencyError', 'DuplicateBuilderName'].includes(error.name)) {
+          report({ state: 'dependency', message: error.message });
+          return;
+        }
         if (scope === 'builder' && error instanceof Error && error.name === 'MissingBuilderOwnerError') {
           report({ state: 'builderMissing' });
           return;
@@ -188,6 +212,7 @@ function useSyncControls(accountId: string, workspace: ReturnType<typeof useWork
 }
 
 const messages = {
+  linkedConflict: 'A linked note changed on both devices. Keep a backup and reconcile the note before syncing its dashboard or alert.',
   synced: 'Workspace synced', pending: 'Changes pending', offline: 'Offline. Will retry when connected.',
   busy: 'Syncing…', limited: 'Rate limit reached. Retrying shortly.',
   builderMissing: 'Some scripts need dashboards or charts missing here. Sync or restore the workspace before retrying.',
@@ -239,7 +264,7 @@ function SyncSettings({ controls, journal = false, builder = false }: { controls
           {choice === 'local' ? 'Keep this browser' : 'Use account version'}
         </button>)}</div>
     </div> : status.state !== 'conflict' && (enabled || status.state === 'failed') && <p role="status">{status.state === 'synced' && builder ? 'Builder synced' :
-      journal && status.state === 'synced' ? 'Journal synced' : messages[status.state]}</p>}
+      journal && status.state === 'synced' ? 'Journal synced' : status.state === 'dependency' ? status.message : messages[status.state]}</p>}
     {enabled && status.state === 'protected' && <button type="button" className="settings-button"
       onClick={() => request({ collision: status.collision, choice: 'local' })}>Replace account workspace with this browser</button>}
   </fieldset>;

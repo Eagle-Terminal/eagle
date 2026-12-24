@@ -3,15 +3,47 @@ import { act } from 'react';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { IDBFactory } from 'fake-indexeddb';
-import { clearAccountStorageScope, setAccountStorageScope } from '../accountStorage.ts';
+import { accountLocal, clearAccountStorageScope, setAccountStorageScope } from '../accountStorage.ts';
 import { setAccessTokenProvider } from '../eagleFetch.ts';
-import { readWorkspace, useWorkspace } from '../useWorkspace.ts';
+import { applyWorkspaceAction, readWorkspace, useWorkspace } from '../useWorkspace.ts';
+import { continuity } from './continuity.ts';
+import { exchangeWorkspace, dashboardCodec } from './workspaceSync.ts';
+import { journalCodec } from './journalSync.ts';
+import { pair } from '../../test/syncPair.ts';
 import { initialWorkspace } from '../workspace.ts';
 import { Persistence, PersistenceSettings } from './Persistence.tsx';
 import { projectWorkspace } from './workspaceProjection.ts';
 import { openWorkspaceStore } from './workspaceStore.ts';
 
 const accountId = crypto.randomUUID();
+
+for (const codec of [dashboardCodec, journalCodec]) {
+  test(codec.scope + ' recognizes a recreated workspace even after navigation and a recent poll', async t => {
+    setAccountStorageScope('https://test.invalid', accountId);
+    t.after(() => { clearAccountStorageScope(); localStorage.clear(); });
+    const { a, b, api, history } = pair(codec);
+    a.state.openPositions = [{ id: 'one', ticker: 'AAPL', shares: 12, averagePrice: 124, side: 'long' }];
+    await a.run();
+    await b.run();
+    accountLocal.setItem('eagle.workspace.v1', JSON.stringify(b.state));
+    const before = continuity(codec.scope);
+    before.confirm();
+    assert.equal(before.missing(), false);
+    if (codec.scope === 'journal') localStorage.clear();
+    else accountLocal.removeItem('eagle.workspace.v1');
+    applyWorkspaceAction(readWorkspace(), { type: 'open-settings', section: 'profile' });
+    assert.ok(readWorkspace().saved);
+    const epoch = continuity(codec.scope);
+    assert.equal(epoch.missing(), true);
+    const result = await exchangeWorkspace(accountId, {
+      read: () => ({ ...readWorkspace(), lostRecords: epoch.missing }),
+      async replace(_, next) { accountLocal.setItem('eagle.workspace.v1', JSON.stringify(next)); return true; },
+    }, b.store, api, undefined, true, codec);
+    assert.equal(result.state, 'synced');
+    assert.deepEqual(codec.project(readWorkspace().state), codec.project(a.state));
+    assert.equal(history.length, 1);
+  });
+}
 
 async function setup(t: TestContext, onPull?: (index: number) => Promise<number>, journal = false) {
   const project = 'https://test.invalid';

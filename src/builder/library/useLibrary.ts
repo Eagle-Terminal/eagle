@@ -31,6 +31,7 @@ function useHosted(community: boolean) {
   const actor = hosted ? accountStorageKey('').split(':').at(-2) : undefined;
   const [snapshot, setSnapshot] = useState<{ actor?: string; community: boolean; data?: Catalog; error?: string }>();
   const operation = useRef<AbortController | null>(null);
+  const displayed = useRef<AbortController | null>(null);
   const page = useRef<boolean | undefined>(undefined);
   const reload = useCallback(async () => {
     if (!actor || page.current !== community) return;
@@ -39,7 +40,14 @@ function useHosted(community: boolean) {
     operation.current = request;
     try {
       const data = await fetchCatalog(actor, community, request.signal);
-      if (!request.signal.aborted) setSnapshot({ actor, community, data });
+      if (!request.signal.aborted) {
+        // The current feed still serves covers and discussion while a refresh
+        // is pending. Retire it only when the replacement is ready.
+        displayed.current?.abort();
+        displayed.current = request;
+        operation.current = null;
+        setSnapshot({ actor, community, data });
+      }
     } catch {
       if (!request.signal.aborted) setSnapshot(old => ({
         actor, community, data: old?.actor === actor && old.community === community ? old.data : undefined,
@@ -57,6 +65,8 @@ function useHosted(community: boolean) {
     return () => {
       operation.current?.abort();
       operation.current = null;
+      displayed.current?.abort();
+      displayed.current = null;
       page.current = undefined;
       window.removeEventListener('online', refresh);
       document.removeEventListener('visibilitychange', refresh);

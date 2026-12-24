@@ -23,6 +23,30 @@ afterEach(async () => {
   sessionStorage.clear();
 });
 
+for (const action of ['save', 'delete']) {
+  test('a remote edit invalidates an already open ' + action + ' dialog', async t => {
+    const operation = t.mock.fn(async () => {});
+    let update!: () => void;
+    const saved = { ...file, source: file.baseline };
+    function Studio() {
+      const [projects, setProjects] = useState([saved]);
+      update = () => setProjects([{ ...saved, source: 'function Panel(){ return <div>New</div> }' }]);
+      return <Builder projects={projects} storageError={false} onSave={operation} onDelete={operation} />;
+    }
+    accountSession.setItem(sessionKey, JSON.stringify({ active: file.id, files: [saved] }));
+    const { container } = await render(<Studio />);
+    if (action === 'save') await click(byLabel('Save'));
+    else {
+      await click(byLabel('Script options for ' + file.name));
+      await click(byLabel('Script actions for ' + file.name).querySelector('.menu-delete'));
+    }
+    await act(async () => update());
+    await click(action === 'save' ? byLabel('Save script').querySelector('[type=submit]') : container.querySelector('.eb-discard'));
+    assert.equal(operation.mock.callCount(), 0);
+    assert.match(container.textContent!, /changed while the dialog was open/);
+  });
+}
+
 for (const action of ['failed save', 'successful save', 'delete']) {
   test('a late ' + action + ' cannot overwrite or remove newer recovery data', async t => {
     const pending = Promise.withResolvers<void>();

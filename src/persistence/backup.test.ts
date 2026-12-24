@@ -5,9 +5,10 @@ import { accountLocal, accountSession, accountStorageKey, clearAccountStorageSco
   pauseAccountStorageScope, setAccountStorageScope } from '../accountStorage.ts';
 import { emptyLibrary, libraryKey, serializeLibrary } from '../builder/library/libraryStore.ts';
 import { newScript, projectKey, sessionKey } from '../builder/scripts.ts';
+import { builderCreation, continuity } from './continuity.ts';
 import { WATCH_FLAG_IDS } from '../dashboard/marketData.ts';
 import { initialWorkspace } from '../workspace.ts';
-import { currentBackupIdentity, exportLocalBackup, inspectLocalBackup, restoreLocalBackup } from './backup.ts';
+import { captureCheckpoint, currentBackupIdentity, exportLocalBackup, inspectLocalBackup, restoreLocalBackup } from './backup.ts';
 
 const owner = { project: 'https://test.invalid', actorId: 'account:a' };
 const signIn = () => setAccountStorageScope(owner.project, owner.actorId);
@@ -34,6 +35,36 @@ test('exporting the previous workspace is read-only and uses current preferences
   assert.match(json, /priceAxis/);
   assert.equal(accountLocal.getItem(workspace), saved);
   assert.equal(inspectLocalBackup(owner, json).canRestore, false);
+});
+
+test('previous workspace restores the matching script revision and rejects a mixed backup', async () => {
+  signIn();
+  const file = newScript('Panel', [], 'function Panel() { return <div>A</div> }');
+  const raw = JSON.stringify({ ...initialWorkspace(), catalogApps: [{ kind: 'custom:' + file.id, section: file.section,
+    name: file.name, source: file.source, engine: 'jsx' }] });
+  accountLocal.setItem(projectKey, JSON.stringify([file]));
+  const checkpoint = captureCheckpoint(raw);
+  const newer = JSON.stringify([{ ...file, source: 'function Panel() { return <div>B</div> }' }]);
+  accountLocal.setItem(projectKey, newer);
+  const coherent = await exportLocalBackup(owner, undefined, checkpoint);
+  const mixed = JSON.parse(coherent);
+  mixed.entries.find((item: {key: string}) => item.key === projectKey).value = newer;
+  accountLocal.removeItem(projectKey);
+  assert.throws(() => inspectLocalBackup(owner, JSON.stringify(mixed)), /incompatible/);
+  await restoreLocalBackup(owner, coherent);
+  assert.equal(accountLocal.getItem(projectKey), checkpoint.projects);
+  assert.equal(accountLocal.getItem(workspace), raw);
+});
+
+test('a scripts-only recovery cannot pass as a deletion of prior scripts', async () => {
+  signIn();
+  continuity('builder').confirm();
+  accountLocal.setItem(projectKey, JSON.stringify([newScript('Metric', [], 'PRICE * 2')]));
+  const json = await exportLocalBackup(owner);
+  accountLocal.removeItem(projectKey);
+  await restoreLocalBackup(owner, json);
+  assert.equal(builderCreation(projectKey).pending(), true);
+  assert.equal(builderCreation(libraryKey).pending(), false);
 });
 
 test('standalone, paused and signed-out contexts cannot use account backups', async () => {

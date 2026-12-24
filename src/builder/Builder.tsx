@@ -32,7 +32,7 @@ type Props = {
   onDelete?: (item: Project) => Promise<void>; usageCount?: (item: Project) => number;
 };
 type Dialog =
-  | { mode: EditMode; file: Project }
+  | { mode: EditMode; file: Project; original?: Project }
   | { mode: 'publish'; file: Project; thumbnail?: string; publication?: PublishedDraft }
   | { mode: 'discard'; files: OpenScript[]; dirty: OpenScript[] }
   | { mode: 'delete'; file: Project; saved: boolean; dirty: boolean; count: number };
@@ -219,7 +219,7 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
       case 'copy': void copy(source); break;
       case 'publish': openPublish(source); break;
       case 'rename': case 'move':
-        setDialog({ mode: action, file: saved ?? source });
+        setDialog({ mode: action, file: saved ?? source, original: saved });
         break;
       case 'duplicate': {
         const duplicate = copyScript(source, [...files, ...projects]);
@@ -233,8 +233,13 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
         break;
     }
   }
-  async function save(item: Project, mode: EditMode) {
+  function checkDialogRevision(id: string, original?: Project) {
+    if (JSON.stringify(projects.find(p => p.id === id)) !== JSON.stringify(original))
+      throw new Error('This script changed while the dialog was open. Cancel and review the latest version.');
+  }
+  async function save(item: Project, mode: EditMode, original?: Project) {
     checkSession();
+    checkDialogRevision(item.id, original);
     const tab = files.find(f => f.id === item.id);
     const saved = projects.find(p => p.id === item.id);
     const metadata = mode === 'rename' || mode === 'move';
@@ -275,6 +280,7 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
   }
   async function deleteScript(target: Extract<Dialog, { mode: 'delete' }>) {
     checkSession();
+    checkDialogRevision(target.file.id, target.saved ? target.file : undefined);
     if (target.saved) {
       if (!onDelete) throw new Error('Cannot delete saved scripts right now.');
       if ((usageCount?.(target.file) ?? 0) !== target.count) throw new Error('Dashboard usage changed. Cancel and check again.');
@@ -297,7 +303,7 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
   }
   const saveAction = () => {
     const current = projects.find(p => p.id === file.id);
-    setDialog({ mode: 'save', file: current ? { ...file, section: current.section } : file });
+    setDialog({ mode: 'save', file: current ? { ...file, section: current.section } : file, original: current });
   };
   useEffect(() => {
     function shortcuts(event: KeyboardEvent) {
@@ -542,6 +548,6 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
           {published?.has(dialog.file.id) && <p>The published version stays in the Public Library.</p>}
           <p>This cannot be undone.</p>
         </ConfirmScriptDialog> :
-        <ScriptDialog file={dialog.file} mode={dialog.mode} onCancel={cancel} save={item => save(item, dialog.mode)}/>)}
+        <ScriptDialog file={dialog.file} mode={dialog.mode} onCancel={cancel} save={item => save(item, dialog.mode, dialog.original)}/>)}
   </section>;
 }

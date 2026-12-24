@@ -6,16 +6,18 @@ import { isSyncUUID, isWorkspaceKey, stableJson } from './workspaceProtocol.ts';
 import type { SyncScope, WorkspaceBase, WorkspaceDelta, WorkspaceDocuments, WorkspacePage, WorkspaceStore,
   WorkspaceTransport, WorkspaceWrite } from './workspaceProtocol.ts';
 
-type Replica<T> = {
-  read(): { state: T; saved: string | null; lostRecords?(base: WorkspaceDocuments): boolean };
+export type Replica<T> = {
+  read(): { state: T; saved: string | null; lostRecords?(base: WorkspaceDocuments): boolean;
+    recoverMissing?(base: WorkspaceDocuments): T | undefined; checkpoint?(): string };
   replace(expected: string | null, next: T): Promise<boolean>;
+  resolveLinked?(state: T, expected: string | null, remote: WorkspaceBase): Promise<WorkspaceResult | undefined>;
 };
 
 export type Collision = {
   state: 'conflict'; keys: string[]; rev: number; generation: string; local: string; whole: boolean;
 };
 export type Decision = { collision: Collision; choice: 'local' | 'remote' };
-export type WorkspaceResult = Collision | { state: 'protected'; collision: Collision } | { state: 'synced' | 'pending' };
+export type WorkspaceResult = Collision | { state: 'protected'; collision: Collision } | { state: 'synced' | 'pending' | 'linkedConflict' };
 const same = (left: unknown, right: unknown) => left === right || stableJson(left) === stableJson(right);
 
 function difference(from: WorkspaceDocuments, to: WorkspaceDocuments): WorkspaceDelta {
@@ -38,7 +40,7 @@ function patch(docs: WorkspaceDocuments, changes: WorkspaceDelta): WorkspaceDocu
   return result;
 }
 
-function receive(base: WorkspaceBase, page: WorkspacePage): WorkspaceBase {
+export function receive(base: WorkspaceBase, page: WorkspacePage): WorkspaceBase {
   if (!isSyncUUID(page?.generation) || !Number.isSafeInteger(page.rev) || page.rev < 0 ||
       typeof page.reset !== 'boolean' || (!page.reset && (page.generation !== base.generation || page.rev < base.rev)) ||
       (page.reset && page.generation === base.generation && page.rev >= base.rev))
@@ -107,7 +109,7 @@ export const dashboardCodec: SyncCodec = {
 type MergePlan = { target: WorkspaceDocuments } | { whole: true } |
   { keys: string[]; local: WorkspaceDocuments; remote: WorkspaceDocuments };
 
-function mergePlan<T>(base: WorkspaceDocuments, local: WorkspaceDocuments, remote: WorkspaceDocuments,
+export function mergePlan<T>(base: WorkspaceDocuments, local: WorkspaceDocuments, remote: WorkspaceDocuments,
   state: T, codec: SyncCodec<T>): MergePlan {
   const mine = difference(base, local);
   const theirs = difference(base, remote);
@@ -162,9 +164,12 @@ export async function exchangeResources<T>(accountId: string, replica: Replica<T
   const { flight, ...saved } = await store.load();
   let base = saved;
   const confirmedEmpty = scope !== 'workspace' && !!base.generation && !base.rev;
-  if (recentlyChecked && !decision && !flight && (base.rev || confirmedEmpty) &&
-      same(project(replica.read().state), confirmedEmpty ? project(codec.empty()) : base.documents))
-    return { state: 'synced' };
+  if (recentlyChecked && !decision && !flight && (base.rev || confirmedEmpty)) {
+    const snapshot = replica.read();
+    if (snapshot.saved !== null && !snapshot.lostRecords?.(base.documents) &&
+        same(project(snapshot.state), confirmedEmpty ? project(codec.empty()) : base.documents))
+      return { state: 'synced' };
+  }
   if (flight) {
     if (flight.action !== scope + 'Write' || flight.accountId !== accountId || flight.expectedRev !== base.rev || flight.generation !== base.generation)
       throw Error('Invalid queued request.');
@@ -176,14 +181,27 @@ export async function exchangeResources<T>(accountId: string, replica: Replica<T
   }
   const page = await api.pull({ action: `${scope}Pull`, accountId, generation: base.generation, afterRev: base.rev });
   const remote = receive(base, page);
-  const { state, saved: expected, lostRecords } = replica.read();
+  const { state: current, saved: expected, lostRecords, recoverMissing, checkpoint } = replica.read();
+  const confirmed = page.reset ? remote.documents : base.documents;
+  const lost = !!lostRecords?.(confirmed);
+  // Reconstruct missing files in memory before projecting dependent apps.
+  // Only install the final validated version, under the usual compare-and-swap.
+  if (lost && recoverMissing && page.reset && page.rev) validate(current, confirmed);
+  const recovered = lost ? recoverMissing?.(confirmed) : undefined;
+  const state = recovered ?? current;
   const local = project(state);
   const generation = page.generation;
   const rev = page.rev;
   // localStorage can be cleared independently of IndexedDB. A missing
   // workspace is never a request to delete the account's dashboards.
-  const initial = page.reset || (!base.rev && scope === 'workspace') || expected === null || !!lostRecords?.(base.documents);
-  const empty = (initial || !rev) && same(local, project(codec.empty()));
+  const initial = page.reset || (!base.rev && scope === 'workspace') || expected === null || lost;
+  // Reconstructed files are not local edits. On a fresh browser they must
+  // not trigger a choice between a partial reconstruction and the account.
+  let empty = (initial || !rev) && same(local, project(codec.empty()));
+  if (recovered && !empty) {
+    try { empty = same(project(current), project(codec.empty())); }
+    catch { /* An active app may need the recovered files to project at all. */ }
+  }
   if (rev && (page.reset || rev !== base.rev || scope !== 'workspace' && !same(remote.documents, local)))
     validate(state, remote.documents);
   if (initial && rev) codec.assertInitial?.(state, remote.documents);
@@ -220,12 +238,16 @@ export async function exchangeResources<T>(accountId: string, replica: Replica<T
   }
 
   let raw = expected;
-  let next: T | undefined;
+  let next: T | undefined = recovered;
   if (!same(local, target)) {
     // Check device-only dependencies before offering a full replacement.
     try { next = hydrate(state, target); }
     catch (error) {
       if (!(error instanceof LocalDependencyError)) throw error;
+      if (!initial && !decision && same(target, remote.documents)) {
+        const linked = await replica.resolveLinked?.(state, expected, remote);
+        if (linked) return linked;
+      }
       const prompt = whole ?? collision([scope], true);
       if (choose(prompt) !== 'local') return { state: 'protected', collision: prompt };
       target = local;
@@ -233,7 +255,10 @@ export async function exchangeResources<T>(accountId: string, replica: Replica<T
   }
   if (whole && !choose(whole)) return whole;
   if (next) {
-    await store.checkpoint(expected ?? codec.recovery(state));
+    // A snapshot missing its scripts is not a usable recovery point. Keep
+    // the previous checkpoint if only the missing storage keys are repaired.
+    if (!recovered || next !== recovered)
+      await store.checkpoint(checkpoint?.() ?? (recovered ? codec.recovery(state) : expected ?? codec.recovery(state)));
     if (!await replica.replace(expected, next)) return { state: 'pending' };
     const updated = replica.read();
     if (!same(project(updated.state), target)) return { state: 'pending' };

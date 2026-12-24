@@ -14,6 +14,8 @@ export type LibraryInstallation = Project & { publicationId: string; version: st
 export type UnavailableInstallation = Omit<LibraryInstallation, 'id' | 'source'>;
 export type LibraryComment = { id: string; text: string; created: number; author: string; owned: boolean; byAuthor?: boolean };
 export type LibraryView = {
+  loadCover?: (item: Publication) => Promise<string | undefined>;
+  loadDetails?: (item: Publication, signal: AbortSignal) => Promise<{ comments: LibraryComment[]; updates: Publication['updates'] }>;
   items: readonly Publication[];
   favorites: readonly string[];
   following: readonly string[];
