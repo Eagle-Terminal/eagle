@@ -266,8 +266,6 @@ export function attachInteraction(chart: Chart, el: HTMLElement): () => void {
       e.preventDefault()
       navigateTime(chart, action)
       return
-      e.preventDefault()
-      return
     }
     if (e.key === 'End') chart.timeScale.scrollToRealtime()
     else if (e.key === 'Home') chart.timeScale.scrollToFirst()
