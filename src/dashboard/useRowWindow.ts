@@ -40,17 +40,18 @@ export function useRowWindow(viewport: RefObject<HTMLElement | null>, total: num
   useLayoutEffect(() => {
     const element = viewport.current;
     if (!enabled || !element) return;
-    measure();
     element.addEventListener('scroll', measure, { passive: true });
-    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : undefined;
-    observer?.observe(element);
+    if (typeof ResizeObserver !== 'function') { measure(); return () => element.removeEventListener('scroll', measure); }
+    // Reports after the browser's own layout, first size included, so nothing here forces one. The table changes size
+    // with the row height, which columns, density and zoom affect.
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    if (element.firstElementChild) observer.observe(element.firstElementChild);
     return () => {
       element.removeEventListener('scroll', measure);
-      observer?.disconnect();
+      observer.disconnect();
     };
   }, [enabled, measure, viewport]);
-  // Columns, density and zoom change the row height without resizing the viewport.
-  useLayoutEffect(() => { if (enabled) measure(); });
   if (!enabled) return undefined;
   return { ...rowWindow(total, view.top, view.height, view.row, kept), rowHeight: view.row };
 }
