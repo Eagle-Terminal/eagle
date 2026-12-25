@@ -221,6 +221,18 @@ try {
     save(`keys-held-${charts}chart`, { afterLastKey: round(held.value), frame: stats(held.frames), cpuPerSwitch: round(held.cpuMs / 60), requests: held.requests, mismatches: await run('return bench.mismatches.length'),
       selectedInView: await run('const row = document.querySelector(".market-stock-row[data-selected]").getBoundingClientRect(), box = document.querySelector(".market-watch-table").getBoundingClientRect(); return row.top >= box.top && row.bottom <= box.bottom') });
   }
+  // A long stay: the whole list and the timeframes, over and over. Memory, nodes and listeners must level off.
+  if (wants('soak')) {
+    await open({ indicators: 10, charts: 2 });
+    await settle(600);
+    const readings = [await memory()];
+    for (let round = 0; round < 5; round++) {
+      await run('for (const s of bench.symbols.slice(1)) { await bench.select(s); } await bench.select(bench.symbols[0])');
+      await settle(400);
+      readings.push(await memory());
+    }
+    save('soak-500-switches', { readings, cache: await run('const { series, bars, maxBars } = bench.cache(); return { series, bars, maxBars }'), mismatches: await run('return bench.mismatches.length') });
+  }
   if (wants('timeframe')) {
     await open({ indicators: 5 });
     await settle(400);
