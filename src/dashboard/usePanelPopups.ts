@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
+import { dashboardScale } from '../appearance.ts';
 
 export type PanelPopupMode = 'floating' | 'window';
 type FloatingPanel = { mode: 'floating'; left: number; top: number; width: number; height: number };
@@ -50,7 +51,7 @@ function createWindow(title: string): WindowPanel | undefined {
 export function usePanelPopups(panelIds: readonly string[]) {
   const [popups, setPopups] = useState(new Map<string, PanelPopup>());
   const windows = useRef(new Map<string, WindowPanel>());
-  const drag = useRef<{ id: string; pointerId: number; offsetX: number; offsetY: number }>(null);
+  const drag = useRef<{ id: string; pointerId: number; offsetX: number; offsetY: number; next?: FloatingPanel }>(null);
 
   function dock(id: string) {
     const current = windows.current.get(id);
@@ -150,10 +151,17 @@ export function usePanelPopups(panelIds: readonly string[]) {
       onPointerMove(event: PointerEvent<HTMLElement>) {
         const current = drag.current;
         if (current?.id !== id || current.pointerId !== event.pointerId) return;
-        put(id, position(popup, event.clientX - current.offsetX, event.clientY - current.offsetY));
+        // Moves the frame itself and saves the place on release: saving each step would render the whole dashboard.
+        const next = current.next = position(popup, event.clientX - current.offsetX, event.clientY - current.offsetY);
+        const scale = dashboardScale(event.currentTarget.ownerDocument);
+        event.currentTarget.style.left = next.left / scale + 'px';
+        event.currentTarget.style.top = next.top / scale + 'px';
       },
       finish(event: PointerEvent<HTMLElement>) {
-        if (drag.current?.pointerId === event.pointerId) drag.current = null;
+        const current = drag.current;
+        if (current?.pointerId !== event.pointerId) return;
+        drag.current = null;
+        if (current.next) put(current.id, current.next);
       },
     };
   }
