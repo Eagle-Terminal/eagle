@@ -27,7 +27,9 @@ import { TOOLS, TOOL_IDS } from './engine/index.ts';
 import type { ToolId } from './engine/index.ts';
 import { DRAWING_ICONS } from './chartIcons.tsx';
 
-export type Shortcut = { key: string; label: string; short: string; barShort?: string; icon?: ReactNode; activate: (anchor?: HTMLButtonElement) => void };
+export type Shortcut = { key: string; label: string; short: string; barShort?: string; icon?: ReactNode; activate: (anchor?: HTMLButtonElement) => void;
+  /** The pointer rests on it: what `activate` will need may load now. */
+  prepare?: () => void };
 type MenuAnchor = { anchor: HTMLElement; onClose: () => void };
 
 function Favorite({ label, checked, onClick }: { label: string; checked: boolean; onClick: () => void }) {

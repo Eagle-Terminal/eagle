@@ -869,6 +869,8 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-watch-editor .market-tools { flex-wrap: wrap; padding: 0; border-bottom: 0; }
 
 .market-watch-table { flex: 1; min-height: 0; overflow: hidden auto; }
+.market-watch-table:focus { outline: none; }
+.market-stock-row { scroll-margin-top: 24px; }
 .market-watch-scrollbar { position: relative; z-index: 4; display: flex; flex: 0 0 8px; min-width: 0; align-items: stretch; background: var(--surface-raised, #151515); }
 .market-watch-scrollbar button { display: grid; place-items: center; flex: 0 0 16px; padding: 0; border: 0; background: var(--surface-hover, #1d1d1d); color: var(--text); }
 .market-watch-scrollbar button:disabled { color: var(--muted); }

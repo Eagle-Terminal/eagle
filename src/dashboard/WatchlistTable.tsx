@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import type { CSSProperties, PointerEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react';
 import { AssetContextMenu } from './AssetContextMenu.tsx';
 import type { AssetMenuRequest } from './AssetContextMenu.tsx';
 import type { ApplyAction } from '../useWorkspace.ts';
@@ -9,6 +9,7 @@ import {
   MAX_COLUMN_TEMPLATES, WATCH_FLAGS, setWatchFlag, watchColumnValue, watchValue, watchFormulaValue, sortWatchSymbols, DEFAULT_WATCH_COLUMNS, MAX_WATCH_COLUMN_WIDTH, MIN_WATCH_COLUMN_WIDTH, WATCH_COLUMN_IDS, WATCH_COLUMNS, moveWatchItem, isNumericWatchColumn, watchColumnField,
 } from './marketData.ts';
 import type { ColumnTemplate, CompanyGroupColumn, MarketData, WatchColumn, WatchColumnId, WatchList, WatchSort, UpdateMarket } from './marketData.ts';
+import { prepareSymbol } from '../chart/symbolPrefetch.ts';
 import { useWatchDrag } from './watchDrag.ts';
 import { filterMetricGroups, MetricGroup } from './MetricGroups.tsx';
 import { MetricCatalogPicker } from '../metrics/MetricCatalogPicker.tsx';
@@ -250,6 +251,30 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
     void setWidth(start.id, width).finally(() => setPreview(current => current === next ? null : current));
   }
 
+  // The up and down arrows choose the previous and the next ticker while the list has the focus; a click on a row gives it.
+  const rows = useRef<HTMLTableSectionElement>(null);
+  // Tickers chosen and not shown yet, oldest first: a held key goes on from the newest. One chosen elsewhere drops them.
+  const requested = useRef<string[]>([]);
+  useEffect(() => {
+    const shown = requested.current.indexOf(selected ?? '');
+    requested.current = shown < 0 ? [] : requested.current.slice(shown + 1);
+  }, [selected]);
+  function stepAsset(event: KeyboardEvent<HTMLDivElement>) {
+    const target = event.target as HTMLElement;
+    const inRow = !!rows.current?.contains(target);
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown' || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+      assets.active || target !== event.currentTarget && !inRow || target.matches('select, input')) return;
+    event.preventDefault();
+    const index = symbols.indexOf(requested.current.at(-1) ?? selected ?? '');
+    const next = index < 0 ? 0 : index + (event.key === 'ArrowDown' ? 1 : -1);
+    if (!symbols[next]) return;
+    requested.current.push(symbols[next]);
+    selectSymbol(symbols[next]);
+    const row = rows.current?.rows[next];
+    row?.scrollIntoView?.({ block: 'nearest' });
+    if (inRow) row?.querySelector<HTMLButtonElement>('[scope="row"] button')?.focus({ preventScroll: true });
+  }
+
   return <>
     {assets.active && <BulkActions count={selectedAssets.length} onExit={assets.exit} share={selectedAssets.join(', ')} actions={[
       { label: 'Open', run: () => { setOpenedAssets(selectedAssets); if (selectedAssets[0]) selectSymbol(selectedAssets[0]); assets.exit(); } },
@@ -263,7 +288,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
       {openedAssets.map(symbol => <button key={symbol} type="button" aria-pressed={symbol === selected} onClick={() => selectSymbol(symbol)}>{symbol}</button>)}
       <button type="button" onClick={() => setOpenedAssets([])}>Close tabs</button>
     </div>}
-    <div ref={viewport} className="market-watch-table" data-watch-drag={drag.source ? true : undefined}
+    <div ref={viewport} className="market-watch-table" data-watch-drag={drag.source ? true : undefined} tabIndex={-1} onKeyDown={stepAsset}
       onScroll={event => {
         if (resizing.current || resizeViewportEnd === 0) return;
         const { scrollLeft, clientWidth } = event.currentTarget;
@@ -324,9 +349,10 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
             onClick={event => { setColumnQuery(''); setCreatingTemplate(false); columnSelection.exit(); setColumnOptions(undefined); setChooseColumn(chooseColumn ? null : event.currentTarget); }}>+</button>
         </th>
       </tr></thead>
-      <tbody>{symbols.map(symbol => {
+      <tbody ref={rows}>{symbols.map(symbol => {
         const rowDrag = !assets.active && rowDragEnabled && list;
-        return <tr key={symbol} className="market-stock-row" data-selected={selected === symbol || undefined} onClick={() => assets.active ? assets.toggle(symbol) : selectSymbol(symbol)} onContextMenu={event => {
+        return <tr key={symbol} className="market-stock-row" data-selected={selected === symbol || undefined} onPointerDown={event => { if (event.button === 0 && !assets.active) prepareSymbol(symbol, selected); }}
+          onClick={() => assets.active ? assets.toggle(symbol) : selectSymbol(symbol)} onContextMenu={event => {
           const anchor = event.currentTarget.querySelector<HTMLButtonElement>('[scope="row"] button') ?? event.currentTarget;
           event.preventDefault();
           setAssetMenu({ id: crypto.randomUUID(), symbol, anchor, point: { x: event.clientX, y: event.clientY } });

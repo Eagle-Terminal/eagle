@@ -26,6 +26,7 @@ import { WatchlistDivider } from './WatchlistDivider.tsx';
 import type { CompanyGroupColumn, DropSide, MarketData, Screener, WatchScreen, WatchFolder, WatchList, UpdateMarket, WatchTransfer } from './marketData.ts';
 import { useWatchDrag } from './watchDrag.ts';
 
+import { useSymbolPrefetch } from '../chart/symbolPrefetch.ts';
 import { WatchActionIcon } from './WatchActionIcon.tsx';
 import { activeWatchlist } from './useWatchlistMarket.ts';
 
@@ -102,6 +103,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
   const pinned = new Set(pinPositions.keys());
   const orderedSymbols = symbols.sort((a, b) => (pinPositions.get(a) ?? pinPositions.size) - (pinPositions.get(b) ?? pinPositions.size));
   const index = symbol ? orderedSymbols.indexOf(symbol) : -1;
+  useSymbolPrefetch(orderedSymbols, symbol);
 
   function toggleFolder(folder: WatchFolder, expand?: boolean) {
     void update(current => ({ ...current, folders: expand ? openWatchFolderPath(current.folders, folder.id) :

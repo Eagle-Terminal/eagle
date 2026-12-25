@@ -124,9 +124,13 @@ function fillRun(ctx: CanvasRenderingContext2D, dpr: number, f: Frame, fill: Fil
 }
 
 /** Marcadores em pixels CSS; os da mesma barra e posição empilham. */
+/** As pilhas dependem só da lista de marcadores, que `setMarkers` troca inteira. */
+const slotsOf = new WeakMap<Marker[], number[]>()
+
 export function drawMarkers(ctx: CanvasRenderingContext2D, f: Frame, s: Series, family: string, from: number, to: number): void {
   if (!s.markers.length || !s.options.visible) return
-  const slots = markerSlots(s.markers)
+  let slots = slotsOf.get(s.markers)
+  if (!slots) slotsOf.set(s.markers, (slots = markerSlots(s.markers)))
   s.markers.forEach((m, k) => {
     if (m.index < from - 1 || m.index > to + 1) return
     const d = s.data[m.index]
@@ -137,9 +141,9 @@ export function drawMarkers(ctx: CanvasRenderingContext2D, f: Frame, s: Series, 
     const hi = 'high' in d ? (d as OhlcDatum).high : (d as ValueDatum).value
     const lo = 'low' in d ? (d as OhlcDatum).low : (d as ValueDatum).value
     let y: number
-    if (m.position === 'above') y = f.y(hi) - MARKER_GAP - size / 2 - slots[k] * step
-    else if (m.position === 'below') y = f.y(lo) + MARKER_GAP + size / 2 + slots[k] * step
-    else if (m.position === 'bottom') y = f.bottom - BOTTOM_MARKER_CENTER - slots[k] * step
+    if (m.position === 'above') y = f.y(hi) - MARKER_GAP - size / 2 - slots![k] * step
+    else if (m.position === 'below') y = f.y(lo) + MARKER_GAP + size / 2 + slots![k] * step
+    else if (m.position === 'bottom') y = f.bottom - BOTTOM_MARKER_CENTER - slots![k] * step
     else y = f.y('close' in d ? d.close : d.value)
     if (!Number.isFinite(y)) return
     drawShape(ctx, m, x, y, size)

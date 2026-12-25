@@ -18,14 +18,17 @@ export function useChartDrawings(
   const [editor, setEditor] = useState<Editor>();
   const [revision, refresh] = useState(0);
   const updater = useRef(update);
-  const active = useRef<{ chart: Chart; key: string; pending: number; loaded: boolean } | null>(null);
+  const active = useRef<{ chart: Chart; key: string; pending: number; loaded: boolean;
+    /** The saved drawings last loaded, and how the chart writes them: the same ones, though the saved text may differ
+     *  (another order of fields, a synchronized copy). */
+    source?: DrawingSpec[]; written?: string } | null>(null);
 
   useEffect(() => { updater.current = update; }, [update]);
 
   useEffect(() => {
     if (!chart) return;
     const controller = chart.drawings;
-    const connection = { chart, key, pending: 0, loaded: false };
+    const connection: NonNullable<typeof active.current> = { chart, key, pending: 0, loaded: false };
     active.current = connection;
     controller.setTool(null);
     setTool(null);
@@ -75,7 +78,12 @@ export function useChartDrawings(
     if (!chart || !connection || !chart.drawings.pane || connection.pending > 0) return;
     const controller = chart.drawings;
     const local = controller.drawings();
-    if (connection.loaded && (controller.busy || JSON.stringify(local.map(item => item.toSpec()).filter(canSave)) === JSON.stringify(stored))) return;
+    const write = () => JSON.stringify(controller.drawings().map(item => item.toSpec()).filter(canSave));
+    if (connection.loaded) {
+      if (controller.busy) return;
+      const written = write();
+      if (connection.source === stored && connection.written === written || written === JSON.stringify(stored)) return;
+    }
     const localById = new Map(local.map(item => [item.id, item.toSpec()]));
     const changed = new Set(localById.keys());
     for (const saved of stored) {
@@ -87,6 +95,8 @@ export function useChartDrawings(
     controller.load(connection.loaded ? [...stored, ...drafts] : stored, connection.loaded ? changed : undefined);
     controller.selectIds(selected);
     connection.loaded = true;
+    connection.source = stored;
+    connection.written = write();
     refresh(value => value + 1);
   }, [chart, key, stored, revision]);
 
