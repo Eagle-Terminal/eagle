@@ -8,9 +8,9 @@ import { startServer } from './server.mjs';
 const { values: options } = parseArgs({ options: {
   dist: { type: 'string', default: 'artifacts/bench' }, groups: { type: 'string', default: 'load,switch,grid,watch,renders,idle' },
   cpu: { type: 'string', default: '1' }, runs: { type: 'string', default: '5' }, out: { type: 'string' },
-  sizes: { type: 'string', default: '100,2000' }, layouts: { type: 'string', default: 'p8,p25' }, network: { type: 'string' }, requests: { type: 'boolean' },
+  sizes: { type: 'string', default: '100,2000' }, layouts: { type: 'string', default: 'p8,p25' }, network: { type: 'string' }, requests: { type: 'boolean' }, check: { type: 'boolean' },
 } });
-const runs = Number(options.runs);
+
 const sleep = ms => new Promise(done => setTimeout(done, ms));
 const round = value => Math.round(value * 10) / 10;
 const at = (sorted, q) => sorted[Math.min(sorted.length - 1, Math.ceil(q * sorted.length) - 1)];
@@ -27,6 +27,8 @@ const script = await readFile(new URL('./page.js', import.meta.url), 'utf8');
 const server = await startServer(options.dist);
 const chrome = await launch();
 if (options.requests) options.groups = 'requests';
+if (options.check) Object.assign(options, { groups: 'renders,watch,requests', sizes: '5000', layouts: 'p25', runs: '1' });
+const runs = Number(options.runs);
 const results = { environment: { cpu: cpus()[0].model, threads: cpus().length, ramGB: round(totalmem() / 2 ** 30), freeGB: round(freemem() / 2 ** 30),
   busyBefore: await busy(), chrome: 'headless', dist: options.dist, date: new Date().toISOString() }, results: {} };
 const put = (name, value) => { results.results[name] = value; console.log(name.padEnd(38), JSON.stringify(value)); };
@@ -189,6 +191,39 @@ const groups = {
       await page.close();
     }
   },
+  /** Opens and closes each kind of panel from the catalog; the first time includes fetching its code if it is separate. */
+  async panels(cpu, tag) {
+    const page = await open('p4', { cpu });
+    await ready(page, 4); await settle(page); await sleep(1500);
+    const names = ['Heat Map', 'News', 'Trades', 'Whale Buy/Sell Volume', 'Top Movers'], first = [], again = [], menus = [], closes = [];
+    const heap = async () => { for (let i = 0; i < 3; i++) await page.call('HeapProfiler.collectGarbage'); const m = await page.metrics(); return { heapMB: round(m.JSHeapUsedSize / 2 ** 20), nodes: m.Nodes, listeners: m.JSEventListeners }; };
+    const before = await heap(), cycles = runs * 20;
+    for (let i = 0; i < cycles; i++) {
+      const name = names[i % names.length], q = JSON.stringify(name);
+      await page.eval(`(async () => { if (!document.querySelector('#apps-catalog')) await __bench.timed(() => document.querySelector('.topnav-tools .add-apps, .add-apps').click(), () => document.querySelector('#apps-catalog')); })()`);
+      (i < names.length ? first : again).push(await page.eval(`__bench.timed(() => [...document.querySelectorAll('#apps-catalog button')].find(b => b.textContent.trim() === ${q}).click(),
+        () => { const p = [...document.querySelectorAll('.grid-panel')].find(p => p.getAttribute('aria-label') === ${q}); return p && p.querySelector('.grid-panel-content')?.childElementCount; })`));
+      menus.push(await page.eval(`__bench.timed(() => document.querySelector('[aria-label=' + CSS.escape('Options for ' + ${q}) + ']').click(), () => document.querySelector('.action-menu'))`));
+      closes.push(await page.eval(`__bench.timed(() => [...document.querySelectorAll('.action-menu [role=menuitem]')].find(b => b.textContent.trim() === 'Delete').click(), () => __bench.panels() === 4)`));
+    }
+    put('panels open close' + tag, { firstOpen: summary(first), open: summary(again), menu: summary(menus), close: summary(closes), cycles, before, after: await heap(), errors: page.errors.length });
+    if (page.errors.length) console.error(page.errors.slice(0, 3));
+    await page.close();
+  },
+  /** Every feed failing: the page must open, stay usable and not hammer the server. */
+  async failures(cpu, tag) {
+    server.state.fail = true;
+    try {
+      const page = await open('p25', { cpu }), from = server.log.length;
+      const ms = await ready(page, 25);
+      await settle(page);
+      const calls = server.log.length - from; await sleep(8000);
+      put('all feeds failing p25' + tag, { ms: round(ms), calls, callsNext8s: server.log.length - from - calls, panels: await page.eval('__bench.panels()'),
+        select: round(await page.eval(`(async () => { const b = document.querySelectorAll('.market-stock-row th button')[3]; return __bench.timed(() => b.click(), () => b.closest('tr').dataset.selected); })()`)), exceptions: page.errors.length });
+      if (page.errors.length) console.error(page.errors.slice(0, 3));
+      await page.close();
+    } finally { server.state.fail = false; }
+  },
   async memory(_, tag) {
     const page = await open('p4,p8,p16,p25');
     await ready(page, 4); await settle(page);
@@ -208,6 +243,15 @@ const groups = {
 try {
   for (const cpu of options.cpu.split(',').map(Number)) for (const name of options.groups.split(',')) await groups[name](cpu, cpu > 1 ? ` cpu/${cpu}` : '');
   results.environment.busyAfter = await busy();
+  if (options.check) {
+    // Counts, not times: they do not depend on the machine or on what else it is running.
+    const { results: r } = results;
+    const limits = [['components rendered by a drag', r['renders drag p25'].renders, 300], ['components rendered by a resize', r['renders resize p25'].renders, 500],
+      ['components rendered by opening a menu', r['renders open menu p25'].renders, 200], ['rows mounted for 5,000 assets', r['watchlist 5000'].rows, 80],
+      ['workspace writes to select an asset', r['renders select asset p25'].writes, 1], ['repeated requests on opening', r['requests p25'].repeated, 1]];
+    for (const [name, value, limit] of limits) console.log(value > limit ? 'FAIL' : 'ok  ', name, value, 'limit', limit);
+    if (limits.some(([, value, limit]) => value > limit)) process.exitCode = 1;
+  }
   if (options.out) await writeFile(options.out, JSON.stringify(results, null, 2));
 } finally {
   await chrome.close();

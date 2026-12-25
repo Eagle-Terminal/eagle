@@ -57,8 +57,12 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   const viewport = useRef<HTMLDivElement>(null);
   const drag = useWatchDrag();
   const [focused, setFocused] = useState<string>();
-  const rows = useRowWindow(viewport, symbols.length, '.market-stock-row',
-    [drag.source?.kind === 'symbol' ? drag.source.id : undefined, focused].flatMap(symbol => symbol ? [symbols.indexOf(symbol)] : []));
+  const focusedRow = focused === undefined ? -1 : symbols.indexOf(focused);
+  // The neighbors of the focused row too, so Tab goes on to the next asset even after scrolling away.
+  const rows = useRowWindow(viewport, symbols.length, '.market-stock-row', [
+    ...(drag.source?.kind === 'symbol' ? [symbols.indexOf(drag.source.id)] : []),
+    ...(focusedRow < 0 ? [] : [focusedRow - 1, focusedRow, focusedRow + 1]),
+  ]);
   const [columnMenu, setColumnMenu] = useState<ColumnMenu | null>(null);
   const [editing, setEditing] = useState<Pick<ColumnMenu, 'id' | 'anchor'> | null>(null);
   const [flagMenu, setFlagMenu] = useState<{ symbol: string; anchor: HTMLButtonElement } | null>(null);
@@ -329,7 +333,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
         </th>
       </tr></thead>
       <tbody onFocus={rows && (event => setFocused(event.target.closest<HTMLElement>('.market-stock-row')?.dataset.symbol))}
-        onBlur={rows && (() => setFocused(undefined))}>{(rows?.rows ?? symbols.map((_, index) => ({ index, skipped: 0 }))).map(({ index, skipped }) => {
+        onBlur={rows && (event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(undefined); })}>{(rows?.rows ?? symbols.map((_, index) => ({ index, skipped: 0 }))).map(({ index, skipped }) => {
         const symbol = symbols[index];
         const rowDrag = !assets.active && rowDragEnabled && list;
         return <Fragment key={symbol}>
