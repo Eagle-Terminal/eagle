@@ -8,7 +8,7 @@ import { startServer } from './server.mjs';
 const { values: options } = parseArgs({ options: {
   dist: { type: 'string', default: 'artifacts/bench' }, groups: { type: 'string', default: 'load,switch,grid,watch,renders,idle' },
   cpu: { type: 'string', default: '1' }, runs: { type: 'string', default: '5' }, out: { type: 'string' },
-  sizes: { type: 'string', default: '100,2000' }, layouts: { type: 'string', default: 'p8,p25' }, network: { type: 'string' }, delay: { type: 'string', default: '20' }, viewport: { type: 'string' }, dpr: { type: 'string', default: '1' }, requests: { type: 'boolean' }, check: { type: 'boolean' }, limit: { type: 'string', default: '600' },
+  sizes: { type: 'string', default: '100,2000' }, layouts: { type: 'string', default: 'p8,p25' }, network: { type: 'string' }, delay: { type: 'string', default: '20' }, viewport: { type: 'string' }, dpr: { type: 'string', default: '1' }, requests: { type: 'boolean' }, check: { type: 'boolean' }, limit: { type: 'string', default: '600' }, warm: { type: 'boolean' },
 } });
 
 const sleep = ms => new Promise(done => setTimeout(done, ms));
@@ -102,7 +102,7 @@ const key = (page, type, name, code, extra = {}) => page.call('Input.dispatchKey
 const groups = {
   /** One opening step by step, from the navigation: first paint, panels on screen, quotes, candles, last answer. */
   async opening(cpu, tag) {
-    for (const cold of [true, false]) for (const name of options.layouts.split(',')) {
+    for (const cold of options.warm ? [false] : [true, false]) for (const name of options.layouts.split(',')) {
       const steps = { firstPaint: [], panels: [], quotes: [], candles: [], allData: [] }, scripts = [], tasks = []; let last;
       for (let i = 0; i < runs; i++) {
         const page = await open(name, { cpu, cold }), from = server.log.length, bytes = server.state.apiBytes;
@@ -232,7 +232,7 @@ const groups = {
     put('soak' + tag, samples); if (page.errors.length) console.error(new Set(page.errors)); await page.close();
   },
   async load(cpu, tag) {
-    for (const cold of [true, false]) for (const name of options.layouts.split(',')) {
+    for (const cold of options.warm ? [false] : [true, false]) for (const name of options.layouts.split(',')) {
       const times = [], long = [], scripts = []; let last;
       for (let i = 0; i < runs; i++) {
         const page = await open(name, { cpu, cold });
