@@ -52,7 +52,7 @@ export async function launch({ width = 1440, height = 900 } = {}) {
       return {
         call, errors,
         /** Runs `action` under a trace and returns the main-thread milliseconds spent in each task type, without its children. */
-        async trace(action) {
+        async trace(action, raw = false) {
           const events = [];
           let finished;
           const done = new Promise(resolve => { finished = resolve; });
@@ -62,11 +62,12 @@ export async function launch({ width = 1440, height = 900 } = {}) {
             if (method === 'Tracing.tracingComplete') finished();
           };
           handlers.add(listen);
-          await call('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { includedCategories: ['devtools.timeline', 'disabled-by-default-devtools.timeline'] } });
+          await call('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { includedCategories: ['devtools.timeline', 'disabled-by-default-devtools.timeline', ...(raw ? ['disabled-by-default-devtools.timeline.stack', 'disabled-by-default-devtools.timeline.invalidationTracking'] : [])] } });
           await action();
           await call('Tracing.end');
           await done;
           handlers.delete(listen);
+          if (raw) return events;
           const threads = new Map();
           for (const event of events) if (event.ph === 'X' && event.dur) {
             const key = event.pid + ':' + event.tid;

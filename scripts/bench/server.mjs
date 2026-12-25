@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
+import { createHistoryProxy } from '../../server/historyProxy.mjs';
 import { HISTORY_SEARCH } from '../../src/chart/historyUniverse.ts';
 import { fixture } from './fixtures.mjs';
 
@@ -45,7 +46,14 @@ function api(url) {
 export async function startServer(dist, port = 0) {
   const log = [];
   // `delayMs`: a number, or a function of the request's order (a connection that varies). `ttlMs`: how long answers hold.
-  const state = { delayMs: 20, fail: false, ttlMs: 3_600_000, apiBytes: 0 };
+  const state = { delayMs: 20, fail: false, ttlMs: 3_600_000, apiBytes: 0, upstream: 0 };
+  const wait = part => new Promise(done => setTimeout(done, part * (typeof state.delayMs === 'function' ? state.delayMs(log.length) : state.delayMs)));
+  // A batch goes through the real proxy: half of the delay on the way to it, half on each of its requests to the service.
+  const proxy = createHistoryProxy({ base: 'http://127.0.0.1', token: 'bench-only-'.repeat(4), fetch: async target => {
+    state.upstream++;
+    await wait(0.5);
+    return new Response(JSON.stringify(state.fail ? { error: 'Unavailable' } : api(new URL(target))), { status: state.fail ? 503 : 200, headers: { 'X-Eagle-History-TTL': String(state.ttlMs) } });
+  } });
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     const send = (status, body, headers) => {
@@ -55,8 +63,15 @@ export async function startServer(dist, port = 0) {
     };
     if (url.pathname.startsWith('/api/')) {
       log.push(url.pathname + url.search);
+      if (url.searchParams.has('heads')) {
+        await wait(0.5);
+        const write = res.write;
+        res.write = function (chunk, ...rest) { state.apiBytes += chunk.length; return write.call(this, chunk, ...rest); };
+        return proxy(req, res);
+      }
       const body = state.fail ? undefined : api(url);
-      await new Promise(done => setTimeout(done, typeof state.delayMs === 'function' ? state.delayMs(log.length) : state.delayMs));
+      if (url.pathname === '/api/chart-history') state.upstream++;
+      await wait(1);
       return send(body ? 200 : 503, JSON.stringify(body ?? { error: 'Unavailable' }),
         { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Eagle-History-TTL': String(state.ttlMs) });
     }
