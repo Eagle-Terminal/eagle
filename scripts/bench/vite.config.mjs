@@ -6,5 +6,5 @@ export default {
   root: path('.'), publicDir: path('../../public'), envDir: false, envPrefix: [],
   define: { 'import.meta.env.EAGLE_HISTORY_PILOT': 'true' },
   worker: { format: 'es' }, ...dependencyConfig,
-  build: { outDir: path('../../artifacts/bench'), emptyOutDir: true, reportCompressedSize: false },
+  build: { minify: process.env.NOMINIFY ? false : undefined, outDir: path('../../artifacts/bench'), emptyOutDir: true, reportCompressedSize: false },
 };

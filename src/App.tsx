@@ -25,7 +25,7 @@ import { NavigationActionMenu, TopbarTools, TopNavigation } from './TopNavigatio
 import type { NavigationMenuRequest } from './TopNavigation.tsx';
 import { WorkspaceMenu } from './WorkspaceMenu.tsx';
 import { AccountDialog, DashboardTour } from './AccountPages.tsx';
-import { SettingsPage } from './SettingsPage.tsx';
+import { lazyPart } from './lazyPart.tsx';
 import type { NavigationSection } from './settingsNavigation.ts';
 import type { SavePreference } from './dashboard/DashboardPreferenceMenu.tsx';
 import { handleUndoShortcut, useWorkspace } from './useWorkspace.ts';
@@ -33,6 +33,7 @@ import { allDashboards, dashboardPreferences, locateOnce, MARKETS_DASHBOARD_ID, 
 import type { Action } from './workspace.ts';
 
 const signedOutKey = 'eagle.signed-out';
+const SettingsPage = lazyPart(() => import('./SettingsPage.tsx'), 'SettingsPage');
 const AppStudio = lazy(async () => ({ default: (await import('./dashboard/AppStudio.tsx')).AppStudio }));
 
 const navigationActions = new Set<Action['type']>(['select-dashboard', 'select-folder', 'create-dashboard', 'open-settings', 'reset-view']);
@@ -373,8 +374,8 @@ function Terminal({ workspace: { state, apply: saveWorkspace, commitBuilderProje
         onChange={changes => void apply({ type: 'set-dashboard-ticker', id: dashboard.id, folderId: dashboard.folderId, changes })} />}
     </header>
     <main className="workspace" aria-busy={navigationLoading || undefined} aria-label={auxiliaryPage ?? (dashboard ? `Page ${dashboard.name}` : 'Eagle')}>
-      {settings && <SettingsPage section={settings} select={showSettings} apply={settings === 'profile' ? applyProfile : apply} profile={profile} supportHistory={state.supportHistory}
-        onStartTour={() => setAccountDialog('tour')} />}
+      {settings && <Suspense fallback={null}><SettingsPage section={settings} select={showSettings} apply={settings === 'profile' ? applyProfile : apply} profile={profile} supportHistory={state.supportHistory}
+        onStartTour={() => setAccountDialog('tour')} /></Suspense>}
       {appPage && <Suspense fallback={null}><AppStudio key={appPage} page={appPage} state={studioState} commit={commitBuilderProject}
         openBuilder={() => openAppPage('builder')} /></Suspense>}
       {hasPanelGrid && <DashboardGrid key={dashboard.id} dashboard={dashboard} apply={apply} undo={undo}

@@ -15,6 +15,7 @@ import type { DrawingSource } from '../chart/DrawingTree.tsx';
 import type { ChartCompany } from '../chart/chartInfo.ts';
 
 import { AddAppsButton } from '../AddAppsButton.tsx';
+import { lazyPart, preloadParts } from '../lazyPart.tsx';
 import { useAssetNames } from '../useAssetNames.ts';
 import { handleUndoShortcut } from '../useWorkspace.ts';
 import type { ApplyAction } from '../useWorkspace.ts';
@@ -29,7 +30,6 @@ import { MetricsPanel } from './MetricsPanel.tsx';
 import { ChartComparison } from './MarketChart.tsx';
 import { usePanelMarketData } from './usePanelMarketData.ts';
 import { priceBarDate } from './marketHistory.ts';
-import { AiTerminal, AiTerminalNewChat } from './AiTerminal.tsx';
 import type { AiTerminalState } from './aiTerminal.ts';
 import { CotMarketPicker, CotPositioning } from './CotPositioning.tsx';
 import { useCotMarkets } from './useCotMarkets.ts';
@@ -41,7 +41,6 @@ import { TopMovers, TopMoversToolbar } from './TopMovers.tsx';
 import { defaultTopMovers } from './topMovers.ts';
 import { marketCloseBrief, marketCloseMovers, validMarketClose } from './marketClose.ts';
 import { usePanelFeed } from './usePanelFeed.ts';
-import { DexTradeFeed } from './DexTradeFeed.tsx';
 import { useFmpResearch } from './useFmpResearch.ts';
 import type { TopMoversSettings } from './topMovers.ts';
 import { AddOpenPosition, OpenPositionColumns, OpenPositions } from './OpenPositions.tsx';
@@ -49,15 +48,11 @@ import './journal.css';
 import './panelFeeds.css';
 import '../chart/chart.css';
 import { JournalControls } from './JournalControls.tsx';
-import { JournalOverview, isJournalOverview } from './JournalOverview.tsx';
-import { allJournalDates, journalTradesInRange } from './journalView.ts';
+import { allJournalDates, isJournalOverview, journalTradesInRange } from './journalView.ts';
 import type { JournalRange } from './journalView.ts';
 import { journalSummary } from './journalAnalytics.ts';
-import { JournalNotebookPanel } from './JournalNotebook.tsx';
-import { ModelBooksPanel } from './ModelBooks.tsx';
 import type { JournalNotebook, ModelBook } from './journalLibrary.ts';
 import type { Thesis } from './theses.ts';
-import { AddJournalTrade, JournalTrades } from './JournalTrades.tsx';
 import type { JournalTrade } from './journalTrades.ts';
 import { defaultOpenPositions } from './openPositions.ts';
 import type { OpenPosition, OpenPositionsSettings } from './openPositions.ts';
@@ -67,14 +62,8 @@ import type { IndustryRanksSettings } from './industryRanks.ts';
 import { Seasonality, SeasonalityControls, SeasonalityStyleSetting } from './Seasonality.tsx';
 import { AaiiSentiment } from './AaiiSentiment.tsx';
 import { Grotection, GrotectionMarker, GrotectionSettingsPanel } from './Grotection.tsx';
-import { DexFlow, DexFlowControls } from './DexFlow.tsx';
-import { DexRelativeVolume } from './DexRelativeVolume.tsx';
 import { News, NewsControls } from './News.tsx';
-import { LargeTransferControls, LargeTransfers } from './LargeTransfers.tsx';
 import { MarketStatusBoard, MarketStatusMarker, MarketStatusSettings } from './MarketStatus.tsx';
-import { LiquidityDepth, LiquidityDepthControls } from './LiquidityDepth.tsx';
-import { OnChainCvd } from './OnChainCvd.tsx';
-import { WhaleFlow, WhaleFlowControls } from './WhaleFlow.tsx';
 import { CustomIndexMarker, CustomIndexPanel, CustomIndexSettings } from './CustomIndexPanel.tsx';
 import type { CustomIndex } from './customIndex.ts';
 import type { GrotectionSettings } from './grotection.ts';
@@ -126,8 +115,6 @@ import { WatchlistPanel } from './WatchlistPanel.tsx';
 import { useWatchlistMarket } from './useWatchlistMarket.ts';
 import { usePanelPopups } from './usePanelPopups.ts';
 import { useCloseWingsOnEscape, WingTab } from './Wing.tsx';
-import { StrategiesPanel } from './StrategiesPanel.tsx';
-import { StrategyResultsPanel } from './StrategyResultsPanel.tsx';
 import { readResultColumns } from './strategyResults.ts';
 import { WingSettings } from './WingSettings.tsx';
 import { closestGap, joinedDividers, panelGaps } from './engine/joinedDividers.ts';
@@ -146,6 +133,30 @@ import type { TeamProfile } from './teams.ts';
 import { DEFAULT_GRID, GRID_PANEL_DRAG, RESIZE_EDGES, useGridGestures, type GridGestures, type ResizeEdge } from './engine/index.ts';
 
 const ChartPanel = lazy(() => import('../chart/ChartPanel.tsx'));
+const loadJournal = () => import('./journalPanels.ts');
+const AddJournalTrade = lazyPart(loadJournal, 'AddJournalTrade');
+const JournalTrades = lazyPart(loadJournal, 'JournalTrades');
+const JournalNotebookPanel = lazyPart(loadJournal, 'JournalNotebookPanel');
+const JournalOverview = lazyPart(loadJournal, 'JournalOverview');
+const ModelBooksPanel = lazyPart(loadJournal, 'ModelBooksPanel');
+const loadOnChain = () => import('./onChainPanels.ts');
+const DexFlow = lazyPart(loadOnChain, 'DexFlow');
+const DexFlowControls = lazyPart(loadOnChain, 'DexFlowControls');
+const DexRelativeVolume = lazyPart(loadOnChain, 'DexRelativeVolume');
+const DexTradeFeed = lazyPart(loadOnChain, 'DexTradeFeed');
+const LargeTransferControls = lazyPart(loadOnChain, 'LargeTransferControls');
+const LargeTransfers = lazyPart(loadOnChain, 'LargeTransfers');
+const LiquidityDepth = lazyPart(loadOnChain, 'LiquidityDepth');
+const LiquidityDepthControls = lazyPart(loadOnChain, 'LiquidityDepthControls');
+const OnChainCvd = lazyPart(loadOnChain, 'OnChainCvd');
+const WhaleFlow = lazyPart(loadOnChain, 'WhaleFlow');
+const WhaleFlowControls = lazyPart(loadOnChain, 'WhaleFlowControls');
+const loadStrategies = () => import('./strategyPanels.ts');
+const StrategiesPanel = lazyPart(loadStrategies, 'StrategiesPanel');
+const StrategyResultsPanel = lazyPart(loadStrategies, 'StrategyResultsPanel');
+const loadAiTerminal = () => import('./AiTerminal.tsx');
+const AiTerminal = lazyPart(loadAiTerminal, 'AiTerminal');
+const AiTerminalNewChat = lazyPart(loadAiTerminal, 'AiTerminalNewChat');
 const TeamPanel = lazy(async () => ({ default: (await import('./TeamPanel.tsx')).TeamPanel }));
 
 function IndependentWatchlist({ panel, market, today, ...props }: Omit<ComponentProps<typeof WatchlistPanel>, 'data'> & {
@@ -318,6 +329,7 @@ export const DashboardGrid = memo(function DashboardGrid({ dashboard, apply, und
     panels.find(panel => panel.kind === 'journal-performance' || panel.kind === 'journal-trades')
     ?? panels.find(panel => isJournalOverview(panel.kind))
   );
+  useEffect(preloadParts, []);
   const calendarToday = watchLocalDate();
   const market = dashboard.marketData ?? DEFAULT_MARKET;
   // A collapsed wing can preload data without delivering it to a visible panel.
@@ -854,7 +866,7 @@ export const DashboardGrid = memo(function DashboardGrid({ dashboard, apply, und
               legacyPanelId={panel.id} />
           </PanelConnectionContext.Provider>
         </PanelEventContext.Provider>
-      </Suspense> : <>
+      </Suspense> : <Suspense fallback={<p className="grid-panel-placeholder" role="status">Loading…</p>}>
       {header()}
       <div className="grid-panel-content">
         {panel.kind === 'fundamentals' ? <MetricsPanel symbol={panelSymbol} data={market} update={updateMarket} />
@@ -963,7 +975,7 @@ export const DashboardGrid = memo(function DashboardGrid({ dashboard, apply, und
             selected={symbol} selectSymbol={selectSymbol} apply={apply} />
           : <p className="grid-panel-placeholder">{content}</p>}
       </div>
-      </>}
+      </Suspense>}
       {panel.kind === 'chart' && panelSymbol && market.comparisonSymbols?.some(ticker => ticker !== panelSymbol) &&
         <div className="market-chart-content"><ChartComparison data={market} primary={panelSymbol} /></div>}
       {activeReportPicker && <ReportsPicker anchor={activeReportPicker.anchor} point={activeReportPicker.point}
