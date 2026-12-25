@@ -143,42 +143,50 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
     setMenu(null);
   }
   const searchAll = !showCharts && !groupView && data.searchAllAssets === true;
-  const searchableSymbols = searchAll ? [...new Set([
-    ...candidates, ...data.lists.flatMap(item => [...listSymbols(item), ...item.symbols]), ...Object.keys(data.watchMetrics ?? {}), ...Object.keys(data.companies ?? {}),
-  ])] : [];
-  const assetResults: WatchSearchResult[] = (showCharts ? [] : searchAll ? searchableSymbols : symbols).flatMap(ticker => {
-    const theme = data.companies?.[ticker]?.theme;
-    if (!normalizeSearch(ticker + ' ' + (theme ?? '')).includes(assetFilter)) return [];
-    const owner = list && listSymbols(list).includes(ticker) ? list : data.lists.find(item => listSymbols(item).includes(ticker));
-    return [{
-      key: ticker, title: ticker, detail: theme ?? owner?.name ?? '',
-      choose: () => {
-        if (searchAll && owner && owner.id !== list?.id) changeList(owner);
-        selectSymbol(ticker);
-        setAssetQuery('');
-      },
-    }];
-  });
-
-  if (showCharts) {
-    for (const item of data.lists) if (normalizeSearch(item.name).includes(assetFilter)) {
-      assetResults.push({ key: 'list:' + item.id, title: item.name, detail: 'Watchlist', choose: () => {
-        changeList(item, true);
-        setAssetQuery('');
-      } });
+  const findAssets = () => {
+    const searchableSymbols = searchAll ? [...new Set([
+      ...candidates, ...data.lists.flatMap(item => [...listSymbols(item), ...item.symbols]), ...Object.keys(data.watchMetrics ?? {}), ...Object.keys(data.companies ?? {}),
+    ])] : [];
+    // The first list holding each symbol; the open list comes before the others.
+    const owners = new Map<string, WatchList>();
+    if (!showCharts) for (const item of list ? [list, ...data.lists] : data.lists) {
+      for (const ticker of listSymbols(item)) if (!owners.has(ticker)) owners.set(ticker, item);
     }
-    const groupResults: WatchSearchResult[] = [];
-    for (const column of ['Sector', 'Theme'] as const) {
-      const groups = new Set(Object.keys(data.companies ?? {}).map(ticker => watchValue(column, ticker, data)));
-      for (const name of groups) if (typeof name === 'string' && name && normalizeSearch(name).includes(assetFilter)) {
-        groupResults.push({ key: column + ':' + name, title: name, detail: column, choose: () => {
-          setGroupView({ column, name, all: false, charts: true });
+    const assetResults: WatchSearchResult[] = (showCharts ? [] : searchAll ? searchableSymbols : symbols).flatMap(ticker => {
+      const theme = data.companies?.[ticker]?.theme;
+      if (!normalizeSearch(ticker + ' ' + (theme ?? '')).includes(assetFilter)) return [];
+      const owner = owners.get(ticker);
+      return [{
+        key: ticker, title: ticker, detail: theme ?? owner?.name ?? '',
+        choose: () => {
+          if (searchAll && owner && owner.id !== list?.id) changeList(owner);
+          selectSymbol(ticker);
+          setAssetQuery('');
+        },
+      }];
+    });
+
+    if (showCharts) {
+      for (const item of data.lists) if (normalizeSearch(item.name).includes(assetFilter)) {
+        assetResults.push({ key: 'list:' + item.id, title: item.name, detail: 'Watchlist', choose: () => {
+          changeList(item, true);
           setAssetQuery('');
         } });
       }
+      const groupResults: WatchSearchResult[] = [];
+      for (const column of ['Sector', 'Theme'] as const) {
+        const groups = new Set(Object.keys(data.companies ?? {}).map(ticker => watchValue(column, ticker, data)));
+        for (const name of groups) if (typeof name === 'string' && name && normalizeSearch(name).includes(assetFilter)) {
+          groupResults.push({ key: column + ':' + name, title: name, detail: column, choose: () => {
+            setGroupView({ column, name, all: false, charts: true });
+            setAssetQuery('');
+          } });
+        }
+      }
+      assetResults.push(...groupResults);
     }
-    assetResults.push(...groupResults);
-  }
+    return assetResults;
+  };
 
   function closeAddAssets() {
     setAddAnchor(undefined);
@@ -298,6 +306,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
   }
 
   function renderList(item: WatchList, depth = 0) {
+    const count = listSymbols(item).length;
     return <div key={item.id} className="market-tree-row market-list-row" style={treeIndent(depth)} data-nested={item.folderId !== null || undefined}
       data-active={!screener && list?.id === item.id || undefined}
       data-screened={hasWatchScreenRules(item.screen) || undefined} {...rowMenu({ kind: 'list', item })}
@@ -310,7 +319,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
       }))} />
       <button type="button" className="market-tree-name" aria-pressed={!screener && list?.id === item.id} onClick={() =>
         selection.active ? selection.toggle('list:' + item.id) : changeList(item)}>{item.name}</button>
-      <span className="market-asset-count" aria-label={`${listSymbols(item).length} assets in ${item.name}`}>{listSymbols(item).length}</span>
+      <span className="market-asset-count" aria-label={`${count} assets in ${item.name}`}>{count}</span>
       {pinButton({ kind: 'list', item })}
       {actions({ kind: 'list', item })}
     </div>;
@@ -548,7 +557,7 @@ export function WatchlistPanel({ data, symbol, selectSymbol, update, apply, floa
           <button type="button" onClick={() => setGroupView({ ...groupView, charts: !showCharts })}>{showCharts ? 'Columns' : 'Lot of Charts'}</button>
         </>}
       </div>}
-      <WatchSearch label={showCharts ? 'Search watchlists, sectors and themes' : 'Search assets'} value={assetQuery} onChange={setAssetQuery} results={assetResults}
+      <WatchSearch label={showCharts ? 'Search watchlists, sectors and themes' : 'Search assets'} value={assetQuery} onChange={setAssetQuery} results={findAssets}
         filters={showCharts || groupView ? undefined : <div className="market-search-scopes" role="group" aria-label="Search scope">
           {[false, true].map(all => <button key={String(all)} type="button" aria-pressed={searchAll === all} onClick={() => {
             if (searchAll !== all) void update(current => ({ ...current, searchAllAssets: all }));

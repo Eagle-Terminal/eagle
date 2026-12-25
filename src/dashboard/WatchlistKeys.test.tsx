@@ -6,11 +6,12 @@ import { DEFAULT_MARKET } from './marketData.ts';
 import type { MarketData } from './marketData.ts';
 import { WatchlistTable } from './WatchlistTable.tsx';
 
-const symbols = ['AAPL', 'MSFT', 'NVDA', 'TSLA'];
+const shortList = ['AAPL', 'MSFT', 'NVDA', 'TSLA'];
+const longList = Array.from({ length: 2000 }, (_, i) => 'T' + i);
 const chosen: string[] = [];
 let commit: (symbol?: string) => void;
-function Table({ slow = false }: { slow?: boolean }) {
-  const [selected, setSelected] = useState('AAPL');
+function Table({ slow = false, symbols = shortList, start = 'AAPL' }: { slow?: boolean; symbols?: string[]; start?: string }) {
+  const [selected, setSelected] = useState(start);
   const data = DEFAULT_MARKET as MarketData;
   return <WatchlistTable list={data.lists[0]} data={data} symbols={symbols} pinned={new Set()} historical={false} selected={selected}
     selectSymbol={symbol => { chosen.push(symbol); commit = (applied = symbol) => setSelected(applied); if (!slow) commit(); }}
@@ -71,5 +72,26 @@ describe('watchlist arrow keys', () => {
     assert.equal(await press(viewport(), 'ArrowDown', { shiftKey: true }), false);
     assert.equal(await press(byLabel('Add column'), 'ArrowDown'), false);
     assert.deepEqual(chosen, []);
+  });
+
+  it('goes on from a ticker far from the mounted rows of a long list, and scrolls to it', async () => {
+    await render(<Table symbols={longList} start="T1500" />);
+    assert.equal(ticker('T1501'), undefined, 'the row starts outside the document');
+    assert.equal(await press(viewport(), 'ArrowDown'), true);
+    assert.deepEqual(chosen, ['T1501']);
+    assert.ok(viewport().scrollTop >= 1501 * 28, 'scrolled to the row: ' + viewport().scrollTop);
+    await press(viewport(), 'ArrowUp');
+    assert.deepEqual(chosen, ['T1501', 'T1500']);
+  });
+
+  it('gives the focus to a row of a long list that was not mounted', async () => {
+    await render(<Table symbols={longList} start="T1500" />);
+    await act(async () => ticker('T0').focus());
+    await press(ticker('T0'), 'ArrowDown');
+    assert.equal(document.activeElement, ticker('T1501'));
+    for (let i = 0; i < 30; i++) await press(document.activeElement!, 'ArrowDown');
+    assert.equal(document.activeElement, ticker('T1531'));
+    assert.equal(chosen.length, 31);
+    assert.ok(document.querySelectorAll('.market-stock-row').length < 80);
   });
 });

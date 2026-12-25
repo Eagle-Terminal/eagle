@@ -395,10 +395,24 @@ export function activeFolder(state: Workspace) {
   return state.folders.find(folder => folder.id === state.activeFolderId);
 }
 
-export function allDashboards(state: Workspace): LocatedDashboard[] {
+const locate = (item: Dashboard, folder?: Folder): LocatedDashboard =>
+  folder ? { ...item, folderId: folder.id, folderName: folder.name } : { ...item, folderId: null };
+
+// For the screen only: a dashboard that did not change keeps the same located object, so its page does not render again.
+// Sync and backup always read the state as it is.
+const located = new WeakMap<Dashboard, LocatedDashboard>();
+export function locateOnce(item: Dashboard, folder?: Folder): LocatedDashboard {
+  let found = located.get(item);
+  if (!found || found.folderId !== (folder?.id ?? null) || found.folderName !== folder?.name) {
+    located.set(item, found = locate(item, folder));
+  }
+  return found;
+}
+
+export function allDashboards(state: Workspace, place = locate): LocatedDashboard[] {
   return [
-    ...state.looseDashboards.map(item => ({ ...item, folderId: null })),
-    ...state.folders.flatMap(folder => folder.dashboards.map(item => ({ ...item, folderId: folder.id, folderName: folder.name }))),
+    ...state.looseDashboards.map(item => place(item)),
+    ...state.folders.flatMap(folder => folder.dashboards.map(item => place(item, folder))),
   ];
 }
 

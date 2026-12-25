@@ -1,0 +1,213 @@
+{
+  "environment": {
+    "cpu": "Intel(R) Core(TM) i5-8265U CPU @ 1.60GHz",
+    "threads": 8,
+    "ramGB": 15.9,
+    "freeGB": 3.8,
+    "busyBefore": 54,
+    "chrome": "headless",
+    "dist": "artifacts/bench-base",
+    "date": "2026-12-25T06:24:35.715Z",
+    "busyAfter": 12,
+    "rounds": 3,
+    "busy": [
+      54,
+      60,
+      63
+    ]
+  },
+  "results": {
+    "drag p8 cpu/4": {
+      "frame": {
+        "median": 433.3,
+        "all": [
+          449.9,
+          433.3,
+          416.7
+        ]
+      },
+      "fps": {
+        "median": 2.3,
+        "all": [
+          2.4,
+          2.1,
+          2.3
+        ]
+      },
+      "droppedPct": {
+        "median": 83.3,
+        "all": [
+          83.3,
+          83.3,
+          83.3
+        ]
+      },
+      "longTasks": {
+        "median": 12,
+        "all": [
+          13,
+          12,
+          11
+        ]
+      },
+      "longMs": {
+        "median": 2321,
+        "all": [
+          2314,
+          2707,
+          2321
+        ]
+      },
+      "mainThreadPct": {
+        "median": 101,
+        "all": [
+          100.9,
+          101.5,
+          101
+        ]
+      },
+      "scriptMs": {
+        "median": 518,
+        "all": [
+          518,
+          674,
+          503
+        ]
+      },
+      "layoutMs": {
+        "median": 414,
+        "all": [
+          414,
+          376,
+          453
+        ]
+      },
+      "gesture": "move"
+    },
+    "resize p8 cpu/4": {
+      "frame": {
+        "median": 233.3,
+        "all": [
+          250,
+          233.3,
+          216.6
+        ]
+      },
+      "fps": {
+        "median": 4.4,
+        "all": [
+          4,
+          4.4,
+          4.8
+        ]
+      },
+      "droppedPct": {
+        "median": 90.9,
+        "all": [
+          88.9,
+          90.9,
+          91.7
+        ]
+      },
+      "longTasks": {
+        "median": 20,
+        "all": [
+          22,
+          20,
+          20
+        ]
+      },
+      "longMs": {
+        "median": 2015,
+        "all": [
+          1860,
+          2015,
+          2031
+        ]
+      },
+      "mainThreadPct": {
+        "median": 100.7,
+        "all": [
+          101.8,
+          100.6,
+          100.7
+        ]
+      },
+      "scriptMs": {
+        "median": 834,
+        "all": [
+          717,
+          916,
+          834
+        ]
+      },
+      "layoutMs": {
+        "median": 472,
+        "all": [
+          472,
+          466,
+          472
+        ]
+      },
+      "gesture": "resize"
+    },
+    "watchlist 2000 cpu/4": {
+      "select": {
+        "median": 1597.2,
+        "all": [
+          1641.5,
+          1492.5,
+          1597.2
+        ]
+      },
+      "sort": {
+        "median": 7453.5,
+        "all": [
+          7453.5,
+          2206.1,
+          11516.6
+        ]
+      },
+      "search": {
+        "median": 1859.8,
+        "all": [
+          1884.3,
+          1859.8,
+          1712.8
+        ]
+      },
+      "scrollFrame": {
+        "median": 166.6,
+        "all": [
+          150,
+          166.6,
+          166.7
+        ]
+      },
+      "rows": {
+        "median": 2000,
+        "all": [
+          2000,
+          2000,
+          2000
+        ]
+      },
+      "nodes": {
+        "median": 56897,
+        "all": [
+          56897,
+          56897,
+          56897
+        ]
+      },
+      "heapMB": {
+        "median": 72,
+        "all": [
+          72,
+          72,
+          72.1
+        ]
+      }
+    }
+  }
+}

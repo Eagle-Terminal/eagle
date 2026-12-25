@@ -2,8 +2,9 @@ import { delivered } from '../monitor/delivery.ts';
 import { historySymbolFor, isCryptoSymbol } from '../chart/historyUniverse.ts';
 import { MAX_PERIOD } from '../builder/script.ts';
 import type { Bar } from '../builder/series.ts';
-import { runStrategyOn, strategyStats } from './backtest.ts';
-import type { BacktestTrade, StrategyStats } from './backtest.ts';
+import { runStrategyOn } from './backtest.ts';
+import { strategyStats } from './strategyStats.ts';
+import type { BacktestTrade, StrategyStats } from './strategyStats.ts';
 import type { Strategy, StrategyWindow } from './strategies.ts';
 
 /* Quem pede a história é esta camada, e não o motor: o motor recebe barras e devolve

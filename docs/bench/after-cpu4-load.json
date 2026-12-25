@@ -1,0 +1,137 @@
+{
+  "environment": {
+    "cpu": "Intel(R) Core(TM) i5-8265U CPU @ 1.60GHz",
+    "threads": 8,
+    "ramGB": 15.9,
+    "freeGB": 3.7,
+    "busyBefore": 52,
+    "chrome": "headless",
+    "dist": "artifacts/bench",
+    "date": "2026-12-25T06:32:52.672Z",
+    "busyAfter": 86,
+    "rounds": 3,
+    "busy": [
+      52,
+      55,
+      66
+    ]
+  },
+  "results": {
+    "load cold p8 cpu/4": {
+      "ms": {
+        "median": 3211.7,
+        "all": [
+          3211.7,
+          3058.8,
+          3245.8
+        ]
+      },
+      "scriptMs": {
+        "median": 1259.2,
+        "all": [
+          1494.8,
+          1125.8,
+          1259.2
+        ]
+      },
+      "longMs": {
+        "median": 3074,
+        "all": [
+          3074,
+          2952,
+          3102
+        ]
+      },
+      "kB": {
+        "median": 1709,
+        "all": [
+          1709,
+          1709,
+          1709
+        ]
+      },
+      "requests": {
+        "median": 34,
+        "all": [
+          34,
+          33,
+          34
+        ]
+      },
+      "nodes": {
+        "median": 3562,
+        "all": [
+          3562,
+          3562,
+          3562
+        ]
+      },
+      "errors": {
+        "median": 0,
+        "all": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "load warm p8 cpu/4": {
+      "ms": {
+        "median": 2799.2,
+        "all": [
+          2799.2,
+          2755,
+          2835.5
+        ]
+      },
+      "scriptMs": {
+        "median": 1161.7,
+        "all": [
+          1187.5,
+          1091,
+          1161.7
+        ]
+      },
+      "longMs": {
+        "median": 3129,
+        "all": [
+          3248,
+          2781,
+          3129
+        ]
+      },
+      "kB": {
+        "median": 332,
+        "all": [
+          332,
+          332,
+          1884
+        ]
+      },
+      "requests": {
+        "median": 33,
+        "all": [
+          33,
+          33,
+          136
+        ]
+      },
+      "nodes": {
+        "median": 3562,
+        "all": [
+          3562,
+          3562,
+          3798
+        ]
+      },
+      "errors": {
+        "median": 0,
+        "all": [
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  }
+}

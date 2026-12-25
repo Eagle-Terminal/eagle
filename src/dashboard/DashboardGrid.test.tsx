@@ -1841,6 +1841,16 @@ describe('grade do dashboard no Eagle', () => {
     const left = floating.style.left;
     await key(byLabel('Move Chart', floating), 'ArrowRight');
     assert.notEqual(floating.style.left, left);
+    // The frame follows the pointer before the place is saved, and stays there after the release and the next step.
+    const before = parseFloat(floating.style.left);
+    const grip = byLabel('Move Chart', floating);
+    await pointer(grip, 'pointerdown', 100, 100);
+    await pointer(grip, 'pointermove', 140, 100);
+    assert.equal(parseFloat(floating.style.left), before + 40);
+    await pointer(grip, 'pointerup', 140, 100);
+    assert.equal(parseFloat(floating.style.left), before + 40);
+    await key(byLabel('Move Chart', floating), 'ArrowRight');
+    assert.equal(parseFloat(floating.style.left), before + 56);
     await click(byLabel('Options for Chart', floating));
     await click(keylessButton('Return to dashboard', byLabel('Actions for Chart', floating)));
     assert.equal(byLabel('Chart', grid).hasAttribute('data-popup'), false);

@@ -157,6 +157,8 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .dashboard-grid-viewport[data-catalog-open] { margin-right: var(--apps-catalog-width); }
 /* Pontos nos cantos das células, inclusive nas bordas da grade, como no DeepVue: o deslocamento de meia célula leva o centro de cada ponto para a linha. */
 .dashboard-grid[data-gesture] { user-select: none; background-image: var(--grid-dots); background-size: calc(100% / var(--grid-columns)) var(--grid-row); background-position: calc(-50% / (var(--grid-columns) - 1)) calc(var(--grid-row) / -2); }
+/* One layer per panel while something moves. Otherwise the browser arranges every fixed cell and translucent part of all panels again in each frame. */
+.dashboard-grid[data-gesture] > .grid-panel:not([data-popup]) { will-change: transform; }
 .dashboard-grid[data-gesture='move'], .dashboard-grid[data-gesture='move'] * { cursor: grabbing; }
 .dashboard-grid-empty { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
 .dashboard-grid-empty .add-apps { pointer-events: auto; }
