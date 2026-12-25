@@ -115,6 +115,7 @@ import { defaultStageAnalysis } from './stageAnalysis.ts';
 import type { StageAnalysisSettings } from './stageAnalysis.ts';
 import { NotesPanel } from './NotesPanel.tsx';
 import { WatchlistPanel } from './WatchlistPanel.tsx';
+import { useNewestChoice } from './useNewestChoice.ts';
 import { useWatchlistMarket } from './useWatchlistMarket.ts';
 import { usePanelPopups } from './usePanelPopups.ts';
 import { useCloseWingsOnEscape, WingTab } from './Wing.tsx';
@@ -408,7 +409,8 @@ export const DashboardGrid = memo(function DashboardGrid({ dashboard, apply, und
     economic: visiblePanels.some(p => p.kind === 'economic-calendar'),
     ratings: visiblePanels.some(p => p.kind === 'upgrades-downgrades'),
   });
-  const selectSymbol = (symbol: string) => void updateMarket(current => current.symbol === symbol ? current : { ...current, symbol }, { undoable: false });
+  const choose = useNewestChoice();
+  const selectSymbol = (symbol: string) => selectSymbolFor(DEFAULT_LINK_COLOR)(symbol);
   const chartSync = useMemo(() => new ChartSyncGroup(), [dashboard.id]);
   const chartCount = savedPanels.filter(panel => panel.kind === 'chart').length;
   const assetNames = useAssetNames(historyPilot && (chartCount > 0 || savedPanels.some(panel =>
@@ -447,11 +449,11 @@ export const DashboardGrid = memo(function DashboardGrid({ dashboard, apply, und
   // Grupos de link por cor: o grupo amarelo (padrão) usa `symbol`; as demais cores usam `linkSymbols`.
   const symbolFor = (color: WatchFlag): string | null =>
     (color === DEFAULT_LINK_COLOR ? market.symbol : market.linkSymbols?.[color]) ?? null;
-  const selectSymbolFor = (color: WatchFlag) => (symbol: string) => void updateMarket(current => {
+  const selectSymbolFor = (color: WatchFlag) => (symbol: string) => choose(color, () => updateMarket(current => {
     if (color === DEFAULT_LINK_COLOR) return current.symbol === symbol ? current : { ...current, symbol };
     return current.linkSymbols?.[color] === symbol ? current
       : { ...current, linkSymbols: { ...current.linkSymbols, [color]: symbol } };
-  }, { undoable: false });
+  }, { undoable: false }));
   /* A estratégia escolhida segue a mesma bandeira de cor que o ticker, e por isso mora
      no mesmo lugar: quem aperta numa estratégia muda só o grupo daquela cor. */
   const strategyFor = (color: WatchFlag): string | null => market.linkStrategies?.[color] ?? null;
@@ -762,9 +764,9 @@ export const DashboardGrid = memo(function DashboardGrid({ dashboard, apply, und
     const watchlistProps = {
       apply, tableSize: size, sidebarSize, assetCatalog: chartSymbols, linkColor, update: updateWatchlist,
       symbol: panel.watchlistSelection === undefined ? panelSymbol : panel.watchlistSelection,
-      selectSymbol: (symbol: string) => void apply({
+      selectSymbol: (symbol: string) => choose(panel.id, () => apply({
         type: 'select-watchlist-symbol', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, symbol,
-      }),
+      })),
     };
     const setWatchlistSize = (part: 'table' | 'sidebar', size: PanelSize) => void apply({
       type: 'set-watchlist-size', folderId: dashboard.folderId, id: dashboard.id, panelId: panel.id, part, size,
