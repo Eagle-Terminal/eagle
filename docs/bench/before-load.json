@@ -1,0 +1,130 @@
+{
+  "environment": {
+    "cpu": "Intel(R) Core(TM) i5-8265U CPU @ 1.60GHz",
+    "threads": 8,
+    "ramGB": 15.9,
+    "freeGB": 2.6,
+    "busyBefore": 56,
+    "chrome": "headless, software-independent timings",
+    "dist": "artifacts/bench-base",
+    "date": "2026-12-25T04:22:00.882Z",
+    "busyAfter": 6
+  },
+  "results": {
+    "load cold p8": {
+      "ms": {
+        "median": 1177,
+        "max": 1365.8,
+        "n": 5
+      },
+      "scriptMs": {
+        "median": 401,
+        "max": 466,
+        "n": 5
+      },
+      "longMs": {
+        "median": 958,
+        "max": 3015,
+        "n": 5
+      },
+      "kB": 3250,
+      "requests": 126,
+      "nodes": 6332,
+      "errors": 0
+    },
+    "load cold p25": {
+      "ms": {
+        "median": 1153.5,
+        "max": 1633.7,
+        "n": 5
+      },
+      "scriptMs": {
+        "median": 434.7,
+        "max": 614,
+        "n": 5
+      },
+      "longMs": {
+        "median": 1829,
+        "max": 2301,
+        "n": 5
+      },
+      "kB": 3402,
+      "requests": 129,
+      "nodes": 7739,
+      "errors": 0
+    },
+    "load warm p8": {
+      "ms": {
+        "median": 1024.3,
+        "max": 1672.6,
+        "n": 5
+      },
+      "scriptMs": {
+        "median": 396.6,
+        "max": 594.7,
+        "n": 5
+      },
+      "longMs": {
+        "median": 1026,
+        "max": 1761,
+        "n": 5
+      },
+      "kB": 1799,
+      "requests": 125,
+      "nodes": 6332,
+      "errors": 0
+    },
+    "load warm p25": {
+      "ms": {
+        "median": 1279.6,
+        "max": 1721.1,
+        "n": 5
+      },
+      "scriptMs": {
+        "median": 506.7,
+        "max": 709.5,
+        "n": 5
+      },
+      "longMs": {
+        "median": 1483,
+        "max": 2727,
+        "n": 5
+      },
+      "kB": 1876,
+      "requests": 128,
+      "nodes": 7739,
+      "errors": 0
+    },
+    "switch to p8": {
+      "ms": {
+        "median": 188.5,
+        "max": 220.8,
+        "n": 5
+      },
+      "apiPerRound": 25.4
+    },
+    "switch to p16": {
+      "ms": {
+        "median": 273.4,
+        "max": 398.2,
+        "n": 5
+      },
+      "apiPerRound": 28.2
+    },
+    "switch to p25": {
+      "ms": {
+        "median": 380,
+        "max": 437.1,
+        "n": 5
+      },
+      "apiPerRound": 29.4
+    },
+    "idle p25": {
+      "mainThreadPct": 0.3,
+      "scriptPct": 0.1,
+      "layouts": 6,
+      "styles": 6,
+      "api": 0
+    }
+  }
+}
