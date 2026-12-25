@@ -66,6 +66,14 @@ Requisito para a futura integração entre o salvamento automático da visão do
 - Uma primeira resposta de 300 velas para uma visão de cerca de 500 preserva a escala salva e carrega o complemento. Se houver uma SMA de 200, também solicita o histórico anterior que estiver faltando.
 - Reabrir uma visão já coberta pelo cache reaproveita as velas. Uma sobreposição parcial gera pedidos apenas para as faixas ausentes.
 
+## Troca de ativo pela watchlist
+
+- As setas ↑ e ↓ percorrem a watchlist na ordem exibida, com filtro, ordenação e fixados, quando o foco está na lista. Um clique em qualquer linha dá o foco. As setas do gráfico continuam movendo o tempo.
+- As velas dos próximos ativos da lista são carregadas antes, na direção do percurso, com as séries que os gráficos do ativo escolhido usam: 1 à frente com a lista parada, 3 ao percorrê-la e 5 com a tecla segurada. As medidas estão em `docs/chart-performance.md`.
+- O ativo escolhido tem prioridade. O que ficou para trás é cancelado, salvo se outro gráfico ou métrica o usa. Nada é buscado com a aba oculta nem por um minuto depois de uma falha do serviço.
+- O gráfico nunca mostra velas de um ativo com o nome de outro (`symbolPrefetch.test.tsx`, `chartRules.test.tsx`).
+- As barras de outro intervalo são pedidas quando o mouse para sobre o botão dele.
+
 # Gráfico — intervalos diários agrupados
 
 Primeiro bloco dos 20 timeframes: 1D, 2D, 3D, W, 2W, M, 2M, 3M, 6M e 12M para os 2.017 instrumentos do catálogo (2.002 ações e fundos e 15 pares de cripto). Os intervalos intraday estão na seção seguinte. Os pares de cripto contam dias corridos (ver "Gráfico — cripto").

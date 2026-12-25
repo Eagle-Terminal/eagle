@@ -18,9 +18,11 @@ Branch `feature/chart-performance`, worktree próprio, a partir de `b7c3bd4` (`o
 - [x] 9: pré-carga dos vizinhos da watchlist e setas ↑/↓ (`src/chart/symbolPrefetch.ts`)
 - [x] 11: barras de outro tempo gráfico pedidas quando o mouse para no botão
 - [x] 12: serviço medido com rota, piloto e SQLite reais (`scripts/chart-bench/service.mjs`): sem mudança necessária
-- [ ] 10 e 13: decisão sobre IndexedDB e tecnologias avançadas
-- [ ] 14 a 16: carga, comparação intercalada com a `main`, suíte completa e navegador
-- [ ] 19: `docs/chart-performance.md`
+- [x] 10 e 13: IndexedDB e tecnologias avançadas avaliadas e descartadas
+- [x] 14 a 16: carga, comparação alternada com a `main`, suíte completa (1220 testes) e navegador
+- [x] 19: `docs/chart-performance.md`
+
+Pendente: conferir com dados reais, numa tela de 120 Hz ou mais, e o consumo da Alpaca com a pré-carga.
 
 ## Gargalos confirmados na base
 
@@ -28,7 +30,7 @@ Branch `feature/chart-performance`, worktree próprio, a partir de `b7c3bd4` (`o
 |---|---|
 | Ativo fora do cache espera a rede inteira; não há pré-carga | 141 ms de mediana com 120 ms de latência simulada; ~8–16 ms quando está em cache |
 | `futureTime` percorre os dias um a um para cada barra futura (quadrático) | 35% do quadro com a vista aberta; 21 de 42 quadros atrasados no pan |
-| Desenhos na tela: mover o crosshair refaz todas as camadas | 60 redesenhos completos em 63 quadros; 17 ms de CPU por quadro |
+| Desenhos salvos com os campos em outra ordem recarregam sem parar | 17 ms de CPU por quadro. Na ordem normal o custo é 5,7 ms; a primeira medição usava a ordem trocada |
 | Layout e escalas recalculados em cada movimento do crosshair | ~20% do quadro do crosshair |
 | Contador: regrava a série e refaz tudo a cada segundo | 5 redesenhos completos em 5 s, 10 ms de CPU por segundo com 20 indicadores |
 | Barra viva refaz tudo e renderiza o painel duas vezes | 19 ms de CPU por atualização com 20 indicadores |
