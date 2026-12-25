@@ -15,7 +15,7 @@ Cada linha corresponde a uma fonte ou serviço. A coluna **Status** informa o re
 
 ## Ativação por ambiente
 
-1. Use o [controle de acesso do Eagle](eagle-access.md) e aplique, em ordem, as migrações do projeto, incluindo [a do Monitor](../supabase/migrations/20261224220000_eagle_monitor.sql). Confira [readiness.sql](../supabase/tests/readiness.sql). Os testes de [access.sql](../supabase/tests/access.sql) usam uma base isolada vazia.
+1. Use o [controle de acesso do Eagle](eagle-access.md) e aplique, em ordem, as migrações do projeto, incluindo [a do Monitor](../supabase/migrations/20261224235944_eagle_monitor.sql). Confira [readiness.sql](../supabase/tests/readiness.sql). Os testes de [access.sql](../supabase/tests/access.sql) usam uma base isolada vazia.
 2. Configure `EAGLE_MONITOR_ENABLED=1` apenas no servidor que atende o site. Não use prefixo `VITE_`. A opção fica desligada por padrão. O modo local sem autenticação e a prévia exclusiva de acesso não habilitam o Monitor.
 3. Para distinguir FMP, Massive e SEC EDGAR em uma mesma resposta, o serviço de métricas também precisa da versão com o registro da origem dos campos. A partir da próxima coleta normal ele inclui as informações de origem. Arquivos anteriores sem identificação não comprovam que a SEC respondeu. Não há migração de dados de mercado nem coleta retroativa.
 4. Abra a tela em uma aba autenticada. Em outra, abra um painel que consuma a fonte. Confira o sinal da rota e, após até um ciclo de envio e um de leitura em condições normais, a etiqueta do painel. Uma conta comum deve receber 403 ao ler `GET /api/monitor`. Sem sessão a resposta é 401.
