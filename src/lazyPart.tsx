@@ -1,5 +1,5 @@
-import { lazy } from 'react';
-import type { ComponentType } from 'react';
+import { createElement, lazy, useState } from 'react';
+import type { ComponentProps, ComponentType } from 'react';
 
 const parts = new Set<() => Promise<unknown>>();
 
@@ -11,8 +11,16 @@ function Unavailable() {
 /** A component outside the first download. Show it under a Suspense boundary. */
 export function lazyPart<Module, Name extends keyof Module>(load: () => Promise<Module>, name: Name) {
   type Part = Module[Name] extends ComponentType<infer Props> ? ComponentType<Props> : never;
-  parts.add(load);
-  return lazy(() => load().then(module => ({ default: module[name] as Part }), () => ({ default: Unavailable as unknown as Part })));
+  let ready: Part | undefined;
+  const fetchPart = () => load().then(module => { ready = module[name] as Part; });
+  parts.add(fetchPart);
+  const Waiting = lazy(() => fetchPart().then(() => ({ default: ready! }), () => ({ default: Unavailable as unknown as Part })));
+  // React holds a Suspense fallback for 300 ms even if the code is already here, so a fetched part skips it.
+  // Chosen once per mount: changing the type later would remount the part and lose its state.
+  return function LazyPart(props: ComponentProps<Part>) {
+    const [Shown] = useState<ComponentType<any>>(() => ready ?? Waiting);
+    return createElement(Shown, props);
+  } as unknown as Part;
 }
 
 /** Fetches the parts one at a time once the page is idle, so opening one later does not wait for the network. */

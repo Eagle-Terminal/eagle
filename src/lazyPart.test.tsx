@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { act, Suspense } from 'react';
+import { act, Suspense, useState } from 'react';
 import { cleanup, render } from '../test/render.mjs';
 import { lazyPart, preloadParts } from './lazyPart.tsx';
 
@@ -31,4 +31,23 @@ test('idle time fetches every part once, one after another, and stops when the p
     again(); stop();
     assert.equal(queue.length, 0);
   } finally { Reflect.deleteProperty(globalThis, 'requestIdleCallback'); Reflect.deleteProperty(globalThis, 'cancelIdleCallback'); }
+});
+
+test('a part already fetched opens without the loading notice, and one that waited keeps its state', async () => {
+  let mounts = 0;
+  const load = async () => ({ Count: ({ step }: { step: number }) => { const [id] = useState(() => ++mounts); return <b>{id}:{step}</b>; } });
+  const Count = lazyPart(load, 'Count');
+  let fallbacks = 0;
+  const Notice = () => { fallbacks++; return <i>Loading</i>; };
+  let next!: (step: number) => void;
+  const Host = ({ first }: { first: number }) => { const [step, setStep] = useState(first); next = setStep; return <Suspense fallback={<Notice />}><Count step={step} /></Suspense>; };
+  const waited = await render(<Host first={1} />);
+  await settle();
+  const id = waited.container.querySelector('b')!.textContent!.split(':')[0], seen = fallbacks;
+  assert.equal(seen > 0, true);
+  await act(async () => next(2));
+  assert.equal(waited.container.querySelector('b')!.textContent, id + ':2');
+  const { container } = await render(<Host first={3} />);
+  assert.match(container.querySelector('b')!.textContent!, /:3$/);
+  assert.equal(fallbacks, seen);
 });
