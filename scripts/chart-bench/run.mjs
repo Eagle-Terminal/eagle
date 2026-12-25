@@ -223,6 +223,10 @@ try {
     const visit = 'for (const t of ["1W", "1M", "1h", "5m", "1D"]) { out.push([t, await bench.timeframe(t, bench.symbols[0])]); await new Promise(r => setTimeout(r, 150)); }';
     const first = await measured(`const out = []; ${visit} return out`);
     const cached = await measured(`const out = []; for (let i = 0; i < 6; i++) { ${visit} } return out`);
+    await open({ indicators: 5 });
+    await settle(400);
+    const rested = await measured(`const out = []; for (const t of ["1W", "1M", "1h", "5m", "1D"]) { out.push([t, await bench.timeframe(t, bench.symbols[0], 250)]); await new Promise(r => setTimeout(r, 150)); } return out`);
+    save('timeframe-pointer-250ms', { first: Object.fromEntries(rested.value.map(([t, ms]) => [t, round(ms)])), requests: rested.requests });
     save('timeframe', { first: Object.fromEntries(first.value.map(([t, ms]) => [t, round(ms)])), cached: stats(cached.value.map(item => item[1])),
       cachedBy: Object.fromEntries(['1W', '1M', '1h', '5m', '1D'].map(t => [t, stats(cached.value.filter(item => item[0] === t).map(item => item[1])).median])),
       cpuPerSwitch: round(cached.cpuMs / 30), requests: cached.requests });

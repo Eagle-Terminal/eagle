@@ -142,8 +142,13 @@ async function walk(list: string[], every: number) {
   afterFrame = undefined;
   return times;
 }
-async function timeframe(id: string, symbol: string) {
+/** `rest`: ms the pointer stays on the button before the click. */
+async function timeframe(id: string, symbol: string, rest = 0) {
   const button = document.querySelector<HTMLButtonElement>(`.chart-shortcuts [data-key="timeframe:${id}"], [data-key="timeframe:${id}"]`)!;
+  if (rest) {
+    button.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+    await new Promise(resolve => setTimeout(resolve, rest));
+  }
   const start = performance.now();
   const done = drawn(symbol, id);
   (button.matches('button') ? button : button.querySelector('button')!).click();

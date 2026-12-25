@@ -13,6 +13,14 @@ Branch `feature/chart-performance`, worktree próprio, a partir de `b7c3bd4` (`o
 - [x] 0 e 1: worktree e leitura do código
 - [x] 2: régua (`scripts/chart-bench`) e linha de base (`docs/chart-performance/main-b7c3bd4.json`)
 - [x] 3: gargalos confirmados por perfil
+- [x] 5 e 7: redesenho por camada e barra viva incremental (`src/chart/engine`), contador fora do React
+- [x] 8: máxima da linha de RS em tempo linear (169 ms com 8.000 barras antes)
+- [x] 9: pré-carga dos vizinhos da watchlist e setas ↑/↓ (`src/chart/symbolPrefetch.ts`)
+- [x] 11: barras de outro tempo gráfico pedidas quando o mouse para no botão
+- [x] 12: serviço medido com rota, piloto e SQLite reais (`scripts/chart-bench/service.mjs`): sem mudança necessária
+- [ ] 10 e 13: decisão sobre IndexedDB e tecnologias avançadas
+- [ ] 14 a 16: carga, comparação intercalada com a `main`, suíte completa e navegador
+- [ ] 19: `docs/chart-performance.md`
 
 ## Gargalos confirmados na base
 
