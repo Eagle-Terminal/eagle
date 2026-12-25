@@ -196,7 +196,8 @@ describe('chart history', () => {
 
   it('keeps the pilot assets in 1D and 1h by default and draws every return from the browser', async () => {
     const { calls } = service();
-    assert.equal(historyCacheStats().maxSeries, 60, 'the pilot assets in 1D and 1h fit with room for the intraday bases');
+    // The bars bound the memory; the count leaves room for a dashboard of 100 assets besides these (docs/eagle-performance-integration.md).
+    assert.deepEqual([historyCacheStats().maxSeries, historyCacheStats().maxBars], [300, 150_000]);
     await render(<>
       <Chart name="Chart A" symbol="AAPL" interval="1D" />
       <Chart name="Chart B" symbol="AAPL" interval="1h" />

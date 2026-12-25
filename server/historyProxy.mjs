@@ -2,6 +2,7 @@
 // The token is added here, on the server, and never reaches the browser. A series without bars passes through as 404
 // { reason: "no-bars" }, and a failure as 502 with the service's reason code only; POST /api/chart-notice (notice: true)
 // forwards a chart's notice, at most 2 KB.
+import { createGzip, constants as zlib } from 'node:zlib';
 import { parseProviders } from './metricHealth.mjs';
 import { quoteParams } from '../src/eagle/quoteSpec.ts';
 import { isHistorySeries, isHistorySymbol } from '../src/chart/historyUniverse.ts';
@@ -20,6 +21,9 @@ export const HISTORY_HEADERS = [
   'X-Eagle-Alpaca-Requests', 'X-Eagle-Alpaca-Requests-Series', 'X-Eagle-Alpaca-Pages', 'Server-Timing',
 ];
 
+// Heads asked together (?heads=): at most this many in a request, and this many at once to the service.
+export const MAX_HEADS = 25;
+const HEADS_AT_ONCE = 6;
 const RANGE_PARAMS = ['before', 'after', 'bars', 'priority', 'source'];
 const UNAVAILABLE = '{"error":"Chart history unavailable"}';
 const NO_BARS = '{"error":"No chart history","reason":"no-bars"}';
@@ -95,6 +99,13 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
       if (!query || !query.symbols.every(isHistorySymbol)) return reply(400, '{"error":"Invalid quote batch"}');
       return forward('/api/chart-history', params, 'daily quotes', reply, res);
     }
+    if (params.has('heads')) {
+      const symbols = [...new Set(params.get('heads').split(','))], interval = params.get('interval');
+      if (params.size !== 2 || symbols.length > MAX_HEADS || !symbols.every(symbol => isHistorySeries(symbol, interval))) {
+        return reply(400, '{"error":"Invalid history batch"}');
+      }
+      return forwardHeads(symbols, interval, req, res);
+    }
     const symbol = params.get('symbol');
     const interval = params.get('interval');
     if (!isHistorySymbol(symbol)) return reply(400, '{"error":"Unsupported symbol"}');
@@ -104,6 +115,38 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
     for (const name of RANGE_PARAMS) if (params.has(name)) forwarded.set(name, params.get(name).slice(0, 16));
     return forward('/api/chart-history', forwarded, `${symbol} ${interval}` + (forwarded.has('before') ? ` before ${forwarded.get('before')}` : ''), reply, res);
   };
+  /**
+   * The newest bars of several series over one browser connection and one access check. Each is asked of the service
+   * exactly as a request of its own, and written as soon as it is answered: a slow or failed one holds no other back.
+   * One line per series: { symbol, status, headers } as JSON, a tab, and the body its own request would have had.
+   */
+  async function forwardHeads(symbols, interval, req, res) {
+    const gone = new AbortController();
+    res.once('close', () => { if (!res.writableFinished) gone.abort(); });
+    // Compressed here, line by line: a host may hold a stream back to compress it, or not compress this type at all.
+    const zip = /\bgzip\b/.test(req.headers['accept-encoding'] ?? '') ? createGzip({ flush: zlib.Z_SYNC_FLUSH }) : undefined;
+    res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store', ...(zip && { 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' }) });
+    zip?.on('error', () => res.destroy()).pipe(res);
+    const out = zip ?? res;
+    // What each answer proves about the provider, for the Monitor: it cannot read it from a stream.
+    const answers = res.monitorAnswers = [];
+    let next = 0;
+    async function worker() {
+      while (next < symbols.length && !gone.signal.aborted) {
+        const symbol = symbols[next++], headers = {}, query = new URLSearchParams({ symbol, interval });
+        const answer = { setHeader(name, value) { headers[name] = value; }, once: (_, close) => gone.signal.addEventListener('abort', close, { once: true }) };
+        await forward('/api/chart-history', query, `${symbol} ${interval}`, (status, body) => {
+          if (gone.signal.aborted) return;
+          answers.push({ url: '/api/chart-history?' + query, status, body, headers });
+          // JSON has line breaks and tabs only between tokens.
+          out.write(JSON.stringify({ symbol, status, headers }) + '\t' + body.replace(/[\r\n\t]/g, ' ') + '\n');
+        }, answer);
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(HEADS_AT_ONCE, symbols.length) }, worker));
+    if (!gone.signal.aborted) out.end();
+    else zip?.destroy();
+  }
   // Only the symbols and `after` go to the service, which validates them itself.
   function liveParams(params) {
     const forwarded = new URLSearchParams({ symbols: (params.get('symbols') ?? '').slice(0, 400) });

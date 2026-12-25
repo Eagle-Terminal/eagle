@@ -1,5 +1,6 @@
 import { eagleFetch } from '../eagleFetch.ts';
 import { dailyRevision, observeDailyRevision, onDailyRevision, resetDailyRevisions } from './dailyRevision.ts';
+import { HEADS_PER_REQUEST, headBatch, type HeadBatch } from './historyHeads.ts';
 import { panelRequest } from './panelRequests.ts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { groupDailyBars, exchangeChartTime, nextTimeframeStart } from './barAggregation.ts';
@@ -35,9 +36,11 @@ export type RangeRequest = { before: number; bars: number; after?: number; backg
 export type HistoryPlan = { segment?: Segment; request?: 'head' | RangeRequest; limited: boolean };
 
 // Series kept in the browser: the 17 pilot assets in 1D and 1h, measured against 24 on 03/12/2026; with the catalog
-// and the intraday bases, any 60 series and 150,000 bars (about 15 MB; a 12h chart of 300 sessions holds 9,600 bars of
-// 30m). Past it, the least recently used series go first; a series shown by a mounted chart is never removed.
-const DEFAULT_MAX_SERIES = 60;
+// and the intraday bases, 150,000 bars (about 15 MB; a 12h chart of 300 sessions holds 9,600 bars of 30m). The bars are
+// what takes memory: with a limit of 60 series, leaving a dashboard of 100 assets dropped 40 of them, of 500 bars each,
+// to ask for them again on the way back. Past a limit, the least recently used series go first; a series shown by a
+// mounted chart is never removed.
+const DEFAULT_MAX_SERIES = 300;
 const DEFAULT_MAX_BARS = 150_000;
 const MAX_ANSWERED_RANGES = 64;
 const MAX_REQUEST_BARS = 5000; // MAX_RANGE_BARS of the service
@@ -253,8 +256,8 @@ async function failureOf(response: Response) {
 // Quiet loads someone else came to wait for: they are told like any other.
 const awaited = new Set<string>();
 
-/** `quiet`: the bars go to the cache and the charts are not told yet (showHistory). */
-function load(key: SeriesKey, request: 'head' | RangeRequest, quiet = false): Promise<void> {
+/** `quiet`: the bars go to the cache and the charts are not told yet (showHistory). `batch`: the request that brings this head. */
+function load(key: SeriesKey, request: 'head' | RangeRequest, quiet = false, batch?: HeadBatch): Promise<void> {
   const id = requestId(key, request);
   // Two views approaching the same boundary can use the same page. Re-plan any remaining bars once it arrives.
   const pendingId = request === 'head' ? id : requestId(key, { ...request, bars: 0 });
@@ -274,7 +277,8 @@ function load(key: SeriesKey, request: 'head' | RangeRequest, quiet = false): Pr
   fetches++;
   const startedAt = performance.now();
   const cancel = new AbortController();
-  const promise = eagleFetch('/api/chart-history?' + params, { signal: AbortSignal.any([AbortSignal.timeout(HISTORY_TIMEOUT_MS), cancel.signal]) }).catch((error: unknown) => {
+  const signal = AbortSignal.any([AbortSignal.timeout(HISTORY_TIMEOUT_MS), cancel.signal]);
+  const promise = (batch ? batch.get(symbol, signal) : eagleFetch('/api/chart-history?' + params, { signal })).catch((error: unknown) => {
     throw new HistoryLoadError(cancel.signal.aborted ? 'cancelled' : (error as Error)?.name === 'TimeoutError' ? 'timeout' : 'network');
   }).then(async response => {
     const receivedAt = Date.now();
@@ -457,7 +461,9 @@ function loadStored(key: SeriesKey, before: number, bars: number) {
 /** Tells this component when any chart loads part of the given series, and keeps them out of the eviction. */
 const recentNeed: HistoryNeed = { end: null, bars: 1 };
 
-function useSeriesListeners(keys: readonly SeriesKey[], need: HistoryNeed | ((key: SeriesKey) => HistoryNeed | undefined) = recentNeed) {
+const GATHER_MS = 100;
+
+function useSeriesListeners(keys: readonly SeriesKey[], need: HistoryNeed | ((key: SeriesKey) => HistoryNeed | undefined) = recentNeed, gathered = false) {
   const [, render] = useState(0);
   const wantedWindow = useRef(need);
   wantedWindow.current = need;
@@ -465,7 +471,17 @@ function useSeriesListeners(keys: readonly SeriesKey[], need: HistoryNeed | ((ke
   useEffect(() => {
     if (!id) return;
     let active = true;
-    const receive = () => { if (active) render(value => value + 1); };
+    let timer: ReturnType<typeof setTimeout> | undefined, late = false;
+    const show = () => { if (active) render(value => value + 1); };
+    // A list of many series shows the first one at once and the others in groups, not a render of its panels for each.
+    const receive = !gathered ? show : () => {
+      if (timer !== undefined) { late = true; return; }
+      show();
+      timer = setTimeout(function next() {
+        timer = late ? setTimeout(next, GATHER_MS) : undefined;
+        if (late) { late = false; show(); }
+      }, GATHER_MS);
+    };
     const subscriptions = (id.split(',') as SeriesKey[]).map(key => {
       const subscribers = listeners.get(key) ?? new Map();
       listeners.set(key, subscribers.set(receive, () => {
@@ -478,6 +494,7 @@ function useSeriesListeners(keys: readonly SeriesKey[], need: HistoryNeed | ((ke
     });
     return () => {
       active = false;
+      clearTimeout(timer);
       for (const [key, subscribers] of subscriptions) {
         subscribers.delete(receive);
         if (!subscribers.size && listeners.get(key) === subscribers) listeners.delete(key);
@@ -487,7 +504,7 @@ function useSeriesListeners(keys: readonly SeriesKey[], need: HistoryNeed | ((ke
       // Series no chart shows any more become candidates for removal.
       evict();
     };
-  }, [id]);
+  }, [id, gathered]);
 }
 
 /**
@@ -497,7 +514,7 @@ function useSeriesListeners(keys: readonly SeriesKey[], need: HistoryNeed | ((ke
 export function useHistorySeries(symbols: readonly HistorySymbol[], interval?: HistoryInterval, concurrency = Infinity, retainedBars = 1) {
   const keys = interval ? [...new Set(symbols)].map(symbol => keyOf(symbol, interval)) : [];
   const id = keys.join(',');
-  useSeriesListeners(keys, { end: null, bars: retainedBars });
+  useSeriesListeners(keys, { end: null, bars: retainedBars }, keys.length > concurrency);
   const [failed, setFailed] = useState<{ id: string; keys: SeriesKey[] }>();
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(() => {
@@ -514,19 +531,26 @@ export function useHistorySeries(symbols: readonly HistorySymbol[], interval?: H
     if (!id) return;
     let active = true;
     setFailed(undefined);
-    const queue = (id.split(',') as SeriesKey[]).filter(key => !fresh(key) || series.get(key)?.trimmed);
-    let next = 0;
-    async function worker() {
-      while (active && next < queue.length) {
-        const key = queue[next++];
-        if (fresh(key) && !series.get(key)?.trimmed) continue;
+    const missing = (key: SeriesKey) => !fresh(key) || !!series.get(key)?.trimmed;
+    const queue = (id.split(',') as SeriesKey[]).filter(missing);
+    // More series than may be asked at once go together in a few requests (historyHeads.ts), the next one leaving while
+    // the last series of the previous are still on their way: a slow series holds none of the others back.
+    const together = queue.length > concurrency;
+    const size = together ? HEADS_PER_REQUEST : 1, limit = together ? HEADS_PER_REQUEST : concurrency;
+    let next = 0, loading = 0;
+    function pump() {
+      while (active && next < queue.length && loading < limit) {
+        const keys = queue.slice(next, next += size).filter(missing);
+        const asked = keys.filter(key => !inFlight.has(key) && isHistorySeries(key.split('|')[0], interval));
+        const batch = together ? headBatch(asked.map(key => key.split('|')[0]), interval!) : undefined;
+        loading += keys.length;
         // Success reaches this chart through the listeners, like every other chart showing the series.
-        await load(key, 'head').catch(() => {
+        for (const key of keys) void load(key, 'head', false, asked.includes(key) ? batch : undefined).catch(() => {
           if (active) setFailed(current => ({ id, keys: [...current?.id === id ? current.keys : [], key] }));
-        });
+        }).finally(() => { loading--; pump(); });
       }
     }
-    for (let i = 0; i < Math.min(queue.length, concurrency); i++) void worker();
+    pump();
     return () => { active = false; };
   }, [id, attempt, concurrency]);
   const next: Partial<Record<HistorySymbol, Bar[]>> = {};

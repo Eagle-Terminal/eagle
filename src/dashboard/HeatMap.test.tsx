@@ -15,6 +15,8 @@ test('a saved Heat Map with an empty Universe opens with priced assets from the 
     const url = new URL(input, 'https://eagle.example');
     assert.equal(url.pathname, '/api/chart-history');
     assert.equal(url.searchParams.get('interval'), '1D');
+    // This service answers one series at a time: a server without the batch.
+    if (url.searchParams.has('heads')) return Response.json({ error: 'Unsupported symbol' }, { status: 400 });
     requested.push(url.searchParams.get('symbol')!);
     return Response.json({ bars: [
       { time: 1796947200, open: 100, close: 100, low: 99, high: 101, volume: 150_000 },
