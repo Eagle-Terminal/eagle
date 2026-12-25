@@ -34,12 +34,13 @@ const rows = {}, worse = [];
 for (const key of Object.keys(sides.work[0])) {
   const [before, after] = ['base', 'work'].map(side => median(sides[side].map(run => run[key]).filter(value => value !== undefined)));
   if (before === undefined) continue;
-  rows[key] = { before, after };
-  if (/median$|cpuPer|cpuMs$|\.last$/.test(key) && after > before * limit && after - before >= 2) worse.push(`${key}: ${before} -> ${after}`);
+  rows[key] = { before, after, runs: ['base', 'work'].map(side => sides[side].map(run => run[key])) };
+  // `response` also holds the wait for the display, 0 to 16.7 ms at random.
+  if (/median$|cpuPer|cpuMs$|\.last$/.test(key) && !/response|gap/.test(key) && after > before * limit && after - before >= 2) worse.push(`${key}: ${before} -> ${after}`);
 }
 const { cpu, browser, viewport, latencyMs, data } = runs.work[0];
 const errors = [...runs.base, ...runs.work].flatMap(run => run.consoleErrors);
 if (args.out) writeFileSync(args.out, JSON.stringify({ base, rounds, cpu, browser, viewport, latencyMs, data, consoleErrors: errors.length, rows }, null, 1) + '\n');
-for (const [key, { before, after }] of Object.entries(rows)) if (/median$|p95$|cpuPer|cpuMs$|last$|lateFrames|requests$|heap/.test(key)) console.log(key.padEnd(48), before, '->', after);
+for (const [key, { before, after, runs }] of Object.entries(rows)) if (/median$|p95$|PerFrame$|cpuPer|cpuMs$|last$|lateFrames|requests$|heap/.test(key)) console.log(key.padEnd(48), before, '->', after, args.runs ? '   ' + runs.map(list => list.join(' ')).join(' | ') : '');
 console.log(errors.length ? 'console errors: ' + errors.length : 'no console errors', '|', worse.length ? 'slower:\n' + worse.join('\n') : 'nothing slower');
 process.exitCode = worse.length ? 1 : 0;

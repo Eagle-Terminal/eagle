@@ -101,7 +101,7 @@ async function measured(expression) {
   const after = await metrics();
   if (args.profile) report((await chrome.page('Profiler.stop')).profile);
   const { frames, tasks, commits, clears } = await run('const { frames, tasks, commits, clears } = bench.probe; return { frames: frames.map(f => f.ms), tasks, commits, clears }');
-  return { value, frames, tasks, commits, clears, cpuMs: round((after.TaskDuration - before.TaskDuration) * 1000), scriptMs: round((after.ScriptDuration - before.ScriptDuration) * 1000),
+  return { value, frames, tasks, commits, clears, cpuMs: round((after.TaskDuration - before.TaskDuration) * 1000), scriptMs: round((after.ScriptDuration - before.ScriptDuration) * 1000), styleMs: round((after.RecalcStyleDuration + after.LayoutDuration - before.RecalcStyleDuration - before.LayoutDuration) * 1000),
     requests: server.state.requests.length - requests };
 }
 async function memory() {
@@ -152,7 +152,7 @@ async function gesture(kind, count = 180, every = 8) {
   await mouse('mouseMoved', 5, 5);
   // cpu: the whole main thread per frame shown, React, style and layout included.
   return { work: stats(m.value.work), response: stats(m.value.response), frame: stats(m.frames), gap: stats(m.value.gaps), lateFrames: m.value.gaps.filter(gap => gap > 25).length,
-    cpuPerFrame: round(m.cpuMs / m.value.gaps.length), commits: m.commits, longTasks: m.tasks.length, clears: m.clears };
+    cpuPerFrame: round(m.cpuMs / m.value.gaps.length), scriptPerFrame: round(m.scriptMs / m.value.gaps.length), stylePerFrame: round(m.styleMs / m.value.gaps.length), commits: m.commits, longTasks: m.tasks.length, clears: m.clears };
 }
 const save = (key, value) => { result.scenarios[key] = value; console.log(key, JSON.stringify(value)); };
 
@@ -277,10 +277,12 @@ try {
     save(`countdown-${indicators}ind`, { cpuPerSecond: round(clock.cpuMs / 5), commits: clock.commits, clears: clock.clears });
     server.state.live = false;
   }
-  for (const charts of [2, 4, 8]) if (wants('charts')) {
+  for (const charts of [2, 4, 8]) if (wants('charts') || wants('charts-' + charts)) {
     await open({ charts, indicators: 5 });
     await settle(700);
     const switches = await measured('const out = []; for (const s of bench.symbols.slice(1, 11)) { out.push(await bench.select(s)); await new Promise(r => setTimeout(r, 150)); } return out');
+    // A build that switches faster would be measured closer to the page's start, while the browser still warms up.
+    await settle(4000);
     save(`charts-${charts}-switch`, { time: stats(switches.value), cpuPerSwitch: round(switches.cpuMs / 10), requests: switches.requests });
     for (const kind of ['crosshair', 'pan']) save(`charts-${charts}-${kind}`, await gesture(kind, 120));
   }

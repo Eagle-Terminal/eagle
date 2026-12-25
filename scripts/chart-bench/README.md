@@ -6,8 +6,14 @@ Os dados são sintéticos e fixos (`market.mjs`), e a API é um servidor local c
 ```
 node scripts/chart-bench/run.mjs                                  # a árvore de trabalho, todos os cenários
 node scripts/chart-bench/run.mjs --ref=origin/main                # outro commit, com a mesma régua
-node scripts/chart-bench/run.mjs --only=switch,timeframe          # só alguns: open, switch, rapid, timeframe, live,
-                                                                  # gestures, gestures-20, zoomed-out, drawings, charts
+node scripts/chart-bench/run.mjs --only=switch,timeframe          # só alguns: open, switch, rapid, walk, keys, timeframe,
+                                                                  # live, gestures, gestures-20, zoomed-out, drawings, charts, soak
+node scripts/chart-bench/run.mjs --only=walk --ahead=0,1,3,5,10 --pace=120,250   # profundidade da pré-carga
+node scripts/chart-bench/compare.mjs --rounds=3                   # main e árvore de trabalho alternadas, mediana das
+                                                                  # rodadas; sai com erro se algo piorar mais de 30%
+node scripts/chart-bench/serve.mjs                                # abre as duas versões para comparar à mão
+node --import ./test/register-tsx.mjs scripts/chart-bench/indicators.mjs 8000   # cálculo de cada indicador
+node --import ./test/register-tsx.mjs scripts/chart-bench/service.mjs           # rota, serviço e SQLite reais
 node scripts/chart-bench/run.mjs --only=gestures-5 --profile      # tempo por função, num build sem minificação
 node scripts/chart-bench/run.mjs --out=resultado.json --latency=250
 ```
