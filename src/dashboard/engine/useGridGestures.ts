@@ -74,6 +74,10 @@ interface Preview<T> {
   ghost?: T
 }
 
+/** A última altura visível medida. Trocar de dashboard monta outra grade na mesma janela: começar por outra altura faria
+ *  o navegador calcular o estilo e a posição da página inteira duas vezes. */
+let lastViewportHeight = 0
+
 /**
  * Gestos da grade, sem marcação nem estilo. O contêiner (`containerRef`) deve ficar dentro de um elemento
  * rolável: a altura visível dele define o passo vertical (`altura / grid.rows`), e ele rola durante o gesto
@@ -86,7 +90,7 @@ export function useGridGestures<T extends GridRect>({
   const gesture = useRef<Gesture<T> | null>(null)
   const scrollFrame = useRef<number | null>(null)
   const pointer = useRef<{ x: number; y: number }>(undefined)
-  const [viewportHeight, setViewportHeight] = useState(0)
+  const [viewportHeight, setViewportHeight] = useState(lastViewportHeight)
   const [preview, setPreview] = useState<Preview<T> | null>(null)
   const [placement, setPlacement] = useState<{ id: string; target: T; layout: T[] | null } | null>(null)
   const occupiedRows = gridRows(panels, grid)
@@ -100,9 +104,12 @@ export function useGridGestures<T extends GridRect>({
     if (!viewport) return
     const { paddingTop, paddingBottom } = getComputedStyle(viewport)
     const verticalPadding = (parseFloat(paddingTop) || 0) + (parseFloat(paddingBottom) || 0)
-    setViewportHeight(Math.max(0, viewport.clientHeight - verticalPadding))
+    const measured = Math.max(0, viewport.clientHeight - verticalPadding)
+    // `clientHeight` é arredondado; a altura lembrada vem do observador e pode ter fração.
+    if (Math.abs(lastViewportHeight - measured) >= 1) lastViewportHeight = measured
+    setViewportHeight(lastViewportHeight)
     if (typeof ResizeObserver !== 'function') return
-    const observer = new ResizeObserver(([entry]) => setViewportHeight(entry.contentRect.height))
+    const observer = new ResizeObserver(([entry]) => setViewportHeight(lastViewportHeight = entry.contentRect.height))
     observer.observe(viewport)
     return () => observer.disconnect()
   }, [])
