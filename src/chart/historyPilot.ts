@@ -71,6 +71,11 @@ const listeners = new Map<SeriesKey, Map<() => void, () => HistoryNeed | undefin
 let fetches = 0;
 let evictions = 0;
 let receivedBars = 0;
+// How long a page of older bars takes to arrive: a slow one counts at once and is forgotten little by little.
+const DEFAULT_LEAD_MS = 400;
+let lead = DEFAULT_LEAD_MS;
+/** The ms to expect from asking for older bars to having them, the wait at the service included. */
+export const historyLead = () => lead;
 let revisionResets = 0;
 // Requests of this page, newest last: for the measurements of what was fetched and what came from the cache.
 const log: { series: string; request: string; received: number; ms: number }[] = [];
@@ -111,6 +116,16 @@ export function pineLiveDaily(bars: readonly Bar[], stored: readonly Bar[], need
   return end === null ? daily : daily.filter(bar => bar.time <= end);
 }
 
+/** Two ordered lists as one; on the same time the bar of `added` wins. Older pages do not overlap and are only placed first. */
+function joinBars(held: Bar[], added: Bar[]) {
+  if (!held.length || !added.length) return held.length ? held : added;
+  if (added.at(-1)!.time < held[0].time) return added.concat(held);
+  if (held.at(-1)!.time < added[0].time) return held.concat(added);
+  const byTime = new Map(held.map(bar => [bar.time, bar]));
+  for (const bar of added) byTime.set(bar.time, bar);
+  return [...byTime.values()].sort((a, b) => a.time - b.time);
+}
+
 /** Adds a stretch, joining it with every stretch it overlaps or touches; on the same time the added bar wins. */
 export function mergeSegment(segments: readonly Segment[], added: Segment): Segment[] {
   let merged = added;
@@ -120,10 +135,7 @@ export function mergeSegment(segments: readonly Segment[], added: Segment): Segm
       rest.push(segment);
       continue;
     }
-    const byTime = new Map(segment.bars.map(bar => [bar.time, bar]));
-    for (const bar of merged.bars) byTime.set(bar.time, bar);
-    merged = { from: Math.min(segment.from, merged.from), to: Math.max(segment.to, merged.to),
-      bars: [...byTime.values()].sort((a, b) => a.time - b.time) };
+    merged = { from: Math.min(segment.from, merged.from), to: Math.max(segment.to, merged.to), bars: joinBars(segment.bars, merged.bars) };
   }
   return [...rest, merged].sort((a, b) => a.from - b.from);
 }
@@ -238,12 +250,19 @@ async function failureOf(response: Response) {
   return reason;
 }
 
-function load(key: SeriesKey, request: 'head' | RangeRequest): Promise<void> {
+// Quiet loads someone else came to wait for: they are told like any other.
+const awaited = new Set<string>();
+
+/** `quiet`: the bars go to the cache and the charts are not told yet (showHistory). */
+function load(key: SeriesKey, request: 'head' | RangeRequest, quiet = false): Promise<void> {
   const id = requestId(key, request);
   // Two views approaching the same boundary can use the same page. Re-plan any remaining bars once it arrives.
   const pendingId = request === 'head' ? id : requestId(key, { ...request, bars: 0 });
   const pending = inFlight.get(pendingId);
-  if (pending) return pending;
+  if (pending) {
+    if (!quiet) awaited.add(pendingId);
+    return pending;
+  }
   const [symbol, interval] = key.split('|');
   const params = new URLSearchParams({ symbol, interval });
   if (request !== 'head') {
@@ -293,6 +312,8 @@ function load(key: SeriesKey, request: 'head' | RangeRequest): Promise<void> {
     const valid = Number.isSafeInteger(ttl) && receivedAt + ttl > now;
     const expiresAt = request === 'head' ? (valid ? receivedAt + ttl : now + 30_000) : current?.expiresAt ?? 0;
     receivedBars += bars.length;
+    const elapsed = performance.now() - startedAt;
+    if (request !== 'head') lead = Math.min(10_000, Math.max(elapsed, lead * 0.7 + elapsed * 0.3));
     log.push({ series: key, request: request === 'head' ? 'head' : `before ${request.before}${request.after ? ' after ' + request.after : ''} bars ${request.bars}`,
       received: bars.length, ms: Math.round(performance.now() - startedAt) });
     if (log.length > 200) log.shift();
@@ -303,8 +324,9 @@ function load(key: SeriesKey, request: 'head' | RangeRequest): Promise<void> {
       : current?.incomplete;
     remember(key, { expiresAt, incomplete, trimmed: request !== 'head' && current?.trimmed, segments: next, answered, revision: revision ?? current?.revision });
     evict();
-    listeners.get(key)?.forEach((_, listener) => listener());
+    if (!quiet || awaited.has(pendingId)) showHistory([key]);
   }).finally(() => {
+    if (inFlight.get(pendingId) === promise) awaited.delete(pendingId);
     if (inFlight.get(pendingId) === promise) inFlight.delete(pendingId);
     if (cancels.get(pendingId) === cancel) cancels.delete(pendingId);
   });
@@ -372,6 +394,28 @@ export async function preloadHistory(symbol: HistorySymbol, interval: HistoryInt
     if (!missing) return;
     await load(key, missing === 'head' ? missing : { ...missing, background: true });
   }
+}
+
+/** Tells the charts that bars loaded quietly are in the cache. */
+export function showHistory(keys: Iterable<string>) {
+  for (const key of keys) listeners.get(key as SeriesKey)?.forEach((_, listener) => listener());
+}
+
+/**
+ * Asks for older bars of a series on screen: `bars` before the chart time `time`, less those the cache already holds.
+ * Undefined when nothing is missing, the history starts there, or the bars of the open charts already fill the cache:
+ * the series no chart shows make room for them. The charts are told by showHistory.
+ */
+export function extendHistory(symbol: HistorySymbol, interval: HistoryInterval, time: number, bars: number, background: boolean) {
+  const key = keyOf(symbol, interval);
+  const entry = series.get(key);
+  if (!entry) return;
+  const { request } = planHistory(entry.segments, { end: time, bars: bars + 1 }, true, range => entry.answered.has(requestId(key, range)));
+  if (!request || request === 'head') return;
+  const inUse = [...series].reduce((sum, [id, { segments }]) => sum + (listeners.get(id)?.size ? barCount(segments) : 0), 0);
+  const room = maxBars - inUse;
+  if (room <= 0) return;
+  return load(key, { ...request, bars: Math.min(request.bars, room), ...(background && { background }) }, true);
 }
 
 /** Withdraws the requests in flight of a series, unless a chart or another consumer waits for it. */
@@ -665,6 +709,8 @@ export function useChartRange(symbol?: HistorySymbol, interval?: HistoryInterval
     }
   }
   const id = key && request ? requestId(key, request) : undefined;
+  // A failure holds for every size of the same page: a gesture that only widens it does not ask a failing service again.
+  const page = key && request ? requestId(key, request === 'head' ? request : { ...request, bars: 0 }) : undefined;
   const required = !!plan?.request;
   // Once the need is met at the head, the bars up to `storedTarget` that SQLite already holds join it, without Alpaca.
   const storedBefore = segment?.to === Infinity && !required && segment.from !== -Infinity && segment.bars.length < storedTarget ? segment.from : undefined;
@@ -682,10 +728,10 @@ export function useChartRange(symbol?: HistorySymbol, interval?: HistoryInterval
     return () => clearTimeout(timer);
   }, [expiresAt]);
   useEffect(() => {
-    if (!key || !id || !request || failure?.id === id) return;
+    if (!key || !id || !page || !request || failure?.id === page) return;
     let active = true;
     void load(key, request).catch((error: unknown) => {
-      if (active) setFailure({ id, reason: error instanceof HistoryLoadError ? error.reason : 'unavailable' });
+      if (active) setFailure({ id: page, reason: error instanceof HistoryLoadError ? error.reason : 'unavailable' });
     });
     return () => { active = false; };
     // The request is described by its id.
@@ -698,11 +744,11 @@ export function useChartRange(symbol?: HistorySymbol, interval?: HistoryInterval
     // The dates the stretch covers with no bar missing: [from, to).
     from: plan?.segment?.from,
     to: plan?.segment?.to,
-    loading: required && !!id && failure?.id !== id,
+    loading: required && !!page && failure?.id !== page,
     limited: !!plan?.limited,
-    error: required && !!id && failure?.id === id,
+    error: required && !!page && failure?.id === page,
     // What failed, while `error`: the reason and the request, "head" or "before <date>" (the older bars of a scroll).
-    failure: required && !!id && failure?.id === id ? { reason: failure.reason, range: request === 'head' ? 'head' :
+    failure: required && !!page && failure?.id === page ? { reason: failure.reason, range: request === 'head' ? 'head' :
       `before ${new Date(request!.before * 1000).toISOString().slice(0, 10)}` } : undefined,
     retry: () => {
       if (key && segment?.to === Infinity && entry?.incomplete && series.get(key) === entry) entry.expiresAt = 0;
@@ -966,6 +1012,7 @@ export function configureHistoryCache({ maxSeries: limit = DEFAULT_MAX_SERIES, m
     evictions = 0;
     receivedBars = 0;
     revisionResets = 0;
+    lead = DEFAULT_LEAD_MS;
   }
   evict();
 }

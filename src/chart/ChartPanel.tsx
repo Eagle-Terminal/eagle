@@ -50,6 +50,7 @@ import { HISTORY_SWITCH_BARS, anchorView, barsAfter, captureView, carryView, fol
   placeView, restoreView, switchPlacement, switchRequest, untouchedFraming, viewNeed } from './chartView.ts';
 import type { ChartViews, HistoryNeed, PlacedView, PriceFraming, SavedChartView, SwitchRequest } from './chartView.ts';
 import type { HistoryInterval, HistorySymbol, HistoryTimeframe } from './historyPilot.ts';
+import { HistoryTravel } from './historyTravel.ts';
 import { isCryptoSymbol } from './historyUniverse.ts';
 import { isIntraday, parseTimeframe, timeframeCount, timeframeInfo } from './timeframes.ts';
 import { engineSeriesType, isBarChart, isCandleChart, priceData } from './priceSeries.ts';
@@ -71,6 +72,7 @@ const THEME: ChartColors = {
   crosshairTimeText: '#eaeaea',
 };
 const translucency = (color: string, percent: number) => color + Math.round(255 * percent / 100).toString(16).padStart(2, '0');
+const travelPlace = ({ timeScale: ts }: Chart) => ({ left: ts.xToIndex(0) + 0.5, visible: ts.width / ts.spacing, count: ts.count });
 const CHART_OPTIONS = { fontFamily: 'Arial, sans-serif' };
 const volumeFormat = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 });
 const TIME_NAVIGATION_BUTTONS = [
@@ -1082,18 +1084,32 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   });
   const studySeries = useChartSeries(chart, activeSettings, bars, dailyBars, symbol ?? '', builderResults, coveredBenchmarks, placement, scaleZoom,
     historyPilot ? history.liveSession : undefined, company, events, historyPilot ? history.liveThrough : undefined, openingRange.bars);
+  // While the user moves through the history, the older bars of the chart and of its benchmarks are asked for ahead,
+  // from the gesture itself (historyTravel.ts). A benchmark on another clock waits for the gesture to settle.
+  const travel = useRef<HistoryTravel>(undefined);
+  travel.current ??= new HistoryTravel();
+  travel.current.setTarget(historyPilot && pilotSymbol && pilotTimeframe && pilotInterval && !settings.staticMode && !opening ? {
+    series: [pilotSymbol, ...(utcRs ? [] : new Set(benchmarkSymbols))].map(item => ({ symbol: item, interval: pilotInterval,
+      scale: sourceNeed({ end: null, bars: 1 }, pilotTimeframe, mode).scale })), warmup, firstTime: bars[0]?.time } : undefined);
+  useEffect(() => { if (chart) travel.current?.check(travelPlace(chart)); }, [chart, bars]);
   viewing.current = { ...viewing.current, symbol: symbol ?? '', timeframe: settings.timeframe, atHead: !historyPilot || history.atHead, saveView };
   useEffect(() => {
     if (!chart) return;
     const viewWindow = chart.el.ownerDocument.defaultView ?? window;
-    const commit = (deferSave = false) => {
+    const show = () => {
       const current = viewing.current;
       current.pending = 0;
       const view = captureView(chart, current.symbol, current.timeframe, current.atHead);
       if (!view) return;
       lastView.current = view;
-      localWrites.current[view.interval] = view;
       setUserView({ series: `${current.symbol}|${current.timeframe}`, view });
+      return view;
+    };
+    const commit = (deferSave = false) => {
+      const current = viewing.current;
+      const view = show();
+      if (!view) return;
+      localWrites.current[view.interval] = view;
       const save = current.saveView;
       if (!save) return;
       if (!deferSave) {
@@ -1111,6 +1127,19 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
       if (viewWindow.requestIdleCallback) viewWindow.requestIdleCallback(persist, { timeout: 350 });
       else viewWindow.setTimeout(persist, 0);
     };
+    // Every step of a gesture, the button still down: from the first one on, the chart stands where the user put it, also
+    // when bars arrive. Nothing renders until the gesture pauses, and nothing is saved before it ends.
+    const offMove = chart.on('move', () => {
+      if (!chart.timeScale.count) return;
+      if (placement.current.target) {
+        placement.current.target = null;
+        placement.current.scale = undefined;
+        show();
+      }
+      clearTimeout(viewing.current.pending);
+      viewing.current.pending = window.setTimeout(show, 120);
+      travel.current?.move(travelPlace(chart));
+    });
     const offView = chart.on('view', () => {
       // When a ticker is still loading, keep zooming its pending view instead of discarding it.
       if (!chart.timeScale.count) {
@@ -1128,6 +1157,7 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
       placement.current.scale = undefined;
       clearTimeout(viewing.current.pending);
       viewing.current.pending = window.setTimeout(() => commit(true), 120);
+      travel.current?.move(travelPlace(chart));
     });
     // A change of the price scale is saved the same way, with the view on screen.
     const offScale = chart.on('scale', () => {
@@ -1152,6 +1182,7 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
       if (placement.current.target) restoreView(chart, placement.current.target);
     });
     return () => {
+      offMove();
       offView();
       offScale();
       offLayout();
@@ -1206,7 +1237,7 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   }, [chart, bars, rangeSelection, update]);
   useEffect(() => {
     if (chart && (syncSettings?.crosshair || syncSettings?.time || syncSettings?.panZoom || syncSettings?.dateRange)) {
-      return syncGroup.add(panelId, chart, syncSettings);
+      return syncGroup.add(panelId, chart, syncSettings, () => chart.emitMove());
     }
   }, [chart, panelId, syncGroup, syncSettings]);
 

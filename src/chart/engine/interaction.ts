@@ -146,6 +146,7 @@ export function attachInteraction(chart: Chart, el: HTMLElement): () => void {
     chart.drawings.pointerMove(x - chart.plotLeft, y, mods(e))
     if (chart.viewportLocked && (drag?.kind === 'pan' || drag?.kind === 'price' || drag?.kind === 'time')) drag = null
     if (drag?.kind === 'pan') {
+      const moved = x !== drag.x
       chart.timeScale.pan(x - drag.x)
       const region = drag.region
       // medido no original: o preço anda dy × (1 − margens) (0,83–0,84 com as margens de 8% / 8% da fábrica)
@@ -156,6 +157,7 @@ export function attachInteraction(chart: Chart, el: HTMLElement): () => void {
       }
       drag.x = x
       drag.y = y
+      if (moved) chart.emitMove()
       redraw()
     } else if (drag?.kind === 'price') {
       drag.scale.stretch(dragFactor(y - drag.y))
@@ -165,6 +167,7 @@ export function attachInteraction(chart: Chart, el: HTMLElement): () => void {
       chart.drawings.noteView()
       chart.timeScale.zoom(dragFactor(x - drag.x), chart.plotWidth)
       drag.x = x
+      chart.emitMove()
       redraw()
     } else if (drag?.kind === 'separator') {
       chart.moveSeparator(drag.index, drag.heights, y - drag.y)

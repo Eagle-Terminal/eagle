@@ -138,6 +138,7 @@ export class Chart implements Host {
     layout: new Set<Listener<LayoutEvent>>(),
     lineDrag: new Set<Listener<LineDragEvent>>(),
     view: new Set<Listener<void>>(),
+    move: new Set<Listener<void>>(),
     scale: new Set<Listener<void>>(),
   }
   private lastLayout = ''
@@ -394,9 +395,11 @@ export class Chart implements Host {
   on(event: 'lineDrag', cb: Listener<LineDragEvent>): () => void
   /** zoom ou rolagem do tempo feitos pelo usuário (fim do gesto); dados novos e ajustes automáticos não emitem */
   on(event: 'view', cb: Listener<void>): () => void
+  /** cada passo do gesto que rola ou dá zoom no tempo, ainda com o botão pressionado; o `view` vem no fim */
+  on(event: 'move', cb: Listener<void>): () => void
   /** a escala de preço mudada pelo usuário (arrasto ou roda no eixo, duplo clique de volta ao automático) */
   on(event: 'scale', cb: Listener<void>): () => void
-  on(event: 'crosshair' | 'range' | 'panes' | 'primitive' | 'layout' | 'lineDrag' | 'view' | 'scale', cb: Listener<never>): () => void {
+  on(event: 'crosshair' | 'range' | 'panes' | 'primitive' | 'layout' | 'lineDrag' | 'view' | 'move' | 'scale', cb: Listener<never>): () => void {
     const set = this.listeners[event] as Set<Listener<never>>
     set.add(cb)
     return () => set.delete(cb)
@@ -492,6 +495,10 @@ export class Chart implements Host {
 
   emitView(): void {
     for (const cb of this.listeners.view) cb()
+  }
+
+  emitMove(): void {
+    for (const cb of this.listeners.move) cb()
   }
 
   emitScale(): void {
