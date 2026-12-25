@@ -92,6 +92,7 @@ Num computador quatro vezes mais lento, o arraste melhora muito, mas ainda não 
 - O Ctrl+F do navegador só encontra as linhas montadas em listas com mais de 60 ativos. A busca da própria Watchlist encontra todos.
 - Não foi testado com dados reais, conta real, Firefox, Safari nem aparelhos físicos lentos.
 - O efeito do número de colunas da Watchlist não foi medido em separado: os testes usam 11 colunas, 9 delas com fórmula.
+- O preview da Vercel falhou nesta branch e também em `feature/chart-performance`; a `main` publica normalmente. O log exige acesso à conta da Vercel. A causa provável é `scripts/verify-release-environment.mjs` não encontrar as variáveis de Preview para essas branches.
 
 ## O que deixava o dashboard lento e o que mudou
 
