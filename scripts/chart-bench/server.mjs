@@ -1,0 +1,58 @@
+// Static files of a benchmark build and the /api routes the chart uses, over market.mjs, with a fixed latency.
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
+import { gzipSync } from 'node:zlib';
+import { history, lastClose, provisional, LAST_SESSION } from './market.mjs';
+
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.json': 'application/json' };
+
+export function serveBench(outDir, { latencyMs = 120 } = {}) {
+  const state = { latencyMs, live: false, tick: 0, requests: [], active: 0, peak: 0, aborted: 0, bytes: 0 };
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://localhost');
+    if (!url.pathname.startsWith('/api/')) {
+      const path = normalize(url.pathname === '/' ? '/scripts/chart-bench/index.html' : url.pathname);
+      try {
+        const body = await readFile(join(outDir, path));
+        res.writeHead(200, { 'Content-Type': TYPES[extname(path)] ?? 'application/octet-stream', 'Cache-Control': 'no-store' });
+        res.end(body);
+      } catch { res.writeHead(404).end(); }
+      return;
+    }
+    const q = url.searchParams;
+    const reply = (code, value, headers = {}) => {
+      const body = gzipSync(JSON.stringify(value), { level: 1 });
+      state.bytes += body.length;
+      res.writeHead(code, { 'Content-Type': 'application/json', 'Content-Encoding': 'gzip', 'Cache-Control': 'no-store', ...headers });
+      res.end(body);
+    };
+    if (url.pathname === '/api/chart-live') {
+      const tick = ++state.tick;
+      if (!state.live) return reply(200, { session: null, symbols: {} });
+      return reply(200, { session: '2026-12-02', symbols: Object.fromEntries(q.get('symbols').split(',').map(symbol =>
+        [symbol, { bars: [], provisional: provisional(symbol, tick), through: LAST_SESSION + 86400 + 10 * 3600 }])) });
+    }
+    if (url.pathname !== '/api/chart-history') return url.pathname === '/api/asset-names' ? reply(200, {}) : reply(503, { error: 'Not in the benchmark' });
+    if (q.has('symbols')) {
+      const fields = q.get('fields').split(',');
+      return reply(200, { rows: q.get('symbols').split(',').map(symbol => ({ symbol, asOf: '2026-12-01', revision: 0,
+        values: Object.fromEntries(fields.map(field => [field, lastClose(symbol)])) })) }, { 'X-Eagle-History-TTL': '3600000' });
+    }
+    const request = { symbol: q.get('symbol'), interval: q.get('interval'), before: q.get('before'), priority: q.get('priority') };
+    state.requests.push(request);
+    state.peak = Math.max(state.peak, ++state.active);
+    let gone = false;
+    res.once('close', () => { if (!res.writableFinished) { gone = true; state.aborted++; } });
+    await new Promise(resolve => setTimeout(resolve, state.latencyMs));
+    state.active--;
+    if (gone) return;
+    const before = q.has('before') ? Number(q.get('before')) : undefined;
+    const answer = history(request.symbol, request.interval, { before, after: q.has('after') ? Number(q.get('after')) : undefined,
+      bars: q.has('bars') ? Number(q.get('bars')) : undefined });
+    reply(200, { symbol: request.symbol, interval: request.interval, session: '2026-12-01', complete: true, ...answer, revision: 0,
+      ...(before ? { coveredUntil: before } : {}) }, { 'X-Eagle-History-TTL': '3600000', 'X-Eagle-History-Cache': 'hit' });
+  });
+  return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve({ state, url: `http://127.0.0.1:${server.address().port}`,
+    close: () => { server.closeAllConnections(); server.close(); } })));
+}

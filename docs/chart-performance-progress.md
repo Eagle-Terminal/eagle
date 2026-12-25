@@ -1,0 +1,32 @@
+# Performance do gráfico: andamento
+
+Branch `feature/chart-performance`, worktree próprio, a partir de `b7c3bd4` (`origin/main`).
+
+## Estado inicial (24/12/2026)
+
+- Testes da base: 1197 de 1197 passam (server 217, geral 759, gráfico 221).
+- `npm run build`: `tsc` passa; o Vite exige a configuração de acesso do Supabase, uma proteção intencional que não foi tocada.
+- Máquina das medições: Intel i5-8265U, UHD 620, 16 GB, tela a 60 Hz. 120/144/240 Hz não podem ser observados nela.
+
+## Etapas
+
+- [x] 0 e 1: worktree e leitura do código
+- [x] 2: régua (`scripts/chart-bench`) e linha de base (`docs/chart-performance/main-b7c3bd4.json`)
+- [x] 3: gargalos confirmados por perfil
+
+## Gargalos confirmados na base
+
+| Gargalo | Evidência |
+|---|---|
+| Ativo fora do cache espera a rede inteira; não há pré-carga | 141 ms de mediana com 120 ms de latência simulada; ~8–16 ms quando está em cache |
+| `futureTime` percorre os dias um a um para cada barra futura (quadrático) | 35% do quadro com a vista aberta; 21 de 42 quadros atrasados no pan |
+| Desenhos na tela: mover o crosshair refaz todas as camadas | 60 redesenhos completos em 63 quadros; 17 ms de CPU por quadro |
+| Layout e escalas recalculados em cada movimento do crosshair | ~20% do quadro do crosshair |
+| Contador: regrava a série e refaz tudo a cada segundo | 5 redesenhos completos em 5 s, 10 ms de CPU por segundo com 20 indicadores |
+| Barra viva refaz tudo e renderiza o painel duas vezes | 19 ms de CPU por atualização com 20 indicadores |
+| O teto de 60 séries expulsa ativos com só 30% das barras permitidas | 40 expulsões com 45 mil de 150 mil barras |
+
+## Hipóteses que as medições não sustentaram
+
+- Recalcular indicadores não domina a troca de ativo: em cache ela custa ~8–16 ms no total.
+- O agrupamento de timeframes também não: 13–18 ms por troca em cache.
