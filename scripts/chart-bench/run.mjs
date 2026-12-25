@@ -154,6 +154,64 @@ async function gesture(kind, count = 180, every = 8) {
   return { work: stats(m.value.work), response: stats(m.value.response), frame: stats(m.frames), gap: stats(m.value.gaps), lateFrames: m.value.gaps.filter(gap => gap > 25).length,
     cpuPerFrame: round(m.cpuMs / m.value.gaps.length), scriptPerFrame: round(m.scriptMs / m.value.gaps.length), stylePerFrame: round(m.styleMs / m.value.gaps.length), commits: m.commits, longTasks: m.tasks.length, clears: m.clears };
 }
+/**
+ * Real drags back through the history (`forward`: towards the newest bar) at `speed` px/s, over most of the plot, then
+ * the pointer goes back and drags again, until `bars` chart bars have passed, or `ms`. `hold`: a single drag.
+ */
+async function travel({ speed, bars, forward = false, hold = false, ms = 20_000, spacing, rest = 1500, kind = 'mouse' }) {
+  const { left, top, width, height } = await run('return bench.plot()');
+  const y = top + height * 0.3, near = left + 40, far = left + width - 120;
+  const mouse = (type, x, extra = {}) => chrome.page('Input.dispatchMouseEvent', { type, x, y, pointerType: 'mouse', ...extra });
+  if (spacing) {
+    // Zoomed out first by Ctrl+wheel over the newest bars, as a person does to see years at once.
+    await run(`const el = document.querySelector(".chart-panel-canvas"), box = el.getBoundingClientRect(); for (let i = 0; i < 200 && bench.place().visible < box.width / ${spacing}; i++) { el.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40, clientX: box.left + 200, clientY: box.top + 200 })); await new Promise(requestAnimationFrame); }`);
+    await settle(rest);
+  }
+  const start = await run('return bench.place()'), bytes = server.state.bars, asked = server.state.requests.length;
+  const m = await measured(async () => {
+    await run('bench.watchTrip()');
+    const begin = performance.now();
+    let place = start;
+    // Wheel notches, touchpad steps and repeated keys, about 60 or 30 a second.
+    const step = { wheel: () => mouse('mouseWheel', near + 300, { deltaX: -100, deltaY: 0 }), zoom: () => mouse('mouseWheel', near + 300, { deltaX: 0, deltaY: 100 }),
+      keys: () => chrome.page('Input.dispatchKeyEvent', { type: 'rawKeyDown', autoRepeat: true, key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 }) }[kind];
+    if (step) {
+      await mouse('mousePressed', near + 300, { button: 'left', buttons: 1, clickCount: 1 });
+      await mouse('mouseReleased', near + 300, { button: 'left', clickCount: 1 });
+      for (let i = 0; i < bars; i++) { await step(); await new Promise(resolve => setTimeout(resolve, kind === 'keys' ? 30 : 14)); }
+      return { place: await run('return bench.place()'), ms: performance.now() - begin };
+    }
+    if (kind === 'touch') await chrome.page('Emulation.setTouchEmulationEnabled', { enabled: true });
+    const touch = (type, x) => chrome.page('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    const [press, drag, release] = kind === 'touch' ? [x => touch('touchStart', x), x => touch('touchMove', x), x => touch('touchEnd', x)] :
+      [x => mouse('mousePressed', x, { button: 'left', buttons: 1, clickCount: 1 }), x => mouse('mouseMoved', x, { button: 'left', buttons: 1 }), x => mouse('mouseReleased', x, { button: 'left', clickCount: 1 })];
+    while (performance.now() - begin < ms) {
+      const [from, to] = forward ? [far, near] : [near, far];
+      if (kind === 'mouse') await mouse('mouseMoved', from);
+      await press(from);
+      const pressed = performance.now(), sent = [];
+      const span = Math.abs(to - from), sign = Math.sign(to - from);
+      for (let at = 0; at < span;) {
+        await new Promise(resolve => setTimeout(resolve, 6));
+        at = Math.min(span, (performance.now() - pressed) / 1000 * speed);
+        sent.push(drag(from + sign * at));
+      }
+      await Promise.all(sent);
+      await release(to);
+      place = await run('return bench.place()');
+      const passed = Math.abs((place.count - 1 - place.right) - (start.count - 1 - start.right));
+      if (hold || passed >= bars || (forward ? place.right >= place.count - 1 : place.start && place.left < 1)) break;
+    }
+    return { place, ms: performance.now() - begin };
+  });
+  await settle(700);
+  const trip = await run('return bench.tripResult()'), end = await run('return bench.place()');
+  await mouse('mouseMoved', 5);
+  const spell = ({ count, ms, longest }) => ({ count, ms: round(ms), longest: round(longest) });
+  return { ms: round(m.value.ms), passed: round(Math.abs((end.count - 1 - end.right) - (start.count - 1 - start.right))), blank: spell(trip.blank), cold: spell(trip.cold), jumps: trip.jumps,
+    requests: server.state.requests.length - asked, barsLoaded: server.state.bars - bytes, unusedBars: Math.max(0, Math.round(end.left)), arrival: stats(trip.arrivals),
+    gap: stats(trip.gaps), lateFrames: trip.gaps.filter(gap => gap > 25).length, frames: trip.gaps.length, longTasks: stats(m.tasks), cpuPerFrame: round(m.cpuMs / trip.gaps.length) };
+}
 const save = (key, value) => { result.scenarios[key] = value; console.log(key, JSON.stringify(value)); };
 
 try {
@@ -276,6 +334,44 @@ try {
     const clock = await measured('await new Promise(r => setTimeout(r, 5000))');
     save(`countdown-${indicators}ind`, { cpuPerSecond: round(clock.cpuMs / 5), commits: clock.commits, clears: clock.clears });
     server.state.live = false;
+  }
+  // The history of one asset, dragged through: speeds, zooms, studies, connections, timeframes and the way back.
+  const trips = {
+    'slow': [{ indicators: 5 }, { speed: 300, bars: 250 }],
+    'steady': [{ indicators: 5 }, { speed: 1200, bars: 1700 }],
+    'fast': [{ indicators: 5 }, { speed: 3500, bars: 1700 }],
+    'held': [{ indicators: 5 }, { speed: 900, hold: true, spacing: 2.5 }],
+    // From the newest bars, with only the first answer in the cache.
+    'cold': [{ indicators: 5 }, { speed: 2500, bars: 3000, spacing: 2.5, rest: 0 }],
+    'zoom': [{ indicators: 5 }, { kind: 'zoom', bars: 40 }],
+    'wheel': [{ indicators: 5 }, { kind: 'wheel', bars: 250 }],
+    'keys': [{ indicators: 5, timeframe: '1m' }, { kind: 'keys', bars: 200 }],
+    'touch': [{ indicators: 5 }, { kind: 'touch', speed: 2500, bars: 1700, spacing: 2.5, rest: 0 }],
+    'years': [{ indicators: 5 }, { speed: 2000, bars: 3000, spacing: 2.5 }],
+    '20ind': [{ indicators: 20 }, { speed: 2000, bars: 1700 }],
+    '1W': [{ indicators: 5, timeframe: '1W' }, { speed: 2000, bars: 700 }],
+    '5m': [{ indicators: 5, timeframe: '5m' }, { speed: 3500, bars: 3000 }],
+    '1m': [{ indicators: 5, timeframe: '1m' }, { speed: 3500, bars: 3000 }],
+    'deep': [{ indicators: 5, timeframe: '5m' }, { speed: 2000, bars: 6000, spacing: 2.5, rest: 0 }],
+    'deep20': [{ indicators: 20, timeframe: '5m' }, { speed: 2000, bars: 6000, spacing: 2.5, rest: 0 }],
+  };
+  for (const [name, [page, gesture]] of Object.entries(trips)) if (wants('history') || wants('history-' + name)) {
+    for (const latency of args.latencies ? String(args.latencies).split(',') : [args.latency ?? '120']) {
+      // `varies`: 40 to 900 ms, the same sequence every time.
+      server.state.latencyMs = latency === 'varies' ? n => [40, 300, 90, 900, 60, 500, 120][n % 7] : Number(latency);
+      server.state.providerMs = Number(args.provider ?? 0);
+      await open({ ...page, ...(args.travel ? { travel: args.travel } : {}) });
+      await settle(900);
+      const key = `history-${name}${args.latencies ? '-' + latency : ''}`;
+      save(key, await travel(gesture));
+      if (name === 'steady') {
+        // Back to 2024 and again to where the trip ended: nothing should be asked twice.
+        save(key + '-return', await travel({ ...gesture, speed: 3500, bars: 900, forward: true }));
+        save(key + '-again', await travel({ ...gesture, speed: 3500, bars: 850 }));
+      }
+      if (args.shot) await shot(args.shot);
+    }
+    server.state.latencyMs = latencyMs;
   }
   for (const charts of [2, 4, 8]) if (wants('charts') || wants('charts-' + charts)) {
     await open({ charts, indicators: 5 });

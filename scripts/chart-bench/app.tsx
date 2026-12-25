@@ -51,9 +51,14 @@ const { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, newIndicator } = await import('../
 const { refreshLiveSessions } = await import('../../src/chart/liveSession.ts');
 const { historyCacheStats, timeframeBars } = await import('../../src/chart/historyPilot.ts');
 const { toolDefaults } = await import('../../src/chart/engine/index.ts');
+const { indicatorWarmup } = await import('../../src/chart/chartView.ts');
+const { TimeScale } = await import('../../src/chart/engine/core/timeScale.ts');
 // Absent from the versions before it.
 const prefetch = Object.values(import.meta.glob('../../src/chart/symbolPrefetch.ts'))[0];
 if (query.has('ahead')) (await prefetch?.() as { configurePrefetch?: (depth: number) => void })?.configurePrefetch?.(number('ahead', 0));
+
+const travel = Object.values(import.meta.glob('../../src/chart/historyTravel.ts'))[0];
+if (query.has('travel')) (await travel?.() as { configureTravel(policy: object): void })?.configureTravel(JSON.parse(query.get('travel')!));
 
 const symbols = ['AAPL', 'NVDA', 'MSFT', 'TSLA', 'META', 'AMZN',
   ...HISTORY_CATALOG.filter((s: string) => /^[A-Z]{2,4}$/.test(s) && !['AAPL', 'NVDA', 'MSFT', 'TSLA', 'META', 'AMZN', 'SPY', 'QQQ'].includes(s))]
@@ -177,7 +182,72 @@ function watchInput() {
 }
 const plot = () => { const { left, top, width, height } = document.querySelector('.chart-panel-canvas')!.getBoundingClientRect(); return { left, top, width, height }; };
 
-Object.assign(window, { bench: { probe, symbols, select, walk, timeframe, input, watchInput, plot, drawn, settled, shown, mismatches, tick: refreshLiveSessions, cache: historyCacheStats,
+/**
+ * A trip through the history, sampled on every displayed frame of the last chart mounted. `blank`: the left of the plot
+ * is empty although older bars exist. `cold`: older bars are there, but not the warm-up of the studies at the left edge.
+ * `jumps`: frames where the chart stood somewhere other than where the user's last gesture left it.
+ */
+const scales: InstanceType<typeof TimeScale>[] = [];
+const moved = new WeakMap<object, { offset: number; spacing: number }>();
+const { setWidth } = TimeScale.prototype;
+TimeScale.prototype.setWidth = function (width) { if (!scales.includes(this)) scales.push(this); setWidth.call(this, width); };
+for (const name of ['pan', 'zoom', 'scrollToFirst', 'scrollToRealtime'] as const) {
+  const native = TimeScale.prototype[name] as (...args: number[]) => void;
+  (TimeScale.prototype as unknown as Record<string, unknown>)[name] = function (this: InstanceType<typeof TimeScale>, ...args: number[]) {
+    native.apply(this, args);
+    moved.set(this, { offset: this.rightOffset, spacing: this.spacing });
+  };
+}
+type Spell = { count: number; ms: number; longest: number };
+type Trip = { gaps: number[]; blank: Spell; cold: Spell; jumps: number; arrivals: number[]; reserve: number[]; from: number; stop(): void };
+const chartScale = () => scales.findLast(scale => scale.count > 0 && scale.width > 0)!;
+/** Bars loaded, bars before the left edge of the plot, bars on screen, and whether the history starts in them. */
+function place() {
+  const scale = chartScale();
+  const base = { '1W': '1D', '1M': '1D', '1h': '30m', '15m': '5m', '4h': '30m' }[query.get('timeframe') ?? ''] ?? query.get('timeframe') ?? '1D';
+  const held = historyCacheStats().segments[`${shown()[0].symbol}|${base}`] ?? [];
+  return { count: scale.count, left: scale.xToIndex(0) + 0.5, visible: scale.width / scale.spacing, right: scale.count - 1 + scale.rightOffset,
+    start: held.some((segment: { from: number }) => segment.from === -Infinity), held: held.reduce((sum: number, segment: { bars: number }) => sum + segment.bars, 0) };
+}
+const warmup = indicatorWarmup(indicators, settings.timeframe);
+let trip: Trip | undefined;
+// Older bars received and not drawn yet: from the answer, before it is parsed, to the end of the frame that shows them.
+let received: number | undefined;
+const { json } = Response.prototype;
+Response.prototype.json = function () { if (this.url.includes(`symbol=${shown()[0].symbol}&`) && this.url.includes('before=')) received ??= performance.now(); return json.call(this); };
+function watchTrip() {
+  const spell = () => ({ count: 0, ms: 0, longest: 0 });
+  const now: Trip = trip = { gaps: [], blank: spell(), cold: spell(), jumps: 0, arrivals: [], reserve: [], from: chartScale().count, stop: () => { on = false; } };
+  let on = true, last: number | undefined, count = chartScale().count;
+  const open: Record<'blank' | 'cold', number> = { blank: 0, cold: 0 };
+  received = undefined;
+  const frame = (time: number) => {
+    const scale = chartScale(), gap = last === undefined ? 0 : time - last;
+    last = time;
+    if (gap) now.gaps.push(gap);
+    const left = scale.xToIndex(0) + 0.5;
+    const short = { blank: left < -0.5, cold: left >= -0.5 && left < warmup };
+    const start = (short.blank || short.cold) && place().start;
+    for (const kind of ['blank', 'cold'] as const) {
+      if (short[kind] && !start) {
+        if (!open[kind]) now[kind].count++;
+        open[kind] += gap || 16.7;
+        now[kind].ms += gap || 16.7;
+        now[kind].longest = Math.max(now[kind].longest, open[kind]);
+      } else open[kind] = 0;
+    }
+    now.reserve.push(left);
+    const user = moved.get(scale);
+    if (user && (Math.abs(user.offset - scale.rightOffset) > 1e-6 || Math.abs(user.spacing - scale.spacing) > 1e-9)) { now.jumps++; moved.set(scale, { offset: scale.rightOffset, spacing: scale.spacing }); }
+    if (scale.count > count) { if (received !== undefined) now.arrivals.push(performance.now() - received); received = undefined; }
+    count = scale.count;
+    if (on) nativeFrame(frame);
+  };
+  nativeFrame(frame);
+}
+const tripResult = () => { trip!.stop(); const { stop: _stop, ...rest } = trip!; return rest; };
+
+Object.assign(window, { bench: { probe, place, watchTrip, tripResult, warmup, symbols, select, walk, timeframe, input, watchInput, plot, drawn, settled, shown, mismatches, tick: refreshLiveSessions, cache: historyCacheStats,
   opened: drawn(symbols[0], query.get('timeframe') ?? undefined, 30_000) } });
 const { App } = await import('../../src/App.tsx');
 Object.assign((window as unknown as { bench: object }).bench, { startedAt, renderedAt: performance.now() });

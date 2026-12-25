@@ -8,7 +8,10 @@ import { history, lastClose, provisional, LAST_SESSION } from './market.mjs';
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.json': 'application/json' };
 
 export function serveBench(outDir, { latencyMs = 120 } = {}) {
-  const state = { latencyMs, live: false, tick: 0, requests: [], active: 0, peak: 0, aborted: 0, bytes: 0 };
+  // `latencyMs`: a number, or a function of the request's order (a connection that varies). `failing`: requests to refuse.
+  // `providerMs`: added the first time a stretch is asked for, as when SQLite does not hold it yet.
+  const state = { latencyMs, providerMs: 0, live: false, tick: 0, requests: [], active: 0, peak: 0, aborted: 0, bytes: 0, bars: 0, failing: 0 };
+  const stored = new Map();
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     if (!url.pathname.startsWith('/api/')) {
@@ -39,17 +42,23 @@ export function serveBench(outDir, { latencyMs = 120 } = {}) {
       return reply(200, { rows: q.get('symbols').split(',').map(symbol => ({ symbol, asOf: '2026-12-01', revision: 0,
         values: Object.fromEntries(fields.map(field => [field, lastClose(symbol)])) })) }, { 'X-Eagle-History-TTL': '3600000' });
     }
-    const request = { symbol: q.get('symbol'), interval: q.get('interval'), before: q.get('before'), priority: q.get('priority') };
+    const request = { symbol: q.get('symbol'), interval: q.get('interval'), before: q.get('before'), bars: Number(q.get('bars')), priority: q.get('priority') };
     state.requests.push(request);
     state.peak = Math.max(state.peak, ++state.active);
     let gone = false;
     res.once('close', () => { if (!res.writableFinished) { gone = true; state.aborted++; } });
-    await new Promise(resolve => setTimeout(resolve, state.latencyMs));
-    state.active--;
-    if (gone) return;
     const before = q.has('before') ? Number(q.get('before')) : undefined;
     const answer = history(request.symbol, request.interval, { before, after: q.has('after') ? Number(q.get('after')) : undefined,
       bars: q.has('bars') ? Number(q.get('bars')) : undefined });
+    const series = request.symbol + '|' + request.interval, oldest = answer.bars[0]?.time ?? 0;
+    const missing = oldest < (stored.get(series) ?? Infinity);
+    if (missing) stored.set(series, oldest);
+    const wait = typeof state.latencyMs === 'function' ? state.latencyMs(state.requests.length) : state.latencyMs;
+    await new Promise(resolve => setTimeout(resolve, wait + (missing ? state.providerMs : 0)));
+    state.active--;
+    if (gone) return;
+    if (before && state.failing > 0) { state.failing--; return reply(502, { error: 'Chart history unavailable', reason: 'alpaca-http-500' }); }
+    state.bars += answer.bars.length;
     reply(200, { symbol: request.symbol, interval: request.interval, session: '2026-12-01', complete: true, ...answer, revision: 0,
       ...(before ? { coveredUntil: before } : {}) }, { 'X-Eagle-History-TTL': '3600000', 'X-Eagle-History-Cache': 'hit' });
   });
