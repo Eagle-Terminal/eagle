@@ -229,7 +229,10 @@ export function TerminalAccess({ auth, config, isolated, problem }: {
       // Apply the gate before the next paint, including the back/forward cache.
       if (App) flushSync(update);
       else update();
-    }, undefined, async () => { App = (await import('../App.tsx')).App; });
+    }, undefined, async () => {
+      App = window.location.pathname === '/admin/monitor'
+        ? (await import('../monitor/Monitor.tsx')).Monitor : (await import('../App.tsx')).App;
+    });
     session.current = watcher;
     return () => { watcher.close(); session.current = null; };
   }, [auth, config]);

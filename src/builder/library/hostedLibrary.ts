@@ -1,3 +1,4 @@
+import { delivered, storageState } from '../../monitor/delivery.ts';
 import { eagleLibraryFetch } from '../../eagleFetch.ts';
 import { storageGeneration, isAccountStorageLocked } from '../../accountStorage.ts';
 import { assertPublicationMetric } from '../../dashboard/builderMetrics.ts';
@@ -34,6 +35,7 @@ async function request(path: string, method: 'GET' | 'POST' | 'DELETE', query: Q
   body?: Record<string, unknown>, signal?: AbortSignal) {
   const response = await eagleLibraryFetch(path, method, query, body, signal).catch(() => { throw Error(offline); });
   if (!response.ok) {
+    if (!signal?.aborted && query.offset !== undefined) delivered('storage', 'library', storageState(response.status, false));
     if (path === 'library_publish') {
       const error = await response.json().catch(() => null);
       if (response.status === 409 || error?.code === '23505' || error?.message === 'Publication changed') throw Error(changed);
@@ -50,6 +52,7 @@ async function list<T>(path: string, order: string, signal: AbortSignal, query: 
     const response = await request(path, query.select ? 'GET' : 'POST',
       { ...query, order, offset: String(rows.length), limit: String(limit) }, undefined, signal);
     const page: T[] = await response.json();
+    if (!signal.aborted) delivered('storage', 'library', storageState(response.status, Array.isArray(page)));
     if (!Array.isArray(page)) throw Error('Invalid library response.');
     rows.push(...page);
     if (page.length < limit) return rows;

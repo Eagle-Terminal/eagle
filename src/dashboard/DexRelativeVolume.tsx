@@ -5,6 +5,7 @@ import { rvolFromPoolVolume, rvolReading, rvolSeries, rvolState, rvolStateName }
 import type { PoolVolumeBar, RvolPoint } from './dexRelativeVolume.ts';
 import { historyPilot } from '../chart/historyPilot.ts';
 import { usePanelFeed } from './usePanelFeed.ts';
+import { feedState, useDelivery } from '../monitor/delivery.ts';
 
 const PLOT_WIDTH = 1000;
 const PLOT_HEIGHT = 240;
@@ -116,6 +117,8 @@ export function DexRelativeVolume({ settings = defaultDexFlow, flow }: {
     return feed.data ? rvolFromPoolVolume(feed.data.volume, settings.window) : rvolSeries(flow ?? [], settings.window, now);
   }, [flow, feed.data, settings.window, now]);
   const reading = useMemo(() => rvolReading(points), [points]);
+  // Too little history for a reading is an empty panel, not a full delivery.
+  useDelivery('dex', 'dex-rvol', feed.denied ? undefined : feedState(feed.status, !!feed.data && !!reading), feed.data);
 
   if (!reading) return <p className="news-empty" role="status">
     {feed.status === 'loading' ? 'Loading pool volume…' : `No usable volume history for ${settings.token}.`}

@@ -16,7 +16,7 @@ app_roles as (
 expected_tables(rel, commands) as (
   values ('iam.accounts','arw'), ('iam.invites','arw'), ('iam.files','r'),
     ('iam.profiles','arw'), ('ops.audit_events','a'), ('ops.sync_heads','arw'),
-    ('ops.changes','ar'), ('ops.receipts','ar')
+    ('ops.changes','ar'), ('ops.receipts','ar'), ('ops.monitor_signals','arw')
 ),
 tables as (
   select c.oid, c.relrowsecurity, c.relowner, e.commands,
@@ -27,6 +27,7 @@ tables as (
 ),
 expected_functions(signature, kind) as (
   values ('iam.access_state()','api'), ('iam.can_access()','api'), ('iam.command(jsonb)','api'),
+    ('iam.monitor_record(jsonb)','api'), ('iam.monitor_read()','api'),
     ('iam.identity()','bridge'), ('iam.identity_at(timestamptz)','bridge'),
     ('iam.actor()','internal'), ('iam.managing()','internal'), ('ops.in_scope(uuid)','internal'),
     ('ops.record_change(uuid,text,uuid,bigint)','internal'),

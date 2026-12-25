@@ -22,6 +22,8 @@ import type { HistoryDemand } from '../../eagle/historyDemand.ts';
 import type { Feed } from '../pineMarket.ts';
 import type { QuoteData, QuoteDemand } from '../../eagle/quoteSpec.ts';
 import { usePanelQuotes } from '../usePanelQuotes.ts';
+import { delivered as reportDelivery, observing } from '../../monitor/delivery.ts';
+import { isCryptoSymbol, historySymbolFor } from '../../chart/historyUniverse.ts';
 import { usePanelHistory } from '../usePanelHistory.ts';
 import { attachPanel } from './panelPool.ts';
 import type { RuntimeStatus } from '../usePine.ts';
@@ -319,6 +321,17 @@ export function ProgramPanel({code,symbol,period,bars,incomplete,accent,report,u
     const update=historyUpdate(delivered.current,history.feeds);
     const changed=quotes.data!==deliveredQuotes.current;
     if (!loading && (update || changed)) {
+      if (observing()) for (const feed of update ?? []) {
+        if (feed.bars) reportDelivery(isCryptoSymbol(historySymbolFor(feed.symbol)) ? 'crypto' : 'stocks',
+          'builder', feed.incomplete ? 'stale' : feed.bars.length ? 'ok' : 'partial');
+      }
+      if (changed && quotes.data && observing()) {
+        const available = new Set(quotes.data.rows.map(row => historySymbolFor(row.symbol)));
+        for (const ticker of reply.quotes?.symbols ?? []) {
+          const key = historySymbolFor(ticker);
+          if (key) reportDelivery(isCryptoSymbol(key) ? 'crypto' : 'stocks', 'builder', available.has(key) ? 'ok' : 'partial');
+        }
+      }
       delivered.current=history.feeds;
       deliveredQuotes.current=quotes.data;
       // Hydrate both inputs atomically. Release a previous selection on deselect.

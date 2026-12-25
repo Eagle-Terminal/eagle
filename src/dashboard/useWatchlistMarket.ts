@@ -10,7 +10,7 @@ export { activeWatchlist } from './watchPricePlan.ts';
 
 // One set of catalog results feeds the native table and any linked panels.
 // A preview needs inputs only for the active screen, never for every saved list.
-export function useWatchlistMarket(data: MarketData, mode?: 'dashboard' | 'preview') {
+export function useWatchlistMarket(data: MarketData, mode?: 'dashboard' | 'preview', visible = true) {
   const list = activeWatchlist(data);
   const historical = data.watchDate && data.watchDate < watchLocalDate();
   const enabled = mode && !historical && list?.view !== 'charts' &&
@@ -20,11 +20,11 @@ export function useWatchlistMarket(data: MarketData, mode?: 'dashboard' | 'previ
   const symbols = useMemo(() => target && (demand || mode === 'preview') ?
     watchSymbolsFor(data, target, true).sort() : [], [data.lists, data.folders, target?.kind, target?.id, demand, mode]);
   const { watchMarket: priced } = useWatchPrices(data, mode === 'preview' && historyPilot ? symbols : [], [], 'preview');
-  return useWatchMetrics(priced, symbols, demand);
+  return useWatchMetrics(priced, symbols, demand, !visible ? '' : mode === 'preview' ? 'screener' : undefined);
 }
 
-export function useWatchMetrics(priced: MarketData, symbols: readonly string[], demand: ReturnType<typeof catalogDemand>) {
-  const snapshots = useMetricSnapshots(demand ? symbols : [], demand, historyPilot);
+export function useWatchMetrics(priced: MarketData, symbols: readonly string[], demand: ReturnType<typeof catalogDemand>, panel = priced.screener ? 'screener' : 'watchlist') {
+  const snapshots = useMetricSnapshots(demand ? symbols : [], demand, historyPilot, panel);
   return useMemo(() => {
     if (!Object.keys(snapshots).length) return priced;
     const resolvedMetrics = { ...priced.resolvedMetrics };

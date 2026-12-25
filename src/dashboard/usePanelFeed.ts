@@ -4,6 +4,15 @@ import { useEffect, useState } from 'react';
 type Source = string | ((signal: AbortSignal) => Promise<Response>);
 type PanelFeed<T> = { source: Source; data?: T; status: 'ready' | 'stale' | 'failed'; denied?: boolean };
 
+// This panel tries a public index when its feed fails and stops only on a refusal. It keeps doing so when the session
+// ends, and is then judged by what that index answers.
+const PUBLIC_FALLBACK = '/api/research?feed=fear-greed';
+
+/** eagleFetch gave up because the session changed or ended: nothing about the provider. */
+export const sessionEnded = (error: unknown) => error instanceof Error &&
+  (error.message === 'Eagle session changed' || error.message === 'Invalid Eagle API request');
+
+/** `denied`: the last failure was a refusal (401, 403) or the end of the session, not the provider's. */
 export function usePanelFeed<T>(source: Source | undefined, validate: (value: unknown) => value is T, refreshMs = 300_000) {
   const [snapshot, setSnapshot] = useState<PanelFeed<T>>();
   const [attempt, setAttempt] = useState(0);
@@ -27,9 +36,10 @@ export function usePanelFeed<T>(source: Source | undefined, validate: (value: un
         if (!validate(value)) throw new Error('Invalid feed response');
         const stale = typeof value === 'object' && value !== null && 'stale' in value && value.stale === true;
         if (!controller.signal.aborted) setSnapshot({ source: active, data: value, status: stale ? 'stale' : 'ready' });
-      } catch {
+      } catch (error) {
+        const denied = sessionEnded(error) && active !== PUBLIC_FALLBACK || undefined;
         if (!controller.signal.aborted) setSnapshot(current =>
-          ({ source: active, data: current?.source === active ? current.data : undefined, status: 'failed' }));
+          ({ source: active, data: current?.source === active ? current.data : undefined, status: 'failed', denied }));
       } finally {
         if (!controller.signal.aborted) timer = setTimeout(refresh, refreshMs);
       }

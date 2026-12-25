@@ -3,6 +3,8 @@ import { cleanup, render } from '../../test/render.mjs';
 import assert from 'node:assert/strict';
 import { afterEach, test, type TestContext } from 'node:test';
 import { act, useState } from 'react';
+import { observeDeliveries } from '../monitor/delivery.ts';
+import type { Delivery } from '../monitor/catalog.ts';
 import { usePanelQuotes } from '../builder/usePanelQuotes.ts';
 import { configureHistoryCache } from '../chart/historyPilot.ts';
 import { observeDailyRevision } from '../chart/dailyRevision.ts';
@@ -45,6 +47,40 @@ function fixture(t: TestContext, missing = new Set<string>(), hold?: Promise<voi
   });
   return requests;
 }
+
+test('monitor waits for visible watchlist data and separates missing stocks from delivered crypto', async t => {
+  const submitted: Delivery[] = [];
+  let flush!: () => Promise<void>;
+  const timer = window.setInterval;
+  try {
+    window.setInterval = ((send: typeof flush) => { flush = send; return 0; }) as typeof window.setInterval;
+    observeDeliveries(async batch => { submitted.push(...batch); return true; });
+  } finally { window.setInterval = timer; }
+  t.after(() => observeDeliveries());
+  const gate = Promise.withResolvers<void>();
+  // The quote cache is shared across mounts. Use symbols distinct from the retry case.
+  const saved = list(['KO','PEP','BTCUSD']);
+  fixture(t, new Set(['PEP']), gate.promise);
+  let expand!: () => void;
+  function Probe() {
+    const [open, setOpen] = useState(false);
+    expand = () => setOpen(true);
+    usePanelMarketData(saved, panels, today, open ? panels : []);
+    return null;
+  }
+  await render(<Probe/>);
+  await flush();
+  assert.equal(submitted.length,0);
+  await act(async () => gate.resolve());
+  await flush();
+  assert.equal(submitted.length,0);
+  await act(async () => expand());
+  await flush();
+  assert.deepEqual(submitted,[
+    {source:'stocks',panel:'watchlist',state:'partial'},
+    {source:'crypto',panel:'watchlist',state:'ok'},
+  ]);
+});
 
 test('the Watchlist, an active screen and a Builder projection share quotes, missing rows and manual retries', async t => {
   const gate = Promise.withResolvers<void>();

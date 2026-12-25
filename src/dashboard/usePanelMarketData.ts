@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { usePanelQuotes } from '../builder/usePanelQuotes.ts';
 import { historyPilot, useHistorySeries } from '../chart/historyPilot.ts';
-import { historySymbolFor } from '../chart/historyUniverse.ts';
+import { delivered, observing } from '../monitor/delivery.ts';
+import { isCryptoSymbol, historySymbolFor } from '../chart/historyUniverse.ts';
 import type { DashboardPanel } from '../workspace.ts';
 import type { MarketData } from './marketData.ts';
 import { applyPanelPrices, panelPriceSymbols } from './panelMarketData.ts';
@@ -58,10 +59,31 @@ export function useWatchPrices(saved: MarketData, table: readonly string[], seri
     const loading = quotes.loading || plan.canonical.some(symbol => !bars[symbol] && !failed.has(symbol));
     return { bars, quoteDates, loading, incompleteSymbols: incomplete, error: failed.size > 0, failedSymbols: [...failed], retry };
   }, [bars, plan.canonical, quotes.data, quotes.loading, quotes.missing, unavailable, incomplete, retry]);
+  useEffect(() => {
+    if (source !== 'dashboard') reportPrices(source === 'preview' ? 'screener' : 'builder', symbols, history);
+  }, [source, symbols, history]);
   return useMemo(() => ({ market, watchMarket, history }), [market, watchMarket, history]);
 }
 
-export function usePanelMarketData(saved: MarketData, panels: readonly DashboardPanel[], today: string) {
+function reportPrices(panel: string, tickers: readonly string[], history: ReturnType<typeof useWatchPrices>['history']) {
+  if (!observing() || history.loading || !tickers.length) return;
+  const failed = new Set(history.failedSymbols);
+  const counts = { stocks: {good:0, missing:0}, crypto: {good:0, missing:0} };
+  for (const ticker of tickers) {
+    const symbol = historySymbolFor(ticker);
+    if (!symbol) continue;
+    const count = counts[isCryptoSymbol(symbol) ? 'crypto' : 'stocks'];
+    if (failed.has(symbol)) count.missing++;
+    else if (history.quoteDates[symbol] || history.bars[symbol]?.length) count.good++;
+  }
+  for (const source of ['stocks', 'crypto'] as const) {
+    const {good, missing} = counts[source];
+    if (good || missing) delivered(source, panel, missing ? good ? 'partial' : 'error' : 'ok');
+  }
+}
+
+export function usePanelMarketData(saved: MarketData, panels: readonly DashboardPanel[], today: string,
+  visible: readonly DashboardPanel[] = panels) {
   const scopes = useMemo(() => historyPilot ? panelPriceSymbols(saved, panels, today) : new Map<string, string[]>(),
     [saved, panels, today]);
   const [table, series] = useMemo(() => {
@@ -73,5 +95,12 @@ export function usePanelMarketData(saved: MarketData, panels: readonly Dashboard
     return [[...table], [...series]];
   }, [panels, scopes]);
   const prices = useWatchPrices(saved, table, series);
+  useEffect(() => {
+    for (const panel of visible) {
+      if (panel.kind === 'watchlist' && panel.watchlist && visible !== panels) continue;
+      const scope = scopes.get(panel.id);
+      if (scope) reportPrices(panel.kind === 'watchlist' && saved.screener ? 'screener' : panel.kind, scope, prices.history);
+    }
+  }, [panels, visible, scopes, prices.history, saved.screener]);
   return useMemo(() => ({ ...prices, scopes }), [prices, scopes]);
 }

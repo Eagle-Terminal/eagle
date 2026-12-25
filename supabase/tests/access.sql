@@ -64,6 +64,16 @@ select pg_temp.login('1');
 select iam.command('{"action":"approve","commandId":"40000000-0000-4000-8000-000000000004","targetId":"10000000-0000-4000-8000-000000000002","expectedRev":1}');
 select pg_temp.login('2');
 select pg_temp.check_ok(iam.can_access(),'member active');
+-- Access to the aggregate is separate from permission to submit a signal.
+select pg_temp.expect_error('select * from ops.monitor_signals','42501');
+select pg_temp.expect_error('select iam.monitor_read()','42501');
+select pg_temp.check_ok(iam.monitor_record('[{"source":"stocks","panel":"chart","origin":"panel","state":"ok"}]'),'delivery');
+select pg_temp.check_ok(iam.monitor_record('[{"source":"stocks","panel":"chart","origin":"panel","state":"error"}]'),'failed delivery');
+select pg_temp.login('1');
+select pg_temp.check_ok(jsonb_array_length(iam.monitor_read())=1
+  and iam.monitor_read()#>>'{0,state}'='error' and iam.monitor_read()#>'{0,success}' is not null
+  and iam.monitor_read()#>'{0,failure}' is not null,'owner sees last signal and transitions');
+select pg_temp.login('2');
 select pg_temp.expect_error('select iam.command(''{"action":"listAccounts"}'')','42501');
 do $$
 declare snapshot jsonb:=iam.access_state(); card jsonb; out1 jsonb; sync_data jsonb;
@@ -212,6 +222,8 @@ select pg_temp.login('1');
 select iam.command('{"action":"suspend","targetId":"10000000-0000-4000-8000-000000000002","commandId":"40000000-0000-4000-8000-000000000006","expectedRev":4}');
 select pg_temp.login('2');
 select pg_temp.check_ok(not iam.can_access() and iam.access_state()#>>'{account,status}'='suspended','suspended immediately');
+select pg_temp.expect_error('select iam.monitor_read()','42501');
+select pg_temp.expect_error($q$select iam.monitor_record('[{"source":"stocks","panel":"chart","origin":"panel","state":"ok"}]')$q$,'42501');
 select pg_temp.expect_error('select iam.command(''{"action":"changes"}'')','42501');
 select pg_temp.expect_error('select iam.command(''{"action":"updateProfile","commandId":"40000000-0000-4000-8000-000000000041"}'')','42501');
 select pg_temp.login('1');
@@ -235,11 +247,12 @@ select pg_temp.login('1');
 select pg_temp.check_ok(not iam.can_access(),'revoked session');
 reset role;
 set local role authenticated;
+select pg_temp.expect_error('select iam.monitor_read()','42501');
 select pg_temp.expect_error('select iam.access_state()','42501');
 select pg_temp.expect_error('select * from iam.profiles','42501');
 reset role;
 set local role anon;
 select pg_temp.expect_error('select * from ops.audit_events','42501');
 reset role;
-select pg_temp.check_ok((select count(*)=8 and bool_and(c.relrowsecurity) from pg_class c join pg_namespace n on c.relnamespace=n.oid where n.nspname in ('iam','ops') and c.relkind='r'),'RLS on every table');
+select pg_temp.check_ok((select count(*)=9 and bool_and(c.relrowsecurity) from pg_class c join pg_namespace n on c.relnamespace=n.oid where n.nspname in ('iam','ops') and c.relkind='r'),'RLS on every table');
 rollback;

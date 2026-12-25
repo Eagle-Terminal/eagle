@@ -57,7 +57,9 @@ function fixture(settings = env) {
         if (state.disconnect) client.emit('error', new Error('disconnected'));
         if (state.onRead) state.onRead();
         if (state.error) throw Object.assign(new Error('private database details'), { code: state.error });
-        return { rows: state.role ? [{ data: state.result, allowed: state.allowed }] : [] };
+        const data = sql.includes('iam.monitor_read(') ? state.samples :
+          sql.includes('iam.monitor_record(') ? state.allowed : state.result;
+        return { rows: state.role ? [{ data, allowed: state.allowed }] : [] };
       }
     },
     release(discard) { state.releases.push(discard); },
@@ -72,6 +74,50 @@ function fixture(settings = env) {
   });
   return state;
 }
+
+test('monitor reads require an active administrator in addition to the feature flag', async t => {
+  const state = fixture({ ...env, EAGLE_MONITOR_ENABLED: '1' });
+  const url = await listen(t, createWebServer({ access: state.access })) + '/api/monitor';
+  const read = () => fetch(url, {headers});
+  assert.equal((await fetch(url)).status,401);
+  assert.equal((await fetch(url+'?user=someone',{headers})).status,400);
+  for (const [status,role] of [['pending','owner'],['suspended','admin'],['active','member']]) {
+    Object.assign(state.result.account,{status,role});
+    assert.equal((await read()).status,403);
+  }
+  assert.ok(!state.queries.some(([sql])=>sql.includes('iam.monitor_read(')));
+  state.samples = [{source:'auth',panel:'',state:'ok',observed:Date.now()}];
+  for (const role of ['owner','admin']) {
+    Object.assign(state.result.account,{status:'active',role});
+    const result = await read();
+    assert.equal(result.status,200);
+    assert.match(result.headers.get('cache-control'), /no-store/);
+    assert.deepEqual((await result.json()).samples,state.samples);
+  }
+  const disabled = fixture();
+  disabled.result = state.result;
+  const off = await listen(t, createWebServer({access:disabled.access}));
+  assert.equal((await fetch(off+'/api/monitor',{headers})).status,503);
+  assert.ok(!disabled.queries.some(([sql])=>sql.includes('iam.monitor_read(')));
+});
+
+test('panel submissions cannot impersonate the server, supply raw data or query stored samples', async t => {
+  const state = fixture({ ...env, EAGLE_MONITOR_ENABLED: '1' });
+  state.allowed = true;
+  const url = await listen(t, createWebServer({access:state.access}))+'/api/monitor';
+  const event = {source:'stocks',panel:'chart',state:'ok'};
+  const send = payload => fetch(url,json(payload));
+  for (const bad of [{panel:''},{source:'auth'},{source:'toString'},{state:'fine'},{raw:'token'},{observed:1}]) {
+    assert.equal((await send({events:[{...event,...bad}]})).status,400);
+  }
+  assert.equal((await send({events:Array(97).fill(event)})).status,400);
+  assert.equal((await send({events:[event,{...event,state:'partial'}]})).status,204);
+  const [sql,args] = state.queries.at(-1);
+  assert.match(sql,/iam.monitor_record/);
+  assert.deepEqual(args.slice(0,2), [claims.sub,claims.session_id]);
+  assert.deepEqual(JSON.parse(args[2]),[{...event,state:'partial',origin:'panel'}]);
+  assert.equal((await send({events:[event]})).status,429);
+});
 
 test('persistence binds writes to the authenticated actor and retains IAM limits', async t => {
   const state = fixture();

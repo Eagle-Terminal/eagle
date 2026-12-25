@@ -61,7 +61,7 @@ export function createDexTradesRoute(fetch = globalThis.fetch) {
   let requests = [];
   async function get(path) {
     requests = requests.filter(time => Date.now() - time < 60_000);
-    if (requests.length >= 8) throw new Error('Public DEX feed budget used');
+    if (requests.length >= 8) throw Object.assign(new Error('Public DEX feed budget used'), { localLimit: true });
     requests.push(Date.now());
     const out = await fetch('https://api.geckoterminal.com/api/v2' + path, {
       headers: { Accept: 'application/json;version=20230203' },
@@ -114,7 +114,10 @@ export function createDexTradesRoute(fetch = globalThis.fetch) {
       cache.set(key, { body, until: Date.now() + (kind === 'volume' ? 900_000 : 180_000) });
       return body;
     }).finally(() => pending.delete(key)));
-    try { return reply(200, await pending.get(key)); } catch {
+    try { return reply(200, await pending.get(key)); } catch (error) {
+      if (!error.localLimit && (!saved || Date.now() >= saved.until + 3_600_000)) {
+        res.setHeader?.('X-Eagle-Source-Status', 'failed');
+      }
       return saved && Date.now() < saved.until + 3_600_000
         ? reply(200, { ...saved.body, stale: true }) : reply(502, { error: 'DEX trades unavailable' });
     }

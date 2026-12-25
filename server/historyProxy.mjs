@@ -2,6 +2,7 @@
 // The token is added here, on the server, and never reaches the browser. A series without bars passes through as 404
 // { reason: "no-bars" }, and a failure as 502 with the service's reason code only; POST /api/chart-notice (notice: true)
 // forwards a chart's notice, at most 2 KB.
+import { parseProviders } from './metricHealth.mjs';
 import { quoteParams } from '../src/eagle/quoteSpec.ts';
 import { isHistorySeries, isHistorySymbol } from '../src/chart/historyUniverse.ts';
 import { createMetricInputsRoute } from './metricInputsRoute.mjs';
@@ -149,6 +150,17 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
         signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), gone.signal]), redirect: 'error',
       });
       const body = await upstream.text();
+      if (assetNames || news || marketClose) {
+        const outcome = upstream.headers?.get?.('X-Eagle-Source-Status');
+        if (outcome === 'stale' || outcome === 'failed') res.setHeader('X-Eagle-Source-Status', outcome);
+      }
+      if (metrics && path === '/api/metric-inputs') {
+        res.monitorProviders = parseProviders(upstream.headers?.get?.('x-eagle-collector'));
+        const tags = upstream.headers?.get?.('x-eagle-metric-sources');
+        if (tags && /^(?:fmp|sec|short):\d{13}(?:,(?:fmp|sec|short):\d{13}){0,2}$/.test(tags)) {
+          res.setHeader('X-Eagle-Metric-Sources',tags);
+        }
+      }
       if (!upstream.ok) {
         if (upstream.status === 400 && path === '/api/chart-history' && forwarded.has('symbols')) {
           return reply(400, '{"error":"Invalid quote batch"}');
@@ -197,6 +209,12 @@ export function createHistoryRoutes({
   const make = service('history', base, token);
   const separateMetrics = Boolean(metricsBase || metricsToken);
   const makeMetrics = separateMetrics ? service('metrics', metricsBase, metricsToken) : make;
+  // Optional staging override: never forward the regular credential to the isolated collector.
+  const isolated = process.env.EAGLE_ACCESS_ENV === 'staging' &&
+    (process.env.EAGLE_STAGING_INPUTS_URL || process.env.EAGLE_STAGING_INPUTS_TOKEN);
+  const inputs = isolated
+    ? service('metric inputs', process.env.EAGLE_STAGING_INPUTS_URL, process.env.EAGLE_STAGING_INPUTS_TOKEN)({ metrics: true })
+    : separateMetrics || remoteMetrics ? makeMetrics({ metrics: true }) : createMetricInputsRoute();
   return new Map([
     ['/api/cot', createCotRoute()],
     ['/api/research', createResearchRoute()],
@@ -207,7 +225,7 @@ export function createHistoryRoutes({
       ? createNewsRoute() : makeMetrics({ news: true, timeoutMs: 20_000 })],
     ['/api/asset-names', process.env.ALPACA_API_KEY_ID && process.env.ALPACA_API_SECRET
       ? createAssetNamesRoute() : makeMetrics({ assetNames: true, timeoutMs: 15_000 })],
-    ['/api/metric-inputs', separateMetrics || remoteMetrics ? makeMetrics({ metrics: true }) : createMetricInputsRoute()],
+    ['/api/metric-inputs', inputs],
     ['/api/chart-history', make({})],
     ['/api/chart-live', make({ live: true })],
     ['/api/chart-notice', make({ notice: true })],

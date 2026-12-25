@@ -1,3 +1,6 @@
+import { metricSources } from './metricSources.ts';
+import { delivered, observing } from '../monitor/delivery.ts';
+import { type SourceId, type Health } from '../monitor/catalog.ts';
 import { eagleFetch } from '../eagleFetch.ts';
 import { historyPilot, metricHistoryHead, useChartHistory } from '../chart/historyPilot.ts';
 import { dailyRevision, observeDailyRevision, onDailyRevision } from '../chart/dailyRevision.ts';
@@ -13,6 +16,7 @@ import type { MetricInputs, MetricValues } from './inputs.ts';
 import { financialResultsFromInputs } from './reportedResults.ts';
 
 type Snapshot = {
+  delivery?: Evidence;
   values: MetricValues; asOf: string;
   // Keep the profile independent of the life of a Watchlist close. A new
   // quote or an invalidation can then update the row without reloading it.
@@ -40,11 +44,28 @@ function spyHistory() {
   return fallbackSpy.response;
 }
 
+type Evidence = Partial<Record<SourceId, Health>>;
+function reportEvidence(panel: string, signals: Evidence) {
+  for (const source of Object.keys(signals) as SourceId[]) delivered(source, panel, signals[source]);
+}
+// Keep provenance separate from the metric inputs and from user-saved state.
+const evidence = new WeakMap<object, Evidence>();
+function observeProfile(data: object, tags?: string | null) {
+  const sources: Evidence = {};
+  for (const { source, state, dated } of metricSources(data, tags)) {
+    sources[source] = dated || state === 'stale' ? state : 'partial';
+  }
+  evidence.set(data, sources);
+}
+
 async function get(path: string, params: Record<string, string>) {
   try {
     const response = await eagleFetch(path + '?' + new URLSearchParams(params), { signal: AbortSignal.timeout(45_000) });
     if (!response.ok) return;
     const body = await response.json();
+    if (path === '/api/metric-inputs' && body && typeof body === 'object') {
+      observeProfile(body, response.headers?.get?.('X-Eagle-Metric-Sources'));
+    }
     // The snapshots here ask for the newest daily window, unlike a chart
     // scroll. A successful range response may still end before the session.
     if (path === '/api/chart-history' && params.interval === '1D' &&
@@ -67,15 +88,18 @@ function metricProfile(symbol: string) {
 }
 
 export function useFinancialResults(symbol: string | null) {
-  const [state, setState] = useState<{ symbol: string; results: ReturnType<typeof financialResultsFromInputs> }>();
+  const [state, setState] = useState<{ symbol: string; results: ReturnType<typeof financialResultsFromInputs>; delivery?: Evidence }>();
   useEffect(() => {
     if (!symbol) return;
     let active = true;
     void metricProfile(symbol).then(data => {
-      if (active && data) setState({ symbol, results: financialResultsFromInputs(data, new Date().toISOString().slice(0, 10)) });
+      if (active && data) setState({ symbol, delivery: evidence.get(data), results: financialResultsFromInputs(data, new Date().toISOString().slice(0, 10)) });
     });
     return () => { active = false; };
   }, [symbol]);
+  useEffect(() => {
+    if (state?.symbol === symbol && state.delivery) reportEvidence('fundamentals', state.delivery);
+  }, [symbol, state]);
   return state?.symbol === symbol ? state.results : undefined;
 }
 
@@ -117,10 +141,13 @@ async function load(symbol: string, detailed: boolean, version: Version, spy?: B
     intraday: [...intradayByTime.values()].sort((a, b) => a.time - b.time),
     benchmark: profile?.benchmark ?? barsFrom(benchmark),
   };
-  return { values: evaluateMetrics(inputs), asOf: latest ? day(latest.time) : asOf };
+  const delivery: Evidence = { ...(profile && evidence.get(profile)) };
+  if (ticker) delivery[isCryptoSymbol(ticker) ? 'crypto' : 'stocks'] = latest ? 'ok' : 'partial';
+  return { delivery, values: evaluateMetrics(inputs), asOf: latest ? day(latest.time) : asOf };
 }
 
 type AliasEntry = {
+  delivery?: Evidence;
   asOf: string; summary: ReturnType<typeof watchSummary>;
   close?: { revision: number; pending: Promise<Bar | undefined> };
 };
@@ -134,7 +161,7 @@ async function aliasSnapshot(symbol: string, demand: AliasDemand, projected: boo
     if (cached) summaries.delete(symbol);
     if (summaries.size >= maxSummaries) summaries.delete(summaries.keys().next().value!);
     const asOf = tradingDay.format(new Date());
-    const pending = metricProfile(symbol).then(data => ({ asOf, summary: watchSummary({ ...data, symbol, asOf }) }));
+    const pending = metricProfile(symbol).then(data => ({ asOf, delivery: data && evidence.get(data), summary: watchSummary({ ...data, symbol, asOf }) }));
     cached = { until: Date.now() + ttl, pending };
     summaries.set(symbol, cached);
   }
@@ -145,7 +172,7 @@ async function aliasSnapshot(symbol: string, demand: AliasDemand, projected: boo
     let values: MetricValues | undefined;
     const withClose = (close?: number) => close === undefined
       ? values ??= watchAliasValues(summary) : watchAliasValues(summary, close);
-    return { asOf: item.asOf, get values() { return withClose(); }, withClose };
+    return { delivery: item.delivery, asOf: item.asOf, get values() { return withClose(); }, withClose };
   }
   const ticker = needsDailyClose(item.summary, demand) ? historySymbolFor(symbol) : undefined;
   if (ticker && item.close?.revision !== dailyRevision(ticker)) {
@@ -162,7 +189,7 @@ async function aliasSnapshot(symbol: string, demand: AliasDemand, projected: boo
   }
   const latest = ticker ? await item.close?.pending : undefined;
   const summary = ticker && !latest ? { ...item.summary, price: undefined } : item.summary;
-  return { values: watchAliasValues(summary, latest?.close), asOf: latest ? day(latest.time) : item.asOf };
+  return { delivery: item.delivery, values: watchAliasValues(summary, latest?.close), asOf: latest ? day(latest.time) : item.asOf };
 }
 
 function getSnapshot(symbol: string, detailed: boolean | AliasDemand, projected: boolean, spy?: Benchmark) {
@@ -216,7 +243,7 @@ export function catalogDemand(formulas: readonly (string | undefined)[], custom?
   return cap && dividends ? 'both' : cap ? 'capitalization' : dividends ? 'dividends' : 'profile';
 }
 
-export function useMetricSnapshots(symbols: readonly string[], detailed: boolean | AliasDemand = false, projected = false) {
+export function useMetricSnapshots(symbols: readonly string[], detailed: boolean | AliasDemand = false, projected = false, panel?: string) {
   const list = symbols.join(',');
   // Follow the same expiry, recovery and adjustment notifications as the chart.
   // An older page prepended to the series leaves its last bar unchanged.
@@ -258,5 +285,11 @@ export function useMetricSnapshots(symbols: readonly string[], detailed: boolean
     void populate();
     return () => { active = false; };
   }, [key, list, detailed, projected, needsSpy, latest, spy.error]);
+  useEffect(() => {
+    if (!panel || !observing() || state?.key !== key || state.latest !== latest) return;
+    for (const snapshot of Object.values(state.snapshots)) {
+      if (snapshot.delivery) reportEvidence(panel, snapshot.delivery);
+    }
+  }, [panel, state, key, latest]);
   return useMemo(() => state?.key === key && state.latest === latest ? state.snapshots : {}, [state, key, latest]);
 }

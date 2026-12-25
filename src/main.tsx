@@ -19,7 +19,8 @@ const Access = lazy(async () => {
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <Suspense fallback={<div className="eagle-loading" role="status" aria-label="Loading Eagle"><img src="/assets/eagle.png" alt="" /></div>}>
-      {local && !authLink ? <LocalApp />
+      {local && !authLink ? window.location.pathname === '/admin/monitor'
+        ? <main className="eagle-start">O Monitor exige acesso administrativo.</main> : <LocalApp />
         : config === 'invalid' || config === 'local' ? <main className="eagle-start" role="alert">Eagle access is not configured.</main>
         : <Access />}
     </Suspense>

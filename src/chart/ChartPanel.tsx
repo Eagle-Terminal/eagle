@@ -1,3 +1,4 @@
+import { useDelivery } from '../monitor/delivery.ts';
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { DrawingDialog } from './DrawingDialog.tsx';
@@ -675,7 +676,7 @@ function ChartDataLine({ chart, bars, staticEnd, symbol, fundamentals, dataValue
   const activeBar = bars[current], previous = bars[current - 1];
   const dataBar = appearance.dataBar;
   const needsMetrics = dataBar?.show && dataBar.selected.some(id => id !== 'LAB_0' && metricIdFromFormula(id));
-  const snapshot = useMetricSnapshots(symbol && needsMetrics ? [symbol] : [], true)[symbol ?? ''];
+  const snapshot = useMetricSnapshots(symbol && needsMetrics ? [symbol] : [], true, false, 'chart')[symbol ?? ''];
   const options = appearance.advanced;
   const fields = [['open', 'Open'], ['high', 'High'], ['low', 'Low'], ['close', 'Close']] as const;
   const shownTime = activeBar && isIntraday(timeframe) && options?.dataDate
@@ -1031,6 +1032,10 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     historyEmpty && !opening && !bars.length ? { kind: 'empty', ticker: symbol ?? '', symbol: pilotSymbol, timeframe: pilotTimeframe, session: mode,
       base: pilotInterval, range: need.end === null ? 'head' : `before ${new Date((need.end + 1) * 1000).toISOString().slice(0, 10)}`,
       reason: history.baseBars ? 'none-in-session' : 'no-bars' } : undefined;
+  useDelivery(cryptoPair ? 'crypto' : 'stocks', 'chart',
+    !pilotSymbol || !pilotTimeframe || placement.current.switchTo ? undefined :
+    history.error ? (bars.length ? 'partial' : 'error') : opening ? undefined :
+    bars.length ? (history.incomplete ? 'stale' : 'ok') : historyEmpty ? 'partial' : undefined, bars);
   const noticeId = notice && JSON.stringify(notice);
   useEffect(() => {
     if (noticeId) reportChartNotice(JSON.parse(noticeId) as ChartNotice);

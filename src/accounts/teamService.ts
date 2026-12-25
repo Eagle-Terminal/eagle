@@ -1,3 +1,4 @@
+import { delivered, storageState } from '../monitor/delivery.ts';
 import { eagleTeamFetch } from '../eagleFetch.ts';
 import type { Team, TeamCommand, TeamMessage, TeamProfile } from '../dashboard/teams.ts';
 import type { ThesisAudit, ThesisDecision } from '../dashboard/theses.ts';
@@ -15,6 +16,9 @@ export class TeamServiceError extends Error {
 async function rpc<T>(name: string, args?: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
   const response = await eagleTeamFetch(name, args, signal);
   const data = await response.json();
+  if (!signal?.aborted && ['eagle_team_state', 'eagle_team_messages'].includes(name)) {
+    delivered('storage', 'team', storageState(response.status, !!data && typeof data === 'object'));
+  }
   if (!response.ok) throw new TeamServiceError('The Eagle Team request failed.', data?.code ?? '');
   return data as T;
 }
