@@ -132,6 +132,8 @@ Num computador quatro vezes mais lento, o arraste melhora muito, mas ainda não 
 
 ## Pontos para integrar com a branch do gráfico
 
+Os itens 1 e 2 foram feitos em `integration/eagle-performance`: veja [eagle-performance-integration.md](eagle-performance-integration.md).
+
 Dependem de `src/chart/` e por isso não foram alterados:
 
 1. `historyPilot.ts` guarda no máximo 60 séries (`DEFAULT_MAX_SERIES`). Um dashboard com 100 ativos passa disso, então voltar a ele busca séries de novo. Vale medir um limite maior por número de séries, mantendo o de barras (`DEFAULT_MAX_BARS`).
