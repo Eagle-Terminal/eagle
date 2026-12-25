@@ -127,8 +127,22 @@ function drawn(symbol: string, timeframe?: string, timeout = 15_000) {
 /** The same, also when they already do. */
 const settled = (symbol: string) => shown().every(line => line.symbol === symbol && line.close === lastClose(symbol).toFixed(2)) ? Promise.resolve() : drawn(symbol).then(() => {});
 const row = (symbol: string) => [...document.querySelectorAll<HTMLButtonElement>('.market-stock-row th button')].find(button => button.textContent === symbol)!;
-async function select(symbol: string) {
+/** The row of a ticker, scrolled into view first and before any timing: a long list mounts only the rows near the visible part. */
+async function reveal(symbol: string) {
+  const list = document.querySelector<HTMLElement>('.market-watch-table')!, inside = () => {
+    const found = row(symbol)?.getBoundingClientRect(), box = list.getBoundingClientRect();
+    return found && found.top >= box.top + 30 && found.bottom <= box.bottom;
+  };
+  if (!inside()) {
+    list.scrollTop = symbols.indexOf(symbol) * document.querySelector<HTMLElement>('.market-stock-row')!.offsetHeight - list.clientHeight / 2;
+    for (let i = 0; i < 2 || (!row(symbol) && i < 60); i++) await new Promise(resolve => nativeFrame(resolve));
+  }
   const button = row(symbol);
+  if (!button) throw new Error('No row for ' + symbol);
+  return button;
+}
+async function select(symbol: string) {
+  const button = await reveal(symbol);
   const start = performance.now();
   const done = drawn(symbol);
   button.click();
@@ -140,7 +154,7 @@ async function walk(list: string[], every: number) {
   const closes = new Map(list.map(symbol => [symbol, (base ? timeframeBars(history(symbol, base, {}).bars, query.get('timeframe') as '1h', 'regular', -Infinity, Infinity).bars.at(-1)!.close : lastClose(symbol)).toFixed(2)]));
   const times: (number | null)[] = [];
   for (const symbol of list) {
-    const button = row(symbol), start = performance.now();
+    const button = await reveal(symbol), start = performance.now();
     let at: number | null = null;
     afterFrame = () => { if (at === null && shown().every(line => line.symbol === symbol && line.close === closes.get(symbol))) at = performance.now() - start; };
     button.click();

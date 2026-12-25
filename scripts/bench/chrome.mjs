@@ -8,11 +8,11 @@ import { join } from 'node:path';
 const candidates = [process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe',
   '/usr/bin/google-chrome', '/usr/bin/chromium', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'];
 
-export async function launch({ width = 1440, height = 900, stepMs = 60_000 } = {}) {
+export async function launch({ width = 1440, height = 900, stepMs = 60_000, visible = false } = {}) {
   const binary = candidates.find(path => path && existsSync(path));
   if (!binary) throw new Error('Set CHROME_PATH to a Chrome or Chromium binary');
   const profile = await mkdtemp(join(tmpdir(), 'eagle-bench-'));
-  const child = spawn(binary, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + profile, `--window-size=${width},${height}`,
+  const child = spawn(binary, [...(visible ? ['--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-features=CalculateNativeWinOcclusion'] : ['--headless=new']), '--remote-debugging-port=0', '--user-data-dir=' + profile, `--window-size=${width},${height}`,
     '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', '--disable-component-update', '--mute-audio', 'about:blank'],
     { stdio: ['ignore', 'ignore', 'pipe'] });
   const endpoint = await new Promise((resolve, reject) => {

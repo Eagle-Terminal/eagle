@@ -303,6 +303,8 @@ try {
       readings.push(await memory());
     }
     save('soak-500-switches', { readings, cache: await run('const { series, bars, maxBars } = bench.cache(); return { series, bars, maxBars }'), mismatches: await run('return bench.mismatches.length') });
+    await open({ indicators: 5 });
+    await settle(600);
     const before = await memory();
     await run('for (let i = 0; i < 20; i++) for (const t of ["1W", "1M", "1h", "5m", "1D"]) await bench.timeframe(t, bench.symbols[0])');
     await settle(400);

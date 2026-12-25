@@ -9,7 +9,7 @@ import { startServer } from './server.mjs';
 const { values: options } = parseArgs({ options: {
   dist: { type: 'string', default: 'artifacts/bench' }, groups: { type: 'string', default: 'load,switch,grid,watch,renders,idle' },
   cpu: { type: 'string', default: '1' }, runs: { type: 'string', default: '5' }, out: { type: 'string' },
-  sizes: { type: 'string', default: '100,2000' }, layouts: { type: 'string', default: 'p8,p25' }, network: { type: 'string' }, delay: { type: 'string', default: '20' }, viewport: { type: 'string' }, dpr: { type: 'string', default: '1' }, requests: { type: 'boolean' }, check: { type: 'boolean' }, limit: { type: 'string', default: '600' }, warm: { type: 'boolean' },
+  sizes: { type: 'string', default: '100,2000' }, layouts: { type: 'string', default: 'p8,p25' }, network: { type: 'string' }, delay: { type: 'string', default: '20' }, viewport: { type: 'string' }, dpr: { type: 'string', default: '1' }, requests: { type: 'boolean' }, check: { type: 'boolean' }, limit: { type: 'string', default: '600' }, warm: { type: 'boolean' }, visible: { type: 'boolean' },
 } });
 
 const sleep = ms => new Promise(done => setTimeout(done, ms));
@@ -27,13 +27,13 @@ const busy = async () => { const read = () => cpus().reduce(([idle, all], { time
 const script = await readFile(new URL('./page.js', import.meta.url), 'utf8');
 const server = await startServer(options.dist);
 const [viewWidth, viewHeight] = (options.viewport ?? '1440x900').split('x').map(Number);
-const chrome = await launch({ width: viewWidth, height: viewHeight });
+const chrome = await launch({ width: viewWidth, height: viewHeight, visible: options.visible });
 server.state.delayMs = options.delay === 'varies' ? n => [40, 300, 90, 900, 60, 500, 120][n % 7] : Number(options.delay);
 if (options.requests) options.groups = 'requests';
 if (options.check) Object.assign(options, { groups: 'renders,watch,requests', sizes: '5000', layouts: 'p25', runs: '1' });
 const runs = Number(options.runs);
 const results = { environment: { cpu: cpus()[0].model, threads: cpus().length, ramGB: round(totalmem() / 2 ** 30), freeGB: round(freemem() / 2 ** 30),
-  busyBefore: await busy(), chrome: 'headless', dist: options.dist, date: new Date().toISOString() }, results: {} };
+  busyBefore: await busy(), chrome: options.visible ? 'visible' : 'headless', dist: options.dist, date: new Date().toISOString() }, results: {} };
 const put = (name, value) => { results.results[name] = value; console.log(name.padEnd(38), JSON.stringify(value)); };
 
 async function open(names, { cpu = 1, active, cold = false } = {}) {
@@ -294,12 +294,12 @@ const groups = {
   },
   async watch(cpu, tag) {
     for (const size of options.sizes.split(',')) {
-      const page = await open('wl' + size, { cpu });
+      const page = await open(/^\d/.test(size) ? 'wl' + size : size, { cpu });
       await ready(page, 3); await settle(page);
       const nodes = await page.eval('document.querySelectorAll("*").length'), heap = (await page.metrics()).JSHeapUsedSize;
       const select = await page.eval(`(async () => { const out = []; for (let i = 0; i < ${runs * 4}; i++) { const row = document.querySelectorAll('.market-stock-row')[2 + i % 7], name = row.querySelector('th button').textContent;
         out.push(await __bench.timed(() => row.querySelector('th button').click(), () => document.querySelector('.market-stock-row[data-selected] th button')?.textContent === name)); } return out; })()`);
-      const sort = await page.eval(`(async () => { const out = []; for (const title of ['PRICE', 'ATR', 'SMA50', 'PRICE / SMA50', 'ADR'].slice(0, ${runs})) { const head = [...document.querySelectorAll('.market-column-label')].find(b => b.title === title);
+      const sort = await page.eval(`(async () => { const out = []; for (const title of ['PRICE', 'ATR', 'SMA50', 'PRICE / SMA50', 'ADR'].slice(0, ${runs})) { const head = [...document.querySelectorAll('.market-column-label')].find(b => b.title === title) ?? document.querySelectorAll('.market-column-label')[2];
         out.push(await __bench.timed(() => head.click(), () => head.closest('th').getAttribute('aria-sort') === 'ascending')); } return out; })()`);
       const search = await page.eval(`(async () => { const input = document.querySelector('input[aria-label="Search assets"]'), set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set, out = [];
         input.focus(); for (const text of ['A', 'AA', 'A', '', 'M', '']) out.push(await __bench.timed(() => { set.call(input, text); input.dispatchEvent(new Event('input', { bubbles: true })); }, () => input.value === text)); input.blur(); return out; })()`);
