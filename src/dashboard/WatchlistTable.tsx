@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { Fragment, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent } from 'react';
 import { AssetContextMenu } from './AssetContextMenu.tsx';
 import type { AssetMenuRequest } from './AssetContextMenu.tsx';
@@ -10,6 +10,7 @@ import {
 } from './marketData.ts';
 import type { ColumnTemplate, CompanyGroupColumn, MarketData, WatchColumn, WatchColumnId, WatchList, WatchSort, UpdateMarket } from './marketData.ts';
 import { useWatchDrag } from './watchDrag.ts';
+import { useRowWindow } from './useRowWindow.ts';
 import { filterMetricGroups, MetricGroup } from './MetricGroups.tsx';
 import { MetricCatalogPicker } from '../metrics/MetricCatalogPicker.tsx';
 import { metricSections, panelFields } from '../metrics/metricSections.ts';
@@ -55,6 +56,9 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   const compared = new Set(data.comparisonSymbols);
   const viewport = useRef<HTMLDivElement>(null);
   const drag = useWatchDrag();
+  const [focused, setFocused] = useState<string>();
+  const rows = useRowWindow(viewport, symbols.length, '.market-stock-row',
+    [drag.source?.kind === 'symbol' ? drag.source.id : undefined, focused].flatMap(symbol => symbol ? [symbols.indexOf(symbol)] : []));
   const [columnMenu, setColumnMenu] = useState<ColumnMenu | null>(null);
   const [editing, setEditing] = useState<Pick<ColumnMenu, 'id' | 'anchor'> | null>(null);
   const [flagMenu, setFlagMenu] = useState<{ symbol: string; anchor: HTMLButtonElement } | null>(null);
@@ -271,7 +275,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
         const end = scrollLeft > 0 ? Math.ceil(scrollLeft + clientWidth) : 0;
         if (end < resizeViewportEnd) setResizeViewportEnd(end);
       }}>
-    <table aria-label="Watchlist assets" style={{ width, minWidth: width }}>
+    <table aria-label="Watchlist assets" aria-rowcount={rows && symbols.length + 1} style={{ width, minWidth: width }}>
       <colgroup>{showCompare && <col style={{ width: compareWidth }} />}{slots.map(column => <col key={column.id} style={{ width: column.id === 'Flag' ? flagWidth : widthOf(column.id, column.width) }} />)}
         <col style={{ width: actionsWidth }} />
       </colgroup>
@@ -324,9 +328,13 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
             onClick={event => { setColumnQuery(''); setCreatingTemplate(false); columnSelection.exit(); setColumnOptions(undefined); setChooseColumn(chooseColumn ? null : event.currentTarget); }}>+</button>
         </th>
       </tr></thead>
-      <tbody>{symbols.map(symbol => {
+      <tbody onFocus={rows && (event => setFocused(event.target.closest<HTMLElement>('.market-stock-row')?.dataset.symbol))}
+        onBlur={rows && (() => setFocused(undefined))}>{(rows?.rows ?? symbols.map((_, index) => ({ index, skipped: 0 }))).map(({ index, skipped }) => {
+        const symbol = symbols[index];
         const rowDrag = !assets.active && rowDragEnabled && list;
-        return <tr key={symbol} className="market-stock-row" data-selected={selected === symbol || undefined} onClick={() => assets.active ? assets.toggle(symbol) : selectSymbol(symbol)} onContextMenu={event => {
+        return <Fragment key={symbol}>
+        {rows && skipped > 0 && <tr className="market-stock-spacer" aria-hidden="true" style={{ height: skipped * rows.rowHeight }} />}
+        <tr className="market-stock-row" data-symbol={symbol} aria-rowindex={rows && index + 2} data-selected={selected === symbol || undefined} onClick={() => assets.active ? assets.toggle(symbol) : selectSymbol(symbol)} onContextMenu={event => {
           const anchor = event.currentTarget.querySelector<HTMLButtonElement>('[scope="row"] button') ?? event.currentTarget;
           event.preventDefault();
           setAssetMenu({ id: crypto.randomUUID(), symbol, anchor, point: { x: event.clientX, y: event.clientY } });
@@ -400,8 +408,9 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
               setAssetMenu(assetMenu?.symbol === symbol ? undefined : { id: crypto.randomUUID(), symbol, anchor: event.currentTarget });
             }} />}
           </td>
-        </tr>;
-      })}</tbody>
+        </tr>
+        </Fragment>;
+      })}{rows && rows.after > 0 && <tr className="market-stock-spacer" aria-hidden="true" style={{ height: rows.after * rows.rowHeight }} />}</tbody>
     </table>
     {/* Keep the scroll origin fixed even if the table shrinks at the right edge. */}
     {resizeViewportEnd > width && <div aria-hidden="true" style={{ width: resizeViewportEnd, height: 0 }} />}

@@ -504,16 +504,18 @@ export function companyGroupSymbols(data: MarketData, column: CompanyGroupColumn
     .sort((a, b) => (data.watchMetrics?.[b]?.MARKET_CAP ?? -1) - (data.watchMetrics?.[a]?.MARKET_CAP ?? -1) || a.localeCompare(b));
 }
 
+const alphabetical = new Intl.Collator(undefined, { numeric: false });
+const natural = new Intl.Collator(undefined, { numeric: true });
 export function sortWatchSymbols(symbols: string[], sort?: WatchSort, valueOf = watchValue) {
   if (!sort) return symbols;
-  return [...symbols].sort((a, b) => {
-    const left = valueOf(sort.id, a), right = valueOf(sort.id, b);
+  // Each value may be a formula: read it once per symbol, not once per comparison.
+  const { compare } = sort.direction === 'alphabetical' ? alphabetical : natural;
+  return symbols.map(symbol => ({ symbol, value: valueOf(sort.id, symbol) })).sort(({ value: left }, { value: right }) => {
     if (left === undefined) return right === undefined ? 0 : 1;
     if (right === undefined) return -1;
-    const order = typeof left === 'number' && typeof right === 'number' ? left - right :
-      String(left).localeCompare(String(right), undefined, { numeric: sort.direction !== 'alphabetical' });
+    const order = typeof left === 'number' && typeof right === 'number' ? left - right : compare(String(left), String(right));
     return sort.direction === 'descending' ? -order : order;
-  });
+  }).map(item => item.symbol);
 }
 
 export function deleteWatchItem(data: MarketData, kind: 'folder' | 'list', id: string): MarketData {
