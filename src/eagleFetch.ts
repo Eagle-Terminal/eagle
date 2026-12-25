@@ -11,6 +11,9 @@ export function setAccessTokenProvider(next: TokenProvider | null, config?: Acce
   project = next ? config : undefined;
 }
 
+/** Identity of the current session, to discard what an earlier one read. */
+export const accessSession = (): unknown => provider;
+
 export function hasAccessSession() {
   return typeof provider === 'function';
 }

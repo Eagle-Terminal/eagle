@@ -4,6 +4,7 @@ import { historyPilot, historySymbolFor } from '../chart/historyPilot.ts';
 import { MAX_NEWS, validNewsItems } from './news.ts';
 import type { NewsItem } from './news.ts';
 import { sessionEnded } from './usePanelFeed.ts';
+import { keepFeed, recentFeed } from './feedCache.ts';
 
 const EMPTY: NewsItem[] = [];
 const REFRESH_MS = 120_000;
@@ -52,6 +53,7 @@ export function useCompanyNews(enabled: boolean, symbols: string[] | undefined) 
     async function refresh() {
       try {
         const { items, stale } = await loadCompanyNews(key, controller.signal);
+        if (!stale) keepFeed('news:' + key, items);
         if (!controller.signal.aborted) setSnapshot({ key, items, status: stale ? 'stale' : 'ready' });
       } catch (error) {
         if (!controller.signal.aborted) setSnapshot(previous =>
@@ -60,7 +62,11 @@ export function useCompanyNews(enabled: boolean, symbols: string[] | undefined) 
         if (!controller.signal.aborted) timer = setTimeout(refresh, REFRESH_MS);
       }
     }
-    void refresh();
+    const recent = attempt === 0 ? recentFeed<NewsItem[]>('news:' + key, REFRESH_MS) : undefined;
+    if (recent) {
+      setSnapshot({ key, items: recent.value, status: 'ready' });
+      timer = setTimeout(refresh, recent.left);
+    } else void refresh();
     return () => {
       controller.abort();
       clearTimeout(timer);
