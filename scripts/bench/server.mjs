@@ -46,7 +46,7 @@ function api(url) {
 export async function startServer(dist, port = 0) {
   const log = [];
   // `delayMs`: a number, or a function of the request's order (a connection that varies). `ttlMs`: how long answers hold.
-  const state = { delayMs: 20, fail: false, ttlMs: 3_600_000, apiBytes: 0, upstream: 0 };
+  const state = { delayMs: 20, fail: false, ttlMs: 3_600_000, apiBytes: 0, upstream: 0, pending: 0 };
   const wait = part => new Promise(done => setTimeout(done, part * (typeof state.delayMs === 'function' ? state.delayMs(log.length) : state.delayMs)));
   // A batch goes through the real proxy: half of the delay on the way to it, half on each of its requests to the service.
   const proxy = createHistoryProxy({ base: 'http://127.0.0.1', token: 'bench-only-'.repeat(4), fetch: async target => {
@@ -63,6 +63,8 @@ export async function startServer(dist, port = 0) {
     };
     if (url.pathname.startsWith('/api/')) {
       log.push(url.pathname + url.search);
+      state.pending++;
+      res.once('close', () => { state.pending--; });
       if (url.searchParams.has('heads')) {
         await wait(0.5);
         const write = res.write;

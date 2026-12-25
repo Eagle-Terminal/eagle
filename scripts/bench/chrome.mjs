@@ -8,7 +8,7 @@ import { join } from 'node:path';
 const candidates = [process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe',
   '/usr/bin/google-chrome', '/usr/bin/chromium', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'];
 
-export async function launch({ width = 1440, height = 900 } = {}) {
+export async function launch({ width = 1440, height = 900, stepMs = 60_000 } = {}) {
   const binary = candidates.find(path => path && existsSync(path));
   if (!binary) throw new Error('Set CHROME_PATH to a Chrome or Chromium binary');
   const profile = await mkdtemp(join(tmpdir(), 'eagle-bench-'));
@@ -22,12 +22,13 @@ export async function launch({ width = 1440, height = 900 } = {}) {
   });
   const socket = new WebSocket(endpoint);
   await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
-  const waiting = new Map(), handlers = new Set();
+  const waiting = new Map(), handlers = new Set(), pages = new Set();
   let id = 0;
   socket.onmessage = ({ data }) => {
     const message = JSON.parse(data);
     if (!message.id) { for (const handler of handlers) handler(message); return; }
-    const { resolve, reject } = waiting.get(message.id);
+    const { resolve, reject } = waiting.get(message.id) ?? {};
+    if (!resolve) return; // Answered after its limit.
     waiting.delete(message.id);
     if (message.error) reject(new Error(message.error.message)); else resolve(message.result);
   };
@@ -36,13 +37,17 @@ export async function launch({ width = 1440, height = 900 } = {}) {
   socket.onclose = () => { gone = true; for (const { reject } of waiting.values()) reject(new Error('Chrome closed the connection')); waiting.clear(); };
   const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
     if (gone) { reject(new Error('Chrome closed the connection')); return; }
-    waiting.set(++id, { resolve, reject });
-    socket.send(JSON.stringify({ id, method, params, sessionId }));
+    // No single step takes this long: past it, the step fails by name instead of holding the run until its own limit.
+    const own = ++id, late = setTimeout(() => { waiting.delete(own); reject(new Error(`No answer in ${stepMs / 1000} s: ${method} ${String(params.expression ?? '').slice(0, 120)}`)); }, stepMs);
+    const ended = done => value => { clearTimeout(late); done(value); };
+    waiting.set(own, { resolve: ended(resolve), reject: ended(reject) });
+    socket.send(JSON.stringify({ id: own, method, params, sessionId }));
   });
   return {
     kill: () => child.kill(),
     async page() {
       const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+      pages.add(targetId);
       const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
       const call = (method, params) => send(method, params, sessionId);
       const errors = [];
@@ -98,9 +103,11 @@ export async function launch({ width = 1440, height = 900 } = {}) {
           const { metrics } = await call('Performance.getMetrics');
           return Object.fromEntries(metrics.map(item => [item.name, item.value]));
         },
-        close: () => send('Target.closeTarget', { targetId }),
+        close: () => { pages.delete(targetId); return send('Target.closeTarget', { targetId }); },
       };
     },
+    /** Closes what a scenario that failed left open, so the next one does not share the machine with it. */
+    async closePages() { for (const targetId of pages) await send('Target.closeTarget', { targetId }); pages.clear(); },
     async close() {
       const exited = child.exitCode !== null || child.signalCode !== null ? Promise.resolve() : new Promise(done => child.once('exit', done));
       send('Browser.close').catch(() => {});

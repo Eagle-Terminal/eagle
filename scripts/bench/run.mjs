@@ -1,5 +1,6 @@
 // node --import ./test/register-tsx.mjs scripts/bench/run.mjs [--dist artifacts/bench] [--groups load,grid] [--cpu 1,4] [--runs 5] [--out file.json]
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { cpus, freemem, totalmem } from 'node:os';
 import { parseArgs } from 'node:util';
 import { launch } from './chrome.mjs';
@@ -51,7 +52,9 @@ async function open(names, { cpu = 1, active, cold = false } = {}) {
   return page;
 }
 const ready = (page, panels) => page.eval(`__bench.until(() => document.querySelector('.dashboard-grid') && __bench.panels() >= ${panels})`);
-const settle = async page => { let last = -1; for (let quiet = 0; quiet < 4;) { await sleep(120); quiet = server.log.length === last ? quiet + 1 : 0; last = server.log.length; } await page.eval('__bench.until(() => true)'); };
+/** Loading has ended: no answer on its way, no new request and a page that answers, for a while. A slower page needs a longer while to ask for more. */
+const calm = 4 * Math.max(...options.cpu.split(',').map(Number));
+const settle = async page => { let last = -1; for (let quiet = 0; quiet < calm;) { await sleep(120); await page.eval('0'); quiet = !server.state.pending && server.log.length === last ? quiet + 1 : 0; last = server.log.length; } await page.eval('__bench.until(() => true)'); };
 const panelsOf = { p0: 0, p1: 1, p4: 4, p8: 8, p16: 16, p25: 25, p50: 50, charts: 4, mix25: 25, mix50: 50, link4: 5 };
 const count = name => panelsOf[name] ?? 3;
 
@@ -203,6 +206,8 @@ const groups = {
     const page = await open('p8', { cpu }); await ready(page, 8); await settle(page);
     const others = [];
     for (let i = 0; i < 2; i++) { const other = await chrome.page(); await other.call('Page.addScriptToEvaluateOnNewDocument', { source: script }); await other.call('Page.navigate', { url: server.origin + '/' }); await ready(other, 8); others.push(other); }
+    // The window opened last is the one in front, and only that one gets frames. The first is the one in use here.
+    await page.call('Page.bringToFront');
     await settle(page);
     const idle = async () => { const a = await others[0].metrics(); await sleep(4000); return round(((await others[0].metrics()).TaskDuration - a.TaskDuration) / 4 * 100); };
     const resting = await idle(), a = await others[0].metrics(), names = [];
@@ -384,12 +389,25 @@ const groups = {
   },
 };
 
-// A measurement that waits for something that never comes ends the run with an error, not never.
-setTimeout(() => { console.error(`No end after ${options.limit} s`); chrome.kill(); process.exit(3); }, Number(options.limit) * 1000).unref();
+// A measurement that waits for something that never comes ends the run with an error, not never. What was already measured is kept.
+let current;
+const failed = {};
+const save = () => { if (options.out) writeFileSync(options.out, JSON.stringify({ ...results, ...(Object.keys(failed).length ? { failed } : {}) }, null, 2)); };
+setTimeout(() => { failed[current] = `No end after ${options.limit} s`; console.error(`Failed ${current}: ${failed[current]}`); save(); chrome.kill(); process.exit(3); }, Number(options.limit) * 1000).unref();
 try {
-  for (const cpu of options.cpu.split(',').map(Number)) for (const name of options.groups.split(',')) await groups[name](cpu, cpu > 1 ? ` cpu/${cpu}` : '');
+  for (const cpu of options.cpu.split(',').map(Number)) for (const name of options.groups.split(',')) {
+    current = name + (cpu > 1 ? ` cpu/${cpu}` : '');
+    try { await groups[name](cpu, cpu > 1 ? ` cpu/${cpu}` : ''); }
+    catch (error) {
+      // One scenario that fails does not take the others with it, and the run still ends as failed.
+      failed[current] = error.message; process.exitCode = 1;
+      console.error(`Failed ${current}: ${error.message.replace(/\s+/g, ' ')}`);
+      Object.assign(server.state, { fail: false, ttlMs: 3_600_000 });
+      await chrome.closePages();
+    }
+  }
   results.environment.busyAfter = await busy();
-  if (options.check) {
+  if (options.check && !Object.keys(failed).length) {
     // Counts, not times: they do not depend on the machine or on what else it is running.
     const { results: r } = results;
     const limits = [['components rendered by a drag', r['renders drag p25'].renders, 300], ['components rendered by a resize', r['renders resize p25'].renders, 500],
@@ -398,7 +416,7 @@ try {
     for (const [name, value, limit] of limits) console.log(value > limit ? 'FAIL' : 'ok  ', name, value, 'limit', limit);
     if (limits.some(([, value, limit]) => value > limit)) process.exitCode = 1;
   }
-  if (options.out) await writeFile(options.out, JSON.stringify(results, null, 2));
+  save();
 } finally {
   await chrome.close();
   await server.close();

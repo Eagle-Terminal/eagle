@@ -13,7 +13,7 @@
     "start": "node server/web.mjs",
     "registry:generate": "node scripts/generate-eagle-inventory.mjs",
     "registry:check": "node scripts/generate-eagle-inventory.mjs --check",
-    "test": "node --import ./test/register-tsx.mjs --test \"src/**/*.test.ts\" \"src/**/*.test.tsx\" \"server/**/*.test.mjs\"",
+    "test": "node --import ./test/register-tsx.mjs --test \"src/**/*.test.ts\" \"src/**/*.test.tsx\" \"server/**/*.test.mjs\" \"scripts/bench/*.test.mjs\"",
     "bench:build": "vite build -c scripts/bench/vite.config.mjs",
     "bench": "node --import ./test/register-tsx.mjs scripts/bench/run.mjs",
     "bench:check": "npm run bench -- --check",

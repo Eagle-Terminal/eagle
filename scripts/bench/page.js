@@ -25,11 +25,13 @@
   window.__REACT_DEVTOOLS_GLOBAL_HOOK__ = { renderers: new Map(), supportsFiber: true, inject: () => 1, checkDCE() {}, onCommitFiberUnmount() {},
     onPostCommitFiberRoot() {}, onCommitFiberRoot(_, root) { if (bench.count) { bench.commits++; visit(root.current); } } };
   const painted = () => new Promise(done => requestAnimationFrame(() => { const c = new MessageChannel(); c.port1.onmessage = () => done(performance.now()); c.port2.postMessage(0); }));
-  bench.until = async (test, timeout = 15_000) => {
-    const end = performance.now() + timeout;
-    while (!test()) { if (performance.now() > end) throw new Error('Timed out: ' + test); await new Promise(requestAnimationFrame); }
-    return painted();
-  };
+  // The limit is a timer, not a check on each frame: Chrome draws no frames for a hidden window, so that check would never run.
+  bench.until = (test, timeout = 15_000) => new Promise((resolve, reject) => {
+    let over = false;
+    const late = setTimeout(() => { over = true; reject(new Error((document.hidden ? 'Timed out in a hidden window, which gets no frames: ' : 'Timed out: ') + test)); }, timeout);
+    const look = () => { try { if (over) return; if (test()) painted().then(at => { clearTimeout(late); resolve(at); }); else requestAnimationFrame(look); } catch (error) { clearTimeout(late); reject(error); } };
+    look();
+  });
   /** Milliseconds from an action to the paint that shows its result. */
   bench.timed = async (action, test) => { const start = performance.now(); action(); return await bench.until(test) - start; };
   bench.button = (label, scope = document) => { const found = [...scope.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === label || b.textContent.trim() === label);
