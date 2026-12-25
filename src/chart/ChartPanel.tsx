@@ -42,13 +42,14 @@ import { navigateTime } from './engine/interaction.ts';
 import { displayChartTime, extendedSessionBands } from './barAggregation.ts';
 import type { Bar } from './barAggregation.ts';
 import { HISTORY_RECENT_BARS, benchmarkNeed, coversStudyWindow, coversUtcWindow, emptyBars, historyIntervalOf, historyPilot, historySymbolFor, historyTimeframesFor,
-  isHistorySeries, isHistorySymbol, pineLiveDaily, useBenchmarkRanges, useChartHistory, useTimeframeRange, utcBenchmarkNeed, weekdaysPerBar } from './historyPilot.ts';
+  isHistorySeries, isHistorySymbol, pineLiveDaily, sourceNeed, useBenchmarkRanges, useChartHistory, useTimeframeRange, utcBenchmarkNeed, weekdaysPerBar } from './historyPilot.ts';
+import { useChartWants } from './symbolPrefetch.ts';
 import { intradayBase, intradayMinutes, sameBar } from './intraday.ts';
 import type { IntradayTimeframe, SessionMode } from './intraday.ts';
 import { HISTORY_SWITCH_BARS, anchorView, barsAfter, captureView, carryView, followingNow, indicatorWarmup, keepAnchor, leaveFraming, openingView, placeFraming,
   placeView, restoreView, switchPlacement, switchRequest, untouchedFraming, viewNeed } from './chartView.ts';
-import type { ChartViews, PlacedView, PriceFraming, SavedChartView, SwitchRequest } from './chartView.ts';
-import type { HistorySymbol } from './historyPilot.ts';
+import type { ChartViews, HistoryNeed, PlacedView, PriceFraming, SavedChartView, SwitchRequest } from './chartView.ts';
+import type { HistorySymbol, HistoryTimeframe } from './historyPilot.ts';
 import { isCryptoSymbol } from './historyUniverse.ts';
 import { isIntraday, parseTimeframe, timeframeCount, timeframeInfo } from './timeframes.ts';
 import { engineSeriesType, isBarChart, isCandleChart, priceData } from './priceSeries.ts';
@@ -994,6 +995,13 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   const openingNeed = useMemo(() => openingSessions ? { end: need.end, bars: openingSessions * 390 } : undefined,
     [openingSessions, need.end]);
   const openingRange = useTimeframeRange(openingNeed ? pilotSymbol : undefined, openingNeed ? '1m' : undefined, openingNeed);
+  // What this ticker needs is what the next ticker of the watchlist will: at the newest bars, where a switch starts.
+  const latest = (stored: HistoryNeed, timeframe: HistoryTimeframe, session?: SessionMode) =>
+    stored.end === null ? sourceNeed(stored, timeframe, session ?? 'regular').need.bars : 1;
+  useChartWants(pilotSymbol, !pilotInterval || !pilotTimeframe ? [] : [
+    { interval: pilotInterval, bars: latest(need, pilotTimeframe, mode) },
+    ...(intradayChart ? [{ interval: '1D' as const, bars: 1 }] : []),
+    ...(openingNeed ? [{ interval: '1m' as const, bars: latest(openingNeed, '1m') }] : [])]);
   const dailyCoverage = intradayChart && coversStudyWindow(bars, studyDaily.bars, need, true);
   const dailyBars = useMemo(() => {
     // Grouped timeframes: the daily bars they were grouped from.

@@ -358,6 +358,25 @@ export async function metricHistoryHead(symbol: HistorySymbol, interval: History
   }
 }
 
+/**
+ * Loads up to `bars` newest bars of a series no chart shows yet, through the same cache and requests as the charts'. It
+ * does not pin the series; `wanted` is read before each request, and `withdrawHistory` stops the one in flight.
+ */
+export async function preloadHistory(symbol: HistorySymbol, interval: HistoryInterval, bars: number, wanted: () => boolean) {
+  const key = keyOf(symbol, interval);
+  // The head, and the older bars a grouped timeframe or a long warm-up adds to it.
+  for (let request = 0; request < 3 && wanted(); request++) {
+    const entry = series.get(key);
+    const missing = entry?.trimmed ? 'head' : planHistory(entry?.segments ?? [], { end: null, bars }, fresh(key),
+      range => !!entry?.answered.has(requestId(key, range))).request;
+    if (!missing) return;
+    await load(key, missing === 'head' ? missing : { ...missing, background: true });
+  }
+}
+
+/** Withdraws the requests in flight of a series, unless a chart or another consumer waits for it. */
+export const withdrawHistory = (symbol: HistorySymbol, interval: HistoryInterval) => cancelUnwatched(keyOf(symbol, interval));
+
 // Stretches asked of SQLite only (`source=stored`), by series and start: each is asked once per page.
 const storedAsked = new Set<string>();
 let storedFetches = 0;
