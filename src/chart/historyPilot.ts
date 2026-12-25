@@ -2,7 +2,7 @@ import { eagleFetch } from '../eagleFetch.ts';
 import { dailyRevision, observeDailyRevision, onDailyRevision, resetDailyRevisions } from './dailyRevision.ts';
 import { HEADS_PER_REQUEST, headBatch, type HeadBatch } from './historyHeads.ts';
 import { panelRequest } from './panelRequests.ts';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { groupDailyBars, exchangeChartTime, nextTimeframeStart } from './barAggregation.ts';
 import type { Bar } from './barAggregation.ts';
 import type { HistoryNeed } from './chartView.ts';
@@ -472,8 +472,10 @@ function useSeriesListeners(keys: readonly SeriesKey[], need: HistoryNeed | ((ke
     if (!id) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined, late = false;
-    const show = () => { if (active) render(value => value + 1); };
+    const update = () => { if (active) render(value => value + 1); };
     // A list of many series shows the first one at once and the others in groups, not a render of its panels for each.
+    // A batch brings many at the same moment as the bars of a chart: as a transition, the panels let the chart draw first.
+    const show = gathered ? () => startTransition(update) : update;
     const receive = !gathered ? show : () => {
       if (timer !== undefined) { late = true; return; }
       show();
