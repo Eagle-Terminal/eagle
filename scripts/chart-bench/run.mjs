@@ -32,14 +32,20 @@ async function openChrome() {
   const waiting = new Map(), errors = [];
   socket.addEventListener('message', ({ data }) => {
     const message = JSON.parse(data);
-    if (message.id) { const { resolve, reject } = waiting.get(message.id); waiting.delete(message.id);
+    if (message.id) { const { resolve, reject } = waiting.get(message.id) ?? {}; waiting.delete(message.id);
+      if (!resolve) return; // Answered after its limit.
       if (message.error) reject(new Error(message.error.message)); else resolve(message.result); }
     else if (message.method === 'Runtime.exceptionThrown') errors.push(message.params.exceptionDetails.exception?.description ?? message.params.exceptionDetails.text);
     else if (message.method === 'Runtime.consoleAPICalled' && message.params.type === 'error') errors.push(message.params.args.map(arg => arg.value ?? arg.description).join(' '));
   });
+  // A step without an answer fails by name, and so does whatever still waits when the browser goes away: neither holds the run.
+  let gone = false;
+  socket.addEventListener('close', () => { gone = true; for (const { reject } of waiting.values()) reject(new Error('Chrome closed the connection')); waiting.clear(); });
   const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
-    const id = ++next;
-    waiting.set(id, { resolve, reject });
+    if (gone) { reject(new Error('Chrome closed the connection')); return; }
+    const id = ++next, late = setTimeout(() => { waiting.delete(id); reject(new Error(`No answer in 180 s: ${method} ${String(params.expression ?? '').slice(0, 160)}`)); }, 180_000);
+    const ended = done => value => { clearTimeout(late); done(value); };
+    waiting.set(id, { resolve: ended(resolve), reject: ended(reject) });
     socket.send(JSON.stringify({ id, method, params, sessionId }));
   });
   const { targetInfos } = await send('Target.getTargets');
@@ -50,8 +56,11 @@ async function openChrome() {
   await page('Page.bringToFront');
   return { page, errors, version: (await send('Browser.getVersion')).product,
     async close() {
-      await send('Browser.close').catch(() => {});
-      await new Promise(resolve => child.exitCode !== null ? resolve() : child.once('exit', resolve));
+      const exited = new Promise(resolve => child.exitCode !== null ? resolve() : child.once('exit', resolve));
+      send('Browser.close').catch(() => {});
+      const late = setTimeout(() => child.kill(), 10_000);
+      await exited;
+      clearTimeout(late);
       try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* a temporary profile */ }
     } };
 }
@@ -294,6 +303,10 @@ try {
       readings.push(await memory());
     }
     save('soak-500-switches', { readings, cache: await run('const { series, bars, maxBars } = bench.cache(); return { series, bars, maxBars }'), mismatches: await run('return bench.mismatches.length') });
+    const before = await memory();
+    await run('for (let i = 0; i < 20; i++) for (const t of ["1W", "1M", "1h", "5m", "1D"]) await bench.timeframe(t, bench.symbols[0])');
+    await settle(400);
+    save('soak-100-timeframes', { before, after: await memory(), mismatches: await run('return bench.mismatches.length') });
   }
   if (wants('timeframe')) {
     await open({ indicators: 5 });

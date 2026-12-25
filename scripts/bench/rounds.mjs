@@ -17,15 +17,19 @@ const measure = (dist, out) => new Promise(end => {
   run.on('close', status => end({ status, text }));
 });
 let done = 0, reason;
+const skipped = new Set();
 for (let round = 0; round < Number(rounds) && !reason; round++) for (let i = 0; i < dists.length && !reason; i++) {
   const dist = dists[(i + round) % dists.length], out = `${dir}/${dist}-${round}.json`, started = Date.now(), say = (...text) => console.log(clock(), name, `${++done}/${total}`, dist, ...text);
+  if (skipped.has(dist) && !existsSync(out)) { say('skipped: it already failed this way'); continue; }
   if (!existsSync(out)) {
     const { status, text } = await measure(dist, out + '.tmp'), seconds = Math.round((Date.now() - started) / 1000) + 's';
     if (status !== 0) {
       const why = text.split('\n').filter(line => /^Failed /.test(line)).join(' | ') || text.trim().slice(-300) || `exit ${status}`;
       if (existsSync(out + '.tmp')) renameSync(out + '.tmp', out.replace(/json$/, 'failed.json'));
       say('FAILED', seconds, why.slice(0, 300));
-      reason = guard.failed(why, status === 3);
+      const verdict = guard.failed(dist, why, status === 3);
+      if (verdict === 'skip') { skipped.add(dist); console.log(`${clock()} ${name} ${dist} LEFT OUT: it keeps failing. Look into it before repeating.`); }
+      if (verdict === 'stop') reason = status === 3 ? 'a run reached its time limit' : 'the same failure again';
       if (reason) { writeFileSync(stopped, JSON.stringify({ reason, kind: guard.kind, dist, why }, null, 2)); console.log(`${clock()} ${name} STOPPED: ${reason}. ${total - done} runs not started; look into it before repeating.`); }
       continue;
     }
@@ -43,7 +47,7 @@ for (const key of new Set(dists.flatMap(dist => sides[dist].flatMap(Object.keys)
   const values = sides[dist].map(run => run[key]).filter(value => value !== undefined);
   return [dist, { median: values.length ? middle(values) : null, all: values }];
 }));
-writeFileSync(`${dir}.json`, JSON.stringify({ rounds: Number(rounds), options, ...(reason ? { stopped: reason } : {}), measured: Object.fromEntries(dists.map(dist => [dist, runs[dist].length])), rows }, null, 1));
+writeFileSync(`${dir}.json`, JSON.stringify({ rounds: Number(rounds), options, ...(reason ? { stopped: reason } : {}), ...(skipped.size ? { leftOut: [...skipped] } : {}), measured: Object.fromEntries(dists.map(dist => [dist, runs[dist].length])), rows }, null, 1));
 console.log(`== ${name}${reason ? ' (INCOMPLETE)' : ''} | ${dists.map(dist => `${dist} (${runs[dist].length})`).join(' ')}`);
 for (const [key, row] of Object.entries(rows)) if (/median$|p95$|Pct|fps|cpu|api|requests|kB|heap|nodes|longest|first|held|commits|renders|errors|synced|calls|exceptions|select$|ms$/i.test(key) && !/cpu.*max|first.*max/i.test(key)) console.log(key.padEnd(46), dists.map(dist => String(row[dist].median).padStart(9)).join(' '));
 process.exitCode = reason ? 2 : done && dists.some(dist => runs[dist].length < Number(rounds)) ? 1 : 0;

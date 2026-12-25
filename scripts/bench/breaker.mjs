@@ -1,18 +1,19 @@
 /**
- * Says when to stop repeating a scenario that fails. The same failure twice in a row, three failures of any kind, or one run that
- * reached its own time limit: repeating it would only spend the same minutes again. `known` is the failure that stopped it last time,
- * so a new attempt that fails the same way stops at once.
+ * Says when to stop repeating a scenario that fails: repeating the same failure only spends the same minutes again.
+ * - `skip`: this version failed the same way twice, or three times in any way. The others go on.
+ * - `stop`: two versions in a row failed the same way, or a run reached its own time limit. The scenario itself is suspect.
+ * `known` is the failure that stopped it last time, so a new attempt that fails the same way stops at once.
  */
 export function breaker(known) {
-  let last = known, total = 0;
+  let last = known;
+  const sides = new Map();
   const kind = text => text.replace(/\d+(\.\d+)?/g, '#').replace(/\s+/g, ' ').trim();
   return {
     passed() { last = undefined; },
-    /** The reason to stop, or undefined to go on. */
-    failed(text, timedOut = false) {
-      const now = kind(text), same = now === last;
-      last = now; total++;
-      return timedOut ? 'the run reached its time limit' : same ? 'the same failure again' : total >= 3 ? 'three failures' : undefined;
+    failed(side, text, timedOut = false) {
+      const now = kind(text), before = sides.get(side) ?? [], again = now === last;
+      last = now; sides.set(side, [...before, now]);
+      return timedOut || (again && before.at(-1) !== now) ? 'stop' : before.includes(now) || before.length >= 2 ? 'skip' : undefined;
     },
     get kind() { return last; },
   };
