@@ -2,7 +2,7 @@
 
 Branch `feature/chart-performance`, worktree próprio, a partir de `b7c3bd4` (`origin/main`).
 
-## Estado inicial (24/12/2026)
+## Estado inicial (25/12/2026)
 
 - Testes da base: 1197 de 1197 passam (server 217, geral 759, gráfico 221).
 - `npm run build`: `tsc` passa; o Vite exige a configuração de acesso do Supabase, uma proteção intencional que não foi tocada.

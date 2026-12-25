@@ -5,7 +5,7 @@ import { OHLC_TYPES } from './types.ts'
 
 /** O que o modelo pede ao gráfico: redesenhar tudo ou só a faixa a partir de uma barra. */
 export interface Host {
-  invalidate(what: 'all' | 'top' | 'axis'): void
+  invalidate(what: 'all' | 'top' | 'axis' | 'cursor'): void
   invalidateFrom(index: number): void
 }
 
@@ -29,6 +29,14 @@ const SERIES_DEFAULTS: SeriesOptions = {
   visible: true,
 }
 
+function sameDatum(a: Datum, b: Datum): boolean {
+  if (a === b) return true
+  if ('close' in a) {
+    return 'close' in b && a.close === b.close && a.high === b.high && a.low === b.low && a.open === b.open && a.color === b.color
+  }
+  return !('close' in b) && Object.is(a.value, b.value) && a.color === b.color
+}
+
 export class Series {
   data: Datum[] = []
   options: SeriesOptions
@@ -47,9 +55,19 @@ export class Series {
     return OHLC_TYPES.includes(this.type)
   }
 
+  /**
+   * Troca os dados e redesenha só da primeira barra diferente em diante: nada, se forem iguais; a faixa do fim, num
+   * tick ou numa barra nova; tudo, quando o ativo muda, o começo cresce ou uma correção chega ao passado.
+   */
   setData(data: Datum[]): void {
+    const old = this.data
     this.data = data.slice()
-    this.host.invalidate('all')
+    const shared = Math.min(old.length, data.length)
+    let from = 0
+    while (from < shared && sameDatum(old[from], data[from])) from++
+    if (from === old.length && from === data.length) return
+    if (from > 0 && data.length >= old.length) this.host.invalidateFrom(from)
+    else this.host.invalidate('all')
   }
 
   /** Troca a última barra (tick ao vivo): só a faixa do fim é redesenhada. */
@@ -72,11 +90,13 @@ export class Series {
   }
 
   setMarkers(markers: Marker[]): void {
+    if (!this.markers.length && !markers.length) return
     this.markers = markers
     this.host.invalidate('all')
   }
 
   applyOptions(o: Partial<SeriesOptions>): void {
+    if ((Object.keys(o) as (keyof SeriesOptions)[]).every((key) => Object.is(o[key], this.options[key]))) return
     this.options = { ...this.options, ...o }
     this.host.invalidate('all')
   }
@@ -192,6 +212,7 @@ export class Pane {
 
   /** Linhas de preço ficam na camada de cima, com o crosshair. */
   setPriceLines(lines: PriceLine[]): void {
+    if (!this.priceLines.length && !lines.length) return
     this.priceLines = lines
     this.host.invalidate('top')
   }
@@ -215,29 +236,34 @@ export class Pane {
   }
 
   setFills(fills: Fill[]): void {
+    const old = this.fills
+    if (old.length === fills.length && fills.every((f, i) => f.upper === old[i].upper && f.lower === old[i].lower && f.color === old[i].color && f.colorBelow === old[i].colorBelow)) return
     this.fills = fills
     this.host.invalidate('all')
   }
 
   setTexts(texts: TextLabel[]): void {
+    if (!this.texts.length && !texts.length) return
     this.texts = texts
     this.host.invalidate('all')
   }
 
   setTables(tables: Table[]): void {
+    if (!this.tables.length && !tables.length) return
     this.tables = tables
     this.host.invalidate('all')
   }
 
+  /** Os desenhos ficam na camada do crosshair. */
   addPrimitive(p: Primitive): void {
     this.primitives.push(p)
     this.primitives.sort((a, b) => a.zIndex - b.zIndex)
-    this.host.invalidate('all')
+    this.host.invalidate('cursor')
   }
 
   removePrimitive(p: Primitive): void {
     this.primitives = this.primitives.filter((x) => x !== p)
-    this.host.invalidate('all')
+    this.host.invalidate('cursor')
   }
 
   /** Escala à esquerda do id (criada linear e automática, com as margens do painel). */
@@ -275,12 +301,14 @@ export class Pane {
   }
 
   setMode(mode: PriceMode): void {
+    if (mode === this.scale.mode) return
     this.scale.setMode(mode)
     this.host.invalidate('all')
   }
 
   /** Margens do auto-ajuste em fração da altura (0,07 = 7%); valem a partir do próximo quadro. */
   setMargins(marginTop: number, marginBottom: number): void {
+    if (marginTop === this.options.marginTop && marginBottom === this.options.marginBottom) return
     this.options.marginTop = marginTop
     this.options.marginBottom = marginBottom
     this.scale.setMargins(marginTop, marginBottom)

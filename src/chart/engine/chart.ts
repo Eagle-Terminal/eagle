@@ -112,6 +112,9 @@ export class Chart implements Host {
   private raf = 0
   private dirtyAll = true
   private dirtyTop = false
+  private dirtyCursor = false
+  /** o que o último layout viu (ver `viewKey`) */
+  private laidOut = ''
   private stripFrom: number | null = null
   private dirtyAxis = false
   private signature = ''
@@ -246,6 +249,7 @@ export class Chart implements Host {
   }
 
   setSessionBreaks(on: boolean): void {
+    if (on === this.sessionBreaks) return
     this.sessionBreaks = on
     this.invalidate('all')
   }
@@ -293,12 +297,12 @@ export class Chart implements Host {
   /** Espaçamento por barra salvo no workspace (zoom ao abrir o gráfico, como o original). */
   setSpacing(px: number): void {
     this.timeScale.setSpacing(px)
-    this.invalidate('all')
+    this.invalidate('top')
   }
 
   setRightMargin(bars: number): void {
     this.timeScale.setRightMargin(bars)
-    this.invalidate('all')
+    this.invalidate('top')
   }
 
   /** Vista padrão; com `at`, ancorada na barra `at` a `offset` barras da escala (Go to Date). */
@@ -313,7 +317,7 @@ export class Chart implements Host {
 
   resetTimeView(): void {
     this.timeScale.reset()
-    this.invalidate('all')
+    this.invalidate('top')
   }
 
   /** Zoom e posição da vista (espaçamento e barras vazias à direita), para repetir em outro gráfico. */
@@ -324,19 +328,19 @@ export class Chart implements Host {
   setViewport(v: { spacing: number; rightOffset: number }): void {
     this.timeScale.setSpacing(v.spacing)
     this.timeScale.scrollBars(v.rightOffset - this.timeScale.rightOffset)
-    this.invalidate('all')
+    this.invalidate('top')
   }
 
   /** Últimas `bars` barras na largura, com `offset` barras vazias à direita (visão salva que acompanha a última vela). */
   showLatest(bars: number, offset: number): void {
     this.timeScale.showLatest(bars, offset)
-    this.invalidate('all')
+    this.invalidate('top')
   }
 
   /** Mostra as barras `from`..`to` na largura toda, a `to` na borda direita. */
   showRange(from: number, to: number): void {
     this.timeScale.setRange(from, to)
-    this.invalidate('all')
+    this.invalidate('top')
   }
 
   /** Índice da barra que contém o tempo `t` (a última com tempo ≤ t); antes da primeira, −1. */
@@ -408,6 +412,7 @@ export class Chart implements Host {
 
   /** Faixas de fundo por intervalo de barras (pré e pós-mercado). */
   setBands(bands: Band[]): void {
+    if (!this.bands.length && !bands.length) return
     this.bands = bands
     this.invalidate('all')
   }
@@ -544,10 +549,14 @@ export class Chart implements Host {
 
   // --- invalidação -------------------------------------------------------------------------------
 
-  /** `all`: as duas camadas de baixo; `axis`: só a coluna da escala de preço (badges); `top`: crosshair e linhas de preço. */
-  invalidate(what: 'all' | 'top' | 'axis'): void {
+  /**
+   * `all`: as duas camadas de baixo; `axis`: só a coluna da escala de preço (badges); `top`: linhas de preço, que
+   * podem mudar a faixa, e a vista: se a assinatura do layout mudar, tudo é refeito; `cursor`: crosshair e desenhos, que ficam na camada de cima e não mudam a vista nem as escalas.
+   */
+  invalidate(what: 'all' | 'top' | 'axis' | 'cursor'): void {
     if (what === 'all') this.dirtyAll = true
     else if (what === 'axis') this.dirtyAxis = true
+    else if (what === 'cursor') this.dirtyCursor = true
     else this.dirtyTop = true
     this.schedule()
   }
@@ -793,6 +802,17 @@ export class Chart implements Host {
     return Math.max(THEME.priceAxisMinWidth, Math.ceil(w))
   }
 
+  /** Vista e escalas numa chave barata: igual à do último layout, o crosshair não precisa refazê-lo. */
+  private viewKey(): string {
+    const ts = this.timeScale
+    let key = `${this.width}|${this.height}|${this.dpr}|${ts.spacing}|${ts.rightOffset}|${ts.count}`
+    for (const p of this.panes) {
+      key += `|${p.options.ratio}:${p.scale.autoScale}:${p.scale.ready}:${p.scale.signature()}`
+      for (const a of p.leftAxes) key += `:${a.scale.autoScale}:${a.scale.signature()}`
+    }
+    return key
+  }
+
   // --- desenho -----------------------------------------------------------------------------------
 
   private render(): void {
@@ -803,30 +823,47 @@ export class Chart implements Host {
     if (this.bg.width !== this.width || this.bg.height !== this.height || this.bg.dpr !== this.dpr) {
       for (const layer of [this.bg, this.main, this.top]) layer.resize(this.width, this.height, this.dpr)
     }
+    if (this.dirtyCursor && !this.dirtyAll && !this.dirtyTop && !this.dirtyAxis && this.stripFrom === null && this.viewKey() === this.laidOut) {
+      this.dirtyCursor = false
+      if (this.highlight()) this.drawMain(null)
+      this.drawTop()
+      return
+    }
     const sig = this.layout()
+    this.laidOut = this.viewKey()
     const origin = Math.round(this.plotLeft * this.dpr)
     for (const l of [this.bg, this.main, this.top]) l.originX = origin
     const full = this.dirtyAll || sig !== this.signature
     this.signature = sig
-    // o destaque é desenhado no lugar da linha (atrás ou na frente das velas): entrar ou sair de uma refaz as séries
-    const hovered = this.hoveredSeries()?.series ?? null
-    const hoverChanged = hovered !== this.highlighted
-    this.highlighted = hovered
+    const hoverChanged = this.highlight()
     if (full || hoverChanged) {
       if (full) this.drawBackground()
       this.drawMain(null)
     } else {
       // faixa da barra que mudou (se estiver na tela) e/ou só a coluna da escala
       const strip = this.stripFrom !== null && this.stripFrom - 1 <= this.timeScale.visibleRange().to ? this.stripFrom : null
-      if (strip !== null || this.dirtyAxis) this.drawMain(strip ?? Infinity)
+      // onde uma faixa não sairia igual ao desenho inteiro: barras a menos de 4 px (traços e colunas de pixel se
+      // misturam), tracejado (conta desde o começo do caminho) e brilho (vaza para os lados)
+      const whole = strip !== null && (this.timeScale.spacing * this.dpr < 4 || this.panes.some((p) => p.series.some((s) =>
+        s.options.visible && !s.isOhlc && (s.options.lineStyle !== 'solid' || s.options.glowOpacity > 0))))
+      if (strip !== null || this.dirtyAxis) this.drawMain(whole ? null : strip ?? Infinity)
     }
-    if (full || this.dirtyTop || this.stripFrom !== null) this.drawTop()
+    if (full || this.dirtyTop || this.dirtyCursor || this.stripFrom !== null) this.drawTop()
     this.dirtyAll = false
     this.dirtyTop = false
+    this.dirtyCursor = false
     this.dirtyAxis = false
     this.stripFrom = null
     this.emitRange()
     this.emitLayout()
+  }
+
+  /** O destaque é desenhado no lugar da linha (atrás ou na frente das velas): entrar ou sair de uma refaz as séries. */
+  private highlight(): boolean {
+    const hovered = this.hoveredSeries()?.series ?? null
+    if (hovered === this.highlighted) return false
+    this.highlighted = hovered
+    return true
   }
 
   private frame(ctx: CanvasRenderingContext2D, p: Pane, from: number, to: number): Frame {
@@ -1192,7 +1229,7 @@ export class Chart implements Host {
   setCrosshair(pos: { x: number; y: number } | null): void {
     this.cross = pos
     this.crossEcho = null
-    this.invalidate('top')
+    this.invalidate('cursor')
   }
 
   private emitCrosshair(index: number | null, pane: number | null, price: number | null): void {
