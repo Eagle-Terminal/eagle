@@ -1,6 +1,6 @@
 // The real Eagle terminal over synthetic data, with probes around it. Built apart from the product: it never enters
 // `npm run build`. The scenario comes from the URL: ?charts=1&indicators=5&symbols=100&drawings=0&countdown=0&timeframe=1D
-import { LAST_SESSION, lastClose } from './market.mjs';
+import { LAST_SESSION, history, lastClose } from './market.mjs';
 
 const query = new URLSearchParams(location.search);
 const number = (key: string, initial: number) => Number(query.get(key) ?? initial);
@@ -48,8 +48,11 @@ const { initialWorkspace, parseWorkspace } = await import('../../src/workspace.t
 const { DEFAULT_MARKET } = await import('../../src/dashboard/marketData.ts');
 const { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, newIndicator } = await import('../../src/chart/chartSettings.ts');
 const { refreshLiveSessions } = await import('../../src/chart/liveSession.ts');
-const { historyCacheStats } = await import('../../src/chart/historyPilot.ts');
+const { historyCacheStats, timeframeBars } = await import('../../src/chart/historyPilot.ts');
 const { toolDefaults } = await import('../../src/chart/engine/index.ts');
+// Absent from the versions before it.
+const prefetch = Object.values(import.meta.glob('../../src/chart/symbolPrefetch.ts'))[0];
+if (query.has('ahead')) (await prefetch?.() as { configurePrefetch?: (depth: number) => void })?.configurePrefetch?.(number('ahead', 0));
 
 const symbols = ['AAPL', 'NVDA', 'MSFT', 'TSLA', 'META', 'AMZN',
   ...HISTORY_CATALOG.filter((s: string) => /^[A-Z]{2,4}$/.test(s) && !['AAPL', 'NVDA', 'MSFT', 'TSLA', 'META', 'AMZN', 'SPY', 'QQQ'].includes(s))]
@@ -113,6 +116,8 @@ function drawn(symbol: string, timeframe?: string, timeout = 15_000) {
     afterFrame = () => { if (checks()) { afterFrame = undefined; clearTimeout(timer); resolve(performance.now()); } };
   });
 }
+/** The same, also when they already do. */
+const settled = (symbol: string) => shown().every(line => line.symbol === symbol && line.close === lastClose(symbol).toFixed(2)) ? Promise.resolve() : drawn(symbol).then(() => {});
 const row = (symbol: string) => [...document.querySelectorAll<HTMLButtonElement>('.market-stock-row th button')].find(button => button.textContent === symbol)!;
 async function select(symbol: string) {
   const button = row(symbol);
@@ -120,6 +125,22 @@ async function select(symbol: string) {
   const done = drawn(symbol);
   button.click();
   return await done - start;
+}
+/** A ticker every `every` ms, ready or not: ms to its candles, or null when the next one came first. */
+async function walk(list: string[], every: number) {
+  const base = { '1h': '30m', '5m': '5m' }[query.get('timeframe') ?? ''];
+  const closes = new Map(list.map(symbol => [symbol, (base ? timeframeBars(history(symbol, base, {}).bars, query.get('timeframe') as '1h', 'regular', -Infinity, Infinity).bars.at(-1)!.close : lastClose(symbol)).toFixed(2)]));
+  const times: (number | null)[] = [];
+  for (const symbol of list) {
+    const button = row(symbol), start = performance.now();
+    let at: number | null = null;
+    afterFrame = () => { if (at === null && shown().every(line => line.symbol === symbol && line.close === closes.get(symbol))) at = performance.now() - start; };
+    button.click();
+    await new Promise(resolve => setTimeout(resolve, every));
+    times.push(at);
+  }
+  afterFrame = undefined;
+  return times;
 }
 async function timeframe(id: string, symbol: string) {
   const button = document.querySelector<HTMLButtonElement>(`.chart-shortcuts [data-key="timeframe:${id}"], [data-key="timeframe:${id}"]`)!;
@@ -148,7 +169,7 @@ function watchInput() {
 }
 const plot = () => { const { left, top, width, height } = document.querySelector('.chart-panel-canvas')!.getBoundingClientRect(); return { left, top, width, height }; };
 
-Object.assign(window, { bench: { probe, symbols, select, timeframe, input, watchInput, plot, drawn, shown, mismatches, tick: refreshLiveSessions, cache: historyCacheStats,
+Object.assign(window, { bench: { probe, symbols, select, walk, timeframe, input, watchInput, plot, drawn, settled, shown, mismatches, tick: refreshLiveSessions, cache: historyCacheStats,
   opened: drawn(symbols[0], query.get('timeframe') ?? undefined, 30_000) } });
 const { App } = await import('../../src/App.tsx');
 createRoot(document.getElementById('root')!).render(createElement(StrictMode, null, createElement(App)));

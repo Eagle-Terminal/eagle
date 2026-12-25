@@ -186,6 +186,37 @@ try {
     await settle(500);
     save('rapid-40', { last: round(rapid.value), cpuMs: rapid.cpuMs, commits: rapid.commits, requests: rapid.requests, aborted: server.state.aborted - aborted, mismatches: await run('return bench.mismatches') });
   }
+  // Down the list at a steady pace: held key, quick reading, reading. `ahead` compares prefetch depths.
+  const depths = args.ahead ? String(args.ahead).split(',') : [undefined];
+  if (wants('walk')) for (const ahead of depths) for (const [every, count] of [[60, 40], [120, 40], [250, 30], [600, 12]]) {
+    if (args.pace && !String(args.pace).split(',').includes(String(every))) continue;
+    await open({ indicators: 5, ...(ahead ? { ahead } : {}), ...(args.timeframe ? { timeframe: args.timeframe } : {}) });
+    await settle(600);
+    const aborted = server.state.aborted;
+    const walk = await measured(`return await bench.walk(bench.symbols.slice(1, ${count + 1}), ${every})`);
+    await settle(500);
+    const shown = walk.value.filter(ms => ms !== null);
+    save(`walk-${every}ms${ahead ? '-ahead' + ahead : ''}`, { shown: `${shown.length}/${count}`, within100: walk.value.filter(ms => ms !== null && ms < 100).length, time: stats(shown),
+      cpuPerSwitch: round(walk.cpuMs / count), requests: walk.requests, aborted: server.state.aborted - aborted, mismatches: await run('return bench.mismatches.length') });
+  }
+  // Real key presses on the list (versions with arrow keys): a held key at the usual repeat rate, then released.
+  if (wants('keys')) for (const charts of [1, 4]) {
+    await open({ indicators: 5, charts });
+    await settle(600);
+    const { x, y } = await run('const { left, top, width, height } = document.querySelector(".market-stock-row th").getBoundingClientRect(); return { x: left + width - 3, y: top + height / 2 }');
+    for (const type of ['mousePressed', 'mouseReleased']) await chrome.page('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+    const key = { key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 };
+    const held = await measured(async () => {
+      for (let i = 0; i < 60; i++) {
+        await chrome.page('Input.dispatchKeyEvent', { type: 'rawKeyDown', autoRepeat: i > 0, ...key });
+        await new Promise(resolve => setTimeout(resolve, 33));
+      }
+      return await run('const start = performance.now(); await bench.settled(bench.symbols[60]); return performance.now() - start');
+    });
+    await chrome.page('Input.dispatchKeyEvent', { type: 'keyUp', ...key });
+    save(`keys-held-${charts}chart`, { afterLastKey: round(held.value), frame: stats(held.frames), cpuPerSwitch: round(held.cpuMs / 60), requests: held.requests, mismatches: await run('return bench.mismatches.length'),
+      selectedInView: await run('const row = document.querySelector(".market-stock-row[data-selected]").getBoundingClientRect(), box = document.querySelector(".market-watch-table").getBoundingClientRect(); return row.top >= box.top && row.bottom <= box.bottom') });
+  }
   if (wants('timeframe')) {
     await open({ indicators: 5 });
     await settle(400);
