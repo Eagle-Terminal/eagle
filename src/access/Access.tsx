@@ -35,6 +35,10 @@ const googleNotices = {
   failed: 'Could not sign in with Google. Please try again.',
 };
 
+function hasSavedSession(project: string) {
+  try { return localStorage.getItem(authStorageKey(project)) !== null; } catch { return false; }
+}
+
 function PasswordFields({ label }: { label: string }) {
   return <>
     <label>{label}<input required type="password" name="password" autoComplete="new-password" minLength={MIN_PASSWORD} /></label>
@@ -224,14 +228,18 @@ export function TerminalAccess({ auth, config, isolated, problem }: {
   const session = useRef<ReturnType<typeof watchAccess> | null>(null);
   useEffect(() => {
     let App: Terminal | undefined;
+    const load = async (): Promise<Terminal> => window.location.pathname === '/admin/monitor'
+      ? (await import('../monitor/Monitor.tsx')).Monitor : (await import('../App.tsx')).App;
+    // With a session saved here, the code downloads while the account is checked. It still opens only once approved, and
+    // a download that fails is tried again then.
+    if (hasSavedSession(config.url)) void load().catch(() => {});
     const watcher = watchAccess(auth, config, (state, actor, email) => {
       const update = () => setState({ state, actor, App, email });
       // Apply the gate before the next paint, including the back/forward cache.
       if (App) flushSync(update);
       else update();
     }, undefined, async () => {
-      App = window.location.pathname === '/admin/monitor'
-        ? (await import('../monitor/Monitor.tsx')).Monitor : (await import('../App.tsx')).App;
+      App = await load();
     });
     session.current = watcher;
     return () => { watcher.close(); session.current = null; };
