@@ -43,6 +43,7 @@ import { displayChartTime, extendedSessionBands } from './barAggregation.ts';
 import type { Bar } from './barAggregation.ts';
 import { HISTORY_RECENT_BARS, benchmarkNeed, coversStudyWindow, coversUtcWindow, emptyBars, historyIntervalOf, historyPilot, historySymbolFor, historyTimeframesFor,
   isHistorySeries, isHistorySymbol, pineLiveDaily, preloadHistory, sourceNeed, useBenchmarkRanges, useChartHistory, useTimeframeRange, utcBenchmarkNeed, weekdaysPerBar } from './historyPilot.ts';
+import { meter } from '../eagleTimings.ts';
 import { useChartWants } from './symbolPrefetch.ts';
 import { intradayBase, intradayMinutes, sameBar } from './intraday.ts';
 import type { IntradayTimeframe, SessionMode } from './intraday.ts';
@@ -1084,6 +1085,10 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   });
   const studySeries = useChartSeries(chart, activeSettings, bars, dailyBars, symbol ?? '', builderResults, coveredBenchmarks, placement, scaleZoom,
     historyPilot ? history.liveSession : undefined, company, events, historyPilot ? history.liveThrough : undefined, openingRange.bars);
+  const chartReady = !!chart && !!bars.length && !opening;
+  useLayoutEffect(() => {
+    if (chartReady && symbol) return meter?.mark('chart', symbol);
+  }, [chartReady, symbol, seriesId, dashboardId]);
   // While the user moves through the history, the older bars of the chart and of its benchmarks are asked for ahead,
   // from the gesture itself (historyTravel.ts). A benchmark on another clock waits for the gesture to settle.
   const travel = useRef<HistoryTravel>(undefined);
@@ -1660,7 +1665,7 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
         apply: applyDrawingTemplate,
         remove: (kind, name) => changeDrawingTemplate(kind, name, undefined),
       }} onClose={() => close()} />}
-    {menu?.kind === 'search' && selectSymbol && <ChartSymbolSearch anchor={menu.anchor} query={searchQuery} setQuery={setSearchQuery}
+    {menu?.kind === 'search' && selectSymbol && <ChartSymbolSearch anchor={menu.anchor} current={symbol ?? undefined} interval={settings.staticMode ? undefined : pilotInterval} query={searchQuery} setQuery={setSearchQuery}
       symbols={searchSymbols ?? []} selectSymbol={selectSymbol} onClose={() => close(true)} />}
     {menu?.kind === 'drawingList' && chart && <DrawingList chart={chart} anchor={menu.anchor} close={() => close(true)} edit={id => {
       close();

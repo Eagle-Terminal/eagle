@@ -13,6 +13,7 @@ import { FlagPalettePreferences } from './dashboard/MarketFlags.tsx';
 import { appPages, isAppPage, isSettingsPageId, managesUsers } from './settingsNavigation.ts';
 import { allJournalDates } from './dashboard/journalView.ts';
 import type { JournalRange } from './dashboard/journalView.ts';
+import { meter } from './eagleTimings.ts';
 import { DashboardGrid } from './dashboard/DashboardGrid.tsx';
 import { AssetAlertNotice } from './dashboard/AlertsPanel.tsx';
 import { ThemeSettings } from './dashboard/ThemeSettings.tsx';
@@ -173,6 +174,7 @@ function Terminal({ workspace: { state, apply: saveWorkspace, commitBuilderProje
     const changesPage = action.type === 'select-dashboard' ||
       action.type === 'create-dashboard' || (action.type === 'delete-dashboard' && action.id === state.activeDashboardId);
     if (!changesPage) return applyWorkspace(action);
+    if (action.type === 'select-dashboard' && action.id !== state.activeDashboardId) meter?.begin('switch');
 
     window.clearTimeout(navigationTimer.current);
     const timer = window.setTimeout(() => setNavigationLoading(true), 650);
@@ -227,6 +229,9 @@ function Terminal({ workspace: { state, apply: saveWorkspace, commitBuilderProje
   const visibleIds = new Set(dashboardTabs.map(item => item.id));
   if (state.activeFolderId === null) dashboardTabs.push(...allItems.filter(item => openedDashboards.includes(item.id) && !visibleIds.has(item.id)));
   const dashboard = allItems.find(item => item.id === state.activeDashboardId);
+  useLayoutEffect(() => {
+    if (dashboard) return meter?.mark('layout');
+  }, [state.activeDashboardId]);
   const layout = useMemo(() => dashboardPreferences(state, dashboard), [state.dashboardDefaults, dashboard?.preferences]);
   const appearance = state.appearance ?? defaultAppearance;
   const theme = (settings ? undefined : dashboard?.theme) ?? appearance.theme;

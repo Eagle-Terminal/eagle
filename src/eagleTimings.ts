@@ -1,0 +1,50 @@
+// Only on the staging site, by explicit opt-in. The numbers stay in this document.
+// "base" repeats the two old request schedules on the same deployment, account and layout.
+const mode = import.meta.env?.EAGLE_ACCESS_ENV === 'staging' && typeof window !== 'undefined'
+  ? new URLSearchParams(window.location.search).get('eaglePerf') : null;
+export const baseline = mode === 'base';
+export const meter = baseline || mode === 'on' ? createMeter() : undefined;
+
+function createMeter() {
+  const box = document.createElement('output');
+  box.setAttribute('aria-label', 'Eagle timings');
+  box.style.cssText = 'position:fixed;bottom:2px;right:2px;z-index:2147483646;background:#071827;color:#a8e8ff;font:12px monospace;pointer-events:none;padding:4px 8px;white-space:pre';
+  document.body.append(box);
+  const recent: string[] = [];
+  let action = 'open', target = '', start = 0, hidden = document.hidden, generation = 0;
+  let pageDone = false, priceDone = false;
+  document.addEventListener('visibilitychange', () => { if (document.hidden) hidden = true; });
+  function begin(name: string, ticker = '') {
+    generation++;
+    action = name;
+    target = ticker;
+    start = performance.now();
+    hidden = document.hidden;
+    pageDone = !!ticker;
+    priceDone = false;
+  }
+  function mark(kind: 'layout' | 'chart', ticker = '') {
+    if ((kind === 'chart' ? priceDone : pageDone) || (target && ticker !== target)) return;
+    const run = generation;
+    // The following frame gives the committed layout / OHLC a chance to paint.
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => {
+        if (generation !== run || (kind === 'chart' ? priceDone : pageDone)) return;
+        if (kind === 'chart') priceDone = true;
+        else pageDone = true;
+        const ms = Math.round(performance.now() - start);
+        // Keep only timings of completed requests. No URLs, queries or responses are retained.
+        const network = performance.getEntriesByType('resource').filter(entry =>
+          entry.startTime >= start && entry.name.startsWith(location.origin + '/api/chart-history?'));
+        const cost = network.length ? Math.round(Math.max(...network.map(e => e.duration))) + 'ms' : '–';
+        const label = [mode, action, kind, ticker, hidden ? 'hidden' : ms + 'ms', 'hist', cost].filter(Boolean).join(' ');
+        recent.push(label);
+        if (recent.length > 6) recent.shift();
+        box.textContent = recent.join('\n');
+      });
+    });
+    let second = 0;
+    return () => { cancelAnimationFrame(first); cancelAnimationFrame(second); };
+  }
+  return { begin, mark };
+}

@@ -2,6 +2,7 @@
 // browser cache. A chart tells which series it needs for the ticker it shows; a watchlist tells its order and the ticker
 // chosen in it. The neighbours of that ticker are asked for the same series, the nearest first, ahead in the direction
 // of travel. Nothing here pins the cache: a ticker never chosen leaves it like any other unused series.
+import { baseline } from '../eagleTimings.ts';
 import { useEffect, useRef } from 'react';
 import { historyPilot, preloadHistory, withdrawHistory } from './historyPilot.ts';
 import { HISTORY_INITIAL_BARS, historySymbolFor, isCryptoSymbol, isHistorySeries } from './historyUniverse.ts';
@@ -144,6 +145,27 @@ export function prepareSymbol(ticker: string, selected: string | null) {
   for (const chart of charts.values()) if (chart.symbol === own) for (const { interval, bars } of chart.wants) {
     if (isHistorySeries(symbol, interval)) void preloadHistory(symbol, interval, bars, () => true).catch(() => {});
   }
+}
+
+// Only a settled, exact ticker in the chart's own search. One head per open dialog,
+// with no live subscription, daily study fan-out or older pages for unchosen symbols.
+export function useSearchHead(query: string, ticker: string | undefined, current: string | undefined, interval: HistoryInterval | undefined) {
+  const sent = useRef(false);
+  useEffect(() => {
+    if (baseline || !historyPilot || !interval || !ticker || sent.current ||
+        ticker.length < 3 || query.trim().toUpperCase() !== ticker) return;
+    const symbol = historySymbolFor(ticker);
+    if (!symbol || historySymbolFor(current) === symbol || !isHistorySeries(symbol, interval)) return;
+    const timer = setTimeout(() => {
+      if (document.hidden || Date.now() < pausedUntil || running.size >= MAX_REQUESTS) return;
+      sent.current = true;
+      void preloadHistory(symbol, interval, 1, () => !document.hidden).catch(() => {
+        // A speculative failure must not block a real selection.
+        pausedUntil = Date.now() + PAUSE_AFTER_FAILURE_MS;
+      });
+    }, 140);
+    return () => clearTimeout(timer);
+  }, [query, ticker, current, interval]);
 }
 
 /** Sets how many tickers are loaded ahead (0 turns it off), or restores the default (tests and measurements). */

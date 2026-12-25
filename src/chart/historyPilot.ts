@@ -1,3 +1,4 @@
+import { baseline } from '../eagleTimings.ts';
 import { eagleFetch } from '../eagleFetch.ts';
 import { dailyRevision, observeDailyRevision, onDailyRevision, resetDailyRevisions } from './dailyRevision.ts';
 import { HEADS_PER_REQUEST, headBatch, type HeadBatch } from './historyHeads.ts';
@@ -999,7 +1000,11 @@ export function useTimeframeRange(symbol?: HistorySymbol, timeframe?: HistoryTim
   // `visible`: candles on screen; with it, the historical scroll asks blocks sized by scrollBlock.
   const block = useMemo(() => visible && timeframe ? scrollBlock(visible, timeframe, mode) : undefined, [visible, timeframe, mode]);
   const range = useChartRange(symbol, timeframe && historyIntervalOf(timeframe), source?.need, prefetch, source?.scale ?? 1, storedTarget, block);
-  const sessions = useLiveSessions(symbol && timeframe && range.atHead ? [symbol] : []);
+  // For a view that explicitly follows the latest bar the head is already known to be
+  // needed. Overlap the session with that first page instead of waiting a round trip.
+  // Keep the old subscription rule for dated ranges, failures and unsupported intervals.
+  const openingHead = !baseline && need?.end === null && range.loading && !range.bars;
+  const sessions = useLiveSessions(symbol && timeframe && (range.atHead || openingHead) ? [symbol] : []);
   const live = symbol ? sessions.get(symbol) : undefined;
   const result = useMemo(() => !range.bars || range.from === undefined || range.to === undefined || !timeframe ? undefined :
     groupedStretch({ from: range.from, to: range.to, bars: range.bars }, timeframe, mode, live), [timeframe, mode, range.bars, range.from, range.to, live]);
