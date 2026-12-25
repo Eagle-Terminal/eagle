@@ -369,3 +369,22 @@ it('a long trip makes room by dropping series no chart shows, the oldest used fi
   assertBars(control.chart, [...daily(service, 'AAPL'), ...shownBars(control.chart).filter(bar => day(bar.time) === '2026-12-08') as Bar[]], 'AAPL');
   service.close();
 });
+
+it('a trip longer than the whole cache goes on, within its limit, and coming back is right too', async () => {
+  const service = chartService();
+  configureHistoryCache({ maxBars: 1300 });
+  const { control } = await open(service, 'AAPL', '1D');
+  const { chart } = control;
+  await zoom(chart, 100, 4);
+  const official = daily(service, 'AAPL');
+  const check = (label: string) => {
+    assert.ok(historyCacheStats().bars <= 1300, `${label}: ${historyCacheStats().bars} bars held`);
+    const shown = closed(chart).map(bar => bar.time);
+    assert.deepEqual(shown, official.map(bar => bar.time).filter(time => time >= shown[0] && time <= shown.at(-1)!), label + ': none missing or repeated');
+  };
+  await travelTo(service, chart, '2018-01-10');
+  check('there');
+  await travelTo(service, chart, '2024-01-10', -800);
+  check('back');
+  service.close();
+});

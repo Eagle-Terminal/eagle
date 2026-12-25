@@ -162,14 +162,18 @@ async function travel({ speed, bars, forward = false, hold = false, ms = 20_000,
   const { left, top, width, height } = await run('return bench.plot()');
   const y = top + height * 0.3, near = left + 40, far = left + width - 120;
   const mouse = (type, x, extra = {}) => chrome.page('Input.dispatchMouseEvent', { type, x, y, pointerType: 'mouse', ...extra });
+  // Counted from the first gesture, the zoom included: a build that loads during it must not start the drag with a hidden
+  // lead. Frames and CPU are those of the drag.
+  const bytes = server.state.bars, asked = server.state.requests.length;
+  await run('bench.watchTrip()');
   if (spacing) {
     // Zoomed out first by Ctrl+wheel over the newest bars, as a person does to see years at once.
     await run(`const el = document.querySelector(".chart-panel-canvas"), box = el.getBoundingClientRect(); for (let i = 0; i < 200 && bench.place().visible < box.width / ${spacing}; i++) { el.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40, clientX: box.left + 200, clientY: box.top + 200 })); await new Promise(requestAnimationFrame); }`);
     await settle(rest);
   }
-  const start = await run('return bench.place()'), bytes = server.state.bars, asked = server.state.requests.length;
+  const start = await run('return bench.place()');
   const m = await measured(async () => {
-    await run('bench.watchTrip()');
+    await run('bench.dragStarts()');
     const begin = performance.now();
     let place = start;
     // Wheel notches, touchpad steps and repeated keys, about 60 or 30 a second.

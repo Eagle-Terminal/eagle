@@ -56,7 +56,7 @@ Requisito para a futura integração entre o salvamento automático da visão do
 - Somar as velas anteriores necessárias para aquecer os indicadores ativos até a primeira vela visível. Dois anos no diário representam cerca de 500 velas para ações dos EUA. Uma SMA de 200 precisa de mais 199 velas anteriores para ter valor desde a primeira vela visível, quando o histórico existe.
 - Consultar as faixas já carregadas no cache e buscar apenas as lacunas. Quando houver paginação, continuar até cobrir a visão e o histórico necessário aos indicadores, respeitando os limites do serviço e do provedor.
 - Manter o zoom e a faixa escolhida ao carregar blocos parciais. Exibir o estado de carregamento enquanto ainda faltarem dados. Se a faixa exceder o histórico disponível, sinalizar a limitação e manter a visão escolhida.
-- Depois de um gesto do usuário, buscar um bloco anterior em segundo plano quando a reserva de velas se aproximar da borda do histórico, contando o aquecimento. Essa busca respeita o orçamento do cache e preserva a posição horizontal do gráfico.
+- Depois de um gesto do usuário, buscar um bloco anterior em segundo plano quando a reserva de velas se aproximar da borda do histórico, contando o aquecimento. Essa busca respeita o orçamento do cache e preserva a posição horizontal do gráfico. Desde 25/12/2026 ela também acontece durante o gesto (ver "Navegação pelo histórico").
 
 ## Critérios de aceite
 
@@ -142,6 +142,7 @@ Segundo bloco dos 20 timeframes: 1m, 5m, 15m, 30m, 1h, 2h, 4h, 6h, 8h e 12h para
 - Com o histórico frio, o painel mantém o aviso de carregamento até ter essas velas, ou até a fonte confirmar que não há histórico mais antigo, e só então mostra o gráfico já preenchido. Não há gráfico parcial que cresça na tela.
 - As 300 velas recentes (mais o aquecimento) entram na abertura quando já estão no SQLite: o navegador as pede com `source=stored`, que lê só o banco e nunca chama a Alpaca. Nenhuma busca é feita só para chegar a 300.
 - O trecho além disso vem quando a pessoa rola em direção à borda (busca antecipada com `priority=background`), sem mudar a posição do gráfico.
+- Se a borda for alcançada antes de o trecho chegar, na velocidade atual, o pedido passa a valer como o de um gráfico aberto (sem `priority=background`).
 - Os pedidos à Alpaca têm prioridade: sessão em curso, depois gráficos abertos, depois a busca antecipada. Um limitador global segura as páginas de qualquer minuto em 180 (`EAGLE_HISTORY_PAGES_PER_MINUTE`), das quais as últimas 10 ficam reservadas para a sessão em curso. O tempo limite de 15 s vale por página, sem contar a espera na fila; o navegador espera até 90 s por uma resposta.
 - Ao reabrir um ativo, o serviço lê as faixas gravadas e pede à Alpaca só o trecho ausente, com 5 barras de sobreposição para conferir correções e splits.
 
@@ -250,6 +251,23 @@ Consolida as regras do gráfico para os 2.017 instrumentos (2.002 ações e fund
 | Histórico longo: 12M desde o primeiro pregão de 2016. | registrada | `chartRules.test.tsx`: "long history…" |
 | Split: todas as velas na tela são ajustadas, inclusive as agrupadas. | registrada | `chartRules.test.tsx`: "a split adjusts every bar on screen…"; `historyPilot.test.tsx`: "drops the whole series when an older range reveals a split…" |
 | RS intraday: a linha compara cada vela com a vela do benchmark do mesmo horário. Num ativo com lacunas de negociação, o benchmark é pedido pelas datas que as velas do gráfico cobrem, não pela mesma quantidade de velas. | registrada (alinhamento pelo horário); aprovada em 10/12/2026 (pedido pelas datas) | `chartRules.test.tsx`: "RS line intraday: a thinly traded asset is compared with the benchmark bar of the same time"; `historyTimeframes.test.tsx`: "asks for the benchmark over the dates of a thinly traded chart, not for its count of bars" |
+
+## Navegação pelo histórico
+
+Pedido em 25/12/2026. Código: `src/chart/historyTravel.ts` (quando pedir e quanto), `historyPilot.ts` (cache) e `ChartPanel.tsx`. Medições em `docs/chart-history-performance.md`.
+
+| Regra | Testes (`historyTravel.test.tsx`) |
+|---|---|
+| Velas antigas são pedidas durante o gesto (arrasto, roda, zoom, teclado, toque), antes de a borda aparecer. | "asks for older bars with the button still down…" |
+| A chegada delas não muda as velas sob os pixels, o zoom nem a escala manual, e nada é salvo com o botão pressionado. | o mesmo; "zooming in and out while they arrive…" |
+| Quanto mais rápido o gesto e mais lenta a conexão, mais cedo e maior o pedido. | "a faster drag and a slower connection…" |
+| Um trecho já carregado não é pedido de novo, no navegador nem na Alpaca. | "AAPL from 2026 to 2020…"; "another panel over the same SQLite file…" |
+| Nada é pedido antes da primeira vela do ativo. | "weekly chart…"; "a recent listing…" |
+| Com o serviço em falha, as velas ficam e os pedidos param até "Retry" ou uma pausa crescente (2 s a 60 s). | "while the service fails…" |
+| Indicadores depois de uma viagem têm os valores de um cálculo completo sobre as mesmas velas. | "5/10/20 studies after a trip…" |
+| Trocar de ativo ou de timeframe no meio de uma carga mostra só as velas do novo. | "another ticker/timeframe while older bars are on their way…" |
+| Um gráfico movido pela sincronização carrega o próprio histórico. | "a chart moved by the one it is synchronized with…" |
+| Uma viagem longa libera espaço das séries que nenhum gráfico mostra, da usada há mais tempo para a mais recente. | "a long trip makes room…" |
 
 # Gráfico — cripto
 

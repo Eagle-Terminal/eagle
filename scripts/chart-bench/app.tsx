@@ -245,9 +245,10 @@ function watchTrip() {
   };
   nativeFrame(frame);
 }
+const dragStarts = () => { trip!.gaps = []; };
 const tripResult = () => { trip!.stop(); const { stop: _stop, ...rest } = trip!; return rest; };
 
-Object.assign(window, { bench: { probe, place, watchTrip, tripResult, warmup, symbols, select, walk, timeframe, input, watchInput, plot, drawn, settled, shown, mismatches, tick: refreshLiveSessions, cache: historyCacheStats,
+Object.assign(window, { bench: { probe, place, watchTrip, dragStarts, tripResult, warmup, symbols, select, walk, timeframe, input, watchInput, plot, drawn, settled, shown, mismatches, tick: refreshLiveSessions, cache: historyCacheStats,
   opened: drawn(symbols[0], query.get('timeframe') ?? undefined, 30_000) } });
 const { App } = await import('../../src/App.tsx');
 Object.assign((window as unknown as { bench: object }).bench, { startedAt, renderedAt: performance.now() });
