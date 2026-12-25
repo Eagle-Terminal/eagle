@@ -42,14 +42,14 @@ import { navigateTime } from './engine/interaction.ts';
 import { displayChartTime, extendedSessionBands } from './barAggregation.ts';
 import type { Bar } from './barAggregation.ts';
 import { HISTORY_RECENT_BARS, benchmarkNeed, coversStudyWindow, coversUtcWindow, emptyBars, historyIntervalOf, historyPilot, historySymbolFor, historyTimeframesFor,
-  isHistorySeries, isHistorySymbol, pineLiveDaily, sourceNeed, useBenchmarkRanges, useChartHistory, useTimeframeRange, utcBenchmarkNeed, weekdaysPerBar } from './historyPilot.ts';
+  isHistorySeries, isHistorySymbol, pineLiveDaily, preloadHistory, sourceNeed, useBenchmarkRanges, useChartHistory, useTimeframeRange, utcBenchmarkNeed, weekdaysPerBar } from './historyPilot.ts';
 import { useChartWants } from './symbolPrefetch.ts';
 import { intradayBase, intradayMinutes, sameBar } from './intraday.ts';
 import type { IntradayTimeframe, SessionMode } from './intraday.ts';
 import { HISTORY_SWITCH_BARS, anchorView, barsAfter, captureView, carryView, followingNow, indicatorWarmup, keepAnchor, leaveFraming, openingView, placeFraming,
   placeView, restoreView, switchPlacement, switchRequest, untouchedFraming, viewNeed } from './chartView.ts';
 import type { ChartViews, HistoryNeed, PlacedView, PriceFraming, SavedChartView, SwitchRequest } from './chartView.ts';
-import type { HistorySymbol, HistoryTimeframe } from './historyPilot.ts';
+import type { HistoryInterval, HistorySymbol, HistoryTimeframe } from './historyPilot.ts';
 import { isCryptoSymbol } from './historyUniverse.ts';
 import { isIntraday, parseTimeframe, timeframeCount, timeframeInfo } from './timeframes.ts';
 import { engineSeriesType, isBarChart, isCandleChart, priceData } from './priceSeries.ts';
@@ -1371,6 +1371,15 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     { key: 'action:add', label: 'Add', short: '', icon: addIcon,
       activate: (anchor?: HTMLButtonElement) => { if (anchor) openPicker(anchor); } },
   ];
+  /** Loads the bars another timeframe of this ticker opens with: the newest ones a switch counts, and the warm-up. */
+  function prepareTimeframe(timeframe: Timeframe) {
+    const target = symbolTimeframes.find(item => item === timeframe);
+    if (!pilotSymbol || !target || target === pilotTimeframe) return;
+    const bars = HISTORY_SWITCH_BARS + indicatorWarmup(availableIndicators.filter(item => indicatorVisible(item, timeframe)), timeframe);
+    const load = (interval: HistoryInterval, count: number) => void preloadHistory(pilotSymbol, interval, count, () => true).catch(() => {});
+    load(historyIntervalOf(target), sourceNeed({ end: null, bars }, target, mode).need.bars);
+    if (isIntraday(target)) load('1D', 1);
+  }
   const shortcuts: Shortcut[] = [
     ...actionItems,
     ...library.templates.map(item => ({ key: 'template:' + item.id, label: item.name, short: item.icon || item.name.slice(0, 3).toUpperCase(), activate: () => applyTemplate(item) })),
@@ -1382,7 +1391,7 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
       key: 'timeframe:' + item.id, label: item.name, short: item.short,
       barShort: item.id.endsWith('m') ? String(timeframeCount(item.id))
         : item.id.endsWith('h') ? String(timeframeCount(item.id) * 60) : undefined,
-      activate: () => choose(current => ({ ...current, timeframe: item.id })) })),
+      activate: () => choose(current => ({ ...current, timeframe: item.id })), prepare: () => prepareTimeframe(item.id) })),
     ...drawingShortcuts(setDrawing),
     ...Object.entries(library.drawingTemplates ?? {}).flatMap(([tool, templates]) =>
       (templates ?? []).map(template => ({ key: `drawingTemplate:${tool}:${template.name}`, label: template.name,

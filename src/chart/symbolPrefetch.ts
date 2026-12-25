@@ -10,8 +10,9 @@ import type { HistoryInterval } from './historyUniverse.ts';
 /** The newest bars of a stored series a chart needs, for the ticker it shows. */
 export type SeriesWant = { interval: HistoryInterval; bars: number };
 
-// Chosen by measurement (docs/chart-performance.md): the tickers ahead when each one is looked at, and when the list is
-// run through faster than FAST_STEP_MS per ticker.
+// Chosen by measurement (docs/chart-performance.md): the tickers ahead while the list is walked one by one, and when it
+// is run through faster than FAST_STEP_MS per ticker. Until then, only the next one, so a list nobody walks costs little.
+const AHEAD_IDLE = 1;
 const AHEAD = 3;
 const AHEAD_FAST = 5;
 const FAST_STEP_MS = 200;
@@ -27,7 +28,7 @@ const PAUSE_AFTER_FAILURE_MS = 60_000;
 
 let ahead: number | undefined;
 const charts = new Map<object, { symbol: string; wants: SeriesWant[] }>();
-const lists = new Map<object, { symbols: readonly string[]; selected: string; direction: 1 | -1; fast: boolean }>();
+const lists = new Map<object, { symbols: readonly string[]; selected: string; direction: 1 | -1; depth: number; fast: boolean }>();
 type Job = { id: string; symbol: string; interval: HistoryInterval; bars: number };
 let queue: Job[] = [];
 let requests = MAX_REQUESTS;
@@ -48,13 +49,13 @@ function plan() {
   scheduled = undefined;
   const jobs = new Map<string, Job>();
   const selected = new Set<string>();
-  for (const { symbols, selected: ticker, direction, fast } of lists.values()) {
+  for (const { symbols, selected: ticker, direction, depth } of lists.values()) {
     const own = historySymbolFor(ticker);
     if (!own) continue;
     const wants = [...charts.values()].filter(chart => chart.symbol === own).flatMap(chart => chart.wants);
     for (const want of wants) selected.add(`${own}|${want.interval}`);
     if (document.hidden || Date.now() < pausedUntil) continue;
-    for (const next of neighbours(symbols, ticker, direction, ahead ?? (fast ? AHEAD_FAST : AHEAD))) {
+    for (const next of neighbours(symbols, ticker, direction, ahead ?? depth)) {
       const symbol = historySymbolFor(next);
       // The bars a pair needs are counted on another calendar than a stock's.
       if (!symbol || isCryptoSymbol(symbol) !== isCryptoSymbol(own)) continue;
@@ -108,7 +109,7 @@ export function useChartWants(symbol: string | undefined, wants: readonly Series
 
 /** Loads ahead the tickers around `selected` in the order a mounted list shows them. */
 export function useSymbolPrefetch(symbols: readonly string[], selected: string | null) {
-  const travel = useRef<{ selected: string; index: number; at: number; direction: 1 | -1 }>(undefined);
+  const travel = useRef<{ selected: string; index: number; at: number; direction: 1 | -1; walking: boolean }>(undefined);
   const id = historyPilot && selected ? symbols.join(',') : '';
   useEffect(() => {
     if (!id || !selected) return;
@@ -120,10 +121,11 @@ export function useSymbolPrefetch(symbols: readonly string[], selected: string |
     const at = performance.now();
     // Sorting or filtering the list keeps the direction; only choosing another ticker changes it.
     const direction = !moved ? previous?.direction ?? 1 : index < previous.index ? -1 : 1;
-    const fast = !!moved && at - previous.at < FAST_STEP_MS;
-    travel.current = { selected, index, at: moved || !previous ? at : previous.at, direction };
+    const fast = !!moved && Math.abs(index - previous.index) === 1 && at - previous.at < FAST_STEP_MS;
+    const walking = moved ? Math.abs(index - previous.index) === 1 : !!previous?.walking;
+    travel.current = { selected, index, at: moved || !previous ? at : previous.at, direction, walking };
     const list = {};
-    lists.set(list, { symbols: order, selected, direction, fast });
+    lists.set(list, { symbols: order, selected, direction, fast, depth: !walking ? AHEAD_IDLE : fast ? AHEAD_FAST : AHEAD });
     schedule();
     const visibility = () => schedule();
     document.addEventListener('visibilitychange', visibility);
@@ -133,6 +135,15 @@ export function useSymbolPrefetch(symbols: readonly string[], selected: string |
       schedule();
     };
   }, [id, selected]);
+}
+
+/** The pointer went down on a ticker: its bars are asked for before the click that chooses it, in place of `selected`. */
+export function prepareSymbol(ticker: string, selected: string | null) {
+  const symbol = historySymbolFor(ticker), own = historySymbolFor(selected);
+  if (!historyPilot || !symbol || !own || symbol === own || isCryptoSymbol(symbol) !== isCryptoSymbol(own)) return;
+  for (const chart of charts.values()) if (chart.symbol === own) for (const { interval, bars } of chart.wants) {
+    if (isHistorySeries(symbol, interval)) void preloadHistory(symbol, interval, bars, () => true).catch(() => {});
+  }
 }
 
 /** Sets how many tickers are loaded ahead (0 turns it off), or restores the default (tests and measurements). */

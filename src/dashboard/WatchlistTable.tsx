@@ -9,6 +9,7 @@ import {
   MAX_COLUMN_TEMPLATES, WATCH_FLAGS, setWatchFlag, watchColumnValue, watchValue, watchFormulaValue, sortWatchSymbols, DEFAULT_WATCH_COLUMNS, MAX_WATCH_COLUMN_WIDTH, MIN_WATCH_COLUMN_WIDTH, WATCH_COLUMN_IDS, WATCH_COLUMNS, moveWatchItem, isNumericWatchColumn, watchColumnField,
 } from './marketData.ts';
 import type { ColumnTemplate, CompanyGroupColumn, MarketData, WatchColumn, WatchColumnId, WatchList, WatchSort, UpdateMarket } from './marketData.ts';
+import { prepareSymbol } from '../chart/symbolPrefetch.ts';
 import { useWatchDrag } from './watchDrag.ts';
 import { filterMetricGroups, MetricGroup } from './MetricGroups.tsx';
 import { MetricCatalogPicker } from '../metrics/MetricCatalogPicker.tsx';
@@ -350,7 +351,8 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
       </tr></thead>
       <tbody ref={rows}>{symbols.map(symbol => {
         const rowDrag = !assets.active && rowDragEnabled && list;
-        return <tr key={symbol} className="market-stock-row" data-selected={selected === symbol || undefined} onClick={() => assets.active ? assets.toggle(symbol) : selectSymbol(symbol)} onContextMenu={event => {
+        return <tr key={symbol} className="market-stock-row" data-selected={selected === symbol || undefined} onPointerDown={event => { if (event.button === 0 && !assets.active) prepareSymbol(symbol, selected); }}
+          onClick={() => assets.active ? assets.toggle(symbol) : selectSymbol(symbol)} onContextMenu={event => {
           const anchor = event.currentTarget.querySelector<HTMLButtonElement>('[scope="row"] button') ?? event.currentTarget;
           event.preventDefault();
           setAssetMenu({ id: crypto.randomUUID(), symbol, anchor, point: { x: event.clientX, y: event.clientY } });

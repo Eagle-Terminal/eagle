@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';
 import { act, useState } from 'react';
 import { configureHistoryCache, historyCacheStats, useChartHistory } from './historyPilot.ts';
-import { configurePrefetch, neighbours, useChartWants, useSymbolPrefetch } from './symbolPrefetch.ts';
+import { configurePrefetch, neighbours, prepareSymbol, useChartWants, useSymbolPrefetch } from './symbolPrefetch.ts';
 import type { SeriesWant } from './symbolPrefetch.ts';
 
 const LIST = ['AAPL', 'MSFT', 'NVDA', 'TSLA', 'AMD', 'META', 'AMZN', 'GOOGL', 'NFLX', 'PLTR'];
@@ -22,6 +22,13 @@ function List({ selected, symbols = LIST }: { selected: string | null; symbols?:
 }
 const Screen = ({ selected, symbols, wants }: { selected: string; symbols?: string[]; wants?: SeriesWant[] }) =>
   <><List selected={selected} symbols={symbols} /><Chart symbol={selected} wants={wants} /></>;
+
+let choose: (symbol: string) => void;
+function Terminal() {
+  const [selected, setSelected] = useState('AAPL');
+  choose = setSelected;
+  return <Screen selected={selected} />;
+}
 
 const settle = (ms = 0) => act(async () => { for (let i = 0; i < 8; i++) await new Promise(resolve => setTimeout(resolve, i ? 0 : ms)); });
 /** The close of a ticker's bars is its place in the list, so a chart tells whose bars it draws. */
@@ -65,12 +72,11 @@ describe('loading watchlist tickers ahead', () => {
 
   it('draws the next ticker from the cache in the commit that chooses it, with its own candles', async () => {
     const { calls } = service();
-    await render(<Screen selected="AAPL" />);
+    await render(<Terminal />);
     await settle();
-    assert.deepEqual(calls, ['AAPL 1D', 'MSFT 1D', 'NVDA 1D', 'TSLA 1D'], 'the chosen ticker first, then three ahead');
+    assert.deepEqual(calls, ['AAPL 1D', 'MSFT 1D'], 'the chosen ticker first, then the next one while nobody walks the list');
     for (const symbol of LIST.slice(1, 6)) {
-      await cleanup();
-      await render(<Screen selected={symbol} />);
+      await act(async () => choose(symbol));
       assert.equal(byLabel('Chart').textContent, `${symbol} ${closeOf(symbol)}`);
       await settle();
     }
@@ -86,12 +92,7 @@ describe('loading watchlist tickers ahead', () => {
 
   it('gives up what the list moved away from, never the chosen ticker', async () => {
     const { calls, aborted, held } = service({ hold: true });
-    let choose = (_: string) => {};
-    function Terminal() {
-      const [selected, setSelected] = useState('AAPL');
-      choose = setSelected;
-      return <Screen selected={selected} />;
-    }
+    configurePrefetch(3);
     await render(<Terminal />);
     await settle();
     assert.deepEqual(calls, ['AAPL 1D', 'MSFT 1D', 'NVDA 1D', 'TSLA 1D']);
@@ -106,6 +107,37 @@ describe('loading watchlist tickers ahead', () => {
     await act(async () => { for (const { answer } of held) answer(); });
     await settle();
     assert.equal(byLabel('Chart').textContent, `NFLX ${closeOf('NFLX')}`, 'late answers of other tickers never reach the chart');
+  });
+
+  it('goes deeper while the list is walked ticker by ticker, and back to one after a jump', async () => {
+    const { calls } = service();
+    await render(<Terminal />);
+    await settle(220);
+    await act(async () => choose('MSFT'));
+    await settle();
+    assert.deepEqual(calls, ['AAPL 1D', 'MSFT 1D', 'NVDA 1D', 'TSLA 1D', 'AMD 1D'], 'three ahead');
+    await act(async () => choose('NVDA'));
+    await settle();
+    assert.deepEqual(calls.slice(5), ['META 1D', 'AMZN 1D', 'GOOGL 1D'], 'five ahead when it is run through');
+    await act(async () => choose('PLTR'));
+    await settle();
+    await act(async () => choose('AAPL'));
+    await settle();
+    assert.deepEqual(calls.slice(8), ['PLTR 1D', 'NFLX 1D'], 'after a jump, the tickers beside it only');
+  });
+
+  it('asks for a ticker when the pointer goes down on it, once', async () => {
+    const { calls } = service({ hold: true });
+    await render(<Terminal />);
+    await settle();
+    calls.length = 0;
+    prepareSymbol('NFLX', 'AAPL');
+    prepareSymbol('BTCUSD', 'AAPL');
+    prepareSymbol('AAPL', 'AAPL');
+    assert.deepEqual(calls, ['NFLX 1D']);
+    await act(async () => choose('NFLX'));
+    await settle();
+    assert.equal(calls.filter(call => call === 'NFLX 1D').length, 1, 'the chart joins that request');
   });
 
   it('stops for a while when the service refuses work, without an error on the chart', async () => {
@@ -131,7 +163,7 @@ describe('loading watchlist tickers ahead', () => {
     hidden.mock.restore();
     await act(async () => { document.dispatchEvent(new window.Event('visibilitychange')); });
     await settle();
-    assert.equal(calls.length, 4, 'and starts once the tab is shown');
+    assert.deepEqual(calls, ['AAPL 1D', 'MSFT 1D'], 'and starts once the tab is shown');
     await cleanup();
     await render(<Screen selected="AMZN" symbols={['AMZN', 'BTCUSD']} />);
     await settle();
