@@ -51,6 +51,11 @@ rpc_functions as (
   from pg_proc p where p.pronamespace='eagle_rpc'::regnamespace
     or (p.pronamespace='public'::regnamespace and p.proname ~ '^(eagle_team_|library_)')
 ),
+guest_functions as (
+  select p.oid, p.pronamespace='public'::regnamespace as exposed, p.prosecdef, p.proconfig
+  from pg_proc p where p.pronamespace='eagle_guest'::regnamespace
+    or (p.pronamespace='public'::regnamespace and p.proname ~ '^eagle_guest_')
+),
 community_tables as (
   select c.oid, c.relname, c.relrowsecurity, c.relnamespace='public'::regnamespace as exposed
   from pg_class c where c.relkind in ('r','p') and (
@@ -147,15 +152,23 @@ checks(check_name, ok) as (
     has_schema_privilege(role_name,'eagle_team','usage,create')
     or has_schema_privilege(role_name,'eagle_private','usage,create')
     or has_schema_privilege(role_name,'eagle_rpc','create')
-    or has_schema_privilege(role_name,'eagle_rpc','usage') <> (role_name='authenticated'))),
-  ('community.rpc', (select count(*)=23 and count(*) filter (where exposed)=11
+    or has_schema_privilege(role_name,'eagle_rpc','usage') <> (role_name='authenticated')
+    or has_schema_privilege(role_name,'eagle_guest','create')
+    or has_schema_privilege(role_name,'eagle_guest','usage') <> (role_name='anon'))),
+  ('community.rpc', (select count(*)=25 and count(*) filter (where exposed)=12
     and count(*) filter (where not exposed and proname='member_id')=1
     and bool_and(prosecdef<>exposed and coalesce(proconfig @> array['search_path=""'],false)
       and has_function_privilege('authenticated',oid,'execute')
       and not has_function_privilege('anon',oid,'execute')
       and not has_function_privilege('service_role',oid,'execute')
       and not has_function_privilege('eagle_api',oid,'execute')) from rpc_functions)),
-  ('community.private_data', (select count(*)=15 and count(*) filter (where exposed)=7
+  ('community.guest_rpc', (select count(*)=2 and count(*) filter (where exposed)=1
+    and bool_and(prosecdef<>exposed and coalesce(proconfig @> array['search_path=""'],false)
+      and has_function_privilege('anon',oid,'execute')
+      and not has_function_privilege('authenticated',oid,'execute')
+      and not has_function_privilege('service_role',oid,'execute')
+      and not has_function_privilege('eagle_api',oid,'execute')) from guest_functions)),
+  ('community.private_data', (select count(*)=16 and count(*) filter (where exposed)=7
       and bool_and(relrowsecurity) from community_tables)
     and not exists (select from community_tables t cross join data_roles r
       where (not t.exposed or r.role_name<>'authenticated')

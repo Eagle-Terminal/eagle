@@ -18,3 +18,9 @@ Somente o desenvolvimento local sem configuração de acesso permite abrir o ter
 O arquivo `supabase/tests/team_accounts.sql` executa em uma transação que é revertida no fim. Ele verifica confirmação de e-mail, unicidade de username, convites, identidade do autor, separação dos chats e liberação e revogação de notas. Execute em um banco de teste após a migração.
 
 O Notebook compartilha uma cópia da versão salva. Gestores podem ajustar o acesso em **Team → Theses** e registrar decisões no **Notebook → Thesis Reports → Team Reports → Audit**. O autor pode ler as revisões da equipe. A suíte SQL cobre leitura por gestores e autores, recusa de auditoria por analistas e isolamento de contas que não pertencem à equipe.
+
+## Dashboards de clientes
+
+A migração `20261222112410_journal_collaborators.sql` adiciona **Team → Collaborators**. O gestor escolhe um layout e os dados do Journal que quer publicar. O visitante abre uma cópia somente leitura pelo link e pode ajustar a disposição dos apps do Journal na sessão dele. O gestor pode atualizar a cópia ou revogar o link.
+
+Mantenha `eagle_guest` fora dos esquemas expostos pela Data API. A RPC pública aceita o identificador do link e devolve apenas a cópia correspondente. A suíte Team verifica a leitura sem login, a restrição de publicação a gestores e a revogação. A migração precisa estar aplicada no banco do mesmo ambiente do deploy.

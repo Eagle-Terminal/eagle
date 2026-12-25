@@ -11,7 +11,7 @@ assert.match(database ?? '', /^eagle_test\w*$/, 'Set PGDATABASE to a disposable 
 const migrations = new URL('../migrations/', import.meta.url);
 const files = (await readdir(migrations)).filter(name => name.endsWith('.sql')).sort();
 const target = files.findIndex(name => name.endsWith('_open_registration.sql'));
-assert.equal(target, 10, 'Ten earlier migrations are expected');
+assert.equal(target, 11, 'Eleven earlier migrations are expected');
 
 const db = new Client({ database, host: '127.0.0.1', user: process.env.PGUSER || 'postgres', statement_timeout: 20000 });
 await db.connect();

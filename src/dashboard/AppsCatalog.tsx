@@ -15,7 +15,7 @@ type CatalogPosition = { kind: string; section: CatalogSection };
 type CatalogDropTarget = { section: CatalogSection; insertion?: CatalogInsertion };
 type CatalogControl = CatalogPosition & { action: 'menu' | 'delete'; anchor: HTMLButtonElement };
 
-export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, onPreference, onAdd, onDelete, onMove, onSetExpanded, onDragStart, onDragEnd, onClose, onOpenAppPage, themeSettings, onAddSeparator, soundsEnabled = true }: {
+export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, onPreference, onAdd, onDelete, onMove, onSetExpanded, onDragStart, onDragEnd, onClose, onOpenAppPage, themeSettings, onAddSeparator, soundsEnabled = true, journalOnly = false }: {
   apps: CatalogApp[];
   preferences?: CatalogPreferences;
   layout?: typeof DEFAULT_PREFERENCES;
@@ -31,6 +31,7 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
   soundsEnabled?: boolean;
   onAddSeparator?: () => void;
   onOpenAppPage: (page: 'builder' | 'public-library') => void;
+  journalOnly?: boolean;
 }) {
   const [query, setQuery] = useState('');
   const [addFailed, setAddFailed] = useState(false);
@@ -48,7 +49,7 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
     const normalized = normalizeSearch(label);
     return words.every(word => normalized.includes(word));
   };
-  const groups = CATALOG_SECTIONS.map(section => {
+  const groups = CATALOG_SECTIONS.filter(section => !journalOnly || section === 'JOURNAL').map(section => {
     const categoryMatches = matchesSearch(section);
     const matches = catalogSectionApps(apps, section, preferences).filter(app => app.kind !== 'separator' && matchesSearch(`${section} ${app.name}`));
     return { section, categoryMatches, matches };
@@ -69,7 +70,7 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
   }, [onClose]);
 
   function canDrop(section: CatalogSection, insertion?: CatalogInsertion) {
-    if (!dragSource || insertion?.kind === dragSource.kind) return false;
+    if (journalOnly || !dragSource || insertion?.kind === dragSource.kind) return false;
     if (dragSource.section === section) return insertion !== undefined;
     return section !== 'FAVORITES' || !preferences?.favorites?.includes(dragSource.kind);
   }
@@ -113,18 +114,18 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
       setControl(null);
       setSearchClosed([]);
     }}>
-      <button type="button" className="apps-settings-button" aria-label="Settings" title="Settings"
+      {!journalOnly && <button type="button" className="apps-settings-button" aria-label="Settings" title="Settings"
         aria-haspopup="menu" aria-expanded={Boolean(settings)}
         onClick={event => setSettings(settings ? null : event.currentTarget)}>
         <SettingsIcon />
-      </button>
+      </button>}
     </SearchField>
     {addFailed && <p className="apps-add-notice" role="status">No space for another panel. Resize a panel or enable page overflow.</p>}
     {settings && <AppsSettingsMenu anchor={settings} alignEnd layout={layout} onPreference={onPreference}
       themeSettings={themeSettings} onAddSeparator={onAddSeparator} onOpenAppPage={onOpenAppPage} onClose={closeSettings} />}
     <div className="dropdown-content apps-catalog-sections">
       {groups.map(({ section, categoryMatches, matches }, index) => {
-        const open = term ? !searchClosed.includes(section) : !preferences?.closed?.includes(section);
+        const open = term || journalOnly ? !searchClosed.includes(section) : !preferences?.closed?.includes(section);
         const itemsId = `apps-section-${index}`;
         if (term && !dragSource && !categoryMatches && matches.length === 0) return null;
         const target = dropTarget?.section === section ? dropTarget : null;
@@ -139,8 +140,8 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
             <button type="button" aria-expanded={open} aria-controls={itemsId}
               onClick={() => {
                 setControl(null);
-                if (term) setSearchClosed(current => open ? [...current, section] : current.filter(item => item !== section));
-                void onSetExpanded(section, !open);
+                if (term || journalOnly) setSearchClosed(current => open ? [...current, section] : current.filter(item => item !== section));
+                if (!journalOnly) void onSetExpanded(section, !open);
               }}>
               {sectionLabel(section)}
               <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
@@ -173,11 +174,11 @@ export function AppsCatalog({ apps, preferences, layout = DEFAULT_PREFERENCES, o
                       setControl(null);
                       onDragStart(event, app);
                     }} onDragEnd={endDrag}>{app.name}</button>
-                  <button type="button" className="market-flag-button dashboard-flag-button apps-favorite-flag"
+                  {!journalOnly && <button type="button" className="market-flag-button dashboard-flag-button apps-favorite-flag"
                     aria-label={favorite ? 'Remove ' + app.name + ' from Favorites' : 'Add ' + app.name + ' to Favorites'}
                     aria-pressed={favorite} title={favorite ? 'Remove from Favorites' : 'Add to Favorites'}
                     onClick={() => void onMove(app.kind, favorite ? 'FAVORITES' : originalSection,
-                      favorite ? originalSection : 'FAVORITES')}><FlagIcon /></button>
+                      favorite ? originalSection : 'FAVORITES')}><FlagIcon /></button>}
                   {app.kind.startsWith('custom:') && <MoreActionsButton label={`Options for ${app.name}`} expanded={menuOpen}
                     onClick={event => setControl(menuOpen ? null : { kind: app.kind, section, action: 'menu', anchor: event.currentTarget })} />}
                 </div>

@@ -14,10 +14,12 @@ import type { TeamDataOption, TeamRun } from './TeamChat.tsx';
 import { directRoom, memberRole, teamHandle, teamRoles } from './teams.ts';
 import type { Team, TeamAudience, TeamCommand, TeamContent, TeamItem, TeamProfile, TeamRole } from './teams.ts';
 import { parseSharedThesis, thesisTemplate } from './theses.ts';
+import { JournalCollaborators } from './JournalCollaborators.tsx';
+import type { JournalShareSources } from './journalShare.ts';
 import './team.css';
 
 type MainTab = 'Teams' | 'Global' | 'Messages';
-const teamTabs = ['Chat', 'Notes', 'Watchlists', 'Theses', 'Members'] as const;
+const teamTabs = ['Chat', 'Notes', 'Watchlists', 'Theses', 'Members', 'Collaborators'] as const;
 type TeamTab = typeof teamTabs[number];
 
 
@@ -63,8 +65,8 @@ function dataOptions(notebook: JournalNotebook | undefined, dashboards: readonly
   }] : [])];
 }
 
-export function TeamPanel({ account, notebook, dashboards, market }: {
-  account: TeamProfile; notebook?: JournalNotebook; dashboards: readonly LocatedDashboard[]; market: MarketData;
+export function TeamPanel({ account, notebook, dashboards, market, journal }: {
+  account: TeamProfile; notebook?: JournalNotebook; dashboards: readonly LocatedDashboard[]; market: MarketData; journal: JournalShareSources;
 }) {
   const [mainTab, setMainTab] = useState<MainTab>('Teams');
   const [teamTab, setTeamTab] = useState<TeamTab>('Chat');
@@ -76,6 +78,7 @@ export function TeamPanel({ account, notebook, dashboards, market }: {
   const { match, pending, failed } = useUsernameLookup(mainTab === 'Messages' ? query : '');
   const contactProfile = contact && (directory.data?.profiles.find(profile => profile.id === contact.id) ?? contact);
   const team = directory.data?.teams.find(item => item.id === selectedTeam && memberRole(item, account.id));
+  const managesTeam = team && memberRole(team, account.id) === 'Manager';
   const options = useMemo(() => dataOptions(notebook, dashboards, market), [notebook, dashboards, market]);
   const room = mainTab === 'Global' ? 'global' : mainTab === 'Messages'
     ? contactProfile && directRoom(account.id, contactProfile.id) : team && teamTab === 'Chat' ? 'team:' + team.id : undefined;
@@ -124,10 +127,11 @@ export function TeamPanel({ account, notebook, dashboards, market }: {
         <strong>{team.name}</strong><span>{memberRole(team, account.id)}</span>
       </div>
       <nav className="team-tabs" aria-label="Team sections">
-        {teamTabs.map(tab => <button type="button" key={tab} aria-pressed={teamTab === tab}
+        {teamTabs.filter(tab => tab !== 'Collaborators' || managesTeam).map(tab => <button type="button" key={tab} aria-pressed={teamTab === tab}
           onClick={() => { setError(''); setTeamTab(tab); }}>{tab}</button>)}
       </nav>
       {teamTab === 'Members' && <TeamMembers key={team.id} team={team} actor={account.id} people={people} run={run} />}
+      {teamTab === 'Collaborators' && managesTeam && <JournalCollaborators key={team.id} team={team.id} dashboards={dashboards} journal={journal} />}
       {(teamTab === 'Notes' || teamTab === 'Watchlists' || teamTab === 'Theses') && <TeamLibrary key={team.id + teamTab}
         team={team} actor={account.id} kind={teamTab === 'Notes' ? 'note' : teamTab === 'Watchlists' ? 'watchlist' : 'thesis'} people={people} options={options} run={run} />}
     </>)}

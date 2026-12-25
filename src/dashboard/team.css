@@ -35,6 +35,10 @@
 .team-form.team-row { display: flex; align-items: end; }
 .team-app > .team-form { padding-inline: 6px; }
 .team-form label { display: grid; gap: 3px; }
+.team-client-form fieldset { display: grid; gap: 4px; min-width: 0; border: 1px solid var(--control-line, #373737); }
+.team-client-form fieldset label { display: flex; align-items: center; }
+.team-client-form small { color: var(--muted); }
+.team-library-item a { color: var(--gold); }
 .team-form :is(select, input:not([type='checkbox'])) { max-width: 100%; }
 .team-form .team-row { align-items: end; }
 .team-library-item { display: grid; gap: 4px; padding: 6px; border-bottom: 1px solid var(--row-line, #242424); }

@@ -26,7 +26,7 @@ export function eagleFetch(path: string, init?: RequestInit): Promise<Response> 
 
 const teamProcedures = new Set([
   'eagle_team_profile', 'eagle_team_set_username', 'eagle_team_find_username', 'eagle_team_state',
-  'eagle_team_messages', 'eagle_team_command', 'eagle_team_thesis_reviews',
+  'eagle_team_messages', 'eagle_team_command', 'eagle_team_thesis_reviews', 'eagle_team_journal_shares',
 ]);
 
 // Only the approved IAM session can reach Team. Never accept a URL or token
