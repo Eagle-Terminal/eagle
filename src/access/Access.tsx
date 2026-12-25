@@ -7,6 +7,7 @@ import { clearAccountStorageScope, storageGeneration } from '../accountStorage.t
 import { authStorageKey, watchAccess } from './session.ts';
 import type { AccessState } from './session.ts';
 import type { AccessConfig, AuthLink } from './configuration.ts';
+import { openApp } from '../openApp.ts';
 import { authFetch } from './authFetch.ts';
 import { clearGoogleFlow, finishGoogle, startGoogle } from './google.ts';
 import { AccessActor } from './actor.ts';
@@ -229,7 +230,7 @@ export function TerminalAccess({ auth, config, isolated, problem }: {
   useEffect(() => {
     let App: Terminal | undefined;
     const load = async (): Promise<Terminal> => window.location.pathname === '/admin/monitor'
-      ? (await import('../monitor/Monitor.tsx')).Monitor : (await import('../App.tsx')).App;
+      ? (await import('../monitor/Monitor.tsx')).Monitor : await openApp();
     // With a session saved here, the code downloads while the account is checked. It still opens only once approved, and
     // a download that fails is tried again then.
     if (hasSavedSession(config.url)) void load().catch(() => {});
