@@ -1,3 +1,4 @@
+import { utcDate } from './calendarDates.ts';
 import type { BreadthHistory } from './marketBreadth.ts';
 
 export type FinancialResult = {
@@ -74,7 +75,7 @@ export const fundamentalGroupFields = [
 
 export function priceBarDate(bar: PriceBar) {
   const timestamp = Math.abs(bar.time) > 1e11 ? bar.time : bar.time * 1000;
-  return bar.session ?? new Date(timestamp).toISOString().slice(0, 10);
+  return bar.session ?? utcDate(timestamp);
 }
 
 export function dailyMarketBars(series: MarketHistory['priceBars']): BreadthHistory {
