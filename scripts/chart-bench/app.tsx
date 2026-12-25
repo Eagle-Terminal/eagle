@@ -96,7 +96,7 @@ for (const folder of workspace.folders) for (const dashboard of folder.dashboard
   ];
   dashboard.marketData = { ...DEFAULT_MARKET, symbol: symbols[0], listId: 'bench', treeCollapsed: true,
     lists: [...DEFAULT_MARKET.lists, { id: 'bench', name: 'Benchmark', folderId: DEFAULT_MARKET.lists[0].folderId, symbols }] } as typeof dashboard.marketData;
-  if (charts > 1) dashboard.chartSync = { crosshair: true };
+  if (charts > 1) dashboard.chartSync = { crosshair: true, ...(query.has('sync') && { panZoom: true }) };
 }
 const pins = ['1D', '1W', '1M', '1h', '5m'];
 workspace.chartLibrary = { ...DEFAULT_CHART_LIBRARY, favorites: pins.map(pin => 'timeframe:' + pin),

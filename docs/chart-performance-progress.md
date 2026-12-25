@@ -40,3 +40,14 @@ Pendente: conferir com dados reais, numa tela de 120 Hz ou mais, e o consumo da 
 
 - Recalcular indicadores não domina a troca de ativo: em cache ela custa ~8–16 ms no total.
 - O agrupamento de timeframes também não: 13–18 ms por troca em cache.
+
+## Navegação pelo histórico (25/12/2026, referência `326fe4e`)
+
+- [x] Mecanismo investigado e linha de base medida
+- [x] Carregamento durante o gesto, reserva e blocos adaptativos (`src/chart/historyTravel.ts`)
+- [x] Cache, falhas e sincronização; 23 testes em `historyTravel.test.tsx`
+- [x] Serviço medido por tamanho de bloco: sem mudança necessária
+- [x] Comparação alternada, latências, vários gráficos, uso repetido e regressão
+- [x] `docs/chart-history-performance.md`
+
+Pendente: conferir com a Alpaca real, em 120 Hz ou mais e num tablet.

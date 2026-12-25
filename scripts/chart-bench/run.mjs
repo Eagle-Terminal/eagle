@@ -357,6 +357,9 @@ try {
     '5m': [{ indicators: 5, timeframe: '5m' }, { speed: 3500, bars: 3000 }],
     '1m': [{ indicators: 5, timeframe: '1m' }, { speed: 3500, bars: 3000 }],
     'deep': [{ indicators: 5, timeframe: '5m' }, { speed: 2000, bars: 6000, spacing: 2.5, rest: 0 }],
+    // The first chart is dragged; the last one, which follows it, is measured.
+    'sync2': [{ indicators: 5, charts: 2, sync: 1 }, { speed: 2000, bars: 1700 }],
+    'sync8': [{ indicators: 5, charts: 8, sync: 1 }, { speed: 2000, bars: 600 }],
     'deep20': [{ indicators: 20, timeframe: '5m' }, { speed: 2000, bars: 6000, spacing: 2.5, rest: 0 }],
   };
   for (const [name, [page, gesture]] of Object.entries(trips)) if (wants('history') || wants('history-' + name)) {
@@ -376,6 +379,18 @@ try {
       if (args.shot) await shot(args.shot);
     }
     server.state.latencyMs = latencyMs;
+  }
+  if (wants('history-soak')) {
+    // The same years back and forth: nothing asked again, and memory that stays.
+    await open({ indicators: 10 });
+    await settle(900);
+    const readings = [await memory()], requests = [], late = [];
+    for (let round = 0; round < 6; round++) {
+      const back = await travel({ speed: 3500, bars: 1700 }), ahead = await travel({ speed: 3500, bars: 1700, forward: true });
+      requests.push(back.requests + ahead.requests); late.push(back.lateFrames + ahead.lateFrames);
+      readings.push(await memory());
+    }
+    save('history-soak', { readings, requests, late, cache: await run('const { series, bars, maxBars } = bench.cache(); return { series, bars, maxBars }') });
   }
   for (const charts of [2, 4, 8]) if (wants('charts') || wants('charts-' + charts)) {
     await open({ charts, indicators: 5 });

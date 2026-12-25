@@ -31,6 +31,6 @@ Deixe a janela do Chrome visível e a máquina parada, e compare apenas mediçõ
 - `jumps`: quadros em que as velas mudaram de lugar sem gesto. Tem de ser zero.
 - `mismatches`: gráfico com o ticker de um ativo e o preço de outro. Tem de ser vazio.
 
-Viagens (`history-…`): `slow`, `steady` (com volta e repetição), `fast`, `held` (sem soltar), `cold`, `zoom`, `wheel`, `keys`, `touch`, `years`, `20ind`, `1W`, `5m`, `1m`, `deep`, `deep20`. `--provider=ms` simula o que não está no SQLite; `--travel=JSON` troca a política de `historyTravel.ts`.
+Viagens (`history-…`): `slow`, `steady` (com volta e repetição), `fast`, `held` (sem soltar), `cold`, `zoom`, `wheel`, `keys`, `touch`, `years`, `20ind`, `1W`, `5m`, `1m`, `deep`, `deep20`, `sync2`, `sync8` (gráficos sincronizados), `soak` (idas e voltas repetidas, memória). `--provider=ms` simula o que não está no SQLite; `--travel=JSON` troca a política de `historyTravel.ts`.
 
 Fora do alcance: composição na GPU e tempo do monitor, latência real da Alpaca e do Supabase, e login.
