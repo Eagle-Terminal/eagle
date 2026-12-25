@@ -159,9 +159,13 @@ const save = (key, value) => { result.scenarios[key] = value; console.log(key, J
 try {
   if (wants('open')) {
     const cold = [];
-    for (let i = 0; i < 5; i++) cold.push(await open({ indicators: 5 }));
+    for (let i = 0; i < 13; i++) cold.push(await open({ indicators: 5 }));
+    // Where an opening goes: ms from the navigation to each step.
+    save('open-steps', await run('const at = name => performance.getEntriesByName(name)[0]?.startTime; const first = n => performance.getEntriesByType("resource").filter(e => e.name.includes(n))[0]; const h = first("/api/chart-history"); return { bundle: performance.getEntriesByType("resource").filter(e => e.name.endsWith(".js")).reduce((n, e) => n + e.decodedBodySize, 0) / 1e6, bootMs: performance.timeOrigin && bench.startedAt, renderMs: bench.renderedAt, historyAsked: h.startTime, historyIn: h.responseEnd, candles: await bench.opened }'));
+    if (args.profile) { await chrome.page('Profiler.setSamplingInterval', { interval: 200 }); await chrome.page('Profiler.start'); await open({ indicators: 5 }); report((await chrome.page('Profiler.stop')).profile);
+      console.log(JSON.stringify(await run('return performance.getEntriesByType("resource").filter(e => e.duration > 5 || e.name.includes(".js")).map(e => [e.name.split("/").pop().slice(0, 40), Math.round(e.startTime), Math.round(e.responseEnd), Math.round(e.decodedBodySize / 1000)])'))); }
     if (args.shot) { await settle(500); await shot(args.shot); }
-    save('open', { firstCandles: stats(cold), requests: server.state.requests.length });
+    save('open', { browserStart: round(cold[0]), firstCandles: stats(cold.slice(1)), requests: server.state.requests.length });
   }
   if (wants('switch')) {
     await open({ indicators: 5 });

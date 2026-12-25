@@ -8,7 +8,8 @@ import type { MenuAnchor } from '../ActionMenu.tsx';
 import { AppsSettingsMenu } from './AppsSettingsMenu.tsx';
 import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, withDefaultActions } from '../chart/chartSettings.ts';
 import { ChartSyncGroup } from '../chart/chartSync.ts';
-import { historyPilot, historySearch, historySymbolFor } from '../chart/historyPilot.ts';
+import { historyIntervalOf, historyPilot, historySearch, historySymbolFor, isHistorySeries, preloadHistory } from '../chart/historyPilot.ts';
+import type { HistoryTimeframe } from '../chart/historyPilot.ts';
 import type { ChartLibrary } from '../chart/chartSettings.ts';
 import type { ChartHeaderControls } from '../chart/ChartPanel.tsx';
 import type { DrawingSource } from '../chart/DrawingTree.tsx';
@@ -145,7 +146,28 @@ import type { CatalogApp, CatalogEntry, CatalogPreferences } from './catalog.ts'
 import type { TeamProfile } from './teams.ts';
 import { DEFAULT_GRID, GRID_PANEL_DRAG, RESIZE_EDGES, useGridGestures, type ResizeEdge } from './engine/index.ts';
 
-const ChartPanel = lazy(() => import('../chart/ChartPanel.tsx'));
+type ChartPanelType = typeof import('../chart/ChartPanel.tsx').default;
+let loadedChart: ChartPanelType | undefined;
+let chartImport: Promise<ChartPanelType> | undefined;
+const importChart = () => chartImport ??= import('../chart/ChartPanel.tsx').then(module => loadedChart = module.default, error => {
+  chartImport = undefined;
+  throw error;
+});
+/** The chart, loaded on demand. Not with `lazy`: React holds what replaces a Suspense fallback for up to 300 ms. */
+function ChartPanel({ loading, ...props }: ComponentProps<ChartPanelType> & { loading: ReactNode }) {
+  const [Panel, show] = useState<ChartPanelType | undefined>(() => loadedChart);
+  const { symbol, settings: { timeframe } } = props;
+  useEffect(() => {
+    if (Panel) return;
+    let active = true;
+    // The bars and the code of the chart load together; the chart joins this request.
+    const ticker = historyPilot ? historySymbolFor(symbol) : undefined, interval = historyIntervalOf(timeframe as HistoryTimeframe);
+    if (ticker && isHistorySeries(ticker, interval)) void preloadHistory(ticker, interval, 1, () => active).catch(() => {});
+    importChart().then(panel => { if (active) show(() => panel); }, error => { if (active) show(() => { throw error; }); });
+    return () => { active = false; };
+  }, [Panel, symbol, timeframe]);
+  return Panel ? <Panel {...props} /> : loading;
+}
 const TeamPanel = lazy(async () => ({ default: (await import('./TeamPanel.tsx')).TeamPanel }));
 
 function IndependentWatchlist({ panel, market, today, ...props }: Omit<ComponentProps<typeof WatchlistPanel>, 'data'> & {
@@ -783,8 +805,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
       style={wing ? { ...style, ['--wing-at' as string]: wing.at } : style}
       onPointerDownCapture={floating?.raise} onPointerMove={floating?.onPointerMove} onPointerUp={floating?.finish}
       onLostPointerCapture={floating?.finish} onPointerCancel={floating?.finish}>
-      {panel.kind === 'chart' ? <Suspense fallback={<>{header()}<p className="grid-panel-placeholder" role="status">Loading chart…</p></>}>
-        <ChartPanel symbol={panelSymbol} header={header} settings={panel.chartSettings ?? DEFAULT_CHART} library={withDefaultActions(chartLibrary)}
+      {panel.kind === 'chart' ? <Suspense fallback={header()}>
+        <ChartPanel loading={<>{header()}<p className="grid-panel-placeholder" role="status">Loading chart…</p></>} symbol={panelSymbol} header={header} settings={panel.chartSettings ?? DEFAULT_CHART} library={withDefaultActions(chartLibrary)}
           openPublicLibrary={() => onOpenAppPage('public-library')}
           panelId={panel.id} size={size} selectSymbol={panelSelectSymbol} searchSymbols={chartSymbols} syncGroup={chartSync} syncSettings={dashboard.chartSync}
           company={chartCompany(market, panelSymbol)} dashboardId={dashboard.id} drawingSources={drawingSources}

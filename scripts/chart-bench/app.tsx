@@ -2,6 +2,7 @@
 // `npm run build`. The scenario comes from the URL: ?charts=1&indicators=5&symbols=100&drawings=0&countdown=0&timeframe=1D
 import { LAST_SESSION, history, lastClose } from './market.mjs';
 
+const startedAt = performance.now();
 const query = new URLSearchParams(location.search);
 const number = (key: string, initial: number) => Number(query.get(key) ?? initial);
 
@@ -69,8 +70,10 @@ const charts = number('charts', 1);
 const drawings = Array.from({ length: number('drawings', 0) }, (_, i) => {
   const { style, options } = toolDefaults('trendline');
   const price = lastClose(symbols[0]);
-  return { id: 'line-' + i, type: 'trendline' as const, style, options, text: '', locked: false, hidden: false,
-    points: [{ time: LAST_SESSION - (120 + i) * 86400, price: price * (0.8 + i / 100) }, { time: LAST_SESSION - i * 86400, price: price * (0.9 + i / 100) }] };
+  // In the order the chart writes them: b7c3bd4 reloads drawings saved in any other order without end.
+  return { id: 'line-' + i, type: 'trendline' as const,
+    points: [{ time: LAST_SESSION - (120 + i) * 86400, price: price * (0.8 + i / 100) }, { time: LAST_SESSION - i * 86400, price: price * (0.9 + i / 100) }],
+    style, options, text: '', locked: false, hidden: false };
 });
 const settings = { ...DEFAULT_CHART, timeframe: (query.get('timeframe') ?? '1D') as '1D', indicators,
   appearance: { ...DEFAULT_CHART.appearance, advanced: { ...(query.get('countdown') === '1' ? { countdown: true, symbolValue: true } : {}) } },
@@ -177,4 +180,5 @@ const plot = () => { const { left, top, width, height } = document.querySelector
 Object.assign(window, { bench: { probe, symbols, select, walk, timeframe, input, watchInput, plot, drawn, settled, shown, mismatches, tick: refreshLiveSessions, cache: historyCacheStats,
   opened: drawn(symbols[0], query.get('timeframe') ?? undefined, 30_000) } });
 const { App } = await import('../../src/App.tsx');
+Object.assign((window as unknown as { bench: object }).bench, { startedAt, renderedAt: performance.now() });
 createRoot(document.getElementById('root')!).render(createElement(StrictMode, null, createElement(App)));
