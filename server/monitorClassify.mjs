@@ -1,3 +1,4 @@
+import { metricSources } from '../src/metrics/metricSources.ts';
 // Reads what an answer of Eagle's own /api/ routes proves about each market data provider, for the Monitor.
 //
 // classifyResponse(url, status, data, headers, now) → [{ source, state, origin, dataAt? }]
@@ -22,7 +23,6 @@ const CLOCK_SKEW = 5 * MINUTE;
 const MAX_AGE = {
   cot: 21 * DAY, aaii: 21 * DAY, // Weekly.
   fear: 7 * DAY, close: 7 * DAY, // Every trading day.
-  short: 45 * DAY, // Twice a month, published about two weeks after the settlement.
 };
 // The service asks for the session's minutes once a minute, stocks up to 16 minutes ago. This allows a few misses.
 const LIVE_DELAY = { stocks: 21 * MINUTE, crypto: 5 * MINUTE };
@@ -171,34 +171,15 @@ function chartLive({ params, status, data, now }) {
 }
 
 const validRow = row => isObject(row) && instantOf(row.date) !== undefined;
-const hasNumber = (row, fields) => fields.some(field => Number.isFinite(row[field]));
 
-/**
- * The stored snapshot of a company joins FMP, Massive and SEC data without naming them, and keeps earlier data when a
- * provider fails. Only fields that a single collector writes are attributed (metricProviders.mjs). SEC statements have
- * no such field, so SEC is always unknown here.
- */
-function metricInputs({ params, status, data, now }) {
+function metricInputs({ params, status, data, headers, now }) {
   const symbol = params.get('symbol');
   if (status === 404 || !symbol || params.has('universe') || isCryptoSymbol(historySymbolFor(symbol))) return [];
-  const sources = ['fmp', 'short', 'sec'];
-  if (status !== 200) return sources.map(unknown);
-  const rows = (name, fields) => list(data[name]).filter(row => validRow(row) && hasNumber(row, fields));
-  const dates = found => newest(found.map(row => instantOf(row.date)), now);
-
-  const fmpRows = [
-    ...rows('quarter', ['totalDebt']), ...rows('annual', ['totalDebt']), // SEC statements have no total debt.
-    ...rows('earnings', ['eps', 'revenue']), ...rows('dividends', ['amount', 'adjustedAmount']),
-    ...rows('ownership', ['fundCount', 'fundPct']),
-  ];
-  const fmp = fmpRows.length || rows('estimates', ['eps', 'revenue']).length || rows('earnings', ['epsEstimate', 'revenueEstimate']).length ||
-    isObject(data.profile) && hasNumber(data.profile, ['marketCap', 'price', 'sharesOutstanding', 'floatShares']);
-  const shortAt = dates(rows('shortInterest', ['sharesShort', 'daysToCover']));
-  return [
-    fmp ? signal('fmp', 'ok', 'cache', dates(fmpRows)) : unknown('fmp'),
-    shortAt === undefined ? unknown('short') : signal('short', now - shortAt > MAX_AGE.short ? 'stale' : 'ok', 'cache', shortAt),
-    unknown('sec'),
-  ];
+  const saved = status === 200 ? metricSources(data, headers['x-eagle-metric-sources'], now) : [];
+  return ['fmp', 'short', 'sec'].map(source => {
+    const entry = saved.find(s => s.source === source);
+    return entry ? signal(source, entry.state, 'cache', entry.dataAt) : unknown(source);
+  });
 }
 
 function news({ status, data, headers, now }) {

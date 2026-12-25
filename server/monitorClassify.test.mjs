@@ -357,3 +357,23 @@ test('empty and malformed answers never count as success, and nothing from the a
     }
   }
 });
+
+test('metric snapshots identify saved statements only by explicit provenance and never as a live fetch', () => {
+  const url = '/api/metric-inputs?symbol=AAPL';
+  const date = '2026-09-30';
+  const statement = { date, revenue: 10 };
+  const data = { quarter:[statement], earnings:[{ date, eps:1 }], shortInterest:[{date:'2026-12-01', sharesShort:4}] };
+  const tagged = (tags, body = data) => classify(url, 200, body, { 'x-eagle-metric-sources': tags });
+  assert.deepEqual(tagged('fmp:'+NOW+',short:'+NOW+',sec:'+(NOW-86_400_001)), [
+    {source:'fmp', state:'ok', origin:'cache', dataAt:utc(date)},
+    {source:'short', state:'ok', origin:'cache', dataAt:utc('2026-12-01')},
+    {source:'sec', state:'stale', origin:'cache', dataAt:utc(date)},
+  ]);
+  assert.equal(tagged('sec:'+NOW)[2].state, 'ok');
+  assert.equal(tagged('fmp:'+NOW, {quarter:[statement]})[0].state,'ok');
+  for (const tag of [undefined, 'sec:invalid', 'sec:'+(NOW+86_400_000), 'sec:'+NOW+',bogus:42']) {
+    assert.deepEqual(tagged(tag)[2],unknown('sec'));
+  }
+  assert.deepEqual(tagged('sec:'+NOW+',short:'+NOW+',fmp:'+NOW, {quarter:[{ date }], shortInterest:[{}]}),
+    [unknown('fmp'),unknown('short'),unknown('sec')]);
+});

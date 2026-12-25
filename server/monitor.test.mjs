@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createHistoryProxy} from './historyProxy.mjs';
+import {createHistoryRoutes,createHistoryProxy} from './historyProxy.mjs';
 import {createServer} from 'node:http';
 import {createReporter,deliveries} from './monitor.mjs';
 import {sourceHeader,commercialSignals,provenance,parseProviders} from './metricHealth.mjs';
@@ -107,4 +107,36 @@ test('expired catalog and failed close are distinguishable from a generic route 
   }
   await Promise.all(deferred);
   assert.deepEqual(saved.map(({source,state})=>[source,state]),[['assets','stale'],['close','error']]);
+});
+
+test('a staging collector only receives metric inputs and its own credential', async t => {
+  const original = {...process.env};
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    for (const key of ['EAGLE_ACCESS_ENV', 'EAGLE_STAGING_INPUTS_URL', 'EAGLE_STAGING_INPUTS_TOKEN']) {
+      if (original[key] === undefined) delete process.env[key]; else process.env[key] = original[key];
+    }
+  });
+  globalThis.fetch = async (target, options) => {
+    calls.push([target.hostname, options.headers.Authorization]);
+    return Response.json({});
+  };
+  const config = { metricsBase:'https://existing.example',metricsToken:'a'.repeat(40) };
+  const read = async () => {
+    const route = createHistoryRoutes(config).get('/api/metric-inputs');
+    const res = { setHeader(){}, writeHead(code){ this.code = code; return this; }, end(){} };
+    await route({ method:'GET', url:'/api/metric-inputs?symbol=AAPL', headers:{} }, res);
+    return res.code;
+  };
+  process.env.EAGLE_STAGING_INPUTS_URL = 'https://staging.example';
+  process.env.EAGLE_STAGING_INPUTS_TOKEN = 'b'.repeat(40);
+  process.env.EAGLE_ACCESS_ENV = 'staging';
+  assert.equal(await read(),200);
+  delete process.env.EAGLE_STAGING_INPUTS_TOKEN;
+  assert.equal(await read(),503);
+  process.env.EAGLE_ACCESS_ENV = 'production';
+  assert.equal(await read(),200);
+  assert.deepEqual(calls, [['staging.example','Bearer '+'b'.repeat(40)],['existing.example','Bearer '+'a'.repeat(40)]]);
 });

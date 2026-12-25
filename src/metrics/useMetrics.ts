@@ -1,3 +1,4 @@
+import { metricSources } from './metricSources.ts';
 import { delivered, observing } from '../monitor/delivery.ts';
 import { type SourceId, type Health } from '../monitor/catalog.ts';
 import { eagleFetch } from '../eagleFetch.ts';
@@ -51,11 +52,8 @@ function reportEvidence(panel: string, signals: Evidence) {
 const evidence = new WeakMap<object, Evidence>();
 function observeProfile(data: object, tags?: string | null) {
   const sources: Evidence = {};
-  for (const tag of tags?.split(',') ?? []) {
-    const [source, time] = tag.split(':');
-    if ((source === 'fmp' || source === 'short' || source === 'sec') && /^\d{13}$/.test(time)) {
-      sources[source] = Date.now() - Number(time) > 86400_000 ? 'stale' : 'ok';
-    }
+  for (const { source, state, dated } of metricSources(data, tags)) {
+    sources[source] = dated || state === 'stale' ? state : 'partial';
   }
   evidence.set(data, sources);
 }

@@ -209,6 +209,12 @@ export function createHistoryRoutes({
   const make = service('history', base, token);
   const separateMetrics = Boolean(metricsBase || metricsToken);
   const makeMetrics = separateMetrics ? service('metrics', metricsBase, metricsToken) : make;
+  // Optional staging override: never forward the regular credential to the isolated collector.
+  const isolated = process.env.EAGLE_ACCESS_ENV === 'staging' &&
+    (process.env.EAGLE_STAGING_INPUTS_URL || process.env.EAGLE_STAGING_INPUTS_TOKEN);
+  const inputs = isolated
+    ? service('metric inputs', process.env.EAGLE_STAGING_INPUTS_URL, process.env.EAGLE_STAGING_INPUTS_TOKEN)({ metrics: true })
+    : separateMetrics || remoteMetrics ? makeMetrics({ metrics: true }) : createMetricInputsRoute();
   return new Map([
     ['/api/cot', createCotRoute()],
     ['/api/research', createResearchRoute()],
@@ -219,7 +225,7 @@ export function createHistoryRoutes({
       ? createNewsRoute() : makeMetrics({ news: true, timeoutMs: 20_000 })],
     ['/api/asset-names', process.env.ALPACA_API_KEY_ID && process.env.ALPACA_API_SECRET
       ? createAssetNamesRoute() : makeMetrics({ assetNames: true, timeoutMs: 15_000 })],
-    ['/api/metric-inputs', separateMetrics || remoteMetrics ? makeMetrics({ metrics: true }) : createMetricInputsRoute()],
+    ['/api/metric-inputs', inputs],
     ['/api/chart-history', make({})],
     ['/api/chart-live', make({ live: true })],
     ['/api/chart-notice', make({ notice: true })],

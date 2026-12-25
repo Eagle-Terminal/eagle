@@ -17,16 +17,21 @@ const upstreamToken = process.env.EAGLE_UPSTREAM_HISTORY_TOKEN;
 const fmpKey = process.env.FMP_API_KEY;
 const massiveKey = process.env.MASSIVE_API_KEY;
 const secAgent = process.env.SEC_EDGAR_USER_AGENT;
-if (!secret || secret.length < 32 || (metricsSecret && metricsSecret.length < 32) || !directory || !upstream || !upstreamToken || !(fmpKey || massiveKey)) {
+// An isolated inputs collector needs no history credential or other market feeds.
+const inputsOnly = process.env.EAGLE_METRIC_INPUTS_ONLY === '1';
+const limit = Number(process.env.EAGLE_METRICS_DAILY_LIMIT ?? 15);
+const credentials = inputsOnly ? metricsSecret?.length >= 32 :
+  secret?.length >= 32 && upstream && upstreamToken && (!metricsSecret || metricsSecret.length >= 32);
+if (!credentials || !directory || !(fmpKey || massiveKey) || !Number.isInteger(limit) || limit < 1 || limit > 15) {
   throw new Error('Metrics service configuration is incomplete');
 }
-const token = Buffer.from('Bearer ' + secret);
+const token = !inputsOnly && Buffer.from('Bearer ' + secret);
 const metricsToken = metricsSecret && Buffer.from('Bearer ' + metricsSecret);
 const metricPaths = new Set(['/api/metric-inputs', '/api/asset-names', '/api/news', '/api/market-close', '/api/fmp-research']);
 const matchesToken = (supplied, expected) => supplied.length === expected.length && timingSafeEqual(supplied, expected);
 const disk = resolve(directory);
 await mkdir(disk, { recursive: true });
-const routes = createHistoryRoutes({ base: upstream, token: upstreamToken, log: message => console.warn(message) });
+const routes = inputsOnly ? new Map() : createHistoryRoutes({ base: upstream, token: upstreamToken, log: message => console.warn(message) });
 const readMetrics = createMetricInputsRoute(disk);
 const pending = new Map();
 const dayMs = 86_400_000;
@@ -47,7 +52,7 @@ async function admit() {
   }
   // The unverified FMP Basic allowance is 250 calls/day. This updater uses at most
   // twelve FMP requests per ticker with premium expansions disabled.
-  if (attempts >= 15) return false;
+  if (attempts >= limit) return false;
   await writeFile(file + '.tmp', JSON.stringify({ date, attempts: attempts + 1 }), { mode: 0o600 });
   await rename(file + '.tmp', file);
   return true;
@@ -71,7 +76,7 @@ function collect(symbol) {
       ? await collectMetricInputs(symbol, { fmpKey, massiveKey, basicFmp: true }) : { snapshot: { symbol }, errors: [] };
     const signals = fetchCommercial ? commercialSignals(snapshot,errors,!!fmpKey,!!massiveKey) : [];
     const secFields = new Set();
-    if (secAgent && (fetchCommercial || (!existing?.quarter?.length || !existing?.annual?.length)) &&
+    if (secAgent && (!inputsOnly || fetchCommercial) && (fetchCommercial || (!existing?.quarter?.length || !existing?.annual?.length)) &&
         Date.now() - (secAttempts.get(symbol) ?? 0) >= dayMs) {
       secAttempts.set(symbol, Date.now());
       try {
@@ -118,7 +123,8 @@ const server = createServer(async (req, res) => {
   const address = new URL(req.url ?? '/', 'http://localhost');
   if (req.method === 'GET' && address.pathname === '/health') return res.writeHead(204).end();
   const supplied = Buffer.from(req.headers.authorization ?? '');
-  if (!matchesToken(supplied, token) && !(metricsToken && metricPaths.has(address.pathname) && matchesToken(supplied, metricsToken))) {
+  const allowedPath = inputsOnly ? address.pathname === '/api/metric-inputs' : metricPaths.has(address.pathname);
+  if (!(token && matchesToken(supplied, token)) && !(metricsToken && allowedPath && matchesToken(supplied, metricsToken))) {
     return res.writeHead(401, { 'Cache-Control': 'no-store' }).end();
   }
   if (req.method === 'GET' && address.pathname === '/api/metric-inputs') {
@@ -137,5 +143,5 @@ const server = createServer(async (req, res) => {
 });
 server.listen(Number(process.env.PORT ?? 8080), '::', () => {
   console.log('Eagle metrics service listening');
-  for (const ticker of ['AAPL', 'MSFT', 'NVDA']) void collect(ticker);
+  if (!inputsOnly && process.env.EAGLE_METRICS_ON_DEMAND !== '1') for (const ticker of ['AAPL', 'MSFT', 'NVDA']) void collect(ticker);
 });
