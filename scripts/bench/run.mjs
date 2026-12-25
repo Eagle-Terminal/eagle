@@ -8,7 +8,7 @@ import { startServer } from './server.mjs';
 const { values: options } = parseArgs({ options: {
   dist: { type: 'string', default: 'artifacts/bench' }, groups: { type: 'string', default: 'load,switch,grid,watch,renders,idle' },
   cpu: { type: 'string', default: '1' }, runs: { type: 'string', default: '5' }, out: { type: 'string' },
-  sizes: { type: 'string', default: '100,2000' }, layouts: { type: 'string', default: 'p8,p25' }, network: { type: 'string' }, delay: { type: 'string', default: '20' }, viewport: { type: 'string' }, dpr: { type: 'string', default: '1' }, requests: { type: 'boolean' }, check: { type: 'boolean' },
+  sizes: { type: 'string', default: '100,2000' }, layouts: { type: 'string', default: 'p8,p25' }, network: { type: 'string' }, delay: { type: 'string', default: '20' }, viewport: { type: 'string' }, dpr: { type: 'string', default: '1' }, requests: { type: 'boolean' }, check: { type: 'boolean' }, limit: { type: 'string', default: '600' },
 } });
 
 const sleep = ms => new Promise(done => setTimeout(done, ms));
@@ -384,6 +384,8 @@ const groups = {
   },
 };
 
+// A measurement that waits for something that never comes ends the run with an error, not never.
+setTimeout(() => { console.error(`No end after ${options.limit} s`); chrome.kill(); process.exit(3); }, Number(options.limit) * 1000).unref();
 try {
   for (const cpu of options.cpu.split(',').map(Number)) for (const name of options.groups.split(',')) await groups[name](cpu, cpu > 1 ? ` cpu/${cpu}` : '');
   results.environment.busyAfter = await busy();

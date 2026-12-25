@@ -31,11 +31,16 @@ export async function launch({ width = 1440, height = 900 } = {}) {
     waiting.delete(message.id);
     if (message.error) reject(new Error(message.error.message)); else resolve(message.result);
   };
+  // A browser that is gone answers nothing more: what is still waiting fails instead of holding the run forever.
+  let gone = false;
+  socket.onclose = () => { gone = true; for (const { reject } of waiting.values()) reject(new Error('Chrome closed the connection')); waiting.clear(); };
   const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
+    if (gone) { reject(new Error('Chrome closed the connection')); return; }
     waiting.set(++id, { resolve, reject });
     socket.send(JSON.stringify({ id, method, params, sessionId }));
   });
   return {
+    kill: () => child.kill(),
     async page() {
       const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
       const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
@@ -97,9 +102,11 @@ export async function launch({ width = 1440, height = 900 } = {}) {
       };
     },
     async close() {
-      const exited = new Promise(done => child.once('exit', done));
-      await send('Browser.close').catch(() => {});
+      const exited = child.exitCode !== null || child.signalCode !== null ? Promise.resolve() : new Promise(done => child.once('exit', done));
+      send('Browser.close').catch(() => {});
+      const late = setTimeout(() => child.kill(), 10_000);
       await exited;
+      clearTimeout(late);
       await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     },
   };
