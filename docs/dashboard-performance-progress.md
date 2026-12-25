@@ -4,21 +4,26 @@ Branch `feature/dashboard-performance`, criada de `origin/main` em `b7c3bd4`. Wo
 
 ## Estado
 
+Concluído. Resultados, metas e limitações em [dashboard-performance.md](dashboard-performance.md).
+
 | Etapa | Situação |
 |---|---|
 | Isolamento e linha de base | concluída |
-| Renders e grade | concluída |
+| Renders, grade e painéis flutuantes | concluída |
 | Watchlist | concluída |
-| Cache de feeds na troca de dashboard | concluída |
-| Abertura e pacote | em andamento |
-| Persistência, memória, estresse | pendente |
-| Regressão completa e documento final | pendente |
+| Cache de feeds e nomes | concluída |
+| Abertura e pacote | concluída |
+| Persistência | medida, sem mudança: menos de 1 ms por gravação |
+| Memória, estresse e falhas | concluída, estável |
+| Regressão completa | 1.206 testes, 0 falhas |
+
+Pendente, fora desta branch: requisições de histórico e `resize` do gráfico, e o merge com a `main`. Detalhes no documento final.
 
 ## Linha de base (código sem alterações)
 
 - Testes: servidor 217/217. Frontend 979/980: falha só `8h: loads, groups and draws the bars…`, em `src/chart`, já no código original.
 - Build de produção: chunk `App` com 1.525 KB (397 KB gzip).
-- Números completos em `docs/bench/before-load.json` e `docs/bench/before-interaction.json`.
+- Números completos em `docs/bench/before-*.json`.
 
 ## Problemas encontrados
 
