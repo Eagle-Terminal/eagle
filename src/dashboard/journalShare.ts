@@ -8,9 +8,14 @@ import { restoreModelBooks, validModelBooks, type JournalNotebook, type ModelBoo
 import { readNoteBook, type MarketNote } from './marketNotes.ts';
 import { DEFAULT_MARKET } from './marketData.ts';
 
-export const journalShareApps = APP_CATALOG.filter(app => app.section === 'JOURNAL');
-const kinds = new Set(journalShareApps.map(app => app.kind));
+// Only panels supported by the read-only snapshot and eagle_team_journal_shares.
+const kinds = new Set<string>([
+  'notes', 'open-positions', 'journal-trades', 'journal-notebook', 'journal-model-books',
+  'journal-exposure', 'journal-open-risk', 'journal-recent-trades', 'journal-performance',
+  'journal-pnl-curve', 'journal-calendar',
+]);
 export const isJournalShareApp = (kind: string) => kinds.has(kind);
+export const journalShareApps = APP_CATALOG.filter(app => app.section === 'JOURNAL' && isJournalShareApp(app.kind));
 export const validShareId = (id: string) => /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id);
 export const journalShareFields = {
   trades: 'Journal trades and performance',

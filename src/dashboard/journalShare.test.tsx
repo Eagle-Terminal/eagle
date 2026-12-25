@@ -17,6 +17,8 @@ it('projects only Journal panels and explicitly selected data, omitting trashed 
     panels: [
       { ...notebookPanel, color: 'red' },
       { ...notebookPanel, id: 'private', kind: 'watchlist' },
+      { ...notebookPanel, id: 'strategy', kind: 'strategies' },
+      { ...notebookPanel, id: 'results', kind: 'strategy-results' },
     ],
   }, {
     theme: 'dark', trades: [{ id: 'private', ticker: 'AAPL', side: 'long', shares: 10, entryDate: '2026-01-02', entryPrice: 100, fees: 0 }],
@@ -50,6 +52,7 @@ it('allows visitors to add Journal apps while retaining read-only data and a res
   const catalog = byLabel('Add Apps');
   assert.deepEqual([...catalog.querySelectorAll('h2')].map(heading => heading.textContent), ['Journal']);
   assert.equal(catalog.querySelector('[aria-label="Settings"]'), null);
+  assert.doesNotMatch(catalog.textContent!, /Strategies|Strategy results/);
   await click([...catalog.querySelectorAll('button')].find(button => button.textContent === 'Trades')!);
   const trades = byLabel('Trades', byLabel('Panels for Client Journal'));
   assert.equal(trades.querySelector('[aria-label="Add Trade"], [aria-label="Trade actions"]'), null);
