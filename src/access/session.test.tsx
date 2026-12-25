@@ -236,7 +236,7 @@ test('login uses password sign-in only and a pending account cannot mount App', 
   t.mock.method(globalThis, 'fetch', async () => response('pending'));
   const { container } = await render(<TerminalAccess auth={auth} config={config} isolated={() => { throw Error('unexpected'); }} />);
   const form = container.querySelector('form')!;
-  form.querySelector('input[type=email]')!.value = 'alice@example.com';
+  form.querySelector<HTMLInputElement>('[name=identifier]')!.value = 'alice@example.com';
   form.querySelector('input[type=password]')!.value = 'pass';
   await dispatch(form, new window.Event('submit', { bubbles: true, cancelable: true }));
   assert.deepEqual(signIn.mock.calls[0].arguments[0], { email: 'alice@example.com', password: 'pass' });

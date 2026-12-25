@@ -30,7 +30,7 @@ const labelled = (container: HTMLElement, label: string) => {
 
 function fill(container: HTMLElement) {
   const form = container.querySelector('form')!;
-  form.querySelector<HTMLInputElement>('[name=email]')!.value = email;
+  form.querySelector<HTMLInputElement>('[name=identifier]')!.value = email;
   return dispatch(form, new window.Event('submit', { bubbles: true, cancelable: true }));
 }
 
@@ -257,4 +257,24 @@ test('suspension is described as reversible and revocation as permanent without 
   await click(labelled(container, 'Retry'));
   assert.match(container.textContent!, /permanently revoked/);
   assert.deepEqual([...container.querySelectorAll('button')].map(item => item.textContent), ['Sign out']);
+});
+
+test('sign-in accepts a Team handle and establishes the standard Supabase session', async t => {
+  const { config } = setup(t, 'username');
+  const tokenPair = { access_token, refresh_token: 'by-username' };
+  const setSession = t.mock.method(AuthClient.prototype, 'setSession', async () => ({ data: { session: null, user }, error: null }));
+  const request = t.mock.method(globalThis, 'fetch', async () => Response.json(tokenPair));
+  const Login = await createAccess(config, null);
+  const { container } = await render(<Login />);
+  const form = container.querySelector('form')!;
+  assert.match(form.textContent!, /Email or username/);
+  form.querySelector<HTMLInputElement>('[name=identifier]')!.value = ' @Trader.1 ';
+  form.querySelector<HTMLInputElement>('[name=password]')!.value = password;
+  await dispatch(form, new window.Event('submit', { bubbles: true, cancelable: true }));
+  assert.equal(request.mock.callCount(), 1);
+  const [url, options] = request.mock.calls[0].arguments as unknown as [string, RequestInit];
+  assert.equal(url, '/api/access');
+  assert.equal(new Headers(options.headers).get('X-Eagle-Sign-In'), 'username');
+  assert.deepEqual(JSON.parse(String(options.body)), { username: 'Trader.1', password });
+  assert.deepEqual(setSession.mock.calls[0].arguments, [tokenPair]);
 });

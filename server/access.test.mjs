@@ -440,3 +440,65 @@ test('market routes recheck account access on each call and never send the user 
   assert.equal((await fetch(url, { headers })).status, 503);
   assert.equal(requests.length, 1);
 });
+
+test('username login forwards only credentials to Auth and returns only session tokens', async t => {
+  const calls = [];
+  let email = 'owner@example.test';
+  let allowed = true;
+  let authStatus = 200;
+  const pool = {
+    on() {},
+    end() {},
+    async query(sql, params) {
+      assert.match(sql, /eagle_login\.username_candidate/);
+      assert.match(sql, /session_user = current_user/);
+      assert.deepEqual(params, ['Trader.1', '127.0.0.1']);
+      return { rows: [{ email, allowed }] };
+    },
+  };
+  const gate = createAccessGate(env, {
+    createAuth: () => ({ auth: {} }),
+    createPool: () => pool,
+    fetchPassword: async (target, options) => {
+      calls.push(JSON.parse(options.body));
+      assert.equal(target, ORIGIN + '/auth/v1/token?grant_type=password');
+      assert.equal(options.redirect, 'error');
+      assert.equal(options.headers.apikey, env.VITE_EAGLE_SUPABASE_PUBLISHABLE_KEY);
+      return Response.json({ access_token: 'access', refresh_token: 'refresh', user: { email } }, { status: authStatus });
+    },
+  });
+  const origin = await listen(t, createWebServer({ access: gate }));
+  const send = (headers = {}, body = { username: '@Trader.1', password: 'a-password' }) =>
+    fetch(origin + '/api/access', {
+      method: 'POST',
+      headers: { Origin: origin, 'Content-Type': 'application/json', 'X-Eagle-Sign-In': 'username', ...headers },
+      body: JSON.stringify(body),
+    });
+
+  assert.equal((await send({ Origin: 'https://other.invalid' })).status, 403);
+  assert.equal((await send({ 'Sec-Fetch-Site': 'cross-site' })).status, 403);
+  assert.equal((await send({}, { username: 'Trader.1', password: '' })).status, 400);
+  assert.equal((await send({}, { username: 'Trader.1', password: 'a'.repeat(3072) })).status, 413);
+  assert.equal(calls.length, 0);
+
+  const success = await send();
+  assert.equal(success.status, 200);
+  assert.match(success.headers.get('cache-control'), /no-store/);
+  assert.deepEqual(await success.json(), { access_token: 'access', refresh_token: 'refresh' });
+  assert.deepEqual(calls[0], { email: 'owner@example.test', password: 'a-password' });
+
+  authStatus = 400;
+  const wrongPassword = await send();
+  assert.equal(wrongPassword.status, 401);
+  email = null;
+  const unknown = await send();
+  assert.equal(unknown.status, 401);
+  assert.deepEqual(await unknown.json(), await wrongPassword.json());
+  assert.match(calls[2].email, /@signin\.invalid$/);
+
+  allowed = false;
+  const limited = await send();
+  assert.equal(limited.status, 429);
+  assert.equal(limited.headers.get('retry-after'), '60');
+  assert.equal(calls.length, 3);
+});

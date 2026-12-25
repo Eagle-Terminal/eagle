@@ -8,6 +8,7 @@ import { authStorageKey, watchAccess } from './session.ts';
 import type { AccessState } from './session.ts';
 import type { AccessConfig, AuthLink } from './configuration.ts';
 import { authFetch } from './authFetch.ts';
+import { normalizeTeamUsername } from '../dashboard/teams.ts';
 import { clearGoogleFlow, finishGoogle, startGoogle } from './google.ts';
 import { AccessActor } from './actor.ts';
 import type { Actor } from './actor.ts';
@@ -107,7 +108,27 @@ function Credentials({ auth, config, problem = '' }: { auth: Auth; config: Acces
     }
   }
 
-  async function signIn(email: string, password: string) {
+  async function signIn(identifier: string, password: string) {
+    if (identifier.startsWith('@') || !identifier.includes('@')) {
+      const badCredentials = 'Could not sign in. Check your username and password.';
+      const username = normalizeTeamUsername(identifier);
+      if (!username) return setError(badCredentials);
+      const response = await authFetch('/api/access', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Eagle-Sign-In': 'username' },
+        body: JSON.stringify({ username, password }),
+      });
+      if (response.status === 429) return setError(RATE_LIMIT);
+      if (response.status >= 500) return setError('Username sign-in is unavailable. Try signing in with your email.');
+      if (!response.ok) return setError(badCredentials);
+      const { access_token, refresh_token } = await response.json();
+      if (typeof access_token !== 'string' || typeof refresh_token !== 'string' || !access_token || !refresh_token)
+        return setError(badCredentials);
+      const { error } = await auth.setSession({ access_token, refresh_token });
+      if (error) setError(badCredentials);
+      return;
+    }
+    const email = identifier;
     const { error } = await auth.signInWithPassword({ email, password });
     if (!error) return;
     if (error.code === 'email_not_confirmed') {
@@ -145,9 +166,9 @@ function Credentials({ auth, config, problem = '' }: { auth: Auth; config: Acces
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const email = String(form.get('email')).trim();
+    const identifier = String(form.get('identifier')).trim();
     const password = String(form.get('password'));
-    void run(() => mode === 'reset' ? sendReset(email) : mode === 'signUp' ? signUp(email) : signIn(email, password));
+    void run(() => mode === 'reset' ? sendReset(identifier) : mode === 'signUp' ? signUp(identifier) : signIn(identifier, password));
   }
 
   function change(next: typeof mode) {
@@ -159,7 +180,10 @@ function Credentials({ auth, config, problem = '' }: { auth: Auth; config: Acces
 
   return <Page>
     <form onSubmit={submit}>
-      <label>Email<input required type="email" name="email" autoComplete="username" /></label>
+      <label>{mode === 'signIn' ? 'Email or username' : 'Email'}
+        <input required type={mode === 'signIn' ? 'text' : 'email'} name="identifier" autoComplete="username"
+          autoCapitalize="none" spellCheck={false} />
+      </label>
       {mode === 'signIn' && <label>Password<input required type="password" name="password" autoComplete="current-password" /></label>}
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
