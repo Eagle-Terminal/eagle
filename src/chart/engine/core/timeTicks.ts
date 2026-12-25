@@ -37,15 +37,31 @@ export interface TimeTickInput {
   clock24?: boolean
 }
 
+/**
+ * Mês do calendário gregoriano (ano × 12 + mês) de um dia contado desde 1970, só com inteiros: roda em
+ * toda barra visível a cada quadro, onde um `Date` por barra pesava. Anos contados a partir de março.
+ */
+function monthOf(day: number): number {
+  const z = day + 719468
+  const era = Math.floor(z / 146097)
+  const doe = z - era * 146097
+  const yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365)
+  const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100))
+  return (yoe + era * 400) * 12 + Math.floor((5 * doy + 2) / 153) + 2
+}
+
 export function tickWeight(prev: number | undefined, t: number): number {
   if (prev === undefined) return Weight.Day
-  const a = new Date(prev * 1000)
-  const b = new Date(t * 1000)
-  if (a.getUTCFullYear() !== b.getUTCFullYear()) return Weight.Year
-  if (a.getUTCMonth() !== b.getUTCMonth()) return Weight.Month
-  if (a.getUTCDate() !== b.getUTCDate()) return Weight.Day
-  const ma = a.getUTCHours() * 60 + a.getUTCMinutes()
-  const mb = b.getUTCHours() * 60 + b.getUTCMinutes()
+  const dayA = Math.floor(prev / DAY)
+  const dayB = Math.floor(t / DAY)
+  if (dayA !== dayB) {
+    const a = monthOf(dayA)
+    const b = monthOf(dayB)
+    if (a === b) return Weight.Day
+    return Math.floor(a / 12) === Math.floor(b / 12) ? Weight.Month : Weight.Year
+  }
+  const ma = Math.floor((prev - dayA * DAY) / 60)
+  const mb = Math.floor((t - dayB * DAY) / 60)
   const crosses = (n: number) => Math.floor(ma / n) !== Math.floor(mb / n)
   if (crosses(120)) return Weight.Hour2
   if (crosses(60)) return Weight.Hour
@@ -134,13 +150,12 @@ export function futureTime(times: number[], k: number): number {
   }
   if (!Number.isFinite(step)) step = DAY
   if (step < DAY || step >= 4 * DAY) return last + k * step
-  let t = last
-  for (let left = k; left > 0; ) {
-    t += DAY
-    const wd = new Date(t * 1000).getUTCDay()
-    if (wd !== 0 && wd !== 6) left--
-  }
-  return t
+  // conta fechada: chamada para cada barra futura visível, e percorrer os dias um a um era quadrático
+  const weekday = ((Math.floor(last / DAY) + 4) % 7 + 7) % 7
+  const back = weekday === 6 ? 1 : weekday === 0 ? 2 : 0 // sábado e domingo contam a partir da sexta
+  const from = back ? 5 : weekday
+  const rest = k % 5
+  return last + (Math.floor(k / 5) * 7 + rest + (from + rest > 5 ? 2 : 0) - (k > 0 ? back : 0)) * DAY
 }
 
 export type PeriodTick = TimeTick & { period: 'year' | 'month' | 'week' };

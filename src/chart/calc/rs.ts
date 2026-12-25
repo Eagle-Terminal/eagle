@@ -27,6 +27,24 @@ export function rsLine(bars: Bar[], bench: Series, period: number, skipGaps = fa
   return ratio.map((r) => (r / anchor) * 100)
 }
 
+/** Maior valor das barras já somadas, da barra `first` em diante; `first` só avança, e valores não finitos não contam. */
+function slidingMax(value: (i: number) => number) {
+  const queue: number[] = [] // índices em ordem, com valores decrescentes: o da frente é o máximo
+  let head = 0
+  return {
+    since(first: number): number {
+      while (head < queue.length && queue[head] < first) head++
+      return head < queue.length ? value(queue[head]) : -Infinity
+    },
+    add(i: number) {
+      const v = value(i)
+      if (!Number.isFinite(v)) return
+      while (queue.length > head && value(queue[queue.length - 1]) <= v) queue.pop()
+      queue.push(i)
+    },
+  }
+}
+
 /**
  * RSNH: a linha de RS renova a máxima da janela (252 barras no diário). RSNHBP ("before price"):
  * renova enquanto o preço não renova a dele. `minBars` evita marcar o começo do histórico.
@@ -35,21 +53,18 @@ export function rsNewHighs(bars: Bar[], rs: Series, window: number, o: { minBars
   const minBars = Math.max(1, o.minBars ?? 1)
   const rsnh: boolean[] = []
   const rsnhbp: boolean[] = []
+  // no intradiário a janela é o histórico inteiro, e reler todas as barras dela a cada barra era quadrático
+  const maxRs = slidingMax((i) => rs[i])
+  const maxClose = slidingMax((i) => bars[i].close)
   for (let i = 0; i < bars.length; i++) {
-    let hit = false
-    let priceHigh = false
-    if (i >= minBars && Number.isFinite(rs[i])) {
-      let maxRs = -Infinity
-      let maxClose = -Infinity
-      for (let k = Math.max(0, i - window + 1); k < i; k++) {
-        if (Number.isFinite(rs[k])) maxRs = Math.max(maxRs, rs[k])
-        maxClose = Math.max(maxClose, bars[k].close)
-      }
-      hit = rs[i] > maxRs
-      priceHigh = bars[i].close > maxClose
-    }
+    const first = i - window + 1
+    const before = maxRs.since(first)
+    const priceBefore = maxClose.since(first)
+    const hit = i >= minBars && Number.isFinite(rs[i]) && rs[i] > before
     rsnh.push(hit)
-    rsnhbp.push(hit && !priceHigh)
+    rsnhbp.push(hit && !(bars[i].close > priceBefore))
+    maxRs.add(i)
+    maxClose.add(i)
   }
   return { rsnh, rsnhbp }
 }
