@@ -62,7 +62,7 @@ export async function launch({ width = 1440, height = 900 } = {}) {
             if (method === 'Tracing.tracingComplete') finished();
           };
           handlers.add(listen);
-          await call('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { includedCategories: ['devtools.timeline', 'disabled-by-default-devtools.timeline', ...(raw ? ['disabled-by-default-devtools.timeline.stack', 'disabled-by-default-devtools.timeline.invalidationTracking'] : [])] } });
+          await call('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { includedCategories: ['devtools.timeline', 'disabled-by-default-devtools.timeline', ...(raw === 'plain' ? [] : raw === 'selectors' ? ['disabled-by-default-blink.debug'] : raw ? ['disabled-by-default-devtools.timeline.stack', 'disabled-by-default-devtools.timeline.invalidationTracking'] : [])] } });
           await action();
           await call('Tracing.end');
           await done;
