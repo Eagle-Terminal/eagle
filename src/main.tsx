@@ -1,7 +1,6 @@
 import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { accessConfig, takeAuthLink } from './access/configuration.ts';
-import { openApp } from './openApp.ts';
 import './styles.css';
 
 const config = accessConfig(
@@ -12,7 +11,7 @@ const local = config === 'local' && import.meta.env.DEV && ['127.0.0.1', 'localh
 const journalLink = new URLSearchParams(window.location.hash.slice(1)).get('journal-share');
 const authLink = takeAuthLink();
 const JournalGuest = lazy(() => import('./dashboard/JournalGuest.tsx'));
-const LocalApp = lazy(async () => ({ default: await openApp() }));
+const LocalApp = lazy(async () => ({ default: (await import('./App.tsx')).App }));
 const Access = lazy(async () => {
   if (typeof config === 'string') throw new Error('Invalid Eagle access configuration');
   const { createAccess } = await import('./access/Access.tsx');
