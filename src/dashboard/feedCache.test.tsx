@@ -51,3 +51,15 @@ test('an old answer, a stale one, a failure, a retry and another session all ask
   await act(async () => feed.retry()); await settle();
   assert.equal(calls, 6);
 });
+
+test('an answer whose body arrives after the account changed is not reused by the next one', async () => {
+  let deliver!: (value: unknown) => void;
+  answer = () => Object.assign(Response.json({}), { json: () => new Promise(done => { deliver = done; }) });
+  const first = await render(<Panel />); await settle();
+  setAccessTokenProvider(async () => 'someone else');
+  deliver({ n: 1 }); await settle();
+  await first.unmount();
+  answer = () => Response.json({ n: calls });
+  await render(<Panel />); await settle();
+  assert.deepEqual([calls, feed.data?.n], [2, 2]);
+});

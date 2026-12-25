@@ -1,4 +1,4 @@
-import { eagleFetch } from '../eagleFetch.ts';
+import { accessSession, eagleFetch } from '../eagleFetch.ts';
 import { useEffect, useState } from 'react';
 import { historyPilot, historySymbolFor } from '../chart/historyPilot.ts';
 import { MAX_NEWS, validNewsItems } from './news.ts';
@@ -51,9 +51,10 @@ export function useCompanyNews(enabled: boolean, symbols: string[] | undefined) 
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     async function refresh() {
+      const session = accessSession();
       try {
         const { items, stale } = await loadCompanyNews(key, controller.signal);
-        if (!stale) keepFeed('news:' + key, items);
+        if (!stale) keepFeed('news:' + key, items, session);
         if (!controller.signal.aborted) setSnapshot({ key, items, status: stale ? 'stale' : 'ready' });
       } catch (error) {
         if (!controller.signal.aborted) setSnapshot(previous =>
