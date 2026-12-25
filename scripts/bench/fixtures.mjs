@@ -12,6 +12,11 @@ const formulas = ['PRICE', 'PCT_D', 'PCT_WTD', 'ADR', 'ATR', 'RSI14', 'EMA20', '
 export const watchColumns = [{ id: 'Ticker' }, ...formulas.map((name, i) => ({
   id: 'custom:Formula:00000000-0000-4000-8000-' + String(i).padStart(12, '0'), formula: name, label: name, width: 80 })), { id: 'Theme' }];
 
+/** `count` columns: the nine formulas above, then as many distinct ones as asked. */
+const columnsOf = count => [{ id: 'Ticker' }, ...Array.from({ length: count - 1 }, (_, i) => ({
+  id: 'custom:Formula:00000000-0000-4000-8000-' + String(i).padStart(12, '0'), label: 'C' + i, width: 80,
+  formula: i < formulas.length ? formulas[i] : `${formulas[i % 8]} * ${i}` }))];
+
 function market(count, columns = watchColumns) {
   const symbols = tickers(count);
   return { ...DEFAULT_MARKET, symbol: symbols[0],
@@ -31,7 +36,14 @@ const busy = ['chart', 'watchlist', 'fundamentals', 'notes', 'heat-map', 'market
   'position-size-calculator', 'open-positions', 'industry-ranks', 'new-highs-lows', 'stage-analysis', 'cot-positioning', 'fear-greed', 'world-map', 'market-status'];
 const dashboard = (id, kinds, across, count = 100) => ({ id, name: id, bookmarked: true, marketData: market(count), panels: tile(id, kinds, across) });
 
+// A page of `total` panels with `charts` charts, all following the ticker chosen in the watchlist.
+const mixed = (id, total, charts, count = 100) => dashboard(id, ['watchlist', ...Array(charts).fill('chart'),
+  ...[...busy, ...APP_CATALOG_KINDS].filter(kind => kind !== 'chart' && kind !== 'watchlist')].slice(0, total), total > 25 ? 6 : total > 8 ? 5 : 3, count);
+
 const scenarios = {
+  mix25: () => mixed('mix25', 25, 4),
+  mix50: () => mixed('mix50', 50, 8),
+  link4: () => mixed('link4', 5, 4, 5000),
   p0: () => ({ id: 'p0', name: 'p0', bookmarked: true, panels: [] }),
   p1: () => dashboard('p1', ['watchlist'], 1),
   p4: () => dashboard('p4', busy.slice(0, 4), 2),
@@ -41,7 +53,11 @@ const scenarios = {
   p50: () => dashboard('p50', APP_CATALOG_KINDS, 6),
   charts: () => dashboard('charts', ['chart', 'chart', 'chart', 'chart'], 2),
 };
-for (const count of [50, 100, 500, 1000, 2000, 5000]) {
+for (const count of [10, 25, 50, 100]) scenarios['col' + count] = () => {
+  const page = dashboard('col' + count, ['watchlist', 'notes', 'position-size-calculator'], 2, 500);
+  return { ...page, marketData: market(500, columnsOf(count)) };
+};
+for (const count of [50, 100, 500, 1000, 2000, 5000, 10000]) {
   scenarios['wl' + count] = () => dashboard('wl' + count, ['watchlist', 'notes', 'position-size-calculator'], 2, count);
 }
 

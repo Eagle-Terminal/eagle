@@ -8,7 +8,7 @@ import { startServer } from './server.mjs';
 const { values: options } = parseArgs({ options: {
   dist: { type: 'string', default: 'artifacts/bench' }, groups: { type: 'string', default: 'load,switch,grid,watch,renders,idle' },
   cpu: { type: 'string', default: '1' }, runs: { type: 'string', default: '5' }, out: { type: 'string' },
-  sizes: { type: 'string', default: '100,2000' }, layouts: { type: 'string', default: 'p8,p25' }, network: { type: 'string' }, requests: { type: 'boolean' }, check: { type: 'boolean' },
+  sizes: { type: 'string', default: '100,2000' }, layouts: { type: 'string', default: 'p8,p25' }, network: { type: 'string' }, delay: { type: 'string', default: '20' }, viewport: { type: 'string' }, dpr: { type: 'string', default: '1' }, requests: { type: 'boolean' }, check: { type: 'boolean' },
 } });
 
 const sleep = ms => new Promise(done => setTimeout(done, ms));
@@ -25,7 +25,9 @@ const busy = async () => { const read = () => cpus().reduce(([idle, all], { time
 
 const script = await readFile(new URL('./page.js', import.meta.url), 'utf8');
 const server = await startServer(options.dist);
-const chrome = await launch();
+const [viewWidth, viewHeight] = (options.viewport ?? '1440x900').split('x').map(Number);
+const chrome = await launch({ width: viewWidth, height: viewHeight });
+server.state.delayMs = options.delay === 'varies' ? n => [40, 300, 90, 900, 60, 500, 120][n % 7] : Number(options.delay);
 if (options.requests) options.groups = 'requests';
 if (options.check) Object.assign(options, { groups: 'renders,watch,requests', sizes: '5000', layouts: 'p25', runs: '1' });
 const runs = Number(options.runs);
@@ -35,6 +37,7 @@ const put = (name, value) => { results.results[name] = value; console.log(name.p
 
 async function open(names, { cpu = 1, active, cold = false } = {}) {
   const page = await chrome.page();
+  if (options.viewport || options.dpr !== '1') await page.call('Emulation.setDeviceMetricsOverride', { width: viewWidth, height: viewHeight, deviceScaleFactor: Number(options.dpr), mobile: false });
   await page.call('Page.addScriptToEvaluateOnNewDocument', { source: script });
   await page.call('Page.navigate', { url: server.origin + '/blank' });
   await sleep(150);
@@ -49,7 +52,7 @@ async function open(names, { cpu = 1, active, cold = false } = {}) {
 }
 const ready = (page, panels) => page.eval(`__bench.until(() => document.querySelector('.dashboard-grid') && __bench.panels() >= ${panels})`);
 const settle = async page => { let last = -1; for (let quiet = 0; quiet < 4;) { await sleep(120); quiet = server.log.length === last ? quiet + 1 : 0; last = server.log.length; } await page.eval('__bench.until(() => true)'); };
-const panelsOf = { p0: 0, p1: 1, p4: 4, p8: 8, p16: 16, p25: 25, p50: 50, charts: 4 };
+const panelsOf = { p0: 0, p1: 1, p4: 4, p8: 8, p16: 16, p25: 25, p50: 50, charts: 4, mix25: 25, mix50: 50, link4: 5 };
 const count = name => panelsOf[name] ?? 3;
 
 async function gesture(page, selector, dx, dy, ms = 2000, touch = false) {
@@ -86,7 +89,148 @@ const frameReport = list => { const frames = list.flatMap(item => item.frames), 
     mainThreadPct: round(list.reduce((sum, item) => sum + item.cpu * item.wall, 0) / wall), scriptMs: Math.round(list.reduce((s, i) => s + i.script, 0) / list.length),
     layoutMs: Math.round(list.reduce((s, i) => s + i.layout, 0) / list.length), gesture: list[0].active }; };
 
+const chartsOf = { p1: 0, p4: 1, p8: 1, p16: 1, p25: 1, p50: 1, charts: 4, mix25: 4, mix50: 8, link4: 4 };
+const heapOf = async page => { for (let i = 0; i < 3; i++) await page.call('HeapProfiler.collectGarbage'); const m = await page.metrics();
+  return { heapMB: round(m.JSHeapUsedSize / 2 ** 20), nodes: m.Nodes, listeners: m.JSEventListeners }; };
+/** Opens a dashboard already visited or not and waits for its frame, then for the candles of every chart in it. */
+const go = (page, name) => page.eval(`(async () => { const start = performance.now(), done = {};
+  __bench.button('${name}', document.querySelector('.topnav')).click();
+  await __bench.until(() => __bench.panels() === ${count(name)}); done.panels = performance.now() - start;
+  await __bench.until(() => __bench.candles() >= ${chartsOf[name] ?? 0}); done.candles = performance.now() - start; return done; })()`);
+const key = (page, type, name, code, extra = {}) => page.call('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: code, ...extra });
+
 const groups = {
+  /** One opening step by step, from the navigation: first paint, panels on screen, quotes, candles, last answer. */
+  async opening(cpu, tag) {
+    for (const cold of [true, false]) for (const name of options.layouts.split(',')) {
+      const steps = { firstPaint: [], panels: [], quotes: [], candles: [], allData: [] }, scripts = [], tasks = []; let last;
+      for (let i = 0; i < runs; i++) {
+        const page = await open(name, { cpu, cold }), from = server.log.length, bytes = server.state.apiBytes;
+        await page.eval(`__bench.watch({ panels: () => document.querySelector('.dashboard-grid') && __bench.panels() >= ${count(name)}, quotes: __bench.quoted, candles: () => __bench.candles() >= ${chartsOf[name] ?? 0} })`);
+        await ready(page, count(name)); await settle(page); await sleep(300);
+        const seen = await page.eval(`({ ...__bench.marks, firstPaint: performance.getEntriesByName('first-contentful-paint')[0]?.startTime, allData: Math.max(...performance.getEntriesByType('resource').filter(e => e.name.includes('/api/')).map(e => e.responseEnd)) })`);
+        for (const step of Object.keys(steps)) if (seen[step] !== undefined) steps[step].push(seen[step]);
+        const metrics = await page.metrics();
+        scripts.push(metrics.ScriptDuration * 1000); tasks.push(metrics.TaskDuration * 1000);
+        last = { ...page.traffic(), api: server.log.length - from, apiKB: Math.round((server.state.apiBytes - bytes) / 1024), errors: page.errors.length };
+        if (page.errors.length) console.error(page.errors.slice(0, 3));
+        await page.close();
+      }
+      put(`opening ${cold ? 'cold' : 'warm'} ${name}${tag}`, { ...Object.fromEntries(Object.entries(steps).filter(([, list]) => list.length).map(([step, list]) => [step, summary(list)])),
+        scriptMs: summary(scripts), cpuMs: summary(tasks), requests: last.requests, api: last.api, apiKB: last.apiKB, kB: Math.round(last.bytes / 1024), errors: last.errors });
+    }
+  },
+  /** From a small dashboard to each layout and back: the frame, the candles, and the main thread until it rests. */
+  async revisit(cpu, tag) {
+    const names = options.layouts.split(','), page = await open(['p4', ...names.filter(name => name !== 'p4')].join(','), { cpu });
+    await ready(page, 4); await settle(page);
+    for (const name of names) {
+      const first = await go(page, name); await settle(page); await go(page, 'p4'); await settle(page);
+      const panels = [], candles = [], cpuMs = [], tasks = [], calls = server.log.length;
+      for (let i = 0; i < Math.max(3, runs); i++) {
+        await page.eval('__bench.long.length = 0'); const a = await page.metrics();
+        const done = await go(page, name); await sleep(cpu > 1 ? 900 : 450); const b = await page.metrics();
+        panels.push(done.panels); candles.push(done.candles); cpuMs.push((b.TaskDuration - a.TaskDuration) * 1000);
+        tasks.push(await page.eval('Math.max(0, ...__bench.long.map(item => item[1]))'));
+        await go(page, 'p4'); await sleep(300);
+      }
+      put(`revisit ${name}${tag}`, { ms: summary(panels), candles: summary(candles), cpuMs: summary(cpuMs), longest: summary(tasks), firstVisit: round(first.panels), firstCandles: round(first.candles), apiPerRound: round((server.log.length - calls) / panels.length) });
+    }
+    if (page.errors.length) console.error(page.errors.slice(0, 3));
+    await page.close();
+  },
+  /** The watchlist choosing the ticker of several charts, by click and with the arrow held. */
+  async linked(cpu, tag) {
+    for (const name of options.layouts.split(',')) {
+      const page = await open(name, { cpu }), charts = chartsOf[name];
+      await ready(page, count(name)); await page.eval(`__bench.until(() => __bench.candles() >= ${charts})`); await settle(page);
+      const timed = (row, rest) => page.eval(`(async () => { const rows = document.querySelectorAll(".market-stock-row"), button = rows[${row} % rows.length].querySelector('th button'), symbol = button.textContent;
+        const ms = await __bench.timed(() => button.click(), () => __bench.candles(symbol) >= ${charts}); await new Promise(done => setTimeout(done, ${rest})); return ms; })()`);
+      const next = [], jump = [], a = await page.metrics();
+      for (let i = 1; i <= 12; i++) next.push(await timed(i, 250));
+      const cpuMs = ((await page.metrics()).TaskDuration - a.TaskDuration) * 1000 / 12;
+      for (const row of [20, 3, 17, 26, 14, 22]) jump.push(await timed(row, 250));
+      await page.eval(`document.querySelectorAll('.market-stock-row')[1].querySelector('th button').focus()`); await timed(1, 300);
+      const before = await page.eval(`document.activeElement.closest('.market-stock-row')?.dataset.symbol ?? null`);
+      await page.eval('void (__bench.stop = __bench.frames())');
+      const started = Date.now(), b = await page.metrics();
+      for (let i = 0; i < 60; i++) { await key(page, 'rawKeyDown', 'ArrowDown', 40, { autoRepeat: i > 0 }); await sleep(Math.max(0, started + (i + 1) * 33 - Date.now())); }
+      await key(page, 'keyUp', 'ArrowDown', 40);
+      const heldCpu = ((await page.metrics()).TaskDuration - b.TaskDuration) * 1000, frames = await page.eval('__bench.stop()');
+      const held = await page.eval(`(async () => { const start = performance.now(); await __bench.until(() => { const row = document.querySelector('.market-stock-row[data-selected]'); return row && __bench.candles(row.querySelector('th button').textContent) >= ${charts}; });
+        const row = document.querySelector('.market-stock-row[data-selected]'), r = row.getBoundingClientRect(), v = document.querySelector('.market-watch-table').getBoundingClientRect();
+        return { ms: performance.now() - start, visible: r.top >= v.top && r.bottom <= v.bottom, symbol: row.querySelector('th button').textContent, index: [...document.querySelectorAll('.market-stock-row')].indexOf(row) }; })()`);
+      put(`linked ${name}${tag}`, { next: summary(next), jump: summary(jump), cpuPerChoice: round(cpuMs), heldLast: round(held.ms), heldVisible: held.visible, heldFrame: summary(frames), heldCpuPerKey: round(heldCpu / 60), from: before, to: held.symbol, errors: page.errors.length });
+      if (page.errors.length) console.error(page.errors.slice(0, 3));
+      await page.close();
+    }
+  },
+  /** Dragging a chart back through its history while the rest of the page is still receiving data. */
+  async busyPan(cpu, tag) {
+    for (const name of options.layouts.split(',')) {
+      const page = await open(name, { cpu });
+      await ready(page, count(name)); await page.eval(`__bench.until(() => __bench.candles() >= 1)`);
+      const { x, y, w } = await page.eval(`(() => { const r = document.querySelector('.chart-panel-canvas').getBoundingClientRect(); return { x: r.left, y: r.top + r.height * 0.4, w: r.width }; })()`);
+      const mouse = (type, px, extra) => page.call('Input.dispatchMouseEvent', { type, x: px, y, button: 'left', buttons: 1, clickCount: 1, ...extra });
+      await page.eval('__bench.long.length = 0; void (__bench.stop = __bench.frames())');
+      const calls = server.log.length, a = await page.metrics(), started = Date.now(), pending = [];
+      await mouse('mousePressed', x + 20);
+      for (let i = 1; i <= 150; i++) { pending.push(mouse('mouseMoved', x + 20 + (w - 90) * (0.5 - Math.cos(i / 12) / 2))); await sleep(Math.max(0, started + i * 16 - Date.now())); }
+      await Promise.all(pending); await mouse('mouseReleased', x + 20, { buttons: 0 });
+      const wall = Date.now() - started, b = await page.metrics(), frames = await page.eval('__bench.stop()');
+      put(`pan while loading ${name}${tag}`, { frame: summary(frames), fps: round(frames.length * 1000 / frames.reduce((s, v) => s + v, 0)), droppedPct: round(100 * frames.filter(ms => ms > 25).length / frames.length),
+        mainThreadPct: round((b.TaskDuration - a.TaskDuration) * 1e5 / wall), longTasks: await page.eval('__bench.long.length'), longMs: round(await page.eval('__bench.long.reduce((s, item) => s + item[1], 0)')), apiMeanwhile: server.log.length - calls });
+      await page.close();
+    }
+  },
+  /** Answers that hold for a few seconds: what each renewal of the prices costs. */
+  async quotes(cpu, tag) {
+    for (const name of options.layouts.split(',')) {
+      server.state.ttlMs = 4000;
+      try {
+        const page = await open(name, { cpu });
+        await ready(page, count(name)); await sleep(3000);
+        await page.eval('__bench.long.length = 0; __bench.commits = __bench.renders = 0; __bench.count = true');
+        const calls = server.log.length, a = await page.metrics(); await sleep(12_000); const b = await page.metrics();
+        put(`renewed prices ${name}${tag}`, { mainThreadPct: round((b.TaskDuration - a.TaskDuration) / 12 * 100), longTasks: await page.eval('__bench.long.length'), longest: round(await page.eval('Math.max(0, ...__bench.long.map(item => item[1]))')),
+          commits: await page.eval('__bench.commits'), renders: await page.eval('__bench.renders'), api: server.log.length - calls });
+        await page.close();
+      } finally { server.state.ttlMs = 3_600_000; }
+    }
+  },
+  /** Three windows of the same workspace: what one costs while another is used, and that the edits meet. */
+  async tabs(cpu, tag) {
+    const page = await open('p8', { cpu }); await ready(page, 8); await settle(page);
+    const others = [];
+    for (let i = 0; i < 2; i++) { const other = await chrome.page(); await other.call('Page.addScriptToEvaluateOnNewDocument', { source: script }); await other.call('Page.navigate', { url: server.origin + '/' }); await ready(other, 8); others.push(other); }
+    await settle(page);
+    const idle = async () => { const a = await others[0].metrics(); await sleep(4000); return round(((await others[0].metrics()).TaskDuration - a.TaskDuration) / 4 * 100); };
+    const resting = await idle(), a = await others[0].metrics(), names = [];
+    for (let i = 1; i <= 10; i++) names.push(await page.eval(`(async () => { const b = document.querySelectorAll('.market-stock-row')[${i}].querySelector('th button'); b.click(); await new Promise(done => setTimeout(done, 200)); return b.textContent; })()`));
+    await sleep(500);
+    put('three windows' + tag, { idlePct: resting, cpuPerChoiceElsewhere: round(((await others[0].metrics()).TaskDuration - a.TaskDuration) * 100),
+      synced: await others[0].eval(`document.querySelector('.market-stock-row[data-selected] th button')?.textContent === ${JSON.stringify(names.at(-1))}`), errors: [page, ...others].reduce((sum, item) => sum + item.errors.length, 0) });
+    for (const item of [page, ...others]) await item.close();
+  },
+  /** A long stay: dashboards, tickers and timeframes over and over, with rests and a failing service in between. */
+  async soak(cpu, tag) {
+    const page = await open('p4,p8,p25,mix25', { cpu });
+    await ready(page, 4); await settle(page);
+    const samples = [{ step: 'start', ...await heapOf(page) }], times = {}, order = ['p8', 'p25', 'mix25', 'p4'];
+    const idlePct = async () => { const a = await page.metrics(); await sleep(3000); return round(((await page.metrics()).TaskDuration - a.TaskDuration) / 3 * 100); };
+    samples[0].idlePct = await idlePct();
+    for (let part = 1; part <= 5; part++) {
+      const switches = [], choices = [];
+      for (let i = 0; i < 20; i++) { switches.push((await go(page, order[i % 4])).panels); await sleep(60); }
+      for (let i = 0; i < 100; i++) choices.push(await page.eval(`(async () => { const rows = document.querySelectorAll('.market-stock-row'), b = rows[${i} % rows.length].querySelector('th button'), symbol = b.textContent;
+        return __bench.timed(() => b.click(), () => document.querySelector('.market-stock-row[data-selected] th button')?.textContent === symbol && __bench.candles(symbol) >= 1); })()`));
+      if (part === 3) { server.state.fail = true; for (const name of ['p8', 'p4']) { await go(page, name); await sleep(300); } server.state.fail = false; }
+      await page.call('Emulation.setFocusEmulationEnabled', { enabled: part % 2 === 0 });
+      await settle(page);
+      samples.push({ step: `${part * 20} dashboards, ${part * 100} tickers`, ...await heapOf(page), switchMs: summary(switches).median, choiceMs: summary(choices).median, idlePct: await idlePct() });
+    }
+    put('soak' + tag, samples); if (page.errors.length) console.error(new Set(page.errors)); await page.close();
+  },
   async load(cpu, tag) {
     for (const cold of [true, false]) for (const name of options.layouts.split(',')) {
       const times = [], long = [], scripts = []; let last;

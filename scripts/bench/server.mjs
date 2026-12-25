@@ -44,19 +44,21 @@ function api(url) {
 
 export async function startServer(dist, port = 0) {
   const log = [];
-  const state = { delayMs: 20, fail: false };
+  // `delayMs`: a number, or a function of the request's order (a connection that varies). `ttlMs`: how long answers hold.
+  const state = { delayMs: 20, fail: false, ttlMs: 3_600_000, apiBytes: 0 };
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     const send = (status, body, headers) => {
       const packed = gzipSync(body, { level: 1 });
+      if (url.pathname.startsWith('/api/')) state.apiBytes += packed.length;
       res.writeHead(status, { 'Content-Encoding': 'gzip', 'Content-Length': packed.length, ...headers }).end(packed);
     };
     if (url.pathname.startsWith('/api/')) {
       log.push(url.pathname + url.search);
       const body = state.fail ? undefined : api(url);
-      await new Promise(done => setTimeout(done, state.delayMs));
+      await new Promise(done => setTimeout(done, typeof state.delayMs === 'function' ? state.delayMs(log.length) : state.delayMs));
       return send(body ? 200 : 503, JSON.stringify(body ?? { error: 'Unavailable' }),
-        { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Eagle-History-TTL': '3600000' });
+        { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Eagle-History-TTL': String(state.ttlMs) });
     }
     if (url.pathname === '/blank') return send(200, '<!doctype html><title>blank</title>', { 'Content-Type': 'text/html' });
     if (url.pathname === '/fixture') return send(200, fixture(url.searchParams.get('names').split(','), url.searchParams.get('active') ?? undefined), { 'Content-Type': 'text/plain' });

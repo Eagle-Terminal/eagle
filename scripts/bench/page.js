@@ -37,4 +37,14 @@
   bench.frames = () => { const times = []; let on = true; const step = t => { times.push(t); if (on) requestAnimationFrame(step); }; requestAnimationFrame(step);
     return () => { on = false; return times.slice(1).map((t, i) => t - times[i]); }; };
   bench.panels = () => document.querySelectorAll('.grid-panel').length;
+  /** Charts whose legend shows a close, all of them of `symbol` when given. The legend and the candles are drawn together. */
+  bench.candles = symbol => [...document.querySelectorAll('.chart-data-line')].filter(line => { const text = [...line.querySelectorAll('span')].map(span => span.textContent ?? '');
+    return (!symbol || text[0] === symbol) && text.some(item => /^C [\d.]/.test(item)); }).length;
+  bench.quoted = () => document.querySelector('.market-stock-row td[data-tone]') !== null;
+  performance.setResourceTimingBufferSize(4000);
+  bench.marks = {};
+  /** Notes the first frame in which each condition holds, from the navigation. */
+  bench.watch = (tests, timeout = 20_000) => { const waiting = new Map(Object.entries(tests));
+    const step = () => { for (const [name, test] of waiting) if (test()) { waiting.delete(name); painted().then(at => { bench.marks[name] = at; }); }
+      if (waiting.size && performance.now() < timeout) requestAnimationFrame(step); }; requestAnimationFrame(step); };
 })();
