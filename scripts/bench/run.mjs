@@ -34,7 +34,7 @@ if (options.check) Object.assign(options, { groups: 'renders,watch,requests', si
 const runs = Number(options.runs);
 const results = { environment: { cpu: cpus()[0].model, threads: cpus().length, ramGB: round(totalmem() / 2 ** 30), freeGB: round(freemem() / 2 ** 30),
   busyBefore: await busy(), chrome: options.visible ? 'visible' : 'headless', dist: options.dist, date: new Date().toISOString() }, results: {} };
-const put = (name, value) => { results.results[name] = value; console.log(name.padEnd(38), JSON.stringify(value)); };
+const put = (name, value) => { results.results[name] = value; save(); console.log(name.padEnd(38), JSON.stringify(value)); };
 
 async function open(names, { cpu = 1, active, cold = false } = {}) {
   const page = await chrome.page();
@@ -87,7 +87,10 @@ async function gesture(page, selector, dx, dy, ms = 2000, touch = false) {
     script: (after.ScriptDuration - before.ScriptDuration) * 1000, layout: (after.LayoutDuration + after.RecalcStyleDuration - before.LayoutDuration - before.RecalcStyleDuration) * 1000 };
 }
 const frameReport = list => { const frames = list.flatMap(item => item.frames), wall = list.reduce((sum, item) => sum + item.wall, 0);
-  return { frame: summary(frames), fps: round(frames.length * 1000 / frames.reduce((a, b) => a + b, 0)), droppedPct: round(100 * frames.filter(ms => ms > 25).length / frames.length),
+  const slowest = frames.toSorted((a, b) => b - a).slice(0, Math.ceil(frames.length / 100));
+  return { frame: summary(frames), fps: round(frames.length * 1000 / frames.reduce((a, b) => a + b, 0)),
+    low1: frames.length >= 100 ? round(slowest.length * 1000 / slowest.reduce((a, b) => a + b, 0)) : undefined,
+    droppedPct: round(100 * frames.filter(ms => ms > 25).length / frames.length),
     longTasks: list.flatMap(item => item.long).length, longMs: Math.round(list.flatMap(item => item.long).reduce((a, b) => a + b, 0)),
     mainThreadPct: round(list.reduce((sum, item) => sum + item.cpu * item.wall, 0) / wall), scriptMs: Math.round(list.reduce((s, i) => s + i.script, 0) / list.length),
     layoutMs: Math.round(list.reduce((s, i) => s + i.layout, 0) / list.length), gesture: list[0].active }; };
