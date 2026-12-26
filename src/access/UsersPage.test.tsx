@@ -239,8 +239,32 @@ test('Users opens from the profile menu, closes on navigation or demotion and ne
   assert.equal(button('Users', byLabel('Settings')).getAttribute('aria-current'), 'page');
   assert.equal(stored(), before);
 
+  const header = document.querySelector('.site-header');
+  const sidebar = byLabel('Settings');
+  assert.doesNotMatch(document.querySelector('.users-page')!.textContent!, /API Monitor/);
+  const monitor = button('API Monitor', sidebar);
+  assert.equal(button('Users', sidebar).nextElementSibling, monitor);
+  await click(monitor);
+  assert.equal(window.location.pathname, '/admin/monitor');
+  assert.equal(document.title, 'API Monitor · Eagle');
+  assert.equal(document.querySelector('.site-header'), header);
+  assert.equal(stored(), before);
+  assert.equal(visible(), false);
+  assert.equal(byLabel('Settings'), sidebar);
+  assert.equal(monitor.getAttribute('aria-current'), 'page');
+  assert.equal(byLabel('Main navigation').querySelector('[aria-current="page"]')?.textContent, 'Users');
+  assert.ok(document.querySelector('.settings-page > section .eagleMonitor'));
+  await click(button('Users', sidebar));
+  assert.ok(visible());
+  assert.equal(window.location.pathname, '/');
+  await menu('API Monitor');
+  assert.equal(document.title, 'API Monitor · Eagle');
+  assert.equal(stored(), before);
+
   await click(byLabel('Main navigation').querySelector('.topnav-item')!);
-  assert.equal(visible(), false, 'returning to the same dashboard closes Users');
+  assert.equal(visible(), false, 'returning to the same dashboard closes admin views');
+  assert.equal(window.location.pathname, '/');
+  assert.equal(document.querySelector('.eagleMonitor'), null);
   await menu('Users');
   await click(button('Profile', byLabel('Settings')));
   assert.equal(visible(), false);
@@ -260,8 +284,8 @@ test('Users opens from the profile menu, closes on navigation or demotion and ne
   await act(async () => become('member'));
   assert.equal(visible(), false);
   await click(byLabel('Profile picture'));
-  assert.equal([...byLabel('Account menu').querySelectorAll('button')].some(item => item.textContent === 'Users'), false);
+  assert.equal([...byLabel('Account menu').querySelectorAll('button')].some(item => ['Users', 'API Monitor'].includes(item.textContent ?? '')), false);
   await act(async () => become('admin'));
   assert.equal(visible(), false, 'regaining the role does not reopen the page');
-  assert.doesNotMatch(stored() + sent.join(), /"settingsSection":"users"/);
+  assert.doesNotMatch(stored() + sent.join(), /"settingsSection":"(users|monitor)"/);
 });

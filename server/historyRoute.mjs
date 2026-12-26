@@ -189,7 +189,8 @@ export async function historyLiveResponse(pilot, params) {
     // With the stocks closed, the service's clock tells the pages how long they need not ask for them.
     const nextSessionInMs = answer.session === null ? pilot.nextLiveSessionIn?.() : undefined;
     if (nextSessionInMs) answer = { ...answer, nextSessionInMs };
-    return { status: 200, body: JSON.stringify(answer), headers: { 'Server-Timing': `total;dur=${(performance.now() - startedAt).toFixed(1)}`,
+    const fresh = pilot.liveProof?.(Object.keys(answer.symbols));
+    return { status: 200, body: JSON.stringify(answer), headers: { ...(fresh ? {'X-Eagle-Live-Proof':fresh} : {}), 'Server-Timing': `total;dur=${(performance.now() - startedAt).toFixed(1)}`,
       'X-Eagle-Alpaca-Requests': String(pilot.upstreamCalls(symbols[0], '1m').total) } };
   } catch {
     return json(502, 'Chart history unavailable');

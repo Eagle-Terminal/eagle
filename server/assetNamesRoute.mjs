@@ -42,6 +42,7 @@ export function createAssetNamesRoute({
     if (key && secret && Date.now() >= nextRefresh) {
       pending ??= refresh().catch(() => { refreshFailed = true; nextRefresh = Date.now() + 60_000; }).finally(() => { pending = undefined; });
       await pending;
+      if (!refreshFailed) res.setHeader?.('X-Eagle-Source-Status','fresh');
     }
     if (refreshFailed) res.setHeader?.('X-Eagle-Source-Status', cached ? 'stale' : 'failed');
     return cached ? reply(200, cached) : reply(503, '{}');

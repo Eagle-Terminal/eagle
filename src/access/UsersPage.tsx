@@ -141,7 +141,6 @@ function Users({ actor }: { actor: Actor }) {
     <fieldset className="settings-card" disabled={busy}>
       <legend>User access</legend>
       <div className="account-actions">
-        <a className="settings-button" href="/admin/monitor">API Monitor</a>
         {users && <p role="status">{users.length} {users.length === 1 ? 'user' : 'users'} · {pending} pending</p>}
         <button type="button" className="settings-button" onClick={() => refresh()}>Refresh</button>
       </div>

@@ -8,6 +8,7 @@
 // which an equivalent notice adds to the count of its row).
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { startMonitorWorker } from './monitorWorker.mjs';
 import { createServer } from 'node:http';
 import { createAssetNamesRoute } from './assetNamesRoute.mjs';
 import { createHistoryPilot } from './historyPilot.mjs';
@@ -154,15 +155,17 @@ const server = createServer((req, res) => handle(req, res).catch(error => {
 
 const port = Number(env.PORT ?? 8787);
 const host = env.HOST ?? '127.0.0.1';
+let stopMonitor;
 server.listen(port, host, () => {
   console.log(`Eagle history service listening on ${host}:${server.address().port}`);
   warehouse.start();
+  stopMonitor = startMonitorWorker(env, { service: 'history', budget: pilot.monitorSlot });
 });
 let closing = false;
 for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, async () => {
   if (closing) return;
   closing = true;
-  await Promise.all([warehouse.stop(), coverage.stop(), new Promise(resolve => server.close(resolve))]);
+  await Promise.all([warehouse.stop(), coverage.stop(), stopMonitor?.(), new Promise(resolve => server.close(resolve))]);
   pilot.close();
   store?.close();
   process.exit(0);

@@ -309,8 +309,7 @@ export function TerminalAccess({ auth, config, isolated, problem }: {
   const session = useRef<ReturnType<typeof watchAccess> | null>(null);
   useEffect(() => {
     let App: Terminal | undefined;
-    const load = async (): Promise<Terminal> => window.location.pathname === '/admin/monitor'
-      ? (await import('../monitor/Monitor.tsx')).Monitor : (await import('../App.tsx')).App;
+    const load = async (): Promise<Terminal> => (await import('../App.tsx')).App;
     // With a session saved here, the code downloads while the account is checked. It still opens only once approved, and
     // a download that fails is tried again then.
     if (hasSavedSession(config.url)) void load().catch(() => {});

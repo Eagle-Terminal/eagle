@@ -19,6 +19,22 @@ test('access and editing conflicts do not mark a storage integration as down', (
 });
 
 const now = Date.now();
+
+test('the latest confirmed source survives cache hits without manufacturing a panel delivery',()=>{
+  const direct = {automatic:true,observed:now-60000,state:'ok' as const,http:200};
+  const source:Sample={source:'fear',panel:'',origin:'cache',observed:now,state:'stale',direct};
+  const monitor=(rows:Sample[],at=now)=>liveRows(rows,at).find(r=>r.id==='fear')!;
+  const row=monitor([source]);
+  assert.equal(row.item.state,'ok');
+  assert.match(row.item.evidence,/automática/);
+  assert.equal(row.links[0].state,'unknown');
+  const error=monitor([{...source,direct:{...direct,automatic:false,state:'error',http:403}},
+    {source:'fear',panel:'fear-greed',observed:now,state:'ok'}]);
+  assert.equal(error.item.state,'error');
+  assert.match(error.item.evidence,/403/);
+  assert.equal(error.links[0].state,'ok');
+  assert.equal(monitor([source],now+34*60000).item.state,'stale');
+});
 const samples:Sample[] = [
   {source:'stocks',panel:'',observed:now,state:'ok',origin:'upstream'},
   {source:'stocks',panel:'chart',observed:now,state:'ok'},
@@ -36,10 +52,18 @@ test('the first row is a failed source, while hidden panel failures stay visible
   const line = container.querySelector('[aria-controls="detail-stocks"]')!;
   assert.ok(line.querySelector('.sourceHealth.health-ok'));
   assert.ok(line.querySelector('.hiddenTag .health-error'));
+  const stockLinks = liveRows(samples,now).find(row => row.id === 'stocks')!.links;
+  const compact = splitLinks(stockLinks, false, '', 2);
+  assert.equal(compact.visible.length, 2);
+  assert.equal(compact.hidden.length, stockLinks.length - 2);
+  assert.ok(compact.hidden.some(link => link.state === 'error'));
   await click(line);
   assert.equal(line.getAttribute('aria-expanded'),'true');
   assert.equal(line.querySelector('.hiddenTag'),null);
   assert.match(line.textContent!,/Seasonality/);
+  await click(rows[0]);
+  assert.equal(line.getAttribute('aria-expanded'), 'false');
+  assert.equal(container.querySelectorAll('.isOpen').length,1);
   await click(container.querySelector('.allRows'));
   assert.equal(container.querySelectorAll('.isOpen').length,sourceIds.length);
   await click(container.querySelector('.allRows'));
@@ -121,4 +145,22 @@ test('administrator sees the feed and a failed refresh removes all previous gree
   assert.equal(reads,2);
   assert.equal(container.querySelector('.lineButton .sourceHealth.health-ok'),null);
   assert.match(container.querySelector('[role=alert]')!.textContent!,/indisponível/);
+});
+
+test('research shows partial for mixed route health, independently of arrival order and panel reports',()=>{
+  const read=(rows:Sample[])=>liveRows(rows,now).find(r=>r.id==='fmpResearch')!;
+  const route=(source:Sample['source'],http:number):Sample=>({source,panel:'',state:'unknown',observed:now,
+    direct:{automatic:true,observed:now,http,state:http===200?'ok':'error'}});
+  const earnings=route('fmpEarnings',200), economic=route('fmpEconomic',402), ratings=route('fmpRatings',402);
+  const items=[earnings,economic,ratings];
+  const row=read([...items,{source:'fmpResearch',panel:'economic-calendar',state:'ok',observed:now}]);
+  assert.equal(row.item.state,'partial');
+  assert.match(row.item.evidence,/Agenda .*HTTP 402/);
+  assert.equal(read([...items].reverse()).item.state,'partial');
+  assert.equal(read([earnings]).item.state,'partial');
+  assert.equal(read([]).item.state,'unknown');
+  assert.equal(read(items.map(r=>route(r.source,200))).item.state,'ok');
+  assert.equal(read(items.map(r=>route(r.source,402))).item.state,'error');
+  assert.equal(read([route('fmpResearch',200)]).item.state,'unknown');
+  assert.equal(read(items.map(r=>({...r,direct:{...r.direct!,observed:now-64*60000}}))).item.state,'unknown');
 });
