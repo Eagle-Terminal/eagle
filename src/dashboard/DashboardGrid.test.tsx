@@ -124,8 +124,12 @@ describe('grade do dashboard no Eagle', () => {
     await click(await catalogItem('X'));
     const panel = byLabel('X', grid);
     const frame = panel.querySelector('iframe')!;
-    assert.match(frame.srcdoc, /https:\/\/x\.com\/mbergesch_\/lists\/2134025174383022255/);
-    assert.match(frame.srcdoc, /https:\/\/platform\.twitter\.com\/widgets\.js/);
+    const timeline = new URL(frame.src);
+    assert.equal(timeline.origin, 'https://syndication.twitter.com');
+    assert.equal(timeline.pathname, '/srv/timeline-list/screen-name/mbergesch_/slug/2134025174383022255');
+    assert.equal(timeline.searchParams.get('dnt'), 'true');
+    assert.equal(timeline.searchParams.get('theme'), 'dark');
+    assert.equal(frame.srcdoc, '');
     assert.equal(frame.getAttribute('sandbox')?.includes('allow-same-origin'), false);
     const header = panel.querySelector('header')!;
     assert.equal(header.querySelector('a')?.href, 'https://x.com/i/lists/2134025174383022255');
