@@ -16,16 +16,19 @@ export function installComparison() {
   button.onclick = async () => {
     button.disabled = true;
     rows.textContent = '';
-    write('ms    run  path   jwt iam remote read service  headers body parse total bars match');
+    write('ms    run  path   jwt iam remote read service  headers body parse total bars match enc bytes');
     try {
       for (const ticker of ['NVDA', 'AMD', 'AAPL']) {
         let control: string | undefined;
         // First normal request primes an empty instance. Alternate order next.
-        for (const kind of ['prime','direct','normal','normal','direct'] as const) {
+        for (const kind of ['prime','direct','packed','standard','normal','normal','standard','packed','direct'] as const) {
           if (document.hidden || !panel.isConnected) throw new Error();
           const start = performance.now();
           const res = await eagleFetch('/api/chart-history?symbol=' + ticker + '&interval=5m', {
-            headers: kind === 'direct' ? { 'X-Eagle-Origin': '1' } : {},
+            headers: {
+              ...(kind === 'direct' || kind === 'packed' ? { 'X-Eagle-Origin': '1' } : {}),
+              ...(kind === 'direct' || kind === 'standard' ? { 'X-Eagle-Standard': '1' } : {}),
+            },
             signal: AbortSignal.timeout(12000),
           });
           const headers = performance.now();
@@ -42,7 +45,8 @@ export function installComparison() {
           control ??= raw;
           write([ticker,kind,path,ms('claims'),ms('iam'),ms('remote'),ms('read'),ms('total'),
             Math.round(headers-start),Math.round(body-headers),Math.round(end-body),
-            Math.round(end-start),data.bars.length,equal].join(' '));
+            Math.round(end-start),data.bars.length,equal,res.headers.get('content-encoding') ?? 'none',
+            res.headers.get('content-length') ?? (performance.getEntriesByName(res.url).at(-1) as PerformanceResourceTiming | undefined)?.encodedBodySize ?? '-'].join(' '));
           if (equal === 'NO') throw new Error();
         }
       }

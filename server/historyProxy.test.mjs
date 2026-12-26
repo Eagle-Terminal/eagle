@@ -185,3 +185,22 @@ describe('closed market history relay', () => {
     assert.equal(cache.read('C'), undefined);
   });
 });
+
+it('delivers the exact chart JSON when compression is negotiated, including relay hits', async () => {
+  const { brotliDecompressSync, gunzipSync } = await import('node:zlib');
+  const data = JSON.parse(BODY);
+  data.bars = Array(500).fill(data.bars[0]);
+  const json = JSON.stringify(data);
+  const service = upstream(200, { 'X-Eagle-History-Bars': '500' });
+  const proxy = createHistoryProxy({ base: 'https://history.example', token: TOKEN, fetch: async (...args) =>
+    new Response(json, { headers: (await service.fetch(...args)).headers }) });
+  for (const [encoding, unpack] of [['br', brotliDecompressSync], ['gzip', gunzipSync]]) {
+    const reply = await call(proxy, { headers: { 'accept-encoding': encoding } });
+    assert.equal(reply.headers['Content-Encoding'], encoding);
+    assert.equal(reply.headers['Content-Length'], reply.body.length);
+    assert.equal(unpack(reply.body).toString(), json);
+    assert.equal(reply.headers['Cache-Control'], 'no-store');
+  }
+  assert.equal((await call(proxy, { headers: { 'accept-encoding': 'br;q=0, gzip;q=0' } })).body, json);
+  assert.equal(service.calls.length, 1);
+});

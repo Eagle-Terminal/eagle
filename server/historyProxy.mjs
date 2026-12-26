@@ -3,7 +3,8 @@
 // { reason: "no-bars" }, and a failure as 502 with the service's reason code only; POST /api/chart-notice (notice: true)
 // forwards a chart's notice, at most 2 KB.
 import { createHistoryRelay } from './historyRelay.mjs';
-import { createGzip, constants as zlib } from 'node:zlib';
+import { promisify } from 'node:util';
+import { brotliCompress, gzip, createGzip, constants as zlib } from 'node:zlib';
 import { parseProviders } from './metricHealth.mjs';
 import { quoteParams } from '../src/eagle/quoteSpec.ts';
 import { isHistorySeries, isHistorySymbol } from '../src/chart/historyUniverse.ts';
@@ -25,6 +26,8 @@ export const HISTORY_HEADERS = [
 // Heads asked together (?heads=): at most this many in a request, and this many at once to the service.
 export const MAX_HEADS = 25;
 const HEADS_AT_ONCE = 6;
+const brotli = promisify(brotliCompress);
+const deflate = promisify(gzip);
 const RANGE_PARAMS = ['before', 'after', 'bars', 'priority', 'source'];
 const UNAVAILABLE = '{"error":"Chart history unavailable"}';
 const NO_BARS = '{"error":"No chart history","reason":"no-bars"}';
@@ -115,7 +118,25 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
     // Only the series and the range parameters go to the service, which validates the range itself.
     const forwarded = new URLSearchParams({ symbol, interval });
     for (const name of RANGE_PARAMS) if (params.has(name)) forwarded.set(name, params.get(name).slice(0, 16));
-    return forward('/api/chart-history', forwarded, `${symbol} ${interval}` + (forwarded.has('before') ? ` before ${forwarded.get('before')}` : ''), reply, res);
+    // Negotiate only single chart series. Batched heads already have a streaming encoder.
+    async function sendSeries(code, body) {
+      if (code !== 200 || body.length < 8192 || (res.eagleGate && req.headers['x-eagle-standard'] === '1') || res.destroyed || res.writableEnded) return reply(code, body);
+      const accept = (req.headers['accept-encoding'] ?? '').toLowerCase().split(',').map(s => s.trim());
+      const encoding = accept.includes('br') ? 'br' : accept.includes('gzip') ? 'gzip' : undefined;
+      if (!encoding) return reply(code, body);
+      let packed;
+      try {
+        packed = encoding === 'br' ? await brotli(body, { params: { [zlib.BROTLI_PARAM_QUALITY]: 5 } }) : await deflate(body);
+      } catch { return reply(code, body); }
+      if (res.destroyed || res.writableEnded) return;
+      if (packed.length >= body.length) return reply(code, body);
+      if (res.getHeaders) res.monitorAnswers = [{ url: '/api/chart-history?' + forwarded, status: code, body, headers: res.getHeaders() }];
+      res.setHeader('Content-Encoding', encoding);
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.setHeader('Content-Length', packed.length);
+      reply(code, packed);
+    }
+    return forward('/api/chart-history', forwarded, `${symbol} ${interval}` + (forwarded.has('before') ? ` before ${forwarded.get('before')}` : ''), sendSeries, res);
   };
   /**
    * The newest bars of several series over one browser connection and one access check. Each is asked of the service
@@ -241,7 +262,7 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
           'read;dur=' + (end - first).toFixed(1), upstream.headers.get('Server-Timing')];
         res.setHeader('Server-Timing', timings.filter(Boolean).join(', '));
       }
-      reply(200, body);
+      return reply(200, body);
     } catch (error) {
       log(`Chart history ${series}: history service unreachable (${error.name})`);
       reply(502, unavailable);

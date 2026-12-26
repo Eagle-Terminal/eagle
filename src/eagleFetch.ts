@@ -82,7 +82,10 @@ function authorizedFetch(session: TokenProvider, path: string, init?: RequestIni
       const mode = new URLSearchParams(window.location.search).get('eaglePerf');
       if (mode === 'base' || mode === 'on' || mode === 'origin' || mode === 'probe') {
         headers.set('X-Eagle-Perf', '1');
-        if (mode === 'origin' || mode === 'base') headers.set('X-Eagle-Origin', '1');
+        if (mode === 'origin' || mode === 'base') {
+          headers.set('X-Eagle-Origin', '1');
+          headers.set('X-Eagle-Standard', '1');
+        }
       }
     }
     const response = await fetch(path, {
