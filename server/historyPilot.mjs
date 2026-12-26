@@ -217,8 +217,14 @@ async function fetchBars(options) {
     const response = await fetch(url, { headers, signal, redirect: 'error' });
     if (!response.ok) throw new Error(`Alpaca HTTP ${response.status}`);
     const data = await response.json();
-    const source = data.bars?.[symbol] ?? [];
-    if (!Array.isArray(source) || source.length > wanted - newestFirst.length) throw new Error('Invalid chart history response');
+    // A malformed page must not certify a history floor; {bars:{}} legitimately means no trades. The strict
+    // (memory-only head) load stores no coverage, so it still reads an empty list as no bars.
+    const container = data?.bars;
+    if (!container || typeof container !== 'object' || Array.isArray(container) && (!strict || container.length)) {
+      throw new Error('Invalid chart history response');
+    }
+    const source = container[symbol] ?? [];
+    if(!Array.isArray(source) || source.length > wanted - newestFirst.length) throw new Error('Invalid chart history response');
     newestFirst.push(...source);
     // Without a next page, Alpaca holds no older bars in the window.
     if (!data.next_page_token) { reachedStart = newestFirst.length < wanted; break; }
@@ -234,8 +240,10 @@ async function fetchBars(options) {
   const oldestFirst = newestFirst.reverse();
   let previous = -Infinity;
   const bars = oldestFirst.map(({ t, o: open, h: high, l: low, c: close, v: volume }) => {
-    const time = market.chartTime(Date.parse(t) / 1000);
-    if (!(time > previous) || ![open, high, low, close, volume].every(Number.isFinite) ||
+    const instant = Date.parse(t);
+    if (!(instant >= start && instant <= end)) throw new Error('Invalid chart history');
+    const time = market.chartTime(instant / 1000);
+    if (!(time > previous)|| ![open, high, low, close, volume].every(Number.isFinite) ||
       low <= 0 || volume < 0 || low > Math.min(open, close) || high < Math.max(open, close)) {
       throw new Error('Invalid chart history');
     }
@@ -543,8 +551,9 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
   /**
    * With a store: up to `wanted` bars before `before` (and newer than `after`), read from the stored complete stretches
    * and fetched from Alpaca only where a stretch is missing. Each fetch also asks for up to `overlapBars` stored bars on
-   * each side; a price that differs there means a new adjustment, so the series is dropped and loaded again, and stored
-   * bars of the old adjustment never join the answer. A failure after some bars were found returns them, cut short.
+   * each side; a price that differs there, confirmed by a second independent fetch, means a new adjustment, so the series
+   * is archived and loaded again, and stored bars of the old adjustment never join the answer. An answer lacking stored
+   * bars, or an unconfirmed difference, changes nothing. A failure after some bars were found returns them, cut short.
    */
   async function storedRange({ key, symbol, interval, session, at, before, after, wanted, count, priority, ticket, signal }) {
     const db = settings.store;
@@ -558,7 +567,9 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
     const dayEnd = Date.parse(addDays(session.date, 1) + 'T00:00:00Z') / 1000;
     const totals = { pages: 0, upstreamMs: 0, storeMs: 0, queueMs: 0, populatePages: 0, renewalPages: 0, derivedBars: 0 };
     const timed = (field, work) => { const t = performance.now(); try { return work(); } finally { totals[field] += performance.now() - t; } };
-    for (let attempt = 1; ; attempt++) {
+    // One call retires the series at most once: a provider whose prices depend on the query bounds fails closed.
+    let retired = false;
+    for(let attempt = 1; ; attempt++) {
       // Another load may drop the series while this one waits for Alpaca: its bars would then mix two adjustments.
       const revision = db.revision(key);
       const parts = []; // Newest stretch first.
@@ -613,59 +624,71 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
         const storedSession = upper === sessionTop && below ? db.info(key)?.session : undefined;
         const renewal = !!storedSession && storedSession < session.date;
         let result;
-        const queuedAt = performance.now();
-        let startedAt;
-        const request = alpaca(() => {
-          startedAt = performance.now();
-          totals.queueMs += startedAt - queuedAt;
-          return loadRange({
-            symbol, interval, session: session.date, now: at, before: fetchHigh, after: fetchLow <= HISTORY_FLOOR ? undefined : fetchLow - 1,
-            wanted: need + overlapAbove.length + overlapBelow.length, headers, fetch, timeoutMs: settings.requestTimeoutMs,
-            countRequest: () => { count.upstreamCalls++; count[renewal ? 'renewalPages' : 'populatePages']++; totals[renewal ? 'renewalPages' : 'populatePages']++; },
-            beforePage: () => alpaca.page(priority, { ticket, signal }), cancel: signal,
-            ...(upper === sessionTop && !below && !overlapAbove.length ? dailyInput(symbol, interval, session.date, need) : {}),
-          });
-        }, priority, { ticket, signal });
+        const ask = () => {
+          const queuedAt = performance.now();
+          return alpaca(async () => {
+            const startedAt = performance.now();
+            totals.queueMs += startedAt - queuedAt;
+            try {
+              return await loadRange({
+                symbol, interval, session: session.date, now: at, before: fetchHigh, after: fetchLow <= HISTORY_FLOOR ? undefined : fetchLow - 1,
+                wanted: need + overlapAbove.length + overlapBelow.length, headers, fetch, timeoutMs: settings.requestTimeoutMs,
+                countRequest: () => { count.upstreamCalls++; count[renewal ? 'renewalPages' : 'populatePages']++; totals[renewal ? 'renewalPages' : 'populatePages']++; },
+                beforePage: () => alpaca.page(priority, { ticket, signal }), cancel: signal,
+                ...(upper === sessionTop && !below && !overlapAbove.length ? dailyInput(symbol, interval, session.date, need) : {}),
+              });
+            } finally {
+              totals.upstreamMs += performance.now() - startedAt;
+            }
+          }, priority, { ticket, signal });
+        };
+        const request = ask();
+        // The overlap: stored bars must all come back, with the same prices unless the adjustment changed. Bars older
+        // than a limited (newest first) answer are legitimately absent.
+        const check = [...overlapBelow, ...overlapAbove];
+        const inspect = answer => {
+          const byTime = new Map(answer.bars.map(bar => [bar.time, bar]));
+          const from = answer.reachedStart ? fetchLow : answer.bars[0]?.time;
+          if (check.length && (!answer.bars.length || check.some(bar => bar.time >= from && !byTime.has(bar.time)))) {
+            return 'incomplete';
+          }
+          return check.some(bar => byTime.has(bar.time) && !sameAdjustment(bar, byTime.get(bar.time))) ? 'changed' : 'same';
+        };
         // Released once the bars are written, so a request that waited for it finds them in the store.
         let release;
         const shared = new Promise(resolve => { release = resolve; });
         fetching.set(key, shared);
         try {
+          let verdict;
           try {
             result = await request;
+            totals.pages += result.pages;
+            verdict = inspect(result);
+            if (verdict === 'changed' && db.revision(key) === revision) {
+              // One page is not enough to retire stored history: an independent fetch must give the same prices.
+              const again = await ask();
+              totals.pages += again.pages;
+              const agreed = inspect(again) === 'changed' && again.reachedStart === result.reachedStart &&
+                again.bars.length === result.bars.length && again.bars.every((bar, i) => sameAdjustment(bar, result.bars[i]));
+              if (!agreed) throw new Error('Chart history adjustment keeps changing');
+              result = again;
+            }
+            if (verdict === 'incomplete') throw new Error('Invalid chart history response: stored bars are missing');
           } catch (error) {
             if (!parts.length) throw error;
             count.partial++;
             log(`Chart history ${symbol} ${interval}: ${error.message}; serving the stored bars`);
             break;
-          } finally {
-            if (startedAt !== undefined) totals.upstreamMs += performance.now() - startedAt;
           }
-          totals.pages += result.pages;
           if (db.revision(key) !== revision) {
             if (attempt > 3) throw new Error('Chart history adjustment keeps changing');
             restart = true;
             break;
           }
           const fetched = result.bars;
-          // The overlap: stored bars must come back with the same prices, or the adjustment changed.
-          const check = [...overlapBelow, ...overlapAbove];
           const byTime = new Map(fetched.map(bar => [bar.time, bar]));
-          const seen = check.filter(bar => byTime.has(bar.time) || bar.time >= fetched[0]?.time);
-          if (seen.some(bar => !byTime.has(bar.time) || !sameAdjustment(bar, byTime.get(bar.time)))) {
-            if (attempt > 3) throw new Error('Chart history adjustment keeps changing');
-            // The intraday bases of a symbol change adjustment together: one must never be derived from another's old prices.
-            for (const sibling of isIntradayBase(interval) ? Object.keys(INTRADAY_BASES).map(base => seriesKey(symbol, base)) : [key]) {
-              timed('storeMs', () => db.reset(sibling));
-              forget(sibling);
-              if (interval === '1D') batch.invalidate(symbol);
-            }
-            count.resets++;
-            log(`Chart history ${symbol} ${interval}: prices changed in the stored overlap; the series is loaded again`);
-            reset = true;
-            break;
-          }
-          const corrected = seen.filter(bar => bar.volume !== byTime.get(bar.time).volume).length;
+          const seen = check.filter(bar => byTime.has(bar.time));
+          const corrected = verdict === 'changed' ? 0 : seen.filter(bar => bar.volume !== byTime.get(bar.time).volume).length;
           count.corrections += corrected;
           // The fetched window is complete down to its oldest bar, or to its floor when Alpaca had no older bar in it.
           // At the closed session, a series holding the session's last expected bar is covered to the end of that day,
@@ -675,15 +698,30 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
           const coverStart = result.reachedStart ? fetchLow : fetched[0].time;
           const atTop = upper === sessionTop;
           const coverEnd = !atTop ? fetchHigh : newest >= expectedNewest ? Math.max(fetchHigh, dayEnd) : newest === undefined ? coverStart : newest + 1;
-          const revise = interval === '1D' && corrected;
-          timed('storeMs', () => db.write(key, fetched, coverStart, coverEnd,
-            upper === sessionTop ? { date: session.date, complete: newest >= expectedNewest } : undefined,
-            revise ? { corrections: corrected } : undefined));
-          if (revise) {
+          const state = atTop ? { date: session.date, complete: newest >= expectedNewest } : undefined;
+          if (verdict === 'changed') {
+            if (retired || attempt > 3) throw new Error('Chart history adjustment keeps changing');
+            // The intraday bases of a symbol change adjustment together: one must never be derived from another's old prices.
+            const siblings = isIntradayBase(interval) ? Object.keys(INTRADAY_BASES).map(base => seriesKey(symbol, base)) : [key];
+            if (timed('storeMs', () => db.replace(siblings, key, { bars: fetched, start: coverStart, end: coverEnd, session: state, revision }))) {
+              retired = true;
+              siblings.forEach(forget);
+              if(interval === '1D') batch.invalidate(symbol);
+              count.resets++;
+              log(`Chart history ${symbol} ${interval}: prices changed in the stored overlap; the old bars are archived and the series is loaded again`);
+            }
+            reset = true;
+            break;
+          }
+          // Volumes that differ on every fetch must not restart this call forever.
+          if (corrected && attempt > 3) throw new Error('Chart history volume keeps changing');
+          timed('storeMs', () => db.write(key, fetched, coverStart, coverEnd, state,
+            corrected ? { corrections: corrected } : undefined));
+          if (corrected) {
             // A previous part may still contain the old volume. Re-read the
             // committed result and publish it under the new revision only.
             forget(key);
-            batch.invalidate(symbol);
+            if (interval === '1D') batch.invalidate(symbol);
             restart = true;
             break;
           }
@@ -861,6 +899,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
           revision, matches: sameAdjustment, confirmed,
         });
         if (saved === 'conflict') return saved;
+        if (saved === 'incomplete') throw Error('Invalid chart history response: stored bars are missing');
         if (saved && failures.get(key)?.session === date) failures.delete(key);
         if (saved && cache.get(key)?.session === date && !cache.get(key).complete) forget(key);
         if (saved?.reset || saved?.corrections) {
