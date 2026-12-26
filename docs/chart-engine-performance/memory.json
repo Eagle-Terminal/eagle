@@ -1,0 +1,232 @@
+{
+ "before": {
+  "soak-500-switches": {
+   "readings": [
+    {
+     "heapMiB": 8.63,
+     "nodes": 1886,
+     "listeners": 628
+    },
+    {
+     "heapMiB": 19.13,
+     "nodes": 1896,
+     "listeners": 632
+    },
+    {
+     "heapMiB": 19.44,
+     "nodes": 1896,
+     "listeners": 632
+    },
+    {
+     "heapMiB": 19.64,
+     "nodes": 1896,
+     "listeners": 632
+    },
+    {
+     "heapMiB": 19.7,
+     "nodes": 1896,
+     "listeners": 632
+    },
+    {
+     "heapMiB": 19.94,
+     "nodes": 1896,
+     "listeners": 632
+    }
+   ],
+   "cache": {
+    "series": 101,
+    "bars": 75750,
+    "maxBars": 150000
+   },
+   "mismatches": 0
+  },
+  "soak-100-timeframes": {
+   "before": {
+    "heapMiB": 6.91,
+    "nodes": 1795,
+    "listeners": 565
+   },
+   "after": {
+    "heapMiB": 11.67,
+    "nodes": 1745,
+    "listeners": 565
+   },
+   "mismatches": 0
+  },
+  "history-soak": {
+   "readings": [
+    {
+     "heapMiB": 7.86,
+     "nodes": 1770,
+     "listeners": 576
+    },
+    {
+     "heapMiB": 10.97,
+     "nodes": 1775,
+     "listeners": 578
+    },
+    {
+     "heapMiB": 11.2,
+     "nodes": 1775,
+     "listeners": 578
+    },
+    {
+     "heapMiB": 11.45,
+     "nodes": 1775,
+     "listeners": 578
+    },
+    {
+     "heapMiB": 11.83,
+     "nodes": 1775,
+     "listeners": 578
+    },
+    {
+     "heapMiB": 11.89,
+     "nodes": 1775,
+     "listeners": 578
+    },
+    {
+     "heapMiB": 11.94,
+     "nodes": 1775,
+     "listeners": 578
+    }
+   ],
+   "requests": [
+    4,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "late": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "cache": {
+    "series": 3,
+    "bars": 5840,
+    "maxBars": 150000
+   }
+  }
+ },
+ "after": {
+  "soak-500-switches": {
+   "readings": [
+    {
+     "heapMiB": 8.78,
+     "nodes": 1889,
+     "listeners": 628
+    },
+    {
+     "heapMiB": 19.28,
+     "nodes": 1899,
+     "listeners": 632
+    },
+    {
+     "heapMiB": 19.55,
+     "nodes": 1899,
+     "listeners": 632
+    },
+    {
+     "heapMiB": 19.82,
+     "nodes": 1899,
+     "listeners": 632
+    },
+    {
+     "heapMiB": 19.88,
+     "nodes": 1899,
+     "listeners": 632
+    },
+    {
+     "heapMiB": 20.13,
+     "nodes": 1899,
+     "listeners": 632
+    }
+   ],
+   "cache": {
+    "series": 101,
+    "bars": 75750,
+    "maxBars": 150000
+   },
+   "mismatches": 0
+  },
+  "soak-100-timeframes": {
+   "before": {
+    "heapMiB": 6.97,
+    "nodes": 1797,
+    "listeners": 565
+   },
+   "after": {
+    "heapMiB": 11.83,
+    "nodes": 1747,
+    "listeners": 565
+   },
+   "mismatches": 0
+  },
+  "history-soak": {
+   "readings": [
+    {
+     "heapMiB": 7.85,
+     "nodes": 1772,
+     "listeners": 576
+    },
+    {
+     "heapMiB": 11.79,
+     "nodes": 1777,
+     "listeners": 578
+    },
+    {
+     "heapMiB": 12.03,
+     "nodes": 1777,
+     "listeners": 578
+    },
+    {
+     "heapMiB": 12.28,
+     "nodes": 1777,
+     "listeners": 578
+    },
+    {
+     "heapMiB": 12.67,
+     "nodes": 1777,
+     "listeners": 578
+    },
+    {
+     "heapMiB": 12.72,
+     "nodes": 1777,
+     "listeners": 578
+    },
+    {
+     "heapMiB": 12.77,
+     "nodes": 1777,
+     "listeners": 578
+    }
+   ],
+   "requests": [
+    4,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "late": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "cache": {
+    "series": 3,
+    "bars": 6984,
+    "maxBars": 150000
+   }
+  }
+ }
+}

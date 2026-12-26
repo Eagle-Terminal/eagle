@@ -61,6 +61,7 @@ import type { ChartCompany, ChartEvent } from './chartInfo.ts';
 import type { ApplySection } from './chartAppearance.ts';
 import { kmaSeries, updateRsSeries } from './studies.ts';
 import type { RsSeries } from './studies.ts';
+import { dailyInput, sameBars, StudyResults } from './studyResults.ts';
 import { DEFAULT_OPENING_RANGE_SESSIONS, seriesOverlayHasLayer, technicalDefinition } from './technicalCatalog.ts';
 import { calculateTechnical, resolveStudyFills, updateStudyLines } from './technicalStudies.ts';
 import type { StudyOutput, StudyReadout } from './technicalStudies.ts';
@@ -133,6 +134,7 @@ type ChartSeries = {
   priceBadges: Badge[];
   countdown: string | null;
   hasStudyBarColors?: boolean;
+  results: StudyResults;
   averages: Map<string, Series>;
   relativeStrength: Map<string, RsSeries>;
   technical: Map<string, { pane: Pane; lines: Map<string, Series>; readout?: StudyReadout }>;
@@ -193,7 +195,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
   useLayoutEffect(() => {
     if (!chart) return;
     const pane = chart.addPane({ ratio: 4, minHeight: 0.3, marginTop: 0.14 });
-    view.current = { pane, priceBadges: [], countdown: null, averages: new Map(), relativeStrength: new Map(), technical: new Map() };
+    view.current = { pane, priceBadges: [], countdown: null, results: new StudyResults(), averages: new Map(), relativeStrength: new Map(), technical: new Map() };
     return () => {
       if (view.current?.volumePane) chart.removePane(view.current.volumePane);
       for (const study of view.current?.relativeStrength.values() ?? []) chart.removePane(study.pane);
@@ -461,16 +463,19 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
   useLayoutEffect(() => {
     const current = view.current;
     if (!chart || !current) return;
-      const averages = indicators.flatMap(indicator => {
+    current.results.keepOnly(new Set(indicators.map(indicator => indicator.id)));
+    const averages = indicators.flatMap(indicator => {
       const styling = studyLineOptions(indicator);
       const { kma } = indicator;
-      if (kma) return kmaSeries(kma, bars, daily, timeframe).map(({ key, line, data }) => ({
+      if (kma) return current.results.get(indicator.id, [indicator, bars, dailyInput(indicator, daily), timeframe], () => kmaSeries(kma, bars, daily, timeframe)).map(({ key, line, data }) => ({
         id: `${indicator.id}:${key}`, data,
         options: { color: line.color, lineWidth: indicator.width, lastValueBadge: kma.axisBadges,
           hoverHighlight: line.type !== 'WMA', behindPrice: line.type !== 'WMA' && line.behindPrice, ...styling },
       }));
       if (indicator.kind !== 'sma' && indicator.kind !== 'ema') return [];
-      const data = (indicator.kind === 'sma' ? sma : ema)(bars.map(bar => sourcePrice(bar, String(indicator.study?.source ?? 'Close').toLowerCase())), indicator.period).map(value => ({ value }));
+      const source = String(indicator.study?.source ?? 'Close').toLowerCase();
+      const data = current.results.get(indicator.id, [indicator, bars], () =>
+        (indicator.kind === 'sma' ? sma : ema)(bars.map(bar => sourcePrice(bar, source)), indicator.period).map(value => ({ value })));
       return [{ id: indicator.id, data, options: { color: indicator.color, lineWidth: indicator.width,
         lastValueBadge: false, hoverHighlight: true, behindPrice: indicator.behindPrice, ...styling } }];
     });
@@ -511,8 +516,9 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
       }
       const benchmark = isHistorySymbol(rs.benchmark) ? benchmarks?.[rs.benchmark] ?? emptyBars : emptyBars;
       // A crypto pair on an intraday timeframe is compared by instant with the benchmark's Regular base bars.
-      updateRsSeries(study, rs, bars, benchmark, color, width,
-        rsMinutes ? { step: rsMinutes * 60, benchStep: intradayMinutes(intradayBase(timeframe as IntradayTimeframe)) * 60, through: rsThrough } : undefined);
+      const drawn = study;
+      current.results.get(id, [indicator, bars, benchmark, drawn, timeframe, rsMinutes, rsThrough], () => updateRsSeries(drawn, rs, bars, benchmark, color, width,
+        rsMinutes ? { step: rsMinutes * 60, benchStep: intradayMinutes(intradayBase(timeframe as IntradayTimeframe)) * 60, through: rsThrough } : undefined));
       const offset = Math.min(0.35, (rs.offset ?? 30) / Math.max(100, chart.el.clientHeight * 0.2));
       study.pane.setMargins(offset, offset);
       for (const series of [study.line, study.first, study.second]) series.applyOptions(studyLineOptions(indicator));
@@ -526,20 +532,23 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
     current.volumePane ??= chart.addPane({ ratio: 1, minHeight: 0.1, format: 'volume' });
     const columns = current.volumePane.series[0] ?? current.volumePane.addSeries('columns', { maxColumnWidth: 5 });
     const inputs = volume.study;
-    const values = bars.map(bar => bar.volume);
     const up = inputs?.customColors ? String(inputs.up ?? '#22c55e') : appearance.up;
     const down = inputs?.customColors ? String(inputs.down ?? '#ef4444') : appearance.down;
     columns.applyOptions({ color: volume.color, ...studyLineOptions(volume) });
-    columns.setData(bars.map((bar, i) => ({
-      value: bar.volume,
-      color: volume.colorByBar ? (bar.close >= (inputs?.previousClose !== false ? bars[i - 1]?.close ?? bar.open : bar.open) ? up : down) : volume.color,
-    })));
+    const data = current.results.get(volume.id, [volume, bars, up, down], () => ({
+      columns: bars.map((bar, i) => ({
+        value: bar.volume,
+        color: volume.colorByBar ? (bar.close >= (inputs?.previousClose !== false ? bars[i - 1]?.close ?? bar.open : bar.open) ? up : down) : volume.color,
+      })),
+      average: inputs?.averageOn === false ? [] : sma(bars.map(bar => bar.volume), Number(inputs?.average ?? 20)).map(value => ({ value })),
+    }));
+    columns.setData(data.columns);
     const existing = current.volumePane.series[1];
     if (inputs?.averageOn !== false) {
       const color = String(inputs?.averageColor ?? '#2563eb');
       const average = existing ?? current.volumePane.addSeries('line', { color });
       average.applyOptions({ color, lineWidth: volume.width, ...studyLineOptions(volume) });
-      average.setData(sma(values, Number(inputs?.average ?? 20)).map(value => ({ value })));
+      average.setData(data.average);
     } else if (existing) current.volumePane.removeSeries(existing);
   }, [chart, bars, daily, timeframe, extended, indicators, appearance.up, appearance.down, benchmarks, rsMinutes, rsThrough]);
   useLayoutEffect(() => {
@@ -581,8 +590,10 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
         continue;
       }
       const benchmark = indicator.study?.benchmark;
-      const output = builderResults.get(indicator.id)?.output ?? calculateTechnical(indicator, bars, timeframe, daily, undefined,
-        typeof benchmark === 'string' ? benchmarks?.[benchmark as HistorySymbol] : undefined, openingMinutes);
+      const compared = typeof benchmark === 'string' ? benchmarks?.[benchmark as HistorySymbol] : undefined;
+      const output = builderResults.get(indicator.id)?.output ?? current.results.get(indicator.id,
+        [indicator, bars, timeframe, dailyInput(indicator, daily), compared, indicator.kind === 'openingRange' && openingMinutes],
+        () => calculateTechnical(indicator, bars, timeframe, daily, undefined, compared, openingMinutes));
       study.readout = output.readout;
       updateStudyLines(study.pane, study.lines, output.lines.map(line => ({
         ...line,
@@ -1006,13 +1017,15 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     ...(intradayChart ? [{ interval: '1D' as const, bars: 1 }] : []),
     ...(openingNeed ? [{ interval: '1m' as const, bars: latest(openingNeed, '1m') }] : [])]);
   const dailyCoverage = intradayChart && coversStudyWindow(bars, studyDaily.bars, need, true);
+  const previousDaily = useRef<Bar[]>(undefined);
   const dailyBars = useMemo(() => {
     // Grouped timeframes: the daily bars they were grouped from.
     if (grouped) return history.daily ?? emptyBars;
     if (pilotInterval === '1D') return bars;
     if (!dailyCoverage || !studyDaily.bars) return emptyBars;
     const end = need.end;
-    return end === null ? studyDaily.bars : studyDaily.bars.filter(bar => bar.time <= end);
+    // Scrolling an intraday chart moves the end all the time, almost always inside the same day.
+    return previousDaily.current = end === null ? studyDaily.bars : sameBars(previousDaily.current, studyDaily.bars.filter(bar => bar.time <= end));
   }, [grouped, history.daily, pilotInterval, bars, dailyCoverage, studyDaily.bars, need.end]);
   const dataBar = settings.appearance.dataBar;
   const editingSettings = menu?.kind === 'settings';
@@ -1180,16 +1193,21 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     viewWindow.addEventListener('blur', flush);
     viewWindow.addEventListener('pagehide', flush);
     // A saved view not yet moved by the user follows the panel's width (the same extent, or the same dates).
+    // Placed before the chart draws at the new width: a frame later, the candles would jump twice at each step of a resize.
     let width = 0;
-    const offLayout = chart.on('layout', layout => {
-      if (layout.plotWidth === width) return;
-      width = layout.plotWidth;
+    const follow = (plotWidth: number) => {
+      if (plotWidth === width) return;
+      width = plotWidth;
       if (placement.current.target) restoreView(chart, placement.current.target);
-    });
+    };
+    const offWidth = chart.on('width', follow);
+    // The first layout may come before this listener.
+    const offLayout = chart.on('layout', layout => follow(layout.plotWidth));
     return () => {
       offMove();
       offView();
       offScale();
+      offWidth();
       offLayout();
       viewWindow.removeEventListener('blur', flush);
       viewWindow.removeEventListener('pagehide', flush);

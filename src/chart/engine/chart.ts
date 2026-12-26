@@ -19,8 +19,8 @@ import type { Badge, Band, CrosshairEvent, IndicatorLabelMode, LayoutEvent, Line
 
 /**
  * Gráfico: painéis empilhados com escala de preço própria e tempo compartilhado, em três camadas
- * de canvas (fundo e grade; séries, linhas e badges; crosshair). Cada mudança marca só o que
- * precisa: o crosshair redesenha só a camada de cima; um tick na última barra, só a faixa do fim
+ * de canvas (fundo e grade; séries, linhas e badges; crosshair), mais uma por cima quando há desenhos. Cada mudança
+ * marca só o que precisa: o crosshair redesenha só a camada dele, e os desenhos só a deles; um tick na última barra, só a faixa do fim
  * da camada das séries; barra nova com a vista no passado, nada; rolar, dar zoom, mudar o
  * auto-ajuste ou barra nova no tempo real (tudo anda uma barra), as duas de baixo. O desenho sai
  * num `requestAnimationFrame` e cobre só as barras visíveis.
@@ -109,10 +109,13 @@ export class Chart implements Host {
   private readonly bg: Layer
   private readonly main: Layer
   private readonly top: Layer
+  /** desenhos, alças e prévias, por cima do crosshair: sem nenhum deles, o canvas não ocupa memória */
+  private readonly draw: Layer
   private raf = 0
   private dirtyAll = true
   private dirtyTop = false
   private dirtyCursor = false
+  private dirtyDrawings = false
   /** o que o último layout viu (ver `viewKey`) */
   private laidOut = ''
   private stripFrom: number | null = null
@@ -140,8 +143,11 @@ export class Chart implements Host {
     view: new Set<Listener<void>>(),
     move: new Set<Listener<void>>(),
     scale: new Set<Listener<void>>(),
+    width: new Set<Listener<number>>(),
   }
   private lastLayout = ''
+  /** largura da área do gráfico já avisada em `width` */
+  private placedWidth = 0
   bands: Band[] = []
   selected: Primitive | null = null
 
@@ -180,6 +186,8 @@ export class Chart implements Host {
     this.bg = new Layer(el, 1, 'background')
     this.main = new Layer(el, 2, 'series')
     this.top = new Layer(el, 3, 'crosshair')
+    this.draw = new Layer(el, 4, 'drawings')
+    this.draw.release()
     this.observeSize()
     this.watchDpr()
     this.waitFonts()
@@ -399,7 +407,9 @@ export class Chart implements Host {
   on(event: 'move', cb: Listener<void>): () => void
   /** a escala de preço mudada pelo usuário (arrasto ou roda no eixo, duplo clique de volta ao automático) */
   on(event: 'scale', cb: Listener<void>): () => void
-  on(event: 'crosshair' | 'range' | 'panes' | 'primitive' | 'layout' | 'lineDrag' | 'view' | 'move' | 'scale', cb: Listener<never>): () => void {
+  /** largura nova da área do gráfico, antes do desenho: quem recoloca a vista aqui aparece já no mesmo quadro */
+  on(event: 'width', cb: Listener<number>): () => void
+  on(event: 'crosshair' | 'range' | 'panes' | 'primitive' | 'layout' | 'lineDrag' | 'view' | 'move' | 'scale' | 'width', cb: Listener<never>): () => void {
     const set = this.listeners[event] as Set<Listener<never>>
     set.add(cb)
     return () => set.delete(cb)
@@ -410,7 +420,7 @@ export class Chart implements Host {
     if (this.raf) this.viewWindow.cancelAnimationFrame(this.raf)
     this.stopWatchingDpr?.()
     for (const c of this.cleanups) c()
-    for (const l of [this.bg, this.main, this.top]) l.remove()
+    for (const l of [this.bg, this.main, this.top, this.draw]) l.remove()
   }
 
   /** Faixas de fundo por intervalo de barras (pré e pós-mercado). */
@@ -558,12 +568,13 @@ export class Chart implements Host {
 
   /**
    * `all`: as duas camadas de baixo; `axis`: só a coluna da escala de preço (badges); `top`: linhas de preço, que
-   * podem mudar a faixa, e a vista: se a assinatura do layout mudar, tudo é refeito; `cursor`: crosshair e desenhos, que ficam na camada de cima e não mudam a vista nem as escalas.
+   * podem mudar a faixa, e a vista: se a assinatura do layout mudar, tudo é refeito; `cursor`: o crosshair, e `drawings`: os desenhos; cada um na sua camada, sem mudar a vista nem as escalas.
    */
-  invalidate(what: 'all' | 'top' | 'axis' | 'cursor'): void {
+  invalidate(what: 'all' | 'top' | 'axis' | 'cursor' | 'drawings'): void {
     if (what === 'all') this.dirtyAll = true
     else if (what === 'axis') this.dirtyAxis = true
     else if (what === 'cursor') this.dirtyCursor = true
+    else if (what === 'drawings') this.dirtyDrawings = true
     else this.dirtyTop = true
     this.schedule()
   }
@@ -582,11 +593,21 @@ export class Chart implements Host {
 
   private observeSize(): void {
     const measure = () => {
-      const r = this.el.getBoundingClientRect()
-      this.setSize(r.width, r.height)
+      // Os pixels que a caixa ocupa na tela, de borda a borda. A largura sozinha, arredondada, mudaria 1 px conforme a
+      // posição, e as velas tremeriam ao arrastar a borda do outro lado.
+      const { left, top, width, height } = this.el.getBoundingClientRect()
+      this.setSize(Math.round(left + width) - Math.round(left), Math.round(top + height) - Math.round(top))
     }
     if (this.viewWindow.ResizeObserver) {
-      const ro = new this.viewWindow.ResizeObserver(measure)
+      // Aqui o contêiner já tem o tamanho novo e o quadro ainda não foi pintado. Esperar o próximo requestAnimationFrame
+      // mostraria a moldura nova com o desenho antigo por um quadro, a cada passo do arrasto.
+      const ro = new this.viewWindow.ResizeObserver(() => {
+        const { width, height } = this
+        measure()
+        if (width === this.width && height === this.height || this.destroyed) return
+        this.viewWindow.cancelAnimationFrame(this.raf)
+        this.render()
+      })
       ro.observe(this.el)
       this.cleanups.push(() => ro.disconnect())
     } else {
@@ -830,16 +851,20 @@ export class Chart implements Host {
     if (this.bg.width !== this.width || this.bg.height !== this.height || this.bg.dpr !== this.dpr) {
       for (const layer of [this.bg, this.main, this.top]) layer.resize(this.width, this.height, this.dpr)
     }
-    if (this.dirtyCursor && !this.dirtyAll && !this.dirtyTop && !this.dirtyAxis && this.stripFrom === null && this.viewKey() === this.laidOut) {
+    if ((this.dirtyCursor || this.dirtyDrawings) && !this.dirtyAll && !this.dirtyTop && !this.dirtyAxis && this.stripFrom === null && this.viewKey() === this.laidOut) {
+      if (this.dirtyCursor) {
+        if (this.highlight()) this.drawMain(null)
+        this.drawTop()
+      }
+      if (this.dirtyDrawings || this.drawings.busy) this.drawDrawings()
       this.dirtyCursor = false
-      if (this.highlight()) this.drawMain(null)
-      this.drawTop()
+      this.dirtyDrawings = false
       return
     }
-    const sig = this.layout()
+    const sig = this.placedLayout()
     this.laidOut = this.viewKey()
     const origin = Math.round(this.plotLeft * this.dpr)
-    for (const l of [this.bg, this.main, this.top]) l.originX = origin
+    for (const l of [this.bg, this.main, this.top, this.draw]) l.originX = origin
     const full = this.dirtyAll || sig !== this.signature
     this.signature = sig
     const hoverChanged = this.highlight()
@@ -856,13 +881,30 @@ export class Chart implements Host {
       if (strip !== null || this.dirtyAxis) this.drawMain(whole ? null : strip ?? Infinity)
     }
     if (full || this.dirtyTop || this.dirtyCursor || this.stripFrom !== null) this.drawTop()
+    if (full || this.dirtyTop || this.dirtyDrawings || this.stripFrom !== null) this.drawDrawings()
     this.dirtyAll = false
     this.dirtyTop = false
     this.dirtyCursor = false
+    this.dirtyDrawings = false
     this.dirtyAxis = false
     this.stripFrom = null
     this.emitRange()
     this.emitLayout()
+  }
+
+  /** O layout, com a vista já recolocada por quem a guarda quando a largura mudou (a escala de preço pode mudar com ela). */
+  private placedLayout(): string {
+    let sig = this.layout()
+    for (let pass = 0; pass < 3 && this.plotWidth !== this.placedWidth; pass++) {
+      this.placedWidth = this.plotWidth
+      if (!this.listeners.width.size) break
+      for (const cb of this.listeners.width) cb(this.plotWidth)
+      sig = this.layout()
+    }
+    // o que foi invalidado até aqui sai neste desenho
+    if (this.raf) this.viewWindow.cancelAnimationFrame(this.raf)
+    this.raf = 0
+    return sig
   }
 
   /** O destaque é desenhado no lugar da linha (atrás ou na frente das velas): entrar ou sair de uma refaz as séries. */
@@ -883,7 +925,9 @@ export class Chart implements Host {
       visibleFrom: Math.max(0, Math.ceil(ts.xToIndex(0))),
       spacing: ts.spacing,
       x: (i) => ts.indexToX(i),
+      time: ts.line(),
       y: this.yOf(p),
+      price: p.scale.line(p.top),
       top: p.top,
       bottom: p.top + p.height,
     }
@@ -1021,7 +1065,7 @@ export class Chart implements Host {
         const y = this.seriesY(p, s)
         // destacada: a mesma linha com 1 px a mais, na mesma posição da ordem
         const drawn = s === this.highlighted ? Object.assign(Object.create(s) as Series, { options: { ...s.options, lineWidth: s.options.lineWidth + 1 } }) : s
-        if (y) drawSeries({ ...f, y, to: s.options.projected ? logicalTo : f.to }, drawn)
+        if (y) drawSeries({ ...f, y, price: y === f.y ? f.price : null, to: s.options.projected ? logicalTo : f.to }, drawn)
       }
       // marcadores, textos e tabelas em pixels CSS (todos os visíveis: o recorte cuida da faixa)
       const css = layer.css()!
@@ -1074,9 +1118,18 @@ export class Chart implements Host {
     this.top.clear()
     this.drawLines()
     this.drawCursor()
-    // Revisão 29/10: o desenho cobre a vertical do crosshair no cruzamento.
-    // Fica nesta camada para não duplicar preenchimentos translúcidos ao mover o cursor.
-    const ctx = this.top.css()
+  }
+
+  /**
+   * Desenhos, alças e prévias. Revisão 29/10: o desenho cobre a vertical do crosshair no cruzamento, por isso a camada
+   * fica por cima dele. Mover o cursor não a refaz: com centenas de desenhos, era o maior custo de cada quadro.
+   */
+  private drawDrawings(): void {
+    const layer = this.draw
+    if (!this.drawings.busy && !this.panes.some((p) => p.primitives.length)) return layer.release()
+    if (layer.width !== this.width || layer.height !== this.height || layer.dpr !== this.dpr) layer.resize(this.width, this.height, this.dpr)
+    else layer.clear()
+    const ctx = layer.css()
     if (ctx) {
       for (const p of this.panes) {
         ctx.save()
@@ -1089,7 +1142,7 @@ export class Chart implements Host {
       }
     }
     this.drawHandles()
-    const overlay = this.top.css()
+    const overlay = layer.css()
     if (overlay) this.drawings.drawOverlay(overlay, this.options.fontFamily)
   }
 
@@ -1201,7 +1254,7 @@ export class Chart implements Host {
    * nas escalas, estes na cor do desenho: preços na de preço, datas no eixo do tempo.
    */
   private drawHandles(): void {
-    const ctx = this.top.css()
+    const ctx = this.draw.css()
     if (!ctx) return
     const family = this.options.fontFamily
     for (const pane of this.panes) {

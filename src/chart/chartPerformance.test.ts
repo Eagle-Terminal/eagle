@@ -104,8 +104,10 @@ describe('each change redraws only its own layer', () => {
     return { chart, pane, price, average };
   }
 
-  it('the crosshair and the drawings leave the candles and the background alone', async () => {
+  it('the crosshair and the drawings leave the candles, the background and each other alone', async () => {
     const { chart } = await setup();
+    const layer = chart.el.querySelector<HTMLCanvasElement>('[data-layer="drawings"]')!;
+    assert.equal(layer.width, 0, 'without drawings their layer holds no memory');
     let crosshair: number | null = null;
     chart.on('crosshair', event => { crosshair = event.price; });
     chart.setCrosshair({ x: 300, y: 200 });
@@ -115,9 +117,12 @@ describe('each change redraws only its own layer', () => {
     const { style, options } = toolDefaults('trendline');
     chart.drawings.load([{ id: 'line', type: 'trendline', style, options, text: '', locked: false, hidden: false,
       points: [{ time: bars[200].time, price: 100 }, { time: bars[290].time, price: 103 }] }]);
-    assert.deepEqual(await frame(), ['crosshair']);
+    assert.deepEqual(await frame(), [], 'the first drawing opens its layer, already empty');
+    assert.equal(layer.width, 1000);
     chart.drawings.selectIds(['line']);
-    assert.deepEqual(await frame(), ['crosshair'], 'selecting a drawing');
+    assert.deepEqual(await frame(), ['drawings'], 'selecting a drawing');
+    chart.setCrosshair({ x: 310, y: 210 });
+    assert.deepEqual(await frame(), ['crosshair'], 'the crosshair over a chart with drawings');
     chart.destroy();
   });
 

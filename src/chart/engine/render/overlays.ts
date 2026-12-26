@@ -4,7 +4,7 @@ import type { Fill, Pane, Series } from '../model.ts'
 import type { Rect } from '../drawings/geometry.ts'
 import type { Band, Marker, OhlcDatum, PriceBox, Segment, Table, TextLabel, ValueDatum } from '../types.ts'
 import { font, textWidth } from './layer.ts'
-import { dash, type Frame } from './seriesRender.ts'
+import { dash, pointsOf, type Frame } from './seriesRender.ts'
 
 /**
  * Overlays: faixas de fundo (camada de fundo), áreas entre séries, marcadores, textos e tabelas fixas
@@ -84,22 +84,22 @@ export function drawFill(f: Frame, fill: Fill): void {
 function fillRun(ctx: CanvasRenderingContext2D, dpr: number, f: Frame, fill: Fill, a: number, b: number): void {
   if (b <= a || typeof Path2D === 'undefined') return
   const area = new Path2D()
-  const lower = new Path2D()
-  for (let i = a; i <= b; i++) {
-    const x = f.x(i) * dpr
-    const yu = f.y(valueOf(fill.upper, i)) * dpr
-    if (i === a) area.moveTo(x, yu)
-    else area.lineTo(x, yu)
+  const n = b - a + 1
+  let p = pointsOf(f, fill.upper.data, a, b)
+  for (let k = 0; k < n; k++) {
+    if (k) area.lineTo(p[2 * k], p[2 * k + 1])
+    else area.moveTo(p[0], p[1])
   }
-  for (let i = b; i >= a; i--) {
-    const x = f.x(i) * dpr
-    const yl = f.y(valueOf(fill.lower, i)) * dpr
-    area.lineTo(x, yl)
-    if (i === b) lower.moveTo(x, yl)
-    else lower.lineTo(x, yl)
+  // a linha de baixo, de trás para a frente, só vira um caminho próprio quando recorta as duas cores
+  const lower = fill.colorBelow ? new Path2D() : null
+  p = pointsOf(f, fill.lower.data, a, b)
+  for (let k = n - 1; k >= 0; k--) {
+    area.lineTo(p[2 * k], p[2 * k + 1])
+    if (k === n - 1) lower?.moveTo(p[2 * k], p[2 * k + 1])
+    else lower?.lineTo(p[2 * k], p[2 * k + 1])
   }
   area.closePath()
-  if (!fill.colorBelow) {
+  if (!fill.colorBelow || !lower) {
     ctx.fillStyle = fill.color
     ctx.fill(area)
     return

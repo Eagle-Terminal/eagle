@@ -999,7 +999,8 @@ describe('grade do dashboard no Eagle', () => {
     assert.equal(panelsIn(grid).length, 1);
     assert.partialDeepStrictEqual(savedPanels(), [{ kind: 'chart', x: 0, y: 0, w: 25, h: 20 }]);
     const chart = byLabel('Interactive chart', grid);
-    assert.equal(chart.querySelectorAll('canvas').length, 3);
+    // Background, series, crosshair and the drawings, which hold no memory while there are none.
+    assert.deepEqual([...chart.querySelectorAll('canvas')].map(canvas => canvas.width > 0), [true, true, true, false]);
     const panel = byLabel('Chart', grid);
     const header = panel.querySelector('header')!;
     const options = byLabel('Options for Chart', header);
@@ -1859,7 +1860,7 @@ describe('grade do dashboard no Eagle', () => {
     await click(keylessButton('Open in separate window', byLabel('Pop up Chart')));
     assert.equal(popUp.mock.callCount(), 1);
     assert.equal(popupDocument.title, 'Chart');
-    assert.equal(popupDocument.querySelectorAll('.chart-panel-canvas canvas').length, 3);
+    assert.equal(popupDocument.querySelectorAll('.chart-panel-canvas canvas').length, 4);
     const canvases = [...popupDocument.querySelectorAll('canvas')];
     assert.equal(panelsIn(grid).length, 0);
     await dispatch(popup, new window.Event('pagehide'));

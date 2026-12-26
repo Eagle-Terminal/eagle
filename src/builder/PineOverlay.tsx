@@ -1,5 +1,5 @@
 import { useLayoutEffect, useReducer } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import type { Chart } from '../chart/engine/chart.ts';
 import type { Pane } from '../chart/engine/model.ts';
 import type { PineResult } from './pineRuntime.ts';
@@ -14,7 +14,13 @@ export function PineOverlay({ chart, pane, result }: { chart: Chart; pane: Pane;
     function schedule() {
       if (!frame) frame = requestAnimationFrame(() => { frame = 0; refresh(); });
     }
-    const unsubscribe = [chart.on('layout', schedule), chart.on('range', schedule),
+    // The chart has just drawn at a new size and the frame is still to be painted: the next one would be late.
+    function follow() {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      flushSync(refresh);
+    }
+    const unsubscribe = [chart.on('layout', follow), chart.on('range', schedule),
       chart.on('view', schedule), chart.on('scale', schedule)];
     schedule();
     return () => { unsubscribe.forEach(stop => stop()); cancelAnimationFrame(frame); };
