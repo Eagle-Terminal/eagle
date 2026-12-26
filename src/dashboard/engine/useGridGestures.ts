@@ -63,6 +63,9 @@ interface Gesture<T> {
   dx: number
   dy: number
   candidate: T[]
+  lastFrame?: number
+  slowFrames: number
+  snapped?: boolean
 }
 
 interface Preview<T> {
@@ -151,7 +154,7 @@ export function useGridGestures<T extends GridRect>({
     event.currentTarget.setPointerCapture?.(event.pointerId)
     gesture.current = {
       id, kind, pointerId: event.pointerId, handle: event.currentTarget, layout: panels, candidate: panels,
-      startX: event.clientX - bounds.left, startY: event.clientY - bounds.top, active: false, dx: 0, dy: 0,
+      startX: event.clientX - bounds.left, startY: event.clientY - bounds.top, active: false, dx: 0, dy: 0, slowFrames: 0,
     }
   }
 
@@ -165,8 +168,10 @@ export function useGridGestures<T extends GridRect>({
     const y = clientY - bounds.top - current.startY
     if (!current.active && Math.hypot(x, y) < DRAG_THRESHOLD) return
 
-    let dx = Math.round(x / (bounds.width / grid.columns))
-    let dy = Math.round(y / (rowHeight * dashboardScale(containerRef.current.ownerDocument)))
+    const rawX = current.kind === 'move' || /[ew]/.test(current.kind) ? x / (bounds.width / grid.columns) : 0
+    const rawY = current.kind === 'move' || /[ns]/.test(current.kind) ? y / (rowHeight * dashboardScale(containerRef.current.ownerDocument)) : 0
+    let dx = Math.round(rawX)
+    let dy = Math.round(rawY)
     if (!current.active || dx !== current.dx || dy !== current.dy) {
       let next = applyGesture(current.layout, current.id, current.kind, dx, dy, gestureGrid)
       // Redimensionar além do possível trava no maior tamanho válido entre o último passo e o pedido.
@@ -181,18 +186,38 @@ export function useGridGestures<T extends GridRect>({
       current.dx = dx
       current.dy = dy
       current.candidate = next ?? current.layout
-      const origin = current.layout.find((box) => box.id === current.id)!
-      const ghost = next ? undefined : gestureTarget(origin, 'move', dx, dy, rows, gestureGrid)
-      setPreview({ id: current.id, kind: current.kind, origin, layout: current.candidate, ghost })
+      if (current.kind === 'move' || current.snapped) {
+        const origin = current.layout.find((box) => box.id === current.id)!
+        const ghost = next ? undefined : gestureTarget(origin, 'move', dx, dy, rows, gestureGrid)
+        setPreview({ id: current.id, kind: current.kind, origin, layout: current.candidate, ghost })
+      }
+    }
+    // Only the visual preview may occupy fractions of a cell. Keep the same
+    // constraints for neighbours and the integer candidate for save and undo.
+    if (current.kind !== 'move' && !current.snapped) {
+      const origin = current.layout.find(box => box.id === current.id)!
+      const layout = applyGesture(current.layout, current.id, current.kind, rawX, rawY, gestureGrid) ?? current.candidate
+      setPreview({ id: current.id, kind: current.kind, origin, layout })
     }
   }
 
-  const scrollAtEdge = () => {
+  const scrollAtEdge = (time: number) => {
     scrollFrame.current = null
     const current = gesture.current
     const where = pointer.current
     const scroll = containerRef.current?.parentElement
     if (!current?.active || !where || !scroll) return
+    // Reuse the drag's frame callback. After repeated missed frames use the
+    // ordinary grid for the rest of this gesture. Never defer a pointer event.
+    if (current.kind !== 'move' && !current.snapped) {
+      const gap = time - (current.lastFrame ?? time)
+      current.lastFrame = time
+      current.slowFrames = gap > 25 && gap < 250 ? current.slowFrames + 1 : 0
+      if (current.slowFrames >= 2) {
+        current.snapped = true
+        setPreview(previous => previous && { ...previous, layout: current.candidate })
+      }
+    }
     const { left, right, top, bottom } = scroll.getBoundingClientRect()
     if (where.x < left || where.x > right || where.y < top || where.y > bottom) return
     const x = current.kind === 'move' || /[ew]/.test(current.kind) ? edgeSpeed(where.x, left, right) : 0
