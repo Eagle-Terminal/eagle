@@ -70,8 +70,15 @@ export function eagleLibraryFetch(target: string, method: 'GET' | 'DELETE' | 'PO
   });
 }
 
+// A failed session read is equivalent to a missing token. Keep network errors
+// outside this catch so the monitor still sees genuine provider failures.
+async function readAccessToken(session: TokenProvider) {
+  try { return await session(); }
+  catch { return null; }
+}
+
 function authorizedFetch(session: TokenProvider, path: string, init?: RequestInit) {
-  return session().then(async token => {
+  return readAccessToken(session).then(async token => {
     if (!token || session !== provider) throw new Error('Eagle session changed');
     init?.signal?.throwIfAborted();
     const headers = new Headers(init?.headers);

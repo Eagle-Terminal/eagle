@@ -50,7 +50,7 @@ async function fill(label: string, value: string) {
 }
 
 function server(t: TestContext, users: unknown[] = base) {
-  const api = { users, commands: [] as Record<string, unknown>[], signals: [] as AbortSignal[], lists: 0, listStatus: 200, changeStatus: 200 };
+  const api = { users, teams: [] as unknown[], commands: [] as Record<string, unknown>[], signals: [] as AbortSignal[], lists: 0, listStatus: 200, changeStatus: 200 };
   setAccessTokenProvider(async () => 'current-test-account', config);
   t.mock.method(globalThis, 'fetch', async (path: string, init: RequestInit) => {
     assert.equal(path, '/api/access');
@@ -60,7 +60,7 @@ function server(t: TestContext, users: unknown[] = base) {
     const body = JSON.parse(String(init.body));
     if (body.action === 'listAccounts') {
       api.lists++;
-      return Response.json(api.users, { status: api.listStatus });
+      return Response.json(body.includeRecovery ? { users: api.users, teams: api.teams } : api.users, { status: api.listStatus });
     }
     assert.match(body.commandId, /^[0-9a-f-]{36}$/);
     delete body.commandId;
@@ -154,6 +154,23 @@ test('only owners change roles and another owner must be demoted before losing a
     await click(button('Confirm'));
     assert.deepEqual(api.commands.at(-1), { action: 'setRole', targetId, expectedRev: 4, role });
   }
+});
+
+test('only an owner may confirm succession from a list of existing eligible members', async t => {
+  const api = server(t);
+  api.teams = [{ id: 'desk', name: 'Research', previousOwnerId: 'revoked', candidates: ['member','suspended','my-account'] }];
+  const admin = await render(page('admin'));
+  assert.doesNotMatch(admin.container.textContent!, /Assign @/);
+  await admin.unmount();
+  await render(page('owner'));
+  assert.doesNotMatch(document.body.textContent!, /Assign @handle_(my-account|suspended)/);
+  await click(button('Assign @handle_member'));
+  assert.equal(api.commands.length, 0);
+  assert.match(document.querySelector('dialog')!.textContent!, /ownership of Research/);
+  api.teams = [];
+  await click(button('Confirm'));
+  assert.deepEqual(api.commands, [{ action: 'recoverTeam', teamId: 'desk', previousOwnerId: 'revoked', targetId: 'member', expectedRev: 4 }]);
+  assert.doesNotMatch(document.body.textContent!, /Team without a manager/);
 });
 
 test('a conflict reloads the list and asks for a review without repeating the change', async t => {

@@ -1,9 +1,11 @@
+import { accessSession, eagleFetch } from '../eagleFetch.ts';
 import { delivered } from '../monitor/delivery.ts';
 import { historySymbolFor, isCryptoSymbol } from '../chart/historyUniverse.ts';
 import { MAX_PERIOD } from '../builder/script.ts';
 import type { Bar } from '../builder/series.ts';
 import { runStrategyOn } from './backtest.ts';
 import { strategyStats } from './strategyStats.ts';
+import { sessionEnded } from './usePanelFeed.ts';
 import type { BacktestTrade, StrategyStats } from './strategyStats.ts';
 import type { Strategy, StrategyWindow } from './strategies.ts';
 
@@ -14,6 +16,8 @@ const TRADING_DAYS: Record<StrategyWindow['unit'], number> = { years: 252, month
 /** O serviço entrega até dez mil barras por página, e isso já cobre quase quarenta anos. */
 const PAGE_LIMIT = 10_000;
 const TIMEOUT_MS = 30_000;
+const NO_ACCESS = 'Check your session and run the backtest again.';
+const CANCELLED = 'Backtest cancelled.';
 
 /** O primeiro dia da janela, contado no calendário e não em barras. */
 export function windowStart({ unit, amount }: StrategyWindow, today = new Date()): string {
@@ -36,21 +40,30 @@ type ServiceBar = { time: number; open: number; high: number; low: number; close
 /** As barras diárias de um papel, no formato que o motor e o Builder usam. */
 export async function fetchDailyBars(symbol: string, window: StrategyWindow,
   signal?: AbortSignal): Promise<Bar[] | string> {
-  const params = new URLSearchParams({ symbol, interval: '1D',
+  const session = accessSession();
+  if (signal?.aborted) return CANCELLED;
+  if (session === null) return NO_ACCESS;
+  const params = new URLSearchParams({ symbol: historySymbolFor(symbol) ?? symbol, interval: '1D',
     before: String(Math.floor(Date.now() / 1000)), bars: String(barsNeeded(window)) });
   let response: Response;
   try {
-    response = await fetch('/api/chart-history?' + params, {
+    response = await eagleFetch('/api/chart-history?' + params, {
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]) : AbortSignal.timeout(TIMEOUT_MS),
     });
-  } catch {
+  } catch (error) {
+    if (signal?.aborted) return CANCELLED;
+    if (sessionEnded(error) || session !== accessSession()) return NO_ACCESS;
     return symbol + ': the history service did not answer.';
   }
+  if (response.status === 401 || response.status === 403) return NO_ACCESS;
   if (response.status === 404) return symbol + ': no history for this ticker.';
   if (!response.ok) return symbol + ': the history service is unavailable right now.';
   let body: { bars?: ServiceBar[] };
   try { body = await response.json() as { bars?: ServiceBar[] }; }
   catch { return symbol + ': the history service sent something unreadable.'; }
+  // A sessão pode mudar enquanto o corpo chega, depois da validação dos cabeçalhos.
+  if (signal?.aborted) return CANCELLED;
+  if (session !== accessSession()) return NO_ACCESS;
   const bars = body.bars ?? [];
   if (!bars.length) return symbol + ': no history for this ticker.';
   return bars.map(bar => ({ date: barDate(bar.time), open: bar.open, high: bar.high,
@@ -75,13 +88,17 @@ export async function runBacktest(strategy: Strategy, symbols: readonly string[]
   signal?: AbortSignal, today = new Date()): Promise<BacktestRun | string> {
   if (strategy.mode === 'manual') return 'A manual strategy is measured by its Journal trades, not by a backtest.';
   if (!symbols.length) return 'This strategy has nothing to run on.';
+  const session = accessSession();
   const from = windowStart(strategy.window, today);
   const trades: BacktestTrade[] = [];
   const failures: string[] = [];
   const done: string[] = [];
   for (const symbol of symbols) {
     const bars = await fetchDailyBars(symbol, strategy.window, signal);
-    if (!signal?.aborted) delivered(isCryptoSymbol(historySymbolFor(symbol)) ? 'crypto' : 'stocks',
+    // Uma lista deve pertencer a uma só sessão. Recusa de acesso não é falha do provedor.
+    if (signal?.aborted || bars === CANCELLED) return CANCELLED;
+    if (session !== accessSession() || bars === NO_ACCESS) return NO_ACCESS;
+    delivered(isCryptoSymbol(historySymbolFor(symbol)) ? 'crypto' : 'stocks',
       'strategy-results', typeof bars === 'string' ? 'error' : bars.length ? 'ok' : 'partial');
     if (typeof bars === 'string') { failures.push(bars); continue; }
     const result = runStrategyOn(strategy, symbol, bars, from);

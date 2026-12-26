@@ -26,7 +26,8 @@ tables as (
   where c.relnamespace in ('iam'::regnamespace,'ops'::regnamespace) and c.relkind in ('r','p')
 ),
 expected_functions(signature, kind) as (
-  values ('iam.access_state()','api'), ('iam.can_access()','api'), ('iam.command(jsonb)','api'),
+  values ('iam.team_recovery(jsonb)','recovery'),
+    ('iam.access_state()','api'), ('iam.can_access()','api'), ('iam.command(jsonb)','api'),
     ('iam.monitor_record(jsonb)','api'), ('iam.monitor_read()','api'),
     ('iam.identity()','bridge'), ('iam.identity_at(timestamptz)','bridge'),
     ('iam.actor()','internal'), ('iam.managing()','internal'), ('ops.in_scope(uuid)','internal'),
@@ -237,12 +238,21 @@ checks(check_name, ok) as (
     from tables cross join (values ('r','select'),('a','insert'),('w','update'),('x','references')) g(cmd,priv))),
   ('functions.definers', (select count(*)=(select count(*) from expected_functions)
     and bool_and(kind is not null and coalesce(proconfig @> array['search_path=""'],false)
-      and prosecdef=(kind in ('api','bridge'))
+      and prosecdef=(kind in ('api','bridge','recovery'))
       and proowner=case when kind='api' then 'eagle_engine'::regrole::oid
         else (select relowner from tables where oid='iam.accounts'::regclass) end) from functions)),
   ('functions.execute', (select bool_and(
-    has_function_privilege('eagle_api',oid,'execute')=(kind='api')
+    has_function_privilege('eagle_api',oid,'execute')=(kind in ('api','recovery'))
     and has_function_privilege('eagle_engine',oid,'execute')=(kind in ('api','bridge','internal'))) from functions)),
+  ('team.continuity',
+    exists (select from functions where signature='iam.team_recovery(jsonb)' and provolatile='v')
+    and exists (select from pg_attribute where attrelid='eagle_team.journal_shares'::regclass
+      and attname='disabled' and attnotnull and not attisdropped)
+    and exists (select from triggers where tgname='retire_journal_on_account_change' and tgtype=17
+      and tgrelid='iam.accounts'::regclass and tgfoid=to_regprocedure('eagle_team.retire_journal_links()'))
+    and exists (select from triggers where tgname='retire_journal_on_manager_change' and tgtype=25
+      and tgrelid='eagle_team.members'::regclass and tgfoid=to_regprocedure('eagle_team.retire_journal_links()'))
+    and not exists (select from data_roles where has_function_privilege(role_name,'eagle_team.retire_journal_links()','execute'))),
   ('migration.revalidation',
     exists (select from functions where signature='iam.command(jsonb)' and provolatile='v')
     and exists (select from functions where signature='iam.identity_at(timestamptz)')

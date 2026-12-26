@@ -75,6 +75,7 @@ const RATE_LIMIT = 'Too many attempts. Wait a few minutes and try again.';
 function PasswordSetup({ auth, email, confirmed, accept }: { auth: Auth; email: string; confirmed: boolean; accept: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [needsSignIn, setNeedsSignIn] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -86,14 +87,23 @@ function PasswordSetup({ auth, email, confirmed, accept }: { auth: Auth; email: 
     setError('');
     try {
       const { error } = await auth.updateUser({ password });
-      if (error) setError('Could not set your password. Choose a stronger password or request a new link.');
-      else await accept();
+      if (error) setError(isRateLimit(error) ? RATE_LIMIT : 'Could not set your password. Choose a stronger password or request a new link.');
+      else {
+        // The password has already been saved. A second submission would
+        // repeat the update when only the handoff to the usual session failed.
+        try { await accept(); } catch { setNeedsSignIn(true); }
+      }
     } catch {
       setError('Could not connect to Eagle. Please try again.');
     } finally {
       setBusy(false);
     }
   }
+
+  if (needsSignIn) return <CredentialsPage title="Password saved">
+    <p role="status">Your password was saved. If Eagle opens another account, sign out first. Then sign in with your new password.</p>
+    <a className="settings-button account-primary" href="/">Back to Eagle</a>
+  </CredentialsPage>;
 
   return <CredentialsPage title={confirmed ? 'Create your password' : 'Set your password'}>
     <form onSubmit={submit} aria-labelledby="access-title">
@@ -108,6 +118,31 @@ function PasswordSetup({ auth, email, confirmed, accept }: { auth: Auth; email: 
 
 const submitLabels = { signIn: 'Sign in', signUp: 'Create account', reset: 'Send reset link' };
 const titles = { signIn: 'Sign in to Eagle', signUp: 'Create your account', reset: 'Reset your password' };
+const emailNotices = {
+  signUp: 'Check your email to confirm your address and choose a password. After that, an administrator must approve your access. If you already have an account, sign in or reset your password.',
+  reset: 'If an account exists for this address, check your email for a reset link.',
+  signIn: 'Confirmation email requested. Check your inbox.',
+};
+const RESEND_DELAY = 60_000;
+
+function mailKey(mode: keyof typeof titles, address: string) {
+  return (mode === 'reset' ? 'reset:' : 'confirm:') + address.trim().toLowerCase();
+}
+
+function useSecondsRemaining(until: number) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    let timer: number | undefined;
+    function tick() {
+      const remaining = Math.max(0, until - Date.now());
+      setSeconds(Math.ceil(remaining / 1000));
+      if (remaining) timer = window.setTimeout(tick, Math.min(1000, remaining));
+    }
+    tick();
+    return () => window.clearTimeout(timer);
+  }, [until]);
+  return seconds;
+}
 
 function SignInPassword({ busy, reset }: { busy: boolean; reset: () => void }) {
   const [visible, setVisible] = useState(false);
@@ -141,8 +176,13 @@ function Credentials({ auth, config, problem = '' }: { auth: Auth; config: Acces
   const [mode, setMode] = useState<keyof typeof submitLabels>('signIn');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(problem);
-  const [notice, setNotice] = useState('');
-  const [unconfirmed, setUnconfirmed] = useState('');
+  const [address, setAddress] = useState('');
+  const [unconfirmed, setUnconfirmed] = useState(false);
+  // Keep the cooldown in this form only. Fixing a typo must not lock a
+  // different destination, or reset the timer by switching screens.
+  const [sent, setSent] = useState(() => new Map<string, number>());
+  const retryAt = sent.get(mailKey(mode, address)) ?? 0;
+  const remaining = useSecondsRemaining(retryAt);
   const identifierInput = useRef<HTMLInputElement>(null);
   const redirect = window.location.origin + '/';
 
@@ -150,8 +190,6 @@ function Credentials({ auth, config, problem = '' }: { auth: Auth; config: Acces
     if (busy) return;
     setBusy(true);
     setError('');
-    setNotice('');
-    setUnconfirmed('');
     try {
       await operation();
     } catch {
@@ -162,6 +200,7 @@ function Credentials({ auth, config, problem = '' }: { auth: Auth; config: Acces
   }
 
   async function signIn(identifier: string, password: string) {
+    setUnconfirmed(false);
     if (identifier.startsWith('@') || !identifier.includes('@')) {
       const badCredentials = 'Could not sign in. Check your username and password.';
       const username = normalizeTeamUsername(identifier);
@@ -185,35 +224,31 @@ function Credentials({ auth, config, problem = '' }: { auth: Auth; config: Acces
     const { error } = await auth.signInWithPassword({ email, password });
     if (!error) return;
     if (error.code === 'email_not_confirmed') {
-      setUnconfirmed(email);
+      setUnconfirmed(true);
       setError('Confirm your email address before signing in. Check your inbox for the link.');
     } else setError(isRateLimit(error) ? RATE_LIMIT : 'Could not sign in. Check your email and password.');
   }
 
-  async function signUp(email: string) {
-    // The person chooses a password only after opening the link. Auth requires
-    // one here, so send a throwaway: the database discards it on confirmation.
-    const password = crypto.randomUUID() + 'Aa1!';
-    const { error } = await auth.signUp({ email, password, options: { emailRedirectTo: redirect } });
-    // An address that already has an account must look the same as a new one.
-    if (!error || error.code === 'user_already_exists' || error.code === 'email_exists') {
-      setNotice('Check your email to confirm your address and choose a password. After that, an administrator must approve your access. If you already have an account, sign in or reset your password.');
-    } else setError(isRateLimit(error) ? RATE_LIMIT
-      : 'Could not create your account. Check your details and try again.');
-  }
-
-  async function sendReset(email: string) {
-    const { error } = await auth.resetPasswordForEmail(email, { redirectTo: redirect });
-    if (error) setError(isRateLimit(error) ? RATE_LIMIT : 'Could not send the reset link. Try again.');
-    else setNotice('If an account exists for this address, check your email for a reset link.');
-  }
-
-  async function resend(email: string) {
-    const { error } = await auth.resend({ type: 'signup', email, options: { emailRedirectTo: redirect } });
-    if (error) {
-      setUnconfirmed(email);
-      setError(isRateLimit(error) ? RATE_LIMIT : 'Could not send the confirmation email. Try again.');
-    } else setNotice('Confirmation email requested. Check your inbox.');
+  async function sendEmail(email: string) {
+    const key = mailKey(mode, email);
+    const deadline = sent.get(key);
+    if (deadline && Date.now() < deadline) return;
+    const options = { emailRedirectTo: redirect };
+    const resend = mode === 'signIn' || Boolean(deadline);
+    // The database discards the throwaway password on confirmation. A resend
+    // only requests another message and never submits a new password.
+    const { error } = mode === 'reset' ? await auth.resetPasswordForEmail(email, { redirectTo: redirect })
+      : resend ? await auth.resend({ type: 'signup', email, options })
+      : await auth.signUp({ email, password: crypto.randomUUID() + 'Aa1!', options });
+    if (error && isRateLimit(error)) return setError(RATE_LIMIT);
+    // Neither the notice nor the timer should reveal whether an account exists.
+    if (error && error.code !== 'user_already_exists' && error.code !== 'email_exists' && error.code !== 'user_not_found') {
+      return setError(mode === 'reset' ? 'Could not send the reset link. Try again.'
+        : resend ? 'Could not send the confirmation email. Try again.'
+        : 'Could not create your account. Check your details and try again.');
+    }
+    const retry = Date.now() + RESEND_DELAY;
+    setSent(current => new Map(current).set(key, retry));
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -221,33 +256,44 @@ function Credentials({ auth, config, problem = '' }: { auth: Auth; config: Acces
     const form = new FormData(event.currentTarget);
     const identifier = String(form.get('identifier')).trim();
     const password = String(form.get('password'));
-    void run(() => mode === 'reset' ? sendReset(identifier) : mode === 'signUp' ? signUp(identifier) : signIn(identifier, password));
+    setAddress(identifier);
+    void run(() => mode === 'signIn' ? signIn(identifier, password) : sendEmail(identifier));
+  }
+
+  function edit(value: string) {
+    setAddress(value);
+    setError('');
+    setUnconfirmed(false);
   }
 
   function change(next: typeof mode) {
     const input = identifierInput.current;
     if (input && next !== 'signIn' && input.value.indexOf('@') <= 0) input.value = '';
     input?.focus();
-    setError('');
-    setNotice('');
-    setUnconfirmed('');
+    edit(input?.value ?? '');
     setMode(next);
   }
 
   const signingIn = mode === 'signIn';
+  const notice = retryAt && (!signingIn || unconfirmed) && !error ? emailNotices[mode] : '';
+  const resendLabel = (mode === 'reset' ? 'Resend reset link' : 'Resend confirmation email')
+    + (remaining ? ' (' + remaining + 's)' : '');
   return <CredentialsPage title={titles[mode]}>
     <form onSubmit={submit} aria-labelledby="access-title">
       <label>{signingIn ? 'Email or username' : 'Email'}
         <input required ref={identifierInput} type={signingIn ? 'text' : 'email'} name="identifier"
+          readOnly={busy} onInput={event => edit(event.currentTarget.value)}
           autoComplete={signingIn ? 'username' : 'email'} autoCapitalize="none" spellCheck={false} />
       </label>
       {signingIn && <SignInPassword busy={busy} reset={() => change('reset')} />}
       {mode === 'signUp' && !notice && <p>We’ll send you a link to verify your email and set your password.</p>}
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
-      {unconfirmed && <button className="access-link" type="button" disabled={busy}
-        onClick={() => { void run(() => resend(unconfirmed)); }}>Resend confirmation email</button>}
-      <button className="settings-button account-primary" type="submit" disabled={busy || (!signingIn && Boolean(notice))}>{submitLabels[mode]}</button>
+      {unconfirmed && <button className="access-link" type="button" disabled={busy || remaining > 0}
+        onClick={() => { void run(() => sendEmail(address)); }}>{resendLabel}</button>}
+      <button className="settings-button account-primary" type="submit" disabled={busy || (!signingIn && remaining > 0)}>
+        {!signingIn && retryAt ? resendLabel : submitLabels[mode]}
+      </button>
       {mode !== 'reset' && <>
         <div className="access-divider">or</div>
         <button className="settings-button access-google" type="button" disabled={busy} onClick={() => {
@@ -392,8 +438,17 @@ export async function createAccess(config: AccessConfig, link: AuthLink) {
     const email = data.user?.email;
     if (error || !email) return InvalidLink;
     const accept = async () => {
+      // Supabase clears the calling client's storage on session_not_found.
+      // Validate in isolation, then commit the verified session in one write.
+      const key = authStorageKey(config.url);
+      const previous = localStorage.getItem(key);
       const current = (await auth.getSession()).data.session;
-      if (!current || (await regular().setSession(current)).error) throw new Error('Session unavailable');
+      if (!current) throw new Error('Session unavailable');
+      const result = await auth.setSession(current);
+      const session = result.data.session;
+      if (result.error || !session || session.user.id !== data.user?.id || localStorage.getItem(key) !== previous)
+        throw new Error('Session unavailable');
+      localStorage.setItem(key, JSON.stringify(session));
       window.location.replace('/');
     };
     // The address stays visible and this browser's saved session is untouched

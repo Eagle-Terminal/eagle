@@ -1,6 +1,7 @@
 import { byLabel, cleanup, click, dispatch, render } from '../../test/render.mjs';
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
+import type { TestContext } from 'node:test';
 import { act } from 'react';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { accountLocal, accountStorageKey, setAccountStorageScope, storageGeneration } from '../accountStorage.ts';
@@ -520,6 +521,76 @@ for (const status of ['pending', 'active']) test('late sign-out cannot remove a 
   assert.throws(() => accountStorageKey('draft'));
 });
 
+test('a pending user cannot sign out a replacement account still awaiting an IAM decision', async t => {
+  const { auth, emit } = stubAuth();
+  const reload = t.mock.fn();
+  const signOut = t.mock.method(auth, 'signOut');
+  const verification = Promise.withResolvers<Response>();
+  const states: AccessState[] = [];
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) =>
+    new Headers(init.headers).get('authorization') === 'Bearer bob-token' ? verification.promise : response('pending'));
+  const watcher = watchAccess(auth, config, state => states.push(state), reload);
+  t.after(() => watcher.close());
+  emit(alice);
+  await flush();
+  emit(bob);
+  await flush();
+  assert.equal(states.at(-1), 'pending');
+  await watcher.signOut();
+  verification.resolve(response('active', 'bob'));
+  await flush();
+  assert.equal(signOut.mock.callCount(), 0);
+  assert.equal(reload.mock.callCount(), 1);
+  assert.equal(states.includes('active'), false);
+  assert.throws(() => accountStorageKey('draft'));
+});
+
+for (const cause of ['failed read', 'stale read']) test('sign-out preserves a replacement session during a ' + cause, async t => {
+  const { auth, emit, setShared } = stubAuth();
+  const reload = t.mock.fn();
+  const signOut = t.mock.method(auth, 'signOut');
+  t.mock.method(globalThis, 'fetch', async () => response('active'));
+  const watcher = watchAccess(auth, config, () => {}, reload);
+  t.after(() => watcher.close());
+  emit(alice);
+  await flush();
+  t.mock.method(auth, 'getSession', async () => {
+    if (cause === 'failed read') {
+      setShared(bob);
+      throw Error('Storage unavailable');
+    }
+    emit(bob);
+    return { data: { session: alice }, error: null };
+  }, { times: 1 });
+  await watcher.signOut();
+  assert.equal(signOut.mock.callCount(), 0);
+  assert.equal((await auth.getSession()).data.session, bob);
+  assert.equal(reload.mock.callCount(), 1);
+  assert.throws(() => accountStorageKey('draft'));
+});
+
+test('sign-out waits for an explicit retry when the shared identity cannot be read', async t => {
+  const { auth, emit } = stubAuth();
+  const reload = t.mock.fn();
+  const signOut = t.mock.method(auth, 'signOut');
+  const states: AccessState[] = [];
+  t.mock.method(globalThis, 'fetch', async () => response('pending'));
+  const watcher = watchAccess(auth, config, state => states.push(state), reload);
+  t.after(() => watcher.close());
+  emit(alice);
+  await flush();
+  const failed = t.mock.method(auth, 'getSession', async () => { throw Error('Storage unavailable'); });
+  await watcher.signOut();
+  assert.equal(states.at(-1), 'signOutFailed');
+  assert.equal(signOut.mock.callCount(), 0);
+  assert.equal(reload.mock.callCount(), 0);
+  assert.throws(() => accountStorageKey('draft'));
+  failed.mock.restore();
+  await watcher.signOut();
+  assert.equal(signOut.mock.callCount(), 1);
+  assert.equal(reload.mock.callCount(), 1);
+});
+
 test('a profile draft is hidden and blocked during an outage, then restored for the verified owner', async t => {
   await import('../App.tsx');
   const { auth, emit } = stubAuth();
@@ -561,15 +632,13 @@ test('a profile draft is hidden and blocked during an outage, then restored for 
   assert.notEqual(storageGeneration(), generation);
 });
 
-test('IAM revalidation closes detached panels and restores them on the verified dashboard', async t => {
+async function openNotesWindow(t: TestContext, decide: () => Promise<Response>) {
   await import('../App.tsx');
   const { auth, emit } = stubAuth();
-  const verification = Promise.withResolvers<Response>();
-  let rechecking = false;
   t.mock.method(globalThis, 'fetch', async (url: string) => {
     if (url === project + '/rest/v1/rpc/eagle_team_profile') return Response.json({ id: 'alice', username: 'Alice' });
     assert.equal(url, '/api/access');
-    return rechecking ? verification.promise : response('active');
+    return decide();
   });
   const popup = Object.assign(new window.EventTarget(), {
     document: document.implementation.createHTMLDocument(), opener: window,
@@ -591,6 +660,13 @@ test('IAM revalidation closes detached panels and restores them on the verified 
   await click(action('Pop up Notes', 'Open in separate window'));
   assert.ok(byLabel('Notes', popup.document));
   assert.equal(container.querySelector('[aria-label="Notes"]'), null);
+  return { popup, container };
+}
+
+test('IAM revalidation closes detached panels and restores them on the verified dashboard', async t => {
+  const verification = Promise.withResolvers<Response>();
+  let rechecking = false;
+  const { popup } = await openNotesWindow(t, async () => rechecking ? verification.promise : response('active'));
 
   rechecking = true;
   await dispatch(document, new window.Event('visibilitychange'));
@@ -599,4 +675,45 @@ test('IAM revalidation closes detached panels and restores them on the verified 
   await act(async () => verification.resolve(response('active')));
   assert.ok(byLabel('Notes', byLabel('Panels for Private')));
   assert.equal(popup.document.querySelector('[aria-label="Notes"]'), null);
+});
+
+test('a visible Notes window keeps checking IAM while the opener is hidden and closes on suspension', async t => {
+  let tick: (() => void) | undefined;
+  const setInterval = window.setInterval.bind(window);
+  t.mock.method(window, 'setInterval', (callback: TimerHandler, delay: number, ...args: unknown[]) => {
+    if (delay === 60_000 && !tick && typeof callback === 'function') {
+      tick = () => callback();
+      return 0;
+    }
+    return setInterval(callback, delay, ...args);
+  });
+  let status = 'active';
+  const decide = t.mock.fn(async () => response(status));
+  const { popup, container } = await openNotesWindow(t, decide);
+  assert.ok(tick);
+  Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+  t.after(() => Reflect.deleteProperty(document, 'hidden'));
+  let minimized = true;
+  Object.defineProperty(popup.document, 'hidden', { get: () => minimized });
+  await dispatch(document, new window.Event('visibilitychange'));
+  const before = decide.mock.callCount();
+  await act(async () => tick!());
+  assert.equal(decide.mock.callCount(), before);
+
+  minimized = false;
+  await dispatch(popup.document, new window.Event('visibilitychange'));
+  await dispatch(popup, new window.Event('focus'));
+  assert.equal(decide.mock.callCount(), before + 2);
+  assert.equal(popup.close.mock.callCount(), 0);
+  assert.ok(byLabel('Notes', popup.document));
+  status = 'suspended';
+  await act(async () => tick!());
+  assert.equal(decide.mock.callCount(), before + 3);
+  assert.equal(popup.close.mock.callCount(), 1);
+  assert.match(container.textContent!, /access has been suspended/);
+  assert.throws(() => accountStorageKey('draft'));
+  await assert.rejects(eagleFetch('/api/chart-history'));
+  await dispatch(popup, new window.Event('focus'));
+  await act(async () => tick!());
+  assert.equal(decide.mock.callCount(), before + 3);
 });

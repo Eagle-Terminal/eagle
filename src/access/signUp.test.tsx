@@ -1,6 +1,7 @@
 import { cleanup, click, dispatch, render } from '../../test/render.mjs';
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
+import { act } from 'react';
 import type { TestContext } from 'node:test';
 import { AuthClient } from '@supabase/supabase-js';
 import { accountStorageKey } from '../accountStorage.ts';
@@ -120,6 +121,71 @@ test('rate limits have a distinct message and private errors stay private', asyn
   assert.match(container.textContent!, /Too many attempts/);
   await fill(container);
   assert.match(container.textContent!, /Could not create your account/);
+  assert.doesNotMatch(container.textContent!, /private/);
+});
+
+for (const reset of [false, true]) test((reset ? 'recovery' : 'registration') + ' allows corrections and resends only after the cooldown', async t => {
+  const { config } = setup(t, reset ? 'reset-resend' : 'signup-resend');
+  const paths: string[] = [];
+  const destinations: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body));
+    destinations.push(body.email);
+    paths.push(new URL(url).pathname);
+    assert.equal(init.credentials, 'omit');
+    assert.equal(new URL(url).searchParams.get('redirect_to'), window.location.origin + '/');
+    if (paths.length === 3) {
+      assert.equal(body.password, undefined);
+      if (!reset) assert.equal(body.type, 'signup');
+      return Response.json({ error_code: 'user_not_found', msg: 'private' }, { status: 404 });
+    }
+    return reset ? Response.json({}) : Response.json({ error_code: 'user_already_exists', msg: 'private' }, { status: 422 });
+  });
+  const Login = await createAccess(config, null);
+  const { container } = await render(<Login />);
+  await click(labelled(container, reset ? 'Forgot password?' : 'Sign up'));
+  const form = container.querySelector('form')!;
+  const input = form.querySelector<HTMLInputElement>('[name=identifier]')!;
+  const button = form.querySelector<HTMLButtonElement>('[type=submit]')!;
+  const send = () => dispatch(form, new window.Event('submit', { bubbles: true, cancelable: true }));
+  const edit = (value: string) => {
+    input.value = value;
+    return dispatch(input, new window.Event('input', { bubbles: true }));
+  };
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  let tick: () => void;
+  const schedule = window.setTimeout.bind(window);
+  t.mock.method(window, 'setTimeout', (callback: () => void, delay: number) => {
+    if (delay !== 1000) return schedule(callback, delay);
+    tick = callback;
+    return 0;
+  });
+  await edit(email);
+  await send();
+  const notice = container.querySelector('[role=status]')!.textContent;
+  assert.match(button.textContent!, /Resend .+ \(60s\)/);
+  assert.equal(button.disabled, true);
+  await send();
+  assert.equal(paths.length, 1);
+  await edit('corrected@example.com');
+  assert.equal(button.disabled, false);
+  assert.equal(container.querySelector('[role=status]'), null);
+  await send();
+  await edit(email.toUpperCase());
+  assert.equal(button.disabled, true);
+  now += 59_000;
+  await act(async () => tick());
+  assert.match(button.textContent!, /\(1s\)/);
+  now += 1000;
+  await act(async () => tick());
+  assert.equal(button.disabled, false);
+  await send();
+  const initial = reset ? '/auth/v1/recover' : '/auth/v1/signup';
+  assert.deepEqual(paths, [initial, initial, reset ? initial : '/auth/v1/resend']);
+  assert.deepEqual(destinations, [email, 'corrected@example.com', email.toUpperCase()]);
+  assert.equal(button.disabled, true);
+  assert.equal(container.querySelector('[role=status]')!.textContent, notice);
   assert.doesNotMatch(container.textContent!, /private/);
 });
 
@@ -293,10 +359,18 @@ test('suspension is described as reversible and revocation as permanent without 
 });
 
 test('sign-in accepts a Team handle and establishes the standard Supabase session', async t => {
-  const { config } = setup(t, 'username');
+  const { config, storage } = setup(t, 'username');
   const tokenPair = { access_token, refresh_token: 'by-username' };
-  const setSession = t.mock.method(AuthClient.prototype, 'setSession', async () => ({ data: { session: null, user }, error: null }));
-  const request = t.mock.method(globalThis, 'fetch', async () => Response.json(tokenPair));
+  const request = t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    if (url === '/api/access' && options.method === 'POST') return Response.json(tokenPair);
+    assert.equal(new Headers(options.headers).get('authorization'), 'Bearer ' + access_token);
+    if (url === config.url + '/auth/v1/user') {
+      assert.equal(options.credentials, 'omit');
+      return Response.json(user);
+    }
+    assert.equal(url, '/api/access');
+    return account('pending');
+  });
   const Login = await createAccess(config, null);
   const { container } = await render(<Login />);
   const form = container.querySelector('form')!;
@@ -304,10 +378,15 @@ test('sign-in accepts a Team handle and establishes the standard Supabase sessio
   form.querySelector<HTMLInputElement>('[name=identifier]')!.value = ' @Trader.1 ';
   form.querySelector<HTMLInputElement>('[name=password]')!.value = password;
   await dispatch(form, new window.Event('submit', { bubbles: true, cancelable: true }));
-  assert.equal(request.mock.callCount(), 1);
+  assert.deepEqual(request.mock.calls.map(call => call.arguments[0]), ['/api/access', config.url + '/auth/v1/user', '/api/access']);
   const [url, options] = request.mock.calls[0].arguments as unknown as [string, RequestInit];
   assert.equal(url, '/api/access');
+  assert.equal(options.credentials, 'same-origin');
+  assert.equal(options.redirect, 'error');
+  assert.equal(options.cache, 'no-store');
   assert.equal(new Headers(options.headers).get('X-Eagle-Sign-In'), 'username');
   assert.deepEqual(JSON.parse(String(options.body)), { username: 'Trader.1', password });
-  assert.deepEqual(setSession.mock.calls[0].arguments, [tokenPair]);
+  assert.equal(JSON.parse(localStorage.getItem(storage)!).user.id, user.id);
+  assert.match(container.textContent!, /waiting for approval/);
+  assert.throws(() => accountStorageKey('draft'));
 });
