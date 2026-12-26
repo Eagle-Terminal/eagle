@@ -2,7 +2,7 @@
 // The token is added here, on the server, and never reaches the browser. A series without bars passes through as 404
 // { reason: "no-bars" }, and a failure as 502 with the service's reason code only; POST /api/chart-notice (notice: true)
 // forwards a chart's notice, at most 2 KB.
-import { createHistoryRelay } from './historyRelay.mjs';
+import { createHistoryRelay, headBarsQuery } from './historyRelay.mjs';
 import { promisify } from 'node:util';
 import { brotliCompress, gzip, createGzip, constants as zlib } from 'node:zlib';
 import { parseProviders } from './metricHealth.mjs';
@@ -42,6 +42,13 @@ function upstreamReason(body) {
   } catch { return undefined; }
 }
 
+// Deployment identity comes from the proxy, never from browser-supplied headers.
+export function historyEnvironment(env) {
+  if (env.NODE_ENV === 'test' || env.NODE_TEST_CONTEXT) return 'test';
+  if (env.VERCEL_ENV === 'preview') return 'staging';
+  return ['production', 'staging', 'local'].includes(env.EAGLE_ACCESS_ENV) ? env.EAGLE_ACCESS_ENV : 'unknown';
+}
+
 /** Validates the service address: HTTPS, or plain HTTP on the loopback interface for local tests. */
 export function historyServiceUrl(value) {
   let url;
@@ -61,6 +68,7 @@ export function historyServiceUrl(value) {
 export function createHistoryProxy({ base, token, fetch = globalThis.fetch, timeoutMs = 90_000, log = () => {}, live = false, notice = false, metrics = false, assetNames = false, news = false, marketClose = false, fmpResearch = false }) {
   if (!token || token.length < 32) throw new Error('The remote chart history requires EAGLE_HISTORY_TOKEN in the server environment');
   const origin = historyServiceUrl(String(base));
+  const environment = historyEnvironment(process.env);
   const relay = createHistoryRelay();
   const unavailable = news ? '{"error":"Company news unavailable"}'
     : marketClose ? '{"error":"Market close unavailable"}'
@@ -99,6 +107,8 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
       return forward('/api/metric-inputs', new URLSearchParams({ symbol: ticker }), 'metrics ' + ticker, reply, res);
     }
     if (live) return forward('/api/chart-live', liveParams(params), 'live', reply, res);
+    const headBars = headBarsQuery(params);
+    if (headBars === null) return reply(400, '{"error":"Invalid headBars"}');
     if (params.has('symbols')) {
       const query = quoteParams(params);
       if (!query || !query.symbols.every(isHistorySymbol)) return reply(400, '{"error":"Invalid quote batch"}');
@@ -118,6 +128,7 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
     // Only the series and the range parameters go to the service, which validates the range itself.
     const forwarded = new URLSearchParams({ symbol, interval });
     for (const name of RANGE_PARAMS) if (params.has(name)) forwarded.set(name, params.get(name).slice(0, 16));
+    if (headBars) forwarded.set('headBars', String(headBars));
     // Negotiate only single chart series. Batched heads already have a streaming encoder.
     async function sendSeries(code, body) {
       if (code !== 200 || body.length < 8192 || (res.eagleGate && req.headers['x-eagle-standard'] === '1') || res.destroyed || res.writableEnded) return reply(code, body);
@@ -206,7 +217,8 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
   }
   async function forward(path, forwarded, series, reply, res) {
     const start = Date.now();
-    const key = path === '/api/chart-history' && !res.eagleOrigin && forwarded.size === 2 &&
+    // Plain and sized heads are kept apart, each under its exact query.
+    const key = path === '/api/chart-history' && !res.eagleOrigin && forwarded.size === (forwarded.has('headBars') ? 3 : 2) &&
       forwarded.has('symbol') && forwarded.has('interval') ? forwarded.toString() : undefined;
     const cached = key && relay.read(key);
     if (cached) {
@@ -222,7 +234,8 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
     try {
       const sent = performance.now();
       const upstream = await fetch(target, {
-        headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' },
+        headers: { Authorization: 'Bearer ' + token, Accept: 'application/json',
+          ...(path === '/api/chart-history' || path === '/api/chart-live' ? { 'X-Eagle-Environment': environment } : {}) },
         signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), gone.signal]), redirect: 'error',
       });
       const first = performance.now();

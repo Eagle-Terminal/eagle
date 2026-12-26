@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { Pool } from 'pg';
 import { createReporter, deliveries } from './monitor.mjs';
+import { warehouseAdmin } from './warehouseAdmin.mjs';
 import { accessConfig } from './accessConfig.mjs';
 export { ACCESS_MARKER, validateAccessConfig } from './accessConfig.mjs';
 
@@ -266,6 +267,12 @@ export function createAccessGate(env = process.env, {
           const account = row.data?.account;
           if (account?.status !== 'active' || !['owner','admin'].includes(account.role)) return fail(res,403);
           if (!reporter) return fail(res,503);
+          const page = req.headers['x-eagle-warehouse-page'];
+          if (page !== undefined) {
+            if (!/^(0|[1-9]\d{0,2})$/.test(page)) return fail(res,400);
+            try { return respond(res,200,await warehouseAdmin(env, Number(page))); }
+            catch { return fail(res,503); }
+          }
           const {data} = await read(services.pool,identity,readContext + 'iam.monitor_read() AS data FROM actor');
           if (!Array.isArray(data)) return fail(res,503);
           return respond(res,200,{now:Date.now(),samples:data});

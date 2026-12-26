@@ -7,12 +7,12 @@ import { startTransition, useCallback, useEffect, useMemo, useRef, useState } fr
 import { groupDailyBars, exchangeChartTime, nextTimeframeStart } from './barAggregation.ts';
 import type { Bar } from './barAggregation.ts';
 import type { HistoryNeed } from './chartView.ts';
-import { HISTORY_INITIAL_BARS, HISTORY_SEARCH, historyIntervalOf, historyIntervalsFor, historySymbolFor, isCryptoSymbol,
-  historyTimeframesFor, isHistorySeries, isHistorySymbol } from './historyUniverse.ts';
+import { HISTORY_INITIAL_BARS, HISTORY_SEARCH, historyIntervalOf, historyIntervalsFor, historySymbolFor,
+  historyTimeframesFor, isHistorySeries, isHistorySymbol, isIntradayBase } from './historyUniverse.ts';
 import type { HistoryInterval, HistoryTimeframe } from './historyUniverse.ts';
 import { INTRADAY_BASES, basePerBar, groupClock, intradayBase, intradayMinutes, intradayNeed, intradayStretch, isIntradayTimeframe, sameBar, sessionLimits } from './intraday.ts';
 import type { IntradayTimeframe, SessionMode } from './intraday.ts';
-import { liveAnswered, useLiveSessions, withLiveSession, withProvisionalDaily } from './liveSession.ts';
+import { liveStatus, retryLiveSession, useLiveSessions, withLiveSession, withProvisionalDaily } from './liveSession.ts';
 import type { LiveSession } from './liveSession.ts';
 
 export const historyPilot = import.meta.env?.EAGLE_HISTORY_PILOT === true;
@@ -257,8 +257,20 @@ async function failureOf(response: Response) {
 // Quiet loads someone else came to wait for: they are told like any other.
 const awaited = new Set<string>();
 
-/** `quiet`: the bars go to the cache and the charts are not told yet (showHistory). `batch`: the request that brings this head. */
-function load(key: SeriesKey, request: 'head' | RangeRequest, quiet = false, batch?: HeadBatch): Promise<void> {
+/**
+ * The size a head request may ask for: only an intraday base, above its default head and within one request.
+ * Undefined otherwise, for the plain head.
+ */
+export const validHeadBars = (interval: unknown, bars: number | undefined) =>
+  isIntradayBase(interval) && bars !== undefined && Number.isSafeInteger(bars) &&
+    bars > HISTORY_INITIAL_BARS[interval] && bars <= MAX_REQUEST_BARS ? bars : undefined;
+
+/**
+ * `quiet`: the bars go to the cache and the charts are not told yet (showHistory). `batch`: the request that brings this head.
+ * `headBars`: a head larger than the default (validHeadBars); a request already in flight is shared and the rest planned
+ * after it.
+ */
+function load(key: SeriesKey, request: 'head' | RangeRequest, quiet = false, batch?: HeadBatch, headBars?: number): Promise<void> {
   const id = requestId(key, request);
   // Two views approaching the same boundary can use the same page. Re-plan any remaining bars once it arrives.
   const pendingId = request === 'head' ? id : requestId(key, { ...request, bars: 0 });
@@ -269,6 +281,8 @@ function load(key: SeriesKey, request: 'head' | RangeRequest, quiet = false, bat
   }
   const [symbol, interval] = key.split('|');
   const params = new URLSearchParams({ symbol, interval });
+  const headHint = request === 'head' ? validHeadBars(interval, headBars) : undefined;
+  if (headHint) params.set('headBars', String(headHint));
   if (request !== 'head') {
     params.set('before', String(request.before));
     params.set('bars', String(request.bars));
@@ -388,8 +402,10 @@ export async function metricHistoryHead(symbol: HistorySymbol, interval: History
 /**
  * Loads up to `bars` newest bars of a series no chart shows yet, through the same cache and requests as the charts'. It
  * does not pin the series; `wanted` is read before each request, and `withdrawHistory` stops the one in flight.
+ * `headBars`: the size of the head of a series with nothing cached, when the chart to come already tells it.
  */
-export async function preloadHistory(symbol: HistorySymbol, interval: HistoryInterval, bars: number, wanted: () => boolean) {
+export async function preloadHistory(symbol: HistorySymbol, interval: HistoryInterval, bars: number, wanted: () => boolean,
+  headBars?: number) {
   const key = keyOf(symbol, interval);
   // The head, and the older bars a grouped timeframe or a long warm-up adds to it.
   for (let request = 0; request < 3 && wanted(); request++) {
@@ -397,7 +413,8 @@ export async function preloadHistory(symbol: HistorySymbol, interval: HistoryInt
     const missing = entry?.trimmed ? 'head' : planHistory(entry?.segments ?? [], { end: null, bars }, fresh(key),
       range => !!entry?.answered.has(requestId(key, range))).request;
     if (!missing) return;
-    await load(key, missing === 'head' ? missing : { ...missing, background: true });
+    await load(key, missing === 'head' ? missing : { ...missing, background: true }, false, undefined,
+      entry?.segments.length ? undefined : headBars);
   }
 }
 
@@ -713,7 +730,7 @@ export function useStoredRanges(ranges: readonly StoredRange[]) {
  * starts before the need is met, and `atHead` that the stretch ends at the newest bar.
  */
 export function useChartRange(symbol?: HistorySymbol, interval?: HistoryInterval, need?: HistoryNeed, prefetch = false, prefetchScale = 1,
-  storedTarget = 0, block?: ScrollBlock) {
+  storedTarget = 0, block?: ScrollBlock, sizedHead = false) {
   const key = symbol && interval ? keyOf(symbol, interval) : undefined;
   useSeriesListeners(key ? [key] : [], need);
   useEffect(() => evict(), [key, need?.end, need?.bars]);
@@ -757,7 +774,9 @@ export function useChartRange(symbol?: HistorySymbol, interval?: HistoryInterval
   useEffect(() => {
     if (!key || !id || !page || !request || failure?.id === page) return;
     let active = true;
-    void load(key, request).catch((error: unknown) => {
+    // A cold intraday head of a known view asks at once for all the view needs, when that is above the default.
+    const headBars = sizedHead && !segment && need!.end === null ? validHeadBars(interval, Math.ceil(need!.bars)) : undefined;
+    void load(key, request, false, undefined, headBars).catch((error: unknown) => {
       if (active) setFailure({ id: page, reason: error instanceof HistoryLoadError ? error.reason : 'unavailable' });
     });
     return () => { active = false; };
@@ -993,27 +1012,29 @@ export function groupDaily(daily: readonly Bar[], timeframe: HistoryTimeframe, f
  * also follows the session in progress (src/chart/liveSession.ts). `daily` holds the daily bars behind daily bars.
  */
 export function useTimeframeRange(symbol?: HistorySymbol, timeframe?: HistoryTimeframe, need?: HistoryNeed, prefetch = false, mode: SessionMode = 'regular',
-  recent = 0, visible = 0) {
+  recent = 0, visible = 0, sizedHead = false) {
   const source = useMemo(() => need && timeframe ? sourceNeed(need, timeframe, mode) : undefined, [timeframe, need, mode]);
   // `recent`: newest bars the chart shows when SQLite already holds them, beyond its need; never fetched for that alone.
   const storedTarget = recent && timeframe ? sourceNeed({ end: null, bars: recent }, timeframe, mode).need.bars : 0;
   // `visible`: candles on screen; with it, the historical scroll asks blocks sized by scrollBlock.
   const block = useMemo(() => visible && timeframe ? scrollBlock(visible, timeframe, mode) : undefined, [visible, timeframe, mode]);
-  const range = useChartRange(symbol, timeframe && historyIntervalOf(timeframe), source?.need, prefetch, source?.scale ?? 1, storedTarget, block);
-  // Intraday equity switches wait for the session. Keep daily and crypto rollovers
-  // ordered so their official close is stored before merging the in-progress bar.
-  const openingHead = !baseline && !!timeframe && isIntradayTimeframe(timeframe) && !isCryptoSymbol(symbol) &&
-    need?.end === null && range.loading && !range.bars;
-  const sessions = useLiveSessions(symbol && timeframe && (range.atHead || openingHead) ? [symbol] : []);
+  const range = useChartRange(symbol, timeframe && historyIntervalOf(timeframe), source?.need, prefetch, source?.scale ?? 1, storedTarget, block, sizedHead);
+  // A view of the newest bars asks for its session along with its history, so the first drawing can hold both. A view
+  // of a date follows the session only once its bars reach the head.
+  const latest = !baseline && need?.end === null;
+  const sessions = useLiveSessions(symbol && timeframe && (range.atHead || latest) ? [symbol] : []);
   const live = symbol ? sessions.get(symbol) : undefined;
   const result = useMemo(() => !range.bars || range.from === undefined || range.to === undefined || !timeframe ? undefined :
     groupedStretch({ from: range.from, to: range.to, bars: range.bars }, timeframe, mode, live), [timeframe, mode, range.bars, range.from, range.to, live]);
   // `baseBars`: bars of the stored series behind them, to tell a series without bars from a session without any.
-  // `liveSession`: the session in progress joined to the bars, once its first answer is in; `liveReady`: that answer,
-  // with or without a session, is in (or the bars are not at the head, where no session joins them).
+  // `liveSession`: the session in progress joined to the bars, once its first answer is in. `liveStatus`: how the
+  // request for it stands, for bars at the head (undefined elsewhere, where no session joins them). `liveReady`: that
+  // request is over, with a session, without one or failed.
+  const status = symbol && timeframe && range.atHead ? liveStatus(symbol) : undefined;
   return { ...range, bars: result?.bars, daily: result?.daily, baseBars: range.bars?.length, liveSession: live?.session, liveThrough: live?.through,
-    live: range.atHead ? live : undefined,
-    liveReady: !symbol || !range.atHead || liveAnswered(symbol) };
+    live: range.atHead ? live : undefined, liveStatus: status, liveReady: status !== 'pending',
+    // A retry of the history asks again for a failed session too, and an opening still on hold waits for both.
+    retry: () => { range.retry(); if (symbol) retryLiveSession(symbol, true); } };
 }
 
 /** Browser cache figures, for tests and measurements. */

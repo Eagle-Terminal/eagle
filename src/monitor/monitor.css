@@ -18,6 +18,27 @@
 .eagleMonitor>header span+a {margin-left:auto}
 .eagleMonitor>header a:hover,.eagleMonitor>header button:hover {color:var(--gold)}
 .eagleMonitor .apiMonitor {width:min(96%,1600px);margin:18px auto 0}
+.eagleMonitor :is(.monitorSections,.warehouseMonitor) {width:min(96%,1600px);margin:18px auto 0}
+.monitorSections {display:flex;gap:22px;border-bottom:1px solid #303743}
+.monitorSections button {padding:8px 0;color:var(--muted);border-bottom:2px solid transparent}
+.monitorSections button[aria-pressed=true] {border-color:var(--gold);color:var(--gold)}
+.warehouseMonitor {padding-bottom:40px}
+.warehouseMonitor h2 {font-size:17px;margin:26px 0 6px}
+.warehouseMonitor p {color:var(--muted);margin:6px 0}
+.warehouseMonitor :is(.warehouseWarning,summary) {color:var(--gold)}
+.warehouseMonitor summary {cursor:pointer}
+.warehouseFacts {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));gap:12px}
+.warehouseFacts div {border:1px solid #2a3240;background:#131821;padding:16px;border-radius:8px}
+.warehouseFacts dt,.warehouseFacts small {color:var(--muted)}
+.warehouseFacts dd {font-size:24px;margin:6px 0}
+.warehousePages {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.warehousePages :is(h1,h2) {margin-right:auto}
+.warehousePages button {padding:6px 12px;color:var(--gold);border:1px solid;border-radius:6px}
+.warehouseScroll {overflow:auto;margin:12px 0}
+.warehouseMonitor table {width:100%;border-collapse:collapse;white-space:nowrap}
+.warehouseMonitor :is(td,th) {padding:9px 12px;text-align:right;border-bottom:1px solid #2a3240}
+.warehouseMonitor thead th {color:var(--muted);background:#151b23;font-weight:500}
+.warehouseMonitor th:first-child {text-align:left}
 .eagleMonitor .apiHeading h1 {letter-spacing:-.7px;font-weight:650}
 .eagleMonitor .apiHeading .renew {padding:6px 12px;border:1px solid var(--gold);border-radius:6px;font-size:13px;color:var(--gold)}
 .eagleMonitor [role=alert] {margin:14px auto;width:96%;color:#ffb276}

@@ -13,6 +13,8 @@ import { createAssetNamesRoute } from './assetNamesRoute.mjs';
 import { createHistoryPilot } from './historyPilot.mjs';
 import { MAX_NOTICE_BYTES, historyLiveResponse, historyResponse, noticeResponse, noticesResponse, storedBarsResponse } from './historyRoute.mjs';
 import { NOTICE_DEFAULTS, openHistoryStore } from './historyStore.mjs';
+import { warehouseConfig, warehouseService } from './warehouseService.mjs';
+import { coverageReader, historyMeasurements } from './warehouseMonitor.mjs';
 
 const env = process.env;
 const fail = message => { console.error(message); process.exit(1); };
@@ -41,6 +43,7 @@ const noticeWindowMinutes = Number(env.EAGLE_HISTORY_NOTICES_WINDOW_MINUTES ?? N
 if (!Number.isInteger(noticeWindowMinutes) || noticeWindowMinutes < 1 || noticeWindowMinutes > 1440) {
   fail('EAGLE_HISTORY_NOTICES_WINDOW_MINUTES must be an integer from 1 to 1440');
 }
+const maintenance = warehouseConfig(env, maxConcurrentLoads);
 const store = env.EAGLE_HISTORY_DB ? openHistoryStore(env.EAGLE_HISTORY_DB, { cacheKiB: dbCacheKiB, maxNotices,
   noticeWindowMs: noticeWindowMinutes * 60_000 }) : undefined;
 
@@ -51,8 +54,13 @@ const pilot = createHistoryPilot({
   maxCacheBytes: Math.round(cacheMiB * 2 ** 20),
   maxConcurrentLoads,
   maxPagesPerMinute,
+  ...(maintenance.pages && { maxWarehousePagesPerMinute: maintenance.pages }),
   log: message => console.warn(new Date().toISOString(), message),
 });
+const warehouse = warehouseService({ config: maintenance, store, pilot, availableAfterMinutes,
+  log: message => console.warn(new Date().toISOString(), message) });
+const measurements = historyMeasurements();
+const coverage = coverageReader(store, { availableAfterMinutes });
 // Memory of the whole container (cgroup v2, then v1), when the service runs in one.
 function containerMiB() {
   for (const file of ['/sys/fs/cgroup/memory.current', '/sys/fs/cgroup/memory/memory.usage_in_bytes']) {
@@ -93,6 +101,16 @@ async function handle(req, res) {
   if (req.method !== (notice ? 'POST' : 'GET')) return reply(405, '{"error":"Method not allowed"}', { Allow: notice ? 'POST' : 'GET' });
   if (url.pathname === '/health') return reply(200, '{"ok":true}');
   if (!authorized(req)) { unauthorized++; return reply(401, '{"error":"Unauthorized"}'); }
+  const environment = req.headers['x-eagle-environment'];
+  if (url.pathname === '/stats/warehouse') {
+    const offset = Number(url.searchParams.get('offset') ?? 0);
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset > 100_000) return reply(400, '{"error":"Invalid offset"}');
+    try {
+      const inventory = await coverage.read(offset);
+      return reply(200, JSON.stringify({ ...warehouse.snapshot(), now: Date.now(), inventory, ...measurements.report(environment) }));
+    }
+    catch { return reply(503, '{"error":"Warehouse diagnostics unavailable"}'); }
+  }
   if (url.pathname === '/api/asset-names') return assetNames(req, res);
   if (notice) {
     const body = await readBody(req, MAX_NOTICE_BYTES);
@@ -118,15 +136,14 @@ async function handle(req, res) {
     const { status, body } = storedBarsResponse(pilot, url.searchParams);
     return reply(status, body);
   }
-  if (url.pathname === '/api/chart-live') {
-    const { status, body, headers } = await historyLiveResponse(pilot, url.searchParams);
-    return reply(status, body, headers);
-  }
-  if (url.pathname !== '/api/chart-history') return reply(404, '{"error":"Not found"}');
+  const live = url.pathname === '/api/chart-live';
+  if (!live && url.pathname !== '/api/chart-history') return reply(404, '{"error":"Not found"}');
+  const started = performance.now();
   const gone = new AbortController();
   res.once('close', () => { if (!res.writableFinished) gone.abort(); });
-  const { status, body, headers } = await historyResponse(pilot, url.searchParams, gone.signal);
-  reply(status, body, headers);
+  const result = live ? await historyLiveResponse(pilot, url.searchParams) : await historyResponse(pilot, url.searchParams, gone.signal);
+  measurements.observe(environment, url, result, performance.now() - started);
+  reply(result.status, result.body, result.headers);
 }
 
 const server = createServer((req, res) => handle(req, res).catch(error => {
@@ -137,5 +154,16 @@ const server = createServer((req, res) => handle(req, res).catch(error => {
 
 const port = Number(env.PORT ?? 8787);
 const host = env.HOST ?? '127.0.0.1';
-server.listen(port, host, () => console.log(`Eagle history service listening on ${host}:${port}`));
-for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => server.close(() => { pilot.close(); store?.close(); process.exit(0); }));
+server.listen(port, host, () => {
+  console.log(`Eagle history service listening on ${host}:${server.address().port}`);
+  warehouse.start();
+});
+let closing = false;
+for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, async () => {
+  if (closing) return;
+  closing = true;
+  await Promise.all([warehouse.stop(), coverage.stop(), new Promise(resolve => server.close(resolve))]);
+  pilot.close();
+  store?.close();
+  process.exit(0);
+});

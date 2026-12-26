@@ -101,6 +101,32 @@ test('monitor reads require an active administrator in addition to the feature f
   assert.ok(!disabled.queries.some(([sql])=>sql.includes('iam.monitor_read(')));
 });
 
+test('only active admins may read the warehouse, with fixed origin, pagination and server credentials', async t => {
+  let calls = 0;
+  const token = 'dummy-warehouse-test'.repeat(2);
+  const base = await listen(t, createServer((req, res) => {
+    calls++;
+    assert.equal(req.url, '/stats/warehouse?offset=50');
+    assert.equal(req.headers.authorization, 'Bearer ' + token);
+    assert.notEqual(req.headers['x-eagle-environment'], 'spoofed');
+    res.end(JSON.stringify({ environment: req.headers['x-eagle-environment'], mode: 'off', rows: [],
+      traffic: {}, capacity: {}, token }));
+  }));
+  const state = fixture({ ...env, EAGLE_MONITOR_ENABLED: '1', EAGLE_HISTORY_REMOTE_URL: base, EAGLE_HISTORY_TOKEN: token });
+  const url = await listen(t, createWebServer({ access: state.access })) + '/api/monitor';
+  const read = page => fetch(url, { headers: { ...headers, 'X-Eagle-Warehouse-Page': page, 'X-Eagle-Environment': 'spoofed' } });
+  Object.assign(state.result.account, { status: 'active', role: 'member' });
+  assert.equal((await read('1')).status, 403);
+  state.result.account.role = 'admin';
+  assert.equal((await read('1&symbol=SPY')).status, 400);
+  assert.equal(calls, 0);
+  const response = await read('1');
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('cache-control'), /no-store/);
+  assert.ok(!(await response.text()).includes(token));
+  assert.equal(calls, 1);
+});
+
 test('panel submissions cannot impersonate the server, supply raw data or query stored samples', async t => {
   const state = fixture({ ...env, EAGLE_MONITOR_ENABLED: '1' });
   state.allowed = true;

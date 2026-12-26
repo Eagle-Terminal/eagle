@@ -45,6 +45,8 @@ import { HISTORY_RECENT_BARS, benchmarkNeed, coversStudyWindow, coversUtcWindow,
   isHistorySeries, isHistorySymbol, pineLiveDaily, preloadHistory, sourceNeed, useBenchmarkRanges, useChartHistory, useTimeframeRange, utcBenchmarkNeed, weekdaysPerBar } from './historyPilot.ts';
 import { meter } from '../eagleTimings.ts';
 import { useChartWants } from './symbolPrefetch.ts';
+import { retryLiveSession } from './liveSession.ts';
+import { useOpeningDeadline } from './openingSession.ts';
 import { intradayBase, intradayMinutes, sameBar } from './intraday.ts';
 import type { IntradayTimeframe, SessionMode } from './intraday.ts';
 import { HISTORY_SWITCH_BARS, anchorView, barsAfter, captureView, carryView, followingNow, indicatorWarmup, keepAnchor, leaveFraming, openingView, placeFraming,
@@ -124,7 +126,9 @@ type BuilderResults = ReturnType<typeof useBuilderPine>;
  * `switchTo`: a switch out of an older stretch, placed once the destination's newest bars are in (switchPlacement).
  */
 type Placement = { series: string; target: PlacedView | null; scale?: { series: string; low: number; high: number; exact?: true };
-  switchTo?: SwitchRequest; zoomedWhileLoading?: true };
+  switchTo?: SwitchRequest; zoomedWhileLoading?: true;
+  /** The panel opened with a view it had saved: its size is known before there are bars. */
+  saved?: true };
 
 type ChartSeries = {
   pane: Pane;
@@ -926,7 +930,9 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     const keepRange = historyPilot && !opening && !sameInterval && viewing.current.symbol === (symbol ?? '') && onScreen;
     const scale = opening && !fromTemplate && stored?.scale === 'manual' ? { series: seriesId, low: stored.priceLow!, high: stored.priceHigh! } :
       keepRange ? { series: seriesId, low: keepRange.low, high: keepRange.high, exact: true as const } : undefined;
-    placement.current = { series: seriesId, target: target && { ...target, symbol: symbol ?? '' }, scale, switchTo };
+    const saved = opening && !fromTemplate && !!reopened && target === reopened;
+    placement.current = { series: seriesId, target: target && { ...target, symbol: symbol ?? '' }, scale, switchTo,
+      ...(saved && { saved }) };
     if (fromTemplate) {
       const view = { ...fromTemplate, symbol: symbol ?? '' };
       localWrites.current[view.interval] = view;
@@ -952,9 +958,18 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   // Pine lookbacks can be dynamic. Keep a recent window ahead of the visible
   // range, so common rolling studies also have values at the left edge.
   const warmup = Math.max(indicatorWarmup(activeIndicators, settings.timeframe), studies.length ? HISTORY_RECENT_BARS : 0);
-  // Bars the plot holds at its current width and spacing: what a new view of the newest bars shows.
-  const plotBars = chart?.timeScale.width ? Math.ceil(chart.timeScale.width / chart.timeScale.spacing) : 0;
+  // A saved view of the newest intraday bars, until a gesture replaces it.
+  const followingSaved = intradayChart && !settings.staticMode && !!placement.current.saved && !!placement.current.target?.follow;
+  // Bars the plot holds at its current width and spacing: what a new view of the newest bars shows. A saved view leaves
+  // out the blank slots after the newest bar, which need no history.
+  // (There, less a rounding error: a placed view of N bars must not count as N + 1.)
+  const blankSlots = followingSaved && chart?.timeScale.count ? Math.max(0, chart.timeScale.rightOffset) : 0;
+  const plotBars = chart?.timeScale.width ?
+    Math.ceil(chart.timeScale.width / chart.timeScale.spacing - blankSlots - (followingSaved ? 1e-6 : 0)) : 0;
   const switching = !!placement.current.switchTo;
+  // Until the first bars place that view, the plot still has its default spacing: only the view says how many bars it
+  // will show.
+  const placingSaved = followingSaved && !chart?.timeScale.count;
   const range = settings.staticMode ? settings.staticRange : undefined;
   const need = useMemo(() => {
     // A switch out of an older stretch first asks for the destination's 300 newest bars (the rule counts them), then
@@ -975,31 +990,49 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     if (grouped) return { end: null, bars: Math.max(view.bars, HISTORY_RECENT_BARS + warmup) };
     // An intraday one asks only for what fills the plot and warms up the indicators: older bars come from SQLite when it
     // holds them (`recent` below) and otherwise from Alpaca as the user scrolls towards them.
-    if (intradayChart) return { end: null, bars: Math.max(view.bars, plotBars + warmup) };
+    if (intradayChart) return { end: null, bars: Math.max(view.bars, (placingSaved ? 0 : plotBars) + warmup) };
     return view;
-  }, [switching, range, pilotTimeframe, cryptoPair, extended, mode, activeView, warmup, grouped, intradayChart, plotBars]);
+  }, [switching, range, pilotTimeframe, cryptoPair, extended, mode, activeView, warmup, grouped, intradayChart, plotBars, placingSaved]);
   // Validated first on the intraday timeframes: their scroll blocks follow the visible candles (scrollBlock).
   const history = useTimeframeRange(pilotSymbol, pilotTimeframe, need, userView?.series === seriesId && !placement.current.target, mode,
-    intradayChart ? HISTORY_RECENT_BARS + warmup : 0, intradayChart ? plotBars : 0);
+    intradayChart ? HISTORY_RECENT_BARS + warmup : 0, intradayChart ? plotBars : 0, placingSaved);
+  // A series opens only once it fills the plot and warms up the indicators (or the history ends there), and at the
+  // newest bars once the session in progress is in too: until then the panel keeps the loading notice instead of drawing
+  // a partial chart that would change under the user's eyes. A view of a date follows its history alone.
+  const switchTo = placement.current.switchTo;
+  const atNewest = need.end === null;
+  const measuring = !activeView && !plotBars;
+  // An opening that ended without bars is over too: the panel then says there are none.
+  const historyEmpty = !!pilotTimeframe && history.bars?.length === 0 && !history.loading && !history.error;
+  // On a following interval switch the 300-bar reserve can extend off-screen after the first drawing.
+  // Only release a complete, fresh viewport. Recursive studies can change when older input arrives.
+  const groupedViewportReady = grouped && atNewest && !settings.staticMode && activeView?.follow &&
+    history.atHead && !history.incomplete && !history.error && plotBars > 0 && !activeIndicators.length &&
+    (history.bars?.length ?? 0) >= Math.max(plotBars, Math.ceil(activeView.bars)) + 1;
+  const historyReady = switchTo ? !!history.bars && history.atHead && !history.loading && !history.error :
+    groupedViewportReady || !intradayChart && !atNewest ||
+    (!intradayChart || !measuring) && !history.loading && (!!history.bars?.length || historyEmpty);
+  // The wait for the session is bounded (openingSession.ts); a failed history does not wait for it.
+  const sessionPending = atNewest && !history.liveReady && !history.error;
+  const sessionLate = useOpeningDeadline(seriesId, historyReady, sessionPending);
+  const sessionSettled = !sessionPending || sessionLate;
   // The switch lands once the newest bars are in, the session in progress included (the newest bar is the 1st); the
   // panel then renders again to ask for the bars of the view.
-  const switchTo = placement.current.switchTo;
-  const switched = !!switchTo && !!history.bars && history.atHead && history.liveReady && !history.loading && !history.error;
+  const switched = !!switchTo && historyReady && sessionSettled;
   if (switched) {
     placement.current.target = switchPlacement(history.bars!.map(bar => bar.time), switchTo, history.limited, margin, symbol ?? '', settings.timeframe, cryptoPair);
     placement.current.switchTo = undefined;
     rerender();
   }
-  // A series opens only once it fills the plot and warms up the indicators (or the history ends there): until then the
-  // panel keeps the loading notice instead of drawing a partial chart that would grow under the user's eyes.
-  const filled = useRef('');
-  const measuring = !activeView && !plotBars;
-  // An opening that ended without bars is over too: the panel then says there are none.
-  const historyEmpty = !!pilotTimeframe && history.bars?.length === 0 && !history.loading && !history.error;
-  if (!switched && !placement.current.switchTo && (!intradayChart || !measuring && !history.loading && (history.bars?.length || historyEmpty))) {
-    filled.current = seriesId;
-  }
-  const opening = historyPilot && (intradayChart && filled.current !== seriesId || !!placement.current.switchTo);
+  // Kept for the series on screen only: going back to an earlier one opens it again.
+  const filled = useRef({ series: '', done: false });
+  if (filled.current.series !== seriesId) filled.current = { series: seriesId, done: false };
+  if (!switched && !placement.current.switchTo && historyReady && sessionSettled) filled.current.done = true;
+  const opening = historyPilot && (!!pilotTimeframe && !filled.current.done || !!placement.current.switchTo);
+  // A symbol whose session failed is asked again when a chart opens another series of it.
+  useEffect(() => {
+    if (pilotSymbol) retryLiveSession(pilotSymbol);
+  }, [seriesId, pilotSymbol]);
   // Daily studies on the intraday charts use the same symbol's daily series.
   const studyDaily = useChartHistory(intradayChart ? pilotSymbol : undefined, '1D');
   const activeSettings = { ...settings, indicators: activeIndicators };
@@ -1020,13 +1053,13 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   const previousDaily = useRef<Bar[]>(undefined);
   const dailyBars = useMemo(() => {
     // Grouped timeframes: the daily bars they were grouped from.
-    if (grouped) return history.daily ?? emptyBars;
+    if (grouped) return opening ? emptyBars : history.daily ?? emptyBars;
     if (pilotInterval === '1D') return bars;
     if (!dailyCoverage || !studyDaily.bars) return emptyBars;
     const end = need.end;
     // Scrolling an intraday chart moves the end all the time, almost always inside the same day.
     return previousDaily.current = end === null ? studyDaily.bars : sameBars(previousDaily.current, studyDaily.bars.filter(bar => bar.time <= end));
-  }, [grouped, history.daily, pilotInterval, bars, dailyCoverage, studyDaily.bars, need.end]);
+  }, [grouped, opening, history.daily, pilotInterval, bars, dailyCoverage, studyDaily.bars, need.end]);
   const dataBar = settings.appearance.dataBar;
   const editingSettings = menu?.kind === 'settings';
   const needsDaily = editingSettings || dataBar?.show && dataBar.selected.some(isDailyPoint);
@@ -1069,19 +1102,26 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
       indicator.kind === 'standardPivots' || (['1D', '1W', '1M'] as const).some(tier =>
         indicator.kma?.lines[tier]?.some(line => line.on && line.lowerTf))));
   // The notice of the panel (historyNotices.ts), and the record of an opening without bars or of a failed query.
-  const historyStatus = historyPilot ? historyNotice({ symbol: pilotSymbol, timeframe: pilotTimeframe, timeframes: symbolTimeframes,
+  // Without stored bars, a session that failed or has not answered leaves the panel unable to say there are none.
+  const missingSession = historyPilot && historyEmpty && !opening && !bars.length &&
+    (history.liveStatus === 'failed' || history.liveStatus === 'pending');
+  const historyStatus = missingSession ? { text: 'Live session unavailable: the newest bars may be out of date', retry: true } :
+    historyPilot ? historyNotice({ symbol: pilotSymbol, timeframe: pilotTimeframe, timeframes: symbolTimeframes,
     shown: bars.length, loading: history.loading || !!placement.current.switchTo, error: history.error, empty: historyEmpty && !opening,
     startsOn: history.limited && bars.length ? new Date((grouped ? dailyBars[0] ?? bars[0] : bars[0]).time * 1000).toISOString().slice(0, 10) : undefined }) : undefined;
   const notice: ChartNotice | undefined = !pilotSymbol || !pilotTimeframe || !pilotInterval ? undefined :
     history.failure ? { kind: 'failure', ticker: symbol ?? '', symbol: pilotSymbol, timeframe: pilotTimeframe, session: mode,
       base: pilotInterval, range: history.failure.range, reason: history.failure.reason } :
-    historyEmpty && !opening && !bars.length ? { kind: 'empty', ticker: symbol ?? '', symbol: pilotSymbol, timeframe: pilotTimeframe, session: mode,
+    historyEmpty && !opening && !bars.length && !missingSession ? { kind: 'empty', ticker: symbol ?? '', symbol: pilotSymbol, timeframe: pilotTimeframe, session: mode,
       base: pilotInterval, range: need.end === null ? 'head' : `before ${new Date((need.end + 1) * 1000).toISOString().slice(0, 10)}`,
       reason: history.baseBars ? 'none-in-session' : 'no-bars' } : undefined;
+  // Bars on screen at the head without their session: the request failed, or the opening stopped waiting for it.
+  const staleSession = historyPilot && bars.length > 0 &&
+    (history.liveStatus === 'failed' || history.liveStatus === 'pending' && sessionLate);
   useDelivery(cryptoPair ? 'crypto' : 'stocks', 'chart',
     !pilotSymbol || !pilotTimeframe || placement.current.switchTo ? undefined :
     history.error ? (bars.length ? 'partial' : 'error') : opening ? undefined :
-    bars.length ? (history.incomplete ? 'stale' : 'ok') : historyEmpty ? 'partial' : undefined, bars);
+    bars.length ? (history.incomplete || staleSession ? 'stale' : 'ok') : historyEmpty ? 'partial' : undefined, bars);
   const noticeId = notice && JSON.stringify(notice);
   useEffect(() => {
     if (noticeId) reportChartNotice(JSON.parse(noticeId) as ChartNotice);
@@ -1367,6 +1407,7 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     if (view && `${template.symbol ?? symbol ?? ''}|${timeframe}` === seriesId) {
       // Same series: the template's window applies now.
       placement.current.target = view;
+      placement.current.saved = undefined;
       setUserView(undefined);
       if (chart) restoreView(chart, view);
       localWrites.current[view.interval] = view;
@@ -1622,12 +1663,13 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
             studyDaily.retry();
           }}>Retry</button>}
         </div>}
-        {bars.length > 0 && (historyStatus || missingRS || missingDailyStudies || errors.length > 0) && <div className="chart-history-note">
+        {bars.length > 0 && (historyStatus || staleSession || missingRS || missingDailyStudies || errors.length > 0) && <div className="chart-history-note">
           {errors.map((error, index) => <span role="status" key={index}>{error}</span>)}
           {historyStatus && <span role="status">{historyStatus.text}</span>}
+          {staleSession && <span role="status">Live session unavailable: the newest bars may be out of date</span>}
           {missingRS && <span role="status">RS Line unavailable for this range</span>}
           {missingDailyStudies && <span role="status">Daily studies unavailable for this range</span>}
-          {historyStatus?.retry && <button type="button" onClick={history.retry}>Retry</button>}
+          {(historyStatus?.retry || staleSession) && <button type="button" onClick={history.retry}>Retry</button>}
         </div>}
         {rangeSelection && <div className="chart-range-prompt">
           <span role="status">{rangeSelection.first === undefined ? 'Select the first bar' : 'Select the second bar'}</span>
