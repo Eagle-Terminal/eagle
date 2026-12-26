@@ -10,7 +10,8 @@ function createMeter() {
   box.setAttribute('aria-label', 'Eagle timings');
   box.style.cssText = 'position:fixed;bottom:2px;right:2px;z-index:2147483646;background:#071827;color:#a8e8ff;font:12px monospace;pointer-events:none;padding:4px 8px;white-space:pre';
   document.body.append(box);
-  const recent: string[] = [];
+  const recent: { label: string }[] = [];
+  function display() { box.textContent = recent.map(row => row.label).join('\n'); }
   let action = 'open', target = '', start = 0, hidden = document.hidden, generation = 0;
   let pageDone = false, priceDone = false;
   document.addEventListener('visibilitychange', () => { if (document.hidden) hidden = true; });
@@ -26,21 +27,23 @@ function createMeter() {
   function mark(kind: 'layout' | 'chart', ticker = '') {
     if ((kind === 'chart' ? priceDone : pageDone) || (target && ticker !== target)) return;
     const run = generation;
-    // The following frame gives the committed layout / OHLC a chance to paint.
+    // Record React's commit independently of frame scheduling in throttled windows.
+    if (kind === 'chart') priceDone = true;
+    else pageDone = true;
+    const origin = start;
+    const ms = Math.round(performance.now() - origin);
+    const network = performance.getEntriesByType('resource').filter(entry =>
+      entry.startTime >= origin && entry.name.startsWith(location.origin + '/api/chart-history?'));
+    const cost = network.length ? Math.round(Math.max(...network.map(e => e.duration))) + 'ms' : '-';
+    const row = { label: [mode, action, kind, ticker, hidden ? 'hidden' : ms + 'ms', 'hist', cost].filter(Boolean).join(' ') };
+    recent.push(row);
+    if (recent.length > 6) recent.shift();
+    display();
     const first = requestAnimationFrame(() => {
       second = requestAnimationFrame(() => {
-        if (generation !== run || (kind === 'chart' ? priceDone : pageDone)) return;
-        if (kind === 'chart') priceDone = true;
-        else pageDone = true;
-        const ms = Math.round(performance.now() - start);
-        // Keep only timings of completed requests. No URLs, queries or responses are retained.
-        const network = performance.getEntriesByType('resource').filter(entry =>
-          entry.startTime >= start && entry.name.startsWith(location.origin + '/api/chart-history?'));
-        const cost = network.length ? Math.round(Math.max(...network.map(e => e.duration))) + 'ms' : '–';
-        const label = [mode, action, kind, ticker, hidden ? 'hidden' : ms + 'ms', 'hist', cost].filter(Boolean).join(' ');
-        recent.push(label);
-        if (recent.length > 6) recent.shift();
-        box.textContent = recent.join('\n');
+        if (generation !== run || hidden) return;
+        row.label += ' 2raf ' + Math.round(performance.now() - origin) + 'ms';
+        display();
       });
     });
     let second = 0;

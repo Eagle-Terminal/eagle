@@ -89,3 +89,18 @@ it('does not request the live session for a historical date', async () => {
   await settle(25);
   assert.equal(liveStats().symbols, 0);
 });
+
+it('waits for the stored head before subscribing for crypto and daily views', async () => {
+  const { calls, release } = holdHistory();
+  function Rollovers() {
+    useTimeframeRange('BTC/USD', '1m', { end: null, bars: 1 });
+    useTimeframeRange('NVDA', '1D', { end: null, bars: 1 });
+    return null;
+  }
+  await render(<Rollovers/>);
+  await settle(40);
+  assert.equal(calls.filter(s => s.startsWith('/api/chart-history')).length, 2);
+  assert.equal(liveStats().symbols, 0);
+  release();
+  await settle(25);
+});

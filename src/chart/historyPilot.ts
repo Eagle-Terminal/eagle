@@ -7,7 +7,7 @@ import { startTransition, useCallback, useEffect, useMemo, useRef, useState } fr
 import { groupDailyBars, exchangeChartTime, nextTimeframeStart } from './barAggregation.ts';
 import type { Bar } from './barAggregation.ts';
 import type { HistoryNeed } from './chartView.ts';
-import { HISTORY_INITIAL_BARS, HISTORY_SEARCH, historyIntervalOf, historyIntervalsFor, historySymbolFor,
+import { HISTORY_INITIAL_BARS, HISTORY_SEARCH, historyIntervalOf, historyIntervalsFor, historySymbolFor, isCryptoSymbol,
   historyTimeframesFor, isHistorySeries, isHistorySymbol } from './historyUniverse.ts';
 import type { HistoryInterval, HistoryTimeframe } from './historyUniverse.ts';
 import { INTRADAY_BASES, basePerBar, groupClock, intradayBase, intradayMinutes, intradayNeed, intradayStretch, isIntradayTimeframe, sameBar, sessionLimits } from './intraday.ts';
@@ -1000,10 +1000,10 @@ export function useTimeframeRange(symbol?: HistorySymbol, timeframe?: HistoryTim
   // `visible`: candles on screen; with it, the historical scroll asks blocks sized by scrollBlock.
   const block = useMemo(() => visible && timeframe ? scrollBlock(visible, timeframe, mode) : undefined, [visible, timeframe, mode]);
   const range = useChartRange(symbol, timeframe && historyIntervalOf(timeframe), source?.need, prefetch, source?.scale ?? 1, storedTarget, block);
-  // For a view that explicitly follows the latest bar the head is already known to be
-  // needed. Overlap the session with that first page instead of waiting a round trip.
-  // Keep the old subscription rule for dated ranges, failures and unsupported intervals.
-  const openingHead = !baseline && need?.end === null && range.loading && !range.bars;
+  // Intraday equity switches wait for the session. Keep daily and crypto rollovers
+  // ordered so their official close is stored before merging the in-progress bar.
+  const openingHead = !baseline && !!timeframe && isIntradayTimeframe(timeframe) && !isCryptoSymbol(symbol) &&
+    need?.end === null && range.loading && !range.bars;
   const sessions = useLiveSessions(symbol && timeframe && (range.atHead || openingHead) ? [symbol] : []);
   const live = symbol ? sessions.get(symbol) : undefined;
   const result = useMemo(() => !range.bars || range.from === undefined || range.to === undefined || !timeframe ? undefined :
