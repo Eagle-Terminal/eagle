@@ -270,6 +270,26 @@ describe('intraday split adjustment', () => {
 });
 
 describe('session in progress', () => {
+  it('reports a failed refresh with its retained minutes and clears the warning after recovery', async () => {
+    const { pilot, clock, alpaca } = pilotAt(et('2026-12-08', '10:00'));
+    const ask = async () => JSON.parse((await historyLiveResponse(pilot, new URLSearchParams({ symbols: 'SPY' }))).body);
+    const first = await ask();
+    alpaca.state.failWith = 503;
+    clock.t += MINUTE;
+    await pilot.refreshLive();
+    const stale = await ask();
+    assert.deepEqual(stale.symbols.SPY, first.symbols.SPY);
+    assert.deepEqual(stale.failedSymbols, ['SPY']);
+    alpaca.state.failWith = undefined;
+    clock.t += MINUTE;
+    await pilot.refreshLive();
+    const recovered = await ask();
+    assert.equal(recovered.failedSymbols, undefined);
+    assert.equal(recovered.symbols.SPY.through, first.symbols.SPY.through + 120);
+    assert.equal(recovered.symbols.SPY.bars.length, first.symbols.SPY.bars.length + 2);
+    pilot.close();
+  });
+
   it('loads the session so far for several symbols in one request and answers the same minute from memory', async () => {
     const { pilot, alpaca } = pilotAt(et('2026-12-08', '10:00'));
     const answers = await Promise.all(Array.from({ length: 20 }, () => pilot.live(['SPY', 'AAPL'])));

@@ -164,6 +164,17 @@ describe('warehouse daily batches', () => {
     untouched('MSFT');
   });
 
+  it('does not renew any series from a malformed terminal token', async () => {
+    for (const token of [false, '', '  ']) {
+      const { pilot, untouched } = setup({ token });
+      const result = await pilot.warehouseDaily(SYMBOLS);
+      for (const symbol of SYMBOLS) {
+        assert.equal(result.symbols[symbol].status, 'pending');
+        untouched(symbol);
+      }
+    }
+  });
+
   it('writes nothing from a batch whose pages do not end', async () => {
     const { pilot, untouched } = setup({ token: 'again', log: () => {} });
     const result = await pilot.warehouseDaily(SYMBOLS);

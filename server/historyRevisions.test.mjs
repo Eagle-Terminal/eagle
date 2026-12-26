@@ -66,6 +66,81 @@ for (const [name, tamper, error, calls] of [
   });
 }
 
+// A 37-bar request reads 38 complete buckets from 1m. Only the newest is missing from 5m.
+function derivedFixture(t, { price = 50, fail = false, onFetch } = {}) {
+  const store = openHistoryStore(':memory:');
+  t.after(() => store.close());
+  const key = seriesKey('SPY', '5m'), fine = seriesKey('SPY', '1m');
+  const times = ['2026-12-03', '2026-12-04'].flatMap(day =>
+    Array.from({ length: 192 }, (_, i) => wallTime(day) + 14400 + i * 300));
+  const last = wallTime('2026-12-07') + 14400;
+  const old = times.map(time => bar(time, 100));
+  store.write(key, old, times[0], times.at(-1) + 300);
+  const buckets = [...times.slice(-37), last];
+  const minutes = buckets.flatMap(time => Array.from({ length: 5 }, (_, i) => bar(time + i * 60, price)));
+  store.write(fine, minutes, minutes[0].time, last + 300);
+  let calls = 0;
+  const pilot = createHistoryPilot({ headers: {}, store, now: () => et('2026-12-08', '12:00'),
+    fetch: async () => {
+      calls++;
+      onFetch?.();
+      if (fail) return new Response(null, { status: 503 });
+      return Response.json({ bars: { SPY: (calls <= 2 ? buckets.slice(-6) : buckets.slice(1, -1)).reverse().map(time => ({
+        t: new Date((time + 5 * 3600) * 1000).toISOString(), o: price, h: price + 1, l: price - 1, c: price, v: 50,
+      })) }, next_page_token: null });
+    } });
+  t.after(() => pilot.close());
+  const load = signal => pilot.range('SPY', '5m', { before: last + 300, bars: 37, warehouse: true, signal });
+  return { store, key, fine, load, old, calls: () => calls };
+}
+
+test('conflicting derived prices cannot overwrite 37 of 384 bars without confirmation', async t => {
+  const { store, key, load, old } = derivedFixture(t, { fail: true });
+  await assert.rejects(load(), /503/);
+  assert.deepEqual(store.head(key, 500).bars.map(b => ({ ...b })), old);
+  assert.equal(store.revision(key), 0);
+  assert.deepEqual(store.generations(), []);
+});
+
+test('confirmed derived conflict archives the bases together and publishes only the new revision', async t => {
+  const { store, key, fine, load, calls } = derivedFixture(t);
+  const body = JSON.parse((await load()).entry.json);
+  assert.equal(calls(), 3, 'two confirmations, then refill after archiving');
+  assert.equal(body.bars.length, 37);
+  assert.equal(body.revision, 1);
+  assert.equal(store.revision(fine), 1);
+  assert.equal(store.head(fine, 1), undefined);
+  assert.ok(store.generations().length);
+  assert.ok(body.bars.length && body.bars.every(b => b.close === 50));
+  assert.ok(store.head(key, 500).bars.every(b => b.close === 50));
+});
+
+test('derived volume corrections publish the revised stored values without a price reset', async t => {
+  const { store, key, load, calls } = derivedFixture(t, { price: 100 });
+  const body = JSON.parse((await load()).entry.json);
+  assert.deepEqual([calls(), body.revision, store.revision(key), body.bars.length], [0, 1, 1, 37]);
+  assert.ok(body.bars.every(b => b.volume === 50));
+  assert.deepEqual(store.generations(), []);
+});
+
+test('already cancelled maintenance cannot derive or store a single bucket', async t => {
+  const { store, key, load, calls } = derivedFixture(t, { price: 100 });
+  const before = everything(store, key);
+  await assert.rejects(load(AbortSignal.abort()), { name: 'AbortError' });
+  assert.deepEqual(everything(store, key), before);
+  assert.deepEqual([calls(), store.revision(key)], [0, 0]);
+});
+
+test('cancellation during confirmation prevents retirement even if fetch ignores the signal', async t => {
+  const cancel = new AbortController();
+  const { store, key, load, calls } = derivedFixture(t, { onFetch: () => { if (calls() === 2) cancel.abort(); } });
+  const before = everything(store, key);
+  await assert.rejects(load(cancel.signal));
+  assert.equal(calls(), 2);
+  assert.deepEqual(everything(store, key), before);
+  assert.deepEqual(store.generations(), []);
+});
+
 test('an intraday volume correction advances the revision without retiring bars', async () => {
   const store = openHistoryStore(newPath());
   const key = seriesKey('SPY', '5m');

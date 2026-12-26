@@ -125,7 +125,7 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
         let spans = q.spans.all(series);
         if (guard?.matches) {
           const current = q.info.get(series);
-          if ((current?.resets ?? 0) !== guard.revision || current?.session > session.date) return false;
+          if ((current?.resets ?? 0) !== guard.revision || (session && current?.session > session.date)) return false;
           let joined = false, changed = false;
           // Every stretch is checked before anything is replaced.
           for (const span of spans) {

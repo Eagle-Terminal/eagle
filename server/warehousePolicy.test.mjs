@@ -132,6 +132,41 @@ test('enough stored bars meet the daily depth above the history floor', () => wi
   assert.equal(evaluateTask(taskOf('daily-full'), store).done, false);
 }));
 
+test('only a valid terminal page certifies a short listing through all four daily phases', () => withStore(async store => {
+  const key = seriesKey('AAPL', '1D');
+  const last = { t: '2026-11-27T05:00:00Z', o: 10, h: 11, l: 9, c: 10, v: 1 };
+  const bars = { AAPL: [last] };
+  let page;
+  const pilot = createHistoryPilot({ headers: {}, store, now: () => now, fetch: async () => Response.json(page) });
+  const load = () => pilot.range('AAPL', '1D', { before: at('2026-11-28'), bars: 1600, warehouse: true });
+  const done = () => ['daily-close', 'daily-depth', 'daily-full', 'validate'].map(phase => evaluateTask(taskOf(phase), store).done);
+  for (page of [false, true, 0, '', '  ', [], {}, undefined].map(next_page_token => ({ bars, next_page_token })).concat([
+    { bars: { MSFT: [last] }, next_page_token: null }, { bars: { AAPL: null }, next_page_token: null },
+    { bars: { AAPL: [{ ...last, t: '2026-11-27T15:00:00Z' }] }, next_page_token: null },
+  ])) {
+    await assert.rejects(load(), /Invalid chart history/);
+    assert.deepEqual(store.spans(key), []);
+    assert.deepEqual(done(), [false, false, false, false]);
+  }
+  page = { bars, next_page_token: null };
+  await load();
+  assert.deepEqual(done(), [true, true, true, true]);
+  pilot.close();
+}));
+
+test('cyclic pagination cannot certify a partial daily history', () => withStore(async store => {
+  let count = 0;
+  const pilot = createHistoryPilot({ headers: {}, store, now: () => now, fetch: async () => {
+    const day = [27, 25, 24, 23][count];
+    return Response.json({ bars: { AAPL: [{ t: '2026-11-' + day + 'T05:00:00Z', o: 1, h: 1, l: 1, c: 1, v: 1 }] },
+      next_page_token: ['a', 'b', 'a', null][count++] });
+  } });
+  await assert.rejects(pilot.range('AAPL', '1D', { before: at('2026-11-28'), bars: 1600, warehouse: true }), /page limit/);
+  assert.equal(count, 3);
+  assert.deepEqual(store.spans(seriesKey('AAPL', '1D')), []);
+  pilot.close();
+}));
+
 test('a short history that reached the floor is deep enough', () => withStore(store => {
   const end = at('2026-11-28');
   store.write(seriesKey('AAPL', '1D'), bars(3, end), 0, end);

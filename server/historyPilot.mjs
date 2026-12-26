@@ -203,6 +203,15 @@ export const CRYPTO = {
 };
 export const marketOf = symbol => isCryptoSymbol(symbol) ? CRYPTO : STOCKS;
 
+// Only an explicit terminal token can establish a persistent history floor.
+function nextPage(token, seen, persistent) {
+  if (token === null || (!persistent && token === undefined)) return false;
+  if (typeof token !== 'string' || !token.trim()) throw new Error('Invalid chart history response');
+  if (seen.has(token)) throw new Error('History exceeded the page limit');
+  seen.add(token);
+  return true;
+}
+
 /**
  * Up to `wanted` bars in [start, end], newest first from Alpaca, returned oldest first. `reachedStart` tells that
  * Alpaca holds no older bars in the window. Past `maxPages`, `strict` fails the load unless it already holds `enough`
@@ -235,6 +244,7 @@ async function fetchBars(options) {
     start: new Date(start).toISOString(), end: new Date(end).toISOString(),
   });
   const newestFirst = [];
+  const tokens = new Set();
   let pages = 0;
   let reachedStart = false;
   for (let page = 1; ; page++) {
@@ -252,13 +262,13 @@ async function fetchBars(options) {
     if (!container || typeof container !== 'object' || Array.isArray(container) && (!strict || container.length)) {
       throw new Error('Invalid chart history response');
     }
-    const source = container[symbol] ?? [];
-    if(!Array.isArray(source) || source.length > wanted - newestFirst.length) throw new Error('Invalid chart history response');
+    const source = Object.hasOwn(container, symbol) ? container[symbol] : [];
+    if (Object.keys(container).some(key => key !== symbol) || !Array.isArray(source) ||
+      source.length > Math.min(PAGE_LIMIT, wanted - newestFirst.length)) throw new Error('Invalid chart history response');
     newestFirst.push(...source);
     // Without a next page, Alpaca holds no older bars in the window.
-    if (!data.next_page_token) { reachedStart = newestFirst.length < wanted; break; }
+    if (!nextPage(data.next_page_token, tokens, !strict)) { reachedStart = newestFirst.length < wanted; break; }
     if (newestFirst.length >= wanted) break;
-    if (data.next_page_token === url.searchParams.get('page_token')) throw new Error('History exceeded the page limit');
     if (page === maxPages) {
       if (strict && !(newestFirst.length >= enough)) throw new Error('History exceeded the page limit');
       break;
@@ -272,7 +282,7 @@ async function fetchBars(options) {
     const instant = Date.parse(t);
     if (!(instant >= start && instant <= end)) throw new Error('Invalid chart history');
     const time = market.chartTime(instant / 1000);
-    if (!(time > previous)|| ![open, high, low, close, volume].every(Number.isFinite) ||
+    if (!(time > previous) || (timeframe === '1Day' && time % 86400 !== 0) || ![open, high, low, close, volume].every(Number.isFinite) ||
       low <= 0 || volume < 0 || low > Math.min(open, close) || high < Math.max(open, close)) {
       throw new Error('Invalid chart history');
     }
@@ -326,7 +336,7 @@ export async function loadRange({ symbol, interval, session, now, before, after,
  * Minute or daily bars of several symbols in [start, end] (instants), oldest first by symbol, in chart time. Each page is one counted
  * request and waits for the limiter. Alpaca fills a page symbol after symbol, so the pages follow its token to the end.
  */
-async function fetchBatch({ symbols, start, end, headers, fetch, timeoutMs, countRequest, beforePage, market = STOCKS, timeframe = '1Min', maxPages = MAX_RANGE_PAGES, cancel }) {
+async function fetchBatch({ symbols, start, end, headers, fetch, timeoutMs, countRequest, beforePage, market = STOCKS, timeframe = '1Min', maxPages = MAX_RANGE_PAGES, cancel, persistent = false }) {
   const url = new URL(market.url);
   url.search = new URLSearchParams({
     symbols: symbols.join(','), timeframe, ...market.params, sort: 'asc', limit: String(PAGE_LIMIT),
@@ -336,6 +346,7 @@ async function fetchBatch({ symbols, start, end, headers, fetch, timeoutMs, coun
   // per load rather than repeating the New York timezone lookup per candle.
   const days = timeframe === '1Day' ? new Map() : undefined;
   const out = new Map(symbols.map(symbol => [symbol, []]));
+  const tokens = new Set();
   for (let page = 1; page <= maxPages; page++) {
     await beforePage?.();
     countRequest();
@@ -344,8 +355,7 @@ async function fetchBatch({ symbols, start, end, headers, fetch, timeoutMs, coun
     if (!response.ok) throw providerError(response);
     const data = await response.json();
     // An absent or malformed page must never certify a history floor in SQLite.
-    if (days && (!data?.bars || typeof data.bars !== 'object' || Array.isArray(data.bars) ||
-      data.next_page_token != null && typeof data.next_page_token !== 'string')) {
+    if (!data?.bars || typeof data.bars !== 'object' || Array.isArray(data.bars)) {
       throw new Error('Invalid chart history response');
     }
     let rows = 0;
@@ -365,8 +375,7 @@ async function fetchBatch({ symbols, start, end, headers, fetch, timeoutMs, coun
         held.push({ time, open, high, low, close, volume });
       }
     }
-    if (!data.next_page_token) return out;
-    if (days && data.next_page_token === url.searchParams.get('page_token')) throw new Error('History exceeded the page limit');
+    if (!nextPage(data.next_page_token, tokens, persistent)) return out;
     url.searchParams.set('page_token', data.next_page_token);
   }
   throw new Error('History exceeded the page limit');
@@ -598,7 +607,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
    * written to the store: only whole buckets, so the stretch it covers starts at the first bucket the finer base holds
    * entirely. Undefined when no finer base holds the bars just below `upper`.
    */
-  function derive({ key, symbol, interval, session, upper, floor, need, sessionTop }) {
+  function derive({ key, symbol, interval, session, upper, floor, need, sessionTop, revision, signal }) {
     const db = settings.store;
     const size = (INTRADAY_BASES[interval] ?? 0) * 60;
     for (const finer of FINER[interval] ?? []) {
@@ -613,8 +622,14 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
       if (!(end > start)) continue;
       const bars = groupClock(read.bars.filter(bar => bar.time >= start && bar.time < end), INTRADAY_BASES[interval]);
       const info = upper === sessionTop ? db.info(fineKey) : undefined;
-      db.write(key, bars, start, end, info?.session === session.date ? { date: info.session, complete: !!info.complete } : undefined);
-      return { bars, start };
+      const state = info?.session === session.date ? { date: info.session, complete: !!info.complete } : undefined;
+      // Finer bars alone cannot confirm a split. Check every overlap under the write lock.
+      // If unverified, let the ordinary provider path check the seam and retire siblings together.
+      signal?.throwIfAborted();
+      const saved = db.write(key, bars, start, end, state, { revision, matches: sameAdjustment, confirmed: false });
+      if (saved === 'conflict') return { conflict: true };
+      if (!saved || saved === 'incomplete') continue;
+      return { bars, start, corrections: saved.corrections };
     }
     return undefined;
   }
@@ -647,6 +662,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
       let restart = false;
       let need = wanted, upper = top, reachedStart = false, reset = false, cutShort = false;
       while (need > 0 && upper > floor) {
+        signal?.throwIfAborted();
         const stored = timed('storeMs', () => db.read(key, upper, after, need));
         count.storeReads++;
         if (stored.span) {
@@ -669,10 +685,16 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
           continue;
         }
         // A finer base that holds the stretch below `upper` gives this base without Alpaca, written as this base's own bars.
-        const derived = timed('storeMs', () => derive({ key, symbol, interval, session, upper, floor, need, sessionTop }));
-        if (derived) {
+        const derived = timed('storeMs', () => derive({ key, symbol, interval, session, upper, floor, need, sessionTop, revision, signal }));
+        if (derived?.bars) {
           count.derivedBars += derived.bars.length;
           totals.derivedBars += derived.bars.length;
+          if (derived.corrections) {
+            count.corrections += derived.corrections;
+            forget(key);
+            restart = true;
+            break;
+          }
           const served = derived.bars.slice(-need);
           if (served.length) { parts.push(served); need -= served.length; }
           upper = derived.start;
@@ -721,6 +743,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
         const check = [...overlapBelow, ...overlapAbove];
         const inspect = answer => {
           const byTime = new Map(answer.bars.map(bar => [bar.time, bar]));
+          if (derived?.conflict && !overlapBelow.some(bar => byTime.has(bar.time))) return 'incomplete';
           const from = answer.reachedStart ? fetchLow : answer.bars[0]?.time;
           if (check.length && (!answer.bars.length || check.some(bar => bar.time >= from && !byTime.has(bar.time)))) {
             return 'incomplete';
@@ -735,11 +758,13 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
           let verdict;
           try {
             result = await request;
+            signal?.throwIfAborted();
             totals.pages += result.pages;
             verdict = inspect(result);
             if (verdict === 'changed' && db.revision(key) === revision) {
               // One page is not enough to retire stored history: an independent fetch must give the same prices.
               const again = await ask();
+              signal?.throwIfAborted();
               totals.pages += again.pages;
               const agreed = inspect(again) === 'changed' && again.reachedStart === result.reachedStart &&
                 again.bars.length === result.bars.length && again.bars.every((bar, i) => sameAdjustment(bar, result.bars[i]));
@@ -749,7 +774,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
             if (verdict === 'incomplete') throw new Error('Invalid chart history response: stored bars are missing');
           } catch (error) {
             // The warehouse never takes a partial answer: its caller must see the failure to back off or ask again.
-            if (!parts.length || priority === PRIORITY.warehouse) throw error;
+            if (signal?.aborted || !parts.length || priority === PRIORITY.warehouse) throw error;
             count.partial++;
             cutShort = true;
             log(`Chart history ${symbol} ${interval}: ${error.message}; serving the stored bars`);
@@ -774,6 +799,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
           const atTop = upper === sessionTop;
           const coverEnd = !atTop ? fetchHigh : newest >= expectedNewest ? Math.max(fetchHigh, dayEnd) : newest === undefined ? coverStart : newest + 1;
           const state = atTop ? { date: session.date, complete: newest >= expectedNewest } : undefined;
+          signal?.throwIfAborted();
           if (verdict === 'changed') {
             if (retired || attempt > 3) throw new Error('Chart history adjustment keeps changing');
             // The intraday bases of a symbol change adjustment together: one must never be derived from another's old prices.
@@ -1032,7 +1058,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
       const join = partial && Math.max(...tails.map(bars => bars[overlap - 1].time));
       const end = partial ? market.instant(join) : top;
       const fetchDaily = (symbols, start, end) => fetchBatch({
-        market, symbols, start, end, timeframe: '1Day', cancel: signal,
+        market, symbols, start, end, timeframe: '1Day', cancel: signal, persistent: !!settings.store,
         maxPages: Math.min(MAX_RANGE_PAGES, Math.max(9, Math.ceil((end - start + DAY) / DAY * symbols.length / PAGE_LIMIT) + 2)),
         headers, fetch, timeoutMs: settings.requestTimeoutMs,
         countRequest: () => { countersFor('quotes').upstreamCalls++; },
@@ -1189,6 +1215,8 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
    * instead of waiting.
    */
   async function range(symbol, interval, { before, after, bars: wanted, background = false, stored = false, warehouse = false, signal }) {
+    // load() may finish a derived range synchronously, before the shared listener is installed.
+    signal?.throwIfAborted();
     if (!isHistorySymbol(symbol)) throw new Error('Unsupported symbol');
     if (!isHistorySeries(symbol, interval)) throw new Error('Unsupported interval');
     const key = seriesKey(symbol, interval);
@@ -1298,7 +1326,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
     const fetchDaily = (group, start, end) => {
       for (const symbol of group) asked.add(symbol);
       return alpaca(() => fetchBatch({
-        market, symbols: group, start, end, timeframe: '1Day', headers, fetch, timeoutMs: settings.requestTimeoutMs, cancel: signal,
+        market, symbols: group, start, end, timeframe: '1Day', headers, fetch, timeoutMs: settings.requestTimeoutMs, cancel: signal, persistent: true,
         countRequest: () => { pages++; const count = countersFor('warehouse'); count.upstreamCalls++; count.renewalPages++; },
         beforePage: () => alpaca.page(PRIORITY.warehouse, { signal }),
       }), PRIORITY.warehouse, { signal });
@@ -1410,11 +1438,16 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
         const results = await fetchLive(symbols, start, end, market);
         for (const symbol of symbols) {
           const entry = live.get(symbol);
-          if (!entry || entry.session !== session) continue;
+          if (!entry || entry.session !== session || entry.through > end) continue;
           merge(entry, results.get(symbol) ?? []);
           entry.through = end;
+          entry.refreshFailed = false;
         }
       } catch (error) {
+        for (const symbol of symbols) {
+          const entry = live.get(symbol);
+          if (entry?.session === session && entry.through <= end) entry.refreshFailed = true;
+        }
         liveCounts.failures++;
         log(`Chart history live refresh: ${error.message}`);
       }
@@ -1474,7 +1507,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
       liveTimer.unref?.();
     }
     const out = {};
-    const failedSymbols = []; // With a session to show, but without its minutes: not the same as a closed market.
+    const failedSymbols = []; // An unavailable or stale session, distinct from a closed market.
     for (const symbol of symbols) {
       const entry = live.get(symbol);
       // Its first load failed, or its market is closed: the chart keeps the stored history and asks again.
@@ -1483,6 +1516,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
         continue;
       }
       const market = marketOf(symbol);
+      if (entry.refreshFailed) failedSymbols.push(symbol);
       const all = [...entry.minutes.values()].sort((a, b) => a.time - b.time);
       out[symbol] = { session: entry.session, bars: after === undefined ? all : all.filter(bar => bar.time > after),
         provisional: provisionalDaily(all, utcMidnight(entry.session) / 1000, market.daily) ?? null,

@@ -29,6 +29,29 @@ function service(answer: () => object) {
 }
 
 describe('availability of the sessions in progress', () => {
+  it('marks retained minutes stale and recovers on the next regular poll', async () => {
+    let failed = false;
+    let time = 1798128000;
+    const snapshot = () => ({ time, open: 100, close: 101, high: 102, low: 99, volume: 5 });
+    service(() => ({ session: '2026-12-24', symbols: { AAPL: { bars: [snapshot()], provisional: null, through: time } },
+      failedSymbols: failed ? ['AAPL'] : [] }));
+    let times: number[] = [];
+    function Panel() {
+      times = useLiveSessions(['AAPL']).get('AAPL')?.bars.map(bar => bar.time) ?? [];
+      return null;
+    }
+    await render(<Panel />);
+    await pause(10);
+    assert.deepEqual([liveStatus('AAPL'), times], ['session', [time]]);
+    failed = true;
+    await act(() => refreshLiveSessions());
+    assert.deepEqual([liveStatus('AAPL'), times], ['failed', [time]]);
+    failed = false;
+    time += 60;
+    await act(() => refreshLiveSessions());
+    assert.deepEqual([liveStatus('AAPL'), times], ['session', [time - 60, time]]);
+  });
+
   it('fails only the symbols the service lists, and keeps the others', async () => {
     service(() => ({ session: '2026-12-24', symbols: {}, failedSymbols: ['AAPL'] }));
     await render(<Live symbols={['AAPL', 'MSFT']} />);
