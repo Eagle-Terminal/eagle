@@ -26,6 +26,16 @@ export const PRIORITY = { live: 0, chart: 1, background: 2, warehouse: 3 };
 const MAX_WAREHOUSE_PAGES_PER_MINUTE = 90;
 const WAREHOUSE_SLOT_RETRY_MS = 1000; // Retry hint when every load slot or the series is taken.
 const WAREHOUSE_RATE_LIMIT_RETRY_MS = 60_000; // Back-off hint after Alpaca answers HTTP 429.
+
+function providerError(response) {
+  const error = new Error(`Alpaca HTTP ${response.status}`);
+  if (response.status === 429) {
+    const hint = response.headers?.get?.('retry-after')?.trim();
+    const ms = /^\d+$/.test(hint) ? Number(hint) * 1000 : Date.parse(hint) - Date.now();
+    error.retryAfterMs = Math.max(WAREHOUSE_RATE_LIMIT_RETRY_MS, Number.isSafeInteger(ms) ? ms : 0);
+  }
+  return error;
+}
 const MAX_WAREHOUSE_BATCH_SYMBOLS = 100;
 const WAREHOUSE_OVERLAP_BARS = 5; // Stored daily bars a batch catch-up must reproduce before extending a series.
 
@@ -234,7 +244,7 @@ async function fetchBars(options) {
     // Each page has its own time limit: the wait for a place in the minute's budget is not Alpaca's time.
     const signal = cancel ? AbortSignal.any([AbortSignal.timeout(timeoutMs), cancel]) : AbortSignal.timeout(timeoutMs);
     const response = await fetch(url, { headers, signal, redirect: 'error' });
-    if (!response.ok) throw new Error(`Alpaca HTTP ${response.status}`);
+    if (!response.ok) throw providerError(response);
     const data = await response.json();
     // A malformed page must not certify a history floor; {bars:{}} legitimately means no trades. The strict
     // (memory-only head) load stores no coverage, so it still reads an empty list as no bars.
@@ -331,7 +341,7 @@ async function fetchBatch({ symbols, start, end, headers, fetch, timeoutMs, coun
     countRequest();
     const signal = cancel ? AbortSignal.any([AbortSignal.timeout(timeoutMs), cancel]) : AbortSignal.timeout(timeoutMs);
     const response = await fetch(url, { headers, signal, redirect: 'error' });
-    if (!response.ok) throw new Error(`Alpaca HTTP ${response.status}`);
+    if (!response.ok) throw providerError(response);
     const data = await response.json();
     // An absent or malformed page must never certify a history floor in SQLite.
     if (days && (!data?.bars || typeof data.bars !== 'object' || Array.isArray(data.bars) ||
@@ -1304,7 +1314,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
       if (error instanceof WarehouseDeferred) retryAfterMs = error.retryAfterMs;
       else log(`Chart history warehouse daily batch: ${error.message}`);
       rateLimited = error.message === 'Alpaca HTTP 429';
-      if (rateLimited) retryAfterMs = WAREHOUSE_RATE_LIMIT_RETRY_MS;
+      if (rateLimited) retryAfterMs = error.retryAfterMs ?? WAREHOUSE_RATE_LIMIT_RETRY_MS;
     }
     signal?.throwIfAborted();
 
@@ -1318,6 +1328,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
       else if (!asked.has(symbol)) settle(symbol, 'pending', 'unanchored', true);
       else if (failure instanceof WarehouseDeferred) settle(symbol, 'pending', 'deferred');
       else if (rateLimited) settle(symbol, 'pending', 'rate-limited');
+      else if (/^Alpaca HTTP 40[13]$/.test(failure?.message)) settle(symbol, 'pending', 'unauthorized');
       // A batch Alpaca could not answer is tried again later; an unusable answer goes to individual loads.
       else if (failure) settle(symbol, 'pending', 'failed', /^(Invalid chart history|History exceeded)/.test(failure.message));
       else if (busy(symbol)) settle(symbol, 'pending', 'busy');
