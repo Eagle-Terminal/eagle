@@ -24,6 +24,7 @@ function statements(income, balance, cashflow) {
       date, published, fiscalYear: Number(report.fiscalYear ?? report.calendarYear) || undefined, quarter: period(report),
       currency: report.reportedCurrency, eps: finite(report.epsDiluted), revenue: finite(report.revenue),
       grossProfit: finite(report.grossProfit), pretaxIncome: finite(report.incomeBeforeTax),
+      researchAndDevelopment: finite(report.researchAndDevelopmentExpenses),
       netIncome: finite(report.netIncome), equity: finite(balance?.totalStockholdersEquity),
       assets: finite(balance?.totalAssets), cash: finite(balance?.cashAndCashEquivalents),
       totalDebt: finite(balance?.totalDebt), longTermDebt: finite(balance?.longTermDebt),

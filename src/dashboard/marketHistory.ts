@@ -1,6 +1,7 @@
 import type { BreadthHistory } from './marketBreadth.ts';
 
 export type FinancialResult = {
+  // Sales in billions. Provider revenue and growth calculations use the original currency units.
   period: string; eps?: number; epsChange?: number; sales?: number; salesChange?: number; estimated?: boolean;
 };
 export type PriceBar = {

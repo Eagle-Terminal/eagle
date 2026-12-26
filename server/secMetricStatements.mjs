@@ -6,6 +6,7 @@ const fields = {
   netIncome: ['NetIncomeLoss', 'ProfitLoss'],
   pretaxIncome: ['IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest'],
   grossProfit: ['GrossProfit'],
+  researchAndDevelopment: ['ResearchAndDevelopmentExpense'],
   cash: ['CashAndCashEquivalentsAtCarryingValue'],
   assets: ['Assets'],
   liabilities: ['Liabilities'],

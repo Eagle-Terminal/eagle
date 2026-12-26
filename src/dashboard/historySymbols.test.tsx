@@ -12,6 +12,7 @@ import { DEFAULT_MARKET } from './marketData.ts';
 import { chartService, settle } from '../../test/chartFlow.mjs';
 import { configureHistoryCache, historySearch } from '../chart/historyPilot.ts';
 import { configureLiveSessions } from '../chart/liveSession.ts';
+import { financialResultsFromInputs } from '../metrics/reportedResults.ts';
 
 const storageKey = 'eagle.workspace.v1';
 const dashboardId = 'history-symbols';
@@ -85,11 +86,36 @@ async function add(text: string) {
 }
 
 describe('history symbols in a saved dashboard', () => {
+  it('converts annual revenue once, preserving growth, zero and missing values', () => {
+    const annual = [
+      { date: '2025-12-31', fiscalYear: 2025, revenue: 114_477_000_000 },
+      { date: '2024-12-31', fiscalYear: 2024, revenue: 100_000_000_000 },
+      { date: '2023-12-31', fiscalYear: 2023, revenue: 0 },
+      { date: '2022-12-31', fiscalYear: 2022, eps: 1 },
+    ];
+    const rows = financialResultsFromInputs({ annual }, '2026-03-01').annual;
+    assert.deepEqual(rows.map(row => row.sales), [114.477, 100, 0, undefined]);
+    assert.equal(rows[0].salesChange, 14.477);
+    assert.equal(rows[1].salesChange, undefined);
+    assert.equal(annual[0].revenue, 114_477_000_000);
+  });
+
   it('fills a calculator quote and reported results from the configured feeds without persisting the feeds', async () => {
     mock.method(globalThis, 'fetch', (input: string, init?: RequestInit) => {
       if (input === '/api/asset-names') return Promise.resolve(Response.json({ AAPL: 'Apple Inc.' }));
       if (input === '/api/metric-inputs?symbol=AAPL') return Promise.resolve(Response.json({
-        quarter: [{ date: '2026-09-30', fiscalYear: 2026, quarter: 4, eps: 2.15, revenue: 95_000_000_000 }],
+        profile: { ceo: 'Example CEO', description: 'Company profile', website: 'https://example.com' },
+        ownership: [{ date: '2025-12-31', published: '2026-02-01', fundCount: 123 }],
+        quarter: [
+          { date: '2026-09-30', published: '2026-10-30', fiscalYear: 2026, quarter: 4, eps: 2.15, revenue: 95_000_000_000 },
+          { date: '2025-09-30', published: '2025-10-30', fiscalYear: 2025, quarter: 4, eps: 2, revenue: 80_000_000_000 },
+        ],
+        annual: [
+          { date: '2025-09-30', published: '2025-10-30', fiscalYear: 2025, eps: 8, revenue: 320_000_000_000,
+            operatingCashFlow: 80_000_000_000, totalDebt: 35_000_000_000, researchAndDevelopment: 15_000_000_000 },
+          { date: '2024-09-30', published: '2024-10-30', fiscalYear: 2024, eps: 6.4, revenue: 240_000_000_000 },
+        ],
+        earnings: [{ date: '2026-10-30', published: '2026-10-30', fiscalYear: 2026, quarter: 4, eps: 2.15, epsEstimate: 2 }],
       }));
       return service.fetch(input, init);
     });
@@ -106,6 +132,21 @@ describe('history symbols in a saved dashboard', () => {
     const results = byLabel('Quarterly results');
     assert.match(results.textContent!, /Q4 2026/);
     assert.match(results.textContent!, /2\.15/);
+    assert.deepEqual([...results.querySelectorAll('tbody tr:first-child td')].map(cell => cell.textContent),
+      ['Q4 2026', '2.15', '+7.5%', '95.00', '+18.8%']);
+    const metrics = byLabel('Metrics');
+    await click(byLabel('Company profile', metrics));
+    assert.match(byLabel('Company information', metrics).textContent!, /Example CEO/);
+    await click([...metrics.querySelectorAll('button')].find(button => button.textContent === 'No. of Funds')!);
+    assert.match(byLabel('Company information', metrics).textContent!, /123/);
+    const fields = new Map([...metrics.querySelectorAll('dt')].map(item => [item.textContent, item.nextElementSibling?.textContent]));
+    assert.equal(fields.get('EPS Growth Rate'), '+25%');
+    assert.equal(fields.get('Sales Growth Rate'), '+33.3%');
+    assert.equal(fields.get('Earnings Surprise'), '+7.5%');
+    assert.equal(fields.get('Cash Flow'), '80.00 B');
+    assert.equal(fields.get('Debt'), '35.00 B');
+    assert.equal(fields.get('R&D'), '15.00 B');
+    assert.equal(fields.get('Composite Rating'), '-');
     const breadthCounts = byLabel('Advance vs Decline', byLabel('Market Breadth')).querySelectorAll('.market-breadth-counts span');
     assert.deepEqual([...breadthCounts].map(item => item.textContent), ['— Advance', '— Decline']);
     assert.equal(saved().priceBars, undefined);

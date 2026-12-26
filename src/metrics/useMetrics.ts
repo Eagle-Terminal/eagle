@@ -10,18 +10,34 @@ import type { Bar } from '../chart/barAggregation.ts';
 import { historySymbolFor, isCryptoSymbol } from '../chart/historyUniverse.ts';
 import { watchAliases, watchMetricId } from './formulaKey.ts';
 import type { AliasDemand, watchSummary } from './watchAliases.ts';
-import { day } from './inputs.ts';
+import { day, knownPeriods } from './inputs.ts';
+import type { CompanyData } from '../dashboard/marketData.ts';
 import { METRIC_DAILY_BARS } from './historyDepth.ts';
-import type { MetricInputs, MetricValues } from './inputs.ts';
+import type { FinancialPeriod, MetricInputs, MetricValues } from './inputs.ts';
 import { financialResultsFromInputs } from './reportedResults.ts';
 
 type Snapshot = {
   delivery?: Evidence;
   values: MetricValues; asOf: string;
+  latestAnnual?: FinancialPeriod;
   // Keep the profile independent of the life of a Watchlist close. A new
   // quote or an invalidation can then update the row without reloading it.
   withClose?: (price: number | undefined) => MetricValues;
 };
+
+function companyDetails(input: Partial<MetricInputs>, cutoff: string): CompanyData {
+  const profile = input.profile;
+  const website = profile?.website;
+  const funds = knownPeriods(input.ownership, cutoff, true).filter((row): row is FinancialPeriod & { fundCount: number } =>
+    typeof row.fundCount === 'number' && Number.isSafeInteger(row.fundCount) && row.fundCount >= 0);
+  return {
+    history: typeof profile?.description === 'string' ? profile.description : undefined,
+    ceo: typeof profile?.ceo === 'string' ? profile.ceo : undefined,
+    websites: typeof website === 'string' ? [website] : undefined,
+    fundCounts: Object.fromEntries(funds.slice(0, 5).map(row => [row.date, row.fundCount])),
+  };
+}
+
 // A pending read has no benchmark yet. A settled read with no usable close has null.
 type Benchmark = { latest?: Bar | null; page: Promise<{ bars?: Bar[] } | undefined> };
 type Version = { revision: number; benchmark?: Bar | null };
@@ -88,12 +104,16 @@ function metricProfile(symbol: string) {
 }
 
 export function useFinancialResults(symbol: string | null) {
-  const [state, setState] = useState<{ symbol: string; results: ReturnType<typeof financialResultsFromInputs>; delivery?: Evidence }>();
+  const [state, setState] = useState<{ symbol: string; results: ReturnType<typeof financialResultsFromInputs> & { company: CompanyData }; delivery?: Evidence }>();
   useEffect(() => {
     if (!symbol) return;
     let active = true;
     void metricProfile(symbol).then(data => {
-      if (active && data) setState({ symbol, delivery: evidence.get(data), results: financialResultsFromInputs(data, new Date().toISOString().slice(0, 10)) });
+      if (!active || !data) return;
+      const cutoff = new Date().toISOString().slice(0, 10);
+      setState({ symbol, delivery: evidence.get(data), results: {
+        ...financialResultsFromInputs(data, cutoff), company: companyDetails(data, cutoff),
+      } });
     });
     return () => { active = false; };
   }, [symbol]);
@@ -143,7 +163,8 @@ async function load(symbol: string, detailed: boolean, version: Version, spy?: B
   };
   const delivery: Evidence = { ...(profile && evidence.get(profile)) };
   if (ticker) delivery[isCryptoSymbol(ticker) ? 'crypto' : 'stocks'] = latest ? 'ok' : 'partial';
-  return { delivery, values: evaluateMetrics(inputs), asOf: latest ? day(latest.time) : asOf };
+  return { delivery, values: evaluateMetrics(inputs), latestAnnual: knownPeriods(inputs.annual, asOf, true)[0],
+    asOf: latest ? day(latest.time) : asOf };
 }
 
 type AliasEntry = {

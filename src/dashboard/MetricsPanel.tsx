@@ -1,6 +1,6 @@
 import { useWatchDrag } from './watchDrag.ts';
 import { MetricSeparator } from './MetricSeparator.tsx';
-import { Fragment, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { findSeparatorPlacement } from './metricSeparatorPlacement.ts';
 import type { SeparatorPlacement } from './metricSeparatorPlacement.ts';
@@ -23,6 +23,7 @@ import { MetricCatalogPicker } from '../metrics/MetricCatalogPicker.tsx';
 import { eagleLabels, eagleMetricIds, formatPanelValue, metricSections, panelFields, panelFieldValue } from '../metrics/metricSections.ts';
 import { metricIdFromFormula } from '../metrics/formulaKey.ts';
 import { useFinancialResults, useMetricSnapshots } from '../metrics/useMetrics.ts';
+import { number as financialNumber } from '../metrics/inputs.ts';
 import { historyPilot } from '../chart/historyPilot.ts';
 
 const resultTableNames = { 'Quarterly results': 'Quarter', 'Annual results': 'Annual' } as const;
@@ -54,6 +55,31 @@ function closedGroups({ closedMetricGroups }: MetricsPreferences) {
 }
 const number = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const growth = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1, signDisplay: 'exceptZero' });
+
+const growthFields = [
+  ['EPS Growth Rate', 'MS-022', 'Annual EPS growth vs. prior fiscal year'],
+  ['Sales Growth Rate', 'MS-053', 'Annual sales growth vs. prior fiscal year'],
+  ['Earnings Surprise', 'LAB-20121', 'Latest reported quarter vs. EPS consensus'],
+];
+const annualFields = [
+  ['Cash Flow', 'operatingCashFlow', 'Annual operating cash flow'],
+  ['Debt', 'totalDebt', 'Total debt at fiscal year-end'],
+  ['R&D', 'researchAndDevelopment', 'Annual research and development expense'],
+];
+const fieldDescriptions = new Map([...growthFields, ...annualFields].map(([label, , description]) => [label, description]));
+
+function panelValues(snapshot: ReturnType<typeof useMetricSnapshots>[string]) {
+  const result: Record<string, string> = {};
+  for (const [label, id] of growthFields) {
+    const change = snapshot.values[id];
+    if (typeof change === 'number') result[label] = growth.format(change / 100);
+  }
+  for (const [label, key] of annualFields) {
+    const amount = financialNumber(snapshot.latestAnnual, key);
+    if (amount !== undefined) result[label] = number.format(amount / 1e9) + ' B';
+  }
+  return result;
+}
 
 function GrowthCell({ change }: { change?: number }) {
   const trend = change === undefined || change === 0 ? undefined : change > 0 ? 'up' : 'down';
@@ -87,7 +113,6 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
     row.querySelector<HTMLElement>('.metric-separator')?.focus({ preventScroll: true });
   }, [metricLayout, symbol]);
   const resultTables = activeMetricResultTables(preferences);
-  const company = symbol ? data.companies?.[symbol] : undefined;
   const profileWidget = data.metricsCompanyProfile ?? DEFAULT_COMPANY_PROFILE;
   const profileTabs = COMPANY_PROFILE_TABS.filter(tab => profileWidget.tabs.includes(tab));
 
@@ -114,7 +139,7 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
   const comparisons = symbol ? comparedSymbols(symbol, data) : [];
   const savedResults = symbol ? data.financialResults?.[symbol] : undefined;
   const needsReports = resultTables.some(table => !(table === 'Annual results' ? savedResults?.annual : savedResults?.quarter)?.length);
-  const fetchedResults = useFinancialResults(historyPilot && needsReports ? symbol : null);
+  const fetchedResults = useFinancialResults(historyPilot && (needsReports || profileWidget.visible) ? symbol : null);
   const results = {
     quarter: savedResults?.quarter?.length ? savedResults.quarter : fetchedResults?.quarter,
     annual: savedResults?.annual?.length ? savedResults.annual : fetchedResults?.annual,
@@ -123,8 +148,12 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
   const visibleLayout = layout.map(column => column.filter(id => !hiddenFundamentals.includes(instanceLabel(id))));
   const comparisonLabels = [...new Set(visibleLayout.flat().filter(id => !id.startsWith('separator:')).map(instanceLabel))];
   const hasCatalogMetrics = comparisonLabels.some(metricIdFromFormula);
-  const needsValues = hasCatalogMetrics || ((historyPilot || metricLayout) && comparisonLabels.some(label => eagleMetricIds.has(label)));
+  const needsValues = hasCatalogMetrics || (historyPilot && comparisonLabels.some(label => panelFields.has(fieldKey(label)))) ||
+    (metricLayout && comparisonLabels.some(label => eagleMetricIds.has(label)));
   const catalogSnapshots = useMetricSnapshots(needsValues ? comparisons : [], true, false, 'fundamentals');
+  const extraValues = useMemo(() => Object.fromEntries(Object.entries(catalogSnapshots)
+    .map(([ticker, snapshot]) => [ticker, panelValues(snapshot)])), [catalogSnapshots]);
+  const company = symbol ? { ...fetchedResults?.company, ...data.companies?.[symbol] } : undefined;
 
   function displayMetricName(label: string) {
     return panelFields.get(label)?.label ?? label;
@@ -133,7 +162,9 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
   function displayMetricValue(ticker: string | null, label: string) {
     if (!ticker) return '-';
     const saved = data.fundamentals?.[ticker]?.[label];
-    return saved ?? formatPanelValue(panelFieldValue(fieldKey(label), ticker, catalogSnapshots[ticker]?.values, data.fundamentals?.[ticker]));
+    const snapshot = catalogSnapshots[ticker];
+    return saved ?? extraValues[ticker]?.[label] ??
+      formatPanelValue(panelFieldValue(fieldKey(label), ticker, snapshot?.values, data.fundamentals?.[ticker]));
   }
   const draggingMetric = drag.source?.kind === 'column';
   const canAddColumn = draggingMetric && layout.length < METRIC_COLUMN_LIMIT;
@@ -391,7 +422,7 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
                     {...drag.drop(id, source => source.kind === 'column' && source.id !== id,
                       (source, position) => moveMetric(source.id, side, id, position === 'after'))}>
                     {divider ? renderSeparator(id, side, side === layout.length - 1)
-                      : <><dt title={name}>{name}</dt><dd>{displayMetricValue(symbol, label)}</dd></>}
+                      : <><dt title={fieldDescriptions.get(label) ?? name}>{name}</dt><dd>{displayMetricValue(symbol, label)}</dd></>}
                   </div>;
                 })}
                 {draggingMetric && !column.length && <span className="metric-drop-target">Drop metric here</span>}
@@ -525,7 +556,8 @@ export function MetricsPanel({ symbol, data, update }: { symbol: string | null; 
       </MetricGroup>}
       <MetricCatalogPicker symbol={symbol} search={search}
         closed={closed} toggle={toggleGroup} hasResults={Boolean(shownTables.length)}
-        visible={new Set(comparisonLabels.map(fieldKey))} fundamentals={symbol ? data.fundamentals?.[symbol] : undefined}
+        visible={new Set(comparisonLabels.map(fieldKey))}
+        fundamentals={symbol ? { ...extraValues[symbol], ...data.fundamentals?.[symbol] } : undefined}
         selected={selection.active ? selection.ids : undefined}
         onChoose={key => selection.active ? selection.toggle(key) : updateVisibility([key], true, true)} />
     </ActionMenu>}

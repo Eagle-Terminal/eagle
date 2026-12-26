@@ -22,6 +22,10 @@ Em produção, `EAGLE_METRICS_REMOTE_URL` e `EAGLE_METRICS_REMOTE_TOKEN` configu
 
 ## Cobertura e valores ausentes
 
+Em **Metrics**, a tabela converte a receita de cada demonstrativo para bilhões da moeda reportada em **Sales (B)**. Os cálculos usam a receita original. A variação compara o mesmo período fiscal do ano anterior, na mesma moeda. Uma sequência de cinco trimestres só permite essa comparação para o mais recente.
+
+No painel, **EPS Growth Rate** e **Sales Growth Rate** comparam os dois últimos exercícios fiscais consecutivos. **Earnings Surprise** usa a surpresa de EPS do último trimestre divulgado, quando há consenso correspondente. **Cash Flow**, **Debt** e **R&D** mostram em bilhões o fluxo de caixa operacional, a dívida total e as despesas de pesquisa e desenvolvimento do último exercício publicado. Dados do perfil e a contagem de fundos dependem da cobertura do snapshot. O percentual de participação institucional não substitui **Mutual Fund %**.
+
 Cada campo fica pesquisável, mesmo sem valor carregado. Use **Available values only** para ver os campos calculáveis no ativo selecionado. Uma condição do screener só aceita o ativo se a expressão puder ser avaliada e retornar verdadeiro.
 
 - Alguns campos precisam de histórico desde o IPO, consenso anterior à divulgação, composição histórica de índices, posições de insiders por trimestre, cadeia de opções ou benchmarks específicos. Os snapshots podem fornecer esses insumos. A importação automática de posições de insiders e da cadeia de opções ainda não está ligada.

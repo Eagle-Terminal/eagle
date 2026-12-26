@@ -18,7 +18,7 @@ function reportedResults(periods: readonly FinancialPeriod[] | undefined, annual
     const period = row.fiscalYear === undefined || !annual && !row.quarter
       ? row.date : annual ? String(row.fiscalYear) : `Q${row.quarter} ${row.fiscalYear}`;
     return {
-      period, eps: finite(row.eps) ? row.eps : undefined, sales: finite(row.revenue) ? row.revenue : undefined,
+      period, eps: finite(row.eps) ? row.eps : undefined, sales: finite(row.revenue) ? row.revenue / 1e9 : undefined,
       epsChange: change(row.eps, comparable?.eps), salesChange: change(row.revenue, comparable?.revenue),
     };
   });
