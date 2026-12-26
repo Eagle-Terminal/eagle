@@ -180,7 +180,7 @@ function Terminal({ workspace: { state, apply: saveWorkspace, commitBuilderProje
   const [openedDashboards, setOpenedDashboards] = useState<string[]>([]);
   const appPage = !monitorOpen && !showUsers && isAppPage(state.settingsSection) ? state.settingsSection : undefined;
   const settings = monitorOpen ? 'monitor' : showUsers ? 'users' : isSettingsPageId(state.settingsSection) ? state.settingsSection : undefined;
-  const auxiliaryPage = appPage ? appPages[appPage] : showUsers || monitorOpen ? 'Users' : settings ? 'Settings' : undefined;
+  const auxiliaryPage = appPage ? appPages[appPage] : monitorOpen ? 'API Monitor' : showUsers ? 'Users' : settings ? 'Settings' : undefined;
   const [accountDialog, setAccountDialog] = useState<'sign-out' | 'tour'>();
   const [open, setOpen] = useState(false);
   const [navigationLoading, setNavigationLoading] = useState(false);
@@ -270,7 +270,7 @@ function Terminal({ workspace: { state, apply: saveWorkspace, commitBuilderProje
   const hasPanelGrid = !auxiliaryPage && dashboard !== undefined;
   const inJournal = hasPanelGrid && dashboard.folderName === 'Journal';
   const brandMenu = state.brandDivider === false ? contextMenuHandlers(anchor => setMenuRequest({ ...anchor, kind: 'brand' })) : undefined;
-  useEffect(() => { document.title = monitorOpen ? 'API Monitor · Eagle' : auxiliaryPage ? auxiliaryPage + ' · Eagle' : dashboard ? `${dashboard.name} · Eagle` : 'Eagle'; }, [dashboard?.name, auxiliaryPage, monitorOpen]);
+  useEffect(() => { document.title = auxiliaryPage ? auxiliaryPage + ' · Eagle' : dashboard ? `${dashboard.name} · Eagle` : 'Eagle'; }, [dashboard?.name, auxiliaryPage]);
   useEffect(() => {
     setCatalogAnchor(null);
     setAppsMenu(null);

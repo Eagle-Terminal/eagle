@@ -252,12 +252,15 @@ test('Users opens from the profile menu, closes on navigation or demotion and ne
   assert.equal(visible(), false);
   assert.equal(byLabel('Settings'), sidebar);
   assert.equal(monitor.getAttribute('aria-current'), 'page');
-  assert.equal(byLabel('Main navigation').querySelector('[aria-current="page"]')?.textContent, 'Users');
+  const activePage = () => byLabel('Main navigation').querySelector('[aria-current="page"]')?.textContent;
+  assert.equal(activePage(), 'API Monitor');
   assert.ok(document.querySelector('.settings-page > section .eagleMonitor'));
   await click(button('Users', sidebar));
   assert.ok(visible());
   assert.equal(window.location.pathname, '/');
+  assert.equal(activePage(), 'Users');
   await menu('API Monitor');
+  assert.equal(activePage(), 'API Monitor');
   assert.equal(document.title, 'API Monitor · Eagle');
   assert.equal(stored(), before);
 
