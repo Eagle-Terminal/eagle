@@ -1,4 +1,4 @@
-// node scripts/chart-bench/visual.mjs [--base=99b1a73] [--no-build] [--only=base,wide] [--out=dir]
+// node scripts/chart-bench/visual.mjs [--base=99b1a73] [--no-build] [--only=base,wide] [--out=dir] [--width=1916]
 // The same pages and the same gestures in two builds: after each step, every chart as the screen shows it (its canvas
 // layers put together), pixel by pixel, and the legend. `--tolerance`: channel levels that count as equal (0). Prints the steps that differ, with how many pixels and by how much, and saves both images of each to --out.
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -42,6 +42,8 @@ const steps = `
     ['pointer out', async () => { pointer('pointerleave', at(0.5, 0.5)); }],
   ];`;
 const chrome = await openChrome({ headless: !!args.headless });
+// 1916 px: every column of the grid ends on a whole pixel, and the charts have the same size with or without rounding by edges.
+if (args.width) await chrome.page('Emulation.setDeviceMetricsOverride', { width: Number(args.width), height: 1080, deviceScaleFactor: 1, mobile: false });
 const run = async expression => { const { result, exceptionDetails } = await chrome.page('Runtime.evaluate', { expression: `(async () => { ${expression} })()`, awaitPromise: true, returnByValue: true }); if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text); return result.value; };
 /** Every step of a page: the legend and each layer as PNG (lossless). */
 async function capture(url, page) {
