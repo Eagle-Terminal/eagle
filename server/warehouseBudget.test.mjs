@@ -161,6 +161,42 @@ describe('warehouse ranges', () => {
     db.close();
   });
 
+  it('propagates a rate limit to the warehouse while a chart keeps the stored bars', async () => {
+    let limited = false;
+    const upstream = dailyFetch();
+    const { pilot, db } = setup({
+      fetch: async (url, init) => limited ? { ok: false, status: 429 } : upstream.fetch(url, init),
+      log: () => {},
+    });
+    await pilot.range('AAPL', '1D', query);
+    limited = true;
+    await assert.rejects(pilot.range('AAPL', '1D', { ...warehouse, bars: 10 }), /Alpaca HTTP 429/);
+    assert.equal(pilot.stats().totals.partial, 0);
+    assert.equal((await pilot.range('AAPL', '1D', { ...query, bars: 10 })).entry.bars, 6);
+    assert.equal(pilot.stats().totals.partial, 1);
+    db.close();
+  });
+
+  it('defers instead of waiting for a fetch of the same series', async () => {
+    const { pilot, alpaca, db } = setup();
+    const release = alpaca.hold();
+    const chart = pilot.range('AAPL', '1D', query);
+    await tick();
+    await assert.rejects(pilot.range('AAPL', '1D', warehouse), deferred(1000));
+    assert.equal(alpaca.calls.length, 1);
+    release();
+    assert.equal((await chart).entry.bars, 6);
+    db.close();
+  });
+
+  it('exposes the limiter counters alone', async () => {
+    const { pilot, db } = setup();
+    await pilot.range('AAPL', '1D', warehouse);
+    assert.deepEqual(pilot.warehouseTraffic(), pilot.stats().alpaca);
+    assert.equal(pilot.warehouseTraffic().warehouse.pagesLastMinute, 1);
+    db.close();
+  });
+
   for (const store of [true, false]) {
     it(`counts every page of a load ${store ? 'with' : 'without'} a store`, async () => {
       const { pilot, alpaca, db } = setup({ pageSize: 2, store, maxWarehousePagesPerMinute: 2 });

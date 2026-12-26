@@ -24,7 +24,10 @@ const FINER = { '5m': ['1m'], '30m': ['5m', '1m'] };
 /** Order of the Alpaca requests waiting for a place: the session's minutes, open charts, background history, warehouse. */
 export const PRIORITY = { live: 0, chart: 1, background: 2, warehouse: 3 };
 const MAX_WAREHOUSE_PAGES_PER_MINUTE = 90;
-const WAREHOUSE_SLOT_RETRY_MS = 1000; // Retry hint when every load slot is taken.
+const WAREHOUSE_SLOT_RETRY_MS = 1000; // Retry hint when every load slot or the series is taken.
+const WAREHOUSE_RATE_LIMIT_RETRY_MS = 60_000; // Back-off hint after Alpaca answers HTTP 429.
+const MAX_WAREHOUSE_BATCH_SYMBOLS = 100;
+const WAREHOUSE_OVERLAP_BARS = 5; // Stored daily bars a batch catch-up must reproduce before extending a series.
 
 /** A warehouse request that found no free load slot or page budget: nothing is wrong, ask again after `retryAfterMs`. */
 export class WarehouseDeferred extends Error {
@@ -646,6 +649,8 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
         // Another request is filling a stretch of this series: wait for it, then read the store again.
         const inFlight = fetching.get(key);
         if (inFlight) {
+          // The warehouse never waits, not even for a fetch of the same series.
+          if (priority === PRIORITY.warehouse) throw new WarehouseDeferred(WAREHOUSE_SLOT_RETRY_MS);
           count.sharedFetches++;
           const waitedAt = performance.now();
           await inFlight;
@@ -733,8 +738,8 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
             }
             if (verdict === 'incomplete') throw new Error('Invalid chart history response: stored bars are missing');
           } catch (error) {
-            // A deferred warehouse request is never a partial answer: its caller must ask again.
-            if (!parts.length || error instanceof WarehouseDeferred) throw error;
+            // The warehouse never takes a partial answer: its caller must see the failure to back off or ask again.
+            if (!parts.length || priority === PRIORITY.warehouse) throw error;
             count.partial++;
             cutShort = true;
             log(`Chart history ${symbol} ${interval}: ${error.message}; serving the stored bars`);
@@ -1238,6 +1243,104 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
     return { state, entry, ttl: Math.max(0, session.nextChange - now()) };
   }
 
+  /**
+   * Scheduled maintenance only: brings the stored daily bars of up to 100 symbols of one market to the latest closed
+   * session with one batch of deltas, at warehouse priority. It only extends a stored series whose newest bars the batch
+   * reproduces, and never retries. Resolves to { session, pages, retryAfterMs?, symbols: { [symbol]: { status, reason?,
+   * fallback? } } } with status successful, current or pending; `fallback` asks the caller for an individual
+   * range() of that symbol. After HTTP 429 the symbols asked are pending as 'rate-limited', with `retryAfterMs`.
+   * `session`, when given, is the one the caller planned for. Rejects when `signal` aborts.
+   */
+  async function warehouseDaily(requested, { session: target, signal } = {}) {
+    const symbols = [...new Set(requested)];
+    if (!symbols.length || symbols.length > MAX_WAREHOUSE_BATCH_SYMBOLS) throw new Error('Unsupported batch size');
+    if (!symbols.every(symbol => isHistorySeries(symbol, '1D'))) throw new Error('Unsupported symbol');
+    const market = marketOf(symbols[0]);
+    if (symbols.some(symbol => marketOf(symbol) !== market)) throw new Error('A batch holds one market only');
+    signal?.throwIfAborted();
+    const at = now();
+    const { date } = market.closed(at, settings.availableAfterMinutes);
+    if (target !== undefined && target !== date) throw new Error('The target session is not the latest closed one');
+
+    const db = settings.store;
+    const outcomes = new Map();
+    const settle = (symbol, status, reason, fallback) =>
+      outcomes.set(symbol, { status, ...(reason && { reason }), ...(fallback && { fallback }) });
+    const current = key => { const info = db?.info(key); return !!info?.complete && info.session >= date; };
+    // A chart or quote load in flight owns the series: its answer must not race this write.
+    const busy = symbol => {
+      const key = seriesKey(symbol, '1D');
+      const quoting = batch.active(symbol, date);
+      quoting?.catch(() => {});
+      return !!quoting || fetching.has(key) || loading(key) || dailyRanges.has(loadKey(key, date));
+    };
+    const revisions = new Map();
+    for (const symbol of symbols) {
+      const key = seriesKey(symbol, '1D');
+      if (!db) settle(symbol, 'pending', 'unanchored', true);
+      else if (current(key)) settle(symbol, 'current');
+      else if (busy(symbol)) settle(symbol, 'pending', 'busy');
+      else revisions.set(symbol, db.revision(key));
+    }
+
+    let pages = 0, retryAfterMs;
+    const asked = new Set(), bySymbol = new Map(), renewals = new Map();
+    const fetchDaily = (group, start, end) => {
+      for (const symbol of group) asked.add(symbol);
+      return alpaca(() => fetchBatch({
+        market, symbols: group, start, end, timeframe: '1Day', headers, fetch, timeoutMs: settings.requestTimeoutMs, cancel: signal,
+        countRequest: () => { pages++; const count = countersFor('warehouse'); count.upstreamCalls++; count.renewalPages++; },
+        beforePage: () => alpaca.page(PRIORITY.warehouse, { signal }),
+      }), PRIORITY.warehouse, { signal });
+    };
+    let failure, rateLimited = false;
+    try {
+      // No depth: only the deltas are wanted, so no older stored bars are read.
+      if (revisions.size) await renewDaily({ db, market, symbols: [...revisions.keys()], date, depth: 0,
+        overlap: WAREHOUSE_OVERLAP_BARS, top: market.end(date, at), fetchDaily, bySymbol, renewals });
+    } catch (error) {
+      signal?.throwIfAborted();
+      failure = error;
+      if (error instanceof WarehouseDeferred) retryAfterMs = error.retryAfterMs;
+      else log(`Chart history warehouse daily batch: ${error.message}`);
+      rateLimited = error.message === 'Alpaca HTTP 429';
+      if (rateLimited) retryAfterMs = WAREHOUSE_RATE_LIMIT_RETRY_MS;
+    }
+    signal?.throwIfAborted();
+
+    const sameSession = market.closed(now(), settings.availableAfterMinutes).date === date;
+    // Nothing is awaited from here on, so the checks and the writes cannot be interleaved with other loads.
+    for (const [symbol, revision] of revisions) {
+      const key = seriesKey(symbol, '1D');
+      const delta = renewals.get(symbol);
+      if (!sameSession) settle(symbol, 'pending', 'session-changed');
+      else if (current(key)) settle(symbol, 'current');
+      else if (!asked.has(symbol)) settle(symbol, 'pending', 'unanchored', true);
+      else if (failure instanceof WarehouseDeferred) settle(symbol, 'pending', 'deferred');
+      else if (rateLimited) settle(symbol, 'pending', 'rate-limited');
+      // A batch Alpaca could not answer is tried again later; an unusable answer goes to individual loads.
+      else if (failure) settle(symbol, 'pending', 'failed', /^(Invalid chart history|History exceeded)/.test(failure.message));
+      else if (busy(symbol)) settle(symbol, 'pending', 'busy');
+      else if (db.revision(key) !== revision) settle(symbol, 'pending', 'revised');
+      else if (!delta) settle(symbol, 'pending', bySymbol.has(symbol) ? 'incomplete' : 'conflict', true);
+      else {
+        const saved = db.write(key, delta, delta[0].time, utcMidnight(addDays(date, 1)) / 1000, { date, complete: true },
+          { revision, matches: sameAdjustment, confirmed: false });
+        if (!saved || typeof saved === 'string') {
+          settle(symbol, 'pending', saved || 'unanchored', true);
+          continue;
+        }
+        countersFor(key).corrections += saved.corrections;
+        forget(key);
+        batch.invalidate(symbol);
+        failures.delete(key);
+        settle(symbol, 'successful');
+      }
+    }
+    return { session: date, pages, ...(retryAfterMs !== undefined && { retryAfterMs }),
+      symbols: Object.fromEntries(symbols.map(symbol => [symbol, outcomes.get(symbol)])) };
+  }
+
   // The session in progress, by symbol: its minutes so far (chart time), kept in memory only and never stored as
   // covered history. One routine refreshes every symbol a chart asked for in the last `liveIdleMs`, in one request per
   // `LIVE_SYMBOLS_PER_REQUEST` symbols, asking again for the last `liveOverlapMinutes`; bars replace bars of the same minute.
@@ -1450,6 +1553,9 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
     return { total, series: counters.get(seriesKey(symbol, interval))?.upstreamCalls ?? 0 };
   }
 
+  // Limiter counters alone, cheap enough to read between warehouse blocks (stats() walks the store and every series).
+  const warehouseTraffic = () => alpaca.stats();
+
   const close = () => { if (liveTimer) clearInterval(liveTimer); liveTimer = undefined; };
-  return { get, range, quotes: batch.quotes, live: liveGet, nextLiveSessionIn, refreshLive, stats, storedBars, upstreamCalls, close };
+  return { get, range, warehouseDaily, warehouseTraffic, quotes: batch.quotes, live: liveGet, nextLiveSessionIn, refreshLive, stats, storedBars, upstreamCalls, close };
 }
