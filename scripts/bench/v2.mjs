@@ -18,12 +18,15 @@ chart('scale','resize-west,resize-east,resize-heavy,resize-shared4','--dpr=1.25'
 chart('recorded','engine-real-1D,engine-real-1D-20ind,engine-real-1W,engine-real-5m,engine-real-1m,engine-real-BTC');
 chart('travel','history-held,history-cold,history-5m,history-20ind,history-soak');
 chart('actions','rapid,keys,timeframe,live,engine-base,engine-charts4,engine-charts8,engine-charts16');
+chart('timeStress','soak,engine-draw500','--headless');
 dash('check','renders','--check');
 dash('watch','watch','--sizes','50,100,500,1000,2000,5000');
 dash('columns','watch','--sizes','col10,col25,col50,col100');
 dash('soak','soak');
 dash('links','linked','--layouts','link4,mix50','--runs','2');
 dash('controls','panels,failures,tabs','--runs','2');
+dash('details','linked,panels','--layouts','mix50','--runs','4');
+dash('previousLinks','linked','--dist','artifacts/bench-99b1a73','--layouts','mix50','--runs','1');
 dash('revisit','revisit,idle','--layouts','p8,mix25,mix50','--runs','5');
 dash('grid','grid,busyPan','--layouts','mix25,mix50','--runs','2');
 dash('tablet','opening,grid','--layouts','p8','--runs','1','--viewport','1024x768','--network','180,12','--dpr','1.25');
