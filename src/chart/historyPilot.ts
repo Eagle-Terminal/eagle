@@ -258,8 +258,17 @@ async function failureOf(response: Response) {
 const awaited = new Set<string>();
 
 /**
+ * The size a head request may ask for: only an intraday base, above its default head and within one request.
+ * Undefined otherwise, for the plain head.
+ */
+export const validHeadBars = (interval: unknown, bars: number | undefined) =>
+  isIntradayBase(interval) && bars !== undefined && Number.isSafeInteger(bars) &&
+    bars > HISTORY_INITIAL_BARS[interval] && bars <= MAX_REQUEST_BARS ? bars : undefined;
+
+/**
  * `quiet`: the bars go to the cache and the charts are not told yet (showHistory). `batch`: the request that brings this head.
- * `headBars`: a head larger than the default; a request already in flight is shared and the rest planned after it.
+ * `headBars`: a head larger than the default (validHeadBars); a request already in flight is shared and the rest planned
+ * after it.
  */
 function load(key: SeriesKey, request: 'head' | RangeRequest, quiet = false, batch?: HeadBatch, headBars?: number): Promise<void> {
   const id = requestId(key, request);
@@ -272,7 +281,8 @@ function load(key: SeriesKey, request: 'head' | RangeRequest, quiet = false, bat
   }
   const [symbol, interval] = key.split('|');
   const params = new URLSearchParams({ symbol, interval });
-  if (headBars) params.set('headBars', String(headBars));
+  const headHint = request === 'head' ? validHeadBars(interval, headBars) : undefined;
+  if (headHint) params.set('headBars', String(headHint));
   if (request !== 'head') {
     params.set('before', String(request.before));
     params.set('bars', String(request.bars));
@@ -392,8 +402,10 @@ export async function metricHistoryHead(symbol: HistorySymbol, interval: History
 /**
  * Loads up to `bars` newest bars of a series no chart shows yet, through the same cache and requests as the charts'. It
  * does not pin the series; `wanted` is read before each request, and `withdrawHistory` stops the one in flight.
+ * `headBars`: the size of the head of a series with nothing cached, when the chart to come already tells it.
  */
-export async function preloadHistory(symbol: HistorySymbol, interval: HistoryInterval, bars: number, wanted: () => boolean) {
+export async function preloadHistory(symbol: HistorySymbol, interval: HistoryInterval, bars: number, wanted: () => boolean,
+  headBars?: number) {
   const key = keyOf(symbol, interval);
   // The head, and the older bars a grouped timeframe or a long warm-up adds to it.
   for (let request = 0; request < 3 && wanted(); request++) {
@@ -401,7 +413,8 @@ export async function preloadHistory(symbol: HistorySymbol, interval: HistoryInt
     const missing = entry?.trimmed ? 'head' : planHistory(entry?.segments ?? [], { end: null, bars }, fresh(key),
       range => !!entry?.answered.has(requestId(key, range))).request;
     if (!missing) return;
-    await load(key, missing === 'head' ? missing : { ...missing, background: true });
+    await load(key, missing === 'head' ? missing : { ...missing, background: true }, false, undefined,
+      entry?.segments.length ? undefined : headBars);
   }
 }
 
@@ -762,9 +775,7 @@ export function useChartRange(symbol?: HistorySymbol, interval?: HistoryInterval
     if (!key || !id || !page || !request || failure?.id === page) return;
     let active = true;
     // A cold intraday head of a known view asks at once for all the view needs, when that is above the default.
-    const wanted = Math.ceil(need!.bars);
-    const headBars = sizedHead && request === 'head' && !segment && need!.end === null && isIntradayBase(interval) &&
-      wanted > HISTORY_INITIAL_BARS[interval!] && wanted <= MAX_REQUEST_BARS ? wanted : undefined;
+    const headBars = sizedHead && !segment && need!.end === null ? validHeadBars(interval, Math.ceil(need!.bars)) : undefined;
     void load(key, request, false, undefined, headBars).catch((error: unknown) => {
       if (active) setFailure({ id: page, reason: error instanceof HistoryLoadError ? error.reason : 'unavailable' });
     });

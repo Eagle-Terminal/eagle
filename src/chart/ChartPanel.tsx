@@ -962,9 +962,10 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   const followingSaved = intradayChart && !settings.staticMode && !!placement.current.saved && !!placement.current.target?.follow;
   // Bars the plot holds at its current width and spacing: what a new view of the newest bars shows. A saved view leaves
   // out the blank slots after the newest bar, which need no history.
-  // (Less a rounding error: a placed view of N bars must not count as N + 1.)
+  // (There, less a rounding error: a placed view of N bars must not count as N + 1.)
   const blankSlots = followingSaved && chart?.timeScale.count ? Math.max(0, chart.timeScale.rightOffset) : 0;
-  const plotBars = chart?.timeScale.width ? Math.ceil(chart.timeScale.width / chart.timeScale.spacing - blankSlots - 1e-6) : 0;
+  const plotBars = chart?.timeScale.width ?
+    Math.ceil(chart.timeScale.width / chart.timeScale.spacing - blankSlots - (followingSaved ? 1e-6 : 0)) : 0;
   const switching = !!placement.current.switchTo;
   // Until the first bars place that view, the plot still has its default spacing: only the view says how many bars it
   // will show.

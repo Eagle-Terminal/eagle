@@ -10,6 +10,7 @@ import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, withDefaultActions } from '../cha
 import { ChartSyncGroup } from '../chart/chartSync.ts';
 import { historyIntervalOf, historyPilot, historySearch, historySymbolFor, isHistorySeries, preloadHistory } from '../chart/historyPilot.ts';
 import type { HistoryTimeframe } from '../chart/historyPilot.ts';
+import { initialHeadBars } from '../chart/initialHead.ts';
 import type { ChartLibrary } from '../chart/chartSettings.ts';
 import type { ChartHeaderControls } from '../chart/ChartPanel.tsx';
 import type { DrawingSource } from '../chart/DrawingTree.tsx';
@@ -162,7 +163,7 @@ function ChartPanel({ loading, ...props }: ComponentProps<ChartPanelType> & { lo
     let active = true;
     // The bars and the code of the chart load together; the chart joins this request.
     const ticker = historyPilot ? historySymbolFor(symbol) : undefined, interval = historyIntervalOf(timeframe as HistoryTimeframe);
-    if (ticker && isHistorySeries(ticker, interval)) void preloadHistory(ticker, interval, 1, () => active).catch(() => {});
+    if (ticker && isHistorySeries(ticker, interval)) void preloadHistory(ticker, interval, 1, () => active, initialHeadBars(ticker, props.settings, props.views)).catch(() => {});
     importChart().then(panel => { if (active) show(() => panel); }, error => { if (active) show(() => { throw error; }); });
     return () => { active = false; };
   }, [Panel, symbol, timeframe]);
