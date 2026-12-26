@@ -8,10 +8,12 @@ import { cpus, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { buildBench } from './build.mjs';
 import { openChrome } from './chrome.mjs';
-import { useReal } from './market.mjs';
+import { LAST_SESSION, useReal } from './market.mjs';
 import { realBars } from './real.mjs';
 import { serveBench } from './server.mjs';
 
+// The binding of LAST_SESSION follows the real bars; the synthetic ones come back after them.
+const synthetic = LAST_SESSION;
 const args = Object.fromEntries(process.argv.slice(2).map(arg => { const [key, value = true] = arg.replace(/^--/, '').split('='); return [key, value]; }));
 const only = typeof args.only === 'string' ? args.only.split(',') : undefined;
 const wants = name => !only || only.includes(name);
@@ -448,7 +450,7 @@ try {
     if (args.shot) await shot(String(args.shot).replace('*', name));
     save(name + '-memory', { ...await memory(), bars: await run('return bench.place().count') });
     server.state.live = false;
-    real?.close();
+    if (real) { useReal(undefined, synthetic); real.close(); }
   }
   // The history of one asset, dragged through: speeds, zooms, studies, connections, timeframes and the way back.
   const trips = {
