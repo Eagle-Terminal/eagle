@@ -90,7 +90,7 @@ it('does not request the live session for a historical date', async () => {
   assert.equal(liveStats().symbols, 0);
 });
 
-it('waits for the stored head before subscribing for crypto and daily views', async () => {
+it('asks for the session along with the stored head for crypto and daily views too', async () => {
   const { calls, release } = holdHistory();
   function Rollovers() {
     useTimeframeRange('BTC/USD', '1m', { end: null, bars: 1 });
@@ -100,7 +100,9 @@ it('waits for the stored head before subscribing for crypto and daily views', as
   await render(<Rollovers/>);
   await settle(40);
   assert.equal(calls.filter(s => s.startsWith('/api/chart-history')).length, 2);
-  assert.equal(liveStats().symbols, 0);
+  assert.equal(liveStats().symbols, 2);
+  assert.equal(calls.filter(s => s.startsWith('/api/chart-live')).length, 1, 'one request for both, before either head');
   release();
   await settle(25);
+  assert.equal(calls.length, 3);
 });

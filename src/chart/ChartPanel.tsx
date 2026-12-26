@@ -45,6 +45,8 @@ import { HISTORY_RECENT_BARS, benchmarkNeed, coversStudyWindow, coversUtcWindow,
   isHistorySeries, isHistorySymbol, pineLiveDaily, preloadHistory, sourceNeed, useBenchmarkRanges, useChartHistory, useTimeframeRange, utcBenchmarkNeed, weekdaysPerBar } from './historyPilot.ts';
 import { meter } from '../eagleTimings.ts';
 import { useChartWants } from './symbolPrefetch.ts';
+import { retryLiveSession } from './liveSession.ts';
+import { useOpeningDeadline } from './openingSession.ts';
 import { intradayBase, intradayMinutes, sameBar } from './intraday.ts';
 import type { IntradayTimeframe, SessionMode } from './intraday.ts';
 import { HISTORY_SWITCH_BARS, anchorView, barsAfter, captureView, carryView, followingNow, indicatorWarmup, keepAnchor, leaveFraming, openingView, placeFraming,
@@ -981,25 +983,37 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   // Validated first on the intraday timeframes: their scroll blocks follow the visible candles (scrollBlock).
   const history = useTimeframeRange(pilotSymbol, pilotTimeframe, need, userView?.series === seriesId && !placement.current.target, mode,
     intradayChart ? HISTORY_RECENT_BARS + warmup : 0, intradayChart ? plotBars : 0);
+  // A series opens only once it fills the plot and warms up the indicators (or the history ends there), and at the
+  // newest bars once the session in progress is in too: until then the panel keeps the loading notice instead of drawing
+  // a partial chart that would change under the user's eyes. A view of a date follows its history alone.
+  const switchTo = placement.current.switchTo;
+  const atNewest = need.end === null;
+  const measuring = !activeView && !plotBars;
+  // An opening that ended without bars is over too: the panel then says there are none.
+  const historyEmpty = !!pilotTimeframe && history.bars?.length === 0 && !history.loading && !history.error;
+  const historyReady = switchTo ? !!history.bars && history.atHead && !history.loading && !history.error :
+    !intradayChart && !atNewest || (!intradayChart || !measuring) && !history.loading && (!!history.bars?.length || historyEmpty);
+  // The wait for the session is bounded (openingSession.ts); a failed history does not wait for it.
+  const sessionPending = atNewest && !history.liveReady && !history.error;
+  const sessionLate = useOpeningDeadline(seriesId, historyReady, sessionPending);
+  const sessionSettled = !sessionPending || sessionLate;
   // The switch lands once the newest bars are in, the session in progress included (the newest bar is the 1st); the
   // panel then renders again to ask for the bars of the view.
-  const switchTo = placement.current.switchTo;
-  const switched = !!switchTo && !!history.bars && history.atHead && history.liveReady && !history.loading && !history.error;
+  const switched = !!switchTo && historyReady && sessionSettled;
   if (switched) {
     placement.current.target = switchPlacement(history.bars!.map(bar => bar.time), switchTo, history.limited, margin, symbol ?? '', settings.timeframe, cryptoPair);
     placement.current.switchTo = undefined;
     rerender();
   }
-  // A series opens only once it fills the plot and warms up the indicators (or the history ends there): until then the
-  // panel keeps the loading notice instead of drawing a partial chart that would grow under the user's eyes.
-  const filled = useRef('');
-  const measuring = !activeView && !plotBars;
-  // An opening that ended without bars is over too: the panel then says there are none.
-  const historyEmpty = !!pilotTimeframe && history.bars?.length === 0 && !history.loading && !history.error;
-  if (!switched && !placement.current.switchTo && (!intradayChart || !measuring && !history.loading && (history.bars?.length || historyEmpty))) {
-    filled.current = seriesId;
-  }
-  const opening = historyPilot && (intradayChart && filled.current !== seriesId || !!placement.current.switchTo);
+  // Kept for the series on screen only: going back to an earlier one opens it again.
+  const filled = useRef({ series: '', done: false });
+  if (filled.current.series !== seriesId) filled.current = { series: seriesId, done: false };
+  if (!switched && !placement.current.switchTo && historyReady && sessionSettled) filled.current.done = true;
+  const opening = historyPilot && (!!pilotTimeframe && !filled.current.done || !!placement.current.switchTo);
+  // A symbol whose session failed is asked again when a chart opens another series of it.
+  useEffect(() => {
+    if (pilotSymbol) retryLiveSession(pilotSymbol);
+  }, [seriesId, pilotSymbol]);
   // Daily studies on the intraday charts use the same symbol's daily series.
   const studyDaily = useChartHistory(intradayChart ? pilotSymbol : undefined, '1D');
   const activeSettings = { ...settings, indicators: activeIndicators };
@@ -1020,13 +1034,13 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   const previousDaily = useRef<Bar[]>(undefined);
   const dailyBars = useMemo(() => {
     // Grouped timeframes: the daily bars they were grouped from.
-    if (grouped) return history.daily ?? emptyBars;
+    if (grouped) return opening ? emptyBars : history.daily ?? emptyBars;
     if (pilotInterval === '1D') return bars;
     if (!dailyCoverage || !studyDaily.bars) return emptyBars;
     const end = need.end;
     // Scrolling an intraday chart moves the end all the time, almost always inside the same day.
     return previousDaily.current = end === null ? studyDaily.bars : sameBars(previousDaily.current, studyDaily.bars.filter(bar => bar.time <= end));
-  }, [grouped, history.daily, pilotInterval, bars, dailyCoverage, studyDaily.bars, need.end]);
+  }, [grouped, opening, history.daily, pilotInterval, bars, dailyCoverage, studyDaily.bars, need.end]);
   const dataBar = settings.appearance.dataBar;
   const editingSettings = menu?.kind === 'settings';
   const needsDaily = editingSettings || dataBar?.show && dataBar.selected.some(isDailyPoint);
@@ -1069,19 +1083,26 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
       indicator.kind === 'standardPivots' || (['1D', '1W', '1M'] as const).some(tier =>
         indicator.kma?.lines[tier]?.some(line => line.on && line.lowerTf))));
   // The notice of the panel (historyNotices.ts), and the record of an opening without bars or of a failed query.
-  const historyStatus = historyPilot ? historyNotice({ symbol: pilotSymbol, timeframe: pilotTimeframe, timeframes: symbolTimeframes,
+  // Without stored bars, a session that failed or has not answered leaves the panel unable to say there are none.
+  const missingSession = historyPilot && historyEmpty && !opening && !bars.length &&
+    (history.liveStatus === 'failed' || history.liveStatus === 'pending');
+  const historyStatus = missingSession ? { text: 'Live session unavailable: the newest bars may be out of date', retry: true } :
+    historyPilot ? historyNotice({ symbol: pilotSymbol, timeframe: pilotTimeframe, timeframes: symbolTimeframes,
     shown: bars.length, loading: history.loading || !!placement.current.switchTo, error: history.error, empty: historyEmpty && !opening,
     startsOn: history.limited && bars.length ? new Date((grouped ? dailyBars[0] ?? bars[0] : bars[0]).time * 1000).toISOString().slice(0, 10) : undefined }) : undefined;
   const notice: ChartNotice | undefined = !pilotSymbol || !pilotTimeframe || !pilotInterval ? undefined :
     history.failure ? { kind: 'failure', ticker: symbol ?? '', symbol: pilotSymbol, timeframe: pilotTimeframe, session: mode,
       base: pilotInterval, range: history.failure.range, reason: history.failure.reason } :
-    historyEmpty && !opening && !bars.length ? { kind: 'empty', ticker: symbol ?? '', symbol: pilotSymbol, timeframe: pilotTimeframe, session: mode,
+    historyEmpty && !opening && !bars.length && !missingSession ? { kind: 'empty', ticker: symbol ?? '', symbol: pilotSymbol, timeframe: pilotTimeframe, session: mode,
       base: pilotInterval, range: need.end === null ? 'head' : `before ${new Date((need.end + 1) * 1000).toISOString().slice(0, 10)}`,
       reason: history.baseBars ? 'none-in-session' : 'no-bars' } : undefined;
+  // Bars on screen at the head without their session: the request failed, or the opening stopped waiting for it.
+  const staleSession = historyPilot && bars.length > 0 &&
+    (history.liveStatus === 'failed' || history.liveStatus === 'pending' && sessionLate);
   useDelivery(cryptoPair ? 'crypto' : 'stocks', 'chart',
     !pilotSymbol || !pilotTimeframe || placement.current.switchTo ? undefined :
     history.error ? (bars.length ? 'partial' : 'error') : opening ? undefined :
-    bars.length ? (history.incomplete ? 'stale' : 'ok') : historyEmpty ? 'partial' : undefined, bars);
+    bars.length ? (history.incomplete || staleSession ? 'stale' : 'ok') : historyEmpty ? 'partial' : undefined, bars);
   const noticeId = notice && JSON.stringify(notice);
   useEffect(() => {
     if (noticeId) reportChartNotice(JSON.parse(noticeId) as ChartNotice);
@@ -1622,12 +1643,13 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
             studyDaily.retry();
           }}>Retry</button>}
         </div>}
-        {bars.length > 0 && (historyStatus || missingRS || missingDailyStudies || errors.length > 0) && <div className="chart-history-note">
+        {bars.length > 0 && (historyStatus || staleSession || missingRS || missingDailyStudies || errors.length > 0) && <div className="chart-history-note">
           {errors.map((error, index) => <span role="status" key={index}>{error}</span>)}
           {historyStatus && <span role="status">{historyStatus.text}</span>}
+          {staleSession && <span role="status">Live session unavailable: the newest bars may be out of date</span>}
           {missingRS && <span role="status">RS Line unavailable for this range</span>}
           {missingDailyStudies && <span role="status">Daily studies unavailable for this range</span>}
-          {historyStatus?.retry && <button type="button" onClick={history.retry}>Retry</button>}
+          {(historyStatus?.retry || staleSession) && <button type="button" onClick={history.retry}>Retry</button>}
         </div>}
         {rangeSelection && <div className="chart-range-prompt">
           <span role="status">{rangeSelection.first === undefined ? 'Select the first bar' : 'Select the second bar'}</span>

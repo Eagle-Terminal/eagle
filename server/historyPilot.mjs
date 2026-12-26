@@ -1213,17 +1213,37 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
       liveTimer.unref?.();
     }
     const out = {};
+    const failedSymbols = []; // With a session to show, but without its minutes: not the same as a closed market.
     for (const symbol of symbols) {
       const entry = live.get(symbol);
       // Its first load failed, or its market is closed: the chart keeps the stored history and asks again.
-      if (!entry?.loaded || entry.session !== sessions.get(symbol)) continue;
+      if (!entry?.loaded || entry.session !== sessions.get(symbol)) {
+        if (sessions.get(symbol)) failedSymbols.push(symbol);
+        continue;
+      }
       const market = marketOf(symbol);
       const all = [...entry.minutes.values()].sort((a, b) => a.time - b.time);
       out[symbol] = { session: entry.session, bars: after === undefined ? all : all.filter(bar => bar.time > after),
         provisional: provisionalDaily(all, utcMidnight(entry.session) / 1000, market.daily) ?? null,
         through: market.chartTime(Math.floor(entry.through / 1000)) };
     }
-    return { session: liveSession(at) ?? null, symbols: out };
+    return { session: liveSession(at) ?? null, symbols: out, ...(failedSymbols.length && { failedSymbols }) };
+  }
+  /**
+   * Milliseconds until the stocks may have a session in progress again (midnight in New York of the next trading day).
+   * Undefined while they have one, and when the calendar does not cover the days needed to tell.
+   */
+  function nextLiveSessionIn() {
+    const at = now();
+    const today = newYork(at).date;
+    for (let ahead = 0; ahead <= 14; ahead++) {
+      const day = addDays(today, ahead);
+      const close = usRegularClose(day);
+      if (close === undefined) return undefined;
+      if (ahead === 0 && liveSession(at)) return undefined;
+      if (close !== null && newYorkInstant(day, 0) > at) return newYorkInstant(day, 0) - at;
+    }
+    return undefined;
   }
   const liveStats = () => ({ ...liveCounts, symbols: live.size, minutes: [...live.values()].reduce((sum, entry) => sum + entry.minutes.size, 0),
     session: liveSession(now()) ?? null, cryptoSession: liveSession(now(), CRYPTO) });
@@ -1284,5 +1304,5 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
   }
 
   const close = () => { if (liveTimer) clearInterval(liveTimer); liveTimer = undefined; };
-  return { get, range, quotes: batch.quotes, live: liveGet, refreshLive, stats, storedBars, upstreamCalls, close };
+  return { get, range, quotes: batch.quotes, live: liveGet, nextLiveSessionIn, refreshLive, stats, storedBars, upstreamCalls, close };
 }

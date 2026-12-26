@@ -7,12 +7,12 @@ import { startTransition, useCallback, useEffect, useMemo, useRef, useState } fr
 import { groupDailyBars, exchangeChartTime, nextTimeframeStart } from './barAggregation.ts';
 import type { Bar } from './barAggregation.ts';
 import type { HistoryNeed } from './chartView.ts';
-import { HISTORY_INITIAL_BARS, HISTORY_SEARCH, historyIntervalOf, historyIntervalsFor, historySymbolFor, isCryptoSymbol,
+import { HISTORY_INITIAL_BARS, HISTORY_SEARCH, historyIntervalOf, historyIntervalsFor, historySymbolFor,
   historyTimeframesFor, isHistorySeries, isHistorySymbol } from './historyUniverse.ts';
 import type { HistoryInterval, HistoryTimeframe } from './historyUniverse.ts';
 import { INTRADAY_BASES, basePerBar, groupClock, intradayBase, intradayMinutes, intradayNeed, intradayStretch, isIntradayTimeframe, sameBar, sessionLimits } from './intraday.ts';
 import type { IntradayTimeframe, SessionMode } from './intraday.ts';
-import { liveAnswered, useLiveSessions, withLiveSession, withProvisionalDaily } from './liveSession.ts';
+import { liveStatus, retryLiveSession, useLiveSessions, withLiveSession, withProvisionalDaily } from './liveSession.ts';
 import type { LiveSession } from './liveSession.ts';
 
 export const historyPilot = import.meta.env?.EAGLE_HISTORY_PILOT === true;
@@ -1000,20 +1000,22 @@ export function useTimeframeRange(symbol?: HistorySymbol, timeframe?: HistoryTim
   // `visible`: candles on screen; with it, the historical scroll asks blocks sized by scrollBlock.
   const block = useMemo(() => visible && timeframe ? scrollBlock(visible, timeframe, mode) : undefined, [visible, timeframe, mode]);
   const range = useChartRange(symbol, timeframe && historyIntervalOf(timeframe), source?.need, prefetch, source?.scale ?? 1, storedTarget, block);
-  // Intraday equity switches wait for the session. Keep daily and crypto rollovers
-  // ordered so their official close is stored before merging the in-progress bar.
-  const openingHead = !baseline && !!timeframe && isIntradayTimeframe(timeframe) && !isCryptoSymbol(symbol) &&
-    need?.end === null && range.loading && !range.bars;
-  const sessions = useLiveSessions(symbol && timeframe && (range.atHead || openingHead) ? [symbol] : []);
+  // A view of the newest bars asks for its session along with its history, so the first drawing can hold both. A view
+  // of a date follows the session only once its bars reach the head.
+  const latest = !baseline && need?.end === null;
+  const sessions = useLiveSessions(symbol && timeframe && (range.atHead || latest) ? [symbol] : []);
   const live = symbol ? sessions.get(symbol) : undefined;
   const result = useMemo(() => !range.bars || range.from === undefined || range.to === undefined || !timeframe ? undefined :
     groupedStretch({ from: range.from, to: range.to, bars: range.bars }, timeframe, mode, live), [timeframe, mode, range.bars, range.from, range.to, live]);
   // `baseBars`: bars of the stored series behind them, to tell a series without bars from a session without any.
-  // `liveSession`: the session in progress joined to the bars, once its first answer is in; `liveReady`: that answer,
-  // with or without a session, is in (or the bars are not at the head, where no session joins them).
+  // `liveSession`: the session in progress joined to the bars, once its first answer is in. `liveStatus`: how the
+  // request for it stands, for bars at the head (undefined elsewhere, where no session joins them). `liveReady`: that
+  // request is over, with a session, without one or failed.
+  const status = symbol && timeframe && range.atHead ? liveStatus(symbol) : undefined;
   return { ...range, bars: result?.bars, daily: result?.daily, baseBars: range.bars?.length, liveSession: live?.session, liveThrough: live?.through,
-    live: range.atHead ? live : undefined,
-    liveReady: !symbol || !range.atHead || liveAnswered(symbol) };
+    live: range.atHead ? live : undefined, liveStatus: status, liveReady: status !== 'pending',
+    // A retry of the history asks again for a failed session too, and an opening still on hold waits for both.
+    retry: () => { range.retry(); if (symbol) retryLiveSession(symbol, true); } };
 }
 
 /** Browser cache figures, for tests and measurements. */

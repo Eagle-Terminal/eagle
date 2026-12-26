@@ -180,7 +180,10 @@ export async function historyLiveResponse(pilot, params) {
   if (params.has('after') && after === undefined) return json(400, 'Invalid after');
   try {
     const startedAt = performance.now();
-    const answer = await pilot.live(symbols, after);
+    let answer = await pilot.live(symbols, after);
+    // With the stocks closed, the service's clock tells the pages how long they need not ask for them.
+    const nextSessionInMs = answer.session === null ? pilot.nextLiveSessionIn?.() : undefined;
+    if (nextSessionInMs) answer = { ...answer, nextSessionInMs };
     return { status: 200, body: JSON.stringify(answer), headers: { 'Server-Timing': `total;dur=${(performance.now() - startedAt).toFixed(1)}`,
       'X-Eagle-Alpaca-Requests': String(pilot.upstreamCalls(symbols[0], '1m').total) } };
   } catch {
