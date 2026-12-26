@@ -241,6 +241,11 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
     storedBars(series) {
       return series.map(key => q.countSeries.get(key, key)).filter(row => row.bars > 0).map(row => ({ ...row }));
     },
+    /**
+     * Builds another ledger (the warehouse queue) on this same private connection, so there is one database writer.
+     * The factory is passed in: importing it here would close an import cycle through the pilot.
+     */
+    attach: factory => factory(db),
     close: () => db.close(),
   };
 }
