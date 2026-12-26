@@ -449,6 +449,7 @@ test('opening combines profile only for an active authenticated user and fails b
     const response = await original(url, { headers: opening ? { ...headers, 'X-Eagle-Opening': '1' } : headers });
     assert.equal(response.status, 200);
     assert.match(response.headers.get('cache-control'), /no-store/);
+    assert.equal(response.headers.get('server-timing'), null);
     return response.json();
   };
   let reply = { id: claims.sub, username: 'test', other: 'ignored' };
@@ -473,4 +474,21 @@ test('opening combines profile only for an active authenticated user and fails b
   assert.equal('openingProfile' in await read(), false);
   reply = undefined;
   assert.equal('openingProfile' in await read(), false);
+});
+
+test('staging distinguishes authentication and account read only for an active opening', async t => {
+  const ref = 's'.repeat(20);
+  const state = fixture({
+    ...env, EAGLE_ACCESS_ENV: 'staging', EAGLE_STAGING_PROJECT_REF: ref,
+    VITE_EAGLE_SUPABASE_URL: ORIGIN.replace(PROJECT, ref),
+    EAGLE_DATABASE_URL: env.EAGLE_DATABASE_URL.replace(PROJECT, ref),
+  });
+  state.claims.iss = claims.iss.replace(PROJECT, ref);
+  const url = await listen(t, createWebServer({ access: state.access })) + '/api/access';
+  const original = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async () => Response.json(null));
+  const read = async () => (await original(url, { headers: { ...headers, 'X-Eagle-Opening': '1' } })).headers.get('server-timing');
+  assert.equal(await read(), null);
+  state.result.account.status = 'active';
+  assert.match(await read(), /^access;dur=\d+\.\d, profile;dur=\d+\.\d, auth;dur=\d+\.\d, account;dur=\d+\.\d$/);
 });

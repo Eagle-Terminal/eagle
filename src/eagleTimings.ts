@@ -1,4 +1,4 @@
-import { controlOpening } from './access/startup.ts';
+import { controlOpening, lazyOpening, openingMark } from './access/startup.ts';
 // Only on the staging site, by explicit opt-in. The numbers stay in this document.
 // "base" repeats the two old request schedules on the same deployment, account and layout.
 const mode = import.meta.env?.EAGLE_ACCESS_ENV === 'staging' && typeof window !== 'undefined'
@@ -40,6 +40,7 @@ function createMeter() {
     else pageDone = true;
     const origin = start;
     const ms = Math.round(performance.now() - origin);
+    if (action === 'open') openingMark(kind);
     const network = performance.getEntriesByType('resource').filter(entry =>
       entry.startTime >= origin && entry.name.startsWith(location.origin + '/api/chart-history?'));
     const cost = network.length ? Math.round(Math.max(...network.map(e => e.duration))) + 'ms' : '-';
@@ -52,8 +53,20 @@ function createMeter() {
       const profile = resources.find(e => e.name.endsWith('/rest/v1/rpc/eagle_team_profile'));
       const stage = (name: string) => Math.round(access?.serverTiming?.find(t => t.name === name)?.duration ?? -1);
       const time = (r?: PerformanceResourceTiming) => r ? Math.round(r.startTime) + '+' + Math.round(r.duration) : '-';
-      recent.push({ label: [controlOpening ? 'control' : 'startup', 'access', time(access),
+      recent.push({ label: [controlOpening ? 'control' : lazyOpening ? 'lazy' : 'startup', 'access', time(access),
         'server', stage('access'), 'profile', stage('profile'), 'browser profile', time(profile)].join(' ') });
+      if (access && mode === 'on' && new URLSearchParams(location.search).has('detail')) {
+        const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+        const point = (name: string) => performance.getEntriesByName('eagle:' + name, 'mark')[0]?.startTime ?? -1;
+        const marks = ['entry', 'accessCode', 'client', 'watch', 'session', 'appCode', 'verified'];
+        const network = [access.requestStart - access.startTime, access.responseStart - access.requestStart,
+          access.responseEnd - access.responseStart];
+        recent.push({ label: [
+          'html (first/end) ' + [nav?.responseStart ?? -1, nav?.responseEnd ?? -1].map(Math.round).join('/'),
+          marks.join('/') + ' ' + marks.map(name => Math.round(point(name))).join('/'),
+          'access (pre/wait/body) ' + network.map(Math.round).join('/') + ' auth/account ' + stage('auth') + '/' + stage('account'),
+        ].join('\n') });
+      }
     }
     if (action === 'open' && kind === 'chart') {
       const first = prices[0];

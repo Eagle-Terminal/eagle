@@ -1,4 +1,4 @@
-import { authStorageKey, controlOpening } from './startup.ts';
+import { authStorageKey, controlOpening, openingMark } from './startup.ts';
 export { authStorageKey } from './startup.ts';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { clearAccountStorageScope, pauseAccountStorageScope, setAccountStorageScope } from '../accountStorage.ts';
@@ -118,6 +118,7 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
     try {
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
       let session = await currentSession();
+      if (!opened) openingMark('session');
       while (run === revision) {
         if (opened && checkedId !== session?.user.id) return changeDocument();
         if (!session) {
@@ -127,9 +128,11 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
         signal.throwIfAborted();
         const verified = session;
         let monitor = false;
+        if (!opened) openingMark('request');
         const account = await checkAccess(verified, signal, async () => sameSession(await currentSession(), verified),
           enabled => { monitor = enabled; }, !opened && !controlOpening && window.location.pathname !== '/admin/monitor');
         if (run !== revision) return;
+        if (!opened) openingMark('decision');
         if (account.status === 'active' && !opened && prepare) await prepare();
         if (run !== revision) return;
         signal.throwIfAborted();
@@ -150,6 +153,7 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
             body:JSON.stringify({events}), signal:AbortSignal.timeout(8000)});
           return result.ok;
         } : undefined);
+        if (!opened) openingMark('verified');
         return activate(account);
       }
     } catch {
@@ -229,7 +233,10 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
     lock('checking');
   }
 
-  function pageShow() {
+  function pageShow(event: PageTransitionEvent) {
+    // On the initial load the auth subscription already checks the session.
+    // A slow subresource can delay pageshow until that request is in flight.
+    if (!parked && !event.persisted) return;
     parked = false;
     refresh();
   }
@@ -250,6 +257,7 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
 
   lock('checking');
   // Events can arrive out of order. They can close the gate, never open it.
+  openingMark('watch');
   const { data: { subscription } } = auth.onAuthStateChange(sessionChanged);
   const interval = window.setInterval(refresh, 60_000);
   document.addEventListener('visibilitychange', visibility);

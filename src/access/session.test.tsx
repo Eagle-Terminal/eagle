@@ -48,6 +48,25 @@ afterEach(async () => {
   window.history.replaceState(null, '', '/');
 });
 
+test('ordinary first pageshow does not cancel and repeat an in-flight initial access request', async t => {
+  const { auth, setShared } = stubAuth();
+  setShared(alice);
+  const pending = Promise.withResolvers<Response>();
+  const calls = t.mock.method(globalThis, 'fetch', () => pending.promise);
+  const states: AccessState[] = [];
+  const watcher = watchAccess(auth, config, state => states.push(state));
+  try {
+    await flush();
+    assert.equal(calls.mock.callCount(), 1);
+    window.dispatchEvent(new window.PageTransitionEvent('pageshow', { persisted: false }));
+    await flush();
+    assert.equal(calls.mock.callCount(), 1);
+    pending.resolve(response('active'));
+    await flush();
+    assert.equal(states.at(-1), 'active');
+  } finally { watcher.close(); }
+});
+
 test('missing configuration cannot enable the local terminal', () => {
   assert.equal(accessConfig(), 'invalid');
   assert.equal(accessConfig(project, key), 'invalid');

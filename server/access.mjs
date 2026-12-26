@@ -284,9 +284,11 @@ export function createAccessGate(env = process.env, {
       try {
         const started = performance.now();
         const identity = await authenticate(req, services, true);
+        const authenticated = performance.now();
         const row = req.method === 'POST'
           ? await command(services.pool, identity, await commandBody(req))
           : await read(services.pool, identity, stateSql);
+        const queried = performance.now();
         if (!row?.data) return fail(res, 503);
         if (reporter) {
           res.setHeader('X-Eagle-Monitor','1');
@@ -302,7 +304,9 @@ export function createAccessGate(env = process.env, {
           const openingProfileValue = await openingProfile(req, services, identity[0]);
           if (env.EAGLE_ACCESS_ENV === 'staging') {
             res.setHeader('Server-Timing', 'access;dur=' + (checked - started).toFixed(1) +
-              ', profile;dur=' + (performance.now() - checked).toFixed(1));
+              ', profile;dur=' + (performance.now() - checked).toFixed(1) +
+              ', auth;dur=' + (authenticated - started).toFixed(1) +
+              ', account;dur=' + (queried - authenticated).toFixed(1));
           }
           return respond(res, 200, { ...row.data, openingProfile: openingProfileValue });
         }

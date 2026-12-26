@@ -41,6 +41,7 @@ const mixed = (id, total, charts, count = 100) => dashboard(id, ['watchlist', ..
   ...[...busy, ...APP_CATALOG_KINDS].filter(kind => kind !== 'chart' && kind !== 'watchlist')].slice(0, total), total > 25 ? 6 : total > 8 ? 5 : 3, count);
 
 const scenarios = {
+  opening5: () => mixed('opening5', 5, 1),
   mix25: () => mixed('mix25', 25, 4),
   mix50: () => mixed('mix50', 50, 8),
   link4: () => mixed('link4', 5, 4, 5000),

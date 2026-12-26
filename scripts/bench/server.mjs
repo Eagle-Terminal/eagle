@@ -43,7 +43,7 @@ function api(url) {
     ...(q.has('before') ? { coveredUntil: +q.get('before'), reachedStart: from === 0 } : {}) };
 }
 
-export async function startServer(dist, port = 0) {
+export async function startServer(dist, port = 0, access) {
   const log = [];
   // `delayMs`: a number, or a function of the request's order (a connection that varies). `ttlMs`: how long answers hold.
   const state = { delayMs: 20, fail: false, ttlMs: 3_600_000, apiBytes: 0, upstream: 0, pending: 0 };
@@ -63,6 +63,7 @@ export async function startServer(dist, port = 0) {
     };
     if (url.pathname.startsWith('/api/')) {
       log.push(url.pathname + url.search);
+      if (access && url.pathname === '/api/access') return access(req, res);
       state.pending++;
       res.once('close', () => { state.pending--; });
       if (url.searchParams.has('heads')) {
