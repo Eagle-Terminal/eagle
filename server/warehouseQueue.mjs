@@ -98,6 +98,10 @@ function createQueue(db, { clock = Date.now, ...settings }) {
     retryFailed: db.prepare(`UPDATE warehouse_tasks SET status = 'pending', attempts = 0, yields = 0, cursor = NULL,
       next_at = 0, reason = NULL, updated = ? WHERE status IN ('blocked', 'exhausted')`),
     counts: db.prepare('SELECT phase, status, count(*) AS count FROM warehouse_tasks GROUP BY phase, status'),
+    sessions: db.prepare(`SELECT market, session, max(updated) AS lastAt, count(DISTINCT symbol) AS instruments,
+      sum(status IN ('pending','running')) AS remaining
+      FROM warehouse_tasks WHERE session = (SELECT value FROM warehouse_meta WHERE key = 'session|' || warehouse_tasks.market)
+      GROUP BY market, session`),
     failures: db.prepare(`SELECT status, reason, count(*) AS count FROM warehouse_tasks
       WHERE reason IS NOT NULL AND status IN ('pending', 'blocked', 'exhausted') GROUP BY status, reason`),
     recent: db.prepare("SELECT count(*) AS count, min(updated) AS first FROM warehouse_tasks WHERE status = 'done' AND updated > ?"),
@@ -179,7 +183,8 @@ function createQueue(db, { clock = Date.now, ...settings }) {
       return transaction(() => {
         const result = { session, added: 0, complete: false };
         if (q.control.get().state === 'cancelled') return { ...result, refused: 'cancelled' };
-        if (session < (q.meta.get('session|' + market)?.value ?? '')) return { ...result, refused: 'stale-session' };
+        const previous = q.meta.get('session|' + market)?.value ?? '';
+        if (session < previous) return { ...result, refused: 'stale-session' };
         const job = q.job.get(key);
         const versionChanged = q.meta.get('version|' + market)?.value !== policy.version;
         if (job?.complete && !versionChanged) return { ...result, complete: true };
@@ -198,6 +203,7 @@ function createQueue(db, { clock = Date.now, ...settings }) {
           q.supersede.run(clock(), task.key, task.phase, task.session);
         }
         if (versionChanged) q.supersedeVersions.run(clock(), market, policy.version);
+        if (versionChanged || session !== previous) q.setMeta.run('start|' + market, String(clock()));
         q.setMeta.run('session|' + market, session);
         q.setMeta.run('version|' + market, policy.version);
         q.setJob.run(key, market, session, planned, more ? 0 : 1);
@@ -214,6 +220,7 @@ function createQueue(db, { clock = Date.now, ...settings }) {
     /** The session whose full initial plan was queued, if any: afterwards schedule the recurring mode. */
     initialSession: (market, version = DEFAULT_POLICY.version) => q.meta.get(`initial|${version}|${market}`)?.value,
 
+    state: () => q.control.get().state,
     /** The one global lease, or null while another holds it. Work left by an expired or lost lease is taken over. */
     acquire() {
       return transaction(() => {
@@ -331,6 +338,10 @@ function createQueue(db, { clock = Date.now, ...settings }) {
       return {
         state: control.state, cooldownMs: Math.max(0, control.cooldown - at), leased: !!control.token && control.expires > at,
         total, remaining, byStatus, byPhase, failures: q.failures.all().map(row => ({ ...row })), etaMs,
+        sessions: q.sessions.all().map(row => {
+          const startedAt = Number(q.meta.get('start|' + row.market)?.value) || row.lastAt;
+          return { ...row, startedAt, elapsedMs: Math.max(0, (row.remaining ? at : row.lastAt) - startedAt) };
+        }),
         pages: Number(q.meta.get('pages')?.value ?? 0),
         failed: q.failed.all(config.failedLimit).map(row => ({ ...row })),
       };

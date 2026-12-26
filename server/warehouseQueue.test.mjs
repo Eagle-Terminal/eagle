@@ -176,6 +176,8 @@ test('pages are counted once per applied settlement and failed instruments are l
   assert.throws(() => queue.settle(lease, outcomes, { pages: -1 }));
   const again = reopen();
   assert.equal(again.progress().pages, 3);
+  assert.deepEqual(again.progress().sessions, [{ market: 'stock', session: '2026-11-27', instruments: 1,
+    remaining: 2, startedAt: DAY1, lastAt: DAY1, elapsedMs: 0 }]);
   assert.deepEqual(again.progress().failed, [{
     symbol: 'A', interval: task.interval, phase: 'daily-close', session: '2026-11-27',
     attempts: 1, nextAt: DAY1 + 30_000, reason: 'provider',

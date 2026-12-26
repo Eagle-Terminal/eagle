@@ -13,6 +13,7 @@ type Snapshot = {
   traffic: { pages: number; pagesLastMinute: number; perMinute: number; totalPagesLastMinute: number; sharedLimit: number };
   runner?: { nextSession: Record<string, number | null>; lastResult?: { at: number; status: string; phase?: string } };
   progress?: { state: string; pages: number; etaMs: number | null; cooldownMs: number; remaining: number; total: number;
+    sessions: { market: string; session: string; lastAt: number; elapsedMs: number; instruments: number; remaining: number }[];
     byStatus: Record<string, number>; failed: { symbol: string; interval: string; phase: string; reason: string; attempts: number; nextAt: number }[] };
 };
 
@@ -54,7 +55,8 @@ function SnapshotView({ data, page, change }: { data: Snapshot; page: number; ch
     {progress && <>
       <p>Na fila {number(progress.remaining)} · Páginas registradas {number(progress.pages)} · Tempo restante {progress.etaMs == null ? '—' : Math.ceil(progress.etaMs / 60_000) + ' min'}
         {progress.cooldownMs > 0 && ' · Recuo de ' + Math.ceil(progress.cooldownMs / 1000) + ' s'}</p>
-      {runner && <p>Última atividade {stamp(runner.lastResult?.at)} · Próxima consolidação {Object.entries(runner.nextSession).map(([market, at]) => label(market) + ' ' + stamp(at)).join(' · ')}</p>}
+      {progress.sessions.map(run => <p key={run.market}>{label(run.market)} · Sessão {run.session} · {number(run.instruments)} instrumentos · {number(run.remaining)} tarefas restantes · Última transição {stamp(run.lastAt)} · Tempo decorrido {number(run.elapsedMs / 60_000)} min</p>)}
+      {runner && <p>Próxima consolidação {Object.entries(runner.nextSession).map(([market, at]) => label(market) + ' ' + stamp(at)).join(' · ')}</p>}
       {progress.failed.length > 0 && <details><summary>Falhas e tentativas pendentes · até 50 registros</summary>
         {progress.failed.map((item, index) => <p key={index}>{item.symbol} {item.interval} · {item.phase} · {item.reason} · {item.attempts} tentativas · Próxima {stamp(item.nextAt)}</p>)}
       </details>}

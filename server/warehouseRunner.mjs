@@ -53,7 +53,8 @@ export function createWarehouseRunner({
   const boundaries = new Map(markets.map(market => [market, 0])); // When each market's next session closes.
   const shrunk = new Map(); // Task id to the bars of a block that fits the page budget.
   let readyAt = 0; // Before this instant the queue has nothing to offer, so it is not touched.
-  let halted; // 'paused' or 'cancelled', until resume().
+  const savedState = queue.state();
+  let halted = savedState === 'running' ? undefined : savedState;
   let running = false, stopping = false, timer, inFlight, controller, lastResult = null;
 
   const sessionOf = (market, at) => market === 'crypto' ? closedCryptoDay(at) : closedSession(at, availableAfterMinutes);
@@ -251,6 +252,7 @@ export function createWarehouseRunner({
           halted = blocked;
           return { status: halted };
         }
+        if (blocked === 'idle' && !waitMs) shrunk.clear();
         readyAt = waitMs ? at + waitMs : blocked === 'idle' ? Infinity : at + settings.idleMs;
         return { status: 'idle' };
       }

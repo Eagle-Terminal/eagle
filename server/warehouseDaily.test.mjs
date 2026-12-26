@@ -140,6 +140,14 @@ describe('warehouse daily batches', () => {
     SYMBOLS.forEach(untouched);
   });
 
+  it('honors an HTTP date on a batch rate limit', async () => {
+    const until = new Date(Date.now() + 240_000).toUTCString();
+    const { pilot } = setup({ fetch: async () => ({ ok: false, status: 429, headers: new Headers({ 'Retry-After': until }) }) });
+    const result = await pilot.warehouseDaily(SYMBOLS);
+    assert.ok(result.retryAfterMs >= Date.parse(until) - Date.now() && result.retryAfterMs <= 240_000);
+    assert.equal(result.symbols.AAPL.reason, 'rate-limited');
+  });
+
   it('keeps a series whose prices changed for an individual load', async () => {
     const { pilot, untouched } = setup({
       edit: (symbol, date, bar) => symbol === 'AAPL' ? { o: 5, h: 5.5, l: 4.5, c: 5, v: 2 } : bar,

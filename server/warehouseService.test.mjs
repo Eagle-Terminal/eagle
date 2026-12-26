@@ -53,6 +53,7 @@ test('offline controls persist and capacity suspends an enabled runner before sc
   restart.start();
   await sleep(40);
   assert.equal(restart.snapshot().progress.state, 'paused');
+  assert.equal(restart.snapshot().progress.total, 0, 'a persisted pause also prevents new plans');
   await restart.stop();
   assert.equal(warehouseControl(store, 'cancel').state, 'cancelled');
   assert.equal(warehouseControl(store, 'resume').state, 'running');
