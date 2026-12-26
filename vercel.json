@@ -4,7 +4,7 @@
   "buildCommand": "node scripts/verify-release-environment.mjs vercel && npm run build",
   "functions": {
     "api/*.js": {
-      "includeFiles": "{src/metrics/metricSources.ts,src/monitor/catalog.ts,src/access/configuration.ts,src/eagle/quoteSpec.ts,src/chart/history[CU]*.ts,src/chart/intraday.ts,src/dashboard/marketSessions.ts,src/dashboard/calendarDates.ts,server/researchSnapshots.json}"
+      "includeFiles": "{src/metrics/metricSources.ts,src/monitor/catalog.ts,src/access/configuration.ts,src/eagle/quoteSpec.ts,src/chart/history[CU]*.ts,src/chart/intraday.ts,src/dashboard/teams.ts,src/dashboard/marketSessions.ts,src/dashboard/calendarDates.ts,server/researchSnapshots.json}"
     }
   }
 }

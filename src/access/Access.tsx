@@ -32,6 +32,23 @@ function Page({ children }: { children: ReactNode }) {
   </main>;
 }
 
+function CredentialsPage({ title, children }: { title: string; children: ReactNode }) {
+  return <>
+    <header className="topbar">
+      <div className="brand">
+        <img className="brand-eagle" src="/assets/eagle.png" alt="" />
+        <img className="brand-wordmark" src="/assets/eagle-wordmark.svg" alt="Eagle" />
+      </div>
+    </header>
+    <main className="eagle-start eagle-access access-credentials">
+      <div>
+        <h1 id="access-title">{title}</h1>
+        {children}
+      </div>
+    </main>
+  </>;
+}
+
 const MIN_PASSWORD = 8;
 const googleNotices = {
   unavailable: 'Google sign-in is not available yet.',
@@ -78,15 +95,15 @@ function PasswordSetup({ auth, email, confirmed, accept }: { auth: Auth; email: 
     }
   }
 
-  return <Page>
-    <form onSubmit={submit}>
+  return <CredentialsPage title={confirmed ? 'Create your password' : 'Set your password'}>
+    <form onSubmit={submit} aria-labelledby="access-title">
       {confirmed && <p role="status">Email confirmed. Choose a password to finish creating your account.</p>}
       <p>{email}</p>
       <PasswordFields label="New password" />
       {error && <p role="alert">{error}</p>}
       <button className="settings-button account-primary" disabled={busy}>Set password</button>
     </form>
-  </Page>;
+  </CredentialsPage>;
 }
 
 const submitLabels = { signIn: 'Sign in', signUp: 'Create account', reset: 'Send reset link' };
@@ -218,47 +235,36 @@ function Credentials({ auth, config, problem = '' }: { auth: Auth; config: Acces
   }
 
   const signingIn = mode === 'signIn';
-  return <>
-    <header className="topbar">
-      <div className="brand">
-        <img className="brand-eagle" src="/assets/eagle.png" alt="" />
-        <img className="brand-wordmark" src="/assets/eagle-wordmark.svg" alt="Eagle" />
-      </div>
-    </header>
-    <main className="eagle-start eagle-access access-credentials">
-      <div>
-        <h1 id="access-title">{titles[mode]}</h1>
-        <form onSubmit={submit} aria-labelledby="access-title">
-          <label>{signingIn ? 'Email or username' : 'Email'}
-            <input required ref={identifierInput} type={signingIn ? 'text' : 'email'} name="identifier"
-              autoComplete={signingIn ? 'username' : 'email'} autoCapitalize="none" spellCheck={false} />
-          </label>
-          {signingIn && <SignInPassword busy={busy} reset={() => change('reset')} />}
-          {mode === 'signUp' && !notice && <p>We’ll send you a link to verify your email and set your password.</p>}
-          {error && <p role="alert">{error}</p>}
-          {notice && <p role="status">{notice}</p>}
-          {unconfirmed && <button className="access-link" type="button" disabled={busy}
-            onClick={() => { void run(() => resend(unconfirmed)); }}>Resend confirmation email</button>}
-          <button className="settings-button account-primary" type="submit" disabled={busy || (!signingIn && Boolean(notice))}>{submitLabels[mode]}</button>
-          {mode !== 'reset' && <>
-            <div className="access-divider">or</div>
-            <button className="settings-button access-google" type="button" disabled={busy} onClick={() => {
-              void run(async () => {
-                const result = await startGoogle(config);
-                if (result !== 'started') setError(googleNotices[result]);
-              });
-            }}><GoogleMark />Continue with Google</button>
-          </>}
-          <p className="access-switch">
-            {signingIn ? 'Don’t have an account? ' : mode === 'signUp' ? 'Already have an account? ' : null}
-            <button className="access-link" type="button" disabled={busy} onClick={() => change(signingIn ? 'signUp' : 'signIn')}>
-              {signingIn ? 'Sign up' : mode === 'signUp' ? 'Sign in' : 'Back to sign in'}
-            </button>
-          </p>
-        </form>
-      </div>
-    </main>
-  </>;
+  return <CredentialsPage title={titles[mode]}>
+    <form onSubmit={submit} aria-labelledby="access-title">
+      <label>{signingIn ? 'Email or username' : 'Email'}
+        <input required ref={identifierInput} type={signingIn ? 'text' : 'email'} name="identifier"
+          autoComplete={signingIn ? 'username' : 'email'} autoCapitalize="none" spellCheck={false} />
+      </label>
+      {signingIn && <SignInPassword busy={busy} reset={() => change('reset')} />}
+      {mode === 'signUp' && !notice && <p>We’ll send you a link to verify your email and set your password.</p>}
+      {error && <p role="alert">{error}</p>}
+      {notice && <p role="status">{notice}</p>}
+      {unconfirmed && <button className="access-link" type="button" disabled={busy}
+        onClick={() => { void run(() => resend(unconfirmed)); }}>Resend confirmation email</button>}
+      <button className="settings-button account-primary" type="submit" disabled={busy || (!signingIn && Boolean(notice))}>{submitLabels[mode]}</button>
+      {mode !== 'reset' && <>
+        <div className="access-divider">or</div>
+        <button className="settings-button access-google" type="button" disabled={busy} onClick={() => {
+          void run(async () => {
+            const result = await startGoogle(config);
+            if (result !== 'started') setError(googleNotices[result]);
+          });
+        }}><GoogleMark />Continue with Google</button>
+      </>}
+      <p className="access-switch">
+        {signingIn ? 'Don’t have an account? ' : mode === 'signUp' ? 'Already have an account? ' : null}
+        <button className="access-link" type="button" disabled={busy} onClick={() => change(signingIn ? 'signUp' : 'signIn')}>
+          {signingIn ? 'Sign up' : mode === 'signUp' ? 'Sign in' : 'Back to sign in'}
+        </button>
+      </p>
+    </form>
+  </CredentialsPage>;
 }
 
 const notices = {

@@ -141,6 +141,8 @@ test('an email confirmation requires a new password before it can replace the sa
   });
   const Confirmed = await createAccess(config, link);
   const { container } = await render(<Confirmed />);
+  assert.ok(container.querySelector('header.topbar .brand-wordmark'));
+  assert.equal(container.querySelector('#access-title')?.textContent, 'Create your password');
   assert.match(container.textContent!, /Email confirmed.*Choose a password.*new@example\.com/);
   assert.deepEqual(calls, ['GET /auth/v1/user']);
   assert.equal(localStorage.getItem(storage), 'another-account');
