@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import type { CSSProperties, PointerEvent } from 'react';
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import { AssetContextMenu } from './AssetContextMenu.tsx';
 import type { AssetMenuRequest } from './AssetContextMenu.tsx';
 import type { ApplyAction } from '../useWorkspace.ts';
@@ -9,7 +9,9 @@ import {
   MAX_COLUMN_TEMPLATES, WATCH_FLAGS, setWatchFlag, watchColumnValue, watchValue, watchFormulaValue, sortWatchSymbols, DEFAULT_WATCH_COLUMNS, MAX_WATCH_COLUMN_WIDTH, MIN_WATCH_COLUMN_WIDTH, WATCH_COLUMN_IDS, WATCH_COLUMNS, moveWatchItem, isNumericWatchColumn, watchColumnField,
 } from './marketData.ts';
 import type { ColumnTemplate, CompanyGroupColumn, MarketData, WatchColumn, WatchColumnId, WatchList, WatchSort, UpdateMarket } from './marketData.ts';
+import { prepareSymbol } from '../chart/symbolPrefetch.ts';
 import { useWatchDrag } from './watchDrag.ts';
+import { useRowWindow } from './useRowWindow.ts';
 import { filterMetricGroups, MetricGroup } from './MetricGroups.tsx';
 import { MetricCatalogPicker } from '../metrics/MetricCatalogPicker.tsx';
 import { metricSections, panelFields } from '../metrics/metricSections.ts';
@@ -27,6 +29,33 @@ type ColumnAppearance = Pick<WatchColumn, 'label' | 'coloredText' | 'coloredBack
 type ColumnMenu = { mode: 'sort' | 'edit'; id: WatchColumnId; anchor: HTMLButtonElement; point?: { x: number; y: number } };
 const columnGroups = [{ name: 'Asset', fields: WATCH_COLUMN_IDS }];
 const defaultColumnLabel = watchColumnField;
+
+function valueCell(column: WatchColumn, value: string | number | undefined, extra?: ReactNode,
+  openGroup?: (column: CompanyGroupColumn, label: string) => void) {
+  const { id } = column;
+  const tone = typeof value === 'number' ? value < 0 ? 'negative' : value > 0 ? 'positive' : 'neutral' : undefined;
+  const textColor = typeof value === 'number' && coloredText(column) ? cellColor(column.textRules, value) : undefined;
+  const colorBackground = typeof value === 'number' && coloredBackground(column);
+  const background = colorBackground && column.backgroundRules?.length ? watchRuleColor(column.backgroundRules, value) : undefined;
+  const fill = colorBackground && (Boolean(background) || !column.backgroundRules?.length && value !== 0);
+  return <td key={id} data-column={id} data-divider={column.divider} data-tone={tone}
+    data-colored-background={fill || undefined}
+    style={background ? { '--background-rule-color': background } as CSSProperties : undefined}>
+    {openGroup && (id === 'Sector' || id === 'Theme') && typeof value === 'string' && value.trim()
+      ? <button className="market-group-link" type="button" onClick={event => { event.stopPropagation(); openGroup(id, value); }}>{value}</button>
+      : <StockValue value={value} color={textColor} />}
+    {extra}
+  </td>;
+}
+
+// Scrolling shifts the window, but most rows remain mounted. Reuse their
+// non-interactive cells while the exact market snapshot and columns are unchanged.
+const ValueCells = memo(function ValueCells({ columns, symbol, data, historical }: {
+  columns: WatchColumn[]; symbol: string; data: MarketData; historical: boolean;
+}) {
+  return columns.map(column => valueCell(column,
+    historical && isNumericWatchColumn(column.id) ? undefined : watchColumnValue(data, column, symbol)));
+});
 const columnWidth = (width: number) => Math.min(MAX_WATCH_COLUMN_WIDTH, Math.max(MIN_WATCH_COLUMN_WIDTH, Math.round(width)));
 
 export function WatchlistTable({ list, data, symbols, flags, pinned, historical, selected, selectSymbol, update, rowDragEnabled, emptyMessage, openGroup, apply, showCompare, onCompare, readOnly = false }: {
@@ -55,6 +84,13 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   const compared = new Set(data.comparisonSymbols);
   const viewport = useRef<HTMLDivElement>(null);
   const drag = useWatchDrag();
+  const [focused, setFocused] = useState<string>();
+  const focusedRow = focused === undefined ? -1 : symbols.indexOf(focused);
+  // The neighbors of the focused row too, so Tab goes on to the next asset even after scrolling away.
+  const rows = useRowWindow(viewport, symbols.length, '.market-stock-row', [
+    ...(drag.source?.kind === 'symbol' ? [symbols.indexOf(drag.source.id)] : []),
+    ...(focusedRow < 0 ? [] : [focusedRow - 1, focusedRow, focusedRow + 1]),
+  ]);
   const [columnMenu, setColumnMenu] = useState<ColumnMenu | null>(null);
   const [editing, setEditing] = useState<Pick<ColumnMenu, 'id' | 'anchor'> | null>(null);
   const [flagMenu, setFlagMenu] = useState<{ symbol: string; anchor: HTMLButtonElement } | null>(null);
@@ -67,6 +103,11 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   const resizing = useRef<{ id: WatchColumnId; pointerId: number; x: number; width: number; scale: number; scrollLeft: number } | null>(null);
   const canEdit = Boolean(list) && !readOnly;
   const columns = list?.columns ?? DEFAULT_WATCH_COLUMNS;
+  const tail = useMemo(() => {
+    const start = 1 + columns.findLastIndex(column => column.showBoolean ||
+      column.id === 'Ticker' || column.id === 'Sector' || column.id === 'Theme');
+    return columns.length - start >= 12 ? columns.slice(start) : [];
+  }, [columns]);
   const widthOf = (id: WatchColumnId, saved?: number) => preview?.id === id ? preview.width : saved ?? WATCH_COLUMNS[watchColumnField(id)];
   const selectedAssets = [...assets.ids];
   const assetDestinations = data.lists.filter(item => item.id !== list?.id && !item.flag && !item.screen).map(item => ({
@@ -140,6 +181,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   }
   const flagIndex = Math.max(0, columns.findIndex(column => column.id === 'Ticker'));
   const slots = [...columns.slice(0, flagIndex), { id: 'Flag' } as const, ...columns.slice(flagIndex)];
+  const leading = tail.length ? slots.slice(0, slots.length - tail.length) : slots;
   const flagWidth = 32;
   const actionsWidth = 28;
   const compareWidth = 24;
@@ -250,6 +292,48 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
     void setWidth(start.id, width).finally(() => setPreview(current => current === next ? null : current));
   }
 
+  // The up and down arrows choose the previous and the next ticker while the list has the focus; a click on a row gives it.
+  const body = useRef<HTMLTableSectionElement>(null);
+  // The row the focus goes to once it is mounted.
+  const focusNext = useRef<string>(undefined);
+  // Tickers chosen and not shown yet, oldest first: a held key goes on from the newest. One chosen elsewhere drops them.
+  const requested = useRef<string[]>([]);
+  useEffect(() => {
+    const shown = requested.current.indexOf(selected ?? '');
+    requested.current = shown < 0 ? [] : requested.current.slice(shown + 1);
+  }, [selected]);
+  function stepAsset(event: KeyboardEvent<HTMLDivElement>) {
+    const target = event.target as HTMLElement;
+    const inRow = !!body.current?.contains(target);
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown' || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+      assets.active || target !== event.currentTarget && !inRow || target.matches('select, input')) return;
+    event.preventDefault();
+    const index = symbols.indexOf(requested.current.at(-1) ?? selected ?? '');
+    const next = index < 0 ? 0 : index + (event.key === 'ArrowDown' ? 1 : -1);
+    if (!symbols[next]) return;
+    requested.current.push(symbols[next]);
+    selectSymbol(symbols[next]);
+    const row = mountedRow(symbols[next]);
+    if (row) row.scrollIntoView?.({ block: 'nearest' });
+    else if (rows && body.current) {
+      // A long list only mounts the rows near the visible part: scroll to where this one will be, below the fixed header.
+      const view = event.currentTarget, head = body.current.offsetTop, top = next * rows.rowHeight;
+      if (top < view.scrollTop) view.scrollTop = top;
+      else if (head + top + rows.rowHeight > view.scrollTop + view.clientHeight) view.scrollTop = head + top + rows.rowHeight - view.clientHeight;
+    }
+    if (!inRow) return;
+    if (row) focusRow(row);
+    else { focusNext.current = symbols[next]; setFocused(symbols[next]); }
+  }
+  const mountedRow = (symbol: string) => [...body.current?.rows ?? []].find(row => row.dataset.symbol === symbol);
+  const focusRow = (row: HTMLTableRowElement) => row.querySelector<HTMLButtonElement>('[scope="row"] button')?.focus({ preventScroll: true });
+  useLayoutEffect(() => {
+    const row = focusNext.current && mountedRow(focusNext.current);
+    if (!row) return;
+    focusNext.current = undefined;
+    focusRow(row);
+  });
+
   return <>
     {assets.active && <BulkActions count={selectedAssets.length} onExit={assets.exit} share={selectedAssets.join(', ')} actions={[
       { label: 'Open', run: () => { setOpenedAssets(selectedAssets); if (selectedAssets[0]) selectSymbol(selectedAssets[0]); assets.exit(); } },
@@ -263,7 +347,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
       {openedAssets.map(symbol => <button key={symbol} type="button" aria-pressed={symbol === selected} onClick={() => selectSymbol(symbol)}>{symbol}</button>)}
       <button type="button" onClick={() => setOpenedAssets([])}>Close tabs</button>
     </div>}
-    <div ref={viewport} className="market-watch-table" data-watch-drag={drag.source ? true : undefined}
+    <div ref={viewport} className="market-watch-table" data-watch-drag={drag.source ? true : undefined} tabIndex={-1} onKeyDown={stepAsset}
       onScroll={event => {
         if (resizing.current || resizeViewportEnd === 0) return;
         const { scrollLeft, clientWidth } = event.currentTarget;
@@ -271,7 +355,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
         const end = scrollLeft > 0 ? Math.ceil(scrollLeft + clientWidth) : 0;
         if (end < resizeViewportEnd) setResizeViewportEnd(end);
       }}>
-    <table aria-label="Watchlist assets" style={{ width, minWidth: width }}>
+    <table aria-label="Watchlist assets" aria-rowcount={rows && symbols.length + 1} style={{ width, minWidth: width }}>
       <colgroup>{showCompare && <col style={{ width: compareWidth }} />}{slots.map(column => <col key={column.id} style={{ width: column.id === 'Flag' ? flagWidth : widthOf(column.id, column.width) }} />)}
         <col style={{ width: actionsWidth }} />
       </colgroup>
@@ -324,9 +408,15 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
             onClick={event => { setColumnQuery(''); setCreatingTemplate(false); columnSelection.exit(); setColumnOptions(undefined); setChooseColumn(chooseColumn ? null : event.currentTarget); }}>+</button>
         </th>
       </tr></thead>
-      <tbody>{symbols.map(symbol => {
+      <tbody ref={body} onFocus={rows && (event => setFocused(event.target.closest<HTMLElement>('.market-stock-row')?.dataset.symbol))}
+        onBlur={rows && (event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(undefined); })}>{(rows?.rows ?? symbols.map((_, index) => ({ index, skipped: 0 }))).map(({ index, skipped }) => {
+        const symbol = symbols[index];
         const rowDrag = !assets.active && rowDragEnabled && list;
-        return <tr key={symbol} className="market-stock-row" data-selected={selected === symbol || undefined} onClick={() => assets.active ? assets.toggle(symbol) : selectSymbol(symbol)} onContextMenu={event => {
+        return <Fragment key={symbol}>
+        {rows && skipped > 0 && <tr className="market-stock-spacer" aria-hidden="true" style={{ height: skipped * rows.rowHeight }} />}
+        <tr className="market-stock-row" data-symbol={symbol} aria-rowindex={rows && index + 2} data-selected={selected === symbol || undefined}
+          onPointerDown={event => { if (event.button === 0 && !assets.active) prepareSymbol(symbol, selected); }}
+          onClick={() => assets.active ? assets.toggle(symbol) : selectSymbol(symbol)} onContextMenu={event => {
           const anchor = event.currentTarget.querySelector<HTMLButtonElement>('[scope="row"] button') ?? event.currentTarget;
           event.preventDefault();
           setAssetMenu({ id: crypto.randomUUID(), symbol, anchor, point: { x: event.clientX, y: event.clientY } });
@@ -340,7 +430,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
               disabled={selected === symbol && !compared.has(symbol)} onClick={event => event.stopPropagation()}
               onChange={() => toggleComparison(symbol)} />
           </td>}
-          {slots.map(column => {
+          {leading.map(column => {
             const { id } = column;
             if (id === 'Flag') return <td key="flag" className="market-flag-cell">{assets.active
               ? <span onClick={event => event.stopPropagation()}><SelectItem label={symbol} checked={assets.ids.has(symbol)} onChange={() => assets.toggle(symbol)} /></span>
@@ -377,31 +467,21 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
               }}>
               <option value="">—</option><option value="true">true</option><option value="false">false</option>
             </select>;
-            const tone = typeof value === 'number' ? value < 0 ? 'negative' : value > 0 ? 'positive' : 'neutral' : undefined;
-            const textColor = typeof value === 'number' && coloredText(column) ? cellColor(column.textRules, value) : undefined;
-            const colorBackground = typeof value === 'number' && coloredBackground(column);
-            const background = colorBackground && column.backgroundRules?.length ? watchRuleColor(column.backgroundRules, value) : undefined;
-            const fill = colorBackground && (Boolean(background) || !column.backgroundRules?.length && value !== 0);
             return id === 'Ticker' ? <th key={id} scope="row" data-column={id} data-divider={column.divider}>
               <button type="button" aria-pressed={selected === symbol} onClick={event => { event.stopPropagation(); if (assets.active) assets.toggle(symbol); else selectSymbol(symbol); }}>{symbol}</button>
               {booleanField}
-            </th> : <td key={id} data-column={id} data-divider={column.divider} data-tone={tone}
-              data-colored-background={fill || undefined}
-              style={background ? { '--background-rule-color': background } as CSSProperties : undefined}>
-              {openGroup && (id === 'Sector' || id === 'Theme') && typeof value === 'string' && value.trim()
-                ? <button className="market-group-link" type="button" onClick={event => { event.stopPropagation(); openGroup(id, value); }}>{value}</button>
-                : <StockValue value={value} color={textColor} />}
-              {booleanField}
-            </td>;
+            </th> : valueCell(column, value, booleanField, openGroup);
           })}
+          {tail.length > 0 && <ValueCells columns={tail} symbol={symbol} data={data} historical={historical} />}
           <td className="market-stock-actions">
             {!assets.active && <MoreActionsButton label={'Options for ' + symbol} expanded={assetMenu?.symbol === symbol} onClick={event => {
               event.stopPropagation();
               setAssetMenu(assetMenu?.symbol === symbol ? undefined : { id: crypto.randomUUID(), symbol, anchor: event.currentTarget });
             }} />}
           </td>
-        </tr>;
-      })}</tbody>
+        </tr>
+        </Fragment>;
+      })}{rows && rows.after > 0 && <tr className="market-stock-spacer" aria-hidden="true" style={{ height: rows.after * rows.rowHeight }} />}</tbody>
     </table>
     {/* Keep the scroll origin fixed even if the table shrinks at the right edge. */}
     {resizeViewportEnd > width && <div aria-hidden="true" style={{ width: resizeViewportEnd, height: 0 }} />}

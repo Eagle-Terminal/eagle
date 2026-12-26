@@ -1,4 +1,5 @@
 import { useDelivery } from './monitor/delivery.ts';
+import { EagleLoading } from './EagleLoading.tsx';
 import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { accountLocal, matchesStorageChange } from './accountStorage.ts';
 import type { MouseEvent } from 'react';
@@ -12,6 +13,8 @@ import type { MenuAnchor } from './ActionMenu.tsx';
 import { FlagPalettePreferences } from './dashboard/MarketFlags.tsx';
 import { appPages, isAppPage, isSettingsPageId, managesUsers } from './settingsNavigation.ts';
 import { allJournalDates } from './dashboard/journalView.ts';
+import type { JournalRange } from './dashboard/journalView.ts';
+import { meter } from './eagleTimings.ts';
 import { DashboardGrid } from './dashboard/DashboardGrid.tsx';
 import { AssetAlertNotice } from './dashboard/AlertsPanel.tsx';
 import { ThemeSettings } from './dashboard/ThemeSettings.tsx';
@@ -24,15 +27,19 @@ import { NavigationActionMenu, TopbarTools, TopNavigation } from './TopNavigatio
 import type { NavigationMenuRequest } from './TopNavigation.tsx';
 import { WorkspaceMenu } from './WorkspaceMenu.tsx';
 import { AccountDialog, DashboardTour } from './AccountPages.tsx';
-import { SettingsPage } from './SettingsPage.tsx';
+import { lazyPart } from './lazyPart.tsx';
 import type { NavigationSection } from './settingsNavigation.ts';
 import type { SavePreference } from './dashboard/DashboardPreferenceMenu.tsx';
 import { handleUndoShortcut, useWorkspace } from './useWorkspace.ts';
-import { allDashboards, dashboardPreferences, MARKETS_DASHBOARD_ID, visibleDashboards } from './workspace.ts';
+import { allDashboards, dashboardPreferences, locateOnce, MARKETS_DASHBOARD_ID, visibleDashboards } from './workspace.ts';
 import type { Action } from './workspace.ts';
 
 const signedOutKey = 'eagle.signed-out';
 const monitorPath = '/admin/monitor';
+const TestGrid = import.meta.env?.EAGLE_ACCESS_ENV === 'staging' && meter &&
+  new URLSearchParams(location.search).has('testGrid')
+  ? lazy(() => import('./PreviewGrid.tsx')) : null;
+const SettingsPage = lazyPart(() => import('./SettingsPage.tsx'), 'SettingsPage');
 const AppStudio = lazy(async () => ({ default: (await import('./dashboard/AppStudio.tsx')).AppStudio }));
 
 const navigationActions = new Set<Action['type']>(['select-dashboard', 'select-folder', 'create-dashboard', 'open-settings', 'reset-view']);
@@ -45,7 +52,8 @@ export function App({ onSignOut }: { onSignOut?: () => void } = {}) {
   if (!actor && !onSignOut) return <LocalTerminal />;
   if (!actor || !onSignOut) return <main className="eagle-start" role="alert">Could not verify access.</main>;
   return <AccountGate key={actor.id} id={actor.id} signOut={onSignOut}>
-    {account => <ConnectedTerminal account={account} onSignOut={onSignOut} />}
+    {account => TestGrid ? <Suspense fallback={null}><TestGrid /></Suspense>
+      : <ConnectedTerminal account={account} onSignOut={onSignOut} />}
   </AccountGate>;
 }
 
@@ -186,6 +194,7 @@ function Terminal({ workspace: { state, apply: saveWorkspace, commitBuilderProje
     const changesPage = action.type === 'select-dashboard' ||
       action.type === 'create-dashboard' || (action.type === 'delete-dashboard' && action.id === state.activeDashboardId);
     if (!changesPage) return applyWorkspace(action);
+    if (action.type === 'select-dashboard' && action.id !== state.activeDashboardId) meter?.begin('switch');
 
     window.clearTimeout(navigationTimer.current);
     const timer = window.setTimeout(() => setNavigationLoading(true), 650);
@@ -235,12 +244,15 @@ function Terminal({ workspace: { state, apply: saveWorkspace, commitBuilderProje
   const panel = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const returnFocus = useRef<HTMLButtonElement | null>(null);
-  const allItems = allDashboards(state);
+  const allItems = useMemo(() => allDashboards(state, locateOnce), [state.looseDashboards, state.folders]);
   const dashboardTabs = visibleDashboards(state, allItems);
   const visibleIds = new Set(dashboardTabs.map(item => item.id));
   if (state.activeFolderId === null) dashboardTabs.push(...allItems.filter(item => openedDashboards.includes(item.id) && !visibleIds.has(item.id)));
   const dashboard = allItems.find(item => item.id === state.activeDashboardId);
-  const layout = dashboardPreferences(state, dashboard);
+  useLayoutEffect(() => {
+    if (dashboard) return meter?.mark('layout');
+  }, [state.activeDashboardId]);
+  const layout = useMemo(() => dashboardPreferences(state, dashboard), [state.dashboardDefaults, dashboard?.preferences]);
   const appearance = state.appearance ?? defaultAppearance;
   const theme = (settings ? undefined : dashboard?.theme) ?? appearance.theme;
   const showTicker = !auxiliaryPage && dashboard?.ticker?.enabled === true;
@@ -264,9 +276,21 @@ function Terminal({ workspace: { state, apply: saveWorkspace, commitBuilderProje
     setAppsMenu(null);
   }, [state.activeDashboardId]);
 
-  const savePreference: SavePreference = (key, value, scope) => {
-    if (dashboard) void applyWorkspace({ type: 'set-dashboard-preference', id: dashboard.id, folderId: dashboard.folderId, key, value, scope });
-  };
+  // DashboardGrid is memoized: everything it receives below keeps its identity while the page only opens a menu or ticks a clock.
+  const dashboardId = dashboard?.id, folderId = dashboard?.folderId ?? null;
+  const savePreference: SavePreference = useCallback((key, value, scope) => {
+    if (dashboardId) void applyWorkspace({ type: 'set-dashboard-preference', id: dashboardId, folderId, key, value, scope });
+  }, [applyWorkspace, dashboardId, folderId]);
+  const saveJournalRange = useCallback((range: JournalRange) => { void apply({ type: 'set-journal-date-range', range }); }, [apply]);
+  const team = useMemo(() => account && { profile: account.profile, dashboards: allItems, theme: appearance.theme }, [account?.profile, allItems, appearance.theme]);
+  const drawingSources = useMemo(() => allItems.flatMap(item =>
+    (item.panels ?? []).flatMap(panel => panel.kind === 'chart' && panel.chartSettings?.drawingBook ? [{
+      chartId: panel.id, dashboardId: item.id, folderId: item.folderId,
+      label: item.name + ' · Chart', book: panel.chartSettings.drawingBook,
+    }] : [])), [allItems]);
+  const themeSettings = useMemo(() => dashboardId && <ThemeSettings appearance={appearance} dashboardId={dashboardId} dashboards={allItems} apply={applyWorkspace} />,
+    [appearance, dashboardId, allItems, applyWorkspace]);
+  const showAppsMenu = useCallback((request?: MenuAnchor<HTMLElement>) => setAppsMenu(request ?? null), []);
 
   function showSettings(section: NavigationSection) {
     if (section === 'sign-out') setAccountDialog('sign-out');
@@ -292,10 +316,10 @@ function Terminal({ workspace: { state, apply: saveWorkspace, commitBuilderProje
     setAppsMenu({ anchor: event.currentTarget, point: pointOf(event) });
   }
 
-  function toggleCatalog(event: MouseEvent<HTMLButtonElement>) {
+  const toggleCatalog = useCallback((event: MouseEvent<HTMLButtonElement>) => {
     const anchor = event.currentTarget;
     setCatalogAnchor(current => current ? null : anchor);
-  }
+  }, []);
 
   const closeActionMenu = useCallback(() => setMenuRequest(null), []);
   const closeWorkspaceMenu = useCallback(() => {
@@ -381,26 +405,22 @@ function Terminal({ workspace: { state, apply: saveWorkspace, commitBuilderProje
         onChange={changes => void apply({ type: 'set-dashboard-ticker', id: dashboard.id, folderId: dashboard.folderId, changes })} />}
     </header>
     <main className="workspace" aria-busy={navigationLoading || undefined} aria-label={auxiliaryPage ?? (dashboard ? `Page ${dashboard.name}` : 'Eagle')}>
-      {settings && <SettingsPage section={settings} select={showSettings} apply={settings === 'profile' ? applyProfile : apply} profile={profile} supportHistory={state.supportHistory}
-        onStartTour={() => setAccountDialog('tour')} />}
+      {settings && <Suspense fallback={null}><SettingsPage section={settings} select={showSettings} apply={settings === 'profile' ? applyProfile : apply} profile={profile} supportHistory={state.supportHistory}
+        onStartTour={() => setAccountDialog('tour')} /></Suspense>}
       {appPage && <Suspense fallback={null}><AppStudio key={appPage} page={appPage} state={studioState} commit={commitBuilderProject}
         openBuilder={() => openAppPage('builder')} /></Suspense>}
       {hasPanelGrid && <DashboardGrid key={dashboard.id} dashboard={dashboard} apply={apply} undo={undo}
         alerts={state.assetAlerts} alertHistory={state.assetAlertTriggers} openPositions={state.openPositions} journalTrades={state.journalTrades}
         journalRange={inJournal ? journalRange : undefined}
-        onJournalRange={inJournal ? range => { void apply({ type: 'set-journal-date-range', range }); } : undefined}
+        onJournalRange={inJournal ? saveJournalRange : undefined}
         journalNotebook={state.journalNotebook} journalModelBooks={state.journalModelBooks}
         journalTheses={state.journalTheses} strategies={state.strategies} strategyFolders={state.strategyFolders} journalAuthor={account ? '@' + account.profile.username : state.profile?.name?.trim() || 'Notebook owner'}
-        team={account ? { profile: account.profile, dashboards: allItems, theme: appearance.theme } : undefined}
+        team={team}
         journalMarket={allItems.find(item => item.id === MARKETS_DASHBOARD_ID)?.marketData} aiTerminal={state.aiTerminal}
-        catalogAnchor={catalogAnchor} customApps={state.catalogApps} catalogPreferences={state.catalogPreferences} chartLibrary={state.chartLibrary} drawingSources={allItems.flatMap(item =>
-          (item.panels ?? []).flatMap(panel => panel.kind === 'chart' && panel.chartSettings?.drawingBook ? [{
-            chartId: panel.id, dashboardId: item.id, folderId: item.folderId,
-            label: item.name + ' · Chart', book: panel.chartSettings.drawingBook,
-          }] : []))} layout={layout} onPreference={savePreference}
+        catalogAnchor={catalogAnchor} customApps={state.catalogApps} catalogPreferences={state.catalogPreferences} chartLibrary={state.chartLibrary} drawingSources={drawingSources} layout={layout} onPreference={savePreference}
         appSounds={appearance.appSounds !== false}
-        themeSettings={<ThemeSettings appearance={appearance} dashboardId={dashboard.id} dashboards={allItems} apply={applyWorkspace} />}
-        appsMenu={appsMenu ?? undefined} onAppsMenu={request => setAppsMenu(request ?? null)}
+        themeSettings={themeSettings}
+        appsMenu={appsMenu ?? undefined} onAppsMenu={showAppsMenu}
         onCatalog={setCatalogAnchor} onToggleCatalog={toggleCatalog} onOpenAppPage={openAppPage} />}
     </main>
     <AssetAlertNotice history={state.assetAlertTriggers} />
@@ -415,9 +435,7 @@ function Terminal({ workspace: { state, apply: saveWorkspace, commitBuilderProje
       setAccountDialog(undefined);
       void apply({ type: 'select-dashboard', id: MARKETS_DASHBOARD_ID });
     }} />}
-    {navigationLoading && <div className="eagle-loading" role="status" aria-label="Loading Eagle">
-      <img src="/assets/eagle.png" alt="" />
-    </div>}
+    {navigationLoading && <EagleLoading />}
     {fullScreenError && <div className="storage-warning" role="alert">The browser could not enter or exit full screen.</div>}
     {warning && <div className="storage-warning" role="alert">{warning}</div>}
     {open && <WorkspaceMenu state={state} allItems={allItems} apply={apply} panel={panel} brand={brand} arrow={arrow} onOpenDashboards={ids => {

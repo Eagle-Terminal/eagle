@@ -30,7 +30,7 @@ const labelled = (container: HTMLElement, label: string) => {
 
 function fill(container: HTMLElement) {
   const form = container.querySelector('form')!;
-  form.querySelector<HTMLInputElement>('[name=email]')!.value = email;
+  form.querySelector<HTMLInputElement>('[name=identifier]')!.value = email;
   return dispatch(form, new window.Event('submit', { bubbles: true, cancelable: true }));
 }
 
@@ -41,6 +41,37 @@ afterEach(async () => {
   localStorage.clear();
   sessionStorage.clear();
   window.history.replaceState(null, '', '/');
+});
+
+test('switching between login and registration keeps the Eagle header and clears password and handle', async t => {
+  const { config } = setup(t, 'screens');
+  const requests = t.mock.method(globalThis, 'fetch', async () => Response.json({}));
+  const Login = await createAccess(config, null);
+  const { container } = await render(<Login />);
+  const header = container.querySelector('header.topbar .brand-wordmark');
+  assert.ok(header);
+  assert.equal(container.querySelector('h1')!.textContent, 'Sign in to Eagle');
+  const identifier = container.querySelector<HTMLInputElement>('[name=identifier]')!;
+  const secret = container.querySelector<HTMLInputElement>('[name=password]')!;
+  identifier.value = '@Trader';
+  secret.value = password;
+  assert.equal(secret.type, 'password');
+  await click(container.querySelector('[aria-label="Show password"]')!);
+  assert.equal(secret.type, 'text');
+  await click(container.querySelector('[aria-label="Hide password"]')!);
+  assert.equal(secret.type, 'password');
+  await click(labelled(container, 'Sign up'));
+  assert.equal(container.querySelector('header.topbar .brand-wordmark'), header);
+  assert.equal(container.querySelector('h1')!.textContent, 'Create your account');
+  assert.equal(labelled(container, 'Create account').type, 'submit');
+  assert.equal(container.querySelector('[name=password]'), null);
+  assert.equal(identifier.type, 'email');
+  assert.equal(identifier.value, '');
+  identifier.value = email;
+  await click(labelled(container, 'Sign in'));
+  assert.equal(container.querySelector<HTMLInputElement>('[name=password]')!.value, '');
+  assert.equal(identifier.value, email);
+  assert.equal(requests.mock.callCount(), 0);
 });
 
 test('sign-up needs no invitation, asks for no password and never reveals an existing account', async t => {
@@ -55,7 +86,7 @@ test('sign-up needs no invitation, asks for no password and never reveals an exi
   const shown = new Set<string>();
   for (let index = 1; index <= 3; index++) {
     const view = await render(<Login />);
-    await click(labelled(view.container, 'Create account'));
+    await click(labelled(view.container, 'Sign up'));
     // A password chosen before the address is confirmed proves nothing.
     assert.equal(view.container.querySelector('[type=password]'), null);
     await fill(view.container);
@@ -84,7 +115,7 @@ test('rate limits have a distinct message and private errors stay private', asyn
   t.mock.method(globalThis, 'fetch', async () => replies.shift());
   const Login = await createAccess(config, null);
   const { container } = await render(<Login />);
-  await click(labelled(container, 'Create account'));
+  await click(labelled(container, 'Sign up'));
   await fill(container);
   assert.match(container.textContent!, /Too many attempts/);
   await fill(container);
@@ -110,6 +141,8 @@ test('an email confirmation requires a new password before it can replace the sa
   });
   const Confirmed = await createAccess(config, link);
   const { container } = await render(<Confirmed />);
+  assert.ok(container.querySelector('header.topbar .brand-wordmark'));
+  assert.equal(container.querySelector('#access-title')?.textContent, 'Create your password');
   assert.match(container.textContent!, /Email confirmed.*Choose a password.*new@example\.com/);
   assert.deepEqual(calls, ['GET /auth/v1/user']);
   assert.equal(localStorage.getItem(storage), 'another-account');
@@ -257,4 +290,24 @@ test('suspension is described as reversible and revocation as permanent without 
   await click(labelled(container, 'Retry'));
   assert.match(container.textContent!, /permanently revoked/);
   assert.deepEqual([...container.querySelectorAll('button')].map(item => item.textContent), ['Sign out']);
+});
+
+test('sign-in accepts a Team handle and establishes the standard Supabase session', async t => {
+  const { config } = setup(t, 'username');
+  const tokenPair = { access_token, refresh_token: 'by-username' };
+  const setSession = t.mock.method(AuthClient.prototype, 'setSession', async () => ({ data: { session: null, user }, error: null }));
+  const request = t.mock.method(globalThis, 'fetch', async () => Response.json(tokenPair));
+  const Login = await createAccess(config, null);
+  const { container } = await render(<Login />);
+  const form = container.querySelector('form')!;
+  assert.match(form.textContent!, /Email or username/);
+  form.querySelector<HTMLInputElement>('[name=identifier]')!.value = ' @Trader.1 ';
+  form.querySelector<HTMLInputElement>('[name=password]')!.value = password;
+  await dispatch(form, new window.Event('submit', { bubbles: true, cancelable: true }));
+  assert.equal(request.mock.callCount(), 1);
+  const [url, options] = request.mock.calls[0].arguments as unknown as [string, RequestInit];
+  assert.equal(url, '/api/access');
+  assert.equal(new Headers(options.headers).get('X-Eagle-Sign-In'), 'username');
+  assert.deepEqual(JSON.parse(String(options.body)), { username: 'Trader.1', password });
+  assert.deepEqual(setSession.mock.calls[0].arguments, [tokenPair]);
 });

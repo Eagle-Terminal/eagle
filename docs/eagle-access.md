@@ -37,6 +37,12 @@ Somente em homologação, `EAGLE_ACCESS_PREVIEW_ONLY=1` permite validar identida
 6. Na prévia isolada, confirme HTTP 401 sem sessão, HTTP 403 para dados com conta pendente e sucesso para uma conta aprovada. Valide o cadastro, a confirmação de e-mail, o Google, a saída e a recuperação de senha com as URLs de retorno do ambiente. Teste os serviços de mercado com a sessão autorizada.
 7. Após aprovação, gere outro build com a configuração exclusiva de produção. Confira a recusa anônima e o acesso autorizado antes de mudar o tráfego. Não reutilize o bundle de homologação.
 
+### Login por nome de usuário
+
+O usuário com acesso ativo pode entrar com o e-mail ou com o nome de usuário do Team, com ou sem @. As duas opções usam a mesma senha do Supabase. O endereço de e-mail continua obrigatório no cadastro e na recuperação de senha. Usuários que só usavam Google podem definir uma senha pelo fluxo de recuperação antes de usar o nome de usuário.
+
+Aplique a migração de login por nome de usuário antes do novo build e confira o item username_signin.server_only no readiness.sql. A consulta que relaciona o nome ao e-mail fica restrita ao servidor. O PostgreSQL limita as tentativas por rede e por minuto antes da verificação de senha. O Supabase continua emitindo as sessões, e a API aplica as mesmas regras de aprovação, suspensão e revogação.
+
 ## Primeiro proprietário
 
 1. Confirme o projeto, as URLs de retorno do Auth e a entrega de e-mail.
@@ -102,7 +108,7 @@ Para interromper novos cadastros, desligue o cadastro no Auth. Isso não afeta a
 
 ## Banco, API e sincronização
 
-As migrações estão em `supabase/migrations`. A primeira cria as tabelas e as regras de acesso. A segunda exige um convite do Auth e uma sessão nova ao reativar uma conta. A terceira confere o prazo do convite, verifica novamente as sessões após esperas por bloqueios, amplia a auditoria e detecta lacunas na sincronização. As três seguintes vinculam Team, teses e catálogo ao mesmo controle de sessão. A migração `20261222112410_journal_collaborators.sql` libera o compartilhamento de dashboards do Journal por link. As demais implementam o [núcleo de persistência](persistence.md), a sincronização de workspace, Journal e Builder, a integração da Biblioteca Pública, o cadastro com aprovação manual e o monitoramento. Aplique todas em ordem em bases novas. Em bases com IAM instalado, confira as versões e aplique apenas as pendentes. Veja [permissões do Team](team-accounts.md). O SQL histórico da biblioteca está em `docs` para consulta. Não o aplique ao projeto novo.
+As migrações estão em `supabase/migrations`. A primeira cria as tabelas e as regras de acesso. A segunda exige um convite do Auth e uma sessão nova ao reativar uma conta. A terceira confere o prazo do convite, verifica novamente as sessões após esperas por bloqueios, amplia a auditoria e detecta lacunas na sincronização. As três seguintes vinculam Team, teses e catálogo ao mesmo controle de sessão. A migração `20261222112410_journal_collaborators.sql` libera o compartilhamento de dashboards do Journal por link. As demais implementam o [núcleo de persistência](persistence.md), a sincronização de workspace, Journal e Builder, a integração da Biblioteca Pública, o cadastro com aprovação manual, o monitoramento e o login por nome de usuário. Aplique todas em ordem em bases novas. Em bases com IAM instalado, confira as versões e aplique apenas as pendentes. Veja [permissões do Team](team-accounts.md). O SQL histórico da biblioteca está em `docs` para consulta. Não o aplique ao projeto novo.
 
 - `iam.accounts`, `iam.invites`, `iam.profiles` e `iam.files` guardam acesso, convites, perfil e metadados de arquivos. A fase 2 não habilita uploads remotos.
 - `ops.audit_events` registra decisões sem corpo de comandos. Novos eventos de criação, cancelamento e aceitação de convites incluem `invite_id`. As mudanças via `setRole` registram `role_before` e `role_after`. `ops.sync_heads`, `ops.changes` e `ops.receipts` separam posição da conta, lotes e comprovantes de reenvio.

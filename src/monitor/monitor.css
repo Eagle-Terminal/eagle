@@ -7,7 +7,28 @@
   background:var(--surface-base, #000);
   font:14px/1.35 Arial, sans-serif;
   font-variant-numeric:tabular-nums;
+  display:flex; flex-direction:column;
 }
+.eagleMonitor .monitorSections {display:flex;flex:none;gap:22px;margin:0 16px;border-bottom:1px solid var(--control-line, #303030)}
+.monitorSections button {padding:8px 0;color:var(--muted);border-bottom:2px solid transparent}
+.monitorSections button[aria-pressed=true] {border-color:var(--gold);color:var(--gold)}
+.warehouseMonitor {padding:16px 16px 40px}
+.warehouseMonitor h2 {font-size:17px;margin:26px 0 6px}
+.warehouseMonitor p {color:var(--muted);margin:6px 0}
+.warehouseMonitor :is(.warehouseWarning,summary) {color:var(--gold)}
+.warehouseMonitor summary {cursor:pointer}
+.warehouseFacts {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));gap:12px}
+.warehouseFacts div {border:1px solid var(--control-line, #303030);background:var(--surface-panel, #060606);padding:16px;border-radius:8px}
+.warehouseFacts dt,.warehouseFacts small {color:var(--muted)}
+.warehouseFacts dd {font-size:24px;margin:6px 0}
+.warehousePages {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.warehousePages :is(h1,h2) {margin-right:auto}
+.warehousePages button {padding:6px 12px;color:var(--gold);border:1px solid;border-radius:6px}
+.warehouseScroll {overflow:auto;margin:12px 0}
+.warehouseMonitor table {width:100%;border-collapse:collapse;white-space:nowrap}
+.warehouseMonitor :is(td,th) {padding:9px 12px;text-align:right;border-bottom:1px solid var(--control-line, #303030)}
+.warehouseMonitor thead th {color:var(--muted);background:var(--surface-raised, #111);font-weight:500}
+.warehouseMonitor th:first-child {text-align:left}
 @scope (.eagleMonitor) {
 .apiMonitor {
   --edge:var(--control-line, #303030);
@@ -15,7 +36,7 @@
   --pad:clamp(8px, 1.15cqw, 20px);
   display:flex;
   flex-direction:column;
-  height:100%;
+  flex:1 1 auto; min-height:0;
   padding:clamp(8px, 1.6cqh, 16px) clamp(10px, 1.2cqw, 16px) clamp(10px, 2cqh, 22px);
 }
 h1, p { margin:0; }

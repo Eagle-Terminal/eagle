@@ -8,8 +8,16 @@
     <link rel="icon" type="image/png" href="/assets/eagle.png" />
     <title>Eagle</title>
     <style>
-      .eagle-loading { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; pointer-events: none; background: color-mix(in srgb, var(--surface-base, #000) 90%, transparent); }
+      html { background: #000; }
+      .eagle-loading { position: fixed; inset: 0; z-index: 120; display: grid; place-content: center; justify-items: center; gap: 12px; background: #000; }
       .eagle-loading img { width: 96px; height: 96px; object-fit: contain; }
+      .eagle-loading::after {
+        content: ""; width: 22px; height: 22px; border-radius: 50%;
+        background: conic-gradient(from 25deg, #322918 0deg 125deg, #775f36 245deg, #e0b669 335deg, #f3d28f 360deg);
+        mask: radial-gradient(closest-side, transparent 80%, #000 84% 95%, transparent 100%);
+        animation: eagle-spin 1.05s linear infinite;
+      }
+      @keyframes eagle-spin { to { transform: rotate(360deg); } }
     </style>
   </head>
   <body>

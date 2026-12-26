@@ -69,6 +69,11 @@ export class TimeScale {
     return this.width - (this.rightOffset + (this.last - i) + 0.5) * this.spacing
   }
 
+  /** Os termos de `indexToX`, para os laços por barra fazerem a mesma conta sem uma chamada por ponto. */
+  line(): { width: number; right: number; last: number; spacing: number } {
+    return { width: this.width, right: this.rightOffset, last: this.last, spacing: this.spacing }
+  }
+
   xToIndex(x: number): number {
     return this.last + this.rightOffset + 0.5 - (this.width - x) / this.spacing
   }

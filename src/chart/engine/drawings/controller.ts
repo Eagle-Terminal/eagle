@@ -122,7 +122,7 @@ export class DrawingController {
     this.tool = tool
     if (tool) this.select([])
     this.emit({ type: 'tool', tool })
-    this.chart.invalidate('top')
+    this.chart.invalidate('drawings')
   }
 
   /** Troca os desenhos (abrir um símbolo): sem desfazer, sem eventos de gravação. */
@@ -145,7 +145,7 @@ export class DrawingController {
     const keep = (e: UndoEntry) => !e.drawingIds || (changedIds && !e.drawingIds.some((id) => changedIds.has(id)))
     this.undoStack = this.undoStack.filter(keep)
     this.redoStack = this.redoStack.filter(keep)
-    this.chart.invalidate('all')
+    this.chart.invalidate('drawings')
   }
 
   /** Aplica Hide All / Hide All Annotations ao desenho. */
@@ -160,14 +160,14 @@ export class DrawingController {
     this.timeframe = tf
     for (const d of this.drawings()) this.decorate(d)
     this.select(this.selected().filter((d) => !d.invisible))
-    this.chart.invalidate('all')
+    this.chart.invalidate('drawings')
   }
 
   setFlags(flags: Partial<Pick<DrawingController, 'hideAll' | 'hideAnnotations' | 'lockAll' | 'quickDraw' | 'magnet'>>): void {
     Object.assign(this, flags)
     for (const d of this.drawings()) this.decorate(d)
     if (this.hideAll) this.select([])
-    this.chart.invalidate('all')
+    this.chart.invalidate('drawings')
   }
 
   // --- seleção -----------------------------------------------------------------------------------
@@ -186,7 +186,7 @@ export class DrawingController {
     this.chart.selected = first
     this.chart.emitPrimitive('select', first?.id ?? null)
     this.emit({ type: 'select', ids: items.map((p) => p.id) })
-    this.chart.invalidate('all')
+    this.chart.invalidate('drawings')
   }
 
   selectIds(ids: string[]): void {
@@ -279,11 +279,11 @@ export class DrawingController {
       specs.forEach((s, i) => ds[i].assign(s))
       ds.forEach((d) => this.decorate(d))
       this.emit({ type: 'change', drawings: ds })
-      this.chart.invalidate('all')
+      this.chart.invalidate('drawings')
     }
     this.pushDrawing(ds, { undo: () => apply(before), redo: () => apply(after) })
     this.emit({ type: 'change', drawings: ds })
-    this.chart.invalidate('all')
+    this.chart.invalidate('drawings')
   }
 
   /** Apaga (Delete, lixeira, Tree, Clear All). Travados ficam. */
@@ -303,12 +303,12 @@ export class DrawingController {
       if (this.chart.selected && ds.includes(this.chart.selected as Drawing)) this.chart.selected = null
       this.emit({ type: 'delete', drawings: ds })
       this.emit({ type: 'select', ids: [...this.selection].map((p) => p.id) })
-      this.chart.invalidate('all')
+      this.chart.invalidate('drawings')
     }
     const put = () => {
       ds.forEach((d, i) => this.insertAt(d, z[i]))
       this.emit({ type: 'restore', drawings: ds })
-      this.chart.invalidate('all')
+      this.chart.invalidate('drawings')
     }
     this.pushDrawing(ds, { undo: put, redo: take })
     take()
@@ -338,7 +338,7 @@ export class DrawingController {
     const move = (z: number, dir: 'front' | 'back') => {
       this.insertAt(d, z)
       this.emit({ type: 'reorder', drawing: d, to: dir })
-      this.chart.invalidate('all')
+      this.chart.invalidate('drawings')
     }
     this.pushDrawing([d], { undo: () => move(from, from === 0 ? 'back' : 'front'), redo: () => move(to === 'front' ? Infinity : 0, to) })
     move(to === 'front' ? Infinity : 0, to)
@@ -373,12 +373,12 @@ export class DrawingController {
         this.selection.delete(d)
         d.selected = false
         this.emit({ type: 'delete', drawings: [d] })
-        this.chart.invalidate('all')
+        this.chart.invalidate('drawings')
       },
       redo: () => {
         this.insertAt(d, Infinity)
         this.emit({ type: 'restore', drawings: [d] })
-        this.chart.invalidate('all')
+        this.chart.invalidate('drawings')
       },
     })
   }
@@ -403,7 +403,7 @@ export class DrawingController {
     d.preview = true
     this.creating = d
     this.placed = 1
-    this.chart.invalidate('top')
+    this.chart.invalidate('drawings')
   }
 
   private placePoint(x: number, y: number, mods: Mods): void {
@@ -430,7 +430,7 @@ export class DrawingController {
     if (!this.creating) return
     this.creating = null
     this.placed = 0
-    this.chart.invalidate('top')
+    this.chart.invalidate('drawings')
   }
 
   get isCreating(): boolean {
@@ -443,14 +443,14 @@ export class DrawingController {
     const p = this.anchorAt(x, y, mods.ctrl)
     this.ruler = { d: Drawing.create('measure', [p, { ...p }], {}, 'ruler'), fixed: false }
     this.emit({ type: 'ruler', active: true })
-    this.chart.invalidate('top')
+    this.chart.invalidate('drawings')
   }
 
   clearRuler(): void {
     if (!this.ruler) return
     this.ruler = null
     this.emit({ type: 'ruler', active: false })
-    this.chart.invalidate('top')
+    this.chart.invalidate('drawings')
   }
 
   // --- ponteiro ----------------------------------------------------------------------------------
@@ -469,7 +469,7 @@ export class DrawingController {
     if (this.ruler) {
       this.ruler.d.anchors[1] = this.anchorAt(x, y, mods.ctrl)
       this.ruler.fixed = true
-      this.chart.invalidate('top')
+      this.chart.invalidate('drawings')
       return true
     }
     if (this.creating) {
@@ -524,18 +524,18 @@ export class DrawingController {
     if (!view) return false
     if (this.ruler && !this.ruler.fixed) {
       this.ruler.d.anchors[1] = this.anchorAt(x, y, mods.ctrl)
-      this.chart.invalidate('top')
+      this.chart.invalidate('drawings')
     }
     if (this.creating) {
       this.creating.anchors[this.placed] = this.anchorAt(x, y, mods.ctrl)
-      this.chart.invalidate('top')
+      this.chart.invalidate('drawings')
     }
     const drag = this.drag
     if (!drag) return false
     if (drag.kind === 'area') {
       drag.x1 = x
       drag.y1 = y
-      this.chart.invalidate('top')
+      this.chart.invalidate('drawings')
       return true
     }
     if (drag.kind === 'handle') {
@@ -543,7 +543,7 @@ export class DrawingController {
       const p = this.anchorAt(x, y, mods.ctrl)
       drag.d.moveHandle(drag.k, view.timeToX(p.time), view.priceToY(p.price), view)
       drag.moved = true
-      this.chart.invalidate('all')
+      this.chart.invalidate('drawings')
       return true
     }
     if (!drag.moved && Math.hypot(x - drag.x, y - drag.y) < 2) return true
@@ -564,7 +564,7 @@ export class DrawingController {
         it.d.moveBy(x - drag.x, y - drag.y, view)
       }
     }
-    this.chart.invalidate('all')
+    this.chart.invalidate('drawings')
     return true
   }
 
@@ -577,7 +577,7 @@ export class DrawingController {
       const area = rectOf({ x: drag.x0, y: drag.y0 }, { x: drag.x1, y: drag.y1 })
       const found = view && area.right - area.left > 2 ? this.drawings().filter((d) => d.intersects(area, view)) : []
       if (found.length) this.select(found)
-      this.chart.invalidate('top')
+      this.chart.invalidate('drawings')
       return
     }
     if (drag.kind === 'handle') {
@@ -611,7 +611,7 @@ export class DrawingController {
     }
     this.cancelCreate()
     this.clearRuler()
-    this.chart.invalidate('all')
+    this.chart.invalidate('drawings')
   }
 
   /** Fim de arrasto: o passo de desfazer e o evento `change` (o original grava no fim do arrasto). */
@@ -620,7 +620,7 @@ export class DrawingController {
     const apply = (specs: DrawingSpec[]) => {
       specs.forEach((s, i) => ds[i].assign(s))
       this.emit({ type: 'change', drawings: ds })
-      this.chart.invalidate('all')
+      this.chart.invalidate('drawings')
     }
     this.pushDrawing(ds, { undo: () => apply(before), redo: () => apply(after) })
     this.emit({ type: 'change', drawings: ds })
@@ -637,7 +637,7 @@ export class DrawingController {
       const h = d === prim
       if (d.hovered !== h) {
         d.hovered = h
-        this.chart.invalidate('all')
+        this.chart.invalidate('drawings')
       }
     }
     if (!hit) return null

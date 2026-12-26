@@ -1,16 +1,18 @@
+import { baseline } from '../eagleTimings.ts';
 import { eagleFetch } from '../eagleFetch.ts';
 import { dailyRevision, observeDailyRevision, onDailyRevision, resetDailyRevisions } from './dailyRevision.ts';
+import { HEADS_PER_REQUEST, headBatch, type HeadBatch } from './historyHeads.ts';
 import { panelRequest } from './panelRequests.ts';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { groupDailyBars, exchangeChartTime, nextTimeframeStart } from './barAggregation.ts';
 import type { Bar } from './barAggregation.ts';
 import type { HistoryNeed } from './chartView.ts';
 import { HISTORY_INITIAL_BARS, HISTORY_SEARCH, historyIntervalOf, historyIntervalsFor, historySymbolFor,
-  historyTimeframesFor, isHistorySeries, isHistorySymbol } from './historyUniverse.ts';
+  historyTimeframesFor, isHistorySeries, isHistorySymbol, isIntradayBase } from './historyUniverse.ts';
 import type { HistoryInterval, HistoryTimeframe } from './historyUniverse.ts';
 import { INTRADAY_BASES, basePerBar, groupClock, intradayBase, intradayMinutes, intradayNeed, intradayStretch, isIntradayTimeframe, sameBar, sessionLimits } from './intraday.ts';
 import type { IntradayTimeframe, SessionMode } from './intraday.ts';
-import { liveAnswered, useLiveSessions, withLiveSession, withProvisionalDaily } from './liveSession.ts';
+import { liveStatus, retryLiveSession, useLiveSessions, withLiveSession, withProvisionalDaily } from './liveSession.ts';
 import type { LiveSession } from './liveSession.ts';
 
 export const historyPilot = import.meta.env?.EAGLE_HISTORY_PILOT === true;
@@ -35,9 +37,11 @@ export type RangeRequest = { before: number; bars: number; after?: number; backg
 export type HistoryPlan = { segment?: Segment; request?: 'head' | RangeRequest; limited: boolean };
 
 // Series kept in the browser: the 17 pilot assets in 1D and 1h, measured against 24 on 03/12/2026; with the catalog
-// and the intraday bases, any 60 series and 150,000 bars (about 15 MB; a 12h chart of 300 sessions holds 9,600 bars of
-// 30m). Past it, the least recently used series go first; a series shown by a mounted chart is never removed.
-const DEFAULT_MAX_SERIES = 60;
+// and the intraday bases, 150,000 bars (about 15 MB; a 12h chart of 300 sessions holds 9,600 bars of 30m). The bars are
+// what takes memory: with a limit of 60 series, leaving a dashboard of 100 assets dropped 40 of them, of 500 bars each,
+// to ask for them again on the way back. Past a limit, the least recently used series go first; a series shown by a
+// mounted chart is never removed.
+const DEFAULT_MAX_SERIES = 300;
 const DEFAULT_MAX_BARS = 150_000;
 const MAX_ANSWERED_RANGES = 64;
 const MAX_REQUEST_BARS = 5000; // MAX_RANGE_BARS of the service
@@ -71,6 +75,11 @@ const listeners = new Map<SeriesKey, Map<() => void, () => HistoryNeed | undefin
 let fetches = 0;
 let evictions = 0;
 let receivedBars = 0;
+// How long a page of older bars takes to arrive: a slow one counts at once and is forgotten little by little.
+const DEFAULT_LEAD_MS = 400;
+let lead = DEFAULT_LEAD_MS;
+/** The ms to expect from asking for older bars to having them, the wait at the service included. */
+export const historyLead = () => lead;
 let revisionResets = 0;
 // Requests of this page, newest last: for the measurements of what was fetched and what came from the cache.
 const log: { series: string; request: string; received: number; ms: number }[] = [];
@@ -111,6 +120,16 @@ export function pineLiveDaily(bars: readonly Bar[], stored: readonly Bar[], need
   return end === null ? daily : daily.filter(bar => bar.time <= end);
 }
 
+/** Two ordered lists as one; on the same time the bar of `added` wins. Older pages do not overlap and are only placed first. */
+function joinBars(held: Bar[], added: Bar[]) {
+  if (!held.length || !added.length) return held.length ? held : added;
+  if (added.at(-1)!.time < held[0].time) return added.concat(held);
+  if (held.at(-1)!.time < added[0].time) return held.concat(added);
+  const byTime = new Map(held.map(bar => [bar.time, bar]));
+  for (const bar of added) byTime.set(bar.time, bar);
+  return [...byTime.values()].sort((a, b) => a.time - b.time);
+}
+
 /** Adds a stretch, joining it with every stretch it overlaps or touches; on the same time the added bar wins. */
 export function mergeSegment(segments: readonly Segment[], added: Segment): Segment[] {
   let merged = added;
@@ -120,10 +139,7 @@ export function mergeSegment(segments: readonly Segment[], added: Segment): Segm
       rest.push(segment);
       continue;
     }
-    const byTime = new Map(segment.bars.map(bar => [bar.time, bar]));
-    for (const bar of merged.bars) byTime.set(bar.time, bar);
-    merged = { from: Math.min(segment.from, merged.from), to: Math.max(segment.to, merged.to),
-      bars: [...byTime.values()].sort((a, b) => a.time - b.time) };
+    merged = { from: Math.min(segment.from, merged.from), to: Math.max(segment.to, merged.to), bars: joinBars(segment.bars, merged.bars) };
   }
   return [...rest, merged].sort((a, b) => a.from - b.from);
 }
@@ -238,14 +254,35 @@ async function failureOf(response: Response) {
   return reason;
 }
 
-function load(key: SeriesKey, request: 'head' | RangeRequest): Promise<void> {
+// Quiet loads someone else came to wait for: they are told like any other.
+const awaited = new Set<string>();
+
+/**
+ * The size a head request may ask for: only an intraday base, above its default head and within one request.
+ * Undefined otherwise, for the plain head.
+ */
+export const validHeadBars = (interval: unknown, bars: number | undefined) =>
+  isIntradayBase(interval) && bars !== undefined && Number.isSafeInteger(bars) &&
+    bars > HISTORY_INITIAL_BARS[interval] && bars <= MAX_REQUEST_BARS ? bars : undefined;
+
+/**
+ * `quiet`: the bars go to the cache and the charts are not told yet (showHistory). `batch`: the request that brings this head.
+ * `headBars`: a head larger than the default (validHeadBars); a request already in flight is shared and the rest planned
+ * after it.
+ */
+function load(key: SeriesKey, request: 'head' | RangeRequest, quiet = false, batch?: HeadBatch, headBars?: number): Promise<void> {
   const id = requestId(key, request);
   // Two views approaching the same boundary can use the same page. Re-plan any remaining bars once it arrives.
   const pendingId = request === 'head' ? id : requestId(key, { ...request, bars: 0 });
   const pending = inFlight.get(pendingId);
-  if (pending) return pending;
+  if (pending) {
+    if (!quiet) awaited.add(pendingId);
+    return pending;
+  }
   const [symbol, interval] = key.split('|');
   const params = new URLSearchParams({ symbol, interval });
+  const headHint = request === 'head' ? validHeadBars(interval, headBars) : undefined;
+  if (headHint) params.set('headBars', String(headHint));
   if (request !== 'head') {
     params.set('before', String(request.before));
     params.set('bars', String(request.bars));
@@ -255,7 +292,8 @@ function load(key: SeriesKey, request: 'head' | RangeRequest): Promise<void> {
   fetches++;
   const startedAt = performance.now();
   const cancel = new AbortController();
-  const promise = eagleFetch('/api/chart-history?' + params, { signal: AbortSignal.any([AbortSignal.timeout(HISTORY_TIMEOUT_MS), cancel.signal]) }).catch((error: unknown) => {
+  const signal = AbortSignal.any([AbortSignal.timeout(HISTORY_TIMEOUT_MS), cancel.signal]);
+  const promise = (batch ? batch.get(symbol, signal) : eagleFetch('/api/chart-history?' + params, { signal })).catch((error: unknown) => {
     throw new HistoryLoadError(cancel.signal.aborted ? 'cancelled' : (error as Error)?.name === 'TimeoutError' ? 'timeout' : 'network');
   }).then(async response => {
     const receivedAt = Date.now();
@@ -293,6 +331,8 @@ function load(key: SeriesKey, request: 'head' | RangeRequest): Promise<void> {
     const valid = Number.isSafeInteger(ttl) && receivedAt + ttl > now;
     const expiresAt = request === 'head' ? (valid ? receivedAt + ttl : now + 30_000) : current?.expiresAt ?? 0;
     receivedBars += bars.length;
+    const elapsed = performance.now() - startedAt;
+    if (request !== 'head') lead = Math.min(10_000, Math.max(elapsed, lead * 0.7 + elapsed * 0.3));
     log.push({ series: key, request: request === 'head' ? 'head' : `before ${request.before}${request.after ? ' after ' + request.after : ''} bars ${request.bars}`,
       received: bars.length, ms: Math.round(performance.now() - startedAt) });
     if (log.length > 200) log.shift();
@@ -303,8 +343,9 @@ function load(key: SeriesKey, request: 'head' | RangeRequest): Promise<void> {
       : current?.incomplete;
     remember(key, { expiresAt, incomplete, trimmed: request !== 'head' && current?.trimmed, segments: next, answered, revision: revision ?? current?.revision });
     evict();
-    listeners.get(key)?.forEach((_, listener) => listener());
+    if (!quiet || awaited.has(pendingId)) showHistory([key]);
   }).finally(() => {
+    if (inFlight.get(pendingId) === promise) awaited.delete(pendingId);
     if (inFlight.get(pendingId) === promise) inFlight.delete(pendingId);
     if (cancels.get(pendingId) === cancel) cancels.delete(pendingId);
   });
@@ -358,6 +399,50 @@ export async function metricHistoryHead(symbol: HistorySymbol, interval: History
   }
 }
 
+/**
+ * Loads up to `bars` newest bars of a series no chart shows yet, through the same cache and requests as the charts'. It
+ * does not pin the series; `wanted` is read before each request, and `withdrawHistory` stops the one in flight.
+ * `headBars`: the size of the head of a series with nothing cached, when the chart to come already tells it.
+ */
+export async function preloadHistory(symbol: HistorySymbol, interval: HistoryInterval, bars: number, wanted: () => boolean,
+  headBars?: number) {
+  const key = keyOf(symbol, interval);
+  // The head, and the older bars a grouped timeframe or a long warm-up adds to it.
+  for (let request = 0; request < 3 && wanted(); request++) {
+    const entry = series.get(key);
+    const missing = entry?.trimmed ? 'head' : planHistory(entry?.segments ?? [], { end: null, bars }, fresh(key),
+      range => !!entry?.answered.has(requestId(key, range))).request;
+    if (!missing) return;
+    await load(key, missing === 'head' ? missing : { ...missing, background: true }, false, undefined,
+      entry?.segments.length ? undefined : headBars);
+  }
+}
+
+/** Tells the charts that bars loaded quietly are in the cache. */
+export function showHistory(keys: Iterable<string>) {
+  for (const key of keys) listeners.get(key as SeriesKey)?.forEach((_, listener) => listener());
+}
+
+/**
+ * Asks for older bars of a series on screen: `bars` before the chart time `time`, less those the cache already holds.
+ * Undefined when nothing is missing, the history starts there, or the bars of the open charts already fill the cache:
+ * the series no chart shows make room for them. The charts are told by showHistory.
+ */
+export function extendHistory(symbol: HistorySymbol, interval: HistoryInterval, time: number, bars: number, background: boolean) {
+  const key = keyOf(symbol, interval);
+  const entry = series.get(key);
+  if (!entry) return;
+  const { request } = planHistory(entry.segments, { end: time, bars: bars + 1 }, true, range => entry.answered.has(requestId(key, range)));
+  if (!request || request === 'head') return;
+  const inUse = [...series].reduce((sum, [id, { segments }]) => sum + (listeners.get(id)?.size ? barCount(segments) : 0), 0);
+  const room = maxBars - inUse;
+  if (room <= 0) return;
+  return load(key, { ...request, bars: Math.min(request.bars, room), ...(background && { background }) }, true);
+}
+
+/** Withdraws the requests in flight of a series, unless a chart or another consumer waits for it. */
+export const withdrawHistory = (symbol: HistorySymbol, interval: HistoryInterval) => cancelUnwatched(keyOf(symbol, interval));
+
 // Stretches asked of SQLite only (`source=stored`), by series and start: each is asked once per page.
 const storedAsked = new Set<string>();
 let storedFetches = 0;
@@ -394,7 +479,9 @@ function loadStored(key: SeriesKey, before: number, bars: number) {
 /** Tells this component when any chart loads part of the given series, and keeps them out of the eviction. */
 const recentNeed: HistoryNeed = { end: null, bars: 1 };
 
-function useSeriesListeners(keys: readonly SeriesKey[], need: HistoryNeed | ((key: SeriesKey) => HistoryNeed | undefined) = recentNeed) {
+const GATHER_MS = 100;
+
+function useSeriesListeners(keys: readonly SeriesKey[], need: HistoryNeed | ((key: SeriesKey) => HistoryNeed | undefined) = recentNeed, gathered = false) {
   const [, render] = useState(0);
   const wantedWindow = useRef(need);
   wantedWindow.current = need;
@@ -402,7 +489,19 @@ function useSeriesListeners(keys: readonly SeriesKey[], need: HistoryNeed | ((ke
   useEffect(() => {
     if (!id) return;
     let active = true;
-    const receive = () => { if (active) render(value => value + 1); };
+    let timer: ReturnType<typeof setTimeout> | undefined, late = false;
+    const update = () => { if (active) render(value => value + 1); };
+    // A list of many series shows the first one at once and the others in groups, not a render of its panels for each.
+    // A batch brings many at the same moment as the bars of a chart: as a transition, the panels let the chart draw first.
+    const show = gathered ? () => startTransition(update) : update;
+    const receive = !gathered ? show : () => {
+      if (timer !== undefined) { late = true; return; }
+      show();
+      timer = setTimeout(function next() {
+        timer = late ? setTimeout(next, GATHER_MS) : undefined;
+        if (late) { late = false; show(); }
+      }, GATHER_MS);
+    };
     const subscriptions = (id.split(',') as SeriesKey[]).map(key => {
       const subscribers = listeners.get(key) ?? new Map();
       listeners.set(key, subscribers.set(receive, () => {
@@ -415,6 +514,7 @@ function useSeriesListeners(keys: readonly SeriesKey[], need: HistoryNeed | ((ke
     });
     return () => {
       active = false;
+      clearTimeout(timer);
       for (const [key, subscribers] of subscriptions) {
         subscribers.delete(receive);
         if (!subscribers.size && listeners.get(key) === subscribers) listeners.delete(key);
@@ -424,7 +524,7 @@ function useSeriesListeners(keys: readonly SeriesKey[], need: HistoryNeed | ((ke
       // Series no chart shows any more become candidates for removal.
       evict();
     };
-  }, [id]);
+  }, [id, gathered]);
 }
 
 /**
@@ -434,7 +534,7 @@ function useSeriesListeners(keys: readonly SeriesKey[], need: HistoryNeed | ((ke
 export function useHistorySeries(symbols: readonly HistorySymbol[], interval?: HistoryInterval, concurrency = Infinity, retainedBars = 1) {
   const keys = interval ? [...new Set(symbols)].map(symbol => keyOf(symbol, interval)) : [];
   const id = keys.join(',');
-  useSeriesListeners(keys, { end: null, bars: retainedBars });
+  useSeriesListeners(keys, { end: null, bars: retainedBars }, keys.length > concurrency);
   const [failed, setFailed] = useState<{ id: string; keys: SeriesKey[] }>();
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(() => {
@@ -451,19 +551,26 @@ export function useHistorySeries(symbols: readonly HistorySymbol[], interval?: H
     if (!id) return;
     let active = true;
     setFailed(undefined);
-    const queue = (id.split(',') as SeriesKey[]).filter(key => !fresh(key) || series.get(key)?.trimmed);
-    let next = 0;
-    async function worker() {
-      while (active && next < queue.length) {
-        const key = queue[next++];
-        if (fresh(key) && !series.get(key)?.trimmed) continue;
+    const missing = (key: SeriesKey) => !fresh(key) || !!series.get(key)?.trimmed;
+    const queue = (id.split(',') as SeriesKey[]).filter(missing);
+    // More series than may be asked at once go together in a few requests (historyHeads.ts), the next one leaving while
+    // the last series of the previous are still on their way: a slow series holds none of the others back.
+    const together = queue.length > concurrency;
+    const size = together ? HEADS_PER_REQUEST : 1, limit = together ? HEADS_PER_REQUEST : concurrency;
+    let next = 0, loading = 0;
+    function pump() {
+      while (active && next < queue.length && loading < limit) {
+        const keys = queue.slice(next, next += size).filter(missing);
+        const asked = keys.filter(key => !inFlight.has(key) && isHistorySeries(key.split('|')[0], interval));
+        const batch = together ? headBatch(asked.map(key => key.split('|')[0]), interval!) : undefined;
+        loading += keys.length;
         // Success reaches this chart through the listeners, like every other chart showing the series.
-        await load(key, 'head').catch(() => {
+        for (const key of keys) void load(key, 'head', false, asked.includes(key) ? batch : undefined).catch(() => {
           if (active) setFailed(current => ({ id, keys: [...current?.id === id ? current.keys : [], key] }));
-        });
+        }).finally(() => { loading--; pump(); });
       }
     }
-    for (let i = 0; i < Math.min(queue.length, concurrency); i++) void worker();
+    pump();
     return () => { active = false; };
   }, [id, attempt, concurrency]);
   const next: Partial<Record<HistorySymbol, Bar[]>> = {};
@@ -623,7 +730,7 @@ export function useStoredRanges(ranges: readonly StoredRange[]) {
  * starts before the need is met, and `atHead` that the stretch ends at the newest bar.
  */
 export function useChartRange(symbol?: HistorySymbol, interval?: HistoryInterval, need?: HistoryNeed, prefetch = false, prefetchScale = 1,
-  storedTarget = 0, block?: ScrollBlock) {
+  storedTarget = 0, block?: ScrollBlock, sizedHead = false) {
   const key = symbol && interval ? keyOf(symbol, interval) : undefined;
   useSeriesListeners(key ? [key] : [], need);
   useEffect(() => evict(), [key, need?.end, need?.bars]);
@@ -646,6 +753,8 @@ export function useChartRange(symbol?: HistorySymbol, interval?: HistoryInterval
     }
   }
   const id = key && request ? requestId(key, request) : undefined;
+  // A failure holds for every size of the same page: a gesture that only widens it does not ask a failing service again.
+  const page = key && request ? requestId(key, request === 'head' ? request : { ...request, bars: 0 }) : undefined;
   const required = !!plan?.request;
   // Once the need is met at the head, the bars up to `storedTarget` that SQLite already holds join it, without Alpaca.
   const storedBefore = segment?.to === Infinity && !required && segment.from !== -Infinity && segment.bars.length < storedTarget ? segment.from : undefined;
@@ -663,10 +772,12 @@ export function useChartRange(symbol?: HistorySymbol, interval?: HistoryInterval
     return () => clearTimeout(timer);
   }, [expiresAt]);
   useEffect(() => {
-    if (!key || !id || !request || failure?.id === id) return;
+    if (!key || !id || !page || !request || failure?.id === page) return;
     let active = true;
-    void load(key, request).catch((error: unknown) => {
-      if (active) setFailure({ id, reason: error instanceof HistoryLoadError ? error.reason : 'unavailable' });
+    // A cold intraday head of a known view asks at once for all the view needs, when that is above the default.
+    const headBars = sizedHead && !segment && need!.end === null ? validHeadBars(interval, Math.ceil(need!.bars)) : undefined;
+    void load(key, request, false, undefined, headBars).catch((error: unknown) => {
+      if (active) setFailure({ id: page, reason: error instanceof HistoryLoadError ? error.reason : 'unavailable' });
     });
     return () => { active = false; };
     // The request is described by its id.
@@ -679,11 +790,11 @@ export function useChartRange(symbol?: HistorySymbol, interval?: HistoryInterval
     // The dates the stretch covers with no bar missing: [from, to).
     from: plan?.segment?.from,
     to: plan?.segment?.to,
-    loading: required && !!id && failure?.id !== id,
+    loading: required && !!page && failure?.id !== page,
     limited: !!plan?.limited,
-    error: required && !!id && failure?.id === id,
+    error: required && !!page && failure?.id === page,
     // What failed, while `error`: the reason and the request, "head" or "before <date>" (the older bars of a scroll).
-    failure: required && !!id && failure?.id === id ? { reason: failure.reason, range: request === 'head' ? 'head' :
+    failure: required && !!page && failure?.id === page ? { reason: failure.reason, range: request === 'head' ? 'head' :
       `before ${new Date(request!.before * 1000).toISOString().slice(0, 10)}` } : undefined,
     retry: () => {
       if (key && segment?.to === Infinity && entry?.incomplete && series.get(key) === entry) entry.expiresAt = 0;
@@ -901,23 +1012,29 @@ export function groupDaily(daily: readonly Bar[], timeframe: HistoryTimeframe, f
  * also follows the session in progress (src/chart/liveSession.ts). `daily` holds the daily bars behind daily bars.
  */
 export function useTimeframeRange(symbol?: HistorySymbol, timeframe?: HistoryTimeframe, need?: HistoryNeed, prefetch = false, mode: SessionMode = 'regular',
-  recent = 0, visible = 0) {
+  recent = 0, visible = 0, sizedHead = false) {
   const source = useMemo(() => need && timeframe ? sourceNeed(need, timeframe, mode) : undefined, [timeframe, need, mode]);
   // `recent`: newest bars the chart shows when SQLite already holds them, beyond its need; never fetched for that alone.
   const storedTarget = recent && timeframe ? sourceNeed({ end: null, bars: recent }, timeframe, mode).need.bars : 0;
   // `visible`: candles on screen; with it, the historical scroll asks blocks sized by scrollBlock.
   const block = useMemo(() => visible && timeframe ? scrollBlock(visible, timeframe, mode) : undefined, [visible, timeframe, mode]);
-  const range = useChartRange(symbol, timeframe && historyIntervalOf(timeframe), source?.need, prefetch, source?.scale ?? 1, storedTarget, block);
-  const sessions = useLiveSessions(symbol && timeframe && range.atHead ? [symbol] : []);
+  const range = useChartRange(symbol, timeframe && historyIntervalOf(timeframe), source?.need, prefetch, source?.scale ?? 1, storedTarget, block, sizedHead);
+  // A view of the newest bars asks for its session along with its history, so the first drawing can hold both. A view
+  // of a date follows the session only once its bars reach the head.
+  const latest = !baseline && need?.end === null;
+  const sessions = useLiveSessions(symbol && timeframe && (range.atHead || latest) ? [symbol] : []);
   const live = symbol ? sessions.get(symbol) : undefined;
   const result = useMemo(() => !range.bars || range.from === undefined || range.to === undefined || !timeframe ? undefined :
     groupedStretch({ from: range.from, to: range.to, bars: range.bars }, timeframe, mode, live), [timeframe, mode, range.bars, range.from, range.to, live]);
   // `baseBars`: bars of the stored series behind them, to tell a series without bars from a session without any.
-  // `liveSession`: the session in progress joined to the bars, once its first answer is in; `liveReady`: that answer,
-  // with or without a session, is in (or the bars are not at the head, where no session joins them).
+  // `liveSession`: the session in progress joined to the bars, once its first answer is in. `liveStatus`: how the
+  // request for it stands, for bars at the head (undefined elsewhere, where no session joins them). `liveReady`: that
+  // request is over, with a session, without one or failed.
+  const status = symbol && timeframe && range.atHead ? liveStatus(symbol) : undefined;
   return { ...range, bars: result?.bars, daily: result?.daily, baseBars: range.bars?.length, liveSession: live?.session, liveThrough: live?.through,
-    live: range.atHead ? live : undefined,
-    liveReady: !symbol || !range.atHead || liveAnswered(symbol) };
+    live: range.atHead ? live : undefined, liveStatus: status, liveReady: status !== 'pending',
+    // A retry of the history asks again for a failed session too, and an opening still on hold waits for both.
+    retry: () => { range.retry(); if (symbol) retryLiveSession(symbol, true); } };
 }
 
 /** Browser cache figures, for tests and measurements. */
@@ -947,6 +1064,7 @@ export function configureHistoryCache({ maxSeries: limit = DEFAULT_MAX_SERIES, m
     evictions = 0;
     receivedBars = 0;
     revisionResets = 0;
+    lead = DEFAULT_LEAD_MS;
   }
   evict();
 }

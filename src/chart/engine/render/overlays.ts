@@ -4,7 +4,7 @@ import type { Fill, Pane, Series } from '../model.ts'
 import type { Rect } from '../drawings/geometry.ts'
 import type { Band, Marker, OhlcDatum, PriceBox, Segment, Table, TextLabel, ValueDatum } from '../types.ts'
 import { font, textWidth } from './layer.ts'
-import { dash, type Frame } from './seriesRender.ts'
+import { dash, pointsOf, type Frame } from './seriesRender.ts'
 
 /**
  * Overlays: faixas de fundo (camada de fundo), áreas entre séries, marcadores, textos e tabelas fixas
@@ -84,22 +84,22 @@ export function drawFill(f: Frame, fill: Fill): void {
 function fillRun(ctx: CanvasRenderingContext2D, dpr: number, f: Frame, fill: Fill, a: number, b: number): void {
   if (b <= a || typeof Path2D === 'undefined') return
   const area = new Path2D()
-  const lower = new Path2D()
-  for (let i = a; i <= b; i++) {
-    const x = f.x(i) * dpr
-    const yu = f.y(valueOf(fill.upper, i)) * dpr
-    if (i === a) area.moveTo(x, yu)
-    else area.lineTo(x, yu)
+  const n = b - a + 1
+  let p = pointsOf(f, fill.upper.data, a, b)
+  for (let k = 0; k < n; k++) {
+    if (k) area.lineTo(p[2 * k], p[2 * k + 1])
+    else area.moveTo(p[0], p[1])
   }
-  for (let i = b; i >= a; i--) {
-    const x = f.x(i) * dpr
-    const yl = f.y(valueOf(fill.lower, i)) * dpr
-    area.lineTo(x, yl)
-    if (i === b) lower.moveTo(x, yl)
-    else lower.lineTo(x, yl)
+  // a linha de baixo, de trás para a frente, só vira um caminho próprio quando recorta as duas cores
+  const lower = fill.colorBelow ? new Path2D() : null
+  p = pointsOf(f, fill.lower.data, a, b)
+  for (let k = n - 1; k >= 0; k--) {
+    area.lineTo(p[2 * k], p[2 * k + 1])
+    if (k === n - 1) lower?.moveTo(p[2 * k], p[2 * k + 1])
+    else lower?.lineTo(p[2 * k], p[2 * k + 1])
   }
   area.closePath()
-  if (!fill.colorBelow) {
+  if (!fill.colorBelow || !lower) {
     ctx.fillStyle = fill.color
     ctx.fill(area)
     return
@@ -124,9 +124,13 @@ function fillRun(ctx: CanvasRenderingContext2D, dpr: number, f: Frame, fill: Fil
 }
 
 /** Marcadores em pixels CSS; os da mesma barra e posição empilham. */
+/** As pilhas dependem só da lista de marcadores, que `setMarkers` troca inteira. */
+const slotsOf = new WeakMap<Marker[], number[]>()
+
 export function drawMarkers(ctx: CanvasRenderingContext2D, f: Frame, s: Series, family: string, from: number, to: number): void {
   if (!s.markers.length || !s.options.visible) return
-  const slots = markerSlots(s.markers)
+  let slots = slotsOf.get(s.markers)
+  if (!slots) slotsOf.set(s.markers, (slots = markerSlots(s.markers)))
   s.markers.forEach((m, k) => {
     if (m.index < from - 1 || m.index > to + 1) return
     const d = s.data[m.index]
@@ -137,9 +141,9 @@ export function drawMarkers(ctx: CanvasRenderingContext2D, f: Frame, s: Series, 
     const hi = 'high' in d ? (d as OhlcDatum).high : (d as ValueDatum).value
     const lo = 'low' in d ? (d as OhlcDatum).low : (d as ValueDatum).value
     let y: number
-    if (m.position === 'above') y = f.y(hi) - MARKER_GAP - size / 2 - slots[k] * step
-    else if (m.position === 'below') y = f.y(lo) + MARKER_GAP + size / 2 + slots[k] * step
-    else if (m.position === 'bottom') y = f.bottom - BOTTOM_MARKER_CENTER - slots[k] * step
+    if (m.position === 'above') y = f.y(hi) - MARKER_GAP - size / 2 - slots![k] * step
+    else if (m.position === 'below') y = f.y(lo) + MARKER_GAP + size / 2 + slots![k] * step
+    else if (m.position === 'bottom') y = f.bottom - BOTTOM_MARKER_CENTER - slots![k] * step
     else y = f.y('close' in d ? d.close : d.value)
     if (!Number.isFinite(y)) return
     drawShape(ctx, m, x, y, size)

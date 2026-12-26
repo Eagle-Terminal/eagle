@@ -5,11 +5,14 @@ import { SearchField } from './SearchField.tsx';
 export type WatchSearchResult = { key: string; title: string; detail: string; choose: () => void };
 
 export function WatchSearch({ label, value, onChange, results, filters, children, placeholder = 'Search' }: {
-  label: string; placeholder?: string; value: string; onChange: (value: string) => void; results: WatchSearchResult[]; filters?: ReactNode; children?: ReactNode;
+  label: string; placeholder?: string; value: string; onChange: (value: string) => void;
+  /** A function is only called while the results are open. */
+  results: WatchSearchResult[] | (() => WatchSearchResult[]); filters?: ReactNode; children?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const search = useRef<HTMLInputElement>(null);
   const resultsBox = useRef<HTMLDivElement>(null);
+  const found = open ? typeof results === 'function' ? results() : results : [];
 
   return <div className="market-search" onBlur={event => {
     if (event.relatedTarget !== search.current && !resultsBox.current?.contains(event.relatedTarget)) setOpen(false);
@@ -33,8 +36,8 @@ export function WatchSearch({ label, value, onChange, results, filters, children
       onChange={next => { onChange(next); setOpen(true); }}>{children}</SearchField>
     {open && <div ref={resultsBox} className="market-search-results" aria-label={`Results for ${label.toLowerCase()}`}>
       {filters}
-      {!results.length && <p>No results.</p>}
-      {results.slice(0, 30).map(result => <button type="button" key={result.key} onClick={() => {
+      {!found.length && <p>No results.</p>}
+      {found.slice(0, 30).map(result => <button type="button" key={result.key} onClick={() => {
         result.choose();
         setOpen(false);
       }}><strong>{result.title}</strong><span>{result.detail}</span></button>)}

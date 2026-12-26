@@ -104,6 +104,28 @@ test('members never request the admin feed', async t => {
   assert.match(container.textContent!,/restrito/);
   assert.equal(request.mock.callCount(),0);
   assert.equal(container.querySelector('.apiMonitor'),null);
+  assert.equal(container.querySelector('.monitorSections'),null);
+});
+
+test('warehouse is loaded only on demand and a failed reload clears old numbers', async t => {
+  let requests = 0;
+  t.mock.method(globalThis, 'fetch', async (path:string, init:RequestInit) => {
+    assert.equal(path, '/api/monitor');
+    const page = new Headers(init.headers).get('X-Eagle-Warehouse-Page');
+    if (!page) return Response.json({ now, samples });
+    assert.equal(page, '0');
+    if (++requests > 1) return new Response(null, { status: 503 });
+    return Response.json({ now, mode:'off', environment:'staging', rows:[], capacity:{level:'normal',percent:42},
+      traffic:{totalPagesLastMinute:2,sharedLimit:180,pagesLastMinute:0,perMinute:60} });
+  });
+  const {container} = await render(<AccessActor value={{id:'A',role:'owner'}}><Monitor/></AccessActor>);
+  assert.equal(requests, 0);
+  await click(container.querySelector('.monitorSections button:last-child')!);
+  assert.match(container.textContent!, /42%/);
+  assert.match(container.textContent!, /Preview/);
+  await click(container.querySelector('.warehousePages button')!);
+  assert.doesNotMatch(container.textContent!, /42%/);
+  assert.match(container.textContent!, /indisponível/);
 });
 
 test('administrator sees the feed and a failed refresh removes all previous green statuses',async t=>{

@@ -1,7 +1,8 @@
 import { delivered } from './monitor/delivery.ts';
-import { eagleFetch } from './eagleFetch.ts';
+import { accessSession, eagleFetch } from './eagleFetch.ts';
 import { useEffect, useState } from 'react';
 import { assetNamesSnapshot } from './assetNamesSnapshot.ts';
+import { keepFeed, recentFeed } from './dashboard/feedCache.ts';
 
 const cryptoNames: Record<string, string> = {
   AAVEUSD: 'Aave', ADAUSD: 'Cardano', AVAXUSD: 'Avalanche', BCHUSD: 'Bitcoin Cash', BTCUSD: 'Bitcoin',
@@ -15,6 +16,9 @@ let hasCatalog = false;
 let request: Promise<Record<string, string>> | undefined;
 
 function fetchNames() {
+  // Every dashboard asks when it opens; the full catalog is worth downloading again only from time to time.
+  if (hasCatalog && recentFeed('asset-names', 5 * 60_000)) return Promise.resolve(names);
+  const session = accessSession();
   request ??= eagleFetch('/api/asset-names').then(async response => {
     hasCatalog = false;
     if (!response.ok) return names;
@@ -22,6 +26,7 @@ function fetchNames() {
     if (data && typeof data === 'object' && !Array.isArray(data)) {
       hasCatalog = response.headers?.get?.('X-Eagle-Source-Status') !== 'stale' && Object.values(data).some(value => typeof value === 'string' && value.trim());
       names = { ...fallbackNames, ...Object.fromEntries(Object.entries(data).filter(([, value]) => typeof value === 'string' && value.trim())) };
+      if (hasCatalog) keepFeed('asset-names', true, session);
     }
     return names;
   }).catch(() => { hasCatalog = false; return names; }).finally(() => { request = undefined; });

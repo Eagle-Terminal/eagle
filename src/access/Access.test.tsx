@@ -36,7 +36,7 @@ function passwordLink(type: 'invite' | 'recovery') {
 function submit(container: HTMLElement, confirm?: string) {
   const form = container.querySelector('form')!;
   if (confirm) form.querySelector<HTMLInputElement>('[name=confirm]')!.value = confirm;
-  else form.querySelector<HTMLInputElement>('[name=email]')!.value = invited.email;
+  else form.querySelector<HTMLInputElement>('[name=identifier]')!.value = invited.email;
   form.querySelector<HTMLInputElement>('[name=password]')!.value = password;
   return dispatch(form, new window.Event('submit', { bubbles: true, cancelable: true }));
 }
@@ -75,10 +75,10 @@ test('password recovery returns to the current origin', async t => {
   const calls = t.mock.method(globalThis, 'fetch', async () => Response.json({}));
   const Login = await createAccess(config, null);
   const { container } = await render(<Login />);
-  await click([...container.querySelectorAll('button')].find(item => item.textContent === 'Forgot password')!);
+  await click([...container.querySelectorAll('button')].find(item => item.textContent === 'Forgot password?')!);
   assert.equal(container.querySelector('input[type=password]'), null);
   const form = container.querySelector('form')!;
-  form.querySelector<HTMLInputElement>('[name=email]')!.value = invited.email;
+  form.querySelector<HTMLInputElement>('[name=identifier]')!.value = invited.email;
   await dispatch(form, new window.Event('submit', { bubbles: true, cancelable: true }));
   assert.match(container.textContent!, /check your email/);
   assert.equal(calls.mock.callCount(), 1);

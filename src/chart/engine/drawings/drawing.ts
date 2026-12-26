@@ -70,7 +70,18 @@ export function newDrawingId(): string {
   return `d${Date.now().toString(36)}${seq.toString(36)}`
 }
 
+const alphas = new Map<string, string>()
 export function withAlpha(hex: string, alpha: number): string {
+  const key = `${hex}|${alpha}`
+  let color = alphas.get(key)
+  if (color === undefined) {
+    if (alphas.size > 500) alphas.clear()
+    alphas.set(key, (color = mixAlpha(hex, alpha)))
+  }
+  return color
+}
+
+function mixAlpha(hex: string, alpha: number): string {
   const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(hex)
   if (!m) return hex
   const [r, g, b] = [m[1], m[2], m[3]].map((h) => parseInt(h, 16))
@@ -166,7 +177,45 @@ export class Drawing extends Primitive {
 
   // --- forma ---------------------------------------------------------------------------------
 
-  shape(view: PrimitiveView): Shape {
+  /**
+   * Trecho horizontal que o desenho pode ocupar, em px, com `pad` de cada lado; `null` quando ele se estende até a borda
+   * da área (Extend, linhas horizontais) ou é inclinado para fora dos próprios pontos (canais).
+   */
+  private span(view: PrimitiveView, pad: number): { left: number; right: number } | null {
+    const s = this.style
+    const o = this.options
+    switch (this.type) {
+      case 'horizontalLine':
+      case 'crossLine':
+      case 'parallelChannel':
+      case 'fibChannel':
+        return null
+      case 'horizontalRay':
+        return { left: Math.min(view.timeToX(this.anchors[0].time), view.right) - pad, right: Infinity }
+      case 'verticalLine':
+        break
+      default:
+        if (s.extendLeft || s.extendRight || o.extendLines) return null
+    }
+    let left = Infinity
+    let right = -Infinity
+    for (const p of this.anchors) {
+      const x = view.timeToX(p.time)
+      if (x < left) left = x
+      if (x > right) right = x
+    }
+    return left <= right ? { left: left - pad, right: right + pad } : null
+  }
+
+  /** O que um texto pode avançar para fora dos pontos, com folga: mais largo que qualquer rótulo de estatísticas. */
+  private get reach(): number {
+    let chars = this.text.length
+    if (this.type === 'fibRetracement') for (const l of this.style.levels) chars = Math.max(chars, (l.text?.length ?? 0) + 40)
+    return Math.max(600, chars * this.style.fontSize * 1.5 + 100)
+  }
+
+  /** `labels` falso: só os traços e áreas, para o clique, sem montar os textos. */
+  shape(view: PrimitiveView, labels = true): Shape {
     const sh: Shape = { strokes: [], fills: [], arrows: [], dots: [], labels: [] }
     const s = this.style
     const o = this.options
@@ -189,10 +238,10 @@ export class Drawing extends Primitive {
         if (s.rightEnd === 'arrow') sh.arrows.push({ tip: b, from: a, color: s.lineColor })
         if (s.leftEnd === 'arrow') sh.arrows.push({ tip: a, from: b, color: s.lineColor })
         if (o.showMiddlePoint) sh.dots.push({ at: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, color: s.lineColor })
-        if (o.showPriceLabels)
+        if (labels && o.showPriceLabels)
           for (const [i, p] of [a, b].entries())
             sh.labels.push({ ...STATS_LABEL, background: undefined, color: s.lineColor, lines: [{ text: view.formatPrice(this.anchors[i].price) }], x: p.x, y: p.y - 6, align: 'center', valign: 'above' })
-        if (o.alwaysShowStats || this.selected || this.hovered || this.preview) {
+        if (labels && (o.alwaysShowStats || this.selected || this.hovered || this.preview)) {
           const lines = lineStats(o, this.statsInput(view, a, b))
           if (lines.length) sh.labels.push(this.statsLabel(lines, a, b, o.statsPosition))
         }
@@ -229,7 +278,7 @@ export class Drawing extends Primitive {
         break
       }
       case 'fibRetracement':
-        this.fibShape(sh, P, area, view)
+        this.fibShape(sh, P, area, view, labels)
         break
       case 'rectangle': {
         if (P.length < 2) break
@@ -281,6 +330,7 @@ export class Drawing extends Primitive {
           line({ x: a.x, y: ym }, { x: b.x, y: ym })
           sh.arrows.push({ tip: { x: b.x, y: ym }, from: { x: a.x, y: ym }, color: s.lineColor })
         }
+        if (!labels) break
         const [i0, i1] = [view.timeToIndex(this.anchors[0].time), view.timeToIndex(this.anchors[1].time)]
         const lines = dateRangeLabel(o, i1 - i0, this.anchors[1].time - this.anchors[0].time, rangeVolume(view, i0, i1))
         if (lines.length) sh.labels.push(this.rangeLabel(lines, (r.left + r.right) / 2, r.top))
@@ -402,7 +452,7 @@ export class Drawing extends Primitive {
   }
 
   /** Fibonacci Retracement: 0 no 2º ponto e 1 no 1º; faixas na cor do nível de baixo. */
-  private fibShape(sh: Shape, P: Pt[], area: Rect, view: PrimitiveView): void {
+  private fibShape(sh: Shape, P: Pt[], area: Rect, view: PrimitiveView, labels: boolean): void {
     const s = this.style
     const o = this.options
     if (P.length < 2) return
@@ -419,6 +469,7 @@ export class Drawing extends Primitive {
     levels.forEach((l, i) => {
       const color = s.singleColor ? s.lineColor : l.color
       sh.strokes.push({ a: { x: left, y: ys[i] }, b: { x: right, y: ys[i] }, color, width: s.levelLineWidth + (this.selected ? 1 : 0), style: this.preview ? 'dashed' : s.levelLineStyle })
+      if (!labels) return
       const parts: string[] = []
       if (o.showLevels) parts.push(o.showPercents ? `${levelText(l.value * 100)}%` : levelText(l.value))
       if (o.showPrices) parts.push(`($${view.formatPrice(priceOf(l))})`)
@@ -452,6 +503,8 @@ export class Drawing extends Primitive {
   draw(ctx: CanvasRenderingContext2D, view: PrimitiveView): void {
     if (this.invisible) return this.setRects([], null)
     this.handleColor = this.color
+    const span = this.span(view, this.reach)
+    if (span && (span.right < view.left || span.left > view.right)) return this.setRects([], null)
     renderDrawing(ctx, this, this.shape(view))
   }
 
@@ -571,10 +624,11 @@ export class Drawing extends Primitive {
   hitTest(x: number, y: number, view: PrimitiveView): boolean {
     if (this.invisible) return false
     const p = { x, y }
-    const sh = this.shape(view)
-    if (sh.strokes.some((s) => distToSegment(p, s.a, s.b) <= HIT + s.width / 2)) return true
-    if (this.labelRects.some((r) => inRect(p, r))) return true
-    return !!this.textRect && inRect(p, this.textRect)
+    if (this.labelRects.some((r) => inRect(p, r)) || !!this.textRect && inRect(p, this.textRect)) return true
+    const s = this.style
+    const span = this.span(view, HIT + Math.max(s.lineWidth, s.levelLineWidth, s.middleLine.width, s.trendLine.width, 2) + 1)
+    if (span && (x < span.left || x > span.right)) return false
+    return this.shape(view, false).strokes.some((t) => distToSegment(p, t.a, t.b) <= HIT + t.width / 2)
   }
 
   /** O desenho cruza a área (seleção por área com Ctrl + arrastar)? */

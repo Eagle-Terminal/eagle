@@ -1,5 +1,6 @@
-import { eagleFetch } from '../eagleFetch.ts';
+import { accessSession, eagleFetch } from '../eagleFetch.ts';
 import { useEffect, useState } from 'react';
+import { keepFeed, recentFeed } from './feedCache.ts';
 
 type Source = string | ((signal: AbortSignal) => Promise<Response>);
 type PanelFeed<T> = { source: Source; data?: T; status: 'ready' | 'stale' | 'failed'; denied?: boolean };
@@ -22,6 +23,7 @@ export function usePanelFeed<T>(source: Source | undefined, validate: (value: un
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
+      const session = accessSession();
       try {
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(25_000)]);
         const response = typeof active === 'string'
@@ -35,6 +37,7 @@ export function usePanelFeed<T>(source: Source | undefined, validate: (value: un
         const value: unknown = await response.json();
         if (!validate(value)) throw new Error('Invalid feed response');
         const stale = typeof value === 'object' && value !== null && 'stale' in value && value.stale === true;
+        if (!stale && typeof active === 'string') keepFeed(active, value, session);
         if (!controller.signal.aborted) setSnapshot({ source: active, data: value, status: stale ? 'stale' : 'ready' });
       } catch (error) {
         const denied = sessionEnded(error) && active !== PUBLIC_FALLBACK || undefined;
@@ -44,7 +47,12 @@ export function usePanelFeed<T>(source: Source | undefined, validate: (value: un
         if (!controller.signal.aborted) timer = setTimeout(refresh, refreshMs);
       }
     }
-    void refresh();
+    // `attempt` counts the explicit retries: those always ask again.
+    const recent = typeof active === 'string' && attempt === 0 ? recentFeed<unknown>(active, refreshMs) : undefined;
+    if (recent && validate(recent.value)) {
+      setSnapshot({ source: active, data: recent.value, status: 'ready' });
+      timer = setTimeout(refresh, recent.left);
+    } else void refresh();
     return () => {
       controller.abort();
       clearTimeout(timer);

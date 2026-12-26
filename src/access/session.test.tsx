@@ -48,6 +48,25 @@ afterEach(async () => {
   window.history.replaceState(null, '', '/');
 });
 
+test('ordinary first pageshow does not cancel and repeat an in-flight initial access request', async t => {
+  const { auth, setShared } = stubAuth();
+  setShared(alice);
+  const pending = Promise.withResolvers<Response>();
+  const calls = t.mock.method(globalThis, 'fetch', () => pending.promise);
+  const states: AccessState[] = [];
+  const watcher = watchAccess(auth, config, state => states.push(state));
+  try {
+    await flush();
+    assert.equal(calls.mock.callCount(), 1);
+    window.dispatchEvent(new window.PageTransitionEvent('pageshow', { persisted: false }));
+    await flush();
+    assert.equal(calls.mock.callCount(), 1);
+    pending.resolve(response('active'));
+    await flush();
+    assert.equal(states.at(-1), 'active');
+  } finally { watcher.close(); }
+});
+
 test('missing configuration cannot enable the local terminal', () => {
   assert.equal(accessConfig(), 'invalid');
   assert.equal(accessConfig(project, key), 'invalid');
@@ -236,7 +255,7 @@ test('login uses password sign-in only and a pending account cannot mount App', 
   t.mock.method(globalThis, 'fetch', async () => response('pending'));
   const { container } = await render(<TerminalAccess auth={auth} config={config} isolated={() => { throw Error('unexpected'); }} />);
   const form = container.querySelector('form')!;
-  form.querySelector('input[type=email]')!.value = 'alice@example.com';
+  form.querySelector<HTMLInputElement>('[name=identifier]')!.value = 'alice@example.com';
   form.querySelector('input[type=password]')!.value = 'pass';
   await dispatch(form, new window.Event('submit', { bubbles: true, cancelable: true }));
   assert.deepEqual(signIn.mock.calls[0].arguments[0], { email: 'alice@example.com', password: 'pass' });

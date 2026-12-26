@@ -89,8 +89,12 @@ describe('history hooks on a series without bars and on a failure', () => {
       new Response('{"error":"Chart history unavailable"}', { status: 502 }),
     ];
     const day = Date.UTC(2026, 11, 8) / 1000;
-    mock.method(globalThis, 'fetch', async () => answers.shift() ?? new Response(JSON.stringify({
-      bars: [{ time: day, open: 1, high: 2, low: 1, close: 2, volume: 10 }], reachedStart: true }), { status: 200, headers: { 'X-Eagle-History-TTL': '600000' } }));
+    mock.method(globalThis, 'fetch', async (url: string) => {
+      // The queued answers are those of the history: the session in progress is asked apart.
+      if (url.startsWith('/api/chart-live')) return new Response('{"session":null,"symbols":{}}', { status: 200 });
+      return answers.shift() ?? new Response(JSON.stringify({
+        bars: [{ time: day, open: 1, high: 2, low: 1, close: 2, volume: 10 }], reachedStart: true }), { status: 200, headers: { 'X-Eagle-History-TTL': '600000' } });
+    });
     await render(<History symbol="ZTS" timeframe="1D" need={{ end: null, bars: 300 }} />);
     await settle();
     assert.equal(byLabel('state').textContent, '-|-|||error|alpaca-http-429 head');

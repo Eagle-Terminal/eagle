@@ -79,11 +79,18 @@ export function createReporter(write, clock = Date.now, defer = waitUntil) {
       try {
         if (stopped || status === 401 || status === 403 || status === 400) return result;
         const now = clock();
-        let data;
-        if (body && body.length <= 6_000_000) {
-          try { data = JSON.parse(body.toString()); } catch { /* malformed response */ }
-        }
-        const samples = classifyResponse(url,status,data,headers,now)
+        const classify = (url,status,body,headers) => {
+          let data;
+          if (body && body.length <= 6_000_000) {
+            try { data = JSON.parse(body.toString()); } catch { /* malformed response */ }
+          }
+          return classifyResponse(url,status,data,headers,now);
+        };
+        // A stream of several answers lists them apart: each says what its own request would have said.
+        const samples = (res.monitorAnswers
+          ? res.monitorAnswers.flatMap(a => classify(a.url,a.status,a.body,Object.fromEntries(Object.entries(a.headers).map(([k,v]) => [k.toLowerCase(),v])))
+            .map(sample => ({...sample,code:a.status})))
+          : classify(url,status,body,headers))
           .filter(sample => sample.state !== 'unknown' || !url.startsWith('/api/metric-inputs'));
         // Only the route knows whether it served a fallback or exhausted its local budget.
         const outcome = headers['x-eagle-source-status'];
