@@ -98,25 +98,48 @@ describe('sized intraday head', () => {
     assert.equal(service.calls.length, 1);
   });
 
-  it('loads a cold larger head without a store within the page limit of any head', async () => {
+  it('serves a cold larger head without a store short at the page limit, once it holds a standard head', async () => {
     const within = alpaca({ pageSize: 300 });
     assert.equal(body(await pilotWith(within).get('AAPL', '30m', 1000)).bars.length, 1000);
     assert.equal(within.calls.length, 4);
-    const beyond = alpaca({ pageSize: 300 });
-    await assert.rejects(pilotWith(beyond).get('AAPL', '30m', 1750), /page limit/);
-    assert.equal(beyond.calls.length, 4);
+    for (const [pageSize, held] of [[300, 1200], [160, 640]]) {
+      const beyond = alpaca({ pageSize });
+      const pilot = pilotWith(beyond);
+      const cut = body(await pilot.get('AAPL', '30m', 1750));
+      assert.deepEqual([cut.bars.length, cut.reachedStart, cut.complete], [held, false, true]);
+      assert.equal((await pilot.get('AAPL', '30m', 1750)).state, 'hit');
+      assert.equal(beyond.calls.length, 4);
+    }
+    // Short of a standard head, or a default head past the limit: still a failure.
+    for (const [pageSize, size] of [[159, 1750], [100, undefined]]) {
+      const short = alpaca({ pageSize });
+      await assert.rejects(pilotWith(short).get('AAPL', '30m', size), /page limit/);
+      assert.equal(short.calls.length, 4);
+    }
   });
 
   it('serves the stored bars of a failed larger load without claiming to cover it', async () => {
     const service = alpaca();
-    const pilot = pilotWith(service, newStore());
+    let clock = NOW;
+    const pilot = createHistoryPilot({ headers: {}, fetch: service.fetch, now: () => clock, store: newStore() });
     await pilot.get('AAPL', '30m');
     service.state.fail = true;
     const cut = body(await pilot.get('AAPL', '30m', 1000));
     assert.deepEqual([cut.bars.length, cut.reachedStart], [640, false]);
-    assert.equal((await pilot.get('AAPL', '30m')).state, 'hit');
+    // Until the retry time, no head of any size asks Alpaca again.
+    for (const size of [1000, 1750, undefined, 800]) {
+      const answer = await pilot.get('AAPL', '30m', size);
+      assert.deepEqual([answer.state, body(answer).bars.length, body(answer).reachedStart], ['hit', 640, false]);
+    }
+    assert.equal(service.calls.length, 2);
+    clock += 30_000;
+    assert.equal(body(await pilot.get('AAPL', '30m', 1000)).bars.length, 640, 'failed again');
+    assert.equal((await pilot.get('AAPL', '30m', 1000)).state, 'hit');
+    assert.equal(service.calls.length, 3);
     service.state.fail = false;
+    clock += 30_000;
     assert.equal(body(await pilot.get('AAPL', '30m', 1000)).bars.length, 1000, 'asked again');
+    assert.equal(service.calls.length, 4);
   });
 
   it('does not report the start of a stored history that the stale answer cuts', async () => {

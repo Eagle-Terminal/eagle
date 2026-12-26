@@ -178,11 +178,12 @@ export const marketOf = symbol => isCryptoSymbol(symbol) ? CRYPTO : STOCKS;
 
 /**
  * Up to `wanted` bars in [start, end], newest first from Alpaca, returned oldest first. `reachedStart` tells that
- * Alpaca holds no older bars in the window. Past `maxPages`, `strict` fails the load; otherwise the bars so far return.
+ * Alpaca holds no older bars in the window. Past `maxPages`, `strict` fails the load unless it already holds `enough`
+ * bars; otherwise the bars so far return.
  */
 async function fetchBars(options) {
   const { symbol, timeframe, start, end, wanted, maxPages, strict, headers, fetch, timeoutMs, countRequest, beforePage, cancel,
-    market = marketOf(symbol), recent, overlap, invalidate } = options;
+    market = marketOf(symbol), recent, overlap, invalidate, enough } = options;
   // A chart requesting a batch's daily tail can use the whole window, or
   // request the missing prefix and confirm the adjustment at their junction.
   if (recent?.length) {
@@ -232,7 +233,7 @@ async function fetchBars(options) {
     if (newestFirst.length >= wanted) break;
     if (data.next_page_token === url.searchParams.get('page_token')) throw new Error('History exceeded the page limit');
     if (page === maxPages) {
-      if (strict) throw new Error('History exceeded the page limit');
+      if (strict && !(newestFirst.length >= enough)) throw new Error('History exceeded the page limit');
       break;
     }
     url.searchParams.set('page_token', data.next_page_token);
@@ -262,6 +263,8 @@ async function loadSeries({ symbol, interval, session, now, wanted, ...rest }) {
   const sized = wanted > INTERVALS.get(interval).bars;
   const { bars, pages, reachedStart, newest } = await fetchBars({
     symbol, timeframe, start: end - lookbackDays * DAY, end, wanted, maxPages: MAX_PAGES, strict: true, ...rest,
+    // A larger head past the page limit is served short once it holds a standard head; the browser asks for the rest.
+    enough: sized ? INTERVALS.get(interval).bars : undefined,
   });
   if (!bars.length) throw new Error('Missing chart history');
   if (market.dateOf(newest) > session) throw new Error('Chart history includes an unfinished session');
@@ -577,7 +580,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
       const revision = db.revision(key);
       const parts = []; // Newest stretch first.
       let restart = false;
-      let need = wanted, upper = top, reachedStart = false, reset = false;
+      let need = wanted, upper = top, reachedStart = false, reset = false, cutShort = false;
       while (need > 0 && upper > floor) {
         const stored = timed('storeMs', () => db.read(key, upper, after, need));
         count.storeReads++;
@@ -680,6 +683,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
           } catch (error) {
             if (!parts.length) throw error;
             count.partial++;
+            cutShort = true;
             log(`Chart history ${symbol} ${interval}: ${error.message}; serving the stored bars`);
             break;
           }
@@ -741,7 +745,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
       }
       if (reset || restart) continue;
       const bars = parts.reverse().flat();
-      return { bars, reachedStart, coveredUntil: top, complete: bars.length > 0 && bars.at(-1).time >= expectedNewest, revision, ...totals };
+      return { bars, reachedStart, cutShort, coveredUntil: top, complete: bars.length > 0 && bars.at(-1).time >= expectedNewest, revision, ...totals };
     }
   }
 
@@ -842,6 +846,8 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
         bars: result.bars.length, wanted: covered, revision: result.revision, pages: result.pages, reachedStart: result.reachedStart, upstreamMs: result.upstreamMs, storeMs: result.storeMs,
         queueMs: result.queueMs,
         loadedAt, lastAccess: loadedAt, retryAt: loadedAt + settings.incompleteRetryMs, attempts,
+        // A larger head cut short by a failure: until then its missing bars are not asked again.
+        shortUntil: result.cutShort && wanted > initialBars(interval) ? loadedAt + settings.failureRetryMs : undefined,
       };
       count.loads++;
       if (outdated || result.revision !== settings.store?.revision(key)) return entry;
@@ -1051,7 +1057,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
       // An incomplete head is not loaded again before its retry just because more bars are asked. Without a store a larger
       // head would ask Alpaca again for the bars already held: the smaller one is served and the browser asks for the rest.
       if (cached?.session === session.date && cached.revision === settings.store?.revision(key) && (settled(cached) || at < cached.retryAt) &&
-        (!settings.store || cached.wanted >= wanted || cached.reachedStart || !cached.complete)) {
+        (!settings.store || cached.wanted >= wanted || cached.reachedStart || !cached.complete || at < cached.shortUntil)) {
         count.hits++;
         cached.lastAccess = at;
         return { state: 'hit', entry: headOf(cached, wanted), ttl: ttl(cached, session, at) };
