@@ -24,7 +24,7 @@ function configure({ url, key, pg }, createAuth, createPool) {
   }).auth;
   const pool = createPool(pg);
   pool.on('error', () => console.error('Eagle access pool connection closed unexpectedly'));
-  return { auth, pool, issuer: url + '/auth/v1' };
+  return { auth, pool, issuer: url + '/auth/v1', url, key };
 }
 
 class RequestError extends Error {
@@ -81,6 +81,23 @@ async function authenticate(req, { auth, issuer }, sensitive) {
     if (user?.id !== claims.sub || user.is_anonymous) throw new RequestError(401);
   }
   return [claims.sub, claims.session_id];
+}
+
+// Only after normal session and IAM approval. Use the same user-scoped RPC
+// as the browser, never a service credential or the IAM database role.
+async function openingProfile(req, services, id) {
+  try {
+    const response = await fetch(services.url + '/rest/v1/rpc/eagle_team_profile', {
+      method: 'POST', headers: { apikey: services.key, Authorization: req.headers.authorization,
+        'Content-Type': 'application/json' },
+      body: '{}', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(1200),
+    });
+    if (!response.ok) return undefined;
+    const value = await response.json();
+    if (value === null) return null;
+    if (value?.id === id && typeof value.username === 'string' && value.username.length <= 41)
+      return { id, username: value.username };
+  } catch { /* Older deployments and unavailable RPCs fall back to AccountGate. */ }
 }
 
 async function commandBody(req, monitor = false) {
@@ -277,6 +294,17 @@ export function createAccessGate(env = process.env, {
           if (source && (source === 'storage' || row.data.account?.status === 'active')) {
             reporter.report(identity,[{source,state:'ok',origin:'upstream'}],200,performance.now()-started);
           }
+        }
+        const account = row.data.account;
+        if (req.method === 'GET' && req.headers['x-eagle-opening'] === '1' &&
+            account?.status === 'active' && account.id === identity[0] && !accessOnly) {
+          const checked = performance.now();
+          const openingProfileValue = await openingProfile(req, services, identity[0]);
+          if (env.EAGLE_ACCESS_ENV === 'staging') {
+            res.setHeader('Server-Timing', 'access;dur=' + (checked - started).toFixed(1) +
+              ', profile;dur=' + (performance.now() - checked).toFixed(1));
+          }
+          return respond(res, 200, { ...row.data, openingProfile: openingProfileValue });
         }
         respond(res, 200, row.data);
       } catch (error) {

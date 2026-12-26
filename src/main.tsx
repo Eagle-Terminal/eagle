@@ -1,3 +1,4 @@
+import { authStorageKey, controlOpening } from './access/startup.ts';
 import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { accessConfig, takeAuthLink } from './access/configuration.ts';
@@ -10,6 +11,16 @@ const config = accessConfig(
 const local = config === 'local' && import.meta.env.DEV && ['127.0.0.1', 'localhost', '[::1]'].includes(window.location.hostname);
 const journalLink = new URLSearchParams(window.location.hash.slice(1)).get('journal-share');
 const authLink = takeAuthLink();
+// Start the two independent code downloads together for returning users.
+// No workspace or market calls are made until the usual account gate approves.
+if (!controlOpening && typeof config !== 'string' && !authLink && journalLink === null && window.location.pathname !== '/admin/monitor') {
+  try {
+    if (localStorage.getItem(authStorageKey(config.url)) !== null) {
+      void import('./access/Access.tsx').catch(() => {});
+      void import('./App.tsx').catch(() => {});
+    }
+  } catch { /* Blocked storage: use the normal access flow. */ }
+}
 const JournalGuest = lazy(() => import('./dashboard/JournalGuest.tsx'));
 const LocalApp = lazy(async () => ({ default: (await import('./App.tsx')).App }));
 const Access = lazy(async () => {

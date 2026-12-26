@@ -1,3 +1,5 @@
+import { authStorageKey, controlOpening } from './startup.ts';
+export { authStorageKey } from './startup.ts';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { clearAccountStorageScope, pauseAccountStorageScope, setAccountStorageScope } from '../accountStorage.ts';
 import { setAccessTokenProvider, eagleFetch } from '../eagleFetch.ts';
@@ -10,17 +12,19 @@ type Account = Actor & { status: AccountStatus; expiresAt: string | null };
 export type AccessState = AccountStatus | 'checking' | 'login' | 'error' | 'signingOut' | 'signedOutLocally' | 'signOutFailed';
 type Auth = Pick<SupabaseClient['auth'], 'getSession' | 'onAuthStateChange' | 'signOut'>;
 
-export async function checkAccess(session: Session, signal: AbortSignal, confirmRegistration?: () => Promise<boolean>, onMonitor?: (enabled: boolean) => void): Promise<Account> {
+export async function checkAccess(session: Session, signal: AbortSignal, confirmRegistration?: () => Promise<boolean>, onMonitor?: (enabled: boolean) => void,
+    opening = false): Promise<Account> {
   const options = {
     headers: { Authorization: 'Bearer ' + session.access_token },
     // The protected Preview also needs its Vercel cookie to reach the API.
     signal, mode: 'same-origin', redirect: 'error', cache: 'no-store', credentials: 'same-origin',
   } as const;
   const read = async (): Promise<Account> => {
-    const response = await fetch('/api/access', options);
+    const response = await fetch('/api/access', opening
+      ? { ...options, headers: { ...options.headers, 'X-Eagle-Opening': '1' } } : options);
     if (response.status === 401) return { id: session.user.id, status: 'expired', expiresAt: null, role: 'member' };
     if (!response.ok) throw new Error('Access unavailable');
-    const { account } = await response.json();
+    const { account, openingProfile } = await response.json();
     if (!account?.id || account.id !== session.user.id
       || !['owner', 'admin', 'member'].includes(account.role)
       || !['active', 'pending', 'suspended', 'expired', 'revoked', 'uninvited'].includes(account.status)
@@ -28,6 +32,10 @@ export async function checkAccess(session: Session, signal: AbortSignal, confirm
       throw new Error('Invalid Eagle account');
     }
     onMonitor?.(response.headers?.get?.('X-Eagle-Monitor') === '1');
+    if (opening && account.status === 'active' && (openingProfile === null ||
+        (openingProfile?.id === account.id && typeof openingProfile.username === 'string'))) {
+      return { ...account, openingProfile };
+    }
     return account;
   };
   const account = await read();
@@ -47,12 +55,6 @@ export async function checkAccess(session: Session, signal: AbortSignal, confirm
   if (response.status === 403) return account;
   if (!response.ok && response.status !== 409) throw new Error('Registration unavailable');
   return read();
-}
-
-// Use the existing Supabase key explicitly so the storage listener and the
-// Auth client always watch the same project, even without BroadcastChannel.
-export function authStorageKey(project: string) {
-  return 'sb-' + new URL(project).hostname.split('.')[0] + '-auth-token';
 }
 
 function sameSession(current: Session | null, verified: Session) {
@@ -126,7 +128,7 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
         const verified = session;
         let monitor = false;
         const account = await checkAccess(verified, signal, async () => sameSession(await currentSession(), verified),
-          enabled => { monitor = enabled; });
+          enabled => { monitor = enabled; }, !opened && !controlOpening && window.location.pathname !== '/admin/monitor');
         if (run !== revision) return;
         if (account.status === 'active' && !opened && prepare) await prepare();
         if (run !== revision) return;

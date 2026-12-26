@@ -440,3 +440,37 @@ test('market routes recheck account access on each call and never send the user 
   assert.equal((await fetch(url, { headers })).status, 503);
   assert.equal(requests.length, 1);
 });
+
+test('opening combines profile only for an active authenticated user and fails back to the usual read', async t => {
+  const state = fixture();
+  const url = await listen(t, createWebServer({ access: state.access })) + '/api/access';
+  const original = globalThis.fetch;
+  const read = async (opening = true) => {
+    const response = await original(url, { headers: opening ? { ...headers, 'X-Eagle-Opening': '1' } : headers });
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('cache-control'), /no-store/);
+    return response.json();
+  };
+  let reply = { id: claims.sub, username: 'test', other: 'ignored' };
+  const rpc = t.mock.method(globalThis, 'fetch', async (path, init) => {
+    assert.equal(path, ORIGIN + '/rest/v1/rpc/eagle_team_profile');
+    assert.equal(init.headers.Authorization, headers.Authorization);
+    assert.equal(init.headers.apikey, env.VITE_EAGLE_SUPABASE_PUBLISHABLE_KEY);
+    assert.equal(init.redirect, 'error');
+    return reply === undefined ? new Response(null, { status: 503 }) : Response.json(reply);
+  });
+  for (const status of ['pending', 'suspended', 'revoked', 'expired']) {
+    state.result.account.status = status;
+    assert.equal('openingProfile' in await read(), false);
+  }
+  state.result.account.status = 'active';
+  assert.equal('openingProfile' in await read(false), false);
+  assert.equal(rpc.mock.callCount(), 0);
+  assert.deepEqual((await read()).openingProfile, { id: claims.sub, username: 'test' });
+  reply = null;
+  assert.equal((await read()).openingProfile, null);
+  reply = { id: 'another', username: 'bad' };
+  assert.equal('openingProfile' in await read(), false);
+  reply = undefined;
+  assert.equal('openingProfile' in await read(), false);
+});

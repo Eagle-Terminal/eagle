@@ -1,3 +1,4 @@
+import { controlOpening } from './access/startup.ts';
 // Only on the staging site, by explicit opt-in. The numbers stay in this document.
 // "base" repeats the two old request schedules on the same deployment, account and layout.
 const mode = import.meta.env?.EAGLE_ACCESS_ENV === 'staging' && typeof window !== 'undefined'
@@ -39,6 +40,15 @@ function createMeter() {
     const prices = network.filter(e => new URL(e.name).searchParams.get('symbol') === ticker &&
       !new URL(e.name).searchParams.has('before')) as PerformanceResourceTiming[];
     const via = prices.map(e => e.serverTiming?.some(t => t.name === 'relay') ? 'local' : 'remote').join(',');
+    if (action === 'open' && kind === 'layout') {
+      const resources = performance.getEntriesByType('resource') as PerformanceResourceTiming[];
+      const access = resources.find(e => e.name === location.origin + '/api/access');
+      const profile = resources.find(e => e.name.endsWith('/rest/v1/rpc/eagle_team_profile'));
+      const stage = (name: string) => Math.round(access?.serverTiming?.find(t => t.name === name)?.duration ?? -1);
+      const time = (r?: PerformanceResourceTiming) => r ? Math.round(r.startTime) + '+' + Math.round(r.duration) : '-';
+      recent.push({ label: [controlOpening ? 'control' : 'startup', 'access', time(access),
+        'server', stage('access'), 'profile', stage('profile'), 'browser profile', time(profile)].join(' ') });
+    }
     const row = { label: [mode, action, kind, ticker, hidden ? 'hidden' : ms + 'ms', 'hist', cost, via].filter(Boolean).join(' ') };
     recent.push(row);
     if (recent.length > 6) recent.shift();
