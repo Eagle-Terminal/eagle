@@ -22,13 +22,15 @@ const round = value => Math.round(value * 100) / 100;
 export function stats(values) {
   const sorted = [...values].sort((a, b) => a - b);
   const at = share => sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * share) - 1)];
-  return sorted.length ? { n: sorted.length, median: round(at(0.5)), p95: round(at(0.95)), ...(sorted.length >= 100 ? { p99: round(at(0.99)) } : {}), max: round(sorted.at(-1)) } : { n: 0 };
+  return sorted.length ? { n: sorted.length, median: round(at(0.5)), p75: round(at(0.75)), p95: round(at(0.95)), ...(sorted.length >= 100 ? { p99: round(at(0.99)) } : {}), max: round(sorted.at(-1)) } : { n: 0 };
 }
 
 const { name, outDir } = args['no-build'] ? { name: String(args.ref ?? 'work'), outDir: join(import.meta.dirname, '../../node_modules/.chart-bench/dist-' + (args.ref ?? 'work')) } : await buildBench(args.ref, { readable: !!args.profile });
 const latencyMs = Number(args.latency ?? 120);
 const server = await serveBench(outDir, { latencyMs });
 const chrome = await openChrome({ headless: !!args.headless });
+const dpr = Number(args.dpr ?? 1);
+if (dpr !== 1) await chrome.page('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: dpr, mobile: false });
 const result = { build: name, date: new Date().toISOString(), browser: chrome.version, headless: !!args.headless, viewport: '1920x1080@1', latencyMs,
   cpu: cpus()[0].model.trim(), memoryGiB: round(totalmem() / 2 ** 30), data: 'synthetic (market.mjs)', scenarios: {} };
 
@@ -55,7 +57,8 @@ if (throttle > 1) await chrome.page('Emulation.setCPUThrottlingRate', { rate: th
 await chrome.page('Page.navigate', { url: server.url + '/missing' });
 await new Promise(resolve => setTimeout(resolve, 400));
 const refresh = await run('const times = []; await new Promise(done => { const step = time => { times.push(time); times.length < 91 ? requestAnimationFrame(step) : done(); }; requestAnimationFrame(step); }); return times.slice(1).map((time, i) => time - times[i]).sort((a, b) => a - b)[45]');
-Object.assign(result, { throttle, refreshMs: round(refresh) });
+Object.assign(result, { throttle, refreshMs: round(refresh), viewport: '1920x1080@' + dpr });
+if (args.data) result.data = 'Recorded SQLite bars for real-* and resize-*; synthetic for other scenarios';
 /** Frames as the person sees them. A millisecond of tolerance: the display's clock jitters around its interval. */
 const smooth = gaps => { const total = gaps.reduce((sum, gap) => sum + gap, 0), over = ms => gaps.filter(gap => gap > ms + 1).length;
   return { fps: round(1000 * gaps.length / total), droppedPct: round(100 * Math.max(0, 1 - gaps.length / Math.max(1, Math.round(total / refresh)))), over16: over(16.7), over33: over(33.4), over50: over(50) }; };
@@ -275,6 +278,7 @@ async function travel({ speed, bars, forward = false, hold = false, ms = 20_000,
 const began = performance.now();
 const save = (key, value) => {
   result.scenarios[key] = value;
+  if (args.out) writeFileSync(args.out, JSON.stringify(result, null, 2) + '\n');
   console.log(key, JSON.stringify(value));
   if (args.progress) console.error(`  ${Math.round((performance.now() - began) / 1000)} s  ${key}: ${value.fps ? value.fps + ' fps, ' : ''}${value.gap ? 'p95 ' + value.gap.p95 + ' ms, ' : ''}${value.cpuPerFrame ?? '-'} ms CPU/frame`);
 };
@@ -512,6 +516,13 @@ try {
     'shared8': [{ indicators: 5, charts: 8, joined: 1 }, '.joined-panel-divider[data-axis=x][aria-label="Resize divider between Chart and Chart"]', { x: -3 }],
   };
   for (const [name, [{ touched, wide, ...page }, handle, way]] of Object.entries(edges)) if (wants('resize') || wants('resize-' + name)) {
+    const real = args.data && realBars(args.data, ['AAPL', 'SPY', 'QQQ'], '1D');
+    if (real) {
+      useReal(real.read, real.last);
+      page.session = real.last;
+      page.closes = JSON.stringify(Object.fromEntries(['AAPL', 'SPY', 'QQQ'].map(symbol =>
+        [symbol, real.read(symbol, '1D').at(-1).close])));
+    }
     await open(page);
     await settle(700);
     // The person has moved the chart: from then on it no longer keeps the extent it opened with.
@@ -519,6 +530,7 @@ try {
     if (wide) await run('const el = document.querySelector(".chart-panel-canvas"), box = el.getBoundingClientRect(); for (let i = 0; i < 200 && bench.place().visible < box.width / 1.2; i++) { el.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40, clientX: box.left + 200, clientY: box.top + 200 })); await new Promise(requestAnimationFrame); }');
     if (touched || wide) await settle(900);
     save('resize-' + name, await resize(handle, way, args.frames ? args.frames + name + '.json' : undefined));
+    if (real) { useReal(undefined, synthetic); real.close(); }
   }
   if (wants('history-soak')) {
     // The same years back and forth: nothing asked again, and memory that stays.

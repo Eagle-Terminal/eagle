@@ -18,7 +18,7 @@ const at = (sorted, q) => sorted[Math.min(sorted.length - 1, Math.ceil(q * sorte
 /** p95 needs 20 samples and p99 needs 100; below that only the maximum is honest. */
 export function summary(values) {
   const sorted = [...values].sort((a, b) => a - b);
-  return { median: round(at(sorted, 0.5)), ...(sorted.length >= 20 ? { p95: round(at(sorted, 0.95)) } : {}),
+  return { median: round(at(sorted, 0.5)), p75: round(at(sorted, 0.75)), ...(sorted.length >= 20 ? { p95: round(at(sorted, 0.95)) } : {}),
     ...(sorted.length >= 100 ? { p99: round(at(sorted, 0.99)) } : {}), max: round(sorted.at(-1)), n: sorted.length };
 }
 const busy = async () => { const read = () => cpus().reduce(([idle, all], { times }) => [idle + times.idle, all + Object.values(times).reduce((a, b) => a + b)], [0, 0]);
@@ -305,7 +305,9 @@ const groups = {
         input.focus(); for (const text of ['A', 'AA', 'A', '', 'M', '']) out.push(await __bench.timed(() => { set.call(input, text); input.dispatchEvent(new Event('input', { bubbles: true })); }, () => input.value === text)); input.blur(); return out; })()`);
       await page.eval('__bench.long.length = 0');
       const scroll = await page.eval(`(async () => { const view = document.querySelector('.market-watch-table'), stop = __bench.frames(); for (let i = 0; i < 60; i++) { view.scrollTop += 120; await new Promise(requestAnimationFrame); } return stop(); })()`);
-      put(`watchlist ${size}${tag}`, { select: summary(select), sort: summary(sort), search: summary(search), scrollFrame: summary(scroll), rows: await page.eval(`document.querySelectorAll('.market-stock-row').length`), nodes, heapMB: round(heap / 2 ** 20) });
+        const horizontal = await page.eval(`(async () => { const view = document.querySelector('.market-watch-table'), stop = __bench.frames();
+          for (let i = 0; i < 40; i++) { view.scrollLeft += i < 20 ? 80 : -80; await new Promise(requestAnimationFrame); } return stop(); })()`);
+        put(`watchlist ${size}${tag}`, { select: summary(select), sort: summary(sort), search: summary(search), scrollFrame: summary(scroll), horizontal: summary(horizontal), rows: await page.eval(`document.querySelectorAll('.market-stock-row').length`), nodes, heapMB: round(heap / 2 ** 20) });
       if (page.errors.length) console.error(page.errors.slice(0, 3));
       await page.close();
     }
