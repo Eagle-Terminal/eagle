@@ -117,4 +117,23 @@ Dez sequências SPY 1D → AAPL 1D → AAPL 1W → AAPL 1D. Histórico e sessão
 | Período V2 | 30,15 | 31,3 | 32,0 | 32,6 | 0 |
 | Período corrigido | 30,05 | 30,9 | 32,1 | 198,6 | 0 |
 
-**Regressão em investigação.** Na primeira troca para 1W, o resultado da V2 já tinha a última vela correta, mas a série estava mais curta. O ensaio com a profundidade registrada em baseSwitchDepth e newSwitchDepth mostrou 152 semanas em 27,4 ms na V2 e expansão para 303 após a resposta de 755 barras diárias. A correção esperou a resposta aos 467,7 ms e desenhou 303 semanas aos 492,2 ms. A mesma consulta foi feita nas duas versões. O painel tinha 1.205 px úteis e espaçamento de 10,4 px, cerca de 116 posições. Verificar se a parte adicional pode terminar após o desenho quando a janela visível, a margem técnica, os indicadores e a sessão já estiverem completos. A duração da resposta variou nas duas execuções. Não atribuir a diferença inteira ao custo do código.
+**Diagnóstico antes de 4cf0227.** Na primeira troca para 1W, o resultado da V2 já tinha a última vela correta, mas a série estava mais curta. O ensaio com a profundidade registrada em baseSwitchDepth e newSwitchDepth mostrou 152 semanas em 27,4 ms na V2 e expansão para 303 após a resposta de 755 barras diárias. A primeira implementação esperou a resposta aos 467,7 ms e desenhou 303 semanas aos 492,2 ms. A mesma consulta foi feita nas duas versões. O painel tinha 1.205 px úteis e espaçamento de 10,4 px, cerca de 116 posições. A duração da resposta variou nas duas execuções. A diferença inclui a espera pela rede simulada.
+
+### Correção da troca para 1W em 4cf0227
+
+A visão que acompanha o preço, já medida e coberta pelos agrupamentos em cache, pode aparecer sem aguardar a reserva de 300 períodos. O caminho exige uma barra de margem além da maior dimensão entre a tela e a visão, histórico atual completo, sessão pronta ou tratamento de falha e nenhum indicador ativo. O carregamento continua se faltarem barras visíveis, se a vista for estática ou datada ou se um estudo puder mudar com dados anteriores. A lógica da regra das 300 barras ao sair de uma data antiga continua a mesma.
+
+No Chrome, fixedSwitchDepth registrou o preço semanal em 31,3 ms. O acréscimo fora da visão fez um segundo desenho. O teste com o histórico adicional retido confirmou que o semanal tinha o mesmo trecho final, enquanto o mensal com dados insuficientes aguardou a resposta. Na repetição de 40 trocas em afterWeeklySwitch, não houve amostras com última vela parcial.
+
+| Tipo | Mediana em ms | P75 | P95 | Máximo | Desenhos |
+|---|---:|---:|---:|---:|---:|
+| 20 trocas de ativo | 113,5 | 114,2 | 127,9 | 130,4 | 20 |
+| 20 trocas de período | 29,35 | 30,3 | 32,0 | 32,7 | 21 |
+
+Em comparação com a V2, o máximo das trocas de período voltou para perto dos 32,6 ms iniciais. A troca de ativo ainda custou 16,1 ms a mais na mediana com a sessão em paralelo e a última vela completa. O máximo de troca de ativo caiu de 171,5 para 130,4 ms. A medição de três segundos após descarte indicou 4,59 MiB de heap JS, 1,24% de tempo em tarefas da página e 61 quadros por segundo no contador de callbacks. Não houve mudança no motor de pintura.
+
+### Conferência de encerramento
+
+Na execução local já iniciada em 6cf5bbc, antes das quatro correções de revisão, o cenário CVX de cinco painéis teve mais 100 aberturas com um desenho por abertura, sem erros, sem complemento de histórico e sem páginas da fonte após o aquecimento. O trecho de 199 barras coincidiu com a referência. Do layout ao quadro completo, os tempos P50, P75, P95 e máximo foram 333,7, 352,1, 414,1 e 573 ms. Da navegação ao quadro completo foram 562,1, 611,6, 734,6 e 955,5 ms. Essa execução foi separada do comparativo alternado de 200 aberturas, com outra carga da máquina. Arquivos locais cvxFinal0 e cvxFinal0-ref. A origem dos 6.894 ms do Preview continua indeterminada.
+
+Após 4c84ebc, a verificação funcional no Chrome percorreu os mesmos 20 períodos uma vez cada com AAPL sintético, atraso adicional de 200 ms na sessão e 15 ms no histórico. Houve 20 desenhos em 1.273 amostras de animação, sem amostras parciais e sem erros. A primeira amostra com preço já tinha o horário e todo o OHLCV final em cada período. Horário, fechamento, volume e espaçamento também coincidiram com final20. A sequência curta de trocas na mesma montagem registrou 1W aos 20,5 ms, com 152 semanas. A resposta de 755 diárias terminou aos 54,1 ms. A série passou a 303 semanas com a mesma vela final e mesmo espaçamento. Arquivos review20-input.txt e review20.json. Trata-se de uma conferência da ordem de desenho, sem nova estimativa dos percentis de abertura.

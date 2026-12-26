@@ -43,6 +43,12 @@ A simulação vazia tem 8.464 tarefas. No inventário disponível, 1.990 fechame
 
 ## Integridade e retorno à versão anterior
 
+Na correção final `4c84ebc`, o agrupamento de 1m ou 5m passa pela mesma verificação transacional da revisão e das sobreposições da base de destino. Uma derivação incompatível não autoriza aposentar preços. A consulta da base solicitada deve comprovar a sobreposição e confirmar a divergência em duas respostas concordantes. Se a alteração for apenas de volume, a leitura recomeça após invalidar o cache para devolver os dados com a nova revisão.
+
+Para certificar o início disponível, o serviço exige uma página válida e um término explícito com `next_page_token: null`. Só aceita continuação com texto não vazio e sem repetição. Limites de página, símbolo, ordem, horário diário e consistência de preços continuam obrigatórios. Isso permite um ativo com uma única vela confirmada. Uma página inválida não estende a cobertura. O cancelamento é conferido antes da derivação síncrona, após esperas de rede e antes das gravações. Uma transação já confirmada permanece válida.
+
+Na sessão atual, `failedSymbols` também pode acompanhar barras conhecidas. Após falha de atualização, o gráfico mantém os minutos, o diário provisório e o último limite confirmado, exibe o aviso e volta à situação normal quando uma atualização válida chega. A consulta periódica da sessão de um gráfico aberto é independente da manutenção automática do armazém.
+
 1. Uma divergência de preço na sobreposição exige confirmação por nova resposta concordante. Falha, página inválida, série contraditória ou ausência da sobreposição esperada não autorizam a substituição. Correções de volume avançam a revisão sem descartar a série.
 2. Em mudança de ajuste confirmada, as três bases intradiárias irmãs são arquivadas juntas na transação de substituição. O diário tem revisão própria. A cobertura da nova versão pode ficar temporariamente menor até o preenchimento. O arquivo cresce dentro do mesmo banco. Ele protege contra troca lógica incorreta, mas não contra perda do volume. Não há limpeza automática de históricos.
 3. Antes de uma futura carga autorizada, verificar capacidade e identidade do ambiente, fazer backup consistente pela API de backup do SQLite com WAL, registrar a soma de verificação, restaurar em local isolado e conferir integridade, metadados, revisões, trechos e amostras de OHLCV. Não copiar apenas o arquivo principal em uso. Não houve backup real.
@@ -65,9 +71,52 @@ O ponto comum é e130d7e. A V2 havia avançado a bfe56fe. Em uma futura branch d
 | 4afe806 | Prioridade e orçamento de páginas |
 | e312684 | Renovação em lote e propagação de erros |
 | 51966ff | Fila SQLite, controle de posse e retomada |
+| 360febe | Registro de revisão e bloqueios antes da troca de executor |
+| 0c65428 | Execução incremental, recuo e cancelamento |
+| 4cf0227 | Desenho semanal sem aguardar reserva fora da tela |
+| a40186d | Agendamento no serviço e suspensão por capacidade |
+| 5ac3f0b | Leitura administrativa, inventário, diagnóstico e tela do Monitor |
+| 6cf5bbc | Retomada de pausa, duração por mercado e acesso no Vite |
+| 4c84ebc | Proteções de derivação, paginação, sessão desatualizada e cancelamento |
 
 Reconciliar especialmente `src/dashboard/DashboardGrid.tsx` na pré-carga, `src/chart/ChartPanel.tsx`, `historyPilot.ts`, `liveSession.ts`, `server/historyPilot.mjs`, `historyProxy.mjs`, `historyRelay.mjs`, `historyRoute.mjs` e `historyStore.mjs`. Os testes de avisos e de desempenho de mercado também foram adaptados. Preservar a inicialização, autenticação, perfil React, montagem, motor de desenho e primeira interação da V2. Revalidar tipos, testes de acesso e regressão, a matriz dos 20 períodos e cinco painéis. Para medir a cauda real será necessário rastreamento autorizado por consulta em ambiente representativo. O Preview atual compartilha o histórico com produção.
 
-## Estado de entrega parcial
+## Operação do serviço
 
-A fila existe e só cria tabelas quando habilitada. O serviço ainda não instancia um trabalhador. O protótipo do trabalhador em `server/warehouseRunner.mjs` e seus testes permanecem locais em revisão. Não há instrução de ativação nesta versão. Ainda faltam a revisão das tentativas e permissões, a integração com o serviço, proteção de capacidade, Monitor e validação final integrada. Acompanhar o [registro de progresso](warehouse-progress.md).
+O processo de `server/history-service.mjs` continua sendo o único responsável por gravar no volume. O agendador usa a conexão, a instância do histórico e o limitador já existentes. Nenhum navegador precisa ficar aberto. O serviço principal permanece funcional com a manutenção desligada. As configurações abaixo descrevem o código para uma futura implantação autorizada. Nesta entrega não houve mudança de ambiente ou banco real.
+
+| Configuração do servidor | Efeito |
+|---|---|
+| `EAGLE_WAREHOUSE_MODE` ausente ou `off` | Sem fila nova, trabalhador ou temporizador de manutenção. O diagnóstico continua disponível com os dados existentes. |
+| `recurring` | Programa os fechamentos, janelas intradiárias prioritárias e validação recente. Uma carga inicial já concedida e interrompida no mesmo escopo pode ser retomada. |
+| `initial` | Concede de forma persistente o plano inicial para a versão e conjunto de ativos. Depois do planejamento inicial, usa o plano recorrente por mercado. |
+| `EAGLE_WAREHOUSE_PAGES_PER_MINUTE` | Inteiro de 60 a 90, padrão 60. A cota faz parte do limite compartilhado. |
+| `EAGLE_WAREHOUSE_VOLUME_MB` | Capacidade contratada em MB decimais. Exigida para habilitar a manutenção. |
+| `EAGLE_HISTORY_DB` e `EAGLE_HISTORY_MAX_LOADS` | Arquivo persistente local e pelo menos duas vagas. Padrão de quatro vagas. |
+| `EAGLE_HISTORY_AVAILABLE_AFTER_MINUTES` | Mesma margem da consulta interativa de bolsa. Padrão de 30 minutos após o pós-mercado. |
+
+### Ciclo e limites
+
+1. Ao iniciar ou cruzar a próxima consolidação, detectar a última sessão de cada mercado. A bolsa segue Nova York, normalmente 20h30, com 17h30 no fechamento antecipado de 24/12/2026. A cripto segue 00h05 UTC inclusive em feriados e fins de semana. Confirmar margens e calendário antes de ativar. A cobertura de datas correntes termina em 2027. Atualizar antes da última janela desse ano.
+2. Planejar em blocos de 200 tarefas. A chave combina versão, fase, série e sessão. Uma sessão nova substitui pendências incrementais antigas da mesma série. Preservar aprofundamento diário já autorizado. Cada passo reavalia lacunas e metadados. Sem pendências, o serviço aguarda a janela seguinte.
+3. Executar uma reserva exclusiva de trabalho por vez. Validade de 60 s com renovação a cada 20 s e rejeição de resultados de posse vencida. Lotes de até 100 fechamentos do mesmo mercado conferem até cinco barras de sobreposição recente. Séries sem uma referência confiável ou em conflito voltam para consulta individual. Cada passo individual limita o pedido a 5.000 barras e libera a vaga antes do próximo bloco. A pausa entre passos ativos é de 250 ms, com verificação em repouso no máximo a cada 30 s.
+4. Priorizar sessão, gráficos e antecipações interativas. A manutenção cede com fila, ocupação próxima ao limite ou 75% do orçamento global consumido. O limite padrão de 180 páginas por minuto reserva dez para a sessão. Uma página já em andamento pode atrasar uma consulta simultânea da mesma série. A cota do limitador é local ao processo. Operar com uma única réplica escritora.
+5. Se o limite local impedir a próxima página, aguardar sem cobrar tentativa. Reduzir blocos individuais interrompidos, até o piso de 100 barras ou o tamanho menor já solicitado. Sem progresso nesse piso, limitar as tentativas. No 429 aplicar uma pausa global à manutenção de pelo menos 60 s, respeitando o prazo maior da fonte, com recuo exponencial e variação. Erros recuperáveis têm até cinco tentativas por tarefa. HTTP 401 e 403 pausam a fila. A validação de uma série com lacunas pode solicitar reparo em tarefa própria.
+6. Confirmar os trechos antes de liquidar o trabalho na fila. Se houver queda entre as transações, reavaliar os trechos confirmados no retorno. Páginas consumidas antes de interrupção brusca ou cancelamento podem faltar no contador persistido. O estado da fila não substitui a conferência de cobertura. Uma pausa já gravada impede o planejamento no reinício.
+
+### Capacidade e administração
+
+O serviço considera o maior percentual entre ocupação do sistema de arquivos e uso de banco, WAL e SHM em relação à capacidade declarada. Até 60% é normal, acima de 60% há alerta, acima de 75% cabe reavaliar a retenção, acima de 85% ou com leitura inválida a manutenção não começa novos blocos. Uma transação em curso pode terminar. O volume físico pode conter outros arquivos. A medida de espaço livre é conservadora. Não há exclusão automática de velas. O serviço mantém até 31 amostras diárias de tamanho quando há manutenção ativa e capacidade válida.
+
+Para operação local com o serviço **parado**, abrir apenas o banco de destino já verificado via `openHistoryStore`. Usar `warehouseControl(store, action)` de `server/warehouseService.mjs` e fechar a conexão no final. Nenhuma operação de controle foi exposta pela web.
+
+| Ação | Resultado |
+|---|---|
+| `pause` | Preserva tarefas e impede novas reservas. |
+| `cancel` | Revoga a posse e cancela tarefas inacabadas sem remover barras. |
+| `resume` | Reabilita as tarefas válidas pausadas ou canceladas. Não revoga a autorização de carga inicial gravada. |
+| `retryFailed` | Reabre tarefas bloqueadas e esgotadas. Investigar a causa antes de usar. Não desfaz pausa. |
+
+Para impedir toda retomada, manter a configuração desligada. Em caso de mudança de política, atualizar a versão, executar simulação sem escrita com `estimatePlan` em uma cópia e revisar o custo. Ler em páginas pelo `nextOffset`, com o mesmo instante em todas as chamadas. Abrir o banco cria estruturas do histórico se faltarem. Para preservar a origem, usar sempre uma cópia isolada.
+
+O [Monitor](monitor.md) traz os controles de leitura. O [relatório de revisão](warehouse-handoff.md) registra testes, limites e os pontos de integração com a V2.
