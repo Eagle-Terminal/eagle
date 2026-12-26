@@ -73,6 +73,7 @@ import { Grotection, GrotectionMarker, GrotectionSettingsPanel } from './Grotect
 import { DexFlow, DexFlowControls } from './DexFlow.tsx';
 import { DexRelativeVolume } from './DexRelativeVolume.tsx';
 import { News, NewsControls } from './News.tsx';
+import { XFeed } from './XFeed.tsx';
 import { LargeTransferControls, LargeTransfers } from './LargeTransfers.tsx';
 import { MarketStatusBoard, MarketStatusMarker, MarketStatusSettings } from './MarketStatus.tsx';
 import { LiquidityDepth, LiquidityDepthControls } from './LiquidityDepth.tsx';
@@ -694,7 +695,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
       ? { left: popup.left / scale, top: popup.top / scale, width: popup.width / scale, height: popup.height / scale,
           zIndex: 10 + [...panelPopups.popups.keys()].indexOf(panel.id) }
       : grid.position(rect);
-    const header = (controls?: ChartHeaderControls) => <PanelHeader title={title} chartTools={controls}
+    const header = (controls?: ChartHeaderControls, actions?: ReactNode) => <PanelHeader title={title} chartTools={controls}
         dataSource={panel.kind === 'earnings-calendar' ? <FmpStatus feed={research.earnings} />
           : economic ? <FmpStatus feed={research.economic} />
           : analystRatings ? <FmpStatus feed={research.ratings} />
@@ -706,7 +707,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
         onSize={watchlist ? size => setWatchlistSize('table', size) : joined ? undefined :
           size => updateOptions(panel.id, { size, large: undefined })}
         sidebarSize={watchlist ? { size: sidebarSize, setSize: size => setWatchlistSize('sidebar', size) } : undefined}
-        headerActions={panel.kind === 'ai-terminal' ? <AiTerminalNewChat apply={apply} />
+        headerActions={actions ?? (panel.kind === 'ai-terminal' ? <AiTerminalNewChat apply={apply} />
           : extremes ? <NewHighsLowsFilter settings={extremes} onSettings={setExtremes} />
           : marketStage ? <StageClassification settings={marketStage} onSettings={setMarketStage} />
           : themeTracker ? <ThemeTrackerPeriods period={themeTracker.period} onPeriod={period => {
@@ -755,7 +756,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             aria-haspopup="dialog" aria-expanded={!!activeReportPicker} onClick={event => openReportPicker(event.currentTarget)}>
             {selectedReports.length} Selected
             <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg>
-          </button> : undefined}
+          </button> : undefined)}
         settingsAction={panel.kind === 'market-status'
           ? <MarketStatusSettings settings={panel.marketStatus} onSettings={setMarketStatus} />
           : panel.kind === 'grotection'
@@ -815,7 +816,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
               legacyPanelId={panel.id} />
           </PanelConnectionContext.Provider>
         </PanelEventContext.Provider>
-      </Suspense> : <>
+      </Suspense> : panel.kind === 'x-feed' ? <XFeed header={actions => header(undefined, actions)} /> : <>
       {header()}
       <div className="grid-panel-content">
         {panel.kind === 'fundamentals' ? <MetricsPanel symbol={panelSymbol} data={market} update={updateMarket} />
