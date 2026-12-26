@@ -88,18 +88,22 @@ function clock(d: Date, crosshair: boolean): string {
 }
 
 export function timeTicks({ from, to, timeAt, xAt, minDistance = TICK_MIN_DISTANCE, clock24 = false }: TimeTickInput): TimeTick[] {
-  const cands: { index: number; x: number; t: number; weight: number }[] = []
+  // por peso, cada grupo já em ordem de x: a mesma ordem de ordenar todas as barras visíveis, sem ordená-las a cada quadro
+  const groups = new Map<number, { index: number; x: number; t: number; weight: number }[]>()
   let prev = timeAt(from - 1)
   for (let i = from; i <= to; i++) {
     const t = timeAt(i)
     if (t === undefined) continue
-    cands.push({ index: i, x: xAt(i), t, weight: tickWeight(prev, t) })
+    const weight = tickWeight(prev, t)
+    const cand = { index: i, x: xAt(i), t, weight }
+    const group = groups.get(weight)
+    if (group) group.push(cand)
+    else groups.set(weight, [cand])
     prev = t
   }
-  cands.sort((a, b) => b.weight - a.weight || a.x - b.x)
   const xs: number[] = [] // aceitos, em ordem de x
-  const picked: typeof cands = []
-  for (const c of cands) {
+  const picked: { index: number; x: number; t: number; weight: number }[] = []
+  for (const [, group] of [...groups].sort((a, b) => b[0] - a[0])) for (const c of group) {
     let lo = 0
     let hi = xs.length
     while (lo < hi) {

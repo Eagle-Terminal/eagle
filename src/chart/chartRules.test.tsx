@@ -286,8 +286,8 @@ it('draws different OHLC stroke widths for the three thickness settings', async 
     const series = pane.addSeries('ohlc');
     series.setData([{ open: 10, high: 12, low: 8, close: 11 }]);
     const rect = mock.fn();
-    const ctx = { beginPath() {}, fill() {}, rect } as unknown as CanvasRenderingContext2D;
-    const frame = { ctx, dpr: 1, from: 0, to: 0, spacing: 16, x: () => 20, y: (value: number) => 20 - value, top: 0, bottom: 30 };
+    const ctx = { fillRect: rect } as unknown as CanvasRenderingContext2D;
+    const frame = { ctx, dpr: 1, from: 0, to: 0, spacing: 16, x: () => 20, y: (value: number) => 20 - value, time: { width: 28, right: 0, last: 0, spacing: 16 }, price: null, top: 0, bottom: 30 };
     const widths = (['regular', 'thin', 'ultraThin'] as const).map(barThickness => {
       rect.mock.resetCalls();
       series.applyOptions({ barThickness });
