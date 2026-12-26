@@ -91,6 +91,24 @@ function scenario(): Workspace {
   return { version: 4, folders: [], looseDashboards: [dashboard], activeFolderId: null, activeDashboardId: dashboard.id };
 }
 
+// First frame with a close in every chart, independently of the first React
+// commit. Mixed dashboards may still have non-chart requests in flight.
+function observeOpening() {
+  const expected = count > 16 ? (count === 25 ? 4 : 8) : count;
+  const output = document.getElementById('chart-result')!;
+  const started = performance.now();
+  let frame = requestAnimationFrame(check);
+  function check() {
+    const lines = document.querySelectorAll('.chart-data-line');
+    const ready = [...lines].filter(line => [...line.querySelectorAll('span')].some(s => /^C [\d.]/.test(s.textContent ?? '')));
+    if (ready.length === expected) {
+      output.textContent = ' ready ' + expected + ' at ' + Math.round(performance.now());
+    } else if (performance.now() - started < 20000) frame = requestAnimationFrame(check);
+    else output.textContent = ' timeout ' + ready.length + '/' + expected;
+  }
+  return () => cancelAnimationFrame(frame);
+}
+
 export default function PreviewGrid() {
   const [workspace, set] = useState(scenario);
   const dashboard = locateOnce(workspace.looseDashboards[0]);
@@ -100,6 +118,7 @@ export default function PreviewGrid() {
   }, []);
   useLayoutEffect(() => meter?.mark('layout'), []);
   useLayoutEffect(observeDrag, []);
+  useLayoutEffect(observeOpening, []);
   return <>
     <header style={{ height: 'var(--header-height)', fontSize: 12 }}>Preview · in memory · {count}
       {symbols.map(symbol => <button key={symbol} onClick={() => {
@@ -117,7 +136,7 @@ export default function PreviewGrid() {
             panel.chartSettings ? { ...panel, chartSettings: { ...panel.chartSettings, timeframe } } : panel) }] };
         });
       }}>{timeframe}</button>)}
-      <output id="drag-result" />
+      <output id="chart-result" /><output id="drag-result" />
     </header>
     <main className="workspace">
       <DashboardGrid dashboard={dashboard} apply={apply} chartLibrary={library} layout={layout}

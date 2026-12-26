@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { buildBench } from './build.mjs';
 import { openChrome } from './chrome.mjs';
 import { LAST_SESSION, useReal } from './market.mjs';
-import { realBars } from './real.mjs';
+import { dailySample, realBars } from './real.mjs';
 import { serveBench } from './server.mjs';
 
 // The binding of LAST_SESSION follows the real bars; the synthetic ones come back after them.
@@ -58,7 +58,7 @@ await chrome.page('Page.navigate', { url: server.url + '/missing' });
 await new Promise(resolve => setTimeout(resolve, 400));
 const refresh = await run('const times = []; await new Promise(done => { const step = time => { times.push(time); times.length < 91 ? requestAnimationFrame(step) : done(); }; requestAnimationFrame(step); }); return times.slice(1).map((time, i) => time - times[i]).sort((a, b) => a - b)[45]');
 Object.assign(result, { throttle, refreshMs: round(refresh), viewport: '1920x1080@' + dpr });
-if (args.data) result.data = 'Recorded SQLite bars for real-* and resize-*; synthetic for other scenarios';
+if (args.data) result.data = 'Recorded SQLite bars for real-* and resize-*; controlled clock, quotes and network; synthetic bars for other scenarios';
 /** Frames as the person sees them. A millisecond of tolerance: the display's clock jitters around its interval. */
 const smooth = gaps => { const total = gaps.reduce((sum, gap) => sum + gap, 0), over = ms => gaps.filter(gap => gap > ms + 1).length;
   return { fps: round(1000 * gaps.length / total), droppedPct: round(100 * Math.max(0, 1 - gaps.length / Math.max(1, Math.round(total / refresh)))), over16: over(16.7), over33: over(33.4), over50: over(50) }; };
@@ -349,16 +349,24 @@ try {
       selectedInView: await run('const row = document.querySelector(".market-stock-row[data-selected]").getBoundingClientRect(), box = document.querySelector(".market-watch-table").getBoundingClientRect(); return row.top >= box.top && row.bottom <= box.bottom') });
   }
   // A long stay: the whole list and the timeframes, over and over. Memory, nodes and listeners must level off.
-  if (wants('soak')) {
-    await open({ indicators: 10, charts: 2 });
+  if (wants('soak') || (args.data && wants('real-soak'))) {
+    const sample = args.data && wants('real-soak') ? dailySample(args.data) : null;
+    const real = sample && realBars(args.data, sample, '1D');
+    if (real) useReal(real.read, real.last);
+    await open({ indicators: 10, charts: 2, ...(real && { session: real.last,
+      closes: JSON.stringify(Object.fromEntries(sample.map(s => [s, real.read(s, '1D').at(-1).close]))) }) });
     await settle(600);
     const readings = [await memory()];
     for (let round = 0; round < 5; round++) {
-      await run('for (const s of bench.symbols.slice(1)) { await bench.select(s); } await bench.select(bench.symbols[0])');
+      const times = await run('const times = []; for (const s of bench.symbols.slice(1)) times.push(await bench.select(s)); times.push(await bench.select(bench.symbols[0])); return times');
       await settle(400);
       readings.push(await memory());
+      save((real ? 'real-' : '') + 'round-' + round, { time: stats(times), ...readings.at(-1) });
     }
-    save('soak-500-switches', { readings, cache: await run('const { series, bars, maxBars } = bench.cache(); return { series, bars, maxBars }'), mismatches: await run('return bench.mismatches.length') });
+    save((real ? 'real-' : '') + 'soak-500-switches', { readings, cache: await run('const { series, bars, maxBars } = bench.cache(); return { series, bars, maxBars }'), mismatches: await run('return bench.mismatches.length') });
+    if (real) { useReal(undefined, synthetic); real.close(); }
+  }
+  if (wants('soak')) {
     await open({ indicators: 5 });
     await settle(600);
     const before = await memory();

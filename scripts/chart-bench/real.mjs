@@ -2,6 +2,17 @@
 // outside the repository, is opened read-only, and only its bars are read.
 import { DatabaseSync } from 'node:sqlite';
 
+export function dailySample(path) {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    const rows = db.prepare(`select series from bars where series like 'v1|sip|split|%|1D'
+      group by series having count(*) >= 250 order by series`).all();
+    const symbols = rows.map(row => row.series.split('|')[3]).filter(name => /^[A-Z]{2,4}$/.test(name)).slice(0, 100);
+    if (symbols.length !== 100) throw Error('Need 100 daily histories for the soak');
+    return symbols;
+  } finally { db.close(); }
+}
+
 /** `read(symbol, interval)`: every stored bar, oldest first, up to the newest session all the `symbols` have. */
 export function realBars(path, symbols, interval) {
   const db = new DatabaseSync(path, { readOnly: true });
