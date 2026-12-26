@@ -160,6 +160,33 @@ describe('first drawing on an early close, for every timeframe', () => {
 });
 
 describe('the wait for the session', () => {
+  for (const timeframe of ['1W', '1M'] as const) {
+    it(`1D to ${timeframe}: only a complete cached viewport may draw before the older daily reserve`, async () => {
+      const service = chartService({ at: EARLY_CLOSE });
+      const net = network(service);
+      const { control, element } = panel('AAPL', '1D', { indicators: [] });
+      try {
+        await render(element);
+        await settle(service);
+        const draws = recordDraws();
+        net.hold('history');
+        await act(async () => control.setTimeframe(timeframe));
+        await settle(service);
+        assert.ok(net.history.some(url => url.includes('before=')));
+        const first = draws.at(-1);
+        if (timeframe === '1W') assert.ok(first && first.length > 100 && first.length < 300);
+        else assert.equal(draws.length, 0, 'too few cached months');
+        await net.release('history');
+        const final = draws.at(-1)!;
+        assert.ok(final.length);
+        if (first) {
+          assert.ok(final.length > first.length);
+          assert.deepEqual(first, final.slice(-first.length));
+        }
+      } finally { service.close(); }
+    });
+  }
+
   for (const timeframe of ['1D', '1W'] as Timeframe[]) {
     it(`${timeframe}: a history already in the browser still waits for the session`, async () => {
       configureOpeningSession({ deadlineMs: 600_000 });

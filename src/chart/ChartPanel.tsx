@@ -1004,8 +1004,14 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   const measuring = !activeView && !plotBars;
   // An opening that ended without bars is over too: the panel then says there are none.
   const historyEmpty = !!pilotTimeframe && history.bars?.length === 0 && !history.loading && !history.error;
+  // On a following interval switch the 300-bar reserve can extend off-screen after the first drawing.
+  // Only release a complete, fresh viewport. Recursive studies can change when older input arrives.
+  const groupedViewportReady = grouped && atNewest && !settings.staticMode && activeView?.follow &&
+    history.atHead && !history.incomplete && !history.error && plotBars > 0 && !activeIndicators.length &&
+    (history.bars?.length ?? 0) >= Math.max(plotBars, Math.ceil(activeView.bars)) + 1;
   const historyReady = switchTo ? !!history.bars && history.atHead && !history.loading && !history.error :
-    !intradayChart && !atNewest || (!intradayChart || !measuring) && !history.loading && (!!history.bars?.length || historyEmpty);
+    groupedViewportReady || !intradayChart && !atNewest ||
+    (!intradayChart || !measuring) && !history.loading && (!!history.bars?.length || historyEmpty);
   // The wait for the session is bounded (openingSession.ts); a failed history does not wait for it.
   const sessionPending = atNewest && !history.liveReady && !history.error;
   const sessionLate = useOpeningDeadline(seriesId, historyReady, sessionPending);
