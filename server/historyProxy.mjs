@@ -42,6 +42,13 @@ function upstreamReason(body) {
   } catch { return undefined; }
 }
 
+// Deployment identity comes from the proxy, never from browser-supplied headers.
+export function historyEnvironment(env) {
+  if (env.NODE_ENV === 'test' || env.NODE_TEST_CONTEXT) return 'test';
+  if (env.VERCEL_ENV === 'preview') return 'staging';
+  return ['production', 'staging', 'local'].includes(env.EAGLE_ACCESS_ENV) ? env.EAGLE_ACCESS_ENV : 'unknown';
+}
+
 /** Validates the service address: HTTPS, or plain HTTP on the loopback interface for local tests. */
 export function historyServiceUrl(value) {
   let url;
@@ -61,6 +68,7 @@ export function historyServiceUrl(value) {
 export function createHistoryProxy({ base, token, fetch = globalThis.fetch, timeoutMs = 90_000, log = () => {}, live = false, notice = false, metrics = false, assetNames = false, news = false, marketClose = false, fmpResearch = false }) {
   if (!token || token.length < 32) throw new Error('The remote chart history requires EAGLE_HISTORY_TOKEN in the server environment');
   const origin = historyServiceUrl(String(base));
+  const environment = historyEnvironment(process.env);
   const relay = createHistoryRelay();
   const unavailable = news ? '{"error":"Company news unavailable"}'
     : marketClose ? '{"error":"Market close unavailable"}'
@@ -226,7 +234,8 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
     try {
       const sent = performance.now();
       const upstream = await fetch(target, {
-        headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' },
+        headers: { Authorization: 'Bearer ' + token, Accept: 'application/json',
+          ...(path === '/api/chart-history' || path === '/api/chart-live' ? { 'X-Eagle-Environment': environment } : {}) },
         signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), gone.signal]), redirect: 'error',
       });
       const first = performance.now();

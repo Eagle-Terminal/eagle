@@ -3,6 +3,7 @@ import { AccessActor } from '../access/actor.ts';
 import { eagleFetch } from '../eagleFetch.ts';
 import { managesUsers } from '../settingsNavigation.ts';
 import { ApiMonitor } from './ApiMonitor.tsx';
+import { WarehouseMonitor } from './WarehouseMonitor.tsx';
 import type { Sample } from './catalog.ts';
 import './monitor.css';
 
@@ -11,6 +12,7 @@ type Snapshot = { now: number; samples: Sample[] };
 export function Monitor({onSignOut}: {onSignOut?: () => void} = {}) {
   const actor = useContext(AccessActor);
   const admin = managesUsers(actor);
+  const [warehouse, selectWarehouse] = useState(false);
   const [snapshot, set] = useState<Snapshot>();
   const [busy, setBusy] = useState(false);
   const [denied,setDenied] = useState(false);
@@ -68,7 +70,12 @@ export function Monitor({onSignOut}: {onSignOut?: () => void} = {}) {
       <span>Admin</span><a href="/">Voltar ao Eagle</a>
       {onSignOut && <button onClick={onSignOut}>Sair</button>}
     </header>
+    {admin && !denied && <nav className="monitorSections" aria-label="Seções do Monitor">
+      <button aria-pressed={!warehouse} onClick={() => selectWarehouse(false)}>APIs</button>
+      <button aria-pressed={warehouse} onClick={() => selectWarehouse(true)}>Armazém de dados</button>
+    </nav>}
     {!admin || denied ? <p role="alert">Acesso restrito a administradores.</p> :
+      warehouse ? <WarehouseMonitor key={actor?.id}/> :
       <ApiMonitor samples={snapshot?.samples ?? []} now={snapshot?.now ?? 0}
         refreshing={busy} reload={() => refresh.current()} failed={failed}/>}
   </main>;

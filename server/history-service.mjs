@@ -14,6 +14,7 @@ import { createHistoryPilot } from './historyPilot.mjs';
 import { MAX_NOTICE_BYTES, historyLiveResponse, historyResponse, noticeResponse, noticesResponse, storedBarsResponse } from './historyRoute.mjs';
 import { NOTICE_DEFAULTS, openHistoryStore } from './historyStore.mjs';
 import { warehouseConfig, warehouseService } from './warehouseService.mjs';
+import { coverageReader, historyMeasurements } from './warehouseMonitor.mjs';
 
 const env = process.env;
 const fail = message => { console.error(message); process.exit(1); };
@@ -58,6 +59,8 @@ const pilot = createHistoryPilot({
 });
 const warehouse = warehouseService({ config: maintenance, store, pilot, availableAfterMinutes,
   log: message => console.warn(new Date().toISOString(), message) });
+const measurements = historyMeasurements();
+const coverage = coverageReader(store, { availableAfterMinutes });
 // Memory of the whole container (cgroup v2, then v1), when the service runs in one.
 function containerMiB() {
   for (const file of ['/sys/fs/cgroup/memory.current', '/sys/fs/cgroup/memory/memory.usage_in_bytes']) {
@@ -98,8 +101,14 @@ async function handle(req, res) {
   if (req.method !== (notice ? 'POST' : 'GET')) return reply(405, '{"error":"Method not allowed"}', { Allow: notice ? 'POST' : 'GET' });
   if (url.pathname === '/health') return reply(200, '{"ok":true}');
   if (!authorized(req)) { unauthorized++; return reply(401, '{"error":"Unauthorized"}'); }
+  const environment = req.headers['x-eagle-environment'];
   if (url.pathname === '/stats/warehouse') {
-    try { return reply(200, JSON.stringify(warehouse.snapshot())); }
+    const offset = Number(url.searchParams.get('offset') ?? 0);
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset > 100_000) return reply(400, '{"error":"Invalid offset"}');
+    try {
+      const inventory = await coverage.read(offset);
+      return reply(200, JSON.stringify({ ...warehouse.snapshot(), now: Date.now(), inventory, ...measurements.report(environment) }));
+    }
     catch { return reply(503, '{"error":"Warehouse diagnostics unavailable"}'); }
   }
   if (url.pathname === '/api/asset-names') return assetNames(req, res);
@@ -127,15 +136,14 @@ async function handle(req, res) {
     const { status, body } = storedBarsResponse(pilot, url.searchParams);
     return reply(status, body);
   }
-  if (url.pathname === '/api/chart-live') {
-    const { status, body, headers } = await historyLiveResponse(pilot, url.searchParams);
-    return reply(status, body, headers);
-  }
-  if (url.pathname !== '/api/chart-history') return reply(404, '{"error":"Not found"}');
+  const live = url.pathname === '/api/chart-live';
+  if (!live && url.pathname !== '/api/chart-history') return reply(404, '{"error":"Not found"}');
+  const started = performance.now();
   const gone = new AbortController();
   res.once('close', () => { if (!res.writableFinished) gone.abort(); });
-  const { status, body, headers } = await historyResponse(pilot, url.searchParams, gone.signal);
-  reply(status, body, headers);
+  const result = live ? await historyLiveResponse(pilot, url.searchParams) : await historyResponse(pilot, url.searchParams, gone.signal);
+  measurements.observe(environment, url, result, performance.now() - started);
+  reply(result.status, result.body, result.headers);
 }
 
 const server = createServer((req, res) => handle(req, res).catch(error => {
@@ -154,7 +162,7 @@ let closing = false;
 for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, async () => {
   if (closing) return;
   closing = true;
-  await Promise.all([warehouse.stop(), new Promise(resolve => server.close(resolve))]);
+  await Promise.all([warehouse.stop(), coverage.stop(), new Promise(resolve => server.close(resolve))]);
   pilot.close();
   store?.close();
   process.exit(0);

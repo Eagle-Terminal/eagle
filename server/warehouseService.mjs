@@ -35,16 +35,51 @@ export function capacityOf({ path, volume }, stat = statSync, fs = statfsSync) {
   } catch { return { level: 'unknown' }; }
 }
 
+// A daily sample of physical size, including transient files. Never remove historical prices.
+function dailyGrowth(store) {
+  return store.attach(db => {
+    db.exec('CREATE TABLE IF NOT EXISTS warehouse_size (day INTEGER PRIMARY KEY, bytes INTEGER NOT NULL)');
+    const insert = db.prepare('INSERT OR IGNORE INTO warehouse_size VALUES (?, ?)');
+    const trim = db.prepare('DELETE FROM warehouse_size WHERE day < ?');
+    const samples = db.prepare('SELECT day, bytes FROM warehouse_size ORDER BY day');
+    let recorded;
+    return {
+      observe(now, bytes) {
+        const day = Math.floor(now / 86_400_000);
+        if (day === recorded || !Number.isSafeInteger(bytes)) return;
+        insert.run(day, bytes);
+        trim.run(day - 30);
+        recorded = day;
+      },
+      summary() {
+        const list = samples.all();
+        if (list.length < 2) return null;
+        const first = list[0], last = list.at(-1), previous = list.at(-2);
+        return { days: last.day - first.day, daily: last.day - previous.day === 1 ? last.bytes - previous.bytes : null,
+          monthly: Math.round(30 * (last.bytes - first.bytes) / (last.day - first.day)) };
+      },
+    };
+  });
+}
+
 export function warehouseService({ config, store, pilot, availableAfterMinutes, log, capacity = () => capacityOf(config) }) {
   const enabled = config.mode !== 'off';
+  const growth = enabled && dailyGrowth(store);
+  const safe = () => {
+    const sample = capacity();
+    if (!['normal', 'alert', 'review'].includes(sample.level)) return false;
+    growth.observe(Date.now(), sample.bytes);
+    return true;
+  };
   const runner = enabled ? createWarehouseRunner({ store, pilot, log, availableAfterMinutes,
-    initialLoad: config.mode === 'initial', capacity: () => ['normal', 'alert', 'review'].includes(capacity().level) }) : null;
+    initialLoad: config.mode === 'initial', capacity: safe }) : null;
   return {
     start: () => runner?.start(),
     stop: () => runner?.stop(),
     snapshot() {
       const traffic = pilot.warehouseTraffic();
-      return { mode: config.mode, capacity: capacity(), runner: runner?.status(), progress: runner?.progress(),
+      return { mode: config.mode, capacity: capacity(), growth: enabled ? growth.summary() : null,
+        runner: runner?.status(), progress: runner?.progress(),
         traffic: { ...traffic.warehouse, pages: traffic.pagesByPriority.warehouse.pages,
           totalPagesLastMinute: traffic.pagesLastMinute, sharedLimit: traffic.perMinute } };
     },
