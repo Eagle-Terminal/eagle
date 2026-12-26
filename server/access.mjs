@@ -179,6 +179,12 @@ async function commandBody(req, monitor = false) {
         typeof body.value !== 'object' || Array.isArray(body.value))) throw new RequestError(400);
     return body;
   }
+  if (body?.action === 'recoverTeam') {
+    if (channel !== undefined || !['teamId', 'targetId', 'previousOwnerId', 'commandId'].every(key =>
+      typeof body[key] === 'string' && UUID.test(body[key])) ||
+      !Number.isSafeInteger(body.expectedRev) || body.expectedRev < 1) throw new RequestError(400);
+    return body;
+  }
   if (!READS.has(body?.action) && !(MUTATIONS.has(body?.action) && typeof body.commandId === 'string' && UUID.test(body.commandId))) {
     throw new RequestError(400);
   }
@@ -264,7 +270,10 @@ async function command(pool, identity, body) {
     await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');
     const context = await client.query(contextSql + ", set_config('statement_timeout', '5000', true)" + roleGuard, identity);
     if (context.rowCount !== 1) throw new RequestError(503);
-    const sql = builder ? 'SELECT persistence.builder($1::jsonb) AS data'
+    const sql = body.action === 'recoverTeam' ? 'SELECT iam.team_recovery($1::jsonb) AS data'
+      : body.action === 'listAccounts' && body.includeRecovery === true
+      ? "SELECT jsonb_build_object('users',iam.command($1::jsonb),'teams',iam.team_recovery($1::jsonb)) AS data"
+      : builder ? 'SELECT persistence.builder($1::jsonb) AS data'
       : journal ? 'SELECT persistence.journal($1::jsonb) AS data'
       : workspace ? 'SELECT persistence.workspace($1::jsonb) AS data'
       : sync ? 'SELECT persistence.sync($1::jsonb) AS data' : 'SELECT iam.command($1::jsonb) AS data';

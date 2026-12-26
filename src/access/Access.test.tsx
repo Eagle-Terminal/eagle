@@ -5,7 +5,7 @@ import type { TestContext } from 'node:test';
 import { AuthClient } from '@supabase/supabase-js';
 import { accountStorageKey } from '../accountStorage.ts';
 import { eagleFetch } from '../eagleFetch.ts';
-import { createAccess, TerminalAccess } from './Access.tsx';
+import { createAccess } from './Access.tsx';
 import { takeAuthLink } from './configuration.ts';
 import { authStorageKey } from './session.ts';
 
@@ -20,7 +20,7 @@ function authFixture(t: TestContext, flow: string) {
   t.after(async () => {
     for (const call of init.mock.calls) await call.this.dispose();
   });
-  return { config, storage: authStorageKey(config.url), latest: () => init.mock.calls.at(-1)!.this };
+  return { config, storage: authStorageKey(config.url) };
 }
 
 function passwordLink(type: 'invite' | 'recovery') {
@@ -58,6 +58,7 @@ test('a password login before email confirmation does not create an Eagle sessio
   assert.equal(calls.mock.callCount(), 1);
   const [url, init] = calls.mock.calls[0].arguments;
   assert.equal(url, config.url + '/auth/v1/token?grant_type=password');
+  assert.equal(init.credentials, 'omit');
   assert.equal(JSON.parse(init.body).email, invited.email);
   assert.match(container.textContent!, /Confirm your email address/);
   await click([...container.querySelectorAll('button')].find(item => item.textContent === 'Resend confirmation email')!);
@@ -91,9 +92,49 @@ test('password recovery returns to the current origin', async t => {
   assert.ok(container.querySelector('input[type=password]'));
 });
 
+for (const kind of ['password', 'confirmed'] as const) test(kind + ' setup preserves another session if sign-in fails after saving', async t => {
+  const { config, storage } = authFixture(t, kind + '-failed-handoff');
+  const prior = kind === 'confirmed' ? JSON.stringify({
+    access_token: 'existing-access', refresh_token: 'existing-refresh', token_type: 'bearer',
+    expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: 'existing-user', email: 'previous@example.com' },
+  }) : null;
+  if (prior) localStorage.setItem(storage, prior);
+  const calls: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    calls.push(init.method!);
+    if (calls.length > 2) return Response.json({ error_code: 'session_not_found', msg: 'private' }, { status: 401 });
+    return Response.json(verified);
+  });
+  const Setup = await createAccess(config, { ...passwordLink('recovery'), kind });
+  const { container } = await render(<Setup />);
+  await submit(container, password);
+  assert.deepEqual(calls, ['GET', 'PUT', 'GET']);
+  assert.match(container.querySelector('[role=status]')!.textContent!, /password was saved.*another account.*sign out.*sign in/i);
+  assert.doesNotMatch(container.textContent!, /private|try again|previous@example/i);
+  assert.equal(container.querySelector('form'), null);
+  assert.equal(container.querySelector('a[href="/"]')!.textContent, 'Back to Eagle');
+  assert.equal(localStorage.getItem(storage), prior);
+  assert.throws(() => accountStorageKey('draft'));
+});
+
+test('a session changed by another tab during the password handoff takes precedence', async t => {
+  const { config, storage } = authFixture(t, 'concurrent-sign-in');
+  let saved = false;
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    if (init.method === 'PUT') saved = true;
+    else if (saved) localStorage.setItem(storage, 'new-session-from-another-tab');
+    return Response.json(verified);
+  });
+  const Setup = await createAccess(config, passwordLink('recovery'));
+  const { container } = await render(<Setup />);
+  await submit(container, password);
+  assert.equal(localStorage.getItem(storage), 'new-session-from-another-tab');
+  assert.equal(container.querySelector('a[href="/"]')!.textContent, 'Back to Eagle');
+});
+
 test('the verified invitation sets the password before acceptance and opens Eagle only after approval', async t => {
   await import('../App.tsx');
-  const { config, storage, latest } = authFixture(t, 'invite');
+  const { config, storage } = authFixture(t, 'invite');
   const link = passwordLink('invite');
   const calls: string[] = [];
   let status = 'uninvited';
@@ -131,7 +172,8 @@ test('the verified invitation sets the password before acceptance and opens Eagl
   assert.deepEqual(calls, ['GET', 'PUT', 'GET']);
   assert.equal(JSON.parse(localStorage.getItem(storage)!).user.id, invited.id);
   await view.unmount();
-  const { container } = await render(<TerminalAccess auth={latest()} config={config} isolated={latest} />);
+  const Login = await createAccess(config, null);
+  const { container } = await render(<Login />);
   assert.match(container.textContent!, /waiting for approval/);
   assert.deepEqual(calls.slice(3), ['uninvited', 'register', 'pending']);
   assert.throws(() => accountStorageKey('draft'));

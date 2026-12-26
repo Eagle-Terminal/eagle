@@ -64,17 +64,21 @@ async function reinstate(rev) {
 }
 
 async function expectBlockedThenDenied(body, expected = 'PT401') {
-  const pending = command(waiter, body).then(() => 'allowed', error => error.code);
+  return expectLockDenial(command(waiter, body), body.action, expected);
+}
+
+async function expectLockDenial(operation, action, expected) {
+  const pending = operation.then(() => 'allowed', error => error.code);
   // Observe the actual lock wait. A timeout or an immediate rejection is a failure.
   const deadline = Date.now() + 5000;
   for (;;) {
     const { rows } = await blocker.query('select pg_backend_pid()=any(pg_blocking_pids($1)) as blocked', [waiter.processID]);
     if (rows[0].blocked) break;
-    assert.ok(Date.now() < deadline, 'Did not observe lock wait for ' + body.action);
+    assert.ok(Date.now() < deadline, 'Did not observe lock wait for ' + action);
     await delay(10);
   }
   await blocker.query('commit');
-  assert.equal(await pending, expected, 'Unexpected result after waiting for ' + body.action);
+  assert.equal(await pending, expected, 'Unexpected result after waiting for ' + action);
   await waiter.query('rollback');
 }
 
@@ -134,6 +138,35 @@ try {
   await login(waiter, owner, ownerSession);
   await expectBlockedThenDenied({ action: 'suspend', targetId: member, expectedRev: 7, commandId: randomUUID() });
   assert.equal((await blocker.query('select status from iam.accounts where id=$1', [member])).rows[0].status, 'active');
+
+  // A Journal publication that started before revocation must revalidate after the lock.
+  const team = randomUUID(), activeSession = randomUUID();
+  await blocker.query('insert into auth.sessions(id,user_id,created_at) values ($1,$2,clock_timestamp())', [activeSession, owner]);
+  await login(blocker, owner, activeSession);
+  await command(blocker, { action: 'approve', targetId: applicant, expectedRev: 1, commandId: randomUUID() });
+  await blocker.query('commit');
+  await blocker.query("insert into eagle_team.profiles values ($1,'manager'),($2,'successor')", [member, applicant]);
+  await blocker.query("insert into eagle_team.teams values ($1,'Research',$2)", [team, member]);
+  await blocker.query("insert into eagle_team.members values ($1,$2,'Manager'),($1,$3,'Analyst')", [team, member, applicant]);
+  await login(blocker, owner, activeSession);
+  await command(blocker, { action: 'revoke', targetId: member, expectedRev: 7, commandId: randomUUID() });
+  await waiter.query('begin isolation level read committed');
+  await waiter.query('set local role authenticated');
+  await waiter.query("select set_config('request.jwt.claims',$1,true)", [
+    { sub: member, session_id: memberSession, role: 'authenticated' },
+  ]);
+  await expectLockDenial(waiter.query("select public.eagle_team_journal_shares('publish',$1,null,$2,'source')",
+    [team, { name: 'Report', theme: 'dark', panels: [], data: {} }]), 'publish', '42501');
+
+  // Two simultaneous confirmations must transfer the team exactly once.
+  const recover = client => client.query('select iam.team_recovery($1) as result', [{
+    action: 'recoverTeam', teamId: team, previousOwnerId: member, targetId: applicant, expectedRev: 2, commandId: randomUUID(),
+  }]);
+  await login(blocker, owner, activeSession);
+  await login(waiter, owner, activeSession);
+  assert.equal((await recover(blocker)).rows[0].result.managerId, applicant);
+  await expectLockDenial(recover(waiter), 'recoverTeam', 'PT409');
+  assert.equal((await blocker.query("select from ops.audit_events where action='recoverTeam' and target_id=$1", [applicant])).rowCount, 1);
 } finally {
   try {
     if (blocker.processID) await blocker.query('rollback');
@@ -143,4 +176,4 @@ try {
     await Promise.all([blocker.end(), waiter.end()]);
   }
 }
-console.log('Passed concurrent profile, registration, last owner, administrative and target lock checks.');
+console.log('Passed concurrent profile, registration, last owner, administrative, target lock, Journal and Team checks.');

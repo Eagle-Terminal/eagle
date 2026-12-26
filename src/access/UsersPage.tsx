@@ -11,14 +11,16 @@ type User = Actor & {
   expiresAt: string | null; rev: number; createdAt: string;
   email: string | null; invitedEmail: string | null; username: string | null;
 };
-type Change = { action: 'approve' | 'suspend' | 'revoke' | 'setRole'; targetId: string; expectedRev: number; role?: Actor['role'] };
+type TeamRecovery = { id: string; name: string; previousOwnerId: string; candidates: string[] };
+type UserChange = { action: 'approve' | 'suspend' | 'revoke' | 'setRole'; targetId: string; expectedRev: number; role?: Actor['role'] };
+type Change = UserChange | { action: 'recoverTeam'; teamId: string; previousOwnerId: string; targetId: string; expectedRev: number };
 type Confirmation = { title: string; person: string; detail: string; change: Change };
 
 const statuses = { pending: 'Pending', active: 'Active', suspended: 'Suspended', expired: 'Expired', revoked: 'Revoked' };
 const roles = { owner: 'Owner', admin: 'Admin', member: 'Member' };
 const registrationDate = new Intl.DateTimeFormat('en', { dateStyle: 'medium' });
 
-async function request(command: Change | { action: 'listAccounts' }, signal: AbortSignal) {
+async function request(command: Change | { action: 'listAccounts'; includeRecovery?: boolean }, signal: AbortSignal) {
   if (!hasAccessSession()) throw new Error('Session ended');
   const response = await eagleFetch('/api/access', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -49,6 +51,7 @@ export function UsersPage() {
 
 function Users({ actor }: { actor: Actor }) {
   const [users, setUsers] = useState<User[]>();
+  const [unmanaged, setUnmanaged] = useState<TeamRecovery[]>([]);
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('');
   const [role, setRole] = useState('');
@@ -77,11 +80,18 @@ function Users({ actor }: { actor: Actor }) {
         }
         if (signal.aborted) return;
       }
-      const list = await request({ action: 'listAccounts' }, signal);
-      if (!Array.isArray(list)) throw new Error('Invalid user list');
+      const directory = await request({ action: 'listAccounts', includeRecovery: actor.role === 'owner' || undefined }, signal);
+      // Older API deployments return only the directory.
+      const list = Array.isArray(directory) ? directory : directory.users;
+      const teams = actor.role === 'owner' && !Array.isArray(directory) ? directory.teams : [];
+      if (!Array.isArray(list) || !Array.isArray(teams)) throw new Error('Invalid user list');
       if (signal.aborted) return;
       setUsers(list);
-      if (conflict) setFailure('This user changed before your action was applied. Review the updated list and try again.');
+      setUnmanaged(teams);
+      if (change?.action === 'recoverTeam') {
+        if (conflict) setFailure('Team access changed. Review the updated list.');
+        else setNotice('Team manager assigned.');
+      } else if (conflict) setFailure('This user changed before your action was applied. Review the updated list and try again.');
       else if (change) setNotice('User updated.');
     } catch (error) {
       if (signal.aborted) return;
@@ -106,7 +116,7 @@ function Users({ actor }: { actor: Actor }) {
   function actions(user: User) {
     if (user.id === actor.id || user.status === 'revoked' || (actor.role !== 'owner' && user.role !== 'member')) return null;
     const shown = statusOf(user);
-    const button = (action: Change['action'], label: string, detail: string, role?: Actor['role']) =>
+    const button = (action: UserChange['action'], label: string, detail: string, role?: Actor['role']) =>
       <button key={label} type="button" className="settings-button" aria-label={label + ' ' + addressOf(user)}
         onClick={() => setConfirm({
           title: label, person: addressOf(user), detail,
@@ -116,10 +126,10 @@ function Users({ actor }: { actor: Actor }) {
       {user.role !== 'owner' && <>
         {shown === 'pending' && button('approve', 'Approve', 'This user will gain access to Eagle.')}
         {shown === 'suspended' && button('approve', 'Reinstate', 'This user will regain access to Eagle and must sign in again.')}
-        {shown === 'active' && button('suspend', 'Suspend', 'Access is blocked immediately, including open sessions. This is reversible: you can reinstate this user later, and they will need to sign in again.')}
+        {shown === 'active' && button('suspend', 'Suspend', 'Access is blocked immediately, including open sessions. Suspension is reversible. They must sign in again after reinstatement. Their Journal links will stop working permanently.')}
         {user.status === 'pending'
           ? button('revoke', 'Reject', 'This request will be permanently rejected. The same account cannot be approved later.')
-          : button('revoke', 'Revoke', 'Access is blocked immediately and permanently. This cannot be undone, and the same account cannot be approved again. To block access temporarily, use Suspend.')}
+          : button('revoke', 'Revoke', 'Access is blocked immediately and permanently. This cannot be undone. This account cannot be approved again. Their Journal links will stop working. If all managers are revoked, an Eagle owner can assign another eligible team member.')}
       </>}
       {actor.role === 'owner' && shown === 'active' && <>
         {user.role === 'member' && button('setRole', 'Make admin', 'Administrators can approve, suspend, reinstate and revoke members.', 'admin')}
@@ -180,6 +190,19 @@ function Users({ actor }: { actor: Actor }) {
             })}</tbody>
           </table>}
         <p>Suspension is reversible. Revocation and rejection are permanent.</p>
+        {unmanaged.map(team => <div key={team.id} className="account-actions">
+          <p>Team without a manager · {team.name}</p>
+          {team.candidates.length === 0 && <small>No other active member is eligible. Team data is preserved.</small>}
+          {team.candidates.map(id => {
+            const user = users.find(item => item.id === id);
+            if (!user || user.id === actor.id || statusOf(user) !== 'active') return null;
+            return <button key={id} type="button" className="settings-button" onClick={() => setConfirm({
+              title: 'Assign team manager', person: addressOf(user),
+              detail: 'Transfer ownership of ' + team.name + ' to this member? They will manage this team and its shared content. Their Eagle role will stay the same.',
+              change: { action: 'recoverTeam', teamId: team.id, previousOwnerId: team.previousOwnerId, targetId: id, expectedRev: user.rev },
+            })}>Assign @{user.username}</button>;
+          })}
+        </div>)}
       </>}
     </fieldset>
     {confirm && <AccountDialog title={confirm.title} onCancel={() => setConfirm(undefined)}>

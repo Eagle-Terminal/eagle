@@ -390,6 +390,23 @@ test('JSON writes require a stable command ID, query actions do not, and repeate
     commands.map(item => ['SELECT iam.command($1::jsonb) AS data', [item]]));
 });
 
+test('team succession validates identity fields and uses only the restricted recovery command', async t => {
+  const state = fixture();
+  const url = await listen(t, createWebServer({ access: state.access })) + '/api/access';
+  const transfer = { ...command, action: 'recoverTeam', teamId: claims.sub, previousOwnerId: claims.session_id,
+    targetId: command.commandId, expectedRev: 2 };
+  for (const key of Object.keys(transfer).filter(key => key !== 'action')) {
+    assert.equal((await fetch(url, json({ ...transfer, [key]: null }))).status, 400);
+  }
+  assert.equal(state.queries.length, 0);
+  assert.equal((await fetch(url, json({ action:'listAccounts', includeRecovery:true }))).status, 200);
+  assert.equal((await fetch(url, json(transfer))).status, 200);
+  assert.equal(state.queries.filter(([sql]) => sql.includes('iam.team_recovery(')).length, 2);
+  state.error = '42501';
+  assert.equal((await fetch(url, json(transfer))).status, 403);
+  assert.equal(state.queries.at(-1)[0], 'ROLLBACK');
+});
+
 test('a failed SQL operation rolls back and never exposes database errors or reuses a broken client', async t => {
   const state = fixture();
   const url = await listen(t, createWebServer({ access: state.access })) + '/api/access';

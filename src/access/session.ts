@@ -4,6 +4,7 @@ import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { clearAccountStorageScope, pauseAccountStorageScope, setAccountStorageScope } from '../accountStorage.ts';
 import { setAccessTokenProvider, eagleFetch } from '../eagleFetch.ts';
 import { observeDeliveries } from '../monitor/delivery.ts';
+import { hasVisiblePanelWindow, onPanelFocus } from './panelWindows.ts';
 import type { Actor } from './actor.ts';
 import type { AccessConfig } from './configuration.ts';
 
@@ -127,6 +128,9 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
         }
         signal.throwIfAborted();
         const verified = session;
+        // A failed first check can offer Sign out. Keep any earlier displayed
+        // identity until a replacement is confirmed and presented.
+        checkedId ??= verified.user.id;
         let monitor = false;
         if (!opened) openingMark('request');
         const account = await checkAccess(verified, signal, async () => sameSession(await currentSession(), verified),
@@ -145,7 +149,6 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
           session = current;
           continue;
         }
-        // A pending account can sign out even though App has never opened.
         checkedId = account.id;
         if (account.status !== 'active') return lock(account.status, verified.user.email);
         observeDeliveries(monitor ? async events => {
@@ -158,6 +161,8 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
       }
     } catch {
       if (run === revision) lock('error');
+    } finally {
+      if (checking === controller) checking = undefined;
     }
   }
 
@@ -196,17 +201,16 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
     if ((leaving && !retrySignOut) || disposed) return;
     retrySignOut = false;
     leaving = true;
-    ++revision;
+    const run = ++revision;
     checking?.abort();
     lock('signingOut');
     try {
-      // Another tab may already have signed in as someone else. A temporary
-      // read failure must still allow the SDK to clear this device offline.
-      if (checkedId) {
-        const current = await currentSession().catch(() => undefined);
-        if (disposed) return;
-        if (current && current.user.id !== checkedId) return changeDocument();
-      }
+      // Another tab can replace the SDK's shared session. A failed read is
+      // not confirmation that the current session still belongs to us.
+      const current = await currentSession();
+      if (disposed) return;
+      if (run !== revision) throw new Error('Shared session changed during sign-out');
+      if (!current || current.user.id !== checkedId) return changeDocument();
       const { error } = await auth.signOut({ scope: 'local' });
       if (disposed) return;
       if (error) throw error;
@@ -214,15 +218,23 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
     } catch {
       // Local logout clears the client before contacting Auth. Never silently
       // reload or let a focus event reopen a session after a failed sign-out.
-      const cleared = await currentSession().then(session => !session, () => false);
+      const remaining = await currentSession().catch(() => undefined);
       if (disposed) return;
+      if (remaining && remaining.user.id !== checkedId) return changeDocument();
+      const cleared = remaining === null;
       retrySignOut = !cleared;
       lock(cleared ? 'signedOutLocally' : 'signOutFailed');
     }
   }
 
   function refresh() {
-    if (!document.hidden) void check();
+    if (!document.hidden || hasVisiblePanelWindow()) void check();
+  }
+
+  function focus() {
+    // Focus and visibility often fire together. Do not cancel a decision
+    // already in flight when moving between windows of the same workspace.
+    if (!checking) refresh();
   }
 
   function pageHide(event: PageTransitionEvent) {
@@ -242,7 +254,11 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
   }
 
   function sessionChanged() {
-    if (leaving || parked || disposed) return;
+    if (disposed || parked) return;
+    if (leaving) {
+      ++revision;
+      return;
+    }
     if (allowed) lock('checking');
     void check();
   }
@@ -260,11 +276,12 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
   openingMark('watch');
   const { data: { subscription } } = auth.onAuthStateChange(sessionChanged);
   const interval = window.setInterval(refresh, 60_000);
+  const stopWatchingPanels = onPanelFocus(focus);
   document.addEventListener('visibilitychange', visibility);
   window.addEventListener('pagehide', pageHide);
   window.addEventListener('pageshow', pageShow);
   window.addEventListener('storage', storage);
-  window.addEventListener('focus', refresh);
+  window.addEventListener('focus', focus);
   return {
     signOut,
     retry: () => check(),
@@ -274,12 +291,13 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
       checking?.abort();
       window.clearTimeout(expiry);
       window.clearInterval(interval);
+      stopWatchingPanels();
       subscription.unsubscribe();
       document.removeEventListener('visibilitychange', visibility);
       window.removeEventListener('pagehide', pageHide);
       window.removeEventListener('pageshow', pageShow);
       window.removeEventListener('storage', storage);
-      window.removeEventListener('focus', refresh);
+      window.removeEventListener('focus', focus);
       allowed = false;
       observeDeliveries();
       setAccessTokenProvider(null);
