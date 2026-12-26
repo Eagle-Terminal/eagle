@@ -19,7 +19,8 @@ chart('recorded','engine-real-1D,engine-real-1D-20ind,engine-real-1W,engine-real
 chart('travel','history-held,history-cold,history-5m,history-20ind,history-soak');
 chart('actions','rapid,keys,timeframe,live,engine-base,engine-charts4,engine-charts8,engine-charts16');
 dash('check','renders','--check');
-dash('watch','watch','--sizes','50,100,500,1000,2000,5000,col10,col25,col50,col100');
+dash('watch','watch','--sizes','50,100,500,1000,2000,5000');
+dash('columns','watch','--sizes','col10,col25,col50,col100');
 dash('soak','soak');
 dash('links','linked','--layouts','link4,mix50','--runs','2');
 dash('controls','panels,failures,tabs','--runs','2');

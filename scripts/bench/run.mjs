@@ -302,7 +302,11 @@ const groups = {
       const nodes = await page.eval('document.querySelectorAll("*").length'), heap = (await page.metrics()).JSHeapUsedSize;
       const select = await page.eval(`(async () => { const out = []; for (let i = 0; i < ${runs * 4}; i++) { const row = document.querySelectorAll('.market-stock-row')[2 + i % 7], name = row.querySelector('th button').textContent;
         out.push(await __bench.timed(() => row.querySelector('th button').click(), () => document.querySelector('.market-stock-row[data-selected] th button')?.textContent === name)); } return out; })()`);
-      const sort = await page.eval(`(async () => { const out = []; for (const title of ['PRICE', 'ATR', 'SMA50', 'PRICE / SMA50', 'ADR'].slice(0, ${runs})) { const head = [...document.querySelectorAll('.market-column-label')].find(b => b.title === title) ?? document.querySelectorAll('.market-column-label')[2];
+      // The wide fixtures label the same five formulas C0, C4, C7, C8 and C3.
+      // Reusing one fallback head toggles descending on the second click.
+      const sort = await page.eval(`(async () => { const out = []; for (const title of ${JSON.stringify(size.startsWith('col') ? ['C0', 'C4', 'C7', 'C8', 'C3'] : ['PRICE', 'ATR', 'SMA50', 'PRICE / SMA50', 'ADR'])}.slice(0, ${runs})) {
+        const head = [...document.querySelectorAll('.market-column-label')].find(b => b.title === title);
+        if (!head) throw Error('Missing sort column: ' + title);
         out.push(await __bench.timed(() => head.click(), () => head.closest('th').getAttribute('aria-sort') === 'ascending')); } return out; })()`);
       const search = await page.eval(`(async () => { const input = document.querySelector('input[aria-label="Search assets"]'), set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set, out = [];
         input.focus(); for (const text of ['A', 'AA', 'A', '', 'M', '']) out.push(await __bench.timed(() => { set.call(input, text); input.dispatchEvent(new Event('input', { bubbles: true })); }, () => input.value === text)); input.blur(); return out; })()`);
