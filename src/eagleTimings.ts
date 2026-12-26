@@ -13,6 +13,12 @@ function createMeter() {
   box.style.cssText = 'position:fixed;bottom:2px;right:2px;z-index:2147483646;background:#071827;color:#a8e8ff;font:12px monospace;pointer-events:none;padding:4px 8px;white-space:pre';
   document.body.append(box);
   const recent: { label: string }[] = [];
+  let long = 0, blocked = 0;
+  if (typeof PerformanceObserver !== 'undefined' && PerformanceObserver.supportedEntryTypes.includes('longtask')) {
+    new PerformanceObserver(entries => {
+      for (const task of entries.getEntries()) { long++; blocked += task.duration; }
+    }).observe({ type: 'longtask', buffered: true });
+  }
   function display() { box.textContent = recent.map(row => row.label).join('\n'); }
   let action = 'open', target = '', start = 0, hidden = document.hidden, generation = 0;
   let pageDone = false, priceDone = false;
@@ -54,10 +60,18 @@ function createMeter() {
       const code = performance.getEntriesByType('resource').find(e => e.name.includes('/ChartPanel-') && e.name.endsWith('.js'));
       const time = (r?: PerformanceEntry) => r ? Math.round(r.startTime) + '+' + Math.round(r.duration) : '-';
       recent.push({ label: ['module', time(code), 'first series', time(first)].join(' ') });
+      const entries = performance.getEntriesByType('resource') as PerformanceResourceTiming[];
+      const js = entries.filter(r => r.name.endsWith('.js'));
+      const bytes = (list: PerformanceResourceTiming[]) => Math.round(list.reduce((sum, r) => sum + r.transferSize, 0) / 1024);
+      const stage = (key: string) => Math.round(first?.serverTiming.find(t => t.name === key)?.duration ?? -1);
+      const fcp = performance.getEntriesByName('first-contentful-paint')[0];
+      recent.push({ label: ['fcp', Math.round(fcp?.startTime ?? -1), 'resources', entries.length,
+        'KiB', bytes(entries), 'jsKiB', bytes(js), 'long', long, Math.round(blocked),
+        'claims/iam/remote/read', ...['claims','iam','remote','read'].map(stage)].join(' ') });
     }
     const row = { label: [mode, action, kind, ticker, hidden ? 'hidden' : ms + 'ms', 'hist', cost, via].filter(Boolean).join(' ') };
     recent.push(row);
-    if (recent.length > 6) recent.shift();
+    while (recent.length > 6) recent.shift();
     display();
     const first = requestAnimationFrame(() => {
       second = requestAnimationFrame(() => {

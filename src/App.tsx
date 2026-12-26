@@ -34,6 +34,9 @@ import { allDashboards, dashboardPreferences, locateOnce, MARKETS_DASHBOARD_ID, 
 import type { Action } from './workspace.ts';
 
 const signedOutKey = 'eagle.signed-out';
+const TestGrid = import.meta.env?.EAGLE_ACCESS_ENV === 'staging' && meter &&
+  new URLSearchParams(location.search).has('testGrid')
+  ? lazy(() => import('./PreviewGrid.tsx')) : null;
 const SettingsPage = lazyPart(() => import('./SettingsPage.tsx'), 'SettingsPage');
 const AppStudio = lazy(async () => ({ default: (await import('./dashboard/AppStudio.tsx')).AppStudio }));
 
@@ -47,7 +50,8 @@ export function App({ onSignOut }: { onSignOut?: () => void } = {}) {
   if (!actor && !onSignOut) return <LocalTerminal />;
   if (!actor || !onSignOut) return <main className="eagle-start" role="alert">Could not verify access.</main>;
   return <AccountGate key={actor.id} id={actor.id} signOut={onSignOut}>
-    {account => <ConnectedTerminal account={account} onSignOut={onSignOut} />}
+    {account => TestGrid ? <Suspense fallback={null}><TestGrid /></Suspense>
+      : <ConnectedTerminal account={account} onSignOut={onSignOut} />}
   </AccountGate>;
 }
 
