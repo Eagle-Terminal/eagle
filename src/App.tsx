@@ -370,7 +370,7 @@ function Terminal({ workspace: { state, apply: saveWorkspace, commitBuilderProje
         onJournalRange={inJournal ? range => { void apply({ type: 'set-journal-date-range', range }); } : undefined}
         journalNotebook={state.journalNotebook} journalModelBooks={state.journalModelBooks}
         journalTheses={state.journalTheses} strategies={state.strategies} strategyFolders={state.strategyFolders} journalAuthor={account ? '@' + account.profile.username : state.profile?.name?.trim() || 'Notebook owner'}
-        team={account ? { profile: account.profile, dashboards: allItems } : undefined}
+        team={account ? { profile: account.profile, dashboards: allItems, theme: appearance.theme } : undefined}
         journalMarket={allItems.find(item => item.id === MARKETS_DASHBOARD_ID)?.marketData} aiTerminal={state.aiTerminal}
         catalogAnchor={catalogAnchor} customApps={state.catalogApps} catalogPreferences={state.catalogPreferences} chartLibrary={state.chartLibrary} drawingSources={allItems.flatMap(item =>
           (item.panels ?? []).flatMap(panel => panel.kind === 'chart' && panel.chartSettings?.drawingBook ? [{

@@ -22,3 +22,12 @@
   color: var(--market-negative); border-color: color-mix(in srgb, currentColor 32%, transparent);
   background: color-mix(in srgb, currentColor 12%, var(--surface-panel, #080808));
 }
+.journal-guest-title { display: flex; align-items: center; }
+.journal-guest-library { overflow: auto; }
+.journal-guest-library details { padding: 6px 8px; border-bottom: 1px solid var(--row-line, #242424); }
+.journal-guest-library summary { color: var(--gold); cursor: pointer; }
+.journal-guest-library p { margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.journal-guest-library > .journal-muted { padding-inline: 8px; }
+.journal-guest-sheet { margin-block: 4px; display: grid; gap: 3px; }
+.journal-guest-sheet > div { display: flex; gap: 8px; }
+.journal-guest-sheet dd { margin: 0; }

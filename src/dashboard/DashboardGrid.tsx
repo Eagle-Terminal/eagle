@@ -59,6 +59,9 @@ import type { JournalNotebook, ModelBook } from './journalLibrary.ts';
 import type { Thesis } from './theses.ts';
 import { AddJournalTrade, JournalTrades } from './JournalTrades.tsx';
 import type { JournalTrade } from './journalTrades.ts';
+import { journalShareApps, type JournalShareData } from './journalShare.ts';
+import { JournalGuestLibrary } from './JournalGuestLibrary.tsx';
+import type { Theme } from '../appearance.ts';
 import { defaultOpenPositions } from './openPositions.ts';
 import type { OpenPosition, OpenPositionsSettings } from './openPositions.ts';
 import { IndustryRanks, IndustryRanksToolbar } from './IndustryRanks.tsx';
@@ -70,6 +73,7 @@ import { Grotection, GrotectionMarker, GrotectionSettingsPanel } from './Grotect
 import { DexFlow, DexFlowControls } from './DexFlow.tsx';
 import { DexRelativeVolume } from './DexRelativeVolume.tsx';
 import { News, NewsControls } from './News.tsx';
+import { XFeed } from './XFeed.tsx';
 import { LargeTransferControls, LargeTransfers } from './LargeTransfers.tsx';
 import { MarketStatusBoard, MarketStatusMarker, MarketStatusSettings } from './MarketStatus.tsx';
 import { LiquidityDepth, LiquidityDepthControls } from './LiquidityDepth.tsx';
@@ -231,7 +235,7 @@ const EDGE_LABELS: Record<ResizeEdge, string> = {
 };
 
 /** Grade de painéis e catálogo de Add Apps. */
-export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, openPositions, journalTrades, journalRange = allJournalDates, onJournalRange, journalNotebook, journalModelBooks, journalTheses, journalAuthor = 'Notebook owner', journalMarket, aiTerminal, team, strategies = [], strategyFolders = [], catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, chartLibrary = DEFAULT_CHART_LIBRARY, drawingSources = [], layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings, appSounds, appsMenu, onAppsMenu }: {
+export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, openPositions, journalTrades, journalRange = allJournalDates, onJournalRange, journalNotebook, journalModelBooks, journalTheses, journalAuthor = 'Notebook owner', journalMarket, aiTerminal, team, strategies = [], strategyFolders = [], catalogAnchor, onCatalog, onToggleCatalog, customApps, catalogPreferences, chartLibrary = DEFAULT_CHART_LIBRARY, drawingSources = [], layout = DEFAULT_PREFERENCES, onPreference, onOpenAppPage, themeSettings, appSounds, appsMenu, onAppsMenu, guestJournal }: {
   dashboard: LocatedDashboard;
   alerts?: AssetAlert[];
   alertHistory?: AssetAlertTrigger[];
@@ -246,8 +250,9 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
   journalAuthor?: string;
   journalModelBooks?: ModelBook[];
   journalMarket?: MarketData;
+  guestJournal?: JournalShareData;
   aiTerminal?: AiTerminalState;
-  team?: { profile: TeamProfile; dashboards: readonly LocatedDashboard[] };
+  team?: { profile: TeamProfile; dashboards: readonly LocatedDashboard[]; theme: Theme };
   apply: ApplyAction;
   undo?: () => Promise<boolean>;
   catalogAnchor: HTMLElement | null;
@@ -407,7 +412,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
       .map(list => ({ id: list.id, name: list.name, symbols: list.symbols })), [market.lists]);
   const [reportPicker, setReportPicker] = useState<{ id: string; anchor: HTMLButtonElement; point?: { x: number; y: number } }>();
   const [separatorMenu, setSeparatorMenu] = useState<{ id: string; anchor: HTMLButtonElement }>();
-  const apps = useMemo(() => appsWithCustomEntries(customApps), [customApps]);
+  const apps = useMemo(() => guestJournal ? journalShareApps : appsWithCustomEntries(customApps), [customApps, guestJournal]);
   const byKind = useMemo(() => new Map(apps.map(app => [app.kind, app])), [apps]);
   const watchlistMarket = useWatchlistMarket(watchMarket, savedPanels.some(panel => panel.kind === 'watchlist') ? 'dashboard' : undefined,
     visiblePanels.some(p => p.kind === 'watchlist' && !p.watchlist));
@@ -577,7 +582,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
     const content = app ? `${title} under construction` : `App "${panel.kind}" unavailable`;
     const size = panel.size ?? (panel.large ? 'large' : 'normal');
     const watchlist = panel.kind === 'watchlist';
-    const linkable = !!program || LINKED_KINDS.has(panel.kind);
+    const linkable = !guestJournal && (!!program || LINKED_KINDS.has(panel.kind));
     const linkColor = panel.color ?? DEFAULT_LINK_COLOR;
     const panelSymbol = symbolFor(linkColor);
     const panelSelectSymbol = linkColor === DEFAULT_LINK_COLOR ? selectSymbol : selectSymbolFor(linkColor);
@@ -690,7 +695,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
       ? { left: popup.left / scale, top: popup.top / scale, width: popup.width / scale, height: popup.height / scale,
           zIndex: 10 + [...panelPopups.popups.keys()].indexOf(panel.id) }
       : grid.position(rect);
-    const header = (controls?: ChartHeaderControls) => <PanelHeader title={title} chartTools={controls}
+    const header = (controls?: ChartHeaderControls, actions?: ReactNode) => <PanelHeader title={title} chartTools={controls}
         dataSource={panel.kind === 'earnings-calendar' ? <FmpStatus feed={research.earnings} />
           : economic ? <FmpStatus feed={research.economic} />
           : analystRatings ? <FmpStatus feed={research.ratings} />
@@ -702,7 +707,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
         onSize={watchlist ? size => setWatchlistSize('table', size) : joined ? undefined :
           size => updateOptions(panel.id, { size, large: undefined })}
         sidebarSize={watchlist ? { size: sidebarSize, setSize: size => setWatchlistSize('sidebar', size) } : undefined}
-        headerActions={panel.kind === 'ai-terminal' ? <AiTerminalNewChat apply={apply} />
+        headerActions={actions ?? (panel.kind === 'ai-terminal' ? <AiTerminalNewChat apply={apply} />
           : extremes ? <NewHighsLowsFilter settings={extremes} onSettings={setExtremes} />
           : marketStage ? <StageClassification settings={marketStage} onSettings={setMarketStage} />
           : themeTracker ? <ThemeTrackerPeriods period={themeTracker.period} onPeriod={period => {
@@ -715,10 +720,10 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
           : analystRatings ? <AnalystRatingsToolbar data={ratingsMarket} settings={analystRatings} onSettings={setAnalystRatings} />
           : topMovers ? <TopMoversToolbar data={moversMarket} settings={topMovers} onSettings={setTopMovers} />
           : primaryJournalPanel?.id === panel.id && onJournalRange ? <>
-            {panel.kind === 'journal-trades' && <AddJournalTrade apply={apply} />}
+            {!guestJournal && panel.kind === 'journal-trades' && <AddJournalTrade apply={apply} />}
             <JournalControls range={journalRange} onRange={onJournalRange} />
-          </> : panel.kind === 'journal-trades' ? <AddJournalTrade apply={apply} />
-          : positionList ? <AddOpenPosition initialTicker={symbol ?? undefined} apply={apply} />
+          </> : panel.kind === 'journal-trades' ? !guestJournal && <AddJournalTrade apply={apply} />
+          : positionList ? !guestJournal && <AddOpenPosition initialTicker={symbol ?? undefined} apply={apply} />
           : industryRanks ? <IndustryRanksToolbar data={market} settings={industryRanks} onSettings={setIndustryRanks} />
           : seasonality ? <SeasonalityControls settings={seasonality} onSettings={setSeasonality}
             ticker={seasonalityTicker} symbols={chartSymbols} onTicker={panelSelectSymbol} />
@@ -751,7 +756,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             aria-haspopup="dialog" aria-expanded={!!activeReportPicker} onClick={event => openReportPicker(event.currentTarget)}>
             {selectedReports.length} Selected
             <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg>
-          </button> : undefined}
+          </button> : undefined)}
         settingsAction={panel.kind === 'market-status'
           ? <MarketStatusSettings settings={panel.marketStatus} onSettings={setMarketStatus} />
           : panel.kind === 'grotection'
@@ -811,10 +816,12 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
               legacyPanelId={panel.id} />
           </PanelConnectionContext.Provider>
         </PanelEventContext.Provider>
-      </Suspense> : <>
+      </Suspense> : panel.kind === 'x-feed' ? <XFeed header={actions => header(undefined, actions)} /> : <>
       {header()}
       <div className="grid-panel-content">
         {panel.kind === 'fundamentals' ? <MetricsPanel symbol={panelSymbol} data={market} update={updateMarket} />
+          : guestJournal && (panel.kind === 'notes' || panel.kind === 'journal-notebook' || panel.kind === 'journal-model-books')
+            ? <JournalGuestLibrary data={guestJournal} kind={panel.kind} />
           : panel.kind === 'notes' ? <NotesPanel symbol={panelSymbol} data={market} selectSymbol={panelSelectSymbol} update={updateMarket} />
           : watchlist ? panel.watchlist
             ? <IndependentWatchlist {...watchlistProps} floating={popup?.mode === 'floating'} panel={panel} market={market} today={calendarToday} />
@@ -823,7 +830,8 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             onSettings={bubbleChart => updateOptions(panel.id, { bubbleChart })} />
           : panel.kind === 'team' ? team
             ? <Suspense fallback={<p className="grid-panel-placeholder" role="status">Loading Team…</p>}>
-              <TeamPanel account={team.profile} dashboards={team.dashboards} notebook={journalNotebook} market={market} />
+              <TeamPanel account={team.profile} dashboards={team.dashboards} notebook={journalNotebook} market={market}
+                journal={{ trades: journalTrades, positions: openPositions, notebook: journalNotebook, books: journalModelBooks, theme: team.theme }} />
             </Suspense>
             : <p className="grid-panel-placeholder" role="status">Team collaboration is unavailable on this deployment.</p>
           : panel.kind === 'strategies' ? <StrategiesPanel strategies={strategies} folders={strategyFolders}
@@ -883,7 +891,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
             selected={symbol} selectSymbol={selectSymbol} update={updateMarket} apply={apply} />
           : topMovers ? <TopMovers data={moversMarket} settings={topMovers} onSettings={setTopMovers}
             selected={symbol} selectSymbol={selectSymbol} update={updateMarket} apply={apply} />
-          : panel.kind === 'journal-trades' ? <JournalTrades trades={journalRows} apply={apply} history={journalHistory} />
+          : panel.kind === 'journal-trades' ? <JournalTrades trades={journalRows} apply={guestJournal ? undefined : apply} history={journalHistory} />
           : panel.kind === 'journal-notebook' ? <JournalNotebookPanel notebook={journalNotebook} theses={journalTheses} author={journalAuthor} account={team?.profile}
             apply={apply} history={journalHistory} symbol={panelSymbol ?? journalSymbol} />
           : panel.kind === 'journal-model-books' ? <ModelBooksPanel books={journalModelBooks}
@@ -891,7 +899,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
           : isJournalOverview(panel.kind) ? <JournalOverview kind={panel.kind} summary={journalStats} endDate={journalRange.to}
             history={journalMarket} />
           : positionList ? <OpenPositions positions={openPositions} selected={panelSymbol} selectSymbol={panelSelectSymbol}
-            apply={apply} settings={positionList} onSettings={setPositionList} />
+            apply={guestJournal ? undefined : apply} settings={positionList} onSettings={setPositionList} />
           : industryRanks ? <IndustryRanks key={industryRanks.level} data={market} settings={industryRanks}
             onSettings={setIndustryRanks} selected={symbol} selectSymbol={selectSymbol} update={updateMarket} />
           : panel.kind === 'performance-chart' ? <PerformanceChart data={priceMarket}
@@ -985,7 +993,7 @@ export function DashboardGrid({ dashboard, apply, undo, alerts, alertHistory, op
       orientation={selectedSeparator.separatorOrientation ?? 'horizontal'} canRotate={direction => gaps.some(gap => gap.axis === (direction === 'vertical' ? 'x' : 'y'))}
       onRotate={direction => rotateSeparator(selectedSeparator, direction)}
       onDelete={() => save(panels.filter(panel => panel.id !== selectedSeparator.id))} onClose={() => setSeparatorMenu(undefined)} />}
-    {catalogOpen && <AppsCatalog onAddSeparator={selectableGaps.length ? addSeparator : undefined} themeSettings={themeSettings}
+    {catalogOpen && <AppsCatalog journalOnly={!!guestJournal} onAddSeparator={selectableGaps.length ? addSeparator : undefined} themeSettings={themeSettings}
  soundsEnabled={appSounds} onOpenAppPage={onOpenAppPage} apps={apps} preferences={catalogPreferences} layout={layout} onPreference={onPreference} onAdd={add}
       onDelete={kind => apply({ type: 'delete-catalog-app', kind })} onClose={closeCatalog}
       onMove={(kind, from, to, insertion) => apply({ type: 'move-catalog-app', kind, from, to, insertion })}

@@ -142,7 +142,7 @@ function InlineStopEditor({ position, apply, onClose }: { position: OpenPosition
 }
 
 export function OpenPositions({ positions, selected, selectSymbol, apply, settings, onSettings }: {
-  positions?: OpenPosition[]; selected: string | null; selectSymbol: (ticker: string) => void; apply: ApplyAction;
+  positions?: OpenPosition[]; selected: string | null; selectSymbol: (ticker: string) => void; apply?: ApplyAction;
   settings: OpenPositionsSettings; onSettings: (s: OpenPositionsSettings) => void;
 }) {
   const [menu, setMenu] = useState<PositionMenu>();
@@ -172,6 +172,7 @@ export function OpenPositions({ positions, selected, selectSymbol, apply, settin
       case 'percent': return <span data-tone={direction(row.percent)}>{asPercent(row.percent)}</span>;
       case 'distance': return <span data-tone={direction(row.distance)}>{asPercent(row.distance)}</span>;
       case 'stop': {
+        if (!apply) return row.stop === undefined ? '—' : currency.format(row.stop);
         if (editingStop === row.id) return <InlineStopEditor position={row} apply={apply} onClose={() => setEditingStop(undefined)} />;
         return <button type="button" className="open-position-stop" aria-label={'Edit stop for ' + row.ticker}
           onClick={() => setEditingStop(row.id)}>
@@ -191,18 +192,19 @@ export function OpenPositions({ positions, selected, selectSymbol, apply, settin
         <thead><tr>
           {sortHeader('ticker', 'Symbol')}
           {columns.map(column => sortHeader(column, POSITION_COLUMNS[column]))}
-          <th scope="col" aria-label="Actions" className="open-position-actions" />
+          {apply && <th scope="col" aria-label="Actions" className="open-position-actions" />}
         </tr></thead>
         <tbody>
           {rows.map(row => <tr key={row.id} data-selected={selected === row.ticker}>
-            <td data-column="ticker"><button type="button" className="open-position-symbol" onClick={() => selectSymbol(row.ticker)}>{row.ticker}</button></td>
+            <td data-column="ticker">{apply ? <button type="button" className="open-position-symbol" onClick={() => selectSymbol(row.ticker)}>{row.ticker}</button> :
+              <strong>{row.ticker}</strong>}</td>
             {columns.map(column => <td key={column} data-column={column}>{cell(row, column)}</td>)}
-            <td className="open-position-actions">
+            {apply && <td className="open-position-actions">
               <MoreActionsButton label={'Actions for ' + row.ticker} expanded={menu?.id === row.id}
                 onClick={event => menu?.id === row.id ? close() : setMenu({ id: row.id, mode: 'actions', anchor: event.currentTarget })} />
-            </td>
+            </td>}
           </tr>)}
-          {!rows.length && <tr><td className="open-position-empty" colSpan={columns.length + 2}>No open positions.</td></tr>}
+          {!rows.length && <tr><td className="open-position-empty" colSpan={columns.length + (apply ? 2 : 1)}>No open positions.</td></tr>}
         </tbody>
         {!!rows.length && (columns.includes('profit') || columns.includes('percent')) && <tfoot><tr>
           <th scope="row" data-column="ticker">Total P/L</th>
@@ -210,11 +212,11 @@ export function OpenPositions({ positions, selected, selectSymbol, apply, settin
             {column === 'profit' ? <span data-tone={direction(total.profit)}>{asProfit(total.profit)}</span> :
               column === 'percent' ? <span data-tone={direction(total.percent)}>{asPercent(total.percent)}</span> : ''}
           </td>)}
-          <td className="open-position-actions" />
+          {apply && <td className="open-position-actions" />}
         </tr></tfoot>}
       </table>
     </div>
-    {menu && active && <ActionMenu key={menu.mode} anchor={menu.anchor} alignEnd dialog={menu.mode !== 'actions'}
+    {apply && menu && active && <ActionMenu key={menu.mode} anchor={menu.anchor} alignEnd dialog={menu.mode !== 'actions'}
       label={{ actions: 'Position actions', edit: 'Edit Position', remove: 'Remove Position' }[menu.mode]} onClose={close}>
       {menu.mode === 'actions' && <>
         <button type="button" role="menuitem" onClick={() => setMenu({ ...menu, mode: 'edit' })}>Edit Position</button>
