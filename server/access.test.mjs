@@ -101,6 +101,32 @@ test('monitor reads require an active administrator in addition to the feature f
   assert.ok(!disabled.queries.some(([sql])=>sql.includes('iam.monitor_read(')));
 });
 
+test('only active admins may read the warehouse, with fixed origin, pagination and server credentials', async t => {
+  let calls = 0;
+  const token = 'dummy-warehouse-test'.repeat(2);
+  const base = await listen(t, createServer((req, res) => {
+    calls++;
+    assert.equal(req.url, '/stats/warehouse?offset=50');
+    assert.equal(req.headers.authorization, 'Bearer ' + token);
+    assert.notEqual(req.headers['x-eagle-environment'], 'spoofed');
+    res.end(JSON.stringify({ environment: req.headers['x-eagle-environment'], mode: 'off', rows: [],
+      traffic: {}, capacity: {}, token }));
+  }));
+  const state = fixture({ ...env, EAGLE_MONITOR_ENABLED: '1', EAGLE_HISTORY_REMOTE_URL: base, EAGLE_HISTORY_TOKEN: token });
+  const url = await listen(t, createWebServer({ access: state.access })) + '/api/monitor';
+  const read = page => fetch(url, { headers: { ...headers, 'X-Eagle-Warehouse-Page': page, 'X-Eagle-Environment': 'spoofed' } });
+  Object.assign(state.result.account, { status: 'active', role: 'member' });
+  assert.equal((await read('1')).status, 403);
+  state.result.account.role = 'admin';
+  assert.equal((await read('1&symbol=SPY')).status, 400);
+  assert.equal(calls, 0);
+  const response = await read('1');
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('cache-control'), /no-store/);
+  assert.ok(!(await response.text()).includes(token));
+  assert.equal(calls, 1);
+});
+
 test('panel submissions cannot impersonate the server, supply raw data or query stored samples', async t => {
   const state = fixture({ ...env, EAGLE_MONITOR_ENABLED: '1' });
   state.allowed = true;
@@ -501,4 +527,56 @@ test('username login forwards only credentials to Auth and returns only session 
   assert.equal(limited.status, 429);
   assert.equal(limited.headers.get('retry-after'), '60');
   assert.equal(calls.length, 3);
+});
+
+test('opening combines profile only for an active authenticated user and fails back to the usual read', async t => {
+  const state = fixture();
+  const url = await listen(t, createWebServer({ access: state.access })) + '/api/access';
+  const original = globalThis.fetch;
+  const read = async (opening = true) => {
+    const response = await original(url, { headers: opening ? { ...headers, 'X-Eagle-Opening': '1' } : headers });
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('cache-control'), /no-store/);
+    assert.equal(response.headers.get('server-timing'), null);
+    return response.json();
+  };
+  let reply = { id: claims.sub, username: 'test', other: 'ignored' };
+  const rpc = t.mock.method(globalThis, 'fetch', async (path, init) => {
+    assert.equal(path, ORIGIN + '/rest/v1/rpc/eagle_team_profile');
+    assert.equal(init.headers.Authorization, headers.Authorization);
+    assert.equal(init.headers.apikey, env.VITE_EAGLE_SUPABASE_PUBLISHABLE_KEY);
+    assert.equal(init.redirect, 'error');
+    return reply === undefined ? new Response(null, { status: 503 }) : Response.json(reply);
+  });
+  for (const status of ['pending', 'suspended', 'revoked', 'expired']) {
+    state.result.account.status = status;
+    assert.equal('openingProfile' in await read(), false);
+  }
+  state.result.account.status = 'active';
+  assert.equal('openingProfile' in await read(false), false);
+  assert.equal(rpc.mock.callCount(), 0);
+  assert.deepEqual((await read()).openingProfile, { id: claims.sub, username: 'test' });
+  reply = null;
+  assert.equal((await read()).openingProfile, null);
+  reply = { id: 'another', username: 'bad' };
+  assert.equal('openingProfile' in await read(), false);
+  reply = undefined;
+  assert.equal('openingProfile' in await read(), false);
+});
+
+test('staging distinguishes authentication and account read only for an active opening', async t => {
+  const ref = 's'.repeat(20);
+  const state = fixture({
+    ...env, EAGLE_ACCESS_ENV: 'staging', EAGLE_STAGING_PROJECT_REF: ref,
+    VITE_EAGLE_SUPABASE_URL: ORIGIN.replace(PROJECT, ref),
+    EAGLE_DATABASE_URL: env.EAGLE_DATABASE_URL.replace(PROJECT, ref),
+  });
+  state.claims.iss = claims.iss.replace(PROJECT, ref);
+  const url = await listen(t, createWebServer({ access: state.access })) + '/api/access';
+  const original = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async () => Response.json(null));
+  const read = async () => (await original(url, { headers: { ...headers, 'X-Eagle-Opening': '1' } })).headers.get('server-timing');
+  assert.equal(await read(), null);
+  state.result.account.status = 'active';
+  assert.match(await read(), /^access;dur=\d+\.\d, profile;dur=\d+\.\d, auth;dur=\d+\.\d, account;dur=\d+\.\d$/);
 });

@@ -5,6 +5,7 @@ import type { ApplyAction } from '../useWorkspace.ts';
 import type { MouseEvent } from 'react';
 import { initialWorkspace, workspaceReducer, type Workspace } from '../workspace.ts';
 import { DashboardGrid } from './DashboardGrid.tsx';
+import { preloadParts } from '../lazyPart.tsx';
 import { allJournalDates } from './journalView.ts';
 import { isJournalShareApp, validJournalShare, validJournalSharePanel, validShareId } from './journalShare.ts';
 import type { JournalShare } from './journalShare.ts';
@@ -13,6 +14,8 @@ export default function JournalGuest({ config, link }: { config: AccessConfig; l
   const [snapshot, setSnapshot] = useState<JournalShare | null>();
   const [failed, setFailed] = useState(false);
   const [revision, setRevision] = useState(0);
+  // The Journal panels are a separate download: it starts while the shared copy is on its way.
+  useEffect(preloadParts, []);
   useEffect(() => {
     if (!validShareId(link)) return;
     const request = new AbortController();

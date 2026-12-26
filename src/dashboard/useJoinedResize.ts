@@ -13,6 +13,7 @@ type Drag = {
   pointerId: number;
   start: number;
   step: number;
+  delta?: number;
 };
 
 function pointerPosition(event: PointerEvent<HTMLButtonElement>, divider: JoinedDivider, bounds: DOMRect) {
@@ -60,7 +61,10 @@ export function useJoinedResize(
     if (finish) {
       cancel();
       if (next !== panels) onCommit(active.divider, delta, next);
-    } else setPreview({ source: panels, panels: next });
+    } else if (delta !== active.delta) {
+      active.delta = delta;
+      setPreview({ source: panels, panels: next });
+    }
   }
 
   function handleProps(divider: JoinedDivider, rowHeight: number) {

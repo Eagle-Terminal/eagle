@@ -75,7 +75,9 @@ function accessRoutes(env) {
     if (env.EAGLE_ACCESS_ENV === 'local' && ![undefined, false, 'localhost', '127.0.0.1', '::1'].includes(server.config.server.host)) {
       throw new Error('Local Eagle development requires a loopback host');
     }
-    const access = createAccessGate(env);
+    // Keep service credentials inside the server middleware, outside Vite's environment and client defines.
+    const access = createAccessGate({ ...env, EAGLE_HISTORY_REMOTE_URL: process.env.EAGLE_HISTORY_REMOTE_URL,
+      EAGLE_HISTORY_TOKEN: process.env.EAGLE_HISTORY_TOKEN });
     server.httpServer?.once('close', () => access.close());
     server.middlewares.use('/api', async (req, res, next) => {
       if (req.url?.split('?', 1)[0] === '/access') return access.handle(req, res);

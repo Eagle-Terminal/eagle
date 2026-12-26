@@ -4,6 +4,7 @@ import { createClient } from '@supabase/supabase-js';
 import { normalizeTeamUsername } from '../src/dashboard/teams.ts';
 import { Pool } from 'pg';
 import { createReporter, deliveries } from './monitor.mjs';
+import { warehouseAdmin } from './warehouseAdmin.mjs';
 import { accessConfig } from './accessConfig.mjs';
 export { ACCESS_MARKER, validateAccessConfig } from './accessConfig.mjs';
 
@@ -27,7 +28,7 @@ function configure({ url, key, pg }, createAuth, createPool) {
   }).auth;
   const pool = createPool(pg);
   pool.on('error', () => console.error('Eagle access pool connection closed unexpectedly'));
-  return { auth, pool, key, issuer: url + '/auth/v1' };
+  return { auth, pool, issuer: url + '/auth/v1', url, key };
 }
 
 class RequestError extends Error {
@@ -84,6 +85,23 @@ async function authenticate(req, { auth, issuer }, sensitive) {
     if (user?.id !== claims.sub || user.is_anonymous) throw new RequestError(401);
   }
   return [claims.sub, claims.session_id];
+}
+
+// Only after normal session and IAM approval. Use the same user-scoped RPC
+// as the browser, never a service credential or the IAM database role.
+async function openingProfile(req, services, id) {
+  try {
+    const response = await fetch(services.url + '/rest/v1/rpc/eagle_team_profile', {
+      method: 'POST', headers: { apikey: services.key, Authorization: req.headers.authorization,
+        'Content-Type': 'application/json' },
+      body: '{}', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(1200),
+    });
+    if (!response.ok) return undefined;
+    const value = await response.json();
+    if (value === null) return null;
+    if (value?.id === id && typeof value.username === 'string' && value.username.length <= 41)
+      return { id, username: value.username };
+  } catch { /* Older deployments and unavailable RPCs fall back to AccountGate. */ }
 }
 
 async function jsonBody(req, limit) {
@@ -300,6 +318,12 @@ export function createAccessGate(env = process.env, {
           const account = row.data?.account;
           if (account?.status !== 'active' || !['owner','admin'].includes(account.role)) return fail(res,403);
           if (!reporter) return fail(res,503);
+          const page = req.headers['x-eagle-warehouse-page'];
+          if (page !== undefined) {
+            if (!/^(0|[1-9]\d{0,2})$/.test(page)) return fail(res,400);
+            try { return respond(res,200,await warehouseAdmin(env, Number(page))); }
+            catch { return fail(res,503); }
+          }
           const {data} = await read(services.pool,identity,readContext + 'iam.monitor_read() AS data FROM actor');
           if (!Array.isArray(data)) return fail(res,503);
           return respond(res,200,{now:Date.now(),samples:data});
@@ -320,9 +344,11 @@ export function createAccessGate(env = process.env, {
           return await signInWithUsername(req, res, services, env.VERCEL === '1', fetchPassword);
         const started = performance.now();
         const identity = await authenticate(req, services, true);
+        const authenticated = performance.now();
         const row = req.method === 'POST'
           ? await command(services.pool, identity, await commandBody(req))
           : await read(services.pool, identity, stateSql);
+        const queried = performance.now();
         if (!row?.data) return fail(res, 503);
         if (reporter) {
           res.setHeader('X-Eagle-Monitor','1');
@@ -330,6 +356,19 @@ export function createAccessGate(env = process.env, {
           if (source && (source === 'storage' || row.data.account?.status === 'active')) {
             reporter.report(identity,[{source,state:'ok',origin:'upstream'}],200,performance.now()-started);
           }
+        }
+        const account = row.data.account;
+        if (req.method === 'GET' && req.headers['x-eagle-opening'] === '1' &&
+            account?.status === 'active' && account.id === identity[0] && !accessOnly) {
+          const checked = performance.now();
+          const openingProfileValue = await openingProfile(req, services, identity[0]);
+          if (env.EAGLE_ACCESS_ENV === 'staging') {
+            res.setHeader('Server-Timing', 'access;dur=' + (checked - started).toFixed(1) +
+              ', profile;dur=' + (performance.now() - checked).toFixed(1) +
+              ', auth;dur=' + (authenticated - started).toFixed(1) +
+              ', account;dur=' + (queried - authenticated).toFixed(1));
+          }
+          return respond(res, 200, { ...row.data, openingProfile: openingProfileValue });
         }
         respond(res, 200, row.data);
       } catch (error) {
@@ -339,7 +378,9 @@ export function createAccessGate(env = process.env, {
     async allowData(req, res) {
       if (!services) return fail(res, 503);
       try {
+        const start = performance.now();
         const identity = await authenticate(req, services, false);
+        const authenticated = performance.now();
         if (res.destroyed || res.writableEnded) return false;
         const row = await read(services.pool, identity, marketSql);
         if (res.destroyed || res.writableEnded) return false;
@@ -347,6 +388,12 @@ export function createAccessGate(env = process.env, {
         // A private identity preview must not reach even a local market handler.
         if (accessOnly) return fail(res, 503);
         req.eaglePrivate = true;
+        if (env.EAGLE_ACCESS_ENV === 'staging' && req.headers['x-eagle-perf'] === '1') {
+          res.eagleGate = 'claims;dur=' + (authenticated - start).toFixed(1) +
+            ', iam;dur=' + (performance.now() - authenticated).toFixed(1);
+          res.eagleOrigin = req.headers['x-eagle-origin'] === '1';
+          res.setHeader('Server-Timing', res.eagleGate);
+        }
         reporter?.observe(req,res,identity);
         return true;
       } catch (error) {

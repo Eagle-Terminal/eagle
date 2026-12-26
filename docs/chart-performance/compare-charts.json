@@ -1,0 +1,2508 @@
+{
+ "base": "b7c3bd4",
+ "rounds": 3,
+ "cpu": "Intel(R) Core(TM) i5-8265U CPU @ 1.60GHz",
+ "browser": "Chrome/158.0.8127.109",
+ "viewport": "1920x1080@1",
+ "latencyMs": 120,
+ "data": "synthetic (market.mjs)",
+ "consoleErrors": 0,
+ "rows": {
+  "charts-2-switch.time.n": {
+   "before": 10,
+   "after": 10,
+   "runs": [
+    [
+     10,
+     10,
+     10
+    ],
+    [
+     10,
+     10,
+     10
+    ]
+   ]
+  },
+  "charts-2-switch.time.median": {
+   "before": 151.8,
+   "after": 11.6,
+   "runs": [
+    [
+     155.5,
+     151.8,
+     144.5
+    ],
+    [
+     11.6,
+     11.2,
+     18.4
+    ]
+   ]
+  },
+  "charts-2-switch.time.p95": {
+   "before": 176.6,
+   "after": 28.1,
+   "runs": [
+    [
+     170.6,
+     185.4,
+     176.6
+    ],
+    [
+     22,
+     36,
+     28.1
+    ]
+   ]
+  },
+  "charts-2-switch.time.max": {
+   "before": 176.6,
+   "after": 28.1,
+   "runs": [
+    [
+     170.6,
+     185.4,
+     176.6
+    ],
+    [
+     22,
+     36,
+     28.1
+    ]
+   ]
+  },
+  "charts-2-switch.cpuPerSwitch": {
+   "before": 42.72,
+   "after": 31.75,
+   "runs": [
+    [
+     42.86,
+     42.72,
+     38.86
+    ],
+    [
+     26.81,
+     31.75,
+     35.11
+    ]
+   ]
+  },
+  "charts-2-switch.requests": {
+   "before": 10,
+   "after": 14,
+   "runs": [
+    [
+     10,
+     10,
+     10
+    ],
+    [
+     14,
+     14,
+     14
+    ]
+   ]
+  },
+  "charts-2-crosshair.work.n": {
+   "before": 58,
+   "after": 58,
+   "runs": [
+    [
+     57,
+     59,
+     58
+    ],
+    [
+     56,
+     58,
+     58
+    ]
+   ]
+  },
+  "charts-2-crosshair.work.median": {
+   "before": 0.7,
+   "after": 0.5,
+   "runs": [
+    [
+     0.8,
+     0.7,
+     0.6
+    ],
+    [
+     0.5,
+     0.5,
+     0.5
+    ]
+   ]
+  },
+  "charts-2-crosshair.work.p95": {
+   "before": 1.5,
+   "after": 0.9,
+   "runs": [
+    [
+     1.8,
+     1.5,
+     0.9
+    ],
+    [
+     1.2,
+     0.7,
+     0.9
+    ]
+   ]
+  },
+  "charts-2-crosshair.work.max": {
+   "before": 2.2,
+   "after": 3.1,
+   "runs": [
+    [
+     2.2,
+     3.7,
+     1.4
+    ],
+    [
+     2.7,
+     3.8,
+     3.1
+    ]
+   ]
+  },
+  "charts-2-crosshair.response.n": {
+   "before": 58,
+   "after": 58,
+   "runs": [
+    [
+     57,
+     59,
+     58
+    ],
+    [
+     56,
+     58,
+     58
+    ]
+   ]
+  },
+  "charts-2-crosshair.response.median": {
+   "before": 7.7,
+   "after": 12.1,
+   "runs": [
+    [
+     2.9,
+     7.7,
+     13
+    ],
+    [
+     3.8,
+     13.1,
+     12.1
+    ]
+   ]
+  },
+  "charts-2-crosshair.response.p95": {
+   "before": 14.9,
+   "after": 14.7,
+   "runs": [
+    [
+     14.9,
+     13.7,
+     15.2
+    ],
+    [
+     14.6,
+     15.5,
+     14.7
+    ]
+   ]
+  },
+  "charts-2-crosshair.response.max": {
+   "before": 15.4,
+   "after": 15.4,
+   "runs": [
+    [
+     16.3,
+     15.4,
+     15.4
+    ],
+    [
+     14.8,
+     15.9,
+     15.4
+    ]
+   ]
+  },
+  "charts-2-crosshair.frame.n": {
+   "before": 115,
+   "after": 115,
+   "runs": [
+    [
+     113,
+     118,
+     115
+    ],
+    [
+     112,
+     115,
+     115
+    ]
+   ]
+  },
+  "charts-2-crosshair.frame.median": {
+   "before": 0.4,
+   "after": 0.2,
+   "runs": [
+    [
+     0.4,
+     0.4,
+     0.3
+    ],
+    [
+     0.2,
+     0.2,
+     0.2
+    ]
+   ]
+  },
+  "charts-2-crosshair.frame.p95": {
+   "before": 1.2,
+   "after": 0.6,
+   "runs": [
+    [
+     1.4,
+     1.2,
+     0.9
+    ],
+    [
+     0.6,
+     0.5,
+     0.7
+    ]
+   ]
+  },
+  "charts-2-crosshair.frame.p99": {
+   "before": 1.9,
+   "after": 1.7,
+   "runs": [
+    [
+     1.9,
+     2.3,
+     1.2
+    ],
+    [
+     2,
+     1.7,
+     1.5
+    ]
+   ]
+  },
+  "charts-2-crosshair.frame.max": {
+   "before": 2.2,
+   "after": 2.7,
+   "runs": [
+    [
+     2.2,
+     3.1,
+     1.6
+    ],
+    [
+     2.3,
+     3.5,
+     2.7
+    ]
+   ]
+  },
+  "charts-2-crosshair.gap.n": {
+   "before": 62,
+   "after": 62,
+   "runs": [
+    [
+     62,
+     62,
+     61
+    ],
+    [
+     63,
+     61,
+     62
+    ]
+   ]
+  },
+  "charts-2-crosshair.gap.median": {
+   "before": 16.7,
+   "after": 16.7,
+   "runs": [
+    [
+     16.7,
+     16.7,
+     16.7
+    ],
+    [
+     16.7,
+     16.7,
+     16.7
+    ]
+   ]
+  },
+  "charts-2-crosshair.gap.p95": {
+   "before": 16.8,
+   "after": 16.8,
+   "runs": [
+    [
+     16.8,
+     16.8,
+     17.1
+    ],
+    [
+     16.8,
+     17.2,
+     16.8
+    ]
+   ]
+  },
+  "charts-2-crosshair.gap.max": {
+   "before": 17,
+   "after": 16.8,
+   "runs": [
+    [
+     16.8,
+     17,
+     17.3
+    ],
+    [
+     16.8,
+     17.4,
+     16.8
+    ]
+   ]
+  },
+  "charts-2-crosshair.lateFrames": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "charts-2-crosshair.cpuPerFrame": {
+   "before": 5.35,
+   "after": 4.06,
+   "runs": [
+    [
+     5.35,
+     5.36,
+     4.06
+    ],
+    [
+     4.06,
+     3.83,
+     4.63
+    ]
+   ]
+  },
+  "charts-2-crosshair.scriptPerFrame": {
+   "before": 1.91,
+   "after": 1.27,
+   "runs": [
+    [
+     1.91,
+     1.93,
+     1.41
+    ],
+    [
+     1.27,
+     1.24,
+     1.5
+    ]
+   ]
+  },
+  "charts-2-crosshair.stylePerFrame": {
+   "before": 0.31,
+   "after": 0.27,
+   "runs": [
+    [
+     0.35,
+     0.31,
+     0.26
+    ],
+    [
+     0.24,
+     0.27,
+     0.33
+    ]
+   ]
+  },
+  "charts-2-crosshair.commits": {
+   "before": 55,
+   "after": 55,
+   "runs": [
+    [
+     54,
+     57,
+     55
+    ],
+    [
+     57,
+     55,
+     55
+    ]
+   ]
+  },
+  "charts-2-crosshair.longTasks": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "charts-2-pan.work.n": {
+   "before": 58,
+   "after": 58,
+   "runs": [
+    [
+     58,
+     58,
+     59
+    ],
+    [
+     57,
+     58,
+     58
+    ]
+   ]
+  },
+  "charts-2-pan.work.median": {
+   "before": 0.7,
+   "after": 0.6,
+   "runs": [
+    [
+     0.8,
+     0.7,
+     0.7
+    ],
+    [
+     0.6,
+     0.5,
+     0.7
+    ]
+   ]
+  },
+  "charts-2-pan.work.p95": {
+   "before": 1.7,
+   "after": 1.8,
+   "runs": [
+    [
+     1.7,
+     1.8,
+     1.4
+    ],
+    [
+     1.8,
+     1.6,
+     2.2
+    ]
+   ]
+  },
+  "charts-2-pan.work.max": {
+   "before": 2.1,
+   "after": 2.3,
+   "runs": [
+    [
+     2.1,
+     2.3,
+     1.7
+    ],
+    [
+     2.8,
+     1.9,
+     2.3
+    ]
+   ]
+  },
+  "charts-2-pan.response.n": {
+   "before": 58,
+   "after": 58,
+   "runs": [
+    [
+     58,
+     58,
+     59
+    ],
+    [
+     57,
+     58,
+     58
+    ]
+   ]
+  },
+  "charts-2-pan.response.median": {
+   "before": 13.1,
+   "after": 13.4,
+   "runs": [
+    [
+     4.2,
+     13.1,
+     14.5
+    ],
+    [
+     7.1,
+     14.3,
+     13.4
+    ]
+   ]
+  },
+  "charts-2-pan.response.p95": {
+   "before": 14.9,
+   "after": 15.4,
+   "runs": [
+    [
+     14.7,
+     14.9,
+     16
+    ],
+    [
+     15.4,
+     16,
+     15.1
+    ]
+   ]
+  },
+  "charts-2-pan.response.max": {
+   "before": 15.6,
+   "after": 17.1,
+   "runs": [
+    [
+     15.4,
+     15.6,
+     16.1
+    ],
+    [
+     17.1,
+     17.4,
+     15.7
+    ]
+   ]
+  },
+  "charts-2-pan.frame.n": {
+   "before": 107,
+   "after": 106,
+   "runs": [
+    [
+     105,
+     107,
+     108
+    ],
+    [
+     105,
+     106,
+     106
+    ]
+   ]
+  },
+  "charts-2-pan.frame.median": {
+   "before": 0.7,
+   "after": 0.6,
+   "runs": [
+    [
+     0.9,
+     0.7,
+     0.6
+    ],
+    [
+     0.6,
+     0.6,
+     0.8
+    ]
+   ]
+  },
+  "charts-2-pan.frame.p95": {
+   "before": 1.7,
+   "after": 1.6,
+   "runs": [
+    [
+     1.7,
+     2.1,
+     1.3
+    ],
+    [
+     1.6,
+     1.2,
+     1.9
+    ]
+   ]
+  },
+  "charts-2-pan.frame.p99": {
+   "before": 2.1,
+   "after": 1.9,
+   "runs": [
+    [
+     2.1,
+     2.5,
+     1.5
+    ],
+    [
+     1.9,
+     1.3,
+     2.2
+    ]
+   ]
+  },
+  "charts-2-pan.frame.max": {
+   "before": 2.7,
+   "after": 2.2,
+   "runs": [
+    [
+     2.7,
+     2.7,
+     1.9
+    ],
+    [
+     2.2,
+     1.5,
+     3.6
+    ]
+   ]
+  },
+  "charts-2-pan.gap.n": {
+   "before": 61,
+   "after": 61,
+   "runs": [
+    [
+     61,
+     61,
+     62
+    ],
+    [
+     61,
+     62,
+     60
+    ]
+   ]
+  },
+  "charts-2-pan.gap.median": {
+   "before": 16.7,
+   "after": 16.7,
+   "runs": [
+    [
+     16.7,
+     16.7,
+     16.7
+    ],
+    [
+     16.7,
+     16.7,
+     16.7
+    ]
+   ]
+  },
+  "charts-2-pan.gap.p95": {
+   "before": 16.8,
+   "after": 16.8,
+   "runs": [
+    [
+     16.8,
+     16.8,
+     16.8
+    ],
+    [
+     16.8,
+     17,
+     16.7
+    ]
+   ]
+  },
+  "charts-2-pan.gap.max": {
+   "before": 16.8,
+   "after": 16.8,
+   "runs": [
+    [
+     16.8,
+     16.8,
+     17.1
+    ],
+    [
+     16.8,
+     17.3,
+     16.8
+    ]
+   ]
+  },
+  "charts-2-pan.lateFrames": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "charts-2-pan.cpuPerFrame": {
+   "before": 3.18,
+   "after": 2.78,
+   "runs": [
+    [
+     3.18,
+     3.36,
+     2.52
+    ],
+    [
+     2.78,
+     2.63,
+     4.05
+    ]
+   ]
+  },
+  "charts-2-pan.scriptPerFrame": {
+   "before": 1.79,
+   "after": 1.45,
+   "runs": [
+    [
+     1.79,
+     1.98,
+     1.42
+    ],
+    [
+     1.45,
+     1.37,
+     2.02
+    ]
+   ]
+  },
+  "charts-2-pan.stylePerFrame": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "charts-2-pan.commits": {
+   "before": 3,
+   "after": 3,
+   "runs": [
+    [
+     3,
+     3,
+     3
+    ],
+    [
+     3,
+     2,
+     3
+    ]
+   ]
+  },
+  "charts-2-pan.longTasks": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "charts-4-switch.time.n": {
+   "before": 10,
+   "after": 10,
+   "runs": [
+    [
+     10,
+     10,
+     10
+    ],
+    [
+     10,
+     10,
+     10
+    ]
+   ]
+  },
+  "charts-4-switch.time.median": {
+   "before": 151,
+   "after": 21.6,
+   "runs": [
+    [
+     151,
+     154.3,
+     142.5
+    ],
+    [
+     21.6,
+     14.1,
+     22.5
+    ]
+   ]
+  },
+  "charts-4-switch.time.p95": {
+   "before": 177.3,
+   "after": 29.4,
+   "runs": [
+    [
+     177.3,
+     179.8,
+     170.2
+    ],
+    [
+     29.4,
+     19.5,
+     31.3
+    ]
+   ]
+  },
+  "charts-4-switch.time.max": {
+   "before": 177.3,
+   "after": 29.4,
+   "runs": [
+    [
+     177.3,
+     179.8,
+     170.2
+    ],
+    [
+     29.4,
+     19.5,
+     31.3
+    ]
+   ]
+  },
+  "charts-4-switch.cpuPerSwitch": {
+   "before": 56.59,
+   "after": 46.75,
+   "runs": [
+    [
+     56.59,
+     58.06,
+     34.46
+    ],
+    [
+     46.75,
+     30.61,
+     48.73
+    ]
+   ]
+  },
+  "charts-4-switch.requests": {
+   "before": 10,
+   "after": 14,
+   "runs": [
+    [
+     10,
+     10,
+     10
+    ],
+    [
+     14,
+     14,
+     14
+    ]
+   ]
+  },
+  "charts-4-crosshair.work.n": {
+   "before": 58,
+   "after": 57,
+   "runs": [
+    [
+     58,
+     55,
+     59
+    ],
+    [
+     57,
+     55,
+     57
+    ]
+   ]
+  },
+  "charts-4-crosshair.work.median": {
+   "before": 0.6,
+   "after": 0.4,
+   "runs": [
+    [
+     0.6,
+     0.8,
+     0.5
+    ],
+    [
+     0.4,
+     0.4,
+     0.6
+    ]
+   ]
+  },
+  "charts-4-crosshair.work.p95": {
+   "before": 1,
+   "after": 0.7,
+   "runs": [
+    [
+     1,
+     1.4,
+     0.9
+    ],
+    [
+     0.7,
+     0.7,
+     0.9
+    ]
+   ]
+  },
+  "charts-4-crosshair.work.max": {
+   "before": 1.3,
+   "after": 1.3,
+   "runs": [
+    [
+     1.3,
+     1.7,
+     1.3
+    ],
+    [
+     2.1,
+     0.8,
+     1.3
+    ]
+   ]
+  },
+  "charts-4-crosshair.response.n": {
+   "before": 58,
+   "after": 57,
+   "runs": [
+    [
+     58,
+     55,
+     59
+    ],
+    [
+     57,
+     55,
+     57
+    ]
+   ]
+  },
+  "charts-4-crosshair.response.median": {
+   "before": 3.8,
+   "after": 10.5,
+   "runs": [
+    [
+     3.8,
+     3.5,
+     12.5
+    ],
+    [
+     3,
+     12.6,
+     10.5
+    ]
+   ]
+  },
+  "charts-4-crosshair.response.p95": {
+   "before": 14.8,
+   "after": 15.6,
+   "runs": [
+    [
+     14.8,
+     14.1,
+     14.8
+    ],
+    [
+     15.6,
+     15.9,
+     14.9
+    ]
+   ]
+  },
+  "charts-4-crosshair.response.max": {
+   "before": 16,
+   "after": 16.2,
+   "runs": [
+    [
+     15.2,
+     17.4,
+     16
+    ],
+    [
+     16.7,
+     16.2,
+     15.6
+    ]
+   ]
+  },
+  "charts-4-crosshair.frame.n": {
+   "before": 229,
+   "after": 225,
+   "runs": [
+    [
+     229,
+     217,
+     233
+    ],
+    [
+     225,
+     217,
+     225
+    ]
+   ]
+  },
+  "charts-4-crosshair.frame.median": {
+   "before": 0.3,
+   "after": 0.1,
+   "runs": [
+    [
+     0.3,
+     0.4,
+     0.2
+    ],
+    [
+     0.1,
+     0.1,
+     0.2
+    ]
+   ]
+  },
+  "charts-4-crosshair.frame.p95": {
+   "before": 0.5,
+   "after": 0.3,
+   "runs": [
+    [
+     0.5,
+     0.7,
+     0.4
+    ],
+    [
+     0.3,
+     0.3,
+     0.3
+    ]
+   ]
+  },
+  "charts-4-crosshair.frame.p99": {
+   "before": 1,
+   "after": 0.6,
+   "runs": [
+    [
+     1,
+     1.2,
+     0.9
+    ],
+    [
+     0.6,
+     0.6,
+     0.9
+    ]
+   ]
+  },
+  "charts-4-crosshair.frame.max": {
+   "before": 2,
+   "after": 1.2,
+   "runs": [
+    [
+     2.6,
+     2,
+     0.9
+    ],
+    [
+     1.6,
+     0.7,
+     1.2
+    ]
+   ]
+  },
+  "charts-4-crosshair.gap.n": {
+   "before": 62,
+   "after": 61,
+   "runs": [
+    [
+     62,
+     62,
+     62
+    ],
+    [
+     61,
+     61,
+     62
+    ]
+   ]
+  },
+  "charts-4-crosshair.gap.median": {
+   "before": 16.7,
+   "after": 16.7,
+   "runs": [
+    [
+     16.7,
+     16.7,
+     16.7
+    ],
+    [
+     16.7,
+     16.7,
+     16.7
+    ]
+   ]
+  },
+  "charts-4-crosshair.gap.p95": {
+   "before": 16.8,
+   "after": 16.8,
+   "runs": [
+    [
+     16.8,
+     16.8,
+     17.2
+    ],
+    [
+     16.8,
+     17,
+     16.8
+    ]
+   ]
+  },
+  "charts-4-crosshair.gap.max": {
+   "before": 16.9,
+   "after": 17,
+   "runs": [
+    [
+     16.8,
+     16.9,
+     17.3
+    ],
+    [
+     16.8,
+     17.1,
+     17
+    ]
+   ]
+  },
+  "charts-4-crosshair.lateFrames": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "charts-4-crosshair.cpuPerFrame": {
+   "before": 6,
+   "after": 4.75,
+   "runs": [
+    [
+     6,
+     7.2,
+     4.93
+    ],
+    [
+     4.75,
+     4.48,
+     6.28
+    ]
+   ]
+  },
+  "charts-4-crosshair.scriptPerFrame": {
+   "before": 1.94,
+   "after": 1.41,
+   "runs": [
+    [
+     1.94,
+     2.6,
+     1.61
+    ],
+    [
+     1.41,
+     1.17,
+     1.82
+    ]
+   ]
+  },
+  "charts-4-crosshair.stylePerFrame": {
+   "before": 0.38,
+   "after": 0.34,
+   "runs": [
+    [
+     0.38,
+     0.48,
+     0.38
+    ],
+    [
+     0.34,
+     0.33,
+     0.49
+    ]
+   ]
+  },
+  "charts-4-crosshair.commits": {
+   "before": 55,
+   "after": 55,
+   "runs": [
+    [
+     55,
+     54,
+     56
+    ],
+    [
+     53,
+     55,
+     55
+    ]
+   ]
+  },
+  "charts-4-crosshair.longTasks": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "charts-4-pan.work.n": {
+   "before": 57,
+   "after": 58,
+   "runs": [
+    [
+     55,
+     57,
+     58
+    ],
+    [
+     57,
+     59,
+     58
+    ]
+   ]
+  },
+  "charts-4-pan.work.median": {
+   "before": 0.5,
+   "after": 0.6,
+   "runs": [
+    [
+     0.5,
+     0.9,
+     0.5
+    ],
+    [
+     0.6,
+     0.5,
+     0.8
+    ]
+   ]
+  },
+  "charts-4-pan.work.p95": {
+   "before": 1.5,
+   "after": 1.9,
+   "runs": [
+    [
+     1.5,
+     2.4,
+     1.2
+    ],
+    [
+     1.9,
+     1.1,
+     2.3
+    ]
+   ]
+  },
+  "charts-4-pan.work.max": {
+   "before": 1.6,
+   "after": 2.3,
+   "runs": [
+    [
+     1.6,
+     2.8,
+     1.3
+    ],
+    [
+     2.3,
+     1.3,
+     3.1
+    ]
+   ]
+  },
+  "charts-4-pan.response.n": {
+   "before": 57,
+   "after": 58,
+   "runs": [
+    [
+     55,
+     57,
+     58
+    ],
+    [
+     57,
+     59,
+     58
+    ]
+   ]
+  },
+  "charts-4-pan.response.median": {
+   "before": 10.9,
+   "after": 12.9,
+   "runs": [
+    [
+     10.9,
+     10.7,
+     14.5
+    ],
+    [
+     12.9,
+     14.6,
+     11.4
+    ]
+   ]
+  },
+  "charts-4-pan.response.p95": {
+   "before": 16,
+   "after": 15.7,
+   "runs": [
+    [
+     16.8,
+     15.4,
+     16
+    ],
+    [
+     15.9,
+     15.7,
+     14.9
+    ]
+   ]
+  },
+  "charts-4-pan.response.max": {
+   "before": 16.6,
+   "after": 15.9,
+   "runs": [
+    [
+     16.9,
+     16,
+     16.6
+    ],
+    [
+     18.2,
+     15.9,
+     15.5
+    ]
+   ]
+  },
+  "charts-4-pan.frame.n": {
+   "before": 195,
+   "after": 204,
+   "runs": [
+    [
+     193,
+     195,
+     205
+    ],
+    [
+     204,
+     206,
+     202
+    ]
+   ]
+  },
+  "charts-4-pan.frame.median": {
+   "before": 0.2,
+   "after": 0.2,
+   "runs": [
+    [
+     0.2,
+     0.3,
+     0.2
+    ],
+    [
+     0.2,
+     0.1,
+     0.3
+    ]
+   ]
+  },
+  "charts-4-pan.frame.p95": {
+   "before": 1.1,
+   "after": 1.3,
+   "runs": [
+    [
+     1.1,
+     1.6,
+     0.9
+    ],
+    [
+     1.3,
+     0.9,
+     1.9
+    ]
+   ]
+  },
+  "charts-4-pan.frame.p99": {
+   "before": 1.3,
+   "after": 1.6,
+   "runs": [
+    [
+     1.3,
+     2,
+     1
+    ],
+    [
+     1.6,
+     1,
+     3.4
+    ]
+   ]
+  },
+  "charts-4-pan.frame.max": {
+   "before": 1.4,
+   "after": 2.2,
+   "runs": [
+    [
+     1.4,
+     2.3,
+     1.1
+    ],
+    [
+     1.7,
+     2.2,
+     4.1
+    ]
+   ]
+  },
+  "charts-4-pan.gap.n": {
+   "before": 62,
+   "after": 62,
+   "runs": [
+    [
+     61,
+     62,
+     62
+    ],
+    [
+     62,
+     62,
+     61
+    ]
+   ]
+  },
+  "charts-4-pan.gap.median": {
+   "before": 16.7,
+   "after": 16.7,
+   "runs": [
+    [
+     16.7,
+     16.7,
+     16.7
+    ],
+    [
+     16.7,
+     16.7,
+     16.7
+    ]
+   ]
+  },
+  "charts-4-pan.gap.p95": {
+   "before": 16.8,
+   "after": 16.8,
+   "runs": [
+    [
+     16.8,
+     16.8,
+     16.8
+    ],
+    [
+     16.8,
+     16.9,
+     16.8
+    ]
+   ]
+  },
+  "charts-4-pan.gap.max": {
+   "before": 17,
+   "after": 16.9,
+   "runs": [
+    [
+     16.8,
+     17,
+     17.2
+    ],
+    [
+     16.8,
+     17,
+     16.9
+    ]
+   ]
+  },
+  "charts-4-pan.lateFrames": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "charts-4-pan.cpuPerFrame": {
+   "before": 2.63,
+   "after": 3.37,
+   "runs": [
+    [
+     2.63,
+     3.71,
+     2.32
+    ],
+    [
+     3.37,
+     2.37,
+     5
+    ]
+   ]
+  },
+  "charts-4-pan.scriptPerFrame": {
+   "before": 1.44,
+   "after": 1.78,
+   "runs": [
+    [
+     1.44,
+     2.18,
+     1.32
+    ],
+    [
+     1.78,
+     1.27,
+     2.8
+    ]
+   ]
+  },
+  "charts-4-pan.stylePerFrame": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "charts-4-pan.commits": {
+   "before": 3,
+   "after": 3,
+   "runs": [
+    [
+     3,
+     3,
+     3
+    ],
+    [
+     3,
+     3,
+     3
+    ]
+   ]
+  },
+  "charts-4-pan.longTasks": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "charts-8-switch.time.n": {
+   "before": 10,
+   "after": 10,
+   "runs": [
+    [
+     10,
+     10,
+     10
+    ],
+    [
+     10,
+     10,
+     10
+    ]
+   ]
+  },
+  "charts-8-switch.time.median": {
+   "before": 158.2,
+   "after": 17.8,
+   "runs": [
+    [
+     158.2,
+     150.3,
+     161.8
+    ],
+    [
+     18.3,
+     14.9,
+     17.8
+    ]
+   ]
+  },
+  "charts-8-switch.time.p95": {
+   "before": 170.8,
+   "after": 23.8,
+   "runs": [
+    [
+     170.8,
+     166.4,
+     180.8
+    ],
+    [
+     24,
+     17.7,
+     23.8
+    ]
+   ]
+  },
+  "charts-8-switch.time.max": {
+   "before": 170.8,
+   "after": 23.8,
+   "runs": [
+    [
+     170.8,
+     166.4,
+     180.8
+    ],
+    [
+     24,
+     17.7,
+     23.8
+    ]
+   ]
+  },
+  "charts-8-switch.cpuPerSwitch": {
+   "before": 67.75,
+   "after": 39.28,
+   "runs": [
+    [
+     67.75,
+     51.78,
+     75.51
+    ],
+    [
+     39.28,
+     32.92,
+     39.89
+    ]
+   ]
+  },
+  "charts-8-switch.requests": {
+   "before": 10,
+   "after": 14,
+   "runs": [
+    [
+     10,
+     10,
+     10
+    ],
+    [
+     14,
+     14,
+     14
+    ]
+   ]
+  },
+  "charts-8-crosshair.work.n": {
+   "before": 57,
+   "after": 58,
+   "runs": [
+    [
+     59,
+     57,
+     57
+    ],
+    [
+     57,
+     58,
+     58
+    ]
+   ]
+  },
+  "charts-8-crosshair.work.median": {
+   "before": 0.5,
+   "after": 0.4,
+   "runs": [
+    [
+     0.5,
+     0.5,
+     0.5
+    ],
+    [
+     0.4,
+     0.4,
+     0.5
+    ]
+   ]
+  },
+  "charts-8-crosshair.work.p95": {
+   "before": 0.8,
+   "after": 0.7,
+   "runs": [
+    [
+     0.9,
+     0.8,
+     0.8
+    ],
+    [
+     0.7,
+     0.7,
+     0.6
+    ]
+   ]
+  },
+  "charts-8-crosshair.work.max": {
+   "before": 1,
+   "after": 1,
+   "runs": [
+    [
+     1,
+     1.4,
+     0.9
+    ],
+    [
+     1,
+     1.1,
+     0.8
+    ]
+   ]
+  },
+  "charts-8-crosshair.response.n": {
+   "before": 57,
+   "after": 58,
+   "runs": [
+    [
+     59,
+     57,
+     57
+    ],
+    [
+     57,
+     58,
+     58
+    ]
+   ]
+  },
+  "charts-8-crosshair.response.median": {
+   "before": 12.8,
+   "after": 12.9,
+   "runs": [
+    [
+     3.6,
+     12.8,
+     12.9
+    ],
+    [
+     5.9,
+     13.3,
+     12.9
+    ]
+   ]
+  },
+  "charts-8-crosshair.response.p95": {
+   "before": 14.7,
+   "after": 14.7,
+   "runs": [
+    [
+     13.6,
+     14.7,
+     14.8
+    ],
+    [
+     13.9,
+     15.1,
+     14.7
+    ]
+   ]
+  },
+  "charts-8-crosshair.response.max": {
+   "before": 15.6,
+   "after": 15.5,
+   "runs": [
+    [
+     14.4,
+     15.6,
+     19
+    ],
+    [
+     15.3,
+     16.1,
+     15.5
+    ]
+   ]
+  },
+  "charts-8-crosshair.frame.n": {
+   "before": 456,
+   "after": 457,
+   "runs": [
+    [
+     465,
+     456,
+     449
+    ],
+    [
+     449,
+     457,
+     457
+    ]
+   ]
+  },
+  "charts-8-crosshair.frame.median": {
+   "before": 0.1,
+   "after": 0.1,
+   "runs": [
+    [
+     0.2,
+     0.1,
+     0.1
+    ],
+    [
+     0.1,
+     0.1,
+     0.1
+    ]
+   ]
+  },
+  "charts-8-crosshair.frame.p95": {
+   "before": 0.3,
+   "after": 0.2,
+   "runs": [
+    [
+     0.4,
+     0.3,
+     0.3
+    ],
+    [
+     0.2,
+     0.2,
+     0.2
+    ]
+   ]
+  },
+  "charts-8-crosshair.frame.p99": {
+   "before": 0.5,
+   "after": 0.4,
+   "runs": [
+    [
+     0.6,
+     0.5,
+     0.5
+    ],
+    [
+     0.5,
+     0.4,
+     0.4
+    ]
+   ]
+  },
+  "charts-8-crosshair.frame.max": {
+   "before": 0.9,
+   "after": 0.9,
+   "runs": [
+    [
+     0.9,
+     0.9,
+     0.8
+    ],
+    [
+     1.1,
+     0.9,
+     0.8
+    ]
+   ]
+  },
+  "charts-8-crosshair.gap.n": {
+   "before": 62,
+   "after": 62,
+   "runs": [
+    [
+     63,
+     61,
+     62
+    ],
+    [
+     62,
+     62,
+     62
+    ]
+   ]
+  },
+  "charts-8-crosshair.gap.median": {
+   "before": 16.7,
+   "after": 16.7,
+   "runs": [
+    [
+     16.7,
+     16.7,
+     16.7
+    ],
+    [
+     16.7,
+     16.7,
+     16.7
+    ]
+   ]
+  },
+  "charts-8-crosshair.gap.p95": {
+   "before": 17,
+   "after": 17.1,
+   "runs": [
+    [
+     16.8,
+     17,
+     17.1
+    ],
+    [
+     16.8,
+     17.1,
+     17.1
+    ]
+   ]
+  },
+  "charts-8-crosshair.gap.max": {
+   "before": 17.1,
+   "after": 17.3,
+   "runs": [
+    [
+     16.8,
+     17.1,
+     17.3
+    ],
+    [
+     16.8,
+     17.3,
+     17.3
+    ]
+   ]
+  },
+  "charts-8-crosshair.lateFrames": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "charts-8-crosshair.cpuPerFrame": {
+   "before": 4.92,
+   "after": 4.56,
+   "runs": [
+    [
+     5.63,
+     4.92,
+     4.74
+    ],
+    [
+     4.73,
+     4.21,
+     4.56
+    ]
+   ]
+  },
+  "charts-8-crosshair.scriptPerFrame": {
+   "before": 1.96,
+   "after": 1.55,
+   "runs": [
+    [
+     2.26,
+     1.96,
+     1.88
+    ],
+    [
+     1.61,
+     1.39,
+     1.55
+    ]
+   ]
+  },
+  "charts-8-crosshair.stylePerFrame": {
+   "before": 0.34,
+   "after": 0.31,
+   "runs": [
+    [
+     0.39,
+     0.34,
+     0.26
+    ],
+    [
+     0.31,
+     0.27,
+     0.31
+    ]
+   ]
+  },
+  "charts-8-crosshair.commits": {
+   "before": 51,
+   "after": 51,
+   "runs": [
+    [
+     52,
+     51,
+     51
+    ],
+    [
+     49,
+     51,
+     51
+    ]
+   ]
+  },
+  "charts-8-crosshair.longTasks": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "charts-8-pan.work.n": {
+   "before": 59,
+   "after": 58,
+   "runs": [
+    [
+     56,
+     59,
+     59
+    ],
+    [
+     57,
+     58,
+     59
+    ]
+   ]
+  },
+  "charts-8-pan.work.median": {
+   "before": 0.7,
+   "after": 0.5,
+   "runs": [
+    [
+     0.7,
+     0.7,
+     0.5
+    ],
+    [
+     0.7,
+     0.5,
+     0.5
+    ]
+   ]
+  },
+  "charts-8-pan.work.p95": {
+   "before": 1.4,
+   "after": 1.2,
+   "runs": [
+    [
+     1.4,
+     1.9,
+     1.1
+    ],
+    [
+     1.4,
+     1.2,
+     1.1
+    ]
+   ]
+  },
+  "charts-8-pan.work.max": {
+   "before": 1.6,
+   "after": 1.3,
+   "runs": [
+    [
+     1.6,
+     2.3,
+     1.3
+    ],
+    [
+     1.5,
+     1.3,
+     1.2
+    ]
+   ]
+  },
+  "charts-8-pan.response.n": {
+   "before": 59,
+   "after": 58,
+   "runs": [
+    [
+     56,
+     59,
+     59
+    ],
+    [
+     57,
+     58,
+     59
+    ]
+   ]
+  },
+  "charts-8-pan.response.median": {
+   "before": 7.3,
+   "after": 14.4,
+   "runs": [
+    [
+     4.9,
+     7.3,
+     14.7
+    ],
+    [
+     4.1,
+     14.7,
+     14.4
+    ]
+   ]
+  },
+  "charts-8-pan.response.p95": {
+   "before": 15.4,
+   "after": 15.6,
+   "runs": [
+    [
+     15.4,
+     14.7,
+     16.4
+    ],
+    [
+     14.8,
+     16.1,
+     15.6
+    ]
+   ]
+  },
+  "charts-8-pan.response.max": {
+   "before": 16.7,
+   "after": 15.9,
+   "runs": [
+    [
+     16.7,
+     15.2,
+     16.8
+    ],
+    [
+     15.4,
+     16.4,
+     15.9
+    ]
+   ]
+  },
+  "charts-8-pan.frame.n": {
+   "before": 346,
+   "after": 345,
+   "runs": [
+    [
+     322,
+     346,
+     353
+    ],
+    [
+     316,
+     345,
+     353
+    ]
+   ]
+  },
+  "charts-8-pan.frame.median": {
+   "before": 0.1,
+   "after": 0.1,
+   "runs": [
+    [
+     0.1,
+     0.2,
+     0.1
+    ],
+    [
+     0.1,
+     0.1,
+     0.1
+    ]
+   ]
+  },
+  "charts-8-pan.frame.p95": {
+   "before": 0.9,
+   "after": 0.7,
+   "runs": [
+    [
+     0.9,
+     0.9,
+     0.5
+    ],
+    [
+     0.9,
+     0.6,
+     0.7
+    ]
+   ]
+  },
+  "charts-8-pan.frame.p99": {
+   "before": 1.1,
+   "after": 0.9,
+   "runs": [
+    [
+     1.1,
+     1.3,
+     0.7
+    ],
+    [
+     1.1,
+     0.8,
+     0.9
+    ]
+   ]
+  },
+  "charts-8-pan.frame.max": {
+   "before": 1.4,
+   "after": 1,
+   "runs": [
+    [
+     1.4,
+     1.4,
+     0.8
+    ],
+    [
+     1.3,
+     0.9,
+     1
+    ]
+   ]
+  },
+  "charts-8-pan.gap.n": {
+   "before": 62,
+   "after": 62,
+   "runs": [
+    [
+     62,
+     62,
+     62
+    ],
+    [
+     61,
+     62,
+     62
+    ]
+   ]
+  },
+  "charts-8-pan.gap.median": {
+   "before": 16.7,
+   "after": 16.7,
+   "runs": [
+    [
+     16.7,
+     16.6,
+     16.7
+    ],
+    [
+     16.7,
+     16.7,
+     16.7
+    ]
+   ]
+  },
+  "charts-8-pan.gap.p95": {
+   "before": 17.1,
+   "after": 16.8,
+   "runs": [
+    [
+     16.8,
+     17.1,
+     17.3
+    ],
+    [
+     16.8,
+     17.2,
+     16.8
+    ]
+   ]
+  },
+  "charts-8-pan.gap.max": {
+   "before": 17.2,
+   "after": 17.1,
+   "runs": [
+    [
+     16.8,
+     17.2,
+     17.3
+    ],
+    [
+     16.8,
+     17.2,
+     17.1
+    ]
+   ]
+  },
+  "charts-8-pan.lateFrames": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "charts-8-pan.cpuPerFrame": {
+   "before": 2.92,
+   "after": 2.52,
+   "runs": [
+    [
+     2.92,
+     3.48,
+     2.39
+    ],
+    [
+     2.94,
+     2.36,
+     2.52
+    ]
+   ]
+  },
+  "charts-8-pan.scriptPerFrame": {
+   "before": 1.61,
+   "after": 1.23,
+   "runs": [
+    [
+     1.61,
+     1.9,
+     1.24
+    ],
+    [
+     1.46,
+     1.16,
+     1.23
+    ]
+   ]
+  },
+  "charts-8-pan.stylePerFrame": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "charts-8-pan.commits": {
+   "before": 3,
+   "after": 3,
+   "runs": [
+    [
+     3,
+     3,
+     3
+    ],
+    [
+     3,
+     3,
+     3
+    ]
+   ]
+  },
+  "charts-8-pan.longTasks": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  }
+ }
+}

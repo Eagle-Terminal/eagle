@@ -1,0 +1,1356 @@
+{
+ "base": "b7c3bd4",
+ "rounds": 3,
+ "cpu": "Intel(R) Core(TM) i5-8265U CPU @ 1.60GHz",
+ "browser": "Chrome/158.0.8127.109",
+ "viewport": "1920x1080@1",
+ "latencyMs": 120,
+ "data": "synthetic (market.mjs)",
+ "consoleErrors": 0,
+ "rows": {
+  "open-steps.bundle": {
+   "before": 2.052129,
+   "after": 2.059378
+  },
+  "open-steps.bootMs": {
+   "before": 33.299999952316284,
+   "after": 34.09999990463257
+  },
+  "open-steps.renderMs": {
+   "before": 306.2000000476837,
+   "after": 304.59999990463257
+  },
+  "open-steps.historyAsked": {
+   "before": 646.4000000953674,
+   "after": 364.39999985694885
+  },
+  "open-steps.historyIn": {
+   "before": 777.4000000953674,
+   "after": 500.2000000476837
+  },
+  "open-steps.candles": {
+   "before": 784.7999999523163,
+   "after": 528
+  },
+  "open.browserStart": {
+   "before": 1246.5,
+   "after": 1038.7
+  },
+  "open.firstCandles.n": {
+   "before": 12,
+   "after": 12
+  },
+  "open.firstCandles.median": {
+   "before": 827.6,
+   "after": 582.6
+  },
+  "open.firstCandles.p95": {
+   "before": 924.7,
+   "after": 798.8
+  },
+  "open.firstCandles.max": {
+   "before": 924.7,
+   "after": 798.8
+  },
+  "open.requests": {
+   "before": 1,
+   "after": 2
+  },
+  "switch-100-new.time.n": {
+   "before": 99,
+   "after": 99
+  },
+  "switch-100-new.time.median": {
+   "before": 144.8,
+   "after": 11.3
+  },
+  "switch-100-new.time.p95": {
+   "before": 174.4,
+   "after": 22.6
+  },
+  "switch-100-new.time.max": {
+   "before": 223.9,
+   "after": 39.8
+  },
+  "switch-100-new.cpuPerSwitch": {
+   "before": 30.79,
+   "after": 23.45
+  },
+  "switch-100-new.commitsPerSwitch": {
+   "before": 5,
+   "after": 3.02
+  },
+  "switch-100-new.longTasks.n": {
+   "before": 0,
+   "after": 0
+  },
+  "switch-100-new.requests": {
+   "before": 99,
+   "after": 98
+  },
+  "switch-100-new.peakConcurrency": {
+   "before": 1,
+   "after": 3
+  },
+  "switch-40-cached.time.n": {
+   "before": 40,
+   "after": 40
+  },
+  "switch-40-cached.time.median": {
+   "before": 8.9,
+   "after": 7.5
+  },
+  "switch-40-cached.time.p95": {
+   "before": 14.8,
+   "after": 12.5
+  },
+  "switch-40-cached.time.max": {
+   "before": 16.6,
+   "after": 13.9
+  },
+  "switch-40-cached.cpuPerSwitch": {
+   "before": 16.68,
+   "after": 14.91
+  },
+  "switch-40-cached.commitsPerSwitch": {
+   "before": 3,
+   "after": 3
+  },
+  "switch-40-cached.longTasks.n": {
+   "before": 0,
+   "after": 0
+  },
+  "switch-40-cached.requests": {
+   "before": 0,
+   "after": 0
+  },
+  "memory-after-switches.start.heapMiB": {
+   "before": 7.24,
+   "after": 7.45
+  },
+  "memory-after-switches.start.nodes": {
+   "before": 2418,
+   "after": 2469
+  },
+  "memory-after-switches.start.listeners": {
+   "before": 748,
+   "after": 749
+  },
+  "memory-after-switches.end.heapMiB": {
+   "before": 14.42,
+   "after": 14.34
+  },
+  "memory-after-switches.end.nodes": {
+   "before": 2418,
+   "after": 2419
+  },
+  "memory-after-switches.end.listeners": {
+   "before": 748,
+   "after": 749
+  },
+  "memory-after-switches.cache.series": {
+   "before": 60,
+   "after": 60
+  },
+  "memory-after-switches.cache.bars": {
+   "before": 45000,
+   "after": 45000
+  },
+  "memory-after-switches.cache.evictions": {
+   "before": 40,
+   "after": 40
+  },
+  "rapid-40.last": {
+   "before": 151,
+   "after": 12.3
+  },
+  "rapid-40.cpuMs": {
+   "before": 623.24,
+   "after": 832.67
+  },
+  "rapid-40.commits": {
+   "before": 82,
+   "after": 120
+  },
+  "rapid-40.requests": {
+   "before": 40,
+   "after": 44
+  },
+  "rapid-40.aborted": {
+   "before": 39,
+   "after": 1
+  },
+  "timeframe-pointer-250ms.first.1W": {
+   "before": 17.7,
+   "after": 20
+  },
+  "timeframe-pointer-250ms.first.1M": {
+   "before": 15.3,
+   "after": 15
+  },
+  "timeframe-pointer-250ms.first.1h": {
+   "before": 281.5,
+   "after": 87.8
+  },
+  "timeframe-pointer-250ms.first.5m": {
+   "before": 157,
+   "after": 12.2
+  },
+  "timeframe-pointer-250ms.first.1D": {
+   "before": 10.8,
+   "after": 11.8
+  },
+  "timeframe-pointer-250ms.requests": {
+   "before": 6,
+   "after": 9
+  },
+  "timeframe.first.1W": {
+   "before": 18.4,
+   "after": 24
+  },
+  "timeframe.first.1M": {
+   "before": 23,
+   "after": 19.3
+  },
+  "timeframe.first.1h": {
+   "before": 275,
+   "after": 293.6
+  },
+  "timeframe.first.5m": {
+   "before": 163.6,
+   "after": 158.7
+  },
+  "timeframe.first.1D": {
+   "before": 17.5,
+   "after": 17.8
+  },
+  "timeframe.cached.n": {
+   "before": 30,
+   "after": 30
+  },
+  "timeframe.cached.median": {
+   "before": 10,
+   "after": 10.5
+  },
+  "timeframe.cached.p95": {
+   "before": 17.9,
+   "after": 19.8
+  },
+  "timeframe.cached.max": {
+   "before": 20.9,
+   "after": 23.1
+  },
+  "timeframe.cachedBy.1W": {
+   "before": 10.6,
+   "after": 11.8
+  },
+  "timeframe.cachedBy.1M": {
+   "before": 8.8,
+   "after": 9.6
+  },
+  "timeframe.cachedBy.1h": {
+   "before": 8.4,
+   "after": 8.4
+  },
+  "timeframe.cachedBy.5m": {
+   "before": 7.1,
+   "after": 9
+  },
+  "timeframe.cachedBy.1D": {
+   "before": 12,
+   "after": 10.6
+  },
+  "timeframe.cpuPerSwitch": {
+   "before": 15.85,
+   "after": 16.96
+  },
+  "timeframe.requests": {
+   "before": 0,
+   "after": 0
+  },
+  "crosshair-5ind.work.n": {
+   "before": 87,
+   "after": 86
+  },
+  "crosshair-5ind.work.median": {
+   "before": 1.1,
+   "after": 0.9
+  },
+  "crosshair-5ind.work.p95": {
+   "before": 2.6,
+   "after": 3.5
+  },
+  "crosshair-5ind.work.max": {
+   "before": 4.1,
+   "after": 4.2
+  },
+  "crosshair-5ind.response.n": {
+   "before": 87,
+   "after": 86
+  },
+  "crosshair-5ind.response.median": {
+   "before": 11.5,
+   "after": 4.6
+  },
+  "crosshair-5ind.response.p95": {
+   "before": 14.5,
+   "after": 13.8
+  },
+  "crosshair-5ind.response.max": {
+   "before": 16.5,
+   "after": 18.2
+  },
+  "crosshair-5ind.frame.n": {
+   "before": 87,
+   "after": 86
+  },
+  "crosshair-5ind.frame.median": {
+   "before": 0.7,
+   "after": 0.4
+  },
+  "crosshair-5ind.frame.p95": {
+   "before": 2.1,
+   "after": 2.8
+  },
+  "crosshair-5ind.frame.max": {
+   "before": 3.6,
+   "after": 3.5
+  },
+  "crosshair-5ind.gap.n": {
+   "before": 91,
+   "after": 91
+  },
+  "crosshair-5ind.gap.median": {
+   "before": 16.7,
+   "after": 16.7
+  },
+  "crosshair-5ind.gap.p95": {
+   "before": 16.8,
+   "after": 16.8
+  },
+  "crosshair-5ind.gap.max": {
+   "before": 17.1,
+   "after": 16.8
+  },
+  "crosshair-5ind.lateFrames": {
+   "before": 0,
+   "after": 0
+  },
+  "crosshair-5ind.cpuPerFrame": {
+   "before": 6.01,
+   "after": 6.88
+  },
+  "crosshair-5ind.commits": {
+   "before": 88,
+   "after": 86
+  },
+  "crosshair-5ind.longTasks": {
+   "before": 0,
+   "after": 0
+  },
+  "crosshair-5ind.clears.series:full": {
+   "before": 13,
+   "after": 14
+  },
+  "crosshair-5ind.clears.crosshair:full": {
+   "before": 87,
+   "after": 86
+  },
+  "pan-5ind.work.n": {
+   "before": 87,
+   "after": 85
+  },
+  "pan-5ind.work.median": {
+   "before": 3.2,
+   "after": 2.9
+  },
+  "pan-5ind.work.p95": {
+   "before": 5.3,
+   "after": 4.9
+  },
+  "pan-5ind.work.max": {
+   "before": 6.7,
+   "after": 6.4
+  },
+  "pan-5ind.response.n": {
+   "before": 87,
+   "after": 85
+  },
+  "pan-5ind.response.median": {
+   "before": 13.1,
+   "after": 9.5
+  },
+  "pan-5ind.response.p95": {
+   "before": 15.7,
+   "after": 16.2
+  },
+  "pan-5ind.response.max": {
+   "before": 17.2,
+   "after": 17.2
+  },
+  "pan-5ind.frame.n": {
+   "before": 87,
+   "after": 85
+  },
+  "pan-5ind.frame.median": {
+   "before": 2.7,
+   "after": 2.3
+  },
+  "pan-5ind.frame.p95": {
+   "before": 4.2,
+   "after": 3.7
+  },
+  "pan-5ind.frame.max": {
+   "before": 5.8,
+   "after": 6
+  },
+  "pan-5ind.gap.n": {
+   "before": 90,
+   "after": 89
+  },
+  "pan-5ind.gap.median": {
+   "before": 16.7,
+   "after": 16.7
+  },
+  "pan-5ind.gap.p95": {
+   "before": 16.8,
+   "after": 16.8
+  },
+  "pan-5ind.gap.max": {
+   "before": 16.8,
+   "after": 17.2
+  },
+  "pan-5ind.lateFrames": {
+   "before": 0,
+   "after": 0
+  },
+  "pan-5ind.cpuPerFrame": {
+   "before": 5.6,
+   "after": 4.96
+  },
+  "pan-5ind.commits": {
+   "before": 2,
+   "after": 2
+  },
+  "pan-5ind.longTasks": {
+   "before": 0,
+   "after": 0
+  },
+  "pan-5ind.clears.background:full": {
+   "before": 87,
+   "after": 85
+  },
+  "pan-5ind.clears.series:full": {
+   "before": 87,
+   "after": 85
+  },
+  "pan-5ind.clears.crosshair:full": {
+   "before": 87,
+   "after": 85
+  },
+  "zoom-5ind.work.n": {
+   "before": 87,
+   "after": 87
+  },
+  "zoom-5ind.work.median": {
+   "before": 2.6,
+   "after": 2.4
+  },
+  "zoom-5ind.work.p95": {
+   "before": 3.5,
+   "after": 3.3
+  },
+  "zoom-5ind.work.max": {
+   "before": 4.2,
+   "after": 4.1
+  },
+  "zoom-5ind.response.n": {
+   "before": 87,
+   "after": 87
+  },
+  "zoom-5ind.response.median": {
+   "before": 10.8,
+   "after": 10.5
+  },
+  "zoom-5ind.response.p95": {
+   "before": 13.1,
+   "after": 14
+  },
+  "zoom-5ind.response.max": {
+   "before": 14,
+   "after": 15.2
+  },
+  "zoom-5ind.frame.n": {
+   "before": 87,
+   "after": 87
+  },
+  "zoom-5ind.frame.median": {
+   "before": 2,
+   "after": 2
+  },
+  "zoom-5ind.frame.p95": {
+   "before": 2.9,
+   "after": 2.7
+  },
+  "zoom-5ind.frame.max": {
+   "before": 3.7,
+   "after": 3.7
+  },
+  "zoom-5ind.gap.n": {
+   "before": 92,
+   "after": 93
+  },
+  "zoom-5ind.gap.median": {
+   "before": 16.7,
+   "after": 16.7
+  },
+  "zoom-5ind.gap.p95": {
+   "before": 16.8,
+   "after": 16.8
+  },
+  "zoom-5ind.gap.max": {
+   "before": 16.9,
+   "after": 16.9
+  },
+  "zoom-5ind.lateFrames": {
+   "before": 0,
+   "after": 0
+  },
+  "zoom-5ind.cpuPerFrame": {
+   "before": 8.87,
+   "after": 8.59
+  },
+  "zoom-5ind.commits": {
+   "before": 86,
+   "after": 86
+  },
+  "zoom-5ind.longTasks": {
+   "before": 0,
+   "after": 0
+  },
+  "zoom-5ind.clears.background:full": {
+   "before": 87,
+   "after": 87
+  },
+  "zoom-5ind.clears.series:full": {
+   "before": 87,
+   "after": 87
+  },
+  "zoom-5ind.clears.crosshair:full": {
+   "before": 87,
+   "after": 87
+  },
+  "crosshair-20ind.work.n": {
+   "before": 87,
+   "after": 86
+  },
+  "crosshair-20ind.work.median": {
+   "before": 1.1,
+   "after": 0.7
+  },
+  "crosshair-20ind.work.p95": {
+   "before": 3.7,
+   "after": 4.2
+  },
+  "crosshair-20ind.work.max": {
+   "before": 5,
+   "after": 4.6
+  },
+  "crosshair-20ind.response.n": {
+   "before": 87,
+   "after": 86
+  },
+  "crosshair-20ind.response.median": {
+   "before": 11.1,
+   "after": 7.9
+  },
+  "crosshair-20ind.response.p95": {
+   "before": 15.1,
+   "after": 14.9
+  },
+  "crosshair-20ind.response.max": {
+   "before": 17.3,
+   "after": 17.1
+  },
+  "crosshair-20ind.frame.n": {
+   "before": 87,
+   "after": 86
+  },
+  "crosshair-20ind.frame.median": {
+   "before": 0.8,
+   "after": 0.3
+  },
+  "crosshair-20ind.frame.p95": {
+   "before": 3,
+   "after": 3.5
+  },
+  "crosshair-20ind.frame.max": {
+   "before": 4.8,
+   "after": 4.2
+  },
+  "crosshair-20ind.gap.n": {
+   "before": 90,
+   "after": 90
+  },
+  "crosshair-20ind.gap.median": {
+   "before": 16.7,
+   "after": 16.7
+  },
+  "crosshair-20ind.gap.p95": {
+   "before": 16.8,
+   "after": 16.8
+  },
+  "crosshair-20ind.gap.max": {
+   "before": 17.1,
+   "after": 17.1
+  },
+  "crosshair-20ind.lateFrames": {
+   "before": 0,
+   "after": 0
+  },
+  "crosshair-20ind.cpuPerFrame": {
+   "before": 6.26,
+   "after": 5.63
+  },
+  "crosshair-20ind.commits": {
+   "before": 91,
+   "after": 91
+  },
+  "crosshair-20ind.longTasks": {
+   "before": 0,
+   "after": 0
+  },
+  "crosshair-20ind.clears.crosshair:full": {
+   "before": 87,
+   "after": 86
+  },
+  "crosshair-20ind.clears.series:full": {
+   "before": 6,
+   "after": 6
+  },
+  "pan-20ind.work.n": {
+   "before": 85,
+   "after": 86
+  },
+  "pan-20ind.work.median": {
+   "before": 6.3,
+   "after": 4.7
+  },
+  "pan-20ind.work.p95": {
+   "before": 8.4,
+   "after": 7.2
+  },
+  "pan-20ind.work.max": {
+   "before": 10.7,
+   "after": 10.9
+  },
+  "pan-20ind.response.n": {
+   "before": 85,
+   "after": 86
+  },
+  "pan-20ind.response.median": {
+   "before": 11.2,
+   "after": 11.3
+  },
+  "pan-20ind.response.p95": {
+   "before": 17.5,
+   "after": 17
+  },
+  "pan-20ind.response.max": {
+   "before": 29,
+   "after": 18.5
+  },
+  "pan-20ind.frame.n": {
+   "before": 85,
+   "after": 86
+  },
+  "pan-20ind.frame.median": {
+   "before": 5.6,
+   "after": 4.2
+  },
+  "pan-20ind.frame.p95": {
+   "before": 8,
+   "after": 6.7
+  },
+  "pan-20ind.frame.max": {
+   "before": 9.7,
+   "after": 9.9
+  },
+  "pan-20ind.gap.n": {
+   "before": 89,
+   "after": 90
+  },
+  "pan-20ind.gap.median": {
+   "before": 16.7,
+   "after": 16.7
+  },
+  "pan-20ind.gap.p95": {
+   "before": 16.8,
+   "after": 17.1
+  },
+  "pan-20ind.gap.max": {
+   "before": 33.4,
+   "after": 17.4
+  },
+  "pan-20ind.lateFrames": {
+   "before": 2,
+   "after": 0
+  },
+  "pan-20ind.cpuPerFrame": {
+   "before": 9.09,
+   "after": 6.76
+  },
+  "pan-20ind.commits": {
+   "before": 1,
+   "after": 1
+  },
+  "pan-20ind.longTasks": {
+   "before": 0,
+   "after": 0
+  },
+  "pan-20ind.clears.background:full": {
+   "before": 85,
+   "after": 86
+  },
+  "pan-20ind.clears.series:full": {
+   "before": 85,
+   "after": 86
+  },
+  "pan-20ind.clears.crosshair:full": {
+   "before": 85,
+   "after": 86
+  },
+  "zoom-20ind.work.n": {
+   "before": 87,
+   "after": 87
+  },
+  "zoom-20ind.work.median": {
+   "before": 4.8,
+   "after": 3.4
+  },
+  "zoom-20ind.work.p95": {
+   "before": 5.8,
+   "after": 5.2
+  },
+  "zoom-20ind.work.max": {
+   "before": 6.6,
+   "after": 8.3
+  },
+  "zoom-20ind.response.n": {
+   "before": 87,
+   "after": 87
+  },
+  "zoom-20ind.response.median": {
+   "before": 6.1,
+   "after": 12.7
+  },
+  "zoom-20ind.response.p95": {
+   "before": 15,
+   "after": 14.7
+  },
+  "zoom-20ind.response.max": {
+   "before": 18.6,
+   "after": 17.9
+  },
+  "zoom-20ind.frame.n": {
+   "before": 87,
+   "after": 87
+  },
+  "zoom-20ind.frame.median": {
+   "before": 4.4,
+   "after": 3
+  },
+  "zoom-20ind.frame.p95": {
+   "before": 5.4,
+   "after": 4.8
+  },
+  "zoom-20ind.frame.max": {
+   "before": 5.7,
+   "after": 7.6
+  },
+  "zoom-20ind.gap.n": {
+   "before": 92,
+   "after": 92
+  },
+  "zoom-20ind.gap.median": {
+   "before": 16.7,
+   "after": 16.7
+  },
+  "zoom-20ind.gap.p95": {
+   "before": 16.8,
+   "after": 16.8
+  },
+  "zoom-20ind.gap.max": {
+   "before": 17.2,
+   "after": 17
+  },
+  "zoom-20ind.lateFrames": {
+   "before": 0,
+   "after": 0
+  },
+  "zoom-20ind.cpuPerFrame": {
+   "before": 11.73,
+   "after": 7.84
+  },
+  "zoom-20ind.commits": {
+   "before": 84,
+   "after": 85
+  },
+  "zoom-20ind.longTasks": {
+   "before": 0,
+   "after": 0
+  },
+  "zoom-20ind.clears.background:full": {
+   "before": 87,
+   "after": 87
+  },
+  "zoom-20ind.clears.series:full": {
+   "before": 87,
+   "after": 87
+  },
+  "zoom-20ind.clears.crosshair:full": {
+   "before": 87,
+   "after": 87
+  },
+  "crosshair-zoomed-out.work.n": {
+   "before": 53,
+   "after": 57
+  },
+  "crosshair-zoomed-out.work.median": {
+   "before": 1.7,
+   "after": 0.8
+  },
+  "crosshair-zoomed-out.work.p95": {
+   "before": 12.8,
+   "after": 8.1
+  },
+  "crosshair-zoomed-out.work.max": {
+   "before": 13.9,
+   "after": 10.9
+  },
+  "crosshair-zoomed-out.response.n": {
+   "before": 53,
+   "after": 57
+  },
+  "crosshair-zoomed-out.response.median": {
+   "before": 8.1,
+   "after": 7.6
+  },
+  "crosshair-zoomed-out.response.p95": {
+   "before": 24.7,
+   "after": 17.5
+  },
+  "crosshair-zoomed-out.response.max": {
+   "before": 30.9,
+   "after": 22.4
+  },
+  "crosshair-zoomed-out.frame.n": {
+   "before": 53,
+   "after": 57
+  },
+  "crosshair-zoomed-out.frame.median": {
+   "before": 1.2,
+   "after": 0.4
+  },
+  "crosshair-zoomed-out.frame.p95": {
+   "before": 12.2,
+   "after": 7.9
+  },
+  "crosshair-zoomed-out.frame.max": {
+   "before": 13.2,
+   "after": 10.5
+  },
+  "crosshair-zoomed-out.gap.n": {
+   "before": 58,
+   "after": 61
+  },
+  "crosshair-zoomed-out.gap.median": {
+   "before": 16.7,
+   "after": 16.7
+  },
+  "crosshair-zoomed-out.gap.p95": {
+   "before": 33.3,
+   "after": 16.9
+  },
+  "crosshair-zoomed-out.gap.max": {
+   "before": 33.4,
+   "after": 33.4
+  },
+  "crosshair-zoomed-out.lateFrames": {
+   "before": 4,
+   "after": 1
+  },
+  "crosshair-zoomed-out.cpuPerFrame": {
+   "before": 8.47,
+   "after": 5.86
+  },
+  "crosshair-zoomed-out.commits": {
+   "before": 56,
+   "after": 58
+  },
+  "crosshair-zoomed-out.longTasks": {
+   "before": 0,
+   "after": 0
+  },
+  "crosshair-zoomed-out.clears.crosshair:full": {
+   "before": 53,
+   "after": 57
+  },
+  "crosshair-zoomed-out.clears.series:full": {
+   "before": 9,
+   "after": 7
+  },
+  "pan-zoomed-out.work.n": {
+   "before": 38,
+   "after": 39
+  },
+  "pan-zoomed-out.work.median": {
+   "before": 12.3,
+   "after": 9.3
+  },
+  "pan-zoomed-out.work.p95": {
+   "before": 29.4,
+   "after": 13.1
+  },
+  "pan-zoomed-out.work.max": {
+   "before": 30.5,
+   "after": 14.3
+  },
+  "pan-zoomed-out.response.n": {
+   "before": 38,
+   "after": 39
+  },
+  "pan-zoomed-out.response.median": {
+   "before": 21.5,
+   "after": 19.8
+  },
+  "pan-zoomed-out.response.p95": {
+   "before": 37.9,
+   "after": 33.4
+  },
+  "pan-zoomed-out.response.max": {
+   "before": 45.5,
+   "after": 36.9
+  },
+  "pan-zoomed-out.frame.n": {
+   "before": 38,
+   "after": 39
+  },
+  "pan-zoomed-out.frame.median": {
+   "before": 11.9,
+   "after": 8.6
+  },
+  "pan-zoomed-out.frame.p95": {
+   "before": 28.9,
+   "after": 12.9
+  },
+  "pan-zoomed-out.frame.max": {
+   "before": 30.1,
+   "after": 14.1
+  },
+  "pan-zoomed-out.gap.n": {
+   "before": 43,
+   "after": 45
+  },
+  "pan-zoomed-out.gap.median": {
+   "before": 16.8,
+   "after": 16.7
+  },
+  "pan-zoomed-out.gap.p95": {
+   "before": 33.5,
+   "after": 33.4
+  },
+  "pan-zoomed-out.gap.max": {
+   "before": 49.9,
+   "after": 50
+  },
+  "pan-zoomed-out.lateFrames": {
+   "before": 19,
+   "after": 17
+  },
+  "pan-zoomed-out.cpuPerFrame": {
+   "before": 15.04,
+   "after": 10.6
+  },
+  "pan-zoomed-out.commits": {
+   "before": 2,
+   "after": 2
+  },
+  "pan-zoomed-out.longTasks": {
+   "before": 0,
+   "after": 0
+  },
+  "pan-zoomed-out.clears.background:full": {
+   "before": 38,
+   "after": 39
+  },
+  "pan-zoomed-out.clears.series:full": {
+   "before": 38,
+   "after": 39
+  },
+  "pan-zoomed-out.clears.crosshair:full": {
+   "before": 38,
+   "after": 39
+  },
+  "zoom-zoomed-out.work.n": {
+   "before": 47,
+   "after": 50
+  },
+  "zoom-zoomed-out.work.median": {
+   "before": 9.7,
+   "after": 5.9
+  },
+  "zoom-zoomed-out.work.p95": {
+   "before": 13.4,
+   "after": 8.9
+  },
+  "zoom-zoomed-out.work.max": {
+   "before": 13.6,
+   "after": 10.9
+  },
+  "zoom-zoomed-out.response.n": {
+   "before": 47,
+   "after": 50
+  },
+  "zoom-zoomed-out.response.median": {
+   "before": 10.6,
+   "after": 9.5
+  },
+  "zoom-zoomed-out.response.p95": {
+   "before": 16.9,
+   "after": 21.5
+  },
+  "zoom-zoomed-out.response.max": {
+   "before": 30.1,
+   "after": 24.5
+  },
+  "zoom-zoomed-out.frame.n": {
+   "before": 48,
+   "after": 50
+  },
+  "zoom-zoomed-out.frame.median": {
+   "before": 9.2,
+   "after": 5.5
+  },
+  "zoom-zoomed-out.frame.p95": {
+   "before": 13.1,
+   "after": 8.3
+  },
+  "zoom-zoomed-out.frame.max": {
+   "before": 13.3,
+   "after": 10.7
+  },
+  "zoom-zoomed-out.gap.n": {
+   "before": 49,
+   "after": 63
+  },
+  "zoom-zoomed-out.gap.median": {
+   "before": 16.7,
+   "after": 16.7
+  },
+  "zoom-zoomed-out.gap.p95": {
+   "before": 33.4,
+   "after": 16.8
+  },
+  "zoom-zoomed-out.gap.max": {
+   "before": 49.9,
+   "after": 16.9
+  },
+  "zoom-zoomed-out.lateFrames": {
+   "before": 15,
+   "after": 0
+  },
+  "zoom-zoomed-out.cpuPerFrame": {
+   "before": 14.87,
+   "after": 10.13
+  },
+  "zoom-zoomed-out.commits": {
+   "before": 46,
+   "after": 49
+  },
+  "zoom-zoomed-out.longTasks": {
+   "before": 0,
+   "after": 0
+  },
+  "zoom-zoomed-out.clears.background:full": {
+   "before": 48,
+   "after": 50
+  },
+  "zoom-zoomed-out.clears.series:full": {
+   "before": 48,
+   "after": 50
+  },
+  "zoom-zoomed-out.clears.crosshair:full": {
+   "before": 48,
+   "after": 50
+  },
+  "crosshair-40drawings.work.n": {
+   "before": 56,
+   "after": 56
+  },
+  "crosshair-40drawings.work.median": {
+   "before": 1.8,
+   "after": 1.8
+  },
+  "crosshair-40drawings.work.p95": {
+   "before": 3.4,
+   "after": 4.5
+  },
+  "crosshair-40drawings.work.max": {
+   "before": 3.8,
+   "after": 5.7
+  },
+  "crosshair-40drawings.response.n": {
+   "before": 56,
+   "after": 56
+  },
+  "crosshair-40drawings.response.median": {
+   "before": 12.1,
+   "after": 8.8
+  },
+  "crosshair-40drawings.response.p95": {
+   "before": 16.7,
+   "after": 15.1
+  },
+  "crosshair-40drawings.response.max": {
+   "before": 17.8,
+   "after": 16.1
+  },
+  "crosshair-40drawings.frame.n": {
+   "before": 56,
+   "after": 56
+  },
+  "crosshair-40drawings.frame.median": {
+   "before": 1.3,
+   "after": 1.3
+  },
+  "crosshair-40drawings.frame.p95": {
+   "before": 2.6,
+   "after": 3.6
+  },
+  "crosshair-40drawings.frame.max": {
+   "before": 3,
+   "after": 3.9
+  },
+  "crosshair-40drawings.gap.n": {
+   "before": 61,
+   "after": 62
+  },
+  "crosshair-40drawings.gap.median": {
+   "before": 16.7,
+   "after": 16.7
+  },
+  "crosshair-40drawings.gap.p95": {
+   "before": 17,
+   "after": 16.8
+  },
+  "crosshair-40drawings.gap.max": {
+   "before": 17.3,
+   "after": 16.9
+  },
+  "crosshair-40drawings.lateFrames": {
+   "before": 0,
+   "after": 0
+  },
+  "crosshair-40drawings.cpuPerFrame": {
+   "before": 5.4,
+   "after": 7.41
+  },
+  "crosshair-40drawings.commits": {
+   "before": 55,
+   "after": 57
+  },
+  "crosshair-40drawings.longTasks": {
+   "before": 0,
+   "after": 0
+  },
+  "crosshair-40drawings.clears.crosshair:full": {
+   "before": 56,
+   "after": 56
+  },
+  "crosshair-40drawings.clears.series:full": {
+   "before": 9,
+   "after": 9
+  },
+  "pan-40drawings.work.n": {
+   "before": 59,
+   "after": 58
+  },
+  "pan-40drawings.work.median": {
+   "before": 2.3,
+   "after": 4.1
+  },
+  "pan-40drawings.work.p95": {
+   "before": 5.1,
+   "after": 6.1
+  },
+  "pan-40drawings.work.max": {
+   "before": 5.5,
+   "after": 9.1
+  },
+  "pan-40drawings.response.n": {
+   "before": 59,
+   "after": 58
+  },
+  "pan-40drawings.response.median": {
+   "before": 10.9,
+   "after": 11.6
+  },
+  "pan-40drawings.response.p95": {
+   "before": 16.3,
+   "after": 17.3
+  },
+  "pan-40drawings.response.max": {
+   "before": 17.3,
+   "after": 18.1
+  },
+  "pan-40drawings.frame.n": {
+   "before": 59,
+   "after": 58
+  },
+  "pan-40drawings.frame.median": {
+   "before": 1.8,
+   "after": 3.2
+  },
+  "pan-40drawings.frame.p95": {
+   "before": 4.1,
+   "after": 4.8
+  },
+  "pan-40drawings.frame.max": {
+   "before": 4.5,
+   "after": 7.2
+  },
+  "pan-40drawings.gap.n": {
+   "before": 62,
+   "after": 62
+  },
+  "pan-40drawings.gap.median": {
+   "before": 16.7,
+   "after": 16.7
+  },
+  "pan-40drawings.gap.p95": {
+   "before": 16.9,
+   "after": 16.8
+  },
+  "pan-40drawings.gap.max": {
+   "before": 17,
+   "after": 16.9
+  },
+  "pan-40drawings.lateFrames": {
+   "before": 0,
+   "after": 0
+  },
+  "pan-40drawings.cpuPerFrame": {
+   "before": 4.08,
+   "after": 6.08
+  },
+  "pan-40drawings.commits": {
+   "before": 2,
+   "after": 2
+  },
+  "pan-40drawings.longTasks": {
+   "before": 0,
+   "after": 0
+  },
+  "pan-40drawings.clears.background:full": {
+   "before": 59,
+   "after": 58
+  },
+  "pan-40drawings.clears.series:full": {
+   "before": 59,
+   "after": 58
+  },
+  "pan-40drawings.clears.crosshair:full": {
+   "before": 59,
+   "after": 58
+  },
+  "live-5ind.frame.n": {
+   "before": 30,
+   "after": 30
+  },
+  "live-5ind.frame.median": {
+   "before": 1.1,
+   "after": 1.2
+  },
+  "live-5ind.frame.p95": {
+   "before": 1.9,
+   "after": 2
+  },
+  "live-5ind.frame.max": {
+   "before": 2.2,
+   "after": 2.6
+  },
+  "live-5ind.cpuPerUpdate": {
+   "before": 5.86,
+   "after": 6.91
+  },
+  "live-5ind.commitsPerUpdate": {
+   "before": 2,
+   "after": 2
+  },
+  "live-5ind.clears.background:full": {
+   "before": 30,
+   "after": 30
+  },
+  "live-5ind.clears.series:full": {
+   "before": 30,
+   "after": 30
+  },
+  "live-5ind.clears.crosshair:full": {
+   "before": 30,
+   "after": 30
+  },
+  "countdown-5ind.cpuPerSecond": {
+   "before": 5.06,
+   "after": 3.21
+  },
+  "countdown-5ind.commits": {
+   "before": 5,
+   "after": 0
+  },
+  "live-20ind.frame.n": {
+   "before": 30,
+   "after": 30
+  },
+  "live-20ind.frame.median": {
+   "before": 3.1,
+   "after": 3.6
+  },
+  "live-20ind.frame.p95": {
+   "before": 4.9,
+   "after": 5.8
+  },
+  "live-20ind.frame.max": {
+   "before": 6.3,
+   "after": 6.4
+  },
+  "live-20ind.cpuPerUpdate": {
+   "before": 17.16,
+   "after": 19.75
+  },
+  "live-20ind.commitsPerUpdate": {
+   "before": 2,
+   "after": 2.03
+  },
+  "live-20ind.clears.background:full": {
+   "before": 30,
+   "after": 30
+  },
+  "live-20ind.clears.series:full": {
+   "before": 30,
+   "after": 30
+  },
+  "live-20ind.clears.crosshair:full": {
+   "before": 30,
+   "after": 30
+  },
+  "countdown-20ind.cpuPerSecond": {
+   "before": 8.51,
+   "after": 3.84
+  },
+  "countdown-20ind.commits": {
+   "before": 5,
+   "after": 0
+  }
+ }
+}

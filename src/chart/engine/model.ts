@@ -5,7 +5,7 @@ import { OHLC_TYPES } from './types.ts'
 
 /** O que o modelo pede ao gráfico: redesenhar tudo ou só a faixa a partir de uma barra. */
 export interface Host {
-  invalidate(what: 'all' | 'top' | 'axis'): void
+  invalidate(what: 'all' | 'top' | 'axis' | 'cursor' | 'drawings'): void
   invalidateFrom(index: number): void
 }
 
@@ -29,10 +29,26 @@ const SERIES_DEFAULTS: SeriesOptions = {
   visible: true,
 }
 
+/** Barras por bloco dos extremos guardados (ver `Series.minMax`). */
+const BLOCK = 64
+
+function sameDatum(a: Datum, b: Datum): boolean {
+  if (a === b) return true
+  if ('close' in a) {
+    return 'close' in b && a.close === b.close && a.high === b.high && a.low === b.low && a.open === b.open && a.color === b.color
+  }
+  return !('close' in b) && Object.is(a.value, b.value) && a.color === b.color
+}
+
 export class Series {
   data: Datum[] = []
+  /** o vetor da última chamada a `setData`, enquanto `data` for a cópia dele */
+  private source: readonly Datum[] | null = null
   options: SeriesOptions
   markers: Marker[] = []
+  /** mínimo e máximo de cada bloco de `BLOCK` barras, calculados quando pedidos; `forget` descarta os que mudaram */
+  private lows: (number | undefined)[] = []
+  private highs: (number | undefined)[] = []
 
   private readonly host: Host
   readonly type: SeriesType
@@ -47,63 +63,113 @@ export class Series {
     return OHLC_TYPES.includes(this.type)
   }
 
+  /**
+   * Troca os dados e redesenha só da primeira barra diferente em diante: nada, se forem iguais; a faixa do fim, num
+   * tick ou numa barra nova; tudo, quando o ativo muda, o começo cresce ou uma correção chega ao passado. O mesmo vetor
+   * da última chamada não tem nada novo: quem muda os dados passa outro, sem alterar o que já entregou.
+   */
   setData(data: Datum[]): void {
+    if (data === this.source) return
+    this.source = data
+    const old = this.data
     this.data = data.slice()
-    this.host.invalidate('all')
+    const shared = Math.min(old.length, data.length)
+    let from = 0
+    while (from < shared && sameDatum(old[from], data[from])) from++
+    this.forget(from)
+    if (from === old.length && from === data.length) return
+    if (from > 0 && data.length >= old.length) this.host.invalidateFrom(from)
+    else this.host.invalidate('all')
   }
 
   /** Troca a última barra (tick ao vivo): só a faixa do fim é redesenhada. */
   updateLast(d: Datum): void {
     if (!this.data.length) return this.append(d)
+    this.source = null
     this.data[this.data.length - 1] = d
+    this.forget(this.data.length - 1)
     this.host.invalidateFrom(this.data.length - 1)
   }
 
   /** Barra nova no fim: o gráfico decide pela vista se precisa redesenhar tudo (ver Chart.layout). */
   append(d: Datum): void {
+    this.source = null
     this.data.push(d)
     this.host.invalidateFrom(this.data.length - 1)
   }
 
   /** Barras antigas no começo (paginação). */
   prepend(data: Datum[]): void {
+    this.source = null
     this.data = data.concat(this.data)
+    this.forget(0)
     this.host.invalidate('all')
   }
 
+  private forget(from: number): void {
+    this.lows.length = this.highs.length = Math.min(this.lows.length, Math.floor(from / BLOCK))
+  }
+
   setMarkers(markers: Marker[]): void {
+    if (!this.markers.length && !markers.length) return
     this.markers = markers
     this.host.invalidate('all')
   }
 
   applyOptions(o: Partial<SeriesOptions>): void {
+    if ((Object.keys(o) as (keyof SeriesOptions)[]).every((key) => Object.is(o[key], this.options[key]))) return
     this.options = { ...this.options, ...o }
     this.host.invalidate('all')
   }
 
-  /** Faixa de preço entre `from` e `to` (colunas incluem o zero). */
+  /**
+   * Faixa de preço entre `from` e `to` (colunas incluem o zero). O auto-ajuste a pede a cada quadro para cada série: os
+   * blocos inteiros vêm do que já foi calculado, e só as pontas são percorridas.
+   */
   minMax(from: number, to: number): { min: number; max: number } | null {
     let min = Infinity
     let max = -Infinity
     const last = Math.min(to, this.data.length - 1)
+    for (let i = Math.max(0, from); i <= last;) {
+      const block = i / BLOCK
+      if (Number.isInteger(block) && i + BLOCK - 1 <= last) {
+        if (this.lows[block] === undefined) [this.lows[block], this.highs[block]] = this.extremes(i, i + BLOCK - 1)
+        min = Math.min(min, this.lows[block]!)
+        max = Math.max(max, this.highs[block]!)
+        i += BLOCK
+      } else {
+        const end = Math.min(last, (Math.floor(block) + 1) * BLOCK - 1)
+        const [low, high] = this.extremes(i, end)
+        min = Math.min(min, low)
+        max = Math.max(max, high)
+        i = end + 1
+      }
+    }
+    if (!this.isOhlc && this.type === 'columns' && this.options.includeZero && min <= max) {
+      min = Math.min(min, 0)
+      max = Math.max(max, 0)
+    }
+    return min <= max ? { min, max } : null
+  }
+
+  /** Extremos das barras `from`…`to`, sem os buracos (NaN); de um trecho vazio, [Infinity, −Infinity]. */
+  private extremes(from: number, to: number): [number, number] {
+    let min = Infinity
+    let max = -Infinity
     if (this.isOhlc) {
-      for (let i = Math.max(0, from); i <= last; i++) {
+      for (let i = from; i <= to; i++) {
         const d = this.data[i] as OhlcDatum
         if (d.low < min) min = d.low
         if (d.high > max) max = d.high
       }
     } else {
-      for (let i = Math.max(0, from); i <= last; i++) {
+      for (let i = from; i <= to; i++) {
         const v = (this.data[i] as ValueDatum).value
         if (v < min) min = v
         if (v > max) max = v
       }
-      if (this.type === 'columns' && this.options.includeZero && min <= max) {
-        min = Math.min(min, 0)
-        max = Math.max(max, 0)
-      }
     }
-    return min <= max ? { min, max } : null
+    return [min, max]
   }
 
   /** Fechamento (ou valor) da barra `i`, para a base do modo percentual. */
@@ -192,6 +258,7 @@ export class Pane {
 
   /** Linhas de preço ficam na camada de cima, com o crosshair. */
   setPriceLines(lines: PriceLine[]): void {
+    if (!this.priceLines.length && !lines.length) return
     this.priceLines = lines
     this.host.invalidate('top')
   }
@@ -215,29 +282,34 @@ export class Pane {
   }
 
   setFills(fills: Fill[]): void {
+    const old = this.fills
+    if (old.length === fills.length && fills.every((f, i) => f.upper === old[i].upper && f.lower === old[i].lower && f.color === old[i].color && f.colorBelow === old[i].colorBelow)) return
     this.fills = fills
     this.host.invalidate('all')
   }
 
   setTexts(texts: TextLabel[]): void {
+    if (!this.texts.length && !texts.length) return
     this.texts = texts
     this.host.invalidate('all')
   }
 
   setTables(tables: Table[]): void {
+    if (!this.tables.length && !tables.length) return
     this.tables = tables
     this.host.invalidate('all')
   }
 
+  /** Os desenhos têm camada própria, por cima do crosshair. */
   addPrimitive(p: Primitive): void {
     this.primitives.push(p)
     this.primitives.sort((a, b) => a.zIndex - b.zIndex)
-    this.host.invalidate('all')
+    this.host.invalidate('drawings')
   }
 
   removePrimitive(p: Primitive): void {
     this.primitives = this.primitives.filter((x) => x !== p)
-    this.host.invalidate('all')
+    this.host.invalidate('drawings')
   }
 
   /** Escala à esquerda do id (criada linear e automática, com as margens do painel). */
@@ -275,12 +347,14 @@ export class Pane {
   }
 
   setMode(mode: PriceMode): void {
+    if (mode === this.scale.mode) return
     this.scale.setMode(mode)
     this.host.invalidate('all')
   }
 
   /** Margens do auto-ajuste em fração da altura (0,07 = 7%); valem a partir do próximo quadro. */
   setMargins(marginTop: number, marginBottom: number): void {
+    if (marginTop === this.options.marginTop && marginBottom === this.options.marginBottom) return
     this.options.marginTop = marginTop
     this.options.marginBottom = marginBottom
     this.scale.setMargins(marginTop, marginBottom)

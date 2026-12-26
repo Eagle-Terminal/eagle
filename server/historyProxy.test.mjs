@@ -126,3 +126,81 @@ describe('history proxy', () => {
     assert.throws(() => createHistoryProxy({ base: 'https://history.example', token: 'short' }), /EAGLE_HISTORY_TOKEN/);
   });
 });
+
+describe('closed market history relay', () => {
+  const valid = { 'X-Eagle-History-Bars': '1' };
+  function setup(extra = {}, code = 200) {
+    const service = upstream(code, { ...valid, ...extra });
+    const proxy = createHistoryProxy({ base: 'https://history.example', token: TOKEN, fetch: service.fetch });
+    return { service, proxy };
+  }
+  it('only reuses the same closed series, with no upstream credentials or duplicate provider usage', async () => {
+    const { service, proxy } = setup();
+    await call(proxy);
+    const copy = await call(proxy);
+    assert.equal(copy.body, BODY);
+    assert.equal(copy.headers['Cache-Control'], 'no-store');
+    assert.equal(copy.headers['X-Eagle-Alpaca-Pages'], '0');
+    assert.ok(+copy.headers['X-Eagle-History-TTL'] <= 12345);
+    assert.equal(copy.headers['Set-Cookie'], undefined);
+    assert.equal(copy.headers['Server-Timing'], undefined);
+    assert.equal(service.calls.length, 1);
+    for (const q of ['symbol=AMD&interval=1D', 'symbol=NVDA&interval=5m', 'symbol=NVDA&interval=1D&before=12345&bars=10']) {
+      await call(proxy, { url: '/?' + q });
+    }
+    assert.equal(service.calls.length, 4);
+    assert.equal((await call(proxy, { headers: { 'sec-fetch-site': 'cross-site' } })).status, 403);
+    const other = createHistoryProxy({ base: 'https://other.example', token: TOKEN, fetch: service.fetch });
+    await call(other);
+    assert.equal(service.calls.length, 5);
+  });
+  it('ignores stale, incomplete, negative, inconsistent and nearly expired responses', async () => {
+    for (const [name, value] of [['Complete','false'], ['Cache','stale'], ['Bars','2'], ['Interval','5m'], ['TTL','999'], ['TTL','bad'], ['Symbol','AMD'], ['Session','']]) {
+      const { service, proxy } = setup({ ['X-Eagle-History-' + name]: value });
+      await call(proxy);
+      await call(proxy);
+      assert.equal(service.calls.length, 2, name);
+    }
+    const { service, proxy } = setup({}, 503);
+    await call(proxy);
+    await call(proxy);
+    assert.equal(service.calls.length, 2);
+  });
+  it('bounds memory and expires without extending the origin TTL', async () => {
+    const { createHistoryRelay } = await import('./historyRelay.mjs');
+    let t = 0;
+    const cache = createHistoryRelay({ now: () => t, limit: Buffer.byteLength(BODY) });
+    const headers = (await upstream(200, valid).fetch('',{})).headers;
+    const save = key => cache.save(key, new URLSearchParams('symbol=NVDA&interval=1D'), headers, BODY, t);
+    save('A');
+    save('B');
+    assert.equal(cache.read('A'), undefined);
+    t = 3000;
+    assert.equal(cache.read('B').headers['X-Eagle-History-TTL'], '9345');
+    t = 12000;
+    assert.equal(cache.read('B'), undefined);
+    headers.set('X-Eagle-History-TTL', '99999999');
+    save('C');
+    t += 90001;
+    assert.equal(cache.read('C'), undefined);
+  });
+});
+
+it('delivers the exact chart JSON when compression is negotiated, including relay hits', async () => {
+  const { brotliDecompressSync, gunzipSync } = await import('node:zlib');
+  const data = JSON.parse(BODY);
+  data.bars = Array(500).fill(data.bars[0]);
+  const json = JSON.stringify(data);
+  const service = upstream(200, { 'X-Eagle-History-Bars': '500' });
+  const proxy = createHistoryProxy({ base: 'https://history.example', token: TOKEN, fetch: async (...args) =>
+    new Response(json, { headers: (await service.fetch(...args)).headers }) });
+  for (const [encoding, unpack] of [['br', brotliDecompressSync], ['gzip', gunzipSync]]) {
+    const reply = await call(proxy, { headers: { 'accept-encoding': encoding } });
+    assert.equal(reply.headers['Content-Encoding'], encoding);
+    assert.equal(reply.headers['Content-Length'], reply.body.length);
+    assert.equal(unpack(reply.body).toString(), json);
+    assert.equal(reply.headers['Cache-Control'], 'no-store');
+  }
+  assert.equal((await call(proxy, { headers: { 'accept-encoding': 'br;q=0, gzip;q=0' } })).body, json);
+  assert.equal(service.calls.length, 1);
+});

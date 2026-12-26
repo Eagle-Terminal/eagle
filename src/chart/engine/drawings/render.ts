@@ -1,4 +1,4 @@
-import { font } from '../render/layer.ts'
+import { font, textWidth } from '../render/layer.ts'
 import { THEME, textOn } from '../theme.ts'
 import type { LineStyle } from '../types.ts'
 import type { Drawing, Shape, ShapeLabel } from './drawing.ts'
@@ -12,8 +12,8 @@ export function dashOf(style: LineStyle, width = 1): number[] {
 
 /** Caixa e posição de cada linha de um rótulo (pixels CSS). */
 export function labelLayout(ctx: CanvasRenderingContext2D, l: ShapeLabel, family: string): { box: Rect; widths: number[] } {
-  ctx.font = labelFont(l, family)
-  const widths = l.lines.map((s) => ctx.measureText(s.text).width)
+  const face = labelFont(l, family)
+  const widths = l.lines.map((s) => textWidth(ctx, face, s.text))
   const w = Math.max(0, ...widths) + 2 * l.padX
   const h = l.lines.length * l.lineHeight + 2 * l.padY
   const left = l.align === 'left' ? l.x - (l.hit ? 0 : 0) : l.align === 'right' ? l.x - w : l.x - w / 2
@@ -124,8 +124,9 @@ export function renderDrawing(ctx: CanvasRenderingContext2D, d: Drawing, sh: Sha
 
 /** Badge de data no eixo do tempo ("Jun 22, 2026"), na cor do desenho. */
 export function drawTimeBadge(ctx: CanvasRenderingContext2D, x: number, top: number, text: string, color: string, family: string): void {
-  ctx.font = font(500, 12, family)
-  const w = ctx.measureText(text).width + 2 * 10
+  const face = font(500, 12, family)
+  const w = textWidth(ctx, face, text) + 2 * 10
+  ctx.font = face
   const badgeTop = top + (THEME.timeAxisHeight - THEME.crosshairTimeHeight) / 2
   const r: Rect = { left: x - w / 2, right: x + w / 2, top: badgeTop, bottom: badgeTop + THEME.crosshairTimeHeight }
   ctx.fillStyle = color

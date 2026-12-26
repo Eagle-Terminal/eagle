@@ -213,6 +213,11 @@ export class PriceScale {
     return this.inverted ? this.height - y : y
   }
 
+  /** Os termos de `priceToY` na escala linear, com o topo do painel; `null` nas outras, que passam pela função. */
+  line(top: number): { top: number; hi: number; span: number; height: number } | null {
+    return this.mode === 'linear' && !this.inverted ? { top, hi: this.hi, span: this.hi - this.lo, height: this.height } : null
+  }
+
   yToValue(y: number): number {
     return this.hi - ((this.inverted ? this.height - y : y) / this.height) * (this.hi - this.lo)
   }
@@ -303,9 +308,17 @@ export class PriceScale {
     return this.mode === 'percent' ? `${this.toValue(price).toFixed(2)}%` : this.formatPrice(price)
   }
 
-  /** Rótulos de cima para baixo. */
+  private ticksCache: { key: string; ticks: PriceTick[] } | null = null
+
+  /** Rótulos de cima para baixo. Um quadro os pede para a largura do eixo, a grade e os números: a conta é feita uma vez. */
   ticks(minPx = TICK_MIN_PX): PriceTick[] {
     if (this.height <= 0 || !(this.hi > this.lo)) return []
+    const key = `${minPx}|${this.options.format}|${this.options.precision}|${this.signature()}`
+    if (this.ticksCache?.key !== key) this.ticksCache = { key, ticks: this.computeTicks(minPx) }
+    return this.ticksCache.ticks
+  }
+
+  private computeTicks(minPx: number): PriceTick[] {
     const out = this.mode === 'log' ? this.logTicks(minPx) : this.linearTicks(minPx)
     return this.inverted ? out.reverse() : out
   }

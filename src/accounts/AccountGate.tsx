@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { AccessActor } from '../access/actor.ts';
+import { useContext, useEffect, useState } from 'react';
 import { EagleLoading } from '../EagleLoading.tsx';
 import type { ReactNode } from 'react';
 import type { TeamProfile } from '../dashboard/teams.ts';
@@ -24,7 +25,13 @@ function Entry({ children }: { children: ReactNode }) {
 export function AccountGate({ id, signOut, children }: {
   id: string; signOut: () => void; children: (account: EagleAccount) => ReactNode;
 }) {
-  const [profile, setProfile] = useState<TeamProfile | 'loading' | 'failed' | null>('loading');
+  const actor = useContext(AccessActor);
+  const [profile, setProfile] = useState<TeamProfile | 'loading' | 'failed' | null>(() => {
+    const value = actor?.id === id ? actor.openingProfile : undefined;
+    if (value === null) return null;
+    if (value?.id === id && typeof value.username === 'string' && normalizeTeamUsername(value.username)) return value;
+    return 'loading';
+  });
 
   function verify(value: TeamProfile) {
     if (value.id !== id || !normalizeTeamUsername(value.username)) throw Error('Invalid Team profile');

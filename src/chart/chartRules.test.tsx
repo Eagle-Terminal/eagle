@@ -286,8 +286,8 @@ it('draws different OHLC stroke widths for the three thickness settings', async 
     const series = pane.addSeries('ohlc');
     series.setData([{ open: 10, high: 12, low: 8, close: 11 }]);
     const rect = mock.fn();
-    const ctx = { beginPath() {}, fill() {}, rect } as unknown as CanvasRenderingContext2D;
-    const frame = { ctx, dpr: 1, from: 0, to: 0, spacing: 16, x: () => 20, y: (value: number) => 20 - value, top: 0, bottom: 30 };
+    const ctx = { fillRect: rect } as unknown as CanvasRenderingContext2D;
+    const frame = { ctx, dpr: 1, from: 0, to: 0, spacing: 16, x: () => 20, y: (value: number) => 20 - value, time: { width: 28, right: 0, last: 0, spacing: 16 }, price: null, top: 0, bottom: 30 };
     const widths = (['regular', 'thin', 'ultraThin'] as const).map(barThickness => {
       rect.mock.resetCalls();
       series.applyOptions({ barThickness });
@@ -1081,6 +1081,21 @@ describe('opening the chart again (F5)', () => {
     const placed = (await reload(service, first, first.control.views)).control.chart!;
     assert.ok(near(placed.timeScale.rightOffset, 10));
     assert.ok(near(slotsOf(placed), 80, 1e-3));
+    service.close();
+  });
+
+  it('keeps the saved extent while the panel is resized, in the very drawing of each new width', async () => {
+    const service = chartService();
+    const first = await open(service, 'ZTS', '1D');
+    await placeAt(first.control.chart!, 10, 80);
+    await gestureSaved();
+    const placed = (await reload(service, first, first.control.views)).control.chart!;
+    const slots = slotsOf(placed), drawn: number[] = [];
+    const engine = placed as unknown as { drawMain(strip: number | null): void; render(): void }, native = engine.drawMain;
+    engine.drawMain = function (strip) { drawn.push(slotsOf(placed)); native.call(this, strip); };
+    for (const width of [947, 894, 1000]) await act(async () => { placed.setSize(width, 500); engine.render(); });
+    assert.equal(drawn.length, 3);
+    for (const seen of drawn) assert.ok(near(seen, slots, 1e-3), `${seen} of ${slots} bars`);
     service.close();
   });
 
