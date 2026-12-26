@@ -24,8 +24,18 @@ function observeDrag() {
   const probe = document.createElement('i');
   probe.style.cssText = 'position:fixed;top:0;left:0;height:1px;visibility:hidden';
   document.body.append(probe);
-  let frames = 0, apart = 0, changes = 0, previous = '', request = 0;
-  const observer = new ResizeObserver(() => {
+  let frames = 0, apart = 0, changes = 0, previous = '', request = 0, early = 0;
+  // Observer delivery follows creation order. Keep the early reading to
+  // distinguish pre-draw dimensions from the dimensions after chart layout.
+  const before = new ResizeObserver(() => {
+    for (const canvas of document.querySelectorAll('.chart-panel-canvas canvas[data-layer=series]')) {
+      const box = canvas.closest('.chart-panel-canvas')!.getBoundingClientRect();
+      const drawn = canvas.getBoundingClientRect();
+      if (Math.max(Math.abs(box.right - drawn.right), Math.abs(box.bottom - drawn.bottom)) > 1) early++;
+    }
+  });
+  let observer: ResizeObserver | undefined;
+  function measure() {
     frames++;
     let signature = '';
     for (const canvas of document.querySelectorAll('.chart-panel-canvas canvas[data-layer=series]')) {
@@ -36,7 +46,7 @@ function observeDrag() {
     }
     if (previous && signature !== previous) changes++;
     previous = signature;
-  });
+  }
   let until = 0;
   function sample() {
     if (performance.now() > until) return;
@@ -46,30 +56,85 @@ function observeDrag() {
   function begin(event: PointerEvent) {
     if (!(event.target as Element).closest('.grid-panel-resize,.joined-panel-divider')) return;
     cancelAnimationFrame(request);
-    frames = apart = changes = 0;
+    frames = apart = changes = early = 0;
     previous = '';
     until = performance.now() + 30000;
+    observer?.disconnect();
+    observer = new ResizeObserver(measure);
+    before.observe(probe);
     observer.observe(probe);
     sample();
   }
   function finish() {
     if (!until) return;
     until = 0;
-    observer.disconnect();
+    before.disconnect();
+    observer?.disconnect();
     const out = document.getElementById('drag-result');
-    if (out) out.textContent = ' frames ' + frames + ' steps ' + changes + ' apart ' + apart;
+    if (out) out.textContent = ' frames ' + frames + ' steps ' + changes + ' apart ' + apart + ' early ' + early;
   }
   window.addEventListener('pointerdown', begin, true);
   window.addEventListener('pointerup', finish, true);
   window.addEventListener('pointercancel', finish, true);
   return () => {
     cancelAnimationFrame(request);
-    observer.disconnect();
+    before.disconnect();
+    observer?.disconnect();
     probe.remove();
     window.removeEventListener('pointerdown', begin, true);
     window.removeEventListener('pointerup', finish, true);
     window.removeEventListener('pointercancel', finish, true);
   };
+}
+
+// Native automation can compress a drag into one frame. Exercise the same
+// React handlers with a deterministic path, including changes of direction.
+// Only the disposable single-chart workspace can run this diagnostic.
+function sweep() {
+  if (count !== 1 || joined || !query.has('sweep')) return;
+  const edges = ['e', 'w', 'n', 's', 'se', 'nw', 'ne', 'sw'];
+  const out = document.getElementById('sweep-result')!;
+  const start = performance.now();
+  let request = 0, index = 0, step = -1;
+  let handle: Element | null = null;
+  let x = 0, y = 0;
+  function send(type: string, dx = 0, dy = 0) {
+    handle?.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1,
+      pointerType: 'mouse', isPrimary: true, button: 0, buttons: type === 'pointerup' ? 0 : 1,
+      clientX: x + dx, clientY: y + dy }));
+  }
+  function run(now: number) {
+    if (now - start > 45000 || document.hidden) {
+      send('pointercancel');
+      out.textContent += ' interrupted';
+      return;
+    }
+    if (document.getElementById('chart-result')?.textContent?.includes('ready')) {
+      const edge = edges[index];
+      if (step === -1) {
+        handle = document.querySelector('.grid-panel-resize-' + edge);
+        if (!handle) { out.textContent += ' missing handle'; return; }
+        const rect = handle.getBoundingClientRect();
+        x = rect.left + rect.width / 2;
+        y = rect.top + rect.height / 2;
+        send('pointerdown');
+      } else if (step <= 90) {
+        const distance = Math.sin(step * Math.PI / 45);
+        send('pointermove', (edge.includes('e') ? 1 : edge.includes('w') ? -1 : 0) * 224 * distance,
+          (edge.includes('s') ? 1 : edge.includes('n') ? -1 : 0) * 92 * distance);
+      } else {
+        send('pointerup');
+        const values = document.getElementById('drag-result')?.textContent?.match(/\d+/g);
+        out.textContent += ' ' + edge + '=' + (values?.join('/') ?? 'missing');
+        if (++index === edges.length) return;
+        step = -2;
+      }
+      step++;
+    }
+    request = requestAnimationFrame(run);
+  }
+  request = requestAnimationFrame(run);
+  return () => cancelAnimationFrame(request);
 }
 
 function scenario(): Workspace {
@@ -147,6 +212,7 @@ export default function PreviewGrid() {
   useLayoutEffect(observeDrag, []);
   useLayoutEffect(observeOpening, []);
   useLayoutEffect(observeChoice, []);
+  useLayoutEffect(sweep, []);
   return <>
     <header style={{ height: 'var(--header-height)', fontSize: 12 }}>Preview · in memory · {count}
       {symbols.map(symbol => <button key={symbol} onClick={() => {
@@ -164,7 +230,7 @@ export default function PreviewGrid() {
             panel.chartSettings ? { ...panel, chartSettings: { ...panel.chartSettings, timeframe } } : panel) }] };
         });
       }}>{timeframe}</button>)}
-      <output id="chart-result" /><output id="drag-result" /><output id="choice-result" />
+      <output id="chart-result" /><output id="drag-result" /><output id="choice-result" /><output id="sweep-result" />
     </header>
     <main className="workspace">
       <DashboardGrid dashboard={dashboard} apply={apply} chartLibrary={library} layout={layout}
