@@ -67,6 +67,7 @@ import { Seasonality, SeasonalityControls, SeasonalityStyleSetting } from './Sea
 import { AaiiSentiment } from './AaiiSentiment.tsx';
 import { Grotection, GrotectionMarker, GrotectionSettingsPanel } from './Grotection.tsx';
 import { News, NewsControls } from './News.tsx';
+import { XFeed } from './XFeed.tsx';
 import { MarketStatusBoard, MarketStatusMarker, MarketStatusSettings } from './MarketStatus.tsx';
 import { CustomIndexMarker, CustomIndexPanel, CustomIndexSettings } from './CustomIndexPanel.tsx';
 import type { CustomIndex } from './customIndex.ts';
@@ -801,7 +802,7 @@ export const DashboardGrid = memo(function DashboardGrid({ dashboard, apply, und
       onKeyDown: (event: Parameters<ReturnType<Grid['moveHandleProps']>['onKeyDown']>[0]) => gestures.current?.moveHandleProps(panel.id).onKeyDown(event),
       'aria-disabled': false,
     };
-    const header = (controls?: ChartHeaderControls) => <PanelHeader title={title} chartTools={controls}
+    const header = (controls?: ChartHeaderControls, actions?: ReactNode) => <PanelHeader title={title} chartTools={controls}
         dataSource={panel.kind === 'earnings-calendar' ? <FmpStatus feed={research.earnings} />
           : economic ? <FmpStatus feed={research.economic} />
           : analystRatings ? <FmpStatus feed={research.ratings} />
@@ -813,7 +814,7 @@ export const DashboardGrid = memo(function DashboardGrid({ dashboard, apply, und
         onSize={watchlist ? size => setWatchlistSize('table', size) : joined ? undefined :
           size => updateOptions(panel.id, { size, large: undefined })}
         sidebarSize={watchlist ? { size: sidebarSize, setSize: size => setWatchlistSize('sidebar', size) } : undefined}
-        headerActions={panel.kind === 'ai-terminal' ? <AiTerminalNewChat apply={apply} />
+        headerActions={actions ?? (panel.kind === 'ai-terminal' ? <AiTerminalNewChat apply={apply} />
           : extremes ? <NewHighsLowsFilter settings={extremes} onSettings={setExtremes} />
           : marketStage ? <StageClassification settings={marketStage} onSettings={setMarketStage} />
           : themeTracker ? <ThemeTrackerPeriods period={themeTracker.period} onPeriod={period => {
@@ -862,7 +863,7 @@ export const DashboardGrid = memo(function DashboardGrid({ dashboard, apply, und
             aria-haspopup="dialog" aria-expanded={!!activeReportPicker} onClick={event => openReportPicker(event.currentTarget)}>
             {selectedReports.length} Selected
             <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg>
-          </button> : undefined}
+          </button> : undefined)}
         settingsAction={panel.kind === 'market-status'
           ? <MarketStatusSettings settings={panel.marketStatus} onSettings={setMarketStatus} />
           : panel.kind === 'grotection'
@@ -917,7 +918,8 @@ export const DashboardGrid = memo(function DashboardGrid({ dashboard, apply, und
               legacyPanelId={panel.id} />
           </PanelConnectionContext.Provider>
         </PanelEventContext.Provider>
-      </Suspense> : <Suspense fallback={<p className="grid-panel-placeholder" role="status">Loading…</p>}>
+      </Suspense> : panel.kind === 'x-feed' ? <XFeed header={actions => header(undefined, actions)} />
+        : <Suspense fallback={<p className="grid-panel-placeholder" role="status">Loading…</p>}>
       {header()}
       <div className="grid-panel-content">
         {panel.kind === 'fundamentals' ? <MetricsPanel symbol={panelSymbol} data={market} update={updateMarket} />

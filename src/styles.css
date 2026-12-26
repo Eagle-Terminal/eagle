@@ -2943,6 +2943,11 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
 .news-tags b { color: var(--text-strong, #fff); font-weight: 600; letter-spacing: .5px; }
 .news-empty { margin: 0; padding: 10px; color: var(--muted); font-size: 11px; }
 
+.grid-panel > .x-feed { overflow: hidden; }
+.x-feed > iframe { display: block; width: 100%; height: 100%; border: 0; }
+.grid-panel[data-kind='x-feed'] .chart-head-button { color: var(--toolbar-icon, #b6b6b6); }
+.grid-panel[data-kind='x-feed'] .chart-head-button:hover { color: var(--gold); }
+
 /* DEX Buy/Sell Volume: a barra sobe no que foi comprado e desce no que foi vendido, com
    a linha do líquido por cima. Aproveita a moldura do My Indexes — mesma cabeça, mesma
    faixa de números embaixo — e muda só o desenho do meio. */
