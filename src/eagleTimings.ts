@@ -49,6 +49,12 @@ function createMeter() {
       recent.push({ label: [controlOpening ? 'control' : 'startup', 'access', time(access),
         'server', stage('access'), 'profile', stage('profile'), 'browser profile', time(profile)].join(' ') });
     }
+    if (action === 'open' && kind === 'chart') {
+      const first = prices[0];
+      const code = performance.getEntriesByType('resource').find(e => e.name.includes('/ChartPanel-') && e.name.endsWith('.js'));
+      const time = (r?: PerformanceEntry) => r ? Math.round(r.startTime) + '+' + Math.round(r.duration) : '-';
+      recent.push({ label: ['module', time(code), 'first series', time(first)].join(' ') });
+    }
     const row = { label: [mode, action, kind, ticker, hidden ? 'hidden' : ms + 'ms', 'hist', cost, via].filter(Boolean).join(' ') };
     recent.push(row);
     if (recent.length > 6) recent.shift();

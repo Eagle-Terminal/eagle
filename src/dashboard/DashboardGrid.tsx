@@ -16,6 +16,7 @@ import type { DrawingSource } from '../chart/DrawingTree.tsx';
 import type { ChartCompany } from '../chart/chartInfo.ts';
 
 import { AddAppsButton } from '../AddAppsButton.tsx';
+import { controlOpening } from '../access/startup.ts';
 import { lazyPart, preloadParts } from '../lazyPart.tsx';
 import { useAssetNames } from '../useAssetNames.ts';
 import { handleUndoShortcut } from '../useWorkspace.ts';
@@ -143,6 +144,14 @@ const importChart = () => chartImport ??= import('../chart/ChartPanel.tsx').then
   chartImport = undefined;
   throw error;
 });
+// A tab can remember that it needed chart code, never the ticker or account.
+// Downloading a module does not mount a panel or request market data.
+const chartHint = 'eagle.startup.chart';
+if (!controlOpening && typeof window !== 'undefined') {
+  try {
+    if (window.sessionStorage.getItem(chartHint) === '1') void importChart().catch(() => {});
+  } catch { /* Storage is optional. */ }
+}
 /** The chart, loaded on demand. Not with `lazy`: React holds what replaces a Suspense fallback for up to 300 ms. */
 function ChartPanel({ loading, ...props }: ComponentProps<ChartPanelType> & { loading: ReactNode }) {
   const [Panel, show] = useState<ChartPanelType | undefined>(() => loadedChart);
@@ -356,7 +365,21 @@ export const DashboardGrid = memo(function DashboardGrid({ dashboard, apply, und
     panels.find(panel => panel.kind === 'journal-performance' || panel.kind === 'journal-trades')
     ?? panels.find(panel => isJournalOverview(panel.kind))
   );
-  useEffect(preloadParts, []);
+  const wantsChart = panels.some(panel => panel.kind === 'chart');
+  useEffect(() => {
+    try {
+      if (wantsChart) window.sessionStorage.setItem(chartHint, '1');
+      else window.sessionStorage.removeItem(chartHint);
+    } catch { /* Storage is optional. */ }
+  }, [wantsChart]);
+  useEffect(() => {
+    if (controlOpening || !wantsChart) return preloadParts();
+    // An idle CPU while waiting for candles does not mean the network is idle.
+    // On-demand lazy imports remain available immediately.
+    let stop: ReturnType<typeof preloadParts>;
+    const timer = window.setTimeout(() => { stop = preloadParts(); }, 1600);
+    return () => { window.clearTimeout(timer); stop?.(); };
+  }, [wantsChart]);
   const calendarToday = watchLocalDate();
   const market = dashboard.marketData ?? DEFAULT_MARKET;
   // A collapsed wing can preload data without delivering it to a visible panel.
