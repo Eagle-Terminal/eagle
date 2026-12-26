@@ -93,3 +93,28 @@ Foram oito blocos de 25 na ordem V2, ajuste, ajuste, V2, ajuste, V2, V2, ajuste.
 - A V2 concluiu 100 complementos de 360 antes da marca e iniciou ainda 100 pedidos de 50 pela margem. Após a alteração nenhum desses 200 pedidos foi necessário. Foram 240 desenhos observados na referência e 100 no ajuste dentro da janela de amostragem. A mediana de bytes de corpos de 30m codificados, excluindo source=stored, foi de 26.359 para 21.361. Foram observadas duas consultas à sessão por abertura nos dois grupos. O P95 do maior intervalo entre início e envio de recurso de CVX em cada navegação subiu de 49 para 68 ms. Isso inclui agendamento e conexão no navegador, sem identificar tempo de fila da fonte.
 - Na pior amostra local da base o relay terminou 174 ms após o layout, o último pedido de sessão terminou em 552 ms e o complemento de 360 em 625 ms. O quadro correto veio em 678 ms. No máximo local do ajuste, o bloco de 1.000 terminou em 112 ms, a última resposta da sessão em 246 ms e o quadro em 401 ms. O intervalo restante pode incluir processamento e agendamento de pintura. As durações locais não são previsão do Preview. A causa do episódio real continua indeterminada.
 - Registros locais dos oito blocos em artifacts/coordination, arquivos baseCVX0 a baseCVX3 e sizedCVX0 a sizedCVX3. Casos de estresse em baseCVXStress e sizedCVXStress. A simulação usa scripts/bench/opening.mjs da V2 com modificações de ensaio somente na entrada enviada ao Node. O código de inicialização e o perfil do React permanecem na V2.
+
+## Verificação adicional no Chrome e trocas de período
+
+Mesmo computador e Chrome local, sem autenticação, um AAPL por vez, 24/12 às 13h25 NY, 15 ms adicionais para o histórico e 200 ms para a sessão. Na comparação da main foi usado o cliente b5b387e e o serviço de teste da branch local. Arquivos baseMainRepeat, base20 e final20 em artifacts/coordination. Na primeira passagem da main o semanal ainda mostrava a semana incompleta ao fim de 650 ms. Na segunda passagem a coleta durou 1.150 ms e a última vela estabilizada coincidiu com as outras versões em horário, fechamento, volume e espaçamento nos 20 períodos. A amostra de cada período é única e a carga da máquina variou. Os percentis abaixo resumem períodos diferentes, não substituem a campanha CVX de 100 aberturas por versão.
+
+| Cliente | P50 em ms por posto | P75 | P95 | Máximo | Desenhos | Amostras parciais |
+|---|---:|---:|---:|---:|---:|---:|
+| main | 262,6 | 312,8 | 402,1 | 429,5 | 48 | 260 de 1.388 |
+| V2 e130d7e | 244,3 | 259,6 | 352,9 | 388,0 | 48 | 231 de 785 |
+| Correção | 236,6 | 253,5 | 302,3 | 358,6 | 20 | 0 de 787 |
+
+Tempo até o primeiro quadro com última vela estabilizada. A mediana por média dos dois elementos centrais pode diferir do P50 pelo posto mais próximo. A cadência mediana das amostras foi de 16,7 ms nas três versões e o P95 variou de 17,8 a 17,9 ms. Em quatro, oito e dezesseis painéis foram observados respectivamente quatro, oito e dezesseis desenhos na correção.
+
+### Trocas sem remontar o painel
+
+Dez sequências SPY 1D → AAPL 1D → AAPL 1W → AAPL 1D. Histórico e sessão com 40 e 80 ms de atraso adicional. Arquivos baseswitch e finalswitch. Após as trocas e coleta de lixo, heap JS de 4,56 para 4,59 MiB. Durante três segundos o tempo em tarefas da página passou de 1,54% para 1,13% do tempo de parede, com 60,7 e 60,0 quadros/s pelo contador do teste. São amostras breves do navegador. Não medem CPU de todo o serviço.
+
+| 20 trocas por tipo | Mediana em ms | P75 | P95 | Máximo | Amostras parciais |
+|---|---:|---:|---:|---:|---:|
+| Ativo V2 | 97,4 | 97,8 | 116,2 | 171,5 | 84 |
+| Ativo corrigido | 114,0 | 116,1 | 129,5 | 131,0 | 0 |
+| Período V2 | 30,15 | 31,3 | 32,0 | 32,6 | 0 |
+| Período corrigido | 30,05 | 30,9 | 32,1 | 198,6 | 0 |
+
+**Regressão em investigação.** Na primeira troca para 1W, o resultado da V2 já tinha a última vela correta, mas a série estava mais curta. O ensaio com a profundidade registrada em baseSwitchDepth e newSwitchDepth mostrou 152 semanas em 27,4 ms na V2 e expansão para 303 após a resposta de 755 barras diárias. A correção esperou a resposta aos 467,7 ms e desenhou 303 semanas aos 492,2 ms. A mesma consulta foi feita nas duas versões. O painel tinha 1.205 px úteis e espaçamento de 10,4 px, cerca de 116 posições. Verificar se a parte adicional pode terminar após o desenho quando a janela visível, a margem técnica, os indicadores e a sessão já estiverem completos. A duração da resposta variou nas duas execuções. Não atribuir a diferença inteira ao custo do código.
