@@ -3,7 +3,8 @@
 const mode = import.meta.env?.EAGLE_ACCESS_ENV === 'staging' && typeof window !== 'undefined'
   ? new URLSearchParams(window.location.search).get('eaglePerf') : null;
 export const baseline = mode === 'base';
-export const meter = baseline || mode === 'on' ? createMeter() : undefined;
+export const meter = baseline || mode === 'on' || mode === 'origin' || mode === 'probe' ? createMeter() : undefined;
+if (mode === 'probe') void import('./historyComparison.ts').then(module => module.installComparison());
 
 function createMeter() {
   const box = document.createElement('output');
@@ -35,7 +36,10 @@ function createMeter() {
     const network = performance.getEntriesByType('resource').filter(entry =>
       entry.startTime >= origin && entry.name.startsWith(location.origin + '/api/chart-history?'));
     const cost = network.length ? Math.round(Math.max(...network.map(e => e.duration))) + 'ms' : '-';
-    const row = { label: [mode, action, kind, ticker, hidden ? 'hidden' : ms + 'ms', 'hist', cost].filter(Boolean).join(' ') };
+    const prices = network.filter(e => new URL(e.name).searchParams.get('symbol') === ticker &&
+      !new URL(e.name).searchParams.has('before')) as PerformanceResourceTiming[];
+    const via = prices.map(e => e.serverTiming?.some(t => t.name === 'relay') ? 'local' : 'remote').join(',');
+    const row = { label: [mode, action, kind, ticker, hidden ? 'hidden' : ms + 'ms', 'hist', cost, via].filter(Boolean).join(' ') };
     recent.push(row);
     if (recent.length > 6) recent.shift();
     display();

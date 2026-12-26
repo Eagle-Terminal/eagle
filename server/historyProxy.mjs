@@ -2,6 +2,7 @@
 // The token is added here, on the server, and never reaches the browser. A series without bars passes through as 404
 // { reason: "no-bars" }, and a failure as 502 with the service's reason code only; POST /api/chart-notice (notice: true)
 // forwards a chart's notice, at most 2 KB.
+import { createHistoryRelay } from './historyRelay.mjs';
 import { createGzip, constants as zlib } from 'node:zlib';
 import { parseProviders } from './metricHealth.mjs';
 import { quoteParams } from '../src/eagle/quoteSpec.ts';
@@ -57,6 +58,7 @@ export function historyServiceUrl(value) {
 export function createHistoryProxy({ base, token, fetch = globalThis.fetch, timeoutMs = 90_000, log = () => {}, live = false, notice = false, metrics = false, assetNames = false, news = false, marketClose = false, fmpResearch = false }) {
   if (!token || token.length < 32) throw new Error('The remote chart history requires EAGLE_HISTORY_TOKEN in the server environment');
   const origin = historyServiceUrl(String(base));
+  const relay = createHistoryRelay();
   const unavailable = news ? '{"error":"Company news unavailable"}'
     : marketClose ? '{"error":"Market close unavailable"}'
     : fmpResearch ? '{"error":"FMP research unavailable"}' : UNAVAILABLE;
@@ -134,7 +136,7 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
     async function worker() {
       while (next < symbols.length && !gone.signal.aborted) {
         const symbol = symbols[next++], headers = {}, query = new URLSearchParams({ symbol, interval });
-        const answer = { setHeader(name, value) { headers[name] = value; }, once: (_, close) => gone.signal.addEventListener('abort', close, { once: true }) };
+        const answer = { eagleOrigin: res.eagleOrigin, setHeader(name, value) { headers[name] = value; }, once: (_, close) => gone.signal.addEventListener('abort', close, { once: true }) };
         await forward('/api/chart-history', query, `${symbol} ${interval}`, (status, body) => {
           if (gone.signal.aborted) return;
           answers.push({ url: '/api/chart-history?' + query, status, body, headers });
@@ -182,17 +184,29 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
     }
   }
   async function forward(path, forwarded, series, reply, res) {
+    const start = Date.now();
+    const key = path === '/api/chart-history' && !res.eagleOrigin && forwarded.size === 2 &&
+      forwarded.has('symbol') && forwarded.has('interval') ? forwarded.toString() : undefined;
+    const cached = key && relay.read(key);
+    if (cached) {
+      for (const [name, value] of Object.entries(cached.headers)) res.setHeader(name, value);
+      if (res.eagleGate) res.setHeader('Server-Timing', res.eagleGate + ', relay;dur=0');
+      return reply(200, cached.body);
+    }
     const target = new URL(path, origin);
     target.search = forwarded.toString();
     // The browser closing its request closes the service's, so a load nobody waits for can be withdrawn.
     const gone = new AbortController();
     res.once?.('close', () => { if (!res.writableFinished) gone.abort(); });
     try {
+      const sent = performance.now();
       const upstream = await fetch(target, {
         headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' },
         signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), gone.signal]), redirect: 'error',
       });
+      const first = performance.now();
       const body = await upstream.text();
+      const end = performance.now();
       if (assetNames || news || marketClose) {
         const outcome = upstream.headers?.get?.('X-Eagle-Source-Status');
         if (outcome === 'stale' || outcome === 'failed') res.setHeader('X-Eagle-Source-Status', outcome);
@@ -220,6 +234,12 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
       for (const name of HISTORY_HEADERS) {
         const value = upstream.headers.get(name);
         if (value !== null) res.setHeader(name, value);
+      }
+      if (key && upstream.status === 200) relay.save(key, forwarded, upstream.headers, body, start);
+      if (res.eagleGate) {
+        const timings = [res.eagleGate, 'remote;dur=' + (first - sent).toFixed(1),
+          'read;dur=' + (end - first).toFixed(1), upstream.headers.get('Server-Timing')];
+        res.setHeader('Server-Timing', timings.filter(Boolean).join(', '));
       }
       reply(200, body);
     } catch (error) {

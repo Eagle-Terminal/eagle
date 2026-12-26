@@ -286,7 +286,9 @@ export function createAccessGate(env = process.env, {
     async allowData(req, res) {
       if (!services) return fail(res, 503);
       try {
+        const start = performance.now();
         const identity = await authenticate(req, services, false);
+        const authenticated = performance.now();
         if (res.destroyed || res.writableEnded) return false;
         const row = await read(services.pool, identity, marketSql);
         if (res.destroyed || res.writableEnded) return false;
@@ -294,6 +296,12 @@ export function createAccessGate(env = process.env, {
         // A private identity preview must not reach even a local market handler.
         if (accessOnly) return fail(res, 503);
         req.eaglePrivate = true;
+        if (env.EAGLE_ACCESS_ENV === 'staging' && req.headers['x-eagle-perf'] === '1') {
+          res.eagleGate = 'claims;dur=' + (authenticated - start).toFixed(1) +
+            ', iam;dur=' + (performance.now() - authenticated).toFixed(1);
+          res.eagleOrigin = req.headers['x-eagle-origin'] === '1';
+          res.setHeader('Server-Timing', res.eagleGate);
+        }
         reporter?.observe(req,res,identity);
         return true;
       } catch (error) {
