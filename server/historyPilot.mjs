@@ -21,8 +21,21 @@ export const INTERVALS = new Map([
 ]);
 // Finer bases that can produce a coarser one exactly (clock-aligned buckets, as Alpaca builds them).
 const FINER = { '5m': ['1m'], '30m': ['5m', '1m'] };
-/** Order of the Alpaca requests waiting for a place: the session's minutes, then open charts, then background history. */
-export const PRIORITY = { live: 0, chart: 1, background: 2 };
+/** Order of the Alpaca requests waiting for a place: the session's minutes, open charts, background history, warehouse. */
+export const PRIORITY = { live: 0, chart: 1, background: 2, warehouse: 3 };
+const MAX_WAREHOUSE_PAGES_PER_MINUTE = 90;
+const WAREHOUSE_SLOT_RETRY_MS = 1000; // Retry hint when every load slot is taken.
+
+/** A warehouse request that found no free load slot or page budget: nothing is wrong, ask again after `retryAfterMs`. */
+export class WarehouseDeferred extends Error {
+  constructor(retryAfterMs) {
+    super('Warehouse request deferred');
+    this.name = 'WarehouseDeferred';
+    this.code = 'WAREHOUSE_DEFERRED';
+    this.retryable = true;
+    this.retryAfterMs = retryAfterMs;
+  }
+}
 if (HISTORY_INTERVALS.some(interval => !INTERVALS.has(interval))) throw new Error('Unconfigured history interval');
 const MINUTE = 60_000;
 const DAY = 1440 * MINUTE;
@@ -52,6 +65,7 @@ export const DEFAULTS = {
   store: undefined, // A historyStore.mjs store: bars persist there and Alpaca is asked only for what it lacks.
   overlapBars: 5, // Stored bars fetched again next to each missing stretch, to detect a new split adjustment.
   maxPagesPerMinute: 180, // Alpaca pages in any minute, every caller together (the plan allows 200).
+  maxWarehousePagesPerMinute: 60, // Of those, the most the warehouse may use (capped at 90).
   ticketIdleMs: 10_000, // A symbol keeps its place in the Alpaca queue this long after its last load ended.
   livePagesReserve: 10, // Of those, the pages only the session in progress may use (one page refreshes 100 symbols).
   // The session in progress: minutes asked again on every refresh (corrections), how often the refresh runs, how long a
@@ -352,12 +366,20 @@ async function fetchBatch({ symbols, start, end, headers, fetch, timeoutMs, coun
  * Within a priority, a `ticket` (from `ticket()`) orders the work of one chart's opening ahead of charts that asked
  * later, so the first charts fill their screen instead of all finishing together; without one, arrival order. A
  * `signal` withdraws a load or page still waiting.
+ *
+ * PRIORITY.warehouse never waits, so it never holds a place (or a caller's lock) while idle: its loads and pages start
+ * at once or reject with WarehouseDeferred. Its pages count against the limits above and also against
+ * `warehousePerMinute`.
  */
-export function limiter(limit, perMinute = Infinity, clock = Date.now, reserve = 0) {
+export function limiter(limit, perMinute = Infinity, clock = Date.now, reserve = 0, warehousePerMinute = DEFAULTS.maxWarehousePagesPerMinute) {
+  if (!Number.isInteger(warehousePerMinute) || warehousePerMinute < 0) throw new Error('Invalid warehouse page budget');
+  const warehouseLimit = Math.min(warehousePerMinute, MAX_WAREHOUSE_PAGES_PER_MINUTE);
   let running = 0, peakRunning = 0, peakWaiting = 0, peakMinute = 0, delayed = 0, order = 0, timer;
+  let deferredLoads = 0, deferredPages = 0;
   const queue = [];
   const waitingPages = [];
   const recent = []; // Start of the pages of the last minute.
+  const warehouseRecent = []; // The warehouse ones among them.
   const names = Object.fromEntries(Object.entries(PRIORITY).map(([name, value]) => [value, name]));
   const pageWaits = Object.fromEntries(Object.keys(PRIORITY).map(name => [name, { pages: 0, delayed: 0, maxWaitMs: 0 }]));
   const before = (a, b) => a.priority - b.priority || a.ticket - b.ticket || a.order - b.order;
@@ -376,17 +398,32 @@ export function limiter(limit, perMinute = Infinity, clock = Date.now, reserve =
     running++;
     peakRunning = Math.max(peakRunning, running);
     const { task, resolve, reject } = queue.splice(first(queue), 1)[0];
-    Promise.resolve().then(task).then(resolve, reject).finally(() => { running--; next(); });
+    // The place is free before the caller resumes, so its next request does not find its own load still counted.
+    Promise.resolve().then(task).finally(() => { running--; next(); }).then(resolve, reject);
   };
   const run = (task, priority = PRIORITY.chart, { ticket, signal } = {}) => new Promise((resolve, reject) => {
+    if (priority === PRIORITY.warehouse && !signal?.aborted) {
+      drain(); // Waiting pages of the other callers go first.
+      const retryAfterMs = Math.max(budgetWait(clock()), running >= limit ? WAREHOUSE_SLOT_RETRY_MS : 0);
+      if (retryAfterMs > 0) { deferredLoads++; return reject(new WarehouseDeferred(retryAfterMs)); }
+    }
     const at = order++;
     wait(queue, { task, resolve, reject, priority, ticket: ticket ?? at, order: at }, signal);
     next();
     peakWaiting = Math.max(peakWaiting, queue.length);
   });
+  const prune = at => {
+    for (const list of [recent, warehouseRecent]) while (list.length && list[0] <= at - MINUTE) list.shift();
+  };
+  // Milliseconds until both the warehouse budget and the global one (less the live reserve) have room; 0 when they do.
+  const budgetWait = at => {
+    prune(at);
+    const until = (list, max) => list.length < max ? 0 : max > 0 ? list[list.length - max] + MINUTE - at : MINUTE;
+    return Math.max(until(warehouseRecent, warehouseLimit), until(recent, perMinute - reserve));
+  };
   const drain = () => {
     const at = clock();
-    while (recent.length && recent[0] <= at - MINUTE) recent.shift();
+    prune(at);
     while (waitingPages.length && recent.length < perMinute) {
       const index = first(waitingPages);
       if (waitingPages[index].priority !== PRIORITY.live && recent.length >= perMinute - reserve) break;
@@ -402,7 +439,19 @@ export function limiter(limit, perMinute = Infinity, clock = Date.now, reserve =
       timer.unref?.();
     }
   };
-  const page = (priority = PRIORITY.chart, { ticket, signal } = {}) => new Promise((resolve, reject) => {
+  const warehousePage = signal => new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason);
+    drain();
+    const at = clock();
+    const retryAfterMs = budgetWait(at);
+    if (retryAfterMs > 0) { deferredPages++; return reject(new WarehouseDeferred(retryAfterMs)); }
+    recent.push(at);
+    warehouseRecent.push(at);
+    peakMinute = Math.max(peakMinute, recent.length);
+    pageWaits.warehouse.pages++;
+    resolve();
+  });
+  const page = (priority = PRIORITY.chart, { ticket, signal } = {}) => priority === PRIORITY.warehouse ? warehousePage(signal) : new Promise((resolve, reject) => {
     const at = order++;
     wait(waitingPages, { resolve, reject, priority, ticket: ticket ?? at, order: at, queuedAt: clock() }, signal);
     drain();
@@ -416,7 +465,9 @@ export function limiter(limit, perMinute = Infinity, clock = Date.now, reserve =
       const at = clock();
       return { limit, running, waiting: queue.length, peakRunning, peakWaiting, perMinute: Number.isFinite(perMinute) ? perMinute : null,
         pagesLastMinute: recent.filter(time => time > at - MINUTE).length, peakPagesPerMinute: peakMinute, delayedPages: delayed, waitingPages: waitingPages.length,
-        pagesByPriority: structuredClone(pageWaits) };
+        pagesByPriority: structuredClone(pageWaits),
+        warehouse: { perMinute: warehouseLimit, pagesLastMinute: warehouseRecent.filter(time => time > at - MINUTE).length,
+          deferredLoads, deferredPages } };
     },
   });
 }
@@ -501,7 +552,8 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
   const counters = new Map();
   // Alpaca requests at once, across every series; the excess waits in arrival order. Only the requests to Alpaca take a
   // place: bars already in the store or in the cache are served while the queue is full.
-  const alpaca = limiter(settings.maxConcurrentLoads, settings.maxPagesPerMinute, now, Math.min(settings.livePagesReserve, Math.floor(settings.maxPagesPerMinute / 4)));
+  const alpaca = limiter(settings.maxConcurrentLoads, settings.maxPagesPerMinute, now, Math.min(settings.livePagesReserve, Math.floor(settings.maxPagesPerMinute / 4)),
+    settings.maxWarehousePagesPerMinute);
   // With a store, the Alpaca request filling a missing stretch of each series, released once its bars are written. A
   // request finding one in flight waits for it and reads the store again: concurrent requests over the same gap share
   // one fetch, and the fetches of one series run one at a time.
@@ -681,7 +733,8 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
             }
             if (verdict === 'incomplete') throw new Error('Invalid chart history response: stored bars are missing');
           } catch (error) {
-            if (!parts.length) throw error;
+            // A deferred warehouse request is never a partial answer: its caller must ask again.
+            if (!parts.length || error instanceof WarehouseDeferred) throw error;
             count.partial++;
             cutShort = true;
             log(`Chart history ${symbol} ${interval}: ${error.message}; serving the stored bars`);
@@ -782,12 +835,14 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
     if (!settings.store) {
       const startedAt = performance.now();
       const countRequest = () => { count.upstreamCalls++; };
-      const beforePage = () => alpaca.page(priority);
+      // Only warehouse loads are withdrawn by their signal here; other callers share an uncancelled load.
+      const cancel = priority === PRIORITY.warehouse ? signal : undefined;
+      const beforePage = () => alpaca.page(priority, { signal: cancel });
       const input = head || before > utcMidnight(session.date) / 1000 ? dailyInput(symbol, interval, session.date, wanted) : {};
       return alpaca(() => head
         ? loadSeries({ symbol, interval, session: session.date, now: at, wanted, headers, fetch, timeoutMs: settings.requestTimeoutMs, countRequest, beforePage, ...input })
-        : loadRange({ symbol, interval, session: session.date, now: at, before, after, wanted, headers, fetch, timeoutMs: settings.requestTimeoutMs, countRequest, beforePage, ...input }),
-      priority).then(result => ({ ...result, upstreamMs: performance.now() - startedAt }));
+        : loadRange({ symbol, interval, session: session.date, now: at, before, after, wanted, headers, fetch, timeoutMs: settings.requestTimeoutMs, countRequest, beforePage, cancel, ...input }),
+      priority, { signal: cancel }).then(result => ({ ...result, upstreamMs: performance.now() - startedAt }));
     }
     return storedRange({ key, symbol, interval, session, at, before: head ? LATEST_RANGE_TIME : before, after, wanted, count, priority, ticket, signal }).then(result => {
       if (head && !result.bars.length) throw new Error('Missing chart history');
@@ -1113,8 +1168,12 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
     return { bars: read.bars, revision: db.revision(key), reachedStart: !!read.span && read.bars.length < wanted && read.span.start <= HISTORY_FLOOR };
   }
 
-  /** `signal`: the caller gave up. A load every caller gave up is withdrawn; what it already wrote stays stored. */
-  async function range(symbol, interval, { before, after, bars: wanted, background = false, stored = false, signal }) {
+  /**
+   * `signal`: the caller gave up. A load every caller gave up is withdrawn; what it already wrote stays stored.
+   * `warehouse` (internal callers only): lowest priority within its own page budget; rejects with WarehouseDeferred
+   * instead of waiting.
+   */
+  async function range(symbol, interval, { before, after, bars: wanted, background = false, stored = false, warehouse = false, signal }) {
     if (!isHistorySymbol(symbol)) throw new Error('Unsupported symbol');
     if (!isHistorySeries(symbol, interval)) throw new Error('Unsupported interval');
     const key = seriesKey(symbol, interval);
@@ -1131,17 +1190,20 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
       return { state: 'stored', ttl: Math.max(0, session.nextChange - now()), entry: { session: session.date, complete: true, attempts: 0, json,
         bars: result.bars.length, pages: 0, upstreamMs: 0, storeMs: performance.now() - startedAt, queueMs: 0 } };
     }
-    const id = `${key}|${before}|${after ?? ''}|${wanted}@${session.date}`;
+    // Warehouse loads are shared only among themselves: a user never inherits their deferral or cancellation.
+    const id = `${warehouse ? 'warehouse|' : ''}${key}|${before}|${after ?? ''}|${wanted}@${session.date}`;
     let shared = ranges.get(id);
     let state = 'joined';
     if (shared) count.rangeJoined++;
     else {
       state = 'range';
       const cancel = new AbortController();
-      const turn = ticketFor(symbol);
+      // The warehouse takes no ticket, so it never moves a symbol's chart ahead of others.
+      const turn = warehouse ? undefined : ticketFor(symbol);
       shared = { consumers: 0, cancel };
-      shared.request = load({ key, symbol, interval, session, at, before, after, wanted, count, priority: background ? PRIORITY.background : PRIORITY.chart,
-        ticket: turn.ticket, signal: cancel.signal }).then(result => {
+      const priority = warehouse ? PRIORITY.warehouse : background ? PRIORITY.background : PRIORITY.chart;
+      shared.request = load({ key, symbol, interval, session, at, before, after, wanted, count, priority,
+        ticket: turn?.ticket, signal: cancel.signal }).then(result => {
         count.rangeBars += result.bars.length;
         if (interval === '1D') batch.observeChart(symbol, session.date, result.bars, !settings.store);
         const json = JSON.stringify({ symbol, interval, session: session.date, before, after, coveredUntil: result.coveredUntil,
@@ -1149,13 +1211,14 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
         return { session: session.date, complete: true, attempts: 0, json, bars: result.bars.length, pages: result.pages,
           upstreamMs: result.upstreamMs, storeMs: result.storeMs, queueMs: result.queueMs };
       }, error => {
-        if (cancel.signal.aborted) throw error;
+        if (cancel.signal.aborted || error instanceof WarehouseDeferred) throw error;
         count.failures++;
         log(`Chart history ${symbol} ${interval} range: ${error.message}`);
         throw error;
-      }).finally(() => { turn.done(); if (ranges.get(id) === shared) ranges.delete(id); });
+      }).finally(() => { turn?.done(); if (ranges.get(id) === shared) ranges.delete(id); });
       ranges.set(id, shared);
-      if (interval === '1D' && before > utcMidnight(session.date) / 1000) {
+      // Charts and quote scans wait on these and share their failure, so the warehouse is left out.
+      if (!warehouse && interval === '1D' && before > utcMidnight(session.date) / 1000) {
         const dailyKey = loadKey(key, session.date);
         const release = () => { if (dailyRanges.get(dailyKey) === shared.request) dailyRanges.delete(dailyKey); };
         dailyRanges.set(dailyKey, shared.request);
