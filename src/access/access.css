@@ -13,6 +13,11 @@
 .eagle-access .settings-button:hover { background: var(--gold-dim); }
 
 .access-credentials { min-height: calc(var(--layout-height) - var(--topbar-height)); }
+.access-credentials input:is(:autofill, :-webkit-autofill) {
+  box-shadow: inset 0 0 0 100px var(--surface-raised, #0d0d0d);
+  -webkit-text-fill-color: var(--text);
+  caret-color: var(--text);
+}
 .access-password-field { display: grid; gap: 6px; min-width: 0; }
 .access-password-label { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; }
 .access-password-label label { width: auto; }
