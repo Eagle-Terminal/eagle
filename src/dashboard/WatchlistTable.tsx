@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react';
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import { AssetContextMenu } from './AssetContextMenu.tsx';
 import type { AssetMenuRequest } from './AssetContextMenu.tsx';
 import type { ApplyAction } from '../useWorkspace.ts';
@@ -29,6 +29,33 @@ type ColumnAppearance = Pick<WatchColumn, 'label' | 'coloredText' | 'coloredBack
 type ColumnMenu = { mode: 'sort' | 'edit'; id: WatchColumnId; anchor: HTMLButtonElement; point?: { x: number; y: number } };
 const columnGroups = [{ name: 'Asset', fields: WATCH_COLUMN_IDS }];
 const defaultColumnLabel = watchColumnField;
+
+function valueCell(column: WatchColumn, value: string | number | undefined, extra?: ReactNode,
+  openGroup?: (column: CompanyGroupColumn, label: string) => void) {
+  const { id } = column;
+  const tone = typeof value === 'number' ? value < 0 ? 'negative' : value > 0 ? 'positive' : 'neutral' : undefined;
+  const textColor = typeof value === 'number' && coloredText(column) ? cellColor(column.textRules, value) : undefined;
+  const colorBackground = typeof value === 'number' && coloredBackground(column);
+  const background = colorBackground && column.backgroundRules?.length ? watchRuleColor(column.backgroundRules, value) : undefined;
+  const fill = colorBackground && (Boolean(background) || !column.backgroundRules?.length && value !== 0);
+  return <td key={id} data-column={id} data-divider={column.divider} data-tone={tone}
+    data-colored-background={fill || undefined}
+    style={background ? { '--background-rule-color': background } as CSSProperties : undefined}>
+    {openGroup && (id === 'Sector' || id === 'Theme') && typeof value === 'string' && value.trim()
+      ? <button className="market-group-link" type="button" onClick={event => { event.stopPropagation(); openGroup(id, value); }}>{value}</button>
+      : <StockValue value={value} color={textColor} />}
+    {extra}
+  </td>;
+}
+
+// Scrolling shifts the window, but most rows remain mounted. Reuse their
+// non-interactive cells while the exact market snapshot and columns are unchanged.
+const ValueCells = memo(function ValueCells({ columns, symbol, data, historical }: {
+  columns: WatchColumn[]; symbol: string; data: MarketData; historical: boolean;
+}) {
+  return columns.map(column => valueCell(column,
+    historical && isNumericWatchColumn(column.id) ? undefined : watchColumnValue(data, column, symbol)));
+});
 const columnWidth = (width: number) => Math.min(MAX_WATCH_COLUMN_WIDTH, Math.max(MIN_WATCH_COLUMN_WIDTH, Math.round(width)));
 
 export function WatchlistTable({ list, data, symbols, flags, pinned, historical, selected, selectSymbol, update, rowDragEnabled, emptyMessage, openGroup, apply, showCompare, onCompare, readOnly = false }: {
@@ -76,6 +103,11 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   const resizing = useRef<{ id: WatchColumnId; pointerId: number; x: number; width: number; scale: number; scrollLeft: number } | null>(null);
   const canEdit = Boolean(list) && !readOnly;
   const columns = list?.columns ?? DEFAULT_WATCH_COLUMNS;
+  const tail = useMemo(() => {
+    const start = 1 + columns.findLastIndex(column => column.showBoolean ||
+      column.id === 'Ticker' || column.id === 'Sector' || column.id === 'Theme');
+    return columns.length - start >= 12 ? columns.slice(start) : [];
+  }, [columns]);
   const widthOf = (id: WatchColumnId, saved?: number) => preview?.id === id ? preview.width : saved ?? WATCH_COLUMNS[watchColumnField(id)];
   const selectedAssets = [...assets.ids];
   const assetDestinations = data.lists.filter(item => item.id !== list?.id && !item.flag && !item.screen).map(item => ({
@@ -149,6 +181,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   }
   const flagIndex = Math.max(0, columns.findIndex(column => column.id === 'Ticker'));
   const slots = [...columns.slice(0, flagIndex), { id: 'Flag' } as const, ...columns.slice(flagIndex)];
+  const leading = tail.length ? slots.slice(0, slots.length - tail.length) : slots;
   const flagWidth = 32;
   const actionsWidth = 28;
   const compareWidth = 24;
@@ -397,7 +430,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
               disabled={selected === symbol && !compared.has(symbol)} onClick={event => event.stopPropagation()}
               onChange={() => toggleComparison(symbol)} />
           </td>}
-          {slots.map(column => {
+          {leading.map(column => {
             const { id } = column;
             if (id === 'Flag') return <td key="flag" className="market-flag-cell">{assets.active
               ? <span onClick={event => event.stopPropagation()}><SelectItem label={symbol} checked={assets.ids.has(symbol)} onChange={() => assets.toggle(symbol)} /></span>
@@ -434,23 +467,12 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
               }}>
               <option value="">—</option><option value="true">true</option><option value="false">false</option>
             </select>;
-            const tone = typeof value === 'number' ? value < 0 ? 'negative' : value > 0 ? 'positive' : 'neutral' : undefined;
-            const textColor = typeof value === 'number' && coloredText(column) ? cellColor(column.textRules, value) : undefined;
-            const colorBackground = typeof value === 'number' && coloredBackground(column);
-            const background = colorBackground && column.backgroundRules?.length ? watchRuleColor(column.backgroundRules, value) : undefined;
-            const fill = colorBackground && (Boolean(background) || !column.backgroundRules?.length && value !== 0);
             return id === 'Ticker' ? <th key={id} scope="row" data-column={id} data-divider={column.divider}>
               <button type="button" aria-pressed={selected === symbol} onClick={event => { event.stopPropagation(); if (assets.active) assets.toggle(symbol); else selectSymbol(symbol); }}>{symbol}</button>
               {booleanField}
-            </th> : <td key={id} data-column={id} data-divider={column.divider} data-tone={tone}
-              data-colored-background={fill || undefined}
-              style={background ? { '--background-rule-color': background } as CSSProperties : undefined}>
-              {openGroup && (id === 'Sector' || id === 'Theme') && typeof value === 'string' && value.trim()
-                ? <button className="market-group-link" type="button" onClick={event => { event.stopPropagation(); openGroup(id, value); }}>{value}</button>
-                : <StockValue value={value} color={textColor} />}
-              {booleanField}
-            </td>;
+            </th> : valueCell(column, value, booleanField, openGroup);
           })}
+          {tail.length > 0 && <ValueCells columns={tail} symbol={symbol} data={data} historical={historical} />}
           <td className="market-stock-actions">
             {!assets.active && <MoreActionsButton label={'Options for ' + symbol} expanded={assetMenu?.symbol === symbol} onClick={event => {
               event.stopPropagation();

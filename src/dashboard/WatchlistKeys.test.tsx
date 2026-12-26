@@ -26,6 +26,32 @@ async function press(target: Element, key: string, extra = {}) {
 }
 afterEach(async () => { await cleanup(); chosen.length = 0; });
 
+it('refreshes every cached numeric cell when the quote or history mode changes', async () => {
+  const list = { ...DEFAULT_MARKET.lists[0], columns: [
+    { id: 'Ticker' as const }, ...Array.from({ length: 20 }, (_, i) => ({
+      id: `custom:Formula:${i}` as const, label: 'Value ' + i, formula: 'PRICE',
+    })),
+  ] };
+  let updatePrice: (price: number) => void, showHistory: () => void;
+  function WideTable() {
+    const [price, setPrice] = useState(123);
+    const [historical, setHistory] = useState(false);
+    updatePrice = setPrice;
+    showHistory = () => setHistory(true);
+    return <WatchlistTable data={{ ...DEFAULT_MARKET, watchMetrics: { AAPL: { PRICE: price } } }}
+      list={list} symbols={['AAPL']} pinned={new Set()} historical={historical} selected="AAPL"
+      selectSymbol={() => {}} update={async () => true} apply={async () => true}
+      rowDragEnabled={false} emptyMessage="" showCompare={false} onCompare={() => {}} />;
+  }
+  await render(<WideTable />);
+  const values = () => [...viewport().querySelectorAll('tbody td[data-column]')].map(cell => cell.textContent);
+  assert.deepEqual(values(), Array(20).fill('123,00'));
+  await act(async () => updatePrice(456));
+  assert.deepEqual(values(), Array(20).fill('456,00'));
+  await act(async () => showHistory());
+  assert.deepEqual(values(), Array(20).fill('—'));
+});
+
 describe('watchlist arrow keys', () => {
   it('steps through the rows in the order shown and stops at the ends', async () => {
     await render(<Table />);
