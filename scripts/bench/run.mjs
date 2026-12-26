@@ -165,8 +165,10 @@ const groups = {
       const heldCpu = ((await page.metrics()).TaskDuration - b.TaskDuration) * 1000, frames = await page.eval('__bench.stop()');
       const held = await page.eval(`(async () => { const start = performance.now(); await __bench.until(() => { const row = document.querySelector('.market-stock-row[data-selected]'); return row && __bench.candles(row.querySelector('th button').textContent) >= ${charts}; });
         const row = document.querySelector('.market-stock-row[data-selected]'), r = row.getBoundingClientRect(), v = document.querySelector('.market-watch-table').getBoundingClientRect();
-        return { ms: performance.now() - start, visible: r.top >= v.top && r.bottom <= v.bottom, symbol: row.querySelector('th button').textContent, index: [...document.querySelectorAll('.market-stock-row')].indexOf(row) }; })()`);
-      put(`linked ${name}${tag}`, { next: summary(next), jump: summary(jump), cpuPerChoice: round(cpuMs), heldLast: round(held.ms), heldVisible: held.visible, heldFrame: summary(frames), heldCpuPerKey: round(heldCpu / 60), from: before, to: held.symbol, errors: page.errors.length });
+          const head = document.querySelector('.market-watch-table thead').getBoundingClientRect();
+          return { ms: performance.now() - start, visible: r.top >= v.top && r.bottom <= v.bottom, symbol: row.querySelector('th button').textContent,
+            bounds: { row: r.height, viewport: v.height, above: head.bottom - r.top, below: r.bottom - v.bottom } }; })()`);
+      put(`linked ${name}${tag}`, { next: summary(next), jump: summary(jump), cpuPerChoice: round(cpuMs), heldLast: round(held.ms), heldVisible: held.visible, bounds: held.bounds, heldFrame: summary(frames), heldCpuPerKey: round(heldCpu / 60), from: before, to: held.symbol, errors: page.errors.length });
       if (page.errors.length) console.error(page.errors.slice(0, 3));
       await page.close();
     }
@@ -358,7 +360,7 @@ const groups = {
     await ready(page, 4); await settle(page); await sleep(1500);
     const names = ['Heat Map', 'News', 'Trades', 'Whale Buy/Sell Volume', 'Top Movers'], first = [], again = [], menus = [], closes = [];
     const heap = async () => { for (let i = 0; i < 3; i++) await page.call('HeapProfiler.collectGarbage'); const m = await page.metrics(); return { heapMB: round(m.JSHeapUsedSize / 2 ** 20), nodes: m.Nodes, listeners: m.JSEventListeners }; };
-    const before = await heap(), cycles = runs * 20;
+      const before = await heap(), cycles = runs * 20, settling = [];
     for (let i = 0; i < cycles; i++) {
       const name = names[i % names.length], q = JSON.stringify(name);
       await page.eval(`(async () => { if (!document.querySelector('#apps-catalog')) await __bench.timed(() => document.querySelector('.topnav-tools .add-apps, .add-apps').click(), () => document.querySelector('#apps-catalog')); })()`);
@@ -367,7 +369,9 @@ const groups = {
       menus.push(await page.eval(`__bench.timed(() => document.querySelector('[aria-label=' + CSS.escape('Options for ' + ${q}) + ']').click(), () => document.querySelector('.action-menu'))`));
       closes.push(await page.eval(`__bench.timed(() => [...document.querySelectorAll('.action-menu [role=menuitem]')].find(b => b.textContent.trim() === 'Delete').click(), () => __bench.panels() === 4)`));
     }
-    put('panels open close' + tag, { firstOpen: summary(first), open: summary(again), menu: summary(menus), close: summary(closes), cycles, before, after: await heap(), errors: page.errors.length });
+      const after = await heap();
+      for (let second = 1; second <= 3; second++) { await sleep(1000); settling.push(await heap()); }
+      put('panels open close' + tag, { firstOpen: summary(first), open: summary(again), menu: summary(menus), close: summary(closes), cycles, before, after, settling, errors: page.errors.length });
     if (page.errors.length) console.error(page.errors.slice(0, 3));
     await page.close();
   },
