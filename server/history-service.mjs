@@ -13,6 +13,7 @@ import { createAssetNamesRoute } from './assetNamesRoute.mjs';
 import { createHistoryPilot } from './historyPilot.mjs';
 import { MAX_NOTICE_BYTES, historyLiveResponse, historyResponse, noticeResponse, noticesResponse, storedBarsResponse } from './historyRoute.mjs';
 import { NOTICE_DEFAULTS, openHistoryStore } from './historyStore.mjs';
+import { warehouseConfig, warehouseService } from './warehouseService.mjs';
 
 const env = process.env;
 const fail = message => { console.error(message); process.exit(1); };
@@ -41,6 +42,7 @@ const noticeWindowMinutes = Number(env.EAGLE_HISTORY_NOTICES_WINDOW_MINUTES ?? N
 if (!Number.isInteger(noticeWindowMinutes) || noticeWindowMinutes < 1 || noticeWindowMinutes > 1440) {
   fail('EAGLE_HISTORY_NOTICES_WINDOW_MINUTES must be an integer from 1 to 1440');
 }
+const maintenance = warehouseConfig(env, maxConcurrentLoads);
 const store = env.EAGLE_HISTORY_DB ? openHistoryStore(env.EAGLE_HISTORY_DB, { cacheKiB: dbCacheKiB, maxNotices,
   noticeWindowMs: noticeWindowMinutes * 60_000 }) : undefined;
 
@@ -51,8 +53,11 @@ const pilot = createHistoryPilot({
   maxCacheBytes: Math.round(cacheMiB * 2 ** 20),
   maxConcurrentLoads,
   maxPagesPerMinute,
+  ...(maintenance.pages && { maxWarehousePagesPerMinute: maintenance.pages }),
   log: message => console.warn(new Date().toISOString(), message),
 });
+const warehouse = warehouseService({ config: maintenance, store, pilot, availableAfterMinutes,
+  log: message => console.warn(new Date().toISOString(), message) });
 // Memory of the whole container (cgroup v2, then v1), when the service runs in one.
 function containerMiB() {
   for (const file of ['/sys/fs/cgroup/memory.current', '/sys/fs/cgroup/memory/memory.usage_in_bytes']) {
@@ -93,6 +98,10 @@ async function handle(req, res) {
   if (req.method !== (notice ? 'POST' : 'GET')) return reply(405, '{"error":"Method not allowed"}', { Allow: notice ? 'POST' : 'GET' });
   if (url.pathname === '/health') return reply(200, '{"ok":true}');
   if (!authorized(req)) { unauthorized++; return reply(401, '{"error":"Unauthorized"}'); }
+  if (url.pathname === '/stats/warehouse') {
+    try { return reply(200, JSON.stringify(warehouse.snapshot())); }
+    catch { return reply(503, '{"error":"Warehouse diagnostics unavailable"}'); }
+  }
   if (url.pathname === '/api/asset-names') return assetNames(req, res);
   if (notice) {
     const body = await readBody(req, MAX_NOTICE_BYTES);
@@ -137,5 +146,16 @@ const server = createServer((req, res) => handle(req, res).catch(error => {
 
 const port = Number(env.PORT ?? 8787);
 const host = env.HOST ?? '127.0.0.1';
-server.listen(port, host, () => console.log(`Eagle history service listening on ${host}:${port}`));
-for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => server.close(() => { pilot.close(); store?.close(); process.exit(0); }));
+server.listen(port, host, () => {
+  console.log(`Eagle history service listening on ${host}:${server.address().port}`);
+  warehouse.start();
+});
+let closing = false;
+for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, async () => {
+  if (closing) return;
+  closing = true;
+  await Promise.all([warehouse.stop(), new Promise(resolve => server.close(resolve))]);
+  pilot.close();
+  store?.close();
+  process.exit(0);
+});
