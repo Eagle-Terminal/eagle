@@ -143,8 +143,11 @@ export class Chart implements Host {
     view: new Set<Listener<void>>(),
     move: new Set<Listener<void>>(),
     scale: new Set<Listener<void>>(),
+    width: new Set<Listener<number>>(),
   }
   private lastLayout = ''
+  /** largura da área do gráfico já avisada em `width` */
+  private placedWidth = 0
   bands: Band[] = []
   selected: Primitive | null = null
 
@@ -404,7 +407,9 @@ export class Chart implements Host {
   on(event: 'move', cb: Listener<void>): () => void
   /** a escala de preço mudada pelo usuário (arrasto ou roda no eixo, duplo clique de volta ao automático) */
   on(event: 'scale', cb: Listener<void>): () => void
-  on(event: 'crosshair' | 'range' | 'panes' | 'primitive' | 'layout' | 'lineDrag' | 'view' | 'move' | 'scale', cb: Listener<never>): () => void {
+  /** largura nova da área do gráfico, antes do desenho: quem recoloca a vista aqui aparece já no mesmo quadro */
+  on(event: 'width', cb: Listener<number>): () => void
+  on(event: 'crosshair' | 'range' | 'panes' | 'primitive' | 'layout' | 'lineDrag' | 'view' | 'move' | 'scale' | 'width', cb: Listener<never>): () => void {
     const set = this.listeners[event] as Set<Listener<never>>
     set.add(cb)
     return () => set.delete(cb)
@@ -588,11 +593,21 @@ export class Chart implements Host {
 
   private observeSize(): void {
     const measure = () => {
-      const r = this.el.getBoundingClientRect()
-      this.setSize(r.width, r.height)
+      // Os pixels que a caixa ocupa na tela, de borda a borda. A largura sozinha, arredondada, mudaria 1 px conforme a
+      // posição, e as velas tremeriam ao arrastar a borda do outro lado.
+      const { left, top, width, height } = this.el.getBoundingClientRect()
+      this.setSize(Math.round(left + width) - Math.round(left), Math.round(top + height) - Math.round(top))
     }
     if (this.viewWindow.ResizeObserver) {
-      const ro = new this.viewWindow.ResizeObserver(measure)
+      // Aqui o contêiner já tem o tamanho novo e o quadro ainda não foi pintado. Esperar o próximo requestAnimationFrame
+      // mostraria a moldura nova com o desenho antigo por um quadro, a cada passo do arrasto.
+      const ro = new this.viewWindow.ResizeObserver(() => {
+        const { width, height } = this
+        measure()
+        if (width === this.width && height === this.height || this.destroyed) return
+        this.viewWindow.cancelAnimationFrame(this.raf)
+        this.render()
+      })
       ro.observe(this.el)
       this.cleanups.push(() => ro.disconnect())
     } else {
@@ -846,7 +861,7 @@ export class Chart implements Host {
       this.dirtyDrawings = false
       return
     }
-    const sig = this.layout()
+    const sig = this.placedLayout()
     this.laidOut = this.viewKey()
     const origin = Math.round(this.plotLeft * this.dpr)
     for (const l of [this.bg, this.main, this.top, this.draw]) l.originX = origin
@@ -875,6 +890,21 @@ export class Chart implements Host {
     this.stripFrom = null
     this.emitRange()
     this.emitLayout()
+  }
+
+  /** O layout, com a vista já recolocada por quem a guarda quando a largura mudou (a escala de preço pode mudar com ela). */
+  private placedLayout(): string {
+    let sig = this.layout()
+    for (let pass = 0; pass < 3 && this.plotWidth !== this.placedWidth; pass++) {
+      this.placedWidth = this.plotWidth
+      if (!this.listeners.width.size) break
+      for (const cb of this.listeners.width) cb(this.plotWidth)
+      sig = this.layout()
+    }
+    // o que foi invalidado até aqui sai neste desenho
+    if (this.raf) this.viewWindow.cancelAnimationFrame(this.raf)
+    this.raf = 0
+    return sig
   }
 
   /** O destaque é desenhado no lugar da linha (atrás ou na frente das velas): entrar ou sair de uma refaz as séries. */

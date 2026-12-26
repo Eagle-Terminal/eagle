@@ -1084,6 +1084,21 @@ describe('opening the chart again (F5)', () => {
     service.close();
   });
 
+  it('keeps the saved extent while the panel is resized, in the very drawing of each new width', async () => {
+    const service = chartService();
+    const first = await open(service, 'ZTS', '1D');
+    await placeAt(first.control.chart!, 10, 80);
+    await gestureSaved();
+    const placed = (await reload(service, first, first.control.views)).control.chart!;
+    const slots = slotsOf(placed), drawn: number[] = [];
+    const engine = placed as unknown as { drawMain(strip: number | null): void; render(): void }, native = engine.drawMain;
+    engine.drawMain = function (strip) { drawn.push(slotsOf(placed)); native.call(this, strip); };
+    for (const width of [947, 894, 1000]) await act(async () => { placed.setSize(width, 500); engine.render(); });
+    assert.equal(drawn.length, 3);
+    for (const seen of drawn) assert.ok(near(seen, slots, 1e-3), `${seen} of ${slots} bars`);
+    service.close();
+  });
+
   it('an automatic price scale comes back automatic', async () => {
     const service = chartService();
     const first = await open(service, 'ZTS', '1D');

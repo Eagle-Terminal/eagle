@@ -1193,16 +1193,21 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     viewWindow.addEventListener('blur', flush);
     viewWindow.addEventListener('pagehide', flush);
     // A saved view not yet moved by the user follows the panel's width (the same extent, or the same dates).
+    // Placed before the chart draws at the new width: a frame later, the candles would jump twice at each step of a resize.
     let width = 0;
-    const offLayout = chart.on('layout', layout => {
-      if (layout.plotWidth === width) return;
-      width = layout.plotWidth;
+    const follow = (plotWidth: number) => {
+      if (plotWidth === width) return;
+      width = plotWidth;
       if (placement.current.target) restoreView(chart, placement.current.target);
-    });
+    };
+    const offWidth = chart.on('width', follow);
+    // The first layout may come before this listener.
+    const offLayout = chart.on('layout', layout => follow(layout.plotWidth));
     return () => {
       offMove();
       offView();
       offScale();
+      offWidth();
       offLayout();
       viewWindow.removeEventListener('blur', flush);
       viewWindow.removeEventListener('pagehide', flush);
