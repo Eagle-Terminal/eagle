@@ -33,4 +33,15 @@ Deixe a janela do Chrome visível e a máquina parada, e compare apenas mediçõ
 
 Viagens (`history-…`): `slow`, `steady` (com volta e repetição), `fast`, `held` (sem soltar), `cold`, `zoom`, `wheel`, `keys`, `touch`, `years`, `20ind`, `1W`, `5m`, `1m`, `deep`, `deep20`, `sync2`, `sync8` (gráficos sincronizados), `soak` (idas e voltas repetidas, memória). `--provider=ms` simula o que não está no SQLite; `--travel=JSON` troca a política de `historyTravel.ts`.
 
+Redimensionar o painel (`resize-…`, com o mouse real: devagar, rápido e voltando de repente): `east`, `west`, `south`, `north`, `corner`, `saved` (dashboard reaberto, com a vista salva), `touched` (já movido pela pessoa), `wide` (muitas velas), `heavy` (20 indicadores e 100 desenhos), `draw500`, `shared4`, `shared4-row` e `shared8` (divisória entre gráficos) e `axis` (só a escala de preços). Cada quadro é lido depois do layout e antes da pintura:
+
+- `apart`: quadros em que o canvas não ocupa o painel (faixa vazia ou escala cortada), a maior diferença em px e a maior sequência. Tem de ser zero.
+- `again`: quadros em que as velas mudaram de lugar com o painel já parado. Tem de ser zero.
+- `shake`: quanto a última vela anda na tela, em px, ao arrastar a borda do lado oposto. Tem de ser zero.
+- `--frames=prefixo` grava a leitura de cada quadro em JSON.
+
+Motor isolado (`engine-…`): `--throttle=4` deixa o processador 4× mais lento, `--data=arquivo.sqlite` usa barras reais de um arquivo privado (cenários `engine-real-…`) e `--trace` soma coleta de lixo, pintura e rasterização.
+
+`node scripts/chart-bench/visual.mjs` compara pixel a pixel os gráficos de `99b1a73` e da árvore de trabalho (`--base`, `--tolerance`, `--tries`, `--only`); com `--work=99b1a73`, a base com ela mesma.
+
 Fora do alcance: composição na GPU e tempo do monitor, latência real da Alpaca e do Supabase, e login.

@@ -153,6 +153,61 @@ async function gesture(kind, count = 180, every = 8) {
     cpuPerFrame: round(m.cpuMs / m.value.gaps.length), scriptPerFrame: round(m.scriptMs / m.value.gaps.length), stylePerFrame: round(m.styleMs / m.value.gaps.length), commits: m.commits, longTasks: m.tasks.length, clears: m.clears };
 }
 /**
+ * A border, a corner or a shared divider dragged by the real mouse: slowly, fast, and turning back suddenly. Every
+ * displayed frame is compared with itself: does the canvas fill its panel (`apart`, in px and frames), and does the
+ * chart move again after the panel has stopped (`again`)? `shake`: how much the newest bar moves on the screen, in
+ * px, when its side of the panel stands still. 60 fps says none of it.
+ */
+async function resize(handle, { x = 0, y = 0 }, shotTo) {
+  const mouse = (type, px, py, extra = {}) => chrome.page('Input.dispatchMouseEvent', { type, x: px, y: py, pointerType: 'mouse', ...extra });
+  // `axis`: the price scale instead, inside a panel that stands still. The candles may stretch, never go sideways.
+  const axis = handle === 'axis';
+  const from = await run(axis ? `const b = bench.plot(), g = document.querySelector('.dashboard-grid').getBoundingClientRect(); return { x: b.left + b.width - 20, y: b.top + b.height * 0.3, cell: g.width / 36, row: g.height / 36 }` : `const h = document.querySelector(${JSON.stringify(handle)}); if (!h) throw new Error('No handle: ' + ${JSON.stringify(handle)}); const b = h.getBoundingClientRect(), g = document.querySelector('.dashboard-grid').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height * 0.4, cell: g.width / 36, row: g.height / 36 }`);
+  await mouse('mouseMoved', from.x, from.y);
+  await mouse('mousePressed', from.x, from.y, { button: 'left', buttons: 1, clickCount: 1 });
+  await settle(100);
+  // Cells away from the start: out and back in 2.4 s, then in 0.5 s, then jumps of three cells turning back at once.
+  const path = ms => ms < 2400 ? (1 - Math.cos(ms / 2400 * 2 * Math.PI)) / 2 : ms < 3900 ? (1 - Math.cos((ms - 2400) / 500 * 2 * Math.PI)) / 2 : Math.floor((ms - 3900) / 130) % 2 ? 0.25 : 0.85;
+  const m = await measured(async () => {
+    await run('bench.watchResize()');
+    const sent = [], begin = performance.now();
+    for (let ms = 0; ms < 5200; ms = performance.now() - begin) {
+      const share = path(ms);
+      sent.push(mouse('mouseMoved', from.x + share * x * from.cell, from.y + share * y * from.row, { button: 'left', buttons: 1 }));
+      await new Promise(resolve => setTimeout(resolve, 7));
+    }
+    await Promise.all(sent);
+    return await run('await new Promise(r => setTimeout(r, 200)); return bench.resizeSeen()');
+  });
+  await mouse('mouseReleased', from.x, from.y, { button: 'left', clickCount: 1 });
+  await mouse('mouseMoved', 5, 5);
+  await settle(400);
+  const seen = m.value, gaps = seen.slice(1).map((frame, i) => frame.time - seen[i].time).filter(gap => gap > 0);
+  // Only for a drag from the left: the bars keep their distance to the right edge.
+  const tails = handle.endsWith('-w') ? seen.map(({ charts: [chart] }) => Math.round(chart.box[0]) + chart.at[0]) : [];
+  const out = { steps: 0, ...(tails.length && { shake: round(Math.max(...tails) - Math.min(...tails)) }), apart: { frames: 0, maxPx: 0, longest: 0 }, again: { frames: 0, maxPx: 0 }, renders: 0 };
+  for (let c = 0; c < seen[0].charts.length; c++) {
+    let run = 0;
+    seen.forEach((frame, i) => {
+      const now = frame.charts[c], before = seen[i - 1]?.charts[c];
+      const gap = Math.max(...now.box.map((edge, side) => Math.abs(edge - now.canvas[side])));
+      out.apart.maxPx = Math.max(out.apart.maxPx, round(gap));
+      if (gap > 1) { out.apart.frames++; run++; out.apart.longest = Math.max(out.apart.longest, run); } else run = 0;
+      if (!before) return;
+      out.renders += now.renders - before.renders;
+      const size = chart => [chart.box[2] - chart.box[0], chart.box[3] - chart.box[1]];
+      if (size(now).some((value, side) => Math.abs(value - size(before)[side]) > 0.01)) out.steps++;
+      else if (now.at && before.at) {
+        const moved = Math.max(...now.at.slice(0, axis ? 2 : 3).map((value, k) => Math.abs(value - before.at[k])));
+        out.again.maxPx = Math.max(out.again.maxPx, round(moved));
+        if (moved > 0.5) out.again.frames++;
+      }
+    });
+  }
+  if (shotTo) writeFileSync(shotTo, JSON.stringify(seen));
+  return { ...out, frames: seen.length, gap: stats(gaps), ...smooth(gaps), cpuPerFrame: round(m.cpuMs / seen.length), scriptPerFrame: round(m.scriptMs / seen.length), stylePerFrame: round(m.styleMs / seen.length), frame: stats(m.frames), commits: m.commits, longTasks: m.tasks.length };
+}
+/**
  * Real drags back through the history (`forward`: towards the newest bar) at `speed` px/s, over most of the plot, then
  * the pointer goes back and drags again, until `bars` chart bars have passed, or `ms`. `hold`: a single drag.
  */
@@ -435,6 +490,33 @@ try {
       if (args.shot) await shot(args.shot);
     }
     server.state.latencyMs = latencyMs;
+  }
+  const chartEdge = edge => `.grid-panel[data-kind=chart] > .grid-panel-resize-${edge}`;
+  // [page, handle, cells across and down at the far end of the drag]
+  const edges = {
+    'east': [{ indicators: 5, room: 1 }, chartEdge('e'), { x: 7 }],
+    'west': [{ indicators: 5 }, chartEdge('w'), { x: 9 }],
+    'south': [{ indicators: 5, room: 1 }, chartEdge('s'), { y: 11 }],
+    'north': [{ indicators: 5 }, chartEdge('n'), { y: 14 }],
+    'corner': [{ indicators: 5, room: 1 }, chartEdge('se'), { x: 7, y: 11 }],
+    'saved': [{ indicators: 5, room: 1, saved: 1 }, chartEdge('e'), { x: 7 }],
+    'axis': [{ indicators: 5, saved: 1 }, 'axis', { y: 10 }],
+    'touched': [{ indicators: 5, room: 1, touched: 1 }, chartEdge('e'), { x: 7 }],
+    'wide': [{ indicators: 5, room: 1, wide: 1 }, chartEdge('e'), { x: 7 }],
+    'heavy': [{ indicators: 20, drawings: 100, mix: 1, room: 1 }, chartEdge('se'), { x: 7, y: 11 }],
+    'draw500': [{ indicators: 5, drawings: 500, mix: 1, room: 1 }, chartEdge('e'), { x: 7 }],
+    'shared4': [{ indicators: 5, charts: 4, joined: 1 }, '.joined-panel-divider[data-axis=x][aria-label="Resize divider between Chart and Chart"]', { x: -8 }],
+    'shared4-row': [{ indicators: 5, charts: 4, joined: 1 }, '.joined-panel-divider[data-axis=y]', { y: -10 }],
+    'shared8': [{ indicators: 5, charts: 8, joined: 1 }, '.joined-panel-divider[data-axis=x][aria-label="Resize divider between Chart and Chart"]', { x: -3 }],
+  };
+  for (const [name, [{ touched, wide, ...page }, handle, way]] of Object.entries(edges)) if (wants('resize') || wants('resize-' + name)) {
+    await open(page);
+    await settle(700);
+    // The person has moved the chart: from then on it no longer keeps the extent it opened with.
+    if (touched) await gesture('pan', 30);
+    if (wide) await run('const el = document.querySelector(".chart-panel-canvas"), box = el.getBoundingClientRect(); for (let i = 0; i < 200 && bench.place().visible < box.width / 1.2; i++) { el.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40, clientX: box.left + 200, clientY: box.top + 200 })); await new Promise(requestAnimationFrame); }');
+    if (touched || wide) await settle(900);
+    save('resize-' + name, await resize(handle, way, args.frames ? args.frames + name + '.json' : undefined));
   }
   if (wants('history-soak')) {
     // The same years back and forth: nothing asked again, and memory that stays.

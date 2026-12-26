@@ -96,18 +96,23 @@ const settings = { ...DEFAULT_CHART, timeframe: (query.get('timeframe') ?? '1D')
   appearance: { ...DEFAULT_CHART.appearance, advanced: { ...(query.get('countdown') === '1' ? { countdown: true, symbolValue: true } : {}) } },
   ...(drawings.length ? { drawingBook: { ['symbol:' + symbols[0]]: drawings } } : {}) };
 const columns = charts > 4 ? 4 : charts > 1 ? 2 : 1, rows = Math.ceil(charts / columns);
+// `room`: free cells to the right and below, to widen and to make taller. `joined`: panels without gaps, with shared dividers.
+// `saved`: a dashboard opened again, with the view each chart was left with.
+const chartView = query.has('saved') && { '1D': { symbol: symbols[0], interval: '1D' as const, follow: true, bars: 150, offset: 6, from: LAST_SESSION - 215 * 86400, to: LAST_SESSION } };
+const wide = query.has('room') ? 20 : 28, tall = query.has('room') ? 24 : 36;
 
 const workspace = initialWorkspace();
 const id = workspace.activeDashboardId;
 for (const folder of workspace.folders) for (const dashboard of folder.dashboards) if (dashboard.id === id) {
   dashboard.panels = [
     { id: 'watch', kind: 'watchlist', x: 0, y: 0, w: 8, h: 36 },
-    ...Array.from({ length: charts }, (_, i) => ({ id: 'chart-' + i, kind: 'chart', chartSettings: settings,
-      x: 8 + (i % columns) * (28 / columns), y: Math.floor(i / columns) * (36 / rows),
-      w: 28 / columns, h: 36 / rows })),
+    ...Array.from({ length: charts }, (_, i) => ({ id: 'chart-' + i, kind: 'chart', chartSettings: settings, ...(chartView && { chartView }),
+      x: 8 + (i % columns) * (wide / columns), y: Math.floor(i / columns) * (tall / rows),
+      w: wide / columns, h: tall / rows })),
   ];
   dashboard.marketData = { ...DEFAULT_MARKET, symbol: symbols[0], listId: 'bench', treeCollapsed: true,
     lists: [...DEFAULT_MARKET.lists, { id: 'bench', name: 'Benchmark', folderId: DEFAULT_MARKET.lists[0].folderId, symbols }] } as typeof dashboard.marketData;
+  if (query.has('joined')) dashboard.preferences = { joined: true };
   if (charts > 1) dashboard.chartSync = { crosshair: true, ...(query.has('sync') && { panZoom: true }) };
 }
 const pins = ['1D', '1W', '1M', '1h', '5m'];
@@ -274,7 +279,48 @@ function watchTrip() {
 const dragStarts = () => { trip!.gaps = []; };
 const tripResult = () => { trip!.stop(); const { stop: _stop, ...rest } = trip!; return rest; };
 
-Object.assign(window, { bench: { probe, place, watchTrip, dragStarts, tripResult, warmup, symbols, select, walk, timeframe, input, watchInput, plot, drawn, settled, shown, mismatches, tick: refreshLiveSessions, cache: historyCacheStats,
+/**
+ * The panel being resized and its chart, as each displayed frame shows them. Read inside a ResizeObserver created after
+ * those of the charts: after the frame's scripts and layout, right before it is painted. A point of the chart is where
+ * the last drawing put it on the canvas, so a drawing that has not followed its panel shows in the numbers.
+ */
+type Drawn = { width: number; height: number; at: [number, number, number] | null; renders: number };
+const drawnOf = new Map<Element, Drawn>();
+const { Chart } = await import('../../src/chart/engine/chart.ts');
+const engine = Chart.prototype as unknown as { drawMain(this: InstanceType<typeof Chart>, strip: number | null): void };
+const nativeDraw = engine.drawMain;
+engine.drawMain = function (strip) {
+  nativeDraw.call(this, strip);
+  const { timeScale: ts, panes: [pane] } = this, last = ts.count - 1;
+  drawnOf.set(this.el, { width: this.width, height: this.height, renders: (drawnOf.get(this.el)?.renders ?? 0) + 1,
+    at: last < 60 || !pane ? null : [this.plotLeft + ts.indexToX(last), this.plotLeft + ts.indexToX(last - 50), pane.priceToY(pane.series[0].valueAt(last))] });
+};
+type Seen = { time: number; x: number; y: number; charts: { panel: number[]; box: number[]; canvas: number[]; at: number[] | null; renders: number }[] };
+let seen: Seen[] = [], watching = false;
+function watchResize() {
+  const pointer = { x: 0, y: 0 }, probe = document.body.appendChild(document.createElement('i'));
+  probe.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;visibility:hidden';
+  const point = (event: PointerEvent) => { pointer.x = event.clientX; pointer.y = event.clientY; };
+  window.addEventListener('pointermove', point, { capture: true, passive: true });
+  seen = []; watching = true;
+  let time = 0;
+  const box = (element: Element) => { const { left, top, right, bottom } = element.getBoundingClientRect(); return [left, top, right, bottom]; };
+  const observer = new ResizeObserver(() => {
+    seen.push({ time, ...pointer, charts: [...document.querySelectorAll('.chart-panel-canvas')].map(element => {
+      const drawn = drawnOf.get(element);
+      return { panel: box(element.closest('.grid-panel')!), box: box(element), canvas: box(element.querySelector('canvas[data-layer=series]')!), at: drawn?.at ?? null, renders: drawn?.renders ?? 0 };
+    }) });
+  });
+  observer.observe(probe);
+  const frame = (now: number) => {
+    time = now; probe.style.width = probe.style.width === '1px' ? '2px' : '1px';
+    if (watching) nativeFrame(frame); else { observer.disconnect(); probe.remove(); window.removeEventListener('pointermove', point, { capture: true }); }
+  };
+  nativeFrame(frame);
+}
+const resizeSeen = () => { watching = false; return seen; };
+
+Object.assign(window, { bench: { probe, watchResize, resizeSeen, place, watchTrip, dragStarts, tripResult, warmup, symbols, select, walk, timeframe, input, watchInput, plot, drawn, settled, shown, mismatches, tick: refreshLiveSessions, cache: historyCacheStats,
   opened: drawn(symbols[0], query.get('timeframe') ?? undefined, 30_000) } });
 const { App } = await import('../../src/App.tsx');
 Object.assign((window as unknown as { bench: object }).bench, { startedAt, renderedAt: performance.now() });
