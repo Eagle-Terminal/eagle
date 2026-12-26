@@ -5,6 +5,8 @@ import { extname, join, normalize } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { history, lastClose, provisional, LAST_SESSION } from './market.mjs';
 
+const day = (offset = 0) => new Date((LAST_SESSION + offset * 86400) * 1000).toISOString().slice(0, 10);
+
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.json': 'application/json' };
 
 export function serveBench(outDir, { latencyMs = 120 } = {}) {
@@ -33,13 +35,13 @@ export function serveBench(outDir, { latencyMs = 120 } = {}) {
     if (url.pathname === '/api/chart-live') {
       const tick = ++state.tick;
       if (!state.live) return reply(200, { session: null, symbols: {} });
-      return reply(200, { session: '2026-12-02', symbols: Object.fromEntries(q.get('symbols').split(',').map(symbol =>
+      return reply(200, { session: day(1), symbols: Object.fromEntries(q.get('symbols').split(',').map(symbol =>
         [symbol, { bars: [], provisional: provisional(symbol, tick), through: LAST_SESSION + 86400 + 10 * 3600 }])) });
     }
     if (url.pathname !== '/api/chart-history') return url.pathname === '/api/asset-names' ? reply(200, {}) : reply(503, { error: 'Not in the benchmark' });
     if (q.has('symbols')) {
       const fields = q.get('fields').split(',');
-      return reply(200, { rows: q.get('symbols').split(',').map(symbol => ({ symbol, asOf: '2026-12-01', revision: 0,
+      return reply(200, { rows: q.get('symbols').split(',').map(symbol => ({ symbol, asOf: day(), revision: 0,
         values: Object.fromEntries(fields.map(field => [field, lastClose(symbol)])) })) }, { 'X-Eagle-History-TTL': '3600000' });
     }
     const request = { symbol: q.get('symbol'), interval: q.get('interval'), before: q.get('before'), bars: Number(q.get('bars')), priority: q.get('priority') };
@@ -59,7 +61,7 @@ export function serveBench(outDir, { latencyMs = 120 } = {}) {
     if (gone) return;
     if (before && state.failing > 0) { state.failing--; return reply(502, { error: 'Chart history unavailable', reason: 'alpaca-http-500' }); }
     state.bars += answer.bars.length;
-    reply(200, { symbol: request.symbol, interval: request.interval, session: '2026-12-01', complete: true, ...answer, revision: 0,
+    reply(200, { symbol: request.symbol, interval: request.interval, session: day(), complete: true, ...answer, revision: 0,
       ...(before ? { coveredUntil: before } : {}) }, { 'X-Eagle-History-TTL': '3600000', 'X-Eagle-History-Cache': 'hit' });
   });
   return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve({ state, url: `http://127.0.0.1:${server.address().port}`,

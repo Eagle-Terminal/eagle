@@ -13,11 +13,11 @@ const dir = mkdtempSync(join(tmpdir(), 'eagle-compare-'));
 const runs = { base: [], work: [] };
 for (let round = 0; round < rounds; round++) for (const side of round % 2 ? ['work', 'base'] : ['base', 'work']) {
   const out = join(dir, side + round + '.json');
-  const { status, stderr } = spawnSync(process.execPath, [join(import.meta.dirname, 'run.mjs'), ...(side === 'base' ? ['--ref=' + base] : []),
-    ...(round ? ['--no-build'] : []), ...(args.only ? ['--only=' + args.only] : []), ...(args.latency ? ['--latency=' + args.latency] : []), '--out=' + out], { encoding: 'utf8' });
-  if (status) throw new Error(stderr);
+  console.error(`round ${round + 1}/${rounds} ${side}, after ${Math.round(performance.now() / 1000)} s`);
+  const { status } = spawnSync(process.execPath, [join(import.meta.dirname, 'run.mjs'), ...(side === 'base' ? ['--ref=' + base] : []),
+    ...(round || args.built ? ['--no-build'] : []), ...['throttle', 'data', 'headless', 'latencies'].flatMap(key => args[key] ? ['--' + key + (args[key] === true ? '' : '=' + args[key])] : []), '--progress', ...(args.only ? ['--only=' + args.only] : []), ...(args.latency ? ['--latency=' + args.latency] : []), '--out=' + out], { stdio: ['ignore', 'ignore', 'inherit'], timeout: Number(args.minutes ?? 10) * 60_000 });
+  if (status !== 0) throw new Error(`The run of ${side} failed or passed its limit`);
   runs[side].push(JSON.parse(readFileSync(out, 'utf8')));
-  console.error(`round ${round + 1}/${rounds} ${side}`);
 }
 rmSync(dir, { recursive: true, force: true });
 
@@ -40,9 +40,9 @@ for (const key of Object.keys(sides.work[0])) {
   if (/median$|cpuPer|cpuMs$|\.last$/.test(key) && !/response|gap|arrival/.test(key) && after > before * limit && after - before >= 2) worse.push(`${key}: ${before} -> ${after}`);
   if (/(blank|cold)\.ms$/.test(key) && after - before >= 100) worse.push(`${key}: ${before} -> ${after}`);
 }
-const { cpu, browser, viewport, latencyMs, data } = runs.work[0];
+const { cpu, browser, viewport, latencyMs, data, throttle, refreshMs } = runs.work[0];
 const errors = [...runs.base, ...runs.work].flatMap(run => run.consoleErrors);
-if (args.out) writeFileSync(args.out, JSON.stringify({ base, rounds, cpu, browser, viewport, latencyMs, data, consoleErrors: errors.length, rows }, null, 1) + '\n');
+if (args.out) writeFileSync(args.out, JSON.stringify({ base, rounds, cpu, browser, viewport, latencyMs, data, throttle, refreshMs, consoleErrors: errors.length, rows }, null, 1) + '\n');
 for (const [key, { before, after, runs }] of Object.entries(rows)) if (/median$|p95$|PerFrame$|cpuPer|cpuMs$|last$|lateFrames|requests$|heap|blank|cold|longTasks\.(n|max)|barsLoaded|unused|jumps/.test(key) && !/\.(gap|arrival)\.(n|p99|max)$/.test(key)) console.log(key.padEnd(48), before, '->', after, args.runs ? '   ' + runs.map(list => list.join(' ')).join(' | ') : '');
 console.log(errors.length ? 'console errors: ' + errors.length : 'no console errors', '|', worse.length ? 'slower:\n' + worse.join('\n') : 'nothing slower');
 process.exitCode = worse.length ? 1 : 0;

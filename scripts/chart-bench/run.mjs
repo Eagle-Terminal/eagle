@@ -1,69 +1,20 @@
-// node scripts/chart-bench/run.mjs [--ref=origin/main] [--only=open,switch,...] [--headless] [--latency=120] [--out=file.json] [--no-build] [--profile] [--profile]
+// node scripts/chart-bench/run.mjs [--ref=origin/main] [--only=open,switch,...] [--headless] [--latency=120] [--out=file.json] [--no-build] [--profile] [--throttle=4] [--data=bars.sqlite] [--trace]
+// `engine`: the engine alone, in scenarios of their own (engine-base, engine-draw500, ...). `--throttle`: a slower processor, by Chrome.
+// `--data`: real bars from a private SQLite file, for the engine-real scenarios. `--trace`: garbage collection, paint and raster times.
 // Measures the chart in the installed Chrome, over the DevTools protocol, with a production build and synthetic data.
 // Times are processing times read inside the page; `cpu` is the main-thread task time Chrome reports for the scenario.
-import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { cpus, tmpdir, totalmem } from 'node:os';
+import { writeFileSync } from 'node:fs';
+import { cpus, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { buildBench } from './build.mjs';
+import { openChrome } from './chrome.mjs';
+import { useReal } from './market.mjs';
+import { realBars } from './real.mjs';
 import { serveBench } from './server.mjs';
 
 const args = Object.fromEntries(process.argv.slice(2).map(arg => { const [key, value = true] = arg.replace(/^--/, '').split('='); return [key, value]; }));
 const only = typeof args.only === 'string' ? args.only.split(',') : undefined;
 const wants = name => !only || only.includes(name);
-
-const chromePath = process.env.CHROME_PATH ?? ['C:/Program Files/Google/Chrome/Application/chrome.exe',
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(existsSync);
-if (!chromePath) throw new Error('Chrome not found: set CHROME_PATH');
-
-async function openChrome() {
-  const profile = mkdtempSync(join(tmpdir(), 'eagle-bench-'));
-  const child = spawn(chromePath, [`--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check',
-    '--disable-extensions', '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
-    '--disable-features=CalculateNativeWinOcclusion', '--window-size=1940,1180', ...(args.headless ? ['--headless=new'] : []), 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
-  const endpoint = await new Promise((resolve, reject) => {
-    let text = '';
-    const timer = setTimeout(() => reject(new Error('Chrome did not start')), 20_000);
-    child.stderr.on('data', data => { text += data; const found = /ws:\/\/\S+/.exec(text); if (found) { clearTimeout(timer); resolve(found[0]); } });
-  });
-  const socket = new WebSocket(endpoint);
-  await new Promise(resolve => socket.addEventListener('open', resolve, { once: true }));
-  let next = 0;
-  const waiting = new Map(), errors = [];
-  socket.addEventListener('message', ({ data }) => {
-    const message = JSON.parse(data);
-    if (message.id) { const { resolve, reject } = waiting.get(message.id) ?? {}; waiting.delete(message.id);
-      if (!resolve) return; // Answered after its limit.
-      if (message.error) reject(new Error(message.error.message)); else resolve(message.result); }
-    else if (message.method === 'Runtime.exceptionThrown') errors.push(message.params.exceptionDetails.exception?.description ?? message.params.exceptionDetails.text);
-    else if (message.method === 'Runtime.consoleAPICalled' && message.params.type === 'error') errors.push(message.params.args.map(arg => arg.value ?? arg.description).join(' '));
-  });
-  // A step without an answer fails by name, and so does whatever still waits when the browser goes away: neither holds the run.
-  let gone = false;
-  socket.addEventListener('close', () => { gone = true; for (const { reject } of waiting.values()) reject(new Error('Chrome closed the connection')); waiting.clear(); });
-  const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
-    if (gone) { reject(new Error('Chrome closed the connection')); return; }
-    const id = ++next, late = setTimeout(() => { waiting.delete(id); reject(new Error(`No answer in 180 s: ${method} ${String(params.expression ?? '').slice(0, 160)}`)); }, 180_000);
-    const ended = done => value => { clearTimeout(late); done(value); };
-    waiting.set(id, { resolve: ended(resolve), reject: ended(reject) });
-    socket.send(JSON.stringify({ id, method, params, sessionId }));
-  });
-  const { targetInfos } = await send('Target.getTargets');
-  const { sessionId } = await send('Target.attachToTarget', { targetId: targetInfos.find(item => item.type === 'page').targetId, flatten: true });
-  const page = (method, params) => send(method, params, sessionId);
-  await Promise.all(['Page', 'Runtime', 'Performance', 'HeapProfiler', 'Profiler'].map(domain => page(domain + '.enable')));
-  await page('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
-  await page('Page.bringToFront');
-  return { page, errors, version: (await send('Browser.getVersion')).product,
-    async close() {
-      const exited = new Promise(resolve => child.exitCode !== null ? resolve() : child.once('exit', resolve));
-      send('Browser.close').catch(() => {});
-      const late = setTimeout(() => child.kill(), 10_000);
-      await exited;
-      clearTimeout(late);
-      try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* a temporary profile */ }
-    } };
-}
 
 const round = value => Math.round(value * 100) / 100;
 export function stats(values) {
@@ -75,7 +26,7 @@ export function stats(values) {
 const { name, outDir } = args['no-build'] ? { name: String(args.ref ?? 'work'), outDir: join(import.meta.dirname, '../../node_modules/.chart-bench/dist-' + (args.ref ?? 'work')) } : await buildBench(args.ref, { readable: !!args.profile });
 const latencyMs = Number(args.latency ?? 120);
 const server = await serveBench(outDir, { latencyMs });
-const chrome = await openChrome();
+const chrome = await openChrome({ headless: !!args.headless });
 const result = { build: name, date: new Date().toISOString(), browser: chrome.version, headless: !!args.headless, viewport: '1920x1080@1', latencyMs,
   cpu: cpus()[0].model.trim(), memoryGiB: round(totalmem() / 2 ** 30), data: 'synthetic (market.mjs)', scenarios: {} };
 
@@ -95,6 +46,33 @@ async function open(params) {
   return await run('if (!window.bench) throw new Error("The benchmark page did not start"); return await bench.opened').catch(error => {
     throw new Error([error.message, ...chrome.errors].join('\n'));
   });
+}
+const throttle = Number(args.throttle ?? 1);
+if (throttle > 1) await chrome.page('Emulation.setCPUThrottlingRate', { rate: throttle });
+// The display's own interval, with nothing to draw: the frames lost are counted against it, whatever the screen.
+await chrome.page('Page.navigate', { url: server.url + '/missing' });
+await new Promise(resolve => setTimeout(resolve, 400));
+const refresh = await run('const times = []; await new Promise(done => { const step = time => { times.push(time); times.length < 91 ? requestAnimationFrame(step) : done(); }; requestAnimationFrame(step); }); return times.slice(1).map((time, i) => time - times[i]).sort((a, b) => a - b)[45]');
+Object.assign(result, { throttle, refreshMs: round(refresh) });
+/** Frames as the person sees them. A millisecond of tolerance: the display's clock jitters around its interval. */
+const smooth = gaps => { const total = gaps.reduce((sum, gap) => sum + gap, 0), over = ms => gaps.filter(gap => gap > ms + 1).length;
+  return { fps: round(1000 * gaps.length / total), droppedPct: round(100 * Math.max(0, 1 - gaps.length / Math.max(1, Math.round(total / refresh)))), over16: over(16.7), over33: over(33.4), over50: over(50) }; };
+/** Main thread, garbage collection, paint and raster inside a scenario, from Chrome's own trace. */
+async function traced(work) {
+  const events = [];
+  const listen = ({ method, params }) => { if (method === 'Tracing.dataCollected') events.push(...params.value); };
+  chrome.listeners.add(listen);
+  await chrome.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { includedCategories: ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'v8.gc', 'v8'] } });
+  await work();
+  const complete = new Promise(resolve => chrome.listeners.add(function done({ method }) { if (method === 'Tracing.tracingComplete') { chrome.listeners.delete(done); resolve(); } }));
+  await chrome.send('Tracing.end');
+  await complete;
+  chrome.listeners.delete(listen);
+  const sum = {};
+  for (const { name, ph, dur } of events) if (ph === 'X' && /^(MinorGC|MajorGC|V8\.GC_|Paint$|Layerize|Commit$|RasterTask|GPUTask|UpdateLayoutTree|Layout$|FunctionCall)/.test(name) && !/^V8\.GC_.*_/.test(name)) {
+    const entry = sum[name] ??= { n: 0, ms: 0, max: 0 }; entry.n++; entry.ms = round(entry.ms + dur / 1000); entry.max = Math.max(entry.max, round(dur / 1000));
+  }
+  return sum;
 }
 async function shot(file) {
   const { data } = await chrome.page('Page.captureScreenshot', { format: 'png' });
@@ -141,26 +119,37 @@ async function gesture(kind, count = 180, every = 8) {
   const x = left + width * 0.45, y = top + height * 0.3;
   const mouse = (type, x, y, extra = {}) => chrome.page('Input.dispatchMouseEvent', { type, x, y, pointerType: 'mouse', ...extra });
   await mouse('mouseMoved', x, y);
-  if (kind === 'pan') await mouse('mousePressed', x, y, { button: 'left', buttons: 1, clickCount: 1 });
+  // pan: side to side. flip: fast, turning back every 12 events. free: with a manual price scale, across and up and down.
+  // scale and dates: the price and the time axis dragged. pinch: Ctrl+wheel, anchored at the cursor, a notch every event.
+  const drags = ['pan', 'flip', 'free', 'scale', 'dates'].includes(kind);
+  const from = kind === 'scale' ? [left + width - 20, y] : kind === 'dates' ? [x, top + height - 8] : [x, y];
+  const position = i => {
+    const wave = Math.sin(i / 20);
+    if (kind === 'flip') { const at = i % 24; return [x + (at < 12 ? at : 24 - at) * 45 - 270, y]; }
+    if (kind === 'scale') return [from[0], y + wave * height * 0.15];
+    if (kind === 'dates') return [x + wave * width * 0.1, from[1]];
+    return [x + wave * width * 0.35, y + (kind === 'pan' ? 0 : wave * height * 0.2)];
+  };
+  await mouse('mouseMoved', ...from);
+  if (drags) await mouse('mousePressed', ...from, { button: 'left', buttons: 1, clickCount: 1 });
   await settle(100);
   const m = await measured(async () => {
     await run('bench.watchInput()');
     const sent = [];
     const begin = performance.now();
     for (let i = 0; i < count; i++) {
-      const wave = Math.sin(i / 20);
-      sent.push(kind === 'zoom' ? mouse('mouseWheel', x, y, { deltaX: 0, deltaY: Math.floor(i / 20) % 2 ? 40 : -40 })
-        : mouse('mouseMoved', x + wave * width * 0.35, y + (kind === 'pan' ? 0 : wave * height * 0.2), kind === 'pan' ? { button: 'left', buttons: 1 } : {}));
+      sent.push(kind === 'zoom' || kind === 'pinch' ? mouse('mouseWheel', x, y, { deltaX: 0, deltaY: Math.floor(i / 20) % 2 ? 40 : -40, ...(kind === 'pinch' ? { modifiers: 2 } : {}) })
+        : mouse('mouseMoved', ...position(i), drags ? { button: 'left', buttons: 1 } : {}));
       const wait = begin + (i + 1) * every - performance.now();
       if (wait > 1) await new Promise(resolve => setTimeout(resolve, wait));
     }
     await Promise.all(sent);
     return await run('await new Promise(r => setTimeout(r, 60)); bench.input.stop(); return { response: bench.input.response, work: bench.input.work, gaps: bench.input.gaps }');
   });
-  if (kind === 'pan') await mouse('mouseReleased', x, y, { button: 'left', clickCount: 1 });
+  if (drags) await mouse('mouseReleased', ...position(count - 1), { button: 'left', clickCount: 1 });
   await mouse('mouseMoved', 5, 5);
   // cpu: the whole main thread per frame shown, React, style and layout included.
-  return { work: stats(m.value.work), response: stats(m.value.response), frame: stats(m.frames), gap: stats(m.value.gaps), lateFrames: m.value.gaps.filter(gap => gap > 25).length,
+  return { work: stats(m.value.work), response: stats(m.value.response), frame: stats(m.frames), gap: stats(m.value.gaps), ...smooth(m.value.gaps), lateFrames: m.value.gaps.filter(gap => gap > 25).length,
     cpuPerFrame: round(m.cpuMs / m.value.gaps.length), scriptPerFrame: round(m.scriptMs / m.value.gaps.length), stylePerFrame: round(m.styleMs / m.value.gaps.length), commits: m.commits, longTasks: m.tasks.length, clears: m.clears };
 }
 /**
@@ -174,6 +163,8 @@ async function travel({ speed, bars, forward = false, hold = false, ms = 20_000,
   // Counted from the first gesture, the zoom included: a build that loads during it must not start the drag with a hidden
   // lead. Frames and CPU are those of the drag.
   const bytes = server.state.bars, asked = server.state.requests.length;
+  // Turning touch on restyles the whole page (Chrome's own work, 250–450 ms at 4x in any version): not part of the drag.
+  if (kind === 'touch') { await chrome.page('Emulation.setTouchEmulationEnabled', { enabled: true }); await settle(700); }
   await run('bench.watchTrip()');
   if (spacing) {
     // Zoomed out first by Ctrl+wheel over the newest bars, as a person does to see years at once.
@@ -194,7 +185,6 @@ async function travel({ speed, bars, forward = false, hold = false, ms = 20_000,
       for (let i = 0; i < bars; i++) { await step(); await new Promise(resolve => setTimeout(resolve, kind === 'keys' ? 30 : 14)); }
       return { place: await run('return bench.place()'), ms: performance.now() - begin };
     }
-    if (kind === 'touch') await chrome.page('Emulation.setTouchEmulationEnabled', { enabled: true });
     const touch = (type, x) => chrome.page('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
     const [press, drag, release] = kind === 'touch' ? [x => touch('touchStart', x), x => touch('touchMove', x), x => touch('touchEnd', x)] :
       [x => mouse('mousePressed', x, { button: 'left', buttons: 1, clickCount: 1 }), x => mouse('mouseMoved', x, { button: 'left', buttons: 1 }), x => mouse('mouseReleased', x, { button: 'left', clickCount: 1 })];
@@ -223,9 +213,14 @@ async function travel({ speed, bars, forward = false, hold = false, ms = 20_000,
   const spell = ({ count, ms, longest }) => ({ count, ms: round(ms), longest: round(longest) });
   return { ms: round(m.value.ms), passed: round(Math.abs((end.count - 1 - end.right) - (start.count - 1 - start.right))), blank: spell(trip.blank), cold: spell(trip.cold), jumps: trip.jumps,
     requests: server.state.requests.length - asked, barsLoaded: server.state.bars - bytes, unusedBars: Math.max(0, Math.round(end.left)), arrival: stats(trip.arrivals),
-    gap: stats(trip.gaps), lateFrames: trip.gaps.filter(gap => gap > 25).length, frames: trip.gaps.length, longTasks: stats(m.tasks), cpuPerFrame: round(m.cpuMs / trip.gaps.length) };
+    gap: stats(trip.gaps), ...smooth(trip.gaps), lateFrames: trip.gaps.filter(gap => gap > 25).length, frames: trip.gaps.length, longTasks: stats(m.tasks), cpuPerFrame: round(m.cpuMs / trip.gaps.length) };
 }
-const save = (key, value) => { result.scenarios[key] = value; console.log(key, JSON.stringify(value)); };
+const began = performance.now();
+const save = (key, value) => {
+  result.scenarios[key] = value;
+  console.log(key, JSON.stringify(value));
+  if (args.progress) console.error(`  ${Math.round((performance.now() - began) / 1000)} s  ${key}: ${value.fps ? value.fps + ' fps, ' : ''}${value.gap ? 'p95 ' + value.gap.p95 + ' ms, ' : ''}${value.cpuPerFrame ?? '-'} ms CPU/frame`);
+};
 
 try {
   if (wants('open')) {
@@ -353,6 +348,52 @@ try {
     const clock = await measured('await new Promise(r => setTimeout(r, 5000))');
     save(`countdown-${indicators}ind`, { cpuPerSecond: round(clock.cpuMs / 5), commits: clock.commits, clears: clock.clears });
     server.state.live = false;
+  }
+  // The engine alone: [page, gestures, how the page is prepared]. One page per scenario, about a second per gesture.
+  const wide = 'const el = document.querySelector(".chart-panel-canvas"), box = el.getBoundingClientRect(); for (let i = 0; i < 60; i++) { el.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 60, clientX: box.left + 200, clientY: box.top + 200 })); await new Promise(requestAnimationFrame); }';
+  const engine = {
+    'base': [{ indicators: 5 }, ['crosshair', 'pan', 'flip', 'zoom', 'pinch', 'scale', 'free', 'dates']],
+    'ind20': [{ indicators: 20 }, ['crosshair', 'pan', 'zoom']],
+    'wide': [{ indicators: 10 }, ['crosshair', 'pan', 'flip', 'zoom'], wide],
+    'wide5m': [{ indicators: 5, timeframe: '5m' }, ['crosshair', 'pan', 'zoom'], wide],
+    ...Object.fromEntries([0, 10, 50, 100, 500].map(drawings => ['draw' + drawings, [{ indicators: 5, drawings, mix: 1 }, ['crosshair', 'pan', 'zoom']]])),
+    ...Object.fromEntries([2, 4, 8, 16].map(charts => ['charts' + charts, [{ indicators: 5, charts }, ['crosshair', 'pan']]])),
+    'sync8': [{ indicators: 5, charts: 8, sync: 1 }, ['pan']],
+    'live': [{ indicators: 10, live: 1 }, ['crosshair', 'pan']],
+  };
+  if (args.data) Object.assign(engine, {
+    'real-1D': [{ indicators: 5, names: 'AAPL,SPY,QQQ' }, ['crosshair', 'pan', 'flip', 'zoom'], wide],
+    'real-1D-20ind': [{ indicators: 20, names: 'SPY,AAPL,QQQ' }, ['crosshair', 'pan', 'zoom']],
+    'real-1W': [{ indicators: 5, names: 'QQQ,SPY,AAPL', timeframe: '1W' }, ['crosshair', 'pan', 'zoom']],
+    'real-5m': [{ indicators: 10, names: 'MSFT', timeframe: '5m' }, ['crosshair', 'pan', 'zoom'], wide],
+    'real-1m': [{ indicators: 5, names: 'SPY', timeframe: '1m' }, ['crosshair', 'pan', 'zoom'], wide],
+    'real-BTC': [{ indicators: 5, names: 'BTCUSD' }, ['crosshair', 'pan', 'zoom']],
+  });
+  for (const [name, [{ names, ...page }, kinds, prepare]] of Object.entries(engine)) if (wants('engine') || wants('engine-' + name)) {
+    let real;
+    if (names) {
+      const list = names.split(','), base = { '1W': '1D' }[page.timeframe] ?? page.timeframe ?? '1D';
+      const stored = symbol => symbol === 'BTCUSD' ? 'BTC/USD' : symbol;
+      real = realBars(args.data, list.map(stored), base);
+      useReal((symbol, interval) => real.read(stored(symbol), interval), real.last);
+      Object.assign(page, { session: real.last, closes: JSON.stringify(Object.fromEntries(list.map(symbol => [symbol, real.read(stored(symbol), '1D').at(-1)?.close ?? 0]))) });
+    }
+    server.state.live = !!page.live;
+    await open(page);
+    await settle(700);
+    if (prepare) { await run(prepare); await settle(1200); }
+    for (const kind of kinds) {
+      const ticks = page.live && run('window.ticking = true; while (window.ticking) { await bench.tick(); await new Promise(r => setTimeout(r, 200)); }');
+      if (kind === 'free') { const { left, top, width, height } = await run('return bench.plot()'); await run(`const el = document.querySelector(".chart-panel-canvas"); el.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 20, clientX: ${left + width - 20}, clientY: ${top + height * 0.3} }))`); }
+      let value;
+      const cost = args.trace ? await traced(async () => { value = await gesture(kind, 150); }) : (value = await gesture(kind, 150), undefined);
+      if (ticks) { await run('window.ticking = false'); await ticks; }
+      save(`${name}-${kind}`, { ...value, ...(cost ? { trace: cost } : {}) });
+    }
+    if (args.shot) await shot(String(args.shot).replace('*', name));
+    save(name + '-memory', { ...await memory(), bars: await run('return bench.place().count') });
+    server.state.live = false;
+    real?.close();
   }
   // The history of one asset, dragged through: speeds, zooms, studies, connections, timeframes and the way back.
   const trips = {

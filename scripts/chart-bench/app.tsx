@@ -1,10 +1,15 @@
 // The real Eagle terminal over synthetic data, with probes around it. Built apart from the product: it never enters
 // `npm run build`. The scenario comes from the URL: ?charts=1&indicators=5&symbols=100&drawings=0&countdown=0&timeframe=1D
-import { LAST_SESSION, history, lastClose } from './market.mjs';
+import { LAST_SESSION, history, lastClose, useReal } from './market.mjs';
 
 const startedAt = performance.now();
 const query = new URLSearchParams(location.search);
 const number = (key: string, initial: number) => Number(query.get(key) ?? initial);
+// With real bars (run.mjs --data) the page only needs the closes, to check that each chart shows its own symbol.
+if (query.has('closes')) {
+  const closes = JSON.parse(query.get('closes')!) as Record<string, number>;
+  useReal((symbol: string) => [{ close: closes[symbol] }], number('session', 0));
+}
 
 // Wednesday 2 December 2026, 10:00 in New York when the page opens: a session in progress, whatever the real date.
 // Only Date.now: a replaced constructor would charge its own cost to every date the chart reads.
@@ -60,7 +65,7 @@ if (query.has('ahead')) (await prefetch?.() as { configurePrefetch?: (depth: num
 const travel = Object.values(import.meta.glob('../../src/chart/historyTravel.ts'))[0];
 if (query.has('travel')) (await travel?.() as { configureTravel(policy: object): void })?.configureTravel(JSON.parse(query.get('travel')!));
 
-const symbols = ['AAPL', 'NVDA', 'MSFT', 'TSLA', 'META', 'AMZN',
+const symbols: string[] = query.has('closes') ? Object.keys(JSON.parse(query.get('closes')!)) : ['AAPL', 'NVDA', 'MSFT', 'TSLA', 'META', 'AMZN',
   ...HISTORY_CATALOG.filter((s: string) => /^[A-Z]{2,4}$/.test(s) && !['AAPL', 'NVDA', 'MSFT', 'TSLA', 'META', 'AMZN', 'SPY', 'QQQ'].includes(s))]
   .slice(0, number('symbols', 100));
 
@@ -72,7 +77,14 @@ const indicators = sets.slice(0, number('indicators', 5)).map(entry => {
   return { ...newIndicator(kind as Parameters<typeof newIndicator>[0], entry), ...(period ? { period: Number(period) } : {}) };
 });
 const charts = number('charts', 1);
+// With `mix`, the kinds a trader draws, spread over two years: most of them are off the screen, as in a chart kept for long.
+const mix = ['trendline', 'horizontalLine', 'rectangle', 'text', 'fibRetracement', 'ray', 'verticalLine', 'arrow'] as const;
 const drawings = Array.from({ length: number('drawings', 0) }, (_, i) => {
+  if (query.has('mix')) {
+    const type = mix[i % mix.length], { style, options } = toolDefaults(type), price = lastClose(symbols[0]), back = 3 + (i * 37) % 700;
+    const points = [{ time: LAST_SESSION - (back + 30) * 86400, price: price * (0.85 + (i * 7 % 30) / 100) }, { time: LAST_SESSION - back * 86400, price: price * (0.9 + (i * 11 % 30) / 100) }];
+    return { id: 'mix-' + i, type, points: ['horizontalLine', 'verticalLine', 'text'].includes(type) ? points.slice(0, 1) : points, style, options, text: type === 'text' ? 'Note ' + i : '', locked: false, hidden: false };
+  }
   const { style, options } = toolDefaults('trendline');
   const price = lastClose(symbols[0]);
   // In the order the chart writes them: b7c3bd4 reloads drawings saved in any other order without end.

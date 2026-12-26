@@ -5,7 +5,10 @@ const STEP = { '1m': 60, '5m': 300, '30m': 1800, '1h': 3600 };
 export const COUNT = { '1D': 750, '1h': 380, '1m': 960, '5m': 1920, '30m': 640 };
 const START = Date.UTC(2010, 0, 4) / 1000;
 // A fixed calendar: the last closed session never depends on the day the benchmark runs.
-export const LAST_SESSION = Date.UTC(2026, 11, 1) / 1000;
+export let LAST_SESSION = Date.UTC(2026, 11, 1) / 1000;
+// Real bars in place of the synthetic ones (--data, real.mjs): `read(symbol, interval)` gives a stored series.
+let real;
+export function useReal(read, lastSession) { real = read; LAST_SESSION = lastSession; }
 
 function seedOf(text) {
   let h = 2166136261;
@@ -42,16 +45,20 @@ function timesOf(interval) {
 
 /** The newest `bars` bars of a series before `before` (exclusive) and after `after`. */
 export function history(symbol, interval, { before = Infinity, after = -Infinity, bars = COUNT[interval] } = {}) {
+  if (real) {
+    const all = real(symbol, interval).filter(bar => bar.time < before && bar.time > after);
+    return { bars: all.slice(-bars), reachedStart: all.length <= bars };
+  }
   const all = timesOf(interval).filter(time => time < before && time > after);
   const picked = all.slice(-bars);
   return { bars: picked.map(time => barAt(symbol, time)), reachedStart: picked.length === all.length };
 }
 
-export const lastClose = (symbol, interval = '1D') => barAt(symbol, timesOf(interval).at(-1)).close;
+export const lastClose = (symbol, interval = '1D') => real ? real(symbol, interval).at(-1).close : barAt(symbol, timesOf(interval).at(-1)).close;
 
 /** The provisional daily bar of a session in progress after `tick` updates. */
 export function provisional(symbol, tick) {
-  const bar = barAt(symbol, LAST_SESSION + DAY);
+  const bar = real ? { ...real(symbol, '1D').at(-1), time: LAST_SESSION + DAY } : barAt(symbol, LAST_SESSION + DAY);
   const close = Math.round((bar.close + (tick % 40) * 0.01) * 100) / 100;
   return { ...bar, close, high: Math.max(bar.high, close) };
 }
