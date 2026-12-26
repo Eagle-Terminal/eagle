@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { EagleLoading } from '../EagleLoading.tsx';
 import type { AccessConfig } from '../access/configuration.ts';
 import type { ApplyAction } from '../useWorkspace.ts';
 import type { MouseEvent } from 'react';
@@ -30,12 +31,12 @@ export default function JournalGuest({ config, link }: { config: AccessConfig; l
   }, [config, link, revision]);
 
   if (snapshot) return <JournalGuestDashboard snapshot={snapshot} />;
+  if (!failed && snapshot === undefined && validShareId(link)) return <EagleLoading />;
   return <main className="eagle-start">
     <div><img src="/assets/eagle.png" alt="" /><h1>Shared Journal</h1>
       {failed ? <><p role="alert">Could not load this dashboard.</p>
         <button type="button" className="settings-button" onClick={() => { setFailed(false); setRevision(value => value + 1); }}>Retry</button></> :
-        snapshot === null || !validShareId(link) ? <p role="alert">This dashboard link is unavailable.</p> :
-          <p role="status">Loading dashboard…</p>}
+        <p role="alert">This dashboard link is unavailable.</p>}
     </div>
   </main>;
 }

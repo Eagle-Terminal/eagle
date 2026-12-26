@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { EagleLoading } from '../EagleLoading.tsx';
 import type { ReactNode } from 'react';
 import type { TeamProfile } from '../dashboard/teams.ts';
 import { normalizeTeamUsername } from '../dashboard/teams.ts';
@@ -53,7 +54,7 @@ export function AccountGate({ id, signOut, children }: {
     }
   }
 
-  if (profile === 'loading') return <Entry><p role="status">Loading your profile…</p></Entry>;
+  if (profile === 'loading') return <EagleLoading />;
   if (profile === 'failed') return <Entry><p role="alert">Could not load your profile.</p>
     <button type="button" className="settings-button" onClick={() => setProfile('loading')}>Retry</button>
     <button type="button" className="settings-button" onClick={signOut}>Sign out</button>

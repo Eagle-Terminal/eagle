@@ -11,3 +11,83 @@
 .eagle-access input { min-width: 0; height: 32px; border: 1px solid var(--control-line, #303030); background: var(--surface-raised, #0d0d0d); padding: 4px 8px; color: var(--text); }
 .eagle-access .settings-button { text-decoration: none; }
 .eagle-access .settings-button:hover { background: var(--gold-dim); }
+
+.access-credentials { min-height: calc(var(--layout-height) - var(--topbar-height)); }
+.access-password-field { display: grid; gap: 6px; min-width: 0; }
+.access-password-label { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; }
+.access-password-label label { width: auto; }
+.access-password { position: relative; }
+.access-password input { width: 100%; padding-right: 32px; }
+.access-password button {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 32px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: none;
+  color: var(--muted);
+}
+.access-password button:hover { color: var(--text); }
+.access-google { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.access-divider { display: flex; align-items: center; gap: 10px; color: var(--muted); }
+.access-divider::before, .access-divider::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.access-switch { text-align: center; }
+.access-link { border: 0; padding: 0; background: none; color: var(--gold); }
+.access-link:enabled:hover { text-decoration: underline; }
+
+.access-credentials .settings-button.account-primary {
+  border:0;box-shadow:inset 0 0 0 1px var(--line); background:var(--surface-base,#000); color:var(--text);
+  position:relative; isolation:isolate; overflow:hidden;
+  transition:box-shadow 120ms ease, background-color 100ms ease;
+}
+@property --eagle-reflection-x {
+  syntax: "<percentage>";
+  inherits:true;
+  initial-value:-28.05%;
+}
+.access-credentials .settings-button.account-primary:enabled:not(:hover,:focus-visible,:active) {
+  animation:eagle-reflection 4.5s cubic-bezier(.36,.08,.56,.96) infinite;
+  border-color:transparent;
+  --text-light: clamp(0%, min(calc((var(--eagle-reflection-x) - 25%) * 5), calc((75% - var(--eagle-reflection-x)) * 5)), 100%);
+  color:color-mix(in srgb, var(--gold) var(--text-light), var(--text));
+}
+.access-credentials .settings-button.account-primary:enabled:not(:hover,:focus-visible,:active)::after {
+  content:""; position:absolute; inset:0; pointer-events:none; padding:1px;
+  --rim:var(--line) calc(var(--eagle-reflection-x) - 25%), color-mix(in srgb,var(--gold) 32%,var(--line)) calc(var(--eagle-reflection-x) - 12%),
+    var(--gold) calc(var(--eagle-reflection-x) - 2%),var(--gold) calc(var(--eagle-reflection-x) + 2%),
+    color-mix(in srgb,var(--gold) 32%,var(--line)) calc(var(--eagle-reflection-x) + 12%),var(--line) calc(var(--eagle-reflection-x) + 25%);
+  background:linear-gradient(90deg,var(--rim));
+  mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);
+  mask-composite:exclude;
+}
+.access-credentials .settings-button.account-primary:enabled:not(:hover,:focus-visible,:active)::before {
+  content:""; position:absolute; pointer-events:none; z-index:-1;
+  inset:1px auto 1px calc(var(--eagle-reflection-x) - 27.5%); width:55%;
+  background:linear-gradient(112deg,
+    transparent 3%, color-mix(in srgb,var(--gold) 2%,transparent) 17%,
+    color-mix(in srgb,var(--gold) 6%,transparent) 32%,
+    color-mix(in srgb,var(--gold) 8%,transparent) 44%,
+    rgba(255,222,158,.16) 50%, rgba(255,218,148,.125) 53%,
+    color-mix(in srgb,var(--gold) 7%,transparent) 59%,
+    color-mix(in srgb,var(--gold) 3%,transparent) 75%,transparent 97%);
+}
+@keyframes eagle-reflection {
+  0% {--eagle-reflection-x:-28.05%}
+  44.44444%,100% {--eagle-reflection-x:128.15%}
+}
+.access-credentials .settings-button.account-primary:enabled:is(:hover,:focus-visible,:active) {color:var(--gold);outline:none;box-shadow:inset 0 0 0 1px var(--gold);}
+.access-credentials .settings-button.account-primary:enabled:active {background-color:color-mix(in srgb,var(--gold) 10%,#000);}
+.access-credentials .settings-button.access-google {
+  border-color:var(--line); background:var(--surface-base,#000); transition:color 120ms ease,border-color 120ms ease;
+}
+.access-credentials .settings-button.access-google:enabled:is(:hover,:focus-visible) {
+  color:var(--gold); border-color:var(--gold); outline:none;
+}
+.access-credentials { font-family:Arial,sans-serif; }
+.access-credentials #access-title {
+  font:700 16px Arial,sans-serif;
+}
+.access-credentials form .settings-button:is(.account-primary,.access-google) {
+  font:400 13px Arial,sans-serif;
+}

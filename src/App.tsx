@@ -1,4 +1,5 @@
 import { useDelivery } from './monitor/delivery.ts';
+import { EagleLoading } from './EagleLoading.tsx';
 import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { accountLocal, matchesStorageChange } from './accountStorage.ts';
 import type { MouseEvent } from 'react';
@@ -394,9 +395,7 @@ function Terminal({ workspace: { state, apply: saveWorkspace, commitBuilderProje
       setAccountDialog(undefined);
       void apply({ type: 'select-dashboard', id: MARKETS_DASHBOARD_ID });
     }} />}
-    {navigationLoading && <div className="eagle-loading" role="status" aria-label="Loading Eagle">
-      <img src="/assets/eagle.png" alt="" />
-    </div>}
+    {navigationLoading && <EagleLoading />}
     {fullScreenError && <div className="storage-warning" role="alert">The browser could not enter or exit full screen.</div>}
     {warning && <div className="storage-warning" role="alert">{warning}</div>}
     {open && <WorkspaceMenu state={state} allItems={allItems} apply={apply} panel={panel} brand={brand} arrow={arrow} onOpenDashboards={ids => {

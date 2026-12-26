@@ -43,6 +43,37 @@ afterEach(async () => {
   window.history.replaceState(null, '', '/');
 });
 
+test('switching between login and registration keeps the Eagle header and clears password and handle', async t => {
+  const { config } = setup(t, 'screens');
+  const requests = t.mock.method(globalThis, 'fetch', async () => Response.json({}));
+  const Login = await createAccess(config, null);
+  const { container } = await render(<Login />);
+  const header = container.querySelector('header.topbar .brand-wordmark');
+  assert.ok(header);
+  assert.equal(container.querySelector('h1')!.textContent, 'Sign in to Eagle');
+  const identifier = container.querySelector<HTMLInputElement>('[name=identifier]')!;
+  const secret = container.querySelector<HTMLInputElement>('[name=password]')!;
+  identifier.value = '@Trader';
+  secret.value = password;
+  assert.equal(secret.type, 'password');
+  await click(container.querySelector('[aria-label="Show password"]')!);
+  assert.equal(secret.type, 'text');
+  await click(container.querySelector('[aria-label="Hide password"]')!);
+  assert.equal(secret.type, 'password');
+  await click(labelled(container, 'Sign up'));
+  assert.equal(container.querySelector('header.topbar .brand-wordmark'), header);
+  assert.equal(container.querySelector('h1')!.textContent, 'Create your account');
+  assert.equal(labelled(container, 'Create account').type, 'submit');
+  assert.equal(container.querySelector('[name=password]'), null);
+  assert.equal(identifier.type, 'email');
+  assert.equal(identifier.value, '');
+  identifier.value = email;
+  await click(labelled(container, 'Sign in'));
+  assert.equal(container.querySelector<HTMLInputElement>('[name=password]')!.value, '');
+  assert.equal(identifier.value, email);
+  assert.equal(requests.mock.callCount(), 0);
+});
+
 test('sign-up needs no invitation, asks for no password and never reveals an existing account', async t => {
   const { config, storage } = setup(t, 'signup');
   const replies = [
@@ -55,7 +86,7 @@ test('sign-up needs no invitation, asks for no password and never reveals an exi
   const shown = new Set<string>();
   for (let index = 1; index <= 3; index++) {
     const view = await render(<Login />);
-    await click(labelled(view.container, 'Create account'));
+    await click(labelled(view.container, 'Sign up'));
     // A password chosen before the address is confirmed proves nothing.
     assert.equal(view.container.querySelector('[type=password]'), null);
     await fill(view.container);
@@ -84,7 +115,7 @@ test('rate limits have a distinct message and private errors stay private', asyn
   t.mock.method(globalThis, 'fetch', async () => replies.shift());
   const Login = await createAccess(config, null);
   const { container } = await render(<Login />);
-  await click(labelled(container, 'Create account'));
+  await click(labelled(container, 'Sign up'));
   await fill(container);
   assert.match(container.textContent!, /Too many attempts/);
   await fill(container);

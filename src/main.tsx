@@ -1,5 +1,6 @@
 import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
+import { EagleLoading } from './EagleLoading.tsx';
 import { accessConfig, takeAuthLink } from './access/configuration.ts';
 import './styles.css';
 
@@ -20,7 +21,7 @@ const Access = lazy(async () => {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <Suspense fallback={<div className="eagle-loading" role="status" aria-label="Loading Eagle"><img src="/assets/eagle.png" alt="" /></div>}>
+    <Suspense fallback={<EagleLoading />}>
       {journalLink !== null && typeof config !== 'string' ? <JournalGuest config={config} link={journalLink} />
         : local && !authLink ? window.location.pathname === '/admin/monitor'
         ? <main className="eagle-start">O Monitor exige acesso administrativo.</main> : <LocalApp />

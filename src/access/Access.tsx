@@ -1,5 +1,7 @@
 import { Activity, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { Eye, EyeOff } from 'lucide-react';
+import { EagleLoading } from '../EagleLoading.tsx';
 import type { FormEvent, ReactNode } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import type { AuthError, SupabaseClient } from '@supabase/supabase-js';
@@ -84,6 +86,35 @@ function PasswordSetup({ auth, email, confirmed, accept }: { auth: Auth; email: 
 }
 
 const submitLabels = { signIn: 'Sign in', signUp: 'Create account', reset: 'Send reset link' };
+const titles = { signIn: 'Sign in to Eagle', signUp: 'Create your account', reset: 'Reset your password' };
+
+function SignInPassword({ busy, reset }: { busy: boolean; reset: () => void }) {
+  const [visible, setVisible] = useState(false);
+  const Icon = visible ? EyeOff : Eye;
+  return <div className="access-password-field">
+    <div className="access-password-label">
+      <label htmlFor="access-password">Password</label>
+      <button className="access-link" type="button" disabled={busy} onClick={reset}>Forgot password?</button>
+    </div>
+    <div className="access-password">
+      <input id="access-password" type={visible ? 'text' : 'password'} required name="password"
+        autoComplete="current-password" />
+      <button type="button" aria-label={visible ? 'Hide password' : 'Show password'}
+        onClick={() => setVisible(value => !value)}>
+        <Icon size={15} aria-hidden="true" />
+      </button>
+    </div>
+  </div>;
+}
+
+function GoogleMark() {
+  return <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+    <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.76h3.57c2.09-1.92 3.27-4.75 3.27-8.09Z" />
+    <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.76c-.98.66-2.23 1.05-3.71 1.05-2.86 0-5.29-1.93-6.16-4.53H2.15v2.85A11 11 0 0 0 12 23Z" />
+    <path fill="#FBBC05" d="M5.84 14.1a6.63 6.63 0 0 1 0-4.2V7.05H2.15a11 11 0 0 0 0 9.9Z" />
+    <path fill="#EA4335" d="M12 5.37c1.62 0 3.06.56 4.2 1.64l3.15-3.15A10.55 10.55 0 0 0 12 1a11 11 0 0 0-9.85 6.05L5.84 9.9C6.71 7.3 9.14 5.37 12 5.37Z" />
+  </svg>;
+}
 
 function Credentials({ auth, config, problem = '' }: { auth: Auth; config: AccessConfig; problem?: string }) {
   const [mode, setMode] = useState<keyof typeof submitLabels>('signIn');
@@ -91,6 +122,7 @@ function Credentials({ auth, config, problem = '' }: { auth: Auth; config: Acces
   const [error, setError] = useState(problem);
   const [notice, setNotice] = useState('');
   const [unconfirmed, setUnconfirmed] = useState('');
+  const identifierInput = useRef<HTMLInputElement>(null);
   const redirect = window.location.origin + '/';
 
   async function run(operation: () => Promise<void>) {
@@ -172,36 +204,57 @@ function Credentials({ auth, config, problem = '' }: { auth: Auth; config: Acces
   }
 
   function change(next: typeof mode) {
+    const input = identifierInput.current;
+    if (input && next !== 'signIn' && input.value.indexOf('@') <= 0) input.value = '';
+    input?.focus();
     setError('');
     setNotice('');
     setUnconfirmed('');
     setMode(next);
   }
 
-  return <Page>
-    <form onSubmit={submit}>
-      <label>{mode === 'signIn' ? 'Email or username' : 'Email'}
-        <input required type={mode === 'signIn' ? 'text' : 'email'} name="identifier" autoComplete="username"
-          autoCapitalize="none" spellCheck={false} />
-      </label>
-      {mode === 'signIn' && <label>Password<input required type="password" name="password" autoComplete="current-password" /></label>}
-      {error && <p role="alert">{error}</p>}
-      {notice && <p role="status">{notice}</p>}
-      {unconfirmed && <button className="settings-button" type="button" disabled={busy}
-        onClick={() => { void run(() => resend(unconfirmed)); }}>Resend confirmation email</button>}
-      <button className="settings-button account-primary" disabled={busy || (mode !== 'signIn' && Boolean(notice))}>{submitLabels[mode]}</button>
-      {mode !== 'reset' && <button className="settings-button" type="button" disabled={busy} onClick={() => {
-        void run(async () => {
-          const result = await startGoogle(config);
-          if (result !== 'started') setError(googleNotices[result]);
-        });
-      }}>Continue with Google</button>}
-      {mode === 'signIn' ? <>
-        <button className="settings-button" type="button" disabled={busy} onClick={() => change('signUp')}>Create account</button>
-        <button className="settings-button" type="button" disabled={busy} onClick={() => change('reset')}>Forgot password</button>
-      </> : <button className="settings-button" type="button" disabled={busy} onClick={() => change('signIn')}>Back to sign in</button>}
-    </form>
-  </Page>;
+  const signingIn = mode === 'signIn';
+  return <>
+    <header className="topbar">
+      <div className="brand">
+        <img className="brand-eagle" src="/assets/eagle.png" alt="" />
+        <img className="brand-wordmark" src="/assets/eagle-wordmark.svg" alt="Eagle" />
+      </div>
+    </header>
+    <main className="eagle-start eagle-access access-credentials">
+      <div>
+        <h1 id="access-title">{titles[mode]}</h1>
+        <form onSubmit={submit} aria-labelledby="access-title">
+          <label>{signingIn ? 'Email or username' : 'Email'}
+            <input required ref={identifierInput} type={signingIn ? 'text' : 'email'} name="identifier"
+              autoComplete={signingIn ? 'username' : 'email'} autoCapitalize="none" spellCheck={false} />
+          </label>
+          {signingIn && <SignInPassword busy={busy} reset={() => change('reset')} />}
+          {mode === 'signUp' && !notice && <p>We’ll send you a link to verify your email and set your password.</p>}
+          {error && <p role="alert">{error}</p>}
+          {notice && <p role="status">{notice}</p>}
+          {unconfirmed && <button className="access-link" type="button" disabled={busy}
+            onClick={() => { void run(() => resend(unconfirmed)); }}>Resend confirmation email</button>}
+          <button className="settings-button account-primary" type="submit" disabled={busy || (!signingIn && Boolean(notice))}>{submitLabels[mode]}</button>
+          {mode !== 'reset' && <>
+            <div className="access-divider">or</div>
+            <button className="settings-button access-google" type="button" disabled={busy} onClick={() => {
+              void run(async () => {
+                const result = await startGoogle(config);
+                if (result !== 'started') setError(googleNotices[result]);
+              });
+            }}><GoogleMark />Continue with Google</button>
+          </>}
+          <p className="access-switch">
+            {signingIn ? 'Don’t have an account? ' : mode === 'signUp' ? 'Already have an account? ' : null}
+            <button className="access-link" type="button" disabled={busy} onClick={() => change(signingIn ? 'signUp' : 'signIn')}>
+              {signingIn ? 'Sign up' : mode === 'signUp' ? 'Sign in' : 'Back to sign in'}
+            </button>
+          </p>
+        </form>
+      </div>
+    </main>
+  </>;
 }
 
 const notices = {
@@ -210,8 +263,6 @@ const notices = {
   expired: 'Your access or session has expired. Sign out and sign in again.',
   revoked: 'Your access has been permanently revoked.',
   uninvited: 'Your account could not be registered. Please try again.',
-  checking: 'Checking access…',
-  signingOut: 'Signing out…',
   signedOutLocally: 'Signed out on this device. Eagle could not confirm that the session ended on the server.',
   signOutFailed: 'Eagle is locked. Could not confirm sign-out on this device. Please try signing out again.',
   error: 'Could not verify access. Check your connection and try again.',
@@ -224,12 +275,12 @@ function Blocked({ state, email, retry, signOut }: {
 }) {
   const [busy, setBusy] = useState(false);
   const [checkedAt, setCheckedAt] = useState<Date>();
-  const settled = state !== 'checking' && state !== 'signingOut';
+  if (state === 'checking' || state === 'signingOut') return <EagleLoading />;
   return <Page>
     {email && <p>{email}</p>}
     <p role="status">{notices[state]}</p>
     {state === 'pending' && checkedAt && <p role="status">Not approved yet. Last checked at {checkedAt.toLocaleTimeString()}.</p>}
-    {settled && <div className="eagle-access-actions">
+    <div className="eagle-access-actions">
       <button className="settings-button" onClick={signOut}>Sign out</button>
       {state !== 'revoked' && <button className="settings-button account-primary" disabled={busy} onClick={async () => {
         setBusy(true);
@@ -237,7 +288,7 @@ function Blocked({ state, email, retry, signOut }: {
         setCheckedAt(new Date());
         setBusy(false);
       }}>{state !== 'pending' ? 'Retry' : busy ? 'Checking…' : 'Check approval status'}</button>}
-    </div>}
+    </div>
   </Page>;
 }
 

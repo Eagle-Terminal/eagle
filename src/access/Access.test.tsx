@@ -75,7 +75,7 @@ test('password recovery returns to the current origin', async t => {
   const calls = t.mock.method(globalThis, 'fetch', async () => Response.json({}));
   const Login = await createAccess(config, null);
   const { container } = await render(<Login />);
-  await click([...container.querySelectorAll('button')].find(item => item.textContent === 'Forgot password')!);
+  await click([...container.querySelectorAll('button')].find(item => item.textContent === 'Forgot password?')!);
   assert.equal(container.querySelector('input[type=password]'), null);
   const form = container.querySelector('form')!;
   form.querySelector<HTMLInputElement>('[name=identifier]')!.value = invited.email;
