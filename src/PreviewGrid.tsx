@@ -109,6 +109,33 @@ function observeOpening() {
   return () => cancelAnimationFrame(frame);
 }
 
+// Measure an actual Watchlist click separately from chart readiness. The
+// selected row may be painted while a request for the new symbol is pending.
+function observeChoice() {
+  let frame = 0;
+  function choose(event: MouseEvent) {
+    const row = (event.target as Element).closest<HTMLElement>('.market-stock-row');
+    const symbol = row?.dataset.symbol;
+    if (!row || !symbol || row.dataset.selected) return;
+    const started = performance.now();
+    meter?.begin('watch', symbol);
+    cancelAnimationFrame(frame);
+    function check() {
+      const elapsed = Math.round(performance.now() - started);
+      if (row?.dataset.selected && row.isConnected) {
+        const out = document.getElementById('choice-result');
+        if (out) out.textContent = ' row ' + symbol + ' ' + elapsed + 'ms';
+      } else if (elapsed < 2000) frame = requestAnimationFrame(check);
+    }
+    frame = requestAnimationFrame(check);
+  }
+  document.addEventListener('click', choose, true);
+  return () => {
+    cancelAnimationFrame(frame);
+    document.removeEventListener('click', choose, true);
+  };
+}
+
 export default function PreviewGrid() {
   const [workspace, set] = useState(scenario);
   const dashboard = locateOnce(workspace.looseDashboards[0]);
@@ -119,6 +146,7 @@ export default function PreviewGrid() {
   useLayoutEffect(() => meter?.mark('layout'), []);
   useLayoutEffect(observeDrag, []);
   useLayoutEffect(observeOpening, []);
+  useLayoutEffect(observeChoice, []);
   return <>
     <header style={{ height: 'var(--header-height)', fontSize: 12 }}>Preview · in memory · {count}
       {symbols.map(symbol => <button key={symbol} onClick={() => {
@@ -136,7 +164,7 @@ export default function PreviewGrid() {
             panel.chartSettings ? { ...panel, chartSettings: { ...panel.chartSettings, timeframe } } : panel) }] };
         });
       }}>{timeframe}</button>)}
-      <output id="chart-result" /><output id="drag-result" />
+      <output id="chart-result" /><output id="drag-result" /><output id="choice-result" />
     </header>
     <main className="workspace">
       <DashboardGrid dashboard={dashboard} apply={apply} chartLibrary={library} layout={layout}

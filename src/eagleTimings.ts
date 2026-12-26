@@ -73,6 +73,18 @@ function createMeter() {
     recent.push(row);
     while (recent.length > 6) recent.shift();
     display();
+    if (action === 'open' && kind === 'chart' && new URLSearchParams(location.search).has('detail')) {
+      // A bounded observation window, not a declaration that all feeds settled.
+      window.setTimeout(() => {
+        if (generation !== run || hidden) return;
+        const api = (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
+          .filter(r => r.name.startsWith(location.origin + '/api/'));
+        const last = Math.round(Math.max(0, ...api.map(r => r.responseEnd)));
+        const kb = Math.round(api.reduce((sum, r) => sum + r.transferSize, 0) / 1024);
+        recent.push({ label: ['sample', Math.round(performance.now()), 'api', api.length, 'last', last, 'KiB', kb].join(' ') });
+        display();
+      }, 3000);
+    }
     const first = requestAnimationFrame(() => {
       second = requestAnimationFrame(() => {
         if (generation !== run || hidden) return;
