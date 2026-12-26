@@ -34,7 +34,10 @@ export function calculateTechnical(indicator: Indicator, bars: Bar[], timeframe:
   const n = (key: string) => Number(values[key]);
   const c = (key: string) => String(values[key]);
   const on = (key: string) => values[key] === true;
-  const price = (key = 'source') => bars.map(bar => sourcePrice(bar, c(key).toLowerCase()));
+  const price = (key = 'source') => {
+    const source = c(key).toLowerCase();
+    return bars.map(bar => sourcePrice(bar, source));
+  };
   const out: StudyOutput = { lines: [], references: [], fills: [], tables: [], markers: [], texts: [], segments: [], bands: [], boxes: [] };
   if (!availableIndicator(indicator.kind)) return out;
   const series = (key: string, data: number[], color = indicator.color, options: Partial<SeriesOptions> = {},
