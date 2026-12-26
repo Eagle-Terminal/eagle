@@ -21,13 +21,15 @@ chart('actions','rapid,keys,timeframe,live,engine-base,engine-charts4,engine-cha
 dash('check','renders','--check');
 dash('watch','watch','--sizes','50,100,500,1000,2000,5000,col10,col25,col50,col100');
 dash('soak','soak');
-dash('links','linked,panels,failures,tabs','--runs','2');
+dash('links','linked','--layouts','link4,mix50','--runs','2');
+dash('controls','panels,failures,tabs','--runs','2');
 dash('revisit','revisit,idle','--layouts','p8,mix25,mix50','--runs','5');
 dash('grid','grid,busyPan','--layouts','mix25,mix50','--runs','2');
 dash('tablet','opening,grid','--layouts','p8','--runs','1','--viewport','1024x768','--network','180,12','--dpr','1.25');
 dash('limited','opening','--layouts','p4','--runs','1','--cpu','4,6','--network','180,12');
 dash('sizes','opening','--layouts','p1,p4,p8,p16,mix50','--runs','1','--delay','120');
 const selected = jobs.filter(([key]) => process.argv.length <= 4 || process.argv.slice(4).includes(key));
+if (!selected.length) throw Error('No matching campaigns');
 let done = 0;
 const report = msg => { const line = new Date().toISOString() + ' ' + done + '/' + selected.length + ' ' + msg;
   appendFileSync(dir+'/progress.log', line+'\n'); console.log(line); };

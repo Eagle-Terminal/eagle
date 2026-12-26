@@ -549,6 +549,7 @@ try {
       const back = await travel({ speed: 3500, bars: 1700 }), ahead = await travel({ speed: 3500, bars: 1700, forward: true });
       requests.push(back.requests + ahead.requests); late.push(back.lateFrames + ahead.lateFrames);
       readings.push(await memory());
+      console.log('history pass', round + 1, 'of 6');
     }
     save('history-soak', { readings, requests, late, cache: await run('const { series, bars, maxBars } = bench.cache(); return { series, bars, maxBars }') });
   }

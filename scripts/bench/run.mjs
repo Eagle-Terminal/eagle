@@ -233,6 +233,9 @@ const groups = {
       await page.call('Emulation.setFocusEmulationEnabled', { enabled: part % 2 === 0 });
       await settle(page);
       samples.push({ step: `${part * 20} dashboards, ${part * 100} tickers`, ...await heapOf(page), switchMs: summary(switches).median, choiceMs: summary(choices).median, idlePct: await idlePct() });
+      console.log(samples.at(-1).step);
+      results.results['soak' + tag] = samples;
+      save();
     }
     put('soak' + tag, samples); if (page.errors.length) console.error(new Set(page.errors)); await page.close();
   },
