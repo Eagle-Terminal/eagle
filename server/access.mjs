@@ -294,6 +294,12 @@ export function createAccessGate(env = process.env, {
         // A private identity preview must not reach even a local market handler.
         if (accessOnly) return fail(res, 503);
         req.eaglePrivate = true;
+        if (reporter && req.url?.startsWith('/api/research?')) {
+          req.monitorSentiment = async () => {
+            const {rows} = await services.pool.query('select eagle_checks.sentiment() as reading');
+            return rows[0]?.reading;
+          };
+        }
         reporter?.observe(req,res,identity);
         return true;
       } catch (error) {

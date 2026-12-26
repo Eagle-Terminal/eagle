@@ -11,11 +11,12 @@ export const settingsSections = [
 
 export type SettingsSection = typeof settingsSections[number]['id'];
 
-// Users is never a workspace section. Released versions of Eagle reject a whole
+// Admin views are never workspace sections. Released versions of Eagle reject a whole
 // saved workspace that contains a section they do not know, so App keeps this
 // page in memory and isSettingsPageId must continue to refuse it.
 const usersSection = { id: 'users', label: 'Users', icon: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm-7 9v-1.5A4.5 4.5 0 0 1 6.5 14h5a4.5 4.5 0 0 1 4.5 4.5V20m0-15.7a3.5 3.5 0 0 1 0 6.4m2.5 3.6a4.5 4.5 0 0 1 3.5 4.2V20' } as const;
-export type NavigationSection = SettingsSection | typeof usersSection.id;
+const monitorSection = { id: 'monitor', label: 'API Monitor', icon: 'M3 4h18v14H3zM8 21h8M3 11h5l2-4 4 8 2-4h5' } as const;
+export type NavigationSection = SettingsSection | typeof usersSection.id | typeof monitorSection.id;
 
 // Presentation only. The API authorizes every listing and change again.
 export function managesUsers(actor: Actor | null) {
@@ -24,7 +25,7 @@ export function managesUsers(actor: Actor | null) {
 
 export function navigationSections(actor: Actor | null) {
   return managesUsers(actor) && hasAccessSession()
-    ? [settingsSections[0], usersSection, ...settingsSections.slice(1)] : settingsSections;
+    ? [settingsSections[0], usersSection, monitorSection, ...settingsSections.slice(1)] : settingsSections;
 }
 
 export const appPages = { builder: 'Builder', 'public-library': 'Public Library' } as const;

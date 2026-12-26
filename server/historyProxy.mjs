@@ -150,9 +150,12 @@ export function createHistoryProxy({ base, token, fetch = globalThis.fetch, time
         signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), gone.signal]), redirect: 'error',
       });
       const body = await upstream.text();
-      if (assetNames || news || marketClose) {
+      if (assetNames || news || marketClose || fmpResearch) {
         const outcome = upstream.headers?.get?.('X-Eagle-Source-Status');
-        if (outcome === 'stale' || outcome === 'failed') res.setHeader('X-Eagle-Source-Status', outcome);
+        if (outcome === 'fresh' || outcome === 'stale' || outcome === 'failed') res.setHeader('X-Eagle-Source-Status', outcome);
+      }
+      if (live && path === '/api/chart-live') {
+        res.monitorMarkets = upstream.headers?.get?.('X-Eagle-Live-Proof')?.split(',');
       }
       if (metrics && path === '/api/metric-inputs') {
         res.monitorProviders = parseProviders(upstream.headers?.get?.('x-eagle-collector'));

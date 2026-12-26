@@ -1,5 +1,5 @@
 import { waitUntil } from '@vercel/functions';
-import { catalog, order, validPair, worse } from '../src/monitor/catalog.ts';
+import { catalog, researchSources, order, validPair, worse } from '../src/monitor/catalog.ts';
 import { classifyResponse } from './monitorClassify.mjs';
 
 const MAX_EVENTS = 96;
@@ -7,6 +7,7 @@ const ttl = 15_000;
 const finite = n => Number.isSafeInteger(n) && n > 0;
 const valid = value => value && typeof value === 'object' && !Array.isArray(value);
 const states = new Set(order);
+const serverSources = new Set([...Object.keys(catalog), ...Object.values(researchSources)]);
 
 // The browser can report only predeclared links. Source health, HTTP codes and
 // timestamps belong exclusively to the server. Never store client-supplied text.
@@ -40,7 +41,7 @@ export function createReporter(write, clock = Date.now, defer = waitUntil) {
       const now = clock();
       const batch = new Map();
       for (const {source,state,origin,dataAt,code} of observations) {
-        if (!Object.hasOwn(catalog,source) || !states.has(state)) continue;
+        if (!serverSources.has(source) || !states.has(state)) continue;
         const sample = {source, panel:'', state, origin:['upstream','cache'].includes(origin) ? origin : 'unknown',
           http: Number.isInteger(code) && code >= 100 && code <= 599 ? code : http,
           ms: Math.min(600000,Math.max(0, Math.round(elapsed)))};
@@ -87,6 +88,8 @@ export function createReporter(write, clock = Date.now, defer = waitUntil) {
         // Only the route knows whether it served a fallback or exhausted its local budget.
         const outcome = headers['x-eagle-source-status'];
         for (const sample of samples) {
+          const live = url.startsWith('/api/chart-live?') && res.monitorMarkets?.includes(sample.source);
+          if ((live || res.monitorFresh || outcome==='fresh') && sample.state==='ok' && sample.origin==='unknown') sample.origin='upstream';
           if (outcome === 'stale' && status === 200) Object.assign(sample, {state:'stale', origin:'cache'});
           if (outcome === 'failed' && status >= 500) Object.assign(sample, {state:'error', origin:'upstream'});
         }

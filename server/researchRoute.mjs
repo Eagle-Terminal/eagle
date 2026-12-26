@@ -2,13 +2,13 @@ import { createHash } from 'node:crypto';
 import { validCalendarDate } from '../src/dashboard/calendarDates.ts';
 import snapshots from './researchSnapshots.json' with { type: 'json' };
 
-const feeds = [
+export const feeds = [
   { url: 'https://www.federalreserve.gov/feeds/press_all.xml', source: 'Federal Reserve', region: 'US' },
   { url: 'https://www.ecb.europa.eu/rss/press.html', source: 'ECB', region: 'EU' },
 ];
-const aaiiUrl = 'https://www.aaii.com/sentimentsurvey/sent_results';
-const fearGreedUrl = 'https://feargreedflow.com/api/fear-greed';
-const beaUrl = 'https://apps.bea.gov/API/signup/release_dates.json';
+export const aaiiUrl = 'https://www.aaii.com/sentimentsurvey/sent_results';
+export const fearGreedUrl = 'https://feargreedflow.com/api/fear-greed';
+export const beaUrl = 'https://apps.bea.gov/API/signup/release_dates.json';
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const entities = { amp: '&', lt: '<', gt: '>', apos: "'", quot: '"', nbsp: ' ' };
 const text = value => value.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/<[^>]*>/g, '')
@@ -97,7 +97,7 @@ export function fearGreedSeries(payload) {
 
 async function download(fetch, url) {
   const response = await fetch(url, { signal: AbortSignal.timeout(10_000), redirect: 'error' });
-  if (!response.ok) throw new Error('Research feed returned HTTP ' + response.status);
+  if (!response.ok) throw Object.assign(new Error('Research feed returned HTTP ' + response.status), {status: response.status});
   const body = await response.text();
   if (body.length > 4_000_000) throw new Error('Research feed too large');
   return body;
@@ -136,16 +136,39 @@ export function createResearchRoute(fetch = globalThis.fetch) {
     const feed = new URL(req.url ?? '/', 'http://localhost').searchParams.get('feed');
     const loader = loaders.get(feed);
     if (!loader) return reply(400, { error: 'Invalid research feed' });
+    // A verified, bounded worker copy keeps Vercel from retrying a blocked request for each visitor.
+    if (feed === 'fear-greed' && req.monitorSentiment) {
+      try {
+        const reading = await req.monitorSentiment();
+        if (reading?.series?.length && reading.at > Date.now() - 33 * 60_000) {
+          const series = fearGreedSeries({dates:reading.series.map(r=>r.date),values:reading.series.map(r=>r.score)});
+          if (Date.parse(series.at(-1).date) >= Date.now()-7*86400_000) {
+            res.monitorProviders = [{source:'fear',state:'ok',origin:'cache',dataAt:Date.parse(series.at(-1).date)}];
+            return reply(200,{source:'Feargreedflow',series});
+          }
+        }
+      } catch { /* Missing worker, migration or database must never block the regular route. */ }
+    }
     const saved = cache.get(feed);
     if (saved && saved.until > Date.now()) return reply(200, saved.body);
+    if (feed==='fear-greed' && cache.get('blocked') > Date.now()) {
+      if (saved && saved.until+86_400_000>Date.now()) return reply(200,{...saved.body,stale:true});
+      return reply(200,{...snapshots[feed],stale:true,snapshot:true});
+    }
     if (!inflight.has(feed)) inflight.set(feed, loader.load().then(body => {
       cache.set(feed, { body, until: Date.now() + loader.ttl });
       return body;
     }).finally(() => inflight.delete(feed)));
     try {
-      return reply(200, await inflight.get(feed));
+      const data = await inflight.get(feed);
+      res.monitorFresh = true;
+      return reply(200, data);
     } catch (error) {
       console.warn('Eagle research feed', feed, error.message);
+      if (feed==='fear-greed') {
+        res.monitorProviders = [{source:'fear',state:'error',origin:'upstream',code:error.status}];
+        cache.set('blocked', Date.now()+1_800_000);
+      }
       if (saved && saved.until + 86_400_000 > Date.now()) return reply(200, { ...saved.body, stale: true });
       if (Object.hasOwn(snapshots, feed)) return reply(200, { ...snapshots[feed], stale: true, snapshot: true });
       return reply(502, { error: 'Research feed unavailable' });

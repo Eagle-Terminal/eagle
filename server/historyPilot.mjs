@@ -1150,7 +1150,9 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
         for (const symbol of symbols) {
           const entry = live.get(symbol);
           if (!entry || entry.session !== session) continue;
-          merge(entry, results.get(symbol) ?? []);
+          const incoming = results.get(symbol) ?? [];
+          merge(entry, incoming);
+          if (incoming.length) entry.fresh = true;
           entry.through = end;
         }
       } catch (error) {
@@ -1198,7 +1200,9 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
         for (const symbol of list) {
           const entry = live.get(symbol);
           if (!entry || entry.session !== session) continue;
-          merge(entry, results.get(symbol) ?? []);
+          const incoming = results.get(symbol) ?? [];
+          merge(entry, incoming);
+          if (incoming.length) entry.fresh = true;
           entry.through = end;
           entry.loaded = true;
         }
@@ -1284,5 +1288,27 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
   }
 
   const close = () => { if (liveTimer) clearInterval(liveTimer); liveTimer = undefined; };
-  return { get, range, quotes: batch.quotes, live: liveGet, refreshLive, stats, storedBars, upstreamCalls, close };
+  async function monitorSlot(task) {
+    // Do not wait behind real traffic or consume the live reserve.
+    const s = alpaca.stats();
+    if (s.running || s.waiting || s.waitingPages) return;
+    const signal = AbortSignal.timeout(1000);
+    return alpaca(async () => {
+      try { await alpaca.page(PRIORITY.background,{signal}); }
+      catch { return; }
+      return task();
+    },PRIORITY.background,{signal});
+  }
+  // Only the first live response after each real batch may renew the source clock.
+  function liveProof(symbols) {
+    const confirmed = new Set();
+    for (const symbol of symbols) {
+      const entry = live.get(symbol);
+      if (!entry?.fresh) continue;
+      entry.fresh = false;
+      confirmed.add(marketOf(symbol) === CRYPTO ? 'crypto' : 'stocks');
+    }
+    return [...confirmed].join(',');
+  }
+  return { monitorSlot, liveProof, get, range, quotes: batch.quotes, live: liveGet, refreshLive, stats, storedBars, upstreamCalls, close };
 }

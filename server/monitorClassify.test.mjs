@@ -230,14 +230,17 @@ test('FMP calendars and ratings', async t => {
     : Response.json(new URL(url).pathname.includes('grades') ? [{ symbol: 'AAPL', publishedDate: '2026-12-09T15:00:00Z', action: 'upgrade', gradingCompany: 'Firm' }]
       : new URL(url).pathname.includes('earnings') ? [{ symbol: 'AAPL', date: '2027-01-05' }] : []) });
   const url = '/api/fmp-research?feed=';
-  assert.deepEqual(await read(route, url + 'earnings'), [{ source: 'fmpResearch', state: 'ok', origin: 'unknown' }]);
-  assert.deepEqual(await read(route, url + 'ratings'), [{ source: 'fmpResearch', state: 'ok', origin: 'unknown', dataAt: utc('2026-12-09') }]);
-  assert.deepEqual(await read(route, url + 'economic'), [unknown('fmpResearch')]); // An empty calendar proves nothing.
+  assert.deepEqual(await read(route, url + 'earnings'), [{ source: 'fmpEarnings', state: 'ok', origin: 'unknown' }]);
+  assert.deepEqual(await read(route, url + 'ratings'), [{ source: 'fmpRatings', state: 'ok', origin: 'unknown', dataAt: utc('2026-12-09') }]);
+  assert.deepEqual(await read(route, url + 'economic'), [unknown('fmpEconomic')]); // An empty calendar proves nothing.
   t.mock.timers.tick(3 * 60 * MINUTE);
   state.fail = 402;
-  assert.deepEqual(await read(route, url + 'earnings'), [{ source: 'fmpResearch', state: 'stale', origin: 'cache' }]);
-  assert.deepEqual(await read(createFmpResearchRoute({ key: 'dummy-key', fetch: down }), url + 'earnings'), [{ source: 'fmpResearch', state: 'error', origin: 'upstream' }]);
-  assert.deepEqual(await read(createFmpResearchRoute({ key: '' }), url + 'earnings'), [unknown('fmpResearch')]);
+  assert.deepEqual(await read(route, url + 'ratings'), [{source:'fmpRatings',state:'stale',origin:'cache', dataAt:utc('2026-12-09')}]);
+  assert.deepEqual(await read(createFmpResearchRoute({ key:'test', fetch:async()=>new Response(null,{status:402}) }), url + 'economic'),
+    [{source:'fmpEconomic',state:'error',origin:'upstream',code:402}]);
+  assert.deepEqual(await read(route, url + 'earnings'), [{ source: 'fmpEarnings', state: 'stale', origin: 'cache' }]);
+  assert.deepEqual(await read(createFmpResearchRoute({ key: 'dummy-key', fetch: down }), url + 'earnings'), [{ source: 'fmpEarnings', state: 'error', origin: 'upstream' }]);
+  assert.deepEqual(await read(createFmpResearchRoute({ key: '' }), url + 'earnings'), [unknown('fmpEarnings')]);
   assert.deepEqual(classify(url + 'other', 502, {}), []);
 });
 
@@ -322,7 +325,7 @@ test('an unreachable remote service is not blamed on any provider', async () => 
     [{ live: true }, '/api/chart-live?symbols=BTC/USD', ['crypto']],
     [{ metrics: true }, '/api/metric-inputs?symbol=AAPL', ['fmp', 'short', 'sec']],
     [{ news: true }, '/api/news', ['news']], [{ assetNames: true }, '/api/asset-names', ['assets']],
-    [{ marketClose: true }, '/api/market-close', ['close']], [{ fmpResearch: true }, '/api/fmp-research?feed=ratings', ['fmpResearch']],
+    [{ marketClose: true }, '/api/market-close', ['close']], [{ fmpResearch: true }, '/api/fmp-research?feed=ratings', ['fmpRatings']],
   ]) assert.deepEqual(await read(proxy(options), url), sources.map(unknown), url);
   // The service's reason code passes through the proxy.
   const refused = proxy({ fetch: async () => Response.json({ reason: 'alpaca-http-403' }, { status: 502 }) });

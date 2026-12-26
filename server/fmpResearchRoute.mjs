@@ -67,17 +67,27 @@ const routes = new Map([
 ]);
 export const isFmpResearchFeed = value => routes.has(value);
 
+// The monitor must exercise the same plan entitlements and date window as the panels.
+export function researchRequest(feed, key, date) {
+  const today = easternCalendarDate(date);
+  const from = shiftCalendarDays(today, -14);
+  const to = shiftCalendarDays(today, 30);
+  const url = new URL('/stable/' + routes.get(feed).name, 'https://financialmodelingprep.com');
+  url.search = new URLSearchParams(feed === 'ratings' ? { apikey: key, page: '0', limit: '100' }
+    : { apikey: key, from, to });
+  return {url,from,to};
+}
+
+export function parseResearch(feed, rows) {
+  return routes.get(feed).parse(rows.slice(0, 4000));
+}
+
 export function createFmpResearchRoute({ key = process.env.FMP_API_KEY, fetch = globalThis.fetch, now = () => new Date() } = {}) {
   const saved = new Map();
   const pending = new Map();
   const deniedUntil = new Map();
-  async function load(feed, config) {
-    const today = easternCalendarDate(now());
-    const from = shiftCalendarDays(today, -14);
-    const to = shiftCalendarDays(today, 30);
-    const url = new URL('/stable/' + config.name, 'https://financialmodelingprep.com');
-    url.search = new URLSearchParams(feed === 'ratings' ? { apikey: key, page: '0', limit: '100' }
-      : { apikey: key, from, to });
+  async function load(feed) {
+    const {url,from,to} = researchRequest(feed,key,now());
     const response = await fetch(url, { signal: AbortSignal.timeout(12_000), redirect: 'error' });
     if (!response.ok) {
       if ([401, 402, 403, 429].includes(response.status)) deniedUntil.set(feed, {
@@ -87,7 +97,7 @@ export function createFmpResearchRoute({ key = process.env.FMP_API_KEY, fetch = 
     }
     const rows = await response.json();
     if (!Array.isArray(rows)) throw new Error('Invalid FMP research response');
-    return { source: 'FMP', data: config.parse(rows.slice(0, 4000)), ...(feed === 'ratings' ? {} : { from, to }) };
+    return { source: 'FMP', data: parseResearch(feed, rows), ...(feed === 'ratings' ? {} : { from, to }) };
   }
   return async (req, res) => {
     const reply = (status, data) => res.writeHead(status, {
@@ -104,11 +114,15 @@ export function createFmpResearchRoute({ key = process.env.FMP_API_KEY, fetch = 
     if (denied?.until > Date.now()) return last && last.until + 86_400_000 > Date.now()
       ? reply(200, { ...last.body, stale: true }) : reply(502, { reason: 'fmp-http-' + denied.status });
     if (denied) deniedUntil.delete(feed);
-    if (!pending.has(feed)) pending.set(feed, load(feed, config).then(body => {
+    if (!pending.has(feed)) pending.set(feed, load(feed).then(body => {
       saved.set(feed, { until: Date.now() + config.ttl, body });
       return body;
     }).finally(() => pending.delete(feed)));
-    try { return reply(200, await pending.get(feed)); } catch {
+    try {
+      const fresh = await pending.get(feed);
+      res.setHeader?.('X-Eagle-Source-Status','fresh');
+      return reply(200, fresh);
+    } catch {
       const status = deniedUntil.get(feed)?.status;
       return last && last.until + 86_400_000 > Date.now() ? reply(200, { ...last.body, stale: true }) :
         reply(502, { reason: status ? 'fmp-http-' + status : 'fmp-unavailable' });

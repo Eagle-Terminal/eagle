@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { startMonitorWorker } from './monitorWorker.mjs';
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { historySymbolFor, isCryptoSymbol } from '../src/chart/historyUniverse.ts';
@@ -141,6 +142,7 @@ const server = createServer(async (req, res) => {
   const route = routes.get(address.pathname);
   return route ? serveHistoryRoute(route, req, res) : res.writeHead(404).end();
 });
+startMonitorWorker(process.env,{service:'metrics'});
 server.listen(Number(process.env.PORT ?? 8080), '::', () => {
   console.log('Eagle metrics service listening');
   if (!inputsOnly && process.env.EAGLE_METRICS_ON_DEMAND !== '1') for (const ticker of ['AAPL', 'MSFT', 'NVDA']) void collect(ticker);

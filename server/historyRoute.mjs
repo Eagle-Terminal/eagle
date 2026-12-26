@@ -181,7 +181,8 @@ export async function historyLiveResponse(pilot, params) {
   try {
     const startedAt = performance.now();
     const answer = await pilot.live(symbols, after);
-    return { status: 200, body: JSON.stringify(answer), headers: { 'Server-Timing': `total;dur=${(performance.now() - startedAt).toFixed(1)}`,
+    const fresh = pilot.liveProof?.(Object.keys(answer.symbols));
+    return { status: 200, body: JSON.stringify(answer), headers: { ...(fresh ? {'X-Eagle-Live-Proof':fresh} : {}), 'Server-Timing': `total;dur=${(performance.now() - startedAt).toFixed(1)}`,
       'X-Eagle-Alpaca-Requests': String(pilot.upstreamCalls(symbols[0], '1m').total) } };
   } catch {
     return json(502, 'Chart history unavailable');

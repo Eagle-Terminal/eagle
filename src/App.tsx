@@ -32,6 +32,7 @@ import { allDashboards, dashboardPreferences, MARKETS_DASHBOARD_ID, visibleDashb
 import type { Action } from './workspace.ts';
 
 const signedOutKey = 'eagle.signed-out';
+const monitorPath = '/admin/monitor';
 const AppStudio = lazy(async () => ({ default: (await import('./dashboard/AppStudio.tsx')).AppStudio }));
 
 const navigationActions = new Set<Action['type']>(['select-dashboard', 'select-folder', 'create-dashboard', 'open-settings', 'reset-view']);
@@ -101,16 +102,30 @@ function LocalTerminal() {
 function Terminal({ workspace: { state, apply: saveWorkspace, commitBuilderProject, undo, warning }, onSignOut, account }: {
   workspace: ReturnType<typeof useWorkspace>; onSignOut: () => void; account?: EagleAccount;
 }) {
-  // Users lives in this tab only and never in the saved or synced workspace.
-  // Any navigation closes it, even back to the page that was open underneath.
+  // Admin views live in the current tab only, outside workspace storage and undo.
   const [usersOpen, setUsersOpen] = useState(false);
+  const [monitorOpen, setMonitorOpen] = useState(() => window.location.pathname === monitorPath);
   const canManageUsers = managesUsers(useContext(AccessActor));
-  const showUsers = usersOpen && canManageUsers;
+  const showUsers = !monitorOpen && usersOpen && canManageUsers;
+  const closeMonitor = useCallback(() => {
+    if (window.location.pathname === monitorPath) {
+      window.history.replaceState(window.history.state, '', '/' + window.location.search + window.location.hash);
+    }
+    setMonitorOpen(false);
+  }, []);
+  useEffect(() => {
+    const sync = () => setMonitorOpen(window.location.pathname === monitorPath);
+    window.addEventListener('popstate', sync);
+    return () => window.removeEventListener('popstate', sync);
+  }, []);
   useEffect(() => { if (!canManageUsers) setUsersOpen(false); }, [canManageUsers]);
   const applyWorkspace = useCallback((action: Action) => {
-    if (navigationActions.has(action.type)) setUsersOpen(false);
+    if (navigationActions.has(action.type)) {
+      closeMonitor();
+      setUsersOpen(false);
+    }
     return saveWorkspace(action);
-  }, [saveWorkspace]);
+  }, [saveWorkspace, closeMonitor]);
   // Builder and Library read the same verified handle as Team. Keep it out
   // of local workspace writes so it cannot overwrite a later account change.
   const username = account?.profile.username;
@@ -155,9 +170,9 @@ function Terminal({ workspace: { state, apply: saveWorkspace, commitBuilderProje
   }
   const journalRange = state.journalDateRange ?? allJournalDates;
   const [openedDashboards, setOpenedDashboards] = useState<string[]>([]);
-  const appPage = !showUsers && isAppPage(state.settingsSection) ? state.settingsSection : undefined;
-  const settings = showUsers ? 'users' : isSettingsPageId(state.settingsSection) ? state.settingsSection : undefined;
-  const auxiliaryPage = appPage ? appPages[appPage] : showUsers ? 'Users' : settings ? 'Settings' : undefined;
+  const appPage = !monitorOpen && !showUsers && isAppPage(state.settingsSection) ? state.settingsSection : undefined;
+  const settings = monitorOpen ? 'monitor' : showUsers ? 'users' : isSettingsPageId(state.settingsSection) ? state.settingsSection : undefined;
+  const auxiliaryPage = appPage ? appPages[appPage] : showUsers || monitorOpen ? 'Users' : settings ? 'Settings' : undefined;
   const [accountDialog, setAccountDialog] = useState<'sign-out' | 'tour'>();
   const [open, setOpen] = useState(false);
   const [navigationLoading, setNavigationLoading] = useState(false);
@@ -208,7 +223,7 @@ function Terminal({ workspace: { state, apply: saveWorkspace, commitBuilderProje
   const arrow = useRef<SVGSVGElement>(null);
   const nav = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
-    if (!appPage || !nav.current) return;
+    if ((!appPage && !monitorOpen) || !nav.current) return;
     const navigation = nav.current;
     const reveal = () => {
       if (navigation.scrollWidth > navigation.clientWidth) navigation.scrollLeft = navigation.scrollWidth;
@@ -216,7 +231,7 @@ function Terminal({ workspace: { state, apply: saveWorkspace, commitBuilderProje
     reveal();
     window.addEventListener('resize', reveal);
     return () => window.removeEventListener('resize', reveal);
-  }, [appPage]);
+  }, [appPage, monitorOpen]);
   const panel = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const returnFocus = useRef<HTMLButtonElement | null>(null);
@@ -243,7 +258,7 @@ function Terminal({ workspace: { state, apply: saveWorkspace, commitBuilderProje
   const hasPanelGrid = !auxiliaryPage && dashboard !== undefined;
   const inJournal = hasPanelGrid && dashboard.folderName === 'Journal';
   const brandMenu = state.brandDivider === false ? contextMenuHandlers(anchor => setMenuRequest({ ...anchor, kind: 'brand' })) : undefined;
-  useEffect(() => { document.title = auxiliaryPage ? auxiliaryPage + ' · Eagle' : dashboard ? `${dashboard.name} · Eagle` : 'Eagle'; }, [dashboard?.name, auxiliaryPage]);
+  useEffect(() => { document.title = monitorOpen ? 'API Monitor · Eagle' : auxiliaryPage ? auxiliaryPage + ' · Eagle' : dashboard ? `${dashboard.name} · Eagle` : 'Eagle'; }, [dashboard?.name, auxiliaryPage, monitorOpen]);
   useEffect(() => {
     setCatalogAnchor(null);
     setAppsMenu(null);
@@ -255,8 +270,14 @@ function Terminal({ workspace: { state, apply: saveWorkspace, commitBuilderProje
 
   function showSettings(section: NavigationSection) {
     if (section === 'sign-out') setAccountDialog('sign-out');
-    else if (section === 'users') setUsersOpen(true);
-    else void applyWorkspace({ type: 'open-settings', section });
+    else if (section === 'monitor') {
+      if (!canManageUsers) return;
+      if (!monitorOpen) window.history.pushState(null, '', monitorPath + window.location.search);
+      setMonitorOpen(true);
+    } else if (section === 'users') {
+      closeMonitor();
+      setUsersOpen(true);
+    } else void applyWorkspace({ type: 'open-settings', section });
     setOpen(false);
     setCatalogAnchor(null);
   }

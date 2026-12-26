@@ -230,8 +230,7 @@ export function TerminalAccess({ auth, config, isolated, problem }: {
       if (App) flushSync(update);
       else update();
     }, undefined, async () => {
-      App = window.location.pathname === '/admin/monitor'
-        ? (await import('../monitor/Monitor.tsx')).Monitor : (await import('../App.tsx')).App;
+      App = (await import('../App.tsx')).App;
     });
     session.current = watcher;
     return () => { watcher.close(); session.current = null; };

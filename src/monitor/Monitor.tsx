@@ -8,7 +8,7 @@ import './monitor.css';
 
 type Snapshot = { now: number; samples: Sample[] };
 
-export function Monitor({onSignOut}: {onSignOut?: () => void} = {}) {
+export function Monitor() {
   const actor = useContext(AccessActor);
   const admin = managesUsers(actor);
   const [snapshot, set] = useState<Snapshot>();
@@ -63,13 +63,9 @@ export function Monitor({onSignOut}: {onSignOut?: () => void} = {}) {
       document.removeEventListener('visibilitychange',read);
     };
   },[admin,actor?.id]);
-  return <main className="eagleMonitor">
-    <header><a href="/"><img src="/assets/eagle.png" alt=""/><img src="/assets/eagle-wordmark.svg" alt="Eagle"/></a>
-      <span>Admin</span><a href="/">Voltar ao Eagle</a>
-      {onSignOut && <button onClick={onSignOut}>Sair</button>}
-    </header>
+  return <div className="eagleMonitor">
     {!admin || denied ? <p role="alert">Acesso restrito a administradores.</p> :
       <ApiMonitor samples={snapshot?.samples ?? []} now={snapshot?.now ?? 0}
         refreshing={busy} reload={() => refresh.current()} failed={failed}/>}
-  </main>;
+  </div>;
 }
