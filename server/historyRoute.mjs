@@ -8,6 +8,8 @@
 // X-Eagle-History-TTL applies to the returned rows. A partial response also carries
 // X-Eagle-History-Retry in milliseconds for the omitted symbols only.
 //
+// `headBars` (1m, 5m and 30m only, above the default, at most MAX_RANGE_BARS): a larger head for a saved view.
+//
 // Ranges, for what the browser cache lacks: ?symbol=&interval=&before=&bars=[&after=]
 // - `before` (chart time, exclusive): the bars end before it. A historical view asks for its dates directly.
 // - `bars` (1 to MAX_RANGE_BARS): at most this many, the newest first; the visible bars plus the indicators' warm-up.
@@ -29,6 +31,7 @@
 // POST /api/chart-notice — a chart's notice, kept in SQLite (noticeResponse); GET /stats/notices reads them.
 import { quoteParams } from '../src/eagle/quoteSpec.ts';
 import { MAX_RANGE_BARS } from './historyPilot.mjs';
+import { headBarsQuery } from './historyRelay.mjs';
 import { historyIntervalOf, historySymbolFor, historyTimeframesFor, isHistoryInterval, isHistorySeries, isHistorySymbol } from '../src/chart/historyUniverse.ts';
 
 const RANGE = ['before', 'after', 'bars'];
@@ -53,6 +56,8 @@ export function failureReason(error) {
 /** Validates a history query and answers it from the pilot. Resolves to { status, body, headers }. */
 /** `signal`: the browser went away; a range nobody else waits for is withdrawn. */
 export async function historyResponse(pilot, params, signal) {
+  const headBars = headBarsQuery(params);
+  if (headBars === null) return json(400, 'Invalid headBars');
   if (params.has('symbols')) {
     const query = quoteParams(params);
     if (!query || !query.symbols.every(isHistorySymbol)) return json(400, 'Invalid quote batch');
@@ -84,7 +89,7 @@ export async function historyResponse(pilot, params, signal) {
   }
   const startedAt = performance.now();
   try {
-    const { state, entry, ttl } = query ? await pilot.range(symbol, interval, { ...query, signal }) : await pilot.get(symbol, interval);
+    const { state, entry, ttl } = query ? await pilot.range(symbol, interval, { ...query, signal }) : await pilot.get(symbol, interval, headBars);
     const calls = pilot.upstreamCalls(symbol, interval);
     const timing = [`cache;desc="${state}"`, `total;dur=${(performance.now() - startedAt).toFixed(1)}`];
     if (state === 'miss' || state === 'joined' || state === 'range') timing.push(`alpaca;dur=${entry.upstreamMs.toFixed(1)}`);

@@ -8,7 +8,7 @@ import { groupDailyBars, exchangeChartTime, nextTimeframeStart } from './barAggr
 import type { Bar } from './barAggregation.ts';
 import type { HistoryNeed } from './chartView.ts';
 import { HISTORY_INITIAL_BARS, HISTORY_SEARCH, historyIntervalOf, historyIntervalsFor, historySymbolFor,
-  historyTimeframesFor, isHistorySeries, isHistorySymbol } from './historyUniverse.ts';
+  historyTimeframesFor, isHistorySeries, isHistorySymbol, isIntradayBase } from './historyUniverse.ts';
 import type { HistoryInterval, HistoryTimeframe } from './historyUniverse.ts';
 import { INTRADAY_BASES, basePerBar, groupClock, intradayBase, intradayMinutes, intradayNeed, intradayStretch, isIntradayTimeframe, sameBar, sessionLimits } from './intraday.ts';
 import type { IntradayTimeframe, SessionMode } from './intraday.ts';
@@ -257,8 +257,11 @@ async function failureOf(response: Response) {
 // Quiet loads someone else came to wait for: they are told like any other.
 const awaited = new Set<string>();
 
-/** `quiet`: the bars go to the cache and the charts are not told yet (showHistory). `batch`: the request that brings this head. */
-function load(key: SeriesKey, request: 'head' | RangeRequest, quiet = false, batch?: HeadBatch): Promise<void> {
+/**
+ * `quiet`: the bars go to the cache and the charts are not told yet (showHistory). `batch`: the request that brings this head.
+ * `headBars`: a head larger than the default; a request already in flight is shared and the rest planned after it.
+ */
+function load(key: SeriesKey, request: 'head' | RangeRequest, quiet = false, batch?: HeadBatch, headBars?: number): Promise<void> {
   const id = requestId(key, request);
   // Two views approaching the same boundary can use the same page. Re-plan any remaining bars once it arrives.
   const pendingId = request === 'head' ? id : requestId(key, { ...request, bars: 0 });
@@ -269,6 +272,7 @@ function load(key: SeriesKey, request: 'head' | RangeRequest, quiet = false, bat
   }
   const [symbol, interval] = key.split('|');
   const params = new URLSearchParams({ symbol, interval });
+  if (headBars) params.set('headBars', String(headBars));
   if (request !== 'head') {
     params.set('before', String(request.before));
     params.set('bars', String(request.bars));
@@ -713,7 +717,7 @@ export function useStoredRanges(ranges: readonly StoredRange[]) {
  * starts before the need is met, and `atHead` that the stretch ends at the newest bar.
  */
 export function useChartRange(symbol?: HistorySymbol, interval?: HistoryInterval, need?: HistoryNeed, prefetch = false, prefetchScale = 1,
-  storedTarget = 0, block?: ScrollBlock) {
+  storedTarget = 0, block?: ScrollBlock, sizedHead = false) {
   const key = symbol && interval ? keyOf(symbol, interval) : undefined;
   useSeriesListeners(key ? [key] : [], need);
   useEffect(() => evict(), [key, need?.end, need?.bars]);
@@ -757,7 +761,11 @@ export function useChartRange(symbol?: HistorySymbol, interval?: HistoryInterval
   useEffect(() => {
     if (!key || !id || !page || !request || failure?.id === page) return;
     let active = true;
-    void load(key, request).catch((error: unknown) => {
+    // A cold intraday head of a known view asks at once for all the view needs, when that is above the default.
+    const wanted = Math.ceil(need!.bars);
+    const headBars = sizedHead && request === 'head' && !segment && need!.end === null && isIntradayBase(interval) &&
+      wanted > HISTORY_INITIAL_BARS[interval!] && wanted <= MAX_REQUEST_BARS ? wanted : undefined;
+    void load(key, request, false, undefined, headBars).catch((error: unknown) => {
       if (active) setFailure({ id: page, reason: error instanceof HistoryLoadError ? error.reason : 'unavailable' });
     });
     return () => { active = false; };
@@ -993,13 +1001,13 @@ export function groupDaily(daily: readonly Bar[], timeframe: HistoryTimeframe, f
  * also follows the session in progress (src/chart/liveSession.ts). `daily` holds the daily bars behind daily bars.
  */
 export function useTimeframeRange(symbol?: HistorySymbol, timeframe?: HistoryTimeframe, need?: HistoryNeed, prefetch = false, mode: SessionMode = 'regular',
-  recent = 0, visible = 0) {
+  recent = 0, visible = 0, sizedHead = false) {
   const source = useMemo(() => need && timeframe ? sourceNeed(need, timeframe, mode) : undefined, [timeframe, need, mode]);
   // `recent`: newest bars the chart shows when SQLite already holds them, beyond its need; never fetched for that alone.
   const storedTarget = recent && timeframe ? sourceNeed({ end: null, bars: recent }, timeframe, mode).need.bars : 0;
   // `visible`: candles on screen; with it, the historical scroll asks blocks sized by scrollBlock.
   const block = useMemo(() => visible && timeframe ? scrollBlock(visible, timeframe, mode) : undefined, [visible, timeframe, mode]);
-  const range = useChartRange(symbol, timeframe && historyIntervalOf(timeframe), source?.need, prefetch, source?.scale ?? 1, storedTarget, block);
+  const range = useChartRange(symbol, timeframe && historyIntervalOf(timeframe), source?.need, prefetch, source?.scale ?? 1, storedTarget, block, sizedHead);
   // A view of the newest bars asks for its session along with its history, so the first drawing can hold both. A view
   // of a date follows the session only once its bars reach the head.
   const latest = !baseline && need?.end === null;

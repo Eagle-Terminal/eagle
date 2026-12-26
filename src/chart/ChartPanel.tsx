@@ -126,7 +126,9 @@ type BuilderResults = ReturnType<typeof useBuilderPine>;
  * `switchTo`: a switch out of an older stretch, placed once the destination's newest bars are in (switchPlacement).
  */
 type Placement = { series: string; target: PlacedView | null; scale?: { series: string; low: number; high: number; exact?: true };
-  switchTo?: SwitchRequest; zoomedWhileLoading?: true };
+  switchTo?: SwitchRequest; zoomedWhileLoading?: true;
+  /** The panel opened with a view it had saved: its size is known before there are bars. */
+  saved?: true };
 
 type ChartSeries = {
   pane: Pane;
@@ -928,7 +930,9 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     const keepRange = historyPilot && !opening && !sameInterval && viewing.current.symbol === (symbol ?? '') && onScreen;
     const scale = opening && !fromTemplate && stored?.scale === 'manual' ? { series: seriesId, low: stored.priceLow!, high: stored.priceHigh! } :
       keepRange ? { series: seriesId, low: keepRange.low, high: keepRange.high, exact: true as const } : undefined;
-    placement.current = { series: seriesId, target: target && { ...target, symbol: symbol ?? '' }, scale, switchTo };
+    const saved = opening && !fromTemplate && !!reopened && target === reopened;
+    placement.current = { series: seriesId, target: target && { ...target, symbol: symbol ?? '' }, scale, switchTo,
+      ...(saved && { saved }) };
     if (fromTemplate) {
       const view = { ...fromTemplate, symbol: symbol ?? '' };
       localWrites.current[view.interval] = view;
@@ -954,9 +958,17 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   // Pine lookbacks can be dynamic. Keep a recent window ahead of the visible
   // range, so common rolling studies also have values at the left edge.
   const warmup = Math.max(indicatorWarmup(activeIndicators, settings.timeframe), studies.length ? HISTORY_RECENT_BARS : 0);
-  // Bars the plot holds at its current width and spacing: what a new view of the newest bars shows.
-  const plotBars = chart?.timeScale.width ? Math.ceil(chart.timeScale.width / chart.timeScale.spacing) : 0;
+  // A saved view of the newest intraday bars, until a gesture replaces it.
+  const followingSaved = intradayChart && !settings.staticMode && !!placement.current.saved && !!placement.current.target?.follow;
+  // Bars the plot holds at its current width and spacing: what a new view of the newest bars shows. A saved view leaves
+  // out the blank slots after the newest bar, which need no history.
+  // (Less a rounding error: a placed view of N bars must not count as N + 1.)
+  const blankSlots = followingSaved && chart?.timeScale.count ? Math.max(0, chart.timeScale.rightOffset) : 0;
+  const plotBars = chart?.timeScale.width ? Math.ceil(chart.timeScale.width / chart.timeScale.spacing - blankSlots - 1e-6) : 0;
   const switching = !!placement.current.switchTo;
+  // Until the first bars place that view, the plot still has its default spacing: only the view says how many bars it
+  // will show.
+  const placingSaved = followingSaved && !chart?.timeScale.count;
   const range = settings.staticMode ? settings.staticRange : undefined;
   const need = useMemo(() => {
     // A switch out of an older stretch first asks for the destination's 300 newest bars (the rule counts them), then
@@ -977,12 +989,12 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     if (grouped) return { end: null, bars: Math.max(view.bars, HISTORY_RECENT_BARS + warmup) };
     // An intraday one asks only for what fills the plot and warms up the indicators: older bars come from SQLite when it
     // holds them (`recent` below) and otherwise from Alpaca as the user scrolls towards them.
-    if (intradayChart) return { end: null, bars: Math.max(view.bars, plotBars + warmup) };
+    if (intradayChart) return { end: null, bars: Math.max(view.bars, (placingSaved ? 0 : plotBars) + warmup) };
     return view;
-  }, [switching, range, pilotTimeframe, cryptoPair, extended, mode, activeView, warmup, grouped, intradayChart, plotBars]);
+  }, [switching, range, pilotTimeframe, cryptoPair, extended, mode, activeView, warmup, grouped, intradayChart, plotBars, placingSaved]);
   // Validated first on the intraday timeframes: their scroll blocks follow the visible candles (scrollBlock).
   const history = useTimeframeRange(pilotSymbol, pilotTimeframe, need, userView?.series === seriesId && !placement.current.target, mode,
-    intradayChart ? HISTORY_RECENT_BARS + warmup : 0, intradayChart ? plotBars : 0);
+    intradayChart ? HISTORY_RECENT_BARS + warmup : 0, intradayChart ? plotBars : 0, placingSaved);
   // A series opens only once it fills the plot and warms up the indicators (or the history ends there), and at the
   // newest bars once the session in progress is in too: until then the panel keeps the loading notice instead of drawing
   // a partial chart that would change under the user's eyes. A view of a date follows its history alone.
@@ -1388,6 +1400,7 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     if (view && `${template.symbol ?? symbol ?? ''}|${timeframe}` === seriesId) {
       // Same series: the template's window applies now.
       placement.current.target = view;
+      placement.current.saved = undefined;
       setUserView(undefined);
       if (chart) restoreView(chart, view);
       localWrites.current[view.interval] = view;

@@ -3,6 +3,7 @@
 // it; the least recently used series are dropped when the cache reaches its byte limit. Crypto pairs (BTC/USD) come
 // from Alpaca's crypto bars instead, on the UTC day: each day is a session, weekends included (CRYPTO).
 import { createBatchQuotes } from './batchQuotes.mjs';
+import { headBarsQuery } from './historyRelay.mjs';
 import { exchangeChartTime } from './chartTime.mjs';
 import { HISTORY_FLOOR } from './historyStore.mjs';
 import { usRegularClose } from '../src/dashboard/marketSessions.ts';
@@ -258,13 +259,15 @@ async function loadSeries({ symbol, interval, session, now, wanted, ...rest }) {
   const { timeframe, lookbackDays } = INTERVALS.get(interval);
   const expectedNewest = market.expectedNewest(interval, session);
   const end = market.end(session, now);
+  const sized = wanted > INTERVALS.get(interval).bars;
   const { bars, pages, reachedStart, newest } = await fetchBars({
     symbol, timeframe, start: end - lookbackDays * DAY, end, wanted, maxPages: MAX_PAGES, strict: true, ...rest,
   });
   if (!bars.length) throw new Error('Missing chart history');
   if (market.dateOf(newest) > session) throw new Error('Chart history includes an unfinished session');
   // The right date is not enough: an hourly series also needs the session's final post-market hour.
-  return { bars, complete: newest >= expectedNewest, pages, reachedStart };
+  // A larger head may run out of the lookback window, which says nothing about where the history starts.
+  return { bars, complete: newest >= expectedNewest, pages, reachedStart: reachedStart && !(sized && bars.length < wanted) };
 }
 
 /**
@@ -815,11 +818,11 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
     }
   }
 
-  function start(key, symbol, interval, session, at) {
+  function start(key, symbol, interval, session, at, wanted) {
     const count = countersFor(key);
     count.misses++;
     const turn = ticketFor(symbol);
-    const request = load({ key, symbol, interval, session, at, wanted: initialBars(interval), count, head: true, ticket: turn.ticket }).then(result => {
+    const request = load({ key, symbol, interval, session, at, wanted, count, head: true, ticket: turn.ticket }).then(result => {
       const tally = tallies.get(key);
       // A load of an older session that ends after a newer one started is returned to its own callers only.
       const outdated = tally && tally.session > session.date;
@@ -831,9 +834,12 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
       const json = JSON.stringify({ symbol, interval, session: session.date, complete: result.complete, reachedStart: result.reachedStart,
         revision: result.revision, bars: result.bars });
       const loadedAt = now();
+      // A larger head cut short (a failure after the stored bars) covers only what it holds.
+      const covered = result.reachedStart || result.bars.length >= wanted ? wanted
+        : Math.max(Math.min(wanted, initialBars(interval)), result.bars.length);
       const entry = {
         key, symbol, interval, session: session.date, complete: result.complete, json, bytes: Buffer.byteLength(json),
-        bars: result.bars.length, revision: result.revision, pages: result.pages, reachedStart: result.reachedStart, upstreamMs: result.upstreamMs, storeMs: result.storeMs,
+        bars: result.bars.length, wanted: covered, revision: result.revision, pages: result.pages, reachedStart: result.reachedStart, upstreamMs: result.upstreamMs, storeMs: result.storeMs,
         queueMs: result.queueMs,
         loadedAt, lastAccess: loadedAt, retryAt: loadedAt + settings.incompleteRetryMs, attempts,
       };
@@ -859,6 +865,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
       log(`Chart history ${symbol} ${interval}: ${error.message}`);
       throw error;
     }).finally(() => { turn.done(); pending.delete(loadKey(key, session.date)); });
+    request.wanted = wanted;
     pending.set(loadKey(key, session.date), request);
     return request;
   }
@@ -1004,49 +1011,81 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
   });
 
   // The stored newest bars of a series, served as `stale` when Alpaca fails and the cache no longer holds the series.
-  function storedHead(key, symbol, interval) {
-    const head = settings.store?.head(key, initialBars(interval));
+  function storedHead(key, symbol, interval, wanted) {
+    // One more bar than asked tells whether the answer leaves older stored bars out.
+    const head = settings.store?.head(key, wanted + 1);
     if (!head?.bars.length) return undefined;
     const info = settings.store.info(key);
-    const json = JSON.stringify({ symbol, interval, session: info?.session, complete: !!info?.complete, reachedStart: head.span.start <= HISTORY_FLOOR,
-      revision: info?.resets ?? 0, bars: head.bars });
-    return { key, symbol, interval, session: info?.session, complete: !!info?.complete, json, bytes: Buffer.byteLength(json), bars: head.bars.length,
-      pages: 0, reachedStart: head.span.start <= HISTORY_FLOOR, upstreamMs: 0, loadedAt: now(), lastAccess: now(), retryAt: now(), attempts: 0 };
+    const bars = head.bars.slice(-wanted);
+    const reachedStart = head.bars.length <= wanted && head.span.start <= HISTORY_FLOOR;
+    const json = JSON.stringify({ symbol, interval, session: info?.session, complete: !!info?.complete, reachedStart,
+      revision: info?.resets ?? 0, bars });
+    return { key, symbol, interval, session: info?.session, complete: !!info?.complete, json, bytes: Buffer.byteLength(json), bars: bars.length,
+      pages: 0, reachedStart, upstreamMs: 0, loadedAt: now(), lastAccess: now(), retryAt: now(), attempts: 0 };
   }
 
-  async function get(symbol, interval) {
+  // The one cached head of a series may hold more than a request asks for: it gets the newest bars only.
+  function headOf(entry, wanted) {
+    if (entry.bars <= wanted) return entry;
+    const data = JSON.parse(entry.json);
+    const json = JSON.stringify({ ...data, reachedStart: false, bars: data.bars.slice(-wanted) });
+    return { ...entry, json, bytes: Buffer.byteLength(json), bars: wanted, reachedStart: false };
+  }
+
+  /** `headBars`: a head larger than the default, for an intraday view that shows more. */
+  async function get(symbol, interval, headBars) {
     if (!isHistorySymbol(symbol)) throw new Error('Unsupported symbol');
     if (!isHistorySeries(symbol, interval)) throw new Error('Unsupported interval');
+    if (headBars !== undefined && headBarsQuery(new URLSearchParams({ symbol, interval, headBars })) !== headBars) {
+      throw new Error('Unsupported head size');
+    }
     const key = seriesKey(symbol, interval);
     const count = countersFor(key);
     count.requests++;
-    const at = now();
-    const session = marketOf(symbol).closed(at, settings.availableAfterMinutes);
-    const cached = cache.get(key);
-    if (cached?.session === session.date && cached.revision === settings.store?.revision(key) && (settled(cached) || at < cached.retryAt)) {
-      count.hits++;
-      cached.lastAccess = at;
-      return { state: 'hit', entry: cached, ttl: ttl(cached, session, at) };
+    const wanted = headBars ?? initialBars(interval);
+    let at, session, request;
+    for (;;) {
+      at = now();
+      session = marketOf(symbol).closed(at, settings.availableAfterMinutes);
+      const cached = cache.get(key);
+      // An incomplete head is not loaded again before its retry just because more bars are asked. Without a store a larger
+      // head would ask Alpaca again for the bars already held: the smaller one is served and the browser asks for the rest.
+      if (cached?.session === session.date && cached.revision === settings.store?.revision(key) && (settled(cached) || at < cached.retryAt) &&
+        (!settings.store || cached.wanted >= wanted || cached.reachedStart || !cached.complete)) {
+        count.hits++;
+        cached.lastAccess = at;
+        return { state: 'hit', entry: headOf(cached, wanted), ttl: ttl(cached, session, at) };
+      }
+      request = pending.get(loadKey(key, session.date));
+      if (!request || !settings.store || request.wanted >= wanted) break;
+      // A smaller load is in flight: wait for it, so that the next one finds its bars in the store.
+      await request.catch(() => {});
     }
     const failure = failures.get(key);
     const backingOff = failure?.session === session.date && at < failure.until;
-    let request = pending.get(loadKey(key, session.date));
     let state = 'joined';
     if (request) count.joined++;
-    else if (!backingOff) { request = start(key, symbol, interval, session, at); state = 'miss'; }
+    else if (!backingOff) { request = start(key, symbol, interval, session, at, wanted); state = 'miss'; }
     try {
       if (!request) throw new Error(failure.message);
       const entry = await request;
       entry.lastAccess = now();
-      return { state, entry, ttl: ttl(entry, session, now()) };
+      return { state, entry: headOf(entry, wanted), ttl: ttl(entry, session, now()) };
     } catch (error) {
+      const cached = cache.get(key);
+      // Only the larger head failed: the complete one of this session stays valid, and the browser asks for the rest.
+      if (cached?.session === session.date && cached.complete && cached.revision === settings.store?.revision(key)) {
+        cached.lastAccess = now();
+        return { state: 'hit', entry: headOf(cached, wanted), ttl: ttl(cached, session, now()) };
+      }
       // Keep serving the previous closed history while Alpaca is unavailable, if it is still cached.
-      const previous = cache.get(key) ?? storedHead(key, symbol, interval);
+      // Never bars of an adjustment the store has replaced.
+      const previous = cached && cached.revision === settings.store?.revision(key) ? cached : storedHead(key, symbol, interval, wanted);
       const retry = failures.get(key);
       if (previous && retry) {
         count.stale++;
         previous.lastAccess = now();
-        return { state: 'stale', entry: previous, ttl: Math.max(0, retry.until - now()) };
+        return { state: 'stale', entry: headOf(previous, wanted), ttl: Math.max(0, retry.until - now()) };
       }
       if (!request) count.refused++;
       throw error;
