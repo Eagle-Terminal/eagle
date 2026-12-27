@@ -86,17 +86,6 @@ const TIME_NAVIGATION_BUTTONS = [
   ['zoomOut', '−', 'Zoom out'],
 ] as const;
 
-function ChartNavigation({ chart, visibility, left, top }: {
-  chart: Chart; visibility: 'On hover' | 'Always'; left: string; top: string;
-}) {
-  return <div className="chart-navigation" role="group" aria-label="Chart navigation" data-visibility={visibility} style={{ left, top }}>
-    {TIME_NAVIGATION_BUTTONS.map(([action, icon, label]) =>
-      <button key={action} type="button" aria-label={label} title={label} onClick={() => navigateTime(chart, action)}>
-        {icon}
-      </button>)}
-  </div>;
-}
-
 function resetDrawing(drawing: Drawing) {
   const { style, options } = toolDefaults(drawing.type);
   drawing.style = style;
@@ -793,6 +782,78 @@ function ChartDataLine({ chart, bars, staticEnd, symbol, fundamentals, dataValue
   </>;
 }
 
+/**
+ * The plot and the controls placed over it. The layout and the hovered pane live here, so a layout change or a pointer
+ * move renders this part alone; `overlays` and `dataLine` keep their identity meanwhile and are not rendered again.
+ */
+function ChartLayoutView({ chart, onChart, label, navigationVisibility, staticMode, indicators, studySeries, moveStudy, overlays, dataLine }: {
+  chart: Chart | null; onChart: (chart: Chart | null) => void; label: string;
+  navigationVisibility: 'On hover' | 'Always' | 'Never'; staticMode?: boolean;
+  indicators: ChartSettings['indicators']; studySeries: Map<string, StudySeries>;
+  moveStudy: (id: string, direction: -1 | 1) => void;
+  overlays: ReactNode;
+  /** Over the price pane; null: no overlay. */
+  dataLine: ReactNode;
+}) {
+  const [layout, setLayout] = useState<LayoutEvent>();
+  const [hoveredPane, setHoveredPane] = useState(-1);
+  // A child's layout effect: it listens in the commit that brings the chart, before the first frame emits the layout.
+  useLayoutEffect(() => chart?.on('layout', setLayout), [chart]);
+  // A resize only moves the group: the buttons keep their identity and are not rendered again.
+  const navigationButtons = useMemo(() => chart && TIME_NAVIGATION_BUTTONS.map(([action, icon, label]) =>
+    <button key={action} type="button" aria-label={label} title={label} onClick={() => navigateTime(chart, action)}>
+      {icon}
+    </button>), [chart]);
+  const priceIndex = chart?.panes.findIndex(pane => pane === chart.drawings.pane) ?? -1;
+  const pricePane = layout?.panes[priceIndex];
+  const priceTop = chart?.height && pricePane ? `${100 * pricePane.top / chart.height}%` : undefined;
+  return <>
+    <ChartView className="chart-panel-canvas" options={CHART_OPTIONS} onChart={onChart}
+      aria-label={label}
+      onPointerMove={event => {
+        if (!chart || !layout || event.pointerType === 'touch') return;
+        const rect = event.currentTarget.getBoundingClientRect();
+        const y = chart.height * (event.clientY - rect.top) / rect.height;
+        setHoveredPane(event.clientX < rect.left || event.clientX >= rect.right ? -1 :
+          layout.panes.findIndex(pane => y >= pane.top && y < pane.top + pane.height));
+      }}
+      onPointerLeave={() => setHoveredPane(-1)}>
+      {chart && layout && chart.width > 0 && chart.height > 0 && pricePane && pricePane.height > 0 &&
+        !staticMode && navigationVisibility !== 'Never' &&
+        <div className="chart-navigation" role="group" aria-label="Chart navigation" data-visibility={navigationVisibility}
+          style={{ left: `${100 * (layout.plotLeft + layout.plotWidth / 2) / chart.width}%`,
+            top: `${100 * (pricePane.top + pricePane.height) / chart.height}%` }}>
+          {navigationButtons}
+        </div>}
+      {chart && layout && indicators.map(indicator => {
+        const pane = studySeries.get(indicator.id)?.pane;
+        const index = pane ? chart.panes.indexOf(pane) : -1;
+        const bounds = layout.panes[index];
+        if (index === priceIndex || !bounds?.height || !layout.plotWidth || !chart.width || !chart.height) return null;
+        const label = indicatorLabel(indicator);
+        return <div key={indicator.id} className="chart-indicator-move" role="group" aria-label={`${label} position`}
+          data-hovered={index === hoveredPane || undefined}
+          style={{ left: `${100 * (layout.plotLeft + layout.plotWidth) / chart.width}%`, top: `${100 * bounds.top / chart.height}%` }}>
+          <button type="button" aria-label={`Move ${label} up`} title="Move up" disabled={index === 0}
+            onClick={() => moveStudy(indicator.id, -1)}>↑</button>
+          <button type="button" aria-label={`Move ${label} down`} title="Move down" disabled={index === chart.panes.length - 1}
+            onClick={() => moveStudy(indicator.id, 1)}>↓</button>
+        </div>;
+      })}
+    </ChartView>
+    {overlays}
+    {dataLine && <div className="chart-price-overlay" style={{ top: priceTop }}>{dataLine}</div>}
+  </>;
+}
+
+/** Bars the plot holds at its current width and spacing; a followed saved view leaves out the blank slots. */
+function plotCapacity(chart: Chart | null, followingSaved: boolean) {
+  if (!chart?.timeScale.width) return 0;
+  const blankSlots = followingSaved && chart.timeScale.count ? Math.max(0, chart.timeScale.rightOffset) : 0;
+  // (There, less a rounding error: a placed view of N bars must not count as N + 1.)
+  return Math.ceil(chart.timeScale.width / chart.timeScale.spacing - blankSlots - (followingSaved ? 1e-6 : 0));
+}
+
 export default function ChartPanel({ symbol, fundamentals, header, settings, library, update, updateLibrary, openPublicLibrary,
   panelId, syncGroup, syncSettings, setSync, applyToDashboard, views, saveView, size = 'normal', selectSymbol, searchSymbols, company, events, dashboardId, drawingSources = [], openDrawingSource, wingSettings }: {
   symbol: string | null; header: (controls: ChartHeaderControls) => ReactNode;
@@ -817,9 +878,6 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
 }) {
   const scaleZoom = size === 'small' ? 0.85 : size === 'large' ? 1.15 : 1;
   const [chart, setChart] = useState<Chart | null>(null);
-  const [layout, setLayout] = useState<LayoutEvent>();
-  const [hoveredPane, setHoveredPane] = useState(-1);
-  useLayoutEffect(() => chart?.on('layout', setLayout), [chart]);
   const [menu, setMenu] = useState<OpenMenu>();
   const shownMenu = useRef(menu);
   shownMenu.current = menu;
@@ -954,14 +1012,21 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   const followingSaved = intradayChart && !settings.staticMode && !!placement.current.saved && !!placement.current.target?.follow;
   // Bars the plot holds at its current width and spacing: what a new view of the newest bars shows. A saved view leaves
   // out the blank slots after the newest bar, which need no history.
-  // (There, less a rounding error: a placed view of N bars must not count as N + 1.)
-  const blankSlots = followingSaved && chart?.timeScale.count ? Math.max(0, chart.timeScale.rightOffset) : 0;
-  const plotBars = chart?.timeScale.width ?
-    Math.ceil(chart.timeScale.width / chart.timeScale.spacing - blankSlots - (followingSaved ? 1e-6 : 0)) : 0;
+  const plotBars = plotCapacity(chart, followingSaved);
   const switching = !!placement.current.switchTo;
   // Until the first bars place that view, the plot still has its default spacing: only the view says how many bars it
   // will show.
   const placingSaved = followingSaved && !chart?.timeScale.count;
+  // The panel reads the plot's size while rendering: a layout renders it again only when what it read has changed.
+  // Only intraday and grouped timeframes use that size; the others (1D) do not render again for it.
+  const sized = intradayChart || grouped;
+  const measured = useRef({ sized, followingSaved, plotBars, placingSaved });
+  measured.current = { sized, followingSaved, plotBars, placingSaved };
+  useLayoutEffect(() => chart?.on('layout', () => {
+    const { sized, followingSaved, plotBars, placingSaved } = measured.current;
+    if (!sized) return;
+    if (plotCapacity(chart, followingSaved) !== plotBars || (followingSaved && !chart.timeScale.count) !== placingSaved) rerender();
+  }), [chart]);
   const range = settings.staticMode ? settings.staticRange : undefined;
   const need = useMemo(() => {
     // A switch out of an older stretch first asks for the destination's 300 newest bars (the rule counts them), then
@@ -1552,9 +1617,6 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   const savedNavigation = appearance.advanced?.navigationVisibility;
   const navigationVisibility = savedNavigation === 'Always' || savedNavigation === 'Never'
     ? savedNavigation : CHART_NAVIGATION_VISIBILITY[0];
-  const priceIndex = chart?.panes.findIndex(pane => pane === chart.drawings.pane) ?? -1;
-  const pricePane = layout?.panes[priceIndex];
-  const priceTop = chart?.height && pricePane ? `${100 * pricePane.top / chart.height}%` : undefined;
   return <>
     {header({
       shortcuts: <ChartShortcuts toolbar={toolbar} capacity={capacity} shortcuts={shown} isActive={activeShortcut}
@@ -1605,55 +1667,27 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
           setMenu({ kind: 'search', anchor: pin });
         }}>
         <div className="chart-plot">
-        <ChartView className="chart-panel-canvas" options={CHART_OPTIONS} onChart={setChart}
-          aria-label={`${symbol ?? 'Historical'} chart`}
-          onPointerMove={event => {
-            if (!chart || !layout || event.pointerType === 'touch') return;
-            const rect = event.currentTarget.getBoundingClientRect();
-            const y = chart.height * (event.clientY - rect.top) / rect.height;
-            setHoveredPane(event.clientX < rect.left || event.clientX >= rect.right ? -1 :
-              layout.panes.findIndex(pane => y >= pane.top && y < pane.top + pane.height));
-          }}
-          onPointerLeave={() => setHoveredPane(-1)}>
-          {chart && layout && chart.width > 0 && chart.height > 0 && pricePane && pricePane.height > 0 &&
-            !settings.staticMode && navigationVisibility !== 'Never' &&
-            <ChartNavigation chart={chart} visibility={navigationVisibility}
-              left={`${100 * (layout.plotLeft + layout.plotWidth / 2) / chart.width}%`}
-              top={`${100 * (pricePane.top + pricePane.height) / chart.height}%`} />}
-          {chart && layout && activeIndicators.map(indicator => {
-            const pane = studySeries.get(indicator.id)?.pane;
-            const index = pane ? chart.panes.indexOf(pane) : -1;
-            const bounds = layout.panes[index];
-            if (index === priceIndex || !bounds?.height || !layout.plotWidth || !chart.width || !chart.height) return null;
-            const label = indicatorLabel(indicator);
-            return <div key={indicator.id} className="chart-indicator-move" role="group" aria-label={`${label} position`}
-              data-hovered={index === hoveredPane || undefined}
-              style={{ left: `${100 * (layout.plotLeft + layout.plotWidth) / chart.width}%`, top: `${100 * bounds.top / chart.height}%` }}>
-              <button type="button" aria-label={`Move ${label} up`} title="Move up" disabled={index === 0}
-                onClick={() => moveStudy(indicator.id, -1)}>↑</button>
-              <button type="button" aria-label={`Move ${label} down`} title="Move down" disabled={index === chart.panes.length - 1}
-                onClick={() => moveStudy(indicator.id, 1)}>↓</button>
-            </div>;
-          })}
-        </ChartView>
-        {chart && Array.from(builderResults, ([id, result]) => {
-          const pane = studySeries.get(id)?.pane;
-          return pane && result.graphics ? <PineOverlay key={id} chart={chart} pane={pane} result={result.graphics} /> : null;
-        })}
-        {emptyRange && <div className="chart-static-empty" role="status">No bars in this range.</div>}
-        {!emptyRange && <div className="chart-price-overlay" style={{ top: priceTop }}>
-          <div className="chart-overlay">
-          <ChartDataLine chart={chart} bars={bars} symbol={metricSymbol} dataValues={historicalStatic ? undefined : dataValues}
-            fundamentals={metricSymbol ? fundamentals : undefined} timeframe={settings.timeframe} appearance={appearance} utc={cryptoPair}
-            indicators={activeIndicators} seriesByStudy={studySeries} selectedId={selectedIndicator?.id}
-            staticEnd={fixed && 'to' in fixed ? fixed.to : undefined}
-            pilotControls={<>
-              {symbol && appearance.advanced?.dataSymbol !== false && <span>{symbol}</span>}
-              {appearance.advanced?.dataTimeframe !== false && <span>{settings.timeframe}</span>}
-            </>}
-            open={(anchor, id) => { setContext(undefined); toggle('indicator', anchor, id); }} />
-          </div>
-        </div>}
+        <ChartLayoutView chart={chart} onChart={setChart} label={`${symbol ?? 'Historical'} chart`}
+          navigationVisibility={navigationVisibility} staticMode={settings.staticMode}
+          indicators={activeIndicators} studySeries={studySeries} moveStudy={moveStudy}
+          overlays={<>
+            {chart && Array.from(builderResults, ([id, result]) => {
+              const pane = studySeries.get(id)?.pane;
+              return pane && result.graphics ? <PineOverlay key={id} chart={chart} pane={pane} result={result.graphics} /> : null;
+            })}
+            {emptyRange && <div className="chart-static-empty" role="status">No bars in this range.</div>}
+          </>}
+          dataLine={!emptyRange && <div className="chart-overlay">
+            <ChartDataLine chart={chart} bars={bars} symbol={metricSymbol} dataValues={historicalStatic ? undefined : dataValues}
+              fundamentals={metricSymbol ? fundamentals : undefined} timeframe={settings.timeframe} appearance={appearance} utc={cryptoPair}
+              indicators={activeIndicators} seriesByStudy={studySeries} selectedId={selectedIndicator?.id}
+              staticEnd={fixed && 'to' in fixed ? fixed.to : undefined}
+              pilotControls={<>
+                {symbol && appearance.advanced?.dataSymbol !== false && <span>{symbol}</span>}
+                {appearance.advanced?.dataTimeframe !== false && <span>{settings.timeframe}</span>}
+              </>}
+              open={(anchor, id) => { setContext(undefined); toggle('indicator', anchor, id); }} />
+          </div>} />
         {!bars.length && historyStatus && <div className="chart-history-status">
           <span role="status">{historyStatus.text}</span>
           {historyStatus.retry && <button type="button" onClick={() => {
