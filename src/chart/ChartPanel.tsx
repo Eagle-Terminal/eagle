@@ -821,6 +821,8 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   const [hoveredPane, setHoveredPane] = useState(-1);
   useLayoutEffect(() => chart?.on('layout', setLayout), [chart]);
   const [menu, setMenu] = useState<OpenMenu>();
+  const shownMenu = useRef(menu);
+  shownMenu.current = menu;
   const [context, setContext] = useState<ChartContext>();
   const [rangeSelection, setRangeSelection] = useState<{ id: string; first?: number }>();
   const toolbar = useRef<HTMLDivElement>(null);
@@ -1336,14 +1338,28 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     if (isDrawingTemplate(key)) updateLibrary(current => toggleDrawingFavorite(current, symbolKey, key));
     else updateLibrary(current => toggleChartFavorite(current, key));
   }
-  function choose(action: (current: ChartSettings) => ChartSettings) {
-    update(action);
-    close(true);
+  /** Closes the menu a choice came from once it is accepted; a refused or failed save keeps it open. */
+  async function choose(action: (current: ChartSettings) => ChartSettings, target?: string) {
+    const asked = menu;
+    // A choice that changes nothing is not saved, and is not a failure either.
+    let unchanged = false;
+    try {
+      const saved = await update(current => {
+        const next = action(current);
+        unchanged = next === current;
+        return next;
+      }, target);
+      if (!saved && !unchanged) return;
+    } catch (error) {
+      console.error('Could not save the chart choice.', error);
+      return;
+    }
+    if (asked && shownMenu.current === asked) close(true);
   }
   function addIndicator(kind: IndicatorKind) {
     const defaults = library.indicatorDefaults?.[kind];
     const indicator = defaults ? { ...structuredClone(defaults), kind, id: crypto.randomUUID() } : newIndicator(kind);
-    choose(current => kind === 'volume' && current.indicators.some(item => item.kind === kind) ? current :
+    void choose(current => kind === 'volume' && current.indicators.some(item => item.kind === kind) ? current :
       { ...current, indicators: [...current.indicators, indicator] });
   }
   function addBuilderIndicator(project: SavedIndicator) {
@@ -1352,7 +1368,7 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     const indicator = defaults?.builder?.id === project.id ? {
       ...structuredClone(defaults), id: fresh.id, kind: fresh.kind, builder: { ...defaults.builder, name: project.name },
     } : fresh;
-    choose(current => ({ ...current, indicators: [...current.indicators, indicator] }));
+    void choose(current => ({ ...current, indicators: [...current.indicators, indicator] }));
   }
   function setDrawing(next: ToolId | null) {
     close();
@@ -1403,8 +1419,7 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
       localWrites.current[view.interval] = view;
       saveView?.(view);
     } else templateView.current = view ? { timeframe, view } : null;
-    void update(current => ({ ...current, ...template.settings, timeframe }), template.symbol);
-    close(true);
+    void choose(current => ({ ...current, ...template.settings, timeframe }), template.symbol);
   }
   function removeIndicator(id: string) {
     void update(current => ({ ...current, indicators: current.indicators.filter(item => item.id !== id) }));
@@ -1464,12 +1479,12 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     ...INDICATORS.map(item => ({ key: 'indicator:' + item.id, label: item.name, short: item.short, activate: () => addIndicator(item.id) })),
     ...saved.map(item => ({ key: 'indicator:builder:' + item.id, label: item.name,
       short: item.name.slice(0, 3).toUpperCase(), activate: () => addBuilderIndicator(item) })),
-    ...CHART_TYPES.map(item => ({ key: 'type:' + item.id, label: item.name, short: item.short, icon: CHART_TYPE_ICONS[item.id], activate: () => choose(current => ({ ...current, type: item.id })) })),
+    ...CHART_TYPES.map(item => ({ key: 'type:' + item.id, label: item.name, short: item.short, icon: CHART_TYPE_ICONS[item.id], activate: () => void choose(current => ({ ...current, type: item.id })) })),
     ...[...TIMEFRAMES, ...(library.customTimeframes ?? []).map(timeframeInfo)].filter(item => symbolTimeframes.some(timeframe => timeframe === item.id)).map(item => ({
       key: 'timeframe:' + item.id, label: item.name, short: item.short,
       barShort: item.id.endsWith('m') ? String(timeframeCount(item.id))
         : item.id.endsWith('h') ? String(timeframeCount(item.id) * 60) : undefined,
-      activate: () => choose(current => ({ ...current, timeframe: item.id })), prepare: () => prepareTimeframe(item.id) })),
+      activate: () => void choose(current => ({ ...current, timeframe: item.id })), prepare: () => prepareTimeframe(item.id) })),
     ...drawingShortcuts(setDrawing),
     ...Object.entries(library.drawingTemplates ?? {}).flatMap(([tool, templates]) =>
       (templates ?? []).map(template => ({ key: `drawingTemplate:${tool}:${template.name}`, label: template.name,

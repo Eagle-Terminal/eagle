@@ -213,8 +213,10 @@ export function StrategiesPanel({ strategies, folders, lists, selected, onSelect
     if (!name) return;
     const id = crypto.randomUUID();
     const ok = await apply({ type: 'update-strategy-folders', update: current => [...current, { id, name }] });
-    setNewFolder(undefined);
-    if (ok) onFolder(id);
+    if (!ok) return;
+    // A name typed while this one was saving stays.
+    setNewFolder(current => current?.trim() === name ? undefined : current);
+    onFolder(id);
   }
 
   function start(item?: Strategy) {

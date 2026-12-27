@@ -1,4 +1,4 @@
-import { byLabel, cleanup, render } from '../../test/render.mjs';
+import { byLabel, cleanup, click, render } from '../../test/render.mjs';
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
 import { act, useState } from 'react';
@@ -50,6 +50,33 @@ it('refreshes every cached numeric cell when the quote or history mode changes',
   assert.deepEqual(values(), Array(20).fill('456,00'));
   await act(async () => showHistory());
   assert.deepEqual(values(), Array(20).fill('—'));
+});
+
+it('keeps the column chooser open until its own columns are saved', async t => {
+  t.mock.method(console, 'error', () => {});
+  let answer = async () => false;
+  const list = { ...DEFAULT_MARKET.lists[0], columns: [{ id: 'custom:Formula:1' as const, label: 'Value', formula: 'PRICE' }] };
+  await render(<WatchlistTable list={list} data={DEFAULT_MARKET as MarketData} symbols={['AAPL']} pinned={new Set()}
+    historical={false} selected="AAPL" selectSymbol={() => {}} update={() => answer()} apply={async () => true}
+    rowDragEnabled={false} emptyMessage="" showCompare={false} onCompare={() => {}} />);
+  const menu = () => document.querySelector('[role="menu"][aria-label="Add column"]');
+  const add = () => click([...menu()!.querySelectorAll('button')].find(button => button.textContent === 'Ticker')!);
+  await click(byLabel('Add column'));
+  await add();
+  assert.ok(menu(), 'refused');
+  answer = async () => { throw new Error('Storage unavailable'); };
+  await add();
+  assert.ok(menu(), 'failed');
+  let finish!: (saved: boolean) => void;
+  answer = () => new Promise<boolean>(resolve => { finish = resolve; });
+  await add();
+  await click(byLabel('Add column'));
+  await click(byLabel('Add column'));
+  await act(async () => finish(true));
+  assert.ok(menu(), 'a newer chooser stays');
+  answer = async () => true;
+  await add();
+  assert.equal(menu(), null);
 });
 
 describe('watchlist arrow keys', () => {

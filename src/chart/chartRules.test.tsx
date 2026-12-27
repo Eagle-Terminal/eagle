@@ -192,6 +192,25 @@ const viewOf = (chart: Chart) => ({ spacing: chart.timeScale.spacing, rightOffse
 const timeAtX = (chart: Chart, x: number) => chart.timeAt(Math.round(chart.timeScale.xToIndex(x)));
 const priceRange = (chart: Chart) => [chart.panes[0].scale.yToPrice(0), chart.panes[0].scale.yToPrice(300)];
 
+it('keeps the chart menu and the focus until a choice is saved', async () => {
+  let answer = async () => false;
+  await render(<ChartPanel symbol={null} header={({ open }) => <button type="button" aria-label="Open chart tools"
+    onClick={event => open('picker', event.currentTarget)} />} settings={DEFAULT_CHART} library={DEFAULT_CHART_LIBRARY}
+    update={() => answer()} updateLibrary={() => {}} panelId="choices" syncGroup={new ChartSyncGroup()} />);
+  const menu = () => document.querySelector('[aria-label="Chart tools"]');
+  const button = (text: string) => [...menu()!.querySelectorAll('button')].find(item => item.textContent === text)!;
+  const anchor = byLabel('Open chart tools') as HTMLButtonElement;
+  await click(anchor);
+  await click(button('Chart Types'));
+  await click(button('Candles'));
+  assert.ok(menu());
+  assert.notEqual(document.activeElement, anchor);
+  answer = async () => true;
+  await click(button('Candles'));
+  assert.equal(menu(), null);
+  assert.equal(document.activeElement, anchor);
+});
+
 it('uses minute history for opening ranges on coarser intraday charts', async () => {
   const service = chartService();
   try {
