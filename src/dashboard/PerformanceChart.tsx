@@ -1,7 +1,6 @@
 import { useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { BubbleChartPicker } from './BubbleChartPicker.tsx';
-import { historyPilot } from '../chart/historyPilot.ts';
 import { bubbleSourceGroups, bubbleSources, chartSourceSymbols } from './bubbleChart.ts';
 import { ChartTemplates } from './ChartTemplates.tsx';
 import type { MarketData } from './marketData.ts';
@@ -24,7 +23,7 @@ function label(field: PerformanceField, value?: number) {
 }
 
 function usePerformanceView(data: MarketData, settings?: PerformanceSettings) {
-  const sources = useMemo(() => bubbleSources(data, historyPilot), [data]);
+  const sources = useMemo(() => bubbleSources(data, true), [data]);
   const defaultView = useMemo(() => defaultPerformanceView(sources), [sources]);
   const source = sources.find(item => item.key === settings?.view.source) ?? sources.find(item => item.key === defaultView.source);
   const view = { ...(settings?.view ?? defaultView), source: source?.key ?? defaultView.source };

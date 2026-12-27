@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { historySymbolFor, isCryptoSymbol } from '../chart/historyUniverse.ts';
-import { emptyBars, historyPilot, pineLiveDaily, useChartHistory, useTimeframeRange } from '../chart/historyPilot.ts';
+import { emptyBars, pineLiveDaily, useChartHistory, useTimeframeRange } from '../chart/historyPilot.ts';
 import { builderPineMarket, type BuilderPineMarket } from '../chart/builderPineMarket.ts';
 import { exchangeInstant } from '../chart/barAggregation.ts';
 import { weeklyMode, weeklyUniverse } from './program/universe.ts';
@@ -15,7 +15,7 @@ type PanelMarket = BuilderPineMarket & { incomplete?: boolean; dailyIncomplete?:
 // An absent symbol never implies a default asset.
 export function useBuilderHistory(symbol: string, period: string, enabled: boolean, needDaily = false) {
   const ticker = historySymbolFor(symbol);
-  const target = historyPilot && enabled ? ticker : undefined;
+  const target = enabled ? ticker : undefined;
   const timeframe = periods[period];
   const utc = isCryptoSymbol(ticker);
   const history = useTimeframeRange(target, timeframe, recent, false, utc ? 'continuous' : 'regular');

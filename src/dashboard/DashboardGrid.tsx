@@ -8,7 +8,7 @@ import type { MenuAnchor } from '../ActionMenu.tsx';
 import { AppsSettingsMenu } from './AppsSettingsMenu.tsx';
 import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, withDefaultActions } from '../chart/chartSettings.ts';
 import { ChartSyncGroup } from '../chart/chartSync.ts';
-import { historyIntervalOf, historyPilot, historySearch, historySymbolFor, isHistorySeries, preloadHistory } from '../chart/historyPilot.ts';
+import { historyIntervalOf, historySearch, historySymbolFor, isHistorySeries, preloadHistory } from '../chart/historyPilot.ts';
 import type { HistoryTimeframe } from '../chart/historyPilot.ts';
 import { initialHeadBars } from '../chart/initialHead.ts';
 import type { ChartLibrary } from '../chart/chartSettings.ts';
@@ -162,7 +162,7 @@ function ChartPanel({ loading, ...props }: ComponentProps<ChartPanelType> & { lo
     if (Panel) return;
     let active = true;
     // The bars and the code of the chart load together; the chart joins this request.
-    const ticker = historyPilot ? historySymbolFor(symbol) : undefined, interval = historyIntervalOf(timeframe as HistoryTimeframe);
+    const ticker = historySymbolFor(symbol), interval = historyIntervalOf(timeframe as HistoryTimeframe);
     if (ticker && isHistorySeries(ticker, interval)) void preloadHistory(ticker, interval, 1, () => active, initialHeadBars(ticker, props.settings, props.views)).catch(() => {});
     importChart().then(panel => { if (active) show(() => panel); }, error => { if (active) show(() => { throw error; }); });
     return () => { active = false; };
@@ -389,7 +389,7 @@ export const DashboardGrid = memo(function DashboardGrid({ dashboard, apply, und
     openWings[wingSlot(p.wing)] === p.id), [savedPanels, openWings]);
   const wantsMarketClose = savedPanels.some(panel =>
     panel.kind === 'market-breadth' || panel.kind === 'top-movers' || panel.kind === 'market-brief');
-  const marketClose = usePanelFeed(historyPilot && wantsMarketClose ? '/api/market-close' : undefined, validMarketClose);
+  const marketClose = usePanelFeed(wantsMarketClose ? '/api/market-close' : undefined, validMarketClose);
   const closeData = marketClose.data;
   useEffect(() => {
     if (marketClose.denied) return;
@@ -438,8 +438,8 @@ export const DashboardGrid = memo(function DashboardGrid({ dashboard, apply, und
   const selectSymbol = (symbol: string) => selectSymbolFor(DEFAULT_LINK_COLOR)(symbol);
   const chartSync = useMemo(() => new ChartSyncGroup(), [dashboard.id]);
   const chartCount = savedPanels.filter(panel => panel.kind === 'chart').length;
-  const assetNames = useAssetNames(historyPilot && (chartCount > 0 || savedPanels.some(panel =>
-    panel.kind === 'watchlist' || panel.kind === 'earnings-calendar' || panel.kind === 'upgrades-downgrades')));
+  const assetNames = useAssetNames(chartCount > 0 || savedPanels.some(panel =>
+    panel.kind === 'watchlist' || panel.kind === 'earnings-calendar' || panel.kind === 'upgrades-downgrades'));
   const earningsEvents = useMemo(() => [...new Map([
     ...(research.earnings.data?.data ?? []).map(event => ({ ...event, company: assetNames[event.symbol] ?? event.company })),
     ...market.earningsEvents ?? [],
@@ -457,14 +457,8 @@ export const DashboardGrid = memo(function DashboardGrid({ dashboard, apply, und
   }, [market, research.ratings.data, assetNames]);
   const chartSymbols = useMemo(() => {
     const companies = market.companies ?? {};
-    if (historyPilot) return historySearch.map(item => ({ ...item, name: assetNames[item.ticker], theme: companies[item.ticker]?.theme }));
-    const tickers = new Set<string>([
-      ...market.lists.flatMap(list => list.symbols),
-      ...Object.keys(market.watchMetrics ?? {}),
-      ...Object.keys(companies),
-    ]);
-    return [...tickers].sort().map(ticker => ({ ticker, theme: companies[ticker]?.theme }));
-  }, [assetNames, market.lists, market.watchMetrics, market.companies]);
+    return historySearch.map(item => ({ ...item, name: assetNames[item.ticker], theme: companies[item.ticker]?.theme }));
+  }, [assetNames, market.companies]);
   // Empresa do ativo para a marca d'água do gráfico. O Eagle não guarda nome de empresa;
   // Industry vem do tema e Type da classe do ativo, que são os campos equivalentes aqui.
   const chartCompany = (data: MarketData, ticker: string | null): ChartCompany | undefined => {

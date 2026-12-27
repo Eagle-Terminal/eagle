@@ -1,6 +1,6 @@
 import { accessSession, eagleFetch } from '../eagleFetch.ts';
 import { useEffect, useState } from 'react';
-import { historyPilot, historySymbolFor } from '../chart/historyPilot.ts';
+import { historySymbolFor } from '../chart/historyPilot.ts';
 import { MAX_NEWS, validNewsItems } from './news.ts';
 import type { NewsItem } from './news.ts';
 import { sessionEnded } from './usePanelFeed.ts';
@@ -41,7 +41,7 @@ const refused = (error: unknown) => sessionEnded(error) ||
 export function useCompanyNews(enabled: boolean, symbols: string[] | undefined) {
   const scope = symbols && [...new Set(symbols.filter(symbol =>
     /^[A-Z\d.-]{1,12}$/.test(symbol) && historySymbolFor(symbol)))].sort().join(',');
-  const active = historyPilot && enabled && (scope === undefined || scope !== '');
+  const active = enabled && (scope === undefined || scope !== '');
   const key = scope ?? '';
   const [snapshot, setSnapshot] = useState<{ key: string; items: NewsItem[]; status: 'ready' | 'stale' | 'failed'; denied?: boolean }>();
   const [attempt, setAttempt] = useState(0);

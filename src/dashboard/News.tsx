@@ -5,7 +5,6 @@ import type { NewsItem, NewsSettings } from './news.ts';
 import { useCompanyNews } from './useCompanyNews.ts';
 import { usePanelFeed } from './usePanelFeed.ts';
 import { feedState, useDelivery } from '../monitor/delivery.ts';
-import { historyPilot } from '../chart/historyPilot.ts';
 
 export type NewsList = { id: string; name: string; symbols: string[] };
 
@@ -103,7 +102,7 @@ export function News({ settings = defaultNews, lists, items, onSymbol }: {
   const macro = settings.feed === 'macro';
   const list = macro ? undefined : scopeList(lists, settings.scope);
   const companyNews = useCompanyNews(!macro, list?.symbols);
-  const macroNews = usePanelFeed(historyPilot && macro ? '/api/research?feed=macro' : undefined, validMacroHeadlines);
+  const macroNews = usePanelFeed(macro ? '/api/research?feed=macro' : undefined, validMacroHeadlines);
   useDelivery('news', 'news', companyNews.denied ? undefined : feedState(companyNews.status, companyNews.items.length > 0), companyNews.items);
   useDelivery('fed', 'news', bankState(macroNews, 'Federal Reserve'), macroNews.data);
   useDelivery('ecb', 'news', bankState(macroNews, 'ECB'), macroNews.data);
