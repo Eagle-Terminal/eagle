@@ -367,7 +367,8 @@ const groups = {
     const { commits: idleCommits, renders: idleRenders } = await counted(() => sleep(2500), 0);
     const fixed = await widthsDuring(page, () => counted(() => fixedResize(page)));
     put('renders resize fixed30 p25' + tag, { method: 'fixed 30 moves (slower paced control)', moves: 30, widths: fixed.widths, commits: fixed.commits, renders: fixed.renders, idle2500ms: { commits: idleCommits, renders: idleRenders } });
-    put('renders select asset p25' + tag, await counted(() => page.eval(`document.querySelectorAll('.market-stock-row th button')[4].click()`)));
+    // Selection is async: settle while still counting, so its work does not spill into the menu sample.
+    put('renders select asset p25' + tag, await counted(async () => { await page.eval(`document.querySelectorAll('.market-stock-row th button')[4].click()`); await settle(page); }));
     put('renders open menu p25' + tag, await counted(() => page.eval(`document.querySelector('.brand').click()`)));
     await page.close();
   },
