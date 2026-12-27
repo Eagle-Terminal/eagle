@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { DEX_TOKENS, DEX_WINDOWS, dexWindowOf } from './dexFlow.ts';
+import { DEX_TOKENS, dexWindowOf } from './dexFlow.ts';
+import { TokenWindowControls } from './TokenWindowControls.tsx';
 import { WHALE_TIERS, whaleTierOf } from './whaleFlow.ts';
 import {
   defaultTransfers, transferMoved, transferTotals, transferWindowBuckets,
@@ -27,24 +28,12 @@ export function LargeTransferControls({ settings = defaultTransfers, onSettings 
   settings?: TransferSettings;
   onSettings: (settings: TransferSettings) => void;
 }) {
-  return <div className="news-controls">
-    <select aria-label="Token" value={settings.token}
-      onChange={event => onSettings({ ...settings, token: event.target.value })}>
-      {DEX_TOKENS.map(token => <option key={token.symbol} value={token.symbol}>
-        {token.symbol} · {token.name}
-      </option>)}
-    </select>
+  return <TokenWindowControls settings={settings} onSettings={onSettings}>
     <select aria-label="Transfer size" value={settings.tier}
       onChange={event => onSettings({ ...settings, tier: event.target.value })}>
       {WHALE_TIERS.map(tier => <option key={tier.id} value={tier.id}>{tier.name}</option>)}
     </select>
-    <div className="news-feeds" role="group" aria-label="Flow window">
-      {DEX_WINDOWS.map(item => <button key={item.id} type="button" data-on={settings.window === item.id || undefined}
-        aria-pressed={settings.window === item.id} onClick={() => onSettings({ ...settings, window: item.id })}>
-        {item.name}
-      </button>)}
-    </div>
-  </div>;
+  </TokenWindowControls>;
 }
 
 function Moves({ buckets, days, hours, point, onPoint }: {

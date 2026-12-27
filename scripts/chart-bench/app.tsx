@@ -1,6 +1,6 @@
 // The real Eagle terminal over synthetic data, with probes around it. Built apart from the product: it never enters
 // `npm run build`. The scenario comes from the URL: ?charts=1&indicators=5&symbols=100&drawings=0&countdown=0&timeframe=1D
-import { LAST_SESSION, history, lastClose, useReal } from './market.mjs';
+import { LAST_SESSION, history, lastClose, configureMarketSource } from './market.mjs';
 
 const startedAt = performance.now();
 const query = new URLSearchParams(location.search);
@@ -8,7 +8,7 @@ const number = (key: string, initial: number) => Number(query.get(key) ?? initia
 // With real bars (run.mjs --data) the page only needs the closes, to check that each chart shows its own symbol.
 if (query.has('closes')) {
   const closes = JSON.parse(query.get('closes')!) as Record<string, number>;
-  useReal((symbol: string) => [{ close: closes[symbol] }], number('session', 0));
+  configureMarketSource((symbol: string) => [{ close: closes[symbol] }], number('session', 0));
 }
 
 // Wednesday 2 December 2026, 10:00 in New York when the page opens: a session in progress, whatever the real date.

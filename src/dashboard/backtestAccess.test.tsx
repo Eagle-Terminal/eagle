@@ -136,17 +136,25 @@ test('cancellation never starts another request or reports a failed provider', a
 
 test('a folder that could not be saved keeps the typed name until it is saved', async () => {
   let saved = false;
+  let rejected = true;
   const opened: (string | null)[] = [];
   const noop = () => {};
   await render(<StrategiesPanel strategies={[]} folders={[]} lists={[]} selected={null}
     onSelect={noop} symbol="AAPL" columns={DEFAULT_STRATEGY_COLUMNS} onColumns={noop}
     folderId={null} onFolder={id => opened.push(id)} treeCollapsed={false} onTreeCollapsed={noop}
-    apply={async () => saved} />);
+    apply={async () => {
+      if (rejected) throw new Error('Storage unavailable');
+      return saved;
+    }} />);
   await click(byLabel('Create folder'));
   const input = byLabel('New folder name') as HTMLInputElement;
   Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(input, 'Swing');
   await dispatch(input, new window.Event('input', { bubbles: true }));
   const create = () => click([...document.querySelectorAll('button')].find(button => button.textContent === 'Create')!);
+  await create();
+  assert.equal((byLabel('New folder name') as HTMLInputElement).value, 'Swing');
+  assert.deepEqual(opened, []);
+  rejected = false;
   await create();
   assert.equal((byLabel('New folder name') as HTMLInputElement).value, 'Swing');
   assert.deepEqual(opened, []);

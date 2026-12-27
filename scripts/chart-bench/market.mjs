@@ -8,7 +8,7 @@ const START = Date.UTC(2010, 0, 4) / 1000;
 export let LAST_SESSION = Date.UTC(2026, 11, 1) / 1000;
 // Real bars in place of the synthetic ones (--data, real.mjs): `read(symbol, interval)` gives a stored series.
 let real;
-export function useReal(read, lastSession) { real = read; LAST_SESSION = lastSession; }
+export function configureMarketSource(read, lastSession) { real = read; LAST_SESSION = lastSession; }
 
 function seedOf(text) {
   let h = 2166136261;

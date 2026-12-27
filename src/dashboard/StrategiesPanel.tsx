@@ -212,7 +212,8 @@ export function StrategiesPanel({ strategies, folders, lists, selected, onSelect
     const name = (newFolder ?? '').trim();
     if (!name) return;
     const id = crypto.randomUUID();
-    const ok = await apply({ type: 'update-strategy-folders', update: current => [...current, { id, name }] });
+    const ok = await apply({ type: 'update-strategy-folders', update: current => [...current, { id, name }] })
+      .catch(() => false);
     if (!ok) return;
     // A name typed while this one was saving stays.
     setNewFolder(current => current?.trim() === name ? undefined : current);
