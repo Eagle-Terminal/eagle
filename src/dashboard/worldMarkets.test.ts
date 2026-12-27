@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  WORLD_BAND, WORLD_MARKETS, WORLD_RANGES, defaultWorldMap, marketCountryOf, validWorldMap,
+  WORLD_BAND, WORLD_MARKETS, defaultWorldMap, validWorldMap,
   worldLeaders, worldSpread, worldTone,
 } from './worldMarkets.ts';
 import { WORLD_SHAPES, worldShapeOf } from './worldShapes.ts';

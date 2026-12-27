@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { dexWindowBuckets } from './dexFlow.ts';
 import {
   WHALE_TIERS, defaultWhale, validWhale, validWhaleBuckets, whaleTierOf, whaleTotals, whaleWindowBuckets,
 } from './whaleFlow.ts';

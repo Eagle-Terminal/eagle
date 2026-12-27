@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 import { act } from 'react';
-import '../../test/historyPilotEnv.mjs';
 import { cleanup, click, render } from '../../test/render.mjs';
 import { setAccessTokenProvider } from '../eagleFetch.ts';
 import type { Delivery } from '../monitor/catalog.ts';

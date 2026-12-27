@@ -126,8 +126,7 @@ export default defineConfig(({ command, isPreview, mode }) => {
     if (command !== 'serve' || isPreview || mode !== 'development') throw new Error('Eagle access is required');
     env.EAGLE_ACCESS_ENV = 'local';
   }
-  // A real-data chart is the only mode in every served or built version of Eagle.
-  const define = { 'import.meta.env.EAGLE_HISTORY_PILOT': 'true' };
+  const define = {};
   for (const key of ['VITE_EAGLE_SUPABASE_URL', 'VITE_EAGLE_SUPABASE_PUBLISHABLE_KEY', 'EAGLE_ACCESS_ENV', 'EAGLE_STAGING_PROJECT_REF']) {
     if (env[key] !== undefined) define['import.meta.env.' + key] = JSON.stringify(env[key]);
   }

@@ -160,6 +160,22 @@ node scripts/bench/ab.mjs --name load -- --groups load --layouts p8,p25   # orig
 node scripts/bench/compare.mjs            # tabela a partir de docs/bench/*.json
 ```
 
+### Os dois métodos de redimensionamento
+
+`--groups renders` mede o redimensionamento de duas formas. As duas contam todos os componentes renderizados, inclusive por atualizações de fundo.
+
+| Saída | Como mede | No `bench:check` |
+|---|---|---|
+| `renders resize p25` | 125 movimentos em 2 s, sem esperar cada um | Reprova acima de 500 componentes ou se a largura não mudar |
+| `renders resize fixed30 p25` | 30 movimentos em 2 s, esperando cada um | Controle extra, mais lento. Reprova acima de 500 |
+
+- **O de 125 movimentos continua valendo.** O de 30 é um controle reproduzível e não o substitui. Os números dos dois não são comparáveis.
+- **Variação:** em 5 execuções anteriores do mesmo build, o contínuo teve de 135 a 146 renderizações (5 a 7 larguras) e, uma vez, 962 (51 larguras). Parado, o dashboard teve 15.
+- **Ajuste adaptativo:** se `useGridGestures.ts` percebe dois intervalos lentos seguidos entre quadros (mais de 25 ms e menos de 250 ms), a prévia passa a seguir a grade até o fim do gesto. Isso pode acontecer ou não em cada execução. No controle de 30 movimentos, o ritmo mais lento pode ativar o ajuste.
+- **Limite:** a contagem de renderizações e larguras não mede tempo nem prova que o ajuste foi ativado.
+- **Larguras:** `widths` conta as larguras diferentes vistas no painel, incluindo a inicial. O controle de 30 também falha se a largura não mudar no meio do gesto ou não voltar à inicial (tolerância de 1 px).
+- **Parado:** `idle2500ms` mostra 2,5 s sem gesto, medidos entre os dois métodos.
+
 O `ab.mjs` compara `artifacts/bench` com `artifacts/bench-base`. A pasta `artifacts` não vai para o Git: em outra cópia, gere a base a partir de `b7c3bd4` com a pasta `scripts/bench` desta branch e `--outDir ../../artifacts/bench-base`.
 
 O benchmark usa workspaces sintéticos e um servidor local simulado. Nenhum provedor real é consultado.

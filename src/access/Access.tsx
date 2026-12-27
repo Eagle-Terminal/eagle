@@ -111,7 +111,7 @@ function PasswordSetup({ auth, email, confirmed, accept }: { auth: Auth; email: 
       <p>{email}</p>
       <PasswordFields label="New password" />
       {error && <p role="alert">{error}</p>}
-      <button className="settings-button account-primary" disabled={busy}>Set password</button>
+      <button type="submit" className="settings-button account-primary" disabled={busy}>Set password</button>
     </form>
   </CredentialsPage>;
 }

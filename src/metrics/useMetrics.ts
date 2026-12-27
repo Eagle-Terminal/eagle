@@ -2,7 +2,7 @@ import { metricSources } from './metricSources.ts';
 import { delivered, observing } from '../monitor/delivery.ts';
 import { type SourceId, type Health } from '../monitor/catalog.ts';
 import { eagleFetch } from '../eagleFetch.ts';
-import { historyPilot, metricHistoryHead, useChartHistory } from '../chart/historyPilot.ts';
+import { metricHistoryHead, useChartHistory } from '../chart/historyPilot.ts';
 import { dailyRevision, observeDailyRevision, onDailyRevision } from '../chart/dailyRevision.ts';
 import { watchFieldNames } from '../dashboard/watchFormula.ts';
 import { useEffect, useMemo, useState } from 'react';
@@ -29,19 +29,9 @@ const requests = new Map<string, { until: number; pending: Promise<Snapshot>; ve
 const profiles = new Map<string, { until: number; pending: Promise<Partial<MetricInputs> | undefined> }>();
 const ttl = 5 * 60_000;
 const tradingDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/New_York' });
-let fallbackSpy: { until: number; response: Benchmark['page'] } | undefined;
 
 function initialHistory(symbol: string, interval: '1D' | '1m') {
-  return historyPilot ? metricHistoryHead(symbol, interval).catch(() => undefined)
-    : get('/api/chart-history', { symbol, interval });
-}
-
-function spyHistory() {
-  if (historyPilot) return initialHistory('SPY', '1D');
-  if (!fallbackSpy || fallbackSpy.until <= Date.now()) {
-    fallbackSpy = { until: Date.now() + ttl, response: initialHistory('SPY', '1D') };
-  }
-  return fallbackSpy.response;
+  return metricHistoryHead(symbol, interval).catch(() => undefined);
 }
 
 type Evidence = Partial<Record<SourceId, Health>>;
@@ -248,8 +238,10 @@ export function useMetricSnapshots(symbols: readonly string[], detailed: boolean
   // Follow the same expiry, recovery and adjustment notifications as the chart.
   // An older page prepended to the series leaves its last bar unchanged.
   const needsSpy = typeof detailed === 'boolean' && symbols.some(historySymbolFor);
-  const spy = useChartHistory(needsSpy && historyPilot ? 'SPY' : undefined, '1D');
-  const latest = needsSpy && historyPilot ? (spy.incomplete ? null : spy.bars?.at(-1) ?? null) : undefined;
+  const spy = useChartHistory(needsSpy ? 'SPY' : undefined, '1D');
+  // null: SPY is needed but has no usable bar yet; undefined: it is not needed.
+  const spyBar = spy.incomplete ? null : spy.bars?.at(-1) ?? null;
+  const latest = needsSpy ? spyBar : undefined;
   const [revision, refresh] = useState(0);
   useEffect(() => {
     if (!list) return;
@@ -265,7 +257,7 @@ export function useMetricSnapshots(symbols: readonly string[], detailed: boolean
     const tickers = list.split(',');
     // Share failures as well as successes across batches. A later mount can
     // retry through the chart without a second five-minute negative cache.
-    const benchmark = needsSpy ? { latest, page: spy.error ? Promise.resolve(undefined) : spyHistory() } : undefined;
+    const benchmark = needsSpy ? { latest, page: spy.error ? Promise.resolve(undefined) : initialHistory('SPY', '1D') } : undefined;
     let active = true;
     async function populate() {
       const results: Record<string, Snapshot> = {};

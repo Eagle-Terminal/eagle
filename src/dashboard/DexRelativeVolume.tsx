@@ -3,7 +3,6 @@ import { DEX_TOKENS, defaultDexFlow, dexWindowOf } from './dexFlow.ts';
 import type { DexBucket, DexFlowSettings } from './dexFlow.ts';
 import { rvolFromPoolVolume, rvolReading, rvolSeries, rvolState, rvolStateName } from './dexRelativeVolume.ts';
 import type { PoolVolumeBar, RvolPoint } from './dexRelativeVolume.ts';
-import { historyPilot } from '../chart/historyPilot.ts';
 import { usePanelFeed } from './usePanelFeed.ts';
 import { feedState, useDelivery } from '../monitor/delivery.ts';
 
@@ -111,7 +110,7 @@ export function DexRelativeVolume({ settings = defaultDexFlow, flow }: {
   const [point, setPoint] = useState<number>();
   const now = useMemo(() => new Date(), []);
   const range = dexWindowOf(settings.window);
-  const feed = usePanelFeed(historyPilot && !flow?.length ? '/api/dex-trades?' +
+  const feed = usePanelFeed(!flow?.length ? '/api/dex-trades?' +
     new URLSearchParams({ token: settings.token, kind: 'volume' }) : undefined, validPoolVolume, 900_000);
   const points = useMemo(() => {
     return feed.data ? rvolFromPoolVolume(feed.data.volume, settings.window) : rvolSeries(flow ?? [], settings.window, now);

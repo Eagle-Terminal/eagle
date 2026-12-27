@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import '../../test/historyPilotEnv.mjs';
 import { byLabel, cleanup, render } from '../../test/render.mjs';
 import snapshots from '../../server/researchSnapshots.json' with { type: 'json' };
 import { setAccessTokenProvider } from '../eagleFetch.ts';

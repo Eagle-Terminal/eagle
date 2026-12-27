@@ -1,6 +1,5 @@
 import { eagleFetch } from '../eagleFetch.ts';
 import { useEffect, useMemo, useState } from 'react';
-import { historyPilot } from '../chart/historyPilot.ts';
 import { validCotMarkets } from './cotPositioning.ts';
 import type { CotMarket } from './cotPositioning.ts';
 import { worse } from '../monitor/catalog.ts';
@@ -55,7 +54,7 @@ export function useCotMarkets(enabled: boolean, selectedIds: readonly string[], 
   const [outcomes, setOutcomes] = useState<Record<string, Health | undefined>>({});
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const active = historyPilot && enabled;
+  const active = enabled;
   useEffect(() => {
     if (!active) return;
     let current = true;

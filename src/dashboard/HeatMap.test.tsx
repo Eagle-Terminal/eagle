@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import '../../test/historyPilotEnv.mjs';
 import { byLabel, render } from '../../test/render.mjs';
 import { App } from '../App.tsx';
 import { configureHistoryCache } from '../chart/historyPilot.ts';

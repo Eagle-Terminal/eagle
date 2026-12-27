@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  MAX_NEWS, NEWS_GROUPS, defaultNews, newsAge, newsDays, newsFor, newsGroupName, validNews, validNewsItems,
+  defaultNews, newsAge, newsDays, newsFor, validNews, validNewsItems,
 } from './news.ts';
 import type { NewsItem } from './news.ts';
 

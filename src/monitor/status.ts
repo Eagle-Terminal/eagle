@@ -1,6 +1,6 @@
 import { checkMinutes } from './schedule.ts';
 import { APP_CATALOG } from '../dashboard/catalog.ts';
-import { catalog, researchSources, type ProbeId, sourceIds, order, worse, type Health, type Sample, type SourceId } from './catalog.ts';
+import { catalog, researchSources, type ProbeId, sourceIds, order, worse, type Health, type Sample } from './catalog.ts';
 
 export const healthLabel = { error:'Falha', stale:'Atrasada', partial:'Parcial', unknown:'A verificar', ok:'Operacional' };
 export type Consumer = { name:string; state:Health; detail:string };

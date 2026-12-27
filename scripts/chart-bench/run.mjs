@@ -8,7 +8,7 @@ import { cpus, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { buildBench } from './build.mjs';
 import { openChrome } from './chrome.mjs';
-import { LAST_SESSION, useReal } from './market.mjs';
+import { LAST_SESSION, configureMarketSource } from './market.mjs';
 import { dailySample, realBars } from './real.mjs';
 import { serveBench } from './server.mjs';
 
@@ -352,7 +352,7 @@ try {
   if (wants('soak') || (args.data && wants('real-soak'))) {
     const sample = args.data && wants('real-soak') ? dailySample(args.data) : null;
     const real = sample && realBars(args.data, sample, '1D');
-    if (real) useReal(real.read, real.last);
+    if (real) configureMarketSource(real.read, real.last);
     await open({ indicators: 10, charts: 2, ...(real && { session: real.last,
       closes: JSON.stringify(Object.fromEntries(sample.map(s => [s, real.read(s, '1D').at(-1).close]))) }) });
     await settle(600);
@@ -364,7 +364,7 @@ try {
       save((real ? 'real-' : '') + 'round-' + round, { time: stats(times), ...readings.at(-1) });
     }
     save((real ? 'real-' : '') + 'soak-500-switches', { readings, cache: await run('const { series, bars, maxBars } = bench.cache(); return { series, bars, maxBars }'), mismatches: await run('return bench.mismatches.length') });
-    if (real) { useReal(undefined, synthetic); real.close(); }
+    if (real) { configureMarketSource(undefined, synthetic); real.close(); }
   }
   if (wants('soak')) {
     await open({ indicators: 5 });
@@ -444,7 +444,7 @@ try {
       const list = names.split(','), base = { '1W': '1D' }[page.timeframe] ?? page.timeframe ?? '1D';
       const stored = symbol => symbol === 'BTCUSD' ? 'BTC/USD' : symbol;
       real = realBars(args.data, list.map(stored), base);
-      useReal((symbol, interval) => real.read(stored(symbol), interval), real.last);
+      configureMarketSource((symbol, interval) => real.read(stored(symbol), interval), real.last);
       Object.assign(page, { session: real.last, closes: JSON.stringify(Object.fromEntries(list.map(symbol => [symbol, real.read(stored(symbol), '1D').at(-1)?.close ?? 0]))) });
     }
     server.state.live = !!page.live;
@@ -462,7 +462,7 @@ try {
     if (args.shot) await shot(String(args.shot).replace('*', name));
     save(name + '-memory', { ...await memory(), bars: await run('return bench.place().count') });
     server.state.live = false;
-    if (real) { useReal(undefined, synthetic); real.close(); }
+    if (real) { configureMarketSource(undefined, synthetic); real.close(); }
   }
   // The history of one asset, dragged through: speeds, zooms, studies, connections, timeframes and the way back.
   const trips = {
@@ -526,7 +526,7 @@ try {
   for (const [name, [{ touched, wide, ...page }, handle, way]] of Object.entries(edges)) if (wants('resize') || wants('resize-' + name)) {
     const real = args.data && realBars(args.data, ['AAPL', 'SPY', 'QQQ'], '1D');
     if (real) {
-      useReal(real.read, real.last);
+      configureMarketSource(real.read, real.last);
       page.session = real.last;
       page.closes = JSON.stringify(Object.fromEntries(['AAPL', 'SPY', 'QQQ'].map(symbol =>
         [symbol, real.read(symbol, '1D').at(-1).close])));
@@ -538,7 +538,7 @@ try {
     if (wide) await run('const el = document.querySelector(".chart-panel-canvas"), box = el.getBoundingClientRect(); for (let i = 0; i < 200 && bench.place().visible < box.width / 1.2; i++) { el.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40, clientX: box.left + 200, clientY: box.top + 200 })); await new Promise(requestAnimationFrame); }');
     if (touched || wide) await settle(900);
     save('resize-' + name, await resize(handle, way, args.frames ? args.frames + name + '.json' : undefined));
-    if (real) { useReal(undefined, synthetic); real.close(); }
+    if (real) { configureMarketSource(undefined, synthetic); real.close(); }
   }
   if (wants('history-soak')) {
     // The same years back and forth: nothing asked again, and memory that stays.

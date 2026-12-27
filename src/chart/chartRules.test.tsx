@@ -1,6 +1,5 @@
 // The chart rules of docs/requirements.md ("Gráfico — regras comuns aos 20 timeframes") through the real flow:
-// ChartPanel in pilot mode, the browser cache, the route, the pilot and SQLite, over an Alpaca stand-in.
-import '../../test/historyPilotEnv.mjs';
+// ChartPanel, the browser cache, the route, the pilot and SQLite, over an Alpaca stand-in.
 import { byLabel, cleanup, click, dispatch, render } from '../../test/render.mjs';
 import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';
@@ -15,7 +14,7 @@ import { indicatorWarmup } from './chartView.ts';
 import type { ChartViews, SavedChartView } from './chartView.ts';
 import { timeframeStart } from './barAggregation.ts';
 import type { Bar } from './barAggregation.ts';
-import { configureHistoryCache, historyPilot, historySymbolFor, historyTimeframesFor } from './historyPilot.ts';
+import { configureHistoryCache, historySymbolFor, historyTimeframesFor } from './historyPilot.ts';
 import { configureLiveSessions, refreshLiveSessions } from './liveSession.ts';
 import { isIntraday, timeframeCount } from './timeframes.ts';
 import { chartService, et, settle, shownBars } from '../../test/chartFlow.mjs';
@@ -192,6 +191,25 @@ async function waitForSavedView(control: Control, timeframe: Timeframe, previous
 const viewOf = (chart: Chart) => ({ spacing: chart.timeScale.spacing, rightOffset: chart.timeScale.rightOffset });
 const timeAtX = (chart: Chart, x: number) => chart.timeAt(Math.round(chart.timeScale.xToIndex(x)));
 const priceRange = (chart: Chart) => [chart.panes[0].scale.yToPrice(0), chart.panes[0].scale.yToPrice(300)];
+
+it('keeps the chart menu and the focus until a choice is saved', async () => {
+  let answer = async () => false;
+  await render(<ChartPanel symbol={null} header={({ open }) => <button type="button" aria-label="Open chart tools"
+    onClick={event => open('picker', event.currentTarget)} />} settings={DEFAULT_CHART} library={DEFAULT_CHART_LIBRARY}
+    update={() => answer()} updateLibrary={() => {}} panelId="choices" syncGroup={new ChartSyncGroup()} />);
+  const menu = () => document.querySelector('[aria-label="Chart tools"]');
+  const button = (text: string) => [...menu()!.querySelectorAll('button')].find(item => item.textContent === text)!;
+  const anchor = byLabel('Open chart tools') as HTMLButtonElement;
+  await click(anchor);
+  await click(button('Chart Types'));
+  await click(button('Candles'));
+  assert.ok(menu());
+  assert.notEqual(document.activeElement, anchor);
+  answer = async () => true;
+  await click(button('Candles'));
+  assert.equal(menu(), null);
+  assert.equal(document.activeElement, anchor);
+});
 
 it('uses minute history for opening ranges on coarser intraday charts', async () => {
   const service = chartService();
@@ -391,8 +409,10 @@ it('preserves and saves a zoom made before the new ticker finishes loading', asy
 
 describe('the 20 timeframes of the Eagle', () => {
   it('are open to every symbol of the catalog, through the chart search and the history route', () => {
-    assert.equal(historyPilot, true);
-    assert.deepEqual([...historyTimeframesFor('ZTS')].sort(), TIMEFRAMES.map(item => item.id).sort());
+    for (const [ticker, expected] of [['ZTS', 'ZTS'], ['BTCUSD', 'BTC/USD']]) {
+      assert.equal(historySymbolFor(ticker), expected);
+      assert.deepEqual([...historyTimeframesFor(expected)].sort(), TIMEFRAMES.map(item => item.id).sort());
+    }
     assert.equal(TIMEFRAMES.length, 20);
   });
 

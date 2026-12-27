@@ -21,7 +21,7 @@ import { metricIdFromFormula } from '../metrics/formulaKey.ts';
 import type { ChartSyncGroup, ChartSyncKey, ChartSyncSettings } from './chartSync.ts';
 import { sourcePrice } from './calc/indicators.ts';
 import { ema, sma } from './calc/ma.ts';
-import { addCustomTimeframe, removeCustomTimeframe, CHART_TYPES, INDICATORS, TIMEFRAMES, availableIndicator, favoritePositions, indicatorLabel, indicatorShowsLegendValues, indicatorVisible, moveChartFavorite, newBuilderIndicator, newIndicator, toggleChartFavorite, toggleDrawingFavorite, toggleFavoriteSeparator } from './chartSettings.ts';
+import { removeCustomTimeframe, CHART_TYPES, INDICATORS, TIMEFRAMES, availableIndicator, favoritePositions, indicatorLabel, indicatorShowsLegendValues, indicatorVisible, moveChartFavorite, newBuilderIndicator, newIndicator, toggleChartFavorite, toggleDrawingFavorite, toggleFavoriteSeparator } from './chartSettings.ts';
 import type { Appearance, ChartLibrary, ChartSettings, ChartTemplate, ChartTemplateOptions, IndicatorKind, TemplateSettings, Timeframe } from './chartSettings.ts';
 import { ChartShortcuts, useShortcutCapacity } from './ChartShortcuts.tsx';
 import { ChartPicker, ChartSettingsMenu, drawingShortcuts } from './ChartMenus.tsx';
@@ -41,7 +41,7 @@ import type { LayoutEvent } from './engine/types.ts';
 import { navigateTime } from './engine/interaction.ts';
 import { displayChartTime, extendedSessionBands } from './barAggregation.ts';
 import type { Bar } from './barAggregation.ts';
-import { HISTORY_RECENT_BARS, benchmarkNeed, coversStudyWindow, coversUtcWindow, emptyBars, historyIntervalOf, historyPilot, historySymbolFor, historyTimeframesFor,
+import { HISTORY_RECENT_BARS, benchmarkNeed, coversStudyWindow, coversUtcWindow, emptyBars, historyIntervalOf, historySymbolFor, historyTimeframesFor,
   isHistorySeries, isHistorySymbol, pineLiveDaily, preloadHistory, sourceNeed, useBenchmarkRanges, useChartHistory, useTimeframeRange, utcBenchmarkNeed, weekdaysPerBar } from './historyPilot.ts';
 import { meter } from '../eagleTimings.ts';
 import { useChartWants } from './symbolPrefetch.ts';
@@ -55,7 +55,7 @@ import type { ChartViews, HistoryNeed, PlacedView, PriceFraming, SavedChartView,
 import type { HistoryInterval, HistorySymbol, HistoryTimeframe } from './historyPilot.ts';
 import { HistoryTravel } from './historyTravel.ts';
 import { isCryptoSymbol } from './historyUniverse.ts';
-import { isIntraday, parseTimeframe, timeframeCount, timeframeInfo } from './timeframes.ts';
+import { isIntraday, timeframeCount, timeframeInfo } from './timeframes.ts';
 import { engineSeriesType, isBarChart, isCandleChart, priceData } from './priceSeries.ts';
 import { chartCountdown } from './chartCountdown.ts';
 import { eventMarkers, shownEventKinds, watermarkLines } from './chartInfo.ts';
@@ -85,17 +85,6 @@ const TIME_NAVIGATION_BUTTONS = [
   ['zoomIn', '+', 'Zoom in'],
   ['zoomOut', '−', 'Zoom out'],
 ] as const;
-
-function ChartNavigation({ chart, visibility, left, top }: {
-  chart: Chart; visibility: 'On hover' | 'Always'; left: string; top: string;
-}) {
-  return <div className="chart-navigation" role="group" aria-label="Chart navigation" data-visibility={visibility} style={{ left, top }}>
-    {TIME_NAVIGATION_BUTTONS.map(([action, icon, label]) =>
-      <button key={action} type="button" aria-label={label} title={label} onClick={() => navigateTime(chart, action)}>
-        {icon}
-      </button>)}
-  </div>;
-}
 
 function resetDrawing(drawing: Drawing) {
   const { style, options } = toolDefaults(drawing.type);
@@ -175,7 +164,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
   const { appearance, type, indicators, timeframe } = settings;
   const advanced = appearance.advanced;
   // A crypto pair trades around the clock on the UTC day: no Regular or Extended session.
-  const cryptoPair = historyPilot && isCryptoSymbol(historySymbolFor(symbol));
+  const cryptoPair = isCryptoSymbol(historySymbolFor(symbol));
   const extended = !cryptoPair && advanced?.session === 'Extended';
   const barType = isBarChart(type);
   const usesBarColors = barType || type === 'columns';
@@ -433,15 +422,6 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
       prefix: advanced.symbolName ? symbol : undefined, prefixOnly: !advanced.symbolValue });
     if (bar && advanced?.symbolLine) lines.push({ price: bar.close, color,
       style: (advanced.symbolStyle ?? 'dotted') as LineStyle, width: Number(advanced.symbolWidth ?? 1) });
-    if (!historyPilot && bar && isIntraday(timeframe) && extended && advanced?.extendedLabels && advanced.extendedLabels !== 'Off') {
-      const clock = bar.time % 86400;
-      if (clock < 9.5 * 3600 || clock >= 16 * 3600) {
-        const pre = clock < 9.5 * 3600;
-        const color = String(pre ? advanced.preMarket ?? '#495e85' : advanced.postMarket ?? '#896144');
-        badges.push({ price: bar.close, color, prefix: pre ? 'Pre' : 'Post' });
-        if (advanced.extendedLabels === 'Value and line') lines.push({ price: bar.close, color, style: 'dotted' });
-      }
-    }
     current.priceBadges = badges;
     showPriceBadges(current, bar);
     current.pane.setPriceLines(lines);
@@ -449,7 +429,8 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
   // Contagem regressiva do fechamento da barra: a cada segundo muda só o próprio selo, sem renderizar o painel.
   useEffect(() => {
     if (!chart || !countdownOn) return;
-    const session = historyPilot ? cryptoPair ? 'continuous' : extended ? 'extended' : 'regular' : undefined;
+    const stockSession = extended ? 'extended' : 'regular';
+    const session = cryptoPair ? 'continuous' : stockSession;
     const show = (text: string | null) => {
       const current = view.current;
       if (!current || current.countdown === text) return;
@@ -499,7 +480,6 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
     }
     const activeRs = new Set(indicators.filter(item => {
       if (!item.rs) return false;
-      if (!historyPilot) return true;
       const ticker = item.rs.benchmark;
       return isHistorySymbol(ticker) && !!benchmarks?.[ticker];
     }).map(item => item.id));
@@ -701,7 +681,7 @@ function ChartDataLine({ chart, bars, staticEnd, symbol, fundamentals, dataValue
   symbol: string | null; fundamentals?: Fundamentals; dataValues?: ReturnType<typeof dataBarValues>;
   indicators: ChartSettings['indicators']; seriesByStudy: Map<string, StudySeries>;
   selectedId?: string; staticEnd?: number; open: (anchor: HTMLButtonElement, id: string) => void;
-  pilotControls?: ReactNode;
+  pilotControls: ReactNode;
 }) {
   const [index, setIndex] = useState<number | null>(null);
   const [, refreshProfiles] = useState(0);
@@ -770,7 +750,7 @@ function ChartDataLine({ chart, bars, staticEnd, symbol, fundamentals, dataValue
       })}
     </div>}
     <div className="chart-data-line">
-      {pilotControls ?? (options?.dataTimeframe !== false && <span>{timeframe}</span>)}
+      {pilotControls}
       {shownTime !== undefined && options?.dataDate && <span>{formatCrosshairTime(shownTime, isIntraday(timeframe), chartClock24(options.hourFormat))}</span>}
       {activeBar && fields.map(([field, name]) => (options?.['data' + name] ?? appearance.showOhlc) &&
         <span key={field}>{name[0]} {activeBar[field].toFixed(2)}</span>)}
@@ -803,6 +783,78 @@ function ChartDataLine({ chart, bars, staticEnd, symbol, fundamentals, dataValue
   </>;
 }
 
+/**
+ * The plot and the controls placed over it. The layout and the hovered pane live here, so a layout change or a pointer
+ * move renders this part alone; `overlays` and `dataLine` keep their identity meanwhile and are not rendered again.
+ */
+function ChartLayoutView({ chart, onChart, label, navigationVisibility, staticMode, indicators, studySeries, moveStudy, overlays, dataLine }: Readonly<{
+  chart: Chart | null; onChart: (chart: Chart | null) => void; label: string;
+  navigationVisibility: 'On hover' | 'Always' | 'Never'; staticMode?: boolean;
+  indicators: ChartSettings['indicators']; studySeries: Map<string, StudySeries>;
+  moveStudy: (id: string, direction: -1 | 1) => void;
+  overlays: ReactNode;
+  /** Over the price pane; null: no overlay. */
+  dataLine: ReactNode;
+}>) {
+  const [layout, setLayout] = useState<LayoutEvent>();
+  const [hoveredPane, setHoveredPane] = useState(-1);
+  // A child's layout effect: it listens in the commit that brings the chart, before the first frame emits the layout.
+  useLayoutEffect(() => chart?.on('layout', setLayout), [chart]);
+  // A resize only moves the group: the buttons keep their identity and are not rendered again.
+  const navigationButtons = useMemo(() => chart && TIME_NAVIGATION_BUTTONS.map(([action, icon, label]) =>
+    <button key={action} type="button" aria-label={label} title={label} onClick={() => navigateTime(chart, action)}>
+      {icon}
+    </button>), [chart]);
+  const priceIndex = chart?.panes.findIndex(pane => pane === chart.drawings.pane) ?? -1;
+  const pricePane = layout?.panes[priceIndex];
+  const priceTop = chart?.height && pricePane ? `${100 * pricePane.top / chart.height}%` : undefined;
+  return <>
+    <ChartView className="chart-panel-canvas" options={CHART_OPTIONS} onChart={onChart}
+      aria-label={label}
+      onPointerMove={event => {
+        if (!chart || !layout || event.pointerType === 'touch') return;
+        const rect = event.currentTarget.getBoundingClientRect();
+        const y = chart.height * (event.clientY - rect.top) / rect.height;
+        setHoveredPane(event.clientX < rect.left || event.clientX >= rect.right ? -1 :
+          layout.panes.findIndex(pane => y >= pane.top && y < pane.top + pane.height));
+      }}
+      onPointerLeave={() => setHoveredPane(-1)}>
+      {chart && layout && chart.width > 0 && chart.height > 0 && pricePane && pricePane.height > 0 &&
+        !staticMode && navigationVisibility !== 'Never' &&
+        <fieldset className="chart-navigation" aria-label="Chart navigation" data-visibility={navigationVisibility}
+          style={{ left: `${100 * (layout.plotLeft + layout.plotWidth / 2) / chart.width}%`,
+            top: `${100 * (pricePane.top + pricePane.height) / chart.height}%` }}>
+          {navigationButtons}
+        </fieldset>}
+      {chart && layout && indicators.map(indicator => {
+        const pane = studySeries.get(indicator.id)?.pane;
+        const index = pane ? chart.panes.indexOf(pane) : -1;
+        const bounds = layout.panes[index];
+        if (index === priceIndex || !bounds?.height || !layout.plotWidth || !chart.width || !chart.height) return null;
+        const label = indicatorLabel(indicator);
+        return <fieldset key={indicator.id} className="chart-indicator-move" aria-label={`${label} position`}
+          data-hovered={index === hoveredPane || undefined}
+          style={{ left: `${100 * (layout.plotLeft + layout.plotWidth) / chart.width}%`, top: `${100 * bounds.top / chart.height}%` }}>
+          <button type="button" aria-label={`Move ${label} up`} title="Move up" disabled={index === 0}
+            onClick={() => moveStudy(indicator.id, -1)}>↑</button>
+          <button type="button" aria-label={`Move ${label} down`} title="Move down" disabled={index === chart.panes.length - 1}
+            onClick={() => moveStudy(indicator.id, 1)}>↓</button>
+        </fieldset>;
+      })}
+    </ChartView>
+    {overlays}
+    {dataLine && <div className="chart-price-overlay" style={{ top: priceTop }}>{dataLine}</div>}
+  </>;
+}
+
+/** Bars the plot holds at its current width and spacing; a followed saved view leaves out the blank slots. */
+function plotCapacity(chart: Chart | null, followingSaved: boolean) {
+  if (!chart?.timeScale.width) return 0;
+  const blankSlots = followingSaved && chart.timeScale.count ? Math.max(0, chart.timeScale.rightOffset) : 0;
+  // (There, less a rounding error: a placed view of N bars must not count as N + 1.)
+  return Math.ceil(chart.timeScale.width / chart.timeScale.spacing - blankSlots - (followingSaved ? 1e-6 : 0));
+}
+
 export default function ChartPanel({ symbol, fundamentals, header, settings, library, update, updateLibrary, openPublicLibrary,
   panelId, syncGroup, syncSettings, setSync, applyToDashboard, views, saveView, size = 'normal', selectSymbol, searchSymbols, company, events, dashboardId, drawingSources = [], openDrawingSource, wingSettings }: {
   symbol: string | null; header: (controls: ChartHeaderControls) => ReactNode;
@@ -827,16 +879,15 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
 }) {
   const scaleZoom = size === 'small' ? 0.85 : size === 'large' ? 1.15 : 1;
   const [chart, setChart] = useState<Chart | null>(null);
-  const [layout, setLayout] = useState<LayoutEvent>();
-  const [hoveredPane, setHoveredPane] = useState(-1);
-  useLayoutEffect(() => chart?.on('layout', setLayout), [chart]);
   const [menu, setMenu] = useState<OpenMenu>();
+  const shownMenu = useRef(menu);
+  shownMenu.current = menu;
   const [context, setContext] = useState<ChartContext>();
   const [rangeSelection, setRangeSelection] = useState<{ id: string; first?: number }>();
   const toolbar = useRef<HTMLDivElement>(null);
   const capacity = useShortcutCapacity(toolbar);
   const [searchQuery, setSearchQuery] = useState('');
-  const pilotSymbol = historyPilot ? historySymbolFor(symbol) : undefined;
+  const pilotSymbol = historySymbolFor(symbol);
   // Every symbol has the daily timeframes, grouped from its daily bars, and the intraday ones, grouped by session from
   // its 1m, 5m or 30m bars.
   const symbolTimeframes = historyTimeframesFor(pilotSymbol);
@@ -896,7 +947,7 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     let target: PlacedView | null = null;
     let switchTo: SwitchRequest | undefined;
     if (opening || fromTemplate || sharedViewChanged) target = fromTemplate ?? (sharedViewChanged ? stored : null) ?? reopened ?? null;
-    else if (historyPilot && pilotTimeframe) {
+    else if (pilotTimeframe) {
       // A switch in the same tab (the 300-bar rule): the zoom, where the chart was and the space after the newest bar,
       // all from the screen, also on an interval with a saved view.
       const pending = placement.current.switchTo;
@@ -916,7 +967,7 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
       // interval), or the saved one at the present.
       else target = sameInterval || current?.follow ? current ?? lastView.current : stored ? openingView(stored, margin) : null;
     } else {
-      // Without the history pilot: the same dates on another ticker, the saved view of another timeframe.
+      // Without a history timeframe: the same dates on another ticker, the saved view of another timeframe.
       const kept = sameInterval ? previousView ?? current ?? lastView.current : null;
       const carried = sameInterval || !chart ? null : carryView(chart, symbol ?? '', settings.timeframe, viewing.current.atHead,
         current?.carried ? current as PlacedView & { carried: true } : null);
@@ -927,7 +978,7 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     // it on the new prices (useChartSeries).
     const onScreen = previousView ? previousView.scale === 'manual' ? { low: previousView.priceLow!, high: previousView.priceHigh! } : undefined :
       placement.current.scale;
-    const keepRange = historyPilot && !opening && !sameInterval && viewing.current.symbol === (symbol ?? '') && onScreen;
+    const keepRange = !opening && !sameInterval && viewing.current.symbol === (symbol ?? '') && onScreen;
     const scale = opening && !fromTemplate && stored?.scale === 'manual' ? { series: seriesId, low: stored.priceLow!, high: stored.priceHigh! } :
       keepRange ? { series: seriesId, low: keepRange.low, high: keepRange.high, exact: true as const } : undefined;
     const saved = opening && !fromTemplate && !!reopened && target === reopened;
@@ -962,14 +1013,21 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   const followingSaved = intradayChart && !settings.staticMode && !!placement.current.saved && !!placement.current.target?.follow;
   // Bars the plot holds at its current width and spacing: what a new view of the newest bars shows. A saved view leaves
   // out the blank slots after the newest bar, which need no history.
-  // (There, less a rounding error: a placed view of N bars must not count as N + 1.)
-  const blankSlots = followingSaved && chart?.timeScale.count ? Math.max(0, chart.timeScale.rightOffset) : 0;
-  const plotBars = chart?.timeScale.width ?
-    Math.ceil(chart.timeScale.width / chart.timeScale.spacing - blankSlots - (followingSaved ? 1e-6 : 0)) : 0;
+  const plotBars = plotCapacity(chart, followingSaved);
   const switching = !!placement.current.switchTo;
   // Until the first bars place that view, the plot still has its default spacing: only the view says how many bars it
   // will show.
   const placingSaved = followingSaved && !chart?.timeScale.count;
+  // The panel reads the plot's size while rendering: a layout renders it again only when what it read has changed.
+  // Only intraday and grouped timeframes use that size; the others (1D) do not render again for it.
+  const sized = intradayChart || grouped;
+  const measured = useRef({ sized, followingSaved, plotBars, placingSaved });
+  measured.current = { sized, followingSaved, plotBars, placingSaved };
+  useLayoutEffect(() => chart?.on('layout', () => {
+    const { sized, followingSaved, plotBars, placingSaved } = measured.current;
+    if (!sized) return;
+    if (plotCapacity(chart, followingSaved) !== plotBars || (followingSaved && !chart.timeScale.count) !== placingSaved) rerender();
+  }), [chart]);
   const range = settings.staticMode ? settings.staticRange : undefined;
   const need = useMemo(() => {
     // A switch out of an older stretch first asks for the destination's 300 newest bars (the rule counts them), then
@@ -1028,7 +1086,7 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   const filled = useRef({ series: '', done: false });
   if (filled.current.series !== seriesId) filled.current = { series: seriesId, done: false };
   if (!switched && !placement.current.switchTo && historyReady && sessionSettled) filled.current.done = true;
-  const opening = historyPilot && (!!pilotTimeframe && !filled.current.done || !!placement.current.switchTo);
+  const opening = !!pilotTimeframe && !filled.current.done || !!placement.current.switchTo;
   // A symbol whose session failed is asked again when a chart opens another series of it.
   useEffect(() => {
     if (pilotSymbol) retryLiveSession(pilotSymbol);
@@ -1095,7 +1153,7 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     }
     return previousCoverage.current;
   }, [benchmarkBars, bars, need, utcRs]);
-  const missingRS = historyPilot && activeIndicators.some(indicator => indicator.rs &&
+  const missingRS = activeIndicators.some(indicator => indicator.rs &&
     !Object.hasOwn(coveredBenchmarks, indicator.rs.benchmark));
   const missingDailyStudies = intradayChart && !dailyCoverage &&
     (settings.appearance.dataBar?.show || activeIndicators.some(indicator => indicator.kind === 'levels' ||
@@ -1103,12 +1161,13 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
         indicator.kma?.lines[tier]?.some(line => line.on && line.lowerTf))));
   // The notice of the panel (historyNotices.ts), and the record of an opening without bars or of a failed query.
   // Without stored bars, a session that failed or has not answered leaves the panel unable to say there are none.
-  const missingSession = historyPilot && historyEmpty && !opening && !bars.length &&
+  const missingSession = historyEmpty && !opening && !bars.length &&
     (history.liveStatus === 'failed' || history.liveStatus === 'pending');
+  const firstShownBar = () => grouped ? dailyBars[0] ?? bars[0] : bars[0];
   const historyStatus = missingSession ? { text: 'Live session unavailable: the newest bars may be out of date', retry: true } :
-    historyPilot ? historyNotice({ symbol: pilotSymbol, timeframe: pilotTimeframe, timeframes: symbolTimeframes,
+    historyNotice({ symbol: pilotSymbol, timeframe: pilotTimeframe, timeframes: symbolTimeframes,
     shown: bars.length, loading: history.loading || !!placement.current.switchTo, error: history.error, empty: historyEmpty && !opening,
-    startsOn: history.limited && bars.length ? new Date((grouped ? dailyBars[0] ?? bars[0] : bars[0]).time * 1000).toISOString().slice(0, 10) : undefined }) : undefined;
+    startsOn: history.limited && bars.length ? new Date(firstShownBar().time * 1000).toISOString().slice(0, 10) : undefined });
   const notice: ChartNotice | undefined = !pilotSymbol || !pilotTimeframe || !pilotInterval ? undefined :
     history.failure ? { kind: 'failure', ticker: symbol ?? '', symbol: pilotSymbol, timeframe: pilotTimeframe, session: mode,
       base: pilotInterval, range: history.failure.range, reason: history.failure.reason } :
@@ -1116,7 +1175,7 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
       base: pilotInterval, range: need.end === null ? 'head' : `before ${new Date((need.end + 1) * 1000).toISOString().slice(0, 10)}`,
       reason: history.baseBars ? 'none-in-session' : 'no-bars' } : undefined;
   // Bars on screen at the head without their session: the request failed, or the opening stopped waiting for it.
-  const staleSession = historyPilot && bars.length > 0 &&
+  const staleSession = bars.length > 0 &&
     (history.liveStatus === 'failed' || history.liveStatus === 'pending' && sessionLate);
   useDelivery(cryptoPair ? 'crypto' : 'stocks', 'chart',
     !pilotSymbol || !pilotTimeframe || placement.current.switchTo ? undefined :
@@ -1137,7 +1196,7 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     return error ? [item.builder.name + ' · ' + error] : [];
   });
   const studySeries = useChartSeries(chart, activeSettings, bars, dailyBars, symbol ?? '', builderResults, coveredBenchmarks, placement, scaleZoom,
-    historyPilot ? history.liveSession : undefined, company, events, historyPilot ? history.liveThrough : undefined, openingRange.bars);
+    history.liveSession, company, events, history.liveThrough, openingRange.bars);
   const chartReady = !!chart && !!bars.length && !opening;
   useLayoutEffect(() => {
     if (chartReady && symbol) return meter?.mark('chart', symbol);
@@ -1146,11 +1205,11 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   // from the gesture itself (historyTravel.ts). A benchmark on another clock waits for the gesture to settle.
   const travel = useRef<HistoryTravel>(undefined);
   travel.current ??= new HistoryTravel();
-  travel.current.setTarget(historyPilot && pilotSymbol && pilotTimeframe && pilotInterval && !settings.staticMode && !opening ? {
+  travel.current.setTarget(pilotSymbol && pilotTimeframe && pilotInterval && !settings.staticMode && !opening ? {
     series: [pilotSymbol, ...(utcRs ? [] : new Set(benchmarkSymbols))].map(item => ({ symbol: item, interval: pilotInterval,
       scale: sourceNeed({ end: null, bars: 1 }, pilotTimeframe, mode).scale })), warmup, firstTime: bars[0]?.time } : undefined);
   useEffect(() => { if (chart) travel.current?.check(travelPlace(chart)); }, [chart, bars]);
-  viewing.current = { ...viewing.current, symbol: symbol ?? '', timeframe: settings.timeframe, atHead: !historyPilot || history.atHead, saveView };
+  viewing.current = { ...viewing.current, symbol: symbol ?? '', timeframe: settings.timeframe, atHead: history.atHead, saveView };
   useEffect(() => {
     if (!chart) return;
     const viewWindow = chart.el.ownerDocument.defaultView ?? window;
@@ -1258,7 +1317,7 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   }, [chart]);
   const fixed = useMemo(() => range ? staticViewport(range, bars) : null, [range, bars]);
   const historicalStatic = typeof fixed?.to === 'number' && fixed.to < bars.length - 1;
-  const metricSymbol = (!historyPilot || history.atHead) && !historicalStatic ? symbol : null;
+  const metricSymbol = history.atHead && !historicalStatic ? symbol : null;
   const emptyRange = !!range && !history.loading && !history.error && bars.length > 0 && !fixed;
   useEffect(() => {
     if (chart) chart.viewportLocked = !!settings.staticMode;
@@ -1346,14 +1405,28 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     if (isDrawingTemplate(key)) updateLibrary(current => toggleDrawingFavorite(current, symbolKey, key));
     else updateLibrary(current => toggleChartFavorite(current, key));
   }
-  function choose(action: (current: ChartSettings) => ChartSettings) {
-    update(action);
-    close(true);
+  /** Closes the menu a choice came from once it is accepted; a refused or failed save keeps it open. */
+  async function choose(action: (current: ChartSettings) => ChartSettings, target?: string) {
+    const asked = menu;
+    // A choice that changes nothing is not saved, and is not a failure either.
+    let unchanged = false;
+    try {
+      const saved = await update(current => {
+        const next = action(current);
+        unchanged = next === current;
+        return next;
+      }, target);
+      if (!saved && !unchanged) return;
+    } catch (error) {
+      console.error('Could not save the chart choice.', error);
+      return;
+    }
+    if (asked && shownMenu.current === asked) close(true);
   }
   function addIndicator(kind: IndicatorKind) {
     const defaults = library.indicatorDefaults?.[kind];
     const indicator = defaults ? { ...structuredClone(defaults), kind, id: crypto.randomUUID() } : newIndicator(kind);
-    choose(current => kind === 'volume' && current.indicators.some(item => item.kind === kind) ? current :
+    void choose(current => kind === 'volume' && current.indicators.some(item => item.kind === kind) ? current :
       { ...current, indicators: [...current.indicators, indicator] });
   }
   function addBuilderIndicator(project: SavedIndicator) {
@@ -1362,7 +1435,7 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     const indicator = defaults?.builder?.id === project.id ? {
       ...structuredClone(defaults), id: fresh.id, kind: fresh.kind, builder: { ...defaults.builder, name: project.name },
     } : fresh;
-    choose(current => ({ ...current, indicators: [...current.indicators, indicator] }));
+    void choose(current => ({ ...current, indicators: [...current.indicators, indicator] }));
   }
   function setDrawing(next: ToolId | null) {
     close();
@@ -1376,7 +1449,7 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   }
   /** The window extent a template keeps: only a view that follows the newest bar. */
   function templateWindow() {
-    const view = chart && captureView(chart, symbol ?? '', settings.timeframe, !historyPilot || history.atHead);
+    const view = chart && captureView(chart, symbol ?? '', settings.timeframe, history.atHead);
     return view?.follow ? { view: { bars: view.bars, offset: view.offset } } : {};
   }
   function saveTemplate(options: ChartTemplateOptions) {
@@ -1413,8 +1486,7 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
       localWrites.current[view.interval] = view;
       saveView?.(view);
     } else templateView.current = view ? { timeframe, view } : null;
-    void update(current => ({ ...current, ...template.settings, timeframe }), template.symbol);
-    close(true);
+    void choose(current => ({ ...current, ...template.settings, timeframe }), template.symbol);
   }
   function removeIndicator(id: string) {
     void update(current => ({ ...current, indicators: current.indicators.filter(item => item.id !== id) }));
@@ -1440,13 +1512,6 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
       [tool]: { style: template.style, options: template.options } } }));
     if (chart?.drawings.tool !== tool) setDrawing(tool);
     else close(true);
-  }
-  function addTimeframe(input: string) {
-    const id = parseTimeframe(input);
-    if (!id || historyPilot) return false;
-    updateLibrary(current => addCustomTimeframe(current, id));
-    choose(current => ({ ...current, timeframe: id }));
-    return true;
   }
   function deleteTimeframe(id: Timeframe) {
     updateLibrary(current => removeCustomTimeframe(current, id));
@@ -1475,18 +1540,19 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     load(historyIntervalOf(target), sourceNeed({ end: null, bars }, target, mode).need.bars);
     if (isIntraday(target)) load('1D', 1);
   }
+  const offeredTimeframes: readonly string[] = symbolTimeframes;
   const shortcuts: Shortcut[] = [
     ...actionItems,
     ...library.templates.map(item => ({ key: 'template:' + item.id, label: item.name, short: item.icon || item.name.slice(0, 3).toUpperCase(), activate: () => applyTemplate(item) })),
     ...INDICATORS.map(item => ({ key: 'indicator:' + item.id, label: item.name, short: item.short, activate: () => addIndicator(item.id) })),
     ...saved.map(item => ({ key: 'indicator:builder:' + item.id, label: item.name,
       short: item.name.slice(0, 3).toUpperCase(), activate: () => addBuilderIndicator(item) })),
-    ...CHART_TYPES.map(item => ({ key: 'type:' + item.id, label: item.name, short: item.short, icon: CHART_TYPE_ICONS[item.id], activate: () => choose(current => ({ ...current, type: item.id })) })),
-    ...[...TIMEFRAMES, ...(library.customTimeframes ?? []).map(timeframeInfo)].filter(item => !historyPilot || symbolTimeframes.some(timeframe => timeframe === item.id)).map(item => ({
+    ...CHART_TYPES.map(item => ({ key: 'type:' + item.id, label: item.name, short: item.short, icon: CHART_TYPE_ICONS[item.id], activate: () => void choose(current => ({ ...current, type: item.id })) })),
+    ...[...TIMEFRAMES, ...(library.customTimeframes ?? []).map(timeframeInfo)].filter(item => offeredTimeframes.includes(item.id)).map(item => ({
       key: 'timeframe:' + item.id, label: item.name, short: item.short,
       barShort: item.id.endsWith('m') ? String(timeframeCount(item.id))
         : item.id.endsWith('h') ? String(timeframeCount(item.id) * 60) : undefined,
-      activate: () => choose(current => ({ ...current, timeframe: item.id })), prepare: () => prepareTimeframe(item.id) })),
+      activate: () => void choose(current => ({ ...current, timeframe: item.id })), prepare: () => prepareTimeframe(item.id) })),
     ...drawingShortcuts(setDrawing),
     ...Object.entries(library.drawingTemplates ?? {}).flatMap(([tool, templates]) =>
       (templates ?? []).map(template => ({ key: `drawingTemplate:${tool}:${template.name}`, label: template.name,
@@ -1554,9 +1620,10 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   const savedNavigation = appearance.advanced?.navigationVisibility;
   const navigationVisibility = savedNavigation === 'Always' || savedNavigation === 'Never'
     ? savedNavigation : CHART_NAVIGATION_VISIBILITY[0];
-  const priceIndex = chart?.panes.findIndex(pane => pane === chart.drawings.pane) ?? -1;
-  const pricePane = layout?.panes[priceIndex];
-  const priceTop = chart?.height && pricePane ? `${100 * pricePane.top / chart.height}%` : undefined;
+  const pineOverlays = chart && Array.from(builderResults, ([id, result]) => {
+    const pane = studySeries.get(id)?.pane;
+    return pane && result.graphics ? <PineOverlay key={id} chart={chart} pane={pane} result={result.graphics} /> : null;
+  });
   return <>
     {header({
       shortcuts: <ChartShortcuts toolbar={toolbar} capacity={capacity} shortcuts={shown} isActive={activeShortcut}
@@ -1569,7 +1636,14 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
       actions: headerActions,
     })}
     <div className="grid-panel-content">
-      <section className="chart-panel" data-static={settings.staticMode || undefined} data-choosing-range={!!rangeSelection || undefined} data-history-need={historyPilot ? `${need.bars} ${need.end ?? 'latest'}` : undefined} data-size={appearance.advanced?.displaySize} data-light={appearance.advanced?.theme === 'Light' || undefined} aria-label="Interactive chart"
+      <section
+        className="chart-panel"
+        data-static={settings.staticMode || undefined}
+        data-choosing-range={!!rangeSelection || undefined}
+        data-history-need={`${need.bars} ${need.end ?? 'latest'}`}
+        data-size={appearance.advanced?.displaySize}
+        data-light={appearance.advanced?.theme === 'Light' || undefined}
+        aria-label="Interactive chart"
         onContextMenu={event => {
           if (!chart || event.target !== chart.el) return;
           const rect = chart.el.getBoundingClientRect();
@@ -1607,56 +1681,25 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
           setMenu({ kind: 'search', anchor: pin });
         }}>
         <div className="chart-plot">
-        <ChartView className="chart-panel-canvas" options={CHART_OPTIONS} onChart={setChart}
-          aria-label={`${symbol ?? 'Historical'} chart`}
-          onPointerMove={event => {
-            if (!chart || !layout || event.pointerType === 'touch') return;
-            const rect = event.currentTarget.getBoundingClientRect();
-            const y = chart.height * (event.clientY - rect.top) / rect.height;
-            setHoveredPane(event.clientX < rect.left || event.clientX >= rect.right ? -1 :
-              layout.panes.findIndex(pane => y >= pane.top && y < pane.top + pane.height));
-          }}
-          onPointerLeave={() => setHoveredPane(-1)}>
-          {chart && layout && chart.width > 0 && chart.height > 0 && pricePane && pricePane.height > 0 &&
-            !settings.staticMode && navigationVisibility !== 'Never' &&
-            <ChartNavigation chart={chart} visibility={navigationVisibility}
-              left={`${100 * (layout.plotLeft + layout.plotWidth / 2) / chart.width}%`}
-              top={`${100 * (pricePane.top + pricePane.height) / chart.height}%`} />}
-          {chart && layout && activeIndicators.map(indicator => {
-            const pane = studySeries.get(indicator.id)?.pane;
-            const index = pane ? chart.panes.indexOf(pane) : -1;
-            const bounds = layout.panes[index];
-            if (index === priceIndex || !bounds?.height || !layout.plotWidth || !chart.width || !chart.height) return null;
-            const label = indicatorLabel(indicator);
-            return <div key={indicator.id} className="chart-indicator-move" role="group" aria-label={`${label} position`}
-              data-hovered={index === hoveredPane || undefined}
-              style={{ left: `${100 * (layout.plotLeft + layout.plotWidth) / chart.width}%`, top: `${100 * bounds.top / chart.height}%` }}>
-              <button type="button" aria-label={`Move ${label} up`} title="Move up" disabled={index === 0}
-                onClick={() => moveStudy(indicator.id, -1)}>↑</button>
-              <button type="button" aria-label={`Move ${label} down`} title="Move down" disabled={index === chart.panes.length - 1}
-                onClick={() => moveStudy(indicator.id, 1)}>↓</button>
-            </div>;
-          })}
-        </ChartView>
-        {chart && Array.from(builderResults, ([id, result]) => {
-          const pane = studySeries.get(id)?.pane;
-          return pane && result.graphics ? <PineOverlay key={id} chart={chart} pane={pane} result={result.graphics} /> : null;
-        })}
-        {emptyRange && <div className="chart-static-empty" role="status">No bars in this range.</div>}
-        {!emptyRange && <div className="chart-price-overlay" style={{ top: priceTop }}>
-          <div className="chart-overlay">
-          <ChartDataLine chart={chart} bars={bars} symbol={metricSymbol} dataValues={historicalStatic ? undefined : dataValues}
-            fundamentals={metricSymbol ? fundamentals : undefined} timeframe={settings.timeframe} appearance={appearance} utc={cryptoPair}
-            indicators={historyPilot ? activeIndicators : availableIndicators} seriesByStudy={studySeries} selectedId={selectedIndicator?.id}
-            staticEnd={fixed && 'to' in fixed ? fixed.to : undefined}
-            pilotControls={historyPilot ? <>
-              {symbol && appearance.advanced?.dataSymbol !== false && <span>{symbol}</span>}
-              {appearance.advanced?.dataTimeframe !== false && <span>{settings.timeframe}</span>}
-            </> : undefined}
-            open={(anchor, id) => { setContext(undefined); toggle('indicator', anchor, id); }} />
-          </div>
-        </div>}
-        {historyPilot && !bars.length && historyStatus && <div className="chart-history-status">
+        <ChartLayoutView chart={chart} onChart={setChart} label={`${symbol ?? 'Historical'} chart`}
+          navigationVisibility={navigationVisibility} staticMode={settings.staticMode}
+          indicators={activeIndicators} studySeries={studySeries} moveStudy={moveStudy}
+          overlays={<>
+            {pineOverlays}
+            {emptyRange && <div className="chart-static-empty" role="status">No bars in this range.</div>}
+          </>}
+          dataLine={!emptyRange && <div className="chart-overlay">
+            <ChartDataLine chart={chart} bars={bars} symbol={metricSymbol} dataValues={historicalStatic ? undefined : dataValues}
+              fundamentals={metricSymbol ? fundamentals : undefined} timeframe={settings.timeframe} appearance={appearance} utc={cryptoPair}
+              indicators={activeIndicators} seriesByStudy={studySeries} selectedId={selectedIndicator?.id}
+              staticEnd={fixed && 'to' in fixed ? fixed.to : undefined}
+              pilotControls={<>
+                {symbol && appearance.advanced?.dataSymbol !== false && <span>{symbol}</span>}
+                {appearance.advanced?.dataTimeframe !== false && <span>{settings.timeframe}</span>}
+              </>}
+              open={(anchor, id) => { setContext(undefined); toggle('indicator', anchor, id); }} />
+          </div>} />
+        {!bars.length && historyStatus && <div className="chart-history-status">
           <span role="status">{historyStatus.text}</span>
           {historyStatus.retry && <button type="button" onClick={() => {
             history.retry();
@@ -1703,7 +1746,7 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     {menu?.kind === 'picker' && <ChartPicker key={menu.section ?? 'Indicators'} initialSection={menu.section} builderResults={builderResults}
       openPublicLibrary={openPublicLibrary && (() => { close(); openPublicLibrary(); })}
       anchor={menu.anchor} shortcuts={shortcuts} library={library}
-      toggleFavorite={toggleFavorite} favorited={isFavorite} active={activeShortcut} settings={settings} symbol={symbol} addTimeframe={addTimeframe} deleteTimeframe={deleteTimeframe} openIndicator={openIndicator}
+      toggleFavorite={toggleFavorite} favorited={isFavorite} active={activeShortcut} settings={settings} symbol={symbol} deleteTimeframe={deleteTimeframe} openIndicator={openIndicator}
       templates={{ save: saveTemplate, update: (id, options) => updateTemplate(id, item => ({ ...item, ...options })),
         overwrite: id => updateTemplate(id, item => {
           const { view: _, ...rest } = item;

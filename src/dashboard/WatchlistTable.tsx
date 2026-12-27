@@ -98,6 +98,8 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   const [closedColumnGroups, setClosedColumnGroups] = useState<string[]>([...metricSections]);
   const [creatingTemplate, setCreatingTemplate] = useState(false);
   const [chooseColumn, setChooseColumn] = useState<HTMLButtonElement | null>(null);
+  // Counts the openings of the column chooser: a late save does not close a newer one.
+  const chooserOpening = useRef(0);
   const [preview, setPreview] = useState<{ id: WatchColumnId; width: number } | null>(null);
   const [resizeViewportEnd, setResizeViewportEnd] = useState(0);
   const resizing = useRef<{ id: WatchColumnId; pointerId: number; x: number; width: number; scale: number; scrollLeft: number } | null>(null);
@@ -165,7 +167,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
         width: Math.min(240, Math.max(WATCH_COLUMNS.Formula, field.label.length * 7 + 20)),
       });
     }
-    changeList(item => {
+    void closeChooserWhenSaved(changeList(item => {
       const saved = [...(item.columns ?? DEFAULT_WATCH_COLUMNS)];
       const existing = new Set(saved.map(columnKey));
       for (const column of additions) {
@@ -175,7 +177,19 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
         existing.add(key);
       }
       return { ...item, columns: saved };
-    });
+    }));
+  }
+
+  /** A refused or failed save leaves the chooser and its selection as they are. */
+  async function closeChooserWhenSaved(saving: Promise<boolean>) {
+    const opening = chooserOpening.current;
+    try {
+      if (!await saving) return;
+    } catch (error) {
+      console.error('Could not save the watchlist columns.', error);
+      return;
+    }
+    if (opening !== chooserOpening.current) return;
     columnSelection.exit();
     setChooseColumn(null);
   }
@@ -249,10 +263,9 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
   }
 
   function applyTemplate(template: ColumnTemplate) {
-    changeList(item => ({ ...item, columns: template.columns.map(column => ({ ...column,
+    void closeChooserWhenSaved(changeList(item => ({ ...item, columns: template.columns.map(column => ({ ...column,
       booleanValues: item.columns?.find(previous => previous.id === column.id)?.booleanValues,
-    })), sort: template.columns.some(column => column.id === item.sort?.id) ? item.sort : undefined }));
-    setChooseColumn(null);
+    })), sort: template.columns.some(column => column.id === item.sort?.id) ? item.sort : undefined })));
   }
 
   function setWidth(id: WatchColumnId, width: number) {
@@ -405,7 +418,7 @@ export function WatchlistTable({ list, data, symbols, flags, pinned, historical,
         <th className="market-column-add" scope="col">
           <button type="button" className="market-compact-button market-plus" aria-label="Add column" title="Add column"
             aria-haspopup="menu" aria-expanded={chooseColumn !== null} disabled={!canEdit}
-            onClick={event => { setColumnQuery(''); setCreatingTemplate(false); columnSelection.exit(); setColumnOptions(undefined); setChooseColumn(chooseColumn ? null : event.currentTarget); }}>+</button>
+            onClick={event => { chooserOpening.current++; setColumnQuery(''); setCreatingTemplate(false); columnSelection.exit(); setColumnOptions(undefined); setChooseColumn(chooseColumn ? null : event.currentTarget); }}>+</button>
         </th>
       </tr></thead>
       <tbody ref={body} onFocus={rows && (event => setFocused(event.target.closest<HTMLElement>('.market-stock-row')?.dataset.symbol))}

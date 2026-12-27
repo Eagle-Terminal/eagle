@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { usePanelQuotes } from '../builder/usePanelQuotes.ts';
-import { historyPilot, useHistorySeries } from '../chart/historyPilot.ts';
+import { useHistorySeries } from '../chart/historyPilot.ts';
 import { delivered, observing } from '../monitor/delivery.ts';
 import { isCryptoSymbol, historySymbolFor } from '../chart/historyUniverse.ts';
 import type { DashboardPanel } from '../workspace.ts';
@@ -84,7 +84,7 @@ function reportPrices(panel: string, tickers: readonly string[], history: Return
 
 export function usePanelMarketData(saved: MarketData, panels: readonly DashboardPanel[], today: string,
   visible: readonly DashboardPanel[] = panels) {
-  const scopes = useMemo(() => historyPilot ? panelPriceSymbols(saved, panels, today) : new Map<string, string[]>(),
+  const scopes = useMemo(() => panelPriceSymbols(saved, panels, today),
     [saved, panels, today]);
   const [table, series] = useMemo(() => {
     const table = new Set<string>(), series = new Set<string>();

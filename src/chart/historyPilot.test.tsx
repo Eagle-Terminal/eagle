@@ -1,6 +1,7 @@
 import { byLabel, cleanup, click, render } from '../../test/render.mjs';
 import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';
+import type { TestContext } from 'node:test';
 import { act, useState } from 'react';
 import { configureHistoryCache, coversStudyWindow, historyCacheStats, historyIntervalsFor, historySearch, historySymbolFor, mergeSegment, planHistory, useChartHistory, useChartRange, useHistorySeries, useStoredRanges } from './historyPilot.ts';
 import { HISTORY_PILOT_SYMBOLS, HISTORY_SYMBOLS } from './historyUniverse.ts';
@@ -495,18 +496,25 @@ describe('chart history with the stored service', () => {
     </p>;
   }
 
-  async function storedService(split: { date: string; factor: number }) {
+  async function storedService(t: TestContext, split: { date: string; factor: number }) {
     const { createHistoryPilot } = await import('../../server/historyPilot.mjs');
     const { historyResponse } = await import('../../server/historyRoute.mjs');
     const { openHistoryStore } = await import('../../server/historyStore.mjs');
     const { dailyAlpaca, et } = await import('../../test/dailyAlpaca.mjs');
-    const { mkdtempSync } = await import('node:fs');
+    const { mkdtempSync, rmSync } = await import('node:fs');
     const { tmpdir } = await import('node:os');
     const { join } = await import('node:path');
     const clock = { t: et('2026-12-04', '21:00') };
     const options = { headers: {}, now: () => clock.t, initialBars: { '1D': 300 } };
     const alpaca = dailyAlpaca({ published: '2026-12-04', split: { ...split } });
-    const store = openHistoryStore(join(mkdtempSync(join(tmpdir(), 'eagle-browser-')), 'h.sqlite'));
+    const dir = mkdtempSync(join(tmpdir(), 'eagle-browser-'));
+    let store: ReturnType<typeof openHistoryStore> | undefined;
+    // Close before removing: Windows cannot delete an open database.
+    t.after(() => {
+      try { store?.close(); }
+      finally { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
+    });
+    store = openHistoryStore(join(dir, 'h.sqlite'));
     const pilot = createHistoryPilot({ ...options, fetch: alpaca.fetch, store });
     // What a fresh load would serve with the split in effect: every bar the browser shows must equal it.
     const adjusted = createHistoryPilot({ ...options, fetch: dailyAlpaca({ published: '2026-12-04', split: { ...split, on: true } }).fetch });
@@ -519,11 +527,11 @@ describe('chart history with the stored service', () => {
       const { status, body, headers } = await historyResponse(pilot, params);
       return new Response(body, { status, headers });
     });
-    return { alpaca, pilot, store, reference, calls };
+    return { alpaca, pilot, reference, calls };
   }
 
-  it('drops the whole series when an older range reveals a split, and shows only adjusted bars', async () => {
-    const { alpaca, store, reference, calls } = await storedService({ date: '2026-12-01', factor: 4 });
+  it('drops the whole series when an older range reveals a split, and shows only adjusted bars', async t => {
+    const { alpaca, reference, calls } = await storedService(t, { date: '2026-12-01', factor: 4 });
     await render(<StoredChart need={{ end: null, bars: 250 }} />);
     await settle();
     assert.equal(byLabel('Stored').textContent, '300 bars');
@@ -542,11 +550,10 @@ describe('chart history with the stored service', () => {
     assert.ok(shown!.every(bar => JSON.stringify(bar) === JSON.stringify(reference.get(bar.time))), 'no bar of the old adjustment');
     assert.equal(historyCacheStats().revisionResets, 1);
     assert.deepEqual(historyCacheStats().segments['AAPL|1D'].map(segment => segment.bars), [400], 'one stretch, one adjustment');
-    store.close();
   });
 
-  it('asks again for the stretch a failure left out of a range once Alpaca answers', async () => {
-    const { alpaca, pilot, store, reference, calls } = await storedService({ date: '2000-01-01', factor: 1 });
+  it('asks again for the stretch a failure left out of a range once Alpaca answers', async t => {
+    const { alpaca, pilot, reference, calls } = await storedService(t, { date: '2000-01-01', factor: 1 });
     // The service already stores the head and the 200 bars before it.
     const head = JSON.parse((await pilot.get('AAPL', '1D')).entry.json).bars;
     await pilot.range('AAPL', '1D', { before: head[0].time, bars: 200 });
@@ -566,6 +573,5 @@ describe('chart history with the stored service', () => {
     assert.deepEqual(calls.slice(3), [`before ${partial} bars 200`], 'only the stretch that was missing');
     assert.ok(shown!.every(bar => JSON.stringify(bar) === JSON.stringify(reference.get(bar.time))));
     assert.ok(shown!.every((bar, i) => !i || bar.time > shown![i - 1].time), 'in order, without repeats');
-    store.close();
   });
 });

@@ -4,7 +4,6 @@ import {
   defaultTransfers, transferMoved, transferTotals, transferWindowBuckets, validTransferBuckets, validTransfers,
 } from './largeTransfers.ts';
 import type { TransferBucket } from './largeTransfers.ts';
-import { whaleTotals } from './whaleFlow.ts';
 
 const agora = new Date('2026-12-10T18:00:00Z');
 const hora = (horas: number, toExchange: number, fromExchange: number, between = 0, count = 1): TransferBucket => ({

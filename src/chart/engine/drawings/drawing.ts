@@ -652,7 +652,7 @@ export class Drawing extends Primitive {
     if (this.invisible) return { prices: [], times: [] }
     const prices = new Set<number>()
     const times = new Set<number>()
-    if (this.selected) for (const p of this.anchors) [prices.add(p.price), times.add(p.time)]
+    if (this.selected) for (const p of this.anchors) { prices.add(p.price); times.add(p.time) }
     if (this.selected && this.type === 'flatTopBottom' && this.anchors[2]) times.delete(this.anchors[2].time)
     const o = this.options
     if (o.showPriceLabel && (this.type === 'horizontalLine' || this.type === 'horizontalRay' || this.type === 'crossLine')) prices.add(this.anchors[0].price)

@@ -86,6 +86,38 @@ async function gesture(page, selector, dx, dy, ms = 2000, touch = false) {
   return { frames, long, wall, active, cpu: (after.TaskDuration - before.TaskDuration) * 1000 / wall * 100,
     script: (after.ScriptDuration - before.ScriptDuration) * 1000, layout: (after.LayoutDuration + after.RecalcStyleDuration - before.LayoutDuration - before.RecalcStyleDuration) * 1000 };
 }
+const resized = '.grid-panel:nth-of-type(1)';
+/** Runs `run` and counts the distinct widths a ResizeObserver saw on the resized panel, the starting one included. */
+async function widthsDuring(page, run) {
+  await page.eval(`(() => { const seen = new Set(), observer = new ResizeObserver(entries => { for (const entry of entries) seen.add(Math.round(entry.borderBoxSize[0].inlineSize * 10) / 10); });
+    observer.observe(document.querySelector('${resized}')); __bench.widths = () => { observer.disconnect(); return seen.size; }; })()`);
+  const value = await run();
+  return { ...value, widths: await page.eval('__bench.widths()') };
+}
+/** Slower paced control: 30 pointer moves over 2 s, each answered before the next, along the 90 px sine path out and back. */
+async function fixedResize(page, moves = 30, ms = 2000) {
+  const width = () => page.eval(`new Promise(done => requestAnimationFrame(() => setTimeout(() => done(document.querySelector('${resized}').getBoundingClientRect().width))))`);
+  const { x, y } = await page.eval(`(() => { const r = document.querySelector('${resized} > .grid-panel-resize-e').getBoundingClientRect(); return { x: r.left + 2, y: r.top + r.height / 2 }; })()`);
+  const mouse = (type, px) => page.call('Input.dispatchMouseEvent', { type, x: px, y, button: type === 'mouseMoved' ? 'none' : 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
+  const initial = await width();
+  await mouse('mousePressed', x);
+  const started = Date.now();
+  // One move at a time, each paced against the start; answers the width seen at the midpoint.
+  const step = async (i, middle) => {
+    if (i > moves) return middle;
+    await mouse('mouseMoved', x + 90 * Math.sin(i / moves * Math.PI));
+    const seen = i === moves / 2 ? await width() : middle;
+    await sleep(Math.max(0, started + i * ms / moves - Date.now()));
+    return step(i + 1, seen);
+  };
+  const middle = await step(1);
+  await mouse('mouseReleased', x);
+  await sleep(200);
+  const final = await width();
+  if (Math.abs(middle - initial) <= 1) throw new Error(`Fixed resize did not change the panel width: ${initial} px, ${middle} px mid-gesture`);
+  if (Math.abs(final - initial) > 1) throw new Error(`Fixed resize did not return to the initial width: ${initial} px, ${final} px at the end`);
+}
+const resizeLimit = 500;
 const frameReport = list => { const frames = list.flatMap(item => item.frames), wall = list.reduce((sum, item) => sum + item.wall, 0);
   const slowest = frames.toSorted((a, b) => b - a).slice(0, Math.ceil(frames.length / 100));
   return { frame: summary(frames), fps: round(frames.length * 1000 / frames.reduce((a, b) => a + b, 0)),
@@ -226,7 +258,7 @@ const groups = {
   async soak(cpu, tag) {
     const page = await open('p4,p8,p25,mix25', { cpu });
     await ready(page, 4); await settle(page);
-    const samples = [{ step: 'start', ...await heapOf(page) }], times = {}, order = ['p8', 'p25', 'mix25', 'p4'];
+    const samples = [{ step: 'start', ...await heapOf(page) }], order = ['p8', 'p25', 'mix25', 'p4'];
     const idlePct = async () => { const a = await page.metrics(); await sleep(3000); return round(((await page.metrics()).TaskDuration - a.TaskDuration) / 3 * 100); };
     samples[0].idlePct = await idlePct();
     for (let part = 1; part <= 5; part++) {
@@ -327,11 +359,16 @@ const groups = {
   async renders(_, tag) {
     const page = await open('p25,wl2000');
     await ready(page, 25); await settle(page);
-    const counted = async run => { await page.eval('__bench.commits = __bench.renders = __bench.writes.length = __bench.serialize.length = 0; __bench.count = true'); await run(); await sleep(300);
+    const counted = async (run, rest = 300) => { await page.eval('__bench.commits = __bench.renders = __bench.writes.length = __bench.serialize.length = 0; __bench.count = true'); await run(); await sleep(rest);
       return page.eval('(__bench.count = false, { commits: __bench.commits, renders: __bench.renders, writes: __bench.writes.length, writtenKB: Math.round(__bench.writes.reduce((s, w) => s + w.size, 0) / 1024), persistMs: Math.round(10 * (__bench.writes.reduce((s, w) => s + w.ms, 0) + __bench.serialize.reduce((s, w) => s + w.ms, 0))) / 10 })'); };
     put('renders drag p25' + tag, await counted(() => gesture(page, '.grid-panel:nth-of-type(2) .grid-panel-header', 420, 260)));
-    put('renders resize p25' + tag, await counted(() => gesture(page, '.grid-panel:nth-of-type(1) > .grid-panel-resize-e', 90, 0)));
-    put('renders select asset p25' + tag, await counted(() => page.eval(`document.querySelectorAll('.market-stock-row th button')[4].click()`)));
+    const raw = await widthsDuring(page, () => counted(() => gesture(page, `${resized} > .grid-panel-resize-e`, 90, 0)));
+    put('renders resize p25' + tag, { method: 'continuous 125 moves (budget)', ...raw });
+    const { commits: idleCommits, renders: idleRenders } = await counted(() => sleep(2500), 0);
+    const fixed = await widthsDuring(page, () => counted(() => fixedResize(page)));
+    put('renders resize fixed30 p25' + tag, { method: 'fixed 30 moves (slower paced control)', moves: 30, widths: fixed.widths, commits: fixed.commits, renders: fixed.renders, idle2500ms: { commits: idleCommits, renders: idleRenders } });
+    // Selection is async: settle while still counting, so its work does not spill into the menu sample.
+    put('renders select asset p25' + tag, await counted(async () => { await page.eval(`document.querySelectorAll('.market-stock-row th button')[4].click()`); await settle(page); }));
     put('renders open menu p25' + tag, await counted(() => page.eval(`document.querySelector('.brand').click()`)));
     await page.close();
   },
@@ -426,11 +463,16 @@ try {
   if (options.check && !Object.keys(failed).length) {
     // Counts, not times: they do not depend on the machine or on what else it is running.
     const { results: r } = results;
-    const limits = [['components rendered by a drag', r['renders drag p25'].renders, 300], ['components rendered by a resize', r['renders resize p25'].renders, 500],
+    const limits = [['components rendered by a drag', r['renders drag p25'].renders, 300], ['components rendered by a resize', r['renders resize p25'].renders, resizeLimit],
+      ['components rendered by a resize (fixed 30 moves, slower paced control)', r['renders resize fixed30 p25'].renders, resizeLimit],
       ['components rendered by opening a menu', r['renders open menu p25'].renders, 200], ['rows mounted for 5,000 assets', r['watchlist 5000'].rows, 80],
       ['workspace writes to select an asset', r['renders select asset p25'].writes, 1], ['repeated requests on opening', r['requests p25'].repeated, 1]];
     for (const [name, value, limit] of limits) console.log(value > limit ? 'FAIL' : 'ok  ', name, value, 'limit', limit);
-    if (limits.some(([, value, limit]) => value > limit)) process.exitCode = 1;
+    // The starting width counts as one: fewer than two means the continuous gesture resized nothing.
+    const { widths } = r['renders resize p25'];
+    console.log(widths < 2 ? 'FAIL' : 'ok  ', 'widths seen by the continuous resize', widths, 'minimum', 2);
+    console.log('info', 'widths seen by the fixed 30-move resize', r['renders resize fixed30 p25'].widths);
+    if (widths < 2 || limits.some(([, value, limit]) => value > limit)) process.exitCode = 1;
   }
   save();
 } finally {

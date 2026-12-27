@@ -16,7 +16,7 @@ import type { LineStyle, MagnetMode, PriceMode, SeriesType } from './engine/inde
 import { isBuiltinTimeframe, isIntraday, TIMEFRAMES, validTimeframe } from './timeframes.ts';
 import { validStaticRange } from './staticChart.ts';
 import type { StaticRange } from './staticChart.ts';
-import { validTicker } from '../dashboard/marketData.ts';
+import { validTicker } from '../validTicker.ts';
 import type { Timeframe } from './timeframes.ts';
 export { TIMEFRAMES } from './timeframes.ts';
 export type { Timeframe } from './timeframes.ts';
@@ -286,11 +286,6 @@ export function toggleFavoriteSeparator(library: ChartLibrary, slot: number): Ch
 
 function validFavoriteSeparators(value?: number[]) {
   return value === undefined || (Array.isArray(value) && value.every(slot => Number.isSafeInteger(slot) && slot > 0));
-}
-
-export function addCustomTimeframe(library: ChartLibrary, id: Timeframe): ChartLibrary {
-  if (isBuiltinTimeframe(id) || (library.customTimeframes ?? []).includes(id)) return library;
-  return { ...library, customTimeframes: [...(library.customTimeframes ?? []), id] };
 }
 
 export function removeCustomTimeframe(library: ChartLibrary, id: Timeframe): ChartLibrary {
