@@ -1,4 +1,3 @@
-import '../../test/historyPilotEnv.mjs';
 import { cleanup, render } from '../../test/render.mjs';
 import assert from 'node:assert/strict';
 import { afterEach, test, type TestContext } from 'node:test';

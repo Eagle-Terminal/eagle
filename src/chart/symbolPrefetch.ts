@@ -4,7 +4,7 @@
 // of travel. Nothing here pins the cache: a ticker never chosen leaves it like any other unused series.
 import { baseline } from '../eagleTimings.ts';
 import { useEffect, useRef } from 'react';
-import { historyPilot, preloadHistory, withdrawHistory } from './historyPilot.ts';
+import { preloadHistory, withdrawHistory } from './historyPilot.ts';
 import { HISTORY_INITIAL_BARS, historySymbolFor, isCryptoSymbol, isHistorySeries } from './historyUniverse.ts';
 import type { HistoryInterval } from './historyUniverse.ts';
 
@@ -111,7 +111,7 @@ export function useChartWants(symbol: string | undefined, wants: readonly Series
 /** Loads ahead the tickers around `selected` in the order a mounted list shows them. */
 export function useSymbolPrefetch(symbols: readonly string[], selected: string | null) {
   const travel = useRef<{ selected: string; index: number; at: number; direction: 1 | -1; walking: boolean }>(undefined);
-  const id = historyPilot && selected ? symbols.join(',') : '';
+  const id = selected ? symbols.join(',') : '';
   useEffect(() => {
     if (!id || !selected) return;
     const order = id.split(',');
@@ -141,7 +141,7 @@ export function useSymbolPrefetch(symbols: readonly string[], selected: string |
 /** The pointer went down on a ticker: its bars are asked for before the click that chooses it, in place of `selected`. */
 export function prepareSymbol(ticker: string, selected: string | null) {
   const symbol = historySymbolFor(ticker), own = historySymbolFor(selected);
-  if (!historyPilot || !symbol || !own || symbol === own || isCryptoSymbol(symbol) !== isCryptoSymbol(own)) return;
+  if (!symbol || !own || symbol === own || isCryptoSymbol(symbol) !== isCryptoSymbol(own)) return;
   for (const chart of charts.values()) if (chart.symbol === own) for (const { interval, bars } of chart.wants) {
     if (isHistorySeries(symbol, interval)) void preloadHistory(symbol, interval, bars, () => true).catch(() => {});
   }
@@ -152,7 +152,7 @@ export function prepareSymbol(ticker: string, selected: string | null) {
 export function useSearchHead(query: string, ticker: string | undefined, current: string | undefined, interval: HistoryInterval | undefined) {
   const sent = useRef(false);
   useEffect(() => {
-    if (baseline || !historyPilot || !interval || !ticker || sent.current ||
+    if (baseline || !interval || !ticker || sent.current ||
         ticker.length < 3 || query.trim().toUpperCase() !== ticker) return;
     const symbol = historySymbolFor(ticker);
     if (!symbol || historySymbolFor(current) === symbol || !isHistorySeries(symbol, interval)) return;

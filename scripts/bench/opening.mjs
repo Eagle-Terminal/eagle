@@ -15,7 +15,7 @@ const ref = 'b'.repeat(20), project = 'https://' + ref + '.supabase.co';
 const id = '00000000-0000-4000-8000-000000000001';
 const dist = 'artifacts/opening' + (profile ? '-profile' : process.argv.includes('--cold') ? '-cold' : '');
 const settings = { EAGLE_ACCESS_ENV: 'staging', EAGLE_STAGING_PROJECT_REF: ref, VITE_EAGLE_SUPABASE_URL: project,
-  VITE_EAGLE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_bench', EAGLE_HISTORY_PILOT: true };
+  VITE_EAGLE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_bench' };
 await build({ configFile: false, envDir: false, envPrefix: [], logLevel: 'error', worker: { format: 'es' },
   define: Object.fromEntries(Object.entries(settings).map(([k, v]) => ['import.meta.env.' + k, JSON.stringify(v)])),
   resolve: { alias: { ...dependencyConfig.resolve.alias, ...(profile ? { 'react-dom/client': 'react-dom/profiling' } : {}) } },

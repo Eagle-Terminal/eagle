@@ -15,7 +15,6 @@ import type { IntradayTimeframe, SessionMode } from './intraday.ts';
 import { liveStatus, retryLiveSession, useLiveSessions, withLiveSession, withProvisionalDaily } from './liveSession.ts';
 import type { LiveSession } from './liveSession.ts';
 
-export const historyPilot = import.meta.env?.EAGLE_HISTORY_PILOT === true;
 export { HISTORY_SEARCH as historySearch };
 export { historyIntervalOf, historyIntervalsFor, historySymbolFor, historyTimeframesFor, isHistorySeries, isHistorySymbol };
 export type { HistoryTimeframe };

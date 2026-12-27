@@ -288,11 +288,6 @@ function validFavoriteSeparators(value?: number[]) {
   return value === undefined || (Array.isArray(value) && value.every(slot => Number.isSafeInteger(slot) && slot > 0));
 }
 
-export function addCustomTimeframe(library: ChartLibrary, id: Timeframe): ChartLibrary {
-  if (isBuiltinTimeframe(id) || (library.customTimeframes ?? []).includes(id)) return library;
-  return { ...library, customTimeframes: [...(library.customTimeframes ?? []), id] };
-}
-
 export function removeCustomTimeframe(library: ChartLibrary, id: Timeframe): ChartLibrary {
   const list = (library.customTimeframes ?? []).filter(tf => tf !== id);
   const key = 'timeframe:' + id;

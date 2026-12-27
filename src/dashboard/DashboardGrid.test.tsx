@@ -1,4 +1,3 @@
-import '../../test/historyPilotEnv.mjs';
 import { allByLabel, byLabel, click, cleanup, dataTransfer, dispatch, dragEvent, key, pointer, render, setBox } from '../../test/render.mjs';
 import assert from 'node:assert/strict';
 import { act } from 'react';
@@ -1153,6 +1152,12 @@ describe('grade do dashboard no Eagle', () => {
       return tools;
     };
     let tools = await picker('Timeframes');
+    const customInput = byLabel('Add a timeframe', tools);
+    assert.equal(customInput.hasAttribute('readonly'), true);
+    for (const control of [customInput, byLabel('Add timeframe', tools)]) {
+      assert.equal(control.getAttribute('aria-disabled'), 'true');
+      assert.equal(control.getAttribute('title'), 'Custom timeframes are unavailable');
+    }
     await enterValue(byLabel('Search chart tools', tools), '39m');
     await key(byLabel('Search chart tools', tools), 'Enter');
     // O piloto não aceita timeframe personalizado: nada é criado nem aplicado.

@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
-import '../../test/historyPilotEnv.mjs';
 import { act } from 'react';
 import { render } from '../../test/render.mjs';
 import { resetHeadBatches } from './historyHeads.ts';

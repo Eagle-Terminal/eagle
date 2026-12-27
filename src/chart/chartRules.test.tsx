@@ -1,6 +1,5 @@
 // The chart rules of docs/requirements.md ("Gráfico — regras comuns aos 20 timeframes") through the real flow:
-// ChartPanel in pilot mode, the browser cache, the route, the pilot and SQLite, over an Alpaca stand-in.
-import '../../test/historyPilotEnv.mjs';
+// ChartPanel, the browser cache, the route, the pilot and SQLite, over an Alpaca stand-in.
 import { byLabel, cleanup, click, dispatch, render } from '../../test/render.mjs';
 import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';
@@ -15,7 +14,7 @@ import { indicatorWarmup } from './chartView.ts';
 import type { ChartViews, SavedChartView } from './chartView.ts';
 import { timeframeStart } from './barAggregation.ts';
 import type { Bar } from './barAggregation.ts';
-import { configureHistoryCache, historyPilot, historySymbolFor, historyTimeframesFor } from './historyPilot.ts';
+import { configureHistoryCache, historySymbolFor, historyTimeframesFor } from './historyPilot.ts';
 import { configureLiveSessions, refreshLiveSessions } from './liveSession.ts';
 import { isIntraday, timeframeCount } from './timeframes.ts';
 import { chartService, et, settle, shownBars } from '../../test/chartFlow.mjs';
@@ -391,8 +390,9 @@ it('preserves and saves a zoom made before the new ticker finishes loading', asy
 
 describe('the 20 timeframes of the Eagle', () => {
   it('are open to every symbol of the catalog, through the chart search and the history route', () => {
-    assert.equal(historyPilot, true);
-    assert.deepEqual([...historyTimeframesFor('ZTS')].sort(), TIMEFRAMES.map(item => item.id).sort());
+    for (const symbol of ['ZTS', 'BTCUSD']) {
+      assert.deepEqual([...historyTimeframesFor(symbol)].sort(), TIMEFRAMES.map(item => item.id).sort());
+    }
     assert.equal(TIMEFRAMES.length, 20);
   });
 

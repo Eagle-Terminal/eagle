@@ -1,5 +1,4 @@
-// The real chart flow for the rule tests: ChartPanel in history-pilot mode (import test/historyPilotEnv.mjs first),
-// the browser cache, /api/chart-history and /api/chart-live answered by the real route, pilot and SQLite store, over
+// The real chart flow for the rule tests: ChartPanel, the browser cache, /api/chart-history and /api/chart-live answered by the real route, pilot and SQLite store, over
 // the Alpaca stand-in of test/alpacaMarket.mjs. Nothing of the flow is replaced but the network and Alpaca.
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

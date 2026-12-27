@@ -239,7 +239,7 @@ export function useMetricSnapshots(symbols: readonly string[], detailed: boolean
   // An older page prepended to the series leaves its last bar unchanged.
   const needsSpy = typeof detailed === 'boolean' && symbols.some(historySymbolFor);
   const spy = useChartHistory(needsSpy ? 'SPY' : undefined, '1D');
-  const latest = needsSpy ?(spy.incomplete ? null : spy.bars?.at(-1) ?? null) : undefined;
+  const latest = needsSpy ? (spy.incomplete ? null : spy.bars?.at(-1) ?? null) : undefined;
   const [revision, refresh] = useState(0);
   useEffect(() => {
     if (!list) return;

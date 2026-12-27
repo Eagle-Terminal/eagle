@@ -1,5 +1,4 @@
 // Loading the next watchlist tickers ahead: what is asked, in which order, and what is given up.
-import '../../test/historyPilotEnv.mjs';
 import { byLabel, cleanup, render } from '../../test/render.mjs';
 import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';

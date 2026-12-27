@@ -25,6 +25,7 @@ export async function buildBench(ref, { readable = false } = {}) {
   const outDir = join(cache, 'dist-' + name + (readable ? '-readable' : ''));
   await build({
     root, configFile: false, logLevel: 'warn', envDir: false, publicDir: join(root, 'public'),
+    // EAGLE_HISTORY_PILOT is for older refs, which only draw the history chart with it.
     define: { 'import.meta.env.EAGLE_HISTORY_PILOT': 'true', 'import.meta.env.EAGLE_ACCESS_ENV': '"local"' },
     worker: { format: 'es' }, resolve: { alias: { './dompurify/dompurify.js': 'dompurify' } },
     build: { outDir, emptyOutDir: true, minify: !readable, target: 'esnext', chunkSizeWarningLimit: 1e5, rolldownOptions: { input: join(root, 'scripts/chart-bench/index.html') } },

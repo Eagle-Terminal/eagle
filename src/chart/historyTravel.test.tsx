@@ -1,6 +1,5 @@
 // Moving through the history of an asset (docs/requirements.md, "Navegação pelo histórico"), through the real flow:
 // ChartPanel, the browser cache, the route, the pilot and SQLite, over an Alpaca stand-in.
-import '../../test/historyPilotEnv.mjs';
 import { cleanup, render } from '../../test/render.mjs';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';

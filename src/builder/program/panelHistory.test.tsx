@@ -1,4 +1,3 @@
-import '../../../test/historyPilotEnv.mjs';
 import { afterEach, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, useState } from 'react';

@@ -1,7 +1,6 @@
 import { act, useState } from 'react';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import '../../test/historyPilotEnv.mjs';
 import { byLabel, click, dispatch, render } from '../../test/render.mjs';
 import { News, NewsControls } from './News.tsx';
 import { defaultNews } from './news.ts';

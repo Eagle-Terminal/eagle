@@ -1,5 +1,4 @@
 // Partial failures, the closed window of the stocks and the retry of a request still out (liveSession.ts).
-import '../../test/historyPilotEnv.mjs';
 import { cleanup, render } from '../../test/render.mjs';
 import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';

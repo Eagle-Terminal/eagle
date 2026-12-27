@@ -1,6 +1,5 @@
 // The first drawing of a chart at its newest bars holds its history and its session in progress, whichever answers
 // first: ChartPanel over the real route, pilot and SQLite (test/chartFlow.mjs), with each answer held by the test.
-import '../../test/historyPilotEnv.mjs';
 import { cleanup, click, render } from '../../test/render.mjs';
 import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';
