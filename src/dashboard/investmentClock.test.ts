@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { CLOCK_PHASES, clockPhaseOf, investmentClock } from './investmentClock.ts';
+import { clockPhaseOf, investmentClock } from './investmentClock.ts';
 import type { ClockMonth, ClockPhase } from './investmentClock.ts';
 
 

@@ -16,7 +16,7 @@ import type { LineStyle, MagnetMode, PriceMode, SeriesType } from './engine/inde
 import { isBuiltinTimeframe, isIntraday, TIMEFRAMES, validTimeframe } from './timeframes.ts';
 import { validStaticRange } from './staticChart.ts';
 import type { StaticRange } from './staticChart.ts';
-import { validTicker } from '../dashboard/marketData.ts';
+import { validTicker } from '../validTicker.ts';
 import type { Timeframe } from './timeframes.ts';
 export { TIMEFRAMES } from './timeframes.ts';
 export type { Timeframe } from './timeframes.ts';

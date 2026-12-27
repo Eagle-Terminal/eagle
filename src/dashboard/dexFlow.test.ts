@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  DEX_TOKENS, DEX_WINDOWS, defaultDexFlow, dexTotals, dexWindowBuckets, dexWindowOf, validDexBuckets, validDexFlow,
+  DEX_WINDOWS, defaultDexFlow, dexTotals, dexWindowBuckets, dexWindowOf, validDexBuckets, validDexFlow,
 } from './dexFlow.ts';
 import type { DexBucket } from './dexFlow.ts';
 

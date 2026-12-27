@@ -31,6 +31,7 @@ import { validMarketHistory } from './marketHistory.ts';
 import type { MarketHistory } from './marketHistory.ts';
 import { validPinOrder } from '../pinOrder.ts';
 import type { Pin } from '../pinOrder.ts';
+import { validTicker } from '../validTicker.ts';
 import type { WatchCharts } from './watchChartSettings.ts';
 import { validWatchCharts } from './watchChartSettings.ts';
 import type { WatchSeasonality } from './watchSeasonalitySettings.ts';
@@ -127,7 +128,7 @@ export const WATCH_COLUMN_IDS = (Object.keys(WATCH_COLUMNS) as WatchFieldId[]).f
 export const DEFAULT_WATCH_COLUMNS: WatchColumn[] = [{ id: 'Ticker' }];
 export const MIN_WATCH_COLUMN_WIDTH = 44;
 export const MAX_WATCH_COLUMN_WIDTH = 480;
-export const validTicker = (symbol: string) => /^[A-Z0-9.-]{1,12}$/.test(symbol);
+export { validTicker };
 
 export type WatchSource = { kind: 'folder' | 'list'; id: string };
 export type WatchScreen = { source?: WatchSource } & ({ condition: string; rules?: never } | { condition?: never; rules: ScanRule[] });

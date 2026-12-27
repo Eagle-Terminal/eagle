@@ -16,7 +16,7 @@ export function labelLayout(ctx: CanvasRenderingContext2D, l: ShapeLabel, family
   const widths = l.lines.map((s) => textWidth(ctx, face, s.text))
   const w = Math.max(0, ...widths) + 2 * l.padX
   const h = l.lines.length * l.lineHeight + 2 * l.padY
-  const left = l.align === 'left' ? l.x - (l.hit ? 0 : 0) : l.align === 'right' ? l.x - w : l.x - w / 2
+  const left = l.align === 'left' ? l.x : l.align === 'right' ? l.x - w : l.x - w / 2
   const top = l.valign === 'above' ? l.y - h : l.valign === 'below' ? l.y : l.y - h / 2
   return { box: { left, right: left + w, top, bottom: top + h }, widths }
 }

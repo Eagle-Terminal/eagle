@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { dexWindowBuckets } from './dexFlow.ts';
 import type { DexBucket } from './dexFlow.ts';
 import { CVD_DIVERGENCE, cvdReading, cvdSeries } from './onChainCvd.ts';
 

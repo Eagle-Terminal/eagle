@@ -226,7 +226,7 @@ const groups = {
   async soak(cpu, tag) {
     const page = await open('p4,p8,p25,mix25', { cpu });
     await ready(page, 4); await settle(page);
-    const samples = [{ step: 'start', ...await heapOf(page) }], times = {}, order = ['p8', 'p25', 'mix25', 'p4'];
+    const samples = [{ step: 'start', ...await heapOf(page) }], order = ['p8', 'p25', 'mix25', 'p4'];
     const idlePct = async () => { const a = await page.metrics(); await sleep(3000); return round(((await page.metrics()).TaskDuration - a.TaskDuration) / 3 * 100); };
     samples[0].idlePct = await idlePct();
     for (let part = 1; part <= 5; part++) {

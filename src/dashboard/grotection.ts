@@ -49,7 +49,6 @@ export const GROTECTION_TESTS: Record<GrotectionTestKind, {
   range: { name: 'Range', question: 'closed in the upper half of its range' },
 };
 
-export const MOVING_AVERAGE_PERIODS = [5, 8, 10, 20, 21, 30, 50, 65, 100, 150, 200];
 export const MAX_PERIOD = 400;
 
 export function testLabel(test: GrotectionTest) {
