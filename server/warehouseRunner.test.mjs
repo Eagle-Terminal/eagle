@@ -287,14 +287,23 @@ describe('warehouse runner', () => {
     assert.equal(second.progress().byStatus.exhausted, 1);
   });
 
-  it('does not extend an initial grant to a different subset', async () => {
-    runnerGrant();
-    function runnerGrant() {
-      const { runner } = setup();
+  for (const [name, symbols, granted] of [
+    ['does not extend an initial grant to another symbol', ['MSFT'], false],
+    ['does not extend an initial grant to a larger subset', ['AAPL', 'MSFT'], false],
+    ['resumes an initial grant for the same subset after a restart', ['AAPL'], true],
+  ]) {
+    it(name, async () => {
+      const { clock, runner } = setup();
       runner({ symbols: ['AAPL'], initialLoad: true });
-      return runner;
-    }
-  });
+      const restarted = runner({ symbols });
+      await drive(restarted, clock);
+      const progress = restarted.progress();
+      allDone(progress);
+      assert.ok(progress.total > 0);
+      if (granted) assert.ok(progress.byPhase['daily-full']);
+      else for (const phase of ['daily-depth', 'daily-full', 'validate']) assert.equal(progress.byPhase[phase], undefined);
+    });
+  }
 
   it('keeps a pause across a restart', async () => {
     const { market, runner } = setup();

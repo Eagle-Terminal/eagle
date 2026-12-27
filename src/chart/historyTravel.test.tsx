@@ -3,6 +3,9 @@
 import '../../test/historyPilotEnv.mjs';
 import { cleanup, render } from '../../test/render.mjs';
 import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { afterEach, describe, it, mock } from 'node:test';
 import { act, useState } from 'react';
 import ChartPanel from './ChartPanel.tsx';
@@ -216,6 +219,35 @@ it('weekly chart: through the whole history to its first bar, and nothing is ask
   await settle(service);
   assert.equal(older(service).length, asked);
   service.close();
+});
+
+describe('chart service cleanup', () => {
+  it('removes its own temporary directory, also when closing fails or is repeated', () => {
+    const service = chartService();
+    assert.ok(existsSync(service.file));
+    service.close();
+    service.close();
+    assert.equal(existsSync(dirname(service.file)), false);
+
+    const failing = chartService();
+    failing.pilot.close = () => { throw new Error('pilot close failed'); };
+    assert.throws(() => failing.close(), /pilot close failed/);
+    failing.close();
+    assert.equal(existsSync(dirname(failing.file)), false);
+    assert.throws(() => failing.store.head('AAPL', 1), 'the store is closed too');
+  });
+
+  it('leaves a path given by the caller in place', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'eagle-borrowed-'));
+    try {
+      const service = chartService({ path: join(dir, 'history.sqlite') });
+      service.close();
+      service.close();
+      assert.ok(existsSync(service.file));
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    }
+  });
 });
 
 describe('intraday charts', () => {
