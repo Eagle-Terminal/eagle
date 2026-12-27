@@ -102,12 +102,15 @@ async function fixedResize(page, moves = 30, ms = 2000) {
   const initial = await width();
   await mouse('mousePressed', x);
   const started = Date.now();
-  let middle;
-  for (let i = 1; i <= moves; i++) {
+  // One move at a time, each paced against the start; answers the width seen at the midpoint.
+  const step = async (i, middle) => {
+    if (i > moves) return middle;
     await mouse('mouseMoved', x + 90 * Math.sin(i / moves * Math.PI));
-    if (i === moves / 2) middle = await width();
+    const seen = i === moves / 2 ? await width() : middle;
     await sleep(Math.max(0, started + i * ms / moves - Date.now()));
-  }
+    return step(i + 1, seen);
+  };
+  const middle = await step(1);
   await mouse('mouseReleased', x);
   await sleep(200);
   const final = await width();

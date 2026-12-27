@@ -60,6 +60,7 @@
 .chart-panel-legend button { pointer-events: auto; padding: 1px 3px; border: 1px solid transparent; background: transparent; font-size: inherit; }
 .chart-panel-legend button:is(:hover, :focus-visible) { border-color: var(--gold); }
 .chart-indicator-move { position: absolute; z-index: 2; display: flex; gap: 2px; margin: 2px 0 0 -4px; transform: translateX(-100%); color: var(--gold); opacity: 0; pointer-events: none; }
+fieldset.chart-indicator-move { min-width: auto; padding: 0; border: 0; }
 .chart-indicator-move:is([data-hovered], :has(:focus-visible)) { opacity: 1; pointer-events: auto; }
 .chart-indicator-move button { display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 1px solid transparent; background: var(--surface-panel); color: inherit; font: bold 13px/1 Arial, sans-serif; }
 .chart-indicator-move button:disabled { opacity: .35; }
@@ -312,7 +313,7 @@
 .chart-plot > .chart-panel-canvas { min-width: 0; }
 .chart-navigation {
   position: absolute; z-index: 4; transform: translate(-50%, calc(-100% - 5px));
-  display: flex; padding: 2px; gap: 1px;
+  display: flex; margin: 0; min-width: auto; padding: 2px; gap: 1px;
   color: var(--gold); background: var(--surface-panel); border: 1px solid var(--line); border-radius: 3px;
 }
 .chart-navigation[data-visibility='On hover'] { opacity: 0; }

@@ -2871,6 +2871,7 @@ button.ai-terminal-browse { margin-block-start: 3px; padding: 4px 2px; }
   font: 400 11px Arial, sans-serif;
 }
 .news-feeds { display: flex; }
+fieldset.news-feeds { min-width: auto; margin: 0; padding: 0; border: 0; }
 .news-feeds button {
   height: 20px;
   padding: 0 9px;
