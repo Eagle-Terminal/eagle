@@ -409,8 +409,9 @@ it('preserves and saves a zoom made before the new ticker finishes loading', asy
 
 describe('the 20 timeframes of the Eagle', () => {
   it('are open to every symbol of the catalog, through the chart search and the history route', () => {
-    for (const symbol of ['ZTS', 'BTCUSD']) {
-      assert.deepEqual([...historyTimeframesFor(symbol)].sort(), TIMEFRAMES.map(item => item.id).sort());
+    for (const [ticker, expected] of [['ZTS', 'ZTS'], ['BTCUSD', 'BTC/USD']]) {
+      assert.equal(historySymbolFor(ticker), expected);
+      assert.deepEqual([...historyTimeframesFor(expected)].sort(), TIMEFRAMES.map(item => item.id).sort());
     }
     assert.equal(TIMEFRAMES.length, 20);
   });
