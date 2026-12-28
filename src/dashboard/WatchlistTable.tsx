@@ -6,7 +6,7 @@ import type { ApplyAction } from '../useWorkspace.ts';
 import { BulkActions, SelectItem, useMultiSelect } from '../MultiSelect.tsx';
 import { ActionMenu, MoreActionsButton, contextMenuHandlers } from '../ActionMenu.tsx';
 import {
-  MAX_COLUMN_TEMPLATES, WATCH_FLAGS, setWatchFlag, watchColumnValue, watchValue, watchFormulaValue, sortWatchSymbols, DEFAULT_WATCH_COLUMNS, MAX_WATCH_COLUMN_WIDTH, MIN_WATCH_COLUMN_WIDTH, WATCH_COLUMN_IDS, WATCH_COLUMNS, moveWatchItem, isNumericWatchColumn, watchColumnField,
+  COMPANY_GROUP_COLUMNS, MAX_COLUMN_TEMPLATES, WATCH_FLAGS, setWatchFlag, watchColumnValue, watchValue, watchFormulaValue, sortWatchSymbols, DEFAULT_WATCH_COLUMNS, MAX_WATCH_COLUMN_WIDTH, MIN_WATCH_COLUMN_WIDTH, WATCH_COLUMN_IDS, WATCH_COLUMNS, moveWatchItem, isNumericWatchColumn, watchColumnField,
 } from './marketData.ts';
 import type { ColumnTemplate, CompanyGroupColumn, MarketData, WatchColumn, WatchColumnId, WatchList, WatchSort, UpdateMarket } from './marketData.ts';
 import { prepareSymbol } from '../chart/symbolPrefetch.ts';
@@ -41,8 +41,8 @@ function valueCell(column: WatchColumn, value: string | number | undefined, extr
   return <td key={id} data-column={id} data-divider={column.divider} data-tone={tone}
     data-colored-background={fill || undefined}
     style={background ? { '--background-rule-color': background } as CSSProperties : undefined}>
-    {openGroup && (id === 'Sector' || id === 'Theme') && typeof value === 'string' && value.trim()
-      ? <button className="market-group-link" type="button" onClick={event => { event.stopPropagation(); openGroup(id, value); }}>{value}</button>
+    {openGroup && COMPANY_GROUP_COLUMNS.has(id) && typeof value === 'string' && value.trim()
+      ? <button className="market-group-link" type="button" onClick={event => { event.stopPropagation(); openGroup(id as CompanyGroupColumn, value); }}>{value}</button>
       : <StockValue value={value} color={textColor} />}
     {extra}
   </td>;

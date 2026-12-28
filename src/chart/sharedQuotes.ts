@@ -4,7 +4,7 @@ import { panelRequest } from './panelRequests.ts';
 import { historySymbolFor } from './historyUniverse.ts';
 import { acceptsQuoteBatch, MAX_QUOTE_FIELDS, MAX_QUOTE_SYMBOLS, MAX_QUOTE_VALUES, profileFields, QUOTE_BATCH_SIZE,
   type QuoteData, type QuoteDemand, type QuoteRow } from '../eagle/quoteSpec.ts';
-import { universeTicker, type UniverseDirectory } from '../eagle/universes.ts';
+import { CLASSIFICATION_LEVELS, universeTicker, type UniverseDirectory } from '../eagle/universes.ts';
 
 export type Snapshot = {
   data: QuoteData; missing: string[]; expiresAt: number;
@@ -15,6 +15,7 @@ export type Snapshot = {
 type Options = { retry?: boolean; signal?: AbortSignal };
 type Entry = { row?: QuoteRow; directory?: UniverseDirectory; expiresAt: number; absent?: boolean };
 type Page = Map<string, Entry>;
+const LEVELS = new Set<string>(CLASSIFICATION_LEVELS);
 const directoryKey = 'directory';
 const recoveryMs = 30_000;
 const cache = new Map<string, Entry>();
@@ -94,7 +95,7 @@ function parseDirectory(value: unknown): UniverseDirectory {
   for (const [symbol, row] of Object.entries(value)) {
     if (!/^[A-Z0-9.-]{1,12}$/.test(symbol) || !record(row)) throw Error('Invalid classification.');
     for (const [key, item] of Object.entries(row)) {
-      if (!profileFields.has(key) || (key === 'sector' || key === 'industry'
+      if (!profileFields.has(key) || (LEVELS.has(key)
         ? typeof item !== 'string' || !item.trim() || item.length > 128
         : item !== 0 && item !== 1)) throw Error('Invalid classification.');
     }

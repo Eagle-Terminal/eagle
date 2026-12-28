@@ -27,6 +27,10 @@ test('the universe endpoint discloses only classifications, never full profiles 
   await save('AAPL', { profile, quarter: [{ eps: 3 }], supplied: { 'LAB-10009': false, 'LAB-20019': 1 } });
   await save('MSFT', { profile: { sp500: 1, nasdaq100: false, russell2000: 'false' },
     supplied: { 'LAB-20': 'Technology', 'LAB-21': 'Software', 'LAB-20020': 0 } });
+  // Os quatro níveis do GICS: grupo e subindústria só chegam pelo `supplied`, que o importador guarda.
+  await save('AMD', { profile: { sector: 'Information Technology', Group: ' Semiconductors & Semiconductor Equipment ' },
+    supplied: { 'LAB-21': 'Semiconductors & Semiconductor Equipment', 'LAB-30': 'Semiconductors' } });
+  await save('ORCL', { supplied: { 'LAB-29': 'y'.repeat(129), 'LAB-30': ['Systems Software'] }, profile: { sector: 'Information Technology' } });
   await save('SPY', { supplied: { 'LAB-10009': 2 }, profile: { sector: ' ', industry: ['fund'] } });
   await save('XOM', { profile: { sector: 'x'.repeat(129) } });
   await save('NVDA', { symbol: 'AMZN', profile: { sector: 'Technology' } });
@@ -36,6 +40,9 @@ test('the universe endpoint discloses only classifications, never full profiles 
   assert.deepEqual(await request(route), { status: 200, data: {
     AAPL: { sector: 'Technology', industry: 'Hardware', sp500: 0, nasdaq100: 1, dowJones: 1 },
     MSFT: { sector: 'Technology', industry: 'Software', sp500: 1, nasdaq100: 0, russell2000: 0 },
+    AMD: { sector: 'Information Technology', industryGroup: 'Semiconductors & Semiconductor Equipment',
+      industry: 'Semiconductors & Semiconductor Equipment', subIndustry: 'Semiconductors' },
+    ORCL: { sector: 'Information Technology' },
   } });
   assert.deepEqual((await request(route, 'symbol=AAPL')).data.profile, profile);
   assert.equal((await request(route, 'symbol=TSLA')).status, 502);

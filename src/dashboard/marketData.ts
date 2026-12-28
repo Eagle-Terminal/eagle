@@ -68,7 +68,10 @@ export type WatchColumn = { id: WatchColumnId; metricKey?: string; width?: numbe
 type WatchSortOrder = { id: WatchColumnId; direction: 'ascending' | 'descending' | 'alphabetical' };
 export type WatchSort = WatchSortOrder & { previous?: WatchSortOrder };
 export const COMPANY_COLUMNS = { Theme: 'theme', Sector: 'sector', Industry: 'industry', 'Sub-Industry': 'subIndustry' } as const;
-export type CompanyGroupColumn = 'Sector' | 'Theme';
+/** Colunas em que o valor é um link: clicar abre as empresas daquele grupo. */
+const GROUP_COLUMNS = ['Sector', 'Industry', 'Sub-Industry', 'Theme'] as const;
+export type CompanyGroupColumn = typeof GROUP_COLUMNS[number];
+export const COMPANY_GROUP_COLUMNS = new Set<string>(GROUP_COLUMNS);
 export const isNumericWatchColumn = (id: WatchColumnId) => {
   const field = watchColumnField(id);
   return field !== 'Ticker' && !Object.hasOwn(COMPANY_COLUMNS, field);
@@ -185,6 +188,8 @@ export type MarketData = MarketHistory & MetricsPreferences & {
   watchMetrics?: Record<string, Record<string, number>>;
   // Runtime results attached by useWatchlistMarket. Persisted workspace values continue to use watchMetrics.
   resolvedMetrics?: Record<string, MetricValues>;
+  // Classificação do universo, anexada por useUniverseClassification. Fica fora do workspace salvo.
+  resolvedCompanies?: Record<string, CompanyData>;
   // A synced layout can arrive before this browser has any company data.
   retainCompanyColumns?: true;
   hasWatchlistPages?: true;
@@ -352,8 +357,12 @@ export function restoreWatchColumns(data: MarketData): MarketData {
       if (!column || typeof column.id !== 'string') return true;
       if (!validWatchColumnId(column.id)) return false;
       if (column.id.startsWith('custom:') || column.id === 'Ticker' || data.retainCompanyColumns === true) return true;
+      // As três da taxonomia vêm do diretório do universo em qualquer conta, e ele pode chegar
+      // depois desta leitura: a coluna não pode mais sumir sozinha no carregamento seguinte. Só
+      // Theme, que é dado do próprio usuário, some quando nenhuma empresa tem o campo.
+      if (column.id === 'Sector' || column.id === 'Industry' || column.id === 'Sub-Industry') return true;
       const field = COMPANY_COLUMNS[column.id as keyof typeof COMPANY_COLUMNS];
-      return Object.values(data.companies ?? {}).some(company => !!company?.[field]);
+      return Object.values(marketCompanies(data)).some(company => !!company?.[field]);
     });
     if (available.length === columns.length) return columns;
     return available.length ? available : DEFAULT_WATCH_COLUMNS;
@@ -492,16 +501,22 @@ export function setWatchFlag(data: MarketData, symbol: string, flag: WatchFlag |
   return { ...data, flags, folders, lists };
 }
 
+const NO_COMPANIES: Record<string, CompanyData> = {};
+/** A classificação que os painéis veem: o diretório do universo, coberto pelo que a conta importou. */
+export function marketCompanies(data?: MarketData): Record<string, CompanyData> {
+  return data?.resolvedCompanies ?? data?.companies ?? NO_COMPANIES;
+}
+
 export function watchValue(id: WatchColumnId, symbol: string, data?: MarketData): string | number | undefined {
   const field = watchColumnField(id);
   if (field === 'Ticker') return symbol;
-  if (Object.hasOwn(COMPANY_COLUMNS, field)) return data?.companies?.[symbol]?.[COMPANY_COLUMNS[field as keyof typeof COMPANY_COLUMNS]];
+  if (Object.hasOwn(COMPANY_COLUMNS, field)) return marketCompanies(data)[symbol]?.[COMPANY_COLUMNS[field as keyof typeof COMPANY_COLUMNS]];
   return undefined;
 }
 
 export function companyGroupSymbols(data: MarketData, column: CompanyGroupColumn, label: string) {
   const field = COMPANY_COLUMNS[column];
-  return Object.entries(data.companies ?? {}).filter(([, company]) => company[field] === label).map(([ticker]) => ticker)
+  return Object.entries(marketCompanies(data)).filter(([, company]) => company[field] === label).map(([ticker]) => ticker)
     .sort((a, b) => (data.watchMetrics?.[b]?.MARKET_CAP ?? -1) - (data.watchMetrics?.[a]?.MARKET_CAP ?? -1) || a.localeCompare(b));
 }
 
