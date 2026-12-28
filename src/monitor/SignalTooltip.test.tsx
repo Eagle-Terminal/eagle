@@ -102,6 +102,24 @@ test('hover opens after a short pause and unmount closes the portal',async()=>{
   assert.equal(tip(),null);
 });
 
+test('the card follows the panel in Eagle layout coordinates at every dashboard scale', async t=>{
+  const {container}=await view(chart);
+  const button=stockRow(container).querySelector<HTMLButtonElement>('.linkTag')!;
+  const style=document.documentElement.style;
+  const initial=style.getPropertyValue('--dashboard-scale');
+  t.after(()=>{style.setProperty('--dashboard-scale',initial);});
+  for(const scale of [0.85,1,1.15]) {
+    style.setProperty('--dashboard-scale',String(scale));
+    button.getBoundingClientRect=()=>new window.DOMRect(200*scale,100*scale,60*scale,20*scale);
+    await click(button);
+    const card=tip() as HTMLElement;
+    // jsdom has no layout, so the zero-width card starts at the anchor's center.
+    assert.ok(Math.abs(parseFloat(card.style.left)-230)<0.01);
+    assert.ok(Math.abs(parseFloat(card.style.top)-130)<0.01);
+    await key(button,'Escape');
+  }
+});
+
 test('a provider card retains individual research statuses and HTTP failures',async()=>{
   const {container}=await view({...route,source:'fmpEconomic'});
   const row=container.querySelector('[aria-controls="detail-fmpResearch"]')!.closest('.apiSummary')!;

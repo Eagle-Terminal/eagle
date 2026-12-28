@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { dashboardScale } from '../appearance.ts';
 import { ChartCandlestick, Info, PanelsTopLeft, Server } from 'lucide-react';
 import { healthLabel, origins, panelLabels, signalMinutes, stamp, type Consumer, type MonitorRow, type Signal } from './status.ts';
 import type { Sample } from './catalog.ts';
@@ -33,17 +34,19 @@ function SignalButton({label, className, children, content}:{
     if (!open || !trigger.current || !card.current) return;
     const anchor = trigger.current.getBoundingClientRect();
     const box = card.current;
-    const center = anchor.left + anchor.width / 2;
-    const left = Math.max(8, Math.min(center - box.offsetWidth / 2, window.innerWidth - box.offsetWidth - 8));
-    const below = window.innerHeight - anchor.bottom - 22;
-    const above = anchor.top - 22;
+    // The trigger rect is in viewport pixels, the fixed card uses Eagle's layout scale.
+    const scale = dashboardScale(document);
+    const center = (anchor.left + anchor.width / 2) / scale;
+    const left = Math.max(8, Math.min(center - box.offsetWidth / 2, window.innerWidth / scale - box.offsetWidth - 8));
+    const below = (window.innerHeight - anchor.bottom) / scale - 18;
+    const above = anchor.top / scale - 18;
     box.style.removeProperty('--tip-height');
     const flip = below < box.offsetHeight && above > below;
     box.dataset.side = flip ? 'above' : 'below';
     box.style.left = left + 'px';
     box.style.setProperty('--tip-x', Math.max(16, Math.min(box.offsetWidth - 16, center - left)) + 'px');
     box.style.setProperty('--tip-height', Math.max(0, flip ? above : below) + 'px');
-    box.style.top = (flip ? anchor.top - box.offsetHeight - 14 : anchor.bottom + 14) + 'px';
+    box.style.top = (flip ? anchor.top / scale - box.offsetHeight - 10 : anchor.bottom / scale + 10) + 'px';
     function outside(e:Event) {
       if (!box.contains(e.target as Node) && !trigger.current?.contains(e.target as Node)) close();
     }
