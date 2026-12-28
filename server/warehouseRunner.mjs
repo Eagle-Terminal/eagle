@@ -2,8 +2,12 @@
 // provider call at a time, at warehouse priority. It does nothing until tick() or start(), and only while the capacity
 // callback answers true and user traffic leaves room. The stored spans are the cursor: every claim is evaluated against
 // them before and after the call, so a crash between a commit and its settlement costs no repeated work.
+//
+// Two separate modes. The initial load is one authorization, named by `loadId`: it runs until none of its tasks is open,
+// records its end in the database and stops for good; a restart continues it, and once ended the same name never runs
+// again. The recurring maintenance runs only its own phases and never continues, blocks on or repeats an initial load.
 import { closedCryptoDay, closedSession, WarehouseDeferred } from './historyPilot.mjs';
-import DEFAULT_POLICY, { evaluateTask, resolveInstrument } from './warehousePolicy.mjs';
+import DEFAULT_POLICY, { evaluateTask, PHASES, resolveInstrument } from './warehousePolicy.mjs';
 import { openWarehouseQueue } from './warehouseQueue.mjs';
 
 export const RUNNER_DEFAULTS = Object.freeze({
@@ -11,8 +15,23 @@ export const RUNNER_DEFAULTS = Object.freeze({
   rateLimitMs: 60_000, errorMs: 30_000, busyTaskMs: 5000, minShrunkBars: 100,
 });
 
-/** Phases that only the initial full load plans; they need its durable authorization. */
-const DEEP = new Set(['daily-depth', 'daily-full', 'validate']);
+export const DEFAULT_LOAD_ID = 'initial-1';
+const LOAD_ID = /^[a-z0-9-]{1,40}$/;
+export const isLoadId = value => typeof value === 'string' && LOAD_ID.test(value);
+
+const createMarkers = db => {
+  const get = db.prepare('SELECT value FROM warehouse_runner WHERE key = ?');
+  const list = db.prepare("SELECT key, value FROM warehouse_runner WHERE key LIKE ? || '%' ORDER BY key");
+  return { get: key => get.get(key)?.value, list: prefix => list.all(prefix) };
+};
+/** The recorded initial loads of the whole catalog, oldest first. Only reads, and creates nothing when there is none. */
+export function readLoads(store) {
+  return store.attach(db => {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'warehouse_runner'").get()) return [];
+    return createMarkers(db).list('load|').filter(row => row.key.endsWith('|*')).map(row => JSON.parse(row.value))
+      .sort((a, b) => a.startedAt - b.startedAt);
+  });
+}
 
 const fingerprint = need => [need.missing.length, need.missing.at(-1)?.start ?? 0, need.missing.at(-1)?.end ?? 0, need.estimatedBars];
 /** Errors are reduced to a short code: a message could carry a URL, a header or a payload. */
@@ -23,33 +42,58 @@ function codeOf(error) {
 }
 
 /**
- * `capacity` must return true for any work to happen. `initialLoad: true` authorizes the full initial load of this
- * policy version; the authorization is stored, so a later restart continues it without the option. `symbols` limits
- * planning to a subset. `availableAfterMinutes` must be the pilot's. The returned object is internal administration.
+ * `capacity` must return true for any work to happen. `initialLoad: true` runs the initial load named `loadId` instead of
+ * the recurring maintenance. `symbols` limits either to a subset, which has its own load record. `availableAfterMinutes` must be the pilot's. The returned object is internal administration.
  */
 export function createWarehouseRunner({
-  store, pilot, capacity, now = Date.now, policy = DEFAULT_POLICY, symbols, initialLoad = false,
+  store, pilot, capacity, now = Date.now, policy = DEFAULT_POLICY, symbols, initialLoad = false, loadId = DEFAULT_LOAD_ID,
   availableAfterMinutes, queueSettings = {}, log = () => {}, ...options
 }) {
+  if (!isLoadId(loadId)) throw new Error('Invalid warehouse load id');
   const settings = { ...RUNNER_DEFAULTS, ...options };
+  const mode = initialLoad === true ? 'initial' : 'recurring';
+  const phases = PHASES[mode];
   const queue = openWarehouseQueue(store, { ...queueSettings, enabled: true, clock: now });
   const markers = store.attach(db => {
     db.exec('CREATE TABLE IF NOT EXISTS warehouse_runner (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
-    const get = db.prepare('SELECT value FROM warehouse_runner WHERE key = ?');
     const set = db.prepare('INSERT OR REPLACE INTO warehouse_runner VALUES (?, ?)');
-    return { get: key => get.get(key)?.value, set: (key, value) => { set.run(key, value); } };
+    return { ...createMarkers(db), set: (key, value) => { set.run(key, value); } };
   });
 
   const markets = symbols ? [...new Set(symbols.map(symbol => resolveInstrument(symbol, policy).market))] : ['stock', 'crypto'];
   const subset = symbols ? JSON.stringify([...symbols].sort()) : '*';
   const markerKey = (kind, market) => [kind, policy.version, market, subset].join('|');
   const allowed = symbols && new Set(symbols.map(symbol => resolveInstrument(symbol, policy).symbol));
-  const granted = market => markers.get(markerKey('grant', market)) === '1';
-  for (const market of markets) {
-    if (initialLoad === true && !granted(market)) markers.set(markerKey('grant', market), '1');
+  // The record of this initial load: { id, version, state: active | complete, startedAt, finishedAt, unresolved, pages,
+  // sessions: { market: session whose whole plan is queued } }.
+  const loadKey = id => ['load', id, subset].join('|');
+  const load = mode === 'initial' ? openLoad() : undefined;
+  const saveLoad = () => markers.set(loadKey(load.id), JSON.stringify(load));
+  function openLoad() {
+    const known = markers.get(loadKey(loadId)) ?? adoptLegacy();
+    if (known) return JSON.parse(known);
+    // A new authorization over an earlier load also gives what that one could not solve another set of attempts.
+    if (markers.list('load|').some(row => row.key.endsWith('|' + subset))) queue.retryFailed();
+    const fresh = { id: loadId, version: policy.version, state: 'active', startedAt: now(), finishedAt: null, unresolved: null, pages: 0, sessions: {} };
+    markers.set(loadKey(loadId), JSON.stringify(fresh));
+    return fresh;
   }
+  /** Until this version a load was a `grant` and an `initial` (all queued) marker per market, without an end. */
+  function adoptLegacy() {
+    if (loadId !== DEFAULT_LOAD_ID) return undefined;
+    const marked = kind => markers.list(kind + '|').map(row => row.key.split('|')).filter(key => key.slice(3).join('|') === subset);
+    const grants = marked('grant');
+    if (!grants.length) return undefined;
+    const queued = new Set(marked('initial').map(key => key[2]));
+    const ended = markets.every(market => queued.has(market)) && !queue.progress(PHASES.initial).remaining;
+    const value = JSON.stringify({ id: loadId, version: grants.at(-1)[1], state: ended ? 'complete' : 'active', startedAt: now(),
+      finishedAt: ended ? now() : null, unresolved: null, pages: 0, sessions: {}, adopted: true });
+    markers.set(loadKey(loadId), value);
+    return value;
+  }
+  let finished = load?.state === 'complete';
 
-  const planning = new Map(); // Market to mode, while its plan is not completely queued.
+  const planning = new Set(); // Markets whose plan is not completely queued.
   const boundaries = new Map(markets.map(market => [market, 0])); // When each market's next session closes.
   const shrunk = new Map(); // Task id to the bars of a block that fits the page budget.
   let readyAt = 0; // Before this instant the queue has nothing to offer, so it is not touched.
@@ -59,15 +103,18 @@ export function createWarehouseRunner({
 
   const sessionOf = (market, at) => market === 'crypto' ? closedCryptoDay(at) : closedSession(at, availableAfterMinutes);
 
-  /** Once per boundary of each market (and at boot): decides whether its latest session still has to be planned. */
+  /**
+   * Once per boundary of each market (and at boot): decides whether its latest session still has to be planned. An
+   * initial load crossing a boundary is planned again for the new session: what is stored costs no page.
+   */
   function reconcile(at) {
     for (const market of markets) {
       if (at < boundaries.get(market)) continue;
       try {
         const { date, nextChange } = sessionOf(market, at);
         boundaries.set(market, nextChange);
-        if (granted(market) && markers.get(markerKey('initial', market)) === undefined) planning.set(market, 'initial');
-        else if (markers.get(markerKey('planned', market)) !== date) planning.set(market, 'recurring');
+        const planned = load ? load.version === policy.version && load.sessions[market] : markers.get(markerKey('planned', market));
+        if (planned !== date) planning.add(market);
       } catch {
         boundaries.set(market, at + 3_600_000); // The calendar does not cover this date; the other market goes on.
         log('Warehouse runner: calendar-error');
@@ -77,7 +124,7 @@ export function createWarehouseRunner({
 
   /** Queues one chunk of one market's plan. */
   function planChunk(at) {
-    const [market, mode] = planning.entries().next().value;
+    const [market] = planning;
     const result = queue.enqueue({ market, mode, now: at, symbols, policy, availableAfterMinutes });
     if (result.refused === 'cancelled') {
       halted = 'cancelled';
@@ -88,11 +135,25 @@ export function createWarehouseRunner({
       readyAt = 0;
     }
     if (result.complete) {
-      // The initial plan holds the session's recurring work too.
-      if (mode === 'initial') markers.set(markerKey('initial', market), result.session);
-      markers.set(markerKey('planned', market), result.session);
+      if (load) {
+        if (load.version !== policy.version) { load.version = policy.version; load.sessions = {}; }
+        load.sessions[market] = result.session;
+        saveLoad();
+      } else markers.set(markerKey('planned', market), result.session);
     }
     return { status: 'planned', market, mode, session: result.session, added: result.added };
+  }
+
+  /** Nothing of the initial load is left to do: its end is recorded and the worker stops. */
+  function finishLoad() {
+    const { byPhase } = queue.progress(phases);
+    let unresolved = 0;
+    for (const phase of phases) unresolved += (byPhase[phase]?.blocked ?? 0) + (byPhase[phase]?.exhausted ?? 0);
+    Object.assign(load, { state: 'complete', finishedAt: now(), unresolved });
+    saveLoad();
+    finished = true;
+    log(`Warehouse runner: initial load ${load.id} complete, ${unresolved} unresolved tasks`);
+    return { status: 'complete' };
   }
 
   function userTrafficBusy() {
@@ -161,7 +222,7 @@ export function createWarehouseRunner({
   async function execute(lease, tasks, signal) {
     const outcomes = [], open = [];
     for (const task of tasks) {
-      if ((allowed && !allowed.has(task.symbol)) || task.version !== policy.version || (DEEP.has(task.phase) && !granted(task.market))) {
+      if ((allowed && !allowed.has(task.symbol)) || task.version !== policy.version) {
         outcomes.push({ id: task.id, status: 'blocked', reason: 'not-authorized' });
       }
       else {
@@ -224,6 +285,10 @@ export function createWarehouseRunner({
     const pages = warehousePages() - pagesBefore;
     // An aborted call that spent nothing is simply released, without delaying its tasks.
     if ((!aborted || pages) && queue.settle(lease, outcomes, { pages }) === false && !aborted) return { status: 'lease' };
+    if (load && pages) {
+      load.pages += pages;
+      saveLoad();
+    }
     if (unauthorized) {
       queue.pause();
       halted = 'paused';
@@ -237,6 +302,7 @@ export function createWarehouseRunner({
   }
 
   async function step(signal) {
+    if (finished) return { status: 'complete' };
     if (halted) return { status: halted };
     const at = now();
     reconcile(at);
@@ -250,13 +316,16 @@ export function createWarehouseRunner({
     }
     let renewal;
     try {
-      const { tasks, blocked, waitMs } = queue.claim(lease, { batch: settings.batch });
+      const { tasks, blocked, waitMs } = queue.claim(lease, { batch: settings.batch, phases });
       if (!tasks.length) {
         if (blocked === 'paused' || blocked === 'cancelled') {
           halted = blocked;
           return { status: halted };
         }
-        if (blocked === 'idle' && !waitMs) shrunk.clear();
+        if (blocked === 'idle' && !waitMs) {
+          shrunk.clear();
+          if (load && markets.every(market => load.sessions[market])) return finishLoad();
+        }
         readyAt = waitMs ? at + waitMs : blocked === 'idle' ? Infinity : at + settings.idleMs;
         return { status: 'idle' };
       }
@@ -304,6 +373,7 @@ export function createWarehouseRunner({
     timer = setTimeout(async () => {
       timer = undefined;
       const result = await tick();
+      if (finished) running = false;
       if (running && !timer) schedule(delayAfter(result));
     }, delay);
     timer.unref?.();
@@ -318,7 +388,7 @@ export function createWarehouseRunner({
   return {
     tick,
     start() {
-      if (running || stopping) return;
+      if (running || stopping || finished) return;
       running = true;
       schedule(0);
     },
@@ -354,9 +424,9 @@ export function createWarehouseRunner({
       return count;
     },
     /** Walks the whole queue: for on-demand administration only. */
-    progress: () => queue.progress(),
+    progress: () => queue.progress(phases),
     status: () => ({
-      running, state: halted ?? 'running', planning: [...planning.keys()], wakeAt: wakeAt(),
+      mode, running, state: finished ? 'complete' : halted ?? 'running', load: load && { ...load, sessions: { ...load.sessions } }, planning: [...planning], wakeAt: wakeAt(),
       nextSession: Object.fromEntries([...boundaries].map(([market, at]) => [market, at || null])),
       lastResult,
     }),

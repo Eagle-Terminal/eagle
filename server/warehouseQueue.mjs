@@ -5,7 +5,7 @@
 // call, commit the bars, evaluate again, then settle. A crash between the commit and settle() replays the task, and the
 // evaluation of the replay finds the work already stored.
 import { randomUUID } from 'node:crypto';
-import DEFAULT_POLICY, { latestSession, planTasks } from './warehousePolicy.mjs';
+import DEFAULT_POLICY, { latestSession, PHASES, planTasks } from './warehousePolicy.mjs';
 
 export const QUEUE_DEFAULTS = Object.freeze({
   leaseMs: 60_000, maxAttempts: 5, maxYields: 500, retryBaseMs: 30_000, retryMaxMs: 3_600_000,
@@ -17,6 +17,9 @@ const OUTCOMES = new Set(['done', 'yield', 'deferred', 'retry', 'blocked']);
 // Only short codes are persisted: an error message could carry a URL, a header or a payload.
 const reasonCode = reason => reason === undefined || reason === null ? null
   : /^[a-z0-9-]{1,40}$/.test(reason) ? reason : 'error';
+// Statements take the phases as a JSON list, so work of another mode neither runs nor holds a series back.
+const ALL_PHASES = [...new Set(Object.values(PHASES).flat())];
+const IN_PHASES = 'IN (SELECT value FROM json_each(?1))';
 const IDLE = "status IN ('pending', 'blocked', 'exhausted')"; // Not running and not finished.
 const TASK = `id, phase, symbol, market, grp AS "group", interval, series AS key, session, version, attempts, cursor, solo`;
 
@@ -59,9 +62,9 @@ function createQueue(db, { clock = Date.now, ...settings }) {
   // The indexes are forced: without statistics SQLite may pick a status index, which sorts every pending task and makes
   // the per-series check quadratic.
   const eligible = extra => `SELECT ${TASK} FROM warehouse_tasks AS t INDEXED BY warehouse_ready
-    WHERE t.status = 'pending' AND t.next_at <= ?${extra}
+    WHERE t.status = 'pending' AND t.phase ${IN_PHASES} AND t.next_at <= ?2${extra}
     AND NOT EXISTS (SELECT 1 FROM warehouse_tasks AS e INDEXED BY warehouse_open
-      WHERE e.series = t.series AND e.status IN ('pending', 'running')
+      WHERE e.series = t.series AND e.status IN ('pending', 'running') AND e.phase ${IN_PHASES}
       AND (e.rank < t.rank OR (e.rank = t.rank AND e.seq < t.seq)))
     ORDER BY t.rank, t.seq LIMIT ?`;
   const q = {
@@ -89,7 +92,7 @@ function createQueue(db, { clock = Date.now, ...settings }) {
     // Daily closes own the ranks below 100, which bounds the scan when fewer than a full batch remain.
     batch: db.prepare(eligible(" AND t.rank < 100 AND t.phase = 'daily-close' AND t.market = ? AND t.session = ? AND t.solo = 0")),
     take: db.prepare("UPDATE warehouse_tasks SET status = 'running', claim = ?, updated = ? WHERE id = ?"),
-    nextAt: db.prepare("SELECT min(next_at) AS at FROM warehouse_tasks WHERE status = 'pending' AND next_at > ?"),
+    nextAt: db.prepare(`SELECT min(next_at) AS at FROM warehouse_tasks WHERE status = 'pending' AND phase ${IN_PHASES} AND next_at > ?2`),
     finish: db.prepare(`UPDATE warehouse_tasks SET status = ?, cursor = ?, attempts = ?, yields = ?, next_at = ?, solo = ?,
       reason = ?, claim = NULL, updated = ? WHERE seq = ?`),
     cancel: db.prepare("UPDATE warehouse_tasks SET status = 'cancelled', claim = NULL, updated = ? WHERE status IN ('pending', 'running')"),
@@ -99,7 +102,7 @@ function createQueue(db, { clock = Date.now, ...settings }) {
       next_at = 0, reason = NULL, updated = ? WHERE status IN ('blocked', 'exhausted')`),
     counts: db.prepare('SELECT phase, status, count(*) AS count FROM warehouse_tasks GROUP BY phase, status'),
     sessions: db.prepare(`SELECT market, session, max(updated) AS lastAt, count(DISTINCT symbol) AS instruments,
-      sum(status IN ('pending','running')) AS remaining
+      sum(status IN ('pending','running') AND phase ${IN_PHASES}) AS remaining
       FROM warehouse_tasks WHERE session = (SELECT value FROM warehouse_meta WHERE key = 'session|' || warehouse_tasks.market)
       GROUP BY market, session`),
     failures: db.prepare(`SELECT status, reason, count(*) AS count FROM warehouse_tasks
@@ -253,10 +256,12 @@ function createQueue(db, { clock = Date.now, ...settings }) {
     },
     /**
      * The next eligible task, or up to `batch` daily-close tasks of one market and session. Returns { tasks } or
-     * { tasks: [], blocked, waitMs? } where blocked is lease, paused, cancelled, outstanding, cooldown or idle.
+     * { tasks: [], blocked, waitMs? } where blocked is lease, paused, cancelled, outstanding, cooldown or idle. Only tasks
+     * of `phases` are offered; idle without `waitMs` means that none of them is left.
      */
-    claim(lease, { batch = 1 } = {}) {
+    claim(lease, { batch = 1, phases = ALL_PHASES } = {}) {
       if (!Number.isInteger(batch) || batch < 1 || batch > config.maxBatch) throw new Error('Unsupported batch size');
+      const scope = JSON.stringify(phases);
       return transaction(() => {
         const none = (blocked, waitMs) => ({ tasks: [], blocked, ...(waitMs && { waitMs }) });
         const control = held(lease);
@@ -265,13 +270,13 @@ function createQueue(db, { clock = Date.now, ...settings }) {
         if (q.running.get()) return none('outstanding');
         const at = clock();
         if (control.cooldown > at) return none('cooldown', control.cooldown - at);
-        let rows = q.first.all(at, 1);
+        let rows = q.first.all(scope, at, 1);
         if (!rows.length) {
-          const next = q.nextAt.get(at).at;
+          const next = q.nextAt.get(scope, at).at;
           return none('idle', next === null ? undefined : next - at);
         }
         const [first] = rows;
-        if (batch > 1 && first.phase === 'daily-close' && !first.solo) rows = q.batch.all(at, first.market, first.session, batch);
+        if (batch > 1 && first.phase === 'daily-close' && !first.solo) rows = q.batch.all(scope, at, first.market, first.session, batch);
         for (const row of rows) q.take.run(lease.token, at, row.id);
         q.setLease.run(control.token, at + config.leaseMs, control.fence);
         return { tasks: rows.map(row => ({ ...row, cursor: row.cursor === null ? null : JSON.parse(row.cursor), solo: !!row.solo })) };
@@ -320,25 +325,30 @@ function createQueue(db, { clock = Date.now, ...settings }) {
     /** Gives blocked and exhausted tasks a new set of attempts; returns how many. */
     retryFailed: () => transaction(() => Number(q.retryFailed.run(clock()).changes)),
 
-    /** Aggregates for monitoring. `etaMs` follows the recent completion rate and is null while there is none. */
-    progress() {
+    /**
+     * Aggregates for monitoring. `remaining` counts the open tasks of `phases` and `held` the others, which wait for
+     * their own mode. `etaMs` follows the recent completion rate and is null while there is none.
+     */
+    progress(phases = ALL_PHASES) {
       const at = clock();
       const control = q.control.get();
       const byStatus = {}, byPhase = {};
-      let total = 0;
+      let total = 0, remaining = 0, held = 0;
       for (const { phase, status, count } of q.counts.all()) {
         total += count;
         byStatus[status] = (byStatus[status] ?? 0) + count;
         (byPhase[phase] ??= {})[status] = count;
+        if (status !== 'pending' && status !== 'running') continue;
+        if (phases.includes(phase)) remaining += count;
+        else held += count;
       }
-      const remaining = (byStatus.pending ?? 0) + (byStatus.running ?? 0);
       const recent = q.recent.get(at - config.etaWindowMs);
       const etaMs = !remaining ? 0 : control.state !== 'running' || !recent.count ? null
         : Math.round(remaining * Math.max(1000, at - recent.first) / recent.count);
       return {
         state: control.state, cooldownMs: Math.max(0, control.cooldown - at), leased: !!control.token && control.expires > at,
-        total, remaining, byStatus, byPhase, failures: q.failures.all().map(row => ({ ...row })), etaMs,
-        sessions: q.sessions.all().map(row => {
+        total, remaining, held, byStatus, byPhase, failures: q.failures.all().map(row => ({ ...row })), etaMs,
+        sessions: q.sessions.all(JSON.stringify(phases)).map(row => {
           const startedAt = Number(q.meta.get('start|' + row.market)?.value) || row.lastAt;
           return { ...row, startedAt, elapsedMs: Math.max(0, (row.remaining ? at : row.lastAt) - startedAt) };
         }),

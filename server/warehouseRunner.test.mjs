@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { createHistoryPilot, newYorkInstant, seriesKey } from './historyPilot.mjs';
 import { openHistoryStore } from './historyStore.mjs';
-import { createWarehouseRunner } from './warehouseRunner.mjs';
+import { createWarehouseRunner, readLoads } from './warehouseRunner.mjs';
 import { alpacaMarket } from '../test/alpacaMarket.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'eagle-warehouse-runner-'));
@@ -103,18 +103,112 @@ describe('warehouse runner', () => {
     assert.equal(newest('AAPL'), wallTime('2026-12-03'));
   });
 
-  it('runs the authorized initial load once, then only the recurring plan', async () => {
-    const { clock, market, db, runner } = setup();
+  it('runs the authorized initial load once, records its end and never starts the recurring plan', async () => {
+    const { clock, market, db, pilot, runner } = setup();
     const worker = runner({ initialLoad: true, symbols: ['AAPL'] });
     await drive(worker, clock);
     allDone(worker.progress());
     assert.ok(worker.progress().byPhase['daily-full']);
+    assert.equal(worker.progress().byPhase['validate-recent'], undefined);
     assert.equal(db.spans(seriesKey('AAPL', '1D'))[0].start, 0);
+    assert.equal(worker.status().state, 'running', 'the end is recorded by the next look at the queue');
+    assert.equal((await worker.tick()).status, 'complete');
+    const { load } = worker.status();
+    assert.deepEqual([load.id, load.state, load.unresolved, load.finishedAt, load.sessions.stock], ['initial-1', 'complete', 0, clock.t, '2026-12-03']);
+    assert.equal(load.pages, pilot.warehouseTraffic().pagesByPriority.warehouse.pages);
+    // Neither a restart, a new session, a new policy version nor start() runs it again.
     const calls = market.calls.length, total = worker.progress().total;
-    const again = runner({ initialLoad: true, symbols: ['AAPL'] });
-    await drive(again, clock, result => result.status === 'idle');
-    assert.equal(again.progress().total, total);
+    for (const [date, options] of [['2026-12-03', {}], ['2026-12-04', {}], ['2026-12-28', { policy: { ...POLICY, version: 't2' } }]]) {
+      clock.t = et(date, 23);
+      const again = runner({ initialLoad: true, symbols: ['AAPL'], tickMs: 1, ...options });
+      again.start();
+      await nextTick();
+      assert.equal(again.status().running, false, 'no timer is left');
+      assert.equal((await again.tick()).status, 'complete');
+      assert.equal(again.progress().total, total);
+    }
     assert.equal(market.calls.length, calls);
+  });
+
+  it('stops by itself on its own timer when the initial load ends', async () => {
+    const { runner } = setup();
+    const worker = runner({ symbols: ['AAPL'], initialLoad: true, tickMs: 1 });
+    worker.start();
+    for (let i = 0; i < 600 && worker.status().running; i++) await nextTick();
+    assert.deepEqual([worker.status().running, worker.status().state], [false, 'complete']);
+    allDone(worker.progress());
+  });
+
+  it('only a new load id runs the load again, retrying what the first one could not solve', async () => {
+    const { clock, market, runner } = setup({ market: { empty: ['MSFT'] } });
+    const symbols = ['AAPL', 'MSFT'];
+    const first = runner({ initialLoad: true, symbols });
+    await drive(first, clock, result => result.status === 'complete', 120_000);
+    const { unresolved } = first.status().load;
+    assert.ok(unresolved > 0 && first.progress().failed.every(task => task.symbol === 'MSFT'));
+    const calls = market.calls.length;
+    const second = runner({ initialLoad: true, symbols, loadId: 'initial-2' });
+    await drive(second, clock, result => result.status === 'complete', 120_000);
+    assert.equal(second.status().load.id, 'initial-2');
+    assert.ok(market.calls.length > calls);
+    assert.ok(market.calls.slice(calls).every(url => url.searchParams.get('symbols').includes('MSFT')), 'nothing complete is asked again');
+    assert.throws(() => runner({ initialLoad: true, loadId: 'Carga 1' }), /Invalid warehouse load id/);
+  });
+
+  it('an initial load that crosses a session boundary ends on the new session', async () => {
+    const { clock, runner, newest } = setup();
+    const worker = runner({ initialLoad: true, symbols: ['AAPL', 'BTC/USD'] });
+    for (let i = 0; i < 8; i++) { await worker.tick(); clock.t += 2000; }
+    clock.t = et('2026-12-04', 21);
+    await drive(worker, clock, result => result.status === 'complete');
+    allDone(worker.progress());
+    assert.deepEqual(worker.status().load.sessions, { stock: '2026-12-04', crypto: '2026-12-04' });
+    assert.equal(newest('AAPL'), wallTime('2026-12-04'));
+  });
+
+  it('the recurring maintenance neither continues nor waits for an interrupted initial load', async () => {
+    const { clock, market, runner } = setup();
+    const symbols = ['AAPL'];
+    const load = runner({ initialLoad: true, symbols });
+    await drive(load, clock, result => result.status === 'worked');
+    await load.stop();
+    const recurring = runner({ symbols });
+    await drive(recurring, clock);
+    const { byPhase, held, remaining } = recurring.progress();
+    assert.equal(remaining, 0);
+    assert.deepEqual([byPhase['daily-depth'], byPhase['daily-full'], byPhase['validate-recent']], [{ pending: 1 }, { pending: 1 }, { done: 2 }]);
+    assert.ok(held >= 3);
+    assert.ok(market.calls.every(url => Number(url.searchParams.get('limit')) < 10_000));
+    clock.t = et('2026-12-04', 21);
+    await drive(recurring, clock);
+    assert.deepEqual(recurring.progress().byPhase['daily-depth'], { pending: 1 });
+    await recurring.stop();
+    // Authorized again, the load continues where it was and ends.
+    const resumed = runner({ initialLoad: true, symbols });
+    assert.equal(resumed.status().load.startedAt, load.status().load.startedAt);
+    await drive(resumed, clock, result => result.status === 'complete');
+    allDone(resumed.progress());
+  });
+
+  it('adopts the markers of earlier versions', async () => {
+    for (const ended of [true, false]) {
+      const { clock, market, db, runner } = setup();
+      db.attach(sql => {
+        sql.exec('CREATE TABLE warehouse_runner (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+        const add = sql.prepare('INSERT INTO warehouse_runner VALUES (?, ?)');
+        for (const market of ['stock', 'crypto']) {
+          add.run(`grant|w1|${market}|*`, '1');
+          if (ended) add.run(`initial|w1|${market}|*`, '2026-12-02');
+        }
+      });
+      assert.deepEqual(readLoads(db), []);
+      const worker = runner({ initialLoad: true, symbols: undefined });
+      assert.equal(worker.status().state, ended ? 'complete' : 'running');
+      assert.deepEqual(readLoads(db).map(item => [item.id, item.state]), [['initial-1', ended ? 'complete' : 'active']]);
+      if (ended) assert.equal((await worker.tick()).status, 'complete');
+      assert.equal(market.calls.length, 0);
+      clock.t += 1;
+    }
   });
 
   it('keeps a partly queued initial load across a restart', async () => {
@@ -124,10 +218,11 @@ describe('warehouse runner', () => {
     assert.equal((await first.tick()).status, 'planned');
     assert.deepEqual(first.status().planning, ['stock']);
     await first.stop();
-    const second = runner(settings);
+    const second = runner({ ...settings, initialLoad: true });
     await drive(second, clock);
     allDone(second.progress());
     assert.ok(second.progress().byPhase.validate);
+    assert.equal(second.status().load.startedAt, first.status().load.startedAt, 'the same load');
   });
 
   it('plans no deep work without authorization', async () => {
@@ -290,12 +385,13 @@ describe('warehouse runner', () => {
   for (const [name, symbols, granted] of [
     ['does not extend an initial grant to another symbol', ['MSFT'], false],
     ['does not extend an initial grant to a larger subset', ['AAPL', 'MSFT'], false],
+    ['does not extend an initial grant to the recurring mode', ['AAPL'], false],
     ['resumes an initial grant for the same subset after a restart', ['AAPL'], true],
   ]) {
     it(name, async () => {
       const { clock, runner } = setup();
       runner({ symbols: ['AAPL'], initialLoad: true });
-      const restarted = runner({ symbols });
+      const restarted = runner({ symbols, initialLoad: granted });
       await drive(restarted, clock);
       const progress = restarted.progress();
       allDone(progress);
