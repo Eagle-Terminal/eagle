@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { openHistoryStore } from './historyStore.mjs';
 import { coverageReader, historyMeasurements } from './warehouseMonitor.mjs';
 import { historyEnvironment } from './historyProxy.mjs';
+import { warehouseAdmin } from './warehouseAdmin.mjs';
 import { seriesKey } from './historyPilot.mjs';
 
 test('traffic is scoped, bounded and never treats replayed page headers as external calls', () => {
@@ -55,4 +56,16 @@ test('coverage reads active policy rows in pages, shares refreshes, never writes
     await reader.stop();
     assert.equal(await reader.read(), null);
   } finally { store.close(); }
+});
+
+test('the administrator gate forwards only the known fields of the snapshot, with or without the newer ones', async () => {
+  const env = { EAGLE_HISTORY_TOKEN: 'local-only'.repeat(4), EAGLE_HISTORY_REMOTE_URL: 'https://history.example.test', NODE_ENV: 'test' };
+  const old = { now: 1, mode: 'off', capacity: {}, traffic: {}, rows: [], environment: 'test', inventory: null, growth: null };
+  const ask = data => warehouseAdmin(env, 0, async () => Response.json(data));
+  assert.equal((await ask(old)).mode, 'off');
+  const load = { id: 'initial-1', state: 'complete' };
+  const answer = await ask({ ...old, configured: 'initial', activity: 'suspended', problem: 'capacity-missing', load, reviews: [], unverified: 2, secret: 'x' });
+  assert.deepEqual([answer.configured, answer.activity, answer.problem, answer.load, answer.unverified, answer.secret],
+    ['initial', 'suspended', 'capacity-missing', load, 2, undefined]);
+  await assert.rejects(ask({ ...old, mode: 'other' }), /Invalid warehouse snapshot/);
 });

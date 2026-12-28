@@ -13,6 +13,7 @@ export async function warehouseAdmin(env, page, fetch = globalThis.fetch) {
   const data = await response.json();
   if (data?.environment !== environment || !Array.isArray(data.rows) || !data.traffic || !data.capacity ||
     !['off', 'initial', 'recurring'].includes(data.mode)) throw new Error('Invalid warehouse snapshot');
-  const { now, mode, capacity, traffic, runner, progress, inventory, rows, growth } = data;
-  return { now, mode, capacity, traffic, runner, progress, inventory, rows, environment, growth };
+  // A service of an earlier version leaves the newer fields out.
+  const { now, mode, configured, activity, problem, load, reviews, unverified, capacity, traffic, runner, progress, inventory, rows, growth } = data;
+  return { now, mode, configured, activity, problem, load, reviews, unverified, capacity, traffic, runner, progress, inventory, rows, environment, growth };
 }

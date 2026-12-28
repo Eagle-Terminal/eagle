@@ -6,22 +6,43 @@ type Metric = { purpose: string; count: number; samples: number; hits: number; j
 type Inventory = { at: number; offset: number; dailyCurrent: number; complete: number; bars: number; instruments: number;
   targets: Record<string, string>; bases: Record<string, { current: number; series: number; bars: number }>;
   items: { symbol: string; group: string; first: number | null; last: number | null; missing: string[] }[] };
-type Snapshot = {
+type Load = { id: string; state: string; startedAt: number; finishedAt: number | null; unresolved: number | null; pages: number };
+type Review = { symbol: string; kind: string; at: number; cut: number; before_time: number };
+export type Snapshot = {
+  configured?: string; activity?: string; problem?: string | null; load?: Load | null; reviews?: Review[]; unverified?: number;
   now: number; mode: string; environment: string; rows: Metric[]; inventory: Inventory | null;
   capacity: { level: string; bytes?: number; free?: number; percent?: number; volume?: number };
   growth: { daily: number | null; monthly: number; days: number } | null;
   traffic: { pages: number; pagesLastMinute: number; perMinute: number; totalPagesLastMinute: number; sharedLimit: number };
   runner?: { nextSession: Record<string, number | null>; lastResult?: { at: number; status: string; phase?: string } };
-  progress?: { state: string; pages: number; etaMs: number | null; cooldownMs: number; remaining: number; total: number;
+  progress?: { state: string; pages: number; etaMs: number | null; cooldownMs: number; remaining: number; held?: number; total: number;
     sessions: { market: string; session: string; lastAt: number; elapsedMs: number; instruments: number; remaining: number }[];
     byStatus: Record<string, number>; failed: { symbol: string; interval: string; phase: string; reason: string; attempts: number; nextAt: number }[] };
 };
 
 const labels: Record<string, string> = { production: 'Produção', staging: 'Preview', test: 'Testes', local: 'Local',
-  unknown: 'Sem confirmação', off: 'Desligada', initial: 'Inicial e recorrente', recurring: 'Recorrente',
+  unknown: 'Sem confirmação', off: 'Desligado', initial: 'Carga inicial', recurring: 'Recorrente', invalid: 'Inválido',
+  working: 'Processando', waiting: 'Aguardando a próxima sessão', yielding: 'Cedendo a vez aos gráficos', suspended: 'Suspensa', failed: 'Parada por erro',
+  complete: 'Concluída', active: 'Em andamento', interrupted: 'Interrompida', 'long-gap': 'lacuna longa', placeholders: 'velas sem negócio',
   normal: 'Normal', alert: 'Atenção', review: 'Rever retenção', suspend: 'Suspender cargas', running: 'Ativa',
   paused: 'Pausada', cancelled: 'Cancelada', head: 'Bloco inicial', range: 'Faixa', live: 'Sessão atual',
   quotes: 'Cotações', background: 'Antecipação', stored: 'Somente SQLite', stock: 'Bolsa', crypto: 'Cripto' };
+// Codes of warehouseService.mjs. The charts do not depend on any of them.
+const problems: Record<string, string> = {
+  'mode-invalid': 'EAGLE_WAREHOUSE_MODE não é off, initial nem recurring.',
+  'capacity-missing': 'A capacidade contratada (EAGLE_WAREHOUSE_VOLUME_MB) não foi informada.',
+  'capacity-invalid': 'A capacidade contratada (EAGLE_WAREHOUSE_VOLUME_MB) não é um número válido.',
+  'capacity-unread': 'A ocupação do volume não pôde ser lida.',
+  'capacity-full': 'O volume passou de 85% de ocupação.',
+  'pages-invalid': 'EAGLE_WAREHOUSE_PAGES_PER_MINUTE deve ficar entre 60 e 90.',
+  'load-id-invalid': 'O identificador da carga (EAGLE_WAREHOUSE_LOAD_ID) é inválido.',
+  'database-missing': 'O armazém exige um banco em arquivo.',
+  'slots-insufficient': 'O armazém exige pelo menos duas consultas simultâneas.',
+  'queue-unavailable': 'A fila do armazém não pôde ser aberta.',
+  'sqlite-11': 'O banco respondeu que há dados corrompidos. Verifique a integridade antes de qualquer carga.',
+  'sqlite-13': 'O banco respondeu que o volume está cheio.',
+  'sqlite-26': 'O arquivo do banco não foi reconhecido.',
+};
 const label = (value: string) => labels[value] ?? value;
 const number = (value: number) => value.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
 const mb = (value?: number | null) => value == null ? '—' : number(value / 1e6) + ' MB';
@@ -30,8 +51,8 @@ const day = (value: number | null) => value == null ? '—' : new Date(value * 1
 const ratio = (count: number, total: number) => number(count) + ' / ' + number(total);
 const rate = (count: number, total: number) => total ? number(100 * count / total) + '%' : '—';
 
-function SnapshotView({ data, page, change }: { data: Snapshot; page: number; change: (page: number) => void }) {
-  const { capacity, growth, traffic, runner, progress, inventory, rows } = data;
+export function SnapshotView({ data, page, change }: { data: Snapshot; page: number; change: (page: number) => void }) {
+  const { capacity, growth, traffic, runner, progress, inventory, rows, load, problem, reviews = [], unverified = 0 } = data;
   const failures = (progress?.byStatus.exhausted ?? 0) + (progress?.byStatus.blocked ?? 0);
   return <>
     <p>Banco compartilhado entre ambientes · Horários em UTC · {stamp(data.now)}</p>
@@ -41,19 +62,28 @@ function SnapshotView({ data, page, change }: { data: Snapshot; page: number; ch
         <small>{mb(capacity.bytes)} em arquivos · {mb(capacity.free)} livres</small></div>
       <div><dt>Fechamentos em dia</dt><dd>{inventory ? ratio(inventory.dailyCurrent, inventory.instruments) : '—'}</dd>
         <small>{inventory ? number(inventory.bars) + ' velas nas bases planejadas' : 'Sem inventário'}</small></div>
-      <div><dt>Manutenção · {label(data.mode)}</dt>
-        <dd>{progress ? label(progress.state) : 'Sem execução'}</dd>
+      <div><dt>Modo configurado · {label(data.configured ?? data.mode)}</dt>
+        <dd>{data.activity ? data.activity === 'off' ? 'Sem execução' : label(data.activity) : progress ? label(progress.state) : 'Sem execução'}</dd>
         <small>{progress ? ratio(progress.byStatus.done ?? 0, progress.total) + ' concluídas · ' + failures + ' bloqueadas ou esgotadas' : 'Atualização automática inativa'}</small></div>
       <div><dt>Páginas no último minuto</dt><dd>{ratio(traffic.totalPagesLastMinute, traffic.sharedLimit)}</dd>
         <small>Manutenção {ratio(traffic.pagesLastMinute, traffic.perMinute)}</small></div>
     </dl>
-    {capacity.level !== 'normal' && <p className="warehouseWarning">{capacity.level === 'unknown'
+    {problem && <p className="warehouseWarning" role="status">Armazém suspenso: {problems[problem] ?? 'erro interno (' + problem + ').'} Os gráficos continuam funcionando.</p>}
+    {!problem && capacity.level !== 'normal' && <p className="warehouseWarning">{capacity.level === 'unknown'
       ? 'Capacidade sem confirmação. A manutenção exige medição válida.' : capacity.level === 'suspend'
         ? 'Cargas de manutenção suspensas acima de 85%.' : 'Verifique o crescimento e a retenção antes de ampliar as cargas.'}</p>}
     <p>Volume contratado {mb(capacity.volume)} · Variação diária {mb(growth?.daily)} · Projeção em 30 dias {mb(growth?.monthly)}
       {growth ? ' com base em ' + growth.days + ' dias' : ' · Aguardando amostras'}</p>
+    <p>{load ? 'Carga inicial ' + load.id + ' · ' + label(load.state) + ' · Início ' + stamp(load.startedAt)
+      + (load.finishedAt ? ' · Fim ' + stamp(load.finishedAt) : '') + ' · ' + number(load.pages) + ' páginas'
+      + (load.unresolved ? ' · ' + number(load.unresolved) + ' tarefas sem solução' : '') : 'Carga inicial nunca executada'}</p>
+    {unverified > 0 && <p>{number(unverified)} séries com cobertura noturna a confirmar na próxima manutenção</p>}
+    {reviews.length > 0 && <details open><summary>Identidade a revisar · {number(reviews.length)}</summary>
+      {reviews.map(item => <p key={item.symbol}>{item.symbol} · {label(item.kind)} · velas até {day(item.before_time)} podem ser de outro ativo
+        {item.cut ? ' · histórico servido desde ' + day(item.at) : ' · histórico mantido, ampliação parada'}</p>)}
+    </details>}
     {progress && <>
-      <p>Na fila {number(progress.remaining)} · Páginas registradas {number(progress.pages)} · Tempo restante {progress.etaMs == null ? '—' : Math.ceil(progress.etaMs / 60_000) + ' min'}
+      <p>Na fila {number(progress.remaining)}{progress.held ? ' · Reservadas à carga inicial ' + number(progress.held) : ''} · Páginas registradas {number(progress.pages)} · Tempo restante {progress.etaMs == null ? '—' : Math.ceil(progress.etaMs / 60_000) + ' min'}
         {progress.cooldownMs > 0 && ' · Recuo de ' + Math.ceil(progress.cooldownMs / 1000) + ' s'}</p>
       {progress.sessions.map(run => <p key={run.market}>{label(run.market)} · Sessão {run.session} · {number(run.instruments)} instrumentos · {number(run.remaining)} tarefas restantes · Última transição {stamp(run.lastAt)} · Tempo decorrido {number(run.elapsedMs / 60_000)} min</p>)}
       {runner && <p>Próxima consolidação {Object.entries(runner.nextSession).map(([market, at]) => label(market) + ' ' + stamp(at)).join(' · ')}</p>}
