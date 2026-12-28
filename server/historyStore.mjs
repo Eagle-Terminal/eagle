@@ -16,7 +16,9 @@ export const HISTORY_FLOOR = 0;
 // Until this version, an evening load (20:30-24:00 ET) was recorded as covered to midnight. SIP trades overnight since
 // 2026-12-06, so from the first such evening on, those hours may be missing.
 const FALSE_COVERAGE_SINCE = Date.parse('2026-12-07T20:00:00Z') / 1000;
-const COVERAGE_MARK = 'evening-coverage-2026-12-07';
+// The first version of this step ('evening-coverage-2026-12-07') marked only the newest stretch of each series, so a file
+// that already took it is marked again: what was confirmed meanwhile is asked for once more, never taken for granted.
+const COVERAGE_MARK = 'evening-coverage-2026-12-07-every-stretch';
 /** Chart notices kept (rows) and the window in which an equivalent notice adds to the same row. */
 export const NOTICE_DEFAULTS = { maxNotices: 2000, noticeWindowMs: 60 * 60_000 };
 const NOTICE_FIELDS = ['kind', 'ticker', 'symbol', 'timeframe', 'session', 'base', 'range', 'reason'];
@@ -55,7 +57,8 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
   if (!db.prepare('SELECT 1 FROM history_marks WHERE mark = ?').get(COVERAGE_MARK)) {
     db.exec('BEGIN IMMEDIATE');
     try {
-      db.prepare(`INSERT OR REPLACE INTO unverified SELECT series, max(max(start), ?1), max(end) FROM spans
+      // From the oldest suspect stretch to the newest. The holes between them are in no stretch, so they stay missing.
+      db.prepare(`INSERT OR REPLACE INTO unverified SELECT series, max(min(start), ?1), max(end) FROM spans
         WHERE series LIKE 'v1|sip|%' AND series NOT LIKE '%|1D' AND end > ?1 GROUP BY series`).run(FALSE_COVERAGE_SINCE);
       db.prepare('INSERT INTO history_marks VALUES (?, ?)').run(COVERAGE_MARK, new Date().toISOString());
       db.exec('COMMIT');

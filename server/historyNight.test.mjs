@@ -8,7 +8,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { after, describe, it } from 'node:test';
 import { createHistoryPilot, CRYPTO, marketOf, newYorkInstant, seriesKey } from './historyPilot.mjs';
 import { openHistoryStore } from './historyStore.mjs';
-import { evaluateTask, planTasks } from './warehousePolicy.mjs';
+import { coverageReader } from './warehouseMonitor.mjs';
+import { DEFAULT_POLICY, evaluateTask, planTasks } from './warehousePolicy.mjs';
 import { createWarehouseRunner } from './warehouseRunner.mjs';
 import { intradayStretch } from '../src/chart/intraday.ts';
 import { alpacaMarket } from '../test/alpacaMarket.mjs';
@@ -142,6 +143,37 @@ describe('overnight coverage', () => {
     assert.equal(times('AAPL', '5m', '2026-12-28 21:00', '2026-12-29 04:00').length, 84);
   });
 
+  it('fills a cold window from the first night of its oldest session, in every base, before calling it complete', async () => {
+    // Smaller windows than the real ones, over the usual nights, a holiday and the first overnight session.
+    const policy = { ...DEFAULT_POLICY, intraday: { ...DEFAULT_POLICY.intraday, stock: { '1m': 2, '5m': 3, '30m': 4 } } };
+    const opens = { '2026-12-29': ['2026-12-27 21:00', '2026-12-23 21:00', '2026-12-22 21:00'],
+      '2026-12-08': ['2026-12-06 21:00', '2026-12-04 04:00', '2026-12-03 04:00'] };
+    for (const [session, starts] of Object.entries(opens)) {
+      const { clock, db, pilot, times } = setup({ at: et(session, '21:01') });
+      const worker = createWarehouseRunner({ store: db, pilot, now: () => clock.t, capacity: () => true, initialLoad: true, policy, symbols: ['AAPL'], availableAfterMinutes: 30 });
+      for (let i = 0; i < 400 && (await worker.tick()).status !== 'complete'; i++) clock.t += 2000;
+      assert.deepEqual([worker.status().load.state, worker.status().load.unresolved], ['complete', 0]);
+      for (const [i, base] of ['1m', '5m', '30m'].entries()) {
+        const direct = setup({ at: et(session, '21:01') });
+        await direct.pilot.range('AAPL', base, { before: wall(session + ' 20:00'), after: wall(starts[i]) - 1, bars: 5000, warehouse: true });
+        const expected = direct.times('AAPL', base, starts[i], session + ' 20:00');
+        assert.equal(expected[0], starts[i]);
+        assert.deepEqual(times('AAPL', base, starts[i], session + ' 20:00'), expected, `${session} ${base}`);
+      }
+    }
+  });
+
+  it('does not take a window without its first night for complete, in the validation or in the inventory', async () => {
+    const { clock, db, pilot, task, fill } = setup({ at: et('2026-12-29', '21:01') });
+    await pilot.range('AAPL', '1m', { before: wall('2026-12-29 20:00'), after: wall('2026-12-28 04:00') - 1, bars: 5000, warehouse: true });
+    const missing = async () => (await coverageReader(db, { availableAfterMinutes: 30, now: () => clock.t, symbols: ['AAPL'] }).read()).items[0].missing;
+    assert.equal(evaluateTask(task('AAPL', '1m', 'validate-recent'), db).done, false);
+    assert.ok((await missing()).includes('1m'));
+    await fill('AAPL', '1m');
+    assert.equal(evaluateTask(task('AAPL', '1m', 'validate-recent'), db).done, true);
+    assert.ok(!(await missing()).includes('1m'));
+  });
+
   it('keeps the night out of the chart sessions', async () => {
     const { market, pilot } = setup({ at: et('2026-12-29', '21:00') });
     const { bars } = JSON.parse((await pilot.range('AAPL', '30m', { before: LATEST, after: wall('2026-12-28') - 1, bars: 200 })).entry.json);
@@ -189,11 +221,51 @@ describe('coverage declared by earlier versions', () => {
     assert.equal(times('AAPL', '5m', '2026-12-28 21:00', '2026-12-29 04:00').length, 84);
     // Only what lies below the maintenance window of the minutes stays marked; nobody needs it.
     const left = db.unverified();
-    assert.deepEqual(left.map(row => [row.series, show(row.end)]), [[seriesKey('AAPL', '1m'), '2026-12-28 04:00']]);
+    assert.deepEqual(left.map(row => [row.series, show(row.end)]), [[seriesKey('AAPL', '1m'), '2026-12-27 21:00']]);
     assert.equal(db.revision(seriesKey('AAPL', '1m')), 0, 'the same prices: no new revision');
     db.close();
     const again = setup({ at: clock.t, path });
     assert.deepEqual(again.db.unverified(), left, 'marked once only');
+  });
+
+  it('is asked again in every stretch of a fragmented series, also in a file that took the first version of the mark', async () => {
+    for (const marked of [false, true]) {
+      const path = newPath(), key = seriesKey('AAPL', '5m');
+      const old = setup({ at: et('2026-12-29', '21:00'), path });
+      // Three separate stretches; the last two are within the suspect period and lost a night each.
+      for (const [from, to] of [['2026-12-02', '2026-12-03'], ['2026-12-10', '2026-12-11'], ['2026-12-22', '2026-12-23']]) {
+        await old.pilot.range('AAPL', '5m', { before: wall(to + ' 20:00'), after: wall(from + ' 04:00') - 1, bars: 2000, warehouse: true });
+      }
+      old.db.close();
+      const raw = new DatabaseSync(path);
+      const all = () => JSON.stringify(raw.prepare('SELECT * FROM bars ORDER BY series, time').all());
+      const lose = raw.prepare('DELETE FROM bars WHERE series = ? AND time >= ? AND time < ?');
+      for (const day of ['2026-12-10', '2026-12-22']) lose.run(key, wall(day + ' 21:00'), wall(day + ' 21:00') + 3 * 3600);
+      raw.exec('DELETE FROM history_marks; DELETE FROM unverified');
+      if (marked) {
+        raw.prepare('INSERT INTO unverified VALUES (?, ?, ?)').run(key, wall('2026-12-22 04:00'), wall('2026-12-23 20:00'));
+        raw.prepare('INSERT INTO history_marks VALUES (?, ?)').run('evening-coverage-2026-12-07', 'before');
+      }
+      const bars = all(), spans = raw.prepare('SELECT * FROM spans ORDER BY start').all();
+      const first = setup({ at: et('2026-12-29', '21:00'), path });
+      assert.deepEqual([all(), raw.prepare('SELECT * FROM spans ORDER BY start').all()], [bars, spans], 'marking changes no bar and no stretch');
+      assert.deepEqual(first.db.unverified().map(row => [show(row.start), show(row.end)]), [['2026-12-10 04:00', '2026-12-23 20:00']]);
+      assert.deepEqual(first.db.spans(key).map(span => show(span.end)), ['2026-12-03 20:00'], 'only what precedes the period is certain; the holes stay holes');
+      // A chart reads the marked stretches from the file.
+      for (const day of ['2026-12-11', '2026-12-23']) await first.pilot.range('AAPL', '5m', { before: wall(day + ' 16:00'), after: wall(day + ' 09:30'), bars: 50 });
+      assert.equal(first.market.calls.length, 0);
+      first.db.close();
+      const { db, fill, task, times } = setup({ at: et('2026-12-29', '21:00'), path });
+      assert.equal(db.unverified().length, 1, 'still pending after a restart');
+      await fill('AAPL', '5m');
+      assert.equal(evaluateTask(task('AAPL', '5m', 'validate-recent'), db).done, true);
+      for (const day of ['2026-12-10', '2026-12-22']) assert.equal(times('AAPL', '5m', day + ' 21:00', show(wall(day + ' 21:00') + 7 * 3600)).length, 84, day);
+      assert.equal(db.revision(key), 0, 'the same prices: no new revision');
+      assert.deepEqual(db.unverified(), []);
+      db.close();
+      assert.deepEqual(setup({ at: et('2026-12-29', '21:00'), path }).db.unverified(), [], 'marked once only');
+      raw.close();
+    }
   });
 
   it('a stored price that differs in the stretch asked again is confirmed twice before anything changes', async () => {
