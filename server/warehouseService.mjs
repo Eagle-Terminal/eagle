@@ -1,20 +1,39 @@
 import { statSync, statfsSync } from 'node:fs';
-import { createWarehouseRunner } from './warehouseRunner.mjs';
+import { createWarehouseRunner, DEFAULT_LOAD_ID, internalCode, isLoadId, readLoads } from './warehouseRunner.mjs';
 import { openWarehouseQueue } from './warehouseQueue.mjs';
 
+// The warehouse is optional: nothing that goes wrong here may stop the service that draws the charts. A problem turns
+// the maintenance off, never on, and reaches the Monitor as one of a few fixed codes, without values or messages.
+const invalid = (problem, message) => Object.assign(new Error(message), { problem });
+
+/** The validated configuration; throws, with a `problem` code, when it cannot be used. */
 export function warehouseConfig(env, maxLoads) {
   const mode = env.EAGLE_WAREHOUSE_MODE ?? 'off';
   const path = env.EAGLE_HISTORY_DB;
   const volume = Number(env.EAGLE_WAREHOUSE_VOLUME_MB) * 1_000_000;
   if (mode === 'off') return { mode, path, volume };
   const pages = Number(env.EAGLE_WAREHOUSE_PAGES_PER_MINUTE ?? 60);
-  if (!['recurring', 'initial'].includes(mode)) throw new Error('Invalid warehouse mode');
-  if (!path?.trim() || path === ':memory:' || path.startsWith('file:') || maxLoads < 2) {
-    throw new Error('The warehouse requires a persistent database and at least two load slots');
+  const loadId = env.EAGLE_WAREHOUSE_LOAD_ID ?? DEFAULT_LOAD_ID;
+  if (!['recurring', 'initial'].includes(mode)) throw invalid('mode-invalid', 'Invalid warehouse mode');
+  if (!path?.trim() || path === ':memory:' || path.startsWith('file:')) throw invalid('database-missing', 'The warehouse requires a persistent database');
+  if (maxLoads < 2) throw invalid('slots-insufficient', 'The warehouse requires at least two load slots');
+  if (!env.EAGLE_WAREHOUSE_VOLUME_MB?.trim()) throw invalid('capacity-missing', 'Missing warehouse volume');
+  if (!Number.isSafeInteger(volume) || volume <= 0) throw invalid('capacity-invalid', 'Invalid warehouse volume');
+  if (!Number.isInteger(pages) || pages < 60 || pages > 90) throw invalid('pages-invalid', 'Invalid warehouse page budget');
+  if (!isLoadId(loadId)) throw invalid('load-id-invalid', 'Invalid warehouse load id');
+  return { mode, path, volume, pages, loadId };
+}
+
+/** What the service runs with: the configuration, or the maintenance off with the `problem` that made it so. */
+export function warehouseSettings(env, maxLoads) {
+  try {
+    const config = warehouseConfig(env, maxLoads);
+    return { ...config, configured: config.mode };
+  } catch (error) {
+    const mode = env.EAGLE_WAREHOUSE_MODE;
+    return { mode: 'off', configured: ['recurring', 'initial'].includes(mode) ? mode : 'invalid', problem: error.problem ?? 'configuration-invalid',
+      path: env.EAGLE_HISTORY_DB, volume: Number(env.EAGLE_WAREHOUSE_VOLUME_MB) * 1_000_000 };
   }
-  if (!Number.isSafeInteger(volume) || volume <= 0) throw new Error('Missing or invalid warehouse volume');
-  if (!Number.isInteger(pages) || pages < 60 || pages > 90) throw new Error('Invalid warehouse page budget');
-  return { mode, path, volume, pages };
 }
 
 // Filesystem free space can reflect a different quota than the one the operator purchased.
@@ -62,24 +81,64 @@ function dailyGrowth(store) {
   });
 }
 
-export function warehouseService({ config, store, pilot, availableAfterMinutes, log, capacity = () => capacityOf(config) }) {
-  const enabled = config.mode !== 'off';
-  const growth = enabled && dailyGrowth(store);
+const USABLE = new Set(['normal', 'alert', 'review']);
+
+export function warehouseService({ config, store, pilot, availableAfterMinutes, log = () => {}, capacity = () => capacityOf(config) }) {
+  // What keeps the maintenance from working, as a code for the Monitor. `startup` lasts until the next restart.
+  let startup = config.problem, growth = null, runner = null, growthFailed = false;
+  if (startup) log('Warehouse off: ' + startup);
+  const measure = () => { try { return capacity() ?? { level: 'unknown' }; } catch { return { level: 'unknown' }; } };
   const safe = () => {
-    const sample = capacity();
-    if (!['normal', 'alert', 'review'].includes(sample.level)) return false;
-    growth.observe(Date.now(), sample.bytes);
+    const sample = measure();
+    if (!USABLE.has(sample.level)) return false;
+    // The size samples only feed a projection: losing one never matters more than the work itself.
+    try { growth?.observe(Date.now(), sample.bytes); }
+    catch (error) { if (!growthFailed) log('Warehouse size sample: ' + internalCode(error)); growthFailed = true; }
     return true;
   };
-  const runner = enabled ? createWarehouseRunner({ store, pilot, log, availableAfterMinutes,
-    initialLoad: config.mode === 'initial', capacity: safe }) : null;
+  if (!startup && config.mode !== 'off') {
+    try {
+      growth = dailyGrowth(store);
+      runner = createWarehouseRunner({ store, pilot, log, availableAfterMinutes, initialLoad: config.mode === 'initial',
+        loadId: config.loadId, capacity: safe });
+    } catch (error) {
+      startup = 'queue-unavailable';
+      runner = null;
+      log('Warehouse off: queue-unavailable, ' + internalCode(error));
+    }
+  }
+
+  /** What the worker is doing: off, suspended, failed, complete, paused, cancelled, yielding, working or waiting. */
+  function activityOf(status, progress, sample) {
+    if (startup) return 'suspended';
+    if (!status) return 'off';
+    if (status.state !== 'running') return status.state;
+    if (!USABLE.has(sample.level)) return 'suspended';
+    if (!status.running) return 'off';
+    if (status.lastResult?.reason === 'traffic') return 'yielding';
+    return status.planning.length || progress?.remaining ? 'working' : 'waiting';
+  }
   return {
-    start: () => runner?.start(),
+    start() {
+      try { runner?.start(); } catch (error) { startup = 'queue-unavailable'; log('Warehouse off: ' + internalCode(error)); }
+    },
     stop: () => runner?.stop(),
+    /** Never throws because of the warehouse: a part that cannot be read is left out and named in `problem`. */
     snapshot() {
-      const traffic = pilot.warehouseTraffic();
-      return { mode: config.mode, capacity: capacity(), growth: enabled ? growth.summary() : null,
-        runner: runner?.status(), progress: runner?.progress(),
+      const traffic = pilot.warehouseTraffic(), sample = measure();
+      let unread;
+      const read = work => { try { return work(); } catch (error) { unread ??= internalCode(error); return undefined; } };
+      const status = runner?.status(), progress = runner ? read(() => runner.progress()) : undefined;
+      const activity = activityOf(status, progress, sample);
+      const problem = startup ?? status?.failure ?? unread ?? (runner && status.state === 'running' && !USABLE.has(sample.level)
+        ? sample.level === 'suspend' ? 'capacity-full' : 'capacity-unread' : null);
+      // The latest initial load, also after its mode was turned off. One left open by any other state is interrupted.
+      const recorded = status?.load ?? (store ? read(() => readLoads(store).at(-1)) : undefined);
+      const load = recorded && { ...recorded, state: recorded.state === 'active' && !['working', 'yielding', 'waiting'].includes(activity)
+        || recorded.state === 'active' && config.mode !== 'initial' ? 'interrupted' : recorded.state };
+      return { mode: config.mode, configured: config.configured ?? config.mode, activity, problem, load: load ?? null,
+        reviews: (store && read(() => store.review())) ?? [], unverified: (store && read(() => store.unverified().length)) ?? 0,
+        capacity: sample, growth: (growth && read(() => growth.summary())) ?? null, runner: status, progress,
         traffic: { ...traffic.warehouse, pages: traffic.pagesByPriority.warehouse.pages,
           totalPagesLastMinute: traffic.pagesLastMinute, sharedLimit: traffic.perMinute } };
     },

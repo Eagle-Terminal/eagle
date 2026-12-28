@@ -14,7 +14,8 @@ import { createAssetNamesRoute } from './assetNamesRoute.mjs';
 import { createHistoryPilot } from './historyPilot.mjs';
 import { MAX_NOTICE_BYTES, historyLiveResponse, historyResponse, noticeResponse, noticesResponse, storedBarsResponse } from './historyRoute.mjs';
 import { NOTICE_DEFAULTS, openHistoryStore } from './historyStore.mjs';
-import { warehouseConfig, warehouseService } from './warehouseService.mjs';
+import { warehouseService, warehouseSettings } from './warehouseService.mjs';
+import { internalCode } from './warehouseRunner.mjs';
 import { coverageReader, historyMeasurements } from './warehouseMonitor.mjs';
 
 const env = process.env;
@@ -44,7 +45,8 @@ const noticeWindowMinutes = Number(env.EAGLE_HISTORY_NOTICES_WINDOW_MINUTES ?? N
 if (!Number.isInteger(noticeWindowMinutes) || noticeWindowMinutes < 1 || noticeWindowMinutes > 1440) {
   fail('EAGLE_HISTORY_NOTICES_WINDOW_MINUTES must be an integer from 1 to 1440');
 }
-const maintenance = warehouseConfig(env, maxConcurrentLoads);
+// Unlike the settings above, a bad warehouse setting only turns the maintenance off (EAGLE_WAREHOUSE_*, docs/warehouse.md).
+const maintenance = warehouseSettings(env, maxConcurrentLoads);
 const store = env.EAGLE_HISTORY_DB ? openHistoryStore(env.EAGLE_HISTORY_DB, { cacheKiB: dbCacheKiB, maxNotices,
   noticeWindowMs: noticeWindowMinutes * 60_000 }) : undefined;
 
@@ -107,7 +109,8 @@ async function handle(req, res) {
     const offset = Number(url.searchParams.get('offset') ?? 0);
     if (!Number.isSafeInteger(offset) || offset < 0 || offset > 100_000) return reply(400, '{"error":"Invalid offset"}');
     try {
-      const inventory = await coverage.read(offset);
+      // The inventory walks the whole catalog: without it the rest of the diagnostics still answers.
+      const inventory = await coverage.read(offset).catch(error => { console.warn(new Date().toISOString(), 'Warehouse inventory:', internalCode(error)); return null; });
       return reply(200, JSON.stringify({ ...warehouse.snapshot(), now: Date.now(), inventory, ...measurements.report(environment) }));
     }
     catch { return reply(503, '{"error":"Warehouse diagnostics unavailable"}'); }

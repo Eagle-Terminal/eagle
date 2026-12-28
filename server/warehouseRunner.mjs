@@ -13,6 +13,7 @@ import { openWarehouseQueue } from './warehouseQueue.mjs';
 export const RUNNER_DEFAULTS = Object.freeze({
   tickMs: 250, idleMs: 30_000, busyMs: 1000, renewMs: 20_000, batch: 100,
   rateLimitMs: 60_000, errorMs: 30_000, busyTaskMs: 5000, minShrunkBars: 100,
+  maxInternalErrors: 5,
 });
 
 export const DEFAULT_LOAD_ID = 'initial-1';
@@ -35,6 +36,10 @@ export function readLoads(store) {
 
 const fingerprint = need => [need.missing.length, need.missing.at(-1)?.start ?? 0, need.missing.at(-1)?.end ?? 0, need.estimatedBars];
 /** Errors are reduced to a short code: a message could carry a URL, a header or a payload. */
+export function internalCode(error) {
+  // SQLite's own result code: 5 busy, 10 disk I/O, 11 corrupt, 13 full, 26 not a database.
+  return Number.isInteger(error?.errcode) ? 'sqlite-' + (error.errcode & 255) : 'internal-error';
+}
 function codeOf(error) {
   const http = /^Alpaca HTTP (\d{3})$/.exec(error?.message)?.[1];
   if (http) return 'http-' + http;
@@ -99,6 +104,7 @@ export function createWarehouseRunner({
   let readyAt = 0; // Before this instant the queue has nothing to offer, so it is not touched.
   const savedState = queue.state();
   let halted = savedState === 'running' ? undefined : savedState;
+  let failure, errors = 0; // Consecutive internal errors; past the limit the worker stops and says why.
   let running = false, stopping = false, timer, inFlight, controller, lastResult = null;
 
   const sessionOf = (market, at) => market === 'crypto' ? closedCryptoDay(at) : closedSession(at, availableAfterMinutes);
@@ -161,8 +167,12 @@ export function createWarehouseRunner({
     return traffic.waiting > 0 || traffic.waitingPages > 0 || traffic.running >= Math.max(1, traffic.limit - 1)
       || !!traffic.perMinute && traffic.pagesLastMinute >= traffic.perMinute * 0.75;
   }
-  function safe() {
-    try { return capacity?.() === true && !userTrafficBusy(); } catch { return false; }
+  /** Why no work may start now: `capacity`, without a confirmed place to store it, or `traffic`, while users need the room. */
+  function heldBy() {
+    try {
+      if (capacity?.() !== true) return 'capacity';
+      return userTrafficBusy() ? 'traffic' : undefined;
+    } catch { return 'capacity'; }
   }
 
   const warehousePages = () => pilot.warehouseTraffic().pagesByPriority.warehouse.pages;
@@ -303,11 +313,13 @@ export function createWarehouseRunner({
 
   async function step(signal) {
     if (finished) return { status: 'complete' };
+    if (failure) return { status: 'failed', error: failure };
     if (halted) return { status: halted };
     const at = now();
     reconcile(at);
     if (!planning.size && at < readyAt) return { status: 'idle' };
-    if (!safe()) return { status: 'busy' };
+    const reason = heldBy();
+    if (reason) return { status: 'busy', reason };
     if (planning.size) return planChunk(at);
     const lease = queue.acquire();
     if (!lease) {
@@ -349,10 +361,15 @@ export function createWarehouseRunner({
     controller = new AbortController();
     const { signal } = controller;
     // Deferred to a microtask so that `inFlight` is set before any work, the scheduling included.
-    inFlight = Promise.resolve().then(() => signal.aborted ? { status: 'aborted' } : step(signal)).catch(() => {
+    inFlight = Promise.resolve().then(() => signal.aborted ? { status: 'aborted' } : step(signal)).then(result => {
+      if (result.status !== 'busy') errors = 0;
+      return result;
+    }, error => {
+      const code = internalCode(error);
       readyAt = now() + settings.errorMs;
-      log('Warehouse runner: internal-error');
-      return { status: 'error', error: 'internal' };
+      if (++errors >= settings.maxInternalErrors) failure = code;
+      log(`Warehouse runner: ${code}${failure ? ', stopped after repeated errors' : ''}`);
+      return { status: failure ? 'failed' : 'error', error: code };
     }).then(result => {
       if (result.status !== 'idle') lastResult = { ...result, at: now() };
       inFlight = undefined;
@@ -373,7 +390,7 @@ export function createWarehouseRunner({
     timer = setTimeout(async () => {
       timer = undefined;
       const result = await tick();
-      if (finished) running = false;
+      if (finished || failure) running = false;
       if (running && !timer) schedule(delayAfter(result));
     }, delay);
     timer.unref?.();
@@ -407,7 +424,8 @@ export function createWarehouseRunner({
     },
     resume() {
       queue.resume();
-      halted = undefined;
+      halted = failure = undefined;
+      errors = 0;
       readyAt = 0;
       for (const market of markets) boundaries.set(market, 0);
       wake();
@@ -426,7 +444,7 @@ export function createWarehouseRunner({
     /** Walks the whole queue: for on-demand administration only. */
     progress: () => queue.progress(phases),
     status: () => ({
-      mode, running, state: finished ? 'complete' : halted ?? 'running', load: load && { ...load, sessions: { ...load.sessions } }, planning: [...planning], wakeAt: wakeAt(),
+      mode, running, state: finished ? 'complete' : failure ? 'failed' : halted ?? 'running', failure, load: load && { ...load, sessions: { ...load.sessions } }, planning: [...planning], wakeAt: wakeAt(),
       nextSession: Object.fromEntries([...boundaries].map(([market, at]) => [market, at || null])),
       lastResult,
     }),
