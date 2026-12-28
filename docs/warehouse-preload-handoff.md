@@ -1,5 +1,7 @@
 # Passagem para a revisão do Codex
 
+> **Revisão final:** comece por [warehouse-preload-final.md](warehouse-preload-final.md). Commits novos: `7b1b8c7` (abertura da janela), `342433d` (migração fragmentada) e `5b91f36` (diagnóstico do Monitor).
+
 Branch local `fix/eagle-warehouse-preload` sobre `0324853`. Sem push, PR ou deploy. Contexto, números e vereditos em [warehouse-preload-report.md](warehouse-preload-report.md). Funcionamento em [warehouse.md](warehouse.md).
 
 ## Ordem sugerida
@@ -28,7 +30,7 @@ Branch local `fix/eagle-warehouse-preload` sobre `0324853`. Sem push, PR ou depl
 
 - Tabelas novas, criadas na primeira abertura mesmo em `off`: `unverified`, `history_marks`, `identity_reviews`.
 - Registro `load|<id>|<conjunto>` em `warehouse_runner`. Marcadores antigos `grant|` e `initial|` são adotados na primeira carga `initial-1`.
-- Política `w2`. Variável nova e opcional `EAGLE_WAREHOUSE_LOAD_ID`.
+- Política `w3`. Variável nova e opcional `EAGLE_WAREHOUSE_LOAD_ID`.
 
 ## Pontos que merecem segunda opinião
 

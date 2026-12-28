@@ -24,3 +24,10 @@ Nada de produção: sem carga real, sem páginas reais da Alpaca, sem push, PR o
 - [x] Cobertura `aa0dedb` · [x] Identidade `f657f2f` · [x] Modos `a665002` · [x] Isolamento `462fdb5` · [x] Monitor `7b09c07` · [x] Páginas `46bc81e`
 - [x] Suíte completa (1.596, 0 falhas), build, inventário · [x] Simulação · [x] Relatórios
 - [ ] Revisão independente do Codex · [ ] Backup, publicação e carga, só com autorização do proprietário
+
+
+## Após a revisão do Codex
+
+- [x] Primeira noite da janela `7b1b8c7` · [x] Migração fragmentada `342433d` · [x] Diagnóstico do Monitor `5b91f36`
+- [x] Testes independentes 3 de 3 · [x] Suíte (1.602, 0 falhas), build e inventário · [x] Estimativas · [x] [Relatório final](warehouse-preload-final.md)
+- [ ] Revisão final do Codex

@@ -2,6 +2,8 @@
 
 28/12/2026 · Branch `fix/eagle-warehouse-preload` · Base `0324853` · Para revisão independente do Codex.
 
+> Retrato do commit `46bc81e`. As correções após a revisão do Codex, os testes e as estimativas atuais estão em [warehouse-preload-final.md](warehouse-preload-final.md).
+
 Nada foi feito em produção: nenhuma carga real, página real da Alpaca, variável, backup, reinício, push, PR ou deploy.
 
 **Como ler os números.** [M] medido em testes locais ou nos dados já gravados. [S] simulado: código real, banco e relógio virtuais, fonte simulada. [E] estimado a partir dos anteriores. [I] indisponível sem acesso à produção.
@@ -43,7 +45,7 @@ Velas das 21h às 24h de 28/12 que ainda faltam **depois** da carga da sessão s
 
 No código antigo, 7 dos 10 testes noturnos novos falham. Três deles exercitam a marcação das coberturas antigas, que não existia.
 
-Se a manutenção pular um dia inteiro, a noite que saiu da janela de 2 pregões do 1m não é buscada pela manutenção. Ela fica como lacuna, nunca como coberta, e o gráfico a pede sob demanda.
+Se a manutenção pular um dia inteiro, a noite também é buscada. Essa limitação do 1m foi resolvida em `7b1b8c7`.
 
 Fontes: [alerta UTP 2026-24](https://www.nasdaqtrader.com/TraderNews.aspx?id=UTP2026-24), [Alpaca, NMS 23/5](https://docs.alpaca.markets/us/docs/nms-exchanges-235-overnight-dec-6-2026). Nas barras já gravadas não há nenhuma entre 20h e 21h desde então. Os feeds `boats` e `overnight` não são usados.
 
